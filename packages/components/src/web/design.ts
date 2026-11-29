@@ -24,7 +24,7 @@ import type {
 	ToolbarMenuItem,
 	ToolbarOptions
 } from '#src/shared/model.ts'
-import {black, card, fold, hairline, ink, selected, status, styles} from '#src/shared/styles.ts'
+import {black, card, fold, hairline, ink, status, styles} from '#src/shared/styles.ts'
 
 const FONT = '-apple-system, system-ui, "Geist Variable", sans-serif'
 
@@ -36,7 +36,7 @@ const TRUNCATE: Html.Style = {minWidth: '0', overflow: 'hidden', textOverflow: '
 const FIGURES: Html.Style = {fontVariantNumeric: 'tabular-nums'}
 const ICON_SIZE = 18
 
-export {FIGURES, FONT, MONO, TRUNCATE, WatchLayout, ink, selected, status, styles}
+export {FIGURES, FONT, MONO, TRUNCATE, WatchLayout, ink, status, styles}
 
 export function webStyle(style: LayoutStyle) {
 	return Record.map(style, (value, key) => {
