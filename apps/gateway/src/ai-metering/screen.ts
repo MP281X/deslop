@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Function, HashMap, Number, Option, Schema, pipe} from 'effect'
+import {Array, Boolean, Function, HashMap, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -9,6 +9,7 @@ import {AiUsageWindow} from './contract.ts'
 import type {AiUsageBreakdown, SpendSource} from './contract.ts'
 
 import type {UsageRange} from '#usage/contract.ts'
+import {seriesOf} from '#usage/screen.ts'
 
 const AiUsageRead = AsyncResult.Schema({error: Schema.Unknown, success: AiUsageWindow})
 
@@ -18,23 +19,6 @@ export const aiMeteringMessages = {AiUsage: {period: TimeFrame, result: AiUsageR
 // `~` marks a figure that is estimated or missing a call's cost.
 function costOf(sum: AiUsageBreakdown) {
 	return `${Boolean.match(sum.spendSource === 'byok' || sum.spendSource === 'openai' || sum.estimatedCalls > 0 || sum.unknownCostCalls > 0, {onFalse: Function.constant(''), onTrue: Function.constant('~')})}${usdOf(sum.costUsd)}`
-}
-
-// Sum the source buckets into 60 chart slots like Deploy; ten minutes keeps its ten honest minute buckets.
-function seriesOf(range: UsageRange, value: (at: DateTime.Utc) => number) {
-	const slots = Number.min(60, range.count)
-	return Array.makeBy(slots, index =>
-		Number.sumAll(
-			Array.makeBy(Math.ceil(((index + 1) * range.count) / slots) - Math.ceil((index * range.count) / slots), offset =>
-				value(
-					DateTime.addDuration(
-						range.from,
-						Duration.times(range.size, Math.ceil((index * range.count) / slots) + offset)
-					)
-				)
-			)
-		)
-	)
 }
 
 export function aiSeries(report: AiUsageWindow['report'], source: SpendSource, range: UsageRange) {

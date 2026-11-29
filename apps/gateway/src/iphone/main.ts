@@ -4,14 +4,15 @@ import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Array, Boolean, Effect, Function, Layer, String, pipe} from 'effect'
+import {Array, Effect, Layer, String, pipe} from 'effect'
 
 import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
-import {nativeControls, styles} from '@deslop/components/native'
+import {NativeImage, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {hues} from '@deslop/components/styles'
+import {symbols} from '@deslop/components/native/symbols.gen'
+import {card, hues, muted} from '@deslop/components/styles'
 import {SignOut, SignOutSession} from '@deslop/runtime/client/shell'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -37,15 +38,6 @@ const FIELD = {
 	paddingHorizontal: 12
 }
 
-const Image: <M>() => Native.ViewElement<M, never, Record<string, unknown>, 'gatewayImage'> = Function.constant(
-	Native.defineView(
-		() => new Native.ViewElement<never, never, Record<string, unknown>, 'gatewayImage'>('gatewayImage'),
-		{viewName: 'RCTImageView'}
-	)
-)
-
-// Gateway's buttons read as buttons by role, and its notices sit a little tighter than the shared ones.
-const controls = nativeControls({noticeStyle: {gap: 6}, useRole: true})
 const components = nativeComponents<never>({hue: hues.gateway})
 
 function Sparkline<M>(h: Native.H<M>, values: readonly number[]) {
@@ -65,11 +57,11 @@ function Sparkline<M>(h: Native.H<M>, values: readonly number[]) {
 					return h.view
 						.key(String.String(index))
 						.style({
-							backgroundColor: styles.line.color,
-							height: 1,
+							backgroundColor: hues.gateway,
+							height: 1.5,
 							left: (a.x + b.x - width) / 2,
 							position: 'absolute',
-							top: (a.y + b.y - 1) / 2,
+							top: (a.y + b.y - 1.5) / 2,
 							transform: [{rotate: `${angle}rad`}],
 							width
 						})
@@ -79,19 +71,40 @@ function Sparkline<M>(h: Native.H<M>, values: readonly number[]) {
 }
 
 function PasteField<M>(h: Native.H<M>, screen: GatewayScreen) {
-	return h.view.style({paddingBottom: 8, paddingHorizontal: 12, paddingTop: 6}).children(
-		screen
-			.submit(screen.clear(h.input, 'input'), 'submit', inputValue)
-			.key(screen.fieldVersion)
-			.style({...FIELD, maxWidth: 285})
-			.prop('accessibilityLabel', ADD_LABEL)
-			.prop('autoCapitalize', 'none')
-			.prop('autoCorrect', false)
-			.prop('editable', !screen.busy)
-			.prop('placeholderTextColor', styles.line.color)
-			.prop('returnKeyType', 'go')
-			.placeholder(ADD_PLACEHOLDER),
-		screen.fieldError !== undefined && h.text.style(styles.line).prop('role', 'alert').children(screen.fieldError)
+	return h.view.children(
+		h.view
+			.style({
+				alignItems: 'center',
+				backgroundColor: card,
+				borderRadius: 14,
+				flexDirection: 'row',
+				gap: 10,
+				minHeight: 44,
+				paddingHorizontal: 14
+			})
+			.children(
+				NativeImage<M>()
+					.style({height: 17, width: 17})
+					.prop('resizeMode', 'contain')
+					.prop('source', [{height: 17, scale: 1, uri: symbols['document.on.clipboard'], width: 17}])
+					.prop('tintColor', muted),
+				screen
+					.submit(screen.clear(h.input, 'input'), 'submit', inputValue)
+					.key(screen.fieldVersion)
+					.style({...styles.body, flex: 1, fontSize: 16, minHeight: 44})
+					.prop('accessibilityLabel', ADD_LABEL)
+					.prop('autoCapitalize', 'none')
+					.prop('autoCorrect', false)
+					.prop('editable', !screen.busy)
+					.prop('placeholderTextColor', muted)
+					.prop('returnKeyType', 'go')
+					.placeholder(ADD_PLACEHOLDER)
+			),
+		screen.fieldError !== undefined &&
+			h.text
+				.style({...styles.line, paddingHorizontal: 14, paddingTop: 6})
+				.prop('role', 'alert')
+				.children(screen.fieldError)
 	)
 }
 
@@ -127,90 +140,18 @@ function KeySheet<M>(
 	}
 }
 
-function Skeleton<M>(h: Native.H<M>, count: number, keys: boolean) {
-	function block(width: number, height: number) {
-		return h.view.style({backgroundColor: styles.control.backgroundColor, borderRadius: 4, height, width})
-	}
-	return h.view
-		.prop(
-			'accessibilityLabel',
-			Boolean.match(keys, {
-				onFalse: Function.constant('Loading MCP servers'),
-				onTrue: Function.constant('Loading AI keys')
-			})
-		)
-		.children(
-			Array.makeBy(count, index =>
-				h.view
-					.key(String.String(index))
-					.style(styles.row)
-					.children(
-						keys && block(16, 16),
-						h.view.style({...styles.lead, gap: 6}).children(block(95, 12), block(68, 9)),
-						keys && block(TRACE_WIDTH, 4),
-						h.view.style({alignItems: 'flex-end', gap: 6}).children(block(42, 12), keys && block(67, 9))
-					)
-			)
-		)
-}
-
 const drawing: GatewayUi<Native.H<never>, ReturnType<typeof components.view>, View.Content<never>> = {
 	...components,
-	button: (h, options) =>
-		controls.Button(
-			h,
-			options.press(options.press(h.view, 'press'), 'accessibilityTap').prop('accessibilityLabel', options.description),
-			options.label,
-			options.disabled
-		),
-	cover: (_h, provider) =>
-		Image<never>()
-			.style({flexShrink: 0, height: 16, width: 16})
-			.prop('resizeMode', 'contain')
-			.prop('source', [{height: 16, scale: 3, uri: marks[provider], width: 16}]),
-	entry: (_h, _id, row) => row,
-	feedback: (h, text) =>
-		h.view
-			.style({
-				backgroundColor: styles.control.backgroundColor,
-				borderRadius: 8,
-				bottom: 18,
-				padding: 8,
-				pointerEvents: 'none',
-				position: 'absolute',
-				right: 18
-			})
-			.children(h.text.style(styles.line).children(text)),
 	keySheet: KeySheet,
-	loading: Skeleton,
-	missing: (h, back) =>
-		h.view
-			.style({padding: 20})
-			.children(controls.Button(h, back(back(h.view, 'press'), 'accessibilityTap'), 'Back to Gateway')),
-	notice: controls.Notice,
-	page: (h, options) =>
-		h.view.style(styles.frame).children(
-			h.scroll
-				.style(styles.pane)
-				// The Duo's system column is drawn over the native screen.
-				.contentContainerStyle({...styles.rows, paddingRight: 76, paddingTop: 32})
-				.prop('automaticallyAdjustKeyboardInsets', true)
-				.prop('contentInsetAdjustmentBehavior', 'automatic')
-				.children([options.field, options.notice, options.signIn ?? h.view.children(options.rows)]),
-			options.feedback
-		),
+	logos: marks,
+	mark: undefined,
 	pasteField: PasteField,
 	signIn: (h, options) =>
 		h.view
 			.style({alignItems: 'flex-start', gap: 8, padding: 12})
 			.children(
 				h.text.style(styles.line).children(options.text),
-				controls.Button(
-					h,
-					options.press(options.press(h.view, 'press'), 'accessibilityTap'),
-					'Sign in',
-					options.running
-				)
+				components.button(h, {disabled: options.running, label: 'Sign in', press: options.press})
 			),
 	spend: (h, row) =>
 		h.view

@@ -8,7 +8,15 @@ import {AsyncResult} from 'effect/reactivity'
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
-import {Refresh, endSignOut, shellApp, signOutNotice, signOutState, startSignOut} from '@deslop/runtime/client/shell'
+import {
+	Refresh,
+	endSignOut,
+	selection,
+	shellApp,
+	signOutNotice,
+	signOutState,
+	startSignOut
+} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -18,9 +26,9 @@ import {Action, Copy, Entry, Execute, GatewayRoute, periodOf, readGateway} from 
 import {aiMeteringFields, aiMeteringMessages} from '#ai-metering/screen.ts'
 import {AiKeySecret, KEY_MESSAGE, keyProvider} from '#ai-proxy/contract.ts'
 import {aiProxyFields, aiProxyMessages, credentialAction, keyRows} from '#ai-proxy/screen.ts'
-import type {ServerId} from '#connections/contract.ts'
-import {connectionsFields, connectionsMessages, serverRows} from '#connections/screen.ts'
-import {readGroup} from '#usage/screen.ts'
+import {ServerId} from '#connections/contract.ts'
+import {callsSeries, connectionsFields, connectionsMessages, serverRows} from '#connections/screen.ts'
+import {callsChart, readGroup} from '#usage/screen.ts'
 
 const AccountRead = AsyncResult.Schema({error: Schema.Unknown, success: Account})
 
@@ -176,6 +184,11 @@ const Screen = Component.define({
 			back: p.part((el, event: string) => el.on(event, Message.Back())),
 			busy: model.busy,
 			cancel: p.part((el, event: string) => el.on(event, Message.CancelKey())),
+			chart: pipe(
+				Option.fromUndefinedOr(Option.getOrUndefined(AsyncResult.value(model.mcpUsage))),
+				Option.map(usage => callsChart(periodOf(model.route), callsSeries(usage))),
+				Option.getOrUndefined
+			),
 			clear: p.part((el, event: string) =>
 				el.on(event, () => {
 					if (model.fieldError !== undefined) return Message.ClearFieldError()
@@ -183,6 +196,17 @@ const Screen = Component.define({
 				})
 			),
 			connect: p.part((el, event: string, id: ServerId) => el.on(event, Message.Perform({id}))),
+			// A row's own menu names its server by its ID.
+			connectRow: p.part((el, event: string, identify: Parameters<ToolbarOptions['choose']>[2]) =>
+				el.on(event, payload =>
+					pipe(
+						Option.fromUndefinedOr(identify(payload)),
+						Option.flatMap(Schema.decodeUnknownOption(ServerId)),
+						Option.map(id => Message.Perform({id})),
+						Option.getOrUndefined
+					)
+				)
+			),
 			dialog: keyDialog(model),
 			edit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 				el.on(
@@ -190,7 +214,6 @@ const Screen = Component.define({
 					readEntry(text, secret => Message.EditedKey({secret}))
 				)
 			),
-			empty: keys.rows?.length === 0 && servers.rows?.length === 0,
 			fieldError: model.fieldError,
 			fieldVersion: String.String(model.fieldVersion),
 			keys,
@@ -198,6 +221,8 @@ const Screen = Component.define({
 			reads: [model.account, model.keys, model.servers],
 			routeMissing: !GatewayRoute.isAnyOf(['Home'])(model.route),
 			save: p.part((el, event: string) => el.on(event, Message.SaveKey())),
+			// The rows are not selectable; the shared list still wants the selection's parts.
+			selection: selection(p, {back: Message.Back(), id: undefined, open: false, select: () => Message.Back()}),
 			servers,
 			signOutProblem: signOutNotice(model, p.props.signIns),
 			submit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>

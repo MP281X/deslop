@@ -14,38 +14,53 @@ body {
 	height: 100dvh;
 }
 
-.gateway {
-	flex: 1;
-	min-block-size: 0;
-	overflow: auto;
-	overscroll-behavior: contain;
+.gateway-field {
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-block-size: 44px;
+	padding-inline: 14px;
+	border-radius: 14px;
+	background: #1c1c1e;
+	color: #a1a1a1;
 }
 
-.gateway-rows {
-	padding: 0 8px 8px;
+.gateway-field:focus-within {
+	outline: 1px solid rgba(255, 255, 255, 0.3);
+	outline-offset: -1px;
 }
 
-.gateway-add {
-	padding: 6px 20px 8px;
+.gateway-field:has(.gateway-paste[aria-invalid='true']) {
+	outline: 1px solid #ff453a;
+	outline-offset: -1px;
 }
 
+.gateway-paste,
 .gateway-input {
 	box-sizing: border-box;
+	min-inline-size: 0;
 	min-block-size: 44px;
-	inline-size: 100%;
 	border: 0;
-	border-radius: 8px;
-	padding-inline: 12px;
-	background: #202020;
-	color: inherit;
+	color: #f4f4f4;
 	font: inherit;
 	font-size: 16px;
 }
 
-.gateway-add .gateway-input {
-	max-inline-size: 285px;
+.gateway-paste {
+	flex: 1;
+	background: none;
+	outline: none;
 }
 
+.gateway-input {
+	inline-size: 100%;
+	border-radius: 8px;
+	padding-inline: 12px;
+	background: #202020;
+}
+
+.gateway-paste::placeholder,
 .gateway-input::placeholder {
 	color: #a1a1a1;
 }
@@ -55,52 +70,11 @@ body {
 	outline-offset: -1px;
 }
 
-.gateway-feedback,
-.gateway-notice,
 .gateway-alert {
 	font-size: 13px;
 	color: #a1a1a1;
 	margin: 0;
-}
-
-.gateway-feedback {
-	position: absolute;
-	inset-block-end: max(12px, env(safe-area-inset-bottom));
-	inset-inline-end: 12px;
-	padding: 8px 12px;
-	border-radius: 8px;
-	background: #202020;
-	pointer-events: none;
-}
-
-.gateway-notice {
-	padding: 8px 20px;
-}
-
-.gateway-notice p {
-	margin: 0 0 6px;
-}
-
-.gateway-alert {
-	padding-block-start: 6px;
-}
-
-.gateway-mark {
-	flex: none;
-	width: 16px;
-	height: 16px;
-	object-fit: contain;
-}
-
-.gateway-button {
-	border: 0;
-	color: inherit;
-	font: inherit;
-	font-size: 13px;
-}
-
-.gateway-button:disabled {
-	opacity: 0.45;
+	padding: 6px 14px 0;
 }
 
 .gateway-figures {
@@ -126,7 +100,6 @@ body {
 .gateway-trace {
 	width: 50px;
 	height: 16px;
-	color: #a1a1a1;
 }
 
 .gateway-key-label {

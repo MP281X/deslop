@@ -1,9 +1,26 @@
-import {Array, Boolean, Function, Number, Option} from 'effect'
+import {Array, Boolean, DateTime, Duration, Function, Number, Option} from 'effect'
 import type {Cause} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {HOUR} from '@deslop/components/chart'
+import type {HistoryOptions} from '@deslop/components/components'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
+import {countOf} from '@deslop/runtime/shared/format'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
+
+import type {UsageRange} from './contract.ts'
+
+const SPANS = {
+	'1h': {label: 'last hour', ticks: ['−60m', '−30m', 'now']},
+	'7d': {label: 'last 7 days', ticks: ['−7d', '−3.5d', 'now']},
+	'10m': {label: 'last 10 minutes', ticks: ['−10m', '−5m', 'now']},
+	'24h': {label: 'last 24 hours', ticks: ['−24h', '−12h', 'now']},
+	'30d': {label: 'last 30 days', ticks: ['−30d', '−15d', 'now']}
+} satisfies Record<TimeFrame, {label: string; ticks: readonly string[]}>
+
+// The history chart plots one rolling hour, so a period's slots are spread across an hour that starts at zero; the ruler names the span they really cover.
+const CHART_NOW = DateTime.makeUnsafe(Duration.toMillis(HOUR))
 
 export const TRACE_WIDTH = 50
 export const TRACE_HEIGHT = 16
@@ -50,4 +67,39 @@ export function readGroup<A, B, Row>(
 		return {loading: items?.length ?? placeholderCount, problem: undefined, retry: false, rows: undefined}
 	}
 	return {loading: undefined, problem: undefined, retry: false, rows: rows(items, report)}
+}
+
+// Sum the source buckets into 60 chart slots like Deploy; ten minutes keeps its ten honest minute buckets.
+export function seriesOf(range: UsageRange, value: (at: DateTime.Utc) => number) {
+	const slots = Number.min(60, range.count)
+	return Array.makeBy(slots, index =>
+		Number.sumAll(
+			Array.makeBy(Math.ceil(((index + 1) * range.count) / slots) - Math.ceil((index * range.count) / slots), offset =>
+				value(
+					DateTime.addDuration(
+						range.from,
+						Duration.times(range.size, Math.ceil((index * range.count) / slots) + offset)
+					)
+				)
+			)
+		)
+	)
+}
+
+export function callsChart(frame: TimeFrame, values: readonly number[]): HistoryOptions {
+	const slot = Duration.toMillis(HOUR) / values.length
+	return {
+		empty: 'No calls',
+		now: CHART_NOW,
+		readings: Array.map(values, (value, index) => ({
+			from: DateTime.makeUnsafe(index * slot),
+			time: DateTime.makeUnsafe((index + 1) * slot),
+			value: Option.some(value)
+		})),
+		restarts: [],
+		ruler: SPANS[frame].ticks,
+		summary: `peak ${countOf(Array.reduce(values, 0, Number.max))}`,
+		title: `Calls · ${SPANS[frame].label}`,
+		unit: ''
+	}
 }
