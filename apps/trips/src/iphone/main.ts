@@ -8,7 +8,6 @@ import {
 	Array,
 	Boolean,
 	Effect,
-	Function,
 	Layer,
 	Number,
 	Option,
@@ -41,7 +40,7 @@ import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {ListDetail, black, ink, nativeControls, status, styles} from '@deslop/components/native'
+import {ListDetail, black, ink, nativeControls, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {hues} from '@deslop/components/styles'
 import {SignOut, SignOutSession} from '@deslop/runtime/client/shell'
@@ -54,16 +53,12 @@ import {layerOtlp} from '@deslop/runtime/shared/telemetry'
 import {TripsApp} from '#app'
 import {Handset, PushPhone, TripsRoute, flightRoute, layerTrips, targetOf} from '#reads'
 import type {BoardCache, Tap} from '#reads'
-import {Workspace, boardSections, bookingAction, bookingSheet, flightRow} from '#view'
+import {Workspace, bookingAction, bookingSheet} from '#view'
 import type {TripsUi} from '#view'
 
 import {FlightId, FlightsError, IMAGE_BYTES, Place, TicketSource} from '#flights/contract.ts'
 import {directionsTo, rideTo} from '#flights/shared.ts'
-import {PAST, heroStatus, itineraryContent} from '#itinerary/screen.ts'
-import type {Hero} from '#itinerary/shared.ts'
 import {keychainGroup, scheme, sessionKey, sessionService} from '#push/shared.ts'
-
-const FIGURES = ['tabular-nums'] as const
 
 type H = Native.H<never>
 type Content = PaneLeaf<Native.NoTextInput<never>>
@@ -248,44 +243,6 @@ const chooseTicket = Effect.gen(function* () {
 	)
 })
 
-function date(h: H, title: string) {
-	return h.text
-		.style({...styles.line, fontWeight: '600', paddingBottom: 4, paddingHorizontal: 12, paddingTop: 12})
-		.children(title)
-}
-
-function figure(h: H, hero: Hero, note?: string, inset = 0) {
-	const problem = heroStatus(hero)
-	const was = Option.getOrUndefined(hero.was)
-	return h.view
-		.style({paddingBottom: 20, paddingHorizontal: inset, paddingTop: 12})
-		.children(
-			h.view
-				.style(styles.titleLine)
-				.children(
-					problem !== undefined && h.view.style({...styles.dot, backgroundColor: status[problem]}),
-					h.text.style(styles.line).children(hero.label)
-				),
-			h.view
-				.style({alignItems: 'baseline', flexDirection: 'row', flexWrap: 'wrap', gap: 8})
-				.children(
-					h.text
-						.style({
-							...styles.heading,
-							fontSize: 34,
-							fontVariant: FIGURES,
-							lineHeight: 40,
-							opacity: Boolean.match(hero.pending, {onFalse: Function.constant(1), onTrue: Function.constant(0.55)})
-						})
-						.children(hero.value),
-					was !== undefined &&
-						h.text.style({...styles.line, fontVariant: FIGURES, textDecorationLine: 'line-through'}).children(was),
-					h.text.style({...styles.line, flex: 1, textAlign: 'right'}).children(hero.right)
-				),
-			note !== undefined && h.text.style(styles.line).children(note)
-		)
-}
-
 const drawing: TripsUi<H, Content, View.Content<never>> = {
 	...components,
 	banner: (h, banner) =>
@@ -295,27 +252,6 @@ const drawing: TripsUi<H, Content, View.Content<never>> = {
 				h.text.style(styles.body).children(banner.message),
 				control(h, banner.action(banner.action(h.view, 'press'), 'accessibilityTap'), banner.label, banner.pending)
 			),
-	board: (h, screen, details) =>
-		h.view.children(
-			h.text.style({...styles.line, fontFamily: 'ui-monospace', fontVariant: FIGURES}).children(details.context),
-			figure(h, details.hero, details.note),
-			...boardSections(h, drawing, screen, details)
-		),
-	boardSkeleton: h => {
-		function block(width: Native.ViewStyle['width'], height: number) {
-			return h.view.style({backgroundColor: '#202020', borderRadius: 4, height, width})
-		}
-		return h.view.prop('accessibilityLabel', 'Loading boarding pass').children(
-			block('44%', 10),
-			h.view.style({gap: 8, paddingVertical: 20}).children(block(35, 10), block(72, 25)),
-			Array.makeBy(3, index =>
-				h.view
-					.key(`skeleton-${index}`)
-					.style({gap: 6, height: 54, justifyContent: 'center'})
-					.children(block(64, 12), block(112, 10))
-			)
-		)
-	},
 	booking: (h, screen) => {
 		const cancel = screen.cancel(screen.cancel(h.view, 'press'), 'accessibilityTap')
 		const submit = screen.submit(screen.submit(h.view, 'press'), 'accessibilityTap')
@@ -344,37 +280,7 @@ const drawing: TripsUi<H, Content, View.Content<never>> = {
 		)
 		return {...sheet, height: 0.6}
 	},
-	detailGroup: (h, title, rows) => h.view.style({marginHorizontal: -12}).children(date(h, title), rows),
-	detailRows: (h, rows) => h.view.style({marginHorizontal: -12}).children(rows),
-	flightTime: (h, was, current) =>
-		h.view
-			.style({flexDirection: 'row', gap: 6})
-			.children(
-				h.text.style({...styles.line, fontVariant: FIGURES, textDecorationLine: 'line-through'}).children(was),
-				h.text.style({...styles.line, fontVariant: FIGURES}).children(current)
-			),
-	itineraryRows: (h, screen, list, wide, activeId) =>
-		h.view.children(
-			...itineraryContent<Content>(list, wide, activeId, {
-				empty: () =>
-					h.view
-						.style({alignItems: 'flex-start', gap: 8, padding: 16})
-						.children(
-							h.text.style(styles.body).children('No upcoming flights'),
-							control(h, screen.paste(screen.paste(h.view, 'press'), 'accessibilityTap'), 'Paste booking')
-						),
-				group: (title, hero, rows) =>
-					h.view.key(title).children(date(h, title), hero !== undefined && figure(h, hero, undefined, 12), rows),
-				past: row =>
-					components.row(h, {
-						active: false,
-						item: row.item,
-						select: (el, event) => screen.selection.select(el, event, PAST)
-					}),
-				row: (row, id) => flightRow(h, drawing, screen, row, id)
-			})
-		),
-	missing: (h, message) => h.text.style(styles.body).children(message),
+	posture: (_h, pass) => pass,
 	stage: (h, options, report) =>
 		h.view.style({flex: 1}).children(
 			ListDetail<never, never>(h, options),

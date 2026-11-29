@@ -9,7 +9,7 @@ import {Array, Boolean, Effect, Function, Layer, Number, Option, Predicate, Queu
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
-import {ListDetail, status, styles, webStyle} from '@deslop/components/web'
+import {ListDetail, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {Authenticate, SignOut} from '@deslop/runtime/client/shell'
@@ -18,12 +18,10 @@ import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {TripsApp} from '#app'
 import {Handset, TripsRoute, layerTrips} from '#reads'
-import {Workspace, boardSections, bookingAction, bookingSheet, flightRow} from '#view'
+import {Workspace, bookingAction, bookingSheet} from '#view'
 import type {TripsUi} from '#view'
 
 import {FlightsError, IMAGE_BYTES, TicketSource} from '#flights/contract.ts'
-import {heroStatus, itineraryContent} from '#itinerary/screen.ts'
-import type {Hero} from '#itinerary/shared.ts'
 
 type H = Html.H<never>
 type Content = PaneLeaf<View.Input<never>>
@@ -34,33 +32,6 @@ const present = Boolean.match({onFalse: Function.constUndefined, onTrue: Functio
 
 function control(h: H) {
 	return Button(h).class('design-control trips-control').style(webStyle(styles.control))
-}
-
-function date(h: H, title: string) {
-	return h.p.class('trips-date').style(webStyle(styles.line)).children(title)
-}
-
-function figure(h: H, hero: Hero, note?: string) {
-	const problem = heroStatus(hero)
-	const was = Option.getOrUndefined(hero.was)
-	return h.div
-		.class('trips-hero')
-		.children(
-			h.div
-				.style(webStyle(styles.titleLine))
-				.children(
-					problem !== undefined && h.span.style({...webStyle(styles.dot), backgroundColor: status[problem]}),
-					h.span.style(webStyle(styles.line)).children(hero.label)
-				),
-			h.div
-				.class('trips-hero-figures')
-				.children(
-					h.span.class('trips-hero-value').attr('data-pending', present(hero.pending)).children(hero.value),
-					was !== undefined && h.s.style(webStyle(styles.line)).children(was),
-					h.span.class('trips-hero-time').style(webStyle(styles.line)).children(hero.right)
-				),
-			note !== undefined && h.div.style(webStyle(styles.line)).children(note)
-		)
 }
 
 const bookingJpeg = Effect.fnUntraced(function* (file: File) {
@@ -143,25 +114,6 @@ const drawing: TripsUi<H, Content, View.Content<never>> = {
 					onTrue: () => h.a.attr('href', '/').children(banner.label)
 				})
 			),
-	board: (h, screen, details) =>
-		h.div.children(
-			screen.halfStep !== undefined &&
-				h.div
-					.class('trips-half')
-					.children(figure(h, screen.halfStep.hero, Option.getOrUndefined(screen.halfStep.line))),
-			h.div
-				.class('trips-pass')
-				.attr('data-half-step', present(screen.halfStep !== undefined))
-				.children(
-					h.p.class('trips-context').style(webStyle(styles.line)).children(details.context),
-					figure(h, details.hero, details.note),
-					...boardSections(h, drawing, screen, details)
-				)
-		),
-	boardSkeleton: h =>
-		h.div
-			.class('trips-skeleton-board')
-			.attrs({'aria-busy': 'true', 'aria-label': 'Loading boarding pass', role: 'status'}),
 	booking: (h, screen) => {
 		const choose = screen.file(h.input, 'change', value => {
 			if (!Predicate.hasProperty(value, 'files') || !Array.isArray(value.files)) return undefined
@@ -203,24 +155,13 @@ const drawing: TripsUi<H, Content, View.Content<never>> = {
 			]
 		)
 	},
-	detailGroup: (h, title, rows) => h.div.children(date(h, title), h.div.class('trips-detail-rows').children(rows)),
-	detailRows: (h, rows) => h.div.class('trips-detail-rows').children(rows),
-	flightTime: (h, was, current) =>
-		h.span.class('trips-time').style(webStyle(styles.line)).children(h.s.children(was), current),
-	itineraryRows: (h, screen, list, wide, activeId) =>
-		h.div.children(
-			...itineraryContent<Content>(list, wide, activeId, {
-				empty: () =>
-					h.div
-						.class('trips-notice')
-						.children(h.p.children('No upcoming flights'), screen.paste(control(h), 'click').children('Paste booking')),
-				group: (title, hero, rows) =>
-					h.div.key(title).children(date(h, title), hero !== undefined && figure(h, hero), rows),
-				past: row => components.row(h, {active: false, item: row.item, select: screen.past}),
-				row: (row, id) => flightRow(h, drawing, screen, row, id)
-			})
-		),
-	missing: (h, message) => h.p.attr('role', 'status').children(message),
+	posture: (h, pass, half) => [
+		...Option.toArray(Option.map(Option.fromUndefinedOr(half), step => h.div.class('trips-half').children(step))),
+		h.div
+			.class('trips-pass')
+			.attr('data-half-step', present(half !== undefined))
+			.children(pass)
+	],
 	stage: (h, options, report) =>
 		h.div
 			.style({height: '100%'})

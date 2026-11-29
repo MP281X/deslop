@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Function, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Option, Schema, Struct} from 'effect'
 
-import {boardOf, datesOf, nextBoardOf, nextHero, openedFlight, tripOf} from './shared.ts'
+import {boardOf, nextBoardOf, nextHero, openedFlight, tripsOf} from './shared.ts'
 
 import {FlightId, Flight, Place, PlaceCode, TravelTime} from '#flights/contract.ts'
 import type {FlightTracking} from '#flights/contract.ts'
@@ -75,17 +75,42 @@ it('keeps the change row of a connection across a date, from the whole day', () 
 	const overnight = flight('33333333', '1', NEWARK, STANSTED, DateTime.makeUnsafe('2026-11-22T23:00:00Z'), at('06:00'))
 	const onward = flight('44444444', '2', STANSTED, DUBLIN, at('07:30'), at('08:59'))
 	function rows(now: DateTime.Utc) {
-		return Array.map(datesOf([overnight, onward], now, []), date => [
-			date.date,
-			Array.map(date.rows, row => Option.map(row.feeder, feeder => feeder.number))
+		return Array.map(tripsOf([overnight, onward], now), trip => [
+			trip.name,
+			Array.map(trip.rows, row => Option.map(row.feeder, feeder => feeder.number))
 		])
 	}
-	assert.deepStrictEqual(rows(at('05:00')), [
-		['Sunday 22 November', [Option.none()]],
-		['Monday 23 November', [Option.some('1')]]
-	])
+	assert.deepStrictEqual(rows(at('05:00')), [['Dublin · 22–23 Nov', [Option.none(), Option.some('1')]]])
 	// An hour after landing the flight in leaves the list; the change to the next one stays.
-	assert.deepStrictEqual(rows(at('07:01')), [['Monday 23 November', [Option.some('1')]]])
+	assert.deepStrictEqual(rows(at('07:01')), [['Dublin · 23 Nov', [Option.some('1')]]])
+})
+
+function leg(id: string, from: Place, to: Place, day: string, departs: string, arrives: string) {
+	return flight(
+		id,
+		id,
+		from,
+		to,
+		DateTime.makeUnsafe(`2026-${day}T${departs}:00Z`),
+		DateTime.makeUnsafe(`2026-${day}T${arrives}:00Z`)
+	)
+}
+
+it('parts a round trip at the flight home and names it for the longest stay', () => {
+	const legs = [
+		leg('11111111', BERGAMO, STANSTED, '12-04', '09:00', '11:00'),
+		leg('22222222', STANSTED, DUBLIN, '12-04', '18:00', '20:00'),
+		leg('33333333', DUBLIN, STANSTED, '12-15', '09:00', '11:00'),
+		leg('44444444', STANSTED, BERGAMO, '12-16', '09:00', '11:00'),
+		leg('55555555', BERGAMO, NEWARK, '12-30', '09:00', '19:00')
+	]
+	assert.deepStrictEqual(
+		Array.map(tripsOf(legs, at('00:00')), trip => [trip.name, trip.rows.length]),
+		[
+			['Dublin · 4–16 Dec', 4],
+			['New York · 30 Dec', 1]
+		]
+	)
 })
 
 function tracking(fields: Partial<FlightTracking>) {
@@ -134,44 +159,6 @@ const SECOND_LATE = {
 }
 const TRIP = [FIRST_AT_GATE, SECOND_LATE]
 
-it('lists the trip as its steps, each with the muted line as stored and its time at the trailing edge', () => {
-	assert.deepStrictEqual(
-		Array.flatMap(tripOf(TRIP, at('08:00')).dates, date =>
-			Array.map(date.steps, step => [
-				step.title,
-				pipe(
-					step.problem,
-					Option.map(problem => problem.reason),
-					Option.orElse(() => step.line),
-					Option.getOrElse(Function.constant(''))
-				),
-				step.time,
-				Option.map(step.problem, problem => problem.status)
-			])
-		),
-		[
-			['FR 1234 boards', 'Terminal 3 · gate E38 · seat 14C · group 3', '09:30', Option.none()],
-			['FR 1234 departs Bergamo', 'A320neo', '10:00', Option.none()],
-			['Lands in London', 'Terminal 5 · 7h 00m to change', '11:00', Option.none()],
-			['FR 206 boards', 'Terminal 5', '17:30', Option.none()],
-			['FR 206 departs London', 'Plane flying in 20 min late', '18:00', Option.some('warning')],
-			['Lands in Dublin', '', '20:00', Option.none()]
-		]
-	)
-})
-
-it("leaves a flight's steps once it landed an hour ago, and the flights of the trip out of the later dates", () => {
-	const trip = tripOf(TRIP, at('12:30'))
-	assert.deepStrictEqual(
-		Array.flatMap(trip.dates, date => Array.map(date.steps, step => step.flight.number)),
-		['206', '206', '206']
-	)
-	assert.deepStrictEqual(
-		Array.map(datesOf(TRIP, at('12:30'), trip.flights), date => date.rows.length),
-		[]
-	)
-})
-
 it('leads a laptop with the next step of a trip with a change to come, the gate beside its time', () => {
 	assert.deepStrictEqual(
 		Option.map(nextBoardOf(TRIP, at('08:00')), found => [
@@ -181,6 +168,10 @@ it('leads a laptop with the next step of a trip with a change to come, the gate 
 			Option.getOrElse(found.line, Function.constant(''))
 		]),
 		Option.some(['FR 1234 boards', 'E38 · 09:30', 'in 30 min', 'Terminal 3 · seat 14C · group 3'])
+	)
+	assert.deepStrictEqual(
+		Option.map(nextBoardOf(TRIP, at('08:45')), found => [found.hero.label, found.hero.right]),
+		Option.some(['FR 1234 departs Bergamo', 'in 15 min'])
 	)
 	// Once the day is at its last flight there is no change left, so its board stays as the flight's.
 	assert.isTrue(Option.isNone(nextBoardOf(TRIP, at('11:05'))))
