@@ -10,6 +10,7 @@ import {Array, Boolean, Function, Layer, Option} from 'effect'
 import type {PaneLeaf} from '@deslop/components/model'
 import {Row, black, ink, selected, status, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {hues} from '@deslop/components/styles'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {scopeApp} from '#app'
@@ -208,7 +209,7 @@ function Problem<M>(h: Native.H<M>, text: string, action?: {label: string; press
 }
 
 const drawing: ScopeUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
-	...nativeComponents<never>(),
+	...nativeComponents<never>({hue: hues.scope}),
 	chart: Waterfall,
 	diagnostics: Diagnostics,
 	entry: (_h, _id, _title, row) => row,

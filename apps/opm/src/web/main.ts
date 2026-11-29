@@ -9,6 +9,7 @@ import {Array, Boolean, Effect, Function, Layer, Number, Option, Queue, Schema, 
 import {FetchHttpClient, HttpClient} from 'effect/http'
 
 import type {PaneLeaf} from '@deslop/components/model'
+import {hues} from '@deslop/components/styles'
 import {Layout, Toolbar, WatchLayout, ink, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
@@ -137,7 +138,7 @@ function Reader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 }
 
 const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
-	...webComponents<never>(),
+	...webComponents<never>({hue: hues.opm}),
 	chapters: (h, screen, options, content) => {
 		const side = Boolean.match(options.older, {
 			onFalse: Function.constant('latest'),

@@ -10,6 +10,7 @@ import {Boolean, Effect, Function, Layer} from 'effect'
 import type {ButtonOptions, Press} from '@deslop/components/model'
 import {styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {hues} from '@deslop/components/styles'
 import {Authenticate, SignOutSession} from '@deslop/runtime/client/shell'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -81,7 +82,7 @@ function Notice<M>(h: Native.H<M>, text: string, retry?: Press) {
 		)
 }
 
-const components = nativeComponents<never>()
+const components = nativeComponents<never>({hue: hues.auth})
 
 const drawing: AuthUi<Native.H<never>, ReturnType<typeof components.view>, View.Content<never>> = {
 	...components,

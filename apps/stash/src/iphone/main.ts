@@ -33,6 +33,7 @@ import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 import type {PaneLeaf} from '@deslop/components/model'
 import {ListDetail, black, ink, status, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {hues} from '@deslop/components/styles'
 import {SignOut, SignOutSession} from '@deslop/runtime/client/shell'
 import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
@@ -72,7 +73,7 @@ function atDevice<A>(message: string, call: () => Promise<A>) {
 }
 // oxlint-enable typescript/no-restricted-types
 
-const components = nativeComponents<never>()
+const components = nativeComponents<never>({hue: hues.stash})
 
 // A button as the iPhone draws it: Stash's own look, compact or selected for a filter, dimmed when it cannot be pressed.
 function Button(

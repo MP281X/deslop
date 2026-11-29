@@ -53,7 +53,8 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 		backLabel: 'Back to Deploy',
 		detail: detailRows(host, screen, ui),
 		detailToolbar: screen.actions,
-		list: (active, wide) => ui.view(host, {key: 'apps'}, listRows(host, screen, active, wide, ui)),
+		list: (active, wide) =>
+			ui.section(host, '', ui.view(host, {key: 'apps'}, listRows(host, screen, active, wide, ui))),
 		sheet: sheet(host, screen, ui),
 		toolbar: {actions: [], choose: screen.choose}
 	})

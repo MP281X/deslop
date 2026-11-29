@@ -97,10 +97,23 @@ export function restartReason(restarts: readonly DateTime.Utc[], now: DateTime.U
 	return `Restarted ${recent.length} times in 10 min`
 }
 
-export function statistics(readings: readonly Reading[]) {
+function peakAndMean(readings: readonly Reading[]) {
 	const values = Array.getSomes(Array.map(readings, reading => reading.value))
-	if (Array.isArrayEmpty(values)) return '—'
-	return `${percentOf(Array.reduce(values, 0, Number.max))}, ${percentOf(Number.sumAll(values) / values.length)}`
+	if (Array.isArrayEmpty(values)) return undefined
+	return {mean: percentOf(Number.sumAll(values) / values.length), peak: percentOf(Array.reduce(values, 0, Number.max))}
+}
+
+export function statistics(readings: readonly Reading[]) {
+	const found = peakAndMean(readings)
+	if (found === undefined) return '—'
+	return `${found.peak}, ${found.mean}`
+}
+
+// What the chart says beside its title.
+export function summary(readings: readonly Reading[]) {
+	const found = peakAndMean(readings)
+	if (found === undefined) return ''
+	return `peak ${found.peak} · mean ${found.mean}`
 }
 
 // What the history pane says about itself: a failed or stale read, a source's problem, or an empty hour; nothing when all is well.

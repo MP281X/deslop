@@ -1,59 +1,120 @@
-import {Array, Boolean, Function} from 'effect'
+import {Array, Boolean, Function, Option} from 'effect'
 
-import {detailBody, detailFigure} from '#gallery/data.ts'
+import {detailBody, jobs, mark, now, readings, restarts} from '#gallery/data.ts'
 import {closeReader, dismissSheet, togglePending} from '#gallery/selection.ts'
 import type {GalleryView} from '#gallery/selection.ts'
-import type {RowOptions, Selection} from '#src/shared/model.ts'
+import type {Components} from '#src/shared/components.ts'
+import type {PaneLeaf, RowData, Selection} from '#src/shared/model.ts'
 
 export type GalleryDraw<Content> = {
-	action: (label: string, message: typeof closeReader | typeof dismissSheet | typeof togglePending) => Content
-	cover: () => Content
-	label: (text: string) => Content
-	reader: (detail: readonly Content[], closer: Content) => Content
-	sheetBody: () => Content
-	trend: () => Content
+	action: (label: string, message: typeof closeReader | typeof dismissSheet | typeof togglePending) => PaneLeaf<Content>
+	reader: (detail: readonly Content[], closer: PaneLeaf<Content>) => Content
+	sheetBody: () => PaneLeaf<Content>
 }
 
-export type GalleryRows<H, Content> = {
-	DetailText: (h: H, title: string, body: string, figure: string) => readonly Content[]
-	Row: (h: H, options: RowOptions<Content>) => Content
+function isJob(item: RowData) {
+	return Array.some(jobs, job => job.id === item.id)
 }
 
-function galleryList<H, Content>(
+function galleryRows<H, C, S>(
 	h: H,
 	options: GalleryView,
-	design: GalleryRows<H, Content>,
-	render: GalleryDraw<Content>
+	ui: Components<H, C, S>,
+	activeId: Selection['id'],
+	wide: boolean,
+	items: readonly RowData[]
 ) {
+	return Array.map(items, item =>
+		ui.row(h, {
+			active: activeId === item.id,
+			cover: Boolean.match(isJob(item), {
+				onFalse: () => ui.chip(h, {image: {pixel: true, source: mark}}),
+				onTrue: () => ui.chip(h, {problem: item.problem !== undefined, symbol: 'clock'})
+			}),
+			item,
+			muted: item.id === 't3',
+			select: options.selection.select,
+			trailing: Boolean.match(wide && item.id === 'minecraft', {
+				onFalse: Function.constUndefined,
+				onTrue: () => ui.metric(h, {leading: ui.sparkline(h, readings, now), value: item.trailing ?? '', wide: true})
+			})
+		})
+	)
+}
+
+function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S>, render: GalleryDraw<C>) {
 	function detail() {
 		if (options.loading || options.listOnly) return undefined
-		if (options.selected === undefined) {
-			return design.DetailText(h, 'Worker', 'Machine overview stays beside the list.', '13 services')
-		}
-		return [design.DetailText(h, options.selected.title, detailBody(options.selected), detailFigure(options.selected))]
+		const row = Option.fromUndefinedOr(options.selected)
+		return [
+			ui.headline(h, {
+				dot: Option.getOrUndefined(Option.map(row, item => item.problem?.status)),
+				lead: ui.chip(h, {image: {pixel: true, source: mark}, size: 56}),
+				line: Option.match(row, {onNone: Function.constant('13 services'), onSome: detailBody}),
+				title: Option.match(row, {onNone: Function.constant('Worker'), onSome: item => item.title})
+			}),
+			ui.history(h, {
+				empty: 'No CPU readings in the last hour',
+				now,
+				readings,
+				restarts,
+				summary: 'peak 1.4% · mean 0.6%',
+				title: 'CPU · last hour',
+				unit: '%'
+			}),
+			ui.section(
+				h,
+				'Details',
+				ui.view(
+					h,
+					{},
+					Array.map(
+						[
+							{
+								id: 'memory',
+								title: 'Memory',
+								trailing: Option.match(row, {
+									onNone: Function.constant('18.2 GiB'),
+									onSome: item => item.trailing ?? '—'
+								})
+							},
+							{id: 'load', title: 'Load', trailing: '0.46 · 0.41 · 0.38'},
+							{id: 'reach', title: 'Reach', trailing: 'Tailnet'}
+						],
+						fact => ui.row(h, {active: false, item: {...fact, line: ''}})
+					)
+				)
+			)
+		]
 	}
 
 	return {
 		defaultId: options.defaultId,
 		detail: detail(),
 		detailToolbar: options.detailToolbar,
-		empty: render.label('No matching services'),
-		header: render.label('On this worker'),
+		empty: ui.empty(h, {line: 'No matching services', mark, press: options.selection.back}),
 		list: Boolean.match(Array.isReadonlyArrayEmpty(options.rows), {
 			onFalse: () => (activeId: Selection['id'], wide: boolean) => [
-				render.label('Today'),
-				Array.map(options.rows, item =>
-					design.Row(h, {
-						active: activeId === item.id,
-						cover: render.cover(),
-						item,
-						muted: item.id === 't3',
-						select: options.selection.select,
-						trailing: Boolean.match(wide && item.id === 'duo-preview', {
-							onFalse: Function.constUndefined,
-							onTrue: render.trend
-						})
-					})
+				ui.section(
+					h,
+					'Jobs',
+					ui.view(h, {}, galleryRows(h, options, ui, activeId, wide, Array.filter(options.rows, isJob)))
+				),
+				ui.section(
+					h,
+					'Services',
+					ui.view(
+						h,
+						{},
+						galleryRows(
+							h,
+							options,
+							ui,
+							activeId,
+							wide,
+							Array.filter(options.rows, item => !isJob(item))
+						)
+					)
 				)
 			],
 			onTrue: Function.constUndefined
@@ -77,22 +138,14 @@ function galleryList<H, Content>(
 	}
 }
 
-export function renderGallery<H, Content, Screen>(
-	h: H,
-	options: GalleryView,
-	design: GalleryRows<H, Content> & {
-		Layout: (h: H, options: {content: Content}) => Screen
-		ListDetail: (h: H, options: ReturnType<typeof galleryList<H, Content>>) => Screen
-	},
-	render: GalleryDraw<Content>
-) {
+export function renderGallery<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S>, render: GalleryDraw<C>) {
 	if (options.reader) {
-		return design.Layout(h, {
+		return ui.layout(h, {
 			content: render.reader(
-				design.DetailText(h, 'Reader', 'The app draws this edge-to-edge screen.', '1 / 1'),
+				[ui.headline(h, {line: 'The app draws this edge-to-edge screen.', title: 'Reader'})],
 				render.action('Close reader', closeReader)
 			)
 		})
 	}
-	return design.ListDetail(h, galleryList(h, options, design, render))
+	return ui.listDetail(h, galleryList(h, options, ui, render))
 }

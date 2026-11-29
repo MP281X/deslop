@@ -5,6 +5,7 @@ import {BrowserHost, Html} from '@effect/ui/html'
 import {Layer, Option} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
+import {hues} from '@deslop/components/styles'
 import {status} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
@@ -32,7 +33,7 @@ function Site<M>(h: Html.H<M>, site: SiteRow) {
 }
 
 const drawing: DeployUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
-	...webComponents<never>(),
+	...webComponents<never>({hue: hues.deploy}),
 	site: Site
 }
 

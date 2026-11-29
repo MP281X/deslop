@@ -1,20 +1,24 @@
 import type {View} from '@effect/ui'
 import type {Html} from '@effect/ui/html'
 
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Boolean, Function, Number, Option} from 'effect'
 
 import {History, Sparkline} from './chart.ts'
-import {Layout, ListDetail, Row, status, styles, webStyle} from './design.ts'
+import {Card, DetailSkeleton, Icon, Layout, ListDetail, Row, status, styles, webStyle} from './design.ts'
 
+import {chipPaint, withHue} from '#src/shared/components.ts'
 import type {
+	ChipOptions,
 	Components,
+	EmptyOptions,
 	FieldOptions,
+	HeadlineOptions,
 	ImageOptions,
 	MetricOptions,
 	TextStyle,
 	ViewOptions
 } from '#src/shared/components.ts'
-import type {Absent, ButtonOptions, FactsOptions, Figure, PaneLeaf, Press, Status} from '#src/shared/model.ts'
+import type {Absent, ButtonOptions, FactsOptions, Figure, PaneLeaf, Press} from '#src/shared/model.ts'
 
 function ControlButton<M>(h: Html.H<M>, disabled: boolean | Absent) {
 	return h.button
@@ -49,10 +53,24 @@ function Message<M>(h: Html.H<M>, text: string, actions: readonly View.Input<M>[
 	return h.div.style({padding: '20px'}).children(h.p.attr('role', 'status').children(text), ...actions)
 }
 
-function Headline<M>(h: Html.H<M>, label: string, dot?: Status) {
-	return h.h1
-		.style({...webStyle(styles.heading), ...webStyle(styles.titleLine), margin: '0'})
-		.children(dot !== undefined && h.span.style({...webStyle(styles.dot), backgroundColor: status[dot]}), label)
+function Headline<M>(h: Html.H<M>, options: HeadlineOptions<View.Input<M>>) {
+	return h.div
+		.style({alignItems: 'center', display: 'flex', gap: '14px'})
+		.children(
+			options.lead,
+			h.div
+				.style(webStyle(styles.lead))
+				.children(
+					h.h1
+						.style({...webStyle(styles.headline), ...webStyle(styles.titleLine), margin: '0'})
+						.children(
+							options.dot !== undefined &&
+								h.span.style({...webStyle(styles.dot), backgroundColor: status[options.dot]}),
+							options.title
+						),
+					options.line !== undefined && h.p.style({...webStyle(styles.figure), margin: '0'}).children(options.line)
+				)
+		)
 }
 
 function Caption<M>(h: Html.H<M>, text: string) {
@@ -103,10 +121,6 @@ function Facts<M>(h: Html.H<M>, options: FactsOptions) {
 	]
 }
 
-function Skeleton<M>(h: Html.H<M>) {
-	return h.div.attr('aria-hidden', 'true').class('design-detail-skeleton')
-}
-
 function Box<M>(h: Html.H<M>, options: ViewOptions, children: readonly View.Input<M>[]) {
 	const element = Option.match(Option.fromUndefinedOr(options.key), {
 		onNone: () => h.div,
@@ -140,6 +154,58 @@ function Image<M>(h: Html.H<M>, options: ImageOptions) {
 		})
 }
 
+function Chip<M>(h: Html.H<M>, hue: string, options: ChipOptions) {
+	const size = options.size ?? 36
+	const paint = chipPaint(hue, options)
+	return h.span
+		.attr('aria-hidden', 'true')
+		.style({
+			...webStyle(styles.chip),
+			backgroundColor: paint.background,
+			borderRadius: `${Number.round(size / 4, 0)}px`,
+			color: paint.foreground,
+			fontSize: `${Number.round(size * 0.4, 0)}px`,
+			fontWeight: '700',
+			height: `${size}px`,
+			width: `${size}px`
+		})
+		.children(
+			options.symbol !== undefined && Icon(h, options.symbol, Number.round(size / 2, 0)),
+			options.image !== undefined &&
+				Image(h, {pixel: options.image.pixel, size: Number.round(size * 0.8, 0), source: options.image.source}),
+			options.text
+		)
+}
+
+function Empty<M>(h: Html.H<M>, options: EmptyOptions) {
+	const style = {
+		alignItems: 'center',
+		background: 'none',
+		border: '0',
+		boxSizing: 'border-box',
+		color: 'inherit',
+		cursor: options.press !== undefined && 'pointer',
+		display: 'flex',
+		flexDirection: 'column',
+		font: 'inherit',
+		gap: '18px',
+		height: '100%',
+		justifyContent: 'center',
+		minHeight: '240px',
+		padding: '0',
+		width: '100%'
+	} as const
+	const content = [
+		Image(h, {pixel: true, size: 96, source: options.mark}),
+		h.span.style(webStyle(styles.emptyLine)).children(options.line)
+	]
+	if (options.press === undefined) return h.div.style(style).children(...content)
+	return options
+		.press(h.button.attr('type', 'button'), 'click')
+		.style(style)
+		.children(...content)
+}
+
 function RowWithAction<M>(h: Html.H<M>, id: string, row: View.Input<M>, action?: View.Input<M>) {
 	return h.div.key(id).class('design-row-action').children(row, action)
 }
@@ -154,12 +220,18 @@ function Bar<M>(h: Html.H<M>, proportion: number) {
 function Metric<M>(h: Html.H<M>, options: MetricOptions<View.Input<M>>) {
 	return h.span
 		.class('design-metric')
-		.style(webStyle(styles.line))
+		.style({...webStyle(styles.figure), fontVariantNumeric: 'tabular-nums'})
 		.children(options.leading, h.span.children(options.value))
 }
 
 function Section<M>(h: Html.H<M>, title: string, content: View.Input<M>) {
-	return h.div.children(h.h2.style({...webStyle(styles.heading), margin: '0'}).children(title), content)
+	return h.div.children(
+		Boolean.match(title === '', {
+			onFalse: () => h.h2.style({...webStyle(styles.groupHeading), margin: '0'}).children(title),
+			onTrue: () => h.div.style({height: '10px'})
+		}),
+		Card(h, content)
+	)
 }
 
 function Form<M>(h: Html.H<M>, id: string, submit: Press, children: readonly View.Input<M>[]) {
@@ -198,31 +270,39 @@ function TextField<M>(h: Html.H<M>, options: FieldOptions) {
 		)
 }
 
-export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>> {
-	return {
-		bar: Bar,
-		button: Button,
-		caption: Caption,
-		facts: Facts,
-		figures: Figures,
-		form: Form,
-		headline: Headline,
-		history: History,
-		image: Image,
-		layout: Layout,
-		listDetail: ListDetail,
-		logs: Logs,
-		message: Message,
-		metric: Metric,
-		notice: Notice,
-		paragraph: Paragraph,
-		row: Row,
-		rowWithAction: RowWithAction,
-		section: Section,
-		skeleton: Skeleton,
-		sparkline: Sparkline,
-		text: Text,
-		textField: TextField,
-		view: Box
-	}
+// The drawing for one app: its hue tints the glyph chips and the chart.
+export function webComponents<M>(options: {
+	hue: string
+}): Components<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>> {
+	return withHue<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>>(
+		{
+			bar: Bar,
+			button: Button,
+			caption: Caption,
+			chip: Chip,
+			empty: Empty,
+			facts: Facts,
+			figures: Figures,
+			form: Form,
+			headline: Headline,
+			history: History,
+			image: Image,
+			layout: Layout,
+			listDetail: ListDetail,
+			logs: Logs,
+			message: Message,
+			metric: Metric,
+			notice: Notice,
+			paragraph: Paragraph,
+			row: Row,
+			rowWithAction: RowWithAction,
+			section: Section,
+			skeleton: DetailSkeleton,
+			sparkline: Sparkline,
+			text: Text,
+			textField: TextField,
+			view: Box
+		},
+		options.hue
+	)
 }

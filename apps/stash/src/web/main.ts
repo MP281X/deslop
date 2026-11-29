@@ -10,6 +10,7 @@ import {SecureRandom} from 'effect/crypto'
 import {FetchHttpClient, HttpBody, HttpClient} from 'effect/http'
 
 import type {PaneLeaf, Press} from '@deslop/components/model'
+import {hues} from '@deslop/components/styles'
 import {ListDetail, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
@@ -28,7 +29,7 @@ import type {TagName} from '#notes/contract.ts'
 import {parseBody} from '#notes/screen.ts'
 import {copiedLink, isWebLink} from '#notes/shared.ts'
 
-const components = webComponents<never>()
+const components = webComponents<never>({hue: hues.stash})
 
 // A button as the web draws it: a plain button in the Stash style, which a disabled one leaves unpressable.
 function Control<M>(h: Html.H<M>, press: Press, disabled = false) {

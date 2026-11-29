@@ -11,6 +11,7 @@ import Linking from 'react-native/Libraries/Linking/Linking'
 
 import {nativeControls, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {hues} from '@deslop/components/styles'
 import {SignOut, SignOutSession} from '@deslop/runtime/client/shell'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -45,7 +46,7 @@ const Image: <M>() => Native.ViewElement<M, never, Record<string, unknown>, 'gat
 
 // Gateway's buttons read as buttons by role, and its notices sit a little tighter than the shared ones.
 const controls = nativeControls({noticeStyle: {gap: 6}, useRole: true})
-const components = nativeComponents<never>()
+const components = nativeComponents<never>({hue: hues.gateway})
 
 function Sparkline<M>(h: Native.H<M>, values: readonly number[]) {
 	const points = tracePoints(values)

@@ -7,6 +7,7 @@ import {Boolean, Effect, Function, Layer, Option, pipe} from 'effect'
 import {FetchHttpClient, HttpClient, HttpClientResponse} from 'effect/http'
 
 import type {ButtonOptions, PaneLeaf, Press} from '@deslop/components/model'
+import {hues} from '@deslop/components/styles'
 import {Layout, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
@@ -69,7 +70,7 @@ function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
 }
 
 const drawing: AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
-	...webComponents<never>(),
+	...webComponents<never>({hue: hues.auth}),
 	button: (h, options) => Control(h, options),
 	cover: Cover,
 	line: Line,

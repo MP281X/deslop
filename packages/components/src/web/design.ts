@@ -11,18 +11,27 @@ import {Array, Boolean, Function, Option, Predicate, Record, pipe} from 'effect'
 import {WatchLayout} from './layout.ts'
 
 import type {LayoutStyle} from '#src/shared/components.ts'
-import {ListModel, RowModel, detailState, listChildren, listToolbar, paneChildren} from '#src/shared/model.ts'
+import {
+	ListModel,
+	RowModel,
+	detailState,
+	listChildren,
+	listToolbar,
+	paneChildren,
+	skeletonRows
+} from '#src/shared/model.ts'
 import type {
 	LayoutOptions,
+	PaneLeaf,
 	ListOptions,
 	ListParts,
-	PaneLeaf,
 	RowOptions,
 	SheetOptions,
+	SkeletonBar,
 	SymbolName,
 	ToolbarOptions
 } from '#src/shared/model.ts'
-import {fold, ink, selected, status, styles} from '#src/shared/styles.ts'
+import {fold, hairline, ink, selected, status, styles} from '#src/shared/styles.ts'
 
 const FONT = '-apple-system, system-ui, "Geist Variable", sans-serif'
 
@@ -30,6 +39,7 @@ const UNITLESS = ['aspectRatio', 'flex', 'flexGrow', 'flexShrink', 'fontWeight',
 
 const TRUNCATE: Html.Style = {minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}
 const FIGURES: Html.Style = {fontVariantNumeric: 'tabular-nums'}
+const ICON_SIZE = 18
 
 export {WatchLayout, ink, selected, status, styles}
 
@@ -78,15 +88,16 @@ const images = {
 	xmark: new URL('./symbols/xmark.png', import.meta.url).href
 } satisfies Record.ReadonlyRecord<SymbolName, string>
 
-function Icon<M>(h: Html.H<M>, name: SymbolName) {
+export function Icon<M>(h: Html.H<M>, name: SymbolName, size: number) {
 	return h.span
 		.attrs({'aria-hidden': 'true'})
 		.style({
 			backgroundColor: 'currentColor',
 			display: 'inline-block',
-			height: '18px',
+			flexShrink: '0',
+			height: `${size}px`,
 			mask: `url("${images[name]}") center / contain no-repeat`,
-			width: '18px'
+			width: `${size}px`
 		})
 }
 
@@ -133,20 +144,26 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 				.children(
 					options.cover,
 					h.span
-						.style(webStyle(styles.lead))
+						.style({...webStyle(styles.rowBody), borderTop: `.5px solid ${hairline}`})
 						.children(
 							h.span
-								.style(webStyle(styles.titleLine))
+								.style({...webStyle(styles.lead), minWidth: '45%'})
 								.children(
-									row.status !== undefined &&
-										h.span.style({...webStyle(styles.dot), backgroundColor: status[row.status]}),
-									h.span.style(title).children(row.title)
+									h.span
+										.style(webStyle(styles.titleLine))
+										.children(
+											row.status !== undefined &&
+												h.span.style({...webStyle(styles.dot), backgroundColor: status[row.status]}),
+											h.span.style(title).children(row.title)
+										),
+									row.line !== '' && h.span.style({...webStyle(styles.line), ...TRUNCATE}).children(row.line)
 								),
-							h.span.style({...webStyle(styles.line), ...TRUNCATE}).children(row.line)
-						),
-					options.trailing ??
-						(row.trailing !== undefined &&
-							h.span.style({...webStyle(styles.line), ...FIGURES, flexShrink: '0'}).children(row.trailing))
+							options.trailing ??
+								(row.trailing !== undefined &&
+									h.span
+										.style({...webStyle(styles.figure), ...FIGURES, flexShrink: '0', whiteSpace: 'nowrap'})
+										.children(row.trailing))
+						)
 				)
 	})
 }
@@ -163,7 +180,7 @@ function toolbarView<M>(h: Html.H<M>, toolbar?: ToolbarOptions, leading?: View.I
 						.class('design-control')
 						.attr('aria-label', action.label)
 						.style(control)
-						.children(Icon(h, action.symbol))
+						.children(Icon(h, action.symbol, ICON_SIZE))
 					if (action.menu === undefined) return toolbar.choose(button.key(action.id), 'click', () => action.id)
 					const id = `design-menu-${scope}-${action.id}`
 					return h.div.key(action.id).children(
@@ -205,9 +222,9 @@ function toolbarView<M>(h: Html.H<M>, toolbar?: ToolbarOptions, leading?: View.I
 												width: '100%'
 											})
 											.children(
-												item.symbol !== undefined && Icon(h, item.symbol),
+												item.symbol !== undefined && Icon(h, item.symbol, ICON_SIZE),
 												h.span.style({flex: '1'}).children(item.label),
-												item.checked === true && Icon(h, 'checkmark')
+												item.checked === true && Icon(h, 'checkmark', ICON_SIZE)
 											),
 										'click',
 										() => item.id
@@ -267,7 +284,7 @@ function chrome<M, R>(h: Html.H<M>, parts: ListParts, options: ListOptions<View.
 				.class('design-control')
 				.style(control)
 				.attrs({'aria-label': parts.listAction, 'aria-pressed': `${!parts.listHidden}`})
-				.children(Icon(h, 'sidebar.left')),
+				.children(Icon(h, 'sidebar.left', ICON_SIZE)),
 		!parts.wide &&
 			opened &&
 			options.selection
@@ -275,7 +292,7 @@ function chrome<M, R>(h: Html.H<M>, parts: ListParts, options: ListOptions<View.
 				.class('design-control')
 				.attr('aria-label', 'Back')
 				.style(control)
-				.children(Icon(h, 'chevron.left'))
+				.children(Icon(h, 'chevron.left', ICON_SIZE))
 	])
 }
 
@@ -299,30 +316,71 @@ export function Layout<M, R>(h: Html.H<M>, options: LayoutOptions<View.Input<M, 
 	)
 }
 
-function Skeleton<M>(h: Html.H<M>, width: string, height: string) {
-	return h.div.attr('aria-hidden', 'true').style({backgroundColor: '#202020', borderRadius: '4px', height, width})
+// Placeholder bars are one neutral gray, with no sweep and no hue.
+function Bone<M>(h: Html.H<M>, width: string, height: string) {
+	return h.span.style({...webStyle(styles.bone), display: 'block', height, width})
 }
 
-function RowSkeleton<M>(h: Html.H<M>, index: number) {
+// A rounded card holding rows; its first row's hairline falls above the card and is clipped.
+export function Card<M>(h: Html.H<M>, children: View.Input<M>) {
+	return h.div.style(webStyle(styles.card)).children(h.div.style({marginTop: '-1px'}).children(children))
+}
+
+function RowSkeleton<M>(h: Html.H<M>, bar: SkeletonBar, index: number) {
 	return h.div
 		.key(`${index}`)
-		.style({
-			...webStyle(styles.row),
-			alignItems: 'flex-start',
-			flexDirection: 'column',
-			gap: '6px',
-			justifyContent: 'center'
-		})
-		.children(Skeleton(h, '36%', '12px'), Skeleton(h, '52%', '10px'))
+		.style({...webStyle(styles.row), opacity: `${bar.opacity}`})
+		.children(
+			h.span.style({...webStyle(styles.bone), borderRadius: '9px', flexShrink: '0', height: '36px', width: '36px'}),
+			h.span
+				.style({...webStyle(styles.rowBody), borderTop: `.5px solid ${hairline}`})
+				.children(
+					h.span
+						.style({...webStyle(styles.lead), gap: '6px'})
+						.children(Bone(h, `${bar.title}%`, '13px'), Bone(h, `${bar.line}%`, '10px')),
+					Bone(h, '52px', '12px')
+				)
+		)
+}
+
+// Eight neutral rows shaped like real ones; they appear after 300 ms of loading.
+function ListSkeleton<M>(h: Html.H<M>) {
+	return h.div
+		.class('design-delayed')
+		.attr('aria-hidden', 'true')
+		.style({paddingBlock: '10px'})
+		.children(
+			Card(
+				h,
+				Array.map(skeletonRows, (bar, index) => RowSkeleton(h, bar, index))
+			)
+		)
+}
+
+// A title bar, a line and a chart-sized block; they appear after 300 ms of loading.
+export function DetailSkeleton<M>(h: Html.H<M>) {
+	return h.div
+		.class('design-delayed')
+		.attr('aria-hidden', 'true')
+		.style({display: 'flex', flexDirection: 'column', gap: '10px'})
+		.children(
+			Bone(h, '40%', '26px'),
+			Bone(h, '26%', '13px'),
+			h.span.style({
+				...webStyle(styles.bone),
+				borderRadius: '24px',
+				display: 'block',
+				height: '200px',
+				marginTop: '10px'
+			})
+		)
 }
 
 export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M, R>>) {
 	const detailLayout = detailState(options)
 
 	function list(parts: ListParts) {
-		const children = listChildren<PaneLeaf<View.Input<M, R>>, View.Input<M, R>>(options, parts, index =>
-			RowSkeleton(h, index)
-		)
+		const children = listChildren<PaneLeaf<View.Input<M, R>>, View.Input<M, R>>(options, parts, () => ListSkeleton(h))
 		return h.section
 			.attr('aria-label', 'List')
 			.style({
@@ -365,7 +423,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 										.children(
 											Boolean.match(detailLayout.pending, {
 												onFalse: () => paneChildren(options.detail),
-												onTrue: () => [Skeleton(h, '46%', '20px'), Skeleton(h, '72%', '14px')]
+												onTrue: () => [DetailSkeleton(h)]
 											})
 										)
 								)
@@ -373,19 +431,4 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 				options.sheet !== undefined && Sheet<M, R>(h, options.sheet)
 			)
 	})
-}
-
-export function DetailText<M>(h: Html.H<M>, title: string, body: string, figure: string) {
-	return [
-		h.h1.style({...webStyle(styles.heading), margin: '0'}).children(title),
-		h.p.style({...webStyle(styles.body), margin: '0'}).children(body),
-		h.p
-			.style({
-				...webStyle(styles.line),
-				...FIGURES,
-				fontFamily: '"SF Mono", "Geist Mono Variable", monospace',
-				margin: '0'
-			})
-			.children(figure)
-	]
 }

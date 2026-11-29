@@ -7,6 +7,7 @@ import {BrowserHost, Html} from '@effect/ui/html'
 import {Array, Boolean, Function, Layer, Option} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
+import {hues} from '@deslop/components/styles'
 import {Row, WatchLayout, selected, status, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
@@ -158,7 +159,7 @@ function Skeleton<M>(h: H<M>) {
 }
 
 const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
-	...webComponents<never>(),
+	...webComponents<never>({hue: hues.scope}),
 	chart: Waterfall,
 	diagnostics: (h, _screen, span) => Diagnostics(h, span),
 	entry: (h, id, title, row) => h.div.key(id).attr('title', title).children(row),

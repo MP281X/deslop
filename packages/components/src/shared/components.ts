@@ -1,5 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
+import {Boolean, Function} from 'effect'
 import type {DateTime, Record} from 'effect'
 
 import type {Reading} from '#src/shared/chart.ts'
@@ -13,8 +14,10 @@ import type {
 	PaneLeaf,
 	Press,
 	RowOptions,
-	Status
+	Status,
+	SymbolName
 } from '#src/shared/model.ts'
+import {chipFill, ink, status, tint} from '#src/shared/styles.ts'
 
 export type LayoutStyle = Record.ReadonlyRecord<string, string | number>
 export type ViewStyle = LayoutStyle & Native.ViewStyle
@@ -29,6 +32,25 @@ export type ViewOptions = {
 
 export type ImageOptions = {pixel: boolean; size: number; source: string}
 
+// A rounded square holding an app's mark, a symbol tinted in the app's hue (red for a problem) or a letter.
+export type ChipOptions = {
+	image?: {pixel: boolean; source: string} | Absent
+	problem?: boolean | Absent
+	size?: number | Absent
+	symbol?: SymbolName | Absent
+	text?: string | Absent
+}
+
+// The app's mark centred over one quiet line; with a press the whole screen is the tap target.
+export type EmptyOptions = {line: string; mark: string; press?: Press | Absent}
+
+export type HeadlineOptions<Content> = {
+	title: string
+	dot?: Status | Absent
+	lead?: Content | Absent
+	line?: string | Absent
+}
+
 export type MetricOptions<Content> = {
 	value: string
 	leading?: Content | Absent
@@ -41,21 +63,25 @@ export type HistoryOptions = {
 	now: DateTime.Utc
 	readings: readonly Reading[]
 	restarts: readonly DateTime.Utc[]
+	// What the title line says beside it, such as "peak 1.4% · mean 0.3%".
+	summary: string
 	title: string
+	// Appended to each value the chart labels, such as "%".
+	unit: string
 }
 
 export type FieldOptions = {disabled: boolean; input: Press; label: string; placeholder: string; value: string}
 
 // What a screen's view draws with, implemented once per host: `H` is the host's element builders and `C` its content.
-export type Components<H, C, S> = {
+export type HueDrawing<H, C, S> = {
 	bar: (host: H, proportion: number) => PaneLeaf<C>
 	button: (host: H, options: ButtonOptions) => PaneLeaf<C>
 	caption: (host: H, text: string) => PaneLeaf<C>
+	empty: (host: H, options: EmptyOptions) => PaneLeaf<C>
 	facts: (host: H, options: FactsOptions) => readonly PaneLeaf<C>[]
 	figures: (host: H, values: readonly Figure[]) => PaneLeaf<C>
 	form: (host: H, id: string, submit: Press, children: readonly C[]) => PaneLeaf<C>
-	headline: (host: H, title: string, dot?: Status) => PaneLeaf<C>
-	history: (host: H, options: HistoryOptions) => PaneLeaf<C>
+	headline: (host: H, options: HeadlineOptions<C>) => PaneLeaf<C>
 	image: (host: H, options: ImageOptions) => PaneLeaf<C>
 	layout: (host: H, options: LayoutOptions<C> & {content: C}) => S
 	listDetail: (host: H, options: ListOptions<C>) => S
@@ -68,10 +94,44 @@ export type Components<H, C, S> = {
 	regularSheetHeight?: number | Absent
 	row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
 	rowWithAction: (host: H, id: string, row: C, action?: C) => PaneLeaf<C>
+	// A heading, if the title is not empty, above a rounded card holding its rows.
 	section: (host: H, title: string, content: C) => PaneLeaf<C>
+	// The detail's placeholder: a title bar, a line and a chart-sized block, drawn after 300 ms of loading.
 	skeleton: (host: H) => PaneLeaf<C>
 	sparkline: (host: H, readings: readonly Reading[], now: DateTime.Utc) => PaneLeaf<C>
 	text: (host: H, style: TextStyle, text: string) => PaneLeaf<C>
 	textField: (host: H, options: FieldOptions) => PaneLeaf<C>
 	view: (host: H, options: ViewOptions, children: readonly C[]) => PaneLeaf<C>
+}
+
+// A host's drawing with an app's hue bound into the pieces it tints.
+export type Components<H, C, S> = HueDrawing<H, C, S> & {
+	chip: (host: H, options: ChipOptions) => PaneLeaf<C>
+	history: (host: H, options: HistoryOptions) => PaneLeaf<C>
+}
+
+export function withHue<H, C, S>(
+	drawing: HueDrawing<H, C, S> & {
+		chip: (host: H, hue: string, options: ChipOptions) => PaneLeaf<C>
+		history: (host: H, hue: string, options: HistoryOptions) => PaneLeaf<C>
+	},
+	hue: string
+): Components<H, C, S> {
+	return {
+		...drawing,
+		chip: (host, options) => drawing.chip(host, hue, options),
+		history: (host, options) => drawing.history(host, hue, options)
+	}
+}
+
+// A glyph chip is the hue tinted on itself, or red for a problem; any other chip is neutral.
+export function chipPaint(hue: string, options: ChipOptions) {
+	const color = Boolean.match(options.problem === true, {
+		onFalse: Function.constant(hue),
+		onTrue: Function.constant(status.error)
+	})
+	return Boolean.match(options.symbol === undefined, {
+		onFalse: () => ({background: tint(color), foreground: color}),
+		onTrue: Function.constant({background: chipFill, foreground: ink})
+	})
 }

@@ -20,6 +20,7 @@ const Filter = Schema.Literals([
 	'All',
 	'Problems',
 	'Empty',
+	'Loading',
 	...Array.makeBy(41, index => `Queue ${index + 1}` as const)
 ])
 export type Visibility = typeof Visibility.Type
@@ -169,6 +170,7 @@ export function makeGallery<V extends View.Elements>(
 			ToggledPending: $ => $.evolve({pending: !$.model.pending}),
 			ToggledReader: $ => $.evolve({reader: !$.model.reader}),
 			ToolbarChosen: ($, message) => {
+				if (message.id === 'Loading') return $.evolve({loading: true})
 				if (Schema.is(Filter)(message.id)) return $.evolve({filter: message.id})
 				if (Schema.is(Visibility)(message.id)) return $.evolve({visibility: message.id})
 				if (message.id === 'list-only') return $.evolve({listOnly: !$.model.listOnly})
