@@ -31,16 +31,16 @@ import {
 import type {SignedAccount} from '#identity/contract.ts'
 import {identityFields, identityMessages, accessState, showSignOut, signed} from '#identity/screen.ts'
 import {
+	admissionOf,
 	filterAction,
-	loading,
+	group,
 	notice,
-	peopleEntries,
 	peopleFields,
+	peopleGroups,
 	peopleMessages,
 	personDetail,
 	personRow,
-	problem,
-	row
+	problem
 } from '#people/screen.ts'
 import type {RetryTarget} from '#people/screen.ts'
 import {sessionEntries, sessionsFields, sessionsMessages} from '#sessions/screen.ts'
@@ -91,7 +91,11 @@ function detailOf(model: Model, viewer: SignedAccount, signingOut: boolean, now:
 	if (id === undefined || id === viewer.id || viewer.role !== 'Admin') {
 		return {
 			actions: showSignOut(signingOut, viewer),
-			entries: [row(personRow(viewer)), ...sessionEntries(model.sessions, now), ...signOut, ...account]
+			detail: {
+				groups: [group('Sessions', sessionEntries(model.sessions, now))],
+				notes: [...signOut, ...account],
+				person: personRow(viewer)
+			}
 		}
 	}
 	return personDetail(model.people, id, {account, signOut}, model.admission)
@@ -141,15 +145,12 @@ const Screen = Component.define({
 			return {
 				...answered,
 				accountNotes: [],
-				detail: [
-					...loading('account', 1),
-					...Boolean.match(selected === undefined, {onFalse: () => [], onTrue: () => loading('sessions', 2)})
-				],
+				detail: undefined,
 				detailToolbar: [],
+				groups: [],
 				id: undefined,
 				kind: 'directory',
-				loading: false,
-				people: loading('people', 3),
+				loading: true,
 				reload,
 				selection: open,
 				toolbar: {actions: [], choose}
@@ -172,7 +173,7 @@ const Screen = Component.define({
 		if (viewer.role !== 'Admin') {
 			return {
 				...answered,
-				detail: selectedPerson.entries,
+				detail: selectedPerson.detail,
 				kind: 'sessions',
 				reload,
 				selection: {...open, id: undefined},
@@ -182,15 +183,15 @@ const Screen = Component.define({
 		return {
 			...answered,
 			accountNotes: problem(model.account, 'account'),
-			detail: selectedPerson.entries,
+			detail: selectedPerson.detail,
 			detailToolbar: selectedPerson.actions,
+			groups: Boolean.match(AsyncResult.isInitial(model.people), {
+				onFalse: () => peopleGroups(model.people, model.waitingOnly, viewer, now, model.admission?.pending === true),
+				onTrue: () => []
+			}),
 			id: viewer.id,
 			kind: 'directory',
-			loading: false,
-			people: Boolean.match(AsyncResult.isInitial(model.people), {
-				onFalse: () => peopleEntries(model.people, model.waitingOnly, viewer, now),
-				onTrue: () => loading('people', 3)
-			}),
+			loading: AsyncResult.isInitial(model.people),
 			reload,
 			selection: open,
 			toolbar: {actions: [filterAction(model.waitingOnly)], choose}
@@ -265,23 +266,22 @@ const Screen = Component.define({
 			const viewer = signed($.model.account)
 			if (viewer?.role !== 'Admin') return $.model
 			if (message.id === 'all' || message.id === 'waiting') return $.evolve({waitingOnly: message.id === 'waiting'})
-			const personId = selectedOf($.model.route)
+			const answer = Option.getOrUndefined(admissionOf(message.id))
 			if (
-				(message.id !== 'approve' && message.id !== 'deny') ||
-				personId === undefined ||
+				answer === undefined ||
 				$.model.admission?.pending === true ||
 				!Option.exists(readValue($.model.people), rows =>
-					Array.some(rows, person => person.id === personId && person.role === 'Waiting')
+					Array.some(rows, person => person.id === answer.id && person.role === 'Waiting')
 				)
 			) {
 				return $.model
 			}
-			return $.evolve({admission: {id: personId, pending: true}}).run(
+			return $.evolve({admission: {id: answer.id, pending: true}}).run(
 				pipe(
-					Admit.make({allow: message.id === 'approve', id: personId}),
+					Admit.make(answer),
 					Command.match({
-						onFailure: error => Message.Admission({error, id: personId, viewer: viewer.id}),
-						onSuccess: () => Message.Admission({id: personId, viewer: viewer.id})
+						onFailure: error => Message.Admission({error, id: answer.id, viewer: viewer.id}),
+						onSuccess: () => Message.Admission({id: answer.id, viewer: viewer.id})
 					})
 				)
 			)

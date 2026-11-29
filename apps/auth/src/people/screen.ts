@@ -3,7 +3,7 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {RowData, ToolbarAction} from '@deslop/components/model'
+import type {RowData, SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {ageOf, monthOf} from '@deslop/runtime/shared/format'
@@ -31,10 +31,20 @@ export const peopleMessages = {
 export type Mark = typeof Mark.Type
 export const Mark = Schema.TaggedUnion({
 	Avatar: {initial: Schema.String, url: Schema.optional(Schema.String)},
-	Device: {device: Schema.Literals(['apple', 'android', 'windows', 'linux', 'browser'])}
+	Device: {device: Schema.Literals(['apple', 'android', 'windows', 'linux', 'browser'])},
+	Glyph: {symbol: Schema.Literals(['clock'] satisfies readonly SymbolName[])}
 })
 
-export type AuthRow = {item: RowData; mark: Mark}
+// A row, its mark and, for a person waiting to join, the answers to their request.
+export type Avatar = typeof Mark.cases.Avatar.Type
+
+export type AuthRow = {item: RowData; mark: Mark; answers?: readonly AdmissionItem[]}
+
+// A titled card of entries, or an untitled one.
+export type Group = {title: string; entries: readonly Entry[]}
+
+// What a detail pane holds: the person's headline, its cards and the notices below them.
+export type Detail = {person?: AuthRow; groups: readonly Group[]; notes: readonly Entry[]}
 
 export type RetryTarget = typeof RetryTarget.Type
 const RetryTarget = Schema.Union([Reader, Schema.Literal('sign-out')])
@@ -63,6 +73,10 @@ export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reade
 	}
 	if (AsyncResult.isFailure(result)) return [notice(`Couldn’t refresh ${reader}`, reader)]
 	return []
+}
+
+export function group(title: string, entries: readonly Entry[]) {
+	return {entries, title} satisfies Group
 }
 
 export function lineOf(parts: readonly unknown[]) {
@@ -110,16 +124,33 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 	} satisfies AuthRow
 }
 
-// The people an admin lists, the viewer in their own account's words.
-export function peopleEntries(
+export type AdmissionItem = ToolbarMenuItem & {symbol: SymbolName}
+
+// Each ID names the person it answers, so a row's menu and the detail's buttons run the same way.
+function admissionItems(person: Account, pending: boolean) {
+	return [
+		{destructive: true, disabled: pending, id: `deny:${person.id}`, label: `Deny @${person.name}`, symbol: 'xmark'},
+		{disabled: pending, id: `approve:${person.id}`, label: `Approve @${person.name}`, symbol: 'checkmark'}
+	] satisfies readonly AdmissionItem[]
+}
+
+export function admissionOf(id: string) {
+	return Option.flatMap(String.match(/^(approve|deny):(.+)$/u)(id), found =>
+		Option.map(Schema.decodeUnknownOption(UserId)(found[2]), user => ({allow: found[1] === 'approve', id: user}))
+	)
+}
+
+// The people an admin lists, the viewer in their own account's words: those in, then those waiting for approval.
+export function peopleGroups(
 	people: PeopleRead,
 	waitingOnly: boolean,
 	viewer: Account,
-	now: DateTime.Utc
-): readonly Entry[] {
+	now: DateTime.Utc,
+	pending: boolean
+): readonly Group[] {
 	const notices = problem(people, 'people')
 	return Option.match(readValue(people), {
-		onNone: () => notices,
+		onNone: () => [group('', notices)],
 		onSome: rows => {
 			const shown = Boolean.match(waitingOnly, {
 				onFalse: () => rows,
@@ -127,27 +158,40 @@ export function peopleEntries(
 			})
 			if (Array.isReadonlyArrayEmpty(shown)) {
 				return [
-					notice(
-						Boolean.match(waitingOnly, {
-							onFalse: Function.constant('No people'),
-							onTrue: Function.constant('No requests for approval')
-						})
-					),
-					...notices
+					group('', [
+						notice(
+							Boolean.match(waitingOnly, {
+								onFalse: Function.constant('No people'),
+								onTrue: Function.constant('No requests for approval')
+							})
+						),
+						...notices
+					])
 				]
 			}
-			return [
-				...Array.map(shown, person =>
-					row(
-						personRow(
+			function entriesOf(waiting: boolean) {
+				return pipe(
+					shown,
+					Array.filter(person => (person.role === 'Waiting') === waiting),
+					Array.map(person => {
+						const made = personRow(
 							Boolean.match(person.id === viewer.id, {onFalse: () => person, onTrue: () => viewer}),
 							person,
 							now
 						)
-					)
-				),
-				...notices
-			]
+						if (!waiting) return row(made)
+						return row({
+							...made,
+							answers: admissionItems(person, pending),
+							mark: Mark.cases.Glyph.make({symbol: 'clock'})
+						})
+					})
+				)
+			}
+			return Array.filter(
+				[group('People', entriesOf(false)), group('Waiting', entriesOf(true)), group('', notices)],
+				found => Array.isReadonlyArrayNonEmpty(found.entries)
+			)
 		}
 	})
 }
@@ -164,23 +208,29 @@ export function filterAction(waitingOnly: boolean) {
 	} satisfies ToolbarAction
 }
 
-// One person's detail for an admin: their row, and the answer to their request for access.
+export type Found = {actions: readonly ToolbarAction[]; detail: Detail}
+
+// One person's detail for an admin: their headline, and the answer to their request for access.
 export function personDetail(
 	people: PeopleRead,
 	id: UserId,
 	tail: {readonly account: readonly Entry[]; readonly signOut: readonly Entry[]},
 	admission?: Admission
-) {
+): Found {
 	const person = pipe(
 		readValue(people),
 		Option.flatMap(rows => Array.findFirst(rows, candidate => candidate.id === id)),
 		Option.getOrUndefined
 	)
 	if (person === undefined) {
-		if (AsyncResult.isInitial(people)) return {actions: [], entries: [...loading('people', 1), ...tail.signOut]}
+		if (AsyncResult.isInitial(people)) {
+			return {actions: [], detail: {groups: [group('', loading('people', 1))], notes: tail.signOut}}
+		}
 		const issues = problem(people, 'people')
-		if (Array.isReadonlyArrayNonEmpty(issues)) return {actions: [], entries: [...issues, ...tail.signOut]}
-		return {actions: [], entries: [notice('Person not found'), ...tail.signOut]}
+		if (Array.isReadonlyArrayNonEmpty(issues)) {
+			return {actions: [], detail: {groups: [], notes: [...issues, ...tail.signOut]}}
+		}
+		return {actions: [], detail: {groups: [], notes: [notice('Person not found'), ...tail.signOut]}}
 	}
 	const waiting = person.role === 'Waiting'
 	const answer = pipe(
@@ -190,16 +240,15 @@ export function personDetail(
 	)
 	const actions = Boolean.match(waiting, {
 		onFalse: () => [],
-		onTrue: () =>
-			[
-				{disabled: admission?.pending, id: 'deny', label: `Deny @${person.name}`, symbol: 'xmark'},
-				{disabled: admission?.pending, id: 'approve', label: `Approve @${person.name}`, symbol: 'checkmark'}
-			] satisfies readonly ToolbarAction[]
+		onTrue: () => admissionItems(person, admission?.pending === true)
 	})
-	function entries() {
+	function notes() {
 		if (answer?.error !== undefined) return [notice(answer.error)]
 		if (!waiting) return [notice('Only your browser sessions are visible')]
 		return []
 	}
-	return {actions, entries: [row(personRow(person)), ...entries(), ...tail.signOut, ...tail.account]}
+	return {
+		actions,
+		detail: {groups: [], notes: [...notes(), ...tail.signOut, ...tail.account], person: personRow(person)}
+	}
 }

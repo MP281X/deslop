@@ -2,13 +2,13 @@ import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
 
-import {Boolean, Effect, Function, Layer, Option, pipe} from 'effect'
+import {Boolean, Effect, Function, Layer, Number, Option, pipe} from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpClientResponse} from 'effect/http'
 
 import type {ButtonOptions, PaneLeaf, Press} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
-import {Layout, styles, webStyle} from '@deslop/components/web'
+import {styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {AuthError, signInUrl} from '@deslop/runtime/shared/auth'
@@ -19,25 +19,30 @@ import {RecoverSignIn, ReturnTo, SignOut, StartSignIn, AuthRoute, layerAuth} fro
 import {Workspace} from '#view'
 import type {AuthUi, LineRole} from '#view'
 
-import {marks, visibleToolbar} from '#identity/view.ts'
-import {Mark} from '#people/screen.ts'
-import {AVATAR} from '#people/view.ts'
+import {marks} from '#identity/view.ts'
+import type {Avatar} from '#people/screen.ts'
+import {avatarStyle} from '#people/view.ts'
 import {returnTarget} from '#sign-ins/shared.ts'
+import icon from '#web/icon.svg'
 
 const MARK_STYLE = {flexShrink: '0', height: '20px', objectFit: 'contain', width: '20px'}
 const control = {...webStyle(styles.control), border: '0', color: styles.title.color, cursor: 'pointer', gap: '8px'}
 
-function Cover<M>(h: Html.H<M>, mark: Mark) {
-	if (Mark.isAnyOf(['Device'])(mark)) return h.img.style(MARK_STYLE).attrs({alt: '', src: marks[mark.device]})
+function Picture<M>(h: Html.H<M>, avatar: Avatar, size: number) {
 	return h.span
 		.attr('aria-hidden', 'true')
-		.style({...webStyle(AVATAR), ...webStyle(styles.title)})
+		.style({
+			...webStyle(avatarStyle(size)),
+			...webStyle(styles.title),
+			fontSize: `${Number.round(size * 0.4, 0)}px`,
+			fontWeight: '700'
+		})
 		.children(
-			mark.initial,
-			mark.url !== undefined &&
+			avatar.initial,
+			avatar.url !== undefined &&
 				h.img
 					.style({height: '100%', inset: '0', objectFit: 'cover', position: 'absolute', width: '100%'})
-					.attrs({alt: '', referrerpolicy: 'no-referrer', src: mark.url})
+					.attrs({alt: '', referrerpolicy: 'no-referrer', src: avatar.url})
 		)
 }
 
@@ -71,17 +76,10 @@ function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
 
 const drawing: AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...webComponents<never>({hue: hues.auth}),
+	avatar: Picture,
 	button: (h, options) => Control(h, options),
-	cover: Cover,
 	line: Line,
-	memberList: (h, options) =>
-		Layout(h, {
-			content: h.section
-				.attr('aria-label', 'Browser sessions')
-				.style({...webStyle(styles.rows), overflowY: 'auto'})
-				.children(options.rows),
-			toolbar: visibleToolbar(options.toolbar)
-		}),
+	mark: icon,
 	notice: Notice,
 	signIn: (h, options) => Control(h, options, true)
 }
