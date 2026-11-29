@@ -151,7 +151,7 @@ export function historyChart(options: HistoryChartOptions) {
 			return {
 				hidden: Option.match(end, {
 					onNone: Function.constFalse,
-					onSome: point => (Math.abs(point.top - top) * options.plot) / 100 < 14
+					onSome: point => point.left > 90 && (Math.abs(point.top - top) * options.plot) / 100 < 12
 				}),
 				label: labelled(step * (3 - index), options.unit),
 				top

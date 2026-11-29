@@ -1,10 +1,10 @@
 import {Array, Boolean, Function, Option} from 'effect'
 
-import {detailBody, jobs, mark, now, readings, restarts} from '#gallery/data.ts'
+import {detailBody, detailFigure, mark, now, readings, restarts} from '#gallery/data.ts'
 import {closeReader, dismissSheet, togglePending} from '#gallery/selection.ts'
 import type {GalleryView} from '#gallery/selection.ts'
 import type {Components} from '#src/shared/components.ts'
-import type {PaneLeaf, RowData, Selection} from '#src/shared/model.ts'
+import type {PaneLeaf, Selection} from '#src/shared/model.ts'
 
 export type GalleryDraw<Content> = {
 	action: (label: string, message: typeof closeReader | typeof dismissSheet | typeof togglePending) => PaneLeaf<Content>
@@ -12,29 +12,24 @@ export type GalleryDraw<Content> = {
 	sheetBody: () => PaneLeaf<Content>
 }
 
-function isJob(item: RowData) {
-	return Array.some(jobs, job => job.id === item.id)
-}
-
 function galleryRows<H, C, S>(
 	h: H,
 	options: GalleryView,
 	ui: Components<H, C, S>,
 	activeId: Selection['id'],
-	wide: boolean,
-	items: readonly RowData[]
+	wide: boolean
 ) {
-	return Array.map(items, item =>
+	return Array.map(options.rows, item =>
 		ui.row(h, {
 			active: activeId === item.id,
-			cover: Boolean.match(isJob(item), {
-				onFalse: () => ui.chip(h, {image: {pixel: true, source: mark}}),
-				onTrue: () => ui.chip(h, {problem: item.problem !== undefined, symbol: 'clock'})
+			cover: Boolean.match(item.problem === undefined, {
+				onFalse: () => ui.chip(h, {problem: true, symbol: 'exclamationmark.circle'}),
+				onTrue: () => ui.chip(h, {image: {pixel: true, source: mark}})
 			}),
 			item,
 			muted: item.id === 't3',
 			select: options.selection.select,
-			trailing: Boolean.match(wide && item.id === 'minecraft', {
+			trailing: Boolean.match(wide && item.id === 'duo-preview', {
 				onFalse: Function.constUndefined,
 				onTrue: () => ui.metric(h, {leading: ui.sparkline(h, readings, now), value: item.trailing ?? '', wide: true})
 			})
@@ -50,7 +45,10 @@ function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S
 			ui.headline(h, {
 				dot: Option.getOrUndefined(Option.map(row, item => item.problem?.status)),
 				lead: ui.chip(h, {image: {pixel: true, source: mark}, size: 56}),
-				line: Option.match(row, {onNone: Function.constant('13 services'), onSome: detailBody}),
+				line: Option.match(row, {
+					onNone: Function.constant('Machine overview stays beside the list.'),
+					onSome: detailBody
+				}),
 				title: Option.match(row, {onNone: Function.constant('Worker'), onSome: item => item.title})
 			}),
 			ui.history(h, {
@@ -62,29 +60,7 @@ function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S
 				title: 'CPU · last hour',
 				unit: '%'
 			}),
-			ui.section(
-				h,
-				'Details',
-				ui.view(
-					h,
-					{},
-					Array.map(
-						[
-							{
-								id: 'memory',
-								title: 'Memory',
-								trailing: Option.match(row, {
-									onNone: Function.constant('18.2 GiB'),
-									onSome: item => item.trailing ?? '—'
-								})
-							},
-							{id: 'load', title: 'Load', trailing: '0.46 · 0.41 · 0.38'},
-							{id: 'reach', title: 'Reach', trailing: 'Tailnet'}
-						],
-						fact => ui.row(h, {active: false, item: {...fact, line: ''}})
-					)
-				)
-			)
+			ui.caption(h, Option.match(row, {onNone: Function.constant('13 services'), onSome: detailFigure}))
 		]
 	}
 
@@ -92,31 +68,11 @@ function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S
 		defaultId: options.defaultId,
 		detail: detail(),
 		detailToolbar: options.detailToolbar,
-		empty: ui.empty(h, {line: 'No matching services', mark, press: options.selection.back}),
+		empty: ui.empty(h, {line: 'No matching services', mark, press: options.clear}),
+		header: ui.caption(h, 'On this worker'),
 		list: Boolean.match(Array.isReadonlyArrayEmpty(options.rows), {
-			onFalse: () => (activeId: Selection['id'], wide: boolean) => [
-				ui.section(
-					h,
-					'Jobs',
-					ui.view(h, {}, galleryRows(h, options, ui, activeId, wide, Array.filter(options.rows, isJob)))
-				),
-				ui.section(
-					h,
-					'Services',
-					ui.view(
-						h,
-						{},
-						galleryRows(
-							h,
-							options,
-							ui,
-							activeId,
-							wide,
-							Array.filter(options.rows, item => !isJob(item))
-						)
-					)
-				)
-			],
+			onFalse: () => (activeId: Selection['id'], wide: boolean) =>
+				ui.section(h, 'Today', ui.view(h, {}, galleryRows(h, options, ui, activeId, wide))),
 			onTrue: Function.constUndefined
 		}),
 		loading: options.loading,
@@ -142,7 +98,7 @@ export function renderGallery<H, C, S>(h: H, options: GalleryView, ui: Component
 	if (options.reader) {
 		return ui.layout(h, {
 			content: render.reader(
-				[ui.headline(h, {line: 'The app draws this edge-to-edge screen.', title: 'Reader'})],
+				[ui.headline(h, {line: 'The app draws this edge-to-edge screen.', title: 'Reader'}), ui.caption(h, '1 / 1')],
 				render.action('Close reader', closeReader)
 			)
 		})

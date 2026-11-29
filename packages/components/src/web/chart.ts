@@ -42,6 +42,7 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 	const empty = chart.end === undefined && Array.isArrayEmpty(chart.restarts)
 	return h.figure
 		.class('design-history')
+		.attrs({'aria-label': `${options.title}, ${options.summary}`, role: 'img'})
 		.style({'--hue': hue})
 		.children(
 			h.div
@@ -92,7 +93,7 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 								chart.end !== undefined &&
 									h.span
 										.class('design-end-label')
-										.style({top: `${chart.end.top}%`})
+										.style({insetInlineStart: `${chart.end.left}%`, top: `${chart.end.top}%`})
 										.children(chart.end.value),
 								pipe(
 									chart.levels,

@@ -233,13 +233,7 @@ function Metric<M>(h: Native.H<M>, options: MetricOptions<Native.NoTextInput<M>>
 				.style(
 					Boolean.match(options.wide === true, {
 						onFalse: () => ({...styles.figure, fontVariant: FIGURES}),
-						onTrue: () => ({
-							...styles.figure,
-							flexShrink: 1,
-							fontVariant: FIGURES,
-							textAlign: 'right' as const,
-							width: 92
-						})
+						onTrue: () => ({...styles.figure, fontVariant: FIGURES, minWidth: 92, textAlign: 'right' as const})
 					})
 				)
 				.children(options.value)

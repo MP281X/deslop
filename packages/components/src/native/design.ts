@@ -105,7 +105,7 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 						.style({...styles.rowBody, borderTopColor: hairline, borderTopWidth: 0.5})
 						.children(
 							h.view
-								.style({...styles.lead, minWidth: '45%'})
+								.style(styles.lead)
 								.children(
 									h.view
 										.style(styles.titleLine)

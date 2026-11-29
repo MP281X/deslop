@@ -6,7 +6,7 @@ import {ItemId} from '#inventory/contract.ts'
 import type {Snapshot} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
 import type {MachineHistory} from '#metrics/contract.ts'
-import {machineReadings, statistics} from '#metrics/screen.ts'
+import {machineReadings} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
 
@@ -45,7 +45,6 @@ export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 			onSome: sample => `${gib(sample.memoryUsed)} / ${gib(sample.memoryTotal)} GiB`
 		}),
 		name: machineName(snapshot),
-		peak: statistics(readings),
 		readings
 	}
 }

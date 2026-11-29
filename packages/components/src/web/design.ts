@@ -147,7 +147,7 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 						.style({...webStyle(styles.rowBody), borderTop: `.5px solid ${hairline}`})
 						.children(
 							h.span
-								.style({...webStyle(styles.lead), minWidth: '45%'})
+								.style(webStyle(styles.lead))
 								.children(
 									h.span
 										.style(webStyle(styles.titleLine))

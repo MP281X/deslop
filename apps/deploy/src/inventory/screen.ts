@@ -40,7 +40,7 @@ import {
 import type {Row} from './shared.ts'
 
 import type {AppHour, MachineHistory, Sample} from '#metrics/contract.ts'
-import {appFigures, appReadings, memoryOf, restartReason, statistics} from '#metrics/screen.ts'
+import {appFigures, appReadings, memoryOf, restartReason} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 
 const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success: Snapshot})
@@ -363,10 +363,6 @@ export function appDetail(row: Row, rows: readonly Row[], now: DateTime.Utc, his
 			Option.map(at => ({label: 'Uptime', value: durationOf(DateTime.distance(at, now))})),
 			Option.toArray
 		),
-		...Boolean.match(Array.isReadonlyArrayNonEmpty(readings) && !scheduled, {
-			onFalse: () => [],
-			onTrue: () => [{label: 'Peak, mean', value: statistics(readings)}]
-		}),
 		...Boolean.match(scheduled, {
 			onFalse: () => [],
 			onTrue: () => [{label: 'Next run', value: shown(item.next, at => clockOf(at))}]

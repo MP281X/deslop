@@ -19,8 +19,6 @@ export function overview<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H,
 		]),
 		historyChart(host, screen, ui, screen.machine.readings, []),
 		...historyNotices(host, screen, ui),
-		...ui.facts(host, {
-			values: [{label: 'Peak, mean', value: screen.machine.peak}, ...load('Load (1m / 5m / 15m)', screen.load)]
-		})
+		...ui.facts(host, {values: load('Load (1m / 5m / 15m)', screen.load)})
 	]
 }

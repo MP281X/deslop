@@ -152,8 +152,14 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions)
 					h.view
 						.style({alignItems: 'baseline', flexDirection: 'row', gap: 12, justifyContent: 'space-between'})
 						.children(
-							h.text.style({...styles.title, fontSize: 15}).children(options.title),
-							h.text.style(styles.line).children(options.summary)
+							h.text
+								.style({...styles.title, flexShrink: 0, fontSize: 15})
+								.prop('numberOfLines', 1)
+								.children(options.title),
+							h.text
+								.style({...styles.line, flexShrink: 1})
+								.prop('numberOfLines', 1)
+								.children(options.summary)
 						),
 					Boolean.match(empty, {
 						onFalse: () =>
@@ -217,8 +223,8 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions)
 												color: hue,
 												fontSize: 12,
 												fontWeight: '600',
-												left: '100%',
-												marginLeft: 8,
+												left: `${plotted.end.left}%`,
+												marginLeft: 10,
 												marginTop: -8,
 												position: POSITION,
 												top: `${plotted.end.top}%`
