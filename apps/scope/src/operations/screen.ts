@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, Option, Order, Schema, pipe} from 'effect'
+import {Array, Boolean, DateTime, Option, Order, Schema, pipe} from 'effect'
 
 import type {RowData, ToolbarAction} from '@deslop/components/model'
 import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
@@ -8,6 +8,14 @@ import type {Search} from '#reads'
 
 import {AppName, Operation, Runtime} from '#telemetry/contract.ts'
 import type {OperationTrace, Overview} from '#telemetry/contract.ts'
+
+const RANGE_LABELS: Record<TimeFrame, string> = {
+	'1h': 'last hour',
+	'7d': 'last 7 days',
+	'10m': 'last 10 minutes',
+	'24h': 'last 24 hours',
+	'30d': 'last 30 days'
+}
 
 const SIDES: Record<Runtime, string> = {ci: 'CI', mobile: 'iOS', server: 'Server', unknown: '', web: 'Web'}
 
@@ -219,6 +227,7 @@ export function operationRows(overview: Option.Option<Overview>, source: Option.
 				onSome: error => `Failed in ${error.span}`
 			})
 			return {
+				failed: entry.operation.failures > 0,
 				hint: Option.match(failure, {
 					onNone: () => reason,
 					onSome: error =>
@@ -226,8 +235,7 @@ export function operationRows(overview: Option.Option<Overview>, source: Option.
 				}),
 				item: {
 					id: operationId(key),
-					line: side,
-					...problemDot(entry.operation.failures > 0, reason),
+					line: Boolean.match(entry.operation.failures > 0, {onFalse: () => side, onTrue: () => reason}),
 					title: entry.operation.name,
 					trailing: `${countWithFailures} · ${durationOf(entry.operation.p50Ms)}`
 				} satisfies RowData,
@@ -241,26 +249,19 @@ export function activeOperationId(key: Option.Option<OperationKey>) {
 	return Option.map(key, operationId)
 }
 
-// The bar's app and range menus, and the retry a stale read offers.
-export function controls(options: {
-	knownSources: readonly AppName[]
-	range: TimeFrame
-	source: Option.Option<AppName>
-	stale: boolean
-}) {
-	const sources = Array.map(options.knownSources, name => ({
-		checked: Option.contains(options.source, name),
-		id: `app:${name}`,
-		label: name
-	}))
+// The picker tile's line: the time frame the clock button chose.
+export function rangeLabel(range: TimeFrame) {
+	return RANGE_LABELS[range]
+}
+
+// The apps the picker offers, the chosen one marked.
+export function appChoices(knownSources: readonly AppName[], source: Option.Option<AppName>) {
+	return Array.map(knownSources, name => ({active: Option.contains(source, name), id: `app:${name}`, name}))
+}
+
+// The bar's range menu, and the retry a stale read offers.
+export function controls(options: {range: TimeFrame; stale: boolean}) {
 	const actions: ToolbarAction[] = [
-		{
-			disabled: Array.isReadonlyArrayEmpty(sources),
-			id: 'apps',
-			label: Option.match(options.source, {onNone: Function.constant('Apps'), onSome: name => `App: ${name}`}),
-			menu: sources,
-			symbol: 'square.stack'
-		},
 		{
 			id: 'ranges',
 			label: `Range: ${options.range}`,

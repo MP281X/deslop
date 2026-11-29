@@ -27,7 +27,7 @@ import type {
 	ToolbarAction,
 	ToolbarOptions
 } from '#src/shared/model.ts'
-import {black, fold, hairline, ink, selected, status, styles} from '#src/shared/styles.ts'
+import {black, fold, hairline, ink, status, styles} from '#src/shared/styles.ts'
 
 const PRESSED_STYLE = {backgroundColor: '#2b2b2b'}
 // The Duo system column overlays Fabric.
@@ -41,7 +41,7 @@ const SCREEN_STYLE = {
 	top: 0
 } as const satisfies Native.ViewStyle
 
-export {black, fold, ink, selected, status, styles}
+export {black, fold, ink, status, styles}
 
 type NativeView<Tag extends string> = <M>() => Native.ViewElement<M, never, Record<string, unknown>, Tag>
 

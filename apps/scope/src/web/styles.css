@@ -1,41 +1,6 @@
-.scope-notice {
-	color: #a1a1a1;
-	padding: 12px;
-}
-
-.scope-notice p {
-	margin: 0 0 8px;
-}
-
-.scope-control {
-	min-height: 40px;
-	padding-inline: 12px;
-	border: 0;
-	border-radius: 8px;
-	background: #202020;
-	color: inherit;
-	font: inherit;
-	cursor: pointer;
-}
-
-.scope-list-split {
-	display: grid;
-	gap: 8px;
-	grid-template-rows: repeat(2, minmax(0, 1fr));
-	height: calc(100dvh - 68px);
-}
-
-.scope-list-split > div {
-	overflow-y: auto;
-	overscroll-behavior-y: contain;
-}
-
-.scope-trace {
-	min-width: 0;
-}
-
 .scope-waterfall {
 	max-height: 60dvh;
+	padding: 0 14px 14px;
 	overflow: auto;
 	overscroll-behavior: contain;
 }
@@ -43,15 +8,14 @@
 .scope-axis,
 .scope-lanes {
 	position: relative;
-	margin-inline: 8px;
 }
 
 .scope-axis {
 	position: sticky;
 	top: 0;
 	z-index: 1;
-	height: 25px;
-	background: #000;
+	height: 36px;
+	background: #1c1c1e;
 	color: #a1a1a1;
 	font:
 		12px 'SF Mono',
@@ -61,7 +25,7 @@
 
 .scope-axis span {
 	position: absolute;
-	top: 4px;
+	top: 12px;
 	transform: translateX(-50%);
 	white-space: nowrap;
 }
@@ -95,7 +59,7 @@
 	height: 22px;
 	padding: 0;
 	border: 0;
-	border-radius: 0;
+	border-radius: 4px;
 	background: transparent;
 	color: #f4f4f4;
 	font:
@@ -117,6 +81,7 @@
 	display: flex;
 	align-items: center;
 	overflow: hidden;
+	border-radius: 4px;
 	white-space: nowrap;
 }
 
@@ -140,97 +105,4 @@
 .scope-after {
 	top: 4px;
 	white-space: nowrap;
-}
-
-.scope-diagnostics {
-	min-width: 0;
-	padding-block-start: 8px;
-}
-
-.scope-diagnostics :is(p, dl, dd, ol, pre) {
-	margin: 0;
-}
-
-.scope-diagnostics :is(ol, dl, .scope-failure) {
-	padding: 8px 12px;
-}
-
-.scope-diagnostics :is(dd, pre, p) {
-	overflow-wrap: anywhere;
-	white-space: pre-wrap;
-}
-
-.scope-diagnostics ol {
-	list-style-type: none;
-}
-
-.scope-diagnostics a {
-	color: inherit;
-}
-
-.scope-failure {
-	color: #ff453a;
-}
-
-.scope-field,
-.scope-log {
-	display: grid;
-	gap: 12px;
-	padding-block: 2px;
-	font-size: 13px;
-}
-
-.scope-field {
-	grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-}
-
-.scope-field dt,
-.scope-log time {
-	color: #a1a1a1;
-	overflow-wrap: anywhere;
-}
-
-.scope-field dd {
-	text-align: end;
-}
-
-.scope-log {
-	grid-template-columns: max-content minmax(0, 1fr);
-}
-
-.scope-log :is(time, pre) {
-	font:
-		12px 'SF Mono',
-		'Geist Mono',
-		monospace;
-}
-
-.scope-trace-skeleton {
-	display: grid;
-	gap: 10px;
-}
-
-.scope-trace-skeleton span {
-	display: block;
-	height: 12px;
-	margin-inline: 8px;
-	border-radius: 3px;
-	background: #202020;
-}
-
-.scope-trace-skeleton .scope-lanes span {
-	margin: 0;
-}
-
-@media (width >= 2560px) {
-	.scope-trace-body {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(400px, 34%);
-	}
-
-	.scope-waterfall,
-	.scope-diagnostics {
-		max-height: calc(100dvh - 160px);
-		overflow: auto;
-	}
 }

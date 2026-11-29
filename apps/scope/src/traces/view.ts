@@ -1,28 +1,152 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Boolean, Function, Option, pipe} from 'effect'
+
+import {hairline, ink, muted, status, styles} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
 import type {ScopeUi} from '#view'
 
-import {failureNotice} from '#operations/view.ts'
+import {failureNotice, scopeMark} from '#operations/view.ts'
+import type {SpanDetail} from '#traces/screen.ts'
 
-// The chosen trace: its summary and waterfall, with the details of the span in focus.
+const ROW = {
+	alignItems: 'flex-start',
+	display: 'flex',
+	flexDirection: 'row',
+	gap: 12,
+	paddingBlock: 10,
+	paddingInline: 16
+} as const
+
+// One attribute: its key and value, the value a link where it is a URL.
+function attribute<H, C, S>(
+	host: H,
+	screen: ScopeScreen,
+	ui: ScopeUi<H, C, S>,
+	field: SpanDetail['fields'][number],
+	index: number
+) {
+	const value = {...ui.code, ...styles.line, color: muted, textAlign: 'right'} as const
+	return ui.view(host, {key: field.id}, [
+		...Boolean.match(index === 0, {
+			onFalse: () => [
+				ui.view(host, {decorative: true, style: {backgroundColor: hairline, height: 0.5, marginInline: 16}}, [])
+			],
+			onTrue: Array.empty
+		}),
+		ui.view(host, {style: ROW}, [
+			ui.view(host, {style: {flex: 1, minWidth: 0}}, [
+				ui.text(host, {...ui.code, ...styles.line, color: ink}, field.label)
+			]),
+			ui.view(host, {style: {flex: 1.35, minWidth: 0}}, [
+				Option.match(Option.fromUndefinedOr(field.url), {
+					onNone: () => ui.text(host, value, field.value),
+					onSome: url => ui.link(host, screen, {url, value: field.value}, value)
+				})
+			])
+		])
+	])
+}
+
+function failure<H, C, S>(host: H, ui: ScopeUi<H, C, S>, error: {message: string; title: string}) {
+	return ui.section(
+		host,
+		'',
+		ui.view(host, {key: 'failure', style: ROW}, [
+			ui.chip(host, {problem: true, symbol: 'exclamationmark.circle'}),
+			ui.view(host, {style: {display: 'flex', flex: 1, flexDirection: 'column', gap: 3, minWidth: 0}}, [
+				ui.text(host, {...styles.title, fontWeight: '600'}, error.title),
+				ui.text(host, {...ui.code, ...styles.line, color: status.error}, error.message)
+			])
+		])
+	)
+}
+
+function logs<H, C, S>(host: H, ui: ScopeUi<H, C, S>, entries: SpanDetail['logs']) {
+	return ui.section(
+		host,
+		'Logs',
+		ui.view(
+			host,
+			{key: 'logs'},
+			Array.map(entries, log =>
+				ui.view(host, {key: log.id, style: ROW}, [
+					ui.text(host, {...ui.code, ...styles.line}, log.time),
+					ui.view(host, {style: {flex: 1, minWidth: 0}}, [
+						ui.text(
+							host,
+							{
+								...ui.code,
+								...styles.line,
+								color: Boolean.match(log.failed, {onFalse: () => ink, onTrue: () => status.error})
+							},
+							log.text
+						)
+					])
+				])
+			)
+		)
+	)
+}
+
+function span<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>, detail: SpanDetail) {
+	return [
+		...Option.match(detail.failure, {onNone: Array.empty, onSome: error => [failure(host, ui, error)]}),
+		ui.section(
+			host,
+			'Span',
+			ui.row(host, {
+				active: false,
+				cover: ui.chip(host, {
+					problem: detail.failed,
+					symbol: Boolean.match(detail.failed, {
+						onFalse: Function.constant('square.stack' as const),
+						onTrue: Function.constant('exclamationmark.circle' as const)
+					})
+				}),
+				item: detail.row
+			})
+		),
+		...Boolean.match(Array.isReadonlyArrayNonEmpty(detail.fields), {
+			onFalse: Array.empty,
+			onTrue: () => [
+				ui.section(
+					host,
+					'Attributes',
+					ui.view(
+						host,
+						{key: 'attributes'},
+						Array.map(detail.fields, (field, index) => attribute(host, screen, ui, field, index))
+					)
+				)
+			]
+		}),
+		...Boolean.match(Array.isReadonlyArrayNonEmpty(detail.logs), {
+			onFalse: Array.empty,
+			onTrue: () => [logs(host, ui, detail.logs)]
+		})
+	]
+}
+
+// The chosen trace: its headline, the waterfall, then the span in focus; the first child is what the web keeps in view.
 export function detailView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
-	if (screen.detail.state === 'empty') return ui.note(host, screen.detail.text, false)
-	if (screen.detail.state === 'loading') return ui.loading(host)
-	if (screen.detail.state === 'problem') return failureNotice(host, screen, ui, screen.detail.failure)
-	return ui.trace(host, {
-		chart: Option.getOrUndefined(
+	if (screen.detail.state === 'empty') return [ui.empty(host, {line: screen.detail.text, mark: scopeMark})]
+	if (screen.detail.state === 'loading') return [ui.skeleton(host)]
+	if (screen.detail.state === 'problem') return [failureNotice(host, screen, ui, screen.detail.failure)]
+	return [
+		ui.entry(
+			host,
+			'trace-headline',
+			Option.getOrUndefined(screen.detail.started),
+			ui.headline(host, {line: screen.detail.line, title: screen.detail.title})
+		),
+		Option.getOrElse(
 			pipe(
 				screen.detail.chart,
 				Option.liftPredicate(chart => Array.isReadonlyArrayNonEmpty(chart.bars)),
-				Option.map(chart => ui.chart(host, screen, chart))
-			)
+				Option.map(chart => ui.section(host, '', ui.chart(host, screen, chart)))
+			),
+			() => ui.notice(host, 'No spans')
 		),
-		diagnostics: Option.getOrUndefined(Option.map(screen.detail.span, span => ui.diagnostics(host, screen, span))),
-		started: Option.getOrUndefined(screen.detail.started),
-		summary: ui.row(host, {
-			active: false,
-			item: {id: 'trace-summary', line: screen.detail.age, title: screen.detail.title, trailing: screen.detail.duration}
-		})
-	})
+		...Option.match(screen.detail.span, {onNone: Array.empty, onSome: found => span(host, screen, ui, found)})
+	]
 }

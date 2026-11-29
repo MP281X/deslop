@@ -17,6 +17,7 @@ import type {Search} from '#reads'
 import {
 	OperationKey,
 	activeOperationId,
+	appChoices,
 	controls,
 	operationRows,
 	select,
@@ -38,6 +39,7 @@ const Model = Schema.Struct({
 	knownSources: Schema.Array(AppName),
 	opened: Schema.Option(AppName),
 	overview: OverviewRead,
+	picking: Schema.Boolean,
 	route: ScopeRoute,
 	trace: Schema.optionalKey(Schema.Struct({id: TraceId, result: TraceRead}))
 })
@@ -49,6 +51,7 @@ const Message = UiSchema.TaggedEnum({
 	OpenLink: {url: Schema.String},
 	Operation: {operation: OperationKey},
 	Overview: {range: TimeFrame, result: OverviewRead},
+	Picker: {open: Schema.Boolean},
 	Resize: {width: Schema.Finite},
 	Route: {route: ScopeRoute},
 	Span: {id: SpanId},
@@ -193,6 +196,7 @@ function screenFor(iphone: boolean) {
 			knownSources: [],
 			opened: Option.none(),
 			overview: AsyncResult.initial(),
+			picking: false,
 			route: $.props.route
 		}),
 		parts: (p, model) => {
@@ -206,12 +210,8 @@ function screenFor(iphone: boolean) {
 				onSome: value => value.operation.traces
 			})
 			const read = traceReadOf(model)
-			const actions = controls({
-				knownSources: model.knownSources,
-				range: rangeOf(model.route.search),
-				source: Option.orElse(selected.source, () => model.route.search.source),
-				stale: stale(model.overview) || stale(read)
-			})
+			const source = Option.orElse(selected.source, () => model.route.search.source)
+			const actions = controls({range: rangeOf(model.route.search), stale: stale(model.overview) || stale(read)})
 			const backActions: readonly ToolbarAction[] = Boolean.match(iphone && levelOf(model.route.search, iphone) > 1, {
 				onFalse: Array.empty,
 				onTrue: () => [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarAction]
@@ -220,6 +220,8 @@ function screenFor(iphone: boolean) {
 			const placeActionsInDetail = opened && Option.isNone(failure)
 			return {
 				activeTrace: Option.getOrUndefined(trace),
+				apps: appChoices(model.knownSources, source),
+				closePicker: p.part((el, event: string) => el.on(event, () => Message.Picker({open: false}))),
 				defaultId: Option.getOrUndefined(active),
 				detail: detailOf({
 					activeTrace: selected.activeTrace,
@@ -227,6 +229,7 @@ function screenFor(iphone: boolean) {
 					failure: failureOf(read),
 					loading: AsyncResult.isInitial(model.overview),
 					now: p.props.now,
+					operation: Option.map(selected.activeOperation, found => found.operation.name),
 					pickedSpan: selected.pickedSpan,
 					read
 				}),
@@ -238,7 +241,11 @@ function screenFor(iphone: boolean) {
 				failure,
 				loading: AsyncResult.isInitial(model.overview),
 				openLink: p.part((el, event: string, url: string) => el.on(event, Message.OpenLink({url}))),
+				openPicker: p.part((el, event: string, _id: string) => el.on(event, () => Message.Picker({open: true}))),
 				operations,
+				pickApp: p.part((el, event: string, id: string) => el.on(event, () => Message.Action({id}))),
+				picking: model.picking,
+				range: rangeOf(model.route.search),
 				reads: [model.overview, read],
 				resize: p.part((el, event: string) =>
 					el.on(event, payload => {
@@ -285,6 +292,7 @@ function screenFor(iphone: boolean) {
 						})
 					)
 				},
+				source: Option.getOrUndefined(source),
 				toolbar: {
 					actions: Boolean.match(placeActionsInDetail, {onFalse: () => actions, onTrue: Array.empty}),
 					choose: p.part(chooseToolbar<Message>(Message.Action))
@@ -320,7 +328,10 @@ function screenFor(iphone: boolean) {
 					return pipe(
 						$.model.knownSources,
 						Array.findFirst(app => message.id === `app:${app}`),
-						Option.match({onNone: () => $.model, onSome: app => navigate($, sourceSearch(openedSearch($.model), app))})
+						Option.match({
+							onNone: () => $.model,
+							onSome: app => navigate($.evolve({picking: false}), sourceSearch(openedSearch($.model), app))
+						})
 					)
 				}
 				if (String.startsWith('range:')(message.id)) {
@@ -367,6 +378,7 @@ function screenFor(iphone: boolean) {
 					overview: message.result
 				})
 			},
+			Picker: ($, message) => $.evolve({picking: message.open}),
 			Resize: ($, message) => {
 				if (message.width === $.model.chartWidth) return $.model
 				return $.evolve({chartWidth: message.width})

@@ -163,6 +163,7 @@ function spanDetail(span: TraceSpan) {
 	const line = `${appName(span.service)} · at ${durationOf(span.offsetMs)}`
 
 	return {
+		failed: span.status === 'failed',
 		failure,
 		fields,
 		logs: Array.map(span.logs, log => ({
@@ -171,16 +172,7 @@ function spanDetail(span: TraceSpan) {
 			text: log.message,
 			time: clockOf(log.time, 'millisecond')
 		})),
-		row: {
-			id: 'span',
-			line,
-			...Boolean.match(span.status === 'failed', {
-				onFalse: () => ({}),
-				onTrue: () => ({problem: {reason: line, status: 'error'}}) as const
-			}),
-			title: span.name,
-			trailing: durationOf(span.durationMs)
-		}
+		row: {id: 'span', line, title: span.name, trailing: durationOf(span.durationMs)} satisfies RowData
 	}
 }
 
@@ -189,13 +181,8 @@ export type SpanDetail = ReturnType<typeof spanDetail>
 export const LANE = 24
 export const BAR = 22
 export const SCALE = 12
-export const SKELETON_BARS = [
-	{left: '0%', top: 0, width: '100%'},
-	{left: '2%', top: LANE, width: '97%'},
-	{left: '6%', top: 2 * LANE, width: '3%'},
-	{left: '10%', top: 2 * LANE, width: '89%'},
-	{left: '14%', top: 3 * LANE, width: '85%'}
-] as const
+// The app's hue at half strength over the chip gray, the waterfall's bars.
+export const BAR_FILL = '#447a76'
 
 function waterfall(trace: TraceTree, focus: Option.Option<SpanId>, measured: number) {
 	const width = Number.max(1, measured)
@@ -205,14 +192,23 @@ function waterfall(trace: TraceTree, focus: Option.Option<SpanId>, measured: num
 	}
 	const spans = Record.fromIterableBy(trace.spans, span => span.spanId)
 
+	// A label is the span's name and duration; where that fits neither in nor after its bar, the duration alone does.
 	function geometry(span: TraceSpan) {
 		const bar = Number.clamp(pixels(span.durationMs), {maximum: width, minimum: Number.min(width, 2)})
 		const left = Number.clamp(pixels(span.offsetMs), {maximum: width - bar, minimum: 0})
-		const label = `${span.name} · ${durationOf(span.durationMs)}`
-		const labelWidth = label.length * SCALE * 0.61
 		const labelled = span.depth <= 1
-		const inside = labelled && bar >= labelWidth + 12
-		return {after: labelled && !inside && left + bar + labelWidth + 8 <= width, bar, inside, label, labelWidth, left}
+		const full = `${span.name} · ${durationOf(span.durationMs)}`
+		function fitted(label: string) {
+			const labelWidth = label.length * SCALE * 0.61
+			const inside = labelled && bar >= labelWidth + 12
+			return {after: labelled && !inside && left + bar + labelWidth + 8 <= width, inside, label, labelWidth}
+		}
+		const shown = pipe(
+			[fitted(full), fitted(durationOf(span.durationMs))],
+			Array.findFirst(candidate => candidate.inside || candidate.after),
+			Option.getOrElse(() => fitted(full))
+		)
+		return {...shown, bar, description: full, left}
 	}
 
 	// Leave enough room for a label next to a short job bar; steps pack into the rest of its lane.
@@ -236,8 +232,8 @@ function waterfall(trace: TraceTree, focus: Option.Option<SpanId>, measured: num
 				after: box.after,
 				bar: box.bar,
 				description: `${Option.match(parent, {
-					onNone: () => box.label,
-					onSome: ancestor => `${ancestor.name} · ${box.label}`
+					onNone: () => box.description,
+					onSome: ancestor => `${ancestor.name} · ${box.description}`
 				})} at ${durationOf(entry.span.offsetMs)}${suffix}`,
 				failed,
 				inside: box.inside,
@@ -311,6 +307,7 @@ export function detailOf(options: {
 	failure: Option.Option<Failure>
 	loading: boolean
 	now: DateTime.Utc
+	operation: Option.Option<string>
 	pickedSpan: Option.Option<SpanId>
 	read: AsyncResult.AsyncResult<TraceTree, unknown>
 }) {
@@ -330,17 +327,28 @@ export function detailOf(options: {
 		Option.orElse(() => Option.map(root, span => span.start))
 	)
 	const focus = focusOf(trace, options.pickedSpan)
+	const label = Option.match(active.summary, {onNone: () => String.slice(0, 8)(active.id), onSome: traceLabel})
+	const age = Option.match(started, {
+		onNone: Function.constant(''),
+		onSome: start => {
+			const since = ageOf(start, options.now)
+			return Boolean.match(since === 'now', {onFalse: () => `${since} ago`, onTrue: Function.constant(since)})
+		}
+	})
 	return {
-		age: Option.match(started, {onNone: Function.constant(''), onSome: start => ageOf(start, options.now)}),
 		chart: waterfall(
 			trace,
 			Option.map(focus, span => span.spanId),
 			options.chartWidth
 		),
-		duration: durationOf(trace.durationMs),
+		line: pipe([label, age, durationOf(trace.durationMs)], Array.filter(String.isNonEmpty), Array.join(' · ')),
 		span: Option.map(focus, spanDetail),
 		started: Option.map(started, start => clockOf(start, 'second')),
 		state: 'ready' as const,
-		title: Option.match(active.summary, {onNone: () => String.slice(0, 8)(active.id), onSome: traceLabel})
+		title: pipe(
+			options.operation,
+			Option.orElse(() => Option.map(root, span => span.name)),
+			Option.getOrElse(Function.constant(label))
+		)
 	}
 }
