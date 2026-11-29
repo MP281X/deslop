@@ -84,6 +84,13 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 			onTrue: Function.constant(styles.line.color)
 		})
 	}
+	const line = {
+		...styles.line,
+		fontFamily: Boolean.match(options.mono === true, {
+			onFalse: Function.constUndefined,
+			onTrue: Function.constant('ui-monospace')
+		})
+	}
 	return RowModel(h, {
 		key: options.item.id,
 		props: options.item,
@@ -92,6 +99,12 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 				onFalse: () => `, ${row.trailing}`,
 				onTrue: Function.constant('')
 			})
+			const label = pipe(
+				[row.overline?.text, row.title, row.line, row.summary, row.overline?.time],
+				Array.filter(Predicate.isString),
+				Array.filter(part => part !== ''),
+				Array.join(', ')
+			)
 			// The menu's items are the row's VoiceOver custom actions.
 			const base = Option.match(Option.fromUndefinedOr(options.actions), {
 				onNone: () => h.view,
@@ -115,7 +128,7 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 						.prop('accessible', true)
 						.prop('accessibilityRole', 'button')
 						.prop('accessibilityState', {selected: options.active})
-						.prop('accessibilityLabel', `${row.title}, ${row.line}${trailing}`)
+						.prop('accessibilityLabel', `${label}${trailing}`)
 			})
 			const drawn = element
 				.style({
@@ -128,24 +141,42 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 				})
 				.children(
 					options.cover,
-					h.view
-						.style({...styles.rowBody, borderTopColor: hairline, borderTopWidth: 0.5})
-						.children(
+					h.view.style({...styles.rowBody, borderTopColor: hairline, borderTopWidth: 0.5}).children(
+						h.view.style(styles.lead).children(
+							row.overline !== undefined &&
+								h.view
+									.style(styles.overlineLine)
+									.children(
+										h.text.style(styles.overline).prop('numberOfLines', 1).children(row.overline.text),
+										row.overline.time !== undefined &&
+											h.text.style({...styles.summary, fontVariant: FIGURES}).children(row.overline.time)
+									),
 							h.view
-								.style(styles.lead)
+								.style(styles.titleLine)
 								.children(
-									h.view
-										.style(styles.titleLine)
-										.children(
-											row.status !== undefined && h.view.style({...styles.dot, backgroundColor: status[row.status]}),
-											h.text.style(title).prop('numberOfLines', 1).children(row.title)
-										),
-									row.line !== '' && h.text.style(styles.line).prop('numberOfLines', 1).children(row.line)
+									row.status !== undefined && h.view.style({...styles.dot, backgroundColor: status[row.status]}),
+									h.text.style(title).prop('numberOfLines', 1).children(row.title)
 								),
-							options.trailing ??
-								(row.trailing !== undefined &&
-									h.text.style({...styles.figure, fontVariant: FIGURES}).children(row.trailing))
-						)
+							row.line !== '' &&
+								h.text
+									.style({
+										...line,
+										color: Boolean.match(row.status === 'error', {
+											onFalse: Function.constant(line.color),
+											onTrue: Function.constant(status.error)
+										})
+									})
+									.prop('numberOfLines', 1)
+									.children(row.line),
+							row.summary !== undefined && h.text.style(styles.summary).prop('numberOfLines', 2).children(row.summary)
+						),
+						options.trailing ??
+							(row.trailing !== undefined &&
+								// A long value wraps past 60% of the row, so the title beside it keeps its words.
+								h.text
+									.style({...styles.figure, flexShrink: 1, fontVariant: FIGURES, maxWidth: '60%', textAlign: 'right'})
+									.children(row.trailing))
+					)
 				)
 			// The row is measured once, then laid in a scroll view of its own width: a drag left reveals the button, a full drag commits.
 			return Option.match(

@@ -20,7 +20,9 @@ export type RowData = typeof RowData.Type
 const RowData = Schema.Struct({
 	id: Schema.String,
 	line: Schema.String,
+	overline: Schema.optional(Schema.Struct({text: Schema.String, time: Schema.optional(Schema.String)})),
 	problem: Schema.optional(Schema.Struct({reason: Schema.String, status: Schema.Literals(['error', 'warning'])})),
+	summary: Schema.optional(Schema.String),
 	title: Schema.String,
 	trailing: Schema.optional(Schema.String)
 })
@@ -113,9 +115,11 @@ export const RowModel = Component.define({
 		menuOpen: model.open,
 		menuX: model.menuX,
 		menuY: model.menuY,
+		overline: p.props.overline,
 		// The iPhone's swipe, once the scroll view stops moving, however it was let go.
 		settle: p.part((el, event: string) => el.on(event, () => RowMessage.SettledSwipe())),
 		status: p.props.problem?.status,
+		summary: p.props.summary,
 		title: p.props.title,
 		toggleMenu: p.part((el, event: string) =>
 			el.on(event, value => {
@@ -283,7 +287,8 @@ export type RowOptions<Content> = {
 	item: RowData
 	active: boolean
 	actions?: RowActions | Absent
-	cover?: Content
+	cover?: Content | Absent
+	mono?: boolean | Absent
 	muted?: boolean | Absent
 	select?: Selection['select']
 	trailing?: Content | Absent
@@ -321,6 +326,8 @@ export type ListOptions<Content> = LayoutOptions<Content> & {
 	selection: Selection
 	loading?: boolean
 	header?: Content | Absent
+	// On the iPhone, a bar floating over the foot of the list, such as a filter; the web ignores it.
+	listBar?: Content | Absent
 	empty?: Content | Absent
 	list?: ((activeId: Selection['id'], wide: boolean) => PaneContent<PaneLeaf<Content>>) | Absent
 	detail?: PaneContent<PaneLeaf<Content>> | Absent

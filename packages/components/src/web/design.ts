@@ -28,13 +28,15 @@ import {black, card, fold, hairline, ink, selected, status, styles} from '#src/s
 
 const FONT = '-apple-system, system-ui, "Geist Variable", sans-serif'
 
+const MONO = '"SF Mono", "Geist Mono Variable", monospace'
+
 const UNITLESS = ['aspectRatio', 'flex', 'flexGrow', 'flexShrink', 'fontWeight', 'opacity', 'order', 'zIndex']
 
 const TRUNCATE: Html.Style = {minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}
 const FIGURES: Html.Style = {fontVariantNumeric: 'tabular-nums'}
 const ICON_SIZE = 18
 
-export {FIGURES, FONT, TRUNCATE, WatchLayout, ink, selected, status, styles}
+export {FIGURES, FONT, MONO, TRUNCATE, WatchLayout, ink, selected, status, styles}
 
 export function webStyle(style: LayoutStyle) {
 	return Record.map(style, (value, key) => {

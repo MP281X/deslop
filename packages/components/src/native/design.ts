@@ -316,22 +316,35 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 		const children = listChildren<PaneLeaf<Native.NoTextInput<M, R>>, Native.NoTextInput<M, R>>(options, parts, () =>
 			ListSkeleton(h)
 		)
-		return h.scroll
-			.style(listStyle(parts))
-			.contentContainerStyle({
-				...styles.rows,
-				flexGrow: 1,
-				paddingRight: Boolean.match(parts.wide, {
-					onFalse: Function.constant(SYSTEM_COLUMN_WIDTH),
-					onTrue: Function.constant(styles.rows.paddingInline)
-				}),
-				paddingTop: Boolean.match(parts.wide, {
-					onFalse: Function.constant(styles.rows.paddingBlock),
-					onTrue: Function.constant(32)
+		const right = Boolean.match(parts.wide, {
+			onFalse: Function.constant(SYSTEM_COLUMN_WIDTH),
+			onTrue: Function.constant(styles.rows.paddingInline)
+		})
+		// The bar floats over the rows' foot; 76 clears its height and the gap under it, so the last row scrolls clear of it.
+		const bar = Option.getOrUndefined(
+			Option.filter(Option.fromUndefinedOr(options.listBar), () => options.list !== undefined)
+		)
+		return h.view.style(listStyle(parts)).children(
+			h.scroll
+				.style(styles.pane)
+				.contentContainerStyle({
+					...styles.rows,
+					flexGrow: 1,
+					paddingBottom: Boolean.match(bar === undefined, {
+						onFalse: Function.constant(76),
+						onTrue: Function.constant(styles.rows.paddingBlock)
+					}),
+					paddingRight: right,
+					paddingTop: Boolean.match(parts.wide, {
+						onFalse: Function.constant(styles.rows.paddingBlock),
+						onTrue: Function.constant(32)
+					})
 				})
-			})
-			.prop('contentInsetAdjustmentBehavior', 'never')
-			.children(...children)
+				.prop('contentInsetAdjustmentBehavior', 'never')
+				.children(...children),
+			bar !== undefined &&
+				h.view.style({bottom: 12, left: styles.rows.paddingInline, position: 'absolute', right}).children(bar)
+		)
 	}
 
 	return ListModel(h, {

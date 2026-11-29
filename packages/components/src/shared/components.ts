@@ -63,6 +63,8 @@ export type HistoryOptions = {
 	now: DateTime.Utc
 	readings: readonly Reading[]
 	restarts: readonly DateTime.Utc[]
+	// The labels under the plot, oldest first, such as `ruler` for the last hour.
+	ruler: readonly string[]
 	// What the title line says beside it, such as "peak 1.4% · mean 0.3%".
 	summary: string
 	title: string

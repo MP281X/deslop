@@ -4,6 +4,8 @@ import {Pressable} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Number, Option} from 'effect'
 
+import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
+
 import {History, Sparkline} from './chart.ts'
 import {
 	Card,
@@ -220,11 +222,13 @@ function Bar<M>(h: Native.H<M>, proportion: number) {
 		.children(h.view.style({backgroundColor: styles.line.color, borderRadius: 2, height: 4, width: `${proportion}%`}))
 }
 
+// A folded Duo's rows leave the text no room for a trend beside it, as the web drops it from rows under 300 px.
 function Metric<M>(h: Native.H<M>, options: MetricOptions<Native.NoTextInput<M>>) {
+	const window = Dimensions.get('window')
 	return h.view
 		.style({alignItems: 'center', flexDirection: 'row', gap: 8})
 		.children(
-			options.leading,
+			Number.min(window.width, window.height) >= 600 && options.leading,
 			h.text
 				.style(
 					Boolean.match(options.wide === true, {

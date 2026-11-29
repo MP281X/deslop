@@ -3,8 +3,9 @@ import {Array, Boolean, Function, Option} from 'effect'
 import {detailBody, detailFigure, logLines, mark, now, readings, restarts, rows} from '#gallery/data.ts'
 import {closeReader, dismissSheet, serviceItems, togglePending} from '#gallery/selection.ts'
 import type {GalleryView} from '#gallery/selection.ts'
+import {ruler} from '#src/shared/chart.ts'
 import type {Components} from '#src/shared/components.ts'
-import type {PaneLeaf, RowActions, Selection} from '#src/shared/model.ts'
+import type {PaneLeaf, RowActions, RowData, Selection} from '#src/shared/model.ts'
 
 export type GalleryDraw<Content> = {
 	action: (label: string, message: typeof closeReader | typeof dismissSheet | typeof togglePending) => PaneLeaf<Content>
@@ -15,6 +16,21 @@ export type GalleryDraw<Content> = {
 // What a service's menu and swipe offer, each item naming its row.
 function serviceActions(id: string, choose: RowActions['choose']) {
 	return {choose, items: serviceItems(id), swipe: `restart:${id}`} satisfies RowActions
+}
+
+// A Mail-style row carries its picture at the trailing edge, any other row its chip at the leading edge.
+function galleryCover<H, C, S>(h: H, item: RowData, ui: Components<H, C, S>) {
+	if (item.problem !== undefined) return ui.chip(h, {problem: true, symbol: 'exclamationmark.circle'})
+	if (item.overline !== undefined) return undefined
+	return ui.chip(h, {image: {pixel: true, source: mark}})
+}
+
+function galleryTrailing<H, C, S>(h: H, item: RowData, ui: Components<H, C, S>, wide: boolean) {
+	if (item.overline !== undefined) return ui.chip(h, {image: {pixel: true, source: mark}, size: 56})
+	if (wide && item.id === 'duo-preview') {
+		return ui.metric(h, {leading: ui.sparkline(h, readings, now), value: item.trailing ?? '', wide: true})
+	}
+	return undefined
 }
 
 function galleryRows<H, C, S>(
@@ -28,17 +44,12 @@ function galleryRows<H, C, S>(
 		ui.row(h, {
 			actions: serviceActions(item.id, options.toolbar.choose),
 			active: activeId === item.id,
-			cover: Boolean.match(item.problem === undefined, {
-				onFalse: () => ui.chip(h, {problem: true, symbol: 'exclamationmark.circle'}),
-				onTrue: () => ui.chip(h, {image: {pixel: true, source: mark}})
-			}),
+			cover: galleryCover(h, item, ui),
 			item,
+			mono: item.id === 'api-key',
 			muted: item.id === 't3',
 			select: options.selection.select,
-			trailing: Boolean.match(wide && item.id === 'duo-preview', {
-				onFalse: Function.constUndefined,
-				onTrue: () => ui.metric(h, {leading: ui.sparkline(h, readings, now), value: item.trailing ?? '', wide: true})
-			})
+			trailing: galleryTrailing(h, item, ui, wide)
 		})
 	)
 }
@@ -67,11 +78,12 @@ function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S
 				now,
 				readings,
 				restarts,
+				ruler,
 				summary: 'peak 1.4% · mean 0.6%',
 				title: 'CPU · last hour',
 				unit: '%'
 			}),
-			ui.caption(h, Option.match(row, {onNone: Function.constant('13 services'), onSome: detailFigure}))
+			ui.caption(h, Option.match(row, {onNone: Function.constant(`${rows.length} services`), onSome: detailFigure}))
 		]
 	}
 
