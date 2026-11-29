@@ -4,12 +4,12 @@ import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html, Markdown} from '@effect/ui/html'
 
-import {Array, Effect, Layer, Option, Predicate, Result, Stream, String, pipe} from 'effect'
+import {Array, Effect, Function, Layer, Option, Predicate, Result, Stream, String, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {FetchHttpClient, HttpBody, HttpClient} from 'effect/http'
 
-import type {PaneLeaf, Press} from '@deslop/components/model'
+import type {Absent, PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
 import {ListDetail, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
@@ -31,13 +31,6 @@ import {copiedLink, isWebLink} from '#notes/shared.ts'
 
 const components = webComponents<never>({hue: hues.stash})
 
-// A button as the web draws it: a plain button in the Stash style, which a disabled one leaves unpressable.
-function Control<M>(h: Html.H<M>, press: Press, disabled = false) {
-	const element = press(h.button, 'click').attr('type', 'button').class('stash-button')
-	if (!disabled) return element
-	return element.disabled(true).attr('data-disabled', '')
-}
-
 function TagButton<M>(h: Html.H<M>, screen: StashScreen, tag: TagName, count?: number) {
 	return screen
 		.filter(h.button, 'click', tag)
@@ -47,12 +40,12 @@ function TagButton<M>(h: Html.H<M>, screen: StashScreen, tag: TagName, count?: n
 		.children(tag, count !== undefined && h.small.children(`${count}`))
 }
 
-function report<M>(h: Html.H<M>, screen: StashScreen) {
+function report(h: Html.H<never>, screen: StashScreen) {
 	if (screen.report === undefined) return undefined
 	return h.div
 		.class('stash-report')
 		.attr('role', 'alert')
-		.children(h.p.children(screen.report), Control(h, screen.dismissProblem).children('Dismiss'))
+		.children(h.p.children(screen.report), components.button(h, {label: 'Dismiss', press: screen.dismissProblem}))
 }
 
 // What stands in for the notes when there is a message and a way on.
@@ -97,10 +90,15 @@ function Skeleton<M>(h: Html.H<M>) {
 		.children(h.div, h.div, h.div, h.div)
 }
 
-function ReaderView(h: Html.H<never>, screen: StashScreen, note: Reader) {
+function ReaderView(
+	h: Html.H<never>,
+	screen: StashScreen,
+	note: Reader,
+	related: PaneLeaf<View.Input<never>> | Absent
+) {
 	if (note.denied) return h.p.style(webStyle(styles.line)).children('Access denied')
-	return h.article.class('stash-reader').children(
-		h.h1.style(webStyle(styles.heading)).children(note.title),
+	return [
+		components.headline(h, {title: note.title}),
 		h.div.class('stash-meta').children(h.span.children(sourceIcon(h, note), note.source), h.time.children(note.saved)),
 		Array.isReadonlyArrayNonEmpty(note.pictures) &&
 			h.div
@@ -131,21 +129,18 @@ function ReaderView(h: Html.H<never>, screen: StashScreen, note: Reader) {
 		note.retry !== undefined &&
 			h.p
 				.class('stash-status')
-				.children(h.span.class('stash-error-dot'), note.retry, Control(h, screen.retry).children('Retry')),
-		!note.loading &&
-			Array.isReadonlyArrayNonEmpty(note.related) &&
-			h.section
-				.class('stash-related')
-				.attr('aria-label', 'Related notes')
 				.children(
-					h.p.style(webStyle(styles.line)).children('Related notes'),
-					Array.map(note.related, item => components.row(h, {active: false, item, select: screen.selection.select}))
-				)
-	)
+					h.span.class('stash-error-dot'),
+					note.retry,
+					components.button(h, {label: 'Retry', press: screen.retry})
+				),
+		related
+	]
 }
 
 const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...components,
+	gate: Gate,
 	header: (h, screen) =>
 		h.div.key('tags').children(
 			Array.isReadonlyArrayNonEmpty(screen.tags) &&
@@ -165,16 +160,10 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 		components.layout(h, {
 			content: h.div.class('stash-gate').children(h.a.attr('href', '/').children('Back to Stash'))
 		}),
-	list: (h, rows, note) => h.div.key('notes').children(rows, note),
+	list: (h, _screen, rows, note) => h.div.key('notes').children(rows, note),
+	listBar: Function.constUndefined,
 	loadingNote: Skeleton,
-	note: (h, screen, text, retryable) =>
-		h.p
-			.style(webStyle(styles.line))
-			.class('stash-notice')
-			.attr('role', 'status')
-			.children(text, retryable && Control(h, screen.retry).children('Retry')),
 	reader: ReaderView,
-	retry: (h, screen, message) => Gate(h, screen, message, Control(h, screen.retry).children('Retry')),
 	sheet: (h, screen) => ({
 		body: screen
 			.draftInput(h.textarea, 'input')
@@ -183,7 +172,12 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 			.value(screen.draft)
 	}),
 	signIn: (h, screen, message) =>
-		Gate(h, screen, message, Control(h, screen.signIn, screen.pending).children('Continue with GitHub')),
+		Gate(
+			h,
+			screen,
+			message,
+			components.button(h, {disabled: screen.pending, label: 'Continue with GitHub', press: screen.signIn})
+		),
 	stage: (h, screen, options) =>
 		h.div.class('stash-workspace').children(
 			ListDetail<never, never>(h, {
@@ -193,15 +187,16 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 					Option.map(sheet => ({
 						...sheet,
 						actions: [
-							Control(h, screen.dismiss).children('Cancel'),
-							Control(h, screen.save, screen.saveDisabled).children('Save')
+							components.button(h, {label: 'Cancel', press: screen.dismiss}),
+							components.button(h, {disabled: screen.saveDisabled, label: 'Save', press: screen.save})
 						]
 					})),
 					Option.getOrUndefined
 				)
 			}),
 			report(h, screen)
-		)
+		),
+	thumbnail: (h, path) => h.img.class('stash-thumb').attrs({alt: '', loading: 'lazy', src: path})
 }
 
 const App = StashApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))

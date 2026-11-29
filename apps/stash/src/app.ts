@@ -1,6 +1,6 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 
-import {Boolean, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -26,7 +26,7 @@ import {
 
 import {Kind, NoteId, TagName} from '#notes/contract.ts'
 import type {NoteItem} from '#notes/contract.ts'
-import {NotesModel, gatedReads, notesFields, notesScreen, select} from '#notes/screen.ts'
+import {NotesModel, allNotes, gatedReads, notesFields, notesScreen, select} from '#notes/screen.ts'
 
 const Message = UiSchema.TaggedEnum({
 	Account: {result: notesFields.account},
@@ -74,12 +74,12 @@ function run(action: Action) {
 	)
 }
 
-function readerAction(note: NoteItem, id: string) {
-	if (id === 'regenerate') return Action.cases.Regenerate.make({id: note.id})
-	if (id === 'share') {
+function noteAction(note: NoteItem, verb: string) {
+	if (verb === 'regenerate') return Action.cases.Regenerate.make({id: note.id})
+	if (verb === 'share') {
 		return Action.cases.Share.make({text: Option.getOrUndefined(note.url) ?? (note.summary || note.title)})
 	}
-	if (id === 'open-link') {
+	if (verb === 'open-link') {
 		return pipe(
 			note.url,
 			Option.map(url => Action.cases.OpenLink.make({url})),
@@ -87,6 +87,28 @@ function readerAction(note: NoteItem, id: string) {
 		)
 	}
 	return undefined
+}
+
+// A row's menu item names its note as `verb:id`; the open note's own buttons name only the verb.
+function readerAction(model: NotesModel, id: string) {
+	return pipe(
+		String.match(/^([a-z-]+):(.+)$/u)(id),
+		Option.flatMap(found => Option.all({noteId: Array.get(found, 2), verb: Array.get(found, 1)})),
+		Option.flatMap(found =>
+			pipe(
+				allNotes(model),
+				Array.findFirst(note => note.id === found.noteId),
+				Option.map(note => noteAction(note, found.verb))
+			)
+		),
+		Option.getOrElse(() =>
+			pipe(
+				Option.fromUndefinedOr(model.selected),
+				Option.map(note => noteAction(note, id)),
+				Option.getOrUndefined
+			)
+		)
+	)
 }
 
 // Starts what the person asked of a note, unless another action is under way.
@@ -118,8 +140,7 @@ function chosen($: Step, id: string) {
 	if (id === 'sign-out') return signOut($)
 	const narrowed = filtered($, id)
 	if (narrowed !== undefined) return narrowed
-	if ($.model.selected === undefined) return $.model
-	const action = readerAction($.model.selected, id)
+	const action = readerAction($.model, id)
 	if (action === undefined) return $.model
 	return start($, action)
 }
@@ -181,6 +202,7 @@ const Screen = Component.define({
 			openLink: p.part((el, event: string, url: string) =>
 				el.on(event, Message.Run({action: Action.cases.OpenLink.make({url})}))
 			),
+			paste: p.part((el, event: string) => el.on(event, Message.Choose({id: 'paste'}))),
 			// A blocking refusal or outage on the account, or a refusal of the notes, is what the shell judges; a route that is not one comes first.
 			reads: Boolean.match(routeMissing, {onFalse: () => gatedReads(model), onTrue: () => []}),
 			routeMissing,

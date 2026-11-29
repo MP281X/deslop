@@ -15,16 +15,6 @@ body {
 	height: 100%;
 }
 
-.stash-reader {
-	margin-inline: auto;
-	max-width: 66ch;
-	width: 100%;
-}
-
-.stash-reader h1 {
-	margin: 0;
-}
-
 .stash-meta,
 .stash-meta span,
 .stash-status {
@@ -38,7 +28,6 @@ body {
 	font-size: 13px;
 	font-variant-numeric: tabular-nums;
 	justify-content: space-between;
-	margin-block: 8px 18px;
 }
 
 .stash-source-logo {
@@ -71,8 +60,9 @@ body {
 
 .stash-summary {
 	color: #a1a1a1;
-	line-height: 1.5;
-	margin-block: 16px;
+	font-size: 15px;
+	line-height: 22px;
+	margin: 0;
 }
 
 .stash-tags {
@@ -84,31 +74,25 @@ body {
 .stash-queue-tags {
 	flex-wrap: nowrap;
 	overflow-x: auto;
-	padding: 4px 12px 10px;
-}
-
-.stash-tags button,
-.stash-button {
-	background: #202020;
-	border: 0;
-	border-radius: 8px;
-	color: #f4f4f4;
-	cursor: pointer;
-	font: inherit;
-	min-height: 36px;
-	padding-inline: 12px;
-	white-space: nowrap;
+	padding: 4px 16px 10px;
 }
 
 .stash-tags button {
-	border-radius: 18px;
-	font-size: 13px;
-	min-height: 30px;
+	background: #1c1c1e;
+	border: 0;
+	border-radius: 17px;
+	color: #a1a1a1;
+	cursor: pointer;
+	font: inherit;
+	font-size: 14px;
+	min-height: 34px;
+	padding-inline: 14px;
+	white-space: nowrap;
 }
 
 .stash-tags button[aria-pressed='true'] {
-	background: #f4f4f4;
-	color: #000;
+	background: #3a3a3c;
+	color: #f4f4f4;
 }
 
 .stash-tags small {
@@ -116,19 +100,25 @@ body {
 	font-variant-numeric: tabular-nums;
 }
 
-.stash-button:disabled {
-	cursor: default;
-	opacity: 0.45;
-}
-
-.stash-button:active:not(:disabled),
 .stash-tags button:active {
 	filter: brightness(1.35);
 }
 
+.stash-thumb {
+	background: #2c2c2e;
+	border-radius: 12px;
+	display: block;
+	flex: 0 0 52px;
+	height: 52px;
+	object-fit: cover;
+	width: 52px;
+}
+
 .stash-prose,
 .stash-plaintext {
+	font-size: 15px;
 	line-height: 1.55;
+	max-width: 66ch;
 	overflow-wrap: anywhere;
 }
 
@@ -156,22 +146,11 @@ body {
 	text-underline-offset: 0.18em;
 }
 
-.stash-notice {
-	align-items: center;
-	display: flex;
-	gap: 10px;
-	margin-inline: 12px;
-}
-
 .stash-error-dot {
 	background: #ff453a;
 	border-radius: 50%;
 	flex: 0 0 6px;
 	height: 6px;
-}
-
-.stash-related {
-	margin-block-start: 28px;
 }
 
 .stash-draft {
