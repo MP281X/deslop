@@ -17,7 +17,7 @@ export const exposuresMessages = {
 	Expose: {},
 	ExposureKind: {kind: ExposeInput.fields.kind},
 	Hostname: {value: Schema.String},
-	OpenedExposure: {port: InventoryItem},
+	OpenedExposure: {kind: ExposeInput.fields.kind, port: InventoryItem},
 	OpenedUrl: {url: Schema.String}
 }
 

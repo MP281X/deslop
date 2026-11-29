@@ -24,11 +24,11 @@ import {DeployRoute, Execute, Operation, appOf, isDetail, readDeploy} from './re
 import {ExposeInput} from '#exposures/contract.ts'
 import {exposeSheet, exposureInput, exposuresDialogs, exposuresMessages, reachAction} from '#exposures/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
-import type {InventoryItem} from '#inventory/contract.ts'
 import {
 	actionsOf,
 	appDetail,
 	failureSheet,
+	freePorts,
 	inventoryDialogs,
 	inventoryFields,
 	inventoryMessages,
@@ -36,10 +36,14 @@ import {
 	logsSheet,
 	moveTo,
 	ownerOf,
+	reachRequest,
+	rowMenu,
 	rowsOf,
-	runJob
+	runJob,
+	splitAction
 } from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
+import type {Row} from '#inventory/shared.ts'
 import {MACHINE, loadAverages, machineDetail} from '#machine/screen.ts'
 import {historyStatus, metricsFields, metricsMessages, restartReason} from '#metrics/screen.ts'
 
@@ -97,20 +101,34 @@ function dialogOf(model: Model) {
 	)
 }
 
-function actionOf(action?: string, item?: InventoryItem) {
+function rowAction(name: string, row: Row, rows: readonly Row[]) {
+	const item = row.item
+	if (name === 'run') return Message.Operation({operation: runJob(item)})
+	return Option.match(reachRequest(name, row, freePorts(rows)), {
+		onNone: () =>
+			Option.match(ownerOf(item), {
+				onNone: Function.constUndefined,
+				onSome: id => {
+					if (name === 'logs') return Message.OpenedLogs({id, name: workloadName(item)})
+					if (name === 'restart') return Message.Operation({operation: Operation.cases.Restart.make({id})})
+					if (name === 'stop') return Message.Operation({operation: Operation.cases.Stop.make({id})})
+					return undefined
+				}
+			}),
+		onSome: request => Message.OpenedExposure(request)
+	})
+}
+
+function actionOf(rows: readonly Row[], action?: string) {
+	if (action === undefined) return undefined
 	if (action === 'close') return Message.ClosedDialog()
 	if (action === 'tailnet' || action === 'public') return Message.ExposureKind({kind: action})
-	if (item === undefined) return undefined
-	if (action === 'run') return Message.Operation({operation: runJob(item)})
-	return Option.match(ownerOf(item), {
-		onNone: Function.constUndefined,
-		onSome: id => {
-			if (action === 'logs') return Message.OpenedLogs({id, name: workloadName(item)})
-			if (action === 'restart') return Message.Operation({operation: Operation.cases.Restart.make({id})})
-			if (action === 'stop') return Message.Operation({operation: Operation.cases.Stop.make({id})})
-			return undefined
-		}
-	})
+	const target = splitAction(action)
+	return pipe(
+		rows,
+		Array.findFirst(candidate => candidate.item.id === target.id),
+		Option.match({onNone: Function.constUndefined, onSome: row => rowAction(target.action, row, rows)})
+	)
 }
 
 function screenOf(model: Model, now: DateTime.Utc) {
@@ -129,8 +147,12 @@ function screenOf(model: Model, now: DateTime.Utc) {
 	const historyLoading = AsyncResult.isInitial(model.metrics)
 	const appLoading = Option.isSome(model.effectiveApp) && AsyncResult.isInitial(model.appHistory)
 	const restart = restartReason(app?.restarts ?? [], now)
-	const list = Array.map(rows, entry =>
-		listItem(
+	const free = freePorts(rows)
+	function menu(entry: Row) {
+		return rowMenu(model.admin, model.executing, entry, free)
+	}
+	const list = Array.map(rows, entry => ({
+		...listItem(
 			entry,
 			now,
 			Boolean.match(entry.item.id === row?.item.id, {
@@ -139,14 +161,15 @@ function screenOf(model: Model, now: DateTime.Utc) {
 			}),
 			history,
 			latest
-		)
-	)
+		),
+		menu: menu(entry)
+	}))
 	const detail = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(row), value => appDetail(value, rows, now, history, app))
+		Option.map(Option.fromUndefinedOr(row), value => appDetail(value, rows, {free, menu}, now, history, app))
 	)
 	const inventoryState = readState([model.inventory])
 	return {
-		actions: actionsOf(model.admin, model.executing, row?.item),
+		actions: actionsOf(Option.flatMap(Option.fromUndefinedOr(row), menu)),
 		admin: model.admin,
 		detail,
 		dialog: dialogOf(model),
@@ -170,7 +193,8 @@ function screenOf(model: Model, now: DateTime.Utc) {
 		pending: model.executing,
 		reads: [model.inventory, model.metrics, model.appHistory],
 		routeMissing: DeployRoute.isAnyOf(['NotFound'])(model.route),
-		row
+		row,
+		rows
 	}
 }
 
@@ -233,10 +257,9 @@ const Screen = Component.define({
 		return {
 			...screen,
 			choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
-				el.on(event, value => actionOf(id(value), screen.row?.item))
+				el.on(event, value => actionOf(screen.rows, id(value)))
 			),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
-			expose: p.part((el, event: string, port: InventoryItem) => el.on(event, Message.OpenedExposure({port}))),
 			hostname: p.part((el, event: string) =>
 				el.on(event, value => {
 					if (Predicate.hasProperty(value, 'value') && Predicate.isString(value.value)) {
@@ -246,9 +269,6 @@ const Screen = Component.define({
 				})
 			),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
-			run: p.part((el, event: string, item: InventoryItem) =>
-				el.on(event, Message.Operation({operation: runJob(item)}))
-			),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: appOf(model.route),
@@ -344,7 +364,7 @@ const Screen = Component.define({
 		OpenedExposure: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
 			return $.evolve({
-				dialog: Option.some(Dialog.cases.Expose.make({hostname: '', kind: 'tailnet', port: message.port}))
+				dialog: Option.some(Dialog.cases.Expose.make({hostname: '', kind: message.kind, port: message.port}))
 			})
 		},
 		OpenedLogs: ($, message) => {
