@@ -7,6 +7,7 @@ import {workspace} from '@deslop/components/shell'
 import type {DeployScreen} from '#app'
 
 import {exposeSheetOptions} from '#exposures/view.ts'
+import {artwork} from '#inventory/artwork.gen.ts'
 import {actionSheet, appRows, listRows} from '#inventory/view.ts'
 import {overview} from '#machine/view.ts'
 
@@ -53,8 +54,9 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 		backLabel: 'Back to Deploy',
 		detail: detailRows(host, screen, ui),
 		detailToolbar: screen.actions,
-		list: (active, wide) =>
-			ui.section(host, '', ui.view(host, {key: 'apps'}, listRows(host, screen, active, wide, ui))),
+		list: (active, wide) => listRows(host, screen, active, wide, ui),
+		mark: artwork.deploy,
+		name: 'Deploy',
 		sheet: sheet(host, screen, ui),
 		toolbar: {actions: [], choose: screen.choose}
 	})

@@ -1,17 +1,19 @@
 import {Array, Boolean, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
 
-import type {Selection} from '@deslop/components/model'
+import type {PaneLeaf, Selection} from '@deslop/components/model'
 
 import type {DeployScreen} from '#app'
 import type {DeployUi, SheetCommon} from '#view'
 
 import {artwork} from './artwork.gen.ts'
 import type {InventoryItem, Process} from './contract.ts'
+import {SECTIONS, menuItems} from './screen.ts'
 import {workloadName} from './shared.ts'
 
-import {portChoices, sheetBody} from '#exposures/view.ts'
+import {sheetBody} from '#exposures/view.ts'
 import {MACHINE} from '#machine/screen.ts'
-import {load} from '#machine/view.ts'
+import {group, load} from '#machine/view.ts'
+import type {Fact} from '#machine/view.ts'
 import {historyChart, historyNotices} from '#metrics/view.ts'
 
 const appMarks: Readonly<Record<string, string>> = {
@@ -66,39 +68,78 @@ function artworkOf(item: InventoryItem) {
 	}
 }
 
-function cover<H, C, S>(host: H, ui: DeployUi<H, C, S>, item: InventoryItem) {
+function cover<H, C, S>(host: H, ui: DeployUi<H, C, S>, item: InventoryItem, size?: number) {
 	const art = artworkOf(item)
-	return ui.chip(
-		host,
-		Option.match(Option.fromUndefinedOr(art.source), {
+	return ui.chip(host, {
+		...Option.match(Option.fromUndefinedOr(art.source), {
 			onNone: () => ({text: '›_'}),
 			onSome: source => ({image: {pixel: art.pixel, source}})
-		})
+		}),
+		size
+	})
+}
+
+type ListApp = DeployScreen['list'][number]
+
+function rowActions(screen: DeployScreen, app: ListApp) {
+	return Option.getOrUndefined(
+		Option.map(app.menu, menu => ({
+			choose: screen.choose,
+			items: menuItems(menu),
+			swipe: Option.getOrUndefined(menu.swipe)
+		}))
 	)
 }
 
-function jobRow<H, C, S>(
+function appRow<H, C, S>(host: H, screen: DeployScreen, active: Selection['id'], wide: boolean, ui: DeployUi<H, C, S>) {
+	return (app: ListApp) =>
+		ui.row(host, {
+			actions: rowActions(screen, app),
+			active: app.id === active,
+			cover: cover(host, ui, app.item),
+			item: app,
+			select: screen.selection.select,
+			...Boolean.match(app.job, {
+				onFalse: () => ({
+					trailing: ui.metric(host, {
+						leading: Option.getOrUndefined(
+							pipe(
+								app.readings,
+								Option.liftPredicate(values => wide && Array.isReadonlyArrayNonEmpty(values)),
+								Option.map(values => ui.sparkline(host, values, screen.now))
+							)
+						),
+						value: app.trailing,
+						wide: true
+					})
+				}),
+				onTrue: () => ({})
+			})
+		})
+}
+
+// The worker's tile: its CPU and memory, and its trend where the row has the room.
+function machineRow<H, C, S>(
 	host: H,
 	screen: DeployScreen,
-	job: DeployScreen['list'][number],
-	row: C,
+	machine: NonNullable<DeployScreen['machine']>,
+	active: Selection['id'],
+	wide: boolean,
 	ui: DeployUi<H, C, S>
 ) {
-	return ui.rowWithAction(
-		host,
-		job.item.id,
-		row,
-		Boolean.match(screen.admin, {
-			onFalse: Function.constUndefined,
-			onTrue: () =>
-				ui.button(host, {
-					description: `Run ${workloadName(job.item)} now`,
-					disabled: screen.pending || job.item.running,
-					label: 'Run',
-					press: (element, event) => screen.run(element, event, job.item)
-				})
+	return ui.row(host, {
+		active: active === MACHINE,
+		cover: ui.chip(host, {symbol: 'cpu'}),
+		item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},
+		select: screen.selection.select,
+		trailing: ui.metric(host, {
+			leading: Boolean.match(wide, {
+				onFalse: Function.constUndefined,
+				onTrue: () => ui.sparkline(host, machine.readings, screen.now)
+			}),
+			value: machine.cpu
 		})
-	)
+	})
 }
 
 export function listRows<H, C, S>(
@@ -108,80 +149,58 @@ export function listRows<H, C, S>(
 	wide: boolean,
 	ui: DeployUi<H, C, S>
 ) {
-	const apps = Array.map(screen.list, app => {
-		const options = {
-			active: app.id === active,
-			cover: cover(host, ui, app.item),
-			item: app,
-			select: screen.selection.select
-		}
-		if (app.job) return jobRow(host, screen, app, ui.row(host, options), ui)
-		return ui.row(host, {
-			...options,
-			trailing: ui.metric(host, {
-				leading: Option.getOrUndefined(
-					pipe(
-						app.readings,
-						Option.liftPredicate(values => wide && Array.isReadonlyArrayNonEmpty(values)),
-						Option.map(values => ui.sparkline(host, values, screen.now))
-					)
-				),
-				value: app.trailing,
-				wide: true
-			})
-		})
-	})
+	const row = appRow(host, screen, active, wide, ui)
+	const problems = Array.filter(screen.list, app => app.item.health !== 'quiet')
+	const sections = pipe(
+		screen.list,
+		Array.filter(app => app.item.health === 'quiet'),
+		Array.groupBy(app => app.section)
+	)
 	const rows = [
-		...pipe(
-			screen.machine,
-			Option.fromUndefinedOr,
-			Option.map(machine =>
-				ui.row(host, {
-					active: active === MACHINE,
-					item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},
-					select: screen.selection.select,
-					trailing: ui.metric(host, {
-						leading: Boolean.match(wide, {
-							onFalse: Function.constUndefined,
-							onTrue: () => ui.sparkline(host, machine.readings, screen.now)
-						}),
-						value: machine.cpu
-					})
-				})
-			),
-			Option.toArray
-		),
-		...apps
+		...Option.match(Option.fromUndefinedOr(screen.machine), {
+			onNone: Array.empty<PaneLeaf<C>>,
+			onSome: machine => group(host, ui, 'machine', '', [machineRow(host, screen, machine, active, wide, ui)])
+		}),
+		...group(host, ui, 'problems', '', Array.map(problems, row)),
+		...Array.flatMap(SECTIONS, title => group(host, ui, title, title, Array.map(sections[title] ?? [], row)))
 	]
 	if (screen.listStatus !== undefined) return [...rows, ui.notice(host, screen.listStatus, screen.retry)]
 	if (Array.isReadonlyArrayEmpty(screen.list)) return [...rows, ui.notice(host, 'No apps')]
 	return rows
 }
 
-function figureRows<H, C, S>(host: H, app: NonNullable<DeployScreen['detail']>, ui: DeployUi<H, C, S>) {
-	if (app.scheduled) return []
-	return [
-		ui.figures(host, [
-			{label: 'CPU', value: app.cpu},
-			{label: 'Memory', value: app.memory}
-		])
-	]
+function fact<H, C, S>(host: H, ui: DeployUi<H, C, S>, entry: Fact) {
+	return ui.row(host, {
+		active: false,
+		item: {id: entry.label, line: entry.line ?? '', title: entry.label, trailing: entry.value}
+	})
 }
 
-// An app's detail pane: its name and state, figures, history, facts, sites, processes and jobs.
+// An app's detail pane: its mark, name and state, history, facts and sites, processes and jobs.
 export function appRows<H, C, S>(
 	host: H,
 	screen: DeployScreen,
 	app: NonNullable<DeployScreen['detail']>,
 	ui: DeployUi<H, C, S>
 ) {
+	const facts = [
+		...Boolean.match(app.scheduled, {
+			onFalse: () => [
+				{label: 'Memory', value: app.memory},
+				{label: 'CPU', value: app.cpu}
+			],
+			onTrue: () => []
+		}),
+		...app.facts,
+		...load(`${screen.machine?.name ?? 'Machine'} load`, screen.load)
+	]
 	return [
 		ui.headline(host, {
 			dot: app.status,
+			lead: cover(host, ui, app.item, 56),
 			line: pipe(app.subtitle, Option.liftPredicate(String.isNonEmpty), Option.getOrUndefined),
 			title: app.name
 		}),
-		...figureRows(host, app, ui),
 		...pipe(
 			app,
 			Option.liftPredicate(detail => detail.charted),
@@ -189,27 +208,42 @@ export function appRows<H, C, S>(
 			Option.toArray
 		),
 		...historyNotices(host, screen, ui),
-		...ui.facts(host, {
-			choices: portChoices(screen, app),
-			values: [...app.facts, ...load(`${screen.machine?.name ?? 'Machine'} load (1m / 5m / 15m)`, screen.load)]
-		}),
-		...Array.map(app.exposures, site =>
-			ui.site(host, site, url => (element, event) => screen.openUrl(element, event, url))
+		...group(host, ui, 'details', 'Details', [
+			...Array.map(facts, entry => fact(host, ui, entry)),
+			...Array.map(app.exposures, site =>
+				ui.row(host, {
+					active: false,
+					item: {id: site.id, line: '', title: 'Site'},
+					trailing: ui.site(host, site, url => (element, event) => screen.openUrl(element, event, url))
+				})
+			)
+		]),
+		...group(
+			host,
+			ui,
+			'processes',
+			'Processes',
+			Array.map(app.processes, process =>
+				ui.row(host, {
+					active: false,
+					item: {id: process.key, line: process.line ?? '', title: process.label, trailing: process.value},
+					trailing: ui.metric(host, {leading: ui.bar(host, process.proportion), value: process.value})
+				})
+			)
 		),
-		...Array.map(app.processes, process =>
-			ui.row(host, {
-				active: false,
-				item: {id: process.key, line: process.line ?? '', title: process.label, trailing: process.value},
-				trailing: ui.metric(host, {leading: ui.bar(host, process.proportion), value: process.value})
-			})
-		),
-		...Array.map(app.jobs, job =>
-			jobRow(
-				host,
-				screen,
-				job,
-				ui.row(host, {active: false, cover: cover(host, ui, job.item), item: job, select: screen.selection.select}),
-				ui
+		...group(
+			host,
+			ui,
+			'jobs',
+			'Jobs',
+			Array.map(app.jobs, job =>
+				ui.row(host, {
+					actions: rowActions(screen, job),
+					active: false,
+					cover: cover(host, ui, job.item),
+					item: job,
+					select: screen.selection.select
+				})
 			)
 		)
 	]
