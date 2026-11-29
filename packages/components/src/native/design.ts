@@ -8,6 +8,8 @@ import {Pressable} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Effect, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
+import {restart, restartStream} from './update.ts'
+
 import {
 	ListModel,
 	detailState,
@@ -27,7 +29,7 @@ import type {
 	ToolbarAction,
 	ToolbarOptions
 } from '#src/shared/model.ts'
-import {black, fold, hairline, ink, status, styles} from '#src/shared/styles.ts'
+import {black, card, fold, hairline, ink, status, styles} from '#src/shared/styles.ts'
 
 const PRESSED_STYLE = {backgroundColor: '#2b2b2b'}
 const SCREEN_STYLE = {
@@ -300,95 +302,6 @@ export function DetailSkeleton<M>(h: Native.H<M>) {
 	})
 }
 
-export function Layout<M, R>(
-	h: Native.H<M>,
-	options: LayoutOptions<Native.NoTextInput<M, R>> & {content: Native.NoTextInput<M, R>}
-) {
-	return Stack<M>()
-		.style(styles.frame)
-		.prop('nativeContainerBackgroundColor', black)
-		.children(
-			screen<M>('layout').children(options.content, header<M>(options.toolbar !== undefined, options.toolbar)),
-			options.sheet !== undefined && Sheet(h, options.sheet)
-		)
-}
-
-export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoTextInput<M, R>>) {
-	const detailLayout = detailState(options)
-
-	function detail() {
-		return (
-			h.scroll
-				.key(detailLayout.props.id ?? 'board')
-				.style(styles.pane)
-				.contentContainerStyle(styles.detail)
-				// Beside the list, `automatic` insets only the list's scroll view, so the detail would sit under the bar.
-				.prop('contentInsetAdjustmentBehavior', 'always')
-				.children(
-					Boolean.match(detailLayout.pending, {
-						onFalse: () => paneChildren(options.detail),
-						onTrue: () => [DetailSkeleton(h)]
-					})
-				)
-		)
-	}
-
-	function list(parts: ListParts) {
-		const children = listChildren<PaneLeaf<Native.NoTextInput<M, R>>, Native.NoTextInput<M, R>>(options, parts, () =>
-			ListSkeleton(h)
-		)
-		// The bar floats over the rows' foot above the bottom safe area; 76 clears its height and the gap under it, so the last row scrolls clear of it.
-		const bar = Option.getOrUndefined(
-			Option.filter(Option.fromUndefinedOr(options.listBar), () => options.list !== undefined)
-		)
-		return h.view.style(listStyle(parts)).children(
-			h.scroll
-				.style(styles.pane)
-				.contentContainerStyle({
-					...styles.rows,
-					flexGrow: 1,
-					paddingBottom: Boolean.match(bar === undefined, {
-						onFalse: Function.constant(76),
-						onTrue: Function.constant(styles.rows.paddingBlock)
-					})
-				})
-				// `automatic` insets a list only while its rows overflow it, so a short list would start under the bar.
-				.prop('contentInsetAdjustmentBehavior', 'always')
-				.children(...children),
-			bar !== undefined &&
-				SafeArea<M>()
-					.style({bottom: 0, left: 0, position: 'absolute', right: 0})
-					.prop('edges', {bottom: 'additive', left: 'off', right: 'off', top: 'off'})
-					.children(h.view.style({marginBottom: 12, marginHorizontal: styles.rows.paddingInline}).children(bar))
-		)
-	}
-
-	return ListModel(h, {
-		props: detailLayout.props,
-		view: parts =>
-			parts.layout(h.view.style(styles.frame), 'layout').children(
-				Stack<M>()
-					.style(styles.frame)
-					.prop('nativeContainerBackgroundColor', black)
-					.children(
-						screen<M>('list').children(
-							listArea<M>().children(h.view.style(styles.panes).children(list(parts), parts.showSidebar && detail())),
-							chrome<M>(parts, false, listToolbar(options.toolbar, options.detailToolbar, parts.showSidebar, false))
-						),
-						!parts.wide &&
-							detailLayout.opened &&
-							options.selection
-								.back(screen<M>('detail'), 'dismissed')
-								.children(
-									listArea<M>().children(detail()),
-									chrome<M>(parts, true, listToolbar(options.toolbar, options.detailToolbar, false, true))
-								),
-						options.sheet !== undefined && Sheet(h, options.sheet)
-					)
-			)
-	})
-}
-
 export function nativeControls(
 	options: {useRole?: boolean; disabledOpacity?: number; noticeStyle?: Pick<Native.ViewStyle, 'gap'>} = {}
 ) {
@@ -420,4 +333,173 @@ export function nativeControls(
 	}
 
 	return {Button, Notice}
+}
+
+const UpdateMessage = UiSchema.TaggedEnum({Changed: {ready: Schema.Boolean}, Restarted: {}})
+
+// Whether a newer version waits to start, and the press that starts it.
+const UpdateModel = Component.define({
+	message: UpdateMessage,
+	model: Schema.Struct({ready: Schema.Boolean, restarting: Schema.Boolean}),
+	name: 'DesignUpdate'
+}).make({
+	init: () => ({ready: false, restarting: false}),
+	parts: (p, model) => ({
+		ready: model.ready,
+		restart: p.part((el, event: string) => el.on(event, UpdateMessage.Restarted()))
+	}),
+	subscriptions: $ => [
+		Subscription.make(
+			'DesignUpdate',
+			Stream.map(restartStream, next => UpdateMessage.Changed({ready: Option.isSome(next)}))
+		),
+		$.model.restarting && Subscription.make('DesignRestart', Stream.drain(Stream.fromEffect(restart)))
+	],
+	update: {Changed: ($, message) => $.evolve({ready: message.ready}), Restarted: $ => $.evolve({restarting: true})}
+})
+
+type UpdateParts = Component.Headless.Parts<typeof UpdateModel>
+
+// The capsule itself, drawn once a newer version has downloaded.
+function UpdateCapsule<M>(h: Native.H<M>, update: UpdateParts) {
+	return (
+		update.ready &&
+		h.view
+			.style({
+				alignItems: 'center',
+				alignSelf: 'center',
+				backgroundColor: card,
+				borderColor: 'rgba(235,235,245,.18)',
+				borderRadius: 24,
+				borderWidth: 0.5,
+				flexDirection: 'row',
+				gap: 20,
+				paddingBlock: 5,
+				paddingLeft: 18,
+				paddingRight: 5
+			})
+			.children(
+				h.text.style(styles.body).children('New version ready'),
+				nativeControls().Button(h, update.restart(update.restart(h.view, 'press'), 'accessibilityTap'), 'Restart')
+			)
+	)
+}
+
+// A capsule 12 pt above the bottom safe area, over any screen, once a newer version has downloaded. A list with a floating bar of its own stacks the capsule above it instead.
+function UpdateBar<M>(h: Native.H<M>) {
+	return UpdateModel(h, {
+		key: 'update-bar',
+		view: update =>
+			SafeArea<M>()
+				.style({bottom: 0, left: 0, position: 'absolute', right: 0, top: 0})
+				.prop('edges', {bottom: 'additive', left: 'additive', right: 'additive', top: 'off'})
+				.prop('pointerEvents', 'box-none')
+				.children(
+					h.view
+						.style({flex: 1, justifyContent: 'flex-end', paddingBottom: 12})
+						.prop('pointerEvents', 'box-none')
+						.children(UpdateCapsule(h, update))
+				)
+	})
+}
+
+export function Layout<M, R>(
+	h: Native.H<M>,
+	options: LayoutOptions<Native.NoTextInput<M, R>> & {content: Native.NoTextInput<M, R>}
+) {
+	return h.view.style(styles.frame).children(
+		Stack<M>()
+			.style(styles.frame)
+			.prop('nativeContainerBackgroundColor', black)
+			.children(
+				screen<M>('layout').children(options.content, header<M>(options.toolbar !== undefined, options.toolbar)),
+				options.sheet !== undefined && Sheet(h, options.sheet)
+			),
+		UpdateBar(h)
+	)
+}
+
+export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoTextInput<M, R>>) {
+	const detailLayout = detailState(options)
+
+	function detail() {
+		return (
+			h.scroll
+				.key(detailLayout.props.id ?? 'board')
+				.style(styles.pane)
+				.contentContainerStyle(styles.detail)
+				// Beside the list, `automatic` insets only the list's scroll view, so the detail would sit under the bar.
+				.prop('contentInsetAdjustmentBehavior', 'always')
+				.children(
+					Boolean.match(detailLayout.pending, {
+						onFalse: () => paneChildren(options.detail),
+						onTrue: () => [DetailSkeleton(h)]
+					})
+				)
+		)
+	}
+
+	// The bar floats over the rows' foot above the bottom safe area; 76 clears its height and the gap under it, so the last row scrolls clear of it.
+	const bar = Option.getOrUndefined(
+		Option.filter(Option.fromUndefinedOr(options.listBar), () => options.list !== undefined)
+	)
+
+	function list(parts: ListParts) {
+		const children = listChildren<PaneLeaf<Native.NoTextInput<M, R>>, Native.NoTextInput<M, R>>(options, parts, () =>
+			ListSkeleton(h)
+		)
+		function rows(foot: number) {
+			return h.scroll
+				.style(styles.pane)
+				.contentContainerStyle({...styles.rows, flexGrow: 1, paddingBottom: foot})
+				// `automatic` insets a list only while its rows overflow it, so a short list would start under the bar.
+				.prop('contentInsetAdjustmentBehavior', 'always')
+				.children(...children)
+		}
+		if (bar === undefined) return h.view.style(listStyle(parts)).children(rows(styles.rows.paddingBlock))
+		// The capsule sits 12 pt above the bar, and the rows keep clear of both; the capsule is 40 pt of button in 5 pt of padding and a hairline border.
+		return UpdateModel(h, {
+			key: 'update-list',
+			view: update =>
+				h.view.style(listStyle(parts)).children(
+					rows(Boolean.match(update.ready, {onFalse: Function.constant(76), onTrue: Function.constant(76 + 51 + 12)})),
+					SafeArea<M>()
+						.style({bottom: 0, left: 0, position: 'absolute', right: 0})
+						.prop('edges', {bottom: 'additive', left: 'off', right: 'off', top: 'off'})
+						.prop('pointerEvents', 'box-none')
+						.children(
+							h.view
+								.style({gap: 12, marginBottom: 12, marginHorizontal: styles.rows.paddingInline})
+								.prop('pointerEvents', 'box-none')
+								.children(UpdateCapsule(h, update), bar)
+						)
+				)
+		})
+	}
+
+	return ListModel(h, {
+		props: detailLayout.props,
+		view: parts =>
+			parts.layout(h.view.style(styles.frame), 'layout').children(
+				Stack<M>()
+					.style(styles.frame)
+					.prop('nativeContainerBackgroundColor', black)
+					.children(
+						screen<M>('list').children(
+							listArea<M>().children(h.view.style(styles.panes).children(list(parts), parts.showSidebar && detail())),
+							chrome<M>(parts, false, listToolbar(options.toolbar, options.detailToolbar, parts.showSidebar, false))
+						),
+						!parts.wide &&
+							detailLayout.opened &&
+							options.selection
+								.back(screen<M>('detail'), 'dismissed')
+								.children(
+									listArea<M>().children(detail()),
+									chrome<M>(parts, true, listToolbar(options.toolbar, options.detailToolbar, false, true))
+								),
+						options.sheet !== undefined && Sheet(h, options.sheet)
+					),
+				bar === undefined && UpdateBar(h)
+			)
+	})
 }
