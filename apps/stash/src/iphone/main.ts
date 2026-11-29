@@ -30,10 +30,10 @@ import Linking from 'react-native/Libraries/Linking/Linking'
 import Share from 'react-native/Libraries/Share/Share'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
-import type {PaneLeaf} from '@deslop/components/model'
-import {ListDetail, black, ink, status, styles} from '@deslop/components/native'
+import type {Absent, PaneLeaf} from '@deslop/components/model'
+import {ListDetail, ink, status, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {hues} from '@deslop/components/styles'
+import {card, chipFill, hues} from '@deslop/components/styles'
 import {SignOut, SignOutSession} from '@deslop/runtime/client/shell'
 import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
@@ -50,7 +50,6 @@ import {parseBody} from '#notes/screen.ts'
 import {copiedLink, isWebLink} from '#notes/shared.ts'
 
 type H = Native.H<never>
-type Surface = Native.ViewElement<never, never, Native.ViewEvents, 'view'>
 type Content = Exclude<Native.NoTextInput<never>, readonly unknown[]>
 type Inline = Native.TextElement<never, never, Native.TextEvents, 'text'> | string
 
@@ -75,52 +74,44 @@ function atDevice<A>(message: string, call: () => Promise<A>) {
 
 const components = nativeComponents<never>({hue: hues.stash})
 
-// A button as the iPhone draws it: Stash's own look, compact or selected for a filter, dimmed when it cannot be pressed.
-function Button(
-	h: H,
-	label: string,
-	press: (element: Surface, event: string) => Surface,
-	options: {compact?: boolean; disabled?: boolean; selected?: boolean} = {}
-) {
-	const active = options.selected === true
-	const disabled = options.disabled === true
-	const element = Boolean.match(disabled, {
-		onFalse: () => press(press(h.view, 'press'), 'accessibilityTap'),
-		onTrue: () => h.view
+// A tag as the iPhone draws it: neutral gray when it is the one filtering, on the colour its place gives it otherwise.
+function TagChip(h: H, screen: StashScreen, options: {count?: number; idle: string; label: string; tag?: TagName}) {
+	const selected = screen.tag === options.tag
+	const label = Boolean.match(options.count === undefined, {
+		onFalse: () => `${options.label}  ${options.count}`,
+		onTrue: Function.constant(options.label)
 	})
-	return Pressable(h, {element, props: {disabled, pressedStyle: {backgroundColor: '#2b2b2b'}}})
+	return Pressable(h, {
+		element: screen.filter(screen.filter(h.view, 'press', options.tag), 'accessibilityTap', options.tag),
+		props: {pressedStyle: {backgroundColor: '#2b2b2b'}}
+	})
 		.prop('accessible', true)
 		.prop('accessibilityLabel', label)
 		.prop('accessibilityRole', 'button')
-		.prop('accessibilityState', {disabled, selected: active})
+		.prop('accessibilityState', {selected})
 		.style({
-			...styles.control,
-			backgroundColor: Boolean.match(active, {
-				onFalse: Function.constant(styles.control.backgroundColor),
-				onTrue: Function.constant(ink)
+			alignItems: 'center',
+			backgroundColor: Boolean.match(selected, {
+				onFalse: Function.constant(options.idle),
+				onTrue: Function.constant('#3a3a3c')
 			}),
-			borderRadius: Boolean.match(options.compact === true, {
-				onFalse: Function.constant(styles.control.borderRadius),
-				onTrue: Function.constant(15)
-			}),
-			minHeight: Boolean.match(options.compact === true, {
-				onFalse: Function.constant(styles.control.minHeight),
-				onTrue: Function.constant(30)
-			}),
-			opacity: Boolean.match(disabled, {onFalse: Function.constant(1), onTrue: Function.constant(0.45)})
+			borderRadius: 17,
+			justifyContent: 'center',
+			minHeight: 34,
+			paddingHorizontal: 14
 		})
 		.children(
 			h.text
 				.style({
-					...styles.line,
-					color: Boolean.match(active, {onFalse: Function.constant(ink), onTrue: Function.constant(black)})
+					color: Boolean.match(selected, {
+						onFalse: Function.constant(styles.line.color),
+						onTrue: Function.constant(ink)
+					}),
+					fontSize: 14,
+					lineHeight: 20
 				})
 				.children(label)
 		)
-}
-
-function filterBy(screen: StashScreen, tag?: TagName) {
-	return (element: Surface, event: string) => screen.filter(element, event, tag)
 }
 
 const Image = Native.defineView(
@@ -141,17 +132,36 @@ const load = Command.make('Stash/LoadPicture', {args: {path: Schema.String}}, re
 	)
 )
 
+// A note's picture, from the native module that holds the session: a page of the gallery, or the small one at a row's trailing edge, which shows its place until it arrives and keeps it when it cannot.
 const Picture = Native.component({
 	message: PictureMessage,
 	model: Schema.UndefinedOr(Schema.String),
 	name: 'StashPicture',
-	props: Schema.Struct({label: Schema.String, path: Schema.String, width: Schema.Finite})
+	props: Schema.Struct({
+		height: Schema.Finite,
+		label: Schema.String,
+		path: Schema.String,
+		thumbnail: Schema.Boolean,
+		width: Schema.Finite
+	})
 }).make({
 	init: $ => $.set(undefined).run(load.make({path: $.props.path})),
 	update: {Loaded: ($, input) => $.set(input.uri), Retry: $ => $.set(undefined).run(load.make({path: $.props.path}))},
 	view: (h, uri) => {
-		const style = {height: 304, width: h.props.width}
-		if (uri === undefined) return h.view.style({...style, backgroundColor: '#181818'})
+		const style = {
+			borderRadius: Boolean.match(h.props.thumbnail, {onFalse: Function.constant(0), onTrue: Function.constant(12)}),
+			height: h.props.height,
+			width: h.props.width
+		}
+		if (uri === undefined || (uri === '' && h.props.thumbnail)) {
+			return h.view.style({
+				...style,
+				backgroundColor: Boolean.match(h.props.thumbnail, {
+					onFalse: Function.constant('#181818'),
+					onTrue: Function.constant(chipFill)
+				})
+			})
+		}
 		if (uri === '') {
 			return h.text
 				.style({...styles.line, ...style})
@@ -160,8 +170,11 @@ const Picture = Native.component({
 		}
 		return Image.style(style)
 			.prop('accessibilityLabel', h.props.label)
-			.prop('accessible', true)
-			.prop('resizeMode', 'contain')
+			.prop('accessible', !h.props.thumbnail)
+			.prop(
+				'resizeMode',
+				Boolean.match(h.props.thumbnail, {onFalse: Function.constant('contain'), onTrue: Function.constant('cover')})
+			)
 			.prop('source', [{uri}])
 	}
 })
@@ -208,7 +221,13 @@ const Gallery = Native.component({
 								}
 								return Picture(h, {
 									key: path,
-									props: {label: `Picture ${index + 1} of ${h.props.paths.length}`, path, width: model.width}
+									props: {
+										height: 304,
+										label: `Picture ${index + 1} of ${h.props.paths.length}`,
+										path,
+										thumbnail: false,
+										width: model.width
+									}
 								})
 							})
 						),
@@ -338,68 +357,46 @@ function body(h: H, screen: StashScreen, raw: string) {
 	})
 }
 
-function Skeleton(h: H) {
-	return h.view
-		.prop('accessibilityLabel', 'Loading note')
-		.style({gap: 12})
-		.children(
-			h.view.style({backgroundColor: '#202020', borderRadius: 4, height: 19, width: '60%'}),
-			h.view.style({backgroundColor: '#202020', borderRadius: 4, height: 12, width: '86%'}),
-			h.view.style({backgroundColor: '#202020', borderRadius: 4, height: 12, width: '69%'})
-		)
-}
-
 function problem(h: H, screen: StashScreen, text: string, failed: boolean, retryable = false) {
 	return h.view
 		.style({alignItems: 'center', flexDirection: 'row', gap: 8})
 		.children(
 			failed && h.view.style({...styles.dot, backgroundColor: status.error}),
 			h.text.style({...styles.line, flexShrink: 1}).children(text),
-			retryable && Button(h, 'Retry', screen.retry)
+			retryable && components.button(h, {label: 'Retry', press: screen.retry})
 		)
 }
 
-function ReaderView(h: H, screen: StashScreen, note: Reader) {
+function ReaderView(h: H, screen: StashScreen, note: Reader, related: PaneLeaf<Native.NoTextInput<never>> | Absent) {
 	if (note.denied) return h.text.style(styles.line).children('Access denied')
-	return h.view
-		.key(note.id)
-		.style({gap: 12})
-		.children(
-			h.text.style(styles.heading).prop('accessibilityRole', 'header').children(note.title),
+	return [
+		components.headline(h, {title: note.title}),
+		h.view
+			.style({flexDirection: 'row', gap: 10, justifyContent: 'space-between'})
+			.children(
+				h.text.style({...styles.line, flexShrink: 1}).children(note.source),
+				h.text.style({...styles.line, fontVariant: ['tabular-nums']}).children(note.saved)
+			),
+		Array.isReadonlyArrayNonEmpty(note.pictures) && Gallery(h, {key: note.id, props: {paths: note.pictures}}),
+		note.status !== undefined && problem(h, screen, note.status, note.statusFailed),
+		String.isNonEmpty(note.summary) &&
+			h.text
+				.style({...styles.body, color: styles.line.color})
+				.prop('selectable', true)
+				.children(note.summary),
+		Array.isReadonlyArrayNonEmpty(note.tags) &&
 			h.view
-				.style({flexDirection: 'row', gap: 10, justifyContent: 'space-between'})
+				.style({flexDirection: 'row', flexWrap: 'wrap', gap: 6})
 				.children(
-					h.text.style({...styles.line, flexShrink: 1}).children(note.source),
-					h.text.style({...styles.line, fontVariant: ['tabular-nums']}).children(note.saved)
+					Array.map(note.tags, entry =>
+						TagChip(h, screen, {count: entry.count, idle: card, label: entry.tag, tag: entry.tag}).key(entry.tag)
+					)
 				),
-			Array.isReadonlyArrayNonEmpty(note.pictures) && Gallery(h, {key: note.id, props: {paths: note.pictures}}),
-			note.status !== undefined && problem(h, screen, note.status, note.statusFailed),
-			String.isNonEmpty(note.summary) &&
-				h.text
-					.style({...styles.body, color: styles.line.color})
-					.prop('selectable', true)
-					.children(note.summary),
-			Array.isReadonlyArrayNonEmpty(note.tags) &&
-				h.view
-					.style({flexDirection: 'row', flexWrap: 'wrap', gap: 6})
-					.children(
-						Array.map(note.tags, entry =>
-							Button(h, `${entry.tag}  ${entry.count}`, filterBy(screen, entry.tag), {
-								compact: true,
-								selected: screen.tag === entry.tag
-							}).key(entry.tag)
-						)
-					),
-			note.body !== undefined && body(h, screen, note.body),
-			note.loading && Skeleton(h),
-			note.retry !== undefined && problem(h, screen, note.retry, true, true),
-			!note.loading &&
-				Array.isReadonlyArrayNonEmpty(note.related) &&
-				h.view.style({marginTop: 12}).children(
-					h.text.style(styles.line).children('Related notes'),
-					Array.map(note.related, item => components.row(h, {active: false, item, select: screen.selection.select}))
-				)
-		)
+		note.body !== undefined && body(h, screen, note.body),
+		note.loading && components.skeleton(h),
+		note.retry !== undefined && problem(h, screen, note.retry, true, true),
+		related
+	]
 }
 
 function report(h: H, screen: StashScreen) {
@@ -416,7 +413,10 @@ function report(h: H, screen: StashScreen) {
 			position: 'absolute',
 			right: 80
 		})
-		.children(h.text.style(styles.body).children(screen.report), Button(h, 'Dismiss', screen.dismissProblem))
+		.children(
+			h.text.style(styles.body).children(screen.report),
+			components.button(h, {label: 'Dismiss', press: screen.dismissProblem})
+		)
 }
 
 // What stands in for the notes when there is a message and a way on.
@@ -428,24 +428,36 @@ function Gate(h: H, screen: StashScreen, message: string, action: Content) {
 	})
 }
 
-const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
-	...components,
-	header: (h, screen) => {
-		if (Array.isReadonlyArrayEmpty(screen.tags)) return undefined
-		return h.scroll
-			.prop('horizontal', true)
-			.prop('showsHorizontalScrollIndicator', false)
-			.style({flexGrow: 0})
-			.contentContainerStyle({gap: 6, paddingBottom: 10, paddingHorizontal: 12, paddingTop: 4})
-			.children(
-				Button(h, 'All', filterBy(screen, undefined), {compact: true, selected: screen.tag === undefined}),
-				Array.map(screen.tags, entry =>
-					Button(h, entry.tag, filterBy(screen, entry.tag), {compact: true, selected: screen.tag === entry.tag}).key(
-						entry.tag
+// The tags in a capsule floating over the foot of the list, in thumb's reach: opaque, with a hairline, scrolling sideways through every tag.
+function TagBar(h: H, screen: StashScreen) {
+	if (Array.isReadonlyArrayEmpty(screen.tags)) return undefined
+	return h.view
+		.prop('accessibilityLabel', 'Filter by tag')
+		.style({
+			backgroundColor: card,
+			borderColor: 'rgba(235,235,245,.18)',
+			borderRadius: 24,
+			borderWidth: 0.5,
+			overflow: 'hidden'
+		})
+		.children(
+			h.scroll
+				.prop('horizontal', true)
+				.prop('showsHorizontalScrollIndicator', false)
+				.contentContainerStyle({alignItems: 'center', gap: 4, padding: 5})
+				.children(
+					TagChip(h, screen, {idle: card, label: 'All'}),
+					Array.map(screen.tags, entry =>
+						TagChip(h, screen, {idle: card, label: entry.tag, tag: entry.tag}).key(entry.tag)
 					)
 				)
-			)
-	},
+		)
+}
+
+const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
+	...components,
+	gate: Gate,
+	header: Function.constUndefined,
 	leave: (h, screen) =>
 		Gate(
 			h,
@@ -456,17 +468,10 @@ const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<neve
 				.style(styles.body)
 				.children('Back to Stash')
 		),
-	list: (h, rows, note) => h.view.children(rows, note),
-	loadingNote: Skeleton,
-	note: (h, screen, text, retryable) =>
-		h.view
-			.style({alignItems: 'center', flexDirection: 'row', gap: 10, padding: 12})
-			.children(
-				h.text.style({...styles.line, flexShrink: 1}).children(text),
-				retryable && Button(h, 'Retry', screen.retry)
-			),
+	list: (h, _screen, rows, note) => h.view.children(rows, note),
+	listBar: TagBar,
+	loadingNote: h => components.skeleton(h),
 	reader: ReaderView,
-	retry: (h, screen, message) => Gate(h, screen, message, Button(h, 'Retry', screen.retry)),
 	sheet: (h, screen) => ({
 		body: screen
 			.draftInput(h.input, 'input')
@@ -487,12 +492,13 @@ const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<neve
 			screen,
 			message,
 			Boolean.match(screen.pending, {
-				onFalse: () => Button(h, 'Continue with GitHub', screen.signIn),
+				onFalse: () => components.button(h, {label: 'Continue with GitHub', press: screen.signIn}),
 				onTrue: () => h.text.style(styles.line).children('Signing in…')
 			})
 		),
 	stage: (h, screen, options) =>
-		h.view.style(styles.frame).children(ListDetail<never, never>(h, options), report(h, screen))
+		h.view.style(styles.frame).children(ListDetail<never, never>(h, options), report(h, screen)),
+	thumbnail: (h, path) => Picture(h, {key: path, props: {height: 52, label: '', path, thumbnail: true, width: 52}})
 }
 
 const App = StashApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))

@@ -1,5 +1,6 @@
 import {Array, Boolean, DateTime, Duration, Effect, Function, Option, Order, Record, Schema, String, pipe} from 'effect'
 
+import type {RowData, ToolbarMenuItem} from '@deslop/components/model'
 import {ageOf, dayOf} from '@deslop/runtime/shared/format'
 
 import {NotesError} from './contract.ts'
@@ -181,19 +182,47 @@ export function issueOf(note: NoteItem) {
 	return Option.getOrElse(note.issue, () => `Couldn’t read this ${subjectOf(note)}`)
 }
 
-export function rowOf(note: NoteItem, now: DateTime.Utc) {
+export function isWebLink(url: string) {
+	return Option.isSome(String.match(/^https?:\/\//iu)(url))
+}
+
+// What a row's menu and swipe offer: each item names its note, as the shared row requires.
+function actionsOf(note: NoteItem, pending: boolean) {
+	return [
+		{disabled: pending, id: `share:${note.id}`, label: 'Share', symbol: 'square.and.arrow.up'},
+		...Array.fromOption(
+			pipe(
+				note.url,
+				Option.filter(isWebLink),
+				Option.map(() => ({id: `open-link:${note.id}`, label: 'Open link', symbol: 'link' as const}))
+			)
+		),
+		{disabled: pending, id: `regenerate:${note.id}`, label: 'Regenerate', symbol: 'arrow.clockwise'}
+	] satisfies readonly ToolbarMenuItem[]
+}
+
+export function rowOf(note: NoteItem, now: DateTime.Utc, pending: boolean) {
 	return {
-		id: note.id,
-		line: Boolean.match(note.status === 'organizing', {
-			onFalse: () => pipe([sourceLabelOf(note), note.summary], Array.filter(String.isNonEmpty), Array.join(' · ')),
-			onTrue: () => `Reading this ${subjectOf(note)}`
-		}),
-		...Boolean.match(note.status === 'failed', {
-			onFalse: () => ({}),
-			onTrue: () => ({problem: {reason: issueOf(note), status: 'error' as const}})
-		}),
-		title: note.title,
-		trailing: savedOf(note, now)
+		actions: actionsOf(note, pending),
+		item: {
+			id: note.id,
+			line: '',
+			overline: {text: sourceLabelOf(note), time: savedOf(note, now)},
+			...Boolean.match(note.status === 'failed', {
+				onFalse: () => ({}),
+				onTrue: () => ({problem: {reason: issueOf(note), status: 'error' as const}})
+			}),
+			...Boolean.match(note.status === 'organizing', {
+				onFalse: () =>
+					Boolean.match(String.isNonEmpty(note.summary), {
+						onFalse: () => ({}),
+						onTrue: () => ({summary: note.summary})
+					}),
+				onTrue: () => ({summary: `Reading this ${subjectOf(note)}`})
+			}),
+			title: note.title
+		} satisfies RowData,
+		picture: Option.getOrUndefined(Option.map(note.image, () => `/api/images/${note.id}`))
 	}
 }
 
@@ -202,10 +231,6 @@ export function pathsOf(id: string, cover: boolean, count: number) {
 		if (page.kind === 'cover') return `/api/images/${id}`
 		return `/api/notes/${page.path}`
 	})
-}
-
-export function isWebLink(url: string) {
-	return Option.isSome(String.match(/^https?:\/\//iu)(url))
 }
 
 // The link a copied text holds, with the scheme it may lack, or why none can be saved.

@@ -59,7 +59,7 @@ export function parseBody(body: string) {
 	)
 }
 
-function allNotes(state: NotesModel) {
+export function allNotes(state: NotesModel) {
 	return Option.getOrElse(AsyncResult.value(state.notes), Array.empty<NoteItem>)
 }
 
@@ -136,7 +136,7 @@ function reader(state: NotesModel, now: DateTime.Utc) {
 			notes,
 			Array.filter(item => item.id !== note.id && Array.some(item.tags, tag => Array.contains(note.tags, tag))),
 			Array.take(4),
-			Array.map(item => rowOf(item, now))
+			Array.map(item => rowOf(item, now, state.pending))
 		),
 		retry: readerRetry(state),
 		saved: savedOf(note, now),
@@ -229,9 +229,14 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		detailMissing: id !== undefined && detail === undefined && AsyncResult.isSuccess(state.notes),
 		draft: state.draft,
 		failed: Option.exists(blockingFailure(state.account), cause => !isDeniedCause(cause) && !needsSignInCause(cause)),
-		list: {loading: AsyncResult.isInitial(state.notes), rows: Array.map(visibleNotes(state), note => rowOf(note, now))},
+		list: {
+			loading: AsyncResult.isInitial(state.notes),
+			rows: Array.map(visibleNotes(state), note => rowOf(note, now, state.pending))
+		},
 		pending: state.pending,
 		queueActions: queueActions(state),
+		// Nothing is saved yet, which the screen answers with its empty view rather than a line in the list.
+		queueEmpty: AsyncResult.isSuccess(state.notes) && Array.isReadonlyArrayEmpty(allNotes(state)),
 		queueMessage: queueNote(state),
 		queueRetryable: AsyncResult.isFailure(state.notes),
 		report: state.problem,
