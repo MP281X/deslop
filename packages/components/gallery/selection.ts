@@ -5,7 +5,7 @@ import {Array, Boolean, Effect, Function, Option, Schema, Stream, String, Struct
 
 import {rows} from '#gallery/data.ts'
 import {chooseToolbar, defineSelection} from '#src/shared/model.ts'
-import type {RowData, Selection, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
+import type {Absent, RowData, Selection, ToolbarAction, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
 
 const DEFAULT_ID = 'duo-preview'
 
@@ -57,6 +57,15 @@ const GallerySelection = defineSelection('GallerySelection', Message).make({
 	update: ($, message) => $.set(undefined).emit(message)
 })
 
+// A service's commands, each ID naming its row, for its row's menu and swipe and for its detail's ⋯ menu.
+export function serviceItems(id: string) {
+	return [
+		{id: `restart:${id}`, label: 'Restart', symbol: 'arrow.clockwise'},
+		{id: `logs:${id}`, label: 'Logs', symbol: 'doc.text'},
+		{destructive: true, id: `stop:${id}`, label: 'Stop', symbol: 'stop.fill'}
+	] satisfies readonly ToolbarMenuItem[]
+}
+
 function filterRows(filter: Filter, outcomes: Readonly<Record<string, Outcome>>) {
 	const drawn = Array.map(rows, row => {
 		const outcome = outcomes[row.id]
@@ -104,6 +113,7 @@ export type GalleryView = {
 	defaultId: Selection['id']
 	listOnly: boolean
 	loading: boolean
+	logsFor: string | Absent
 	rows: readonly RowData[]
 	selected: ReturnType<typeof Option.getOrUndefined<RowData>>
 	selection: Selection
@@ -128,6 +138,7 @@ export function makeGallery<V extends View.Elements>(
 			filter: Filter,
 			listOnly: Schema.Boolean,
 			loading: Schema.Boolean,
+			logsFor: Schema.UndefinedOr(Schema.String),
 			outcomes: Schema.Record(Schema.String, Outcome),
 			pending: Schema.Boolean,
 			reader: Schema.Boolean,
@@ -137,12 +148,13 @@ export function makeGallery<V extends View.Elements>(
 		}),
 		name: 'DesignGallery',
 		props: Schema.Struct({route: GalleryRoute}),
-		restore: model => ({...model, pending: false, sheetOpen: false})
+		restore: model => ({...model, logsFor: undefined, pending: false, sheetOpen: false})
 	}).make({
 		init: $ => ({
 			filter: 'All',
 			listOnly: false,
 			loading: true,
+			logsFor: undefined,
 			outcomes: {},
 			pending: false,
 			reader: false,
@@ -158,7 +170,7 @@ export function makeGallery<V extends View.Elements>(
 		update: {
 			ClearedFilter: $ => $.evolve({filter: 'All'}),
 			Closed: $ => $.run(Command.asNoop(Router.Back.make({}))),
-			DismissedSheet: $ => $.evolve({pending: false, sheetOpen: false}),
+			DismissedSheet: $ => $.evolve({logsFor: undefined, pending: false, sheetOpen: false}),
 			Loaded: $ => $.evolve({loading: false}),
 			Opened: ($, message) => {
 				const route = GalleryRoute.Detail({params: {id: message.id}})
@@ -172,7 +184,7 @@ export function makeGallery<V extends View.Elements>(
 				)
 			},
 			Routed: ($, message) => {
-				const next = $.evolve({pending: false, route: message.route, sheetOpen: false})
+				const next = $.evolve({logsFor: undefined, pending: false, route: message.route, sheetOpen: false})
 				if (GalleryRoute.isAnyOf(['List'])($.model.route) && GalleryRoute.isAnyOf(['Detail'])(message.route)) {
 					return next.viewTransition(['design-detail-in'])
 				}
@@ -192,6 +204,7 @@ export function makeGallery<V extends View.Elements>(
 				if (message.id === 'paste' || message.id === 'detail-paste') return $.evolve({sheetOpen: true})
 				const [action, row] = String.split(message.id, ':')
 				if (row === undefined) return $.model
+				if (action === 'logs') return $.evolve({logsFor: row})
 				if (action === 'restart') return $.evolve({outcomes: found => ({...found, [row]: 'Restarted'})})
 				if (action === 'stop') return $.evolve({outcomes: found => ({...found, [row]: 'Stopped'})})
 				return $.model
@@ -213,16 +226,20 @@ export function makeGallery<V extends View.Elements>(
 							onFalse: Function.constant(DEFAULT_ID),
 							onTrue: Function.constUndefined
 						}),
-						detailToolbar: [{id: 'detail-paste', label: 'Compose', symbol: 'square.and.pencil'}],
+						detailToolbar: [
+							{id: 'detail-paste', label: 'Compose', symbol: 'square.and.pencil'},
+							{id: 'detail-more', label: 'More', menu: serviceItems(id ?? DEFAULT_ID), symbol: 'ellipsis'}
+						],
 						dismiss: selection.dismiss,
 						listOnly: model.listOnly,
 						loading: model.loading,
+						logsFor: model.logsFor,
 						pending: model.pending,
 						reader: model.reader,
 						rows: filterRows(model.filter, model.outcomes),
 						selected: Option.getOrUndefined(Array.findFirst(rows, row => row.id === (id ?? DEFAULT_ID))),
 						selection,
-						sheetOpen: model.sheetOpen,
+						sheetOpen: model.sheetOpen || model.logsFor !== undefined,
 						sheetToolbar: {actions: sheetToolbar(model.visibility), choose: selection.choose},
 						toolbar: {actions: toolbar(model.filter, model.listOnly), choose: selection.choose},
 						visibility: model.visibility

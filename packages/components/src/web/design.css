@@ -117,23 +117,32 @@
 	position-try-fallbacks: flip-inline, flip-block;
 }
 
-/* A row's menu opens at the pointer; a key opens it under the row. */
+/* A row's menu opens at the pointer, or under the row when a key opened it; either way it flips inside the viewport. */
 .design-menu.design-context-menu {
 	margin: 0;
-	position-area: none;
-	position-try-fallbacks: none;
-}
-
-.design-menu.design-context-menu[data-anchored] {
-	margin-block-start: 4px;
+	max-block-size: none;
+	overflow-y: visible;
 	position-anchor: --design-row-menu;
 	position-area: block-end span-inline-end;
-	position-try-fallbacks: flip-inline, flip-block;
+	position-try-fallbacks:
+		flip-block,
+		flip-inline,
+		flip-block flip-inline;
+}
+
+.design-menu-point {
+	anchor-name: --design-row-menu;
+	height: 0;
+	position: fixed;
+	width: 0;
 }
 
 .design-row[data-menu-open] {
-	anchor-name: --design-row-menu;
 	box-shadow: inset 0 0 0 2px rgba(235, 235, 245, 0.4);
+}
+
+.design-row[data-menu-keyed] {
+	anchor-name: --design-row-menu;
 }
 
 .design-menu-item:hover,

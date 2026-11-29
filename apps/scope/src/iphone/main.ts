@@ -8,8 +8,9 @@ import {Pressable} from '@effect/ui-native/kit'
 import {Array, Boolean, Function, Layer, Option} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {Row, black, ink, selected, status, styles} from '@deslop/components/native'
+import {black, ink, selected, status, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {Row} from '@deslop/components/native/swipe'
 import {hues} from '@deslop/components/styles'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 

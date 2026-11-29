@@ -1,0 +1,121 @@
+import type {View} from '@effect/ui'
+import {Button} from '@effect/ui-kit'
+import type {Html} from '@effect/ui/html'
+
+import {Boolean, Function, Option} from 'effect'
+
+import {FIGURES, FONT, Menu, TRUNCATE, webStyle} from './design.ts'
+import {NavigateMenu} from './layout.ts'
+
+import type {RowOptions} from '#src/shared/model.ts'
+import {RowModel} from '#src/shared/model.ts'
+import {hairline, ink, status, styles} from '#src/shared/styles.ts'
+
+// A row, and for one with actions the menu a right click or key opens beside it.
+export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
+	const element = Option.match(Option.fromUndefinedOr(options.select), {
+		onNone: () => h.div,
+		onSome: select => select(Button(h), 'click', options.item.id)
+	})
+	const title = {
+		...webStyle(styles.title),
+		...TRUNCATE,
+		color: Boolean.match(options.muted === true, {
+			onFalse: Function.constant(ink),
+			onTrue: Function.constant(styles.line.color)
+		})
+	}
+	return RowModel(h, {
+		key: options.item.id,
+		props: options.item,
+		view: row => {
+			const target = Boolean.match(options.actions === undefined, {
+				onFalse: () => row.contextMenu(row.contextKey(element, 'keydown'), 'contextmenu'),
+				onTrue: () => element
+			})
+			const drawn = target
+				.attr(
+					'aria-current',
+					Boolean.match(options.active, {onFalse: Function.constUndefined, onTrue: Function.constant('true')})
+				)
+				.attr(
+					'data-interactive',
+					Boolean.match(options.select !== undefined, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
+				)
+				.attr(
+					'data-menu-open',
+					Boolean.match(row.menuOpen, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
+				)
+				.attr(
+					'data-menu-keyed',
+					Boolean.match(row.menuOpen && row.menuX === undefined, {
+						onFalse: Function.constUndefined,
+						onTrue: Function.constant('')
+					})
+				)
+				.class('design-row')
+				.style({
+					...webStyle(styles.row),
+					backgroundColor: 'var(--design-row-background)',
+					border: '0',
+					boxSizing: 'border-box',
+					cursor: options.select !== undefined && 'pointer',
+					fontFamily: FONT,
+					textAlign: 'start',
+					touchAction: 'pan-y',
+					userSelect: 'none',
+					webkitUserSelect: 'none',
+					width: '100%'
+				})
+				.children(
+					options.cover,
+					h.span
+						.style({...webStyle(styles.rowBody), borderTop: `.5px solid ${hairline}`})
+						.children(
+							h.span
+								.style(webStyle(styles.lead))
+								.children(
+									h.span
+										.style(webStyle(styles.titleLine))
+										.children(
+											row.status !== undefined &&
+												h.span.style({...webStyle(styles.dot), backgroundColor: status[row.status]}),
+											h.span.style(title).children(row.title)
+										),
+									row.line !== '' && h.span.style({...webStyle(styles.line), ...TRUNCATE}).children(row.line)
+								),
+							options.trailing ??
+								(row.trailing !== undefined &&
+									h.span
+										.style({...webStyle(styles.figure), ...FIGURES, flexShrink: '0', whiteSpace: 'nowrap'})
+										.children(row.trailing))
+						)
+				)
+			if (options.actions === undefined) return drawn
+			// The menu opens beside the pointer, or under the row when a key opened it, and flips to stay inside the viewport.
+			return h.div.style({display: 'contents'}).children(
+				row.menuX !== undefined &&
+					row.menuY !== undefined &&
+					h.span
+						.attr('aria-hidden', 'true')
+						.class('design-menu-point')
+						.style({left: `${row.menuX}px`, top: `${row.menuY}px`}),
+				drawn,
+				row.toggleMenu(
+					Menu(h, {
+						choose: options.actions.choose,
+						focusFirst: true,
+						id: `design-row-menu-${encodeURIComponent(options.item.id)}`,
+						items: options.actions.items,
+						label: row.title,
+						style: {minWidth: '200px'}
+					})
+						.class('design-menu design-context-menu')
+						.popover('auto', row.menuOpen)
+						.onMount(NavigateMenu({})),
+					'toggle'
+				)
+			)
+		}
+	})
+}

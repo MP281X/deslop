@@ -11,7 +11,6 @@ import {
 	Layout,
 	ListDetail,
 	NativeImage,
-	Row,
 	black,
 	fold,
 	ink,
@@ -19,6 +18,7 @@ import {
 	status,
 	styles
 } from './design.ts'
+import {Row} from './swipe.ts'
 import {symbols} from './symbols.gen.ts'
 
 import {chipPaint, withHue} from '#src/shared/components.ts'

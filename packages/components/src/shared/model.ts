@@ -26,16 +26,19 @@ const RowData = Schema.Struct({
 })
 
 const RowMessage = UiSchema.TaggedEnum({
+	BeganDrag: {},
 	ClosedMenu: {},
 	ClosedSwipe: {},
+	Dragged: {width: Schema.Finite, x: Schema.Finite},
 	Measured: {width: Schema.Finite},
 	OpenedMenu: {x: Schema.UndefinedOr(Schema.Finite), y: Schema.UndefinedOr(Schema.Finite)},
-	ReleasedSwipe: {width: Schema.Finite, x: Schema.Finite}
+	SettledSwipe: {}
 })
 
-// An open menu sits at the pointer, or beside its row when a key opened it; each step of a swipe's generation scrolls its row closed.
+// An open menu sits at the pointer, or beside its row when a key opened it; each step of a swipe's generation scrolls its row closed, and a drag past half the row's width marks it to close once it settles.
 type RowState = typeof RowState.Type
 const RowState = Schema.Struct({
+	crossed: Schema.Boolean,
 	generation: Schema.Finite,
 	menuX: Schema.UndefinedOr(Schema.Finite),
 	menuY: Schema.UndefinedOr(Schema.Finite),
@@ -63,8 +66,10 @@ export const RowModel = Component.define({
 	name: 'DesignRow',
 	props: RowData
 }).make({
-	init: () => ({generation: 0, menuX: undefined, menuY: undefined, open: false, width: 0}),
+	init: () => ({crossed: false, generation: 0, menuX: undefined, menuY: undefined, open: false, width: 0}),
 	parts: (p, model) => ({
+		// The iPhone's swipe: a new drag starts unmarked.
+		beginDrag: p.part((el, event: string) => el.on(event, () => RowMessage.BeganDrag())),
 		// The iPhone's swipe button, once pressed.
 		closeSwipe: p.part((el, event: string) => el.on(event, () => RowMessage.ClosedSwipe())),
 		// The web's Menu key and Shift+F10.
@@ -85,6 +90,15 @@ export const RowModel = Component.define({
 				preventDefault: 'always'
 			})
 		),
+		// The iPhone's swipe, as the scroll view moves: the row's width and the drag's offset.
+		drag: p.part((el, event: string) =>
+			el.on(event, value => {
+				const x = finite(value, 'x')
+				const width = finite(value, 'width')
+				if (x === undefined || width === undefined) return undefined
+				return RowMessage.Dragged({width, x})
+			})
+		),
 		generation: model.generation,
 		line: p.props.problem?.reason ?? p.props.line,
 		// The iPhone's swipe: the row's width, and the point a drag was let go.
@@ -99,14 +113,8 @@ export const RowModel = Component.define({
 		menuOpen: model.open,
 		menuX: model.menuX,
 		menuY: model.menuY,
-		release: p.part((el, event: string) =>
-			el.on(event, value => {
-				const x = finite(value, 'x')
-				const width = finite(value, 'width')
-				if (x === undefined || width === undefined) return undefined
-				return RowMessage.ReleasedSwipe({width, x})
-			})
-		),
+		// The iPhone's swipe, once the scroll view stops moving, however it was let go.
+		settle: p.part((el, event: string) => el.on(event, () => RowMessage.SettledSwipe())),
 		status: p.props.problem?.status,
 		title: p.props.title,
 		toggleMenu: p.part((el, event: string) =>
@@ -119,13 +127,18 @@ export const RowModel = Component.define({
 		width: model.width
 	}),
 	update: {
+		BeganDrag: $ => $.evolve({crossed: false}),
 		ClosedMenu: $ => $.evolve({menuX: undefined, menuY: undefined, open: false}),
 		ClosedSwipe: $ => $.evolve({generation: count => count + 1}),
+		Dragged: ($, message) => {
+			if (message.x <= message.width / 2) return $.model
+			return $.evolve({crossed: true})
+		},
 		Measured: ($, message) => $.evolve({width: message.width}),
 		OpenedMenu: ($, message) => $.evolve({menuX: message.x, menuY: message.y, open: true}),
-		ReleasedSwipe: ($, message) => {
-			if (message.x <= message.width / 2) return $.model
-			return $.evolve({generation: count => count + 1})
+		SettledSwipe: $ => {
+			if (!$.model.crossed) return $.model
+			return $.evolve({crossed: false, generation: count => count + 1})
 		}
 	}
 })
@@ -143,7 +156,13 @@ const LayoutMessage = UiSchema.TaggedEnum({Resized: {height: Schema.Finite, widt
 type LayoutMessage = typeof LayoutMessage.Type
 
 type Layout = typeof Layout.Type
-const Layout = Schema.Struct({height: Schema.Finite, listHidden: Schema.Boolean, width: Schema.Finite})
+// The sidebar toggle takes focus where it lands after it was pressed, which moves it between the list header and the detail's first row.
+const Layout = Schema.Struct({
+	focusToggle: Schema.Boolean,
+	height: Schema.Finite,
+	listHidden: Schema.Boolean,
+	width: Schema.Finite
+})
 
 function isWide(size: {width: number; height: number}) {
 	return size.width >= 640 && (size.width >= 800 || size.height >= 600)
@@ -165,7 +184,7 @@ export const ListModel = Component.define({
 		id: Schema.UndefinedOr(Schema.String)
 	})
 }).make({
-	init: () => ({height: 0, listHidden: false, width: 0}),
+	init: () => ({focusToggle: false, height: 0, listHidden: false, width: 0}),
 	parts: (p, model) => {
 		const wide = isWide(model)
 		const showSidebar = wide && p.props.hasDetail
@@ -175,6 +194,7 @@ export const ListModel = Component.define({
 				onFalse: Function.constUndefined,
 				onTrue: () => p.props.id ?? p.props.defaultId
 			}),
+			focusToggle: model.focusToggle,
 			layout: p.part((el, event: string) =>
 				el.on(event, value => {
 					if (!Predicate.hasProperty(value, 'layout')) return undefined
@@ -206,11 +226,11 @@ export const ListModel = Component.define({
 	update: {
 		Resized: ($, size) => {
 			if ($.model.width === size.width && $.model.height === size.height) return $.model
-			const next = $.evolve(size)
+			const next = $.evolve({...size, focusToggle: false})
 			if (isWide($.model) === isWide(size)) return next
 			return next.viewTransition(['design-layout'])
 		},
-		ToggledList: $ => $.evolve({listHidden: !$.model.listHidden}).viewTransition(['design-layout'])
+		ToggledList: $ => $.evolve({focusToggle: true, listHidden: !$.model.listHidden}).viewTransition(['design-layout'])
 	}
 })
 

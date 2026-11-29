@@ -1,7 +1,7 @@
 import {Array, Boolean, Function, Option} from 'effect'
 
-import {detailBody, detailFigure, mark, now, readings, restarts} from '#gallery/data.ts'
-import {closeReader, dismissSheet, togglePending} from '#gallery/selection.ts'
+import {detailBody, detailFigure, logLines, mark, now, readings, restarts, rows} from '#gallery/data.ts'
+import {closeReader, dismissSheet, serviceItems, togglePending} from '#gallery/selection.ts'
 import type {GalleryView} from '#gallery/selection.ts'
 import type {Components} from '#src/shared/components.ts'
 import type {PaneLeaf, RowActions, Selection} from '#src/shared/model.ts'
@@ -14,15 +14,7 @@ export type GalleryDraw<Content> = {
 
 // What a service's menu and swipe offer, each item naming its row.
 function serviceActions(id: string, choose: RowActions['choose']) {
-	return {
-		choose,
-		items: [
-			{id: `restart:${id}`, label: 'Restart', symbol: 'arrow.clockwise'},
-			{id: `logs:${id}`, label: 'Logs', symbol: 'doc.text'},
-			{destructive: true, id: `stop:${id}`, label: 'Stop', symbol: 'stop.fill'}
-		],
-		swipe: `restart:${id}`
-	} satisfies RowActions
+	return {choose, items: serviceItems(id), swipe: `restart:${id}`} satisfies RowActions
 }
 
 function galleryRows<H, C, S>(
@@ -52,6 +44,11 @@ function galleryRows<H, C, S>(
 }
 
 function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S>, render: GalleryDraw<C>) {
+	// The service whose logs the sheet shows, when a menu's Logs opened it.
+	const logged = Option.flatMap(Option.fromUndefinedOr(options.logsFor), id =>
+		Array.findFirst(rows, row => row.id === id)
+	)
+
 	function detail() {
 		if (options.loading || options.listOnly) return undefined
 		const row = Option.fromUndefinedOr(options.selected)
@@ -98,13 +95,13 @@ function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S
 				onFalse: () => [render.action('Hold open', togglePending), render.action('Done', dismissSheet)],
 				onTrue: () => render.action('Allow dismissal', togglePending)
 			}),
-			body: render.sheetBody(),
+			body: Option.match(logged, {onNone: () => render.sheetBody(), onSome: row => ui.logs(h, logLines(row))}),
 			dismiss: options.dismiss,
 			height: 0.42,
-			label: 'Paste a link',
+			label: Option.match(logged, {onNone: Function.constant('Paste a link'), onSome: row => `Logs · ${row.title}`}),
 			open: options.sheetOpen,
 			pending: options.pending,
-			toolbar: options.sheetToolbar
+			toolbar: Option.match(logged, {onNone: () => options.sheetToolbar, onSome: Function.constUndefined})
 		},
 		toolbar: options.toolbar
 	}

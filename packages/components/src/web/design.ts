@@ -8,16 +8,15 @@ import type {Html} from '@effect/ui/html'
 
 import {Array, Boolean, Function, Option, Predicate, Record, pipe} from 'effect'
 
-import {WatchLayout} from './layout.ts'
+import {FocusNode, WatchLayout} from './layout.ts'
 
 import type {LayoutStyle} from '#src/shared/components.ts'
-import {ListModel, RowModel, detailState, listChildren, paneChildren, skeletonRows} from '#src/shared/model.ts'
+import {ListModel, detailState, listChildren, paneChildren, skeletonRows} from '#src/shared/model.ts'
 import type {
 	LayoutOptions,
 	PaneLeaf,
 	ListOptions,
 	ListParts,
-	RowOptions,
 	SheetOptions,
 	SkeletonBar,
 	SymbolName,
@@ -35,7 +34,7 @@ const TRUNCATE: Html.Style = {minWidth: '0', overflow: 'hidden', textOverflow: '
 const FIGURES: Html.Style = {fontVariantNumeric: 'tabular-nums'}
 const ICON_SIZE = 18
 
-export {WatchLayout, ink, selected, status, styles}
+export {FIGURES, FONT, TRUNCATE, WatchLayout, ink, selected, status, styles}
 
 export function webStyle(style: LayoutStyle) {
 	return Record.map(style, (value, key) => {
@@ -109,10 +108,12 @@ export function Icon<M>(h: Html.H<M>, name: SymbolName, size: number) {
 }
 
 // The popover under a menu: each item is its symbol and label, destructive ones in red after a separator.
-function Menu<M>(
+export function Menu<M>(
 	h: Html.H<M>,
 	options: {
 		choose: ToolbarOptions['choose']
+		// A menu opened beside a row takes focus on its first item, as a toolbar's does not.
+		focusFirst?: boolean
 		id: string
 		items: readonly ToolbarMenuItem[]
 		label: string
@@ -125,11 +126,11 @@ function Menu<M>(
 		.style({
 			backgroundColor: styles.sheet.backgroundColor,
 			border: '0',
-			borderRadius: '10px',
+			borderRadius: '8px',
 			boxSizing: 'border-box',
 			color: ink,
 			fontFamily: FONT,
-			minWidth: '180px',
+			minWidth: '160px',
 			padding: '4px',
 			...options.style
 		})
@@ -152,7 +153,10 @@ function Menu<M>(
 								Option.map(checked => `${checked}`),
 								Option.getOrUndefined
 							),
-							autofocus: Boolean.match(index === 0, {onFalse: Function.constUndefined, onTrue: Function.constant('')}),
+							autofocus: Boolean.match(options.focusFirst === true && index === 0, {
+								onFalse: Function.constUndefined,
+								onTrue: Function.constant('')
+							}),
 							popovertarget: options.id,
 							popovertargetaction: 'hide'
 						})
@@ -163,7 +167,7 @@ function Menu<M>(
 								onFalse: Function.constant(ink),
 								onTrue: Function.constant(status.error)
 							}),
-							gap: '10px',
+							gap: '8px',
 							justifyContent: 'flex-start',
 							textAlign: 'start',
 							width: '100%'
@@ -178,107 +182,6 @@ function Menu<M>(
 				)
 			])
 		)
-}
-
-export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
-	const element = Option.match(Option.fromUndefinedOr(options.select), {
-		onNone: () => h.div,
-		onSome: select => select(Button(h), 'click', options.item.id)
-	})
-	const title = {
-		...webStyle(styles.title),
-		...TRUNCATE,
-		color: Boolean.match(options.muted === true, {
-			onFalse: Function.constant(ink),
-			onTrue: Function.constant(styles.line.color)
-		})
-	}
-	return RowModel(h, {
-		key: options.item.id,
-		props: options.item,
-		view: row => {
-			const target = Boolean.match(options.actions === undefined, {
-				onFalse: () => row.contextMenu(row.contextKey(element, 'keydown'), 'contextmenu'),
-				onTrue: () => element
-			})
-			const drawn = target
-				.attr(
-					'aria-current',
-					Boolean.match(options.active, {onFalse: Function.constUndefined, onTrue: Function.constant('true')})
-				)
-				.attr(
-					'data-interactive',
-					Boolean.match(options.select !== undefined, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
-				)
-				.attr(
-					'data-menu-open',
-					Boolean.match(row.menuOpen, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
-				)
-				.class('design-row')
-				.style({
-					...webStyle(styles.row),
-					backgroundColor: 'var(--design-row-background)',
-					border: '0',
-					boxSizing: 'border-box',
-					cursor: options.select !== undefined && 'pointer',
-					fontFamily: FONT,
-					textAlign: 'start',
-					touchAction: 'pan-y',
-					userSelect: 'none',
-					webkitUserSelect: 'none',
-					width: '100%'
-				})
-				.children(
-					options.cover,
-					h.span
-						.style({...webStyle(styles.rowBody), borderTop: `.5px solid ${hairline}`})
-						.children(
-							h.span
-								.style(webStyle(styles.lead))
-								.children(
-									h.span
-										.style(webStyle(styles.titleLine))
-										.children(
-											row.status !== undefined &&
-												h.span.style({...webStyle(styles.dot), backgroundColor: status[row.status]}),
-											h.span.style(title).children(row.title)
-										),
-									row.line !== '' && h.span.style({...webStyle(styles.line), ...TRUNCATE}).children(row.line)
-								),
-							options.trailing ??
-								(row.trailing !== undefined &&
-									h.span
-										.style({...webStyle(styles.figure), ...FIGURES, flexShrink: '0', whiteSpace: 'nowrap'})
-										.children(row.trailing))
-						)
-				)
-			if (options.actions === undefined) return drawn
-			// The menu opens at the pointer, or beside the row when a key opened it.
-			return h.div.style({display: 'contents'}).children(
-				drawn,
-				row.toggleMenu(
-					Menu(h, {
-						choose: options.actions.choose,
-						id: `design-row-menu-${encodeURIComponent(options.item.id)}`,
-						items: options.actions.items,
-						label: row.title,
-						style: {
-							inset: 'auto',
-							left: row.menuX !== undefined && `min(${row.menuX}px, 100vw - 220px)`,
-							top: row.menuY !== undefined && `min(${row.menuY}px, 100vh - ${options.actions.items.length * 36 + 24}px)`
-						}
-					})
-						.class('design-menu design-context-menu')
-						.attr(
-							'data-anchored',
-							Boolean.match(row.menuX === undefined, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
-						)
-						.popover('auto', row.menuOpen),
-					'toggle'
-				)
-			)
-		}
-	})
 }
 
 // A toolbar button, or one that opens its menu beside it; `round` is the 34 px circle of the list header and the detail row.
@@ -361,15 +264,18 @@ export function Toolbar<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 }
 
 function sidebarToggle<M>(h: Html.H<M>, parts: ListParts) {
-	return parts
+	const toggle = parts
 		.toggleList(Button(h), 'click')
 		.class('design-control')
 		.style(plainControl)
 		.attrs({'aria-label': parts.listAction, 'aria-pressed': `${!parts.listHidden}`, title: parts.listAction})
 		.children(Icon(h, 'sidebar.left', ICON_SIZE))
+	// Pressing it moves it between the list header and the detail's first row, so the new one takes focus.
+	if (!parts.focusToggle) return toggle
+	return toggle.onMount(FocusNode({}))
 }
 
-// The list pane's first row: the app's mark and name, the list toolbar's actions and, while the list shows beside a detail, the sidebar toggle.
+// The list pane's first row: the app's mark and name, which keep at least 100 px, then the list toolbar's actions, which wrap below them when the pane is narrow, and, while the list shows beside a detail, the sidebar toggle.
 function listHeader<M, R>(h: Html.H<M>, parts: ListParts, options: ListOptions<View.Input<M, R>>) {
 	const toolbar = options.toolbar
 	return h.header
@@ -377,6 +283,7 @@ function listHeader<M, R>(h: Html.H<M>, parts: ListParts, options: ListOptions<V
 			alignItems: 'center',
 			backgroundColor: black,
 			display: 'flex',
+			flexWrap: 'wrap',
 			gap: '8px',
 			padding: '14px 12px 6px 20px',
 			position: 'sticky',
@@ -384,21 +291,23 @@ function listHeader<M, R>(h: Html.H<M>, parts: ListParts, options: ListOptions<V
 			zIndex: '1'
 		})
 		.children(
-			options.mark !== undefined &&
-				h.img
-					.attrs({alt: '', src: options.mark})
-					.style({
-						display: 'block',
-						height: '22px',
-						imageRendering: 'pixelated',
-						marginInlineEnd: '4px',
-						width: '22px'
-					}),
-			h.h1
-				.style({...webStyle(styles.heading), ...TRUNCATE, flex: '1', fontSize: '17px', fontWeight: '700', margin: '0'})
-				.children(options.name),
-			toolbar !== undefined && Array.map(toolbar.actions, action => actionView(h, toolbar, action, 'list', true)),
-			parts.showSidebar && !parts.listHidden && sidebarToggle(h, parts)
+			h.div
+				.style({alignItems: 'center', display: 'flex', flex: '1 1 100px', gap: '8px', minWidth: '0'})
+				.children(
+					options.mark !== undefined &&
+						h.img
+							.attrs({alt: '', src: options.mark})
+							.style({display: 'block', flexShrink: '0', height: '22px', imageRendering: 'pixelated', width: '22px'}),
+					h.h1
+						.style({...webStyle(styles.heading), ...TRUNCATE, fontSize: '17px', fontWeight: '700', margin: '0'})
+						.children(options.name)
+				),
+			h.div
+				.style({alignItems: 'center', display: 'flex', flexShrink: '0', gap: '8px', marginInlineStart: 'auto'})
+				.children(
+					toolbar !== undefined && Array.map(toolbar.actions, action => actionView(h, toolbar, action, 'list', true)),
+					parts.showSidebar && !parts.listHidden && sidebarToggle(h, parts)
+				)
 		)
 }
 
@@ -487,6 +396,8 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 
 	function list(parts: ListParts) {
 		const children = listChildren<PaneLeaf<View.Input<M, R>>, View.Input<M, R>>(options, parts, () => ListSkeleton(h))
+		// The empty view fills the pane under the header, so all of it takes the tap.
+		const empty = options.loading !== true && options.list === undefined
 		return h.section
 			.attr('aria-label', 'List')
 			.style({
@@ -494,16 +405,22 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 				borderInlineEnd: parts.showSidebar && `1px solid ${fold}`,
 				boxSizing: 'border-box',
 				display: Boolean.match(parts.listHidden || (!parts.wide && detailLayout.opened), {
-					onFalse: Function.constant('block'),
+					onFalse: () => Boolean.match(empty, {onFalse: Function.constant('block'), onTrue: Function.constant('flex')}),
 					onTrue: Function.constant('none')
 				}),
 				flex: Boolean.match(parts.showSidebar, {
 					onFalse: Function.constant('1'),
 					onTrue: () => `0 0 ${parts.splitWidth}px`
 				}),
+				flexDirection: 'column',
 				overflowY: 'auto'
 			})
-			.children(listHeader(h, parts, options), h.div.style(webStyle(styles.rows)).children(...children))
+			.children(
+				listHeader(h, parts, options),
+				h.div
+					.style({...webStyle(styles.rows), display: empty && 'flex', flex: empty && '1', flexDirection: 'column'})
+					.children(...children)
+			)
 	}
 
 	// The detail's first row: the back button or the sidebar toggle, the headline and the detail toolbar's actions.
@@ -528,21 +445,39 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 						width: '100%'
 					})
 					.children(
-						h.div.style({alignItems: 'center', display: 'flex', gap: '12px'}).children(
-							!parts.wide &&
-								detailLayout.opened &&
-								options.selection
-									.back(Button(h), 'click')
-									.class('design-control')
-									.attrs({'aria-label': 'Back', title: 'Back'})
-									.style(plainControl)
-									.children(Icon(h, 'chevron.left', ICON_SIZE)),
-							parts.showSidebar && parts.listHidden && sidebarToggle(h, parts),
-							h.div.style({flex: '1', minWidth: '0'}).children(first),
-							toolbar !== undefined &&
-								!detailLayout.pending &&
-								Array.map(options.detailToolbar ?? [], action => actionView(h, toolbar, action, 'detail', true))
-						),
+						// The row sticks to the top of the pane; the negative margins let its black cover the detail's padding.
+						h.div
+							.style({
+								alignItems: 'center',
+								backgroundColor: black,
+								display: 'flex',
+								gap: '12px',
+								margin: `-${styles.detail.padding}px -${styles.detail.padding}px 0`,
+								padding: `${styles.detail.padding}px ${styles.detail.padding}px 8px`,
+								position: 'sticky',
+								top: '0',
+								zIndex: '1'
+							})
+							.children(
+								!parts.wide &&
+									detailLayout.opened &&
+									options.selection
+										.back(Button(h), 'click')
+										.class('design-control')
+										.attrs({'aria-label': 'Back', title: 'Back'})
+										.style(plainControl)
+										.children(Icon(h, 'chevron.left', ICON_SIZE)),
+								parts.showSidebar && parts.listHidden && sidebarToggle(h, parts),
+								h.div.style({flex: '1', minWidth: '0'}).children(first),
+								// With the list hidden its actions move here, ahead of the detail's own.
+								toolbar !== undefined &&
+									parts.showSidebar &&
+									parts.listHidden &&
+									Array.map(toolbar.actions, action => actionView(h, toolbar, action, 'list-detail', true)),
+								toolbar !== undefined &&
+									!detailLayout.pending &&
+									Array.map(options.detailToolbar ?? [], action => actionView(h, toolbar, action, 'detail', true))
+							),
 						rest
 					)
 			)
