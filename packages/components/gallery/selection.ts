@@ -1,7 +1,7 @@
 import {Command, Component, Route, Router, Subscription, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 
-import {Array, Boolean, Effect, Function, Option, Schema, Stream} from 'effect'
+import {Array, Boolean, Effect, Function, Option, Schema, Stream, String, Struct} from 'effect'
 
 import {rows} from '#gallery/data.ts'
 import {chooseToolbar, defineSelection} from '#src/shared/model.ts'
@@ -23,6 +23,9 @@ const Filter = Schema.Literals([
 	'Loading',
 	...Array.makeBy(41, index => `Queue ${index + 1}` as const)
 ])
+// What a row's actions did to it, shown on the row.
+type Outcome = typeof Outcome.Type
+const Outcome = Schema.Literals(['Restarted', 'Stopped'])
 export type Visibility = typeof Visibility.Type
 const Visibility = Schema.Literals(['Tailnet', 'Public'])
 const Message = UiSchema.TaggedEnum({
@@ -54,10 +57,15 @@ const GallerySelection = defineSelection('GallerySelection', Message).make({
 	update: ($, message) => $.set(undefined).emit(message)
 })
 
-function filterRows(filter: Filter) {
+function filterRows(filter: Filter, outcomes: Readonly<Record<string, Outcome>>) {
+	const drawn = Array.map(rows, row => {
+		const outcome = outcomes[row.id]
+		if (outcome === undefined) return row
+		return {...Struct.omit(row, ['problem']), line: `${outcome} · just now`}
+	})
 	if (filter === 'Empty') return []
-	if (filter === 'Problems') return Array.filter(rows, row => row.problem !== undefined)
-	return rows
+	if (filter === 'Problems') return Array.filter(drawn, row => row.problem !== undefined)
+	return drawn
 }
 
 function toolbar(filter: Filter, listOnly: boolean) {
@@ -120,6 +128,7 @@ export function makeGallery<V extends View.Elements>(
 			filter: Filter,
 			listOnly: Schema.Boolean,
 			loading: Schema.Boolean,
+			outcomes: Schema.Record(Schema.String, Outcome),
 			pending: Schema.Boolean,
 			reader: Schema.Boolean,
 			route: GalleryRoute,
@@ -134,6 +143,7 @@ export function makeGallery<V extends View.Elements>(
 			filter: 'All',
 			listOnly: false,
 			loading: true,
+			outcomes: {},
 			pending: false,
 			reader: false,
 			route: $.props.route,
@@ -180,6 +190,10 @@ export function makeGallery<V extends View.Elements>(
 				if (message.id === 'list-only') return $.evolve({listOnly: !$.model.listOnly})
 				if (message.id === 'reader') return $.evolve({reader: true})
 				if (message.id === 'paste' || message.id === 'detail-paste') return $.evolve({sheetOpen: true})
+				const [action, row] = String.split(message.id, ':')
+				if (row === undefined) return $.model
+				if (action === 'restart') return $.evolve({outcomes: found => ({...found, [row]: 'Restarted'})})
+				if (action === 'stop') return $.evolve({outcomes: found => ({...found, [row]: 'Stopped'})})
 				return $.model
 			}
 		},
@@ -205,7 +219,7 @@ export function makeGallery<V extends View.Elements>(
 						loading: model.loading,
 						pending: model.pending,
 						reader: model.reader,
-						rows: filterRows(model.filter),
+						rows: filterRows(model.filter, model.outcomes),
 						selected: Option.getOrUndefined(Array.findFirst(rows, row => row.id === (id ?? DEFAULT_ID))),
 						selection,
 						sheetOpen: model.sheetOpen,

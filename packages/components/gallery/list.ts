@@ -4,12 +4,25 @@ import {detailBody, detailFigure, mark, now, readings, restarts} from '#gallery/
 import {closeReader, dismissSheet, togglePending} from '#gallery/selection.ts'
 import type {GalleryView} from '#gallery/selection.ts'
 import type {Components} from '#src/shared/components.ts'
-import type {PaneLeaf, Selection} from '#src/shared/model.ts'
+import type {PaneLeaf, RowActions, Selection} from '#src/shared/model.ts'
 
 export type GalleryDraw<Content> = {
 	action: (label: string, message: typeof closeReader | typeof dismissSheet | typeof togglePending) => PaneLeaf<Content>
 	reader: (detail: readonly Content[], closer: PaneLeaf<Content>) => Content
 	sheetBody: () => PaneLeaf<Content>
+}
+
+// What a service's menu and swipe offer, each item naming its row.
+function serviceActions(id: string, choose: RowActions['choose']) {
+	return {
+		choose,
+		items: [
+			{id: `restart:${id}`, label: 'Restart', symbol: 'arrow.clockwise'},
+			{id: `logs:${id}`, label: 'Logs', symbol: 'doc.text'},
+			{destructive: true, id: `stop:${id}`, label: 'Stop', symbol: 'stop.fill'}
+		],
+		swipe: `restart:${id}`
+	} satisfies RowActions
 }
 
 function galleryRows<H, C, S>(
@@ -21,6 +34,7 @@ function galleryRows<H, C, S>(
 ) {
 	return Array.map(options.rows, item =>
 		ui.row(h, {
+			actions: serviceActions(item.id, options.toolbar.choose),
 			active: activeId === item.id,
 			cover: Boolean.match(item.problem === undefined, {
 				onFalse: () => ui.chip(h, {problem: true, symbol: 'exclamationmark.circle'}),
@@ -76,6 +90,8 @@ function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S
 			onTrue: Function.constUndefined
 		}),
 		loading: options.loading,
+		mark,
+		name: 'Deploy',
 		selection: options.selection,
 		sheet: {
 			actions: Boolean.match(options.pending, {

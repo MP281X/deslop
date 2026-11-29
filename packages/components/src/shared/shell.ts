@@ -52,6 +52,8 @@ export function workspace<H, C, S>(
 		readonly detail: ListOptions<C>['detail']
 		readonly detailToolbar?: ListOptions<C>['detailToolbar']
 		readonly list?: ListOptions<C>['list']
+		readonly mark?: ListOptions<C>['mark']
+		readonly name?: ListOptions<C>['name']
 		readonly sheet?: ListOptions<C>['sheet']
 		readonly toolbar?: ListOptions<C>['toolbar']
 	}
@@ -78,6 +80,8 @@ export function workspace<H, C, S>(
 		}),
 		list: options.list,
 		loading: screen.loading,
+		mark: options.mark,
+		name: options.name,
 		selection: screen.selection,
 		sheet: options.sheet,
 		toolbar: options.toolbar

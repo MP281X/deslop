@@ -1,12 +1,15 @@
 // Pressable uses the microtask queue from React Native's bootstrap.
 import 'react-native/Libraries/Core/setUpTimers'
 
-import {Component, Subscription, UiSchema} from '@effect/ui'
+import {Component, Mount, Subscription, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Native} from '@effect/ui-native'
+import type {NativeHost} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Effect, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
+
+import {symbols} from './symbols.gen.ts'
 
 import {
 	ListModel,
@@ -34,6 +37,8 @@ import {black, fold, hairline, ink, selected, status, styles} from '#src/shared/
 const FIGURES = ['tabular-nums'] as const
 const PRESSED_STYLE = {backgroundColor: '#2b2b2b'}
 const ROW_PRESSED_STYLE = {backgroundColor: 'rgba(255,255,255,.1)'}
+// The width of a swipe's revealed button.
+const SWIPE_WIDTH = 80
 // The Duo system column overlays Fabric.
 const SYSTEM_COLUMN_WIDTH = 76
 const SCREEN_STYLE = {
@@ -62,8 +67,58 @@ const Stack = native('designStack', 'RNSScreenStack')
 const Screen = native('designScreen', 'RNSScreen')
 const Header = native('designHeader', 'RNSScreenStackHeaderConfig')
 const SafeArea = native('designSafeArea', 'RNCSafeAreaView')
+export const NativeImage = native('designImage', 'RCTImageView')
 
-export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput<M, R>>) {
+// Each new generation scrolls the row's scroll view back to closed, animated.
+const CloseSwipe = Mount.make(
+	'CloseSwipe',
+	{args: {generation: Schema.Finite}},
+	(node: NativeHost.NativeNode, _args, changes) =>
+		pipe(
+			changes,
+			Stream.drop(1),
+			Stream.runForEach(() => Effect.sync(() => node.host.command(node, 'scrollTo', [0, 0, true]))),
+			Effect.as(Component.noop)
+		)
+)
+
+// A drag let go past half the row's width commits the swipe.
+function pastHalf(id: string) {
+	return (payload: unknown) => {
+		if (!Predicate.hasProperty(payload, 'x') || !Predicate.hasProperty(payload, 'width')) return undefined
+		if (!Predicate.isNumber(payload.x) || !Predicate.isNumber(payload.width)) return undefined
+		return Boolean.match(payload.x > payload.width / 2, {
+			onFalse: Function.constUndefined,
+			onTrue: Function.constant(id)
+		})
+	}
+}
+
+// The button a swipe reveals: its symbol on the hue, over the room a full swipe pulls open.
+function SwipeButton<M>(
+	h: Native.H<M>,
+	hue: string,
+	width: number,
+	press: Native.ViewElement<M, never, Native.ViewEvents, 'view'>,
+	swipe: {label: string; symbol: string}
+) {
+	return h.view.style({backgroundColor: hue, flexDirection: 'row', width}).children(
+		Pressable(h, {element: press, props: {}})
+			.style({alignItems: 'center', justifyContent: 'center', width: SWIPE_WIDTH})
+			.prop('accessible', true)
+			.prop('accessibilityRole', 'button')
+			.prop('accessibilityLabel', swipe.label)
+			.children(
+				NativeImage<M>()
+					.style({height: 22, width: 22})
+					.prop('resizeMode', 'contain')
+					.prop('source', [{height: 22, scale: 1, uri: swipe.symbol, width: 22}])
+					.prop('tintColor', black)
+			)
+	)
+}
+
+export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput<M, R>>, hue: string = ink) {
 	const title = {
 		...styles.title,
 		color: Boolean.match(options.muted === true, {
@@ -91,13 +146,14 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 						.prop('accessibilityState', {selected: options.active})
 						.prop('accessibilityLabel', `${row.title}, ${row.line}${trailing}`)
 			})
-			return element
+			const drawn = element
 				.style({
 					...styles.row,
 					backgroundColor: Boolean.match(options.active, {
 						onFalse: Function.constant('transparent'),
 						onTrue: Function.constant(selected)
-					})
+					}),
+					width: Boolean.match(row.width === 0, {onFalse: () => row.width, onTrue: Function.constUndefined})
 				})
 				.children(
 					options.cover,
@@ -120,6 +176,63 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 									h.text.style({...styles.figure, fontVariant: FIGURES}).children(row.trailing))
 						)
 				)
+			// The row is measured once, then laid in a scroll view of its own width: a drag left reveals the button, a full drag commits.
+			return Option.match(
+				pipe(
+					options.actions,
+					Option.fromUndefinedOr,
+					Option.flatMap(found =>
+						Array.findFirst(found.items, item => {
+							if (item.id !== found.swipe || item.disabled === true || item.symbol === undefined) return Option.none()
+							return Option.some({actions: found, id: item.id, label: item.label, symbol: item.symbol})
+						})
+					)
+				),
+				{
+					onNone: () => drawn,
+					onSome: swipe =>
+						row.measure(h.view, 'layout').children(
+							Boolean.match(row.width === 0, {
+								onFalse: () =>
+									row.release(
+										swipe.actions.choose(
+											h.scroll
+												.horizontal()
+												.onMount(CloseSwipe({generation: row.generation}))
+												.style({width: row.width})
+												.prop('bounces', false)
+												.prop('decelerationRate', 'fast')
+												.prop('directionalLockEnabled', true)
+												.prop('showsHorizontalScrollIndicator', false)
+												.prop('snapToOffsets', [0, SWIPE_WIDTH])
+												.children(
+													drawn,
+													SwipeButton(
+														h,
+														hue,
+														row.width,
+														// A press commits, and once it ends the row scrolls closed.
+														row.closeSwipe(
+															swipe.actions.choose(
+																swipe.actions.choose(h.view, 'press', () => swipe.id),
+																'accessibilityTap',
+																() => swipe.id
+															),
+															'pressOut'
+														),
+														{label: swipe.label, symbol: symbols[swipe.symbol]}
+													)
+												),
+											'scrollEndDrag',
+											pastHalf(swipe.id)
+										),
+										'momentumScrollBegin'
+									),
+								onTrue: () => drawn
+							})
+						)
+				}
+			)
 		}
 	})
 }

@@ -294,7 +294,7 @@ export function webComponents<M>(options: {
 			metric: Metric,
 			notice: Notice,
 			paragraph: Paragraph,
-			row: Row,
+			row: (h, _hue, row) => Row(h, row),
 			rowWithAction: RowWithAction,
 			section: Section,
 			skeleton: DetailSkeleton,

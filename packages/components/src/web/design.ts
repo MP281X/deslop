@@ -11,15 +11,7 @@ import {Array, Boolean, Function, Option, Predicate, Record, pipe} from 'effect'
 import {WatchLayout} from './layout.ts'
 
 import type {LayoutStyle} from '#src/shared/components.ts'
-import {
-	ListModel,
-	RowModel,
-	detailState,
-	listChildren,
-	listToolbar,
-	paneChildren,
-	skeletonRows
-} from '#src/shared/model.ts'
+import {ListModel, RowModel, detailState, listChildren, paneChildren, skeletonRows} from '#src/shared/model.ts'
 import type {
 	LayoutOptions,
 	PaneLeaf,
@@ -29,9 +21,11 @@ import type {
 	SheetOptions,
 	SkeletonBar,
 	SymbolName,
+	ToolbarAction,
+	ToolbarMenuItem,
 	ToolbarOptions
 } from '#src/shared/model.ts'
-import {fold, hairline, ink, selected, status, styles} from '#src/shared/styles.ts'
+import {black, card, fold, hairline, ink, selected, status, styles} from '#src/shared/styles.ts'
 
 const FONT = '-apple-system, system-ui, "Geist Variable", sans-serif'
 
@@ -52,6 +46,19 @@ export function webStyle(style: LayoutStyle) {
 }
 
 const control = {...webStyle(styles.control), border: '0', color: ink, cursor: 'pointer', fontFamily: FONT}
+// The list header's and the detail row's buttons are 34 px circles; a plain one has no fill.
+const roundControl = {
+	...control,
+	backgroundColor: card,
+	borderRadius: '17px',
+	flexShrink: '0',
+	height: '34px',
+	minHeight: '0',
+	minWidth: '0',
+	paddingInline: '0',
+	width: '34px'
+}
+const plainControl = {...roundControl, backgroundColor: 'transparent'}
 
 const images = {
 	airplane: new URL('./symbols/airplane.png', import.meta.url).href,
@@ -101,6 +108,78 @@ export function Icon<M>(h: Html.H<M>, name: SymbolName, size: number) {
 		})
 }
 
+// The popover under a menu: each item is its symbol and label, destructive ones in red after a separator.
+function Menu<M>(
+	h: Html.H<M>,
+	options: {
+		choose: ToolbarOptions['choose']
+		id: string
+		items: readonly ToolbarMenuItem[]
+		label: string
+		style?: Html.Style
+	}
+) {
+	return h.div
+		.class('design-menu')
+		.attrs({'aria-label': options.label, id: options.id, role: 'group'})
+		.style({
+			backgroundColor: styles.sheet.backgroundColor,
+			border: '0',
+			borderRadius: '10px',
+			boxSizing: 'border-box',
+			color: ink,
+			fontFamily: FONT,
+			minWidth: '180px',
+			padding: '4px',
+			...options.style
+		})
+		.children(
+			Array.flatMap(options.items, (item, index) => [
+				item.destructive === true &&
+					options.items[index - 1]?.destructive !== true &&
+					index > 0 &&
+					h.div
+						.key(`${item.id}-separator`)
+						.attr('role', 'separator')
+						.style({backgroundColor: fold, height: '1px', margin: '4px 6px'}),
+				options.choose(
+					Button(h, {props: {disabled: item.disabled}})
+						.key(item.id)
+						.class('design-menu-item')
+						.attrs({
+							'aria-pressed': pipe(
+								Option.fromUndefinedOr(item.checked),
+								Option.map(checked => `${checked}`),
+								Option.getOrUndefined
+							),
+							autofocus: Boolean.match(index === 0, {onFalse: Function.constUndefined, onTrue: Function.constant('')}),
+							popovertarget: options.id,
+							popovertargetaction: 'hide'
+						})
+						.style({
+							...control,
+							backgroundColor: 'transparent',
+							color: Boolean.match(item.destructive === true, {
+								onFalse: Function.constant(ink),
+								onTrue: Function.constant(status.error)
+							}),
+							gap: '10px',
+							justifyContent: 'flex-start',
+							textAlign: 'start',
+							width: '100%'
+						})
+						.children(
+							item.symbol !== undefined && Icon(h, item.symbol, ICON_SIZE),
+							h.span.style({flex: '1'}).children(item.label),
+							item.checked === true && Icon(h, 'checkmark', ICON_SIZE)
+						),
+					'click',
+					() => item.id
+				)
+			])
+		)
+}
+
 export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 	const element = Option.match(Option.fromUndefinedOr(options.select), {
 		onNone: () => h.div,
@@ -117,8 +196,12 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 	return RowModel(h, {
 		key: options.item.id,
 		props: options.item,
-		view: row =>
-			element
+		view: row => {
+			const target = Boolean.match(options.actions === undefined, {
+				onFalse: () => row.contextMenu(row.contextKey(element, 'keydown'), 'contextmenu'),
+				onTrue: () => element
+			})
+			const drawn = target
 				.attr(
 					'aria-current',
 					Boolean.match(options.active, {onFalse: Function.constUndefined, onTrue: Function.constant('true')})
@@ -126,6 +209,10 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 				.attr(
 					'data-interactive',
 					Boolean.match(options.select !== undefined, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
+				)
+				.attr(
+					'data-menu-open',
+					Boolean.match(row.menuOpen, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
 				)
 				.class('design-row')
 				.style({
@@ -165,74 +252,71 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 										.children(row.trailing))
 						)
 				)
+			if (options.actions === undefined) return drawn
+			// The menu opens at the pointer, or beside the row when a key opened it.
+			return h.div.style({display: 'contents'}).children(
+				drawn,
+				row.toggleMenu(
+					Menu(h, {
+						choose: options.actions.choose,
+						id: `design-row-menu-${encodeURIComponent(options.item.id)}`,
+						items: options.actions.items,
+						label: row.title,
+						style: {
+							inset: 'auto',
+							left: row.menuX !== undefined && `min(${row.menuX}px, 100vw - 220px)`,
+							top: row.menuY !== undefined && `min(${row.menuY}px, 100vh - ${options.actions.items.length * 36 + 24}px)`
+						}
+					})
+						.class('design-menu design-context-menu')
+						.attr(
+							'data-anchored',
+							Boolean.match(row.menuX === undefined, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
+						)
+						.popover('auto', row.menuOpen),
+					'toggle'
+				)
+			)
+		}
 	})
 }
 
-function toolbarView<M>(h: Html.H<M>, toolbar?: ToolbarOptions, leading?: View.Input<M>, scope = 'screen') {
-	return h.div
-		.style({alignItems: 'center', display: 'flex', gap: '8px', minHeight: '52px', padding: '0 12px'})
+// A toolbar button, or one that opens its menu beside it; `round` is the 34 px circle of the list header and the detail row.
+function actionView<M>(h: Html.H<M>, toolbar: ToolbarOptions, action: ToolbarAction, scope: string, round: boolean) {
+	const button = Button(h, {props: {disabled: action.disabled}})
+		.class('design-control')
+		.attrs({'aria-label': action.label, title: action.label})
+		.style(Boolean.match(round, {onFalse: Function.constant(control), onTrue: Function.constant(roundControl)}))
 		.children(
-			leading,
-			h.span.style({flex: '1'}),
-			toolbar !== undefined &&
-				Array.map(toolbar.actions, action => {
-					const button = Button(h, {props: {disabled: action.disabled}})
-						.class('design-control')
-						.attr('aria-label', action.label)
-						.style(control)
-						.children(Icon(h, action.symbol, ICON_SIZE))
-					if (action.menu === undefined) return toolbar.choose(button.key(action.id), 'click', () => action.id)
-					const id = `design-menu-${scope}-${action.id}`
-					return h.div.key(action.id).children(
-						button.attr('popovertarget', id),
-						h.div
-							.class('design-menu')
-							.attrs({'aria-label': action.label, id, popover: 'auto', role: 'group'})
-							.style({
-								backgroundColor: styles.sheet.backgroundColor,
-								border: '0',
-								borderRadius: '8px',
-								boxSizing: 'border-box',
-								color: ink,
-								fontFamily: FONT,
-								minWidth: '160px',
-								padding: '4px'
-							})
-							.children(
-								Array.map(action.menu, item =>
-									toolbar.choose(
-										Button(h, {props: {disabled: item.disabled}})
-											.key(item.id)
-											.class('design-menu-item')
-											.attrs({
-												'aria-pressed': pipe(
-													Option.fromUndefinedOr(item.checked),
-													Option.map(checked => `${checked}`),
-													Option.getOrUndefined
-												),
-												popovertarget: id,
-												popovertargetaction: 'hide'
-											})
-											.style({
-												...control,
-												backgroundColor: 'transparent',
-												gap: '8px',
-												justifyContent: 'flex-start',
-												textAlign: 'start',
-												width: '100%'
-											})
-											.children(
-												item.symbol !== undefined && Icon(h, item.symbol, ICON_SIZE),
-												h.span.style({flex: '1'}).children(item.label),
-												item.checked === true && Icon(h, 'checkmark', ICON_SIZE)
-											),
-										'click',
-										() => item.id
-									)
-								)
-							)
-					)
-				})
+			Icon(
+				h,
+				action.symbol,
+				Boolean.match(round, {onFalse: Function.constant(ICON_SIZE), onTrue: Function.constant(16)})
+			)
+		)
+	if (action.menu === undefined) return toolbar.choose(button.key(action.id), 'click', () => action.id)
+	const id = `design-menu-${scope}-${action.id}`
+	return h.div
+		.key(action.id)
+		.children(
+			button.attr('popovertarget', id),
+			Menu(h, {choose: toolbar.choose, id, items: action.menu, label: action.label}).attr('popover', 'auto')
+		)
+}
+
+// The toolbar of a sheet or of a screen with no list: one row of buttons.
+function toolbarView<M>(h: Html.H<M>, toolbar?: ToolbarOptions, scope = 'screen') {
+	return h.div
+		.style({
+			alignItems: 'center',
+			display: 'flex',
+			gap: '8px',
+			justifyContent: 'flex-end',
+			minHeight: '52px',
+			padding: '0 12px'
+		})
+		.children(
+			toolbar !== undefined && Array.map(toolbar.actions, action => actionView(h, toolbar, action, scope, false))
 		)
 }
 
@@ -265,7 +349,7 @@ function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>>) {
 			width: 'min(100%, 540px)'
 		})
 		.children(
-			options.toolbar !== undefined && toolbarView(h, options.toolbar, undefined, 'sheet'),
+			options.toolbar !== undefined && toolbarView(h, options.toolbar, 'sheet'),
 			h.div.style({flex: '1', minHeight: '0', overflowY: 'auto'}).children(paneChildren(options.body)),
 			options.actions !== undefined &&
 				h.div.style(webStyle(styles.sheetActions)).children(paneChildren(options.actions))
@@ -276,24 +360,46 @@ export function Toolbar<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 	return toolbarView(h, toolbar)
 }
 
-function chrome<M, R>(h: Html.H<M>, parts: ListParts, options: ListOptions<View.Input<M, R>>, opened: boolean) {
-	return toolbarView(h, listToolbar(options.toolbar, options.detailToolbar, parts.showSidebar, opened), [
-		parts.showSidebar &&
-			parts
-				.toggleList(Button(h), 'click')
-				.class('design-control')
-				.style(control)
-				.attrs({'aria-label': parts.listAction, 'aria-pressed': `${!parts.listHidden}`})
-				.children(Icon(h, 'sidebar.left', ICON_SIZE)),
-		!parts.wide &&
-			opened &&
-			options.selection
-				.back(Button(h), 'click')
-				.class('design-control')
-				.attr('aria-label', 'Back')
-				.style(control)
-				.children(Icon(h, 'chevron.left', ICON_SIZE))
-	])
+function sidebarToggle<M>(h: Html.H<M>, parts: ListParts) {
+	return parts
+		.toggleList(Button(h), 'click')
+		.class('design-control')
+		.style(plainControl)
+		.attrs({'aria-label': parts.listAction, 'aria-pressed': `${!parts.listHidden}`, title: parts.listAction})
+		.children(Icon(h, 'sidebar.left', ICON_SIZE))
+}
+
+// The list pane's first row: the app's mark and name, the list toolbar's actions and, while the list shows beside a detail, the sidebar toggle.
+function listHeader<M, R>(h: Html.H<M>, parts: ListParts, options: ListOptions<View.Input<M, R>>) {
+	const toolbar = options.toolbar
+	return h.header
+		.style({
+			alignItems: 'center',
+			backgroundColor: black,
+			display: 'flex',
+			gap: '8px',
+			padding: '14px 12px 6px 20px',
+			position: 'sticky',
+			top: '0',
+			zIndex: '1'
+		})
+		.children(
+			options.mark !== undefined &&
+				h.img
+					.attrs({alt: '', src: options.mark})
+					.style({
+						display: 'block',
+						height: '22px',
+						imageRendering: 'pixelated',
+						marginInlineEnd: '4px',
+						width: '22px'
+					}),
+			h.h1
+				.style({...webStyle(styles.heading), ...TRUNCATE, flex: '1', fontSize: '17px', fontWeight: '700', margin: '0'})
+				.children(options.name),
+			toolbar !== undefined && Array.map(toolbar.actions, action => actionView(h, toolbar, action, 'list', true)),
+			parts.showSidebar && !parts.listHidden && sidebarToggle(h, parts)
+		)
 }
 
 function frame<M>(h: Html.H<M>) {
@@ -385,7 +491,6 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 			.attr('aria-label', 'List')
 			.style({
 				...webStyle(styles.pane),
-				...webStyle(styles.rows),
 				borderInlineEnd: parts.showSidebar && `1px solid ${fold}`,
 				boxSizing: 'border-box',
 				display: Boolean.match(parts.listHidden || (!parts.wide && detailLayout.opened), {
@@ -398,36 +503,59 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 				}),
 				overflowY: 'auto'
 			})
-			.children(...children)
+			.children(listHeader(h, parts, options), h.div.style(webStyle(styles.rows)).children(...children))
+	}
+
+	// The detail's first row: the back button or the sidebar toggle, the headline and the detail toolbar's actions.
+	function detail(parts: ListParts) {
+		const toolbar = options.toolbar
+		const [first, ...rest] = Boolean.match(detailLayout.pending, {
+			onFalse: () => paneChildren(options.detail),
+			onTrue: () => [DetailSkeleton(h)]
+		})
+		return h.section
+			.class('design-detail')
+			.attr('aria-label', 'Detail')
+			.style({...webStyle(styles.pane), overflowY: 'auto'})
+			.children(
+				h.div
+					.key(detailLayout.props.id ?? 'board')
+					.style({
+						...webStyle(styles.detail),
+						boxSizing: 'border-box',
+						marginInline: 'auto',
+						maxWidth: '1000px',
+						width: '100%'
+					})
+					.children(
+						h.div.style({alignItems: 'center', display: 'flex', gap: '12px'}).children(
+							!parts.wide &&
+								detailLayout.opened &&
+								options.selection
+									.back(Button(h), 'click')
+									.class('design-control')
+									.attrs({'aria-label': 'Back', title: 'Back'})
+									.style(plainControl)
+									.children(Icon(h, 'chevron.left', ICON_SIZE)),
+							parts.showSidebar && parts.listHidden && sidebarToggle(h, parts),
+							h.div.style({flex: '1', minWidth: '0'}).children(first),
+							toolbar !== undefined &&
+								!detailLayout.pending &&
+								Array.map(options.detailToolbar ?? [], action => actionView(h, toolbar, action, 'detail', true))
+						),
+						rest
+					)
+			)
 	}
 
 	return ListModel(h, {
 		props: detailLayout.props,
 		view: parts =>
 			parts.watch(frame(h), WatchLayout({})).children(
-				chrome(h, parts, options, detailLayout.opened),
 				h.div
 					.class('design-panes')
 					.style(webStyle(styles.panes))
-					.children(
-						list(parts),
-						(parts.showSidebar || detailLayout.opened) &&
-							h.section
-								.class('design-detail')
-								.attr('aria-label', 'Detail')
-								.style({...webStyle(styles.pane), overflowY: 'auto'})
-								.children(
-									h.div
-										.key(detailLayout.props.id ?? 'board')
-										.style(webStyle(styles.detail))
-										.children(
-											Boolean.match(detailLayout.pending, {
-												onFalse: () => paneChildren(options.detail),
-												onTrue: () => [DetailSkeleton(h)]
-											})
-										)
-								)
-					),
+					.children(list(parts), (parts.showSidebar || detailLayout.opened) && detail(parts)),
 				options.sheet !== undefined && Sheet<M, R>(h, options.sheet)
 			)
 	})
