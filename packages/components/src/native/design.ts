@@ -306,9 +306,7 @@ export function DetailSkeleton<M>(h: Native.H<M>) {
 	})
 }
 
-export function nativeControls(
-	options: {useRole?: boolean; disabledOpacity?: number; noticeStyle?: Pick<Native.ViewStyle, 'gap'>} = {}
-) {
+export function nativeControls(options: {disabledOpacity?: number} = {}) {
 	function Button<M>(
 		h: Native.H<M>,
 		element: Native.ViewElement<M, never, Native.ViewEvents, 'view'>,
@@ -316,13 +314,14 @@ export function nativeControls(
 		disabled = false,
 		destructive = false
 	) {
-		const button = Pressable(h, {element, props: {disabled, pressedStyle: PRESSED_STYLE}})
+		return Pressable(h, {element, props: {disabled, pressedStyle: PRESSED_STYLE}})
 			.style({
 				...styles.control,
 				opacity: Boolean.match(disabled, {onFalse: Function.constant(1), onTrue: () => options.disabledOpacity ?? 0.45})
 			})
 			.prop('accessibilityState', {disabled})
 			.prop('accessible', true)
+			.prop('accessibilityRole', 'button')
 			.children(
 				h.text
 					.style(
@@ -333,13 +332,11 @@ export function nativeControls(
 					)
 					.children(label)
 			)
-		if (options.useRole === true) return button.prop('role', 'button')
-		return button.prop('accessibilityRole', 'button')
 	}
 
 	function Notice<M>(h: Native.H<M>, text: string, retry?: View.Part<string, [event: string]>) {
 		return h.view
-			.style({alignItems: 'flex-start', ...options.noticeStyle, paddingHorizontal: 12, paddingVertical: 8})
+			.style({alignItems: 'flex-start', paddingHorizontal: 12, paddingVertical: 8})
 			.children(
 				h.text.style(styles.line).children(text),
 				retry !== undefined && Button(h, retry(retry(h.view, 'press'), 'accessibilityTap'), 'Retry')

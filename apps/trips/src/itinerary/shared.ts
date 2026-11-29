@@ -15,6 +15,8 @@ import {
 	pipe
 } from 'effect'
 
+import {clockIn} from '@deslop/runtime/shared/format'
+
 import {activityProps} from '#activities/shared.ts'
 import type {Flight, FlightId, FlightList, Place, TravelTime} from '#flights/contract.ts'
 import {
@@ -25,7 +27,6 @@ import {
 	cancelledOf,
 	changeOf,
 	cityOf,
-	clockAt,
 	departureOf,
 	feederOf,
 	HOUR,
@@ -277,7 +278,7 @@ export function nextHero(flights: FlightList, now: DateTime.Utc, travel: readonl
 
 // A time worth striking through: it moved five minutes or more from the one booked.
 export function movedFrom(booked: DateTime.Utc, now: DateTime.Utc, timeZone: string) {
-	return Option.liftPredicate(clockAt(booked, timeZone), () =>
+	return Option.liftPredicate(clockIn(booked, timeZone), () =>
 		pipe(DateTime.distance(booked, now), Duration.abs, Duration.isGreaterThanOrEqualTo(Duration.minutes(5)))
 	)
 }
@@ -285,7 +286,7 @@ export function movedFrom(booked: DateTime.Utc, now: DateTime.Utc, timeZone: str
 // The departure's time as it stands, with the booked time struck through once it moved.
 export function departureTimes(flight: Flight) {
 	return {
-		value: Option.some(clockAt(departureOf(flight), flight.from.timeZone)),
+		value: Option.some(clockIn(departureOf(flight), flight.from.timeZone)),
 		was: movedFrom(flight.departs, departureOf(flight), flight.from.timeZone)
 	}
 }
@@ -296,7 +297,7 @@ export function troubleOf(flight: Flight, now: DateTime.Utc) {
 	return Option.flatMap(flight.live, live => {
 		if (live.state === 'diverted') return Option.some<ListProblem>({reason: 'Diverted', status: 'error'})
 		return Option.liftPredicate<ListProblem>(
-			{reason: `Updated ${clockAt(live.checkedAt, flight.from.timeZone)}`, status: 'warning'},
+			{reason: `Updated ${clockIn(live.checkedAt, flight.from.timeZone)}`, status: 'warning'},
 			() => isStale(flight, now)
 		)
 	})
@@ -352,7 +353,7 @@ function stepsOfFlight(flight: Flight, next: Option.Option<Flight>, now: DateTim
 			brief: pipe(line([terminal, seat, group]), String.capitalize, Option.liftPredicate(String.isNonEmpty)),
 			gate,
 			problem: Option.none<ListProblem>(),
-			time: clockAt(boardsAt(flight), flight.from.timeZone),
+			time: clockIn(boardsAt(flight), flight.from.timeZone),
 			title: `${titleOf(flight)} boards`,
 			was: Option.flatMap(flight.boardingAt, booked => movedFrom(booked, boardsAt(flight), flight.from.timeZone))
 		},
@@ -361,7 +362,7 @@ function stepsOfFlight(flight: Flight, next: Option.Option<Flight>, now: DateTim
 			brief: Option.none<string>(),
 			gate: Option.none<string>(),
 			problem: Option.orElse(troubleOf(flight, now), () => inboundOf(flight, now)),
-			time: clockAt(departureOf(flight), flight.from.timeZone),
+			time: clockIn(departureOf(flight), flight.from.timeZone),
 			title: `${titleOf(flight)} departs ${cityOf(flight.from)}`,
 			was: movedFrom(flight.departs, departureOf(flight), flight.from.timeZone)
 		},

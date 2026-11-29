@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Duration, Option, Schema, Struct, pipe} from 'effect'
 
 import {FaFlight} from './contract.ts'
-import {canRefresh, flightTracking, isDue, pickFlight} from './status.ts'
+import {flightTracking, isDue, pickFlight} from './status.ts'
 
 import {activityProps} from '#activities/shared.ts'
 import {FlightId, Flight, Place, ProviderFlightId} from '#flights/contract.ts'
@@ -133,63 +133,38 @@ it('takes the faster pace at each cutover itself', () => {
 	)
 })
 
-// Every 30-second round from before tracking starts until it stops, with a pull to refresh in every round when `pulling`, for a flight FlightAware never reports.
-function lookupsOver(flight: Flight, pulling: boolean) {
+// Every 30-second round from before tracking starts until it stops, for a flight FlightAware never reports.
+function lookupsOver(flight: Flight) {
 	const start = DateTime.subtractDuration(flight.departs, Duration.hours(48))
 	return pipe(
 		Array.makeBy(2 * 60 * (48 + 2 + 3), index => DateTime.addDuration(start, Duration.seconds(30 * index))),
 		Array.reduce({attempted: Option.none<DateTime.Utc>(), lookups: 0}, (state, now) => {
-			if (!isDue(flight, now, state.attempted) && !(pulling && canRefresh(flight, now, state.attempted))) return state
+			if (!isDue(flight, now, state.attempted)) return state
 			return {attempted: Option.some(now), lookups: state.lookups + 1}
 		}),
 		state => state.lookups
 	)
 }
 
-it('bounds the lookups of a flight that never reports, pulled to refresh or not', () => {
+it('bounds the lookups of a flight that never reports', () => {
 	const flight = Flight.make({
 		...Struct.pick(flightAt(DateTime.makeUnsafe('2026-10-28T15:40:00Z')), Struct.keys(Flight.fields)),
 		arrives: DateTime.makeUnsafe('2026-10-28T17:40:00Z')
 	})
-	// 98 lookups on the schedule, 151 when pulled to refresh in every round.
-	assert.deepStrictEqual([lookupsOver(flight, false), lookupsOver(flight, true)], [98, 151])
+	assert.strictEqual(lookupsOver(flight), 98)
 })
 
-it('lets a pull to refresh ask no sooner than two minutes, or half the pace', () => {
-	const departs = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
-	const flight = flightAt(departs)
-	function after(before: Duration.Duration, since: Duration.Duration) {
-		const now = DateTime.subtractDuration(departs, before)
-		return canRefresh(flight, now, Option.some(DateTime.subtractDuration(now, since)))
-	}
-	assert.deepStrictEqual(
-		[
-			after(Duration.minutes(30), Duration.minutes(1)),
-			after(Duration.minutes(30), Duration.minutes(2)),
-			after(Duration.hours(20), Duration.minutes(30)),
-			after(Duration.hours(20), Duration.minutes(90)),
-			canRefresh(flight, DateTime.subtractDuration(departs, Duration.hours(47)), Option.none())
-		],
-		[false, true, false, true, false]
-	)
-})
-
-it('waits from the saved report after a restart forgot the last attempt, pulled to refresh or not', () => {
+it('waits from the saved report after a restart forgot the last attempt', () => {
 	const departs = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
 	const checkedAt = DateTime.subtractDuration(departs, Duration.minutes(70))
 	const flight = flightAt(departs, Option.some(flightTracking(ANSWER, checkedAt, Option.none())))
 	function after(since: Duration.Duration) {
-		const now = DateTime.addDuration(checkedAt, since)
-		return [isDue(flight, now, Option.none()), canRefresh(flight, now, Option.none())]
+		return isDue(flight, DateTime.addDuration(checkedAt, since), Option.none())
 	}
-	// The gate is posted, so the pace is five minutes and a pull may ask every two and a half.
+	// The gate is posted, so the pace is five minutes.
 	assert.deepStrictEqual(
 		[after(Duration.seconds(30)), after(Duration.minutes(2.5)), after(Duration.minutes(5))],
-		[
-			[false, false],
-			[false, true],
-			[true, true]
-		]
+		[false, false, true]
 	)
 })
 

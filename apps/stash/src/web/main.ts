@@ -9,7 +9,7 @@ import {Array, Effect, Function, Layer, Option, Predicate, Result, Schema, Strea
 import {SecureRandom} from 'effect/crypto'
 import {FetchHttpClient, HttpBody, HttpClient} from 'effect/http'
 
-import type {Absent, PaneLeaf} from '@deslop/components/model'
+import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
 import {ListDetail, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
@@ -109,56 +109,17 @@ function Skeleton<M>(h: Html.H<M>) {
 		.children(h.div, h.div, h.div, h.div)
 }
 
-function ReaderView(
-	h: Html.H<never>,
-	screen: StashScreen,
-	note: Reader,
-	related: PaneLeaf<View.Input<never>> | Absent
-) {
-	if (note.denied) return h.p.style(webStyle(styles.line)).children('Access denied')
-	return [
-		components.headline(h, {title: note.title}),
-		h.div.class('stash-meta').children(h.span.children(sourceIcon(h, note), note.source), h.time.children(note.saved)),
-		Array.isReadonlyArrayNonEmpty(note.pictures) &&
-			h.div
-				.class('stash-gallery')
-				.attr('aria-label', 'Note pictures')
-				.children(
-					Array.map(note.pictures, (path, index) =>
-						h.div
-							.key(path)
-							.children(
-								Picture(h, {key: path, props: {label: `Picture ${index + 1} of ${note.pictures.length}`, path}})
-							)
-					)
-				),
-		note.status !== undefined &&
-			h.p
-				.class('stash-status')
-				.attr('role', 'status')
-				.children(note.statusFailed && h.span.class('stash-error-dot'), note.status),
-		String.isNonEmpty(note.summary) && h.p.class('stash-summary').children(note.summary),
-		Array.isReadonlyArrayNonEmpty(note.tags) &&
-			h.div
-				.class('stash-tags')
-				.attr('aria-label', 'Note tags')
-				.children(Array.map(note.tags, entry => TagButton(h, screen, entry.tag, entry.count))),
-		note.body !== undefined && body(h, note.body),
-		note.loading && Skeleton(h),
-		note.retry !== undefined &&
-			h.p
-				.class('stash-status')
-				.children(
-					h.span.class('stash-error-dot'),
-					note.retry,
-					components.button(h, {label: 'Retry', press: screen.retry})
-				),
-		related
-	]
+function status<M>(h: Html.H<M>, text: string, failed: boolean) {
+	return h.p
+		.class('stash-status')
+		.attr('role', 'status')
+		.children(failed && h.span.class('stash-error-dot'), text)
 }
 
 const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...components,
+	body: (h, _screen, raw) => body(h, raw),
+	denied: h => h.p.style(webStyle(styles.line)).children('Access denied'),
 	header: (h, screen) =>
 		h.div.key('tags').children(
 			Array.isReadonlyArrayNonEmpty(screen.tags) &&
@@ -177,7 +138,23 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 	list: (h, _screen, rows, note) => h.div.key('notes').children(rows, note),
 	listBar: Function.constUndefined,
 	loadingNote: Skeleton,
-	reader: ReaderView,
+	meta: (h, note) =>
+		h.div.class('stash-meta').children(h.span.children(sourceIcon(h, note), note.source), h.time.children(note.saved)),
+	pictures: (h, note) =>
+		h.div
+			.class('stash-gallery')
+			.attr('aria-label', 'Note pictures')
+			.children(
+				Array.map(note.pictures, (path, index) =>
+					h.div
+						.key(path)
+						.children(Picture(h, {key: path, props: {label: `Picture ${index + 1} of ${note.pictures.length}`, path}}))
+				)
+			),
+	retry: (h, screen, text) =>
+		h.p
+			.class('stash-status')
+			.children(h.span.class('stash-error-dot'), text, components.button(h, {label: 'Retry', press: screen.retry})),
 	sheet: (h, screen) => ({
 		body: screen
 			.draftInput(h.textarea, 'input')
@@ -203,6 +180,13 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 			}),
 			report(h, screen)
 		),
+	status,
+	summary: (h, text) => h.p.class('stash-summary').children(text),
+	tags: (h, screen, tags) =>
+		h.div
+			.class('stash-tags')
+			.attr('aria-label', 'Note tags')
+			.children(Array.map(tags, entry => TagButton(h, screen, entry.tag, entry.count))),
 	thumbnail: (h, path) => h.img.class('stash-thumb').attrs({alt: '', loading: 'lazy', src: path})
 }
 

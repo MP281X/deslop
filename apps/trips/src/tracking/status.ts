@@ -144,10 +144,3 @@ function waited(flight: Flight, now: DateTime.Utc, attemptedAt: Option.Option<Da
 export function isDue(flight: Flight, now: DateTime.Utc, attemptedAt: Option.Option<DateTime.Utc>) {
 	return Option.exists(checkEvery(flight, now), every => waited(flight, now, attemptedAt, every))
 }
-
-// A pull to refresh asks at most twice as often as the schedule, and never sooner than two minutes after the last check, so it cannot drain FlightAware's allowance.
-export function canRefresh(flight: Flight, now: DateTime.Utc, attemptedAt: Option.Option<DateTime.Utc>) {
-	return Option.exists(checkEvery(flight, now), every =>
-		waited(flight, now, attemptedAt, pipe(every, Duration.divideUnsafe(2), Duration.max(Duration.minutes(2))))
-	)
-}

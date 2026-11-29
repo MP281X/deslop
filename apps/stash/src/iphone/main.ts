@@ -19,7 +19,6 @@ import {
 	Result,
 	Schema,
 	Stream,
-	String,
 	pipe
 } from 'effect'
 
@@ -30,7 +29,7 @@ import Linking from 'react-native/Libraries/Linking/Linking'
 import Share from 'react-native/Libraries/Share/Share'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
-import type {Absent, PaneLeaf} from '@deslop/components/model'
+import type {PaneLeaf} from '@deslop/components/model'
 import {ListDetail, ink, status, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {card, chipFill, hues} from '@deslop/components/styles'
@@ -38,7 +37,7 @@ import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell, layerSignOut} from '@deslop/runtime/iphone/shell'
 
 import {StashApp} from '#app'
-import type {Reader, StashScreen} from '#app'
+import type {StashScreen} from '#app'
 import {Device, StashRoute, layerStash, showsDetail} from '#reads'
 import {Workspace} from '#view'
 import type {StashUi} from '#view'
@@ -356,46 +355,14 @@ function body(h: H, screen: StashScreen, raw: string) {
 	})
 }
 
-function problem(h: H, screen: StashScreen, text: string, failed: boolean, retryable = false) {
+function problem(h: H, text: string, failed: boolean, retry?: Content) {
 	return h.view
 		.style({alignItems: 'center', flexDirection: 'row', gap: 8})
 		.children(
 			failed && h.view.style({...styles.dot, backgroundColor: status.error}),
 			h.text.style({...styles.line, flexShrink: 1}).children(text),
-			retryable && components.button(h, {label: 'Retry', press: screen.retry})
+			retry
 		)
-}
-
-function ReaderView(h: H, screen: StashScreen, note: Reader, related: PaneLeaf<Native.NoTextInput<never>> | Absent) {
-	if (note.denied) return h.text.style(styles.line).children('Access denied')
-	return [
-		components.headline(h, {title: note.title}),
-		h.view
-			.style({flexDirection: 'row', gap: 10, justifyContent: 'space-between'})
-			.children(
-				h.text.style({...styles.line, flexShrink: 1}).children(note.source),
-				h.text.style({...styles.line, fontVariant: ['tabular-nums']}).children(note.saved)
-			),
-		Array.isReadonlyArrayNonEmpty(note.pictures) && Gallery(h, {key: note.id, props: {paths: note.pictures}}),
-		note.status !== undefined && problem(h, screen, note.status, note.statusFailed),
-		String.isNonEmpty(note.summary) &&
-			h.text
-				.style({...styles.body, color: styles.line.color})
-				.prop('selectable', true)
-				.children(note.summary),
-		Array.isReadonlyArrayNonEmpty(note.tags) &&
-			h.view
-				.style({flexDirection: 'row', flexWrap: 'wrap', gap: 6})
-				.children(
-					Array.map(note.tags, entry =>
-						TagChip(h, screen, {count: entry.count, idle: card, label: entry.tag, tag: entry.tag}).key(entry.tag)
-					)
-				),
-		note.body !== undefined && body(h, screen, note.body),
-		note.loading && components.skeleton(h),
-		note.retry !== undefined && problem(h, screen, note.retry, true, true),
-		related
-	]
 }
 
 function report(h: H, screen: StashScreen) {
@@ -446,11 +413,21 @@ function TagBar(h: H, screen: StashScreen) {
 
 const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
 	...components,
+	body,
+	denied: h => h.text.style(styles.line).children('Access denied'),
 	header: Function.constUndefined,
 	list: (h, _screen, rows, note) => h.view.children(rows, note),
 	listBar: TagBar,
 	loadingNote: h => components.skeleton(h),
-	reader: ReaderView,
+	meta: (h, note) =>
+		h.view
+			.style({flexDirection: 'row', gap: 10, justifyContent: 'space-between'})
+			.children(
+				h.text.style({...styles.line, flexShrink: 1}).children(note.source),
+				h.text.style({...styles.line, fontVariant: ['tabular-nums']}).children(note.saved)
+			),
+	pictures: (h, note) => Gallery(h, {key: note.id, props: {paths: note.pictures}}),
+	retry: (h, screen, text) => problem(h, text, true, components.button(h, {label: 'Retry', press: screen.retry})),
 	sheet: (h, screen) => ({
 		body: screen
 			.draftInput(h.input, 'input')
@@ -467,6 +444,20 @@ const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<neve
 	}),
 	stage: (h, screen, options) =>
 		h.view.style(styles.frame).children(ListDetail<never, never>(h, options), report(h, screen)),
+	status: (h, text, failed) => problem(h, text, failed),
+	summary: (h, text) =>
+		h.text
+			.style({...styles.body, color: styles.line.color})
+			.prop('selectable', true)
+			.children(text),
+	tags: (h, screen, tags) =>
+		h.view
+			.style({flexDirection: 'row', flexWrap: 'wrap', gap: 6})
+			.children(
+				Array.map(tags, entry =>
+					TagChip(h, screen, {count: entry.count, idle: card, label: entry.tag, tag: entry.tag}).key(entry.tag)
+				)
+			),
 	thumbnail: (h, path) => Picture(h, {key: path, props: {height: 52, label: '', path, thumbnail: true, width: 52}})
 }
 

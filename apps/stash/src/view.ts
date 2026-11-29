@@ -1,26 +1,28 @@
 import {Array, Boolean, Function, Option, pipe} from 'effect'
 
 import type {Components} from '@deslop/components/components'
-import type {Absent, ListOptions, PaneContent, PaneLeaf, Selection, ToolbarOptions} from '@deslop/components/model'
+import type {Absent, ListOptions, PaneLeaf, Selection, ToolbarOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 
 import type {Reader, StashScreen} from '#app'
+
+import {readerOf} from '#notes/view.ts'
+import type {ReaderUi} from '#notes/view.ts'
 
 // Stash's pixel-art book, the mark of its list header and empty screen, as a PNG both hosts can draw.
 const MARK =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0AAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAtUExURQAAAAAAAAAAAAAAAH9hOvbXovj16ubDhP/tz7iSW9Csc8C9rZxUc9J+mQAAAKSL/r8AAAAEdFJOUwAtfWBUJdXKAAAAAWJLR0QAiAUdSAAAAAlwSFlzAAABIAAAASAAqP9mJQAAAAd0SU1FB+oLHQwdOHDcAfEAAAJMSURBVHja7Ze7UcNAFEUJXACacQMIOhAFMLAk5MvgBtyCKUHkEHggdIJjCBi34BbcC6uv9dkn7WpXK6/nnpDgnnevZXm4uAAAAAAAAAAAAAAAbWaMMQg60x855+M5PBfk6RljODwX1NLHcHgukKTbdXguINNtOTwX9KSbOzwXKKWbODwXaKQPc3gu6E1/Xi6XJg7vBQrpGUMdvgtmbPUax3Fv+mDH2Qhkjmb6MIcQCF7PQtByyAW6jkwgLeGjoO7QECSOux6BRonTFqis1Ap/ieO39TvrFSiVkF1/aoLuleTpAjVBTwny/OkEwVwqoFYi03UEZImu89dr4nswriAQzNl2u1JbiU7/3P3pCaifIFrwI/8ARhUEKeGNEGyVVqLTBaTgOorY03ZIiVMRhGGYCjRXqqcLfjn1FIkSt0y7RFPA+ZQC8SDprVSmf+33+0KwEO+i4NJOiaYg/ePEAo2VaumFYJG9rpMo4xJNQX6+eJuyiQWKK5VP5+FQCBb57wFj4VVgXIIQiHT2EEVTC/pXqnx7C0G5D7sP6YlUSzQFx/MZi7rS3Qm6V6q+n1PBcZ+uR0i5BK+/PnXOdyqgV0oE+UC76vdLbR+FEqVg0PlOBcRKFcGwffpKZAKD850KZCsVApN9Okskgg/D850KWiulAvN96BKlwOx8p4L6Sjz/f9V8H6IEr6Sbne9UUFmJ29xHVoLbPN+poFzp2+4+7RIbu+c7FWQrbazv0yxh/XyngmSlMfapOoKR0s9CUDrGSj8LAQAAAAAAAAAAIOcf4kv7OJPW1IkAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjlUMTI6Mjk6NTYrMDA6MDC3teQdAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI5VDEyOjI5OjU2KzAwOjAwxuhcoQAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yOVQxMjoyOTo1NiswMDowMJH9fX4AAAAASUVORK5CYII='
 
-// The pieces the hosts draw differently: the tag filters and where they sit, a note's picture, the note, and the sheet that writes one.
-export type StashUi<H, C, S> = Components<H, C, S> & {
-	header: (host: H, screen: StashScreen) => C | Absent
-	list: (host: H, screen: StashScreen, rows: readonly PaneLeaf<C>[], note: PaneLeaf<C> | Absent) => PaneLeaf<C>
-	listBar: (host: H, screen: StashScreen) => C | Absent
-	loadingNote: (host: H) => PaneLeaf<C>
-	reader: (host: H, screen: StashScreen, note: Reader, related: PaneLeaf<C> | Absent) => PaneContent<PaneLeaf<C>>
-	sheet: (host: H, screen: StashScreen) => {body: C; height?: number; toolbar?: ToolbarOptions}
-	stage: (host: H, screen: StashScreen, options: ListOptions<C>) => S
-	thumbnail: (host: H, path: string) => PaneLeaf<C>
-}
+// The pieces the hosts draw differently: the tag filters and where they sit, a note's parts, and the sheet that writes one.
+export type StashUi<H, C, S> = Components<H, C, S> &
+	ReaderUi<H, C> & {
+		header: (host: H, screen: StashScreen) => C | Absent
+		list: (host: H, screen: StashScreen, rows: readonly PaneLeaf<C>[], note: PaneLeaf<C> | Absent) => PaneLeaf<C>
+		listBar: (host: H, screen: StashScreen) => C | Absent
+		sheet: (host: H, screen: StashScreen) => {body: C; height?: number; toolbar?: ToolbarOptions}
+		stage: (host: H, screen: StashScreen, options: ListOptions<C>) => S
+		thumbnail: (host: H, path: string) => PaneLeaf<C>
+	}
 
 type Entry = StashScreen['list']['rows'][number]
 
@@ -67,7 +69,7 @@ function detailOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 	if (screen.detailLoading) return ui.loadingNote(host)
 	if (screen.detailFailed) return noticeOf(host, screen, ui, 'Couldn’t load the note', true)
 	if (screen.detail === undefined) return undefined
-	return ui.reader(host, screen, screen.detail, relatedOf(host, screen, ui, screen.detail))
+	return readerOf(host, screen, ui, screen.detail, relatedOf(host, screen, ui, screen.detail))
 }
 
 export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {

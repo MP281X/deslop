@@ -14,7 +14,6 @@ import {Extractor, Flights, Places} from '#flights/server.ts'
 import {pushHandlers} from '#push/handlers.ts'
 import {Push} from '#push/server.ts'
 import {Rounds} from '#rounds/server.ts'
-import {trackingHandlers} from '#tracking/handlers.ts'
 import {FlightAware, Tracking} from '#tracking/server.ts'
 import icon from '#web/icon.svg'
 
@@ -24,7 +23,7 @@ runApp({
 	maxFrameSize: ByteSize.mebibytes(5),
 	routes: pipe(
 		Layer.mergeAll(
-			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(flightsHandlers, pushHandlers, trackingHandlers)}),
+			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(flightsHandlers, pushHandlers)}),
 			Layer.provide(flightsHttp, HttpAuth.layer)
 		),
 		Layer.provide(

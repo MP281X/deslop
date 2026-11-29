@@ -1,5 +1,7 @@
 import {Array, Boolean, DateTime, Duration, Function, Option, String, pipe} from 'effect'
 
+import {clockIn} from '@deslop/runtime/shared/format'
+
 import {ActivityProps} from './contract.ts'
 
 import type {Flight, TravelTime} from '#flights/contract.ts'
@@ -11,7 +13,6 @@ import {
 	changeOf,
 	cancelledOf,
 	cityOf,
-	clockAt,
 	delayOf,
 	departureOf,
 	labelled,
@@ -90,12 +91,12 @@ const QUIET = {gate: Option.none(), noteWas: Option.none(), pending: false, unti
 function departsNote(flight: Flight) {
 	const late = delayOf(flight) >= 5
 	return {
-		note: `Departs ${clockAt(departureOf(flight), flight.from.timeZone)}`,
+		note: `Departs ${clockIn(departureOf(flight), flight.from.timeZone)}`,
 		noteTone: Boolean.match(late, {
 			onFalse: Function.constant('plain' as const),
 			onTrue: Function.constant('warn' as const)
 		}),
-		noteWas: Option.liftPredicate(clockAt(flight.departs, flight.from.timeZone), () => late)
+		noteWas: Option.liftPredicate(clockIn(flight.departs, flight.from.timeZone), () => late)
 	}
 }
 
@@ -120,7 +121,7 @@ function homeWords(flight: Flight, leave: boolean, travel: readonly TravelTime[]
 		small: `${titleOf(flight)} · ${routeOf(flight)}`,
 		symbol: 'car.fill' as const,
 		until: 'Time left',
-		value: clockAt(
+		value: clockIn(
 			pipe(
 				leaveByOf(flight, travel),
 				Option.filter(() => leave),
@@ -145,7 +146,7 @@ function gateWords(flight: Flight, connection: boolean) {
 			seats
 		]),
 		symbol: 'airplane.departure' as const,
-		until: `Boards ${clockAt(boardsAt(flight), flight.from.timeZone)}`,
+		until: `Boards ${clockIn(boardsAt(flight), flight.from.timeZone)}`,
 		value: Option.getOrElse(gateOf(flight), Function.constant('Not yet')),
 		was: movedFrom(flight)
 	}
@@ -163,7 +164,7 @@ function boardingWords(flight: Flight) {
 		noteTone: 'plain' as const,
 		small: line([Option.some(titleOf(flight)), seatsLine(flight)]),
 		symbol: 'airplane.departure' as const,
-		until: `Departs ${clockAt(departureOf(flight), flight.from.timeZone)}`,
+		until: `Departs ${clockIn(departureOf(flight), flight.from.timeZone)}`,
 		value: Option.getOrElse(gateOf(flight), Function.constant('Now')),
 		was: movedFrom(flight)
 	}
@@ -180,7 +181,7 @@ function taxiWords(flight: Flight) {
 		symbol: 'airplane.departure' as const,
 		until: 'Lands',
 		untilValue: arrivalClockOf(flight),
-		value: clockAt(departureOf(flight), flight.from.timeZone)
+		value: clockIn(departureOf(flight), flight.from.timeZone)
 	}
 }
 
@@ -190,8 +191,8 @@ function airborneWords(flight: Flight, next: Option.Option<Flight>) {
 		...QUIET,
 		label: `Lands in ${cityOf(flight.to)}`,
 		note: Option.match(next, {
-			onNone: () => `Departed ${clockAt(departureOf(flight), flight.from.timeZone)}`,
-			onSome: found => `${titleOf(found)} at ${clockAt(departureOf(found), found.from.timeZone)}`
+			onNone: () => `Departed ${clockIn(departureOf(flight), flight.from.timeZone)}`,
+			onSome: found => `${titleOf(found)} at ${clockIn(departureOf(found), found.from.timeZone)}`
 		}),
 		noteTone: 'plain' as const,
 		small: Boolean.match(otherZone(flight), {
@@ -231,8 +232,8 @@ function stoppedWords(flight: Flight, cancelled: boolean) {
 			onTrue: Function.constant('Was to depart')
 		}),
 		untilValue: Boolean.match(cancelled, {
-			onFalse: () => clockAt(flight.arrives, flight.to.timeZone),
-			onTrue: () => clockAt(flight.departs, flight.from.timeZone)
+			onFalse: () => clockIn(flight.arrives, flight.to.timeZone),
+			onTrue: () => clockIn(flight.departs, flight.from.timeZone)
 		}),
 		value: Boolean.match(cancelled, {onFalse: Function.constant('Diverted'), onTrue: Function.constant('Cancelled')})
 	}
@@ -259,7 +260,7 @@ function problemOf(journey: Journey, current: Step, stale: boolean) {
 	return pipe(
 		current.flight.live,
 		Option.filter(() => stale),
-		Option.map(live => `Updated ${clockAt(live.checkedAt, current.flight.from.timeZone)}`),
+		Option.map(live => `Updated ${clockIn(live.checkedAt, current.flight.from.timeZone)}`),
 		Option.orElse(() => late),
 		Option.orElse(() => changeLine(journey, current.index))
 	)
@@ -289,7 +290,7 @@ export function activityProps(journey: Journey, current: Step, travel: readonly 
 }
 
 export function islandOf(flight: Flight, props: ActivityProps, travel: readonly TravelTime[], stale: boolean) {
-	const boards = clockAt(boardsAt(flight), flight.from.timeZone)
+	const boards = clockIn(boardsAt(flight), flight.from.timeZone)
 	if (props.phase === 'leave' || props.phase === 'airport') {
 		const airport = Option.getOrElse(flight.from.code, () => flight.from.name)
 		const heading = Boolean.match(props.phase === 'leave', {

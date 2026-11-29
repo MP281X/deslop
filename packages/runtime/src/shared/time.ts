@@ -1,4 +1,12 @@
-import {DateTime, Duration, Schema, SchemaGetter, pipe} from 'effect'
+import {Array, DateTime, Duration, Schema, SchemaGetter, pipe} from 'effect'
+
+const TIME_FRAME_LABELS: Record<TimeFrame, string> = {
+	'1h': 'last hour',
+	'7d': 'last 7 days',
+	'10m': 'last 10 minutes',
+	'24h': 'last 24 hours',
+	'30d': 'last 30 days'
+}
 
 export type TimeFrame = typeof TimeFrame.Type
 export const TimeFrame = Schema.Literals(['10m', '1h', '24h', '7d', '30d'])
@@ -13,6 +21,16 @@ const TIME_FRAME_DURATIONS: Record<TimeFrame, Duration.Duration> = {
 
 export function timeFrameDuration(frame: TimeFrame) {
 	return TIME_FRAME_DURATIONS[frame]
+}
+
+// What a screen calls the window: "last 24 hours".
+export function timeFrameLabel(frame: TimeFrame) {
+	return TIME_FRAME_LABELS[frame]
+}
+
+// The clock button's menu: every time frame, the chosen one checked.
+export function timeFrameMenu(chosen: TimeFrame, idOf: (frame: TimeFrame) => string) {
+	return Array.map(TimeFrame.literals, frame => ({checked: frame === chosen, id: idOf(frame), label: frame}))
 }
 
 // Some upstreams and SQL REAL columns carry fractional milliseconds.

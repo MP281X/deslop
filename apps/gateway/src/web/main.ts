@@ -13,6 +13,7 @@ import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {SignOut} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
+import {submitSignOut} from '@deslop/runtime/web/client'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {GatewayApp} from '#app'
@@ -153,16 +154,7 @@ const layerActions = Layer.mergeAll(
 			try: () => navigator.clipboard.writeText(`${location.origin}/mcp`)
 		})
 	),
-	SignOut.toLayer(() =>
-		leave(() => {
-			const form = document.createElement('form')
-			form.hidden = true
-			form.method = 'post'
-			form.action = `/auth/sign-out?${new URLSearchParams({next: location.href})}`
-			document.body.append(form)
-			form.submit()
-		})
-	)
+	SignOut.toLayer(() => leave(submitSignOut))
 )
 
 mountPage(GatewayRoute, root =>

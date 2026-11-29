@@ -38,4 +38,14 @@ export function leaveForSignIn(leave: () => void) {
 	})
 }
 
+// Posts to Auth's sign-out, which sends the page back to where it was.
+export function submitSignOut() {
+	const form = document.createElement('form')
+	form.hidden = true
+	form.method = 'post'
+	form.action = `/auth/sign-out?${new URLSearchParams({next: location.href})}`
+	document.body.append(form)
+	form.submit()
+}
+
 export const pageSignIn = leaveForSignIn(() => location.replace(signInUrl(location.href)))
