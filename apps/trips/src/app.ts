@@ -192,13 +192,6 @@ const Screen = Component.define({
 		const toolbar = Array.getSomes([
 			Option.liftPredicate(
 				toolbarButton(
-					{disabled: pending, id: 'paste', label: 'Paste booking', symbol: 'document.on.clipboard'},
-					Message.PasteVisibility({open: true})
-				),
-				() => loaded
-			),
-			Option.liftPredicate(
-				toolbarButton(
 					{disabled: pending, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'},
 					Message.SignOut()
 				),
@@ -207,6 +200,13 @@ const Screen = Component.define({
 			Option.liftPredicate(
 				toolbarButton({id: 'retry', label: 'Out of date. Retry', symbol: 'exclamationmark.circle'}, Message.Reread()),
 				() => stale
+			),
+			Option.liftPredicate(
+				toolbarButton(
+					{disabled: pending, id: 'paste', label: 'Paste booking', symbol: 'document.on.clipboard'},
+					Message.PasteVisibility({open: true})
+				),
+				() => loaded
 			)
 		])
 		function airport() {

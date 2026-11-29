@@ -73,12 +73,17 @@ function Waterfall<M>(h: H<M>, screen: ScopeScreen, chart: Chart) {
 									left: `${bar.left - bar.hit.left}px`,
 									width: `${bar.bar}px`
 								})
-								.children(bar.inside && h.span.children(bar.label)),
-							bar.after &&
+								.children(bar.place === 'inside' && h.span.children(bar.label)),
+							bar.place !== 'inside' &&
 								h.span
 									.class('scope-after')
 									.attr('aria-hidden', 'true')
-									.style({left: `${bar.left - bar.hit.left + bar.bar + 4}px`})
+									.style(
+										Boolean.match(bar.place === 'before', {
+											onFalse: () => ({left: `${bar.left - bar.hit.left + bar.bar + 4}px`}),
+											onTrue: () => ({right: `${bar.hit.width - (bar.left - bar.hit.left) + 4}px`})
+										})
+									)
 									.children(bar.label)
 						)
 				)

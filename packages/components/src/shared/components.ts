@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Boolean, Function} from 'effect'
+import {Boolean, Function, Number} from 'effect'
 import type {DateTime, Record} from 'effect'
 
 import type {Reading} from '#src/shared/chart.ts'
@@ -128,6 +128,14 @@ export function withHue<H, C, S>(
 		row: (host, options) => drawing.row(host, hue, options)
 	}
 }
+
+// A chip's image: a pixel-art app mark nearly fills it, a brand logo keeps clear of the rounded corners.
+export function chipImageSize(size: number, pixel: boolean) {
+	return Number.round(size * Boolean.match(pixel, {onFalse: Function.constant(0.6), onTrue: Function.constant(0.8)}), 0)
+}
+
+// The height of the logo before a row's overline, about its text.
+export const overlineLogoSize = 14
 
 // A glyph chip is the hue tinted on itself, or red for a problem; any other chip is neutral.
 export function chipPaint(hue: string, options: ChipOptions) {

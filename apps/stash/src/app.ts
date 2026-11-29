@@ -117,14 +117,11 @@ function start($: Step, action: Action) {
 	return $.evolve({pending: true, problem: undefined}).run(run(action))
 }
 
-// The queue narrowed by a source or tag choice, or none when the choice names neither.
+// The queue narrowed by a source choice, or none when the choice names none.
 function filtered($: Step, id: string) {
 	if (id === 'source-all') return $.set(select({...$.model, kind: undefined}))
-	if (id === 'all-tags') return $.set(select({...$.model, tag: undefined}))
 	const kind = String.slice('source-'.length)(id)
 	if (String.startsWith('source-')(id) && Schema.is(Kind)(kind)) return $.set(select({...$.model, kind}))
-	const tag = String.slice('tag-'.length)(id)
-	if (String.startsWith('tag-')(id) && Schema.is(TagName)(tag)) return $.set(select({...$.model, tag}))
 	return undefined
 }
 

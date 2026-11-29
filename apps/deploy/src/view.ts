@@ -54,7 +54,7 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 		backLabel: 'Back to Deploy',
 		detail: detailRows(host, screen, ui),
 		detailToolbar: screen.actions,
-		list: (active, wide) => listRows(host, screen, active, wide, ui),
+		list: (active, _wide, roomy) => listRows(host, screen, active, roomy, ui),
 		mark: artwork.deploy,
 		name: 'Deploy',
 		sheet: sheet(host, screen, ui),

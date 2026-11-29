@@ -447,13 +447,13 @@ export function rowMenu(admin: boolean, pending: boolean, row: Row, free: HashMa
 	return Option.some({lead, rest, swipe: Option.map(Array.head(lead), first => first.id)} satisfies RowMenu)
 }
 
-// The detail's toolbar: the icon buttons, then ⋯ for the rest.
+// The detail's toolbar: ⋯ for the rest, then the icon buttons.
 export function actionsOf(menu: Option.Option<RowMenu>): readonly ToolbarAction[] {
 	return Option.match(menu, {
 		onNone: Array.empty<ToolbarAction>,
 		onSome: found =>
 			Boolean.match(Array.isReadonlyArrayEmpty(found.rest), {
-				onFalse: () => [...found.lead, {id: 'more', label: 'More', menu: found.rest, symbol: 'ellipsis'} as const],
+				onFalse: () => [{id: 'more', label: 'More', menu: found.rest, symbol: 'ellipsis'} as const, ...found.lead],
 				onTrue: () => found.lead
 			})
 	})

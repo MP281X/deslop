@@ -5,6 +5,7 @@ import {ageOf, dayOf} from '@deslop/runtime/shared/format'
 
 import {NotesError} from './contract.ts'
 import type {Kind, NoteItem, TagName} from './contract.ts'
+import {logos} from './logos.gen.ts'
 
 const X_HOSTS = ['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com', 'mobile.x.com']
 
@@ -222,6 +223,7 @@ export function rowOf(note: NoteItem, now: DateTime.Utc, pending: boolean) {
 			}),
 			title: note.title
 		} satisfies RowData,
+		logo: logos[kindOf(note)],
 		picture: Option.getOrUndefined(Option.map(note.image, () => `/api/images/${note.id}`))
 	}
 }

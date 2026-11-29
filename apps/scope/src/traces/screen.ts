@@ -7,6 +7,7 @@ import {
 	Function,
 	Number,
 	Option,
+	Order,
 	Predicate,
 	Record,
 	Schema,
@@ -181,6 +182,8 @@ export type SpanDetail = ReturnType<typeof spanDetail>
 export const LANE = 24
 export const BAR = 22
 export const SCALE = 12
+// The advance of the monospaced labels at that size, a little over Menlo's 0.602 em so a label's width is never short.
+const ADVANCE = SCALE * 0.61
 // The app's hue at half strength over the chip gray, the waterfall's bars.
 export const BAR_FILL = '#447a76'
 
@@ -192,36 +195,49 @@ function waterfall(trace: TraceTree, focus: Option.Option<SpanId>, measured: num
 	}
 	const spans = Record.fromIterableBy(trace.spans, span => span.spanId)
 
-	// A label is the span's name and duration; where that fits neither in nor after its bar, the duration alone does.
+	// A label is the span's name and duration, monospaced so its width is its length times the advance: inside its bar where it fits, else after the bar's end, else before its start, else cut with an ellipsis to the most room there is.
 	function geometry(span: TraceSpan) {
 		const bar = Number.clamp(pixels(span.durationMs), {maximum: width, minimum: Number.min(width, 2)})
 		const left = Number.clamp(pixels(span.offsetMs), {maximum: width - bar, minimum: 0})
-		const labelled = span.depth <= 1
 		const full = `${span.name} · ${durationOf(span.durationMs)}`
-		function fitted(label: string) {
-			const labelWidth = label.length * SCALE * 0.61
-			const inside = labelled && bar >= labelWidth + 12
-			return {after: labelled && !inside && left + bar + labelWidth + 8 <= width, inside, label, labelWidth}
-		}
-		const shown = pipe(
-			[fitted(full), fitted(durationOf(span.durationMs))],
-			Array.findFirst(candidate => candidate.inside || candidate.after),
-			Option.getOrElse(() => fitted(full))
+		const options = Array.make(
+			{place: 'inside' as const, room: bar - 12},
+			{place: 'after' as const, room: width - left - bar - 8},
+			{place: 'before' as const, room: left - 8}
 		)
-		return {...shown, bar, description: full, left}
+		const choice = pipe(
+			options,
+			Array.findFirst(option => option.room >= full.length * ADVANCE),
+			Option.getOrElse(() =>
+				Array.max(
+					options,
+					Order.mapInput(Order.Number, option => option.room)
+				)
+			)
+		)
+		const characters = Number.clamp(Math.floor(choice.room / ADVANCE), {maximum: full.length, minimum: 1})
+		const label = Boolean.match(characters < full.length, {
+			onFalse: Function.constant(full),
+			onTrue: () => `${String.slice(0, characters - 1)(full)}…`
+		})
+		const labelWidth = label.length * ADVANCE
+		return {bar, full, label, labelWidth, left, place: choice.place, room: labelWidth + 8}
 	}
 
-	// Leave enough room for a label next to a short job bar; steps pack into the rest of its lane.
+	// Leave enough room for a label beside its bar; later bars pack into the rest of the lane.
 	const marks = Array.map(
 		lanesOf(
 			trace.spans,
-			Record.fromEntries(
-				Array.flatMap(trace.spans, span => {
-					const box = geometry(span)
-					if (!box.after) return []
-					return [[span.spanId, Duration.millis(((box.labelWidth + 8) / width) * total)] as const]
-				})
-			)
+			Record.fromIterableWith(trace.spans, span => {
+				const box = geometry(span)
+				function reserve(place: typeof box.place) {
+					return Boolean.match(box.place === place, {
+						onFalse: Function.constant(Duration.zero),
+						onTrue: () => Duration.millis((box.room / width) * total)
+					})
+				}
+				return [span.spanId, {after: reserve('after'), before: reserve('before')}] as const
+			})
 		),
 		entry => {
 			const box = geometry(entry.span)
@@ -229,21 +245,25 @@ function waterfall(trace: TraceTree, focus: Option.Option<SpanId>, measured: num
 			const failed = entry.span.status === 'failed'
 			const suffix = Boolean.match(failed, {onFalse: Function.constant(''), onTrue: Function.constant(', failed')})
 			return {
-				after: box.after,
 				bar: box.bar,
 				description: `${Option.match(parent, {
-					onNone: () => box.description,
-					onSome: ancestor => `${ancestor.name} · ${box.description}`
+					onNone: () => box.full,
+					onSome: ancestor => `${ancestor.name} · ${box.full}`
 				})} at ${durationOf(entry.span.offsetMs)}${suffix}`,
 				failed,
-				inside: box.inside,
 				label: box.label,
+				labelWidth: box.labelWidth,
 				lane: entry.lane,
 				left: box.left,
-				right:
-					box.left +
-					box.bar +
-					Boolean.match(box.after, {onFalse: Function.constant(0), onTrue: () => box.labelWidth + 8}),
+				place: box.place,
+				reach: {
+					left:
+						box.left - Boolean.match(box.place === 'before', {onFalse: Function.constant(0), onTrue: () => box.room}),
+					right:
+						box.left +
+						box.bar +
+						Boolean.match(box.place === 'after', {onFalse: Function.constant(0), onTrue: () => box.room})
+				},
 				selected: Option.contains(focus, entry.span.spanId),
 				span: entry.span
 			}
@@ -253,7 +273,13 @@ function waterfall(trace: TraceTree, focus: Option.Option<SpanId>, measured: num
 	return {
 		bars: pipe(
 			marks,
-			Array.zip(hitAreasOf(marks, width, 16)),
+			Array.zip(
+				hitAreasOf(
+					Array.map(marks, mark => ({lane: mark.lane, ...mark.reach})),
+					width,
+					16
+				)
+			),
 			Array.map(pair => ({...pair[0], hit: pair[1]}))
 		),
 		height: Array.reduce(marks, 0, (height, mark) => Number.max(height, mark.lane * LANE + BAR)),

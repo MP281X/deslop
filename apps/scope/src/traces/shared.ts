@@ -1,11 +1,11 @@
-import {Array, Boolean, Duration, Function, Number, Option, Order, Record, pipe} from 'effect'
+import {Array, Duration, Number, Option, Order, Record, pipe} from 'effect'
 
 import type {SpanId} from '#telemetry/contract.ts'
 
 export type FlameSpan = {depth: number; durationMs: Duration.Duration; offsetMs: Duration.Duration; spanId: SpanId}
 
 type Interval = {end: Duration.Duration; start: Duration.Duration}
-type Lane = {intervals: readonly Interval[]; lastEnd: Option.Option<Duration.Duration>}
+type Lane = readonly Interval[]
 
 function byStart<T extends FlameSpan>() {
 	return pipe(
@@ -15,25 +15,34 @@ function byStart<T extends FlameSpan>() {
 	)
 }
 
-// A zero-length span occupies its instant, so it collides with an interval ending there.
-function collides(span: FlameSpan, interval: Interval) {
-	if (Duration.isZero(span.durationMs)) {
+// A zero-length extent occupies its instant, so it collides with an interval ending there.
+function collides(extent: Interval, interval: Interval) {
+	if (Duration.isZero(Duration.subtract(extent.end, extent.start))) {
 		return (
-			Duration.isLessThanOrEqualTo(interval.start, span.offsetMs) &&
-			Duration.isLessThanOrEqualTo(span.offsetMs, interval.end)
+			Duration.isLessThanOrEqualTo(interval.start, extent.start) &&
+			Duration.isLessThanOrEqualTo(extent.start, interval.end)
 		)
 	}
-	return (
-		Duration.isLessThan(span.offsetMs, interval.end) &&
-		Duration.isLessThan(interval.start, Duration.sum(span.offsetMs, span.durationMs))
+	return Duration.isLessThan(extent.start, interval.end) && Duration.isLessThan(interval.start, extent.end)
+}
+
+// The time a span's label takes before its start and after its end.
+export type Reservation = {after: Duration.Duration; before: Duration.Duration}
+
+function extentOf(span: FlameSpan, reservations: Record<SpanId, Reservation>) {
+	const reservation = pipe(
+		reservations,
+		Record.get(span.spanId),
+		Option.getOrElse(() => ({after: Duration.zero, before: Duration.zero}))
 	)
+	return {
+		end: Duration.sum(span.offsetMs, Duration.sum(span.durationMs, reservation.after)),
+		start: Duration.max(Duration.zero, Duration.subtract(span.offsetMs, reservation.before))
+	}
 }
 
 // Labels reserve time in the same lane so later bars cannot cover them.
-export function lanesOf<T extends FlameSpan>(
-	spans: readonly T[],
-	reservations: Record<SpanId, Duration.Duration> = {}
-) {
+export function lanesOf<T extends FlameSpan>(spans: readonly T[], reservations: Record<SpanId, Reservation> = {}) {
 	const root = Array.findFirst(spans, span => span.depth === 0)
 	const jobs = pipe(
 		spans,
@@ -48,46 +57,18 @@ export function lanesOf<T extends FlameSpan>(
 	const initial = Array.appendAll(Option.toArray(root), jobs)
 	const [, placed] = Array.mapAccum(
 		rest,
-		Array.map<T[], Lane>(initial, span => {
-			const interval = {end: Duration.sum(span.offsetMs, span.durationMs), start: span.offsetMs}
-			return {
-				intervals: pipe(
-					reservations,
-					Record.get(span.spanId),
-					Option.match({
-						onNone: () => Array.make(interval),
-						onSome: reserve => Array.make(interval, {end: Duration.sum(interval.end, reserve), start: interval.end})
-					})
-				),
-				lastEnd: Option.none<Duration.Duration>()
-			}
-		}),
+		Array.map<T[], Lane>(initial, span => Array.make(extentOf(span, reservations))),
 		(existing, span) => {
-			const end = Duration.sum(span.offsetMs, span.durationMs)
+			const extent = extentOf(span, reservations)
 			return pipe(
 				existing,
-				Array.findFirstIndex(
-					lane =>
-						Array.every(lane.intervals, interval => !collides(span, interval)) &&
-						Option.match(lane.lastEnd, {
-							onNone: Function.constTrue,
-							onSome: previousEnd =>
-								Boolean.match(Duration.isZero(span.durationMs), {
-									onFalse: () => Duration.isLessThanOrEqualTo(previousEnd, span.offsetMs),
-									onTrue: () => Duration.isLessThan(previousEnd, span.offsetMs)
-								})
-						})
-				),
+				Array.findFirstIndex(lane => Array.every(lane, interval => !collides(extent, interval))),
 				Option.match({
-					onNone: () =>
-						[
-							Array.append(existing, {intervals: [], lastEnd: Option.some(end)}),
-							{lane: existing.length, span}
-						] as const,
+					onNone: () => [Array.append(existing, Array.make(extent)), {lane: existing.length, span}] as const,
 					onSome: lane =>
 						[
 							Array.map(existing, (current, index) => {
-								if (index === lane) return {...current, lastEnd: Option.some(end)}
+								if (index === lane) return Array.append(current, extent)
 								return current
 							}),
 							{lane, span}

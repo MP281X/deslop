@@ -5,7 +5,9 @@ import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Function, Layer} from 'effect'
+import {Array, Boolean, Function, Layer, pipe} from 'effect'
+
+import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {NativeImage, black, ink, status, styles} from '@deslop/components/native'
@@ -36,7 +38,15 @@ function Waterfall<M>(h: Native.H<M>, screen: ScopeScreen, chart: Chart) {
 		h.view
 			.style({flexDirection: 'row', justifyContent: 'space-between', paddingTop: 3})
 			.prop('accessibilityElementsHidden', true)
-			.children(Array.map(chart.ticks, tick => h.text.key(`${tick.ratio}`).style(SCALE_STYLE).children(tick.label))),
+			.children(
+				pipe(
+					chart.ticks,
+					Array.filter((_tick, index) => index % 2 === 0 || Dimensions.get('window').width >= 600),
+					Array.map(tick =>
+						h.text.key(`${tick.ratio}`).style(SCALE_STYLE).prop('numberOfLines', 1).children(tick.label)
+					)
+				)
+			),
 		screen
 			.resize(h.view, 'layout')
 			.style({height: chart.height, position: 'relative'})
@@ -80,7 +90,7 @@ function Waterfall<M>(h: Native.H<M>, screen: ScopeScreen, chart: Chart) {
 								})
 								.prop('pointerEvents', 'none')
 								.children(
-									bar.inside &&
+									bar.place === 'inside' &&
 										h.text
 											.style({
 												...SCALE_STYLE,
@@ -93,14 +103,18 @@ function Waterfall<M>(h: Native.H<M>, screen: ScopeScreen, chart: Chart) {
 											.prop('numberOfLines', 1)
 											.children(bar.label)
 								),
-							bar.after &&
+							bar.place !== 'inside' &&
 								h.text
 									.style({
 										...SCALE_STYLE,
 										color: ink,
-										left: bar.left - bar.hit.left + bar.bar + 4,
 										position: 'absolute',
-										top: 3
+										top: 3,
+										width: bar.labelWidth,
+										...Boolean.match(bar.place === 'before', {
+											onFalse: () => ({left: bar.left - bar.hit.left + bar.bar + 4}),
+											onTrue: () => ({right: bar.hit.width - (bar.left - bar.hit.left) + 4})
+										})
 									})
 									.prop('numberOfLines', 1)
 									.children(bar.label)

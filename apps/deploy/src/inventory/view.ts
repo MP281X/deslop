@@ -91,7 +91,13 @@ function rowActions(screen: DeployScreen, app: ListApp) {
 	)
 }
 
-function appRow<H, C, S>(host: H, screen: DeployScreen, active: Selection['id'], wide: boolean, ui: DeployUi<H, C, S>) {
+function appRow<H, C, S>(
+	host: H,
+	screen: DeployScreen,
+	active: Selection['id'],
+	roomy: boolean,
+	ui: DeployUi<H, C, S>
+) {
 	return (app: ListApp) =>
 		ui.row(host, {
 			actions: rowActions(screen, app),
@@ -105,12 +111,12 @@ function appRow<H, C, S>(host: H, screen: DeployScreen, active: Selection['id'],
 						leading: Option.getOrUndefined(
 							pipe(
 								app.readings,
-								Option.liftPredicate(values => wide && Array.isReadonlyArrayNonEmpty(values)),
+								Option.liftPredicate(values => roomy && Array.isReadonlyArrayNonEmpty(values)),
 								Option.map(values => ui.sparkline(host, values, screen.now))
 							)
 						),
 						value: app.trailing,
-						wide: true
+						wide: roomy
 					})
 				}),
 				onTrue: () => ({})
@@ -124,7 +130,7 @@ function machineRow<H, C, S>(
 	screen: DeployScreen,
 	machine: NonNullable<DeployScreen['machine']>,
 	active: Selection['id'],
-	wide: boolean,
+	roomy: boolean,
 	ui: DeployUi<H, C, S>
 ) {
 	return ui.row(host, {
@@ -133,7 +139,7 @@ function machineRow<H, C, S>(
 		item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},
 		select: screen.selection.select,
 		trailing: ui.metric(host, {
-			leading: Boolean.match(wide, {
+			leading: Boolean.match(roomy, {
 				onFalse: Function.constUndefined,
 				onTrue: () => ui.sparkline(host, machine.readings, screen.now)
 			}),
@@ -146,10 +152,10 @@ export function listRows<H, C, S>(
 	host: H,
 	screen: DeployScreen,
 	active: Selection['id'],
-	wide: boolean,
+	roomy: boolean,
 	ui: DeployUi<H, C, S>
 ) {
-	const row = appRow(host, screen, active, wide, ui)
+	const row = appRow(host, screen, active, roomy, ui)
 	const problems = Array.filter(screen.list, app => app.item.health !== 'quiet')
 	const sections = pipe(
 		screen.list,
@@ -159,7 +165,7 @@ export function listRows<H, C, S>(
 	const rows = [
 		...Option.match(Option.fromUndefinedOr(screen.machine), {
 			onNone: Array.empty<PaneLeaf<C>>,
-			onSome: machine => group(host, ui, 'machine', '', [machineRow(host, screen, machine, active, wide, ui)])
+			onSome: machine => group(host, ui, 'machine', '', [machineRow(host, screen, machine, active, roomy, ui)])
 		}),
 		...group(host, ui, 'problems', '', Array.map(problems, row)),
 		...Array.flatMap(SECTIONS, title => group(host, ui, title, title, Array.map(sections[title] ?? [], row)))

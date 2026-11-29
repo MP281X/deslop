@@ -6,7 +6,7 @@ import type {ScopeScreen} from '#app'
 import type {Failure} from '#reads'
 import type {ScopeUi} from '#view'
 
-import {rangeLabel} from '#operations/screen.ts'
+import {problemDot, rangeLabel} from '#operations/screen.ts'
 
 // Scope's pixel-art mark, shown in the list header and the empty views.
 export const scopeMark =
@@ -90,14 +90,7 @@ export function listSections<H, C, S>(
 			Boolean.match(row.failed, {onFalse: () => row.item.title, onTrue: () => row.hint}),
 			ui.row(host, {
 				active: row.item.id === activeId,
-				cover: ui.chip(host, {
-					problem: row.failed,
-					symbol: Boolean.match(row.failed, {
-						onFalse: Function.constant('square.stack' as const),
-						onTrue: Function.constant('exclamationmark.circle' as const)
-					})
-				}),
-				item: row.item,
+				item: {...row.item, ...problemDot(row.failed, row.hint)},
 				select: screen.selection.select
 			})
 		)

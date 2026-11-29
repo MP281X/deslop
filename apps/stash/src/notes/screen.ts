@@ -160,7 +160,6 @@ function queueNote(state: NotesModel) {
 function detailActions(state: NotesModel) {
 	if (state.selected === undefined) return []
 	return [
-		{disabled: state.pending, id: 'share', label: 'Share', symbol: 'square.and.arrow.up'},
 		{
 			id: 'note-options',
 			label: 'Note options',
@@ -175,26 +174,19 @@ function detailActions(state: NotesModel) {
 				{disabled: state.pending, id: 'regenerate', label: 'Regenerate'}
 			],
 			symbol: 'ellipsis'
-		}
+		},
+		{disabled: state.pending, id: 'share', label: 'Share', symbol: 'square.and.arrow.up'}
 	] satisfies readonly ToolbarAction[]
 }
 
 function queueActions(state: NotesModel) {
 	return [
-		{disabled: state.pending, id: 'paste', label: 'Paste link', symbol: 'doc.on.clipboard'},
-		{id: 'compose', label: 'New note', symbol: 'square.and.pencil'},
 		{
 			id: 'queue-options',
 			label: 'Queue options',
 			menu: [
 				{checked: state.kind === undefined, id: 'source-all', label: 'All sources'},
 				...Array.map(Kind.literals, kind => ({checked: state.kind === kind, id: `source-${kind}`, label: kinds[kind]})),
-				{checked: state.tag === undefined, id: 'all-tags', label: 'All tags'},
-				...Array.map(tagCounts(allNotes(state)), entry => ({
-					checked: state.tag === entry.tag,
-					id: `tag-${entry.tag}`,
-					label: entry.tag
-				})),
 				...Array.fromOption(
 					pipe(
 						AsyncResult.value(state.account),
@@ -204,7 +196,9 @@ function queueActions(state: NotesModel) {
 				)
 			],
 			symbol: 'line.3.horizontal.decrease'
-		}
+		},
+		{disabled: state.pending, id: 'paste', label: 'Paste link', symbol: 'doc.on.clipboard'},
+		{id: 'compose', label: 'New note', symbol: 'square.and.pencil'}
 	] satisfies readonly ToolbarAction[]
 }
 

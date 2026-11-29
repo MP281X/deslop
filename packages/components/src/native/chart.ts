@@ -1,13 +1,12 @@
-import {Component, UiSchema} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 import {Css} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Function, Number, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Function, Number, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
-import {status} from './design.ts'
+import {Measured, status} from './design.ts'
 
 import {PERCENT, gapSpans, historyChart, traceSegments} from '#src/shared/chart.ts'
 import type {Reading} from '#src/shared/chart.ts'
@@ -16,30 +15,16 @@ import {card, muted, styles} from '#src/shared/styles.ts'
 
 const POSITION = 'absolute'
 
-const ChartMessage = UiSchema.TaggedEnum({Measured: {width: Schema.Finite}})
-
-// Knows the card's width, so the chart can fit the pane it sits in.
-const ChartModel = Component.define({message: ChartMessage, model: Schema.Finite, name: 'DesignChart'}).make({
-	init: Function.constant(0),
-	parts: (p, width) => ({
-		measure: p.part((el, event: string) =>
-			el.on(event, value => {
-				if (!Predicate.hasProperty(value, 'layout') || !Predicate.hasProperty(value.layout, 'width')) return undefined
-				if (!Predicate.isNumber(value.layout.width)) return undefined
-				return ChartMessage.Measured({width: value.layout.width})
-			})
-		),
-		width
-	}),
-	update: {Measured: ($, message) => $.set(message.width)}
-})
-
-// A folded Duo is the only screen under 600 wide. The plot is 200 tall, 150 beside a list and 110 on the folded screen.
+// A folded Duo is the only screen under 600 wide. The plot is 200 tall, 150 beside a list and 110 on the folded screen, and in landscape never over 22% of the window's height.
 function plotHeight(width: number) {
 	const window = Dimensions.get('window')
-	if (Number.min(window.width, window.height) < 600) return 110
-	if (width < 400) return 150
-	return 200
+	const limit = Boolean.match(window.width > window.height, {
+		onFalse: Function.constant(Infinity),
+		onTrue: () => Math.floor(window.height * 0.22)
+	})
+	if (Number.min(window.width, window.height) < 600) return Number.min(110, limit)
+	if (width < 400) return Number.min(150, limit)
+	return Number.min(200, limit)
 }
 
 function Trace<M>(
@@ -126,7 +111,7 @@ function Fill<M>(h: Native.H<M>, hue: string, chart: ReturnType<typeof historyCh
 }
 
 export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions) {
-	return ChartModel(h, {
+	return Measured(h, {
 		view: chart => {
 			const plot = plotHeight(chart.width)
 			const plotted = historyChart({

@@ -6,7 +6,7 @@ import {ItemId} from '#inventory/contract.ts'
 import type {Snapshot} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
 import type {MachineHistory} from '#metrics/contract.ts'
-import {machineReadings} from '#metrics/screen.ts'
+import {gibOf, machineReadings} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
 
@@ -16,11 +16,6 @@ export function machineHost(snapshot: Snapshot) {
 		Array.findFirst(item => Option.contains(item.self, true)),
 		Option.flatMap(item => item.hostname)
 	)
-}
-
-const decimal = new Intl.NumberFormat('en', {maximumFractionDigits: 1})
-function gib(bytes: number) {
-	return decimal.format(bytes / 1024 ** 3)
 }
 
 function machineName(snapshot: Snapshot) {
@@ -39,10 +34,13 @@ export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 
 	return {
 		cpu: shown(latest?.cpu ?? Option.none(), percentOf),
-		disk: Boolean.match(total > 0, {onFalse: Function.constant('—'), onTrue: () => `${gib(used)} / ${gib(total)} GiB`}),
+		disk: Boolean.match(total > 0, {
+			onFalse: Function.constant('—'),
+			onTrue: () => `${gibOf(used)} / ${gibOf(total)} GiB`
+		}),
 		memory: Option.match(Option.fromUndefinedOr(latest), {
 			onNone: Function.constant('—'),
-			onSome: sample => `${gib(sample.memoryUsed)} / ${gib(sample.memoryTotal)} GiB`
+			onSome: sample => `${gibOf(sample.memoryUsed)} / ${gibOf(sample.memoryTotal)} GiB`
 		}),
 		name: machineName(snapshot),
 		readings

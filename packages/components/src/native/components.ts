@@ -23,7 +23,7 @@ import {
 import {Row} from './swipe.ts'
 import {symbols} from './symbols.gen.ts'
 
-import {chipPaint, withHue} from '#src/shared/components.ts'
+import {chipImageSize, chipPaint, withHue} from '#src/shared/components.ts'
 import type {
 	ChipOptions,
 	Components,
@@ -187,7 +187,11 @@ function Chip<M>(h: Native.H<M>, hue: string, options: ChipOptions) {
 					paint.foreground
 				),
 			options.image !== undefined &&
-				Image(h, {pixel: options.image.pixel, size: Number.round(size * 0.8, 0), source: options.image.source}),
+				Image(h, {
+					pixel: options.image.pixel,
+					size: chipImageSize(size, options.image.pixel),
+					source: options.image.source
+				}),
 			options.text !== undefined &&
 				h.text
 					.style({color: paint.foreground, fontSize: Number.round(size * 0.4, 0), fontWeight: '700'})

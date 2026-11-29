@@ -7,7 +7,7 @@ import {History, Sparkline} from './chart.ts'
 import {Card, DetailSkeleton, Icon, Layout, ListDetail, status, styles, webStyle} from './design.ts'
 import {Row} from './menu.ts'
 
-import {chipPaint, withHue} from '#src/shared/components.ts'
+import {chipImageSize, chipPaint, withHue} from '#src/shared/components.ts'
 import type {
 	ChipOptions,
 	Components,
@@ -173,7 +173,11 @@ function Chip<M>(h: Html.H<M>, hue: string, options: ChipOptions) {
 		.children(
 			options.symbol !== undefined && Icon(h, options.symbol, Number.round(size / 2, 0)),
 			options.image !== undefined &&
-				Image(h, {pixel: options.image.pixel, size: Number.round(size * 0.8, 0), source: options.image.source}),
+				Image(h, {
+					pixel: options.image.pixel,
+					size: chipImageSize(size, options.image.pixel),
+					source: options.image.source
+				}),
 			options.text
 		)
 }

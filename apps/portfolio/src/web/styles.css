@@ -68,10 +68,19 @@
 	padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
-/* Safari can leave the status bar's height unused when installed to the Home Screen. */
+/* Safari can leave the status bar's height unused when installed to the Home Screen. The shell already pads the top inset, so
+   the masthead drops its own top margin there, and the visitor footer clears the home indicator. */
 @media screen and (display-mode: standalone) {
 	.portfolio-shell:not(:empty) {
 		height: 100lvh;
+	}
+
+	.portfolio-page section:first-of-type > .panel-frosted {
+		margin-top: 0;
+	}
+
+	.portfolio-page > .fixed.bottom-0 {
+		padding-bottom: max(env(safe-area-inset-bottom), 1.25rem);
 	}
 }
 

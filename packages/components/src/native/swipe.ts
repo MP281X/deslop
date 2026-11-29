@@ -7,12 +7,15 @@ import {Array, Boolean, Effect, Function, Option, Predicate, Schema, Stream, pip
 import {NativeImage} from './design.ts'
 import {symbols} from './symbols.gen.ts'
 
+import {overlineLogoSize} from '#src/shared/components.ts'
 import {RowModel} from '#src/shared/model.ts'
 import type {RowOptions, ToolbarMenuItem} from '#src/shared/model.ts'
-import {black, hairline, ink, selected, status, styles} from '#src/shared/styles.ts'
+import {black, hairline, ink, status, styles} from '#src/shared/styles.ts'
 
 const FIGURES = ['tabular-nums'] as const
 const ROW_PRESSED_STYLE = {backgroundColor: 'rgba(255,255,255,.1)'}
+// A selected row is the highlight laid on the card, opaque and lifted half a point over the next row, whose hairline it hides; its own hairline is transparent.
+const SELECTED_STYLE = {backgroundColor: '#3c3c3e', marginBottom: -0.5, paddingBottom: 0.5, zIndex: 1}
 // The width of a swipe's revealed button.
 const SWIPE_WIDTH = 80
 
@@ -130,70 +133,92 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 						.prop('accessibilityState', {selected: options.active})
 						.prop('accessibilityLabel', `${label}${trailing}`)
 			})
+			const swipeable = pipe(
+				options.actions,
+				Option.fromUndefinedOr,
+				Option.flatMap(found =>
+					Array.findFirst(found.items, item => {
+						if (item.id !== found.swipe || item.disabled === true || item.symbol === undefined) return Option.none()
+						return Option.some({actions: found, id: item.id, label: item.label, symbol: item.symbol})
+					})
+				)
+			)
+			// With a swipe, the scroll view's row carries the highlight.
+			const highlight = Boolean.match(options.active && Option.isNone(swipeable), {
+				onFalse: Function.constant({backgroundColor: 'transparent'}),
+				onTrue: Function.constant(SELECTED_STYLE)
+			})
 			const drawn = element
 				.style({
 					...styles.row,
-					backgroundColor: Boolean.match(options.active, {
-						onFalse: Function.constant('transparent'),
-						onTrue: Function.constant(selected)
-					}),
+					...highlight,
 					width: Boolean.match(row.width === 0, {onFalse: () => row.width, onTrue: Function.constUndefined})
 				})
 				.children(
 					options.cover,
-					h.view.style({...styles.rowBody, borderTopColor: hairline, borderTopWidth: 0.5}).children(
-						h.view.style(styles.lead).children(
-							row.overline !== undefined &&
-								h.view
-									.style(styles.overlineLine)
-									.children(
-										h.text.style(styles.overline).prop('numberOfLines', 1).children(row.overline.text),
+					h.view
+						.style({
+							...styles.rowBody,
+							borderTopColor: Boolean.match(options.active, {
+								onFalse: Function.constant(hairline),
+								onTrue: Function.constant('transparent')
+							}),
+							borderTopWidth: 0.5
+						})
+						.children(
+							h.view.style(styles.lead).children(
+								row.overline !== undefined &&
+									h.view.style(styles.overlineLine).children(
+										h.view.style({alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: 6}).children(
+											options.logo !== undefined &&
+												NativeImage<M>()
+													.style({height: overlineLogoSize, width: overlineLogoSize})
+													.prop('resizeMode', 'contain')
+													.prop('source', [
+														{height: overlineLogoSize, scale: 1, uri: options.logo, width: overlineLogoSize}
+													]),
+											h.text.style(styles.overline).prop('numberOfLines', 1).children(row.overline.text)
+										),
 										row.overline.time !== undefined &&
 											h.text.style({...styles.summary, fontVariant: FIGURES}).children(row.overline.time)
 									),
-							h.view
-								.style(styles.titleLine)
-								.children(
-									row.status !== undefined && h.view.style({...styles.dot, backgroundColor: status[row.status]}),
-									h.text.style(title).prop('numberOfLines', 1).children(row.title)
-								),
-							row.line !== '' &&
-								h.text
-									.style({
-										...line,
-										color: Boolean.match(row.status === 'error', {
-											onFalse: Function.constant(line.color),
-											onTrue: Function.constant(status.error)
+								h.view
+									.style(styles.titleLine)
+									.children(
+										row.status !== undefined && h.view.style({...styles.dot, backgroundColor: status[row.status]}),
+										h.text.style(title).prop('numberOfLines', 1).children(row.title)
+									),
+								row.line !== '' &&
+									h.text
+										.style({
+											...line,
+											color: Boolean.match(row.status === 'error', {
+												onFalse: Function.constant(line.color),
+												onTrue: Function.constant(status.error)
+											})
 										})
-									})
-									.prop('numberOfLines', 1)
-									.children(row.line),
-							row.summary !== undefined && h.text.style(styles.summary).prop('numberOfLines', 2).children(row.summary)
-						),
-						options.trailing ??
-							(row.trailing !== undefined &&
-								// A long value wraps past 60% of the row, so the title beside it keeps its words.
-								h.text
-									.style({...styles.figure, flexShrink: 1, fontVariant: FIGURES, maxWidth: '60%', textAlign: 'right'})
-									.children(row.trailing))
-					)
+										.prop('numberOfLines', 1)
+										.children(row.line),
+								row.summary !== undefined && h.text.style(styles.summary).prop('numberOfLines', 2).children(row.summary)
+							),
+							options.trailing ??
+								(row.trailing !== undefined &&
+									// A long value wraps past 60% of the row, so the title beside it keeps its words.
+									h.text
+										.style({...styles.figure, flexShrink: 1, fontVariant: FIGURES, maxWidth: '60%', textAlign: 'right'})
+										.children(row.trailing))
+						)
 				)
 			// The row is measured once, then laid in a scroll view of its own width: a drag left reveals the button, a full drag commits.
-			return Option.match(
-				pipe(
-					options.actions,
-					Option.fromUndefinedOr,
-					Option.flatMap(found =>
-						Array.findFirst(found.items, item => {
-							if (item.id !== found.swipe || item.disabled === true || item.symbol === undefined) return Option.none()
-							return Option.some({actions: found, id: item.id, label: item.label, symbol: item.symbol})
-						})
-					)
-				),
-				{
-					onNone: () => drawn,
-					onSome: swipe =>
-						row.measure(h.view, 'layout').children(
+			return Option.match(swipeable, {
+				onNone: () => drawn,
+				onSome: swipe =>
+					row
+						.measure(h.view, 'layout')
+						.style(
+							Boolean.match(options.active, {onFalse: Function.constant({}), onTrue: Function.constant(SELECTED_STYLE)})
+						)
+						.children(
 							Boolean.match(row.width === 0, {
 								onFalse: () =>
 									row.settle(
@@ -236,8 +261,7 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 								onTrue: () => drawn
 							})
 						)
-				}
-			)
+			})
 		}
 	})
 }

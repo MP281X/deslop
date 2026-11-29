@@ -27,12 +27,27 @@ it('gives jobs distinct lanes and packs their steps into free time', () => {
 	)
 })
 
-it('reserves space for the label after a job', () => {
+it('reserves space for the label after a span', () => {
 	assert.deepStrictEqual(
 		Array.map(
 			lanesOf([SPANS[0], SPANS[1], {...SPANS[4], offsetMs: Duration.millis(450)}], {
-				[SpanId.make('0000000000000002')]: Duration.millis(300)
+				[SpanId.make('0000000000000002')]: {after: Duration.millis(300), before: Duration.zero}
 			}),
+			entry => entry.lane
+		),
+		[0, 1, 2]
+	)
+})
+
+it('reserves space for the label before a span', () => {
+	const step = {...SPANS[4], offsetMs: Duration.millis(450)}
+	assert.deepStrictEqual(
+		Array.map(lanesOf([SPANS[0], SPANS[1], step]), entry => entry.lane),
+		[0, 1, 1]
+	)
+	assert.deepStrictEqual(
+		Array.map(
+			lanesOf([SPANS[0], SPANS[1], step], {[step.spanId]: {after: Duration.zero, before: Duration.millis(100)}}),
 			entry => entry.lane
 		),
 		[0, 1, 2]

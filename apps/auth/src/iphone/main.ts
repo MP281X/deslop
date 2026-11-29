@@ -5,7 +5,7 @@ import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
-import {Boolean, Effect, Function, Layer, Number} from 'effect'
+import {Boolean, Effect, Function, Layer, Number, Option} from 'effect'
 
 import type {ButtonOptions, Press} from '@deslop/components/model'
 import {styles} from '@deslop/components/native'
@@ -43,10 +43,13 @@ function Picture<M>(h: Native.H<M>, avatar: Avatar, size: number) {
 	return h.view
 		.style(avatarStyle(size))
 		.children(
-			h.text
-				.style({...styles.title, fontSize: Number.round(size * 0.4, 0), fontWeight: '700'})
-				.children(avatar.initial),
-			avatar.url !== undefined && MarkImage<M>(avatar.url, size, true)
+			Option.match(Option.fromUndefinedOr(avatar.url), {
+				onNone: () =>
+					h.text
+						.style({...styles.title, fontSize: Number.round(size * 0.4, 0), fontWeight: '700'})
+						.children(avatar.initial),
+				onSome: url => MarkImage<M>(url, size, true)
+			})
 		)
 }
 
