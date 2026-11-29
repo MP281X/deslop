@@ -302,7 +302,8 @@ function screenFor(iphone: boolean) {
 					actions: Boolean.match(placeActionsInDetail, {onFalse: () => actions, onTrue: Array.empty}),
 					choose: p.part(chooseToolbar<Message>(Message.Action))
 				},
-				traceOutOfDate: Boolean.match(stale(read), {
+				// One Retry reads both again, so the trace says it is out of date only while the operations are not.
+				traceOutOfDate: Boolean.match(stale(read) && !stale(model.overview), {
 					onFalse: Function.constUndefined,
 					onTrue: Function.constant('Couldn’t refresh this trace')
 				}),
