@@ -6,3 +6,10 @@ declare module 'react-native/Libraries/Linking/Linking' {
 	const Linking: typeof ReactNative.Linking
 	export default Linking
 }
+
+declare module 'react-native/Libraries/Utilities/Dimensions' {
+	import type * as ReactNative from 'react-native'
+
+	const Dimensions: typeof ReactNative.Dimensions
+	export default Dimensions
+}

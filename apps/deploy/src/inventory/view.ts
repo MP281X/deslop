@@ -1,7 +1,6 @@
 import {Array, Boolean, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
 
 import type {Selection} from '@deslop/components/model'
-import {styles} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
 import type {DeployUi, SheetCommon} from '#view'
@@ -10,19 +9,10 @@ import {artwork} from './artwork.gen.ts'
 import type {InventoryItem, Process} from './contract.ts'
 import {workloadName} from './shared.ts'
 
-import {portChoices} from '#exposures/view.ts'
+import {portChoices, sheetBody} from '#exposures/view.ts'
 import {MACHINE} from '#machine/screen.ts'
 import {load} from '#machine/view.ts'
 import {historyChart, historyNotices} from '#metrics/view.ts'
-
-const COVER = {
-	alignItems: 'center',
-	display: 'flex',
-	flexShrink: 0,
-	height: 32,
-	justifyContent: 'center',
-	width: 32
-} as const
 
 const appMarks: Readonly<Record<string, string>> = {
 	auth: artwork.auth,
@@ -78,17 +68,13 @@ function artworkOf(item: InventoryItem) {
 
 function cover<H, C, S>(host: H, ui: DeployUi<H, C, S>, item: InventoryItem) {
 	const art = artworkOf(item)
-	return ui.view(host, {decorative: true, style: COVER}, [
+	return ui.chip(
+		host,
 		Option.match(Option.fromUndefinedOr(art.source), {
-			onNone: () => ui.text(host, styles.line, '›_'),
-			onSome: source =>
-				ui.image(host, {
-					pixel: art.pixel,
-					size: Boolean.match(art.pixel, {onFalse: Function.constant(24), onTrue: Function.constant(32)}),
-					source
-				})
+			onNone: () => ({text: '›_'}),
+			onSome: source => ({image: {pixel: art.pixel, source}})
 		})
-	])
+	)
 }
 
 function jobRow<H, C, S>(
@@ -190,13 +176,11 @@ export function appRows<H, C, S>(
 	ui: DeployUi<H, C, S>
 ) {
 	return [
-		ui.headline(host, app.name, app.status),
-		...pipe(
-			app.subtitle,
-			Option.liftPredicate(String.isNonEmpty),
-			Option.map(text => ui.caption(host, text)),
-			Option.toArray
-		),
+		ui.headline(host, {
+			dot: app.status,
+			line: pipe(app.subtitle, Option.liftPredicate(String.isNonEmpty), Option.getOrUndefined),
+			title: app.name
+		}),
 		...figureRows(host, app, ui),
 		...pipe(
 			app,
@@ -241,8 +225,9 @@ export function actionSheet<H, C, S>(
 	return {
 		...common,
 		actions: ui.view(host, {}, []),
-		body: ui.section(
+		body: sheetBody(
 			host,
+			ui,
 			dialog.label,
 			pipe(
 				dialog,

@@ -1,65 +1,118 @@
 import type {Html} from '@effect/ui/html'
 
-import {Array, Boolean, Option, String} from 'effect'
+import {Array, Boolean, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {historyTrace, levels, ruler, tracePaths} from '#src/shared/chart.ts'
+import {PERCENT, historyChart, ruler, tracePaths} from '#src/shared/chart.ts'
 import type {Reading} from '#src/shared/chart.ts'
 import type {HistoryOptions} from '#src/shared/components.ts'
 
-function Trace<M>(h: Html.H<M>, readings: readonly Reading[], now: DateTime.Utc) {
-	const paths = tracePaths(readings, now)
+const PLOT = 200
+
+function svg<M>(h: Html.H<M>) {
 	return h
 		.el('svg')
 		.attrs({'aria-hidden': 'true', class: 'design-trace', preserveAspectRatio: 'none', viewBox: '0 0 100 100'})
-		.children(
-			h.el('path').attrs({class: 'design-area', d: paths.area}),
-			h.el('path').attrs({class: 'design-line', d: paths.line, 'vector-effect': 'non-scaling-stroke'})
-		)
 }
 
 export function Sparkline<M>(h: Html.H<M>, readings: readonly Reading[], now: DateTime.Utc) {
-	return h.span.class('design-spark').children(Trace(h, readings, now))
+	return h.span
+		.class('design-spark')
+		.children(
+			svg(h).children(
+				h
+					.el('path')
+					.attrs({
+						class: 'design-line',
+						d: tracePaths(readings, now, PERCENT).line,
+						'vector-effect': 'non-scaling-stroke'
+					})
+			)
+		)
 }
 
-export function History<M>(h: Html.H<M>, options: HistoryOptions) {
-	const trace = historyTrace(options.readings, options.restarts, options.now)
-	return h.figure.class('design-history').children(
-		h.figcaption.class('design-caption').children(options.title),
-		Boolean.match(trace.point === undefined && Array.isArrayEmpty(trace.restarts), {
-			onFalse: () =>
-				h.div.class('design-axis').children(
-					h.div.class('design-grid').children(
-						Trace(h, options.readings, options.now),
+export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
+	const chart = historyChart({
+		now: options.now,
+		plot: PLOT,
+		readings: options.readings,
+		restarts: options.restarts,
+		unit: options.unit
+	})
+	const empty = chart.end === undefined && Array.isArrayEmpty(chart.restarts)
+	return h.figure
+		.class('design-history')
+		.attrs({'aria-label': `${options.title}, ${options.summary}`, role: 'img'})
+		.style({'--hue': hue})
+		.children(
+			h.div
+				.class('design-history-head')
+				.children(
+					h.figcaption.class('design-history-title').children(options.title),
+					h.span.class('design-caption').children(options.summary)
+				),
+			Boolean.match(empty, {
+				onFalse: () =>
+					h.div.class('design-axis').children(
 						h.div
-							.class('design-levels')
-							.attr('aria-hidden', 'true')
+							.class('design-grid')
+							.style({height: `${PLOT}px`})
 							.children(
-								Array.map(levels, (level, index) =>
+								svg(h).children(
+									h.el('defs').children(
+										h
+											.el('linearGradient')
+											.attrs({id: 'design-fill', x1: '0', x2: '0', y1: '0', y2: '1'})
+											.children(
+												h.el('stop').attrs({class: 'design-fill-top', offset: '0'}),
+												h.el('stop').attrs({class: 'design-fill-bottom', offset: '1'})
+											)
+									),
+									h.el('path').attrs({class: 'design-area', d: chart.paths.area}),
+									h.el('path').attrs({class: 'design-line', d: chart.paths.line, 'vector-effect': 'non-scaling-stroke'})
+								),
+								Array.map(chart.levels, level =>
 									h.span
-										.key(String.String(level))
-										.style({'--at': `${index * 25}%`})
-										.children(`${level}%`)
+										.key(`line-${level.top}`)
+										.class('design-gridline')
+										.attr('aria-hidden', 'true')
+										.style({top: `${level.top}%`})
+								),
+								Array.map(chart.restarts, (at, index) =>
+									h.span
+										.key(String.String(index))
+										.class('design-restart')
+										.style({insetInlineStart: `${at}%`})
+								),
+								chart.peak !== undefined &&
+									h.span
+										.class('design-peak')
+										.style({insetInlineStart: `${chart.peak.left}%`, top: `${chart.peak.top}%`}),
+								chart.end !== undefined &&
+									h.span.class('design-end').style({insetInlineStart: `${chart.end.left}%`, top: `${chart.end.top}%`}),
+								chart.end !== undefined &&
+									h.span
+										.class('design-end-label')
+										.style({insetInlineStart: `${chart.end.left}%`, top: `${chart.end.top}%`})
+										.children(chart.end.value),
+								pipe(
+									chart.levels,
+									Array.filter(level => !level.hidden),
+									Array.map(level =>
+										h.span
+											.key(`level-${level.top}`)
+											.class('design-level')
+											.style({top: `${level.top}%`})
+											.children(level.label)
+									)
 								)
 							),
-						Array.map(trace.restarts, (at, index) =>
-							h.span
-								.key(String.String(index))
-								.class('design-restart')
-								.style({insetInlineStart: `${at}%`})
-						),
-						Option.getOrUndefined(
-							Option.map(Option.fromUndefinedOr(trace.point), point =>
-								h.span.class('design-point').style({insetInlineStart: `${point.left}%`, top: `${point.top}%`})
-							)
-						)
+						h.div
+							.class('design-ruler')
+							.attr('aria-hidden', 'true')
+							.children(Array.map(ruler, label => h.span.key(label).children(label)))
 					),
-					h.div
-						.class('design-ruler')
-						.attr('aria-hidden', 'true')
-						.children(Array.map(ruler, label => h.span.key(label).children(label)))
-				),
-			onTrue: () => h.p.class('design-caption').children(options.empty)
-		})
-	)
+				onTrue: () => h.p.class('design-caption').children(options.empty)
+			})
+		)
 }

@@ -8,6 +8,7 @@ import {BrowserHost, Html, HtmlFiles} from '@effect/ui/html'
 import {Array, Boolean, Effect, Function, Layer, Number, Option, Predicate, Queue, Stream, pipe} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
+import {hues} from '@deslop/components/styles'
 import {ListDetail, status, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
@@ -27,7 +28,7 @@ import type {Hero} from '#itinerary/shared.ts'
 type H = Html.H<never>
 type Content = PaneLeaf<View.Input<never>>
 
-const components = webComponents<never>()
+const components = webComponents<never>({hue: hues.trips})
 
 const present = Boolean.match({onFalse: Function.constUndefined, onTrue: Function.constant('')})
 

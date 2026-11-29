@@ -1,61 +1,78 @@
-import {Array, Boolean, Function} from 'effect'
+import {Array, Boolean, Function, Option} from 'effect'
 
-import {detailBody, detailFigure} from '#gallery/data.ts'
+import {detailBody, detailFigure, mark, now, readings, restarts} from '#gallery/data.ts'
 import {closeReader, dismissSheet, togglePending} from '#gallery/selection.ts'
 import type {GalleryView} from '#gallery/selection.ts'
-import type {RowOptions, Selection} from '#src/shared/model.ts'
+import type {Components} from '#src/shared/components.ts'
+import type {PaneLeaf, Selection} from '#src/shared/model.ts'
 
 export type GalleryDraw<Content> = {
-	action: (label: string, message: typeof closeReader | typeof dismissSheet | typeof togglePending) => Content
-	cover: () => Content
-	label: (text: string) => Content
-	reader: (detail: readonly Content[], closer: Content) => Content
-	sheetBody: () => Content
-	trend: () => Content
+	action: (label: string, message: typeof closeReader | typeof dismissSheet | typeof togglePending) => PaneLeaf<Content>
+	reader: (detail: readonly Content[], closer: PaneLeaf<Content>) => Content
+	sheetBody: () => PaneLeaf<Content>
 }
 
-export type GalleryRows<H, Content> = {
-	DetailText: (h: H, title: string, body: string, figure: string) => readonly Content[]
-	Row: (h: H, options: RowOptions<Content>) => Content
-}
-
-function galleryList<H, Content>(
+function galleryRows<H, C, S>(
 	h: H,
 	options: GalleryView,
-	design: GalleryRows<H, Content>,
-	render: GalleryDraw<Content>
+	ui: Components<H, C, S>,
+	activeId: Selection['id'],
+	wide: boolean
 ) {
+	return Array.map(options.rows, item =>
+		ui.row(h, {
+			active: activeId === item.id,
+			cover: Boolean.match(item.problem === undefined, {
+				onFalse: () => ui.chip(h, {problem: true, symbol: 'exclamationmark.circle'}),
+				onTrue: () => ui.chip(h, {image: {pixel: true, source: mark}})
+			}),
+			item,
+			muted: item.id === 't3',
+			select: options.selection.select,
+			trailing: Boolean.match(wide && item.id === 'duo-preview', {
+				onFalse: Function.constUndefined,
+				onTrue: () => ui.metric(h, {leading: ui.sparkline(h, readings, now), value: item.trailing ?? '', wide: true})
+			})
+		})
+	)
+}
+
+function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S>, render: GalleryDraw<C>) {
 	function detail() {
 		if (options.loading || options.listOnly) return undefined
-		if (options.selected === undefined) {
-			return design.DetailText(h, 'Worker', 'Machine overview stays beside the list.', '13 services')
-		}
-		return [design.DetailText(h, options.selected.title, detailBody(options.selected), detailFigure(options.selected))]
+		const row = Option.fromUndefinedOr(options.selected)
+		return [
+			ui.headline(h, {
+				dot: Option.getOrUndefined(Option.map(row, item => item.problem?.status)),
+				lead: ui.chip(h, {image: {pixel: true, source: mark}, size: 56}),
+				line: Option.match(row, {
+					onNone: Function.constant('Machine overview stays beside the list.'),
+					onSome: detailBody
+				}),
+				title: Option.match(row, {onNone: Function.constant('Worker'), onSome: item => item.title})
+			}),
+			ui.history(h, {
+				empty: 'No CPU readings in the last hour',
+				now,
+				readings,
+				restarts,
+				summary: 'peak 1.4% · mean 0.6%',
+				title: 'CPU · last hour',
+				unit: '%'
+			}),
+			ui.caption(h, Option.match(row, {onNone: Function.constant('13 services'), onSome: detailFigure}))
+		]
 	}
 
 	return {
 		defaultId: options.defaultId,
 		detail: detail(),
 		detailToolbar: options.detailToolbar,
-		empty: render.label('No matching services'),
-		header: render.label('On this worker'),
+		empty: ui.empty(h, {line: 'No matching services', mark, press: options.clear}),
+		header: ui.caption(h, 'On this worker'),
 		list: Boolean.match(Array.isReadonlyArrayEmpty(options.rows), {
-			onFalse: () => (activeId: Selection['id'], wide: boolean) => [
-				render.label('Today'),
-				Array.map(options.rows, item =>
-					design.Row(h, {
-						active: activeId === item.id,
-						cover: render.cover(),
-						item,
-						muted: item.id === 't3',
-						select: options.selection.select,
-						trailing: Boolean.match(wide && item.id === 'duo-preview', {
-							onFalse: Function.constUndefined,
-							onTrue: render.trend
-						})
-					})
-				)
-			],
+			onFalse: () => (activeId: Selection['id'], wide: boolean) =>
+				ui.section(h, 'Today', ui.view(h, {}, galleryRows(h, options, ui, activeId, wide))),
 			onTrue: Function.constUndefined
 		}),
 		loading: options.loading,
@@ -77,22 +94,14 @@ function galleryList<H, Content>(
 	}
 }
 
-export function renderGallery<H, Content, Screen>(
-	h: H,
-	options: GalleryView,
-	design: GalleryRows<H, Content> & {
-		Layout: (h: H, options: {content: Content}) => Screen
-		ListDetail: (h: H, options: ReturnType<typeof galleryList<H, Content>>) => Screen
-	},
-	render: GalleryDraw<Content>
-) {
+export function renderGallery<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S>, render: GalleryDraw<C>) {
 	if (options.reader) {
-		return design.Layout(h, {
+		return ui.layout(h, {
 			content: render.reader(
-				design.DetailText(h, 'Reader', 'The app draws this edge-to-edge screen.', '1 / 1'),
+				[ui.headline(h, {line: 'The app draws this edge-to-edge screen.', title: 'Reader'}), ui.caption(h, '1 / 1')],
 				render.action('Close reader', closeReader)
 			)
 		})
 	}
-	return design.ListDetail(h, galleryList(h, options, design, render))
+	return ui.listDetail(h, galleryList(h, options, ui, render))
 }

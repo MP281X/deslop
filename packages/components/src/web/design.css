@@ -1,9 +1,20 @@
 .design-row {
 	--design-row-background: transparent;
+	container: design-row / inline-size;
+}
+
+/* The text keeps its room: a trend leaves a row too narrow for it. */
+@container design-row (width < 300px) {
+	.design-row .design-spark {
+		display: none;
+	}
+	.design-row .design-metric > span:last-child {
+		min-width: 0;
+	}
 }
 
 .design-row[aria-current='true'] {
-	--design-row-background: #222;
+	--design-row-background: rgba(255, 255, 255, 0.14);
 }
 
 @media (hover: hover) {
@@ -12,12 +23,12 @@
 		filter: brightness(1.15);
 	}
 	.design-row[data-interactive]:hover:not([aria-current]) {
-		--design-row-background: #171717;
+		--design-row-background: rgba(255, 255, 255, 0.06);
 	}
 }
 
 .design-row[data-interactive]:active {
-	--design-row-background: #2b2b2b;
+	--design-row-background: rgba(255, 255, 255, 0.1);
 }
 
 .design-control:active {
@@ -36,6 +47,11 @@
 	from {
 		transform: translateY(100%);
 	}
+}
+
+/* A placeholder holds invisible for 300 ms, so a quick load never flashes it. */
+.design-delayed {
+	animation: 1ms linear 300ms backwards design-fade-in;
 }
 
 @keyframes design-fade-in {
@@ -152,16 +168,6 @@
 	opacity: 0.45;
 	cursor: default;
 }
-.design-detail-skeleton {
-	min-height: 180px;
-	border-radius: 8px;
-	background:
-		linear-gradient(#202020 0 0) left 0 top 6px / 38% 20px,
-		linear-gradient(#202020 0 0) left 0 top 36px / 65% 14px,
-		linear-gradient(#202020 0 0) left 0 top 66px / 92% 96px;
-	background-repeat: no-repeat;
-}
-
 .design-row-action {
 	display: flex;
 	align-items: center;
@@ -187,78 +193,124 @@
 	height: 20px;
 	overflow: hidden;
 }
-.design-spark .design-area {
-	fill: none;
-}
 .design-spark .design-line {
 	stroke: #a1a1a1;
 	stroke-width: 1.25px;
 }
 .design-history {
-	width: 100%;
+	background: #1c1c1e;
+	border-radius: 24px;
+	box-sizing: border-box;
 	margin: 0;
+	padding: 14px 16px 10px;
+	width: 100%;
+}
+.design-history-head {
+	align-items: baseline;
+	display: flex;
+	gap: 12px;
+	justify-content: space-between;
+}
+.design-history-title {
+	flex: none;
+	font-size: 15px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.design-history-head > .design-caption {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .design-axis {
-	margin-top: 12px;
-	padding-inline-end: 32px;
+	margin-top: 10px;
+	padding-inline-end: 52px;
 }
 .design-grid {
-	border-block-end: 1px solid #292929;
-	border-inline-end: 1px solid #292929;
 	position: relative;
-	height: 96px;
-	background:
-		linear-gradient(to bottom, #292929 1px, transparent 1px) 0 0 / 100% 25%,
-		linear-gradient(to right, #292929 1px, transparent 1px) 0 0 / 25% 100%;
 }
 .design-trace {
 	display: block;
-	width: 100%;
 	height: 100%;
-	overflow: hidden;
+	overflow: visible;
+	width: 100%;
+}
+.design-fill-top {
+	stop-color: var(--hue);
+	stop-opacity: 0.32;
+}
+.design-fill-bottom {
+	stop-color: var(--hue);
+	stop-opacity: 0;
 }
 .design-area {
-	fill: #ffffff0f;
+	fill: url('#design-fill');
 }
 .design-line {
 	fill: none;
-	stroke: #dedede;
-	stroke-width: 1.5px;
+	stroke: var(--hue);
+	stroke-linejoin: round;
+	stroke-width: 2px;
 }
+.design-gridline,
 .design-restart,
-.design-point {
-	position: absolute;
+.design-peak,
+.design-end,
+.design-level,
+.design-end-label {
 	pointer-events: none;
+	position: absolute;
+}
+.design-gridline {
+	background: rgba(255, 255, 255, 0.07);
+	height: 1px;
+	inset-inline: 0;
 }
 .design-restart {
+	background: #ff453a;
 	inset-block: 0;
 	width: 1px;
-	background: #ff453a;
 }
-.design-point {
-	width: 5px;
-	height: 5px;
+.design-peak,
+.design-end {
 	border-radius: 50%;
 	transform: translate(-50%, -50%);
-	background: #f4f4f4;
 }
+.design-peak {
+	background: #fff;
+	height: 7px;
+	width: 7px;
+}
+.design-end {
+	background: var(--hue);
+	border: 2px solid #1c1c1e;
+	box-sizing: border-box;
+	height: 10px;
+	width: 10px;
+}
+.design-level {
+	inset-inline-start: calc(100% + 8px);
+}
+.design-level,
+.design-end-label {
+	transform: translateY(-50%);
+	white-space: nowrap;
+}
+.design-level,
 .design-ruler,
-.design-levels,
 .design-logs {
-	color: #a1a1a1;
+	color: rgba(235, 235, 245, 0.6);
 	font:
 		11px / 1.4 'SF Mono',
 		'Geist Mono Variable',
 		monospace;
 }
-.design-levels {
-	position: absolute;
-	inset: 0 auto 0 calc(100% + 4px);
-}
-.design-levels span {
-	position: absolute;
-	top: var(--at);
-	transform: translateY(-50%);
+.design-end-label {
+	color: var(--hue);
+	margin-inline-start: 10px;
+	font-size: 12px;
+	font-weight: 600;
 }
 .design-ruler {
 	display: flex;

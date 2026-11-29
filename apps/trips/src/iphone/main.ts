@@ -43,6 +43,7 @@ import Linking from 'react-native/Libraries/Linking/Linking'
 import type {PaneLeaf} from '@deslop/components/model'
 import {ListDetail, black, ink, nativeControls, status, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {hues} from '@deslop/components/styles'
 import {SignOut, SignOutSession} from '@deslop/runtime/client/shell'
 import {secureSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
@@ -73,7 +74,7 @@ if (new URL(origins.appOrigin).hostname === 'trips.mp281x.xyz') {
 	Atom.runtime.addGlobalLayer(layerOtlp('@deslop/trips-ios', 'https://scope.mp281x.xyz', 'mobile', '0.1.0'))
 }
 
-const components = nativeComponents<never>()
+const components = nativeComponents<never>({hue: hues.trips})
 const control = nativeControls({disabledOpacity: 0.55}).Button
 
 // What the iPhone keeps on disk for a start without a network.

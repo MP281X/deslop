@@ -1,20 +1,38 @@
 import type {View} from '@effect/ui'
 import {Native} from '@effect/ui-native'
+import {Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Boolean, Function, Number, Option} from 'effect'
 
 import {History, Sparkline} from './chart.ts'
-import {Layout, ListDetail, Row, black, fold, ink, nativeControls, status, styles} from './design.ts'
+import {
+	Card,
+	DetailSkeleton,
+	Layout,
+	ListDetail,
+	Row,
+	black,
+	fold,
+	ink,
+	nativeControls,
+	status,
+	styles
+} from './design.ts'
+import {symbols} from './symbols.gen.ts'
 
+import {chipPaint, withHue} from '#src/shared/components.ts'
 import type {
+	ChipOptions,
 	Components,
+	EmptyOptions,
 	FieldOptions,
+	HeadlineOptions,
 	ImageOptions,
 	MetricOptions,
 	TextStyle,
 	ViewOptions
 } from '#src/shared/components.ts'
-import type {ButtonOptions, FactsOptions, Figure, PaneLeaf, Press, Status} from '#src/shared/model.ts'
+import type {ButtonOptions, FactsOptions, Figure, PaneLeaf, Press} from '#src/shared/model.ts'
 
 const FIGURES = ['tabular-nums'] as const
 const controls = nativeControls()
@@ -44,13 +62,19 @@ function Message<M>(h: Native.H<M>, text: string, actions: readonly Native.NoTex
 		.children(h.text.style(styles.body).children(text), ...actions)
 }
 
-function Headline<M>(h: Native.H<M>, label: string, dot?: Status) {
-	return h.view.style(styles.titleLine).children(
-		dot !== undefined && h.view.style({...styles.dot, backgroundColor: status[dot]}),
-		h.text
-			.style({...styles.heading, flexShrink: 1})
-			.prop('accessibilityRole', 'header')
-			.children(label)
+function Headline<M>(h: Native.H<M>, options: HeadlineOptions<Native.NoTextInput<M>>) {
+	return h.view.style({alignItems: 'center', flexDirection: 'row', gap: 14}).children(
+		options.lead,
+		h.view.style(styles.lead).children(
+			h.view.style(styles.titleLine).children(
+				options.dot !== undefined && h.view.style({...styles.dot, backgroundColor: status[options.dot]}),
+				h.text
+					.style({...styles.headline, flexShrink: 1})
+					.prop('accessibilityRole', 'header')
+					.children(options.title)
+			),
+			options.line !== undefined && h.text.style(styles.figure).children(options.line)
+		)
 	)
 }
 
@@ -125,14 +149,6 @@ function Facts<M>(h: Native.H<M>, options: FactsOptions) {
 	]
 }
 
-function Block<M>(h: Native.H<M>, width: Native.ViewStyle['width'], height: number) {
-	return h.view.style({backgroundColor: '#202020', borderRadius: 4, height, width})
-}
-
-function Skeleton<M>(h: Native.H<M>) {
-	return h.view.style({gap: 12}).children(Block(h, '38%', 20), Block(h, '65%', 14), Block(h, '92%', 96))
-}
-
 function Box<M>(h: Native.H<M>, options: ViewOptions, children: readonly Native.NoTextInput<M>[]) {
 	const keyed = Option.match(Option.fromUndefinedOr(options.key), {
 		onNone: () => h.view,
@@ -153,6 +169,46 @@ function Image<M>(_h: Native.H<M>, options: ImageOptions) {
 		.style({height: options.size, width: options.size})
 		.prop('resizeMode', 'contain')
 		.prop('source', [{height: options.size, scale: 1, uri: options.source, width: options.size}])
+}
+
+function Chip<M>(h: Native.H<M>, hue: string, options: ChipOptions) {
+	const size = options.size ?? 36
+	const paint = chipPaint(hue, options)
+	return h.view
+		.style({
+			...styles.chip,
+			backgroundColor: paint.background,
+			borderRadius: Number.round(size / 4, 0),
+			height: size,
+			width: size
+		})
+		.children(
+			options.symbol !== undefined &&
+				Image(h, {pixel: false, size: Number.round(size / 2, 0), source: symbols[options.symbol]}).prop(
+					'tintColor',
+					paint.foreground
+				),
+			options.image !== undefined &&
+				Image(h, {pixel: options.image.pixel, size: Number.round(size * 0.8, 0), source: options.image.source}),
+			options.text !== undefined &&
+				h.text
+					.style({color: paint.foreground, fontSize: Number.round(size * 0.4, 0), fontWeight: '700'})
+					.children(options.text)
+		)
+}
+
+function Empty<M>(h: Native.H<M>, options: EmptyOptions) {
+	const screen = h.view.style({alignItems: 'center', flex: 1, gap: 18, justifyContent: 'center', minHeight: 240})
+	const content = [
+		Image(h, {pixel: true, size: 96, source: options.mark}),
+		h.text.style(styles.emptyLine).children(options.line)
+	]
+	if (options.press === undefined) return screen.children(...content)
+	return Pressable(h, {element: options.press(options.press(screen, 'press'), 'accessibilityTap'), props: {}})
+		.prop('accessible', true)
+		.prop('accessibilityRole', 'button')
+		.prop('accessibilityLabel', options.line)
+		.children(...content)
 }
 
 function RowWithAction<M>(h: Native.H<M>, id: string, row: Native.NoTextInput<M>, action?: Native.NoTextInput<M>) {
@@ -176,8 +232,8 @@ function Metric<M>(h: Native.H<M>, options: MetricOptions<Native.NoTextInput<M>>
 			h.text
 				.style(
 					Boolean.match(options.wide === true, {
-						onFalse: () => ({...styles.line, fontVariant: FIGURES}),
-						onTrue: () => ({...styles.line, fontVariant: FIGURES, minWidth: 92, textAlign: 'right' as const})
+						onFalse: () => ({...styles.figure, fontVariant: FIGURES}),
+						onTrue: () => ({...styles.figure, fontVariant: FIGURES, minWidth: 92, textAlign: 'right' as const})
 					})
 				)
 				.children(options.value)
@@ -185,7 +241,13 @@ function Metric<M>(h: Native.H<M>, options: MetricOptions<Native.NoTextInput<M>>
 }
 
 function Section<M>(h: Native.H<M>, title: string, content: Native.NoTextInput<M>) {
-	return h.view.style({gap: 8}).children(h.text.style(styles.heading).children(title), content)
+	return h.view.children(
+		Boolean.match(title === '', {
+			onFalse: () => h.text.style(styles.groupHeading).prop('accessibilityRole', 'header').children(title),
+			onTrue: () => h.view.style({height: 10})
+		}),
+		Card(h, [content])
+	)
 }
 
 function Form<M>(h: Native.H<M>, _id: string, _submit: Press, children: readonly Native.NoTextInput<M>[]) {
@@ -215,32 +277,40 @@ function TextField<M>(h: Native.H<M>, options: FieldOptions) {
 	)
 }
 
-export function nativeComponents<M>(): Components<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>> {
-	return {
-		bar: Bar,
-		button: Button,
-		caption: Caption,
-		facts: Facts,
-		figures: Figures,
-		form: Form,
-		headline: Headline,
-		history: History,
-		image: Image,
-		layout: Layout,
-		listDetail: ListDetail,
-		logs: Logs,
-		message: Message,
-		metric: Metric,
-		notice: controls.Notice,
-		paragraph: Paragraph,
-		regularSheetHeight: 0.58,
-		row: Row,
-		rowWithAction: RowWithAction,
-		section: Section,
-		skeleton: Skeleton,
-		sparkline: Sparkline,
-		text: Text,
-		textField: TextField,
-		view: Box
-	}
+// The drawing for one app: its hue tints the glyph chips and the chart.
+export function nativeComponents<M>(options: {
+	hue: string
+}): Components<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>> {
+	return withHue<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>>(
+		{
+			bar: Bar,
+			button: Button,
+			caption: Caption,
+			chip: Chip,
+			empty: Empty,
+			facts: Facts,
+			figures: Figures,
+			form: Form,
+			headline: Headline,
+			history: History,
+			image: Image,
+			layout: Layout,
+			listDetail: ListDetail,
+			logs: Logs,
+			message: Message,
+			metric: Metric,
+			notice: controls.Notice,
+			paragraph: Paragraph,
+			regularSheetHeight: 0.58,
+			row: Row,
+			rowWithAction: RowWithAction,
+			section: Section,
+			skeleton: DetailSkeleton,
+			sparkline: Sparkline,
+			text: Text,
+			textField: TextField,
+			view: Box
+		},
+		options.hue
+	)
 }

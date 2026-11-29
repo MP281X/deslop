@@ -20,11 +20,13 @@ const Filter = Schema.Literals([
 	'All',
 	'Problems',
 	'Empty',
+	'Loading',
 	...Array.makeBy(41, index => `Queue ${index + 1}` as const)
 ])
 export type Visibility = typeof Visibility.Type
 const Visibility = Schema.Literals(['Tailnet', 'Public'])
 const Message = UiSchema.TaggedEnum({
+	ClearedFilter: {},
 	Closed: {},
 	DismissedSheet: {},
 	Loaded: {},
@@ -44,6 +46,7 @@ const GallerySelection = defineSelection('GallerySelection', Message).make({
 	parts: p => ({
 		back: p.part((el, event: string) => el.on(event, Message.Closed())),
 		choose: p.part(chooseToolbar<GalleryMessage>(Message.ToolbarChosen)),
+		clear: p.part((el, event: string) => el.on(event, Message.ClearedFilter())),
 		dismiss: p.part((el, event: string) => el.on(event, Message.DismissedSheet())),
 		id: p.props.id,
 		select: p.part((el, event: string, id: string) => el.on(event, Message.Opened({id})))
@@ -99,6 +102,7 @@ export type GalleryView = {
 	toolbar: ToolbarOptions
 	detailToolbar: readonly ToolbarAction[]
 	sheetToolbar: ToolbarOptions
+	clear: Selection['back']
 	dismiss: Selection['back']
 	visibility: Visibility
 	sheetOpen: boolean
@@ -142,6 +146,7 @@ export function makeGallery<V extends View.Elements>(
 				Subscription.make('GalleryLoad', Stream.fromEffect(Effect.as(Effect.sleep('2 seconds'), Message.Loaded())))
 		],
 		update: {
+			ClearedFilter: $ => $.evolve({filter: 'All'}),
 			Closed: $ => $.run(Command.asNoop(Router.Back.make({}))),
 			DismissedSheet: $ => $.evolve({pending: false, sheetOpen: false}),
 			Loaded: $ => $.evolve({loading: false}),
@@ -169,6 +174,7 @@ export function makeGallery<V extends View.Elements>(
 			ToggledPending: $ => $.evolve({pending: !$.model.pending}),
 			ToggledReader: $ => $.evolve({reader: !$.model.reader}),
 			ToolbarChosen: ($, message) => {
+				if (message.id === 'Loading') return $.evolve({loading: true})
 				if (Schema.is(Filter)(message.id)) return $.evolve({filter: message.id})
 				if (Schema.is(Visibility)(message.id)) return $.evolve({visibility: message.id})
 				if (message.id === 'list-only') return $.evolve({listOnly: !$.model.listOnly})
@@ -188,6 +194,7 @@ export function makeGallery<V extends View.Elements>(
 				props: {id},
 				view: selection =>
 					render(h, {
+						clear: selection.clear,
 						defaultId: Boolean.match(model.loading, {
 							onFalse: Function.constant(DEFAULT_ID),
 							onTrue: Function.constUndefined

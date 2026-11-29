@@ -1,11 +1,12 @@
 // Pressable uses the microtask queue from React Native's bootstrap.
 import 'react-native/Libraries/Core/setUpTimers'
 
+import {Component, Subscription, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Native} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Function, Option, Predicate, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {
 	ListModel,
@@ -14,7 +15,8 @@ import {
 	listChildren,
 	listToolbar,
 	paneChildren,
-	sidebarId
+	sidebarId,
+	skeletonRows
 } from '#src/shared/model.ts'
 import type {
 	LayoutOptions,
@@ -23,13 +25,15 @@ import type {
 	PaneLeaf,
 	RowOptions,
 	SheetOptions,
+	SkeletonBar,
 	ToolbarAction,
 	ToolbarOptions
 } from '#src/shared/model.ts'
-import {black, fold, ink, selected, status, styles} from '#src/shared/styles.ts'
+import {black, fold, hairline, ink, selected, status, styles} from '#src/shared/styles.ts'
 
 const FIGURES = ['tabular-nums'] as const
 const PRESSED_STYLE = {backgroundColor: '#2b2b2b'}
+const ROW_PRESSED_STYLE = {backgroundColor: 'rgba(255,255,255,.1)'}
 // The Duo system column overlays Fabric.
 const SYSTEM_COLUMN_WIDTH = 76
 const SCREEN_STYLE = {
@@ -80,7 +84,7 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 				onSome: pick =>
 					Pressable(h, {
 						element: pick(pick(h.view, 'accessibilityTap', options.item.id), 'press', options.item.id),
-						props: {pressedStyle: PRESSED_STYLE}
+						props: {pressedStyle: ROW_PRESSED_STYLE}
 					})
 						.prop('accessible', true)
 						.prop('accessibilityRole', 'button')
@@ -91,25 +95,30 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 				.style({
 					...styles.row,
 					backgroundColor: Boolean.match(options.active, {
-						onFalse: Function.constant(black),
+						onFalse: Function.constant('transparent'),
 						onTrue: Function.constant(selected)
 					})
 				})
 				.children(
 					options.cover,
 					h.view
-						.style(styles.lead)
+						.style({...styles.rowBody, borderTopColor: hairline, borderTopWidth: 0.5})
 						.children(
 							h.view
-								.style(styles.titleLine)
+								.style(styles.lead)
 								.children(
-									row.status !== undefined && h.view.style({...styles.dot, backgroundColor: status[row.status]}),
-									h.text.style(title).prop('numberOfLines', 1).children(row.title)
+									h.view
+										.style(styles.titleLine)
+										.children(
+											row.status !== undefined && h.view.style({...styles.dot, backgroundColor: status[row.status]}),
+											h.text.style(title).prop('numberOfLines', 1).children(row.title)
+										),
+									row.line !== '' && h.text.style(styles.line).prop('numberOfLines', 1).children(row.line)
 								),
-							h.text.style(styles.line).prop('numberOfLines', 1).children(row.line)
-						),
-					options.trailing ??
-						(row.trailing !== undefined && h.text.style({...styles.line, fontVariant: FIGURES}).children(row.trailing))
+							options.trailing ??
+								(row.trailing !== undefined &&
+									h.text.style({...styles.figure, fontVariant: FIGURES}).children(row.trailing))
+						)
 				)
 		}
 	})
@@ -199,8 +208,14 @@ function chrome<M>(parts: ListParts, detail: boolean, toolbar?: ToolbarOptions) 
 	)
 }
 
-function Skeleton<M>(h: Native.H<M>, width: Native.ViewStyle['width'], height: number) {
-	return h.view.style({backgroundColor: '#202020', borderRadius: 4, height, width})
+// Placeholder bars are one neutral gray, with no sweep and no hue.
+function Bone<M>(h: Native.H<M>, width: Native.ViewStyle['width'], height: number) {
+	return h.view.style({...styles.bone, height, width})
+}
+
+// A rounded card holding rows; its first row's hairline falls above the card and is clipped.
+export function Card<M>(h: Native.H<M>, children: readonly Native.NoTextInput<M>[]) {
+	return h.view.style(styles.card).children(h.view.style({marginTop: -1}).children(...children))
 }
 
 function screen<M>(id: string) {
@@ -269,11 +284,66 @@ function listStyle(parts: ListParts) {
 	} satisfies Native.ViewStyle
 }
 
-function RowSkeleton<M>(h: Native.H<M>, index: number) {
+function RowSkeleton<M>(h: Native.H<M>, bar: SkeletonBar, index: number) {
 	return h.view
 		.key(`${index}`)
-		.style({...styles.row, alignItems: 'flex-start', flexDirection: 'column', gap: 6, justifyContent: 'center'})
-		.children(Skeleton(h, '36%', 12), Skeleton(h, '52%', 10))
+		.style({...styles.row, opacity: bar.opacity})
+		.children(
+			h.view.style({...styles.bone, borderRadius: 9, flexShrink: 0, height: 36, width: 36}),
+			h.view
+				.style({...styles.rowBody, borderTopColor: hairline, borderTopWidth: 0.5})
+				.children(
+					h.view.style({...styles.lead, gap: 6}).children(Bone(h, `${bar.title}%`, 13), Bone(h, `${bar.line}%`, 10)),
+					Bone(h, 52, 12)
+				)
+		)
+}
+
+const DelayMessage = UiSchema.TaggedEnum({Elapsed: {}})
+
+// Draws nothing for the first 300 ms it is on screen, so a quick load never flashes its placeholder.
+const DelayModel = Component.define({message: DelayMessage, model: Schema.Boolean, name: 'DesignDelay'}).make({
+	init: Function.constFalse,
+	parts: (_p, elapsed) => ({elapsed}),
+	subscriptions: $ => [
+		!$.model &&
+			Subscription.make('DesignDelay', Stream.fromEffect(Effect.as(Effect.sleep('300 millis'), DelayMessage.Elapsed())))
+	],
+	update: {Elapsed: $ => $.set(true)}
+})
+
+// Eight neutral rows shaped like real ones, after 300 ms of loading.
+function ListSkeleton<M>(h: Native.H<M>) {
+	return DelayModel(h, {
+		key: 'list-skeleton',
+		view: delay =>
+			h.view.children(
+				delay.elapsed &&
+					h.view.style({paddingVertical: 10}).children(
+						Card(
+							h,
+							Array.map(skeletonRows, (bar, index) => RowSkeleton(h, bar, index))
+						)
+					)
+			)
+	})
+}
+
+// A title bar, a line and a chart-sized block, after 300 ms of loading.
+export function DetailSkeleton<M>(h: Native.H<M>) {
+	return DelayModel(h, {
+		key: 'detail-skeleton',
+		view: delay =>
+			h.view
+				.style({gap: 10})
+				.children(
+					delay.elapsed && [
+						Bone(h, '40%', 26),
+						Bone(h, '26%', 13),
+						h.view.style({...styles.bone, borderRadius: 24, height: 200, marginTop: 10})
+					]
+				)
+	})
 }
 
 export function Layout<M, R>(
@@ -301,25 +371,26 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 			.children(
 				Boolean.match(detailLayout.pending, {
 					onFalse: () => paneChildren(options.detail),
-					onTrue: () => [Skeleton(h, '46%', 20), Skeleton(h, '72%', 14)]
+					onTrue: () => [DetailSkeleton(h)]
 				})
 			)
 	}
 
 	function list(parts: ListParts) {
-		const children = listChildren<PaneLeaf<Native.NoTextInput<M, R>>, Native.NoTextInput<M, R>>(options, parts, index =>
-			RowSkeleton(h, index)
+		const children = listChildren<PaneLeaf<Native.NoTextInput<M, R>>, Native.NoTextInput<M, R>>(options, parts, () =>
+			ListSkeleton(h)
 		)
 		return h.scroll
 			.style(listStyle(parts))
 			.contentContainerStyle({
 				...styles.rows,
+				flexGrow: 1,
 				paddingRight: Boolean.match(parts.wide, {
 					onFalse: Function.constant(SYSTEM_COLUMN_WIDTH),
-					onTrue: Function.constant(styles.rows.padding)
+					onTrue: Function.constant(styles.rows.paddingInline)
 				}),
 				paddingTop: Boolean.match(parts.wide, {
-					onFalse: Function.constant(styles.rows.padding),
+					onFalse: Function.constant(styles.rows.paddingBlock),
 					onTrue: Function.constant(32)
 				})
 			})
@@ -353,14 +424,6 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 					)
 			)
 	})
-}
-
-export function DetailText<M>(h: Native.H<M>, title: string, body: string, figure: string) {
-	return [
-		h.text.style(styles.heading).prop('accessibilityRole', 'header').children(title),
-		h.text.style(styles.body).children(body),
-		h.text.style({...styles.line, fontFamily: 'ui-monospace', fontVariant: FIGURES}).children(figure)
-	]
 }
 
 export function nativeControls(

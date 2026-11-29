@@ -7,6 +7,7 @@ import {BrowserHost, Html} from '@effect/ui/html'
 import {Array, Boolean, Effect, Function, Layer, Option, Predicate, String, pipe} from 'effect'
 
 import type {ButtonOptions, PaneLeaf} from '@deslop/components/model'
+import {hues} from '@deslop/components/styles'
 import {styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
@@ -161,7 +162,7 @@ function Skeleton<M>(h: Html.H<M>, count: number, keys: boolean) {
 }
 
 const drawing: GatewayUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
-	...webComponents<never>(),
+	...webComponents<never>({hue: hues.gateway}),
 	button: Control,
 	cover: (h, provider) => h.img.class('gateway-mark').attrs({alt: '', src: MARKS[provider]}),
 	entry: (h, id, row) => h.div.key(id).attr('role', 'listitem').children(row),

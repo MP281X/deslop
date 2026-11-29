@@ -5,6 +5,8 @@ import type {Reading} from '@deslop/components/chart'
 import type {DeployScreen} from '#app'
 import type {DeployUi} from '#view'
 
+import {summary} from '#metrics/screen.ts'
+
 export function historyChart<H, C, S>(
 	host: H,
 	screen: DeployScreen,
@@ -18,7 +20,9 @@ export function historyChart<H, C, S>(
 		now: screen.now,
 		readings,
 		restarts,
-		title: 'CPU · Past hour'
+		summary: summary(readings),
+		title: 'CPU · Past hour',
+		unit: '%'
 	})
 }
 

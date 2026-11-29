@@ -13,6 +13,7 @@ import {requireNativeModule} from 'expo'
 import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
 import {Toolbar, black, fold, native, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {hues} from '@deslop/components/styles'
 import {SignOut, SignOutSession} from '@deslop/runtime/client/shell'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -86,7 +87,7 @@ function image(src: string) {
 		.prop('pointerEvents', 'none')
 }
 
-const components = nativeComponents<never>()
+const components = nativeComponents<never>({hue: hues.opm})
 
 function skeleton(h: Native.H<never>, index: number) {
 	return h.view

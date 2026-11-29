@@ -1,7 +1,18 @@
 import {Component, UiSchema} from '@effect/ui'
 import type {Mount, View} from '@effect/ui'
 
-import {Array, Boolean, Function, Predicate, Schema} from 'effect'
+import {Array, Boolean, Function, Number, Predicate, Schema} from 'effect'
+
+const PLACEHOLDER_BARS = [
+	{line: 70, title: 52},
+	{line: 30, title: 34},
+	{line: 36, title: 46},
+	{line: 28, title: 40},
+	{line: 40, title: 56},
+	{line: 26, title: 38},
+	{line: 34, title: 44},
+	{line: 30, title: 50}
+]
 
 export const sidebarId = 'design-sidebar'
 
@@ -29,6 +40,15 @@ export const RowModel = Component.define({
 	}),
 	update: Function.constNull
 })
+
+export type SkeletonBar = typeof SkeletonBar.Type
+const SkeletonBar = Schema.Struct({line: Schema.Finite, opacity: Schema.Finite, title: Schema.Finite})
+
+// The loading list's rows: each bar's width in percent, fading from 1 to about .15 down the list.
+export const skeletonRows: readonly SkeletonBar[] = Array.map(PLACEHOLDER_BARS, (bars, index) => ({
+	...bars,
+	opacity: Number.max(0.15, 1 - index * 0.12)
+}))
 
 const LayoutMessage = UiSchema.TaggedEnum({Resized: {height: Schema.Finite, width: Schema.Finite}, ToggledList: {}})
 type LayoutMessage = typeof LayoutMessage.Type
@@ -298,8 +318,8 @@ export function listChildren<Leaf, Header>(
 		empty?: PaneContent<Leaf>
 	},
 	parts: ListParts,
-	skeleton: (index: number) => Leaf
+	skeleton: () => Leaf
 ) {
-	if (options.loading === true) return [options.header, Array.makeBy(3, skeleton)] as const
+	if (options.loading === true) return [options.header, [skeleton()]] as const
 	return [options.header, paneChildren(options.list?.(parts.activeId, parts.wide) ?? options.empty)] as const
 }

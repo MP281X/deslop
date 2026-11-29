@@ -1,4 +1,27 @@
+import {Array, DateTime, Option} from 'effect'
+
+import type {Reading} from '#src/shared/chart.ts'
 import type {RowData} from '#src/shared/model.ts'
+
+// A pixel-art face standing in for an app's mark.
+export const mark =
+	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAALklEQVR4nGNggIL8yQ/+I2MGZIAhgCwGYyArQhHDphtFIUkmoDsQwx14HY7LmwAi0ErbKrj57QAAAABJRU5ErkJggg=='
+
+// The gallery's own clock, so its charts never move.
+export const now = DateTime.makeUnsafe(1_764_000_000_000)
+
+function minutesBefore(minutes: number) {
+	return DateTime.makeUnsafe(DateTime.toEpochMillis(now) - minutes * 60_000)
+}
+
+// A busy hour: CPU in percent, once a minute.
+export const readings: readonly Reading[] = Array.makeBy(60, minute => ({
+	from: minutesBefore(60 - minute),
+	time: minutesBefore(59 - minute),
+	value: Option.some(0.3 + (0.9 * Math.abs(Math.sin(minute / 6)) * (1 + Math.sin(minute * 1.7))) / 2)
+}))
+
+export const restarts = [minutesBefore(22)]
 
 export const rows: readonly RowData[] = [
 	{

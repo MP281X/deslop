@@ -1,11 +1,18 @@
 import {Array, Boolean, Function, Option, pipe} from 'effect'
 
-import type {Choice, SheetOptions} from '@deslop/components/model'
+import type {Choice, PaneLeaf, SheetOptions} from '@deslop/components/model'
+import {styles} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
 import type {DeployUi, SheetCommon} from '#view'
 
 const EXPOSURE = 'deploy-exposure'
+const SHEET_BODY = {display: 'flex', flexDirection: 'column', gap: 8} as const
+
+// A sheet's heading above what it holds.
+export function sheetBody<H, C, S>(host: H, ui: DeployUi<H, C, S>, title: string, content: PaneLeaf<C>) {
+	return ui.view(host, {style: SHEET_BODY}, [ui.text(host, styles.heading, title), content])
+}
 
 // The ports of the app the admin can publish.
 export function portChoices(screen: DeployScreen, app: NonNullable<DeployScreen['detail']>) {
@@ -50,8 +57,9 @@ export function exposeSheetOptions<H, C, S>(
 			}),
 			press: screen.submit
 		}),
-		body: ui.section(
+		body: sheetBody(
 			host,
+			ui,
 			dialog.label,
 			ui.form(host, EXPOSURE, screen.submit, [
 				ui.caption(host, dialog.subtitle),

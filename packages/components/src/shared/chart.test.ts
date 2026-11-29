@@ -1,28 +1,88 @@
 import {assert, it} from '@effect/vitest'
 
-import {DateTime, Option} from 'effect'
+import {Array, DateTime, Option} from 'effect'
 
-import {axisPosition, historyTrace, tracePaths} from '#src/shared/chart.ts'
+import {PERCENT, axisPosition, gapSpans, historyChart, tracePaths} from '#src/shared/chart.ts'
 
 function time(minute: number) {
 	return DateTime.makeUnsafe(minute * 60_000)
 }
 const now = time(60)
 
+function reading(from: number, to: number, value: number) {
+	return {from: time(from), time: time(to), value: Option.some(value)}
+}
+
 it('aligns timestamps and restarts to the same trailing hour', () => {
 	assert.strictEqual(axisPosition(time(15), now), 25)
-	assert.deepStrictEqual(historyTrace([], [time(-1), time(15), time(60), time(61)], now).restarts, [25, 100])
+	assert.deepStrictEqual(
+		historyChart({now, plot: 136, readings: [], restarts: [time(-1), time(15), time(60), time(61)], unit: '%'})
+			.restarts,
+		[25, 100]
+	)
 })
 
 it('clips a point at the left of the hour and leaves unread intervals blank', () => {
-	const paths = tracePaths(
-		[
-			{from: time(-15), time: time(15), value: Option.some(20)},
-			{from: time(15), time: time(30), value: Option.none()},
-			{from: time(30), time: time(45), value: Option.some(0)},
-			{from: time(45), time: time(60), value: Option.some(50)}
-		],
-		now
+	const readings = [
+		reading(-15, 15, 20),
+		{from: time(15), time: time(30), value: Option.none()},
+		reading(30, 45, 0),
+		reading(45, 60, 50)
+	]
+	assert.strictEqual(tracePaths(readings, now, PERCENT).line, 'M0 80H25M50 100H75V50H100')
+})
+
+it('rounds a scale up to a step of four whose gridlines read plainly', () => {
+	assert.deepStrictEqual(
+		Array.map(
+			[1.4, 0.8, 88, 0],
+			peak => historyChart({now, plot: 136, readings: [reading(0, 60, peak)], restarts: [], unit: '%'}).max
+		),
+		[2, 0.8, 100, 1]
 	)
-	assert.strictEqual(paths.line, 'M0 80H25M50 100H75V50H100')
+})
+
+it('drives the path, the gridlines, the peak and the end from one scale', () => {
+	const chart = historyChart({
+		now,
+		plot: 136,
+		readings: [reading(0, 30, 1.4), reading(30, 60, 0.5)],
+		restarts: [],
+		unit: '%'
+	})
+	assert.strictEqual(chart.max, 2)
+	assert.deepStrictEqual(
+		Array.map(chart.levels, item => item.label),
+		['1.5%', '1%', '0.5%']
+	)
+	assert.deepStrictEqual(chart.peak, {left: 25, top: 30})
+	assert.deepStrictEqual(chart.end, {left: 100, top: 75, value: '0.5%'})
+	assert.strictEqual(chart.paths.line, 'M0 30H50V75H100')
+})
+
+it('hides a gridline label that would touch the end label', () => {
+	const chart = historyChart({
+		now,
+		plot: 136,
+		readings: [reading(0, 60, 1.4), reading(59, 60, 1)],
+		restarts: [],
+		unit: '%'
+	})
+	assert.deepStrictEqual(
+		Array.map(chart.levels, item => item.hidden),
+		[false, true, false]
+	)
+})
+
+it('finds the blank stretches between traced intervals', () => {
+	assert.deepStrictEqual(
+		gapSpans([
+			{left: 10, right: 20},
+			{left: 20, right: 40}
+		]),
+		[
+			{left: 0, right: 10},
+			{left: 40, right: 100}
+		]
+	)
 })
