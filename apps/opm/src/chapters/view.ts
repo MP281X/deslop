@@ -30,7 +30,6 @@ export function toolbarOf(screen: OpmScreen): readonly ToolbarAction[] {
 			screen.next && {id: 'next-page', label: 'Next page', symbol: 'chevron.left'},
 			screen.previous && {id: 'previous-page', label: 'Previous page', symbol: 'chevron.right'},
 			{id: 'series', label: 'Series', menu, symbol: 'books.vertical'},
-			screen.stale && {id: 'retry', label: 'Out of date. Retry', symbol: 'exclamationmark.circle'},
 			screen.signOut && {
 				disabled: screen.busy,
 				id: 'sign-out',

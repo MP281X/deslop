@@ -9,7 +9,6 @@ import {AsyncResult} from 'effect/reactivity'
 import {chooseToolbar} from '@deslop/components/model'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {
-	Refresh,
 	endSignOut,
 	goBack,
 	openItem,
@@ -150,7 +149,6 @@ function choose($: Step, id: string) {
 	if (id === 'sidebar') return $.evolve({listHidden: !$.model.listHidden}).viewTransition(['design-layout'])
 	if (id === 'next-page') return movePage($, 1)
 	if (id === 'previous-page') return movePage($, -1)
-	if (id === 'retry') return $.run(Command.asNoop(Refresh.make({authenticated: false})))
 	if (id === 'sign-out') return startSignOut($, outcome => Message.SignedOut(outcome))
 	return $.model
 }

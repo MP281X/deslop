@@ -128,7 +128,6 @@ function itineraryRows<H, C, S>(
 		return Array.map(items, item => flightRow(host, ui, screen, item, wide, activeId))
 	}
 	return [
-		...when(screen.stale, () => ui.notice(host, 'Couldn’t refresh flights', screen.reload)),
 		...present(Boolean.match(wide, {onFalse: () => list.hero, onTrue: Function.constUndefined}), hero =>
 			figure(host, ui, hero, {block: 12, inline: 6})
 		),
@@ -310,6 +309,10 @@ export function Workspace<H, C, S>(host: H, screen: TripsScreen, ui: TripsUi<H, 
 			name: 'Trips',
 			selection: screen.selection,
 			sheet: ui.booking(host, screen),
+			stale: Boolean.match(screen.stale, {
+				onFalse: Function.constUndefined,
+				onTrue: () => ({retry: screen.reload, text: 'Couldn’t refresh flights'})
+			}),
 			toolbar: screen.toolbar
 		} satisfies ListOptions<C>,
 		Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined})

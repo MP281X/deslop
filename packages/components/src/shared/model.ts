@@ -324,6 +324,9 @@ export function paneChildren<Leaf>(content?: PaneContent<Leaf>): readonly Leaf[]
 	return [content]
 }
 
+// A refresh that failed while the old data stays shown: the notice's text and the press that tries again.
+export type Stale = {text: string; retry: Press}
+
 export type ListOptions<Content> = LayoutOptions<Content> & {
 	defaultId?: string | Absent
 	detailToolbar?: readonly ToolbarAction[] | Absent
@@ -336,6 +339,8 @@ export type ListOptions<Content> = LayoutOptions<Content> & {
 	// On the iPhone, a bar floating over the foot of the list, such as a filter; the web ignores it.
 	listBar?: Content | Absent
 	empty?: Content | Absent
+	// Drawn at the top of the list, at the top of the detail while the list is off screen, and in place of the empty view.
+	stale?: Stale | Absent
 	// `wide` is whether the whole screen is wide; `roomy` is whether the list column itself is wide enough for a trend beside a row's figures.
 	list?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<PaneLeaf<Content>>) | Absent
 	detail?: PaneContent<PaneLeaf<Content>> | Absent
@@ -461,13 +466,13 @@ export function listChildren<Leaf, Header>(
 		loading?: boolean
 		list?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<Leaf>) | Absent
 		empty?: PaneContent<Leaf>
+		stale?: Stale | Absent
 	},
 	parts: ListParts,
-	skeleton: () => Leaf
+	draw: {skeleton: () => Leaf; notice: (stale: Stale) => Leaf}
 ) {
-	if (options.loading === true) return [options.header, [skeleton()]] as const
-	return [
-		options.header,
-		paneChildren(options.list?.(parts.activeId, parts.wide, parts.listRoomy) ?? options.empty)
-	] as const
+	if (options.loading === true) return [options.header, [draw.skeleton()]] as const
+	const rows = options.list?.(parts.activeId, parts.wide, parts.listRoomy)
+	if (options.stale === undefined) return [options.header, paneChildren(rows ?? options.empty)] as const
+	return [options.header, [draw.notice(options.stale)], paneChildren(rows)] as const
 }

@@ -26,6 +26,7 @@ import type {
 	PaneLeaf,
 	SheetOptions,
 	SkeletonBar,
+	Stale,
 	ToolbarAction,
 	ToolbarOptions
 } from '#src/shared/model.ts'
@@ -444,8 +445,12 @@ export function Layout<M, R>(
 export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoTextInput<M, R>>) {
 	const detailLayout = detailState(options)
 
-	// The detail's foot scrolls clear of the capsule while it shows.
-	function detail() {
+	function notice(stale: Stale) {
+		return nativeControls().Notice(h, stale.text, stale.retry)
+	}
+
+	// The detail's foot scrolls clear of the capsule while it shows; the list's notice moves to its top while the list is off screen.
+	function detail(listOff: boolean) {
 		return UpdateModel(h, {
 			key: 'update-detail',
 			view: update =>
@@ -462,6 +467,7 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 					// Beside the list, `automatic` insets only the list's scroll view, so the detail would sit under the bar.
 					.prop('contentInsetAdjustmentBehavior', 'always')
 					.children(
+						options.stale !== undefined && listOff && notice(options.stale),
 						Boolean.match(detailLayout.pending, {
 							onFalse: () => paneChildren(options.detail),
 							onTrue: () => [DetailSkeleton(h)]
@@ -476,9 +482,10 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 	)
 
 	function list(parts: ListParts) {
-		const children = listChildren<PaneLeaf<Native.NoTextInput<M, R>>, Native.NoTextInput<M, R>>(options, parts, () =>
-			ListSkeleton(h)
-		)
+		const children = listChildren<PaneLeaf<Native.NoTextInput<M, R>>, Native.NoTextInput<M, R>>(options, parts, {
+			notice,
+			skeleton: () => ListSkeleton(h)
+		})
 		const foot = Option.match(Option.fromUndefinedOr(bar), {
 			onNone: Function.constant(styles.rows.paddingBlock),
 			onSome: Function.constant(76)
@@ -525,7 +532,9 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 					.prop('nativeContainerBackgroundColor', black)
 					.children(
 						screen<M>('list').children(
-							listArea<M>().children(h.view.style(styles.panes).children(list(parts), parts.showSidebar && detail())),
+							listArea<M>().children(
+								h.view.style(styles.panes).children(list(parts), parts.showSidebar && detail(parts.listHidden))
+							),
 							chrome<M>(
 								parts,
 								false,
@@ -537,7 +546,7 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 							options.selection
 								.back(screen<M>('detail'), 'dismissed')
 								.children(
-									listArea<M>().children(detail()),
+									listArea<M>().children(detail(true)),
 									chrome<M>(parts, true, listToolbar(options.toolbar, options.detailToolbar, false, true, false))
 								),
 						options.sheet !== undefined && Sheet(h, options.sheet)

@@ -1,4 +1,4 @@
-import {Array, Boolean, Option, String} from 'effect'
+import {Array, Boolean, String} from 'effect'
 
 import type {Selection} from '@deslop/components/model'
 
@@ -90,9 +90,6 @@ export function listSections<H, C, S>(
 		)
 	)
 	return [
-		...Option.toArray(
-			Option.map(Option.fromUndefinedOr(screen.outOfDate), text => ui.notice(host, text, screen.retry))
-		),
 		ui.section(host, '', ui.view(host, {key: 'operations'}, operations)),
 		...Boolean.match(wide && Array.isReadonlyArrayNonEmpty(traces), {
 			onFalse: Array.empty,

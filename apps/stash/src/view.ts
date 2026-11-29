@@ -76,6 +76,7 @@ export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, 
 	if (gate !== undefined) return gate
 	const queueNote = pipe(
 		Option.fromUndefinedOr(screen.queueMessage),
+		Option.filter(() => !screen.stale),
 		Option.map(text => noticeOf(host, screen, ui, text, screen.queueRetryable)),
 		Option.getOrUndefined
 	)
@@ -124,6 +125,10 @@ export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, 
 			pending: screen.pending,
 			...ui.sheet(host, screen)
 		},
+		stale: Boolean.match(screen.stale, {
+			onFalse: Function.constUndefined,
+			onTrue: () => ({retry: screen.retry, text: 'Couldn’t refresh notes'})
+		}),
 		toolbar: {actions: screen.queueActions, choose: screen.choose}
 	})
 }

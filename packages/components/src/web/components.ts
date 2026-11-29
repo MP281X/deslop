@@ -4,10 +4,21 @@ import type {Html} from '@effect/ui/html'
 import {Array, Boolean, Function, Number, Option} from 'effect'
 
 import {History, Sparkline} from './chart.ts'
-import {Card, DetailSkeleton, Icon, Layout, ListDetail, status, styles, webStyle} from './design.ts'
+import {
+	Card,
+	ControlButton,
+	DetailSkeleton,
+	Icon,
+	Layout,
+	ListDetail,
+	Notice,
+	status,
+	styles,
+	webStyle
+} from './design.ts'
 import {Row} from './menu.ts'
 
-import {chipImageSize, chipPaint, withHue} from '#src/shared/components.ts'
+import {chipImageSize, chipPaint, keyed, withHue} from '#src/shared/components.ts'
 import type {
 	ChipOptions,
 	Components,
@@ -19,34 +30,19 @@ import type {
 	TextStyle,
 	ViewOptions
 } from '#src/shared/components.ts'
-import type {Absent, ButtonOptions, FactsOptions, Figure, PaneLeaf, Press} from '#src/shared/model.ts'
-
-function ControlButton<M>(h: Html.H<M>, disabled: boolean | Absent, destructive?: boolean) {
-	return h.button
-		.class('design-control design-button')
-		.attr('type', 'button')
-		.disabled(disabled === true)
-		.style({...webStyle(styles.control), ...(destructive === true && {color: status.error})})
-}
+import type {ButtonOptions, FactsOptions, Figure, PaneLeaf, Press} from '#src/shared/model.ts'
 
 function Button<M>(h: Html.H<M>, options: ButtonOptions) {
 	const control = ControlButton(h, options.disabled, options.destructive)
-	const button = Option.match(Option.fromUndefinedOr(options.form), {
-		onNone: () => options.press(control, 'click'),
-		onSome: form => control.attrs({form, type: 'submit'})
-	})
-		.attr('aria-label', options.description)
-		.children(options.label)
-	return Option.match(Option.fromUndefinedOr(options.key), {onNone: () => button, onSome: key => button.key(key)})
-}
 
-function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
-	return h.div.style({padding: '8px 12px'}).children(
-		h.p
-			.attr('role', 'status')
-			.style({...webStyle(styles.line), margin: '0'})
-			.children(text),
-		retry !== undefined && Button(h, {label: 'Retry', press: retry})
+	return keyed(
+		Option.match(Option.fromUndefinedOr(options.form), {
+			onNone: () => options.press(control, 'click'),
+			onSome: form => control.attrs({form, type: 'submit'})
+		})
+			.attr('aria-label', options.description)
+			.children(options.label),
+		options.key
 	)
 }
 

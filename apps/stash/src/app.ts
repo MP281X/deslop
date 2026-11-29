@@ -5,7 +5,7 @@ import {Array, Boolean, Function, Option, Predicate, Schema, Stream, String, pip
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
-import {isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {
 	endSignOut,
 	selection,
@@ -210,7 +210,9 @@ const Screen = Component.define({
 				open: showsDetail(model.route),
 				select: id => Message.Open({id})
 			}),
-			signOutProblem: signOutNotice(model, p.props.signIns)
+			signOutProblem: signOutNotice(model, p.props.signIns),
+			// The notes failed to refresh while the old ones stay shown.
+			stale: AsyncResult.isFailure(model.notes) && Option.isNone(blockingFailure(model.notes))
 		}
 	},
 	subscriptions: $ => {

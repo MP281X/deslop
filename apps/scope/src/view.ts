@@ -1,7 +1,7 @@
-import {Array, Option} from 'effect'
+import {Array, Boolean, Function, Option} from 'effect'
 
 import type {Components, LayoutStyle, TextStyle} from '@deslop/components/components'
-import type {Absent, PaneLeaf} from '@deslop/components/model'
+import type {Absent, PaneLeaf, Selection} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 
 import type {ScopeScreen} from '#app'
@@ -31,15 +31,22 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 		detailToolbar: screen.detailToolbar,
 		empty,
 		header: picker(host, screen, ui),
-		list: (activeId, wide) => {
-			if (Array.isReadonlyArrayEmpty(screen.operations)) return empty
-			return listSections(host, screen, ui, activeId, wide)
-		},
+		// A failed refresh takes the place of the empty view.
+		list: Boolean.match(Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined, {
+			onFalse: () => (activeId: Selection['id'], wide: boolean) => {
+				if (Array.isReadonlyArrayEmpty(screen.operations)) return empty
+				return listSections(host, screen, ui, activeId, wide)
+			},
+			onTrue: Function.constUndefined
+		}),
 		loading: screen.loading,
 		mark: scopeMark,
 		name: 'Scope',
 		selection: screen.selection,
 		sheet: pickerSheet(host, screen, ui),
+		stale: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(screen.outOfDate), text => ({retry: screen.retry, text}))
+		),
 		toolbar: screen.toolbar
 	})
 }

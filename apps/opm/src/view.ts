@@ -67,11 +67,12 @@ function libraryOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 		mark: ui.mark,
 		name: 'OPM',
 		selection: screen.selection,
+		stale: Boolean.match(screen.stale, {
+			onFalse: Function.constUndefined,
+			onTrue: () => ({retry: screen.retry, text: 'Couldn’t refresh chapters'})
+		}),
 		toolbar: {
-			actions: Array.filter(
-				toolbarOf(screen),
-				action => action.id === 'series' || action.id === 'retry' || action.id === 'sign-out'
-			),
+			actions: Array.filter(toolbarOf(screen), action => action.id === 'series' || action.id === 'sign-out'),
 			choose: screen.choose
 		}
 	} satisfies ListOptions<C>
