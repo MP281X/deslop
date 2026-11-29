@@ -13,6 +13,7 @@ import {ListDetail, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {Authenticate, SignOut} from '@deslop/runtime/client/shell'
+import {signInUrl} from '@deslop/runtime/shared/auth'
 import {leaveForSignIn} from '@deslop/runtime/web/client'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
@@ -173,7 +174,7 @@ const layerActions = Layer.mergeAll(
 		push: Option.none(),
 		ticket: readTicket
 	}),
-	Authenticate.toLayer(() => leaveForSignIn(url => location.assign(url))),
+	Authenticate.toLayer(() => leaveForSignIn(() => location.assign(signInUrl(location.href)))),
 	SignOut.toLayer(() =>
 		Effect.sync(() => {
 			const form = document.createElement('form')

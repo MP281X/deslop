@@ -12,6 +12,7 @@ import {styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {AuthError, signInUrl} from '@deslop/runtime/shared/auth'
+import {leaveForSignIn} from '@deslop/runtime/web/client'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {AuthApp} from '#app'
@@ -97,10 +98,7 @@ const App = AuthApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing
 const layerActions = Layer.provide(
 	Layer.mergeAll(
 		StartSignIn.toLayer(args =>
-			Effect.sync(() => {
-				location.assign(`/sign-in?${new URLSearchParams({next: args.next ?? location.origin})}`)
-				return false
-			})
+			leaveForSignIn(() => location.assign(`/sign-in?${new URLSearchParams({next: args.next ?? location.origin})}`))
 		),
 		RecoverSignIn.toLayer(() => Effect.sync(() => location.replace(signInUrl(location.href)))),
 		ReturnTo.toLayer(request =>
