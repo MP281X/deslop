@@ -34,8 +34,8 @@ const ChartModel = Component.define({message: ChartMessage, model: Schema.Finite
 	update: {Measured: ($, message) => $.set(message.width)}
 })
 
-// A folded Duo is the only screen under 600 wide. The card is 200 tall, 150 beside a list and 110 on the folded screen.
-function cardHeight(width: number) {
+// A folded Duo is the only screen under 600 wide. The plot is 200 tall, 150 beside a list and 110 on the folded screen.
+function plotHeight(width: number) {
 	const window = Dimensions.get('window')
 	if (Number.min(window.width, window.height) < 600) return 110
 	if (width < 400) return 150
@@ -128,8 +128,7 @@ function Fill<M>(h: Native.H<M>, hue: string, chart: ReturnType<typeof historyCh
 export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions) {
 	return ChartModel(h, {
 		view: chart => {
-			// The card's title line, time ticks and padding take 64.
-			const plot = cardHeight(chart.width) - 64
+			const plot = plotHeight(chart.width)
 			const plotted = historyChart({
 				now: options.now,
 				plot,

@@ -7,7 +7,7 @@ import {PERCENT, historyChart, ruler, tracePaths} from '#src/shared/chart.ts'
 import type {Reading} from '#src/shared/chart.ts'
 import type {HistoryOptions} from '#src/shared/components.ts'
 
-const PLOT = 136
+const PLOT = 200
 
 function svg<M>(h: Html.H<M>) {
 	return h
