@@ -17,11 +17,13 @@ export const marks = {
 }
 
 export function keyRow<H, C, S>(host: H, ui: GatewayUi<H, C, S>, row: KeyRow) {
-	return ui.entry(
-		host,
-		row.item.id,
-		ui.row(host, {active: false, cover: ui.cover(host, row.provider), item: row.item, trailing: ui.spend(host, row)})
-	)
+	return ui.row(host, {
+		active: false,
+		cover: ui.chip(host, {image: {pixel: false, source: ui.logos[row.provider]}}),
+		item: row.item,
+		mono: true,
+		trailing: ui.spend(host, row)
+	})
 }
 
 // The sheet that saves a key: the web submits its form from the sheet's own actions, the iPhone presses them inside it.

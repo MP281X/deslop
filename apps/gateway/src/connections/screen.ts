@@ -1,4 +1,5 @@
 import {Array, Boolean, Function, HashMap, Number, Option, Order, Schema, pipe} from 'effect'
+import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -8,6 +9,8 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ConnectionItem, McpUsageWindow, ServerId, failureMessage} from './contract.ts'
 import type {McpUsageReport} from './contract.ts'
+
+import {seriesOf} from '#usage/screen.ts'
 
 const ServersRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Array(ConnectionItem)})
 const McpUsageRead = AsyncResult.Schema({error: Schema.Unknown, success: McpUsageWindow})
@@ -39,6 +42,22 @@ function urgency(server: ConnectionItem) {
 function callsLabel(calls: number) {
 	const unit = Boolean.match(calls === 1, {onFalse: Function.constant('calls'), onTrue: Function.constant('call')})
 	return `${countOf(calls)} ${unit}`
+}
+
+// Every server's calls summed into the slots the keys' spend uses.
+export function callsSeries(window: McpUsageWindow) {
+	const calls = pipe(
+		window.report,
+		Array.flatMap(entry => entry.series),
+		Array.reduce(HashMap.empty<DateTime.Utc, number>(), (sums, bucket) =>
+			HashMap.set(
+				sums,
+				bucket.at,
+				bucket.calls + pipe(sums, HashMap.get(bucket.at), Option.getOrElse(Function.constant(0)))
+			)
+		)
+	)
+	return seriesOf(window.range, at => pipe(calls, HashMap.get(at), Option.getOrElse(Function.constant(0))))
 }
 
 export type ServerRow = {readonly item: RowData; readonly id: ServerId; readonly action?: string}
