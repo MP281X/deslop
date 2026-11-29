@@ -285,7 +285,7 @@ const Screen = Component.define({
 				onTrue: () => Array.empty<AsyncResult.AsyncResult<unknown, unknown>>()
 			}),
 			reload: p.part((el, event: string) => el.on(event, Message.Reread())),
-			routeMissing: notFound,
+			routeMissing: notFound || (missing && !stale),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: selectedId(),

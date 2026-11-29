@@ -16,6 +16,10 @@ export class TelemetryError extends Schema.TaggedError<TelemetryError>()('Teleme
 	message: Schema.String
 }) {}
 
+// What a read of a trace the store keeps nothing of says.
+export const MISSING =
+	'No kept telemetry has this trace id: check the id, check ingestion with check_ingestion, or reproduce it if it is older than thirty days.'
+
 export type TraceId = typeof TraceId.Type
 export const TraceId = pipe(
 	Schema.String,

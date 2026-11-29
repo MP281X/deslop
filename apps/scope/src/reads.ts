@@ -1,16 +1,15 @@
 import {Route} from '@effect/ui'
 
-import {Context, Effect, Function, Layer, Option, Schema, Stream} from 'effect'
+import {Array, Cause, Context, Effect, Function, Layer, Option, Schema, Stream} from 'effect'
 
-import {Atom, AtomRpc} from 'effect/reactivity'
-import type {AsyncResult} from 'effect/reactivity'
+import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
 
 import {blockingFailure, isDeniedCause, liveAtom, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AppName, Runtime, SpanId, TelemetryRpcs, TraceId} from '#telemetry/contract.ts'
+import {AppName, MISSING, Runtime, SpanId, TelemetryError, TelemetryRpcs, TraceId} from '#telemetry/contract.ts'
 
 const fields = {
 	operation: Schema.OptionFromOptionalKey(Schema.String),
@@ -81,4 +80,16 @@ export function failureOf(result: AsyncResult.AsyncResult<unknown, unknown>) {
 		if (isDeniedCause(cause)) return Failure.make('denied')
 		return Failure.make('failed')
 	})
+}
+
+// Whether a trace read failed because the server keeps nothing of that trace.
+export function traceMissing(result: AsyncResult.AsyncResult<unknown, unknown>) {
+	return (
+		AsyncResult.isFailure(result) &&
+		Array.some(
+			result.cause.reasons,
+			reason =>
+				Cause.isFailReason(reason) && Schema.is(TelemetryError)(reason.error) && reason.error.message === MISSING
+		)
+	)
 }

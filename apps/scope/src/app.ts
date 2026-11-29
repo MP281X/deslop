@@ -11,7 +11,7 @@ import {OpenUrl, Refresh, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {ScopeRoute, failureOf, levelOf, rangeOf, readScope} from '#reads'
+import {ScopeRoute, failureOf, levelOf, rangeOf, readScope, traceMissing} from '#reads'
 import type {Search} from '#reads'
 
 import {
@@ -217,7 +217,7 @@ function screenFor(iphone: boolean) {
 				onTrue: () => [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarAction]
 			})
 			const failure = failureOf(model.overview)
-			const routeMissing = ScopeRoute.isAnyOf(['NotFound'])(model.route)
+			const notFound = ScopeRoute.isAnyOf(['NotFound'])(model.route)
 			const placeActionsInDetail = opened && Option.isNone(failure)
 			return {
 				activeTrace: Option.getOrUndefined(trace),
@@ -251,7 +251,7 @@ function screenFor(iphone: boolean) {
 				pickApp: p.part((el, event: string, id: string) => el.on(event, () => Message.Action({id}))),
 				picking: model.picking,
 				range: rangeOf(model.route.search),
-				reads: Boolean.match(routeMissing, {onFalse: () => [model.overview, read], onTrue: () => []}),
+				reads: Boolean.match(notFound, {onFalse: () => [model.overview, read], onTrue: () => []}),
 				resize: p.part((el, event: string) =>
 					el.on(event, payload => {
 						if (
@@ -264,7 +264,7 @@ function screenFor(iphone: boolean) {
 						return undefined
 					})
 				),
-				routeMissing,
+				routeMissing: notFound || traceMissing(read),
 				selectSpan: p.part((el, event: string, id: SpanId) => el.on(event, Message.Span({id}))),
 				selection: {
 					back: p.part((el, event: string) =>

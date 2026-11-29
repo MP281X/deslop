@@ -268,16 +268,7 @@ export function Workspace<H, C, S>(host: H, screen: TripsScreen, ui: TripsUi<H, 
 	function detail() {
 		if (screen.loading) return undefined
 		if (screen.board !== undefined) return board(host, ui, screen, screen.board)
-		if (screen.missing) {
-			return ui.message(
-				host,
-				Boolean.match(screen.stale, {
-					onFalse: Function.constant('Flight not found'),
-					onTrue: Function.constant('Flight not loaded')
-				}),
-				[]
-			)
-		}
+		if (screen.missing) return ui.message(host, 'Flight not loaded', [])
 		return undefined
 	}
 	// With nothing saved the whole screen is one tap to paste a booking.

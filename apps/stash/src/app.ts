@@ -163,9 +163,10 @@ const Screen = Component.define({
 			tag: undefined
 		}).run(Command.map(ReadDraft.make({}), text => Message.Restored({text}))),
 	parts: (p, model) => {
-		const routeMissing = StashRoute.isAnyOf(['NotFound'])(model.route)
+		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
+		const notes = notesScreen(model, p.props.now)
 		return {
-			...notesScreen(model, p.props.now),
+			...notes,
 			choose: p.part(chooseToolbar<Message>(Message.Choose)),
 			dismiss: p.part((el, event: string) =>
 				el.on(
@@ -199,8 +200,8 @@ const Screen = Component.define({
 			),
 			paste: p.part((el, event: string) => el.on(event, Message.Choose({id: 'paste'}))),
 			// A blocking refusal or outage on the account, or a refusal of the notes, is what the shell judges; a route that is not one comes first.
-			reads: Boolean.match(routeMissing, {onFalse: () => gatedReads(model), onTrue: () => []}),
-			routeMissing,
+			reads: Boolean.match(notFound, {onFalse: () => gatedReads(model), onTrue: () => []}),
+			routeMissing: notFound || notes.detailMissing,
 			save: p.part((el, event: string) =>
 				el.on(event, Message.Run({action: Action.cases.Capture.make({text: model.draft})}))
 			),

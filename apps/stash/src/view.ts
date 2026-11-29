@@ -66,7 +66,6 @@ function relatedOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>, 
 function detailOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 	if (screen.detailLoading) return ui.loadingNote(host)
 	if (screen.detailFailed) return noticeOf(host, screen, ui, 'Couldn’t load the note', true)
-	if (screen.detailMissing) return noticeOf(host, screen, ui, 'Note not found', false)
 	if (screen.detail === undefined) return undefined
 	return ui.reader(host, screen, screen.detail, relatedOf(host, screen, ui, screen.detail))
 }
