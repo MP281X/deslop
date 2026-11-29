@@ -473,7 +473,7 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 			onNone: Function.constant(styles.rows.paddingBlock),
 			onSome: Function.constant(76)
 		})
-		// The rows keep clear of the bar and, while it shows, of the capsule over them.
+		// The rows keep clear of the bar and of the capsule while it shows over them, not when it floats over the detail beside them.
 		return UpdateModel(h, {
 			key: 'update-list',
 			view: update =>
@@ -483,7 +483,7 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 						.contentContainerStyle({
 							...styles.rows,
 							flexGrow: 1,
-							paddingBottom: Boolean.match(update.ready, {
+							paddingBottom: Boolean.match(update.ready && !parts.showSidebar, {
 								onFalse: Function.constant(foot),
 								onTrue: Function.constant(foot + CAPSULE_CLEARANCE)
 							})
