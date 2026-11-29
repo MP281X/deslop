@@ -14,7 +14,7 @@ import {Layout, ListDetail, Toolbar, WatchLayout, ink, styles, webStyle} from '@
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {SignOut} from '@deslop/runtime/client/shell'
-import {AuthError, signInUrl} from '@deslop/runtime/shared/auth'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {OpmApp, imaged, resized} from '#app'
@@ -100,8 +100,6 @@ const PageShape = Mount.makeStream('Opm/PageShape', {args: {}}, (node: unknown) 
 )
 
 const mark = new URL('./icon.svg', import.meta.url).href
-
-const control = {...webStyle(styles.control), border: '0', color: ink, textDecoration: 'none'}
 
 function Page<M>(h: Html.H<M>, screen: OpmScreen, page: OpmScreen['pages'][number]) {
 	if (page.failed) {
@@ -195,18 +193,10 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 		h.div.onMount(ListPosition({active: options.active, id: options.id})).children(content),
 	cover: (h, _screen, row) => Cover(h, row),
 	grid: (h, _screen, tiles) => h.div.class('opm-grid').children(tiles),
-	leave: (h, label) => h.a.class('design-control').style(control).attr('href', '/').children(label),
 	mark,
-	native: false,
-	problem: (h, text, actions) => h.div.class('opm-gate').children(h.p.attr('role', 'status').children(text), actions),
 	reader: Reader,
-	retry: (h, label, press) =>
-		press(h.button, 'click').class('design-control').attr('type', 'button').style(control).children(label),
-	signIn: (h, label) =>
-		h.a.class('design-control').style(control).attr('href', signInUrl(location.href)).children(label),
 	stage: (h, screen, parts) => {
 		function content() {
-			if (parts.problem !== undefined) return Layout(h, {content: parts.problem})
 			if (screen.reader === undefined) return ListDetail(h, parts.library)
 			return Layout(h, {
 				content: h.div.class('opm-reading').children(

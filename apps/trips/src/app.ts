@@ -198,10 +198,6 @@ const Screen = Component.define({
 				() => loaded && Option.exists(AsyncResult.value(model.account), user => user.signOut)
 			),
 			Option.liftPredicate(
-				toolbarButton({id: 'retry', label: 'Out of date. Retry', symbol: 'exclamationmark.circle'}, Message.Reread()),
-				() => stale
-			),
-			Option.liftPredicate(
 				toolbarButton(
 					{disabled: pending, id: 'paste', label: 'Paste booking', symbol: 'document.on.clipboard'},
 					Message.PasteVisibility({open: true})

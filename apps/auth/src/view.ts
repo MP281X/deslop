@@ -20,7 +20,7 @@ export type AuthUi<H, C, S> = Components<H, C, S> & {
 	line: (host: H, text: string, role: LineRole) => PaneLeaf<C>
 	// The web's list header shows the app's pixel-art mark; the iPhone has none.
 	mark: string | Absent
-	signIn: (host: H, options: {disabled: boolean; label: string; press: Press}) => PaneLeaf<C>
+	signIn: (host: H, options: {label: string; press: Press}) => PaneLeaf<C>
 }
 
 export function Workspace<H, C, S>(host: H, screen: AuthScreen, ui: AuthUi<H, C, S>) {

@@ -8,8 +8,8 @@ import type {OpmUi} from '#view'
 
 import type {ChapterRow} from './screen.ts'
 
-// The toolbar: the reader's page turns and list, the series menu, and what the iPhone draws beside it.
-export function toolbarOf(screen: OpmScreen, native: boolean): readonly ToolbarAction[] {
+// The toolbar: the reader's page turns and list, the series menu, and the way out.
+export function toolbarOf(screen: OpmScreen): readonly ToolbarAction[] {
 	const menu = Array.map(screen.seriesChoices, choice => ({
 		checked: choice.checked,
 		id: choice.series,
@@ -29,23 +29,14 @@ export function toolbarOf(screen: OpmScreen, native: boolean): readonly ToolbarA
 				},
 			screen.next && {id: 'next-page', label: 'Next page', symbol: 'chevron.left'},
 			screen.previous && {id: 'previous-page', label: 'Previous page', symbol: 'chevron.right'},
-			{
-				id: 'series',
-				label: 'Series',
-				menu: Boolean.match(!native && screen.signOut, {
-					onFalse: () => menu,
-					onTrue: () => [...menu, {disabled: screen.busy, id: 'sign-out', label: 'Sign out'}]
-				}),
-				symbol: 'books.vertical'
-			},
+			{id: 'series', label: 'Series', menu, symbol: 'books.vertical'},
 			screen.stale && {id: 'retry', label: 'Out of date. Retry', symbol: 'exclamationmark.circle'},
-			native &&
-				screen.signOut && {
-					disabled: screen.busy,
-					id: 'sign-out',
-					label: 'Sign out',
-					symbol: 'rectangle.portrait.and.arrow.right'
-				}
+			screen.signOut && {
+				disabled: screen.busy,
+				id: 'sign-out',
+				label: 'Sign out',
+				symbol: 'rectangle.portrait.and.arrow.right'
+			}
 		] satisfies readonly (ToolbarAction | boolean)[],
 		action => action !== false
 	)

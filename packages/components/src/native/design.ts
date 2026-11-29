@@ -312,7 +312,8 @@ export function nativeControls(
 		h: Native.H<M>,
 		element: Native.ViewElement<M, never, Native.ViewEvents, 'view'>,
 		label: string,
-		disabled = false
+		disabled = false,
+		destructive = false
 	) {
 		const button = Pressable(h, {element, props: {disabled, pressedStyle: PRESSED_STYLE}})
 			.style({
@@ -321,7 +322,16 @@ export function nativeControls(
 			})
 			.prop('accessibilityState', {disabled})
 			.prop('accessible', true)
-			.children(h.text.style(styles.body).children(label))
+			.children(
+				h.text
+					.style(
+						Boolean.match(destructive, {
+							onFalse: Function.constant(styles.body),
+							onTrue: () => ({...styles.body, color: status.error})
+						})
+					)
+					.children(label)
+			)
 		if (options.useRole === true) return button.prop('role', 'button')
 		return button.prop('accessibilityRole', 'button')
 	}
@@ -516,7 +526,11 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 					.children(
 						screen<M>('list').children(
 							listArea<M>().children(h.view.style(styles.panes).children(list(parts), parts.showSidebar && detail())),
-							chrome<M>(parts, false, listToolbar(options.toolbar, options.detailToolbar, parts.showSidebar, false))
+							chrome<M>(
+								parts,
+								false,
+								listToolbar(options.toolbar, options.detailToolbar, parts.showSidebar, false, parts.listHidden)
+							)
 						),
 						!parts.wide &&
 							detailLayout.opened &&
@@ -524,7 +538,7 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 								.back(screen<M>('detail'), 'dismissed')
 								.children(
 									listArea<M>().children(detail()),
-									chrome<M>(parts, true, listToolbar(options.toolbar, options.detailToolbar, false, true))
+									chrome<M>(parts, true, listToolbar(options.toolbar, options.detailToolbar, false, true, false))
 								),
 						options.sheet !== undefined && Sheet(h, options.sheet)
 					),

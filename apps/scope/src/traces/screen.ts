@@ -304,7 +304,7 @@ export function traceRow(trace: OperationTrace, now: DateTime.Utc) {
 	} satisfies RowData
 }
 
-// The traces menu of the detail's bar: each kept trace of the operation, with how long ago it ran and where it failed.
+// The traces menu of the detail's bar: each kept trace of the operation, with its age and where it failed.
 export function traceMenu(traces: readonly OperationTrace[], active: Option.Option<string>, now: DateTime.Utc) {
 	if (!Array.isReadonlyArrayNonEmpty(traces)) return []
 	return [
@@ -319,6 +319,7 @@ export function traceMenu(traces: readonly OperationTrace[], active: Option.Opti
 					{onNone: Function.constant(''), onSome: failure => ` · Failed in ${failure.span}`}
 				)}`
 			})),
+			repeatsList: true,
 			symbol: 'chevron.down'
 		} satisfies ToolbarAction
 	]
@@ -354,13 +355,7 @@ export function detailOf(options: {
 	)
 	const focus = focusOf(trace, options.pickedSpan)
 	const label = Option.match(active.summary, {onNone: () => String.slice(0, 8)(active.id), onSome: traceLabel})
-	const age = Option.match(started, {
-		onNone: Function.constant(''),
-		onSome: start => {
-			const since = ageOf(start, options.now)
-			return Boolean.match(since === 'now', {onFalse: () => `${since} ago`, onTrue: Function.constant(since)})
-		}
-	})
+	const age = Option.match(started, {onNone: Function.constant(''), onSome: start => ageOf(start, options.now)})
 	return {
 		chart: waterfall(
 			trace,

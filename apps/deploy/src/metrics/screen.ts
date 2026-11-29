@@ -111,7 +111,7 @@ export function summary(readings: readonly Reading[]) {
 	return `peak ${percentOf(Array.reduce(values, 0, Number.max))} · mean ${percentOf(Number.sumAll(values) / values.length)}`
 }
 
-// What the history pane says about itself: a failed or stale read, a source's problem, or an empty hour; nothing when all is well.
+// What the history pane says about itself: a failed or stale read, or a source's problem; nothing when all is well.
 export function historyStatus(
 	model: {readonly appHistory: AppRead; readonly metrics: MetricsRead},
 	snapshot: Snapshot
@@ -127,8 +127,5 @@ export function historyStatus(
 		...Option.toArray(history?.error ?? Option.none())
 	]
 	if (Array.isArrayNonEmpty(problems)) return {retry: false, text: Array.join(problems, ' · ')}
-	if (history !== undefined && Array.isReadonlyArrayEmpty(history.samples)) {
-		return {retry: false, text: 'No history in the last hour'}
-	}
 	return undefined
 }

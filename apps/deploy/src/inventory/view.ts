@@ -258,13 +258,32 @@ export function appRows<H, C, S>(
 // The sheet that shows an app's logs or why an action failed.
 export function actionSheet<H, C, S>(
 	host: H,
+	screen: DeployScreen,
 	ui: DeployUi<H, C, S>,
 	dialog: Exclude<NonNullable<DeployScreen['dialog']>, {readonly _tag: 'Expose'}>,
 	common: SheetCommon<C>
 ) {
 	return {
 		...common,
-		actions: ui.view(host, {}, []),
+		actions: pipe(
+			dialog,
+			Predicate.isTagged('Stop'),
+			Boolean.match({
+				onFalse: () => ui.view(host, {}, []),
+				onTrue: () => [
+					ui.button(host, {disabled: dialog.pending, label: 'Cancel', press: screen.dismiss}),
+					ui.button(host, {
+						destructive: true,
+						disabled: dialog.pending,
+						label: Boolean.match(dialog.pending, {
+							onFalse: Function.constant('Stop'),
+							onTrue: Function.constant('Stopping…')
+						}),
+						press: screen.confirm
+					})
+				]
+			})
+		),
 		body: sheetBody(
 			host,
 			ui,

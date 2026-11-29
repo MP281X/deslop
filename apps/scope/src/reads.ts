@@ -24,7 +24,7 @@ const fields = {
 
 export const ScopeRoute = Route.union({
 	Home: Route.make('/', {search: fields}),
-	Other: Route.make('/*', {search: fields})
+	NotFound: Route.make('/*', {search: fields})
 })
 
 export type ScopeRoute = typeof ScopeRoute.Type

@@ -1,6 +1,6 @@
 import {Array, Boolean, Option, pipe} from 'effect'
 
-import type {Selection, ToolbarOptions} from '@deslop/components/model'
+import type {Selection, SheetOptions, ToolbarOptions} from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
 import {styles} from '@deslop/components/styles'
 
@@ -127,10 +127,28 @@ export function detailView<H, C, S>(
 	]
 }
 
+// The sheet that asks before a waiting person is denied.
+function denySheet<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthUi<H, C, S>) {
+	if (screen.deny?.prompt === undefined) return undefined
+	return {
+		actions: [
+			ui.button(host, {label: 'Cancel', press: screen.deny.cancel}),
+			ui.button(host, {destructive: true, label: 'Deny', press: screen.deny.confirm})
+		],
+		body: ui.view(host, {style: {display: 'flex', flexDirection: 'column', gap: 8}}, [
+			ui.text(host, styles.heading, screen.deny.prompt.label),
+			ui.paragraph(host, 'Their request for access is declined.')
+		]),
+		dismiss: screen.deny.cancel,
+		height: ui.regularSheetHeight,
+		label: screen.deny.prompt.label,
+		open: true
+	} satisfies SheetOptions<C>
+}
+
 // The people beside the person: an admin's whole screen.
 export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthUi<H, C, S>) {
 	return workspace(host, ui, screen, {
-		backLabel: 'Back to Auth',
 		detail: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(screen.detail), detail => detailView(host, ui, detail, screen.reload))
 		),
@@ -150,6 +168,7 @@ export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthU
 		],
 		mark: ui.mark,
 		name: 'Auth',
+		sheet: denySheet(host, screen, ui),
 		toolbar: screen.toolbar
 	})
 }

@@ -360,7 +360,7 @@ export type OpmScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
 export const OpmApp = shellApp({
 	every: '1 minute',
-	missing: 'Back to chapters',
+	missing: 'Page not found',
 	name: 'OPM',
 	props: Schema.Struct({route: OpmRoute}),
 	screen: Screen

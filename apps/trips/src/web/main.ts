@@ -103,17 +103,6 @@ const clipboard = Stream.callback<unknown>(queue => {
 
 const drawing: TripsUi<H, Content, View.Content<never>> = {
 	...components,
-	banner: (h, banner) =>
-		h.div
-			.class('trips-notice')
-			.children(
-				h.p.attr('role', 'status').children(banner.message),
-				Boolean.match(banner.back, {
-					onFalse: () =>
-						banner.action(control(h), 'click').attr('disabled', present(banner.pending)).children(banner.label),
-					onTrue: () => h.a.attr('href', '/').children(banner.label)
-				})
-			),
 	booking: (h, screen) => {
 		const choose = screen.file(h.input, 'change', value => {
 			if (!Predicate.hasProperty(value, 'files') || !Array.isArray(value.files)) return undefined

@@ -48,7 +48,7 @@ const Message = UiSchema.TaggedEnum({
 	Settled: {action: Action, problem: Schema.UndefinedOr(Schema.String)},
 	SignIn: {},
 	SignedIn: {signedIn: Schema.Boolean},
-	SignedOut: {},
+	SignedOut: {confirmed: Schema.Boolean},
 	Wake: {}
 })
 
@@ -56,13 +56,16 @@ type Message = typeof Message.Type
 
 type Step = Component.Step<NotesModel, Message, never>
 
-// Ends the shared session unless an action is under way; the page or the iPhone reads the account again once it has.
+// Ends the shared session unless an action is under way; the page or the iPhone reads the account again once it has, and says when Auth did not confirm it.
 function signOut($: Step) {
 	if ($.model.pending) return $.model
 	return $.evolve({pending: true, problem: undefined}).run(
 		pipe(
 			SignOut.make({}),
-			Command.match({onFailure: error => Message.Failed({text: error.message}), onSuccess: () => Message.SignedOut()})
+			Command.match({
+				onFailure: error => Message.Failed({text: error.message}),
+				onSuccess: confirmed => Message.SignedOut({confirmed})
+			})
 		)
 	)
 }
@@ -361,7 +364,14 @@ const Screen = Component.define({
 				Command.map(Wake.make({refresh: false}), text => Message.Problem({text}))
 			)
 		},
-		SignedOut: $ => $.evolve({pending: false}).run(Command.asNoop(Refresh.make({authenticated: true}))),
+		SignedOut: ($, input) =>
+			$.evolve({
+				pending: false,
+				problem: Boolean.match(input.confirmed, {
+					onFalse: Function.constant('Auth did not confirm ending the shared session.'),
+					onTrue: Function.constUndefined
+				})
+			}).run(Command.asNoop(Refresh.make({authenticated: true}))),
 		Wake: $ => $.run(Command.map(Wake.make({refresh: true}), text => Message.Problem({text})))
 	}
 })
@@ -371,7 +381,7 @@ export type Reader = NonNullable<StashScreen['detail']>
 
 export const StashApp = shellApp({
 	every: '1 minute',
-	missing: 'Back to Stash',
+	missing: 'Page not found',
 	name: 'Stash',
 	props: Schema.Struct({route: StashRoute}),
 	screen: Screen

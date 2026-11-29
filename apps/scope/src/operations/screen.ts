@@ -259,26 +259,14 @@ export function appChoices(knownSources: readonly AppName[], source: Option.Opti
 	return Array.map(knownSources, name => ({active: Option.contains(source, name), id: `app:${name}`, name}))
 }
 
-// The bar's range menu, and the retry a stale read offers.
-export function controls(options: {range: TimeFrame; stale: boolean}) {
-	const actions: ToolbarAction[] = [
+// The bar's range menu.
+export function controls(range: TimeFrame) {
+	return [
 		{
 			id: 'ranges',
-			label: `Range: ${options.range}`,
-			menu: Array.map(TimeFrame.literals, frame => ({
-				checked: options.range === frame,
-				id: `range:${frame}`,
-				label: frame
-			})),
+			label: `Range: ${range}`,
+			menu: Array.map(TimeFrame.literals, frame => ({checked: range === frame, id: `range:${frame}`, label: frame})),
 			symbol: 'clock'
 		}
-	]
-	if (options.stale) {
-		return Array.append(actions, {
-			id: 'retry',
-			label: 'Out of date · Retry',
-			symbol: 'exclamationmark.circle'
-		} satisfies ToolbarAction)
-	}
-	return actions
+	] satisfies readonly ToolbarAction[]
 }

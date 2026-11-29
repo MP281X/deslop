@@ -13,8 +13,7 @@ import {NativeImage, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {symbols} from '@deslop/components/native/symbols.gen'
 import {card, hues, muted} from '@deslop/components/styles'
-import {SignOut, SignOutSession} from '@deslop/runtime/client/shell'
-import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
+import {layerIPhoneShell, layerSignOut} from '@deslop/runtime/iphone/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
@@ -146,13 +145,6 @@ const drawing: GatewayUi<Native.H<never>, ReturnType<typeof components.view>, Vi
 	logos: marks,
 	mark: undefined,
 	pasteField: PasteField,
-	signIn: (h, options) =>
-		h.view
-			.style({alignItems: 'flex-start', gap: 8, padding: 12})
-			.children(
-				h.text.style(styles.line).children(options.text),
-				components.button(h, {disabled: options.running, label: 'Sign in', press: options.press})
-			),
 	spend: (h, row) =>
 		h.view
 			.style({alignItems: 'center', flexDirection: 'row', gap: 8})
@@ -185,7 +177,7 @@ const layerActions = Layer.mergeAll(
 			try: () => Clipboard.setString(`${origins.appOrigin}/mcp`)
 		})
 	),
-	SignOut.toLayer(Effect.map(SignOutSession, signOut => () => signOut({failure: 'Could not clear the session'})))
+	layerSignOut
 )
 
 NativeApp.register(

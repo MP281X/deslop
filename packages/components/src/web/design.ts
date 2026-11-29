@@ -478,7 +478,11 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 									Array.map(toolbar.actions, action => actionView(h, toolbar, action, 'list-detail', true)),
 								toolbar !== undefined &&
 									!detailLayout.pending &&
-									Array.map(options.detailToolbar ?? [], action => actionView(h, toolbar, action, 'detail', true))
+									pipe(
+										options.detailToolbar ?? [],
+										Array.filter(action => !(parts.showSidebar && !parts.listHidden && action.repeatsList === true)),
+										Array.map(action => actionView(h, toolbar, action, 'detail', true))
+									)
 							),
 						rest
 					)

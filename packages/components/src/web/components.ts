@@ -21,16 +21,16 @@ import type {
 } from '#src/shared/components.ts'
 import type {Absent, ButtonOptions, FactsOptions, Figure, PaneLeaf, Press} from '#src/shared/model.ts'
 
-function ControlButton<M>(h: Html.H<M>, disabled: boolean | Absent) {
+function ControlButton<M>(h: Html.H<M>, disabled: boolean | Absent, destructive?: boolean) {
 	return h.button
 		.class('design-control design-button')
 		.attr('type', 'button')
 		.disabled(disabled === true)
-		.style(webStyle(styles.control))
+		.style({...webStyle(styles.control), ...(destructive === true && {color: status.error})})
 }
 
 function Button<M>(h: Html.H<M>, options: ButtonOptions) {
-	const control = ControlButton(h, options.disabled)
+	const control = ControlButton(h, options.disabled, options.destructive)
 	const button = Option.match(Option.fromUndefinedOr(options.form), {
 		onNone: () => options.press(control, 'click'),
 		onSome: form => control.attrs({form, type: 'submit'})
@@ -51,7 +51,9 @@ function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
 }
 
 function Message<M>(h: Html.H<M>, text: string, actions: readonly View.Input<M>[]) {
-	return h.div.style({padding: '20px'}).children(h.p.attr('role', 'status').children(text), ...actions)
+	return h.div
+		.style({alignItems: 'flex-start', display: 'flex', flexDirection: 'column', gap: '8px', padding: '20px'})
+		.children(h.p.attr('role', 'status').style({margin: '0'}).children(text), ...actions)
 }
 
 function Headline<M>(h: Html.H<M>, options: HeadlineOptions<View.Input<M>>) {

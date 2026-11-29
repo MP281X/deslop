@@ -1,7 +1,8 @@
-import {Array, Boolean, Function, Option, Predicate, pipe} from 'effect'
+import {Array, Option, Predicate, pipe} from 'effect'
 
 import type {Components} from '@deslop/components/components'
 import type {Absent, PaneLeaf, Press, SheetOptions} from '@deslop/components/model'
+import {shellProblem} from '@deslop/components/shell'
 
 import type {GatewayScreen} from '#app'
 
@@ -23,14 +24,13 @@ export function inputValue(payload: unknown) {
 	return undefined
 }
 
-// The pieces the hosts draw differently: the providers' logos, the spend beside a key, the paste field and the key sheet, and the sign-in the iPhone draws itself while the web leaves for it.
+// The pieces the hosts draw differently: the providers' logos, the spend beside a key, the paste field and the key sheet.
 export type GatewayUi<H, C, S> = Components<H, C, S> & {
 	keySheet: (host: H, screen: GatewayScreen, actions: {cancel: C; save: C}) => SheetOptions<C> | Absent
 	logos: Record<AiProvider, string>
 	// The web's list header shows the app's pixel-art mark; the iPhone has none.
 	mark: string | Absent
 	pasteField: (host: H, screen: GatewayScreen) => PaneLeaf<C>
-	signIn?: (host: H, options: {press: Press; running: boolean; text: string}) => PaneLeaf<C>
 	spend: (host: H, row: KeyRow) => PaneLeaf<C>
 }
 
@@ -81,50 +81,26 @@ function groups<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>,
 }
 
 export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
-	if (screen.problem?.back === true) {
-		return ui.layout(host, {
-			content: ui.message(host, screen.problem.text, [ui.button(host, {label: 'Back to Gateway', press: screen.back})])
-		})
-	}
-	// Where the host draws its own sign-in, it replaces the rows once a read asks for one.
-	const inPlace = Option.filter(
-		Option.all({draw: Option.fromUndefinedOr(ui.signIn), problem: Option.fromUndefinedOr(screen.problem)}),
-		found => found.problem.signIn
-	)
+	const problem = shellProblem(host, ui, screen)
+	if (problem !== undefined) return problem
 	return ui.listDetail(host, {
 		header: ui.view(host, {key: 'header', style: HEADER}, [
 			ui.pasteField(host, screen),
 			...noticesOf(host, ui, screen.menuFeedback),
-			...pipe(
-				Option.fromUndefinedOr(screen.signOutProblem),
-				Option.filter(() => Option.isNone(inPlace)),
-				Option.toArray,
-				Array.map(text => ui.notice(host, text))
-			),
+			...noticesOf(host, ui, screen.signOutProblem),
 			...pipe(
 				Option.fromUndefinedOr(screen.chart),
 				Option.toArray,
 				Array.map(chart => ui.history(host, chart))
 			)
 		]),
-		list: (_active, wide) =>
-			Option.match(inPlace, {
-				onNone: () => groups(host, screen, ui, wide),
-				onSome: found =>
-					found.draw(host, {
-						press: screen.authenticate,
-						running: screen.signingIn,
-						text: Boolean.match(screen.signingIn, {
-							onFalse: () => screen.signOutProblem ?? found.problem.text,
-							onTrue: Function.constant('Signing in…')
-						})
-					})
-			}),
-		loading: Option.isNone(inPlace) && (screen.keys.loading !== undefined || screen.servers.loading !== undefined),
+		list: (_active, wide) => groups(host, screen, ui, wide),
+		loading: screen.keys.loading !== undefined || screen.servers.loading !== undefined,
 		mark: ui.mark,
 		name: 'Gateway',
 		selection: screen.selection,
 		sheet: keySheetOf(host, screen, ui),
-		toolbar: screen.toolbar(ui.signIn === undefined)
+		// The web, which draws the mark, names the account in the menu.
+		toolbar: screen.toolbar(ui.mark !== undefined)
 	})
 }

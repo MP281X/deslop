@@ -151,7 +151,7 @@ function reader(state: NotesModel, now: DateTime.Utc) {
 
 function queueNote(state: NotesModel) {
 	if (Option.isSome(blockingFailure(state.notes))) return 'Couldn’t load notes'
-	if (AsyncResult.isFailure(state.notes)) return 'Notes may be out of date'
+	if (AsyncResult.isFailure(state.notes)) return 'Couldn’t refresh notes'
 	if (AsyncResult.isInitial(state.notes) || Array.isReadonlyArrayNonEmpty(visibleNotes(state))) return undefined
 	if (state.kind !== undefined || state.tag !== undefined) return 'No notes match'
 	return 'No saved notes'

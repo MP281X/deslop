@@ -32,6 +32,7 @@ import type {SignedAccount} from '#identity/contract.ts'
 import {identityFields, identityMessages, accessState, showSignOut, signed} from '#identity/screen.ts'
 import {
 	admissionOf,
+	denialOf,
 	filterAction,
 	group,
 	notice,
@@ -85,6 +86,16 @@ function returnAfter(route: AuthRoute, account?: SignedAccount) {
 	return [Command.asNoop(ReturnTo.make({next: route.search.next}))]
 }
 
+function admit(viewer: UserId, answer: {allow: boolean; id: UserId}) {
+	return pipe(
+		Admit.make(answer),
+		Command.match({
+			onFailure: error => Message.Admission({error, id: answer.id, viewer}),
+			onSuccess: () => Message.Admission({id: answer.id, viewer})
+		})
+	)
+}
+
 function detailOf(model: Model, viewer: SignedAccount, signingOut: boolean, now: DateTime.Utc, id?: UserId) {
 	const account = problem(model.account, 'account')
 	const signOut = signOutNotices(model.signOutError)
@@ -134,6 +145,11 @@ const Screen = Component.define({
 				return undefined
 			})
 		)
+		const deny = {
+			cancel: p.part((el, event: string) => el.on(event, Message.CancelDeny())),
+			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmDeny())),
+			prompt: denialOf(model.people, model.denying)
+		}
 		const reload = p.part((el, event: string, target: RetryTarget) => {
 			if (target === 'sign-out') return el.on(event, Message.SignOut())
 			return el.on(event, Message.Retry({reader: target}))
@@ -145,6 +161,7 @@ const Screen = Component.define({
 			return {
 				...answered,
 				accountNotes: [],
+				deny: undefined,
 				detail: undefined,
 				detailToolbar: [],
 				groups: [],
@@ -183,6 +200,7 @@ const Screen = Component.define({
 		return {
 			...answered,
 			accountNotes: problem(model.account, 'account'),
+			deny,
 			detail: selectedPerson.detail,
 			detailToolbar: selectedPerson.actions,
 			groups: Boolean.match(AsyncResult.isInitial(model.people), {
@@ -246,6 +264,7 @@ const Screen = Component.define({
 			return $.evolve({
 				account: message.result,
 				admission: undefined,
+				denying: undefined,
 				people: AsyncResult.initial(),
 				sessions: Boolean.match(sameSessionOwner, {
 					onFalse: () => AsyncResult.initial(),
@@ -262,6 +281,7 @@ const Screen = Component.define({
 			return $.evolve({admission: {error: message.error, id: message.id, pending: false}})
 		},
 		Back: $ => $.run(goBack($.model, AuthRoute.Home({search: {}}), {pane: undefined, person: undefined})),
+		CancelDeny: $ => $.evolve({denying: undefined}),
 		Choose: ($, message) => {
 			const viewer = signed($.model.account)
 			if (viewer?.role !== 'Admin') return $.model
@@ -276,19 +296,30 @@ const Screen = Component.define({
 			) {
 				return $.model
 			}
-			return $.evolve({admission: {id: answer.id, pending: true}}).run(
-				pipe(
-					Admit.make(answer),
-					Command.match({
-						onFailure: error => Message.Admission({error, id: answer.id, viewer: viewer.id}),
-						onSuccess: () => Message.Admission({id: answer.id, viewer: viewer.id})
-					})
-				)
+			// Approving acts at once; denying removes the request, so the admin confirms it first.
+			if (!answer.allow) return $.evolve({denying: answer.id})
+			return $.evolve({admission: {id: answer.id, pending: true}}).run(admit(viewer.id, answer))
+		},
+		ConfirmDeny: $ => {
+			const viewer = signed($.model.account)
+			if (
+				viewer?.role !== 'Admin' ||
+				$.model.denying === undefined ||
+				$.model.admission?.pending === true ||
+				denialOf($.model.people, $.model.denying) === undefined
+			) {
+				return $.evolve({denying: undefined})
+			}
+			return $.evolve({admission: {id: $.model.denying, pending: true}, denying: undefined}).run(
+				admit(viewer.id, {allow: false, id: $.model.denying})
 			)
 		},
 		People: ($, message) => {
 			const account = signed($.model.account)
 			if (account?.id !== message.viewer || account.role !== 'Admin') return $.model
+			if (denialOf(message.result, $.model.denying) === undefined) {
+				return $.evolve({denying: undefined, people: message.result}).run(...recoverRead(message.result))
+			}
 			return $.evolve({people: message.result}).run(...recoverRead(message.result))
 		},
 		Retry: ($, message) =>

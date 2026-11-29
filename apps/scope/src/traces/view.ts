@@ -5,7 +5,7 @@ import {hairline, ink, muted, status, styles} from '@deslop/components/styles'
 import type {ScopeScreen} from '#app'
 import type {ScopeUi} from '#view'
 
-import {failureNotice, scopeMark} from '#operations/view.ts'
+import {scopeMark} from '#operations/view.ts'
 import type {SpanDetail} from '#traces/screen.ts'
 
 const ROW = {
@@ -131,8 +131,13 @@ function span<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>, detai
 export function detailView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
 	if (screen.detail.state === 'empty') return [ui.empty(host, {line: screen.detail.text, mark: scopeMark})]
 	if (screen.detail.state === 'loading') return [ui.skeleton(host)]
-	if (screen.detail.state === 'problem') return [failureNotice(host, screen, ui, screen.detail.failure)]
+	if (screen.detail.state === 'problem') {
+		return [ui.message(host, 'Couldn’t load', [ui.button(host, {label: 'Retry', press: screen.retry})])]
+	}
 	return [
+		...Option.toArray(
+			Option.map(Option.fromUndefinedOr(screen.traceOutOfDate), text => ui.notice(host, text, screen.retry))
+		),
 		ui.entry(
 			host,
 			'trace-headline',

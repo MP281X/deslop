@@ -3,14 +3,17 @@ import {Boolean, Function, Option, pipe} from 'effect'
 import type {Components} from '#src/shared/components.ts'
 import type {Absent, ListOptions, Press, Selection} from '#src/shared/model.ts'
 
-// The screen in place of an app's content when the shell finds a refusal or a sign-in to make, or the app has a way out of its own.
-function problemScreen<H, C, S>(
+export type Problem = {readonly back: boolean; readonly signIn: boolean; readonly text: string}
+
+// The screen in place of an app's content when the shell finds a refusal or a sign-in to make, a link that leads nowhere, or the app has a read to retry.
+export function problemScreen<H, C, S>(
 	host: H,
 	ui: Components<H, C, S>,
 	problem: {
-		readonly text: string
-		readonly back?: {readonly label: string; readonly press: Press}
+		readonly back?: Press
+		readonly retry?: Press
 		readonly signIn?: {readonly press: Press; readonly running: boolean}
+		readonly text: string
 	}
 ) {
 	const signingIn = problem.signIn?.running === true
@@ -26,12 +29,39 @@ function problemScreen<H, C, S>(
 					Option.toArray
 				),
 				...pipe(
+					Option.fromUndefinedOr(problem.retry),
+					Option.map(press => ui.button(host, {label: 'Retry', press})),
+					Option.toArray
+				),
+				...pipe(
 					Option.fromUndefinedOr(problem.back),
-					Option.map(back => ui.button(host, {label: back.label, press: back.press})),
+					Option.map(press => ui.button(host, {label: 'Back', press})),
 					Option.toArray
 				)
 			]
 		)
+	})
+}
+
+// The shell's own problem as a screen, if the app has one: its sign-in, its refusal, or its link that leads nowhere.
+export function shellProblem<H, C, S>(
+	host: H,
+	ui: Components<H, C, S>,
+	screen: {
+		readonly authenticate: Press
+		readonly problem: Problem | Absent
+		readonly selection: Pick<Selection, 'back'>
+		readonly signingIn: boolean
+	}
+) {
+	if (screen.problem === undefined) return undefined
+	return problemScreen(host, ui, {
+		text: screen.problem.text,
+		...Boolean.match(screen.problem.back, {onFalse: () => ({}), onTrue: () => ({back: screen.selection.back})}),
+		...Boolean.match(screen.problem.signIn, {
+			onFalse: () => ({}),
+			onTrue: () => ({signIn: {press: screen.authenticate, running: screen.signingIn}})
+		})
 	})
 }
 
@@ -43,12 +73,11 @@ export function workspace<H, C, S>(
 		readonly authenticate: Press
 		readonly id: string | Absent
 		readonly loading: boolean
-		readonly problem: {readonly back: boolean; readonly signIn: boolean; readonly text: string} | Absent
+		readonly problem: Problem | Absent
 		readonly selection: Selection
 		readonly signingIn: boolean
 	},
 	options: {
-		readonly backLabel: string
 		readonly detail: ListOptions<C>['detail']
 		readonly detailToolbar?: ListOptions<C>['detailToolbar']
 		readonly list?: ListOptions<C>['list']
@@ -58,19 +87,8 @@ export function workspace<H, C, S>(
 		readonly toolbar?: ListOptions<C>['toolbar']
 	}
 ) {
-	if (screen.problem !== undefined) {
-		return problemScreen(host, ui, {
-			text: screen.problem.text,
-			...Boolean.match(screen.problem.back, {
-				onFalse: () => ({}),
-				onTrue: () => ({back: {label: options.backLabel, press: screen.selection.back}})
-			}),
-			...Boolean.match(screen.problem.signIn, {
-				onFalse: () => ({}),
-				onTrue: () => ({signIn: {press: screen.authenticate, running: screen.signingIn}})
-			})
-		})
-	}
+	const problem = shellProblem(host, ui, screen)
+	if (problem !== undefined) return problem
 	return ui.listDetail(host, {
 		defaultId: screen.id,
 		detailToolbar: options.detailToolbar,

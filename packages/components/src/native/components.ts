@@ -49,7 +49,8 @@ function Button<M>(h: Native.H<M>, options: ButtonOptions) {
 			onSome: description => element.prop('accessibilityLabel', description)
 		}),
 		options.label,
-		options.disabled
+		options.disabled,
+		options.destructive
 	)
 	return Option.match(Option.fromUndefinedOr(options.key), {onNone: () => button, onSome: key => button.key(key)})
 }

@@ -140,8 +140,7 @@ body {
 	overflow: auto;
 }
 
-.stash-prose a,
-.stash-gate a {
+.stash-prose a {
 	color: #f4f4f4;
 	text-underline-offset: 0.18em;
 }
@@ -164,13 +163,6 @@ body {
 	outline: none;
 	resize: none;
 	width: 100%;
-}
-
-.stash-gate {
-	align-content: center;
-	justify-items: center;
-	height: 100%;
-	padding-inline: 20px;
 }
 
 .stash-report {

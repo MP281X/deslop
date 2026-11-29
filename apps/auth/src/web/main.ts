@@ -7,7 +7,7 @@ import {Boolean, Effect, Function, Layer, Number, Option, pipe} from 'effect'
 import {FetchHttpClient, HttpClient, HttpClientResponse} from 'effect/http'
 
 import type {ButtonOptions, PaneLeaf, Press} from '@deslop/components/model'
-import {hues} from '@deslop/components/styles'
+import {hues, status} from '@deslop/components/styles'
 import {styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
@@ -60,7 +60,12 @@ function Control<M>(h: Html.H<M>, options: ButtonOptions, github = false, style:
 			'disabled',
 			Boolean.match(options.disabled === true, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
 		)
-		.style(style)
+		.style(
+			Boolean.match(options.destructive === true, {
+				onFalse: () => style,
+				onTrue: () => ({...style, color: status.error})
+			})
+		)
 		.children(github && h.img.style(MARK_STYLE).attrs({alt: '', src: marks.github}), options.label)
 }
 

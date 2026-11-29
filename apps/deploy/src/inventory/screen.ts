@@ -56,14 +56,17 @@ export const inventoryFields = {
 }
 
 export const inventoryMessages = {
+	ConfirmedStop: {},
 	Inventory: {result: InventoryRead},
 	OpenedLogs: {id: AppId, name: Schema.String},
+	OpenedStop: {id: AppId, name: Schema.String},
 	Select: {id: ItemId}
 }
 
 export const inventoryDialogs = {
 	Failure: {text: Schema.String},
-	Logs: {id: AppId, name: Schema.String, result: Schema.Option(Schema.Result(Schema.String, Schema.String))}
+	Logs: {id: AppId, name: Schema.String, result: Schema.Option(Schema.Result(Schema.String, Schema.String))},
+	Stop: {id: AppId, name: Schema.String}
 }
 
 // Problems first, then the apps by memory, then the jobs a timer starts.
@@ -251,6 +254,14 @@ export function logsSheet(
 		}),
 		toolbar
 	}
+}
+
+export function stopSheet(
+	dialog: {readonly _tag: 'Stop'} & Schema.Struct.Type<typeof inventoryDialogs.Stop>,
+	pending: boolean,
+	toolbar: readonly ToolbarAction[]
+) {
+	return {...dialog, label: `Stop ${dialog.name}?`, pending, text: `${dialog.name} stops running.`, toolbar}
 }
 
 function processRows(item: InventoryItem, now: DateTime.Utc, history?: AppHour) {
@@ -481,12 +492,7 @@ export function appDetail(
 		onTrue: Function.constant(item.state)
 	})
 	const subtitle = pipe(
-		[
-			statusLine(row, now, restart) ?? '',
-			addressOf(row) ??
-				Boolean.match(item.kind === 'service', {onFalse: Function.constant(''), onTrue: () => item.name}),
-			state
-		],
+		[statusLine(row, now, restart) ?? '', addressOf(row) ?? '', state],
 		Array.filter(String.isNonEmpty),
 		Array.join(' · ')
 	)
@@ -539,13 +545,7 @@ export function appDetail(
 					label: 'Exposure',
 					value: pipe(
 						row.exposures,
-						Array.map(site =>
-							pipe(
-								site.publicAccess,
-								Option.contains(true),
-								Boolean.match({onFalse: Function.constant('tailnet'), onTrue: Function.constant('public')})
-							)
-						),
+						Array.map(site => String.capitalize(reachOf(site))),
 						Array.dedupe,
 						Array.join(' · ')
 					)

@@ -262,6 +262,8 @@ export type ButtonOptions = {
 	label: string
 	press: Press
 	description?: string | Absent
+	// Drawn in the error colour, for what can't be undone.
+	destructive?: boolean | Absent
 	disabled?: boolean | Absent
 	// The web submits this form instead of pressing; the iPhone presses.
 	form?: string | Absent
@@ -389,6 +391,8 @@ export type ToolbarAction = {
 	symbol: SymbolName
 	disabled?: boolean | Absent
 	menu?: readonly ToolbarMenuItem[]
+	// Shown only while the list isn't beside the detail, as it repeats the list's rows.
+	repeatsList?: boolean | Absent
 }
 
 export type ToolbarOptions = {
@@ -400,10 +404,16 @@ export function listToolbar(
 	list: ToolbarOptions | Absent,
 	detail: readonly ToolbarAction[] | Absent,
 	wide: boolean,
-	opened: boolean
+	opened: boolean,
+	listHidden: boolean
 ) {
 	if (list === undefined) return undefined
-	if (wide) return {...list, actions: [...list.actions, ...(detail ?? [])]}
+	if (wide) {
+		return {
+			...list,
+			actions: [...list.actions, ...Array.filter(detail ?? [], action => listHidden || action.repeatsList !== true)]
+		}
+	}
 	if (opened) return {...list, actions: detail ?? []}
 	return list
 }

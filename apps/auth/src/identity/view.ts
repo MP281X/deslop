@@ -1,6 +1,7 @@
 import {Array} from 'effect'
 
 import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
+import {problemScreen} from '@deslop/components/shell'
 import {styles} from '@deslop/components/styles'
 
 import type {AuthUi, Kind} from '#view'
@@ -24,9 +25,7 @@ function visibleToolbar(toolbar: ToolbarOptions) {
 }
 
 export function notFound<H, C, S>(host: H, screen: Kind<'not-found'>, ui: AuthUi<H, C, S>) {
-	return ui.layout(host, {
-		content: ui.view(host, {style: CENTERED}, [ui.button(host, {label: 'Back to Auth', press: screen.back})])
-	})
+	return problemScreen(host, ui, {back: screen.back, text: 'Page not found'})
 }
 
 // Where someone who is not in yet starts: sign in, wait for an admin, or read why they were refused.
@@ -36,8 +35,10 @@ export function accessScreen<H, C, S>(host: H, screen: Kind<'access'>, ui: AuthU
 			...Array.filter(
 				[
 					screen.state === 'waiting' && ui.line(host, 'Waiting for an admin', 'status'),
+					screen.state === 'sign-in' && screen.startingSignIn && ui.line(host, 'Signing in…', 'status'),
 					screen.state === 'sign-in' &&
-						ui.signIn(host, {disabled: screen.startingSignIn, label: 'Continue with GitHub', press: screen.signIn}),
+						!screen.startingSignIn &&
+						ui.signIn(host, {label: 'Continue with GitHub', press: screen.signIn}),
 					screen.error !== undefined && ui.line(host, screen.error, 'alert')
 				],
 				(child): child is PaneLeaf<C> => child !== false

@@ -2,10 +2,11 @@ import {Array, Option} from 'effect'
 
 import type {Components, LayoutStyle, TextStyle} from '@deslop/components/components'
 import type {Absent, PaneLeaf} from '@deslop/components/model'
+import {problemScreen, shellProblem} from '@deslop/components/shell'
 
 import type {ScopeScreen} from '#app'
 
-import {failureNotice, listSections, picker, pickerSheet, scopeMark} from '#operations/view.ts'
+import {listSections, picker, pickerSheet, scopeMark} from '#operations/view.ts'
 import type {Chart} from '#traces/screen.ts'
 import {detailView} from '#traces/view.ts'
 
@@ -16,22 +17,21 @@ export type ScopeUi<H, C, S> = Components<H, C, S> & {
 	// Mono text that breaks anywhere, for attributes and logs.
 	code: LayoutStyle
 	entry: (host: H, id: string, title: string | Absent, row: C) => PaneLeaf<C>
-	// Whether the page leaves for Auth by itself, so a sign-in the server asks for reads as under way.
-	leaves: boolean
 	link: (host: H, screen: ScopeScreen, field: {url: string; value: string}, style: TextStyle) => PaneLeaf<C>
 }
 
 export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
+	const problem = shellProblem(host, ui, screen)
+	if (problem !== undefined) return problem
+	if (Option.isSome(screen.failure)) return problemScreen(host, ui, {retry: screen.retry, text: 'Couldn’t load'})
 	const empty = ui.empty(host, {line: 'No operations', mark: scopeMark})
 	return ui.listDetail(host, {
 		defaultId: screen.defaultId,
-		...Option.match(screen.failure, {onNone: () => ({detail: detailView(host, screen, ui)}), onSome: () => ({})}),
+		detail: detailView(host, screen, ui),
 		detailToolbar: screen.detailToolbar,
 		empty,
 		header: picker(host, screen, ui),
 		list: (activeId, wide) => {
-			const failure = Option.getOrUndefined(screen.failure)
-			if (failure !== undefined) return failureNotice(host, screen, ui, failure)
 			if (Array.isReadonlyArrayEmpty(screen.operations)) return empty
 			return listSections(host, screen, ui, activeId, wide)
 		},

@@ -97,7 +97,6 @@ const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 	chevron: h => h.span.style({color: muted, display: 'flex'}).children(Icon(h, 'chevron.down', 14)),
 	code: {fontFamily: 'ui-monospace, "SF Mono", "Geist Mono Variable", monospace', overflowWrap: 'anywhere'},
 	entry: (h, id, title, row) => h.div.key(id).attr('title', title).children(row),
-	leaves: true,
 	link: (h, _screen, field, style) =>
 		h.a
 			.attrs({href: field.url, rel: 'noreferrer', target: '_blank'})
