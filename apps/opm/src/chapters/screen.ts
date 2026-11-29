@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, HashMap, HashSet, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Function, HashMap, HashSet, Number, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -158,39 +158,42 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	const rows = Array.map(chapters, chapter => {
 		const done = Option.exists(chapter.reading, position => position.done)
 		const place = Option.filter(chapter.reading, position => !position.done && position.page > 0)
+		const pages = `${chapter.pages.length} p`
+		const progress = Option.match(place, {
+			onNone: Function.constUndefined,
+			onSome: position => ({
+				ratio: (position.page + 1) / chapter.pages.length,
+				text: `${position.page + 1}/${chapter.pages.length}`
+			})
+		})
+		const date = dateOf(chapter.postedAt, now)
 		return {
 			active: wideOf(model) && !model.listHidden && chapter.number === current,
+			arc: chapter.title,
 			chapter: {number: chapter.number, series: chapter.series},
 			cover: chapter.pages[0],
-			coverOpacity: Boolean.match(done, {onFalse: Function.constant(1), onTrue: Function.constant(0.45)}),
 			data: {
 				id: keyOf(chapter),
-				line: pipe([chapter.title, dateOf(chapter.postedAt, now)], Array.filter(String.isNonEmpty), Array.join(' · ')),
+				line: pipe([chapter.title, date], Array.filter(String.isNonEmpty), Array.join(' · ')),
 				title: `Chapter ${chapter.number}`,
-				trailing: Option.match(place, {
-					onNone: () => `${chapter.pages.length} p`,
-					onSome: position => `${position.page + 1}/${chapter.pages.length}`
-				})
+				trailing: progress?.text ?? pages
 			},
-			muted: done
+			muted: done,
+			// The grid's line under a cover: the date, then the place or the page count.
+			note: pipe([date, progress?.text ?? pages], Array.filter(String.isNonEmpty), Array.join(' · ')),
+			progress
 		}
 	})
-	// A pane starts one cover at a time, leaving the native image loader room for reader pages.
-	function listOf(older: boolean, shown: typeof rows) {
-		const next = Option.getOrUndefined(
-			Array.findFirst(shown, row => row.cover !== undefined && !HashSet.has(model.covers, row.cover))
-		)
-		return {
-			empty: Array.isReadonlyArrayEmpty(shown) && !older,
-			label: Boolean.match(older, {
-				onFalse: Function.constant('Chapters'),
-				onTrue: Function.constant('Older chapters')
-			}),
-			rows: Array.map(shown, row => ({
-				...row,
-				loadCover: row === next || (row.cover !== undefined && HashSet.has(model.covers, row.cover))
-			}))
-		}
+	// The list starts one cover at a time, leaving the native image loader room for reader pages.
+	const next = Option.getOrUndefined(
+		Array.findFirst(rows, row => row.cover !== undefined && !HashSet.has(model.covers, row.cover))
+	)
+	const listed = {
+		empty: Array.isReadonlyArrayEmpty(rows),
+		rows: Array.map(rows, row => ({
+			...row,
+			loadCover: row === next || (row.cover !== undefined && HashSet.has(model.covers, row.cover))
+		}))
 	}
 	const turn = reading?.turn ?? -1
 	const active = reading?.turns[turn] ?? []
@@ -217,10 +220,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 		)
 	)
 	const book = bookOf(model)
-	const halves = Boolean.match(book && target === undefined, {
-		onFalse: () => rows.length,
-		onTrue: () => Math.ceil(rows.length / 2)
-	})
 	function listWidth() {
 		if (book) return model.width / 2
 		if (model.width >= 1000) return 380
@@ -228,14 +227,12 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	}
 	return {
 		bars: model.reader?.bars === true,
-		book,
+		chapters: listed,
 		covers: model.covers,
 		height: model.height,
-		latest: listOf(false, Array.take(rows, halves)),
 		listHidden: model.listHidden,
 		listWidth: listWidth(),
 		next: turn >= 0 && turn < (reading?.turns.length ?? 0) - 1,
-		older: listOf(true, Array.drop(rows, halves)),
 		pages,
 		previous: turn > 0,
 		reader: pipe(
@@ -261,4 +258,4 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	}
 }
 
-export type ChapterRow = ReturnType<typeof chaptersScreen>['latest']['rows'][number]
+export type ChapterRow = ReturnType<typeof chaptersScreen>['chapters']['rows'][number]

@@ -1,9 +1,12 @@
-import {Array, Boolean, Function} from 'effect'
+import {Array, Boolean, Function, Number} from 'effect'
 
 import type {ToolbarAction} from '@deslop/components/model'
+import {hues} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
 import type {OpmUi} from '#view'
+
+import type {ChapterRow} from './screen.ts'
 
 // The toolbar: the reader's page turns and list, the series menu, and what the iPhone draws beside it.
 export function toolbarOf(screen: OpmScreen, native: boolean): readonly ToolbarAction[] {
@@ -48,21 +51,44 @@ export function toolbarOf(screen: OpmScreen, native: boolean): readonly ToolbarA
 	)
 }
 
-// One list of chapters: its rows while they are known, else the skeleton or a note.
-export function chapterList<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>, older: boolean) {
-	const chapters = Boolean.match(older, {onFalse: () => screen.latest, onTrue: () => screen.older})
-	function content() {
-		if (screen.waiting) return ui.loading(host)
-		if (chapters.empty) return [ui.note(host, 'No chapters')]
-		return Array.map(chapters.rows, row =>
-			ui.row(host, {
-				active: row.active,
-				cover: ui.cover(host, screen, row),
-				item: row.data,
-				muted: row.muted,
-				select: screen.selection.select
-			})
+// The grid of covers: as many columns as fit the width at 180 pt or more, and each tile's width.
+export function gridOf(width: number) {
+	const columns = Number.max(2, Math.floor((width - 32 + 14) / (180 + 14)))
+	return {columns, tile: Number.max(0, Math.floor((width - 32 - 14 * (columns - 1)) / columns))}
+}
+
+function trailingOf<H, C, S>(host: H, ui: OpmUi<H, C, S>, progress: ChapterRow['progress']) {
+	if (progress === undefined) return undefined
+	return ui.text(host, {color: hues.opm, fontSize: 15, lineHeight: 20}, progress.text)
+}
+
+// The chapters as the rows of one section; the progress of a chapter in hand reads in the hue.
+export function chapterRows<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
+	return ui.section(
+		host,
+		'',
+		ui.view(
+			host,
+			{},
+			Array.map(screen.chapters.rows, row =>
+				ui.row(host, {
+					active: row.active,
+					cover: ui.cover(host, screen, row),
+					item: row.data,
+					muted: row.muted,
+					select: screen.selection.select,
+					trailing: trailingOf(host, ui, row.progress)
+				})
+			)
 		)
-	}
-	return ui.chapters(host, screen, {label: chapters.label, older}, content())
+	)
+}
+
+// The chapters as a grid of covers.
+export function chapterGrid<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
+	return ui.grid(
+		host,
+		screen,
+		Array.map(screen.chapters.rows, row => ui.tile(host, screen, row))
+	)
 }

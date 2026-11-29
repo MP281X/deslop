@@ -11,7 +11,7 @@ import type {NativeModule} from 'expo'
 import {requireNativeModule} from 'expo'
 
 import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
-import {Toolbar, black, fold, native, styles} from '@deslop/components/native'
+import {ListDetail, Toolbar, black, fold, native, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {hues} from '@deslop/components/styles'
 import {SignOut, SignOutSession} from '@deslop/runtime/client/shell'
@@ -24,11 +24,15 @@ import {Workspace} from '#view'
 import type {OpmUi} from '#view'
 
 import {ChapterNumberFromString, Series} from '#chapters/contract.ts'
+import type {ChapterRow} from '#chapters/screen.ts'
+import {gridOf} from '#chapters/view.ts'
 import {ChapterPushError} from '#push/contract.ts'
 import {variant} from '#push/shared.ts'
 
 const PANE = {flex: 1, minHeight: 0, minWidth: 0} as const
-const SHADE = '#202020'
+// OPM's pixel-art mark.
+const MARK =
+	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAqUExURQAAAHpdTPPRt/7n1bONdOS8nvn15symiyohHMC9rf/88Kd0V8mEgYuJfMbPBo0AAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAACQSURBVDjLzdJBDsQgCAVQURAqev/rjhibaTLCbPu3vHxCQkqvCuQM4bggFZ/kjFgruwSISrV4ZAKiGpAFIrLBk/wCkQchhAOQu+W6DkBa24DQA20vOgMTpBIAi66aP0ACoDoXBUBE3St4gd7FAYnZSO/dA7PDiJALbhKAL5mA0fmsRXAMdp/TCI4UBRjSu/IBCNIIBENMR2MAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDDVQOYkAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAwpB1emAAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMPMIf0cAAAAASUVORK5CYII='
 const ALIGNMENT = {left: 'flex-end', right: 'flex-start', single: 'center'} as const
 
 const Stack = native('opmStack', 'RNSScreenStack')
@@ -89,22 +93,6 @@ function image(src: string) {
 
 const components = nativeComponents<never>({hue: hues.opm})
 
-function skeleton(h: Native.H<never>, index: number) {
-	return h.view
-		.key(`skeleton:${index}`)
-		.style(styles.row)
-		.children(
-			h.view.style({backgroundColor: SHADE, borderRadius: 4, height: 40, width: 28}),
-			h.view
-				.style({...styles.lead, gap: 6})
-				.children(
-					h.view.style({backgroundColor: SHADE, borderRadius: 4, height: 12, width: '36%'}),
-					h.view.style({backgroundColor: SHADE, borderRadius: 4, height: 10, width: '52%'})
-				),
-			h.view.style({backgroundColor: SHADE, borderRadius: 4, height: 10, width: 28})
-		)
-}
-
 function pane(id: string) {
 	return Page<never>()
 		.key(id)
@@ -114,25 +102,13 @@ function pane(id: string) {
 		.style({backgroundColor: black, bottom: 0, left: 0, position: 'absolute', right: 0, top: 0})
 }
 
-function header(h: Native.H<never>, screen: OpmScreen, reader: boolean, toolbar: ToolbarOptions) {
-	return Toolbar(h, {
-		actions: Boolean.match(reader, {
-			onFalse: () =>
-				Array.filter(
-					toolbar.actions,
-					action => action.id === 'series' || action.id === 'retry' || action.id === 'sign-out'
-				),
-			onTrue: () => toolbar.actions
-		}),
-		choose: toolbar.choose
-	})
-		.prop('hidden', reader && !screen.bars)
+// The reader's system bar: every action, translucent over the pages and shown with the bars.
+function header(h: Native.H<never>, screen: OpmScreen, toolbar: ToolbarOptions) {
+	return Toolbar(h, toolbar)
+		.prop('hidden', !screen.bars)
 		.prop('hideBackButton', true)
-		.prop('translucent', reader)
-		.prop(
-			'backgroundColor',
-			Boolean.match(reader, {onFalse: Function.constant(black), onTrue: Function.constant('transparent')})
-		)
+		.prop('translucent', true)
+		.prop('backgroundColor', 'transparent')
 }
 
 const edge = Boolean.match({onFalse: Function.constant(0), onTrue: Function.constant('50%' as const)})
@@ -230,53 +206,96 @@ function Reader(h: Native.H<never>, screen: OpmScreen, reader: NonNullable<OpmSc
 		)
 }
 
+function Cover(
+	h: Native.H<never>,
+	screen: OpmScreen,
+	row: ChapterRow,
+	size: {height: number; radius: number; width: number}
+) {
+	return h.view
+		.style({
+			backgroundColor: '#2c2c2e',
+			borderRadius: size.radius,
+			height: size.height,
+			overflow: 'hidden',
+			width: size.width
+		})
+		.prop('accessibilityElementsHidden', true)
+		.children(
+			row.cover !== undefined &&
+				row.loadCover &&
+				screen
+					.settle(screen.settle(image(row.cover), 'load', row.cover), 'error', row.cover)
+					.prop('resizeMode', 'cover')
+					.style({height: size.height, width: size.width})
+		)
+}
+
+function Tile(h: Native.H<never>, screen: OpmScreen, row: ChapterRow) {
+	const width = gridOf(screen.width).tile
+	const height = Number.round(width * 1.42, 0)
+	const select = screen.selection.select
+	return Pressable(h, {
+		element: select(select(h.view.key(row.data.id), 'accessibilityTap', row.data.id), 'press', row.data.id),
+		props: {}
+	})
+		.style({gap: 2, width})
+		.prop('accessible', true)
+		.prop('accessibilityRole', 'button')
+		.prop('accessibilityLabel', `${row.data.title}, ${row.note}`)
+		.children(
+			h.view
+				.style({marginBottom: 6})
+				.children(
+					Cover(h, screen, row, {height, radius: 12, width}),
+					row.progress !== undefined &&
+						h.view
+							.style({
+								backgroundColor: 'rgba(0,0,0,.5)',
+								borderRadius: 2,
+								bottom: 8,
+								height: 4,
+								left: 8,
+								position: 'absolute',
+								right: 8
+							})
+							.children(
+								h.view.style({
+									backgroundColor: hues.opm,
+									borderRadius: 2,
+									height: 4,
+									width: `${row.progress.ratio * 100}%`
+								})
+							)
+				),
+			h.text
+				.style({
+					color: Boolean.match(row.muted, {
+						onFalse: Function.constant(styles.title.color),
+						onTrue: Function.constant(styles.line.color)
+					}),
+					fontSize: 15,
+					fontWeight: '600',
+					lineHeight: 20
+				})
+				.prop('numberOfLines', 1)
+				.children(row.data.title),
+			h.text.style(styles.line).prop('numberOfLines', 1).children(row.note),
+			row.arc !== '' && h.text.style(styles.line).prop('numberOfLines', 1).children(row.arc)
+		)
+}
+
 const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
 	...components,
-	chapters: (h, screen, options, content) => {
-		const hidden = !options.older && screen.reader !== undefined && screen.wide && screen.listHidden
-		const beside = screen.wide && screen.reader !== undefined
-		return h.scroll
-			.key(`${screen.series}:${options.older}`)
-			.style({
-				...PANE,
-				...(!options.older && (beside || screen.book) && {borderRightColor: fold, borderRightWidth: 1}),
-				...(hidden && {display: 'none' as const})
-			})
-			.contentContainerStyle({
-				...styles.rows,
-				paddingRight: Boolean.match(screen.wide, {onFalse: Function.constant(76), onTrue: Function.constant(8)}),
-				...(beside && {
-					paddingTop: Boolean.match(screen.bars, {onFalse: Function.constant(8), onTrue: Function.constant(52)})
-				})
-			})
-			.prop('contentInsetAdjustmentBehavior', 'never')
-			.prop('accessibilityLabel', options.label)
-			.prop('accessibilityState', {busy: screen.waiting})
-			.children(content)
-	},
-	cover: (h, screen, row) =>
+	chapters: (h, _screen, _options, content) => h.view.children(content),
+	cover: (h, screen, row) => Cover(h, screen, row, {height: 46, radius: 6, width: 32}),
+	grid: (h, _screen, tiles) =>
 		h.view
-			.style({
-				backgroundColor: SHADE,
-				borderRadius: 4,
-				height: 40,
-				opacity: row.coverOpacity,
-				overflow: 'hidden',
-				width: 28
-			})
-			.prop('accessibilityElementsHidden', true)
-			.children(
-				row.cover !== undefined &&
-					row.loadCover &&
-					screen
-						.settle(screen.settle(image(row.cover), 'load', row.cover), 'error', row.cover)
-						.prop('resizeMode', 'cover')
-						.style({height: 40, width: 28})
-			),
+			.style({columnGap: 14, flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 10, rowGap: 22})
+			.children(tiles),
 	leave: (h, label, press) => components.button(h, {label, press}),
-	loading: h => Array.makeBy(10, index => skeleton(h, index)),
+	mark: MARK,
 	native: true,
-	note: (h, text) => h.text.style(styles.line).children(text),
 	problem: (h, text, actions) =>
 		h.view
 			.style({...PANE, alignItems: 'center', gap: 8, justifyContent: 'center', padding: 20})
@@ -285,25 +304,31 @@ const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.
 	retry: (h, label, press) => components.button(h, {label, press}),
 	signIn: (h, label, press) => components.button(h, {label, press}),
 	stage: (h, screen, parts) => {
-		const reader = parts.panes?.reader
+		const reader = parts.reader
 		const beside = screen.reader !== undefined && screen.wide && parts.problem === undefined
 		const pushed = screen.reader !== undefined && !screen.wide && parts.problem === undefined
-		function listStyle() {
-			if (!beside) return styles.panes
-			if (screen.listHidden) return {display: 'none' as const}
-			return {width: screen.listWidth}
-		}
-		function listContent() {
+		function content() {
 			if (parts.problem !== undefined) return parts.problem
-			return h.view
-				.style(styles.panes)
-				.children(
+			if (!beside) return ListDetail(h, parts.library)
+			return h.view.style(styles.panes).children(
+				parts.list !== undefined &&
 					SafeArea<never>()
-						.style(listStyle())
+						.style({width: screen.listWidth})
 						.prop('edges', {bottom: 'additive', left: 'additive', right: 'additive', top: 'off'})
-						.children(parts.panes?.latest, parts.panes?.older),
-					beside && reader
-				)
+						.children(
+							h.scroll
+								.key(`${screen.series}:beside`)
+								.style({...PANE, borderRightColor: fold, borderRightWidth: 1})
+								.contentContainerStyle({
+									...styles.rows,
+									paddingTop: Boolean.match(screen.bars, {onFalse: Function.constant(8), onTrue: Function.constant(52)})
+								})
+								.prop('contentInsetAdjustmentBehavior', 'never')
+								.prop('accessibilityLabel', 'Chapters')
+								.children(parts.list)
+						),
+				reader
+			)
 		}
 		return screen
 			.resize(h.view, 'layout')
@@ -316,22 +341,17 @@ const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.
 						pane('list')
 							.prop('statusBarHidden', beside && !screen.bars)
 							.prop('homeIndicatorHidden', beside && !screen.bars)
-							.children(
-								listContent(),
-								header(h, screen, beside, parts.toolbar).prop(
-									'hidden',
-									parts.problem !== undefined || (beside && !screen.bars)
-								)
-							),
+							.children(content(), beside && header(h, screen, parts.toolbar)),
 						pushed &&
 							screen.selection
 								.back(pane('reader'), 'dismissed')
 								.prop('statusBarHidden', !screen.bars)
 								.prop('homeIndicatorHidden', !screen.bars)
-								.children(reader, header(h, screen, true, parts.toolbar))
+								.children(reader, header(h, screen, parts.toolbar))
 					)
 			)
-	}
+	},
+	tile: (h, screen, row) => Tile(h, screen, row)
 }
 
 const App = OpmApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))

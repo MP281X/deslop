@@ -4,13 +4,13 @@ import {Mount, Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
 
-import {Array, Boolean, Effect, Function, Layer, Number, Option, Queue, Schema, Stream, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Layer, Number, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
 
 import {FetchHttpClient, HttpClient} from 'effect/http'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
-import {Layout, Toolbar, WatchLayout, ink, styles, webStyle} from '@deslop/components/web'
+import {Layout, ListDetail, Toolbar, WatchLayout, ink, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {SignOut} from '@deslop/runtime/client/shell'
@@ -23,7 +23,22 @@ import {ChapterTokens, OpmRoute, layerOpm} from '#reads'
 import {Workspace} from '#view'
 import type {OpmUi} from '#view'
 
+import type {ChapterRow} from '#chapters/screen.ts'
 import {pageAspect} from '#chapters/shared.ts'
+
+// The list scrolls in the nearest ancestor that scrolls: the page's list pane, or the pane beside the reader.
+function scrollerOf(node: HTMLElement): Option.Option<HTMLElement> {
+	if (Predicate.isNull(node.parentElement)) return Option.none()
+	if (Array.contains(['auto', 'scroll'], getComputedStyle(node.parentElement).overflowY)) {
+		return Option.some(node.parentElement)
+	}
+	return scrollerOf(node.parentElement)
+}
+
+const nextFrame = Effect.callback<void>(resume => {
+	const frame = requestAnimationFrame(() => resume(Effect.void))
+	return Effect.sync(() => cancelAnimationFrame(frame))
+})
 
 const ListPosition = Mount.makeStream(
 	'Opm/ListPosition',
@@ -33,26 +48,25 @@ const ListPosition = Mount.makeStream(
 			if (!state.active) return Stream.never
 			return Stream.callback<never>(() =>
 				Effect.acquireRelease(
-					Effect.sync(() => {
-						const key = `opm:list:${state.id}`
-						function save() {
-							if (node.clientHeight > 0) sessionStorage.setItem(key, `${node.scrollTop}`)
-						}
-						const frame = requestAnimationFrame(() => {
-							node.scrollTo({
+					Effect.andThen(
+						nextFrame,
+						Effect.sync(() => {
+							const key = `opm:list:${state.id}`
+							const scroller = Option.getOrElse(scrollerOf(node), Function.constant(node))
+							function save() {
+								if (scroller.clientHeight > 0) sessionStorage.setItem(key, `${scroller.scrollTop}`)
+							}
+							scroller.scrollTo({
 								top: pipe(
 									Option.fromNullOr(sessionStorage.getItem(key)),
 									Option.flatMap(Number.parse),
 									Option.getOrElse(Function.constant(0))
 								)
 							})
-							node.addEventListener('scroll', save, {passive: true})
+							scroller.addEventListener('scroll', save, {passive: true})
+							return () => scroller.removeEventListener('scroll', save)
 						})
-						return () => {
-							cancelAnimationFrame(frame)
-							node.removeEventListener('scroll', save)
-						}
-					}),
+					),
 					remove => Effect.sync(remove)
 				)
 			)
@@ -85,7 +99,7 @@ const PageShape = Mount.makeStream('Opm/PageShape', {args: {}}, (node: unknown) 
 	)
 )
 
-const present = Boolean.match({onFalse: Function.constUndefined, onTrue: Function.constant('')})
+const mark = new URL('./icon.svg', import.meta.url).href
 
 const control = {...webStyle(styles.control), border: '0', color: ink, textDecoration: 'none'}
 
@@ -137,71 +151,88 @@ function Reader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		)
 }
 
+const muted = webStyle({color: styles.line.color})
+
+function Cover<M>(h: Html.H<M>, row: ChapterRow) {
+	return h.span
+		.class('opm-cover')
+		.attr('aria-hidden', 'true')
+		.children(
+			row.cover !== undefined && h.img.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src: row.cover})
+		)
+}
+
+function Tile<M>(h: Html.H<M>, screen: OpmScreen, row: ChapterRow) {
+	return screen.selection
+		.select(h.button, 'click', row.data.id)
+		.key(row.data.id)
+		.class('opm-tile')
+		.attr('type', 'button')
+		.children(
+			h.span
+				.class('opm-poster')
+				.attr('aria-hidden', 'true')
+				.children(
+					row.cover !== undefined &&
+						h.img.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src: row.cover}),
+					row.progress !== undefined &&
+						h.span
+							.class('opm-progress')
+							.children(h.span.style({backgroundColor: hues.opm, width: `${row.progress.ratio * 100}%`}))
+				),
+			h.span
+				.class('opm-tile-title')
+				.style(Boolean.match(row.muted, {onFalse: Function.constant({}), onTrue: Function.constant(muted)}))
+				.children(row.data.title),
+			h.span.class('opm-tile-line').children(row.note),
+			row.arc !== '' && h.span.class('opm-tile-line').children(row.arc)
+		)
+}
+
 const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...webComponents<never>({hue: hues.opm}),
-	chapters: (h, screen, options, content) => {
-		const side = Boolean.match(options.older, {
-			onFalse: Function.constant('latest'),
-			onTrue: Function.constant('older')
-		})
-		const hidden = !options.older && screen.reader !== undefined && (!screen.wide || screen.listHidden)
-		return h.section
-			.key(side)
-			.class('opm-list')
-			.attrs({
-				'aria-label': options.label,
-				'data-beside': present(screen.reader !== undefined || screen.book),
-				'data-side': side,
-				hidden: present(hidden)
-			})
-			.style({
-				flexBasis: Boolean.match(screen.wide && screen.reader !== undefined, {
-					onFalse: Function.constUndefined,
-					onTrue: () => `${screen.listWidth}px`
-				})
-			})
-			.onMount(ListPosition({active: !hidden && !screen.waiting, id: `${screen.series}:${options.older}`}))
-			.children(content)
-	},
-	cover: (h, _screen, row) =>
-		h.span
-			.class('opm-cover')
-			.attr('aria-hidden', 'true')
-			.style({opacity: `${row.coverOpacity}`})
-			.children(
-				row.cover !== undefined &&
-					h.img.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src: row.cover})
-			),
+	chapters: (h, _screen, options, content) =>
+		h.div.onMount(ListPosition({active: options.active, id: options.id})).children(content),
+	cover: (h, _screen, row) => Cover(h, row),
+	grid: (h, _screen, tiles) => h.div.class('opm-grid').children(tiles),
 	leave: (h, label) => h.a.class('design-control').style(control).attr('href', '/').children(label),
-	loading: h => [
-		h.div.class('opm-skeleton-list').attrs({'aria-busy': 'true', 'aria-label': 'Loading chapters', role: 'status'})
-	],
+	mark,
 	native: false,
-	note: (h, text) => h.p.class('opm-notice').style(webStyle(styles.line)).children(text),
 	problem: (h, text, actions) => h.div.class('opm-gate').children(h.p.attr('role', 'status').children(text), actions),
 	reader: Reader,
 	retry: (h, label, press) =>
 		press(h.button, 'click').class('design-control').attr('type', 'button').style(control).children(label),
 	signIn: (h, label) =>
 		h.a.class('design-control').style(control).attr('href', signInUrl(location.href)).children(label),
-	stage: (h, screen, parts) =>
-		Layout(h, {
-			content: screen
-				.watch(
-					h.div,
-					Mount.map(WatchLayout({}), size => resized(size))
+	stage: (h, screen, parts) => {
+		function content() {
+			if (parts.problem !== undefined) return Layout(h, {content: parts.problem})
+			if (screen.reader === undefined) return ListDetail(h, parts.library)
+			return Layout(h, {
+				content: h.div.class('opm-reading').children(
+					h.div.class('opm-toolbar').children(Toolbar(h, parts.toolbar)),
+					h.div.class('opm-panes').children(
+						parts.list !== undefined &&
+							h.section
+								.key('beside')
+								.class('opm-list')
+								.attr('aria-label', 'Chapters')
+								.style({flexBasis: `${screen.listWidth}px`})
+								.children(parts.list),
+						parts.reader
+					)
 				)
-				.class('opm')
-				.children(
-					parts.problem ?? [
-						h.div
-							.class('opm-toolbar')
-							.attr('data-overlay', present(screen.reader !== undefined))
-							.children(Toolbar(h, parts.toolbar)),
-						h.div.class('opm-panes').children(parts.panes?.latest, parts.panes?.older, parts.panes?.reader)
-					]
-				)
-		})
+			})
+		}
+		return screen
+			.watch(
+				h.div,
+				Mount.map(WatchLayout({}), size => resized(size))
+			)
+			.class('opm')
+			.children(content())
+	},
+	tile: (h, screen, row) => Tile(h, screen, row)
 }
 
 const App = OpmApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
