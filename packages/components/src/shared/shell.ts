@@ -13,6 +13,7 @@ export function problemScreen<H, C, S>(
 		readonly back?: Press
 		readonly retry?: Press
 		readonly signIn?: {readonly press: Press; readonly running: boolean}
+		readonly signOutProblem?: string | Absent
 		readonly text: string
 	}
 ) {
@@ -37,6 +38,11 @@ export function problemScreen<H, C, S>(
 					Option.fromUndefinedOr(problem.back),
 					Option.map(press => ui.button(host, {label: 'Back', press})),
 					Option.toArray
+				),
+				...pipe(
+					Option.fromUndefinedOr(problem.signOutProblem),
+					Option.map(text => ui.notice(host, text)),
+					Option.toArray
 				)
 			]
 		)
@@ -52,10 +58,12 @@ export function shellProblem<H, C, S>(
 		readonly problem: Problem | Absent
 		readonly selection: Pick<Selection, 'back'>
 		readonly signingIn: boolean
+		readonly signOutProblem?: string | Absent
 	}
 ) {
 	if (screen.problem === undefined) return undefined
 	return problemScreen(host, ui, {
+		signOutProblem: screen.signOutProblem,
 		text: screen.problem.text,
 		...Boolean.match(screen.problem.back, {onFalse: () => ({}), onTrue: () => ({back: screen.selection.back})}),
 		...Boolean.match(screen.problem.signIn, {

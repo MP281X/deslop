@@ -6,7 +6,15 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {Authenticate, Refresh, SignOut, selection, shellApp, slide} from '@deslop/runtime/client/shell'
+import {
+	endSignOut,
+	selection,
+	shellApp,
+	signOutNotice,
+	signOutState,
+	slide,
+	startSignOut
+} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -36,7 +44,6 @@ const Message = UiSchema.TaggedEnum({
 	Compose: {open: Schema.Boolean},
 	DismissProblem: {},
 	Draft: {text: Schema.String},
-	Failed: {text: Schema.String},
 	FilterTag: {tag: Schema.UndefinedOr(TagName)},
 	Media: {id: NoteId, result: notesFields.media},
 	Notes: {result: notesFields.notes},
@@ -46,29 +53,13 @@ const Message = UiSchema.TaggedEnum({
 	Route: {route: StashRoute},
 	Run: {action: Action},
 	Settled: {action: Action, problem: Schema.UndefinedOr(Schema.String)},
-	SignIn: {},
-	SignedIn: {signedIn: Schema.Boolean},
-	SignedOut: {confirmed: Schema.Boolean},
+	SignedOut: signOutState.signedOut,
 	Wake: {}
 })
 
 type Message = typeof Message.Type
 
 type Step = Component.Step<NotesModel, Message, never>
-
-// Ends the shared session unless an action is under way; the page or the iPhone reads the account again once it has, and says when Auth did not confirm it.
-function signOut($: Step) {
-	if ($.model.pending) return $.model
-	return $.evolve({pending: true, problem: undefined}).run(
-		pipe(
-			SignOut.make({}),
-			Command.match({
-				onFailure: error => Message.Failed({text: error.message}),
-				onSuccess: confirmed => Message.SignedOut({confirmed})
-			})
-		)
-	)
-}
 
 function run(action: Action) {
 	return pipe(
@@ -137,7 +128,10 @@ function chosen($: Step, id: string) {
 		return start($, Action.cases.Capture.make({text: $.model.draft}))
 	}
 	if (id === 'paste') return start($, Action.cases.Paste.make({}))
-	if (id === 'sign-out') return signOut($)
+	if (id === 'sign-out') {
+		if ($.model.pending) return $.model
+		return startSignOut($, outcome => Message.SignedOut(outcome))
+	}
 	const narrowed = filtered($, id)
 	if (narrowed !== undefined) return narrowed
 	const action = readerAction($.model, id)
@@ -149,7 +143,7 @@ const Screen = Component.define({
 	message: Message,
 	model: NotesModel,
 	name: 'Stash',
-	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: StashRoute})
+	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: StashRoute, signIns: Schema.optionalKey(Schema.Int)})
 }).make({
 	init: $ =>
 		$.set({
@@ -165,6 +159,7 @@ const Screen = Component.define({
 			revision: 0,
 			route: $.props.route,
 			selected: undefined,
+			...signOutState.init,
 			tag: undefined
 		}).run(Command.map(ReadDraft.make({}), text => Message.Restored({text}))),
 	parts: (p, model) => {
@@ -215,7 +210,7 @@ const Screen = Component.define({
 				open: showsDetail(model.route),
 				select: id => Message.Open({id})
 			}),
-			signIn: p.part((el, event: string) => el.on(event, Message.SignIn()))
+			signOutProblem: signOutNotice(model, p.props.signIns)
 		}
 	},
 	subscriptions: $ => {
@@ -296,7 +291,6 @@ const Screen = Component.define({
 		Compose: ($, input) => $.evolve({composing: input.open}),
 		DismissProblem: $ => $.evolve({problem: undefined}),
 		Draft: ($, input) => $.evolve({draft: input.text}).run(Command.asNoop(StoreDraft.make({text: input.text}))),
-		Failed: ($, input) => $.evolve({pending: false, problem: input.text}),
 		FilterTag: ($, input) => {
 			const next = $.set(select({...$.model, tag: input.tag}))
 			if (showsDetail($.model.route)) return next.run(Command.asNoop(BackToQueue.make({narrowOnly: true})))
@@ -344,34 +338,7 @@ const Screen = Component.define({
 			if ($.model.draft !== input.action.text) return close
 			return close.evolve({draft: ''}).run(Command.asNoop(StoreDraft.make({text: ''})))
 		},
-		SignIn: $ => {
-			if ($.model.pending) return $.model
-			return $.evolve({pending: true, problem: undefined}).run(
-				pipe(
-					Authenticate.make({}),
-					Command.match({
-						onFailure: error => Message.Failed({text: error.message}),
-						onSuccess: signedIn => Message.SignedIn({signedIn})
-					})
-				)
-			)
-		},
-		SignedIn: ($, input) => {
-			const next = $.evolve({pending: false})
-			if (!input.signedIn) return next
-			return next.run(
-				Command.asNoop(Refresh.make({authenticated: true})),
-				Command.map(Wake.make({refresh: false}), text => Message.Problem({text}))
-			)
-		},
-		SignedOut: ($, input) =>
-			$.evolve({
-				pending: false,
-				problem: Boolean.match(input.confirmed, {
-					onFalse: Function.constant('Auth did not confirm ending the shared session.'),
-					onTrue: Function.constUndefined
-				})
-			}).run(Command.asNoop(Refresh.make({authenticated: true}))),
+		SignedOut: ($, input) => endSignOut($, input, $.props.signIns),
 		Wake: $ => $.run(Command.map(Wake.make({refresh: true}), text => Message.Problem({text})))
 	}
 })

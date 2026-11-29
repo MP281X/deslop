@@ -7,6 +7,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import type {ToolbarAction} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
+import {signOutState} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
@@ -46,6 +47,7 @@ export const notesFields = {
 	revision: Schema.Int,
 	route: StashRoute,
 	selected: Schema.UndefinedOr(NoteItem.json),
+	...signOutState.fields,
 	tag: Schema.UndefinedOr(TagName)
 }
 
