@@ -5,7 +5,7 @@ import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
-import {Boolean, Effect, Function, Layer} from 'effect'
+import {Boolean, Effect, Function, Layer, Number} from 'effect'
 
 import type {ButtonOptions, Press} from '@deslop/components/model'
 import {styles} from '@deslop/components/native'
@@ -20,8 +20,8 @@ import {Workspace} from '#view'
 import type {AuthUi} from '#view'
 
 import {marks} from '#identity/view.ts'
-import {Mark} from '#people/screen.ts'
-import {AVATAR} from '#people/view.ts'
+import type {Avatar} from '#people/screen.ts'
+import {avatarStyle} from '#people/view.ts'
 
 const Image: <M>() => Native.ViewElement<M, never, Record<string, unknown>, 'authImage'> = Function.constant(
 	Native.defineView(() => new Native.ViewElement<never, never, Record<string, unknown>, 'authImage'>('authImage'), {
@@ -39,13 +39,14 @@ function MarkImage<M>(uri: string, size: number, avatar = false) {
 		.prop('source', [{height: size, scale: 1, uri, width: size}])
 }
 
-function Cover<M>(h: Native.H<M>, mark: Mark) {
-	if (Mark.isAnyOf(['Device'])(mark)) return MarkImage<M>(marks[mark.device], 20)
+function Picture<M>(h: Native.H<M>, avatar: Avatar, size: number) {
 	return h.view
-		.style(AVATAR)
+		.style(avatarStyle(size))
 		.children(
-			h.text.style(styles.title).children(mark.initial),
-			mark.url !== undefined && MarkImage<M>(mark.url, 28, true)
+			h.text
+				.style({...styles.title, fontSize: Number.round(size * 0.4, 0), fontWeight: '700'})
+				.children(avatar.initial),
+			avatar.url !== undefined && MarkImage<M>(avatar.url, size, true)
 		)
 }
 
@@ -86,11 +87,10 @@ const components = nativeComponents<never>({hue: hues.auth})
 
 const drawing: AuthUi<Native.H<never>, ReturnType<typeof components.view>, View.Content<never>> = {
 	...components,
+	avatar: Picture,
 	button: (h, options) => Control(h, options),
-	cover: Cover,
 	line: Line,
-	memberList: (h, options) =>
-		components.listDetail(h, {list: () => options.rows, selection: options.selection, toolbar: options.toolbar}),
+	mark: undefined,
 	notice: Notice,
 	signIn: (h, options) => Control(h, options, true)
 }
