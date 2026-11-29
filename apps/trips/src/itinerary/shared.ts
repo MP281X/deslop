@@ -1,3 +1,4 @@
+import type {Record} from 'effect'
 import {
 	Array,
 	Boolean,
@@ -7,14 +8,15 @@ import {
 	HashSet,
 	Number,
 	Option,
-	Record,
+	Order,
+	Result,
 	Schema,
 	String,
 	pipe
 } from 'effect'
 
 import {activityProps} from '#activities/shared.ts'
-import type {Flight, FlightId, FlightList, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightId, FlightList, Place, TravelTime} from '#flights/contract.ts'
 import {
 	arrivalClockOf,
 	arrivalOf,
@@ -32,6 +34,7 @@ import {
 	labelled,
 	legIndexOf,
 	line,
+	localDate,
 	spanLabel,
 	stepOf,
 	titleOf,
@@ -48,7 +51,7 @@ const ProblemStatus = Schema.Literals(['error', 'warning'])
 export type ListProblem = {reason: string; status: ProblemStatus}
 
 // "in 25 min", "in 1h 15m", or "in 3 days" from a day out.
-function inSpan(span: Duration.Duration) {
+export function inSpan(span: Duration.Duration) {
 	const hours = Duration.toHours(span)
 	if (hours >= 24) {
 		const days = Number.round(hours / 24, 0)
@@ -82,7 +85,7 @@ export function pastOf(flights: FlightList, now: DateTime.Utc) {
 }
 
 // "Monday 23 November", the date the flight leaves on where it leaves.
-function dateOf(flight: Flight) {
+export function dateOf(flight: Flight) {
 	return DateTime.format(departureOf(flight), {
 		day: 'numeric',
 		locale: 'en-GB',
@@ -92,18 +95,86 @@ function dateOf(flight: Flight) {
 	})
 }
 
-// The coming flights of each date in order, leaving out the flights of `trip`; a connection follows the change to it, found among every flight saved so it keeps its row across a date and after the flight before it left the list.
-export function datesOf(flights: FlightList, now: DateTime.Utc, trip: readonly Flight[]) {
-	const held = HashSet.fromIterable(Array.map(trip, flight => flight.id))
+// Where a place counts as the same: its code, else its name.
+function placeOf(place: Place) {
+	return Option.getOrElse(place.code, () => place.name)
+}
+
+// The coming flights split into trips: each runs until the flight that lands where its first one left from, or until two weeks pass before the next one leaves.
+function tripsIn(flights: readonly Flight[]): Array.NonEmptyReadonlyArray<Flight>[] {
+	return Array.match(flights, {
+		onEmpty: () => [],
+		onNonEmpty: all => {
+			const home = placeOf(Array.headNonEmpty(all).from)
+			const end = pipe(
+				all,
+				Array.findFirstIndex(
+					(flight, index) =>
+						placeOf(flight.to) === home ||
+						pipe(
+							all,
+							Array.get(index + 1),
+							Option.exists(next => Duration.toDays(DateTime.distance(arrivalOf(flight), departureOf(next))) >= 14)
+						)
+				),
+				Option.getOrElse(() => all.length - 1)
+			)
+			const [trip, rest] = Array.splitAtNonEmpty(all, end + 1)
+			return [trip, ...tripsIn(rest)]
+		}
+	})
+}
+
+// A trip is named for where it ends, or for where the stay is longest when it comes back home.
+function nameOf(trip: Array.NonEmptyReadonlyArray<Flight>) {
+	const last = Array.lastNonEmpty(trip)
+	if (placeOf(last.to) !== placeOf(Array.headNonEmpty(trip).from)) return cityOf(last.to)
 	return pipe(
-		upcomingOf(flights, now),
-		Array.filter(flight => !HashSet.has(held, flight.id)),
-		Array.groupBy(dateOf),
-		Record.collect((date, rows) => ({
-			date,
-			rows: Array.map(rows, flight => ({feeder: feederOf(flight, flights), flight}))
-		}))
+		trip,
+		Array.filterMap((flight, index) =>
+			pipe(
+				trip,
+				Array.get(index + 1),
+				Option.match({
+					onNone: () => Result.failVoid,
+					onSome: next =>
+						Result.succeed({place: flight.to, stay: DateTime.distance(arrivalOf(flight), departureOf(next))})
+				})
+			)
+		),
+		Array.sort(Order.mapInput(Duration.Order, (found: {stay: Duration.Duration}) => found.stay)),
+		Array.last,
+		Option.match({onNone: () => cityOf(last.to), onSome: found => cityOf(found.place)})
 	)
+}
+
+function monthOf(at: DateTime.Utc) {
+	return DateTime.format(at, {locale: 'en-GB', month: 'short', timeZone: 'UTC'})
+}
+
+function dayOf(at: DateTime.Utc) {
+	return `${DateTime.toParts(at).day}`
+}
+
+// "4–16 Dec", "28 Nov – 3 Dec" or "4 Dec": the local dates of the first departure and the last landing.
+function rangeOf(trip: Array.NonEmptyReadonlyArray<Flight>) {
+	const first = Array.headNonEmpty(trip)
+	const last = Array.lastNonEmpty(trip)
+	const start = localDate(departureOf(first), first.from.timeZone)
+	const end = localDate(arrivalOf(last), last.to.timeZone)
+	if (DateTime.toEpochMillis(start) === DateTime.toEpochMillis(end)) return `${dayOf(start)} ${monthOf(start)}`
+	if (DateTime.toParts(start).year === DateTime.toParts(end).year && monthOf(start) === monthOf(end)) {
+		return `${dayOf(start)}–${dayOf(end)} ${monthOf(end)}`
+	}
+	return `${dayOf(start)} ${monthOf(start)} – ${dayOf(end)} ${monthOf(end)}`
+}
+
+// The coming flights as trips, soonest first, each with the name and dates it is told by; a connection follows the change to it, found among every flight saved so it keeps its row across a date and after the flight before it left the list.
+export function tripsOf(flights: FlightList, now: DateTime.Utc) {
+	return Array.map(tripsIn(upcomingOf(flights, now)), trip => ({
+		name: `${nameOf(trip)} · ${rangeOf(trip)}`,
+		rows: Array.map(trip, flight => ({feeder: feederOf(flight, flights), flight}))
+	}))
 }
 
 // The day of the next flight not yet an hour past its landing, from every flight saved, so a connection still has the flight before it.
@@ -242,28 +313,19 @@ function inboundOf(flight: Flight, now: DateTime.Utc) {
 	)
 }
 
-// A step of a trip as a row: what happens and when, its muted line as stored, and the flight it opens. At the gate its `gate` and `brief` lead above a laptop's fold, where the line is the same without the gate.
+// A step of the day: what happens and when. At the gate its `gate` and `brief` lead above a laptop's fold.
 type TripStep = {
 	at: DateTime.Utc
 	brief: Option.Option<string>
-	date: string
-	flight: Flight
 	gate: Option.Option<string>
-	key: string
-	line: Option.Option<string>
 	problem: Option.Option<ListProblem>
 	time: string
 	title: string
 	was: Option.Option<string>
 }
 
-function wordsOrNone(parts: Option.Option<string>[]) {
-	return pipe(line(parts), String.capitalize, Option.liftPredicate(String.isNonEmpty))
-}
-
 // A flight's boarding, departure and landing, with the change to the flight after it on its landing.
 function stepsOfFlight(flight: Flight, next: Option.Option<Flight>, now: DateTime.Utc) {
-	const date = dateOf(flight)
 	const terminal = labelled(
 		'Terminal',
 		Option.flatMap(flight.live, live => live.departureTerminal)
@@ -287,12 +349,8 @@ function stepsOfFlight(flight: Flight, next: Option.Option<Flight>, now: DateTim
 	return [
 		{
 			at: boardsAt(flight),
-			brief: wordsOrNone([terminal, seat, group]),
-			date,
-			flight,
+			brief: pipe(line([terminal, seat, group]), String.capitalize, Option.liftPredicate(String.isNonEmpty)),
 			gate,
-			key: `${flight.id} boards`,
-			line: wordsOrNone([terminal, labelled('gate', gate), seat, group]),
 			problem: Option.none<ListProblem>(),
 			time: clockAt(boardsAt(flight), flight.from.timeZone),
 			title: `${titleOf(flight)} boards`,
@@ -301,11 +359,7 @@ function stepsOfFlight(flight: Flight, next: Option.Option<Flight>, now: DateTim
 		{
 			at: departureOf(flight),
 			brief: Option.none<string>(),
-			date,
-			flight,
 			gate: Option.none<string>(),
-			key: `${flight.id} departs`,
-			line: Option.flatMap(flight.live, live => live.aircraft),
 			problem: Option.orElse(troubleOf(flight, now), () => inboundOf(flight, now)),
 			time: clockAt(departureOf(flight), flight.from.timeZone),
 			title: `${titleOf(flight)} departs ${cityOf(flight.from)}`,
@@ -314,11 +368,7 @@ function stepsOfFlight(flight: Flight, next: Option.Option<Flight>, now: DateTim
 		{
 			at: arrivalOf(flight),
 			brief: Option.none<string>(),
-			date,
-			flight,
 			gate: Option.none<string>(),
-			key: `${flight.id} lands`,
-			line: Option.flatMap(change, found => wordsOrNone([found.terminal, Option.some(found.label)])),
 			problem: Option.flatMap(change, found =>
 				Option.liftPredicate<ListProblem>(
 					{reason: line([found.terminal, Option.some(found.label), found.was]), status: 'warning'},
@@ -332,11 +382,11 @@ function stepsOfFlight(flight: Flight, next: Option.Option<Flight>, now: DateTim
 	] satisfies TripStep[]
 }
 
-// The steps of the day the first coming flight belongs to, boarding, departing and landing for each flight still ahead, in order under the date each leaves on.
-export function tripOf(flights: FlightList, now: DateTime.Utc) {
+// The steps of the day the first coming flight belongs to, boarding, departing and landing for each flight still ahead, in order.
+function stepsOf(flights: FlightList, now: DateTime.Utc) {
 	const coming = HashSet.fromIterable(Array.map(upcomingOf(flights, now), flight => flight.id))
 	const journey = Option.getOrElse(nextJourney(flights, now), Array.empty<Flight>)
-	const trip = Array.flatMap(journey, (flight, index) =>
+	return Array.flatMap(journey, (flight, index) =>
 		pipe(
 			coming,
 			HashSet.has(flight.id),
@@ -346,18 +396,6 @@ export function tripOf(flights: FlightList, now: DateTime.Utc) {
 			})
 		)
 	)
-	return {
-		dates: pipe(
-			trip,
-			Array.groupBy(step => step.date),
-			Record.collect((date, steps) => ({date, steps}))
-		),
-		flights: pipe(
-			trip,
-			Array.map(step => step.flight),
-			Array.dedupeWith((left, right) => left.id === right.id)
-		)
-	}
 }
 
 // The next step said large with its small print under it.
@@ -366,7 +404,7 @@ export type NextBoard = {hero: Hero; line: Option.Option<string>}
 // The next step above a laptop's fold in place of the change: its label large, its time with the gate for boarding, and its small print under it. Only a trip with a change to come has one.
 export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
 	if (Option.isNone(boardChangeOf(flights, now))) return Option.none<NextBoard>()
-	const steps = Array.flatMap(tripOf(flights, now).dates, date => date.steps)
+	const steps = stepsOf(flights, now)
 	return pipe(
 		Array.findFirst(steps, step => DateTime.isGreaterThanOrEqualTo(step.at, now)),
 		Option.orElse(() => Array.last(steps)),

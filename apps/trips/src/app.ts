@@ -43,7 +43,7 @@ import {
 
 import {Flight, FlightId, TravelTime} from '#flights/contract.ts'
 import {bookedOf, directionsTo, rideTo, travelLabel, travelTo, TRAVEL_CHOICES} from '#flights/shared.ts'
-import {PAST, boardingPass, dayAt, itinerary} from '#itinerary/screen.ts'
+import {boardingPass, dayAt, itinerary} from '#itinerary/screen.ts'
 import {boardOf, nextBoardOf, openedFlight} from '#itinerary/shared.ts'
 
 const AccountRead = AsyncResult.Schema({error: Schema.Unknown, success: Account})
@@ -56,7 +56,6 @@ const Model = Schema.Struct({
 	account: AccountRead,
 	error: Schema.UndefinedOr(Schema.String),
 	flights: FlightsRead,
-	pastOpen: Schema.Boolean,
 	pasteOpen: Schema.Boolean,
 	pastedText: Schema.String,
 	route: TripsRoute,
@@ -151,7 +150,6 @@ const Screen = Component.define({
 		account: AsyncResult.initial(),
 		error: undefined,
 		flights: AsyncResult.initial(),
-		pastOpen: false,
 		pasteOpen: false,
 		pastedText: '',
 		route: $.props.route,
@@ -249,7 +247,7 @@ const Screen = Component.define({
 		}
 		function readItinerary() {
 			if (!loaded) return undefined
-			return itinerary(flights, now, travel, model.pastOpen)
+			return itinerary(flights, now, travel)
 		}
 
 		return {
@@ -281,9 +279,6 @@ const Screen = Component.define({
 			itinerary: readItinerary(),
 			loading: problem === undefined && flights === undefined && !notFound,
 			missing,
-			past: p.part((el, event: string, rowId: string) =>
-				el.attr('aria-expanded', `${model.pastOpen}`).on(event, Message.Select({id: rowId}))
-			),
 			paste: p.part((el, event: string) => el.on(event, Message.PasteVisibility({open: true}))),
 			pasteOpen: model.pasteOpen,
 			pastedText: model.pastedText,
@@ -417,13 +412,11 @@ const Screen = Component.define({
 		},
 		Reread: $ => $.evolve({error: undefined, woke: DateTime.nowUnsafe()}).run(Command.asNoop(Reload.make({}))),
 		Route: ($, message) => slide($.evolve({route: message.route}), isOpen, $.model.route, message.route),
-		Select: ($, message) => {
-			if (message.id === PAST) return $.evolve({pastOpen: !$.model.pastOpen})
-			return Option.match(Schema.decodeOption(FlightId)(message.id), {
+		Select: ($, message) =>
+			Option.match(Schema.decodeOption(FlightId)(message.id), {
 				onNone: () => $.model,
 				onSome: found => $.run(navigateTo($.model.route, flightRoute(found)))
-			})
-		},
+			}),
 		SignIn: $ => $.evolve({error: undefined}).run(run(Action.cases.Session.make({logout: false}))),
 		SignOut: $ => $.evolve({error: undefined}).run(run(Action.cases.Session.make({logout: true}))),
 		Travel: ($, message) => $.evolve({travel: message.result}),

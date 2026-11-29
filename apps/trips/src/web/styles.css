@@ -16,64 +16,12 @@ body {
 	padding: 16px;
 }
 
-.trips-context,
-.trips-date,
 .trips-sheet p {
 	margin: 0;
 }
 
-.trips-date {
-	padding: 12px 12px 4px;
-	font-weight: 600;
-}
-
-.trips-context {
-	font-family: 'SF Mono', 'Geist Mono Variable', monospace;
-}
-
-.trips-hero {
-	padding: 12px 0 20px;
-}
-
-.trips-date + .trips-hero {
-	padding-inline: 12px;
-}
-
-.trips-hero-figures {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	align-items: baseline;
-	font-variant-numeric: tabular-nums;
-}
-
-.trips-hero-value {
-	color: #f4f4f4;
-	font-size: 34px;
-	font-weight: 650;
-	line-height: 1.16;
-}
-
-.trips-hero-value[data-pending] {
-	opacity: 0.55;
-}
-
-.trips-hero-time {
-	margin-inline-start: auto;
-}
-
-.trips-detail-rows {
-	margin-inline: -12px;
-}
-
 .trips-half {
 	display: none;
-}
-
-.trips-time {
-	display: flex;
-	gap: 6px;
-	font-variant-numeric: tabular-nums;
 }
 
 .trips-control,
