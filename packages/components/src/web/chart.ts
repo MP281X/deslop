@@ -3,7 +3,7 @@ import type {Html} from '@effect/ui/html'
 import {Array, Boolean, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {PERCENT, historyChart, ruler, tracePaths} from '#src/shared/chart.ts'
+import {PERCENT, historyChart, tracePaths} from '#src/shared/chart.ts'
 import type {Reading} from '#src/shared/chart.ts'
 import type {HistoryOptions} from '#src/shared/components.ts'
 
@@ -110,7 +110,7 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 						h.div
 							.class('design-ruler')
 							.attr('aria-hidden', 'true')
-							.children(Array.map(ruler, label => h.span.key(label).children(label)))
+							.children(Array.map(options.ruler, label => h.span.key(label).children(label)))
 					),
 				onTrue: () => h.p.class('design-caption').children(options.empty)
 			})

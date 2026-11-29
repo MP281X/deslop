@@ -4,7 +4,7 @@ import type {Html} from '@effect/ui/html'
 
 import {Boolean, Function, Option} from 'effect'
 
-import {FIGURES, FONT, Menu, TRUNCATE, webStyle} from './design.ts'
+import {FIGURES, FONT, MONO, Menu, TRUNCATE, webStyle} from './design.ts'
 import {NavigateMenu} from './layout.ts'
 
 import type {RowOptions} from '#src/shared/model.ts'
@@ -23,6 +23,14 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 		color: Boolean.match(options.muted === true, {
 			onFalse: Function.constant(ink),
 			onTrue: Function.constant(styles.line.color)
+		})
+	}
+	const line = {
+		...webStyle(styles.line),
+		...TRUNCATE,
+		fontFamily: Boolean.match(options.mono === true, {
+			onFalse: Function.constUndefined,
+			onTrue: Function.constant(MONO)
 		})
 	}
 	return RowModel(h, {
@@ -69,27 +77,61 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 				})
 				.children(
 					options.cover,
-					h.span
-						.style({...webStyle(styles.rowBody), borderTop: `.5px solid ${hairline}`})
-						.children(
-							h.span
-								.style(webStyle(styles.lead))
-								.children(
+					h.span.style({...webStyle(styles.rowBody), borderTop: `.5px solid ${hairline}`}).children(
+						h.span
+							.style(webStyle(styles.lead))
+							.children(
+								row.overline !== undefined &&
 									h.span
-										.style(webStyle(styles.titleLine))
+										.style(webStyle(styles.overlineLine))
 										.children(
-											row.status !== undefined &&
-												h.span.style({...webStyle(styles.dot), backgroundColor: status[row.status]}),
-											h.span.style(title).children(row.title)
+											h.span.style({...webStyle(styles.overline), ...TRUNCATE}).children(row.overline.text),
+											row.overline.time !== undefined &&
+												h.span
+													.style({...webStyle(styles.summary), ...FIGURES, flexShrink: '0', whiteSpace: 'nowrap'})
+													.children(row.overline.time)
 										),
-									row.line !== '' && h.span.style({...webStyle(styles.line), ...TRUNCATE}).children(row.line)
-								),
-							options.trailing ??
-								(row.trailing !== undefined &&
+								h.span
+									.style(webStyle(styles.titleLine))
+									.children(
+										row.status !== undefined &&
+											h.span.style({...webStyle(styles.dot), backgroundColor: status[row.status]}),
+										h.span.style(title).children(row.title)
+									),
+								row.line !== '' &&
 									h.span
-										.style({...webStyle(styles.figure), ...FIGURES, flexShrink: '0', whiteSpace: 'nowrap'})
-										.children(row.trailing))
-						)
+										.style({
+											...line,
+											color: Boolean.match(row.status === 'error', {
+												onFalse: Function.constant(line.color),
+												onTrue: Function.constant(status.error)
+											})
+										})
+										.children(row.line),
+								row.summary !== undefined &&
+									h.span
+										.style({
+											...webStyle(styles.summary),
+											display: '-webkit-box',
+											overflow: 'hidden',
+											webkitBoxOrient: 'vertical',
+											webkitLineClamp: '2'
+										})
+										.children(row.summary)
+							),
+						options.trailing ??
+							(row.trailing !== undefined &&
+								// A long value wraps past 60% of the row, so the title beside it keeps its words.
+								h.span
+									.style({
+										...webStyle(styles.figure),
+										...FIGURES,
+										maxWidth: '60%',
+										overflowWrap: 'anywhere',
+										textAlign: 'right'
+									})
+									.children(row.trailing))
+					)
 				)
 			if (options.actions === undefined) return drawn
 			// The menu opens beside the pointer, or under the row when a key opened it, and flips to stay inside the viewport.

@@ -1,5 +1,6 @@
 import type {DateTime} from 'effect'
 
+import {ruler} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
 
 import type {DeployScreen} from '#app'
@@ -20,8 +21,9 @@ export function historyChart<H, C, S>(
 		now: screen.now,
 		readings,
 		restarts,
+		ruler,
 		summary: summary(readings),
-		title: 'CPU · Past hour',
+		title: 'CPU · last hour',
 		unit: '%'
 	})
 }

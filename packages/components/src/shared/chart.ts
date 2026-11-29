@@ -87,6 +87,7 @@ export function gapSpans(segments: readonly {left: number; right: number}[]) {
 	)
 }
 
+// The last hour's labels under a history's plot.
 export const ruler = ['−60m', '−45m', '−30m', '−15m', 'now']
 
 // The smallest 1, 2, 2.5 or 5 times a power of ten that is at least `value`.

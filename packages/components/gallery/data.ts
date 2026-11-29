@@ -42,7 +42,16 @@ export const rows: readonly RowData[] = [
 	{id: 'opm', line: 'worker · 5106', title: 'OPM', trailing: '13:29'},
 	{id: 'queue', line: 'worker · 23447', title: 'Preview queue', trailing: '13:18'},
 	{id: 'registry', line: 'worker · 23448', title: 'Registry', trailing: '13:09'},
-	{id: 'notes', line: 'worker · 23449', title: 'Notes', trailing: '12:54'}
+	{id: 'notes', line: 'worker · 23449', title: 'Notes', trailing: '12:54'},
+	{
+		id: 'agent-swarms',
+		line: '',
+		overline: {text: 'Nathan Flurry', time: '19m'},
+		summary:
+			'Flurry says one agent tries one solution, so swarms suit agentic fuzzing; Noah says most tasks need about 3 subagents at most.',
+		title: 'Agent swarms: useful for agentic fuzzing, not most tasks'
+	},
+	{id: 'api-key', line: 'sk-••••••••a91f · 5110', title: 'API key', trailing: '12:31'}
 ]
 
 export function detailBody(row: RowData) {

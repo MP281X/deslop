@@ -66,6 +66,15 @@ export const styles = {
 	headline: {color: ink, fontSize: 26, fontWeight: '700', lineHeight: 32},
 	lead: {display: 'flex', flex: 1, flexDirection: 'column', minWidth: 0},
 	line: {color: muted, fontSize: 13, lineHeight: 18},
+	overline: {color: ink, flexShrink: 1, fontSize: 14, fontWeight: '600', lineHeight: 19},
+	overlineLine: {
+		alignItems: 'baseline',
+		display: 'flex',
+		flexDirection: 'row',
+		gap: 8,
+		justifyContent: 'space-between',
+		minWidth: 0
+	},
 	pane: {flex: 1, minHeight: 0, minWidth: 0},
 	panes: {display: 'flex', flex: 1, flexDirection: 'row', minHeight: 0},
 	row: {alignItems: 'center', display: 'flex', flexDirection: 'row', gap: 12, minHeight: 52, paddingInline: 16},
@@ -83,6 +92,7 @@ export const styles = {
 	scale: {color: 'rgba(235,235,245,.6)', fontSize: 11, lineHeight: 14},
 	sheet: {backgroundColor: '#151515', display: 'flex', flexDirection: 'column', gap: 16, padding: 20},
 	sheetActions: {display: 'flex', flexDirection: 'row', gap: 8, justifyContent: 'flex-end'},
+	summary: {color: muted, fontSize: 14, lineHeight: 19},
 	title: {color: ink, flexShrink: 1, fontSize: 16, lineHeight: 21},
 	titleLine: {alignItems: 'center', display: 'flex', flexDirection: 'row', gap: 6, minWidth: 0}
 } as const satisfies Readonly<Record<string, Native.TextStyle>>

@@ -9,7 +9,7 @@ import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import {status} from './design.ts'
 
-import {PERCENT, gapSpans, historyChart, ruler, traceSegments} from '#src/shared/chart.ts'
+import {PERCENT, gapSpans, historyChart, traceSegments} from '#src/shared/chart.ts'
 import type {Reading} from '#src/shared/chart.ts'
 import type {HistoryOptions} from '#src/shared/components.ts'
 import {card, muted, styles} from '#src/shared/styles.ts'
@@ -249,7 +249,7 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions)
 									)
 								),
 								h.view.style({flexDirection: 'row', justifyContent: 'space-between', marginTop: 8}).children(
-									Array.map(ruler, label =>
+									Array.map(options.ruler, label =>
 										h.text
 											.key(label)
 											.style({...styles.scale, fontFamily: 'ui-monospace'})
