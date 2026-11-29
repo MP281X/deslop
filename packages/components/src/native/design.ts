@@ -352,7 +352,8 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 						onTrue: Function.constant(styles.rows.paddingBlock)
 					})
 				})
-				.prop('contentInsetAdjustmentBehavior', 'automatic')
+				// `automatic` insets a list only while its rows overflow it, so a short list would start under the bar.
+				.prop('contentInsetAdjustmentBehavior', 'always')
 				.children(...children),
 			bar !== undefined &&
 				SafeArea<M>()
