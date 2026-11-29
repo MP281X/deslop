@@ -26,7 +26,8 @@ export function addPageTelemetry(applicationName: string) {
 	Atom.runtime.addGlobalLayer(Layer.provide(layerWebTelemetry(applicationName), FetchHttpClient.layer))
 }
 
-export const pageSignIn = Effect.sync(() => {
-	location.replace(signInUrl(location.href))
-	return false
-})
+// The page leaves for Auth, so the sign-in stays running until it is gone.
+export const pageSignIn = Effect.andThen(
+	Effect.sync(() => location.replace(signInUrl(location.href))),
+	Effect.never
+)
