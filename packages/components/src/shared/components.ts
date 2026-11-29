@@ -92,7 +92,6 @@ export type HueDrawing<H, C, S> = {
 	paragraph: (host: H, text: string, alert?: boolean) => PaneLeaf<C>
 	// The iPhone's regular sheet detent; the web sizes the sheet to its content.
 	regularSheetHeight?: number | Absent
-	row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
 	rowWithAction: (host: H, id: string, row: C, action?: C) => PaneLeaf<C>
 	// A heading, if the title is not empty, above a rounded card holding its rows.
 	section: (host: H, title: string, content: C) => PaneLeaf<C>
@@ -108,19 +107,23 @@ export type HueDrawing<H, C, S> = {
 export type Components<H, C, S> = HueDrawing<H, C, S> & {
 	chip: (host: H, options: ChipOptions) => PaneLeaf<C>
 	history: (host: H, options: HistoryOptions) => PaneLeaf<C>
+	// The hue colours the iPhone's swipe button.
+	row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
 }
 
 export function withHue<H, C, S>(
 	drawing: HueDrawing<H, C, S> & {
 		chip: (host: H, hue: string, options: ChipOptions) => PaneLeaf<C>
 		history: (host: H, hue: string, options: HistoryOptions) => PaneLeaf<C>
+		row: (host: H, hue: string, options: RowOptions<C>) => PaneLeaf<C>
 	},
 	hue: string
 ): Components<H, C, S> {
 	return {
 		...drawing,
 		chip: (host, options) => drawing.chip(host, hue, options),
-		history: (host, options) => drawing.history(host, hue, options)
+		history: (host, options) => drawing.history(host, hue, options),
+		row: (host, options) => drawing.row(host, hue, options)
 	}
 }
 

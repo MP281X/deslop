@@ -18,6 +18,7 @@
 		"./styles": "./src/shared/styles.ts",
 		"./web": "./src/web/design.ts",
 		"./web/components": "./src/web/components.ts",
+		"./web/menu": "./src/web/menu.ts",
 		"./web/page": "./src/web/page.ts",
 		"./native": "./src/native/design.ts",
 		"./native/*": "./src/native/*.ts",

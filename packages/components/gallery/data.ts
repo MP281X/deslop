@@ -1,4 +1,4 @@
-import {Array, DateTime, Option} from 'effect'
+import {Array, DateTime, Function, Option, String} from 'effect'
 
 import type {Reading} from '#src/shared/chart.ts'
 import type {RowData} from '#src/shared/model.ts'
@@ -51,4 +51,15 @@ export function detailBody(row: RowData) {
 
 export function detailFigure(row: RowData) {
 	return `Last update   ${row.trailing ?? '—'}`
+}
+
+export function logLines(row: RowData) {
+	return Array.join(
+		[
+			`14:41:58 ${row.title} started`,
+			`14:42:01 listening on :${Option.getOrElse(Array.last(String.split(row.line, ' · ')), Function.constant(''))}`,
+			`14:42:07 ${row.problem?.reason ?? 'health check ok'}`
+		],
+		'\n'
+	)
 }

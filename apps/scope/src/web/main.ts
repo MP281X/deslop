@@ -8,8 +8,9 @@ import {Array, Boolean, Function, Layer, Option} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
-import {Row, WatchLayout, selected, status, styles, webStyle} from '@deslop/components/web'
+import {WatchLayout, selected, status, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
+import {Row} from '@deslop/components/web/menu'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 

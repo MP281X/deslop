@@ -4,7 +4,8 @@ import type {Html} from '@effect/ui/html'
 import {Array, Boolean, Function, Number, Option} from 'effect'
 
 import {History, Sparkline} from './chart.ts'
-import {Card, DetailSkeleton, Icon, Layout, ListDetail, Row, status, styles, webStyle} from './design.ts'
+import {Card, DetailSkeleton, Icon, Layout, ListDetail, status, styles, webStyle} from './design.ts'
+import {Row} from './menu.ts'
 
 import {chipPaint, withHue} from '#src/shared/components.ts'
 import type {
@@ -294,7 +295,7 @@ export function webComponents<M>(options: {
 			metric: Metric,
 			notice: Notice,
 			paragraph: Paragraph,
-			row: Row,
+			row: (h, _hue, row) => Row(h, row),
 			rowWithAction: RowWithAction,
 			section: Section,
 			skeleton: DetailSkeleton,

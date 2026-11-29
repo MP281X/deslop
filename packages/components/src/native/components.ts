@@ -1,8 +1,8 @@
 import type {View} from '@effect/ui'
-import {Native} from '@effect/ui-native'
+import type {Native} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Function, Number, Option} from 'effect'
+import {Array, Boolean, Number, Option} from 'effect'
 
 import {History, Sparkline} from './chart.ts'
 import {
@@ -10,7 +10,7 @@ import {
 	DetailSkeleton,
 	Layout,
 	ListDetail,
-	Row,
+	NativeImage,
 	black,
 	fold,
 	ink,
@@ -18,6 +18,7 @@ import {
 	status,
 	styles
 } from './design.ts'
+import {Row} from './swipe.ts'
 import {symbols} from './symbols.gen.ts'
 
 import {chipPaint, withHue} from '#src/shared/components.ts'
@@ -36,11 +37,6 @@ import type {ButtonOptions, FactsOptions, Figure, PaneLeaf, Press} from '#src/sh
 
 const FIGURES = ['tabular-nums'] as const
 const controls = nativeControls()
-const NativeImage: <M>() => Native.ViewElement<M, never, Record<string, unknown>, 'designImage'> = Function.constant(
-	Native.defineView(() => new Native.ViewElement<never, never, Record<string, unknown>, 'designImage'>('designImage'), {
-		viewName: 'RCTImageView'
-	})
-)
 
 function Button<M>(h: Native.H<M>, options: ButtonOptions) {
 	const element = options.press(options.press(h.view, 'press'), 'accessibilityTap')
@@ -302,7 +298,7 @@ export function nativeComponents<M>(options: {
 			notice: controls.Notice,
 			paragraph: Paragraph,
 			regularSheetHeight: 0.58,
-			row: Row,
+			row: (h, hue, row) => Row(h, row, hue),
 			rowWithAction: RowWithAction,
 			section: Section,
 			skeleton: DetailSkeleton,

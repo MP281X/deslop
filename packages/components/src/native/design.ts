@@ -10,7 +10,6 @@ import {Array, Boolean, Effect, Function, Option, Predicate, Schema, Stream, pip
 
 import {
 	ListModel,
-	RowModel,
 	detailState,
 	listChildren,
 	listToolbar,
@@ -23,7 +22,6 @@ import type {
 	ListOptions,
 	ListParts,
 	PaneLeaf,
-	RowOptions,
 	SheetOptions,
 	SkeletonBar,
 	ToolbarAction,
@@ -31,9 +29,7 @@ import type {
 } from '#src/shared/model.ts'
 import {black, fold, hairline, ink, selected, status, styles} from '#src/shared/styles.ts'
 
-const FIGURES = ['tabular-nums'] as const
 const PRESSED_STYLE = {backgroundColor: '#2b2b2b'}
-const ROW_PRESSED_STYLE = {backgroundColor: 'rgba(255,255,255,.1)'}
 // The Duo system column overlays Fabric.
 const SYSTEM_COLUMN_WIDTH = 76
 const SCREEN_STYLE = {
@@ -62,67 +58,7 @@ const Stack = native('designStack', 'RNSScreenStack')
 const Screen = native('designScreen', 'RNSScreen')
 const Header = native('designHeader', 'RNSScreenStackHeaderConfig')
 const SafeArea = native('designSafeArea', 'RNCSafeAreaView')
-
-export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput<M, R>>) {
-	const title = {
-		...styles.title,
-		color: Boolean.match(options.muted === true, {
-			onFalse: Function.constant(styles.title.color),
-			onTrue: Function.constant(styles.line.color)
-		})
-	}
-	return RowModel(h, {
-		key: options.item.id,
-		props: options.item,
-		view: row => {
-			const trailing = Boolean.match(row.trailing === undefined, {
-				onFalse: () => `, ${row.trailing}`,
-				onTrue: Function.constant('')
-			})
-			const element = Option.match(Option.fromUndefinedOr(options.select), {
-				onNone: () => h.view,
-				onSome: pick =>
-					Pressable(h, {
-						element: pick(pick(h.view, 'accessibilityTap', options.item.id), 'press', options.item.id),
-						props: {pressedStyle: ROW_PRESSED_STYLE}
-					})
-						.prop('accessible', true)
-						.prop('accessibilityRole', 'button')
-						.prop('accessibilityState', {selected: options.active})
-						.prop('accessibilityLabel', `${row.title}, ${row.line}${trailing}`)
-			})
-			return element
-				.style({
-					...styles.row,
-					backgroundColor: Boolean.match(options.active, {
-						onFalse: Function.constant('transparent'),
-						onTrue: Function.constant(selected)
-					})
-				})
-				.children(
-					options.cover,
-					h.view
-						.style({...styles.rowBody, borderTopColor: hairline, borderTopWidth: 0.5})
-						.children(
-							h.view
-								.style(styles.lead)
-								.children(
-									h.view
-										.style(styles.titleLine)
-										.children(
-											row.status !== undefined && h.view.style({...styles.dot, backgroundColor: status[row.status]}),
-											h.text.style(title).prop('numberOfLines', 1).children(row.title)
-										),
-									row.line !== '' && h.text.style(styles.line).prop('numberOfLines', 1).children(row.line)
-								),
-							options.trailing ??
-								(row.trailing !== undefined &&
-									h.text.style({...styles.figure, fontVariant: FIGURES}).children(row.trailing))
-						)
-				)
-		}
-	})
-}
+export const NativeImage = native('designImage', 'RCTImageView')
 
 function nativeAction(action: ToolbarAction, index: number) {
 	const button = {
