@@ -338,7 +338,7 @@ export function nativeControls(
 	return {Button, Notice}
 }
 
-const UpdateMessage = UiSchema.TaggedEnum({Changed: {ready: Schema.Boolean}, Restarted: {}})
+const UpdateMessage = UiSchema.TaggedEnum({Changed: {ready: Schema.Boolean}, Restarted: {}, Settled: {}})
 
 // Whether a newer version waits to start, and the press that starts it.
 const UpdateModel = Component.define({
@@ -356,9 +356,18 @@ const UpdateModel = Component.define({
 			'DesignUpdate',
 			Stream.map(restartStream, next => UpdateMessage.Changed({ready: Option.isSome(next)}))
 		),
-		$.model.restarting && Subscription.make('DesignRestart', Stream.drain(Stream.fromEffect(restart)))
+		// A restart that returns failed, so the next press tries again.
+		$.model.restarting &&
+			Subscription.make(
+				'DesignRestart',
+				Stream.map(Stream.fromEffect(restart), () => UpdateMessage.Settled())
+			)
 	],
-	update: {Changed: ($, message) => $.evolve({ready: message.ready}), Restarted: $ => $.evolve({restarting: true})}
+	update: {
+		Changed: ($, message) => $.evolve({ready: message.ready}),
+		Restarted: $ => $.evolve({restarting: true}),
+		Settled: $ => $.evolve({restarting: false})
+	}
 })
 
 type UpdateParts = Component.Headless.Parts<typeof UpdateModel>
@@ -388,8 +397,8 @@ function UpdateCapsule<M>(h: Native.H<M>, update: UpdateParts) {
 	)
 }
 
-// A capsule 12 pt above the bottom safe area, over any screen, once a newer version has downloaded. A list with a floating bar of its own stacks the capsule above it instead, and the detail pushed over that list draws its own.
-function UpdateBar<M>(h: Native.H<M>) {
+// A capsule 12 pt above the bottom safe area, over any screen, once a newer version has downloaded: `start` keeps it clear of a list beside the detail, `foot` lifts it over a list's floating bar.
+function UpdateBar<M>(h: Native.H<M>, place: {readonly foot: number; readonly start: number}) {
 	return UpdateModel(h, {
 		key: 'update-bar',
 		view: update =>
@@ -399,7 +408,7 @@ function UpdateBar<M>(h: Native.H<M>) {
 				.prop('pointerEvents', 'box-none')
 				.children(
 					h.view
-						.style({flex: 1, justifyContent: 'flex-end', paddingBottom: 12})
+						.style({flex: 1, justifyContent: 'flex-end', paddingBottom: 12 + place.foot, paddingLeft: place.start})
 						.prop('pointerEvents', 'box-none')
 						.children(UpdateCapsule(h, update))
 				)
@@ -418,7 +427,7 @@ export function Layout<M, R>(
 				screen<M>('layout').children(options.content, header<M>(options.toolbar !== undefined, options.toolbar)),
 				options.sheet !== undefined && Sheet(h, options.sheet)
 			),
-		UpdateBar(h)
+		UpdateBar(h, {foot: 0, start: 0})
 	)
 }
 
@@ -460,36 +469,39 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 		const children = listChildren<PaneLeaf<Native.NoTextInput<M, R>>, Native.NoTextInput<M, R>>(options, parts, () =>
 			ListSkeleton(h)
 		)
-		function rows(foot: number) {
-			return h.scroll
-				.style(styles.pane)
-				.contentContainerStyle({...styles.rows, flexGrow: 1, paddingBottom: foot})
-				// `automatic` insets a list only while its rows overflow it, so a short list would start under the bar.
-				.prop('contentInsetAdjustmentBehavior', 'always')
-				.children(...children)
-		}
-		if (bar === undefined) return h.view.style(listStyle(parts)).children(rows(styles.rows.paddingBlock))
-		// The capsule sits 12 pt above the bar, and the rows keep clear of both.
+		const foot = Option.match(Option.fromUndefinedOr(bar), {
+			onNone: Function.constant(styles.rows.paddingBlock),
+			onSome: Function.constant(76)
+		})
+		// The rows keep clear of the bar and, while it shows, of the capsule over them.
 		return UpdateModel(h, {
 			key: 'update-list',
 			view: update =>
 				h.view.style(listStyle(parts)).children(
-					rows(
-						Boolean.match(update.ready, {
-							onFalse: Function.constant(76),
-							onTrue: Function.constant(76 + CAPSULE_CLEARANCE)
+					h.scroll
+						.style(styles.pane)
+						.contentContainerStyle({
+							...styles.rows,
+							flexGrow: 1,
+							paddingBottom: Boolean.match(update.ready, {
+								onFalse: Function.constant(foot),
+								onTrue: Function.constant(foot + CAPSULE_CLEARANCE)
+							})
 						})
-					),
-					SafeArea<M>()
-						.style({bottom: 0, left: 0, position: 'absolute', right: 0})
-						.prop('edges', {bottom: 'additive', left: 'off', right: 'off', top: 'off'})
-						.prop('pointerEvents', 'box-none')
-						.children(
-							h.view
-								.style({gap: 12, marginBottom: 12, marginHorizontal: styles.rows.paddingInline})
-								.prop('pointerEvents', 'box-none')
-								.children(UpdateCapsule(h, update), bar)
-						)
+						// `automatic` insets a list only while its rows overflow it, so a short list would start under the bar.
+						.prop('contentInsetAdjustmentBehavior', 'always')
+						.children(...children),
+					bar !== undefined &&
+						SafeArea<M>()
+							.style({bottom: 0, left: 0, position: 'absolute', right: 0})
+							.prop('edges', {bottom: 'additive', left: 'off', right: 'off', top: 'off'})
+							.prop('pointerEvents', 'box-none')
+							.children(
+								h.view
+									.style({marginBottom: 12, marginHorizontal: styles.rows.paddingInline})
+									.prop('pointerEvents', 'box-none')
+									.children(bar)
+							)
 				)
 		})
 	}
@@ -512,12 +524,21 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 								.back(screen<M>('detail'), 'dismissed')
 								.children(
 									listArea<M>().children(detail()),
-									bar !== undefined && UpdateBar(h),
 									chrome<M>(parts, true, listToolbar(options.toolbar, options.detailToolbar, false, true))
 								),
 						options.sheet !== undefined && Sheet(h, options.sheet)
 					),
-				bar === undefined && UpdateBar(h)
+				// Over the detail when the list is beside it, and above the list's bar when that list fills the screen.
+				UpdateBar(h, {
+					foot: Boolean.match(bar !== undefined && !parts.showSidebar && !detailLayout.opened, {
+						onFalse: Function.constant(0),
+						onTrue: Function.constant(76)
+					}),
+					start: Boolean.match(parts.showSidebar && !parts.listHidden, {
+						onFalse: Function.constant(0),
+						onTrue: () => parts.splitWidth
+					})
+				})
 			)
 	})
 }
