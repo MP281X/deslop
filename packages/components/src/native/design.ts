@@ -385,7 +385,7 @@ function UpdateCapsule<M>(h: Native.H<M>, update: UpdateParts) {
 	)
 }
 
-// A capsule 12 pt above the bottom safe area, over any screen, once a newer version has downloaded. A list with a floating bar of its own stacks the capsule above it instead.
+// A capsule 12 pt above the bottom safe area, over any screen, once a newer version has downloaded. A list with a floating bar of its own stacks the capsule above it instead, and the detail pushed over that list draws its own.
 function UpdateBar<M>(h: Native.H<M>) {
 	return UpdateModel(h, {
 		key: 'update-bar',
@@ -495,6 +495,7 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 								.back(screen<M>('detail'), 'dismissed')
 								.children(
 									listArea<M>().children(detail()),
+									bar !== undefined && UpdateBar(h),
 									chrome<M>(parts, true, listToolbar(options.toolbar, options.detailToolbar, false, true))
 								),
 						options.sheet !== undefined && Sheet(h, options.sheet)
