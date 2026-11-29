@@ -31,6 +31,9 @@ import type {
 } from '#src/shared/model.ts'
 import {black, card, fold, hairline, ink, status, styles} from '#src/shared/styles.ts'
 
+// What content keeps clear of under the capsule: 40 pt of button in 5 pt of padding and a hairline border, and the 12 pt gap above what it floats over.
+const CAPSULE_CLEARANCE = 51 + 12
+
 const PRESSED_STYLE = {backgroundColor: '#2b2b2b'}
 const SCREEN_STYLE = {
 	backgroundColor: black,
@@ -422,21 +425,30 @@ export function Layout<M, R>(
 export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoTextInput<M, R>>) {
 	const detailLayout = detailState(options)
 
+	// The detail's foot scrolls clear of the capsule while it shows.
 	function detail() {
-		return (
-			h.scroll
-				.key(detailLayout.props.id ?? 'board')
-				.style(styles.pane)
-				.contentContainerStyle(styles.detail)
-				// Beside the list, `automatic` insets only the list's scroll view, so the detail would sit under the bar.
-				.prop('contentInsetAdjustmentBehavior', 'always')
-				.children(
-					Boolean.match(detailLayout.pending, {
-						onFalse: () => paneChildren(options.detail),
-						onTrue: () => [DetailSkeleton(h)]
+		return UpdateModel(h, {
+			key: 'update-detail',
+			view: update =>
+				h.scroll
+					.key(detailLayout.props.id ?? 'board')
+					.style(styles.pane)
+					.contentContainerStyle({
+						...styles.detail,
+						paddingBottom: Boolean.match(update.ready, {
+							onFalse: Function.constant(styles.detail.padding),
+							onTrue: Function.constant(styles.detail.padding + CAPSULE_CLEARANCE)
+						})
 					})
-				)
-		)
+					// Beside the list, `automatic` insets only the list's scroll view, so the detail would sit under the bar.
+					.prop('contentInsetAdjustmentBehavior', 'always')
+					.children(
+						Boolean.match(detailLayout.pending, {
+							onFalse: () => paneChildren(options.detail),
+							onTrue: () => [DetailSkeleton(h)]
+						})
+					)
+		})
 	}
 
 	// The bar floats over the rows' foot above the bottom safe area; 76 clears its height and the gap under it, so the last row scrolls clear of it.
@@ -457,12 +469,17 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 				.children(...children)
 		}
 		if (bar === undefined) return h.view.style(listStyle(parts)).children(rows(styles.rows.paddingBlock))
-		// The capsule sits 12 pt above the bar, and the rows keep clear of both; the capsule is 40 pt of button in 5 pt of padding and a hairline border.
+		// The capsule sits 12 pt above the bar, and the rows keep clear of both.
 		return UpdateModel(h, {
 			key: 'update-list',
 			view: update =>
 				h.view.style(listStyle(parts)).children(
-					rows(Boolean.match(update.ready, {onFalse: Function.constant(76), onTrue: Function.constant(76 + 51 + 12)})),
+					rows(
+						Boolean.match(update.ready, {
+							onFalse: Function.constant(76),
+							onTrue: Function.constant(76 + CAPSULE_CLEARANCE)
+						})
+					),
 					SafeArea<M>()
 						.style({bottom: 0, left: 0, position: 'absolute', right: 0})
 						.prop('edges', {bottom: 'additive', left: 'off', right: 'off', top: 'off'})
