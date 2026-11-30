@@ -21,8 +21,8 @@ import {
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {queryWords} from '#notes/content.ts'
-import {NoteChangeVersion, NoteId, NoteItem, NotesCursor, NotesError} from '#notes/contract.ts'
-import {Notes, asNotesError, asStorageNotesError, missing} from '#notes/server.ts'
+import {Note, NoteChangeVersion, NoteId, NoteItem, NotesCursor, NotesError} from '#notes/contract.ts'
+import {asNotesError, asStorageNotesError, missing} from '#notes/server.ts'
 import {Sources} from '#sources/server.ts'
 
 // A source that failed is asked again soon.
@@ -37,7 +37,6 @@ function lifetime<A, E>(exit: Exit.Exit<A, E>) {
 export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/server/Listing', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
-		const notes = yield* Notes
 		const sources = yield* Sources
 		// The server keeps no pictures on disk: what a post shows is read from its source when a note opens and held in memory for a few minutes, so the phone's requests for its pictures share one read.
 		const lists = yield* Cache.makeWith(sources.photos, {capacity: 32, timeToLive: lifetime})
@@ -98,6 +97,16 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 			Result: NoteItem,
 			execute: id => sql`SELECT ${itemColumns} FROM notes WHERE id = ${id}`
 		})
+		const findBody = SqlSchema.findOneOption({
+			Request: NoteId,
+			Result: Schema.Struct(Struct.pick(Note.fields, ['body'])),
+			execute: id => sql`SELECT body FROM notes WHERE id = ${id}`
+		})
+		const findUrl = SqlSchema.findOneOption({
+			Request: NoteId,
+			Result: Schema.Struct(Struct.pick(Note.fields, ['url'])),
+			execute: id => sql`SELECT url FROM notes WHERE id = ${id}`
+		})
 		const latestVersion = SqlSchema.findOne({
 			Request: Schema.Void,
 			Result: Schema.Struct({version: Schema.Int}),
@@ -144,10 +153,19 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 				Option.match({onNone: () => Effect.fail(missing), onSome: Effect.succeed})
 			)
 		}
+		function mediaLink(id: NoteId) {
+			return Effect.map(
+				asNotesError(findUrl(id)),
+				Option.flatMap(note => note.url)
+			)
+		}
 
 		return {
 			body: Effect.fn('Listing.body')(function* (id: NoteId) {
-				return Struct.pick(yield* notes.get(id), ['body'])
+				return yield* Effect.flatMap(
+					asNotesError(findBody(id)),
+					Option.match({onNone: () => Effect.fail(missing), onSome: Effect.succeed})
+				)
 			}),
 			// What the phone watches: the whole list first, then only what changed, after each commit.
 			events: pipe(
@@ -233,16 +251,14 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 			}),
 			// How many pictures the note's post shows, read from its source now; a note without a link has none.
 			media: Effect.fn('Listing.media')(function* (id: NoteId) {
-				return yield* pipe(
-					notes.findNote(id),
-					Effect.map(Option.flatMap(note => note.url)),
-					Effect.flatMap(Option.match({onNone: () => Effect.succeed(0), onSome: mediaReader.count}))
+				return yield* Effect.flatMap(
+					mediaLink(id),
+					Option.match({onNone: () => Effect.succeed(0), onSome: mediaReader.count})
 				)
 			}),
 			mediaFile: Effect.fn('Listing.mediaFile')(function* (id: NoteId, index: number) {
 				const link = yield* pipe(
-					notes.findNote(id),
-					Effect.map(Option.flatMap(note => note.url)),
+					mediaLink(id),
 					Effect.flatMap(Effect.fromOption),
 					Effect.catchTag('NoSuchElementError', () => NotesError.make({message: 'This note has no media.'}))
 				)

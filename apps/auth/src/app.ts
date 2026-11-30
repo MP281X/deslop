@@ -6,7 +6,6 @@ import {Array, Boolean, Option, Schema, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {ToolbarOptions} from '@deslop/components/model'
 import {needsSignInCause, blockingFailure} from '@deslop/runtime/client/live-stream'
 import {goBack, listBehind, openItem, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
@@ -139,12 +138,10 @@ const Screen = Component.define({
 			open: isDetail(model.route),
 			select: id => Message.Select({id: UserId.make(id)})
 		})
-		const choose = p.part((el, event: string, identify: Parameters<ToolbarOptions['choose']>[2]) =>
-			el.on(event, payload => {
-				const id = identify(payload)
-				if (id === 'sign-out') return Message.SignOut()
-				if (id !== undefined) return Message.Choose({id, source: 'detail'})
-				return undefined
+		const choose = p.part(
+			chooseToolbar<Message>(choice => {
+				if (choice.id === 'sign-out') return Message.SignOut()
+				return Message.Choose({id: choice.id, source: 'detail'})
 			})
 		)
 		const chooseRow = p.part(chooseToolbar<Message>(chosen => Message.Choose({id: chosen.id, source: 'row'})))
