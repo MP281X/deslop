@@ -21,6 +21,10 @@
 	color: #aaa !important;
 }
 
+.design-row[aria-current='true'] span[style^='color:#ff453a;'] {
+	color: #ff837b !important;
+}
+
 /* Hairlines beside a selected row are clear: its own, and the next row's, which a menu or an action may wrap. */
 .design-row[aria-current='true'],
 .design-row[aria-current='true'] + .design-row,
