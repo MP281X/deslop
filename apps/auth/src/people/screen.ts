@@ -108,12 +108,15 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 	const waiting = person.role === 'Waiting'
 	function trailing() {
 		if (membership === undefined) return undefined
-		return Option.getOrUndefined(
-			Option.map(membership.since, since => {
-				if (waiting && now !== undefined) return ageOf(since, now)
-				return monthOf(since)
-			})
-		)
+		if (waiting && now !== undefined) {
+			return pipe(
+				membership.requestedAt,
+				Option.orElse(() => membership.since),
+				Option.map(at => ageOf(at, now)),
+				Option.getOrUndefined
+			)
+		}
+		return Option.getOrUndefined(Option.map(membership.since, monthOf))
 	}
 	return {
 		item: {

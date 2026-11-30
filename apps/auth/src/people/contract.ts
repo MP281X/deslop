@@ -19,7 +19,11 @@ export const Account = Schema.Struct({
 })
 
 export type Person = typeof Person.Type
-export const Person = Schema.Struct({...Account.fields, since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)})
+export const Person = Schema.Struct({
+	...Account.fields,
+	requestedAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
+	since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
+})
 
 export type AdmitParams = typeof AdmitParams.Type
 export const AdmitParams = Schema.Struct({allow: Schema.Boolean, id: UserId})
@@ -37,6 +41,8 @@ export class Member extends Model.Class<Member>('Member')({
 	fullName: Model.FieldOption(Schema.String),
 	id: User.fields.id,
 	name: User.fields.name,
+	// When this browser request began waiting; older requests have no recorded time.
+	requestedAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	// When the person was first seen or first asked for access, then when an admin allowed their browser.
 	since: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	// A browser's access, which only a GitHub sign-in asks for; none for someone seen only on the tailnet or declined.

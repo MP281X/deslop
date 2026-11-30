@@ -46,6 +46,10 @@ export const peopleMigrations = Layer.effectDiscard(
 			'0005_bindings': Effect.flatMap(
 				SqlClient.SqlClient,
 				sql => sql`CREATE TABLE tailnet_bindings (tailnetId TEXT PRIMARY KEY, userId TEXT NOT NULL) STRICT`
+			),
+			'0006_requested_at': Effect.flatMap(
+				SqlClient.SqlClient,
+				sql => sql`ALTER TABLE members ADD COLUMN requestedAt INTEGER`
 			)
 		}),
 		table: 'members_migrations'

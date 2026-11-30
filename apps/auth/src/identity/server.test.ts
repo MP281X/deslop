@@ -34,6 +34,7 @@ const member = {
 	fullName: Option.none(),
 	id: ID,
 	name: 'person',
+	requestedAt: Option.none(),
 	since: Option.none(),
 	status: Option.some('Allowed' as const),
 	tailnet: false
