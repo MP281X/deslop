@@ -4,17 +4,23 @@ import {Array, DateTime, Option, Struct} from 'effect'
 
 import {Chapter, ChapterNumber, Post, keyOf} from './contract.ts'
 import type {Series} from './contract.ts'
-import {chaptersFromIndex, missingRanges, postFrom, revisionCandidates, roundChapters} from './discovery.ts'
+import {
+	alreadyAnnounced,
+	chaptersFromIndex,
+	missingRanges,
+	pagesFromReader,
+	postsFromReader,
+	revisionCandidates,
+	roundChapters
+} from './discovery.ts'
 
-const LINK = '<a href="https://cubari.moe/read/imgchest/abc123xyz/1/1/">[link]</a>'
-
-function redditPost(number: number, revised: boolean, at: string, link: string) {
+function releasePost(number: number, revised: boolean, at: string, link: string, series: Series = 'manga') {
 	return Post.make({
 		links: [link],
 		number: ChapterNumber.make(number),
 		postedAt: DateTime.makeUnsafe(at),
 		revised,
-		series: 'manga'
+		series
 	})
 }
 
@@ -47,68 +53,80 @@ it('announces index releases above the series high while silently filling gaps a
 	)
 })
 
-it('classifies English manga and webcomic releases, preserving revisions and skipping raws and discussion', () => {
+it('reads dated English releases from the MangaBerri listing, not raws or other titles', () => {
 	assert.deepStrictEqual(
-		Array.map(
-			[
-				{content: LINK, title: 'Chapter 242 [English]'},
-				{content: LINK, title: '[Revised] Chapter 211 [English]'},
-				{content: LINK, title: '[Revised] Chapter 210 [English]'},
-				{content: LINK, title: '[New Revised] Chapter 202 [English]'},
-				{content: LINK, title: '[New Revised] Chapter 198 [English]'},
-				{content: LINK, title: '[New Revised] Chapter 196 [English]'},
-				{content: LINK, title: '[Revised II] Chapter 198/243 [English]'},
-				{content: LINK, title: '[Revised II] Chapter 202/247 [English]'},
-				{content: LINK, title: '[Webcomic] Chapter 160 [English]'},
-				{content: LINK, title: '[Webcomic] [Revised] Chapter 159 [English]'},
-				{content: LINK, title: 'Chapter 237/282 [English]'},
-				{content: LINK, title: 'Chapter 242/287 [Translations]'},
-				{content: LINK, title: '[Webcomic] Chapter 160 [RAW]'},
-				{content: LINK, title: '[OC] Webcomic Chapter 160'},
-				{content: LINK, title: 'RAW 243'},
-				{content: 'no link here', title: 'Chapter 241 [English]'}
-			],
-			post =>
-				Option.map(postFrom({...post, published: '2026-10-21T15:27:52+00:00'}), found => [
-					found.series,
-					found.number,
-					found.revised
-				])
+		postsFromReader(
+			`
+		<a data-chapter-group="chapters" data-chapter-name="244 chapter 244" href="https://mangaberri.com/read/one-punch-man/50003"><strong>Chapter 244</strong><span>80 views · Nov 20, 2026 <span class="pink">↗</span></span></a>
+		<a data-chapter-group="raws" data-chapter-name="245 chapter 245" href="https://mangaberri.com/read/one-punch-man/50004"><strong>Chapter 245</strong><span>80 views · Nov 24, 2026</span></a>
+		<a data-chapter-group="chapters" data-chapter-name="1 chapter 1" href="https://mangaberri.com/read/other-title/123"><strong>Chapter 1</strong><span>80 views · Nov 24, 2026</span></a>
+	`,
+			'manga'
 		),
 		[
-			Option.some(['manga', 242, false]),
-			Option.some(['manga', 211, true]),
-			Option.some(['manga', 210, true]),
-			Option.some(['manga', 202, true]),
-			Option.some(['manga', 198, true]),
-			Option.some(['manga', 196, true]),
-			Option.some(['manga', 198, true]),
-			Option.some(['manga', 202, true]),
-			Option.some(['webcomic', 160, false]),
-			Option.some(['webcomic', 159, true]),
-			Option.some(['manga', 237, false]),
-			Option.some(['manga', 242, false]),
-			Option.none(),
-			Option.none(),
-			Option.none(),
-			Option.none()
+			Post.make({
+				links: ['https://mangaberri.com/read/one-punch-man/50003'],
+				number: ChapterNumber.make(244),
+				postedAt: DateTime.makeUnsafe('2026-11-20T00:00:00Z'),
+				revised: false,
+				series: 'manga'
+			})
 		]
 	)
 })
 
-it('reads the reader links and publication time of a post', () => {
+it('reads each dated webcomic card once, ignoring its second link and an undated card', () => {
 	assert.deepStrictEqual(
-		Option.map(
-			postFrom({
-				content: `${LINK} <a href="https://cubari.moe/read/gist/OPM/242/1/">mirror</a> ${LINK}`,
-				published: '2026-10-21T15:27:52+00:00',
-				title: 'Chapter 242 [English]'
-			}),
-			found => [found.links, DateTime.formatIso(found.postedAt)]
+		postsFromReader(
+			`
+		<article><a class="line-clamp-2 block" id="161" href="/read/161">Chapter 161</a></article>
+		<article><a class="line-clamp-2 block" id="160" href="/read/160">Chapter 160</a></h2>
+		<div><span>Updated:</span><time class="text-black font-bold" dateTime="2026-07-12T07:07:33.206Z">July 12, 2026</time></div>
+		<a class="rough-btn" aria-label="Read Chapter 160" href="/read/160">READ NOW 👊</a></article>
+	`,
+			'webcomic'
+		),
+		[
+			Post.make({
+				links: ['https://opmwc.anwinsharon.com/read/160'],
+				number: ChapterNumber.make(160),
+				postedAt: DateTime.makeUnsafe('2026-07-12T07:07:33.206Z'),
+				revised: false,
+				series: 'webcomic'
+			})
+		]
+	)
+})
+
+it('reads MangaBerri page images in order, excluding other images on the page', () => {
+	assert.deepStrictEqual(
+		pagesFromReader(
+			`
+		<img class="site-logo" src="/media/library/branding/site-logo.webp" alt="MangaBerri">
+		<img decoding="async" fetchpriority="high" src="https://mangaberri.com/media/source/page/1600325" alt="One Punch Man, chapter 244, page 1" loading="eager" data-page-image >
+		<img decoding="async" fetchpriority="low" src="https://mangaberri.com/media/source/page/1600326" alt="One Punch Man, chapter 244, page 2" loading="lazy" data-page-image >
+	`,
+			'manga'
 		),
 		Option.some([
-			['https://cubari.moe/read/imgchest/abc123xyz/1', 'https://cubari.moe/read/gist/OPM/242'],
-			'2026-10-21T15:27:52.000Z'
+			'https://mangaberri.com/media/source/page/1600325',
+			'https://mangaberri.com/media/source/page/1600326'
+		])
+	)
+})
+
+it('reads ordered webcomic pages from the reader payload, not its social preview', () => {
+	assert.deepStrictEqual(
+		pagesFromReader(
+			`
+		<meta property="og:image" content="https://opm-images.anwinsharon.com/image?id=cover">
+		<script>self.__next_f.push([1,"a:[\\"$\\",\\"$Le\\",null,{\\"urls\\":[\\"https://opm-images.anwinsharon.com/image?id=1OmZdwCqGalZg3X5i4VYsZRkDjMLHvVkk\\",\\"https://opm-images.anwinsharon.com/image?id=18hXAJg14hfJCL1eXEqMyS68QGYZJqkCh\\"]}]\\n"])</script>
+	`,
+			'webcomic'
+		),
+		Option.some([
+			'https://opm-images.anwinsharon.com/image?id=1OmZdwCqGalZg3X5i4VYsZRkDjMLHvVkk',
+			'https://opm-images.anwinsharon.com/image?id=18hXAJg14hfJCL1eXEqMyS68QGYZJqkCh'
 		])
 	)
 })
@@ -192,10 +210,10 @@ it('tries the first post of a new chapter and the newest revision of a known one
 		Array.map(
 			revisionCandidates(
 				[
-					redditPost(244, false, '2026-11-18T09:00:00Z', 'https://cubari.moe/read/imgchest/first/'),
-					redditPost(244, false, '2026-11-18T10:00:00Z', 'https://cubari.moe/read/imgchest/repost/'),
-					redditPost(243, true, '2026-11-18T09:01:00Z', 'https://cubari.moe/read/imgchest/older/'),
-					redditPost(243, true, '2026-11-18T09:02:00Z', 'https://cubari.moe/read/imgchest/newer/')
+					releasePost(244, false, '2026-11-18T09:00:00Z', 'https://cubari.moe/read/imgchest/first/'),
+					releasePost(244, false, '2026-11-18T10:00:00Z', 'https://cubari.moe/read/imgchest/repost/'),
+					releasePost(243, true, '2026-11-18T09:01:00Z', 'https://cubari.moe/read/imgchest/older/'),
+					releasePost(243, true, '2026-11-18T09:02:00Z', 'https://cubari.moe/read/imgchest/newer/')
 				],
 				[chapter('manga', 243, true, Option.some(DateTime.makeUnsafe('2026-11-01T00:00:00Z')))],
 				[]
@@ -215,17 +233,43 @@ it('tries the first post of a new chapter and the newest revision of a known one
 	)
 })
 
-it('keeps the pages Reddit brings in the round the index brings the same chapter', () => {
-	const fromReddit = Chapter.make({
+it('tries the primary reader before an older Cubari post for a missing chapter', () => {
+	const archive = 'https://cubari.moe/read/imgchest/qe4gz2dzk7j/1/1/'
+	const reader = 'https://opmwc.anwinsharon.com/read/158'
+	assert.deepStrictEqual(
+		Array.map(
+			revisionCandidates(
+				[
+					releasePost(158, false, '2026-04-03T00:00:00Z', archive, 'webcomic'),
+					releasePost(158, false, '2026-04-14T08:00:00Z', reader, 'webcomic')
+				],
+				[],
+				[]
+			),
+			group => [group[0], Array.flatMap(group[1], candidate => candidate.links)]
+		),
+		[[keyOf({number: ChapterNumber.make(158), series: 'webcomic'}), [reader, archive]]]
+	)
+})
+
+it('still announces a MangaBerri release first found after midnight without announcing old chapters', () => {
+	const link = 'https://mangaberri.com/read/one-punch-man/50003'
+	const post = releasePost(244, false, '2026-11-20T00:00:00Z', link)
+	assert.isFalse(alreadyAnnounced(post, link, DateTime.makeUnsafe('2026-11-21T00:01:00Z')))
+	assert.isTrue(alreadyAnnounced(post, link, DateTime.makeUnsafe('2026-11-22T00:01:00Z')))
+})
+
+it('keeps the pages the reader brings in the round the index brings the same chapter', () => {
+	const fromReader = Chapter.make({
 		...Struct.pick(chapter('manga', 244, false), Struct.keys(Chapter.fields)),
-		pages: ['https://example.com/reddit.png']
+		pages: ['https://example.com/reader.png']
 	})
 	assert.deepStrictEqual(
 		roundChapters(
 			[],
-			[fromReddit],
+			[fromReader],
 			[{chapters: [chapter('manga', 243, true), chapter('manga', 244, true)], kind: 'manga'}]
 		),
-		{backfilled: [chapter('manga', 243, true)], fresh: [fromReddit], revisions: []}
+		{backfilled: [chapter('manga', 243, true)], fresh: [fromReader], revisions: []}
 	)
 })
