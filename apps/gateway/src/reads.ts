@@ -6,6 +6,7 @@ import type {AsyncResult} from 'effect/reactivity'
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
 import {liveAtom} from '@deslop/runtime/client/live-stream'
+import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
@@ -90,12 +91,12 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 								message: 'Enter a public HTTPS MCP URL without credentials or a fragment, outside the gateway itself.'
 							})
 						)
-						const server = yield* (yield* reads.client)('connections.add', {url})
+						const server = yield* writeOutcome((yield* reads.client)('connections.add', {url}))
 						return Option.liftPredicate(server.id, () => server.status !== 'Connected')
 					}),
 					Connect: request => Effect.succeedSome(request.id),
 					SaveKey: Effect.fnUntraced(function* (request) {
-						yield* (yield* reads.client)('ai-proxy.setKey', request.input)
+						yield* writeOutcome((yield* reads.client)('ai-proxy.setKey', request.input))
 						return Option.none<ServerId>()
 					})
 				})

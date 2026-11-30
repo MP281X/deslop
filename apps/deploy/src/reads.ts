@@ -7,6 +7,7 @@ import type {AsyncResult} from 'effect/reactivity'
 
 import {HOUR} from '@deslop/components/chart'
 import {liveAtom} from '@deslop/runtime/client/live-stream'
+import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
@@ -36,11 +37,11 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 	const operationAtom = Client.runtime.fn((request: Operation) =>
 		Effect.flatMap(Client, call =>
 			Operation.match(request, {
-				Expose: input => Effect.as(call('exposures.expose', input.input), Option.none<string>()),
+				Expose: input => Effect.as(writeOutcome(call('exposures.expose', input.input)), Option.none<string>()),
 				Logs: input => Effect.asSome(call('inventory.logs', {id: input.id})),
-				Restart: input => Effect.as(call('inventory.restart', {id: input.id}), Option.none<string>()),
-				Run: input => Effect.as(call('inventory.run', input.request), Option.none<string>()),
-				Stop: input => Effect.as(call('inventory.stop', {id: input.id}), Option.none<string>())
+				Restart: input => Effect.as(writeOutcome(call('inventory.restart', {id: input.id})), Option.none<string>()),
+				Run: input => Effect.as(writeOutcome(call('inventory.run', input.request)), Option.none<string>()),
+				Stop: input => Effect.as(writeOutcome(call('inventory.stop', {id: input.id})), Option.none<string>())
 			})
 		)
 	)
