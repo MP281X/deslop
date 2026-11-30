@@ -1,4 +1,4 @@
-import {Array, Option, Schema} from 'effect'
+import {Array, Boolean, Function, Option, Schema} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -22,6 +22,7 @@ export const sessionsFields = {sessions: SessionsRead}
 export const sessionsMessages = {Sessions: {result: SessionsRead, viewer: UserId}}
 
 function sessionRow(session: ListedSession, now: DateTime.Utc) {
+	const address = Option.getOrElse(session.address, Function.constant(''))
 	const device = Option.getOrUndefined(deviceOf(session.browser))
 	function logo() {
 		if (device === undefined) return 'browser'
@@ -31,9 +32,11 @@ function sessionRow(session: ListedSession, now: DateTime.Utc) {
 		return 'apple'
 	}
 	return {
+		current: session.current,
 		item: {
 			id: session.id,
-			line: lineOf([Option.getOrUndefined(session.address), session.current && 'This device']),
+			line: Boolean.match(session.current, {onFalse: Function.constant(address), onTrue: Function.constant('')}),
+			...(session.current && address !== '' && {summary: address}),
 			title: lineOf([browserOf(session.browser), device]),
 			trailing: ageOf(session.lastSeenAt, now)
 		},

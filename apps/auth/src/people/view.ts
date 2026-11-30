@@ -2,7 +2,7 @@ import {Array, Boolean, Option, pipe} from 'effect'
 
 import type {Selection, SheetOptions, ToolbarOptions} from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
-import {styles} from '@deslop/components/styles'
+import {ink, styles} from '@deslop/components/styles'
 
 import type {AuthUi, Kind} from '#view'
 
@@ -72,14 +72,29 @@ export function entryView<H, C, S>(
 	listed?: Listed
 ) {
 	if (entry.kind === 'row') {
-		return ui.row(host, {
+		const row = ui.row(host, {
 			active: entry.row.item.id === listed?.selection.id,
 			cover: cover(host, ui, entry.row.mark, 36),
 			item: entry.row.item,
 			...(listed !== undefined &&
 				entry.row.answers !== undefined && {actions: {choose: listed.choose, items: entry.row.answers}}),
-			...(listed !== undefined && {select: listed.selection.select})
+			...(listed !== undefined && {select: listed.selection.select}),
+			...(entry.row.current === true &&
+				entry.row.item.trailing !== undefined && {
+					trailing: ui.view(
+						host,
+						{style: {alignItems: 'flex-end', display: 'flex', flexDirection: 'column', flexShrink: 0, gap: 2}},
+						[
+							ui.view(host, {style: {...styles.chip, borderRadius: 9, paddingInline: 6}}, [
+								ui.text(host, {...styles.line, color: ink, fontSize: 12, fontWeight: '600'}, 'This device')
+							]),
+							ui.text(host, styles.figure, entry.row.item.trailing)
+						]
+					)
+				})
 		})
+		if (entry.row.current !== true) return row
+		return ui.view(host, {key: entry.row.item.id, style: {overflowWrap: 'anywhere'}}, [row])
 	}
 	if (entry.kind === 'skeleton') return skeletonRow(host, ui, entry.id)
 	const target = entry.retry

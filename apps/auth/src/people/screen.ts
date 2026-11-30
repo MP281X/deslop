@@ -53,7 +53,7 @@ export const Mark = Schema.TaggedUnion({
 // A row, its mark and, for a person waiting to join, the answers to their request.
 export type Avatar = typeof Mark.cases.Avatar.Type
 
-export type AuthRow = {item: RowData; mark: Mark; answers?: readonly AdmissionItem[]}
+export type AuthRow = {item: RowData; mark: Mark; answers?: readonly AdmissionItem[]; current?: boolean}
 
 // A titled card of entries, or an untitled one.
 export type Group = {title: string; entries: readonly Entry[]}
@@ -128,7 +128,7 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 			]),
 			problem: Boolean.match(waiting, {
 				onFalse: Function.constUndefined,
-				onTrue: () => ({reason: lineOf(['Waiting for approval', username]), status: 'warning' as const})
+				onTrue: () => ({reason: lineOf([username, 'Waiting for approval']), status: 'warning' as const})
 			}),
 			title: Option.getOrElse(person.fullName, () => person.name),
 			trailing: trailing()
