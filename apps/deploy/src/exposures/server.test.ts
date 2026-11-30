@@ -62,6 +62,7 @@ function listening(unit: string, port = 5173) {
 const worker = Effect.fnUntraced(function* () {
 	const owner = MutableRef.make(Option.some('web.service'))
 	const seen = MutableRef.make(Option.some('web.service'))
+	const inventoryReads = MutableRef.make(0)
 	const caddyUp = MutableRef.make(true)
 	const gate = MutableRef.make(Option.none<Deferred.Deferred<void>>())
 	const afterCheck = MutableRef.make(Effect.void)
@@ -118,15 +119,21 @@ const worker = Effect.fnUntraced(function* () {
 		}),
 		Layer.mock(Inventory, {
 			ensureFresh: Effect.void,
-			refresh: Effect.sync(() => MutableRef.set(seen, MutableRef.get(owner))),
-			snapshot: Effect.map(DateTime.now, time => ({
-				items: [
-					...Option.toArray(Option.map(MutableRef.get(seen), unit => listening(unit))),
-					listening('second.service', 5174)
-				],
-				sources: [],
-				time
-			}))
+			refresh: Effect.sync(() => {
+				MutableRef.increment(inventoryReads)
+				MutableRef.set(seen, MutableRef.get(owner))
+			}),
+			snapshot: Effect.map(DateTime.now, time => {
+				MutableRef.increment(inventoryReads)
+				return {
+					items: [
+						...Option.toArray(Option.map(MutableRef.get(seen), unit => listening(unit))),
+						listening('second.service', 5174)
+					],
+					sources: [],
+					time
+				}
+			})
 		})
 	)
 	return {
@@ -135,6 +142,7 @@ const worker = Effect.fnUntraced(function* () {
 		asked,
 		caddyUp,
 		gate,
+		inventoryReads,
 		layer,
 		owner,
 		probed,
@@ -179,6 +187,7 @@ it.layer(NodeServices.layer)(test => {
 			yield* Effect.scoped(
 				Effect.gen(function* () {
 					const exposures = yield* start(folder, host.layer)
+					assert.strictEqual(MutableRef.get(host.inventoryReads), 0)
 					assert.strictEqual(yield* exposures.expose(WEB, yield* admin), 'https://web.example.com')
 					MutableRef.set(host.caddyUp, false)
 					assert.instanceOf(yield* Effect.flip(exposures.hide(WEB.name, yield* admin)), DeployError)
@@ -186,11 +195,13 @@ it.layer(NodeServices.layer)(test => {
 				})
 			)
 			MutableRef.set(host.caddyUp, true)
+			const before = MutableRef.get(host.inventoryReads)
 			yield* Effect.scoped(
 				Effect.gen(function* () {
 					assert.deepStrictEqual(yield* (yield* start(folder, host.layer)).items, [])
 				})
 			)
+			assert.strictEqual(MutableRef.get(host.inventoryReads), before)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], [], []])
 		}, Effect.scoped)
 	)

@@ -185,8 +185,19 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					Effect.gen(function* () {
 						const rows = yield* owned
 						// Read after the rows, so a row saved just before this pass is judged on what listens once it was saved.
-						yield* inventory.refresh
-						const items = (yield* inventory.snapshot).items
+						const items = yield* pipe(
+							rows,
+							Array.some(row => row.state === 'active' && Option.isNone(reservedPort(row.port))),
+							Boolean.match({
+								onFalse: () => Effect.succeed(Array.empty<InventoryItem>()),
+								onTrue: () =>
+									pipe(
+										inventory.refresh,
+										Effect.andThen(inventory.snapshot),
+										Effect.map(snapshot => snapshot.items)
+									)
+							})
+						)
 						const decided = yield* Effect.forEach(
 							rows,
 							Effect.fnUntraced(function* (row) {

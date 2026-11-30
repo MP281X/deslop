@@ -345,35 +345,42 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 					})
 				)
 			)
-			yield* pipe(
-				// A chapter still to be announced is for the devices registered as it is saved.
-				Effect.forEach(
-					[...round.fresh, ...round.backfilled],
-					chapter =>
-						Effect.andThen(
-							insertChapter(chapter),
-							Boolean.match(chapter.notified, {onFalse: () => push.takeRecipients(chapter), onTrue: () => Effect.void})
-						),
-					{concurrency: 1, discard: true}
-				),
-				Effect.andThen(
+			const inserts = [...round.fresh, ...round.backfilled]
+			const changed = Array.isReadonlyArrayNonEmpty(inserts) || Array.isReadonlyArrayNonEmpty(round.revisions)
+			if (changed) {
+				yield* pipe(
+					// A chapter still to be announced is for the devices registered as it is saved.
 					Effect.forEach(
-						round.revisions,
+						inserts,
 						chapter =>
-							revise({
-								number: chapter.number,
-								pages: chapter.pages,
-								revisedAt: chapter.postedAt,
-								series: chapter.series,
-								source: chapter.source
-							}),
+							Effect.andThen(
+								insertChapter(chapter),
+								Boolean.match(chapter.notified, {
+									onFalse: () => push.takeRecipients(chapter),
+									onTrue: () => Effect.void
+								})
+							),
 						{concurrency: 1, discard: true}
-					)
-				),
-				Reactivity.mutation(['chapters']),
-				sql.withTransaction,
-				Effect.mapError(asStorageChaptersError)
-			)
+					),
+					Effect.andThen(
+						Effect.forEach(
+							round.revisions,
+							chapter =>
+								revise({
+									number: chapter.number,
+									pages: chapter.pages,
+									revisedAt: chapter.postedAt,
+									series: chapter.series,
+									source: chapter.source
+								}),
+							{concurrency: 1, discard: true}
+						)
+					),
+					Reactivity.mutation(['chapters']),
+					sql.withTransaction,
+					Effect.mapError(asStorageChaptersError)
+				)
+			}
 			yield* Effect.forEach(
 				fetched.indexes,
 				read =>
@@ -386,7 +393,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			if (Array.isReadonlyArrayNonEmpty(round.backfilled)) {
 				yield* Effect.logInfo(`Backfilled ${round.backfilled.length} chapters from the community indexes`)
 			}
-			const saved = yield* states
+			const saved = yield* Boolean.match(changed, {onFalse: () => Effect.succeed(current), onTrue: () => states})
 			const unreadable = [
 				...Array.flatMap(Series.literals, kind =>
 					Array.map(missingRanges(saved, kind), range =>
