@@ -18,7 +18,7 @@ export type ReaderUi<H, C> = {
 	tags: (host: H, screen: StashScreen, tags: Reader['tags']) => PaneLeaf<C>
 }
 
-// An open note: its title, source and time, pictures, status, summary, tags and body, then the notes that share a tag.
+// An open note: its title, source and time, summary, pictures, status, tags and body, then the notes that share a tag.
 export function readerOf<H, C, S>(
 	host: H,
 	screen: StashScreen,
@@ -31,16 +31,16 @@ export function readerOf<H, C, S>(
 		Option.some(ui.headline(host, {title: note.title})),
 		Option.some(ui.meta(host, note)),
 		pipe(
+			note.summary,
+			Option.liftPredicate(String.isNonEmpty),
+			Option.map(text => ui.summary(host, text))
+		),
+		pipe(
 			note,
 			Option.liftPredicate(item => Array.isReadonlyArrayNonEmpty(item.pictures)),
 			Option.map(item => ui.pictures(host, item))
 		),
 		Option.map(Option.fromUndefinedOr(note.status), text => ui.status(host, text, note.statusFailed)),
-		pipe(
-			note.summary,
-			Option.liftPredicate(String.isNonEmpty),
-			Option.map(text => ui.summary(host, text))
-		),
 		pipe(
 			note,
 			Option.liftPredicate(item => Array.isReadonlyArrayNonEmpty(item.tags)),
