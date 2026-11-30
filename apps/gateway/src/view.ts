@@ -95,7 +95,7 @@ export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 			)
 		]),
 		list: (_active, wide) => groups(host, screen, ui, wide),
-		loading: screen.keys.loading !== undefined || screen.servers.loading !== undefined,
+		loading: screen.keys.loading || screen.servers.loading,
 		mark: ui.mark,
 		name: 'Gateway',
 		selection: screen.selection,
