@@ -168,7 +168,7 @@ const Layout = Schema.Struct({
 	width: Schema.Finite
 })
 
-function isWide(size: {width: number; height: number}) {
+export function isWide(size: {width: number; height: number}) {
 	return size.width >= 640 && (size.width >= 800 || size.height >= 600)
 }
 

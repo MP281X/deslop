@@ -1,5 +1,6 @@
 import {Array, Boolean, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
 
+import {sectionRows} from '@deslop/components/components'
 import type {PaneLeaf, Selection} from '@deslop/components/model'
 
 import type {DeployScreen} from '#app'
@@ -12,7 +13,7 @@ import {workloadName} from './shared.ts'
 
 import {sheetBody} from '#exposures/view.ts'
 import {MACHINE} from '#machine/screen.ts'
-import {group, load} from '#machine/view.ts'
+import {load} from '#machine/view.ts'
 import type {Fact} from '#machine/view.ts'
 import {historyChart, historyNotices} from '#metrics/view.ts'
 
@@ -165,10 +166,10 @@ export function listRows<H, C, S>(
 	const rows = [
 		...Option.match(Option.fromUndefinedOr(screen.machine), {
 			onNone: Array.empty<PaneLeaf<C>>,
-			onSome: machine => group(host, ui, 'machine', '', [machineRow(host, screen, machine, active, roomy, ui)])
+			onSome: machine => sectionRows(host, ui, 'machine', '', [machineRow(host, screen, machine, active, roomy, ui)])
 		}),
-		...group(host, ui, 'problems', '', Array.map(problems, row)),
-		...Array.flatMap(SECTIONS, title => group(host, ui, title, title, Array.map(sections[title] ?? [], row)))
+		...sectionRows(host, ui, 'problems', '', Array.map(problems, row)),
+		...Array.flatMap(SECTIONS, title => sectionRows(host, ui, title, title, Array.map(sections[title] ?? [], row)))
 	]
 	if (screen.listStatus !== undefined) return [...rows, ui.notice(host, screen.listStatus, screen.retry)]
 	if (Array.isReadonlyArrayEmpty(screen.list)) return [...rows, ui.notice(host, 'No apps')]
@@ -214,7 +215,7 @@ export function appRows<H, C, S>(
 			Option.toArray
 		),
 		...historyNotices(host, screen, ui),
-		...group(host, ui, 'details', 'Details', [
+		...sectionRows(host, ui, 'details', 'Details', [
 			...Array.map(facts, entry => fact(host, ui, entry)),
 			...Array.map(app.exposures, site =>
 				ui.row(host, {
@@ -224,7 +225,7 @@ export function appRows<H, C, S>(
 				})
 			)
 		]),
-		...group(
+		...sectionRows(
 			host,
 			ui,
 			'processes',
@@ -237,7 +238,7 @@ export function appRows<H, C, S>(
 				})
 			)
 		),
-		...group(
+		...sectionRows(
 			host,
 			ui,
 			'jobs',

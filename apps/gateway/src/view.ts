@@ -1,5 +1,6 @@
 import {Array, Option, Predicate, pipe} from 'effect'
 
+import {sectionRows} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {Absent, PaneLeaf, Press, SheetOptions} from '@deslop/components/model'
 import {shellProblem} from '@deslop/components/shell'
@@ -44,21 +45,15 @@ function retryWhen(screen: GatewayScreen, enabled: boolean) {
 	return undefined
 }
 
-// A titled card of rows and the notice that stands in for them; nothing if there is neither.
-function group<H, C, S>(host: H, ui: GatewayUi<H, C, S>, title: string, key: string, children: readonly PaneLeaf<C>[]) {
-	if (Array.isReadonlyArrayEmpty(children)) return []
-	return [ui.section(host, title, ui.view(host, {key}, children))]
-}
-
 function keysSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
-	return group(host, ui, 'AI keys', 'keys', [
+	return sectionRows(host, ui, 'keys', 'AI keys', [
 		...Array.map(screen.keys.rows ?? [], row => keyRow(host, ui, row)),
 		...noticesOf(host, ui, screen.keys.problem, retryWhen(screen, screen.keys.retry))
 	])
 }
 
 function serversSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
-	return group(host, ui, 'MCP servers', 'servers', [
+	return sectionRows(host, ui, 'servers', 'MCP servers', [
 		...Array.map(screen.servers.rows ?? [], row => serverRow(host, screen, ui, row)),
 		...noticesOf(host, ui, screen.servers.problem, retryWhen(screen, screen.servers.retry))
 	])
