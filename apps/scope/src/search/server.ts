@@ -30,6 +30,7 @@ import type {
 	LogFacts,
 	LogsAnswer,
 	MeasureLatencyParams,
+	OperationCursor,
 	OperationRow,
 	OperationsAnswer,
 	ReadTraceAnswer,
@@ -115,29 +116,17 @@ function latestFailure(operation: Operation) {
 	return Option.map(newest.failure, failure => ({...failure, trace: newest.id}))
 }
 
-// The page's own operations for one frame, in the overview's order, with the numbers the tools need.
-function operationsAnswer(overview: Overview, name: Option.Option<AppName>) {
-	const apps = pipe(
-		overview.apps,
-		Array.filter(app => Option.match(name, {onNone: Function.constTrue, onSome: value => app.name === value})),
-		Array.map(app => ({
-			app: app.name,
-			operations: Array.map(app.operations, operation => {
-				const side = sideOf(app.name, operation.runtime)
-				return {
-					failedTraces: Option.liftPredicate(operation.failures, count => count > 0),
-					failure: latestFailure(operation),
-					name: operation.name,
-					p50Ms: Duration.millis(Number.round(Duration.toMillis(operation.p50Ms), 1)),
-					p95Ms: Duration.millis(Number.round(Duration.toMillis(operation.p95Ms), 1)),
-					runs: operation.count,
-					side,
-					slowest: Array.headNonEmpty(operation.traces).id
-				} satisfies OperationRow
-			})
-		}))
-	)
-	return {apps: Array.filter(apps, app => Array.isReadonlyArrayNonEmpty(app.operations))} satisfies OperationsAnswer
+function operationRow(app: AppName, operation: Operation) {
+	return {
+		failedTraces: Option.liftPredicate(operation.failures, count => count > 0),
+		failure: latestFailure(operation),
+		name: operation.name,
+		p50Ms: Duration.millis(Number.round(Duration.toMillis(operation.p50Ms), 1)),
+		p95Ms: Duration.millis(Number.round(Duration.toMillis(operation.p95Ms), 1)),
+		runs: operation.count,
+		side: sideOf(app, operation.runtime),
+		slowest: Array.headNonEmpty(operation.traces).id
+	} satisfies OperationRow
 }
 
 function traceRow(row: FoundTrace) {
@@ -267,6 +256,50 @@ function readTraceAnswer(
 function pageOf<A>(rows: readonly A[], limit: number) {
 	const items = Array.take(rows, limit)
 	return {items, last: Option.filter(Array.last(items), () => rows.length > limit)}
+}
+
+const operationOrder = pipe(
+	Order.mapInput(Order.flip(Order.Boolean), (key: OperationCursor) => key.failed),
+	Order.combine(Order.mapInput(Order.String, (key: OperationCursor) => key.app)),
+	Order.combine(Order.mapInput(Order.String, (key: OperationCursor) => key.name)),
+	Order.combine(Order.mapInput(Order.String, (key: OperationCursor) => key.side))
+)
+
+function operationPage(overview: Overview, input: ListOperationsParams) {
+	const page = pageOf(
+		pipe(
+			overview.apps,
+			Array.flatMap(app =>
+				Array.map(app.operations, operation => ({
+					key: {
+						app: app.name,
+						failed: operation.failures > 0,
+						name: operation.name,
+						side: Option.getOrElse(sideOf(app.name, operation.runtime), Function.constant(''))
+					} satisfies OperationCursor,
+					operation
+				}))
+			),
+			Array.sort(Order.mapInput(operationOrder, (row: {key: OperationCursor}) => row.key)),
+			Array.filter(row => !Option.exists(input.cursor, cursor => operationOrder(row.key, cursor) <= 0))
+		),
+		input.limit
+	)
+	const byApp = Array.groupBy(page.items, row => row.key.app)
+	// Each page selects rows in cursor order, but presents its app groups in overview order.
+	return {
+		apps: Array.flatMap(overview.apps, app =>
+			pipe(
+				byApp,
+				Record.get(app.name),
+				Option.match({
+					onNone: () => [],
+					onSome: rows => [{app: app.name, operations: Array.map(rows, row => operationRow(app.name, row.operation))}]
+				})
+			)
+		),
+		nextCursor: Option.map(page.last, row => row.key)
+	} satisfies OperationsAnswer
 }
 
 export class Search extends Context.Service<Search>()('@deslop/scope/search/server/Search', {
@@ -419,9 +452,12 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				} satisfies TracesAnswer
 			}, asTelemetryError),
 			listOperations: Effect.fn('Search.listOperations')(function* (input: ListOperationsParams) {
-				return operationsAnswer(
-					yield* Effect.fromOption(yield* Stream.runHead(telemetry.watch(input.since))),
-					input.app
+				if (Option.isNone(input.app) && Option.isNone(input.operation)) {
+					return operationPage(yield* Effect.fromOption(yield* Stream.runHead(telemetry.watch(input.since))), input)
+				}
+				return operationPage(
+					yield* telemetry.readOverview(input.since, yield* servicesOf(input.app), input.operation),
+					input
 				)
 			}, asTelemetryError),
 			// Aggregate completed action spans; return their count, failures and durations rounded to tenths of a millisecond.
@@ -441,11 +477,15 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				}
 			}, asTelemetryError),
 			readTrace: Effect.fn('Search.readTrace')(function* (
-				input: ReadTraceParams,
+				input: ReadTraceParams & {readonly spanMetadataOnly: boolean},
 				offset: number = 0,
 				spanId: Option.Option<SpanId> = Option.none(),
 				details: boolean = false
 			) {
+				if (input.spanMetadataOnly) {
+					const read = yield* telemetry.readSpanTree(input.id)
+					return readTraceAnswer(read.tree, input.limit, offset, false, spanId, read.at)
+				}
 				const read = yield* telemetry.read(input.id)
 				return readTraceAnswer(
 					read.tree,

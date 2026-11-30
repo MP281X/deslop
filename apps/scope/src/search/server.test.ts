@@ -2,11 +2,11 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Layer, Schema, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Layer, Option, Schema, String, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
-import {MeasureLatencyParams} from './contract.ts'
+import {ListOperationsParams, MeasureLatencyParams} from './contract.ts'
 import {Search} from './server.ts'
 
 import {TracesRequest} from '#ingestion/contract.ts'
@@ -25,7 +25,15 @@ const layer = pipe(
 function serverExport(service: string, spans: readonly unknown[]) {
 	return Schema.decodeUnknownEffect(TracesRequest)({
 		resourceSpans: [
-			{resource: {attributes: [{key: 'service.name', value: {stringValue: service}}]}, scopeSpans: [{spans}]}
+			{
+				resource: {
+					attributes: [
+						{key: 'service.name', value: {stringValue: service}},
+						{key: 'scope.runtime', value: {stringValue: 'server'}}
+					]
+				},
+				scopeSpans: [{spans}]
+			}
 		]
 	})
 }
@@ -61,6 +69,84 @@ it.layer(layer)(test =>
 			assert.strictEqual((yield* measure).count, 0)
 			yield* ingestion.ingestTraces(yield* serverExport('stream-server', [child]), 'identified')
 			assert.strictEqual((yield* measure).count, 1)
+		})
+	)
+)
+
+function operationSpan(index: number, name: string, failed: boolean = false) {
+	return {
+		endTimeUnixNano: `${index * 10_000_000}`,
+		name,
+		spanId: '1111111111111111',
+		startTimeUnixNano: '0',
+		status: {code: Boolean.match(failed, {onFalse: Function.constant(1), onTrue: Function.constant(2)})},
+		traceId: String.padStart(32, '0')(index.toString(16))
+	}
+}
+
+it.layer(layer)(test =>
+	test.effect(
+		'keeps the overview rows and cursor order when selecting apps or operations',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const search = yield* Search
+			for (const sender of [
+				{service: '@deslop/alpha-server', spans: [operationSpan(1, 'task', true), operationSpan(2, 'work')]},
+				{service: 'alpha', spans: [operationSpan(3, 'task')]},
+				{
+					service: 'zulu',
+					spans: [operationSpan(4, 'task'), operationSpan(5, 'other', true), operationSpan(6, 'other', true)]
+				}
+			]) {
+				yield* ingestion.ingestTraces(yield* serverExport(sender.service, sender.spans), 'identified')
+			}
+			function list(args: typeof ListOperationsParams.Encoded) {
+				return Effect.flatMap(Schema.decodeEffect(ListOperationsParams)(args), search.listOperations)
+			}
+			const all = yield* list({})
+			const alpha = Option.getOrThrow(Array.findFirst(all.apps, app => app.app === 'alpha'))
+			const zulu = Option.getOrThrow(Array.findFirst(all.apps, app => app.app === 'zulu'))
+			const task = Option.getOrThrow(Array.findFirst(alpha.operations, operation => operation.name === 'task'))
+			const zuluTask = Option.getOrThrow(Array.findFirst(zulu.operations, operation => operation.name === 'task'))
+			const alphaTask = {...alpha, operations: [task]} satisfies typeof alpha
+			const cursor = {
+				app: alpha.app,
+				failed: true,
+				name: 'task',
+				side: Option.getOrElse(task.side, Function.constant(''))
+			}
+			assert.strictEqual(task.runs, 2)
+
+			assert.deepStrictEqual(yield* list({app: 'alpha', limit: 1}), {
+				apps: [alphaTask],
+				nextCursor: Option.some(cursor)
+			})
+			assert.deepStrictEqual(yield* list({app: 'alpha', cursor, limit: 1}), {
+				apps: [
+					{
+						...alpha,
+						operations: [Option.getOrThrow(Array.findFirst(alpha.operations, operation => operation.name === 'work'))]
+					}
+				],
+				nextCursor: Option.none()
+			})
+			assert.deepStrictEqual(yield* list({operation: 'task'}), {
+				apps: [{...zulu, operations: [zuluTask]}, alphaTask],
+				nextCursor: Option.none()
+			})
+			assert.deepStrictEqual(yield* list({limit: 1, operation: 'task'}), {
+				apps: [alphaTask],
+				nextCursor: Option.some(cursor)
+			})
+			assert.deepStrictEqual(yield* list({cursor, limit: 1, operation: 'task'}), {
+				apps: [{...zulu, operations: [zuluTask]}],
+				nextCursor: Option.none()
+			})
+			assert.deepStrictEqual(yield* list({app: 'alpha', limit: 1, operation: 'task'}), {
+				apps: [alphaTask],
+				nextCursor: Option.none()
+			})
+			assert.deepStrictEqual(yield* list({app: 'missing', operation: 'task'}), {apps: [], nextCursor: Option.none()})
 		})
 	)
 )
