@@ -1,4 +1,4 @@
-import {Array, Option, Schema} from 'effect'
+import {Array, Function, Option, Schema} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -31,9 +31,10 @@ function sessionRow(session: ListedSession, now: DateTime.Utc) {
 		return 'apple'
 	}
 	return {
+		current: session.current,
 		item: {
 			id: session.id,
-			line: lineOf([Option.getOrUndefined(session.address), session.current && 'This device']),
+			line: Option.getOrElse(session.address, Function.constant('')),
 			title: lineOf([browserOf(session.browser), device]),
 			trailing: ageOf(session.lastSeenAt, now)
 		},
