@@ -1,10 +1,23 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, DateTime, Duration, Option, pipe} from 'effect'
+import {Array, Boolean, DateTime, Duration, Effect, Fiber, Option, Queue, Ref, Stream, pipe} from 'effect'
+
+import {TestClock} from 'effect/testing'
 
 import {CgroupPath} from './contract.ts'
-import type {Sample} from './contract.ts'
-import {appCgroup, appShares, cgroupUsage, counters, expired, history, linuxDisks, rollup, sample} from './history.ts'
+import type {AppHour, Sample} from './contract.ts'
+import {
+	appCgroup,
+	appShares,
+	cgroupUsage,
+	counters,
+	expired,
+	history,
+	linuxDisks,
+	makeAppHistories,
+	rollup,
+	sample
+} from './history.ts'
 
 import {AppId} from '#inventory/contract.ts'
 
@@ -21,6 +34,85 @@ const POINT = {
 	time: DateTime.makeUnsafe(0)
 }
 const APP = AppId.make('service:user:app.service')
+
+it.effect(
+	'shares and replays an app reading, and stops only after its last viewer leaves',
+	Effect.fnUntraced(function* () {
+		const processReads = yield* Ref.make(0)
+		const restartReads = yield* Ref.make(0)
+		const watch = yield* makeAppHistories(
+			() =>
+				pipe(
+					processReads,
+					Ref.update(count => count + 1),
+					Effect.as([])
+				),
+			(_input, time) =>
+				pipe(
+					restartReads,
+					Ref.update(count => count + 1),
+					Effect.as([time])
+				)
+		)
+		const first = yield* Queue.unbounded<AppHour>()
+		const second = yield* Queue.unbounded<AppHour>()
+		const viewer = yield* pipe(
+			watch({id: APP}),
+			Stream.runForEach(hour => Queue.offer(first, hour)),
+			Effect.forkChild({startImmediately: true})
+		)
+		const initial = yield* Queue.take(first)
+		yield* TestClock.adjust('1 second')
+		const later = yield* pipe(
+			watch({id: APP}),
+			Stream.runForEach(hour => Queue.offer(second, hour)),
+			Effect.forkChild({startImmediately: true})
+		)
+		assert.deepStrictEqual(yield* Queue.take(second), initial)
+		yield* TestClock.adjust('4 seconds')
+		const tick = yield* Queue.take(first)
+		assert.deepStrictEqual(yield* Queue.take(second), tick)
+		assert.strictEqual(yield* Ref.get(processReads), 2)
+		assert.strictEqual(yield* Ref.get(restartReads), 2)
+
+		yield* Fiber.interrupt(viewer)
+		yield* TestClock.adjust('5 seconds')
+		assert.deepStrictEqual((yield* Queue.take(second)).time, yield* DateTime.now)
+		yield* Fiber.interrupt(later)
+		yield* TestClock.adjust('5 seconds')
+		assert.strictEqual(yield* Ref.get(processReads), 3)
+		assert.strictEqual(yield* Ref.get(restartReads), 3)
+
+		const now = yield* DateTime.now
+		assert.deepStrictEqual(
+			yield* Stream.runHead(watch({id: APP})),
+			Option.some({processes: [], restarts: [now], time: now})
+		)
+	}, Effect.scoped)
+)
+
+it.effect(
+	'reads each watched app for itself',
+	Effect.fnUntraced(function* () {
+		const watch = yield* makeAppHistories(
+			() => Effect.succeed([]),
+			input => Effect.succeed([DateTime.makeUnsafe(input.id.length)])
+		)
+		const other = AppId.make('service:user:other.service')
+		// The first app's viewer stays until the clock moves, so both apps are watched at once.
+		const first = yield* Effect.forkChild(Stream.runCollect(Stream.take(watch({id: APP}), 2)), {startImmediately: true})
+		const second = yield* Stream.runHead(watch({id: other}))
+		yield* TestClock.adjust('5 seconds')
+		assert.deepStrictEqual(
+			Array.map(yield* Fiber.join(first), hour => hour.restarts),
+			[[DateTime.makeUnsafe(APP.length)], [DateTime.makeUnsafe(APP.length)]]
+		)
+		assert.deepStrictEqual(
+			Option.map(second, hour => hour.restarts),
+			Option.some([DateTime.makeUnsafe(other.length)])
+		)
+	}, Effect.scoped)
+)
 
 it('measures CPU deltas and leaves resets and gaps unmeasured', () => {
 	const previous = counters('cpu 100 0 100 600 0 0 0 0', '100 0', DateTime.makeUnsafe(30_000))
