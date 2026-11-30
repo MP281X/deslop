@@ -36,20 +36,7 @@ export function pickerSheet<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H
 	if (!screen.picking) return undefined
 	return {
 		body: [
-			ui.view(
-				host,
-				{
-					style: {
-						alignItems: 'center',
-						display: 'flex',
-						flexDirection: 'row',
-						gap: 8,
-						justifyContent: 'space-between',
-						marginBottom: 8
-					}
-				},
-				[ui.text(host, styles.heading, 'Apps'), ui.button(host, {label: 'Close', press: screen.closePicker})]
-			),
+			ui.text(host, {...styles.heading, marginBottom: 8}, 'Apps'),
 			ui.section(
 				host,
 				'',
@@ -65,7 +52,8 @@ export function pickerSheet<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H
 						})
 					)
 				)
-			)
+			),
+			ui.button(host, {label: 'Close', press: screen.closePicker})
 		],
 		dismiss: screen.closePicker,
 		height: 0.5,
