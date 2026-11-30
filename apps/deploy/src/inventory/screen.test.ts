@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, pipe} from 'effect'
+import {Array, DateTime, Option, String, pipe} from 'effect'
 
 import {InventoryItem, ItemId, UnitId} from './contract.ts'
 import {appDetail, freePorts, reachRequest, rowMenu, splitAction} from './screen.ts'
@@ -104,8 +104,15 @@ it('shows one port and reaches its proxyable HTTP socket', () => {
 		Array.map(appDetail(container, rows, {free, menu: Option.none}, DateTime.makeUnsafe(0)).ports, port => port.label),
 		[':5173']
 	)
+	const action = pipe(
+		rowMenu(true, false, container, free),
+		Option.getOrThrow,
+		menu => Array.findFirst(menu.rest, item => String.startsWith('Reach: Tailnet')(item.label)),
+		Option.getOrThrow,
+		item => splitAction(item.id).action
+	)
 	assert.deepStrictEqual(
-		Option.map(reachRequest('reach-tailnet.0', container, free), request => request.port.id),
+		Option.map(reachRequest(action, container, free), request => request.port.id),
 		Option.some(tcp.id)
 	)
 })
