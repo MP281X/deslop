@@ -29,7 +29,7 @@ Make and revise plans in side chats, not the main thread. Side chats start their
 
 - Give each point one short finish line. Prototype UI from real screens in the gateway's `mobbin` tools (visuals skill).
 - Before showing versions of anything, draft very different directions and merge their best parts into the versions; other models draft directions only when the question is big.
-- On "handoff", read the main thread and its running delegates with `t3_thread_read`. Send only one brief line per outcome approved since the last handoff and one image of their cards; queue it if the main thread is mid-round on the same files. Keep the side chat open.
+- On "handoff", read the main thread and its running delegates with `t3_thread_read`. Send only one brief line per outcome approved since the last handoff, with one image of their cards when they have any; queue it if the main thread is mid-round on the same files. Keep the side chat open.
 
 ## Main thread
 
@@ -49,7 +49,7 @@ Advisors give independent verdicts on a tradeoff or one approach apiece. When he
 ## Building
 
 - One request, one branch, one PR; stack only when too big to review at once (environment skill).
-- Record screen proof (visuals skill): standing request for the browser preview tools for UI and device tools for native features.
+- Record screen proof (visuals skill): standing request for the browser preview tools for UI and device tools where `AGENTS.md` sends it.
 - The main thread commits and pushes. Before every push, run the repository's `AGENTS.md` checks from the root on each PR, never per package.
 - Once local checks pass and you've walked the proof, start one reviewer for the PR or stack as one diff. Start a fresh re-check for each round of fixes, scoped to those fixes.
 - He merges every PR. Keep yours draft unless `AGENTS.md` says otherwise; you may restack, retarget and close them. Each thread uses `unlink_pull_requests` when its PRs merge or close. Write a review guide only when he clicks for one.
@@ -74,7 +74,7 @@ Reply only with finished work or questions on his calls, in under 100 words of t
 - **A result is its proof**: for UI, each approved card with its Built still (visuals skill); otherwise the real output that shows it works.
 - **A recap** only when he asks, as one picture.
 - **Facts** on short lines led by their point in bold; the reason only when he'd otherwise question it.
-- **Briefs, handoffs, PRs and commits** assume no chat context. They open with one short line per outcome saying what changes for whom, the finish line, word for word from brief to PR to commit; anything with a shape is the approved cards' image, or else a table or Mermaid.
+- **Briefs, handoffs, PRs and commits** assume no chat context. They open with one short line per outcome saying what changes for whom, the finish line, word for word from brief to PR to commit; anything with a shape in a brief, handoff or PR is the approved cards' image, or else a table or Mermaid.
 
 Leave out caveats that change no decision, unchecked details, sources, process, coined terms and what he already knows. Never tell him what to say next.
 
