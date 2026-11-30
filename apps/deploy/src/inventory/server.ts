@@ -75,7 +75,7 @@ function containerRows(listing: string) {
 	)
 }
 
-function containers(command: Command) {
+function dockerSource(command: Command) {
 	return pipe(
 		command('docker', ['ps', '--all', '--format', '{{json .}}']),
 		Effect.map(containerRows),
@@ -147,7 +147,8 @@ function containers(command: Command) {
 					url: Option.none()
 				})
 			)
-		)
+		),
+		effect => collect('Docker', effect)
 	)
 }
 
@@ -231,6 +232,7 @@ export class Inventory extends Context.Service<
 		readonly refresh: Effect.Effect<void>
 		readonly ensureFresh: Effect.Effect<void>
 		readonly logs: (input: AppRequest, admin: Admin) => Effect.Effect<string, DeployError>
+		readonly portOwnership: Effect.Effect<Snapshot['items']>
 		readonly restart: (input: AppRequest, admin: Admin) => Effect.Effect<void, DeployError>
 		readonly restarts: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<readonly DateTime.Utc[], DeployError>
 		readonly run: (input: RunRequest, admin: Admin) => Effect.Effect<void, DeployError>
@@ -286,11 +288,18 @@ export class Inventory extends Context.Service<
 					time: current.time
 				}
 			})
+			const portOwnership = pipe(
+				Effect.all([dockerSource(command), collect('Listening ports', listeners.withoutProbes)], {
+					concurrency: 'unbounded'
+				}),
+				Effect.map(sources => Array.flatMap(sources, source => source.items)),
+				Effect.withSpan('Inventory.portOwnership')
+			)
 			const machineSources = [
 				collect('User services', units(command, false)),
 				collect('System services', units(command, true)),
-				collect('Docker', containers(command)),
-				collect('Listening ports', listeners)
+				dockerSource(command),
+				collect('Listening ports', listeners.withProbes)
 			]
 			// Only a service a timer starts, so the page can't start arbitrary units; system ones go through the machine's passwordless sudo.
 			const start = Effect.fnUntraced(
@@ -392,6 +401,7 @@ export class Inventory extends Context.Service<
 						`--user-unit=${yield* requireOwnedUnit(input)}`
 					])
 				}),
+				portOwnership,
 				refresh,
 				restart: Effect.fn('Inventory.restart')(input => changeApp('restart', input)),
 				restarts: Effect.fn('Inventory.restarts')(function* (input, time) {

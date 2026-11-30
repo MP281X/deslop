@@ -191,11 +191,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 							Boolean.match({
 								onFalse: () => Effect.succeed(Array.empty<InventoryItem>()),
 								onTrue: () =>
-									pipe(
-										inventory.refresh,
-										Effect.andThen(inventory.snapshot),
-										Effect.map(snapshot => snapshot.items)
-									)
+inventory.portOwnership
 							})
 						)
 						const decided = yield* Effect.forEach(
