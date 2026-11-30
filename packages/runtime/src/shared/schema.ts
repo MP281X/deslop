@@ -28,18 +28,6 @@ const Origin = HttpUrl.check(
 	)
 )
 
-export type SecureOrigin = typeof SecureOrigin.Type
-export const SecureOrigin = Origin.check(
-	Schema.makeFilter(
-		(value: string) =>
-			Option.exists(
-				Result.getSuccess(Url.fromString(value)),
-				url => url.protocol === 'https:' || Array.contains(['localhost', '127.0.0.1', '[::1]'], url.hostname)
-			),
-		{expected: 'HTTPS outside loopback'}
-	)
-)
-
 export type Port = typeof Port.Type
 export const Port = Schema.String.check(
 	Schema.isPattern(/^\d{1,5}$/u),
