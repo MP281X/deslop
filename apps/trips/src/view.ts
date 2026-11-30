@@ -146,12 +146,11 @@ function itineraryRows<H, C, S>(
 
 // An airport's code large with its city and time under it, lined up to the side the airport is on.
 function place<H, C, S>(host: H, ui: TripsUi<H, C, S>, at: BoardingPass['from'], side: typeof END | typeof START) {
-	return ui.view(host, {style: {...COLUMN, flexShrink: 1, minWidth: 0, ...side}}, [
+	return ui.view(host, {style: {...COLUMN, flex: 1, minWidth: 0, ...side}}, [
 		ui.text(host, {color: ink, fontSize: 40, fontWeight: '700', lineHeight: 46}, at.code),
-		ui.view(host, {style: {...ACROSS, columnGap: 6, flexWrap: 'wrap', ...side}}, [
-			ui.text(host, styles.line, at.city),
-			clock(host, ui, at.time, at.moved)
-		])
+		ui.text(host, styles.line, at.city),
+		ui.text(host, styles.headline, at.time),
+		...present(at.moved?.was, was => ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, was))
 	])
 }
 
