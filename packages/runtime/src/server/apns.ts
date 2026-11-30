@@ -64,13 +64,38 @@ function asApnsError(message: string) {
 	return Effect.mapError(() => ApnsError.make({message}))
 }
 
+const readReply = Effect.fnUntraced(
+	function* <E, R>(
+		exchange: Effect.Effect<
+			{channel: Option.Option<string>; reason: Effect.Effect<Option.Option<string>>; status: number},
+			E,
+			R
+		>
+	) {
+		// Keep the headers if APNs answers but stalls before sending the optional reason.
+		const received = yield* Ref.make(Option.none<Effect.Success<typeof exchange>>())
+		const reason = yield* pipe(
+			exchange,
+			Effect.tap(reply => Ref.set(received, Option.some(reply))),
+			Effect.flatMap(reply =>
+				Boolean.match(reply.status < 300, {onFalse: () => reply.reason, onTrue: () => Effect.succeedNone})
+			),
+			Effect.timeoutOrElse({duration: '20 seconds', orElse: () => Effect.succeedNone})
+		)
+		const reply = yield* Effect.flatMap(Ref.get(received), Effect.fromOption)
+		return {channel: reply.channel, reason, status: reply.status}
+	},
+	Effect.scoped,
+	asApnsError('APNs did not answer.')
+)
+
 // Only the server owns signing and transport; the shared token schema has no native dependencies.
 export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns', {
 	make: Effect.gen(function* () {
 		const keyId = yield* Config.option(Config.String('APNS_KEY_ID'))
 		const teamId = yield* Config.option(Config.String('APNS_TEAM_ID'))
 		const privateKey = yield* Config.option(Config.Redacted('APNS_KEY'))
-		const client = yield* HttpClient.HttpClient
+		const client = HttpClient.withScope(yield* HttpClient.HttpClient)
 		const withSignature = Effect.provideService(Signature.Signature, yield* Signature.Signature)
 		const signer = Option.all({keyId, privateKey, teamId})
 		if (Option.isNone(signer)) {
@@ -126,31 +151,30 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			const tooLarge = Option.getOrUndefined(yield* oversized(request))
 			if (tooLarge !== undefined) return tooLarge
 			const token = Redacted.value(yield* providerToken)
-			const response = yield* pipe(
+			const reply = yield* pipe(
 				client.execute(HttpClientRequest.setHeader(request, 'authorization', `bearer ${token}`)),
 				Effect.provideService(HttpClient.TracerDisabledWhen, outgoing => String.includes('/3/device/')(outgoing.url)),
-				Effect.timeout('20 seconds'),
-				asApnsError('APNs did not answer.')
+				Effect.map(response => ({
+					channel: Option.fromNullishOr(response.headers['apns-channel-id']),
+					reason: pipe(
+						HttpClientResponse.schemaBodyJson(Schema.Struct({reason: Schema.String}))(response),
+						Effect.map(body => body.reason),
+						Effect.option
+					),
+					status: response.status
+				})),
+				readReply
 			)
-			const reason = yield* pipe(
-				HttpClientResponse.schemaBodyJson(Schema.Struct({reason: Schema.String}))(response),
-				Effect.map(body => body.reason),
-				Effect.option
-			)
-			if (response.status >= 300) {
+			if (reply.status >= 300) {
 				yield* Effect.logWarning(
-					`APNs refused a push: ${response.status} ${Option.getOrElse(reason, Function.constant(''))}`
+					`APNs refused a push: ${reply.status} ${Option.getOrElse(reply.reason, Function.constant(''))}`
 				)
 			}
 			// Concurrent sends that all met the expired token renew it once.
-			if (Option.contains(reason, 'ExpiredProviderToken') && Redacted.value(yield* providerToken) === token) {
+			if (Option.contains(reply.reason, 'ExpiredProviderToken') && Redacted.value(yield* providerToken) === token) {
 				yield* renewProviderToken
 			}
-			const answer = apnsAnswer({
-				channel: Option.fromNullishOr(response.headers['apns-channel-id']),
-				reason,
-				status: response.status
-			})
+			const answer = apnsAnswer(reply)
 			const receivedAt = yield* DateTime.now
 			yield* Ref.update(retrying, cached => {
 				const current = HashMap.filter(cached, entry => DateTime.isGreaterThan(entry.until, receivedAt))
@@ -278,5 +302,6 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 		}
 	})
 }) {
+	static readonly readReply = readReply
 	static readonly layer = Layer.effect(this, this.make)
 }
