@@ -1,6 +1,7 @@
 import {Array, Boolean, String} from 'effect'
 
 import type {Selection} from '@deslop/components/model'
+import {styles} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
 import type {ScopeUi} from '#view'
@@ -34,22 +35,38 @@ export function picker<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, 
 export function pickerSheet<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
 	if (!screen.picking) return undefined
 	return {
-		body: ui.section(
-			host,
-			'',
+		body: [
 			ui.view(
 				host,
-				{key: 'apps'},
-				Array.map(screen.apps, app =>
-					ui.row(host, {
-						active: app.active,
-						cover: letterChip(host, ui, app.name),
-						item: {id: app.id, line: '', title: app.name},
-						select: screen.pickApp
-					})
+				{
+					style: {
+						alignItems: 'center',
+						display: 'flex',
+						flexDirection: 'row',
+						gap: 8,
+						justifyContent: 'space-between',
+						marginBottom: 8
+					}
+				},
+				[ui.text(host, styles.heading, 'Apps'), ui.button(host, {label: 'Close', press: screen.closePicker})]
+			),
+			ui.section(
+				host,
+				'',
+				ui.view(
+					host,
+					{key: 'apps'},
+					Array.map(screen.apps, app =>
+						ui.row(host, {
+							active: app.active,
+							cover: letterChip(host, ui, app.name),
+							item: {id: app.id, line: '', title: app.name},
+							select: screen.pickApp
+						})
+					)
 				)
 			)
-		),
+		],
 		dismiss: screen.closePicker,
 		height: 0.5,
 		label: 'Apps',
