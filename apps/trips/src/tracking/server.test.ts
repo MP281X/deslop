@@ -49,7 +49,7 @@ it.effect(
 		const first = yield* Effect.forkChild(inbounds.get(waiting, start), {startImmediately: true})
 		const ids = Array.map(Array.range(1, 301), n => ProviderFlightId.make(`inbound-${n}`))
 		yield* Effect.forEach(ids, id => inbounds.get(id, start), {concurrency: 1, discard: true})
-		assert.strictEqual(yield* inbounds.sweep, 300)
+		assert.strictEqual(yield* inbounds.sweep(start), 300)
 
 		const oldest = Array.headNonEmpty(ids)
 		const newest = Array.lastNonEmpty(ids)
@@ -60,14 +60,47 @@ it.effect(
 		assert.deepStrictEqual(yield* inbounds.get(newest, yield* DateTime.now), answer)
 		assert.deepStrictEqual(yield* Ref.get(calls), [waiting, ...ids, oldest])
 		yield* TestClock.adjust('1 minute')
-		assert.strictEqual(yield* inbounds.sweep, 0)
+		assert.strictEqual(yield* inbounds.sweep(yield* DateTime.now), 0)
 
 		const shared = yield* Effect.forkChild(inbounds.get(waiting, yield* DateTime.now), {startImmediately: true})
 		yield* Deferred.succeed(release, undefined)
 		assert.deepStrictEqual(yield* Fiber.join(first), answer)
 		assert.deepStrictEqual(yield* Fiber.join(shared), answer)
 		assert.deepStrictEqual(yield* Ref.get(calls), [waiting, ...ids, oldest])
-		assert.strictEqual(yield* inbounds.sweep, 0)
+		assert.strictEqual(yield* inbounds.sweep(yield* DateTime.now), 0)
+	})
+)
+
+it.effect(
+	'a check queued across expiry reuses the answer that was fresh when it started',
+	Effect.fnUntraced(function* () {
+		const id = ProviderFlightId.make('inbound')
+		const calls = yield* Ref.make(0)
+		const inbounds = yield* makeInboundReads(() =>
+			pipe(
+				calls,
+				Ref.updateAndGet(count => count + 1),
+				Effect.map(count => Option.some(Duration.minutes(count)))
+			)
+		)
+		yield* inbounds.get(id, yield* DateTime.now)
+
+		yield* TestClock.adjust('29 minutes')
+		const admittedAt = yield* DateTime.now
+		const ready = yield* Deferred.make<void>()
+		const queued = yield* pipe(
+			ready,
+			Deferred.await,
+			Effect.andThen(inbounds.get(id, admittedAt)),
+			Effect.forkChild({startImmediately: true})
+		)
+		yield* TestClock.adjust('2 minutes')
+		assert.strictEqual(yield* inbounds.sweep(admittedAt), 1)
+		yield* Deferred.succeed(ready, undefined)
+		assert.deepStrictEqual(yield* Fiber.join(queued), Option.some(Duration.minutes(1)))
+		assert.strictEqual(yield* Ref.get(calls), 1)
+		assert.strictEqual(yield* inbounds.sweep(yield* DateTime.now), 0)
+		assert.deepStrictEqual(yield* inbounds.get(id, yield* DateTime.now), Option.some(Duration.minutes(2)))
 	})
 )
 
