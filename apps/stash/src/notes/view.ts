@@ -18,7 +18,7 @@ export type ReaderUi<H, C> = {
 	tags: (host: H, screen: StashScreen, tags: Reader['tags']) => PaneLeaf<C>
 }
 
-// An open note: its title, source and time, summary, pictures, status, tags and body, then the notes that share a tag.
+// An open note: its title, source and time, takeaway, tags and body, then the notes that share a tag.
 export function readerOf<H, C, S>(
 	host: H,
 	screen: StashScreen,
@@ -27,20 +27,21 @@ export function readerOf<H, C, S>(
 	related: PaneLeaf<C> | Absent
 ): PaneContent<PaneLeaf<C>> {
 	if (note.denied) return ui.denied(host)
+	const pictures = pipe(
+		note,
+		Option.liftPredicate(item => Array.isReadonlyArrayNonEmpty(item.pictures)),
+		Option.map(item => ui.pictures(host, item))
+	)
+	const status = Option.map(Option.fromUndefinedOr(note.status), text => ui.status(host, text, note.statusFailed))
+	const summary = pipe(
+		note.summary,
+		Option.liftPredicate(String.isNonEmpty),
+		Option.map(text => ui.summary(host, text))
+	)
 	return Array.getSomes([
 		Option.some(ui.headline(host, {title: note.title})),
 		Option.some(ui.meta(host, note)),
-		pipe(
-			note.summary,
-			Option.liftPredicate(String.isNonEmpty),
-			Option.map(text => ui.summary(host, text))
-		),
-		pipe(
-			note,
-			Option.liftPredicate(item => Array.isReadonlyArrayNonEmpty(item.pictures)),
-			Option.map(item => ui.pictures(host, item))
-		),
-		Option.map(Option.fromUndefinedOr(note.status), text => ui.status(host, text, note.statusFailed)),
+		...Option.match(summary, {onNone: () => [pictures, status], onSome: () => [status, summary, pictures]}),
 		pipe(
 			note,
 			Option.liftPredicate(item => Array.isReadonlyArrayNonEmpty(item.tags)),
