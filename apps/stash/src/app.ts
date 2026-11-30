@@ -41,6 +41,7 @@ const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Body: {id: NoteId, result: notesFields.body},
 	Choose: {id: Schema.String},
+	ClearFilters: {},
 	Compose: {open: Schema.Boolean},
 	DismissProblem: {},
 	DismissSaveProblem: {},
@@ -175,6 +176,7 @@ const Screen = Component.define({
 		return {
 			...notes,
 			choose: p.part(chooseToolbar<Message>(Message.Choose)),
+			clearFilters: p.part((el, event: string) => el.on(event, Message.ClearFilters())),
 			dismiss: p.part((el, event: string) =>
 				el.on(
 					event,
@@ -299,6 +301,7 @@ const Screen = Component.define({
 			return $.evolve({body: input.result})
 		},
 		Choose: ($, input) => chosen($, input.id),
+		ClearFilters: $ => $.set(select({...$.model, kind: undefined, tag: undefined})),
 		Compose: ($, input) => compose($, input.open),
 		DismissProblem: $ => $.evolve({problem: undefined}),
 		DismissSaveProblem: $ => $.evolve({save: undefined}),

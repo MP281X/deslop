@@ -26,9 +26,13 @@ export type StashUi<H, C, S> = Components<H, C, S> &
 
 type Entry = StashScreen['list']['rows'][number]
 
-// A notice in the notes' place, with a retry when trying again can help.
-function noticeOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>, text: string, retryable: boolean) {
-	return ui.notice(host, text, Boolean.match(retryable, {onFalse: Function.constUndefined, onTrue: () => screen.retry}))
+function queueNoticeOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
+	if (screen.stale) return undefined
+	if (screen.queueNotice === 'failed') return ui.notice(host, 'Couldn’t load notes', screen.retry)
+	if (screen.queueNotice === 'no-match') {
+		return ui.message(host, 'No notes match', [ui.button(host, {label: 'Clear filters', press: screen.clearFilters})])
+	}
+	return undefined
 }
 
 // A note as the shared row draws it, Mail style: its source and time, title and summary, its picture at the trailing edge when it has one, and a menu that names it.
@@ -67,7 +71,7 @@ function relatedOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>, 
 
 function detailOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 	if (screen.detailLoading) return ui.loadingNote(host)
-	if (screen.detailFailed) return noticeOf(host, screen, ui, 'Couldn’t load the note', true)
+	if (screen.detailFailed) return ui.notice(host, 'Couldn’t load the note', screen.retry)
 	if (screen.detail === undefined) return undefined
 	return readerOf(host, screen, ui, screen.detail, relatedOf(host, screen, ui, screen.detail))
 }
@@ -94,12 +98,6 @@ function composeSheet<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S
 export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 	const gate = gateOf(host, screen, ui)
 	if (gate !== undefined) return gate
-	const queueNote = pipe(
-		Option.fromUndefinedOr(screen.queueMessage),
-		Option.filter(() => !screen.stale),
-		Option.map(text => noticeOf(host, screen, ui, text, screen.queueRetryable)),
-		Option.getOrUndefined
-	)
 	return ui.stage(host, screen, {
 		...pipe(
 			Option.fromUndefinedOr(screen.detail),
@@ -129,7 +127,7 @@ export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, 
 							)
 						]
 					}),
-					queueNote
+					queueNoticeOf(host, screen, ui)
 				),
 			onTrue: Function.constUndefined
 		}),
