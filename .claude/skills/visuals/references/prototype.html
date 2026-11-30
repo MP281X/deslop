@@ -5,7 +5,7 @@
    rows      a journey's screens, [{does}, …], does saying what leads to that screen ('' for the first, or {Today, a} when it differs);
              or a change's distinct layouts, [{sizes, screen: [w, h], at: [x, y, w, h]}, …], at being where the crop sits on that screen.
              Omit rows for one crop that looks the same at every size. A row whose crop is the same in every version is drawn once.
-   crop      real size, at least w px wide. Versions sit in one row, scrolling sideways only when they don't fit; rows and cards go down.
+   crop      real size, at least w px wide. Versions sit side by side, the whole card scrolling sideways as one only when they don't fit; cards go down.
              UI is drawn with the app's own styles in APP_CSS and its real labels, icons and data; code, schemas and
              commands as the lines that change; a process or architecture as its steps or boxes.
              Classes add, chg, del mark what a version adds, changes and removes, a removed part drawn faded where it was;
@@ -61,16 +61,16 @@ body{color:var(--foreground);font:13px/1.4 var(--font-sans)}
 <!-- ENGINE -->
 <style>
 body{margin:0}*{box-sizing:border-box}[hidden]{display:none!important}
-.dec{border:1px solid var(--border);border-radius:var(--radius);padding:10px;margin-bottom:10px}@media(max-width:480px){.dec{padding:8px 6px}}
+.dec{margin-bottom:22px}
 .hd{display:flex;gap:8px;align-items:baseline;margin:0 0 4px}.no{font:600 13px var(--font-mono);background:var(--foreground);color:var(--background);border-radius:6px;padding:1px 7px}
 .nm{font-size:15px;font-weight:600}
-.rl{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted-foreground);margin:8px 0 2px}.loc{flex:none}
-.vs{display:flex;gap:2px;margin:0 -4px;overflow-x:auto;scrollbar-width:thin}.vs.more{mask-image:linear-gradient(90deg,#000 calc(100% - 48px),#0000)}
-.v{cursor:pointer;display:grid;gap:4px;align-content:start;border-radius:calc(var(--radius) + 2px);padding:4px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.v:hover{background:color-mix(in oklch,var(--foreground) 4%,transparent)}.v.on{background:color-mix(in oklch,var(--primary) 14%,transparent)}.v.all{cursor:default;background:none}
+.rl{grid-column:1/-1;position:sticky;left:4px;justify-self:start;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted-foreground);margin-top:6px}.loc{flex:none}
+.vs{display:grid;gap:0 2px;margin:0 -4px;overflow-x:auto;scrollbar-width:thin}.vs.more{mask-image:linear-gradient(90deg,#000 calc(100% - 48px),#0000)}
+.v{min-width:0;cursor:pointer;display:grid;grid-template-rows:subgrid;gap:4px;border-radius:calc(var(--radius) + 2px);padding:4px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+@media(hover:hover){.v:hover{background:color-mix(in oklch,var(--foreground) 4%,transparent)}}.v.on{background:color-mix(in oklch,var(--primary) 14%,transparent)}.v.all{grid-column:1/-1;cursor:default;background:none}.v.all>*{position:sticky;left:4px;width:calc(var(--w) + 2px)}
 .vh{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600;height:20px;white-space:nowrap}.vh>span:first-of-type{overflow:hidden;text-overflow:ellipsis}.vh b,.vh .tag{flex:none}.vh b{font:500 12px var(--font-mono);border:1px solid var(--border);border-radius:4px;padding:0 5px}.vh i{font-style:normal;font-weight:400;color:var(--muted-foreground)}
 .v.on .vh b{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}.tag{margin-left:auto;font-weight:500;font-size:12px;color:var(--muted-foreground);border:1px solid var(--border);border-radius:10px;padding:0 7px}
-.crop{position:relative;border:1px solid var(--border);border-radius:10px;overflow:hidden;pointer-events:none}.crop>div{min-width:var(--w)}
+.crop{align-self:start;position:relative;border:1px solid var(--border);border-radius:10px;overflow:hidden;pointer-events:none}.crop>div{min-width:var(--w)}
 .v:not([data-v=Today]) .crop{border-color:color-mix(in oklch,var(--success) 40%,var(--border))}.crop.held{border-color:var(--border)!important}
 .crop.held:after{content:'Today';position:absolute;top:6px;right:6px;font:600 11px var(--font-sans);background:var(--foreground);color:var(--background);border-radius:4px;padding:1px 6px}
 .crop :is(.add,.chg,.del,.tap){outline:1px dashed;outline-offset:2px;border-radius:5px}.crop div:is(.add,.chg,.del){outline-offset:-2px}.crop .add{outline-color:color-mix(in oklch,var(--success) 60%,transparent)}.crop .chg{outline-color:color-mix(in oklch,var(--warning) 70%,transparent)}.crop .del{outline-color:color-mix(in oklch,var(--destructive) 60%,transparent);opacity:.55;text-decoration:line-through}.crop .tap{outline:1.5px dashed var(--primary)}
@@ -88,18 +88,22 @@ const crop = (d, html) => `<div class=crop style="--w:${d.w}px"><div>${html}</di
 const locator = ({ screen: [w, h], at: [x, y, cw, ch] }) => { const s = 40 / Math.max(w, h);
   return `<svg class=loc width=${w * s + 2} height=${h * s + 2}><rect x=1 y=1 width=${w * s} height=${h * s} rx=2 fill=none stroke=currentColor /><rect x=${1 + x * s} y=${1 + y * s} width=${Math.max(cw * s, 2)} height=${Math.max(ch * s, 2)} fill="var(--success)"/></svg>` };
 const does = (r, k) => r.does ? `↓ ${typeof r.does == 'string' ? r.does : r.does[k]}` : '';
+// A card is one grid, columns being versions, so its rows scroll together and each row's labels, crops and notes line up.
 function card(d, no) {
   const V = Object.entries(d.versions), rows = d.rows || [{}];
-  return `<section class=dec><div class=hd><span class=no>${no}</span><span class=nm>${d.name}</span></div>` + rows.map((r, i) => {
+  let g = 1; const take = n => (g += n) - n;
+  return `<section class=dec><div class=hd><span class=no>${no}</span><span class=nm>${d.name}</span></div>
+    <div class=vs style="--w:${d.w}px;grid-template-columns:repeat(${V.length},minmax(${d.w + 10}px,1fr))">` + rows.map((r, i) => {
     const same = V.length > 1 && V.every(([, v]) => v.crops[i] == V[0][1].crops[i]), last = i == rows.length - 1, shared = typeof r.does == 'string' && r.does;
-    const head = r.sizes ? `<div class=rl>${locator(r)}${r.sizes}</div>` : shared ? `<div class=rl>${does(r)}</div>` : '';
-    const on = k => P[no]?.includes(k);
-    const cell = ([k, v]) => `<div class="v${on(k) ? ' on' : ''}" data-p="${no} ${k}" data-v="${k}" data-r="${i}" style="flex:1 0 ${d.w + 18}px">
+    const head = r.sizes ? `<div class=rl style="grid-row:${take(1)}">${locator(r)}${r.sizes}</div>` : shared ? `<div class=rl style="grid-row:${take(1)}">${does(r)}</div>` : '';
+    const on = k => P[no]?.includes(k), span = same ? 2 : last ? 3 : 2, at = take(span);
+    const note = ([k, v], c, row) => `<div class="v${on(k) ? ' on' : ''}" data-p="${no} ${k}" style="grid-area:${row}/${c + 1}"><div class=note>${v.note}</div></div>`;
+    const cell = ([k, v], c) => `<div class="v${on(k) ? ' on' : ''}" data-p="${no} ${k}" data-v="${k}" data-r="${i}" style="grid-area:${at}/${c + 1}/span ${span}">
       <div class=vh><b>${k}</b><span>${i == 0 ? v.label : ''}${!shared && r.does ? ` <i>${does(r, k)}</i>` : ''}</span>${d.pick == k && i == 0 ? '<span class=tag>I\'d pick</span>' : ''}</div>
       ${crop(d, v.crops[i])}${last ? `<div class=note>${v.note}</div>` : ''}</div>`;
-    return head + (same ? `<div class=vs><div class="v all"><div class=vh><i>Same in every version</i></div>${crop(d, V[0][1].crops[i])}</div></div>`
-      : `<div class=vs>${V.map(cell).join('')}</div>`)
-  }).join('') + '</section>';
+    return head + (same ? `<div class="v all" style="grid-row:${at}/span 2"><div class=vh><i>Same in every version</i></div>${crop(d, V[0][1].crops[i])}</div>`
+      + (last ? V.map((e, c, _, row = g) => note(e, c, row)).join('') + (take(1), '') : '') : V.map(cell).join(''))
+  }).join('') + '</div></section>';
 }
 // Several picks ask for a new version between them.
 const $ans = () => Object.keys(P).map(n => `${n}. ${P[n].length > 1 ? `between ${P[n].slice(0, -1).join(', ')} and ${P[n].at(-1)}` : P[n][0]}`).join('\n');
@@ -122,10 +126,9 @@ document.body.onclick = e => { if (held) return held = null;
 // The thread's frame may refuse the Clipboard API, so fall back to a selected textarea, then to selecting the answer.
 async function copy(c) { try { await navigator.clipboard.writeText($ans()) } catch { const t = document.createElement('textarea'); t.value = $ans(); document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove();
   if (!ok) { getSelection().selectAllChildren(document.querySelector('.ans code')); c.textContent = 'Selected'; return } } c.textContent = 'Copied' }
-// A row that doesn't fit fades at its right edge until scrolled to the end; a card's rows scroll together.
+// A card that doesn't fit fades at its right edge until scrolled to the end.
 function edges() { for (const r of document.querySelectorAll('.vs')) r.classList.toggle('more', r.scrollLeft + r.clientWidth < r.scrollWidth - 2) }
-document.addEventListener('scroll', e => { const r = e.target; if (!r.classList?.contains('vs')) return;
-  for (const o of r.closest('.dec').querySelectorAll('.vs')) if (o != r && Math.abs(o.scrollLeft - r.scrollLeft) > 1) o.scrollLeft = r.scrollLeft; edges() }, true);
+document.addEventListener('scroll', e => e.target.classList?.contains('vs') && edges(), true);
 new MutationObserver(edges).observe(out, { childList: true }); addEventListener('resize', edges);
 // Picking only flips classes and the answer, so nothing redraws or scrolls.
 function mark() { for (const c of document.querySelectorAll('[data-p]')) { const [n, k] = c.dataset.p.split(' '); c.classList.toggle('on', !!P[n]?.includes(k)) }

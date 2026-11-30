@@ -63,6 +63,7 @@ rm -r ~/Library/Caches/Google/Chrome ~/.npm ~/.vite-plus/package_manager
 - **T3.** `t3 --version` equals `activeVersion`; `t3 doctor --base-dir ~/.t3 --dry-run` prints "Nothing to repair"; `t3 connect status` ends "✓ Other devices can reach this machine".
 - **sshd.** `sudo sshd -T` shows `usepam yes`, `passwordauthentication no`, `permitrootlogin no`.
 - **VPN.** `git -C ~/dual ls-remote -q origin HEAD` succeeds; otherwise Dual's [VPN](dual.md#vpn).
+- **Gateway.** `list_mcp_connections` shows every server `Connected`; report one that isn't, a signed-out one with its sign-in for the user.
 
 ## Setup and repair
 
