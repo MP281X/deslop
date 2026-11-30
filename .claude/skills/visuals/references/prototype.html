@@ -1,5 +1,5 @@
 <!doctype html><html><head><meta charset="utf-8"><script>
-/* PROTOTYPE. DECISIONS, numbered from FIRST, each {name, w, pick, rows, versions}; pick is the version I'd pick.
+/* PROTOTYPE. DECISIONS, numbered from FIRST, each {name, w, pick, rows, versions, no}; pick is the version I'd pick; no keeps a question's earlier number.
    versions  {Today, a, b, c, d}: {label, note, crops: [html, …]}, one crop per row; Today is what ships now, or omit it.
              note is at most two short lines.
    rows      a journey's screens, [{does}, …], does saying what leads to that screen ('' for the first, or {Today, a} when it differs);
@@ -61,13 +61,13 @@ body{color:var(--foreground);font:13px/1.4 var(--font-sans)}
 <!-- ENGINE -->
 <style>
 body{margin:0}*{box-sizing:border-box}[hidden]{display:none!important}
-.dec{margin-bottom:22px}
+.dec{margin-bottom:22px;padding:0 4px}
 .hd{display:flex;gap:8px;align-items:baseline;margin:0 0 4px}.no{font:600 13px var(--font-mono);background:var(--foreground);color:var(--background);border-radius:6px;padding:1px 7px}
 .nm{font-size:15px;font-weight:600}
 .rl{grid-column:1/-1;position:sticky;left:4px;justify-self:start;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted-foreground);margin-top:6px}.loc{flex:none}
 .vs{display:grid;gap:0 2px;margin:0 -4px;overflow-x:auto;scrollbar-width:thin}.vs.more{mask-image:linear-gradient(90deg,#000 calc(100% - 48px),#0000)}
 .v{min-width:0;cursor:pointer;display:grid;grid-template-rows:subgrid;gap:4px;border-radius:calc(var(--radius) + 2px);padding:4px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-@media(hover:hover){.v:hover{background:color-mix(in oklch,var(--foreground) 4%,transparent)}}.v.on{background:color-mix(in oklch,var(--primary) 14%,transparent)}.v.all{grid-column:1/-1;cursor:default;background:none}.v.all>*{position:sticky;left:4px;width:calc(var(--w) + 2px)}
+.v:hover{background:color-mix(in oklch,var(--foreground) 4%,transparent)}.v.on{background:color-mix(in oklch,var(--primary) 14%,transparent)}.v.all{grid-column:1/-1;cursor:default;background:none}.v.all>*{position:sticky;left:4px;width:calc(var(--w) + 2px)}
 .vh{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600;height:20px;white-space:nowrap}.vh>span:first-of-type{overflow:hidden;text-overflow:ellipsis}.vh b,.vh .tag{flex:none}.vh b{font:500 12px var(--font-mono);border:1px solid var(--border);border-radius:4px;padding:0 5px}.vh i{font-style:normal;font-weight:400;color:var(--muted-foreground)}
 .v.on .vh b{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}.tag{margin-left:auto;font-weight:500;font-size:12px;color:var(--muted-foreground);border:1px solid var(--border);border-radius:10px;padding:0 7px}
 .crop{align-self:start;position:relative;border:1px solid var(--border);border-radius:10px;overflow:hidden;pointer-events:none}.crop>div{min-width:var(--w)}
@@ -97,12 +97,12 @@ function card(d, no) {
     const same = V.length > 1 && V.every(([, v]) => v.crops[i] == V[0][1].crops[i]), last = i == rows.length - 1, shared = typeof r.does == 'string' && r.does;
     const head = r.sizes ? `<div class=rl style="grid-row:${take(1)}">${locator(r)}${r.sizes}</div>` : shared ? `<div class=rl style="grid-row:${take(1)}">${does(r)}</div>` : '';
     const on = k => P[no]?.includes(k), span = same ? 2 : last ? 3 : 2, at = take(span);
-    const note = ([k, v], c, row) => `<div class="v${on(k) ? ' on' : ''}" data-p="${no} ${k}" style="grid-area:${row}/${c + 1}"><div class=note>${v.note}</div></div>`;
+    const note = ([k, v], c, row) => `<div class="v${on(k) ? ' on' : ''}" data-p="${no} ${k}" style="grid-area:${row}/${c + 1}/span 2"><div class=vh><b>${k}</b><span>${v.label}</span></div><div class=note>${v.note}</div></div>`;
     const cell = ([k, v], c) => `<div class="v${on(k) ? ' on' : ''}" data-p="${no} ${k}" data-v="${k}" data-r="${i}" style="grid-area:${at}/${c + 1}/span ${span}">
       <div class=vh><b>${k}</b><span>${i == 0 ? v.label : ''}${!shared && r.does ? ` <i>${does(r, k)}</i>` : ''}</span>${d.pick == k && i == 0 ? '<span class=tag>I\'d pick</span>' : ''}</div>
       ${crop(d, v.crops[i])}${last ? `<div class=note>${v.note}</div>` : ''}</div>`;
     return head + (same ? `<div class="v all" style="grid-row:${at}/span 2"><div class=vh><i>Same in every version</i></div>${crop(d, V[0][1].crops[i])}</div>`
-      + (last ? V.map((e, c, _, row = g) => note(e, c, row)).join('') + (take(1), '') : '') : V.map(cell).join(''))
+      + (last ? V.map((e, c, _, row = g) => note(e, c, row)).join('') + (take(2), '') : '') : V.map(cell).join(''))
   }).join('') + '</div></section>';
 }
 // Several picks ask for a new version between them.
