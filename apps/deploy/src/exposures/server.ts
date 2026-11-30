@@ -185,8 +185,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					Effect.gen(function* () {
 						const rows = yield* owned
 						// Read after the rows, so a row saved just before this pass is judged on what listens once it was saved.
-						yield* inventory.refresh
-						const items = (yield* inventory.snapshot).items
+						const items = yield* inventory.portOwnership
 						const decided = yield* Effect.forEach(
 							rows,
 							Effect.fnUntraced(function* (row) {

@@ -58,10 +58,29 @@ function listening(unit: string, port = 5173) {
 	})
 }
 
-// The worker as a test sets it: what listens on port 5173 (and, as another unit, on 5174), what the inventory last read of it, whether Caddy loads a change, and Tailscale Serve's mappings; each set of sites Caddy is asked to load is queued by name.
+function boundContainer(name: string) {
+	return InventoryItem.make({
+		bindings: Option.some([{address: '127.0.0.1:5173', port: 5173, protocol: 'tcp'}]),
+		detail: '',
+		id: ItemId.make(`docker:${name}`),
+		kind: 'container',
+		name,
+		state: 'running',
+		url: Option.none()
+	})
+}
+
+// The worker's bindings and listeners, the last full inventory read, and the two proxies.
 const worker = Effect.fnUntraced(function* () {
 	const owner = MutableRef.make(Option.some('web.service'))
-	const seen = MutableRef.make(Option.some('web.service'))
+	const container = MutableRef.make(Option.none<string>())
+	const portOwnership = Effect.sync(() => [
+		...Option.toArray(Option.map(MutableRef.get(container), boundContainer)),
+		...Option.toArray(Option.map(MutableRef.get(owner), unit => listening(unit))),
+		listening('second.service', 5174)
+	])
+	const seen = MutableRef.make(yield* portOwnership)
+	const inventoryReads = MutableRef.make(0)
 	const caddyUp = MutableRef.make(true)
 	const gate = MutableRef.make(Option.none<Deferred.Deferred<void>>())
 	const afterCheck = MutableRef.make(Effect.void)
@@ -118,15 +137,12 @@ const worker = Effect.fnUntraced(function* () {
 		}),
 		Layer.mock(Inventory, {
 			ensureFresh: Effect.void,
-			refresh: Effect.sync(() => MutableRef.set(seen, MutableRef.get(owner))),
-			snapshot: Effect.map(DateTime.now, time => ({
-				items: [
-					...Option.toArray(Option.map(MutableRef.get(seen), unit => listening(unit))),
-					listening('second.service', 5174)
-				],
-				sources: [],
-				time
-			}))
+			portOwnership,
+			refresh: Effect.map(portOwnership, items => {
+				MutableRef.set(seen, items)
+				MutableRef.update(inventoryReads, count => count + 1)
+			}),
+			snapshot: Effect.map(DateTime.now, time => ({items: MutableRef.get(seen), sources: [], time}))
 		})
 	)
 	return {
@@ -134,7 +150,9 @@ const worker = Effect.fnUntraced(function* () {
 		afterUnserve,
 		asked,
 		caddyUp,
+		container,
 		gate,
+		inventoryReads,
 		layer,
 		owner,
 		probed,
@@ -233,6 +251,37 @@ it.layer(NodeServices.layer)(test => {
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
 			assert.instanceOf(yield* Effect.flip(exposures.expose({...WEB, port: 20_219}, yield* admin)), DeployError)
 			assert.strictEqual(yield* Queue.size(host.probed), 0)
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'a saved container owner takes precedence over listeners, but a foreign or missing owner holds the exposure',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const host = yield* worker()
+			MutableRef.set(host.container, Option.some('web'))
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					yield* (yield* start(folder, host.layer)).expose(WEB, yield* admin)
+				})
+			)
+			MutableRef.set(host.owner, Option.some('other.service'))
+			const restart = Effect.scoped(Effect.flatMap(start(folder, host.layer), exposures => exposures.items))
+			assert.deepStrictEqual(states(yield* restart), [['web', 'configured; check backend', 'quiet']])
+
+			MutableRef.set(host.container, Option.none())
+			assert.include(
+				Option.getOrThrow(Option.flatMap(Array.head(yield* restart), item => item.failure)).reason,
+				'now belongs to user:other.service, not container:web'
+			)
+
+			MutableRef.set(host.owner, Option.none())
+			assert.include(
+				Option.getOrThrow(Option.flatMap(Array.head(yield* restart), item => item.failure)).reason,
+				'Nothing listens'
+			)
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], ['web'], [], []])
+			assert.strictEqual(MutableRef.get(host.inventoryReads), 1)
 		}, Effect.scoped)
 	)
 

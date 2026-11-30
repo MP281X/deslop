@@ -324,8 +324,8 @@ function portItems(
 
 // The listening sockets `ss` lists, with each one's owner read from /proc.
 export function makeListeners(command: Command, fs: FileSystem.FileSystem, http: HttpClient.HttpClient) {
-	return Effect.map(makeProbe(http), probe =>
-		Effect.flatMap(command('ss', ['-H', '-lntup']), text =>
+	function read(probe: Probe) {
+		return Effect.flatMap(command('ss', ['-H', '-lntup']), text =>
 			portItems(Array.getSomes(pipe(String.trim(text), String.split('\n'), Array.map(socketLine))), probe, {
 				cwd: processId => Effect.option(fs.readLink(`/proc/${processId}/cwd`)),
 				owner: processId =>
@@ -343,7 +343,11 @@ export function makeListeners(command: Command, fs: FileSystem.FileSystem, http:
 					)
 			})
 		)
-	)
+	}
+	return Effect.map(makeProbe(http), probe => ({
+		withProbes: read(probe),
+		withoutProbes: read(() => Effect.succeedNone)
+	}))
 }
 
 type CpuTicks = typeof CpuTicks.Type
