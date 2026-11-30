@@ -450,6 +450,8 @@ export function rowMenu(admin: boolean, pending: boolean, row: Row, free: HashMa
 		return Option.some({lead: [], rest: [run], swipe: Option.none()} satisfies RowMenu)
 	}
 	const owned = Option.isSome(ownerOf(item))
+	const stoppable =
+		owned && Option.isNone(Option.flatMap(ownerOf(item), String.match(/deslop-(deploy|auth)\.service$/u)))
 	const lead = Boolean.match(owned, {
 		onFalse: () => [],
 		onTrue: () =>
@@ -460,7 +462,7 @@ export function rowMenu(admin: boolean, pending: boolean, row: Row, free: HashMa
 	})
 	const rest: readonly ToolbarMenuItem[] = [
 		...reachItems(row, free, pending),
-		...Boolean.match(owned, {
+		...Boolean.match(stoppable, {
 			onFalse: () => [],
 			onTrue: () => [
 				{

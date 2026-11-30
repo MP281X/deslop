@@ -1,9 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, String, pipe} from 'effect'
+import {Array, DateTime, HashMap, Option, String, pipe} from 'effect'
 
 import {InventoryItem, ItemId, UnitId} from './contract.ts'
-import {appDetail, freePorts, reachRequest, rowMenu, splitAction} from './screen.ts'
+import {appDetail, freePorts, menuItems, reachRequest, rowMenu, splitAction} from './screen.ts'
 
 const SERVICE = InventoryItem.make({
 	active: true,
@@ -115,4 +115,30 @@ it('shows one port and reaches its proxyable HTTP socket', () => {
 		Option.map(reachRequest(action, container, free), request => request.port.id),
 		Option.some(tcp.id)
 	)
+})
+
+function stoppable(name: string) {
+	const item = InventoryItem.make({
+		active: true,
+		detail: '',
+		id: ItemId.make(`user:${name}`),
+		kind: 'service',
+		name: UnitId.make(name),
+		owned: Option.some(true),
+		scope: Option.some('user'),
+		state: 'running',
+		url: Option.none()
+	})
+	return Option.exists(rowMenu(true, false, {exposures: [], item, listeners: []}, HashMap.empty()), menu =>
+		Array.some(menuItems(menu), action => action.id === `stop:user:${name}`)
+	)
+}
+
+it('never offers Stop on Deploy or Auth, which would end the way back to start them', () => {
+	assert.isFalse(stoppable('deslop-deploy.service'))
+	assert.isFalse(stoppable('deslop-auth.service'))
+})
+
+it('offers Stop on another owned service, even one named like Auth', () => {
+	assert.isTrue(stoppable('auth.service'))
 })
