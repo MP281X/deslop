@@ -1,10 +1,14 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Component, Mount, UiSchema} from '@effect/ui'
+import type {View} from '@effect/ui'
+
+import {Array, Boolean, Effect, Function, Number, Option, Predicate, Queue, Schema, Stream, String, pipe} from 'effect'
 
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hairline, ink, status, styles} from '@deslop/components/styles'
 
+import {Dialog} from '#app'
 import type {TripsScreen} from '#app'
 
 import {heroStatus} from '#itinerary/screen.ts'
@@ -48,37 +52,200 @@ function clock<H, C, S>(host: H, ui: TripsUi<H, C, S>, text: string, moved?: {cu
 	])
 }
 
-// A flight's row: the route as airport codes where the list is narrow, and a glyph chip that turns red when the flight is in trouble.
+function dot<H, C, S>(host: H, ui: TripsUi<H, C, S>, colour: string) {
+	return ui.view(host, {decorative: true, style: {...styles.dot, backgroundColor: colour}}, [])
+}
+
+const Fit = UiSchema.TaggedEnum({Measured: {clips: Schema.Boolean}})
+
+function measureText(node: HTMLElement) {
+	const canvas = node.ownerDocument.createElement('canvas').getContext('2d')
+	if (canvas === null) return undefined
+	const font = getComputedStyle(node).fontFamily
+	return (text: string, size: number) => {
+		canvas.font = `${size}px ${font}`
+		return canvas.measureText(text).width
+	}
+}
+
+function watchWidth(body: Element) {
+	return pipe(
+		Stream.callback<number>(out =>
+			Effect.acquireRelease(
+				Effect.sync(() => {
+					const observer = new ResizeObserver(() => {
+						Queue.offerUnsafe(out, body.getBoundingClientRect().width)
+					})
+					observer.observe(body)
+					return observer
+				}),
+				observer => Effect.sync(() => observer.disconnect())
+			)
+		),
+		Stream.filter(width => width > 0),
+		Stream.changes
+	)
+}
+
+// The normal row's title competes with its trailing figure (or its pair of changed times).
+const MeasureRoute = Mount.makeStream(
+	'MeasureTripsRoute',
+	{
+		args: {
+			clocks: Schema.Array(Schema.String),
+			dot: Schema.Boolean,
+			figure: Schema.optional(Schema.String),
+			title: Schema.String
+		}
+	},
+	(node: unknown, _initial, changes) =>
+		Stream.unwrap(
+			Effect.sync(() => {
+				if (typeof HTMLElement === 'undefined' || !(node instanceof HTMLElement)) return Stream.empty
+				const body: Element | null = node.lastElementChild
+				const width = measureText(node)
+				if (body === null || width === undefined) return Stream.empty
+				return pipe(
+					Stream.zipLatestWith(watchWidth(body), changes, (available, args) => {
+						const title =
+							width(args.title, styles.title.fontSize) +
+							Boolean.match(args.dot, {
+								onFalse: Function.constant(0),
+								onTrue: Function.constant(styles.titleLine.gap + styles.dot.width)
+							})
+						const trailing = Option.match(Option.fromUndefinedOr(args.figure), {
+							onNone: () => Number.sumAll(Array.map(args.clocks, value => width(value, styles.line.fontSize))) + 6,
+							onSome: value => Number.min(width(value, styles.figure.fontSize), available * 0.6)
+						})
+						return title + styles.rowBody.gap + trailing > available
+					}),
+					Stream.changes,
+					Stream.map(clips => Fit.Measured({clips}))
+				)
+			})
+		)
+)
+
+const RouteFit = Component.define({message: Fit, model: Schema.Boolean, name: 'TripsRouteFit'}).make({
+	init: Function.constFalse,
+	parts: (p, clips) => ({
+		clips,
+		measure: p.part((el, mount: Mount.Issued<ReturnType<typeof Fit.Measured>, never, unknown, never>) =>
+			el.onMount(mount)
+		)
+	}),
+	update: {Measured: (_$, message) => message.clips}
+})
+
+// A clipped route gets the row body to itself, with the clock and countdown underneath it.
+function clippedRoute<H, C, S>(host: H, ui: TripsUi<H, C, S>, row: FlightRow, title: string) {
+	const subtitle = row.item.problem?.reason ?? row.item.line
+	const clockSuffix = / · (\d{2}:\d{2})$/u
+	const time = Option.getOrUndefined(Option.map(String.match(clockSuffix)(subtitle), found => found[1]))
+	const titleColor = Boolean.match(row.muted, {
+		onFalse: Function.constant(ink),
+		onTrue: Function.constant(styles.line.color)
+	})
+	const captionColor = Boolean.match(row.item.problem?.status === 'error', {
+		onFalse: Function.constant(styles.line.color),
+		onTrue: Function.constant(status.error)
+	})
+	return {
+		item: {id: row.item.id, line: '', title: ''},
+		// The custom content replaces the row's empty lead, including its gap.
+		trailing: ui.view(host, {style: {...COLUMN, flexBasis: '100%', marginLeft: -styles.rowBody.gap, minWidth: 0}}, [
+			ui.view(host, {style: styles.titleLine}, [
+				...present(row.item.problem, found => dot(host, ui, status[found.status])),
+				ui.text(host, {...styles.title, color: titleColor}, title)
+			]),
+			ui.view(host, {style: {...ACROSS, alignSelf: 'flex-end', gap: 6}}, [
+				...when(row.moved !== undefined || time !== undefined, () => clock(host, ui, time ?? '', row.moved)),
+				...when(row.moved === undefined && row.item.trailing !== undefined, () =>
+					ui.text(host, styles.figure, row.item.trailing ?? '')
+				)
+			]),
+			ui.text(host, {...styles.line, color: captionColor}, String.replace(clockSuffix, '')(subtitle))
+		])
+	}
+}
+
+// A flight's row uses the airport codes in a split list, and a red chip when the flight is in trouble.
 function flightRow<H, C, S>(
 	host: H,
 	ui: TripsUi<H, C, S>,
 	screen: TripsScreen,
 	row: FlightRow,
 	wide: boolean,
-	activeId?: string
+	activeId?: string,
+	fit?: Component.Headless.Parts<typeof RouteFit>
 ) {
 	const target = row.target
+	const title = Boolean.match(wide, {onFalse: () => row.item.title, onTrue: () => row.short ?? row.item.title})
 	return ui.row(host, {
-		active: target !== undefined && target === activeId,
-		item: Boolean.match(wide && row.short !== undefined, {
-			onFalse: Function.constant(row.item),
-			onTrue: () => ({...row.item, title: row.short ?? row.item.title})
+		...Boolean.match(fit?.clips === true, {
+			onFalse: () => ({
+				item: {...row.item, title},
+				...(row.moved !== undefined && {trailing: clock(host, ui, row.moved.current, row.moved)})
+			}),
+			onTrue: () => clippedRoute(host, ui, row, title)
 		}),
+		active: target !== undefined && target === activeId,
 		muted: row.muted,
 		...(row.glyph !== undefined && {
 			cover: ui.chip(host, {problem: row.item.problem?.status === 'error', symbol: row.glyph})
 		}),
-		...(row.moved !== undefined && {trailing: clock(host, ui, row.moved.current, row.moved)}),
-		...(target !== undefined && {select: (el, event) => screen.selection.select(el, event, target)})
+		...(target !== undefined && {
+			select: (el, event) =>
+				screen.selection.select(
+					Option.match(Option.fromUndefinedOr(fit), {
+						onNone: () => el,
+						onSome: layout =>
+							layout.measure(
+								el,
+								MeasureRoute({
+									clocks: Option.match(Option.fromUndefinedOr(row.moved), {
+										onNone: Array.empty<string>,
+										onSome: moved => [moved.was, moved.current]
+									}),
+									dot: row.item.problem !== undefined,
+									...(row.moved === undefined && row.item.trailing !== undefined && {figure: row.item.trailing}),
+									title
+								})
+							)
+					}),
+					event,
+					target
+				)
+		})
 	} satisfies RowOptions<C>)
+}
+
+// A booked flight keeps the default row until the web has measured its route as clipped.
+function itineraryFlightRow<H extends View.HelperBase<never, unknown>, C extends View.Input<never>, S>(
+	host: H,
+	ui: TripsUi<H, C | View.Child<never>, S>,
+	screen: TripsScreen,
+	row: FlightRow,
+	wide: boolean,
+	activeId?: string
+) {
+	if (row.short === undefined || row.target === undefined || typeof HTMLElement === 'undefined') {
+		return flightRow(host, ui, screen, row, wide, activeId)
+	}
+	return RouteFit(host, {
+		key: row.item.id,
+		view: fit => {
+			const drawn: View.Input<never> = flightRow(host, ui, screen, row, wide, activeId, fit)
+			if (Predicate.isNullish(drawn) || drawn === false || Predicate.isString(drawn) || Array.isArray(drawn)) {
+				throw new TypeError('A Trips flight row must draw an element')
+			}
+			return drawn
+		}
+	})
 }
 
 function section<H, C, S>(host: H, ui: TripsUi<H, C, S>, title: string, rows: readonly C[]) {
 	return ui.section(host, title, ui.view(host, {}, rows))
-}
-
-function dot<H, C, S>(host: H, ui: TripsUi<H, C, S>, colour: string) {
-	return ui.view(host, {decorative: true, style: {...styles.dot, backgroundColor: colour}}, [])
 }
 
 function travelNotice<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen) {
@@ -122,16 +289,16 @@ function figure<H, C, S>(
 }
 
 // What the list shows: the next step large on a narrow list, a section for each trip and for the past, and the way to the airport.
-function itineraryRows<H, C, S>(
+function itineraryRows<H extends View.HelperBase<never, unknown>, C extends View.Input<never>, S>(
 	host: H,
-	ui: TripsUi<H, C, S>,
+	ui: TripsUi<H, C | View.Child<never>, S>,
 	screen: TripsScreen,
 	list: Itinerary,
 	wide: boolean,
 	activeId: Selection['id']
 ) {
 	function rows(items: readonly FlightRow[]) {
-		return Array.map(items, item => flightRow(host, ui, screen, item, wide, activeId))
+		return Array.map(items, item => itineraryFlightRow(host, ui, screen, item, wide, activeId))
 	}
 	return [
 		...present(Boolean.match(wide, {onFalse: () => list.hero, onTrue: Function.constUndefined}), hero =>
@@ -160,12 +327,15 @@ function itineraryRows<H, C, S>(
 
 // An airport's code large with its city and time under it, lined up to the side the airport is on.
 function place<H, C, S>(host: H, ui: TripsUi<H, C, S>, at: BoardingPass['from'], side: typeof END | typeof START) {
-	return ui.view(host, {style: {...COLUMN, flexShrink: 1, minWidth: 0, ...side}}, [
+	const [time, day] = String.split(at.time, ' ')
+	return ui.view(host, {style: {...COLUMN, flex: 1, minWidth: 0, ...side}}, [
 		ui.text(host, {color: ink, fontSize: 40, fontWeight: '700', lineHeight: 46}, at.code),
-		ui.view(host, {style: {...ACROSS, columnGap: 6, flexWrap: 'wrap', ...side}}, [
-			ui.text(host, styles.line, at.city),
-			clock(host, ui, at.time, at.moved)
-		])
+		ui.text(host, styles.line, at.city),
+		ui.view(host, {style: {...ACROSS, alignItems: 'baseline', gap: 4}}, [
+			ui.text(host, styles.headline, time),
+			...present(day, mark => ui.text(host, styles.title, mark))
+		]),
+		...present(at.moved?.was, was => ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, was))
 	])
 }
 
@@ -282,7 +452,51 @@ export function bookingAction(pending: boolean) {
 	return Boolean.match(pending, {onFalse: Function.constant('Add booking'), onTrue: Function.constant('Adding…')})
 }
 
-export function Workspace<H, C, S>(host: H, screen: TripsScreen, ui: TripsUi<H, C, S>) {
+function sheet<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen) {
+	if (screen.dialog === undefined) return ui.booking(host, screen)
+	const common = {dismiss: screen.dismiss, height: ui.regularSheetHeight, open: true}
+	return Dialog.match(screen.dialog, {
+		Delete: dialog => {
+			const label = `Delete ${dialog.name}?`
+			return {
+				...common,
+				actions: [
+					ui.button(host, {disabled: dialog.pending, label: 'Cancel', press: screen.dismiss}),
+					ui.button(host, {
+						destructive: true,
+						disabled: dialog.pending,
+						label: Boolean.match(dialog.pending, {
+							onFalse: Function.constant('Delete'),
+							onTrue: Function.constant('Deleting…')
+						}),
+						press: screen.confirm
+					})
+				],
+				body: ui.text(host, styles.heading, label),
+				label,
+				pending: dialog.pending
+			} satisfies SheetOptions<C>
+		},
+		Failure: dialog => {
+			const label = 'Couldn’t complete the action'
+			return {
+				...common,
+				body: ui.view(host, {style: {...COLUMN, gap: 8}}, [
+					ui.text(host, styles.heading, label),
+					ui.paragraph(host, dialog.text, true)
+				]),
+				label,
+				toolbar: {actions: [{id: 'close', label: 'Close', symbol: 'xmark'}], choose: screen.toolbar.choose}
+			} satisfies SheetOptions<C>
+		}
+	})
+}
+
+export function Workspace<H extends View.HelperBase<never, unknown>, C extends View.Input<never>, S>(
+	host: H,
+	screen: TripsScreen,
+	ui: TripsUi<H, C | View.Child<never>, S>
+) {
 	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
 	if (screen.failure !== undefined) return problemScreen(host, ui, {retry: screen.reload, text: screen.failure})
@@ -320,13 +534,13 @@ export function Workspace<H, C, S>(host: H, screen: TripsScreen, ui: TripsUi<H, 
 			mark: MARK,
 			name: 'Trips',
 			selection: screen.selection,
-			sheet: ui.booking(host, screen),
+			sheet: sheet(host, ui, screen),
 			stale: Boolean.match(screen.stale, {
 				onFalse: Function.constUndefined,
 				onTrue: () => ({retry: screen.reload, text: 'Couldn’t refresh flights'})
 			}),
 			toolbar: screen.toolbar
-		} satisfies ListOptions<C>,
+		} satisfies ListOptions<C | View.Child<never>>,
 		Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined})
 	)
 }
