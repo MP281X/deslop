@@ -1,5 +1,6 @@
 import {
 	Array,
+	Boolean,
 	Cache,
 	DateTime,
 	Duration,
@@ -33,7 +34,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import type {Admin, UserId} from '@deslop/runtime/shared/auth'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import type {Callback, ConnectionAddress, ConnectionIssuer, TokenExchange} from './contract.ts'
+import type {Callback, ConnectionAddress, ConnectionIssuer, OAuthCode, TokenExchange} from './contract.ts'
 import {
 	ConnectionGrant,
 	ConnectionOAuthState,
@@ -50,15 +51,10 @@ import {connectionFailure, describe} from '#connections/failure.ts'
 import {clientMetadata} from '#connections/metadata.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
 
+export type CallbackFlow = {client: OAuthClient; id: ServerId; metadata: ServerMetadata; native: boolean}
+
 // A provider sign-in in progress, for ten minutes and in memory: a restart asks to connect again.
-type Pending = {
-	client: OAuthClient
-	generation: ConnectionGeneration
-	id: ServerId
-	metadata: ServerMetadata
-	userId: UserId
-	verifier: string
-}
+type Pending = CallbackFlow & {generation: ConnectionGeneration; userId: UserId; verifier: string}
 
 // The provider's current capabilities, which must include S256 PKCE.
 const currentMetadata = Effect.fnUntraced(function* (
@@ -118,10 +114,15 @@ export class Grants extends Context.Service<
 	{
 		readonly begin: (
 			id: ServerId,
-			user: Admin
+			user: Admin,
+			native: boolean
 		) => Effect.Effect<{state: Option.Option<ConnectionOAuthState>; url: string}, AuthError>
 		// `route` is the server id a registered client's callback carries; the metadata document's callback carries none.
-		readonly complete: (params: Callback, route: Option.Option<ServerId>, user: Admin) => Effect.Effect<void, AuthError>
+		readonly complete: (
+			params: Callback,
+			route: Option.Option<ServerId>,
+			user: Admin
+		) => Effect.Effect<string, AuthError>
 		readonly token: (
 			id: ServerId,
 			generation: ConnectionGeneration,
@@ -152,6 +153,48 @@ export class Grants extends Context.Service<
 			isNewest,
 			publish: (id: ServerId, state: ConnectionOAuthState) => withGuard(id, Ref.update(newest, HashMap.set(id, state)))
 		}
+	})
+
+	static readonly finishCallback = Effect.fnUntraced(function* <E, R>(
+		params: Callback,
+		route: Option.Option<ServerId>,
+		flow: CallbackFlow,
+		save: (code: OAuthCode) => Effect.Effect<boolean, E, R>
+	) {
+		const code = yield* pipe(
+			params.code,
+			Option.filter(() => Option.isNone(params.error)),
+			Option.match({
+				onNone: () =>
+					AuthError.make({
+						message: `The provider declined the connection (${Option.getOrElse(params.error, Function.constant('no code'))})`
+					}),
+				onSome: Effect.succeed
+			})
+		)
+		// RFC 9700 §4.4.2: the answer must come from this server's authorization server, by its own callback or its issuer.
+		const fromIssuer = Match.valueTags(flow.client, {
+			Document: () => Option.isNone(route),
+			Registered: () => Option.contains(route, flow.id)
+		})
+		if (!fromIssuer) {
+			return yield* AuthError.make({message: 'The answer came from another authorization server'})
+		}
+		yield* Effect.try({
+			catch: cause => AuthError.make({cause, message: 'The answer came from another authorization server'}),
+			try: () =>
+				validateAuthorizationResponseIssuer({
+					expectedIssuer: flow.metadata.issuer,
+					iss: Option.getOrUndefined(params.iss),
+					issParameterSupported:
+						OAuthClient.isAnyOf(['Document'])(flow.client) ||
+						Option.contains(flow.metadata.authorization_response_iss_parameter_supported, true)
+				})
+		})
+		if (!(yield* save(code))) return Option.none<string>()
+		return Option.some(
+			Boolean.match(flow.native, {onFalse: Function.constant('/'), onTrue: Function.constant('gateway://')})
+		)
 	})
 
 	static readonly make = Effect.gen(function* () {
@@ -267,7 +310,7 @@ export class Grants extends Context.Service<
 
 		return Grants.of({
 			begin: Effect.fn('Grants.begin')(
-				function* (id: ServerId, user: Admin) {
+				function* (id: ServerId, user: Admin, native: boolean) {
 					const connection = yield* connections.get(id)
 					return yield* Option.match(Option.all({issuer: connection.issuer, scope: connection.scope}), {
 						onNone: Effect.fnUntraced(function* () {
@@ -314,6 +357,7 @@ export class Grants extends Context.Service<
 										generation: connection.generation,
 										id,
 										metadata,
+										native,
 										userId: user.id,
 										verifier: authorization.codeVerifier
 									})
@@ -345,67 +389,42 @@ export class Grants extends Context.Service<
 					) {
 						return yield* expired
 					}
-					const authorized = yield* pipe(
-						Effect.gen(function* () {
-							const code = yield* pipe(
-								params.code,
-								Option.filter(() => Option.isNone(params.error)),
-								Option.match({
-									onNone: () =>
-										AuthError.make({
-											message: `The provider declined the connection (${Option.getOrElse(params.error, Function.constant('no code'))})`
-										}),
-									onSome: Effect.succeed
-								})
-							)
-							// RFC 9700 §4.4.2: the answer must come from this server's authorization server, by its own callback or its issuer.
-							const fromIssuer = Match.valueTags(flow.client, {
-								Document: () => Option.isNone(route),
-								Registered: () => Option.contains(route, connection.id)
-							})
-							if (!fromIssuer) {
-								return yield* AuthError.make({message: 'The answer came from another authorization server'})
-							}
-							yield* Effect.try({
-								catch: cause => AuthError.make({cause, message: 'The answer came from another authorization server'}),
-								try: () =>
-									validateAuthorizationResponseIssuer({
-										expectedIssuer: flow.metadata.issuer,
-										iss: Option.getOrUndefined(params.iss),
-										issParameterSupported:
-											OAuthClient.isAnyOf(['Document'])(flow.client) ||
-											Option.contains(flow.metadata.authorization_response_iss_parameter_supported, true)
+					const destination = yield* pipe(
+						Grants.finishCallback(
+							params,
+							route,
+							flow,
+							Effect.fnUntraced(function* (code) {
+								// Under the server's token lock, so a refresh already in flight cannot land after these new tokens.
+								return yield* Semaphore.withPermit(
+									yield* RcMap.get(locks, connection.id),
+									Effect.gen(function* () {
+										const grant = yield* exchange(
+											connection,
+											{clientId: clientIdOf(flow.client), tokenEndpoint: flow.metadata.token_endpoint},
+											{
+												code,
+												code_verifier: flow.verifier,
+												grant_type: 'authorization_code',
+												redirect_uri: Match.valueTags(flow.client, {
+													Document: () => callback,
+													Registered: () => `${callback}/${connection.id}`
+												})
+											}
+										)
+										return yield* signIns.commit(
+											connection.id,
+											params.state,
+											connections.authorize(connection.generation, grant)
+										)
 									})
+								)
 							})
-							// Under the server's token lock, so a refresh already in flight cannot land after these new tokens.
-							return yield* Semaphore.withPermit(
-								yield* RcMap.get(locks, connection.id),
-								Effect.gen(function* () {
-									const grant = yield* exchange(
-										connection,
-										{clientId: clientIdOf(flow.client), tokenEndpoint: flow.metadata.token_endpoint},
-										{
-											code,
-											code_verifier: flow.verifier,
-											grant_type: 'authorization_code',
-											redirect_uri: Match.valueTags(flow.client, {
-												Document: () => callback,
-												Registered: () => `${callback}/${connection.id}`
-											})
-										}
-									)
-									return yield* signIns.commit(
-										connection.id,
-										params.state,
-										connections.authorize(connection.generation, grant)
-									)
-								})
-							)
-						}),
+						),
 						Effect.scoped,
 						settle(connection, Duration.seconds(30))
 					)
-					if (!authorized) return yield* expired
+					return yield* Option.match(destination, {onNone: () => expired, onSome: Effect.succeed})
 				},
 				Effect.mapError(connectionFailure('Cannot finish the connection'))
 			),
