@@ -15,6 +15,7 @@ import {
 	Order,
 	Queue,
 	Record,
+	Ref,
 	Schema,
 	Struct,
 	pipe
@@ -25,10 +26,83 @@ import {TestClock} from 'effect/testing'
 import {layerDataStore} from '@deslop/runtime/server/store'
 
 import {FaFlight} from './contract.ts'
-import {FlightAware, Tracking} from './server.ts'
+import {FlightAware, Tracking, makeInboundReads} from './server.ts'
 
-import {FlightId, Flight, Place} from '#flights/contract.ts'
+import {FlightId, Flight, Place, ProviderFlightId} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
+
+it.effect(
+	'inbound answers expire after half an hour and only the 300 most recently used answers stay, without displacing reads in flight',
+	Effect.fnUntraced(function* () {
+		const start = yield* DateTime.now
+		const waiting = ProviderFlightId.make('waiting')
+		const release = yield* Deferred.make<void>()
+		const calls = yield* Ref.make(Array.empty<ProviderFlightId>())
+		const answer = Option.some(Duration.minutes(20))
+		const inbounds = yield* makeInboundReads(
+			Effect.fnUntraced(function* (id: ProviderFlightId) {
+				yield* Ref.update(calls, Array.append(id))
+				if (id === waiting) yield* Deferred.await(release)
+				return answer
+			})
+		)
+		const first = yield* Effect.forkChild(inbounds.get(waiting, start), {startImmediately: true})
+		const ids = Array.map(Array.range(1, 301), n => ProviderFlightId.make(`inbound-${n}`))
+		yield* Effect.forEach(ids, id => inbounds.get(id, start), {concurrency: 1, discard: true})
+		assert.strictEqual(yield* inbounds.sweep(start), 300)
+
+		const oldest = Array.headNonEmpty(ids)
+		const newest = Array.lastNonEmpty(ids)
+		yield* inbounds.get(oldest, start)
+		assert.deepStrictEqual(yield* Ref.get(calls), [waiting, ...ids, oldest])
+
+		yield* TestClock.adjust('29 minutes')
+		assert.deepStrictEqual(yield* inbounds.get(newest, yield* DateTime.now), answer)
+		assert.deepStrictEqual(yield* Ref.get(calls), [waiting, ...ids, oldest])
+		yield* TestClock.adjust('1 minute')
+		assert.strictEqual(yield* inbounds.sweep(yield* DateTime.now), 0)
+
+		const shared = yield* Effect.forkChild(inbounds.get(waiting, yield* DateTime.now), {startImmediately: true})
+		yield* Deferred.succeed(release, undefined)
+		assert.deepStrictEqual(yield* Fiber.join(first), answer)
+		assert.deepStrictEqual(yield* Fiber.join(shared), answer)
+		assert.deepStrictEqual(yield* Ref.get(calls), [waiting, ...ids, oldest])
+		assert.strictEqual(yield* inbounds.sweep(yield* DateTime.now), 0)
+	})
+)
+
+it.effect(
+	'a check queued across expiry reuses the answer that was fresh when it started',
+	Effect.fnUntraced(function* () {
+		const id = ProviderFlightId.make('inbound')
+		const calls = yield* Ref.make(0)
+		const inbounds = yield* makeInboundReads(() =>
+			pipe(
+				calls,
+				Ref.updateAndGet(count => count + 1),
+				Effect.map(count => Option.some(Duration.minutes(count)))
+			)
+		)
+		yield* inbounds.get(id, yield* DateTime.now)
+
+		yield* TestClock.adjust('29 minutes')
+		const admittedAt = yield* DateTime.now
+		const ready = yield* Deferred.make<void>()
+		const queued = yield* pipe(
+			ready,
+			Deferred.await,
+			Effect.andThen(inbounds.get(id, admittedAt)),
+			Effect.forkChild({startImmediately: true})
+		)
+		yield* TestClock.adjust('2 minutes')
+		assert.strictEqual(yield* inbounds.sweep(admittedAt), 1)
+		yield* Deferred.succeed(ready, undefined)
+		assert.deepStrictEqual(yield* Fiber.join(queued), Option.some(Duration.minutes(1)))
+		assert.strictEqual(yield* Ref.get(calls), 1)
+		assert.strictEqual(yield* inbounds.sweep(yield* DateTime.now), 0)
+		assert.deepStrictEqual(yield* inbounds.get(id, yield* DateTime.now), Option.some(Duration.minutes(2)))
+	})
+)
 
 // One traveller's ticket for BA 553, three hours out.
 function ticket(now: DateTime.Utc, id: FlightId, confirmation: string) {

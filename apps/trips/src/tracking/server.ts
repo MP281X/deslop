@@ -1,12 +1,14 @@
 import type {Cause} from 'effect'
 import {
 	Array,
+	Cache,
 	Config,
 	Context,
 	DateTime,
 	Deferred,
 	Duration,
 	Effect,
+	Exit,
 	FiberSet,
 	Function,
 	HashSet,
@@ -38,6 +40,93 @@ import {HORIZON, checkEvery} from '#flights/shared.ts'
 
 // FlightAware's personal plan includes $5 a month, a thousand lookups.
 const MONTHLY_LOOKUPS = 1000
+const INBOUND_TTL = Duration.minutes(30)
+
+type InboundAnswer = {at: DateTime.Utc; late: Option.Option<Duration.Duration>}
+
+function freshAt(answer: InboundAnswer, now: DateTime.Utc) {
+	return pipe(answer.at, DateTime.distance(now), Duration.isLessThan(INBOUND_TTL))
+}
+
+// fallow-ignore-next-line unused-export -- The eviction test fills the cache without running FlightAware's rate limiter.
+export const makeInboundReads = Effect.fnUntraced(function* (
+	read: (id: ProviderFlightId, now: DateTime.Utc) => Effect.Effect<Option.Option<Duration.Duration>, FlightsError>
+) {
+	const answers = yield* Cache.make<ProviderFlightId, InboundAnswer>({
+		// Ten FlightAware requests a minute for half an hour.
+		capacity: 300,
+		lookup: () => Effect.die('Only completed inbound reads enter the cache.')
+	})
+	// A queued read has no TTL and takes no space in the answer cache.
+	const pending = yield* Ref.make(Record.empty<ProviderFlightId, Deferred.Deferred<Option.Option<Duration.Duration>>>())
+	function get(id: ProviderFlightId, now: DateTime.Utc) {
+		return Effect.uninterruptibleMask(restore =>
+			Effect.gen(function* () {
+				const mine = yield* Deferred.make<Option.Option<Duration.Duration>>()
+				const shared = yield* Ref.modify(pending, known =>
+					pipe(
+						known,
+						Record.get(id),
+						Option.match({
+							onNone: () => [mine, Record.set(known, id, mine)] as const,
+							onSome: waiting => [waiting, known] as const
+						})
+					)
+				)
+				if (shared !== mine) return yield* restore(Deferred.await(shared))
+
+				return yield* pipe(
+					answers,
+					Cache.getSuccess(id),
+					Effect.map(Option.filter(answer => freshAt(answer, now))),
+					Effect.flatMap(
+						Option.match({
+							onNone: () =>
+								restore(
+									pipe(
+										answers,
+										Cache.invalidate(id),
+										Effect.andThen(read(id, now)),
+										Effect.tap(late => Cache.set(answers, id, {at: now, late})),
+										Effect.catch(error =>
+											Effect.as(
+												Effect.logWarning('The plane flying in was not read', error),
+												Option.none<Duration.Duration>()
+											)
+										)
+									)
+								),
+							onSome: answer => Effect.succeed(answer.late)
+						})
+					),
+					Effect.onExit(exit =>
+						pipe(
+							pending,
+							Ref.update(Record.remove(id)),
+							Effect.andThen(Deferred.succeed(mine, Option.getOrElse(Exit.getSuccess(exit), Option.none)))
+						)
+					)
+				)
+			})
+		)
+	}
+
+	const sweep = Effect.fnUntraced(function* (oldestCheck: DateTime.Utc) {
+		yield* pipe(
+			answers,
+			Cache.keys,
+			Effect.map(Array.fromIterable),
+			Effect.flatMap(keys =>
+				Effect.forEach(keys, id => Cache.invalidateWhen(answers, id, answer => !freshAt(answer, oldestCheck)), {
+					concurrency: 1,
+					discard: true
+				})
+			)
+		)
+		return yield* Cache.size(answers)
+	})
+	return {get, sweep}
+})
 
 export class FlightAware extends Context.Service<FlightAware>()('@deslop/trips/tracking/server/FlightAware', {
 	make: Effect.gen(function* () {
@@ -172,50 +261,21 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			)
 		})
 
-		// How late each inbound plane lands, kept half an hour by its id, so the tickets of a flight, two flights waiting for the same plane and the checks of a delay ask once; a read in flight is shared, and a failed read keeps the cause unknown rather than fail the report and is asked again next time.
-		const inbounds = yield* Ref.make(
-			Record.empty<ProviderFlightId, {at: DateTime.Utc; late: Deferred.Deferred<Option.Option<Duration.Duration>>}>()
-		)
-		const inboundLate = Effect.fnUntraced(function* (id: ProviderFlightId, now: DateTime.Utc) {
-			const mine = yield* Deferred.make<Option.Option<Duration.Duration>>()
-			const shared = yield* Ref.modify(inbounds, known =>
-				pipe(
-					known,
-					Record.get(id),
-					Option.filter(read => pipe(read.at, DateTime.distance(now), Duration.isLessThan(Duration.minutes(30)))),
-					Option.match({
-						onNone: () => [Option.none(), Record.set(known, id, {at: now, late: mine})] as const,
-						onSome: read => [Option.some(read.late), known] as const
-					})
-				)
-			)
-			return yield* Option.match(shared, {
-				onNone: () =>
+		const inbounds = yield* makeInboundReads((id, now) =>
+			Effect.map(
+				ask(
+					Option.map(flightAware.operation, operation => operation(id)),
+					now,
+					`the plane flying in as ${id}`
+				),
+				found =>
 					pipe(
-						ask(
-							Option.map(flightAware.operation, operation => operation(id)),
-							now,
-							`the plane flying in as ${id}`
-						),
-						Effect.map(found =>
-							pipe(
-								found.flights,
-								Array.findFirst(candidate => candidate.fa_flight_id === id),
-								Option.flatMap(lateness)
-							)
-						),
-						Effect.tapError(() => Ref.update(inbounds, Record.remove(id))),
-						Effect.catch(error =>
-							Effect.as(Effect.logWarning('The plane flying in was not read', error), Option.none<Duration.Duration>())
-						),
-						Effect.tap(late => Deferred.succeed(mine, late)),
-						Effect.onInterrupt(() =>
-							pipe(inbounds, Ref.update(Record.remove(id)), Effect.andThen(Deferred.succeed(mine, Option.none())))
-						)
-					),
-				onSome: Deferred.await
-			})
-		})
+						found.flights,
+						Array.findFirst(candidate => candidate.fa_flight_id === id),
+						Option.flatMap(lateness)
+					)
+			)
+		)
 
 		// A failed or unmatched lookup still counts as an attempt, so the schedule waits before asking again; only a real answer is saved.
 		const attempts = yield* Ref.make(Record.empty<FlightId, DateTime.Utc>())
@@ -231,7 +291,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 						onSome: Effect.fnUntraced(function* (found) {
 							const late = yield* Option.match(inboundOf(found, item), {
 								onNone: () => Effect.succeedNone,
-								onSome: id => inboundLate(id, now)
+								onSome: id => inbounds.get(id, now)
 							})
 							yield* flights.replace(
 								item,
@@ -248,7 +308,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 
 		// Admission, its attempt timestamp and the running mark are atomic, so two rounds never ask for one flight twice.
 		const admissions = yield* Semaphore.make(1)
-		const running = yield* Ref.make(HashSet.empty<FlightId>())
+		const running = yield* Ref.make(Record.empty<FlightId, DateTime.Utc>())
 		const check = Effect.fnUntraced(function* (id: FlightId) {
 			const admitted = yield* Semaphore.withPermit(
 				admissions,
@@ -258,7 +318,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 					const busy = yield* Ref.get(running)
 					const found = Option.filter(
 						yield* flights.find(id),
-						item => !HashSet.has(busy, id) && isDue(item, now, attempted)
+						item => !Record.has(busy, id) && isDue(item, now, attempted)
 					)
 					// The other tracked tickets of the flight ride on its lookup, so FlightAware is asked once however many travellers booked it, and their checks fall into step.
 					const riders = yield* Option.match(found, {
@@ -269,21 +329,22 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 								Array.filter(
 									other =>
 										other.id !== flight.id &&
-										!HashSet.has(busy, other.id) &&
+										!Record.has(busy, other.id) &&
 										sameLookup(other, flight) &&
 										Option.isSome(checkEvery(other, now))
 								)
 							)
 					})
 					const ids = HashSet.fromIterable(Array.map([...Option.toArray(found), ...riders], item => item.id))
+					const checked = Record.fromIterableWith(ids, item => [item, now])
 					yield* Ref.update(
 						attempts,
-						Record.union(
-							Record.fromIterableWith(ids, item => [item, now]),
-							(_, latest) => latest
-						)
+						Record.union(checked, (_, latest) => latest)
 					)
-					yield* Ref.update(running, HashSet.union(ids))
+					yield* Ref.update(
+						running,
+						Record.union(checked, (_, latest) => latest)
+					)
 					return Option.map(found, item => ({flight: item, ids, now, riders}))
 				})
 			)
@@ -292,7 +353,10 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 				onSome: ready =>
 					Effect.ensuring(
 						observe(ready.flight, ready.riders, ready.now),
-						Ref.update(running, HashSet.difference(ready.ids))
+						Ref.update(
+							running,
+							Record.filter((_, flightId) => !HashSet.has(ready.ids, flightId))
+						)
 					)
 			})
 		})
@@ -300,6 +364,18 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		const checks = yield* FiberSet.make()
 		yield* pipe(
 			Effect.gen(function* () {
+				// A queued check still uses the time it was admitted, so its answers have not expired for it.
+				yield* Semaphore.withPermit(
+					admissions,
+					Effect.gen(function* () {
+						yield* pipe(
+							yield* Ref.get(running),
+							Record.values,
+							Array.reduce<DateTime.Utc, DateTime.Utc>(yield* DateTime.now, DateTime.min),
+							inbounds.sweep
+						)
+					})
+				)
 				const now = yield* DateTime.now
 				const all = yield* flights.list
 				yield* Ref.update(
