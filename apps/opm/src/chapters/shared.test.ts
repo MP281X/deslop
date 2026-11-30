@@ -4,7 +4,7 @@ import {Array, HashMap, HashSet, Option} from 'effect'
 
 import {ChapterNumber, keyOf} from './contract.ts'
 import type {ReadingChapter} from './contract.ts'
-import {stripOf, turnPage, turnsOf, withUnsaved} from './shared.ts'
+import {progressOf, savedPage, stripOf, turnPage, turnsOf, withUnsaved} from './shared.ts'
 import type {ReaderState} from './shared.ts'
 
 function item(number: number, pages: number, version = 'a') {
@@ -43,6 +43,17 @@ it('shows a place the server has not taken over its own, leaving other chapters 
 	assert.strictEqual(shown[0], chapters[0])
 	assert.deepStrictEqual(shown[1]?.reading, Option.some({done: false, page: 1}))
 	assert.strictEqual(withUnsaved(chapters, HashMap.empty()), chapters)
+})
+
+it('shows and opens the last page when a revision removes the saved page', () => {
+	const reading = Option.some({done: false, page: 24})
+	const revised = {...item(240, 20, 'b'), reading}
+	assert.strictEqual(savedPage(revised), 19)
+	assert.deepStrictEqual(progressOf(revised), {ratio: 1, text: '20/20'})
+
+	const single = {...item(240, 1, 'b'), reading}
+	assert.strictEqual(savedPage(single), 0)
+	assert.deepStrictEqual(progressOf(single), {ratio: 1, text: '1/1'})
 })
 
 it('pairs only portrait interior pages within each chapter and finds the same page when it folds', () => {

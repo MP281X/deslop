@@ -156,7 +156,7 @@ export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthU
 		list: (active, wide) => [
 			...Array.map(screen.groups, group =>
 				groupView(host, ui, group, screen.reload, {
-					choose: screen.toolbar.choose,
+					choose: screen.chooseRow,
 					selection: {id: active, select: screen.selection.select}
 				})
 			),

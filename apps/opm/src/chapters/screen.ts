@@ -18,7 +18,7 @@ import {
 	byChapterNumber,
 	keyOf
 } from './contract.ts'
-import {savedPage, stripOf, turnsOf, withUnsaved} from './shared.ts'
+import {progressOf, savedPage, stripOf, turnsOf, withUnsaved} from './shared.ts'
 
 const CatalogueRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Array(ReadingChapter)})
 const Press = {pointerId: Schema.Int, x: Schema.Finite, y: Schema.Finite}
@@ -158,15 +158,8 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	const current = Option.getOrUndefined(model.reader?.inView ?? Option.none()) ?? target?.number
 	const rows = Array.map(chapters, chapter => {
 		const done = Option.exists(chapter.reading, position => position.done)
-		const place = Option.filter(chapter.reading, position => !position.done && position.page > 0)
 		const pages = `${chapter.pages.length} p`
-		const progress = Option.match(place, {
-			onNone: Function.constUndefined,
-			onSome: position => ({
-				ratio: (position.page + 1) / chapter.pages.length,
-				text: `${position.page + 1}/${chapter.pages.length}`
-			})
-		})
+		const progress = progressOf(chapter)
 		const date = dateOf(chapter.postedAt, now)
 		return {
 			active: wideOf(model) && !model.listHidden && chapter.number === current,

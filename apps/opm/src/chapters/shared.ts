@@ -114,3 +114,10 @@ export function savedPage(chapter?: ChapterList[number]) {
 		Number.max(0, chapter.pages.length - 1)
 	)
 }
+
+export function progressOf(chapter: ChapterList[number]) {
+	if (Array.isReadonlyArrayEmpty(chapter.pages)) return undefined
+	if (!Option.exists(chapter.reading, position => !position.done && position.page > 0)) return undefined
+	const page = savedPage(chapter) + 1
+	return {ratio: page / chapter.pages.length, text: `${page}/${chapter.pages.length}`}
+}
