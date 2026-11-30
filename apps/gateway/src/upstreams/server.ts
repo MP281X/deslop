@@ -28,6 +28,8 @@ import {describe} from '#connections/failure.ts'
 
 // The SDK reserves Authorization in per-request headers; its Fetch boundary consumes this private header before sending.
 const REQUEST_AUTHORIZATION = 'x-deslop-mcp-authorization'
+// Sampled healthy Scope handshakes took 24–173 ms; leave headroom within the 20 s discovery budget.
+const SESSION_DEADLINE = Duration.seconds(10)
 // An action still running after this is reported as possibly committed, never retried.
 const ACTION_DEADLINE = Duration.minutes(5)
 
@@ -89,6 +91,30 @@ function unsupportedProtocol(error: McpClientError.McpClientError) {
 	)
 }
 
+const acquireSession = Effect.fnUntraced(function* <A, E>(
+	sessions: RcMap.RcMap<string, A, E>,
+	url: string,
+	lock: Semaphore.Semaphore
+) {
+	const borrower = yield* Effect.scope
+	const acquisition = yield* Scope.fork(sessions.scope)
+	return yield* pipe(
+		RcMap.get(sessions, url),
+		Effect.provideService(Scope.Scope, acquisition),
+		Effect.timeout(SESSION_DEADLINE),
+		// The next borrower must not see the failed entry.
+		Effect.onExitIf(Exit.isFailure, () => RcMap.invalidate(sessions, url)),
+		Semaphore.withPermit(lock),
+		Effect.onExit(exit => {
+			if (Exit.isSuccess(exit)) return Scope.addFinalizerExit(borrower, ended => Scope.close(acquisition, ended))
+			// Start closing the abandoned lookup without waiting for its session DELETE.
+			return Effect.asVoid(
+				Effect.forkIn(Scope.close(acquisition, exit), sessions.scope, {startImmediately: true, uninterruptible: true})
+			)
+		})
+	)
+})
+
 export class Upstreams extends Context.Service<Upstreams>()('@deslop/gateway/upstreams/server/Upstreams', {
 	make: Effect.gen(function* () {
 		const http = yield* HttpClient.HttpClient
@@ -121,7 +147,7 @@ export class Upstreams extends Context.Service<Upstreams>()('@deslop/gateway/ups
 						),
 						Effect.provideService(HttpClient.HttpClient, client),
 						Effect.provideService(Scope.Scope, nativeScope),
-						Effect.tapError(() => Scope.close(nativeScope, Exit.void))
+						Effect.onExitIf(Exit.isFailure, exit => Scope.close(nativeScope, exit))
 					)
 				})
 				const upstream = yield* pipe(
@@ -140,6 +166,7 @@ export class Upstreams extends Context.Service<Upstreams>()('@deslop/gateway/ups
 					// Effect supports only 2025-11-25 and 2026-07-28. A server choosing another revision needs SDK negotiation.
 					Effect.catchIf(unsupportedProtocol, () =>
 						Effect.gen(function* () {
+							const connected = yield* Ref.make(false)
 							const transport = new StreamableHTTPClientTransport(new URL(url), {
 								fetch: (input, init) => {
 									const headers = Headers.fromInput(init?.headers)
@@ -161,15 +188,28 @@ export class Upstreams extends Context.Service<Upstreams>()('@deslop/gateway/ups
 								Effect.sync(
 									() => new Client({name: 'Deslop MCP gateway', version: '0.1.0'}, {versionNegotiation: {mode: 'auto'}})
 								),
-								// A finished session says goodbye within a bound before closing.
-								acquired =>
-									pipe(
-										Effect.tryPromise({catch: describe, try: () => transport.terminateSession()}),
-										Effect.timeout(Duration.seconds(3)),
-										Effect.ignore({log: 'Warn', message: 'Cannot terminate the upstream MCP session'}),
-										Effect.andThen(Effect.tryPromise({catch: describe, try: () => acquired.close()})),
-										Effect.ignore({log: 'Warn', message: 'Cannot close the upstream MCP client'})
+								Effect.fnUntraced(function* (acquired) {
+									const ready = yield* Ref.get(connected)
+									// A finished session says goodbye within a bound before closing.
+									if (ready) {
+										yield* pipe(
+											Effect.tryPromise({catch: describe, try: () => transport.terminateSession()}),
+											Effect.timeout(Duration.seconds(3)),
+											Effect.ignore({log: 'Warn', message: 'Cannot terminate the upstream MCP session'})
+										)
+									}
+									yield* Effect.ignore(
+										Effect.tryPromise({
+											catch: describe,
+											try: () => {
+												if (ready) return acquired.close()
+												// The SDK does not own the transport while its negotiation probe is running.
+												return transport.close()
+											}
+										}),
+										{log: 'Warn', message: 'Cannot close the upstream MCP client'}
 									)
+								})
 							)
 							// The descriptors this session listed: a call that names its own never makes the SDK send it twice after a header mismatch.
 							const descriptors = yield* Ref.make(HashMap.empty<string, Tool>())
@@ -189,7 +229,7 @@ export class Upstreams extends Context.Service<Upstreams>()('@deslop/gateway/ups
 								catch: cause => UpstreamError.make({cause}),
 								try: signal => sdk.connect(transport, {signal})
 							})
-							return {
+							const negotiated = {
 								callTool: Effect.fnUntraced(function* (tool: McpSchema.Tool, args: Record<string, unknown>) {
 									if (!HashMap.has(yield* Ref.get(descriptors), tool.name)) yield* list()
 									const known = HashMap.get(yield* Ref.get(descriptors), tool.name)
@@ -226,6 +266,8 @@ export class Upstreams extends Context.Service<Upstreams>()('@deslop/gateway/ups
 									onSome: server => Effect.asSome(Schema.decodeUnknownEffect(McpSchema.Implementation)(server))
 								})
 							}
+							yield* Ref.set(connected, true)
+							return negotiated
 						})
 					)
 				)
@@ -249,11 +291,8 @@ export class Upstreams extends Context.Service<Upstreams>()('@deslop/gateway/ups
 					const access = yield* authorize
 					const lock = yield* RcMap.get(locks, access.url)
 					const session = yield* pipe(
-						RcMap.get(sessions, access.url),
-						// Failed acquisitions leave no entry before unlocking.
-						Effect.tapError(() => RcMap.invalidate(sessions, access.url)),
+						acquireSession(sessions, access.url, lock),
 						Effect.provideService(accessHeaders, access.headers),
-						Semaphore.withPermit(lock),
 						Effect.mapError(error => failureOf(error, false))
 					)
 					// A slow upstream action must not hold up discovery or another action.
@@ -292,4 +331,6 @@ export class Upstreams extends Context.Service<Upstreams>()('@deslop/gateway/ups
 	})
 }) {
 	static readonly layer = Layer.effect(Upstreams, Upstreams.make)
+
+	static readonly acquireSession = acquireSession
 }
