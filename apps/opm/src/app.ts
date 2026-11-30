@@ -6,7 +6,7 @@ import {Array, Boolean, Effect, Function, HashMap, HashSet, Option, Schema, Stre
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {chooseToolbar} from '@deslop/components/model'
+import {chooseToolbar, isWide} from '@deslop/components/model'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {
 	endSignOut,
@@ -34,8 +34,7 @@ import {
 	chaptersMessages,
 	chaptersScreen,
 	openedReader,
-	opened,
-	wideOf
+	opened
 } from '#chapters/screen.ts'
 import type {Direction} from '#chapters/screen.ts'
 import {pageAspect, turnPage} from '#chapters/shared.ts'
@@ -304,7 +303,7 @@ const Screen = Component.define({
 		Layout: ($, message) => {
 			if (message.width === $.model.width && message.height === $.model.height) return $.model
 			const next = $.evolve({height: message.height, width: message.width})
-			if (wideOf($.model) !== wideOf(next.model) || bookOf($.model) !== bookOf(next.model)) {
+			if (isWide($.model) !== isWide(next.model) || bookOf($.model) !== bookOf(next.model)) {
 				return next.viewTransition(['design-layout'])
 			}
 			return next

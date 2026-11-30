@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Boolean, Function, Number, Option} from 'effect'
+import {Array, Boolean, Function, Number, Option} from 'effect'
 import type {DateTime, Record} from 'effect'
 
 import type {Reading} from '#src/shared/chart.ts'
@@ -111,6 +111,18 @@ export type Components<H, C, S> = HueDrawing<H, C, S> & {
 	history: (host: H, options: HistoryOptions) => PaneLeaf<C>
 	// The hue colours the iPhone's swipe button.
 	row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
+}
+
+// A titled card of rows, omitted when empty.
+export function sectionRows<H, C, S>(
+	host: H,
+	ui: Components<H, C, S>,
+	key: string,
+	title: string,
+	rows: readonly PaneLeaf<C>[]
+) {
+	if (Array.isReadonlyArrayEmpty(rows)) return []
+	return [ui.section(host, title, ui.view(host, {key}, rows))]
 }
 
 // An element with the key its options name, if any.

@@ -29,6 +29,7 @@ import Linking from 'react-native/Libraries/Linking/Linking'
 import Share from 'react-native/Libraries/Share/Share'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
+import {isWide} from '@deslop/components/model'
 import type {PaneLeaf} from '@deslop/components/model'
 import {ListDetail, ink, status, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -487,10 +488,7 @@ const paste = Effect.gen(function* () {
 // The phone reads the clipboard and shares through the system, keeps the draft in the native module, and hands over the shares the extension queued.
 const layerDevice = Layer.succeed(Device, {
 	activation,
-	narrow: () => {
-		const windowSize = Dimensions.get('window')
-		return windowSize.width < 640 || (windowSize.width < 800 && windowSize.height < 600)
-	},
+	narrow: () => !isWide(Dimensions.get('window')),
 	openLink: Effect.fnUntraced(function* (url: string) {
 		yield* atDevice('The link could not be opened.', () => Linking.openURL(url))
 	}),

@@ -3,6 +3,7 @@ import {Array, Function, HashMap, HashSet, Number, Option, Schema, String, pipe}
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {isWide} from '@deslop/components/model'
 import {dayOf, isSameDay} from '@deslop/runtime/shared/format'
 
 import {OpmRoute, libraryOf, targetOf} from '#reads'
@@ -68,10 +69,6 @@ const ChaptersModel = Schema.Struct({
 	route: OpmRoute,
 	width: Schema.Finite
 })
-
-export function wideOf(size: {height: number; width: number}) {
-	return size.width >= 640 && (size.width >= 800 || size.height >= 600)
-}
 
 export function bookOf(size: {height: number; width: number}) {
 	return size.width >= 700 && size.height > 0 && size.width > size.height
@@ -169,7 +166,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 		})
 		const date = dateOf(chapter.postedAt, now)
 		return {
-			active: wideOf(model) && !model.listHidden && chapter.number === current,
+			active: isWide(model) && !model.listHidden && chapter.number === current,
 			arc: chapter.title,
 			chapter: {number: chapter.number, series: chapter.series},
 			cover: chapter.pages[0],
@@ -254,7 +251,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 		})),
 		stale: AsyncResult.isFailure(model.catalogue),
 		waiting,
-		wide: wideOf(model),
+		wide: isWide(model),
 		width: model.width
 	}
 }

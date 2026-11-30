@@ -1,24 +1,11 @@
 import {Command, Route} from '@effect/ui'
 
-import {
-	Array,
-	Context,
-	Effect,
-	HashMap,
-	Layer,
-	Option,
-	Order,
-	Redacted,
-	Schema,
-	Semaphore,
-	Stream,
-	String,
-	pipe
-} from 'effect'
+import {Context, Effect, HashMap, Layer, Option, Order, Redacted, Schema, Semaphore, Stream, String, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
 import {observe} from '@deslop/runtime/client/atom'
+import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {registerPushToken} from '@deslop/runtime/client/push'
@@ -64,13 +51,9 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 	const chaptersAtom = Client.runtime.atom(get =>
 		keepValueThroughOutages(
 			get,
-			pipe(
+			foldDeltas(
 				Stream.unwrap(Effect.map(Client, call => call('chapters.events', undefined))),
-				Stream.scan(
-					() => Array.empty<ReadingChapter>(),
-					(shown, event) => reduceChapters(shown, {...event, removed: []})
-				),
-				Stream.drop(1)
+				(shown: readonly ReadingChapter[], event) => reduceChapters(shown, {...event, removed: []})
 			),
 			reconnectOnDrop
 		)
