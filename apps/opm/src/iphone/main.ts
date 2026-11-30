@@ -11,7 +11,7 @@ import type {NativeModule} from 'expo'
 import {requireNativeModule} from 'expo'
 
 import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
-import {ListDetail, Toolbar, black, fold, native, styles} from '@deslop/components/native'
+import {ListDetail, NativeImage, Toolbar, black, fold, native, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {hues} from '@deslop/components/styles'
 import {layerIPhoneShell, layerSignOut} from '@deslop/runtime/iphone/shell'
@@ -37,7 +37,6 @@ const ALIGNMENT = {left: 'flex-end', right: 'flex-start', single: 'center'} as c
 const Stack = native('opmStack', 'RNSScreenStack')
 const Page = native('opmPage', 'RNSScreen')
 const SafeArea = native('opmSafeArea', 'RNCSafeAreaView')
-const NativeImage = native('opmImage', 'RCTImageView')
 
 declare class ChapterActivities extends NativeModule<{chapterStartToken: (event: {readonly value: string}) => void}> {
 	opened(url: string): PromiseLike<void>
