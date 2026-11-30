@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, String, pipe} from 'effect'
 
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
@@ -48,6 +48,59 @@ function clock<H, C, S>(host: H, ui: TripsUi<H, C, S>, text: string, moved?: {cu
 	])
 }
 
+function dot<H, C, S>(host: H, ui: TripsUi<H, C, S>, colour: string) {
+	return ui.view(host, {decorative: true, style: {...styles.dot, backgroundColor: colour}}, [])
+}
+
+// Wrap the clocks and countdown together once the route and timing no longer share a line.
+function routeRow<H, C, S>(host: H, ui: TripsUi<H, C, S>, row: FlightRow, title: string) {
+	const subtitle = row.item.problem?.reason ?? row.item.line
+	const clockSuffix = / · (\d{2}:\d{2})$/u
+	const time = Option.getOrUndefined(Option.map(String.match(clockSuffix)(subtitle), found => found[1]))
+	const caption = String.replace(clockSuffix, '')(subtitle)
+	const titleColor = Boolean.match(row.muted, {
+		onFalse: Function.constant(ink),
+		onTrue: Function.constant(styles.line.color)
+	})
+	const captionColor = Boolean.match(row.item.problem?.status === 'error', {
+		onFalse: Function.constant(styles.line.color),
+		onTrue: Function.constant(status.error)
+	})
+	const remainingStyle = Boolean.match(row.moved !== undefined, {
+		onFalse: Function.constant(styles.figure),
+		onTrue: Function.constant(styles.line)
+	})
+	// The full-width drawing replaces the row's empty lead, including its gap.
+	const drawn = ui.view(host, {style: {...COLUMN, flexBasis: '100%', marginLeft: -styles.rowBody.gap, minWidth: 0}}, [
+		ui.view(host, {style: {...ACROSS, columnGap: styles.rowBody.gap, flexWrap: 'wrap'}}, [
+			ui.view(host, {style: {...styles.titleLine, maxWidth: '100%'}}, [
+				...present(row.item.problem, found => dot(host, ui, status[found.status])),
+				ui.text(host, {...styles.title, color: titleColor}, title)
+			]),
+			ui.view(host, {style: {...ACROSS, gap: 6, marginLeft: 'auto'}}, [
+				...when(row.moved !== undefined || time !== undefined, () => clock(host, ui, time ?? '', row.moved)),
+				...present(row.item.trailing, value => ui.text(host, {...remainingStyle, whiteSpace: 'nowrap'}, value))
+			])
+		]),
+		ui.text(host, {...styles.line, color: captionColor}, caption)
+	])
+	// The row still owns selection; VoiceOver uses its text label rather than reading its custom drawing.
+	return {
+		item: {
+			id: row.item.id,
+			line: '',
+			title: '',
+			trailing: pipe(
+				[title, subtitle, row.moved?.was, row.moved?.current, row.item.trailing],
+				Array.filter(Predicate.isString),
+				Array.filter(String.isNonEmpty),
+				Array.join(', ')
+			)
+		},
+		trailing: drawn
+	}
+}
+
 // A flight's row: the route as airport codes where the list is narrow, and a glyph chip that turns red when the flight is in trouble.
 function flightRow<H, C, S>(
 	host: H,
@@ -60,25 +113,24 @@ function flightRow<H, C, S>(
 	const target = row.target
 	return ui.row(host, {
 		active: target !== undefined && target === activeId,
-		item: Boolean.match(wide && row.short !== undefined, {
-			onFalse: Function.constant(row.item),
-			onTrue: () => ({...row.item, title: row.short ?? row.item.title})
+		...Option.match(Option.fromUndefinedOr(row.short), {
+			onNone: () => ({
+				item: row.item,
+				...(row.moved !== undefined && {trailing: clock(host, ui, row.moved.current, row.moved)})
+			}),
+			onSome: short =>
+				routeRow(host, ui, row, Boolean.match(wide, {onFalse: () => row.item.title, onTrue: () => short}))
 		}),
 		muted: row.muted,
 		...(row.glyph !== undefined && {
 			cover: ui.chip(host, {problem: row.item.problem?.status === 'error', symbol: row.glyph})
 		}),
-		...(row.moved !== undefined && {trailing: clock(host, ui, row.moved.current, row.moved)}),
 		...(target !== undefined && {select: (el, event) => screen.selection.select(el, event, target)})
 	} satisfies RowOptions<C>)
 }
 
 function section<H, C, S>(host: H, ui: TripsUi<H, C, S>, title: string, rows: readonly C[]) {
 	return ui.section(host, title, ui.view(host, {}, rows))
-}
-
-function dot<H, C, S>(host: H, ui: TripsUi<H, C, S>, colour: string) {
-	return ui.view(host, {decorative: true, style: {...styles.dot, backgroundColor: colour}}, [])
 }
 
 // A step said large: its label, its value with what it was struck through, and how long is left.
