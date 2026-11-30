@@ -2,6 +2,7 @@ import {
 	Array,
 	Boolean,
 	DateTime,
+	Duration,
 	Filter,
 	Function,
 	HashMap,
@@ -47,7 +48,7 @@ const JsonString = Schema.fromJsonString(Schema.String)
 type JsonPages = typeof JsonPages.Type
 const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
-// Each chapter's candidate links, keyed and in the order to try them: a new chapter takes its first post, a known one the newest explicit revision that reads.
+// A new chapter tries the primary reader first, then the oldest fallback. A saved chapter takes the newest explicit revision that reads.
 export function revisionCandidates(
 	posts: readonly Post[],
 	current: readonly ChapterState[],
@@ -55,7 +56,10 @@ export function revisionCandidates(
 ) {
 	const known = HashMap.fromIterable(Array.map(current, chapter => [keyOf(chapter), chapter] as const))
 	const dead = HashSet.fromIterable(Array.map(deadLinks, item => `${item.key}\u0000${item.link}`))
-	const byPosted = Order.mapInput(DateTime.Order, (candidate: {post: Post}) => candidate.post.postedAt)
+	const byPosted = Order.mapInput(
+		DateTime.Order,
+		(candidate: {links: Post['links']; post: Post}) => candidate.post.postedAt
+	)
 	return pipe(
 		posts,
 		Array.filterMap(post =>
@@ -94,7 +98,15 @@ export function revisionCandidates(
 						pipe(
 							known,
 							HashMap.has(group[0]),
-							Boolean.match({onFalse: () => byPosted, onTrue: () => Order.flip(byPosted)})
+							Boolean.match({
+								onFalse: () =>
+									pipe(
+										Boolean.Order,
+										Order.mapInput((candidate: {links: Post['links']; post: Post}) => CUBARI.test(candidate.links[0])),
+										Order.combine(byPosted)
+									),
+								onTrue: () => Order.flip(byPosted)
+							})
 						)
 					)
 				] as const
@@ -183,6 +195,20 @@ export function postsFromReader(html: string, kind: Series) {
 			)
 		}),
 		Array.getSomes
+	)
+}
+
+// MangaBerri gives a date without a time. Keep the next day eligible so rounding down to midnight cannot swallow an alert.
+export function alreadyAnnounced(post: Post, link: string, now: DateTime.Utc) {
+	return pipe(
+		post.postedAt,
+		DateTime.distance(now),
+		Duration.isGreaterThan(
+			Boolean.match(post.series === 'manga' && !CUBARI.test(link), {
+				onFalse: () => Duration.days(1),
+				onTrue: () => Duration.days(2)
+			})
+		)
 	)
 }
 

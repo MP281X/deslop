@@ -44,6 +44,7 @@ import {
 	keyOf
 } from './contract.ts'
 import {
+	alreadyAnnounced,
 	chaptersFromIndex,
 	INDEXES,
 	missingRanges,
@@ -209,8 +210,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 						})
 						return Chapter.make({
 							...details,
-							// A chapter found a day after its post arrives announced, so a first sync never floods the iPhone.
-							notified: pipe(post.postedAt, DateTime.distance(now), Duration.isGreaterThan(Duration.days(1))),
+							notified: alreadyAnnounced(post, link, now),
 							number: post.number,
 							postedAt: Option.some(post.postedAt),
 							revisedAt: Option.none(),

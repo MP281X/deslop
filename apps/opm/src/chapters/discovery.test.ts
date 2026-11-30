@@ -5,6 +5,7 @@ import {Array, DateTime, Option, Struct} from 'effect'
 import {Chapter, ChapterNumber, Post, keyOf} from './contract.ts'
 import type {Series} from './contract.ts'
 import {
+	alreadyAnnounced,
 	chaptersFromIndex,
 	missingRanges,
 	pagesFromReader,
@@ -13,13 +14,13 @@ import {
 	roundChapters
 } from './discovery.ts'
 
-function releasePost(number: number, revised: boolean, at: string, link: string) {
+function releasePost(number: number, revised: boolean, at: string, link: string, series: Series = 'manga') {
 	return Post.make({
 		links: [link],
 		number: ChapterNumber.make(number),
 		postedAt: DateTime.makeUnsafe(at),
 		revised,
-		series: 'manga'
+		series
 	})
 }
 
@@ -230,6 +231,32 @@ it('tries the first post of a new chapter and the newest revision of a known one
 			]
 		]
 	)
+})
+
+it('tries the primary reader before an older Cubari post for a missing chapter', () => {
+	const archive = 'https://cubari.moe/read/imgchest/qe4gz2dzk7j/1/1/'
+	const reader = 'https://opmwc.anwinsharon.com/read/158'
+	assert.deepStrictEqual(
+		Array.map(
+			revisionCandidates(
+				[
+					releasePost(158, false, '2026-04-03T00:00:00Z', archive, 'webcomic'),
+					releasePost(158, false, '2026-04-14T08:00:00Z', reader, 'webcomic')
+				],
+				[],
+				[]
+			),
+			group => [group[0], Array.flatMap(group[1], candidate => candidate.links)]
+		),
+		[[keyOf({number: ChapterNumber.make(158), series: 'webcomic'}), [reader, archive]]]
+	)
+})
+
+it('still announces a MangaBerri release first found after midnight without announcing old chapters', () => {
+	const link = 'https://mangaberri.com/read/one-punch-man/50003'
+	const post = releasePost(244, false, '2026-11-20T00:00:00Z', link)
+	assert.isFalse(alreadyAnnounced(post, link, DateTime.makeUnsafe('2026-11-21T00:01:00Z')))
+	assert.isTrue(alreadyAnnounced(post, link, DateTime.makeUnsafe('2026-11-22T00:01:00Z')))
 })
 
 it('keeps the pages the reader brings in the round the index brings the same chapter', () => {
