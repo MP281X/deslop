@@ -193,10 +193,14 @@ function glyphOf(journeyEnds: HashSet.HashSet<FlightId>, id: FlightId) {
 
 export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
 	const trips = tripsOf(flights, now)
+	const coming = Array.isReadonlyArrayNonEmpty(trips)
 	const past = pastOf(flights, now)
 	const first = Option.getOrUndefined(Option.flatMap(Array.head(trips), trip => Array.head(trip.rows)))
 	const next = Option.getOrUndefined(nextHero(flights, now, travel))
-	const journeyEnds = HashSet.fromIterable(Array.map(journeysOf(flights), journey => Array.lastNonEmpty(journey).id))
+	const journeyEnds = Boolean.match(coming, {
+		onFalse: HashSet.empty<FlightId>,
+		onTrue: () => HashSet.fromIterable(Array.map(journeysOf(flights), journey => Array.lastNonEmpty(journey).id))
+	})
 	return {
 		airport: Option.getOrUndefined(
 			pipe(
@@ -206,7 +210,7 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 				Option.map(found => airportByRow(found.flight))
 			)
 		),
-		coming: Array.isReadonlyArrayNonEmpty(trips),
+		coming,
 		hero: next,
 		past: Array.map(past, flight => bookedRow(flight, now, {glyph: 'airplane', past: true})),
 		trips: Array.map(trips, trip => ({
