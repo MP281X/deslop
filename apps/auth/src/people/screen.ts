@@ -53,7 +53,7 @@ export const Mark = Schema.TaggedUnion({
 // A row, its mark and, for a person waiting to join, the answers to their request.
 export type Avatar = typeof Mark.cases.Avatar.Type
 
-export type AuthRow = {item: RowData; mark: Mark; answers?: readonly AdmissionItem[]}
+export type AuthRow = {item: RowData; mark: Mark; answers?: readonly AdmissionItem[]; current?: boolean}
 
 // A titled card of entries, or an untitled one.
 export type Group = {title: string; entries: readonly Entry[]}
