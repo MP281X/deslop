@@ -124,6 +124,11 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions)
 			const empty = plotted.end === undefined && Array.isArrayEmpty(plotted.restarts)
 			return chart
 				.measure(h.view, 'layout')
+				.prop('accessible', empty)
+				.prop(
+					'accessibilityLabel',
+					Boolean.match(empty, {onFalse: Function.constUndefined, onTrue: () => options.empty})
+				)
 				.style({
 					backgroundColor: card,
 					borderRadius: 24,

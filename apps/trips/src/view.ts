@@ -81,13 +81,18 @@ function dot<H, C, S>(host: H, ui: TripsUi<H, C, S>, colour: string) {
 	return ui.view(host, {decorative: true, style: {...styles.dot, backgroundColor: colour}}, [])
 }
 
+function travelNotice<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen) {
+	return when(screen.travelFailed, () => ui.notice(host, 'Couldn’t refresh travel times', screen.reload))
+}
+
 // A step said large: its label, its value with what it was struck through, and how long is left.
 function figure<H, C, S>(
 	host: H,
 	ui: TripsUi<H, C, S>,
 	hero: Hero,
 	padding: {block: number; inline: number},
-	note?: string
+	note?: string,
+	after: readonly PaneLeaf<C>[] = []
 ) {
 	return ui.view(host, {style: {...COLUMN, gap: 4, paddingBlock: padding.block, paddingInline: padding.inline}}, [
 		ui.view(host, {style: styles.titleLine}, [
@@ -111,7 +116,8 @@ function figure<H, C, S>(
 			),
 			ui.view(host, {style: {...ACROSS, flex: 1, justifyContent: 'flex-end'}}, [ui.text(host, styles.line, hero.right)])
 		]),
-		...present(note, text => ui.text(host, styles.line, text))
+		...present(note, text => ui.text(host, styles.line, text)),
+		...after
 	])
 }
 
@@ -134,7 +140,15 @@ function itineraryRows<H, C, S>(
 		...Array.map(list.trips, (trip, index) =>
 			ui.view(host, {key: `${index}`}, [section(host, ui, trip.name, rows(trip.rows))])
 		),
-		...present(list.airport, found => section(host, ui, '', rows([found]))),
+		...present(list.airport, found =>
+			section(host, ui, '', [
+				...rows([found]),
+				...Boolean.match(activeId !== undefined && screen.board?.toAirport === true, {
+					onFalse: () => travelNotice(host, ui, screen),
+					onTrue: Array.empty
+				})
+			])
+		),
 		...when(!list.coming, () =>
 			ui.view(host, {style: {paddingBlock: 12, paddingInline: 6}}, [ui.caption(host, 'No upcoming flights')])
 		),
@@ -217,6 +231,9 @@ function board<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen, pass
 	function rows(items: readonly FlightRow[]) {
 		return Array.map(items, item => flightRow(host, ui, screen, item, false))
 	}
+	function notice() {
+		return Boolean.match(pass.toAirport, {onFalse: Array.empty, onTrue: () => travelNotice(host, ui, screen)})
+	}
 	return [
 		ui.headline(host, {line: pass.line, title: pass.title}),
 		...ui.posture(
@@ -226,7 +243,11 @@ function board<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen, pass
 				ui.section(
 					host,
 					'Steps',
-					ui.view(host, {}, [figure(host, ui, pass.hero, {block: 14, inline: 16}, pass.note), ...rows(pass.steps)])
+					ui.view(host, {}, [
+						figure(host, ui, pass.hero, {block: 14, inline: 16}, pass.note),
+						...notice(),
+						...rows(pass.steps)
+					])
 				),
 				...present(pass.connection, found => section(host, ui, 'Then', rows([found]))),
 				...when(Array.isReadonlyArrayNonEmpty(pass.travellers), () =>
@@ -235,7 +256,7 @@ function board<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen, pass
 			],
 			Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(screen.halfStep), step =>
-					figure(host, ui, step.hero, {block: 12, inline: 0}, Option.getOrUndefined(step.line))
+					figure(host, ui, step.hero, {block: 12, inline: 0}, Option.getOrUndefined(step.line), notice())
 				)
 			)
 		)

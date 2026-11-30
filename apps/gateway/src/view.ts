@@ -51,7 +51,7 @@ function group<H, C, S>(host: H, ui: GatewayUi<H, C, S>, title: string, key: str
 }
 
 function keysSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
-	return group(host, ui, 'Keys', 'keys', [
+	return group(host, ui, 'AI keys', 'keys', [
 		...Array.map(screen.keys.rows ?? [], row => keyRow(host, ui, row)),
 		...noticesOf(host, ui, screen.keys.problem, retryWhen(screen, screen.keys.retry))
 	])
@@ -68,7 +68,7 @@ function serversSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H
 function groups<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>, wide: boolean) {
 	const sections = [...keysSection(host, screen, ui), ...serversSection(host, screen, ui)]
 	if (Array.isReadonlyArrayEmpty(sections)) {
-		return [ui.section(host, '', ui.view(host, {key: 'empty'}, [ui.notice(host, 'No keys or MCP servers yet')]))]
+		return [ui.section(host, '', ui.view(host, {key: 'empty'}, [ui.notice(host, 'No AI keys or MCP servers yet')]))]
 	}
 	if (!wide || sections.length < 2) return sections
 	return [
