@@ -2,6 +2,7 @@ import {Array, Boolean, Function, Option, pipe} from 'effect'
 
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneContent, PaneLeaf, Selection, ToolbarOptions} from '@deslop/components/model'
+import {problemScreen, shellProblem} from '@deslop/components/shell'
 
 import type {Reader, StashScreen} from '#app'
 
@@ -11,15 +12,12 @@ const MARK =
 
 // The pieces the hosts draw differently: the tag filters and where they sit, a note's picture, the note, and the sheet that writes one.
 export type StashUi<H, C, S> = Components<H, C, S> & {
-	gate: (host: H, screen: StashScreen, message: string, action: PaneLeaf<C>) => S
 	header: (host: H, screen: StashScreen) => C | Absent
-	leave: (host: H, screen: StashScreen) => S
 	list: (host: H, screen: StashScreen, rows: readonly PaneLeaf<C>[], note: PaneLeaf<C> | Absent) => PaneLeaf<C>
 	listBar: (host: H, screen: StashScreen) => C | Absent
 	loadingNote: (host: H) => PaneLeaf<C>
 	reader: (host: H, screen: StashScreen, note: Reader, related: PaneLeaf<C> | Absent) => PaneContent<PaneLeaf<C>>
 	sheet: (host: H, screen: StashScreen) => {body: C; height?: number; toolbar?: ToolbarOptions}
-	signIn: (host: H, screen: StashScreen, message: string) => S
 	stage: (host: H, screen: StashScreen, options: ListOptions<C>) => S
 	thumbnail: (host: H, path: string) => PaneLeaf<C>
 }
@@ -43,19 +41,12 @@ function noteRow<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>, en
 	})
 }
 
-function retryOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>, message: string) {
-	return ui.gate(host, screen, message, ui.button(host, {label: 'Retry', press: screen.retry}))
-}
-
-// What takes the notes' place: the way back from a page that is not one, a sign-in, a refusal or an outage.
+// What takes the notes' place: the shell's sign-in, refusal or page that is not one, or an outage.
 function gateOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
-	if (screen.problem === undefined) {
-		if (!screen.failed) return undefined
-		return retryOf(host, screen, ui, 'Couldn’t connect to Stash')
-	}
-	if (screen.problem.back) return ui.leave(host, screen)
-	if (screen.problem.signIn) return ui.signIn(host, screen, screen.problem.text)
-	return retryOf(host, screen, ui, screen.problem.text)
+	const problem = shellProblem(host, ui, screen)
+	if (problem !== undefined) return problem
+	if (!screen.failed) return undefined
+	return problemScreen(host, ui, {retry: screen.retry, text: 'Couldn’t connect to Stash'})
 }
 
 // The notes that share a tag with the open one, once its body has arrived.
@@ -75,7 +66,6 @@ function relatedOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>, 
 function detailOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 	if (screen.detailLoading) return ui.loadingNote(host)
 	if (screen.detailFailed) return noticeOf(host, screen, ui, 'Couldn’t load the note', true)
-	if (screen.detailMissing) return noticeOf(host, screen, ui, 'Note not found', false)
 	if (screen.detail === undefined) return undefined
 	return ui.reader(host, screen, screen.detail, relatedOf(host, screen, ui, screen.detail))
 }
@@ -85,6 +75,7 @@ export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, 
 	if (gate !== undefined) return gate
 	const queueNote = pipe(
 		Option.fromUndefinedOr(screen.queueMessage),
+		Option.filter(() => !screen.stale),
 		Option.map(text => noticeOf(host, screen, ui, text, screen.queueRetryable)),
 		Option.getOrUndefined
 	)
@@ -133,6 +124,10 @@ export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, 
 			pending: screen.pending,
 			...ui.sheet(host, screen)
 		},
+		stale: Boolean.match(screen.stale, {
+			onFalse: Function.constUndefined,
+			onTrue: () => ({retry: screen.retry, text: 'Couldn’t refresh notes'})
+		}),
 		toolbar: {actions: screen.queueActions, choose: screen.choose}
 	})
 }

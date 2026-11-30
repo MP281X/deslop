@@ -7,11 +7,12 @@ import {Boolean, Effect, Function, Layer, Number, Option, pipe} from 'effect'
 import {FetchHttpClient, HttpClient, HttpClientResponse} from 'effect/http'
 
 import type {ButtonOptions, PaneLeaf, Press} from '@deslop/components/model'
-import {hues} from '@deslop/components/styles'
+import {hues, status} from '@deslop/components/styles'
 import {styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {AuthError, signInUrl} from '@deslop/runtime/shared/auth'
+import {leaveForSignIn} from '@deslop/runtime/web/client'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {AuthApp} from '#app'
@@ -60,7 +61,12 @@ function Control<M>(h: Html.H<M>, options: ButtonOptions, github = false, style:
 			'disabled',
 			Boolean.match(options.disabled === true, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
 		)
-		.style(style)
+		.style(
+			Boolean.match(options.destructive === true, {
+				onFalse: () => style,
+				onTrue: () => ({...style, color: status.error})
+			})
+		)
 		.children(github && h.img.style(MARK_STYLE).attrs({alt: '', src: marks.github}), options.label)
 }
 
@@ -92,10 +98,7 @@ const App = AuthApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing
 const layerActions = Layer.provide(
 	Layer.mergeAll(
 		StartSignIn.toLayer(args =>
-			Effect.sync(() => {
-				location.assign(`/sign-in?${new URLSearchParams({next: args.next ?? location.origin})}`)
-				return false
-			})
+			leaveForSignIn(() => location.assign(`/sign-in?${new URLSearchParams({next: args.next ?? location.origin})}`))
 		),
 		RecoverSignIn.toLayer(() => Effect.sync(() => location.replace(signInUrl(location.href)))),
 		ReturnTo.toLayer(request =>

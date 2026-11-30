@@ -26,7 +26,16 @@ export function addPageTelemetry(applicationName: string) {
 	Atom.runtime.addGlobalLayer(Layer.provide(layerWebTelemetry(applicationName), FetchHttpClient.layer))
 }
 
-export const pageSignIn = Effect.sync(() => {
-	location.replace(signInUrl(location.href))
-	return false
-})
+// A sign-in that leaves the page by `leave`, and stays running until the page is gone; a page the browser brings back from its cache ends it unsigned, so the button returns.
+export function leaveForSignIn(leave: () => void) {
+	return Effect.callback<boolean>(resume => {
+		function shown(event: PageTransitionEvent) {
+			if (event.persisted) resume(Effect.succeed(false))
+		}
+		addEventListener('pageshow', shown)
+		leave()
+		return Effect.sync(() => removeEventListener('pageshow', shown))
+	})
+}
+
+export const pageSignIn = leaveForSignIn(() => location.replace(signInUrl(location.href)))

@@ -39,7 +39,7 @@ import type {
 	TracesAnswer
 } from './contract.ts'
 
-import {Log, Span, TelemetryError, TraceId, appName, rangeStart, sideOf} from '#telemetry/contract.ts'
+import {Log, MISSING, Span, TelemetryError, TraceId, appName, rangeStart, sideOf} from '#telemetry/contract.ts'
 import type {
 	AppName,
 	Attributes,
@@ -50,7 +50,7 @@ import type {
 	SpanId,
 	TraceTree
 } from '#telemetry/contract.ts'
-import {MISSING, Telemetry, asTelemetryError} from '#telemetry/server.ts'
+import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {diagnosis} from '#telemetry/tree.ts'
 
 const LEVELS = {debug: 5, error: 17, info: 9, warn: 13}

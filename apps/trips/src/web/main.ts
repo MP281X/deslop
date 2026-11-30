@@ -14,6 +14,7 @@ import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {Authenticate, SignOut} from '@deslop/runtime/client/shell'
 import {signInUrl} from '@deslop/runtime/shared/auth'
+import {leaveForSignIn} from '@deslop/runtime/web/client'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {TripsApp} from '#app'
@@ -103,17 +104,6 @@ const clipboard = Stream.callback<unknown>(queue => {
 
 const drawing: TripsUi<H, Content, View.Content<never>> = {
 	...components,
-	banner: (h, banner) =>
-		h.div
-			.class('trips-notice')
-			.children(
-				h.p.attr('role', 'status').children(banner.message),
-				Boolean.match(banner.back, {
-					onFalse: () =>
-						banner.action(control(h), 'click').attr('disabled', present(banner.pending)).children(banner.label),
-					onTrue: () => h.a.attr('href', '/').children(banner.label)
-				})
-			),
 	booking: (h, screen) => {
 		const choose = screen.file(h.input, 'change', value => {
 			if (!Predicate.hasProperty(value, 'files') || !Array.isArray(value.files)) return undefined
@@ -184,12 +174,7 @@ const layerActions = Layer.mergeAll(
 		push: Option.none(),
 		ticket: readTicket
 	}),
-	Authenticate.toLayer(() =>
-		Effect.sync(() => {
-			location.assign(signInUrl(location.href))
-			return false
-		})
-	),
+	Authenticate.toLayer(() => leaveForSignIn(() => location.assign(signInUrl(location.href)))),
 	SignOut.toLayer(() =>
 		Effect.sync(() => {
 			const form = document.createElement('form')

@@ -34,9 +34,8 @@ import type {Absent, PaneLeaf} from '@deslop/components/model'
 import {ListDetail, ink, status, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {card, chipFill, hues} from '@deslop/components/styles'
-import {SignOut, SignOutSession} from '@deslop/runtime/client/shell'
 import {nativeSession} from '@deslop/runtime/iphone/session'
-import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
+import {layerIPhoneShell, layerSignOut} from '@deslop/runtime/iphone/shell'
 
 import {StashApp} from '#app'
 import type {Reader, StashScreen} from '#app'
@@ -419,15 +418,6 @@ function report(h: H, screen: StashScreen) {
 		)
 }
 
-// What stands in for the notes when there is a message and a way on.
-function Gate(h: H, screen: StashScreen, message: string, action: Content) {
-	return components.layout(h, {
-		content: h.view
-			.style({alignItems: 'center', flex: 1, gap: 16, justifyContent: 'center', paddingHorizontal: 40})
-			.children(h.text.style(styles.body).children(message), action, report(h, screen))
-	})
-}
-
 // The tags in a capsule floating over the foot of the list, in thumb's reach: opaque, with a hairline, scrolling sideways through every tag.
 function TagBar(h: H, screen: StashScreen) {
 	if (Array.isReadonlyArrayEmpty(screen.tags)) return undefined
@@ -456,18 +446,7 @@ function TagBar(h: H, screen: StashScreen) {
 
 const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
 	...components,
-	gate: Gate,
 	header: Function.constUndefined,
-	leave: (h, screen) =>
-		Gate(
-			h,
-			screen,
-			'Stash could not find this page',
-			screen.selection
-				.back(screen.selection.back(h.text, 'press'), 'accessibilityTap')
-				.style(styles.body)
-				.children('Back to Stash')
-		),
 	list: (h, _screen, rows, note) => h.view.children(rows, note),
 	listBar: TagBar,
 	loadingNote: h => components.skeleton(h),
@@ -486,16 +465,6 @@ const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<neve
 		height: 0.8,
 		toolbar: {actions: screen.composeActions, choose: screen.choose}
 	}),
-	signIn: (h, screen, message) =>
-		Gate(
-			h,
-			screen,
-			message,
-			Boolean.match(screen.pending, {
-				onFalse: () => components.button(h, {label: 'Continue with GitHub', press: screen.signIn}),
-				onTrue: () => h.text.style(styles.line).children('Signing in…')
-			})
-		),
 	stage: (h, screen, options) =>
 		h.view.style(styles.frame).children(ListDetail<never, never>(h, options), report(h, screen)),
 	thumbnail: (h, path) => Picture(h, {key: path, props: {height: 52, label: '', path, thumbnail: true, width: 52}})
@@ -551,12 +520,7 @@ const layerShell = layerIPhoneShell({
 	store: nativeSession(StashNative)
 })
 
-const layerActions = Layer.merge(
-	layerDevice,
-	SignOut.toLayer(
-		Effect.map(SignOutSession, signOut => () => Effect.as(signOut({failure: 'Could not clear the session'}), true))
-	)
-)
+const layerActions = Layer.merge(layerDevice, layerSignOut)
 
 NativeApp.register(
 	Layer.provide(

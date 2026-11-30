@@ -6,17 +6,9 @@ import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import type {Absent, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
-import {
-	Refresh,
-	endSignOut,
-	selection,
-	shellApp,
-	signOutNotice,
-	signOutState,
-	startSignOut
-} from '@deslop/runtime/client/shell'
+import {endSignOut, selection, shellApp, signOutNotice, signOutState, startSignOut} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -26,7 +18,7 @@ import {Action, Copy, Entry, Execute, GatewayRoute, periodOf, readGateway} from 
 import {aiMeteringFields, aiMeteringMessages} from '#ai-metering/screen.ts'
 import {AiKeySecret, KEY_MESSAGE, keyProvider} from '#ai-proxy/contract.ts'
 import {aiProxyFields, aiProxyMessages, credentialAction, keyRows} from '#ai-proxy/screen.ts'
-import {ServerId} from '#connections/contract.ts'
+import type {ServerId} from '#connections/contract.ts'
 import {callsSeries, connectionsFields, connectionsMessages, serverRows} from '#connections/screen.ts'
 import {callsChart, readGroup} from '#usage/screen.ts'
 
@@ -106,44 +98,37 @@ function keyDialog(model: Model) {
 	)
 }
 
+// A read that failed again while its last value stays shown.
+function refreshFailed(...results: readonly AsyncResult.AsyncResult<unknown, unknown>[]) {
+	return Array.some(results, result => AsyncResult.isFailure(result) && Option.isNone(blockingFailure(result)))
+}
+
+// A group's rows with the notice that they are out of date and the retry beside it.
+function outOfDate<G extends {problem?: string | Absent; retry: boolean}>(group: G, stale: boolean, label: string) {
+	if (!stale || group.problem !== undefined) return group
+	return {...group, problem: `Couldn’t refresh ${label}`, retry: true}
+}
+
 function toolbarActions(model: Model, accountCaption: boolean) {
 	const range = periodOf(model.route)
 	const account = Option.getOrUndefined(AsyncResult.value(model.account))
-	const stale = Array.some(
-		[model.keys, model.aiUsage, model.servers, model.mcpUsage],
-		(result: AsyncResult.AsyncResult<unknown, unknown>) =>
-			AsyncResult.isFailure(result) && Option.isNone(blockingFailure(result))
-	)
-	const items = [
-		...Boolean.match(stale, {
-			onFalse: Array.empty,
-			onTrue: () => [{id: 'retry', label: 'Out of date · Retry', symbol: 'arrow.clockwise' as const}]
-		}),
-		...Option.toArray(
-			pipe(
-				Option.fromUndefinedOr(account),
-				Option.filter(() => accountCaption),
-				Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
-			)
-		),
-		...Boolean.match(account?.signOut === true, {
-			onFalse: Array.empty,
-			onTrue: () => [{id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right' as const}]
-		})
-	]
+	// The caption only says whose session the sign out ends, so it never opens a menu alone.
+	const items = Boolean.match(account?.signOut === true, {
+		onFalse: Array.empty,
+		onTrue: () => [
+			...Option.toArray(
+				pipe(
+					Option.fromUndefinedOr(account),
+					Option.filter(() => accountCaption),
+					Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
+				)
+			),
+			{id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right' as const}
+		]
+	})
 	return [
 		...Boolean.match(Array.isReadonlyArrayEmpty(items), {
-			onFalse: () => [
-				{
-					id: 'options',
-					label: 'Gateway controls',
-					menu: items,
-					symbol: Boolean.match(stale, {
-						onFalse: Function.constant('ellipsis' as const),
-						onTrue: Function.constant('exclamationmark.circle' as const)
-					})
-				}
-			],
+			onFalse: () => [{id: 'options', label: 'Gateway controls', menu: items, symbol: 'ellipsis' as const}],
 			onTrue: Array.empty
 		}),
 		{
@@ -181,9 +166,15 @@ const Screen = Component.define({
 		...signOutState.init
 	}),
 	parts: (p, model) => {
-		const keys = readGroup(model.keys, model.aiUsage, 'AI keys', 3, keyRows)
-		const servers = readGroup(model.servers, model.mcpUsage, 'MCP servers', 2, (items, usage) =>
-			serverRows(items, usage.report)
+		const keys = outOfDate(
+			readGroup(model.keys, model.aiUsage, 'AI keys', 3, keyRows),
+			refreshFailed(model.keys, model.aiUsage),
+			'AI keys'
+		)
+		const servers = outOfDate(
+			readGroup(model.servers, model.mcpUsage, 'MCP servers', 2, (items, usage) => serverRows(items, usage.report)),
+			refreshFailed(model.servers, model.mcpUsage),
+			'MCP servers'
 		)
 		const choose = p.part(chooseToolbar<Message>(Message.Chosen))
 		return {
@@ -202,17 +193,6 @@ const Screen = Component.define({
 				})
 			),
 			connect: p.part((el, event: string, id: ServerId) => el.on(event, Message.Perform({id}))),
-			// A row's own menu names its server by its ID.
-			connectRow: p.part((el, event: string, identify: Parameters<ToolbarOptions['choose']>[2]) =>
-				el.on(event, payload =>
-					pipe(
-						Option.fromUndefinedOr(identify(payload)),
-						Option.flatMap(Schema.decodeUnknownOption(ServerId)),
-						Option.map(id => Message.Perform({id})),
-						Option.getOrUndefined
-					)
-				)
-			),
 			dialog: keyDialog(model),
 			edit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 				el.on(
@@ -315,9 +295,6 @@ const Screen = Component.define({
 						onSuccess: () => Message.CopyFeedback({text: 'MCP URL copied'})
 					})
 				)
-			}
-			if (message.id === 'retry') {
-				return $.run(Command.asNoop(Refresh.make({authenticated: false})))
 			}
 			if (message.id === 'sign-out') return startSignOut($, outcome => Message.SignedOut(outcome))
 			if (

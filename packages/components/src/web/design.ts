@@ -13,12 +13,15 @@ import {FocusNode, WatchLayout} from './layout.ts'
 import type {LayoutStyle} from '#src/shared/components.ts'
 import {ListModel, detailState, listChildren, paneChildren, skeletonRows} from '#src/shared/model.ts'
 import type {
+	Absent,
 	LayoutOptions,
 	PaneLeaf,
 	ListOptions,
 	ListParts,
+	Press,
 	SheetOptions,
 	SkeletonBar,
+	Stale,
 	SymbolName,
 	ToolbarAction,
 	ToolbarMenuItem,
@@ -184,6 +187,24 @@ export function Menu<M>(
 				)
 			])
 		)
+}
+
+export function ControlButton<M>(h: Html.H<M>, disabled: boolean | Absent, destructive?: boolean) {
+	return h.button
+		.class('design-control design-button')
+		.attr('type', 'button')
+		.disabled(disabled === true)
+		.style({...webStyle(styles.control), ...(destructive === true && {color: status.error})})
+}
+
+export function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
+	return h.div.style({padding: '8px 12px'}).children(
+		h.p
+			.attr('role', 'status')
+			.style({...webStyle(styles.line), margin: '0'})
+			.children(text),
+		retry?.(ControlButton(h, false), 'click').children('Retry')
+	)
 }
 
 // A toolbar button, or one that opens its menu beside it; `round` is the 34 px circle of the list header and the detail row.
@@ -396,8 +417,15 @@ export function DetailSkeleton<M>(h: Html.H<M>) {
 export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M, R>>) {
 	const detailLayout = detailState(options)
 
+	function notice(stale: Stale) {
+		return Notice(h, stale.text, stale.retry)
+	}
+
 	function list(parts: ListParts) {
-		const children = listChildren<PaneLeaf<View.Input<M, R>>, View.Input<M, R>>(options, parts, () => ListSkeleton(h))
+		const children = listChildren<PaneLeaf<View.Input<M, R>>, View.Input<M, R>>(options, parts, {
+			notice,
+			skeleton: () => ListSkeleton(h)
+		})
 		// The empty view fills the pane under the header, so all of it takes the tap.
 		const empty = options.loading !== true && options.list === undefined
 		return h.section
@@ -478,8 +506,14 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 									Array.map(toolbar.actions, action => actionView(h, toolbar, action, 'list-detail', true)),
 								toolbar !== undefined &&
 									!detailLayout.pending &&
-									Array.map(options.detailToolbar ?? [], action => actionView(h, toolbar, action, 'detail', true))
+									pipe(
+										options.detailToolbar ?? [],
+										Array.filter(action => !(parts.showSidebar && !parts.listHidden && action.repeatsList === true)),
+										Array.map(action => actionView(h, toolbar, action, 'detail', true))
+									)
 							),
+						// The list's notice moves here while the list is off screen.
+						options.stale !== undefined && !(parts.showSidebar && !parts.listHidden) && notice(options.stale),
 						rest
 					)
 			)

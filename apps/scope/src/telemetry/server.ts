@@ -31,6 +31,7 @@ import {
 	AppName,
 	CountedOperation,
 	Log,
+	MISSING,
 	OperationTrace,
 	Overview,
 	RetainedService,
@@ -49,9 +50,6 @@ import {migrations} from './migrations.ts'
 import {diagnosis, overviewOf, traceTree} from './tree.ts'
 
 const UNAVAILABLE = 'The telemetry storage could not be read or written.'
-
-export const MISSING =
-	'No kept telemetry has this trace id: check the id, check ingestion with check_ingestion, or reproduce it if it is older than thirty days.'
 
 export const asTelemetryError = Effect.mapError(
 	(cause: SqlError.SqlError | Schema.SchemaError | Cause.NoSuchElementError | TelemetryError) =>
@@ -358,7 +356,14 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 						)
 					),
 					Stream.changesWith(Schema.toEquivalence(TraceTree)),
-					Stream.mapError(cause => TelemetryError.make({cause, message: UNAVAILABLE})),
+					// A trace the store keeps nothing of answers as such, so the page can say it is gone.
+					Stream.mapError(cause =>
+						pipe(
+							cause,
+							Option.liftPredicate(Schema.is(TelemetryError)),
+							Option.getOrElse(() => TelemetryError.make({cause, message: UNAVAILABLE}))
+						)
+					),
 					Stream.withSpan('Telemetry.watchTrace', {attributes: {id, 'rpc.stream': true}})
 				)
 		}

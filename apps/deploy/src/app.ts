@@ -40,7 +40,8 @@ import {
 	rowMenu,
 	rowsOf,
 	runJob,
-	splitAction
+	splitAction,
+	stopSheet
 } from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
@@ -82,7 +83,7 @@ type Message = typeof Message.Type
 function dialogOf(model: Model) {
 	return Option.getOrUndefined(
 		Option.map(model.dialog, dialog => {
-			const pending = model.executing && Dialog.isAnyOf(['Expose'])(dialog)
+			const pending = model.executing && Dialog.isAnyOf(['Expose', 'Stop'])(dialog)
 			const actions: readonly ToolbarAction[] = [
 				{disabled: pending, id: 'close', label: 'Close', symbol: 'xmark'},
 				...pipe(
@@ -95,7 +96,8 @@ function dialogOf(model: Model) {
 			return Dialog.match(dialog, {
 				Expose: expose => exposeSheet(model.inventory, expose, pending, actions),
 				Failure: failure => failureSheet(failure, pending, actions),
-				Logs: logs => logsSheet(logs, pending, actions)
+				Logs: logs => logsSheet(logs, pending, actions),
+				Stop: stop => stopSheet(stop, pending, actions)
 			})
 		})
 	)
@@ -111,7 +113,7 @@ function rowAction(name: string, row: Row, rows: readonly Row[]) {
 				onSome: id => {
 					if (name === 'logs') return Message.OpenedLogs({id, name: workloadName(item)})
 					if (name === 'restart') return Message.Operation({operation: Operation.cases.Restart.make({id})})
-					if (name === 'stop') return Message.Operation({operation: Operation.cases.Stop.make({id})})
+					if (name === 'stop') return Message.OpenedStop({id, name: workloadName(item)})
 					return undefined
 				}
 			}),
@@ -143,6 +145,7 @@ function screenOf(model: Model, now: DateTime.Utc) {
 	const machine = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(snapshot), value => machineDetail(value, history))
 	)
+	const missing = explicitId !== undefined && row === undefined && AsyncResult.isSuccess(model.inventory)
 	const loading = AsyncResult.isInitial(model.inventory)
 	const historyLoading = AsyncResult.isInitial(model.metrics)
 	const appLoading = Option.isSome(model.effectiveApp) && AsyncResult.isInitial(model.appHistory)
@@ -188,11 +191,10 @@ function screenOf(model: Model, now: DateTime.Utc) {
 		loading,
 		machine,
 		machineSelected: id === MACHINE,
-		missing: explicitId !== undefined && row === undefined,
 		now,
 		pending: model.executing,
 		reads: [model.inventory, model.metrics, model.appHistory],
-		routeMissing: DeployRoute.isAnyOf(['NotFound'])(model.route),
+		routeMissing: missing || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		row,
 		rows
 	}
@@ -259,6 +261,7 @@ const Screen = Component.define({
 			choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
 				el.on(event, value => actionOf(screen.rows, id(value)))
 			),
+			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmedStop())),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			hostname: p.part((el, event: string) =>
 				el.on(event, value => {
@@ -333,8 +336,15 @@ const Screen = Component.define({
 		Back: $ => $.run(goBack($.model, DeployRoute.Home({search: {}}), {pane: 'apps'})),
 		ClosedDialog: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
-			if (dialog === undefined || ($.model.executing && Dialog.isAnyOf(['Expose'])(dialog))) return $.model
+			if (dialog === undefined || ($.model.executing && Dialog.isAnyOf(['Expose', 'Stop'])(dialog))) return $.model
 			return $.evolve({dialog: Option.none()})
+		},
+		ConfirmedStop: $ => {
+			const dialog = Option.getOrUndefined($.model.dialog)
+			if (!$.model.admin || $.model.executing || dialog === undefined || !Dialog.isAnyOf(['Stop'])(dialog)) {
+				return $.model
+			}
+			return $.evolve({executing: true}).run(execute(Operation.cases.Stop.make({id: dialog.id})))
 		},
 		Expose: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
@@ -374,6 +384,10 @@ const Screen = Component.define({
 				executing: true
 			}).run(execute(Operation.cases.Logs.make({id: message.id})))
 		},
+		OpenedStop: ($, message) => {
+			if (!$.model.admin || $.model.executing) return $.model
+			return $.evolve({dialog: Option.some(Dialog.cases.Stop.make({id: message.id, name: message.name}))})
+		},
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 		Operation: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
@@ -407,7 +421,7 @@ export type DeployScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
 export const DeployApp = shellApp({
 	every: '1 second',
-	missing: 'App not found',
+	missing: 'Page not found',
 	name: 'Deploy',
 	props: Schema.Struct({route: DeployRoute}),
 	screen: Screen

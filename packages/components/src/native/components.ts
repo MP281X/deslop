@@ -23,7 +23,7 @@ import {
 import {Row} from './swipe.ts'
 import {symbols} from './symbols.gen.ts'
 
-import {chipImageSize, chipPaint, withHue} from '#src/shared/components.ts'
+import {chipImageSize, chipPaint, keyed, withHue} from '#src/shared/components.ts'
 import type {
 	ChipOptions,
 	Components,
@@ -42,16 +42,20 @@ const controls = nativeControls()
 
 function Button<M>(h: Native.H<M>, options: ButtonOptions) {
 	const element = options.press(options.press(h.view, 'press'), 'accessibilityTap')
-	const button = controls.Button(
-		h,
-		Option.match(Option.fromUndefinedOr(options.description), {
-			onNone: () => element,
-			onSome: description => element.prop('accessibilityLabel', description)
-		}),
-		options.label,
-		options.disabled
+
+	return keyed(
+		controls.Button(
+			h,
+			Option.match(Option.fromUndefinedOr(options.description), {
+				onNone: () => element,
+				onSome: description => element.prop('accessibilityLabel', description)
+			}),
+			options.label,
+			options.disabled,
+			options.destructive
+		),
+		options.key
 	)
-	return Option.match(Option.fromUndefinedOr(options.key), {onNone: () => button, onSome: key => button.key(key)})
 }
 
 function Message<M>(h: Native.H<M>, text: string, actions: readonly Native.NoTextInput<M>[]) {
@@ -148,13 +152,10 @@ function Facts<M>(h: Native.H<M>, options: FactsOptions) {
 }
 
 function Box<M>(h: Native.H<M>, options: ViewOptions, children: readonly Native.NoTextInput<M>[]) {
-	const keyed = Option.match(Option.fromUndefinedOr(options.key), {
-		onNone: () => h.view,
-		onSome: key => h.view.key(key)
-	})
+	const view = Option.match(Option.fromUndefinedOr(options.key), {onNone: () => h.view, onSome: key => h.view.key(key)})
 	return Option.match(Option.fromUndefinedOr(options.style), {
-		onNone: () => keyed.children(...children),
-		onSome: style => keyed.style(style).children(...children)
+		onNone: () => view.children(...children),
+		onSome: style => view.style(style).children(...children)
 	})
 }
 

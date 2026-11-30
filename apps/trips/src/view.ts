@@ -2,6 +2,7 @@ import {Array, Boolean, Function, Option, pipe} from 'effect'
 
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
+import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hairline, ink, status, styles} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
@@ -19,11 +20,8 @@ const START = {alignItems: 'flex-start', justifyContent: 'flex-start'} as const
 const END = {alignItems: 'flex-end', justifyContent: 'flex-end'} as const
 const ACROSS = {alignItems: 'center', display: 'flex', flexDirection: 'row'} as const
 
-export type TripsNotice = {action: Selection['back']; back: boolean; label: string; message: string; pending: boolean}
-
-// The pieces the hosts draw differently: the sheet that takes a booking, the notices, how the page frames them and, on the web, how the detail makes room for the next step on a half-folded screen.
+// The pieces the hosts draw differently: the sheet that takes a booking and, on the web, how the detail makes room for the next step on a half-folded screen.
 export type TripsUi<H, C, S> = Components<H, C, S> & {
-	banner: (host: H, notice: TripsNotice) => PaneLeaf<C>
 	booking: (host: H, screen: TripsScreen) => SheetOptions<C>
 	// The boarding pass's parts, with the next step alone above the half fold when there is one.
 	posture: (host: H, pass: readonly PaneLeaf<C>[], half?: PaneLeaf<C>) => readonly PaneLeaf<C>[]
@@ -39,45 +37,6 @@ function present<A, B>(value: A | Absent, draw: (found: A) => B) {
 // The elements when the condition holds, none when it does not.
 function when<A>(condition: boolean, draw: () => A) {
 	return Boolean.match(condition, {onFalse: Array.empty<A>, onTrue: () => [draw()]})
-}
-
-// The page's own word for what the shell found or what failed to load, with the way out.
-function noticeOf(screen: TripsScreen) {
-	if (screen.problem !== undefined) {
-		if (screen.problem.back) {
-			return {
-				action: screen.selection.back,
-				back: true,
-				label: 'Back to Trips',
-				message: screen.problem.text,
-				pending: screen.pending
-			} satisfies TripsNotice
-		}
-		if (screen.problem.signIn) {
-			return {
-				action: screen.signIn,
-				back: false,
-				label: 'Continue with GitHub',
-				message: 'Sign in with Auth',
-				pending: screen.pending
-			} satisfies TripsNotice
-		}
-		return {
-			action: screen.reload,
-			back: false,
-			label: 'Retry',
-			message: screen.problem.text,
-			pending: screen.pending
-		} satisfies TripsNotice
-	}
-	if (screen.failure === undefined) return undefined
-	return {
-		action: screen.reload,
-		back: false,
-		label: 'Retry',
-		message: screen.failure,
-		pending: screen.pending
-	} satisfies TripsNotice
 }
 
 // A time at its moment, with the time it was struck through once it moved.
@@ -303,24 +262,13 @@ export function bookingAction(pending: boolean) {
 }
 
 export function Workspace<H, C, S>(host: H, screen: TripsScreen, ui: TripsUi<H, C, S>) {
-	const notice = noticeOf(screen)
-	function message() {
-		return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(notice), banner => ui.banner(host, banner)))
-	}
+	const problem = shellProblem(host, ui, screen)
+	if (problem !== undefined) return problem
+	if (screen.failure !== undefined) return problemScreen(host, ui, {retry: screen.reload, text: screen.failure})
 	function detail() {
 		if (screen.loading) return undefined
 		if (screen.board !== undefined) return board(host, ui, screen, screen.board)
-		if (screen.missing) {
-			return ui.message(
-				host,
-				Boolean.match(screen.stale, {
-					onFalse: Function.constant('Flight not found'),
-					onTrue: Function.constant('Flight not loaded')
-				}),
-				[]
-			)
-		}
-		if (screen.selection.id !== undefined) return message()
+		if (screen.missing) return ui.message(host, 'Flight not loaded', [])
 		return undefined
 	}
 	// With nothing saved the whole screen is one tap to paste a booking.
@@ -331,14 +279,13 @@ export function Workspace<H, C, S>(host: H, screen: TripsScreen, ui: TripsUi<H, 
 	}
 	const opened = detail()
 	const quiet = nothing()
-	const empty = message() ?? quiet
 	return ui.stage(
 		host,
 		{
 			defaultId: screen.defaultId,
 			...(opened !== undefined && {detail: opened}),
 			detailToolbar: screen.detailToolbar,
-			...(empty !== undefined && {empty}),
+			...(quiet !== undefined && {empty: quiet}),
 			list: Option.getOrUndefined(
 				pipe(
 					Option.fromUndefinedOr(screen.itinerary),
@@ -353,6 +300,10 @@ export function Workspace<H, C, S>(host: H, screen: TripsScreen, ui: TripsUi<H, 
 			name: 'Trips',
 			selection: screen.selection,
 			sheet: ui.booking(host, screen),
+			stale: Boolean.match(screen.stale, {
+				onFalse: Function.constUndefined,
+				onTrue: () => ({retry: screen.reload, text: 'Couldn’t refresh flights'})
+			}),
 			toolbar: screen.toolbar
 		} satisfies ListOptions<C>,
 		Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined})

@@ -15,7 +15,6 @@ function detailRows<H, C, S>(host: H, screen: ItemsScreen, ui: Components<H, C, 
 
 export function Workspace<H, C, S>(host: H, screen: ItemsScreen, ui: Components<H, C, S>) {
 	return workspace(host, ui, screen, {
-		backLabel: 'Back to items',
 		detail: detailRows(host, screen, ui),
 		list: active => ui.view(host, {key: 'items'}, listRows(host, screen, active, ui))
 	})

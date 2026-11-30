@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Boolean, Function, Number} from 'effect'
+import {Boolean, Function, Number, Option} from 'effect'
 import type {DateTime, Record} from 'effect'
 
 import type {Reading} from '#src/shared/chart.ts'
@@ -111,6 +111,11 @@ export type Components<H, C, S> = HueDrawing<H, C, S> & {
 	history: (host: H, options: HistoryOptions) => PaneLeaf<C>
 	// The hue colours the iPhone's swipe button.
 	row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
+}
+
+// An element with the key its options name, if any.
+export function keyed<E extends {key: (key: string) => E}>(element: E, key: string | Absent) {
+	return Option.match(Option.fromUndefinedOr(key), {onNone: () => element, onSome: found => element.key(found)})
 }
 
 export function withHue<H, C, S>(

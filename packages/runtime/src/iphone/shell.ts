@@ -18,7 +18,7 @@ import type {IPhoneLink} from '@deslop/components/native/router'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {layerSocketProtocol} from '#client/protocol.ts'
-import {Authenticate, OpenUrl, SignOutSession, layerShell} from '#client/shell.ts'
+import {Authenticate, OpenUrl, SignOut, SignOutSession, layerShell} from '#client/shell.ts'
 import {iphoneSession, isSignOutConfirmed, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerUpdates} from '#iphone/updates.ts'
@@ -177,3 +177,8 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		})
 	)
 }
+
+// An app's sign out: Auth's answer through the shell's session, whether or not Auth confirmed it.
+export const layerSignOut = SignOut.toLayer(
+	Effect.map(SignOutSession, signOut => () => signOut({failure: 'Could not clear the session'}))
+)

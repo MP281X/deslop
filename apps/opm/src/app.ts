@@ -9,7 +9,6 @@ import {AsyncResult} from 'effect/reactivity'
 import {chooseToolbar} from '@deslop/components/model'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {
-	Refresh,
 	endSignOut,
 	goBack,
 	openItem,
@@ -150,7 +149,6 @@ function choose($: Step, id: string) {
 	if (id === 'sidebar') return $.evolve({listHidden: !$.model.listHidden}).viewTransition(['design-layout'])
 	if (id === 'next-page') return movePage($, 1)
 	if (id === 'previous-page') return movePage($, -1)
-	if (id === 'retry') return $.run(Command.asNoop(Refresh.make({authenticated: false})))
 	if (id === 'sign-out') return startSignOut($, outcome => Message.SignedOut(outcome))
 	return $.model
 }
@@ -360,7 +358,7 @@ export type OpmScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
 export const OpmApp = shellApp({
 	every: '1 minute',
-	missing: 'Back to chapters',
+	missing: 'Page not found',
 	name: 'OPM',
 	props: Schema.Struct({route: OpmRoute}),
 	screen: Screen

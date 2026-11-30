@@ -14,8 +14,7 @@ import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
 import {ListDetail, Toolbar, black, fold, native, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {hues} from '@deslop/components/styles'
-import {SignOut, SignOutSession} from '@deslop/runtime/client/shell'
-import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
+import {layerIPhoneShell, layerSignOut} from '@deslop/runtime/iphone/shell'
 
 import {OpmApp} from '#app'
 import type {OpmScreen} from '#app'
@@ -281,22 +280,13 @@ const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.
 		h.view
 			.style({columnGap: 14, flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 10, rowGap: 22})
 			.children(tiles),
-	leave: (h, label, press) => components.button(h, {label, press}),
 	mark: MARK,
-	native: true,
-	problem: (h, text, actions) =>
-		h.view
-			.style({...PANE, alignItems: 'center', gap: 8, justifyContent: 'center', padding: 20})
-			.children(h.text.style(styles.body).children(text), actions),
 	reader: Reader,
-	retry: (h, label, press) => components.button(h, {label, press}),
-	signIn: (h, label, press) => components.button(h, {label, press}),
 	stage: (h, screen, parts) => {
 		const reader = parts.reader
-		const beside = screen.reader !== undefined && screen.wide && parts.problem === undefined
-		const pushed = screen.reader !== undefined && !screen.wide && parts.problem === undefined
+		const beside = screen.reader !== undefined && screen.wide
+		const pushed = screen.reader !== undefined && !screen.wide
 		function content() {
-			if (parts.problem !== undefined) return parts.problem
 			if (!beside) return ListDetail(h, parts.library)
 			return h.view.style(styles.panes).children(
 				parts.list !== undefined &&
@@ -342,10 +332,7 @@ const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.
 const App = OpmApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))
 
 // The iPhone reports its push-to-start tokens, and asks Auth itself to end the shared session.
-const layerActions = Layer.mergeAll(
-	Layer.succeed(ChapterTokens, tokens),
-	SignOut.toLayer(Effect.map(SignOutSession, signOut => () => signOut({failure: 'Could not clear the session'})))
-)
+const layerActions = Layer.mergeAll(Layer.succeed(ChapterTokens, tokens), layerSignOut)
 
 const layerShell = layerIPhoneShell({
 	link: chapterLink,

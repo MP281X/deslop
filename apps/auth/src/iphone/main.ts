@@ -10,7 +10,7 @@ import {Boolean, Effect, Function, Layer, Number, Option} from 'effect'
 import type {ButtonOptions, Press} from '@deslop/components/model'
 import {styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {hues} from '@deslop/components/styles'
+import {hues, status} from '@deslop/components/styles'
 import {Authenticate, SignOutSession} from '@deslop/runtime/client/shell'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -73,7 +73,17 @@ function Control<M>(h: Native.H<M>, options: ButtonOptions, github = false) {
 		.prop('accessible', true)
 		.prop('accessibilityRole', 'button')
 		.prop('accessibilityState', {disabled})
-		.children(github && MarkImage<M>(marks.github, 20), h.text.style(styles.body).children(options.label))
+		.children(
+			github && MarkImage<M>(marks.github, 20),
+			h.text
+				.style(
+					Boolean.match(options.destructive === true, {
+						onFalse: Function.constant(styles.body),
+						onTrue: () => ({...styles.body, color: status.error})
+					})
+				)
+				.children(options.label)
+		)
 }
 
 function Notice<M>(h: Native.H<M>, text: string, retry?: Press) {

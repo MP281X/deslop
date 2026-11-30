@@ -135,7 +135,6 @@ const drawing: ScopeUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, Vie
 			.prop('tintColor', muted),
 	code: {fontFamily: 'ui-monospace'},
 	entry: (_h, _id, _title, row) => row,
-	leaves: false,
 	link: (h, screen, field, style) =>
 		Pressable(h, {
 			element: screen.openLink(screen.openLink(h.view, 'accessibilityTap', field.url), 'press', field.url),

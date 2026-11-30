@@ -19,11 +19,18 @@ export type PeopleRead = typeof PeopleRead.Type
 export type Admission = typeof Admission.Type
 const Admission = Schema.Struct({error: Schema.optionalKey(Schema.String), id: UserId, pending: Schema.Boolean})
 
-// The people an admin sees, the filter on them and the answer to a request for access, with the messages that fill them.
-export const peopleFields = {admission: Schema.optional(Admission), people: PeopleRead, waitingOnly: Schema.Boolean}
+// The people an admin sees, the filter on them, the answer to a request for access and the person they are asked to confirm denying, with the messages that fill them.
+export const peopleFields = {
+	admission: Schema.optional(Admission),
+	denying: Schema.optional(UserId),
+	people: PeopleRead,
+	waitingOnly: Schema.Boolean
+}
 export const peopleMessages = {
 	Admission: {error: Schema.optionalKey(Schema.String), id: UserId, viewer: UserId},
+	CancelDeny: {},
 	Choose: {id: Schema.String},
+	ConfirmDeny: {},
 	People: {result: PeopleRead, viewer: UserId},
 	Select: {id: UserId}
 }
@@ -137,6 +144,16 @@ function admissionItems(person: Account, pending: boolean) {
 export function admissionOf(id: string) {
 	return Option.flatMap(String.match(/^(approve|deny):(.+)$/u)(id), found =>
 		Option.map(Schema.decodeUnknownOption(UserId)(found[2]), user => ({allow: found[1] === 'approve', id: user}))
+	)
+}
+
+// The sheet that asks before a waiting person is denied, for as long as they are still waiting.
+export function denialOf(people: PeopleRead, id?: UserId) {
+	return pipe(
+		readValue(people),
+		Option.flatMap(rows => Array.findFirst(rows, person => person.id === id && person.role === 'Waiting')),
+		Option.map(person => ({label: `Deny @${person.name}?`})),
+		Option.getOrUndefined
 	)
 }
 

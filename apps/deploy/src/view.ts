@@ -30,7 +30,6 @@ function detailRows<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S
 	if (screen.inventoryFailed) return [ui.notice(host, 'Couldn’t load apps', screen.retry)]
 	if (screen.machineSelected) return overview(host, screen, ui)
 	if (screen.detail === undefined) {
-		if (screen.missing) return [ui.notice(host, 'App not found')]
 		return overview(host, screen, ui)
 	}
 	return appRows(host, screen, screen.detail, ui)
@@ -46,12 +45,11 @@ function sheet<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
 		toolbar: {actions: screen.dialog.toolbar, choose: screen.choose}
 	} satisfies SheetCommon<C>
 	if (Predicate.isTagged(screen.dialog, 'Expose')) return exposeSheetOptions(host, screen, ui, screen.dialog, common)
-	return actionSheet(host, ui, screen.dialog, common)
+	return actionSheet(host, screen, ui, screen.dialog, common)
 }
 
 export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
 	return workspace(host, ui, screen, {
-		backLabel: 'Back to Deploy',
 		detail: detailRows(host, screen, ui),
 		detailToolbar: screen.actions,
 		list: (active, _wide, roomy) => listRows(host, screen, active, roomy, ui),

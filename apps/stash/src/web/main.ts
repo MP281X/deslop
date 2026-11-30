@@ -1,10 +1,10 @@
 import './stash.css'
 
-import {Router} from '@effect/ui'
+import {Router, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html, Markdown} from '@effect/ui/html'
 
-import {Array, Effect, Function, Layer, Option, Predicate, Result, Stream, String, pipe} from 'effect'
+import {Array, Effect, Function, Layer, Option, Predicate, Result, Schema, Stream, String, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {FetchHttpClient, HttpBody, HttpClient} from 'effect/http'
@@ -48,13 +48,6 @@ function report(h: Html.H<never>, screen: StashScreen) {
 		.children(h.p.children(screen.report), components.button(h, {label: 'Dismiss', press: screen.dismissProblem}))
 }
 
-// What stands in for the notes when there is a message and a way on.
-function Gate(h: Html.H<never>, screen: StashScreen, message: string, action: PaneLeaf<View.Input<never>>) {
-	return components.layout(h, {
-		content: h.div.class('stash-gate').children(h.p.attr('role', 'status').children(message), action, report(h, screen))
-	})
-}
-
 function body<M>(h: Html.H<M>, raw: string) {
 	return Result.match(parseBody(raw), {
 		onFailure: () => h.p.class('stash-plaintext').children(raw),
@@ -71,6 +64,32 @@ function body<M>(h: Html.H<M>, raw: string) {
 			}).class('stash-prose')
 	})
 }
+
+const PictureMessage = UiSchema.TaggedEnum({Failed: {}, Retry: {}})
+
+// A note's picture, which offers a retry when it cannot load: the attempt keys the image, so a retry asks again.
+const Picture = Html.component({
+	message: PictureMessage,
+	model: Schema.Struct({attempt: Schema.Int, failed: Schema.Boolean}),
+	name: 'StashPicture',
+	props: Schema.Struct({label: Schema.String, path: Schema.String})
+}).make({
+	init: () => ({attempt: 0, failed: false}),
+	update: {Failed: $ => $.evolve({failed: true}), Retry: $ => $.evolve({attempt: $.model.attempt + 1, failed: false})},
+	view: (h, model) => {
+		if (model.failed) {
+			return h.button
+				.attr('type', 'button')
+				.style({...webStyle(styles.line), background: 'none', border: '0'})
+				.on('click', PictureMessage.Retry())
+				.children('Picture unavailable. Tap to retry.')
+		}
+		return h.img
+			.key(`${model.attempt}`)
+			.attrs({alt: h.props.label, loading: 'lazy', src: h.props.path})
+			.on('error', PictureMessage.Failed())
+	}
+})
 
 const logos = {
 	tiktok: new URL('./assets/tiktok.svg', import.meta.url).href,
@@ -109,7 +128,7 @@ function ReaderView(
 						h.div
 							.key(path)
 							.children(
-								h.img.attrs({alt: `Picture ${index + 1} of ${note.pictures.length}`, loading: 'lazy', src: path})
+								Picture(h, {key: path, props: {label: `Picture ${index + 1} of ${note.pictures.length}`, path}})
 							)
 					)
 				),
@@ -140,7 +159,6 @@ function ReaderView(
 
 const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...components,
-	gate: Gate,
 	header: (h, screen) =>
 		h.div.key('tags').children(
 			Array.isReadonlyArrayNonEmpty(screen.tags) &&
@@ -156,10 +174,6 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 						Array.map(screen.tags, entry => TagButton(h, screen, entry.tag))
 					)
 		),
-	leave: h =>
-		components.layout(h, {
-			content: h.div.class('stash-gate').children(h.a.attr('href', '/').children('Back to Stash'))
-		}),
 	list: (h, _screen, rows, note) => h.div.key('notes').children(rows, note),
 	listBar: Function.constUndefined,
 	loadingNote: Skeleton,
@@ -171,13 +185,6 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 			.attrs({'aria-label': 'Write a note', autofocus: '', maxlength: '20000', placeholder: 'Write a note'})
 			.value(screen.draft)
 	}),
-	signIn: (h, screen, message) =>
-		Gate(
-			h,
-			screen,
-			message,
-			components.button(h, {disabled: screen.pending, label: 'Continue with GitHub', press: screen.signIn})
-		),
 	stage: (h, screen, options) =>
 		h.div.class('stash-workspace').children(
 			ListDetail<never, never>(h, {

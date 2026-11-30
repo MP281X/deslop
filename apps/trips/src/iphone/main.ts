@@ -245,13 +245,6 @@ const chooseTicket = Effect.gen(function* () {
 
 const drawing: TripsUi<H, Content, View.Content<never>> = {
 	...components,
-	banner: (h, banner) =>
-		h.view
-			.style({alignItems: 'flex-start', padding: 16})
-			.children(
-				h.text.style(styles.body).children(banner.message),
-				control(h, banner.action(banner.action(h.view, 'press'), 'accessibilityTap'), banner.label, banner.pending)
-			),
 	booking: (h, screen) => {
 		const cancel = screen.cancel(screen.cancel(h.view, 'press'), 'accessibilityTap')
 		const submit = screen.submit(screen.submit(h.view, 'press'), 'accessibilityTap')

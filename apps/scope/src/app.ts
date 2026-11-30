@@ -11,7 +11,7 @@ import {OpenUrl, Refresh, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {ScopeRoute, failureOf, levelOf, rangeOf, readScope} from '#reads'
+import {ScopeRoute, failureOf, levelOf, rangeOf, readScope, traceMissing} from '#reads'
 import type {Search} from '#reads'
 
 import {
@@ -211,12 +211,13 @@ function screenFor(iphone: boolean) {
 			})
 			const read = traceReadOf(model)
 			const source = Option.orElse(selected.source, () => model.route.search.source)
-			const actions = controls({range: rangeOf(model.route.search), stale: stale(model.overview) || stale(read)})
+			const actions = controls(rangeOf(model.route.search))
 			const backActions: readonly ToolbarAction[] = Boolean.match(iphone && levelOf(model.route.search, iphone) > 1, {
 				onFalse: Array.empty,
 				onTrue: () => [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarAction]
 			})
 			const failure = failureOf(model.overview)
+			const notFound = ScopeRoute.isAnyOf(['NotFound'])(model.route)
 			const placeActionsInDetail = opened && Option.isNone(failure)
 			return {
 				activeTrace: Option.getOrUndefined(trace),
@@ -243,10 +244,14 @@ function screenFor(iphone: boolean) {
 				openLink: p.part((el, event: string, url: string) => el.on(event, Message.OpenLink({url}))),
 				openPicker: p.part((el, event: string, _id: string) => el.on(event, () => Message.Picker({open: true}))),
 				operations,
+				outOfDate: Boolean.match(stale(model.overview), {
+					onFalse: Function.constUndefined,
+					onTrue: Function.constant('Couldn’t refresh operations')
+				}),
 				pickApp: p.part((el, event: string, id: string) => el.on(event, () => Message.Action({id}))),
 				picking: model.picking,
 				range: rangeOf(model.route.search),
-				reads: [model.overview, read],
+				reads: Boolean.match(notFound, {onFalse: () => [model.overview, read], onTrue: () => []}),
 				resize: p.part((el, event: string) =>
 					el.on(event, payload => {
 						if (
@@ -259,7 +264,7 @@ function screenFor(iphone: boolean) {
 						return undefined
 					})
 				),
-				routeMissing: false,
+				routeMissing: notFound || traceMissing(read),
 				selectSpan: p.part((el, event: string, id: SpanId) => el.on(event, Message.Span({id}))),
 				selection: {
 					back: p.part((el, event: string) =>
@@ -297,6 +302,11 @@ function screenFor(iphone: boolean) {
 					actions: Boolean.match(placeActionsInDetail, {onFalse: () => actions, onTrue: Array.empty}),
 					choose: p.part(chooseToolbar<Message>(Message.Action))
 				},
+				// One Retry reads both again, so the trace says it is out of date only while the operations are not.
+				traceOutOfDate: Boolean.match(stale(read) && !stale(model.overview), {
+					onFalse: Function.constUndefined,
+					onTrue: Function.constant('Couldn’t refresh this trace')
+				}),
 				traces: Array.map(traces, item => traceRow(item, p.props.now)),
 				watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 			}
@@ -352,7 +362,12 @@ function screenFor(iphone: boolean) {
 					Option.match({onNone: () => $.model, onSome: item => selectTrace($, iphone, item.id, Option.none())})
 				)
 			},
-			Back: $ => back($, iphone),
+			Back: $ => {
+				if (ScopeRoute.isAnyOf(['NotFound'])($.model.route)) {
+					return $.run(Command.asNoop(Router.Replace.make({route: ScopeRoute.Home({search: $.model.route.search})})))
+				}
+				return back($, iphone)
+			},
 			OpenLink: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 			Operation: ($, message) => {
 				const search = select(
@@ -422,7 +437,7 @@ export type ScopeScreen = AppScreen<Component.Headless.Parts<ReturnType<typeof s
 export function scopeApp(iphone: boolean) {
 	return shellApp({
 		every: '30 seconds',
-		missing: 'Not found',
+		missing: 'Page not found',
 		name: 'Scope',
 		props: Schema.Struct({route: ScopeRoute}),
 		screen: screenFor(iphone)

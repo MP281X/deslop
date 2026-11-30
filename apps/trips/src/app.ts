@@ -198,10 +198,6 @@ const Screen = Component.define({
 				() => loaded && Option.exists(AsyncResult.value(model.account), user => user.signOut)
 			),
 			Option.liftPredicate(
-				toolbarButton({id: 'retry', label: 'Out of date. Retry', symbol: 'exclamationmark.circle'}, Message.Reread()),
-				() => stale
-			),
-			Option.liftPredicate(
 				toolbarButton(
 					{disabled: pending, id: 'paste', label: 'Paste booking', symbol: 'document.on.clipboard'},
 					Message.PasteVisibility({open: true})
@@ -289,7 +285,7 @@ const Screen = Component.define({
 				onTrue: () => Array.empty<AsyncResult.AsyncResult<unknown, unknown>>()
 			}),
 			reload: p.part((el, event: string) => el.on(event, Message.Reread())),
-			routeMissing: notFound,
+			routeMissing: notFound || (missing && !stale),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: selectedId(),
