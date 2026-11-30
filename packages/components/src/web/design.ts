@@ -2,11 +2,12 @@ import '@fontsource-variable/geist/wght.css'
 import '@fontsource-variable/geist-mono/wght.css'
 import './design.css'
 
+import {Component, Mount} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Button} from '@effect/ui-kit'
 import type {Html} from '@effect/ui/html'
 
-import {Array, Boolean, Function, Option, Predicate, Record, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, MutableRef, Option, Predicate, Record, pipe} from 'effect'
 
 import {FocusNode, WatchLayout} from './layout.ts'
 
@@ -359,6 +360,64 @@ function Bone<M>(h: Html.H<M>, width: string, height: string) {
 	return h.span.style({...webStyle(styles.bone), display: 'block', height, width})
 }
 
+// One live region outside the busy content, even when both panes show placeholders.
+const AnnounceLoading = Mount.make('AnnounceDesignLoading', {}, (node: HTMLElement) =>
+	Effect.as(
+		Effect.acquireUseRelease(
+			Effect.sync(() => {
+				const pane = Option.getOrThrowWith(
+					Option.fromNullishOr(node.parentElement),
+					() => new TypeError('The loading status needs a pane')
+				)
+				const visible = MutableRef.make(Array.empty<HTMLElement>())
+
+				function update() {
+					const active = MutableRef.updateAndGet(
+						visible,
+						Array.filter(placeholder => pane.contains(placeholder) && placeholder.checkVisibility())
+					)
+					const text = Boolean.match(Array.isArrayNonEmpty(active), {
+						onFalse: Function.constant(''),
+						onTrue: Function.constant('Loading…')
+					})
+					if (node.textContent !== text) node.replaceChildren(text)
+				}
+
+				function start(event: AnimationEvent) {
+					if (event.animationName !== 'design-fade-in' || !(event.target instanceof HTMLElement)) return
+					if (!event.target.matches('[data-design-pending] > .design-delayed')) return
+					MutableRef.update(visible, Array.append(event.target))
+					update()
+				}
+
+				// The animation starts after the existing delay. Removal or a hidden pane clears its announcement.
+				pane.addEventListener('animationstart', start)
+				const observer = new MutationObserver(update)
+				observer.observe(pane, {attributeFilter: ['style'], childList: true, subtree: true})
+				return {observer, pane, start}
+			}),
+			() => Effect.never,
+			listening =>
+				Effect.sync(() => {
+					listening.observer.disconnect()
+					listening.pane.removeEventListener('animationstart', listening.start)
+				})
+		),
+		Component.noop
+	)
+)
+
+function loadingStatus<M>(h: Html.H<M>) {
+	return h.span
+		.attr('role', 'status')
+		.style({clipPath: 'inset(50%)', height: '1px', overflow: 'hidden', position: 'absolute', width: '1px'})
+		.onMount(AnnounceLoading({}))
+}
+
+function pendingContent<M>(h: Html.H<M>, content: View.Input<M>) {
+	return h.div.key('pending-content').attrs({'aria-busy': 'true', 'data-design-pending': ''}).children(content)
+}
+
 // A rounded card holding rows; its first row's hairline falls above the card and is clipped.
 export function Card<M>(h: Html.H<M>, children: View.Input<M>) {
 	return h.div.style(webStyle(styles.card)).children(h.div.style({marginTop: '-1px'}).children(children))
@@ -383,35 +442,41 @@ function RowSkeleton<M>(h: Html.H<M>, bar: SkeletonBar, index: number) {
 
 // Eight neutral rows shaped like real ones; they appear after 300 ms of loading.
 function ListSkeleton<M>(h: Html.H<M>) {
-	return h.div
-		.class('design-delayed')
-		.attr('aria-hidden', 'true')
-		.style({paddingBlock: '10px'})
-		.children(
-			Card(
-				h,
-				Array.map(skeletonRows, (bar, index) => RowSkeleton(h, bar, index))
+	return pendingContent(
+		h,
+		h.div
+			.class('design-delayed')
+			.attr('aria-hidden', 'true')
+			.style({paddingBlock: '10px'})
+			.children(
+				Card(
+					h,
+					Array.map(skeletonRows, (bar, index) => RowSkeleton(h, bar, index))
+				)
 			)
-		)
+	)
 }
 
 // A title bar, a line and a chart-sized block; they appear after 300 ms of loading.
 export function DetailSkeleton<M>(h: Html.H<M>) {
-	return h.div
-		.class('design-delayed')
-		.attr('aria-hidden', 'true')
-		.style({display: 'flex', flexDirection: 'column', gap: '10px'})
-		.children(
-			Bone(h, '40%', '26px'),
-			Bone(h, '26%', '13px'),
-			h.span.style({
-				...webStyle(styles.bone),
-				borderRadius: '24px',
-				display: 'block',
-				height: '200px',
-				marginTop: '10px'
-			})
-		)
+	return pendingContent(
+		h,
+		h.div
+			.class('design-delayed')
+			.attr('aria-hidden', 'true')
+			.style({display: 'flex', flexDirection: 'column', gap: '10px'})
+			.children(
+				Bone(h, '40%', '26px'),
+				Bone(h, '26%', '13px'),
+				h.span.style({
+					...webStyle(styles.bone),
+					borderRadius: '24px',
+					display: 'block',
+					height: '200px',
+					marginTop: '10px'
+				})
+			)
+	)
 }
 
 export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M, R>>) {
@@ -527,7 +592,8 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 					.class('design-panes')
 					.style(webStyle(styles.panes))
 					.children(list(parts), (parts.showSidebar || detailLayout.opened) && detail(parts)),
-				options.sheet !== undefined && Sheet<M, R>(h, options.sheet)
+				options.sheet !== undefined && Sheet<M, R>(h, options.sheet),
+				loadingStatus(h)
 			)
 	})
 }
