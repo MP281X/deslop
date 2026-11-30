@@ -39,7 +39,7 @@ export function tracePoints(values: readonly number[]) {
 }
 
 function readNotice(problem: string, retry: boolean) {
-	return {loading: undefined, problem, retry, rows: undefined}
+	return {loading: false, problem, retry, rows: undefined}
 }
 
 // A list and the usage drawn beside it: the rows once both have arrived, else what stands in their place.
@@ -47,7 +47,6 @@ export function readGroup<A, B, Row>(
 	source: AsyncResult.AsyncResult<readonly A[], unknown>,
 	usage: AsyncResult.AsyncResult<B, unknown>,
 	label: string,
-	placeholderCount: number,
 	rows: (items: readonly A[], usage: B) => readonly Row[]
 ) {
 	const items = Option.getOrUndefined(AsyncResult.value(source))
@@ -60,14 +59,14 @@ export function readGroup<A, B, Row>(
 	const failure = Option.getOrUndefined(blockingFailure(source))
 	if (failure !== undefined) return failed(failure)
 	if (items !== undefined && Array.isReadonlyArrayEmpty(items)) {
-		return {loading: undefined, problem: undefined, retry: false, rows: Array.empty<Row>()}
+		return {loading: false, problem: undefined, retry: false, rows: Array.empty<Row>()}
 	}
 	const usageFailure = Option.getOrUndefined(blockingFailure(usage))
 	if (usageFailure !== undefined) return failed(usageFailure)
 	if (items === undefined || report === undefined) {
-		return {loading: items?.length ?? placeholderCount, problem: undefined, retry: false, rows: undefined}
+		return {loading: true, problem: undefined, retry: false, rows: undefined}
 	}
-	return {loading: undefined, problem: undefined, retry: false, rows: rows(items, report)}
+	return {loading: false, problem: undefined, retry: false, rows: rows(items, report)}
 }
 
 // Sum the source buckets into 60 chart slots like Deploy; ten minutes keeps its ten honest minute buckets.

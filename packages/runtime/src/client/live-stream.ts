@@ -1,7 +1,7 @@
 import {Array, Cause, Effect, Function, MutableRef, Option, Schedule, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import type {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import type {Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
 
@@ -25,10 +25,13 @@ export function blockingFailure<A, E>(result: AsyncResult.AsyncResult<A, E>) {
 }
 
 // An atom's live read keeps its last value through an outage and clears it on a refusal; it observes the read before `recover` can swallow a refusal, since only a real emission restores authorization.
-export function keepValueThroughOutages<A, E, R>(
-	get: Atom.AtomContext,
+export function keepValueThroughOutages<A, E, R, R2 = never>(
+	get: {
+		self: () => Option.Option<AsyncResult.AsyncResult<NoInfer<A>, NoInfer<E>>>
+		setSelf: (result: AsyncResult.AsyncResult<NoInfer<A>, NoInfer<E>>) => void
+	},
 	source: Stream.Stream<A, E, R>,
-	recover: (stream: Stream.Stream<A, E, R>) => Stream.Stream<A, E, R | AtomRegistry.AtomRegistry> = Function.identity
+	recover: (stream: Stream.Stream<A, E, R>) => Stream.Stream<A, E, R | R2> = Function.identity
 ) {
 	function denials(cause: Cause.Cause<E>) {
 		const reasons = Array.filter(cause.reasons, reason => Cause.isFailReason(reason) && isDenied(reason.error))
@@ -37,7 +40,7 @@ export function keepValueThroughOutages<A, E, R>(
 	}
 	const denied = MutableRef.make(
 		pipe(
-			get.self<AsyncResult.AsyncResult<A, E>>(),
+			get.self(),
 			Option.filter(AsyncResult.isFailure),
 			Option.flatMap(result => denials(result.cause))
 		)
@@ -63,7 +66,7 @@ export function keepValueThroughOutages<A, E, R>(
 				return
 			}
 			if (MutableRef.incrementAndGet(misses) < 2) return
-			get.setSelf(AsyncResult.failureWithPrevious(failure, {previous: get.self<AsyncResult.AsyncResult<A, E>>()}))
+			get.setSelf(AsyncResult.failureWithPrevious(failure, {previous: get.self()}))
 		})
 	)
 	return pipe(
