@@ -309,16 +309,23 @@ function endpointStatus(item: InventoryItem) {
 }
 
 function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
-	const ports = pipe(
+	const listeners = Array.filter(
 		row.listeners,
-		Array.filter(listener => Option.isSome(listener.port) && !Option.contains(listener.address, 'container')),
-		Array.dedupeWith((first, second) =>
-			Option.makeEquivalence<number>((left, right) => left === right)(first.port, second.port)
-		),
+		listener => Option.isSome(listener.port) && !Option.contains(listener.address, 'container')
+	)
+	const ports = pipe(
+		listeners,
+		Array.dedupeWith((first, second) => Equal.equals(first.port, second.port)),
 		Array.map(listener => ({
 			id: listener.id,
 			label: shown(listener.port, port => `:${port}`),
-			target: HashMap.get(free, listener.id)
+			target: Array.findFirst(listeners, candidate =>
+				pipe(
+					candidate.port,
+					Equal.equals(listener.port),
+					Boolean.match({onFalse: Option.none, onTrue: () => HashMap.get(free, candidate.id)})
+				)
+			)
 		}))
 	)
 	return {
