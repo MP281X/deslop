@@ -447,19 +447,6 @@ export function detailState(options: {
 	}
 }
 
-export function defineSelection<const Name extends string, Message, Encoded>(
-	name: Name,
-	message: Schema.Codec<Message, Encoded>
-) {
-	return Component.define({
-		events: message,
-		message,
-		model: Schema.Void,
-		name,
-		props: Schema.Struct({id: Schema.UndefinedOr(Schema.String)})
-	})
-}
-
 export function listChildren<Leaf, Header>(
 	options: {
 		header?: Header
