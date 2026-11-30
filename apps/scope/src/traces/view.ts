@@ -25,7 +25,7 @@ function attribute<H, C, S>(
 	field: SpanDetail['fields'][number],
 	index: number
 ) {
-	const value = {...ui.code, ...styles.line, color: muted, textAlign: 'right'} as const
+	const value = {...ui.code, ...styles.line, color: muted}
 	return ui.view(host, {key: field.id}, [
 		...Boolean.match(index === 0, {
 			onFalse: () => [
@@ -33,11 +33,11 @@ function attribute<H, C, S>(
 			],
 			onTrue: Array.empty
 		}),
-		ui.view(host, {style: ROW}, [
-			ui.view(host, {style: {flex: 1, minWidth: 0}}, [
+		ui.view(host, {style: {...ROW, flexWrap: 'wrap', rowGap: 4}}, [
+			ui.view(host, {style: {flexBasis: 200, flexGrow: 1, flexShrink: 1, minWidth: 0}}, [
 				ui.text(host, {...ui.code, ...styles.line, color: ink}, field.label)
 			]),
-			ui.view(host, {style: {flex: 1.35, minWidth: 0}}, [
+			ui.view(host, {style: {flexBasis: 270, flexGrow: 1.35, flexShrink: 1, minWidth: 0}}, [
 				Option.match(Option.fromUndefinedOr(field.url), {
 					onNone: () => ui.text(host, value, field.value),
 					onSome: url => ui.link(host, screen, {url, value: field.value}, value)
