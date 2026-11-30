@@ -72,7 +72,7 @@ export function entryView<H, C, S>(
 	listed?: Listed
 ) {
 	if (entry.kind === 'row') {
-		return ui.row(host, {
+		const row = ui.row(host, {
 			active: entry.row.item.id === listed?.selection.id,
 			cover: cover(host, ui, entry.row.mark, 36),
 			item: entry.row.item,
@@ -93,6 +93,8 @@ export function entryView<H, C, S>(
 					)
 				})
 		})
+		if (entry.row.current !== true) return row
+		return ui.view(host, {key: entry.row.item.id, style: {overflowWrap: 'anywhere'}}, [row])
 	}
 	if (entry.kind === 'skeleton') return skeletonRow(host, ui, entry.id)
 	const target = entry.retry
