@@ -22,7 +22,7 @@ import {Tool, Toolkit} from 'effect/ai'
 
 import {HistoryQuery, MetricsRpcs, ResourceHistory} from './contract.ts'
 import type {AppUsage, BandId, MachineHistory, Sample} from './contract.ts'
-import {SERIES, chartWindow, resolution} from './history.ts'
+import {SERIES, chartWindow, makeAppHistories, resolution} from './history.ts'
 import {Metrics} from './server.ts'
 
 import type {AppId} from '#inventory/contract.ts'
@@ -215,6 +215,7 @@ export const metricsHandlers = MetricsRpcs.toLayer(
 	Effect.gen(function* () {
 		const inventory = yield* Inventory
 		const metrics = yield* Metrics
+		const watchApp = yield* makeAppHistories(metrics.processHistory, inventory.restarts)
 		// A cache lookup inherits its caller's scope; shared sources belong to this layer, not the first RPC.
 		const scope = yield* Effect.scope
 		// Viewers share one range sampler; the source stops when its last viewer leaves.
@@ -240,18 +241,7 @@ export const metricsHandlers = MetricsRpcs.toLayer(
 			})
 		})
 		return MetricsRpcs.of({
-			'metrics.app': input =>
-				Stream.fromEffectSchedule(
-					Effect.gen(function* () {
-						const time = yield* DateTime.now
-						const hour = yield* Effect.all(
-							{processes: metrics.processHistory(input, time), restarts: inventory.restarts(input, time)},
-							{concurrency: 'unbounded'}
-						)
-						return {...hour, time}
-					}),
-					Schedule.spaced(Duration.seconds(5))
-				),
+			'metrics.app': watchApp,
 			'metrics.watch': query => Stream.unwrap(Cache.get(histories, query.minutes))
 		})
 	})

@@ -5,7 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {axisPosition} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
 import {readState} from '@deslop/runtime/client/shell'
-import {countOf, percentOf} from '@deslop/runtime/shared/format'
+import {countOf, fractionOf, percentOf} from '@deslop/runtime/shared/format'
 
 import {AppHour, MachineHistory} from './contract.ts'
 import type {Sample} from './contract.ts'
@@ -14,7 +14,6 @@ import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem, Snapshot} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
 
-const decimal = new Intl.NumberFormat('en', {maximumFractionDigits: 1})
 const MetricsRead = AsyncResult.Schema({error: Schema.Unknown, success: MachineHistory})
 const AppRead = AsyncResult.Schema({error: Schema.Unknown, success: AppHour})
 export type MetricsRead = typeof MetricsRead.Type
@@ -87,7 +86,7 @@ export function appFigures(item: InventoryItem, latest?: Sample) {
 }
 
 export function gibOf(bytes: number) {
-	return decimal.format(bytes / 1024 ** 3)
+	return fractionOf(bytes / 1024 ** 3)
 }
 
 // A gigabyte or more reads in GiB, so a row's figure leaves its name the room.

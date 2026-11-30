@@ -179,10 +179,18 @@ export function ownerOf(item?: InventoryItem) {
 	return Option.some(itemOwner(item))
 }
 
+const snapshotRows = new WeakMap<Snapshot, readonly Row[]>()
+
 export function rowsOf(inventory: InventoryRead) {
 	return pipe(
 		AsyncResult.value(inventory),
-		Option.map(snapshot => Array.sort(workloads(snapshot.items), rowOrder)),
+		Option.map(snapshot => {
+			const stored = snapshotRows.get(snapshot)
+			if (stored !== undefined) return stored
+			const rows = Array.sort(workloads(snapshot.items), rowOrder)
+			snapshotRows.set(snapshot, rows)
+			return rows
+		}),
 		Option.getOrElse(Array.empty<Row>)
 	)
 }
