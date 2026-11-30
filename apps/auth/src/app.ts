@@ -5,6 +5,7 @@ import {Array, Boolean, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {needsSignInCause, blockingFailure} from '@deslop/runtime/client/live-stream'
 import {goBack, listBehind, openItem, selection, shellApp, slide} from '@deslop/runtime/client/shell'
@@ -56,6 +57,7 @@ const Model = Schema.Struct({
 	route: AuthRoute
 })
 
+type Message = typeof Message.Type
 const Message = UiSchema.TaggedEnum({
 	...identityMessages,
 	...peopleMessages,
@@ -141,10 +143,11 @@ const Screen = Component.define({
 			el.on(event, payload => {
 				const id = identify(payload)
 				if (id === 'sign-out') return Message.SignOut()
-				if (id !== undefined) return Message.Choose({id})
+				if (id !== undefined) return Message.Choose({id, source: 'detail'})
 				return undefined
 			})
 		)
+		const chooseRow = p.part(chooseToolbar<Message>(chosen => Message.Choose({id: chosen.id, source: 'row'})))
 		const deny = {
 			cancel: p.part((el, event: string) => el.on(event, Message.CancelDeny())),
 			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmDeny())),
@@ -161,6 +164,7 @@ const Screen = Component.define({
 			return {
 				...answered,
 				accountNotes: [],
+				chooseRow,
 				deny: undefined,
 				detail: undefined,
 				detailToolbar: [],
@@ -200,11 +204,12 @@ const Screen = Component.define({
 		return {
 			...answered,
 			accountNotes: problem(model.account, 'account'),
+			chooseRow,
 			deny,
 			detail: selectedPerson.detail,
 			detailToolbar: selectedPerson.actions,
 			groups: Boolean.match(AsyncResult.isInitial(model.people), {
-				onFalse: () => peopleGroups(model.people, model.waitingOnly, viewer, now, model.admission?.pending === true),
+				onFalse: () => peopleGroups(model.people, model.waitingOnly, viewer, now, model.admission),
 				onTrue: () => []
 			}),
 			id: viewer.id,
@@ -278,7 +283,7 @@ const Screen = Component.define({
 		Admission: ($, message) => {
 			if (signed($.model.account)?.id !== message.viewer || $.model.admission?.id !== message.id) return $.model
 			if (message.error === undefined) return $.evolve({admission: undefined})
-			return $.evolve({admission: {error: message.error, id: message.id, pending: false}})
+			return $.evolve({admission: {...$.model.admission, error: message.error, pending: false}})
 		},
 		Back: $ => $.run(goBack($.model, AuthRoute.Home({search: {}}), {pane: undefined, person: undefined})),
 		CancelDeny: $ => $.evolve({denying: undefined}),
@@ -297,8 +302,9 @@ const Screen = Component.define({
 				return $.model
 			}
 			// Approving acts at once; denying removes the request, so the admin confirms it first.
-			if (!answer.allow) return $.evolve({denying: answer.id})
-			return $.evolve({admission: {id: answer.id, pending: true}}).run(admit(viewer.id, answer))
+			const target = {id: answer.id, source: message.source}
+			if (!answer.allow) return $.evolve({denying: target})
+			return $.evolve({admission: {...target, pending: true}}).run(admit(viewer.id, answer))
 		},
 		ConfirmDeny: $ => {
 			const viewer = signed($.model.account)
@@ -310,8 +316,8 @@ const Screen = Component.define({
 			) {
 				return $.evolve({denying: undefined})
 			}
-			return $.evolve({admission: {id: $.model.denying, pending: true}, denying: undefined}).run(
-				admit(viewer.id, {allow: false, id: $.model.denying})
+			return $.evolve({admission: {...$.model.denying, pending: true}, denying: undefined}).run(
+				admit(viewer.id, {allow: false, id: $.model.denying.id})
 			)
 		},
 		People: ($, message) => {
