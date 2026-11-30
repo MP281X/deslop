@@ -6,6 +6,7 @@
 // still changes, a key also if focus moves; on a page that changes on its own, such as one with a clock, a step passes only
 // through a `see` in it: {click: 'Rename', see: 'New name', label: 'Open rename'}.
 // - Each step takes a `label` naming the action and field, never typed or private text.
+// - A step may take `add`, `chg` and `del`, each a CSS selector, a name or a list of them, for what it adds, changes or removes; a cut dashes them green, amber and red, `del` where it was before the tap.
 // A navigation ends the evaluation; the first failed step ends the run.
 async function play(steps) {
 	// Only a cursor is drawn over the page; the page itself is recorded at its real size, unscaled and unframed.
@@ -22,6 +23,9 @@ async function play(steps) {
 	const [cursor] = layer.children
 	/** @type {{parts: number[][], place: string, press: number, rect: number[]}[]} */
 	const taps = []
+	// The boxes of what the step removes, taken just before its tap.
+	/** @type {number[][]} */
+	const removed = []
 
 	function sleep(ms) {
 		return new Promise(resolve => {
@@ -75,11 +79,13 @@ async function play(steps) {
 		]
 		return names.map(words).find(Boolean) || ''
 	}
+	// A target is a CSS selector when it parses as one and uses selector syntax; anything else is a name.
+	/** @param {string} target */
+	function selects(target) {
+		return /[#.[:>]/u.test(target) && CSS.supports(`selector(${target})`)
+	}
 	function query(target, pool) {
-		// A target is a CSS selector when it parses as one and uses selector syntax; anything else is a name.
-		if (/[#.[:>]/u.test(target) && CSS.supports(`selector(${target})`)) {
-			return [...document.querySelectorAll(target)].find(shown)
-		}
+		if (selects(target)) return [...document.querySelectorAll(target)].find(shown)
 		const text = squashed(target)
 		const hits = [...document.querySelectorAll(pool)].filter(
 			element =>
@@ -92,6 +98,19 @@ async function play(steps) {
 		)
 		// The innermost element carrying the name, so a row's button wins over the row.
 		return hits.find(element => !hits.some(other => other !== element && element.contains(other)))
+	}
+	/** @param {Element} element */
+	function boxOf(element) {
+		const rect = element.getBoundingClientRect()
+		return [rect.left, rect.top, rect.right, rect.bottom]
+	}
+	// The boxes of what a step marks: every visible match of a selector, or the one element a name gives.
+	/** @param {string | string[] | undefined} targets @returns {number[][]} */
+	function boxesOf(targets) {
+		return [targets ?? []].flat().flatMap(target => {
+			if (selects(target)) return [...document.querySelectorAll(target)].filter(shown).map(boxOf)
+			return [query(target, 'body *')].filter(Boolean).map(boxOf)
+		})
 	}
 	// Targets may still be loading, so each one gets eight seconds to appear.
 	/** @param {number} waited */
@@ -113,7 +132,8 @@ async function play(steps) {
 	/** @param {Element} element @param {DOMRect} rect */
 	function line(element, rect) {
 		const row = element.parentElement?.getBoundingClientRect()
-		if (!row || row.height > rect.height * 3) return []
+		// A `display: contents` parent has no box of its own.
+		if (!row || row.width === 0 || row.height > rect.height * 3) return []
 		return [[row.left, row.top, row.right, row.bottom]]
 	}
 	/** @param {Element} element */
@@ -246,6 +266,14 @@ async function play(steps) {
 				throw new Error(`"${step.see}" was on the page before the step: name text the step brings`)
 			}
 		}
+		// What the step removes is boxed where it still is, and must be there.
+		function gone() {
+			const boxes = boxesOf(step.del)
+			if (step.del !== undefined && boxes.length === 0) {
+				throw new Error(`nothing to remove: ${step.del} is not on the page`)
+			}
+			removed.push(...boxes)
+		}
 		if (step.click !== undefined) {
 			const element = await find(step.click, targets, 0)
 			const checked = element.checked
@@ -256,6 +284,7 @@ async function play(steps) {
 				() => aim(element),
 				point => {
 					unseen()
+					gone()
 					tap(element, point)
 				},
 				() => element.checked !== checked || (focuses && document.activeElement === element)
@@ -266,6 +295,7 @@ async function play(steps) {
 		}
 		if (step.type !== undefined) {
 			const field = await find(step.into, 'input,textarea', 0)
+			gone()
 			await click(field)
 			await typeFrom(field, step.type, 1)
 			await sleep(150)
@@ -277,6 +307,7 @@ async function play(steps) {
 				() => document.activeElement,
 				() => {
 					unseen()
+					gone()
 					press(step.press)
 				},
 				before => document.activeElement !== before
@@ -288,6 +319,8 @@ async function play(steps) {
 			await find(step.see, targets, 0)
 			results.push('found')
 		}
+		// What the step adds or changes must be there once it has run.
+		await Promise.all([step.add ?? [], step.chg ?? []].flat(2).map(target => find(target, targets, 0)))
 		if (step.say !== undefined) results.push('shown')
 		return results.join(', ')
 	}
@@ -303,6 +336,7 @@ async function play(steps) {
 		const start = Date.now()
 		const focused = placeOf(document.activeElement ?? document.body)
 		taps.splice(0)
+		removed.splice(0)
 		const result = await act(step).then(
 			ok => ({ok}),
 			error => ({error: error.message})
@@ -324,6 +358,9 @@ async function play(steps) {
 				return [rect.left, rect.top, rect.right, rect.bottom]
 			})
 		marks.push({
+			add: boxesOf(step.add),
+			chg: boxesOf(step.chg),
+			del: [...removed],
 			end: Date.now(),
 			key: `${label} @ ${pressed?.place ?? focused}`,
 			label,

@@ -1,105 +1,135 @@
 <!doctype html><html><head><meta charset="utf-8"><script>
-/* PROTOTYPE. DECISIONS, numbered from FIRST, each {name, versions, view, formats, start, paths}:
-   versions   {a, b, c: 'two or three words'}: three different approaches; Today is implied, shown only in the overview row.
-   view(s,v,w) HTML of version v in state s at screen width w, with the app's real labels and data.
-   formats    F's keys, the first shown first; default 'openR'.
-   start      every version's first state; default {}.
-   paths      {Today: 'id id', a: 'id'}, the taps in order: a journey that opens on its end. Without paths, live with Reset.
-   Kit        k(id, patch, html, cls) a tap target merging patch into s · row(title, muted, end, cls, id, patch) · bar(html)
-              classes: m muted · sp spacer · split panes · btn · ghost · cb box · on · pop menu · dot · chg what a version changes */
+/* PROTOTYPE. Every open question of the reply is a card here, never repeated in its text.
+   DECISIONS, numbered from FIRST, each {name, who, w, pick, rows, versions}; pick is the version I'd pick.
+   versions  {Today, a, b, c, d}: {label, note, crops: [html, …]}, one crop per row; Today is what ships now, or omit it.
+   rows      a journey's screens, [{does}, …], does saying what leads to that screen ('' for the first, or {Today, a} when it differs);
+             or a change's distinct layouts, [{sizes, screen: [w, h], at: [x, y, w, h]}, …], at being where the crop sits on that screen.
+             Omit rows for one crop that looks the same at every size. A row whose crop is the same in every version is drawn once.
+   crop      real size, at least w px wide. Versions sit in one row, scrolling sideways only when they don't fit; rows and cards go down.
+             UI is drawn with the app's own styles in APP_CSS and its real labels, icons and data; code, schemas and
+             commands as the lines that change; a process or architecture as its steps or boxes.
+             Classes add, chg, del mark what a version adds, changes and removes, a removed part drawn faded where it was;
+             class tap marks what a step taps. Code lines start with + or - for added and removed.
+   Kit       ic(name) · row(icon, label, end, cls) · btn(cls, icon, label) · code(lines) · flow(steps, {index: class})
+   ?v=12b,13a keeps only those versions beside Today, and only their decisions. */
 const FIRST = 1;
+const I = {
+  Dots: `<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>`,
+  Restart: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3"/></svg>`,
+};
+const ic = n => `<span class=ico>${I[n]}</span>`;
+const row = (icon, label, end = '', cls = '') => `<div class="row ${cls}">${icon}<span class=lbl>${label}</span>${end}</div>`;
+const btn = (cls, icon, label) => `<span class="btn ${cls}">${icon ? ic(icon) : ''}${label}</span>`;
+const code = lines => `<div class=code>${lines.map(l => `<div class="${{ '+': 'a', '-': 'd' }[l[0]] || ''}">${l.replace(/^[-+ ]/, '') || '&nbsp;'}</div>`).join('')}</div>`;
+const flow = (steps, marks = {}) => `<div class=flow>${steps.map((t, i) => `<div class="${marks[i] || ''}">${t}</div>`).join('<span>↓</span>')}</div>`;
+const dot = '<span class=dot></span>';
+const apps = (end = '', cls = '') => `<div class=tb><b>Apps</b></div>${row(dot, 'stash <span class=m>Restarted 3 times</span>', end, cls)}${row('', 'auth <span class=m>:5101</span>')}${row('', 'scope <span class=m>:5106</span>')}`;
+const detail = (end, pop = '') => `<div class=tb><b class=lbl>stash</b>${end}</div>${pop}${row('', 'CPU', '<span class=m>7.2%</span>')}${row('', 'Memory', '<span class=m>212 MB</span>')}`;
+
 const DECISIONS = [{
-  name: 'Restart a failing app', formats: 'openR folded', versions: { a: 'Restart on the row', b: 'Restart in the detail' },
-  paths: { Today: 'row dots menu', a: 'inline', b: 'row restart' },
-  view(s, v, w) {
-    const stash = s.done ? row('stash', 'Running · just now', '', 'chg')
-      : row('<span class=dot></span>stash', 'Restarted 3 times', v == 'a' ? k('inline', { done: 1 }, '↻ Restart', 'ghost') : '', '', 'row', { open: 1 });
-    const list = bar('Apps') + stash + row('auth', ':5101') + row('scope', ':5106');
-    const detail = bar(`stash<span class=sp></span>${v == 'b' ? k('restart', { done: 1 }, 'Restart', 'btn') : k('dots', { menu: 1 }, '⋯', 'ghost')}`)
-      + (s.menu && !s.done ? `<div class=pop>${k('menu', { done: 1 }, 'Restart')}</div>` : '') + row('CPU', '', '7.2%');
-    return w >= 640 ? `<div class=split><div>${list}</div><div>${s.open ? detail : ''}</div></div>` : s.open && !s.done ? detail : list;
+  name: 'Restart a failing app', who: 'Martin', w: 300,
+  rows: [{ does: '' }, { does: 'tap stash' }],
+  versions: {
+    Today: { label: 'In the detail menu', note: 'Two taps from the list.', crops: [apps(), detail(`<span class="btn ghost iconly">${ic('Dots')}</span>`, `<div class="pop tap">Restart</div>`)] },
+    a: { label: 'Restart on the row', note: 'One tap from the list; the detail loses its menu entry.', crops: [apps(btn('ghost tap', 'Restart', 'Restart'), 'chg'), detail(`<span class="btn ghost iconly">${ic('Dots')}</span>`)] },
+    b: { label: 'Restart in the detail', note: 'A button beside the title; the list stays as it is.', crops: [apps(), detail(btn('prim add tap', 'Restart', 'Restart'))] },
+  },
+}, {
+  name: 'Stop restarting a crash loop', who: 'Martin', w: 340, pick: 'a',
+  versions: {
+    a: { label: 'Give up after 3', note: 'The app stays stopped until restarted by hand.', crops: [code(['// deploy/handlers.ts', '-const restart = (app: App) => start(app)', '+const MAX_RESTARTS = 3', '+const restart = (app: App) =>', '+  app.restarts < MAX_RESTARTS ? start(app) : stop(app)'])] },
+    b: { label: 'Back off between tries', note: 'Never gives up; waits longer after each failure.', crops: [code(['// deploy/handlers.ts', '-const restart = (app: App) => start(app)', '+const restart = (app: App) =>', '+  Effect.sleep(Duration.seconds(2 ** app.restarts)).pipe(Effect.zipRight(start(app)))'])] },
   },
 }];
+
+// An agent replaces APP_CSS with the app's own styles and inlines its font and icons; these stand in.
+// Its tokens sit on .crop so crops keep the app's look in either thread theme, and under T3's own only where T3 sets none.
+const APP_CSS = `
+:where(:root),.crop{color-scheme:dark;--background:#0a0a0a;--foreground:#f5f5f5;--popover:#111;--primary:#346bf1;--primary-foreground:#fff;--muted-foreground:#818181;--destructive:#fb414a;--success:#10b981;--warning:#f59e0b;--border:#191919;--input:#1e1e1e;--radius:8px;--font-sans:system-ui,sans-serif;--font-mono:ui-monospace,monospace}
+body{color:var(--foreground);font:13px/1.4 var(--font-sans)}
+.crop{background:var(--background);color:var(--foreground);font:13px/1.45 var(--font-sans)}
+.crop .ico{display:inline-flex;width:16px;height:16px;flex:none}.crop .ico svg{width:16px;height:16px}.crop .m{color:var(--muted-foreground)}.crop .sp{flex:1}.crop .lbl{flex:1;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.crop .row{display:flex;align-items:center;gap:8px;min-height:46px;padding:0 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+.crop .tb{display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+.crop .btn{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:6px;font-size:12.5px;font-weight:500;border:1px solid transparent;flex:none}.crop .iconly{width:28px;padding:0;justify-content:center}
+.crop .prim{background:var(--primary);color:var(--primary-foreground)}.crop .ghost{border-color:var(--input);color:var(--muted-foreground)}
+.crop .dot{width:7px;height:7px;border-radius:50%;background:var(--destructive);flex:none}
+.crop .pop{margin:2px 12px 2px auto;width:120px;padding:5px 10px;border:1px solid var(--input);border-radius:6px;background:var(--popover)}
+.crop .code{padding:8px 0;font:12px/1.6 var(--font-mono);white-space:pre-wrap}.crop .code>div{padding:0 12px}.crop .code .a{background:color-mix(in oklch,var(--success) 14%,transparent)}.crop .code .d{background:color-mix(in oklch,var(--destructive) 14%,transparent);text-decoration:line-through;color:var(--muted-foreground)}
+.crop .flow{display:grid;gap:4px;padding:12px;justify-items:center}.crop .flow div{width:100%;border:1px solid var(--input);border-radius:8px;padding:6px 10px;text-align:center}.crop .flow span{color:var(--muted-foreground);line-height:1}`;
 </script>
 <!-- ENGINE -->
 <style>
-:where(:root){color-scheme:dark;background:var(--background);--background:#0a0a0a;--foreground:#f5f5f5;--popover:#111;--primary:#346bf1;--primary-foreground:#fff;--muted-foreground:#818181;--destructive:#fb414a;--success:#10b981;--border:#191919;--input:#1e1e1e;--font-sans:system-ui,sans-serif;--font-mono:ui-monospace,monospace}
-body{margin:0;font:13px/1.4 var(--font-sans);color:var(--foreground)}*{box-sizing:border-box}
-.hd{display:flex;align-items:center;gap:8px;margin:0 44px 8px 0;white-space:nowrap}.hd~.hd{margin-right:0}
-.no{font:500 13px var(--font-mono);color:var(--muted-foreground)}.nm{font-weight:600;overflow:hidden;text-overflow:ellipsis}
-.seg{display:flex;border:1px solid var(--border);border-radius:6px;overflow:hidden}.seg span,.bt{padding:2px 8px;color:var(--muted-foreground);cursor:pointer;font-size:13px;display:flex;gap:5px;align-items:center}
-.seg .on{color:var(--foreground);background:color-mix(in srgb,var(--foreground) 10%,transparent)}.bt{border:1px solid var(--border);border-radius:6px;margin-left:auto}
-.dev{border:1px solid currentColor;border-radius:2px}.beats{display:flex;flex:1;gap:3px}.beats i{flex:1;height:20px;display:grid;align-items:center;cursor:pointer}
-.beats i:after{content:'';height:4px;border-radius:2px;background:color-mix(in srgb,var(--foreground) 18%,transparent)}.beats .past:after{background:color-mix(in srgb,var(--foreground) 55%,transparent)}.beats .now:after{background:var(--primary)}
-.row{display:grid;gap:8px;justify-content:center;margin-bottom:12px}.v{display:grid;gap:4px;align-content:start}.vh{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vh b{font:500 13px var(--font-mono);padding:0 4px;border:1px solid var(--input);border-radius:4px;margin-right:5px}
-.pv{cursor:pointer}.pv .vh{font-weight:500}.pv.on .fr{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
-.dec{padding:22px 0 6px}.dec+.dec{border-top:2px solid color-mix(in srgb,var(--foreground) 25%,transparent);margin-top:18px}
-.dec>.hd .no{font:600 15px var(--font-mono);color:var(--background);background:var(--foreground);padding:1px 8px;border-radius:6px}.dec>.hd .nm{font-size:16px}
-.fr{position:relative;overflow:hidden;border:1px solid var(--border);border-radius:8px}.sc{position:absolute;transform-origin:0 0;transition:transform .5s cubic-bezier(.4,0,.2,1)}
-.cur{position:absolute;width:15px;z-index:9;pointer-events:none;transition:translate .55s cubic-bezier(.4,0,.2,1);display:none}
-.app{background:var(--background);color:var(--foreground);font-size:13px;line-height:1.45;height:100%}
-.app .r{display:flex;gap:10px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--border);min-height:46px;white-space:nowrap}.app .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.app .m{color:var(--muted-foreground)}.app .n{color:var(--muted-foreground);text-align:right}.app .tb{display:flex;align-items:center;gap:6px;padding:0 12px;height:38px;border-bottom:1px solid var(--border);font-weight:600}.app .sp{flex:1}
-.app .split{display:flex;height:100%}.app .split>div{flex:1;min-width:0;position:relative}.app .split>div+div{border-left:1px solid var(--border)}
-.app .btn{padding:1px 9px;border-radius:6px;background:var(--primary);color:var(--primary-foreground)}.app .ghost{padding:1px 7px;border:1px solid var(--input);border-radius:6px;color:var(--muted-foreground)}
-.app .cb{width:16px;height:16px;border:1px solid var(--input);border-radius:4px;display:grid;place-items:center;font-size:11px}.app .cb.on{background:var(--primary);color:var(--primary-foreground)}
-.app .pop{position:absolute;right:10px;top:34px;width:120px;padding:4px 8px;border:1px solid var(--input);border-radius:6px;background:var(--popover);z-index:2}
-.app .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--destructive);margin-right:6px}.app .chg{background:color-mix(in srgb,var(--success) 12%,transparent)}
-.app [data-t]{cursor:pointer}.app .ring{outline:2px solid var(--primary);outline-offset:-2px;border-radius:5px}
-::view-transition-group(*){animation-duration:.35s}
+body{margin:0}*{box-sizing:border-box}[hidden]{display:none!important}
+.dec{border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin-bottom:16px}@media(max-width:480px){.dec{padding:12px 8px}}
+.hd{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:baseline;margin:0 0 10px}.no{font:600 13px var(--font-mono);background:var(--foreground);color:var(--background);border-radius:6px;padding:1px 7px}
+.nm{font-size:16px;font-weight:600}.who{grid-column:2;font-size:13px;color:var(--muted-foreground)}
+.rl{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted-foreground);margin:16px 0 4px}.loc{flex:none}
+.vs{display:flex;gap:4px;margin:0 -8px;overflow-x:auto;scrollbar-width:thin}.vs.more{mask-image:linear-gradient(90deg,#000 calc(100% - 48px),#0000)}
+.v{cursor:pointer;display:grid;gap:6px;align-content:start;border-radius:calc(var(--radius) + 2px);padding:8px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.v:hover{background:color-mix(in oklch,var(--foreground) 4%,transparent)}.v.on{background:color-mix(in oklch,var(--primary) 14%,transparent)}.v.all{cursor:default;background:none}
+.vh{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600;height:20px;white-space:nowrap}.vh>span:first-of-type{overflow:hidden;text-overflow:ellipsis}.vh b,.vh .tag{flex:none}.vh b{font:500 12px var(--font-mono);border:1px solid var(--border);border-radius:4px;padding:0 5px}.vh i{font-style:normal;font-weight:400;color:var(--muted-foreground)}
+.v.on .vh b{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}.tag{margin-left:auto;font-weight:500;font-size:12px;color:var(--muted-foreground);border:1px solid var(--border);border-radius:10px;padding:0 7px}
+.crop{position:relative;border:1px solid var(--border);border-radius:10px;overflow:hidden;pointer-events:none}.crop>div{min-width:var(--w)}
+.v:not([data-v=Today]) .crop{border-color:color-mix(in oklch,var(--success) 40%,var(--border))}.crop.held{border-color:var(--border)!important}
+.crop.held:after{content:'Today';position:absolute;top:6px;right:6px;font:600 11px var(--font-sans);background:var(--foreground);color:var(--background);border-radius:4px;padding:1px 6px}
+.crop :is(.add,.chg,.del,.tap){outline:1px dashed;outline-offset:2px;border-radius:5px}.crop div:is(.add,.chg,.del){outline-offset:-2px}.crop .add{outline-color:color-mix(in oklch,var(--success) 60%,transparent)}.crop .chg{outline-color:color-mix(in oklch,var(--warning) 70%,transparent)}.crop .del{outline-color:color-mix(in oklch,var(--destructive) 60%,transparent);opacity:.55;text-decoration:line-through}.crop .tap{outline:1.5px dashed var(--primary)}.k{display:inline-block;width:12px;height:10px;border:1px dashed;border-radius:3px;margin:0 4px 0 10px;vertical-align:-1px}
+.note{font-size:13px;color:var(--muted-foreground)}.note:empty{display:none}
+.ans{display:flex;gap:12px;align-items:flex-start;font-size:14px;border:1px dashed var(--border);border-radius:var(--radius);padding:12px 16px}.ans code{font:600 14px var(--font-mono);white-space:pre}.ans .cp{margin-left:auto;cursor:pointer;border:1px solid var(--border);border-radius:6px;padding:2px 10px;font-size:13px}
+.tip{font-size:13px;color:var(--muted-foreground);margin:0 0 10px}
 </style></head><body><div id="out"></div><script>
-// Formats: label, width, height, two halves.
-const F={folded:['Folded',466,678],foldedR:['Folded ⟳',678,466],open:['Open',669,951,1],openR:['Open ⟳',951,669,1],d1512:['1512',1512,982],d1920:['1920',1920,1080],d3440:['3440',3440,1440]};
-const CUR='<svg class=cur viewBox="0 0 13 19"><path d="M1 1v14.2l3.7-3.5 2.5 5.9 2.3-1-2.5-5.8H12z" fill="#fff" stroke="#000"/></svg>';
-const k=(id,patch,html='',cls='')=>`<span class="${cls}" data-t="${id}" data-p='${JSON.stringify(patch)}'>${html}</span>`;
-const row=(t,m='',n='',cls='',id,patch)=>{const h=`<div class=t>${t}${m&&`<div class=m>${m}</div>`}</div>${n&&`<div class=n>${n}</div>`}`;return id?k(id,patch,h,`r ${cls}`):`<div class="r ${cls}">${h}</div>`},bar=html=>`<div class=tb>${html}</div>`;
-const $=(q,r=document)=>r.querySelector(q),$$=(q,r=document)=>[...r.querySelectorAll(q)],wait=ms=>new Promise(r=>setTimeout(r,ms));
+document.head.insertAdjacentHTML('beforeend', `<style>${APP_CSS}</style>`);
+const P = {};
 // ?v=12b,13a keeps only those versions beside Today, and only their decisions.
-const PICK=new URLSearchParams(location.search).get('v')?.split(',');
-const D=DECISIONS.map(({formats='openR',start={},...d},i)=>({...d,formats,start,no:FIRST+i,V:['Today',...Object.keys(d.versions).filter(v=>!PICK||PICK.includes(FIRST+i+v))],fm:formats.split(' ')[0]})).filter(d=>d.V.length>1);
-// A journey's states: each tap merges its target's patch into the state before it.
-function trace(d,v){const S=[d.start],w=F[d.fm][1],box=document.createElement('div');
-  for(const id of (d.paths?.[v]||'').split(' ').filter(Boolean)){box.innerHTML=d.view(S.at(-1),v,w);const t=$(`[data-t="${id}"]`,box);if(!t){console.error(`${d.no} ${v}: no "${id}"`);break}S.push({...S.at(-1),...JSON.parse(t.dataset.p)})}
-  return S}
-function reset(d){d.S=Object.fromEntries(d.V.map(v=>[v,trace(d,v)]));d.beats=Math.max(...d.V.map(v=>d.S[v].length));const B=new URLSearchParams(location.search).get('beat');d.c=B==null?d.beats-1:Math.min(+B,d.beats-1);d.L=Object.fromEntries(d.V.map(v=>[v,d.S[v][Math.min(d.c,d.S[v].length-1)]]));d.sel??=d.V.filter(v=>v!='Today')}
-const next=(d,v)=>(d.paths?.[v]||'').split(' ')[d.c];
-function draw(){const W=$('#out').clientWidth;
-  $('#out').innerHTML=D.map(d=>{const [,w,h]=F[d.fm],n=d.sel.length,lab=v=>`${v=='Today'?'':`<b>${v}</b>`}${v=='Today'?'Today':d.versions[v]}`;
-    // One height for every format and choice, so nothing below moves.
-    const H=Math.min(...d.formats.split(' ').map(f=>F[f][2]*(W-8)/2/F[f][1])),s=Math.min((W-8*(n-1))/n/w,H/h),pw=(W-8*(d.V.length-1))/d.V.length;
-    const fm=d.formats.includes(' ')?`<span class=seg>${d.formats.split(' ').map(f=>{const [l,fw,fh,two]=F[f];return `<span class="${f==d.fm?'on':''}" data-f="${d.no} ${f}"><span class=dev style="width:${fw>fh?18:12}px;height:${fw>fh?13:17}px;${two?(fw>fh?'background:linear-gradient(90deg,#0000 47%,currentColor 0 53%,#0000 0)':'background:linear-gradient(#0000 47%,currentColor 0 53%,#0000 0)'):''}"></span>${l}</span>`}).join('')}</span>`:'';
-    const tl=d.paths?`<span class=beats>${Array.from({length:d.beats},(_,i)=>`<i data-c="${d.no} ${i}" class="${i<d.c?'past':i==d.c?'now':''}"></i>`).join('')}</span><span class=bt data-r="${d.no}">Replay</span>`:`<span class=bt data-x="${d.no}">Reset</span>`;
-    const fr=(v,cls,fw,fh,sc)=>`<div class="fr app" data-v="${d.no} ${v} ${cls}"${cls=='small'?' inert':''} style="width:${fw}px;height:${fh}px"><div class=sc style="width:${w}px;height:${h}px;transform:scale(${sc})"></div>${cls=='big'?CUR:''}</div>`;
-    return `<section class=dec><div class=hd><span class=no>${d.no}</span><span class=nm>${d.name}</span>${fm}${tl}</div>
-      <div class=row style="height:${H+28}px;grid-template-columns:repeat(${n},${w*s}px)">${d.sel.map(v=>`<div class=v><div class=vh>${lab(v)}</div>${fr(v,'big',w*s,h*s,s)}</div>`).join('')}</div>
-      <div class=row style="grid-template-columns:repeat(${d.V.length},${pw}px)">${d.V.map(v=>`<div class="v pv${d.sel.includes(v)?' on':''}" data-s="${d.no} ${v}"><div class=vh>${lab(v)}</div>${fr(v,'small',pw,120,1)}</div>`).join('')}</div></section>`}).join('');
-  D.forEach(d=>fill(d,0))}
-// Frames get their version's state; morphing parts keep their names; small frames cut to the rows that matter.
-function fill(d,anim){const w=F[d.fm][1];
-  for(const f of $$(`[data-v^="${d.no} "]`)){const [,v,cls]=f.dataset.v.split(' ');$('.sc',f).innerHTML=d.view(d.L[v],v,w);$$('[data-t],.pop,.chg',f).forEach((e,i)=>e.style.viewTransitionName=`${cls}${d.no}${v}${e.dataset.t||i}`)}
-  let R=null;const add=e=>{e=e.closest('.pop,.r,.tb')||e;let x=0,y=0;for(let n=e;n&&!n.classList.contains('sc');n=n.offsetParent){x+=n.offsetLeft;y+=n.offsetTop}
-    R=R?[Math.min(R[0],x),Math.min(R[1],y),Math.max(R[2],x+e.offsetWidth),Math.max(R[3],y+e.offsetHeight)]:[x,y,x+e.offsetWidth,y+e.offsetHeight]};
-  for(const f of $$(`[data-v$=" small"][data-v^="${d.no} "]`)){const v=f.dataset.v.split(' ')[1];$$('.chg,.pop',f).forEach(add);const t=next(d,v);t&&$$(`[data-t="${t}"]`,f).forEach(add)}
-  if(!R)$$(`[data-v$=" small"][data-v^="${d.no} "] .tb`).forEach(add);
-  for(const f of $$(`[data-v$=" small"][data-v^="${d.no} "]`)){const sc=$('.sc',f),[bw,bh,h]=[f.clientWidth,f.clientHeight,F[d.fm][2]];let s=Math.min(bw/w,bh/h),x=0,y=0;
-    if(R){s=Math.min(1,bw/(R[2]-R[0]+20),bh/(R[3]-R[1]+20));x=Math.min(0,Math.max(bw-w*s,bw/2-(R[0]+R[2])/2*s));y=Math.min(0,Math.max(bh-h*s,bh/2-(R[1]+R[3])/2*s))}
-    sc.style.transition=anim?'':'none';sc.style.transform=`translate(${x}px,${y}px) scale(${s})`}
-  $$(`[data-c^="${d.no} "]`).forEach((e,i)=>e.className=i<d.c?'past':i==d.c?'now':'')}
-// The cursor glides to a big frame's next tap.
-function aim(d,v,still){const f=$(`[data-v="${d.no} ${v} big"]`);if(!f)return;const c=$('.cur',f),t=next(d,v)&&$(`[data-t="${next(d,v)}"]`,f);if(!t){c.style.display='none';return}
-  const r=t.getBoundingClientRect(),q=f.getBoundingClientRect();if(c.style.display!='block'){c.style.transition='none';c.style.translate=`${q.width/2}px ${q.height}px`;c.style.display='block';c.offsetWidth}
-  c.style.transition=still?'none':'';c.style.translate=`${r.left-q.left+Math.min(r.width/2,40)}px ${r.top-q.top+r.height*.6}px`;return [c,t]}
-let RUN=0;
-async function replay(d){const run=++RUN;d.c=0;d.V.forEach(v=>d.L[v]=d.S[v][0]);fill(d,1);await wait(300);
-  for(;d.c<d.beats-1;){const hit=d.sel.map(v=>aim(d,v)).filter(Boolean);await wait(650);if(run!=RUN)return;
-    hit.forEach(([c,t])=>{c.animate([{scale:.8},{scale:1}],220);t.classList.add('ring')});await wait(250);
-    d.c++;d.V.forEach(v=>d.L[v]=d.S[v][Math.min(d.c,d.S[v].length-1)]);await (document.startViewTransition?document.startViewTransition(()=>fill(d,1)).finished:fill(d,1));if(run!=RUN)return;await wait(400)}
-  d.sel.forEach(v=>aim(d,v))}
-document.body.onclick=e=>{const t=e.target.closest('[data-t],[data-f],[data-c],[data-r],[data-x],[data-s]');if(!t)return;const a=(t.dataset.f||t.dataset.c||t.dataset.r||t.dataset.x||t.dataset.s||'').split(' '),d=D.find(d=>d.no==+a[0]);
-  if(t.dataset.t){const [no,v]=t.closest('[data-v]').dataset.v.split(' '),dd=D.find(d=>d.no==+no);dd.L[v]={...dd.L[v],...JSON.parse(t.dataset.p)};return fill(dd,1)}
-  RUN++;if(t.dataset.f){d.fm=a[1];reset(d)}else if(t.dataset.x)reset(d);else if(t.dataset.r)return replay(d);
-  else if(t.dataset.s){const on=d.sel.includes(a[1]);if(on&&d.sel.length==1)return;d.sel=d.V.filter(v=>v==a[1]?!on:d.sel.includes(v))}
-  else if(t.dataset.c){d.c=+a[1];d.V.forEach(v=>d.L[v]=d.S[v][Math.min(d.c,d.S[v].length-1)]);fill(d,1);return d.sel.forEach(v=>aim(d,v,1))}
-  draw()};
-D.forEach(reset);draw();addEventListener('resize',draw);
+const PICK = new URLSearchParams(location.search).get('v')?.split(',');
+const SHOWN = DECISIONS.map((d, i) => { const no = d.no ?? FIRST + i; return { ...d, no, versions: Object.fromEntries(Object.entries(d.versions).filter(([k]) => !PICK || k == 'Today' || PICK.includes(no + k))) } })
+  .filter(d => !PICK || Object.keys(d.versions).some(k => k != 'Today'));
+const crop = (d, html) => `<div class=crop style="--w:${d.w}px"><div>${html}</div></div>`;
+// A small outline of the whole screen with the crop's place filled in.
+const locator = ({ screen: [w, h], at: [x, y, cw, ch] }) => { const s = 40 / Math.max(w, h);
+  return `<svg class=loc width=${w * s + 2} height=${h * s + 2}><rect x=1 y=1 width=${w * s} height=${h * s} rx=2 fill=none stroke=currentColor /><rect x=${1 + x * s} y=${1 + y * s} width=${Math.max(cw * s, 2)} height=${Math.max(ch * s, 2)} fill="var(--success)"/></svg>` };
+const does = (r, k) => r.does ? `↓ ${typeof r.does == 'string' ? r.does : r.does[k]}` : '';
+function card(d, no) {
+  const V = Object.entries(d.versions), rows = d.rows || [{}];
+  return `<section class=dec><div class=hd><span class=no>${no}</span><span class=nm>${d.name}</span><span class=who>${d.who}</span></div>` + rows.map((r, i) => {
+    const same = V.length > 1 && V.every(([, v]) => v.crops[i] == V[0][1].crops[i]), last = i == rows.length - 1, shared = typeof r.does == 'string' && r.does;
+    const head = r.sizes ? `<div class=rl>${locator(r)}${r.sizes}</div>` : shared ? `<div class=rl>${does(r)}</div>` : '';
+    const on = k => P[no]?.includes(k);
+    const cell = ([k, v]) => `<div class="v${on(k) ? ' on' : ''}" data-p="${no} ${k}" data-v="${k}" data-r="${i}" style="flex:1 0 ${d.w + 18}px">
+      <div class=vh><b>${k}</b><span>${i == 0 ? v.label : ''}${!shared && r.does ? ` <i>${does(r, k)}</i>` : ''}</span>${d.pick == k && i == 0 ? '<span class=tag>I\'d pick</span>' : ''}</div>
+      ${crop(d, v.crops[i])}${last ? `<div class=note>${v.note}</div>` : ''}</div>`;
+    return head + (same ? `<div class=vs><div class="v all"><div class=vh><i>Same in every version</i></div>${crop(d, V[0][1].crops[i])}</div></div>`
+      : `<div class=vs>${V.map(cell).join('')}</div>`)
+  }).join('') + '</section>';
+}
+// Several picks ask for a new version between them.
+const $ans = () => Object.keys(P).map(n => `${n}. ${P[n].length > 1 ? `between ${P[n].slice(0, -1).join(', ')} and ${P[n].at(-1)}` : P[n][0]}`).join('\n');
+function draw() {
+  out.innerHTML = `<div class=tip${PICK ? ' hidden' : ''}>Hold a crop to see Today in its place. Click a version to pick it, or several to ask for one between them.<br><span class=k style="color:var(--success);margin-left:0"></span>added<span class=k style="color:var(--warning)"></span>changed<span class=k style="color:var(--destructive)"></span>removed<span class=k style="color:var(--primary)"></span>tapped</div>` + SHOWN.map(d => card(d, d.no)).join('')
+    + `<div class=ans${PICK ? ' hidden' : ''}>Your answer <code></code><span class=cp data-c>Copy</span></div>`;
+}
+// Holding a version's crop swaps in Today's crop for the same row; a short press picks or unpicks the version.
+let held = null, timer;
+const release = () => { clearTimeout(timer); if (held) { held.c.classList.remove('held'); held.c.firstChild.innerHTML = held.html } };
+document.body.onpointerdown = e => { held = null; const v = e.target.closest('[data-v]:not([data-v=Today])'), no = v?.dataset.p.split(' ')[0], d = SHOWN.find(d => d.no == no);
+  if (!d?.versions.Today) return; const c = v.querySelector('.crop');
+  timer = setTimeout(() => { held = { c, html: c.firstChild.innerHTML }; c.firstChild.innerHTML = d.versions.Today.crops[v.dataset.r]; c.classList.add('held') }, 180) };
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) document.body.addEventListener(ev, () => { release(); if (ev == 'pointercancel') held = null });
+document.body.oncontextmenu = e => e.target.closest('[data-v]') && e.preventDefault();
+document.body.onclick = e => { if (held) return held = null;
+  const v = e.target.closest('[data-p]'); if (v) { const [n, k] = v.dataset.p.split(' '), p = P[n] || [];
+    P[n] = p.includes(k) ? p.filter(x => x != k) : [...p, k].sort((a, b) => (a == 'Today' ? -1 : b == 'Today' ? 1 : a < b ? -1 : 1)); if (!P[n].length) delete P[n]; return mark() }
+  const c = e.target.closest('[data-c]'); if (c && $ans()) copy(c) };
+// The thread's frame may refuse the Clipboard API, so fall back to a selected textarea, then to selecting the answer.
+async function copy(c) { try { await navigator.clipboard.writeText($ans()) } catch { const t = document.createElement('textarea'); t.value = $ans(); document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove();
+  if (!ok) { getSelection().selectAllChildren(document.querySelector('.ans code')); c.textContent = 'Selected'; return } } c.textContent = 'Copied' }
+// A row that doesn't fit fades at its right edge until scrolled to the end; a card's rows scroll together.
+function edges() { for (const r of document.querySelectorAll('.vs')) r.classList.toggle('more', r.scrollLeft + r.clientWidth < r.scrollWidth - 2) }
+document.addEventListener('scroll', e => { const r = e.target; if (!r.classList?.contains('vs')) return;
+  for (const o of r.closest('.dec').querySelectorAll('.vs')) if (o != r && Math.abs(o.scrollLeft - r.scrollLeft) > 1) o.scrollLeft = r.scrollLeft; edges() }, true);
+new MutationObserver(edges).observe(out, { childList: true }); addEventListener('resize', edges);
+// Picking only flips classes and the answer, so nothing redraws or scrolls.
+function mark() { for (const c of document.querySelectorAll('[data-p]')) { const [n, k] = c.dataset.p.split(' '); c.classList.toggle('on', !!P[n]?.includes(k)) }
+  document.querySelector('.ans code').textContent = $ans() || 'pick versions above'; document.querySelector('.cp').textContent = 'Copy' }
+draw(); mark();
 </script></body></html>
