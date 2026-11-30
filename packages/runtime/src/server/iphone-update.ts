@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Option, Path, Result, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, FileSystem, HashMap, Option, Path, Result, Schema, String, Struct, pipe} from 'effect'
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
@@ -7,6 +7,16 @@ import {IPHONE_UPDATE_PATH} from '#config/iphone.ts'
 import type {Auth} from '#server/auth.ts'
 import {packageRoot} from '#server/package.ts'
 import {failureOptions} from '#shared/auth.ts'
+
+function indexAssets(launchAsset: IPhoneExport['launchAsset'], assets: IPhoneExport['assets']) {
+	return Array.reduce(assets, HashMap.make([launchAsset.hash, launchAsset]), (index, asset) =>
+		HashMap.modifyAt(
+			index,
+			asset.hash,
+			Option.orElseSome(() => asset)
+		)
+	)
+}
 
 export const registerIPhoneUpdates = Effect.fnUntraced(function* (
 	router: HttpRouter.HttpRouter,
@@ -19,6 +29,7 @@ export const registerIPhoneUpdates = Effect.fnUntraced(function* (
 	const manifestFile = path.join(directory, 'update.json')
 	if (!(yield* fs.exists(manifestFile))) return
 	const manifest = yield* Schema.decodeEffect(IPhoneExport)(yield* fs.readFileString(manifestFile))
+	const assets = indexAssets(manifest.launchAsset, manifest.assets)
 	const assetsPath = `${IPHONE_UPDATE_PATH}/assets`
 	const headers = {'cache-control': 'no-store', 'expo-protocol-version': '1', 'expo-sfv-version': '0'}
 
@@ -69,16 +80,14 @@ export const registerIPhoneUpdates = Effect.fnUntraced(function* (
 		})
 	)
 
-	const exported = Array.prepend(manifest.assets, manifest.launchAsset)
 	yield* router.add(
 		'GET',
 		`${assetsPath}/:hash`,
 		authorized(
 			Effect.fnUntraced(function* () {
-				const params = yield* HttpRouter.params
 				return yield* pipe(
-					exported,
-					Array.findFirst(entry => entry.hash === params['hash']),
+					Option.fromUndefinedOr((yield* HttpRouter.params)['hash']),
+					Option.flatMap(hash => HashMap.get(assets, hash)),
 					Option.match({
 						onNone: () => Effect.succeed(HttpServerResponse.empty({status: 404})),
 						onSome: asset =>

@@ -156,12 +156,14 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				sql`DELETE FROM ${sql(AiKey.table)} WHERE owner = ${key.owner} AND provider = ${key.provider} RETURNING provider`
 		})
 		// Only a changed status writes, and only on the key that answered, never its replacement.
-		const markKey = SqlSchema.void({
+		const markKey = SqlSchema.findOneOption({
 			Request: Schema.Struct(Struct.pick(AiKey.fields, ['lastStatus', 'owner', 'secret'])),
+			Result: Schema.Struct({provider: AiProvider}),
 			execute: request => sql`
 				UPDATE ${sql(AiKey.table)} SET lastStatus = ${request.lastStatus}
 				WHERE owner = ${request.owner} AND secret = ${request.secret}
 				AND lastStatus IS NOT ${request.lastStatus}
+				RETURNING provider
 			`
 		})
 		return {
@@ -285,8 +287,10 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 										owner: person.success.id,
 										secret: foundKey.secret
 									}),
-									Reactivity.mutation({aiKeys: [person.success.id]}),
-									withReactivity,
+									Effect.tap(row => {
+										if (Option.isNone(row)) return Effect.void
+										return reactivity.invalidate({aiKeys: [person.success.id]})
+									}),
 									asAuthError
 								),
 								{log: 'Warn', message: 'AI key status could not be saved'}
