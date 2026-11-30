@@ -4,6 +4,12 @@
 	height: 100%;
 }
 
+.opm-library {
+	height: 100%;
+	max-width: 1512px;
+	margin-inline: auto;
+}
+
 .opm-reading {
 	position: relative;
 	display: flex;
