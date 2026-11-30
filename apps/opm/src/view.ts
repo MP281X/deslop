@@ -3,9 +3,11 @@ import {Array, Boolean, Function} from 'effect'
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, ToolbarOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
+import {styles} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
 
+import {SERIES_NAMES} from '#chapters/contract.ts'
 import type {ChapterRow} from '#chapters/screen.ts'
 import {chapterGrid, chapterRows, toolbarOf} from '#chapters/view.ts'
 
@@ -50,6 +52,7 @@ function readerOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 function libraryOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 	return {
 		empty: ui.empty(host, {line: 'No chapters', mark: ui.mark}),
+		header: ui.view(host, {style: {paddingBottom: 8}}, [ui.text(host, styles.heading, SERIES_NAMES[screen.series])]),
 		list: Boolean.match(screen.chapters.empty, {
 			onFalse: () => (_active: unknown, wide: boolean) =>
 				ui.chapters(
