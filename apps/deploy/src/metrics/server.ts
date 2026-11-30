@@ -270,7 +270,10 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			const current = yield* counted(() => counters(files.stat, files.uptime, time))
 			const shares = yield* pipe(
 				apps,
-				Effect.timeout(Duration.seconds(1)),
+				Effect.timeoutOrElse({
+					duration: Duration.seconds(1),
+					orElse: () => Effect.fail(DeployError.make({message: 'Per-app metrics exceeded their sampling window.'}))
+				}),
 				Effect.flatMap(usage =>
 					Ref.modify(lastApps, last => {
 						const cgroups = {cgroups: usage, time, total: current.cpuTotal}
@@ -279,9 +282,6 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				),
 				Effect.tap(report('apps', Option.none())),
 				Effect.asSome,
-				Effect.catchTag('TimeoutError', cause =>
-					Effect.as(Effect.logWarning('Per-app metrics exceeded their sampling window', cause), Option.none())
-				),
 				Effect.catch(cause =>
 					pipe(
 						Effect.logWarning('Per-app metrics could not be read', cause),
