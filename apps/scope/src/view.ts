@@ -6,6 +6,7 @@ import {problemScreen, shellProblem} from '@deslop/components/shell'
 
 import type {ScopeScreen} from '#app'
 
+import {rangeLabel} from '#operations/screen.ts'
 import {listSections, picker, pickerSheet, scopeMark} from '#operations/view.ts'
 import type {Chart} from '#traces/screen.ts'
 import {detailView} from '#traces/view.ts'
@@ -23,8 +24,15 @@ export type ScopeUi<H, C, S> = Components<H, C, S> & {
 export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
 	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
-	if (Option.isSome(screen.failure)) return problemScreen(host, ui, {retry: screen.retry, text: 'Couldn’t load'})
-	const empty = ui.empty(host, {line: 'No operations', mark: scopeMark})
+	if (Option.isSome(screen.failure)) {
+		return problemScreen(host, ui, {retry: screen.retry, text: 'Couldn’t load operations'})
+	}
+	const range = rangeLabel(screen.range)
+	const line = Option.match(Option.fromUndefinedOr(screen.source), {
+		onNone: () => `No operations in the ${range}`,
+		onSome: source => `No operations for ${source} in the ${range}`
+	})
+	const empty = ui.empty(host, {line, mark: scopeMark})
 	return ui.listDetail(host, {
 		defaultId: screen.defaultId,
 		detail: detailView(host, screen, ui),
