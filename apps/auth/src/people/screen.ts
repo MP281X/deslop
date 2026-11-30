@@ -16,20 +16,28 @@ import type {Account} from './contract.ts'
 const PeopleRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Array(Person)})
 export type PeopleRead = typeof PeopleRead.Type
 
+type AdmissionSource = typeof AdmissionSource.Type
+const AdmissionSource = Schema.Literals(['row', 'detail'])
+export type AdmissionTarget = typeof AdmissionTarget.Type
+const AdmissionTarget = Schema.Struct({id: UserId, source: AdmissionSource})
 export type Admission = typeof Admission.Type
-const Admission = Schema.Struct({error: Schema.optionalKey(Schema.String), id: UserId, pending: Schema.Boolean})
+const Admission = Schema.Struct({
+	...AdmissionTarget.fields,
+	error: Schema.optionalKey(Schema.String),
+	pending: Schema.Boolean
+})
 
 // The people an admin sees, the filter on them, the answer to a request for access and the person they are asked to confirm denying, with the messages that fill them.
 export const peopleFields = {
 	admission: Schema.optional(Admission),
-	denying: Schema.optional(UserId),
+	denying: Schema.optional(AdmissionTarget),
 	people: PeopleRead,
 	waitingOnly: Schema.Boolean
 }
 export const peopleMessages = {
 	Admission: {error: Schema.optionalKey(Schema.String), id: UserId, viewer: UserId},
 	CancelDeny: {},
-	Choose: {id: Schema.String},
+	Choose: {id: Schema.String, source: AdmissionSource},
 	ConfirmDeny: {},
 	People: {result: PeopleRead, viewer: UserId},
 	Select: {id: UserId}
@@ -61,6 +69,11 @@ export type Entry = {kind: 'row'; row: AuthRow} | {kind: 'skeleton'; id: string}
 
 export function notice(text: string, retry?: RetryTarget) {
 	return {kind: 'notice', text, ...(retry !== undefined && {retry})} satisfies Notice
+}
+
+function admissionNotice(id: UserId, source: AdmissionSource, admission?: Admission) {
+	if (admission?.source !== source || admission.id !== id || admission.error === undefined) return undefined
+	return notice(admission.error)
 }
 
 export function row(item: AuthRow) {
@@ -148,10 +161,10 @@ export function admissionOf(id: string) {
 }
 
 // The sheet that asks before a waiting person is denied, for as long as they are still waiting.
-export function denialOf(people: PeopleRead, id?: UserId) {
+export function denialOf(people: PeopleRead, target?: AdmissionTarget) {
 	return pipe(
 		readValue(people),
-		Option.flatMap(rows => Array.findFirst(rows, person => person.id === id && person.role === 'Waiting')),
+		Option.flatMap(rows => Array.findFirst(rows, person => person.id === target?.id && person.role === 'Waiting')),
 		Option.map(person => ({label: `Deny @${person.name}?`})),
 		Option.getOrUndefined
 	)
@@ -163,7 +176,7 @@ export function peopleGroups(
 	waitingOnly: boolean,
 	viewer: Account,
 	now: DateTime.Utc,
-	pending: boolean
+	admission?: Admission
 ): readonly Group[] {
 	const notices = problem(people, 'people')
 	return Option.match(readValue(people), {
@@ -190,18 +203,21 @@ export function peopleGroups(
 				return pipe(
 					shown,
 					Array.filter(person => (person.role === 'Waiting') === waiting),
-					Array.map(person => {
+					Array.flatMap(person => {
 						const made = personRow(
 							Boolean.match(person.id === viewer.id, {onFalse: () => person, onTrue: () => viewer}),
 							person,
 							now
 						)
-						if (!waiting) return row(made)
-						return row({
+						if (!waiting) return [row(made)]
+						const entry = row({
 							...made,
-							answers: admissionItems(person, pending),
+							answers: admissionItems(person, admission?.pending === true),
 							mark: Mark.cases.Glyph.make({symbol: 'clock'})
 						})
+						const failure = admissionNotice(person.id, 'row', admission)
+						if (failure === undefined) return [entry]
+						return [entry, failure]
 					})
 				)
 			}
@@ -250,17 +266,13 @@ export function personDetail(
 		return {actions: [], detail: {groups: [], notes: [notice('Person not found'), ...tail.signOut]}}
 	}
 	const waiting = person.role === 'Waiting'
-	const answer = pipe(
-		Option.fromUndefinedOr(admission),
-		Option.filter(found => found.id === person.id),
-		Option.getOrUndefined
-	)
 	const actions = Boolean.match(waiting, {
 		onFalse: () => [],
 		onTrue: () => admissionItems(person, admission?.pending === true)
 	})
 	function notes() {
-		if (answer?.error !== undefined) return [notice(answer.error)]
+		const failure = admissionNotice(id, 'detail', admission)
+		if (failure !== undefined) return [failure]
 		if (!waiting) return [notice('Only your browser sessions are visible')]
 		return []
 	}
