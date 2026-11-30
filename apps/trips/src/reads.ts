@@ -207,6 +207,11 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 		owner: ownerAtom,
 		pushAtom,
 		refresh,
+		remove: (registry: AtomRegistry.AtomRegistry, id: FlightId) =>
+			write(
+				registry,
+				Effect.flatMap(Client, call => call('flights.remove', {id}))
+			),
 		save: (registry: AtomRegistry.AtomRegistry, ticket: TicketSource) =>
 			write(
 				registry,
@@ -249,6 +254,7 @@ export const pasted = Stream.unwrap(Effect.map(Handset, device => device.paste))
 
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
+	Delete: {id: FlightId},
 	File: {file: Schema.Unknown},
 	Session: {logout: Schema.Boolean},
 	Text: {text: Schema.String},
@@ -284,14 +290,14 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 			const refresh = yield* Refresh
 			const signOut = yield* SignOut
 			const exclusive = yield* Semaphore.make(1)
-			function write<E>(run: Effect.Effect<void, E>, refreshTravel = false) {
+			function write<E>(run: Effect.Effect<void, E>, options: {refreshTravel?: boolean; signIn?: string} = {}) {
 				return Effect.matchCause(
 					Effect.gen(function* () {
 						if (registry.get(reads.owner) === undefined) {
-							return yield* FlightsError.make({message: 'Sign in to save a booking.'})
+							return yield* FlightsError.make({message: options.signIn ?? 'Sign in to save a booking.'})
 						}
 						yield* run
-						if (refreshTravel) registry.refresh(reads.travelAtom)
+						if (options.refreshTravel === true) registry.refresh(reads.travelAtom)
 					}),
 					{
 						onFailure: cause => ({error: failed(cause), saved: false}),
@@ -317,6 +323,7 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 			return request =>
 				pipe(
 					Action.match(request.action, {
+						Delete: input => write(reads.remove(registry, input.id), {signIn: 'Sign in to delete a flight.'}),
 						File: input => save(device.ticket(input.file)),
 						Session: input => settled(Boolean.match(input.logout, {onFalse: () => signedIn, onTrue: () => signedOut})),
 						Text: input =>
@@ -327,7 +334,7 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 									onSuccess: Option.some
 								})
 							),
-						TripTime: input => write(reads.setTravel(registry, input.row), true)
+						TripTime: input => write(reads.setTravel(registry, input.row), {refreshTravel: true})
 					}),
 					exclusive.withPermitsIfAvailable(1),
 					Effect.map(Option.getOrElse(() => ({error: undefined, saved: false})))
