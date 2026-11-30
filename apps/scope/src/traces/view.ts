@@ -6,7 +6,7 @@ import type {ScopeScreen} from '#app'
 import type {ScopeUi} from '#view'
 
 import {scopeMark} from '#operations/view.ts'
-import type {SpanDetail} from '#traces/screen.ts'
+import type {LogRow, SpanDetail} from '#traces/screen.ts'
 
 const ROW = {
 	alignItems: 'flex-start',
@@ -61,31 +61,29 @@ function failure<H, C, S>(host: H, ui: ScopeUi<H, C, S>, error: {message: string
 	)
 }
 
-function logs<H, C, S>(host: H, ui: ScopeUi<H, C, S>, entries: SpanDetail['logs']) {
-	return ui.section(
+function logs<H, C, S>(host: H, ui: ScopeUi<H, C, S>, title: string, entries: readonly LogRow[]) {
+	if (!Array.isReadonlyArrayNonEmpty(entries)) return []
+	const content = ui.view(
 		host,
-		'Logs',
-		ui.view(
-			host,
-			{key: 'logs'},
-			Array.map(entries, log =>
-				ui.view(host, {key: log.id, style: ROW}, [
-					ui.text(host, {...ui.code, ...styles.line}, log.time),
-					ui.view(host, {style: {flex: 1, minWidth: 0}}, [
-						ui.text(
-							host,
-							{
-								...ui.code,
-								...styles.line,
-								color: Boolean.match(log.failed, {onFalse: () => ink, onTrue: () => status.error})
-							},
-							log.text
-						)
-					])
+		{key: title},
+		Array.map(entries, log =>
+			ui.view(host, {key: log.id, style: ROW}, [
+				ui.text(host, {...ui.code, ...styles.line}, log.time),
+				ui.view(host, {style: {flex: 1, minWidth: 0}}, [
+					ui.text(
+						host,
+						{
+							...ui.code,
+							...styles.line,
+							color: Boolean.match(log.failed, {onFalse: () => ink, onTrue: () => status.error})
+						},
+						log.text
+					)
 				])
-			)
+			])
 		)
 	)
+	return [ui.section(host, title, content)]
 }
 
 function span<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>, detail: SpanDetail) {
@@ -120,10 +118,7 @@ function span<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>, detai
 				)
 			]
 		}),
-		...Boolean.match(Array.isReadonlyArrayNonEmpty(detail.logs), {
-			onFalse: Array.empty,
-			onTrue: () => [logs(host, ui, detail.logs)]
-		})
+		...logs(host, ui, 'Logs', detail.logs)
 	]
 }
 
@@ -162,6 +157,7 @@ export function detailView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H,
 			),
 			() => ui.notice(host, 'No spans')
 		),
-		...Option.match(screen.detail.span, {onNone: Array.empty, onSome: found => span(host, screen, ui, found)})
+		...Option.match(screen.detail.span, {onNone: Array.empty, onSome: found => span(host, screen, ui, found)}),
+		...logs(host, ui, 'Trace logs', screen.detail.logs)
 	]
 }

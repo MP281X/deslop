@@ -26,7 +26,7 @@ import {hitAreasOf, lanesOf} from './shared.ts'
 
 import {problemDot} from '#operations/screen.ts'
 import {appName} from '#telemetry/contract.ts'
-import type {OperationTrace, SpanId, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
+import type {Log, OperationTrace, SpanId, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 
 // The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
 const HTTP_ATTRIBUTES = [
@@ -148,6 +148,12 @@ function errorOf(message: string, denied: boolean) {
 	)
 }
 
+function logRow(log: Log) {
+	return {failed: log.severity >= 17, id: `${log.id}`, text: log.message, time: clockOf(log.time, 'millisecond')}
+}
+
+export type LogRow = ReturnType<typeof logRow>
+
 function spanDetail(span: TraceSpan) {
 	const failure = pipe(
 		span.error,
@@ -167,12 +173,7 @@ function spanDetail(span: TraceSpan) {
 		failed: span.status === 'failed',
 		failure,
 		fields,
-		logs: Array.map(span.logs, log => ({
-			failed: log.severity >= 17,
-			id: `${log.id}`,
-			text: log.message,
-			time: clockOf(log.time, 'millisecond')
-		})),
+		logs: Array.map(span.logs, logRow),
 		row: {id: 'span', line, title: span.name, trailing: durationOf(span.durationMs)} satisfies RowData
 	}
 }
@@ -363,6 +364,7 @@ export function detailOf(options: {
 			options.chartWidth
 		),
 		line: pipe([label, age, durationOf(trace.durationMs)], Array.filter(String.isNonEmpty), Array.join(' · ')),
+		logs: Array.map(trace.logs, logRow),
 		span: Option.map(focus, spanDetail),
 		started: Option.map(started, start => clockOf(start, 'second')),
 		state: 'ready' as const,
