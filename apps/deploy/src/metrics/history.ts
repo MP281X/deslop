@@ -1,4 +1,20 @@
-import {Array, DateTime, Duration, Effect, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Number,
+	Option,
+	RcMap,
+	Record,
+	Schedule,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {SqlSchema} from 'effect/sql'
 import type {SqlClient} from 'effect/sql'
@@ -12,10 +28,35 @@ import {
 	ProcessSample,
 	Sample
 } from './contract.ts'
-import type {AppSample, CgroupPath, Counters, Disk, Point} from './contract.ts'
+import type {AppHour, AppSample, CgroupPath, Counters, Disk, Point} from './contract.ts'
 
-import type {AppId} from '#inventory/contract.ts'
+import type {AppId, AppRequest} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
+
+// Each app's viewers share its latest reading until the last one leaves.
+export const makeAppHistories = Effect.fnUntraced(function* (
+	processHistory: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<AppHour['processes'], DeployError>,
+	restarts: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<AppHour['restarts'], DeployError>
+) {
+	const histories = yield* RcMap.make({
+		lookup: (id: AppId) =>
+			Stream.share(
+				Stream.fromEffectSchedule(
+					Effect.gen(function* () {
+						const time = yield* DateTime.now
+						const hour = yield* Effect.all(
+							{processes: processHistory({id}, time), restarts: restarts({id}, time)},
+							{concurrency: 'unbounded'}
+						)
+						return {...hour, time}
+					}),
+					Schedule.spaced(Duration.seconds(5))
+				),
+				{capacity: 1, replay: 1, strategy: 'sliding'}
+			)
+	})
+	return (input: AppRequest) => Stream.unwrap(RcMap.get(histories, input.id))
+})
 
 // Each range's series spacing, so its 60 slots hold a few points each. A series keeps its range.
 export const SERIES = {
