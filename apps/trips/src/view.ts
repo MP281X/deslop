@@ -5,6 +5,7 @@ import type {Absent, ListOptions, PaneLeaf, RowOptions, Selection, SheetOptions}
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hairline, ink, status, styles} from '@deslop/components/styles'
 
+import {Dialog} from '#app'
 import type {TripsScreen} from '#app'
 
 import {heroStatus} from '#itinerary/screen.ts'
@@ -282,6 +283,46 @@ export function bookingAction(pending: boolean) {
 	return Boolean.match(pending, {onFalse: Function.constant('Add booking'), onTrue: Function.constant('Adding…')})
 }
 
+function sheet<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen) {
+	if (screen.dialog === undefined) return ui.booking(host, screen)
+	const common = {dismiss: screen.dismiss, height: ui.regularSheetHeight, open: true}
+	return Dialog.match(screen.dialog, {
+		Delete: dialog => {
+			const label = `Delete ${dialog.name}?`
+			return {
+				...common,
+				actions: [
+					ui.button(host, {disabled: dialog.pending, label: 'Cancel', press: screen.dismiss}),
+					ui.button(host, {
+						destructive: true,
+						disabled: dialog.pending,
+						label: Boolean.match(dialog.pending, {
+							onFalse: Function.constant('Delete'),
+							onTrue: Function.constant('Deleting…')
+						}),
+						press: screen.confirm
+					})
+				],
+				body: ui.text(host, styles.heading, label),
+				label,
+				pending: dialog.pending
+			} satisfies SheetOptions<C>
+		},
+		Failure: dialog => {
+			const label = 'Couldn’t complete the action'
+			return {
+				...common,
+				body: ui.view(host, {style: {...COLUMN, gap: 8}}, [
+					ui.text(host, styles.heading, label),
+					ui.paragraph(host, dialog.text, true)
+				]),
+				label,
+				toolbar: {actions: [{id: 'close', label: 'Close', symbol: 'xmark'}], choose: screen.toolbar.choose}
+			} satisfies SheetOptions<C>
+		}
+	})
+}
+
 export function Workspace<H, C, S>(host: H, screen: TripsScreen, ui: TripsUi<H, C, S>) {
 	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
@@ -320,7 +361,7 @@ export function Workspace<H, C, S>(host: H, screen: TripsScreen, ui: TripsUi<H, 
 			mark: MARK,
 			name: 'Trips',
 			selection: screen.selection,
-			sheet: ui.booking(host, screen),
+			sheet: sheet(host, ui, screen),
 			stale: Boolean.match(screen.stale, {
 				onFalse: Function.constUndefined,
 				onTrue: () => ({retry: screen.reload, text: 'Couldn’t refresh flights'})
