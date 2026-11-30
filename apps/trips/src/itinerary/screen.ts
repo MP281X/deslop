@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Function, Option, pipe} from 'effect'
+import {Array, Boolean, DateTime, Duration, Function, HashSet, Option, pipe} from 'effect'
 
 import type {Absent, RowData, SymbolName} from '@deslop/components/model'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
@@ -28,6 +28,7 @@ import {
 	delayOf,
 	departureOf,
 	journeyOf,
+	journeysOf,
 	labelled,
 	line,
 	routeOf,
@@ -179,10 +180,10 @@ export function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc, tr
 export type Itinerary = ReturnType<typeof itinerary>
 
 // Whether a flight ends its day of flying, which is where it arrives.
-function glyphOf(flights: FlightList, flight: Flight) {
+function glyphOf(journeyEnds: HashSet.HashSet<FlightId>, id: FlightId) {
 	return pipe(
-		journeyOf(flights, flight),
-		Option.exists(journey => Array.lastNonEmpty(journey).id === flight.id),
+		journeyEnds,
+		HashSet.has(id),
 		Boolean.match({
 			onFalse: Function.constant('airplane.departure' as const),
 			onTrue: Function.constant('airplane.arrival' as const)
@@ -195,6 +196,7 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 	const past = pastOf(flights, now)
 	const first = Option.getOrUndefined(Option.flatMap(Array.head(trips), trip => Array.head(trip.rows)))
 	const next = Option.getOrUndefined(nextHero(flights, now, travel))
+	const journeyEnds = HashSet.fromIterable(Array.map(journeysOf(flights), journey => Array.lastNonEmpty(journey).id))
 	return {
 		airport: Option.getOrUndefined(
 			pipe(
@@ -212,7 +214,7 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 			rows: Array.flatMap(trip.rows, found => [
 				...Option.toArray(Option.map(found.feeder, from => changeRow(from, found.flight))),
 				bookedRow(found.flight, now, {
-					glyph: glyphOf(flights, found.flight),
+					glyph: glyphOf(journeyEnds, found.flight.id),
 					soon: first?.flight.id === found.flight.id
 				})
 			])
