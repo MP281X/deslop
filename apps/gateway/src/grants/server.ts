@@ -129,6 +129,31 @@ export class Grants extends Context.Service<
 		) => Effect.Effect<string, AuthError>
 	}
 >()('@deslop/gateway/grants/server/Grants') {
+	// Publishing a newer sign-in cannot slip between the callback's final check and credential commit.
+	static readonly makeSignIns = Effect.gen(function* () {
+		const newest = yield* Ref.make(HashMap.empty<ServerId, ConnectionOAuthState>())
+		const locks = yield* RcMap.make({lookup: (_id: ServerId) => Semaphore.make(1)})
+		function withGuard<A, E, R>(id: ServerId, action: Effect.Effect<A, E, R>) {
+			return Effect.scoped(Effect.flatMap(RcMap.get(locks, id), lock => Semaphore.withPermit(lock, action)))
+		}
+		function isNewest(id: ServerId, state: ConnectionOAuthState) {
+			return Effect.map(Ref.get(newest), states => pipe(states, HashMap.get(id), Option.contains(state)))
+		}
+		return {
+			commit: (id: ServerId, state: ConnectionOAuthState, authorize: Effect.Effect<void, AuthError>) =>
+				withGuard(
+					id,
+					Effect.gen(function* () {
+						if (!(yield* isNewest(id, state))) return false
+						yield* authorize
+						return true
+					})
+				),
+			isNewest,
+			publish: (id: ServerId, state: ConnectionOAuthState) => withGuard(id, Ref.update(newest, HashMap.set(id, state)))
+		}
+	})
+
 	static readonly make = Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const withReactivity = Effect.provideService(Reactivity.Reactivity, yield* Reactivity.Reactivity)
@@ -159,14 +184,14 @@ export class Grants extends Context.Service<
 		const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
 		const fetch = yield* FetchHttpClient.Fetch
 		const random = yield* SecureRandom.SecureRandom
+		const expired = AuthError.make({message: 'The connection expired; connect it again'})
 		const pending = yield* Cache.make<ConnectionOAuthState, Pending, AuthError>({
 			capacity: 64,
-			lookup: () => Effect.fail(AuthError.make({message: 'The connection expired; connect it again'})),
+			lookup: () => Effect.fail(expired),
 			timeToLive: Duration.minutes(10)
 		})
 		const callbacks = yield* Semaphore.make(1)
-		// Each server's newest sign-in: an older one finishing later would overwrite the authorization the admin chose last.
-		const newest = yield* Ref.make(HashMap.empty<ServerId, ConnectionOAuthState>())
+		const signIns = yield* Grants.makeSignIns
 		const nonce = Effect.map(random.randomBytes(32), Base64Url.encode)
 
 		const exchange = Effect.fnUntraced(function* (
@@ -206,7 +231,7 @@ export class Grants extends Context.Service<
 				}),
 				Effect.timeout(Duration.seconds(20))
 			)
-			yield* connections.authorize(connection.generation, {
+			return {
 				accessToken: token.access_token,
 				clientId: issued.clientId,
 				expiresAt: DateTime.addDuration(
@@ -217,8 +242,7 @@ export class Grants extends Context.Service<
 				refreshToken: Option.orElse(token.refresh_token, () => Option.map(spent, Redacted.make)),
 				serverId: connection.id,
 				tokenEndpoint: issued.tokenEndpoint
-			})
-			return Redacted.value(token.access_token)
+			}
 		})
 
 		// A connection step that fails or outlasts its limit leaves its reason on the connection.
@@ -274,7 +298,7 @@ export class Grants extends Context.Service<
 										})
 									})
 									const stateId = ConnectionOAuthState.make(yield* nonce)
-									yield* Ref.update(newest, HashMap.set(id, stateId))
+									yield* signIns.publish(id, stateId)
 									const authorization = yield* startFlow(metadata, {
 										clientId: clientIdOf(registered),
 										redirectUrl: Match.valueTags(registered, {
@@ -308,12 +332,7 @@ export class Grants extends Context.Service<
 					const flow = yield* pipe(
 						Cache.getOption(pending, params.state),
 						Effect.tap(() => Cache.invalidate(pending, params.state)),
-						Effect.flatMap(
-							Option.match({
-								onNone: () => AuthError.make({message: 'The connection expired; connect it again'}),
-								onSome: Effect.succeed
-							})
-						),
+						Effect.flatMap(Option.match({onNone: () => expired, onSome: Effect.succeed})),
 						Effect.uninterruptible,
 						Semaphore.withPermit(callbacks)
 					)
@@ -322,11 +341,11 @@ export class Grants extends Context.Service<
 						flow.userId !== user.id ||
 						flow.generation !== connection.generation ||
 						connection.mode !== 'oauth' ||
-						!pipe(yield* Ref.get(newest), HashMap.get(flow.id), Option.contains(params.state))
+						!(yield* signIns.isNewest(flow.id, params.state))
 					) {
-						return yield* AuthError.make({message: 'The connection expired; connect it again'})
+						return yield* expired
 					}
-					yield* pipe(
+					const authorized = yield* pipe(
 						Effect.gen(function* () {
 							const code = yield* pipe(
 								params.code,
@@ -359,26 +378,34 @@ export class Grants extends Context.Service<
 									})
 							})
 							// Under the server's token lock, so a refresh already in flight cannot land after these new tokens.
-							yield* Semaphore.withPermit(
+							return yield* Semaphore.withPermit(
 								yield* RcMap.get(locks, connection.id),
-								exchange(
-									connection,
-									{clientId: clientIdOf(flow.client), tokenEndpoint: flow.metadata.token_endpoint},
-									{
-										code,
-										code_verifier: flow.verifier,
-										grant_type: 'authorization_code',
-										redirect_uri: Match.valueTags(flow.client, {
-											Document: () => callback,
-											Registered: () => `${callback}/${connection.id}`
-										})
-									}
-								)
+								Effect.gen(function* () {
+									const grant = yield* exchange(
+										connection,
+										{clientId: clientIdOf(flow.client), tokenEndpoint: flow.metadata.token_endpoint},
+										{
+											code,
+											code_verifier: flow.verifier,
+											grant_type: 'authorization_code',
+											redirect_uri: Match.valueTags(flow.client, {
+												Document: () => callback,
+												Registered: () => `${callback}/${connection.id}`
+											})
+										}
+									)
+									return yield* signIns.commit(
+										connection.id,
+										params.state,
+										connections.authorize(connection.generation, grant)
+									)
+								})
 							)
 						}),
 						Effect.scoped,
 						settle(connection, Duration.seconds(30))
 					)
+					if (!authorized) return yield* expired
 				},
 				Effect.mapError(connectionFailure('Cannot finish the connection'))
 			),
@@ -414,11 +441,14 @@ export class Grants extends Context.Service<
 												Effect.fail(
 													AuthError.make({message: `Reconnect ${connection.name}; its authorization expired`})
 												),
-											onSome: refresh =>
-												exchange(connection, grant, {
+											onSome: Effect.fnUntraced(function* (refresh) {
+												const renewed = yield* exchange(connection, grant, {
 													grant_type: 'refresh_token',
 													refresh_token: Redacted.value(refresh)
 												})
+												yield* connections.authorize(generation, renewed)
+												return Redacted.value(renewed.accessToken)
+											})
 										})
 									}
 								})
