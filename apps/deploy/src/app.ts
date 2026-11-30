@@ -145,7 +145,8 @@ function screenOf(model: Model, now: DateTime.Utc) {
 	const machine = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(snapshot), value => machineDetail(value, history))
 	)
-	const missing = explicitId !== undefined && row === undefined && AsyncResult.isSuccess(model.inventory)
+	const missing =
+		explicitId !== undefined && explicitId !== MACHINE && row === undefined && AsyncResult.isSuccess(model.inventory)
 	const loading = AsyncResult.isInitial(model.inventory)
 	const historyLoading = AsyncResult.isInitial(model.metrics)
 	const appLoading = Option.isSome(model.effectiveApp) && AsyncResult.isInitial(model.appHistory)
