@@ -25,7 +25,7 @@ function attribute<H, C, S>(
 	field: SpanDetail['fields'][number],
 	index: number
 ) {
-	const value = {...ui.code, ...styles.line, color: muted}
+	const value = {...ui.code, ...styles.line, color: muted, textAlign: 'right'} as const
 	return ui.view(host, {key: field.id}, [
 		...Boolean.match(index === 0, {
 			onFalse: () => [
