@@ -85,6 +85,7 @@ function personOf(admins: readonly GitHubId[], row: Member) {
 		admin: isAdmin(admins, row.id),
 		...Struct.pick(row, ['id', 'name']),
 		fullName: Option.filter(row.fullName, String.isNonEmpty),
+		requestedAt: row.requestedAt,
 		role: listedRoleOf(admins, row),
 		since: row.since
 	})
@@ -105,6 +106,7 @@ function listPeople(rows: readonly Member[], admins: readonly GitHubId[]) {
 						fullName: Option.none(),
 						id: UserId.make(`github:${id}`),
 						name: `GitHub ${id}`,
+						requestedAt: Option.none(),
 						role: 'Admin',
 						since: Option.none()
 					})
@@ -173,7 +175,7 @@ export class People extends Context.Service<
 				const upsert = SqlSchema.void({
 					Request: Member.insert,
 					execute: row =>
-						sql`INSERT INTO ${table} ${sql.insert(row)} ON CONFLICT (id) DO UPDATE SET name = excluded.name, fullName = excluded.fullName, status = excluded.status, tailnet = excluded.tailnet`
+						sql`INSERT INTO ${table} ${sql.insert(row)} ON CONFLICT (id) DO UPDATE SET name = excluded.name, fullName = excluded.fullName, requestedAt = excluded.requestedAt, status = excluded.status, tailnet = excluded.tailnet`
 				})
 				const boundRow = SqlSchema.findOneOption({
 					Request: TailnetUserId,
@@ -195,11 +197,11 @@ export class People extends Context.Service<
 								return yield* AuthError.make({message: 'This account is not asking for access'})
 							}
 							if (params.allow) {
-								yield* sql`UPDATE ${table} SET status = 'Allowed', since = ${DateTime.toEpochMillis(yield* DateTime.now)} WHERE id = ${params.id}`
+								yield* sql`UPDATE ${table} SET status = 'Allowed', requestedAt = NULL, since = ${DateTime.toEpochMillis(yield* DateTime.now)} WHERE id = ${params.id}`
 							} else if (row.tailnet) {
 								// Declining takes back only what the browser asked for: the tailnet still lets them in.
 								yield* sessions.forgetPerson(params.id)
-								yield* sql`UPDATE ${table} SET status = NULL WHERE id = ${params.id}`
+								yield* sql`UPDATE ${table} SET status = NULL, requestedAt = NULL WHERE id = ${params.id}`
 							} else {
 								yield* removeRow(params.id)
 							}
@@ -254,12 +256,24 @@ export class People extends Context.Service<
 							) {
 								return yield* Effect.fromOption(row)
 							}
+							const now = Option.some(yield* DateTime.now)
+							function requestedAt() {
+								if (!Option.contains(status, 'Waiting')) return Option.none()
+								return Option.match(row, {
+									onNone: () => now,
+									onSome: member => {
+										if (Option.contains(member.status, 'Waiting')) return member.requestedAt
+										return now
+									}
+								})
+							}
 							yield* mutate(
 								upsert({
 									fullName,
 									id: user.id,
 									name: user.name,
-									since: Option.some(yield* DateTime.now),
+									requestedAt: requestedAt(),
+									since: now,
 									status,
 									tailnet: seen
 								})

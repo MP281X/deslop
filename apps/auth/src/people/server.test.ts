@@ -1,9 +1,10 @@
 import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, ConfigProvider, Effect, FileSystem, Layer, MutableRef, Option, pipe} from 'effect'
+import {Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, MutableRef, Option, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
+import {TestClock} from 'effect/testing'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {layerDataStore} from '@deslop/runtime/server/store'
@@ -65,8 +66,10 @@ it.layer(layer(forgotten))(test =>
 			const people = yield* People
 			const admin = yield* requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
 			const user = {id: UserId.make('github:3'), name: 'tailnet'}
+			yield* TestClock.setTime(0)
 			const seen = yield* people.register(user, Option.none(), true)
 			assert.deepStrictEqual([seen.status, seen.tailnet], [Option.none(), true])
+			assert.isTrue(Option.isNone(seen.requestedAt))
 			assert.deepStrictEqual(
 				Array.map(yield* people.list(admin), person => [person.name, person.role]),
 				[
@@ -75,14 +78,33 @@ it.layer(layer(forgotten))(test =>
 				]
 			)
 			// Signing in from a browser asks; seeing them on the tailnet again neither answers nor withdraws the request.
-			assert.deepStrictEqual((yield* people.register(user, Option.none(), false)).status, Option.some('Waiting'))
-			assert.deepStrictEqual((yield* people.register(user, Option.none(), true)).status, Option.some('Waiting'))
-			assert.equal((yield* people.admit({allow: false, id: user.id}, admin)).role, 'Member')
+			yield* TestClock.adjust('1 day')
+			const requestedAt = Option.some(yield* DateTime.now)
+			const waiting = yield* people.register(user, Option.none(), false)
+			assert.deepStrictEqual(
+				[waiting.status, waiting.requestedAt, waiting.since],
+				[Option.some('Waiting'), requestedAt, seen.since]
+			)
+			const listed = yield* pipe(
+				yield* people.list(admin),
+				Array.findFirst(person => person.id === user.id),
+				Effect.fromOption
+			)
+			assert.deepStrictEqual(listed.requestedAt, requestedAt)
+			yield* TestClock.adjust('1 day')
+			const sightedAgain = yield* people.register({...user, name: 'renamed'}, Option.none(), true)
+			assert.deepStrictEqual([sightedAgain.status, sightedAgain.requestedAt], [Option.some('Waiting'), requestedAt])
+			const answer = yield* people.admit({allow: false, id: user.id}, admin)
+			assert.deepStrictEqual([answer.role, answer.requestedAt, answer.since], ['Member', Option.none(), seen.since])
 			assert.deepStrictEqual(MutableRef.get(forgotten), [user.id])
 			const declined = yield* Effect.fromOption(yield* people.find(user.id))
 			assert.deepStrictEqual([declined.status, declined.tailnet], [Option.none(), true])
 			assert.deepStrictEqual((yield* people.register(user, Option.none(), true)).status, Option.none())
 			assert.deepStrictEqual((yield* people.register(admin, Option.none(), true)).status, Option.some('Allowed'))
+			assert.deepStrictEqual(
+				(yield* people.register(user, Option.none(), false)).requestedAt,
+				Option.some(yield* DateTime.now)
+			)
 		})
 	)
 )
