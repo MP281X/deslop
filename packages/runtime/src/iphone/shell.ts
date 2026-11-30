@@ -21,6 +21,7 @@ import {layerSocketProtocol} from '#client/protocol.ts'
 import {Authenticate, OpenUrl, SignOutSession, layerShell} from '#client/shell.ts'
 import {iphoneSession, isSignOutConfirmed, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
+import {layerUpdates} from '#iphone/updates.ts'
 import {AuthError, isDenied} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
@@ -155,6 +156,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			),
 			AtomRegistry.layer
 		),
+		layerUpdates,
 		OpenUrl.toLayer(request =>
 			Effect.ignore(
 				Effect.tryPromise({
