@@ -24,19 +24,14 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
 	if (Option.isSome(screen.failure)) return problemScreen(host, ui, {retry: screen.retry, text: 'Couldn’t load'})
-	const empty = ui.empty(host, {line: 'No operations', mark: scopeMark})
 	return ui.listDetail(host, {
 		defaultId: screen.defaultId,
 		detail: detailView(host, screen, ui),
 		detailToolbar: screen.detailToolbar,
-		empty,
+		empty: ui.empty(host, {line: 'No operations', mark: scopeMark}),
 		header: picker(host, screen, ui),
-		// A failed refresh takes the place of the empty view.
-		list: Boolean.match(Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined, {
-			onFalse: () => (activeId: Selection['id'], wide: boolean) => {
-				if (Array.isReadonlyArrayEmpty(screen.operations)) return empty
-				return listSections(host, screen, ui, activeId, wide)
-			},
+		list: Boolean.match(Array.isReadonlyArrayEmpty(screen.operations), {
+			onFalse: () => (activeId: Selection['id'], wide: boolean) => listSections(host, screen, ui, activeId, wide),
 			onTrue: Function.constUndefined
 		}),
 		loading: screen.loading,
