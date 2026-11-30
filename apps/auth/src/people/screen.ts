@@ -115,7 +115,7 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 			]),
 			problem: Boolean.match(waiting, {
 				onFalse: Function.constUndefined,
-				onTrue: () => ({reason: lineOf(['Waiting for approval', username]), status: 'warning' as const})
+				onTrue: () => ({reason: lineOf([username, 'Waiting for approval']), status: 'warning' as const})
 			}),
 			title: Option.getOrElse(person.fullName, () => person.name),
 			trailing: trailing()
