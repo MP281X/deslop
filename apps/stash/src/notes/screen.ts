@@ -151,10 +151,10 @@ function reader(state: NotesModel, now: DateTime.Utc) {
 	}
 }
 
-function queueNote(state: NotesModel) {
-	if (Option.isSome(blockingFailure(state.notes))) return 'Couldn’t load notes'
+function queueNotice(state: NotesModel) {
+	if (Option.isSome(blockingFailure(state.notes))) return 'failed'
 	if (AsyncResult.isInitial(state.notes) || Array.isReadonlyArrayNonEmpty(visibleNotes(state))) return undefined
-	if (state.kind !== undefined || state.tag !== undefined) return 'No notes match'
+	if (state.kind !== undefined || state.tag !== undefined) return 'no-match'
 	return undefined
 }
 
@@ -232,8 +232,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		queueActions: queueActions(state),
 		// Nothing is saved yet, which the screen answers with its empty view rather than a line in the list.
 		queueEmpty: AsyncResult.isSuccess(state.notes) && Array.isReadonlyArrayEmpty(allNotes(state)),
-		queueMessage: queueNote(state),
-		queueRetryable: AsyncResult.isFailure(state.notes),
+		queueNotice: queueNotice(state),
 		report: state.problem,
 		saveDisabled: saveDisabled(state),
 		tag: state.tag,
