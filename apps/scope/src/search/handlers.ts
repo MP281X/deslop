@@ -35,7 +35,7 @@ import {
 } from './contract.ts'
 import {Search} from './server.ts'
 
-import {AppName, SpanId, TelemetryError} from '#telemetry/contract.ts'
+import {SpanId, TelemetryError} from '#telemetry/contract.ts'
 
 type TextWindow = typeof TextWindow.Type
 const TextWindow = Schema.Struct({
@@ -45,10 +45,6 @@ const TextWindow = Schema.Struct({
 	),
 	textOffset: pipe(Schema.Natural, Schema.withDecodingDefaultTypeKey(Effect.succeed(0)))
 })
-
-type OperationCursor = typeof OperationCursor.Type
-// The last row's place in list_operations' order: failing first, then app, name and side.
-const OperationCursor = Schema.Struct({app: AppName, failed: Schema.Boolean, name: Schema.String, side: Schema.String})
 
 type AttributeWindow = typeof AttributeWindow.Type
 const AttributeWindow = Schema.Struct({
@@ -61,16 +57,8 @@ export const searchTools = Toolkit.make(
 		description:
 			'Inspect root operations failure-first with runs and latency; failedTraces counts runs with any failed span, even one the operation handled, and denied sign-ins are not failures. Use a failure or slowest trace id with read_trace, or continue the live list with nextCursor.',
 		failure: TelemetryError,
-		parameters: Schema.Struct({
-			...ListOperationsParams.fields,
-			cursor: Schema.OptionFromOptionalKey(OperationCursor),
-			limit: pipe(
-				Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1})),
-				Schema.withDecodingDefaultTypeKey(Effect.succeed(30))
-			),
-			operation: Schema.OptionFromOptionalKey(Schema.String)
-		}),
-		success: Schema.Struct({...OperationsAnswer.fields, nextCursor: Schema.OptionFromOptionalKey(OperationCursor)})
+		parameters: ListOperationsParams,
+		success: OperationsAnswer
 	})
 		.annotate(Tool.Readonly, true)
 		.annotate(Tool.Strict, true),
@@ -218,61 +206,6 @@ function attributeWindow(
 		)
 	}
 }
-// Failing operations first, then by app, name and side; a cursor is the last row's place in that order.
-const operationOrder = pipe(
-	Order.mapInput(Order.flip(Order.Boolean), (key: OperationCursor) => key.failed),
-	Order.combine(Order.mapInput(Order.String, (key: OperationCursor) => key.app)),
-	Order.combine(Order.mapInput(Order.String, (key: OperationCursor) => key.name)),
-	Order.combine(Order.mapInput(Order.String, (key: OperationCursor) => key.side))
-)
-
-function operationPage(
-	answer: OperationsAnswer,
-	input: typeof searchTools.tools.list_operations.parametersSchema.Type
-) {
-	const remaining = pipe(
-		answer.apps,
-		Array.flatMap(app =>
-			Array.map(app.operations, operation => ({
-				app: app.app,
-				key: {
-					app: app.app,
-					failed: Option.exists(operation.failedTraces, count => count > 0),
-					name: operation.name,
-					side: Option.getOrElse(operation.side, Function.constant(''))
-				} satisfies OperationCursor,
-				operation
-			}))
-		),
-		Array.sort(Order.mapInput(operationOrder, (row: {app: AppName; key: OperationCursor}) => row.key)),
-		Array.filter(
-			row =>
-				Option.match(input.operation, {onNone: Function.constTrue, onSome: name => row.operation.name === name}) &&
-				Option.match(input.cursor, {onNone: Function.constTrue, onSome: cursor => operationOrder(row.key, cursor) > 0})
-		)
-	)
-	const page = Array.take(remaining, input.limit)
-	const byApp = Array.groupBy(page, row => row.app)
-	return {
-		apps: Array.flatMap(answer.apps, app =>
-			pipe(
-				byApp,
-				Record.get(app.app),
-				Option.match({
-					onNone: () => [],
-					onSome: rows => [{app: app.app, operations: Array.map(rows, row => row.operation)}]
-				})
-			)
-		),
-		nextCursor: pipe(
-			page,
-			Array.last,
-			Option.filter(() => remaining.length > input.limit),
-			Option.map(row => row.key)
-		)
-	}
-}
-
 function traceResult(
 	answer: Effect.Success<ReturnType<typeof Search.Service.readTrace>>,
 	input: typeof searchTools.tools.read_trace.parametersSchema.Type
@@ -411,13 +344,20 @@ export const searchToolHandlers = searchTools.toLayer(
 	Effect.gen(function* () {
 		const search = yield* Search
 		return searchTools.of({
-			list_operations: input => Effect.map(search.listOperations(input), answer => operationPage(answer, input)),
+			list_operations: search.listOperations,
 			measure_latency: search.measureLatency,
 			read_trace: input =>
-				Effect.flatMap(search.readTrace(input, input.offset, input.span, input.section === 'logs'), answer =>
-					Effect.fromResult<typeof searchTools.tools.read_trace.successSchema.Type, TelemetryError>(
-						traceResult(answer, input)
-					)
+				Effect.flatMap(
+					search.readTrace(
+						{...input, spanMetadataOnly: input.section === 'spans'},
+						input.offset,
+						input.span,
+						input.section === 'logs'
+					),
+					answer =>
+						Effect.fromResult<typeof searchTools.tools.read_trace.successSchema.Type, TelemetryError>(
+							traceResult(answer, input)
+						)
 				),
 			search_logs: input => Effect.map(search.searchLogs(input), answer => logPage(answer, input)),
 			search_traces: search.findTraces

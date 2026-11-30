@@ -61,8 +61,26 @@ export const Since = pipe(
 	Schema.annotateEncoded({description: `Time window: ${Array.join(TimeFrame.literals, ', ')}; default '1h'.`})
 )
 
+export type OperationCursor = typeof OperationCursor.Type
+// The last row's place in list_operations' order: failing first, then app, name and side.
+export const OperationCursor = Schema.Struct({
+	app: AppName,
+	failed: Schema.Boolean,
+	name: Schema.String,
+	side: Schema.String
+})
+
 export type ListOperationsParams = typeof ListOperationsParams.Type
-export const ListOperationsParams = Schema.Struct({app: Schema.OptionFromOptionalKey(AppFilter), since: Since})
+export const ListOperationsParams = Schema.Struct({
+	app: Schema.OptionFromOptionalKey(AppFilter),
+	cursor: Schema.OptionFromOptionalKey(OperationCursor),
+	limit: pipe(
+		Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1})),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(30))
+	),
+	operation: Schema.OptionFromOptionalKey(Schema.String),
+	since: Since
+})
 
 export type TraceCursor = typeof TraceCursor.Type
 export const TraceCursor = Schema.Struct(Struct.pick(Trace.fields, ['duration', 'id', 'start']))
@@ -200,7 +218,8 @@ export const OperationRow = Schema.Struct({
 
 export type OperationsAnswer = typeof OperationsAnswer.Type
 export const OperationsAnswer = Schema.Struct({
-	apps: Schema.Array(Schema.Struct({app: AppName, operations: Schema.Array(OperationRow)}))
+	apps: Schema.Array(Schema.Struct({app: AppName, operations: Schema.Array(OperationRow)})),
+	nextCursor: Schema.OptionFromOptionalKey(OperationCursor)
 })
 
 export type TraceRow = typeof TraceRow.Type
