@@ -139,7 +139,7 @@ const Screen = Component.define({
 			select: id => Message.Select({id: UserId.make(id)})
 		})
 		const choose = p.part(
-			chooseToolbar<typeof Message.Type>(choice => {
+			chooseToolbar<Message>(choice => {
 				if (choice.id === 'sign-out') return Message.SignOut()
 				return Message.Choose({id: choice.id, source: 'detail'})
 			})
