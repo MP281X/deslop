@@ -15,6 +15,7 @@ import {
 	cityOf,
 	delayOf,
 	departureOf,
+	isBooked,
 	labelled,
 	leaveByOf,
 	line,
@@ -64,25 +65,34 @@ function otherZone(flight: Flight) {
 	)
 }
 
-// Who flies and where they sit, by first name: "Matteo 14C · Anna 14D", or the seats alone for a ticket without names.
+// Who flies and where they sit, by first name when known: "Matteo 14C · 14D".
 function seatsLine(flight: Flight) {
-	return pipe(
+	const seats = pipe(
 		flight.travellers,
-		Array.map(traveller =>
-			Option.map(
-				Option.all({name: traveller.name, seat: traveller.seat}),
-				found => `${Array.headNonEmpty(String.split(found.name, ' '))} ${found.seat}`
-			)
-		),
-		Array.getSomes,
-		Array.match({
-			onEmpty: () =>
-				labelled(
-					'Seats',
-					travellersLine(flight, traveller => traveller.seat)
-				),
-			onNonEmpty: seats => Option.some(Array.join(seats, ' · '))
-		})
+		Array.filter(isBooked),
+		Array.map(traveller => Option.map(traveller.seat, seat => ({name: traveller.name, seat}))),
+		Array.getSomes
+	)
+	if (Array.some(seats, found => Option.isSome(found.name))) {
+		return pipe(
+			seats,
+			Array.map(found =>
+				Option.match(found.name, {
+					onNone: () => found.seat,
+					onSome: name => `${Array.headNonEmpty(String.split(name, ' '))} ${found.seat}`
+				})
+			),
+			Array.join(' · '),
+			Option.some
+		)
+	}
+	return pipe(
+		seats,
+		Array.map(found => found.seat),
+		Array.dedupe,
+		Array.join(', '),
+		Option.liftPredicate(String.isNonEmpty),
+		value => labelled('Seats', value)
 	)
 }
 

@@ -181,6 +181,23 @@ it('walks the day from leave by through airport by, the gate, boarding and the f
 	)
 })
 
+it('lists only confirmed seats at boarding, including seats without a name', () => {
+	const journey = Array.make(
+		Flight.make({
+			...FIRST,
+			travellers: [
+				traveller('Matteo Rossi', '14C'),
+				{...traveller('Anna Bianchi', '14D'), status: 'cancelled'},
+				{...traveller('Luca Verdi', '14E'), name: Option.none()}
+			]
+		})
+	)
+	assert.strictEqual(
+		activityProps(journey, stepOf(journey, at('09:05'), TRAVEL), TRAVEL, false).small,
+		'FR 1234 · Matteo 14C · 14E'
+	)
+})
+
 it('hands the day to the connection at landing, its gate not yet posted, and ends landed', () => {
 	const airborne = live({
 		...LATE,
