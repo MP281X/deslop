@@ -319,15 +319,23 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			frames: Effect.fn('Media.frames')(
 				function* (budget: MediaBudget, link: string) {
 					const work = yield* workspace(budget, 'deslop-media-')
-					const download = yield* fetch(budget, link, [
-						'-f',
-						// YouTube offers no plain mp4 to a server, so the stills come from a video-only stream; 480p keeps slide text readable.
-						'bv*[height<=480]/wv*/b',
-						'--max-filesize',
-						'500M',
-						'-o',
-						path.join(work, 'video.%(ext)s')
-					])
+					// A slow stills download shouldn't hold tagging or leave a budget issue on the note.
+					const download = yield* Effect.timeoutOrElse(
+						fetch(budget, link, [
+							'-f',
+							// YouTube offers no plain mp4 to a server, so the stills come from a video-only stream; 480p keeps slide text readable.
+							'bv*[height<=480]/wv*/b',
+							'--max-filesize',
+							'500M',
+							'-o',
+							path.join(work, 'video.%(ext)s')
+						]),
+						{
+							duration: '2 minutes',
+							orElse: () =>
+								Effect.fail(MediaError.make({message: 'yt-dlp took too long to download the video for stills.'}))
+						}
+					)
 					if (download.exitCode !== 0) {
 						return yield* MediaError.make({message: `yt-dlp cannot download the video: ${download.stderr}`})
 					}
