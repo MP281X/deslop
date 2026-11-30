@@ -113,8 +113,12 @@ export function compactCountOf(value: number) {
 	return compactCount.format(value)
 }
 
+export function fractionOf(value: number) {
+	return fraction.format(value)
+}
+
 export function percentOf(value: number) {
-	return `${fraction.format(value)}%`
+	return `${fractionOf(value)}%`
 }
 
 // Dollars to the cent; a cost too small to round to a cent still reads as more than nothing.
