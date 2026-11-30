@@ -220,9 +220,57 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			})
 		})
 
+		function resolveChapter(
+			group: ReturnType<typeof revisionCandidates>[number],
+			now: DateTime.Utc,
+			readSeries: typeof series
+		) {
+			function readCandidate(post: Post, link: string) {
+				return Effect.tapError(
+					Effect.gen(function* () {
+						const target = yield* Effect.fromOption(seriesOf(link))
+						const answer = yield* readSeries(target.api)
+						return Chapter.make({
+							// A chapter found a day after its post arrives announced, so a first sync never floods the iPhone.
+							notified: pipe(post.postedAt, DateTime.distance(now), Duration.isGreaterThan(Duration.days(1))),
+							number: post.number,
+							pages: yield* Effect.fromOption(pagesOf(answer, target.chapter)),
+							postedAt: Option.some(post.postedAt),
+							revisedAt: Option.none(),
+							series: post.series,
+							source: link,
+							title: nameOf(
+								pipe(
+									Record.get(answer.chapters, target.chapter),
+									Option.flatMap(chapter => chapter.title),
+									Option.flatten,
+									Option.getOrElse(Function.constant(''))
+								)
+							)
+						})
+					}),
+					error => {
+						if (!HttpClientError.isHttpClientError(error) || error.response?.status !== 404) return Effect.void
+						return Ref.update(deadLinks, links => {
+							if (Array.some(links, item => item.key === group[0] && item.link === link)) return links
+							return [...links, DeadLink.make({at: now, key: group[0], link})]
+						})
+					}
+				)
+			}
+
+			// The first link that loads wins: a release's best translation can be gone while another still reads.
+			return Effect.firstSuccessOf(
+				Array.flatMap(group[1], candidate => Array.map(candidate.links, link => readCandidate(candidate.post, link)))
+			)
+		}
+
 		const sync = Effect.gen(function* () {
 			// One read per reader per round, however many posts link the same one.
 			const answers = yield* Cache.make({capacity: 256, lookup: series})
+			function readSeries(url: string) {
+				return Cache.get(answers, url)
+			}
 			const fetched = yield* Effect.all(
 				{
 					// One subreddit that does not answer leaves the other's releases for this round.
@@ -255,7 +303,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 						Series.literals,
 						kind =>
 							Effect.map(
-								Effect.result(Cache.get(answers, `https://cubari.moe/read/api/gist/series/${INDEXES[kind]}/`)),
+								Effect.result(readSeries(`https://cubari.moe/read/api/gist/series/${INDEXES[kind]}/`)),
 								answer => ({answer, kind})
 							),
 						{concurrency: 'unbounded'}
@@ -277,63 +325,9 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				)
 			)
 			const groups = revisionCandidates(posts, current, yield* Ref.get(deadLinks))
-			// The first link that loads wins: a release's best translation can be gone while another still reads.
-			const found = yield* Effect.forEach(
-				groups,
-				entry =>
-					Effect.result(
-						Effect.firstSuccessOf(
-							Array.flatMap(entry[1], candidate =>
-								Array.map(candidate.links, link =>
-									Effect.tapError(
-										Effect.gen(function* () {
-											const target = yield* Effect.fromOption(seriesOf(link))
-											const answer = yield* Cache.get(answers, target.api)
-											return Chapter.make({
-												// A chapter found a day after its post arrives announced, so a first sync never floods the iPhone.
-												notified: pipe(
-													candidate.post.postedAt,
-													DateTime.distance(now),
-													Duration.isGreaterThan(Duration.days(1))
-												),
-												number: candidate.post.number,
-												pages: yield* Effect.fromOption(pagesOf(answer, target.chapter)),
-												postedAt: Option.some(candidate.post.postedAt),
-												revisedAt: Option.none(),
-												series: candidate.post.series,
-												source: link,
-												title: nameOf(
-													pipe(
-														Record.get(answer.chapters, target.chapter),
-														Option.flatMap(chapter => chapter.title),
-														Option.flatten,
-														Option.getOrElse(Function.constant(''))
-													)
-												)
-											})
-										}),
-										error =>
-											Boolean.match(HttpClientError.isHttpClientError(error) && error.response?.status === 404, {
-												onFalse: () => Effect.void,
-												onTrue: () =>
-													Ref.update(deadLinks, links =>
-														pipe(
-															links,
-															Array.some(item => item.key === entry[0] && item.link === link),
-															Boolean.match({
-																onFalse: () => [...links, DeadLink.make({at: now, key: entry[0], link})],
-																onTrue: () => links
-															})
-														)
-													)
-											})
-									)
-								)
-							)
-						)
-					),
-				{concurrency: 4}
-			)
+			const found = yield* Effect.forEach(groups, group => Effect.result(resolveChapter(group, now, readSeries)), {
+				concurrency: 4
+			})
 			// The index is read every round, so a gap left by a dead reader link fills once its archive entry appears.
 			const round = roundChapters(
 				current,
