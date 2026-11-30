@@ -12,6 +12,7 @@ import {
 	Option,
 	Path,
 	Result,
+	Schedule,
 	Schema,
 	Stream,
 	String,
@@ -212,17 +213,7 @@ export const layerOrganizing = Layer.effectDiscard(
 			yield* tag(userId, note.id, [...input.slides, ...Array.map(frames, still)])
 		}, Effect.scoped)
 
-		// Sources.resolve only canonicalizes an already usable shared URL; organizeLink performs content extraction separately, so a logged resolution failure may keep the shared URL.
-		const resolveLink = Effect.fnUntraced(function* (id: NoteId, link: string) {
-			const url = yield* Effect.catch(sources.resolve(link), error =>
-				Effect.as(Effect.logWarning('The short link was not resolved', error), link)
-			)
-			return yield* notes.resolved(id, url)
-		})
-
-		// The note as resolved: its canonical link, or the shared one when resolution failed.
-		const organizeLink = Effect.fnUntraced(function* (userId: UserId, note: Note, original: string) {
-			const link = Option.getOrElse(note.url, () => original)
+		const organizeLink = Effect.fnUntraced(function* (userId: UserId, note: Note, link: string) {
 			const extraction = yield* pipe(
 				sources.extract(link),
 				Effect.tapError(error => Effect.logWarning('The saved link could not be extracted', error)),
@@ -255,6 +246,27 @@ export const layerOrganizing = Layer.effectDiscard(
 							useInfo: Result.isFailure(extraction),
 							video
 						})
+				})
+			)
+		})
+
+		const resolveLink = Effect.fnUntraced(function* (userId: UserId, id: NoteId, original: string) {
+			const link = yield* pipe(
+				sources.resolve(original),
+				Effect.retry({
+					schedule: Schedule.recurs(1),
+					// Timeout and a missing redirect may have no reason code.
+					while: error => error.reason === undefined || error.reason === 'Unreachable'
+				}),
+				// Extraction has more time to follow redirects than the resolver.
+				Effect.catch(error => Effect.as(Effect.logWarning('The short link was not resolved', error), original))
+			)
+			return yield* Effect.flatMap(
+				notes.resolved(id, link),
+				Option.match({
+					// A deleted or merged note has nothing left to organize.
+					onNone: () => Effect.void,
+					onSome: note => organizeLink(userId, note, link)
 				})
 			)
 		})
@@ -318,15 +330,7 @@ export const layerOrganizing = Layer.effectDiscard(
 											onNone: () =>
 												Option.match(note.url, {
 													onNone: () => tag(note.requester, note.id, []),
-													// Skip organization when resolution finds no remaining note, including after merging a duplicate.
-													onSome: link =>
-														Effect.flatMap(
-															resolveLink(note.id, link),
-															Option.match({
-																onNone: () => Effect.void,
-																onSome: canonical => organizeLink(note.requester, canonical, link)
-															})
-														)
+													onSome: link => resolveLink(note.requester, note.id, link)
 												}),
 											onSome: type => organizeFile(note.requester, note, type)
 										})
