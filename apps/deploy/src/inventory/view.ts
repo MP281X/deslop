@@ -227,7 +227,16 @@ export function appRows<H, C, S>(
 						onSome: reach =>
 							ui.view(
 								host,
-								{style: {...styles.titleLine, flexShrink: 1, flexWrap: 'wrap', justifyContent: 'flex-end'}},
+								{
+									style: {
+										...styles.titleLine,
+										flexShrink: 1,
+										flexWrap: 'wrap',
+										justifyContent: 'flex-end',
+										maxWidth: '85%',
+										overflowWrap: 'anywhere'
+									}
+								},
 								[address, ui.caption(host, reach)]
 							)
 					})
