@@ -74,7 +74,7 @@ const ListPosition = Mount.makeStream(
 )
 
 function imageOf(node: unknown) {
-	if (!(node instanceof HTMLImageElement)) throw new TypeError('The page shape mount needs an image element')
+	if (!(node instanceof HTMLImageElement)) throw new TypeError('An image mount needs an image element')
 	return node
 }
 
@@ -151,13 +151,33 @@ function Reader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 
 const muted = webStyle({color: styles.line.color})
 
-function Cover<M>(h: Html.H<M>, row: ChapterRow) {
-	return h.span
-		.class('opm-cover')
-		.attr('aria-hidden', 'true')
-		.children(
-			row.cover !== undefined && h.img.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src: row.cover})
+const HideBrokenCover = Mount.makeStream('Opm/HideBrokenCover', {args: {}}, (node: unknown) =>
+	Stream.callback<never>(() =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const image = imageOf(node)
+				function hide() {
+					image.hidden = true
+				}
+				image.addEventListener('error', hide)
+				if (image.complete && image.naturalWidth === 0) hide()
+				return () => image.removeEventListener('error', hide)
+			}),
+			remove => Effect.sync(remove)
 		)
+	)
+)
+
+function CoverImage<M>(h: Html.H<M>, src?: string) {
+	if (src === undefined) return undefined
+	return h.img
+		.key(src)
+		.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src})
+		.onMount(HideBrokenCover({}))
+}
+
+function Cover<M>(h: Html.H<M>, row: ChapterRow) {
+	return h.span.class('opm-cover').attr('aria-hidden', 'true').children(CoverImage(h, row.cover))
 }
 
 function Tile<M>(h: Html.H<M>, screen: OpmScreen, row: ChapterRow) {
@@ -171,8 +191,7 @@ function Tile<M>(h: Html.H<M>, screen: OpmScreen, row: ChapterRow) {
 				.class('opm-poster')
 				.attr('aria-hidden', 'true')
 				.children(
-					row.cover !== undefined &&
-						h.img.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src: row.cover}),
+					CoverImage(h, row.cover),
 					row.progress !== undefined &&
 						h.span
 							.class('opm-progress')
@@ -197,7 +216,7 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 	reader: Reader,
 	stage: (h, screen, parts) => {
 		function content() {
-			if (screen.reader === undefined) return ListDetail(h, parts.library)
+			if (screen.reader === undefined) return h.div.class('opm-library').children(ListDetail(h, parts.library))
 			return Layout(h, {
 				content: h.div.class('opm-reading').children(
 					h.div.class('opm-toolbar').children(Toolbar(h, parts.toolbar)),
