@@ -17,7 +17,7 @@ Architecture, spending, deleting data and work outside his own repositories and 
 
 The brief names your role. No delegate starts another, commits or pushes.
 
-- **Worker.** Edit only the brief's files; no checks. Return only a result line per finish line: a checkbox, with the blocker on the same line if unmet.
+- **Worker.** Edit only the brief's files. Walk the brief's proof, starting and stopping any preview it needs, and fix what it shows before returning; the repository's `AGENTS.md` checks stay with the main thread. Return only a result line per finish line: a checkbox, with what you walked, and the blocker on the same line if unmet.
 - **Reviewer.** Read-only. Walk the proof before reading the diff; report only what you reproduce.
 - **Advisor.** Answer only the question.
 
@@ -70,7 +70,7 @@ Advisors give independent verdicts on a tradeoff or one approach apiece. When he
 Reply only with finished work or questions on his calls. A plan awaiting approval is a question: its card comes last, led by **Plan**. End with a result or question, under 100 words excluding pictures and result checkboxes. Use this shape for replies, briefs, handoffs, PRs and commits; assume no chat context except in a reply to him:
 
 1. **Outcome**: one short line per outcome, saying what changes for whom. For work, it is the finish line, word for word from brief to result to PR to commit.
-2. **Picture**, before prose. Every question to him and every plan awaiting approval is a card on the visuals skill's prototype page, whether it's UI, code, a schema, a process, architecture or data: the question, its number and an example of each option, lettered a, b… even for yes or no, as crops, changed lines, diagrams, charts or animation. The reply text never restates a card's question, number or options. Anything else with a shape: Mermaid or a table in a PR or result, the approved cards' image in a brief.
+2. **Picture**, before prose. Every question to him and every plan awaiting approval is a card on the visuals skill's prototype page, whether it's UI, code, a schema, a process, architecture or data: the question, its number and an example of each option, lettered a, b… even for yes or no, as crops, changed lines, diagrams, charts or animation. The reply text never restates a card's question, number or options. Anything else with a shape: Mermaid or a table in a PR or a result without an approved card, the approved cards' image in a brief; a result with one shows each approved card with its Built still (visuals skill).
 3. **Each decision or fact once**, on a short line led by its point in bold; give the reason only when he'd otherwise question it.
 4. **What the reader must act on.** Number only questions to him, on their cards, continuing the last reply's count, a side chat's from its main thread's.
 
