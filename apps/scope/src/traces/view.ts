@@ -131,8 +131,18 @@ function span<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>, detai
 export function detailView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
 	if (screen.detail.state === 'empty') return [ui.empty(host, {line: screen.detail.text, mark: scopeMark})]
 	if (screen.detail.state === 'loading') return [ui.skeleton(host)]
+	// While the operations are out of date their notice holds the one Retry, which reads the trace again too.
 	if (screen.detail.state === 'problem') {
-		return [ui.message(host, 'Couldn’t load', [ui.button(host, {label: 'Retry', press: screen.retry})])]
+		return [
+			ui.message(
+				host,
+				'Couldn’t load',
+				Boolean.match(screen.outOfDate === undefined, {
+					onFalse: Array.empty,
+					onTrue: () => [ui.button(host, {label: 'Retry', press: screen.retry})]
+				})
+			)
+		]
 	}
 	return [
 		...Option.toArray(
