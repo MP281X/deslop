@@ -59,7 +59,7 @@ function ticket(now: DateTime.Utc, id: FlightId, confirmation: string) {
 
 it.layer(NodeServices.layer)(test =>
 	test.effect(
-		'two tickets of a late flight cost one lookup and one of its inbound plane, and each gets the report with its cause',
+		'two tickets share their flight and inbound lookups, even when the inbound gap runs past the request deadline',
 		Effect.fnUntraced(function* () {
 			const now = yield* DateTime.now
 			const tickets: Flight[] = [
@@ -111,6 +111,7 @@ it.layer(NodeServices.layer)(test =>
 								pipe(
 									Effect.sync(() => MutableRef.increment(lookups)),
 									Effect.andThen(Deferred.succeed(askedInbound, undefined)),
+									Effect.andThen(Effect.sleep('15 seconds')),
 									Effect.as({flights: [inbound]})
 								)
 							)
@@ -123,6 +124,7 @@ it.layer(NodeServices.layer)(test =>
 			yield* Deferred.await(asked)
 			yield* TestClock.adjust('6 seconds')
 			yield* Deferred.await(askedInbound)
+			yield* TestClock.adjust('15 seconds')
 			yield* TestClock.adjust('6 seconds')
 			const reports = yield* Queue.takeBetween(replaced, 2, 2)
 			assert.strictEqual(MutableRef.get(lookups), 2)

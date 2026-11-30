@@ -149,8 +149,8 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			yield* spend
 			return yield* pipe(
 				found,
-				Effect.ensuring(Effect.sleep('6 seconds')),
 				Effect.timeout('20 seconds'),
+				Effect.ensuring(Effect.sleep('6 seconds')),
 				Effect.tapError(() =>
 					Effect.flatMap(DateTime.now, failedAt =>
 						Ref.set(flightsPausedUntil, Option.some(DateTime.addDuration(failedAt, Duration.minutes(10))))
