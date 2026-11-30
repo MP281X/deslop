@@ -1,9 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, pipe} from 'effect'
+import {Array, DateTime, Option, pipe} from 'effect'
 
 import {InventoryItem, ItemId, UnitId} from './contract.ts'
-import {freePorts, reachRequest, rowMenu, splitAction} from './screen.ts'
+import {appDetail, freePorts, reachRequest, rowMenu, splitAction} from './screen.ts'
 
 const SERVICE = InventoryItem.make({
 	active: true,
@@ -66,4 +66,46 @@ it('does not resolve a Reach choice after its named listener disappears', () => 
 	const choice = reachChoice()
 	const refreshed = row(SECOND)
 	assert.deepStrictEqual(reachRequest(choice.action, refreshed, freePorts([refreshed])), Option.none())
+})
+
+function socket(address: string, protocol: Option.Option.Value<InventoryItem['protocol']>) {
+	return InventoryItem.make({
+		address: Option.some(address),
+		detail: '',
+		http: Option.some(protocol === 'tcp'),
+		id: ItemId.make(`port:${protocol}:${address}`),
+		kind: 'port',
+		name: address,
+		port: Option.some(5173),
+		process: Option.some('app'),
+		protocol: Option.some(protocol),
+		state: 'LISTEN',
+		url: Option.none()
+	})
+}
+
+it('shows one port and reaches its proxyable HTTP socket', () => {
+	const tcp = socket('127.0.0.1:5173', 'tcp')
+	const container = {
+		exposures: [],
+		item: InventoryItem.make({
+			detail: '',
+			id: ItemId.make('container:app'),
+			kind: 'container',
+			name: 'app',
+			state: 'running',
+			url: Option.none()
+		}),
+		listeners: [socket('0.0.0.0:5173', 'udp'), socket('100.68.201.107:5173', 'tcp'), tcp]
+	}
+	const rows = [container]
+	const free = freePorts(rows)
+	assert.deepStrictEqual(
+		Array.map(appDetail(container, rows, {free, menu: Option.none}, DateTime.makeUnsafe(0)).ports, port => port.label),
+		[':5173']
+	)
+	assert.deepStrictEqual(
+		Option.map(reachRequest('reach-tailnet.0', container, free), request => request.port.id),
+		Option.some(tcp.id)
+	)
 })
