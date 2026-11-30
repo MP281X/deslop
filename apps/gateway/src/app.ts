@@ -6,8 +6,7 @@ import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {Absent, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
-import {blockingFailure} from '@deslop/runtime/client/live-stream'
+import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {endSignOut, selection, shellApp, signOutNotice, signOutState, startSignOut} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -98,17 +97,6 @@ function keyDialog(model: Model) {
 	)
 }
 
-// A read that failed again while its last value stays shown.
-function refreshFailed(...results: readonly AsyncResult.AsyncResult<unknown, unknown>[]) {
-	return Array.some(results, result => AsyncResult.isFailure(result) && Option.isNone(blockingFailure(result)))
-}
-
-// A group's rows with the notice that they are out of date and the retry beside it.
-function outOfDate<G extends {problem?: string | Absent; retry: boolean}>(group: G, stale: boolean, label: string) {
-	if (!stale || group.problem !== undefined) return group
-	return {...group, problem: `Couldn’t refresh ${label}`, retry: true}
-}
-
 function toolbarActions(model: Model, accountCaption: boolean) {
 	const range = periodOf(model.route)
 	const account = Option.getOrUndefined(AsyncResult.value(model.account))
@@ -161,15 +149,9 @@ const Screen = Component.define({
 		...signOutState.init
 	}),
 	parts: (p, model) => {
-		const keys = outOfDate(
-			readGroup(model.keys, model.aiUsage, 'AI keys', keyRows),
-			refreshFailed(model.keys, model.aiUsage),
-			'AI keys'
-		)
-		const servers = outOfDate(
-			readGroup(model.servers, model.mcpUsage, 'MCP servers', (items, usage) => serverRows(items, usage.report)),
-			refreshFailed(model.servers, model.mcpUsage),
-			'MCP servers'
+		const keys = readGroup(model.keys, model.aiUsage, 'AI keys', keyRows)
+		const servers = readGroup(model.servers, model.mcpUsage, 'MCP servers', (items, usage) =>
+			serverRows(items, usage.report)
 		)
 		const choose = p.part(chooseToolbar<Message>(Message.Chosen))
 		return {

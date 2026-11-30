@@ -42,7 +42,11 @@ function readNotice(problem: string, retry: boolean) {
 	return {loading: false, problem, retry, rows: undefined}
 }
 
-// A list and the usage drawn beside it: the rows once both have arrived, else what stands in their place.
+function hasStaleValue(result: AsyncResult.AsyncResult<unknown, unknown>) {
+	return AsyncResult.isFailure(result) && Option.isNone(blockingFailure(result))
+}
+
+// A list and the usage drawn beside it: the rows or placeholder, with any failure or stale notice.
 export function readGroup<A, B, Row>(
 	source: AsyncResult.AsyncResult<readonly A[], unknown>,
 	usage: AsyncResult.AsyncResult<B, unknown>,
@@ -56,17 +60,26 @@ export function readGroup<A, B, Row>(
 		if (isDeniedCause(cause)) return readNotice('Access denied', false)
 		return readNotice(`Couldn’t load ${label}`, true)
 	}
+	function withStaleNotice(group: {loading?: boolean; rows?: readonly Row[]}) {
+		const stale = hasStaleValue(source) || hasStaleValue(usage)
+		return {
+			loading: group.loading ?? false,
+			problem: Boolean.match(stale, {onFalse: Function.constUndefined, onTrue: () => `Couldn’t refresh ${label}`}),
+			retry: stale,
+			rows: group.rows
+		}
+	}
 	const failure = Option.getOrUndefined(blockingFailure(source))
 	if (failure !== undefined) return failed(failure)
 	if (items !== undefined && Array.isReadonlyArrayEmpty(items)) {
-		return {loading: false, problem: undefined, retry: false, rows: Array.empty<Row>()}
+		return withStaleNotice({rows: Array.empty<Row>()})
 	}
 	const usageFailure = Option.getOrUndefined(blockingFailure(usage))
 	if (usageFailure !== undefined) return failed(usageFailure)
 	if (items === undefined || report === undefined) {
-		return {loading: true, problem: undefined, retry: false, rows: undefined}
+		return withStaleNotice({loading: true})
 	}
-	return {loading: false, problem: undefined, retry: false, rows: rows(items, report)}
+	return withStaleNotice({rows: rows(items, report)})
 }
 
 // Sum the source buckets into 60 chart slots like Deploy; ten minutes keeps its ten honest minute buckets.
