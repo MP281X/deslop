@@ -22,7 +22,7 @@ function entry(message: AppLifecycleEvent['MESSAGE_ID'], time: number, id: strin
 it('accepts canonical apps in the managed user slice, but not helpers or jobs', () => {
 	const properties = [
 		unit('deslop-scope', 'deslop'),
-		unit('deslop-metrics', 'deslop', 'job.timer'),
+		`${unit('deslop-metrics', 'deslop', '=job.timer')}\nTriggeredBy`,
 		unit('deslop-setup', 'deslop', '', 'oneshot'),
 		unit('deslop-scope-update', 'deslop'),
 		unit('deslop-caddy', 'app'),
@@ -71,6 +71,24 @@ it('distinguishes a failed start from a process exit and retains when it failed'
 		Option.getOrThrow(Record.get(failures, UnitId.make('worker.service'))).reason,
 		'Exited with code 137 (SIGKILL)'
 	)
+})
+
+it('keeps embedded equals in failure results and skips empty required values', () => {
+	const failures = unitFailures(
+		Array.join(
+			[
+				'Id=app.service\nActiveState=failed\nResult=timeout\nExecMainCode=1\nExecMainStatus=1',
+				'Id=app.service\nActiveState=failed\nResult=custom=a=b\nResult\nExecMainCode=1\nExecMainStatus=1',
+				'Id=worker.service\nActiveState=failed\nResult=\nExecMainCode=1\nExecMainStatus=1'
+			],
+			'\n \n'
+		)
+	)
+	assert.deepStrictEqual(
+		Record.get(failures, UnitId.make('app.service')),
+		Option.some({at: Option.none(), reason: 'Failed: custom=a=b'})
+	)
+	assert.deepStrictEqual(Record.get(failures, UnitId.make('worker.service')), Option.none())
 })
 
 it('gives no reason for a unit that recovered after it was listed', () => {
