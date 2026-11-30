@@ -20,12 +20,16 @@ import {
 import {Base64Url} from 'effect/encoding'
 import {NetAddress} from 'effect/net'
 
-import {Chapter, ChapterKey, ChapterNumber, ChapterNumberFromString, keyOf} from './contract.ts'
-import type {ChapterIdentity, ChapterState, CubariSeries, DeadLink, Post, Series} from './contract.ts'
+import {Chapter, ChapterKey, ChapterNumber, ChapterNumberFromString, Post, keyOf} from './contract.ts'
+import type {ChapterIdentity, ChapterState, CubariSeries, DeadLink, Series} from './contract.ts'
 
-// "Chapter 242 [English]", "[Revised] Chapter 211 [English]" and r/OPMFolk's "Chapter 242/287 [Translations]"; a post of several chapters names each in its own post too.
-const TITLE =
-	/^(?<tags>(?:\[[^\]]*\]\s*)*)Chapter\s+(?<number>\d+(?:\.\d+)?)(?:\/\d+)?\s*\[(?:English|Translations)\]/iu
+const MANGA_RELEASE =
+	/<a data-chapter-group="chapters"[^>]* href="(?<link>https:\/\/mangaberri\.com\/read\/one-punch-man\/\d+)">\s*<strong>Chapter (?<number>\d+(?:\.\d+)?)<\/strong>\s*<span>[^<]* · (?<date>[A-Z][a-z]{2} \d{1,2}, \d{4})/gu
+const WEBCOMIC_RELEASE =
+	/<a\b[^>]* href="(?<link>\/read\/(?<number>\d+(?:\.\d+)?))">Chapter [^<]+<\/a>(?:(?!<\/article>)[\s\S])*?<time\b[^>]* dateTime="(?<date>[^"]+)"/gu
+
+const MANGA_PAGE = /<img\b[^>]*\ssrc="(?<link>[^"]+)"[^>]*\sdata-page-image\s*\/?\s*>/gu
+const WEBCOMIC_CHUNK = /<script>self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)<\/script>/gu
 
 const CUBARI = /https:\/\/cubari\.moe\/read\/(?<source>imgchest|imgur|gist)\/(?<slug>[\w-]+)(?:\/(?<chapter>[\d.]+))?/u
 
@@ -35,9 +39,13 @@ const WRAPPED = /^https:\/\/services\.f-ck\.me\/v1\/image\/(?<encoded>[\w+/=-]+)
 // A scanlation group named for untranslated pages.
 const RAW_GROUP = /\b(?:raws?|japanese|jp)\b/iu
 
-const CUBARI_LINKS = new RegExp(CUBARI.source, 'gu')
-
+export const READERS = {manga: 'https://mangaberri.com/title/one-punch-man', webcomic: 'https://opmwc.anwinsharon.com/'}
 export const INDEXES = {manga: 'OPM', webcomic: 'JYHJU'}
+
+type JsonString = typeof JsonString.Type
+const JsonString = Schema.fromJsonString(Schema.String)
+type JsonPages = typeof JsonPages.Type
+const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
 // Each chapter's candidate links, keyed and in the order to try them: a new chapter takes its first post, a known one the newest explicit revision that reads.
 export function revisionCandidates(
@@ -136,15 +144,15 @@ function indexChapters(current: readonly ChapterIdentity[], chapters: readonly C
 	)
 }
 
-// What one round writes, weighed against the catalogue it started from: Reddit's new chapters and explicit revisions, then the index chapters Reddit did not bring, so a release both bring keeps Reddit's pages. A known chapter takes only an explicit revision's pages, so a second translation never moves a reader's page.
+// Weigh both sources against the catalogue at the start of the round. A release both bring keeps the reader's pages, and only an explicit revision can replace pages already saved.
 export function roundChapters(
 	current: readonly ChapterState[],
-	fromReddit: readonly Chapter[],
+	fromReaders: readonly Chapter[],
 	indexes: readonly {chapters: readonly Chapter[]; kind: Series}[]
 ) {
 	const known = HashSet.fromIterable(Array.map(current, keyOf))
 	const [fresh, revisions] = Array.partition(
-		fromReddit,
+		fromReaders,
 		Filter.fromPredicate(chapter => !HashSet.has(known, keyOf(chapter)))
 	)
 	const found = HashSet.fromIterable(Array.map(fresh, keyOf))
@@ -157,25 +165,25 @@ export function roundChapters(
 	}
 }
 
-function seriesFromTags(tags: string) {
-	if (String.includes('webcomic')(String.toLowerCase(tags))) return 'webcomic' as const
-	return 'manga' as const
-}
-
-// A Reddit post that links one English chapter; raws and discussion posts are not releases.
-export function postFrom(entry: {content: string; published: string; title: string}) {
-	return Option.flatMap(Option.fromNullishOr(TITLE.exec(String.trim(entry.title))?.groups), groups =>
-		Option.all({
-			links: Option.liftPredicate(
-				Array.dedupe(Array.map(Array.fromIterable(String.matchAll(CUBARI_LINKS)(entry.content)), match => match[0])),
-				Array.isArrayNonEmpty<string>
-			),
-			number: Schema.decodeUnknownOption(ChapterNumberFromString)(groups['number']),
-			postedAt: DateTime.make(entry.published),
-			revised: Option.some(String.includes('revised')(String.toLowerCase(groups['tags'] ?? ''))),
-			series: Option.some(seriesFromTags(groups['tags'] ?? ''))
-		})
-	) satisfies Option.Option<Post>
+export function postsFromReader(html: string, kind: Series) {
+	const manga = kind === 'manga'
+	return pipe(
+		String.matchAll(Boolean.match(manga, {onFalse: () => WEBCOMIC_RELEASE, onTrue: () => MANGA_RELEASE}))(html),
+		Array.fromIterable,
+		Array.map(match => {
+			const date = match.groups?.['date']
+			const link = match.groups?.['link']
+			if (date === undefined || link === undefined) return Option.none()
+			return Option.map(
+				Option.all({
+					number: Schema.decodeUnknownOption(ChapterNumberFromString)(match.groups?.['number']),
+					postedAt: DateTime.make(Boolean.match(manga, {onFalse: () => date, onTrue: () => `${date} UTC`}))
+				}),
+				found => Post.make({...found, links: [new URL(link, READERS[kind]).href], revised: false, series: kind})
+			)
+		}),
+		Array.getSomes
+	)
 }
 
 export function seriesOf(link: string) {
@@ -224,6 +232,26 @@ function groupPages(pages: CubariSeries['chapters'][string]['groups'][string]) {
 		Array.getSomes(Array.map(pages, pageLink)),
 		// Chapters run to a few dozen pages; the iPhone lays out every page of the list it is given.
 		links => Array.isReadonlyArrayNonEmpty(links) && links.length === pages.length && links.length <= 500
+	)
+}
+
+export function pagesFromReader(html: string, kind: Series) {
+	if (kind === 'webcomic') {
+		// The Next.js page payload carries the ordered URLs, not the rendered HTML.
+		return Array.findFirst(String.matchAll(WEBCOMIC_CHUNK)(html), match =>
+			pipe(
+				Schema.decodeUnknownOption(JsonString)(match[1]),
+				Option.flatMap(String.match(/(?<="urls":)\[[^\]\r\n]+\]/u)),
+				Option.flatMap(pages => Schema.decodeOption(JsonPages)(pages[0])),
+				Option.flatMap(groupPages)
+			)
+		)
+	}
+	return pipe(
+		String.matchAll(MANGA_PAGE)(html),
+		Array.fromIterable,
+		Array.map(match => match.groups?.['link'] ?? ''),
+		groupPages
 	)
 }
 
