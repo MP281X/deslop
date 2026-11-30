@@ -373,16 +373,20 @@ function targetsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 	)
 }
 
-// What a Reach item asks for: its kind and which of the row's free ports, by the item's action name.
+function reachActionName(kind: string, listener?: ItemId) {
+	if (listener === undefined) return `reach-${kind}`
+	return `reach-${kind}.${encodeURIComponent(listener)}`
+}
+
+// What a Reach item asks for: its kind and the listener it named, if that listener is still free.
 export function reachRequest(name: string, row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
-	const parts = String.split(name, '.')
 	return pipe(
 		ExposeInput.fields.kind.literals,
-		Array.findFirst(kind => parts[0] === `reach-${kind}`),
+		Array.findFirst(kind => String.startsWith(`reach-${kind}.`)(name)),
 		Option.flatMap(kind =>
 			pipe(
 				targetsOf(row, free),
-				Array.findFirst((_, index) => parts[1] === `${index}`),
+				Array.findFirst(port => name === reachActionName(kind, port.target.id)),
 				Option.map(port => ({kind, port: port.target}))
 			)
 		)
@@ -403,14 +407,14 @@ function reachItems(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>, pend
 	const targets = targetsOf(row, free)
 	const several = targets.length > 1
 	const choices = Boolean.match(several, {
-		onFalse: () => [{index: 0, label: Option.none<string>()}],
-		onTrue: () => Array.map(targets, (port, index) => ({index, label: Option.some(port.label)}))
+		onFalse: () => [{label: Option.none<string>(), listener: targets[0]?.target.id}],
+		onTrue: () => Array.map(targets, port => ({label: Option.some(port.label), listener: port.target.id}))
 	})
 	return Array.flatMap(ExposeInput.fields.kind.literals, kind =>
 		Array.map(choices, choice => ({
 			checked: !several && Array.some(row.exposures, site => reachOf(site) === kind),
-			disabled: pending || Array.isReadonlyArrayEmpty(targets),
-			id: actionId(`reach-${kind}.${choice.index}`, row.item.id),
+			disabled: pending || choice.listener === undefined,
+			id: actionId(reachActionName(kind, choice.listener), row.item.id),
 			label: Array.join([`Reach: ${String.capitalize(kind)}`, ...Option.toArray(choice.label)], ' '),
 			symbol: 'link'
 		}))
