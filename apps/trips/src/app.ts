@@ -316,7 +316,8 @@ const Screen = Component.define({
 						)
 					})
 				)
-			}
+			},
+			travelFailed: AsyncResult.isFailure(model.travel) && Option.isNone(model.travel.previousSuccess)
 		}
 	},
 	subscriptions: $ => {

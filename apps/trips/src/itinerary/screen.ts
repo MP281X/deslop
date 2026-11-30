@@ -375,6 +375,7 @@ export function boardingPass(flight: Flight, flights: FlightList, now: DateTime.
 			moved: movedOf(lands, arrivalClockOf(flight)),
 			time: arrivalClockOf(flight)
 		},
+		toAirport: day.toAirport,
 		travellers
 	}
 }
