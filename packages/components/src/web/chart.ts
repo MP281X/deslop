@@ -1,11 +1,29 @@
+import {Component, Mount} from '@effect/ui'
 import type {Html} from '@effect/ui/html'
 
-import {Array, Boolean, String, pipe} from 'effect'
+import {Array, Boolean, Effect, MutableRef, Predicate, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {PERCENT, historyChart, tracePaths} from '#src/shared/chart.ts'
 import type {Reading} from '#src/shared/chart.ts'
 import type {HistoryOptions} from '#src/shared/components.ts'
+
+// Each chart's gradient gets its own id, so charts drawn together never share a fill.
+const fillIds = MutableRef.make(0)
+
+function fillHistory(path: SVGPathElement) {
+	const gradient = path.ownerSVGElement?.querySelector('linearGradient')
+	if (Predicate.isNullish(gradient)) return
+	gradient.id = `design-fill-${MutableRef.incrementAndGet(fillIds)}`
+	path.setAttribute('fill', `url(#${gradient.id})`)
+}
+
+const FillHistory = Mount.make('FillDesignHistory', {beforeCommit: true, paint: fillHistory}, (path: SVGPathElement) =>
+	Effect.sync(() => {
+		fillHistory(path)
+		return Component.noop
+	})
+)
 
 function svg<M>(h: Html.H<M>) {
 	return h
@@ -64,13 +82,13 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 								h.el('defs').children(
 									h
 										.el('linearGradient')
-										.attrs({id: 'design-fill', x1: '0', x2: '0', y1: '0', y2: '1'})
+										.attrs({x1: '0', x2: '0', y1: '0', y2: '1'})
 										.children(
 											h.el('stop').attrs({class: 'design-fill-top', offset: '0'}),
 											h.el('stop').attrs({class: 'design-fill-bottom', offset: '1'})
 										)
 								),
-								h.el('path').attrs({class: 'design-area', d: chart.paths.area}),
+								h.path.attr('d', chart.paths.area).onMount(FillHistory({})),
 								h.el('path').attrs({class: 'design-line', d: chart.paths.line, 'vector-effect': 'non-scaling-stroke'})
 							),
 							Array.map(chart.levels, level =>
