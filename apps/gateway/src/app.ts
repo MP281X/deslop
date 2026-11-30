@@ -1,6 +1,19 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 
-import {Array, Boolean, Effect, Function, Option, Redacted, Result, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	Effect,
+	Function,
+	HashMap,
+	HashSet,
+	Option,
+	Redacted,
+	Result,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -18,8 +31,14 @@ import {Action, Copy, Entry, Execute, GatewayRoute, periodOf, readGateway} from 
 import {aiMeteringFields, aiMeteringMessages} from '#ai-metering/screen.ts'
 import {AiKeySecret, KEY_MESSAGE, keyProvider} from '#ai-proxy/contract.ts'
 import {aiProxyFields, aiProxyMessages, credentialAction, keyRows} from '#ai-proxy/screen.ts'
-import type {ServerId} from '#connections/contract.ts'
-import {callsSeries, connectionsFields, connectionsMessages, serverRows} from '#connections/screen.ts'
+import {ServerId} from '#connections/contract.ts'
+import {
+	callsSeries,
+	connectionsFields,
+	connectionsMessages,
+	serverRows,
+	serversNeedingConnection
+} from '#connections/screen.ts'
 import {callsChart, readGroup} from '#usage/screen.ts'
 
 const AccountRead = AsyncResult.Schema({error: Schema.Unknown, success: Account})
@@ -32,6 +51,8 @@ const Model = Schema.Struct({
 	...connectionsFields,
 	account: AccountRead,
 	busy: Schema.Boolean,
+	connectErrors: Schema.HashMap(ServerId, Schema.String),
+	connecting: Schema.UndefinedOr(ServerId),
 	fieldError: Schema.UndefinedOr(Schema.String),
 	fieldVersion: Schema.Int,
 	menuFeedback: Schema.UndefinedOr(Schema.String),
@@ -44,11 +65,12 @@ const Message = UiSchema.TaggedEnum({
 	...aiProxyMessages,
 	...connectionsMessages,
 	Account: {result: AccountRead},
-	ActionFailed: {error: Schema.String, save: Schema.Boolean},
+	ActionFailed: {action: Schema.Literals(['AddServer', 'SaveKey']), error: Schema.String},
 	ActionFinished: {action: Schema.Literals(['AddServer', 'Connect', 'SaveKey'])},
 	Back: {},
 	Chosen: {id: Schema.String},
 	ClearFieldError: {},
+	ConnectFailed: {error: Schema.String, id: ServerId},
 	CopyFeedback: {text: Schema.String},
 	CopyFeedbackExpired: {},
 	Route: {route: GatewayRoute},
@@ -67,7 +89,10 @@ function readEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entr
 
 function runAction(action: Action) {
 	return Command.match(Execute.make({action}), {
-		onFailure: error => Message.ActionFailed({error, save: Action.isAnyOf(['SaveKey'])(action)}),
+		onFailure: error => {
+			if (Action.isAnyOf(['Connect'])(action)) return Message.ConnectFailed({error, id: action.id})
+			return Message.ActionFailed({action: action._tag, error})
+		},
 		onSuccess: () => Message.ActionFinished({action: action._tag})
 	})
 }
@@ -150,6 +175,8 @@ const Screen = Component.define({
 		account: AsyncResult.initial(),
 		aiUsage: AsyncResult.initial(),
 		busy: false,
+		connectErrors: HashMap.empty(),
+		connecting: undefined,
 		dialog: undefined,
 		fieldError: undefined,
 		fieldVersion: 0,
@@ -188,6 +215,7 @@ const Screen = Component.define({
 				})
 			),
 			connect: p.part((el, event: string, id: ServerId) => el.on(event, Message.Perform({id}))),
+			connectError: (id: ServerId) => Option.getOrUndefined(HashMap.get(model.connectErrors, id)),
 			dialog: keyDialog(model),
 			edit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 				el.on(
@@ -263,14 +291,13 @@ const Screen = Component.define({
 	update: {
 		Account: ($, message) => $.evolve({account: message.result}),
 		ActionFailed: ($, message) => {
-			if (message.save && $.model.dialog !== undefined) {
-				return $.evolve({busy: false, dialog: {...$.model.dialog, error: message.error}})
-			}
-			return $.evolve({busy: false, fieldError: message.error})
+			if (message.action === 'AddServer') return $.evolve({busy: false, fieldError: message.error})
+			if ($.model.dialog === undefined) return $.evolve({busy: false})
+			return $.evolve({busy: false, dialog: {...$.model.dialog, error: message.error}})
 		},
 		ActionFinished: ($, message) => {
 			if (message.action === 'SaveKey') return $.evolve({busy: false, dialog: undefined})
-			if (message.action === 'Connect') return $.evolve({busy: false})
+			if (message.action === 'Connect') return $.evolve({busy: false, connecting: undefined})
 			return $.evolve({busy: false, fieldVersion: $.model.fieldVersion + 1})
 		},
 		AiUsage: ($, message) => {
@@ -304,6 +331,14 @@ const Screen = Component.define({
 			)
 		},
 		ClearFieldError: $ => $.evolve({fieldError: undefined, menuFeedback: undefined}),
+		ConnectFailed: ($, message) => {
+			if ($.model.connecting !== message.id) return $.evolve({busy: false})
+			return $.evolve({
+				busy: false,
+				connectErrors: HashMap.set($.model.connectErrors, message.id, message.error),
+				connecting: undefined
+			})
+		},
 		CopyFeedback: ($, message) => $.evolve({menuFeedback: message.text}).run(ExpireCopyFeedback.make({})),
 		CopyFeedbackExpired: $ => $.evolve({menuFeedback: undefined}),
 		EditedKey: ($, message) => {
@@ -317,7 +352,11 @@ const Screen = Component.define({
 		},
 		Perform: ($, message) => {
 			if ($.model.busy) return $.model
-			return $.evolve({busy: true, fieldError: undefined}).run(runAction(Action.cases.Connect.make({id: message.id})))
+			return $.evolve({
+				busy: true,
+				connectErrors: HashMap.remove($.model.connectErrors, message.id),
+				connecting: message.id
+			}).run(runAction(Action.cases.Connect.make({id: message.id})))
 		},
 		Route: ($, message) => {
 			if (periodOf(message.route) === periodOf($.model.route)) return $.evolve({route: message.route})
@@ -329,7 +368,19 @@ const Screen = Component.define({
 			if (!Schema.is(AiKeySecret)(value)) return $.model
 			return $.evolve({busy: true}).run(runAction(Action.cases.SaveKey.make({input: {secret: Redacted.make(value)}})))
 		},
-		Servers: ($, message) => $.evolve({servers: message.result}),
+		Servers: ($, message) => {
+			if (!AsyncResult.isSuccess(message.result)) return $.evolve({servers: message.result})
+			const needsConnection = serversNeedingConnection(message.result.value)
+			return $.evolve({
+				connectErrors: HashMap.filter($.model.connectErrors, (_error, id) => HashSet.has(needsConnection, id)),
+				connecting: pipe(
+					Option.fromUndefinedOr($.model.connecting),
+					Option.filter(id => HashSet.has(needsConnection, id)),
+					Option.getOrUndefined
+				),
+				servers: message.result
+			})
+		},
 		SignedOut: ($, message) => endSignOut($, message, $.props.signIns),
 		SubmitField: ($, message) => {
 			if ($.model.busy) return $.model

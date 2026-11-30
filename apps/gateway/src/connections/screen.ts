@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, HashMap, Number, Option, Order, Schema, pipe} from 'effect'
+import {Array, Boolean, Function, HashMap, HashSet, Number, Option, Order, Schema, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -31,6 +31,15 @@ function serverProblem(server: ConnectionItem) {
 		},
 		onSome: failureMessage
 	})
+}
+
+export function serversNeedingConnection(servers: readonly ConnectionItem[]) {
+	return pipe(
+		servers,
+		Array.filter(server => serverProblem(server) !== undefined),
+		Array.map(server => server.id),
+		HashSet.fromIterable
+	)
 }
 
 function urgency(server: ConnectionItem) {
