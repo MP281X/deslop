@@ -66,7 +66,7 @@ export function readGateway<A extends AsyncResult.AsyncResult<unknown, unknown>,
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({AddServer: {url: Entry}, Connect: {id: ServerId}, SaveKey: {input: AiSetKey}})
 
-// Opens a path on the gateway outside the app: the page navigates, the app hands it to the system.
+// Opens the gateway's Connect page: the web navigates, the iPhone app starts an authentication session.
 export class Open extends Command.Service<Open>()('Gateway/Open', {args: {path: Schema.String}, error: AuthError}) {}
 
 // Puts the gateway's MCP URL on the clipboard.

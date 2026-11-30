@@ -6,8 +6,8 @@ import {Native, NativeApp} from '@effect/ui-native'
 
 import {Array, Effect, Layer, String, pipe} from 'effect'
 
+import {openAuthSessionAsync} from 'expo-web-browser'
 import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
-import Linking from 'react-native/Libraries/Linking/Linking'
 
 import {NativeImage, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -161,16 +161,18 @@ const drawing: GatewayUi<Native.H<never>, ReturnType<typeof components.view>, Vi
 
 const App = GatewayApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))
 
-// The app hands the gateway's own addresses to the system and keeps the MCP URL on the clipboard; signing out asks Auth through the shell's session.
+// The provider's approval closes the browser session only after Gateway has saved the grant.
 const layerActions = Layer.mergeAll(
-	Open.toLayer(request =>
-		Effect.asVoid(
+	Open.toLayer(request => {
+		const start = new URL(`${origins.appOrigin}${request.path}`)
+		start.searchParams.set('native', '1')
+		return Effect.asVoid(
 			Effect.tryPromise({
 				catch: cause => AuthError.make({cause, message: 'Could not open the server’s authorization page'}),
-				try: () => Linking.openURL(`${origins.appOrigin}${request.path}`)
+				try: () => openAuthSessionAsync(start.href, `${origins.scheme}://`)
 			})
 		)
-	),
+	}),
 	Copy.toLayer(() =>
 		Effect.try({
 			catch: cause => AuthError.make({cause, message: 'Couldn’t copy MCP URL'}),

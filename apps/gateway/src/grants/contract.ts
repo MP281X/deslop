@@ -16,6 +16,8 @@ export const OAuthCode = pipe(Schema.NonEmptyString, Schema.brand('GatewayOAuthC
 
 export type ServerParams = typeof ServerParams.Type
 export const ServerParams = Schema.Struct({id: ServerId})
+export type ConnectParams = typeof ConnectParams.Type
+export const ConnectParams = Schema.Struct({...ServerParams.fields, native: Schema.optional(Schema.Literal('1'))})
 
 export type ServerMetadata = typeof ServerMetadata.Type
 export const ServerMetadata = Schema.Struct({

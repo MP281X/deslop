@@ -5,7 +5,7 @@ import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {Auth, requireAdmin} from '@deslop/runtime/server/auth'
 import {AuthError, failureOptions, needsSignIn, signInUrl} from '@deslop/runtime/shared/auth'
 
-import {Callback, ServerParams} from './contract.ts'
+import {Callback, ConnectParams, ServerParams} from './contract.ts'
 import {Grants} from './server.ts'
 
 import type {ServerId} from '#connections/contract.ts'
@@ -54,7 +54,7 @@ export const grantsHttp = HttpRouter.use(router =>
 			returning(
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
-					const params = yield* HttpServerRequest.schemaSearchParams(ServerParams)
+					const params = yield* HttpServerRequest.schemaSearchParams(ConnectParams)
 					return yield* Option.match(
 						yield* pipe(
 							auth.user(request.headers),
@@ -68,7 +68,7 @@ export const grantsHttp = HttpRouter.use(router =>
 							onNone: () => Effect.succeed(HttpServerResponse.redirect(signInUrl(`${url}${request.url}`))),
 							onSome: user =>
 								Effect.flatMap(requireAdmin(user, 'Only an admin can manage MCP servers'), admin =>
-									Effect.map(grants.begin(params.id, admin), started =>
+									Effect.map(grants.begin(params.id, admin, params.native === '1'), started =>
 										Option.match(started.state, {
 											onNone: () => HttpServerResponse.redirect(started.url),
 											onSome: state =>
@@ -98,11 +98,11 @@ export const grantsHttp = HttpRouter.use(router =>
 			if (request.cookies[`__Host-mcp-${params.state}`] !== params.state) {
 				return yield* AuthError.make({message: 'The connection belongs to another browser'})
 			}
-			yield* grants.complete(params, route, user)
+			const destination = yield* grants.complete(params, route, user)
 			// Its tools are read now, not at an agent's next tools/list.
 			yield* gateway.connected(request.headers)
 			return HttpServerResponse.expireCookieUnsafe(
-				HttpServerResponse.redirect('/'),
+				HttpServerResponse.redirect(destination),
 				`__Host-mcp-${params.state}`,
 				COOKIE
 			)
