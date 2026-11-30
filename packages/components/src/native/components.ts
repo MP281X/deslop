@@ -259,8 +259,10 @@ function Form<M>(h: Native.H<M>, _id: string, _submit: Press, children: readonly
 	return h.view.style({gap: 8}).children(...children)
 }
 
-function Paragraph<M>(h: Native.H<M>, text: string) {
-	return h.text.style(styles.body).children(text)
+function Paragraph<M>(h: Native.H<M>, text: string, alert?: boolean) {
+	const paragraph = h.text.style(styles.body).children(text)
+	if (alert === true) return paragraph.prop('accessibilityRole', 'alert')
+	return paragraph
 }
 
 function Logs<M>(h: Native.H<M>, text: string) {

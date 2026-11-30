@@ -19,7 +19,7 @@ export type StashUi<H, C, S> = Components<H, C, S> &
 		header: (host: H, screen: StashScreen) => C | Absent
 		list: (host: H, screen: StashScreen, rows: readonly PaneLeaf<C>[], note: PaneLeaf<C> | Absent) => PaneLeaf<C>
 		listBar: (host: H, screen: StashScreen) => C | Absent
-		sheet: (host: H, screen: StashScreen) => {body: C; height?: number; toolbar?: ToolbarOptions}
+		sheet: (host: H, screen: StashScreen) => {body: PaneLeaf<C>; height?: number; toolbar?: ToolbarOptions}
 		stage: (host: H, screen: StashScreen, options: ListOptions<C>) => S
 		thumbnail: (host: H, path: string) => PaneLeaf<C>
 	}
@@ -72,6 +72,25 @@ function detailOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 	return readerOf(host, screen, ui, screen.detail, relatedOf(host, screen, ui, screen.detail))
 }
 
+function composeSheet<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
+	const sheet = ui.sheet(host, screen)
+	return {
+		...sheet,
+		body: Option.match(Option.fromUndefinedOr(screen.saveProblem), {
+			onNone: () => [sheet.body],
+			onSome: report => [
+				sheet.body,
+				ui.paragraph(host, report, true),
+				ui.button(host, {label: 'Dismiss', press: screen.dismissSaveProblem})
+			]
+		}),
+		dismiss: screen.dismiss,
+		label: 'New note',
+		open: screen.composing,
+		pending: screen.pending
+	}
+}
+
 export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 	const gate = gateOf(host, screen, ui)
 	if (gate !== undefined) return gate
@@ -119,13 +138,7 @@ export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, 
 		mark: MARK,
 		name: 'Stash',
 		selection: screen.selection,
-		sheet: {
-			dismiss: screen.dismiss,
-			label: 'New note',
-			open: screen.composing,
-			pending: screen.pending,
-			...ui.sheet(host, screen)
-		},
+		sheet: composeSheet(host, screen, ui),
 		stale: Boolean.match(screen.stale, {
 			onFalse: Function.constUndefined,
 			onTrue: () => ({retry: screen.retry, text: 'Couldn’t refresh notes'})

@@ -46,6 +46,7 @@ export const notesFields = {
 	problem: Schema.UndefinedOr(Schema.String),
 	revision: Schema.Int,
 	route: StashRoute,
+	save: Schema.UndefinedOr(Schema.Struct({problem: Schema.UndefinedOr(Schema.String)})),
 	selected: Schema.UndefinedOr(NoteItem.json),
 	...signOutState.fields,
 	tag: Schema.UndefinedOr(TagName)
@@ -236,6 +237,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		queueRetryable: AsyncResult.isFailure(state.notes),
 		report: state.problem,
 		saveDisabled: saveDisabled(state),
+		saveProblem: state.save?.problem,
 		tag: state.tag,
 		tags: tagCounts(allNotes(state))
 	}
