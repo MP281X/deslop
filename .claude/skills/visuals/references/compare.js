@@ -122,7 +122,8 @@ function labelOf(side, step) {
 /** @param {Side | undefined} side @param {number | undefined} step */
 function length(side, step) {
 	if (!side || step === undefined) return 0
-	return side.steps[step].end - side.steps[step].start
+	const mark = side.steps[step]
+	return mark.end - mark.start + HOLD * Number([...mark.add, ...mark.chg, ...mark.del].length > 0)
 }
 
 const after = load('after', cut.after)
@@ -310,9 +311,9 @@ const lines = frames.flatMap((frame, s) => {
 		return `${source}trim=start=${mark.start}:end=${mark.end},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${col.duration},trim=duration=${col.duration}[s${s}p${n}]`
 	})
 	const thickness = Math.max(1, Math.round(side.scale))
-	/** @param {string} name @param {number[]} box @param {string} line @param {number} alpha @param {number} width */
-	function outlined(name, box, line, alpha, width) {
-		const gap = 2 * side.scale
+	/** @param {string} name @param {number[]} box @param {string} line @param {number} alpha @param {number} width @param {number} apart */
+	function outlined(name, box, line, alpha, width, apart) {
+		const gap = (2 + apart) * side.scale
 		const [x, y, right, bottom] = box.map(v => Math.round(v * side.scale))
 		return {
 			file: dashed(name, right - x + 2 * gap, bottom - y + 2 * gap, width, 4 * thickness, line, alpha),
@@ -320,30 +321,40 @@ const lines = frames.flatMap((frame, s) => {
 			y: Math.round(y - gap)
 		}
 	}
-	// The tap, dashed blue for a moment from the press, then what the step adds, changes and removes, from the press, or from the start for a removal, to its end.
+	// The tap, dashed blue for a moment from the press, then what the step adds and changes from when its boxes were measured, once the page settled, and what it removes from the start, to the end of the step's held last frame.
 	const marked = timeline.flatMap((col, n) => {
 		const step = steps[n]
 		if (step === undefined) return []
 		const mark = side.steps[step]
 		const on = col.from + Math.max(0, (mark.press ?? mark.start) - mark.start)
+		const settled = col.from + mark.end - mark.start
 		const off = col.from + col.duration
+		const boxes = [...mark.add, ...mark.chg, ...mark.del]
 		return [
 			...[mark.rect]
 				.filter(rect => rect !== undefined && mark.press !== undefined)
 				.map(rect => ({
-					...outlined(`r${s}_${n}`, rect, '0x346bf1', 255, Math.round(1.5 * thickness)),
+					// A tap on a box another mark shares is dashed a few pixels outside it, so the two colours don't blend.
+					...outlined(
+						`r${s}_${n}`,
+						rect,
+						'0x346bf1',
+						255,
+						Math.round(1.5 * thickness),
+						3 * Number(boxes.some(box => box.every((v, i) => Math.abs(v - rect[i]) <= 2)))
+					),
 					when: `between(t,${on},${Math.min(off, on + 0.7)})`
 				})),
 			...mark.add.map((box, m) => ({
-				...outlined(`a${s}_${n}_${m}`, box, ADD, 153, thickness),
-				when: `between(t,${on},${off})`
+				...outlined(`a${s}_${n}_${m}`, box, ADD, 153, thickness, 0),
+				when: `between(t,${settled},${off})`
 			})),
 			...mark.chg.map((box, m) => ({
-				...outlined(`c${s}_${n}_${m}`, box, '0xf59e0b', 178, thickness),
-				when: `between(t,${on},${off})`
+				...outlined(`c${s}_${n}_${m}`, box, '0xf59e0b', 178, thickness, 0),
+				when: `between(t,${settled},${off})`
 			})),
 			...mark.del.map((box, m) => ({
-				...outlined(`d${s}_${n}_${m}`, box, '0xfb414a', 153, thickness),
+				...outlined(`d${s}_${n}_${m}`, box, '0xfb414a', 153, thickness, 0),
 				when: `between(t,${col.from},${off})`
 			}))
 		]

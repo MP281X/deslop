@@ -52,7 +52,7 @@ Advisors give independent verdicts on a tradeoff or one approach apiece. When he
 - The main thread commits and pushes. Before every push, run the repository's `AGENTS.md` checks from the root on each PR, never per package.
 - Once local checks pass and you've walked the proof, start one reviewer for the PR or stack as one diff. Start a fresh re-check for each round of fixes, scoped to those fixes.
 - He merges every PR. Keep yours draft unless `AGENTS.md` says otherwise; you may restack, retarget and close them. Each thread uses `unlink_pull_requests` when its PRs merge or close. Write a review guide only when he clicks for one.
-- Put proof in the PR's Evidence. Report the finish lines once review, re-checks and the PR's required checks pass on its head.
+- Put proof in the PR body as the environment skill shapes it. Report the finish lines once review, re-checks and the PR's required checks pass on its head.
 
 ## Always
 
