@@ -29,7 +29,7 @@ import {Headers, HttpServerRequest} from 'effect/http'
 import {Auth} from '@deslop/runtime/server/auth'
 import {AuthError, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
 
-import {RemoteTool, RemoteTools, ToolArguments} from './contract.ts'
+import {RemoteTools, ToolArguments} from './contract.ts'
 import {compact, prunedTools} from './descriptors.ts'
 
 import {Discovery, failureMessage} from '#connections/contract.ts'
@@ -91,7 +91,10 @@ export class Gateway extends Context.Service<
 			const visible = yield* Ref.make(HashSet.empty<string>())
 			// Each registered name's owner: lists, pruning and calls go by it, never by a name's prefix.
 			const installed = yield* Ref.make<
-				HashMap.HashMap<string, {fingerprint: string; generation: ConnectionGeneration; id: ConnectionState['id']}>
+				HashMap.HashMap<
+					string,
+					{descriptor: McpSchema.Tool; generation: ConnectionGeneration; id: ConnectionState['id']}
+				>
 			>(HashMap.empty())
 			const refreshes = yield* Semaphore.make(1)
 			const scope = yield* Effect.scope
@@ -279,27 +282,30 @@ export class Gateway extends Context.Service<
 					found.tools,
 					Effect.fnUntraced(function* (tool) {
 						const name = yield* namespaced(`${server.id}__${tool.name}`)
-						const fingerprint = yield* Schema.encodeEffect(Schema.fromJsonString(RemoteTool))(tool)
 						const existing = HashMap.get(yield* Ref.get(installed), name)
 						// A name another server already owns stays with it: registering it again would send that server's calls here.
 						if (Option.exists(existing, entry => entry.id !== server.id)) {
 							yield* Effect.logWarning(`${server.name} lists a tool whose name another server owns`, {name})
 							return Option.none<string>()
 						}
-						if (!Option.exists(existing, entry => entry.fingerprint === `${server.generation}:${fingerprint}`)) {
+						const compacted = compact(tool)
+						const descriptor = McpSchema.Tool.make({...compacted, name})
+						// Registering a tool also notifies clients, so compare what the registry actually publishes.
+						if (
+							!Option.exists(
+								existing,
+								entry => entry.generation === server.generation && Equal.equals(entry.descriptor, descriptor)
+							)
+						) {
 							yield* Ref.update(
 								installed,
-								HashMap.set(name, {
-									fingerprint: `${server.generation}:${fingerprint}`,
-									generation: server.generation,
-									id: server.id
-								})
+								HashMap.set(name, {descriptor, generation: server.generation, id: server.id})
 							)
 							yield* registry.addTool({
 								annotations: Context.empty(),
-								handle: (input: unknown) => call(reference, compact(tool), input),
+								handle: (input: unknown) => call(reference, compacted, input),
 								services,
-								tool: McpSchema.Tool.make({...compact(tool), name})
+								tool: descriptor
 							})
 						}
 						return Option.some(name)
@@ -318,7 +324,7 @@ export class Gateway extends Context.Service<
 				)
 			})
 			const lastRead = yield* Ref.make(Option.none<DateTime.Utc>())
-			// Share only in-flight discovery; descriptors remain owned by the MCP registry.
+			// Share only in-flight discovery.
 			const reading = yield* RcMap.make({
 				lookup: Effect.fnUntraced(function* (id: ServerId) {
 					const server = yield* connections.get(id)
