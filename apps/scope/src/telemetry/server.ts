@@ -78,14 +78,12 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			lower(hex(traces.traceId)) AS traceId, lower(hex(spans.span)) AS spanId,
 			nullif(lower(hex(spans.parent)), '') AS parentSpanId,
 			resources.service, resources.runtime, resources.run, resources.version,
-			spans.name, spans.start, spans.duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status, spans.error, spans.exception,
-			json_patch(spans.attributes, json_object('db.query.text', statements.text)) AS attributes
+			spans.name, spans.start, spans.duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status, spans.error, spans.exception
 		`
 		const spanFrom = sql`
 			FROM spans
 			JOIN traces ON traces.id = spans.trace
 			JOIN resources ON resources.id = spans.resource
-			LEFT JOIN statements ON statements.id = spans.statement
 		`
 		const logColumns = sql`
 			logs.id, nullif(lower(hex(traces.traceId)), '') AS traceId, nullif(lower(hex(logs.span)), '') AS spanId,
@@ -105,12 +103,26 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		const listSpans = SqlSchema.findAll({
 			Request: TraceIds,
 			Result: Span,
+			execute: ids => sql`
+				SELECT ${spanColumns}, json_patch(spans.attributes, json_object('db.query.text', statements.text)) AS attributes
+				${spanFrom} LEFT JOIN statements ON statements.id = spans.statement
+				WHERE traces.traceId IN ${traceIds(ids)}
+			`
+		})
+		const listSpanMetadata = SqlSchema.findAll({
+			Request: TraceIds,
+			Result: Span.mapFields(fields => Struct.omit(fields, ['attributes'])),
 			execute: ids => sql`SELECT ${spanColumns} ${spanFrom} WHERE traces.traceId IN ${traceIds(ids)}`
 		})
 		const listLogs = SqlSchema.findAll({
 			Request: TraceIds,
 			Result: Log,
 			execute: ids => sql`SELECT ${logColumns} ${logFrom} WHERE traces.traceId IN ${traceIds(ids)}`
+		})
+		const earliestLog = SqlSchema.findOne({
+			Request: TraceIds,
+			Result: Schema.Struct({at: Schema.OptionFromNullOr(Log.fields.time)}),
+			execute: ids => sql`SELECT min(logs.time) AS at ${logFrom} WHERE traces.traceId IN ${traceIds(ids)}`
 		})
 		const listLinks = SqlSchema.findAll({
 			Request: TraceIds,
@@ -155,7 +167,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			settledBefore: Span.fields.start
 		})
 		const listOperationCounts = SqlSchema.findAll({
-			Request: OverviewRange,
+			Request: Schema.Struct({...OverviewRange.fields, name: Schema.OptionFromNullOr(CountedOperation.fields.name)}),
 			Result: CountedOperation,
 			execute: query => sql`
 				WITH senders AS MATERIALIZED (
@@ -167,6 +179,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					FROM traces JOIN senders ON senders.id = traces.resource
 					WHERE ${operationTrace} AND traces.start >= ${query.cutoff}
 					AND (traces.rooted OR traces.start < ${query.settledBefore})
+					${Option.match(Option.fromNullOr(query.name), {
+						onNone: () => sql``,
+						onSome: name => sql`AND traces.name = ${name}`
+					})}
 				)
 				SELECT app, runtime, name, count(*) AS count, sum(failed) AS failures, max(start) AS latest, ${percentiles}
 				FROM sample GROUP BY app, runtime, name ORDER BY min(start), min(arrival)
@@ -212,25 +228,37 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			}
 		})
 		const listRetainedServices = SqlSchema.findAll({
-			Request: Span.fields.start,
+			Request: Schema.Struct({
+				services: Schema.OptionFromNullOr(Schema.Array(ServiceName)),
+				settledBefore: OverviewRange.fields.settledBefore
+			}),
 			Result: RetainedService,
-			execute: settledBefore => sql`
+			execute: query => sql`
 				SELECT root.service, min(root.runtime = 'ci') AS ci, count(*) AS count, sum(traces.broken IS NOT NULL) AS failures
 				${traceFrom}
-				WHERE ${operationTrace} AND (traces.rooted OR traces.start < ${settledBefore})
+				WHERE ${operationTrace} AND (traces.rooted OR traces.start < ${query.settledBefore})
+				${Option.match(Option.fromNullOr(query.services), {
+					onNone: () => sql``,
+					onSome: services => sql`AND root.service IN ${sql.in(services)}`
+				})}
 				GROUP BY root.service
 			`
 		})
 
 		// The overview as of now, counted over every settled trace; a trace whose root never came joins it a minute after it started.
-		const readOverview = Effect.fnUntraced(function* (range: TimeFrame) {
+		const readOverview = Effect.fn('Telemetry.readOverview')(function* (
+			range: TimeFrame,
+			serviceFilter: Option.Option<readonly ServiceName[]> = Option.none(),
+			name: Option.Option<string> = Option.none()
+		) {
 			const now = yield* DateTime.now
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
-			const services = yield* listRetainedServices(settledBefore)
+			// An operation filter narrows rows, not the retained totals that order the apps.
+			const services = yield* listRetainedServices({services: serviceFilter, settledBefore})
 			const apps = Record.fromIterableWith(services, row => [row.service, appName(row.service)])
 			const query = {apps, cutoff: rangeStart(range, now), settledBefore}
 			const operations = yield* Effect.forEach(
-				yield* listOperationCounts(query),
+				yield* listOperationCounts({...query, name}),
 				Effect.fnUntraced(function* (operation) {
 					const traces = yield* listKeptTraces({
 						...query,
@@ -314,14 +342,17 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				)
 			})
 		})
-		// The traces read together, in one order, and their tree.
-		const component = Effect.fn('Telemetry.read')(function* (id: TraceId) {
-			const traceId = TraceId.make(String.toLowerCase(id))
-			const ids = pipe(
+		const linkedIds = Effect.fnUntraced(function* (traceId: TraceId) {
+			return pipe(
 				yield* listLinkedTraces(traceId),
 				Array.map(row => row.id),
 				Array.sort(Order.String)
 			)
+		})
+		// The traces read together, in one order, and their tree.
+		const component = Effect.fn('Telemetry.read')(function* (id: TraceId) {
+			const traceId = TraceId.make(String.toLowerCase(id))
+			const ids = yield* linkedIds(traceId)
 			const spans = yield* listSpans(ids)
 			const logs = yield* listLogs(ids)
 			if (Array.isReadonlyArrayEmpty(spans) && Array.isReadonlyArrayEmpty(logs)) {
@@ -330,11 +361,38 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			return {ids, tree: traceTree(traceId, spans, logs, yield* listLinks(ids))}
 		})
 
+		// The MCP span page uses the same tree walk without a span's attributes or logs.
+		const readSpanTree = Effect.fn('Telemetry.readSpanTree')(function* (id: TraceId) {
+			const traceId = TraceId.make(String.toLowerCase(id))
+			const ids = yield* linkedIds(traceId)
+			const spans = yield* listSpanMetadata(ids)
+			if (Array.isReadonlyArrayNonEmpty(spans)) {
+				const at = pipe(
+					spans,
+					Array.map(span => span.start),
+					Array.min<DateTime.Utc>(DateTime.Order)
+				)
+				const tree = traceTree(
+					traceId,
+					Array.map(spans, span => ({...span, attributes: {}})),
+					[],
+					yield* listLinks(ids)
+				)
+				return {at, tree}
+			}
+			return yield* Option.match((yield* earliestLog(ids)).at, {
+				onNone: () => TelemetryError.make({message: MISSING}),
+				onSome: at => Effect.succeed({at, tree: traceTree(traceId, [], [], [])})
+			})
+		})
+
 		return {
 			// The pieces of SQL the tools' queries share with the page's.
 			fragments: {logColumns, logFrom, percentiles, traceFrom},
 			// The traces read together, in one order, and their tree.
 			read: component,
+			readOverview,
+			readSpanTree,
 			// What the page watches: read again after each committed write, at most once a second, always the newest.
 			watch: (range: TimeFrame) => Stream.unwrap(Cache.get(overviews, range)),
 			// An open trace reads again only after a write to one of the traces it shows; a read that finds a newly linked trace listens to it too.
