@@ -316,11 +316,9 @@ function within(now: DateTime.Utc, start: DateTime.Utc, end: DateTime.Utc) {
 	return DateTime.isGreaterThanOrEqualTo(now, start) && DateTime.isLessThan(now, end)
 }
 
-// The delay of the departure, or once it left of the landing, since only the landing can still move; counted in fifteen-minute steps so a drifting estimate stays quiet, 14 min 30 s late is under the first step. A landing's steps are kept apart from the departure's, so each is told once.
-function delayStep(flight: Flight, left: boolean) {
-	const delay = Boolean.match(left, {onFalse: () => delayOf(flight), onTrue: () => landingDelayOf(flight)})
-	const step = Math.floor(delay / 15) * 15
-	return {delay, step, value: Boolean.match(left, {onFalse: () => `${step}`, onTrue: () => `lands ${step}`})}
+// Count delay in fifteen-minute steps so a drifting estimate stays quiet.
+function delayStep(delay: number) {
+	return Math.floor(delay / 15) * 15
 }
 
 function checkInAlerts(flight: Flight, now: DateTime.Utc) {
@@ -433,9 +431,98 @@ function connectionAlert(flight: Flight, now: DateTime.Utc, flights: FlightList)
 	)
 }
 
+function gateAlert(flight: Flight, fresh: Flight['live'], left: boolean) {
+	if (left) return Option.none<Alert>()
+	return Option.flatMap(fresh, report =>
+		Option.map(
+			report.departureGate,
+			gate =>
+				({
+					body: Option.getOrElse(labelled('Changed from', report.previousGate), () =>
+						line([
+							Option.some(`Departs ${clockIn(departureOf(flight), flight.from.timeZone)}`),
+							labelled('Terminal', report.departureTerminal)
+						])
+					),
+					category: 'gate',
+					title: `${titleOf(flight)} · Gate ${gate}`,
+					value: gate
+				}) satisfies Alert
+		)
+	)
+}
+
+// Once it left, the departure's delay is history. The landing's steps are told apart from the departure's.
+function delayAlert(flight: Flight, fresh: Flight['live'], left: boolean) {
+	const delay = Boolean.match(left, {onFalse: () => delayOf(flight), onTrue: () => landingDelayOf(flight)})
+	if (!(delay >= 15)) return Option.none<Alert>()
+	const title = titleOf(flight)
+	const step = delayStep(delay)
+	return Option.map(
+		fresh,
+		report =>
+			({
+				body: line([
+					Option.some(
+						Boolean.match(left, {
+							onFalse: () => `Now departs ${clockIn(departureOf(flight), flight.from.timeZone)}`,
+							onTrue: () => `Now lands ${arrivalClockOf(flight)}`
+						})
+					),
+					pipe(
+						report.inboundDelay,
+						Option.map(Duration.toMinutes),
+						Option.filter(late => late >= 15 && !left),
+						Option.map(late => `inbound plane ${late} min late`)
+					)
+				]),
+				category: 'delay',
+				title: Boolean.match(left, {
+					onFalse: () => `${title} is ${delay} min late`,
+					onTrue: () => `${title} lands ${delay} min late`
+				}),
+				value: Boolean.match(left, {onFalse: () => `${step}`, onTrue: () => `lands ${step}`})
+			}) satisfies Alert
+	)
+}
+
+// Boarding moves with the delay and never comes before the time the pass printed; it is called again when the delay crosses a step, replacing the earlier call.
+function boardingAlert(flight: Flight, now: DateTime.Utc, fresh: Flight['live'], left: boolean) {
+	if (left) return Option.none<Alert>()
+	return pipe(
+		flight.boardingAt,
+		Option.map(() => boardsAt(flight)),
+		Option.filter(
+			at =>
+				DateTime.isGreaterThanOrEqualTo(now, DateTime.subtractDuration(at, Duration.minutes(10))) &&
+				DateTime.isLessThan(now, departureOf(flight))
+		),
+		Option.map(
+			at =>
+				({
+					body: line([
+						Option.orElseSome(
+							labelled(
+								'Gate',
+								Option.flatMap(fresh, report => report.departureGate)
+							),
+							Function.constant('Check the gate')
+						),
+						labelled(
+							'group',
+							travellersLine(flight, traveller => traveller.boardingGroup)
+						)
+					]),
+					category: 'boarding',
+					title: `${titleOf(flight)} boards at ${clockIn(at, flight.from.timeZone)}`,
+					value: `${Number.max(0, delayStep(delayOf(flight)))}`
+				}) satisfies Alert
+		)
+	)
+}
+
 function flightAlerts(flight: Flight, now: DateTime.Utc, stale: boolean, context: AlertContext) {
 	const title = titleOf(flight)
-	const departure = clockIn(departureOf(flight), flight.from.timeZone)
 	if (cancelledOf(flight)) {
 		return Array.of<Alert>({
 			body: `${routeOf(flight)} at ${clockIn(flight.departs, flight.from.timeZone)}`,
@@ -443,101 +530,17 @@ function flightAlerts(flight: Flight, now: DateTime.Utc, stale: boolean, context
 			title: `${title} is cancelled`
 		})
 	}
-	const live = Option.filter(flight.live, () => !stale)
+	const fresh = Option.filter(flight.live, () => !stale)
 	const left = Option.exists(flight.live, report => report.state !== 'scheduled')
-	const delay = delayStep(flight, left)
-	// Boarding moves with the delay and never comes before the time the pass printed; it is called again when the delay crosses a step, replacing the earlier call.
-	const boards = Option.map(flight.boardingAt, () => boardsAt(flight))
 	return [
 		...Array.getSomes([
 			Option.filter(
 				Option.some<Alert>({body: routeOf(flight), category: 'diverted', title: `${title} is diverted`}),
 				() => Option.exists(flight.live, report => report.state === 'diverted')
 			),
-			pipe(
-				live,
-				Option.filter(() => !left),
-				Option.flatMap(report => report.departureGate),
-				Option.map<string, Alert>(
-					gate =>
-						({
-							body: Option.getOrElse(
-								labelled(
-									'Changed from',
-									Option.flatMap(live, report => report.previousGate)
-								),
-								() =>
-									line([
-										Option.some(`Departs ${departure}`),
-										labelled(
-											'Terminal',
-											Option.flatMap(live, report => report.departureTerminal)
-										)
-									])
-							),
-							category: 'gate',
-							title: `${title} · Gate ${gate}`,
-							value: gate
-						}) satisfies Alert
-				)
-			),
-			Option.filter(
-				Option.some<Alert>({
-					// Once it left, the departure's delay is history, and only the landing's is told; the plane flying in is named when it is the cause.
-					body: line([
-						Option.some(
-							Boolean.match(left, {
-								onFalse: () => `Now departs ${departure}`,
-								onTrue: () => `Now lands ${arrivalClockOf(flight)}`
-							})
-						),
-						pipe(
-							live,
-							Option.flatMap(report => report.inboundDelay),
-							Option.map(Duration.toMinutes),
-							Option.filter(late => late >= 15 && !left),
-							Option.map(late => `inbound plane ${late} min late`)
-						)
-					]),
-					category: 'delay',
-					title: Boolean.match(left, {
-						onFalse: () => `${title} is ${delay.delay} min late`,
-						onTrue: () => `${title} lands ${delay.delay} min late`
-					}),
-					value: delay.value
-				}),
-				() => delay.delay >= 15 && Option.isSome(live)
-			),
-			pipe(
-				boards,
-				Option.filter(
-					at =>
-						!left &&
-						DateTime.isGreaterThanOrEqualTo(now, DateTime.subtractDuration(at, Duration.minutes(10))) &&
-						DateTime.isLessThan(now, departureOf(flight))
-				),
-				Option.map<DateTime.Utc, Alert>(
-					at =>
-						({
-							body: line([
-								Option.orElseSome(
-									labelled(
-										'Gate',
-										Option.flatMap(live, report => report.departureGate)
-									),
-									Function.constant('Check the gate')
-								),
-								labelled(
-									'group',
-									travellersLine(flight, traveller => traveller.boardingGroup)
-								)
-							]),
-							category: 'boarding',
-							title: `${title} boards at ${clockIn(at, flight.from.timeZone)}`,
-							value: `${Number.max(0, delay.step)}`
-						}) satisfies Alert
-				)
-			)
+			gateAlert(flight, fresh, left),
+			delayAlert(flight, fresh, left),
+			boardingAlert(flight, now, fresh, left)
 		]),
 		...checkInAlerts(flight, now),
 		...departureAlerts(flight, now, context),
@@ -546,7 +549,7 @@ function flightAlerts(flight: Flight, now: DateTime.Utc, stale: boolean, context
 }
 
 // The news worth a notification, each under a key sent once: check-in, the plan and when to leave by the clock, the rest as FlightAware reports it; a cancellation is the only news a cancelled flight gets, from two days out.
-export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContext) {
+export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContext): Alert[] {
 	if (
 		DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(flight), Duration.hours(1))) ||
 		(cancelledOf(flight) && DateTime.isLessThan(now, DateTime.subtractDuration(flight.departs, Duration.hours(48))))

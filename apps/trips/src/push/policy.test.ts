@@ -785,6 +785,31 @@ it('calls boarding ten minutes before the pass says, moved by the delay, and aga
 	)
 })
 
+it('keeps boarding tied to the last reported timing and departure state, but drops a stale gate', () => {
+	const pass = {...RYANAIR, boardingAt: Option.some(DateTime.makeUnsafe('2026-11-24T09:00:00Z'))}
+	const now = DateTime.makeUnsafe('2026-11-24T09:40:00Z')
+	const late = {
+		departureEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T10:20:00Z')),
+		departureGate: 'A3'
+	}
+	assert.deepStrictEqual(
+		Array.map(
+			[
+				liveFor(pass, {...late, checkedAt: DateTime.toEpochMillis(now)}),
+				liveFor(pass, late),
+				liveFor(pass, {...late, state: 'departed'})
+			],
+			flight =>
+				Option.map(alertAt(flight, now, NO_CONTEXT, 'boarding'), alert => [alert.body, alert.title, alert.value])
+		),
+		[
+			Option.some(['Gate A3', 'FR 1234 boards at 10:50', '45']),
+			Option.some(['Check the gate', 'FR 1234 boards at 10:50', '45']),
+			Option.none()
+		]
+	)
+})
+
 it("lets a running activity tell its flight's changes, not the plan, only to the iPhone it runs on", () => {
 	const phone = Device.make({...STARTER, kind: 'alert'})
 	const other = Device.make({
