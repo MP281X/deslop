@@ -1,8 +1,8 @@
 # Maintenance
 
-A pass runs Update, then Reconcile, then Check on `worker`, and the Mac's steps when it is on, then reports faults, what it can't place, denied steps and an update waiting on the user's restart. Remove with `rm -r` or `sudo rm -r`, never `-f`: Codex rejects any forced `rm` without asking. A refusal or failure skips only its step.
+A pass runs Update, then Reconcile, then Check on `worker`, and the Mac's steps when it is on, then reports only what needs the user: faults, what it can't place and denied steps. It never reports Dual's public preview, listeners on all interfaces, a T3 update waiting on the user's restart, or caches in use. Remove with `rm -r` or `sudo rm -r`, never `-f`: Codex rejects any forced `rm` without asking. A refusal or failure skips only its step.
 
-- **The user's.** `t3 update`, `t3 doctor --fix`, `t3 service restart` and reboots; never report a pending T3 update.
+- **The user's.** `t3 update`, `t3 doctor --fix`, `t3 service restart` and reboots.
 - **Never touch** history (T3's databases and logs, `~/.claude/projects`, `~/.codex/sessions`), credentials, production data, running jobs or worktrees of running threads.
 
 ## State
@@ -15,9 +15,9 @@ A pass runs Update, then Reconcile, then Check on `worker`, and the Mac's steps 
 - **sysctl.** `/etc/sysctl.d` holds `90-agents.conf`, `90-unprivileged-ports.conf` and Debian's `README.sysctl`.
 - **`/etc`** beyond what packages own and Debian generates (accounts, host keys, locale, fstab, network, apt keys and sources): only the files Setup writes. No backups (`*.old`, dated `ufw` rules, sed's `*e` copies) or leftovers of purged packages.
 - **Ports** (`sudo ss -ltnup`): `sshd` on 22; Deploy's Caddy on TCP 80 and 443, UDP 443 and its admin port on `127.0.0.1`; Deploy's apps on `127.0.0.1:51xx`; T3 on `127.0.0.1:3773` and its Connect `cloudflared`; `tailscaled`; Minecraft on 25565.
-- **Home.** `deslop`; `dual`, whose `dev/*` branches hold dev's unpushed work; `minecraft`, whose `data/world` is dev's old world, never selected; dev's Dual work in `dual-rethink`, `dual-preview-seed` and `dual-work`; `.deslop` with one folder per app, some apps' `.env` and `threads-backup`, his archive of old machines' Claude, Codex and OpenCode history; `.aws`, `.cache`, `.claude`, `.claude.json`, `.codex`, `.config`, `.docker`, `.local` (its `bin` holds only the `claude` and `fd` links), `.npm`, `.ssh`, `.t3`, `.vite-plus`; `.bashrc`, `.bash_history`, `.bash_logout`, `.profile`; `.gitconfig`, `.gitconfig-github`, `.gitconfig-datapizza`. `/root` holds only Debian's skeleton.
+- **Home.** `deslop`; `dual`, whose `dev/*` branches hold dev's unpushed work; `minecraft`, whose live world is the folder named by `level-name` in the running service's `server.properties`; `~/minecraft-backups` holds the restore points named by the Minecraft README; dev's Dual work in `dual-rethink`, `dual-preview-seed` and `dual-work`; `.deslop` with one folder per app, some apps' `.env` and `threads-backup`, his archive of old machines' Claude, Codex and OpenCode history; `.aws`, `.cache`, `.claude`, `.claude.json`, `.codex`, `.config`, `.docker`, `.local` (its `bin` holds only the `claude` and `fd` links), `.npm`, `.ssh`, `.t3`, `.vite-plus`; `.bashrc`, `.bash_history`, `.bash_logout`, `.profile`; `.gitconfig`, `.gitconfig-github`, `.gitconfig-datapizza`. `/root` holds only Debian's skeleton. Leave `~/.gnupg`, `~/.agent-device` logs, `~/.expo` and `~/.alchemy` alone; their tools recreate them.
 - **Docker.** The `bridge`, `host` and `none` networks; containers, volumes, images and build cache only while their thread's preview, test run or build runs.
-- **Dual's public preview**, his one approved exception to [Previews](../SKILL.md#previews), stays running: the detached worktree `~/.t3/worktrees/dual/dual-preview`, its `preview-dual-preview` unit and listeners, its `wt-50116f654203` containers, volumes and network, the `dual-agent-sandbox:preview` and `dual-plugin-worker:preview` images its runs start, its `tailscale serve` port and Deploy's `dual-preview` exposure.
+- **Dual's public preview**, his one approved exception to [Previews](../SKILL.md#previews), stays running: its dedicated worktree and `preview-*` unit with their listeners, the containers, volumes and network of that worktree, the images its runs start, its `tailscale serve` port and its Deploy exposure.
 
 ## Update
 
@@ -28,39 +28,23 @@ A pass runs Update, then Reconcile, then Check on `worker`, and the Mac's steps 
 
 ## Reconcile
 
-Bring `worker` to [State](#state): remove what it doesn't declare, restore what is missing from [Setup and repair](#setup-and-repair). What it doesn't declare but may be someone's data, such as an unknown backup, stays and is reported.
+Bring `worker` to [State](#state): remove what it doesn't declare, restore what is missing from [Setup and repair](#setup-and-repair). What it doesn't declare but may be someone's data, such as an unknown backup, stays; ask the user once what it is and record the answer here as a rule, so later passes handle it without asking.
 
 - **Packages.** `sudo apt-mark auto` undeclared manual packages, then `sudo apt-get autoremove --purge -y`; `sudo apt-get purge -y` the ones `dpkg -l` shows as `rc`.
 - **Units.** `systemctl [--user] disable --now` and remove undeclared ones, then `daemon-reload`.
 
-A thread owns a worktree through `worktreePath` in `orchestration_v2_projection_threads.payload_json`, its delegated children through `lineage.rootThreadId`; `settledAt`, `archived_at` or `deleted_at` settles it. Remove a worktree only when its thread is settled and, re-read right before removal, still settled with no process using it: the project's settle script, `git worktree remove --force --force`, `git worktree prune`.
+A thread owns a worktree through `worktreePath` in `orchestration_v2_projection_threads.payload_json`, its delegated children through `lineage.rootThreadId`; `settledAt`, `archived_at` or `deleted_at` settles it. Remove a worktree only when its thread is settled and, re-read right before removal, still settled with no process using it: the project's settle script, `git worktree remove --force --force`, `git worktree prune`. Remove a finished thread's worktree when its branch has a merged or closed PR, even when dirty. Otherwise keep uncommitted changes.
 
 - **Tool caches**, when unused: `ms-playwright`, `node-gyp`, `puppeteer` and `google-chrome-for-testing-headless` in `~/.cache`, and `~/.npm/_npx`.
 - **Claude versions.** `~/.local/share/claude/versions/<version>` except the one `claude --version` reports.
 - **T3 versions.** Skip while `service-state.json` shows an uncommitted update. Keep `activeVersion`, the launcher named in `~/.config/systemd/user/t3code.service`'s `ExecStart`, and newer versions under `~/.t3/runtime/versions`.
 - **Docker**, when no Docker or Compose build runs: `docker image prune -a -f`, only `-f` while Dual's public preview runs, since its sandbox images have no container between runs; `docker builder prune -a -f`; never `docker system prune`.
 - **pnpm**, when no install runs: `pnpm store prune`.
-- **Previews** of gone worktrees: Alchemy's `preview:destroy`; stopped `preview-*` units; `docker rm -f -v` their containers, including Dual's `dualos-local-*-wt-<hash>` Postgres and OpenSandbox ones, whose seed data no other worktree uses. Also leftover `testcontainers-ryuk-*` and finished test runs' unnamed Postgres containers.
-- **Local branches** in `~/deslop` and `~/dual`: `git branch -D` only branches no worktree checks out, never the default branch or `~/dual`'s `dev/*`.
-- **Remote branches**, only through this block: it deletes a branch whose merged or closed PR's head is the branch tip, whose nonempty commit list is all the user's, and which no worktree checks out; a failed query keeps it.
+- **Previews.** Match the unit's working directory to its T3 worktree or thread scratchpad. Stop a finished thread's preview with its `tailscale serve` route, even if its worktree is already gone. Remove routes with no backing listener without reporting them. Leave Dual's public preview and its dependencies running.
+- **Preview containers.** Match Dual's Postgres and OpenSandbox containers to their stage, which is derived from the preview worktree's absolute path; confirm the origin from the sandbox's bind mount. Remove them only when no worktree uses their seed data. Use Alchemy's `preview:destroy` for an unused stage with its worktree still present, otherwise remove the matched containers. Remove leftover `testcontainers-ryuk-*` and finished test runs' unnamed Postgres containers.
+- **Branches.** In either repo, fetch and prune the remote, and identify its default branch from the remote's HEAD. Consider local and remote tips separately, never the default branch or Dual's saved `dev/*`. For each tip, require a nonempty `git log <remote-default>..<tip> --format=%ae` with only the user's author email for that remote. Check the host for open PRs from the branch, T3 for running threads and delegates using it, and Git for checkouts outside T3. A failed query keeps the branch. Unlink any merged or closed PR from its thread. Recheck before deleting. A finished T3 worktree kept for its uncommitted changes can be detached at its current tip without discarding those changes. Delete with `git branch -D` locally or `git push <remote> --delete <branch>` remotely. This approved remote deletion is an exception to pushing only your own branch; a guard refusal still stops the step.
 
-```bash
-git fetch -q --prune origin
-for b in $(git for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin | grep -vx 'HEAD\|main\|master'); do
-  if git remote get-url origin | grep -q github.com; then
-    pr=$(gh pr list --head "$b" --state all --json state,commits,headRefOid -q '.[0]') || continue
-    s=$(jq -r '.state // empty' <<<"$pr"); h=$(jq -r '.headRefOid // empty' <<<"$pr"); a=$(jq -r '[.commits[].authors[].email] | unique | join(" ")' <<<"$pr")
-  else
-    mr=$(glab mr list --source-branch "$b" --all -F json | jq '.[0]') || continue
-    s=$(jq -r '.state // empty' <<<"$mr"); h=$(jq -r '.sha // empty' <<<"$mr"); a=$(glab api "projects/:id/merge_requests/$(jq -r .iid <<<"$mr")/commits" | jq -r '[.[].author_email] | unique | join(" ")')
-  fi
-  case "$s" in MERGED|CLOSED|merged|closed) ;; *) continue ;; esac
-  [ "$h" = "$(git rev-parse "origin/$b")" ] && [ -n "$a" ] && [ "$a" = "$(git config user.email)" ] || continue
-  git worktree list --porcelain | grep -qxF "branch refs/heads/$b" || git push -q origin --delete "$b"
-done
-```
-
-- **Mac caches**, and Vite+ and Node versions other than the active ones under `~/.vite-plus`:
+- **Mac caches**, only when unused, and Vite+ and Node versions other than the active ones under `~/.vite-plus`:
 
 ```bash
 find ~/Library/Caches -maxdepth 1 -type d \( -iname '*updater*' -o -name '*.ShipIt' -o -name 'com.apple.Safari*' -o -name 'com.t3tools.t3code*' \) -exec rm -r -- {} +
@@ -73,7 +57,6 @@ rm -r ~/Library/Caches/Google/Chrome ~/.npm ~/.vite-plus/package_manager
 ## Check
 
 - **Disk.** `df -h` and `df -i` per mount; `du -xhd1` under the home, `/var/lib` and `/tmp`; `sudo lsof -l +L1 -nP` for deleted-but-open files.
-- **Ports.** A container published on `0.0.0.0` is a fault.
 - **Units.** `systemctl --failed` and `systemctl --user --failed` are empty.
 - **Docker.** `docker info` runs without `sudo`; otherwise T3 started before `mp281x` joined `docker`, and the reboot is the user's.
 - **Agents.** `find ~/.claude/settings.json ~/.claude/agents/pair.md ~/.claude/skills ~/.codex/config.toml ~/.codex/instructions.md ~/.codex/rules/deny.rules ~/.codex/skills/{*,.system} -maxdepth 0 ! -type l` prints only `~/.codex/skills/.system`; `find -L ~/.claude/skills ~/.codex/skills -maxdepth 1 -type l` prints nothing; `~/deslop` is clean on current `main`.
