@@ -1,10 +1,10 @@
-// node compare.js <cut.json>: cuts a Before and an After recording into one side-by-side video; see SKILL.md.
+// node compare.js <cut.json>: cuts a Before and an After recording into one video, Before above After when the part of the page the steps use is wider than a phone's, else side by side; the tap and each step's `add`, `chg` and `del` boxes are dashed as in the prototype's cards; see SKILL.md.
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 
-/** @typedef {{end: number, key: string, label: string, parts: number[][], press?: number, rect?: number[], start: number}} Mark */
+/** @typedef {{add: number[][], chg: number[][], del: number[][], end: number, key: string, label: string, parts: number[][], press?: number, rect?: number[], start: number}} Mark */
 /** @typedef {{result: {marks: Mark[], outcomes: string[], viewport: number[]}, startedAt: string, video: string}} Recording */
 /** @typedef {{after: Recording, before?: Recording, out: string}} Cut */
 /** @typedef {{name: string, scale: number, steps: Mark[], video: string, viewport: number[]}} Side */
@@ -13,9 +13,9 @@ import {join} from 'node:path'
 
 const FPS = 30
 const PAD = 16
-const MIN = [360, 200]
+const MIN = [340, 200]
 const HOLD = 1.5
-// The prototype's look, at three device pixels per CSS pixel, in its dark theme's colours.
+// The prototype's look, at three device pixels per CSS pixel, in its dark theme's colours; its change colours, amber and red, are written where used.
 const K = 3
 const BACKGROUND = '0x0a0a0a'
 const FOREGROUND = '0xf5f5f5'
@@ -161,12 +161,17 @@ function own(side) {
 	if (side === before) return timeline.map(col => col.b)
 	return timeline.map(col => col.a)
 }
-// The part of the page a side's kept steps use, in CSS pixels, padded.
+// The part of the page a side's kept steps use or mark, in CSS pixels, padded.
 /** @param {Side} side */
 function region(side) {
 	const parts = own(side)
 		.filter(step => step !== undefined)
-		.flatMap(step => side.steps[step].parts)
+		.flatMap(step => [
+			...side.steps[step].parts,
+			...side.steps[step].add,
+			...side.steps[step].chg,
+			...side.steps[step].del
+		])
 	if (parts.length === 0) return {b: side.viewport[1], r: side.viewport[0], x: 0, y: 0}
 	return {
 		b: Math.max(...parts.map(part => part[3])) + PAD,
@@ -186,14 +191,21 @@ function even(n) {
 	return Math.round(n / 2) * 2
 }
 
-// Panes of one size, each showing its region at the largest scale that fits.
-const pane = even((640 * K - GAP * (sides.length - 1)) / sides.length)
+// Panes of one size, as wide as the widest region at the recordings' own scale, never shrunk; Before sits above After once that region is wider than a phone's.
 const frames = sides.map(side => {
 	const r = region(side)
-	const z = Math.min(side.scale, pane / grow(r.x, r.r, MIN[0], side.viewport[0])[1])
-	return {r, side, tall: Math.min(side.viewport[1], Math.max(MIN[1], r.b - r.y)) * z, z}
+	return {
+		h: Math.min(side.viewport[1], Math.max(MIN[1], r.b - r.y)),
+		r,
+		side,
+		w: grow(r.x, r.r, MIN[0], side.viewport[0])[1]
+	}
 })
-const height = even(Math.min(2160, Math.max(...frames.map(frame => frame.tall))))
+const widest = Math.max(...frames.map(frame => frame.w))
+const stacked = sides.length === 2 && widest > MIN[0]
+const z = Math.min(...sides.map(side => side.scale))
+const pane = even(widest * z)
+const height = even(Math.max(...frames.map(frame => frame.h)) * z)
 
 /** @param {string} name @param {string} value */
 function text(name, value) {
@@ -239,6 +251,28 @@ function outline(name, w, h, radius, thickness, line, fill) {
 	])
 	return file
 }
+// A dashed outline as an image to lay over the video, as the prototype marks a part, `alpha` of 255 opaque.
+/** @param {string} name @param {number} w @param {number} h @param {number} thickness @param {number} dash @param {string} line @param {number} alpha */
+function dashed(name, w, h, thickness, dash, line, alpha) {
+	const file = join(dir, `${name}.png`)
+	const top = `lt(Y,${thickness})+gte(Y,H-${thickness})`
+	const edge = `${top}+lt(X,${thickness})+gte(X,W-${thickness})`
+	execFileSync('ffmpeg', [
+		'-v',
+		'error',
+		'-y',
+		'-f',
+		'lavfi',
+		'-i',
+		`color=c=black:s=${w}x${h}`,
+		'-vf',
+		`format=rgba,geq=r=${channel(line, 16)}:g=${channel(line, 8)}:b=${channel(line, 0)}:a='${alpha}*gt(${edge},0)*lt(mod(if(${top},X,Y),${2 * dash}),${dash})'`,
+		'-frames:v',
+		'1',
+		file
+	])
+	return file
+}
 /** @template T @param {Side} side @param {T} onAfter @param {T} onBefore @returns {T} */
 function pick(side, onAfter, onBefore) {
 	if (side === after) return onAfter
@@ -275,32 +309,51 @@ const lines = frames.flatMap((frame, s) => {
 		const mark = side.steps[step]
 		return `${source}trim=start=${mark.start}:end=${mark.end},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${col.duration},trim=duration=${col.duration}[s${s}p${n}]`
 	})
-	const colour = pick(side, ADD, '0x346bf1')
-	// The tap's ring, as the prototype draws it, for a moment from the press: green on After, whose kept steps are all new.
-	const rings = timeline.flatMap((col, n) => {
+	const thickness = Math.max(1, Math.round(side.scale))
+	/** @param {string} name @param {number[]} box @param {string} line @param {number} alpha @param {number} width */
+	function outlined(name, box, line, alpha, width) {
+		const gap = 2 * side.scale
+		const [x, y, right, bottom] = box.map(v => Math.round(v * side.scale))
+		return {
+			file: dashed(name, right - x + 2 * gap, bottom - y + 2 * gap, width, 4 * thickness, line, alpha),
+			x: Math.round(x - gap),
+			y: Math.round(y - gap)
+		}
+	}
+	// The tap, dashed blue for a moment from the press, then what the step adds, changes and removes, from the press, or from the start for a removal, to its end.
+	const marked = timeline.flatMap((col, n) => {
 		const step = steps[n]
 		if (step === undefined) return []
 		const mark = side.steps[step]
-		if (!mark.rect || mark.press === undefined) return []
-		const gap = 3 * side.scale
-		const [x, y, right, bottom] = mark.rect.map(v => Math.round(v * side.scale))
-		const on = col.from + Math.max(0, mark.press - mark.start)
-		const file = outline(
-			`r${s}_${n}`,
-			right - x + 2 * gap,
-			bottom - y + 2 * gap,
-			4 * side.scale,
-			2 * side.scale,
-			colour
-		)
-		return [{file, when: `between(t,${on},${Math.min(col.from + col.duration, on + 0.7)})`, x: x - gap, y: y - gap}]
+		const on = col.from + Math.max(0, (mark.press ?? mark.start) - mark.start)
+		const off = col.from + col.duration
+		return [
+			...[mark.rect]
+				.filter(rect => rect !== undefined && mark.press !== undefined)
+				.map(rect => ({
+					...outlined(`r${s}_${n}`, rect, '0x346bf1', 255, Math.round(1.5 * thickness)),
+					when: `between(t,${on},${Math.min(off, on + 0.7)})`
+				})),
+			...mark.add.map((box, m) => ({
+				...outlined(`a${s}_${n}_${m}`, box, ADD, 153, thickness),
+				when: `between(t,${on},${off})`
+			})),
+			...mark.chg.map((box, m) => ({
+				...outlined(`c${s}_${n}_${m}`, box, '0xf59e0b', 178, thickness),
+				when: `between(t,${on},${off})`
+			})),
+			...mark.del.map((box, m) => ({
+				...outlined(`d${s}_${n}_${m}`, box, '0xfb414a', 153, thickness),
+				when: `between(t,${col.from},${off})`
+			}))
+		]
 	})
-	const ringed = rings.map(
+	const ringed = marked.map(
 		(ring, n) =>
 			`movie=${ring.file}[k${s}_${n}];[c${s}_${n}][k${s}_${n}]overlay=x=${ring.x}:y=${ring.y}:enable='${ring.when}'[c${s}_${n + 1}]`
 	)
-	const [x, w] = grow(frame.r.x, frame.r.r, pane / frame.z, side.viewport[0])
-	const [y, h] = grow(frame.r.y, frame.r.b, height / frame.z, side.viewport[1])
+	const [x, w] = grow(frame.r.x, frame.r.r, pane / z, side.viewport[0])
+	const [y, h] = grow(frame.r.y, frame.r.b, height / z, side.viewport[1])
 	const name = pick(side, 'After', 'Before')
 	// The prototype's tile: its name in a bordered chip, the step beside it, the screen in a rounded frame below.
 	const chip = Math.round(name.length * FONT * 0.6 + 2 * (CHIP.pad + CHIP.border))
@@ -320,7 +373,7 @@ const lines = frames.flatMap((frame, s) => {
 		...ringed,
 		`movie=${border}[f${s}]`,
 		`movie=${badge}[b${s}]`,
-		`[c${s}_${rings.length}]crop=${even(w * side.scale)}:${even(h * side.scale)}:${even(x * side.scale)}:${even(y * side.scale)},scale=${even(w * frame.z)}:${even(h * frame.z)}:flags=lanczos,pad=${pane}:${height}:(ow-iw)/2:0:${BACKGROUND}[p${s}]`,
+		`[c${s}_${marked.length}]crop=${even(w * side.scale)}:${even(h * side.scale)}:${even(x * side.scale)}:${even(y * side.scale)},scale=${even(w * z)}:${even(h * z)}:flags=lanczos,pad=${pane}:${height}:(ow-iw)/2:0:${BACKGROUND}[p${s}]`,
 		`[p${s}][f${s}]overlay[q${s}]`,
 		`[q${s}]pad=iw:ih+${BAR}:0:${BAR}:${BACKGROUND}[h${s}]`,
 		[
@@ -334,6 +387,7 @@ const lines = frames.flatMap((frame, s) => {
 /** @returns {string} */
 function joined() {
 	if (sides.length === 1) return '[v0]format=yuv420p[out]'
+	if (stacked) return `[v0]pad=iw:ih+${GAP}:0:0:${BACKGROUND}[l];[l][v1]vstack=inputs=2,format=yuv420p[out]`
 	return `[v0]pad=iw+${GAP}:ih:0:0:${BACKGROUND}[l];[l][v1]hstack=inputs=2,format=yuv420p[out]`
 }
 const script = join(dir, 'filter.txt')
@@ -345,7 +399,7 @@ execFileSync(
 		'error',
 		'-y',
 		...sides.flatMap(side => ['-i', side.video]),
-		'-filter_complex_script',
+		'-/filter_complex',
 		script,
 		'-map',
 		'[out]',
