@@ -7,17 +7,18 @@ import {HOUR} from '@deslop/components/chart'
 import type {HistoryOptions} from '@deslop/components/components'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {countOf} from '@deslop/runtime/shared/format'
+import {timeFrameLabel} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {UsageRange} from './contract.ts'
 
-const SPANS = {
-	'1h': {label: 'last hour', ticks: ['−60m', '−30m', 'now']},
-	'7d': {label: 'last 7 days', ticks: ['−7d', '−3.5d', 'now']},
-	'10m': {label: 'last 10 minutes', ticks: ['−10m', '−5m', 'now']},
-	'24h': {label: 'last 24 hours', ticks: ['−24h', '−12h', 'now']},
-	'30d': {label: 'last 30 days', ticks: ['−30d', '−15d', 'now']}
-} satisfies Record<TimeFrame, {label: string; ticks: readonly string[]}>
+const TICKS = {
+	'1h': ['−60m', '−30m', 'now'],
+	'7d': ['−7d', '−3.5d', 'now'],
+	'10m': ['−10m', '−5m', 'now'],
+	'24h': ['−24h', '−12h', 'now'],
+	'30d': ['−30d', '−15d', 'now']
+} satisfies Record<TimeFrame, readonly string[]>
 
 // The history chart plots one rolling hour, so a period's slots are spread across an hour that starts at zero; the ruler names the span they really cover.
 const CHART_NOW = DateTime.makeUnsafe(Duration.toMillis(HOUR))
@@ -97,9 +98,9 @@ export function callsChart(frame: TimeFrame, values: readonly number[]): History
 			value: Option.some(value)
 		})),
 		restarts: [],
-		ruler: SPANS[frame].ticks,
+		ruler: TICKS[frame],
 		summary: `peak ${countOf(Array.reduce(values, 0, Number.max))}`,
-		title: `Calls · ${SPANS[frame].label}`,
+		title: `Calls · ${timeFrameLabel(frame)}`,
 		unit: ''
 	}
 }

@@ -201,15 +201,7 @@ const publicAccess: readonly Access[] = [
 	})),
 	{app: 'trips', callers: ['member'], surface: 'http POST /share'},
 	...Array.map(
-		[
-			'flights.events',
-			'flights.save',
-			'flights.remove',
-			'tracking.refresh',
-			'travel.list',
-			'travel.set',
-			'push.register'
-		],
+		['flights.events', 'flights.save', 'flights.remove', 'travel.list', 'travel.set', 'push.register'],
 		name => ({app: 'trips', callers: ['member'] as const, surface: `rpc ${name}`})
 	)
 ]

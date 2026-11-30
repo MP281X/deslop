@@ -1,0 +1,58 @@
+import {Array, Option, String, pipe} from 'effect'
+
+import type {Components} from '@deslop/components/components'
+import type {Absent, PaneContent, PaneLeaf} from '@deslop/components/model'
+
+import type {Reader, StashScreen} from '#app'
+
+// The parts of a note the hosts draw differently.
+export type ReaderUi<H, C> = {
+	body: (host: H, screen: StashScreen, raw: string) => PaneLeaf<C>
+	denied: (host: H) => PaneLeaf<C>
+	loadingNote: (host: H) => PaneLeaf<C>
+	meta: (host: H, note: Reader) => PaneLeaf<C>
+	pictures: (host: H, note: Reader) => PaneLeaf<C>
+	retry: (host: H, screen: StashScreen, text: string) => PaneLeaf<C>
+	status: (host: H, text: string, failed: boolean) => PaneLeaf<C>
+	summary: (host: H, text: string) => PaneLeaf<C>
+	tags: (host: H, screen: StashScreen, tags: Reader['tags']) => PaneLeaf<C>
+}
+
+// An open note: its title, source and time, pictures, status, summary, tags and body, then the notes that share a tag.
+export function readerOf<H, C, S>(
+	host: H,
+	screen: StashScreen,
+	ui: ReaderUi<H, C> & Pick<Components<H, C, S>, 'headline'>,
+	note: Reader,
+	related: PaneLeaf<C> | Absent
+): PaneContent<PaneLeaf<C>> {
+	if (note.denied) return ui.denied(host)
+	return Array.getSomes([
+		Option.some(ui.headline(host, {title: note.title})),
+		Option.some(ui.meta(host, note)),
+		pipe(
+			note,
+			Option.liftPredicate(item => Array.isReadonlyArrayNonEmpty(item.pictures)),
+			Option.map(item => ui.pictures(host, item))
+		),
+		Option.map(Option.fromUndefinedOr(note.status), text => ui.status(host, text, note.statusFailed)),
+		pipe(
+			note.summary,
+			Option.liftPredicate(String.isNonEmpty),
+			Option.map(text => ui.summary(host, text))
+		),
+		pipe(
+			note,
+			Option.liftPredicate(item => Array.isReadonlyArrayNonEmpty(item.tags)),
+			Option.map(item => ui.tags(host, screen, item.tags))
+		),
+		Option.map(Option.fromUndefinedOr(note.body), raw => ui.body(host, screen, raw)),
+		pipe(
+			note,
+			Option.liftPredicate(item => item.loading),
+			Option.map(() => ui.loadingNote(host))
+		),
+		Option.map(Option.fromUndefinedOr(note.retry), text => ui.retry(host, screen, text)),
+		Option.fromUndefinedOr(related)
+	])
+}

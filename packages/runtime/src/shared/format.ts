@@ -79,6 +79,17 @@ export function clockOf(at: DateTime.DateTime, unit: ClockUnit = 'minute') {
 	return inZone(at, unit)
 }
 
+// The time of day at a place, by its IANA zone: "15:28" at a station.
+export function clockIn(at: DateTime.Utc, timeZone: string, unit: ClockUnit = 'minute') {
+	return clockOf(DateTime.makeZonedUnsafe(at, {timeZone}), unit)
+}
+
+// Whether both fall on one calendar day, in the first one's zone: this device's for a UTC instant, its own for a zoned one.
+export function isSameDay(at: DateTime.DateTime, other: DateTime.DateTime) {
+	const day = dateFormat(at, 'dayWithYear')
+	return day.format(DateTime.toEpochMillis(at)) === day.format(DateTime.toEpochMillis(other))
+}
+
 // A day: "21 Oct" this year, "21 Oct 2025" in another.
 export function dayOf(at: DateTime.DateTime, now: DateTime.DateTime) {
 	const year = dateFormat(at, 'year')

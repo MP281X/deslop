@@ -7,10 +7,10 @@ import {Pressable} from '@effect/ui-native/kit'
 
 import {Boolean, Effect, Function, Layer, Number, Option} from 'effect'
 
-import type {ButtonOptions, Press} from '@deslop/components/model'
+import type {Press} from '@deslop/components/model'
 import {styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {hues, status} from '@deslop/components/styles'
+import {hues} from '@deslop/components/styles'
 import {Authenticate, SignOutSession} from '@deslop/runtime/client/shell'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -57,43 +57,16 @@ function Line<M>(h: Native.H<M>, text: string) {
 	return h.text.style(styles.line).children(text)
 }
 
-// Auth's buttons are a little dimmer when disabled than the shared ones, and the GitHub one carries its mark.
-function Control<M>(h: Native.H<M>, options: ButtonOptions, github = false) {
-	const disabled = options.disabled === true
+// The GitHub sign-in is a button that carries the GitHub mark.
+function SignIn<M>(h: Native.H<M>, options: {label: string; press: Press}) {
 	return Pressable(h, {
 		element: options.press(options.press(h.view, 'press'), 'accessibilityTap'),
-		props: {disabled, pressedStyle: {backgroundColor: '#2b2b2b'}}
+		props: {pressedStyle: {backgroundColor: '#2b2b2b'}}
 	})
-		.style({
-			...styles.control,
-			flexDirection: 'row',
-			gap: 8,
-			opacity: Boolean.match(disabled, {onFalse: Function.constant(1), onTrue: Function.constant(0.5)})
-		})
+		.style({...styles.control, flexDirection: 'row', gap: 8})
 		.prop('accessible', true)
 		.prop('accessibilityRole', 'button')
-		.prop('accessibilityState', {disabled})
-		.children(
-			github && MarkImage<M>(marks.github, 20),
-			h.text
-				.style(
-					Boolean.match(options.destructive === true, {
-						onFalse: Function.constant(styles.body),
-						onTrue: () => ({...styles.body, color: status.error})
-					})
-				)
-				.children(options.label)
-		)
-}
-
-function Notice<M>(h: Native.H<M>, text: string, retry?: Press) {
-	return h.view
-		.key(text)
-		.style({alignItems: 'flex-start', gap: 8, paddingHorizontal: 12, paddingVertical: 8})
-		.children(
-			h.text.style(styles.line).children(text),
-			retry !== undefined && Control(h, {label: 'Retry', press: retry})
-		)
+		.children(MarkImage<M>(marks.github, 20), h.text.style(styles.body).children(options.label))
 }
 
 const components = nativeComponents<never>({hue: hues.auth})
@@ -101,11 +74,9 @@ const components = nativeComponents<never>({hue: hues.auth})
 const drawing: AuthUi<Native.H<never>, ReturnType<typeof components.view>, View.Content<never>> = {
 	...components,
 	avatar: Picture,
-	button: (h, options) => Control(h, options),
 	line: Line,
 	mark: undefined,
-	notice: Notice,
-	signIn: (h, options) => Control(h, options, true)
+	signIn: SignIn
 }
 
 const App = AuthApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))

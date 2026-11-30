@@ -2,20 +2,13 @@ import {Array, Boolean, DateTime, Option, Order, Schema, pipe} from 'effect'
 
 import type {RowData, ToolbarAction} from '@deslop/components/model'
 import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
+import {timeFrameLabel, timeFrameMenu} from '@deslop/runtime/shared/time'
 
 import type {Search} from '#reads'
 
 import {AppName, Operation, Runtime} from '#telemetry/contract.ts'
 import type {OperationTrace, Overview} from '#telemetry/contract.ts'
-
-const RANGE_LABELS: Record<TimeFrame, string> = {
-	'1h': 'last hour',
-	'7d': 'last 7 days',
-	'10m': 'last 10 minutes',
-	'24h': 'last 24 hours',
-	'30d': 'last 30 days'
-}
 
 const SIDES: Record<Runtime, string> = {ci: 'CI', mobile: 'iOS', server: 'Server', unknown: '', web: 'Web'}
 
@@ -251,7 +244,7 @@ export function activeOperationId(key: Option.Option<OperationKey>) {
 
 // The picker tile's line: the time frame the clock button chose.
 export function rangeLabel(range: TimeFrame) {
-	return RANGE_LABELS[range]
+	return timeFrameLabel(range)
 }
 
 // The apps the picker offers, the chosen one marked.
@@ -262,11 +255,6 @@ export function appChoices(knownSources: readonly AppName[], source: Option.Opti
 // The bar's range menu.
 export function controls(range: TimeFrame) {
 	return [
-		{
-			id: 'ranges',
-			label: `Range: ${range}`,
-			menu: Array.map(TimeFrame.literals, frame => ({checked: range === frame, id: `range:${frame}`, label: frame})),
-			symbol: 'clock'
-		}
+		{id: 'ranges', label: `Range: ${range}`, menu: timeFrameMenu(range, frame => `range:${frame}`), symbol: 'clock'}
 	] satisfies readonly ToolbarAction[]
 }

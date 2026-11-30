@@ -1,6 +1,7 @@
 import {Array, Boolean, DateTime, Duration, Function, Option, pipe} from 'effect'
 
 import type {Absent, RowData, SymbolName} from '@deslop/components/model'
+import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
 import {
 	changeHero,
@@ -24,7 +25,6 @@ import {
 	arrivalOf,
 	boardsAt,
 	cityOf,
-	clockAt,
 	delayOf,
 	departureOf,
 	journeyOf,
@@ -96,9 +96,7 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 	})
 	function day() {
 		if (options.past === true) return dated({})
-		if (dated({}) === DateTime.format(now, {day: 'numeric', locale: 'en-GB', month: 'short', timeZone: zone})) {
-			return 'Today'
-		}
+		if (isSameDay(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: zone}), now)) return 'Today'
 		return dated({weekday: 'short'})
 	}
 	return row(
@@ -145,7 +143,7 @@ function airportByRow(flight: Flight) {
 		'airport-by',
 		'At the airport by',
 		'An hour before departure',
-		clockAt(airportByOf(flight), flight.from.timeZone),
+		clockIn(airportByOf(flight), flight.from.timeZone),
 		{glyph: 'location'}
 	)
 }
@@ -306,7 +304,7 @@ export function boardingPass(flight: Flight, flights: FlightList, now: DateTime.
 			Option.map(Option.fromUndefinedOr(day.next), to => {
 				const change = changeWords(flight, to)
 				const target = `${titleOf(to)} to ${cityOf(to.to)}`
-				return row('connection', change.label, target, clockAt(departureOf(to), to.from.timeZone), {
+				return row('connection', change.label, target, clockIn(departureOf(to), to.from.timeZone), {
 					glyph: 'clock',
 					problem: Boolean.match(change.tight, {
 						onFalse: Function.constUndefined,
@@ -342,9 +340,9 @@ export function boardingPass(flight: Flight, flights: FlightList, now: DateTime.
 		),
 		status: statusOf(flight, now),
 		steps: [
-			row('boards', 'Boarding', '', clockAt(boardsAt(flight), flight.from.timeZone), {
+			row('boards', 'Boarding', '', clockIn(boardsAt(flight), flight.from.timeZone), {
 				glyph: 'ticket',
-				moved: movedOf(boarded, clockAt(boardsAt(flight), flight.from.timeZone))
+				moved: movedOf(boarded, clockIn(boardsAt(flight), flight.from.timeZone))
 			}),
 			row(
 				'departs',

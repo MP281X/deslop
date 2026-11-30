@@ -2,12 +2,12 @@ import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
 
-import {Boolean, Effect, Function, Layer, Number, Option, pipe} from 'effect'
+import {Effect, Layer, Number, Option, pipe} from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpClientResponse} from 'effect/http'
 
-import type {ButtonOptions, PaneLeaf, Press} from '@deslop/components/model'
-import {hues, status} from '@deslop/components/styles'
+import type {PaneLeaf, Press} from '@deslop/components/model'
+import {hues} from '@deslop/components/styles'
 import {styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
@@ -27,7 +27,6 @@ import {returnTarget} from '#sign-ins/shared.ts'
 import icon from '#web/icon.svg'
 
 const MARK_STYLE = {flexShrink: '0', height: '20px', objectFit: 'contain', width: '20px'}
-const control = {...webStyle(styles.control), border: '0', color: styles.title.color, cursor: 'pointer', gap: '8px'}
 
 function Picture<M>(h: Html.H<M>, avatar: Avatar, size: number) {
 	return h.span
@@ -53,43 +52,20 @@ function Line<M>(h: Html.H<M>, text: string, role: LineRole) {
 	return h.p.attr('role', role).style(webStyle(styles.line)).children(text)
 }
 
-// Auth's buttons keep the control's own font, and the GitHub one carries its mark.
-function Control<M>(h: Html.H<M>, options: ButtonOptions, github = false, style: Html.Style = control) {
+// The GitHub sign-in is a button that carries the GitHub mark.
+function SignIn<M>(h: Html.H<M>, options: {label: string; press: Press}) {
 	return options
-		.press(h.button.class('design-control'), 'click')
-		.attr(
-			'disabled',
-			Boolean.match(options.disabled === true, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
-		)
-		.style(
-			Boolean.match(options.destructive === true, {
-				onFalse: () => style,
-				onTrue: () => ({...style, color: status.error})
-			})
-		)
-		.children(github && h.img.style(MARK_STYLE).attrs({alt: '', src: marks.github}), options.label)
-}
-
-function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
-	return h.div
-		.key(text)
-		.attr('role', 'status')
-		.style({...webStyle(styles.line), padding: '8px 12px'})
-		.children(
-			text,
-			retry !== undefined &&
-				Control(h, {label: 'Retry', press: retry}, false, {...control, marginTop: '8px'}).attr('type', 'button')
-		)
+		.press(h.button.class('design-control design-button').attr('type', 'button'), 'click')
+		.style({...webStyle(styles.control), color: styles.title.color, gap: '8px'})
+		.children(h.img.style(MARK_STYLE).attrs({alt: '', src: marks.github}), options.label)
 }
 
 const drawing: AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...webComponents<never>({hue: hues.auth}),
 	avatar: Picture,
-	button: (h, options) => Control(h, options),
 	line: Line,
 	mark: icon,
-	notice: Notice,
-	signIn: (h, options) => Control(h, options, true)
+	signIn: SignIn
 }
 
 const App = AuthApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))

@@ -1,8 +1,9 @@
-import {Array, DateTime, Function, HashMap, HashSet, Number, Option, Schema, String, pipe} from 'effect'
+import type {DateTime} from 'effect'
+import {Array, Function, HashMap, HashSet, Number, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {dayOf} from '@deslop/runtime/shared/format'
+import {dayOf, isSameDay} from '@deslop/runtime/shared/format'
 
 import {OpmRoute, libraryOf, targetOf} from '#reads'
 
@@ -136,7 +137,7 @@ function dateOf(postedAt: ReadingChapter['postedAt'], now: DateTime.Utc) {
 	return Option.match(postedAt, {
 		onNone: Function.constant(''),
 		onSome: at => {
-			if (DateTime.toDate(at).toDateString() === DateTime.toDate(now).toDateString()) return 'Today'
+			if (isSameDay(at, now)) return 'Today'
 			return dayOf(at, now)
 		}
 	})

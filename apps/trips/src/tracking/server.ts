@@ -29,7 +29,7 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {FaFlights, Lookups} from './contract.ts'
 import {migrations} from './migrations.ts'
-import {canRefresh, flightTracking, inboundOf, isDue, lateness, pickFlight, sameLookup} from './status.ts'
+import {flightTracking, inboundOf, isDue, lateness, pickFlight, sameLookup} from './status.ts'
 
 import {FlightsError, Flight, TripNumber} from '#flights/contract.ts'
 import type {FlightId, ProviderFlightId} from '#flights/contract.ts'
@@ -246,13 +246,10 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			)
 		})
 
-		// Admission, its attempt timestamp and the running mark are atomic, so a pull to refresh and a round never ask for one flight twice.
+		// Admission, its attempt timestamp and the running mark are atomic, so two rounds never ask for one flight twice.
 		const admissions = yield* Semaphore.make(1)
 		const running = yield* Ref.make(HashSet.empty<FlightId>())
-		const check = Effect.fnUntraced(function* (
-			id: FlightId,
-			admits: (flight: Flight, now: DateTime.Utc, attempted: Option.Option<DateTime.Utc>) => boolean
-		) {
+		const check = Effect.fnUntraced(function* (id: FlightId) {
 			const admitted = yield* Semaphore.withPermit(
 				admissions,
 				Effect.gen(function* () {
@@ -261,7 +258,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 					const busy = yield* Ref.get(running)
 					const found = Option.filter(
 						yield* flights.find(id),
-						item => !HashSet.has(busy, id) && admits(item, now, attempted)
+						item => !HashSet.has(busy, id) && isDue(item, now, attempted)
 					)
 					// The other tracked tickets of the flight ride on its lookup, so FlightAware is asked once however many travellers booked it, and their checks fall into step.
 					const riders = yield* Option.match(found, {
@@ -320,7 +317,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 							FiberSet.run(
 								checks,
 								pipe(
-									check(flight.id, isDue),
+									check(flight.id),
 									Effect.withSpan('Tracking.check', {attributes: {flightId: flight.id}}),
 									Effect.ignore({log: 'Warn', message: `The live status of ${flight.id} was not read`})
 								)
@@ -334,14 +331,6 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			Effect.repeat(Schedule.spaced('30 seconds')),
 			Effect.forkScoped
 		)
-
-		return {
-			// A pull to refresh asks at once, only while the flight is tracked and on a pace tied to its schedule.
-			refresh: Effect.fn('Tracking.refresh')(function* (id: FlightId) {
-				yield* Effect.annotateCurrentSpan('flightId', id)
-				yield* check(id, canRefresh)
-			})
-		}
 	})
 }) {
 	// The table this service owns, made and changed at start in one transaction.

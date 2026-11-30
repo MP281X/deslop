@@ -11,7 +11,7 @@ import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {endSignOut, selection, shellApp, signOutNotice, signOutState, startSignOut} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {Account} from '@deslop/runtime/shared/schema'
-import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis, TimeFrame, timeFrameMenu} from '@deslop/runtime/shared/time'
 
 import {Action, Copy, Entry, Execute, GatewayRoute, periodOf, readGateway} from './reads.ts'
 
@@ -131,12 +131,7 @@ function toolbarActions(model: Model, accountCaption: boolean) {
 			onFalse: () => [{id: 'options', label: 'Gateway controls', menu: items, symbol: 'ellipsis' as const}],
 			onTrue: Array.empty
 		}),
-		{
-			id: 'range',
-			label: `Range: ${range}`,
-			menu: Array.map(TimeFrame.literals, period => ({checked: period === range, id: period, label: period})),
-			symbol: 'clock'
-		},
+		{id: 'range', label: `Range: ${range}`, menu: timeFrameMenu(range, Function.identity), symbol: 'clock'},
 		{id: 'copy', label: 'Copy MCP URL', symbol: 'doc.on.clipboard'}
 	] satisfies readonly ToolbarAction[]
 }

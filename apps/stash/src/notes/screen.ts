@@ -155,7 +155,7 @@ function queueNote(state: NotesModel) {
 	if (Option.isSome(blockingFailure(state.notes))) return 'Couldn’t load notes'
 	if (AsyncResult.isInitial(state.notes) || Array.isReadonlyArrayNonEmpty(visibleNotes(state))) return undefined
 	if (state.kind !== undefined || state.tag !== undefined) return 'No notes match'
-	return 'No saved notes'
+	return undefined
 }
 
 function detailActions(state: NotesModel) {

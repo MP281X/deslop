@@ -1,14 +1,12 @@
 import {Array, DateTime, Duration, Equal, Number, Option, Order, Result, Schema, String, pipe} from 'effect'
 
+import {clockIn} from '@deslop/runtime/shared/format'
+
 import type {Flight, FlightList, FlightTracking, Place, Traveller, TravelTime} from './contract.ts'
 
 import type {FlightPhase, Segment} from '#activities/contract.ts'
 
 export const HOUR = Duration.hours(1)
-
-export function clockAt(time: DateTime.Utc, timeZone: string) {
-	return DateTime.format(time, {hour: '2-digit', hourCycle: 'h23', locale: 'en-GB', minute: '2-digit', timeZone})
-}
 
 export function isBooked(traveller: Traveller) {
 	return traveller.status === 'confirmed'
@@ -101,7 +99,7 @@ function dayMark(days: number) {
 }
 
 export function arrivalClockOf(flight: Flight) {
-	return `${clockAt(arrivalOf(flight), flight.to.timeZone)}${dayMark(daysBetween(departureOf(flight), flight.from.timeZone, arrivalOf(flight), flight.to.timeZone))}`
+	return `${clockIn(arrivalOf(flight), flight.to.timeZone)}${dayMark(daysBetween(departureOf(flight), flight.from.timeZone, arrivalOf(flight), flight.to.timeZone))}`
 }
 
 // Soonest first, live delays included.

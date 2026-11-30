@@ -14,7 +14,7 @@ import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {Authenticate, SignOut} from '@deslop/runtime/client/shell'
 import {signInUrl} from '@deslop/runtime/shared/auth'
-import {leaveForSignIn} from '@deslop/runtime/web/client'
+import {leaveForSignIn, submitSignOut} from '@deslop/runtime/web/client'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {TripsApp} from '#app'
@@ -175,17 +175,7 @@ const layerActions = Layer.mergeAll(
 		ticket: readTicket
 	}),
 	Authenticate.toLayer(() => leaveForSignIn(() => location.assign(signInUrl(location.href)))),
-	SignOut.toLayer(() =>
-		Effect.sync(() => {
-			const form = document.createElement('form')
-			form.action = `/auth/sign-out?${new URLSearchParams({next: location.href})}`
-			form.method = 'post'
-			form.hidden = true
-			document.body.append(form)
-			form.requestSubmit()
-			return true
-		})
-	)
+	SignOut.toLayer(() => Effect.as(Effect.sync(submitSignOut), true))
 )
 
 mountPage(TripsRoute, root =>

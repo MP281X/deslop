@@ -1,11 +1,8 @@
 import {Schema} from 'effect'
 
-import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {RpcAuth} from '@deslop/runtime/shared/auth'
-
-import {FlightId, FlightsError, ProviderFlightId} from '#flights/contract.ts'
+import {ProviderFlightId} from '#flights/contract.ts'
 
 // FlightAware AeroAPI v4 GET /flights/{ident}: times are ISO instants, every operational field is null until known.
 export type FaFlight = typeof FaFlight.Type
@@ -36,8 +33,3 @@ export const FaFlights = Schema.Struct({flights: Schema.Array(FaFlight)})
 export class Lookups extends Model.Class<Lookups>('Lookups')({calls: Schema.Int, month: Schema.String}) {
 	static readonly table = 'lookups'
 }
-
-// Asks the provider now while the flight is tracked, at most twice as often as its schedule.
-export const TrackingRpcs = RpcGroup.make(
-	Rpc.make('tracking.refresh', {error: FlightsError, payload: Schema.Struct({id: FlightId})})
-).middleware(RpcAuth)

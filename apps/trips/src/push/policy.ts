@@ -13,6 +13,8 @@ import {
 	pipe
 } from 'effect'
 
+import {clockIn} from '@deslop/runtime/shared/format'
+
 import type {AlertCategory, AlertDelivery, Device, SentAlert} from './contract.ts'
 
 import {ShowAction} from '#activities/contract.ts'
@@ -26,7 +28,6 @@ import {
 	boardsAt,
 	cancelledOf,
 	cityOf,
-	clockAt,
 	daysBetween,
 	delayOf,
 	departureOf,
@@ -327,7 +328,7 @@ function checkInAlerts(flight: Flight, now: DateTime.Utc) {
 	const missing = withoutPass(flight)
 	if (Array.isReadonlyArrayEmpty(missing)) return Array.empty<Alert>()
 	const reminder = DateTime.subtractDuration(window.closes, Duration.hours(12))
-	const closes = clockAt(window.closes, flight.from.timeZone)
+	const closes = clockIn(window.closes, flight.from.timeZone)
 	return Array.getSomes([
 		Option.liftPredicate<Alert>(
 			{
@@ -371,9 +372,9 @@ function departureAlerts(flight: Flight, now: DateTime.Utc, context: AlertContex
 			{
 				body: Option.match(leaveBy, {
 					onNone: () =>
-						`${String.capitalize(dayWord(now, airportBy, timeZone))}: airport by ${clockAt(airportBy, timeZone)} for ${city}`,
+						`${String.capitalize(dayWord(now, airportBy, timeZone))}: airport by ${clockIn(airportBy, timeZone)} for ${city}`,
 					onSome: at =>
-						`${String.capitalize(dayWord(now, at, timeZone))}: leave by ${clockAt(at, timeZone)} for ${city}, airport by ${clockAt(airportBy, timeZone)}`
+						`${String.capitalize(dayWord(now, at, timeZone))}: leave by ${clockIn(at, timeZone)} for ${city}, airport by ${clockIn(airportBy, timeZone)}`
 				}),
 				category: 'plan',
 				title: `${titleOf(flight)} · ${routeOf(flight)}`
@@ -387,7 +388,7 @@ function departureAlerts(flight: Flight, now: DateTime.Utc, context: AlertContex
 			leaveBy,
 			Option.filter(at => within(now, DateTime.subtractDuration(at, Duration.minutes(15)), airportBy)),
 			Option.map<DateTime.Utc, Alert>(at => ({
-				body: `Leave by ${clockAt(at, timeZone)}, airport by ${clockAt(airportBy, timeZone)} · ${titleOf(flight)} departs ${clockAt(departureOf(flight), timeZone)}`,
+				body: `Leave by ${clockIn(at, timeZone)}, airport by ${clockIn(airportBy, timeZone)} · ${titleOf(flight)} departs ${clockIn(departureOf(flight), timeZone)}`,
 				category: 'leave',
 				directions: flight.from,
 				title: `Leave now for ${city}`
@@ -413,7 +414,7 @@ function connectionAlert(flight: Flight, now: DateTime.Utc, flights: FlightList)
 				{
 					body: line([
 						Option.some(`${titleOf(feeder)} lands ${arrivalClockOf(feeder)}`),
-						Option.some(`${titleOf(flight)} departs ${clockAt(departureOf(flight), flight.from.timeZone)}`),
+						Option.some(`${titleOf(flight)} departs ${clockIn(departureOf(flight), flight.from.timeZone)}`),
 						labelled(
 							'Gate',
 							Option.flatMap(flight.live, live => live.departureGate)
@@ -434,10 +435,10 @@ function connectionAlert(flight: Flight, now: DateTime.Utc, flights: FlightList)
 
 function flightAlerts(flight: Flight, now: DateTime.Utc, stale: boolean, context: AlertContext) {
 	const title = titleOf(flight)
-	const departure = clockAt(departureOf(flight), flight.from.timeZone)
+	const departure = clockIn(departureOf(flight), flight.from.timeZone)
 	if (cancelledOf(flight)) {
 		return Array.of<Alert>({
-			body: `${routeOf(flight)} at ${clockAt(flight.departs, flight.from.timeZone)}`,
+			body: `${routeOf(flight)} at ${clockIn(flight.departs, flight.from.timeZone)}`,
 			category: 'cancelled',
 			title: `${title} is cancelled`
 		})
@@ -532,7 +533,7 @@ function flightAlerts(flight: Flight, now: DateTime.Utc, stale: boolean, context
 								)
 							]),
 							category: 'boarding',
-							title: `${title} boards at ${clockAt(at, flight.from.timeZone)}`,
+							title: `${title} boards at ${clockIn(at, flight.from.timeZone)}`,
 							value: `${Number.max(0, delay.step)}`
 						}) satisfies Alert
 				)
