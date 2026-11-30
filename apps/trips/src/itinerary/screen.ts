@@ -18,6 +18,7 @@ import {
 } from './shared.ts'
 import type {Hero} from './shared.ts'
 
+import type {FlightPhase} from '#activities/contract.ts'
 import type {Flight, FlightId, FlightList, TravelTime} from '#flights/contract.ts'
 import {
 	airportByOf,
@@ -39,6 +40,12 @@ import {
 	travelTo,
 	travellersLine
 } from '#flights/shared.ts'
+
+const PASS_PHASES: Partial<Record<FlightPhase, string>> = {
+	airborne: 'In the air',
+	boarding: 'Boarding',
+	taxiing: 'Taxiing'
+}
 
 export type FlightRow = ReturnType<typeof row>
 
@@ -239,17 +246,17 @@ export function heroStatus(hero: Hero) {
 	)
 }
 
-// How a flight is doing in a word, with the colour of its trouble: late, cancelled or not heard from.
+// What the flight is doing now, with any delay beside it.
 function statusOf(flight: Flight, now: DateTime.Utc) {
 	const trouble = Option.getOrUndefined(troubleOf(flight, now))
 	if (trouble !== undefined) return {problem: trouble.status, text: trouble.reason}
-	const state = Option.getOrUndefined(Option.map(flight.live, live => live.state))
-	if (state === 'landed' || state === 'arrived') return {problem: undefined, text: 'Landed'}
+	if (Option.isNone(flight.live)) return undefined
+	const phase = stepOf([flight], now, []).phase
+	if (phase === 'landed') return {problem: undefined, text: 'Landed'}
+	const text = PASS_PHASES[phase]
 	const late = delayOf(flight)
-	if (late >= 5) return {problem: 'warning' as const, text: `Delayed ${late} min`}
-	if (state === 'airborne' || state === 'departed') return {problem: undefined, text: 'In the air'}
-	if (state === undefined) return undefined
-	return {problem: undefined, text: 'On time'}
+	if (late >= 5) return {problem: 'warning' as const, text: `${text ?? 'Scheduled'} · Delayed ${late} min`}
+	return {problem: undefined, text: text ?? 'On time'}
 }
 
 export function boardingPass(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
