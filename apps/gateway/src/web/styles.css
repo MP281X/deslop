@@ -14,6 +14,13 @@ body {
 	height: 100dvh;
 }
 
+/* Match the shared detail width without moving the pane's scrollbar. */
+.design-panes > section[aria-label='List'] > * {
+	box-sizing: border-box;
+	margin-inline: auto;
+	max-inline-size: 1000px;
+}
+
 .gateway-field {
 	box-sizing: border-box;
 	display: flex;
