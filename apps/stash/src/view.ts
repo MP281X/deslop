@@ -37,6 +37,7 @@ function noteRow<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>, en
 		actions: {choose: screen.choose, items: entry.actions},
 		active: activeId === entry.item.id,
 		item: entry.item,
+		logo: entry.logo,
 		select: screen.selection.select,
 		trailing: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entry.picture), path => ui.thumbnail(host, path)))
 	})

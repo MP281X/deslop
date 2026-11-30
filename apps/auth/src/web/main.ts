@@ -38,11 +38,13 @@ function Picture<M>(h: Html.H<M>, avatar: Avatar, size: number) {
 			fontWeight: '700'
 		})
 		.children(
-			avatar.initial,
-			avatar.url !== undefined &&
-				h.img
-					.style({height: '100%', inset: '0', objectFit: 'cover', position: 'absolute', width: '100%'})
-					.attrs({alt: '', referrerpolicy: 'no-referrer', src: avatar.url})
+			Option.match(Option.fromUndefinedOr(avatar.url), {
+				onNone: () => avatar.initial,
+				onSome: url =>
+					h.img
+						.style({height: '100%', inset: '0', objectFit: 'cover', position: 'absolute', width: '100%'})
+						.attrs({alt: '', referrerpolicy: 'no-referrer', src: url})
+			})
 		)
 }
 

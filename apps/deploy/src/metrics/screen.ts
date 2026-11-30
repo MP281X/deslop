@@ -14,6 +14,7 @@ import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem, Snapshot} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
 
+const decimal = new Intl.NumberFormat('en', {maximumFractionDigits: 1})
 const MetricsRead = AsyncResult.Schema({error: Schema.Unknown, success: MachineHistory})
 const AppRead = AsyncResult.Schema({error: Schema.Unknown, success: AppHour})
 export type MetricsRead = typeof MetricsRead.Type
@@ -85,8 +86,14 @@ export function appFigures(item: InventoryItem, latest?: Sample) {
 	}
 }
 
+export function gibOf(bytes: number) {
+	return decimal.format(bytes / 1024 ** 3)
+}
+
+// A gigabyte or more reads in GiB, so a row's figure leaves its name the room.
 export function memoryOf(bytes: number) {
-	return `${countOf(bytes / 1024 ** 2)} MiB`
+	if (bytes < 1024 ** 3) return `${countOf(bytes / 1024 ** 2)} MiB`
+	return `${gibOf(bytes)} GiB`
 }
 
 // Restarts in the last ten minutes of the chart.

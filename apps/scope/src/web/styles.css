@@ -42,7 +42,7 @@
 	container-type: inline-size;
 }
 
-@container (width < 280px) {
+@container (width < 360px) {
 	.scope-axis span:nth-child(even) {
 		display: none;
 	}

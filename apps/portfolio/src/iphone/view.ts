@@ -2,21 +2,27 @@ import {Component, UiSchema} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Function, Match, Predicate, Schema, pipe} from 'effect'
+import {Array, Boolean, Function, Match, Predicate, Record, Schema, pipe} from 'effect'
 
 import type {ToolbarOptions} from '@deslop/components/model'
-import {Layout} from '@deslop/components/native'
+import {Layout, Measured, NativeImage} from '@deslop/components/native'
 
+import {icons} from '#iphone/icons.ts'
 import {appOrigin} from '#iphone/origin.ts'
 import {CvScreen, ProfileScreen} from '#screens/portfolio.ts'
 import {PortfolioRoute} from '#screens/routes.ts'
 
-const PAPER = '#0d0c0c'
 const INK = '#e3e1db'
 const MUTED = '#a19e96'
 const CORAL = '#fd7357'
 const BORDER = '#262523'
 const MONO = 'Menlo'
+// The web's 26px grid, drawn as far as the widest posture needs.
+const CELL = 26
+const GRID_LINES = 38
+
+type IconName = typeof IconName.Type
+const IconName = Schema.Literals(Record.keys(icons))
 
 export const Message = UiSchema.TaggedEnum({
 	OpenedLink: {url: Schema.String},
@@ -46,14 +52,40 @@ const CvActions = Component.define({events: Message, message: Message, model: Sc
 })
 
 const styles = {
-	body: {color: INK, fontSize: 14, lineHeight: 21},
-	card: {backgroundColor: PAPER, borderColor: BORDER, borderWidth: 1, padding: 16},
+	aside: {color: MUTED, fontWeight: '400'},
+	// The web's foreground at 90% over the paper.
+	body: {color: '#e3e1dbe6', fontSize: 14, lineHeight: 20},
+	// The web's frosted panel: two-thirds paper over the grid.
+	card: {backgroundColor: '#0d0c0ca8', borderColor: BORDER, borderWidth: 1, padding: 16},
 	cvBody: {color: INK, fontSize: 14, lineHeight: 20},
 	cvHeading: {color: INK, fontFamily: MONO, fontSize: 13, fontWeight: '700', letterSpacing: 1.8},
 	meta: {color: MUTED, fontFamily: MONO, fontSize: 12, lineHeight: 18},
-	row: {gap: 4, paddingVertical: 10},
-	title: {color: INK, fontSize: 15, fontWeight: '600'}
+	row: {gap: 4, paddingVertical: 12},
+	title: {color: INK, fontSize: 14, fontWeight: '500', lineHeight: 20}
 } as const satisfies Readonly<Record<string, Native.TextStyle>>
+
+function Glyph(name: IconName, color: string) {
+	return NativeImage<typeof Message.Type>()
+		.style({height: 16, width: 16})
+		.prop('resizeMode', 'contain')
+		.prop('tintColor', color)
+		.prop('source', [{height: 16, scale: 1, uri: icons[name], width: 16}])
+}
+
+// A folded Duo's column is under 480 wide: a row's date sits under its title there, beside it otherwise, as on the web.
+function Rows(h: H, view: (wide: boolean) => Body) {
+	return Measured(h, {view: rows => rows.measure(h.view, 'layout').children(view(rows.width >= 480))})
+}
+
+function Split(h: H, wide: boolean, title: Body, date: string) {
+	if (!wide) return h.view.style({gap: 2}).children(title, h.text.style(styles.meta).children(date))
+	return h.view
+		.style({alignItems: 'baseline', flexDirection: 'row', gap: 16, justifyContent: 'space-between'})
+		.children(
+			h.view.style({flex: 1}).children(title),
+			h.text.style({...styles.meta, flexShrink: 0, textAlign: 'right'}).children(date)
+		)
+}
 
 function Link(h: H, label: string, message: typeof Message.Type, body: Body) {
 	return Pressable(h, {onPress: message, props: {pressedStyle: {backgroundColor: BORDER}}})
@@ -70,26 +102,54 @@ function Panel(h: H, ...body: Body[]) {
 }
 
 function BulletList(h: H, items: readonly string[]) {
-	return h.view.style({gap: 3}).children(
+	return h.view.style({gap: 4}).children(
 		Array.map(items, item =>
 			h.view
 				.key(item)
 				.style({alignItems: 'flex-start', flexDirection: 'row', gap: 8})
 				.children(
-					h.view.style({backgroundColor: MUTED, height: 4, marginTop: 8, width: 4}),
+					h.view.style({backgroundColor: MUTED, borderRadius: 2, height: 4, marginTop: 8, width: 4}),
 					h.text.style({...styles.body, flex: 1}).children(item)
 				)
 		)
 	)
 }
 
-function Column(h: H, id: string, ...body: Body[]) {
-	return h.scroll
+function PageGrid(h: H) {
+	const line = {backgroundColor: '#ffffff', position: 'absolute'} as const
+	return h.view
+		.style({
+			bottom: 0,
+			left: 0,
+			opacity: 0.04,
+			overflow: 'hidden',
+			pointerEvents: 'none',
+			position: 'absolute',
+			right: 0,
+			top: 0
+		})
+		.children(
+			Array.makeBy(GRID_LINES, column =>
+				h.view.key(`column-${column}`).style({...line, bottom: 0, left: column * CELL, top: 0, width: 1})
+			),
+			Array.makeBy(GRID_LINES, row =>
+				h.view.key(`row-${row}`).style({...line, height: 1, left: 0, right: 0, top: row * CELL})
+			)
+		)
+}
+
+function Column(h: H, id: string, grid: boolean, ...body: Body[]) {
+	return h.view
 		.key(id)
-		.prop('contentInsetAdjustmentBehavior', 'automatic')
-		.style({backgroundColor: PAPER, flex: 1})
-		.contentContainerStyle({paddingBottom: 32, paddingLeft: 16, paddingRight: 76, paddingTop: 20})
-		.children(h.view.style({alignSelf: 'center', gap: 20, maxWidth: 768, width: '100%'}).children(...body))
+		.style({backgroundColor: '#0d0c0c', flex: 1})
+		.children(
+			grid && PageGrid(h),
+			h.scroll
+				.prop('contentInsetAdjustmentBehavior', 'automatic')
+				.style({flex: 1})
+				.contentContainerStyle({paddingBottom: 32, paddingLeft: 16, paddingRight: 76, paddingTop: 20})
+				.children(h.view.style({alignSelf: 'center', gap: 24, maxWidth: 768, width: '100%'}).children(...body))
+		)
 }
 
 function ProfileHeading(h: H) {
@@ -100,7 +160,7 @@ function ProfileHeading(h: H) {
 				.prop('accessibilityRole', 'header')
 				.style({color: INK, fontSize: 36, fontWeight: '600', letterSpacing: -1.2, lineHeight: 40})
 				.children(ProfileScreen.name),
-			h.text.style({...styles.meta, color: CORAL, fontSize: 13}).children(ProfileScreen.profile.title),
+			h.text.style({...styles.meta, color: CORAL, fontSize: 14, lineHeight: 20}).children(ProfileScreen.profile.title),
 			h.text.style({...styles.body, fontSize: 16, lineHeight: 24}).children(ProfileScreen.summary),
 			h.text.style(styles.meta).children(ProfileScreen.profile.location)
 		)
@@ -112,29 +172,44 @@ function ProfileSkills(h: H) {
 		Array.map(ProfileScreen.skills, skill =>
 			h.view
 				.key(skill.area)
-				.style(styles.row)
-				.children(h.text.style(styles.title).children(skill.area), h.text.style(styles.body).children(skill.items))
+				.style({...styles.row, columnGap: 24, flexDirection: 'row', flexWrap: 'wrap'})
+				.children(
+					h.view
+						.style({alignItems: 'center', flexDirection: 'row', gap: 8, width: 160})
+						.children(Glyph(skill.icon, CORAL), h.text.style({...styles.title, flexShrink: 1}).children(skill.area)),
+					h.text.style({...styles.body, color: MUTED, flex: 1, flexBasis: 180}).children(skill.items)
+				)
 		)
 	)
 }
 
 function ProfileExperience(h: H) {
-	return Panel(
-		h,
-		Array.map(ProfileScreen.experience, job =>
-			h.view
-				.key(job.company)
-				.style(styles.row)
-				.children(
-					h.text.style(styles.title).children(job.company),
-					h.text
-						.style({...styles.body, color: MUTED})
-						.children(pipe([job.role, job.note], Array.filter(Predicate.isNotUndefined), Array.join(' · '))),
-					h.text
-						.style(styles.meta)
-						.children(pipe([job.period, job.location], Array.filter(Predicate.isNotUndefined), Array.join(' · '))),
-					BulletList(h, job.highlights)
-				)
+	return Rows(h, wide =>
+		Panel(
+			h,
+			Array.map(ProfileScreen.experience, job =>
+				h.view
+					.key(job.company)
+					.style({...styles.row, gap: 8})
+					.children(
+						Split(
+							h,
+							wide,
+							h.text
+								.style(styles.title)
+								.children(
+									job.company,
+									h.text
+										.style(styles.aside)
+										.children(
+											` ${pipe([job.role, job.note], Array.filter(Predicate.isNotUndefined), Array.join(' · '))}`
+										)
+								),
+							pipe([job.period, job.location], Array.filter(Predicate.isNotUndefined), Array.join(' · '))
+						),
+						BulletList(h, job.highlights)
+					)
+			)
 		)
 	)
 }
@@ -145,22 +220,19 @@ function ProfileProjects(h: H) {
 		Array.map(ProfileScreen.projects, project =>
 			h.view
 				.key(project.name)
-				.style(styles.row)
+				.style({...styles.row, gap: 4})
 				.children(
 					Link(
 						h,
 						`View ${project.name} on GitHub`,
 						Message.OpenedLink({url: project.href}),
 						h.view
-							.style({alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between'})
+							.style({alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between'})
 							.children(
-								h.view
-									.style({flex: 1})
-									.children(
-										h.text.style(styles.title).children(project.name),
-										h.text.style({...styles.body, color: MUTED}).children(project.role)
-									),
-								h.text.style({...styles.title, color: CORAL}).children('↗')
+								h.text
+									.style({...styles.title, flex: 1})
+									.children(project.name, h.text.style(styles.aside).children(` ${project.role}`)),
+								Glyph('arrowUpRight', CORAL)
 							)
 					),
 					h.text.style(styles.body).children(project.description),
@@ -171,25 +243,33 @@ function ProfileProjects(h: H) {
 }
 
 function ProfileEducation(h: H) {
-	return Panel(
-		h,
-		Array.map(ProfileScreen.education, entry =>
-			h.view
-				.key(entry.school)
-				.style(styles.row)
-				.children(
-					h.text.style(styles.title).children(entry.school),
-					h.text.style(styles.body).children(entry.degree, ` (${entry.grade})`),
-					h.text.style(styles.meta).children(entry.period)
-				)
-		),
-		h.view
-			.style({columnGap: 12, flexDirection: 'row', flexWrap: 'wrap', rowGap: 4})
-			.children(
+	return Rows(h, wide =>
+		Panel(
+			h,
+			Array.map(ProfileScreen.education, entry =>
+				h.view
+					.key(entry.school)
+					.style(styles.row)
+					.children(
+						Split(
+							h,
+							wide,
+							h.text
+								.style(styles.title)
+								.children(entry.school, h.text.style(styles.aside).children(` ${entry.degree} (${entry.grade})`)),
+							entry.period
+						)
+					)
+			),
+			h.view.style({columnGap: 24, flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 12, rowGap: 4}).children(
 				Array.map(ProfileScreen.languages, entry =>
-					h.text.key(entry.language).style(styles.meta).children(`${entry.language} ${entry.level}`)
+					h.text
+						.key(entry.language)
+						.style(styles.title)
+						.children(entry.language, h.text.style({...styles.meta, fontWeight: '400'}).children(` ${entry.level}`))
 				)
 			)
+		)
 	)
 }
 
@@ -208,10 +288,11 @@ function ProfileContacts(h: H) {
 							onTrue: () => Message.ShowCv()
 						}),
 						h.view
-							.style({alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between'})
+							.style({alignItems: 'center', flexDirection: 'row', gap: 8})
 							.children(
+								Glyph(item.icon, CORAL),
 								h.text.style({...styles.body, color: MUTED}).children(item.label),
-								h.text.style({...styles.meta, color: CORAL, flexShrink: 1, textAlign: 'right'}).children(item.value)
+								h.text.style({...styles.meta, flex: 1, textAlign: 'right'}).children(item.value)
 							)
 					)
 				)
@@ -224,13 +305,14 @@ export function Profile(h: Native.H<typeof Message.Type>) {
 		content: Column(
 			h,
 			'profile',
+			true,
 			ProfileHeading(h),
 			ProfileSkills(h),
 			ProfileExperience(h),
 			ProfileProjects(h),
 			ProfileEducation(h),
 			ProfileContacts(h),
-			h.text.style(styles.meta).children(`© 2026 · VAT ${ProfileScreen.profile.vat}`)
+			h.text.style(styles.meta).children(`© 2026 ${ProfileScreen.name} · VAT ${ProfileScreen.profile.vat}`)
 		)
 	})
 }
@@ -320,6 +402,7 @@ export function Cv(h: Native.H<typeof Message.Type>) {
 				content: Column(
 					h,
 					'cv',
+					false,
 					CvHeading(h),
 					CvSection(
 						h,

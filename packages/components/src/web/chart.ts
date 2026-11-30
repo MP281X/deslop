@@ -7,8 +7,6 @@ import {PERCENT, historyChart, tracePaths} from '#src/shared/chart.ts'
 import type {Reading} from '#src/shared/chart.ts'
 import type {HistoryOptions} from '#src/shared/components.ts'
 
-const PLOT = 200
-
 function svg<M>(h: Html.H<M>) {
 	return h
 		.el('svg')
@@ -34,7 +32,8 @@ export function Sparkline<M>(h: Html.H<M>, readings: readonly Reading[], now: Da
 export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 	const chart = historyChart({
 		now: options.now,
-		plot: PLOT,
+		// The plot's full height; design.css shortens it in landscape.
+		plot: 200,
 		readings: options.readings,
 		restarts: options.restarts,
 		unit: options.unit
@@ -54,59 +53,54 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 			Boolean.match(empty, {
 				onFalse: () =>
 					h.div.class('design-axis').children(
-						h.div
-							.class('design-grid')
-							.style({height: `${PLOT}px`})
-							.children(
-								svg(h).children(
-									h.el('defs').children(
-										h
-											.el('linearGradient')
-											.attrs({id: 'design-fill', x1: '0', x2: '0', y1: '0', y2: '1'})
-											.children(
-												h.el('stop').attrs({class: 'design-fill-top', offset: '0'}),
-												h.el('stop').attrs({class: 'design-fill-bottom', offset: '1'})
-											)
-									),
-									h.el('path').attrs({class: 'design-area', d: chart.paths.area}),
-									h.el('path').attrs({class: 'design-line', d: chart.paths.line, 'vector-effect': 'non-scaling-stroke'})
+						h.div.class('design-grid').children(
+							svg(h).children(
+								h.el('defs').children(
+									h
+										.el('linearGradient')
+										.attrs({id: 'design-fill', x1: '0', x2: '0', y1: '0', y2: '1'})
+										.children(
+											h.el('stop').attrs({class: 'design-fill-top', offset: '0'}),
+											h.el('stop').attrs({class: 'design-fill-bottom', offset: '1'})
+										)
 								),
-								Array.map(chart.levels, level =>
-									h.span
-										.key(`line-${level.top}`)
-										.class('design-gridline')
-										.attr('aria-hidden', 'true')
-										.style({top: `${level.top}%`})
-								),
-								Array.map(chart.restarts, (at, index) =>
-									h.span
-										.key(String.String(index))
-										.class('design-restart')
-										.style({insetInlineStart: `${at}%`})
-								),
-								chart.peak !== undefined &&
-									h.span
-										.class('design-peak')
-										.style({insetInlineStart: `${chart.peak.left}%`, top: `${chart.peak.top}%`}),
-								chart.end !== undefined &&
-									h.span.class('design-end').style({insetInlineStart: `${chart.end.left}%`, top: `${chart.end.top}%`}),
-								chart.end !== undefined &&
-									h.span
-										.class('design-end-label')
-										.style({insetInlineStart: `${chart.end.left}%`, top: `${chart.end.top}%`})
-										.children(chart.end.value),
-								pipe(
-									chart.levels,
-									Array.filter(level => !level.hidden),
-									Array.map(level =>
-										h.span
-											.key(`level-${level.top}`)
-											.class('design-level')
-											.style({top: `${level.top}%`})
-											.children(level.label)
-									)
-								)
+								h.el('path').attrs({class: 'design-area', d: chart.paths.area}),
+								h.el('path').attrs({class: 'design-line', d: chart.paths.line, 'vector-effect': 'non-scaling-stroke'})
 							),
+							Array.map(chart.levels, level =>
+								h.span
+									.key(`line-${level.top}`)
+									.class('design-gridline')
+									.attr('aria-hidden', 'true')
+									.style({top: `${level.top}%`})
+							),
+							Array.map(chart.restarts, (at, index) =>
+								h.span
+									.key(String.String(index))
+									.class('design-restart')
+									.style({insetInlineStart: `${at}%`})
+							),
+							chart.peak !== undefined &&
+								h.span.class('design-peak').style({insetInlineStart: `${chart.peak.left}%`, top: `${chart.peak.top}%`}),
+							chart.end !== undefined &&
+								h.span.class('design-end').style({insetInlineStart: `${chart.end.left}%`, top: `${chart.end.top}%`}),
+							chart.end !== undefined &&
+								h.span
+									.class('design-end-label')
+									.style({insetInlineStart: `${chart.end.left}%`, top: `${chart.end.top}%`})
+									.children(chart.end.value),
+							pipe(
+								chart.levels,
+								Array.filter(level => !level.hidden),
+								Array.map(level =>
+									h.span
+										.key(`level-${level.top}`)
+										.class('design-level')
+										.style({top: `${level.top}%`})
+										.children(level.label)
+								)
+							)
+						),
 						h.div
 							.class('design-ruler')
 							.attr('aria-hidden', 'true')

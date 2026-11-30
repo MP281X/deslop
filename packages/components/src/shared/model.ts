@@ -174,7 +174,7 @@ function isWide(size: {width: number; height: number}) {
 
 function splitWidth(layout: Layout) {
 	if (layout.width < layout.height) return 270
-	if (layout.width < 1000) return layout.width / 2
+	if (layout.width < 1000) return 320
 	return 380
 }
 
@@ -193,6 +193,7 @@ export const ListModel = Component.define({
 		const wide = isWide(model)
 		const showSidebar = wide && p.props.hasDetail
 		const listHidden = showSidebar && model.listHidden
+		const listWidth = Boolean.match(showSidebar, {onFalse: () => model.width, onTrue: () => splitWidth(model)})
 		return {
 			activeId: Boolean.match(showSidebar && !listHidden, {
 				onFalse: Function.constUndefined,
@@ -214,6 +215,8 @@ export const ListModel = Component.define({
 				onTrue: Function.constant('Show list')
 			}),
 			listHidden,
+			// Whether the list column itself has room for a trend beside a row's figures.
+			listRoomy: listWidth >= 360,
 			showSidebar,
 			splitWidth: splitWidth(model),
 			toggleList: p.part((el, event: string) => el.on(event, LayoutMessage.ToggledList())),
@@ -288,6 +291,8 @@ export type RowOptions<Content> = {
 	active: boolean
 	actions?: RowActions | Absent
 	cover?: Content | Absent
+	// An image source drawn before the overline's text.
+	logo?: string | Absent
 	mono?: boolean | Absent
 	muted?: boolean | Absent
 	select?: Selection['select']
@@ -329,7 +334,8 @@ export type ListOptions<Content> = LayoutOptions<Content> & {
 	// On the iPhone, a bar floating over the foot of the list, such as a filter; the web ignores it.
 	listBar?: Content | Absent
 	empty?: Content | Absent
-	list?: ((activeId: Selection['id'], wide: boolean) => PaneContent<PaneLeaf<Content>>) | Absent
+	// `wide` is whether the whole screen is wide; `roomy` is whether the list column itself is wide enough for a trend beside a row's figures.
+	list?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<PaneLeaf<Content>>) | Absent
 	detail?: PaneContent<PaneLeaf<Content>> | Absent
 }
 
@@ -443,12 +449,15 @@ export function listChildren<Leaf, Header>(
 	options: {
 		header?: Header
 		loading?: boolean
-		list?: ((activeId: Selection['id'], wide: boolean) => PaneContent<Leaf>) | Absent
+		list?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<Leaf>) | Absent
 		empty?: PaneContent<Leaf>
 	},
 	parts: ListParts,
 	skeleton: () => Leaf
 ) {
 	if (options.loading === true) return [options.header, [skeleton()]] as const
-	return [options.header, paneChildren(options.list?.(parts.activeId, parts.wide) ?? options.empty)] as const
+	return [
+		options.header,
+		paneChildren(options.list?.(parts.activeId, parts.wide, parts.listRoomy) ?? options.empty)
+	] as const
 }

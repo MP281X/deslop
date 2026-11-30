@@ -17,6 +17,14 @@
 	--design-row-background: rgba(255, 255, 255, 0.14);
 }
 
+/* Hairlines beside a selected row are clear: its own, and the next row's, which a menu or an action may wrap. */
+.design-row[aria-current='true'],
+.design-row[aria-current='true'] + .design-row,
+div:has(> .design-row[aria-current='true']) + div > .design-row,
+.design-row-action:has(.design-row[aria-current='true']) + .design-row-action .design-row {
+	--design-row-rule: transparent;
+}
+
 @media (hover: hover) {
 	.design-row[data-interactive]:hover,
 	.design-control:hover {
@@ -255,8 +263,15 @@
 	margin-top: 10px;
 	padding-inline-end: 52px;
 }
+/* The plot is 200 tall, and in landscape never over 22% of the window's height. */
 .design-grid {
+	height: 200px;
 	position: relative;
+}
+@media (orientation: landscape) {
+	.design-grid {
+		height: min(200px, 22vh);
+	}
 }
 .design-trace {
 	display: block;

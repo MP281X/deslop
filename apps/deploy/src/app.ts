@@ -84,13 +84,13 @@ function dialogOf(model: Model) {
 		Option.map(model.dialog, dialog => {
 			const pending = model.executing && Dialog.isAnyOf(['Expose'])(dialog)
 			const actions: readonly ToolbarAction[] = [
+				{disabled: pending, id: 'close', label: 'Close', symbol: 'xmark'},
 				...pipe(
 					dialog,
 					Option.liftPredicate(Dialog.isAnyOf(['Expose'])),
 					Option.map(expose => reachAction(expose, pending)),
 					Option.toArray
-				),
-				{disabled: pending, id: 'close', label: 'Close', symbol: 'xmark'}
+				)
 			]
 			return Dialog.match(dialog, {
 				Expose: expose => exposeSheet(model.inventory, expose, pending, actions),

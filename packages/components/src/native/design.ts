@@ -30,8 +30,6 @@ import type {
 import {black, fold, hairline, ink, status, styles} from '#src/shared/styles.ts'
 
 const PRESSED_STYLE = {backgroundColor: '#2b2b2b'}
-// The Duo system column overlays Fabric.
-const SYSTEM_COLUMN_WIDTH = 76
 const SCREEN_STYLE = {
 	backgroundColor: black,
 	bottom: 0,
@@ -60,6 +58,7 @@ const Header = native('designHeader', 'RNSScreenStackHeaderConfig')
 const SafeArea = native('designSafeArea', 'RNCSafeAreaView')
 export const NativeImage = native('designImage', 'RCTImageView')
 
+// The right bar items run from the right edge inward, so they are reversed to read left to right like the web.
 function nativeAction(action: ToolbarAction, index: number) {
 	const button = {
 		accessibilityLabel: action.label,
@@ -87,11 +86,13 @@ function nativeAction(action: ToolbarAction, index: number) {
 }
 
 function header<M>(visible: boolean, toolbar?: ToolbarOptions) {
+	// An opaque bar would be drawn black, so a clear background leaves the system's glass and scroll-edge effect; the config is absolute so it takes no room from the screen's content.
 	const bar = Header<M>()
+		.style({position: 'absolute', width: '100%'})
 		.prop('title', '')
 		.prop('hideShadow', true)
-		.prop('translucent', false)
-		.prop('backgroundColor', black)
+		.prop('translucent', true)
+		.prop('backgroundColor', 'transparent')
 		.prop('color', '#fff')
 		.prop('userInterfaceStyle', 'dark')
 		.prop('backButtonDisplayMode', 'minimal')
@@ -99,7 +100,7 @@ function header<M>(visible: boolean, toolbar?: ToolbarOptions) {
 	if (toolbar === undefined) return bar
 	return toolbar.choose(
 		toolbar.choose(
-			bar.prop('headerRightBarButtonItems', Array.map(toolbar.actions, nativeAction)),
+			bar.prop('headerRightBarButtonItems', Array.map(Array.reverse(toolbar.actions), nativeAction)),
 			'pressHeaderBarButtonItem',
 			value => {
 				if (!Predicate.hasProperty(value, 'buttonId')) return undefined
@@ -174,13 +175,17 @@ function Sheet<M, R>(h: Native.H<M>, options: SheetOptions<Native.NoTextInput<M,
 			...styles.sheet,
 			flex: 1,
 			paddingTop: Boolean.match(options.toolbar === undefined, {
-				onFalse: Function.constant(80),
+				onFalse: Function.constant(0),
 				onTrue: Function.constant(24)
 			})
 		})
 		.prop('accessibilityLabel', options.label)
 		.children(
-			h.scroll.style(styles.pane).prop('automaticallyAdjustKeyboardInsets', true).children(paneChildren(options.body)),
+			h.scroll
+				.style(styles.pane)
+				.prop('automaticallyAdjustKeyboardInsets', true)
+				.prop('contentInsetAdjustmentBehavior', 'automatic')
+				.children(paneChildren(options.body)),
 			options.actions !== undefined && h.view.style(styles.sheetActions).children(paneChildren(options.actions))
 		)
 	const element = Boolean.match(options.pending === true, {
@@ -199,12 +204,7 @@ function Sheet<M, R>(h: Native.H<M>, options: SheetOptions<Native.NoTextInput<M,
 function listArea<M>() {
 	return SafeArea<M>()
 		.style(styles.frame)
-		.prop('edges', {bottom: 'additive', left: 'additive', right: 'additive', top: 'additive'})
-}
-
-function detailTop(wide: boolean) {
-	if (wide) return 44
-	return 20
+		.prop('edges', {bottom: 'off', left: 'additive', right: 'additive', top: 'off'})
 }
 
 function listStyle(parts: ListParts) {
@@ -234,6 +234,24 @@ function RowSkeleton<M>(h: Native.H<M>, bar: SkeletonBar, index: number) {
 				)
 		)
 }
+
+const WidthMessage = UiSchema.TaggedEnum({Measured: {width: Schema.Finite}})
+
+// Knows its element's width from the layout event, so what it draws can fit the room it gets as the screen folds or turns.
+export const Measured = Component.define({message: WidthMessage, model: Schema.Finite, name: 'DesignMeasured'}).make({
+	init: Function.constant(0),
+	parts: (p, width) => ({
+		measure: p.part((el, event: string) =>
+			el.on(event, value => {
+				if (!Predicate.hasProperty(value, 'layout') || !Predicate.hasProperty(value.layout, 'width')) return undefined
+				if (!Predicate.isNumber(value.layout.width)) return undefined
+				return WidthMessage.Measured({width: value.layout.width})
+			})
+		),
+		width
+	}),
+	update: {Measured: ($, message) => $.set(message.width)}
+})
 
 const DelayMessage = UiSchema.TaggedEnum({Elapsed: {}})
 
@@ -298,29 +316,28 @@ export function Layout<M, R>(
 export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoTextInput<M, R>>) {
 	const detailLayout = detailState(options)
 
-	function detail(wide: boolean) {
-		return h.scroll
-			.key(detailLayout.props.id ?? 'board')
-			.style(styles.pane)
-			.contentContainerStyle({...styles.detail, paddingRight: SYSTEM_COLUMN_WIDTH, paddingTop: detailTop(wide)})
-			.prop('contentInsetAdjustmentBehavior', 'never')
-			.children(
-				Boolean.match(detailLayout.pending, {
-					onFalse: () => paneChildren(options.detail),
-					onTrue: () => [DetailSkeleton(h)]
-				})
-			)
+	function detail() {
+		return (
+			h.scroll
+				.key(detailLayout.props.id ?? 'board')
+				.style(styles.pane)
+				.contentContainerStyle(styles.detail)
+				// Beside the list, `automatic` insets only the list's scroll view, so the detail would sit under the bar.
+				.prop('contentInsetAdjustmentBehavior', 'always')
+				.children(
+					Boolean.match(detailLayout.pending, {
+						onFalse: () => paneChildren(options.detail),
+						onTrue: () => [DetailSkeleton(h)]
+					})
+				)
+		)
 	}
 
 	function list(parts: ListParts) {
 		const children = listChildren<PaneLeaf<Native.NoTextInput<M, R>>, Native.NoTextInput<M, R>>(options, parts, () =>
 			ListSkeleton(h)
 		)
-		const right = Boolean.match(parts.wide, {
-			onFalse: Function.constant(SYSTEM_COLUMN_WIDTH),
-			onTrue: Function.constant(styles.rows.paddingInline)
-		})
-		// The bar floats over the rows' foot; 76 clears its height and the gap under it, so the last row scrolls clear of it.
+		// The bar floats over the rows' foot above the bottom safe area; 76 clears its height and the gap under it, so the last row scrolls clear of it.
 		const bar = Option.getOrUndefined(
 			Option.filter(Option.fromUndefinedOr(options.listBar), () => options.list !== undefined)
 		)
@@ -333,17 +350,16 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 					paddingBottom: Boolean.match(bar === undefined, {
 						onFalse: Function.constant(76),
 						onTrue: Function.constant(styles.rows.paddingBlock)
-					}),
-					paddingRight: right,
-					paddingTop: Boolean.match(parts.wide, {
-						onFalse: Function.constant(styles.rows.paddingBlock),
-						onTrue: Function.constant(32)
 					})
 				})
-				.prop('contentInsetAdjustmentBehavior', 'never')
+				// `automatic` insets a list only while its rows overflow it, so a short list would start under the bar.
+				.prop('contentInsetAdjustmentBehavior', 'always')
 				.children(...children),
 			bar !== undefined &&
-				h.view.style({bottom: 12, left: styles.rows.paddingInline, position: 'absolute', right}).children(bar)
+				SafeArea<M>()
+					.style({bottom: 0, left: 0, position: 'absolute', right: 0})
+					.prop('edges', {bottom: 'additive', left: 'off', right: 'off', top: 'off'})
+					.children(h.view.style({marginBottom: 12, marginHorizontal: styles.rows.paddingInline}).children(bar))
 		)
 	}
 
@@ -356,9 +372,7 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 					.prop('nativeContainerBackgroundColor', black)
 					.children(
 						screen<M>('list').children(
-							listArea<M>().children(
-								h.view.style(styles.panes).children(list(parts), parts.showSidebar && detail(true))
-							),
+							listArea<M>().children(h.view.style(styles.panes).children(list(parts), parts.showSidebar && detail())),
 							chrome<M>(parts, false, listToolbar(options.toolbar, options.detailToolbar, parts.showSidebar, false))
 						),
 						!parts.wide &&
@@ -366,7 +380,7 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 							options.selection
 								.back(screen<M>('detail'), 'dismissed')
 								.children(
-									listArea<M>().children(detail(false)),
+									listArea<M>().children(detail()),
 									chrome<M>(parts, true, listToolbar(options.toolbar, options.detailToolbar, false, true))
 								),
 						options.sheet !== undefined && Sheet(h, options.sheet)

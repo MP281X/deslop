@@ -113,44 +113,36 @@ function header(h: Native.H<never>, screen: OpmScreen, toolbar: ToolbarOptions) 
 
 const edge = Boolean.match({onFalse: Function.constant(0), onTrue: Function.constant('50%' as const)})
 
-function PageImage(
-	h: Native.H<never>,
-	screen: OpmScreen,
-	page: OpmScreen['pages'][number],
-	size: {height: number; width: number}
-) {
+function PageImage(h: Native.H<never>, screen: OpmScreen, page: OpmScreen['pages'][number], spread: boolean) {
 	if (page.failed) {
 		return (
 			page.visible &&
 			components.button(h, {label: 'Reload page', press: (el, event) => screen.retryPage(el, event, page.src)})
 		)
 	}
-	return screen
-		.shape(screen.shape(image(page.src), 'error', page.src), 'load', page.src)
-		.prop('accessible', page.visible)
-		.prop('accessibilityLabel', `Page ${page.index + 1}`)
-		.prop('resizeMode', 'contain')
-		.style(size)
+	return (
+		screen
+			.shape(screen.shape(image(page.src), 'error', page.src), 'load', page.src)
+			.prop('accessible', page.visible)
+			.prop('accessibilityLabel', `Page ${page.index + 1}`)
+			.prop('resizeMode', 'contain')
+			// A page fills what its pane gives it: a spread's page is as wide as its shape at the pane's height, within its half.
+			.style(
+				Boolean.match(spread && page.visible, {
+					onFalse: () => ({height: '100%', width: '100%'}) as const,
+					onTrue: () => ({aspectRatio: page.aspect, height: '100%', maxWidth: '100%'}) as const
+				})
+			)
+	)
 }
 
 function Reader(h: Native.H<never>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	const active = Array.filter(screen.pages, page => page.visible)
-	const spread = active.length === 2
-	const available = Boolean.match(screen.wide && !screen.listHidden, {
-		onFalse: () => screen.width,
-		onTrue: () => screen.width - screen.listWidth
-	})
-	const half = Number.max(0, (available - 1) / 2)
-	// The taller page sets the shared height only if both pages fit inside the two halves.
-	const height = Boolean.match(spread, {
-		onFalse: () => screen.height,
-		onTrue: () => Array.reduce(active, screen.height, (limit, page) => Number.min(limit, half / page.aspect))
-	})
+	const spread = Array.countBy(screen.pages, page => page.visible) === 2
 	function pending() {
 		if (reader.ready) return undefined
 		if (!reader.waiting) return h.text.style(styles.line).children('Chapter unavailable')
 		return h.view
-			.style({backgroundColor: '#202020', height: '100%', width: Number.min(available, screen.height * 0.71)})
+			.style({aspectRatio: 0.71, backgroundColor: '#202020', height: '100%', maxWidth: '100%'})
 			.prop('accessible', true)
 			.prop('accessibilityState', {busy: true})
 			.prop('accessibilityLabel', 'Loading chapter')
@@ -168,12 +160,8 @@ function Reader(h: Native.H<never>, screen: OpmScreen, reader: NonNullable<OpmSc
 		.prop('accessibilityLabel', reader.title)
 		.children(
 			pending(),
-			Array.map(screen.pages, page => {
-				const width = Boolean.match(spread && page.visible, {
-					onFalse: () => available,
-					onTrue: () => Number.min(half, height * page.aspect)
-				})
-				return h.view
+			Array.map(screen.pages, page =>
+				h.view
 					.key(`${page.index}`)
 					.style({
 						alignItems: ALIGNMENT[page.side],
@@ -201,8 +189,8 @@ function Reader(h: Native.H<never>, screen: OpmScreen, reader: NonNullable<OpmSc
 						'pointerEvents',
 						Boolean.match(page.visible, {onFalse: Function.constant('none'), onTrue: Function.constant('box-none')})
 					)
-					.children(PageImage(h, screen, page, {height, width}))
-			})
+					.children(PageImage(h, screen, page, spread))
+			)
 		)
 }
 
@@ -314,16 +302,13 @@ const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.
 				parts.list !== undefined &&
 					SafeArea<never>()
 						.style({width: screen.listWidth})
-						.prop('edges', {bottom: 'additive', left: 'additive', right: 'additive', top: 'off'})
+						.prop('edges', {bottom: 'off', left: 'additive', right: 'additive', top: 'off'})
 						.children(
 							h.scroll
 								.key(`${screen.series}:beside`)
 								.style({...PANE, borderRightColor: fold, borderRightWidth: 1})
-								.contentContainerStyle({
-									...styles.rows,
-									paddingTop: Boolean.match(screen.bars, {onFalse: Function.constant(8), onTrue: Function.constant(52)})
-								})
-								.prop('contentInsetAdjustmentBehavior', 'never')
+								.contentContainerStyle(styles.rows)
+								.prop('contentInsetAdjustmentBehavior', 'automatic')
 								.prop('accessibilityLabel', 'Chapters')
 								.children(parts.list)
 						),

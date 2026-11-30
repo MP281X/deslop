@@ -114,39 +114,45 @@ function toolbarActions(model: Model, accountCaption: boolean) {
 		(result: AsyncResult.AsyncResult<unknown, unknown>) =>
 			AsyncResult.isFailure(result) && Option.isNone(blockingFailure(result))
 	)
+	const items = [
+		...Boolean.match(stale, {
+			onFalse: Array.empty,
+			onTrue: () => [{id: 'retry', label: 'Out of date · Retry', symbol: 'arrow.clockwise' as const}]
+		}),
+		...Option.toArray(
+			pipe(
+				Option.fromUndefinedOr(account),
+				Option.filter(() => accountCaption),
+				Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
+			)
+		),
+		...Boolean.match(account?.signOut === true, {
+			onFalse: Array.empty,
+			onTrue: () => [{id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right' as const}]
+		})
+	]
 	return [
+		...Boolean.match(Array.isReadonlyArrayEmpty(items), {
+			onFalse: () => [
+				{
+					id: 'options',
+					label: 'Gateway controls',
+					menu: items,
+					symbol: Boolean.match(stale, {
+						onFalse: Function.constant('ellipsis' as const),
+						onTrue: Function.constant('exclamationmark.circle' as const)
+					})
+				}
+			],
+			onTrue: Array.empty
+		}),
 		{
 			id: 'range',
 			label: `Range: ${range}`,
 			menu: Array.map(TimeFrame.literals, period => ({checked: period === range, id: period, label: period})),
 			symbol: 'clock'
 		},
-		{
-			id: 'options',
-			label: 'Gateway controls',
-			menu: [
-				{id: 'copy', label: 'Copy MCP URL', symbol: 'doc.on.clipboard'},
-				...Boolean.match(stale, {
-					onFalse: Array.empty,
-					onTrue: () => [{id: 'retry', label: 'Out of date · Retry', symbol: 'arrow.clockwise' as const}]
-				}),
-				...Option.toArray(
-					pipe(
-						Option.fromUndefinedOr(account),
-						Option.filter(() => accountCaption),
-						Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
-					)
-				),
-				...Boolean.match(account?.signOut === true, {
-					onFalse: Array.empty,
-					onTrue: () => [{id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right' as const}]
-				})
-			],
-			symbol: Boolean.match(stale, {
-				onFalse: Function.constant('ellipsis' as const),
-				onTrue: Function.constant('exclamationmark.circle' as const)
-			})
-		}
+		{id: 'copy', label: 'Copy MCP URL', symbol: 'doc.on.clipboard'}
 	] satisfies readonly ToolbarAction[]
 }
 
