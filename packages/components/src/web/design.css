@@ -287,9 +287,6 @@ div:has(> .design-row[aria-current='true']) + div > .design-row,
 	stop-color: var(--hue);
 	stop-opacity: 0;
 }
-.design-area {
-	fill: url('#design-fill');
-}
 .design-line {
 	fill: none;
 	stroke: var(--hue);
