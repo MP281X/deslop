@@ -190,8 +190,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 							Array.some(row => row.state === 'active' && Option.isNone(reservedPort(row.port))),
 							Boolean.match({
 								onFalse: () => Effect.succeed(Array.empty<InventoryItem>()),
-								onTrue: () =>
-inventory.portOwnership
+								onTrue: () => inventory.portOwnership
 							})
 						)
 						const decided = yield* Effect.forEach(
