@@ -25,6 +25,11 @@ const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
 const SECOND = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02')
 const USER = UserId.make('github:1')
 
+const resolverTimeout = Effect.timeoutOrElse({
+	duration: '15 seconds',
+	orElse: () => Effect.fail(NotesError.make({message: 'The short link took too long to answer.'}))
+})
+
 function page(url: string) {
 	return Extraction.make({
 		author: Option.none(),
@@ -91,14 +96,7 @@ it.layer(NodeServices.layer)(test =>
 					if (Array.isReadonlyArrayNonEmpty(yield* Ref.getAndUpdate(calls, Array.append(`resolve ${url}`)))) {
 						return FINAL
 					}
-					return yield* pipe(
-						Deferred.succeed(asked, undefined),
-						Effect.andThen(Effect.never),
-						Effect.timeoutOrElse({
-							duration: '15 seconds',
-							orElse: () => Effect.fail(NotesError.make({message: 'The short link took too long to answer.'}))
-						})
-					)
+					return yield* resolverTimeout(Effect.andThen(Deferred.succeed(asked, undefined), Effect.never))
 				})
 			})
 			yield* notes.capture(USER, {id: FIRST, text: SHORT})
@@ -107,6 +105,34 @@ it.layer(NodeServices.layer)(test =>
 			const note = yield* settled(notes, FIRST)
 			assert.deepStrictEqual(yield* Ref.get(calls), [`resolve ${SHORT}`, `resolve ${SHORT}`, `extract ${FINAL}`])
 			assert.deepStrictEqual([note.status, note.url, note.content], ['ready', Option.some(FINAL), 'The article text'])
+		})
+	)
+)
+
+it.layer(NodeServices.layer)(test =>
+	test.effect(
+		'saves a short link that takes sixteen seconds to redirect',
+		Effect.fnUntraced(function* () {
+			const asked = yield* Deferred.make<void>()
+			const calls = yield* Ref.make(Array.empty<string>())
+			const redirected = Effect.as(Effect.sleep('16 seconds'), FINAL)
+			const notes = yield* start({
+				extract: Effect.fnUntraced(function* (url) {
+					yield* Ref.update(calls, Array.append(`extract ${url}`))
+					assert.strictEqual(url, SHORT)
+					return page(yield* redirected)
+				}),
+				resolve: Effect.fnUntraced(function* (url) {
+					yield* Ref.update(calls, Array.append(`resolve ${url}`))
+					return yield* pipe(Deferred.succeed(asked, undefined), Effect.andThen(redirected), resolverTimeout)
+				})
+			})
+			yield* notes.capture(USER, {id: FIRST, text: SHORT})
+			yield* Deferred.await(asked)
+			yield* TestClock.adjust('46 seconds')
+			const note = yield* settled(notes, FIRST)
+			assert.deepStrictEqual(yield* Ref.get(calls), [`resolve ${SHORT}`, `resolve ${SHORT}`, `extract ${SHORT}`])
+			assert.deepStrictEqual([note.status, note.url, note.content], ['ready', Option.some(SHORT), 'The article text'])
 		})
 	)
 )

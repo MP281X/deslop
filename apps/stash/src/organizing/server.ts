@@ -30,7 +30,7 @@ import {clock} from '#media/media-text.ts'
 import {Media} from '#media/server.ts'
 import {commentOf, hasVideo, isVideo} from '#notes/content.ts'
 import {Note, NoteChange} from '#notes/contract.ts'
-import type {Extraction, FileType, NoteId, NotesError, Picture} from '#notes/contract.ts'
+import type {Extraction, FileType, NoteId, Picture} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes, asNotesError} from '#notes/server.ts'
 import {sourceOf} from '#notes/shared.ts'
@@ -213,20 +213,10 @@ export const layerOrganizing = Layer.effectDiscard(
 			yield* tag(userId, note.id, [...input.slides, ...Array.map(frames, still)])
 		}, Effect.scoped)
 
-		const organizeLink = Effect.fnUntraced(function* (
-			userId: UserId,
-			note: Note,
-			link: string,
-			resolution: Result.Result<string, NotesError>
-		) {
-			// After the retry, record the resolution error instead of asking extraction to follow the same short link.
+		const organizeLink = Effect.fnUntraced(function* (userId: UserId, note: Note, link: string) {
 			const extraction = yield* pipe(
-				Effect.fromResult(resolution),
-				Effect.flatMap(url =>
-					Effect.tapError(sources.extract(url), error =>
-						Effect.logWarning('The saved link could not be extracted', error)
-					)
-				),
+				sources.extract(link),
+				Effect.tapError(error => Effect.logWarning('The saved link could not be extracted', error)),
 				Effect.result
 			)
 			yield* notes.change(note.id, NoteChange.cases.extract.make({extraction}))
@@ -261,23 +251,22 @@ export const layerOrganizing = Layer.effectDiscard(
 		})
 
 		const resolveLink = Effect.fnUntraced(function* (userId: UserId, id: NoteId, original: string) {
-			const resolution = yield* pipe(
+			const link = yield* pipe(
 				sources.resolve(original),
 				Effect.retry({
 					schedule: Schedule.recurs(1),
 					// Timeout and a missing redirect may have no reason code.
 					while: error => error.reason === undefined || error.reason === 'Unreachable'
 				}),
-				Effect.tapError(error => Effect.logWarning('The short link was not resolved', error)),
-				Effect.result
+				// Extraction has more time to follow redirects than the resolver.
+				Effect.catch(error => Effect.as(Effect.logWarning('The short link was not resolved', error), original))
 			)
-			const link = Result.getOrElse(resolution, () => original)
 			return yield* Effect.flatMap(
 				notes.resolved(id, link),
 				Option.match({
 					// A deleted or merged note has nothing left to organize.
 					onNone: () => Effect.void,
-					onSome: note => organizeLink(userId, note, link, resolution)
+					onSome: note => organizeLink(userId, note, link)
 				})
 			)
 		})
