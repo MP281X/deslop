@@ -36,27 +36,35 @@ export function appUnitName(name: string) {
 	return !String.endsWith('-update.service')(name) && Option.isSome(String.match(APP_UNIT)(name))
 }
 
-// The installer puts apps, not update jobs or helper services, in this slice.
-export function ownedUnits(text: string) {
+function unitProperties(text: string) {
 	return pipe(
 		String.trim(text),
 		String.split(/\n\s*\n/u),
-		Array.filterMap(
-			Filter.fromPredicateOption(block => {
-				const fields = Record.fromEntries(
-					pipe(
-						block,
-						String.split('\n'),
-						Array.filterMap(
-							Filter.fromPredicateOption(line =>
-								Option.map(
-									String.indexOf('=')(line),
-									at => [String.slice(0, at)(line), String.slice(at + 1)(line)] as const
-								)
-							)
+		Array.filter(String.isNonEmpty),
+		Array.map(block =>
+			pipe(
+				block,
+				String.split('\n'),
+				Array.filterMap(
+					Filter.fromPredicateOption(line =>
+						Option.map(
+							String.indexOf('=')(line),
+							at => [String.slice(0, at)(line), String.slice(at + 1)(line)] as const
 						)
 					)
-				)
+				),
+				Record.fromEntries
+			)
+		)
+	)
+}
+
+// The installer puts apps, not update jobs or helper services, in this slice.
+export function ownedUnits(text: string) {
+	return pipe(
+		unitProperties(text),
+		Array.filterMap(
+			Filter.fromPredicateOption(fields => {
 				const name = fields['Id'] ?? ''
 				const type = fields['Type'] ?? ''
 				return Option.liftPredicate(
@@ -99,19 +107,8 @@ function failureReason(result: string, status: number, ran: boolean) {
 // Why each failed unit stopped and when, by unit, from `systemctl show -p Id,ActiveState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp --timestamp=unix`. A unit that recovered between its listing and this read is no longer failed, so it has no reason.
 export function unitFailures(text: string) {
 	return pipe(
-		String.trim(text),
-		String.split(/\n\s*\n/u),
-		Array.filter(String.isNonEmpty),
-		Array.flatMap(block => {
-			const fields = pipe(
-				block,
-				String.split('\n'),
-				Array.filter(String.includes('=')),
-				Record.fromIterableWith(line => {
-					const [key, ...value] = String.split(line, '=')
-					return [key, Array.join(value, '=')] as const
-				})
-			)
+		unitProperties(text),
+		Array.flatMap(fields => {
 			const id = fields['Id'] ?? ''
 			const result = fields['Result'] ?? ''
 			const status = Number.parse(fields['ExecMainStatus'] ?? '')
