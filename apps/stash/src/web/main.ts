@@ -16,6 +16,7 @@ import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {SignOut} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
+import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {StashApp} from '#app'
@@ -28,6 +29,8 @@ import {NoteId, NotesError} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import {parseBody} from '#notes/screen.ts'
 import {copiedLink, isWebLink} from '#notes/shared.ts'
+
+const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
 
 const components = webComponents<never>({hue: hues.stash})
 
@@ -192,43 +195,27 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 
 const App = StashApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
 
-/* oxlint-disable typescript/no-restricted-types -- Clipboard and canvas return browser Promises. */
+/* oxlint-disable typescript/no-restricted-types -- Clipboard and Blob return browser Promises. */
 function atDevice<A>(message: string, call: () => Promise<A>) {
 	return Effect.tryPromise({catch: cause => NotesError.make({cause, message}), try: call})
 }
 /* oxlint-enable typescript/no-restricted-types */
 
-const jpeg = Effect.fnUntraced(function* (image: Blob) {
-	const bitmap = yield* Effect.acquireRelease(
-		atDevice('The copied image could not be read.', () => createImageBitmap(image)),
-		value => Effect.sync(() => value.close())
-	)
-	const canvas = document.createElement('canvas')
-	canvas.width = bitmap.width
-	canvas.height = bitmap.height
-	const ctx = canvas.getContext('2d', {alpha: false})
-	if (ctx === null) return yield* NotesError.make({message: 'The copied image could not be read.'})
-	ctx.fillStyle = '#fff'
-	ctx.fillRect(0, 0, canvas.width, canvas.height)
-	ctx.drawImage(bitmap, 0, 0)
-	return yield* Effect.callback<Blob, NotesError>(resume => {
-		canvas.toBlob(
-			blob => {
-				if (blob === null) resume(Effect.fail(NotesError.make({message: 'The copied image could not be read.'})))
-				else resume(Effect.succeed(blob))
-			},
-			'image/jpeg',
-			0.9
-		)
-	})
-}, Effect.scoped)
+function imageReadError(cause?: unknown) {
+	return NotesError.make({cause, message: IMAGE_READ_MESSAGE})
+}
 
 const sendImage = Effect.fnUntraced(function* (image: Blob) {
-	const jpegImage = yield* jpeg(image)
+	const jpegImage = yield* encodeJpeg(image, {
+		alpha: false,
+		canvasError: imageReadError,
+		quality: 0.9,
+		readError: imageReadError
+	})
 	if (jpegImage.size > 20_000_000) {
 		return yield* NotesError.make({message: 'The copied image is larger than 20 MB.'})
 	}
-	const buffer = yield* atDevice('The copied image could not be read.', () => jpegImage.arrayBuffer())
+	const buffer = yield* atDevice(IMAGE_READ_MESSAGE, () => jpegImage.arrayBuffer())
 	const response = yield* HttpClient.post(`/api/files/${NoteId.make(SecureRandom.uuidV4Unsafe())}`, {
 		body: HttpBody.uint8Array(new Uint8Array(buffer), 'image/jpeg')
 	})
@@ -251,7 +238,7 @@ const paste = Effect.catchTag(
 			Option.getOrUndefined
 		)
 		if (photo !== undefined) {
-			yield* sendImage(yield* atDevice('The copied image could not be read.', () => photo.item.getType(photo.type)))
+			yield* sendImage(yield* atDevice(IMAGE_READ_MESSAGE, () => photo.item.getType(photo.type)))
 			return Option.none<string>()
 		}
 		return Option.some(
