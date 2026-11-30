@@ -4,7 +4,7 @@ import type {View} from '@effect/ui'
 import {Array, Boolean, Effect, Function, Option, Schema, Stream, String, Struct} from 'effect'
 
 import {rows} from '#gallery/data.ts'
-import {chooseToolbar, defineSelection} from '#src/shared/model.ts'
+import {chooseToolbar} from '#src/shared/model.ts'
 import type {Absent, RowData, Selection, ToolbarAction, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
 
 const DEFAULT_ID = 'duo-preview'
@@ -44,7 +44,13 @@ export const dismissSheet = Message.DismissedSheet()
 export const closeReader = Message.ToggledReader()
 export const togglePending = Message.ToggledPending()
 
-const GallerySelection = defineSelection('GallerySelection', Message).make({
+const GallerySelection = Component.define({
+	events: Message,
+	message: Message,
+	model: Schema.Void,
+	name: 'GallerySelection',
+	props: Schema.Struct({id: Schema.UndefinedOr(Schema.String)})
+}).make({
 	init: Function.constUndefined,
 	parts: p => ({
 		back: p.part((el, event: string) => el.on(event, Message.Closed())),

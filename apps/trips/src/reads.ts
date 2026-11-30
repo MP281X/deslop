@@ -1,7 +1,6 @@
 import {Command, Route} from '@effect/ui'
 
 import {
-	Array,
 	Boolean,
 	Cause,
 	Context,
@@ -22,6 +21,7 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
 import {backOrHome} from '@deslop/components/navigation'
 import {observe} from '@deslop/runtime/client/atom'
+import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {registerPushToken} from '@deslop/runtime/client/push'
@@ -106,11 +106,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 	)
 	const flightsAtoms = Atom.family((account: UserId) =>
 		Client.runtime.atom(get => {
-			const live = pipe(
-				Stream.unwrap(Effect.map(Client, call => call('flights.events', undefined))),
-				Stream.scan(Array.empty<Flight>, reduce),
-				Stream.drop(1)
-			)
+			const live = foldDeltas(Stream.unwrap(Effect.map(Client, call => call('flights.events', undefined))), reduce)
 			return Option.match(device.cache, {
 				onNone: () => keepValueThroughOutages(get, live, reconnectOnDrop),
 				onSome: cache =>

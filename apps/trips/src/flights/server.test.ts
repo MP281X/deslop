@@ -1,14 +1,15 @@
 import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, FileSystem, Layer, MutableRef, Option, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Layer, MutableRef, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
+import {Reactivity} from 'effect/reactivity'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {TicketSource, Place, PlaceCode} from './contract.ts'
+import {Flight, FlightTracking, Place, PlaceCode, TicketSource} from './contract.ts'
 import type {ExtractedFlight, ExtractedFlights} from './contract.ts'
 import {Extractor, Flights, Places} from './server.ts'
 
@@ -60,7 +61,7 @@ const flightsLayer = pipe(
 				)
 		})
 	),
-	Layer.provide(
+	Layer.provideMerge(
 		Layer.unwrap(
 			Effect.gen(function* () {
 				return layerDataStore(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())
@@ -90,6 +91,35 @@ it.layer(flightsLayer)(test =>
 				Array.map(yield* flights.list, saved => saved.number),
 				['554']
 			)
+		})
+	)
+)
+
+it.layer(flightsLayer)(test =>
+	test.effect(
+		'only the flight report that matches the stored flight refreshes the list',
+		Effect.fnUntraced(function* () {
+			const flights = yield* Flights
+			yield* share([flight('553', 'FCO', 'LHR', '2026-11-19T08:00', 'ONE')])
+			const stored = yield* flights.list
+			if (!Array.isReadonlyArrayNonEmpty(stored)) return assert.fail('The ticket was not saved.')
+			const before = Array.headNonEmpty(stored)
+			function report(departureGate: string) {
+				return Flight.make({
+					...Struct.pick(before, Struct.keys(Flight.fields)),
+					live: Option.some(Schema.decodeSync(FlightTracking)({checkedAt: 1, departureGate, state: 'scheduled'}))
+				})
+			}
+			const after = report('B12')
+			const refreshes = MutableRef.make(0)
+			const reactivity = yield* Reactivity.Reactivity
+			reactivity.registerUnsafe(['flights'], () => {
+				MutableRef.increment(refreshes)
+			})
+			yield* flights.replace(before, after)
+			yield* flights.replace(before, report('B13'))
+			assert.deepStrictEqual(yield* flights.find(before.id), Option.some(after))
+			assert.strictEqual(MutableRef.get(refreshes), 1)
 		})
 	)
 )

@@ -168,7 +168,7 @@ const Layout = Schema.Struct({
 	width: Schema.Finite
 })
 
-function isWide(size: {width: number; height: number}) {
+export function isWide(size: {width: number; height: number}) {
 	return size.width >= 640 && (size.width >= 800 || size.height >= 600)
 }
 
@@ -445,19 +445,6 @@ export function detailState(options: {
 		pending,
 		props: {defaultId: options.defaultId, hasDetail, id: options.selection.id}
 	}
-}
-
-export function defineSelection<const Name extends string, Message, Encoded>(
-	name: Name,
-	message: Schema.Codec<Message, Encoded>
-) {
-	return Component.define({
-		events: message,
-		message,
-		model: Schema.Void,
-		name,
-		props: Schema.Struct({id: Schema.UndefinedOr(Schema.String)})
-	})
 }
 
 export function listChildren<Leaf, Header>(

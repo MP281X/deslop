@@ -1,4 +1,5 @@
 import {Brand, Cache, Config, Context, Effect, Exit, Function, Layer, Option, Result, Schema, pipe} from 'effect'
+import type {Tracer} from 'effect'
 
 import {
 	Cookies,
@@ -85,10 +86,13 @@ export class Auth extends Context.Service<
 >()('@deslop/runtime/server/auth') {
 	// A socket stays its person's only while Auth keeps naming them, checked again every five minutes.
 	static readonly makeContext = (account: (headers: Headers.Headers) => Effect.Effect<Account, AuthError>) => {
-		const user = Effect.fn('Auth.user')(function* (headers: Headers.Headers) {
-			const found = yield* account(headers)
-			return {admin: found.admin, id: found.id, name: found.name}
-		})
+		function user(headers: Headers.Headers, options?: Tracer.SpanOptionsNoTrace) {
+			return pipe(
+				Effect.suspend(() => account(headers)),
+				Effect.map(found => ({admin: found.admin, id: found.id, name: found.name})),
+				Effect.withSpan('Auth.user', options)
+			)
+		}
 		return pipe(
 			Context.make(Auth, Auth.of({account, user})),
 			Context.add(
@@ -98,7 +102,7 @@ export class Auth extends Context.Service<
 						pipe(
 							effect,
 							Effect.provideService(CurrentUser, found),
-							Effect.raceFirst(recheckUser(user(request.headers), found))
+							Effect.raceFirst(recheckUser(user(request.headers, {root: true}), found))
 						)
 					)
 				)

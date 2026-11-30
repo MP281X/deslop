@@ -1,6 +1,6 @@
 import {Array} from 'effect'
 
-import type {PaneLeaf} from '@deslop/components/model'
+import {sectionRows} from '@deslop/components/components'
 
 import type {DeployScreen} from '#app'
 import type {DeployUi} from '#view'
@@ -16,18 +16,6 @@ export function load(label: string, value?: string): readonly Fact[] {
 	return [{label, line: '1m / 5m / 15m', value}]
 }
 
-// A titled card of rows; an untitled one holds the problems.
-export function group<H, C, S>(
-	host: H,
-	ui: DeployUi<H, C, S>,
-	key: string,
-	title: string,
-	rows: readonly PaneLeaf<C>[]
-) {
-	if (Array.isReadonlyArrayEmpty(rows)) return []
-	return [ui.section(host, title, ui.view(host, {key}, rows))]
-}
-
 export function overview<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
 	if (screen.machine === undefined) return undefined
 	const facts: readonly Fact[] = [
@@ -40,7 +28,7 @@ export function overview<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H,
 		ui.headline(host, {lead: ui.chip(host, {size: 56, symbol: 'cpu'}), title: screen.machine.name}),
 		historyChart(host, screen, ui, screen.machine.readings, []),
 		...historyNotices(host, screen, ui),
-		...group(
+		...sectionRows(
 			host,
 			ui,
 			'details',

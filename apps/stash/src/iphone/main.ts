@@ -29,8 +29,9 @@ import Linking from 'react-native/Libraries/Linking/Linking'
 import Share from 'react-native/Libraries/Share/Share'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
+import {isWide} from '@deslop/components/model'
 import type {PaneLeaf} from '@deslop/components/model'
-import {ListDetail, ink, status, styles} from '@deslop/components/native'
+import {ListDetail, NativeImage, ink, status, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {card, chipFill, hues} from '@deslop/components/styles'
 import {nativeSession} from '@deslop/runtime/iphone/session'
@@ -112,11 +113,6 @@ function TagChip(h: H, screen: StashScreen, options: {count?: number; idle: stri
 		)
 }
 
-const Image = Native.defineView(
-	() => new Native.ViewElement<never, never, Record<string, unknown>, 'stashImage'>('stashImage'),
-	{viewName: 'RCTImageView'}
-)
-
 const PictureMessage = UiSchema.TaggedEnum({Loaded: {uri: Schema.String}, Retry: {}})
 const load = Command.make('Stash/LoadPicture', {args: {path: Schema.String}}, request =>
 	pipe(
@@ -166,7 +162,8 @@ const Picture = Native.component({
 				.on('press', PictureMessage.Retry())
 				.children('Picture unavailable. Tap to retry.')
 		}
-		return Image.style(style)
+		return NativeImage<never>()
+			.style(style)
 			.prop('accessibilityLabel', h.props.label)
 			.prop('accessible', !h.props.thumbnail)
 			.prop(
@@ -487,10 +484,7 @@ const paste = Effect.gen(function* () {
 // The phone reads the clipboard and shares through the system, keeps the draft in the native module, and hands over the shares the extension queued.
 const layerDevice = Layer.succeed(Device, {
 	activation,
-	narrow: () => {
-		const windowSize = Dimensions.get('window')
-		return windowSize.width < 640 || (windowSize.width < 800 && windowSize.height < 600)
-	},
+	narrow: () => !isWide(Dimensions.get('window')),
 	openLink: Effect.fnUntraced(function* (url: string) {
 		yield* atDevice('The link could not be opened.', () => Linking.openURL(url))
 	}),

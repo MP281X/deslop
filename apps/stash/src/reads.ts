@@ -22,6 +22,7 @@ import type {AsyncResult} from 'effect/reactivity'
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
 import {backOrHome} from '@deslop/components/navigation'
+import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
@@ -66,11 +67,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 	const notesAtom = Client.runtime.atom(get =>
 		keepValueThroughOutages(
 			get,
-			pipe(
-				Stream.unwrap(Effect.map(Client, call => call('notes.events', undefined))),
-				Stream.scan(Array.empty<NoteItem>, apply),
-				Stream.drop(1)
-			),
+			foldDeltas(Stream.unwrap(Effect.map(Client, call => call('notes.events', undefined))), apply),
 			reconnectOnDrop
 		)
 	)

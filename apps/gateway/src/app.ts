@@ -162,12 +162,12 @@ const Screen = Component.define({
 	}),
 	parts: (p, model) => {
 		const keys = outOfDate(
-			readGroup(model.keys, model.aiUsage, 'AI keys', 3, keyRows),
+			readGroup(model.keys, model.aiUsage, 'AI keys', keyRows),
 			refreshFailed(model.keys, model.aiUsage),
 			'AI keys'
 		)
 		const servers = outOfDate(
-			readGroup(model.servers, model.mcpUsage, 'MCP servers', 2, (items, usage) => serverRows(items, usage.report)),
+			readGroup(model.servers, model.mcpUsage, 'MCP servers', (items, usage) => serverRows(items, usage.report)),
 			refreshFailed(model.servers, model.mcpUsage),
 			'MCP servers'
 		)

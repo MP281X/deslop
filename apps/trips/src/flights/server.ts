@@ -354,10 +354,12 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 						pipe(
 							current,
 							Option.exists(row => Equal.equals(row, before)),
-							Boolean.match({onFalse: () => Effect.void, onTrue: () => flights.updateVoid(after)})
+							Boolean.match({
+								onFalse: () => Effect.void,
+								onTrue: () => Reactivity.mutation(flights.updateVoid(after), ['flights'])
+							})
 						)
 					),
-					Reactivity.mutation(['flights']),
 					sql.withTransaction,
 					asFlightsError
 				)
