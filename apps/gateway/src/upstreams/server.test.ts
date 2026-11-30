@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Context, Deferred, Effect, Fiber, Layer, RcMap, Ref, Semaphore} from 'effect'
+import {Context, Deferred, Duration, Effect, Fiber, Layer, RcMap, Ref, Semaphore} from 'effect'
 import type {Scope} from 'effect'
 
 import {TestClock} from 'effect/testing'
@@ -19,27 +19,33 @@ const makeBorrower = Effect.fnUntraced(function* (layer: Layer.Layer<Handshake>)
 })
 
 it.effect(
-	'closes a stalled handshake at the acquisition deadline without replaying it',
+	'a stalled handshake returns at ten seconds and releases the lock before its slow cleanup',
 	Effect.fnUntraced(function* () {
 		const started = yield* Deferred.make<void>()
 		const closed = yield* Deferred.make<void>()
 		const attempts = yield* Ref.make(0)
 		const connect = Effect.gen(function* () {
-			yield* Effect.acquireRelease(
-				Ref.update(attempts, count => count + 1),
-				() => Deferred.succeed(closed, undefined)
+			if ((yield* Ref.updateAndGet(attempts, count => count + 1)) > 1) return 'ready'
+			yield* Effect.acquireRelease(Deferred.succeed(started, undefined), () =>
+				Effect.andThen(Effect.sleep('4 seconds'), Deferred.succeed(closed, undefined))
 			)
-			yield* Deferred.succeed(started, undefined)
 			return yield* Effect.never
 		})
-		const attempt = yield* Effect.forkChild(Effect.flip((yield* makeBorrower(Layer.mock(Handshake, {connect})))()))
+		const acquire = yield* makeBorrower(Layer.mock(Handshake, {connect}))
+		const attempt = yield* Effect.forkChild(Effect.timed(Effect.flip(acquire())))
 		yield* Deferred.await(started)
+		const waiting = yield* Effect.forkChild(Effect.timed(acquire()))
 		yield* TestClock.adjust('9 seconds')
 		assert.isFalse(yield* Deferred.isDone(closed))
-		yield* TestClock.adjust('1 second')
-		assert.strictEqual((yield* Fiber.join(attempt))._tag, 'TimeoutError')
+		yield* TestClock.adjust('5 seconds')
+		const [elapsed, failure] = yield* Fiber.join(attempt)
+		const [wait, session] = yield* Fiber.join(waiting)
+		assert.strictEqual(failure._tag, 'TimeoutError')
+		assert.strictEqual(Duration.toMillis(elapsed), 10_000)
+		assert.strictEqual(session, 'ready')
+		assert.isAtMost(Duration.toMillis(wait), 10_000)
 		assert.isTrue(yield* Deferred.isDone(closed))
-		assert.strictEqual(yield* Ref.get(attempts), 1)
+		assert.strictEqual(yield* Ref.get(attempts), 2)
 	}, Effect.scoped)
 )
 

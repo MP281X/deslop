@@ -96,16 +96,22 @@ const acquireSession = Effect.fnUntraced(function* <A, E>(
 	url: string,
 	lock: Semaphore.Semaphore
 ) {
-	const acquisition = yield* Scope.fork(yield* Effect.scope)
+	const borrower = yield* Effect.scope
+	const acquisition = yield* Scope.fork(sessions.scope)
 	return yield* pipe(
 		RcMap.get(sessions, url),
 		Effect.provideService(Scope.Scope, acquisition),
 		Effect.timeout(SESSION_DEADLINE),
-		// RcMap runs lookup in its own fiber. Drop the entry and release the borrow before unlocking.
-		Effect.onExitIf(Exit.isFailure, exit =>
-			Effect.andThen(RcMap.invalidate(sessions, url), Scope.close(acquisition, exit))
-		),
-		Semaphore.withPermit(lock)
+		// The next borrower must not see the failed entry.
+		Effect.onExitIf(Exit.isFailure, () => RcMap.invalidate(sessions, url)),
+		Semaphore.withPermit(lock),
+		Effect.onExit(exit => {
+			if (Exit.isSuccess(exit)) return Scope.addFinalizerExit(borrower, ended => Scope.close(acquisition, ended))
+			// Start closing the abandoned lookup without waiting for its session DELETE.
+			return Effect.asVoid(
+				Effect.forkIn(Scope.close(acquisition, exit), sessions.scope, {startImmediately: true, uninterruptible: true})
+			)
+		})
 	)
 })
 
