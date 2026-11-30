@@ -184,8 +184,8 @@ export const BAR = 22
 export const SCALE = 12
 // The advance of the monospaced labels at that size, a little over Menlo's 0.602 em so a label's width is never short.
 const ADVANCE = SCALE * 0.61
-// The app's hue at half strength over the chip gray, the waterfall's bars.
-export const BAR_FILL = '#447a76'
+// The app's hue over chip gray, darkened for contrast with the waterfall labels.
+export const BAR_FILL = '#427773'
 
 function waterfall(trace: TraceTree, focus: Option.Option<SpanId>, measured: number) {
 	const width = Number.max(1, measured)
