@@ -321,7 +321,7 @@ const lines = frames.flatMap((frame, s) => {
 			y: Math.round(y - gap)
 		}
 	}
-	// The tap, dashed blue for a moment from the press, then what the step adds and changes from when its boxes were measured, once the page settled, and what it removes from the start, to the end of the step's held last frame.
+	// The tap, dashed blue for a moment from the press, then what the step adds and changes from when its boxes were measured, once the page settled, to the end of the step's held last frame, and what it removes from the start until the page settles without it.
 	const marked = timeline.flatMap((col, n) => {
 		const step = steps[n]
 		if (step === undefined) return []
@@ -355,7 +355,7 @@ const lines = frames.flatMap((frame, s) => {
 			})),
 			...mark.del.map((box, m) => ({
 				...outlined(`d${s}_${n}_${m}`, box, '0xfb414a', 153, thickness, 0),
-				when: `between(t,${col.from},${off})`
+				when: `between(t,${col.from},${settled})`
 			}))
 		]
 	})
