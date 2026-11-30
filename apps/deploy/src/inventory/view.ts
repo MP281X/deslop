@@ -1,6 +1,7 @@
 import {Array, Boolean, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
 
 import type {PaneLeaf, Selection} from '@deslop/components/model'
+import {styles} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
 import type {DeployUi, SheetCommon} from '#view'
@@ -216,13 +217,22 @@ export function appRows<H, C, S>(
 		...historyNotices(host, screen, ui),
 		...group(host, ui, 'details', 'Details', [
 			...Array.map(facts, entry => fact(host, ui, entry)),
-			...Array.map(app.exposures, site =>
-				ui.row(host, {
+			...Array.map(app.exposures, site => {
+				const address = ui.site(host, site, url => (element, event) => screen.openUrl(element, event, url))
+				return ui.row(host, {
 					active: false,
 					item: {id: site.id, line: '', title: 'Site'},
-					trailing: ui.site(host, site, url => (element, event) => screen.openUrl(element, event, url))
+					trailing: Option.match(site.reach, {
+						onNone: () => address,
+						onSome: reach =>
+							ui.view(
+								host,
+								{style: {...styles.titleLine, flexShrink: 1, flexWrap: 'wrap', justifyContent: 'flex-end'}},
+								[address, ui.caption(host, reach)]
+							)
+					})
 				})
-			)
+			})
 		]),
 		...group(
 			host,

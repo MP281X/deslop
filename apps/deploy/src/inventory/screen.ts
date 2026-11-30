@@ -308,6 +308,13 @@ function endpointStatus(item: InventoryItem) {
 	return item.health
 }
 
+function knownReachOf(site: InventoryItem) {
+	return Option.map(
+		site.publicAccess,
+		Boolean.match({onFalse: Function.constant('tailnet' as const), onTrue: Function.constant('public' as const)})
+	)
+}
+
 function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 	const ports = pipe(
 		row.listeners,
@@ -330,6 +337,7 @@ function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 				Option.getOrElse(() => shown(site.port, port => `:${port}`))
 			),
 			line: Boolean.match(site.health === 'quiet', {onFalse: () => reasonOf(site), onTrue: Function.constUndefined}),
+			reach: Option.map(knownReachOf(site), String.capitalize),
 			status: endpointStatus(site),
 			url: Option.getOrUndefined(site.url)
 		})),
@@ -390,11 +398,7 @@ export function reachRequest(name: string, row: Row, free: HashMap.HashMap<ItemI
 }
 
 function reachOf(site: InventoryItem) {
-	return pipe(
-		site.publicAccess,
-		Option.contains(true),
-		Boolean.match({onFalse: Function.constant('tailnet' as const), onTrue: Function.constant('public' as const)})
-	)
+	return Option.getOrElse(knownReachOf(site), Function.constant('tailnet' as const))
 }
 
 // Reach: Tailnet and Public, for each free port when there are several.
