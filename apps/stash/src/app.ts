@@ -43,6 +43,7 @@ const Message = UiSchema.TaggedEnum({
 	Choose: {id: Schema.String},
 	Compose: {open: Schema.Boolean},
 	DismissProblem: {},
+	DismissSaveProblem: {},
 	Draft: {text: Schema.String},
 	FilterTag: {tag: Schema.UndefinedOr(TagName)},
 	Media: {id: NoteId, result: notesFields.media},
@@ -108,7 +109,15 @@ function readerAction(model: NotesModel, id: string) {
 // Starts what the person asked of a note, unless another action is under way.
 function start($: Step, action: Action) {
 	if ($.model.pending) return $.model
+	if (Action.isAnyOf(['Capture'])(action)) {
+		if (!$.model.composing || String.isEmpty(String.trim(action.text))) return $.model
+		return $.evolve({pending: true, save: {problem: undefined}}).run(run(action))
+	}
 	return $.evolve({pending: true, problem: undefined}).run(run(action))
+}
+
+function compose($: Step, open: boolean) {
+	return $.evolve({composing: open, save: undefined})
 }
 
 // The queue narrowed by a source choice, or none when the choice names none.
@@ -121,12 +130,9 @@ function filtered($: Step, id: string) {
 
 // What a toolbar or menu choice does, from the notes on screen.
 function chosen($: Step, id: string) {
-	if (id === 'compose') return $.evolve({composing: true})
-	if (id === 'compose-cancel') return $.evolve({composing: false})
-	if (id === 'compose-save') {
-		if (String.isEmpty(String.trim($.model.draft))) return $.model
-		return start($, Action.cases.Capture.make({text: $.model.draft}))
-	}
+	if (id === 'compose') return compose($, true)
+	if (id === 'compose-cancel') return compose($, false)
+	if (id === 'compose-save') return start($, Action.cases.Capture.make({text: $.model.draft}))
 	if (id === 'paste') return start($, Action.cases.Paste.make({}))
 	if (id === 'sign-out') {
 		if ($.model.pending) return $.model
@@ -158,6 +164,7 @@ const Screen = Component.define({
 			problem: undefined,
 			revision: 0,
 			route: $.props.route,
+			save: undefined,
 			selected: undefined,
 			...signOutState.init,
 			tag: undefined
@@ -179,6 +186,7 @@ const Screen = Component.define({
 				)
 			),
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissProblem())),
+			dismissSaveProblem: p.part((el, event: string) => el.on(event, Message.DismissSaveProblem())),
 			draftInput: p.part((el, event: string) =>
 				el.on(event, payload => {
 					if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
@@ -291,8 +299,9 @@ const Screen = Component.define({
 			return $.evolve({body: input.result})
 		},
 		Choose: ($, input) => chosen($, input.id),
-		Compose: ($, input) => $.evolve({composing: input.open}),
+		Compose: ($, input) => compose($, input.open),
 		DismissProblem: $ => $.evolve({problem: undefined}),
+		DismissSaveProblem: $ => $.evolve({save: undefined}),
 		Draft: ($, input) => $.evolve({draft: input.text}).run(Command.asNoop(StoreDraft.make({text: input.text}))),
 		FilterTag: ($, input) => {
 			const next = $.set(select({...$.model, tag: input.tag}))
@@ -311,7 +320,7 @@ const Screen = Component.define({
 				onFalse: () => Router.push(StashRoute, route),
 				onTrue: () => Router.replace(StashRoute, route)
 			})
-			return $.evolve({composing: false}).run(Command.asNoop(navigate))
+			return compose($, false).run(Command.asNoop(navigate))
 		},
 		Problem: ($, input) => {
 			if (input.text === undefined) return $.model
@@ -325,19 +334,15 @@ const Screen = Component.define({
 			}
 			return next.viewTransition(['design-layout'])
 		},
-		Run: ($, input) => {
-			if (
-				$.model.pending ||
-				(Action.isAnyOf(['Capture'])(input.action) && String.isEmpty(String.trim(input.action.text)))
-			) {
-				return $.model
-			}
-			return $.evolve({pending: true, problem: undefined}).run(run(input.action))
-		},
+		Run: ($, input) => start($, input.action),
 		Settled: ($, input) => {
-			const next = $.evolve({pending: false, problem: input.problem})
-			if (input.problem !== undefined || !Action.isAnyOf(['Capture'])(input.action)) return next
-			const close = next.evolve({composing: false})
+			const next = $.evolve({pending: false})
+			if (!Action.isAnyOf(['Capture'])(input.action)) return next.evolve({problem: input.problem})
+			if (input.problem !== undefined) {
+				if ($.model.save === undefined) return next
+				return next.evolve({save: {problem: input.problem}})
+			}
+			const close = compose(next.evolve({problem: undefined}), false)
 			if ($.model.draft !== input.action.text) return close
 			return close.evolve({draft: ''}).run(Command.asNoop(StoreDraft.make({text: ''})))
 		},
