@@ -41,7 +41,13 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 	const empty = chart.end === undefined && Array.isArrayEmpty(chart.restarts)
 	return h.figure
 		.class('design-history')
-		.attrs({'aria-label': `${options.title}, ${options.summary}`, role: 'img'})
+		.attrs({
+			'aria-label': Boolean.match(empty, {
+				onFalse: () => `${options.title}, ${options.summary}`,
+				onTrue: () => options.empty
+			}),
+			role: 'img'
+		})
 		.style({'--hue': hue})
 		.children(
 			h.div

@@ -3,6 +3,7 @@
 	padding: 0 14px 14px;
 	overflow: auto;
 	overscroll-behavior: contain;
+	scroll-padding-block-start: 36px;
 }
 
 .scope-axis,
