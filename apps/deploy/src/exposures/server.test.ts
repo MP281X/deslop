@@ -31,6 +31,7 @@ import {Exposures} from './server.ts'
 import {ExposureName, InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
 import {DeployError} from '#machine/contract.ts'
+import {scratchControlRefusal} from '#machine/controls.ts'
 import type {Serve} from '#proxies/contract.ts'
 import {Proxies} from '#proxies/server.ts'
 
@@ -195,6 +196,29 @@ function states(items: Effect.Success<typeof Exposures.Service.items>) {
 }
 
 it.layer(NodeServices.layer)(test => {
+	test.effect(
+		'scratch exposes saved rows for reads without starting reconciliation or changing ownership',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const host = yield* worker()
+			const capability = yield* admin
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const exposures = yield* start(folder, host.layer)
+					yield* exposures.expose(WEB, capability)
+				})
+			)
+			const exposures = Context.get(
+				yield* Layer.build(Layer.provide(Exposures.scratch, layerDataStore(folder))),
+				Exposures
+			)
+			const denied = yield* Effect.result(scratchControlRefusal)
+			assert.deepStrictEqual(yield* Effect.result(exposures.expose(tailnet('another', 5174), capability)), denied)
+			assert.deepStrictEqual(yield* Effect.result(exposures.hide(WEB.name, capability)), denied)
+			assert.deepStrictEqual(states(yield* exposures.items), [['web', 'configured; check backend', 'quiet']])
+		})
+	)
+
 	test.effect(
 		'a removal saved before a restart finishes after it and is never published again',
 		Effect.fnUntraced(function* () {

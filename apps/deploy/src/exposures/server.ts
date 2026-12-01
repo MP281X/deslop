@@ -32,6 +32,7 @@ import type {ExposureName, Snapshot} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
 import {portOwner} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
+import {scratchControlRefusal} from '#machine/controls.ts'
 import {Proxies} from '#proxies/server.ts'
 
 const asStorageDeployError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
@@ -45,17 +46,47 @@ function asExposureError<A, E, R>(effect: Effect.Effect<A, E, R>) {
 	})
 }
 
+function readOwned(sql: SqlClient.SqlClient) {
+	return asStorageDeployError(
+		SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Exposure,
+			execute: () => sql`SELECT * FROM ${sql(Exposure.table)} ORDER BY name`
+		})()
+	)
+}
+
+function exposureItems(current: readonly Exposure[], failing: Readonly<Record<ExposureName, string>>) {
+	return Array.map(current, row => {
+		const problem = Record.get(failing, row.name)
+		return InventoryItem.make({
+			detail: `${row.kind} → 127.0.0.1:${row.port}`,
+			failure: Option.map(problem, reason => ({at: Option.none(), reason})),
+			health: Boolean.match(Option.isSome(problem), {
+				onFalse: Function.constant('quiet' as const),
+				onTrue: Function.constant('warning' as const)
+			}),
+			id: ItemId.make(`exposure:${row.name}`),
+			kind: 'exposure',
+			name: row.name,
+			owned: Option.some(true),
+			port: Option.some(row.port),
+			publicAccess: Option.some(row.kind === 'public'),
+			state: Boolean.match(row.state === 'removing', {
+				onFalse: Function.constant('configured; check backend'),
+				onTrue: Function.constant('removing')
+			}),
+			url: Option.some(exposureUrl(row))
+		})
+	})
+}
+
 export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/exposures/server/Exposures', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const proxies = yield* Proxies
 		const inventory = yield* Inventory
 
-		const listExposures = SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: Exposure,
-			execute: () => sql`SELECT * FROM ${sql(Exposure.table)} ORDER BY name`
-		})
 		const insertExposure = SqlSchema.void({
 			Request: Exposure.insert,
 			execute: row => sql`INSERT INTO ${sql(Exposure.table)} ${sql.insert(row)}`
@@ -72,7 +103,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			Request: Schema.Struct({name: Exposure.fields.name, owner: Schema.String}),
 			execute: row => sql`UPDATE ${sql(Exposure.table)} SET owner = ${row.owner} WHERE name = ${row.name}`
 		})
-		const owned = asStorageDeployError(listExposures())
+		const owned = readOwned(sql)
 		const lock = yield* Semaphore.make(1)
 		// A pass reads the rows and changes the proxies inside one hold, and a removal is saved inside another, so no pass publishes a row from before its removal was saved.
 		const passLock = yield* Semaphore.make(1)
@@ -346,30 +377,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			),
 			items: pipe(
 				Effect.all({current: owned, failing: Ref.get(problems)}, {concurrency: 'unbounded'}),
-				Effect.map(read =>
-					Array.map(read.current, row => {
-						const problem = Record.get(read.failing, row.name)
-						return InventoryItem.make({
-							detail: `${row.kind} → 127.0.0.1:${row.port}`,
-							failure: Option.map(problem, reason => ({at: Option.none(), reason})),
-							health: Boolean.match(Option.isSome(problem), {
-								onFalse: Function.constant('quiet' as const),
-								onTrue: Function.constant('warning' as const)
-							}),
-							id: ItemId.make(`exposure:${row.name}`),
-							kind: 'exposure',
-							name: row.name,
-							owned: Option.some(true),
-							port: Option.some(row.port),
-							publicAccess: Option.some(row.kind === 'public'),
-							state: Boolean.match(row.state === 'removing', {
-								onFalse: Function.constant('configured; check backend'),
-								onTrue: Function.constant('removing')
-							}),
-							url: Option.some(exposureUrl(row))
-						})
-					})
-				),
+				Effect.map(read => exposureItems(read.current, read.failing)),
 				Effect.withSpan('Exposures.items')
 			)
 		}
@@ -382,4 +390,19 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 
 	static readonly layer = (directory: string) =>
 		pipe(Layer.effect(this, this.make), Layer.provide(Proxies.layer(directory)), Layer.provide(this.migrations))
+
+	// Scratch reads saved rows without loading a proxy layer or starting the reconciler.
+	static readonly scratch = Layer.provide(
+		Layer.effect(
+			this,
+			Effect.map(SqlClient.SqlClient, sql =>
+				Exposures.of({
+					expose: Function.constant(scratchControlRefusal),
+					hide: Function.constant(scratchControlRefusal),
+					items: Effect.map(readOwned(sql), rows => exposureItems(rows, {}))
+				})
+			)
+		),
+		this.migrations
+	)
 }

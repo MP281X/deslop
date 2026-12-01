@@ -15,6 +15,7 @@ import {exposuresHandlers, exposuresToolHandlers, exposuresTools} from '#exposur
 import {Exposures} from '#exposures/server.ts'
 import {inventoryHandlers, inventoryToolHandlers, inventoryTools} from '#inventory/handlers.ts'
 import {Inventory} from '#inventory/server.ts'
+import {liveHostControls} from '#machine/controls.ts'
 import {Machine} from '#machine/server.ts'
 import {metricsHandlers, metricsToolHandlers, metricsTools} from '#metrics/handlers.ts'
 import {Metrics} from '#metrics/server.ts'
@@ -57,12 +58,24 @@ const signedInFraming = HttpRouter.middleware(
 	{global: true}
 )
 
-const layerServices = pipe(
-	Machine.layer,
-	// Exposures read port owners from the inventory.
-	Layer.provideMerge(Layer.unwrap(Effect.map(dataDirectory, Exposures.layer))),
-	Layer.provideMerge(Layer.provideMerge(Metrics.layer, Inventory.layer)),
-	Layer.provide(ToolPath.layer)
+const layerServices = Layer.unwrap(
+	Effect.gen(function* () {
+		const directory = yield* dataDirectory
+		const live = yield* liveHostControls(directory)
+		const inventory = Boolean.match(live, {
+			onFalse: () => Layer.provide(Inventory.scratchControls, Inventory.layer),
+			onTrue: () => Inventory.layer
+		})
+		return pipe(
+			Machine.layer(live),
+			// Live exposures read port owners from the inventory.
+			Layer.provideMerge(
+				Boolean.match(live, {onFalse: () => Exposures.scratch, onTrue: () => Exposures.layer(directory)})
+			),
+			Layer.provideMerge(Layer.provideMerge(Metrics.layer, inventory)),
+			Layer.provide(ToolPath.layer)
+		)
+	})
 )
 
 runApp({

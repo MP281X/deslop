@@ -39,6 +39,7 @@ import {processReadings, processes, appDetails, commandRunner, makeListeners, un
 import type {Command} from './sources.ts'
 
 import {DeployError} from '#machine/contract.ts'
+import {scratchControlRefusal} from '#machine/controls.ts'
 import {Serve, TailnetStatus} from '#proxies/contract.ts'
 
 function collect<E extends {readonly message: string}, R>(name: string, effect: Effect.Effect<InventoryItem[], E, R>) {
@@ -242,6 +243,18 @@ export class Inventory extends Context.Service<
 		readonly stop: (input: AppRequest, admin: Admin) => Effect.Effect<void, DeployError>
 	}
 >()('@deslop/deploy/inventory/server/Inventory') {
+	static readonly scratchControls = Layer.effect(
+		this,
+		Effect.map(this, inventory =>
+			Inventory.of({
+				...inventory,
+				restart: Function.constant(scratchControlRefusal),
+				run: Function.constant(scratchControlRefusal),
+				stop: Function.constant(scratchControlRefusal)
+			})
+		)
+	)
+
 	static readonly layer = Layer.effect(
 		this,
 		Effect.gen(function* () {
