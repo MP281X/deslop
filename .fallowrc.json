@@ -31,7 +31,6 @@
 					"apps/*/src/{iphone,screens,web}/**",
 					"apps/*/src/{app,reads,view}.ts",
 					"apps/*/src/*/{screen,view}.ts",
-					"packages/components/gallery/**",
 					"packages/components/src/native/**",
 					"packages/runtime/src/iphone/**",
 					"packages/*/src/{client,web}/**"
