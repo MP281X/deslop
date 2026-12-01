@@ -1,15 +1,25 @@
 import {Route} from '@effect/ui'
 
-import {Array, Cause, Context, Effect, Function, Layer, Option, Schema, Stream} from 'effect'
+import {Array, Cause, Context, Effect, Function, Layer, Option, Schema} from 'effect'
 
 import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 
-import {blockingFailure, isDeniedCause, liveAtom, needsSignInCause} from '@deslop/runtime/client/live-stream'
-import {Shell, observeRead} from '@deslop/runtime/client/shell'
+import {liveAtom} from '@deslop/runtime/client/live-stream'
+import {Shell} from '@deslop/runtime/client/shell'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AppName, MISSING, Runtime, SpanId, TelemetryError, TelemetryRpcs, TraceId} from '#telemetry/contract.ts'
+
+export type ScopeReadFailure = typeof ScopeReadFailure.Type
+export const ScopeReadFailure = Schema.Union([
+	AuthError,
+	TelemetryError,
+	RpcClientError.RpcClientError,
+	Schema.declare(Cause.isNoSuchElementError)
+])
 
 const fields = {
 	operation: Schema.OptionFromOptionalKey(Schema.String),
@@ -56,34 +66,17 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 	}
 }
 
-class ScopeReads extends Context.Service<ScopeReads, ReturnType<typeof makeReads>>()('@deslop/scope/reads/ScopeReads') {
+export class ScopeReads extends Context.Service<ScopeReads, ReturnType<typeof makeReads>>()(
+	'@deslop/scope/reads/ScopeReads'
+) {
 	static readonly layer = Layer.effect(this, Effect.map(Shell, makeReads))
 }
 
 // Scope's own part of what a host mounts on: its reads.
 export const layerScope = ScopeReads.layer
 
-export function readScope<A extends AsyncResult.AsyncResult<unknown, unknown>, M>(
-	pick: (reads: ReturnType<typeof makeReads>) => Atom.Atom<A>,
-	read: (value: A) => M
-) {
-	return Stream.unwrap(ScopeReads.useSync(reads => observeRead(pick(reads), read)))
-}
-
-export type Failure = typeof Failure.Type
-const Failure = Schema.Literals(['denied', 'failed', 'sign-in'])
-
-// Why a read shows no content, if it does not: the server asks for a sign-in, refuses the account, or has failed with nothing kept.
-export function failureOf(result: AsyncResult.AsyncResult<unknown, unknown>) {
-	return Option.map(blockingFailure(result), cause => {
-		if (needsSignInCause(cause)) return Failure.make('sign-in')
-		if (isDeniedCause(cause)) return Failure.make('denied')
-		return Failure.make('failed')
-	})
-}
-
 // Whether a trace read failed because the server keeps nothing of that trace.
-export function traceMissing(result: AsyncResult.AsyncResult<unknown, unknown>) {
+export function traceMissing(result: AsyncResult.AsyncResult<unknown, ScopeReadFailure>) {
 	return (
 		AsyncResult.isFailure(result) &&
 		Array.some(

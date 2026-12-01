@@ -25,7 +25,7 @@ import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {registerPushToken} from '@deslop/runtime/client/push'
-import {Shell, observeRead} from '@deslop/runtime/client/shell'
+import {Shell} from '@deslop/runtime/client/shell'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
 import type {Device} from '@deslop/runtime/shared/apns'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
@@ -108,57 +108,71 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 		Client.runtime.atom(get => {
 			if (get(ownerAtom) !== account || get(shell.blocked)) return Stream.never
 			const generation = get(shell.credentials)
+			// Fold each connection's deltas before recovering the read, so only a real flight snapshot can lift a refusal.
 			const live = foldDeltas(Stream.unwrap(Effect.map(Client, call => call('flights.events', undefined))), reduce)
 			return Option.match(device.cache, {
 				onNone: () => keepValueThroughOutages(get, live, reconnectOnDrop),
-				onSome: cache =>
-					Stream.concat(
+				onSome: cache => {
+					const watched = keepValueThroughOutages(
+						get,
 						pipe(
-							cache.read,
-							Effect.map(text =>
-								pipe(
-									text,
-									Option.flatMap(Schema.decodeOption(Cached)),
-									Option.filter(copy => copy.account === account),
-									Option.map(copy => copy.flights),
-									Option.toArray
+							live,
+							Stream.tap(flights =>
+								Effect.ignore(
+									shell.commit(
+										generation,
+										Effect.flatMap(Schema.encodeEffect(Cached)({account, flights}), cache.write)
+									),
+									{log: 'Warn', message: 'The offline board could not be saved'}
 								)
 							),
-							Stream.fromEffect,
-							Stream.flattenIterable
+							Stream.tapCause(cause => {
+								if (isDeniedCause(cause)) {
+									return Effect.ignore(shell.commit(generation, cache.clear), {
+										log: 'Warn',
+										message: 'The refused offline board could not be cleared'
+									})
+								}
+								return Effect.void
+							})
 						),
-						keepValueThroughOutages(
-							get,
-							pipe(
-								live,
-								Stream.tap(flights =>
-									Effect.ignore(
-										shell.commit(
-											generation,
-											Effect.flatMap(Schema.encodeEffect(Cached)({account, flights}), cache.write)
-										),
-										{log: 'Warn', message: 'The offline board could not be saved'}
-									)
-								),
-								Stream.tapCause(cause => {
-									if (isDeniedCause(cause)) {
-										return Effect.ignore(shell.commit(generation, cache.clear), {
-											log: 'Warn',
-											message: 'The refused offline board could not be cleared'
-										})
-									}
-									return Effect.void
-								})
-							),
-							reconnectOnDrop
-						)
+						reconnectOnDrop
 					)
+					// Only a cold board reads the disk. In particular Retry must not replay it over a refusal.
+					if (
+						Option.exists(
+							get.self<AsyncResult.AsyncResult<readonly Flight[], FlightsReadFailure>>(),
+							AsyncResult.isNotInitial
+						)
+					) {
+						return watched
+					}
+					return pipe(
+						cache.read,
+						Effect.map(text =>
+							pipe(
+								text,
+								Option.flatMap(Schema.decodeOption(Cached)),
+								Option.filter(copy => copy.account === account),
+								Option.map(copy => copy.flights),
+								Option.toArray
+							)
+						),
+						Stream.fromEffect,
+						Stream.flattenIterable,
+						Stream.concat(watched)
+					)
+				}
 			})
 		})
 	)
 	const travelAtom = Client.runtime.atom(get => {
-		if (get(ownerAtom) === undefined) return Effect.never
-		return Effect.flatMap(Client, call => call('travel.list', undefined))
+		if (get(ownerAtom) === undefined || get(shell.blocked)) return Stream.never
+		return keepValueThroughOutages(
+			get,
+			Stream.fromEffect(Effect.flatMap(Client, call => call('travel.list', undefined))),
+			reconnectOnDrop
+		)
 	})
 	// Registers the iPhone's tokens for as long as someone is signed in.
 	const pushAtom = Client.runtime.atom(get => {
@@ -229,20 +243,15 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 	}
 }
 
-class TripsReads extends Context.Service<TripsReads, ReturnType<typeof makeReads>>()('@deslop/trips/reads/TripsReads') {
+export class TripsReads extends Context.Service<TripsReads, ReturnType<typeof makeReads>>()(
+	'@deslop/trips/reads/TripsReads'
+) {
 	static readonly layer = Layer.effect(
 		this,
 		Effect.gen(function* () {
 			return makeReads(yield* Shell, yield* Handset)
 		})
 	)
-}
-
-export function readTrips<A extends AsyncResult.AsyncResult<unknown, FlightsReadFailure>, M>(
-	pick: (reads: ReturnType<typeof makeReads>) => Atom.Atom<A>,
-	read: (value: A) => M
-) {
-	return Stream.unwrap(TripsReads.useSync(reads => observeRead(pick(reads), read)))
 }
 
 // The registration of this iPhone's tokens, running while someone is signed in.
@@ -263,7 +272,7 @@ export const Action = Schema.TaggedUnion({
 	TripTime: {row: TravelTime}
 })
 
-export type FlightsReadFailure = typeof FlightsReadFailure.Type
+type FlightsReadFailure = typeof FlightsReadFailure.Type
 export const FlightsReadFailure = Schema.Union([
 	AuthError,
 	FlightsError,

@@ -8,21 +8,23 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {Absent, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
-import {selection, shellApp} from '@deslop/runtime/client/shell'
+import {isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
+import {observeRead, selection, shellApp} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame, timeFrameMenu} from '@deslop/runtime/shared/time'
 
-import {Action, Copy, Entry, Execute, GatewayRoute, periodOf, readGateway} from './reads.ts'
+import {Action, Copy, Entry, Execute, GatewayReads, GatewayRoute, periodOf} from './reads.ts'
 
 import {aiMeteringFields, aiMeteringMessages} from '#ai-metering/screen.ts'
 import {AiKeySecret, KEY_MESSAGE, keyProvider} from '#ai-proxy/contract.ts'
 import {aiProxyFields, aiProxyMessages, credentialAction, keyRows} from '#ai-proxy/screen.ts'
 import type {ServerId} from '#connections/contract.ts'
 import {callsSeries, connectionsFields, connectionsMessages, serverRows} from '#connections/screen.ts'
-import {callsChart, readGroup} from '#usage/screen.ts'
+import {callsChart, listWaits, readGroup} from '#usage/screen.ts'
 
-const AccountRead = AsyncResult.Schema({error: Schema.Unknown, success: Account})
+const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
 // The screen's model and messages: each feature's part, and the page's own. The shell owns the clock and the redirect to sign in.
 type Model = typeof Model.Type
@@ -151,13 +153,20 @@ const Screen = Component.define({
 		const servers = readGroup(model.servers, model.mcpUsage, 'MCP servers', (items, usage) =>
 			serverRows(items, usage.report)
 		)
+		const waiting = listWaits(keys, servers)
 		const choose = p.part(chooseToolbar<Message>(Message.Chosen))
 		return {
 			back: p.part((el, event: string) => el.on(event, Message.Back())),
 			busy: model.busy,
 			cancel: p.part((el, event: string) => el.on(event, Message.CancelKey())),
 			chart: pipe(
-				Option.fromUndefinedOr(Option.getOrUndefined(AsyncResult.value(model.mcpUsage))),
+				AsyncResult.value(model.mcpUsage),
+				Option.filter(
+					() =>
+						!Array.some([model.servers, model.mcpUsage], read =>
+							Option.exists(AsyncResult.cause<unknown, unknown>(read), isDeniedCause)
+						)
+				),
 				Option.map(usage => callsChart(periodOf(model.route), callsSeries(usage))),
 				Option.getOrUndefined
 			),
@@ -177,14 +186,20 @@ const Screen = Component.define({
 			),
 			fieldError: model.fieldError,
 			fieldVersion: String.String(model.fieldVersion),
-			keys,
+			keys: {...keys, loading: waiting && keys.loading},
 			menuFeedback: model.menuFeedback,
-			reads: [model.account, model.keys, model.servers],
+			// A sign-in gates the whole page; an RPC's access denial belongs to its pane.
+			reads: [
+				model.account,
+				...Array.filter([model.keys, model.servers, model.aiUsage, model.mcpUsage], read =>
+					Option.exists(AsyncResult.cause<unknown, unknown>(read), needsSignInCause)
+				)
+			],
 			routeMissing: !GatewayRoute.isAnyOf(['Home'])(model.route),
 			save: p.part((el, event: string) => el.on(event, Message.SaveKey())),
 			// The rows are not selectable; the shared list still wants the selection's parts.
 			selection: selection(p, {back: Message.Back(), id: undefined, open: false, select: () => Message.Back()}),
-			servers,
+			servers: {...servers, loading: waiting && servers.loading},
 			submit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 				el.on(
 					event,
@@ -205,38 +220,38 @@ const Screen = Component.define({
 			home &&
 				Subscription.make(
 					'account',
-					readGateway(
-						reads => reads.account,
+					observeRead(
+						GatewayReads.useSync(reads => reads.account),
 						result => Message.Account({result})
 					)
 				),
 			home &&
 				Subscription.make(
 					'keys',
-					readGateway(
-						reads => reads.keys,
+					observeRead(
+						GatewayReads.useSync(reads => reads.keys),
 						result => Message.Keys({result})
 					)
 				),
 			home &&
 				Subscription.make(
 					'servers',
-					readGateway(
-						reads => reads.servers,
+					observeRead(
+						GatewayReads.useSync(reads => reads.servers),
 						result => Message.Servers({result})
 					)
 				),
 			home &&
 				Subscription.make('ai-usage', period, range =>
-					readGateway(
-						reads => reads.aiUsage(range),
+					observeRead(
+						GatewayReads.useSync(reads => reads.aiUsage(range)),
 						result => Message.AiUsage({period: range, result})
 					)
 				),
 			home &&
 				Subscription.make('mcp-usage', period, range =>
-					readGateway(
-						reads => reads.mcpUsage(range),
+					observeRead(
+						GatewayReads.useSync(reads => reads.mcpUsage(range)),
 						result => Message.McpUsage({period: range, result})
 					)
 				)

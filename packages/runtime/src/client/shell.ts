@@ -9,7 +9,7 @@ import {
 	Effect,
 	Function,
 	Layer,
-	MutableRef,
+	MutableHashMap,
 	Option,
 	Predicate,
 	Schema,
@@ -39,18 +39,48 @@ const retired = RpcClientError.RpcClientError.make({
 	reason: Socket.SocketOpenError.make({cause: 'The account changed', kind: 'Unknown'})
 })
 
+type LiveRead = Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>
+
+function mountedReads(registry: AtomRegistry.AtomRegistry) {
+	const observers = MutableHashMap.empty<LiveRead, number>()
+	return {
+		forget: () => {
+			Array.forEach(MutableHashMap.keys(observers), read =>
+				registry.ensureNode(read).setInitialValue(AsyncResult.initial(true))
+			)
+		},
+		refresh: () => {
+			Array.forEach(MutableHashMap.keys(observers), read => refreshFailed(registry, read))
+		},
+		track: (read: LiveRead) =>
+			Effect.acquireRelease(
+				Effect.sync(() =>
+					MutableHashMap.modifyAt(observers, read, count =>
+						Option.some(1 + Option.getOrElse(count, Function.constant(0)))
+					)
+				),
+				() =>
+					Effect.sync(() =>
+						MutableHashMap.modifyAt(observers, read, count =>
+							pipe(
+								count,
+								Option.map(value => value - 1),
+								Option.filter(value => value > 0)
+							)
+						)
+					)
+			)
+	}
+}
+
 function makeShell(
 	transport: ReturnType<typeof layerSocketProtocol>,
 	host: AccountHost,
 	autoSignIn: boolean,
 	registry: AtomRegistry.AtomRegistry
 ) {
-	const reads = MutableRef.make(Array.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>())
-	const lifecycle = accountLifecycle(host, registry, () =>
-		Array.forEach(Array.dedupe(MutableRef.get(reads)), read => {
-			registry.ensureNode(read).setInitialValue(AsyncResult.initial(true))
-		})
-	)
+	const reads = mountedReads(registry)
+	const lifecycle = accountLifecycle(host, registry, reads.forget)
 	return {
 		...lifecycle,
 		autoSignIn,
@@ -85,8 +115,12 @@ function makeShell(
 				Layer.fresh
 			)
 		},
-		reads,
-		signInRequested: Atom.make(false)
+		retry: () => {
+			lifecycle.check()
+			reads.refresh()
+		},
+		signInRequested: Atom.make(false),
+		trackRead: reads.track
 	}
 }
 
@@ -109,17 +143,7 @@ export class OpenUrl extends Command.Service<OpenUrl>()('Shell/OpenUrl', {args: 
 
 // Reads the account again and retries the failed reads; the account lifecycle alone rotates credentials.
 class Refresh extends Command.Service<Refresh>()('Shell/Refresh', {args: {}}) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const shell = yield* Shell
-			const registry = yield* AtomRegistry.AtomRegistry
-			return () =>
-				Effect.sync(() => {
-					shell.check()
-					Array.forEach(Array.dedupe(MutableRef.get(shell.reads)), read => refreshFailed(registry, read))
-				})
-		})
-	)
+	static readonly layer = this.toLayer(Shell.useSync(shell => () => Effect.sync(shell.retry)))
 }
 
 // The host gives the shell its transport and account operations; the commands share the same lifecycle and registry.
@@ -174,44 +198,38 @@ export function layerShell(
 	)
 }
 
-// An app's live read, which the shell retries when it fails and answers when the server asks for a sign-in.
-export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>, M>(
-	atom: Atom.Atom<A>,
+// A pane's typed live read. The shell shares Retry across mounted observers and handles refusals.
+export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>, M, R = never>(
+	source: Atom.Atom<A> | Effect.Effect<Atom.Atom<A>, never, R>,
 	toMessage: (value: A) => M
 ) {
+	const selected = Effect.suspend(() => {
+		if (Effect.isEffect(source)) return source
+		return Effect.succeed(source)
+	})
 	return Stream.unwrap(
 		Effect.gen(function* () {
 			const shell = yield* Shell
 			const registry = yield* AtomRegistry.AtomRegistry
+			const atom = yield* selected
+			const account = atom === shell.account
+			const generation = registry.get(shell.credentials)
+			if (!account) yield* shell.trackRead(atom)
 			return pipe(
-				observe(atom, Function.identity),
-				Stream.filter(() => atom === shell.account || !registry.get(shell.blocked)),
+				Atom.toStream(atom),
+				Stream.filter(
+					() => account || (!registry.get(shell.blocked) && registry.get(shell.credentials) === generation)
+				),
 				Stream.tap(value =>
 					Effect.sync(() => {
 						if (!AsyncResult.isFailure(value) || !isDeniedCause(value.cause)) return
 						if (needsSignInCause(value.cause) && Option.isNone(registry.get(shell.outcome))) {
 							registry.set(shell.signInRequested, true)
 						}
-						if (atom !== shell.account && AsyncResult.isSuccess(registry.get(shell.account))) shell.recheck()
+						if (!account && AsyncResult.isSuccess(registry.get(shell.account))) shell.recheck()
 					})
 				),
-				Stream.map(toMessage),
-				Stream.onStart(
-					Effect.sync(() => {
-						if (atom !== shell.account) MutableRef.update(shell.reads, Array.append(atom))
-					})
-				),
-				Stream.ensuring(
-					Effect.sync(() =>
-						MutableRef.update(shell.reads, held =>
-							pipe(
-								held,
-								Array.findFirstIndex(read => read === atom),
-								Option.match({onNone: () => held, onSome: index => Array.remove(held, index)})
-							)
-						)
-					)
-				)
+				Stream.map(toMessage)
 			)
 		})
 	)

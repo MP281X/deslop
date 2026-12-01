@@ -1,13 +1,13 @@
 import {Command, Route} from '@effect/ui'
 
-import {Cause, Context, Effect, Layer, Option, Redacted, Schema, Stream, pipe} from 'effect'
+import {Cause, Context, Effect, Layer, Option, Redacted, Schema, pipe} from 'effect'
 
-import type {AsyncResult} from 'effect/reactivity'
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 
 import {liveAtom} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
-import {Shell, observeRead} from '@deslop/runtime/client/shell'
+import {Shell} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -16,6 +16,13 @@ import {RpcContracts} from '#contracts'
 
 import {AiSetKey} from '#ai-proxy/contract.ts'
 import {ServerId, ServerUrl} from '#connections/contract.ts'
+
+type GatewayReadFailure = typeof GatewayReadFailure.Type
+export const GatewayReadFailure = Schema.Union([
+	AuthError,
+	RpcClientError.RpcClientError,
+	Schema.declare(Cause.isNoSuchElementError)
+])
 
 export const GatewayRoute = Route.union({
 	Home: Route.make('/', {search: {period: Schema.optional(TimeFrame)}}),
@@ -50,17 +57,10 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 	}
 }
 
-class GatewayReads extends Context.Service<GatewayReads, ReturnType<typeof makeReads>>()(
+export class GatewayReads extends Context.Service<GatewayReads, ReturnType<typeof makeReads>>()(
 	'@deslop/gateway/reads/GatewayReads'
 ) {
 	static readonly layer = Layer.effect(this, Effect.map(Shell, makeReads))
-}
-
-export function readGateway<A extends AsyncResult.AsyncResult<unknown, unknown>, M>(
-	pick: (reads: ReturnType<typeof makeReads>) => Atom.Atom<A>,
-	read: (value: A) => M
-) {
-	return Stream.unwrap(GatewayReads.useSync(reads => observeRead(pick(reads), read)))
 }
 
 export type Action = typeof Action.Type

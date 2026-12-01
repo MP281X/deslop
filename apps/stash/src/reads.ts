@@ -18,14 +18,13 @@ import {
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
-import type {AsyncResult} from 'effect/reactivity'
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
 import {backOrHome} from '@deslop/components/navigation'
 import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
-import {Shell, observeRead} from '@deslop/runtime/client/shell'
+import {Shell} from '@deslop/runtime/client/shell'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
@@ -72,12 +71,16 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		)
 	)
 
-	// The stream replaces an item when it changes; the new item reads its body again.
+	function detailAtom<A, E>(read: Effect.Effect<A, E, Client>) {
+		return Client.runtime.atom(get => keepValueThroughOutages(get, Stream.fromEffect(read)))
+	}
+
+	// When an item changes, reread its body and pictures.
 	const bodyAtoms = Atom.family((item: NoteItem) =>
-		Client.runtime.atom(Effect.flatMap(Client, call => call('notes.body', {id: item.id})))
+		detailAtom(Effect.flatMap(Client, call => call('notes.body', {id: item.id})))
 	)
 	const mediaAtoms = Atom.family((item: NoteItem) =>
-		Client.runtime.atom(Effect.flatMap(Client, call => call('notes.media', {id: item.id})))
+		detailAtom(Effect.flatMap(Client, call => call('notes.media', {id: item.id})))
 	)
 
 	function write<A, E>(registry: AtomRegistry.AtomRegistry, effect: Effect.Effect<A, E, Client>) {
@@ -106,7 +109,9 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 	}
 }
 
-class StashReads extends Context.Service<StashReads, ReturnType<typeof makeReads>>()('@deslop/stash/reads/StashReads') {
+export class StashReads extends Context.Service<StashReads, ReturnType<typeof makeReads>>()(
+	'@deslop/stash/reads/StashReads'
+) {
 	static readonly layer = Layer.effect(this, Effect.map(Shell, makeReads))
 }
 
@@ -124,13 +129,6 @@ export class Device extends Context.Service<
 		readonly writeDraft: (text: string) => void
 	}
 >()('@deslop/stash/reads/Device') {}
-
-export function readStash<A extends AsyncResult.AsyncResult<unknown, unknown>, M>(
-	pick: (reads: ReturnType<typeof makeReads>) => Atom.Atom<A>,
-	read: (value: A) => M
-) {
-	return Stream.unwrap(StashReads.useSync(reads => observeRead(pick(reads), read)))
-}
 
 // Each time the app comes to the front, and once as it starts.
 export const activated = Stream.unwrap(Effect.map(Device, device => device.activation))

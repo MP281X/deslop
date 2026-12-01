@@ -20,7 +20,7 @@ import {AsyncResult} from 'effect/reactivity'
 import type {RowData, ToolbarAction} from '@deslop/components/model'
 import {ageOf, clockOf, durationOf} from '@deslop/runtime/shared/format'
 
-import type {Failure} from '#reads'
+import type {ScopeReadFailure} from '#reads'
 
 import {hitAreasOf, lanesOf} from './shared.ts'
 
@@ -332,20 +332,19 @@ export type Chart = ReturnType<typeof waterfall>
 export function detailOf(options: {
 	activeTrace: Option.Option<{id: TraceId; summary: Option.Option<OperationTrace>}>
 	chartWidth: number
-	failure: Option.Option<Failure>
+	failed: boolean
 	loading: boolean
 	now: DateTime.Utc
 	operation: Option.Option<string>
 	pickedSpan: Option.Option<SpanId>
-	read: AsyncResult.AsyncResult<TraceTree, unknown>
+	read: AsyncResult.AsyncResult<TraceTree, ScopeReadFailure>
 }) {
 	const active = Option.getOrUndefined(options.activeTrace)
 	if (active === undefined) {
 		if (options.loading) return {state: 'loading' as const}
 		return {state: 'empty' as const, text: 'Select an operation'}
 	}
-	const failure = Option.getOrUndefined(options.failure)
-	if (failure !== undefined) return {failure, state: 'problem' as const}
+	if (options.failed) return {state: 'problem' as const}
 	const trace = Option.getOrUndefined(AsyncResult.value(options.read))
 	if (trace === undefined) return {state: 'loading' as const}
 	const root = Array.findFirst(trace.spans, span => span.depth === 0)

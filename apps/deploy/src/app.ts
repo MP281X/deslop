@@ -10,6 +10,7 @@ import {
 	OpenUrl,
 	goBack,
 	listBehind,
+	observeRead,
 	openItem,
 	readState,
 	selection,
@@ -19,7 +20,7 @@ import {
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {DeployRoute, Execute, Operation, appOf, isDetail, readDeploy} from './reads.ts'
+import {DeployReads, DeployRoute, Execute, Operation, appOf, isDetail} from './reads.ts'
 
 import {ExposeInput} from '#exposures/contract.ts'
 import {exposeSheet, exposureInput, exposuresDialogs, exposuresMessages, reachAction} from '#exposures/screen.ts'
@@ -301,32 +302,32 @@ const Screen = Component.define({
 		DeployRoute.isAnyOf(['Home'])($.model.route) &&
 			Subscription.make(
 				'inventory',
-				readDeploy(
-					reads => reads.inventory,
+				observeRead(
+					DeployReads.useSync(reads => reads.inventory),
 					result => Message.Inventory({result})
 				)
 			),
 		DeployRoute.isAnyOf(['Home'])($.model.route) &&
 			Subscription.make(
 				'metrics',
-				readDeploy(
-					reads => reads.metrics,
+				observeRead(
+					DeployReads.useSync(reads => reads.metrics),
 					result => Message.Metrics({result})
 				)
 			),
 		DeployRoute.isAnyOf(['Home'])($.model.route) &&
 			Subscription.make(
 				'account',
-				readDeploy(
-					reads => reads.account,
+				observeRead(
+					DeployReads.useSync(reads => reads.account),
 					result => Message.Account({admin: Option.exists(AsyncResult.value(result), account => account.admin)})
 				)
 			),
 		Option.getOrUndefined(
 			Option.map($.model.effectiveApp, id =>
 				Subscription.make('app', id, app =>
-					readDeploy(
-						reads => reads.app(app),
+					observeRead(
+						DeployReads.useSync(reads => reads.app(app)),
 						result => Message.AppHistory({id: app, result})
 					)
 				)

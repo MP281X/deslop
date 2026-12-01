@@ -21,7 +21,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import type {ToolbarAction, ToolbarMenuItem, ToolbarOptions} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {selection, shellApp, slide} from '@deslop/runtime/client/shell'
+import {observeRead, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -34,12 +34,12 @@ import {
 	OpenUrl,
 	Reload,
 	Run,
+	TripsReads,
 	TripsRoute,
 	WriteCause,
 	activated,
 	flightRoute,
 	pasted,
-	readTrips,
 	registering,
 	tapped,
 	targetOf
@@ -326,7 +326,7 @@ const Screen = Component.define({
 			pending,
 			// A route the page does not answer comes before whatever failed to load.
 			reads: Boolean.match(notFound, {
-				onFalse: () => [model.account, model.flights],
+				onFalse: () => [model.account, model.flights, model.travel],
 				onTrue: () => Array.empty<AsyncResult.AsyncResult<unknown, unknown>>()
 			}),
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
@@ -364,7 +364,7 @@ const Screen = Component.define({
 					})
 				)
 			},
-			travelFailed: AsyncResult.isFailure(model.travel) && Option.isNone(model.travel.previousSuccess)
+			travelFailed: AsyncResult.isFailure(model.travel)
 		}
 	},
 	subscriptions: $ => {
@@ -373,22 +373,22 @@ const Screen = Component.define({
 			Router.subscription(TripsRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
 				'account',
-				readTrips(
-					reads => reads.account,
+				observeRead(
+					TripsReads.useSync(reads => reads.account),
 					result => Message.Account({result})
 				)
 			),
 			account !== undefined &&
 				Subscription.make('flights', account, () =>
-					readTrips(
-						reads => reads.flightsAtoms(account),
+					observeRead(
+						TripsReads.useSync(reads => reads.flightsAtoms(account)),
 						result => Message.Flights({result})
 					)
 				),
 			account !== undefined &&
 				Subscription.make('travel', account, () =>
-					readTrips(
-						reads => reads.travelAtom,
+					observeRead(
+						TripsReads.useSync(reads => reads.travelAtom),
 						result => Message.Travel({result})
 					)
 				),

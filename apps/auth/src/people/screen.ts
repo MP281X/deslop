@@ -8,12 +8,12 @@ import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/
 import {UserId} from '@deslop/runtime/shared/auth'
 import {ageOf, monthOf} from '@deslop/runtime/shared/format'
 
-import {Reader, readValue} from '#reads'
+import {AuthReadFailure, Reader, readValue} from '#reads'
 
 import {Person} from './contract.ts'
 import type {Account} from './contract.ts'
 
-const PeopleRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Array(Person)})
+const PeopleRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(Person)})
 export type PeopleRead = typeof PeopleRead.Type
 
 type AdmissionSource = typeof AdmissionSource.Type
@@ -281,6 +281,10 @@ export function personDetail(
 	}
 	return {
 		actions,
-		detail: {groups: [], notes: [...notes(), ...tail.signOut, ...tail.account], person: personRow(person)}
+		detail: {
+			groups: [],
+			notes: [...notes(), ...problem(people, 'people'), ...tail.signOut, ...tail.account],
+			person: personRow(person)
+		}
 	}
 }

@@ -1,9 +1,10 @@
 import {MarkdownParser} from '@effect/ui/html'
 
 import type {DateTime} from 'effect'
-import {Array, Boolean, Equal, Function, Option, Result, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Cause, Equal, Function, Option, Result, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 
 import type {ToolbarAction} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
@@ -12,7 +13,7 @@ import {Account} from '@deslop/runtime/shared/schema'
 
 import {StashRoute, noteOf} from '#reads'
 
-import {Kind, Note, NoteItem, TagName} from './contract.ts'
+import {Kind, Note, NoteItem, NotesError, TagName} from './contract.ts'
 import {
 	isWebLink,
 	issueOf,
@@ -28,9 +29,16 @@ import {
 } from './shared.ts'
 
 const ReadAccount = AsyncResult.Schema({error: AuthError, success: Account})
-const ReadNotes = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Array(NoteItem.json)})
-const ReadBody = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Struct({body: Note.json.fields.body})})
-const ReadMedia = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Finite})
+type ReadFailure = typeof ReadFailure.Type
+const ReadFailure = Schema.Union([
+	AuthError,
+	NotesError,
+	RpcClientError.RpcClientError,
+	Schema.declare(Cause.isNoSuchElementError)
+])
+const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
+const ReadBody = AsyncResult.Schema({error: ReadFailure, success: Schema.Struct({body: Note.json.fields.body})})
+const ReadMedia = AsyncResult.Schema({error: ReadFailure, success: Schema.Finite})
 
 // What the screen keeps of the notes: the reads, the note open and the filters on the queue, the draft and what the last action said.
 export const notesFields = {
@@ -116,6 +124,16 @@ function readerStatus(note: NoteItem) {
 
 function denied(result: AsyncResult.AsyncResult<unknown, unknown>) {
 	return AsyncResult.isFailure(result) && isDeniedCause(result.cause)
+}
+
+// A changed revision of the same note opens new atoms; only a real reply supersedes a refusal or a kept result.
+export function detailRead<A, E>(previous: AsyncResult.AsyncResult<A, E>, result: AsyncResult.AsyncResult<A, E>) {
+	if (AsyncResult.isSuccess(result) || denied(result)) return result
+	if (AsyncResult.isInitial(result) || denied(previous)) {
+		if (!AsyncResult.isInitial(previous)) return previous
+		return result
+	}
+	return AsyncResult.failureWithPrevious(result.cause, {previous: Option.some(previous), waiting: result.waiting})
 }
 
 function reader(state: NotesModel, now: DateTime.Utc) {

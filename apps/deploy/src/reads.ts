@@ -1,15 +1,14 @@
 import {Command, Route} from '@effect/ui'
 
-import {Cause, Context, Effect, Layer, Option, Schema, Stream} from 'effect'
+import {Cause, Context, Effect, Layer, Option, Schema} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
-import type {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
 import {HOUR} from '@deslop/components/chart'
 import {liveAtom} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
-import {Shell, observeRead} from '@deslop/runtime/client/shell'
+import {Shell} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
@@ -65,7 +64,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 	}
 }
 
-class DeployReads extends Context.Service<DeployReads, ReturnType<typeof makeReads>>()(
+export class DeployReads extends Context.Service<DeployReads, ReturnType<typeof makeReads>>()(
 	'@deslop/deploy/reads/DeployReads'
 ) {
 	static readonly layer = Layer.effect(this, Effect.map(Shell, makeReads))
@@ -91,13 +90,6 @@ export class Execute extends Command.Service<Execute>()('Deploy/Execute', {
 
 // Deploy's own part of what an app mounts on: its reads, and the operations that run on them.
 export const layerDeploy = Layer.provideMerge(Execute.layer, DeployReads.layer)
-
-export function readDeploy<A extends AsyncResult.AsyncResult<unknown, DeployReadFailure>, M>(
-	pick: (reads: ReturnType<typeof makeReads>) => Atom.Atom<A>,
-	read: (value: A) => M
-) {
-	return Stream.unwrap(DeployReads.useSync(reads => observeRead(pick(reads), read)))
-}
 
 export const DeployRoute = Route.union({
 	Home: Route.make('/', {
