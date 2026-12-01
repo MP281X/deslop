@@ -20,6 +20,7 @@ import {
 	failureSheet,
 	listItem,
 	logsSheet,
+	ownerOf,
 	rowsOf,
 	stopSheet,
 	inventoryDialogs,
@@ -56,9 +57,11 @@ export const Model = Schema.Struct({
 	effectiveApp: Schema.Option(AppId),
 	executing: Schema.Boolean,
 	implicitDetailVisible: Schema.Boolean,
+	logPane: Schema.Boolean,
 	requested: Schema.Array(Acknowledgment),
 	route: DeployRoute,
-	signOutAccount: Schema.UndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
+	signOutAccount: Schema.UndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)])),
+	tail: Schema.Option(Schema.Struct({id: AppId, result: inventoryDialogs.Logs.result}))
 })
 
 export const Message = UiSchema.TaggedEnum({
@@ -72,6 +75,7 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	ClosedDialog: {},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
+	LogPane: {visible: Schema.Boolean},
 	Logs: {id: AppId, result: inventoryDialogs.Logs.result},
 	Operation: {operation: Operation, requested: Requested},
 	OperationDone: {requested: Schema.Option(Requested)},
@@ -92,6 +96,24 @@ function withRequest(line: string, request?: string) {
 export function missingApp(route: DeployRoute, inventory: InventoryRead) {
 	const id = appOf(route)
 	return id !== undefined && id !== MACHINE && absenceConfirmed(inventory, id)
+}
+
+export function tailApp(model: Model) {
+	if (
+		!DeployRoute.isAnyOf(['Home'])(model.route) ||
+		!model.logPane ||
+		!model.admin ||
+		Option.isSome(model.dialog) ||
+		isSavedRead(model.inventory)
+	) {
+		return Option.none()
+	}
+	const selected = appOf(model.route) ?? Option.getOrUndefined(model.defaultApp)
+	return pipe(
+		rowsOf(model.inventory),
+		Array.findFirst(row => row.item.id === selected && !Option.contains(row.item.scheduled, true)),
+		Option.flatMap(row => ownerOf(row.item))
+	)
 }
 
 export function screenOf(model: Model, now: DateTime.Utc) {
@@ -207,6 +229,16 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		row,
 		rows,
+		tail: Option.getOrUndefined(
+			Option.map(tailApp(model), target => {
+				const stored = Option.getOrUndefined(Option.filter(model.tail, logs => logs.id === target))
+				return logsSheet(
+					Dialog.cases.Logs.make({id: target, name: row?.item.name ?? target, result: stored?.result ?? Option.none()}),
+					false,
+					[]
+				)
+			})
+		),
 		workerMemory: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(latest), sample => ({
 				progress: Boolean.match(sample.memoryTotal > 0, {

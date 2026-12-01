@@ -1,5 +1,3 @@
-import './styles.css'
-
 import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Button} from '@effect/ui-kit'
@@ -7,10 +5,10 @@ import {BrowserHost, Html, HtmlFiles} from '@effect/ui/html'
 
 import {Array, Boolean, Effect, Function, Layer, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
 
-import type {PaneLeaf} from '@deslop/components/model'
+import type {PaneLeaf, ToolbarAction} from '@deslop/components/model'
 import {colors, hues} from '@deslop/components/styles'
-import {ListDetail, dropTarget, styles, webStyle} from '@deslop/components/web'
-import {webComponents} from '@deslop/components/web/components'
+import {ListDetail, dropTarget, workbenchStyles, webStyle, Icon} from '@deslop/components/web'
+import {NamedActions, Timeline, webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
@@ -34,7 +32,9 @@ const components = webComponents<never>({hue: hues.trips})
 const present = Boolean.match({onFalse: Function.constUndefined, onTrue: Function.constant('')})
 
 function control(h: H, disabled: boolean) {
-	return Button(h, {props: {disabled}}).class('design-control trips-control').style(webStyle(styles.control))
+	return Button(h, {props: {disabled}})
+		.class('design-control design-boarding-pass-control')
+		.style(webStyle(workbenchStyles.control))
 }
 
 function imageReadError(cause?: unknown) {
@@ -112,6 +112,14 @@ const measureRoute = routeMeasure(node => {
 	})
 })
 
+function airportLinks(actions: readonly ToolbarAction[]) {
+	return pipe(
+		actions,
+		Array.flatMap(action => action.menu ?? []),
+		Array.filter(item => item.id === 'directions' || item.id === 'ride')
+	)
+}
+
 const App = TripsApp(Html.vocabulary, (host, workspace) =>
 	Workspace(host, workspace, {
 		...components,
@@ -126,7 +134,7 @@ const App = TripsApp(Html.vocabulary, (host, workspace) =>
 			return bookingSheet<Content>(
 				screen,
 				[
-					h.p.style(webStyle(styles.body)).children(bookingInstructions),
+					h.p.style(webStyle(workbenchStyles.body)).children(bookingInstructions),
 					screen
 						.text(h.textarea, 'input')
 						.attrs({
@@ -141,8 +149,8 @@ const App = TripsApp(Html.vocabulary, (host, workspace) =>
 							.attr('role', 'alert')
 							.children('A booking was already being added. Paste this file again once it finishes.'),
 					h.label
-						.class('trips-file-control')
-						.style(webStyle(styles.control))
+						.class('design-boarding-pass-file-control')
+						.style(webStyle(workbenchStyles.control))
 						.children(
 							'Choose an image or PDF',
 							choose
@@ -166,19 +174,53 @@ const App = TripsApp(Html.vocabulary, (host, workspace) =>
 		},
 		measureRoute,
 		posture: (h, pass, half) => [
-			...Option.toArray(Option.map(Option.fromUndefinedOr(half), step => h.div.class('trips-half').children(step))),
+			...Option.toArray(
+				Option.map(Option.fromUndefinedOr(half), step =>
+					h.div
+						.class('design-boarding-pass-half')
+						.children(step, NamedActions(h, airportLinks(workspace.detailToolbar), workspace.toolbar.choose))
+				)
+			),
 			h.div
-				.class('trips-pass')
+				.class('design-ticket-layout')
 				.attr('data-half-step', present(half !== undefined))
-				.children(pass)
+				.children(
+					h.div.class('design-ticket-journey').children(Array.take(pass, 2)),
+					h.div.class('design-ticket-following').children(Array.drop(pass, 2))
+				)
 		],
 		stage: (h, options, report) => {
 			const message = report ?? workspace.importNotice
-			return h.div.style({height: '100%', overflowWrap: 'anywhere'}).children(
-				ListDetail<never, never>(h, options),
+			return h.div.class('design-bookings').children(
+				ListDetail<never, never>(h, {
+					...options,
+					headingInBar: true,
+					workspaceBar: true,
+					...(options.detail?.toolbar !== undefined && {
+						detail: {
+							...options.detail,
+							...(workspace.board !== undefined && {
+								heading: {
+									title: `${workspace.board.flightNumber} · ${workspace.board.airline} · ${workspace.board.date}`
+								}
+							}),
+							toolbar: {
+								...options.detail.toolbar,
+								actions: Array.flatMap(options.detail.toolbar.actions, action => {
+									if (action.id !== 'airport' || action.menu === undefined) return [action]
+									return pipe(
+										action.menu,
+										Array.filter(item => item.id !== 'directions' && item.id !== 'ride'),
+										Array.match({onEmpty: () => [], onNonEmpty: menu => [{...action, menu}]})
+									)
+								})
+							}
+						}
+					})
+				}),
 				message !== undefined &&
 					h.p
-						.class('trips-report')
+						.class('design-boarding-pass-report')
 						.attr(
 							'role',
 							Boolean.match(report === undefined, {
@@ -186,11 +228,62 @@ const App = TripsApp(Html.vocabulary, (host, workspace) =>
 								onTrue: Function.constant('status')
 							})
 						)
-						// Import receipts clear the 66 px dock and never take its pointer events.
-						.style({bottom: 'calc(66px + env(safe-area-inset-bottom))', pointerEvents: 'none'})
 						.children(message)
 			)
-		}
+		},
+		ticket: (h, pass) => {
+			function airport(at: typeof pass.from) {
+				return h.div
+					.class('design-ticket-airport')
+					.children(
+						h.strong.children(at.time),
+						h.span.class('design-airport-code').children(at.code),
+						h.small.children(at.city),
+						at.moved !== undefined && h.del.children(at.moved.was)
+					)
+			}
+			return h.section
+				.class('design-ticket')
+				.attr('aria-label', 'Boarding pass')
+				.children(
+					h.header.children(
+						h.b.children(`${pass.airline} · ${pass.flightNumber}`),
+						h.span.children(pass.line),
+						pass.status !== undefined && h.span.children(pass.status.text)
+					),
+					h.div.class('design-ticket-route').children(airport(pass.from), Icon(h, 'airplane', 16), airport(pass.to)),
+					Array.isReadonlyArrayNonEmpty(pass.facts) &&
+						h.dl.children(
+							Array.map(pass.facts, fact =>
+								h.div.key(fact.label).children(h.dt.children(fact.label), h.dd.children(fact.value))
+							)
+						)
+				)
+		},
+		timeline: (h, pass, notice) =>
+			Timeline(
+				h,
+				'Steps',
+				[
+					{
+						actions: airportLinks(workspace.detailToolbar),
+						line: pipe([pass.hero.right, pass.note], Array.filter(Predicate.isNotUndefined), Array.join(' · ')),
+						problem: Option.isSome(pass.hero.problem),
+						time: pass.hero.value,
+						title: pass.hero.label,
+						was: Option.getOrUndefined(pass.hero.was)
+					},
+					...Array.map(pass.steps, row => ({
+						line: row.item.problem?.reason ?? row.item.line,
+						problem: row.item.problem !== undefined,
+						time: row.moved?.current ?? row.item.trailing,
+						title: row.item.title,
+						was: row.moved?.was
+					}))
+				],
+				workspace.toolbar.choose,
+				notice
+			)
 	} satisfies TripsUi<H, Content, View.Content<never>>)
 )
 

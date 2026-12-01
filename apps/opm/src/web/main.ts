@@ -1,5 +1,3 @@
-import './styles.css'
-
 import {Mount, Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
@@ -25,8 +23,17 @@ import {
 } from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {colors} from '@deslop/components/styles'
-import {Layout, ListDetail, Notice, Search, Toolbar, WatchLayout, styles, webStyle} from '@deslop/components/web'
+import {
+	Layout,
+	ListDetail,
+	Notice,
+	Search,
+	Toolbar,
+	WatchLayout,
+	ReadStatus,
+	workbenchStyles,
+	webStyle
+} from '@deslop/components/web'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
@@ -161,21 +168,22 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 		screen
 			.pointer(screen.pointer(screen.pointer(h.div, 'pointerdown'), 'pointerup'), 'pointercancel')
 			.key(reader.id)
-			.class('opm-reader design-detail')
+			.class('design-book-reader-reader design-detail')
 			.children(
 				!reader.ready &&
 					Boolean.match(reader.waiting, {
-						onFalse: () => h.p.style(webStyle(styles.line)).attr('role', 'status').children('Chapter unavailable'),
+						onFalse: () =>
+							h.p.style(webStyle(workbenchStyles.line)).attr('role', 'status').children('Chapter unavailable'),
 						onTrue: () =>
 							h.div
-								.class('opm-page-placeholder')
+								.class('design-book-reader-page-placeholder')
 								.attrs({'aria-busy': 'true', 'aria-label': 'Loading chapter', role: 'status'})
 					}),
-				h.div.class('opm-paper').children(
+				h.div.class('design-book-reader-paper').children(
 					Array.map(screen.pages, page =>
 						h.div
 							.key(`${page.index}`)
-							.class('opm-leaf')
+							.class('design-book-reader-leaf')
 							.attrs({
 								'data-side': page.side,
 								hidden: Boolean.match(page.visible, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
@@ -198,11 +206,11 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 									onTrue: () =>
 										screen
 											.retryPage(h.button, 'click', page.src)
-											.class('design-control opm-retry-page')
+											.class('design-control design-book-reader-retry-page')
 											.attr('type', 'button')
-											.style({...webStyle(styles.control), border: '0', color: colors.ink})
+											.style(webStyle(workbenchStyles.control))
 											.on('pointerdown', Function.constUndefined)
-											.children('Reload page')
+											.children('Retry')
 								})
 							)
 					)
@@ -214,10 +222,10 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 				h.div,
 				Mount.map(WatchLayout({}), size => resized(size))
 			)
-			.class('opm')
+			.class('design-book-reader')
 			.children(
 				Option.match(Option.fromUndefinedOr(screen.reader), {
-					onNone: () => h.div.class('opm-library').children(ListDetail(h, parts.library)),
+					onNone: () => h.div.class('design-book-reader-library').children(ListDetail(h, parts.library)),
 					onSome: reader => {
 						const listToolbar = Boolean.match(parts.list === undefined, {
 							onFalse: () => parts.library.list.toolbar,
@@ -235,18 +243,24 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 							return Notice(h, parts.readingNotice.catalogue.text, parts.readingNotice.catalogue.retry)
 						}
 						return Layout(h, {
-							content: h.div.class('opm-panes').children(
+							content: h.div.class('design-book-reader-panes').children(
 								// Keep the reader reachable before the chapter rows in keyboard order.
 								h.section
-									.class('opm-reader-pane')
+									.class('design-book-reader-reader-pane')
 									.attr('aria-label', reader.title)
 									.children(
-										h.div.class('opm-toolbar').children(Toolbar(h, readerToolbar)),
+										h.header
+											.class('design-book-reader-toolbar')
+											.children(
+												h.h1.children(reader.title),
+												ReadStatus(h, {props: {stale: screen.stale}}),
+												Toolbar(h, readerToolbar)
+											),
 										((parts.list === undefined && parts.readingNotice.catalogue !== undefined) ||
 											parts.readingNotice.save !== undefined) &&
 											h.div
 												.key('reading-notice')
-												.style({paddingTop: '52px'})
+
 												.children(
 													parts.list === undefined && catalogueNotice(),
 													parts.readingNotice.save !== undefined && Notice(h, parts.readingNotice.save)
@@ -256,12 +270,15 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 								parts.list !== undefined &&
 									h.section
 										.key('beside')
-										.class('opm-list-pane')
+										.class('design-book-reader-list-pane')
 										.attr('aria-label', 'Chapters')
-										.style({flexBasis: `${screen.listWidth}px`})
+										.style({'--list-width': `${screen.listWidth}px`})
 										.children(
-											listToolbar !== undefined && h.div.class('opm-toolbar').children(Toolbar(h, listToolbar)),
-											h.div.class('opm-list').children(Search(h, parts.library.search), catalogueNotice(), parts.list)
+											listToolbar !== undefined &&
+												h.div.class('design-book-reader-toolbar').children(Toolbar(h, listToolbar)),
+											h.div
+												.class('design-book-reader-list')
+												.children(Search(h, parts.library.search), catalogueNotice(), parts.list)
 										)
 							)
 						})

@@ -84,7 +84,7 @@
 	}
 }
 
-/* The CV reads in a proportional face; the app's monospace stays for its labels, dates and header. */
+/* The CV reads in a proportional face; dates and figures use tabular numbers. */
 @theme {
 	--font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
 	--font-mono: 'Geist Mono Variable', ui-monospace, monospace;
@@ -236,5 +236,60 @@
 		background-color: var(--background);
 		-webkit-backdrop-filter: none;
 		backdrop-filter: none;
+	}
+}
+
+.portfolio-room {
+	display: contents;
+}
+.portfolio-bar {
+	position: sticky;
+	top: 0;
+	z-index: 30;
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	height: 44px;
+	padding-inline: 16px;
+	border-bottom: 1px solid var(--border);
+	background: var(--background);
+	font-size: 13px;
+}
+.portfolio-bar nav {
+	display: flex;
+	gap: 16px;
+}
+.portfolio-bar .portfolio-button {
+	border-color: var(--border);
+	min-height: 28px;
+	padding-inline: 10px;
+}
+.portfolio-cv-bar .portfolio-button {
+	margin-inline-start: auto;
+}
+.portfolio-cv-bar {
+	position: fixed;
+	inset-inline: 0;
+}
+@media (width < 640px) {
+	#portfolio-page .portfolio-bar {
+		display: none;
+	}
+	.portfolio-room {
+		contain: paint;
+		display: block;
+		height: 105px;
+		border-bottom: 1px solid var(--border);
+	}
+	#portfolio-page .panel-frosted {
+		background: var(--background);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+}
+@media print {
+	.portfolio-bar,
+	.portfolio-room {
+		display: none;
 	}
 }

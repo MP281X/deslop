@@ -186,6 +186,27 @@ function customCodes(output: OxlintOutput) {
 describe('deslop Oxlint plugin', {concurrent: true}, () => {
 	it.layer(NodeServices.layer)(testApi => {
 		testApi.effect(
+			'keeps inline web styles in components except for Portfolio and measured variables',
+			Effect.fnUntraced(function* () {
+				const source =
+					"declare const span: {style(value: unknown): unknown}\nexport function chevron() { return span.style({display: 'flex'}) }"
+				const result = yield* lintSource({
+					'apps/portfolio/src/web/main.ts': source,
+					'apps/scope/src/web/main.ts': source,
+					'apps/trips/src/web/main.ts':
+						"declare const span: {style(value: unknown): unknown}\nexport function size(width: number) { return span.style({'--width': `${width}px`}) }"
+				})
+				assert.deepStrictEqual(
+					pipe(
+						result.stdout.diagnostics,
+						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(app-styles)'),
+						Array.map(diagnostic => String.takeRight(diagnostic.filename ?? '', 'apps/scope/src/web/main.ts'.length))
+					),
+					['apps/scope/src/web/main.ts']
+				)
+			})
+		)
+		testApi.effect(
 			'keeps single-use snapshots on their execution path and fixed-arity forwarders transparent',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({

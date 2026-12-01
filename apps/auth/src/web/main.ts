@@ -2,14 +2,14 @@ import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
 
-import {Effect, Function, Layer, Number, Option, Stream, pipe} from 'effect'
+import {Effect, Function, Layer, Option, Stream, pipe} from 'effect'
 
 import {chipImageSize} from '@deslop/components/components'
 import type {ChipOptions} from '@deslop/components/components'
 import type {PaneLeaf, Press} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
-import {styles, webStyle} from '@deslop/components/web'
-import {webComponents} from '@deslop/components/web/components'
+import {workbenchStyles, webStyle} from '@deslop/components/web'
+import {readLayouts, webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {observe} from '@deslop/runtime/client/atom'
 import {Shell} from '@deslop/runtime/client/shell'
@@ -23,18 +23,14 @@ import type {AuthUi, LineRole} from '#view'
 
 import {marks} from '#identity/view.ts'
 import type {Avatar} from '#people/screen.ts'
-import {avatarStyle} from '#people/view.ts'
 import {returnTarget} from '#sign-ins/shared.ts'
 import icon from '#web/icon.svg'
 
-function markStyle(source: string, size: number) {
-	return {
-		backgroundColor: 'currentColor',
-		flexShrink: '0',
-		height: `${size}px`,
-		mask: `url("${source}") center / contain no-repeat`,
-		width: `${size}px`
-	}
+function mark<M>(h: Html.H<M>, source: string, size: number) {
+	return h.span
+		.class('design-mask')
+		.attr('aria-hidden', 'true')
+		.style({'--mark': `url("${source}")`, '--size': `${size}px`})
 }
 
 const components = webComponents<never>({hue: hues.auth})
@@ -44,18 +40,14 @@ const drawing: AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<n
 	avatar<M>(h: Html.H<M>, avatar: Avatar, size: number) {
 		return h.span
 			.attr('aria-hidden', 'true')
-			.style({
-				...webStyle(avatarStyle(size)),
-				...webStyle(styles.title),
-				fontSize: `${Number.round(size * 0.4, 0)}px`,
-				fontWeight: '700'
-			})
+			.class('design-avatar')
+			.style({'--size': `${size}px`})
 			.children(
 				Option.match(Option.fromUndefinedOr(avatar.url), {
 					onNone: () => avatar.initial,
 					onSome: url =>
 						h.img
-							.style({height: '100%', inset: '0', objectFit: 'cover', position: 'absolute', width: '100%'})
+
 							.attrs({alt: '', referrerpolicy: 'no-referrer', src: url})
 				})
 			)
@@ -65,31 +57,32 @@ const drawing: AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<n
 		const size = options.size ?? 36
 		return h.span
 			.attr('aria-hidden', 'true')
-			.style(
-				webStyle({
-					...styles.chip,
-					borderRadius: Number.round(size / 4, 0),
-					color: styles.title.color,
-					height: size,
-					width: size
-				})
-			)
-			.children(h.span.style(markStyle(options.image.source, chipImageSize(size, options.image.pixel))))
+			.class('design-brand-chip')
+			.style({'--size': `${size}px`})
+			.children(mark(h, options.image.source, chipImageSize(size, options.image.pixel)))
 	},
 	line<M>(h: Html.H<M>, text: string, role: LineRole) {
-		return h.p.attr('role', role).style(webStyle(styles.line)).children(text)
+		return h.p.attr('role', role).style(webStyle(workbenchStyles.line)).children(text)
 	},
 	mark: icon,
 	// The GitHub sign-in is a button that carries the GitHub mark.
 	signIn<M>(h: Html.H<M>, options: {label: string; press: Press}) {
 		return options
 			.press(h.button.class('design-control design-button').attr('type', 'button'), 'click')
-			.style({...webStyle(styles.control), color: styles.title.color, gap: '8px'})
-			.children(h.span.style(markStyle(marks.github, 20)).attr('aria-hidden', 'true'), options.label)
+			.style(webStyle(workbenchStyles.control))
+			.children(mark(h, marks.github, 20), options.label)
 	}
 }
 
-const App = AuthApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing), {retryUnconfirmedSignOut: true})
+const App = AuthApp(
+	Html.vocabulary,
+	(h, screen) =>
+		Workspace<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>>(h, screen, {
+			...drawing,
+			...readLayouts<never>(screen.stale)
+		}),
+	{retryUnconfirmedSignOut: true}
+)
 
 // Auth starts directly at GitHub for the app that sent it here.
 const layerActions = Layer.mergeAll(

@@ -1,4 +1,5 @@
 import {Command, Component, Router, Subscription} from '@effect/ui'
+import type {Mount} from '@effect/ui'
 
 import {
 	Array,
@@ -33,7 +34,7 @@ import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/tim
 import {freePorts, listRoute, reachRequest, routeDepth, selectHistory, splitAction} from './app-detail/screen.ts'
 import {DeployReads, DeployRoute, Execute, Operation, appOf, isDetail, rangeOf, selectedRange} from './reads.ts'
 import type {Requested, Acknowledgment} from './workspace/screen.ts'
-import {Dialog, Model, Message, liveRequest, missingApp, screenOf} from './workspace/screen.ts'
+import {Dialog, Model, Message, liveRequest, missingApp, screenOf, tailApp} from './workspace/screen.ts'
 
 import {ReachInput} from '#exposures/contract.ts'
 import {exposureInput} from '#exposures/screen.ts'
@@ -86,9 +87,11 @@ const Screen = Component.define({
 		...selectHistory(model, props.route, model.inventory, false),
 		dialog: Option.none(),
 		executing: false,
+		logPane: false,
 		metrics: metricsOnRoute(model, props.route),
 		requested: [],
-		route: props.route
+		route: props.route,
+		tail: Option.none()
 	})
 }).make({
 	init: $ => ({
@@ -100,10 +103,12 @@ const Screen = Component.define({
 		executing: false,
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
+		logPane: false,
 		metrics: AsyncResult.initial(),
 		requested: [],
 		route: $.props.route,
-		signOutAccount: undefined
+		signOutAccount: undefined,
+		tail: Option.none()
 	}),
 	parts: (p, model) => {
 		const screen = screenOf(model, p.props.now)
@@ -166,7 +171,8 @@ const Screen = Component.define({
 						onTrue: () => ({preventDefault: 'always' as const})
 					})
 				)
-			)
+			),
+			watchLogPane: p.part((el, mount: Mount.Issued<typeof Message.Type, never, unknown, never>) => el.onMount(mount))
 		}
 	},
 	subscriptions: $ => [
@@ -223,16 +229,24 @@ const Screen = Component.define({
 			)
 		),
 		Option.getOrUndefined(
-			Option.map(openLogs($.model), logs =>
-				Subscription.make('logs', logs.id, id =>
-					observeRead(
-						DeployReads.useSync(reads => reads.logs(id)),
-						result => {
-							if (AsyncResult.isFailure(result)) {
-								return Message.Logs({id, result: Option.some(Result.fail(operationError(Cause.squash(result.cause))))})
+			pipe(
+				openLogs($.model),
+				Option.map(dialog => dialog.id),
+				Option.orElse(() => tailApp($.model)),
+				Option.map(id =>
+					Subscription.make('logs', id, target =>
+						observeRead(
+							DeployReads.useSync(reads => reads.logs(target)),
+							result => {
+								if (AsyncResult.isFailure(result)) {
+									return Message.Logs({
+										id: target,
+										result: Option.some(Result.fail(operationError(Cause.squash(result.cause))))
+									})
+								}
+								return Message.Logs({id: target, result: Option.map(AsyncResult.value(result), Result.succeed)})
 							}
-							return Message.Logs({id, result: Option.map(AsyncResult.value(result), Result.succeed)})
-						}
+						)
 					)
 				)
 			)
@@ -243,7 +257,7 @@ const Screen = Component.define({
 			$.evolve({
 				admin: message.admin,
 				signOutAccount: message.signOutAccount,
-				...(!message.admin && {dialog: Option.none(), requested: []})
+				...(!message.admin && {dialog: Option.none(), requested: [], tail: Option.none()})
 			}),
 		AppHistory: ($, message) => {
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
@@ -292,10 +306,12 @@ const Screen = Component.define({
 			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, message.visible)),
 		Inventory: ($, message) =>
 			$.evolve(selectHistory($.model, $.model.route, message.result, $.model.implicitDetailVisible)),
+		LogPane: ($, message) => $.evolve({logPane: message.visible, ...(!message.visible && {tail: Option.none()})}),
 		Logs: ($, message) => {
 			const dialog = Option.getOrUndefined(openLogs($.model))
-			if (dialog === undefined || dialog.id !== message.id) return $.model
-			return $.evolve({dialog: Option.some({...dialog, result: message.result})})
+			if (dialog?.id === message.id) return $.evolve({dialog: Option.some({...dialog, result: message.result})})
+			if (!Option.contains(tailApp($.model), message.id)) return $.model
+			return $.evolve({tail: Option.some({id: message.id, result: message.result})})
 		},
 		Metrics: ($, message) => {
 			if (message.range !== rangeOf($.model.route)) return $.model
@@ -367,6 +383,10 @@ const Screen = Component.define({
 		}
 	}
 })
+
+export function logPane(visible: boolean) {
+	return Message.LogPane({visible})
+}
 
 export type DeployScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 

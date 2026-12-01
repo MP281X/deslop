@@ -34,7 +34,7 @@ import {
 } from '#src/shared/chart.ts'
 import type {StackedOptions} from '#src/shared/chart.ts'
 import type {HistoryOptions, SparklineOptions} from '#src/shared/components.ts'
-import {colors, styles} from '#src/shared/styles.ts'
+import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
 // Each chart's gradient gets its own id, so charts drawn together never share a fill.
 const fillIds = MutableRef.make(0)
@@ -396,7 +396,9 @@ export function Stacked<M>(h: Html.H<M>, options: StackedOptions) {
 		Boolean.match(timed, {onFalse: () => stackedStyles.ruler, onTrue: () => stackedStyles.rangeRuler})
 	)
 	const tick = webStyle(Boolean.match(timed, {onFalse: () => stackedStyles.axis, onTrue: () => stackedStyles.summary}))
-	const title = webStyle(Boolean.match(timed, {onFalse: () => stackedStyles.title, onTrue: () => styles.overline}))
+	const title = webStyle(
+		Boolean.match(timed, {onFalse: () => stackedStyles.title, onTrue: () => workbenchStyles.overline})
+	)
 	const unit = Boolean.match(timed, {onFalse: Function.constant('date'), onTrue: Function.constant('sample')})
 	return Plot(h, {
 		key: options.pointKey,
@@ -410,7 +412,7 @@ export function Stacked<M>(h: Html.H<M>, options: StackedOptions) {
 			const card = h.figure
 				.class('design-stacked')
 				.attr('aria-label', options.label)
-				.style(webStyle(stackedStyles.card))
+				.style(webStyle({...stackedStyles.card, ...workbenchStyles.tile}))
 			const heading = h.figcaption
 				.style(webStyle(stackedStyles.head))
 				.children(
@@ -477,7 +479,7 @@ export function Stacked<M>(h: Html.H<M>, options: StackedOptions) {
 								h.span
 									.attr('aria-hidden', 'true')
 									.style({
-										...webStyle(styles.dot),
+										...webStyle(workbenchStyles.dot),
 										backgroundColor: series.color,
 										...(series.opacity !== undefined && {opacity: String.String(series.opacity)})
 									}),

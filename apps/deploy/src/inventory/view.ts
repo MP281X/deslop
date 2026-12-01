@@ -6,19 +6,16 @@ import type {PaneLeaf, Selection} from '@deslop/components/model'
 import {styles} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
-import {scopePath} from '#reads'
 import type {DeployUi, SheetCommon} from '#view'
 
 import {artwork} from './artwork.gen.ts'
-import {ItemId} from './contract.ts'
 import type {InventoryItem, Process} from './contract.ts'
 import {SECTIONS} from './screen.ts'
 import {itemOwner, workloadName} from './shared.ts'
 
 import {menuItems} from '#app-detail/screen.ts'
+import {serviceFacts} from '#app-detail/view.ts'
 import {MACHINE} from '#machine/screen.ts'
-import {load} from '#machine/view.ts'
-import type {Fact} from '#machine/view.ts'
 import {historyChart, historyNotices, workloadCharts} from '#metrics/view.ts'
 
 const appMarks: Readonly<Record<string, string>> = {
@@ -159,14 +156,22 @@ export function listRows<H, C, S>(
 export function appHeading<H, C, S>(host: H, ui: DeployUi<H, C, S>, app: NonNullable<DeployScreen['detail']>) {
 	const pill =
 		ui.detailStatus === true &&
-		(app.item.running || app.status !== undefined) &&
+		(app.status !== undefined || (ui.machineTable === undefined && app.item.running)) &&
 		!app.scheduled &&
 		String.isNonEmpty(app.state)
 	const subtitle = pipe(
-		[app.subtitle, Boolean.match(pill, {onFalse: () => app.state, onTrue: Function.constant('')}), app.request ?? ''],
+		[
+			app.subtitle,
+			Boolean.match(pill || (ui.machineTable !== undefined && app.item.running && app.status === undefined), {
+				onFalse: () => app.state,
+				onTrue: Function.constant('')
+			}),
+			app.request ?? ''
+		],
 		Array.filter(String.isNonEmpty),
 		Array.join(' · ')
 	)
+
 	return {
 		badge: Boolean.match(pill, {
 			onFalse: Function.constUndefined,
@@ -185,18 +190,7 @@ export function appRows<H, C, S>(
 	app: NonNullable<DeployScreen['detail']>,
 	ui: DeployUi<H, C, S>
 ) {
-	const scope = scopePath(app.item, screen.range)
-	const facts: readonly Fact[] = [
-		...Boolean.match(app.scheduled, {
-			onFalse: () => [
-				{label: 'Memory', value: app.memory},
-				{label: 'CPU', value: app.cpu}
-			],
-			onTrue: () => []
-		}),
-		...app.facts,
-		...load(`${screen.machine?.name ?? 'Machine'} load`, screen.load)
-	]
+	const details = serviceFacts(host, screen, ui, app)
 	const now = screen.now
 	const restarts = restartPositions(app.restarts, now).length
 	const marks = Boolean.match(restarts > 1, {
@@ -207,100 +201,84 @@ export function appRows<H, C, S>(
 			}),
 		onTrue: () => ` · ${restarts} service restarts`
 	})
+	const charts = pipe(
+		app,
+		Option.liftPredicate(detail => detail.charted),
+		Option.map(detail => historyChart(host, screen, ui, detail.readings, detail.restarts)),
+		Option.toArray
+	)
+	const processes = Array.map(app.processes, process => {
+		const readings = process.readings ?? []
+		const measured = Array.some(
+			readings,
+			reading =>
+				Option.isSome(reading.value) && axisPosition(reading.time, now) > 0 && DateTime.isLessThan(reading.from, now)
+		)
+		return {
+			cpu: process.cpu,
+			depth: process.depth,
+			id: process.key,
+			line: process.line,
+			memory: process.memory,
+			title: process.label,
+			trend: ui.sparkline(host, {
+				marks: {
+					label: pipe(
+						Match.value(process.readings),
+						Match.when(undefined, Function.constant('History grouped by executable')),
+						Match.when(
+							() => measured,
+							() => `CPU history · Last hour${marks}`
+						),
+						Match.when(
+							() => !app.processHistoryAvailable,
+							() => `CPU history unavailable${marks}`
+						),
+						Match.orElse(() => `No CPU readings in the last hour${marks}`)
+					),
+					restarts: Boolean.match(process.readings === undefined, {
+						onFalse: () => app.restarts,
+						onTrue: Array.empty<DateTime.Utc>
+					})
+				},
+				now,
+				readings
+			})
+		}
+	})
 	return [
-		...pipe(
-			app,
-			Option.liftPredicate(detail => detail.charted),
-			Option.map(detail => historyChart(host, screen, ui, detail.readings, detail.restarts)),
-			Option.toArray
-		),
-		...Boolean.match(app.charted && !screen.historyLoading, {
+		...Boolean.match(ui.machineTable === undefined, {onFalse: Array.empty<PaneLeaf<C>>, onTrue: () => charts}),
+		...Boolean.match(app.charted && !screen.historyLoading && ui.machineTable === undefined, {
 			onFalse: () => [],
 			onTrue: () => workloadCharts(host, screen, ui, itemOwner(app.item))
 		}),
 		...historyNotices(host, screen, ui),
-		...sectionRows(host, ui, 'details', 'Details', [
-			...Option.toArray(
-				Option.map(scope, path =>
-					ui.row(host, {
-						active: false,
-						item: {id: 'scope', line: '', title: 'Scope'},
-						trailing: ui.site(
-							host,
-							{
-								id: ItemId.make('traces'),
-								label: 'Traces',
-								line: undefined,
-								status: undefined,
-								url: `https://scope.mp281x.xyz${path}`
-							},
-							() => (element, event) => screen.openUrl(element, event, `scope://${path}`)
-						)
-					})
-				)
-			),
-			...Array.map(facts, entry =>
-				ui.row(host, {
-					active: false,
-					item: {id: entry.label, line: entry.line ?? '', title: entry.label, trailing: entry.value}
-				})
-			),
-			...Array.map(app.exposures, site =>
-				ui.row(host, {
-					active: false,
-					item: {id: site.id, line: '', title: 'Site'},
-					trailing: ui.site(host, site, url => (element, event) => screen.openUrl(element, event, url))
-				})
-			)
-		]),
+		...details.before,
+		...Boolean.match(ui.machineTable === undefined, {onFalse: () => charts, onTrue: Array.empty<PaneLeaf<C>>}),
 		...sectionRows(
 			host,
 			ui,
 			'processes',
 			'Processes · Last hour',
-			Array.map(app.processes, process => {
-				const readings = process.readings ?? []
-				const measured = Array.some(
-					readings,
-					reading =>
-						Option.isSome(reading.value) &&
-						axisPosition(reading.time, now) > 0 &&
-						DateTime.isLessThan(reading.from, now)
-				)
-				return ui.row(host, {
-					active: false,
-					depth: process.depth,
-					item: {id: process.key, line: process.line, title: process.label},
-					trailing: ui.view(host, {style: styles.titleLine}, [
-						ui.view(host, {style: {...PROCESS_FIGURE, width: 62}}, [ui.metric(host, {value: process.cpu})]),
-						ui.view(host, {style: {...PROCESS_FIGURE, width: 64}}, [ui.metric(host, {value: process.memory})]),
-						ui.sparkline(host, {
-							marks: {
-								label: pipe(
-									Match.value(process.readings),
-									Match.when(undefined, Function.constant('History grouped by executable')),
-									Match.when(
-										() => measured,
-										() => `CPU history · Last hour${marks}`
-									),
-									Match.when(
-										() => !app.processHistoryAvailable,
-										() => `CPU history unavailable${marks}`
-									),
-									Match.orElse(() => `No CPU readings in the last hour${marks}`)
-								),
-								restarts: Boolean.match(process.readings === undefined, {
-									onFalse: () => app.restarts,
-									onTrue: Array.empty<DateTime.Utc>
-								})
-							},
-							now,
-							readings
+			Option.match(Option.fromUndefinedOr(ui.processTable), {
+				onNone: () =>
+					Array.map(processes, process =>
+						ui.row(host, {
+							active: false,
+							depth: process.depth,
+							item: {id: process.id, line: process.line, title: process.title},
+							trailing: ui.view(host, {style: styles.titleLine}, [
+								ui.view(host, {style: {...PROCESS_FIGURE, width: 62}}, [ui.metric(host, {value: process.cpu})]),
+								ui.view(host, {style: {...PROCESS_FIGURE, width: 64}}, [ui.metric(host, {value: process.memory})]),
+								process.trend
+							])
 						})
-					])
-				})
+					),
+				onSome: table =>
+					Array.match(processes, {onEmpty: Array.empty<PaneLeaf<C>>, onNonEmpty: rows => [table(host, rows)]})
 			})
 		),
+		...details.after,
 		...sectionRows(
 			host,
 			ui,

@@ -1,7 +1,15 @@
-import {Boolean, Function, Option, Predicate, pipe} from 'effect'
+import {Array, Boolean, String, Function, Option, Predicate, pipe} from 'effect'
 
 import type {Components} from '@deslop/components/components'
-import type {PaneLeaf, PaneRead, Press, SheetOptions, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import type {
+	PaneLeaf,
+	PaneRead,
+	Press,
+	SheetOptions,
+	ToolbarMenuItem,
+	ToolbarAction,
+	ToolbarOptions
+} from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
 import {timeFrameMenu} from '@deslop/runtime/shared/time'
 
@@ -10,7 +18,7 @@ import type {DeployScreen} from '#app'
 import {exposeSheetOptions} from '#exposures/view.ts'
 import {artwork} from '#inventory/artwork.gen.ts'
 import {actionSheet, appHeading, appRows, listRows} from '#inventory/view.ts'
-import {overview, workerTiles} from '#machine/view.ts'
+import {machineCharts, overview, workerTiles} from '#machine/view.ts'
 
 export type SiteRow = NonNullable<DeployScreen['detail']>['exposures'][number]
 export type SheetCommon<C> = {
@@ -23,6 +31,30 @@ export type SheetCommon<C> = {
 
 // The one piece the hosts draw differently: the web links out, the iPhone presses.
 export type DeployUi<H, C, S> = Components<H, C, S> & {
+	machineTable?: (
+		host: H,
+		charts: readonly PaneLeaf<C>[],
+		figures: readonly {label: string; value: string}[],
+		range: string
+	) => PaneLeaf<C>
+	processTable?: (
+		host: H,
+		rows: readonly {
+			id: string
+			depth?: number
+			title: string
+			line: string
+			memory: string
+			cpu: string
+			trend: PaneLeaf<C>
+		}[]
+	) => PaneLeaf<C>
+	factStrip?: (
+		host: H,
+		facts: readonly {label: string; value: string}[],
+		items: readonly ToolbarMenuItem[],
+		choose: ToolbarOptions['choose']
+	) => PaneLeaf<C>
 	detailStatus?: true
 	site: (host: H, site: SiteRow, open: (url: string) => Press) => PaneLeaf<C>
 }
@@ -56,7 +88,22 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 		}),
 		onSome: app => appHeading(host, ui, app)
 	})
-	const toolbar = {actions: [{...range, repeatsList: true}, ...screen.actions], choose: screen.choose}
+	const detailRange = {...range, repeatsList: ui.machineTable === undefined}
+	const toolbar = {
+		actions: [
+			detailRange,
+			...Array.flatMap(screen.actions, action => {
+				if (ui.factStrip === undefined || action.menu === undefined) return [action]
+				return pipe(
+					action.menu,
+					Array.filter(item => !String.startsWith('Reach: ')(item.label)),
+					Array.match({onEmpty: Array.empty<ToolbarAction>, onNonEmpty: menu => [{...action, menu}]})
+				)
+			})
+		],
+		choose: screen.choose
+	}
+
 	const read = listRead(screen)
 
 	return workspace(host, ui, screen, {
@@ -79,7 +126,7 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 			}),
 			onTrue: () => {
 				if (screen.selection.id === undefined) return undefined
-				return {heading, state: read, toolbar: {...toolbar, actions: [{...range, repeatsList: true}]}}
+				return {heading, state: read, toolbar: {...toolbar, actions: [detailRange]}}
 			}
 		}),
 		list: {
@@ -117,7 +164,20 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 					} satisfies ToolbarOptions
 				}
 			}),
-			top: workerTiles(host, screen, ui)
+			top: Option.match(Option.fromUndefinedOr(ui.machineTable), {
+				onNone: () => workerTiles(host, screen, ui),
+				onSome: table =>
+					table(
+						host,
+						machineCharts(host, screen, ui),
+						[
+							{label: 'CPU', value: screen.machine?.cpu ?? '—'},
+							{label: 'Memory', value: screen.machine?.memory ?? '—'},
+							{label: 'Disk', value: screen.machine?.disk ?? '—'}
+						],
+						screen.range
+					)
+			})
 		},
 		resizeList: {detailMinimum: 320, label: 'Resize Deploy list', minimum: 248},
 		sheet: Option.getOrUndefined(

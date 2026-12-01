@@ -5,6 +5,7 @@ import {definePlugin} from 'vite-plus/lint/plugins'
 import type {Plugin} from 'vite-plus/lint/plugins'
 
 import {appLayout} from '#lint/app-layout.ts'
+import {appStyles} from '#lint/app-styles.ts'
 import {choicesAreSchemas} from '#lint/choices-are-schemas.ts'
 import {effectCallForm} from '#lint/effect-call-form.ts'
 import {featureRpc} from '#lint/feature-rpc.ts'
@@ -126,6 +127,7 @@ function classLiterals(pattern: string) {
 
 const RULES = {
 	'app-layout': appLayout,
+	'app-styles': appStyles,
 	'choices-are-schemas': choicesAreSchemas,
 	'effect-call-form': effectCallForm,
 	'feature-rpc': featureRpc,

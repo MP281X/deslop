@@ -1,15 +1,13 @@
-import './styles.css'
-
 import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
 
-import {Effect, Layer, Predicate} from 'effect'
+import {Array, Effect, Layer, Predicate} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
 import {Icon} from '@deslop/components/web'
-import {webComponents} from '@deslop/components/web/components'
+import {readLayouts, webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {leaveForSignIn} from '@deslop/runtime/web/client'
@@ -43,15 +41,15 @@ const drawing: GatewayUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Conten
 	) => {
 		if (screen.dialog === undefined) return undefined
 		return {
-			actions: h.div.class('gateway-key-actions').children(actions.cancel, actions.save),
+			actions: h.div.class('design-key-list-key-actions').children(actions.cancel, actions.save),
 			body: screen
 				.save(h.form, 'submit')
 				.id(KEY_FORM)
 				.children(
-					h.label.class('gateway-key-label').attr('for', 'gateway-key').children(KEY_LABEL),
+					h.label.class('design-key-list-key-label').attr('for', 'gateway-key').children(KEY_LABEL),
 					screen
 						.edit(h.input, 'input', inputValue)
-						.class('gateway-input')
+						.class('design-key-list-input')
 						.id('gateway-key')
 						.attrs({
 							'aria-describedby': attributeWhen(screen.dialog.error !== undefined, 'gateway-key-error'),
@@ -66,7 +64,11 @@ const drawing: GatewayUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Conten
 						})
 						.value(screen.dialog.secret),
 					screen.dialog.error !== undefined &&
-						h.p.class('gateway-alert').id('gateway-key-error').attr('role', 'alert').children(screen.dialog.error)
+						h.p
+							.class('design-key-list-alert')
+							.id('gateway-key-error')
+							.attr('role', 'alert')
+							.children(screen.dialog.error)
 				),
 			dismiss: screen.cancel,
 			label: KEY_LABEL,
@@ -87,12 +89,12 @@ const drawing: GatewayUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Conten
 			})
 			.class('gateway-add')
 			.children(
-				h.label.class('gateway-field').children(
+				h.label.class('design-key-list-field').children(
 					Icon(h, 'document.on.clipboard', 17),
 					screen
 						.clear(h.input, 'input')
 						.key(screen.fieldVersion)
-						.class('gateway-paste')
+						.class('design-key-list-paste')
 						.attrs({
 							'aria-describedby': attributeWhen(screen.fieldError !== undefined, 'gateway-add-error'),
 							'aria-invalid': attributeWhen(screen.fieldError !== undefined, 'true'),
@@ -108,11 +110,21 @@ const drawing: GatewayUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Conten
 						})
 				),
 				screen.fieldError !== undefined &&
-					h.p.class('gateway-alert').id('gateway-add-error').attr('role', 'alert').children(screen.fieldError)
+					h.p.class('design-key-list-alert').id('gateway-add-error').attr('role', 'alert').children(screen.fieldError)
 			)
 }
 
-const App = GatewayApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
+const App = GatewayApp(Html.vocabulary, (h, screen) =>
+	Workspace(h, screen, {
+		...drawing,
+		...readLayouts<never>(
+			Array.some(
+				[screen.servers, screen.keys, screen.mcpUsage, screen.aiUsage],
+				read => read.value !== undefined && read.problem !== undefined
+			)
+		)
+	})
+)
 
 // The page leaves for the gateway's own address and copies the MCP URL to the clipboard.
 const layerActions = Layer.mergeAll(

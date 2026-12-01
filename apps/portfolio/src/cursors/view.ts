@@ -40,7 +40,7 @@ export function Cursor<M>(h: Html.H<M>, cursor: Visitor, own: boolean, size: Vie
 					!over &&
 						h.span
 							.class(
-								'bg-background text-foreground rounded-none border border-(--cursor-color) px-1.5 py-0.5 font-mono text-xs leading-none whitespace-nowrap'
+								'bg-background text-foreground rounded-none border border-(--cursor-color) px-1.5 py-0.5 text-xs leading-none whitespace-nowrap'
 							)
 							.children(label)
 				)
@@ -49,9 +49,14 @@ export function Cursor<M>(h: Html.H<M>, cursor: Visitor, own: boolean, size: Vie
 
 // Before the first scene and through an outage, show the HUD, never a stale room.
 export function PresenceLayer<M>(draw: Html.H<M>, read: PresenceModel['scene'], viewport: Viewport) {
-	if (!AsyncResult.isSuccess(read)) return draw.div.class('contents')
+	const room = Boolean.match(viewport.width < 640, {
+		onFalse: () => viewport,
+		onTrue: () => ({height: 104, width: viewport.width})
+	})
+	const stage = draw.div.class('portfolio-room print:hidden')
+	if (!AsyncResult.isSuccess(read)) return stage
 	const scene = read.value
-	return draw.div.class('contents').children(
+	return stage.children(
 		draw.div.class('trail-grid pointer-events-none fixed inset-0 z-1 print:hidden'),
 		draw
 			.el('svg')
@@ -61,7 +66,7 @@ export function PresenceLayer<M>(draw: Html.H<M>, read: PresenceModel['scene'], 
 				'shape-rendering': 'crispEdges'
 			})
 			.children(
-				Array.map(trailCells(scene.trails, viewport), cell =>
+				Array.map(trailCells(scene.trails, room), cell =>
 					draw
 						.el('rect')
 						.key(cell.key)
@@ -75,13 +80,13 @@ export function PresenceLayer<M>(draw: Html.H<M>, read: PresenceModel['scene'], 
 						})
 				)
 			),
-		draw.div.class('max-sm:hidden print:hidden').children(
-			draw.div.class('mouse:contents hidden').children(
+		draw.div.class('contents').children(
+			draw.div.class('max-sm:contents mouse:contents hidden').children(
 				pipe(
 					scene.visitors,
 					Array.appendAll(scene.bots),
 					Array.filter(cursor => cursor.id !== scene.own),
-					Array.map(cursor => Cursor(draw, cursor, false, viewport))
+					Array.map(cursor => Cursor(draw, cursor, false, room))
 				)
 			)
 		)

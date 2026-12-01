@@ -2,14 +2,14 @@ import type {View} from '@effect/ui'
 import {Button} from '@effect/ui-kit'
 import type {Html} from '@effect/ui/html'
 
-import {Boolean, Function, Option} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, String, pipe} from 'effect'
 
 import {FIGURES, FONT, Icon, MONO, Menu, optionalChild, webStyle} from './design.ts'
 
 import {overlineLogoSize} from '#src/shared/components.ts'
 import type {RowOptions, StatusOptions} from '#src/shared/model.ts'
 import {ROW_DEPTH_STEP, RowModel} from '#src/shared/model.ts'
-import {colors, styles} from '#src/shared/styles.ts'
+import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
 // A row, and for one with actions the menu a right click or key opens beside it.
 export function Row<M, R>(
@@ -23,22 +23,38 @@ export function Row<M, R>(
 		onSome: select => select(Button(h), 'click', options.item.id)
 	})
 	const indent = options.depth !== undefined && {
-		paddingInlineStart: `${styles.row.paddingInline + options.depth * ROW_DEPTH_STEP}px`
+		paddingInlineStart: `${workbenchStyles.row.paddingInline + options.depth * ROW_DEPTH_STEP}px`
 	}
 	const title = {
-		...webStyle(styles.title),
+		...webStyle(workbenchStyles.title),
 		color: Boolean.match(options.muted === true, {
 			onFalse: Function.constant(colors.ink),
-			onTrue: Function.constant(styles.line.color)
+			onTrue: Function.constant(workbenchStyles.line.color)
 		})
 	}
 	const line = {
-		...webStyle(styles.line),
+		...webStyle(workbenchStyles.line),
 		fontFamily: Boolean.match(options.mono === true, {
 			onFalse: Function.constUndefined,
 			onTrue: Function.constant(MONO)
 		})
 	}
+	const description = pipe(
+		[options.item.overline?.text, options.item.summary],
+		Array.filter(Predicate.isNotUndefined),
+		Array.join(' · ')
+	)
+	const date = optionalChild(options.item.overline?.time, time => h.time.class('design-row-date').children(time))
+	const mark = optionalChild(options.status, value => {
+		if (value.tone === 'success' && value.presentation === 'led') return undefined
+		return status(h, value)
+	})
+	const dot = optionalChild(
+		options.item.problem,
+		problem =>
+			options.status === undefined &&
+			h.span.style({...webStyle(workbenchStyles.dot), backgroundColor: colors[problem.status]})
+	)
 	return RowModel(h, {
 		key: options.item.id,
 		props: options.item,
@@ -69,7 +85,7 @@ export function Row<M, R>(
 				.attr('data-motion-key', options.motionKey)
 				.class('design-row')
 				.style({
-					...webStyle(styles.row),
+					...webStyle(workbenchStyles.row),
 					'--design-row-hue': hue,
 					backgroundColor: 'var(--design-row-background)',
 					border: '0',
@@ -85,67 +101,51 @@ export function Row<M, R>(
 				})
 				.children(
 					options.cover,
+					optionalChild(options.logo, logo =>
+						h.img
+							.class('design-source-mark')
+							.attrs({alt: '', src: logo})
+							.style({height: `${overlineLogoSize}px`, width: `${overlineLogoSize}px`})
+					),
 					// The hairline is clear beside a selected row.
 					h.span
 						.class('design-row-body')
-						.style(webStyle(styles.rowBody))
+						.style(webStyle(workbenchStyles.rowBody))
 						.children(
-							h.span.style(webStyle(styles.lead)).children(
-								row.overline !== undefined &&
-									h.span.style(webStyle(styles.overlineLine)).children(
+							h.span
+								.class('design-row-lead')
+								.style(webStyle(workbenchStyles.lead))
+								.children(
+									h.span
+										.style(webStyle(workbenchStyles.titleLine))
+										.children(dot, h.span.class('design-row-text design-row-title').style(title).children(row.title)),
+									row.line !== '' &&
 										h.span
-											.style({alignItems: 'center', display: 'flex', flexShrink: '1', gap: '6px', minWidth: '0'})
-											.children(
-												optionalChild(options.logo, logo =>
-													h.img
-														.attrs({alt: '', src: logo})
-														.style({
-															display: 'block',
-															flexShrink: '0',
-															height: `${overlineLogoSize}px`,
-															objectFit: 'contain',
-															width: `${overlineLogoSize}px`
-														})
-												),
-												h.span.class('design-row-text').style(webStyle(styles.overline)).children(row.overline.text)
-											),
-										row.overline.time !== undefined &&
-											h.span
-												.style({...webStyle(styles.summary), ...FIGURES, flexShrink: '0', whiteSpace: 'nowrap'})
-												.children(row.overline.time)
-									),
-								h.span
-									.style(webStyle(styles.titleLine))
-									.children(
-										row.status !== undefined &&
-											options.status === undefined &&
-											h.span.style({...webStyle(styles.dot), backgroundColor: colors[row.status]}),
-										h.span.class('design-row-text').style(title).children(row.title)
-									),
-								row.line !== '' &&
-									h.span
-										.class('design-row-text')
-										.style({
-											...line,
-											color: Boolean.match(row.status === 'error', {
-												onFalse: Function.constant(styles.line.color),
-												onTrue: Function.constant(colors.error)
+											.class(
+												'design-row-text',
+												hue === colors.accent.deploy &&
+													Option.isSome(String.match(/^:\d+$/u)(row.line)) &&
+													'design-port'
+											)
+											.style({
+												...line,
+												color: Boolean.match(row.status === 'error', {
+													onFalse: Function.constant(workbenchStyles.line.color),
+													onTrue: Function.constant(colors.error)
+												})
 											})
-										})
-										.children(row.line),
-								optionalChild(options.status, value => status(h, value)),
-								optionalChild(row.summary, summary =>
-									h.span
-										.style({...webStyle(styles.summary), overflowWrap: 'anywhere', whiteSpace: 'pre-line'})
-										.children(summary)
-								)
-							),
+											.children(row.line),
+									mark,
+									description !== '' && h.span.class('design-row-text design-row-description').children(description)
+								),
 							(options.trailing !== undefined || row.trailing !== undefined) &&
 								h.span
 									.class('design-row-trailing')
 									.children(
-										options.trailing ?? h.span.style({...webStyle(styles.figure), ...FIGURES}).children(row.trailing)
+										options.trailing ??
+											h.span.style({...webStyle(workbenchStyles.figure), ...FIGURES}).children(row.trailing)
 									),
+							date,
 							options.chevron === true && options.select !== undefined && Icon(h, 'chevron.right', 14)
 						)
 				)
@@ -164,7 +164,7 @@ export function Row<M, R>(
 					.contextKey(row.contextMenu(row.openMenu(Button(h), 'click'), 'contextmenu'), 'keydown')
 					.class('design-control design-icon-control design-row-menu-trigger')
 					.attrs({'aria-expanded': `${row.menuOpen}`, 'aria-label': `Actions for ${label}`})
-					.children(Icon(h, 'ellipsis', 18)),
+					.children('More'),
 				row.toggleMenu(
 					Menu(h, {choose: options.actions.choose, items: options.actions.items, label})
 						.class('design-menu design-context-menu')

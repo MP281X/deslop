@@ -7,6 +7,13 @@ import type {Reader, StashScreen} from '#app'
 
 // The parts of a note the hosts draw differently.
 export type ReaderUi<H, C> = {
+	article?: (
+		host: H,
+		title: string,
+		body: readonly PaneLeaf<C>[],
+		pictures: PaneLeaf<C> | Absent,
+		related: PaneLeaf<C> | Absent
+	) => PaneLeaf<C>
 	body: (host: H, screen: StashScreen, raw: string) => PaneLeaf<C>
 	denied: (host: H) => PaneLeaf<C>
 	loadingNote: (host: H) => PaneLeaf<C>
@@ -45,9 +52,7 @@ export function readerOf<H, C>(
 		Option.liftPredicate(String.isNonEmpty),
 		Option.map(text => ui.summary(host, text))
 	)
-	return Array.getSomes([
-		Option.some(ui.meta(host, note)),
-		...Option.match(summary, {onNone: () => [pictures, status], onSome: () => [status, summary, pictures]}),
+	const details = [
 		pipe(
 			note,
 			Option.liftPredicate(item => Array.isReadonlyArrayNonEmpty(item.tags)),
@@ -59,7 +64,21 @@ export function readerOf<H, C>(
 			Option.liftPredicate(item => item.loading),
 			Option.map(() => ui.loadingNote(host))
 		),
-		Option.map(Option.fromUndefinedOr(note.retry), text => ui.retry(host, screen, text)),
+		Option.map(Option.fromUndefinedOr(note.retry), text => ui.retry(host, screen, text))
+	]
+	if (ui.article !== undefined) {
+		return ui.article(
+			host,
+			note.title,
+			Array.getSomes([status, summary, ...details]),
+			Option.getOrUndefined(pictures),
+			related
+		)
+	}
+	return Array.getSomes([
+		Option.some(ui.meta(host, note)),
+		...Option.match(summary, {onNone: () => [pictures, status], onSome: () => [status, summary, pictures]}),
+		...details,
 		Option.fromUndefinedOr(related)
 	])
 }

@@ -19,6 +19,7 @@ const MARK =
 // The pieces the hosts draw differently: the tag filters and where they sit, a note's parts, and the sheet that writes one.
 export type StashUi<H, C, S> = Components<H, C, S> &
 	ReaderUi<H, C> & {
+		rowDates?: true
 		header: (host: H, screen: StashScreen) => C | Absent
 		list: (host: H, screen: StashScreen, rows: readonly PaneLeaf<C>[], note: PaneLeaf<C> | Absent) => PaneLeaf<C>
 		listBar: (host: H, screen: StashScreen) => C | Absent
@@ -47,7 +48,7 @@ function noteRow<H, C, S>(
 	return ui.row(host, {
 		...(!screen.savedQueue && {actions: {choose: screen.choose, items: [...entry.actions, remove], swipe: remove.id}}),
 		active: activeId === entry.item.id,
-		item: Boolean.match(grouped, {
+		item: Boolean.match(grouped && ui.rowDates !== true, {
 			onFalse: () => entry.item,
 			onTrue: () => ({...entry.item, overline: {...entry.item.overline, time: undefined}})
 		}),

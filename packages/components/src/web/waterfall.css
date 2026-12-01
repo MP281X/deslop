@@ -1,0 +1,143 @@
+.design-waterfall {
+	max-height: 60dvh;
+	padding: 0 14px 14px;
+	overflow: auto;
+	overscroll-behavior: contain;
+	scroll-padding-block-start: 36px;
+}
+
+.design-waterfall-axis,
+.design-waterfall-lanes {
+	position: relative;
+}
+
+.design-waterfall-axis {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	height: 36px;
+	background: var(--design-surface);
+	color: var(--design-quiet);
+	font:
+		12px 'SF Mono',
+		'Geist Mono',
+		monospace;
+}
+
+.design-waterfall-axis span {
+	position: absolute;
+	top: 12px;
+	transform: translateX(-50%);
+	white-space: nowrap;
+}
+
+.design-waterfall-axis span:first-child {
+	transform: none;
+}
+
+.design-waterfall-axis span:last-child {
+	transform: translateX(-100%);
+}
+
+.design-waterfall {
+	container-type: inline-size;
+}
+
+@container (width < 360px) {
+	.design-waterfall-axis span:nth-child(even) {
+		display: none;
+	}
+}
+
+.design-waterfall-mark,
+.design-waterfall-bar,
+.design-waterfall-after {
+	position: absolute;
+}
+
+.design-waterfall-mark {
+	box-sizing: border-box;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	color: var(--design-ink);
+	font:
+		12px / 18px system-ui,
+		sans-serif;
+	text-align: start;
+	touch-action: pan-y;
+	cursor: pointer;
+}
+
+.design-waterfall-mark:focus-visible {
+	z-index: 1;
+	outline: 1px solid var(--design-ink);
+}
+
+.design-waterfall-bar {
+	inset-block: 0;
+	display: flex;
+	align-items: center;
+	overflow: hidden;
+	border-radius: 0;
+	color: light-dark(var(--design-canvas), var(--design-ink));
+	white-space: nowrap;
+}
+
+.design-waterfall-mark[aria-current='true'] .design-waterfall-bar {
+	outline: 1px solid currentColor;
+	outline-offset: -1px;
+}
+
+.design-waterfall-mark:active .design-waterfall-bar:not(.design-waterfall-bar-failed) {
+	background-image: linear-gradient(#0002, #0002);
+}
+
+.design-waterfall-mark:active .design-waterfall-bar-failed {
+	filter: brightness(1.45);
+}
+
+.design-waterfall-bar span {
+	padding-inline: 6px;
+}
+
+.design-waterfall-bar-failed {
+	color: var(--design-canvas);
+}
+
+.design-waterfall-after {
+	top: 4px;
+	white-space: nowrap;
+}
+
+.design-waterfall-lanes {
+	height: var(--height);
+}
+.design-waterfall-axis span,
+.design-waterfall-after,
+.design-waterfall-mark,
+.design-waterfall-bar {
+	left: var(--left, auto);
+}
+.design-waterfall-mark {
+	top: var(--top);
+}
+.design-waterfall-after {
+	right: var(--right, auto);
+}
+.design-waterfall-mark,
+.design-waterfall-bar {
+	width: var(--width);
+}
+.design-waterfall-bar {
+	background: light-dark(var(--design-accent-scope), #427773);
+}
+.design-waterfall-bar-failed {
+	background: var(--design-error);
+}
+.design-disclosure {
+	color: var(--design-secondary);
+	display: flex;
+}

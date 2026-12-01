@@ -1,11 +1,12 @@
 .design-search {
 	display: flex;
 	align-items: center;
-	min-height: 36px;
+	min-height: 28px;
 	padding-inline-start: 12px;
 	margin-block-end: 8px;
-	border-radius: 12px;
-	background: var(--design-control);
+	border-radius: 0;
+	border: 1px solid var(--design-rule);
+	background: var(--design-surface);
 	color: var(--design-ink);
 }
 
@@ -64,7 +65,7 @@
 	min-height: inherit;
 	padding: 0;
 	border: 0;
-	border-radius: 12px;
+	border-radius: 0;
 	background: transparent;
 	color: var(--design-secondary);
 	cursor: pointer;

@@ -1,15 +1,36 @@
+import {UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
-import type {Html} from '@effect/ui/html'
+import {Html} from '@effect/ui/html'
 
-import {Array, Boolean, Match, Function, Number, Option, pipe} from 'effect'
+import {Array, String, Schema, Boolean, Match, Function, Number, Option, Filter, pipe} from 'effect'
 
 import {History, Sparkline, Stacked} from './chart.ts'
-import {Card, ControlButton, DetailSkeleton, Icon, Layout, ListDetail, Notice, styles, webStyle} from './design.ts'
+import {
+	Card,
+	ControlButton,
+	DetailSkeleton,
+	Icon,
+	Layout,
+	ListDetail,
+	Notice,
+	Segmented,
+	workbenchStyles,
+	webStyle
+} from './design.ts'
 import {Row} from './menu.ts'
+import {actionLabel} from './status.ts'
 
 import {chipImageSize, keyed, numberTileLine, withHue} from '#src/shared/components.ts'
 import type {Components, ImageOptions} from '#src/shared/components.ts'
-import type {ButtonOptions, PaneLeaf, StatusOptions} from '#src/shared/model.ts'
+import type {
+	Absent,
+	ButtonOptions,
+	PaneLeaf,
+	StatusOptions,
+	ToolbarAction,
+	ToolbarMenuItem,
+	ToolbarOptions
+} from '#src/shared/model.ts'
 import {colors} from '#src/shared/styles.ts'
 import type {Hue} from '#src/shared/styles.ts'
 
@@ -22,8 +43,184 @@ function Button<M>(h: Html.H<M>, options: ButtonOptions) {
 			onSome: form => control.attrs({form, type: 'submit'})
 		})
 			.attr('aria-label', options.description)
-			.children(options.label),
+			.children(actionLabel(options.label)),
 		options.key
+	)
+}
+
+export function ArticleReader<M>(
+	h: Html.H<M>,
+	title: string,
+	body: readonly PaneLeaf<View.Input<M>>[],
+	pictures: PaneLeaf<View.Input<M>> | Absent,
+	related: PaneLeaf<View.Input<M>> | Absent
+) {
+	return h.div
+		.class('design-article-reader')
+		.children(
+			h.article.children(h.h1.class('design-detail-title').children(title), body),
+			pictures,
+			related !== undefined && h.aside.attr('aria-label', 'Related notes').children(related)
+		)
+}
+
+export function ArticleActions<M>(h: Html.H<M>, actions: readonly ToolbarAction[], choose: ToolbarOptions['choose']) {
+	const [ordinary, destructive] = pipe(
+		actions,
+		Array.flatMap(action => action.menu ?? [{...action, destructive: false}]),
+		Array.partition(Filter.fromPredicate(item => item.destructive !== true))
+	)
+	return h.div
+		.class('design-toolbar design-article-actions')
+		.attrs({'aria-label': 'Note actions', role: 'group'})
+		.children(
+			Array.map([...ordinary, ...destructive], item =>
+				choose(
+					ControlButton(h, item.disabled, item.destructive)
+						.key(item.id)
+						.children(
+							pipe(
+								Match.value(item),
+								Match.when({destructive: true}, () =>
+									h
+										.el('svg')
+										.attrs({
+											'aria-hidden': 'true',
+											fill: 'none',
+											height: '14',
+											stroke: 'currentColor',
+											viewBox: '0 0 16 16',
+											width: '14'
+										})
+										.children(h.el('path').attr('d', 'M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10M7 6v6m2-6v6'))
+								),
+								Match.when({id: 'open-link'}, () => Icon(h, 'link', 14)),
+								Match.orElse(action => Icon(h, action.symbol ?? 'arrow.clockwise', 14))
+							),
+							item.label
+						),
+					'click',
+					() => item.id
+				)
+			)
+		)
+}
+
+export function ProcessTable<M>(
+	h: Html.H<M>,
+	rows: readonly {
+		id: string
+		depth?: number | Absent
+		title: string
+		line: string
+		memory: string
+		cpu: string
+		trend: PaneLeaf<View.Input<M>>
+	}[]
+) {
+	return h.table.class('design-process-table').children(
+		h.thead.children(
+			h.tr.children(
+				Array.map(['Process', 'Memory', 'CPU', 'Trend'], label => h.th.key(label).attr('scope', 'col').children(label))
+			)
+		),
+		h.tbody.children(
+			Array.map(rows, row =>
+				h.tr.key(row.id).children(
+					h.th
+						.attr('scope', 'row')
+						.style({paddingInlineStart: `${8 + (row.depth ?? 0) * 8}px`})
+						.children(row.title, h.small.children(row.line)),
+					h.td.children(row.memory),
+					h.td.children(row.cpu),
+					h.td.children(row.trend)
+				)
+			)
+		)
+	)
+}
+
+export function FactStrip<M>(
+	h: Html.H<M>,
+	facts: readonly {label: string; value: string}[],
+	reach: readonly ToolbarMenuItem[],
+	choose: ToolbarOptions['choose']
+) {
+	return h.dl.class('design-fact-strip').children(
+		Array.map(facts, fact => h.div.key(fact.label).children(h.dt.children(fact.label), h.dd.children(fact.value))),
+		Array.isReadonlyArrayNonEmpty(reach) &&
+			h.div.children(h.dt.children('Reach'), h.dd.children(Segmented(h, 'Reach', reach, choose)))
+	)
+}
+
+export function NamedActions<M>(h: Html.H<M>, items: readonly ToolbarMenuItem[], choose: ToolbarOptions['choose']) {
+	return h.div
+		.class('design-step-actions')
+		.children(
+			Array.map(items, item =>
+				choose(ControlButton(h, item.disabled).key(item.id).children(item.label), 'click', () => item.id)
+			)
+		)
+}
+
+export function Timeline<M>(
+	h: Html.H<M>,
+	label: string,
+	steps: readonly {
+		title: string
+		time?: string | Absent
+		was?: string | Absent
+		line: string
+		problem: boolean
+		actions?: readonly ToolbarMenuItem[]
+	}[],
+	choose: ToolbarOptions['choose'],
+	notices: readonly PaneLeaf<View.Input<M>>[]
+) {
+	return h.section
+		.class('design-timeline')
+		.children(
+			h.h2.children(label),
+			notices,
+			h.ol.children(
+				Array.map(steps, (step, index) =>
+					h.li
+						.key(`${index}`)
+						.children(
+							h.time.children(step.was !== undefined && h.del.children(step.was), step.time),
+							h.i.attr('aria-hidden', 'true').class('design-step-dot', step.problem && 'design-step-alert'),
+							h.div.children(h.b.children(step.title), h.small.children(step.line)),
+							NamedActions(h, step.actions ?? [], choose)
+						)
+				)
+			)
+		)
+}
+
+export function MachineTable<M>(
+	h: Html.H<M>,
+	charts: readonly PaneLeaf<View.Input<M>>[],
+	figures: readonly {label: string; value: string}[],
+	range: string
+) {
+	return h.div.class('design-machine').children(
+		h.div
+			.class('design-machine-charts')
+			.children(
+				Array.map(figures, (figure, index) =>
+					h.section
+						.key(figure.label)
+						.children(h.header.children(h.b.children(figure.label), h.strong.children(figure.value)), charts[index])
+				)
+			),
+		h.div
+			.class('design-workload-columns')
+			.attr('aria-hidden', 'true')
+			.children(
+				Array.map(['Workload', 'Port or site', 'Memory', 'CPU', `CPU · ${range}`], title =>
+					h.span.key(title).children(title)
+				)
+			)
 	)
 }
 
@@ -71,7 +268,20 @@ function Status<M>(h: Html.H<M>, options: StatusOptions, hue: Hue) {
 			})
 		)
 		.style({'--design-status-tone': tone})
-		.children(h.span.style({...webStyle(styles.dot), backgroundColor: tone}).attr('aria-hidden', 'true'), options.label)
+		.children(
+			(options.tone === 'warning' || options.tone === 'error') &&
+				h.span.style({...webStyle(workbenchStyles.dot), backgroundColor: tone}).attr('aria-hidden', 'true'),
+			options.label
+		)
+}
+
+export function readLayouts<M>(
+	stale: boolean
+): Pick<ReturnType<typeof webComponents<M>>, 'layout'> & Pick<ReturnType<typeof webComponents<M>>, 'listDetail'> {
+	return {
+		layout: (h, options) => Layout(h, {...options, title: options.title ?? document.title}, stale),
+		listDetail: (h, options) => ListDetail(h, {...options, stale})
+	}
 }
 
 // The drawing for one app: its hue tints the glyph chips and the chart.
@@ -92,11 +302,13 @@ export function webComponents<M>(appearance: {
 				})
 				const foreground = Boolean.match(options.symbol === undefined, {onFalse: () => glyph, onTrue: () => colors.ink})
 				return h.span
+					.class('design-chip')
 					.attr('aria-hidden', 'true')
 					.style({
-						...webStyle(styles.chip),
+						...webStyle(workbenchStyles.chip),
 						backgroundColor: background,
-						borderRadius: `${Number.round(size / 4, 0)}px`,
+						border: `1px solid ${colors.rule}`,
+						boxSizing: 'border-box',
 						color: foreground,
 						fontSize: `${Number.round(size * 0.4, 0)}px`,
 						fontWeight: '700',
@@ -134,7 +346,7 @@ export function webComponents<M>(appearance: {
 				} as const
 				const content = [
 					Image(h, {pixel: true, size: 96, source: options.mark}),
-					h.span.style(webStyle(styles.emptyLine)).children(options.line)
+					h.span.style(webStyle(workbenchStyles.emptyLine)).children(options.line)
 				]
 				if (options.press === undefined) return h.div.style(style).children(...content)
 				return options
@@ -187,23 +399,22 @@ export function webComponents<M>(appearance: {
 					.children(
 						options.lead,
 						h.div
-							.style(webStyle(styles.lead))
+							.style(webStyle(workbenchStyles.lead))
 							.children(
 								h.h1
-									.style({...webStyle(styles.headline), ...webStyle(styles.titleLine), margin: '0'})
+									.style({...webStyle(workbenchStyles.headline), ...webStyle(workbenchStyles.titleLine), margin: '0'})
 									.children(
 										options.dot !== undefined &&
-											h.span.style({...webStyle(styles.dot), backgroundColor: colors[options.dot]}),
+											h.span.style({...webStyle(workbenchStyles.dot), backgroundColor: colors[options.dot]}),
 										options.title
 									),
 								options.line !== undefined &&
-									h.p.style({...webStyle(styles.figure), margin: '0'}).children(options.line)
+									h.p.style({...webStyle(workbenchStyles.figure), margin: '0'}).children(options.line)
 							)
 					),
 			history: History,
 			image: Image,
-			layout: Layout,
-			listDetail: ListDetail,
+			...readLayouts<M>(false),
 			logs: (h, text) => h.pre.class('design-logs').attr('tabindex', '0').children(text),
 			message: (h, text, actions) =>
 				h.div
@@ -211,8 +422,12 @@ export function webComponents<M>(appearance: {
 					.children(h.p.attr('role', 'status').style({margin: '0'}).children(text), ...actions),
 			metric: (h, options) => {
 				const trend = options.trend !== undefined && Sparkline(h, options.trend)
-				const value = h.span.class('design-metric-value').children(options.value, options.unit)
-				const metric = h.span.style({...webStyle(styles.figure), fontVariantNumeric: 'tabular-nums'})
+				const figures = String.split(options.value, '\n')
+				const value = h.span.class('design-metric-value').children(
+					Array.map(figures, (figure, index) => h.span.key(`${index}`).children(figure)),
+					options.unit
+				)
+				const metric = h.span.style({...webStyle(workbenchStyles.figure), fontVariantNumeric: 'tabular-nums'})
 				if (options.wide !== undefined && options.leading === undefined && trend !== false) {
 					return metric
 						.class('design-metric design-fit-metric')
@@ -225,11 +440,11 @@ export function webComponents<M>(appearance: {
 				const line = numberTileLine(options)
 				return h.div
 					.class('design-number-tile')
-					.style(webStyle(styles.tile))
+					.style(webStyle(workbenchStyles.tile))
 					.children(
-						h.span.style(webStyle(styles.tileLabel)).children(options.label),
+						h.span.style(webStyle(workbenchStyles.tileLabel)).children(options.label),
 						h.strong
-							.style(webStyle(styles.tileValue))
+							.style(webStyle(workbenchStyles.tileValue))
 							.children(
 								options.value ?? '—',
 								options.value !== undefined &&
@@ -253,7 +468,7 @@ export function webComponents<M>(appearance: {
 			section: (h, title, content) =>
 				h.div.children(
 					Boolean.match(title === '', {
-						onFalse: () => h.h2.style({...webStyle(styles.groupHeading), margin: '0'}).children(title),
+						onFalse: () => h.h2.style({...webStyle(workbenchStyles.groupHeading), margin: '0'}).children(title),
 						onTrue: () => h.div.style({height: '10px'})
 					}),
 					Card(h, content)
@@ -265,13 +480,13 @@ export function webComponents<M>(appearance: {
 			text: (h, style, text) => h.span.style(webStyle(style)).children(text),
 			textField: (h, options) =>
 				h.label
-					.style(webStyle(styles.body))
+					.style(webStyle(workbenchStyles.body))
 					.children(
 						options.label,
 						options
 							.input(h.input, 'input')
 							.class('design-field')
-							.style(webStyle(styles.field))
+							.style(webStyle(workbenchStyles.field))
 							.attrs({
 								autocapitalize: 'none',
 								autocomplete: 'off',
@@ -302,3 +517,30 @@ export function webComponents<M>(appearance: {
 		colors.accent[appearance.hue]
 	)
 }
+
+const PictureMessage = UiSchema.TaggedEnum({Failed: {}, Retry: {}})
+
+// A note's picture, which offers a retry when it cannot load: the attempt keys the image, so a retry asks again.
+export const Picture = Html.component({
+	message: PictureMessage,
+	model: Schema.Struct({attempt: Schema.Int, failed: Schema.Boolean}),
+	name: 'ArticlePicture',
+	props: Schema.Struct({label: Schema.String, path: Schema.String})
+}).make({
+	init: () => ({attempt: 0, failed: false}),
+	update: {Failed: $ => $.evolve({failed: true}), Retry: $ => $.evolve({attempt: $.model.attempt + 1, failed: false})},
+	view: (h, model) => {
+		if (model.failed) {
+			return h.button
+				.attr('type', 'button')
+				.class('design-button design-picture-retry')
+				.on('click', PictureMessage.Retry())
+				.attr('aria-label', 'Retry picture')
+				.children('Retry')
+		}
+		return h.img
+			.key(`${model.attempt}`)
+			.attrs({alt: h.props.label, loading: 'lazy', src: h.props.path})
+			.on('error', PictureMessage.Failed())
+	}
+})
