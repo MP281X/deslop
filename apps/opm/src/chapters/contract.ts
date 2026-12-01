@@ -57,24 +57,66 @@ export class ReadingPosition extends Model.Class<ReadingPosition>('ReadingPositi
 export type Position = typeof Position.Type
 export const Position = Schema.Struct({done: Schema.Boolean, page: Schema.Natural})
 
+export type ChapterEntry = typeof ChapterEntry.Type
+export const ChapterEntry = Schema.Struct({
+	...ChapterIdentity.fields,
+	cover: Schema.OptionFromOptionalKey(Schema.String),
+	pageCount: Schema.Natural,
+	postedAt: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
+	title: Schema.String
+})
+
+export type ProgressVersion = typeof ProgressVersion.Type
+export const ProgressVersion = Schema.Struct({epoch: Schema.String, version: Schema.Natural})
+
 export type ReadingChapter = typeof ReadingChapter.Type
-// The iPhone's list joins the catalogue with its saved place, without making progress part of a catalogue row.
 export const ReadingChapter = Schema.Struct({
 	...ChapterIdentity.fields,
-	pages: Schema.Array(Schema.String),
-	postedAt: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-	reading: Schema.OptionFromOptionalKey(Position),
-	title: Schema.String
+	base: ProgressVersion,
+	pages: Schema.NonEmptyArray(Schema.NonEmptyString),
+	reading: Schema.OptionFromOptionalKey(Position)
 })
 
 export type ChapterList = readonly ReadingChapter[]
 
-type ChaptersEvent = typeof ChaptersEvent.Type
-const ChaptersEvent = Schema.Struct({reset: Schema.Boolean, upserted: Schema.Array(ReadingChapter)})
+export type CatalogueEvent = typeof CatalogueEvent.Type
+export const CatalogueEvent = Schema.Struct({
+	removed: Schema.Array(ChapterKey),
+	reset: Schema.Boolean,
+	upserted: Schema.Array(ChapterEntry)
+})
+
+export type ProgressPoint = typeof ProgressPoint.Type
+export const ProgressPoint = Schema.Struct({position: ReadingPosition.json, version: Schema.Natural})
+
+export type ProgressEvent = typeof ProgressEvent.Type
+export const ProgressEvent = Schema.Struct({
+	...ProgressVersion.fields,
+	reset: Schema.Boolean,
+	upserted: Schema.Array(ProgressPoint)
+})
+
+export type ReadingTurn = typeof ReadingTurn.Type
+export const ReadingTurn = Schema.Struct({base: ProgressVersion, position: ReadingPosition.json})
+
+export type ReadingWrite = typeof ReadingWrite.Type
+export const ReadingWrite = Schema.TaggedUnion({Saved: {base: ProgressVersion}, Stale: {base: ProgressVersion}})
+
+export type Manifest = typeof Manifest.Type
+export const Manifest = Schema.TaggedUnion({
+	Missing: {key: ChapterKey},
+	Selected: {
+		chapter: ReadingChapter,
+		key: ChapterKey,
+		revision: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis)
+	}
+})
 
 export const ChaptersRpcs = RpcGroup.make(
-	Rpc.make('chapters.events', {error: ChaptersError, stream: true, success: ChaptersEvent}),
-	Rpc.make('chapters.write', {error: ReadingError, payload: ReadingPosition.json})
+	Rpc.make('chapters.events', {error: ChaptersError, stream: true, success: CatalogueEvent}),
+	Rpc.make('chapters.manifest', {error: ChaptersError, payload: ChapterIdentity, stream: true, success: Manifest}),
+	Rpc.make('chapters.progress', {error: ChaptersError, stream: true, success: ProgressEvent}),
+	Rpc.make('chapters.write', {error: ReadingError, payload: ReadingTurn, success: ReadingWrite})
 )
 
 // One row of `chapters`: catalogue and provenance. Reading progress lives in its own table.
@@ -98,9 +140,6 @@ export type ChapterState = typeof ChapterState.Type
 export const ChapterState = Chapter.select.mapFields(
 	Struct.pick(['notified', 'number', 'postedAt', 'revisedAt', 'series', 'source'])
 )
-
-// The catalogue as the iPhone sees it, read apart from reading progress so a page turn does not decode every page list again.
-export const CatalogueRow = Chapter.select.mapFields(Struct.pick(['number', 'pages', 'postedAt', 'series', 'title']))
 
 // A cubari series answer: imgur pages are objects, every other source's pages are links.
 export type CubariSeries = typeof CubariSeries.Type

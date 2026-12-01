@@ -2,9 +2,9 @@ import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 import type {Mount, View} from '@effect/ui'
 import type {Html} from '@effect/ui/html'
 
-import {Boolean, Effect, Function, HashMap, HashSet, Option, Schema, Stream, pipe} from 'effect'
+import {Array, Boolean, Effect, Equal, Function, HashMap, HashSet, Option, Schema, Stream, pipe} from 'effect'
 
-import {AsyncResult} from 'effect/reactivity'
+import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 
 import {chooseToolbar, isWide} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
@@ -14,22 +14,29 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {OpmReads, OpmRoute, Save, libraryOf, registerChapters, targetOf} from './reads.ts'
+import {OpmReads, OpmRoute, RetryCatalogue, Save, libraryOf, registerChapters, targetOf} from './reads.ts'
 
 import {Series, keyOf} from '#chapters/contract.ts'
+import type {ChapterIdentity, ChapterKey} from '#chapters/contract.ts'
 import {
 	bookOf,
 	catalogued,
 	chapterOf,
-	chapterView,
 	chaptersFields,
 	chaptersMessages,
 	chaptersScreen,
+	coverOf,
+	denied,
+	forgetChapters,
+	imageOf,
 	initialReader,
-	opened
+	manifested,
+	moved,
+	nextTargetOf,
+	visibleSaves
 } from '#chapters/screen.ts'
 import type {Direction} from '#chapters/screen.ts'
-import {pageAspect, turnPage} from '#chapters/shared.ts'
+import {emptyLibrary, pageAspect} from '#chapters/shared.ts'
 
 const SCROLL = {scroll: false} as const
 // A press keeps its pointer, so the swipe ends on the reader wherever it goes.
@@ -42,6 +49,7 @@ type Model = typeof Model.Type
 const Model = Schema.Struct({
 	...chaptersFields,
 	account: AccountRead,
+	generation: Schema.Natural,
 	hasListBehind: Schema.Boolean,
 	height: Schema.Finite,
 	listHidden: Schema.Boolean,
@@ -51,7 +59,7 @@ const Model = Schema.Struct({
 
 const Message = UiSchema.TaggedEnum({
 	...chaptersMessages,
-	Account: {result: AccountRead},
+	Account: {generation: Schema.Natural, result: AccountRead},
 	Back: {},
 	Chosen: {id: Schema.String},
 	Layout: {height: Schema.Finite, width: Schema.Finite},
@@ -60,7 +68,7 @@ const Message = UiSchema.TaggedEnum({
 })
 
 type Message = typeof Message.Type
-type Step = Component.Step<Model, Message, never, Save>
+type Step = Component.Step<Model, Message, never, Save | RetryCatalogue>
 
 const HOME = OpmRoute.Library({params: {}, search: {}})
 
@@ -96,19 +104,28 @@ function pointerMessage(event: string, press: Press) {
 	return undefined
 }
 
-function movePage($: Step, direction: Direction) {
-	const target = targetOf($.model.route)
-	if (target === undefined || $.model.reader === undefined) return $
-	const reading = chapterView($.model, target)
-	if (reading === undefined) return $
-	const pages = reading.turns[reading.turn + direction]
-	if (pages === undefined) return $
-	const turned = Option.getOrUndefined(
-		turnPage($.model.reader, {following: reading.following, opened: target.number, pages})
+function recordPage($: Step, model: Model) {
+	const turn = visibleSaves(model)
+	const next = $.set(turn.model)
+	if (Array.isReadonlyArrayEmpty(turn.updates)) return next
+	return next.run(
+		Command.asNoop(Save.make({generation: model.generation, readerVisit: model.readerVisit, updates: turn.updates}))
 	)
-	if (turned === undefined) return $
-	return $.evolve({reader: {...$.model.reader, ...turned.next, bars: false, page: turned.index}}).run(
-		Command.asNoop(Save.make({updates: turned.saves}))
+}
+
+function movePage($: Step, direction: Direction) {
+	const next = moved($.model, direction)
+	if (next === $.model) return $
+	return recordPage($, next)
+}
+
+function watchManifest(chapter: ChapterIdentity) {
+	const key = keyOf(chapter)
+	return Subscription.make(`manifest:${key}`, key, () =>
+		observeRead(
+			OpmReads.useSync(reads => reads.manifestAtom(chapter)),
+			result => Message.Manifest({key, result})
+		)
 	)
 }
 
@@ -129,7 +146,14 @@ function choose($: Step, id: string) {
 		return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter: undefined, series: id}, SCROLL)))
 	}
 	if (id === 'back') return $.run(goBack($.model, HOME, {chapter: undefined}))
-	if (id === 'sidebar') return $.evolve({listHidden: !$.model.listHidden}).viewTransition(['design-layout'])
+	if (id === 'sidebar') {
+		return recordPage($, {
+			...$.model,
+			coverWindow: undefined,
+			covers: HashMap.empty(),
+			listHidden: !$.model.listHidden
+		}).viewTransition(['design-layout'])
+	}
 	if (id === 'next-page') return movePage($, 1)
 	if (id === 'previous-page') return movePage($, -1)
 	return $.model
@@ -145,25 +169,36 @@ const Screen = Component.define({
 	init: $ => ({
 		account: AsyncResult.initial(),
 		catalogue: AsyncResult.initial(),
-		covers: HashSet.empty(),
+		coverWindow: undefined,
+		covers: HashMap.empty(),
 		failed: HashSet.empty(),
+		generation: 0,
 		hasListBehind: false,
 		height: 0,
+		library: emptyLibrary,
 		listHidden: false,
+		loaded: HashSet.empty(),
+		manifest: AsyncResult.initial(),
+		nextManifest: AsyncResult.initial(),
+		places: HashMap.empty(),
+		progress: AsyncResult.initial(),
 		reader: Boolean.match(targetOf($.props.route) === undefined, {
 			onFalse: Function.constant(initialReader),
 			onTrue: Function.constUndefined
 		}),
+		readerVisit: 0,
 		route: $.props.route,
 		shapes: HashMap.empty(),
-		unsaved: HashMap.empty(),
+		widePages: HashSet.empty(),
 		width: 0
 	}),
 	parts: (p, model) => {
 		const viewer = AsyncResult.value(model.account)
 		const target = targetOf(model.route)
-		const reads = [model.account, model.catalogue]
-		const failed = Option.contains(readState(reads), 'failed')
+		const reads = [model.account, model.catalogue, model.manifest, model.nextManifest, model.progress]
+		const failed =
+			Option.contains(readState([model.account]), 'failed') ||
+			(target === undefined && Option.contains(readState([model.catalogue]), 'failed'))
 		return {
 			...chaptersScreen(model, p.props.now, Option.isSome(viewer)),
 			choose: p.part(chooseToolbar<Message>(Message.Chosen)),
@@ -200,6 +235,7 @@ const Screen = Component.define({
 					)
 				)
 			),
+			retryCatalogue: p.part((el, event: string) => el.on(event, Message.RetryCatalogue())),
 			retryPage: p.part((el, event: string, src: string) => el.on(event, Message.RetryPage({src}))),
 			// A chapters read that failed is what the page shows, before a route it does not answer.
 			routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
@@ -209,13 +245,13 @@ const Screen = Component.define({
 				open: target !== undefined,
 				select: id => Message.Select({id})
 			}),
-			settle: p.part((el, event: string, src: string) => el.on(event, Message.CoverSettled({src}))),
-			shape: p.part((el, event: string, src: string) =>
+			settle: p.part((el, event: string, id: ChapterKey, src: string) => el.on(event, Message.CoverSettled({id, src}))),
+			shape: p.part((el, event: string, index: number, src: string) =>
 				el.on(event, payload => {
-					if (event === 'error') return Message.Image({aspect: 0, src})
+					if (event === 'error') return Message.Image({aspect: 0, index, src})
 					return pipe(
 						Schema.decodeUnknownOption(Dimensions)(payload),
-						Option.map(size => Message.Image({aspect: pageAspect(size.source.width, size.source.height), src})),
+						Option.map(size => Message.Image({aspect: pageAspect(size.source.width, size.source.height), index, src})),
 						Option.getOrUndefined
 					)
 				})
@@ -226,16 +262,23 @@ const Screen = Component.define({
 	},
 	subscriptions: state => {
 		const target = targetOf(state.model.route)
+		const next = nextTargetOf(state.model)
 		const signedIn = Option.getOrUndefined(AsyncResult.value(state.model.account))
 		return [
 			Router.subscription(OpmRoute, state.model.route, route => Message.Route({route})),
 			Subscription.make(
 				'account',
-				observeRead(
-					OpmReads.useSync(reads => reads.account),
-					result => Message.Account({result})
+				Stream.unwrap(
+					Effect.gen(function* () {
+						const reads = yield* OpmReads
+						const registry = yield* AtomRegistry.AtomRegistry
+						return observeRead(reads.account, result =>
+							Message.Account({generation: registry.get(reads.credentials), result})
+						)
+					})
 				)
 			),
+			target !== undefined && watchManifest(target),
 			Subscription.make(
 				'catalogue',
 				observeRead(
@@ -244,9 +287,17 @@ const Screen = Component.define({
 				)
 			),
 			Subscription.make(
-				'unsaved',
-				Stream.unwrap(OpmReads.useSync(reads => observe(reads.unsavedAtom, unsaved => Message.Unsaved({unsaved}))))
+				'progress',
+				Stream.unwrap(
+					Effect.map(OpmReads, reads =>
+						Stream.merge(
+							Stream.drain(observeRead(reads.progressAtom, Function.identity)),
+							observe(reads.progressViewAtom, Message.Progress)
+						)
+					)
+				)
 			),
+			next !== undefined && watchManifest(next),
 			signedIn !== undefined && Subscription.make('push-registration', signedIn.id, () => registerChapters),
 			target !== undefined &&
 				state.model.reader !== undefined &&
@@ -258,11 +309,30 @@ const Screen = Component.define({
 		]
 	},
 	update: {
-		Account: ($, next) => $.evolve({account: next.result}),
+		Account: ($, next) => {
+			const model = {...$.model, account: next.result, generation: next.generation}
+			if (denied(next.result)) return $.set(forgetChapters(model))
+			return $.set(model)
+		},
 		Back: $ => $.run(goBack($.model, HOME, {chapter: undefined})),
 		Catalogue: ($, next) => $.set(catalogued($.model, next.catalogue)),
 		Chosen: ($, next) => choose($, next.id),
-		CoverSettled: ($, next) => $.evolve({covers: HashSet.add($.model.covers, next.src)}),
+		CoverSettled: ($, next) => {
+			if (
+				!Array.contains($.model.coverWindow?.visible ?? [], next.id) ||
+				!Option.contains(coverOf($.model, next.id), next.src)
+			) {
+				return $.model
+			}
+			return $.evolve({covers: HashMap.set($.model.covers, next.id, next.src)})
+		},
+		CoversVisible: ($, next) => {
+			if ($.model.coverWindow?.id === next.id && Equal.equals($.model.coverWindow.visible, next.visible)) return $.model
+			return $.evolve({
+				coverWindow: {id: next.id, visible: next.visible},
+				covers: HashMap.filter($.model.covers, (_src, id) => Array.contains(next.visible, id))
+			})
+		},
 		Expired: ($, next) => {
 			const target = targetOf($.model.route)
 			if ($.model.reader === undefined || target === undefined || keyOf(next.chapter) !== keyOf(target)) {
@@ -272,20 +342,25 @@ const Screen = Component.define({
 		},
 		Gesture: ($, next) => gesture($, next.dx, next.dy),
 		Image: ($, message) => {
-			if (message.aspect <= 0) return $.evolve({failed: HashSet.add($.model.failed, message.src)})
-			return $.evolve({
-				failed: HashSet.remove($.model.failed, message.src),
-				shapes: HashMap.set($.model.shapes, message.src, message.aspect)
-			})
+			const model = imageOf($.model, message)
+			if (model === $.model) return $.model
+			return recordPage($, model)
 		},
 		Layout: ($, message) => {
 			if (message.width === $.model.width && message.height === $.model.height) return $.model
-			const next = $.evolve({height: message.height, width: message.width})
-			if (isWide($.model) !== isWide(next.model) || bookOf($.model) !== bookOf(next.model)) {
+			const wide = isWide($.model) !== isWide(message)
+			const next = recordPage($, {
+				...$.model,
+				...(wide && {coverWindow: undefined, covers: HashMap.empty()}),
+				height: message.height,
+				width: message.width
+			})
+			if (wide || bookOf($.model) !== bookOf(next.model)) {
 				return next.viewTransition(['design-layout'])
 			}
 			return next
 		},
+		Manifest: ($, next) => $.set(manifested($.model, next.key, next.result)),
 		PointerCancel: ($, cancel) => {
 			if ($.model.reader?.press?.pointerId !== cancel.pointerId) return $.model
 			return $.evolve({reader: {...$.model.reader, press: undefined}})
@@ -300,25 +375,37 @@ const Screen = Component.define({
 			const dy = release.y - $.model.reader.press.y
 			return gesture($.evolve({reader: {...$.model.reader, press: undefined}}), dx, dy)
 		},
+		Progress: ($, next) => {
+			const model = {...$.model, places: next.places, progress: next.progress}
+			if (denied(next.progress)) return $.set(forgetChapters(model))
+			return $.set(model)
+		},
+		RetryCatalogue: $ => $.run(Command.asNoop(RetryCatalogue.make({}))),
 		RetryPage: ($, next) => $.evolve({failed: HashSet.remove($.model.failed, next.src)}),
 		Route: ($, next) => {
 			const previous = targetOf($.model.route)
 			const target = targetOf(next.route)
 			if (previous?.number === target?.number && previous?.series === target?.series) {
+				if (libraryOf($.model.route).search.series !== libraryOf(next.route).search.series) {
+					return $.evolve({coverWindow: undefined, covers: HashMap.empty(), route: next.route})
+				}
 				return $.evolve({route: next.route})
 			}
-			const result = $.set(
-				opened({
-					...$.model,
-					hasListBehind: target !== undefined && (previous === undefined || $.model.hasListBehind),
-					listHidden: target !== undefined && $.model.listHidden,
-					reader: Boolean.match(target === undefined, {
-						onFalse: Function.constant(initialReader),
-						onTrue: Function.constUndefined
-					}),
-					route: next.route
-				})
-			)
+			const result = $.evolve({
+				coverWindow: undefined,
+				covers: HashMap.empty(),
+				hasListBehind: target !== undefined && (previous === undefined || $.model.hasListBehind),
+				listHidden: target !== undefined && $.model.listHidden,
+				loaded: HashSet.empty(),
+				manifest: AsyncResult.initial(),
+				nextManifest: AsyncResult.initial(),
+				reader: Boolean.match(target === undefined, {
+					onFalse: Function.constant(initialReader),
+					onTrue: Function.constUndefined
+				}),
+				readerVisit: $.model.readerVisit + 1,
+				route: next.route
+			})
 			if (previous !== undefined && target !== undefined) return result.viewTransition(['design-layout'])
 			return slide(result, isChapter, $.model.route, next.route)
 		},
@@ -328,8 +415,7 @@ const Screen = Component.define({
 				onNone: () => $.model,
 				onSome: chapter => $.run(openItem($.model.route, isChapter, {chapter: chapter.number, series: chapter.series}))
 			})
-		},
-		Unsaved: ($, next) => $.set(opened({...$.model, unsaved: next.unsaved}))
+		}
 	}
 })
 
@@ -363,6 +449,14 @@ export function resized(size: {readonly height: number; readonly width: number})
 }
 
 // A page's picture reports its shape once it loads, or none when it failed.
-export function imaged(src: string, aspect: number) {
-	return Message.Image({aspect, src})
+export function imaged(index: number, src: string, aspect: number) {
+	return Message.Image({aspect, index, src})
+}
+
+export function visibleCovers(id: string, visible: readonly ChapterKey[]) {
+	return Message.CoversVisible({id, visible})
+}
+
+export function coverSettled(id: ChapterKey, src: string) {
+	return Message.CoverSettled({id, src})
 }

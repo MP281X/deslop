@@ -1,39 +1,75 @@
-import {Array, Boolean, Function} from 'effect'
+import {Array, Boolean, Equal, Function} from 'effect'
 
 import type {Components} from '@deslop/components/components'
-import type {Absent, ListOptions, PaneLeaf, ToolbarOptions} from '@deslop/components/model'
+import type {Absent, ListOptions, PaneLeaf, Stale, ToolbarOptions} from '@deslop/components/model'
 import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 import {styles} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
-import type {ChapterRow} from '#chapters/screen.ts'
+import type {ChapterRow} from '#chapters/shared.ts'
 import {chapterGrid, chapterRows, toolbarOf} from '#chapters/view.ts'
 
 // The pieces the hosts draw differently: the covers and their grid, the reader's pages, the notices and how the library, the reader and the list beside it sit in the page.
-export type OpmUi<H, C, S> = Components<H, C, S> & {
-	// A list that keeps its scroll position while a chapter is read.
-	chapters: (host: H, screen: OpmScreen, options: {active: boolean; id: string}, content: PaneLeaf<C>) => PaneLeaf<C>
+export type ChapterDrawing<H, C, S> = Components<H, C, S> & {
 	cover: (host: H, screen: OpmScreen, row: ChapterRow) => PaneLeaf<C>
 	grid: (host: H, screen: OpmScreen, tiles: readonly PaneLeaf<C>[]) => PaneLeaf<C>
-	// OPM's pixel-art mark, for the web's list header and the empty view.
-	mark: string
-	reader: (host: H, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) => PaneLeaf<C>
-	stage: (
-		host: H,
-		screen: OpmScreen,
-		parts: {
-			// The chapters' page, drawn where it fits: alone, or under the reader pushed over it.
-			library: ListOptions<C>
-			// The chapters beside the reader, while the page is wide and the list shown.
-			list: PaneLeaf<C> | Absent
-			notice: PaneLeaf<C> | Absent
-			reader: PaneLeaf<C> | Absent
-			toolbar: ToolbarOptions
-		}
-	) => S
 	tile: (host: H, screen: OpmScreen, row: ChapterRow) => PaneLeaf<C>
+}
+
+export type OpmUi<H, C, S> = ChapterDrawing<H, C, S> &
+	Components<H, C, S> & {
+		// A list that keeps its scroll position while a chapter is read.
+		chapters: (host: H, pane: ChapterPane) => PaneLeaf<C>
+		// OPM's pixel-art mark, for the web's list header and the empty view.
+		mark: string
+		reader: (host: H, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) => PaneLeaf<C>
+		stage: (
+			host: H,
+			screen: OpmScreen,
+			parts: {
+				// The chapters' page, drawn where it fits: alone, or under the reader pushed over it.
+				library: ListOptions<C>
+				// The chapters beside the reader, while the page is wide and the list shown.
+				list: PaneLeaf<C> | Absent
+				notice: PaneLeaf<C> | Absent
+				readingNotice: {catalogue?: Stale; save?: string}
+				reader: PaneLeaf<C> | Absent
+				toolbar: ToolbarOptions
+			}
+		) => S
+	}
+
+export type ChapterPane = {
+	readonly active: boolean
+	readonly grid: boolean
+	readonly id: string
+	readonly screen: OpmScreen
+}
+const cachedPanes = new WeakMap<OpmScreen['chapters']['rows'], ChapterPane>()
+
+function chapterPane(screen: OpmScreen, options: Omit<ChapterPane, 'screen'>) {
+	const previous = cachedPanes.get(screen.chapters.rows)
+	if (
+		previous !== undefined &&
+		previous.id === options.id &&
+		previous.active === options.active &&
+		previous.grid === options.grid &&
+		(!options.grid || previous.screen.width === screen.width) &&
+		previous.screen.accountGeneration === screen.accountGeneration &&
+		Equal.equals(previous.screen.loadCovers, screen.loadCovers)
+	) {
+		return previous
+	}
+	const pane = {...options, screen}
+	cachedPanes.set(screen.chapters.rows, pane)
+	return pane
+}
+
+export function chapterContents<H, C, S>(host: H, ui: ChapterDrawing<H, C, S>, pane: ChapterPane) {
+	if (pane.grid) return chapterGrid(host, pane.screen, ui)
+	return chapterRows(host, pane.screen, ui)
 }
 
 // The problem that takes the page's place: a sign-in or refusal the shell found, a route that is not one, or chapters that did not load.
@@ -58,11 +94,10 @@ function libraryOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 			onFalse: () => (_active: unknown, wide: boolean) =>
 				ui.chapters(
 					host,
-					screen,
-					{active: !screen.waiting, id: `${screen.series}:library`},
-					Boolean.match(wide, {
-						onFalse: () => chapterRows(host, screen, ui),
-						onTrue: () => chapterGrid(host, screen, ui)
+					chapterPane(screen, {
+						active: !screen.waiting && screen.reader === undefined,
+						grid: wide,
+						id: `${screen.series}:library`
 					})
 				),
 			onTrue: Function.constUndefined
@@ -73,7 +108,7 @@ function libraryOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 		selection: screen.selection,
 		stale: Boolean.match(screen.stale, {
 			onFalse: Function.constUndefined,
-			onTrue: () => ({retry: screen.retry, text: 'Couldn’t refresh chapters'})
+			onTrue: () => ({retry: screen.retryCatalogue, text: 'Couldn’t refresh chapters'})
 		}),
 		toolbar: {
 			actions: Array.filter(toolbarOf(screen), action => action.id === 'series' || action.id === 'sign-out'),
@@ -86,7 +121,7 @@ function besideOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 	if (screen.reader === undefined || !screen.wide || screen.listHidden) return undefined
 	if (screen.waiting) return ui.skeleton(host)
 	if (screen.chapters.empty) return ui.empty(host, {line: 'No chapters', mark: ui.mark})
-	return ui.chapters(host, screen, {active: true, id: `${screen.series}:beside`}, chapterRows(host, screen, ui))
+	return ui.chapters(host, chapterPane(screen, {active: true, grid: false, id: `${screen.series}:beside`}))
 }
 
 export function Workspace<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
@@ -97,6 +132,10 @@ export function Workspace<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S
 		list: besideOf(host, screen, ui),
 		notice: accountNotice(host, ui, screen.accountSignOut.problem),
 		reader: readerOf(host, screen, ui),
+		readingNotice: {
+			...(screen.stale && {catalogue: {retry: screen.retryCatalogue, text: 'Couldn’t refresh chapters'}}),
+			...(screen.saveProblem !== undefined && {save: screen.saveProblem})
+		},
 		toolbar: {actions: toolbarOf(screen), choose: screen.choose}
 	})
 }
