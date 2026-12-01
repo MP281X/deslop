@@ -23,26 +23,29 @@ import {
 	pipe
 } from 'effect'
 
+import {AtomRegistry} from 'effect/reactivity'
 import type {NativeModule} from 'expo'
 import {requireNativeModule} from 'expo'
+import AppState from 'react-native/Libraries/AppState/AppState'
 
 import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
 import {ListDetail, NativeImage, Toolbar, black, fold, native, nativeControls, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {hues} from '@deslop/components/styles'
+import {observeVisibleActivityTargets} from '@deslop/runtime/client/push'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {OpmApp, visibleCovers} from '#app'
 import type {OpmScreen} from '#app'
-import {ChapterTokens, OpmRoute, layerOpm, targetOf} from '#reads'
+import {ChapterTokens, OpmReads, OpmRoute, layerOpm, targetOf} from '#reads'
 import {Workspace, chapterContents} from '#view'
 import type {ChapterDrawing, ChapterPane, OpmUi} from '#view'
 
-import {ChapterKey, ChapterNumberFromString, Series} from '#chapters/contract.ts'
+import {ChapterIdentity, ChapterKey, ChapterNumberFromString, Series} from '#chapters/contract.ts'
 import type {ChapterRow} from '#chapters/shared.ts'
 import {gridOf} from '#chapters/view.ts'
-import {ChapterPushError} from '#push/contract.ts'
-import {variant} from '#push/shared.ts'
+import {ChapterBundle, ChapterPushError} from '#push/contract.ts'
+import {schemeOf} from '#push/shared.ts'
 
 const COVER = 'opm-cover:'
 const PANE = {flex: 1, minHeight: 0, minWidth: 0} as const
@@ -55,28 +58,22 @@ const Stack = native('opmStack', 'RNSScreenStack')
 const Page = native('opmPage', 'RNSScreen')
 const SafeArea = native('opmSafeArea', 'RNCSafeAreaView')
 
-declare class ChapterActivities extends NativeModule<{chapterStartToken: (event: {readonly value: string}) => void}> {
+declare class ChapterActivities extends NativeModule<{
+	chapterStartToken: (event: {readonly value: unknown} | null) => void
+}> {
+	readonly bundle: string
 	opened(url: string): PromiseLike<void>
 }
 
 const activity = requireNativeModule<ChapterActivities>('ChapterActivities')
+const bundle = Schema.decodeUnknownSync(ChapterBundle)(activity.bundle)
+const scheme = schemeOf(bundle)
 
-// A chapter's Live Activity is dismissed once the chapter it announced is opened.
-function dismissActivity(url: string) {
-	return Effect.ignore(
-		Effect.tryPromise({
-			catch: cause => ChapterPushError.make({cause, message: 'The chapter Live Activity could not be dismissed.'}),
-			try: () => activity.opened(url)
-		}),
-		{log: 'Warn'}
-	)
-}
-
-const tokens = Stream.callback<string>(queue =>
+const tokens = Stream.callback<{readonly bundle: ChapterBundle; readonly value: unknown}>(queue =>
 	Effect.acquireRelease(
 		Effect.sync(() =>
 			activity.addListener('chapterStartToken', token => {
-				Queue.offerUnsafe(queue, token.value)
+				Queue.offerUnsafe(queue, {bundle, value: token?.value})
 			})
 		),
 		listener => Effect.sync(() => listener.remove())
@@ -84,21 +81,60 @@ const tokens = Stream.callback<string>(queue =>
 )
 
 type ChapterActivityLink = typeof ChapterActivityLink.Type
-const ChapterActivityLink = Schema.TemplateLiteralParser([
-	variant.scheme,
-	'://chapter/',
-	Series,
-	'/',
-	ChapterNumberFromString
-])
+const ChapterActivityLink = Schema.TemplateLiteralParser([scheme, '://chapter/', Series, '/', ChapterNumberFromString])
 
-// A Live Activity's link opens its chapter, and dismisses the activity.
 function chapterLink(url: string) {
 	return Option.map(Schema.decodeUnknownOption(ChapterActivityLink)(url), parts => ({
-		followed: dismissActivity(url),
+		followed: Effect.void,
 		path: OpmRoute.print(OpmRoute.Library({params: {}, search: {chapter: parts[4], series: parts[2]}}))
 	}))
 }
+
+const foreground = Stream.callback<boolean>(queue =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			const listener = AppState.addEventListener('change', state => {
+				Queue.offerUnsafe(queue, state === 'active')
+			})
+			Queue.offerUnsafe(queue, AppState.currentState === 'active')
+			return listener
+		}),
+		listener => Effect.sync(() => listener.remove())
+	)
+)
+
+// Only the mounted reader can dismiss an activity, after its visible image loaded.
+const ReaderReady = Mount.makeStream(
+	'Opm/ReaderReady',
+	{args: {chapter: Schema.UndefinedOr(ChapterIdentity), generation: Schema.Natural}},
+	(_node, _initial, changes) =>
+		pipe(
+			observeVisibleActivityTargets(
+				Stream.map(changes, read => {
+					if (read.chapter === undefined) return Option.none()
+					return Option.some({chapter: read.chapter, generation: read.generation})
+				}),
+				foreground
+			),
+			Stream.mapEffect(
+				Effect.fnUntraced(function* (read: {chapter: ChapterIdentity; generation: number}) {
+					const reads = yield* OpmReads
+					const registry = yield* AtomRegistry.AtomRegistry
+					if (AppState.currentState !== 'active' || !reads.isSignedIn(registry, read.generation)) return
+					const url = `${scheme}://chapter/${read.chapter.series}/${read.chapter.number}`
+					yield* Effect.ignore(
+						Effect.tryPromise({
+							catch: cause =>
+								ChapterPushError.make({cause, message: 'The chapter Live Activity could not be dismissed.'}),
+							try: () => activity.opened(url)
+						}),
+						{log: 'Warn'}
+					)
+				})
+			),
+			Stream.drain
+		)
+)
 
 function image(src: string) {
 	return NativeImage<never>()
@@ -213,7 +249,13 @@ function PageImage(h: Native.H<never>, screen: OpmScreen, page: OpmScreen['pages
 	}
 	return (
 		screen
-			.shape(screen.shape(image(page.src), 'error', page.index, page.src), 'load', page.index, page.src)
+			.shape(
+				screen.shape(image(page.src), 'error', page.index, page.src, screen.renderer),
+				'load',
+				page.index,
+				page.src,
+				screen.renderer
+			)
 			.prop('accessible', page.visible)
 			.prop('accessibilityLabel', `Page ${page.index + 1}`)
 			.prop('resizeMode', 'contain')
@@ -393,27 +435,31 @@ function Chapters(h: Native.H<never>, library: ChapterPane) {
 		.children(chapterContents(h, chapterDrawing, library))
 }
 
-const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
+type ReaderNeeds = AtomRegistry.AtomRegistry | OpmReads
+const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never, ReaderNeeds>> = {
 	...chapterDrawing,
 	chapters: Chapters,
 	mark: MARK,
 	reader: Reader,
 	stage: (h, screen, parts) => {
 		const hasNotice = parts.readingNotice.catalogue !== undefined || parts.readingNotice.save !== undefined
-		const reader = h.view.style(PANE).children(
-			hasNotice &&
-				SafeArea<never>()
-					.prop('edges', {bottom: 'off', left: 'additive', right: 'additive', top: 'additive'})
-					.style({
-						paddingTop: Boolean.match(screen.bars, {onFalse: Function.constant(0), onTrue: Function.constant(40)})
-					})
-					.children(
-						parts.readingNotice.catalogue !== undefined &&
-							controls.Notice(h, parts.readingNotice.catalogue.text, parts.readingNotice.catalogue.retry),
-						parts.readingNotice.save !== undefined && controls.Notice(h, parts.readingNotice.save)
-					),
-			parts.reader
-		)
+		const reader = h.view
+			.onMount(ReaderReady({chapter: screen.readyChapter, generation: screen.readerGeneration}))
+			.style(PANE)
+			.children(
+				hasNotice &&
+					SafeArea<never>()
+						.prop('edges', {bottom: 'off', left: 'additive', right: 'additive', top: 'additive'})
+						.style({
+							paddingTop: Boolean.match(screen.bars, {onFalse: Function.constant(0), onTrue: Function.constant(40)})
+						})
+						.children(
+							parts.readingNotice.catalogue !== undefined &&
+								controls.Notice(h, parts.readingNotice.catalogue.text, parts.readingNotice.catalogue.retry),
+							parts.readingNotice.save !== undefined && controls.Notice(h, parts.readingNotice.save)
+						),
+				parts.reader
+			)
 		const beside = screen.reader !== undefined && screen.wide
 		const pushed = screen.reader !== undefined && !screen.wide
 		function content() {
@@ -465,7 +511,7 @@ const layerTokens = Layer.succeed(ChapterTokens, tokens)
 
 const layerShell = layerIPhoneShell({
 	link: chapterLink,
-	linkScheme: variant.scheme,
+	linkScheme: scheme,
 	name: 'opm',
 	replace: route => targetOf(route) !== undefined,
 	route: OpmRoute

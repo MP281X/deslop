@@ -6,6 +6,7 @@ import {
 	Context,
 	Effect,
 	Equal,
+	Filter,
 	Function,
 	HashMap,
 	MutableRef,
@@ -16,18 +17,18 @@ import {
 	Schema,
 	Semaphore,
 	Stream,
-	String,
 	pipe
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
 import {foldDeltas} from '@deslop/runtime/client/delta-stream'
-import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
+import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
-import {registerPushToken} from '@deslop/runtime/client/push'
+import {observePushTokens} from '@deslop/runtime/client/push'
 import {Shell} from '@deslop/runtime/client/shell'
-import {ApnsToken} from '@deslop/runtime/shared/apns'
+import type {ApnsToken} from '@deslop/runtime/shared/apns'
+import {AuthError, isDenied} from '@deslop/runtime/shared/auth'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
@@ -46,7 +47,6 @@ import type {ChapterEntry, ChapterKey, ProgressVersion} from '#chapters/contract
 import {amendPlace, pendingPlaces, progressWith} from '#chapters/shared.ts'
 import type {Places, Progress} from '#chapters/shared.ts'
 import type {ChapterBundle} from '#push/contract.ts'
-import {variant} from '#push/shared.ts'
 
 export type OpmRoute = typeof OpmRoute.Type
 export const OpmRoute = Route.union({
@@ -238,15 +238,29 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		)
 	)
 
-	function registerToken(value: string, bundle: ChapterBundle) {
+	const signedInAtom = Atom.readable(get =>
+		Option.liftPredicate(get(shell.credentials), () => !get(shell.blocked) && AsyncResult.isSuccess(get(shell.account)))
+	)
+
+	function isSignedIn(registry: AtomRegistry.AtomRegistry, generation: number) {
+		return Option.contains(registry.get(signedInAtom), generation)
+	}
+
+	function registerToken(token: ApnsToken, bundle: ChapterBundle, generation: number) {
 		return Effect.gen(function* () {
-			const token = yield* Schema.decodeEffect(ApnsToken)(String.toLowerCase(value))
-			const context = yield* AtomRegistry.getResult(yield* AtomRegistry.AtomRegistry, Client.runtime)
-			yield* registerPushToken(
-				pipe(
-					Client,
-					Effect.flatMap(call => call('push.register', {bundle, kind: 'start', token: Redacted.make(token)})),
-					Effect.provideContext(context)
+			const registry = yield* AtomRegistry.AtomRegistry
+			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
+			if (!isSignedIn(registry, generation)) {
+				return yield* AuthError.make({error: 'access_denied', message: 'The account changed'})
+			}
+			yield* pipe(
+				Client,
+				Effect.flatMap(call => call('push.register', {bundle, kind: 'start', token: Redacted.make(token)})),
+				Effect.provideContext(context),
+				Effect.tapError(error =>
+					Effect.sync(() => {
+						if (isDenied(error) && isSignedIn(registry, generation)) shell.recheck()
+					})
 				)
 			)
 		})
@@ -256,10 +270,12 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		account: shell.account,
 		chaptersAtom,
 		credentials: shell.credentials,
+		isSignedIn,
 		manifestAtom: (chapter: ChapterIdentity) => manifestAtoms(ChapterIdentity.make(chapter)),
 		progressAtom,
 		progressViewAtom,
 		registerToken,
+		signedInAtom,
 		writesAtom
 	}
 }
@@ -269,20 +285,50 @@ export class OpmReads extends Context.Service<OpmReads, ReturnType<typeof makeRe
 }
 
 // The push-to-start tokens an iPhone reports once Live Activities allow them; the web has none.
-export class ChapterTokens extends Context.Service<ChapterTokens, Stream.Stream<string>>()(
-	'@deslop/opm/reads/ChapterTokens'
-) {}
+export class ChapterTokens extends Context.Service<
+	ChapterTokens,
+	Stream.Stream<{readonly bundle: ChapterBundle; readonly value: unknown}>
+>()('@deslop/opm/reads/ChapterTokens') {}
 
 // Tells the server each token this iPhone reports, for as long as someone is signed in.
 export const registerChapters = Stream.unwrap(
 	Effect.gen(function* () {
 		const reads = yield* OpmReads
+		const tokens = yield* ChapterTokens
+		const accountRecovered = pipe(
+			Atom.toStream(reads.account),
+			Stream.filterMap(Filter.fromPredicateOption(AsyncResult.value)),
+			// Foreground rechecks Auth. An outage keeps the same account, not a new approval.
+			Stream.changesWith((previous, current) => previous === current),
+			Stream.drop(1)
+		)
+		const socketRecovered = pipe(
+			Atom.toStream(reads.chaptersAtom),
+			Stream.filterMap(
+				Filter.fromPredicateOption(result => {
+					if (AsyncResult.isSuccess(result)) return Option.some(true)
+					if (AsyncResult.isFailure(result) && Option.exists(Cause.findErrorOption(result.cause), isDropped)) {
+						return Option.some(false)
+					}
+					return Option.none()
+				})
+			),
+			Stream.changes,
+			Stream.drop(1),
+			Stream.filter(Function.identity)
+		)
+		const recovered = pipe(accountRecovered, Stream.merge(socketRecovered), Stream.as(undefined))
 		return pipe(
-			Stream.changes(yield* ChapterTokens),
-			Stream.switchMap(value => Stream.fromEffectDrain(reads.registerToken(value, variant.bundle))),
-			Stream.catch(cause =>
-				Stream.fromEffectDrain(Effect.logWarning('Live Activities could not be set up on this iPhone', cause))
-			)
+			Atom.toStream(reads.signedInAtom),
+			Stream.changes,
+			Stream.switchMap(
+				Option.match({
+					onNone: () => Stream.empty,
+					onSome: generation =>
+						observePushTokens(tokens, recovered, (token, event) => reads.registerToken(token, event.bundle, generation))
+				})
+			),
+			Stream.drain
 		)
 	})
 )

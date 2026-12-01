@@ -6,6 +6,7 @@ final class ChapterActivities: Module {
     private var observing: Task<Void, Never>?
 
     func definition() -> ModuleDefinition {
+        Constant("bundle") { Bundle.main.bundleIdentifier }
         Events("chapterStartToken")
 
         OnStartObserving("chapterStartToken") {
