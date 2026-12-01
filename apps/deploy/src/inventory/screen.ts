@@ -493,7 +493,7 @@ export function appDetail(
 		onTrue: Function.constant(item.state)
 	})
 	const subtitle = pipe(
-		[statusLine(row, now, restart) ?? '', addressOf(row) ?? '', state],
+		[statusLine(row, now, restart) ?? '', addressOf(row) ?? ''],
 		Array.filter(String.isNonEmpty),
 		Array.join(' · ')
 	)
@@ -567,6 +567,7 @@ export function appDetail(
 		readings,
 		restarts,
 		scheduled,
+		state,
 		status: Boolean.match(item.health === 'warning' && restart === undefined, {
 			onFalse: () =>
 				Boolean.match(item.health === 'error' || restart !== undefined, {

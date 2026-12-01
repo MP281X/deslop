@@ -11,8 +11,8 @@ import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {NativeImage} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {NativeImage} from '@deslop/components/native/host'
 import {symbols} from '@deslop/components/native/symbols.gen'
 import {NativeTheme, nativeColor, nativeStyle} from '@deslop/components/native/theme'
 import {colors, hues} from '@deslop/components/styles'
@@ -155,7 +155,20 @@ const App = scopeApp(true)(Native.vocabulary, (h, workspace) =>
 						host.text.style({...nativeStyle(scheme, style), textDecorationLine: 'underline'}).children(field.value)
 					)
 		}
-		return Workspace(h, workspace, drawing)
+		// In the compact trace the range travels with the detail; beside the operations it belongs to their list.
+		const ranges = Array.filter(workspace.detailToolbar, action => action.id === 'ranges')
+		return Workspace(
+			h,
+			{
+				...workspace,
+				detailToolbar: Array.map(workspace.detailToolbar, action => {
+					if (action.id === 'ranges') return {...action, repeatsList: true}
+					return action
+				}),
+				toolbar: {...workspace.toolbar, actions: [...workspace.toolbar.actions, ...ranges]}
+			},
+			drawing
+		)
 	})
 )
 

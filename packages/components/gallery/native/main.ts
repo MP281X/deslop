@@ -37,10 +37,7 @@ const Gallery = makeGallery(Native.vocabulary, (h, options) => {
 			sheetBody: () =>
 				h.view
 					.style({gap: 8})
-					.children(
-						h.text.style(styles.heading).children('Paste a link'),
-						h.text.style(styles.body).children(`Save a URL from the clipboard to ${options.visibility}.`)
-					)
+					.children(h.text.style(styles.body).children(`Save a URL from the clipboard to ${options.visibility}.`))
 		}
 	)
 })

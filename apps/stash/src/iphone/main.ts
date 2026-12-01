@@ -30,8 +30,9 @@ import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import {isWide} from '@deslop/components/model'
 import type {PaneLeaf} from '@deslop/components/model'
-import {ListDetail, NativeImage} from '@deslop/components/native'
+import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {NativeImage} from '@deslop/components/native/host'
 import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
 import {Scheme, hues, palettes} from '@deslop/components/styles'
 import {nativeSession} from '@deslop/runtime/iphone/session'
@@ -428,6 +429,7 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 						h.text.style({...styles.line, flexShrink: 1}).children(note.source),
 						h.text.style({...styles.line, fontVariant: ['tabular-nums']}).children(note.saved)
 					),
+			noteStatus: (h, text, failed) => problem(h, scheme, text, failed),
 			pictures: (h, note) => Gallery(h, {key: note.id, props: {paths: note.pictures, scheme}}),
 			retry: (h, screen, text) =>
 				problem(h, scheme, text, true, components.button(h, {label: 'Retry', press: screen.retry})),
@@ -449,7 +451,6 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 				h.view
 					.style(styles.frame)
 					.children(ListDetail<never, never>(h, options, scheme), notice, report(h, screen, scheme, components)),
-			status: (h, text, failed) => problem(h, scheme, text, failed),
 			summary: (h, text) =>
 				h.text
 					.style({...styles.body, color: styles.line.color})

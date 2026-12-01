@@ -29,7 +29,6 @@ export function historyChart<H, C, S>(
 }
 
 export function historyNotices<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
-	if (screen.historyStatus === undefined) return []
-	if (screen.historyStatus.retry) return [ui.notice(host, screen.historyStatus.text, screen.retry)]
+	if (screen.historyStatus === undefined || screen.historyStatus.retry) return []
 	return [ui.notice(host, screen.historyStatus.text)]
 }

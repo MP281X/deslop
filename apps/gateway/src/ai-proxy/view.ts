@@ -43,7 +43,7 @@ export function keyRow<H, C, S>(host: H, ui: GatewayUi<H, C, S>, row: KeyRow) {
 // The sheet that saves a key: the web submits its form from the sheet's own actions, the iPhone presses them inside it.
 export function keySheetOf<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
 	if (screen.dialog === undefined) return undefined
-	return ui.keySheet(host, screen, {
+	const sheet = ui.keySheet(host, screen, {
 		cancel: ui.button(host, {disabled: screen.busy, label: 'Cancel', press: screen.cancel}),
 		save: ui.button(host, {
 			disabled: screen.busy || !screen.dialog.valid,
@@ -52,4 +52,6 @@ export function keySheetOf<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayU
 			press: screen.save
 		})
 	})
+	if (sheet === undefined) return undefined
+	return {...sheet, label: screen.dialog.action}
 }

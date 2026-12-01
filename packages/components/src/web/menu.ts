@@ -1,44 +1,76 @@
-import type {View} from '@effect/ui'
+import type {Component, View} from '@effect/ui'
 import {Button} from '@effect/ui-kit'
 import type {Html} from '@effect/ui/html'
 
 import {Boolean, Function, Option} from 'effect'
 
-import {FIGURES, FONT, MONO, Menu, TRUNCATE, webStyle} from './design.ts'
-import {NavigateMenu} from './layout.ts'
+import {FIGURES, FONT, Icon, MONO, Menu, webStyle} from './design.ts'
 
 import {overlineLogoSize} from '#src/shared/components.ts'
-import type {RowOptions} from '#src/shared/model.ts'
+import type {RowActions, RowOptions, StatusOptions} from '#src/shared/model.ts'
 import {RowModel} from '#src/shared/model.ts'
 import {colors, styles} from '#src/shared/styles.ts'
 
+function rowMenu<M, R>(
+	h: Html.H<M>,
+	row: Component.Headless.Parts<typeof RowModel>,
+	actions: RowActions,
+	drawn: View.Input<M, R>
+) {
+	return h.div.class('design-action-row').children(
+		row.menuX !== undefined &&
+			row.menuY !== undefined &&
+			h.span
+				.attr('aria-hidden', 'true')
+				.class('design-menu-point')
+				.style({left: `${row.menuX}px`, top: `${row.menuY}px`}),
+		drawn,
+		row
+			.contextKey(row.contextMenu(row.openMenu(Button(h), 'click'), 'contextmenu'), 'keydown')
+			.class('design-control design-icon-control design-row-menu-trigger')
+			.attrs({'aria-expanded': `${row.menuOpen}`, 'aria-label': `Actions for ${row.title}`})
+			.children(Icon(h, 'ellipsis', 18)),
+		row.toggleMenu(
+			Menu(h, {choose: actions.choose, items: actions.items, label: row.title})
+				.class('design-menu design-context-menu')
+				.popover('auto', row.menuOpen),
+			'toggle'
+		)
+	)
+}
+
 // A row, and for one with actions the menu a right click or key opens beside it.
-export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>, hue = colors.ink) {
+export function Row<M, R>(
+	h: Html.H<M>,
+	options: RowOptions<View.Input<M, R>>,
+	hue: string,
+	status: (h: Html.H<M>, options: StatusOptions) => View.Input<M>
+) {
 	const element = Option.match(Option.fromUndefinedOr(options.select), {
 		onNone: () => h.div,
 		onSome: select => select(Button(h), 'click', options.item.id)
 	})
 	const title = {
 		...webStyle(styles.title),
-		...TRUNCATE,
 		color: Boolean.match(options.muted === true, {
 			onFalse: Function.constant(colors.ink),
 			onTrue: Function.constant(styles.line.color)
-		})
+		}),
+		overflowWrap: 'anywhere'
 	}
 	const line = {
 		...webStyle(styles.line),
-		...TRUNCATE,
 		fontFamily: Boolean.match(options.mono === true, {
 			onFalse: Function.constUndefined,
 			onTrue: Function.constant(MONO)
-		})
+		}),
+		overflowWrap: 'anywhere'
 	}
 	return RowModel(h, {
 		key: options.item.id,
 		props: options.item,
 		view: row => {
-			const target = Boolean.match(options.actions === undefined, {
+			const target = Boolean.match(options.actions === undefined || options.select === undefined, {
 				onFalse: () => row.contextMenu(row.contextKey(element, 'keydown'), 'contextmenu'),
 				onTrue: () => element
 			})
@@ -62,6 +94,7 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>, h
 						onTrue: Function.constant('')
 					})
 				)
+				.attr('data-motion-key', options.motionKey)
 				.class('design-row')
 				.style({
 					...webStyle(styles.row),
@@ -81,7 +114,8 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>, h
 					options.cover,
 					// The hairline is clear beside a selected row.
 					h.span
-						.style({...webStyle(styles.rowBody), borderTop: `.5px solid var(--design-row-rule, ${colors.rule})`})
+						.class('design-row-body')
+						.style(webStyle(styles.rowBody))
 						.children(
 							h.span
 								.style(webStyle(styles.lead))
@@ -103,7 +137,9 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>, h
 																	objectFit: 'contain',
 																	width: `${overlineLogoSize}px`
 																}),
-														h.span.style({...webStyle(styles.overline), ...TRUNCATE}).children(row.overline.text)
+														h.span
+															.style({...webStyle(styles.overline), overflowWrap: 'anywhere'})
+															.children(row.overline.text)
 													),
 												row.overline.time !== undefined &&
 													h.span
@@ -114,6 +150,7 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>, h
 										.style(webStyle(styles.titleLine))
 										.children(
 											row.status !== undefined &&
+												options.status === undefined &&
 												h.span.style({...webStyle(styles.dot), backgroundColor: colors[row.status]}),
 											h.span.style(title).children(row.title)
 										),
@@ -122,61 +159,28 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>, h
 											.style({
 												...line,
 												color: Boolean.match(row.status === 'error', {
-													onFalse: Function.constant(line.color),
+													onFalse: Function.constant(styles.line.color),
 													onTrue: Function.constant(colors.error)
 												})
 											})
 											.children(row.line),
+									options.status !== undefined && status(h, options.status),
 									row.summary !== undefined &&
 										h.span
-											.style({
-												...webStyle(styles.summary),
-												display: '-webkit-box',
-												overflow: 'hidden',
-												webkitBoxOrient: 'vertical',
-												webkitLineClamp: '2'
-											})
+											.style({...webStyle(styles.summary), overflowWrap: 'anywhere', whiteSpace: 'pre-line'})
 											.children(row.summary)
 								),
-							options.trailing ??
-								(row.trailing !== undefined &&
-									// A long value wraps past 60% of the row, so the title beside it keeps its words.
-									h.span
-										.style({
-											...webStyle(styles.figure),
-											...FIGURES,
-											maxWidth: '60%',
-											overflowWrap: 'anywhere',
-											textAlign: 'right'
-										})
-										.children(row.trailing))
+							(options.trailing !== undefined || row.trailing !== undefined) &&
+								h.span
+									.class('design-row-trailing')
+									.children(
+										options.trailing ?? h.span.style({...webStyle(styles.figure), ...FIGURES}).children(row.trailing)
+									),
+							options.chevron === true && options.select !== undefined && Icon(h, 'chevron.right', 14)
 						)
 				)
 			if (options.actions === undefined) return drawn
-			// The menu opens beside the pointer, or under the row when a key opened it, and flips to stay inside the viewport.
-			return h.div.style({display: 'contents'}).children(
-				row.menuX !== undefined &&
-					row.menuY !== undefined &&
-					h.span
-						.attr('aria-hidden', 'true')
-						.class('design-menu-point')
-						.style({left: `${row.menuX}px`, top: `${row.menuY}px`}),
-				drawn,
-				row.toggleMenu(
-					Menu(h, {
-						choose: options.actions.choose,
-						focusFirst: true,
-						id: `design-row-menu-${encodeURIComponent(options.item.id)}`,
-						items: options.actions.items,
-						label: row.title,
-						style: {minWidth: '200px'}
-					})
-						.class('design-menu design-context-menu')
-						.popover('auto', row.menuOpen)
-						.onMount(NavigateMenu({})),
-					'toggle'
-				)
-			)
+			return rowMenu(h, row, options.actions, drawn)
 		}
 	})
 }

@@ -1,4 +1,4 @@
-import {Array, Boolean, Option, Predicate, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, pipe} from 'effect'
 
 import {sectionRows} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
@@ -84,7 +84,7 @@ function spendSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, 
 			ui.row(host, {
 				active: false,
 				item: row.item,
-				trailing: ui.metric(host, {leading: ui.sparkline(host, row.readings, CHART_NOW), value: row.item.trailing})
+				trailing: ui.metric(host, {trend: {now: CHART_NOW, readings: row.readings}, value: row.item.trailing})
 			})
 		),
 		...noticesOf(host, ui, screen.aiUsage.problem, retryWhen(screen, screen.aiUsage.retry)),
@@ -97,32 +97,42 @@ export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
 	return ui.listDetail(host, {
-		header: ui.view(host, {key: 'header', style: HEADER}, [
-			...pipe(
-				Option.fromUndefinedOr(screen.copyFeedback),
-				Option.map(text =>
-					ui.view(host, {key: 'copy-feedback', style: {alignSelf: 'flex-end'}}, [ui.notice(host, text)])
-				),
-				Option.toArray
+		list: {
+			leading: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(ui.mark), source => ui.image(host, {pixel: true, size: 28, source}))
 			),
-			ui.pasteField(host, screen),
-			...noticeWhen(host, ui, screen.adding, 'Connecting…'),
-			...noticesOf(host, ui, screen.signOutProblem),
-			...noticesOf(host, ui, screen.mcpUsage.problem, retryWhen(screen, screen.mcpUsage.retry)),
-			...noticeWhen(host, ui, screen.mcpUsage.loading, 'Loading MCP usage…'),
-			...pipe(
-				Option.fromUndefinedOr(screen.chart),
-				Option.toArray,
-				Array.map(chart => ui.history(host, chart))
-			)
-		]),
-		list: (_active, wide) => [...directories(host, screen, ui, wide), ...spendSection(host, screen, ui)],
-		loading: (screen.keys.loading || screen.servers.loading) && screen.aiUsage.rows === undefined,
-		mark: ui.mark,
-		name: 'Gateway',
+
+			rows: (_active, wide) => [...directories(host, screen, ui, wide), ...spendSection(host, screen, ui)],
+			state: {
+				state: Boolean.match((screen.keys.loading || screen.servers.loading) && screen.aiUsage.rows === undefined, {
+					onFalse: Function.constant('ready'),
+					onTrue: Function.constant('loading')
+				})
+			},
+			title: 'Gateway',
+			// The web, which draws the mark, names the account in the menu.
+			toolbar: screen.toolbar(ui.mark !== undefined),
+			top: ui.view(host, {key: 'header', style: HEADER}, [
+				...pipe(
+					Option.fromUndefinedOr(screen.copyFeedback),
+					Option.map(text =>
+						ui.view(host, {key: 'copy-feedback', style: {alignSelf: 'flex-end'}}, [ui.notice(host, text)])
+					),
+					Option.toArray
+				),
+				ui.pasteField(host, screen),
+				...noticeWhen(host, ui, screen.adding, 'Connecting…'),
+				...noticesOf(host, ui, screen.signOutProblem),
+				...noticesOf(host, ui, screen.mcpUsage.problem, retryWhen(screen, screen.mcpUsage.retry)),
+				...noticeWhen(host, ui, screen.mcpUsage.loading, 'Loading MCP usage…'),
+				...pipe(
+					Option.fromUndefinedOr(screen.chart),
+					Option.toArray,
+					Array.map(chart => ui.history(host, chart))
+				)
+			])
+		},
 		selection: screen.selection,
-		sheet: keySheetOf(host, screen, ui),
-		// The web, which draws the mark, names the account in the menu.
-		toolbar: screen.toolbar(ui.mark !== undefined)
+		sheet: keySheetOf(host, screen, ui)
 	})
 }

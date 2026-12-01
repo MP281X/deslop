@@ -12,8 +12,11 @@ import {
 	Predicate,
 	Schema,
 	Stream,
+	String,
 	SubscriptionRef
 } from 'effect'
+
+import type {Hue} from '#src/shared/styles.ts'
 
 const PLACEHOLDER_BARS = [
 	{line: 70, title: 52},
@@ -25,8 +28,6 @@ const PLACEHOLDER_BARS = [
 	{line: 34, title: 44},
 	{line: 30, title: 50}
 ]
-
-export const sidebarId = 'design-sidebar'
 
 export type RowData = typeof RowData.Type
 const RowData = Schema.Struct({
@@ -127,6 +128,7 @@ export const RowModel = Component.define({
 		menuOpen: model.open,
 		menuX: model.menuX,
 		menuY: model.menuY,
+		openMenu: p.part((el, event: string) => el.on(event, () => RowMessage.OpenedMenu({x: undefined, y: undefined}))),
 		overline: p.props.overline,
 		// The iPhone's swipe, once the scroll view stops moving, however it was let go.
 		settle: p.part((el, event: string) => el.on(event, () => RowMessage.SettledSwipe())),
@@ -274,12 +276,6 @@ export const ListModel = Component.define({
 			listRoomy: listWidth >= 360,
 			splitWidth: splitWidth(model),
 			toggleList: p.part((el, event: string) => el.on(event, LayoutMessage.ToggledList())),
-			toolbar: p.part((el, event: string) =>
-				el.on(event, value => {
-					if (!Predicate.hasProperty(value, 'buttonId') || value.buttonId !== sidebarId) return undefined
-					return LayoutMessage.ToggledList()
-				})
-			),
 			watch: p.part((el, mount: Mount.Issued<LayoutMessage, never, unknown, never>) => el.onMount(mount))
 		}
 	},
@@ -309,6 +305,11 @@ export type Selection = {
 export type Press = Selection['back']
 
 export type Status = NonNullable<RowData['problem']>['status']
+export type StatusTone = typeof StatusTone.Type
+const StatusTone = Schema.Literals(['success', 'warning', 'error', 'info', 'identity'])
+export type StatusPresentation = typeof StatusPresentation.Type
+const StatusPresentation = Schema.Literals(['led', 'pill'])
+export type StatusOptions = {label: string; tone: StatusTone; hue?: Hue | Absent; presentation: StatusPresentation}
 
 export type Figure = {label: string; value: string}
 
@@ -343,6 +344,9 @@ export type RowActions = {
 }
 
 export type RowOptions<Content> = {
+	status?: StatusOptions | Absent
+	chevron?: boolean | Absent
+	motionKey?: string | Absent
 	item: RowData
 	active: boolean
 	actions?: RowActions | Absent
@@ -366,7 +370,11 @@ export type SheetOptions<Content> = {
 	toolbar?: ToolbarOptions | Absent
 }
 
-export type LayoutOptions<Content> = {toolbar?: ToolbarOptions | Absent; sheet?: SheetOptions<Content> | Absent}
+export type LayoutOptions<Content> = {
+	title?: string | Absent
+	toolbar?: ToolbarOptions | Absent
+	sheet?: SheetOptions<Content> | Absent
+}
 
 export type PaneContent<Leaf> = Leaf | readonly PaneContent<Leaf>[]
 export type PaneLeaf<Content> = Exclude<Content, readonly unknown[]>
@@ -381,23 +389,43 @@ export function paneChildren<Leaf>(content?: PaneContent<Leaf>): readonly Leaf[]
 // A refresh that failed while the old data stays shown: the notice's text and the press that tries again.
 export type Stale = {text: string; retry: Press}
 
-export type ListOptions<Content> = LayoutOptions<Content> & {
-	defaultId?: string | Absent
-	detailToolbar?: readonly ToolbarAction[] | Absent
-	// The web's list header: the app's pixel-art mark and its name.
-	mark?: string | Absent
-	name?: string | Absent
+export type ReadState = typeof ReadState.Type
+const ReadState = Schema.Literals(['ready', 'loading'])
+export type ReadProblem = typeof ReadProblem.Type
+const ReadProblem = Schema.Literals(['failed', 'stale'])
+export type PaneRead = {state: ReadState} | ({state: ReadProblem} & Stale)
+
+export type PaneTitle<Content> = {
+	title: string
+	subtitle?: string | Absent
+	leading?: Content | Absent
+	badge?: Content | Absent
+}
+
+export type SearchOptions = {label: string; placeholder: string; value: string; input: Press; cancel: Press}
+
+export type ListOptions<Content> = {
 	selection: Selection
-	loading?: boolean
-	header?: Content | Absent
-	// On the iPhone, a bar floating over the foot of the list, such as a filter; the web ignores it.
-	listBar?: Content | Absent
-	empty?: Content | Absent
-	// Drawn at the top of the list, at the top of the detail while the list is off screen, and in place of the empty view.
-	stale?: Stale | Absent
-	// `wide` is whether the whole screen is wide; `roomy` is whether the list column itself is wide enough for a trend beside a row's figures.
-	list?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<PaneLeaf<Content>>) | Absent
-	detail?: PaneContent<PaneLeaf<Content>> | Absent
+	defaultId?: string | Absent
+	list: PaneTitle<Content> & {
+		state: PaneRead
+		top?: Content | Absent
+		bottom?: Content | Absent
+		empty?: PaneContent<PaneLeaf<Content>> | Absent
+		rows?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<PaneLeaf<Content>>) | Absent
+		toolbar?: ToolbarOptions | Absent
+		search?: SearchOptions | Absent
+	}
+	detail?:
+		| {
+				heading?: PaneTitle<Content> | Absent
+				state: PaneRead
+				content?: PaneContent<PaneLeaf<Content>> | Absent
+				toolbar?: ToolbarOptions | Absent
+				motionKey?: string | Absent
+		  }
+		| Absent
+	sheet?: SheetOptions<Content> | Absent
 }
 
 export type SymbolName = typeof SymbolName.Type
@@ -449,7 +477,7 @@ export type ToolbarAction = {
 	label: string
 	symbol: SymbolName
 	disabled?: boolean | Absent
-	menu?: readonly ToolbarMenuItem[]
+	menu?: readonly ToolbarMenuItem[] | Absent
 	// Shown only while the list isn't beside the detail, as it repeats the list's rows.
 	repeatsList?: boolean | Absent
 }
@@ -459,22 +487,43 @@ export type ToolbarOptions = {
 	choose: View.Part<string, [event: string, id: (payload: unknown) => Selection['id']]>
 }
 
-export function listToolbar(
-	list: ToolbarOptions | Absent,
-	detail: readonly ToolbarAction[] | Absent,
-	wide: boolean,
-	opened: boolean,
-	listHidden: boolean
-) {
-	if (list === undefined) return undefined
-	if (wide) {
-		return {
-			...list,
-			actions: [...list.actions, ...Array.filter(detail ?? [], action => listHidden || action.repeatsList !== true)]
-		}
-	}
-	if (opened) return {...list, actions: detail ?? []}
-	return list
+function detailActionId(id: string) {
+	return `detail:${id}`
+}
+
+// The single native split header still sends each event to its own pane.
+export function splitToolbar(list: ToolbarOptions | Absent, detail: ToolbarOptions | Absent, hidden: boolean) {
+	if (detail === undefined) return list
+	const actions = Array.filter(detail.actions, action => hidden || action.repeatsList !== true)
+	if (list === undefined) return {...detail, actions}
+	return {
+		actions: [
+			...list.actions,
+			...Array.map(actions, action => ({
+				...action,
+				id: detailActionId(action.id),
+				menu: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(action.menu), items =>
+						Array.map(items, item => ({...item, id: detailActionId(item.id)}))
+					)
+				)
+			}))
+		],
+		choose: (el, event, identify) =>
+			detail.choose(
+				list.choose(el, event, payload => {
+					const id = identify(payload)
+					if (id === undefined || String.startsWith('detail:')(id)) return undefined
+					return id
+				}),
+				event,
+				payload => {
+					const id = identify(payload)
+					if (id === undefined || !String.startsWith('detail:')(id)) return undefined
+					return String.slice('detail:'.length)(id)
+				}
+			)
+	} satisfies ToolbarOptions
 }
 
 export function chooseToolbar<M>(message: (input: {id: string}) => M) {
@@ -486,34 +535,23 @@ export function chooseToolbar<M>(message: (input: {id: string}) => M) {
 		})
 }
 
-export function detailState(options: {
-	selection: Selection
-	defaultId?: string | Absent
-	loading?: boolean
-	detail?: unknown
-}) {
-	const pending = options.loading === true && options.selection.id !== undefined && options.detail === undefined
-	const hasDetail = options.detail !== undefined || pending
+export function detailState(options: {selection: Selection; defaultId?: string | Absent; detail?: unknown}) {
+	const hasDetail = options.detail !== undefined
 	return {
 		opened: options.selection.id !== undefined && hasDetail,
-		pending,
 		props: {defaultId: options.defaultId, hasDetail, id: options.selection.id}
 	}
 }
 
-export function listChildren<Leaf, Header>(
-	options: {
-		header?: Header
-		loading?: boolean
-		list?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<Leaf>) | Absent
-		empty?: PaneContent<Leaf>
-		stale?: Stale | Absent
-	},
-	parts: ListParts,
-	draw: {skeleton: () => Leaf; notice: (stale: Stale) => Leaf}
+// A failed read has no content; a failed refresh keeps the last ready content, not the empty state.
+export function readChildren<Leaf>(
+	state: PaneRead,
+	content: () => PaneContent<Leaf> | Absent,
+	draw: {skeleton: () => Leaf; notice: (stale: Stale) => Leaf},
+	empty?: PaneContent<Leaf>
 ) {
-	if (options.loading === true) return [options.header, [draw.skeleton()]] as const
-	const rows = options.list?.(parts.activeId, parts.wide, parts.listRoomy)
-	if (options.stale === undefined) return [options.header, paneChildren(rows ?? options.empty)] as const
-	return [options.header, [draw.notice(options.stale)], paneChildren(rows)] as const
+	if (state.state === 'loading') return [draw.skeleton()]
+	if (state.state === 'failed') return [draw.notice(state)]
+	if (state.state === 'stale') return [draw.notice(state), ...paneChildren(content())]
+	return paneChildren(content() ?? empty)
 }

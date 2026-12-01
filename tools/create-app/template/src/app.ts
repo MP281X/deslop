@@ -28,10 +28,9 @@ function screenOf(model: Model) {
 	const state = readState([model.items])
 	return {
 		detail: Option.getOrUndefined(item),
-		failed: Option.contains(state, 'failed'),
 		id,
 		list: Array.map(items, listItem),
-		listStatus: Option.getOrUndefined(Option.map(state, value => LIST_STATUS[value])),
+		listProblem: Option.getOrUndefined(Option.map(state, value => ({state: value, text: LIST_STATUS[value]}))),
 		loading: AsyncResult.isInitial(model.items),
 		missing: explicitId !== undefined && Option.isNone(item),
 		reads: [model.items],

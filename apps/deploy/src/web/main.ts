@@ -33,6 +33,7 @@ function Site<M>(h: Html.H<M>, site: SiteRow) {
 
 const drawing: DeployUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...webComponents<never>({hue: hues.deploy}),
+	detailStatus: true,
 	site: Site
 }
 

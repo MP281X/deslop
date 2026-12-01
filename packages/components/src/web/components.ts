@@ -7,7 +7,7 @@ import {History, Sparkline} from './chart.ts'
 import {Card, ControlButton, DetailSkeleton, Icon, Layout, ListDetail, Notice, styles, webStyle} from './design.ts'
 import {Row} from './menu.ts'
 
-import {chipImageSize, keyed, withHue} from '#src/shared/components.ts'
+import {chipImageSize, keyed, numberTileLine, withHue} from '#src/shared/components.ts'
 import type {
 	ChipOptions,
 	Components,
@@ -16,10 +16,11 @@ import type {
 	HeadlineOptions,
 	ImageOptions,
 	MetricOptions,
+	NumberTileOptions,
 	TextStyle,
 	ViewOptions
 } from '#src/shared/components.ts'
-import type {ButtonOptions, FactsOptions, Figure, PaneLeaf, Press} from '#src/shared/model.ts'
+import type {ButtonOptions, FactsOptions, Figure, PaneLeaf, Press, StatusOptions} from '#src/shared/model.ts'
 import {colors} from '#src/shared/styles.ts'
 import type {Hue} from '#src/shared/styles.ts'
 
@@ -45,7 +46,7 @@ function Message<M>(h: Html.H<M>, text: string, actions: readonly View.Input<M>[
 
 function Headline<M>(h: Html.H<M>, options: HeadlineOptions<View.Input<M>>) {
 	return h.div
-		.style({alignItems: 'center', display: 'flex', gap: '14px'})
+		.style({alignItems: 'center', display: 'flex', gap: '14px', overflowWrap: 'anywhere'})
 		.children(
 			options.lead,
 			h.div
@@ -213,14 +214,61 @@ function Bar<M>(h: Html.H<M>, proportion: number) {
 	return h.span
 		.class('design-bar')
 		.attr('aria-hidden', 'true')
-		.children(h.span.style({width: `${proportion}%`}))
+		.children(h.span.style({width: `${Number.clamp(proportion, {maximum: 100, minimum: 0})}%`}))
 }
 
 function Metric<M>(h: Html.H<M>, options: MetricOptions<View.Input<M>>) {
+	const trend =
+		options.trend !== undefined && Sparkline(h, options.trend.readings, options.trend.now, options.trend.hue)
+	const value = h.span.class('design-metric-value').children(options.value, options.unit)
+	const metric = h.span.style({...webStyle(styles.figure), fontVariantNumeric: 'tabular-nums'})
+	if (options.wide !== undefined && options.leading === undefined && trend !== false) {
+		return metric
+			.class('design-metric design-fit-metric')
+			.children(h.span.class('design-fit-trend').children(trend), value)
+	}
+	return metric.class('design-metric').children(options.leading, trend, value)
+}
+
+function NumberTile<M>(h: Html.H<M>, options: NumberTileOptions) {
+	const line = numberTileLine(options)
+	return h.div
+		.class('design-number-tile')
+		.style(webStyle(styles.tile))
+		.children(
+			h.span.style(webStyle(styles.tileLabel)).children(options.label),
+			h.strong
+				.style(webStyle(styles.tileValue))
+				.children(
+					options.value ?? '—',
+					options.value !== undefined &&
+						options.unit !== undefined &&
+						h.span.class('design-tile-unit').children(options.unit)
+				),
+			line !== undefined && Caption(h, line),
+			options.value !== undefined &&
+				options.trend !== undefined &&
+				Sparkline(h, options.trend.readings, options.trend.now, options.trend.hue),
+			options.value !== undefined && options.progress !== undefined && Bar(h, options.progress)
+		)
+}
+
+function statusColor(tone: StatusOptions['tone'], hue: Hue) {
+	if (tone === 'identity') return colors.accent[hue]
+	return colors[tone]
+}
+
+function Status<M>(h: Html.H<M>, options: StatusOptions, hue: Hue) {
+	const tone = statusColor(options.tone, options.hue ?? hue)
 	return h.span
-		.class('design-metric')
-		.style({...webStyle(styles.figure), fontVariantNumeric: 'tabular-nums'})
-		.children(options.leading, h.span.children(options.value))
+		.class(
+			Boolean.match(options.presentation === 'pill', {
+				onFalse: Function.constant('design-status'),
+				onTrue: Function.constant('design-status design-status-pill')
+			})
+		)
+		.style({'--design-status-tone': tone})
+		.children(h.span.style({...webStyle(styles.dot), backgroundColor: tone}).attr('aria-hidden', 'true'), options.label)
 }
 
 function Section<M>(h: Html.H<M>, title: string, content: View.Input<M>) {
@@ -291,12 +339,14 @@ export function webComponents<M>(options: {hue: Hue}): Components<Html.H<M>, Pan
 			message: Message,
 			metric: Metric,
 			notice: Notice,
+			numberTile: NumberTile,
 			paragraph: Paragraph,
-			row: (h, hue, row) => Row(h, row, hue),
+			row: (h, hue, row) => Row(h, row, hue, (host, status) => Status(host, status, options.hue)),
 			rowWithAction: RowWithAction,
 			section: Section,
 			skeleton: DetailSkeleton,
 			sparkline: Sparkline,
+			status: (h, status) => Status(h, status, options.hue),
 			text: Text,
 			textField: TextField,
 			view: Box

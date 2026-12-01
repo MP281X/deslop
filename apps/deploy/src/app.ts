@@ -48,7 +48,7 @@ import type {InventoryRead} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import {MACHINE, loadAverages, machineDetail} from '#machine/screen.ts'
-import {historyStatus, metricsFields, metricsMessages, restartReason} from '#metrics/screen.ts'
+import {historyStatus, gibOf, metricsFields, metricsMessages, restartReason} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Apps may be out of date'} as const
@@ -287,11 +287,7 @@ function screenOf(model: Model, now: DateTime.Utc) {
 	const detail = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(row), value => {
 			const panel = appDetail(value, rows, {free, menu}, now, history, app)
-			return {
-				...panel,
-				jobs: Array.map(panel.jobs, annotate),
-				subtitle: withRequest(panel.subtitle, requested(value.item))
-			}
+			return {...panel, jobs: Array.map(panel.jobs, annotate), request: requested(value.item)}
 		})
 	)
 	const inventoryState = readState([model.inventory])
@@ -320,7 +316,17 @@ function screenOf(model: Model, now: DateTime.Utc) {
 		reads: [model.inventory, model.metrics, model.appHistory],
 		routeMissing: missing || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		row,
-		rows
+		rows,
+		workerMemory: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(latest), sample => ({
+				progress: Boolean.match(sample.memoryTotal > 0, {
+					onFalse: Function.constUndefined,
+					onTrue: () => (sample.memoryUsed * 100) / sample.memoryTotal
+				}),
+				total: gibOf(sample.memoryTotal),
+				used: gibOf(sample.memoryUsed)
+			}))
+		)
 	}
 }
 
