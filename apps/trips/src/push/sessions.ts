@@ -45,7 +45,11 @@ export const pushSessions = Effect.gen(function* () {
 
 	const prune = Effect.gen(function* () {
 		const ids = Array.map(yield* sessions(), row => row.sessionId)
-		const revoked = Array.difference(ids, yield* active(ids))
+		// During an Auth outage, keep the last known targets. A refusal already seen was removed from SQL.
+		const revoked = Option.match(yield* Effect.option(active(ids)), {
+			onNone: () => [],
+			onSome: checked => Array.difference(ids, checked)
+		})
 		if (Array.isReadonlyArrayEmpty(revoked)) return
 		yield* sql.withTransaction(
 			Effect.gen(function* () {

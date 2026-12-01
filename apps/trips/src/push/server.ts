@@ -52,6 +52,15 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			execute: () =>
 				sql`SELECT * FROM ${sql(RegisteredDevice.table)} WHERE registeredAt IS NOT NULL ORDER BY registeredAt DESC, token`
 		})
+		const stillRegistered = SqlSchema.findOneOption({
+			Request: Device.insert,
+			Result: Schema.Struct({phone: Device.fields.phone}),
+			execute: device => sql`
+				SELECT phone FROM ${sql(RegisteredDevice.table)}
+				WHERE token = ${device.token} AND bundle = ${device.bundle} AND kind = ${device.kind}
+					AND phone = ${device.phone} AND registeredAt IS NOT NULL
+			`
+		})
 		const saveDevice = SqlSchema.void({
 			Request: RegisteredDevice.insert,
 			execute: row => sql`
@@ -158,6 +167,9 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			const key = `${device.bundle}:${Redacted.value(device.token)}:${rejected.payload}`
 			if (yield* retries.held(key)) return
 			if (Option.exists(yield* findAbandoned(rejected), prior => prior.payload === rejected.payload)) return
+			// A send to another phone may have held this one after the round read its targets.
+			yield* sessions.prune
+			if (Option.isNone(yield* stillRegistered(device))) return
 			const answer = yield* Effect.tapError(
 				apns.sendToDevice(
 					device,
