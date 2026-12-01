@@ -17,6 +17,11 @@ export class NotesError extends Schema.TaggedError<NotesError>()('NotesError', {
 export type NoteId = typeof NoteId.Type
 export const NoteId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('NoteId'))
 
+type CaptureOrder = typeof CaptureOrder.Type
+const CaptureOrder = Schema.Tuple([Schema.Int, NoteId])
+export type CaptureLocation = typeof CaptureLocation.Type
+const CaptureLocation = Schema.Struct({order: CaptureOrder, url: Schema.String})
+
 export type TagName = typeof TagName.Type
 export const TagName = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(40)), Schema.brand('TagName'))
 
@@ -51,6 +56,8 @@ export class Note extends Model.Class<Note>('Note')({
 	image: Model.FieldOption(ImageType),
 	issue: Model.FieldOption(Schema.String),
 	openUrl: Model.FieldOption(Schema.String),
+	// Receipt time in milliseconds and the id that brought this URL, even if its note joined another.
+	openUrlOrder: Model.FieldOption(Model.Sensitive(Schema.fromJsonString(CaptureOrder))),
 	// Whose AI keys organize the note, so a restart resumes it on their behalf; it never leaves the server.
 	requester: Model.Sensitive(User.fields.id),
 	screenText: Model.FieldOption(Schema.String),
@@ -77,6 +84,7 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	...Struct.omit(Model.fields(Note), [
 		'body',
 		'content',
+		'openUrlOrder',
 		'requester',
 		'screenText',
 		'status',
@@ -209,7 +217,7 @@ export const NoteChange = Schema.TaggedUnion({
 	resolve: {url: Schema.String},
 	// Organizing again on behalf of whoever asked, whose keys pay for it.
 	retry: {requester: UserId},
-	share: {capture: Capture},
+	share: {capture: Capture, location: Schema.optional(CaptureLocation)},
 	stop: {},
 	video: {
 		content: Schema.Option(Schema.String),

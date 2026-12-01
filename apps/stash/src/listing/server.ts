@@ -40,7 +40,10 @@ import {
 import type {NotesEvent} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes, asNotesError, asStorageNotesError, missing} from '#notes/server.ts'
+import {coverPath} from '#notes/shared.ts'
 import {Sources} from '#sources/server.ts'
+
+const NO_PICTURE = NotesError.make({message: 'This note has no such picture.'})
 
 // A source that failed is asked again soon.
 function lifetime<A, E>(exit: Exit.Exit<A, E>) {
@@ -70,6 +73,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 				const generation = pipe(galleryGenerations, MutableHashMap.get(link), Option.getOrElse(Function.constant(0)))
 				const links = yield* sources.photos(link)
 				return {
+					generation,
 					links,
 					revision: yield* digest.digestHex(
 						Digest.sha256,
@@ -128,15 +132,15 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 			}),
 			execute: id => sql`
 				SELECT ${itemColumns}, nullif(body, '') AS body,
-					CASE WHEN nullif(body, '') IS NULL AND status IN ('organizing', 'refreshing', 'failed')
+					CASE WHEN nullif(body, '') IS NULL
 						THEN nullif(substr(text, 1, ${SavedTextLimit}), '') END AS savedText
 				FROM notes WHERE id = ${id}
 			`
 		})
-		const findUrl = SqlSchema.findOneOption({
+		const findMedia = SqlSchema.findOneOption({
 			Request: NoteId,
-			Result: Schema.Struct(Struct.pick(Note.fields, ['url'])),
-			execute: id => sql`SELECT url FROM notes WHERE id = ${id}`
+			Result: Schema.Struct(Struct.pick(Note.fields, ['coverRevision', 'url'])),
+			execute: id => sql`SELECT coverRevision, url FROM notes WHERE id = ${id}`
 		})
 		const latestVersion = SqlSchema.findOne({
 			Request: Schema.Void,
@@ -186,7 +190,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		}
 		function mediaLink(id: NoteId) {
 			return Effect.map(
-				asNotesError(findUrl(id)),
+				asNotesError(findMedia(id)),
 				Option.flatMap(note => note.url)
 			)
 		}
@@ -272,11 +276,23 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 			gallery: (id: NoteId, source: string) =>
 				pipe(
 					sql.reactive(
-						{stashGallery: [source]},
+						{noteDetail: [id], stashGallery: [source]},
 						Effect.gen(function* () {
-							if (!Option.contains(yield* mediaLink(id), source)) return []
+							const note = pipe(
+								yield* asNotesError(findMedia(id)),
+								Option.filter(found => Option.contains(found.url, source)),
+								Option.getOrUndefined
+							)
+							if (note === undefined) return []
 							const gallery = yield* Cache.get(lists, source)
-							return Array.map(gallery.links, (_, index) => `/api/notes/${id}/media/${gallery.revision}/${index}`)
+							const paths = Array.map(
+								gallery.links,
+								(_, index) => `/api/notes/${id}/media/${gallery.revision}/${index}`
+							)
+							// Keep the cover on open. Regenerate can show a fresh first slide without changing the saved cover.
+							const cover = coverPath({coverRevision: note.coverRevision, id})
+							if (gallery.generation !== 0 || cover === undefined || Array.isReadonlyArrayEmpty(paths)) return paths
+							return [cover, ...Array.drop(paths, 1)]
 						})
 					),
 					Stream.changesWith(Schema.toEquivalence(Schema.Array(Schema.String))),
@@ -309,23 +325,28 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					total: total.count
 				}
 			}),
-			mediaFile: Effect.fn('Listing.mediaFile')(function* (id: NoteId, revision: string, index: number) {
-				return yield* pipe(
-					mediaLink(id),
-					Effect.flatMap(Effect.fromOption),
-					Effect.flatMap(link => Cache.get(lists, link)),
-					Effect.flatMap(gallery =>
-						pipe(
-							Array.get(gallery.links, index),
-							Option.filter(() => gallery.revision === revision),
-							Option.map(url => ({revision, url})),
-							Effect.fromOption
-						)
-					),
-					Effect.catchTag('NoSuchElementError', () => NotesError.make({message: 'This note has no such picture.'})),
-					Effect.flatMap(key => Cache.get(pictures, key))
-				)
-			}),
+			mediaFile: Effect.fn('Listing.mediaFile')(
+				function* (id: NoteId, revision: string, index: number) {
+					const note = yield* pipe(findMedia(id), asNotesError, Effect.flatMap(Effect.fromOption))
+					const link = yield* Effect.fromOption(note.url)
+					const gallery = yield* Cache.get(lists, link)
+					// A stale picture request can be the first to rediscover the gallery after an eviction.
+					if (gallery.revision !== revision) {
+						yield* reactivity.invalidate({stashGallery: [link]})
+						return yield* NO_PICTURE
+					}
+					const image = pipe(
+						gallery.links,
+						Array.get(index),
+						Effect.fromOption,
+						Effect.flatMap(url => Cache.get(pictures, {revision, url}))
+					)
+					const cover = Option.getOrUndefined(note.coverRevision)
+					if (gallery.generation === 0 || index !== 0 || cover === undefined) return yield* image
+					return yield* Effect.catchTag(image, 'NotesError', () => notes.image(id, cover))
+				},
+				Effect.catchTag('NoSuchElementError', () => Effect.fail(NO_PICTURE))
+			),
 			regenerate: Effect.fn('Listing.regenerate')(function* (user: UserId, id: NoteId) {
 				yield* notes.regenerate(user, id)
 				yield* Option.match(yield* mediaLink(id), {

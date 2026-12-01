@@ -5,6 +5,8 @@ import type {Statement} from 'effect/sql'
 
 import {searchable} from './content.ts'
 
+const NOTE_UPDATE = {event: 'UPDATE', note: 'new.id', table: 'notes', trigger: 'notes_update'}
+
 // The search row of each note the condition selects, from its texts and tags as `searchable` spells them, so the index and a query fold text alike.
 export const indexNotes = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, condition: Statement.Fragment) {
 	const rows = yield* SqlSchema.findAll({
@@ -27,6 +29,16 @@ export const indexNotes = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		{concurrency: 1, discard: true}
 	)
 })
+
+function recordChange(
+	sql: SqlClient.SqlClient,
+	change: {readonly event: string; readonly note: string; readonly table: string; readonly trigger: string}
+) {
+	return sql`CREATE TRIGGER ${sql(change.trigger)} AFTER ${sql.literal(change.event)} ON ${sql(change.table)} BEGIN
+		INSERT INTO note_changes(id, version) VALUES(${sql.literal(change.note)}, (SELECT coalesce(max(version), 0) + 1 FROM note_changes))
+			ON CONFLICT(id) DO UPDATE SET version = excluded.version;
+	END`
+}
 
 // The tables this service owns, made and changed at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
 export const migrations = Layer.effectDiscard(
@@ -116,18 +128,11 @@ export const migrations = Layer.effectDiscard(
 				yield* Effect.forEach(
 					[
 						{event: 'INSERT', note: 'new.id', table: 'notes', trigger: 'notes_insert'},
-						{event: 'UPDATE', note: 'new.id', table: 'notes', trigger: 'notes_update'},
+						NOTE_UPDATE,
 						{event: 'INSERT', note: 'new.noteId', table: 'note_tags', trigger: 'note_tags_insert'},
 						{event: 'DELETE', note: 'old.noteId', table: 'note_tags', trigger: 'note_tags_delete'}
 					],
-					change =>
-						Effect.andThen(
-							sql`DROP TRIGGER ${sql(change.trigger)}`,
-							sql`CREATE TRIGGER ${sql(change.trigger)} AFTER ${sql.literal(change.event)} ON ${sql(change.table)} BEGIN
-								INSERT INTO note_changes(id, version) VALUES(${sql.literal(change.note)}, (SELECT coalesce(max(version), 0) + 1 FROM note_changes))
-									ON CONFLICT(id) DO UPDATE SET version = excluded.version;
-							END`
-						),
+					change => Effect.andThen(sql`DROP TRIGGER ${sql(change.trigger)}`, recordChange(sql, change)),
 					{concurrency: 1, discard: true}
 				)
 				yield* sql`DELETE FROM note_search`
@@ -136,9 +141,16 @@ export const migrations = Layer.effectDiscard(
 			'0005_cover_revision': Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient
 				yield* sql`ALTER TABLE notes ADD COLUMN coverRevision TEXT`
+				// Backfilling cover metadata is not a change to any saved note.
+				yield* sql`DROP TRIGGER notes_update`
 				yield* sql`UPDATE notes SET coverRevision = 'original' WHERE image IS NOT NULL`
+				yield* recordChange(sql, NOTE_UPDATE)
 			}),
-			'0006_capture_target': Effect.flatMap(SqlClient.SqlClient, sql => sql`ALTER TABLE notes ADD COLUMN openUrl TEXT`)
+			'0006_capture_target': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`ALTER TABLE notes ADD COLUMN openUrl TEXT`
+				yield* sql`ALTER TABLE notes ADD COLUMN openUrlOrder TEXT`
+			})
 		}),
 		table: 'notes_migrations'
 	})

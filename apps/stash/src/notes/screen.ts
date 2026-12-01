@@ -167,9 +167,11 @@ function savedTextBody(text: string) {
 // oxlint-enable effecttsgo/prefer-effect-string
 
 function readerPictures(note: NoteItem, gallery: readonly string[]) {
+	// Once the source answers, all slides come from the same gallery revision.
+	if (Array.isReadonlyArrayNonEmpty(gallery)) return gallery
 	const cover = coverPath(note)
-	if (cover === undefined) return gallery
-	return [cover, ...Array.drop(gallery, 1)]
+	if (cover === undefined) return []
+	return [cover]
 }
 
 function reader(state: NotesModel, now: DateTime.Utc) {
@@ -295,7 +297,9 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		// Nothing is saved yet, which the screen answers with its empty view rather than a line in the list.
 		queueEmpty: AsyncResult.isSuccess(state.notes) && Array.isReadonlyArrayEmpty(allNotes(state)),
 		queueNotice: queueNotice(state),
-		report: state.problem,
+		report:
+			state.problem ??
+			Boolean.match(state.composing, {onFalse: () => state.save?.problem, onTrue: Function.constUndefined}),
 		saveDisabled: saveDisabled(state),
 		saveLabel,
 		saveProblem: state.save?.problem,
