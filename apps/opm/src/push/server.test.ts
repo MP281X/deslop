@@ -1,11 +1,12 @@
 import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Deferred, Effect, Fiber, FileSystem, Layer, MutableRef, Option, Redacted, String, pipe} from 'effect'
+import {Array, Deferred, Effect, Fiber, FileSystem, Layer, MutableRef, Option, Redacted, String, pipe} from 'effect'
+import type {Context} from 'effect'
 
 import {Apns} from '@deslop/runtime/server/apns'
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {ApnsAnswer, ApnsToken} from '@deslop/runtime/shared/apns'
+import {ApnsAnswer, ApnsToken, apnsSize} from '@deslop/runtime/shared/apns'
 
 import {Push} from './server.ts'
 
@@ -14,7 +15,7 @@ import {Chapters} from '#chapters/server.ts'
 
 const ANSWER = {channel: Option.none(), reason: Option.none(), status: 200}
 
-function chapter(number: number) {
+function chapter(number: number, title = '') {
 	return Chapter.make({
 		notified: false,
 		number: ChapterNumber.make(number),
@@ -23,7 +24,7 @@ function chapter(number: number) {
 		revisedAt: Option.none(),
 		series: 'manga',
 		source: 'https://cubari.moe/read/imgchest/fixture/',
-		title: ''
+		title
 	})
 }
 
@@ -35,16 +36,18 @@ function device(name: string, bundle = 'xyz.mp281x.opm') {
 function apple() {
 	const answers = MutableRef.make<Record<string, ApnsAnswer>>({})
 	const sent = MutableRef.make<string[]>([])
+	const payloads = MutableRef.make<Parameters<Context.Service.Shape<typeof Apns>['sendToDevice']>[2][]>([])
 	const held = MutableRef.make<Record<string, {asked: Deferred.Deferred<void>; answer: Deferred.Deferred<void>}>>({})
 	const layer = pipe(
 		Push.layer,
 		Layer.provide(
 			Layer.mock(Apns, {
 				enabled: true,
-				sendToDevice: target =>
+				sendToDevice: (target, _type, payload) =>
 					Effect.gen(function* () {
 						const name = String.slice(0, 1)(Redacted.value(target.token))
 						MutableRef.update(sent, names => [...names, name])
+						MutableRef.update(payloads, values => [...values, payload])
 						const hold = MutableRef.get(held)[name]
 						if (hold !== undefined) {
 							yield* Deferred.succeed(hold.asked, undefined)
@@ -66,7 +69,7 @@ function apple() {
 		),
 		Layer.provide(NodeServices.layer)
 	)
-	return {answers, held, layer, sent}
+	return {answers, held, layer, payloads, sent}
 }
 
 const recipients = apple()
@@ -121,6 +124,31 @@ it.layer(kept.layer)(test => {
 			yield* push.takeRecipients(chapter(245))
 			assert.isTrue(yield* push.announce(chapter(245)))
 			assert.deepStrictEqual(MutableRef.get(kept.sent), ['a', 'd', 'a', 'd'])
+		})
+	)
+})
+
+const oversized = apple()
+it.layer(oversized.layer)(test => {
+	test.effect(
+		'sends one page-count announcement when the title does not fit in the encoded body',
+		Effect.fnUntraced(function* () {
+			const push = yield* Push
+			const long = chapter(261, String.repeat(1200)('💥'))
+			yield* push.register(device('a', 'xyz.mp281x.opm.dev'))
+			yield* push.takeRecipients(long)
+			yield* push.register(device('b'))
+			assert.isTrue(yield* push.announce(long))
+			assert.isTrue(yield* push.announce(long))
+			assert.deepStrictEqual(MutableRef.get(oversized.sent), ['a'])
+			const sent = Option.getOrThrow(Array.head(MutableRef.get(oversized.payloads)))
+			assert.isAtMost(apnsSize(sent), 4096)
+			assert.deepStrictEqual(sent.aps['alert'], {
+				body: '1 pages, out now',
+				sound: 'default',
+				title: 'One Punch Man · Chapter 261'
+			})
+			assert.deepStrictEqual(sent.aps['attributes'], {url: 'opm-dev://chapter/manga/261'})
 		})
 	)
 })

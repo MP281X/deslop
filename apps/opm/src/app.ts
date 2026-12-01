@@ -53,6 +53,8 @@ const Model = Schema.Struct({
 	hasListBehind: Schema.Boolean,
 	height: Schema.Finite,
 	listHidden: Schema.Boolean,
+	nativeLoaded: Schema.HashSet(Schema.Natural),
+	renderer: Schema.Natural,
 	route: OpmRoute,
 	width: Schema.Finite
 })
@@ -62,6 +64,7 @@ const Message = UiSchema.TaggedEnum({
 	Account: {generation: Schema.Natural, result: AccountRead},
 	Back: {},
 	Chosen: {id: Schema.String},
+	Image: {...chaptersMessages.Image, renderer: Schema.optionalKey(Schema.Natural)},
 	Layout: {height: Schema.Finite, width: Schema.Finite},
 	Route: {route: OpmRoute},
 	Select: {id: Schema.String}
@@ -106,11 +109,23 @@ function pointerMessage(event: string, press: Press) {
 
 function recordPage($: Step, model: Model) {
 	const turn = visibleSaves(model)
-	const next = $.set(turn.model)
+	const next = $.set({...turn.model, nativeLoaded: HashSet.intersection(turn.model.nativeLoaded, turn.model.loaded)})
 	if (Array.isReadonlyArrayEmpty(turn.updates)) return next
 	return next.run(
 		Command.asNoop(Save.make({generation: model.generation, readerVisit: model.readerVisit, updates: turn.updates}))
 	)
+}
+
+function newRenderer(model: Model) {
+	return {...model, nativeLoaded: HashSet.empty<number>(), renderer: model.renderer + 1}
+}
+
+function readyChapter(model: Model) {
+	const target = targetOf(model.route)
+	const page = model.reader?.page
+	if (target === undefined || page === undefined || !HashSet.has(model.nativeLoaded, page)) return undefined
+	// Only a manifest can put a chapter in the strip. Its prefetched art is not ready until that chapter is current.
+	return {number: Option.getOrElse(model.reader?.inView ?? Option.none(), () => target.number), series: target.series}
 }
 
 function movePage($: Step, direction: Direction) {
@@ -179,6 +194,7 @@ const Screen = Component.define({
 		listHidden: false,
 		loaded: HashSet.empty(),
 		manifest: AsyncResult.initial(),
+		nativeLoaded: HashSet.empty(),
 		nextManifest: AsyncResult.initial(),
 		places: HashMap.empty(),
 		progress: AsyncResult.initial(),
@@ -187,6 +203,7 @@ const Screen = Component.define({
 			onTrue: Function.constUndefined
 		}),
 		readerVisit: 0,
+		renderer: 0,
 		route: $.props.route,
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty(),
@@ -225,7 +242,10 @@ const Screen = Component.define({
 					Boolean.match(event === 'pointerdown', {onFalse: Function.constUndefined, onTrue: Function.constant(CAPTURE)})
 				)
 			),
+			readerGeneration: model.generation,
 			reads,
+			readyChapter: readyChapter(model),
+			renderer: model.renderer,
 			resize: p.part((el, event: string) =>
 				el.on(event, payload =>
 					pipe(
@@ -246,12 +266,14 @@ const Screen = Component.define({
 				select: id => Message.Select({id})
 			}),
 			settle: p.part((el, event: string, id: ChapterKey, src: string) => el.on(event, Message.CoverSettled({id, src}))),
-			shape: p.part((el, event: string, index: number, src: string) =>
+			shape: p.part((el, event: string, index: number, src: string, renderer: number) =>
 				el.on(event, payload => {
-					if (event === 'error') return Message.Image({aspect: 0, index, src})
+					if (event === 'error') return Message.Image({aspect: 0, index, renderer, src})
 					return pipe(
 						Schema.decodeUnknownOption(Dimensions)(payload),
-						Option.map(size => Message.Image({aspect: pageAspect(size.source.width, size.source.height), index, src})),
+						Option.map(size =>
+							Message.Image({aspect: pageAspect(size.source.width, size.source.height), index, renderer, src})
+						),
 						Option.getOrUndefined
 					)
 				})
@@ -263,7 +285,6 @@ const Screen = Component.define({
 	subscriptions: state => {
 		const target = targetOf(state.model.route)
 		const next = nextTargetOf(state.model)
-		const signedIn = Option.getOrUndefined(AsyncResult.value(state.model.account))
 		return [
 			Router.subscription(OpmRoute, state.model.route, route => Message.Route({route})),
 			Subscription.make(
@@ -298,7 +319,7 @@ const Screen = Component.define({
 				)
 			),
 			next !== undefined && watchManifest(next),
-			signedIn !== undefined && Subscription.make('push-registration', signedIn.id, () => registerChapters),
+			Subscription.make('push-registration', registerChapters),
 			target !== undefined &&
 				state.model.reader !== undefined &&
 				state.model.reader.page === undefined &&
@@ -311,11 +332,14 @@ const Screen = Component.define({
 	update: {
 		Account: ($, next) => {
 			const model = {...$.model, account: next.result, generation: next.generation}
-			if (denied(next.result)) return $.set(forgetChapters(model))
+			if (denied(next.result)) return $.set(newRenderer(forgetChapters(model)))
 			return $.set(model)
 		},
 		Back: $ => $.run(goBack($.model, HOME, {chapter: undefined})),
-		Catalogue: ($, next) => $.set(catalogued($.model, next.catalogue)),
+		Catalogue: ($, next) => {
+			const model = catalogued($.model, next.catalogue)
+			return $.set(Boolean.match(denied(next.catalogue), {onFalse: () => model, onTrue: () => newRenderer(model)}))
+		},
 		Chosen: ($, next) => choose($, next.id),
 		CoverSettled: ($, next) => {
 			if (
@@ -342,25 +366,32 @@ const Screen = Component.define({
 		},
 		Gesture: ($, next) => gesture($, next.dx, next.dy),
 		Image: ($, message) => {
+			if (message.renderer !== undefined && message.renderer !== $.model.renderer) return $.model
 			const model = imageOf($.model, message)
 			if (model === $.model) return $.model
-			return recordPage($, model)
+			if (message.renderer === undefined || message.aspect <= 0) return recordPage($, model)
+			return recordPage($, {...model, nativeLoaded: HashSet.add(model.nativeLoaded, message.index)})
 		},
 		Layout: ($, message) => {
 			if (message.width === $.model.width && message.height === $.model.height) return $.model
 			const wide = isWide($.model) !== isWide(message)
-			const next = recordPage($, {
+			const laidOut = {
 				...$.model,
 				...(wide && {coverWindow: undefined, covers: HashMap.empty()}),
 				height: message.height,
 				width: message.width
-			})
+			}
+			const next = recordPage($, Boolean.match(wide, {onFalse: () => laidOut, onTrue: () => newRenderer(laidOut)}))
 			if (wide || bookOf($.model) !== bookOf(next.model)) {
 				return next.viewTransition(['design-layout'])
 			}
 			return next
 		},
-		Manifest: ($, next) => $.set(manifested($.model, next.key, next.result)),
+		Manifest: ($, next) => {
+			const model = manifested($.model, next.key, next.result)
+			if (model !== $.model && denied(next.result)) return $.set(newRenderer(model))
+			return $.set(model)
+		},
 		PointerCancel: ($, cancel) => {
 			if ($.model.reader?.press?.pointerId !== cancel.pointerId) return $.model
 			return $.evolve({reader: {...$.model.reader, press: undefined}})
@@ -377,7 +408,7 @@ const Screen = Component.define({
 		},
 		Progress: ($, next) => {
 			const model = {...$.model, places: next.places, progress: next.progress}
-			if (denied(next.progress)) return $.set(forgetChapters(model))
+			if (denied(next.progress)) return $.set(newRenderer(forgetChapters(model)))
 			return $.set(model)
 		},
 		RetryCatalogue: $ => $.run(Command.asNoop(RetryCatalogue.make({}))),
@@ -398,12 +429,14 @@ const Screen = Component.define({
 				listHidden: target !== undefined && $.model.listHidden,
 				loaded: HashSet.empty(),
 				manifest: AsyncResult.initial(),
+				nativeLoaded: HashSet.empty(),
 				nextManifest: AsyncResult.initial(),
 				reader: Boolean.match(target === undefined, {
 					onFalse: Function.constant(initialReader),
 					onTrue: Function.constUndefined
 				}),
 				readerVisit: $.model.readerVisit + 1,
+				renderer: $.model.renderer + 1,
 				route: next.route
 			})
 			if (previous !== undefined && target !== undefined) return result.viewTransition(['design-layout'])
