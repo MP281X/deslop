@@ -2,6 +2,7 @@ import {Function, Option, Schema, String} from 'effect'
 
 import {ApnsToken} from '@deslop/runtime/shared/apns'
 
+import {visibleStatus} from '#notes/contract.ts'
 import type {Note, NoteItem} from '#notes/contract.ts'
 
 export type ActivityTarget = typeof ActivityTarget.Type
@@ -17,7 +18,7 @@ export function saveState(note: Note | NoteItem) {
 	return {
 		noteId: note.id,
 		source: Option.match(note.url, {onNone: Function.constant(''), onSome: url => new URL(url).hostname}),
-		status: note.status,
+		status: visibleStatus(note.status),
 		summary: String.slice(0, 400)(note.summary),
 		title: String.slice(0, 120)(note.title)
 	}

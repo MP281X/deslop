@@ -24,6 +24,9 @@ import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {AiGateway} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
+import {recoverSpeech} from './speech.ts'
+import type {TranscriptionProgress} from './speech.ts'
+
 import {CreatorCaptions, MediaError, Refusal, Transcript, TranscriptionResponse} from '#media/contract.ts'
 import type {MediaBudget, MediaMetadata} from '#media/contract.ts'
 import {
@@ -38,8 +41,7 @@ import {
 import {Media, withinDeadline} from '#media/server.ts'
 
 const MAX_TRANSCRIPTION_DURATION = Duration.hours(2)
-
-type TranscriptionProgress = (elapsed: number, total: number) => Effect.Effect<void>
+const NO_SPEECH = {complete: false, text: Option.none<string>()}
 
 const transcriptOf = Effect.fnUntraced(function* (
 	response: TranscriptionResponse,
@@ -148,10 +150,10 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				)
 				if (converted.exitCode === 0) {
 					const transcript = captionTranscript({authored: true, vtt: new TextDecoder().decode(converted.stdout)})
-					if (String.isNonEmpty(String.trim(transcript))) return Option.some(transcript)
+					if (String.isNonEmpty(String.trim(transcript))) return {complete: true, text: Option.some(transcript)}
 				}
 			}
-			if (!Array.some(media.streams, stream => stream.codec_type === 'audio')) return Option.none()
+			if (!Array.some(media.streams, stream => stream.codec_type === 'audio')) return NO_SPEECH
 			return yield* pipe(
 				input.seconds,
 				Option.orElse(() => Option.flatMap(media.format, format => format.duration)),
@@ -161,9 +163,8 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 						Duration.isLessThanOrEqualTo(value, MAX_TRANSCRIPTION_DURATION)
 				),
 				Option.match({
-					onNone: () => Effect.succeedNone,
+					onNone: () => Effect.succeed(NO_SPEECH),
 					onSome: Effect.fnUntraced(function* (limit) {
-						// Partial speech stays useful: every failed chunk is logged; failures with no recovered speech fail the transcription.
 						const speech = yield* Effect.mapError(
 							Effect.all({authorize: gateway.authorize(userId), url: gateway.apiUrl}, {concurrency: 'unbounded'}),
 							cause =>
@@ -230,16 +231,14 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 										{concurrency: 1}
 									)
 								)
-								const total = Option.match(Array.last(chunks), {
-									onNone: () => Duration.toSeconds(limit),
-									onSome: chunk => chunk[2]
-								})
-								if (input.progress !== undefined) yield* input.progress(0, total)
-								const answers = yield* Effect.forEach(
+								return yield* recoverSpeech(
 									chunks,
-									Effect.fnUntraced(function* (chunk, index) {
-										const duration = Duration.seconds(chunk[2] - chunk[1])
-										const transcript = yield* pipe(
+									Duration.toSeconds(limit),
+									Effect.fnUntraced(function* (file, duration, index) {
+										const audio = yield* Effect.mapError(fs.readFile(path.join(work, file)), cause =>
+											MediaError.make({cause: Redacted.make(cause), message: 'The audio chunk could not be read.'})
+										)
+										return yield* pipe(
 											HttpClientRequest.post(
 												`${speech.url}/google/v1beta/models/gemini-3.5-flash-lite:generateContent`
 											),
@@ -251,12 +250,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 																// Chunk-local times let recovered sentences keep their place in the original audio.
 																text: 'Transcribe all spoken words verbatim in their original language as sentence segments with start times in seconds from the beginning of this audio chunk. Return kind "speech" and its segments. Do not summarize, translate or invent speech. Only for silence or music without speech, return kind "silence".'
 															},
-															{
-																inlineData: {
-																	data: Base64.encode(yield* fs.readFile(path.join(work, chunk[0]))),
-																	mimeType: 'audio/flac'
-																}
-															}
+															{inlineData: {data: Base64.encode(audio), mimeType: 'audio/flac'}}
 														],
 														role: 'user'
 													}
@@ -292,61 +286,11 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 												})
 											}),
 											Effect.flatMap(response => transcriptOf(response, duration, index)),
-											Effect.withSpan('Media.transcribeAudio'),
-											Effect.result
+											Effect.withSpan('Media.transcribeAudio')
 										)
-										if (Result.isFailure(transcript) && transcript.failure.reason === 'Refused') {
-											return yield* transcript.failure
-										}
-										if (Result.isFailure(transcript)) {
-											yield* Effect.logWarning('Audio chunk failed; keeping the other chunks', {
-												chunk: index + 1,
-												message: transcript.failure.message
-											})
-										}
-										if (input.progress !== undefined) yield* input.progress(chunk[2], total)
-										return {duration, transcript}
 									}),
-									{concurrency: 1}
+									input.progress
 								)
-								const failures = pipe(
-									answers,
-									Array.map(answer => answer.transcript),
-									Array.filter(Result.isFailure),
-									Array.map(answer => answer.failure)
-								)
-								if (failures.length === answers.length) {
-									return yield* MediaError.make({
-										cause: Redacted.make(failures),
-										message: 'Every audio chunk failed or was refused; no transcript was recovered.'
-									})
-								}
-								const text = pipe(
-									answers,
-									// Codec frame boundaries need not be exactly 120 seconds apart; empty chunks keep their duration too.
-									Array.mapAccum(Duration.zero, (offset, chunk) => [
-										Duration.sum(offset, chunk.duration),
-										Array.map(
-											pipe(
-												chunk.transcript,
-												Result.getSuccess,
-												Option.filter(answer => answer.kind === 'speech'),
-												Option.map(answer => answer.segments),
-												Option.getOrElse(() => [])
-											),
-											segment => `[${clock(Duration.sum(offset, segment.start))}] ${String.trim(segment.text)}\n`
-										)
-									]),
-									result => Array.flatten(result[1]),
-									Array.join('')
-								)
-								if (String.isEmpty(text) && Array.isReadonlyArrayNonEmpty(failures)) {
-									return yield* MediaError.make({
-										cause: Redacted.make(failures),
-										message: 'Audio chunks failed and no speech was recovered; silence could not be confirmed.'
-									})
-								}
-								return Option.liftPredicate(text, String.isNonEmpty)
 							})
 						)
 					})
@@ -427,13 +371,15 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				if (Result.isFailure(captioned)) {
 					yield* Effect.logWarning('Caption track failed; trying another track or audio', captioned.failure)
 				} else {
-					if (captioned.success.kind === 'ready') return Option.some(captioned.success.transcript)
+					if (captioned.success.kind === 'ready') {
+						return {complete: true, text: Option.some(captioned.success.transcript)}
+					}
 					if (captioned.success.kind === 'blocked') break
 				}
 			}
 			if (Option.exists(media.duration, seconds => Duration.isGreaterThan(seconds, MAX_TRANSCRIPTION_DURATION))) {
 				yield* Effect.logInfo('No captions, and the audio is too long to transcribe')
-				return Option.none()
+				return NO_SPEECH
 			}
 
 			const args = [
@@ -480,7 +426,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			})
 			if (!Option.exists(seconds, length => Duration.isLessThanOrEqualTo(length, MAX_TRANSCRIPTION_DURATION))) {
 				yield* Effect.logInfo('No captions, and the audio is too long or of unknown length to transcribe')
-				return Option.none()
+				return NO_SPEECH
 			}
 			return yield* listen(budget, userId, {file: audio, progress, seconds})
 		})

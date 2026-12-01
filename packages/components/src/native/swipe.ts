@@ -49,7 +49,7 @@ function named(items: readonly ToolbarMenuItem[]) {
 	return (payload: unknown) => {
 		if (!Predicate.hasProperty(payload, 'actionName')) return undefined
 		return pipe(
-			Array.findFirst(items, item => item.id === payload.actionName && item.disabled !== true),
+			Array.findFirst(items, item => item.id === payload.actionName),
 			Option.map(item => item.id),
 			Option.getOrUndefined
 		)
@@ -108,18 +108,20 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 				Array.filter(part => part !== ''),
 				Array.join(', ')
 			)
-			// The menu's items are the row's VoiceOver custom actions.
+			// Only the menu's enabled items are the row's VoiceOver custom actions.
 			const base = Option.match(Option.fromUndefinedOr(options.actions), {
 				onNone: () => h.view,
-				onSome: found =>
-					found.choose(
+				onSome: found => {
+					const enabled = Array.filter(found.items, item => item.disabled !== true)
+					return found.choose(
 						h.view.prop(
 							'accessibilityActions',
-							Array.map(found.items, item => ({label: item.label, name: item.id}))
+							Array.map(enabled, item => ({label: item.label, name: item.id}))
 						),
 						'accessibilityAction',
-						named(found.items)
+						named(enabled)
 					)
+				}
 			})
 			const element = Option.match(Option.fromUndefinedOr(options.select), {
 				onNone: () => base,

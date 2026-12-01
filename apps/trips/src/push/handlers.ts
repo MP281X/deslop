@@ -1,8 +1,9 @@
-import {Effect} from 'effect'
+import {Effect, pipe} from 'effect'
 
 import {PushRpcs} from './contract.ts'
 import {Push} from './server.ts'
 
+import {Activities} from '#activities/server.ts'
 import {Rounds} from '#rounds/server.ts'
 
 // A round follows each registration, so a phone that registers inside a flight's window gets its Live Activity and the alerts it is owed at once; activities start only this way.
@@ -10,7 +11,9 @@ export const pushHandlers = PushRpcs.toLayerHandler(
 	'push.register',
 	Effect.gen(function* () {
 		const push = yield* Push
+		const activities = yield* Activities
 		const rounds = yield* Rounds
-		return input => Effect.andThen(push.register(input), rounds.tick)
+		return input =>
+			pipe(push.register(input), Effect.andThen(activities.clearStartHold(input)), Effect.andThen(rounds.tick))
 	})
 )

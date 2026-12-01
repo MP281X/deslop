@@ -30,6 +30,9 @@ export const ImageType = Schema.Literals(['image/jpeg', 'image/png', 'image/webp
 export type FileType = typeof FileType.Type
 export const FileType = Schema.Literals(['image/jpeg', 'video/mp4', 'video/quicktime'])
 
+type NoteStatus = typeof NoteStatus.Type
+const NoteStatus = Schema.Literals(['organizing', 'ready', 'failed'])
+
 // One row of `notes`, and what the server, the web and the phone know a note by: absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
 export class Note extends Model.Class<Note>('Note')({
 	author: Model.FieldOption(Schema.String),
@@ -45,7 +48,8 @@ export class Note extends Model.Class<Note>('Note')({
 	requester: Model.Sensitive(User.fields.id),
 	screenText: Model.FieldOption(Schema.String),
 	source: Source,
-	status: Schema.Literals(['organizing', 'ready', 'failed']),
+	// A retry can ask for fresh speech without removing the currently saved transcript.
+	status: Schema.Literals([...NoteStatus.literals, 'refreshing']),
 	summary: Schema.String,
 	text: Schema.String,
 	title: Schema.String,
@@ -56,9 +60,24 @@ export class Note extends Model.Class<Note>('Note')({
 	static readonly table = 'notes'
 }
 
+export function visibleStatus(status: Note['status']) {
+	if (status === 'refreshing') return 'organizing' as const
+	return status satisfies NoteStatus
+}
+
 // What the list shows per note: the note without its long texts and requester, and its tags in the order the AI gave them.
 export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
-	...Struct.omit(Model.fields(Note), ['body', 'content', 'requester', 'screenText', 'text', 'topics', 'transcript']),
+	...Struct.omit(Model.fields(Note), [
+		'body',
+		'content',
+		'requester',
+		'screenText',
+		'status',
+		'text',
+		'topics',
+		'transcript'
+	]),
+	status: NoteStatus,
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}
 
@@ -169,7 +188,10 @@ export const NoteChange = Schema.TaggedUnion({
 	retry: {requester: UserId},
 	share: {capture: Capture},
 	stop: {},
-	video: {content: Schema.Option(Schema.String), transcript: Schema.Option(Schema.String)}
+	video: {
+		content: Schema.Option(Schema.String),
+		transcript: Schema.Option(Schema.Struct({complete: Schema.Boolean, text: Schema.Option(Schema.String)}))
+	}
 })
 
 export const NotesRpcs = RpcGroup.make(

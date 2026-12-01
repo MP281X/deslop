@@ -8,30 +8,48 @@ export function pageAspect(width: number, height: number) {
 	return width / height
 }
 
-// What one opened reader has passed: the chapters its strip shows, the chapter in view and those it finished. The strip is kept from the first page turn on and only grows at its end, so a revised page or a filled gap cannot move the reader, and every page index the strip reported still names the same page.
+// The chapters the reader shows, the chapter in view and those it finished. Once opened, the strip only grows at its end, so revisions and filled gaps cannot move existing pages.
 export type ReaderState = {
 	finished: HashSet.HashSet<ChapterNumber>
 	inView: Option.Option<ChapterNumber>
 	strip: ChapterList
 }
 
-// The chapters a reader shows: the opened one and the next until its first page turn keeps them.
+// The chapters a reader shows: initially the opened chapter and the next one.
 export function stripOf(state: ReaderState, following: ChapterList) {
 	return Array.match(state.strip, {onEmpty: () => Array.take(following, 2), onNonEmpty: shown => shown})
 }
 
-// The reading positions one page turn saves, in order, and the reader's next state; none for a page past the strip. Passing into the next chapter finishes every page of the one before it, and reaching the last chapter of the strip adds the next one.
-export function turnPage(state: ReaderState, turn: {following: ChapterList; index: number; opened: ChapterNumber}) {
+// Add one chapter ahead once the reader is in the last chapter of the strip.
+export function extendStrip(shown: ChapterList, following: ChapterList, current: ChapterNumber) {
+	if (!Option.exists(Array.last(shown), chapter => chapter.number === current)) return shown
+	return pipe(
+		following,
+		Array.findFirst(chapter => chapter.number > current),
+		Option.match({onNone: () => shown, onSome: chapter => [...shown, chapter]})
+	)
+}
+
+// The position and state after a turn, and the positions to save, in order. Passing into the next chapter finishes every page of the one before it.
+export function turnPage(
+	state: ReaderState,
+	turn: {following: ChapterList; opened: ChapterNumber; pages: Array.NonEmptyReadonlyArray<number>}
+) {
 	const shown = stripOf(state, turn.following)
+	const first = Array.headNonEmpty(turn.pages)
+	const last = Array.lastNonEmpty(turn.pages)
 	return pipe(
 		Array.zip(
 			shown,
 			Array.scan(shown, 0, (total, chapter) => total + chapter.pages.length)
 		),
-		Array.findFirst(pair => turn.index < pair[1] + pair[0].pages.length),
+		Array.findFirst(pair => first < pair[1] + pair[0].pages.length),
 		Option.map(pair => {
 			const chapter = pair[0]
-			const page = turn.index - pair[1]
+			// The left page of a spread counts as read when it is the chapter's last page.
+			const atEnd = last === pair[1] + chapter.pages.length - 1
+			const index = Boolean.match(atEnd, {onFalse: () => first, onTrue: () => last})
+			const page = index - pair[1]
 			const previous = Option.getOrElse(state.inView, () => turn.opened)
 			const before = Array.findFirst(shown, item => item.number === previous && item.number < chapter.number)
 			const passed = Option.match(before, {
@@ -39,10 +57,10 @@ export function turnPage(state: ReaderState, turn: {following: ChapterList; inde
 				onSome: item => HashSet.add(state.finished, item.number)
 			})
 			// A finished chapter stays finished while it is read again; only "Unread" in the list starts it over.
-			const finished = Boolean.match(
-				page === chapter.pages.length - 1 || Option.exists(chapter.reading, reading => reading.done),
-				{onFalse: () => passed, onTrue: () => HashSet.add(passed, chapter.number)}
-			)
+			const finished = Boolean.match(atEnd || Option.exists(chapter.reading, reading => reading.done), {
+				onFalse: () => passed,
+				onTrue: () => HashSet.add(passed, chapter.number)
+			})
 			const saves: (typeof ReadingPosition.json.Type)[] = [
 				...Option.toArray(
 					Option.map(before, item => ({
@@ -57,19 +75,9 @@ export function turnPage(state: ReaderState, turn: {following: ChapterList; inde
 			const next: ReaderState = {
 				finished,
 				inView: Option.some(chapter.number),
-				strip: pipe(
-					Array.last(shown),
-					Option.exists(item => item.number === chapter.number),
-					Boolean.match({
-						onFalse: () => shown,
-						onTrue: () => [
-							...shown,
-							...Option.toArray(Array.findFirst(turn.following, item => item.number > chapter.number))
-						]
-					})
-				)
+				strip: extendStrip(shown, turn.following, chapter.number)
 			}
-			return {next, saves}
+			return {index, next, saves}
 		})
 	)
 }

@@ -6,6 +6,7 @@ import {
 	Context,
 	Duration,
 	Effect,
+	Fiber,
 	FileSystem,
 	Function,
 	Layer,
@@ -31,7 +32,7 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {changeNote, newNote} from './changes.ts'
 import {isVideo} from './content.ts'
-import {Note, NoteChange, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry} from './contract.ts'
+import {Note, NoteChange, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry, visibleStatus} from './contract.ts'
 import type {Capture, FileType, Image, Organization} from './contract.ts'
 import {indexNotes, migrations} from './migrations.ts'
 import {Runs} from './runs.ts'
@@ -224,13 +225,35 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 
 		// A change that stores a provider's answer or settles the run; each try takes the permit on its own, so the pause before the next does not hold it.
 		function persist(id: NoteId, update: NoteChange) {
-			return pipe(changeIn(id, update), sql.withTransaction, runs.exclusive, untilStored, asNotesError)
+			return pipe(
+				changeIn(id, update),
+				sql.withTransaction,
+				// A share must see an unrecorded run as soon as its final write fails for good.
+				Effect.tapError(error => {
+					if (NoteChange.isAnyOf(['stop'])(update) && !busy(error)) return runs.unrecord(id)
+					return Effect.void
+				}),
+				runs.exclusive,
+				untilStored,
+				asNotesError
+			)
 		}
 
 		// Called in the transaction that leaves the note organizing: once it commits, the person has asked again, the claim looks at once and the run links back to this request.
 		function organizeLater(id: NoteId) {
 			return Effect.flatMap(Effect.option(Effect.currentSpan), request => sql.afterCommit(runs.requested(id, request)))
 		}
+
+		// Only a new share asks a failed note again; resending the same capture pays for nothing.
+		const share = Effect.fnUntraced(function* (saved: Note, capture: Capture, requester: UserId) {
+			if (saved.id === capture.id) return
+			yield* storeChange(saved, NoteChange.cases.share.make({capture}))
+			if (saved.status === 'failed' || runs.isUnrecorded(saved.id)) {
+				yield* changeIn(saved.id, NoteChange.cases.retry.make({requester}))
+				yield* sql.afterCommit(Effect.asVoid(runs.cancel(saved.id)))
+				yield* organizeLater(saved.id)
+			}
+		})
 
 		// A new note is searchable and waits for a claim from the transaction that saves it.
 		function insertNote(note: ReturnType<typeof newNote>) {
@@ -363,7 +386,16 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 
 		// The note, or the failure of an id no note has.
 		function get(id: NoteId) {
-			return Effect.flatMap(findNote(id), Option.match({onNone: () => Effect.fail(missing), onSome: Effect.succeed}))
+			return Effect.flatMap(
+				findNote(id),
+				Option.match({
+					onNone: () => Effect.fail(missing),
+					onSome: note =>
+						Effect.succeed(
+							Note.make({...Struct.pick(note, Struct.keys(Note.fields)), status: visibleStatus(note.status)})
+						)
+				})
+			)
 		}
 
 		return {
@@ -381,14 +413,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 							onNone: Effect.fnUntraced(function* () {
 								return yield* Option.match(yield* findSaved({id: input.id, url}), {
 									onNone: () => Effect.as(insertNote(newNote(userId, {...input, text}, url, Option.none())), input.id),
-									// A share of a saved note adds its new words, unless it is the same capture sent again; only a new share asks a failed note again, so a resend pays for nothing. A capture id that joins another note's link stays retired into it, so its resend after that note's deletion is refused as deleted.
+									// Keep the joined id retired, so its resend after deletion is refused as deleted.
 									onSome: Effect.fnUntraced(function* (found: Note) {
-										yield* storeChange(found, NoteChange.cases.share.make({capture: {...input, text}}))
+										yield* share(found, {...input, text}, userId)
 										if (found.id !== input.id) yield* retire({id: input.id, mergedInto: Option.some(found.id)})
-										if ((found.status === 'failed' || runs.isUnrecorded(found.id)) && found.id !== input.id) {
-											yield* changeIn(found.id, NoteChange.cases.retry.make({requester: userId}))
-											yield* organizeLater(found.id)
-										}
 										return found.id
 									})
 								})
@@ -397,6 +425,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 						})
 					),
 					sql.withTransaction,
+					runs.exclusive,
 					asNotesError
 				)
 				return id
@@ -431,18 +460,19 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			persist,
 			regenerate: Effect.fn('Notes.regenerate')(function* (userId: UserId, id: NoteId) {
 				yield* get(id)
-				// The save and the stop hold the permit every write of the run waits for. A save that fails, at the write lock or at its commit, leaves the run to store its answer; a committed one stops the run before any of its writes, so what the old run still brings is dropped and no claim starts the note before the run has ended. A caller that goes away at the commit cannot part the two: the save and the stop end together.
-				yield* runs.exclusive(
+				// Signal cancellation only after commit; the old run keeps its slot until cleanup, without holding up other saves.
+				const stopping = yield* runs.exclusive(
 					Effect.uninterruptible(
 						pipe(
 							changeIn(id, NoteChange.cases.retry.make({requester: userId})),
 							Effect.andThen(organizeLater(id)),
 							sql.withTransaction,
 							asNotesError,
-							Effect.andThen(runs.stop(id))
+							Effect.andThen(runs.cancel(id))
 						)
 					)
 				)
+				yield* Effect.forEach(Option.toArray(stopping), Fiber.await, {concurrency: 1, discard: true})
 			}, withReactivity),
 			remove: Effect.fn('Notes.remove')(
 				function* (id: NoteId) {
@@ -481,7 +511,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 									onNone: () =>
 										Effect.andThen(storeChange(current, NoteChange.cases.resolve.make({url})), findNote(id)),
 									onSome: Effect.fnUntraced(function* (saved: Note) {
-										yield* storeChange(saved, NoteChange.cases.share.make({capture: {id, text: current.text}}))
+										yield* share(saved, {id, text: current.text}, current.requester)
 										yield* storeChange(current, NoteChange.cases.remove.make({into: Option.some(saved.id)}))
 										return Option.none<Note>()
 									})

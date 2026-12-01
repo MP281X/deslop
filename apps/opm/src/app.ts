@@ -2,7 +2,7 @@ import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 import type {Mount} from '@effect/ui'
 import type {Html} from '@effect/ui/html'
 
-import {Array, Boolean, Effect, Function, HashMap, HashSet, Option, Schema, Stream, pipe} from 'effect'
+import {Boolean, Effect, Function, HashMap, HashSet, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -111,19 +111,13 @@ function movePage($: Step, direction: Direction) {
 	if (target === undefined || $.model.reader === undefined) return $
 	const reading = chapterView($.model, target)
 	if (reading === undefined) return $
-	const position = reading.turn + direction
-	const turn = reading.turns[position]
-	if (turn === undefined) return $
-	// The left page of a final spread counts as read.
-	const page = Boolean.match(position === reading.turns.length - 1, {
-		onFalse: () => Array.headNonEmpty(turn),
-		onTrue: () => Array.lastNonEmpty(turn)
-	})
+	const pages = reading.turns[reading.turn + direction]
+	if (pages === undefined) return $
 	const turned = Option.getOrUndefined(
-		turnPage($.model.reader, {following: reading.following, index: page, opened: target.number})
+		turnPage($.model.reader, {following: reading.following, opened: target.number, pages})
 	)
 	if (turned === undefined) return $
-	return $.evolve({reader: {...$.model.reader, ...turned.next, bars: false, page}}).run(
+	return $.evolve({reader: {...$.model.reader, ...turned.next, bars: false, page: turned.index}}).run(
 		Command.asNoop(Save.make({updates: turned.saves}))
 	)
 }

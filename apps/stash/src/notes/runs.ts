@@ -33,7 +33,6 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 		const signals = yield* Queue.sliding<void>(1)
 		// Claims, starts, stops, removals and a run's writes take turns, so no claim starts a note that is being stopped or deleted.
 		const dispatch = yield* Semaphore.make(1)
-		// The request each run follows from, kept only to link its trace.
 		const requests = MutableHashMap.empty<NoteId, Tracer.Span>()
 		// Notes whose last run ended without its outcome stored, because every write failed. No claim starts them again until the person asks again or the server restarts, so a storage failure costs one run per note per server run, which asks until it has one answer, at most twice when the provider answers with an error; kept in memory, not in a table.
 		const unrecorded = MutableHashSet.empty<NoteId>()
@@ -41,6 +40,18 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 		const queued = MutableHashMap.empty<NoteId, Pending>()
 		const progress = MutableHashMap.empty<NoteId, Progress>()
 		return {
+			// Request cancellation before giving up the turn, but keep the fiber registered until cleanup ends.
+			cancel: Effect.fn('Runs.cancel')((id: NoteId) =>
+				Effect.sync(() =>
+					Option.map(FiberMap.getUnsafe(running, id), fiber => {
+						fiber.addObserver(() => {
+							Queue.offerUnsafe(signals, undefined)
+						})
+						fiber.interruptUnsafe()
+						return fiber
+					})
+				)
+			),
 			// Reads the notes waiting and queues every one this server is neither queuing nor running, in one turn, so repeated signals and scans start each note once.
 			claim: <E, R>(read: Effect.Effect<readonly Pending[], E, R>) =>
 				Semaphore.withPermit(

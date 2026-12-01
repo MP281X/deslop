@@ -1,4 +1,17 @@
-import {Array, Boolean, DateTime, Duration, Function, HashMap, Option, Stream, String, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	DateTime,
+	Duration,
+	Filter,
+	Function,
+	HashMap,
+	Number,
+	Option,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
 import type {
 	RepositoryName,
@@ -21,6 +34,7 @@ const LOG_LINE = /^(\d{4}-\d{2}-\d{2}T\S+Z) (.*)$/u
 // A runner command such as `##[error]` or `[command]`; group and action markers only divide the page.
 const LOG_COMMAND =
 	/^(?:##)?\[(command|debug|error|group|endgroup|notice|section|start-action|end-action|warning)(?: [^\]]*)?\](.*)$/u
+const ACTION_HEADER = /^Run (?:\.\/|docker:\/\/|[^\s/]+\/[^\s@]+@)/u
 // oxlint-disable-next-line eslint/no-control-regex -- ANSI escapes start with the ESC control character.
 const ANSI = /\u001B\[[0-9;]*m/gu
 // A step an action runs rather than the workflow's own command: its output is setup, checkout or cleanup chatter.
@@ -221,31 +235,160 @@ export function logLines<E, R>(log: Stream.Stream<string, E, R>) {
 	)
 }
 
-// One runner line as a log record on the step whose time holds it, the job otherwise, so a buffered line written late still finds its step.
+type RunnerLine = {
+	readonly command: string
+	readonly message: string
+	readonly nanos: Duration.Duration
+	readonly script: boolean
+	readonly time: DateTime.Utc
+}
+
+// The runner prints scripts in cyan and action arguments under a with: or env: header.
+function runPreamble(title: string, line: RunnerLine) {
+	return (
+		(line.script && title === `Run ${String.trim(line.message)}`) ||
+		(Option.isSome(String.match(ACTION_HEADER)(title)) &&
+			(line.message === 'with:' || line.message === 'env:' || line.command === 'endgroup'))
+	)
+}
+
+function runnerBoundary(command: string, message: string) {
+	if (command === '' && message === 'Post job cleanup.') return 'post'
+	if (
+		(command === 'debug' && message === 'Starting: Complete job') ||
+		(command === '' &&
+			Array.contains(
+				[
+					'Evaluate and set job outputs',
+					'Evaluate and set environment url',
+					'Uploading runner diagnostic logs',
+					'Cleaning up orphan processes'
+				],
+				message
+			))
+	) {
+		return 'complete'
+	}
+	return 'none'
+}
+
+function stepBoundary(name: string) {
+	if (name === 'Complete job') return 'complete'
+	if (name === 'Set up job') return 'none'
+	if (String.startsWith('Post ')(name)) return 'post'
+	return 'run'
+}
+
+type StepWindow = {
+	readonly boundary: ReturnType<typeof stepBoundary>
+	readonly end: number
+	readonly number: WorkflowStepNumber
+	readonly spanId: SpanId
+	readonly start: number
+}
+
+function stepReader(job: WorkflowJob['workflow_job']) {
+	const successful = Option.contains(job.conclusion, 'success')
+	const steps = pipe(
+		stepsOf(job),
+		finished =>
+			Boolean.match(successful, {
+				onFalse: () => finished,
+				onTrue: () =>
+					pipe(
+						finished,
+						Array.filter(step => !Option.contains(step.conclusion, 'skipped')),
+						Array.sortWith(step => step.number, Number.Order)
+					)
+			}),
+		Array.map(
+			step =>
+				({
+					boundary: stepBoundary(step.name),
+					end: DateTime.toEpochMillis(step.completed),
+					number: step.number,
+					spanId: stepSpanId(job.id, step.number),
+					start: DateTime.toEpochMillis(step.started)
+				}) satisfies StepWindow
+		)
+	)
+	const final = Array.last(steps)
+	const seen = {
+		active: Option.none<StepWindow>(),
+		cleanup: Option.none<Duration.Duration>(),
+		pending: Option.none<{readonly step: StepWindow; readonly title: string}>()
+	}
+	const jobSpan = jobSpanId(job.id)
+	const spanOf = Option.match({onNone: () => jobSpan, onSome: (step: StepWindow) => step.spanId})
+	function nextStep(boundary: StepWindow['boundary'], second: number) {
+		const number = Option.match(seen.active, {onNone: Function.constant(0), onSome: step => step.number})
+		return Array.findFirst(steps, step => step.number > number && step.start === second && step.boundary === boundary)
+	}
+	return (line: RunnerLine) => {
+		const time = DateTime.toEpochMillis(line.time)
+		function within(step: StepWindow) {
+			return time >= step.start && time <= step.end
+		}
+		const exact = Array.findFirst(steps, within)
+		if (!successful) return spanOf(exact)
+		const second = Math.floor(time / 1000) * 1000
+		for (const pending of Option.toArray(seen.pending)) {
+			if (runPreamble(pending.title, line)) seen.active = Option.some(pending.step)
+		}
+		if (!line.script || String.trim(line.message) !== '') seen.pending = Option.none()
+		if (line.command === 'group' && String.startsWith('Run ')(line.message)) {
+			seen.pending = Option.map(nextStep('run', second), step => ({step, title: line.message}))
+		}
+		const boundary = runnerBoundary(line.command, line.message)
+		// A runner can begin cleanup without a corresponding step in the job's metadata.
+		if (
+			boundary === 'complete' &&
+			Option.isNone(seen.cleanup) &&
+			Option.exists(final, step => step.boundary === 'run' && step.end === second)
+		) {
+			seen.cleanup = Option.some(line.nanos)
+		}
+		if (Option.exists(seen.cleanup, at => Duration.isGreaterThanOrEqualTo(line.nanos, at))) return jobSpan
+		if (boundary !== 'none') {
+			seen.active = Option.orElse(nextStep(boundary, second), () => seen.active)
+		}
+		// A completion reported to whole seconds includes that second.
+		function inCompletionSecond(step: StepWindow) {
+			return step.end === second && time >= step.start
+		}
+		return pipe(
+			seen.active,
+			Option.filter(step => within(step) || inCompletionSecond(step)),
+			Option.orElse(() => exact),
+			Option.orElse(() => Array.findLast(steps, inCompletionSecond)),
+			spanOf
+		)
+	}
+}
+
+// One runner line as a log record, with reported times used where no runner header identifies the step.
 function lineReader(event: WorkflowJob) {
 	const traceId = traceIdOf(event.workflow_job.run_id, event.workflow_job.run_attempt)
-	const steps = Array.map(stepsOf(event.workflow_job), step => ({
-		end: step.completed,
-		spanId: stepSpanId(event.workflow_job.id, step.number),
-		start: step.started
-	}))
+	const spanOf = stepReader(event.workflow_job)
 	return (raw: string) =>
 		pipe(
 			raw,
-			String.replaceAll(ANSI, ''),
 			String.trim,
 			String.match(LOG_LINE),
 			Option.flatMap(match => {
-				const message = match[2] ?? ''
+				const rawMessage = match[2] ?? ''
+				const message = String.replaceAll(ANSI, '')(rawMessage)
 				return Option.map(DateTime.make(match[1] ?? ''), date => ({
 					...Option.match(String.match(LOG_COMMAND)(message), {
 						onNone: () => ({command: '', message}),
 						onSome: command => ({command: command[1] ?? '', message: command[2] ?? ''})
 					}),
 					nanos: lineNanos(match[1] ?? '', date),
+					script: String.startsWith('\u001B[36;1m')(rawMessage),
 					time: date
 				}))
 			}),
+			Option.map(line => ({...line, spanId: spanOf(line)})),
 			Option.filter(
 				line => String.trim(line.message) !== '' && line.command !== 'group' && line.command !== 'endgroup'
 			),
@@ -257,17 +400,7 @@ function lineReader(event: WorkflowJob) {
 						observedTimeUnixNano: Option.none(),
 						severityNumber: Option.some(severityOf(line.command)),
 						severityText: Option.none(),
-						spanId: Option.some(
-							pipe(
-								steps,
-								Array.findFirst(
-									step =>
-										DateTime.isGreaterThanOrEqualTo(line.time, step.start) &&
-										DateTime.isLessThanOrEqualTo(line.time, step.end)
-								),
-								Option.match({onNone: () => jobSpanId(event.workflow_job.id), onSome: step => step.spanId})
-							)
-						),
+						spanId: Option.some(line.spanId),
 						timeUnixNano: Option.some(line.nanos),
 						traceId: Option.some(traceId)
 					}) satisfies ExportedLog
@@ -281,7 +414,6 @@ function warns(record: ExportedLog) {
 
 // The records a job's log keeps, as they are read: a failed job keeps every line; a successful one keeps runner warnings and errors, and the last ten lines of each of its own steps, which hold their test, lint or build summary.
 export function jobRecords<E, R>(event: WorkflowJob, lines: Stream.Stream<string, E, R>) {
-	const read = lineReader(event)
 	const failed = failedConclusion(event.workflow_job.conclusion)
 	const own = pipe(
 		stepsOf(event.workflow_job),
@@ -289,10 +421,10 @@ export function jobRecords<E, R>(event: WorkflowJob, lines: Stream.Stream<string
 		Array.map(step => stepSpanId(event.workflow_job.id, step.number))
 	)
 	return pipe(
-		lines,
+		Stream.suspend(() => Stream.filterMap(lines, Filter.fromPredicateOption(lineReader(event)))),
 		Stream.map(Option.some),
 		// The closing none arrives only when the log ended cleanly: a download cut short emits no step's last lines, which its retry would store again in another batch.
-		Stream.concat(Stream.make(Option.none<string>())),
+		Stream.concat(Stream.make(Option.none<ExportedLog>())),
 		Stream.mapAccum(
 			() => HashMap.empty<string, readonly ExportedLog[]>(),
 			(tails, line) =>
@@ -308,37 +440,32 @@ export function jobRecords<E, R>(event: WorkflowJob, lines: Stream.Stream<string
 								Array.filter(record => !warns(record))
 							)
 						] as const,
-					onSome: content =>
-						Option.match(read(content), {
-							onNone: () => [tails, []] as const,
-							// An export's record, as the steps' last lines emitted at the end are.
-							onSome: (record: ExportedLog) => {
-								const kept = Array.filter([record], () => failed || warns(record))
-								if (failed) return [tails, kept] as const
-								return pipe(
-									record.spanId,
-									Option.filter(span => Array.contains(own, span)),
-									Option.match({
-										onNone: () => [tails, kept] as const,
-										onSome: span =>
-											[
-												HashMap.set(
-													tails,
-													span,
-													pipe(
-														tails,
-														HashMap.get(span),
-														Option.getOrElse(Array.empty<ExportedLog>),
-														Array.takeRight(9),
-														Array.append(record)
-													)
-												),
-												kept
-											] as const
-									})
-								)
-							}
-						})
+					onSome: record => {
+						const kept = Array.filter([record], () => failed || warns(record))
+						if (failed) return [tails, kept] as const
+						return pipe(
+							record.spanId,
+							Option.filter(span => Array.contains(own, span)),
+							Option.match({
+								onNone: () => [tails, kept] as const,
+								onSome: span =>
+									[
+										HashMap.set(
+											tails,
+											span,
+											pipe(
+												tails,
+												HashMap.get(span),
+												Option.getOrElse(Array.empty<ExportedLog>),
+												Array.takeRight(9),
+												Array.append(record)
+											)
+										),
+										kept
+									] as const
+							})
+						)
+					}
 				})
 		)
 	)

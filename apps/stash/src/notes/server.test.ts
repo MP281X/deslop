@@ -27,7 +27,7 @@ import {TestClock} from 'effect/testing'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {NoteId, NotesError, TagName} from './contract.ts'
+import {Extraction, NoteChange, NoteId, NotesError, TagName} from './contract.ts'
 import type {Organization} from './contract.ts'
 import {Runs} from './runs.ts'
 import {Notes} from './server.ts'
@@ -42,6 +42,8 @@ import {Transcripts} from '#transcripts/server.ts'
 
 const SHORT = 'https://t.co/fixture'
 const FINAL = 'https://example.com/final'
+const VIDEO = 'https://www.youtube.com/watch?v=fixture'
+const RECOVERED = '[00:02] Recovered words.\n[02:02] Last words.\n'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
 const SECOND = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02')
 const THIRD = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c03')
@@ -64,12 +66,25 @@ function servicesOn<D, S>(
 	sources: Layer.Layer<Sources, never, S>,
 	organize: Organizer['Service']['organize'],
 	media: Partial<Media['Service']> = {},
-	transcripts: Partial<Transcripts['Service']> = {}
+	transcripts: Partial<Transcripts['Service']> = {},
+	hooks: {beforeStop?: (id: NoteId) => Effect.Effect<void>; afterStopError?: (id: NoteId) => Effect.Effect<void>} = {}
 ) {
 	return pipe(
 		layerOrganizing,
 		Layer.provideMerge(Listing.layer),
-		Layer.provideMerge(Notes.layer(directory)),
+		Layer.provideMerge(
+			Layer.flatMap(Notes.layer(directory), context => {
+				const notes = Context.get(context, Notes)
+				return Layer.succeed(Notes, {
+					...notes,
+					persist: Effect.fnUntraced(function* (id: NoteId, change: NoteChange) {
+						if (!NoteChange.isAnyOf(['stop'])(change)) return yield* notes.persist(id, change)
+						if (hooks.beforeStop !== undefined) yield* hooks.beforeStop(id)
+						return yield* Effect.tapError(notes.persist(id, change), () => hooks.afterStopError?.(id) ?? Effect.void)
+					})
+				})
+			})
+		),
 		Layer.provideMerge(database),
 		Layer.provide([
 			Runs.layer,
@@ -228,6 +243,7 @@ const joiningLayer = Layer.provideMerge(
 		Layer.unwrap(
 			Effect.map(Gate, gate =>
 				Layer.mock(Sources, {
+					extract: () => Effect.fail(NotesError.make({message: 'Offline'})),
 					resolve: url =>
 						Boolean.match(url === SHORT, {
 							onFalse: () => Effect.succeed(url),
@@ -304,6 +320,221 @@ function settled(listing: Listing['Service'], count: number) {
 		Stream.runHead
 	)
 }
+
+it.layer(joiningLayer)(test =>
+	test.effect(
+		'a fresh short share retries the failed note it joins, but a resend does not',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const listing = yield* Listing
+			const original = UserId.make('github:1')
+			const requester = UserId.make('github:2')
+			yield* notes.capture(original, {id: FIRST, text: FINAL})
+			yield* settled(listing, 1)
+			assert.strictEqual((yield* notes.get(FIRST)).status, 'failed')
+
+			const capture = {id: SECOND, text: `${SHORT} New words`}
+			yield* notes.capture(requester, capture)
+			yield* Deferred.succeed(yield* Gate, undefined)
+			yield* settled(listing, 1)
+			const retried = yield* notes.get(FIRST)
+			assert.deepStrictEqual(
+				[retried.status, retried.requester, retried.text, retried.issue],
+				['failed', requester, `${FINAL}\nNew words`, Option.some('Offline')]
+			)
+			assert.strictEqual(yield* notes.capture(original, capture), FIRST)
+			const afterResend = yield* notes.get(FIRST)
+			assert.deepStrictEqual([afterResend.status, afterResend.requester], ['failed', requester])
+		})
+	)
+)
+
+it.layer(NodeServices.layer)(test =>
+	test.effect(
+		'starts a redirected retry even when the previous run is still cleaning up',
+		Effect.fnUntraced(function* () {
+			const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const cleaning = yield* Deferred.make<void>()
+			const finish = yield* Deferred.make<void>()
+			const calls = yield* Ref.make(0)
+			const context = yield* Layer.build(
+				servicesOn(
+					directory,
+					Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer),
+					Layer.mock(Sources, {
+						extract: () => Effect.fail(NotesError.make({message: 'Offline'})),
+						resolve: () => Effect.succeed(FINAL)
+					}),
+					Effect.fnUntraced(function* () {
+						if ((yield* Ref.getAndUpdate(calls, count => count + 1)) === 0) {
+							return yield* NotesError.make({message: 'First attempt failed'})
+						}
+						return ORGANIZATION
+					}),
+					{},
+					{},
+					{
+						beforeStop: Effect.fnUntraced(function* (id: NoteId) {
+							if (id !== FIRST) return
+							yield* Deferred.succeed(cleaning, undefined)
+							yield* Deferred.await(finish)
+						})
+					}
+				)
+			)
+			const notes = Context.get(context, Notes)
+			const listing = Context.get(context, Listing)
+			const requester = UserId.make('github:2')
+			yield* notes.capture(UserId.make('github:1'), {id: FIRST, text: `${FINAL} First words`})
+			yield* Deferred.await(cleaning)
+			assert.strictEqual((yield* notes.get(FIRST)).status, 'failed')
+			yield* notes.capture(requester, {id: SECOND, text: SHORT})
+			yield* pipe(
+				listing.events,
+				Stream.mapEffect(() => notes.findNote(SECOND)),
+				Stream.filter(Option.isNone),
+				Stream.runHead
+			)
+			yield* Deferred.succeed(finish, undefined)
+			yield* settled(listing, 1)
+			const done = yield* notes.get(FIRST)
+			assert.deepStrictEqual([done.status, done.requester, yield* Ref.get(calls)], ['ready', requester, 2])
+		})
+	)
+)
+
+function videoPage() {
+	return Extraction.make({
+		author: Option.none(),
+		image: Option.none(),
+		slides: Option.none(),
+		text: 'Source text',
+		title: 'Video',
+		url: VIDEO,
+		video: Option.some(VIDEO)
+	})
+}
+
+function videoNotes(
+	directory: string,
+	organize: Organizer['Service']['organize'],
+	transcript: (user: UserId) => ReturnType<Effect.Success<ReturnType<Transcripts['Service']['read']>>['transcript']>,
+	extract: Sources['Service']['extract'] = () => Effect.succeed(videoPage())
+) {
+	return Layer.unwrap(
+		Effect.map(Path.Path, path =>
+			servicesOn(
+				directory,
+				Layer.merge(SqliteClient.layer({filename: path.join(directory, 'notes.db')}), Reactivity.layer),
+				Layer.mock(Sources, {extract, resolve: () => Effect.succeed(VIDEO)}),
+				organize,
+				{budget: Effect.succeed({deadline: DateTime.makeUnsafe(0), directory}), frames: () => Effect.succeed([])},
+				{
+					read: (_budget, user) =>
+						Effect.succeed({info: 'Video details', title: 'Video', transcript: () => transcript(user)})
+				}
+			)
+		)
+	)
+}
+
+it.layer(NodeServices.layer)(test => {
+	test.effect(
+		'keeps saved later words when a redirected retry only recovers the first chunk',
+		Effect.fnUntraced(function* () {
+			const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const transcripts = yield* Ref.make(Array.empty<UserId>())
+			const retryUser = UserId.make('github:2')
+			const context = yield* Layer.build(
+				videoNotes(
+					directory,
+					() => Effect.fail(NotesError.make({message: 'Organizer unavailable'})),
+					Effect.fnUntraced(function* (user: UserId) {
+						yield* Ref.update(transcripts, Array.append(user))
+						if (user === retryUser) return {complete: false, text: Option.some('[00:02] Recovered words.\n')}
+						return {complete: true, text: Option.some(RECOVERED)}
+					})
+				)
+			)
+			const notes = Context.get(context, Notes)
+			const listing = Context.get(context, Listing)
+			const user = UserId.make('github:1')
+			yield* notes.capture(user, {id: FIRST, text: VIDEO})
+			yield* settled(listing, 1)
+			yield* notes.capture(retryUser, {id: SECOND, text: SHORT})
+			yield* settled(listing, 1)
+			const retried = yield* notes.get(FIRST)
+			assert.deepStrictEqual(
+				[retried.status, retried.transcript, yield* Ref.get(transcripts)],
+				['failed', Option.some(RECOVERED), [user, retryUser]]
+			)
+		})
+	)
+
+	test.effect.each([
+		{label: 'resumes a committed speech refresh after shutdown before transcription', regenerate: false},
+		{label: 'keeps the saved transcript when a restarted Regenerate is refused', regenerate: true}
+	])('$label', scenario =>
+		Effect.gen(function* () {
+			const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const rereading = yield* Deferred.make<void>()
+			const reads = yield* Ref.make(0)
+			const calls = yield* Ref.make(Array.empty<UserId>())
+			const retryUser = UserId.make('github:2')
+			const original = UserId.make('github:1')
+			const transcript = Effect.fnUntraced(function* (user: UserId) {
+				yield* Ref.update(calls, Array.append(user))
+				if (scenario.regenerate && user === retryUser) {
+					return yield* MediaError.make({message: 'Save a key.', reason: 'Refused'})
+				}
+				return {complete: true, text: Option.some(RECOVERED)}
+			})
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const context = yield* Layer.build(
+						videoNotes(
+							directory,
+							() =>
+								Boolean.match(scenario.regenerate, {
+									onFalse: () => Effect.fail(NotesError.make({message: 'Organizer unavailable'})),
+									onTrue: () => Effect.succeed(ORGANIZATION)
+								}),
+							transcript,
+							Effect.fnUntraced(function* () {
+								if ((yield* Ref.updateAndGet(reads, count => count + 1)) === 2) {
+									return yield* Effect.andThen(Deferred.succeed(rereading, undefined), Effect.never)
+								}
+								return videoPage()
+							})
+						)
+					)
+					const notes = Context.get(context, Notes)
+					const listing = Context.get(context, Listing)
+					yield* notes.capture(original, {id: FIRST, text: VIDEO})
+					yield* settled(listing, 1)
+					if (scenario.regenerate) {
+						yield* notes.regenerate(retryUser, FIRST)
+					} else {
+						yield* notes.capture(retryUser, {id: SECOND, text: SHORT})
+					}
+					yield* Deferred.await(rereading)
+					const kept = yield* notes.get(FIRST)
+					assert.deepStrictEqual(
+						[kept.requester, (yield* listing.item(FIRST)).status, kept.transcript, yield* Ref.get(calls)],
+						[retryUser, 'organizing', Option.some(RECOVERED), [original]]
+					)
+				})
+			)
+			const context = yield* Layer.build(videoNotes(directory, () => Effect.succeed(ORGANIZATION), transcript))
+			yield* settled(Context.get(context, Listing), 1)
+			const note = yield* Context.get(context, Notes).get(FIRST)
+			assert.deepStrictEqual(
+				[note.status, note.issue, note.transcript, yield* Ref.get(calls)],
+				['ready', Option.none(), Option.some(RECOVERED), [original, retryUser]]
+			)
+		})
+	)
+})
 
 it.layer(NodeServices.layer)(test =>
 	test.effect(
@@ -827,3 +1058,96 @@ it.layer(NodeServices.layer)(test =>
 		})
 	)
 )
+
+it.layer(NodeServices.layer)(test => {
+	test.effect(
+		'a redirected share restarts the note once its failed outcome write is rejected',
+		Effect.fnUntraced(function* () {
+			const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const path = yield* Path.Path
+			const database = SqliteClient.layer({filename: path.join(directory, 'notes.db')})
+			const rejected = yield* Deferred.make<void>()
+			const finish = yield* Deferred.make<void>()
+			const calls = yield* Ref.make(Array.empty<UserId>())
+			const context = yield* Layer.build(
+				servicesOn(
+					directory,
+					Layer.merge(database, Reactivity.layer),
+					Layer.mock(Sources, {
+						extract: () => Effect.fail(NotesError.make({message: 'Offline'})),
+						resolve: () => Effect.succeed(FINAL)
+					}),
+					Effect.fnUntraced(function* (user: UserId) {
+						yield* Ref.update(calls, Array.append(user))
+						return ORGANIZATION
+					}),
+					{},
+					{},
+					{
+						afterStopError: Effect.fnUntraced(function* (id: NoteId) {
+							if (id !== FIRST) return
+							yield* Deferred.succeed(rejected, undefined)
+							yield* Deferred.await(finish)
+						})
+					}
+				)
+			)
+			const notes = Context.get(context, Notes)
+			const listing = Context.get(context, Listing)
+			const sql = Context.get(yield* Layer.build(database), SqliteClient.SqliteClient)
+			yield* sql.unsafe(
+				`CREATE TRIGGER reject_outcome BEFORE UPDATE ON notes
+					WHEN new.id = '${FIRST}' AND new.status IN ('ready', 'failed')
+					BEGIN SELECT RAISE(ABORT, 'rejected'); END`
+			)
+			const owner = UserId.make('github:1')
+			const retry = UserId.make('github:2')
+			yield* notes.capture(owner, {id: FIRST, text: `${FINAL} First words`})
+			yield* Deferred.await(rejected)
+			yield* sql.unsafe('DROP TRIGGER reject_outcome')
+			yield* notes.capture(retry, {id: SECOND, text: SHORT})
+			yield* pipe(
+				listing.events,
+				Stream.mapEffect(() => notes.findNote(SECOND)),
+				Stream.filter(Option.isNone),
+				Stream.runHead
+			)
+			yield* Deferred.succeed(finish, undefined)
+			yield* TestClock.adjust('1 minute')
+			assert.deepStrictEqual([(yield* notes.get(FIRST)).status, yield* Ref.get(calls)], ['ready', [owner, retry]])
+		})
+	)
+
+	test.effect(
+		'saves unrelated text while Regenerate is still waiting for cleanup',
+		Effect.fnUntraced(function* () {
+			const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const started = yield* Deferred.make<void>()
+			const cleaning = yield* Deferred.make<void>()
+			const finish = yield* Deferred.make<void>()
+			const owner = UserId.make('github:1')
+			const context = yield* Layer.build(
+				notesIn(directory, (user, input) => {
+					if (user !== owner || input.note.id !== FIRST) return Effect.succeed(ORGANIZATION)
+					return pipe(
+						Deferred.succeed(started, undefined),
+						Effect.andThen(Effect.never),
+						Effect.ensuring(Effect.andThen(Deferred.succeed(cleaning, undefined), Deferred.await(finish)))
+					)
+				})
+			)
+			const notes = Context.get(context, Notes)
+			yield* notes.capture(owner, {id: FIRST, text: 'Original words'})
+			yield* Deferred.await(started)
+			const regenerating = yield* Effect.forkChild(notes.regenerate(UserId.make('github:2'), FIRST))
+			yield* Deferred.await(cleaning)
+			const capture = yield* Effect.forkChild(notes.capture(owner, {id: SECOND, text: 'Unrelated text'}))
+			yield* TestClock.adjust('3 seconds')
+			const saved = yield* notes.findNote(SECOND)
+			yield* Deferred.succeed(finish, undefined)
+			yield* Fiber.join(regenerating)
+			assert.isTrue(Option.isSome(saved))
+			assert.strictEqual(yield* Fiber.join(capture), SECOND)
+		})
+	)
+})

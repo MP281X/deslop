@@ -21,7 +21,7 @@ function item(number: number, pages: number, version = 'a') {
 const OPENED: ReaderState = {finished: HashSet.empty(), inView: Option.none(), strip: []}
 
 function turn(state: ReaderState, following: readonly ReadingChapter[], index: number) {
-	return Option.getOrThrow(turnPage(state, {following, index, opened: ChapterNumber.make(240)}))
+	return Option.getOrThrow(turnPage(state, {following, opened: ChapterNumber.make(240), pages: [index]}))
 }
 
 it('keeps the strip a reader opened while its pages are revised or a gap fills before it', () => {
@@ -35,6 +35,19 @@ it('keeps the strip a reader opened while its pages are revised or a gap fills b
 		{done: true, number: ChapterNumber.make(241), page: 1, series: 'manga'}
 	])
 	assert.deepStrictEqual(stripOf(second.next, revised), [item(240, 3), item(241, 2), item(242, 2)])
+})
+
+it('saves the first page of an interior spread and the last page of a chapter-ending spread', () => {
+	const following = [item(240, 5), item(241, 3)]
+	const opened = ChapterNumber.make(240)
+	const middle = Option.getOrThrow(turnPage(OPENED, {following, opened, pages: [1, 2]}))
+	assert.strictEqual(middle.index, 1)
+	assert.deepStrictEqual(middle.saves, [{done: false, number: opened, page: 1, series: 'manga'}])
+
+	const end = Option.getOrThrow(turnPage(middle.next, {following, opened, pages: [3, 4]}))
+	assert.strictEqual(end.index, 4)
+	assert.deepStrictEqual(end.saves, [{done: true, number: opened, page: 4, series: 'manga'}])
+	assert.deepStrictEqual(end.next.strip, following)
 })
 
 it('shows a place the server has not taken over its own, leaving other chapters as they were', () => {

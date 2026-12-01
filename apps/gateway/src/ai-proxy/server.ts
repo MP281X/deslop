@@ -38,6 +38,7 @@ import {AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, failureOptions} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
+import {openAiEndpoint, withStreamUsage} from './body.ts'
 import {AiKey, AiKeyItem, AiProvider, AiRefusalError, JsonBody, keyProvider} from './contract.ts'
 import type {AiSetKey} from './contract.ts'
 import {migrations} from './migrations.ts'
@@ -84,14 +85,11 @@ function isClaude(value: string) {
 	return pipe(value, String.match(/(?:^|\/)claude-/iu), Option.isSome)
 }
 
-function destinationOf(method: string, rest: string, model: Option.Option<AiModelId>) {
+function destinationOf(method: string, rest: string, model: Option.Option<AiModelId>, endpoint: Option.Option<string>) {
 	const path = inferencePath(rest)
 	if (Option.isNone(path)) return Result.fail(failure('Invalid inference path', 400))
 	if (String.startsWith('openai/')(rest)) {
-		if (
-			method !== 'POST' ||
-			pipe(rest, String.match(/^openai\/v1\/(?:responses|chat\/completions)(?:\?.*)?$/u), Option.isNone)
-		) {
+		if (method !== 'POST' || Option.isNone(endpoint)) {
 			return Result.fail(failure('Unknown OpenAI endpoint', 404))
 		}
 		return Result.succeed(`https://api.openai.com/${String.slice('openai/'.length)(rest)}`)
@@ -218,6 +216,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 							const method = yield* Schema.decodeUnknownEffect(
 								Schema.Literals(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
 							)(request.method)
+							const endpoint = openAiEndpoint(rest)
 							const sent = yield* Boolean.match(method === 'GET' || method === 'HEAD', {
 								onFalse: Effect.fnUntraced(function* () {
 									if (
@@ -237,13 +236,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 										Option.liftThrowable(() => new TextDecoder('utf-8', {fatal: true}).decode(bytes))(),
 										Option.flatMap(Schema.decodeOption(JsonBody)),
 										Option.map(fields => ({
-											// Chat Completions streams report usage only when asked, and without it the call's cost is never known.
-											fields: Boolean.match(
-												rest === 'openai/v1/chat/completions' &&
-													fields['stream'] === true &&
-													fields['stream_options'] === undefined,
-												{onFalse: () => fields, onTrue: () => ({...fields, stream_options: {include_usage: true}})}
-											),
+											fields: withStreamUsage(fields, endpoint),
 											model: Schema.decodeUnknownOption(AiModelId)(fields['model'])
 										})),
 										Option.match({
@@ -255,7 +248,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 								}),
 								onTrue: () => Effect.succeed({body: Option.none<string>(), model: Option.none<AiModelId>()})
 							})
-							const destination = destinationOf(method, rest, sent.model)
+							const destination = destinationOf(method, rest, sent.model, endpoint)
 							if (Result.isFailure(destination)) return destination.failure
 							const forwarded = kept(request.headers, REQUEST_HEADERS, REQUEST_PREFIXES[provider])
 							const response = yield* pipe(
