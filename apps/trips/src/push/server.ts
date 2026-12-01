@@ -8,6 +8,7 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
+import {activityDelivery} from './activity-delivery.ts'
 import {AbandonedAlert, AlertDelivery, Device, PushError, RegisteredDevice, SentAlert} from './contract.ts'
 import {cooldowns} from './cooldown.ts'
 import {migrations} from './migrations.ts'
@@ -292,9 +293,15 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'push_migrations'})
 	)
 
-	static readonly layer = Layer.provide(Layer.effect(this, this.make), [
-		this.migrations,
-		Digest.layerWebCrypto,
-		FetchHttpClient.layer
-	])
+	static readonly layer = Layer.provide(
+		Layer.effectContext(
+			Effect.gen(function* () {
+				const push = yield* Push.make
+				const sessions = yield* pushSessions
+				const apns = yield* activityDelivery(yield* Apns, sessions.prune)
+				return Context.add(Context.make(Push, push), Apns, apns)
+			})
+		),
+		[this.migrations, Digest.layerWebCrypto, FetchHttpClient.layer]
+	)
 }
