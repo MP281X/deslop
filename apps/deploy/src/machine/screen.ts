@@ -32,7 +32,7 @@ export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 	const total = Number.sumAll(Array.map(disks, disk => disk.total))
 
 	return {
-		cpu: shown(latest?.cpu ?? Option.none(), cpuPercentOf),
+		cpu: shown(Option.fromUndefinedOr(history?.latestCpu), cpuPercentOf),
 		disk: Boolean.match(total > 0, {
 			onFalse: Function.constant('—'),
 			onTrue: () => `${gibOf(used)} / ${gibOf(total)} GiB`

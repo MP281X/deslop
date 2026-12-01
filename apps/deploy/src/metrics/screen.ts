@@ -65,22 +65,28 @@ function appsOf(sample: Sample) {
 	return apps
 }
 
-// Keep the measured interval, allowing for the sampling second, not the space since the last bucket.
-function sampleSpan(samples: readonly Sample[], sample: Sample, index: number) {
+// Rollups don't locate their gaps; never paint the whole interval when only a fraction was measured.
+function sampleSpan(samples: readonly Sample[], sample: Sample, index: number, coverage: Duration.Duration) {
 	const start = DateTime.toEpochMillis(sample.since)
 	const before = pipe(
 		samples,
 		Array.get(index - 1),
 		Option.match({onNone: () => start - 1000, onSome: previous => DateTime.toEpochMillis(previous.time)})
 	)
-	if (start - before < 1500) return {from: DateTime.makeUnsafe(before), time: sample.time}
-	return {from: DateTime.makeUnsafe(start - 1000), time: sample.time}
+	const joined = Boolean.match(start - before < 1500, {onFalse: () => start - 1000, onTrue: Function.constant(before)})
+	const measured = DateTime.toEpochMillis(sample.time) - Duration.toMillis(coverage)
+	const from = Boolean.match(measured > joined + 500, {
+		onFalse: Function.constant(joined),
+		onTrue: Function.constant(measured)
+	})
+	return {from: DateTime.makeUnsafe(from), time: sample.time}
 }
 
 function readingsOf(samples: readonly Sample[]) {
 	return Array.map(
 		samples,
-		(sample, index) => ({...sampleSpan(samples, sample, index), value: sample.cpu}) satisfies Reading
+		(sample, index) =>
+			({...sampleSpan(samples, sample, index, sample.cpuCoverage), value: sample.cpu}) satisfies Reading
 	)
 }
 
@@ -106,19 +112,23 @@ export function appReadings(item: InventoryItem, history?: MachineHistory) {
 		chart.apps,
 		MutableHashMap.get(owner),
 		Option.getOrElse(() => {
-			const value = Array.zipWith(chart.machine, history.samples, (reading, sample) => ({
-				...reading,
-				value: Option.flatMap(appsOf(sample), apps =>
-					pipe(
-						apps,
-						Record.get(owner),
-						Option.match({
-							onNone: () => Option.liftPredicate(0, () => Duration.equals(sample.appsCoverage, sample.memoryCoverage)),
-							onSome: app => app.cpu
-						})
-					)
-				)
-			}))
+			const value = Array.map(history.samples, (sample, index) => {
+				const apps = appsOf(sample)
+				const app = Option.flatMap(apps, Record.get(owner))
+				const coverage = Option.match(app, {
+					onNone: () => sample.appsCoverage,
+					onSome: found => Option.getOrElse(found.cpuCoverage, () => Duration.seconds(1))
+				})
+				const cpu = Option.match(app, {
+					onNone: () =>
+						Option.liftPredicate(
+							0,
+							() => Option.isSome(apps) && Duration.equals(sample.appsCoverage, sample.memoryCoverage)
+						),
+					onSome: found => found.cpu
+				})
+				return {...sampleSpan(history.samples, sample, index, coverage), value: cpu}
+			})
 			MutableHashMap.set(chart.apps, owner, value)
 			return value
 		})
@@ -411,7 +421,12 @@ function peaks(distributions: readonly Option.Option<Distribution>[]) {
 }
 
 function sampledWorkloads(history: MachineHistory) {
-	const spans = Array.map(history.samples, (sample, index) => sampleSpan(history.samples, sample, index))
+	const spans = {
+		cpu: Array.map(history.samples, (sample, index) => sampleSpan(history.samples, sample, index, sample.cpuCoverage)),
+		memory: Array.map(history.samples, (sample, index) =>
+			sampleSpan(history.samples, sample, index, sample.memoryCoverage)
+		)
+	}
 	const cpu = Array.map(history.samples, cpuShares)
 	const memory = Array.map(history.samples, memoryShares)
 	const cpuPeak = peaks(cpu)
@@ -449,7 +464,7 @@ export function workloadSeries(usage: ReturnType<typeof sampledWorkloads>, metri
 		'system'
 	]
 	const bins = Array.getSomes(
-		Array.zipWith(usage[metric], usage.spans, (reading, span) =>
+		Array.zipWith(usage[metric], usage.spans[metric], (reading, span) =>
 			Option.map(reading, row => ({
 				at: DateTime.toEpochMillis(span.time),
 				from: DateTime.toEpochMillis(span.from),
@@ -470,7 +485,7 @@ export function diskReadings(total: number, history?: MachineHistory) {
 		history.samples,
 		(sample, index) =>
 			({
-				...sampleSpan(history.samples, sample, index),
+				...sampleSpan(history.samples, sample, index, sample.storageCoverage),
 				value: Option.map(sample.storageUsed, used => Number.clamp((used / total) * 100, {maximum: 100, minimum: 0}))
 			}) satisfies Reading
 	)

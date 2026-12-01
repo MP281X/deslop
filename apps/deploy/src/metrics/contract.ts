@@ -76,9 +76,10 @@ export const Disk = Schema.Struct({mount: Schema.String, total: Schema.Finite, u
 
 export type MachineHistory = typeof MachineHistory.Type
 export const MachineHistory = Schema.Struct({
-	// The newest reading's disks and load averages, which no chart draws over time.
+	// The newest measurement, independent of the range's accumulated samples.
 	disks: Schema.Array(Disk),
 	error: TextFromEmpty,
+	latestCpu: Schema.optionalKey(Schema.Finite),
 	load: Schema.Array(Schema.Finite),
 	samples: Schema.Array(Sample.json),
 	stale: Schema.Boolean,

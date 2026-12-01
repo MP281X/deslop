@@ -234,8 +234,11 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		const lastCounters = yield* Ref.make(Option.none<Counters>())
 		const lastApps = yield* Ref.make(Option.none<AppReading>())
 		const storage = yield* Ref.make<readonly Disk[]>([])
-		// The newest measurement's disks and load averages, which no chart draws over time.
-		const latest = yield* Ref.make<{disks: readonly Disk[]; load: readonly number[]}>({disks: [], load: []})
+		// Keep the raw reading apart from range buckets, whose latest point is an average.
+		const latest = yield* Ref.make<{disks: readonly Disk[]; latestCpu?: number; load: readonly number[]}>({
+			disks: [],
+			load: []
+		})
 		// Each source's last failure, cleared only by that source's next success, so a good sample never hides a failed save.
 		const problems = yield* Ref.make(HashMap.empty<MetricSource, string>())
 		function report(source: MetricSource, problem: Option.Option<string>) {
@@ -343,11 +346,18 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 								)
 								return [updated, [...completed, ...updated]]
 							})
+							yield* Ref.set(latest, {
+								disks: measurement.value.disks,
+								...Option.match(measurement.value.point.cpu, {
+									onNone: () => ({}),
+									onSome: value => ({latestCpu: value})
+								}),
+								load: measurement.value.load
+							})
 							yield* PubSub.publish(machineChanges, changed)
 						})
 					)
 				)
-				yield* Ref.set(latest, {disks: measurement.value.disks, load: measurement.value.load})
 				yield* report('sample', Option.none())
 			}),
 			Effect.tapError(cause => Effect.logWarning('Metrics could not be sampled', cause)),
@@ -486,14 +496,13 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				)
 			)
 			const status: Status = {
-				disks: latestReading.disks,
+				...latestReading,
 				error: pipe(
 					yield* Ref.get(problems),
 					HashMap.toValues,
 					Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 					Option.map(Array.join('; '))
 				),
-				load: latestReading.load,
 				stale: Option.match(newest, {
 					onNone: Function.constTrue,
 					onSome: at => pipe(at, DateTime.distance(observed.time), Duration.isGreaterThan(Duration.seconds(90)))

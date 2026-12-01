@@ -4,7 +4,16 @@ import {Array, DateTime, Duration, Option, Schema, pipe} from 'effect'
 
 import type {AppHour, AppSample, MachineHistory} from './contract.ts'
 import {Sample} from './contract.ts'
-import {cpuPercentOf, diskReadings, processRows, summary, workloadSeries, workloadUsage} from './screen.ts'
+import {
+	appReadings,
+	cpuPercentOf,
+	diskReadings,
+	machineReadings,
+	processRows,
+	summary,
+	workloadSeries,
+	workloadUsage
+} from './screen.ts'
 import {processKey} from './shared.ts'
 
 import {AppId, InventoryItem, ItemId, Process, UnitId} from '#inventory/contract.ts'
@@ -181,6 +190,65 @@ function machineHistory(samples: readonly Sample[]) {
 		time: DateTime.makeUnsafe(10_000)
 	} satisfies MachineHistory
 }
+
+it('keeps hours without readings blank even inside a single sparse rollup', () => {
+	const batch = Duration.hours(6)
+	const sparse = Duration.seconds(2)
+	const end = Duration.toMillis(Duration.hours(5)) + 1000
+	const owner = AppId.make('service:user:proof.service')
+	const item = {...service, scope: Option.some('user' as const)}
+	const snapshot = machineHistory([
+		sample(1000, [app(owner, 180, 15)], {step: batch}),
+		sample(end, [{...app(owner, 180, 15), cpuCoverage: Option.some(sparse)}], {
+			appsCoverage: sparse,
+			cpu: Option.some(80),
+			cpuCoverage: sparse,
+			memoryCoverage: sparse,
+			since: DateTime.makeUnsafe(2000),
+			step: batch,
+			storageCoverage: sparse
+		})
+	])
+	const spans = [0, end - 2000]
+	assert.deepStrictEqual(
+		Array.map(machineReadings(snapshot), reading => DateTime.toEpochMillis(reading.from)),
+		spans
+	)
+	assert.deepStrictEqual(
+		Array.map(appReadings(item, snapshot), reading => DateTime.toEpochMillis(reading.from)),
+		spans
+	)
+	assert.deepStrictEqual(
+		Array.map(diskReadings(600, snapshot), reading => DateTime.toEpochMillis(reading.from)),
+		spans
+	)
+	const usage = workloadUsage(snapshot)
+	assert.isDefined(usage)
+	assert.deepStrictEqual(
+		Array.map(workloadSeries(usage, 'cpu').bins, bin => bin.from),
+		spans
+	)
+	assert.deepStrictEqual(
+		Array.map(workloadSeries(usage, 'memory').bins, bin => bin.from),
+		spans
+	)
+})
+
+it('keeps a fully measured rollup spanning two adjacent storage buckets', () => {
+	const step = Duration.hours(6)
+	const coverage = Duration.hours(12)
+	assert.deepStrictEqual(
+		Array.map(
+			machineReadings(
+				machineHistory([
+					sample(Duration.toMillis(coverage), [], {cpuCoverage: coverage, since: DateTime.makeUnsafe(1000), step})
+				])
+			),
+			reading => DateTime.toEpochMillis(reading.from)
+		),
+		[0]
+	)
+})
 
 it('keeps large workloads named, combines small ones and measures the remainder against the whole machine', () => {
 	const usage = workloadUsage(

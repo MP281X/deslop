@@ -11,6 +11,7 @@ import {
 	FileSystem,
 	Function,
 	Layer,
+	Number,
 	Option,
 	Record,
 	Ref,
@@ -38,7 +39,10 @@ it.layer(NodeServices.layer)(test => {
 			const contents: Record<string, Effect.Effect<string>> = {
 				'/proc/loadavg': Effect.succeed('1 2 3'),
 				'/proc/meminfo': Effect.succeed('MemTotal: 4096 kB\nMemAvailable: 1024 kB'),
-				'/proc/stat': Effect.map(second, value => `cpu ${100 + value} 0 100 ${600 + value} 0 0 0 0`),
+				'/proc/stat': Effect.map(
+					second,
+					value => `cpu ${100 + value + Number.max(0, value - 19) * 2} 0 100 ${600 + value} 0 0 0 0`
+				),
 				'/proc/uptime': Effect.map(second, value => `${100 + value} 0`),
 				'/sys/fs/cgroup/app.service/cpu.stat': Effect.flatMap(Ref.get(slow), value => {
 					if (value) return Effect.never
@@ -69,7 +73,8 @@ it.layer(NodeServices.layer)(test => {
 				Layer.provide(layerDataStore(folder)),
 				Layer.build
 			)
-			const read = Context.get(context, Metrics).read({minutes: Duration.minutes(10)})
+			const metrics = Context.get(context, Metrics)
+			const read = metrics.read({minutes: Duration.minutes(10)})
 			const warning = Option.some('Per-app metrics exceeded their sampling window.')
 
 			yield* Ref.set(slow, true)
@@ -96,6 +101,17 @@ it.layer(NodeServices.layer)(test => {
 					Option.map(Array.map(app => app.id))
 				),
 				Option.some([AppId.make('service:system:app.service')])
+			)
+
+			// The longer bucket includes the earlier 50% readings, but the newest delta is 75% in both.
+			yield* TestClock.adjust('7 seconds')
+			const short = yield* read
+			const long = yield* metrics.read({minutes: Duration.days(30)})
+			assert.strictEqual(short.latestCpu, 75)
+			assert.strictEqual(long.latestCpu, short.latestCpu)
+			assert.notDeepEqual(
+				Option.flatMap(Array.last(short.samples), row => row.cpu),
+				Option.flatMap(Array.last(long.samples), row => row.cpu)
 			)
 		}, Effect.scoped)
 	)
