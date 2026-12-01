@@ -177,7 +177,11 @@ const WebFrame = Schema.Struct({
 	)
 })
 const sameWebFrame = Schema.toEquivalence(Schema.UndefinedOr(WebFrame))
+export type PaneName = typeof PaneName.Type
+const PaneName = Schema.Literals(['list', 'rail', 'detail'])
 const LayoutMessage = UiSchema.TaggedEnum({
+	ListMeasured: {roomy: Schema.Boolean},
+	PaneMoved: {pane: PaneName, width: Schema.Finite},
 	Resized: {height: Schema.Finite, web: Schema.optionalKey(WebFrame), width: Schema.Finite},
 	ToggledList: {}
 })
@@ -189,6 +193,8 @@ const Layout = Schema.Struct({
 	focusToggle: Schema.Boolean,
 	height: Schema.Finite,
 	listHidden: Schema.Boolean,
+	listRoomy: Schema.optionalKey(Schema.Boolean),
+	paneWidths: Schema.Record(PaneName, Schema.optionalKey(Schema.Finite)),
 	web: Schema.optionalKey(WebFrame),
 	width: Schema.Finite
 })
@@ -262,7 +268,7 @@ export const ListModel = Component.define({
 		id: Schema.UndefinedOr(Schema.String)
 	})
 }).make({
-	init: () => ({focusToggle: false, height: 0, listHidden: false, width: 0}),
+	init: () => ({focusToggle: false, height: 0, listHidden: false, paneWidths: {}, width: 0}),
 	parts: (p, model) => {
 		const panes = paneState(model, p.props)
 		const listHidden = panes.showSidebar && model.listHidden
@@ -299,15 +305,25 @@ export const ListModel = Component.define({
 			}),
 			listHidden,
 			// Whether the list column itself has room for a trend beside a row's figures.
-			listRoomy: listWidth >= 360,
+			listRoomy: model.listRoomy ?? listWidth >= 360,
+			paneWidths: model.paneWidths,
 			seam,
 			splitWidth: splitWidth(model),
 			toggleList: p.part((el, event: string) => el.on(event, LayoutMessage.ToggledList())),
-			watch: p.part((el, mount: Mount.Issued<LayoutMessage, never, unknown, never>) => el.onMount(mount))
+			watch: p.part((el, mount: Mount.Issued<LayoutMessage, never, unknown, never>) => el.onMount(mount)),
+			width
 		}
 	},
 	subscriptions: $ => [detailPaneReport($.model, $.props)],
 	update: {
+		ListMeasured: ($, message) => {
+			if ($.model.listRoomy === message.roomy) return $.model
+			return $.evolve({listRoomy: message.roomy})
+		},
+		PaneMoved: ($, message) => {
+			if ($.model.paneWidths[message.pane] === message.width) return $.model
+			return $.evolve({paneWidths: {...$.model.paneWidths, [message.pane]: message.width}})
+		},
 		Resized: ($, size) => {
 			if (sameWebFrame($.model.web, size.web) && $.model.width === size.width && $.model.height === size.height) {
 				return $.model
@@ -322,6 +338,8 @@ export const ListModel = Component.define({
 
 export type ListParts = Component.Headless.Parts<typeof ListModel>
 export const resized = LayoutMessage.Resized
+export const listMeasured = LayoutMessage.ListMeasured
+export const paneMoved = LayoutMessage.PaneMoved
 // A part can explicitly supply an absent value to either host.
 export type Absent = Schema.Undefined['Type']
 export type Selection = {
@@ -375,6 +393,7 @@ export type RowActions = {
 export type RowOptions<Content> = {
 	status?: StatusOptions | Absent
 	chevron?: boolean | Absent
+	depth?: number | Absent
 	motionKey?: string | Absent
 	item: RowData
 	active: boolean
@@ -387,6 +406,8 @@ export type RowOptions<Content> = {
 	select?: Selection['select']
 	trailing?: Content | Absent
 }
+
+export const ROW_DEPTH_STEP = 12
 
 export type SheetOptions<Content> = {
 	open: boolean
@@ -436,9 +457,12 @@ export type SearchOptions = {label: string; placeholder: string; value: string; 
 export type ListOptions<Content> = {
 	selection: Selection
 	defaultId?: string | Absent
+	// Flat web workspaces may drag the list's edge. A physical seam always owns the split instead.
+	resizeList?: {label: string; minimum: number; detailMinimum: number} | Absent
 	// A secondary region of the same page, not an item to navigate to.
 	region?: PaneContent<PaneLeaf<Content>> | Absent
 	list: PaneTitle<Content> & {
+		rail?: PaneRail<Content> | Absent
 		state: PaneRead
 		top?: Content | Absent
 		bottom?: Content | Absent
@@ -454,9 +478,18 @@ export type ListOptions<Content> = {
 				content?: PaneContent<PaneLeaf<Content>> | Absent
 				toolbar?: ToolbarOptions | Absent
 				motionKey?: string | Absent
+				rail?: PaneRail<Content> | Absent
 		  }
 		| Absent
 	sheet?: SheetOptions<Content> | Absent
+}
+
+export type PaneRail<Content> = {
+	at: number
+	content: PaneContent<PaneLeaf<Content>> | Absent
+	empty?: PaneContent<PaneLeaf<Content>> | Absent
+	label: string
+	primaryLabel: string
 }
 
 export type SymbolName = typeof SymbolName.Type

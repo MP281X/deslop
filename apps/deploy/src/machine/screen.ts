@@ -3,8 +3,9 @@ import {Array, Boolean, Function, Number, Option, String, pipe} from 'effect'
 import {ItemId} from '#inventory/contract.ts'
 import type {Snapshot} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
+import {ownerNames} from '#inventory/shared.ts'
 import type {MachineHistory} from '#metrics/contract.ts'
-import {cpuPercentOf, gibOf, machineReadings} from '#metrics/screen.ts'
+import {cpuPercentOf, diskReadings, gibOf, machineReadings, workloadUsage} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
 
@@ -31,17 +32,20 @@ export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 	const total = Number.sumAll(Array.map(disks, disk => disk.total))
 
 	return {
-		cpu: shown(latest?.cpu ?? Option.none(), cpuPercentOf),
+		cpu: shown(Option.fromUndefinedOr(history?.latestCpu), cpuPercentOf),
 		disk: Boolean.match(total > 0, {
 			onFalse: Function.constant('—'),
 			onTrue: () => `${gibOf(used)} / ${gibOf(total)} GiB`
 		}),
+		diskReadings: diskReadings(total, history),
 		memory: Option.match(Option.fromUndefinedOr(latest), {
 			onNone: Function.constant('—'),
 			onSome: sample => `${gibOf(sample.memoryUsed)} / ${gibOf(sample.memoryTotal)} GiB`
 		}),
 		name: machineName(snapshot),
-		readings
+		readings,
+		usage: workloadUsage(history),
+		workloadNames: ownerNames(snapshot)
 	}
 }
 

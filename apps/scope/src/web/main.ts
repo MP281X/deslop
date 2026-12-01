@@ -134,7 +134,8 @@ const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 		h.a
 			.attrs({href: field.url, rel: 'noreferrer', target: '_blank'})
 			.style({...webStyle(style), textDecoration: 'underline'})
-			.children(field.value)
+			.children(field.value),
+	resizable: true
 }
 
 const App = scopeApp(false)(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))

@@ -11,6 +11,7 @@ import {StashRoute} from '#reads'
 import {NoteDetail, NoteId, NoteItem, NotesError, TagName} from './contract.ts'
 import {changeSearch, detailRead, notesScreen, parseBody, searchRead} from './screen.ts'
 import type {NotesModel} from './screen.ts'
+import {savedDays} from './shared.ts'
 
 const NOW = DateTime.makeUnsafe(0)
 const ID = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
@@ -124,12 +125,54 @@ it('drops earlier query epochs and combines the current matches with source and 
 	assert.isTrue(notesScreen(latest, NOW).list.loading)
 	assert.isUndefined(notesScreen(latest, NOW).queueNotice)
 	const matched = searchRead(latest, latest.search.revision, AsyncResult.success([other, untagged, web]))
+	const queue = notesScreen(matched, NOW).list
 	assert.deepStrictEqual(
-		Array.map(notesScreen(matched, NOW).list.rows, row => row.item.id),
+		Array.flatMap(queue.groups, group => Array.map(group.rows, row => row.item.id)),
 		[web.id]
 	)
+	assert.deepStrictEqual(
+		Array.map(queue.chart?.series ?? [], series => series.label),
+		['Web']
+	)
+	assert.deepStrictEqual(
+		Array.map(queue.chart?.bins ?? [], bin => bin.values),
+		[[1]]
+	)
+	assert.strictEqual(queue.chart?.title, '1 save')
 	assert.strictEqual(notesScreen({...matched, kind: 'x'}, NOW).queueNotice, 'no-match')
+	assert.isUndefined(notesScreen({...matched, kind: 'x'}, NOW).list.chart)
 	assert.strictEqual(changeSearch(matched, ' word ').search.revision, matched.search.revision)
+})
+
+it('groups saves by their local date through the repeated daylight-saving hour', () => {
+	const notes = Array.map(
+		['2026-10-25T23:01:00Z', '2026-10-25T01:10:00Z', '2026-10-25T00:10:00Z', '2026-10-24T21:59:00Z'],
+		at =>
+			NoteItem.make({
+				author: Option.none(),
+				coverRevision: Option.none(),
+				createdAt: DateTime.makeUnsafe(at),
+				file: Option.none(),
+				id: ID,
+				image: Option.none(),
+				issue: Option.none(),
+				openUrl: Option.none(),
+				source: 'Note',
+				status: 'ready',
+				summary: '',
+				tags: [],
+				title: 'Saved words',
+				url: Option.none()
+			})
+	)
+	assert.deepStrictEqual(
+		Array.map(savedDays(notes, DateTime.zoneMakeNamedUnsafe('Europe/Paris')), day => [day.key, day.notes.length]),
+		[
+			['2026-10-26', 1],
+			['2026-10-25', 2],
+			['2026-10-24', 1]
+		]
+	)
 })
 
 it('shows a closed draft’s rejection in the queue without moving or clearing the draft', () => {

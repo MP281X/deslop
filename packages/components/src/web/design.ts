@@ -16,21 +16,26 @@ import {
 	RestoreSheetFocus,
 	WatchLayout,
 	WatchWorkspace,
+	paneDivider,
 	paneGrid,
+	panePair,
 	paneScroll,
 	primaryRows,
-	secondaryRegion
+	secondaryRegion,
+	splitBasis
 } from './layout.ts'
+import type {PaneSplit} from './layout.ts'
 import {Search} from './search.ts'
 import {Tabs, tabPanel} from './tabs.ts'
 
 import type {LayoutStyle} from '#src/shared/components.ts'
-import {ListModel, detailState, paneChildren, readChildren, skeletonRows} from '#src/shared/model.ts'
+import {ListModel, detailState, listMeasured, paneChildren, readChildren, skeletonRows} from '#src/shared/model.ts'
 import type {
 	Absent,
 	LayoutOptions,
 	ListOptions,
 	PaneLeaf,
+	PaneRail,
 	PaneTitle,
 	ListParts,
 	Press,
@@ -54,6 +59,7 @@ const UNITLESS = ['aspectRatio', 'flex', 'flexGrow', 'flexShrink', 'fontWeight',
 
 const FIGURES: Html.Style = {fontVariantNumeric: 'tabular-nums'}
 const ICON_SIZE = 18
+const LIST_PANE = 'design-list-pane'
 
 export {FIGURES, FONT, MONO, WatchLayout, styles}
 
@@ -456,9 +462,31 @@ export type TabsOptions = {
 
 export type TabbedListOptions<C> = SearchableListOptions<C> & {tabs?: TabsOptions | Absent}
 
+function railChildren<C>(rail: PaneRail<C>, active: boolean) {
+	return paneChildren(rail.content ?? Option.getOrUndefined(Option.liftPredicate(rail.empty, () => active)))
+}
+
 export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.Input<M, R>>) {
 	const detailLayout = detailState(options)
 	const shelf = options.list
+	const rail = shelf.rail
+	const listResize = options.resizeList
+	const split = Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(listResize),
+			resize => ({minimum: resize.minimum, remainder: resize.detailMinimum}) satisfies PaneSplit
+		)
+	)
+
+	function showsRail(parts: ListParts) {
+		return rail !== undefined && parts.seam === undefined && parts.width >= rail.at
+	}
+
+	function canResize(parts: ListParts) {
+		return (
+			parts.showSidebar && !parts.listHidden && parts.seam === undefined && (rail === undefined || showsRail(parts))
+		)
+	}
 
 	function listOffscreen(parts: ListParts) {
 		return parts.listHidden || (!parts.wide && detailLayout.opened)
@@ -481,21 +509,32 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 		return readChildren(state, content, {notice: value => Notice(h, value.text, value.retry), skeleton}, empty)
 	}
 
-	function list(parts: ListParts) {
+	function listDock(parts: ListParts) {
 		const toolbar = toolbarView(h, shelf.toolbar, 'list', `${shelf.title} list actions`)
 		const toggle = parts.showSidebar && !parts.listHidden && sidebarToggle(h, parts)
-		const empty = shelf.state.state === 'ready' && shelf.rows === undefined
-		const dock =
+		return (
 			(toolbar !== undefined || toggle !== false) &&
 			h.div
 				.key('dock')
 				.class('design-dock design-list-dock')
 				.children(toolbar, toggle !== false && h.div.class('design-toolbar design-list-toggle').children(toggle))
-		const scroll = paneScroll(h, parts.bounded).children(
+		)
+	}
+
+	function list(parts: ListParts) {
+		const dock = listDock(parts)
+		const empty = shelf.state.state === 'ready' && shelf.rows === undefined
+		const withRail = showsRail(parts)
+		const contents = [
 			paneTitle(h, shelf, true),
 			h.div
 				.class('design-list-body')
-				.style({display: empty && 'flex', flex: empty && '1', flexDirection: 'column'})
+				.style({
+					display: empty && 'flex',
+					flex: empty && '1',
+					flexDirection: 'column',
+					paddingBlockEnd: parts.wide && !withRail && rail?.content !== undefined && '0'
+				})
 				.children(
 					options.search !== undefined && Search(h, options.search),
 					shelf.top,
@@ -507,20 +546,78 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 					),
 					shelf.bottom
 				)
+		]
+		const scroll = paneScroll(h, parts.bounded).children(
+			Option.match(Option.fromUndefinedOr(rail), {
+				onNone: () => contents,
+				onSome: side =>
+					panePair(h, parts, {
+						active: withRail,
+						id: 'design-list-primary',
+						initial: `${parts.splitWidth}px`,
+						label: side.label,
+						pane: 'rail',
+						primary: contents,
+						primaryLabel: side.primaryLabel,
+						rail: h.div
+							.class('design-list-body')
+							.style({paddingBlockStart: !withRail && '0'})
+							.children(railChildren(side, withRail)),
+						split: {minimum: 272, remainder: 264},
+						visible: parts.wide && (withRail || side.content !== undefined)
+					})
+			})
+		)
+		const initial = `${parts.splitWidth + Boolean.match(withRail, {onFalse: Function.constant(0), onTrue: Function.constant(328)})}px`
+		const basis = pipe(
+			Option.fromUndefinedOr(split),
+			Option.filter(() => canResize(parts)),
+			Option.match({
+				onNone: () => `0 0 ${initial}`,
+				onSome: bounds => splitBasis(bounds, initial, parts.paneWidths.list)
+			})
 		)
 		return h.section
 			.class('design-dock-pane design-list-pane')
 			.onMount(WatchSelectionMotion({id: detailLayout.props.id}))
 			.attrs({
 				'aria-label': 'List',
-				hidden: Boolean.match(listOffscreen(parts), {onFalse: Function.constUndefined, onTrue: Function.constant('')})
+				hidden: Boolean.match(listOffscreen(parts), {onFalse: Function.constUndefined, onTrue: Function.constant('')}),
+				id: Option.getOrUndefined(Option.liftPredicate(LIST_PANE, () => split !== undefined))
 			})
-			.style({...webStyle(styles.pane), ...(parts.showSidebar && {flex: `0 0 ${parts.splitWidth}px`})})
+			.style({
+				...webStyle(styles.pane),
+				borderInlineEnd: split !== undefined && canResize(parts) && 'none',
+				...(parts.showSidebar && {flex: basis})
+			})
 			.children(
+				listResize !== undefined &&
+					rail === undefined &&
+					parts.watch(
+						h.span
+							.key('measure')
+							.attr('aria-hidden', 'true')
+							.style({inset: '0', pointerEvents: 'none', position: 'absolute', visibility: 'hidden'}),
+						Mount.map(WatchLayout({}), size => listMeasured({roomy: size.width >= 360}))
+					),
 				...Boolean.match(parts.showSidebar || (parts.bounded && options.region === undefined), {
 					onFalse: () => [scroll, dock],
 					onTrue: () => [dock, scroll]
 				})
+			)
+	}
+
+	function detailBack(parts: ListParts, bareDetail: boolean) {
+		if (!detailLayout.opened || (!parts.bounded && parts.wide && !bareDetail)) return false
+		return h.div
+			.key('back')
+			.class('design-back-bar', parts.wide && !bareDetail && 'design-back-folded')
+			.children(
+				options.selection
+					.back(Button(h), 'click')
+					.class('design-control design-back')
+					.attr('aria-label', 'Back')
+					.children(Icon(h, 'chevron.left', ICON_SIZE), shelf.title)
 			)
 	}
 
@@ -544,14 +641,16 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 		const listActions = parts.listHidden && toolbarView(h, shelf.toolbar, 'hidden-list', `${shelf.title} list actions`)
 		// An opened detail with no heading or actions still needs a way out, even beside the list.
 		const bareDetail = panel.heading === undefined && panel.toolbar === undefined && panel.state.state !== 'loading'
-		const back =
-			(parts.bounded || !parts.wide || bareDetail) &&
-			detailLayout.opened &&
-			options.selection
-				.back(Button(h), 'click')
-				.class('design-control design-back')
-				.attr('aria-label', 'Back')
-				.children(Icon(h, 'chevron.left', ICON_SIZE), shelf.title)
+		const withFields = panel.rail !== undefined && parts.seam === undefined && parts.width >= panel.rail.at
+		const contents = [
+			panel.heading !== undefined && paneTitle(h, panel.heading, false),
+			listOffscreen(parts) && shelf.state.state === 'stale' && Notice(h, shelf.state.text, shelf.state.retry),
+			...read(
+				panel.state,
+				() => panel.content,
+				() => DetailSkeleton(h)
+			)
+		]
 		return h.section
 			.class('design-detail design-dock-pane', detailLayout.opened && 'design-explicit-detail')
 			.attrs({
@@ -560,23 +659,49 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 			})
 			.style(webStyle(styles.pane))
 			.children(
-				back !== false &&
-					h.div
-						.key('back')
-						.class('design-back-bar', parts.wide && !bareDetail && 'design-back-folded')
-						.children(back),
+				detailBack(parts, bareDetail),
 				paneScroll(h, parts.bounded, detailLayout.props.id).children(
 					h.div
 						.key(detailLayout.props.id ?? 'board')
 						.class('design-detail-body')
+						.style(
+							Boolean.match(withFields, {
+								onFalse: () => ({}),
+								onTrue: () => ({...webStyle(styles.pane), maxWidth: 'none', padding: '0'})
+							})
+						)
 						.children(
-							panel.heading !== undefined && paneTitle(h, panel.heading, false),
-							listOffscreen(parts) && shelf.state.state === 'stale' && Notice(h, shelf.state.text, shelf.state.retry),
-							...read(
-								panel.state,
-								() => panel.content,
-								() => DetailSkeleton(h)
-							)
+							Option.match(Option.fromUndefinedOr(panel.rail), {
+								onNone: () => contents,
+								onSome: fields =>
+									panePair(h, parts, {
+										active: withFields,
+										id: 'design-detail-primary',
+										initial: 'calc(100% - 408px)',
+										label: fields.label,
+										pane: 'detail',
+										primary: h.div
+											.style({
+												display: 'flex',
+												flexDirection: 'column',
+												gap: '12px',
+												padding: withFields && '8px 16px 16px'
+											})
+											.children(contents),
+										primaryLabel: fields.primaryLabel,
+										rail: h.div
+											.style({
+												display: 'flex',
+												flexDirection: 'column',
+												gap: '12px',
+												padding: withFields && '8px 16px 16px',
+												paddingBlockStart: !withFields && fields.content !== undefined && '12px'
+											})
+											.children(railChildren(fields, withFields)),
+										split: {minimum: 340, remainder: 320},
+										visible: true
+									})
+							})
 						)
 				),
 				(parts.listHidden || toolbar !== undefined) &&
@@ -601,11 +726,22 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 				)
 				.children(
 					options.tabs !== undefined && Tabs(h, options.tabs),
-					h.span.class('design-seam-measure').attr('aria-hidden', 'true'),
-					paneGrid(h, parts, options.region !== undefined, detailLayout.props.id)
+					h.div
+						.attr('aria-hidden', 'true')
+						.style({overflow: 'hidden', position: 'relative'})
+						.children(h.span.class('design-seam-measure')),
+					paneGrid(h, parts, options.region !== undefined, showsRail(parts), detailLayout.props.id)
 						.attrs(tabPanel(options.tabs))
 						.children(
 							list(parts),
+							split !== undefined &&
+								listResize !== undefined &&
+								paneDivider(h, parts, split, {
+									active: canResize(parts),
+									controls: LIST_PANE,
+									label: listResize.label,
+									pane: 'list'
+								}),
 							options.detail !== undefined && (parts.bounded || parts.detailVisible) && detail(parts, options.detail),
 							options.region !== undefined && parts.seam !== undefined && secondaryRegion(h, options.region)
 						),

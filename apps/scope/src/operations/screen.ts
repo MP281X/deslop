@@ -136,15 +136,18 @@ function findOperation(overview: Overview, key: OperationKey) {
 }
 
 // A quiet frame is not a missing trace: retain explicit URL ids for the detail reader; defaults apply only without a trace id.
-export function selectionOf(overview: Option.Option<Overview>, search: Search) {
-	const selection = selectionIn(search)
+export function selectionOf(overview: Option.Option<Overview>, search: Search, opened: Option.Option<AppName>) {
 	const requested = Option.map(search.trace, id => TraceId.make(String.toLowerCase(id)))
+	const selection = selectionIn({...search, source: Option.orElse(search.source, () => opened)})
 	const source = pipe(
 		search.source,
-		Option.filter(
-			name =>
-				Option.isSome(requested) ||
-				Option.exists(overview, current => Array.some(current.apps, app => app.name === name))
+		Option.orElse(() =>
+			Option.filter(
+				opened,
+				name =>
+					Option.isSome(requested) ||
+					Option.exists(overview, current => Array.some(current.apps, app => app.name === name))
+			)
 		),
 		Option.orElse(() => Option.flatMap(overview, openingApp))
 	)
@@ -258,7 +261,10 @@ export function rangeLabel(range: TimeFrame) {
 
 // The apps the picker offers, the chosen one marked.
 export function appChoices(knownSources: readonly AppName[], source: Option.Option<AppName>) {
-	return Array.map(knownSources, name => ({active: Option.contains(source, name), id: `app:${name}`, name}))
+	return Array.map(
+		[...knownSources, ...Option.toArray(Option.filter(source, name => !Array.contains(knownSources, name)))],
+		name => ({active: Option.contains(source, name), id: `app:${name}`, name})
+	)
 }
 
 // The bar's range menu.

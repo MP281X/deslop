@@ -30,7 +30,7 @@ export type StashUi<H, C, S> = Components<H, C, S> &
 		thumbnail: (host: H, path: string) => PaneLeaf<C>
 	}
 
-type Entry = StashScreen['list']['rows'][number]
+type Entry = Reader['related'][number]
 
 function queueNoticeOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 	if (screen.stale) return undefined
@@ -51,11 +51,21 @@ function queueNoticeOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, 
 }
 
 // A note as the shared row draws it, Mail style: its source and time, title and summary, its picture at the trailing edge when it has one, and a menu that names it.
-function noteRow<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>, entry: Entry, activeId: Selection['id']) {
+function noteRow<H, C, S>(
+	host: H,
+	screen: StashScreen,
+	ui: StashUi<H, C, S>,
+	entry: Entry,
+	activeId: Selection['id'],
+	grouped = false
+) {
 	return ui.row(host, {
 		actions: {choose: screen.choose, items: entry.actions},
 		active: activeId === entry.item.id,
-		item: entry.item,
+		item: Boolean.match(grouped, {
+			onFalse: () => entry.item,
+			onTrue: () => ({...entry.item, overline: {...entry.item.overline, time: undefined}})
+		}),
 		logo: entry.logo,
 		select: screen.selection.select,
 		trailing: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entry.picture), path => ui.thumbnail(host, path)))
@@ -137,20 +147,24 @@ function panesOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 					ui.list(
 						host,
 						screen,
-						Array.match(screen.list.rows, {
-							onEmpty: Array.empty,
-							onNonEmpty: rows => [
-								ui.section(
-									host,
-									'',
-									ui.view(
+						[
+							...Array.fromOption(
+								Option.map(Option.fromUndefinedOr(screen.list.chart), chart => ui.stacked(host, chart))
+							),
+							...Array.map(screen.list.groups, group =>
+								ui.view(host, {key: group.key}, [
+									ui.section(
 										host,
-										{},
-										Array.map(rows, entry => noteRow(host, screen, ui, entry, activeId))
+										group.title,
+										ui.view(
+											host,
+											{},
+											Array.map(group.rows, entry => noteRow(host, screen, ui, entry, activeId, true))
+										)
 									)
-								)
-							]
-						}),
+								])
+							)
+						],
 						queueNoticeOf(host, screen, ui)
 					),
 				onTrue: Function.constUndefined

@@ -1,11 +1,12 @@
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Boolean, Function, Option, String, pipe} from 'effect'
 
 import {sectionRows} from '@deslop/components/components'
 
 import type {DeployScreen} from '#app'
 import type {DeployUi} from '#view'
 
-import {historyChart, historyNotices} from '#metrics/view.ts'
+import {cpuPercentOf} from '#metrics/screen.ts'
+import {historyChart, historyNotices, workloadCharts} from '#metrics/view.ts'
 
 // A row of Details: a name, its value and, under the name, what the value covers.
 export type Fact = {label: string; line?: string; value: string}
@@ -21,7 +22,7 @@ export function workerTiles<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi
 	return ui.view(host, {style: {display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 12}}, [
 		ui.numberTile(host, {
 			label: 'CPU',
-			trend: {hue: 'deploy', now: screen.now, readings: screen.machine.readings},
+			trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: screen.machine.readings},
 			unit: '%',
 			value: Option.getOrUndefined(
 				pipe(
@@ -45,22 +46,37 @@ export function workerTiles<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi
 
 export function overview<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
 	if (screen.machine === undefined) return undefined
-	const facts: readonly Fact[] = [{label: 'Disk', value: screen.machine.disk}, ...load('Load', screen.load)]
+	const diskReadings: NonNullable<DeployScreen['machine']>['diskReadings'] = screen.machine.diskReadings
+	const disk = ui.row(host, {
+		active: false,
+		item: {id: 'Disk', line: screen.machine.disk, title: 'Disk used'},
+		trailing: ui.metric(host, {
+			trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: diskReadings},
+			value: pipe(
+				diskReadings,
+				Array.last,
+				Option.flatMap(reading => reading.value),
+				Option.match({onNone: Function.constant('—'), onSome: cpuPercentOf})
+			),
+			wide: true
+		})
+	})
 	return [
 		...Option.toArray(Option.fromUndefinedOr(workerTiles(host, screen, ui))),
-		historyChart(host, screen, ui, screen.machine.readings, []),
+		...workloadCharts(host, screen, ui),
+		...Boolean.match(screen.historyLoading || screen.machine.usage === undefined, {
+			onFalse: () => [historyChart(host, screen, ui, diskReadings, [], 'Disk')],
+			onTrue: () => []
+		}),
 		...historyNotices(host, screen, ui),
-		...sectionRows(
-			host,
-			ui,
-			'details',
-			'Details',
-			Array.map(facts, entry =>
+		...sectionRows(host, ui, 'details', 'Details', [
+			disk,
+			...Array.map(load('Load', screen.load), entry =>
 				ui.row(host, {
 					active: false,
 					item: {id: entry.label, line: entry.line ?? '', title: entry.label, trailing: entry.value}
 				})
 			)
-		)
+		])
 	]
 }

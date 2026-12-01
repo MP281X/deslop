@@ -66,6 +66,8 @@ function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S
 			ui.history(h, {
 				empty: 'No CPU readings in the last hour',
 				now,
+				pointKey: 'cpu',
+				pointLabel: 'CPU',
 				readings,
 				restarts,
 				ruler,

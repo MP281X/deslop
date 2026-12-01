@@ -1,21 +1,22 @@
 import {Command, Route} from '@effect/ui'
 
-import {Cause, Context, Effect, Layer, Schema, Stream} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
-import {HOUR} from '@deslop/components/chart'
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
+import {TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
 import {ReachInput} from '#exposures/contract.ts'
 import {AppId, ItemId, RunRequest} from '#inventory/contract.ts'
+import type {InventoryItem} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
 
@@ -43,11 +44,15 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 
 	const inventoryAtom = liveAtom(Client, 'inventory.watch')
 	const logsAtoms = Atom.family((id: AppId) => liveAtom(Client, 'inventory.logs', {id}))
-	const metricsAtom = Client.runtime.atom(get =>
-		keepValueThroughOutages(
-			get,
-			machineHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: HOUR})))),
-			reconnectOnDrop
+	const metricsAtoms = Atom.family((range: TimeFrame) =>
+		Client.runtime.atom(get =>
+			keepValueThroughOutages(
+				get,
+				machineHistoryFrames(
+					Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: timeFrameDuration(range)})))
+				),
+				reconnectOnDrop
+			)
 		)
 	)
 	const appAtoms = Atom.family((id: AppId) =>
@@ -74,7 +79,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		app: appAtoms,
 		inventory: inventoryAtom,
 		logs: logsAtoms,
-		metrics: metricsAtom,
+		metrics: metricsAtoms,
 		operation: operationAtom
 	}
 }
@@ -108,7 +113,11 @@ export const layerDeploy = Layer.provideMerge(Execute.layer, DeployReads.layer)
 
 export const DeployRoute = Route.union({
 	Home: Route.make('/', {
-		search: {app: Schema.optional(ItemId), pane: Schema.optional(Schema.Literals(['apps', 'process']))}
+		search: {
+			app: Schema.optional(ItemId),
+			pane: Schema.optional(Schema.Literals(['apps', 'process'])),
+			range: Schema.optional(TimeFrame)
+		}
 	}),
 	NotFound: Route.make('/*')
 })
@@ -122,4 +131,26 @@ export function isDetail(route: DeployRoute) {
 export function appOf(route: DeployRoute) {
 	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.app
 	return undefined
+}
+
+export function selectedRange(route: DeployRoute) {
+	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.range
+	return undefined
+}
+
+export function rangeOf(route: DeployRoute): TimeFrame {
+	return selectedRange(route) ?? '24h'
+}
+
+export function scopePath(item: InventoryItem, range: TimeFrame) {
+	if (item.kind !== 'service' || !Option.contains(item.owned, true) || !Option.contains(item.scope, 'user')) {
+		return Option.none<string>()
+	}
+	return pipe(
+		item.name,
+		// Ownership comes from the collector; the unit carries the exact package name without its scope prefix.
+		String.match(/^deslop-([a-z0-9-]+)\.service$/u),
+		Option.flatMap(match => Array.get(match, 1)),
+		Option.map(source => `/?source=${source}&range=${range}`)
+	)
 }

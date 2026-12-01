@@ -1,20 +1,24 @@
-import {Array, Boolean, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
+import {Array, Boolean, DateTime, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
 
+import {axisPosition, restartPositions} from '@deslop/components/chart'
 import {destructiveActions, sectionRows} from '@deslop/components/components'
 import type {PaneLeaf, Selection} from '@deslop/components/model'
+import {styles} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
+import {scopePath} from '#reads'
 import type {DeployUi, SheetCommon} from '#view'
 
 import {artwork} from './artwork.gen.ts'
+import {ItemId} from './contract.ts'
 import type {InventoryItem, Process} from './contract.ts'
 import {SECTIONS, menuItems} from './screen.ts'
-import {workloadName} from './shared.ts'
+import {itemOwner, workloadName} from './shared.ts'
 
 import {MACHINE} from '#machine/screen.ts'
 import {load} from '#machine/view.ts'
 import type {Fact} from '#machine/view.ts'
-import {historyChart, historyNotices} from '#metrics/view.ts'
+import {historyChart, historyNotices, workloadCharts} from '#metrics/view.ts'
 
 const appMarks: Readonly<Record<string, string>> = {
 	auth: artwork.auth,
@@ -39,6 +43,8 @@ const brands = [
 	{pattern: /\besbuild\b/u, source: artwork.esbuild},
 	{pattern: /\bcloudflared\b/u, source: artwork.cloudflare}
 ]
+
+const PROCESS_FIGURE = {...styles.titleLine, justifyContent: 'flex-end' as const}
 
 function artworkOf(item: InventoryItem) {
 	const name = workloadName(item)
@@ -113,7 +119,7 @@ function appRow<H, C, S>(
 			...Boolean.match(app.job, {
 				onFalse: () => ({
 					trailing: ui.metric(host, {
-						trend: {now: screen.now, readings: app.readings},
+						trend: {duration: screen.duration, now: screen.now, readings: app.readings},
 						value: app.trailing,
 						wide: roomy
 					})
@@ -138,7 +144,11 @@ function machineRow<H, C, S>(
 		item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},
 		motionKey: MACHINE,
 		select: screen.selection.select,
-		trailing: ui.metric(host, {trend: {now: screen.now, readings: machine.readings}, value: machine.cpu, wide: roomy})
+		trailing: ui.metric(host, {
+			trend: {duration: screen.duration, now: screen.now, readings: machine.readings},
+			value: machine.cpu,
+			wide: roomy
+		})
 	})
 }
 
@@ -197,6 +207,63 @@ export function appHeading<H, C, S>(host: H, ui: DeployUi<H, C, S>, app: NonNull
 	}
 }
 
+function processes<H, C, S>(
+	host: H,
+	ui: DeployUi<H, C, S>,
+	now: DateTime.Utc,
+	app: NonNullable<DeployScreen['detail']>
+) {
+	const restarts = restartPositions(app.restarts, now).length
+	const marks = Boolean.match(restarts > 1, {
+		onFalse: () =>
+			Boolean.match(restarts === 1, {
+				onFalse: Function.constant(''),
+				onTrue: Function.constant(' · 1 service restart')
+			}),
+		onTrue: () => ` · ${restarts} service restarts`
+	})
+	return sectionRows(
+		host,
+		ui,
+		'processes',
+		'Processes · Last hour',
+		Array.map(app.processes, process => {
+			const readings = process.readings ?? []
+			const measured = Array.some(
+				readings,
+				reading =>
+					Option.isSome(reading.value) && axisPosition(reading.time, now) > 0 && DateTime.isLessThan(reading.from, now)
+			)
+			function traceLabel() {
+				if (process.readings === undefined) return 'History grouped by executable'
+				if (measured) return `CPU history · Last hour${marks}`
+				if (!app.processHistoryAvailable) return `CPU history unavailable${marks}`
+				return `No CPU readings in the last hour${marks}`
+			}
+			return ui.row(host, {
+				active: false,
+				depth: process.depth,
+				item: {id: process.key, line: process.line, title: process.label},
+				trailing: ui.view(host, {style: styles.titleLine}, [
+					ui.view(host, {style: {...PROCESS_FIGURE, width: 62}}, [ui.metric(host, {value: process.cpu})]),
+					ui.view(host, {style: {...PROCESS_FIGURE, width: 64}}, [ui.metric(host, {value: process.memory})]),
+					ui.sparkline(host, {
+						marks: {
+							label: traceLabel(),
+							restarts: Boolean.match(process.readings === undefined, {
+								onFalse: () => app.restarts,
+								onTrue: Array.empty<DateTime.Utc>
+							})
+						},
+						now,
+						readings
+					})
+				])
+			})
+		})
+	)
+}
+
 // An app's detail pane: history, facts and sites, processes and jobs.
 export function appRows<H, C, S>(
 	host: H,
@@ -204,6 +271,7 @@ export function appRows<H, C, S>(
 	app: NonNullable<DeployScreen['detail']>,
 	ui: DeployUi<H, C, S>
 ) {
+	const scope = scopePath(app.item, screen.range)
 	const facts = [
 		...Boolean.match(app.scheduled, {
 			onFalse: () => [
@@ -222,8 +290,31 @@ export function appRows<H, C, S>(
 			Option.map(detail => historyChart(host, screen, ui, detail.readings, detail.restarts)),
 			Option.toArray
 		),
+		...Boolean.match(app.charted && !screen.historyLoading, {
+			onFalse: () => [],
+			onTrue: () => workloadCharts(host, screen, ui, itemOwner(app.item))
+		}),
 		...historyNotices(host, screen, ui),
 		...sectionRows(host, ui, 'details', 'Details', [
+			...Option.toArray(
+				Option.map(scope, path =>
+					ui.row(host, {
+						active: false,
+						item: {id: 'scope', line: '', title: 'Scope'},
+						trailing: ui.site(
+							host,
+							{
+								id: ItemId.make('traces'),
+								label: 'Traces',
+								line: undefined,
+								status: undefined,
+								url: `https://scope.mp281x.xyz${path}`
+							},
+							() => (element, event) => screen.openUrl(element, event, `scope://${path}`)
+						)
+					})
+				)
+			),
 			...Array.map(facts, entry => fact(host, ui, entry)),
 			...Array.map(app.exposures, site =>
 				ui.row(host, {
@@ -233,19 +324,7 @@ export function appRows<H, C, S>(
 				})
 			)
 		]),
-		...sectionRows(
-			host,
-			ui,
-			'processes',
-			'Processes',
-			Array.map(app.processes, process =>
-				ui.row(host, {
-					active: false,
-					item: {id: process.key, line: process.line ?? '', title: process.label, trailing: process.value},
-					trailing: ui.metric(host, {leading: ui.bar(host, process.proportion), value: process.value})
-				})
-			)
-		),
+		...processes(host, ui, screen.now, app),
 		...sectionRows(
 			host,
 			ui,

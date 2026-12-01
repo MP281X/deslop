@@ -8,7 +8,7 @@ import {FIGURES, FONT, Icon, MONO, Menu, webStyle} from './design.ts'
 
 import {overlineLogoSize} from '#src/shared/components.ts'
 import type {RowActions, RowOptions, StatusOptions} from '#src/shared/model.ts'
-import {RowModel} from '#src/shared/model.ts'
+import {ROW_DEPTH_STEP, RowModel} from '#src/shared/model.ts'
 import {colors, styles} from '#src/shared/styles.ts'
 
 function rowMenu<M, R>(
@@ -50,6 +50,9 @@ export function Row<M, R>(
 		onNone: () => h.div,
 		onSome: select => select(Button(h), 'click', options.item.id)
 	})
+	const indent = options.depth !== undefined && {
+		paddingInlineStart: `${styles.row.paddingInline + options.depth * ROW_DEPTH_STEP}px`
+	}
 	const title = {
 		...webStyle(styles.title),
 		color: Boolean.match(options.muted === true, {
@@ -102,6 +105,7 @@ export function Row<M, R>(
 					boxSizing: 'border-box',
 					cursor: options.select !== undefined && 'pointer',
 					fontFamily: FONT,
+					...indent,
 					textAlign: 'start',
 					touchAction: 'pan-y',
 					userSelect: 'none',

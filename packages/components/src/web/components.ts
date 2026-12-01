@@ -3,7 +3,7 @@ import type {Html} from '@effect/ui/html'
 
 import {Array, Boolean, Function, Number, Option} from 'effect'
 
-import {History, Sparkline} from './chart.ts'
+import {History, Sparkline, Stacked} from './chart.ts'
 import {Card, ControlButton, DetailSkeleton, Icon, Layout, ListDetail, Notice, styles, webStyle} from './design.ts'
 import {Row} from './menu.ts'
 
@@ -218,8 +218,7 @@ function Bar<M>(h: Html.H<M>, proportion: number) {
 }
 
 function Metric<M>(h: Html.H<M>, options: MetricOptions<View.Input<M>>) {
-	const trend =
-		options.trend !== undefined && Sparkline(h, options.trend.readings, options.trend.now, options.trend.hue)
+	const trend = options.trend !== undefined && Sparkline(h, options.trend)
 	const value = h.span.class('design-metric-value').children(options.value, options.unit)
 	const metric = h.span.style({...webStyle(styles.figure), fontVariantNumeric: 'tabular-nums'})
 	if (options.wide !== undefined && options.leading === undefined && trend !== false) {
@@ -246,9 +245,7 @@ function NumberTile<M>(h: Html.H<M>, options: NumberTileOptions) {
 						h.span.class('design-tile-unit').children(options.unit)
 				),
 			line !== undefined && Caption(h, line),
-			options.value !== undefined &&
-				options.trend !== undefined &&
-				Sparkline(h, options.trend.readings, options.trend.now, options.trend.hue),
+			options.value !== undefined && options.trend !== undefined && Sparkline(h, options.trend),
 			options.value !== undefined && options.progress !== undefined && Bar(h, options.progress)
 		)
 }
@@ -346,6 +343,7 @@ export function webComponents<M>(options: {hue: Hue}): Components<Html.H<M>, Pan
 			section: Section,
 			skeleton: DetailSkeleton,
 			sparkline: Sparkline,
+			stacked: Stacked,
 			status: (h, status) => Status(h, status, options.hue),
 			text: Text,
 			textField: TextField,

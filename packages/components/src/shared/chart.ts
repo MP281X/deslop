@@ -1,24 +1,37 @@
-import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, pipe} from 'effect'
+import {UiSchema} from '@effect/ui'
+
+import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
+
+import type {HistoryOptions} from '#src/shared/components.ts'
+import type {Absent} from '#src/shared/model.ts'
+import {colors, styles} from '#src/shared/styles.ts'
 
 const STEPS = [1, 2, 2.5, 5, 10]
 
 export const HOUR = Duration.hours(1)
-const HOUR_MS = Duration.toMillis(HOUR)
 
 export const PERCENT = 100
 
-export type Reading = {from: DateTime.Utc; time: DateTime.Utc; value: Option.Option<number>}
+export type Reading = {
+	from: DateTime.Utc
+	time: DateTime.Utc
+	value: Option.Option<number>
+	// A reading can name its recorded time separately from the end of its drawn interval.
+	at?: DateTime.Utc | Absent
+	approximate?: boolean | Absent
+	bucket?: boolean | Absent
+}
 type Segment = {left: number; right: number; value: number}
 
-// Every trace and marker maps timestamps onto exactly the same rolling hour.
-export function axisPosition(at: DateTime.Utc, now: DateTime.Utc) {
-	return (1 - (DateTime.toEpochMillis(now) - DateTime.toEpochMillis(at)) / HOUR_MS) * 100
+// Every trace and marker maps timestamps onto the same rolling window.
+export function axisPosition(at: DateTime.Utc, now: DateTime.Utc, duration = HOUR) {
+	return (1 - (DateTime.toEpochMillis(now) - DateTime.toEpochMillis(at)) / Duration.toMillis(duration)) * 100
 }
 
-function restartPositions(restarts: readonly DateTime.Utc[], now: DateTime.Utc) {
+export function restartPositions(restarts: readonly DateTime.Utc[], now: DateTime.Utc, duration = HOUR) {
 	return pipe(
 		restarts,
-		Array.map(at => axisPosition(at, now)),
+		Array.map(at => axisPosition(at, now, duration)),
 		Array.filter(x => x >= 0 && x <= 100)
 	)
 }
@@ -33,47 +46,283 @@ function level(value: number, max: number) {
 	return 100 - Number.clamp((value / max) * 100, {maximum: 100, minimum: 0})
 }
 
-// The readings inside the hour, clipped to it; missing readings break a trace instead of showing a zero.
-function windowed(readings: readonly Reading[], now: DateTime.Utc) {
+type PointSeries = {label: string; prefix?: string | Absent; readings: readonly Reading[]; unit: string}
+export type SamplePoint = {
+	at: number
+	left: number
+	span?: {left: number; right: number; openEnd?: true}
+	time?: string
+	values: readonly {label: string; text: string; value?: number}[]
+}
+
+export const PointMessage = UiSchema.TaggedEnum({Point: {at: Schema.optional(Schema.Finite)}})
+
+function readingSpan(reading: Reading, now: DateTime.Utc, duration: Duration.Duration) {
+	return {
+		left: Number.max(0, axisPosition(reading.from, now, duration)),
+		right: Number.min(PERCENT, axisPosition(reading.time, now, duration))
+	}
+}
+
+// Join on the recorded instant, never the painted step or the nearest value in another series.
+function sampledPoints(series: readonly PointSeries[], now: DateTime.Utc, duration = HOUR) {
+	return pipe(
+		series,
+		Array.flatMap((line, index) =>
+			pipe(
+				line.readings,
+				Array.map(reading => {
+					const instant = reading.at ?? reading.time
+					const span = Boolean.match(reading.bucket === true, {
+						onFalse: Function.constUndefined,
+						onTrue: () => ({...readingSpan(reading, now, duration), openEnd: true as const})
+					})
+					const left = span?.left ?? axisPosition(instant, now, duration)
+					return pipe(
+						reading.value,
+						Option.filter(() => left >= 0 && left <= PERCENT && (span === undefined || span.right > span.left)),
+						Option.map(value => ({
+							at: DateTime.toEpochMillis(instant),
+							index,
+							left,
+							span,
+							text: `${Boolean.match(reading.approximate === true, {onFalse: Function.constant(''), onTrue: Function.constant('~')})}${line.prefix ?? ''}${value}${line.unit}`,
+							value
+						}))
+					)
+				}),
+				Array.getSomes
+			)
+		),
+		Array.groupBy(point => String.String(point.at)),
+		Record.values,
+		Array.map(group => {
+			const first = Array.headNonEmpty(group)
+			const byIndex = Record.fromIterableBy(group, point => String.String(point.index))
+			return {
+				at: first.at,
+				left: first.left,
+				...(first.span !== undefined && {span: first.span}),
+				values: Array.map(series, (line, index) =>
+					pipe(
+						byIndex,
+						Record.get(String.String(index)),
+						Option.match({
+							onNone: () => ({label: line.label, text: '—'}),
+							onSome: point => ({label: line.label, text: point.text, value: point.value})
+						})
+					)
+				)
+			} satisfies SamplePoint
+		}),
+		Array.sort(Order.mapInput(Number.Order, (point: SamplePoint) => point.at))
+	)
+}
+
+export function historyPoints(options: HistoryOptions): SamplePoint[] {
+	return sampledPoints(
+		[{label: options.pointLabel, prefix: options.pointPrefix, readings: options.readings, unit: options.unit}],
+		options.now,
+		options.duration
+	)
+}
+
+export function pointNear(points: readonly SamplePoint[], left: number) {
+	return Array.reduce(points, Option.none<SamplePoint>(), (nearest, point) => {
+		if (point.span !== undefined && (left < point.span.left || left > point.span.right)) return nearest
+		// Buckets end at the next bucket's start, except at the visible right edge.
+		if (point.span?.openEnd === true && left === point.span.right && left < PERCENT) return nearest
+		return pipe(
+			nearest,
+			Option.exists(previous => Math.abs(previous.left - left) <= Math.abs(point.left - left)),
+			Boolean.match({onFalse: () => Option.some(point), onTrue: () => nearest})
+		)
+	})
+}
+
+export function stepPoint(points: readonly SamplePoint[], at: number | Absent, forward: boolean) {
+	const by = Boolean.match(forward, {onFalse: Function.constant(-1), onTrue: Function.constant(1)})
+	return pipe(
+		points,
+		Array.findFirstIndex(point => point.at === at),
+		Option.match({
+			onNone: () => Boolean.match(forward, {onFalse: () => Array.last(points), onTrue: () => Array.head(points)}),
+			onSome: current => Array.get(points, Number.clamp(current + by, {maximum: points.length - 1, minimum: 0}))
+		})
+	)
+}
+
+export function pointReadout(point: SamplePoint, max: number) {
+	const time =
+		point.time ??
+		pipe(
+			DateTime.formatIso(DateTime.makeUnsafe(point.at)),
+			String.replace('T', ' '),
+			String.replace(/(?:\.000)?Z$/u, ' UTC')
+		)
+	return {
+		left: point.left,
+		marks: Array.flatMap(point.values, item =>
+			Option.toArray(
+				Option.map(Option.fromUndefinedOr(item.value), value => ({label: item.label, top: level(value, max)}))
+			)
+		),
+		time,
+		values: Array.map(point.values, item => `${item.label} ${item.text}`)
+	}
+}
+
+// Two significant figures at most, so a label stays short.
+function labelled(value: number, unit: string) {
+	const decimals = Boolean.match(value === 0, {
+		onFalse: () => Number.max(0, 1 - Math.floor(Math.log10(Math.abs(value)))),
+		onTrue: Function.constant(0)
+	})
+	return `${Number.round(value, decimals)}${unit}`
+}
+
+export type StackedOptions = {
+	bins: readonly {at: number; from?: number; label?: string; title?: string; values: readonly number[]}[]
+	label: string
+	pointKey: string
+	series: readonly {color: string; focus?: boolean; id?: string; label: string; opacity?: number}[]
+	summary: string
+	title: string
+	window?: {duration: Duration.Duration; empty: string; now: DateTime.Utc; ruler: readonly string[]}
+}
+
+// Counts have equal-width groups; percentages follow the measured intervals on a continuous 0–100% scale.
+export function stackedChart(options: StackedOptions) {
+	const window = options.window
+	const max = Boolean.match(window === undefined, {
+		onFalse: Function.constant(PERCENT),
+		onTrue: () => Array.reduce(options.bins, 1, (size, bin) => Number.max(size, Number.sumAll(bin.values)))
+	})
+	const columns = Array.flatMap(options.bins, (bin, index) => {
+		const span = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(window), range => ({
+				left: Number.max(0, axisPosition(DateTime.makeUnsafe(bin.from ?? bin.at), range.now, range.duration)),
+				right: Number.min(PERCENT, axisPosition(DateTime.makeUnsafe(bin.at), range.now, range.duration))
+			}))
+		)
+		if (span !== undefined && span.right <= span.left) return []
+		const values = Array.flatMap(options.series, (series, i) => {
+			const count = bin.values[i]
+			if (count === undefined || count < 0 || (window === undefined && count === 0)) return []
+			return [{...series, count, height: (count / max) * PERCENT, key: series.id ?? series.label}]
+		})
+		const point: SamplePoint = {
+			at: bin.at,
+			left: span?.right ?? ((index + 0.5) / options.bins.length) * PERCENT,
+			...(span !== undefined && {span}),
+			...(bin.title !== undefined && {time: bin.title}),
+			values: Array.map(values, segment => ({
+				label: segment.label,
+				text: Boolean.match(window === undefined, {
+					onFalse: () => labelled(segment.count, '%'),
+					onTrue: () => String.String(segment.count)
+				})
+			}))
+		}
+		return [{label: bin.label ?? '', point, stack: Array.filter(values, segment => segment.count > 0)}]
+	})
+	return {
+		columns,
+		max,
+		points: Array.map(columns, column => column.point),
+		ruler: Option.match(Option.fromUndefinedOr(window), {
+			onNone: () => Array.map(columns, column => ({key: String.String(column.point.at), label: column.label})),
+			onSome: range => Array.map(range.ruler, label => ({key: label, label}))
+		})
+	}
+}
+
+export const stackedStyles = {
+	axis: {...styles.scale, flex: 1, minWidth: 0, textAlign: 'center'},
+	bar: {borderRadius: 2, maxWidth: 26, width: '63%'},
+	card: {...styles.tile, display: 'flex', flexDirection: 'column', margin: 0},
+	column: {
+		alignItems: 'center',
+		display: 'flex',
+		flex: 1,
+		flexDirection: 'column-reverse',
+		height: '100%',
+		minWidth: 0
+	},
+	head: {...styles.overlineLine, flexWrap: 'wrap'},
+	item: {alignItems: 'center', display: 'flex', flexDirection: 'row', gap: 5, maxWidth: '100%'},
+	legend: {columnGap: 10, display: 'flex', flexDirection: 'row', flexWrap: 'wrap', rowGap: 3},
+	plot: {
+		borderBottomColor: colors.rule,
+		borderBottomWidth: 1,
+		display: 'flex',
+		flexDirection: 'row',
+		height: 64,
+		position: 'relative'
+	},
+	rangeBar: {width: '100%'},
+	rangePlot: {borderTopColor: colors.rule, borderTopWidth: 1, height: 96},
+	rangeRuler: {display: 'flex', flexDirection: 'row', justifyContent: 'space-between'},
+	ruler: {display: 'flex', flexDirection: 'row'},
+	summary: styles.scale,
+	title: styles.tileValue
+} as const
+
+export function stackedColumn(point: SamplePoint) {
+	if (point.span === undefined) return stackedStyles.column
+	return {
+		...stackedStyles.column,
+		flex: 0,
+		left: `${point.span.left}%`,
+		position: 'absolute',
+		width: `${point.span.right - point.span.left}%`
+	} as const
+}
+
+// Clip readings to the window; missing readings break a trace instead of showing a zero.
+function windowed(readings: readonly Reading[], now: DateTime.Utc, duration: Duration.Duration) {
 	return Array.flatMap(readings, reading => {
-		const left = Number.max(0, axisPosition(reading.from, now))
-		const right = Number.min(100, axisPosition(reading.time, now))
-		if (right <= left) return []
+		const span = readingSpan(reading, now, duration)
+		if (span.right <= span.left) return []
 		return pipe(
 			reading.value,
-			Option.map(value => ({left, right, value}) satisfies Segment),
+			Option.map(value => ({...span, value}) satisfies Segment),
 			Option.toArray
 		)
 	})
 }
 
-export function traceSegments(readings: readonly Reading[], now: DateTime.Utc, max: number) {
-	return Array.map(windowed(readings, now), segment => ({
+export function traceSegments(readings: readonly Reading[], now: DateTime.Utc, max: number, duration = HOUR) {
+	return Array.map(windowed(readings, now, duration), segment => ({
 		left: segment.left,
 		right: segment.right,
 		y: level(segment.value, max)
 	}))
 }
 
-export function tracePaths(readings: readonly Reading[], now: DateTime.Utc, max: number) {
-	const paths = Array.reduce(traceSegments(readings, now, max), {area: '', lastRight: -1, line: ''}, (last, point) => {
-		if (point.left === last.lastRight) {
+export function tracePaths(readings: readonly Reading[], now: DateTime.Utc, max: number, duration = HOUR) {
+	const paths = Array.reduce(
+		traceSegments(readings, now, max, duration),
+		{area: '', lastRight: -1, line: ''},
+		(last, point) => {
+			if (point.left === last.lastRight) {
+				return {
+					area: `${last.area}V${point.y}H${point.right}`,
+					lastRight: point.right,
+					line: `${last.line}V${point.y}H${point.right}`
+				}
+			}
 			return {
-				area: `${last.area}V${point.y}H${point.right}`,
+				area: `${closeArea(last.area)}M${point.left} 100V${point.y}H${point.right}`,
 				lastRight: point.right,
-				line: `${last.line}V${point.y}H${point.right}`
+				line: `${last.line}M${point.left} ${point.y}H${point.right}`
 			}
 		}
-		return {
-			area: `${closeArea(last.area)}M${point.left} 100V${point.y}H${point.right}`,
-			lastRight: point.right,
-			line: `${last.line}M${point.left} ${point.y}H${point.right}`
-		}
-	})
+	)
 	return {area: closeArea(paths.area), line: paths.line}
 }
 
-// The stretches of the hour a trace leaves blank, in order.
+// The stretches a trace leaves blank, in order.
 export function gapSpans(segments: readonly {left: number; right: number}[]) {
 	const spans = Array.reduce(
 		segments,
@@ -102,16 +351,9 @@ function niceStep(value: number) {
 	)
 }
 
-// Two significant figures at most, so a label stays short.
-function labelled(value: number, unit: string) {
-	const decimals = Boolean.match(value === 0, {
-		onFalse: () => Number.max(0, 1 - Math.floor(Math.log10(Math.abs(value)))),
-		onTrue: Function.constant(0)
-	})
-	return `${Number.round(value, decimals)}${unit}`
-}
-
 export type HistoryChartOptions = {
+	duration?: Duration.Duration | Absent
+	max?: number | Absent
 	now: DateTime.Utc
 	// The plot's height in pixels; labels near the end label are hidden by it.
 	plot: number
@@ -122,7 +364,7 @@ export type HistoryChartOptions = {
 
 // One scale, the peak rounded up to a step of four, drives the path, the gridlines, the peak and the end.
 export function historyChart(options: HistoryChartOptions) {
-	const segments = windowed(options.readings, options.now)
+	const segments = windowed(options.readings, options.now, options.duration ?? HOUR)
 	const peak = Array.match(segments, {
 		onEmpty: () => Option.none<Segment>(),
 		onNonEmpty: entries =>
@@ -133,7 +375,10 @@ export function historyChart(options: HistoryChartOptions) {
 				)
 			)
 	})
-	const step = niceStep(Option.match(peak, {onNone: Function.constant(0), onSome: segment => segment.value / 4}))
+	const step = Option.match(Option.fromUndefinedOr(options.max), {
+		onNone: () => niceStep(Option.match(peak, {onNone: Function.constant(0), onSome: segment => segment.value / 4})),
+		onSome: max => max / 4
+	})
 	const max = step * 4
 	const end = Option.map(Array.last(segments), segment => ({
 		left: segment.right,
@@ -156,11 +401,11 @@ export function historyChart(options: HistoryChartOptions) {
 			}
 		}),
 		max,
-		paths: tracePaths(options.readings, options.now, max),
+		paths: tracePaths(options.readings, options.now, max, options.duration),
 		peak: Option.getOrUndefined(
 			Option.map(peak, segment => ({left: (segment.left + segment.right) / 2, top: level(segment.value, max)}))
 		),
-		restarts: restartPositions(options.restarts, options.now),
-		segments: traceSegments(options.readings, options.now, max)
+		restarts: restartPositions(options.restarts, options.now, options.duration),
+		segments: traceSegments(options.readings, options.now, max, options.duration)
 	}
 }

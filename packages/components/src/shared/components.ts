@@ -1,9 +1,9 @@
 import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Function, Number, Option} from 'effect'
-import type {DateTime, Record} from 'effect'
+import type {DateTime, Duration, Record} from 'effect'
 
-import type {Reading} from '#src/shared/chart.ts'
+import type {Reading, StackedOptions} from '#src/shared/chart.ts'
 import type {
 	Absent,
 	ButtonOptions,
@@ -52,7 +52,14 @@ export type HeadlineOptions<Content> = {
 	line?: string | Absent
 }
 
-export type Trend = {readings: readonly Reading[]; now: DateTime.Utc; hue?: Hue | Absent}
+export type Trend = {
+	duration?: Duration.Duration | Absent
+	readings: readonly Reading[]
+	now: DateTime.Utc
+	hue?: Hue | Absent
+}
+
+export type SparklineOptions = Trend & {marks?: {label: string; restarts: readonly DateTime.Utc[]} | Absent}
 
 export type MetricOptions<Content> = {
 	value: string
@@ -77,8 +84,14 @@ export function numberTileLine(options: NumberTileOptions) {
 }
 
 export type HistoryOptions = {
+	duration?: Duration.Duration | Absent
 	empty: string
+	max?: number | Absent
 	now: DateTime.Utc
+	// Changes only when another chart or range replaces this one, not on live ticks.
+	pointKey: string
+	pointLabel: string
+	pointPrefix?: string | Absent
 	readings: readonly Reading[]
 	restarts: readonly DateTime.Utc[]
 	// The labels under the plot, oldest first, such as `ruler` for the last hour.
@@ -118,7 +131,8 @@ export type HueDrawing<H, C, S> = {
 	section: (host: H, title: string, content: C) => PaneLeaf<C>
 	// The detail's placeholder: a title bar, a line and a chart-sized block, drawn after 300 ms of loading.
 	skeleton: (host: H) => PaneLeaf<C>
-	sparkline: (host: H, readings: readonly Reading[], now: DateTime.Utc, hue?: Hue) => PaneLeaf<C>
+	sparkline: (host: H, options: SparklineOptions) => PaneLeaf<C>
+	stacked: (host: H, options: StackedOptions) => PaneLeaf<C>
 	status: (host: H, options: StatusOptions) => PaneLeaf<C>
 	text: (host: H, style: TextStyle, text: string) => PaneLeaf<C>
 	textField: (host: H, options: FieldOptions) => PaneLeaf<C>

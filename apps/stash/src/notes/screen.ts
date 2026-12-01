@@ -1,15 +1,31 @@
 import {MarkdownParser} from '@effect/ui/html'
 import type {Markdown} from '@effect/ui/html'
 
-import type {DateTime} from 'effect'
-import {Array, Boolean, Cause, Function, Match, Option, Order, Predicate, Result, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	Cause,
+	DateTime,
+	Function,
+	Match,
+	Option,
+	Order,
+	Predicate,
+	Result,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
+import type {StackedOptions} from '@deslop/components/chart'
 import type {ToolbarAction} from '@deslop/components/model'
+import {colors} from '@deslop/components/styles'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
+import {countOf, dayOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
 
 import {StashRoute, noteOf} from '#reads'
@@ -23,6 +39,7 @@ import {
 	kinds,
 	coverPath,
 	rowOf,
+	savedDays,
 	savedOf,
 	sourceLabelOf,
 	subjectOf,
@@ -297,12 +314,74 @@ function reader(state: NotesModel, now: DateTime.Utc) {
 	}
 }
 
-function queueNotice(state: NotesModel) {
+function queueNotice(state: NotesModel, notes: readonly NoteItem[]) {
 	const read = queueRead(state)
 	if (Option.isSome(blockingFailure(read))) return 'failed'
-	if (!AsyncResult.isSuccess(read) || Array.isReadonlyArrayNonEmpty(visibleNotes(state))) return undefined
+	if (!AsyncResult.isSuccess(read) || Array.isReadonlyArrayNonEmpty(notes)) return undefined
 	if (!String.isEmpty(searchQuery(state)) || state.kind !== undefined || state.tag !== undefined) return 'no-match'
 	return undefined
+}
+
+const sourceColors = {
+	file: colors.accent.deploy,
+	note: colors.secondary,
+	tiktok: colors.accent.scope,
+	web: colors.accent.stash,
+	x: colors.ink,
+	youtube: colors.error
+} satisfies Record<Kind, string>
+
+function saves(total: number) {
+	if (total === 1) return '1 save'
+	return `${countOf(total)} saves`
+}
+
+function queueDates(notes: readonly NoteItem[], now: DateTime.Utc, pending: boolean, pointKey: string) {
+	const local = DateTime.setZone(now, DateTime.zoneMakeLocal())
+	const today = DateTime.formatIsoDate(local)
+	const days = savedDays(notes, local.zone)
+	const groups = Array.flatMap(days, day => {
+		const rows = Array.map(day.notes, note => rowOf(note, now, pending))
+		const date = dayOf(day.date, local)
+		if (day.key !== today) return [{key: day.key, rows, title: date}]
+		return pipe(
+			rows,
+			Array.groupWith((left, right) => left.item.overline.time === right.item.overline.time),
+			Array.map(entries => {
+				const age = Array.headNonEmpty(entries).item.overline.time
+				if (age === date) return {key: day.key, rows: entries, title: date}
+				return {
+					key: `${day.key}/${age}`,
+					rows: entries,
+					title: Boolean.match(age === 'now', {onFalse: () => `${age} ago`, onTrue: Function.constant('Now')})
+				}
+			})
+		)
+	})
+	const chart = Array.match(Array.reverse(Array.take(days, 8)), {
+		onEmpty: Function.constUndefined,
+		onNonEmpty: shown => {
+			const counts = Array.map(shown, day => ({day, sources: Array.map(day.notes, kindOf)}))
+			const sources = Array.filter(Kind.literals, kind => Array.some(counts, bin => Array.contains(bin.sources, kind)))
+			const first = dayOf(Array.headNonEmpty(shown).date, local)
+			const last = dayOf(Array.lastNonEmpty(shown).date, local)
+			const span = Boolean.match(first === last, {onFalse: () => `${first} – ${last}`, onTrue: () => first})
+			return {
+				bins: Array.map(counts, bin => ({
+					at: DateTime.toEpochMillis(bin.day.date),
+					label: dayOf(bin.day.date, bin.day.date),
+					title: `${dayOf(bin.day.date, local)} · ${saves(bin.sources.length)}`,
+					values: Array.map(sources, kind => Array.countBy(bin.sources, found => found === kind))
+				})),
+				label: 'Saves by date and source',
+				pointKey,
+				series: Array.map(sources, kind => ({color: sourceColors[kind], label: kinds[kind]})),
+				summary: Boolean.match(days.length > shown.length, {onFalse: () => span, onTrue: () => `Recent: ${span}`}),
+				title: saves(notes.length)
+			} satisfies StackedOptions
+		}
+	})
+	return {chart, groups}
 }
 
 function detailActions(state: NotesModel) {
@@ -355,6 +434,8 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 	const id = noteOf(state.route)
 	const queue = queueRead(state)
 	const searching = !String.isEmpty(searchQuery(state))
+	const notes = visibleNotes(state)
+	const dates = queueDates(notes, now, state.pending, `${state.search.revision}:${state.kind ?? ''}:${state.tag ?? ''}`)
 	const saveLabel = Boolean.match(
 		Schema.is(CaptureAttempt.cases.Compose)(state.attempt) && state.save?.problem !== undefined,
 		{onFalse: Function.constant('Save'), onTrue: Function.constant('Retry')}
@@ -381,15 +462,12 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		detailMissing: id !== undefined && Option.exists(AsyncResult.value(state.detail), NoteDetail.isAnyOf(['Missing'])),
 		draft: state.draft,
 		failed: Option.exists(blockingFailure(state.account), cause => !isDeniedCause(cause) && !needsSignInCause(cause)),
-		list: {
-			loading: AsyncResult.isInitial(queue),
-			rows: Array.map(visibleNotes(state), note => rowOf(note, now, state.pending))
-		},
+		list: {...dates, loading: AsyncResult.isInitial(queue)},
 		pending: state.pending,
 		queueActions: (signingOut: boolean) => queueActions(state, signingOut),
 		// Nothing is saved yet, which the screen answers with its empty view rather than a line in the list.
 		queueEmpty: !searching && AsyncResult.isSuccess(state.notes) && Array.isReadonlyArrayEmpty(allNotes(state)),
-		queueNotice: queueNotice(state),
+		queueNotice: queueNotice(state, notes),
 		report:
 			state.problem ??
 			Boolean.match(state.composing, {onFalse: () => state.save?.problem, onTrue: Function.constUndefined}),

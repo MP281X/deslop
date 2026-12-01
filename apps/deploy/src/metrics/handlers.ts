@@ -1,12 +1,13 @@
-import {Array, Effect, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
+import type {Record} from 'effect'
+import {Array, Effect, Number, Option, Order, Schema, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
 import {HistoryQuery, MetricsRpcs, ResourceHistory} from './contract.ts'
-import type {AppUsage, BandId, MachineHistory, Sample} from './contract.ts'
+import type {AppUsage, MachineHistory, Sample} from './contract.ts'
 import {resolution} from './history.ts'
 import {Metrics} from './server.ts'
-import {chartWindow, roundedPercent} from './shared.ts'
+import {bandName, chartWindow, roundedPercent} from './shared.ts'
 
 import type {AppId} from '#inventory/contract.ts'
 import {ownerNames} from '#inventory/shared.ts'
@@ -65,22 +66,6 @@ function diskTotal(machine: MachineHistory) {
 		onEmpty: () => Option.none<number>(),
 		onNonEmpty: disks => Option.some(Number.sumAll(Array.map(disks, disk => disk.total)))
 	})
-}
-
-// A band's label: the page's name for the app when it has a row, else the unit or container the id names.
-function bandName(id: BandId, labels: Record<AppId, string>) {
-	if (id === 'other') return 'Low impact'
-	if (id === 'system') return 'System'
-	return pipe(
-		labels,
-		Record.get(id),
-		Option.getOrElse(() =>
-			String.replaceAll(
-				/^service:[a-z]+:(?:deslop-)?|\.service$/gu,
-				''
-			)(String.replace(/^container:/u, 'container ')(id))
-		)
-	)
 }
 
 function appsOf(labels: Record<AppId, string>, latest: Sample) {

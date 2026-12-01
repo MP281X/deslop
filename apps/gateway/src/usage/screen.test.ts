@@ -4,6 +4,7 @@ import {Array, Cause, DateTime, Duration, Function, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {historyPoints, pointReadout} from '@deslop/components/chart'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {bucketReadings, callsChart, listWaits, readPane, seriesOf} from './screen.ts'
@@ -68,6 +69,9 @@ it('keeps real bucket heights, clips the current extent and shows empty only for
 	const chart = callsChart('24h', range, values)
 	assert.strictEqual(chart.summary, 'Peak 1 · 15m buckets')
 	assert.strictEqual(chart.ruler[1], 'Current bucket (partial)')
+	const point = Option.getOrThrow(Array.last(historyPoints(chart)))
+	assert.strictEqual(point.at, DateTime.toEpochMillis(partial.from))
+	assert.deepStrictEqual(pointReadout(point, 100).values, ['Calls 1'])
 	const empty = callsChart('24h', range, seriesOf(range, Function.constant(0)))
 	assert.strictEqual(empty.empty, 'No calls')
 	assert.deepEqual(empty.readings, [])

@@ -11,15 +11,16 @@ import {
 	Order,
 	Record,
 	Stream,
+	String,
 	Struct,
 	pipe
 } from 'effect'
 import type {Duration} from 'effect'
 
-import type {AppHistoryFrame, AppHour, MachineHistory, MachineHistoryFrame, ProcessTracks} from './contract.ts'
+import type {AppHistoryFrame, AppHour, BandId, MachineHistory, MachineHistoryFrame, ProcessTracks} from './contract.ts'
 
 import {EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
-import type {Process} from '#inventory/contract.ts'
+import type {AppId, Process, ProcessLabel} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 export type HistoryRows<A> = HashMap.HashMap<number, A>
@@ -243,6 +244,22 @@ export function chartWindow(range: Duration.Duration, now: DateTime.Utc) {
 	return {end: now, start: DateTime.subtractDuration(now, range)}
 }
 
+// A band's label: the page's name for the app when it has a row, else the unit or container the id names.
+export function bandName(id: BandId, labels: Record<AppId, string>) {
+	if (id === 'other') return 'Low impact'
+	if (id === 'system') return 'System'
+	return pipe(
+		labels,
+		Record.get(id),
+		Option.getOrElse(() =>
+			String.replaceAll(
+				/^service:[a-z]+:(?:deslop-)?|\.service$/gu,
+				''
+			)(String.replace(/^container:/u, 'container ')(id))
+		)
+	)
+}
+
 // Keep sub-tenth readings instead of rounding true activity to zero.
 export function roundedPercent(value: number) {
 	const rounded = Number.round(value, 1)
@@ -255,14 +272,15 @@ export function sameHistoryInfo<S extends {readonly time: DateTime.Utc}>(before:
 	return pipe(after, Struct.omit(['time']), Equal.equals(earlier))
 }
 
-// Flat history sums the original rows. The inventory tree still shows inclusive subtree totals.
+export function processKey(label: ProcessLabel) {
+	return `${EXECUTABLE_TRACK_PREFIX}${label.name.length}:${label.name}${label.detail.length}:${label.detail}`
+}
+
+// A trace sums the original processes with the same executable, independently of parentage.
 export function processTrackUsage(rows: readonly Process[]) {
 	return pipe(
 		rows,
-		Array.groupBy(
-			row =>
-				`${EXECUTABLE_TRACK_PREFIX}${row.label.name.length}:${row.label.name}${row.label.detail.length}:${row.label.detail}`
-		),
+		Array.groupBy(row => processKey(row.label)),
 		Record.toEntries,
 		Array.map(group => {
 			const measured = Array.flatMap(group[1], row => Option.toArray(row.cpu))

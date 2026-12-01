@@ -1,17 +1,40 @@
 import {Component, Mount, UiSchema} from '@effect/ui'
 import type {Html} from '@effect/ui/html'
 
-import {Array, Boolean, Effect, MutableRef, Option, Predicate, Schema, String, pipe} from 'effect'
-import type {DateTime} from 'effect'
+import {
+	Array,
+	Boolean,
+	Effect,
+	Function,
+	MutableRef,
+	Option,
+	Predicate,
+	Queue,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
+import {webStyle} from './design.ts'
 import {WatchLayout} from './layout.ts'
 
-import {PERCENT, historyChart, tracePaths} from '#src/shared/chart.ts'
-import type {Reading} from '#src/shared/chart.ts'
-import type {HistoryOptions} from '#src/shared/components.ts'
-import type {resized} from '#src/shared/model.ts'
-import {colors} from '#src/shared/styles.ts'
-import type {Hue} from '#src/shared/styles.ts'
+import {
+	PERCENT,
+	historyChart,
+	historyPoints,
+	pointNear,
+	pointReadout,
+	restartPositions,
+	stackedChart,
+	stackedColumn,
+	stackedStyles,
+	stepPoint,
+	tracePaths
+} from '#src/shared/chart.ts'
+import type {StackedOptions} from '#src/shared/chart.ts'
+import type {HistoryOptions, SparklineOptions} from '#src/shared/components.ts'
+import {colors, styles} from '#src/shared/styles.ts'
 
 // Each chart's gradient gets its own id, so charts drawn together never share a fill.
 const fillIds = MutableRef.make(0)
@@ -36,34 +59,201 @@ function svg<M>(h: Html.H<M>) {
 		.attrs({'aria-hidden': 'true', class: 'design-trace', preserveAspectRatio: 'none', viewBox: '0 0 100 100'})
 }
 
-export function Sparkline<M>(h: Html.H<M>, readings: readonly Reading[], now: DateTime.Utc, hue?: Hue) {
-	const line = tracePaths(readings, now, PERCENT).line
-	if (line === '') return h.span.attr('hidden', '')
+export function Sparkline<M>(h: Html.H<M>, options: SparklineOptions) {
+	const line = tracePaths(options.readings, options.now, PERCENT, options.duration).line
+	if (line === '' && options.marks === undefined) return h.span.attr('hidden', '')
 	return h.span
-		.class('design-spark')
+		.class('design-spark', options.marks !== undefined && 'design-spark-marked')
+		.attrs({...(options.marks !== undefined && {'aria-label': options.marks.label, role: 'img'})})
 		.style({
-			'--hue': Option.match(Option.fromUndefinedOr(hue), {
+			'--hue': Option.match(Option.fromUndefinedOr(options.hue), {
 				onNone: () => colors.secondary,
 				onSome: name => colors.accent[name]
 			})
 		})
 		.children(
-			svg(h).children(h.el('path').attrs({class: 'design-line', d: line, 'vector-effect': 'non-scaling-stroke'}))
+			svg(h).children(
+				h.el('path').attrs({class: 'design-line', d: line, 'vector-effect': 'non-scaling-stroke'}),
+				options.marks !== undefined &&
+					Array.map(restartPositions(options.marks.restarts, options.now, options.duration), (at, index) =>
+						h
+							.el('path')
+							.key(String.String(index))
+							.attrs({class: 'design-spark-restart', d: `M${at} 0V100`, 'vector-effect': 'non-scaling-stroke'})
+					)
+			)
 		)
 }
 
+type PlotAction = typeof PlotAction.Type
+const PlotAction = UiSchema.TaggedEnum({
+	Cleared: {pointerOnly: Schema.Boolean},
+	Latest: {},
+	Moved: {forward: Schema.Boolean},
+	Positioned: {left: Schema.Finite}
+})
+
+const WatchPoint = Mount.makeStream('WatchDesignChartPoint', {}, (node: unknown) =>
+	Stream.callback<PlotAction>(out =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				if (!(node instanceof HTMLElement)) throw new TypeError('The chart mount needs an HTML element')
+				const plot = node
+				function clear() {
+					if (plot.isConnected) Queue.offerUnsafe(out, PlotAction.Cleared({pointerOnly: false}))
+				}
+				function leave() {
+					if (plot.isConnected) Queue.offerUnsafe(out, PlotAction.Cleared({pointerOnly: true}))
+				}
+				function pointer(event: PointerEvent) {
+					if (!event.isPrimary) return
+					const box = plot.getBoundingClientRect()
+					if (box.width <= 0) return
+					if (
+						event.clientX < box.left ||
+						event.clientX > box.right ||
+						event.clientY < box.top ||
+						event.clientY > box.bottom
+					) {
+						leave()
+						return
+					}
+					Queue.offerUnsafe(out, PlotAction.Positioned({left: ((event.clientX - box.left) / box.width) * PERCENT}))
+				}
+				function release(event: PointerEvent) {
+					if (event.pointerType === 'touch') leave()
+				}
+				function focus() {
+					if (plot.matches(':focus-visible')) Queue.offerUnsafe(out, PlotAction.Latest())
+				}
+				function arrows(event: KeyboardEvent) {
+					if (event.target !== plot || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+					if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+					event.preventDefault()
+					event.stopPropagation()
+					Queue.offerUnsafe(out, PlotAction.Moved({forward: event.key === 'ArrowRight'}))
+				}
+				function escape(event: KeyboardEvent) {
+					if (event.key === 'Escape') clear()
+				}
+				plot.addEventListener('pointermove', pointer)
+				plot.addEventListener('pointerdown', pointer)
+				plot.addEventListener('pointerleave', leave)
+				plot.addEventListener('pointercancel', leave)
+				plot.addEventListener('pointerup', release)
+				plot.addEventListener('blur', clear)
+				plot.addEventListener('focus', focus)
+				plot.addEventListener('keydown', arrows)
+				plot.ownerDocument.addEventListener('keydown', escape)
+				return () => {
+					plot.removeEventListener('pointermove', pointer)
+					plot.removeEventListener('pointerdown', pointer)
+					plot.removeEventListener('pointerleave', leave)
+					plot.removeEventListener('pointercancel', leave)
+					plot.removeEventListener('pointerup', release)
+					plot.removeEventListener('blur', clear)
+					plot.removeEventListener('focus', focus)
+					plot.removeEventListener('keydown', arrows)
+					plot.ownerDocument.removeEventListener('keydown', escape)
+				}
+			}),
+			cleanup => Effect.sync(cleanup)
+		)
+	)
+)
+
+const PlotMessage = UiSchema.TaggedEnum({
+	Point: {at: Schema.optional(Schema.Finite), pointer: Schema.Boolean},
+	Resized: {height: Schema.Finite, width: Schema.Finite}
+})
+
 const Plot = Component.define({
-	message: UiSchema.TaggedEnum({Resized: {height: Schema.Finite, width: Schema.Finite}}),
-	model: Schema.Struct({height: Schema.Finite}),
+	message: PlotMessage,
+	model: Schema.Struct({at: Schema.optional(Schema.Finite), height: Schema.Finite, pointer: Schema.Boolean}),
 	name: 'DesignPlot'
 }).make({
-	init: () => ({height: 0}),
+	init: () => ({height: 0, pointer: false}),
 	parts: (p, model) => ({
+		at: model.at,
 		height: model.height,
+		select: p.part((el, points: ReturnType<typeof historyPoints>) =>
+			el.onMount(
+				Mount.map(WatchPoint({}), action => {
+					if (PlotAction.isAnyOf(['Cleared'])(action) && action.pointerOnly && !model.pointer) return Component.noop
+					const pointer = PlotAction.isAnyOf(['Positioned'])(action)
+					const at = pipe(
+						PlotAction.match(action, {
+							Cleared: () => Option.none(),
+							Latest: () => Array.last(points),
+							Moved: move => stepPoint(points, model.at, move.forward),
+							Positioned: position => pointNear(points, position.left)
+						}),
+						Option.map(point => point.at),
+						Option.getOrUndefined
+					)
+					if (at === model.at && pointer === model.pointer) return Component.noop
+					return PlotMessage.Point({at, pointer})
+				})
+			)
+		),
 		watch: p.part((el, mount: ReturnType<typeof WatchLayout>) => el.onMount(mount))
 	}),
-	update: {Resized: ($, size: ReturnType<typeof resized>) => $.evolve({height: size.height})}
+	update: {
+		Point: ($, point) => $.evolve({at: point.at, pointer: point.pointer}),
+		Resized: ($, size) => $.evolve({height: size.height})
+	}
 })
+
+function PointReadout<M>(h: Html.H<M>, point: ReturnType<typeof pointReadout>) {
+	return [
+		h.span
+			.key('cursor')
+			.attr('aria-hidden', 'true')
+			.style({
+				background: colors.secondary,
+				insetBlock: '0',
+				left: `${point.left}%`,
+				pointerEvents: 'none',
+				position: 'absolute',
+				width: '1px'
+			}),
+		...Array.map(point.marks, mark =>
+			h.span
+				.key(`mark-${mark.label}`)
+				.attr('aria-hidden', 'true')
+				.class('design-end')
+				.style({left: `${point.left}%`, top: `${mark.top}%`})
+		),
+		h.div
+			.key('chart-readout')
+			.attr('aria-hidden', 'true')
+			.style({
+				background: colors.ink,
+				borderRadius: '8px',
+				boxSizing: 'border-box',
+				color: colors.surface,
+				display: 'flex',
+				flexWrap: 'wrap',
+				fontSize: '12px',
+				fontVariantNumeric: 'tabular-nums',
+				gap: '2px 8px',
+				left: `${point.left}%`,
+				maxWidth: '100%',
+				overflowWrap: 'anywhere',
+				padding: '4px 8px',
+				pointerEvents: 'none',
+				position: 'absolute',
+				top: '4px',
+				transform: `translateX(-${point.left}%)`,
+				width: 'max-content',
+				zIndex: '1'
+			})
+			.children(
+				h.span.children(point.time),
+				Array.map(point.values, value => h.span.key(value).children(value))
+			)
+	]
+}
 
 function historyView<M>(
 	h: Html.H<M>,
@@ -72,6 +262,8 @@ function historyView<M>(
 	measured: Component.Headless.Parts<typeof Plot>
 ) {
 	const chart = historyChart({
+		duration: options.duration,
+		max: options.max,
 		now: options.now,
 		plot: measured.height,
 		readings: options.readings,
@@ -79,6 +271,38 @@ function historyView<M>(
 		unit: options.unit
 	})
 	const empty = chart.end === undefined && Array.isArrayEmpty(chart.restarts)
+	const points = historyPoints(options)
+	const readout = pipe(
+		points,
+		Array.findFirst(point => point.at === measured.at),
+		Option.map(point => pointReadout(point, chart.max)),
+		Option.getOrUndefined
+	)
+	const grid = measured.watch(h.div.class('design-grid'), WatchLayout({}))
+	const target = Array.match(points, {
+		onEmpty: () => grid,
+		onNonEmpty: samples =>
+			measured
+				.select(grid, samples)
+				.attrs({
+					'aria-label': `${options.title}; use Left and Right to read samples, Escape to clear`,
+					'aria-valuemax': String.String(samples.length),
+					'aria-valuemin': '0',
+					'aria-valuenow': pipe(
+						Array.findFirstIndex(samples, sample => sample.at === measured.at),
+						Option.map(index => index + 1),
+						Option.getOrElse(Function.constant(0)),
+						String.String
+					),
+					'aria-valuetext': Option.match(Option.fromUndefinedOr(readout), {
+						onNone: Function.constant('No sample selected'),
+						onSome: point => Array.join([point.time, ...point.values], ', ')
+					}),
+					role: 'slider',
+					tabindex: '0'
+				})
+				.style({cursor: 'crosshair', touchAction: 'pan-y', userSelect: 'none'})
+	})
 	return h.figure
 		.class('design-history')
 		.attrs({
@@ -86,7 +310,7 @@ function historyView<M>(
 				onFalse: () => `${options.title}, ${options.summary}`,
 				onTrue: () => options.empty
 			}),
-			role: 'img'
+			...(Array.isArrayEmpty(points) && {role: 'img'})
 		})
 		.style({'--hue': hue})
 		.children(
@@ -99,7 +323,7 @@ function historyView<M>(
 			Boolean.match(empty, {
 				onFalse: () =>
 					h.div.class('design-axis').children(
-						measured.watch(h.div.class('design-grid'), WatchLayout({})).children(
+						target.children(
 							svg(h).children(
 								h.el('defs').children(
 									h
@@ -145,7 +369,8 @@ function historyView<M>(
 										.style({top: `${level.top}%`})
 										.children(level.label)
 								)
-							)
+							),
+							readout !== undefined && PointReadout(h, readout)
 						),
 						h.div
 							.class('design-ruler')
@@ -157,5 +382,113 @@ function historyView<M>(
 		)
 }
 export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
-	return Plot(h, {view: measured => historyView(h, hue, options, measured)})
+	return Plot(h, {key: options.pointKey, view: measured => historyView(h, hue, options, measured)})
+}
+
+export function Stacked<M>(h: Html.H<M>, options: StackedOptions) {
+	const chart = stackedChart(options)
+	const timed = options.window !== undefined
+	const bar = webStyle(Boolean.match(timed, {onFalse: () => stackedStyles.bar, onTrue: () => stackedStyles.rangeBar}))
+	const ruler = webStyle(
+		Boolean.match(timed, {onFalse: () => stackedStyles.ruler, onTrue: () => stackedStyles.rangeRuler})
+	)
+	const tick = webStyle(Boolean.match(timed, {onFalse: () => stackedStyles.axis, onTrue: () => stackedStyles.summary}))
+	const title = webStyle(Boolean.match(timed, {onFalse: () => stackedStyles.title, onTrue: () => styles.overline}))
+	const unit = Boolean.match(timed, {onFalse: Function.constant('date'), onTrue: Function.constant('sample')})
+	return Plot(h, {
+		key: options.pointKey,
+		view: cursor => {
+			const index = Array.findFirstIndex(chart.points, point => point.at === cursor.at)
+			const selected = pipe(
+				index,
+				Option.flatMap(i => Array.get(chart.points, i)),
+				Option.map(point => pointReadout(point, chart.max))
+			)
+			const card = h.figure
+				.class('design-stacked')
+				.attr('aria-label', options.label)
+				.style(webStyle(stackedStyles.card))
+			const heading = h.figcaption
+				.style(webStyle(stackedStyles.head))
+				.children(
+					h.strong.style(title).children(options.title),
+					h.span.style(webStyle(stackedStyles.summary)).children(options.summary)
+				)
+			if (options.window !== undefined && Array.isArrayEmpty(chart.points)) {
+				return card.children(heading, h.span.style(webStyle(stackedStyles.summary)).children(options.window.empty))
+			}
+			return card.children(
+				heading,
+				cursor
+					.select(h.div, chart.points)
+					.attrs({
+						'aria-label': `${options.label}; use Left and Right to read ${unit}s, Escape to clear`,
+						'aria-valuemax': String.String(chart.points.length),
+						'aria-valuemin': '0',
+						'aria-valuenow': String.String(Option.match(index, {onNone: Function.constant(0), onSome: i => i + 1})),
+						'aria-valuetext': Option.match(selected, {
+							onNone: () => `No ${unit} selected`,
+							onSome: point => Array.join([point.time, ...point.values], ', ')
+						}),
+						role: 'slider',
+						tabindex: '0'
+					})
+					.style({
+						...webStyle(stackedStyles.plot),
+						...(timed && {...webStyle(stackedStyles.rangePlot), borderTopStyle: 'solid'}),
+						borderBottomStyle: 'solid',
+						cursor: 'crosshair',
+						touchAction: 'pan-y'
+					})
+					.children(
+						Array.map(chart.columns, column =>
+							h.div
+								.key(String.String(column.point.at))
+								.attr('aria-hidden', 'true')
+								.style(webStyle(stackedColumn(column.point)))
+								.children(
+									Array.map(column.stack, segment =>
+										h.span
+											.key(segment.key)
+											.style({
+												...bar,
+												backgroundColor: segment.color,
+												height: `${segment.height}%`,
+												...(segment.opacity !== undefined && {opacity: String.String(segment.opacity)})
+											})
+									)
+								)
+						),
+						Array.flatMap(Array.fromOption(selected), point => PointReadout(h, point))
+					),
+				h.div
+					.style(ruler)
+					.attr('aria-hidden', 'true')
+					.children(Array.map(chart.ruler, entry => h.span.key(entry.key).style(tick).children(entry.label))),
+				h.div.style(webStyle(stackedStyles.legend)).children(
+					Array.map(options.series, series =>
+						h.span
+							.key(series.id ?? series.label)
+							.style(webStyle(stackedStyles.item))
+							.children(
+								h.span
+									.attr('aria-hidden', 'true')
+									.style({
+										...webStyle(styles.dot),
+										backgroundColor: series.color,
+										...(series.opacity !== undefined && {opacity: String.String(series.opacity)})
+									}),
+								h.span
+									.style({
+										...webStyle(stackedStyles.summary),
+										overflowWrap: 'anywhere',
+										...(series.focus === true && {color: colors.ink, fontWeight: '600'})
+									})
+									.children(series.label)
+							)
+					)
+				)
+			)
+		}
+	})
 }
