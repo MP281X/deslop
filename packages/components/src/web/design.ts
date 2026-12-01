@@ -20,6 +20,7 @@ import {
 	primaryRows,
 	secondaryRegion
 } from './layout.ts'
+import {Search} from './search.ts'
 import {Tabs, tabPanel} from './tabs.ts'
 
 import type {LayoutStyle} from '#src/shared/components.ts'
@@ -41,6 +42,7 @@ import type {
 	ToolbarOptions
 } from '#src/shared/model.ts'
 import {WatchSelectionMotion} from '#src/shared/navigation.ts'
+import type {SearchableListOptions} from '#src/shared/search.ts'
 import {colors, styles} from '#src/shared/styles.ts'
 
 const FONT = '-apple-system, system-ui, "Geist Variable", sans-serif'
@@ -451,7 +453,7 @@ export type TabsOptions = {
 	select: Selection['select']
 }
 
-export type TabbedListOptions<C> = ListOptions<C> & {tabs?: TabsOptions | Absent}
+export type TabbedListOptions<C> = SearchableListOptions<C> & {tabs?: TabsOptions | Absent}
 
 export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.Input<M, R>>) {
 	const detailLayout = detailState(options)
@@ -494,6 +496,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 				.class('design-list-body')
 				.style({display: empty && 'flex', flex: empty && '1', flexDirection: 'column'})
 				.children(
+					options.search !== undefined && Search(h, options.search),
 					shelf.top,
 					...read(
 						shelf.state,

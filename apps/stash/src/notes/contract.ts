@@ -227,6 +227,12 @@ export const NoteChange = Schema.TaggedUnion({
 
 export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.events', {error: NotesError, stream: true, success: NotesEvent}),
+	Rpc.make('notes.search', {
+		error: NotesError,
+		payload: Schema.Struct({query: Schema.String}),
+		stream: true,
+		success: NotesEvent
+	}),
 	Rpc.make('notes.detail', {
 		error: NotesError,
 		payload: Schema.Struct({id: NoteId}),

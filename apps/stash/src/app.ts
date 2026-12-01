@@ -33,11 +33,16 @@ import type {NoteItem} from '#notes/contract.ts'
 import {
 	NotesModel,
 	allNotes,
+	changeSearch,
 	detailRead,
 	gallerySource,
 	gatedReads,
 	notesFields,
 	notesScreen,
+	queueNotes,
+	queueRead,
+	searchQuery,
+	searchRead,
 	select,
 	selectedNote
 } from '#notes/screen.ts'
@@ -48,6 +53,7 @@ const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Choose: {id: Schema.String},
 	ClearFilters: {},
+	ClearSearch: {},
 	Compose: {open: Schema.Boolean},
 	Credentials: {generation: Schema.Int},
 	Detail: {result: notesFields.detail, revision: Schema.Int},
@@ -63,6 +69,8 @@ const Message = UiSchema.TaggedEnum({
 	Restored: {text: Schema.String},
 	Route: {route: StashRoute},
 	Run: {action: Action},
+	Search: {result: notesFields.search.fields.result, revision: Schema.Int},
+	SearchText: {text: Schema.String},
 	Settled: {action: Action, problem: Schema.UndefinedOr(Schema.String)},
 	Wake: {}
 })
@@ -100,8 +108,9 @@ function readerAction(model: NotesModel, id: string) {
 		Option.flatMap(found => Option.all({noteId: Array.get(found, 2), verb: Array.get(found, 1)})),
 		Option.flatMap(found =>
 			pipe(
-				allNotes(model),
+				queueNotes(model),
 				Array.findFirst(note => note.id === found.noteId),
+				Option.orElse(() => Array.findFirst(allNotes(model), note => note.id === found.noteId)),
 				Option.map(note => noteAction(note, found.verb))
 			)
 		),
@@ -202,6 +211,7 @@ const Screen = Component.define({
 			revision: 0,
 			route: $.props.route,
 			save: undefined,
+			search: {result: AsyncResult.initial(), revision: 0, text: ''},
 			selectedId: noteOf($.props.route),
 			tag: undefined
 		}).run(Command.map(ReadDraft.make({}), text => Message.Restored({text}))),
@@ -212,6 +222,7 @@ const Screen = Component.define({
 			...notes,
 			choose: p.part(chooseToolbar<Message>(Message.Choose)),
 			clearFilters: p.part((el, event: string) => el.on(event, Message.ClearFilters())),
+			clearSearch: p.part((el, event: string) => el.on(event, Message.ClearSearch())),
 			dismiss: p.part((el, event: string) =>
 				el.on(
 					event,
@@ -249,14 +260,22 @@ const Screen = Component.define({
 			retryPaste: p.part((el, event: string) => el.on(event, Message.Choose({id: 'paste-retry'}))),
 			routeMissing: notFound || notes.detailMissing,
 			save: p.part((el, event: string) => el.on(event, Message.Choose({id: 'compose-save'}))),
+			searchInput: p.part((el, event: string) =>
+				el.on(event, payload => {
+					if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
+						return Message.SearchText({text: payload.value})
+					}
+					return undefined
+				})
+			),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: noteOf(model.route) ?? 'note',
 				open: showsDetail(model.route),
 				select: id => Message.Open({id})
 			}),
-			// The notes failed to refresh while the old ones stay shown.
-			stale: AsyncResult.isFailure(model.notes) && Option.isNone(blockingFailure(model.notes))
+			// The current queue read failed to refresh while its old rows stay shown.
+			stale: AsyncResult.isFailure(queueRead(model)) && Option.isNone(blockingFailure(queueRead(model)))
 		}
 	},
 	subscriptions: $ => {
@@ -264,6 +283,7 @@ const Screen = Component.define({
 			Option.isSome(AsyncResult.value($.model.account)) &&
 			!(AsyncResult.isFailure($.model.account) && isDeniedCause($.model.account.cause))
 		const id = $.model.selectedId
+		const query = searchQuery($.model)
 		const source = gallerySource($.model)
 		return [
 			Router.subscription(StashRoute, $.model.route, route => Message.Route({route})),
@@ -301,6 +321,14 @@ const Screen = Component.define({
 					)
 				),
 			admitted &&
+				String.isNonEmpty(query) &&
+				Subscription.make('search', $.model.search.revision, revision =>
+					observeRead(
+						StashReads.useSync(reads => reads.searchAtom(query)),
+						result => Message.Search({result, revision})
+					)
+				),
+			admitted &&
 				id !== undefined &&
 				source !== undefined &&
 				Subscription.make('gallery', [$.model.revision, source] as const, key =>
@@ -323,12 +351,14 @@ const Screen = Component.define({
 				gallery: AsyncResult.initial(),
 				notes: AsyncResult.initial(),
 				revision: $.model.revision + 1,
+				search: {...$.model.search, result: AsyncResult.initial(), revision: $.model.search.revision + 1},
 				selectedId: noteOf($.model.route)
 			})
 		},
 		Back: $ => $.run(Command.asNoop(BackToQueue.make({narrowOnly: false}))),
 		Choose: ($, input) => chosen($, input.id),
-		ClearFilters: $ => $.set(select({...$.model, kind: undefined, tag: undefined})),
+		ClearFilters: $ => $.set(changeSearch({...$.model, kind: undefined, tag: undefined}, '')),
+		ClearSearch: $ => $.set(changeSearch($.model, '')),
 		Compose: ($, input) => compose($, input.open),
 		Credentials: ($, input) => {
 			if ($.model.generation === input.generation) return $.model
@@ -419,6 +449,8 @@ const Screen = Component.define({
 			return next.viewTransition(['design-layout'])
 		},
 		Run: ($, input) => start($, input.action),
+		Search: ($, input) => $.set(searchRead($.model, input.revision, input.result)),
+		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
 		Settled: ($, input) => {
 			const next = $.evolve({pending: false})
 			if (!Action.isAnyOf(['Capture'])(input.action)) return next.evolve({problem: input.problem})

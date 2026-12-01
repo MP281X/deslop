@@ -116,6 +116,34 @@ it.layer(NodeServices.layer)(test =>
 
 it.layer(ordinary)(test =>
 	test.effect(
+		'searches the committed index as a matching note is added, joined and removed',
+		Effect.fnUntraced(function* () {
+			const listing = yield* Listing
+			const notes = yield* Notes
+			yield* notes.capture(USER, {id: FIRST, text: ARTICLE})
+			const search = yield* view(listing.search('図書館 C++,'))
+			assert.deepStrictEqual(yield* search.next, {removed: [], reset: true, upserted: []})
+			yield* notes.capture(USER, {id: SECOND, text: '電子図書館 Ｃ＋＋\nhttps://t.co/short'})
+			assert.deepStrictEqual(
+				Array.map((yield* search.next).upserted, item => item.id),
+				[SECOND]
+			)
+			yield* notes.resolved(SECOND, ARTICLE)
+			const joined = yield* search.next
+			assert.deepStrictEqual(
+				Array.map(joined.upserted, item => item.id),
+				[FIRST]
+			)
+			assert.deepStrictEqual(joined.removed, [SECOND])
+			yield* notes.remove(FIRST)
+			assert.deepStrictEqual(yield* search.next, {removed: [FIRST], reset: false, upserted: []})
+			assert.deepStrictEqual(yield* one(listing.search('… ?!')), {removed: [], reset: true, upserted: []})
+		})
+	)
+)
+
+it.layer(ordinary)(test =>
+	test.effect(
 		'keeps bounded saved text when a ready note has a summary but no body',
 		Effect.fnUntraced(function* () {
 			const listing = yield* Listing
