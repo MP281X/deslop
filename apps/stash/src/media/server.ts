@@ -9,6 +9,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Exit,
 	FileSystem,
 	Function,
 	Layer,
@@ -56,6 +57,21 @@ function outgrown() {
 		message: `The note's media work outgrew its ${ByteSize.format(NOTE_BYTES)}.`,
 		reason: 'Budget'
 	})
+}
+
+// Keep tool diagnostics on the existing media operation, not on the timing stages.
+function timeStills(name: string) {
+	return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+		pipe(
+			effect,
+			Effect.exit,
+			Effect.tap(exit => {
+				if (Exit.isFailure(exit)) return Effect.annotateCurrentSpan('outcome', 'failed')
+				return Effect.annotateCurrentSpan('outcome', 'complete')
+			}),
+			Effect.withSpan(name),
+			Effect.flatten
+		)
 }
 
 // Every media call of a note stops at the note's deadline, however its tools and requests divide the time.
@@ -291,7 +307,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 					{concurrency: 'unbounded'}
 				)
 			)
-		})
+		}, timeStills('Media.decodeStills'))
 
 		return {
 			budget: Effect.withSpan(
@@ -320,7 +336,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				function* (budget: MediaBudget, link: string) {
 					const work = yield* workspace(budget, 'deslop-media-')
 					// A slow stills download shouldn't hold tagging or leave a budget issue on the note.
-					const download = yield* Effect.timeoutOrElse(
+					yield* pipe(
 						fetch(budget, link, [
 							'-f',
 							// YouTube offers no plain mp4 to a server, so the stills come from a video-only stream; 480p keeps slide text readable.
@@ -330,15 +346,17 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 							'-o',
 							path.join(work, 'video.%(ext)s')
 						]),
-						{
+						Effect.timeoutOrElse({
 							duration: '2 minutes',
 							orElse: () =>
 								Effect.fail(MediaError.make({message: 'yt-dlp took too long to download the video for stills.'}))
-						}
+						}),
+						Effect.flatMap(download => {
+							if (download.exitCode === 0) return Effect.void
+							return MediaError.make({message: `yt-dlp cannot download the video: ${download.stderr}`})
+						}),
+						timeStills('Media.downloadStills')
 					)
-					if (download.exitCode !== 0) {
-						return yield* MediaError.make({message: `yt-dlp cannot download the video: ${download.stderr}`})
-					}
 					const video = path.join(
 						work,
 						yield* pipe(

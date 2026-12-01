@@ -184,7 +184,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 
 		const collectProcesses = pipe(
 			Effect.gen(function* () {
-				const current = yield* inventory.appProcesses
+				const current = yield* Effect.withSpan(inventory.appProcesses, 'Metrics.sampleProcesses')
 				const rows = pipe(
 					current.readings,
 					Array.groupBy(reading => reading.app),
@@ -200,7 +200,11 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 						time: current.time
 					}))
 				)
-				if (Array.isReadonlyArrayNonEmpty(rows)) yield* asHistoryError(store.saveProcessSamples(rows))
+				if (Array.isReadonlyArrayNonEmpty(rows)) {
+					yield* Effect.withSpan(asHistoryError(store.saveProcessSamples(rows)), 'Metrics.flushProcesses', {
+						attributes: {buckets: rows.length}
+					})
+				}
 			}),
 			Effect.withSpan('Metrics.collectProcesses'),
 			Effect.ignore({log: 'Warn', message: 'Process history could not be sampled'})
@@ -246,6 +250,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					try: () => linuxDisks(text)
 				})
 			),
+			Effect.tap(disks => Effect.annotateCurrentSpan('disks', disks.length)),
 			Effect.flatMap(disks => Ref.set(storage, disks)),
 			Effect.andThen(report('disks', Option.none())),
 			Effect.withSpan('Metrics.refreshStorage'),
@@ -253,7 +258,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			Effect.ignore({log: 'Warn', message: 'The disk sizes were not read'})
 		)
 		// A sample reads /proc, and each app's cgroup, so the history can split memory and CPU by app; a slow or failed cgroup read only drops the apps.
-		const measure = Effect.fnUntraced(function* (
+		const measure = Effect.fn('Metrics.sample')(function* (
 			time: DateTime.Utc,
 			disks: readonly Disk[],
 			old: Option.Option<Counters>
@@ -329,7 +334,12 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				const saved = yield* Effect.exit(
 					Effect.gen(function* () {
 						if (Array.isReadonlyArrayNonEmpty(rows)) {
-							yield* pipe(store.saveSamples(rows), sql.withTransaction, asHistoryError)
+							yield* pipe(
+								store.saveSamples(rows),
+								sql.withTransaction,
+								asHistoryError,
+								Effect.withSpan('Metrics.flush', {attributes: {buckets: rows.length}})
+							)
 						}
 					})
 				)
@@ -347,7 +357,6 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			}),
 			writes.withPermits(1),
 			Effect.andThen(report('save', Option.none())),
-			Effect.withSpan('Metrics.collect'),
 			Effect.tapError(cause => report('save', Option.some(cause.message))),
 			Effect.ignore({log: 'Error', message: 'Resource history could not be saved'})
 		)

@@ -2,15 +2,18 @@ import {
 	Array,
 	Boolean,
 	Cause,
+	Clock,
 	Context,
 	DateTime,
 	Duration,
 	Effect,
+	Exit,
 	Function,
 	HashSet,
 	Layer,
 	Match,
 	Option,
+	Predicate,
 	Redacted,
 	Result,
 	Schema,
@@ -58,6 +61,8 @@ const REQUEST_HEADERS = HashSet.make('accept', 'content-type', 'idempotency-key'
 const RESPONSE_HEADERS = HashSet.make('content-type', 'request-id', 'retry-after', 'x-request-id')
 // A provider gets this long to start answering, and then this long between chunks.
 const ANSWER_DEADLINE = Duration.minutes(10)
+type BodyOutcome = typeof BodyOutcome.Type
+const BodyOutcome = Schema.Literals(['complete', 'cancelled', 'failed', 'not_streamed'])
 
 function kept(headers: Headers.Headers, names: HashSet.HashSet<string>, prefixes: readonly string[]) {
 	return Headers.removeMany(
@@ -73,6 +78,43 @@ function kept(headers: Headers.Headers, names: HashSet.HashSet<string>, prefixes
 function failure(message: string, status: number) {
 	return HttpServerResponse.jsonUnsafe({error: {message}}, {status})
 }
+
+// fallow-ignore-next-line unused-export -- The latency tests drive the body stream without an HTTP server.
+export const observedAnswer = Effect.fnUntraced(function* <E>(
+	stream: Stream.Stream<Uint8Array, E>,
+	save: Effect.Effect<void>,
+	provider: AiProvider,
+	head: boolean,
+	options: {headers: Headers.Headers; status: number}
+) {
+	const body = yield* Effect.makeSpan('AiProxy.body', {attributes: {provider}})
+	function end(outcome: BodyOutcome) {
+		return Effect.map(Clock.currentTimeNanos, time => {
+			if (Predicate.isTagged(body.status, 'Ended')) return
+			body.attribute('outcome', outcome)
+			if (outcome === 'failed') body.end(time, Exit.fail('Upstream body failed'))
+			else body.end(time, Exit.void)
+		})
+	}
+	const response = HttpServerResponse.stream(
+		pipe(
+			stream,
+			Stream.onEnd(end('complete')),
+			Stream.onExit(exit => {
+				if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) return end('failed')
+				return end('cancelled')
+			}),
+			Stream.ensuring(save)
+		),
+		options
+	)
+	// With no stream pulled (HEAD, no-body status or early disconnect), only the request scope closes.
+	yield* Effect.addFinalizer(() => {
+		if (HttpServerResponse.omitsBody(response, head)) return end('not_streamed')
+		return end('cancelled')
+	})
+	return response
+}, Effect.uninterruptible)
 
 function inferencePath(rest: string) {
 	const state: {path: Option.Option<string>} = {path: Option.some(Array.headNonEmpty(String.split(rest, '?')))}
@@ -263,7 +305,9 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 										AiRefusalError.make({message: 'The AI provider could not be reached', status: 502}),
 									TimeoutError: () =>
 										AiRefusalError.make({message: 'The AI provider did not answer in time', status: 504})
-								})
+								}),
+								Effect.tap(answer => Effect.annotateCurrentSpan({status: answer.status})),
+								Effect.withSpan('AiProxy.headers', {attributes: {provider}})
 							)
 							// Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
 							yield* Effect.ignore(
@@ -288,16 +332,18 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 									String.includes('text/event-stream')
 								)
 							})
-							return HttpServerResponse.stream(
+							return yield* observedAnswer(
 								pipe(
 									response.stream,
 									Stream.timeoutOrElse({
 										duration: ANSWER_DEADLINE,
 										orElse: () => Stream.fail(new Cause.TimeoutError('The AI provider stopped answering'))
 									}),
-									Stream.tap(meter.write),
-									Stream.ensuring(meter.save)
+									Stream.tap(meter.write)
 								),
+								meter.save,
+								provider,
+								method === 'HEAD',
 								{headers: kept(response.headers, RESPONSE_HEADERS, RESPONSE_PREFIXES), status: response.status}
 							)
 						},

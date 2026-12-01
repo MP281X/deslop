@@ -8,6 +8,9 @@ import {TestClock} from 'effect/testing'
 import {blockingFailure, isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from './live-stream.ts'
 
 import {AuthError} from '#shared/auth.ts'
+import {ReadMethod} from '#shared/rpc.ts'
+import {FirstValueSink} from '#shared/telemetry.ts'
+import type {FirstValue} from '#shared/telemetry.ts'
 
 type Read = Stream.Stream<string, AuthError>
 
@@ -64,6 +67,45 @@ it.effect(
 		yield* TestClock.adjust('1 second')
 		assert.strictEqual(read()._tag, 'Success')
 		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'fresh')
+	})
+)
+
+it.effect(
+	'times the first source value once across reconnects and again for a new subscription',
+	Effect.fnUntraced(function* () {
+		const samples = yield* Ref.make<readonly FirstValue[]>([])
+		const answer = Stream.unwrap(
+			Effect.gen(function* () {
+				Option.map(yield* ReadMethod, set => set('items.watch'))
+				yield* Effect.sleep('100 millis')
+				return Stream.make('first', 'update')
+			})
+		)
+		yield* Effect.provideService(
+			Effect.gen(function* () {
+				yield* openRead([dropped, Stream.concat(answer, dropped), Stream.concat(answer, Stream.never)])
+				yield* TestClock.adjust('1 second')
+				assert.deepStrictEqual(yield* Ref.get(samples), [])
+
+				yield* TestClock.adjust('100 millis')
+				assert.deepStrictEqual(yield* Ref.get(samples), [
+					{end: 1_100_000_000n, method: Option.some('items.watch'), start: 0n}
+				])
+
+				yield* TestClock.adjust('1100 millis')
+				assert.lengthOf(yield* Ref.get(samples), 1)
+
+				yield* openRead([Stream.never])
+				yield* openRead([answer])
+				yield* TestClock.adjust('100 millis')
+				assert.deepStrictEqual(yield* Ref.get(samples), [
+					{end: 1_100_000_000n, method: Option.some('items.watch'), start: 0n},
+					{end: 2_300_000_000n, method: Option.some('items.watch'), start: 2_200_000_000n}
+				])
+			}),
+			FirstValueSink,
+			sample => Ref.update(samples, Array.append(sample))
+		)
 	})
 )
 
