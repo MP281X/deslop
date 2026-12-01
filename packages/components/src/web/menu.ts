@@ -133,9 +133,7 @@ export function Row<M, R>(
 																objectFit: 'contain',
 																width: `${overlineLogoSize}px`
 															}),
-													h.span
-														.style({...webStyle(styles.overline), overflowWrap: 'anywhere'})
-														.children(row.overline.text)
+													h.span.class('design-row-text').style(webStyle(styles.overline)).children(row.overline.text)
 												),
 											row.overline.time !== undefined &&
 												h.span

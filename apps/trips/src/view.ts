@@ -24,6 +24,7 @@ const COLUMN = {display: 'flex', flexDirection: 'column'} as const
 const START = {alignItems: 'flex-start', justifyContent: 'flex-start'} as const
 const END = {alignItems: 'flex-end', justifyContent: 'flex-end'} as const
 const ACROSS = {alignItems: 'center', display: 'flex', flexDirection: 'row'} as const
+const CLIP = {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'} as const
 
 // The pieces the hosts draw differently: the sheet that takes a booking and, on the web, how the detail makes room for the next step on a half-folded screen.
 export type TripsUi<H, C, S> = Components<H, C, S> & {
@@ -136,7 +137,7 @@ function clippedRoute<H, C, S>(host: H, ui: TripsUi<H, C, S>, row: FlightRow, ti
 		trailing: ui.view(host, {style: {...COLUMN, flexBasis: '100%', marginLeft: -styles.rowBody.gap, minWidth: 0}}, [
 			ui.view(host, {style: styles.titleLine}, [
 				...present(row.item.problem, found => dot(host, ui, colors[found.status])),
-				ui.text(host, {...styles.title, color: titleColor, textAlign: 'left'}, title)
+				ui.text(host, {...styles.title, ...CLIP, color: titleColor, textAlign: 'left'}, title)
 			]),
 			ui.view(host, {style: {...ACROSS, alignSelf: 'flex-end', gap: 6}}, [
 				...when(row.moved !== undefined || time !== undefined, () => clock(host, ui, time ?? '', row.moved)),
@@ -144,7 +145,11 @@ function clippedRoute<H, C, S>(host: H, ui: TripsUi<H, C, S>, row: FlightRow, ti
 					ui.text(host, styles.figure, row.item.trailing ?? '')
 				)
 			]),
-			ui.text(host, {...styles.line, color: captionColor, textAlign: 'left'}, String.replace(clockSuffix, '')(subtitle))
+			ui.text(
+				host,
+				{...styles.line, ...CLIP, color: captionColor, textAlign: 'left'},
+				String.replace(clockSuffix, '')(subtitle)
+			)
 		])
 	}
 }

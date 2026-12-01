@@ -108,6 +108,10 @@ export function Row<M, R>(
 ) {
 	const styles = nativeStyles(scheme)
 	const palette = palettes[scheme]
+	const lines = Boolean.match(options.select === undefined, {
+		onFalse: Function.constant(1),
+		onTrue: Function.constUndefined
+	})
 	const pressedStyle = {backgroundColor: rowFill(hue, palette.surface, 0.18)}
 	const selectedStyle = {
 		backgroundColor: rowFill(hue, palette.surface, 0.15),
@@ -226,7 +230,7 @@ export function Row<M, R>(
 													.prop('source', [
 														{height: overlineLogoSize, scale: 1, uri: options.logo, width: overlineLogoSize}
 													]),
-											h.text.style(styles.overline).prop('numberOfLines', 1).children(row.overline.text)
+											h.text.style(styles.overline).prop('numberOfLines', lines).children(row.overline.text)
 										),
 										row.overline.time !== undefined &&
 											h.text.style({...styles.summary, fontVariant: FIGURES}).children(row.overline.time)
@@ -235,7 +239,7 @@ export function Row<M, R>(
 									.style(styles.titleLine)
 									.children(
 										row.status !== undefined && h.view.style({...styles.dot, backgroundColor: palette[row.status]}),
-										h.text.style(title).prop('numberOfLines', 1).children(row.title)
+										h.text.style(title).prop('numberOfLines', lines).children(row.title)
 									),
 								row.line !== '' &&
 									h.text
@@ -246,7 +250,7 @@ export function Row<M, R>(
 												onTrue: Function.constant(palette.error)
 											})
 										})
-										.prop('numberOfLines', 1)
+										.prop('numberOfLines', lines)
 										.children(row.line),
 								row.summary !== undefined && h.text.style(styles.summary).prop('numberOfLines', 2).children(row.summary)
 							),

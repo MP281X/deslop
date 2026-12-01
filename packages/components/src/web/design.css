@@ -603,6 +603,9 @@
 	flex-basis: min(100%, 112px) !important;
 }
 .design-row-text {
+	overflow-wrap: anywhere;
+}
+.design-row[data-interactive] .design-row-text {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
