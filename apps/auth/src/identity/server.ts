@@ -1,8 +1,9 @@
 import {networkInterfaces} from 'node:os'
 
-import {Array, Context, Effect, Layer, Option, RcMap, Record, Result, Semaphore, String, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Option, RcMap, Record, Result, Semaphore, Stream, String, pipe} from 'effect'
 
 import {IpNetwork, NetAddress} from 'effect/net'
+import {SqlClient} from 'effect/sql'
 
 import {localAuth} from '@deslop/runtime/server/auth'
 import {AuthError, DEVELOPER, UserId, asAuthError} from '@deslop/runtime/shared/auth'
@@ -140,3 +141,13 @@ export class Identity extends Context.Service<
 		})
 	)
 }
+
+export const watchIdentity = Effect.gen(function* () {
+	const identity = yield* Identity
+	const sql = yield* SqlClient.SqlClient
+	return (request: IdentifyRequest) =>
+		Stream.buffer(sql.reactive(['people', 'sessions'], identity.resolve(request, true)), {
+			capacity: 1,
+			strategy: 'sliding'
+		})
+})

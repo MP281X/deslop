@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, Number, Option, Schema, pipe} from 'effect'
+import {Array, Boolean, DateTime, Function, Number, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -7,6 +7,8 @@ import type {Reading} from '@deslop/components/chart'
 import {readState} from '@deslop/runtime/client/shell'
 import {countOf, fractionOf, percentOf} from '@deslop/runtime/shared/format'
 
+import {DeployReadFailure} from '#reads'
+
 import {AppHour, MachineHistory} from './contract.ts'
 import type {Sample} from './contract.ts'
 
@@ -14,8 +16,8 @@ import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem, Snapshot} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
 
-const MetricsRead = AsyncResult.Schema({error: Schema.Unknown, success: MachineHistory})
-const AppRead = AsyncResult.Schema({error: Schema.Unknown, success: AppHour})
+const MetricsRead = AsyncResult.Schema({error: DeployReadFailure, success: MachineHistory})
+const AppRead = AsyncResult.Schema({error: DeployReadFailure, success: AppHour})
 export type MetricsRead = typeof MetricsRead.Type
 export type AppRead = typeof AppRead.Type
 

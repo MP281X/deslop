@@ -3,13 +3,20 @@ import {lookup} from 'node:dns'
 import {NodeHttpClient} from '@effect/platform-node'
 import {Agent} from '@effect/platform-node/Undici'
 
-import {Array, Effect, Layer, Result, String, pipe} from 'effect'
+import {Array, Effect, Layer, Option, Result, String, pipe} from 'effect'
+import type {Context} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {NetAddress} from 'effect/net'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {isPublicAddress} from '@deslop/runtime/shared/net'
+
+// SDK requests stop with discovery as well as with the request's own signal.
+export function discoveryFetch(fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>, signal: AbortSignal) {
+	return (target: RequestInfo | URL, init?: RequestInit) =>
+		fetch(target, {...init, signal: AbortSignal.any([signal, ...Option.toArray(Option.fromNullishOr(init?.signal))])})
+}
 
 function requestUrl(input: RequestInfo | URL) {
 	if (input instanceof Request) return new URL(input.url)

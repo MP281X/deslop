@@ -1,7 +1,7 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 
 import type {DateTime} from 'effect'
-import {Array, Boolean, Option, Schema, pipe} from 'effect'
+import {Array, Boolean, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -87,11 +87,16 @@ function returnAfter(route: AuthRoute, account?: SignedAccount) {
 	return [Command.asNoop(ReturnTo.make({next: route.search.next}))]
 }
 
+function admissionError(failure: unknown) {
+	if (Predicate.hasProperty(failure, 'message') && String.isString(failure.message)) return failure.message
+	return 'Couldn’t answer the access request'
+}
+
 function admit(viewer: UserId, answer: {allow: boolean; id: UserId}) {
 	return pipe(
 		Admit.make(answer),
 		Command.match({
-			onFailure: error => Message.Admission({error, id: answer.id, viewer}),
+			onFailure: error => Message.Admission({error: admissionError(error), id: answer.id, viewer}),
 			onSuccess: () => Message.Admission({id: answer.id, viewer})
 		})
 	)

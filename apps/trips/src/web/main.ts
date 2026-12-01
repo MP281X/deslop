@@ -20,7 +20,7 @@ import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {TripsApp} from '#app'
 import {Handset, TripsRoute, layerTrips} from '#reads'
-import {Workspace, bookingAction, bookingSheet} from '#view'
+import {Workspace, bookingAction, bookingSheet, routeMeasure} from '#view'
 import type {TripsUi} from '#view'
 
 import {FlightsError, IMAGE_BYTES, TicketSource} from '#flights/contract.ts'
@@ -84,6 +84,43 @@ const clipboard = Stream.callback<unknown>(queue => {
 	)
 })
 
+function measureText(node: HTMLElement) {
+	const canvas = node.ownerDocument.createElement('canvas').getContext('2d')
+	if (canvas === null) return undefined
+	const font = getComputedStyle(node).fontFamily
+	return (text: string, size: number) => {
+		canvas.font = `${size}px ${font}`
+		return canvas.measureText(text).width
+	}
+}
+
+function watchWidth(body: Element) {
+	return pipe(
+		Stream.callback<number>(out =>
+			Effect.acquireRelease(
+				Effect.sync(() => {
+					const observer = new ResizeObserver(() => {
+						Queue.offerUnsafe(out, body.getBoundingClientRect().width)
+					})
+					observer.observe(body)
+					return observer
+				}),
+				observer => Effect.sync(() => observer.disconnect())
+			)
+		),
+		Stream.filter(width => width > 0),
+		Stream.changes
+	)
+}
+
+const measureRoute = routeMeasure(node => {
+	if (!(node instanceof HTMLElement)) return Option.none()
+	const body: Element | null = node.lastElementChild
+	const text = measureText(node)
+	if (body === null || text === undefined) return Option.none()
+	return Option.some({available: watchWidth(body), text})
+})
+
 const drawing: TripsUi<H, Content, View.Content<never>> = {
 	...components,
 	booking: (h, screen) => {
@@ -127,6 +164,7 @@ const drawing: TripsUi<H, Content, View.Content<never>> = {
 			]
 		)
 	},
+	measureRoute,
 	posture: (h, pass, half) => [
 		...Option.toArray(Option.map(Option.fromUndefinedOr(half), step => h.div.class('trips-half').children(step))),
 		h.div

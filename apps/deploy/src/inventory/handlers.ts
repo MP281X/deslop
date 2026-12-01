@@ -2,7 +2,6 @@ import {
 	Array,
 	Boolean,
 	DateTime,
-	Duration,
 	Effect,
 	Filter,
 	Function,
@@ -10,16 +9,13 @@ import {
 	Number,
 	Option,
 	Order,
-	Schedule,
 	Schema,
-	Stream,
 	String,
 	Struct,
 	pipe
 } from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
-import {Reactivity} from 'effect/reactivity'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {AuthError, CurrentAdmin, CurrentUser} from '@deslop/runtime/shared/auth'
@@ -35,7 +31,7 @@ import {
 	RunJobInput
 } from './contract.ts'
 import type {HttpsExposure, InventoryItem, Job, ProcessSummary, Snapshot} from './contract.ts'
-import {Inventory, jobRequest} from './server.ts'
+import {Inventory, jobRequest, watchInventory} from './server.ts'
 import {healthRank, important, processTree, rowUsageOrder, workloadName, workloads} from './shared.ts'
 import type {ProcessNode, Row} from './shared.ts'
 
@@ -375,33 +371,12 @@ export const inventoryHandlers = InventoryRpcs.toLayer(
 	Effect.gen(function* () {
 		const inventory = yield* Inventory
 		const machine = yield* Machine
-		// Viewers share one inventory, read every five seconds and again after each change.
-		const view = yield* pipe(
-			Stream.fromEffect(machine.view),
-			Stream.concat(
-				Stream.mergeAll(
-					[
-						Stream.fromEffectSchedule(
-							Effect.andThen(inventory.ensureFresh, machine.view),
-							Schedule.spaced(Duration.seconds(5))
-						),
-						pipe(
-							Reactivity.stream(Effect.void, ['deployInventory']),
-							Stream.drop(1),
-							Stream.mapEffect(() => machine.view)
-						)
-					],
-					{concurrency: 'unbounded'}
-				)
-			),
-			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
-		)
 		return InventoryRpcs.of({
 			'inventory.logs': input => Effect.flatMap(CurrentAdmin, admin => inventory.logs(input, admin)),
 			'inventory.restart': input => Effect.flatMap(CurrentAdmin, admin => inventory.restart(input, admin)),
 			'inventory.run': input => Effect.flatMap(CurrentAdmin, admin => inventory.run(input, admin)),
 			'inventory.stop': input => Effect.flatMap(CurrentAdmin, admin => inventory.stop(input, admin)),
-			'inventory.watch': () => view
+			'inventory.watch': Function.constant(yield* watchInventory(machine.view, inventory.ensureFresh))
 		})
 	})
 )

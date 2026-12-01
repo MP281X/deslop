@@ -7,6 +7,7 @@ import type {Plugin} from 'vite-plus/lint/plugins'
 import {appLayout} from '#lint/app-layout.ts'
 import {choicesAreSchemas} from '#lint/choices-are-schemas.ts'
 import {effectCallForm} from '#lint/effect-call-form.ts'
+import {featureRpc} from '#lint/feature-rpc.ts'
 import {libraryOperation} from '#lint/library-operation.ts'
 import {nameByKind} from '#lint/name-by-kind.ts'
 import {noAccumulatingCopy} from '#lint/no-accumulating-copy.ts'
@@ -36,6 +37,7 @@ import {testAssertions} from '#lint/test-assertions.ts'
 import {testBoundaries} from '#lint/test-boundaries.ts'
 import {testRegistration} from '#lint/test-registration.ts'
 import {testSynchronization} from '#lint/test-synchronization.ts'
+import {typedCommandFailure, typedRpcReadFailure} from '#lint/typed-ui-failure.ts'
 
 const MAP_MESSAGE =
 	'Use HashMap, or MutableHashMap for local mutation; for identity keys, wrap objects the code owns in Equal.byReferenceUnsafe, which marks them reference-compared globally.'
@@ -126,6 +128,7 @@ const RULES = {
 	'app-layout': appLayout,
 	'choices-are-schemas': choicesAreSchemas,
 	'effect-call-form': effectCallForm,
+	'feature-rpc': featureRpc,
 	'library-operation': libraryOperation,
 	'name-by-kind': nameByKind,
 	'no-accumulating-copy': noAccumulatingCopy,
@@ -154,7 +157,43 @@ const RULES = {
 	'test-assertions': testAssertions,
 	'test-boundaries': testBoundaries,
 	'test-registration': testRegistration,
-	'test-synchronization': testSynchronization
+	'test-synchronization': testSynchronization,
+	'typed-command-failure': typedCommandFailure,
+	'typed-rpc-read-failure': typedRpcReadFailure
+}
+
+const restrictedGlobals = {
+	checkGlobalObject: true,
+	globalObjects: ['window'],
+	globals: [
+		{message: 'Use import.meta.dirname.', name: '__dirname'},
+		{message: 'Use import.meta.filename.', name: '__filename'},
+		{message: 'Interrupt an Effect fiber or close its Scope.', name: 'clearTimeout'},
+		{message: 'Interrupt an Effect fiber or close its Scope.', name: 'clearInterval'},
+		{message: 'Schedule work with Effect and Scope.', name: 'setImmediate'},
+		{message: 'Interrupt an Effect fiber or close its Scope.', name: 'clearImmediate'},
+		{message: 'Schedule work with Effect and Scope.', name: 'queueMicrotask'},
+		{message: 'Interrupt through Effect: a fiber, Effect.timeout, or a Scope.', name: 'AbortController'},
+		{message: "Import Array from 'effect'.", name: 'Array'},
+		{message: 'Use Base64 or Base64Url from effect/encoding.', name: 'atob'},
+		{message: "Import Boolean from 'effect'.", name: 'Boolean'},
+		{message: 'Use Base64 or Base64Url from effect/encoding.', name: 'btoa'},
+		{message: 'Use the effect/crypto services: SecureRandom, Digest, Signature.', name: 'crypto'},
+		{message: 'Define a Schema.TaggedError and fail with it.', name: 'Error'},
+		{message: NUMBER_CHECK_MESSAGE, name: 'isFinite'},
+		{message: NUMBER_CHECK_MESSAGE, name: 'isNaN'},
+		{message: MAP_MESSAGE, name: 'Map'},
+		{message: NUMBER_CHECK_MESSAGE, name: 'NaN'},
+		{message: "Import Number from 'effect'.", name: 'Number'},
+		{message: 'Use Number.parse.', name: 'parseFloat'},
+		{message: 'Use Number.parse.', name: 'parseInt'},
+		{message: 'Use Effect: Effect.tryPromise at the boundary, Effect.all to combine.', name: 'Promise'},
+		{message: "Use Predicate or Record from 'effect'.", name: 'Reflect'},
+		{message: SET_MESSAGE, name: 'Set'},
+		{message: "Import String from 'effect'.", name: 'String'},
+		{message: 'Read configuration with Config and services from the context.', name: 'global'},
+		{message: 'Read configuration with Config and services from the context.', name: 'globalThis'}
+	]
 }
 
 const restrictedImports: {
@@ -217,6 +256,71 @@ export const lint: OxlintConfig & {
 					}
 				]
 			}
+		},
+		{
+			files: ['**/apps/*/src/*/handlers.ts', '**/tools/create-app/template/src/*/handlers.ts'],
+			rules: {
+				'eslint/no-restricted-imports': [
+					'error',
+					{
+						paths: [
+							...restrictedImports.paths,
+							{
+								importNames: ['Reactivity'],
+								message:
+									'Put the watch stream in the feature server.ts; handlers adapt the request and call the service.',
+								name: 'effect/reactivity'
+							}
+						],
+						patterns: [
+							...restrictedImports.patterns,
+							{
+								group: ['effect/sql', 'effect/sql/**'],
+								message: 'Put SQL queries and reactive snapshots in the feature server.ts; handlers call the service.'
+							}
+						]
+					}
+				]
+			}
+		},
+		{
+			files: [
+				'**/apps/*/src/{app,view}.ts',
+				'**/apps/*/src/*/{screen,view}.ts',
+				'**/tools/create-app/template/src/{app,view}.ts',
+				'**/tools/create-app/template/src/*/{screen,view}.ts'
+			],
+			rules: {
+				'eslint/no-restricted-globals': [
+					'error',
+					{
+						...restrictedGlobals,
+						globals: [
+							...restrictedGlobals.globals,
+							...Array.map(
+								[
+									'document',
+									'getComputedStyle',
+									'HTMLElement',
+									'IntersectionObserver',
+									'location',
+									'ResizeObserver',
+									'window'
+								],
+								name => ({
+									message: 'Bind DOM behavior in the web host; pass measurements or actions into shared UI code.',
+									name
+								})
+							)
+						]
+					}
+				]
+			}
+		},
+		{
+			excludeFiles: ['**/*.test.ts', '**/migrations.ts'],
+			files: ['**/apps/*/src/**', '**/tools/create-app/template/src/**'],
+			rules: {'eslint/max-params': ['error', {max: 6}]}
 		},
 		{files: ['**/*.config.ts'], rules: {'import/no-default-export': 'off'}},
 		// Effect UI native skips React Native's renderer, so iPhone code starts its timers and XHR itself.
@@ -383,6 +487,7 @@ export const lint: OxlintConfig & {
 		'effecttsgo/schema-number': 'error',
 		'effecttsgo/schema-struct-with-tag': 'error',
 		'effecttsgo/service-not-as-class': 'error',
+		'effecttsgo/sql-tagged-row-type-to-sql-schema': 'error',
 		'effecttsgo/suspend-fail-to-fail-sync': 'error',
 		'effecttsgo/sync-to-succeed': 'error',
 		'effecttsgo/timeout-catch-tag-to-timeout-or-else': 'error',
@@ -455,42 +560,7 @@ export const lint: OxlintConfig & {
 		'eslint/no-plusplus': 'error',
 		'eslint/no-proto': 'error',
 		'eslint/no-regex-spaces': 'error',
-		'eslint/no-restricted-globals': [
-			'error',
-			{
-				checkGlobalObject: true,
-				globalObjects: ['window'],
-				globals: [
-					{message: 'Use import.meta.dirname.', name: '__dirname'},
-					{message: 'Use import.meta.filename.', name: '__filename'},
-					{message: 'Interrupt an Effect fiber or close its Scope.', name: 'clearTimeout'},
-					{message: 'Interrupt an Effect fiber or close its Scope.', name: 'clearInterval'},
-					{message: 'Schedule work with Effect and Scope.', name: 'setImmediate'},
-					{message: 'Interrupt an Effect fiber or close its Scope.', name: 'clearImmediate'},
-					{message: 'Schedule work with Effect and Scope.', name: 'queueMicrotask'},
-					{message: 'Interrupt through Effect: a fiber, Effect.timeout, or a Scope.', name: 'AbortController'},
-					{message: "Import Array from 'effect'.", name: 'Array'},
-					{message: 'Use Base64 or Base64Url from effect/encoding.', name: 'atob'},
-					{message: "Import Boolean from 'effect'.", name: 'Boolean'},
-					{message: 'Use Base64 or Base64Url from effect/encoding.', name: 'btoa'},
-					{message: 'Use the effect/crypto services: SecureRandom, Digest, Signature.', name: 'crypto'},
-					{message: 'Define a Schema.TaggedError and fail with it.', name: 'Error'},
-					{message: NUMBER_CHECK_MESSAGE, name: 'isFinite'},
-					{message: NUMBER_CHECK_MESSAGE, name: 'isNaN'},
-					{message: MAP_MESSAGE, name: 'Map'},
-					{message: NUMBER_CHECK_MESSAGE, name: 'NaN'},
-					{message: "Import Number from 'effect'.", name: 'Number'},
-					{message: 'Use Number.parse.', name: 'parseFloat'},
-					{message: 'Use Number.parse.', name: 'parseInt'},
-					{message: 'Use Effect: Effect.tryPromise at the boundary, Effect.all to combine.', name: 'Promise'},
-					{message: "Use Predicate or Record from 'effect'.", name: 'Reflect'},
-					{message: SET_MESSAGE, name: 'Set'},
-					{message: "Import String from 'effect'.", name: 'String'},
-					{message: 'Read configuration with Config and services from the context.', name: 'global'},
-					{message: 'Read configuration with Config and services from the context.', name: 'globalThis'}
-				]
-			}
-		],
+		'eslint/no-restricted-globals': ['error', restrictedGlobals],
 		'eslint/no-restricted-imports': ['error', restrictedImports],
 		'eslint/no-restricted-properties': ['error', ...RESTRICTED_PROPERTIES],
 		'eslint/no-return-assign': 'error',

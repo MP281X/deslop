@@ -206,10 +206,48 @@ function attributeWindow(
 		)
 	}
 }
-function traceResult(
-	answer: Effect.Success<ReturnType<typeof Search.Service.readTrace>>,
-	input: typeof searchTools.tools.read_trace.parametersSchema.Type
-) {
+type TraceInput = typeof searchTools.tools.read_trace.parametersSchema.Type
+
+function traceAttributes(spans: readonly ReadSpan[], input: TraceInput) {
+	if (Option.isNone(input.span)) {
+		return Result.fail(
+			TelemetryError.make({message: 'section=attributes requires span; choose a span id from read_trace.'})
+		)
+	}
+	if (!Array.isReadonlyArrayNonEmpty(spans)) {
+		return Result.fail(
+			TelemetryError.make({message: 'This span is not in this trace page; omit span and use nextOffset to locate it.'})
+		)
+	}
+	const attrs = Option.getOrElse(Array.headNonEmpty(spans).attrs, () => ({}))
+	return pipe(
+		input.attribute,
+		Option.filter(key => !Record.has(attrs, key)),
+		Option.match({
+			onNone: () => {
+				const window = attributeWindow(attrs, input)
+				return Result.succeed({...window, attributes: Option.some(window.attributes), spans: []})
+			},
+			onSome: key =>
+				Result.fail(
+					TelemetryError.make({
+						message: pipe(
+							Record.keys(attrs),
+							Array.sort(Order.String),
+							Array.take(20),
+							Array.match({
+								onEmpty: () => `Unknown attribute ${key}; this span has no attributes.`,
+								onNonEmpty: keys =>
+									`Unknown attribute ${key}; omit attribute to page through them all, which start with ${Array.join(keys, ', ')}.`
+							})
+						)
+					})
+				)
+		})
+	)
+}
+
+function traceResult(answer: Effect.Success<ReturnType<typeof Search.Service.readTrace>>, input: TraceInput) {
 	const metadata = {
 		...Struct.omit(answer, ['spans', 'logs', 'nextOffset']),
 		attributes: Option.none(),
@@ -225,44 +263,7 @@ function traceResult(
 		)
 	}
 	if (input.section === 'attributes') {
-		if (Option.isNone(input.span)) {
-			return Result.fail(
-				TelemetryError.make({message: 'section=attributes requires span; choose a span id from read_trace.'})
-			)
-		}
-		if (!Array.isReadonlyArrayNonEmpty(spans)) {
-			return Result.fail(
-				TelemetryError.make({
-					message: 'This span is not in this trace page; omit span and use nextOffset to locate it.'
-				})
-			)
-		}
-		const attrs = Option.getOrElse(Array.headNonEmpty(spans).attrs, () => ({}))
-		return pipe(
-			input.attribute,
-			Option.filter(key => !Record.has(attrs, key)),
-			Option.match({
-				onNone: () => {
-					const window = attributeWindow(attrs, input)
-					return Result.succeed({...metadata, ...window, attributes: Option.some(window.attributes), spans: []})
-				},
-				onSome: key =>
-					Result.fail(
-						TelemetryError.make({
-							message: pipe(
-								Record.keys(attrs),
-								Array.sort(Order.String),
-								Array.take(20),
-								Array.match({
-									onEmpty: () => `Unknown attribute ${key}; this span has no attributes.`,
-									onNonEmpty: keys =>
-										`Unknown attribute ${key}; omit attribute to page through them all, which start with ${Array.join(keys, ', ')}.`
-								})
-							)
-						})
-					)
-			})
-		)
+		return Result.map(traceAttributes(spans, input), result => ({...metadata, ...result}))
 	}
 	if (input.section === 'logs') {
 		// One time order across the trace, each line naming its span, so a job's line sits between its steps' lines.

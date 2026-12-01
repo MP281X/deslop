@@ -16,7 +16,9 @@ import {
 	Option,
 	Record,
 	Ref,
+	Schedule,
 	Schema,
+	Stream,
 	String,
 	SubscriptionRef,
 	pipe
@@ -450,3 +452,24 @@ export const jobRequest = Effect.fnUntraced(function* (snapshot: Snapshot, input
 		})
 	)
 })
+
+export function watchInventory(view: Effect.Effect<Snapshot>, refresh: Effect.Effect<void>) {
+	// Viewers share one inventory, read every five seconds and again after each change.
+	return pipe(
+		Stream.fromEffect(view),
+		Stream.concat(
+			Stream.mergeAll(
+				[
+					Stream.fromEffectSchedule(Effect.andThen(refresh, view), Schedule.spaced(Duration.seconds(5))),
+					pipe(
+						Reactivity.stream(Effect.void, ['deployInventory']),
+						Stream.drop(1),
+						Stream.mapEffect(() => view)
+					)
+				],
+				{concurrency: 'unbounded'}
+			)
+		),
+		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
+	)
+}

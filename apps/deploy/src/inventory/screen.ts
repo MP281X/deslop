@@ -21,7 +21,7 @@ import {axisPosition} from '@deslop/components/chart'
 import type {ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
 import {ageOf, clockOf, durationOf, percentOf} from '@deslop/runtime/shared/format'
 
-import {Operation, appOf} from '#reads'
+import {DeployReadFailure, Operation, appOf} from '#reads'
 import type {DeployRoute} from '#reads'
 
 import {AppId, ItemId, Snapshot} from './contract.ts'
@@ -44,7 +44,7 @@ import type {AppHour, MachineHistory, Sample} from '#metrics/contract.ts'
 import {appFigures, appReadings, memoryOf, restartReason} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 
-const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success: Snapshot})
+const InventoryRead = AsyncResult.Schema({error: DeployReadFailure, success: Snapshot})
 
 export type InventoryRead = typeof InventoryRead.Type
 

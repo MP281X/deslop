@@ -396,7 +396,14 @@ export function importedMember(input: {
 	importedName: string
 	node: ESTree.Expression
 	propertyName?: string
-}): input is {context: Context; importedName: string; node: ESTree.MemberExpression; propertyName?: string} {
+	source?: string
+}): input is {
+	context: Context
+	importedName: string
+	node: ESTree.MemberExpression
+	propertyName?: string
+	source?: string
+} {
 	return (
 		input.node.type === 'MemberExpression' &&
 		input.node.object.type === 'Identifier' &&
@@ -405,7 +412,7 @@ export function importedMember(input: {
 			context: input.context,
 			importedName: input.importedName,
 			node: input.node.object,
-			source: 'effect'
+			source: input.source ?? 'effect'
 		})
 	)
 }

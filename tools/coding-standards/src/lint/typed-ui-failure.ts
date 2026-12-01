@@ -1,0 +1,140 @@
+import {Array, Option, Predicate, String, pipe} from 'effect'
+
+import {defineRule} from 'vite-plus/lint/plugins'
+import type {Context, ESTree} from 'vite-plus/lint/plugins'
+
+import {appFile} from '#lib/app-file.ts'
+import {importedMember, resolveBinding} from '#lib/ast.ts'
+
+function isErrorField(property: ESTree.ObjectPropertyKind) {
+	if (property.type !== 'Property') return false
+	return (
+		(!property.computed && property.key.type === 'Identifier' && property.key.name === 'error') ||
+		(property.key.type === 'Literal' && property.key.value === 'error')
+	)
+}
+
+function failureSchema(context: Context, propertyName: string, options?: ESTree.Node) {
+	if (options === undefined) return
+	const object = resolveBinding(context, options)
+	if (object.type !== 'ObjectExpression') return
+	// A later spread or computed key could override the error field; only report a known value.
+	const property = pipe(
+		object.properties,
+		Array.findLast(field => field.type === 'SpreadElement' || field.computed || isErrorField(field)),
+		Option.getOrUndefined
+	)
+	if (property?.type !== 'Property' || !isErrorField(property)) return
+	const schema = resolveBinding(context, property.value)
+	if (
+		schema.type !== 'MemberExpression' ||
+		!importedMember({context, importedName: 'Schema', node: schema, propertyName})
+	) {
+		return
+	}
+	return property.value
+}
+
+export const typedRpcReadFailure = defineRule({
+	create: context => {
+		const filename = String.replaceAll('\\', '/')(context.filename)
+		const selected = pipe(
+			context.options,
+			Array.filter(Predicate.isString),
+			Array.some(file => filename === file || String.endsWith(`/${file}`)(filename))
+		)
+		if (!selected) return {}
+		return {
+			CallExpression: node => {
+				if (
+					node.callee.type !== 'MemberExpression' ||
+					!importedMember({
+						context,
+						importedName: 'AsyncResult',
+						node: node.callee,
+						propertyName: 'Schema',
+						source: 'effect/reactivity'
+					})
+				) {
+					return
+				}
+
+				const schema = failureSchema(context, 'Unknown', node.arguments[0])
+				if (schema !== undefined) {
+					context.report({
+						message: 'Use the typed RPC read failure schema here; preserve domain, Auth and client failures.',
+						node: schema
+					})
+				}
+			}
+		}
+	},
+	meta: {
+		docs: {
+			examples: {
+				accepted: [
+					{
+						'apps/deploy/src/inventory/screen.ts': `import {Schema} from 'effect'
+import {AsyncResult} from 'effect/reactivity'
+class DeployError extends Schema.TaggedError<DeployError>()('DeployError', {message: Schema.String}) {}
+export const InventoryRead = AsyncResult.Schema({error: DeployError, success: Schema.String})`
+					}
+				]
+			}
+		},
+		// Opt in per screen once its RPC and client failures are known.
+		schema: {items: {type: 'string'}, type: 'array', uniqueItems: true},
+		type: 'problem'
+	}
+})
+
+export const typedCommandFailure = defineRule({
+	create: context => {
+		if (!Option.contains(appFile(context.filename, []), 'src/reads.ts')) return {}
+		return {
+			CallExpression: node => {
+				if (
+					node.callee.type !== 'CallExpression' ||
+					node.callee.callee.type !== 'MemberExpression' ||
+					!importedMember({
+						context,
+						importedName: 'Command',
+						node: node.callee.callee,
+						propertyName: 'Service',
+						source: '@effect/ui'
+					})
+				) {
+					return
+				}
+
+				const schema = failureSchema(context, 'String', node.arguments[1])
+				if (schema !== undefined) {
+					context.report({
+						message: 'Keep the tagged command failure in its error schema; choose its display text in the feature.',
+						node: schema
+					})
+				}
+			}
+		}
+	},
+	meta: {
+		docs: {
+			examples: {
+				accepted: [
+					{
+						'apps/auth/src/reads.ts': `import {Command} from '@effect/ui'
+import {Schema} from 'effect'
+class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {message: Schema.String}) {}
+export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, error: AuthError}) {}`,
+						'command.d.ts': `declare module '@effect/ui' {
+	export const Command: {
+		Service: <Self>() => (key: string, options: {args: object; error: object}) => new () => {readonly instance: (value: Self) => Self}
+	}
+}`
+					}
+				]
+			}
+		},
+		type: 'problem'
+	}
+})

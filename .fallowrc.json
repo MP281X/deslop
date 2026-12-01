@@ -68,7 +68,7 @@
 	},
 	// Extract shared logic at this size; mark imports, schema fields and modifier/prop lists inline as shape-only clones.
 	"duplicates": {
-		"minTokens": 50,
+		"minTokens": 48,
 		"minLines": 5,
 		"ignore": ["apps/*/src/server/*/migrations.ts", "apps/*/src/*/migrations.ts"]
 	},
@@ -77,8 +77,13 @@
 		"thresholdOverrides": [
 			{
 				"files": ["apps/*/src/server/*/{http,rpcs,tools}.ts", "apps/*/src/*/handlers.ts"],
-				"maxCognitive": 8,
+				"maxCognitive": 7,
 				"reason": "Transport handlers delegate decisions to services."
+			},
+			{
+				"files": ["apps/*/src/*/server.ts"],
+				"maxCognitive": 12,
+				"reason": "Give each workflow step a name instead of nesting decisions in the feature service."
 			}
 		],
 		// No production coverage exists: estimated CRAP must not masquerade as measured risk.

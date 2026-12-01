@@ -43,10 +43,10 @@ import {Device, StashRoute, layerStash, showsDetail} from '#reads'
 import {Workspace} from '#view'
 import type {StashUi} from '#view'
 
-import {ImageType, NoteId, NotesError} from '#notes/contract.ts'
+import {ImageType, NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import {parseBody} from '#notes/screen.ts'
-import {copiedLink, isWebLink} from '#notes/shared.ts'
+import {atDevice, copiedLink, isWebLink} from '#notes/shared.ts'
 
 type H = Native.H<never>
 type Content = Exclude<Native.NoTextInput<never>, readonly unknown[]>
@@ -64,11 +64,6 @@ const StashNative = requireNativeModule<{
 	writeDraft: (text: string) => void
 	writeSession: (secret?: string) => void
 }>('StashNative')
-
-function atDevice<A>(message: string, call: () => Promise<A>) {
-	// Effect passes a signal; Expo's native functions check the exact argument count.
-	return Effect.tryPromise({catch: cause => NotesError.make({cause, message}), try: () => call()})
-}
 // oxlint-enable typescript/no-restricted-types
 
 const components = nativeComponents<never>({hue: hues.stash})

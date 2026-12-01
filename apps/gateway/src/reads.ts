@@ -1,12 +1,12 @@
 import {Command, Route} from '@effect/ui'
 
-import {Context, Effect, Layer, Option, Redacted, Schema, Stream, pipe} from 'effect'
+import {Cause, Context, Effect, Layer, Option, Redacted, Schema, Stream, pipe} from 'effect'
 
 import type {AsyncResult} from 'effect/reactivity'
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
 import {liveAtom} from '@deslop/runtime/client/live-stream'
-import {writeOutcome} from '@deslop/runtime/client/protocol'
+import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
@@ -74,7 +74,7 @@ export class Copy extends Command.Service<Copy>()('Gateway/Copy', {args: {}, err
 
 export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 	args: {action: Action},
-	error: Schema.String
+	error: Schema.Union([AuthError, WriteError, Schema.declare(Cause.isNoSuchElementError)])
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
@@ -111,7 +111,6 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 							onSome: id => open({path: `/oauth/connect?${new URLSearchParams({id})}`})
 						})
 					),
-					Effect.mapError(error => error.message),
 					Effect.ensuring(Effect.sync(() => registry.set(actionAtom, Atom.Reset)))
 				)
 		})

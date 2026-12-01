@@ -1,13 +1,12 @@
-import {Effect, Schema, Stream, pipe} from 'effect'
+import {Effect, Schema, pipe} from 'effect'
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
-import {SqlClient} from 'effect/sql'
 
 import {identifyRequestOf} from '@deslop/runtime/server/auth'
 import {AuthError, CLIENT_HEADER, IDENTIFY_PATH, IdentifyRequest, failureOptions} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Identity, isMachine} from './server.ts'
+import {Identity, isMachine, watchIdentity} from './server.ts'
 
 import {IdentityRpcs} from '#identity/contract.ts'
 
@@ -22,17 +21,7 @@ export function authResponse<E, R>(effect: Effect.Effect<HttpServerResponse.Http
 }
 
 export const identityHandlers = IdentityRpcs.toLayer(
-	Effect.gen(function* () {
-		const identity = yield* Identity
-		const sql = yield* SqlClient.SqlClient
-		return {
-			'people.account': (_, options) =>
-				Stream.buffer(
-					sql.reactive(['people', 'sessions'], identity.resolve(identifyRequestOf(options.headers), true)),
-					{capacity: 1, strategy: 'sliding'}
-				)
-		}
-	})
+	Effect.map(watchIdentity, watch => ({'people.account': (_, options) => watch(identifyRequestOf(options.headers))}))
 )
 
 export const identityHttp = HttpRouter.use(router =>

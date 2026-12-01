@@ -86,10 +86,6 @@ function parameterName(parameter: ESTree.ParamPattern) {
 	return Option.none()
 }
 
-function parametersOf(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
-	return pipe(node.params, Array.map(parameterName), Array.getSomes)
-}
-
 function forwarded(input: {args: ESTree.CallExpression['arguments']; names: string[]}) {
 	return (
 		input.args.length === input.names.length &&
@@ -146,26 +142,27 @@ function forwardedChain(input: {context: Context; names: string[]; returned: EST
 	})
 }
 
-function exactForwardingFunction(input: {context: Context; node: ESTree.Function | ESTree.ArrowFunctionExpression}) {
-	const names = parametersOf(input.node)
-	const returned = returnedExpression(input.node)
+function directFunctionBody(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
 	// An async function also turns a throw into a rejected Promise, and a generator returns an iterator.
-	if (
-		input.node.async ||
-		input.node.generator ||
-		!Option.exists(boundReads(input), reads => reads.length === 1) ||
-		Array.isArrayEmpty(names) ||
-		names.length !== input.node.params.length ||
-		Predicate.isNullish(returned)
-	) {
+	if (node.async || node.generator) return
+	const names = pipe(node.params, Array.map(parameterName), Array.getSomes)
+	if (Array.isArrayEmpty(names) || names.length !== node.params.length) return
+	const returned = returnedExpression(node)
+	if (Predicate.isNullish(returned)) return
+	return {names, returned}
+}
+
+function exactForwardingFunction(input: {context: Context; node: ESTree.Function | ESTree.ArrowFunctionExpression}) {
+	const body = directFunctionBody(input.node)
+	if (body === undefined || !Option.exists(boundReads(input), reads => reads.length === 1)) {
 		return false
 	}
-	if (returned.type === 'Identifier') return names.length === 1 && returned.name === names[0]
+	if (body.returned.type === 'Identifier') return body.names.length === 1 && body.returned.name === body.names[0]
 	return (
-		(returned.type === 'NewExpression' &&
-			returned.callee.type === 'Identifier' &&
-			forwarded({args: returned.arguments, names})) ||
-		forwardedChain({context: input.context, names, returned})
+		(body.returned.type === 'NewExpression' &&
+			body.returned.callee.type === 'Identifier' &&
+			forwarded({args: body.returned.arguments, names: body.names})) ||
+		forwardedChain({context: input.context, ...body})
 	)
 }
 
@@ -229,20 +226,15 @@ function copiesSafely(input: {
 
 // A function read once, as a call or an argument, reads better as its body there: one line anywhere, a longer call only where readable allows it.
 function singleUseFunction(input: {context: Context; node: ESTree.Function | ESTree.ArrowFunctionExpression}) {
-	const names = parametersOf(input.node)
-	const returned = returnedExpression(input.node)
+	const body = directFunctionBody(input.node)
 	if (
-		input.node.async ||
-		input.node.generator ||
+		body === undefined ||
 		input.node.typeParameters !== null ||
-		input.node.returnType?.typeAnnotation.type === 'TSTypePredicate' ||
-		Array.isArrayEmpty(names) ||
-		names.length !== input.node.params.length ||
-		Predicate.isNullish(returned)
+		input.node.returnType?.typeAnnotation.type === 'TSTypePredicate'
 	) {
 		return false
 	}
-	const oneLine = !String.includes('\n')(input.context.sourceCode.getText(returned))
+	const oneLine = !String.includes('\n')(input.context.sourceCode.getText(body.returned))
 	return pipe(
 		unexportedBindingName(input.node),
 		Option.flatMap(name => singleRead({context: input.context, name, node: input.node})),
@@ -252,10 +244,11 @@ function singleUseFunction(input: {context: Context; node: ESTree.Function | EST
 			if (read.parent.callee !== read) {
 				return oneLine && Array.some(read.parent.arguments, argument => argument === read)
 			}
-			if (!copiesSafely({call: read.parent, context: input.context, names, returned})) return false
+			if (!copiesSafely({call: read.parent, context: input.context, ...body})) return false
 			return (
 				oneLine ||
-				(returned.type === 'CallExpression' && readable({context: input.context, init: returned, read: read.parent}))
+				(body.returned.type === 'CallExpression' &&
+					readable({context: input.context, init: body.returned, read: read.parent}))
 			)
 		})
 	)

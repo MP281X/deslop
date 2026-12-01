@@ -1,6 +1,6 @@
 import {Array, Boolean, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
 
-import {sectionRows} from '@deslop/components/components'
+import {destructiveActions, sectionRows} from '@deslop/components/components'
 import type {PaneLeaf, Selection} from '@deslop/components/model'
 
 import type {DeployScreen} from '#app'
@@ -271,18 +271,14 @@ export function actionSheet<H, C, S>(
 			Predicate.isTagged('Stop'),
 			Boolean.match({
 				onFalse: () => ui.view(host, {}, []),
-				onTrue: () => [
-					ui.button(host, {disabled: dialog.pending, label: 'Cancel', press: screen.dismiss}),
-					ui.button(host, {
-						destructive: true,
-						disabled: dialog.pending,
-						label: Boolean.match(dialog.pending, {
-							onFalse: Function.constant('Stop'),
-							onTrue: Function.constant('Stopping…')
-						}),
-						press: screen.confirm
+				onTrue: () =>
+					destructiveActions(host, ui, {
+						confirm: screen.confirm,
+						dismiss: screen.dismiss,
+						label: 'Stop',
+						pending: dialog.pending,
+						pendingLabel: 'Stopping…'
 					})
-				]
 			})
 		),
 		body: sheetBody(

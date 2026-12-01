@@ -1,7 +1,8 @@
-import {Array, Boolean, Option, Predicate, String, pipe} from 'effect'
+import {Array, Option, Predicate, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 
+import {appFile} from '#lib/app-file.ts'
 import {matches} from '#lib/ast.ts'
 
 const ROOT_FILE = /^(?:app\.config\.ts|fingerprint\.config\.js|metro\.config\.ts|vite\.config\.ts)$/u
@@ -15,9 +16,6 @@ const LAYER_FOLDER =
 	/^src\/(?:client|common|components|helpers|hooks|lib|models|pages|routes|screens|server|services|shared|stores|types|utils)\//u
 const FEATURE_FILE = /^src\/[^/]+\/[^/]+$/u
 const GENERIC_FILE = /^src\/[^/]+\/(?:common|constants|helpers|index|lib|types|utils)(?:\.test|\.d)?\.[cm]?[jt]sx?$/u
-
-// The app a file sits in, and its path below the app's root.
-const APP = /^.*\/(?:apps\/([^/]+)|tools\/create-app\/template)\/(.*)$/u
 
 function problemWith(relative: string) {
 	if (matches(ROOT_FILE)(relative) || matches(OUTSIDE_SRC)(relative)) return undefined
@@ -45,18 +43,8 @@ function problemWith(relative: string) {
 export const appLayout = defineRule({
 	create: context => ({
 		Program: node => {
-			const unmigrated = Array.filter(context.options, Predicate.isString)
 			const message = pipe(
-				String.match(APP)(String.replaceAll('\\', '/')(context.filename)),
-				Option.filter(found =>
-					pipe(
-						found,
-						Array.get(1),
-						Option.exists(name => Array.contains(unmigrated, name)),
-						Boolean.not
-					)
-				),
-				Option.flatMap(Array.get(2)),
+				appFile(context.filename, Array.filter(context.options, Predicate.isString)),
 				Option.flatMapNullishOr(problemWith),
 				Option.getOrUndefined
 			)

@@ -1,7 +1,6 @@
 import {Effect, Schema, Stream} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
-import {SqlClient} from 'effect/sql'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {AuthError, CurrentAdmin, CurrentUser, UserId} from '@deslop/runtime/shared/auth'
@@ -46,17 +45,11 @@ export const peopleToolHandlers = peopleTools.toLayer(
 export const peopleHandlers = PeopleRpcs.toLayer(
 	Effect.gen(function* () {
 		const people = yield* People
-		const sql = yield* SqlClient.SqlClient
 		return {
 			'people.admit': Effect.fnUntraced(function* (input) {
 				return yield* people.admit(input, yield* CurrentAdmin)
 			}),
-			'people.watch': () =>
-				Stream.unwrap(
-					Effect.map(CurrentAdmin, admin =>
-						Stream.buffer(sql.reactive(['people'], people.list(admin)), {capacity: 1, strategy: 'sliding'})
-					)
-				)
+			'people.watch': () => Stream.unwrap(Effect.map(CurrentAdmin, people.watch))
 		}
 	})
 )

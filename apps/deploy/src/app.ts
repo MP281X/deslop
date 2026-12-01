@@ -1,6 +1,6 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 
-import {Array, Boolean, Function, Option, Predicate, Result, Schema, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, Result, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -201,11 +201,16 @@ function screenOf(model: Model, now: DateTime.Utc) {
 	}
 }
 
+function operationError(error: unknown) {
+	if (Predicate.isError(error)) return error.message
+	return String.String(error)
+}
+
 function execute(operation: Operation) {
 	return pipe(
 		Execute.make({operation}),
 		Command.match({
-			onFailure: error => Message.OperationFailed({error, operation}),
+			onFailure: error => Message.OperationFailed({error: operationError(error), operation}),
 			onSuccess: text => Message.OperationDone({operation, text})
 		})
 	)

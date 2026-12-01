@@ -113,6 +113,26 @@ export type Components<H, C, S> = HueDrawing<H, C, S> & {
 	row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
 }
 
+// A destructive confirmation keeps both actions disabled until the operation settles.
+export function destructiveActions<H, C>(
+	host: H,
+	ui: Pick<HueDrawing<H, C, never>, 'button'>,
+	options: {confirm: Press; dismiss: Press; label: string; pending: boolean; pendingLabel: string}
+) {
+	return [
+		ui.button(host, {disabled: options.pending, label: 'Cancel', press: options.dismiss}),
+		ui.button(host, {
+			destructive: true,
+			disabled: options.pending,
+			label: Boolean.match(options.pending, {
+				onFalse: Function.constant(options.label),
+				onTrue: Function.constant(options.pendingLabel)
+			}),
+			press: options.confirm
+		})
+	]
+}
+
 // A titled card of rows, omitted when empty.
 export function sectionRows<H, C, S>(
 	host: H,

@@ -306,6 +306,28 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			return yield* fs.readFileString(file)
 		})
 
+		const trackTranscript = Effect.fnUntraced(function* (work: string, file: string, authored: boolean) {
+			if (String.endsWith('.vtt')(file)) {
+				return captionTranscript({authored, vtt: yield* readCaption(path.join(work, file))})
+			}
+			if (!String.endsWith('.json')(file)) return ''
+			return yield* pipe(
+				readCaption(path.join(work, file)),
+				Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(CreatorCaptions))),
+				Effect.map(captions =>
+					pipe(
+						captions.utterances,
+						Array.map(cue => {
+							const text = String.trim(cue.text)
+							if (String.isNonEmpty(text)) return `[${clock(cue.start_time)}] ${text}\n`
+							return ''
+						}),
+						Array.join('')
+					)
+				)
+			)
+		})
+
 		const fetchCaptions = Effect.fnUntraced(function* (
 			budget: MediaBudget,
 			link: string,
@@ -333,27 +355,56 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				return yield* MediaError.make({message: `yt-dlp cannot download captions: ${result.stderr}`})
 			}
 			for (const file of yield* fs.readDirectory(work)) {
-				if (String.endsWith('.vtt')(file)) {
-					const text = captionTranscript({authored: track.authored, vtt: yield* readCaption(path.join(work, file))})
-					if (String.isNonEmpty(String.trim(text))) return {kind: 'ready' as const, transcript: text}
-				} else if (String.endsWith('.json')(file)) {
-					const captions = yield* Schema.decodeEffect(Schema.fromJsonString(CreatorCaptions))(
-						yield* readCaption(path.join(work, file))
-					)
-					const text = pipe(
-						captions.utterances,
-						Array.map(cue => {
-							if (String.isNonEmpty(String.trim(cue.text))) {
-								return `[${clock(cue.start_time)}] ${String.trim(cue.text)}\n`
-							}
-							return ''
-						}),
-						Array.join('')
-					)
-					if (String.isNonEmpty(String.trim(text))) return {kind: 'ready' as const, transcript: text}
-				}
+				const text = yield* trackTranscript(work, file, track.authored)
+				if (String.isNonEmpty(String.trim(text))) return {kind: 'ready' as const, transcript: text}
 			}
 			return {kind: 'unavailable' as const}
+		})
+
+		const downloadAudio = Effect.fnUntraced(function* (
+			budget: MediaBudget,
+			link: string,
+			video: Option.Option<string>,
+			work: string
+		) {
+			const args = [
+				'-f',
+				'bestaudio/best',
+				// A direct video link, such as an X clip, reports no length until it is on disk.
+				'--max-filesize',
+				'500M',
+				'-o',
+				path.join(work, 'audio.%(ext)s')
+			]
+			// Download the direct video first; if it fails, try the inspected page once.
+			const download = yield* pipe(
+				video,
+				Option.filter(url => url !== link),
+				Option.match({
+					onNone: () => tools.fetch(budget, link, args),
+					onSome: url =>
+						Effect.filterOrElse(
+							tools.fetch(budget, url, args),
+							result => result.exitCode === 0,
+							() => tools.fetch(budget, link, args)
+						)
+				})
+			)
+			if (download.exitCode !== 0) {
+				return yield* MediaError.make({message: `yt-dlp cannot download the audio: ${download.stderr}`})
+			}
+			return path.join(
+				work,
+				yield* pipe(
+					Array.findFirst(
+						yield* fs.readDirectory(work),
+						file =>
+							String.startsWith('audio.')(file) && !String.endsWith('.part')(file) && !String.endsWith('.ytdl')(file)
+					),
+					Effect.fromOption,
+					Effect.mapError(cause => MediaError.make({cause, message: 'yt-dlp downloaded no audio'}))
+				)
+			)
 		})
 
 		const transcribe = Effect.fnUntraced(function* (
@@ -382,44 +433,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				return NO_SPEECH
 			}
 
-			const args = [
-				'-f',
-				'bestaudio/best',
-				// A direct video link, such as an X clip, reports no length until it is on disk.
-				'--max-filesize',
-				'500M',
-				'-o',
-				path.join(work, 'audio.%(ext)s')
-			]
-			// Download the direct video first; if it fails, try the inspected page once.
-			const download = yield* pipe(
-				video,
-				Option.filter(url => url !== link),
-				Option.match({
-					onNone: () => tools.fetch(budget, link, args),
-					onSome: url =>
-						Effect.filterOrElse(
-							tools.fetch(budget, url, args),
-							result => result.exitCode === 0,
-							() => tools.fetch(budget, link, args)
-						)
-				})
-			)
-			if (download.exitCode !== 0) {
-				return yield* MediaError.make({message: `yt-dlp cannot download the audio: ${download.stderr}`})
-			}
-			const audio = path.join(
-				work,
-				yield* pipe(
-					Array.findFirst(
-						yield* fs.readDirectory(work),
-						file =>
-							String.startsWith('audio.')(file) && !String.endsWith('.part')(file) && !String.endsWith('.ytdl')(file)
-					),
-					Effect.fromOption,
-					Effect.mapError(cause => MediaError.make({cause, message: 'yt-dlp downloaded no audio'}))
-				)
-			)
+			const audio = yield* downloadAudio(budget, link, video, work)
 			const seconds = yield* Option.match(media.duration, {
 				onNone: () => tools.lengthOf(budget, audio),
 				onSome: Effect.succeedSome
