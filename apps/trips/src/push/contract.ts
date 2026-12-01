@@ -43,6 +43,7 @@ export const AlertCategory = Schema.Literals([
 
 export class SentAlert extends Model.Class<SentAlert>('SentAlert')({
 	category: AlertCategory,
+	disposition: Schema.Literals(['legacy', 'accepted']),
 	flightId: FlightId,
 	sentAt: Schema.DateTimeUtcFromMillis,
 	value: Model.FieldOption(Schema.String)
@@ -50,12 +51,22 @@ export class SentAlert extends Model.Class<SentAlert>('SentAlert')({
 	static readonly table = 'sent_alerts'
 }
 
-// Terminal device answers, including partial rounds; retained until the flight leaves so delay steps never repeat.
+// Accepted device answers and historical receipts, including partial rounds; kept until the flight leaves.
 export class AlertDelivery extends Model.Class<AlertDelivery>('Delivery')({
 	...Model.fields(SentAlert),
 	token: Model.Sensitive(Schema.RedactedFromValue(ApnsToken))
 }) {
 	static readonly table = 'deliveries'
+}
+
+// A permanently rejected payload for one flight, alert category and device, not a delivery receipt.
+export class AbandonedAlert extends Model.Class<AbandonedAlert>('AbandonedAlert')({
+	category: AlertCategory,
+	flightId: FlightId,
+	payload: Schema.String,
+	token: Model.Sensitive(Schema.RedactedFromValue(ApnsToken))
+}) {
+	static readonly table = 'abandoned_alerts'
 }
 
 export const PushRpcs = RpcGroup.make(

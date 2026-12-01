@@ -6,6 +6,7 @@ import {
 	Effect,
 	Layer,
 	Option,
+	Queue,
 	Record,
 	Schedule,
 	Semaphore,
@@ -73,7 +74,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 				yield* Effect.forEach(
 					latest.flights,
 					flight =>
-						Effect.ignore(push.announce(flight, now, alerts[flight.id] ?? []), {
+						Effect.ignore(push.announce(flight.id, now, alerts[flight.id] ?? []), {
 							log: 'Warn',
 							message: `The alerts of ${flight.id} were not sent`
 						}),
@@ -111,7 +112,9 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 			)
 		)
 
-		return {tick}
+		const registered = yield* Queue.sliding<void>(1)
+		yield* pipe(Queue.take(registered), Effect.andThen(tick), Effect.forever, Effect.forkScoped)
+		return {registered: Effect.asVoid(Queue.offer(registered, undefined)), tick}
 	})
 }) {
 	static readonly layer = Layer.effect(this, this.make)

@@ -14,6 +14,6 @@ export const pushHandlers = PushRpcs.toLayerHandler(
 		const activities = yield* Activities
 		const rounds = yield* Rounds
 		return input =>
-			pipe(push.register(input), Effect.andThen(activities.clearStartHold(input)), Effect.andThen(rounds.tick))
+			pipe(push.register(input), Effect.andThen(activities.clearStartHold(input)), Effect.andThen(rounds.registered))
 	})
 )

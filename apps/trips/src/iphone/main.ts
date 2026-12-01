@@ -8,8 +8,10 @@ import {
 	Array,
 	Boolean,
 	Effect,
+	Filter,
 	Function,
 	Layer,
+	MutableRef,
 	Number,
 	Option,
 	Queue,
@@ -49,7 +51,7 @@ import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 import {layerOtlp} from '@deslop/runtime/shared/telemetry'
 
 import {TripsApp} from '#app'
-import {Handset, PushPhone, TripsRoute, flightRoute, layerTrips, targetOf} from '#reads'
+import {Handset, PushPhone, TripsRoute, finishBookingImage, flightRoute, layerTrips, targetOf} from '#reads'
 import type {BoardCache, Tap} from '#reads'
 import {Workspace, bookingAction, bookingSheet} from '#view'
 import type {TripsUi} from '#view'
@@ -135,39 +137,60 @@ const AlertToken = Schema.Struct({data: Schema.String, type: Schema.Literal('ios
 type ActivityToken = typeof ActivityToken.Type
 const ActivityToken = Schema.Struct({value: Schema.String})
 
-const alerts = Stream.callback<string, FlightsError>(queue =>
+const activation = Stream.callback<void>(queue =>
+	listen(() =>
+		AppState.addEventListener('change', state => {
+			if (state === 'active') Queue.offerUnsafe(queue, undefined)
+		})
+	)
+)
+
+const alerts = Stream.callback<{value: string}>(queue =>
 	Effect.gen(function* () {
-		const permissionError = 'Notifications could not be requested.'
-		const permission = yield* Effect.flatMap(
-			nativeCall(requestPermissionsAsync, permissionError),
-			decodeReply(AlertPermission, permissionError)
-		)
-		if (!permission.granted) {
-			yield* Queue.end(queue)
-			return
-		}
-		yield* nativeCall(
-			() =>
-				setNotificationCategoryAsync('leave', [
-					{buttonTitle: 'Directions', identifier: 'directions', options: {opensAppToForeground: true}},
-					{buttonTitle: 'Uber', identifier: 'uber', options: {opensAppToForeground: true}}
-				]),
-			'The Leave now actions could not be set up.'
-		)
+		const updates = MutableRef.make(0)
+		const allowed = MutableRef.make(false)
 		yield* listen(() =>
 			addPushTokenListener(reply => {
-				Option.map(Schema.decodeUnknownOption(AlertToken)(reply), alert => Queue.offerUnsafe(queue, alert.data))
+				if (!MutableRef.get(allowed)) return
+				Option.map(Schema.decodeUnknownOption(AlertToken)(reply), alert => {
+					MutableRef.incrementAndGet(updates)
+					Queue.offerUnsafe(queue, {value: alert.data})
+				})
 			})
 		)
-		const token = yield* nativeCall(() => getDevicePushTokenAsync(), 'The iPhone could not register for push.')
-		yield* Option.match(Schema.decodeUnknownOption(AlertToken)(token), {
-			onNone: () => Effect.void,
-			onSome: alert => Queue.offer(queue, alert.data)
+		const read = Effect.gen(function* () {
+			const permissionError = 'Notifications could not be requested.'
+			const permission = yield* Effect.flatMap(
+				nativeCall(requestPermissionsAsync, permissionError),
+				decodeReply(AlertPermission, permissionError)
+			)
+			MutableRef.set(allowed, permission.granted)
+			if (!permission.granted) return
+			yield* nativeCall(
+				() =>
+					setNotificationCategoryAsync('leave', [
+						{buttonTitle: 'Directions', identifier: 'directions', options: {opensAppToForeground: true}},
+						{buttonTitle: 'Uber', identifier: 'uber', options: {opensAppToForeground: true}}
+					]),
+				'The Leave now actions could not be set up.'
+			)
+			const observed = MutableRef.get(updates)
+			const token = yield* nativeCall(() => getDevicePushTokenAsync(), 'The iPhone could not register for push.')
+			if (observed !== MutableRef.get(updates)) return
+			yield* Option.match(Schema.decodeUnknownOption(AlertToken)(token), {
+				onNone: () => Effect.void,
+				onSome: alert => Queue.offer(queue, {value: alert.data})
+			})
 		})
+		yield* pipe(
+			Stream.make(undefined),
+			Stream.concat(activation),
+			Stream.runForEach(() => Effect.ignore(read, {log: 'Warn', message: 'The notification token could not be read'}))
+		)
 	})
 )
 
-const starts = pipe(
+const starts = Stream.filterMap(
 	Stream.callback<unknown>(queue =>
 		listen(() =>
 			activity().addListener('activityToken', reply => {
@@ -175,8 +198,7 @@ const starts = pipe(
 			})
 		)
 	),
-	Stream.mapEffect(decodeReply(ActivityToken, 'The Live Activity token could not be read.')),
-	Stream.map(token => token.value)
+	Filter.fromPredicateOption(Schema.decodeUnknownOption(ActivityToken))
 )
 
 type Payload = typeof Payload.Type
@@ -207,14 +229,6 @@ const notifications = Stream.callback<Tap>(queue =>
 		const initial = getLastNotificationResponse()
 		if (initial !== null) Option.map(tapOf(initial), tap => Queue.offerUnsafe(queue, tap))
 	})
-)
-
-const activation = Stream.callback<void>(queue =>
-	listen(() =>
-		AppState.addEventListener('change', state => {
-			if (state === 'active') Queue.offerUnsafe(queue, undefined)
-		})
-	)
 )
 
 function readImage<A>(run: () => PromiseLike<A>) {
@@ -249,21 +263,23 @@ const fitted = Effect.fnUntraced(function* (source: ImageRef) {
 
 const bookingJpeg = Effect.fnUntraced(function* (uri: string) {
 	const image = yield* fitted(yield* readImage(() => ImageManipulator.manipulate(uri).renderAsync()))
-	return yield* Effect.acquireUseRelease(
-		pipe(
-			readImage(() => image.saveAsync({compress: 0.88, format: SaveFormat.JPEG})),
-			Effect.flatMap(decodeReply(FileLocation, 'The booking image could not be read.')),
-			Effect.map(saved => new File(saved.uri))
-		),
-		file => readImage(() => file.bytes()),
-		file =>
-			Effect.ignore(
-				Effect.try({
-					catch: cause => FlightsError.make({cause, message: 'The temporary image could not be deleted.'}),
-					try: () => file.delete()
-				}),
-				{log: 'Warn', message: 'Trips could not delete its temporary booking image'}
-			)
+	return yield* finishBookingImage(
+		Effect.acquireUseRelease(
+			pipe(
+				readImage(() => image.saveAsync({compress: 0.88, format: SaveFormat.JPEG})),
+				Effect.flatMap(decodeReply(FileLocation, 'The booking image could not be read.')),
+				Effect.map(saved => new File(saved.uri))
+			),
+			file => readImage(() => file.bytes()),
+			file =>
+				Effect.ignore(
+					Effect.try({
+						catch: cause => FlightsError.make({cause, message: 'The temporary image could not be deleted.'}),
+						try: () => file.delete()
+					}),
+					{log: 'Warn', message: 'Trips could not delete its temporary booking image'}
+				)
+		)
 	)
 })
 
