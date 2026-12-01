@@ -1,7 +1,8 @@
 import {MarkdownParser} from '@effect/ui/html'
+import type {Markdown} from '@effect/ui/html'
 
 import type {DateTime} from 'effect'
-import {Array, Boolean, Cause, Function, Option, Result, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Cause, Function, Match, Option, Order, Predicate, Result, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -64,10 +65,74 @@ export const notesFields = {
 export type NotesModel = typeof NotesModel.Type
 export const NotesModel = Schema.Struct(notesFields)
 
+function inlineText(content: readonly Markdown.Inline[]): string {
+	return pipe(
+		content,
+		Array.map(
+			Match.valueTags({
+				Emphasis: node => inlineText(node.content),
+				HardBreak: Function.constant('\n'),
+				Image: node => node.alt,
+				InlineCode: node => node.value,
+				Link: node => inlineText(node.content),
+				Strikethrough: node => inlineText(node.content),
+				Strong: node => inlineText(node.content),
+				Text: node => node.value
+			})
+		),
+		Array.join('')
+	)
+}
+
+function datedPoint(item: Markdown.ListItem) {
+	const [paragraph] = item.blocks
+	if (item.blocks.length !== 1 || paragraph?._tag !== 'Paragraph') return Option.none()
+	// Read the first year-shaped parenthesis, not a later date in the same point or a link URL.
+	return pipe(
+		inlineText(paragraph.content),
+		String.match(/^[^\n]+? \((\d[^\n()]*)\)/u),
+		Option.flatMap(capture => Array.get(capture, 1)),
+		Option.filter(year => Option.isSome(String.match(/^\d{4}$/u)(year))),
+		Option.map(year => ({item, year}))
+	)
+}
+
+function liftKeyPoints(blocks: readonly Markdown.Block[]) {
+	return pipe(
+		blocks,
+		Array.findFirstIndex(block => Predicate.isTagged(block, 'Heading') && inlineText(block.content) === 'Key points'),
+		Option.flatMap(index => {
+			const [heading, list] = Array.drop(blocks, index)
+			if (heading === undefined || !Predicate.isTagged(list, 'List')) return Option.none()
+			return pipe(
+				list.items,
+				Array.map(datedPoint),
+				Option.all,
+				Option.map(points => [
+					heading,
+					{
+						...list,
+						isOrdered: true,
+						items: pipe(
+							points,
+							Array.sort(Order.mapInput(Order.String, (point: {year: string}) => point.year)),
+							Array.map(point => point.item)
+						),
+						startNumber: Option.some(1)
+					},
+					...Array.take(blocks, index),
+					...Array.drop(blocks, index + 2)
+				])
+			)
+		}),
+		Option.getOrElse(() => blocks)
+	)
+}
+
 export function parseBody(body: string) {
 	return Result.map(
 		Result.try({catch: Function.identity, try: () => MarkdownParser.parseMarkdown(webLinksOnly(body))}),
-		document => ({blocks: document.blocks})
+		document => ({blocks: liftKeyPoints(document.blocks)})
 	)
 }
 
