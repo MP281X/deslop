@@ -157,7 +157,7 @@ export function iphoneSession(
 		})
 	)
 
-	function signOut(fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>, confirmed = isSignOutConfirmed) {
+	function signOut(fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) {
 		return Effect.uninterruptible(
 			Effect.gen(function* () {
 				MutableRef.set(sealed, true)
@@ -185,7 +185,7 @@ export function iphoneSession(
 					Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'manual'}),
 					Effect.timeout('10 seconds'),
 					Effect.interruptible,
-					Effect.map(response => confirmed(response.status)),
+					Effect.map(response => isSignOutConfirmed(response.status)),
 					Effect.catch(cause => Effect.as(Effect.logWarning('Auth did not confirm sign-out', cause), false))
 				)
 				if (remote) return {local, remote: 'confirmed'} satisfies SignOutOutcome

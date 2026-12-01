@@ -98,15 +98,8 @@ export class Authenticate extends Command.Service<Authenticate>()('Shell/Authent
 	success: Schema.Boolean
 }) {}
 
-// The iPhone adapters that have not yet moved to the shell action.
-export class SignOutSession extends Command.Service<SignOutSession>()('Shell/SignOutSession', {
-	args: {failure: Schema.String},
-	error: AuthError,
-	success: Schema.Boolean
-}) {}
-
 // Ends this host’s session; only a confirmed end succeeds.
-export class SignOut extends Command.Service<SignOut>()('Shell/SignOut', {
+class SignOut extends Command.Service<SignOut>()('Shell/SignOut', {
 	args: {},
 	error: AuthError,
 	success: Schema.Boolean
@@ -115,15 +108,13 @@ export class SignOut extends Command.Service<SignOut>()('Shell/SignOut', {
 export class OpenUrl extends Command.Service<OpenUrl>()('Shell/OpenUrl', {args: {url: Schema.String}}) {}
 
 // Reads the account again and retries the failed reads; the account lifecycle alone rotates credentials.
-export class Refresh extends Command.Service<Refresh>()('Shell/Refresh', {args: {authenticated: Schema.Boolean}}) {
+class Refresh extends Command.Service<Refresh>()('Shell/Refresh', {args: {}}) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const shell = yield* Shell
 			const registry = yield* AtomRegistry.AtomRegistry
-			return request =>
+			return () =>
 				Effect.sync(() => {
-					// The iPhone session transition already checked once; older callers still pass this flag.
-					if (request.authenticated) return
 					shell.check()
 					Array.forEach(Array.dedupe(MutableRef.get(shell.reads)), read => refreshFailed(registry, read))
 				})
@@ -151,17 +142,6 @@ export function layerShell(
 								return AuthError.make({error: 'temporarily_unavailable', message: problem})
 							}
 							return Effect.succeed(true)
-						})
-				)
-			),
-			SignOutSession.toLayer(
-				Effect.map(
-					Shell,
-					shell => request =>
-						Effect.flatMap(shell.signOut, outcome => {
-							if (outcome.local === 'sealed') return AuthError.make({message: request.failure})
-							if (outcome.cleanup !== undefined) return AuthError.make({message: outcome.cleanup})
-							return Effect.succeed(outcome.remote === 'confirmed')
 						})
 				)
 			)
@@ -247,65 +227,6 @@ export function readState(reads: readonly AsyncResult.AsyncResult<unknown, unkno
 	return Option.none<ReadState>()
 }
 
-// What a screen keeps of ending the session: what Auth did not end and how many sign-ins had begun then, so a later sign-in no longer shows it, and whether the end is under way. `init` is where it starts and `signedOut` the fields of the answer, the screen's `SignedOut` message.
-export const signOutState = {
-	fields: {
-		signOutProblem: Schema.UndefinedOr(Schema.Struct({signIns: Schema.UndefinedOr(Schema.Int), text: Schema.String})),
-		signingOut: Schema.Boolean
-	},
-	init: {signOutProblem: undefined, signingOut: false},
-	signedOut: {changed: Schema.Boolean, problem: Schema.UndefinedOr(Schema.String)}
-}
-
-export type SignedOut = Schema.Struct.Type<typeof signOutState.signedOut>
-
-// Starts ending the session unless that is under way; the answer is the screen's `SignedOut` message.
-export function startSignOut<Model extends Schema.Struct.Type<typeof signOutState.fields>, Msg, R, L>(
-	$: Component.Step<Model, Msg, never, R, L>,
-	signedOut: (outcome: SignedOut) => Msg
-) {
-	if ($.model.signingOut) return $.model
-	return $.set({...$.model, signOutProblem: undefined, signingOut: true}).run(
-		Command.match(SignOut.make({}), {
-			onFailure: error => signedOut({changed: false, problem: error.message}),
-			onSuccess: confirmed =>
-				signedOut({
-					changed: true,
-					problem: Boolean.match(confirmed, {
-						onFalse: Function.constant('Auth did not confirm ending the shared session.'),
-						onTrue: Function.constUndefined
-					})
-				})
-		})
-	)
-}
-
-// Settles the remaining app-specific adapters while their notices move into the shell.
-export function endSignOut<Model extends Schema.Struct.Type<typeof signOutState.fields>, Msg, R, L>(
-	$: Component.Step<Model, Msg, never, R, L>,
-	outcome: SignedOut,
-	signIns?: number
-) {
-	return $.set({
-		...$.model,
-		signOutProblem: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(outcome.problem), text => ({signIns, text}))
-		),
-		signingOut: false
-	})
-}
-
-// The text Auth left unended, until a sign-in begins.
-export function signOutNotice(model: Schema.Struct.Type<typeof signOutState.fields>, signIns?: number) {
-	return Option.getOrUndefined(
-		pipe(
-			Option.fromUndefinedOr(model.signOutProblem),
-			Option.filter(found => found.signIns === signIns),
-			Option.map(found => found.text)
-		)
-	)
-}
-
 type SessionView = typeof SessionView.Type
 const SessionView = Schema.Struct({
 	generation: Schema.Int,
@@ -329,8 +250,7 @@ const ShellMessage = UiSchema.TaggedEnum({
 	SignIn: {},
 	SignInFailed: {text: Schema.String},
 	SignInRequested: {},
-	SignOut: {},
-	SignedIn: {signedIn: Schema.Boolean}
+	SignOut: {}
 })
 
 // fallow-ignore-next-line unused-export -- Unit tests exercise toolbar payload routing without mounting a view.
@@ -344,7 +264,7 @@ function authenticate() {
 		Authenticate.make({}),
 		Command.match({
 			onFailure: error => ShellMessage.SignInFailed({text: error.message}),
-			onSuccess: signedIn => ShellMessage.SignedIn({signedIn})
+			onSuccess: Function.constant(Component.noop)
 		})
 	)
 }
@@ -357,18 +277,11 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 			authError: Schema.Option(Schema.String),
 			now: DateTimeUtcFromFiniteMillis,
 			redirected: Schema.Boolean,
-			session: SessionView,
-			signIns: Schema.Int
+			session: SessionView
 		}),
 		name: `${options.name}Shell`
 	}).make({
-		init: () => ({
-			authError: Option.none(),
-			now: DateTime.nowUnsafe(),
-			redirected: false,
-			session: initialSession,
-			signIns: 0
-		}),
+		init: () => ({authError: Option.none(), now: DateTime.nowUnsafe(), redirected: false, session: initialSession}),
 		parts: (p, model) => ({
 			accountGeneration: model.session.generation,
 			accountSignOut: {
@@ -399,7 +312,6 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				return undefined
 			},
 			retry: p.part((el, event: string) => el.on(event, ShellMessage.Retry())),
-			signIns: model.signIns,
 			signingIn: p.isRunning(Authenticate)
 		}),
 		subscriptions: () => [
@@ -442,9 +354,9 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 		],
 		update: {
 			Clock: ($, message) => $.evolve({now: message.now}),
-			Retry: $ => $.run(Command.asNoop(Refresh.make({authenticated: false}))),
+			Retry: $ => $.run(Command.asNoop(Refresh.make({}))),
 			Session: ($, message) => $.evolve({session: message.session}),
-			SignIn: $ => $.evolve({authError: Option.none(), signIns: $.model.signIns + 1}).run(authenticate()),
+			SignIn: $ => $.evolve({authError: Option.none()}).run(authenticate()),
 			SignInFailed: ($, message) => $.evolve({authError: Option.some(message.text)}),
 			SignInRequested: $ => {
 				if ($.model.redirected) return $.model
@@ -458,8 +370,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 						onSuccess: Function.constant(Component.noop)
 					})
 				)
-			},
-			SignedIn: $ => $.model
+			}
 		}
 	})
 }
@@ -562,12 +473,7 @@ export function shellApp<
 	readonly missing: string
 	readonly name: string
 	readonly props: Schema.Codec<Props, unknown>
-	readonly screen: Component.Headless<
-		{readonly now: DateTime.Utc; readonly route: Props['route']; readonly signIns?: number},
-		never,
-		Parts,
-		Needs
-	>
+	readonly screen: Component.Headless<{readonly now: DateTime.Utc; readonly route: Props['route']}, never, Parts, Needs>
 }) {
 	const AppShell = appShell(options)
 	return function App<V extends View.Elements, R>(
@@ -587,7 +493,7 @@ export function shellApp<
 					view: shell =>
 						options.screen(h, {
 							key: `${shell.accountGeneration}`,
-							props: {now: shell.now, route: h.props.route, signIns: shell.signIns},
+							props: {now: shell.now, route: h.props.route},
 							view: screen => view(h, {...screen, ...shell, problem: problemOf(screen, shell, options.missing)})
 						})
 				})

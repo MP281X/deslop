@@ -52,16 +52,6 @@ export function leaveForSignIn(leave: () => void) {
 	})
 }
 
-// Posts to Auth's sign-out, which sends the page back to where it was.
-export function submitSignOut() {
-	const form = document.createElement('form')
-	form.hidden = true
-	form.method = 'post'
-	form.action = `${SIGN_OUT_PATH}?${new URLSearchParams({next: location.href})}`
-	document.body.append(form)
-	form.submit()
-}
-
 // A manual sign-in leaves the app in Back history; an automatic redirect must not bring the caller back into it.
 export function pageSignIn(
 	page: {readonly assign: (url: string) => void; readonly href: string; readonly replace: (url: string) => void},

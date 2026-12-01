@@ -170,9 +170,6 @@ export const layerRoutes = HttpRouter.use(router =>
 						Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
 						Effect.timeout('10 seconds'),
 						Effect.map(response => {
-							if (request.headers['accept'] !== 'application/json') {
-								return HttpServerResponse.fromClientResponse(response)
-							}
 							if (!isSignOutConfirmed(response.status)) return HttpServerResponse.empty({status: 503})
 							// Fetch masks redirects, including their status. The proxy has seen Auth's answer and can attest to it.
 							return HttpServerResponse.mergeCookies(
