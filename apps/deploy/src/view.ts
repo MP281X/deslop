@@ -125,6 +125,7 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 			toolbar: toolbarOf(screen, range),
 			top: workerTiles(host, screen, ui)
 		},
+		resizeList: {detailMinimum: 320, label: 'Resize Deploy list', minimum: 248},
 		sheet: sheet(host, screen, ui)
 	})
 }

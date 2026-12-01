@@ -138,8 +138,8 @@ function span<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>, detai
 	]
 }
 
-// The chosen trace: its headline, the waterfall, then the span in focus; the first child is what the web keeps in view.
-export function detailView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
+// The chosen trace's headline and waterfall.
+export function waterfallView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
 	if (screen.detail.state === 'empty') return [ui.empty(host, {line: screen.detail.text, mark: scopeMark})]
 	if (screen.detail.state === 'loading') return [ui.skeleton(host)]
 	// While the operations are out of date their notice holds the one Retry, which reads the trace again too.
@@ -177,7 +177,13 @@ export function detailView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H,
 				Option.map(chart => ui.section(host, '', ui.chart(host, screen, chart)))
 			),
 			() => ui.notice(host, 'No spans')
-		),
+		)
+	]
+}
+
+export function fieldsView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
+	if (screen.detail.state !== 'ready') return undefined
+	return [
 		...Option.match(screen.detail.span, {onNone: Array.empty, onSome: found => span(host, screen, ui, found)}),
 		...Boolean.match(screen.detail.spanMissing, {
 			onFalse: Array.empty,

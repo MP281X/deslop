@@ -71,13 +71,11 @@ export function pickerSheet<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H
 	} as const
 }
 
-// The chosen app's operations and, beside a trace's detail, the chosen operation's traces, each row one a hover can name.
-export function listSections<H, C, S>(
+export function operationSection<H, C, S>(
 	host: H,
 	screen: ScopeScreen,
 	ui: ScopeUi<H, C, S>,
-	activeId: Selection['id'],
-	wide: boolean
+	activeId: Selection['id']
 ) {
 	const operations = Array.map(screen.operations, row =>
 		ui.entry(
@@ -91,23 +89,18 @@ export function listSections<H, C, S>(
 			})
 		)
 	)
+	return ui.section(host, '', ui.view(host, {key: 'operations'}, operations))
+}
+
+export function traceSection<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>, active: boolean) {
+	if (!Array.isReadonlyArrayNonEmpty(screen.traces)) return undefined
 	const traces = Array.map(screen.traces, item =>
 		ui.entry(
 			host,
 			item.id,
 			item.problem?.reason,
-			ui.row(host, {
-				active: activeId !== undefined && item.id === screen.activeTrace,
-				item,
-				select: screen.selection.select
-			})
+			ui.row(host, {active: active && item.id === screen.activeTrace, item, select: screen.selection.select})
 		)
 	)
-	return [
-		ui.section(host, '', ui.view(host, {key: 'operations'}, operations)),
-		...Boolean.match(wide && Array.isReadonlyArrayNonEmpty(traces), {
-			onFalse: Array.empty,
-			onTrue: () => [ui.section(host, 'Traces', ui.view(host, {key: 'traces'}, traces))]
-		})
-	]
+	return ui.section(host, 'Traces', ui.view(host, {key: 'traces'}, traces))
 }

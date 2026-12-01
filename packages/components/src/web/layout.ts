@@ -18,8 +18,11 @@ import {
 	pipe
 } from 'effect'
 
-import {WorkspaceFrame, paneChildren, resized} from '#src/shared/model.ts'
-import type {Absent, ListOptions, ListParts, PaneContent, PaneLeaf} from '#src/shared/model.ts'
+import {WorkspaceFrame, paneChildren, paneMoved, resized} from '#src/shared/model.ts'
+import type {Absent, ListOptions, ListParts, PaneContent, PaneLeaf, PaneName} from '#src/shared/model.ts'
+
+const DIVIDER = 8
+const COLUMN = {flex: '1', minHeight: '0', minWidth: '0'} as const
 
 export const WatchLayout = Mount.makeStream('WatchDesignLayout', {args: {}}, (node: unknown) =>
 	Stream.callback<ReturnType<typeof resized>>(out =>
@@ -184,7 +187,7 @@ const KeepPaneScroll = Mount.makeStream(
 		)
 )
 
-// A hidden row cannot hold DOM focus. Use Back until its selected row is visible again.
+// A hidden row cannot hold DOM focus. Use Back until the row is visible again.
 const KeepPaneFocus = Mount.makeStream(
 	'KeepDesignPaneFocus',
 	{args: {item: Schema.UndefinedOr(Schema.String), wide: Schema.Boolean}},
@@ -201,11 +204,11 @@ const KeepPaneFocus = Mount.makeStream(
 					const back = node.querySelector<HTMLElement>('.design-detail .design-back')
 					if (next.wide) {
 						const row = MutableRef.getAndSet(origin, undefined)
-						if (active === back && row?.matches('[aria-current="true"]') === true) row.focus()
+						if (active === back && row?.matches('[aria-current="true"], [data-design-rail] *') === true) row.focus()
 					} else if (
 						active instanceof HTMLElement &&
 						active.closest('.design-list-pane')?.parentElement === node &&
-						active.dataset['motionKey'] === next.item &&
+						(active.dataset['motionKey'] === next.item || active.closest('[data-design-rail]') !== null) &&
 						back !== null
 					) {
 						MutableRef.set(origin, active)
@@ -217,7 +220,7 @@ const KeepPaneFocus = Mount.makeStream(
 	}
 )
 
-export function paneGrid<M>(h: Html.H<M>, parts: ListParts, hasRegion: boolean, item?: string) {
+export function paneGrid<M>(h: Html.H<M>, parts: ListParts, hasRegion: boolean, fullWidth: boolean, item?: string) {
 	return h.div
 		.class(
 			'design-panes',
@@ -228,7 +231,7 @@ export function paneGrid<M>(h: Html.H<M>, parts: ListParts, hasRegion: boolean, 
 		.attr('data-seam', parts.seam?.axis)
 		.style(
 			Option.match(Option.fromUndefinedOr(parts.seam), {
-				onNone: () => ({}),
+				onNone: () => ({maxInlineSize: fullWidth && 'none'}),
 				onSome: seam => ({'--design-tracks': `${seam.lead}px ${seam.gap}px minmax(0, 1fr)`})
 			})
 		)
@@ -238,6 +241,179 @@ export function paneScroll<M>(h: Html.H<M>, retain: boolean, item?: string) {
 	const scroll = h.div.key('scroll').class('design-pane-scroll')
 	if (retain) return scroll.onMount(KeepPaneScroll({item}))
 	return scroll
+}
+
+export type PaneSplit = {minimum: number; remainder: number}
+
+export function splitBasis(split: PaneSplit, initial: string, width: number | Absent) {
+	const limit = `calc(100% - ${split.remainder + DIVIDER}px)`
+	return `0 0 clamp(min(${split.minimum}px, ${limit}), ${Option.match(Option.fromUndefinedOr(width), {
+		onNone: () => initial,
+		onSome: size => `${size}px`
+	})}, ${limit})`
+}
+
+function paneElement(node: unknown) {
+	if (!(node instanceof HTMLElement)) throw new TypeError('Expected adjacent panes')
+	return node
+}
+
+const ResizePane = Mount.makeStream(
+	'ResizeDesignPane',
+	{args: {minimum: Schema.Finite, remainder: Schema.Finite}},
+	(element: unknown, split) =>
+		Stream.callback<number>(out =>
+			Effect.acquireRelease(
+				Effect.sync(() => {
+					const node = paneElement(element)
+					const frame = paneElement(node.parentElement)
+					const lead = paneElement(node.previousElementSibling)
+					const drag = MutableRef.make<{pointer: number; offset: number} | Absent>(undefined)
+					function maximum() {
+						return Number.max(0, frame.clientWidth - split.remainder - DIVIDER)
+					}
+					function minimum() {
+						return Number.min(split.minimum, maximum())
+					}
+					function measure() {
+						if (node.hidden !== false) return
+						node.setAttribute('aria-valuemin', `${minimum()}`)
+						node.setAttribute('aria-valuemax', `${maximum()}`)
+						node.setAttribute('aria-valuenow', `${Number.round(lead.getBoundingClientRect().width, 0)}`)
+					}
+					function move(width: number) {
+						if (node.hidden !== false) return
+						Queue.offerUnsafe(out, Number.clamp(width, {maximum: maximum(), minimum: minimum()}))
+					}
+					function pointerdown(event: PointerEvent) {
+						if (event.button !== 0 || !event.isPrimary) return
+						event.preventDefault()
+						node.focus({preventScroll: true})
+						node.setPointerCapture(event.pointerId)
+						MutableRef.set(drag, {offset: event.clientX - lead.getBoundingClientRect().right, pointer: event.pointerId})
+					}
+					function pointermove(event: PointerEvent) {
+						const current = MutableRef.get(drag)
+						if (current?.pointer !== event.pointerId) return
+						move(event.clientX - current.offset - lead.getBoundingClientRect().left)
+					}
+					function keydown(event: KeyboardEvent) {
+						const width = lead.getBoundingClientRect().width
+						if (event.key === 'ArrowLeft') move(width - 24)
+						else if (event.key === 'ArrowRight') move(width + 24)
+						else if (event.key === 'Home') move(minimum())
+						else if (event.key === 'End') move(maximum())
+						else return
+						event.preventDefault()
+					}
+					function clearDrag() {
+						MutableRef.set(drag, undefined)
+					}
+					node.addEventListener('keydown', keydown)
+					node.addEventListener('lostpointercapture', clearDrag)
+					node.addEventListener('pointerdown', pointerdown)
+					node.addEventListener('pointermove', pointermove)
+					const observer = new ResizeObserver(measure)
+					observer.observe(lead)
+					observer.observe(node)
+					observer.observe(frame)
+					return () => {
+						observer.disconnect()
+						node.removeEventListener('keydown', keydown)
+						node.removeEventListener('lostpointercapture', clearDrag)
+						node.removeEventListener('pointerdown', pointerdown)
+						node.removeEventListener('pointermove', pointermove)
+					}
+				}),
+				release => Effect.sync(release)
+			)
+		)
+)
+
+export function paneDivider<M>(
+	h: Html.H<M>,
+	parts: ListParts,
+	split: PaneSplit,
+	options: {label: string; controls: string; pane: PaneName; active: boolean}
+) {
+	return parts
+		.watch(
+			h.div,
+			Mount.map(ResizePane(split), width => paneMoved({pane: options.pane, width}))
+		)
+		.key('divider')
+		.attrs({
+			'aria-controls': options.controls,
+			'aria-label': options.label,
+			'aria-orientation': 'vertical',
+			role: 'separator'
+		})
+		.attr('tabindex', '0')
+		.attr('hidden', Boolean.match(options.active, {onFalse: Function.constant(''), onTrue: Function.constUndefined}))
+		.style({cursor: 'col-resize', flex: `0 0 ${DIVIDER}px`, position: 'relative', touchAction: 'none'})
+		.children(
+			h.span.style({
+				backgroundColor: 'var(--design-rule)',
+				inset: '0 auto 0 50%',
+				pointerEvents: 'none',
+				position: 'absolute',
+				width: '1px'
+			})
+		)
+}
+
+// Keep both children in place while their shared scroll turns into two columns.
+export function panePair<M, R>(
+	h: Html.H<M>,
+	parts: ListParts,
+	options: {
+		id: string
+		label: string
+		primaryLabel: string
+		active: boolean
+		visible: boolean
+		split: PaneSplit
+		pane: PaneName
+		initial: string
+		primary: View.Input<M, R>
+		rail: View.Input<M, R>
+	}
+) {
+	const scroll = {overflowY: 'auto', overscrollBehaviorY: 'contain'} as const
+	const paired = Boolean.match(options.active, {onFalse: () => ({}), onTrue: () => ({...COLUMN, ...scroll})})
+	return h.div
+		.style(Boolean.match(options.active, {onFalse: () => ({}), onTrue: () => ({...COLUMN, display: 'flex'})}))
+		.children(
+			h.div
+				.attr('aria-label', options.primaryLabel)
+				.attr('id', options.id)
+				.attr(
+					'role',
+					Boolean.match(options.active, {onFalse: Function.constUndefined, onTrue: Function.constant('region')})
+				)
+				.onMount(KeepPaneScroll({}))
+				.style({
+					...paired,
+					flex: options.active && splitBasis(options.split, options.initial, parts.paneWidths[options.pane])
+				})
+				.children(options.primary),
+			paneDivider(h, parts, options.split, {
+				active: options.active,
+				controls: options.id,
+				label: `Resize ${options.primaryLabel}`,
+				pane: options.pane
+			}),
+			h.section
+				.attr('aria-label', options.label)
+				.attr('data-design-rail', '')
+				.attr(
+					'hidden',
+					Boolean.match(options.visible, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
+				)
+				.onMount(KeepPaneScroll({}))
+				.style(paired)
+				.children(options.rail)
+		)
 }
 
 // Takes focus when its element appears.

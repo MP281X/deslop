@@ -113,7 +113,10 @@ export function workspace<H, C, S>(
 	host: H,
 	ui: Components<H, C, S>,
 	screen: Parameters<typeof shellProblem>[2] & {readonly id: string | Absent; readonly selection: Selection},
-	options: Pick<ListOptions<C>, 'list'> & Pick<ListOptions<C>, 'detail'> & Pick<ListOptions<C>, 'sheet'>
+	options: Pick<ListOptions<C>, 'list'> &
+		Pick<ListOptions<C>, 'detail'> &
+		Pick<ListOptions<C>, 'sheet'> &
+		Pick<ListOptions<C>, 'resizeList'>
 ) {
 	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
