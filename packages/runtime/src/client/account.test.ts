@@ -22,7 +22,7 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {accountLifecycle, signOutPresentation, signOutProblem} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {AuthError, UserId} from '#shared/auth.ts'
+import {AuthError, UserId, needsSignIn} from '#shared/auth.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
 const github = {admin: true, id: UserId.make('github:1'), name: 'Owner', signOut: true}
@@ -40,6 +40,22 @@ const mount = Effect.fnUntraced(function* (host: Layer.Layer<Host>, forget: () =
 	)
 	return {lifecycle, registry}
 })
+
+function snapshotFixture() {
+	const entries = MutableHashMap.empty<SnapshotEntry, string>()
+	const storage = {
+		read: entry => Effect.sync(() => MutableHashMap.get(entries, entry)),
+		remove: entry =>
+			Effect.sync(() => {
+				MutableHashMap.remove(entries, entry)
+			}),
+		write: (entry, text) =>
+			Effect.sync(() => {
+				MutableHashMap.set(entries, entry, text)
+			})
+	} satisfies SnapshotStorage
+	return {entries, host: {app: 'trips', origin: 'https://trips.example', storage}}
+}
 
 it.effect(
 	'times the first accepted account once per credential generation, not refusals or rechecks',
@@ -269,23 +285,12 @@ it.effect(
 it.effect(
 	'a saved view can appear before Auth but never admits a caller and is erased when Auth names another owner',
 	Effect.fnUntraced(function* () {
-		const entries = MutableHashMap.empty<SnapshotEntry, string>()
-		const storage = {
-			read: entry => Effect.sync(() => MutableHashMap.get(entries, entry)),
-			remove: entry =>
-				Effect.sync(() => {
-					MutableHashMap.remove(entries, entry)
-				}),
-			write: (entry, text) =>
-				Effect.sync(() => {
-					MutableHashMap.set(entries, entry, text)
-				})
-		} satisfies SnapshotStorage
+		const fixture = snapshotFixture()
 		const host = {
 			acceptSignIn: Effect.succeedNone,
 			endSession: Effect.succeed({local: 'ended', remote: 'confirmed'} as const),
 			read: Effect.succeed(github),
-			snapshot: {app: 'trips', origin: 'https://trips.example', storage}
+			snapshot: fixture.host
 		} satisfies AccountHost
 		const admitted = yield* mount(Layer.succeed(Host, host))
 		yield* AtomRegistry.getResult(admitted.registry, admitted.lifecycle.account)
@@ -300,7 +305,97 @@ it.effect(
 		yield* Deferred.succeed(answer, other)
 		assert.deepStrictEqual(yield* AtomRegistry.getResult(reopening.registry, reopening.lifecycle.account), other)
 		assert.strictEqual(reopening.registry.get(reopening.lifecycle.credentials), 1)
-		assert.strictEqual(MutableHashMap.size(entries), 0)
+		assert.strictEqual(MutableHashMap.size(fixture.entries), 0)
 		assert.deepStrictEqual(yield* copy.load, Option.none())
+	})
+)
+
+it.effect(
+	'a local sign-out remains a request to sign in on a cold launch with no account answer',
+	Effect.fnUntraced(function* () {
+		const fixture = snapshotFixture()
+		const revoked = yield* Ref.make(false)
+		const host = {
+			acceptSignIn: Effect.succeedNone,
+			endSession: pipe(revoked, Ref.set(true), Effect.as({local: 'ended', remote: 'confirmed'} as const)),
+			read: Effect.flatMap(Ref.get(revoked), out => {
+				if (out) return Effect.fail(AuthError.make({message: 'Sign in first'}))
+				return Effect.succeed(github)
+			}),
+			snapshot: fixture.host
+		} satisfies AccountHost
+		const active = yield* mount(Layer.succeed(Host, host))
+		yield* AtomRegistry.getResult(active.registry, active.lifecycle.account)
+		yield* active.lifecycle.snapshot(Schema.String).save(0, 'Own flight')
+		yield* active.lifecycle.signOut
+		const disconnected = yield* mount(
+			Layer.succeed(Host, {
+				...host,
+				read: Effect.fail(AuthError.make({error: 'temporarily_unavailable', message: 'Offline'}))
+			})
+		)
+		assert.isTrue(
+			needsSignIn(yield* Effect.flip(AtomRegistry.getResult(disconnected.registry, disconnected.lifecycle.account)))
+		)
+		assert.deepStrictEqual(
+			disconnected.registry.get(disconnected.lifecycle.outcome),
+			Option.some({local: 'ended', remote: 'confirmed'})
+		)
+		assert.deepStrictEqual(yield* disconnected.lifecycle.snapshot(Schema.String).load, Option.none())
+	})
+)
+
+it.effect(
+	'a browser sign-in leaves for Auth only after retiring the previous copy',
+	Effect.fnUntraced(function* () {
+		const fixture = snapshotFixture()
+		const departing = yield* Deferred.make<void>()
+		const host = {
+			acceptSignIn: Effect.as(Deferred.succeed(departing, undefined), Option.none()),
+			endSession: Effect.succeed({local: 'ended', remote: 'confirmed'} as const),
+			leavesForSignIn: true,
+			read: Effect.succeed(github),
+			snapshot: fixture.host
+		} satisfies AccountHost
+		const active = yield* mount(Layer.succeed(Host, host))
+		yield* AtomRegistry.getResult(active.registry, active.lifecycle.account)
+		yield* active.lifecycle.snapshot(Schema.String).save(0, 'Alice’s board')
+		const signingIn = yield* Effect.forkChild(active.lifecycle.authenticate, {startImmediately: true})
+		yield* Deferred.await(departing)
+		const pending = yield* mount(Layer.succeed(Host, {...host, read: Effect.never}))
+		assert.deepStrictEqual(yield* pending.lifecycle.snapshot(Schema.String).load, Option.none())
+		assert.isTrue(AsyncResult.isInitial(pending.registry.get(pending.lifecycle.account)))
+		yield* Fiber.join(signingIn)
+	})
+)
+
+it.effect(
+	'a browser reopening during sign-out does not reuse the cookie that Auth has not cleared yet',
+	Effect.fnUntraced(function* () {
+		const fixture = snapshotFixture()
+		const started = yield* Deferred.make<void>()
+		const ended = yield* Deferred.make<void>()
+		const host = {
+			acceptSignIn: Effect.succeedNone,
+			endSession: pipe(
+				Deferred.succeed(started, undefined),
+				Effect.andThen(Effect.interruptible(Deferred.await(ended))),
+				Effect.as({local: 'unconfirmed', remote: 'unconfirmed'} as const)
+			),
+			read: Effect.succeed(github),
+			snapshot: fixture.host
+		} satisfies AccountHost
+		const active = yield* mount(Layer.succeed(Host, host))
+		yield* AtomRegistry.getResult(active.registry, active.lifecycle.account)
+		const signOut = yield* Effect.forkChild(active.lifecycle.signOut, {startImmediately: true})
+		yield* Deferred.await(started)
+
+		const reopened = yield* mount(Layer.succeed(Host, host))
+		assert.isTrue(
+			needsSignIn(yield* Effect.flip(AtomRegistry.getResult(reopened.registry, reopened.lifecycle.account)))
+		)
+		assert.isTrue(reopened.registry.get(reopened.lifecycle.blocked))
+		yield* Deferred.succeed(ended, undefined)
+		yield* Fiber.join(signOut)
 	})
 )

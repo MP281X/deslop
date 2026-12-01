@@ -34,7 +34,7 @@ const LIMIT = 1_500_000
 export class SnapshotError extends Schema.TaggedError<SnapshotError>()('SnapshotError', {cause: Schema.Defect()}) {}
 
 export type SnapshotEntry = typeof SnapshotEntry.Type
-const SnapshotEntry = Schema.Literals(['copy', 'epoch'])
+const SnapshotEntry = Schema.Literals(['copy', 'epoch', 'signOut'])
 
 export type SnapshotStorage = {
 	readonly read: (entry: SnapshotEntry) => Effect.Effect<Option.Option<string>>
@@ -62,10 +62,12 @@ const Binding = Schema.Struct({
 // The key on disk is a local revocation marker, not a credential and not evidence of admission.
 export function deviceSnapshots(host: SnapshotHost) {
 	const storage = host.storage
+	const signedOut = storage.read('signOut')
 	const clear = Effect.all([storage.remove('epoch'), storage.remove('copy')], {concurrency: 1, mode: 'result'})
 	function snapshot<A>(schema: Schema.Codec<A, unknown>) {
 		const Text = Schema.fromJsonString(Schema.Struct({key: Binding, value: schema}))
 		const load = Effect.gen(function* () {
+			if (Option.isSome(yield* signedOut)) return Option.none()
 			const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
 			if (epoch === undefined) return Option.none()
 			const found = pipe(
@@ -80,11 +82,13 @@ export function deviceSnapshots(host: SnapshotHost) {
 				Option.match({onNone: () => Effect.succeed(true), onSome: () => host.hasSession ?? Effect.succeed(true)})
 			)
 			if (!Option.contains(yield* storage.read('epoch'), epoch)) return Option.none()
+			if (Option.isSome(yield* signedOut)) return Option.none()
 			if (Option.isSome(found) && session) return found
 			yield* Effect.ignore(storage.remove('copy'), {log: 'Warn'})
 			return Option.none()
 		})
 		const save = Effect.fnUntraced(function* (account: Account, value: A) {
+			if (Option.isSome(yield* signedOut)) return
 			const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
 			const stamp = epoch ?? `${yield* Clock.currentTimeMillis}:${yield* Random.next}`
 			const text = yield* Schema.encodeEffect(Text)({
@@ -107,7 +111,27 @@ export function deviceSnapshots(host: SnapshotHost) {
 		})
 		return {load, save}
 	}
-	return {clear: Effect.map(clear, Array.every(Result.isSuccess)), snapshot}
+	function signOut<A>(schema: Schema.Codec<A, unknown>) {
+		const Text = Schema.fromJsonString(
+			Schema.Struct({app: Schema.String, origin: Schema.String, value: schema, version: Schema.Literal(1)})
+		)
+		return {
+			read: Effect.map(signedOut, found =>
+				pipe(
+					found,
+					Option.flatMap(Schema.decodeOption(Text)),
+					Option.filter(entry => entry.app === host.app && entry.origin === host.origin),
+					Option.map(entry => entry.value)
+				)
+			),
+			remove: storage.remove('signOut'),
+			write: (value: A) =>
+				Effect.flatMap(Schema.encodeEffect(Text)({app: host.app, origin: host.origin, value, version: 1}), text =>
+					storage.write('signOut', text)
+				)
+		}
+	}
+	return {clear: Effect.map(clear, Array.every(Result.isSuccess)), signOut, snapshot}
 }
 
 // A cold link to the default route is still a link, not permission to replace it with a saved route.

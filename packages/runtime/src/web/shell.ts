@@ -38,6 +38,7 @@ export function layerWebShell(
 						Option.none()
 					),
 					endSession: endPageSession,
+					leavesForSignIn: true,
 					read: readPageAccount,
 					recordFirstValue: Context.get(telemetry, FirstValueSink),
 					...(options.snapshots !== undefined && {snapshot: pageSnapshots(name)})
