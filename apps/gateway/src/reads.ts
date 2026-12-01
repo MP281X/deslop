@@ -16,6 +16,7 @@ import {RpcContracts} from '#contracts'
 
 import {AiSetKey} from '#ai-proxy/contract.ts'
 import {ServerId, ServerUrl} from '#connections/contract.ts'
+import type {ServerIdentity} from '#connections/contract.ts'
 import {ConnectOutcome, ConnectReturn} from '#grants/contract.ts'
 
 type GatewayReadFailure = typeof GatewayReadFailure.Type
@@ -30,7 +31,8 @@ export const GatewayRoute = Route.union({
 		search: {
 			connection: Schema.optional(ServerId),
 			outcome: Schema.optional(ConnectOutcome),
-			period: Schema.optional(TimeFrame)
+			period: Schema.optional(TimeFrame),
+			server: Schema.optional(ServerId)
 		}
 	}),
 	NotFound: Route.make('/*')
@@ -41,6 +43,11 @@ export type GatewayRoute = typeof GatewayRoute.Type
 export function periodOf(route: GatewayRoute): TimeFrame {
 	if (GatewayRoute.isAnyOf(['Home'])(route)) return route.search.period ?? '24h'
 	return '24h'
+}
+
+export function openedServerOf(route: GatewayRoute) {
+	if (GatewayRoute.isAnyOf(['Home'])(route)) return route.search.server
+	return undefined
 }
 
 // Returning to a cached web page finishes the action without claiming provider approval.
@@ -67,7 +74,8 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		keys: liveAtom(Client, 'ai-proxy.key'),
 		mcpUsage: Atom.family((period: TimeFrame) => liveAtom(Client, 'connections.usage', period)),
 		runtime: Client.runtime,
-		servers: liveAtom(Client, 'connections.watch')
+		servers: liveAtom(Client, 'connections.watch'),
+		tools: Atom.family((target: ServerIdentity) => liveAtom(Client, 'connections.tools', target))
 	}
 }
 

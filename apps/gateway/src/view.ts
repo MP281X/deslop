@@ -57,7 +57,7 @@ function keysSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C
 
 function serversSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
 	return sectionRows(host, ui, 'servers', 'MCP servers', [
-		...Array.map(screen.servers.rows ?? [], row => serverRow(host, screen, ui, row)),
+		...Array.flatMap(screen.servers.rows ?? [], row => serverRow(host, screen, ui, row)),
 		...noticesOf(host, ui, screen.servers.problem, retryWhen(screen, screen.servers.retry))
 	])
 }

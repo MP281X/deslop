@@ -1,7 +1,7 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 
-import {Array, Boolean, Effect, Function, Option, Redacted, Result, Schema, Stream, String, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Option, Redacted, Result, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -15,12 +15,23 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame, timeFrameMenu} from '@deslop/runtime/shared/time'
 
-import {Action, Copy, Entry, Execute, GatewayReads, GatewayRoute, completeConnect, periodOf} from './reads.ts'
+import {
+	Action,
+	Copy,
+	Entry,
+	Execute,
+	GatewayReads,
+	GatewayRoute,
+	completeConnect,
+	openedServerOf,
+	periodOf
+} from './reads.ts'
 
 import {aiMeteringFields, aiMeteringMessages, payerRows} from '#ai-metering/screen.ts'
 import {AiKeySecret, KEY_MESSAGE, keyProvider} from '#ai-proxy/contract.ts'
 import {aiProxyFields, aiProxyMessages, credentialAction, keyRows} from '#ai-proxy/screen.ts'
-import {ServerId} from '#connections/contract.ts'
+import {ServerId, canShowTools} from '#connections/contract.ts'
+import type {ServerIdentity} from '#connections/contract.ts'
 import {callsSeries, connectionsFields, connectionsMessages, serverRows} from '#connections/screen.ts'
 import {ConnectReturn} from '#grants/contract.ts'
 import {callsChart, listWaits, readPane} from '#usage/screen.ts'
@@ -63,7 +74,8 @@ const Message = UiSchema.TaggedEnum({
 	CopyFeedback: {text: Schema.String},
 	CopyFeedbackExpired: {version: Schema.Int},
 	Route: {route: GatewayRoute},
-	SubmitField: {entry: Entry}
+	SubmitField: {entry: Entry},
+	ToggleServer: {id: ServerId}
 })
 type Message = typeof Message.Type
 
@@ -99,6 +111,21 @@ function feedbackFor(feedback: ConnectFeedback | Absent, servers: Model['servers
 function whenReady<A, B>(value: A | Absent, project: (ready: A) => B) {
 	if (value === undefined) return undefined
 	return project(value)
+}
+
+function toolsTarget(route: GatewayRoute, servers: Model['servers']) {
+	const opened = openedServerOf(route)
+	if (opened === undefined) return undefined
+	return pipe(
+		readPane(servers, 'MCP servers').value ?? [],
+		Array.findFirst(server => server.id === opened && canShowTools(server)),
+		Option.map(server => Struct.pick(server, ['id', 'generation'])),
+		Option.getOrUndefined
+	)
+}
+
+function sameServer(first?: ServerIdentity, second?: ServerIdentity) {
+	return first !== undefined && second !== undefined && first.id === second.id && first.generation === second.generation
 }
 
 // What the key sheet shows of what was typed: the button's words, the problem with it and whether it can be saved.
@@ -176,6 +203,7 @@ const Screen = Component.define({
 		fieldVersion: 0,
 		keys: AsyncResult.initial(),
 		mcpUsage: AsyncResult.initial(),
+		openedTools: undefined,
 		route: initial.props.route,
 		servers: AsyncResult.initial()
 	}),
@@ -186,6 +214,7 @@ const Screen = Component.define({
 		const mcpUsage = readPane(model.mcpUsage, 'MCP usage')
 		const waiting = listWaits(keys, servers)
 		const choose = p.part(chooseToolbar<Message>(Message.Chosen))
+		const target = toolsTarget(model.route, model.servers)
 		return {
 			adding: model.busy && model.dialog === undefined && model.connectFeedback?.outcome !== 'connecting',
 			aiUsage: {...aiUsage, rows: whenReady(aiUsage.value, payerRows)},
@@ -221,13 +250,24 @@ const Screen = Component.define({
 			],
 			routeMissing: !GatewayRoute.isAnyOf(['Home'])(model.route),
 			save: p.part((el, event: string) => el.on(event, Message.SaveKey())),
-			// The rows are not selectable; the shared list still wants the selection's parts.
+			// Tool disclosures stay in the directory rather than opening a separate pane.
 			selection: selection(p, {back: Message.Back(), id: undefined, open: false, select: () => Message.Back()}),
 			servers: {
 				...servers,
 				loading: waiting && servers.loading,
+				open: openedServerOf(model.route),
 				rows: whenReady(servers.value, items =>
-					serverRows(items, mcpUsage.value?.report, feedbackFor(model.connectFeedback, model.servers))
+					serverRows(items, mcpUsage.value, feedbackFor(model.connectFeedback, model.servers))
+				),
+				toggle: p.part((el, event: string, id: ServerId) => el.on(event, Message.ToggleServer({id}))),
+				tools: whenReady(target, server =>
+					readPane(
+						Boolean.match(sameServer(model.openedTools, server), {
+							onFalse: () => AsyncResult.initial(),
+							onTrue: () => model.openedTools?.result ?? AsyncResult.initial()
+						}),
+						'tools'
+					)
 				)
 			},
 			submit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -245,6 +285,7 @@ const Screen = Component.define({
 	subscriptions: state => {
 		const period = periodOf(state.model.route)
 		const home = GatewayRoute.isAnyOf(['Home'])(state.model.route)
+		const target = toolsTarget(state.model.route, state.model.servers)
 		return [
 			Router.subscription(GatewayRoute, state.model.route, route => Message.Route({route})),
 			home &&
@@ -258,6 +299,13 @@ const Screen = Component.define({
 					observeRead(
 						GatewayReads.useSync(reads => reads.account),
 						result => Message.Account({result})
+					)
+				),
+			target !== undefined &&
+				Subscription.make('server-tools', [target.id, target.generation], key =>
+					observeRead(
+						GatewayReads.useSync(reads => reads.tools({generation: key[1], id: key[0]})),
+						result => Message.Tools({generation: key[1], id: key[0], result})
 					)
 				),
 			home &&
@@ -389,8 +437,17 @@ const Screen = Component.define({
 			}).run(runAction(Action.cases.Connect.make({id: message.id, period: periodOf($.model.route)})))
 		},
 		Route: ($, message) => {
-			if (periodOf(message.route) === periodOf($.model.route)) return $.evolve({route: message.route})
-			return $.evolve({aiUsage: AsyncResult.initial(), mcpUsage: AsyncResult.initial(), route: message.route})
+			const openedTools = Boolean.match(openedServerOf(message.route) === openedServerOf($.model.route), {
+				onFalse: Function.constUndefined,
+				onTrue: () => $.model.openedTools
+			})
+			if (periodOf(message.route) === periodOf($.model.route)) return $.evolve({openedTools, route: message.route})
+			return $.evolve({
+				aiUsage: AsyncResult.initial(),
+				mcpUsage: AsyncResult.initial(),
+				openedTools,
+				route: message.route
+			})
 		},
 		SaveKey: $ => {
 			if ($.model.busy || $.model.dialog === undefined) return $.model
@@ -398,7 +455,14 @@ const Screen = Component.define({
 			if (!Schema.is(AiKeySecret)(value)) return $.model
 			return $.evolve({busy: true}).run(runAction(Action.cases.SaveKey.make({input: {secret: Redacted.make(value)}})))
 		},
-		Servers: ($, message) => $.evolve({servers: message.result}),
+		Servers: ($, message) =>
+			$.evolve({
+				openedTools: Boolean.match(sameServer($.model.openedTools, toolsTarget($.model.route, message.result)), {
+					onFalse: Function.constUndefined,
+					onTrue: () => $.model.openedTools
+				}),
+				servers: message.result
+			}),
 		SubmitField: ($, message) => {
 			if ($.model.busy) return $.model
 			const value = String.trim(Redacted.value(message.entry))
@@ -420,6 +484,27 @@ const Screen = Component.define({
 			return $.evolve({busy: true, fieldError: undefined}).run(
 				runAction(Action.cases.AddServer.make({period: periodOf($.model.route), url: entry}))
 			)
+		},
+		ToggleServer: ($, message) => {
+			if (!GatewayRoute.isAnyOf(['Home'])($.model.route)) return $.model
+			return $.run(
+				Command.asNoop(
+					Router.patchSearch(
+						GatewayRoute,
+						$.model.route,
+						{
+							server: Option.getOrUndefined(
+								Option.liftPredicate(message.id, id => openedServerOf($.model.route) !== id)
+							)
+						},
+						{history: 'push'}
+					)
+				)
+			)
+		},
+		Tools: ($, message) => {
+			if (!sameServer(message, toolsTarget($.model.route, $.model.servers))) return $.model
+			return $.evolve({openedTools: {generation: message.generation, id: message.id, result: message.result}})
 		}
 	}
 })

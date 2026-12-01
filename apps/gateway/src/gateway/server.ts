@@ -17,8 +17,10 @@ import {
 	Result,
 	Schema,
 	Semaphore,
+	Stream,
 	String,
 	Struct,
+	SubscriptionRef,
 	pipe
 } from 'effect'
 
@@ -31,10 +33,11 @@ import {Auth} from '@deslop/runtime/server/auth'
 import {AuthError, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
 
 import {RemoteTool, RemoteTools, ToolArguments} from './contract.ts'
-import {compact, prunedTools} from './descriptors.ts'
+import {catalogueNames, compact, prunedTools} from './descriptors.ts'
+import type {Catalogue} from './descriptors.ts'
 
-import {Discovery, failureMessage} from '#connections/contract.ts'
-import type {ConnectionAccess, ServerId, ServerIdentity} from '#connections/contract.ts'
+import {Discovery, canShowTools, failureMessage} from '#connections/contract.ts'
+import type {ConnectionAccess, ServerId, ServerIdentity, ServerTools} from '#connections/contract.ts'
 import {connectionFailure, describe} from '#connections/failure.ts'
 import {serverIcons} from '#connections/metadata.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
@@ -78,6 +81,7 @@ export class Gateway extends Context.Service<
 		readonly refresh: (headers: Headers.Headers) => Effect.Effect<void>
 		// A removed connection's tools leave the registry, and clients hear that their list changed.
 		readonly removed: Effect.Effect<void, AuthError>
+		readonly tools: (target: ServerIdentity, headers: Headers.Headers) => Stream.Stream<ServerTools, AuthError>
 	}
 >()('@deslop/gateway/gateway/server/Gateway') {
 	static readonly layer = Layer.effect(
@@ -101,6 +105,7 @@ export class Gateway extends Context.Service<
 				return `${String.slice(0, 41)(String.replaceAll(/[^a-zA-Z0-9_-]/gu, '_')(fullName))}__encoded_${String.slice(0, 12)(Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(fullName))))}`
 			})
 			const visible = yield* Ref.make(HashSet.empty<string>())
+			const catalogues = yield* SubscriptionRef.make(HashMap.empty<ServerId, Catalogue>())
 			// Each registered name's owner: lists, pruning and calls go by it, never by a name's prefix.
 			const installed = yield* Ref.make<HashMap.HashMap<string, ServerIdentity & {fingerprint: string}>>(
 				HashMap.empty()
@@ -162,7 +167,18 @@ export class Gateway extends Context.Service<
 				})
 			})
 			const prune = Effect.gen(function* () {
-				const names = prunedTools(yield* connections.definitions, yield* Ref.get(installed))
+				const definitions = yield* connections.definitions
+				const names = prunedTools(definitions, yield* Ref.get(installed))
+				const generations = pipe(
+					definitions,
+					Array.filter(server => server.status !== 'Not connected'),
+					Array.map(server => [server.id, server.generation] as const),
+					HashMap.fromIterable
+				)
+				yield* SubscriptionRef.update(
+					catalogues,
+					HashMap.filter((catalogue, id) => pipe(generations, HashMap.get(id), Option.contains(catalogue.generation)))
+				)
 				yield* Effect.forEach(names, remove, {concurrency: 1, discard: true})
 				if (Array.isArrayNonEmpty(names)) yield* registry.notifications['notifications/tools/list_changed']({})
 			})
@@ -325,7 +341,15 @@ export class Gateway extends Context.Service<
 					}),
 					{concurrency: 1}
 				)
-				yield* updateVisible(server, HashSet.fromIterable(Array.getSomes(names)))
+				const published = HashSet.fromIterable(Array.getSomes(names))
+				yield* updateVisible(server, published)
+				yield* SubscriptionRef.update(
+					catalogues,
+					HashMap.set<ServerId, Catalogue>(server.id, {
+						generation: server.generation,
+						names: Array.sort(Array.fromIterable(published), String.Order)
+					})
+				)
 				yield* connections.report(
 					server.id,
 					server.generation,
@@ -547,7 +571,17 @@ export class Gateway extends Context.Service<
 							onSome: owner => resolveOwner(name, owner, headers, authorize)
 						})
 					)
-				})
+				}),
+				tools: (target, headers) =>
+					Stream.unwrap(
+						Effect.gen(function* () {
+							if (Option.isNone(catalogueNames(yield* SubscriptionRef.get(catalogues), target))) {
+								const server = yield* connections.get(target.id)
+								if (server.generation === target.generation && canShowTools(server)) yield* readServer(target, headers)
+							}
+							return Stream.map(SubscriptionRef.changes(catalogues), all => catalogueNames(all, target))
+						})
+					)
 			})
 		})
 	)

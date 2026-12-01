@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Function, Number, Option} from 'effect'
+import {Array, Boolean, DateTime, Duration, Equal, Function, Number, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -64,6 +64,21 @@ export function bucketReadings(range: UsageRange, values: readonly number[]) {
 		time: position(startOf(range, index + 1)),
 		value: Option.some(value)
 	}))
+}
+
+// Compare a row's buckets to its own peak. Adjacent equal buckets make one stroke.
+export function callTrend(range: UsageRange, values: readonly number[]) {
+	const peak = Array.reduce(values, 1, Number.max)
+	const readings = bucketReadings(
+		range,
+		Array.map(values, value => 4 + (92 * value) / peak)
+	)
+	if (!Array.isArrayNonEmpty(readings)) return []
+	return pipe(
+		readings,
+		Array.groupWith((left, right) => Equal.equals(left.value, right.value)),
+		Array.map(group => ({...Array.headNonEmpty(group), time: Array.lastNonEmpty(group).time}))
+	)
 }
 
 function rulerLabel(frame: TimeFrame, at: DateTime.Utc) {
