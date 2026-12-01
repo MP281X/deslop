@@ -248,7 +248,10 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 					node,
 					`live:${key}:${index}`,
 					depth,
-					Boolean.match(groups[key]?.length === 1, {onFalse: Function.constUndefined, onTrue: () => readings(key)})
+					Boolean.match(groups[key]?.length === 1 && Array.isReadonlyArrayEmpty(past[key]?.samples ?? []), {
+						onFalse: Function.constUndefined,
+						onTrue: Array.empty<Reading>
+					})
 				),
 				...visit(node.children, depth + 1)
 			]
@@ -257,11 +260,23 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 
 	return [
 		...visit(processTree(live, {live: true}), 0),
-		// The samples for repeated executables describe all instances, not any one live branch.
+		// The samples describe every instance that ran then, even when only one is still live.
 		...Array.flatMap(current, role => {
 			const count = groups[role.key]?.length ?? 0
-			if (count <= 1) return []
-			return [rowOf(role, role.key, 0, readings(role.key), `All ${count} live instances`)]
+			const trace = readings(role.key)
+			if (count <= 1 && Array.isReadonlyArrayEmpty(trace)) return []
+			return [
+				rowOf(
+					role,
+					role.key,
+					0,
+					trace,
+					Boolean.match(count > 1, {
+						onFalse: Function.constant('All instances over time'),
+						onTrue: () => `All ${count} live instances`
+					})
+				)
+			]
 		}),
 		...Array.flatMap(history?.processes ?? [], track => {
 			if (Record.has(groups, track.key)) return []

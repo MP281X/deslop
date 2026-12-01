@@ -126,6 +126,24 @@ it('keeps stopped roles unindented with their last readings and gaps, omitting o
 	assert.isEmpty(processRows(service, now))
 })
 
+it('keeps the all-instance history separate when only one worker is still live', () => {
+	const old = track('worker', 60)
+	const rows = processRows(
+		{...service, processes: Option.some([process('worker', 71_001, 2, 45, 10)])},
+		now,
+		history([{...old, samples: Array.map(old.samples, point => ({...point, cpu: Option.some(45)}))}])
+	)
+	assert.lengthOf(rows, 2)
+	assert.strictEqual(rows[0]?.cpu, '10%')
+	assert.isUndefined(rows[0]?.readings)
+	assert.strictEqual(rows[1]?.label, 'worker')
+	assert.strictEqual(rows[1]?.line, 'All instances over time')
+	assert.deepStrictEqual(
+		Array.map(rows[1]?.readings ?? [], reading => reading.value),
+		[Option.some(45)]
+	)
+})
+
 const large = AppId.make('large')
 const small = AppId.make('small')
 const minor = AppId.make('minor')
