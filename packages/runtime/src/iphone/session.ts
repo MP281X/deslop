@@ -1,11 +1,25 @@
-import type {Context} from 'effect'
-import {Array, Effect, Equal, Layer, MutableHashSet, Record, Schema, Semaphore, String, pipe} from 'effect'
+import type {Context, Record} from 'effect'
+import {
+	Array,
+	Effect,
+	Equal,
+	Function,
+	Layer,
+	MutableHashSet,
+	MutableRef,
+	Option,
+	Result,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
-import {FetchHttpClient} from 'effect/http'
+import {FetchHttpClient, Headers, HttpClient} from 'effect/http'
 import {Socket} from 'effect/socket'
 
 import {readAccount} from '#client/account.ts'
-import {AuthError, SESSION_COOKIE} from '#shared/auth.ts'
+import type {SignOutOutcome} from '#client/account.ts'
+import {AuthError, SESSION_COOKIE, isSignOutConfirmed} from '#shared/auth.ts'
 import {RPC_PATH} from '#shared/schema.ts'
 
 type Session = typeof Session.Type
@@ -86,8 +100,12 @@ function socketOpenError(cause: unknown) {
 	return Socket.SocketError.make({reason: Socket.SocketOpenError.make({cause, kind: 'Unknown'})})
 }
 
-export function isSignOutConfirmed(status: number) {
-	return status >= 200 && status < 400
+function headersFor(origin: string, value: Option.Option<string>) {
+	if (!String.startsWith('https://')(origin)) return Headers.empty
+	return Option.match(value, {
+		onNone: () => Headers.empty,
+		onSome: secret => Headers.fromInput({cookie: `${SESSION_COOKIE}=${secret}`})
+	})
 }
 
 export function iphoneSession(
@@ -97,7 +115,8 @@ export function iphoneSession(
 	WebSocket: IPhoneWebSocket
 ) {
 	const sockets = MutableHashSet.empty<Socket.WebSocketLike>()
-	const credentials = Semaphore.makeUnsafe(1)
+	const sealed = MutableRef.make(false)
+	const revision = MutableRef.make(0)
 
 	function closeSocket(socket: Socket.WebSocketLike, code: number) {
 		return Effect.ignoreCause(
@@ -110,16 +129,17 @@ export function iphoneSession(
 		)
 	}
 
-	function headersFor(origin: string) {
-		return Effect.map(store.read, value => {
-			if (!String.startsWith('https://')(origin) || !Schema.is(Session)(value)) {
-				return Record.empty<string, string>()
-			}
-			return {cookie: `${SESSION_COOKIE}=${value}`}
-		})
-	}
+	const storedSession = Effect.map(store.read, Schema.decodeUnknownOption(Session))
+	const activeSession = Effect.gen(function* () {
+		if (MutableRef.get(sealed)) return Option.none<string>()
+		const before = MutableRef.get(revision)
+		const value = yield* storedSession
+		if (before !== MutableRef.get(revision)) return Option.none<string>()
+		return value
+	})
+	const hasSession = Effect.map(activeSession, Option.isSome)
 
-	const sessionHeaders = headersFor(origins.appOrigin)
+	const sessionHeaders = Effect.map(activeSession, value => headersFor(origins.appOrigin, value))
 
 	function readIPhoneAccount(fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) {
 		return pipe(
@@ -130,57 +150,64 @@ export function iphoneSession(
 		)
 	}
 
-	const signOut = Effect.fnUntraced(function* (fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) {
-		const status = yield* pipe(
+	const closeSockets = Effect.suspend(() =>
+		Effect.forEach(Array.fromIterable(sockets), socket => closeSocket(socket, 1001), {
+			concurrency: 'unbounded',
+			discard: true
+		})
+	)
+
+	function signOut(fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>, confirmed = isSignOutConfirmed) {
+		return Effect.uninterruptible(
 			Effect.gen(function* () {
-				if (!String.startsWith('https://')(origins.authOrigin)) return 0
-				const headers = yield* headersFor(origins.authOrigin)
-				const response = yield* Effect.tryPromise({
-					catch: cause => AuthError.make({cause, message: 'Auth did not confirm sign-out'}),
-					try: signal =>
-						fetch(`${origins.authOrigin}/sign-out`, {
-							credentials: 'omit',
-							headers: {...headers, origin: origins.authOrigin},
-							method: 'POST',
-							redirect: 'manual',
-							signal
-						})
-				})
-				return response.status
-			}),
-			Effect.timeout('10 seconds'),
-			// An unreachable Auth must not leave this device signed in.
-			Effect.catch(cause => Effect.as(Effect.logWarning('Auth did not confirm sign-out', cause), 0))
-		)
-		yield* credentials.withPermit(
-			Effect.uninterruptible(
-				Effect.flatMap(store.clear, () =>
-					Effect.forEach(Array.fromIterable(sockets), socket => closeSocket(socket, 1001), {
-						concurrency: 'unbounded',
-						discard: true
+				MutableRef.set(sealed, true)
+				MutableRef.incrementAndGet(revision)
+				yield* closeSockets
+				const credential = yield* Effect.result(storedSession)
+				const local = yield* pipe(
+					store.clear,
+					Effect.tapError(cause => Effect.logWarning('Could not clear the session', cause)),
+					Effect.match({
+						onFailure: Function.constant('sealed' as const),
+						onSuccess: Function.constant('ended' as const)
 					})
 				)
-			)
+				if (Result.isFailure(credential)) return {local, remote: 'unconfirmed'} satisfies SignOutOutcome
+				if (Option.isNone(credential.success)) return {local, remote: 'not_needed'} satisfies SignOutOutcome
+				if (!String.startsWith('https://')(origins.authOrigin)) {
+					return {local, remote: 'unconfirmed'} satisfies SignOutOutcome
+				}
+				const remote = yield* pipe(
+					HttpClient.post(`${origins.authOrigin}/sign-out`, {
+						headers: Headers.set(headersFor(origins.authOrigin, credential.success), 'origin', origins.authOrigin)
+					}),
+					Effect.provideService(FetchHttpClient.Fetch, fetch),
+					Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'manual'}),
+					Effect.timeout('10 seconds'),
+					Effect.interruptible,
+					Effect.map(response => confirmed(response.status)),
+					Effect.catch(cause => Effect.as(Effect.logWarning('Auth did not confirm sign-out', cause), false))
+				)
+				if (remote) return {local, remote: 'confirmed'} satisfies SignOutOutcome
+				return {local, remote: 'unconfirmed'} satisfies SignOutOutcome
+			})
 		)
-		return status
-	})
+	}
 
 	const socketUrl = `${String.replace(/^http/u, 'ws')(origins.appOrigin)}${RPC_PATH}`
 	const layerIPhoneSocket = Layer.effect(
 		Socket.Socket,
 		Socket.fromWebSocket(
 			Effect.acquireRelease(
-				credentials.withPermit(
-					Effect.mapBoth(sessionHeaders, {
-						// oxlint-disable-next-line @deslop/coding-standards/recover-named-failures -- SocketError carries the original cause inside its typed reason.
-						onFailure: socketOpenError,
-						onSuccess: headers => {
-							const socket = Equal.byReferenceUnsafe(new WebSocket(socketUrl, [], {headers}))
-							MutableHashSet.add(sockets, socket)
-							return socket
-						}
-					})
-				),
+				Effect.mapBoth(sessionHeaders, {
+					// oxlint-disable-next-line @deslop/coding-standards/recover-named-failures -- SocketError carries the original cause inside its typed reason.
+					onFailure: socketOpenError,
+					onSuccess: headers => {
+						const socket = Equal.byReferenceUnsafe(new WebSocket(socketUrl, [], {headers}))
+						MutableHashSet.add(sockets, socket)
+						return socket
+					}
+				}),
 				socket => closeSocket(socket, 1000)
 			)
 		)
@@ -189,22 +216,29 @@ export function iphoneSession(
 	const callback = `${origins.authOrigin}/signed-in/${origins.scheme}`
 	const start = `${origins.authOrigin}/sign-in?${new URLSearchParams({app: origins.scheme})}`
 	// Accept the session only from Auth's own HTTPS result, never from an app deep link.
-	const signIn = Effect.gen(function* () {
+	const acceptSignIn = Effect.gen(function* () {
 		if (!String.startsWith('https://')(origins.authOrigin)) return yield* signInFailure('Auth requires HTTPS')
 		const result = yield* Effect.tryPromise({
 			catch: signInFailure,
 			try: () => openAuthSession(start, callback, {preferUniversalLinks: true})
 		})
-		if (result.type !== 'success') return false
+		if (result.type !== 'success') return Option.none()
 		if (!String.startsWith(`${callback}?`)(result.url)) return yield* signInFailure('Unexpected Auth callback')
 		const query = new URLSearchParams(String.slice(callback.length + 1)(result.url))
 		const refusal = query.get('error')
 		if (refusal !== null) return yield* AuthError.make({message: refusal})
 		const secret = query.get('session')
 		if (!Schema.is(Session)(secret)) return yield* signInFailure('Auth did not return a session')
-		yield* store.write(secret)
-		return true
+		return Option.some(
+			Effect.gen(function* () {
+				MutableRef.set(sealed, true)
+				MutableRef.incrementAndGet(revision)
+				yield* closeSockets
+				yield* store.write(secret)
+				MutableRef.set(sealed, false)
+			})
+		)
 	})
 
-	return {layerIPhoneSocket, readIPhoneAccount, signIn, signOut}
+	return {acceptSignIn, hasSession, layerIPhoneSocket, readIPhoneAccount, signOut}
 }

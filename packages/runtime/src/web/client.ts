@@ -1,18 +1,32 @@
-import {Effect, Layer} from 'effect'
+import {Effect, Layer, pipe} from 'effect'
 
-import {FetchHttpClient} from 'effect/http'
+import {FetchHttpClient, HttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import {Socket} from 'effect/socket'
 
 import {layerWebTelemetry} from './telemetry.ts'
 
 import {readAccount} from '#client/account.ts'
+import type {SignOutOutcome} from '#client/account.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
 import {signInUrl} from '#shared/auth.ts'
-import {RPC_PATH} from '#shared/schema.ts'
+import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 
 // Without an issuer the account is the developer, who cannot sign out.
-export const accountAtom = Atom.runtime(FetchHttpClient.layer).atom(readAccount(''))
+export const readPageAccount = readAccount('')
+
+export const endPageSession = pipe(
+	HttpClient.post(SIGN_OUT_PATH, {headers: {accept: 'application/json'}}),
+	Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'same-origin', redirect: 'error'}),
+	Effect.timeout('10 seconds'),
+	Effect.interruptible,
+	Effect.map(response => response.status === 204),
+	Effect.catch(cause => Effect.as(Effect.logWarning('Auth did not confirm sign-out', cause), false)),
+	Effect.map(confirmed => {
+		if (confirmed) return {local: 'ended', remote: 'confirmed'} satisfies SignOutOutcome
+		return {local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOutcome
+	})
+)
 
 export const layerPageProtocol = layerSocketProtocol(
 	Layer.provide(
@@ -43,9 +57,20 @@ export function submitSignOut() {
 	const form = document.createElement('form')
 	form.hidden = true
 	form.method = 'post'
-	form.action = `/auth/sign-out?${new URLSearchParams({next: location.href})}`
+	form.action = `${SIGN_OUT_PATH}?${new URLSearchParams({next: location.href})}`
 	document.body.append(form)
 	form.submit()
 }
 
-export const pageSignIn = leaveForSignIn(() => location.replace(signInUrl(location.href)))
+// A manual sign-in leaves the app in Back history; an automatic redirect must not bring the caller back into it.
+export function pageSignIn(
+	page: {readonly assign: (url: string) => void; readonly href: string; readonly replace: (url: string) => void},
+	autoSignIn: boolean
+) {
+	const target = signInUrl(page.href)
+	if (autoSignIn) {
+		page.replace(target)
+		return
+	}
+	page.assign(target)
+}

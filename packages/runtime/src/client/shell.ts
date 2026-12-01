@@ -18,34 +18,74 @@ import {
 } from 'effect'
 import type {Duration} from 'effect'
 
+import {HttpClient} from 'effect/http'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
+import {RpcClient, RpcClientError} from 'effect/rpc'
+import {Socket} from 'effect/socket'
 
 import type {Absent} from '@deslop/components/model'
 
+import {accountLifecycle, signOutPresentation, signOutProblem} from '#client/account.ts'
+import type {AccountHost} from '#client/account.ts'
 import {observe, refreshFailed} from '#client/atom.ts'
 import {clockAtom} from '#client/clock.ts'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '#client/live-stream.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {AuthError} from '#shared/auth.ts'
-import type {Account} from '#shared/schema.ts'
 import {DateTimeUtcFromFiniteMillis} from '#shared/time.ts'
 
-// What the host gives every app: the account, the socket that reopens after a sign-in, and the reads on screen.
+// A retired socket cannot deliver a late reply or accept another request, even if its client is still held by a command.
+const retired = RpcClientError.RpcClientError.make({
+	reason: Socket.SocketOpenError.make({cause: 'The account changed', kind: 'Unknown'})
+})
+
 function makeShell(
-	protocol: ReturnType<typeof layerSocketProtocol>,
-	account: Atom.Atom<AsyncResult.AsyncResult<Account, AuthError>>,
-	autoSignIn: boolean
+	transport: ReturnType<typeof layerSocketProtocol>,
+	host: AccountHost,
+	autoSignIn: boolean,
+	registry: AtomRegistry.AtomRegistry
 ) {
-	const credentialsAtom = Atom.make(0)
+	const reads = MutableRef.make(Array.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>())
+	const lifecycle = accountLifecycle(host, registry, () =>
+		Array.forEach(Array.dedupe(MutableRef.get(reads)), read => {
+			registry.ensureNode(read).setInitialValue(AsyncResult.initial(true))
+		})
+	)
 	return {
-		account,
+		...lifecycle,
 		autoSignIn,
-		credentials: credentialsAtom,
 		protocol: (get: Atom.AtomContext) => {
-			get(credentialsAtom)
-			return Layer.fresh(protocol)
+			const generation = get(lifecycle.credentials)
+			const blocked = get(lifecycle.blocked)
+			function active() {
+				return !blocked && !registry.get(lifecycle.blocked) && registry.get(lifecycle.credentials) === generation
+			}
+			return pipe(
+				Layer.effect(
+					RpcClient.Protocol,
+					Effect.map(RpcClient.Protocol, protocol =>
+						RpcClient.Protocol.of({
+							...protocol,
+							run: (client, receive) =>
+								protocol.run(client, response =>
+									Effect.suspend(() => {
+										if (!active()) return Effect.void
+										return receive(response)
+									})
+								),
+							send: (client, request, transferables) =>
+								Effect.suspend(() => {
+									if (!active()) return Effect.fail(retired)
+									return protocol.send(client, request, transferables)
+								})
+						})
+					)
+				),
+				Layer.provideMerge(transport),
+				Layer.fresh
+			)
 		},
-		reads: MutableRef.make(Array.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>()),
+		reads,
 		signInRequested: Atom.make(false)
 	}
 }
@@ -58,14 +98,14 @@ export class Authenticate extends Command.Service<Authenticate>()('Shell/Authent
 	success: Schema.Boolean
 }) {}
 
-// Ends this device's session at Auth, and says whether Auth confirmed it; the iPhone shell implements it, since a browser leaves through Auth's own page. A failure says the app's own `failure`.
+// The iPhone adapters that have not yet moved to the shell action.
 export class SignOutSession extends Command.Service<SignOutSession>()('Shell/SignOutSession', {
 	args: {failure: Schema.String},
 	error: AuthError,
 	success: Schema.Boolean
 }) {}
 
-// Ends the shared session, and says whether Auth confirmed it: a page leaves for Auth's own sign-out or asks it and stays, an iPhone app asks Auth through `SignOutSession`.
+// Ends this host’s session; only a confirmed end succeeds.
 export class SignOut extends Command.Service<SignOut>()('Shell/SignOut', {
 	args: {},
 	error: AuthError,
@@ -74,7 +114,7 @@ export class SignOut extends Command.Service<SignOut>()('Shell/SignOut', {
 
 export class OpenUrl extends Command.Service<OpenUrl>()('Shell/OpenUrl', {args: {url: Schema.String}}) {}
 
-// Reads the account again and the reads that failed, after a session began or ended when `authenticated`.
+// Reads the account again and retries the failed reads; the account lifecycle alone rotates credentials.
 export class Refresh extends Command.Service<Refresh>()('Shell/Refresh', {args: {authenticated: Schema.Boolean}}) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
@@ -82,21 +122,76 @@ export class Refresh extends Command.Service<Refresh>()('Shell/Refresh', {args: 
 			const registry = yield* AtomRegistry.AtomRegistry
 			return request =>
 				Effect.sync(() => {
-					registry.refresh(shell.account)
-					// The session cookie is carried by the upgrade; reopen the socket after a successful sign-in.
-					if (request.authenticated) {
-						registry.update(shell.credentials, version => version + 1)
-						return
-					}
-					Array.forEach(MutableRef.get(shell.reads), read => refreshFailed(registry, read))
+					// The iPhone session transition already checked once; older callers still pass this flag.
+					if (request.authenticated) return
+					shell.check()
+					Array.forEach(Array.dedupe(MutableRef.get(shell.reads)), read => refreshFailed(registry, read))
 				})
 		})
 	)
 }
 
-// The host's part of the shell: the account, the sockets and the registry the apps' reads and commands run on.
-export function layerShell(...options: Parameters<typeof makeShell>) {
-	return Layer.provideMerge(Refresh.layer, Layer.merge(Layer.succeed(Shell, makeShell(...options)), AtomRegistry.layer))
+// The host gives the shell its transport and account operations; the commands share the same lifecycle and registry.
+export function layerShell(
+	protocol: ReturnType<typeof layerSocketProtocol>,
+	host: AccountHost<HttpClient.HttpClient>,
+	autoSignIn: boolean
+) {
+	return pipe(
+		Layer.mergeAll(
+			Refresh.layer,
+			Authenticate.toLayer(Effect.map(Shell, shell => () => shell.authenticate)),
+			SignOut.toLayer(
+				Effect.map(
+					Shell,
+					shell => () =>
+						Effect.flatMap(shell.signOut, outcome => {
+							const problem = signOutProblem(outcome)
+							if (problem !== undefined) {
+								return AuthError.make({error: 'temporarily_unavailable', message: problem})
+							}
+							return Effect.succeed(true)
+						})
+				)
+			),
+			SignOutSession.toLayer(
+				Effect.map(
+					Shell,
+					shell => request =>
+						Effect.flatMap(shell.signOut, outcome => {
+							if (outcome.local === 'sealed') return AuthError.make({message: request.failure})
+							if (outcome.cleanup !== undefined) return AuthError.make({message: outcome.cleanup})
+							return Effect.succeed(outcome.remote === 'confirmed')
+						})
+				)
+			)
+		),
+		Layer.provideMerge(
+			Layer.effect(
+				Shell,
+				Effect.gen(function* () {
+					const registry = yield* AtomRegistry.AtomRegistry
+					const client = yield* HttpClient.HttpClient
+					const shell = makeShell(
+						protocol,
+						{
+							...host,
+							endSession: Effect.provideService(host.endSession, HttpClient.HttpClient, client),
+							read: Effect.provideService(host.read, HttpClient.HttpClient, client)
+						},
+						autoSignIn,
+						registry
+					)
+					yield* Effect.acquireRelease(
+						Effect.sync(() => registry.mount(shell.account)),
+						unmount => Effect.sync(unmount)
+					)
+					return shell
+				})
+			)
+		),
+		Layer.provideMerge(AtomRegistry.layer)
+	)
 }
 
 // An app's live read, which the shell retries when it fails and answers when the server asks for a sign-in.
@@ -110,18 +205,30 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 			const registry = yield* AtomRegistry.AtomRegistry
 			return pipe(
 				observe(atom, Function.identity),
+				Stream.filter(() => atom === shell.account || !registry.get(shell.blocked)),
 				Stream.tap(value =>
 					Effect.sync(() => {
-						if (AsyncResult.isFailure(value) && needsSignInCause(value.cause)) registry.set(shell.signInRequested, true)
+						if (!AsyncResult.isFailure(value) || !isDeniedCause(value.cause)) return
+						if (needsSignInCause(value.cause) && Option.isNone(registry.get(shell.outcome))) {
+							registry.set(shell.signInRequested, true)
+						}
+						if (atom !== shell.account && AsyncResult.isSuccess(registry.get(shell.account))) shell.recheck()
 					})
 				),
 				Stream.map(toMessage),
-				Stream.onStart(Effect.sync(() => MutableRef.update(shell.reads, Array.append(atom)))),
+				Stream.onStart(
+					Effect.sync(() => {
+						if (atom !== shell.account) MutableRef.update(shell.reads, Array.append(atom))
+					})
+				),
 				Stream.ensuring(
 					Effect.sync(() =>
-						MutableRef.update(
-							shell.reads,
-							Array.filter(held => held !== atom)
+						MutableRef.update(shell.reads, held =>
+							pipe(
+								held,
+								Array.findFirstIndex(read => read === atom),
+								Option.match({onNone: () => held, onSome: index => Array.remove(held, index)})
+							)
 						)
 					)
 				)
@@ -173,21 +280,19 @@ export function startSignOut<Model extends Schema.Struct.Type<typeof signOutStat
 	)
 }
 
-// Settles the end of the session, and reads the account again once this device's session changed.
+// Settles the remaining app-specific adapters while their notices move into the shell.
 export function endSignOut<Model extends Schema.Struct.Type<typeof signOutState.fields>, Msg, R, L>(
 	$: Component.Step<Model, Msg, never, R, L>,
 	outcome: SignedOut,
 	signIns?: number
 ) {
-	const next = $.set({
+	return $.set({
 		...$.model,
 		signOutProblem: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(outcome.problem), text => ({signIns, text}))
 		),
 		signingOut: false
 	})
-	if (!outcome.changed) return next
-	return next.run(Command.asNoop(Refresh.make({authenticated: true})))
 }
 
 // The text Auth left unended, until a sign-in begins.
@@ -201,14 +306,38 @@ export function signOutNotice(model: Schema.Struct.Type<typeof signOutState.fiel
 	)
 }
 
+type SessionView = typeof SessionView.Type
+const SessionView = Schema.Struct({
+	generation: Schema.Int,
+	problem: Schema.UndefinedOr(Schema.String),
+	saved: Schema.Boolean,
+	signOutGate: Schema.UndefinedOr(Schema.String),
+	signingOut: Schema.Boolean
+})
+const initialSession: SessionView = {
+	generation: 0,
+	problem: undefined,
+	saved: false,
+	signOutGate: undefined,
+	signingOut: false
+}
+
 const ShellMessage = UiSchema.TaggedEnum({
 	Clock: {now: DateTimeUtcFromFiniteMillis},
 	Retry: {},
+	Session: {session: SessionView},
 	SignIn: {},
 	SignInFailed: {text: Schema.String},
 	SignInRequested: {},
+	SignOut: {},
 	SignedIn: {signedIn: Schema.Boolean}
 })
+
+// fallow-ignore-next-line unused-export -- Unit tests exercise toolbar payload routing without mounting a view.
+export function signOutMessage(payload: unknown, matches?: (payload: unknown) => boolean) {
+	if (matches !== undefined && !matches(payload)) return undefined
+	return ShellMessage.SignOut()
+}
 
 function authenticate() {
 	return pipe(
@@ -228,16 +357,35 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 			authError: Schema.Option(Schema.String),
 			now: DateTimeUtcFromFiniteMillis,
 			redirected: Schema.Boolean,
+			session: SessionView,
 			signIns: Schema.Int
 		}),
 		name: `${options.name}Shell`
 	}).make({
-		init: () => ({authError: Option.none(), now: DateTime.nowUnsafe(), redirected: false, signIns: 0}),
+		init: () => ({
+			authError: Option.none(),
+			now: DateTime.nowUnsafe(),
+			redirected: false,
+			session: initialSession,
+			signIns: 0
+		}),
 		parts: (p, model) => ({
+			accountGeneration: model.session.generation,
+			accountSignOut: {
+				canEndRefusedSession: model.session.saved,
+				pending: model.session.signingOut,
+				press: p.part((el, event: string, matches?: (payload: unknown) => boolean) =>
+					el.on(event, payload => signOutMessage(payload, matches))
+				),
+				problem: model.session.problem
+			},
 			authenticate: p.part((el, event: string) => el.on(event, ShellMessage.SignIn())),
 			now: model.now,
 			// The problem that replaces the screen: a sign-in the server asks for, or an account it refuses. `signInFailed` is whether the last sign-in failed, its reason then the text.
 			problem: (reads: readonly AsyncResult.AsyncResult<unknown, unknown>[]) => {
+				if (model.session.signOutGate !== undefined) {
+					return {signIn: true, signInFailed: true, text: model.session.signOutGate}
+				}
 				if (Array.some(reads, read => AsyncResult.isFailure(read) && needsSignInCause(read.cause))) {
 					return {
 						signIn: true,
@@ -260,6 +408,22 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				observe(clockAtom(options.every), now => ShellMessage.Clock({now}))
 			),
 			Subscription.make(
+				'account-session',
+				Stream.unwrap(
+					Effect.map(Shell, shell =>
+						observe(
+							Atom.readable(get => ({
+								generation: get(shell.credentials),
+								...signOutPresentation(get(shell.account), get(shell.outcome)),
+								saved: get(shell.savedSession),
+								signingOut: get(shell.signingOut)
+							})),
+							session => ShellMessage.Session({session})
+						)
+					)
+				)
+			),
+			Subscription.make(
 				'signIn',
 				Stream.unwrap(
 					Effect.map(Shell, shell =>
@@ -279,16 +443,23 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 		update: {
 			Clock: ($, message) => $.evolve({now: message.now}),
 			Retry: $ => $.run(Command.asNoop(Refresh.make({authenticated: false}))),
+			Session: ($, message) => $.evolve({session: message.session}),
 			SignIn: $ => $.evolve({authError: Option.none(), signIns: $.model.signIns + 1}).run(authenticate()),
 			SignInFailed: ($, message) => $.evolve({authError: Option.some(message.text)}),
 			SignInRequested: $ => {
 				if ($.model.redirected) return $.model
 				return $.evolve({redirected: true}).run(authenticate())
 			},
-			SignedIn: ($, message) => {
-				if (!message.signedIn) return $.model
-				return $.run(Command.asNoop(Refresh.make({authenticated: true})))
-			}
+			SignOut: $ => {
+				if ($.model.session.signingOut) return $.model
+				return $.run(
+					Command.match(SignOut.make({}), {
+						onFailure: Function.constant(Component.noop),
+						onSuccess: Function.constant(Component.noop)
+					})
+				)
+			},
+			SignedIn: $ => $.model
 		}
 	})
 }
@@ -415,6 +586,7 @@ export function shellApp<
 				AppShell(h, {
 					view: shell =>
 						options.screen(h, {
+							key: `${shell.accountGeneration}`,
 							props: {now: shell.now, route: h.props.route, signIns: shell.signIns},
 							view: screen => view(h, {...screen, ...shell, problem: problemOf(screen, shell, options.missing)})
 						})

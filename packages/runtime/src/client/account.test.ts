@@ -1,0 +1,212 @@
+import {assert, it} from '@effect/vitest'
+
+import {Context, Deferred, Effect, Fiber, Function, Layer, Option, Queue, Ref, Stream, pipe} from 'effect'
+
+// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The registry drives the lifecycle's account state, with no UI or transport.
+import {AsyncResult, AtomRegistry} from 'effect/reactivity'
+
+import {accountLifecycle, signOutPresentation, signOutProblem} from '#client/account.ts'
+import type {AccountHost} from '#client/account.ts'
+import {AuthError, UserId} from '#shared/auth.ts'
+
+const github = {admin: true, id: UserId.make('github:1'), name: 'Owner', signOut: true}
+const tailnet = {...github, signOut: false}
+
+class Host extends Context.Service<Host, AccountHost>()('@deslop/runtime/client/account.test/Host') {}
+
+const mount = Effect.fnUntraced(function* (host: Layer.Layer<Host>, forget: () => void = Function.constVoid) {
+	const context = yield* Layer.build(Layer.merge(host, AtomRegistry.layer))
+	const registry = Context.get(context, AtomRegistry.AtomRegistry)
+	const lifecycle = accountLifecycle(Context.get(context, Host), registry, forget)
+	yield* Effect.acquireRelease(
+		Effect.sync(() => registry.mount(lifecycle.account)),
+		unmount => Effect.sync(unmount)
+	)
+	return {lifecycle, registry}
+})
+
+it.effect(
+	'a departed generation cannot save a late account answer or repopulate a wiped cache',
+	Effect.fnUntraced(function* () {
+		const answers = yield* Queue.unbounded<Effect.Effect<typeof github, AuthError>>()
+		const reads = yield* Queue.unbounded<void>()
+		const late = yield* Deferred.make<typeof github>()
+		const cached = yield* Ref.make(Option.none<typeof github>())
+		const resets = yield* Queue.unbounded<void>()
+		const app = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.succeed({local: 'ended', remote: 'unconfirmed'} as const),
+				offline: {
+					clear: Ref.set(cached, Option.none()),
+					read: Ref.get(cached),
+					save: Effect.fnUntraced(function* (account) {
+						yield* Ref.set(cached, Option.some(account))
+					}),
+					wipe: pipe(cached, Ref.set(Option.none()), Effect.as(Option.some('Offline cleanup was incomplete.')))
+				},
+				read: pipe(reads, Queue.offer(undefined), Effect.andThen(Effect.flatten(Queue.take(answers))))
+			}),
+			() => {
+				Queue.offerUnsafe(resets, undefined)
+			}
+		)
+		yield* Queue.offer(answers, Effect.succeed(github))
+		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), github)
+		yield* Queue.take(reads)
+		yield* Effect.yieldNow
+		const generation = app.registry.get(app.lifecycle.credentials)
+		app.lifecycle.check()
+		yield* Queue.offer(answers, Effect.uninterruptible(Deferred.await(late)))
+		yield* Queue.take(reads)
+
+		const write = yield* Deferred.make<void>()
+		const writing = yield* Effect.forkChild(
+			app.lifecycle.commit(generation, Effect.andThen(Deferred.await(write), Ref.set(cached, Option.some(github)))),
+			{startImmediately: true}
+		)
+		const signingOut = yield* Effect.forkChild(app.lifecycle.signOut, {startImmediately: true})
+		assert.isTrue(app.registry.get(app.lifecycle.blocked))
+		assert.isTrue(AsyncResult.isInitial(app.registry.get(app.lifecycle.account)))
+		yield* Deferred.succeed(write, undefined)
+		yield* Fiber.join(writing)
+		const ended = yield* Fiber.join(signingOut)
+		assert.deepStrictEqual(yield* Ref.get(cached), Option.none())
+		assert.strictEqual(
+			signOutProblem(ended),
+			'Offline cleanup was incomplete. Auth did not confirm ending the shared session.'
+		)
+		yield* Queue.offer(answers, Effect.succeed(tailnet))
+		yield* Deferred.succeed(late, github)
+		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), tailnet)
+		assert.deepStrictEqual(yield* Ref.get(cached), Option.some(tailnet))
+		assert.strictEqual(app.registry.get(app.lifecycle.credentials), generation + 1)
+		assert.deepStrictEqual(yield* Queue.clear(resets), [undefined])
+		assert.deepStrictEqual(yield* Queue.clear(reads), [undefined])
+		assert.instanceOf(yield* Effect.flip(app.lifecycle.commit(generation, Effect.void)), AuthError)
+	})
+)
+
+it.effect(
+	'a sign-in callback that started before sign-out cannot store a session after it',
+	Effect.fnUntraced(function* () {
+		const callback = yield* Deferred.make<void>()
+		const stored = yield* Ref.make(false)
+		const app = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.as(Deferred.await(callback), Option.some(Ref.set(stored, true))),
+				endSession: Effect.succeed({local: 'ended', remote: 'confirmed'} as const),
+				read: Effect.succeed(tailnet)
+			})
+		)
+		const signingIn = yield* Effect.forkChild(app.lifecycle.authenticate, {startImmediately: true})
+		yield* app.lifecycle.signOut
+		yield* Deferred.succeed(callback, undefined)
+		assert.isFalse(yield* Fiber.join(signingIn))
+		assert.isFalse(yield* Ref.get(stored))
+	})
+)
+
+it.effect(
+	'an unconfirmed browser sign-out cannot reuse its cookie even when Auth still accepts it',
+	Effect.fnUntraced(function* () {
+		const identity = yield* Ref.make(github)
+		const readAccounts = yield* Queue.unbounded<typeof github>()
+		const app = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.succeed({local: 'unconfirmed', remote: 'unconfirmed'} as const),
+				read: pipe(
+					identity,
+					Ref.get,
+					Effect.tap(found => Queue.offer(readAccounts, found))
+				)
+			})
+		)
+		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), github)
+		assert.deepStrictEqual(yield* Queue.take(readAccounts), github)
+		const ended = yield* app.lifecycle.signOut
+		assert.deepStrictEqual(yield* Queue.take(readAccounts), github)
+		yield* Effect.yieldNow
+		assert.strictEqual(signOutProblem(ended), 'Auth did not confirm ending the shared session.')
+		assert.isTrue(app.registry.get(app.lifecycle.blocked))
+		assert.isTrue(AsyncResult.isInitial(app.registry.get(app.lifecycle.account)))
+
+		yield* Ref.set(identity, tailnet)
+		yield* Effect.yieldNow
+		app.lifecycle.check()
+		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), tailnet)
+		assert.isFalse(app.registry.get(app.lifecycle.blocked))
+		assert.deepStrictEqual(app.registry.get(app.lifecycle.outcome), Option.some(ended))
+	})
+)
+
+it.effect(
+	'approval after refusal reopens reads once and removes the refused-session action',
+	Effect.fnUntraced(function* () {
+		const checked = yield* Deferred.make<typeof github>()
+		const replies = yield* Queue.unbounded<Effect.Effect<typeof github, AuthError>>()
+		const app = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.succeed({local: 'ended', remote: 'confirmed'} as const),
+				hasSession: Effect.succeed(true),
+				read: Effect.flatten(Queue.take(replies))
+			})
+		)
+		yield* Queue.offer(replies, Effect.fail(AuthError.make({error: 'access_denied', message: 'Approval required'})))
+		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
+		assert.isTrue(app.registry.get(app.lifecycle.savedSession))
+		const generation = app.registry.get(app.lifecycle.credentials)
+		app.lifecycle.check()
+		yield* Queue.offer(replies, Deferred.await(checked))
+		yield* Deferred.succeed(checked, github)
+		const approved = yield* pipe(
+			AtomRegistry.toStream(app.registry, app.lifecycle.account),
+			Stream.filter(AsyncResult.isSuccess),
+			Stream.runHead
+		)
+		assert.deepStrictEqual(Option.flatMap(approved, AsyncResult.value), Option.some(github))
+		assert.strictEqual(app.registry.get(app.lifecycle.credentials), generation + 1)
+		assert.isFalse(app.registry.get(app.lifecycle.savedSession))
+	})
+)
+
+it.effect(
+	'an offline sign-out replaces unsigned content but becomes a notice if the tailnet account is admitted',
+	Effect.fnUntraced(function* () {
+		const replies = yield* Queue.unbounded<Effect.Effect<typeof github, AuthError>>()
+		const app = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.succeed({local: 'ended', remote: 'unconfirmed'} as const),
+				read: Effect.flatten(Queue.take(replies))
+			})
+		)
+		yield* Queue.offer(replies, Effect.succeed(github))
+		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), github)
+
+		yield* app.lifecycle.signOut
+		yield* Queue.offer(replies, Effect.fail(AuthError.make({error: 'temporarily_unavailable', message: 'Offline'})))
+		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
+		assert.isFalse(app.registry.get(app.lifecycle.blocked))
+		const text = 'Signed out on this iPhone. Auth did not confirm ending the shared session.'
+		assert.deepStrictEqual(
+			signOutPresentation(app.registry.get(app.lifecycle.account), app.registry.get(app.lifecycle.outcome)),
+			{problem: undefined, signOutGate: text}
+		)
+
+		app.lifecycle.check()
+		yield* Queue.offer(replies, Effect.succeed(tailnet))
+		const admitted = yield* pipe(
+			AtomRegistry.toStream(app.registry, app.lifecycle.account),
+			Stream.filter(AsyncResult.isSuccess),
+			Stream.runHead
+		)
+		assert.deepStrictEqual(Option.flatMap(admitted, AsyncResult.value), Option.some(tailnet))
+		assert.deepStrictEqual(
+			signOutPresentation(app.registry.get(app.lifecycle.account), app.registry.get(app.lifecycle.outcome)),
+			{problem: text, signOutGate: undefined}
+		)
+	})
+)
