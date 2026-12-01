@@ -33,7 +33,11 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 	const range = rangeLabel(screen.range)
 	const line = Option.match(Option.fromUndefinedOr(screen.source), {
 		onNone: () => `No operations in the ${range}`,
-		onSome: source => `No operations for ${source} in the ${range}`
+		onSome: source =>
+			Boolean.match(screen.explicitSource, {
+				onFalse: () => `No operations for ${source} in the ${range}`,
+				onTrue: () => `No traces for ${source} in the ${range}`
+			})
 	})
 	const empty = ui.empty(host, {line, mark: scopeMark})
 	const web = ui.resizable === true

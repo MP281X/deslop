@@ -6,9 +6,11 @@ import type {PaneLeaf, Selection} from '@deslop/components/model'
 import {styles} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
+import {scopePath} from '#reads'
 import type {DeployUi, SheetCommon} from '#view'
 
 import {artwork} from './artwork.gen.ts'
+import {ItemId} from './contract.ts'
 import type {InventoryItem, Process} from './contract.ts'
 import {SECTIONS, menuItems} from './screen.ts'
 import {itemOwner, workloadName} from './shared.ts'
@@ -269,6 +271,7 @@ export function appRows<H, C, S>(
 	app: NonNullable<DeployScreen['detail']>,
 	ui: DeployUi<H, C, S>
 ) {
+	const scope = scopePath(app.item, screen.range)
 	const facts = [
 		...Boolean.match(app.scheduled, {
 			onFalse: () => [
@@ -293,6 +296,25 @@ export function appRows<H, C, S>(
 		}),
 		...historyNotices(host, screen, ui),
 		...sectionRows(host, ui, 'details', 'Details', [
+			...Option.toArray(
+				Option.map(scope, path =>
+					ui.row(host, {
+						active: false,
+						item: {id: 'scope', line: '', title: 'Scope'},
+						trailing: ui.site(
+							host,
+							{
+								id: ItemId.make('traces'),
+								label: 'Traces',
+								line: undefined,
+								status: undefined,
+								url: `https://scope.mp281x.xyz${path}`
+							},
+							() => (element, event) => screen.openUrl(element, event, `scope://${path}`)
+						)
+					})
+				)
+			),
 			...Array.map(facts, entry => fact(host, ui, entry)),
 			...Array.map(app.exposures, site =>
 				ui.row(host, {

@@ -107,10 +107,7 @@ const ExpireCopyFeedback = Command.make('Scope/ExpireCopyFeedback', {args: {}}, 
 )
 
 function selectionFor(model: Model) {
-	return selectionOf(AsyncResult.value(model.overview), {
-		...model.route.search,
-		source: Option.orElse(model.route.search.source, () => model.opened)
-	})
+	return selectionOf(AsyncResult.value(model.overview), model.route.search, model.opened)
 }
 
 function pickedTraceOf(model: Model) {
@@ -259,6 +256,7 @@ function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNavigatio
 					})
 				],
 				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
+				explicitSource: Option.isSome(model.route.search.source),
 				failure,
 				loading: AsyncResult.isInitial(model.overview),
 				logPage: p.part((el, event: string, scope: LogScope, direction: LogDirection) =>
@@ -388,7 +386,7 @@ function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNavigatio
 				if (message.id === 'back' || message.id === 'dismissed') return back($, message.id === 'dismissed')
 				if (String.startsWith('app:')(message.id)) {
 					return pipe(
-						$.model.knownSources,
+						[...$.model.knownSources, ...Option.toArray($.model.route.search.source)],
 						Array.findFirst(app => message.id === `app:${app}`),
 						Option.match({
 							onNone: () => $.model,

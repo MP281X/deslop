@@ -1,6 +1,6 @@
 import {Command, Route} from '@effect/ui'
 
-import {Cause, Context, Effect, Layer, Schema, Stream} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -16,6 +16,7 @@ import {RpcContracts} from '#contracts'
 
 import {ReachInput} from '#exposures/contract.ts'
 import {AppId, ItemId, RunRequest} from '#inventory/contract.ts'
+import type {InventoryItem} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
 
@@ -139,4 +140,17 @@ export function selectedRange(route: DeployRoute) {
 
 export function rangeOf(route: DeployRoute): TimeFrame {
 	return selectedRange(route) ?? '24h'
+}
+
+export function scopePath(item: InventoryItem, range: TimeFrame) {
+	if (item.kind !== 'service' || !Option.contains(item.owned, true) || !Option.contains(item.scope, 'user')) {
+		return Option.none<string>()
+	}
+	return pipe(
+		item.name,
+		// Ownership comes from the collector; the unit carries the exact package name without its scope prefix.
+		String.match(/^deslop-([a-z0-9-]+)\.service$/u),
+		Option.flatMap(match => Array.get(match, 1)),
+		Option.map(source => `/?source=${source}&range=${range}`)
+	)
 }

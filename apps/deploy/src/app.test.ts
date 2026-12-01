@@ -7,7 +7,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {detailPaneReport} from '@deslop/components/model'
 
 import {acknowledge} from './app.ts'
-import {DeployRoute} from './reads.ts'
+import {DeployRoute, scopePath} from './reads.ts'
 
 import {AppId, InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
 import {selectHistory} from '#inventory/screen.ts'
@@ -43,6 +43,16 @@ function inventory(ids: readonly ItemId[], failed = false) {
 		time: now
 	})
 }
+
+it('maps only owned app units to their exact Scope source at the selected range', () => {
+	const service = unitItem(ItemId.make('user:deslop-stash.service'))
+	const similar = unitItem(ItemId.make('user:deslop-stash-mirror.service'))
+	assert.deepStrictEqual(scopePath(service, '10m'), Option.some('/?source=stash&range=10m'))
+	assert.deepStrictEqual(scopePath(similar, '7d'), Option.some('/?source=stash-mirror&range=7d'))
+	assert.deepStrictEqual(scopePath({...service, owned: Option.none()}, '10m'), Option.none())
+	assert.deepStrictEqual(scopePath({...service, scope: Option.some('system')}, '10m'), Option.none())
+	assert.deepStrictEqual(scopePath(unitItem(ItemId.make('user:preview-stash.service')), '10m'), Option.none())
+})
 
 it('folded list keeps the default target without asking for its process history', () => {
 	const result = inventory([first, second])
