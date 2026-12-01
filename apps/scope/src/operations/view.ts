@@ -1,6 +1,7 @@
 import {Array, Boolean, String} from 'effect'
 
 import type {Selection} from '@deslop/components/model'
+import type {TabsOptions} from '@deslop/components/web'
 
 import type {ScopeScreen} from '#app'
 import type {ScopeUi} from '#view'
@@ -15,9 +16,19 @@ function letterChip<H, C, S>(host: H, ui: ScopeUi<H, C, S>, name: string) {
 	return ui.chip(host, {text: String.toUpperCase(String.slice(0, 1)(name))})
 }
 
+export function sourceTabs(screen: ScopeScreen) {
+	if (!screen.showSourceTabs || !Array.isReadonlyArrayNonEmpty(screen.apps)) return undefined
+	return {
+		id: 'scope-sources',
+		items: Array.map(screen.apps, app => ({active: app.active, id: app.id, label: app.name})),
+		label: 'Apps',
+		select: screen.pickApp
+	} satisfies TabsOptions
+}
+
 // The tile above the list: the chosen app and the time frame, opening the apps to choose from.
 export function picker<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
-	if (screen.source === undefined) return undefined
+	if (screen.showSourceTabs || screen.source === undefined) return undefined
 	return ui.section(
 		host,
 		'',

@@ -419,6 +419,7 @@ function waterfall(trace: TraceTree, focus: Option.Option<string>, measured: num
 			Array.map(pair => ({...pair[0], hit: pair[1]}))
 		),
 		height: Array.reduce(marks, 0, (height, mark) => Number.max(height, mark.lane * LANE + BAR)),
+		spans: trace.spans,
 		ticks: Array.map([0, 0.25, 0.5, 0.75, 1], ratio => ({
 			label: Boolean.match(ratio === 0, {
 				onFalse: () => durationOf(Duration.millis(total * ratio)),

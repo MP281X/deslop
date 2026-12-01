@@ -3,11 +3,12 @@ import {Array, Boolean, Function, Option} from 'effect'
 import type {Components, LayoutStyle, TextStyle} from '@deslop/components/components'
 import type {Absent, PaneLeaf, Selection} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
+import type {TabbedListOptions} from '@deslop/components/web'
 
 import type {ScopeScreen} from '#app'
 
 import {rangeLabel} from '#operations/screen.ts'
-import {listSections, picker, pickerSheet, scopeMark} from '#operations/view.ts'
+import {listSections, picker, pickerSheet, scopeMark, sourceTabs} from '#operations/view.ts'
 import type {Chart} from '#traces/screen.ts'
 import {detailView} from '#traces/view.ts'
 
@@ -19,6 +20,7 @@ export type ScopeUi<H, C, S> = Components<H, C, S> & {
 	code: LayoutStyle
 	entry: (host: H, id: string, title: string | Absent, row: C) => PaneLeaf<C>
 	link: (host: H, screen: ScopeScreen, field: {url: string; value: string}, style: TextStyle) => PaneLeaf<C>
+	listDetail: (host: H, options: TabbedListOptions<C>) => S
 }
 
 export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
@@ -64,6 +66,7 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 			top: picker(host, screen, ui)
 		},
 		selection: screen.selection,
-		sheet: pickerSheet(host, screen, ui)
+		sheet: pickerSheet(host, screen, ui),
+		tabs: sourceTabs(screen)
 	})
 }
