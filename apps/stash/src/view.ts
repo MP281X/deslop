@@ -3,6 +3,7 @@ import {Array, Boolean, Function, Option, pipe} from 'effect'
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, Selection, ToolbarOptions} from '@deslop/components/model'
 import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
+import type {TabbedListOptions} from '@deslop/components/web'
 
 import type {Reader, StashScreen} from '#app'
 
@@ -20,7 +21,12 @@ export type StashUi<H, C, S> = Components<H, C, S> &
 		list: (host: H, screen: StashScreen, rows: readonly PaneLeaf<C>[], note: PaneLeaf<C> | Absent) => PaneLeaf<C>
 		listBar: (host: H, screen: StashScreen) => C | Absent
 		sheet: (host: H, screen: StashScreen) => {body: PaneLeaf<C>; height?: number; toolbar?: ToolbarOptions}
-		stage: (host: H, screen: StashScreen, options: ListOptions<C>, notice: PaneLeaf<C> | Absent) => S
+		stage: (
+			host: H,
+			screen: StashScreen,
+			options: ListOptions<C> & Pick<TabbedListOptions<C>, 'search'>,
+			notice: PaneLeaf<C> | Absent
+		) => S
 		thumbnail: (host: H, path: string) => PaneLeaf<C>
 	}
 
@@ -28,7 +34,16 @@ type Entry = StashScreen['list']['rows'][number]
 
 function queueNoticeOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 	if (screen.stale) return undefined
-	if (screen.queueNotice === 'failed') return ui.notice(host, 'Couldn’t load notes', screen.retry)
+	if (screen.queueNotice === 'failed') {
+		return ui.notice(
+			host,
+			Boolean.match(screen.searching, {
+				onFalse: Function.constant('Couldn’t load notes'),
+				onTrue: Function.constant('Couldn’t search notes')
+			}),
+			screen.retry
+		)
+	}
 	if (screen.queueNotice === 'no-match') {
 		return ui.message(host, 'No notes match', [ui.button(host, {label: 'Clear filters', press: screen.clearFilters})])
 	}
@@ -144,7 +159,14 @@ function panesOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 				onFalse: () =>
 					Boolean.match(screen.stale, {
 						onFalse: () => ({state: 'ready'}),
-						onTrue: () => ({retry: screen.retry, state: 'stale', text: 'Couldn’t refresh notes'})
+						onTrue: () => ({
+							retry: screen.retry,
+							state: 'stale',
+							text: Boolean.match(screen.searching, {
+								onFalse: Function.constant('Couldn’t refresh notes'),
+								onTrue: Function.constant('Couldn’t refresh search')
+							})
+						})
 					}),
 				onTrue: () => ({state: 'loading'})
 			}),
@@ -152,9 +174,15 @@ function panesOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 			toolbar: {actions: screen.queueActions, choose: screen.choose},
 			top: ui.header(host, screen)
 		},
+		search: {
+			clear: screen.clearSearch,
+			input: screen.searchInput,
+			label: 'Search saved words',
+			value: screen.searchText
+		},
 		selection: screen.selection,
 		sheet: composeSheet(host, screen, ui)
-	} satisfies ListOptions<C>
+	} satisfies ListOptions<C> & Pick<TabbedListOptions<C>, 'search'>
 }
 
 export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {

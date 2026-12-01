@@ -112,11 +112,20 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		}
 
 		const Query = Schema.Struct({tags: Schema.Array(Schema.String), terms: Schema.Array(Schema.String)})
+		type Query = typeof Query.Type
+		const Search = Schema.UndefinedOr(Query)
+
+		function searchCondition(query?: Query) {
+			if (query === undefined) return sql`1`
+			if (Array.isReadonlyArrayEmpty(query.tags) && Array.isReadonlyArrayEmpty(query.terms)) return sql`0`
+			return matching(query)
+		}
 
 		const listItems = SqlSchema.findAll({
-			Request: Schema.Void,
+			Request: Search,
 			Result: NoteItem,
-			execute: () => sql`SELECT ${itemColumns} FROM notes ORDER BY createdAt DESC, id DESC`
+			execute: query =>
+				sql`SELECT ${itemColumns} FROM notes WHERE ${searchCondition(query)} ORDER BY createdAt DESC, id DESC`
 		})
 		const findItem = SqlSchema.findOneOption({
 			Request: NoteId,
@@ -154,9 +163,12 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 				sql`SELECT id, version FROM ${sql(NoteChangeVersion.table)} WHERE version > ${version} ORDER BY version`
 		})
 		const changedItems = SqlSchema.findAll({
-			Request: Schema.Array(NoteId),
+			Request: Schema.Struct({ids: Schema.Array(NoteId), query: Search}),
 			Result: NoteItem,
-			execute: ids => sql`SELECT ${itemColumns} FROM notes WHERE id IN ${sql.in(ids)} ORDER BY createdAt DESC, id DESC`
+			execute: request => sql`
+				SELECT ${itemColumns} FROM notes WHERE id IN ${sql.in(request.ids)} AND ${searchCondition(request.query)}
+				ORDER BY createdAt DESC, id DESC
+			`
 		})
 		// A page of matching notes, newest first, after the cursor's note.
 		const pageItems = SqlSchema.findAll({
@@ -227,7 +239,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		const compareDetails = Schema.toEquivalence(NoteDetail)
 
 		// Read one committed cut; the stream advances its cursor only after the transaction succeeds.
-		const readCut = Effect.fnUntraced(function* (previous: Option.Option<number>) {
+		const readCut = Effect.fnUntraced(function* (previous: Option.Option<number>, query?: Query) {
 			const changes = yield* Option.match(previous, {
 				onNone: () => Effect.succeed(Array.empty<NoteChangeVersion>()),
 				onSome: listChanges
@@ -236,11 +248,11 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 				return cut(yield* Effect.map(latestVersion(), row => Option.some(row.version)), {
 					removed: [],
 					reset: true,
-					upserted: yield* listItems()
+					upserted: yield* listItems(query)
 				})
 			}
 			if (!Array.isReadonlyArrayNonEmpty(changes)) return cut(previous)
-			const items = yield* changedItems(Array.map(changes, row => row.id))
+			const items = yield* changedItems({ids: Array.map(changes, row => row.id), query})
 			const present = HashSet.fromIterable(Array.map(items, item => item.id))
 			return cut(Option.some(Array.lastNonEmpty(changes).version), {
 				removed: pipe(
@@ -253,6 +265,26 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 			})
 		})
 
+		// A slow queue reader coalesces signals, never patches: the next committed cut takes every change since its cursor.
+		function events(query?: Query) {
+			return pipe(
+				sql.reactive(['notes'], Effect.void),
+				Stream.buffer({capacity: 1, strategy: 'sliding'}),
+				Stream.mapAccumEffect(
+					() => Option.none<number>(),
+					previous => sql.withTransaction(readCut(previous, query))
+				),
+				Stream.mapError(asStorageNotesError),
+				Stream.withSpan(
+					Boolean.match(query === undefined, {
+						onFalse: Function.constant('Notes.search'),
+						onTrue: Function.constant('Notes.events')
+					}),
+					{attributes: {'rpc.stream': true}}
+				)
+			)
+		}
+
 		return {
 			detail: (id: NoteId) =>
 				pipe(
@@ -261,17 +293,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					Stream.mapError(asStorageNotesError),
 					Stream.withSpan('Notes.detail', {attributes: {'rpc.stream': true}})
 				),
-			// A slow queue reader coalesces signals, never patches: the next committed cut takes every change since its cursor.
-			events: pipe(
-				sql.reactive(['notes'], Effect.void),
-				Stream.buffer({capacity: 1, strategy: 'sliding'}),
-				Stream.mapAccumEffect(
-					() => Option.none<number>(),
-					previous => sql.withTransaction(readCut(previous))
-				),
-				Stream.mapError(asStorageNotesError),
-				Stream.withSpan('Notes.events', {attributes: {'rpc.stream': true}})
-			),
+			events: events(),
 			// Hydrate independently of the selected-note stream. Only the note's current, checked source may fill its gallery.
 			gallery: (id: NoteId, source: string) =>
 				pipe(
@@ -393,7 +415,8 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 							asNotesError
 						)
 					)
-				)
+				),
+			search: (query: string) => events(queryWords(query))
 		}
 	})
 }) {

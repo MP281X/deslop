@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {DateTime, Option} from 'effect'
+import {Array, DateTime, Option, Predicate, Result} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -8,8 +8,8 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {StashRoute} from '#reads'
 
-import {NoteDetail, NoteId, NoteItem, NotesError} from './contract.ts'
-import {detailRead, notesScreen} from './screen.ts'
+import {NoteDetail, NoteId, NoteItem, NotesError, TagName} from './contract.ts'
+import {changeSearch, detailRead, notesScreen, parseBody, searchRead} from './screen.ts'
 import type {NotesModel} from './screen.ts'
 
 const NOW = DateTime.makeUnsafe(0)
@@ -29,9 +29,51 @@ const MODEL: NotesModel = {
 	revision: 0,
 	route: StashRoute.Home({search: {}}),
 	save: undefined,
+	search: {result: AsyncResult.initial(), revision: 0, text: ''},
 	selectedId: undefined,
 	tag: undefined
 }
+
+it('lifts the dated points without changing their inline content or the surrounding prose', () => {
+	const before = '## Context\n\nThe 2025 retrospective.'
+	const after = '## Details\n\n- Unrelated milestone (2010).\n- Another milestone (1990).'
+	const points = [
+		'**Public release (2024):** The reader shipped.',
+		'[First sketch](https://example.com/sketch) (1998): An early design.',
+		'Draft reviewed (2020): See the [design review](https://example.com/2001).',
+		'Spec approved (2020): The second 2020 point.'
+	]
+	const pointBlock = `- ${Array.join(points, '\n- ')}`
+	const source = Result.getOrThrow(parseBody(pointBlock))
+	const parsed = Result.getOrThrow(parseBody(`${before}\n\n## Key points\n\n${pointBlock}\n\n${after}`))
+	const [list] = source.blocks
+	if (!Predicate.isTagged(list, 'List')) return assert.fail('Expected a list in the source')
+	assert.deepStrictEqual(parsed.blocks, [
+		...Result.getOrThrow(parseBody('## Key points')).blocks,
+		{
+			...list,
+			isOrdered: true,
+			items: Array.map([1, 2, 3, 0] as const, position => Option.getOrThrow(Array.get(list.items, position))),
+			startNumber: Option.some(1)
+		},
+		...Result.getOrThrow(parseBody(before)).blocks,
+		...Result.getOrThrow(parseBody(after)).blocks
+	])
+})
+
+it.each([
+	['undated', '## Key points\n\n- Check the link.\n- Keep the annotations.'],
+	['mixed', '## Key points\n\n- Release (2024).\n- Check the link.'],
+	['malformed', '## Key points\n\n- Release (2024).\n- Draft (20X1): revised (2022).'],
+	['a date only in a link URL', '## Key points\n\n- [Release](https://example.com/(2024)).'],
+	['another heading', '## Key points in context\n\n- Release (2024).\n- Draft (2020).'],
+	['nested notes', '## Key points\n\n- Release (2024).\n  - A qualification.\n- Draft (2020).'],
+	['a fenced example', '```md\n## Key points\n\n- Release (2024).\n- Draft (2020).\n```']
+])('leaves %s as unmodified Markdown', (_, section) => {
+	const raw = `## Context\n\nA paragraph before.\n\n${section}`
+	const prefix = Result.getOrThrow(parseBody('## Context\n\nA paragraph before.'))
+	assert.deepStrictEqual(Array.take(Result.getOrThrow(parseBody(raw)).blocks, 2), prefix.blocks)
+})
 
 it('keeps the previous detail while a new version waits or reports an outage', () => {
 	const read = AsyncResult.success('Saved body')
@@ -53,6 +95,41 @@ it('drops refused detail and keeps it hidden until a version actually answers', 
 		AsyncResult.value(detailRead(denied, AsyncResult.success('New body'))),
 		Option.some('New body')
 	)
+})
+
+it('drops earlier query epochs and combines the current matches with source and tag', () => {
+	const tag = TagName.make('topic')
+	const fields = {
+		author: Option.none(),
+		coverRevision: Option.none(),
+		createdAt: NOW,
+		file: Option.none(),
+		id: ID,
+		image: Option.none(),
+		issue: Option.none(),
+		openUrl: Option.none(),
+		source: 'Website',
+		status: 'ready',
+		summary: '',
+		tags: [tag],
+		title: 'Saved article',
+		url: Option.some('https://example.com/article')
+	} as const
+	const web = NoteItem.make(fields)
+	const other = NoteItem.make({...fields, id: NoteId.make('6293b164-09ba-46e8-9350-d2db6c531d42'), source: 'Note'})
+	const untagged = NoteItem.make({...fields, id: NoteId.make('5f248a59-ea32-4e84-b248-2438bf3717f1'), tags: []})
+	const first = changeSearch({...MODEL, kind: 'web', tag}, 'word')
+	const latest = changeSearch(changeSearch(first, 'other'), 'word')
+	assert.strictEqual(searchRead(latest, first.search.revision, AsyncResult.success([other])), latest)
+	assert.isTrue(notesScreen(latest, NOW).list.loading)
+	assert.isUndefined(notesScreen(latest, NOW).queueNotice)
+	const matched = searchRead(latest, latest.search.revision, AsyncResult.success([other, untagged, web]))
+	assert.deepStrictEqual(
+		Array.map(notesScreen(matched, NOW).list.rows, row => row.item.id),
+		[web.id]
+	)
+	assert.strictEqual(notesScreen({...matched, kind: 'x'}, NOW).queueNotice, 'no-match')
+	assert.strictEqual(changeSearch(matched, ' word ').search.revision, matched.search.revision)
 })
 
 it('shows a closed draft’s rejection in the queue without moving or clearing the draft', () => {

@@ -2,6 +2,7 @@ import {Command, Route} from '@effect/ui'
 
 import {
 	Array,
+	Boolean,
 	Cause,
 	Context,
 	DateTime,
@@ -68,13 +69,21 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		protocol: shell.protocol
 	}) {}
 
-	const notesAtom = Client.runtime.atom(get =>
-		keepValueThroughOutages(
-			get,
-			foldDeltas(Stream.unwrap(Effect.map(Client, call => call('notes.events', undefined))), apply),
-			reconnectOnDrop
+	function queueAtom(query?: string) {
+		const events = Effect.map(Client, call => {
+			if (query === undefined) return call('notes.events', undefined)
+			return call('notes.search', {query})
+		})
+		const source = Boolean.match(query === undefined, {
+			onFalse: () => Effect.andThen(Effect.sleep('150 millis'), events),
+			onTrue: () => events
+		})
+		return Client.runtime.atom(get =>
+			keepValueThroughOutages(get, foldDeltas(Stream.unwrap(source), apply), reconnectOnDrop)
 		)
-	)
+	}
+
+	const notesAtom = queueAtom()
 
 	const detailAtoms = Atom.family((id: NoteId) => liveAtom(Client, 'notes.detail', {id}))
 	const galleryAtoms = Atom.family((note: {readonly id: NoteId; readonly source: string}) =>
@@ -108,7 +117,8 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 			write(
 				registry,
 				Effect.flatMap(Client, call => call('notes.regenerate', {id}))
-			)
+			),
+		searchAtom: (query: string) => queueAtom(query)
 	}
 }
 

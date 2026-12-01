@@ -15,13 +15,15 @@ import type {DuoDisplayParts} from './duo.ts'
 import {glassUpdate, hosted, systemList} from './expo-ui.ts'
 import type {ExpoUi, RetainedMenu} from './expo-ui.ts'
 import {SafeArea, Sheet, Stack, displayParts, listArea, listStyle, screen} from './screen.ts'
+import {Search} from './search.ts'
 import {nativeStyles} from './theme.ts'
 import {PaneToolbar, header} from './toolbar.ts'
 import {UpdateModel} from './update.ts'
 import type {UpdateParts} from './update.ts'
 
 import {ListModel, detailState, readChildren, paneChildren, skeletonRows, splitToolbar} from '#src/shared/model.ts'
-import type {LayoutOptions, ListOptions, ListParts, PaneLeaf, SkeletonBar, Stale} from '#src/shared/model.ts'
+import type {LayoutOptions, ListParts, PaneLeaf, SkeletonBar, Stale} from '#src/shared/model.ts'
+import type {SearchableListOptions} from '#src/shared/search.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
@@ -232,7 +234,7 @@ export function Layout<M, R>(
 
 export function ListDetail<M, R>(
 	h: Native.H<M>,
-	options: ListOptions<Native.NoTextInput<M, R>>,
+	options: SearchableListOptions<Native.NoTextInput<M, R>>,
 	scheme: Scheme,
 	system?: ExpoUi,
 	settings?: {
@@ -327,6 +329,7 @@ export function ListDetail<M, R>(
 					.prop('accessibilityRole', 'header')
 					.children(options.list.title)
 		)
+		const search = options.search !== undefined && Search(h, options.search, scheme)
 		function rows() {
 			const clearance = Boolean.match(ready && !parts.showSidebar, {
 				onFalse: Function.constant(0),
@@ -334,7 +337,7 @@ export function ListDetail<M, R>(
 			})
 			if (listSystem !== undefined) {
 				const bottom = Boolean.match(bar !== undefined, {onFalse: Function.constant(0), onTrue: () => foot})
-				return systemList(h, listSystem, h.view.children(title, options.list.top), children, bottom + clearance)
+				return systemList(h, listSystem, h.view.children(title, search, options.list.top), children, bottom + clearance)
 			}
 			return (
 				retainedScroll('rows', memory)
@@ -342,7 +345,7 @@ export function ListDetail<M, R>(
 					.contentContainerStyle({...styles.rows, flexGrow: 1, paddingBottom: foot + clearance})
 					// `automatic` insets a list only while its rows overflow it.
 					.prop('contentInsetAdjustmentBehavior', 'always')
-					.children(title, options.list.top, ...children)
+					.children(title, search, options.list.top, ...children)
 			)
 		}
 		// The rows keep clear of the bar and of the capsule while it shows over them, not when it floats over the detail beside them.

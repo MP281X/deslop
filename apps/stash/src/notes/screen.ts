@@ -1,7 +1,8 @@
 import {MarkdownParser} from '@effect/ui/html'
+import type {Markdown} from '@effect/ui/html'
 
 import type {DateTime} from 'effect'
-import {Array, Boolean, Cause, Function, Option, Result, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Cause, Function, Match, Option, Order, Predicate, Result, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -57,6 +58,7 @@ export const notesFields = {
 	revision: Schema.Int,
 	route: StashRoute,
 	save: Schema.UndefinedOr(Schema.Struct({problem: Schema.UndefinedOr(Schema.String)})),
+	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
 	selectedId: Schema.UndefinedOr(NoteId),
 	tag: Schema.UndefinedOr(TagName)
 }
@@ -64,10 +66,74 @@ export const notesFields = {
 export type NotesModel = typeof NotesModel.Type
 export const NotesModel = Schema.Struct(notesFields)
 
+function inlineText(content: readonly Markdown.Inline[]): string {
+	return pipe(
+		content,
+		Array.map(
+			Match.valueTags({
+				Emphasis: node => inlineText(node.content),
+				HardBreak: Function.constant('\n'),
+				Image: node => node.alt,
+				InlineCode: node => node.value,
+				Link: node => inlineText(node.content),
+				Strikethrough: node => inlineText(node.content),
+				Strong: node => inlineText(node.content),
+				Text: node => node.value
+			})
+		),
+		Array.join('')
+	)
+}
+
+function datedPoint(item: Markdown.ListItem) {
+	const [paragraph] = item.blocks
+	if (item.blocks.length !== 1 || paragraph?._tag !== 'Paragraph') return Option.none()
+	// Read the first year-shaped parenthesis, not a later date in the same point or a link URL.
+	return pipe(
+		inlineText(paragraph.content),
+		String.match(/^[^\n]+? \((\d[^\n()]*)\)/u),
+		Option.flatMap(capture => Array.get(capture, 1)),
+		Option.filter(year => Option.isSome(String.match(/^\d{4}$/u)(year))),
+		Option.map(year => ({item, year}))
+	)
+}
+
+function liftKeyPoints(blocks: readonly Markdown.Block[]) {
+	return pipe(
+		blocks,
+		Array.findFirstIndex(block => Predicate.isTagged(block, 'Heading') && inlineText(block.content) === 'Key points'),
+		Option.flatMap(index => {
+			const [heading, list] = Array.drop(blocks, index)
+			if (heading === undefined || !Predicate.isTagged(list, 'List')) return Option.none()
+			return pipe(
+				list.items,
+				Array.map(datedPoint),
+				Option.all,
+				Option.map(points => [
+					heading,
+					{
+						...list,
+						isOrdered: true,
+						items: pipe(
+							points,
+							Array.sort(Order.mapInput(Order.String, (point: {year: string}) => point.year)),
+							Array.map(point => point.item)
+						),
+						startNumber: Option.some(1)
+					},
+					...Array.take(blocks, index),
+					...Array.drop(blocks, index + 2)
+				])
+			)
+		}),
+		Option.getOrElse(() => blocks)
+	)
+}
+
 export function parseBody(body: string) {
 	return Result.map(
 		Result.try({catch: Function.identity, try: () => MarkdownParser.parseMarkdown(webLinksOnly(body))}),
-		document => ({blocks: document.blocks})
+		document => ({blocks: liftKeyPoints(document.blocks)})
 	)
 }
 
@@ -75,9 +141,22 @@ export function allNotes(state: NotesModel) {
 	return Option.getOrElse(AsyncResult.value(state.notes), Array.empty<NoteItem>)
 }
 
+export function searchQuery(state: NotesModel) {
+	return String.trim(state.search.text)
+}
+
+export function queueRead(state: NotesModel) {
+	if (String.isEmpty(searchQuery(state))) return state.notes
+	return state.search.result
+}
+
+export function queueNotes(state: NotesModel) {
+	return Option.getOrElse(AsyncResult.value(queueRead(state)), Array.empty<NoteItem>)
+}
+
 function visibleNotes(state: NotesModel) {
 	return Array.filter(
-		allNotes(state),
+		queueNotes(state),
 		note =>
 			(state.kind === undefined || kindOf(note) === state.kind) &&
 			(state.tag === undefined || Array.contains(note.tags, state.tag))
@@ -99,6 +178,16 @@ export function select(model: NotesModel): NotesModel {
 		revision: model.revision + 1,
 		selectedId
 	}
+}
+
+export function changeSearch(state: NotesModel, text: string): NotesModel {
+	if (String.trim(text) === searchQuery(state)) return select({...state, search: {...state.search, text}})
+	return select({...state, search: {result: AsyncResult.initial(), revision: state.search.revision + 1, text}})
+}
+
+export function searchRead(state: NotesModel, revision: number, result: typeof ReadNotes.Type) {
+	if (revision !== state.search.revision) return state
+	return select({...state, search: {...state.search, result}})
 }
 
 function present(state: NotesModel) {
@@ -127,6 +216,7 @@ export function gatedReads(state: NotesModel) {
 			Option.exists(isDeniedCause),
 			Boolean.match({onFalse: () => [], onTrue: () => [state.notes]})
 		),
+		...Boolean.match(denied(state.search.result), {onFalse: () => [], onTrue: () => [state.search.result]}),
 		...Boolean.match(denied(state.detail), {onFalse: () => [], onTrue: () => [state.detail]})
 	]
 }
@@ -208,9 +298,10 @@ function reader(state: NotesModel, now: DateTime.Utc) {
 }
 
 function queueNotice(state: NotesModel) {
-	if (Option.isSome(blockingFailure(state.notes))) return 'failed'
-	if (AsyncResult.isInitial(state.notes) || Array.isReadonlyArrayNonEmpty(visibleNotes(state))) return undefined
-	if (state.kind !== undefined || state.tag !== undefined) return 'no-match'
+	const read = queueRead(state)
+	if (Option.isSome(blockingFailure(read))) return 'failed'
+	if (!AsyncResult.isSuccess(read) || Array.isReadonlyArrayNonEmpty(visibleNotes(state))) return undefined
+	if (!String.isEmpty(searchQuery(state)) || state.kind !== undefined || state.tag !== undefined) return 'no-match'
 	return undefined
 }
 
@@ -262,6 +353,8 @@ function saveDisabled(state: NotesModel) {
 export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 	const detail = reader(state, now)
 	const id = noteOf(state.route)
+	const queue = queueRead(state)
+	const searching = !String.isEmpty(searchQuery(state))
 	const saveLabel = Boolean.match(
 		Schema.is(CaptureAttempt.cases.Compose)(state.attempt) && state.save?.problem !== undefined,
 		{onFalse: Function.constant('Save'), onTrue: Function.constant('Retry')}
@@ -278,24 +371,24 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		detailFailed: Option.isSome(
 			Boolean.match(state.selectedId === undefined, {
 				onFalse: () => blockingFailure(state.detail),
-				onTrue: () => blockingFailure(state.notes)
+				onTrue: () => blockingFailure(queue)
 			})
 		),
 		detailLoading: Boolean.match(state.selectedId === undefined, {
 			onFalse: () => AsyncResult.isInitial(state.detail),
-			onTrue: () => AsyncResult.isInitial(state.notes)
+			onTrue: () => AsyncResult.isInitial(queue)
 		}),
 		detailMissing: id !== undefined && Option.exists(AsyncResult.value(state.detail), NoteDetail.isAnyOf(['Missing'])),
 		draft: state.draft,
 		failed: Option.exists(blockingFailure(state.account), cause => !isDeniedCause(cause) && !needsSignInCause(cause)),
 		list: {
-			loading: AsyncResult.isInitial(state.notes),
+			loading: AsyncResult.isInitial(queue),
 			rows: Array.map(visibleNotes(state), note => rowOf(note, now, state.pending))
 		},
 		pending: state.pending,
 		queueActions: (signingOut: boolean) => queueActions(state, signingOut),
 		// Nothing is saved yet, which the screen answers with its empty view rather than a line in the list.
-		queueEmpty: AsyncResult.isSuccess(state.notes) && Array.isReadonlyArrayEmpty(allNotes(state)),
+		queueEmpty: !searching && AsyncResult.isSuccess(state.notes) && Array.isReadonlyArrayEmpty(allNotes(state)),
 		queueNotice: queueNotice(state),
 		report:
 			state.problem ??
@@ -303,6 +396,8 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		saveDisabled: saveDisabled(state),
 		saveLabel,
 		saveProblem: state.save?.problem,
+		searchText: state.search.text,
+		searching,
 		tag: state.tag,
 		tags: tagCounts(allNotes(state))
 	}
