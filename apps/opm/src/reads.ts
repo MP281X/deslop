@@ -2,6 +2,7 @@ import {Command, Route} from '@effect/ui'
 
 import {
 	Array,
+	Boolean,
 	Cause,
 	Context,
 	Effect,
@@ -170,7 +171,6 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 								})
 						)
 					)
-					const context = yield* get.result(Client.runtime)
 					yield* writePermit.withPermit(
 						Effect.forEach(
 							request.updates,
@@ -185,13 +185,18 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 									const base = pipe(
 										MutableRef.get(chain).versions,
 										HashMap.get(key),
-										Option.filter(point => Equal.equals(point.opened, update.base)),
+										Option.filter(point => update.mark !== true && Equal.equals(point.opened, update.base)),
 										Option.map(point => point.saved),
 										Option.getOrElse(Function.constant(update.base))
 									)
 									return pipe(
-										Effect.flatMap(Client, call => call('chapters.write', {...update, base})),
-										Effect.provideContext(context),
+										Effect.flatMap(get.result(Client.runtime), context =>
+											pipe(
+												Client,
+												Effect.flatMap(call => call('chapters.write', {...update, base})),
+												Effect.provideContext(context)
+											)
+										),
 										writeOutcome,
 										Effect.matchCauseEffect({
 											onFailure: cause => {
@@ -213,7 +218,10 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 														if (!active()) return
 														MutableRef.update(chain, state => ({
 															...state,
-															versions: HashMap.set(state.versions, key, {opened: update.base, saved: ack.base})
+															versions: Boolean.match(update.mark === true, {
+																onFalse: () => HashMap.set(state.versions, key, {opened: update.base, saved: ack.base}),
+																onTrue: () => HashMap.remove(state.versions, key)
+															})
 														}))
 													}),
 												Stale: () =>
@@ -354,6 +362,10 @@ export class RetryCatalogue extends Command.Service<RetryCatalogue>()('Opm/Retry
 			return () => Effect.sync(() => registry.refresh(reads.chaptersAtom))
 		})
 	)
+}
+
+export function saveProgress(model: {generation: number; readerVisit: number}, updates: readonly ReadingTurn[]) {
+	return Command.asNoop(Save.make({generation: model.generation, readerVisit: model.readerVisit, updates}))
 }
 
 // OPM's own part of what a host mounts on: its reads, and the commands that run on them.

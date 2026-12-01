@@ -10,7 +10,16 @@ import {OpmRoute} from '#reads'
 
 import {ChapterNumber, ChaptersError, Manifest, keyOf} from './contract.ts'
 import type {ChapterEntry, ReadingChapter} from './contract.ts'
-import {catalogued, chaptersScreen, imageOf, initialReader, manifested, moved, visibleSaves} from './screen.ts'
+import {
+	catalogued,
+	chaptersScreen,
+	imageOf,
+	initialReader,
+	manifested,
+	markedChapter,
+	moved,
+	visibleSaves
+} from './screen.ts'
 import type {ChaptersModel} from './screen.ts'
 import {emptyLibrary} from './shared.ts'
 
@@ -249,4 +258,47 @@ it('shows a rejected turn only in the reader visit that sent it', () => {
 	const now = DateTime.makeUnsafe(0)
 	assert.strictEqual(chaptersScreen({...model, places}, now, true).saveProblem, problem)
 	assert.isUndefined(chaptersScreen({...model, places, readerVisit: 1}, now, true).saveProblem)
+})
+
+it('marks a chapter without moving the open art or saving a superseded turn when its image loads', () => {
+	const first = manga(253, ['253/1', '253/2', '253/3'])
+	const second = manga(254, ['254/1', '254/2'])
+	const model = {
+		...moved(catalogued(open(first), AsyncResult.success(Array.map([second, first], entry))), 1),
+		progress: AsyncResult.success({epoch: 'server', positions: HashMap.empty(), version: 0})
+	}
+	const other = markedChapter(model, 'read:manga:254')
+	assert.deepStrictEqual(other?.turn, {
+		base: {epoch: 'server', version: 0},
+		mark: true,
+		position: {done: true, number: second.number, page: 1, series: second.series}
+	})
+	assert.deepStrictEqual(other?.model.reader, model.reader)
+	const marked = pipe(
+		markedChapter(model, 'read:manga:253'),
+		Option.fromUndefinedOr,
+		Option.getOrThrow,
+		result => result.model
+	)
+	assert.strictEqual(marked.reader?.page, 1)
+	assert.isEmpty(visibleSaves(imageOf(marked, {aspect: 0.7, index: 1, src: '253/2'})).updates)
+})
+
+it('uses a committed Unread for fresh turns without jumping the open reader', () => {
+	const chapter = {
+		...manga(253, ['253/1', '253/2', '253/3']),
+		base: {epoch: 'server', version: 1},
+		reading: Option.some({done: true, page: 2})
+	}
+	const key = keyOf(chapter)
+	const position = {...TARGET, done: false, page: 0}
+	const model = {
+		...open(chapter),
+		progress: AsyncResult.success({epoch: 'server', positions: HashMap.make([key, {position, version: 2}]), version: 2})
+	}
+	assert.strictEqual(model.reader?.page, 2)
+	assert.strictEqual(manifested({...model, reader: initialReader}, key, answer(chapter)).reader.page, 0)
+	assert.deepStrictEqual(visibleSaves(imageOf(moved(model, -1), {aspect: 0.7, index: 1, src: '253/2'})).updates, [
+		{base: {epoch: 'server', version: 2}, position: {...position, page: 1}}
+	])
 })

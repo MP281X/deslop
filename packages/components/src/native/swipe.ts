@@ -63,11 +63,18 @@ function SwipeButton<M>(
 	width: number,
 	press: Native.ViewElement<M, never, Native.ViewEvents, 'view'>,
 	swipe: {label: string; symbol: string},
-	foreground: string
+	foreground: string,
+	leading: boolean
 ) {
 	return h.view.style({backgroundColor: hue, flexDirection: 'row', width}).children(
 		Pressable(h, {element: press, props: {}})
-			.style({alignItems: 'center', justifyContent: 'center', width: SWIPE_WIDTH})
+			.style({
+				alignItems: 'center',
+				gap: 2,
+				justifyContent: 'center',
+				...(leading && {transform: [{scaleX: -1}]}),
+				width: SWIPE_WIDTH
+			})
 			// VoiceOver reaches the action through the row's own custom actions.
 			.prop('accessible', false)
 			.children(
@@ -75,7 +82,8 @@ function SwipeButton<M>(
 					.style({height: 22, width: 22})
 					.prop('resizeMode', 'contain')
 					.prop('source', [{height: 22, scale: 1, uri: swipe.symbol, width: 22}])
-					.prop('tintColor', foreground)
+					.prop('tintColor', foreground),
+				leading && h.text.style({color: foreground, fontSize: 13}).children(swipe.label)
 			)
 	)
 }
@@ -97,7 +105,7 @@ function rowFill(hue: string, surface: string, part: number) {
 }
 
 export type RowHost = typeof RowHost.Type
-const RowHost = Schema.Literals(['list', 'menu'])
+const RowHost = Schema.Literals(['list', 'menu', 'leading'])
 
 export function Row<M, R>(
 	h: Native.H<M>,
@@ -108,6 +116,9 @@ export function Row<M, R>(
 ) {
 	const styles = nativeStyles(scheme)
 	const palette = palettes[scheme]
+	const leading = system === 'leading'
+	const hosted = system === 'list' || system === 'menu'
+	const mirror = Boolean.match(leading, {onFalse: Function.constUndefined, onTrue: () => [{scaleX: -1}]})
 	const lines = Boolean.match(options.select === undefined, {
 		onFalse: Function.constant(1),
 		onTrue: Function.constUndefined
@@ -169,7 +180,7 @@ export function Row<M, R>(
 			})
 			const element = Option.match(Option.fromUndefinedOr(options.select), {
 				onNone: () => {
-					if (actions === undefined || system !== undefined) return base
+					if (actions === undefined || hosted) return base
 					return Pressable(h, {element: base, props: {pressedStyle}})
 				},
 				onSome: pick => {
@@ -178,14 +189,14 @@ export function Row<M, R>(
 						.prop('accessibilityRole', 'button')
 						.prop('accessibilityState', {selected: options.active})
 						.prop('accessibilityLabel', `${label}${trailing}`)
-					if (system !== undefined) return accessible
+					if (hosted) return accessible
 					return Pressable(h, {element: pick(accessible, 'press', options.item.id), props: {pressedStyle}})
 				}
 			})
 			const swipeable = pipe(
 				options.actions,
 				Option.fromUndefinedOr,
-				Option.filter(() => system === undefined),
+				Option.filter(() => !hosted),
 				Option.flatMap(found =>
 					Array.findFirst(found.items, item => {
 						if (item.id !== found.swipe || item.disabled === true || item.symbol === undefined) return Option.none()
@@ -203,6 +214,7 @@ export function Row<M, R>(
 					...styles.row,
 					...highlight,
 					...(options.depth !== undefined && {paddingStart: styles.row.paddingInline + options.depth * ROW_DEPTH_STEP}),
+					...(leading && Option.isSome(swipeable) && row.width > 0 && {transform: mirror}),
 					width: Boolean.match(row.width === 0, {onFalse: () => row.width, onTrue: Function.constUndefined})
 				})
 				.children(
@@ -267,7 +279,7 @@ export function Row<M, R>(
 						actions !== undefined &&
 						ActionMenu(h, actions.items, actions.choose, row.toggleMenu, scheme)
 				)
-			// The row is measured once, then laid in a scroll view of its own width: a drag left reveals the button, a full drag commits.
+			// Mirror both the scroller and its contents for a leading swipe, keeping the offset away from closed positive.
 			return Option.match(swipeable, {
 				onNone: () => drawn,
 				onSome: swipe =>
@@ -286,7 +298,7 @@ export function Row<M, R>(
 													h.scroll
 														.horizontal()
 														.onMount(CloseSwipe({generation: row.generation}))
-														.style({width: row.width})
+														.style({transform: mirror, width: row.width})
 														.prop('bounces', false)
 														.prop('decelerationRate', 'fast')
 														.prop('directionalLockEnabled', true)
@@ -308,7 +320,8 @@ export function Row<M, R>(
 																Boolean.match(scheme === 'dark', {
 																	onFalse: () => palettes.dark.ink,
 																	onTrue: () => palettes.light.ink
-																})
+																}),
+																leading
 															)
 														),
 													'scrollEndDrag',

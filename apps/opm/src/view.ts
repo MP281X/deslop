@@ -13,6 +13,7 @@ import {chapterGrid, chapterRows, toolbarOf} from '#chapters/view.ts'
 
 // The pieces the hosts draw differently: the covers and their grid, the reader's pages, the notices and how the library, the reader and the list beside it sit in the page.
 export type ChapterDrawing<H, C, S> = Components<H, C, S> & {
+	chapterSwipe?: true
 	cover: (host: H, screen: OpmScreen, row: ChapterRow) => PaneLeaf<C>
 	grid: (host: H, screen: OpmScreen, tiles: readonly PaneLeaf<C>[]) => PaneLeaf<C>
 	tile: (host: H, screen: OpmScreen, row: ChapterRow) => PaneLeaf<C>

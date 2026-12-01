@@ -63,6 +63,8 @@ export function chapterRows<H, C, S>(host: H, screen: OpmScreen, ui: ChapterDraw
 			{},
 			Array.map(screen.chapters.rows, row =>
 				ui.row(host, {
+					...(ui.chapterSwipe === true &&
+						row.mark !== undefined && {actions: {choose: screen.choose, items: [row.mark], swipe: row.mark.id}}),
 					active: row.active,
 					cover: ui.cover(host, screen, row),
 					item: row.data,

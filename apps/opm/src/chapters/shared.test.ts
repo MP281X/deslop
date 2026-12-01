@@ -158,3 +158,19 @@ it('reports a rejected turn without using it as saved progress', () => {
 	assert.strictEqual(Option.getOrThrow(HashMap.get(rejected, key)).problem, 'The saved position changed.')
 	assert.strictEqual(savedPage(openedPlace(chapter, rejected, progress)), 2)
 })
+
+it('rolls back a rejected optimistic mark without using it to open the reader', () => {
+	const chapter = item(240, 8)
+	const key = keyOf(chapter)
+	const position = {done: true, number: chapter.number, page: 7, series: chapter.series}
+	const base = {epoch: 'server', version: 1}
+	const progress = {...base, positions: HashMap.make([key, {position, version: base.version}])}
+	const places = HashMap.make([
+		key,
+		{base, mark: true as const, position: {...position, done: false, page: 0}, readerVisit: 0, sequence: 2}
+	])
+	assert.strictEqual(savedPage(openedPlace(chapter, places, progress)), 7)
+	assert.strictEqual(amendPlace(places, key, 1, 'Superseded'), places)
+	assert.isTrue(HashMap.isEmpty(amendPlace(places, key, 2, 'Refused')))
+	assert.isTrue(HashMap.isEmpty(amendPlace(places, key, 2, 'Conflict', true)))
+})

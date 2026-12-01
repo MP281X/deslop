@@ -15,7 +15,8 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {OpmReads, OpmRoute, RetryCatalogue, Save, libraryOf, registerChapters, targetOf} from './reads.ts'
+import {OpmReads, OpmRoute, RetryCatalogue, libraryOf, registerChapters, saveProgress, targetOf} from './reads.ts'
+import type {Save} from './reads.ts'
 
 import {Series, keyOf} from '#chapters/contract.ts'
 import type {ChapterIdentity, ChapterKey} from '#chapters/contract.ts'
@@ -35,6 +36,7 @@ import {
 	imageOf,
 	initialReader,
 	manifested,
+	markedChapter,
 	mountedPage,
 	moved,
 	nextTargetOf,
@@ -160,9 +162,7 @@ function recordPage($: Step, model: Model) {
 		nativeLoaded: HashSet.intersection(turn.model.nativeLoaded, turn.model.loaded)
 	})
 	if (Array.isReadonlyArrayEmpty(turn.updates)) return next
-	return next.run(
-		Command.asNoop(Save.make({generation: model.generation, readerVisit: model.readerVisit, updates: turn.updates}))
-	)
+	return next.run(saveProgress(model, turn.updates))
 }
 
 function newRenderer(model: Model) {
@@ -210,6 +210,8 @@ function gesture($: Step, dx: number, dy: number) {
 
 // The choices in the series menu and the toolbar.
 function choose($: Step, id: string) {
+	const mark = markedChapter($.model, id)
+	if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn]))
 	if (Schema.is(Series)(id)) {
 		const route = libraryOf($.model.route)
 		if (id === (route.search.series ?? 'manga')) return $.model

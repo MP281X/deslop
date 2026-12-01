@@ -543,12 +543,13 @@ function drawingFor(scheme: Scheme) {
 	const components = nativeComponents<never>({hue: hues.opm, scheme})
 	const chapterDrawing: NativeChapters = {
 		...components,
+		chapterSwipe: true,
 		cover: (h, screen, row) => Cover(h, screen, row, {height: 46, radius: 6, width: 32}, scheme),
 		grid: (h, _screen, tiles) =>
 			h.view
 				.style({columnGap: 14, flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 10, rowGap: 22})
 				.children(tiles),
-		row: (h, row) => Row(h, row, nativeColor(scheme, colors.accent.opm), scheme),
+		row: (h, row) => Row(h, row, nativeColor(scheme, colors.accent.opm), scheme, 'leading'),
 		tile: (h, screen, row) => Tile(h, screen, row, scheme)
 	}
 	return {

@@ -173,15 +173,32 @@ export const makeCatalogue = Effect.gen(function* () {
 			return yield* permit.withPermit(
 				Effect.uninterruptible(
 					Effect.gen(function* () {
-						const position = ReadingPosition.make(turn.position)
-						const key = keyOf(position)
+						const key = keyOf(turn.position)
 						const current = yield* SubscriptionRef.get(progress)
 						const before = Option.getOrUndefined(HashMap.get(current.positions, key))
 						const base = {epoch, version: before?.version ?? 0}
 						// Another reader's commit is not the base this turn saw, even when the new page is lower.
-						if (!Equal.equals(turn.base, base) || (before?.position.done === true && !position.done)) {
+						if (
+							!Equal.equals(turn.base, base) ||
+							(before?.position.done === true && !turn.position.done && turn.mark !== true)
+						) {
 							return ReadingWrite.cases.Stale.make({base})
 						}
+						const page = yield* Boolean.match(turn.mark === true, {
+							onFalse: () => Effect.succeed(turn.position.page),
+							onTrue: () =>
+								pipe(
+									readManifest(turn.position),
+									Effect.map(found => Option.flatMap(found, row => Schema.decodeOption(ManifestPages)(row.pages))),
+									Effect.flatMap(found => Effect.fromOption(found)),
+									Effect.mapBoth({
+										onFailure: cause => ReadingError.make({cause, message: 'The chapter is unavailable.'}),
+										onSuccess: pages =>
+											Boolean.match(turn.position.done, {onFalse: Function.constant(0), onTrue: () => pages.length - 1})
+									})
+								)
+						})
+						const position = ReadingPosition.make({...turn.position, page})
 						if (Equal.equals(before?.position, position)) return ReadingWrite.cases.Saved.make({base})
 						yield* Effect.mapError(write(position), cause =>
 							ReadingError.make({cause, message: 'The reading position could not be saved.'})

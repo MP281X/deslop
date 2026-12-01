@@ -47,6 +47,7 @@ import {
 	emptyLibrary,
 	indexLibrary,
 	libraryRows,
+	markTurn,
 	openedPlace,
 	savedPage,
 	turnPage,
@@ -179,6 +180,23 @@ export function bookOf(size: {height: number; width: number}) {
 
 export function chapterOf(model: ChaptersModel, id: string) {
 	return HashMap.get(model.library.entries, ChapterKey.make(id))
+}
+
+export function markedChapter<Model extends ChaptersModel>(model: Model, id: string) {
+	if (!AsyncResult.isSuccess(model.progress)) return undefined
+	const progress = Option.getOrUndefined(AsyncResult.value(model.progress))
+	if (progress === undefined) return undefined
+	const turn = markTurn(model.library, model.places, progress, id)
+	if (turn === undefined) return undefined
+	const key = keyOf(turn.position)
+	if (model.reader === undefined) return {model, turn}
+	return {
+		model: {
+			...model,
+			reader: {...model.reader, pending: Array.filter(model.reader.pending, save => keyOf(save.position) !== key)}
+		},
+		turn
+	}
 }
 
 export const initialReader = ReadingState.make({
@@ -323,17 +341,49 @@ function stripesOf(reading: NonNullable<ReturnType<typeof chapterView>>) {
 	return pipe(reading.turns, Array.drop(start), Array.take(reading.turn + 3 - start), Array.flatten)
 }
 
+// A committed reset updates the witness for the next turn, not the page already on screen.
+function readerAfterReset(reader: ReadingState, places: Places, progress?: Progress) {
+	if (progress === undefined) return reader
+	const [result, strip] = Array.mapAccum(
+		reader.strip,
+		{changed: false, finished: reader.finished},
+		(state, chapter) => {
+			const key = keyOf(chapter)
+			const point = Option.getOrUndefined(HashMap.get(progress.positions, key))
+			if (
+				point?.position.done !== false ||
+				(!HashSet.has(reader.finished, chapter.number) && !Option.exists(chapter.reading, position => position.done)) ||
+				(progress.epoch === chapter.base.epoch && point.version <= chapter.base.version) ||
+				pipe(
+					places,
+					HashMap.get(key),
+					Option.exists(place => place.stale !== true && place.position.done)
+				)
+			) {
+				return [state, chapter]
+			}
+			return [
+				{changed: true, finished: HashSet.remove(state.finished, chapter.number)},
+				{...chapter, base: {epoch: progress.epoch, version: point.version}, reading: Option.some(point.position)}
+			]
+		}
+	)
+	if (!result.changed) return reader
+	return {...reader, finished: result.finished, strip}
+}
+
 export function moved<Model extends ChaptersModel>(model: Model, direction: Direction): Model {
 	const target = targetOf(model.route)
 	const reading = chapterView(model)
 	if (target === undefined || model.reader === undefined || reading === undefined) return model
 	const pages = reading.turns[reading.turn + direction]
 	if (pages === undefined) return model
-	const turned = Option.getOrUndefined(turnPage(model.reader, {opened: target.number, pages}))
+	const progress = Option.getOrUndefined(AsyncResult.value(model.progress))
+	const reader = readerAfterReset(model.reader, model.places, progress)
+	const turned = Option.getOrUndefined(turnPage(reader, {opened: target.number, pages}))
 	if (turned === undefined) return model
 	// Crossing away from broken art must not mark that chapter's closing page read.
 	const before = reading.turns[reading.turn] ?? []
-	const progress = Option.getOrUndefined(AsyncResult.value(model.progress))
 	const pending = pipe(
 		turned.saves,
 		Array.filter(
@@ -341,12 +391,17 @@ export function moved<Model extends ChaptersModel>(model: Model, direction: Dire
 				index === turned.saves.length - 1 ||
 				(save.position.done && Array.every(before, page => HashSet.has(model.loaded, page)))
 		),
+		Array.filter(
+			save =>
+				!pipe(
+					model.places,
+					HashMap.get(keyOf(save.position)),
+					Option.exists(place => place.mark === true)
+				)
+		),
 		Array.map(save => basedTurn(save, progress))
 	)
-	return opened({
-		...model,
-		reader: {...model.reader, bars: false, inView: turned.next.inView, page: turned.index, pending}
-	})
+	return opened({...model, reader: {...reader, bars: false, inView: turned.next.inView, page: turned.index, pending}})
 }
 
 export function visibleSaves<Model extends ChaptersModel>(model: Model) {
@@ -473,10 +528,12 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	const reading = Boolean.match(viewer, {onFalse: Function.constUndefined, onTrue: () => chapterView(model)})
 	const current = Option.getOrUndefined(model.reader?.inView ?? Option.none()) ?? target?.number
 	const wide = isWide(model)
+	const progress = AsyncResult.value(model.progress)
 	const rows = libraryRows(model.library, series, now, {
 		...(wide && !model.listHidden && current !== undefined && {current}),
+		canMark: viewer && AsyncResult.isSuccess(model.progress),
 		places: model.places,
-		positions: Option.getOrUndefined(AsyncResult.value(model.progress))?.positions ?? emptyPositions
+		positions: Option.getOrUndefined(progress)?.positions ?? emptyPositions
 	})
 	const turn = reading?.turn ?? -1
 	return {
