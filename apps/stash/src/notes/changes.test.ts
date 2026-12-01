@@ -41,11 +41,14 @@ it('starts a failed note over for whoever asked and publishes the completed orga
 	const failed = changeNote(NOTE, NoteChange.cases.fail.make({issue: 'Offline'}))
 	if (!NoteChangeResult.isAnyOf(['Changed'])(failed)) return assert.fail('Expected a failed note')
 	const other = UserId.make('github:2')
-	const retried = changeNote(Note.make(failed.note), NoteChange.cases.retry.make({requester: other}))
+	const retried = changeNote(
+		Note.make({...failed.note, transcript: Option.some('Recovered words.')}),
+		NoteChange.cases.retry.make({requester: other})
+	)
 	if (!NoteChangeResult.isAnyOf(['Changed'])(retried)) return assert.fail('Expected a retry')
 	assert.deepStrictEqual(
-		[retried.note.status, retried.note.issue, retried.note.requester],
-		['organizing', Option.none(), other]
+		[retried.note.status, retried.note.issue, retried.note.requester, retried.note.transcript],
+		['refreshing', Option.none(), other, Option.some('Recovered words.')]
 	)
 	const ready = changeNote(
 		Note.make(retried.note),
@@ -59,6 +62,33 @@ it('starts a failed note over for whoever asked and publishes the completed orga
 		[ready.note.status, ready.note.title, ready.note.summary, ready.note.body],
 		['ready', 'Soup', 'Lentil soup', Option.some('Recipe')]
 	)
+})
+
+it('clears saved speech only when the replacement confirms silence', () => {
+	const note = Note.make({
+		...newNote(USER, CAPTURE, Option.none(), Option.some('video/mp4')),
+		createdAt: DateTime.makeUnsafe(0),
+		status: 'refreshing',
+		transcript: Option.some('Previously saved speech.')
+	})
+	const unheard = changeNote(
+		note,
+		NoteChange.cases.video.make({
+			content: Option.none(),
+			transcript: Option.some({complete: false, text: Option.none()})
+		})
+	)
+	const silent = changeNote(
+		note,
+		NoteChange.cases.video.make({
+			content: Option.none(),
+			transcript: Option.some({complete: true, text: Option.none()})
+		})
+	)
+	if (!NoteChangeResult.isAnyOf(['Changed'])(unheard) || !NoteChangeResult.isAnyOf(['Changed'])(silent)) {
+		return assert.fail('Expected both reads to settle the refresh')
+	}
+	assert.deepStrictEqual([unheard.note.transcript, silent.note.transcript], [note.transcript, Option.none()])
 })
 
 it('keeps words shared after the organization read the note under its body', () => {

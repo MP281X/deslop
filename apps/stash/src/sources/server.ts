@@ -38,6 +38,7 @@ import {
 	TikTokPage
 } from './contract.ts'
 import type {FxPost} from './contract.ts'
+import {sourceSpanAttributes} from './telemetry.ts'
 import {conversationExtraction, conversationPhotos, conversationPlan, tikTokExtraction} from './x.ts'
 
 import {sourceProxy} from '#media/server.ts'
@@ -63,7 +64,9 @@ function readText(bytes: number) {
 	return (response: HttpClientResponse.HttpClientResponse) =>
 		pipe(
 			response.stream,
-			Stream.mapError(cause => NotesError.make({cause, message: 'The source could not be read.'})),
+			Stream.mapError(cause =>
+				NotesError.make({cause: Redacted.make(cause), message: 'The source could not be read.'})
+			),
 			Stream.limitBytes(ByteSize.bytes(bytes), () =>
 				Stream.fail(NotesError.make({message: 'The source is too large to read.'}))
 			),
@@ -78,7 +81,9 @@ const api = readText(4 * 1024 * 1024)
 function readBytes(response: HttpClientResponse.HttpClientResponse) {
 	return pipe(
 		response.stream,
-		Stream.mapError(cause => NotesError.make({cause, message: 'The preview image could not be read.'})),
+		Stream.mapError(cause =>
+			NotesError.make({cause: Redacted.make(cause), message: 'The preview image could not be read.'})
+		),
 		Stream.limitBytes(ByteSize.mebibytes(3), () =>
 			Stream.fail(NotesError.make({message: 'The preview image is too large.'}))
 		),
@@ -139,18 +144,19 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 			pipe(
 				cause,
 				Option.liftPredicate(Schema.is(NotesError)),
-				Option.getOrElse(() => NotesError.make({cause, message: UNREACHABLE, reason: 'Unreachable'}))
+				Option.getOrElse(() =>
+					NotesError.make({cause: Redacted.make(cause), message: UNREACHABLE, reason: 'Unreachable'})
+				)
 			)
 		)
 	)
 })
 
-// One span per request to a source, with the address and its answer, while the pinned agent and proxy keep their client spans off.
 function attempt<A, E>(url: URL, read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>) {
 	return pipe(
 		readSource(url, read),
 		Effect.tap(found => Effect.annotateCurrentSpan('status', found.status)),
-		Effect.withSpan('Sources.fetch', {attributes: {source: sourceOf(url.href), url: url.href}})
+		Effect.withSpan('Sources.fetch', {attributes: sourceSpanAttributes(url)})
 	)
 }
 

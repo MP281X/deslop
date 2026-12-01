@@ -29,7 +29,7 @@ import type {MediaError, Still} from '#media/contract.ts'
 import {clock} from '#media/media-text.ts'
 import {Media} from '#media/server.ts'
 import {commentOf, hasVideo, isVideo} from '#notes/content.ts'
-import {Note, NoteChange} from '#notes/contract.ts'
+import {Note, NoteChange, visibleStatus} from '#notes/contract.ts'
 import type {Extraction, FileType, NoteId, Picture} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes, asNotesError} from '#notes/server.ts'
@@ -40,6 +40,11 @@ import {Transcripts} from '#transcripts/server.ts'
 
 function still(frame: Still) {
 	return {bytes: frame.bytes, label: `Video still at [${clock(frame.seconds)}]`, type: 'image/jpeg'} satisfies Picture
+}
+
+// A restart reuses the saved speech unless the note is still waiting for a replacement.
+function needsTranscript(note: Note) {
+	return note.status === 'refreshing' || Option.isNone(note.transcript)
 }
 
 // Notes saved as organizing are read, tagged and settled by a few workers here; a request only saves the note and signals them.
@@ -139,12 +144,7 @@ export const layerOrganizing = Layer.effectDiscard(
 		}
 
 		function untranscribed(id: NoteId) {
-			return (error: MediaError) =>
-				pipe(
-					Effect.logWarning('No transcript', error),
-					Effect.andThen(explained(id, error)),
-					Effect.as(Option.none<string>())
-				)
+			return (error: MediaError) => Effect.andThen(Effect.logWarning('No transcript', error), explained(id, error))
 		}
 
 		function framesOf(id: NoteId, frames: Effect.Effect<Still[], MediaError>) {
@@ -175,17 +175,17 @@ export const layerOrganizing = Layer.effectDiscard(
 						Effect.option,
 						Effect.flatMap(read =>
 							pipe(
-								Option.filter(read, () => Option.isNone(note.transcript)),
+								Option.filter(read, () => needsTranscript(note)),
 								Option.map(details =>
-									Effect.catchTag(
+									pipe(
 										details.transcript((elapsed, total) =>
 											Effect.andThen(
 												runs.track(note.id, {elapsed, title: String.slice(0, 120)(details.title), total}),
 												reactivity.invalidate(['stashProgress'])
 											)
 										),
-										'MediaError',
-										untranscribed(note.id)
+										Effect.tapError(untranscribed(note.id)),
+										Effect.option
 									)
 								),
 								Effect.transposeOption,
@@ -289,24 +289,17 @@ export const layerOrganizing = Layer.effectDiscard(
 						)
 						return frames
 					}),
-					// A transcript an earlier run committed is reused, so a restart does not pay for it again.
-					Option.match(note.transcript, {
-						onNone: () =>
+					Boolean.match(needsTranscript(note), {
+						onFalse: () => Effect.void,
+						onTrue: () =>
 							pipe(
 								transcripts.fileTranscript(budget, userId, stored),
-								Effect.catchTag('MediaError', untranscribed(note.id)),
-								Effect.flatMap(
-									Option.match({
-										onNone: () => Effect.void,
-										onSome: text =>
-											notes.persist(
-												note.id,
-												NoteChange.cases.video.make({content: Option.none(), transcript: Option.some(text)})
-											)
-									})
+								Effect.tapError(untranscribed(note.id)),
+								Effect.option,
+								Effect.flatMap(transcript =>
+									notes.persist(note.id, NoteChange.cases.video.make({content: Option.none(), transcript}))
 								)
-							),
-						onSome: () => Effect.void
+							)
 					})
 				],
 				{concurrency: 2}
@@ -323,7 +316,7 @@ export const layerOrganizing = Layer.effectDiscard(
 						Option.match({
 							onNone: () => Effect.void,
 							onSome: note =>
-								Boolean.match(note.status === 'organizing', {
+								Boolean.match(visibleStatus(note.status) === 'organizing', {
 									onFalse: () => Effect.void,
 									onTrue: () =>
 										Option.match(note.file, {
@@ -343,7 +336,6 @@ export const layerOrganizing = Layer.effectDiscard(
 							onFalse: () =>
 								pipe(
 									notes.persist(id, NoteChange.cases.stop.make({})),
-									Effect.tapError(() => runs.exclusive(runs.unrecord(id))),
 									Effect.interruptible,
 									Effect.ignore({log: 'Warn', message: 'A stopped tagging run could not be recorded'})
 								),
@@ -408,7 +400,7 @@ export const layerOrganizing = Layer.effectDiscard(
 		const listOrganizing = SqlSchema.findAll({
 			Request: Schema.Void,
 			Result: Schema.Struct(Struct.pick(Note.fields, ['createdAt', 'id'])),
-			execute: () => sql`SELECT createdAt, id FROM notes WHERE status = ${'organizing' satisfies Note['status']}`
+			execute: () => sql`SELECT createdAt, id FROM notes WHERE status IN ('organizing', 'refreshing')`
 		})
 		const claim = runs.claim(asNotesError(listOrganizing()))
 		// A commit that leaves a note organizing signals at once; the scan at start and each minute also claims a note whose signal was lost.

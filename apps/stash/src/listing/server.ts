@@ -65,7 +65,8 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 			})
 		}
 		// The list's columns, named by the model, and the note's tags in the order the AI gave them as one JSON array.
-		const itemColumns = sql`${sql.csv(Struct.keys(NoteItem.insert.fields))}, (
+		const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['status'])))},
+			CASE WHEN status = 'refreshing' THEN 'organizing' ELSE status END AS status, (
 			SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE noteId = notes.id ORDER BY position)
 		) AS tags`
 

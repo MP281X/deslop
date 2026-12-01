@@ -3,7 +3,7 @@ import {Array, Boolean, Function, HashSet, Match, Option, Result, String, Struct
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {commentOf} from './content.ts'
-import {Note, NoteChangeResult} from './contract.ts'
+import {Note, NoteChangeResult, visibleStatus} from './contract.ts'
 import type {Capture, FileType, NoteChange} from './contract.ts'
 import {sourceOf} from './shared.ts'
 
@@ -88,7 +88,13 @@ export function changeNote(note: Note, update: NoteChange) {
 					...fields,
 					content: Option.getOrElse(change.content, () => note.content),
 					issue: Boolean.match(Option.isSome(change.content), {onFalse: () => note.issue, onTrue: Option.none}),
-					transcript: Option.orElse(change.transcript, () => note.transcript)
+					status: visibleStatus(note.status),
+					// A partial answer can fill an empty note, but cannot replace saved speech it may not cover.
+					transcript: pipe(
+						change.transcript,
+						Option.filter(answer => answer.complete || Option.isNone(note.transcript)),
+						Option.match({onNone: () => note.transcript, onSome: answer => answer.text})
+					)
 				}
 			})
 		),
@@ -143,7 +149,7 @@ export function changeNote(note: Note, update: NoteChange) {
 			})
 		),
 		Match.tag('stop', () =>
-			Boolean.match(note.status === 'organizing', {
+			Boolean.match(visibleStatus(note.status) === 'organizing', {
 				onFalse: () => NoteChangeResult.cases.Unchanged.make({}),
 				onTrue: () =>
 					NoteChangeResult.cases.Changed.make({
@@ -157,8 +163,10 @@ export function changeNote(note: Note, update: NoteChange) {
 					...fields,
 					issue: Option.none(),
 					requester: change.requester,
-					status: 'organizing' as const,
-					transcript: Option.none()
+					status: Boolean.match(Option.isNone(note.transcript), {
+						onFalse: Function.constant('refreshing' as const),
+						onTrue: Function.constant('organizing' as const)
+					})
 				}
 			})
 		),

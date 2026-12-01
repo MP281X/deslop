@@ -2,15 +2,16 @@ import {Array, Effect, Option, Random, Schema, Stream, String, Tuple, pipe} from
 
 import {SecureRandom} from 'effect/crypto'
 import {KeyValueStore} from 'effect/persistence'
-import {Atom, AtomRpc} from 'effect/reactivity'
+import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
 import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {addPageTelemetry, layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {Color, GuestKey, RpcContracts, hasMeaningfulMove} from '#contracts'
-import type {Scene, Visitors} from '#contracts'
+import {Color, GuestKey, RpcContracts} from '#contracts'
+import type {MoveVisitor, Scene, Visitors} from '#contracts'
 
+import {cursorPublisher} from '#web/presence/publisher.ts'
 import {appendTrails} from '#web/presence/trails.ts'
 
 addPageTelemetry('@deslop/portfolio')
@@ -45,7 +46,7 @@ export const ownColorAtom = Atom.make(
 )
 
 // Changes only with this tab's pointer: a tab joining for a guest already present must not move the shared cursor.
-export const ownCursorAtom = Atom.make({x: 0.5, y: 0.5})
+export const ownCursorAtom = Atom.make(Option.none<MoveVisitor>())
 
 // The room as this tab last read it, with the trails its cursors left since it joined; a rejoin starts with no trails, and an outage past the quiet reconnect fails it until a scene arrives again.
 export const sceneAtom = Atom.keepAlive(
@@ -53,13 +54,18 @@ export const sceneAtom = Atom.keepAlive(
 		Stream.unwrap(
 			Effect.gen(function* () {
 				const identity = yield* get.result(identityAtom)
+				const withMoves = yield* cursorPublisher(AtomRegistry.toStream(get.registry, ownCursorAtom))
 
 				// A dropped socket can rejoin, but retrying an unreadable scene will not repair it.
 				return keepValueThroughOutages(
 					get,
 					pipe(
 						Stream.unwrap(
-							Effect.map(RpcClient, call => call('presence.join', {...identity, color: get.once(ownColorAtom)}))
+							Effect.map(RpcClient, call =>
+								withMoves(call('presence.join', {...identity, color: get.once(ownColorAtom)}), cursor =>
+									call('presence.move', cursor)
+								)
+							)
 						),
 						Stream.tap(scene =>
 							Effect.sync(() => {
@@ -81,23 +87,6 @@ export const sceneAtom = Atom.keepAlive(
 					reconnectOnDrop
 				)
 			})
-		)
-	)
-)
-
-// Sends this page's position while the page is open: at most one move per 50 ms, always the latest, and none too small to see.
-export const sendCursorAtom = RpcClient.runtime.atom(get =>
-	pipe(
-		get.stream(ownCursorAtom, {withoutInitialValue: true}),
-		Stream.changesWith((sent, next) => !hasMeaningfulMove(sent, next)),
-		Stream.buffer({capacity: 1, strategy: 'sliding'}),
-		Stream.throttle({cost: Array.length, duration: '50 millis', units: 1}),
-		Stream.runForEach(cursor =>
-			pipe(
-				RpcClient,
-				Effect.flatMap(client => client('presence.move', {x: cursor.x, y: cursor.y})),
-				Effect.ignore({log: 'Debug', message: 'The cursor move did not reach the room'})
-			)
 		)
 	)
 )

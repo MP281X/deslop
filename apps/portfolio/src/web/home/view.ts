@@ -2,7 +2,7 @@ import {Command, Component, Subscription, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Html, HtmlCommand, HtmlSubscription} from '@effect/ui/html'
 
-import {Array, Boolean, Effect, Function, Layer, Number, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, Boolean, Effect, Filter, Function, Layer, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 
@@ -11,7 +11,7 @@ import type {Visitor} from '#contracts'
 
 import {ProfileScreen, SectionName} from '#screens/portfolio.ts'
 import {ReadingSections, sectionTargets} from '#web/home/sections.ts'
-import {ownColorAtom, ownCursorAtom, recolorAtom, sceneAtom, sendCursorAtom} from '#web/presence/client.ts'
+import {ownColorAtom, ownCursorAtom, recolorAtom, sceneAtom} from '#web/presence/client.ts'
 import {trailCells} from '#web/presence/trails.ts'
 import {Icon} from '#web/profile/icons.ts'
 
@@ -69,10 +69,13 @@ const PointerMoves = Stream.unwrap(
 					page.style.setProperty('--pointer-y', `${event.clientY}px`)
 					const size = readViewport()
 					if (size.width === 0 || size.height === 0) return
-					registry.set(ownCursorAtom, {
-						x: Number.clamp(event.clientX / size.width, {maximum: 0.999999, minimum: 0}),
-						y: Number.clamp(event.clientY / size.height, {maximum: 0.999999, minimum: 0})
-					})
+					registry.set(
+						ownCursorAtom,
+						Option.some({
+							x: Number.clamp(event.clientX / size.width, {maximum: 0.999999, minimum: 0}),
+							y: Number.clamp(event.clientY / size.height, {maximum: 0.999999, minimum: 0})
+						})
+					)
 				})
 			),
 			Stream.drain
@@ -296,9 +299,9 @@ export const Portfolio = pipe(
 								pipe(
 									registry,
 									AtomRegistry.toStream(ownCursorAtom),
+									Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
 									Stream.map(cursor => Message.CursorMoved({cursor}))
-								),
-								Stream.drain(AtomRegistry.toStream(registry, sendCursorAtom))
+								)
 							],
 							{concurrency: 'unbounded'}
 						)

@@ -1,6 +1,7 @@
 import {
 	Array,
 	Boolean,
+	Deferred,
 	Duration,
 	Effect,
 	Fiber,
@@ -22,10 +23,15 @@ import {layerRpcStreamClient} from '#shared/rpc.ts'
 // Far past the slowest answer Scope has measured, a Trips booking read at under 9 seconds; a stream's first value is its answer, so a subscription that answered once has no deadline.
 const ANSWER_WITHIN = Duration.minutes(1)
 
-type Waiting = {readonly clientId: number; readonly deadline: Fiber.Fiber<void>; sent: boolean}
+type Waiting = {
+	readonly clientId: number
+	readonly deadline: Fiber.Fiber<void>
+	readonly timedOut: Deferred.Deferred<never, RpcClientError.RpcClientError>
+}
 
-// Every request gets its first answer within the deadline or fails: one still waiting for the socket was never sent, and the server is told to stop one it never answered.
-const layerAnswerDeadline = Layer.effect(
+// Every request gets its first answer within the deadline or fails without assuming whether the transport sent it.
+// fallow-ignore-next-line unused-export -- The deadline tests supply a protocol stand-in without opening a socket.
+export const layerAnswerDeadline = Layer.effect(
 	RpcClient.Protocol,
 	Effect.gen(function* () {
 		const protocol = yield* RpcClient.Protocol
@@ -44,32 +50,29 @@ const layerAnswerDeadline = Layer.effect(
 			return Effect.suspend(() =>
 				Option.match(take(requestId), {
 					onNone: () => Effect.void,
-					onSome: request => {
-						const error = RpcClientError.RpcClientError.make({
-							reason: Boolean.match(request.sent, {
-								onFalse: () => Socket.SocketOpenError.make({cause: 'The socket did not open', kind: 'Timeout'}),
-								onTrue: () => Socket.SocketReadError.make({cause: `No answer within ${Duration.format(ANSWER_WITHIN)}`})
+					onSome: request =>
+						Effect.gen(function* () {
+							// A send can reach the wire before its effect finishes.
+							const error = RpcClientError.RpcClientError.make({
+								reason: Socket.SocketReadError.make({cause: `No answer within ${Duration.format(ANSWER_WITHIN)}`})
 							})
-						})
-						const fail = pipe(
-							receivers,
-							MutableHashMap.get(clientId),
-							Option.match({
-								onNone: () => Effect.void,
-								// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
-								onSome: receive => receive({_tag: 'ClientProtocolError', error, requestIds: [requestId]})
-							})
-						)
-						if (!request.sent) return fail
-						return Effect.andThen(
-							fail,
-							Effect.ignore(
+							yield* Deferred.fail(request.timedOut, error)
+							yield* pipe(
+								receivers,
+								MutableHashMap.get(clientId),
+								Option.match({
+									onNone: () => Effect.void,
+									onSome: receive =>
+										// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
+										receive({_tag: 'ClientProtocolError', error, requestIds: [requestId]})
+								})
+							)
+							yield* Effect.ignore(
 								// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
 								protocol.send(clientId, {_tag: 'Interrupt', requestId}),
 								{log: 'Warn', message: 'The server was not told to stop an unanswered request'}
 							)
-						)
-					}
+						})
 				})
 			)
 		}
@@ -135,11 +138,14 @@ const layerAnswerDeadline = Layer.effect(
 							const tracked: Waiting = {
 								clientId,
 								deadline: yield* pipe(expire(clientId, request.id), Effect.delay(ANSWER_WITHIN), Effect.forkIn(scope)),
-								sent: false
+								timedOut: yield* Deferred.make<never, RpcClientError.RpcClientError>()
 							}
 							MutableHashMap.set(waiting, request.id, tracked)
-							yield* Effect.onError(protocol.send(clientId, request, transferables), () => settle([request.id]))
-							tracked.sent = true
+							yield* pipe(
+								protocol.send(clientId, request, transferables),
+								Effect.raceFirst(Deferred.await(tracked.timedOut)),
+								Effect.onError(() => settle([request.id]))
+							)
 						})
 				})
 		})

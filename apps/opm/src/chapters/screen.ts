@@ -19,7 +19,7 @@ import {
 	byChapterNumber,
 	keyOf
 } from './contract.ts'
-import {progressOf, savedPage, stripOf, turnsOf, withUnsaved} from './shared.ts'
+import {extendStrip, progressOf, savedPage, stripOf, turnsOf, withUnsaved} from './shared.ts'
 
 const CatalogueRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Array(ReadingChapter)})
 const Press = {pointerId: Schema.Int, x: Schema.Finite, y: Schema.Finite}
@@ -85,13 +85,17 @@ export function chapterOf(model: ChaptersModel, id: string) {
 	return Array.findFirst(chaptersOf(model), chapter => keyOf(chapter) === id)
 }
 
-export function chapterView(model: ChaptersModel, target: ChapterIdentity) {
-	if (model.reader === undefined) return undefined
-	const following = pipe(
+function followingOf(model: ChaptersModel, target: ChapterIdentity) {
+	return pipe(
 		chaptersOf(model),
 		Array.filter(chapter => chapter.series === target.series && chapter.number >= target.number),
 		Array.sort(byChapterNumber)
 	)
+}
+
+export function chapterView(model: ChaptersModel, target: ChapterIdentity) {
+	if (model.reader === undefined) return undefined
+	const following = followingOf(model, target)
 	if (Array.isReadonlyArrayEmpty(model.reader.strip) && following[0]?.number !== target.number) return undefined
 	const shown = stripOf(model.reader, following)
 	const pages = Array.flatMap(shown, chapter => chapter.pages)
@@ -106,7 +110,7 @@ export function chapterView(model: ChaptersModel, target: ChapterIdentity) {
 		Array.findFirstIndex(pair => Array.contains(pair, page)),
 		Option.getOrElse(Function.constant(-1))
 	)
-	return {following, pages, shown, turn, turns}
+	return {following, pages, turn, turns}
 }
 
 export function openedReader() {
@@ -121,13 +125,23 @@ export function openedReader() {
 	}
 }
 
-// Freeze the chapter and its exact page before a fold changes the turn around it.
+// Freeze the exact page when the reader opens. Catalogue refreshes can add chapters only after the stable strip.
 export function opened<Model extends ChaptersModel>(model: Model) {
 	const target = targetOf(model.route)
-	if (target === undefined || model.reader === undefined || model.reader.page !== undefined) return model
-	const reading = chapterView(model, target)
-	if (reading === undefined) return model
-	return {...model, reader: {...model.reader, page: savedPage(reading.shown[0]), strip: reading.shown}}
+	if (target === undefined || model.reader === undefined) return model
+	const following = followingOf(model, target)
+	if (model.reader.page !== undefined) {
+		const strip = extendStrip(
+			model.reader.strip,
+			following,
+			Option.getOrElse(model.reader.inView, () => target.number)
+		)
+		if (strip === model.reader.strip) return model
+		return {...model, reader: {...model.reader, strip}}
+	}
+	if (following[0]?.number !== target.number) return model
+	const strip = stripOf(model.reader, following)
+	return {...model, reader: {...model.reader, page: savedPage(strip[0]), strip}}
 }
 
 function dateOf(postedAt: ReadingChapter['postedAt'], now: DateTime.Utc) {

@@ -26,6 +26,7 @@ import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 import {Activity, ActivityPropsJson, ChannelId, Retirement, ShowAction} from './contract.ts'
 import type {ActivityProps, Leg} from './contract.ts'
 import {activityProps, islandOf} from './shared.ts'
+import {startAnswers} from './start.ts'
 
 import type {Flight, FlightId, TravelTime} from '#flights/contract.ts'
 import {isStale, line, stepOf} from '#flights/shared.ts'
@@ -63,6 +64,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const sql = yield* SqlClient.SqlClient
 		const push = yield* Push
 		const apns = yield* Apns
+		const starts = yield* startAnswers
 
 		const activities = yield* SqlModel.makeRepository(Activity, {
 			idColumn: 'channel',
@@ -131,29 +133,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		// Channels Apple answered it no longer has, until the activity of each is forgotten; known in memory only, so a restart asks Apple once more.
 		const lost = yield* Ref.make(HashSet.empty<ChannelId>())
 
-		// A start that Apple did not accept leaves its channel owed to the worker; a rejected or refused token also leaves the device.
-		function settle(answer: ApnsAnswer, target: Device) {
-			return ApnsAnswer.match(answer, {
-				Accepted: () => Effect.void,
-				ChannelGone: gone =>
-					PushError.make({cause: gone, message: 'Apple does not know the channel of the Live Activity start.'}),
-				DeadToken: dead =>
-					Effect.andThen(
-						push.forget(target),
-						PushError.make({cause: dead, message: 'Apple rejected the Live Activity token.'})
-					),
-				Refused: refused =>
-					Effect.andThen(
-						push.forget(target),
-						PushError.make({cause: refused, message: 'Apple refused the Live Activity start.'})
-					),
-				Retry: retry => PushError.make({cause: retry, message: 'Apple did not accept the Live Activity start.'}),
-				// The flight's words are too long, which no token can fix, so the iPhone stays registered.
-				TooLarge: tooLarge =>
-					PushError.make({cause: tooLarge, message: 'The Live Activity has too much text to start.'})
-			})
-		}
-
 		// Apple has no such channel, so nothing is owed for it: the activity is forgotten and the next round starts its leg afresh, one start per round at most, as after a start that failed. The channel stays known as gone until the write succeeds, so a failed one is tried again without asking Apple.
 		const forget = Effect.fnUntraced(function* (activity: Activity) {
 			yield* Ref.update(lost, HashSet.add(activity.channel))
@@ -193,7 +172,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					yield* asPushSaveError(
 						recordRetirement({bundle: target.bundle, channel, props: Option.none(), retiredAt: UNSTARTED})
 					)
-					yield* settle(yield* apns.startActivity(target, showing.leg, channel, body), target)
+					yield* starts.settle(yield* apns.startActivity(target, showing.leg, channel, body), target)
 					const row = {
 						bundle: target.bundle,
 						channel,
@@ -230,6 +209,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 
 		// A start waits while Apple has not confirmed deleting an earlier channel of its app that never started, so an outage makes no more channels; an ended activity's channel awaiting its delete does not hold one.
 		const launch = Effect.fnUntraced(function* (target: Device, showing: Showing) {
+			if (yield* starts.isHeld(target)) return
 			if (Option.isSome(yield* asPushReadError(findUnstarted(target.bundle)))) {
 				return yield* PushError.make({message: 'Apple has not confirmed deleting the channel of an earlier start.'})
 			}
@@ -247,7 +227,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			}
 			yield* Option.match(yield* apns.startHeld(target, showing.leg, body), {
 				onNone: () => startOn(target, showing, body),
-				onSome: answer => settle(answer, target)
+				onSome: answer => starts.settle(answer, target)
 			})
 		})
 
@@ -405,6 +385,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		})
 
 		return {
+			// A fresh registration can try a start again without waiting for a past refusal to expire.
+			clearStartHold: starts.clearStartHold,
 			// Ends an activity, which the worker then retires.
 			finish,
 			// Nothing reads an activity two days after it ended.
