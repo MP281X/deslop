@@ -1,7 +1,7 @@
-import {Component, UiSchema} from '@effect/ui'
+import {Component, Subscription, UiSchema} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
-import {Boolean, Function, Predicate, Schema} from 'effect'
+import {Boolean, Effect, Function, Predicate, Schema, Stream} from 'effect'
 
 import type {ExpoUi} from './expo-ui.ts'
 
@@ -22,13 +22,14 @@ const RegionEvent = Schema.Struct({onGeometryChange: Region})
 const DisplayMessage = UiSchema.TaggedEnum({
 	Changed: {display: Display, halfOpen: Schema.Boolean},
 	Chooser: {display: Display, open: Schema.Boolean},
-	Measured: {region: Region}
+	Measured: {region: Region},
+	PresentTransferredChooser: {}
 })
 
 export const DuoDisplay = Component.define({
 	message: DisplayMessage,
 	model: Schema.Struct({
-		chooserOpen: Schema.Boolean,
+		chooser: Schema.Literals(['closed', 'open', 'transferring']),
 		display: Display,
 		halfOpen: Schema.Boolean,
 		region: Schema.optionalKey(Region)
@@ -36,9 +37,10 @@ export const DuoDisplay = Component.define({
 	name: 'DesignDuoDisplay',
 	restore: false
 }).make({
-	init: () => ({chooserOpen: false, display: 'ordinary' as const, halfOpen: false}),
+	init: () => ({chooser: 'closed' as const, display: 'ordinary' as const, halfOpen: false}),
 	parts: (p, state) => ({
 		...state,
+		chooserOpen: state.chooser === 'open',
 		dismiss: p.part((el, event: string) =>
 			el.on(event, value => {
 				if (!Predicate.hasProperty(value, 'isPresented') || value.isPresented !== false) return undefined
@@ -67,22 +69,45 @@ export const DuoDisplay = Component.define({
 			})
 		)
 	}),
+	// UIKit can still be presenting the cover's popover when the inner pane mounts.
+	subscriptions: $ => [
+		$.model.chooser === 'transferring' &&
+			Subscription.make(
+				`chooser:${$.model.halfOpen}`,
+				Stream.fromEffect(Effect.as(Effect.sleep('600 millis'), DisplayMessage.PresentTransferredChooser()))
+			)
+	],
 	update: {
 		Changed: ($, event) => {
 			if ($.model.display === event.display && $.model.halfOpen === event.halfOpen) return $.model
 			return $.evolve({
-				chooserOpen: event.display === 'inner' && $.model.chooserOpen,
+				chooser: Boolean.match(event.display === 'inner', {
+					onFalse: Function.constant('closed' as const),
+					onTrue: () => {
+						if ($.model.display === 'cover' && $.model.chooser === 'open') return 'transferring' as const
+						return $.model.chooser
+					}
+				}),
 				display: event.display,
 				halfOpen: event.halfOpen
 			})
 		},
 		Chooser: ($, event) => {
-			if ($.model.display !== event.display || $.model.chooserOpen === event.open) return $.model
-			return $.evolve({chooserOpen: event.open})
+			if ($.model.display !== event.display || (event.open && $.model.chooser === 'transferring')) return $.model
+			const chooser = Boolean.match(event.open, {
+				onFalse: Function.constant('closed' as const),
+				onTrue: Function.constant('open' as const)
+			})
+			if ($.model.chooser === chooser) return $.model
+			return $.evolve({chooser})
 		},
 		Measured: ($, event) => {
 			if (event.region.height <= 0 || event.region.width <= 0) return $.model
 			return $.evolve({region: event.region})
+		},
+		PresentTransferredChooser: $ => {
+			if ($.model.chooser !== 'transferring') return $.model
+			return $.evolve({chooser: 'open'})
 		}
 	}
 })
