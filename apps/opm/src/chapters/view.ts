@@ -1,7 +1,7 @@
 import {Array, Boolean, Function, Number} from 'effect'
 
 import type {ToolbarAction} from '@deslop/components/model'
-import {hues} from '@deslop/components/styles'
+import {colors} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
 import type {ChapterDrawing} from '#view'
@@ -29,11 +29,12 @@ export function toolbarOf(screen: OpmScreen): readonly ToolbarAction[] {
 				},
 			screen.next && {id: 'next-page', label: 'Next page', symbol: 'chevron.left'},
 			screen.previous && {id: 'previous-page', label: 'Previous page', symbol: 'chevron.right'},
-			{id: 'series', label: 'Series', menu, symbol: 'books.vertical'},
+			{id: 'series', label: 'Series', menu, repeatsList: true, symbol: 'books.vertical'},
 			screen.signOut && {
 				disabled: screen.busy,
 				id: 'sign-out',
 				label: 'Sign out',
+				repeatsList: true,
 				symbol: 'rectangle.portrait.and.arrow.right'
 			}
 		] satisfies readonly (ToolbarAction | boolean)[],
@@ -49,7 +50,7 @@ export function gridOf(width: number) {
 
 function trailingOf<H, C, S>(host: H, ui: ChapterDrawing<H, C, S>, progress: ChapterRow['progress']) {
 	if (progress === undefined) return undefined
-	return ui.text(host, {color: hues.opm, fontSize: 15, lineHeight: 20}, progress.text)
+	return ui.text(host, {color: colors.accent.opm, fontSize: 15, lineHeight: 20}, progress.text)
 }
 
 // The chapters as the rows of one section; the progress of a chapter in hand reads in the hue.

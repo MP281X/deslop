@@ -1,7 +1,3 @@
-:root {
-	background: #000;
-}
-
 #root:not(:empty) + .stash-startup {
 	display: none;
 }
@@ -21,17 +17,25 @@
 }
 
 .stash-startup-queue {
-	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 54' preserveAspectRatio='none' fill='%23202020'%3E%3Crect width='48' y='11' height='12' rx='2'/%3E%3Crect width='70' y='29' height='10' rx='2'/%3E%3C/svg%3E")
+	position: relative;
+}
+
+.stash-startup-queue::before {
+	background: var(--design-control);
+	content: '';
+	inset: 0;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 54' preserveAspectRatio='none'%3E%3Crect width='48' y='11' height='12' rx='2'/%3E%3Crect width='70' y='29' height='10' rx='2'/%3E%3C/svg%3E")
 		20px 8px / calc(100% - 40px) 54px repeat-y;
+	position: absolute;
 }
 
 .stash-startup-note::before {
-	background: #202020;
+	background: var(--design-control);
 	border-radius: 4px;
 	box-shadow:
-		0 31px #202020,
-		0 55px #202020,
-		0 79px #202020;
+		0 31px var(--design-control),
+		0 55px var(--design-control),
+		0 79px var(--design-control);
 	content: '';
 	display: block;
 	height: 14px;

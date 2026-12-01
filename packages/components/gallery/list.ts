@@ -5,7 +5,7 @@ import {closeReader, dismissSheet, serviceItems, togglePending} from '#gallery/s
 import type {GalleryView} from '#gallery/selection.ts'
 import {ruler} from '#src/shared/chart.ts'
 import type {Components} from '#src/shared/components.ts'
-import type {PaneLeaf, RowActions, RowData, Selection} from '#src/shared/model.ts'
+import type {ListOptions, PaneLeaf, RowActions, RowData, Selection} from '#src/shared/model.ts'
 
 export type GalleryDraw<Content> = {
 	action: (label: string, message: typeof closeReader | typeof dismissSheet | typeof togglePending) => PaneLeaf<Content>
@@ -28,7 +28,7 @@ function galleryCover<H, C, S>(h: H, item: RowData, ui: Components<H, C, S>) {
 function galleryTrailing<H, C, S>(h: H, item: RowData, ui: Components<H, C, S>, wide: boolean) {
 	if (item.overline !== undefined) return ui.chip(h, {image: {pixel: true, source: mark}, size: 56})
 	if (wide && item.id === 'duo-preview') {
-		return ui.metric(h, {leading: ui.sparkline(h, readings, now), value: item.trailing ?? '', wide: true})
+		return ui.metric(h, {trend: {now, readings}, value: item.trailing ?? '', wide: true})
 	}
 	return undefined
 }
@@ -61,18 +61,8 @@ function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S
 	)
 
 	function detail() {
-		if (options.loading || options.listOnly) return undefined
 		const row = Option.fromUndefinedOr(options.selected)
 		return [
-			ui.headline(h, {
-				dot: Option.getOrUndefined(Option.map(row, item => item.problem?.status)),
-				lead: ui.chip(h, {image: {pixel: true, source: mark}, size: 56}),
-				line: Option.match(row, {
-					onNone: Function.constant('Machine overview stays beside the list.'),
-					onSome: detailBody
-				}),
-				title: Option.match(row, {onNone: Function.constant('Worker'), onSome: item => item.title})
-			}),
 			ui.history(h, {
 				empty: 'No CPU readings in the last hour',
 				now,
@@ -89,18 +79,45 @@ function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S
 
 	return {
 		defaultId: options.defaultId,
-		detail: detail(),
-		detailToolbar: options.detailToolbar,
-		empty: ui.empty(h, {line: 'No matching services', mark, press: options.clear}),
-		header: ui.caption(h, 'On this worker'),
-		list: Boolean.match(Array.isReadonlyArrayEmpty(options.rows), {
-			onFalse: () => (activeId: Selection['id'], wide: boolean) =>
-				ui.section(h, 'Today', ui.view(h, {}, galleryRows(h, options, ui, activeId, wide))),
+		detail: Boolean.match(options.listOnly, {
+			onFalse: () => ({
+				content: detail(),
+				heading: {
+					leading: ui.chip(h, {image: {pixel: true, source: mark}, size: 56}),
+					subtitle: Option.match(Option.fromUndefinedOr(options.selected), {
+						onNone: Function.constant('Machine overview stays beside the list.'),
+						onSome: detailBody
+					}),
+					title: options.selected?.title ?? 'Worker'
+				},
+				state: {
+					state: Boolean.match(options.loading, {
+						onFalse: Function.constant('ready'),
+						onTrue: Function.constant('loading')
+					})
+				},
+				toolbar: {actions: options.detailToolbar, choose: options.toolbar.choose}
+			}),
 			onTrue: Function.constUndefined
 		}),
-		loading: options.loading,
-		mark,
-		name: 'Deploy',
+		list: {
+			empty: ui.empty(h, {line: 'No matching services', mark, press: options.clear}),
+			leading: ui.image(h, {pixel: true, size: 28, source: mark}),
+			rows: Boolean.match(Array.isReadonlyArrayEmpty(options.rows), {
+				onFalse: () => (activeId: Selection['id'], wide: boolean) =>
+					ui.section(h, 'Today', ui.view(h, {}, galleryRows(h, options, ui, activeId, wide))),
+				onTrue: Function.constUndefined
+			}),
+			state: {
+				state: Boolean.match(options.loading, {
+					onFalse: Function.constant('ready'),
+					onTrue: Function.constant('loading')
+				})
+			},
+			title: 'Deploy',
+			toolbar: options.toolbar,
+			top: ui.caption(h, 'On this worker')
+		},
 		selection: options.selection,
 		sheet: {
 			actions: Boolean.match(options.pending, {
@@ -114,9 +131,8 @@ function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S
 			open: options.sheetOpen,
 			pending: options.pending,
 			toolbar: Option.match(logged, {onNone: () => options.sheetToolbar, onSome: Function.constUndefined})
-		},
-		toolbar: options.toolbar
-	}
+		}
+	} satisfies ListOptions<C>
 }
 
 export function renderGallery<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S>, render: GalleryDraw<C>) {

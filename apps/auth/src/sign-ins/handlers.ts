@@ -2,7 +2,7 @@ import {Array, Boolean, Config, Effect, Function, Option, pipe} from 'effect'
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {black, styles} from '@deslop/components/styles'
+import {palettes, styles} from '@deslop/components/styles'
 import {localAuth} from '@deslop/runtime/server/auth'
 import {SESSION_COOKIE} from '@deslop/runtime/shared/auth'
 
@@ -21,8 +21,12 @@ function waitingPage(unavailable: boolean) {
 	})
 	return HttpServerResponse.html(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark"><meta http-equiv="refresh" content="5"><title>Auth</title></head>
-<body style="display:grid;place-items:center;min-height:100dvh;margin:0;background:${black};color:${styles.line.color};
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="${palettes.light.canvas}">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="${palettes.dark.canvas}">
+<meta http-equiv="refresh" content="5"><title>Auth</title></head>
+<body style="display:grid;place-items:center;min-height:100dvh;margin:0;
+background:light-dark(${palettes.light.canvas},${palettes.dark.canvas});color:light-dark(${palettes.light.secondary},${palettes.dark.secondary});
 font:${styles.line.fontSize}px/${styles.line.lineHeight}px system-ui"><p role="status">${text}</p></body></html>`)
 }
 

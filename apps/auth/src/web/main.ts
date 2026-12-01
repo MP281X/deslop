@@ -4,6 +4,8 @@ import {BrowserHost, Html} from '@effect/ui/html'
 
 import {Effect, Function, Layer, Number, Option, Stream, pipe} from 'effect'
 
+import {chipImageSize} from '@deslop/components/components'
+import type {ChipOptions} from '@deslop/components/components'
 import type {PaneLeaf, Press} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
 import {styles, webStyle} from '@deslop/components/web'
@@ -25,7 +27,34 @@ import {avatarStyle} from '#people/view.ts'
 import {returnTarget} from '#sign-ins/shared.ts'
 import icon from '#web/icon.svg'
 
-const MARK_STYLE = {flexShrink: '0', height: '20px', objectFit: 'contain', width: '20px'}
+function markStyle(source: string, size: number) {
+	return {
+		backgroundColor: 'currentColor',
+		flexShrink: '0',
+		height: `${size}px`,
+		mask: `url("${source}") center / contain no-repeat`,
+		width: `${size}px`
+	}
+}
+
+const components = webComponents<never>({hue: hues.auth})
+
+function Chip(h: Html.H<never>, options: ChipOptions) {
+	if (options.image === undefined) return components.chip(h, options)
+	const size = options.size ?? 36
+	return h.span
+		.attr('aria-hidden', 'true')
+		.style(
+			webStyle({
+				...styles.chip,
+				borderRadius: Number.round(size / 4, 0),
+				color: styles.title.color,
+				height: size,
+				width: size
+			})
+		)
+		.children(h.span.style(markStyle(options.image.source, chipImageSize(size, options.image.pixel))))
+}
 
 function Picture<M>(h: Html.H<M>, avatar: Avatar, size: number) {
 	return h.span
@@ -56,12 +85,13 @@ function SignIn<M>(h: Html.H<M>, options: {label: string; press: Press}) {
 	return options
 		.press(h.button.class('design-control design-button').attr('type', 'button'), 'click')
 		.style({...webStyle(styles.control), color: styles.title.color, gap: '8px'})
-		.children(h.img.style(MARK_STYLE).attrs({alt: '', src: marks.github}), options.label)
+		.children(h.span.style(markStyle(marks.github, 20)).attr('aria-hidden', 'true'), options.label)
 }
 
 const drawing: AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
-	...webComponents<never>({hue: hues.auth}),
+	...components,
 	avatar: Picture,
+	chip: Chip,
 	line: Line,
 	mark: icon,
 	signIn: SignIn

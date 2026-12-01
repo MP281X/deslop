@@ -2,20 +2,20 @@ import {Component, Mount} from '@effect/ui'
 import type {Native, NativeHost} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Effect, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Number, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
-import {NativeImage} from './design.ts'
+import {NativeImage} from './host.ts'
 import {symbols} from './symbols.gen.ts'
+import {nativeStyles} from './theme.ts'
+import {ActionMenu} from './toolbar.ts'
 
 import {overlineLogoSize} from '#src/shared/components.ts'
 import {RowModel} from '#src/shared/model.ts'
 import type {RowOptions, ToolbarMenuItem} from '#src/shared/model.ts'
-import {black, hairline, ink, status, styles} from '#src/shared/styles.ts'
+import {palettes} from '#src/shared/styles.ts'
+import type {Scheme} from '#src/shared/styles.ts'
 
 const FIGURES = ['tabular-nums'] as const
-const ROW_PRESSED_STYLE = {backgroundColor: 'rgba(255,255,255,.1)'}
-// A selected row is the highlight laid on the card, opaque and lifted half a point over the next row, whose hairline it hides; its own hairline is transparent.
-const SELECTED_STYLE = {backgroundColor: '#3c3c3e', marginBottom: -0.5, paddingBottom: 0.5, zIndex: 1}
 // The width of a swipe's revealed button.
 const SWIPE_WIDTH = 80
 
@@ -62,7 +62,8 @@ function SwipeButton<M>(
 	hue: string,
 	width: number,
 	press: Native.ViewElement<M, never, Native.ViewEvents, 'view'>,
-	swipe: {label: string; symbol: string}
+	swipe: {label: string; symbol: string},
+	foreground: string
 ) {
 	return h.view.style({backgroundColor: hue, flexDirection: 'row', width}).children(
 		Pressable(h, {element: press, props: {}})
@@ -74,12 +75,50 @@ function SwipeButton<M>(
 					.style({height: 22, width: 22})
 					.prop('resizeMode', 'contain')
 					.prop('source', [{height: 22, scale: 1, uri: swipe.symbol, width: 22}])
-					.prop('tintColor', black)
+					.prop('tintColor', foreground)
 			)
 	)
 }
 
-export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput<M, R>>, hue: string = ink) {
+// The selected fill is opaque so the row can cover the hairline of the one below it.
+function rowFill(hue: string, surface: string, part: number) {
+	const channels = Array.map([1, 3, 5], offset => {
+		function channel(hex: string) {
+			return pipe(
+				hex,
+				String.slice(offset, offset + 2),
+				text => Number.parse(`0x${text}`),
+				Option.getOrElse(Function.constant(0))
+			)
+		}
+		return `${Number.round(channel(hue) * part + channel(surface) * (1 - part), 0)}`
+	})
+	return `rgb(${Array.join(channels, ',')})`
+}
+
+export type RowHost = typeof RowHost.Type
+const RowHost = Schema.Literals(['list', 'menu'])
+
+export function Row<M, R>(
+	h: Native.H<M>,
+	options: RowOptions<Native.NoTextInput<M, R>>,
+	hue: string,
+	scheme: Scheme,
+	system?: RowHost
+) {
+	const styles = nativeStyles(scheme)
+	const palette = palettes[scheme]
+	const lines = Boolean.match(options.select === undefined, {
+		onFalse: Function.constant(1),
+		onTrue: Function.constUndefined
+	})
+	const pressedStyle = {backgroundColor: rowFill(hue, palette.surface, 0.18)}
+	const selectedStyle = {
+		backgroundColor: rowFill(hue, palette.surface, 0.15),
+		marginBottom: -0.5,
+		paddingBottom: 0.5,
+		zIndex: 1
+	}
 	const title = {
 		...styles.title,
 		color: Boolean.match(options.muted === true, {
@@ -109,12 +148,17 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 				Array.join(', ')
 			)
 			// Only the menu's enabled items are the row's VoiceOver custom actions.
-			const base = Option.match(Option.fromUndefinedOr(options.actions), {
+			const actions = options.actions
+			const base = Option.match(Option.fromUndefinedOr(actions), {
 				onNone: () => h.view,
 				onSome: found => {
 					const enabled = Array.filter(found.items, item => item.disabled !== true)
+					const trigger = Boolean.match(system === undefined, {
+						onFalse: () => h.view,
+						onTrue: () => row.openMenu(h.view, 'longPress')
+					})
 					return found.choose(
-						h.view.prop(
+						trigger.prop(
 							'accessibilityActions',
 							Array.map(enabled, item => ({label: item.label, name: item.id}))
 						),
@@ -124,20 +168,24 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 				}
 			})
 			const element = Option.match(Option.fromUndefinedOr(options.select), {
-				onNone: () => base,
-				onSome: pick =>
-					Pressable(h, {
-						element: pick(pick(base, 'accessibilityTap', options.item.id), 'press', options.item.id),
-						props: {pressedStyle: ROW_PRESSED_STYLE}
-					})
+				onNone: () => {
+					if (actions === undefined || system !== undefined) return base
+					return Pressable(h, {element: base, props: {pressedStyle}})
+				},
+				onSome: pick => {
+					const accessible = pick(base, 'accessibilityTap', options.item.id)
 						.prop('accessible', true)
 						.prop('accessibilityRole', 'button')
 						.prop('accessibilityState', {selected: options.active})
 						.prop('accessibilityLabel', `${label}${trailing}`)
+					if (system !== undefined) return accessible
+					return Pressable(h, {element: pick(accessible, 'press', options.item.id), props: {pressedStyle}})
+				}
 			})
 			const swipeable = pipe(
 				options.actions,
 				Option.fromUndefinedOr,
+				Option.filter(() => system === undefined),
 				Option.flatMap(found =>
 					Array.findFirst(found.items, item => {
 						if (item.id !== found.swipe || item.disabled === true || item.symbol === undefined) return Option.none()
@@ -148,7 +196,7 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 			// With a swipe, the scroll view's row carries the highlight.
 			const highlight = Boolean.match(options.active && Option.isNone(swipeable), {
 				onFalse: Function.constant({backgroundColor: 'transparent'}),
-				onTrue: Function.constant(SELECTED_STYLE)
+				onTrue: Function.constant(selectedStyle)
 			})
 			const drawn = element
 				.style({
@@ -162,10 +210,13 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 						.style({
 							...styles.rowBody,
 							borderTopColor: Boolean.match(options.active, {
-								onFalse: Function.constant(hairline),
+								onFalse: Function.constant(palette.rule),
 								onTrue: Function.constant('transparent')
 							}),
-							borderTopWidth: 0.5
+							borderTopWidth: Boolean.match(system === 'list', {
+								onFalse: Function.constant(0.5),
+								onTrue: Function.constant(0)
+							})
 						})
 						.children(
 							h.view.style(styles.lead).children(
@@ -179,7 +230,7 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 													.prop('source', [
 														{height: overlineLogoSize, scale: 1, uri: options.logo, width: overlineLogoSize}
 													]),
-											h.text.style(styles.overline).prop('numberOfLines', 1).children(row.overline.text)
+											h.text.style(styles.overline).prop('numberOfLines', lines).children(row.overline.text)
 										),
 										row.overline.time !== undefined &&
 											h.text.style({...styles.summary, fontVariant: FIGURES}).children(row.overline.time)
@@ -187,8 +238,8 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 								h.view
 									.style(styles.titleLine)
 									.children(
-										row.status !== undefined && h.view.style({...styles.dot, backgroundColor: status[row.status]}),
-										h.text.style(title).prop('numberOfLines', 1).children(row.title)
+										row.status !== undefined && h.view.style({...styles.dot, backgroundColor: palette[row.status]}),
+										h.text.style(title).prop('numberOfLines', lines).children(row.title)
 									),
 								row.line !== '' &&
 									h.text
@@ -196,20 +247,24 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 											...line,
 											color: Boolean.match(row.status === 'error', {
 												onFalse: Function.constant(line.color),
-												onTrue: Function.constant(status.error)
+												onTrue: Function.constant(palette.error)
 											})
 										})
-										.prop('numberOfLines', 1)
+										.prop('numberOfLines', lines)
 										.children(row.line),
 								row.summary !== undefined && h.text.style(styles.summary).prop('numberOfLines', 2).children(row.summary)
 							),
 							options.trailing ??
 								(row.trailing !== undefined &&
-									// A long value wraps past 60% of the row, so the title beside it keeps its words.
+									// A long value wraps past 60% of the row, leaving room for the title beside it.
 									h.text
 										.style({...styles.figure, flexShrink: 1, fontVariant: FIGURES, maxWidth: '60%', textAlign: 'right'})
 										.children(row.trailing))
-						)
+						),
+					system === undefined &&
+						row.menuOpen &&
+						actions !== undefined &&
+						ActionMenu(h, actions.items, actions.choose, row.toggleMenu, scheme)
 				)
 			// The row is measured once, then laid in a scroll view of its own width: a drag left reveals the button, a full drag commits.
 			return Option.match(swipeable, {
@@ -218,7 +273,7 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 					row
 						.measure(h.view, 'layout')
 						.style(
-							Boolean.match(options.active, {onFalse: Function.constant({}), onTrue: Function.constant(SELECTED_STYLE)})
+							Boolean.match(options.active, {onFalse: Function.constant({}), onTrue: Function.constant(selectedStyle)})
 						)
 						.children(
 							Boolean.match(row.width === 0, {
@@ -248,7 +303,11 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 																	swipe.actions.choose(h.view, 'press', () => swipe.id),
 																	'pressOut'
 																),
-																{label: swipe.label, symbol: symbols[swipe.symbol]}
+																{label: swipe.label, symbol: symbols[swipe.symbol]},
+																Boolean.match(scheme === 'dark', {
+																	onFalse: () => palettes.dark.ink,
+																	onTrue: () => palettes.light.ink
+																})
 															)
 														),
 													'scrollEndDrag',

@@ -1,17 +1,19 @@
 import type {Native} from '@effect/ui-native'
 import {Css} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Function, Number, String, pipe} from 'effect'
+import {Array, Boolean, Function, Number, Option, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
-import {Measured, status} from './design.ts'
+import {Measured} from './design.ts'
+import {nativeStyles} from './theme.ts'
 
 import {PERCENT, gapSpans, historyChart, traceSegments} from '#src/shared/chart.ts'
 import type {Reading} from '#src/shared/chart.ts'
 import type {HistoryOptions} from '#src/shared/components.ts'
-import {card, muted, styles} from '#src/shared/styles.ts'
+import {palettes} from '#src/shared/styles.ts'
+import type {Hue, Scheme} from '#src/shared/styles.ts'
 
 const POSITION = 'absolute'
 
@@ -64,14 +66,32 @@ function Trace<M>(
 	})
 }
 
-export function Sparkline<M>(h: Native.H<M>, readings: readonly Reading[], now: DateTime.Utc) {
+export function Sparkline<M>(
+	h: Native.H<M>,
+	readings: readonly Reading[],
+	now: DateTime.Utc,
+	scheme: Scheme,
+	hue?: Hue
+) {
+	const segments = traceSegments(readings, now, PERCENT)
+	if (Array.isArrayEmpty(segments)) return h.view
 	return h.view
 		.style({flexShrink: 1000, height: 18, overflow: 'hidden', width: 36})
-		.children(Trace(h, traceSegments(readings, now, PERCENT), muted, 1))
+		.children(
+			Trace(
+				h,
+				segments,
+				Option.match(Option.fromUndefinedOr(hue), {
+					onNone: () => palettes[scheme].secondary,
+					onSome: name => palettes[scheme].accent[name]
+				}),
+				1
+			)
+		)
 }
 
 // The area under the trace: one gradient over the plot, with the card's colour laid over what lies above the line.
-function Fill<M>(h: Native.H<M>, hue: string, chart: ReturnType<typeof historyChart>) {
+function Fill<M>(h: Native.H<M>, hue: string, chart: ReturnType<typeof historyChart>, surface: string) {
 	return [
 		h.view
 			.key('fill')
@@ -87,7 +107,7 @@ function Fill<M>(h: Native.H<M>, hue: string, chart: ReturnType<typeof historyCh
 			h.view
 				.key(`above-${index}`)
 				.style({
-					backgroundColor: card,
+					backgroundColor: surface,
 					height: `${point.y}%`,
 					left: `${point.left}%`,
 					position: POSITION,
@@ -99,7 +119,7 @@ function Fill<M>(h: Native.H<M>, hue: string, chart: ReturnType<typeof historyCh
 			h.view
 				.key(`gap-${index}`)
 				.style({
-					backgroundColor: card,
+					backgroundColor: surface,
 					bottom: 0,
 					left: `${span.left}%`,
 					position: POSITION,
@@ -110,7 +130,9 @@ function Fill<M>(h: Native.H<M>, hue: string, chart: ReturnType<typeof historyCh
 	]
 }
 
-export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions) {
+export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions, scheme: Scheme) {
+	const styles = nativeStyles(scheme)
+	const palette = palettes[scheme]
 	return Measured(h, {
 		view: chart => {
 			const plot = plotHeight(chart.width)
@@ -130,7 +152,7 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions)
 					Boolean.match(empty, {onFalse: Function.constUndefined, onTrue: () => options.empty})
 				)
 				.style({
-					backgroundColor: card,
+					backgroundColor: palette.surface,
 					borderRadius: 24,
 					marginVertical: 4,
 					paddingBottom: 10,
@@ -154,12 +176,12 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions)
 						onFalse: () =>
 							h.view.style({marginTop: 10, paddingRight: 52}).children(
 								h.view.style({height: plot}).children(
-									Fill(h, hue, plotted),
+									Fill(h, hue, plotted, palette.surface),
 									Array.map(plotted.levels, level =>
 										h.view
 											.key(`line-${level.top}`)
 											.style({
-												backgroundColor: 'rgba(255,255,255,.07)',
+												backgroundColor: palette.rule,
 												height: 1,
 												left: 0,
 												position: POSITION,
@@ -172,7 +194,7 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions)
 										h.view
 											.key(`restart-${index}`)
 											.style({
-												backgroundColor: status.error,
+												backgroundColor: palette.error,
 												bottom: 0,
 												left: `${at}%`,
 												position: POSITION,
@@ -182,7 +204,7 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions)
 									),
 									plotted.peak !== undefined &&
 										h.view.style({
-											backgroundColor: '#fff',
+											backgroundColor: palette.ink,
 											borderRadius: 3.5,
 											height: 7,
 											left: `${plotted.peak.left}%`,
@@ -195,7 +217,7 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions)
 									plotted.end !== undefined &&
 										h.view.style({
 											backgroundColor: hue,
-											borderColor: card,
+											borderColor: palette.surface,
 											borderRadius: 5,
 											borderWidth: 2,
 											height: 10,

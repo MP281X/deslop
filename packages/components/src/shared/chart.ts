@@ -150,10 +150,7 @@ export function historyChart(options: HistoryChartOptions) {
 		levels: Array.makeBy(3, index => {
 			const top = 25 * (index + 1)
 			return {
-				hidden: Option.match(end, {
-					onNone: Function.constFalse,
-					onSome: point => (Math.abs(point.top - top) * options.plot) / 100 < 12
-				}),
+				hidden: options.plot <= 0 || Option.exists(end, point => (Math.abs(point.top - top) * options.plot) / 100 < 12),
 				label: labelled(step * (3 - index), options.unit),
 				top
 			}

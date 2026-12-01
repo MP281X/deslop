@@ -7,7 +7,7 @@ import {destructiveActions} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
-import {hairline, ink, status, styles} from '@deslop/components/styles'
+import {colors, styles} from '@deslop/components/styles'
 
 import {Dialog} from '#app'
 import type {TripsScreen} from '#app'
@@ -24,6 +24,7 @@ const COLUMN = {display: 'flex', flexDirection: 'column'} as const
 const START = {alignItems: 'flex-start', justifyContent: 'flex-start'} as const
 const END = {alignItems: 'flex-end', justifyContent: 'flex-end'} as const
 const ACROSS = {alignItems: 'center', display: 'flex', flexDirection: 'row'} as const
+const CLIP = {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'} as const
 
 // The pieces the hosts draw differently: the sheet that takes a booking and, on the web, how the detail makes room for the next step on a half-folded screen.
 export type TripsUi<H, C, S> = Components<H, C, S> & {
@@ -123,20 +124,20 @@ function clippedRoute<H, C, S>(host: H, ui: TripsUi<H, C, S>, row: FlightRow, ti
 	const clockSuffix = / · (\d{2}:\d{2})$/u
 	const time = Option.getOrUndefined(Option.map(String.match(clockSuffix)(subtitle), found => found[1]))
 	const titleColor = Boolean.match(row.muted, {
-		onFalse: Function.constant(ink),
+		onFalse: Function.constant(colors.ink),
 		onTrue: Function.constant(styles.line.color)
 	})
 	const captionColor = Boolean.match(row.item.problem?.status === 'error', {
 		onFalse: Function.constant(styles.line.color),
-		onTrue: Function.constant(status.error)
+		onTrue: Function.constant(colors.error)
 	})
 	return {
 		item: {id: row.item.id, line: '', title: ''},
 		// The custom content replaces the row's empty lead, including its gap.
 		trailing: ui.view(host, {style: {...COLUMN, flexBasis: '100%', marginLeft: -styles.rowBody.gap, minWidth: 0}}, [
 			ui.view(host, {style: styles.titleLine}, [
-				...present(row.item.problem, found => dot(host, ui, status[found.status])),
-				ui.text(host, {...styles.title, color: titleColor}, title)
+				...present(row.item.problem, found => dot(host, ui, colors[found.status])),
+				ui.text(host, {...styles.title, ...CLIP, color: titleColor, textAlign: 'left'}, title)
 			]),
 			ui.view(host, {style: {...ACROSS, alignSelf: 'flex-end', gap: 6}}, [
 				...when(row.moved !== undefined || time !== undefined, () => clock(host, ui, time ?? '', row.moved)),
@@ -144,7 +145,11 @@ function clippedRoute<H, C, S>(host: H, ui: TripsUi<H, C, S>, row: FlightRow, ti
 					ui.text(host, styles.figure, row.item.trailing ?? '')
 				)
 			]),
-			ui.text(host, {...styles.line, color: captionColor}, String.replace(clockSuffix, '')(subtitle))
+			ui.text(
+				host,
+				{...styles.line, ...CLIP, color: captionColor, textAlign: 'left'},
+				String.replace(clockSuffix, '')(subtitle)
+			)
 		])
 	}
 }
@@ -244,14 +249,14 @@ function figure<H, C, S>(
 ) {
 	return ui.view(host, {style: {...COLUMN, gap: 4, paddingBlock: padding.block, paddingInline: padding.inline}}, [
 		ui.view(host, {style: styles.titleLine}, [
-			...present(heroStatus(hero), found => dot(host, ui, status[found])),
+			...present(heroStatus(hero), found => dot(host, ui, colors[found])),
 			ui.text(host, styles.line, hero.label)
 		]),
 		ui.view(host, {style: {...ACROSS, alignItems: 'baseline', flexWrap: 'wrap', gap: 8}}, [
 			ui.text(
 				host,
 				{
-					color: ink,
+					color: colors.ink,
 					fontSize: 34,
 					fontWeight: '700',
 					lineHeight: 40,
@@ -310,8 +315,8 @@ function itineraryRows<H extends View.HelperBase<never, unknown>, C extends View
 function place<H, C, S>(host: H, ui: TripsUi<H, C, S>, at: BoardingPass['from'], side: typeof END | typeof START) {
 	const [time, day] = String.split(at.time, ' ')
 	return ui.view(host, {style: {...COLUMN, flex: 1, minWidth: 0, ...side}}, [
-		ui.text(host, {color: ink, fontSize: 40, fontWeight: '700', lineHeight: 46}, at.code),
-		ui.text(host, styles.line, at.city),
+		ui.text(host, {color: colors.ink, fontSize: 40, fontWeight: '700', lineHeight: 46}, at.code),
+		...when(at.city !== at.code, () => ui.text(host, styles.line, at.city)),
 		ui.view(host, {style: {...ACROSS, alignItems: 'baseline', gap: 4}}, [
 			ui.text(host, styles.headline, time),
 			...present(day, mark => ui.text(host, styles.title, mark))
@@ -330,7 +335,7 @@ function tear<H, C, S>(host: H, ui: TripsUi<H, C, S>, facts: BoardingPass['facts
 				decorative: true,
 				style: {
 					borderBottomWidth: 0,
-					borderColor: hairline,
+					borderColor: colors.rule,
 					borderLeftWidth: 0,
 					borderRightWidth: 0,
 					borderStyle: 'dashed',
@@ -363,7 +368,7 @@ function passCard<H, C, S>(host: H, ui: TripsUi<H, C, S>, pass: BoardingPass) {
 			]),
 			...present(pass.status, state =>
 				ui.view(host, {style: {...ACROSS, gap: 6}}, [
-					...present(state.problem, found => dot(host, ui, status[found])),
+					...present(state.problem, found => dot(host, ui, colors[found])),
 					ui.text(host, styles.line, state.text)
 				])
 			)
@@ -377,7 +382,7 @@ function passCard<H, C, S>(host: H, ui: TripsUi<H, C, S>, pass: BoardingPass) {
 	])
 }
 
-// The flight's route over its pass, the steps of its day, the connection and the travellers.
+// The flight's pass, the steps of its day, the connection and the travellers.
 function board<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen, pass: BoardingPass) {
 	function rows(items: readonly FlightRow[]) {
 		return Array.map(items, item => flightRow(host, ui, screen, item, {wide: false}))
@@ -385,33 +390,30 @@ function board<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen, pass
 	function notice() {
 		return Boolean.match(pass.toAirport, {onFalse: Array.empty, onTrue: () => travelNotice(host, ui, screen)})
 	}
-	return [
-		ui.headline(host, {line: pass.line, title: pass.title}),
-		...ui.posture(
-			host,
-			[
-				passCard(host, ui, pass),
-				ui.section(
-					host,
-					'Steps',
-					ui.view(host, {}, [
-						figure(host, ui, pass.hero, {block: 14, inline: 16}, pass.note),
-						...notice(),
-						...rows(pass.steps)
-					])
-				),
-				...present(pass.connection, found => section(host, ui, 'Then', rows([found]))),
-				...when(Array.isReadonlyArrayNonEmpty(pass.travellers), () =>
-					section(host, ui, 'Travellers', rows(pass.travellers))
-				)
-			],
-			Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(screen.halfStep), step =>
-					figure(host, ui, step.hero, {block: 12, inline: 0}, Option.getOrUndefined(step.line), notice())
-				)
+	return ui.posture(
+		host,
+		[
+			passCard(host, ui, pass),
+			ui.section(
+				host,
+				'Steps',
+				ui.view(host, {}, [
+					figure(host, ui, pass.hero, {block: 14, inline: 16}, pass.note),
+					...notice(),
+					...rows(pass.steps)
+				])
+			),
+			...present(pass.connection, found => section(host, ui, 'Then', rows([found]))),
+			...when(Array.isReadonlyArrayNonEmpty(pass.travellers), () =>
+				section(host, ui, 'Travellers', rows(pass.travellers))
+			)
+		],
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(screen.halfStep), step =>
+				figure(host, ui, step.hero, {block: 12, inline: 0}, Option.getOrUndefined(step.line), notice())
 			)
 		)
-	]
+	)
 }
 
 export function bookingSheet<C>(
@@ -448,23 +450,18 @@ function sheet<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen) {
 					pending: dialog.pending,
 					pendingLabel: 'Deleting…'
 				}),
-				body: ui.text(host, styles.heading, label),
+				body: [],
 				label,
 				pending: dialog.pending
 			} satisfies SheetOptions<C>
 		},
-		Failure: dialog => {
-			const label = 'Couldn’t complete the action'
-			return {
+		Failure: dialog =>
+			({
 				...common,
-				body: ui.view(host, {style: {...COLUMN, gap: 8}}, [
-					ui.text(host, styles.heading, label),
-					ui.paragraph(host, dialog.text, true)
-				]),
-				label,
+				body: ui.view(host, {style: {...COLUMN, gap: 8}}, [ui.paragraph(host, dialog.text, true)]),
+				label: 'Couldn’t complete the action',
 				toolbar: {actions: [{id: 'close', label: 'Close', symbol: 'xmark'}], choose: screen.toolbar.choose}
-			} satisfies SheetOptions<C>
-		}
+			}) satisfies SheetOptions<C>
 	})
 }
 
@@ -476,10 +473,24 @@ export function Workspace<H extends View.HelperBase<never, unknown>, C extends V
 	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
 	if (screen.failure !== undefined) return problemScreen(host, ui, {retry: screen.reload, text: screen.failure})
+	type Detail = ListOptions<C | View.Child<never>>['detail']
 	function detail() {
-		if (screen.loading) return undefined
-		if (screen.board !== undefined) return board(host, ui, screen, screen.board)
-		if (screen.missing) return ui.message(host, 'Flight not loaded', [])
+		if (screen.board !== undefined) {
+			return {
+				content: board(host, ui, screen, screen.board),
+				heading: {subtitle: screen.board.line, title: screen.board.title},
+				state: {state: 'ready'},
+				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
+			} satisfies Detail
+		}
+		if (screen.missing) {
+			const text = Boolean.match(
+				screen.stale || screen.dialog !== undefined || screen.pasteOpen || screen.importNotice !== undefined,
+				{onFalse: Function.constant('Page not found'), onTrue: Function.constant('Flight not loaded')}
+			)
+			return {content: ui.message(host, text, []), state: {state: 'ready'}} satisfies Detail
+		}
+		if (screen.loading && screen.selection.id !== undefined) return {state: {state: 'loading'}} satisfies Detail
 		return undefined
 	}
 	// With nothing saved the whole screen is one tap to paste a booking.
@@ -488,34 +499,37 @@ export function Workspace<H extends View.HelperBase<never, unknown>, C extends V
 		if (Array.isReadonlyArrayNonEmpty(screen.itinerary.past)) return undefined
 		return ui.empty(host, {line: 'Tap to paste a booking', mark: MARK, press: screen.paste})
 	}
-	const opened = detail()
 	const quiet = nothing()
 	return ui.stage(
 		host,
 		{
 			defaultId: screen.defaultId,
-			...(opened !== undefined && {detail: opened}),
-			detailToolbar: screen.detailToolbar,
-			...(quiet !== undefined && {empty: quiet}),
-			list: Option.getOrUndefined(
-				pipe(
-					Option.fromUndefinedOr(screen.itinerary),
-					Option.filter(() => quiet === undefined),
-					Option.map(
-						itinerary => (id: Selection['id'], wide: boolean) => itineraryRows(host, ui, screen, itinerary, wide, id)
+			detail: detail(),
+			list: {
+				...(quiet !== undefined && {empty: quiet}),
+				leading: ui.image(host, {pixel: true, size: 22, source: MARK}),
+				rows: Option.getOrUndefined(
+					pipe(
+						Option.fromUndefinedOr(screen.itinerary),
+						Option.filter(() => quiet === undefined),
+						Option.map(
+							itinerary => (id: Selection['id'], wide: boolean) => itineraryRows(host, ui, screen, itinerary, wide, id)
+						)
 					)
-				)
-			),
-			loading: screen.loading,
-			mark: MARK,
-			name: 'Trips',
+				),
+				state: Boolean.match(screen.loading, {
+					onFalse: () =>
+						Boolean.match(screen.stale, {
+							onFalse: () => ({state: 'ready'}),
+							onTrue: () => ({retry: screen.reload, state: 'stale', text: 'Couldn’t refresh flights'})
+						}),
+					onTrue: () => ({state: 'loading'})
+				}),
+				title: 'Trips',
+				toolbar: screen.toolbar
+			},
 			selection: screen.selection,
-			sheet: sheet(host, ui, screen),
-			stale: Boolean.match(screen.stale, {
-				onFalse: Function.constUndefined,
-				onTrue: () => ({retry: screen.reload, text: 'Couldn’t refresh flights'})
-			}),
-			toolbar: screen.toolbar
+			sheet: sheet(host, ui, screen)
 		} satisfies ListOptions<C | View.Child<never>>,
 		Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined})
 	)

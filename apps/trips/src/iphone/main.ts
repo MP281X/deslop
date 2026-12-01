@@ -22,6 +22,7 @@ import {
 	pipe
 } from 'effect'
 
+import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {Atom} from 'effect/reactivity'
 import {requireNativeModule} from 'expo'
 import {File, Paths} from 'expo-file-system'
@@ -42,9 +43,12 @@ import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {ListDetail, black, ink, nativeControls, styles} from '@deslop/components/native'
+import {ListDetail, nativeControls} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {expoUi} from '@deslop/components/native/expo-ui'
+import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
 import {hues} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/styles'
 import {secureSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
@@ -70,9 +74,6 @@ const origins = iphoneOrigins('trips')
 if (new URL(origins.appOrigin).hostname === 'trips.mp281x.xyz') {
 	Atom.runtime.addGlobalLayer(layerOtlp('@deslop/trips-ios', 'https://scope.mp281x.xyz', 'mobile', '0.1.0'))
 }
-
-const components = nativeComponents<never>({hue: hues.trips})
-const control = nativeControls({disabledOpacity: 0.55}).Button
 
 // What the iPhone keeps on disk for a start without a network.
 function disk(name: string) {
@@ -304,7 +305,12 @@ const chooseTicket = Effect.gen(function* () {
 	)
 })
 
-function drawing(notice?: string) {
+const system = expoUi(expoUiPackage.version)
+
+function drawing(appearance: Scheme, notice?: string) {
+	const styles = nativeStyles(appearance)
+	const components = nativeComponents<never>({hue: hues.trips, scheme: appearance})
+	const control = nativeControls({disabledOpacity: 0.55, scheme: appearance}).Button
 	return {
 		...components,
 		booking: (h, screen) => {
@@ -314,11 +320,16 @@ function drawing(notice?: string) {
 			const sheet = bookingSheet<Content>(
 				screen,
 				h.view.style({alignItems: 'stretch', gap: 12}).children(
-					h.text.style(styles.heading).children('Paste booking'),
 					h.text.style(styles.body).children(bookingInstructions),
 					screen
 						.text(h.input, 'input')
-						.style({...styles.body, backgroundColor: black, borderRadius: 8, minHeight: 96, padding: 10})
+						.style({
+							...styles.body,
+							backgroundColor: styles.frame.backgroundColor,
+							borderRadius: 8,
+							minHeight: 96,
+							padding: 10
+						})
 						.prop('value', screen.pastedText)
 						.prop('editable', !screen.pending)
 						.prop('multiline', true)
@@ -339,14 +350,13 @@ function drawing(notice?: string) {
 		posture: (_h, pass) => pass,
 		stage: (h, options, report) =>
 			h.view.style({flex: 1}).children(
-				ListDetail<never, never>(h, options),
+				ListDetail<never, never>(h, options, appearance, system, {scrollRows: true}),
 				(report ?? notice) !== undefined &&
 					h.text
 						.style({
 							...styles.body,
 							backgroundColor: styles.control.backgroundColor,
 							bottom: 16,
-							color: ink,
 							left: 16,
 							padding: 10,
 							position: 'absolute'
@@ -363,7 +373,9 @@ function drawing(notice?: string) {
 	} satisfies TripsUi<H, Content, View.Content<never>>
 }
 
-const App = TripsApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing(screen.importNotice)))
+const App = TripsApp(Native.vocabulary, (h, screen) =>
+	NativeTheme(h, appearance => Workspace(h, screen, drawing(appearance, screen.importNotice)))
+)
 
 // The Trips link an iPhone follows besides its web address, which names the page right after the scheme.
 function tripsLink(url: string) {

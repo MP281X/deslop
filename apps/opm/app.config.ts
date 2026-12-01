@@ -37,6 +37,6 @@ export default {
 	],
 	scheme: variant.scheme,
 	slug: 'opm',
-	userInterfaceStyle: 'dark',
+	userInterfaceStyle: 'automatic',
 	...iphoneUpdates(origins.appOrigin)
 } satisfies ExpoConfig

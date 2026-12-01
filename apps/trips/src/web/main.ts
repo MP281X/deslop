@@ -30,8 +30,8 @@ const components = webComponents<never>({hue: hues.trips})
 
 const present = Boolean.match({onFalse: Function.constUndefined, onTrue: Function.constant('')})
 
-function control(h: H) {
-	return Button(h).class('design-control trips-control').style(webStyle(styles.control))
+function control(h: H, disabled: boolean) {
+	return Button(h, {props: {disabled}}).class('design-control trips-control').style(webStyle(styles.control))
 }
 
 function imageReadError(cause?: unknown) {
@@ -132,7 +132,6 @@ function drawing(notice?: string) {
 			return bookingSheet<Content>(
 				screen,
 				[
-					h.p.style(webStyle(styles.heading)).children('Paste booking'),
 					h.p.style(webStyle(styles.body)).children(bookingInstructions),
 					screen
 						.text(h.textarea, 'input')
@@ -163,13 +162,10 @@ function drawing(notice?: string) {
 						)
 				],
 				[
+					screen.cancel(control(h, screen.pending), 'click').attr('type', 'button').children('Cancel'),
 					screen
-						.cancel(control(h), 'click')
-						.attrs({disabled: present(screen.pending), type: 'button'})
-						.children('Cancel'),
-					screen
-						.submit(control(h), 'click')
-						.attrs({disabled: present(screen.submitDisabled), type: 'button'})
+						.submit(control(h, screen.submitDisabled), 'click')
+						.attr('type', 'button')
 						.children(importButton(screen.retryImport, bookingAction(screen.pending)))
 				]
 			)
@@ -182,16 +178,25 @@ function drawing(notice?: string) {
 				.attr('data-half-step', present(half !== undefined))
 				.children(pass)
 		],
-		stage: (h, options, report) =>
-			h.div
-				.style({height: '100%'})
-				.children(
-					ListDetail<never, never>(h, options),
-					report !== undefined && h.p.class('trips-report').attr('role', 'alert').children(report),
-					report === undefined &&
-						notice !== undefined &&
-						h.p.class('trips-report').attr('role', 'status').children(notice)
-				)
+		stage: (h, options, report) => {
+			const message = report ?? notice
+			return h.div.style({height: '100%', overflowWrap: 'anywhere'}).children(
+				ListDetail<never, never>(h, options),
+				message !== undefined &&
+					h.p
+						.class('trips-report')
+						.attr(
+							'role',
+							Boolean.match(report === undefined, {
+								onFalse: Function.constant('alert'),
+								onTrue: Function.constant('status')
+							})
+						)
+						// Import receipts clear the 66 px dock and never take its pointer events.
+						.style({bottom: 'calc(66px + env(safe-area-inset-bottom))', pointerEvents: 'none'})
+						.children(message)
+			)
+		}
 	} satisfies TripsUi<H, Content, View.Content<never>>
 }
 

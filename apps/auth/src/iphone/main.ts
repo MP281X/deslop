@@ -7,10 +7,15 @@ import {Pressable} from '@effect/ui-native/kit'
 
 import {Boolean, Effect, Function, Layer, Number, Option} from 'effect'
 
+import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
+
 import type {Press} from '@deslop/components/model'
-import {styles} from '@deslop/components/native'
+import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {hues} from '@deslop/components/styles'
+import {expoUi} from '@deslop/components/native/expo-ui'
+import {NativeTheme, nativeStyle, nativeStyles} from '@deslop/components/native/theme'
+import {hues, palettes} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/styles'
 import {Authenticate} from '@deslop/runtime/client/shell'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -39,9 +44,10 @@ function MarkImage<M>(uri: string, size: number, avatar = false) {
 		.prop('source', [{height: size, scale: 1, uri, width: size}])
 }
 
-function Picture<M>(h: Native.H<M>, avatar: Avatar, size: number) {
+function Picture<M>(h: Native.H<M>, avatar: Avatar, size: number, scheme: Scheme) {
+	const styles = nativeStyles(scheme)
 	return h.view
-		.style(avatarStyle(size))
+		.style(nativeStyle(scheme, avatarStyle(size)))
 		.children(
 			Option.match(Option.fromUndefinedOr(avatar.url), {
 				onNone: () =>
@@ -53,33 +59,43 @@ function Picture<M>(h: Native.H<M>, avatar: Avatar, size: number) {
 		)
 }
 
-function Line<M>(h: Native.H<M>, text: string) {
-	return h.text.style(styles.line).children(text)
+function Line<M>(h: Native.H<M>, text: string, scheme: Scheme) {
+	return h.text.style(nativeStyles(scheme).line).children(text)
 }
 
 // The GitHub sign-in is a button that carries the GitHub mark.
-function SignIn<M>(h: Native.H<M>, options: {label: string; press: Press}) {
+function SignIn<M>(h: Native.H<M>, options: {label: string; press: Press}, scheme: Scheme) {
+	const styles = nativeStyles(scheme)
+	const palette = palettes[scheme]
 	return Pressable(h, {
 		element: options.press(options.press(h.view, 'press'), 'accessibilityTap'),
-		props: {pressedStyle: {backgroundColor: '#2b2b2b'}}
+		props: {pressedStyle: {backgroundColor: palette.control}}
 	})
 		.style({...styles.control, flexDirection: 'row', gap: 8})
 		.prop('accessible', true)
 		.prop('accessibilityRole', 'button')
-		.children(MarkImage<M>(marks.github, 20), h.text.style(styles.body).children(options.label))
+		.children(
+			MarkImage<M>(marks.github, 20).prop('tintColor', palette.ink),
+			h.text.style(styles.body).children(options.label)
+		)
 }
 
-const components = nativeComponents<never>({hue: hues.auth})
+const system = expoUi(expoUiPackage.version)
 
-const drawing: AuthUi<Native.H<never>, ReturnType<typeof components.view>, View.Content<never>> = {
-	...components,
-	avatar: Picture,
-	line: Line,
-	mark: undefined,
-	signIn: SignIn
-}
-
-const App = AuthApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))
+const App = AuthApp(Native.vocabulary, (h, screen) =>
+	NativeTheme(h, scheme => {
+		const components = nativeComponents<never>({hue: hues.auth, scheme, system})
+		const drawing: AuthUi<Native.H<never>, ReturnType<typeof components.view>, View.Content<never>> = {
+			...components,
+			avatar: (host, avatar, size) => Picture(host, avatar, size, scheme),
+			line: (host, text) => Line(host, text, scheme),
+			listDetail: (host, options) => ListDetail(host, options, scheme, system, {scrollRows: true}),
+			mark: undefined,
+			signIn: (host, options) => SignIn(host, options, scheme)
+		}
+		return Workspace(h, screen, drawing)
+	})
+)
 
 // Auth keeps its own sign-in button; the shell owns the iPhone session.
 const layerActions = Layer.provideMerge(

@@ -6,13 +6,19 @@ import {Native, NativeApp} from '@effect/ui-native'
 
 import {Effect, Layer, Option, pipe} from 'effect'
 
+import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {WebBrowserResultType, openAuthSessionAsync} from 'expo-web-browser'
 import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
 
-import {NativeImage, styles} from '@deslop/components/native'
+import type {PaneLeaf} from '@deslop/components/model'
+import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {expoUi} from '@deslop/components/native/expo-ui'
+import {NativeImage} from '@deslop/components/native/host'
 import {symbols} from '@deslop/components/native/symbols.gen'
-import {card, hues, muted} from '@deslop/components/styles'
+import {NativeTheme, nativeColor, nativeStyles} from '@deslop/components/native/theme'
+import {colors, hues} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/styles'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
@@ -27,22 +33,15 @@ import {KEY_LABEL, marks} from '#ai-proxy/view.ts'
 import {readNativeConnectReturn} from '#grants/contract.ts'
 
 const origins = iphoneOrigins('gateway')
-const FIELD = {
-	...styles.body,
-	backgroundColor: styles.control.backgroundColor,
-	borderRadius: 8,
-	minHeight: 44,
-	paddingHorizontal: 12
-}
 
-const components = nativeComponents<never>({hue: hues.gateway})
-
-function PasteField<M>(h: Native.H<M>, screen: GatewayScreen) {
+function PasteField<M>(h: Native.H<M>, screen: GatewayScreen, scheme: Scheme) {
+	const styles = nativeStyles(scheme)
+	const secondary = nativeColor(scheme, colors.secondary)
 	return h.view.children(
 		h.view
 			.style({
 				alignItems: 'center',
-				backgroundColor: card,
+				backgroundColor: nativeColor(scheme, colors.surface),
 				borderRadius: 14,
 				flexDirection: 'row',
 				gap: 10,
@@ -54,7 +53,7 @@ function PasteField<M>(h: Native.H<M>, screen: GatewayScreen) {
 					.style({height: 17, width: 17})
 					.prop('resizeMode', 'contain')
 					.prop('source', [{height: 17, scale: 1, uri: symbols['document.on.clipboard'], width: 17}])
-					.prop('tintColor', muted),
+					.prop('tintColor', secondary),
 				screen
 					.submit(screen.clear(h.input, 'input'), 'submit', inputValue)
 					.key(screen.fieldVersion)
@@ -63,7 +62,7 @@ function PasteField<M>(h: Native.H<M>, screen: GatewayScreen) {
 					.prop('autoCapitalize', 'none')
 					.prop('autoCorrect', false)
 					.prop('editable', !screen.busy)
-					.prop('placeholderTextColor', muted)
+					.prop('placeholderTextColor', secondary)
 					.prop('returnKeyType', 'go')
 					.placeholder(ADD_PLACEHOLDER)
 			),
@@ -78,15 +77,23 @@ function PasteField<M>(h: Native.H<M>, screen: GatewayScreen) {
 function KeySheet<M>(
 	h: Native.H<M>,
 	screen: GatewayScreen,
-	actions: {cancel: ReturnType<typeof components.view>; save: ReturnType<typeof components.view>}
+	actions: {cancel: PaneLeaf<Native.NoTextInput<M>>; save: PaneLeaf<Native.NoTextInput<M>>},
+	scheme: Scheme
 ) {
 	if (screen.dialog === undefined) return undefined
+	const styles = nativeStyles(scheme)
 	return {
 		body: h.view.style({gap: 8}).children(
 			h.text.style(styles.body).children(KEY_LABEL),
 			screen
 				.save(screen.edit(h.input, 'input', inputValue), 'submit')
-				.style(FIELD)
+				.style({
+					...styles.body,
+					backgroundColor: styles.control.backgroundColor,
+					borderRadius: 8,
+					minHeight: 44,
+					paddingHorizontal: 12
+				})
 				.prop('accessibilityLabel', KEY_LABEL)
 				.prop('autoCapitalize', 'none')
 				.prop('autoCorrect', false)
@@ -107,15 +114,22 @@ function KeySheet<M>(
 	}
 }
 
-const drawing: GatewayUi<Native.H<never>, ReturnType<typeof components.view>, View.Content<never>> = {
-	...components,
-	keySheet: KeySheet,
-	logos: marks,
-	mark: undefined,
-	pasteField: PasteField
-}
+const system = expoUi(expoUiPackage.version)
 
-const App = GatewayApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))
+const App = GatewayApp(Native.vocabulary, (h, screen) =>
+	NativeTheme(h, scheme => {
+		const drawing: GatewayUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
+			...nativeComponents<never>({hue: hues.gateway, scheme}),
+			keySheet: (host, current, actions) => KeySheet(host, current, actions, scheme),
+			listDetail: (host, options) =>
+				ListDetail(host, options, scheme, system, {scrollRows: true, sheetKeyboardInsets: false}),
+			logos: marks(scheme),
+			mark: undefined,
+			pasteField: (host, current) => PasteField(host, current, scheme)
+		}
+		return Workspace(h, screen, drawing)
+	})
+)
 
 // Use Gateway’s existing callback to finish the browser session on this row and range.
 const layerActions = Layer.mergeAll(

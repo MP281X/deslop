@@ -4,47 +4,36 @@
 }
 
 /* The text keeps its room: a trend leaves a row too narrow for it. */
-@container design-row (width < 300px) {
-	.design-row .design-spark {
+@container design-row (width < 360px) {
+	.design-metric > .design-spark {
 		display: none;
-	}
-	.design-row .design-metric > span:last-child {
-		min-width: 0;
 	}
 }
 
 .design-row[aria-current='true'] {
-	--design-row-background: rgba(255, 255, 255, 0.14);
-}
-
-.design-row[aria-current='true'] span[style^='color:#a1a1a1;'] {
-	color: #aaa !important;
-}
-
-.design-row[aria-current='true'] span[style^='color:#ff453a;'] {
-	color: #ff837b !important;
+	--design-row-background: color-mix(in srgb, var(--design-row-hue) 15%, var(--design-surface));
 }
 
 /* Hairlines beside a selected row are clear: its own, and the next row's, which a menu or an action may wrap. */
 .design-row[aria-current='true'],
 .design-row[aria-current='true'] + .design-row,
-div:has(> .design-row[aria-current='true']) + div > .design-row,
+.design-action-row:has(> .design-row[aria-current='true']),
+.design-action-row:has(> .design-row[aria-current='true']) + .design-action-row,
 .design-row-action:has(.design-row[aria-current='true']) + .design-row-action .design-row {
 	--design-row-rule: transparent;
 }
 
 @media (hover: hover) {
-	.design-row[data-interactive]:hover,
 	.design-control:hover {
 		filter: brightness(1.15);
 	}
 	.design-row[data-interactive]:hover:not([aria-current]) {
-		--design-row-background: rgba(255, 255, 255, 0.06);
+		--design-row-background: color-mix(in srgb, var(--design-row-hue) 8%, var(--design-surface));
 	}
 }
 
 .design-row[data-interactive]:active {
-	--design-row-background: rgba(255, 255, 255, 0.1);
+	--design-row-background: color-mix(in srgb, var(--design-row-hue) 18%, var(--design-surface));
 }
 
 .design-control:active {
@@ -56,7 +45,7 @@ div:has(> .design-row[aria-current='true']) + div > .design-row,
 }
 
 .design-sheet::backdrop {
-	background: #0009;
+	background: rgb(0 0 0 / 40%);
 }
 
 @keyframes design-rise {
@@ -123,21 +112,9 @@ div:has(> .design-row[aria-current='true']) + div > .design-row,
 	}
 }
 
-.design-menu {
-	inset: auto;
-	margin: 6px 0 0;
-	max-block-size: calc(100% - 6px);
-	overflow-y: auto;
-	overscroll-behavior-y: contain;
-	position-area: block-end span-inline-start;
-	position-try-fallbacks: flip-inline, flip-block;
-}
-
 /* A row's menu opens at the pointer, or under the row when a key opened it; either way it flips inside the viewport. */
 .design-menu.design-context-menu {
 	margin: 0;
-	max-block-size: none;
-	overflow-y: visible;
 	position-anchor: --design-row-menu;
 	position-area: block-end span-inline-end;
 	position-try-fallbacks:
@@ -154,20 +131,20 @@ div:has(> .design-row[aria-current='true']) + div > .design-row,
 }
 
 .design-row[data-menu-open] {
-	box-shadow: inset 0 0 0 2px rgba(235, 235, 245, 0.4);
+	box-shadow: inset 0 0 0 2px var(--design-outline);
 }
 
-.design-row[data-menu-keyed] {
+.design-action-row:has(> .design-row[data-menu-keyed]) > .design-row-menu-trigger {
 	anchor-name: --design-row-menu;
 }
 
 .design-menu-item:hover,
 .design-menu-item:focus-visible {
-	background-color: #292929 !important;
+	background-color: var(--design-control) !important;
 }
 
 .design-caption {
-	color: #a1a1a1;
+	color: var(--design-secondary);
 	font-size: 13px;
 	margin: 0;
 }
@@ -226,11 +203,6 @@ div:has(> .design-row[aria-current='true']) + div > .design-row,
 	gap: 8px;
 	flex: none;
 }
-.design-metric > span:last-child {
-	min-width: 92px;
-	text-align: end;
-	white-space: pre;
-}
 .design-spark {
 	display: inline-block;
 	width: 44px;
@@ -238,11 +210,11 @@ div:has(> .design-row[aria-current='true']) + div > .design-row,
 	overflow: hidden;
 }
 .design-spark .design-line {
-	stroke: #a1a1a1;
+	stroke: var(--hue);
 	stroke-width: 1.25px;
 }
 .design-history {
-	background: #1c1c1e;
+	background: var(--design-surface);
 	border-radius: 24px;
 	box-sizing: border-box;
 	margin: 0;
@@ -256,16 +228,13 @@ div:has(> .design-row[aria-current='true']) + div > .design-row,
 	justify-content: space-between;
 }
 .design-history-title {
-	flex: none;
 	font-size: 15px;
 	font-weight: 600;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
 }
 .design-history-head > .design-caption {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	text-align: end;
+	overflow-wrap: anywhere;
 }
 .design-axis {
 	margin-top: 10px;
@@ -311,12 +280,12 @@ div:has(> .design-row[aria-current='true']) + div > .design-row,
 	position: absolute;
 }
 .design-gridline {
-	background: rgba(255, 255, 255, 0.07);
+	background: var(--design-rule);
 	height: 1px;
 	inset-inline: 0;
 }
 .design-restart {
-	background: #ff453a;
+	background: var(--design-error);
 	inset-block: 0;
 	width: 1px;
 }
@@ -326,13 +295,13 @@ div:has(> .design-row[aria-current='true']) + div > .design-row,
 	transform: translate(-50%, -50%);
 }
 .design-peak {
-	background: #fff;
+	background: var(--design-ink);
 	height: 7px;
 	width: 7px;
 }
 .design-end {
 	background: var(--hue);
-	border: 2px solid #1c1c1e;
+	border: 2px solid var(--design-surface);
 	box-sizing: border-box;
 	height: 10px;
 	width: 10px;
@@ -348,7 +317,7 @@ div:has(> .design-row[aria-current='true']) + div > .design-row,
 .design-level,
 .design-ruler,
 .design-logs {
-	color: rgba(235, 235, 245, 0.6);
+	color: var(--design-quiet);
 	font:
 		11px / 1.4 'SF Mono',
 		'Geist Mono Variable',
@@ -369,13 +338,13 @@ div:has(> .design-row[aria-current='true']) + div > .design-row,
 	flex-shrink: 0;
 	width: 70px;
 	height: 4px;
-	background: #292929;
+	background: var(--design-control);
 	border-radius: 2px;
 }
 .design-bar > span {
 	display: block;
 	height: 100%;
-	background: #a1a1a1;
+	background: var(--design-secondary);
 	border-radius: inherit;
 }
 .design-logs {
@@ -388,12 +357,345 @@ div:has(> .design-row[aria-current='true']) + div > .design-row,
 	display: block;
 	box-sizing: border-box;
 	width: 100%;
-	min-height: 40px;
 	margin-top: 4px;
-	padding: 8px;
-	border: 1px solid #292929;
-	border-radius: 8px;
-	background: #000;
+	border-style: solid;
+	background: var(--design-raised);
 	color: inherit;
 	font: inherit;
+}
+
+/* Each pane owns its scroll and controls. The dock has its own track, so the last
+   row and the currently focused item can never disappear beneath it. */
+.design-dock-pane {
+	display: flex;
+	flex-direction: column;
+	position: relative;
+}
+.design-dock-pane[hidden] {
+	display: none;
+}
+.design-pane-scroll {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-block-size: 0;
+	min-inline-size: 0;
+	overflow-y: auto;
+	width: 100%;
+}
+.design-pane-title {
+	align-items: center;
+	display: flex;
+	gap: 12px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.design-pane-scroll > .design-pane-title {
+	padding: 18px var(--design-pane-inset) 8px;
+}
+.design-dock-pane {
+	--design-pane-inset: 16px;
+}
+.design-list-body,
+.design-detail-body {
+	padding: 8px var(--design-pane-inset) 16px;
+}
+.design-detail-body {
+	align-self: center;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	max-width: 1000px;
+	width: 100%;
+}
+.design-workspace-title,
+.design-detail-title,
+.design-sheet-heading h2 {
+	margin: 0;
+}
+.design-workspace-title {
+	font-size: 34px;
+	line-height: 39px;
+}
+.design-detail-title {
+	font-size: 28px;
+	line-height: 32px;
+}
+@media (width >= 1024px) {
+	.design-dock-pane {
+		--design-pane-inset: 24px;
+	}
+	.design-workspace-title {
+		font-size: 38px;
+		line-height: 43px;
+	}
+}
+.design-back-bar {
+	padding: 4px var(--design-pane-inset) 0;
+}
+.design-back,
+.design-icon-control {
+	background: transparent;
+	border: 0;
+	border-radius: 22px;
+	color: inherit;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font: inherit;
+	min-width: 44px;
+	min-height: 44px;
+	padding: 0;
+}
+.design-back {
+	color: var(--design-ink);
+	font-weight: 600;
+	gap: 6px;
+	padding-inline: 8px;
+}
+.design-icon-control:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.design-dock {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: center;
+	padding: 10px 12px 12px;
+}
+.design-list-dock {
+	order: 1;
+}
+.design-list-toggle {
+	order: -1;
+}
+.design-toolbar {
+	align-items: center;
+	backdrop-filter: blur(20px) saturate(135%);
+	background: var(--design-glass);
+	border: 1px solid var(--design-glassEdge);
+	border-radius: 26px;
+	box-shadow:
+		inset 0 1px var(--design-glassHighlight),
+		0 6px 22px #20203224,
+		0 1px 3px #20203218;
+	box-sizing: border-box;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	max-width: 100%;
+	padding: 0 4px;
+}
+@media (prefers-color-scheme: dark) {
+	.design-toolbar {
+		box-shadow:
+			inset 0 1px var(--design-glassHighlight),
+			0 6px 22px #0009,
+			0 1px 3px #0006;
+	}
+}
+@media (prefers-reduced-transparency: reduce) {
+	.design-toolbar {
+		backdrop-filter: none;
+		background: var(--design-raised);
+		box-shadow: none;
+	}
+}
+@media (orientation: landscape) and (height < 560px) {
+	.design-dock-pane:has(> .design-dock) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-rows: auto minmax(0, 1fr);
+	}
+	.design-dock-pane[hidden] {
+		display: none;
+	}
+	.design-dock-pane:has(> .design-dock) > .design-pane-scroll {
+		grid-row: 2;
+	}
+	.design-dock {
+		flex-direction: column;
+		grid-column: 2;
+		grid-row: 1 / -1;
+		overflow-y: auto;
+		padding: 8px;
+	}
+	.design-dock > .design-toolbar {
+		flex-direction: column;
+		padding: 4px 0;
+	}
+}
+
+.design-sheet-heading {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: space-between;
+}
+.design-sheet-heading h2 {
+	font-size: 20px;
+	overflow-wrap: anywhere;
+}
+.design-sheet :is(input, button):focus-visible,
+.design-menu-item:focus-visible,
+.design-row:focus-visible,
+.design-control:focus-visible {
+	outline: 2px solid var(--design-ink);
+	outline-offset: -2px;
+}
+
+.design-menu {
+	background: var(--design-surface);
+	border: 1px solid var(--design-rule);
+	border-radius: 14px;
+	box-shadow: 0 6px 22px #0003;
+	inset: auto;
+	margin: 6px 0;
+	overscroll-behavior-y: contain;
+	box-sizing: border-box;
+	color: var(--design-ink);
+	font: inherit;
+	max-inline-size: calc(100dvw - 24px);
+	max-block-size: calc(100dvh - 24px);
+	min-inline-size: min(160px, 100dvw - 24px);
+	overflow-y: auto;
+	padding: 4px;
+	position-area: block-start span-inline-start;
+	position-try-fallbacks:
+		flip-inline,
+		flip-block,
+		flip-block flip-inline;
+}
+.design-action-row {
+	align-items: center;
+	display: flex;
+	position: relative;
+}
+.design-action-row > .design-row {
+	min-width: 0;
+}
+.design-action-row > .design-row-menu-trigger {
+	color: var(--design-secondary);
+	flex: none;
+	margin-inline-end: 4px;
+}
+.design-action-row::before,
+.design-row:not(.design-action-row > .design-row)::before {
+	background: var(--design-row-rule, var(--design-rule));
+	content: '';
+	height: 1px;
+	inset-block-start: 0;
+	inset-inline: 16px;
+	position: absolute;
+}
+.design-row {
+	position: relative;
+}
+.design-row-body {
+	flex-wrap: wrap;
+}
+.design-row-body > :first-child {
+	flex-basis: min(100%, 112px) !important;
+}
+.design-row-text {
+	overflow-wrap: anywhere;
+}
+.design-row[data-interactive] .design-row-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.design-row-trailing {
+	margin-inline-start: auto;
+	max-width: 100%;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	text-align: end;
+}
+.design-metric {
+	justify-content: flex-end;
+	flex-wrap: wrap;
+}
+.design-metric-value {
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+.design-row-trailing .design-fit-trend {
+	display: none;
+}
+/* In a very narrow row the figure can wrap below. Otherwise reserve the full label and figure before the trend. */
+@container design-row (width >= 200px) {
+	.design-row-body:has(> .design-row-trailing > .design-fit-metric) {
+		display: grid !important;
+		grid-template-columns: minmax(0, max-content) minmax(0, 1fr) max-content;
+		column-gap: 0 !important;
+	}
+	.design-row-body:has(> .design-row-trailing > .design-fit-metric) > :first-child {
+		padding-inline-end: 10px;
+	}
+	.design-row-trailing:has(> .design-fit-metric),
+	.design-row-trailing > .design-fit-metric {
+		display: contents;
+	}
+	.design-row-trailing .design-fit-trend {
+		container: design-fit-trend / inline-size;
+		display: block;
+	}
+	.design-row-trailing .design-fit-trend > .design-spark {
+		display: none;
+	}
+}
+@container design-fit-trend (width >= 52px) {
+	.design-row-trailing .design-fit-trend > .design-spark {
+		display: block;
+		margin-inline: auto 8px;
+	}
+}
+.design-number-tile {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-width: min(128px, 100%);
+}
+.design-number-tile strong {
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+.design-tile-unit {
+	font-size: 12px;
+	margin-inline-start: 3px;
+}
+.design-status {
+	align-items: center;
+	align-self: flex-start;
+	display: inline-flex;
+	font-size: 13px;
+	gap: 6px;
+	overflow-wrap: anywhere;
+}
+.design-status-pill {
+	background: color-mix(in srgb, var(--design-status-tone) 12%, transparent);
+	border-radius: 12px;
+	color: var(--design-status-tone);
+	min-height: 24px;
+	padding-inline: 8px;
+}
+
+.design-metric-value {
+	white-space: pre-line;
+}
+.design-menu-item {
+	min-height: 44px;
+}
+@media (orientation: landscape) and (height < 560px) {
+	.design-dock .design-menu {
+		position-area: inline-start span-block-end;
+		position-try-fallbacks: flip-block;
+	}
 }

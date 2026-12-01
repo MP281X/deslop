@@ -5,8 +5,7 @@ import {BrowserHost, Html} from '@effect/ui/html'
 import {Layer, Option} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {hues} from '@deslop/components/styles'
-import {status} from '@deslop/components/web'
+import {colors, hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
@@ -28,12 +27,13 @@ function Site<M>(h: Html.H<M>, site: SiteRow) {
 						.attrs({href: url, rel: 'noreferrer', target: '_blank', title: url})
 						.children(site.label)
 			}),
-			site.status !== undefined && h.span.style({color: status[site.status]}).children(` · ${site.line ?? ''}`)
+			site.status !== undefined && h.span.style({color: colors[site.status]}).children(` · ${site.line ?? ''}`)
 		)
 }
 
 const drawing: DeployUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...webComponents<never>({hue: hues.deploy}),
+	detailStatus: true,
 	site: Site
 }
 

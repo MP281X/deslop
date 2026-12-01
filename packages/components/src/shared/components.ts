@@ -15,9 +15,10 @@ import type {
 	Press,
 	RowOptions,
 	Status,
+	StatusOptions,
 	SymbolName
 } from '#src/shared/model.ts'
-import {chipFill, ink, status, tint} from '#src/shared/styles.ts'
+import type {Hue, Tone} from '#src/shared/styles.ts'
 
 export type LayoutStyle = Record.ReadonlyRecord<string, string | number>
 export type ViewStyle = LayoutStyle & Native.ViewStyle
@@ -46,16 +47,33 @@ export type EmptyOptions = {line: string; mark: string; press?: Press | Absent}
 
 export type HeadlineOptions<Content> = {
 	title: string
-	dot?: Status | Absent
+	dot?: Extract<Tone, Status> | Absent
 	lead?: Content | Absent
 	line?: string | Absent
 }
 
+export type Trend = {readings: readonly Reading[]; now: DateTime.Utc; hue?: Hue | Absent}
+
 export type MetricOptions<Content> = {
 	value: string
+	unit?: string | Absent
 	leading?: Content | Absent
-	// The iPhone gives the value a fixed column; the web always does.
+	trend?: Trend | Absent
 	wide?: boolean | Absent
+}
+
+export type NumberTileOptions = {
+	label: string
+	value?: string | Absent
+	unit?: string | Absent
+	line?: string | Absent
+	progress?: number | Absent
+	trend?: Trend | Absent
+}
+
+export function numberTileLine(options: NumberTileOptions) {
+	if (options.value === undefined) return `${options.label} unavailable`
+	return options.line
 }
 
 export type HistoryOptions = {
@@ -90,6 +108,7 @@ export type HueDrawing<H, C, S> = {
 	logs: (host: H, text: string) => PaneLeaf<C>
 	message: (host: H, text: string, actions: readonly C[]) => PaneLeaf<C>
 	metric: (host: H, options: MetricOptions<C>) => PaneLeaf<C>
+	numberTile: (host: H, options: NumberTileOptions) => PaneLeaf<C>
 	notice: (host: H, text: string, retry?: Press) => PaneLeaf<C>
 	paragraph: (host: H, text: string, alert?: boolean) => PaneLeaf<C>
 	// The iPhone's regular sheet detent; the web sizes the sheet to its content.
@@ -99,7 +118,8 @@ export type HueDrawing<H, C, S> = {
 	section: (host: H, title: string, content: C) => PaneLeaf<C>
 	// The detail's placeholder: a title bar, a line and a chart-sized block, drawn after 300 ms of loading.
 	skeleton: (host: H) => PaneLeaf<C>
-	sparkline: (host: H, readings: readonly Reading[], now: DateTime.Utc) => PaneLeaf<C>
+	sparkline: (host: H, readings: readonly Reading[], now: DateTime.Utc, hue?: Hue) => PaneLeaf<C>
+	status: (host: H, options: StatusOptions) => PaneLeaf<C>
 	text: (host: H, style: TextStyle, text: string) => PaneLeaf<C>
 	textField: (host: H, options: FieldOptions) => PaneLeaf<C>
 	view: (host: H, options: ViewOptions, children: readonly C[]) => PaneLeaf<C>
@@ -173,15 +193,3 @@ export function chipImageSize(size: number, pixel: boolean) {
 
 // The height of the logo before a row's overline, about its text.
 export const overlineLogoSize = 14
-
-// A glyph chip is the hue tinted on itself, or red for a problem; any other chip is neutral.
-export function chipPaint(hue: string, options: ChipOptions) {
-	const color = Boolean.match(options.problem === true, {
-		onFalse: Function.constant(hue),
-		onTrue: Function.constant(status.error)
-	})
-	return Boolean.match(options.symbol === undefined, {
-		onFalse: () => ({background: tint(color), foreground: color}),
-		onTrue: Function.constant({background: chipFill, foreground: ink})
-	})
-}

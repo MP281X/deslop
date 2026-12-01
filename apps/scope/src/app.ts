@@ -292,7 +292,10 @@ function screenFor(iphone: boolean) {
 						Option.map(() => COPY_MENU),
 						Option.toArray
 					),
-					...Boolean.match(placeActionsInDetail, {onFalse: Array.empty, onTrue: () => actions})
+					...Boolean.match(placeActionsInDetail, {
+						onFalse: Array.empty,
+						onTrue: () => Array.map(actions, action => ({...action, repeatsList: !iphone}))
+					})
 				],
 				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
 				failure,
@@ -363,7 +366,7 @@ function screenFor(iphone: boolean) {
 					?.name,
 				source: Option.getOrUndefined(source),
 				toolbar: {
-					actions: Boolean.match(placeActionsInDetail, {onFalse: () => actions, onTrue: Array.empty}),
+					actions: Boolean.match(iphone && placeActionsInDetail, {onFalse: () => actions, onTrue: Array.empty}),
 					choose: p.part(chooseToolbar<Message>(Message.Action))
 				},
 				// The operations' Retry reaches the trace as well.

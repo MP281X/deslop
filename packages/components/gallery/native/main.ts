@@ -9,11 +9,12 @@ import {renderGallery} from '#gallery/list.ts'
 import type {GalleryMessage, dismissSheet, togglePending, closeReader} from '#gallery/selection.ts'
 import {GalleryRoute, makeGallery} from '#gallery/selection.ts'
 import {nativeComponents} from '#src/native/components.ts'
-import {styles} from '#src/native/design.ts'
+import {nativeStyles} from '#src/native/theme.ts'
 import type {PaneLeaf} from '#src/shared/model.ts'
 import {hues} from '#src/shared/styles.ts'
 
-const ui = nativeComponents<GalleryMessage>({hue: hues.deploy})
+const styles = nativeStyles('dark')
+const ui = nativeComponents<GalleryMessage>({hue: hues.deploy, scheme: 'dark'})
 
 const Gallery = makeGallery(Native.vocabulary, (h, options) => {
 	function action(text: string, onPress: typeof dismissSheet | typeof closeReader | typeof togglePending) {
@@ -36,10 +37,7 @@ const Gallery = makeGallery(Native.vocabulary, (h, options) => {
 			sheetBody: () =>
 				h.view
 					.style({gap: 8})
-					.children(
-						h.text.style(styles.heading).children('Paste a link'),
-						h.text.style(styles.body).children(`Save a URL from the clipboard to ${options.visibility}.`)
-					)
+					.children(h.text.style(styles.body).children(`Save a URL from the clipboard to ${options.visibility}.`))
 		}
 	)
 })

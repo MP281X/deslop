@@ -25,8 +25,8 @@ import {
 } from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {hues} from '@deslop/components/styles'
-import {Layout, ListDetail, Notice, Toolbar, WatchLayout, ink, styles, webStyle} from '@deslop/components/web'
+import {colors, hues} from '@deslop/components/styles'
+import {Layout, ListDetail, Notice, Toolbar, WatchLayout, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
@@ -215,7 +215,7 @@ function Page<M>(h: Html.H<M>, screen: OpmScreen, page: OpmScreen['pages'][numbe
 			.retryPage(h.button, 'click', page.src)
 			.class('design-control opm-retry-page')
 			.attr('type', 'button')
-			.style({...webStyle(styles.control), border: '0', color: ink})
+			.style({...webStyle(styles.control), border: '0', color: colors.ink})
 			.on('pointerdown', Function.constUndefined)
 			.children('Reload page')
 	}
@@ -237,10 +237,9 @@ function Reader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 			.attrs({'aria-busy': 'true', 'aria-label': 'Loading chapter', role: 'status'})
 	}
 	return screen
-		.pointer(screen.pointer(screen.pointer(h.section, 'pointerdown'), 'pointerup'), 'pointercancel')
+		.pointer(screen.pointer(screen.pointer(h.div, 'pointerdown'), 'pointerup'), 'pointercancel')
 		.key(reader.id)
 		.class('opm-reader design-detail')
-		.attr('aria-label', reader.title)
 		.children(
 			pending(),
 			h.div.class('opm-paper').children(
@@ -294,7 +293,7 @@ function Tile<M>(h: Html.H<M>, screen: OpmScreen, row: ChapterRow) {
 					row.progress !== undefined &&
 						h.span
 							.class('opm-progress')
-							.children(h.span.style({backgroundColor: hues.opm, width: `${row.progress.ratio * 100}%`}))
+							.children(h.span.style({backgroundColor: colors.accent.opm, width: `${row.progress.ratio * 100}%`}))
 				),
 			h.span
 				.class('opm-tile-title')
@@ -331,31 +330,47 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 	stage: (h, screen, parts) => {
 		function content() {
 			if (screen.reader === undefined) return h.div.class('opm-library').children(ListDetail(h, parts.library))
+			const listToolbar = Boolean.match(parts.list === undefined, {
+				onFalse: () => parts.library.list.toolbar,
+				onTrue: Function.constUndefined
+			})
+			const readerToolbar = {
+				...parts.toolbar,
+				actions: Array.filter(parts.toolbar.actions, action => listToolbar === undefined || action.repeatsList !== true)
+			}
+			function catalogueNotice() {
+				if (parts.readingNotice.catalogue === undefined) return undefined
+				return Notice(h, parts.readingNotice.catalogue.text, parts.readingNotice.catalogue.retry)
+			}
 			return Layout(h, {
-				content: h.div.class('opm-reading').children(
-					h.div.class('opm-toolbar').children(Toolbar(h, parts.toolbar)),
-					(parts.readingNotice.catalogue !== undefined || parts.readingNotice.save !== undefined) &&
-						h.div
-							.key('reading-notice')
-							.style({paddingTop: '52px'})
-							.children(
-								parts.readingNotice.catalogue !== undefined &&
-									Notice(h, parts.readingNotice.catalogue.text, parts.readingNotice.catalogue.retry),
-								parts.readingNotice.save !== undefined && Notice(h, parts.readingNotice.save)
-							),
-					h.div
-						.key('reading-panes')
-						.class('opm-panes')
+				content: h.div.class('opm-panes').children(
+					// Keep the reader reachable before the chapter rows in keyboard order.
+					h.section
+						.class('opm-reader-pane')
+						.attr('aria-label', screen.reader.title)
 						.children(
-							parts.list !== undefined &&
-								h.section
-									.key('beside')
-									.class('opm-list')
-									.attr('aria-label', 'Chapters')
-									.style({flexBasis: `${screen.listWidth}px`})
-									.children(parts.list),
+							h.div.class('opm-toolbar').children(Toolbar(h, readerToolbar)),
+							((parts.list === undefined && parts.readingNotice.catalogue !== undefined) ||
+								parts.readingNotice.save !== undefined) &&
+								h.div
+									.key('reading-notice')
+									.style({paddingTop: '52px'})
+									.children(
+										parts.list === undefined && catalogueNotice(),
+										parts.readingNotice.save !== undefined && Notice(h, parts.readingNotice.save)
+									),
 							parts.reader
-						)
+						),
+					parts.list !== undefined &&
+						h.section
+							.key('beside')
+							.class('opm-list-pane')
+							.attr('aria-label', 'Chapters')
+							.style({flexBasis: `${screen.listWidth}px`})
+							.children(
+								listToolbar !== undefined && h.div.class('opm-toolbar').children(Toolbar(h, listToolbar)),
+								h.div.class('opm-list').children(catalogueNotice(), parts.list)
+							)
 				)
 			})
 		}
