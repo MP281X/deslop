@@ -79,7 +79,7 @@ it('attaches a linked trace beneath the span that started it', () => {
 		{linkedSpanId: '0000000000000004', linkedTraceId: B, spanId: '0000000000000001', traceId: A}
 	])
 	assert.deepStrictEqual(
-		Array.map(traceTree(TraceId.make(A), SPANS, [], links).spans, span => [span.name, span.depth]),
+		Array.map(traceTree(TraceId.make(A), SPANS, DateTime.makeUnsafe(0), links).spans, span => [span.name, span.depth]),
 		[
 			['share', 0],
 			['send', 1],

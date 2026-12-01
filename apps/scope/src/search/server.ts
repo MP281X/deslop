@@ -14,7 +14,6 @@ import {
 	Predicate,
 	Record,
 	Schema,
-	Stream,
 	String,
 	Struct,
 	pipe
@@ -22,33 +21,55 @@ import {
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {FoundTrace, LatencyAnswer, LatencyQuery, LogQuery, McpServerName, McpToolName, TraceQuery} from './contract.ts'
+import {
+	FoundDiagnostic,
+	FoundTrace,
+	LatencyAnswer,
+	LatencyQuery,
+	LogQuery,
+	McpServerName,
+	McpToolName,
+	TraceQuery
+} from './contract.ts'
 import type {
 	CompactLog,
+	DiagnosticSection,
 	FindTracesParams,
 	ListOperationsParams,
-	LogFacts,
 	LogsAnswer,
 	MeasureLatencyParams,
 	OperationCursor,
 	OperationRow,
 	OperationsAnswer,
-	ReadTraceAnswer,
 	ReadTraceParams,
 	SearchLogsParams,
 	TraceRow,
 	TracesAnswer
 } from './contract.ts'
 
-import {Log, MISSING, Span, TelemetryError, TraceId, appName, rangeStart, sideOf} from '#telemetry/contract.ts'
+import {
+	Log,
+	Span,
+	TelemetryError,
+	TraceId,
+	appName,
+	locatorOf,
+	rangeStart,
+	sideOf,
+	spanKey
+} from '#telemetry/contract.ts'
 import type {
 	AppName,
 	Attributes,
+	CountedOperation,
+	DiagnosticLog,
+	LogCursor,
 	Operation,
 	OperationTrace,
 	Overview,
+	Runtime,
 	ServiceName,
-	SpanId,
+	SpanLocator,
 	TraceTree
 } from '#telemetry/contract.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
@@ -159,46 +180,36 @@ function traceRow(row: FoundTrace) {
 	} satisfies TraceRow
 }
 
-function compactLog(log: LogFacts) {
-	return {at: log.time, level: levelOf(log.severity), message: log.message, span: log.spanId} satisfies CompactLog
+export function compactLog(log: DiagnosticLog) {
+	return {
+		at: log.time,
+		level: levelOf(log.severity),
+		message: log.message,
+		span: Option.all({spanId: log.spanId, traceId: log.traceId})
+	} satisfies CompactLog
 }
 
 type TreeSpan = TraceTree['spans'][number]
 
-function compactSpan(span: TreeSpan, read: TraceId) {
+function compactSpan(span: TreeSpan) {
 	const failedSpan = span.status === 'failed'
-	const error = Option.filter(diagnosis(span), () => failedSpan)
-	const attrs = attributesFlat(span.attributes, span.name, failedSpan)
-	const side = sideOf(span.service, span.runtime)
-	const logs = Array.map(span.logs, compactLog)
 	return {
 		app: appName(span.service),
 		at: Duration.millis(Number.round(Duration.toMillis(span.offsetMs), 1)),
-		attrs,
 		denied: Option.liftPredicate(true, () => span.status === 'denied'),
-		error,
-		id: span.spanId,
-		logs: Option.liftPredicate(logs, Array.isReadonlyArrayNonEmpty),
+		error: Option.filter(diagnosis(span), () => failedSpan),
+		locator: locatorOf(span),
 		ms: Duration.millis(Number.round(Duration.toMillis(span.durationMs), 1)),
 		name: span.name,
-		parent: span.parentSpanId,
-		side,
-		trace: Option.liftPredicate(span.traceId, id => id !== read)
+		parent: span.parent,
+		side: sideOf(span.service, span.runtime)
 	}
 }
 
-function readTraceAnswer(
-	tree: TraceTree,
-	limit: number,
-	offset: number,
-	details: boolean,
-	selectedSpanId: Option.Option<SpanId>,
-	at: DateTime.Utc
-) {
-	const byId = Record.fromIterableBy(tree.spans, span => span.spanId)
-	// The failing span and its parents up to the root, stopping at a parent already walked.
-	const ancestors = HashSet.fromIterable(
-		Array.unfold({id: tree.failureSpanId, seen: HashSet.empty<SpanId>()}, current =>
+function requiredAncestors(tree: TraceTree) {
+	const byId = Record.fromIterableBy(tree.spans, spanKey)
+	return HashSet.fromIterable(
+		Array.unfold({id: Option.map(tree.failure, spanKey), seen: HashSet.empty<string>()}, current =>
 			pipe(
 				current.id,
 				Option.filter(id => !HashSet.has(current.seen, id)),
@@ -206,51 +217,44 @@ function readTraceAnswer(
 					pipe(
 						byId,
 						Record.get(id),
-						Option.map(found => [found.spanId, {id: found.parentSpanId, seen: HashSet.add(current.seen, id)}])
+						Option.map(found => [id, {id: Option.map(found.parent, spanKey), seen: HashSet.add(current.seen, id)}])
 					)
 				)
 			)
 		)
 	)
+}
+
+function spanPage(tree: TraceTree, limit: number, offset: number, selected: Option.Option<SpanLocator>) {
+	const ancestors = requiredAncestors(tree)
 	const candidates = pipe(
 		tree.spans,
 		Array.sort(Order.mapInput(Order.flip(Duration.Order), (span: TreeSpan) => span.durationMs)),
-		Array.filter(span => !HashSet.has(ancestors, span.spanId))
+		Array.filter(span => !HashSet.has(ancestors, spanKey(span)))
 	)
 	const kept = HashSet.union(
 		ancestors,
-		HashSet.fromIterable(
-			pipe(
-				candidates,
-				Array.drop(offset),
-				Array.take(limit),
-				Array.map(span => span.spanId)
-			)
-		)
+		HashSet.fromIterable(pipe(candidates, Array.drop(offset), Array.take(limit), Array.map(spanKey)))
 	)
-	const spans = Array.flatMap(tree.spans, span => {
-		if (Option.isSome(selectedSpanId)) {
-			return pipe(
-				selectedSpanId,
-				Option.contains(span.spanId),
-				Boolean.match({onFalse: () => [], onTrue: () => [compactSpan(span, tree.id)]})
-			)
-		}
-		if (details || HashSet.has(kept, span.spanId)) return [compactSpan(span, tree.id)]
-		return []
-	})
-	const logs = Array.map(tree.logs, compactLog)
-	const omitted = tree.spans.length - spans.length
+	const spans = pipe(
+		tree.spans,
+		Array.filter(span =>
+			Option.match(selected, {
+				onNone: () => HashSet.has(kept, spanKey(span)),
+				onSome: locator => spanKey(span) === String.toLowerCase(spanKey(locator))
+			})
+		),
+		Array.map(compactSpan)
+	)
 	return {
-		at,
-		failure: tree.failureSpanId,
+		at: tree.start,
+		failure: tree.failure,
 		id: tree.id,
-		logs: Option.liftPredicate(logs, Array.isReadonlyArrayNonEmpty),
 		ms: Duration.millis(Number.round(Duration.toMillis(tree.durationMs), 1)),
-		nextOffset: Option.liftPredicate(offset + limit, next => next < candidates.length),
-		omitted: Option.liftPredicate(omitted, count => count > 0),
+		nextOffset: Option.liftPredicate(offset + limit, next => Option.isNone(selected) && next < candidates.length),
+		omitted: Option.liftPredicate(tree.spans.length - spans.length, count => count > 0),
 		spans
-	} satisfies ReadTraceAnswer & {nextOffset: Option.Option<number>}
+	}
 }
 
 function pageOf<A>(rows: readonly A[], limit: number) {
@@ -265,41 +269,52 @@ const operationOrder = pipe(
 	Order.combine(Order.mapInput(Order.String, (key: OperationCursor) => key.side))
 )
 
-function operationPage(overview: Overview, input: ListOperationsParams) {
-	const page = pageOf(
-		pipe(
-			overview.apps,
-			Array.flatMap(app =>
-				Array.map(app.operations, operation => ({
-					key: {
-						app: app.name,
-						failed: operation.failures > 0,
-						name: operation.name,
-						side: Option.getOrElse(sideOf(app.name, operation.runtime), Function.constant(''))
-					} satisfies OperationCursor,
-					operation
-				}))
-			),
-			Array.sort(Order.mapInput(operationOrder, (row: {key: OperationCursor}) => row.key)),
-			Array.filter(row => !Option.exists(input.cursor, cursor => operationOrder(row.key, cursor) <= 0))
-		),
-		input.limit
-	)
-	const byApp = Array.groupBy(page.items, row => row.key.app)
-	// Each page selects rows in cursor order, but presents its app groups in overview order.
+function operationPlace(app: AppName, operation: {failures: number; name: string; runtime: Runtime}) {
 	return {
-		apps: Array.flatMap(overview.apps, app =>
+		app,
+		failed: operation.failures > 0,
+		name: operation.name,
+		side: Option.getOrElse(sideOf(app, operation.runtime), Function.constant(''))
+	} satisfies OperationCursor
+}
+
+function pickOperations(input: ListOperationsParams) {
+	return (groups: readonly CountedOperation[]) =>
+		pageOf(
 			pipe(
-				byApp,
-				Record.get(app.name),
-				Option.match({
-					onNone: () => [],
-					onSome: rows => [{app: app.name, operations: Array.map(rows, row => operationRow(app.name, row.operation))}]
-				})
+				groups,
+				Array.filter(
+					group => !Option.exists(input.cursor, cursor => operationOrder(operationPlace(group.app, group), cursor) <= 0)
+				),
+				Array.sort(Order.mapInput(operationOrder, (group: CountedOperation) => operationPlace(group.app, group)))
+			),
+			input.limit
+		)
+}
+
+function operationPage(overview: Overview, last: Option.Option<CountedOperation>) {
+	return {
+		apps: Array.flatMap(overview.apps, entry => {
+			if (Array.isReadonlyArrayEmpty(entry.operations)) return []
+			const operations = Array.sort(
+				entry.operations,
+				Order.mapInput(operationOrder, (row: Operation) => operationPlace(entry.name, row))
 			)
-		),
-		nextCursor: Option.map(page.last, row => row.key)
+			return [{app: entry.name, operations: Array.map(operations, operation => operationRow(entry.name, operation))}]
+		}),
+		nextCursor: Option.map(last, row => operationPlace(row.app, row))
 	} satisfies OperationsAnswer
+}
+
+// An absent locator is a successful storage read, not a storage error.
+function requireLocatedSpan<A, E, R>(read: Effect.Effect<Option.Option<A>, E, R>) {
+	return Effect.flatMap(
+		read,
+		Option.match({
+			onNone: () => TelemetryError.make({message: 'This span is not in this trace; choose a locator from its spans.'}),
+			onSome: Effect.succeed
+		})
+	)
 }
 
 export class Search extends Context.Service<Search>()('@deslop/scope/search/server/Search', {
@@ -452,13 +467,13 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				} satisfies TracesAnswer
 			}, asTelemetryError),
 			listOperations: Effect.fn('Search.listOperations')(function* (input: ListOperationsParams) {
-				if (Option.isNone(input.app) && Option.isNone(input.operation)) {
-					return operationPage(yield* Effect.fromOption(yield* Stream.runHead(telemetry.watch(input.since))), input)
-				}
-				return operationPage(
-					yield* telemetry.readOverview(input.since, yield* servicesOf(input.app), input.operation),
-					input
+				const page = yield* telemetry.readOverview(
+					input.since,
+					yield* servicesOf(input.app),
+					input.operation,
+					pickOperations(input)
 				)
+				return operationPage(page.overview, page.last)
 			}, asTelemetryError),
 			// Aggregate completed action spans; return their count, failures and durations rounded to tenths of a millisecond.
 			measureLatency: Effect.fn('Search.measureLatency')(function* (input: MeasureLatencyParams) {
@@ -476,36 +491,64 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					)
 				}
 			}, asTelemetryError),
-			readTrace: Effect.fn('Search.readTrace')(function* (
-				input: ReadTraceParams & {readonly spanMetadataOnly: boolean},
-				offset: number = 0,
-				spanId: Option.Option<SpanId> = Option.none(),
-				details: boolean = false
-			) {
-				if (input.spanMetadataOnly) {
-					const read = yield* telemetry.readSpanTree(input.id)
-					return readTraceAnswer(read.tree, input.limit, offset, false, spanId, read.at)
-				}
-				const read = yield* telemetry.read(input.id)
-				return readTraceAnswer(
-					read.tree,
-					input.limit,
-					offset,
-					details,
-					spanId,
-					yield* Option.match(
-						pipe(
-							read.tree.spans,
-							Array.map(span => span.start),
-							Array.match({
-								onEmpty: () => Option.map(Array.head(read.tree.logs), log => log.time),
-								onNonEmpty: starts => Option.some(Array.min<DateTime.Utc>(starts, DateTime.Order))
-							})
-						),
-						{onNone: () => TelemetryError.make({message: MISSING}), onSome: Effect.succeed}
+			readDiagnostic: Effect.fn('Search.readDiagnostic')(
+				function* (input: {
+					id: TraceId
+					section: DiagnosticSection
+					span: Option.Option<SpanLocator>
+					cursor: Option.Option<LogCursor>
+					logLimit: number
+				}) {
+					const result = yield* telemetry.readDiagnosticSummary(input.id)
+					const metadata = {
+						at: result.at,
+						failure: result.failure,
+						id: result.id,
+						ms: Duration.millis(Number.round(Duration.toMillis(result.durationMs), 1)),
+						omitted: Option.liftPredicate(result.spans - 1, count => Option.isSome(input.span) && count > 0)
+					}
+					if (input.section === 'attributes') {
+						return Option.map(
+							yield* Option.match(input.span, {
+								onNone: () =>
+									TelemetryError.make({message: 'section=attributes requires span; choose a locator from read_trace.'}),
+								onSome: span => telemetry.readAttributes(result.ids, span)
+							}),
+							row =>
+								FoundDiagnostic.cases.Attributes.make({
+									...metadata,
+									attrs: attributesFlat(row.attributes, row.name, row.failed)
+								})
+						)
+					}
+					if (
+						!(yield* Option.match(input.span, {
+							onNone: () => Effect.succeed(true),
+							onSome: span => telemetry.hasSpan(result.ids, span)
+						}))
+					) {
+						return Option.none()
+					}
+					return Option.some<FoundDiagnostic>(
+						FoundDiagnostic.cases.Logs.make({
+							...metadata,
+							page: yield* telemetry.readLogs(result.ids, input.span, input.cursor, input.logLimit, false)
+						})
 					)
-				)
-			}, asTelemetryError),
+				},
+				asTelemetryError,
+				requireLocatedSpan
+			),
+			readSpans: Effect.fn('Search.readSpans')(
+				function* (input: ReadTraceParams, offset: number, span: Option.Option<SpanLocator>) {
+					return Option.liftPredicate(
+						spanPage((yield* telemetry.readTimeline(input.id)).tree, input.limit, offset, span),
+						value => Option.isNone(span) || Array.isReadonlyArrayNonEmpty(value.spans)
+					)
+				},
+				asTelemetryError,
+				requireLocatedSpan
+			),
 			searchLogs: Effect.fn('Search.searchLogs')(function* (input: SearchLogsParams) {
 				const query = {
 					cursor: input.cursor,

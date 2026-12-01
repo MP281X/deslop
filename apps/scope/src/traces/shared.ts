@@ -1,8 +1,9 @@
 import {Array, Duration, Number, Option, Order, Record, pipe} from 'effect'
 
-import type {SpanId} from '#telemetry/contract.ts'
+import {spanKey} from '#telemetry/contract.ts'
+import type {SpanLocator} from '#telemetry/contract.ts'
 
-export type FlameSpan = {depth: number; durationMs: Duration.Duration; offsetMs: Duration.Duration; spanId: SpanId}
+export type FlameSpan = SpanLocator & {depth: number; durationMs: Duration.Duration; offsetMs: Duration.Duration}
 
 type Interval = {end: Duration.Duration; start: Duration.Duration}
 type Lane = readonly Interval[]
@@ -29,10 +30,10 @@ function collides(extent: Interval, interval: Interval) {
 // The time a span's label takes before its start and after its end.
 export type Reservation = {after: Duration.Duration; before: Duration.Duration}
 
-function extentOf(span: FlameSpan, reservations: Record<SpanId, Reservation>) {
+function extentOf(span: FlameSpan, reservations: Record<string, Reservation>) {
 	const reservation = pipe(
 		reservations,
-		Record.get(span.spanId),
+		Record.get(spanKey(span)),
 		Option.getOrElse(() => ({after: Duration.zero, before: Duration.zero}))
 	)
 	return {
@@ -42,7 +43,7 @@ function extentOf(span: FlameSpan, reservations: Record<SpanId, Reservation>) {
 }
 
 // Labels reserve time in the same lane so later bars cannot cover them.
-export function lanesOf<T extends FlameSpan>(spans: readonly T[], reservations: Record<SpanId, Reservation> = {}) {
+export function lanesOf<T extends FlameSpan>(spans: readonly T[], reservations: Record<string, Reservation> = {}) {
 	const root = Array.findFirst(spans, span => span.depth === 0)
 	const jobs = pipe(
 		spans,

@@ -1,20 +1,20 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 import type {Mount, View} from '@effect/ui'
 
-import {Array, Boolean, DateTime, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Boolean, DateTime, Effect, Function, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
-import {isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
+import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {OpenUrl, Shell, observeRead, readState, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {ScopeReadFailure, ScopeReads, ScopeRoute, levelOf, rangeOf, traceMissing} from '#reads'
+import {CopyTrace, ScopeReadFailure, ScopeReads, ScopeRoute, levelOf, rangeOf, tracePath} from '#reads'
 import type {Search} from '#reads'
 
 import {
@@ -28,19 +28,41 @@ import {
 	shownSearch,
 	sourceSearch
 } from '#operations/screen.ts'
-import {AppName, Overview, SpanId, TraceId, TraceTree, rangeStart} from '#telemetry/contract.ts'
-import {detailOf, traceMenu, traceRow} from '#traces/screen.ts'
+import {AppName, Overview, SpanLocator, TraceId, TraceRead, rangeStart} from '#telemetry/contract.ts'
+import {
+	DiagnosticStates,
+	DiagnosticUpdate,
+	LogDirection,
+	LogScope,
+	changePage,
+	detailOf,
+	diagnosticReads,
+	diagnosticSubscriptions,
+	recordDiagnostic,
+	traceMenu,
+	traceReadState,
+	traceRow
+} from '#traces/screen.ts'
+
+const COPY_MENU = {
+	id: 'trace-menu',
+	label: 'Trace options',
+	menu: [{id: 'copy-trace', label: 'Copy trace link'}],
+	symbol: 'ellipsis'
+} satisfies ToolbarAction
 
 const OVERVIEW_NOTICE = {failed: 'Couldn’t load operations', stale: 'Couldn’t refresh operations'}
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: Overview})
-const TraceRead = AsyncResult.Schema({error: ScopeReadFailure, success: TraceTree})
+const TimelineResult = AsyncResult.Schema({error: ScopeReadFailure, success: TraceRead})
 
 type Model = typeof Model.Type
 const Model = Schema.Struct({
 	account: AccountRead,
 	chartWidth: Schema.Finite,
+	copyFeedback: Schema.UndefinedOr(Schema.String),
+	diagnostics: DiagnosticStates,
 	history: Schema.Array(ScopeRoute),
 	historyIndex: Schema.Int,
 	knownSources: Schema.Array(AppName),
@@ -48,7 +70,7 @@ const Model = Schema.Struct({
 	overview: OverviewRead,
 	picking: Schema.Boolean,
 	route: ScopeRoute,
-	trace: Schema.optionalKey(Schema.Struct({id: TraceId, result: TraceRead}))
+	trace: Schema.optionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
 })
 
 type Message = typeof Message.Type
@@ -56,20 +78,27 @@ const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	Action: {id: Schema.String},
 	Back: {},
+	CopyFeedback: {text: Schema.optionalKey(Schema.String)},
+	Diagnostic: DiagnosticUpdate.fields,
+	LogPage: {direction: LogDirection, scope: LogScope},
 	OpenLink: {url: Schema.String},
 	Operation: {operation: OperationKey},
 	Overview: {range: TimeFrame, result: OverviewRead},
 	Picker: {open: Schema.Boolean},
 	Resize: {width: Schema.Finite},
 	Route: {route: ScopeRoute},
-	Span: {id: SpanId},
+	Span: {locator: SpanLocator},
 	Trace: {id: TraceId},
-	TraceRead: {id: TraceId, result: TraceRead}
+	TraceRead: {id: TraceId, result: TimelineResult}
 })
 
 type HistoryMode = typeof HistoryMode.Type
 const HistoryMode = Schema.Literals(['push', 'replace'])
 type Step = Component.Step<Model, Message, never>
+
+const ExpireCopyFeedback = Command.make('Scope/ExpireCopyFeedback', {args: {}}, () =>
+	Effect.as(Effect.sleep('3 seconds'), Message.CopyFeedback({}))
+)
 
 function selectionFor(model: Model) {
 	return selectionOf(AsyncResult.value(model.overview), {
@@ -88,8 +117,12 @@ function traceReadOf(model: Model) {
 	return AsyncResult.initial()
 }
 
+function diagnosticsFor(model: Model) {
+	return diagnosticReads(AsyncResult.value(traceReadOf(model)), selectionFor(model).pickedSpan, model.diagnostics)
+}
+
 function openedSearch(model: Model) {
-	return shownSearch(model.route.search, selectionFor(model), Option.isSome(AsyncResult.value(model.overview)))
+	return shownSearch(model.route.search, selectionFor(model).source)
 }
 
 function navigate($: Step, search: Search, history: HistoryMode = 'replace') {
@@ -109,17 +142,16 @@ function navigate($: Step, search: Search, history: HistoryMode = 'replace') {
 	)
 }
 
-function selectTrace($: Step, iphone: boolean, trace: TraceId, span: Option.Option<SpanId>) {
-	const operation = Option.getOrUndefined(selectionFor($.model).activeKey)
-	if (operation === undefined) return $.model
-	const search = select(
-		$.model.route.search,
-		{operation, spanId: span, traceId: Option.some(trace)},
-		Boolean.match(Option.isSome(span), {
-			onFalse: Function.constant('Trace' as const),
-			onTrue: Function.constant('Span' as const)
-		})
-	)
+function selectTrace($: Step, iphone: boolean, trace: TraceId, span: Option.Option<SpanLocator>) {
+	const selection = selectionFor($.model)
+	const pane = Option.match(span, {
+		onNone: Function.constant('Trace' as const),
+		onSome: Function.constant('Span' as const)
+	})
+	const search = Option.match(selection.activeKey, {
+		onNone: () => ({...$.model.route.search, pane: Option.some(pane), span, trace: Option.some(trace)}),
+		onSome: operation => select($.model.route.search, {operation, spanId: span, traceId: Option.some(trace)}, pane)
+	})
 	if (levelOf(search, iphone) > levelOf($.model.route.search, iphone)) return navigate($, search, 'push')
 	return navigate($, search)
 }
@@ -127,7 +159,7 @@ function selectTrace($: Step, iphone: boolean, trace: TraceId, span: Option.Opti
 function parentSearch(search: Search, iphone: boolean, dismissed: boolean) {
 	if (!dismissed) {
 		if (Option.isSome(search.span)) return {...search, pane: Option.some('Trace' as const), span: Option.none()}
-		if (iphone && Option.contains(search.pane, 'Trace')) {
+		if (iphone && Option.isSome(search.trace) && Option.isSome(search.operation)) {
 			return {...search, pane: Option.some('Traces' as const), trace: Option.none()}
 		}
 	}
@@ -171,6 +203,7 @@ function back($: Step, iphone: boolean, dismissed = false) {
 function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc) {
 	const cutoff = rangeStart(range, now)
 	const current = openedSearch(model)
+	if (Option.isSome(current.trace)) return {...current, range: Option.some(range)}
 	const keepTrace = Option.exists(
 		selectionFor(model).activeTrace,
 		trace => !Option.exists(trace.summary, summary => DateTime.isLessThan(summary.start, cutoff))
@@ -196,6 +229,8 @@ function screenFor(iphone: boolean) {
 		init: $ => ({
 			account: AsyncResult.initial(),
 			chartWidth: 0,
+			copyFeedback: undefined,
+			diagnostics: {},
 			history: [$.props.route],
 			historyIndex: 0,
 			knownSources: [],
@@ -215,6 +250,8 @@ function screenFor(iphone: boolean) {
 				onSome: value => value.operation.traces
 			})
 			const read = traceReadOf(model)
+			const timeline = AsyncResult.value(read)
+			const diagnostics = diagnosticReads(timeline, selected.pickedSpan, model.diagnostics)
 			const source = Option.orElse(selected.source, () => model.route.search.source)
 			const actions = controls(rangeOf(model.route.search))
 			const backActions: readonly ToolbarAction[] = Boolean.match(iphone && levelOf(model.route.search, iphone) > 1, {
@@ -222,10 +259,10 @@ function screenFor(iphone: boolean) {
 				onTrue: () => [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarAction]
 			})
 			const overviewState = readState([model.overview])
-			const traceState = readState([read])
+			const traceReads = traceReadState(read, diagnostics)
 			const failure = Option.filter(
 				overviewState,
-				state => state === 'failed' && Option.isNone(AsyncResult.value(read))
+				state => state === 'failed' && Option.isNone(model.route.search.trace) && Option.isNone(timeline)
 			)
 			const notFound = ScopeRoute.isAnyOf(['NotFound'])(model.route)
 			const placeActionsInDetail = opened && Option.isNone(failure)
@@ -233,24 +270,36 @@ function screenFor(iphone: boolean) {
 				activeTrace: Option.getOrUndefined(trace),
 				apps: appChoices(model.knownSources, source),
 				closePicker: p.part((el, event: string) => el.on(event, () => Message.Picker({open: false}))),
+				copyFeedback: model.copyFeedback,
 				defaultId: Option.getOrUndefined(active),
 				detail: detailOf({
 					activeTrace: selected.activeTrace,
 					chartWidth: model.chartWidth,
-					failed: Option.contains(traceState, 'failed'),
+					diagnostics,
+					failed: Option.contains(traceReads.traceState, 'failed'),
 					loading: AsyncResult.isInitial(model.overview),
 					now: p.props.now,
-					operation: Option.map(selected.activeOperation, found => found.operation.name),
+					operation: Option.map(selected.activeKey, key => key.name),
 					pickedSpan: selected.pickedSpan,
 					read
 				}),
 				detailToolbar: [
 					...backActions,
 					...traceMenu(traces, trace, p.props.now),
+					...pipe(
+						timeline,
+						Option.filter(TraceRead.isAnyOf(['Present'])),
+						Option.map(() => COPY_MENU),
+						Option.toArray
+					),
 					...Boolean.match(placeActionsInDetail, {onFalse: Array.empty, onTrue: () => actions})
 				],
+				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
 				failure,
 				loading: AsyncResult.isInitial(model.overview),
+				logPage: p.part((el, event: string, scope: LogScope, direction: LogDirection) =>
+					el.on(event, Message.LogPage({direction, scope}))
+				),
 				openLink: p.part((el, event: string, url: string) => el.on(event, Message.OpenLink({url}))),
 				openPicker: p.part((el, event: string, _id: string) => el.on(event, () => Message.Picker({open: true}))),
 				operations,
@@ -259,11 +308,7 @@ function screenFor(iphone: boolean) {
 				picking: model.picking,
 				range: rangeOf(model.route.search),
 				reads: Boolean.match(notFound, {
-					onFalse: () => [
-						model.account,
-						model.overview,
-						...Array.filter([read], result => Option.exists(AsyncResult.cause(result), needsSignInCause))
-					],
+					onFalse: () => [model.account, model.overview, ...traceReads.signInReads],
 					onTrue: () => []
 				}),
 				resize: p.part((el, event: string) =>
@@ -278,8 +323,11 @@ function screenFor(iphone: boolean) {
 						return undefined
 					})
 				),
-				routeMissing: notFound || traceMissing(read),
-				selectSpan: p.part((el, event: string, id: SpanId) => el.on(event, Message.Span({id}))),
+				routeMissing:
+					notFound ||
+					(Option.isSome(model.route.search.span) && Option.isNone(model.route.search.trace)) ||
+					Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
+				selectSpan: p.part((el, event: string, locator: SpanLocator) => el.on(event, Message.Span({locator}))),
 				selection: {
 					back: p.part((el, event: string) =>
 						el.on(
@@ -319,10 +367,11 @@ function screenFor(iphone: boolean) {
 					choose: p.part(chooseToolbar<Message>(Message.Action))
 				},
 				// The operations' Retry reaches the trace as well.
-				traceOutOfDate: Boolean.match(Option.isNone(overviewState) && Option.contains(traceState, 'stale'), {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant('Couldn’t refresh this trace')
-				}),
+				traceOutOfDate: Boolean.match(
+					Option.isNone(overviewState) &&
+						(Option.contains(traceReads.traceState, 'stale') || Option.contains(traceReads.diagnosticState, 'stale')),
+					{onFalse: Function.constUndefined, onTrue: Function.constant('Couldn’t refresh this trace')}
+				),
 				traces: Array.map(traces, item => traceRow(item, p.props.now)),
 				watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 			}
@@ -337,6 +386,7 @@ function screenFor(iphone: boolean) {
 						result => Message.Account({result})
 					)
 				),
+				...diagnosticSubscriptions(diagnosticsFor($.model), Message.Diagnostic),
 				Subscription.make('Scope/Overview', rangeOf($.model.route.search), range =>
 					observeRead(
 						ScopeReads.useSync(reads => reads.overview(range)),
@@ -356,6 +406,22 @@ function screenFor(iphone: boolean) {
 		update: {
 			Account: ($, message) => $.evolve({account: message.result}),
 			Action: ($, message) => {
+				if (message.id === 'copy-trace') {
+					return pipe(
+						AsyncResult.value(traceReadOf($.model)),
+						Option.filter(TraceRead.isAnyOf(['Present'])),
+						Option.match({
+							onNone: () => $.model,
+							onSome: read =>
+								$.run(
+									Command.match(CopyTrace.make({path: tracePath(read.trace.id)}), {
+										onFailure: () => Message.CopyFeedback({text: 'Couldn’t copy trace link'}),
+										onSuccess: () => Message.CopyFeedback({text: 'Trace link copied'})
+									})
+								)
+						})
+					)
+				}
 				if (message.id === 'back' || message.id === 'dismissed') return back($, iphone, message.id === 'dismissed')
 				if (String.startsWith('app:')(message.id)) {
 					return pipe(
@@ -390,6 +456,21 @@ function screenFor(iphone: boolean) {
 					return $.run(Command.asNoop(Router.Replace.make({route: ScopeRoute.Home({search: $.model.route.search})})))
 				}
 				return back($, iphone)
+			},
+			CopyFeedback: ($, message) => {
+				const step = $.evolve({copyFeedback: message.text})
+				if (message.text === undefined) return step.model
+				return step.run(ExpireCopyFeedback.make({}))
+			},
+			Diagnostic: ($, message) => {
+				const diagnostics = recordDiagnostic($.model.diagnostics, diagnosticsFor($.model), message)
+				if (diagnostics === undefined) return $.model
+				return $.evolve({diagnostics})
+			},
+			LogPage: ($, message) => {
+				const page = diagnosticsFor($.model)[message.scope]
+				if (page === undefined) return $.model
+				return $.evolve({diagnostics: {...$.model.diagnostics, [message.scope]: changePage(page, message.direction)}})
 			},
 			OpenLink: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 			Operation: ($, message) => {
@@ -447,7 +528,7 @@ function screenFor(iphone: boolean) {
 			Span: ($, message) =>
 				Option.match(pickedTraceOf($.model), {
 					onNone: () => $.model,
-					onSome: trace => selectTrace($, iphone, trace, Option.some(message.id))
+					onSome: trace => selectTrace($, iphone, trace, Option.some(message.locator))
 				}),
 			Trace: ($, message) => selectTrace($, iphone, message.id, Option.none()),
 			TraceRead: ($, message) => {

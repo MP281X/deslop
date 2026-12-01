@@ -5,8 +5,9 @@ import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Function, Layer, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Layer, pipe} from 'effect'
 
+import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import type {PaneLeaf} from '@deslop/components/model'
@@ -15,13 +16,15 @@ import {nativeComponents} from '@deslop/components/native/components'
 import {symbols} from '@deslop/components/native/symbols.gen'
 import {hues, muted} from '@deslop/components/styles'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
+import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {scopeApp} from '#app'
 import type {ScopeScreen} from '#app'
-import {ScopeRoute, layerScope, levelOf} from '#reads'
+import {CopyTrace, ScopeRoute, layerScope, levelOf} from '#reads'
 import {Workspace} from '#view'
 import type {ScopeUi} from '#view'
 
+import {TelemetryError, locatorOf, spanKey} from '#telemetry/contract.ts'
 import {BAR, BAR_FILL, LANE, SCALE} from '#traces/screen.ts'
 import type {Chart} from '#traces/screen.ts'
 
@@ -55,13 +58,13 @@ function Waterfall<M>(h: Native.H<M>, screen: ScopeScreen, chart: Chart) {
 				Array.map(chart.bars, bar =>
 					Pressable(h, {
 						element: screen.selectSpan(
-							screen.selectSpan(h.view, 'accessibilityTap', bar.span.spanId),
+							screen.selectSpan(h.view, 'accessibilityTap', locatorOf(bar.span)),
 							'press',
-							bar.span.spanId
+							locatorOf(bar.span)
 						),
 						props: {pressedStyle: {opacity: 0.68}}
 					})
-						.key(`${bar.span.traceId}:${bar.span.spanId}`)
+						.key(spanKey(bar.span))
 						.prop('accessible', true)
 						.prop('accessibilityRole', 'button')
 						.prop('accessibilityLabel', bar.description)
@@ -147,12 +150,22 @@ const drawing: ScopeUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, Vie
 
 const App = scopeApp(true)(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))
 
+const clipboard = CopyTrace.toLayer(request =>
+	Effect.try({
+		catch: cause => TelemetryError.make({cause, message: 'Couldn’t copy trace link'}),
+		try: () => Clipboard.setString(new URL(request.path, iphoneOrigins('scope').appOrigin).href)
+	})
+)
+
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(ScopeRoute)),
 		Layer.provideMerge(
 			layerScope,
-			layerIPhoneShell({name: 'scope', replace: route => levelOf(route.search) > 0, route: ScopeRoute})
+			Layer.merge(
+				clipboard,
+				layerIPhoneShell({name: 'scope', replace: route => levelOf(route.search) > 0, route: ScopeRoute})
+			)
 		)
 	)
 )

@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Option, Order, Schema, pipe} from 'effect'
+import {Array, Boolean, DateTime, Option, Order, Schema, String, pipe} from 'effect'
 
 import type {RowData, ToolbarAction} from '@deslop/components/model'
 import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
@@ -7,8 +7,8 @@ import {timeFrameLabel, timeFrameMenu} from '@deslop/runtime/shared/time'
 
 import type {Search} from '#reads'
 
-import {AppName, Operation, Runtime} from '#telemetry/contract.ts'
-import type {OperationTrace, Overview} from '#telemetry/contract.ts'
+import {AppName, Operation, Runtime, SpanId, TraceId} from '#telemetry/contract.ts'
+import type {Overview} from '#telemetry/contract.ts'
 
 const SIDES: Record<Runtime, string> = {ci: 'CI', mobile: 'iOS', server: 'Server', unknown: '', web: 'Web'}
 
@@ -75,7 +75,7 @@ function openingApp(overview: Overview) {
 	)
 }
 
-export type ActiveOperation = {app: Overview['apps'][number]; operation: Operation}
+type ActiveOperation = {app: Overview['apps'][number]; operation: Operation}
 
 // One app's operations, in the overview's order: failing first, then most recently seen.
 function operationsOf(overview: Overview, source: Option.Option<AppName>) {
@@ -103,7 +103,7 @@ function findOperation(overview: Overview, key: OperationKey) {
 // A quiet frame is not a missing trace: retain explicit URL ids for the detail reader; defaults apply only without a trace id.
 export function selectionOf(overview: Option.Option<Overview>, search: Search) {
 	const selection = selectionIn(search)
-	const requested = Option.flatMap(selection, selected => selected.traceId)
+	const requested = Option.map(search.trace, id => TraceId.make(String.toLowerCase(id)))
 	const source = pipe(
 		search.source,
 		Option.filter(
@@ -119,7 +119,12 @@ export function selectionOf(overview: Option.Option<Overview>, search: Search) {
 		Option.filter(active => Option.contains(source, active.app.name)),
 		Option.orElse(() =>
 			Boolean.match(Option.isSome(requested), {
-				onFalse: () => Option.flatMap(overview, current => Array.head(operationsOf(current, source))),
+				onFalse: () =>
+					pipe(
+						overview,
+						Option.filter(() => Option.isNone(search.operation)),
+						Option.flatMap(current => Array.head(operationsOf(current, source)))
+					),
 				onTrue: () => Option.none<ActiveOperation>()
 			})
 		)
@@ -127,13 +132,7 @@ export function selectionOf(overview: Option.Option<Overview>, search: Search) {
 	const activeKey = pipe(
 		activeOperation,
 		Option.map(active => ({app: active.app.name, name: active.operation.name, runtime: active.operation.runtime})),
-		Option.orElse(() =>
-			pipe(
-				selection,
-				Option.filter(selected => Option.isSome(selected.traceId)),
-				Option.map(selected => selected.operation)
-			)
-		)
+		Option.orElse(() => Option.map(selection, selected => selected.operation))
 	)
 	const listed = Option.flatMap(activeOperation, active =>
 		Option.match(requested, {
@@ -147,44 +146,19 @@ export function selectionOf(overview: Option.Option<Overview>, search: Search) {
 		Option.map(id => ({id, summary: listed}))
 	)
 	const pickedSpan = pipe(
-		selection,
-		Option.filter(selected => Option.exists(activeTrace, trace => Option.contains(selected.traceId, trace.id))),
-		Option.flatMap(selected => selected.spanId)
+		search.span,
+		Option.filter(() => Option.isSome(requested)),
+		Option.map(span => ({
+			spanId: SpanId.make(String.toLowerCase(span.spanId)),
+			traceId: TraceId.make(String.toLowerCase(span.traceId))
+		}))
 	)
 	return {activeKey, activeOperation, activeTrace, pickedSpan, source}
 }
 
-// Without a direct trace, drop vanished operation selections; explicit trace URLs keep their ids and context.
-export function shownSearch(
-	search: Search,
-	selection: {
-		activeOperation: Option.Option<ActiveOperation>
-		activeTrace: Option.Option<Pick<OperationTrace, 'id'>>
-		source: Option.Option<AppName>
-	},
-	loaded: boolean
-) {
-	const chosen = Option.match(selection.source, {onNone: () => search, onSome: app => sourceSearch(search, app)})
-	if (!loaded) return chosen
-	const staleOperation =
-		Option.isSome(chosen.operation) &&
-		!Option.exists(
-			selection.activeOperation,
-			active =>
-				Option.contains(chosen.source, active.app.name) &&
-				Option.contains(chosen.operation, active.operation.name) &&
-				Option.contains(chosen.side, active.operation.runtime)
-		)
-	if (staleOperation && Option.isNone(chosen.trace)) {
-		return {...chosen, operation: Option.none(), side: Option.none(), span: Option.none(), trace: Option.none()}
-	}
-	if (
-		Option.isSome(chosen.trace) &&
-		!Option.exists(selection.activeTrace, trace => Option.contains(chosen.trace, trace.id))
-	) {
-		return {...chosen, span: Option.none(), trace: Option.none()}
-	}
-	return chosen
+// A deliberate operation or trace stays selected even if its rows are outside this time frame.
+export function shownSearch(search: Search, source: Option.Option<AppName>) {
+	return {...search, source: Option.orElse(search.source, () => source)}
 }
 
 function operationId(key: OperationKey) {

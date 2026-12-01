@@ -4,7 +4,7 @@ import {Mount, Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
 
-import {Array, Boolean, Function, Layer} from 'effect'
+import {Array, Boolean, Effect, Function, Layer} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues, muted} from '@deslop/components/styles'
@@ -15,10 +15,11 @@ import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {resized, scopeApp} from '#app'
 import type {ScopeScreen} from '#app'
-import {ScopeRoute, layerScope} from '#reads'
+import {CopyTrace, ScopeRoute, layerScope} from '#reads'
 import {Workspace} from '#view'
 import type {ScopeUi} from '#view'
 
+import {TelemetryError, locatorOf, spanKey} from '#telemetry/contract.ts'
 import type {Chart} from '#traces/screen.ts'
 import {BAR_FILL, LANE} from '#traces/screen.ts'
 
@@ -48,8 +49,8 @@ function Waterfall<M>(h: H<M>, screen: ScopeScreen, chart: Chart) {
 			.children(
 				Array.map(chart.bars, bar =>
 					screen
-						.selectSpan(h.button, 'click', bar.span.spanId)
-						.key(`${bar.span.traceId}:${bar.span.spanId}`)
+						.selectSpan(h.button, 'click', locatorOf(bar.span))
+						.key(spanKey(bar.span))
 						.class('scope-mark')
 						.attrs({
 							'aria-current': Boolean.match(bar.selected, {
@@ -106,10 +107,17 @@ const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 
 const App = scopeApp(false)(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
 
+const clipboard = CopyTrace.toLayer(request =>
+	Effect.tryPromise({
+		catch: cause => TelemetryError.make({cause, message: 'Couldn’t copy trace link'}),
+		try: () => navigator.clipboard.writeText(new URL(request.path, location.origin).href)
+	})
+)
+
 // Scope does not trace itself.
 mountPage(ScopeRoute, root =>
 	Layer.provide(
 		BrowserHost.mount(App, Router.props(ScopeRoute), root),
-		Layer.provideMerge(layerScope, layerWebShell('scope', {telemetry: false}))
+		Layer.provideMerge(layerScope, Layer.merge(clipboard, layerWebShell('scope', {telemetry: false})))
 	)
 )

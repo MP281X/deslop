@@ -2,7 +2,20 @@ import {Array, Effect, Schema, Struct, pipe} from 'effect'
 
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AppName, Log, LogId, Side, Span, SpanId, Trace, TraceDetail, TraceId} from '#telemetry/contract.ts'
+import {
+	AppName,
+	Log,
+	LogCursor,
+	LogId,
+	LogPage,
+	Side,
+	Span,
+	SpanId,
+	SpanLocator,
+	Trace,
+	TraceDetail,
+	TraceId
+} from '#telemetry/contract.ts'
 
 export type McpServerName = typeof McpServerName.Type
 export const McpServerName = pipe(Schema.String, Schema.brand('ScopeMcpServerName'))
@@ -27,9 +40,6 @@ export const LatencyQuery = Schema.Struct({
 	services: Schema.OptionFromNullOr(Schema.Array(Span.fields.service))
 })
 
-export type LogFacts = typeof LogFacts.Type
-export const LogFacts = Schema.Struct(Struct.pick(Log.fields, ['message', 'severity', 'spanId', 'time']))
-
 export type ATTRIBUTE_VALUE = typeof ATTRIBUTE_VALUE.Type
 export const ATTRIBUTE_VALUE = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])
 
@@ -45,7 +55,7 @@ export const CompactLog = Schema.Struct({
 	at: Schema.DateTimeUtcFromString.annotate({description: 'ISO-8601 log timestamp.'}),
 	level: LogLevel,
 	message: Schema.String,
-	span: Schema.OptionFromOptionalKey(SpanId.annotate({description: 'Span id the log was written under.'}))
+	span: Schema.OptionFromOptionalKey(SpanLocator)
 })
 
 export type AppFilter = typeof AppFilter.Type
@@ -149,9 +159,6 @@ export const ReadTraceParams = Schema.Struct({
 	)
 })
 
-export type LogCursor = typeof LogCursor.Type
-export const LogCursor = Schema.Struct(Struct.pick(Log.fields, ['id', 'time']))
-
 // One page of search_logs as the database answers it.
 export type LogQuery = typeof LogQuery.Type
 export const LogQuery = Schema.Struct({
@@ -248,30 +255,35 @@ export type ReadSpan = typeof ReadSpan.Type
 export const ReadSpan = Schema.Struct({
 	app: AppName,
 	at: DurationFromFiniteMillis.annotate({description: 'Start offset from the trace start in milliseconds.'}),
-	attrs: Schema.OptionFromOptionalKey(ToolAttributes),
 	denied: Schema.OptionFromOptionalKey(Schema.Boolean),
 	error: Schema.OptionFromOptionalKey(Schema.String),
-	id: SpanId,
-	logs: Schema.OptionFromOptionalKey(Schema.Array(CompactLog)),
+	locator: SpanLocator,
 	ms: DurationFromFiniteMillis.annotate({description: 'Span duration in milliseconds.'}),
 	name: Schema.String,
-	parent: Schema.OptionFromOptionalKey(SpanId),
-	side: Schema.OptionFromOptionalKey(Side),
-	trace: Schema.OptionFromOptionalKey(
-		TraceId.annotate({description: 'The linked trace this span belongs to, when not the trace read.'})
-	)
+	parent: Schema.OptionFromOptionalKey(SpanLocator),
+	side: Schema.OptionFromOptionalKey(Side)
 })
 
-export type ReadTraceAnswer = typeof ReadTraceAnswer.Type
+type ReadTraceAnswer = typeof ReadTraceAnswer.Type
 export const ReadTraceAnswer = Schema.Struct({
 	at: Schema.DateTimeUtcFromString.annotate({description: 'ISO-8601 trace start timestamp.'}),
-	failure: Schema.OptionFromOptionalKey(SpanId.annotate({description: 'Failing span id; locate it in spans.'})),
+	failure: Schema.OptionFromOptionalKey(SpanLocator),
 	id: TraceId,
-	logs: Schema.OptionFromOptionalKey(Schema.Array(CompactLog)),
 	ms: DurationFromFiniteMillis,
 	omitted: Schema.OptionFromOptionalKey(Schema.Int),
 	spans: Schema.Array(ReadSpan)
 })
+
+const diagnosticMetadata = Struct.omit(ReadTraceAnswer.fields, ['spans'])
+
+export type FoundDiagnostic = typeof FoundDiagnostic.Type
+export const FoundDiagnostic = Schema.TaggedUnion({
+	Attributes: {...diagnosticMetadata, attrs: Schema.Option(ToolAttributes)},
+	Logs: {...diagnosticMetadata, page: LogPage}
+})
+
+export type DiagnosticSection = typeof DiagnosticSection.Type
+export const DiagnosticSection = Schema.Literals(['attributes', 'logs'])
 
 export type LogRow = typeof LogRow.Type
 export const LogRow = Schema.Struct({

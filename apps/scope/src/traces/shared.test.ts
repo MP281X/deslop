@@ -4,14 +4,45 @@ import {Array, Duration} from 'effect'
 
 import {hitAreasOf, lanesOf} from './shared.ts'
 
-import {SpanId} from '#telemetry/contract.ts'
+import {SpanId, TraceId, spanKey} from '#telemetry/contract.ts'
 
+const TRACE = TraceId.make('00000000000000000000000000000001')
 const SPANS = [
-	{depth: 0, durationMs: Duration.millis(1000), offsetMs: Duration.zero, spanId: SpanId.make('0000000000000001')},
-	{depth: 1, durationMs: Duration.millis(400), offsetMs: Duration.zero, spanId: SpanId.make('0000000000000002')},
-	{depth: 1, durationMs: Duration.millis(500), offsetMs: Duration.millis(500), spanId: SpanId.make('0000000000000003')},
-	{depth: 2, durationMs: Duration.millis(100), offsetMs: Duration.zero, spanId: SpanId.make('0000000000000004')},
-	{depth: 2, durationMs: Duration.millis(100), offsetMs: Duration.millis(500), spanId: SpanId.make('0000000000000005')}
+	{
+		depth: 0,
+		durationMs: Duration.millis(1000),
+		offsetMs: Duration.zero,
+		spanId: SpanId.make('0000000000000001'),
+		traceId: TRACE
+	},
+	{
+		depth: 1,
+		durationMs: Duration.millis(400),
+		offsetMs: Duration.zero,
+		spanId: SpanId.make('0000000000000002'),
+		traceId: TRACE
+	},
+	{
+		depth: 1,
+		durationMs: Duration.millis(500),
+		offsetMs: Duration.millis(500),
+		spanId: SpanId.make('0000000000000003'),
+		traceId: TRACE
+	},
+	{
+		depth: 2,
+		durationMs: Duration.millis(100),
+		offsetMs: Duration.zero,
+		spanId: SpanId.make('0000000000000004'),
+		traceId: TRACE
+	},
+	{
+		depth: 2,
+		durationMs: Duration.millis(100),
+		offsetMs: Duration.millis(500),
+		spanId: SpanId.make('0000000000000005'),
+		traceId: TRACE
+	}
 ] as const
 
 it('gives jobs distinct lanes and packs their steps into free time', () => {
@@ -31,7 +62,7 @@ it('reserves space for the label after a span', () => {
 	assert.deepStrictEqual(
 		Array.map(
 			lanesOf([SPANS[0], SPANS[1], {...SPANS[4], offsetMs: Duration.millis(450)}], {
-				[SpanId.make('0000000000000002')]: {after: Duration.millis(300), before: Duration.zero}
+				[spanKey(SPANS[1])]: {after: Duration.millis(300), before: Duration.zero}
 			}),
 			entry => entry.lane
 		),
@@ -47,7 +78,7 @@ it('reserves space for the label before a span', () => {
 	)
 	assert.deepStrictEqual(
 		Array.map(
-			lanesOf([SPANS[0], SPANS[1], step], {[step.spanId]: {after: Duration.zero, before: Duration.millis(100)}}),
+			lanesOf([SPANS[0], SPANS[1], step], {[spanKey(step)]: {after: Duration.zero, before: Duration.millis(100)}}),
 			entry => entry.lane
 		),
 		[0, 1, 2]
