@@ -555,7 +555,7 @@ function drawingFor(scheme: Scheme) {
 			h.view
 				.style({columnGap: 14, flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 10, rowGap: 22})
 				.children(tiles),
-		row: (h, row) => Row(h, {...row, wrapLine: true}, nativeColor(scheme, colors.accent.opm), scheme),
+		row: (h, row) => Row(h, row, nativeColor(scheme, colors.accent.opm), scheme),
 		tile: (h, screen, row) => Tile(h, screen, row, scheme)
 	}
 	return {

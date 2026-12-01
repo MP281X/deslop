@@ -602,6 +602,11 @@
 .design-row-body > :first-child {
 	flex-basis: min(100%, 112px) !important;
 }
+.design-row-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
 .design-row-trailing {
 	margin-inline-start: auto;
 	max-width: 100%;

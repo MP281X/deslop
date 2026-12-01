@@ -55,16 +55,14 @@ export function Row<M, R>(
 		color: Boolean.match(options.muted === true, {
 			onFalse: Function.constant(colors.ink),
 			onTrue: Function.constant(styles.line.color)
-		}),
-		overflowWrap: 'anywhere'
+		})
 	}
 	const line = {
 		...webStyle(styles.line),
 		fontFamily: Boolean.match(options.mono === true, {
 			onFalse: Function.constUndefined,
 			onTrue: Function.constant(MONO)
-		}),
-		overflowWrap: 'anywhere'
+		})
 	}
 	return RowModel(h, {
 		key: options.item.id,
@@ -117,59 +115,58 @@ export function Row<M, R>(
 						.class('design-row-body')
 						.style(webStyle(styles.rowBody))
 						.children(
-							h.span
-								.style(webStyle(styles.lead))
-								.children(
-									row.overline !== undefined &&
-										h.span
-											.style(webStyle(styles.overlineLine))
-											.children(
-												h.span
-													.style({alignItems: 'center', display: 'flex', flexShrink: '1', gap: '6px', minWidth: '0'})
-													.children(
-														options.logo !== undefined &&
-															h.img
-																.attrs({alt: '', src: options.logo})
-																.style({
-																	display: 'block',
-																	flexShrink: '0',
-																	height: `${overlineLogoSize}px`,
-																	objectFit: 'contain',
-																	width: `${overlineLogoSize}px`
-																}),
-														h.span
-															.style({...webStyle(styles.overline), overflowWrap: 'anywhere'})
-															.children(row.overline.text)
-													),
-												row.overline.time !== undefined &&
-													h.span
-														.style({...webStyle(styles.summary), ...FIGURES, flexShrink: '0', whiteSpace: 'nowrap'})
-														.children(row.overline.time)
-											),
+							h.span.style(webStyle(styles.lead)).children(
+								row.overline !== undefined &&
 									h.span
-										.style(webStyle(styles.titleLine))
+										.style(webStyle(styles.overlineLine))
 										.children(
-											row.status !== undefined &&
-												options.status === undefined &&
-												h.span.style({...webStyle(styles.dot), backgroundColor: colors[row.status]}),
-											h.span.style(title).children(row.title)
+											h.span
+												.style({alignItems: 'center', display: 'flex', flexShrink: '1', gap: '6px', minWidth: '0'})
+												.children(
+													options.logo !== undefined &&
+														h.img
+															.attrs({alt: '', src: options.logo})
+															.style({
+																display: 'block',
+																flexShrink: '0',
+																height: `${overlineLogoSize}px`,
+																objectFit: 'contain',
+																width: `${overlineLogoSize}px`
+															}),
+													h.span
+														.style({...webStyle(styles.overline), overflowWrap: 'anywhere'})
+														.children(row.overline.text)
+												),
+											row.overline.time !== undefined &&
+												h.span
+													.style({...webStyle(styles.summary), ...FIGURES, flexShrink: '0', whiteSpace: 'nowrap'})
+													.children(row.overline.time)
 										),
-									row.line !== '' &&
-										h.span
-											.style({
-												...line,
-												color: Boolean.match(row.status === 'error', {
-													onFalse: Function.constant(styles.line.color),
-													onTrue: Function.constant(colors.error)
-												})
+								h.span
+									.style(webStyle(styles.titleLine))
+									.children(
+										row.status !== undefined &&
+											options.status === undefined &&
+											h.span.style({...webStyle(styles.dot), backgroundColor: colors[row.status]}),
+										h.span.class('design-row-text').style(title).children(row.title)
+									),
+								row.line !== '' &&
+									h.span
+										.class('design-row-text')
+										.style({
+											...line,
+											color: Boolean.match(row.status === 'error', {
+												onFalse: Function.constant(styles.line.color),
+												onTrue: Function.constant(colors.error)
 											})
-											.children(row.line),
-									options.status !== undefined && status(h, options.status),
-									row.summary !== undefined &&
-										h.span
-											.style({...webStyle(styles.summary), overflowWrap: 'anywhere', whiteSpace: 'pre-line'})
-											.children(row.summary)
-								),
+										})
+										.children(row.line),
+								options.status !== undefined && status(h, options.status),
+								row.summary !== undefined &&
+									h.span
+										.style({...webStyle(styles.summary), overflowWrap: 'anywhere', whiteSpace: 'pre-line'})
+										.children(row.summary)
+							),
 							(options.trailing !== undefined || row.trailing !== undefined) &&
 								h.span
 									.class('design-row-trailing')

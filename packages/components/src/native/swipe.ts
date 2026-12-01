@@ -101,7 +101,7 @@ const RowHost = Schema.Literals(['list', 'menu'])
 
 export function Row<M, R>(
 	h: Native.H<M>,
-	options: RowOptions<Native.NoTextInput<M, R>> & {wrapLine?: boolean},
+	options: RowOptions<Native.NoTextInput<M, R>>,
 	hue: string,
 	scheme: Scheme,
 	system?: RowHost
@@ -235,7 +235,7 @@ export function Row<M, R>(
 									.style(styles.titleLine)
 									.children(
 										row.status !== undefined && h.view.style({...styles.dot, backgroundColor: palette[row.status]}),
-										h.text.style(title).children(row.title)
+										h.text.style(title).prop('numberOfLines', 1).children(row.title)
 									),
 								row.line !== '' &&
 									h.text
@@ -246,19 +246,13 @@ export function Row<M, R>(
 												onTrue: Function.constant(palette.error)
 											})
 										})
-										.prop(
-											'numberOfLines',
-											Boolean.match(options.wrapLine === true, {
-												onFalse: Function.constant(1),
-												onTrue: Function.constUndefined
-											})
-										)
+										.prop('numberOfLines', 1)
 										.children(row.line),
 								row.summary !== undefined && h.text.style(styles.summary).prop('numberOfLines', 2).children(row.summary)
 							),
 							options.trailing ??
 								(row.trailing !== undefined &&
-									// A long value wraps past 60% of the row, so the title beside it keeps its words.
+									// A long value wraps past 60% of the row, leaving room for the title beside it.
 									h.text
 										.style({...styles.figure, flexShrink: 1, fontVariant: FIGURES, maxWidth: '60%', textAlign: 'right'})
 										.children(row.trailing))
