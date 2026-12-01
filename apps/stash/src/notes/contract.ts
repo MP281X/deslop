@@ -9,11 +9,18 @@ export class NotesError extends Schema.TaggedError<NotesError>()('NotesError', {
 	cause: Schema.optional(Schema.Defect()),
 	message: Schema.String,
 	// Invalid, TooLarge and Removed are final answers to a capture, so a sender never queues it again.
-	reason: Schema.optional(Schema.Literals(['Unreachable', 'UnreadablePhoto', 'Invalid', 'TooLarge', 'Removed']))
+	reason: Schema.optional(
+		Schema.Literals(['Unreachable', 'UnreadablePhoto', 'Invalid', 'TooLarge', 'Removed', 'ReaderPrivate'])
+	)
 }) {}
 
 export type NoteId = typeof NoteId.Type
 export const NoteId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('NoteId'))
+
+type CaptureOrder = typeof CaptureOrder.Type
+const CaptureOrder = Schema.Tuple([Schema.Int, NoteId])
+export type CaptureLocation = typeof CaptureLocation.Type
+const CaptureLocation = Schema.Struct({order: CaptureOrder, url: Schema.String})
 
 export type TagName = typeof TagName.Type
 export const TagName = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(40)), Schema.brand('TagName'))
@@ -27,6 +34,9 @@ export const Kind = Schema.Literals(['tiktok', 'x', 'youtube', 'web', 'note', 'f
 export type ImageType = typeof ImageType.Type
 export const ImageType = Schema.Literals(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
 
+export type CoverRevision = typeof CoverRevision.Type
+export const CoverRevision = Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{64})$/u))
+
 export type FileType = typeof FileType.Type
 export const FileType = Schema.Literals(['image/jpeg', 'video/mp4', 'video/quicktime'])
 
@@ -38,12 +48,16 @@ export class Note extends Model.Class<Note>('Note')({
 	author: Model.FieldOption(Schema.String),
 	body: Model.FieldOption(Schema.String),
 	content: Schema.String,
+	coverRevision: Model.FieldOption(CoverRevision),
 	createdAt: Model.DateTimeInsertFromNumber,
 	file: Model.FieldOption(FileType),
 	// A capture brings the id its device made, so a retried upload saves one note.
 	id: NoteId,
 	image: Model.FieldOption(ImageType),
 	issue: Model.FieldOption(Schema.String),
+	openUrl: Model.FieldOption(Schema.String),
+	// Receipt time in milliseconds and the id that brought this URL, even if its note joined another.
+	openUrlOrder: Model.FieldOption(Model.Sensitive(Schema.fromJsonString(CaptureOrder))),
 	// Whose AI keys organize the note, so a restart resumes it on their behalf; it never leaves the server.
 	requester: Model.Sensitive(User.fields.id),
 	screenText: Model.FieldOption(Schema.String),
@@ -70,6 +84,7 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	...Struct.omit(Model.fields(Note), [
 		'body',
 		'content',
+		'openUrlOrder',
 		'requester',
 		'screenText',
 		'status',
@@ -81,7 +96,23 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}
 
-type NotesEvent = typeof NotesEvent.Type
+const retirement = {Joined: {into: NoteId}, Missing: {}, Removed: {}}
+export type NoteDestination = typeof NoteDestination.Type
+export const NoteDestination = Schema.TaggedUnion(retirement)
+
+export const SavedTextLimit = 8000
+
+export type NoteDetail = typeof NoteDetail.Type
+export const NoteDetail = Schema.TaggedUnion({
+	Present: {
+		body: Note.json.fields.body,
+		item: NoteItem.json,
+		savedText: Schema.OptionFromOptionalKey(Schema.String.check(Schema.isMaxLength(SavedTextLimit * 2)))
+	},
+	...retirement
+})
+
+export type NotesEvent = typeof NotesEvent.Type
 const NotesEvent = Schema.Struct({
 	removed: Schema.Array(NoteId),
 	reset: Schema.Boolean,
@@ -175,7 +206,7 @@ export const NoteChange = Schema.TaggedUnion({
 	empty: {},
 	extract: {extraction: Schema.Result(Extraction, NotesError)},
 	fail: {issue: Schema.String},
-	image: {image: ImageType},
+	image: {image: ImageType, revision: CoverRevision},
 	issue: {issue: Schema.String},
 	// `read` is the saved text the organization was written from.
 	organize: {
@@ -186,7 +217,7 @@ export const NoteChange = Schema.TaggedUnion({
 	resolve: {url: Schema.String},
 	// Organizing again on behalf of whoever asked, whose keys pay for it.
 	retry: {requester: UserId},
-	share: {capture: Capture},
+	share: {capture: Capture, location: Schema.optional(CaptureLocation)},
 	stop: {},
 	video: {
 		content: Schema.Option(Schema.String),
@@ -196,12 +227,18 @@ export const NoteChange = Schema.TaggedUnion({
 
 export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.events', {error: NotesError, stream: true, success: NotesEvent}),
-	Rpc.make('notes.body', {
+	Rpc.make('notes.detail', {
 		error: NotesError,
 		payload: Schema.Struct({id: NoteId}),
-		success: Schema.Struct(Struct.pick(Note.json.fields, ['body']))
+		stream: true,
+		success: NoteDetail
 	}),
-	Rpc.make('notes.media', {error: NotesError, payload: Schema.Struct({id: NoteId}), success: Schema.Finite}),
+	Rpc.make('notes.gallery', {
+		error: NotesError,
+		payload: Schema.Struct({id: NoteId, source: Schema.String}),
+		stream: true,
+		success: Schema.Array(Schema.String)
+	}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteItem.json}),
 	Rpc.make('notes.regenerate', {error: NotesError, payload: Schema.Struct({id: NoteId})})
 ).middleware(RpcAuth)

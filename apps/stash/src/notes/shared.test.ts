@@ -1,9 +1,18 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array} from 'effect'
+import {Array, Option, Schema} from 'effect'
 
 import {TagName} from './contract.ts'
-import {pathsOf, tagCounts, webLinksOnly} from './shared.ts'
+import {
+	Clipboard,
+	captureTarget,
+	captureUrl,
+	composeAttempt,
+	openTarget,
+	pasteAttempt,
+	tagCounts,
+	webLinksOnly
+} from './shared.ts'
 
 it('orders tags by how many notes use them, then by name', () => {
 	assert.deepStrictEqual(
@@ -26,9 +35,34 @@ it('keeps web links and turns any other destination into its text', () => {
 	)
 })
 
-it('shows the cover until the pictures are counted, then the first picture as the cover', () => {
-	assert.deepStrictEqual(pathsOf('n', true, 0), ['/api/images/n'])
-	assert.deepStrictEqual(pathsOf('n', false, 0), [])
-	assert.deepStrictEqual(pathsOf('n', true, 2), ['/api/images/n', '/api/notes/n/media/1'])
-	assert.deepStrictEqual(pathsOf('n', false, 1), ['/api/notes/n/media/0'])
+it('opens the exact saved target independently of the link used to join notes', () => {
+	const first = 'https://youtu.be/USeyDcWyVCc?t=90'
+	const later = 'https://m.youtube.com/watch?v=USeyDcWyVCc&t=180#chapter'
+	const selected = 'https://example.com/read?q=a%20b&z=%2B#here'
+	assert.strictEqual(captureUrl(first), captureUrl(later))
+	assert.strictEqual(captureTarget(first), first)
+	assert.strictEqual(captureTarget(later), later)
+	assert.strictEqual(captureTarget(`Clip this: (${selected})`), selected)
+	assert.deepStrictEqual(
+		openTarget({openUrl: Option.some(selected), url: Option.some('https://example.com/read')}),
+		Option.some(selected)
+	)
+	assert.deepStrictEqual(openTarget({openUrl: Option.none(), url: Option.some(first)}), Option.some(first))
+	assert.deepStrictEqual(openTarget({openUrl: Option.some('file:///etc/passwd'), url: Option.none()}), Option.none())
+})
+
+it('keeps an unchanged draft and id on retry but gives edited or re-authorized drafts a new id', () => {
+	const first = composeAttempt('A draft\n', 1)
+	assert.isTrue(Schema.is(Schema.String.check(Schema.isUUID(4)))(first.id))
+	assert.strictEqual(composeAttempt('A draft\n', 1, first), first)
+	assert.notStrictEqual(composeAttempt('A draft', 1, first).id, first.id)
+	assert.notStrictEqual(composeAttempt('A draft\n', 2, first).id, first.id)
+})
+
+it('binds one paste capture to the original photo and assigns another paste its own id', () => {
+	const jpeg = Clipboard.cases.Photo.make({jpeg: '/9j/'})
+	const first = pasteAttempt(jpeg, 1)
+	assert.isTrue(Schema.is(Schema.String.check(Schema.isUUID(4)))(first.id))
+	assert.deepStrictEqual(first.input, jpeg)
+	assert.notStrictEqual(pasteAttempt(jpeg, 1).id, first.id)
 })

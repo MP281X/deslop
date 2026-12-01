@@ -5,11 +5,11 @@ import type {HttpClient} from 'effect/http'
 import {AiGateway, AiUnavailableError, aiFailure} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
-import {normalizeTags} from './tags.ts'
+import {ProviderOrganization, normalizeOrganization} from './tags.ts'
 
-import {fitPictures, fitText} from '#notes/content.ts'
-import {NotesError, Organization} from '#notes/contract.ts'
-import type {Note, Picture, TagEntry} from '#notes/contract.ts'
+import {fitText} from '#notes/content.ts'
+import {NotesError} from '#notes/contract.ts'
+import type {Note, Organization, Picture, TagEntry} from '#notes/contract.ts'
 
 const INSTRUCTIONS = `You turn one saved entry into the note that replaces it. The owner is a developer who skims notes on a phone; AI agents also read the notes to answer questions that draw on many saved sources. Both must get what is worth knowing from the entry at a glance, without opening the source.
 
@@ -138,7 +138,7 @@ export class Organizer extends Context.Service<
 								{content: INSTRUCTIONS, role: 'system'},
 								{
 									content: [
-										...Array.flatMap(fitPictures(input.images), image => [
+										...Array.flatMap(input.images, image => [
 											{text: `${image.label}:`, type: 'text' as const},
 											{data: image.bytes, mediaType: image.type, type: 'file' as const}
 										]),
@@ -147,9 +147,9 @@ export class Organizer extends Context.Service<
 									role: 'user'
 								}
 							],
-							schema: Organization
+							schema: ProviderOrganization
 						})
-						return {...response.value, tags: normalizeTags(response.value.tags)}
+						return yield* normalizeOrganization(response.value)
 					},
 					Effect.timeout('5 minutes'),
 					// An overloaded API or an answer outside the schema usually succeeds on the next try.

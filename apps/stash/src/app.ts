@@ -1,12 +1,13 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 
-import {Array, Boolean, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction} from '@deslop/components/model'
+import {observe} from '@deslop/runtime/client/atom'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
@@ -16,6 +17,7 @@ import {
 	Action,
 	BackToQueue,
 	ReadDraft,
+	ReadPaste,
 	Run,
 	StashReads,
 	StashRoute,
@@ -26,24 +28,37 @@ import {
 	showsDetail
 } from './reads.ts'
 
-import {Kind, NoteId, TagName} from '#notes/contract.ts'
+import {Kind, NoteDetail, NoteId, TagName} from '#notes/contract.ts'
 import type {NoteItem} from '#notes/contract.ts'
-import {NotesModel, allNotes, detailRead, gatedReads, notesFields, notesScreen, select} from '#notes/screen.ts'
+import {
+	NotesModel,
+	allNotes,
+	detailRead,
+	gallerySource,
+	gatedReads,
+	notesFields,
+	notesScreen,
+	select,
+	selectedNote
+} from '#notes/screen.ts'
+import {CaptureAttempt, Clipboard, composeAttempt, pasteAttempt, openTarget} from '#notes/shared.ts'
 
 const Message = UiSchema.TaggedEnum({
 	Account: {result: notesFields.account},
 	Back: {},
-	Body: {result: notesFields.body, revision: Schema.Int},
 	Choose: {id: Schema.String},
 	ClearFilters: {},
 	Compose: {open: Schema.Boolean},
+	Credentials: {generation: Schema.Int},
+	Detail: {result: notesFields.detail, revision: Schema.Int},
 	DismissProblem: {},
 	DismissSaveProblem: {},
 	Draft: {text: Schema.String},
 	FilterTag: {tag: Schema.UndefinedOr(TagName)},
-	Media: {result: notesFields.media, revision: Schema.Int},
+	Gallery: {result: notesFields.gallery, revision: Schema.Int, source: Schema.String},
 	Notes: {result: notesFields.notes},
 	Open: {id: Schema.String},
+	Pasted: {generation: Schema.Int, input: Schema.optional(Clipboard), problem: Schema.optional(Schema.String)},
 	Problem: {text: Schema.UndefinedOr(Schema.String)},
 	Restored: {text: Schema.String},
 	Route: {route: StashRoute},
@@ -66,11 +81,11 @@ function run(action: Action) {
 function noteAction(note: NoteItem, verb: string) {
 	if (verb === 'regenerate') return Action.cases.Regenerate.make({id: note.id})
 	if (verb === 'share') {
-		return Action.cases.Share.make({text: Option.getOrUndefined(note.url) ?? (note.summary || note.title)})
+		return Action.cases.Share.make({text: Option.getOrUndefined(openTarget(note)) ?? (note.summary || note.title)})
 	}
 	if (verb === 'open-link') {
 		return pipe(
-			note.url,
+			openTarget(note),
 			Option.map(url => Action.cases.OpenLink.make({url})),
 			Option.getOrUndefined
 		)
@@ -92,7 +107,7 @@ function readerAction(model: NotesModel, id: string) {
 		),
 		Option.getOrElse(() =>
 			pipe(
-				Option.fromUndefinedOr(model.selected),
+				Option.fromUndefinedOr(selectedNote(model)),
 				Option.map(note => noteAction(note, id)),
 				Option.getOrUndefined
 			)
@@ -103,15 +118,39 @@ function readerAction(model: NotesModel, id: string) {
 // Starts what the person asked of a note, unless another action is under way.
 function start($: Step, action: Action) {
 	if ($.model.pending) return $.model
-	if (Action.isAnyOf(['Capture'])(action)) {
-		if (!$.model.composing || String.isEmpty(String.trim(action.text))) return $.model
-		return $.evolve({pending: true, save: {problem: undefined}}).run(run(action))
-	}
 	return $.evolve({pending: true, problem: undefined}).run(run(action))
 }
 
+function startCapture($: Step, attempt: CaptureAttempt) {
+	const pending = $.evolve({attempt, pending: true, problem: undefined})
+	if (Schema.is(CaptureAttempt.cases.Compose)(attempt)) {
+		return pending.evolve({save: {problem: undefined}}).run(run(Action.cases.Capture.make({attempt})))
+	}
+	return pending.run(run(Action.cases.Capture.make({attempt})))
+}
+
+function save($: Step) {
+	if (
+		$.model.pending ||
+		$.model.generation === undefined ||
+		!$.model.composing ||
+		String.isEmpty(String.trim($.model.draft))
+	) {
+		return $.model
+	}
+	return startCapture($, composeAttempt($.model.draft, $.model.generation, $.model.attempt))
+}
+
+function paste($: Step) {
+	const generation: NotesModel['generation'] = $.model.generation
+	if ($.model.pending || generation === undefined) return $.model
+	return $.evolve({attempt: undefined, pending: true, problem: undefined}).run(
+		Command.map(ReadPaste.make({}), result => Message.Pasted({generation, ...result}))
+	)
+}
+
 function compose($: Step, open: boolean) {
-	return $.evolve({composing: open, save: undefined})
+	return $.evolve({composing: open})
 }
 
 // The queue narrowed by a source choice, or none when the choice names none.
@@ -126,8 +165,14 @@ function filtered($: Step, id: string) {
 function chosen($: Step, id: string) {
 	if (id === 'compose') return compose($, true)
 	if (id === 'compose-cancel') return compose($, false)
-	if (id === 'compose-save') return start($, Action.cases.Capture.make({text: $.model.draft}))
-	if (id === 'paste') return start($, Action.cases.Paste.make({}))
+	if (id === 'compose-save') return save($)
+	if (id === 'paste') return paste($)
+	if (id === 'paste-retry') {
+		if (!$.model.pending && Schema.is(CaptureAttempt.cases.Paste)($.model.attempt)) {
+			return startCapture($, $.model.attempt)
+		}
+		return $.model
+	}
 	const narrowed = filtered($, id)
 	if (narrowed !== undefined) return narrowed
 	const action = readerAction($.model, id)
@@ -144,18 +189,20 @@ const Screen = Component.define({
 	init: $ =>
 		$.set({
 			account: AsyncResult.initial(),
-			body: AsyncResult.initial(),
+			attempt: undefined,
 			composing: false,
+			detail: AsyncResult.initial(),
 			draft: '',
+			gallery: AsyncResult.initial(),
+			generation: undefined,
 			kind: undefined,
-			media: AsyncResult.initial(),
 			notes: AsyncResult.initial(),
 			pending: false,
 			problem: undefined,
 			revision: 0,
 			route: $.props.route,
 			save: undefined,
-			selected: undefined,
+			selectedId: noteOf($.props.route),
 			tag: undefined
 		}).run(Command.map(ReadDraft.make({}), text => Message.Restored({text}))),
 	parts: (p, model) => {
@@ -199,10 +246,9 @@ const Screen = Component.define({
 			paste: p.part((el, event: string) => el.on(event, Message.Choose({id: 'paste'}))),
 			// A blocking refusal or outage on the account, or a refusal of the notes, is what the shell judges; a route that is not one comes first.
 			reads: Boolean.match(notFound, {onFalse: () => gatedReads(model), onTrue: () => []}),
+			retryPaste: p.part((el, event: string) => el.on(event, Message.Choose({id: 'paste-retry'}))),
 			routeMissing: notFound || notes.detailMissing,
-			save: p.part((el, event: string) =>
-				el.on(event, Message.Run({action: Action.cases.Capture.make({text: model.draft})}))
-			),
+			save: p.part((el, event: string) => el.on(event, Message.Choose({id: 'compose-save'}))),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: noteOf(model.route) ?? 'note',
@@ -217,11 +263,8 @@ const Screen = Component.define({
 		const admitted =
 			Option.isSome(AsyncResult.value($.model.account)) &&
 			!(AsyncResult.isFailure($.model.account) && isDeniedCause($.model.account.cause))
-		const item = pipe(
-			Option.fromUndefinedOr($.model.selected),
-			Option.filter(() => admitted),
-			Option.getOrUndefined
-		)
+		const id = $.model.selectedId
+		const source = gallerySource($.model)
 		return [
 			Router.subscription(StashRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
@@ -232,9 +275,23 @@ const Screen = Component.define({
 				)
 			),
 			Subscription.make(
+				'credentials',
+				Stream.unwrap(
+					Effect.map(StashReads, reads => observe(reads.credentials, generation => Message.Credentials({generation})))
+				)
+			),
+			Subscription.make(
 				'activation',
 				Stream.map(activated, () => Message.Wake())
 			),
+			admitted &&
+				id !== undefined &&
+				Subscription.make('detail', $.model.revision, revision =>
+					observeRead(
+						StashReads.useSync(reads => reads.detailAtoms(id)),
+						result => Message.Detail({result, revision})
+					)
+				),
 			admitted &&
 				Subscription.make(
 					'notes',
@@ -243,18 +300,13 @@ const Screen = Component.define({
 						result => Message.Notes({result})
 					)
 				),
-			item !== undefined &&
-				Subscription.make('body', $.model.revision, revision =>
+			admitted &&
+				id !== undefined &&
+				source !== undefined &&
+				Subscription.make('gallery', [$.model.revision, source] as const, key =>
 					observeRead(
-						StashReads.useSync(reads => reads.bodyAtoms(item)),
-						result => Message.Body({result, revision})
-					)
-				),
-			item !== undefined &&
-				Subscription.make('media', $.model.revision, revision =>
-					observeRead(
-						StashReads.useSync(reads => reads.mediaAtoms(item)),
-						result => Message.Media({result, revision})
+						StashReads.useSync(reads => reads.galleryAtoms({id, source: key[1]})),
+						result => Message.Gallery({result, revision: key[0], source: key[1]})
 					)
 				)
 		]
@@ -266,31 +318,78 @@ const Screen = Component.define({
 			}
 			return $.evolve({
 				account: input.result,
-				body: AsyncResult.initial(),
-				media: AsyncResult.initial(),
+				attempt: undefined,
+				detail: AsyncResult.initial(),
+				gallery: AsyncResult.initial(),
 				notes: AsyncResult.initial(),
-				selected: undefined
+				revision: $.model.revision + 1,
+				selectedId: noteOf($.model.route)
 			})
 		},
 		Back: $ => $.run(Command.asNoop(BackToQueue.make({narrowOnly: false}))),
-		Body: ($, input) => {
-			if ($.model.selected === undefined || $.model.revision !== input.revision) return $.model
-			return $.evolve({body: detailRead($.model.body, input.result)})
-		},
 		Choose: ($, input) => chosen($, input.id),
 		ClearFilters: $ => $.set(select({...$.model, kind: undefined, tag: undefined})),
 		Compose: ($, input) => compose($, input.open),
-		DismissProblem: $ => $.evolve({problem: undefined}),
+		Credentials: ($, input) => {
+			if ($.model.generation === input.generation) return $.model
+			return $.evolve({attempt: undefined, generation: input.generation, pending: false})
+		},
+		Detail: ($, input) => {
+			if ($.model.revision !== input.revision) return $.model
+			const updated = {...$.model, detail: detailRead($.model.detail, input.result)}
+			const next = Boolean.match(gallerySource(updated) === gallerySource($.model), {
+				onFalse: () => ({...updated, gallery: AsyncResult.initial()}),
+				onTrue: () => updated
+			})
+			if (
+				!AsyncResult.isSuccess(input.result) ||
+				noteOf($.model.route) === undefined ||
+				noteOf($.model.route) !== $.model.selectedId
+			) {
+				return $.set(next)
+			}
+			return Option.match(
+				NoteDetail.match(input.result.value, {
+					Joined: found => Option.some(StashRoute.Home({search: {note: found.into, pane: 'detail'}})),
+					Missing: () => Option.none<StashRoute>(),
+					Present: () => Option.none<StashRoute>(),
+					Removed: () => Option.some(StashRoute.Home({search: {}}))
+				}),
+				{
+					onNone: () => $.set(next),
+					onSome: target =>
+						$.set(select({...next, route: target})).run(Command.asNoop(Router.replace(StashRoute, target)))
+				}
+			)
+		},
+		DismissProblem: $ => {
+			if (!$.model.composing && $.model.problem === undefined) return $.evolve({save: undefined})
+			return $.evolve({
+				attempt: Boolean.match(Schema.is(CaptureAttempt.cases.Paste)($.model.attempt), {
+					onFalse: () => $.model.attempt,
+					onTrue: Function.constUndefined
+				}),
+				problem: undefined
+			})
+		},
 		DismissSaveProblem: $ => $.evolve({save: undefined}),
-		Draft: ($, input) => $.evolve({draft: input.text}).run(Command.asNoop(StoreDraft.make({text: input.text}))),
+		Draft: ($, input) => {
+			const next = $.evolve({draft: input.text})
+			if (Schema.is(CaptureAttempt.cases.Compose)($.model.attempt) && $.model.attempt.text !== input.text) {
+				return next
+					.evolve({attempt: undefined, save: undefined})
+					.run(Command.asNoop(StoreDraft.make({text: input.text})))
+			}
+			return next.run(Command.asNoop(StoreDraft.make({text: input.text})))
+		},
 		FilterTag: ($, input) => {
 			const next = $.set(select({...$.model, tag: input.tag}))
 			if (showsDetail($.model.route)) return next.run(Command.asNoop(BackToQueue.make({narrowOnly: true})))
 			return next
 		},
-		Media: ($, input) => {
-			if ($.model.selected === undefined || $.model.revision !== input.revision) return $.model
-			return $.evolve({media: detailRead($.model.media, input.result)})
+		Gallery: ($, input) => {
+			if ($.model.revision !== input.revision || gallerySource($.model) !== input.source) return $.model
+			return $.evolve({gallery: detailRead($.model.gallery, input.result)})
 		},
 		Notes: ($, input) => $.set(select({...$.model, notes: input.result})),
 		Open: ($, input) => {
@@ -301,6 +400,11 @@ const Screen = Component.define({
 				onTrue: () => Router.replace(StashRoute, route)
 			})
 			return compose($, false).run(Command.asNoop(navigate))
+		},
+		Pasted: ($, input) => {
+			if (!$.model.pending || $.model.generation !== input.generation) return $.model
+			if (input.input === undefined) return $.evolve({pending: false, problem: input.problem})
+			return startCapture($, pasteAttempt(input.input, input.generation))
 		},
 		Problem: ($, input) => {
 			if (input.text === undefined) return $.model
@@ -318,12 +422,16 @@ const Screen = Component.define({
 		Settled: ($, input) => {
 			const next = $.evolve({pending: false})
 			if (!Action.isAnyOf(['Capture'])(input.action)) return next.evolve({problem: input.problem})
+			if (input.action.attempt.generation !== $.model.generation) return $.model
+			if (Schema.is(CaptureAttempt.cases.Paste)(input.action.attempt)) {
+				if (input.problem === undefined) return next.evolve({attempt: undefined, problem: undefined})
+				return next.evolve({problem: input.problem})
+			}
 			if (input.problem !== undefined) {
-				if ($.model.save === undefined) return next
 				return next.evolve({save: {problem: input.problem}})
 			}
-			const close = compose(next.evolve({problem: undefined}), false)
-			if ($.model.draft !== input.action.text) return close
+			const close = compose(next.evolve({attempt: undefined, problem: undefined, save: undefined}), false)
+			if ($.model.draft !== input.action.attempt.text) return close
 			return close.evolve({draft: ''}).run(Command.asNoop(StoreDraft.make({text: ''})))
 		},
 		Wake: $ => $.run(Command.map(Wake.make({refresh: true}), text => Message.Problem({text})))

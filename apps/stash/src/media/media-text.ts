@@ -242,33 +242,5 @@ export function captionTranscript(input: {authored: boolean; vtt: string}) {
 	)
 }
 
-const spoken = String.replace(/^\[[^\]]+\] /u, '')
-
-// Transcription can turn music into looping words, so a line repeating the one before it or mostly repeating one word is dropped; any speech left is kept however short or sparse, since unspaced languages and quiet talk have few words a minute.
-export function speechOnly(transcript: string) {
-	return pipe(
-		String.split(transcript, '\n'),
-		Array.filter(String.isNonEmpty),
-		Array.dedupeAdjacentWith((left, right) => spoken(left) === spoken(right)),
-		Array.filter(line => {
-			const words = pipe(
-				spoken(line),
-				String.toLowerCase,
-				String.split(/[^\p{L}\p{N}']+/u),
-				Array.filter(String.isNonEmpty)
-			)
-			return Array.isReadonlyArrayNonEmpty(words) && Array.dedupe(words).length * 3 > words.length
-		}),
-		Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-		Option.map(lines =>
-			pipe(
-				lines,
-				Array.map(line => `${line}\n`),
-				Array.join('')
-			)
-		)
-	)
-}
-
 // A local input opens only files, so a crafted container or playlist cannot make ffmpeg or ffprobe fetch.
 export const LOCAL_ONLY = ['-protocol_whitelist', 'file']

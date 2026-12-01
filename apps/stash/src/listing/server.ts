@@ -9,8 +9,8 @@ import {
 	Function,
 	HashSet,
 	Layer,
+	MutableHashMap,
 	Option,
-	Ref,
 	Schema,
 	Stream,
 	String,
@@ -18,12 +18,32 @@ import {
 	pipe
 } from 'effect'
 
+import {Digest} from 'effect/crypto'
+import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import type {UserId} from '@deslop/runtime/shared/auth'
+
+import {saveState} from '#activity/contract.ts'
 import {queryWords} from '#notes/content.ts'
-import {Note, NoteChangeVersion, NoteId, NoteItem, NotesCursor, NotesError} from '#notes/contract.ts'
-import {asNotesError, asStorageNotesError, missing} from '#notes/server.ts'
+import {
+	Note,
+	NoteChangeVersion,
+	NoteDestination,
+	NoteDetail,
+	NoteId,
+	NoteItem,
+	NotesCursor,
+	NotesError,
+	SavedTextLimit
+} from '#notes/contract.ts'
+import type {NotesEvent} from '#notes/contract.ts'
+import {Runs} from '#notes/runs.ts'
+import {Notes, asNotesError, asStorageNotesError, missing} from '#notes/server.ts'
+import {coverPath} from '#notes/shared.ts'
 import {Sources} from '#sources/server.ts'
+
+const NO_PICTURE = NotesError.make({message: 'This note has no such picture.'})
 
 // A source that failed is asked again soon.
 function lifetime<A, E>(exit: Exit.Exit<A, E>) {
@@ -33,37 +53,42 @@ function lifetime<A, E>(exit: Exit.Exit<A, E>) {
 	})
 }
 
+function cut(version: Option.Option<number>, ...events: NotesEvent[]) {
+	return [version, events] as const
+}
+
 // What the person reads of the notes: the list and its changes, a note's text, and the pictures its post shows.
 export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/server/Listing', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const sources = yield* Sources
+		const notes = yield* Notes
+		const runs = yield* Runs
+		const digest = yield* Digest.Digest
+		const reactivity = yield* Reactivity.Reactivity
+		const galleryGenerations = MutableHashMap.empty<string, number>()
 		// The server keeps no pictures on disk: what a post shows is read from its source when a note opens and held in memory for a few minutes, so the phone's requests for its pictures share one read.
-		const lists = yield* Cache.makeWith(sources.photos, {capacity: 32, timeToLive: lifetime})
-		// A residential exit is sometimes offline, so a picture gets two more tries, each from another address.
-		const pictures = yield* Cache.makeWith(
-			(url: string) => Effect.retry(sources.image(url), {times: 2, while: error => error.reason === 'Unreachable'}),
+		const lists = yield* Cache.makeWith(
+			Effect.fnUntraced(function* (link: string) {
+				const generation = pipe(galleryGenerations, MutableHashMap.get(link), Option.getOrElse(Function.constant(0)))
+				const links = yield* sources.photos(link)
+				return {
+					generation,
+					links,
+					revision: yield* digest.digestHex(
+						Digest.sha256,
+						new TextEncoder().encode(Array.join([`${generation}`, ...links], '\n'))
+					)
+				}
+			}),
 			{capacity: 32, timeToLive: lifetime}
 		)
-		const mediaReader = {
-			count: Effect.fnUntraced(function* (link: string) {
-				return (yield* Cache.get(lists, link)).length
-			}),
-			file: Effect.fnUntraced(function* (link: string, index: number) {
-				const url = yield* pipe(
-					lists,
-					Cache.get(link),
-					Effect.flatMap(list =>
-						pipe(
-							Array.get(list, index),
-							Effect.fromOption,
-							Effect.mapError(() => NotesError.make({message: 'This note has no such picture.'}))
-						)
-					)
-				)
-				return yield* Cache.get(pictures, url)
-			})
-		}
+		// A residential exit is sometimes offline, so a picture gets two more tries, each from another address.
+		const pictures = yield* Cache.makeWith(
+			(key: {readonly url: string; readonly revision: string}) =>
+				Effect.retry(sources.image(key.url), {times: 2, while: error => error.reason === 'Unreachable'}),
+			{capacity: 32, timeToLive: lifetime}
+		)
 		// The list's columns, named by the model, and the note's tags in the order the AI gave them as one JSON array.
 		const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['status'])))},
 			CASE WHEN status = 'refreshing' THEN 'organizing' ELSE status END AS status, (
@@ -98,15 +123,24 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 			Result: NoteItem,
 			execute: id => sql`SELECT ${itemColumns} FROM notes WHERE id = ${id}`
 		})
-		const findBody = SqlSchema.findOneOption({
+		const findDetail = SqlSchema.findOneOption({
 			Request: NoteId,
-			Result: Schema.Struct(Struct.pick(Note.fields, ['body'])),
-			execute: id => sql`SELECT body FROM notes WHERE id = ${id}`
+			Result: Schema.Struct({
+				...NoteItem.fields,
+				body: Note.fields.body,
+				savedText: Schema.OptionFromNullOr(Schema.String)
+			}),
+			execute: id => sql`
+				SELECT ${itemColumns}, nullif(body, '') AS body,
+					CASE WHEN nullif(body, '') IS NULL
+						THEN nullif(substr(text, 1, ${SavedTextLimit}), '') END AS savedText
+				FROM notes WHERE id = ${id}
+			`
 		})
-		const findUrl = SqlSchema.findOneOption({
+		const findMedia = SqlSchema.findOneOption({
 			Request: NoteId,
-			Result: Schema.Struct(Struct.pick(Note.fields, ['url'])),
-			execute: id => sql`SELECT url FROM notes WHERE id = ${id}`
+			Result: Schema.Struct(Struct.pick(Note.fields, ['coverRevision', 'url'])),
+			execute: id => sql`SELECT coverRevision, url FROM notes WHERE id = ${id}`
 		})
 		const latestVersion = SqlSchema.findOne({
 			Request: Schema.Void,
@@ -156,73 +190,114 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		}
 		function mediaLink(id: NoteId) {
 			return Effect.map(
-				asNotesError(findUrl(id)),
+				asNotesError(findMedia(id)),
 				Option.flatMap(note => note.url)
 			)
 		}
 
-		return {
-			body: Effect.fn('Listing.body')(function* (id: NoteId) {
-				return yield* Effect.flatMap(
-					asNotesError(findBody(id)),
-					Option.match({onNone: () => Effect.fail(missing), onSome: Effect.succeed})
-				)
-			}),
-			// What the phone watches: the whole list first, then only what changed, after each commit.
-			events: pipe(
-				Stream.unwrap(
-					Effect.gen(function* () {
-						const cursor = yield* Ref.make(Option.none<number>())
-						return pipe(
-							sql.reactive(['notes'], Effect.void),
-							// Commits a slow reader has not caught up with wait as one, since the next read takes every change after its cursor.
-							Stream.buffer({capacity: 1, strategy: 'sliding'}),
-							Stream.mapEffect(() =>
-								sql.withTransaction(
-									Effect.gen(function* () {
-										const previous = yield* Ref.get(cursor)
-										const reset = Option.isNone(previous)
-										// A reset sends every note, so it reads only the newest version, not every change and tombstone before it.
-										const changes = yield* Option.match(previous, {
-											onNone: () => Effect.succeed(Array.empty<NoteChangeVersion>()),
-											onSome: listChanges
+		function detailRead(id: NoteId) {
+			return Effect.flatMap(
+				findDetail(id),
+				Option.match({
+					onNone: () => notes.destination(id),
+					onSome: row =>
+						Effect.succeed<NoteDetail>(
+							NoteDetail.cases.Present.make({
+								body: row.body,
+								item: NoteItem.make(
+									pipe(
+										notes.problem(id),
+										Option.filter(() => row.status === 'organizing'),
+										Option.match({
+											onNone: () => Struct.pick(row, Struct.keys(NoteItem.fields)),
+											onSome: error => ({
+												...Struct.pick(row, Struct.keys(NoteItem.fields)),
+												issue: Option.some(error),
+												status: 'failed' as const
+											})
 										})
-										const version = yield* Option.match(Array.last(changes), {
-											onNone: () =>
-												Option.match(previous, {
-													onNone: () => Effect.map(latestVersion(), row => row.version),
-													onSome: Effect.succeed
-												}),
-											onSome: row => Effect.succeed(row.version)
-										})
-										const items = yield* Boolean.match(reset, {
-											onFalse: () => changedItems(Array.map(changes, row => row.id)),
-											onTrue: () => listItems()
-										})
-										const present = HashSet.fromIterable(Array.map(items, item => item.id))
-										yield* Ref.set(cursor, Option.some(version))
-										return {
-											removed: pipe(
-												changes,
-												Array.filter(row => !HashSet.has(present, row.id)),
-												Array.map(row => row.id)
-											),
-											reset,
-											upserted: items
-										}
-									})
-								)
-							)
+									)
+								),
+								savedText: row.savedText
+							})
 						)
-					})
+				})
+			)
+		}
+		const compareDetails = Schema.toEquivalence(NoteDetail)
+
+		// Read one committed cut; the stream advances its cursor only after the transaction succeeds.
+		const readCut = Effect.fnUntraced(function* (previous: Option.Option<number>) {
+			const changes = yield* Option.match(previous, {
+				onNone: () => Effect.succeed(Array.empty<NoteChangeVersion>()),
+				onSome: listChanges
+			})
+			if (Option.isNone(previous)) {
+				return cut(yield* Effect.map(latestVersion(), row => Option.some(row.version)), {
+					removed: [],
+					reset: true,
+					upserted: yield* listItems()
+				})
+			}
+			if (!Array.isReadonlyArrayNonEmpty(changes)) return cut(previous)
+			const items = yield* changedItems(Array.map(changes, row => row.id))
+			const present = HashSet.fromIterable(Array.map(items, item => item.id))
+			return cut(Option.some(Array.lastNonEmpty(changes).version), {
+				removed: pipe(
+					changes,
+					Array.filter(row => !HashSet.has(present, row.id)),
+					Array.map(row => row.id)
 				),
-				Stream.filter(
-					event =>
-						event.reset || Array.isReadonlyArrayNonEmpty(event.upserted) || Array.isReadonlyArrayNonEmpty(event.removed)
+				reset: false,
+				upserted: items
+			})
+		})
+
+		return {
+			detail: (id: NoteId) =>
+				pipe(
+					sql.reactive({noteDetail: [id], noteRetirements: []}, sql.withTransaction(detailRead(id))),
+					Stream.changesWith(compareDetails),
+					Stream.mapError(asStorageNotesError),
+					Stream.withSpan('Notes.detail', {attributes: {'rpc.stream': true}})
+				),
+			// A slow queue reader coalesces signals, never patches: the next committed cut takes every change since its cursor.
+			events: pipe(
+				sql.reactive(['notes'], Effect.void),
+				Stream.buffer({capacity: 1, strategy: 'sliding'}),
+				Stream.mapAccumEffect(
+					() => Option.none<number>(),
+					previous => sql.withTransaction(readCut(previous))
 				),
 				Stream.mapError(asStorageNotesError),
 				Stream.withSpan('Notes.events', {attributes: {'rpc.stream': true}})
 			),
+			// Hydrate independently of the selected-note stream. Only the note's current, checked source may fill its gallery.
+			gallery: (id: NoteId, source: string) =>
+				pipe(
+					sql.reactive(
+						{noteDetail: [id], stashGallery: [source]},
+						Effect.gen(function* () {
+							const note = pipe(
+								yield* asNotesError(findMedia(id)),
+								Option.filter(found => Option.contains(found.url, source)),
+								Option.getOrUndefined
+							)
+							if (note === undefined) return []
+							const gallery = yield* Cache.get(lists, source)
+							const paths = Array.map(
+								gallery.links,
+								(_, index) => `/api/notes/${id}/media/${gallery.revision}/${index}`
+							)
+							// Keep the cover on open. Regenerate can show a fresh first slide without changing the saved cover.
+							const cover = coverPath({coverRevision: note.coverRevision, id})
+							if (gallery.generation !== 0 || cover === undefined || Array.isReadonlyArrayEmpty(paths)) return paths
+							return [cover, ...Array.drop(paths, 1)]
+						})
+					),
+					Stream.changesWith(Schema.toEquivalence(Schema.Array(Schema.String))),
+					Stream.withSpan('Listing.gallery', {attributes: {'rpc.stream': true}})
+				),
 			item: Effect.fn('Listing.item')(savedItem),
 			// A page of the notes matching a query, newest first, and how many match in all.
 			list: Effect.fn('Listing.list')(function* (input: {
@@ -250,23 +325,77 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					total: total.count
 				}
 			}),
-			// How many pictures the note's post shows, read from its source now; a note without a link has none.
-			media: Effect.fn('Listing.media')(function* (id: NoteId) {
-				return yield* Effect.flatMap(
-					mediaLink(id),
-					Option.match({onNone: () => Effect.succeed(0), onSome: mediaReader.count})
-				)
+			mediaFile: Effect.fn('Listing.mediaFile')(
+				function* (id: NoteId, revision: string, index: number) {
+					const note = yield* pipe(findMedia(id), asNotesError, Effect.flatMap(Effect.fromOption))
+					const link = yield* Effect.fromOption(note.url)
+					const gallery = yield* Cache.get(lists, link)
+					// A stale picture request can be the first to rediscover the gallery after an eviction.
+					if (gallery.revision !== revision) {
+						yield* reactivity.invalidate({stashGallery: [link]})
+						return yield* NO_PICTURE
+					}
+					const image = pipe(
+						gallery.links,
+						Array.get(index),
+						Effect.fromOption,
+						Effect.flatMap(url => Cache.get(pictures, {revision, url}))
+					)
+					const cover = Option.getOrUndefined(note.coverRevision)
+					if (gallery.generation === 0 || index !== 0 || cover === undefined) return yield* image
+					return yield* Effect.catchTag(image, 'NotesError', () => notes.image(id, cover))
+				},
+				Effect.catchTag('NoSuchElementError', () => Effect.fail(NO_PICTURE))
+			),
+			regenerate: Effect.fn('Listing.regenerate')(function* (user: UserId, id: NoteId) {
+				yield* notes.regenerate(user, id)
+				yield* Option.match(yield* mediaLink(id), {
+					onNone: () => Effect.void,
+					onSome: Effect.fnUntraced(function* (source) {
+						MutableHashMap.modifyAt(galleryGenerations, source, prior =>
+							Option.some(1 + Option.getOrElse(prior, Function.constant(0)))
+						)
+						yield* Cache.invalidate(lists, source)
+						yield* reactivity.invalidate({stashGallery: [source]})
+					})
+				})
 			}),
-			mediaFile: Effect.fn('Listing.mediaFile')(function* (id: NoteId, index: number) {
-				const link = yield* pipe(
-					mediaLink(id),
-					Effect.flatMap(Effect.fromOption),
-					Effect.catchTag('NoSuchElementError', () => NotesError.make({message: 'This note has no media.'}))
+			// The capture id follows a shortened link into the existing note when the resolver joins them.
+			saveActivity: (id: NoteId) =>
+				Stream.changes(
+					sql.reactive(
+						['notes', 'stashProgress'],
+						pipe(
+							Effect.gen(function* () {
+								const target = yield* Option.match(yield* notes.findNote(id), {
+									onNone: () =>
+										Effect.flatMap(
+											notes.destination(id),
+											NoteDestination.match({
+												Joined: result => Effect.asSome(notes.get(result.into)),
+												Missing: () => Effect.fail(missing),
+												Removed: () => Effect.succeedNone
+											})
+										),
+									onSome: Effect.succeedSome
+								})
+								return Option.map(target, current => {
+									const state = saveState(current)
+									if (state.status !== 'organizing') return state
+									if (Option.isSome(notes.problem(current.id))) return {...state, status: 'failed' as const}
+									return Option.match(runs.trackedOf(current.id), {
+										onNone: () => state,
+										onSome: transcription => ({...state, ...transcription})
+									})
+								})
+							}),
+							sql.withTransaction,
+							asNotesError
+						)
+					)
 				)
-				return yield* mediaReader.file(link, index)
-			})
 		}
 	})
 }) {
-	static readonly layer = Layer.effect(this, this.make)
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), Digest.layerWebCrypto)
 }

@@ -13,23 +13,22 @@ import {
 	Predicate,
 	Schema,
 	Stream,
-	String,
 	pipe
 } from 'effect'
 
-import {SecureRandom} from 'effect/crypto'
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
 import {backOrHome} from '@deslop/components/navigation'
 import {foldDeltas} from '@deslop/runtime/client/delta-stream'
-import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
+import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
-import {NoteId, NotesRpcs} from '#notes/contract.ts'
-import type {NoteItem, NotesError} from '#notes/contract.ts'
+import {NoteId, NotesError, NotesRpcs} from '#notes/contract.ts'
+import type {NoteItem} from '#notes/contract.ts'
+import {CaptureAttempt, Clipboard} from '#notes/shared.ts'
 
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
@@ -57,7 +56,13 @@ const newestFirst = pipe(
 )
 const apply = listReducer(newestFirst, (note: NoteItem) => note.id)
 
+const changedAccount = NotesError.make({message: 'The account changed before Stash sent the save.'})
+
 function makeReads(shell: Context.Service.Shape<typeof Shell>) {
+	function active(registry: AtomRegistry.AtomRegistry, generation: number) {
+		return !registry.get(shell.blocked) && registry.get(shell.credentials) === generation
+	}
+
 	class Client extends AtomRpc.Service<Client>()('Stash/Rpc', {
 		group: NotesRpcs.middleware(RpcStream),
 		protocol: shell.protocol
@@ -71,16 +76,9 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		)
 	)
 
-	function detailAtom<A, E>(read: Effect.Effect<A, E, Client>) {
-		return Client.runtime.atom(get => keepValueThroughOutages(get, Stream.fromEffect(read)))
-	}
-
-	// When an item changes, reread its body and pictures.
-	const bodyAtoms = Atom.family((item: NoteItem) =>
-		detailAtom(Effect.flatMap(Client, call => call('notes.body', {id: item.id})))
-	)
-	const mediaAtoms = Atom.family((item: NoteItem) =>
-		detailAtom(Effect.flatMap(Client, call => call('notes.media', {id: item.id})))
+	const detailAtoms = Atom.family((id: NoteId) => liveAtom(Client, 'notes.detail', {id}))
+	const galleryAtoms = Atom.family((note: {readonly id: NoteId; readonly source: string}) =>
+		liveAtom(Client, 'notes.gallery', note)
 	)
 
 	function write<A, E>(registry: AtomRegistry.AtomRegistry, effect: Effect.Effect<A, E, Client>) {
@@ -93,13 +91,18 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 
 	return {
 		account: shell.account,
-		bodyAtoms,
-		capture: (registry: AtomRegistry.AtomRegistry, text: string) =>
+		active,
+		capture: (registry: AtomRegistry.AtomRegistry, id: NoteId, text: string, generation: number) =>
 			write(
 				registry,
-				Effect.flatMap(Client, call => call('notes.capture', {id: NoteId.make(SecureRandom.uuidV4Unsafe()), text}))
+				Effect.flatMap(Client, call => {
+					if (!active(registry, generation)) return Effect.fail(changedAccount)
+					return call('notes.capture', {id, text})
+				})
 			),
-		mediaAtoms,
+		credentials: shell.credentials,
+		detailAtoms,
+		galleryAtoms,
 		notesAtom,
 		regenerate: (registry: AtomRegistry.AtomRegistry, id: NoteId) =>
 			write(
@@ -122,7 +125,8 @@ export class Device extends Context.Service<
 		readonly activation: Stream.Stream<void>
 		readonly narrow: () => boolean
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
-		readonly paste: Effect.Effect<Option.Option<string>, NotesError>
+		readonly paste: Effect.Effect<Clipboard, NotesError>
+		readonly savePhoto: (id: NoteId, jpeg: string) => Effect.Effect<void, NotesError>
 		readonly readDraft: () => string
 		readonly settleShares: Effect.Effect<readonly string[], NotesError>
 		readonly share: (text: string) => Effect.Effect<void, NotesError>
@@ -135,9 +139,8 @@ export const activated = Stream.unwrap(Effect.map(Device, device => device.activ
 
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
-	Capture: {text: Schema.String},
+	Capture: {attempt: CaptureAttempt},
 	OpenLink: {url: Schema.String},
-	Paste: {},
 	Regenerate: {id: NoteId},
 	Share: {text: Schema.String}
 })
@@ -151,6 +154,31 @@ function problemText(cause: Cause.Cause<unknown>) {
 	return 'Stash could not complete this action.'
 }
 
+type Services = Effect.Success<typeof services>
+
+const sendCapture = Effect.fnUntraced(
+	function* (use: Services, attempt: CaptureAttempt) {
+		if (!use.reads.active(use.registry, attempt.generation)) {
+			return yield* changedAccount
+		}
+		function text(value: string) {
+			return Effect.asVoid(use.reads.capture(use.registry, attempt.id, value, attempt.generation))
+		}
+		yield* CaptureAttempt.match(attempt, {
+			Compose: input => text(input.text),
+			Paste: input =>
+				Clipboard.match(input.input, {
+					Link: link => text(link.text),
+					Photo: photo => use.device.savePhoto(input.id, photo.jpeg)
+				})
+		})
+	},
+	Effect.timeoutOrElse({
+		duration: '1 minute',
+		orElse: () => NotesError.make({message: 'Stash did not confirm the save. Retry to finish or check it.'})
+	})
+)
+
 // Runs what the person asked of a note, and answers with what went wrong, if anything.
 export class Run extends Command.Service<Run>()('Stash/Run', {
 	args: {action: Action},
@@ -162,20 +190,33 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 			use => request =>
 				Effect.matchCause(
 					Action.match(request.action, {
-						Capture: input => Effect.asVoid(use.reads.capture(use.registry, String.trim(input.text))),
+						Capture: input => sendCapture(use, input.attempt),
 						OpenLink: input => use.device.openLink(input.url),
-						Paste: () =>
-							Effect.flatMap(
-								use.device.paste,
-								Option.match({
-									onNone: () => Effect.void,
-									onSome: text => Effect.asVoid(use.reads.capture(use.registry, text))
-								})
-							),
 						Regenerate: input => use.reads.regenerate(use.registry, input.id),
 						Share: input => use.device.share(input.text)
 					}),
 					{onFailure: problemText, onSuccess: Function.constUndefined}
+				)
+		)
+	)
+}
+
+// Read the clipboard before sending anything, so retry can send exactly this input without asking it again.
+export class ReadPaste extends Command.Service<ReadPaste>()('Stash/ReadPaste', {
+	args: {},
+	success: Schema.Struct({input: Schema.optional(Clipboard), problem: Schema.optional(Schema.String)})
+}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Device,
+			device => () =>
+				pipe(
+					device.paste,
+					Effect.timeoutOrElse({
+						duration: '1 minute',
+						orElse: () => NotesError.make({message: 'The clipboard could not be read in time.'})
+					}),
+					Effect.matchCause({onFailure: cause => ({problem: problemText(cause)}), onSuccess: input => ({input})})
 				)
 		)
 	)
@@ -238,6 +279,6 @@ export class BackToQueue extends Command.Service<BackToQueue>()('Stash/BackToQue
 
 // Stash's own part of what a host mounts on: its reads, and the commands that run on them and on the device.
 export const layerStash = Layer.provideMerge(
-	Layer.mergeAll(Run.layer, Wake.layer, ReadDraft.layer, StoreDraft.layer, BackToQueue.layer),
+	Layer.mergeAll(Run.layer, Wake.layer, ReadPaste.layer, ReadDraft.layer, StoreDraft.layer, BackToQueue.layer),
 	StashReads.layer
 )

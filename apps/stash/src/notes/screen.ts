@@ -1,7 +1,7 @@
 import {MarkdownParser} from '@effect/ui/html'
 
 import type {DateTime} from 'effect'
-import {Array, Boolean, Cause, Equal, Function, Option, Result, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Cause, Function, Option, Result, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -13,13 +13,14 @@ import {Account} from '@deslop/runtime/shared/schema'
 
 import {StashRoute, noteOf} from '#reads'
 
-import {Kind, Note, NoteItem, NotesError, TagName} from './contract.ts'
+import {Kind, NoteDetail, NoteId, NoteItem, NotesError, TagName} from './contract.ts'
 import {
-	isWebLink,
+	CaptureAttempt,
+	openTarget,
 	issueOf,
 	kindOf,
 	kinds,
-	pathsOf,
+	coverPath,
 	rowOf,
 	savedOf,
 	sourceLabelOf,
@@ -37,24 +38,26 @@ const ReadFailure = Schema.Union([
 	Schema.declare(Cause.isNoSuchElementError)
 ])
 const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
-const ReadBody = AsyncResult.Schema({error: ReadFailure, success: Schema.Struct({body: Note.json.fields.body})})
-const ReadMedia = AsyncResult.Schema({error: ReadFailure, success: Schema.Finite})
+const ReadDetail = AsyncResult.Schema({error: ReadFailure, success: NoteDetail})
+const ReadGallery = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(Schema.String)})
 
 // What the screen keeps of the notes: the reads, the note open and the filters on the queue, the draft and what the last action said.
 export const notesFields = {
 	account: ReadAccount,
-	body: ReadBody,
+	attempt: Schema.UndefinedOr(CaptureAttempt),
 	composing: Schema.Boolean,
+	detail: ReadDetail,
 	draft: Schema.String,
+	gallery: ReadGallery,
+	generation: Schema.UndefinedOr(Schema.Int),
 	kind: Schema.UndefinedOr(Kind),
-	media: ReadMedia,
 	notes: ReadNotes,
 	pending: Schema.Boolean,
 	problem: Schema.UndefinedOr(Schema.String),
 	revision: Schema.Int,
 	route: StashRoute,
 	save: Schema.UndefinedOr(Schema.Struct({problem: Schema.UndefinedOr(Schema.String)})),
-	selected: Schema.UndefinedOr(NoteItem.json),
+	selectedId: Schema.UndefinedOr(NoteId),
 	tag: Schema.UndefinedOr(TagName)
 }
 
@@ -81,21 +84,38 @@ function visibleNotes(state: NotesModel) {
 	)
 }
 
-// The note the route names, or the newest one the queue shows when it names none; a new note starts from empty reads.
-export function select<Model extends NotesModel>(model: Model) {
-	const selected = Option.getOrUndefined(
-		StashRoute.match(model.route, {
-			Home: route => {
-				if (route.search.note === undefined) return Array.head(visibleNotes(model))
-				return Array.findFirst(allNotes(model), note => note.id === route.search.note)
-			},
-			NotFound: () => Option.none()
-		})
-	)
-	if (Equal.equals(selected, model.selected)) return model
-	const next = {...model, revision: model.revision + 1, selected}
-	if (selected?.id === model.selected?.id) return next
-	return {...next, body: AsyncResult.initial(), media: AsyncResult.initial()}
+// An explicit note opens before the queue. An implicit note follows the current queue filters.
+export function select(model: NotesModel): NotesModel {
+	const selectedId = StashRoute.match(model.route, {
+		Home: route =>
+			route.search.note ?? Option.getOrUndefined(Option.map(Array.head(visibleNotes(model)), item => item.id)),
+		NotFound: Function.constUndefined
+	})
+	if (selectedId === model.selectedId) return model
+	return {
+		...model,
+		detail: AsyncResult.initial(),
+		gallery: AsyncResult.initial(),
+		revision: model.revision + 1,
+		selectedId
+	}
+}
+
+function present(state: NotesModel) {
+	return pipe(AsyncResult.value(state.detail), Option.filter(NoteDetail.isAnyOf(['Present'])), Option.getOrUndefined)
+}
+
+export function selectedNote(state: NotesModel) {
+	return present(state)?.item
+}
+
+function denied(result: AsyncResult.AsyncResult<unknown, unknown>) {
+	return AsyncResult.isFailure(result) && isDeniedCause(result.cause)
+}
+
+export function gallerySource(state: NotesModel) {
+	if (denied(state.detail)) return undefined
+	return Option.getOrUndefined(selectedNote(state)?.url ?? Option.none())
 }
 
 // The reads the shell judges: the account when it holds a refusal or an outage with nothing kept, and the notes only when they were refused.
@@ -106,13 +126,14 @@ export function gatedReads(state: NotesModel) {
 			blockingFailure(state.notes),
 			Option.exists(isDeniedCause),
 			Boolean.match({onFalse: () => [], onTrue: () => [state.notes]})
-		)
+		),
+		...Boolean.match(denied(state.detail), {onFalse: () => [], onTrue: () => [state.detail]})
 	]
 }
 
 function readerRetry(state: NotesModel) {
-	if (AsyncResult.isFailure(state.body)) return 'Note body unavailable'
-	if (AsyncResult.isFailure(state.media)) return 'Pictures unavailable'
+	if (AsyncResult.isFailure(state.detail)) return 'Couldn’t refresh the note'
+	if (AsyncResult.isFailure(state.gallery)) return 'Pictures unavailable'
 	return undefined
 }
 
@@ -120,10 +141,6 @@ function readerStatus(note: NoteItem) {
 	if (note.status === 'failed') return issueOf(note)
 	if (note.status === 'organizing') return `Reading this ${subjectOf(note)}…`
 	return undefined
-}
-
-function denied(result: AsyncResult.AsyncResult<unknown, unknown>) {
-	return AsyncResult.isFailure(result) && isDeniedCause(result.cause)
 }
 
 // A changed revision of the same note opens new atoms; only a real reply supersedes a refusal or a kept result.
@@ -136,21 +153,43 @@ export function detailRead<A, E>(previous: AsyncResult.AsyncResult<A, E>, result
 	return AsyncResult.failureWithPrevious(result.cause, {previous: Option.some(previous), waiting: result.waiting})
 }
 
+// Use a literal Markdown paragraph, not instructions, links, or formatting from the captured words.
+// oxlint-disable effecttsgo/prefer-effect-string -- Escape each punctuation character as its literal Markdown entity.
+function savedTextBody(text: string) {
+	const literal = text.replaceAll(
+		// oxlint-disable-next-line eslint/no-control-regex -- A saved tab is text, not Markdown indentation.
+		/[\x09\x20-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/gu,
+		char => `&#${pipe(char, String.charCodeAt(0), Option.getOrElse(Function.constant(0)))};`
+	)
+	return `## Saved text\n\n${String.replaceAll(/\r?\n/gu, '  \n')(literal)}`
+}
+
+// oxlint-enable effecttsgo/prefer-effect-string
+
+function readerPictures(note: NoteItem, gallery: readonly string[]) {
+	// Once the source answers, all slides come from the same gallery revision.
+	if (Array.isReadonlyArrayNonEmpty(gallery)) return gallery
+	const cover = coverPath(note)
+	if (cover === undefined) return []
+	return [cover]
+}
+
 function reader(state: NotesModel, now: DateTime.Utc) {
-	const note = state.selected
-	if (note === undefined) return undefined
+	const found = present(state)
+	if (found === undefined) return undefined
+	const note = found.item
 	const notes = allNotes(state)
 	return {
-		body: Option.getOrUndefined(Option.flatMap(AsyncResult.value(state.body), full => full.body)),
-		denied: denied(state.body) || denied(state.media),
+		body: pipe(
+			found.body,
+			Option.orElse(() => Option.map(found.savedText, savedTextBody)),
+			Option.getOrUndefined
+		),
+		denied: denied(state.gallery),
 		id: note.id,
 		kind: kindOf(note),
-		loading: AsyncResult.isInitial(state.body) && note.status === 'ready',
-		pictures: pathsOf(
-			note.id,
-			Option.isSome(note.image),
-			Option.getOrElse(AsyncResult.value(state.media), Function.constant(0))
-		),
+		loading: false,
+		pictures: readerPictures(note, Option.getOrElse(AsyncResult.value(state.gallery), Array.empty<string>)),
 		related: pipe(
 			notes,
 			Array.filter(item => item.id !== note.id && Array.some(item.tags, tag => Array.contains(note.tags, tag))),
@@ -176,19 +215,14 @@ function queueNotice(state: NotesModel) {
 }
 
 function detailActions(state: NotesModel) {
-	if (state.selected === undefined) return []
+	const selected = selectedNote(state)
+	if (selected === undefined || denied(state.gallery)) return []
 	return [
 		{
 			id: 'note-options',
 			label: 'Note options',
 			menu: [
-				...Array.fromOption(
-					pipe(
-						state.selected.url,
-						Option.filter(isWebLink),
-						Option.map(() => ({id: 'open-link', label: 'Open link'}))
-					)
-				),
+				...Array.fromOption(Option.map(openTarget(selected), () => ({id: 'open-link', label: 'Open link'}))),
 				{disabled: state.pending, id: 'regenerate', label: 'Regenerate'}
 			],
 			symbol: 'ellipsis'
@@ -228,17 +262,30 @@ function saveDisabled(state: NotesModel) {
 export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 	const detail = reader(state, now)
 	const id = noteOf(state.route)
+	const saveLabel = Boolean.match(
+		Schema.is(CaptureAttempt.cases.Compose)(state.attempt) && state.save?.problem !== undefined,
+		{onFalse: Function.constant('Save'), onTrue: Function.constant('Retry')}
+	)
 	return {
+		canRetryPaste: Schema.is(CaptureAttempt.cases.Paste)(state.attempt) && !state.pending,
 		composeActions: [
 			{disabled: state.pending, id: 'compose-cancel', label: 'Cancel', symbol: 'xmark'},
-			{disabled: saveDisabled(state), id: 'compose-save', label: 'Save', symbol: 'checkmark'}
+			{disabled: saveDisabled(state), id: 'compose-save', label: saveLabel, symbol: 'checkmark'}
 		] satisfies readonly ToolbarAction[],
 		composing: state.composing,
 		detail,
 		detailActions: detailActions(state),
-		detailFailed: Option.isSome(blockingFailure(state.notes)),
-		detailLoading: AsyncResult.isInitial(state.notes),
-		detailMissing: id !== undefined && detail === undefined && AsyncResult.isSuccess(state.notes),
+		detailFailed: Option.isSome(
+			Boolean.match(state.selectedId === undefined, {
+				onFalse: () => blockingFailure(state.detail),
+				onTrue: () => blockingFailure(state.notes)
+			})
+		),
+		detailLoading: Boolean.match(state.selectedId === undefined, {
+			onFalse: () => AsyncResult.isInitial(state.detail),
+			onTrue: () => AsyncResult.isInitial(state.notes)
+		}),
+		detailMissing: id !== undefined && Option.exists(AsyncResult.value(state.detail), NoteDetail.isAnyOf(['Missing'])),
 		draft: state.draft,
 		failed: Option.exists(blockingFailure(state.account), cause => !isDeniedCause(cause) && !needsSignInCause(cause)),
 		list: {
@@ -250,8 +297,11 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		// Nothing is saved yet, which the screen answers with its empty view rather than a line in the list.
 		queueEmpty: AsyncResult.isSuccess(state.notes) && Array.isReadonlyArrayEmpty(allNotes(state)),
 		queueNotice: queueNotice(state),
-		report: state.problem,
+		report:
+			state.problem ??
+			Boolean.match(state.composing, {onFalse: () => state.save?.problem, onTrue: Function.constUndefined}),
 		saveDisabled: saveDisabled(state),
+		saveLabel,
 		saveProblem: state.save?.problem,
 		tag: state.tag,
 		tags: tagCounts(allNotes(state))

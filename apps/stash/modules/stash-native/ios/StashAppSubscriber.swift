@@ -47,7 +47,7 @@ public final class StashAppSubscriber: ExpoAppDelegateSubscriber {
       "api/capture/\(captureId.uuidString.lowercased())/activity", method: "POST", type: "application/json")
     request.httpBody = body
     request.timeoutInterval = 10
-    _ = try? await URLSession.shared.data(for: request)
+    _ = try? await StashServer.foreground.data(for: request)
   }
 
   public func application(

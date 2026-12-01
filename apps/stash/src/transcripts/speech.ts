@@ -6,6 +6,45 @@ import {clock} from '#media/media-text.ts'
 
 export type TranscriptionProgress = (elapsed: number, total: number) => Effect.Effect<void>
 
+// A failed, hallucinated, or out-of-range answer is not silence. Keep the start of each remaining segment as given.
+export const filterSpeech = Effect.fnUntraced(function* (
+	answer: Transcript,
+	duration: Duration.Duration,
+	index: number
+) {
+	if (answer.kind === 'silence') return answer
+	const withinChunk = Array.filter(
+		answer.segments,
+		segment =>
+			Duration.isGreaterThanOrEqualTo(segment.start, Duration.zero) && Duration.isLessThan(segment.start, duration)
+	)
+	if (withinChunk.length !== answer.segments.length) {
+		yield* Effect.logWarning('Audio chunk returned timestamps outside its duration', {
+			chunk: index + 1,
+			dropped: answer.segments.length - withinChunk.length
+		})
+	}
+	const segments = pipe(
+		withinChunk,
+		Array.sortWith(segment => segment.start, Duration.Order),
+		Array.map(segment => ({...segment, text: String.trim(segment.text)})),
+		Array.dedupeAdjacentWith((left, right) => left.text === right.text),
+		Array.filter(segment => {
+			const words = pipe(
+				segment.text,
+				String.toLowerCase,
+				String.split(/[^\p{L}\p{N}']+/u),
+				Array.filter(String.isNonEmpty)
+			)
+			return Array.isReadonlyArrayNonEmpty(words) && Array.dedupe(words).length * 3 > words.length
+		})
+	)
+	if (Array.isReadonlyArrayEmpty(segments)) {
+		return yield* MediaError.make({message: 'Audio chunk did not contain usable speech'})
+	}
+	return {kind: 'speech' as const, segments}
+})
+
 // Partial speech stays useful; a refusal stops the remaining requests but does not discard what was heard.
 export const recoverSpeech = Effect.fnUntraced(function* <R>(
 	chunks: readonly (readonly [file: string, start: number, end: number])[],

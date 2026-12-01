@@ -59,17 +59,10 @@ public final class StashNativeModule: Module {
 private enum StashPhotos {
   static let maxBytes = 20_000_000
   private static let types: Set<String> = ["image/gif", "image/jpeg", "image/png", "image/webp"]
-  private static let session: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.httpCookieStorage = nil
-    configuration.httpShouldSetCookies = false
-    return URLSession(configuration: configuration, delegate: StashPhotoSessionDelegate(), delegateQueue: nil)
-  }()
-
   static func image(at path: String) async throws -> (data: String, type: String) {
     guard let route = imageRoute(path) else { throw URLError(.badURL) }
     let request = try StashServer(app: .main).request(route, method: "GET")
-    let (data, response) = try await session.data(for: request)
+    let (data, response) = try await StashServer.foreground.data(for: request)
     let answer = try successful(data, response: response)
     guard let type = answer.mimeType?.lowercased(), types.contains(type) else {
       throw URLError(.cannotDecodeContentData)
@@ -89,21 +82,29 @@ private enum StashPhotos {
       throw refusal("Stash takes pasted images up to 20 MB.", status: 413)
     }
     let request = try StashServer(app: .main).request("api/files/\(id)", method: "POST", type: "image/jpeg")
-    let (data, response) = try await session.upload(for: request, from: bytes)
+    let (data, response) = try await StashServer.foreground.upload(for: request, from: bytes)
     _ = try successful(data, response: response)
   }
 
   // Rebuild the wire path from validated pieces; the web view cannot supply an origin, query or a different route.
   private static func imageRoute(_ path: String) -> String? {
     let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-    guard parts.count == 4 || parts.count == 6, parts[0].isEmpty, parts[1] == "api",
+    guard parts.count == 5 || parts.count == 7, parts[0].isEmpty, parts[1] == "api",
       UUID(uuidString: String(parts[3])) != nil
     else { return nil }
-    if parts.count == 4, parts[2] == "images" { return "api/images/\(parts[3])" }
-    if parts.count == 6, parts[2] == "notes", parts[4] == "media", let index = Int(parts[5]) {
-      return "api/notes/\(parts[3])/media/\(index)"
+    if parts.count == 5, parts[2] == "images", parts[4] == "original" || isRevision(parts[4]) {
+      return "api/images/\(parts[3])/\(parts[4])"
+    }
+    if parts.count == 7, parts[2] == "notes", parts[4] == "media",
+      isRevision(parts[5]), let index = Int(parts[6]), index >= 0
+    {
+      return "api/notes/\(parts[3])/media/\(parts[5])/\(index)"
     }
     return nil
+  }
+
+  private static func isRevision(_ value: Substring) -> Bool {
+    value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
   }
 
   private static func successful(_ data: Data, response: URLResponse) throws -> HTTPURLResponse {
@@ -118,15 +119,6 @@ private enum StashPhotos {
 
   private static func refusal(_ message: String, status: Int) -> NSError {
     NSError(domain: "Stash", code: status, userInfo: [NSLocalizedDescriptionKey: message])
-  }
-}
-
-private final class StashPhotoSessionDelegate: NSObject, URLSessionTaskDelegate {
-  func urlSession(
-    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
-  ) {
-    completionHandler(nil)
   }
 }
 
@@ -155,7 +147,7 @@ private actor PendingShares {
       } else {
         let queued = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
         if recorded == nil, now.timeIntervalSince(queued) < 86_400 { continue }
-        guard let (data, response) = try? await URLSession.shared.upload(
+        guard let (data, response) = try? await StashServer.foreground.upload(
           for: store.request(route.path, type: route.type), fromFile: body)
         else { continue }
         answer = ShareAnswer(data: data, response: response)

@@ -1,0 +1,45 @@
+import {Effect, Option, String} from 'effect'
+
+import {publicAddress} from '#notes/content.ts'
+import {NotesError} from '#notes/contract.ts'
+
+// The renderer runs outside Stash. Do not send parameters, private areas, or opaque share keys to it.
+const PUBLIC_PATH = /^\/(?:[a-z\d][a-z\d._~-]*(?:\/[a-z\d][a-z\d._~-]*)*\/?)?$/iu
+const PRIVATE_PATH =
+	/(?:^|\/)(?:account|admin|auth|authorize|callback|invite|login|oauth2?|private|reset(?:-password)?|session|share|sign-in|signin|signed|sso|token|verify|workspace)(?:[/.~-]|$)/iu
+const PRIVATE_HOST =
+	/(?:^|\.)(?:localhost|local|internal|ts\.net|docs\.google\.com|drive\.google\.com|dropbox\.com|notion\.so|notion\.site|sharepoint\.com)$/iu
+const OPAQUE_KEY = /(?:^|\/)(?:[a-z\d_-]{32,})(?:\/|$)/iu
+
+function plain(url: URL) {
+	// URL.search/hash are empty even when a URL has a bare '?' or '#'.
+	return (
+		url.username === '' &&
+		url.password === '' &&
+		url.port === '' &&
+		Option.isNone(String.match(/[?#]/u)(url.href)) &&
+		Option.isSome(String.match(PUBLIC_PATH)(url.pathname)) &&
+		Option.isNone(String.match(PRIVATE_PATH)(url.pathname)) &&
+		Option.isNone(String.match(PRIVATE_HOST)(url.hostname)) &&
+		Option.isNone(String.match(OPAQUE_KEY)(url.pathname))
+	)
+}
+
+function privateLink(cause?: NotesError) {
+	return NotesError.make({
+		cause,
+		message:
+			'This link could not be read directly. Stash did not send it to the external article reader because it may be private.',
+		reason: 'ReaderPrivate'
+	})
+}
+
+export const readPublicArticle = Effect.fnUntraced(function* <A, E, R>(
+	captured: URL,
+	target: URL,
+	read: (url: URL) => Effect.Effect<A, E, R>
+) {
+	if (!plain(captured) || !plain(target)) return yield* privateLink()
+	yield* Effect.mapError(publicAddress(target), privateLink)
+	return yield* read(new URL(`https://r.jina.ai/${target.href}`))
+})

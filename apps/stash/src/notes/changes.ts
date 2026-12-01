@@ -1,15 +1,35 @@
-import {Array, Boolean, Function, HashSet, Match, Option, Result, String, Struct, pipe} from 'effect'
+import {Array, Boolean, DateTime, Function, HashSet, Match, Option, Order, Result, String, Struct, pipe} from 'effect'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {commentOf} from './content.ts'
 import {Note, NoteChangeResult, visibleStatus} from './contract.ts'
-import type {Capture, FileType, NoteChange} from './contract.ts'
-import {sourceOf} from './shared.ts'
+import type {Capture, CaptureLocation, FileType, NoteChange} from './contract.ts'
+import {captureTarget, sourceOf} from './shared.ts'
 
 // Words saved after the organization read the note stay visible under its body as the owner's own lines, without paying for another pass.
 function annotated(body: string, words: readonly string[]) {
 	return Array.join([body, ...Array.map(words, line => `> ${line}`)], '\n')
+}
+
+const earlier = Order.isLessThan(Order.Tuple([Order.Number, Order.String]))
+
+export function captureLocation(capture: Capture, receivedAt: number) {
+	const url = captureTarget(capture.text)
+	if (url === undefined) return undefined
+	return {order: [receivedAt, capture.id], url} satisfies CaptureLocation
+}
+
+function locationOrder(note: Note) {
+	return Option.getOrElse(note.openUrlOrder, () => [DateTime.toEpochMillis(note.createdAt), note.id] as const)
+}
+
+export function savedLocation(note: Note) {
+	return Option.getOrUndefined(Option.map(note.openUrl, url => ({order: locationOrder(note), url})))
+}
+
+function locationFields(location?: CaptureLocation) {
+	return {openUrl: Option.fromUndefinedOr(location?.url), openUrlOrder: Option.fromUndefinedOr(location?.order)}
 }
 
 // Decide the change without writes so the caller can apply it to the latest note in its transaction.
@@ -21,26 +41,42 @@ export function changeNote(note: Note, update: NoteChange) {
 		Match.tag('share', change => {
 			if (note.id === change.capture.id) return NoteChangeResult.cases.Unchanged.make({})
 			const known = HashSet.fromIterable(pipe(note.text, String.toLowerCase, String.split(/\s+/u)))
-
-			return pipe(
+			const words = pipe(
 				commentOf(change.capture.text),
 				String.split(' '),
 				Array.filter(word => String.isNonEmpty(word) && !HashSet.has(known, String.toLowerCase(word))),
-				Array.match({
-					onEmpty: () => NoteChangeResult.cases.Unchanged.make({}),
-					onNonEmpty: words =>
-						NoteChangeResult.cases.Changed.make({
-							note: {
-								...fields,
-								body: Option.map(note.body, body => annotated(body, [Array.join(words, ' ')])),
-								text: `${note.text}\n${Array.join(words, ' ')}`
-							}
-						})
-				})
+				Array.join(' ')
 			)
+			const location = Option.filter(Option.fromUndefinedOr(change.location), candidate =>
+				earlier(candidate.order, locationOrder(note))
+			)
+			if (String.isEmpty(words) && Option.isNone(location)) return NoteChangeResult.cases.Unchanged.make({})
+			return NoteChangeResult.cases.Changed.make({
+				note: {
+					...fields,
+					...Option.match(location, {onNone: () => ({}), onSome: locationFields}),
+					...Boolean.match(String.isEmpty(words), {
+						onFalse: () => ({
+							body: Option.map(note.body, body => annotated(body, [words])),
+							text: `${note.text}\n${words}`
+						}),
+						onTrue: () => ({})
+					})
+				}
+			})
 		}),
 		Match.tag('image', change =>
-			NoteChangeResult.cases.Changed.make({note: {...fields, image: Option.some(change.image)}})
+			pipe(
+				note.coverRevision,
+				Option.contains(change.revision),
+				Boolean.match({
+					onFalse: () =>
+						NoteChangeResult.cases.Changed.make({
+							note: {...fields, coverRevision: Option.some(change.revision), image: Option.some(change.image)}
+						}),
+					onTrue: () => NoteChangeResult.cases.Unchanged.make({})
+				})
+			)
 		),
 		Match.tag('resolve', change =>
 			NoteChangeResult.cases.Changed.make({
@@ -174,15 +210,27 @@ export function changeNote(note: Note, update: NoteChange) {
 	)
 }
 
-export function newNote(requester: UserId, input: Capture, url: Option.Option<string>, file: Option.Option<FileType>) {
+export function newNote(
+	requester: UserId,
+	input: Capture,
+	url: Option.Option<string>,
+	file: Option.Option<FileType>,
+	location?: CaptureLocation
+) {
 	return {
 		author: Option.none(),
 		body: Option.none(),
 		content: '',
+		coverRevision: pipe(
+			file,
+			Option.filter(type => type === 'image/jpeg'),
+			Option.as('original')
+		),
 		file,
 		id: input.id,
 		image: Option.filter(file, type => type === 'image/jpeg'),
 		issue: Option.none(),
+		...locationFields(location),
 		requester,
 		screenText: Option.none(),
 		source: Option.match(url, {onNone: Function.constant('Note' as const), onSome: sourceOf}),

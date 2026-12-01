@@ -1,9 +1,23 @@
-import {Array, Boolean, DateTime, Duration, Effect, Function, Option, Order, Record, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Option,
+	Order,
+	Random,
+	Record,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import type {RowData, ToolbarMenuItem} from '@deslop/components/model'
 import {ageOf, dayOf} from '@deslop/runtime/shared/format'
 
-import {NotesError} from './contract.ts'
+import {NoteId, NotesError} from './contract.ts'
 import type {Kind, NoteItem, TagName} from './contract.ts'
 import {logos} from './logos.gen.ts'
 
@@ -70,6 +84,27 @@ function canonicalUrl(link: string) {
 		onNone: () => withoutTracking(link),
 		onSome: id => `https://www.youtube.com/watch?v=${id}`
 	})
+}
+
+export function isWebLink(url: string) {
+	if (Option.isNone(String.match(/^https?:\/\//iu)(url))) return false
+	return Option.exists(
+		Option.liftThrowable((value: string) => new URL(value))(url),
+		found => found.protocol === 'https:' || found.protocol === 'http:'
+	)
+}
+
+export function captureTarget(text: string) {
+	const trimmed = String.trim(text)
+	return pipe(
+		String.match(URL_PATTERN)(trimmed),
+		Option.flatMap(Array.head),
+		Option.map(link =>
+			Boolean.match(link === trimmed, {onFalse: () => withoutTrailingPunctuation(link), onTrue: () => link})
+		),
+		Option.filter(isWebLink),
+		Option.getOrUndefined
+	)
 }
 
 export function captureUrl(text: string) {
@@ -146,23 +181,6 @@ export function tagCounts(notes: readonly Pick<NoteItem, 'tags'>[]) {
 	)
 }
 
-type Page = typeof Page.Type
-// A page's path is its place in the pager and, for pictures, the server's route for it.
-const Page = Schema.Struct({kind: Schema.Literals(['cover', 'image']), path: Schema.String})
-
-// The pager's pages: the stored cover alone until the post's pictures are counted, then one page per picture. The cover is the post's first picture, so it stands for it and the phone downloads one fewer.
-function pagesOf(cover: boolean, id: string, count: number) {
-	if (count === 0) {
-		if (!cover) return []
-		return [Page.make({kind: 'cover', path: `${id}/cover`})]
-	}
-	return Array.makeBy(count, index => {
-		const path = `${id}/media/${index}`
-		if (cover && index === 0) return Page.make({kind: 'cover', path})
-		return Page.make({kind: 'image', path})
-	})
-}
-
 // A note's Markdown opens only web links, as the page reader keeps only http(s) anchors; a link to any other scheme, such as a phone number or an app, shows only its text.
 export function webLinksOnly(line: string) {
 	return pipe(
@@ -183,8 +201,12 @@ export function issueOf(note: NoteItem) {
 	return Option.getOrElse(note.issue, () => `Couldn’t read this ${subjectOf(note)}`)
 }
 
-export function isWebLink(url: string) {
-	return Option.isSome(String.match(/^https?:\/\//iu)(url))
+export function openTarget(note: {openUrl: Option.Option<string>; url: Option.Option<string>}) {
+	return pipe(
+		note.openUrl,
+		Option.orElse(() => note.url),
+		Option.filter(isWebLink)
+	)
 }
 
 // What a row's menu and swipe offer: each item names its note, as the shared row requires.
@@ -192,14 +214,14 @@ function actionsOf(note: NoteItem, pending: boolean) {
 	return [
 		{disabled: pending, id: `share:${note.id}`, label: 'Share', symbol: 'square.and.arrow.up'},
 		...Array.fromOption(
-			pipe(
-				note.url,
-				Option.filter(isWebLink),
-				Option.map(() => ({id: `open-link:${note.id}`, label: 'Open link', symbol: 'link' as const}))
-			)
+			Option.map(openTarget(note), () => ({id: `open-link:${note.id}`, label: 'Open link', symbol: 'link' as const}))
 		),
 		{disabled: pending, id: `regenerate:${note.id}`, label: 'Regenerate', symbol: 'arrow.clockwise'}
 	] satisfies readonly ToolbarMenuItem[]
+}
+
+export function coverPath(note: {readonly coverRevision: NoteItem['coverRevision']; readonly id: NoteId}) {
+	return Option.getOrUndefined(Option.map(note.coverRevision, revision => `/api/images/${note.id}/${revision}`))
 }
 
 export function rowOf(note: NoteItem, now: DateTime.Utc, pending: boolean) {
@@ -224,15 +246,8 @@ export function rowOf(note: NoteItem, now: DateTime.Utc, pending: boolean) {
 			title: note.title
 		} satisfies RowData,
 		logo: logos[kindOf(note)],
-		picture: Option.getOrUndefined(Option.map(note.image, () => `/api/images/${note.id}`))
+		picture: coverPath(note)
 	}
-}
-
-export function pathsOf(id: string, cover: boolean, count: number) {
-	return Array.map(pagesOf(cover, id, count), page => {
-		if (page.kind === 'cover') return `/api/images/${id}`
-		return `/api/notes/${page.path}`
-	})
 }
 
 // The link a copied text holds, with the scheme it may lack, or why none can be saved.
@@ -252,4 +267,38 @@ export const copiedLink = Effect.fnUntraced(function* (copy: string) {
 export function atDevice<A>(message: string, call: () => PromiseLike<A>) {
 	// Effect passes a signal to thunks that take one; Expo native functions check the exact argument count.
 	return Effect.tryPromise({catch: cause => NotesError.make({cause, message}), try: () => call()})
+}
+
+export type Clipboard = typeof Clipboard.Type
+export const Clipboard = Schema.TaggedUnion({Link: {text: Schema.String}, Photo: {jpeg: Schema.String}})
+
+export type CaptureAttempt = typeof CaptureAttempt.Type
+export const CaptureAttempt = Schema.TaggedUnion({
+	Compose: {generation: Schema.Int, id: NoteId, text: Schema.String},
+	Paste: {generation: Schema.Int, id: NoteId, input: Clipboard}
+})
+
+// Capture ids only identify retries and need to work on Hermes without Web Crypto.
+function captureId() {
+	const random = Random.Random.defaultValue()
+	function hex(width: number) {
+		return String.padStart(width, '0')(Math.floor(random.nextDoubleUnsafe() * 16 ** width).toString(16))
+	}
+	const variant = (8 + Math.floor(random.nextDoubleUnsafe() * 4)).toString(16)
+	return NoteId.make(`${hex(8)}-${hex(4)}-4${hex(3)}-${variant}${hex(3)}-${hex(8)}${hex(4)}`)
+}
+
+export function composeAttempt(text: string, generation: number, previous?: CaptureAttempt) {
+	if (
+		Schema.is(CaptureAttempt.cases.Compose)(previous) &&
+		previous.text === text &&
+		previous.generation === generation
+	) {
+		return previous
+	}
+	return CaptureAttempt.cases.Compose.make({generation, id: captureId(), text})
+}
+
+export function pasteAttempt(input: Clipboard, generation: number) {
+	return CaptureAttempt.cases.Paste.make({generation, id: captureId(), input})
 }

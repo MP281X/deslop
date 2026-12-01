@@ -34,12 +34,13 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import type {MediaError, Still} from '#media/contract.ts'
 import {clock} from '#media/media-text.ts'
 import {Media} from '#media/server.ts'
-import {commentOf, hasVideo, isVideo, plainText} from '#notes/content.ts'
-import {Note, NoteChange, visibleStatus} from '#notes/contract.ts'
+import {commentOf, fitPictures, hasVideo, isVideo, plainText} from '#notes/content.ts'
+import {Note, NoteChange, NotesError, visibleStatus} from '#notes/contract.ts'
 import type {Extraction, FileType, NoteId, Picture} from '#notes/contract.ts'
+import {coverName} from '#notes/cover.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes, asNotesError} from '#notes/server.ts'
-import {sourceOf} from '#notes/shared.ts'
+import {captureTarget, sourceOf} from '#notes/shared.ts'
 import {Sources} from '#sources/server.ts'
 import {Organizer} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
@@ -85,6 +86,23 @@ export const layerOrganizing = Layer.effectDiscard(
 		const reactivity = yield* Reactivity.Reactivity
 		const runs = yield* Runs
 
+		const photo = Effect.fnUntraced(function* (note: Note, label: string) {
+			const failure = NotesError.make({
+				message: 'The original photo is saved, but Stash could not prepare it for reading.',
+				reason: 'UnreadablePhoto'
+			})
+			const bytes = yield* pipe(
+				Effect.flatMap(media.budget, budget =>
+					media.photo(budget, path.join(notes.directories.images, coverName(note.id, 'original')))
+				),
+				Effect.scoped,
+				Effect.mapError(() => failure)
+			)
+			const images = fitPictures([{bytes, label, type: 'image/jpeg'}])
+			if (Array.isReadonlyArrayEmpty(images)) return yield* failure
+			return images
+		})
+
 		const tagNote = Effect.fnUntraced(function* (userId: UserId, note: Note, stills: Picture[], readable: Readable) {
 			const label = Boolean.match(Option.isNone(note.file), {
 				onFalse: Function.constant('The saved photo'),
@@ -92,29 +110,34 @@ export const layerOrganizing = Layer.effectDiscard(
 			})
 			const pictures = [
 				...(yield* pipe(
-					Option.toArray(note.image),
-					Effect.forEach(
-						type =>
-							Effect.map(fs.readFile(path.join(notes.directories.images, note.id)), bytes => ({bytes, label, type})),
-						{concurrency: 'unbounded'}
-					),
+					Option.toArray(note.coverRevision),
+					Effect.forEach(revision => Effect.map(notes.image(note.id, revision), image => ({...image, label})), {
+						concurrency: 'unbounded'
+					}),
 					Effect.catch(error =>
 						Effect.as(Effect.logWarning('The saved preview could not be read', error), Array.empty<Picture>())
 					)
 				)),
 				...stills
 			]
-			if (
-				String.isEmpty(note.content) &&
-				!Option.exists(note.transcript, String.isNonEmpty) &&
-				String.isEmpty(commentOf(note.text)) &&
-				Array.isReadonlyArrayEmpty(pictures)
-			) {
+			const bounded = fitPictures(pictures)
+			const hasText =
+				String.isNonEmpty(plainText(note.content)) ||
+				Option.exists(note.transcript, text => String.isNonEmpty(plainText(text))) ||
+				String.isNonEmpty(commentOf(note.text))
+			const empty = !hasText && Array.isReadonlyArrayEmpty(bounded)
+			if (empty && !Option.contains(note.file, 'image/jpeg')) {
 				return yield* notes.persist(note.id, NoteChange.cases.empty.make({}))
 			}
 			yield* Result.match(
 				yield* Effect.result(
-					organizer.organize(userId, {images: pictures, note, tags: yield* asNotesError(notes.tagEntries())})
+					pipe(
+						empty,
+						Boolean.match({onFalse: () => Effect.succeed(bounded), onTrue: () => photo(note, label)}),
+						Effect.flatMap(images =>
+							Effect.flatMap(asNotesError(notes.tagEntries()), tags => organizer.organize(userId, {images, note, tags}))
+						)
+					)
 				),
 				{
 					// The organizer's message is already safe to show, and some, such as a missing key, say what to do.
@@ -249,7 +272,10 @@ export const layerOrganizing = Layer.effectDiscard(
 
 		const organizeLink = Effect.fnUntraced(function* (userId: UserId, note: Note, link: string, readable: Readable) {
 			const extraction = yield* pipe(
-				sources.extract(link),
+				sources.extract(
+					link,
+					Option.getOrElse(note.openUrl, () => captureTarget(note.text) ?? link)
+				),
 				Effect.tapError(error => Effect.logWarning('The saved link could not be extracted', error)),
 				Effect.result
 			)
@@ -448,8 +474,8 @@ export const layerOrganizing = Layer.effectDiscard(
 		// The files each kept note owns: a preview or photo in images, an uploaded video in files.
 		const listOwners = SqlSchema.findAll({
 			Request: Schema.Void,
-			Result: Schema.Struct(Struct.pick(Note.fields, ['file', 'id', 'image'])),
-			execute: () => sql`SELECT id, file, image FROM notes WHERE file IS NOT NULL OR image IS NOT NULL`
+			Result: Schema.Struct(Struct.pick(Note.fields, ['coverRevision', 'file', 'id'])),
+			execute: () => sql`SELECT id, file, coverRevision FROM notes WHERE file IS NOT NULL OR coverRevision IS NOT NULL`
 		})
 		// A crash can leave an upload half received, a published file whose row never committed, a preview without its row's mark, or a deleted note's files; at start only files a kept note owns stay.
 		const owners = yield* asNotesError(listOwners())
@@ -464,11 +490,10 @@ export const layerOrganizing = Layer.effectDiscard(
 			)
 		})
 		const previews = HashSet.fromIterable(
-			pipe(
-				owners,
-				Array.filter(owner => Option.isSome(owner.image)),
-				Array.map(owner => owner.id)
-			)
+			Array.flatMap(owners, owner => [
+				...Array.fromOption(Option.map(owner.coverRevision, revision => coverName(owner.id, revision))),
+				...Array.fromOption(Option.liftPredicate(owner.id, () => Option.contains(owner.file, 'image/jpeg')))
+			])
 		)
 		const videos = HashSet.fromIterable(
 			pipe(
