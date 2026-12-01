@@ -65,6 +65,7 @@ const STARTER = {
 	token: Redacted.make(ApnsToken.make(String.repeat(32)('a')))
 }
 const ACTIVITY = {
+	abandonedUpdate: Option.none<string>(),
 	bundle: 'xyz.mp281x.trips' as const,
 	channel: ChannelId.make('current'),
 	endedAt: Option.none<DateTime.Utc>(),
@@ -76,7 +77,13 @@ const ACTIVITY = {
 }
 
 function sentAlert(category: AlertCategory, value: string) {
-	return SentAlert.make({category, flightId: FLIGHT.id, sentAt: DEPARTS, value: Option.some(value)})
+	return SentAlert.make({
+		category,
+		disposition: 'accepted',
+		flightId: FLIGHT.id,
+		sentAt: DEPARTS,
+		value: Option.some(value)
+	})
 }
 
 it('retries the other phone without resending an accepted alert, including an older delay step', () => {
@@ -85,6 +92,7 @@ it('retries the other phone without resending an accepted alert, including an ol
 	const alert = {body: '', category: 'delay' as const, title: '', value: '15'}
 	const accepted = AlertDelivery.make({
 		category: 'delay',
+		disposition: 'accepted',
 		flightId: FLIGHT.id,
 		sentAt: DEPARTS,
 		token: first.token,
@@ -119,6 +127,18 @@ it('starts no activity again for a window whose activity ended', () => {
 			{end: DateTime.addDuration(DEPARTS, Duration.hours(1)), leg: 'departure', start: DEPARTS}
 		),
 		[]
+	)
+})
+
+it('launches on the remaining phone instead of refreshing the revoked phone from the round snapshot', () => {
+	const remaining = Device.make({...STARTER, phone: PhoneId.make('phone-b')})
+	const window = {end: DateTime.addDuration(DEPARTS, Duration.hours(1)), leg: 'departure' as const, start: DEPARTS}
+	assert.deepStrictEqual(
+		Array.map(showPlan([remaining], [Activity.make(ACTIVITY)], [Flight.make(FLIGHT)], window), action => [
+			action._tag,
+			action.target.phone
+		]),
+		[['launch', remaining.phone]]
 	)
 })
 
@@ -354,6 +374,7 @@ it('measures a flight that left by its landing against the booked one, told apar
 function delivery(token: Device['token'], value: string, minutes: number) {
 	return AlertDelivery.make({
 		category: 'gate',
+		disposition: 'accepted',
 		flightId: FLIGHT.id,
 		sentAt: DateTime.addDuration(DEPARTS, Duration.minutes(minutes)),
 		token,
@@ -824,6 +845,7 @@ it("lets a running activity tell its flight's changes, not the plan, only to the
 	const plan: Alert = {body: '', category: 'plan', title: ''}
 	const told = AlertDelivery.make({
 		category: 'gate',
+		disposition: 'accepted',
 		flightId: FLIGHT.id,
 		sentAt: DEPARTS,
 		token: phone.token,

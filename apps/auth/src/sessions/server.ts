@@ -57,6 +57,7 @@ export class Sessions extends Context.Service<
 			secret: string,
 			purpose: IdentifyPurpose
 		) => Effect.Effect<Option.Option<CookieSession>, AuthError>
+		readonly active: (ids: readonly string[]) => Effect.Effect<readonly string[], AuthError>
 		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
 		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
 		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
@@ -166,6 +167,15 @@ export class Sessions extends Context.Service<
 						)
 				})
 				return Sessions.of({
+					active: Effect.fn('Sessions.active')(function* (ids) {
+						const since = cutoff(yield* DateTime.now)
+						const rows = yield* SqlSchema.findAll({
+							Request: Schema.Void,
+							Result: Schema.Struct({id: Schema.String}),
+							execute: () => sql`SELECT id FROM ${table} WHERE id IN ${sql.in(ids)} AND lastSeenAt > ${since}`
+						})()
+						return Array.map(rows, row => row.id)
+					}, asAuthError('Cannot read active sessions')),
 					create: Effect.fn('Sessions.create')(function* (user, address, browser) {
 						const secret = Base64Url.encode(yield* random.randomBytes(32))
 						const now = yield* DateTime.now

@@ -16,7 +16,7 @@ import {identityHandlers, identityHttp} from '#identity/handlers.ts'
 import {Identity} from '#identity/server.ts'
 import {peopleHandlers, peopleToolHandlers, peopleTools} from '#people/handlers.ts'
 import {People} from '#people/server.ts'
-import {sessionsToolHandlers, sessionsTools, sessionsHandlers} from '#sessions/handlers.ts'
+import {sessionsToolHandlers, sessionsTools, sessionsHandlers, sessionsHttp} from '#sessions/handlers.ts'
 import {Sessions} from '#sessions/server.ts'
 import {signInsHttp} from '#sign-ins/handlers.ts'
 import {SignIns} from '#sign-ins/server.ts'
@@ -52,6 +52,7 @@ runApp({
 	routes: Layer.provide(
 		Layer.mergeAll(
 			identityHttp,
+			sessionsHttp,
 			signInsHttp,
 			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(identityHandlers, peopleHandlers, sessionsHandlers)}),
 			layerMcp({

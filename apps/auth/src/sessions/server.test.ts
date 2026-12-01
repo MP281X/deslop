@@ -34,6 +34,26 @@ const layer = pipe(
 
 it.layer(layer)(test =>
 	test.effect(
+		'checking push sessions keeps the original lease and skips a revoked session',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const user = UserId.make('github:5')
+			yield* sessions.create(user, Option.none(), 'Firefox')
+			yield* sessions.create(user, Option.none(), 'Safari')
+			const [first, second] = yield* sessions.list(user)
+			if (first === undefined || second === undefined) return assert.fail('Expected two sessions')
+			const ids = [first.id, second.id]
+			yield* sessions.remove(first.id, user)
+			yield* TestClock.adjust('29 days')
+			assert.deepStrictEqual(yield* sessions.active(ids), [second.id])
+			yield* TestClock.adjust('1 day')
+			assert.deepStrictEqual(yield* sessions.active(ids), [])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
 		'the hourly sweep deletes sessions idle past the expiry and keeps the rest',
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions

@@ -200,7 +200,11 @@ export function showPlan(
 	const starters = Array.filter(devices, device => device.kind === 'start' && !Array.every(journey, cancelledOf))
 	const covering = Array.filter(
 		activities,
-		item => item.flightId === id && item.leg === window.leg && holds(item, window)
+		item =>
+			item.flightId === id &&
+			item.leg === window.leg &&
+			holds(item, window) &&
+			Array.some(devices, device => device.phone === item.phone && device.bundle === item.bundle)
 	)
 	const startersByBundle = Array.groupBy(starters, device => device.bundle)
 	const coveringByBundle = Array.groupBy(covering, item => item.bundle)

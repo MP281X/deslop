@@ -14,10 +14,10 @@ import {
 	Ref,
 	Result,
 	Schema,
-	Struct,
 	pipe
 } from 'effect'
 
+import {Digest} from 'effect/crypto'
 import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import {Apns} from '@deslop/runtime/server/apns'
@@ -33,6 +33,8 @@ import {line, stepOf} from '#flights/shared.ts'
 import type {Journey} from '#flights/shared.ts'
 import type {Device} from '#push/contract.ts'
 import {PushError} from '#push/contract.ts'
+import {cooldowns} from '#push/cooldown.ts'
+import {payloadFingerprints} from '#push/payload.ts'
 import {activityPhones, holds, ridesActivity, ridingAlerts, showPlan, startAlert, urgencyOf} from '#push/policy.ts'
 import type {Alert, Span} from '#push/policy.ts'
 import {Push, asPushError, asPushReadError, asPushSaveError} from '#push/server.ts'
@@ -53,11 +55,6 @@ type Showing = {flight: Flight; journey: Journey; leg: Leg; now: DateTime.Utc; p
 type Riding = {alert: Alert; flightId: FlightId}
 export type RoundState = {activities: readonly Activity[]; devices: readonly Device[]}
 
-// The activity's columns an update writes, to change only some of them.
-function editable(activity: Activity) {
-	return Struct.pick(activity, Struct.keys(Activity.update.fields))
-}
-
 // The Live Activity of each day: started on the iPhone that registered last, updated through its broadcast channel, ended and its channel deleted once its window passed.
 export class Activities extends Context.Service<Activities>()('@deslop/trips/activities/server/Activities', {
 	make: Effect.gen(function* () {
@@ -65,6 +62,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const push = yield* Push
 		const apns = yield* Apns
 		const starts = yield* startAnswers
+		const retries = yield* cooldowns
+		const fingerprint = yield* payloadFingerprints
 
 		const activities = yield* SqlModel.makeRepository(Activity, {
 			idColumn: 'channel',
@@ -87,6 +86,29 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			execute: row => sql`
 				SELECT * FROM ${sql(Activity.table)}
 				WHERE flightId = ${row.flightId} AND leg = ${row.leg} AND bundle = ${row.bundle} AND endedAt IS NULL
+			`
+		})
+		const finishRunning = SqlSchema.findOneOption({
+			Request: Schema.Struct({channel: ChannelId, endedAt: Schema.DateTimeUtcFromMillis}),
+			Result: Activity,
+			execute: row => sql`
+				UPDATE activities SET endedAt = ${row.endedAt} WHERE channel = ${row.channel} AND endedAt IS NULL
+				RETURNING *
+			`
+		})
+		const confirmUpdate = SqlSchema.findOneOption({
+			Request: Schema.Struct({channel: ChannelId, props: ActivityPropsJson}),
+			Result: Schema.Struct({channel: ChannelId}),
+			execute: row => sql`
+				UPDATE activities SET props = ${row.props}, abandonedUpdate = NULL
+				WHERE channel = ${row.channel} AND endedAt IS NULL
+				RETURNING channel
+			`
+		})
+		const abandonUpdate = SqlSchema.void({
+			Request: Schema.Struct({channel: ChannelId, payload: Schema.String}),
+			execute: row => sql`
+				UPDATE activities SET abandonedUpdate = ${row.payload} WHERE channel = ${row.channel} AND endedAt IS NULL
 			`
 		})
 		const listRetirements = SqlSchema.findAll({
@@ -144,13 +166,17 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const finish = Effect.fn('Activities.finish')(function* (activity: Activity, now: DateTime.Utc) {
 			if (HashSet.has(yield* Ref.get(lost), activity.channel)) return yield* forget(activity)
 			yield* pipe(
-				activities.updateVoid({...editable(activity), endedAt: Option.some(now)}),
-				Effect.andThen(
-					recordRetirement({
-						bundle: activity.bundle,
-						channel: activity.channel,
-						props: Option.some(activity.props),
-						retiredAt: now
+				finishRunning({channel: activity.channel, endedAt: now}),
+				Effect.flatMap(
+					Option.match({
+						onNone: () => Effect.void,
+						onSome: finished =>
+							recordRetirement({
+								bundle: finished.bundle,
+								channel: finished.channel,
+								props: Option.some(finished.props),
+								retiredAt: now
+							})
 					})
 				),
 				sql.withTransaction,
@@ -174,6 +200,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					)
 					yield* starts.settle(yield* apns.startActivity(target, showing.leg, channel, body), target)
 					const row = {
+						abandonedUpdate: Option.none(),
 						bundle: target.bundle,
 						channel,
 						endedAt: Option.none(),
@@ -232,36 +259,41 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		})
 
 		// The end goes first; the retirement is forgotten only after Apple deleted the channel or answered that it never will, so a throttled answer or a restart leaves it for the next pass, and an end Apple accepted is sent again when Trips stops before it saved that it was sent.
-		const retire = Effect.fnUntraced(function* (retirement: Retirement, now: DateTime.Utc) {
-			yield* Option.match(retirement.props, {
-				onNone: () => Effect.void,
-				onSome: Effect.fnUntraced(function* (props) {
-					const answer = yield* apns.broadcast(
-						retirement.bundle,
-						retirement.channel,
-						{
-							'content-state': {name: ACTIVITY_NAME, props: yield* Schema.encodeEffect(ActivityPropsJson)(props)},
-							'dismissal-date': DateTime.toEpochSeconds(DateTime.addDuration(now, Duration.minutes(10))),
-							event: 'end',
-							timestamp: DateTime.toEpochSeconds(now)
-						},
-						10,
-						now
-					)
-					if (ApnsAnswer.isAnyOf(['Retry'])(answer)) {
-						return yield* PushError.make({cause: answer, message: 'Apple did not accept the Live Activity end.'})
-					}
-					yield* asPushSaveError(endSent(retirement.channel))
+		const retire = Effect.fnUntraced(
+			function* (retirement: Retirement, now: DateTime.Utc) {
+				if (yield* retries.held(`retire ${retirement.channel}`)) return
+				yield* Option.match(retirement.props, {
+					onNone: () => Effect.void,
+					onSome: Effect.fnUntraced(function* (props) {
+						const answer = yield* apns.broadcast(
+							retirement.bundle,
+							retirement.channel,
+							{
+								'content-state': {name: ACTIVITY_NAME, props: yield* Schema.encodeEffect(ActivityPropsJson)(props)},
+								'dismissal-date': DateTime.toEpochSeconds(DateTime.addDuration(now, Duration.minutes(10))),
+								event: 'end',
+								timestamp: DateTime.toEpochSeconds(now)
+							},
+							10,
+							now
+						)
+						if (ApnsAnswer.isAnyOf(['Refused', 'Retry'])(answer)) {
+							return yield* PushError.make({cause: answer, message: 'Apple did not accept the Live Activity end.'})
+						}
+						if (ApnsAnswer.isAnyOf(['Accepted'])(answer)) yield* asPushSaveError(endSent(retirement.channel))
+						// A dead channel or permanently invalid end has no end still to send; try its delete.
+					})
 				})
-			})
-			const deleted = yield* asPushError('Apple was not asked to delete the Live Activity channel.')(
-				apns.deleteChannel(retirement.bundle, retirement.channel)
-			)
-			if (ApnsAnswer.isAnyOf(['Retry'])(deleted)) {
-				return yield* PushError.make({cause: deleted, message: 'Apple did not delete the Live Activity channel.'})
-			}
-			yield* asPushSaveError(forgetRetirement(retirement.channel))
-		})
+				const deleted = yield* asPushError('Apple was not asked to delete the Live Activity channel.')(
+					apns.deleteChannel(retirement.bundle, retirement.channel)
+				)
+				if (ApnsAnswer.isAnyOf(['Refused', 'Retry'])(deleted)) {
+					return yield* PushError.make({cause: deleted, message: 'Apple did not delete the Live Activity channel.'})
+				}
+				yield* asPushSaveError(forgetRetirement(retirement.channel))
+			},
+			(effect, retirement) => Effect.tapError(effect, () => retries.defer(`retire ${retirement.channel}`))
+		)
 
 		// A channel whose start is in flight is that start's until it saves the activity or fails.
 		const retireUnlessStarting = Effect.fnUntraced(function* (listed: Retirement, now: DateTime.Utc) {
@@ -294,7 +326,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			Effect.forkScoped
 		)
 
-		// A change APNs took or will always refuse is remembered; a throttled one is sent again next round. The changes the activity tells as its own alert count as delivered to its iPhone, so no notification repeats them there.
+		// Keep Apple's last accepted projection. An update and the alerts it carried share one commit.
 		const refresh = Effect.fnUntraced(function* (
 			activity: Activity,
 			showing: Showing,
@@ -302,6 +334,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			devices: readonly Device[]
 		) {
 			if (HashSet.has(yield* Ref.get(lost), activity.channel)) return yield* forget(activity)
+			const key = `refresh ${activity.channel}`
+			if (yield* retries.held(key)) return
 			const shown = yield* Schema.encodeEffect(ActivityPropsJson)(activity.props)
 			const next = yield* Schema.encodeEffect(ActivityPropsJson)(showing.props)
 			if (next === shown && Array.isReadonlyArrayEmpty(riding)) return
@@ -318,20 +352,21 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					}
 				})
 			})
-			const answer = yield* apns.broadcast(
-				activity.bundle,
-				activity.channel,
-				{
-					'content-state': {name: ACTIVITY_NAME, props: next},
-					event: 'update',
-					timestamp: DateTime.toEpochSeconds(showing.now),
-					...told
-				},
-				Boolean.match(urgencyOf(activity.props) === urgencyOf(showing.props) && Array.isReadonlyArrayEmpty(riding), {
-					onFalse: Function.constant(10 as const),
-					onTrue: Function.constant(5 as const)
-				}),
-				showing.now
+			const props = {'content-state': {name: ACTIVITY_NAME, props: next}, event: 'update', ...told}
+			const payload = yield* asPushSaveError(fingerprint(props))
+			if (Option.contains(activity.abandonedUpdate, payload)) return
+			const answer = yield* Effect.tapError(
+				apns.broadcast(
+					activity.bundle,
+					activity.channel,
+					{...props, timestamp: DateTime.toEpochSeconds(showing.now)},
+					Boolean.match(urgencyOf(activity.props) === urgencyOf(showing.props) && Array.isReadonlyArrayEmpty(riding), {
+						onFalse: Function.constant(10 as const),
+						onTrue: Function.constant(5 as const)
+					}),
+					showing.now
+				),
+				() => retries.defer(key)
 			)
 			const phones = activityPhones(devices, activity)
 			const deliver = push.record(
@@ -347,17 +382,17 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			)
 			yield* ApnsAnswer.match(answer, {
 				Accepted: () =>
-					Effect.andThen(
-						asPushSaveError(activities.updateVoid({...editable(activity), props: showing.props})),
-						deliver
+					pipe(
+						confirmUpdate({channel: activity.channel, props: showing.props}),
+						Effect.flatMap(Option.match({onNone: () => Effect.void, onSome: () => deliver})),
+						sql.withTransaction,
+						asPushSaveError
 					),
 				ChannelGone: () => forget(activity),
-				DeadToken: () =>
-					asPushSaveError(activities.updateVoid({...editable(activity), endedAt: Option.some(showing.now)})),
-				Refused: () => asPushSaveError(activities.updateVoid({...editable(activity), props: showing.props})),
-				Retry: retry => PushError.make({cause: retry, message: 'Apple did not accept the Live Activity update.'}),
-				// Sending the same text again would be refused again, so it is remembered like a refusal and the activity stays.
-				TooLarge: () => asPushSaveError(activities.updateVoid({...editable(activity), props: showing.props}))
+				DeadToken: () => finish(activity, showing.now),
+				Refused: () => retries.defer(key),
+				Retry: () => retries.defer(key),
+				TooLarge: () => asPushSaveError(abandonUpdate({channel: activity.channel, payload}))
 			})
 		})
 
@@ -458,5 +493,5 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		}
 	})
 }) {
-	static readonly layer = Layer.effect(this, this.make)
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), Digest.layerWebCrypto)
 }

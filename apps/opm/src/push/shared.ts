@@ -1,6 +1,6 @@
 declare const process: {readonly env: {readonly EXPO_PUBLIC_OPM_DEVELOPMENT?: string}}
 
-// Expo inlines a direct EXPO_PUBLIC_* reference at bundle time.
+// Expo reads the development variant when it generates the iPhone app.
 export const development = process.env.EXPO_PUBLIC_OPM_DEVELOPMENT === '1'
 
 // The link scheme a bundle's Live Activity opens.

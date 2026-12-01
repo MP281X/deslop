@@ -1,5 +1,6 @@
 import {Boolean, Option, Schema, pipe} from 'effect'
 
+import {HttpBody} from 'effect/http'
 import {Model} from 'effect/schema'
 
 export type ApnsToken = typeof ApnsToken.Type
@@ -50,6 +51,11 @@ export const ApnsAnswer = Schema.TaggedUnion({
 })
 
 export class ApnsError extends Schema.TaggedError<ApnsError>()('ApnsError', {message: Schema.String}) {}
+
+// HttpClientRequest.bodyJson uses the same JSON and UTF-8 encoding to set Content-Length.
+export function apnsSize(payload: object) {
+	return HttpBody.jsonUnsafe(payload).contentLength
+}
 
 // Apple's notification body limit is 4096 bytes; a larger one is answered without asking Apple.
 export function tooLargeAnswer(bytes: number) {
