@@ -1,0 +1,56 @@
+import {Effect, Schema} from 'effect'
+import type {Option} from 'effect'
+
+export type ClipboardKind = typeof ClipboardKind.Type
+const ClipboardKind = Schema.Literals(['image', 'link', 'text'])
+
+export type ClipboardMetadata = typeof ClipboardMetadata.Type
+export const ClipboardMetadata = Schema.Struct({
+	answered: Schema.Boolean,
+	id: Schema.String,
+	kind: Schema.optionalKey(ClipboardKind)
+})
+
+export type ClipboardRevision = (
+	classify: boolean,
+	answered?: string
+) => Effect.Effect<ClipboardMetadata, ClipboardCheckError>
+
+export class ClipboardCheckError extends Schema.TaggedError<ClipboardCheckError>()('ClipboardCheckError', {
+	cause: Schema.optional(Schema.Unknown),
+	message: Schema.String
+}) {}
+
+export type ClipboardOffer<A, E> = {
+	readonly ask: (kind: ClipboardKind) => Effect.Effect<boolean>
+	readonly read: (kind: ClipboardKind) => Effect.Effect<Option.Option<A>, E>
+	readonly revision: ClipboardRevision
+}
+
+export const inspectClipboard = Effect.fnUntraced(function* <A, E>(
+	offer: ClipboardOffer<A, E>,
+	active: () => boolean,
+	accountChanged: boolean
+) {
+	if (!active()) return {changed: false}
+	const copy = yield* offer.revision(true)
+	if (!active()) return {changed: false}
+	if (accountChanged) {
+		if (!copy.answered) yield* offer.revision(false, copy.id)
+		return {changed: false}
+	}
+	if (copy.answered) return {changed: false}
+	// The alert's wording describes this revision; a newer copy needs its own approval.
+	if ((yield* offer.revision(false)).id !== copy.id) return {changed: true}
+	if (copy.kind === undefined || !active()) return {changed: false}
+	if (!(yield* offer.ask(copy.kind))) {
+		return {changed: (yield* offer.revision(false, copy.id)).id !== copy.id}
+	}
+	if (!active()) return {changed: false}
+	if ((yield* offer.revision(false)).id !== copy.id) return {changed: true}
+	if (!active()) return {changed: false}
+	const result = yield* Effect.result(Effect.uninterruptible(offer.read(copy.kind)))
+	if ((yield* offer.revision(false, copy.id)).id !== copy.id) return {changed: true}
+	if (!active()) return {changed: false}
+	return {changed: false, result: Effect.fromResult(result)}
+})

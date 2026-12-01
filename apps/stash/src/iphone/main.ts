@@ -32,6 +32,7 @@ import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 import {isWide} from '@deslop/components/model'
 import type {PaneLeaf} from '@deslop/components/model'
 import {ListDetail} from '@deslop/components/native'
+import {clipboardOffers, clipboardRevision} from '@deslop/components/native/clipboard'
 import {nativeComponents} from '@deslop/components/native/components'
 import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeImage} from '@deslop/components/native/host'
@@ -47,7 +48,7 @@ import {Workspace} from '#view'
 import type {StashUi} from '#view'
 
 import {ImageType} from '#notes/contract.ts'
-import type {NoteId, TagName} from '#notes/contract.ts'
+import type {NoteId, TagName, NotesError} from '#notes/contract.ts'
 import {parseBody} from '#notes/screen.ts'
 import {Clipboard, atDevice, copiedLink, isWebLink} from '#notes/shared.ts'
 import {reportActions} from '#notes/view.ts'
@@ -59,6 +60,7 @@ type Inline = Native.TextElement<never, never, Native.TextEvents, 'text'> | stri
 // The native module that holds the session and the draft for the app and its share extension, and reads what the share extension queued.
 // oxlint-disable typescript/no-restricted-types -- Expo turns each native AsyncFunction into a Promise.
 const StashNative = requireNativeModule<{
+	clipboardMetadata: (classify: boolean, answered?: string) => Promise<unknown>
 	image: (path: string) => Promise<{data: string; type: string}>
 	paste: () => Promise<{image?: string; text?: string}>
 	readDraft: () => string
@@ -491,8 +493,10 @@ const activation = Stream.callback<void>(queue =>
 	)
 )
 
+const pasted = atDevice('The clipboard could not be read.', StashNative.paste)
+
 const paste = Effect.gen(function* () {
-	const clipboard = yield* atDevice('The clipboard could not be read.', StashNative.paste)
+	const clipboard = yield* pasted
 	if (clipboard.image !== undefined) return Clipboard.cases.Photo.make({jpeg: clipboard.image})
 	return Clipboard.cases.Link.make({text: yield* copiedLink(clipboard.text ?? '')})
 })
@@ -500,6 +504,25 @@ const paste = Effect.gen(function* () {
 // The phone reads the clipboard and shares through the system, keeps the draft in the native module, and hands over the shares the extension queued.
 const layerDevice = Layer.succeed(Device, {
 	activation,
+	clipboard: clipboardOffers<Clipboard, NotesError>({
+		confirm: 'Save',
+		question: kind =>
+			Boolean.match(kind === 'image', {
+				onFalse: Function.constant('Save copied link?'),
+				onTrue: Function.constant('Save copied photo?')
+			}),
+		read: kind =>
+			Effect.gen(function* () {
+				const copy = yield* pasted
+				if (kind === 'image') {
+					if (copy.image === undefined) return Option.none()
+					return Option.some(Clipboard.cases.Photo.make({jpeg: copy.image}))
+				}
+				if (copy.text === undefined || copy.text === '') return Option.none()
+				return Option.some(Clipboard.cases.Link.make({text: yield* copiedLink(copy.text)}))
+			}),
+		revision: clipboardRevision(StashNative.clipboardMetadata)
+	}),
 	narrow: () => !isWide(Dimensions.get('window')),
 	openLink: Effect.fnUntraced(function* (url: string) {
 		yield* atDevice('The link could not be opened.', () => Linking.openURL(url))

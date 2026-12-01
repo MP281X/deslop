@@ -17,8 +17,9 @@ import {
 	pipe
 } from 'effect'
 
-import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
+import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {backOrHome} from '@deslop/components/navigation'
 import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
@@ -141,6 +142,7 @@ export class Device extends Context.Service<
 	Device,
 	{
 		readonly activation: Stream.Stream<void>
+		readonly clipboard?: ClipboardOffers<Clipboard, NotesError>
 		readonly narrow: () => boolean
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
 		readonly drop?: (available: boolean) => Stream.Stream<CaptureOffer>
@@ -230,10 +232,34 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 	)
 }
 
+type CaptureRead = typeof CaptureRead.Type
+const CaptureRead = Schema.Struct({input: Schema.optional(Clipboard), problem: Schema.optional(Schema.String)})
+export const clipboardCaptureFields = {...CaptureRead.fields, generation: Schema.Int}
+
+export function clipboardCaptures(generation: number) {
+	return Stream.unwrap(
+		Effect.map(services, use =>
+			Stream.mapEffect(
+				use.device.clipboard?.(
+					generation,
+					() =>
+						use.reads.active(use.registry, generation) &&
+						Option.isSome(AsyncResult.value(use.registry.get(use.reads.account)))
+				) ?? Stream.empty,
+				answer =>
+					Effect.match(answer, {
+						onFailure: error => ({generation, problem: error.message}),
+						onSuccess: input => ({generation, input: Option.getOrUndefined(input)})
+					})
+			)
+		)
+	)
+}
+
 // Read the input before sending anything, so retry can send it again without rereading the clipboard or drag.
 export class ReadPaste extends Command.Service<ReadPaste>()('Stash/ReadPaste', {
 	args: {offer: Schema.optional(CaptureOffer)},
-	success: Schema.Struct({input: Schema.optional(Clipboard), problem: Schema.optional(Schema.String)})
+	success: CaptureRead
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

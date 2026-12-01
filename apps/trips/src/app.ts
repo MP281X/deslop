@@ -387,7 +387,7 @@ const Screen = Component.define({
 			Subscription.make('drop', ownerOf($.model.account) !== undefined, available =>
 				Stream.map(bookingDrops(available), Message.Import)
 			),
-			$.model.paste.open && Subscription.make('paste', Stream.map(pasted, Message.Import))
+			pasted($.model.paste.open, account !== undefined && $.model.dialog === undefined, Message.Import)
 		]
 	},
 	update: {
@@ -523,7 +523,7 @@ const Screen = Component.define({
 		Reported: ($, message) => {
 			if (message.error !== undefined) return $.evolve({error: writeProblem(message.error)})
 			if (!message.saved) return $.model
-			return $.evolve({error: undefined, paste: emptyBooking})
+			return $.evolve({error: undefined, ...(!importing($.model.paste) && {paste: emptyBooking})})
 		},
 		Reread: ($, message) => {
 			const step = $.evolve({error: undefined, woke: DateTime.nowUnsafe()})

@@ -25,6 +25,7 @@ import {
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {Atom} from 'effect/reactivity'
 import {requireNativeModule} from 'expo'
+import {getImageAsync, getStringAsync} from 'expo-clipboard'
 import {File, Paths} from 'expo-file-system'
 import {ImageManipulator, SaveFormat} from 'expo-image-manipulator'
 import type {ImageRef} from 'expo-image-manipulator'
@@ -45,6 +46,7 @@ import Linking from 'react-native/Libraries/Linking/Linking'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {ListDetail, nativeControls} from '@deslop/components/native'
+import {clipboardOffers, clipboardRevision} from '@deslop/components/native/clipboard'
 import {nativeComponents} from '@deslop/components/native/components'
 import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
@@ -58,14 +60,22 @@ import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 import {layerOtlp} from '@deslop/runtime/shared/telemetry'
 
 import {TripsApp} from '#app'
-import {Handset, PushPhone, finishBookingImage, layerTrips} from '#reads'
+import {Handset, PushPhone, layerTrips} from '#reads'
 import type {Tap} from '#reads'
 import {Workspace, bookingAction, bookingSheet} from '#view'
 import type {TripsUi} from '#view'
 
-import {FlightId, FlightsError, Place, bookingInstructions, readTicketFile} from '#flights/contract.ts'
+import {
+	FlightId,
+	FlightsError,
+	Place,
+	TicketSource,
+	bookingInstructions,
+	readTicketFile,
+	rejectBookingLink
+} from '#flights/contract.ts'
 import type {TravelMinutes} from '#flights/contract.ts'
-import {importButton, offerTicket} from '#flights/screen.ts'
+import {finishBookingImage, importButton, offerTicket} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
 import {directionsTo, rideTo, travelLabel} from '#flights/shared.ts'
 import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
@@ -124,6 +134,7 @@ const removeOldCopy = Layer.effectDiscard(
 )
 
 type ActivityModule = {
+	clipboardMetadata: (classify: boolean, answered?: string) => PromiseLike<unknown>
 	device: () => PromiseLike<unknown>
 	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
 }
@@ -335,6 +346,37 @@ const bookingJpeg = Effect.fnUntraced(function* (uri: string) {
 	)
 })
 
+const clipboard = clipboardOffers<TicketSource, FlightsError>({
+	confirm: 'Add',
+	modal,
+	question: kind =>
+		Boolean.match(kind === 'image', {
+			onFalse: Function.constant('Add copied booking text?'),
+			onTrue: Function.constant('Add copied booking screenshot?')
+		}),
+	read: kind =>
+		Effect.gen(function* () {
+			if (kind === 'image') {
+				const image = yield* nativeCall(
+					() => getImageAsync({format: 'png'}),
+					'The copied screenshot could not be read.'
+				)
+				if (image === null) return Option.none()
+				const jpeg = yield* bookingJpeg(image.data)
+				return Option.some(yield* decodeReply(TicketSource.cases.image, 'Choose an image up to 4 MB.')({image: jpeg}))
+			}
+			const text = String.trim(yield* nativeCall(getStringAsync, 'The copied booking text could not be read.'))
+			if (String.isEmpty(text)) return Option.none()
+			yield* Effect.mapError(rejectBookingLink(text), cause =>
+				FlightsError.make({cause, message: 'Copy booking text, not a link.'})
+			)
+			return Option.some(
+				yield* decodeReply(TicketSource.cases.text, 'Paste booking text, up to 60,000 characters.')({text})
+			)
+		}),
+	revision: clipboardRevision((classify, answered) => activity().clipboardMetadata(classify, answered))
+})
+
 const chooseTicket = Effect.gen(function* () {
 	const message = 'The booking file could not be opened.'
 	const picked = yield* Effect.flatMap(
@@ -462,6 +504,7 @@ const layerShell = layerIPhoneShell({
 // The iPhone registers its tokens and opens links in Safari or the apps.
 const layerActions = Layer.succeed(Handset, {
 	activation,
+	clipboard,
 	notifications,
 	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
 	paste: Stream.empty,

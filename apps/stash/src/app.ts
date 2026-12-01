@@ -16,6 +16,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {
 	Action,
 	BackToQueue,
+	clipboardCaptureFields,
 	ReadDraft,
 	ReadPaste,
 	Run,
@@ -24,6 +25,7 @@ import {
 	StoreDraft,
 	Wake,
 	activated,
+	clipboardCaptures,
 	dropped,
 	noteOf,
 	showsDetail
@@ -55,6 +57,7 @@ const Message = UiSchema.TaggedEnum({
 	Choose: {id: Schema.String},
 	ClearFilters: {},
 	ClearSearch: {},
+	ClipboardAccepted: clipboardCaptureFields,
 	Compose: {open: Schema.Boolean},
 	ConfirmDelete: {},
 	Credentials: {generation: Schema.Int},
@@ -316,6 +319,15 @@ const Screen = Component.define({
 					Effect.map(StashReads, reads => observe(reads.credentials, generation => Message.Credentials({generation})))
 				)
 			),
+			admitted &&
+				$.model.generation !== undefined &&
+				!$.model.pending &&
+				!$.model.composing &&
+				$.model.deletion === undefined &&
+				$.model.attempt === undefined &&
+				Subscription.make('clipboard', $.model.generation, generation =>
+					Stream.map(clipboardCaptures(generation), Message.ClipboardAccepted)
+				),
 			Subscription.make('drop', admitted, available =>
 				Stream.map(dropped(available), offer => Message.Dropped({offer}))
 			),
@@ -379,6 +391,20 @@ const Screen = Component.define({
 		Choose: ($, input) => chosen($, input.id),
 		ClearFilters: $ => $.set(changeSearch({...$.model, kind: undefined, tag: undefined}, '')),
 		ClearSearch: $ => $.set(changeSearch($.model, '')),
+		ClipboardAccepted: ($, input) => {
+			if (
+				$.model.generation !== input.generation ||
+				$.model.pending ||
+				$.model.composing ||
+				$.model.deletion !== undefined ||
+				$.model.attempt !== undefined
+			) {
+				return $.model
+			}
+			if (input.input !== undefined) return startCapture($, pasteAttempt(input.input, input.generation))
+			if (input.problem !== undefined) return $.evolve({problem: input.problem})
+			return $.model
+		},
 		Compose: ($, input) => compose($, input.open),
 		ConfirmDelete: $ => {
 			if ($.model.deletion === undefined || $.model.deletion.generation !== $.model.generation) return $.model
