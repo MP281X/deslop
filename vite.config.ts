@@ -178,9 +178,9 @@ export default defineConfig({
 		// Each package's test script replays from the cache while its inputs are unchanged; a stopped preview server exits 130, so it is never cached.
 		cache: true,
 		tasks: {
-			// TSRS_FAST checks each tsconfig's whole program, including files lint ignores; the templates get a syntax-only pass. Build output is no source, so a build keeps the cached check.
+			// TSRS_FAST checks each tsconfig's whole program, including files lint ignores; the templates get a syntax-only pass. Build output and Fallow's cache are not sources.
 			check: {
-				cache: {input: [{auto: true}, '!**/dist/**']},
+				cache: {input: [{auto: true}, '!.fallow/**', '!**/dist/**']},
 				command: [
 					'vp fmt --list-different',
 					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/*/template/**"',
@@ -190,7 +190,17 @@ export default defineConfig({
 			},
 			// Fallow judges exports and dependencies across packages, so it reads the whole workspace whichever package it reports on.
 			fallow: {
-				cache: {input: [{auto: true}, '!.fallow/**', '!**/dist/**'], output: []},
+				cache: {
+					input: [
+						{auto: true},
+						'!.fallow/**',
+						'!**/dist/**',
+						'!**/node_modules/.cache/**',
+						'!**/node_modules/.vite/**',
+						'!node_modules/.vitest-cache/**'
+					],
+					output: []
+				},
 				command: [
 					'fallow dead-code --format compact --fail-on-issues --quiet',
 					// Production mode drops the test files, so the test zone is empty by design; the run above reports the configuration's own warnings.
