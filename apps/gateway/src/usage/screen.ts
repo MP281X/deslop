@@ -61,7 +61,7 @@ export function usageWindow(range: UsageRange) {
 export function bucketReadings(range: UsageRange, values: readonly Option.Option<number>[]) {
 	return Array.map(values, (value, index) => {
 		const at = startOf(range, index)
-		return {at, from: at, time: DateTime.min(range.sampledAt, startOf(range, index + 1)), value}
+		return {at, bucket: true, from: at, time: DateTime.min(range.sampledAt, startOf(range, index + 1)), value}
 	})
 }
 

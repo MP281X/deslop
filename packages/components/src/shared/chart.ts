@@ -16,9 +16,10 @@ export type Reading = {
 	from: DateTime.Utc
 	time: DateTime.Utc
 	value: Option.Option<number>
-	// Buckets are drawn over an interval, but their recorded time is its start.
+	// A reading can name its recorded time separately from the end of its drawn interval.
 	at?: DateTime.Utc | Absent
 	approximate?: boolean | Absent
+	bucket?: boolean | Absent
 }
 type Segment = {left: number; right: number; value: number}
 
@@ -49,12 +50,19 @@ type PointSeries = {label: string; prefix?: string | Absent; readings: readonly 
 export type SamplePoint = {
 	at: number
 	left: number
-	span?: {left: number; right: number}
+	span?: {left: number; right: number; openEnd?: true}
 	time?: string
 	values: readonly {label: string; text: string; value?: number}[]
 }
 
 export const PointMessage = UiSchema.TaggedEnum({Point: {at: Schema.optional(Schema.Finite)}})
+
+function readingSpan(reading: Reading, now: DateTime.Utc, duration: Duration.Duration) {
+	return {
+		left: Number.max(0, axisPosition(reading.from, now, duration)),
+		right: Number.min(PERCENT, axisPosition(reading.time, now, duration))
+	}
+}
 
 // Join on the recorded instant, never the painted step or the nearest value in another series.
 function sampledPoints(series: readonly PointSeries[], now: DateTime.Utc, duration = HOUR) {
@@ -65,14 +73,19 @@ function sampledPoints(series: readonly PointSeries[], now: DateTime.Utc, durati
 				line.readings,
 				Array.map(reading => {
 					const instant = reading.at ?? reading.time
-					const left = axisPosition(instant, now, duration)
+					const span = Boolean.match(reading.bucket === true, {
+						onFalse: Function.constUndefined,
+						onTrue: () => ({...readingSpan(reading, now, duration), openEnd: true as const})
+					})
+					const left = span?.left ?? axisPosition(instant, now, duration)
 					return pipe(
 						reading.value,
-						Option.filter(() => left >= 0 && left <= 100),
+						Option.filter(() => left >= 0 && left <= PERCENT && (span === undefined || span.right > span.left)),
 						Option.map(value => ({
 							at: DateTime.toEpochMillis(instant),
 							index,
 							left,
+							span,
 							text: `${Boolean.match(reading.approximate === true, {onFalse: Function.constant(''), onTrue: Function.constant('~')})}${line.prefix ?? ''}${value}${line.unit}`,
 							value
 						}))
@@ -89,6 +102,7 @@ function sampledPoints(series: readonly PointSeries[], now: DateTime.Utc, durati
 			return {
 				at: first.at,
 				left: first.left,
+				...(first.span !== undefined && {span: first.span}),
 				values: Array.map(series, (line, index) =>
 					pipe(
 						byIndex,
@@ -116,6 +130,8 @@ export function historyPoints(options: HistoryOptions): SamplePoint[] {
 export function pointNear(points: readonly SamplePoint[], left: number) {
 	return Array.reduce(points, Option.none<SamplePoint>(), (nearest, point) => {
 		if (point.span !== undefined && (left < point.span.left || left > point.span.right)) return nearest
+		// Buckets end at the next bucket's start, except at the visible right edge.
+		if (point.span?.openEnd === true && left === point.span.right && left < PERCENT) return nearest
 		return pipe(
 			nearest,
 			Option.exists(previous => Math.abs(previous.left - left) <= Math.abs(point.left - left)),
@@ -266,12 +282,11 @@ export function stackedColumn(point: SamplePoint) {
 // Clip readings to the window; missing readings break a trace instead of showing a zero.
 function windowed(readings: readonly Reading[], now: DateTime.Utc, duration: Duration.Duration) {
 	return Array.flatMap(readings, reading => {
-		const left = Number.max(0, axisPosition(reading.from, now, duration))
-		const right = Number.min(100, axisPosition(reading.time, now, duration))
-		if (right <= left) return []
+		const span = readingSpan(reading, now, duration)
+		if (span.right <= span.left) return []
 		return pipe(
 			reading.value,
-			Option.map(value => ({left, right, value}) satisfies Segment),
+			Option.map(value => ({...span, value}) satisfies Segment),
 			Option.toArray
 		)
 	})

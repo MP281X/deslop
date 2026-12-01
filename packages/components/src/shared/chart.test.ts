@@ -199,6 +199,39 @@ it('steps only through recorded sample instants and skips a missing reading', ()
 	assert.deepStrictEqual(pointReadout(right, 100).values, ['CPU 0%'])
 })
 
+it('reads the containing bucket until its end, without pulling a value across a gap', () => {
+	const sampledAt = time(40.5)
+	const duration = Duration.minutes(3.25)
+	const points = historyPoints({
+		...pointHistory,
+		duration,
+		now: sampledAt,
+		pointLabel: 'Cost',
+		pointPrefix: '$',
+		readings: [
+			{...reading(37, 38, 3), at: time(37), bucket: true},
+			{...reading(38, 39, 9), at: time(38), bucket: true},
+			{at: time(39), bucket: true, from: time(39), time: time(40), value: Option.none()},
+			{...reading(40, 40.5, 0), at: time(40), bucket: true}
+		],
+		unit: ''
+	})
+	function valueAt(minute: number) {
+		return pipe(
+			pointNear(points, axisPosition(time(minute), sampledAt, duration)),
+			Option.map(point => pointReadout(point, 100).values),
+			Option.getOrUndefined
+		)
+	}
+	assert.deepStrictEqual(valueAt(37 + 5 / 6), ['Cost $3'])
+	assert.deepStrictEqual(valueAt(38), ['Cost $9'])
+	assert.isUndefined(valueAt(39))
+	assert.isUndefined(valueAt(39.5))
+	assert.deepStrictEqual(valueAt(40.5), ['Cost $0'])
+	assert.strictEqual(Option.getOrThrow(Array.head(points)).at, DateTime.toEpochMillis(time(37)))
+	assert.strictEqual(Option.getOrThrow(Array.head(points)).left, 0)
+})
+
 it('keeps the recorded time and value as the live window moves', () => {
 	const at = DateTime.makeUnsafe(59 * 60_000 + 123)
 	const readings = [{...reading(50, 59, 5), time: at}, reading(59, 60, 10)]
