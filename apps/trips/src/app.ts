@@ -15,7 +15,6 @@ import {
 	Predicate,
 	Schema,
 	Stream,
-	String,
 	pipe
 } from 'effect'
 
@@ -33,6 +32,9 @@ import {
 	Action,
 	CloseFlight,
 	FlightsReadFailure,
+	ImportBooking,
+	ImportIntent,
+	ImportOutcome,
 	OpenUrl,
 	Reload,
 	Run,
@@ -40,15 +42,22 @@ import {
 	TripsRoute,
 	WriteCause,
 	activated,
+	applyBooking,
 	flightRoute,
+	hasFlight,
+	intentOf,
+	isOpen,
+	olderBoard,
 	pasted,
 	registering,
 	tapped,
-	targetOf
+	targetOf,
+	writeProblem
 } from './reads.ts'
 
-import {Board, FlightId, TravelTime} from '#flights/contract.ts'
+import {FlightId, ReadBoard, TravelTime} from '#flights/contract.ts'
 import type {Flight} from '#flights/contract.ts'
+import {BookingDraft, TicketSelection, emptyBooking, hasDraft, importSummary, importing} from '#flights/screen.ts'
 import {
 	bookedOf,
 	nextGateExpiry,
@@ -63,26 +72,21 @@ import {boardingPass, itinerary} from '#itinerary/screen.ts'
 import {boardOf, flightIndex, nextBoardOf, openedFlight} from '#itinerary/shared.ts'
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
-const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: Board})
+const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: ReadBoard})
 type Dialog = typeof Dialog.Type
 export const Dialog = Schema.TaggedUnion({
 	Delete: {id: FlightId, name: Schema.String, pending: Schema.Boolean},
 	Failure: {text: Schema.String}
 })
 
-type PasteState = typeof PasteState.Type
-const PasteState = Schema.Literals(['ready', 'importing', 'refused', 'retry'])
-
-// The screen's model and messages; the shell owns the clock and the sign-in.
 type Model = typeof Model.Type
 const Model = Schema.Struct({
 	account: AccountRead,
 	board: BoardRead,
 	dialog: Schema.UndefinedOr(Dialog),
 	error: Schema.UndefinedOr(Schema.String),
-	pasteOpen: Schema.Boolean,
-	pasteState: PasteState,
-	pastedText: Schema.String,
+	importNotice: Schema.UndefinedOr(Schema.String),
+	paste: BookingDraft,
 	route: TripsRoute,
 	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
 	woke: Schema.UndefinedOr(DateTimeUtcFromFiniteMillis)
@@ -96,11 +100,11 @@ const Message = UiSchema.TaggedEnum({
 	ConfirmedDelete: {},
 	Deleted: {error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
-	Imported: {error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean},
+	Imported: {outcome: ImportOutcome},
 	OpenUrl: {url: Schema.String},
 	Opened: {route: TripsRoute},
 	OpenedDelete: {id: FlightId, name: Schema.String},
-	PasteFile: {selection: Schema.UndefinedOr(Schema.Symbol)},
+	PasteFile: {selection: Schema.UndefinedOr(TicketSelection)},
 	PasteSubmit: {},
 	PasteText: {text: Schema.String},
 	PasteVisibility: {open: Schema.Boolean},
@@ -110,42 +114,19 @@ const Message = UiSchema.TaggedEnum({
 	Select: {id: Schema.String},
 	TripTime: {row: TravelTime}
 })
-
 type Message = typeof Message.Type
-
-function writeProblem(cause: WriteCause) {
-	return Option.match(Cause.findErrorOption(cause), {
-		onNone: () => {
-			const defect = Cause.squash(cause)
-			if (Predicate.isError(defect)) return defect.message
-			return Cause.pretty(cause)
-		},
-		onSome: error => error.message
-	})
-}
-
 function ownerOf(account: Model['account']) {
 	return Option.getOrUndefined(Option.map(AsyncResult.value(account), user => user.id))
 }
-
-function isOpen(route: TripsRoute) {
-	return targetOf(route) !== undefined
-}
-
-function hasFlight(flights: readonly Flight[], id: FlightId) {
-	return Array.some(flights, flight => flight.id === id)
-}
-
 // A flight opens as a new page from the list, and in place of the flight it replaces.
 function navigateTo(from: TripsRoute, to: TripsRoute) {
 	if (!isOpen(from)) return Command.asNoop(Router.push(TripsRoute, to))
 	return Command.asNoop(Router.replace(TripsRoute, to))
 }
 
-function importBooking(action: Action) {
-	return Command.map(Run.make({action}), Message.Imported)
+function importBooking(intent: ImportIntent) {
+	return Command.map(ImportBooking.make({intent}), (outcome: ImportOutcome) => Message.Imported({outcome}))
 }
-
 type MenuItem = ToolbarMenuItem & {onPress: Message}
 type ToolbarItem = {action: ToolbarAction; messages: readonly {id: string; onPress: Message}[]}
 
@@ -192,27 +173,26 @@ function gateCutover(at: DateTime.Utc) {
 		)
 	)
 }
-
 const Screen = Component.define({
 	message: Message,
 	model: Model,
 	name: 'Trips',
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: TripsRoute}),
-	restore: model => ({...model, dialog: undefined, pasteState: 'ready'}) satisfies Model
+	restore: model =>
+		({...model, dialog: undefined, paste: {...model.paste, selection: undefined, state: 'ready'}}) satisfies Model
 }).make({
 	init: $ => ({
 		account: AsyncResult.initial(),
 		board: AsyncResult.initial(),
 		dialog: undefined,
 		error: undefined,
-		pasteOpen: false,
-		pasteState: 'ready',
-		pastedText: '',
+		importNotice: undefined,
+		paste: emptyBooking,
 		route: $.props.route,
 		woke: undefined
 	}),
 	parts: (p, model) => {
-		const pending = p.isRunning(Run)
+		const pending = Boolean.some([p.isRunning(Run), p.isRunning(ImportBooking)])
 		const now = DateTime.max(p.props.now, model.woke ?? p.props.now)
 		const accountFailure = blockingFailure(model.account)
 		const problem = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
@@ -233,6 +213,7 @@ const Screen = Component.define({
 		const flight = findFlight()
 		const missing = target !== undefined && flights !== undefined && flight === undefined
 		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
+		const showingImport = Boolean.some([model.paste.open, model.importNotice !== undefined])
 		const loaded = problem === undefined && flights !== undefined && !notFound
 		const stale = loaded && AsyncResult.isFailure(model.board)
 		function selectedId() {
@@ -304,8 +285,8 @@ const Screen = Component.define({
 			return Option.getOrUndefined(nextBoardOf(flights, now))
 		}
 		function readItinerary() {
-			if (!loaded) return undefined
-			return itinerary(flights, now, travel)
+			if (loaded) return itinerary(flights, now, travel)
+			return undefined
 		}
 
 		return {
@@ -321,7 +302,7 @@ const Screen = Component.define({
 					})
 				)
 			),
-			choose: p.part((el, event: string, select?: (value: unknown) => Option.Option<symbol>) =>
+			choose: p.part((el, event: string, select?: (value: unknown) => Option.Option<TicketSelection>) =>
 				el.on(event, value => {
 					if (select === undefined) return Message.PasteFile({selection: undefined})
 					return Option.getOrUndefined(Option.map(select(value), picked => Message.PasteFile({selection: picked})))
@@ -332,16 +313,20 @@ const Screen = Component.define({
 			detailToolbar: Array.map(detailToolbar, item => item.action),
 			dialog: model.dialog,
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
-			error: model.error,
+			error: Boolean.match(model.paste.open, {onFalse: () => model.error, onTrue: () => model.paste.error}),
 			failure: failure(),
 			halfStep: readHalfStep(),
+			importNotice: Boolean.match(model.paste.open, {
+				onFalse: () => model.importNotice,
+				onTrue: Function.constUndefined
+			}),
 			itinerary: readItinerary(),
 			loading: problem === undefined && flights === undefined && !notFound,
 			missing,
 			paste: p.part((el, event: string) => el.on(event, Message.PasteVisibility({open: true}))),
-			pasteOpen: model.pasteOpen,
-			pasteRefused: model.pasteState === 'refused' || model.pasteState === 'retry',
-			pastedText: model.pastedText,
+			pasteOpen: model.paste.open,
+			pasteRefused: model.paste.state === 'refused' || model.paste.state === 'retry',
+			pastedText: model.paste.text,
 			pending,
 			// A route the page does not answer comes before whatever failed to load.
 			reads: Boolean.match(notFound, {
@@ -349,7 +334,8 @@ const Screen = Component.define({
 				onTrue: () => Array.empty<AsyncResult.AsyncResult<unknown, unknown>>()
 			}),
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
-			routeMissing: notFound || (missing && !stale && model.dialog === undefined),
+			retryImport: model.paste.error !== undefined,
+			routeMissing: notFound || (missing && !stale && model.dialog === undefined && !showingImport),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: selectedId(),
@@ -358,7 +344,7 @@ const Screen = Component.define({
 			}),
 			stale,
 			submit: p.part((el, event: string) => el.on(event, Message.PasteSubmit(), {preventDefault: true})),
-			submitDisabled: pending || String.isEmpty(String.trim(model.pastedText)),
+			submitDisabled: pending || !hasDraft(model.paste),
 			text: p.part((el, event: string) =>
 				el.on(event, value => {
 					if (!Predicate.hasProperty(value, 'value') || !Predicate.isString(value.value)) return undefined
@@ -406,7 +392,7 @@ const Screen = Component.define({
 						result => Message.Board({result})
 					)
 				),
-			account !== undefined && Subscription.make('push', account, () => registering),
+			Subscription.make('push', registering),
 			Option.getOrUndefined(Option.map(expires, gateCutover)),
 			Subscription.make(
 				'foreground',
@@ -421,7 +407,7 @@ const Screen = Component.define({
 					)
 				)
 			),
-			$.model.pasteOpen &&
+			$.model.paste.open &&
 				Subscription.make(
 					'paste',
 					Stream.map(pasted, picked => Message.PasteFile({selection: picked}))
@@ -437,13 +423,13 @@ const Screen = Component.define({
 				account: message.result,
 				board: AsyncResult.initial(),
 				dialog: undefined,
-				pasteOpen: false,
-				pasteState: 'ready',
-				pastedText: ''
+				importNotice: undefined,
+				paste: emptyBooking
 			})
 		},
 		Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
 		Board: ($, message) => {
+			if (olderBoard($.model.board, message.result)) return $.model
 			const dialog = $.model.dialog
 			if (
 				dialog !== undefined &&
@@ -490,14 +476,26 @@ const Screen = Component.define({
 		},
 		GateExpired: ($, message) => $.evolve({woke: DateTime.max(message.now, $.model.woke ?? message.now)}),
 		Imported: ($, message) => {
-			const refused = $.model.pasteState === 'refused'
-			const pasteState = Boolean.match(refused, {
+			const paste: BookingDraft = $.model.paste
+			if (!importing(paste)) return $.model
+			const ignored = paste.state === 'refused'
+			const state = Boolean.match(ignored, {
 				onFalse: Function.constant('ready' as const),
 				onTrue: Function.constant('retry' as const)
 			})
-			if (message.error !== undefined) return $.evolve({error: writeProblem(message.error), pasteState})
-			if (!message.saved) return $.evolve({pasteState})
-			return $.evolve({error: undefined, pasteOpen: refused, pasteState, pastedText: ''})
+			return ImportOutcome.match(message.outcome, {
+				Accepted: result =>
+					$.evolve({
+						board: AsyncResult.map($.model.board, board => applyBooking(board, result.booking)),
+						importNotice: importSummary(result.booking.receipt),
+						paste: {...emptyBooking, open: ignored, state}
+					}),
+				Cancelled: () => $.evolve({paste: {...paste, state}}),
+				Failed: result =>
+					$.evolve({
+						paste: {...paste, error: writeProblem(result.error), selection: result.selection ?? paste.selection, state}
+					})
+			})
 		},
 		OpenUrl: ($, message) =>
 			$.run(
@@ -512,29 +510,30 @@ const Screen = Component.define({
 			return $.evolve({dialog: Dialog.cases.Delete.make({id: message.id, name: message.name, pending: false})})
 		},
 		PasteFile: ($, message) => {
-			if (!$.model.pasteOpen) return $.model
-			if ($.model.pasteState === 'importing' || $.model.pasteState === 'refused') {
-				return $.evolve({pasteState: 'refused'})
-			}
-			return $.evolve({error: undefined, pasteState: 'importing'}).run(
-				importBooking(Action.cases.Choose.make({selection: message.selection}))
+			const paste: BookingDraft = $.model.paste
+			if (!paste.open) return $.model
+			if (importing(paste)) return $.evolve({paste: {...paste, state: 'refused'}})
+			return $.evolve({paste: {...paste, error: undefined, state: 'importing'}}).run(
+				importBooking(ImportIntent.cases.File.make({selection: message.selection}))
 			)
 		},
 		PasteSubmit: $ => {
-			if (String.isEmpty(String.trim($.model.pastedText))) return $.model
-			return $.evolve({error: undefined, pasteState: 'importing'}).run(
-				importBooking(Action.cases.Text.make({text: $.model.pastedText}))
-			)
+			const paste: BookingDraft = $.model.paste
+			if (importing(paste) || !hasDraft(paste)) return $.model
+			return $.evolve({paste: {...paste, error: undefined, state: 'importing'}}).run(importBooking(intentOf(paste)))
 		},
-		PasteText: ($, message) => $.evolve({pastedText: message.text}),
+		PasteText: ($, message) => {
+			if (importing($.model.paste)) return $.model
+			return $.evolve({paste: {...$.model.paste, error: undefined, selection: undefined, text: message.text}})
+		},
 		PasteVisibility: ($, message) => {
-			if (message.open === $.model.pasteOpen) return $.model
-			return $.evolve({error: undefined, pasteOpen: message.open, pasteState: 'ready', pastedText: ''})
+			if (message.open === $.model.paste.open || importing($.model.paste)) return $.model
+			return $.evolve({error: undefined, importNotice: undefined, paste: {...emptyBooking, open: message.open}})
 		},
 		Reported: ($, message) => {
 			if (message.error !== undefined) return $.evolve({error: writeProblem(message.error)})
 			if (!message.saved) return $.model
-			return $.evolve({error: undefined, pasteOpen: false, pastedText: ''})
+			return $.evolve({error: undefined, paste: emptyBooking})
 		},
 		Reread: ($, message) => {
 			const step = $.evolve({error: undefined, woke: DateTime.nowUnsafe()})
@@ -542,7 +541,12 @@ const Screen = Component.define({
 			return step
 		},
 		Route: ($, message) =>
-			slide($.evolve({dialog: undefined, route: message.route}), isOpen, $.model.route, message.route),
+			slide(
+				$.evolve({dialog: undefined, importNotice: undefined, route: message.route}),
+				isOpen,
+				$.model.route,
+				message.route
+			),
 		Select: ($, message) =>
 			Option.match(Schema.decodeOption(FlightId)(message.id), {
 				onNone: () => $.model,
@@ -554,7 +558,6 @@ const Screen = Component.define({
 			)
 	}
 })
-
 export type TripsScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
 const app = shellApp({
@@ -564,7 +567,6 @@ const app = shellApp({
 	props: Schema.Struct({route: TripsRoute}),
 	screen: Screen
 })
-
 export function TripsApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,
 	view: (h: View.WithTags<never, unknown, V>, screen: TripsScreen) => View.Content<never, R>

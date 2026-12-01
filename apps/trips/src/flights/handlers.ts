@@ -5,7 +5,8 @@ import {HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse} 
 
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {FlightsError, FlightsRpcs, IMAGE_BYTES, TicketSource} from './contract.ts'
+import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportReceipt, TicketSource} from './contract.ts'
+import type {BookingSource} from './import.ts'
 import {passText} from './pkpass.ts'
 import {Flights} from './server.ts'
 
@@ -13,13 +14,17 @@ export const flightsHandlers = FlightsRpcs.toLayer(
 	Effect.map(Flights, flights => ({
 		'flights.events': () => flights.events,
 		'flights.remove': request => flights.remove(request.id),
-		'flights.save': request => Effect.flatMap(CurrentUser, user => flights.save(user.id, request)),
+		'flights.save': request =>
+			Effect.flatMap(CurrentUser, user => flights.save(user.id, Effect.succeed({source: request}), 'foreground')),
 		'travel.set': request => flights.setTravel(request)
 	}))
 )
 
 function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {
-	return Effect.mapError(made, cause => FlightsError.make({cause, message: 'The ticket is empty or too large.'}))
+	return Effect.mapBoth(made, {
+		onFailure: cause => FlightsError.make({cause, message: 'The ticket is empty or too large.'}),
+		onSuccess: source => ({source}) satisfies BookingSource
+	})
 }
 
 export const flightsHttp = HttpRouter.use(router =>
@@ -42,7 +47,12 @@ export const flightsHttp = HttpRouter.use(router =>
 						),
 						Match.when('application/vnd.apple.pkpass', () =>
 							Option.some((bytes: Uint8Array) =>
-								Effect.flatMap(passText(bytes), text => ticket(TicketSource.cases.text.makeEffect({text})))
+								Effect.flatMap(passText(bytes), pass =>
+									Effect.map(ticket(TicketSource.cases.text.makeEffect({text: pass.text})), input => ({
+										...input,
+										walletPass: pass.boardingPass
+									}))
+								)
 							)
 						),
 						Match.when('text/plain', () =>
@@ -54,20 +64,26 @@ export const flightsHttp = HttpRouter.use(router =>
 						Option.match({
 							onNone: () =>
 								Effect.succeed(
-									HttpServerResponse.text('Share an image, PDF, Wallet pass, text or URL.', {status: 415})
+									HttpServerResponse.text('Share booking text, an image, a PDF or a Wallet pass.', {status: 415})
 								),
 							onSome: source =>
 								Effect.gen(function* () {
-									const flight = yield* source(new Uint8Array(yield* request.arrayBuffer))
-									yield* flights.save((yield* CurrentUser).id, flight)
-									return HttpServerResponse.empty({status: 204})
+									const input = Effect.flatMap(request.arrayBuffer, buffer => source(new Uint8Array(buffer)))
+									const result = yield* flights.save((yield* CurrentUser).id, input, 'share')
+									return yield* HttpServerResponse.schemaJson(ImportReceipt)(result.receipt)
 								})
 						})
 					)
 				}),
 				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
 				Effect.catchTags({
-					FlightsError: error => Effect.succeed(HttpServerResponse.text(error.message, {status: 422})),
+					// oxlint-disable-next-line eslint-js/no-restricted-syntax -- FlightsError already supplies safe copy; its cause never goes to Share.
+					FlightsError: error => Effect.succeed(HttpServerResponse.jsonUnsafe({message: error.message}, {status: 422})),
+					HttpBodyError: cause =>
+						Effect.as(
+							Effect.logWarning('Trips could not encode the booking receipt', cause),
+							HttpServerResponse.empty({status: 500})
+						),
 					HttpServerError: error =>
 						Effect.succeed(
 							pipe(
@@ -76,6 +92,14 @@ export const flightsHttp = HttpRouter.use(router =>
 									HttpServerResponse.text('The ticket is too large.', {status: 413})
 								),
 								Match.orElse(() => HttpServerResponse.text('The ticket could not be read.', {status: 400}))
+							)
+						),
+					ImportError: error =>
+						Effect.succeed(
+							HttpServerResponse.jsonUnsafe(
+								// oxlint-disable-next-line eslint-js/no-restricted-syntax -- Only the typed issues and their safe summary cross the share boundary.
+								{issues: error.issues, message: error.message, reason: error.reason},
+								{status: 422}
 							)
 						)
 				}),

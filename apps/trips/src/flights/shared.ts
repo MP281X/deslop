@@ -161,6 +161,11 @@ function groundPace(flight: Flight, now: DateTime.Utc) {
 	return Duration.minutes(5)
 }
 
+// A flight it never reported landing is let go two hours after it was due.
+function trackingEnded(flight: Flight, now: DateTime.Utc) {
+	return DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(flight), Duration.hours(2)))
+}
+
 // The pace of checks by how far the flight is: sparse while little can change, every two minutes in the last 90 minutes until the gate is posted, and none once it landed; at most about a hundred lookups a flight against FlightAware's thousand a month.
 export function checkEvery(flight: Flight, now: DateTime.Utc) {
 	const state = Option.map(flight.live, live => live.state)
@@ -172,11 +177,7 @@ export function checkEvery(flight: Flight, now: DateTime.Utc) {
 	) {
 		return Option.none<Duration.Duration>()
 	}
-	// A flight it never reported landing is let go two hours after it was due.
-	if (
-		DateTime.isLessThan(now, DateTime.subtractDuration(flight.departs, TRACKED)) ||
-		DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(flight), Duration.hours(2)))
-	) {
+	if (DateTime.isLessThan(now, DateTime.subtractDuration(flight.departs, TRACKED)) || trackingEnded(flight, now)) {
 		return Option.none<Duration.Duration>()
 	}
 	// Half an hour past its departure time with no word of takeoff, a flight is paced as if in the air.
@@ -193,8 +194,28 @@ function graceOf(every: Duration.Duration) {
 	return pipe(every, Duration.times(2), Duration.sum(Duration.minutes(2)))
 }
 
+function knownAirborne(flight: Flight) {
+	return !cancelledOf(flight) && Option.exists(flight.live, live => live.state === 'airborne')
+}
+
+// Once checks stop and the last report has missed its usual grace, it no longer leads a coming leg.
+export function airborneReportExpired(flight: Flight, now: DateTime.Utc) {
+	return (
+		trackingEnded(flight, now) &&
+		knownAirborne(flight) &&
+		Option.exists(flight.live, live =>
+			pipe(
+				live.checkedAt,
+				DateTime.distance(now),
+				Duration.isGreaterThan(graceOf(airbornePace(flight, live.checkedAt)))
+			)
+		)
+	)
+}
+
 // Live data that missed two of the checks due after it no longer describes the flight, even once tracking stopped; an arrival is final. Checks come at the shorter of the pace when it was read and the pace now, since the pace quickens near departure.
 function isStale(flight: Flight, now: DateTime.Utc) {
+	if (airborneReportExpired(flight, now)) return true
 	return Option.exists<FlightTracking>(
 		flight.live,
 		live =>
@@ -283,10 +304,6 @@ export function gateAt(flight: Flight, now: DateTime.Utc) {
 		previous: Option.flatMap(current, () => Option.flatMap(flight.live, live => live.previousGate)),
 		stale
 	}
-}
-
-function knownAirborne(flight: Flight) {
-	return !cancelledOf(flight) && Option.exists(flight.live, live => live.state === 'airborne')
 }
 
 // Landed counts as arrived on the phone, the island and the server alike. A report that still has it flying wins over an estimate that passed.
@@ -447,13 +464,22 @@ function flownStep(flight: Flight, index: number, now: DateTime.Utc) {
 	return Option.none()
 }
 
-// The flight the day is at: the first still to land, or the last once all have. At its landing the day goes on to the next one.
+export function currentLegIndexOf(flights: FlightList, now: DateTime.Utc) {
+	return Array.findFirstIndex(
+		flights,
+		flight => !cancelledOf(flight) && !arrived(flight, now) && !airborneReportExpired(flight, now)
+	)
+}
+
+// The first leg still to land, or the last once all have. An expired report yields to a current leg without counting as a landing.
 export function legIndexOf(journey: Journey, now: DateTime.Utc) {
-	return pipe(
+	const index = pipe(
 		journey,
 		Array.findFirstIndex(flight => cancelledOf(flight) || !arrived(flight, now)),
 		Option.getOrElse(() => journey.length - 1)
 	)
+	if (!airborneReportExpired(journey[index] ?? Array.headNonEmpty(journey), now)) return index
+	return Option.getOrElse(currentLegIndexOf(journey, now), () => index)
 }
 
 // Where the day stands at its flight; at a landing the day goes on to the next flight's gate.

@@ -4,7 +4,21 @@ import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Array, Boolean, Effect, Layer, Number, Option, Queue, Result, Schema, Stream, String, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	Effect,
+	Function,
+	Layer,
+	Number,
+	Option,
+	Queue,
+	Result,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
 import {Atom} from 'effect/reactivity'
 import {requireNativeModule} from 'expo'
@@ -40,8 +54,9 @@ import type {BoardCache, Tap} from '#reads'
 import {Workspace, bookingAction, bookingSheet} from '#view'
 import type {TripsUi} from '#view'
 
-import {FlightId, FlightsError, Place, readTicketFile} from '#flights/contract.ts'
-import type {TicketSource} from '#flights/contract.ts'
+import {FlightId, FlightsError, Place, bookingInstructions, readTicketFile} from '#flights/contract.ts'
+import {importButton, offerTicket} from '#flights/screen.ts'
+import type {TicketSelection} from '#flights/screen.ts'
 import {directionsTo, rideTo} from '#flights/shared.ts'
 import {keychainGroup, scheme, sessionKey, sessionService} from '#push/shared.ts'
 
@@ -234,9 +249,22 @@ const fitted = Effect.fnUntraced(function* (source: ImageRef) {
 
 const bookingJpeg = Effect.fnUntraced(function* (uri: string) {
 	const image = yield* fitted(yield* readImage(() => ImageManipulator.manipulate(uri).renderAsync()))
-	const jpeg = yield* readImage(() => image.saveAsync({compress: 0.88, format: SaveFormat.JPEG}))
-	const saved = yield* decodeReply(FileLocation, 'The booking image could not be read.')(jpeg)
-	return yield* readImage(() => new File(saved.uri).bytes())
+	return yield* Effect.acquireUseRelease(
+		pipe(
+			readImage(() => image.saveAsync({compress: 0.88, format: SaveFormat.JPEG})),
+			Effect.flatMap(decodeReply(FileLocation, 'The booking image could not be read.')),
+			Effect.map(saved => new File(saved.uri))
+		),
+		file => readImage(() => file.bytes()),
+		file =>
+			Effect.ignore(
+				Effect.try({
+					catch: cause => FlightsError.make({cause, message: 'The temporary image could not be deleted.'}),
+					try: () => file.delete()
+				}),
+				{log: 'Warn', message: 'Trips could not delete its temporary booking image'}
+			)
+	)
 })
 
 const chooseTicket = Effect.gen(function* () {
@@ -245,69 +273,81 @@ const chooseTicket = Effect.gen(function* () {
 		nativeCall(() => File.pickFileAsync({mimeTypes: ['image/*', 'application/pdf']}), message),
 		decodeReply(PickedFile, message)
 	)
-	if (picked.canceled) return Option.none<TicketSource>()
+	if (picked.canceled) return Option.none<TicketSelection>()
 	const file = picked.result
-	const details = yield* decodeReply(FileDetails, message)(file)
-	return yield* Effect.asSome(
-		readTicketFile(details, {
-			image: bookingJpeg(details.uri),
-			imageError: 'The booking image could not be read.',
-			pdf: nativeCall(() => file.bytes(), 'The booking PDF could not be read.')
-		})
+	return Option.some(
+		offerTicket(
+			Effect.flatMap(decodeReply(FileDetails, message)(file), details =>
+				readTicketFile(details, {
+					image: bookingJpeg(details.uri),
+					imageError: 'The booking image could not be read.',
+					pdf: nativeCall(() => file.bytes(), 'The booking PDF could not be read.')
+				})
+			)
+		)
 	)
 })
 
-const drawing: TripsUi<H, Content, View.Content<never>> = {
-	...components,
-	booking: (h, screen) => {
-		const cancel = screen.cancel(screen.cancel(h.view, 'press'), 'accessibilityTap')
-		const submit = screen.submit(screen.submit(h.view, 'press'), 'accessibilityTap')
-		const choose = screen.choose(screen.choose(h.view, 'press'), 'accessibilityTap')
-		const sheet = bookingSheet<Content>(
-			screen,
-			h.view.style({alignItems: 'stretch', gap: 12}).children(
-				h.text.style(styles.heading).children('Paste booking'),
-				screen
-					.text(h.input, 'input')
-					.style({...styles.body, backgroundColor: black, borderRadius: 8, minHeight: 96, padding: 10})
-					.prop('value', screen.pastedText)
-					.prop('editable', !screen.pending)
-					.prop('multiline', true)
-					.prop('placeholderTextColor', styles.line.color)
-					.prop('accessibilityLabel', 'Paste booking text or link')
-					.prop('placeholder', 'Paste booking text or link'),
-				screen.error !== undefined &&
-					h.text.style(styles.body).prop('accessibilityRole', 'alert').children(screen.error),
-				control(h, choose, 'Choose an image or PDF', screen.pending)
-			),
-			[
-				control(h, cancel, 'Cancel', screen.pending),
-				control(h, submit, bookingAction(screen.pending), screen.submitDisabled)
-			]
-		)
-		return {...sheet, height: 0.6}
-	},
-	posture: (_h, pass) => pass,
-	stage: (h, options, report) =>
-		h.view.style({flex: 1}).children(
-			ListDetail<never, never>(h, options),
-			report !== undefined &&
-				h.text
-					.style({
-						...styles.body,
-						backgroundColor: styles.control.backgroundColor,
-						bottom: 16,
-						color: ink,
-						left: 16,
-						padding: 10,
-						position: 'absolute'
-					})
-					.prop('accessibilityRole', 'alert')
-					.children(report)
-		)
+function drawing(notice?: string) {
+	return {
+		...components,
+		booking: (h, screen) => {
+			const cancel = screen.cancel(screen.cancel(h.view, 'press'), 'accessibilityTap')
+			const submit = screen.submit(screen.submit(h.view, 'press'), 'accessibilityTap')
+			const choose = screen.choose(screen.choose(h.view, 'press'), 'accessibilityTap')
+			const sheet = bookingSheet<Content>(
+				screen,
+				h.view.style({alignItems: 'stretch', gap: 12}).children(
+					h.text.style(styles.heading).children('Paste booking'),
+					h.text.style(styles.body).children(bookingInstructions),
+					screen
+						.text(h.input, 'input')
+						.style({...styles.body, backgroundColor: black, borderRadius: 8, minHeight: 96, padding: 10})
+						.prop('value', screen.pastedText)
+						.prop('editable', !screen.pending)
+						.prop('multiline', true)
+						.prop('placeholderTextColor', styles.line.color)
+						.prop('accessibilityLabel', 'Paste booking text')
+						.prop('placeholder', 'Paste booking text'),
+					screen.error !== undefined &&
+						h.text.style(styles.body).prop('accessibilityRole', 'alert').children(screen.error),
+					control(h, choose, 'Choose an image or PDF', screen.pending)
+				),
+				[
+					control(h, cancel, 'Cancel', screen.pending),
+					control(h, submit, importButton(screen.retryImport, bookingAction(screen.pending)), screen.submitDisabled)
+				]
+			)
+			return {...sheet, height: 0.6}
+		},
+		posture: (_h, pass) => pass,
+		stage: (h, options, report) =>
+			h.view.style({flex: 1}).children(
+				ListDetail<never, never>(h, options),
+				(report ?? notice) !== undefined &&
+					h.text
+						.style({
+							...styles.body,
+							backgroundColor: styles.control.backgroundColor,
+							bottom: 16,
+							color: ink,
+							left: 16,
+							padding: 10,
+							position: 'absolute'
+						})
+						.prop(
+							'accessibilityRole',
+							Boolean.match(report === undefined, {
+								onFalse: Function.constant('alert'),
+								onTrue: Function.constant('text')
+							})
+						)
+						.children(report ?? notice)
+			)
+	} satisfies TripsUi<H, Content, View.Content<never>>
 }
 
-const App = TripsApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))
+const App = TripsApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing(screen.importNotice)))
 
 // The Trips link an iPhone follows besides its web address, which names the page right after the scheme.
 function tripsLink(url: string) {
@@ -350,6 +390,7 @@ const layerActions = Layer.succeed(Handset, {
 	notifications,
 	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
 	paste: Stream.empty,
+	pick: chooseTicket,
 	push: Option.some({
 		alerts,
 		device: Effect.flatMap(
@@ -357,8 +398,7 @@ const layerActions = Layer.succeed(Handset, {
 			decodeReply(PushPhone, 'iOS did not name this iPhone.')
 		),
 		starts
-	}),
-	ticket: () => chooseTicket
+	})
 })
 
 NativeApp.register(
