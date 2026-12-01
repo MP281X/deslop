@@ -1,18 +1,19 @@
 # Pull requests
 
 - **Unlink** PRs the host reports merged or closed before ending a turn.
-- **Stacks** exist to ease review: split only where a reviewer would otherwise lose the thread; a layer need not merge on its own. Any PR not based on the default branch is a layer made with the commands below, never `gh pr create --base <branch>` or a changed base. A fix amends the layer it belongs to, then restacks onto the latest default branch, never a new top layer.
+- **Stacks** exist to ease review: split only where a reviewer would otherwise lose the thread; a layer need not merge on its own. Any PR not based on the default branch is a layer made with the commands below, never `gh pr create --base <branch>` or a changed base. A stack starts from the default branch, never from another stack's branch. Any change goes in as a plain new commit on the layer it belongs to, at any depth, never an amend (on GitLab, where a layer is one commit, `glab stack amend`); then restack the layers above. Re-splitting a stack moves commits between layers, and closes or adds PRs as needed.
 
 GitHub stacks act on the checked-out branch's stack and rebase the next layer when the one below merges:
 
 ```bash
 gh stack init <bottom> [<next> …]    # start, or adopt existing branches bottom first
 gh stack add <branch>                # a new layer on top, checked out before its first commit
-gh stack down [n]                    # check out a lower layer to amend it
-gh stack rebase [--upstack]          # before a push, or above an amended layer
+gh stack down [n]                    # check out a lower layer to commit to it
+gh stack rebase [--upstack]          # before a push, or above a changed layer
 gh stack submit --auto               # first push: each PR a draft on its parent
 gh stack push                        # later rounds
 gh stack sync --prune                # after a merge below
+gh stack unstack; gh stack init <bottom> …; gh stack submit --auto   # re-split: `modify` is interactive
 ```
 
 GitLab stacks act on the stack selected in this worktree. A commit's first message line is its MR's title (`Draft: ` opens a draft); `sync` never edits an existing MR. In a worktree, start one with `glab stack infer`, never `glab stack create`.

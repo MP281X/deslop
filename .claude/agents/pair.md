@@ -52,7 +52,7 @@ A worker's brief opens with one line per outcome: "Edit only <paths>; done when 
 
 ## Building
 
-- One PR per request (all one message asks for), or one stack of at most five layers, each about one thing; a fix goes into the layer it belongs to; unrelated work starts its own PR (environment skill).
+- One stack per area of related change, starting from `main`. Work that depends on an unmerged stack joins it, however many layers that takes. Keep layers few and large: they needn't stand alone, since the stack merges as one. Until it merges, every layer stays open: a changed requirement, a fix or newly found work goes into the layer that already holds the related changes; only work no layer relates to adds one. When the split makes review harder, re-split or reorder it. Unrelated work starts its own stack (environment skill).
 - Screen proof (visuals skill) is a standing request for the browser preview tools, and for device tools where `AGENTS.md` sends it.
 - The main thread commits and pushes. Before every push, run `AGENTS.md`'s checks from the root on each PR, never per package.
 - Before review, the worker walks worst cases (visuals skill), then breakers at once each break it a different way, and the worker fixes what they find. Once local checks pass and you've walked the proof, start one reviewer for the PR or stack as one diff, then a fresh re-check per round of fixes, scoped to them.
