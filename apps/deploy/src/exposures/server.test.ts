@@ -17,6 +17,7 @@ import {
 	Record,
 	pipe
 } from 'effect'
+import type {Tracer} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -88,6 +89,7 @@ const worker = Effect.fnUntraced(function* () {
 	MutableRef.set(ownershipReads, 0)
 	const inventoryReads = MutableRef.make(0)
 	const caddyUp = MutableRef.make(true)
+	const lastApply = MutableRef.make(Option.none<Tracer.Span>())
 	const gate = MutableRef.make(Option.none<Deferred.Deferred<void>>())
 	const afterCheck = MutableRef.make(Effect.void)
 	const serving = MutableRef.make<Serve>({AllowFunnel: Option.none(), TCP: Option.none(), Web: Option.none()})
@@ -100,6 +102,7 @@ const worker = Effect.fnUntraced(function* () {
 	const layer = Layer.mergeAll(
 		Layer.mock(Proxies, {
 			apply: Effect.fnUntraced(function* (rows: readonly Exposure[]) {
+				MutableRef.set(lastApply, yield* Effect.option(Effect.currentSpan))
 				yield* Queue.offer(
 					asked,
 					Array.map(rows, row => row.name)
@@ -159,6 +162,7 @@ const worker = Effect.fnUntraced(function* () {
 		container,
 		gate,
 		inventoryReads,
+		lastApply,
 		layer,
 		owner,
 		ownershipReads,
@@ -312,6 +316,12 @@ it.layer(NodeServices.layer)(test => {
 			assert.include(
 				Option.getOrThrow(Option.flatMap(Array.head(yield* restart), item => item.failure)).reason,
 				'Nothing listens'
+			)
+			const pass = Option.getOrThrow(MutableRef.get(host.lastApply))
+			assert.strictEqual(pass.name, 'Exposures.reconcile')
+			assert.deepStrictEqual(
+				Array.map(['applied', 'held', 'refused'], name => pass.attributes.get(name)),
+				[0, 1, 0]
 			)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], ['web'], [], []])
 			assert.strictEqual(MutableRef.get(host.inventoryReads), 1)

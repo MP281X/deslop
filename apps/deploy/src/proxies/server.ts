@@ -9,13 +9,14 @@ import {
 	Layer,
 	Option,
 	Path,
+	Predicate,
 	Schedule,
 	Schema,
 	String,
 	pipe
 } from 'effect'
 
-import {HttpClient, HttpClientResponse} from 'effect/http'
+import {HttpClient, HttpClientError, HttpClientResponse} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 
 import {AppError, ToolPath, executeProcess} from '@deslop/runtime/server/process'
@@ -44,6 +45,14 @@ function asDeployError<A, E, R>(effect: Effect.Effect<A, E, R>) {
 	return Effect.mapError(effect, cause =>
 		DeployError.make({cause, message: 'Tailscale Serve could not be read or changed; check permissions and its status'})
 	)
+}
+
+function refusedCode(value: unknown) {
+	return Predicate.hasProperty(value, 'code') && value.code === 'ECONNREFUSED'
+}
+
+function connectionRefused(cause: unknown) {
+	return refusedCode(cause) || (Predicate.hasProperty(cause, 'cause') && refusedCode(cause.cause))
 }
 
 // This worker's HTTPS front: Caddy for public hostnames, Tailscale Serve for tailnet ports, and what a port's server says it is.
@@ -158,12 +167,48 @@ export class Proxies extends Context.Service<
 							DeployError.make({cause, message: 'Caddy did not load the owned public exposures'})
 						)
 					),
-					runtime: Effect.fn('Proxies.runtime')(function* (port) {
+					// oxlint-disable-next-line @deslop/coding-standards/service-method-span -- Classify at the probe boundary, then keep the service's optional result.
+					runtime: Effect.fnUntraced(function* (port) {
 						return yield* pipe(
 							http.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`),
-							Effect.flatMap(HttpClientResponse.schemaBodyJson(RuntimeConfig)),
+							Effect.flatMap(response =>
+								pipe(
+									HttpClientResponse.schemaBodyJson(RuntimeConfig)(response),
+									Effect.tap(() => Effect.annotateCurrentSpan('outcome', 'runtime')),
+									Effect.asSome,
+									Effect.matchEffect({
+										onFailure: error => {
+											if (response.status < 500) {
+												return Effect.as(Effect.annotateCurrentSpan('outcome', 'no_runtime'), Option.none())
+											}
+											return Effect.fail(error)
+										},
+										onSuccess: Effect.succeed
+									})
+								)
+							),
 							Effect.timeout(Duration.seconds(2)),
-							Effect.option
+							// A port need not have a Deslop runtime route. The probe reports that outcome, not a failed GET.
+							Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
+							Effect.matchEffect({
+								onFailure: error => {
+									if (
+										HttpClientError.isHttpClientError(error) &&
+										Predicate.isTagged(error.reason, 'TransportError') &&
+										connectionRefused(error.reason.cause)
+									) {
+										return Effect.as(Effect.annotateCurrentSpan('outcome', 'no_listener'), Option.none())
+									}
+									return Effect.andThen(
+										Effect.annotateCurrentSpan('outcome', 'failed'),
+										DeployError.make({message: 'The local runtime probe failed'})
+									)
+								},
+								onSuccess: Effect.succeed
+							}),
+							Effect.withSpan('Proxies.runtime'),
+							Effect.option,
+							Effect.map(Option.flatten)
 						)
 					}),
 					serve: Effect.fn('Proxies.serve')(function* (port) {

@@ -1,4 +1,4 @@
-import {Array, Boolean, Context, Effect, HashMap, Layer, Schedule, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Boolean, Context, Effect, HashMap, Layer, Order, Schedule, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
@@ -92,44 +92,76 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			const round = yield* discover(states)
 			const inserts = [...round.fresh, ...round.backfilled]
 			const changed = Array.isReadonlyArrayNonEmpty(inserts) || Array.isReadonlyArrayNonEmpty(round.revisions)
-			if (changed) {
-				yield* pipe(
-					// A chapter still to be announced is for the devices registered as it is saved.
-					Effect.forEach(
-						inserts,
-						chapter =>
-							Effect.andThen(
-								insertChapter(chapter),
-								Boolean.match(chapter.notified, {
-									onFalse: () => push.takeRecipients(chapter),
-									onTrue: () => Effect.void
-								})
+			const saved = yield* Effect.withSpan(
+				Effect.gen(function* () {
+					if (changed) {
+						yield* pipe(
+							// A chapter still to be announced is for the devices registered as it is saved.
+							Effect.forEach(
+								inserts,
+								chapter =>
+									Effect.andThen(
+										insertChapter(chapter),
+										Boolean.match(chapter.notified, {
+											onFalse: () => push.takeRecipients(chapter),
+											onTrue: () => Effect.void
+										})
+									),
+								{concurrency: 1, discard: true}
 							),
-						{concurrency: 1, discard: true}
-					),
-					Effect.andThen(
-						Effect.forEach(
-							round.revisions,
-							chapter =>
-								revise({
-									number: chapter.number,
-									pages: chapter.pages,
-									revisedAt: chapter.postedAt,
-									series: chapter.series,
-									source: chapter.source
-								}),
-							{concurrency: 1, discard: true}
+							Effect.andThen(
+								Effect.forEach(
+									round.revisions,
+									chapter =>
+										revise({
+											number: chapter.number,
+											pages: chapter.pages,
+											revisedAt: chapter.postedAt,
+											series: chapter.series,
+											source: chapter.source
+										}),
+									{concurrency: 1, discard: true}
+								)
+							),
+							Reactivity.mutation(['chapters']),
+							sql.withTransaction,
+							Effect.mapError(asStorageChaptersError)
 						)
-					),
-					Reactivity.mutation(['chapters']),
-					sql.withTransaction,
-					Effect.mapError(asStorageChaptersError)
-				)
-			}
-			if (Array.isReadonlyArrayNonEmpty(round.backfilled)) {
-				yield* Effect.logInfo(`Backfilled ${round.backfilled.length} chapters from the community indexes`)
-			}
-			const saved = yield* Boolean.match(changed, {onFalse: () => Effect.succeed(round.current), onTrue: () => states})
+					}
+					if (Array.isReadonlyArrayNonEmpty(round.backfilled)) {
+						yield* Effect.logInfo(`Backfilled ${round.backfilled.length} chapters from the community indexes`)
+					}
+					const catalogue = yield* Boolean.match(changed, {
+						onFalse: () => Effect.succeed(round.current),
+						onTrue: () => states
+					})
+					yield* Effect.annotateCurrentSpan({
+						backfilled: round.backfilled.length,
+						committed: changed,
+						fresh: round.fresh.length,
+						revised: round.revisions.length,
+						rows: catalogue.length
+					})
+					yield* Effect.forEach(
+						Series.literals,
+						series => {
+							const numbers = pipe(
+								catalogue,
+								Array.filter(chapter => chapter.series === series),
+								Array.map(chapter => chapter.number)
+							)
+							if (!Array.isReadonlyArrayNonEmpty(numbers)) return Effect.void
+							return Effect.annotateCurrentSpan({
+								[`${series}.first`]: Array.min(numbers, Order.Number),
+								[`${series}.last`]: Array.max(numbers, Order.Number)
+							})
+						},
+						{concurrency: 1, discard: true}
+					)
+					return catalogue
+				}),
+				'Chapters.catalogue'
+			)
 			const unreadable = [
 				...Array.flatMap(Series.literals, kind =>
 					Array.map(missingRanges(saved, kind), range =>

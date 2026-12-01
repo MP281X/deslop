@@ -2,7 +2,21 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Deferred, Effect, FileSystem, Layer, Option, Ref, Stream, pipe} from 'effect'
+// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- In-memory tracer stands in for the exporter; no transport is exercised.
+import {
+	Array,
+	Context,
+	Deferred,
+	Effect,
+	FileSystem,
+	Layer,
+	MutableRef,
+	Option,
+	Ref,
+	Stream,
+	Tracer,
+	pipe
+} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -87,24 +101,40 @@ it.layer(NodeServices.layer)(test =>
 		Effect.fnUntraced(function* () {
 			const asked = yield* Deferred.make<void>()
 			const calls = yield* Ref.make(Array.empty<string>())
-			const notes = yield* start({
-				extract: Effect.fnUntraced(function* (url) {
-					yield* Ref.update(calls, Array.append(`extract ${url}`))
-					return page(url)
-				}),
-				resolve: Effect.fnUntraced(function* (url) {
-					if (Array.isReadonlyArrayNonEmpty(yield* Ref.getAndUpdate(calls, Array.append(`resolve ${url}`)))) {
-						return FINAL
-					}
-					return yield* resolverTimeout(Effect.andThen(Deferred.succeed(asked, undefined), Effect.never))
-				})
+			const spans = MutableRef.make(Array.empty<Tracer.Span>())
+			const tracer = Tracer.make({
+				span: options => {
+					const span = new Tracer.NativeSpan(options)
+					if (span.name === 'Notes.firstReadable') MutableRef.update(spans, Array.append(span))
+					return span
+				}
 			})
-			yield* notes.capture(USER, {id: FIRST, text: SHORT})
+			const notes = yield* Effect.provideService(
+				start({
+					extract: Effect.fnUntraced(function* (url) {
+						yield* Ref.update(calls, Array.append(`extract ${url}`))
+						return page(url)
+					}),
+					resolve: Effect.fnUntraced(function* (url) {
+						if (Array.isReadonlyArrayNonEmpty(yield* Ref.getAndUpdate(calls, Array.append(`resolve ${url}`)))) {
+							return FINAL
+						}
+						return yield* resolverTimeout(Effect.andThen(Deferred.succeed(asked, undefined), Effect.never))
+					})
+				}),
+				Tracer.Tracer,
+				tracer
+			)
+			yield* Effect.provideService(notes.capture(USER, {id: FIRST, text: SHORT}), Tracer.Tracer, tracer)
 			yield* Deferred.await(asked)
 			yield* TestClock.adjust('15 seconds')
 			const note = yield* settled(notes, FIRST)
 			assert.deepStrictEqual(yield* Ref.get(calls), [`resolve ${SHORT}`, `resolve ${SHORT}`, `extract ${FINAL}`])
 			assert.deepStrictEqual([note.status, note.url, note.content], ['ready', Option.some(FINAL), 'The article text'])
+			assert.deepStrictEqual(
+				Array.map(MutableRef.get(spans), span => [span.attributes.get('source'), span.attributes.get('elapsed_ms')]),
+				[['extract', 15_000]]
+			)
 		})
 	)
 )

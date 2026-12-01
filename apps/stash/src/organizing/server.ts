@@ -2,6 +2,8 @@ import {
 	Array,
 	Boolean,
 	Cause,
+	DateTime,
+	Duration,
 	Effect,
 	Exit,
 	Fiber,
@@ -9,8 +11,11 @@ import {
 	Function,
 	HashSet,
 	Layer,
+	Number,
 	Option,
 	Path,
+	Predicate,
+	Ref,
 	Result,
 	Schedule,
 	Schema,
@@ -19,6 +24,7 @@ import {
 	Struct,
 	pipe
 } from 'effect'
+import type {Tracer} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -28,7 +34,7 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import type {MediaError, Still} from '#media/contract.ts'
 import {clock} from '#media/media-text.ts'
 import {Media} from '#media/server.ts'
-import {commentOf, hasVideo, isVideo} from '#notes/content.ts'
+import {commentOf, hasVideo, isVideo, plainText} from '#notes/content.ts'
 import {Note, NoteChange, visibleStatus} from '#notes/contract.ts'
 import type {Extraction, FileType, NoteId, Picture} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
@@ -47,6 +53,24 @@ function needsTranscript(note: Note) {
 	return note.status === 'refreshing' || Option.isNone(note.transcript)
 }
 
+type TextSource = typeof TextSource.Type
+const TextSource = Schema.Literals(['original', 'extract', 'transcript', 'organized'])
+
+function readableSource(note: Note) {
+	if (String.isNonEmpty(commentOf(note.text))) return Option.some('original' as const)
+	if (Option.exists(note.transcript, text => String.isNonEmpty(plainText(text)))) {
+		return Option.some('transcript' as const)
+	}
+	if (String.isNonEmpty(plainText(note.content))) return Option.some('extract' as const)
+	return pipe(
+		note.body,
+		Option.filter(text => String.isNonEmpty(plainText(text))),
+		Option.as('organized' as const)
+	)
+}
+
+type Readable = Effect.Effect<void>
+
 // Notes saved as organizing are read, tagged and settled by a few workers here; a request only saves the note and signals them.
 export const layerOrganizing = Layer.effectDiscard(
 	Effect.gen(function* () {
@@ -61,7 +85,7 @@ export const layerOrganizing = Layer.effectDiscard(
 		const reactivity = yield* Reactivity.Reactivity
 		const runs = yield* Runs
 
-		const tagNote = Effect.fnUntraced(function* (userId: UserId, note: Note, stills: Picture[]) {
+		const tagNote = Effect.fnUntraced(function* (userId: UserId, note: Note, stills: Picture[], readable: Readable) {
 			const label = Boolean.match(Option.isNone(note.file), {
 				onFalse: Function.constant('The saved photo'),
 				onTrue: Function.constant('Preview image')
@@ -95,16 +119,24 @@ export const layerOrganizing = Layer.effectDiscard(
 				{
 					// The organizer's message is already safe to show, and some, such as a missing key, say what to do.
 					onFailure: error => notes.persist(note.id, NoteChange.cases.fail.make({issue: error.message})),
-					onSuccess: organization => notes.organized(note.id, organization, note.text)
+					onSuccess: Effect.fnUntraced(function* (organization) {
+						yield* pipe(
+							notes.organized(note.id, organization, note.text),
+							Effect.withSpan('Notes.organized'),
+							Effect.andThen(readable)
+						)
+					})
 				}
 			)
 		})
 
 		// Haiku calls may overlap; tag definitions and each note's organization still commit atomically.
-		function tag(userId: UserId, id: NoteId, stills: Picture[]) {
+		function tag(userId: UserId, id: NoteId, stills: Picture[], readable: Readable) {
 			return pipe(
 				notes.findNote(id),
-				Effect.flatMap(Option.match({onNone: () => Effect.void, onSome: note => tagNote(userId, note, stills)})),
+				Effect.flatMap(
+					Option.match({onNone: () => Effect.void, onSome: note => tagNote(userId, note, stills, readable)})
+				),
 				Effect.withSpan('Notes.tag', {attributes: {'note.id': id}})
 			)
 		}
@@ -161,7 +193,8 @@ export const layerOrganizing = Layer.effectDiscard(
 		const watch = Effect.fnUntraced(function* (
 			userId: UserId,
 			note: Note,
-			input: {slides: Picture[]; url: string; useInfo: boolean; video: string}
+			input: {slides: Picture[]; url: string; useInfo: boolean; video: string},
+			readable: Readable
 		) {
 			// The transcript and the frames each run yt-dlp, so they run concurrently under the note's one media budget; the transcript is stored as soon as it arrives, and tagging waits for both.
 			const budget = yield* media.budget
@@ -202,7 +235,8 @@ export const layerOrganizing = Layer.effectDiscard(
 											transcript
 										})
 									)
-								)
+								),
+								Effect.andThen(readable)
 							)
 						)
 					),
@@ -210,16 +244,17 @@ export const layerOrganizing = Layer.effectDiscard(
 				],
 				{concurrency: 2}
 			)
-			yield* tag(userId, note.id, [...input.slides, ...Array.map(frames, still)])
+			yield* tag(userId, note.id, [...input.slides, ...Array.map(frames, still)], readable)
 		}, Effect.scoped)
 
-		const organizeLink = Effect.fnUntraced(function* (userId: UserId, note: Note, link: string) {
+		const organizeLink = Effect.fnUntraced(function* (userId: UserId, note: Note, link: string, readable: Readable) {
 			const extraction = yield* pipe(
 				sources.extract(link),
 				Effect.tapError(error => Effect.logWarning('The saved link could not be extracted', error)),
 				Effect.result
 			)
 			yield* notes.change(note.id, NoteChange.cases.extract.make({extraction}))
+			yield* readable
 			const slides = yield* Result.match(extraction, {
 				onFailure: () => Effect.succeed(Array.empty<Picture>()),
 				onSuccess: Effect.fnUntraced(function* (page) {
@@ -238,19 +273,24 @@ export const layerOrganizing = Layer.effectDiscard(
 						)
 				}),
 				Option.match({
-					onNone: () => tag(userId, note.id, slides),
+					onNone: () => tag(userId, note.id, slides, readable),
 					onSome: video =>
-						watch(userId, note, {
-							slides,
-							url: Result.match(extraction, {onFailure: () => link, onSuccess: page => page.url}),
-							useInfo: Result.isFailure(extraction),
-							video
-						})
+						watch(
+							userId,
+							note,
+							{
+								slides,
+								url: Result.match(extraction, {onFailure: () => link, onSuccess: page => page.url}),
+								useInfo: Result.isFailure(extraction),
+								video
+							},
+							readable
+						)
 				})
 			)
 		})
 
-		const resolveLink = Effect.fnUntraced(function* (userId: UserId, id: NoteId, original: string) {
+		const resolveLink = Effect.fnUntraced(function* (userId: UserId, id: NoteId, original: string, readable: Readable) {
 			const link = yield* pipe(
 				sources.resolve(original),
 				Effect.retry({
@@ -266,13 +306,13 @@ export const layerOrganizing = Layer.effectDiscard(
 				Option.match({
 					// A deleted or merged note has nothing left to organize.
 					onNone: () => Effect.void,
-					onSome: note => organizeLink(userId, note, link)
+					onSome: note => organizeLink(userId, note, link, readable)
 				})
 			)
 		})
 
-		const organizeFile = Effect.fnUntraced(function* (userId: UserId, note: Note, type: FileType) {
-			if (!isVideo(type)) return yield* tag(userId, note.id, [])
+		const organizeFile = Effect.fnUntraced(function* (userId: UserId, note: Note, type: FileType, readable: Readable) {
+			if (!isVideo(type)) return yield* tag(userId, note.id, [], readable)
 			const stored = path.join(notes.directories.files, note.id)
 			const budget = yield* media.budget
 			const [stills] = yield* Effect.all(
@@ -298,19 +338,70 @@ export const layerOrganizing = Layer.effectDiscard(
 								Effect.option,
 								Effect.flatMap(transcript =>
 									notes.persist(note.id, NoteChange.cases.video.make({content: Option.none(), transcript}))
-								)
+								),
+								Effect.andThen(readable)
 							)
 					})
 				],
 				{concurrency: 2}
 			)
-			yield* tag(userId, note.id, pipe(stills, Array.drop(1), Array.map(still)))
+			yield* tag(userId, note.id, pipe(stills, Array.drop(1), Array.map(still)), readable)
 		}, Effect.scoped)
+
+		const organizeNote = Effect.fnUntraced(function* (note: Note, fresh: boolean) {
+			const seen = yield* Ref.make(false)
+			const accepted = DateTime.toEpochMillis(note.createdAt)
+			const mark = Effect.fnUntraced(function* (source: TextSource) {
+				if (yield* Ref.getAndSet(seen, true)) return
+				const now = yield* DateTime.now
+				yield* Effect.withSpan(Effect.void, 'Notes.firstReadable', {
+					attributes: {
+						elapsed_ms: Boolean.match(source === 'original', {
+							onFalse: () => Number.max(0, DateTime.toEpochMillis(now) - accepted),
+							onTrue: Function.constant(0)
+						}),
+						source
+					}
+				})
+			})
+			if (fresh && String.isNonEmpty(commentOf(note.text))) yield* mark('original')
+			// Check the committed row, not the provider answer: a removed or empty note is not readable.
+			const readable = Boolean.match(fresh, {
+				onFalse: () => Effect.void,
+				onTrue: () =>
+					Effect.ignore(
+						Effect.gen(function* () {
+							if (yield* Ref.get(seen)) return
+							yield* pipe(
+								yield* notes.findNote(note.id),
+								Option.flatMap(readableSource),
+								Option.match({onNone: () => Effect.void, onSome: mark})
+							)
+						}),
+						{log: 'Warn', message: 'First readable text could not be measured'}
+					)
+			})
+			yield* Option.match(note.file, {
+				onNone: () =>
+					Option.match(note.url, {
+						onNone: () => tag(note.requester, note.id, [], readable),
+						onSome: link => resolveLink(note.requester, note.id, link, readable)
+					}),
+				onSome: type => organizeFile(note.requester, note, type, readable)
+			})
+		})
 
 		// A worker reads the note again when it starts, so a note deleted, finished or asked again while it waited runs as it is now.
 		function organize(id: NoteId) {
-			return Effect.flatMap(runs.takeRequest(id), request =>
-				pipe(
+			return Effect.flatMap(runs.takeRequest(id), request => {
+				// Runs receives the transaction span from the capture's after-commit signal.
+				const capture = pipe(
+					request,
+					Option.flatMap(span => span.parent),
+					Option.filter((span): span is Tracer.Span => Predicate.isTagged(span, 'Span')),
+					Option.filter(span => span.name === 'Notes.capture' || span.name === 'Notes.captureFile')
+				)
+				return pipe(
 					notes.findNote(id),
 					Effect.flatMap(
 						Option.match({
@@ -319,14 +410,15 @@ export const layerOrganizing = Layer.effectDiscard(
 								Boolean.match(visibleStatus(note.status) === 'organizing', {
 									onFalse: () => Effect.void,
 									onTrue: () =>
-										Option.match(note.file, {
-											onNone: () =>
-												Option.match(note.url, {
-													onNone: () => tag(note.requester, note.id, []),
-													onSome: link => resolveLink(note.requester, note.id, link)
-												}),
-											onSome: type => organizeFile(note.requester, note, type)
-										})
+										organizeNote(
+											note,
+											Option.exists(
+												capture,
+												span =>
+													DateTime.toEpochMillis(note.createdAt) >=
+													Math.floor(Duration.toMillis(Duration.nanos(span.status.startTime)))
+											)
+										)
 								})
 						})
 					),
@@ -350,7 +442,7 @@ export const layerOrganizing = Layer.effectDiscard(
 						root: true
 					})
 				)
-			)
+			})
 		}
 
 		// The files each kept note owns: a preview or photo in images, an uploaded video in files.

@@ -243,16 +243,22 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 							}),
 							{concurrency: 'unbounded'}
 						)
-						const found = {
-							...Record.fromIterableWith(
-								Array.getSomes(
-									Array.map(decided, entry => Option.map(entry.held, reason => [entry.row.name, reason] as const))
-								),
-								Function.identity
-							),
+						const refused = {
 							...(yield* reconcileCaddy(Array.filter(decided, entry => entry.row.kind === 'public'))),
 							...(yield* reconcileTailnet(Array.filter(decided, entry => entry.row.kind === 'tailnet')))
 						}
+						const held = Record.fromIterableWith(
+							Array.getSomes(
+								Array.map(decided, entry => Option.map(entry.held, reason => [entry.row.name, reason] as const))
+							),
+							Function.identity
+						)
+						const found = {...held, ...refused}
+						yield* Effect.annotateCurrentSpan({
+							applied: decided.length - Record.size(found),
+							held: Record.size(found) - Record.size(refused),
+							refused: Record.size(refused)
+						})
 						yield* Ref.set(problems, found)
 						if (!Record.isEmptyRecord(found)) {
 							yield* Effect.logWarning('Owned exposures are not yet as saved; Deploy tries again', found)
