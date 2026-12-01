@@ -38,6 +38,7 @@ import type {
 	ToolbarMenuItem,
 	ToolbarOptions
 } from '#src/shared/model.ts'
+import {WatchSelectionMotion} from '#src/shared/navigation.ts'
 import {colors, styles} from '#src/shared/styles.ts'
 
 const FONT = '-apple-system, system-ui, "Geist Variable", sans-serif'
@@ -494,6 +495,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 		)
 		return h.section
 			.class('design-dock-pane design-list-pane')
+			.onMount(WatchSelectionMotion({id: detailLayout.props.id}))
 			.attrs({
 				'aria-label': 'List',
 				hidden: Boolean.match(listOffscreen(parts), {onFalse: Function.constUndefined, onTrue: Function.constant('')})
@@ -536,7 +538,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 				.attr('aria-label', 'Back')
 				.children(Icon(h, 'chevron.left', ICON_SIZE), shelf.title)
 		return h.section
-			.class('design-detail design-dock-pane')
+			.class('design-detail design-dock-pane', detailLayout.opened && 'design-explicit-detail')
 			.attrs({
 				'aria-label': 'Detail',
 				hidden: Boolean.match(parts.detailVisible, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
