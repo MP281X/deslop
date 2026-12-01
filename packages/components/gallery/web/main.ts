@@ -9,7 +9,7 @@ import {renderGallery} from '#gallery/list.ts'
 import {GalleryRoute, makeGallery} from '#gallery/selection.ts'
 import type {GalleryMessage, dismissSheet, togglePending, closeReader} from '#gallery/selection.ts'
 import type {PaneLeaf} from '#src/shared/model.ts'
-import {hues} from '#src/shared/styles.ts'
+import {designVariables, hues} from '#src/shared/styles.ts'
 import {webComponents} from '#src/web/components.ts'
 import {styles, webStyle} from '#src/web/design.ts'
 
@@ -34,6 +34,8 @@ const Gallery = makeGallery(Html.vocabulary, (h, options) => {
 			)
 	})
 })
+
+for (const entry of designVariables('dark')) document.documentElement.style.setProperty(entry[0], entry[1])
 
 const root = document.getElementById('root')
 if (!Predicate.isNull(root)) {

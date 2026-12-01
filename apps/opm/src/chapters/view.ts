@@ -1,7 +1,7 @@
 import {Array, Boolean, Function, Number} from 'effect'
 
 import type {ToolbarAction} from '@deslop/components/model'
-import {hues} from '@deslop/components/styles'
+import {colors} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
 import type {ChapterDrawing} from '#view'
@@ -49,7 +49,7 @@ export function gridOf(width: number) {
 
 function trailingOf<H, C, S>(host: H, ui: ChapterDrawing<H, C, S>, progress: ChapterRow['progress']) {
 	if (progress === undefined) return undefined
-	return ui.text(host, {color: hues.opm, fontSize: 15, lineHeight: 20}, progress.text)
+	return ui.text(host, {color: colors.accent.opm, fontSize: 15, lineHeight: 20}, progress.text)
 }
 
 // The chapters as the rows of one section; the progress of a chapter in hand reads in the hue.

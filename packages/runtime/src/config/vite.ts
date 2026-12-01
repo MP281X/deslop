@@ -1,4 +1,25 @@
+import {Array, Option, String, pipe} from 'effect'
+
 import type {UserConfig} from 'vite-plus'
+
+import {designVariables, palettes, Scheme} from '@deslop/components/styles'
+
+const HOUSE = 'html[data-design="house"]'
+function preference(scheme: Scheme) {
+	return `(prefers-color-scheme: ${scheme})`
+}
+
+function tokens(scheme: Scheme) {
+	return pipe(
+		designVariables(scheme),
+		Array.map(entry => `${entry[0]}:${entry[1]}`),
+		Array.join(';')
+	)
+}
+
+const FIRST_PAINT = `${HOUSE}{${tokens('light')};color-scheme:light dark;background:var(--design-canvas);color:var(--design-ink)}
+${HOUSE} body{margin:0}
+@media ${preference('dark')}{${HOUSE}{${tokens('dark')}}}`
 
 function serverPack(heapMiB: number) {
 	return {
@@ -26,6 +47,22 @@ export function appBuild(heapMiB: number) {
 			rolldownOptions: {output: {codeSplitting: {groups: [{name: 'effect', test: /node_modules[\\/]effect[\\/]/u}]}}},
 			target: 'esnext'
 		},
-		pack: serverPack(heapMiB)
+		pack: serverPack(heapMiB),
+		plugins: [
+			{
+				name: 'house-appearance',
+				transformIndexHtml(html) {
+					if (Option.isNone(String.match(/<html\b[^>]*\bdata-design="house"(?=\s|>)/u)(html))) return []
+					return [
+						{children: FIRST_PAINT, injectTo: 'head', tag: 'style'},
+						...Array.map(Scheme.literals, scheme => ({
+							attrs: {content: palettes[scheme].canvas, media: preference(scheme), name: 'theme-color'},
+							injectTo: 'head' as const,
+							tag: 'meta'
+						}))
+					]
+				}
+			}
+		]
 	} satisfies UserConfig
 }

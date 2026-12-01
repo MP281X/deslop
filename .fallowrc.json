@@ -13,6 +13,7 @@
 				"patterns": [
 					"tools/**",
 					"packages/{components,runtime}/src/tooling/**",
+					"packages/runtime/src/config/vite.ts",
 					"vite.config.ts",
 					"apps/*/{app,metro,vite}.config.ts",
 					"apps/*/fingerprint.config.js",

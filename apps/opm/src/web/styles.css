@@ -1,5 +1,3 @@
-@import './skeleton.css';
-
 .opm {
 	height: 100%;
 }
@@ -41,7 +39,7 @@
 	min-width: 0;
 	padding: 46px 16px 8px;
 	overflow-y: auto;
-	border-inline-end: 1px solid #292929;
+	border-inline-end: 1px solid var(--design-rule);
 }
 
 .opm-cover {
@@ -51,7 +49,7 @@
 	height: 46px;
 	border-radius: 6px;
 	overflow: hidden;
-	background: #2c2c2e;
+	background: var(--design-control);
 }
 
 .opm-cover img,
@@ -90,7 +88,7 @@
 	aspect-ratio: 1 / 1.42;
 	border-radius: 12px;
 	overflow: hidden;
-	background: #2c2c2e;
+	background: var(--design-control);
 }
 
 .opm-progress {
@@ -98,7 +96,9 @@
 	inset: auto 8px 8px;
 	height: 4px;
 	border-radius: 2px;
-	background: rgb(0 0 0 / 50%);
+	background: var(--design-rule);
+	/* Keep the fill against the track, not the cover. */
+	box-shadow: 0 0 0 2px var(--design-rule);
 }
 
 .opm-progress > span {
@@ -115,7 +115,7 @@
 
 .opm-tile-line {
 	overflow: hidden;
-	color: #a1a1a1;
+	color: var(--design-secondary);
 	font-size: 13px;
 	line-height: 18px;
 	text-overflow: ellipsis;

@@ -174,7 +174,7 @@ function okJson<S extends Schema.Top>(body: S) {
 const Icon = replyWith(200, Schema.String.check(Schema.isPattern(/^<svg\b[^>]*>.+<\/svg>\s*$/su)))
 const Manifest = okJson(
 	Schema.Struct({
-		background_color: Schema.NonEmptyString,
+		background_color: Schema.optionalKey(Schema.NonEmptyString),
 		display: Schema.Literal('standalone'),
 		icons: Schema.NonEmptyArray(
 			Schema.Struct({purpose: Schema.NonEmptyString, src: Schema.NonEmptyString, type: Schema.NonEmptyString})
@@ -184,7 +184,7 @@ const Manifest = okJson(
 		scope: Schema.NonEmptyString,
 		short_name: Schema.NonEmptyString,
 		start_url: Schema.NonEmptyString,
-		theme_color: Schema.NonEmptyString
+		theme_color: Schema.optionalKey(Schema.NonEmptyString)
 	})
 )
 const ClientMetadata = okJson(

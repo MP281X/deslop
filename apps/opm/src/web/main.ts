@@ -25,8 +25,8 @@ import {
 } from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {hues} from '@deslop/components/styles'
-import {Layout, ListDetail, Notice, Toolbar, WatchLayout, ink, styles, webStyle} from '@deslop/components/web'
+import {colors, hues} from '@deslop/components/styles'
+import {Layout, ListDetail, Notice, Toolbar, WatchLayout, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
@@ -215,7 +215,7 @@ function Page<M>(h: Html.H<M>, screen: OpmScreen, page: OpmScreen['pages'][numbe
 			.retryPage(h.button, 'click', page.src)
 			.class('design-control opm-retry-page')
 			.attr('type', 'button')
-			.style({...webStyle(styles.control), border: '0', color: ink})
+			.style({...webStyle(styles.control), border: '0', color: colors.ink})
 			.on('pointerdown', Function.constUndefined)
 			.children('Reload page')
 	}
@@ -294,7 +294,7 @@ function Tile<M>(h: Html.H<M>, screen: OpmScreen, row: ChapterRow) {
 					row.progress !== undefined &&
 						h.span
 							.class('opm-progress')
-							.children(h.span.style({backgroundColor: hues.opm, width: `${row.progress.ratio * 100}%`}))
+							.children(h.span.style({backgroundColor: colors.accent.opm, width: `${row.progress.ratio * 100}%`}))
 				),
 			h.span
 				.class('opm-tile-title')

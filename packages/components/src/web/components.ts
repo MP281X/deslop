@@ -4,21 +4,10 @@ import type {Html} from '@effect/ui/html'
 import {Array, Boolean, Function, Number, Option} from 'effect'
 
 import {History, Sparkline} from './chart.ts'
-import {
-	Card,
-	ControlButton,
-	DetailSkeleton,
-	Icon,
-	Layout,
-	ListDetail,
-	Notice,
-	status,
-	styles,
-	webStyle
-} from './design.ts'
+import {Card, ControlButton, DetailSkeleton, Icon, Layout, ListDetail, Notice, styles, webStyle} from './design.ts'
 import {Row} from './menu.ts'
 
-import {chipImageSize, chipPaint, keyed, withHue} from '#src/shared/components.ts'
+import {chipImageSize, keyed, withHue} from '#src/shared/components.ts'
 import type {
 	ChipOptions,
 	Components,
@@ -31,6 +20,8 @@ import type {
 	ViewOptions
 } from '#src/shared/components.ts'
 import type {ButtonOptions, FactsOptions, Figure, PaneLeaf, Press} from '#src/shared/model.ts'
+import {colors} from '#src/shared/styles.ts'
+import type {Hue} from '#src/shared/styles.ts'
 
 function Button<M>(h: Html.H<M>, options: ButtonOptions) {
 	const control = ControlButton(h, options.disabled, options.destructive)
@@ -64,7 +55,7 @@ function Headline<M>(h: Html.H<M>, options: HeadlineOptions<View.Input<M>>) {
 						.style({...webStyle(styles.headline), ...webStyle(styles.titleLine), margin: '0'})
 						.children(
 							options.dot !== undefined &&
-								h.span.style({...webStyle(styles.dot), backgroundColor: status[options.dot]}),
+								h.span.style({...webStyle(styles.dot), backgroundColor: colors[options.dot]}),
 							options.title
 						),
 					options.line !== undefined && h.p.style({...webStyle(styles.figure), margin: '0'}).children(options.line)
@@ -155,14 +146,19 @@ function Image<M>(h: Html.H<M>, options: ImageOptions) {
 
 function Chip<M>(h: Html.H<M>, hue: string, options: ChipOptions) {
 	const size = options.size ?? 36
-	const paint = chipPaint(hue, options)
+	const glyph = Boolean.match(options.problem === true, {onFalse: () => hue, onTrue: () => colors.error})
+	const background = Boolean.match(options.symbol === undefined, {
+		onFalse: () => `color-mix(in srgb, ${glyph} 22%, transparent)`,
+		onTrue: () => colors.raised
+	})
+	const foreground = Boolean.match(options.symbol === undefined, {onFalse: () => glyph, onTrue: () => colors.ink})
 	return h.span
 		.attr('aria-hidden', 'true')
 		.style({
 			...webStyle(styles.chip),
-			backgroundColor: paint.background,
+			backgroundColor: background,
 			borderRadius: `${Number.round(size / 4, 0)}px`,
-			color: paint.foreground,
+			color: foreground,
 			fontSize: `${Number.round(size * 0.4, 0)}px`,
 			fontWeight: '700',
 			height: `${size}px`,
@@ -261,6 +257,7 @@ function TextField<M>(h: Html.H<M>, options: FieldOptions) {
 			options
 				.input(h.input, 'input')
 				.class('design-field')
+				.style(webStyle(styles.field))
 				.attrs({
 					autocapitalize: 'none',
 					autocomplete: 'off',
@@ -274,9 +271,7 @@ function TextField<M>(h: Html.H<M>, options: FieldOptions) {
 }
 
 // The drawing for one app: its hue tints the glyph chips and the chart.
-export function webComponents<M>(options: {
-	hue: string
-}): Components<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>> {
+export function webComponents<M>(options: {hue: Hue}): Components<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>> {
 	return withHue<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>>(
 		{
 			bar: Bar,
@@ -297,7 +292,7 @@ export function webComponents<M>(options: {
 			metric: Metric,
 			notice: Notice,
 			paragraph: Paragraph,
-			row: (h, _hue, row) => Row(h, row),
+			row: (h, hue, row) => Row(h, row, hue),
 			rowWithAction: RowWithAction,
 			section: Section,
 			skeleton: DetailSkeleton,
@@ -306,6 +301,6 @@ export function webComponents<M>(options: {
 			textField: TextField,
 			view: Box
 		},
-		options.hue
+		colors.accent[options.hue]
 	)
 }

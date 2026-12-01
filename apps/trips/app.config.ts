@@ -36,6 +36,6 @@ export default {
 	plugins: ['expo-secure-store', 'expo-notifications', '@bacons/apple-targets'],
 	scheme,
 	slug: 'trips',
-	userInterfaceStyle: 'dark',
+	userInterfaceStyle: 'automatic',
 	...iphoneUpdates(origins.appOrigin)
 } satisfies ExpoConfig

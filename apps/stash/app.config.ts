@@ -34,6 +34,6 @@ export default {
 	plugins: ['@bacons/apple-targets'],
 	scheme: origins.scheme,
 	slug: 'stash',
-	userInterfaceStyle: 'dark',
+	userInterfaceStyle: 'automatic',
 	...iphoneUpdates(origins.appOrigin)
 } satisfies ExpoConfig
