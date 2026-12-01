@@ -5,7 +5,10 @@ import {
 	Boolean,
 	Cause,
 	Context,
+	Deferred,
 	Effect,
+	Fiber,
+	Filter,
 	Function,
 	Layer,
 	Option,
@@ -23,14 +26,12 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
 import {backOrHome} from '@deslop/components/navigation'
-import {observe} from '@deslop/runtime/client/atom'
-import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
+import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
-import {registerPushToken} from '@deslop/runtime/client/push'
+import {observePushTokens} from '@deslop/runtime/client/push'
 import {Shell} from '@deslop/runtime/client/shell'
-import {ApnsToken} from '@deslop/runtime/shared/apns'
-import type {Device} from '@deslop/runtime/shared/apns'
-import {AuthError, UserId} from '@deslop/runtime/shared/auth'
+import type {ApnsToken} from '@deslop/runtime/shared/apns'
+import {AuthError, UserId, isDenied} from '@deslop/runtime/shared/auth'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
@@ -51,6 +52,7 @@ import {TicketSelection} from '#flights/screen.ts'
 import type {BookingDraft} from '#flights/screen.ts'
 import {byDeparture} from '#flights/shared.ts'
 import {PhoneId, PushBundle} from '#push/contract.ts'
+import type {Device} from '#push/contract.ts'
 
 const EMPTY: Board = {flights: [], travel: []}
 
@@ -91,14 +93,55 @@ export type BoardCache = {
 	readonly write: (text: string) => Effect.Effect<void>
 }
 
-type PushPhone = typeof PushPhone.Type
+export type PushPhone = typeof PushPhone.Type
 export const PushPhone = Schema.Struct({bundle: PushBundle, phone: PhoneId})
 
-// The tokens an iPhone reports for its alerts and for the Live Activities started on it.
-type PushSource = {
-	readonly alerts: Stream.Stream<string, FlightsError>
-	readonly device: Effect.Effect<PushPhone, FlightsError>
-	readonly starts: Stream.Stream<string, FlightsError>
+// The phone's bundle is fixed for this mount. Each Auth generation owns two independent token lanes.
+// fallow-ignore-next-line unused-export -- Logic tests run the token lanes with only native events and registration answers.
+export function registerPhone<E, R, R2>(
+	source: {
+		readonly alerts: Stream.Stream<{readonly value: unknown}>
+		readonly device: Effect.Effect<PushPhone, FlightsError>
+		readonly starts: Stream.Stream<{readonly value: unknown}>
+	},
+	signedIn: Stream.Stream<Option.Option<number>, never, R2>,
+	recovered: Stream.Stream<void, never, R2>,
+	register: (phone: PushPhone, generation: number, kind: Device['kind'], token: ApnsToken) => Effect.Effect<void, E, R>
+) {
+	return pipe(
+		signedIn,
+		Stream.changes,
+		Stream.switchMap(
+			Option.match({
+				onNone: () => Stream.empty,
+				onSome: generation =>
+					Stream.unwrap(
+						Effect.gen(function* () {
+							const refused = yield* Deferred.make<void>()
+							function registerKind(phone: PushPhone, kind: Device['kind'], token: ApnsToken) {
+								return Effect.tapError(register(phone, generation, kind, token), error => {
+									if (!isDenied(error)) return Effect.void
+									return Deferred.succeed(refused, undefined)
+								})
+							}
+							return pipe(
+								Stream.concat(Stream.make(undefined), recovered),
+								Stream.mapEffect(() => Effect.option(source.device)),
+								Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
+								Stream.take(1),
+								Stream.flatMap(phone =>
+									Stream.merge(
+										observePushTokens(source.alerts, recovered, token => registerKind(phone, 'alert', token)),
+										observePushTokens(source.starts, recovered, token => registerKind(phone, 'start', token))
+									)
+								),
+								Stream.interruptWhen(Deferred.await(refused))
+							)
+						})
+					)
+			})
+		)
+	)
 }
 
 // A flight a notification opens, and the link its action leads to.
@@ -113,7 +156,7 @@ export class Handset extends Context.Service<
 		readonly notifications: Stream.Stream<Tap>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<TicketSelection>
-		readonly push: Option.Option<PushSource>
+		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 		readonly pick: Effect.Effect<Option.Option<TicketSelection>, FlightsError>
 	}
 >()('@deslop/trips/reads/Handset') {}
@@ -241,36 +284,76 @@ function makeReads(
 			})
 		})
 	)
-	// Registers the iPhone's tokens for as long as someone is signed in.
-	const pushAtom = Client.runtime.atom(get => {
-		const source = Option.getOrUndefined(device.push)
-		if (source === undefined || get(ownerAtom) === undefined) return Effect.void
-		return Effect.ignore(
-			Effect.gen(function* () {
-				const phone = yield* source.device
-				const call = yield* Client
-				function register(stream: PushSource['alerts'], kind: Device['kind']) {
-					return pipe(
-						stream,
-						Stream.changes,
-						Stream.switchMap(value =>
-							Stream.fromEffectDrain(
-								Effect.flatMap(Schema.decodeEffect(ApnsToken)(value), token =>
-									registerPushToken(call('push.register', {...phone, kind, token: Redacted.make(token)}))
-								)
-							)
-						),
-						Stream.runDrain,
-						Effect.ignore({log: 'Warn', message: `The ${kind} token could not be read`})
-					)
-				}
-				yield* Effect.all([register(source.alerts, 'alert'), register(source.starts, 'start')], {
-					concurrency: 'unbounded',
-					discard: true
+	const signedInAtom = Atom.readable(get => {
+		const account = get(shell.account)
+		if (get(shell.blocked) || !AsyncResult.isSuccess(account)) return Option.none<number>()
+		return Option.some(get(shell.credentials))
+	})
+
+	const registerToken = Effect.fnUntraced(function* (
+		phone: PushPhone,
+		generation: number,
+		kind: Device['kind'],
+		token: ApnsToken
+	) {
+		const registry = yield* AtomRegistry.AtomRegistry
+		const context = yield* AtomRegistry.getResult(registry, Client.runtime)
+		function active() {
+			return Option.contains(registry.get(signedInAtom), generation)
+		}
+		if (!active()) return yield* AuthError.make({error: 'access_denied', message: 'The account changed'})
+		yield* pipe(
+			Effect.flatMap(Client, call => call('push.register', {...phone, kind, token: Redacted.make(token)})),
+			Effect.provideContext(context),
+			Effect.onError(cause =>
+				Effect.sync(() => {
+					if (isDeniedCause(cause) && active()) shell.recheck()
 				})
-			}),
-			{log: 'Warn', message: 'Trips could not register this iPhone'}
+			)
 		)
+	})
+
+	const register = Option.match(device.push, {
+		onNone: () => Stream.empty,
+		onSome: source => {
+			// A foreground asks Auth again; an outage retains the old account, not a new approval.
+			const accountRecovered = pipe(
+				Atom.toStream(shell.account),
+				Stream.filter(AsyncResult.isSuccess),
+				Stream.changesWith((previous, current) => previous.value === current.value),
+				Stream.drop(1),
+				Stream.as(undefined)
+			)
+			const socketRecovered = pipe(
+				Atom.toStream(ownerAtom),
+				Stream.changes,
+				Stream.switchMap(account => {
+					if (account === undefined) return Stream.empty
+					return pipe(
+						Atom.toStream(boardAtoms(account)),
+						Stream.scan(
+							() => ({dropped: false, recovered: false}),
+							(previous, board) => {
+								if (AsyncResult.isSuccess(board) && Predicate.hasProperty(board.value, 'cut')) {
+									return {dropped: false, recovered: previous.dropped}
+								}
+								const dropped =
+									AsyncResult.isFailure(board) && Option.exists(Cause.findErrorOption(board.cause), isDropped)
+								return {dropped: previous.dropped || dropped, recovered: false}
+							}
+						),
+						Stream.filter(state => state.recovered),
+						Stream.as(undefined)
+					)
+				})
+			)
+			return registerPhone(
+				source,
+				Atom.toStream(signedInAtom),
+				Stream.merge(accountRecovered, socketRecovered),
+				registerToken
+			)
+		}
 	})
 	// Reads the board and travel times again when the iPhone comes to the front.
 	function refresh(registry: AtomRegistry.AtomRegistry) {
@@ -290,8 +373,8 @@ function makeReads(
 		exclusive,
 		generation: shell.credentials,
 		owner: ownerAtom,
-		pushAtom,
 		refresh,
+		register,
 		remove: (registry: AtomRegistry.AtomRegistry, id: FlightId) =>
 			write(
 				registry,
@@ -324,9 +407,7 @@ export class TripsReads extends Context.Service<TripsReads, ReturnType<typeof ma
 }
 
 // The registration of this iPhone's tokens, running while someone is signed in.
-export const registering = Stream.unwrap(
-	TripsReads.useSync(reads => Stream.drain(observe(reads.pushAtom, Function.identity)))
-)
+export const registering = Stream.unwrap(TripsReads.useSync(reads => Stream.drain(reads.register)))
 
 // Each time the app comes to the front.
 export const activated = Stream.unwrap(Effect.map(Handset, device => device.activation))
@@ -412,6 +493,13 @@ export function intentOf(paste: BookingDraft) {
 	})
 }
 
+// Expo cannot cancel the JPEG save. Stop waiting on interruption, but let its bracket release the file once it arrives.
+export function finishBookingImage<A, E>(conversion: Effect.Effect<A, E>) {
+	return Effect.acquireUseRelease(Effect.forkDetach(conversion), Fiber.join, fiber =>
+		Effect.sync(() => fiber.interruptUnsafe())
+	)
+}
+
 export class ImportBooking extends Command.Service<ImportBooking>()('Trips/ImportBooking', {
 	args: {intent: ImportIntent},
 	success: ImportOutcome
@@ -433,6 +521,14 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 							return pipe(
 								read,
 								Effect.flatMap(ticket => reads.save(registry, generation, ticket)),
+								Effect.timeoutOrElse({
+									duration: '44.5 seconds',
+									orElse: () =>
+										WriteError.make({
+											cause: new Cause.TimeoutError(),
+											message: 'Trips did not get an import reply. The booking may have been saved.'
+										})
+								}),
 								Effect.matchCause({
 									onFailure: error => ImportOutcome.cases.Failed.make({error, selection}),
 									onSuccess: booking => ImportOutcome.cases.Accepted.make({booking})

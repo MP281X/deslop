@@ -1,18 +1,21 @@
-import {Array, Boolean, Cause, Context, Effect, Function, Layer, Option, Schema, pipe} from 'effect'
+import {Array, Boolean, Context, Effect, Function, Layer, Option, Redacted, Schema, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
+import {Digest} from 'effect/crypto'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
-import {AlertDelivery, Device, PushError, SentAlert} from './contract.ts'
+import {AbandonedAlert, AlertDelivery, Device, PushError, SentAlert} from './contract.ts'
+import {cooldowns} from './cooldown.ts'
 import {migrations} from './migrations.ts'
+import {payloadFingerprints} from './payload.ts'
 import {announced, perDevice, unannouncedDevices} from './policy.ts'
 import type {Alert} from './policy.ts'
 
-import type {FlightsError, Flight} from '#flights/contract.ts'
+import type {FlightsError} from '#flights/contract.ts'
 import {FlightId, Place} from '#flights/contract.ts'
 
 export function asPushError(message: string) {
@@ -31,11 +34,15 @@ export function asPushError(message: string) {
 export const asPushReadError = asPushError('The push state could not be read.')
 export const asPushSaveError = asPushError('The push state could not be saved.')
 
+type DeviceReceipt = Omit<typeof AlertDelivery.insert.Type, 'disposition'>
+
 // The iPhones that took Trips' tokens, and what each was told: the alerts the round sends as notifications and the receipts that keep each sent once; the Live Activities read and write the same receipts for the changes they tell themselves.
 export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Push', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const apns = yield* Apns
+		const retries = yield* cooldowns
+		const fingerprint = yield* payloadFingerprints
 
 		const listDevices = SqlSchema.findAll({
 			Request: Schema.Void,
@@ -74,7 +81,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			Request: Schema.NonEmptyArray(SentAlert.insert),
 			execute: rows => sql`
 				INSERT INTO ${sql(SentAlert.table)} ${sql.insert(rows)}
-				ON CONFLICT DO UPDATE SET sentAt = excluded.sentAt
+				ON CONFLICT DO UPDATE SET sentAt = excluded.sentAt, disposition = excluded.disposition
 			`
 		})
 		const listDeliveries = SqlSchema.findAll({
@@ -85,7 +92,26 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 		const recordDelivery = SqlSchema.void({
 			Request: AlertDelivery.insert,
 			execute: row =>
-				sql`INSERT INTO ${sql(AlertDelivery.table)} ${sql.insert(row)} ON CONFLICT DO UPDATE SET sentAt = excluded.sentAt`
+				sql`INSERT INTO ${sql(AlertDelivery.table)} ${sql.insert(row)} ON CONFLICT DO UPDATE SET sentAt = excluded.sentAt, disposition = excluded.disposition`
+		})
+		const findAbandoned = SqlSchema.findOneOption({
+			Request: AbandonedAlert.insert,
+			Result: Schema.Struct({payload: Schema.String}),
+			execute: row => sql`
+				SELECT payload FROM ${sql(AbandonedAlert.table)} WHERE flightId = ${row.flightId}
+				AND category = ${row.category} AND token = ${row.token}
+			`
+		})
+		const abandon = SqlSchema.void({
+			Request: AbandonedAlert.insert,
+			execute: row => sql`
+				INSERT INTO ${sql(AbandonedAlert.table)} ${sql.insert(row)}
+				ON CONFLICT (flightId, category, token) DO UPDATE SET payload = excluded.payload
+			`
+		})
+		const forgetAbandonedExcept = SqlSchema.void({
+			Request: Schema.Array(FlightId),
+			execute: ids => sql`DELETE FROM ${sql(AbandonedAlert.table)} WHERE flightId NOT IN ${sql.in(ids)}`
 		})
 		const forgetSentExcept = SqlSchema.void({
 			Request: Schema.Array(FlightId),
@@ -100,106 +126,134 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			return asPushSaveError(forgetDevice(device))
 		}
 
-		// A device whose token died leaves the list with its first failed alert, which it never took: `settled` is Apple's last word for the phone, `gone` a token forgotten, `later` an alert to send again.
-		const notify = Effect.fnUntraced(function* (device: Device, alert: Alert, flight: Flight) {
+		const devices = asPushReadError(listDevices())
+		const alertDevices = Effect.map(devices, rows => Array.filter(rows, device => device.kind === 'alert'))
+
+		const notify = Effect.fnUntraced(function* (device: Device, alert: Alert, row: Omit<DeviceReceipt, 'token'>) {
 			const directions = yield* Effect.transposeOption(
 				Option.map(Option.fromUndefinedOr(alert.directions), Schema.encodeEffect(Place))
 			)
-			const answer = yield* apns.sendToDevice(
-				device,
-				'alert',
-				{
-					aps: {
-						alert: {body: alert.body, title: alert.title},
-						sound: 'default',
-						'thread-id': flight.id,
-						// The app registers this category's Directions and Uber actions, which lead to the place sent beside it.
-						...Option.match(directions, {onNone: () => ({}), onSome: () => ({category: 'leave'})})
-					},
-					// The app reads a notification's data from `body`: the flight a tap opens and the airport its actions lead to.
-					body: {flightId: flight.id, ...Option.match(directions, {onNone: () => ({}), onSome: place => ({place})})}
+			const body = {
+				aps: {
+					alert: {body: alert.body, title: alert.title},
+					sound: 'default',
+					'thread-id': row.flightId,
+					// The iPhone's Directions and Uber actions use the place beside the notification.
+					...Option.match(directions, {onNone: () => ({}), onSome: () => ({category: 'leave'})})
 				},
-				10,
-				// A gate or boarding time the phone must end on replaces the one it showed before.
-				Boolean.match(perDevice(alert), {
-					onFalse: Function.constUndefined,
-					onTrue: () => `${flight.id}-${alert.category}`
-				})
+				body: {flightId: row.flightId, ...Option.match(directions, {onNone: () => ({}), onSome: place => ({place})})}
+			}
+			const receipt = {...row, token: device.token}
+			const rejected = {
+				category: row.category,
+				flightId: row.flightId,
+				payload: yield* fingerprint(body),
+				token: device.token
+			}
+			// A refused gate must not hold back a new one. APNs applies its own device-wide backoff.
+			const key = `${device.bundle}:${Redacted.value(device.token)}:${rejected.payload}`
+			if (yield* retries.held(key)) return
+			if (Option.exists(yield* findAbandoned(rejected), prior => prior.payload === rejected.payload)) return
+			const answer = yield* Effect.tapError(
+				apns.sendToDevice(
+					device,
+					'alert',
+					body,
+					10,
+					// Replace a previous gate or boarding time the phone must end on.
+					Boolean.match(perDevice(alert), {
+						onFalse: Function.constUndefined,
+						onTrue: () => `${row.flightId}-${row.category}`
+					})
+				),
+				() => retries.defer(key)
 			)
-			return yield* ApnsAnswer.match(answer, {
-				Accepted: () => Effect.succeed('settled' as const),
-				ChannelGone: () => Effect.succeed('settled' as const),
-				DeadToken: () => Effect.as(forget(device), 'gone' as const),
-				Refused: () => Effect.succeed('settled' as const),
-				Retry: () => Effect.succeed('later' as const),
-				// The alert itself can never fit, so it is final for this device, which stays registered.
-				TooLarge: () => Effect.succeed('settled' as const)
+			yield* ApnsAnswer.match(answer, {
+				Accepted: () => recordDelivery({...receipt, disposition: 'accepted'}),
+				ChannelGone: () => retries.defer(key),
+				DeadToken: () => forget(device),
+				Refused: () => retries.defer(key),
+				// The shared client already holds Retry answers. A cached answer must not extend that hold locally.
+				Retry: () => Effect.void,
+				TooLarge: () => abandon(rejected)
 			})
 		})
 
-		const devices = asPushReadError(listDevices())
+		// The APNs send is outside SQL. A new phone may have registered during it; only summarize what every current token took.
+		const summarize = Effect.fnUntraced(function* (row: Omit<DeviceReceipt, 'token'>, alert: Alert) {
+			const current = yield* alertDevices
+			if (Array.isReadonlyArrayEmpty(current)) return
+			const delivered = yield* listDeliveries(row.flightId)
+			if (Array.isReadonlyArrayNonEmpty(unannouncedDevices(current, delivered, alert))) return
+			// A historical receipt can suppress duplicates, but must not be reclassified as accepted.
+			const legacy = Array.isReadonlyArrayNonEmpty(
+				unannouncedDevices(
+					current,
+					Array.filter(delivered, receipt => receipt.disposition === 'accepted'),
+					alert
+				)
+			)
+			yield* recordSent([
+				{
+					...row,
+					disposition: Boolean.match(legacy, {
+						onFalse: Function.constant('accepted' as const),
+						onTrue: Function.constant('legacy' as const)
+					})
+				}
+			])
+		})
 
 		return {
 			// Only a flight with something to say reads its receipts, through their index on (flightId, sentAt).
-			announce: Effect.fn('Push.announce')(function* (flight: Flight, now: DateTime.Utc, candidates: readonly Alert[]) {
+			announce: Effect.fn('Push.announce')(function* (
+				flightId: FlightId,
+				now: DateTime.Utc,
+				candidates: readonly Alert[]
+			) {
 				if (Array.isReadonlyArrayEmpty(candidates)) return
-				const sent = yield* asPushReadError(listSent(flight.id))
+				const sent = yield* asPushReadError(listSent(flightId))
 				const due = Array.filter(candidates, alert => perDevice(alert) || !announced(sent, alert))
 				if (Array.isReadonlyArrayEmpty(due)) return
-				const delivered = yield* asPushReadError(listDeliveries(flight.id))
+				const delivered = yield* asPushReadError(listDeliveries(flightId))
 				yield* Effect.forEach(
 					due,
 					Effect.fnUntraced(function* (alert) {
-						const alertDevices = Array.filter(yield* devices, device => device.kind === 'alert')
-						const row = {
-							category: alert.category,
-							flightId: flight.id,
-							sentAt: now,
-							value: Option.fromUndefinedOr(alert.value)
-						}
-						const pending = unannouncedDevices(alertDevices, delivered, alert)
-						// The flight-wide record of a per-device value is a summary, written once every phone has it.
-						if (perDevice(alert) && Array.isReadonlyArrayEmpty(pending) && announced(sent, alert)) return
-						const outcomes = yield* Effect.forEach(
+						const row = {category: alert.category, flightId, sentAt: now, value: Option.fromUndefinedOr(alert.value)}
+						const pending = unannouncedDevices(yield* alertDevices, delivered, alert)
+						if (Array.isReadonlyArrayEmpty(pending) && announced(sent, alert)) return
+						yield* Effect.forEach(
 							pending,
-							device =>
-								Effect.catch(
-									Effect.gen(function* () {
-										const outcome = yield* notify(device, alert, flight)
-										if (outcome === 'settled') {
-											yield* asPushSaveError(recordDelivery({...row, token: device.token}))
-										}
-										return outcome
-									}),
-									cause => Effect.as(Effect.logWarning('An alert was not sent', Cause.fail(cause)), 'later' as const)
-								),
-							{concurrency: 1}
+							device => Effect.ignore(notify(device, alert, row), {log: 'Warn', message: 'An alert was not sent'}),
+							{concurrency: 1, discard: true}
 						)
-						// Only a phone still registered that took it makes it sent, so one registered later in the window still gets it, also after the only token died.
-						if (
-							alertDevices.length > Array.countBy(outcomes, outcome => outcome === 'gone') &&
-							!Array.contains(outcomes, 'later')
-						) {
-							yield* asPushSaveError(recordSent([row]))
-						}
+						yield* asPushSaveError(sql.withTransaction(summarize(row, alert)))
 					}),
 					{concurrency: 1, discard: true}
 				)
 			}),
 			// The registered tokens, which the round reads once and the Live Activities pick their targets from.
 			devices,
-			// A token Apple rejected or refused leaves with its first failed send.
+			// Only a dead token is forgotten.
 			forget,
 			// Nothing reads the alerts of a flight that left.
 			forgetAlertsExcept: Effect.fn('Push.forgetAlertsExcept')(function* (ids: readonly FlightId[]) {
-				yield* Effect.all([forgetSentExcept(ids), forgetDeliveriesExcept(ids)], {concurrency: 1, discard: true})
+				yield* Effect.all([forgetSentExcept(ids), forgetDeliveriesExcept(ids), forgetAbandonedExcept(ids)], {
+					concurrency: 1,
+					discard: true
+				})
 			}),
 			// What a flight's alerts have sent so far, and which phone took each.
 			receipts: (id: FlightId) =>
 				asPushReadError(Effect.all({delivered: listDeliveries(id), sent: listSent(id)}, {concurrency: 1})),
 			// A change a Live Activity told as its own alert counts as delivered to its iPhone, so no notification repeats it there.
-			record: (rows: readonly (typeof AlertDelivery.insert.Type)[]) =>
-				asPushSaveError(Effect.forEach(rows, recordDelivery, {concurrency: 1, discard: true})),
+			record: (rows: readonly DeviceReceipt[]) =>
+				asPushSaveError(
+					Effect.forEach(rows, row => recordDelivery({...row, disposition: 'accepted'}), {
+						concurrency: 1,
+						discard: true
+					})
+				),
 			register: Effect.fn('Push.register')(function* (device: typeof Device.insert.Type) {
 				yield* pipe(
 					Effect.gen(function* () {
@@ -217,5 +271,5 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'push_migrations'})
 	)
 
-	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), [this.migrations, Digest.layerWebCrypto])
 }

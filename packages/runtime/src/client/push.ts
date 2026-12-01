@@ -21,14 +21,6 @@ function retryRegistration<E, R>(registration: Effect.Effect<void, E, R>, delay:
 	return Effect.retry(registration, {schedule: Schedule.exponential(delay), times, while: isDropped})
 }
 
-// Registration is idempotent by token. Retry a dropped connection, never a refusal.
-export function registerPushToken<E, R>(registration: Effect.Effect<void, E, R>) {
-	return Effect.ignore(retryRegistration(registration, '2 seconds', 4), {
-		log: 'Warn',
-		message: 'The push token was not registered'
-	})
-}
-
 // A mounted target can be checked again after foregrounding, even when it did not change.
 export function observeVisibleActivityTargets<A, R, R2>(
 	targets: Stream.Stream<Option.Option<A>, never, R>,
@@ -59,7 +51,6 @@ export function observePushTokens<Input extends {readonly value: unknown}, E, R,
 ) {
 	return Stream.suspend(() => {
 		const latest = MutableRef.make(0)
-		const acknowledged = MutableRef.make<Option.Option<ApnsToken>>(Option.none())
 		return pipe(
 			tokens,
 			Stream.filterMap(
@@ -68,10 +59,10 @@ export function observePushTokens<Input extends {readonly value: unknown}, E, R,
 					return Option.map(Schema.decodeOption(ApnsToken)(String.toLowerCase(event.value)), token => ({event, token}))
 				})
 			),
+			// A different token can change the server's target before its reply arrives. Only adjacent repeats are safe to skip.
 			Stream.changesWith((previous, current) => previous.token === current.token),
 			Stream.map(current => ({...current, sequence: MutableRef.incrementAndGet(latest)})),
 			Stream.switchMap(current => {
-				if (Option.contains(MutableRef.get(acknowledged), current.token)) return Stream.empty
 				const attempt: Effect.Effect<Registration, never, R> = Effect.matchCause(
 					retryRegistration(
 						Effect.suspend(() => register(current.token, current.event)),
@@ -98,8 +89,7 @@ export function observePushTokens<Input extends {readonly value: unknown}, E, R,
 				)
 			),
 			Stream.filter(current => current.outcome === 'acknowledged'),
-			Stream.map(current => current.token),
-			Stream.tap(token => Effect.sync(() => MutableRef.set(acknowledged, Option.some(token))))
+			Stream.map(current => current.token)
 		)
 	})
 }
