@@ -1,21 +1,34 @@
-import {Array, Boolean, DateTime, Duration, MutableHashMap, Number, Option, Record, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	DateTime,
+	Duration,
+	Function,
+	MutableHashMap,
+	Number,
+	Option,
+	Record,
+	String,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {axisPosition} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
 import {readState} from '@deslop/runtime/client/shell'
-import {countOf, fractionOf, percentOf} from '@deslop/runtime/shared/format'
+import {clockOf, countOf, fractionOf, percentOf} from '@deslop/runtime/shared/format'
 
 import {DeployReadFailure} from '#reads'
 
 import {AppHour, MachineHistory} from './contract.ts'
 import type {AppSample, Sample} from './contract.ts'
-import {chartWindow, roundedPercent} from './shared.ts'
+import {chartWindow, processKey, processTrackUsage, roundedPercent} from './shared.ts'
 
 import {AppId} from '#inventory/contract.ts'
-import type {InventoryItem, Snapshot} from '#inventory/contract.ts'
-import {itemOwner} from '#inventory/shared.ts'
+import type {InventoryItem, ProcessLabel, Snapshot} from '#inventory/contract.ts'
+import {itemOwner, processTree} from '#inventory/shared.ts'
+import type {ProcessNode} from '#inventory/shared.ts'
 
 const MetricsRead = AsyncResult.Schema({error: DeployReadFailure, success: MachineHistory})
 const AppRead = AsyncResult.Schema({error: DeployReadFailure, success: AppHour})
@@ -151,6 +164,112 @@ export function cpuPercentOf(value: number) {
 	const rounded = roundedPercent(value)
 	if (rounded !== 0 && Math.abs(rounded) < 0.1) return `${rounded.toPrecision(2)}%`
 	return percentOf(rounded)
+}
+
+type Samples = AppHour['processes'][number]['samples']
+const traces = new WeakMap<Samples, readonly Reading[]>()
+
+function processReadingsOf(samples: Samples) {
+	const cached = traces.get(samples)
+	if (cached !== undefined) return cached
+	const readings = Array.map(samples, (sample, index) => {
+		const at = DateTime.toEpochMillis(sample.time)
+		const since = pipe(
+			samples,
+			Array.get(index - 1),
+			Option.match({onNone: () => at - 5000, onSome: previous => DateTime.toEpochMillis(previous.time)})
+		)
+		return {
+			from: DateTime.makeUnsafe(
+				Boolean.match(at - since <= 8000, {onFalse: () => at - 5000, onTrue: Function.constant(since)})
+			),
+			time: sample.time,
+			value: sample.cpu
+		}
+	})
+	traces.set(samples, readings)
+	return readings
+}
+
+function labelOf(label: ProcessLabel) {
+	return pipe([label.name, label.detail], Array.filter(String.isNonEmpty), Array.join(' '))
+}
+
+type Role = {readonly cpu: Option.Option<number>; readonly label: ProcessLabel; readonly memory: number}
+
+function rowOf(role: Role, key: string, depth: number, readings?: readonly Reading[], line = '') {
+	return {
+		cpu: Option.match(role.cpu, {onNone: Function.constant('—'), onSome: cpuPercentOf}),
+		depth,
+		key,
+		label: labelOf(role.label),
+		line,
+		memory: memoryOf(role.memory),
+		readings
+	}
+}
+
+export function processRows(item: InventoryItem, now: DateTime.Utc, history?: AppHour) {
+	const live = Option.getOrElse(item.processes, Array.empty)
+	const current = processTrackUsage(live)
+	const groups = Array.groupBy(live, row => processKey(row.label))
+	const past = Record.fromIterableBy(history?.processes ?? [], track => track.key)
+	const instance = MutableHashMap.empty<string, number>()
+
+	function readings(key: string) {
+		return pipe(
+			past,
+			Record.get(key),
+			Option.match({onNone: Array.empty<Reading>, onSome: track => processReadingsOf(track.samples)})
+		)
+	}
+
+	function visit(nodes: readonly ProcessNode[], depth: number): readonly ReturnType<typeof rowOf>[] {
+		return Array.flatMap(nodes, node => {
+			const key = processKey(node.label)
+			const index = pipe(instance, MutableHashMap.get(key), Option.getOrElse(Function.constant(0)))
+			MutableHashMap.set(instance, key, index + 1)
+			return [
+				rowOf(
+					node,
+					`live:${key}:${index}`,
+					depth,
+					Boolean.match(groups[key]?.length === 1, {onFalse: Function.constUndefined, onTrue: () => readings(key)})
+				),
+				...visit(node.children, depth + 1)
+			]
+		})
+	}
+
+	return [
+		...visit(processTree(live, {live: true}), 0),
+		// The samples for repeated executables describe all instances, not any one live branch.
+		...Array.flatMap(current, role => {
+			const count = groups[role.key]?.length ?? 0
+			if (count <= 1) return []
+			return [rowOf(role, role.key, 0, readings(role.key), `All ${count} live instances`)]
+		}),
+		...Array.flatMap(history?.processes ?? [], track => {
+			if (Record.has(groups, track.key)) return []
+			return pipe(
+				track.samples,
+				Array.findLast(sample => {
+					const at = axisPosition(sample.time, now)
+					return at >= 0 && at <= 100
+				}),
+				Option.map(sample =>
+					rowOf(
+						{...sample, label: track.label},
+						track.key,
+						0,
+						processReadingsOf(track.samples),
+						`Last measured at ${clockOf(sample.time)}`
+					)
+				),
+				Option.toArray
+			)
+		})
+	]
 }
 
 // The note uses the same window and clipping as the chart.

@@ -274,6 +274,13 @@
 	stroke: var(--hue);
 	stroke-width: 1.25px;
 }
+.design-spark-marked {
+	width: 64px;
+}
+.design-spark-restart {
+	stroke: var(--design-error);
+	stroke-width: 1px;
+}
 .design-history {
 	background: var(--design-surface);
 	border-radius: 24px;

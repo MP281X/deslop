@@ -19,7 +19,7 @@ import type {Duration} from 'effect'
 import type {AppHistoryFrame, AppHour, MachineHistory, MachineHistoryFrame, ProcessTracks} from './contract.ts'
 
 import {EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
-import type {Process} from '#inventory/contract.ts'
+import type {Process, ProcessLabel} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 export type HistoryRows<A> = HashMap.HashMap<number, A>
@@ -255,14 +255,15 @@ export function sameHistoryInfo<S extends {readonly time: DateTime.Utc}>(before:
 	return pipe(after, Struct.omit(['time']), Equal.equals(earlier))
 }
 
-// Flat history sums the original rows. The inventory tree still shows inclusive subtree totals.
+export function processKey(label: ProcessLabel) {
+	return `${EXECUTABLE_TRACK_PREFIX}${label.name.length}:${label.name}${label.detail.length}:${label.detail}`
+}
+
+// A trace sums the original processes with the same executable, independently of parentage.
 export function processTrackUsage(rows: readonly Process[]) {
 	return pipe(
 		rows,
-		Array.groupBy(
-			row =>
-				`${EXECUTABLE_TRACK_PREFIX}${row.label.name.length}:${row.label.name}${row.label.detail.length}:${row.label.detail}`
-		),
+		Array.groupBy(row => processKey(row.label)),
 		Record.toEntries,
 		Array.map(group => {
 			const measured = Array.flatMap(group[1], row => Option.toArray(row.cpu))

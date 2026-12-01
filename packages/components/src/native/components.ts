@@ -271,9 +271,7 @@ export function nativeComponents<M>(appearance: {
 			.style({alignItems: 'center', flexDirection: 'row', gap: 8})
 			.children(
 				options.leading,
-				options.wide === true &&
-					options.trend !== undefined &&
-					Sparkline(h, options.trend.readings, options.trend.now, scheme, options.trend.hue),
+				options.wide === true && options.trend !== undefined && Sparkline(h, options.trend, scheme),
 				h.text
 					.style(
 						Boolean.match(options.wide === true, {
@@ -301,9 +299,7 @@ export function nativeComponents<M>(appearance: {
 					),
 				line !== undefined && Caption(h, line),
 				options.value !== undefined && options.progress !== undefined && Bar(h, options.progress),
-				options.value !== undefined &&
-					options.trend !== undefined &&
-					Sparkline(h, options.trend.readings, options.trend.now, scheme, options.trend.hue)
+				options.value !== undefined && options.trend !== undefined && Sparkline(h, options.trend, scheme)
 			)
 	}
 
@@ -388,7 +384,7 @@ export function nativeComponents<M>(appearance: {
 			rowWithAction: RowWithAction,
 			section: Section,
 			skeleton: h => DetailSkeleton(h, scheme),
-			sparkline: (h, readings, now, hue) => Sparkline(h, readings, now, scheme, hue),
+			sparkline: (h, options) => Sparkline(h, options, scheme),
 			status: Status,
 			text: Text,
 			textField: TextField,

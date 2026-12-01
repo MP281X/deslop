@@ -2,16 +2,13 @@ import {Component, Mount, UiSchema} from '@effect/ui'
 import type {Html} from '@effect/ui/html'
 
 import {Array, Boolean, Effect, MutableRef, Option, Predicate, Schema, String, pipe} from 'effect'
-import type {DateTime} from 'effect'
 
 import {WatchLayout} from './layout.ts'
 
-import {PERCENT, historyChart, tracePaths} from '#src/shared/chart.ts'
-import type {Reading} from '#src/shared/chart.ts'
-import type {HistoryOptions} from '#src/shared/components.ts'
+import {PERCENT, historyChart, restartPositions, tracePaths} from '#src/shared/chart.ts'
+import type {HistoryOptions, SparklineOptions} from '#src/shared/components.ts'
 import type {resized} from '#src/shared/model.ts'
 import {colors} from '#src/shared/styles.ts'
-import type {Hue} from '#src/shared/styles.ts'
 
 // Each chart's gradient gets its own id, so charts drawn together never share a fill.
 const fillIds = MutableRef.make(0)
@@ -36,19 +33,29 @@ function svg<M>(h: Html.H<M>) {
 		.attrs({'aria-hidden': 'true', class: 'design-trace', preserveAspectRatio: 'none', viewBox: '0 0 100 100'})
 }
 
-export function Sparkline<M>(h: Html.H<M>, readings: readonly Reading[], now: DateTime.Utc, hue?: Hue) {
-	const line = tracePaths(readings, now, PERCENT).line
-	if (line === '') return h.span.attr('hidden', '')
+export function Sparkline<M>(h: Html.H<M>, options: SparklineOptions) {
+	const line = tracePaths(options.readings, options.now, PERCENT).line
+	if (line === '' && options.marks === undefined) return h.span.attr('hidden', '')
 	return h.span
-		.class('design-spark')
+		.class('design-spark', options.marks !== undefined && 'design-spark-marked')
+		.attrs({...(options.marks !== undefined && {'aria-label': options.marks.label, role: 'img'})})
 		.style({
-			'--hue': Option.match(Option.fromUndefinedOr(hue), {
+			'--hue': Option.match(Option.fromUndefinedOr(options.hue), {
 				onNone: () => colors.secondary,
 				onSome: name => colors.accent[name]
 			})
 		})
 		.children(
-			svg(h).children(h.el('path').attrs({class: 'design-line', d: line, 'vector-effect': 'non-scaling-stroke'}))
+			svg(h).children(
+				h.el('path').attrs({class: 'design-line', d: line, 'vector-effect': 'non-scaling-stroke'}),
+				options.marks !== undefined &&
+					Array.map(restartPositions(options.marks.restarts, options.now), (at, index) =>
+						h
+							.el('path')
+							.key(String.String(index))
+							.attrs({class: 'design-spark-restart', d: `M${at} 0V100`, 'vector-effect': 'non-scaling-stroke'})
+					)
+			)
 		)
 }
 

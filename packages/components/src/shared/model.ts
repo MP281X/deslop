@@ -375,6 +375,7 @@ export type RowActions = {
 export type RowOptions<Content> = {
 	status?: StatusOptions | Absent
 	chevron?: boolean | Absent
+	depth?: number | Absent
 	motionKey?: string | Absent
 	item: RowData
 	active: boolean
@@ -387,6 +388,8 @@ export type RowOptions<Content> = {
 	select?: Selection['select']
 	trailing?: Content | Absent
 }
+
+export const ROW_DEPTH_STEP = 12
 
 export type SheetOptions<Content> = {
 	open: boolean

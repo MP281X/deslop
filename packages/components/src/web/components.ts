@@ -218,8 +218,7 @@ function Bar<M>(h: Html.H<M>, proportion: number) {
 }
 
 function Metric<M>(h: Html.H<M>, options: MetricOptions<View.Input<M>>) {
-	const trend =
-		options.trend !== undefined && Sparkline(h, options.trend.readings, options.trend.now, options.trend.hue)
+	const trend = options.trend !== undefined && Sparkline(h, options.trend)
 	const value = h.span.class('design-metric-value').children(options.value, options.unit)
 	const metric = h.span.style({...webStyle(styles.figure), fontVariantNumeric: 'tabular-nums'})
 	if (options.wide !== undefined && options.leading === undefined && trend !== false) {
@@ -246,9 +245,7 @@ function NumberTile<M>(h: Html.H<M>, options: NumberTileOptions) {
 						h.span.class('design-tile-unit').children(options.unit)
 				),
 			line !== undefined && Caption(h, line),
-			options.value !== undefined &&
-				options.trend !== undefined &&
-				Sparkline(h, options.trend.readings, options.trend.now, options.trend.hue),
+			options.value !== undefined && options.trend !== undefined && Sparkline(h, options.trend),
 			options.value !== undefined && options.progress !== undefined && Bar(h, options.progress)
 		)
 }

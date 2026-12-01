@@ -2,18 +2,16 @@ import type {Native} from '@effect/ui-native'
 import {Css} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Function, Number, Option, String, pipe} from 'effect'
-import type {DateTime} from 'effect'
 
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import {Measured} from './design.ts'
 import {nativeStyles} from './theme.ts'
 
-import {PERCENT, gapSpans, historyChart, traceSegments} from '#src/shared/chart.ts'
-import type {Reading} from '#src/shared/chart.ts'
-import type {HistoryOptions} from '#src/shared/components.ts'
+import {PERCENT, gapSpans, historyChart, restartPositions, traceSegments} from '#src/shared/chart.ts'
+import type {HistoryOptions, SparklineOptions} from '#src/shared/components.ts'
 import {palettes} from '#src/shared/styles.ts'
-import type {Hue, Scheme} from '#src/shared/styles.ts'
+import type {Scheme} from '#src/shared/styles.ts'
 
 const POSITION = 'absolute'
 
@@ -66,28 +64,44 @@ function Trace<M>(
 	})
 }
 
-export function Sparkline<M>(
-	h: Native.H<M>,
-	readings: readonly Reading[],
-	now: DateTime.Utc,
-	scheme: Scheme,
-	hue?: Hue
-) {
-	const segments = traceSegments(readings, now, PERCENT)
-	if (Array.isArrayEmpty(segments)) return h.view
-	return h.view
-		.style({flexShrink: 1000, height: 18, overflow: 'hidden', width: 36})
-		.children(
-			Trace(
-				h,
-				segments,
-				Option.match(Option.fromUndefinedOr(hue), {
-					onNone: () => palettes[scheme].secondary,
-					onSome: name => palettes[scheme].accent[name]
-				}),
-				1
+export function Sparkline<M>(h: Native.H<M>, options: SparklineOptions, scheme: Scheme) {
+	const marks = options.marks
+	const segments = traceSegments(options.readings, options.now, PERCENT)
+	if (Array.isArrayEmpty(segments) && marks === undefined) return h.view
+	const plot = h.view.style({
+		flexShrink: 1000,
+		height: 18,
+		overflow: 'hidden',
+		width: Boolean.match(marks === undefined, {onFalse: Function.constant(64), onTrue: Function.constant(36)})
+	})
+	return Boolean.match(marks === undefined, {
+		onFalse: () =>
+			plot.prop('accessible', true).prop('accessibilityLabel', marks?.label).prop('accessibilityRole', 'image'),
+		onTrue: () => plot
+	}).children(
+		Trace(
+			h,
+			segments,
+			Option.match(Option.fromUndefinedOr(options.hue), {
+				onNone: () => palettes[scheme].secondary,
+				onSome: name => palettes[scheme].accent[name]
+			}),
+			1
+		),
+		marks !== undefined &&
+			Array.map(restartPositions(marks.restarts, options.now), (at, index) =>
+				h.view
+					.key(`restart-${index}`)
+					.style({
+						backgroundColor: palettes[scheme].error,
+						bottom: 0,
+						left: `${at}%`,
+						position: POSITION,
+						top: 0,
+						width: 1
+					})
 			)
-		)
+	)
 }
 
 // The area under the trace: one gradient over the plot, with the card's colour laid over what lies above the line.

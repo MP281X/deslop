@@ -54,6 +54,8 @@ export type HeadlineOptions<Content> = {
 
 export type Trend = {readings: readonly Reading[]; now: DateTime.Utc; hue?: Hue | Absent}
 
+export type SparklineOptions = Trend & {marks?: {label: string; restarts: readonly DateTime.Utc[]} | Absent}
+
 export type MetricOptions<Content> = {
 	value: string
 	unit?: string | Absent
@@ -118,7 +120,7 @@ export type HueDrawing<H, C, S> = {
 	section: (host: H, title: string, content: C) => PaneLeaf<C>
 	// The detail's placeholder: a title bar, a line and a chart-sized block, drawn after 300 ms of loading.
 	skeleton: (host: H) => PaneLeaf<C>
-	sparkline: (host: H, readings: readonly Reading[], now: DateTime.Utc, hue?: Hue) => PaneLeaf<C>
+	sparkline: (host: H, options: SparklineOptions) => PaneLeaf<C>
 	status: (host: H, options: StatusOptions) => PaneLeaf<C>
 	text: (host: H, style: TextStyle, text: string) => PaneLeaf<C>
 	textField: (host: H, options: FieldOptions) => PaneLeaf<C>

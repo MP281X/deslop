@@ -10,7 +10,7 @@ import {nativeStyles} from './theme.ts'
 import {ActionMenu} from './toolbar.ts'
 
 import {overlineLogoSize} from '#src/shared/components.ts'
-import {RowModel} from '#src/shared/model.ts'
+import {ROW_DEPTH_STEP, RowModel} from '#src/shared/model.ts'
 import type {RowOptions, ToolbarMenuItem} from '#src/shared/model.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Scheme} from '#src/shared/styles.ts'
@@ -202,6 +202,7 @@ export function Row<M, R>(
 				.style({
 					...styles.row,
 					...highlight,
+					...(options.depth !== undefined && {paddingStart: styles.row.paddingInline + options.depth * ROW_DEPTH_STEP}),
 					width: Boolean.match(row.width === 0, {onFalse: () => row.width, onTrue: Function.constUndefined})
 				})
 				.children(

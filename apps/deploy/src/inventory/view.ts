@@ -1,7 +1,9 @@
-import {Array, Boolean, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
+import {Array, Boolean, DateTime, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
 
+import {axisPosition, restartPositions} from '@deslop/components/chart'
 import {destructiveActions, sectionRows} from '@deslop/components/components'
 import type {PaneLeaf, Selection} from '@deslop/components/model'
+import {styles} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
 import type {DeployUi, SheetCommon} from '#view'
@@ -39,6 +41,8 @@ const brands = [
 	{pattern: /\besbuild\b/u, source: artwork.esbuild},
 	{pattern: /\bcloudflared\b/u, source: artwork.cloudflare}
 ]
+
+const PROCESS_FIGURE = {...styles.titleLine, justifyContent: 'flex-end' as const}
 
 function artworkOf(item: InventoryItem) {
 	const name = workloadName(item)
@@ -197,6 +201,63 @@ export function appHeading<H, C, S>(host: H, ui: DeployUi<H, C, S>, app: NonNull
 	}
 }
 
+function processes<H, C, S>(
+	host: H,
+	ui: DeployUi<H, C, S>,
+	now: DateTime.Utc,
+	app: NonNullable<DeployScreen['detail']>
+) {
+	const restarts = restartPositions(app.restarts, now).length
+	const marks = Boolean.match(restarts > 1, {
+		onFalse: () =>
+			Boolean.match(restarts === 1, {
+				onFalse: Function.constant(''),
+				onTrue: Function.constant(' · 1 service restart')
+			}),
+		onTrue: () => ` · ${restarts} service restarts`
+	})
+	return sectionRows(
+		host,
+		ui,
+		'processes',
+		'Processes · Last hour',
+		Array.map(app.processes, process => {
+			const readings = process.readings ?? []
+			const measured = Array.some(
+				readings,
+				reading =>
+					Option.isSome(reading.value) && axisPosition(reading.time, now) > 0 && DateTime.isLessThan(reading.from, now)
+			)
+			function traceLabel() {
+				if (process.readings === undefined) return 'History grouped by executable'
+				if (measured) return `CPU history · Last hour${marks}`
+				if (!app.processHistoryAvailable) return `CPU history unavailable${marks}`
+				return `No CPU readings in the last hour${marks}`
+			}
+			return ui.row(host, {
+				active: false,
+				depth: process.depth,
+				item: {id: process.key, line: process.line, title: process.label},
+				trailing: ui.view(host, {style: styles.titleLine}, [
+					ui.view(host, {style: {...PROCESS_FIGURE, width: 62}}, [ui.metric(host, {value: process.cpu})]),
+					ui.view(host, {style: {...PROCESS_FIGURE, width: 64}}, [ui.metric(host, {value: process.memory})]),
+					ui.sparkline(host, {
+						marks: {
+							label: traceLabel(),
+							restarts: Boolean.match(process.readings === undefined, {
+								onFalse: () => app.restarts,
+								onTrue: Array.empty<DateTime.Utc>
+							})
+						},
+						now,
+						readings
+					})
+				])
+			})
+		})
+	)
+}
+
 // An app's detail pane: history, facts and sites, processes and jobs.
 export function appRows<H, C, S>(
 	host: H,
@@ -233,19 +294,7 @@ export function appRows<H, C, S>(
 				})
 			)
 		]),
-		...sectionRows(
-			host,
-			ui,
-			'processes',
-			'Processes',
-			Array.map(app.processes, process =>
-				ui.row(host, {
-					active: false,
-					item: {id: process.key, line: process.line ?? '', title: process.label, trailing: process.value},
-					trailing: ui.metric(host, {leading: ui.bar(host, process.proportion), value: process.value})
-				})
-			)
-		),
+		...processes(host, ui, screen.now, app),
 		...sectionRows(
 			host,
 			ui,

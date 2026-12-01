@@ -15,7 +15,7 @@ export function axisPosition(at: DateTime.Utc, now: DateTime.Utc) {
 	return (1 - (DateTime.toEpochMillis(now) - DateTime.toEpochMillis(at)) / HOUR_MS) * 100
 }
 
-function restartPositions(restarts: readonly DateTime.Utc[], now: DateTime.Utc) {
+export function restartPositions(restarts: readonly DateTime.Utc[], now: DateTime.Utc) {
 	return pipe(
 		restarts,
 		Array.map(at => axisPosition(at, now)),

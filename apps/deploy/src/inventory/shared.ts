@@ -366,7 +366,7 @@ export function availablePorts(rows: readonly Row[]) {
 	)
 }
 
-// A process with everything below it: `memory` and `cpu` cover the subtree; `cpu` stays unknown while no member reports one.
+// The live tree's figures are per process; the summary's figures include the subtree.
 export type ProcessNode = {
 	children: readonly ProcessNode[]
 	cpu: Option.Option<number>
@@ -427,8 +427,8 @@ function fold(node: ProcessNode): ProcessNode {
 	return {...node, children: absorb(node.label, Array.map(node.children, fold))}
 }
 
-// The app's processes as a tree: a child with its parent's label folds into it, and each process appears once.
-export function processTree(rows: readonly Process[]) {
+// The summary folds a child with its parent's label; the live tree keeps their actual parentage.
+export function processTree(rows: readonly Process[], options?: {readonly live: boolean}) {
 	const pids = MutableHashSet.fromIterable(Array.map(rows, row => row.pid))
 	const children = Array.groupBy(rows, row => String.String(row.parent))
 	const visited = MutableHashSet.empty<ProcessId>()
@@ -448,19 +448,33 @@ export function processTree(rows: readonly Process[]) {
 			pid: row.pid,
 			small: false
 		}
+		if (options?.live === true) return {...self, children: below}
 		return {...self, ...usage([self, ...below]), children: below}
 	}
 	const roots = pipe(
 		Array.filter(rows, row => !MutableHashSet.has(pids, row.parent)),
 		// A malformed source whose parents form a cycle has no root, so its first process starts the tree.
 		Array.match({onEmpty: () => Array.take(rows, 1), onNonEmpty: Function.identity}),
-		Array.map(node => fold(build(node)))
+		Array.map(build)
 	)
-	const appMemory = usage(roots).memory
+	const trees = Boolean.match(options?.live === true, {
+		onFalse: () => Array.map(roots, fold),
+		onTrue: () => [
+			...roots,
+			...Array.flatMap(rows, row => {
+				if (MutableHashSet.has(visited, row.pid)) return []
+				return [build(row)]
+			})
+		]
+	})
+	const appMemory = Boolean.match(options?.live === true, {
+		onFalse: () => usage(trees).memory,
+		onTrue: () => Number.sumAll(Array.map(rows, row => row.memory))
+	})
 	function place(node: ProcessNode): ProcessNode {
 		return {...node, children: settle(Array.map(node.children, place), appMemory)}
 	}
-	return settle(Array.map(roots, place), appMemory)
+	return settle(Array.map(trees, place), appMemory)
 }
 
 // The service or container a process or cgroup belongs to: `service:<scope>:<unit>` or `container:<short id>`. Under a user manager, `app-<name>.slice` holds what `<name>.service` started outside its own cgroup, like T3 Code's agents.
