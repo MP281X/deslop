@@ -42,6 +42,11 @@ export const FileType = Schema.Literals(['application/pdf', 'image/jpeg', 'video
 
 export const PdfBytes = 20_000_000
 
+export const unsupportedUpload = NotesError.make({
+	message: 'Share a PDF, JPEG photo, or MP4 or QuickTime video.',
+	reason: 'Invalid'
+})
+
 type NoteStatus = typeof NoteStatus.Type
 const NoteStatus = Schema.Literals(['organizing', 'ready', 'failed'])
 

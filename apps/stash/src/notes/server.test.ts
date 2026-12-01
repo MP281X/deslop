@@ -196,6 +196,34 @@ it.layer(notesLayer)(test =>
 
 it.layer(notesLayer)(test =>
 	test.effect(
+		'only saves a PDF with the file signature, including across upload chunks',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const user = UserId.make('github:1')
+			const encode = new TextEncoder()
+			const failure = yield* Effect.flip(
+				notes.captureFile(user, {
+					body: Stream.make(encode.encode('Text containing %PDF-1.7')),
+					id: FIRST,
+					type: 'application/pdf'
+				})
+			)
+			assert.strictEqual(failure.reason, 'Invalid')
+			assert.deepStrictEqual(yield* notes.findNote(FIRST), Option.none())
+			assert.strictEqual(
+				yield* notes.captureFile(user, {
+					body: Stream.make(encode.encode('%P'), encode.encode('DF-1.7')),
+					id: FIRST,
+					type: 'application/pdf'
+				}),
+				FIRST
+			)
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
 		'never brings a deleted note back from a resend of its capture',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes

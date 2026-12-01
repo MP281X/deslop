@@ -65,12 +65,7 @@ export function startBooking(paste: BookingDraft, request: BookingCapture) {
 			onNone: () => ImportIntent.cases.Text.make({text: paste.text}),
 			onSome: bookingFile
 		})
-	const draft = {...paste, error: undefined, open: true, state: 'importing' as const}
-	if (request.dropped === true && ImportIntent.isAnyOf(['Text'])(intent)) {
-		draft.selection = undefined
-		draft.text = intent.text
-	}
-	return {draft, intent}
+	return {draft: {...paste, error: undefined, open: true, state: 'importing' as const}, intent}
 }
 
 function changes(count: number, label: string) {
