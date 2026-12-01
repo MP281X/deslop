@@ -1,5 +1,4 @@
 import {Array, Boolean, DateTime, Duration, Function, Number, Option} from 'effect'
-import type {Cause} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -42,8 +41,15 @@ function readNotice(problem: string, retry: boolean) {
 	return {loading: false, problem, retry, rows: undefined}
 }
 
-function hasStaleValue(result: AsyncResult.AsyncResult<unknown, unknown>) {
-	return AsyncResult.isFailure(result) && Option.isNone(blockingFailure(result))
+// Use the shared skeleton only while neither pane can show a row or a notice.
+export function listWaits(first: ReturnType<typeof readGroup>, second: ReturnType<typeof readGroup>) {
+	return (
+		(first.loading || second.loading) &&
+		!Array.some(
+			[first, second],
+			group => group.problem !== undefined || Array.isReadonlyArrayNonEmpty(group.rows ?? [])
+		)
+	)
 }
 
 // A list and the usage drawn beside it: the rows or placeholder, with any failure or stale notice.
@@ -53,15 +59,14 @@ export function readGroup<A, B, Row>(
 	label: string,
 	rows: (items: readonly A[], usage: B) => readonly Row[]
 ) {
+	const failures = Array.getSomes([blockingFailure(source), blockingFailure(usage)])
+	if (Array.some(failures, needsSignInCause)) return readNotice('Signing in…', false)
+	if (Array.some(failures, isDeniedCause)) return readNotice('Access denied', false)
+	if (Array.isArrayNonEmpty(failures)) return readNotice(`Couldn’t load ${label}`, true)
 	const items = Option.getOrUndefined(AsyncResult.value(source))
 	const report = Option.getOrUndefined(AsyncResult.value(usage))
-	function failed(cause: Cause.Cause<unknown>) {
-		if (needsSignInCause(cause)) return readNotice('Signing in…', false)
-		if (isDeniedCause(cause)) return readNotice('Access denied', false)
-		return readNotice(`Couldn’t load ${label}`, true)
-	}
+	const stale = AsyncResult.isFailure(source) || AsyncResult.isFailure(usage)
 	function withStaleNotice(group: {loading?: boolean; rows?: readonly Row[]}) {
-		const stale = hasStaleValue(source) || hasStaleValue(usage)
 		return {
 			loading: group.loading ?? false,
 			problem: Boolean.match(stale, {onFalse: Function.constUndefined, onTrue: () => `Couldn’t refresh ${label}`}),
@@ -69,13 +74,9 @@ export function readGroup<A, B, Row>(
 			rows: group.rows
 		}
 	}
-	const failure = Option.getOrUndefined(blockingFailure(source))
-	if (failure !== undefined) return failed(failure)
 	if (items !== undefined && Array.isReadonlyArrayEmpty(items)) {
 		return withStaleNotice({rows: Array.empty<Row>()})
 	}
-	const usageFailure = Option.getOrUndefined(blockingFailure(usage))
-	if (usageFailure !== undefined) return failed(usageFailure)
 	if (items === undefined || report === undefined) {
 		return withStaleNotice({loading: true})
 	}

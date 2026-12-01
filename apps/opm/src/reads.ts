@@ -4,12 +4,11 @@ import {Context, Effect, HashMap, Layer, Option, Order, Redacted, Schema, Semaph
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
-import {observe} from '@deslop/runtime/client/atom'
 import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {registerPushToken} from '@deslop/runtime/client/push'
-import {Shell, observeRead} from '@deslop/runtime/client/shell'
+import {Shell} from '@deslop/runtime/client/shell'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {listReducer} from '@deslop/runtime/shared/list'
@@ -48,6 +47,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		protocol: shell.protocol
 	}) {}
 
+	// Fold every delta inside the live read, before the atom publishes a catalogue.
 	const chaptersAtom = Client.runtime.atom(get =>
 		keepValueThroughOutages(
 			get,
@@ -123,7 +123,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 	return {account: shell.account, chaptersAtom, registerToken, unsavedAtom, writesAtom}
 }
 
-class OpmReads extends Context.Service<OpmReads, ReturnType<typeof makeReads>>()('@deslop/opm/reads/OpmReads') {
+export class OpmReads extends Context.Service<OpmReads, ReturnType<typeof makeReads>>()('@deslop/opm/reads/OpmReads') {
 	static readonly layer = Layer.effect(this, Effect.map(Shell, makeReads))
 }
 
@@ -145,17 +145,6 @@ export const registerChapters = Stream.unwrap(
 		)
 	})
 )
-
-export function readOpm<A extends AsyncResult.AsyncResult<unknown, unknown>, M>(
-	pick: (reads: ReturnType<typeof makeReads>) => Atom.Atom<A>,
-	read: (value: A) => M
-) {
-	return Stream.unwrap(OpmReads.useSync(reads => observeRead(pick(reads), read)))
-}
-
-export function observeOpm<A, M>(pick: (reads: ReturnType<typeof makeReads>) => Atom.Atom<A>, read: (value: A) => M) {
-	return Stream.unwrap(OpmReads.useSync(reads => observe(pick(reads), read)))
-}
 
 // Saves where a page turn left a reader, in order, and keeps the places a dropped connection could not save.
 export class Save extends Command.Service<Save>()('Opm/Save', {args: {updates: Schema.Array(ReadingPosition.json)}}) {

@@ -1,17 +1,20 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
-import type {Mount} from '@effect/ui'
+import type {Mount, View} from '@effect/ui'
 
 import {Array, Boolean, DateTime, Function, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {ToolbarAction} from '@deslop/components/model'
-import {OpenUrl, shellApp, slide} from '@deslop/runtime/client/shell'
+import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import {isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
+import {OpenUrl, Shell, observeRead, readState, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
+import {AuthError} from '@deslop/runtime/shared/auth'
+import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {ScopeRoute, failureOf, levelOf, rangeOf, readScope, traceMissing} from '#reads'
+import {ScopeReadFailure, ScopeReads, ScopeRoute, levelOf, rangeOf, traceMissing} from '#reads'
 import type {Search} from '#reads'
 
 import {
@@ -28,11 +31,15 @@ import {
 import {AppName, Overview, SpanId, TraceId, TraceTree, rangeStart} from '#telemetry/contract.ts'
 import {detailOf, traceMenu, traceRow} from '#traces/screen.ts'
 
-const OverviewRead = AsyncResult.Schema({error: Schema.Unknown, success: Overview})
-const TraceRead = AsyncResult.Schema({error: Schema.Unknown, success: TraceTree})
+const OVERVIEW_NOTICE = {failed: 'Couldn’t load operations', stale: 'Couldn’t refresh operations'}
+
+const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
+const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: Overview})
+const TraceRead = AsyncResult.Schema({error: ScopeReadFailure, success: TraceTree})
 
 type Model = typeof Model.Type
 const Model = Schema.Struct({
+	account: AccountRead,
 	chartWidth: Schema.Finite,
 	history: Schema.Array(ScopeRoute),
 	historyIndex: Schema.Int,
@@ -46,6 +53,7 @@ const Model = Schema.Struct({
 
 type Message = typeof Message.Type
 const Message = UiSchema.TaggedEnum({
+	Account: {result: AccountRead},
 	Action: {id: Schema.String},
 	Back: {},
 	OpenLink: {url: Schema.String},
@@ -160,10 +168,6 @@ function back($: Step, iphone: boolean, dismissed = false) {
 	return navigate($, parent)
 }
 
-function stale<A>(result: AsyncResult.AsyncResult<A, unknown>) {
-	return AsyncResult.isFailure(result) && Option.isSome(result.previousSuccess)
-}
-
 function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc) {
 	const cutoff = rangeStart(range, now)
 	const current = openedSearch(model)
@@ -190,6 +194,7 @@ function screenFor(iphone: boolean) {
 		props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: ScopeRoute})
 	}).make({
 		init: $ => ({
+			account: AsyncResult.initial(),
 			chartWidth: 0,
 			history: [$.props.route],
 			historyIndex: 0,
@@ -216,7 +221,12 @@ function screenFor(iphone: boolean) {
 				onFalse: Array.empty,
 				onTrue: () => [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarAction]
 			})
-			const failure = failureOf(model.overview)
+			const overviewState = readState([model.overview])
+			const traceState = readState([read])
+			const failure = Option.filter(
+				overviewState,
+				state => state === 'failed' && Option.isNone(AsyncResult.value(read))
+			)
 			const notFound = ScopeRoute.isAnyOf(['NotFound'])(model.route)
 			const placeActionsInDetail = opened && Option.isNone(failure)
 			return {
@@ -227,7 +237,7 @@ function screenFor(iphone: boolean) {
 				detail: detailOf({
 					activeTrace: selected.activeTrace,
 					chartWidth: model.chartWidth,
-					failure: failureOf(read),
+					failed: Option.contains(traceState, 'failed'),
 					loading: AsyncResult.isInitial(model.overview),
 					now: p.props.now,
 					operation: Option.map(selected.activeOperation, found => found.operation.name),
@@ -244,14 +254,18 @@ function screenFor(iphone: boolean) {
 				openLink: p.part((el, event: string, url: string) => el.on(event, Message.OpenLink({url}))),
 				openPicker: p.part((el, event: string, _id: string) => el.on(event, () => Message.Picker({open: true}))),
 				operations,
-				outOfDate: Boolean.match(stale(model.overview), {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant('Couldn’t refresh operations')
-				}),
+				outOfDate: Option.getOrUndefined(Option.map(overviewState, state => OVERVIEW_NOTICE[state])),
 				pickApp: p.part((el, event: string, id: string) => el.on(event, () => Message.Action({id}))),
 				picking: model.picking,
 				range: rangeOf(model.route.search),
-				reads: Boolean.match(notFound, {onFalse: () => [model.overview, read], onTrue: () => []}),
+				reads: Boolean.match(notFound, {
+					onFalse: () => [
+						model.account,
+						model.overview,
+						...Array.filter([read], result => Option.exists(AsyncResult.cause(result), needsSignInCause))
+					],
+					onTrue: () => []
+				}),
 				resize: p.part((el, event: string) =>
 					el.on(event, payload => {
 						if (
@@ -297,13 +311,15 @@ function screenFor(iphone: boolean) {
 						})
 					)
 				},
+				signOutAccount: Option.getOrUndefined(Option.filter(AsyncResult.value(model.account), viewer => viewer.signOut))
+					?.name,
 				source: Option.getOrUndefined(source),
 				toolbar: {
 					actions: Boolean.match(placeActionsInDetail, {onFalse: () => actions, onTrue: Array.empty}),
 					choose: p.part(chooseToolbar<Message>(Message.Action))
 				},
-				// One Retry reads both again, so the trace says it is out of date only while the operations are not.
-				traceOutOfDate: Boolean.match(stale(read) && !stale(model.overview), {
+				// The operations' Retry reaches the trace as well.
+				traceOutOfDate: Boolean.match(Option.isNone(overviewState) && Option.contains(traceState, 'stale'), {
 					onFalse: Function.constUndefined,
 					onTrue: Function.constant('Couldn’t refresh this trace')
 				}),
@@ -314,16 +330,23 @@ function screenFor(iphone: boolean) {
 		subscriptions: $ => {
 			const trace = Option.getOrUndefined(pickedTraceOf($.model))
 			return [
+				Subscription.make(
+					'Scope/Account',
+					observeRead(
+						Shell.useSync(shell => shell.account),
+						result => Message.Account({result})
+					)
+				),
 				Subscription.make('Scope/Overview', rangeOf($.model.route.search), range =>
-					readScope(
-						reads => reads.overview(range),
+					observeRead(
+						ScopeReads.useSync(reads => reads.overview(range)),
 						result => Message.Overview({range, result})
 					)
 				),
 				trace !== undefined &&
 					Subscription.make('Scope/Trace', trace, id =>
-						readScope(
-							reads => reads.trace(id),
+						observeRead(
+							ScopeReads.useSync(reads => reads.trace(id)),
 							result => Message.TraceRead({id, result})
 						)
 					),
@@ -331,6 +354,7 @@ function screenFor(iphone: boolean) {
 			]
 		},
 		update: {
+			Account: ($, message) => $.evolve({account: message.result}),
 			Action: ($, message) => {
 				if (message.id === 'back' || message.id === 'dismissed') return back($, iphone, message.id === 'dismissed')
 				if (String.startsWith('app:')(message.id)) {
@@ -379,6 +403,9 @@ function screenFor(iphone: boolean) {
 			},
 			Overview: ($, message) => {
 				if (message.range !== rangeOf($.model.route.search)) return $.model
+				if (AsyncResult.isFailure(message.result) && isDeniedCause(message.result.cause)) {
+					return $.evolve({knownSources: [], opened: Option.none(), overview: message.result, picking: false})
+				}
 				const selection = selectionFor({...$.model, overview: message.result})
 				return $.evolve({
 					knownSources: Option.match(AsyncResult.value(message.result), {
@@ -431,16 +458,52 @@ function screenFor(iphone: boolean) {
 	})
 }
 
-export type ScopeScreen = AppScreen<Component.Headless.Parts<ReturnType<typeof screenFor>>>
+export type ScopeScreen = Omit<AppScreen<Component.Headless.Parts<ReturnType<typeof screenFor>>>, 'toolbar'> & {
+	readonly toolbar: ToolbarOptions
+}
+
+function toolbarOf(screen: ScopeScreen) {
+	const toolbar = screen.toolbar
+	if (screen.signOutAccount === undefined) return toolbar
+	const signOut = screen.accountSignOut
+	return {
+		actions: [
+			{
+				id: 'options',
+				label: 'Scope controls',
+				menu: [
+					{disabled: true, id: 'account', label: `@${screen.signOutAccount}`},
+					{disabled: signOut.pending, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'}
+				],
+				symbol: 'ellipsis'
+			},
+			...toolbar.actions
+		],
+		choose: (el, event, idOf) =>
+			signOut.press(
+				toolbar.choose(el, event, payload =>
+					Option.getOrUndefined(Option.liftPredicate(idOf(payload), id => id !== 'sign-out'))
+				),
+				event,
+				payload => idOf(payload) === 'sign-out'
+			)
+	} satisfies ToolbarOptions
+}
 
 export function scopeApp(iphone: boolean) {
-	return shellApp({
+	const app = shellApp({
 		every: '30 seconds',
 		missing: 'Page not found',
 		name: 'Scope',
 		props: Schema.Struct({route: ScopeRoute}),
 		screen: screenFor(iphone)
 	})
+	return function App<V extends View.Elements, R>(
+		elements: View.Vocabulary<V>,
+		view: (h: View.WithTags<never, unknown, V>, screen: ScopeScreen) => View.Content<never, R>
+	) {
+		return app(elements, (h, screen) => view(h, {...screen, toolbar: toolbarOf(screen)}))
+	}
 }
 
 // The page measures the waterfall's width, which sizes its bars.

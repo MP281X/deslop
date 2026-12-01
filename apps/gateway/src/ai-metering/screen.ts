@@ -1,9 +1,11 @@
-import {Array, Boolean, Function, HashMap, Option, Schema, pipe} from 'effect'
+import {Array, Boolean, Function, HashMap, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {usdOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
+
+import {GatewayReadFailure} from '#reads'
 
 import {AiUsageWindow} from './contract.ts'
 import type {AiUsageBreakdown, SpendSource} from './contract.ts'
@@ -11,7 +13,7 @@ import type {AiUsageBreakdown, SpendSource} from './contract.ts'
 import type {UsageRange} from '#usage/contract.ts'
 import {seriesOf} from '#usage/screen.ts'
 
-const AiUsageRead = AsyncResult.Schema({error: Schema.Unknown, success: AiUsageWindow})
+const AiUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUsageWindow})
 
 export const aiMeteringFields = {aiUsage: AiUsageRead}
 export const aiMeteringMessages = {AiUsage: {period: TimeFrame, result: AiUsageRead}}

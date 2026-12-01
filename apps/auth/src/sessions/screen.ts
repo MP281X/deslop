@@ -6,7 +6,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {ageOf} from '@deslop/runtime/shared/format'
 
-import {readValue} from '#reads'
+import {AuthReadFailure, readValue} from '#reads'
 
 import {ListedSession} from './contract.ts'
 import {browserOf, deviceOf} from './shared.ts'
@@ -14,7 +14,7 @@ import {browserOf, deviceOf} from './shared.ts'
 import {Mark, lineOf, loading, notice, problem, row} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
 
-const SessionsRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Array(ListedSession)})
+const SessionsRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(ListedSession)})
 export type SessionsRead = typeof SessionsRead.Type
 
 // The browser sessions of whoever is signed in, with the message that fills them.

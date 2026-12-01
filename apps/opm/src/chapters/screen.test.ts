@@ -1,14 +1,16 @@
 import {assert, it} from '@effect/vitest'
 
-import {HashMap, HashSet, Option} from 'effect'
+import {Cause, HashMap, HashSet, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {AuthError} from '@deslop/runtime/shared/auth'
+
 import {OpmRoute} from '#reads'
 
-import {ChapterNumber} from './contract.ts'
+import {ChapterNumber, ChaptersError} from './contract.ts'
 import type {ChapterList, ReadingChapter} from './contract.ts'
-import {chapterView, opened, openedReader} from './screen.ts'
+import {catalogued, chapterView, initialReader, opened} from './screen.ts'
 import type {ChaptersModel} from './screen.ts'
 
 function chapter(number: number, pages: readonly string[]) {
@@ -31,7 +33,7 @@ function open(catalogue: ChapterList) {
 		failed: HashSet.empty(),
 		height: 951,
 		listHidden: false,
-		reader: openedReader(),
+		reader: initialReader,
 		route: OpmRoute.Library({params: {}, search: {chapter: TARGET.number}}),
 		shapes: HashMap.empty(),
 		unsaved: HashMap.empty(),
@@ -66,4 +68,23 @@ it('extends a one-chapter strip opened at its saved page before any turn', () =>
 	const extended = opened({...open([first]), catalogue: AsyncResult.success([next, first])})
 	assert.strictEqual(extended.reader?.page, 1)
 	assert.deepStrictEqual(extended.reader?.strip, [first, next])
+})
+
+it('keeps an open page through a catalogue outage but forgets it on refusal', () => {
+	const model = open([{...chapter(240, ['240/1', '240/2']), reading: Option.some({done: false, page: 1})}])
+	const outage = catalogued(
+		model,
+		AsyncResult.failureWithPrevious(Cause.fail(ChaptersError.make({message: 'Catalogue unavailable'})), {
+			previous: Option.some(model.catalogue)
+		})
+	)
+	assert.strictEqual(outage.reader, model.reader)
+	assert.strictEqual(chapterView(outage, TARGET)?.turn, 1)
+
+	const refused = catalogued(
+		outage,
+		AsyncResult.failure(Cause.fail(AuthError.make({error: 'access_denied', message: 'Refused'})))
+	)
+	assert.strictEqual(refused.reader, initialReader)
+	assert.isUndefined(chapterView(refused, TARGET))
 })

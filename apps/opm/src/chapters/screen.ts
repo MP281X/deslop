@@ -1,9 +1,12 @@
 import type {DateTime} from 'effect'
-import {Array, Function, HashMap, HashSet, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, Cause, Function, HashMap, HashSet, Number, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 
 import {isWide} from '@deslop/components/model'
+import {isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import {dayOf, isSameDay} from '@deslop/runtime/shared/format'
 
 import {OpmRoute, libraryOf, targetOf} from '#reads'
@@ -12,6 +15,7 @@ import {
 	ChapterIdentity,
 	ChapterKey,
 	ChapterNumber,
+	ChaptersError,
 	Position,
 	ReadingChapter,
 	SERIES_NAMES,
@@ -21,7 +25,15 @@ import {
 } from './contract.ts'
 import {extendStrip, progressOf, savedPage, stripOf, turnsOf, withUnsaved} from './shared.ts'
 
-const CatalogueRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Array(ReadingChapter)})
+const CatalogueRead = AsyncResult.Schema({
+	error: Schema.Union([
+		AuthError,
+		ChaptersError,
+		RpcClientError.RpcClientError,
+		Schema.declare(Cause.isNoSuchElementError)
+	]),
+	success: Schema.Array(ReadingChapter)
+})
 const Press = {pointerId: Schema.Int, x: Schema.Finite, y: Schema.Finite}
 
 export type Direction = typeof Direction.Type
@@ -113,17 +125,15 @@ export function chapterView(model: ChaptersModel, target: ChapterIdentity) {
 	return {following, pages, turn, turns}
 }
 
-export function openedReader() {
-	return {
-		bars: false,
-		expired: false,
-		finished: HashSet.empty<ChapterNumber>(),
-		inView: Option.none<ChapterNumber>(),
-		page: undefined,
-		press: undefined,
-		strip: []
-	}
-}
+export const initialReader = ReadingState.make({
+	bars: false,
+	expired: false,
+	finished: HashSet.empty(),
+	inView: Option.none(),
+	page: undefined,
+	press: undefined,
+	strip: []
+})
 
 // Freeze the exact page when the reader opens. Catalogue refreshes can add chapters only after the stable strip.
 export function opened<Model extends ChaptersModel>(model: Model) {
@@ -142,6 +152,19 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 	if (following[0]?.number !== target.number) return model
 	const strip = stripOf(model.reader, following)
 	return {...model, reader: {...model.reader, page: savedPage(strip[0]), strip}}
+}
+
+// A refusal also forgets the pages the reader froze independently of the live catalogue.
+export function catalogued<Model extends ChaptersModel>(model: Model, catalogue: ChaptersModel['catalogue']): Model {
+	if (!AsyncResult.isFailure(catalogue) || !isDeniedCause(catalogue.cause)) return opened({...model, catalogue})
+	return {
+		...model,
+		catalogue,
+		covers: HashSet.empty(),
+		failed: HashSet.empty(),
+		reader: Option.getOrUndefined(Option.as(Option.fromUndefinedOr(model.reader), initialReader)),
+		shapes: HashMap.empty()
+	}
 }
 
 function dateOf(postedAt: ReadingChapter['postedAt'], now: DateTime.Utc) {

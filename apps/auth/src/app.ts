@@ -2,32 +2,19 @@ import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 
 import type {DateTime} from 'effect'
-import {Array, Boolean, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
-import {needsSignInCause, blockingFailure} from '@deslop/runtime/client/live-stream'
-import {goBack, listBehind, openItem, selection, shellApp, slide} from '@deslop/runtime/client/shell'
+import {observe} from '@deslop/runtime/client/atom'
+import {goBack, listBehind, observeRead, openItem, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {
-	Admit,
-	AuthRoute,
-	Reader,
-	Refresh,
-	ReturnTo,
-	StartSignIn,
-	isDetail,
-	isHome,
-	readAuth,
-	readOwnAccount,
-	readValue,
-	selectedOf
-} from './reads.ts'
+import {Admit, AuthReads, AuthRoute, ReturnTo, StartSignIn, isDetail, isHome, readValue, selectedOf} from './reads.ts'
 
 import type {SignedAccount} from '#identity/contract.ts'
 import {identityFields, identityMessages, accessState, showSignOut, signOutAction, signed} from '#identity/screen.ts'
@@ -63,16 +50,8 @@ const Message = UiSchema.TaggedEnum({
 	...peopleMessages,
 	...sessionsMessages,
 	Back: {},
-	Retry: {reader: Reader},
 	Route: {route: AuthRoute}
 })
-
-function recoverRead(result: AsyncResult.AsyncResult<unknown, unknown>) {
-	if (Option.exists(blockingFailure(result), needsSignInCause)) {
-		return [Command.asNoop(Refresh.make({reader: 'account'}))]
-	}
-	return []
-}
 
 // An account that signed in with somewhere to go goes there.
 function returnAfter(route: AuthRoute, account?: SignedAccount) {
@@ -144,10 +123,6 @@ const Screen = Component.define({
 			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmDeny())),
 			prompt: denialOf(model.people, model.denying)
 		}
-		const reload = p.part((el, event: string, target: RetryTarget) => {
-			if (target === 'sign-out') return el
-			return el.on(event, Message.Retry({reader: target}))
-		})
 		// Auth draws its own refusals and its own missing page, so the shell has none to put in their place.
 		const answered = {reads: [], routeMissing: false} as const
 		if (!isHome(model.route)) return {...answered, back: open.back, kind: 'not-found'} as const
@@ -163,21 +138,23 @@ const Screen = Component.define({
 				id: undefined,
 				kind: 'directory',
 				loading: true,
-				reload,
 				selection: open,
 				toolbar: {actions: [], choose}
 			} as const
 		}
 		if (viewer === undefined || viewer.role === 'Waiting') {
+			const state = accessState(model.account, viewer)
 			return {
 				...answered,
-				entries: problem(model.account, 'account'),
+				entries: Boolean.match(state === 'sign-in', {
+					onFalse: () => problem(model.account, 'account'),
+					onTrue: () => []
+				}),
 				error: model.signInError ?? model.route.search.error,
 				kind: 'access',
-				reload,
 				signIn: p.part((el, event: string) => el.on(event, Message.SignIn())),
 				startingSignIn: p.isRunning(StartSignIn),
-				state: accessState(model.account, viewer),
+				state,
 				toolbar: {actions: showSignOut(viewer), choose}
 			} as const
 		}
@@ -187,7 +164,6 @@ const Screen = Component.define({
 				...answered,
 				detail: selectedPerson.detail,
 				kind: 'sessions',
-				reload,
 				selection: {...open, id: undefined},
 				toolbar: {actions: selectedPerson.actions, choose}
 			} as const
@@ -206,7 +182,6 @@ const Screen = Component.define({
 			id: viewer.id,
 			kind: 'directory',
 			loading: AsyncResult.isInitial(model.people),
-			reload,
 			selection: open,
 			toolbar: {actions: [filterAction(model.waitingOnly)], choose}
 		} as const
@@ -219,13 +194,29 @@ const Screen = Component.define({
 			home &&
 				Subscription.make(
 					'account',
-					readOwnAccount(result => Message.Account({result}))
+					observeRead(
+						AuthReads.useSync(reads => reads.account),
+						result => Message.Account({result: AsyncResult.map(result, Option.some)})
+					)
+				),
+			home &&
+				Subscription.make(
+					'sealed-sign-out',
+					Stream.unwrap(
+						AuthReads.useSync(reads =>
+							pipe(
+								observe(reads.signedOut, Function.identity),
+								Stream.filter(Function.identity),
+								Stream.map(() => Message.Account({result: AsyncResult.success(Option.none())}))
+							)
+						)
+					)
 				),
 			home &&
 				viewer?.role === 'Admin' &&
 				Subscription.make('people', viewer.id, id =>
-					readAuth(
-						reads => reads.peopleAtoms(id),
+					observeRead(
+						AuthReads.useSync(reads => reads.people(id)),
 						result => Message.People({result, viewer: id})
 					)
 				),
@@ -233,8 +224,8 @@ const Screen = Component.define({
 				viewer !== undefined &&
 				viewer.role !== 'Waiting' &&
 				Subscription.make('sessions', viewer.id, id =>
-					readAuth(
-						reads => reads.sessionAtoms(id),
+					observeRead(
+						AuthReads.useSync(reads => reads.sessions(id)),
 						result => Message.Sessions({result, viewer: id})
 					)
 				)
@@ -311,12 +302,10 @@ const Screen = Component.define({
 			const account = signed($.model.account)
 			if (account?.id !== message.viewer || account.role !== 'Admin') return $.model
 			if (denialOf(message.result, $.model.denying) === undefined) {
-				return $.evolve({denying: undefined, people: message.result}).run(...recoverRead(message.result))
+				return $.evolve({denying: undefined, people: message.result})
 			}
-			return $.evolve({people: message.result}).run(...recoverRead(message.result))
+			return $.evolve({people: message.result})
 		},
-		Retry: ($, message) =>
-			$.run(Command.asNoop(Refresh.make({reader: message.reader, viewer: signed($.model.account)?.id}))),
 		Route: ($, message) => {
 			const next = $.evolve({route: message.route})
 			if (isDetail($.model.route) !== isDetail(message.route)) {
@@ -334,7 +323,7 @@ const Screen = Component.define({
 		Sessions: ($, message) => {
 			const account = signed($.model.account)
 			if (account?.id !== message.viewer || account.role === 'Waiting') return $.model
-			return $.evolve({sessions: message.result}).run(...recoverRead(message.result))
+			return $.evolve({sessions: message.result})
 		},
 		SignIn: $ => {
 			if (!isHome($.model.route)) return $.model
@@ -367,7 +356,6 @@ function withSignOut(screen: ShellScreen, retryUnconfirmedSignOut: boolean) {
 	if (screen.kind === 'not-found') return screen
 	const signOut = screen.accountSignOut
 	const baseToolbar = screen.toolbar
-	const baseReload = screen.reload
 	function actions(items: readonly ToolbarAction[]) {
 		return Array.map(items, item => {
 			if (item.id === 'sign-out') return {...item, disabled: signOut.pending}
@@ -387,9 +375,9 @@ function withSignOut(screen: ShellScreen, retryUnconfirmedSignOut: boolean) {
 			),
 		reload: (el, event, target) => {
 			if (target === 'sign-out') return signOut.press(el, event)
-			return baseReload(el, event, target)
+			return screen.retry(el, event)
 		}
-	} satisfies {choose: ToolbarOptions['choose']; reload: typeof baseReload}
+	} satisfies {choose: ToolbarOptions['choose']; reload: View.Part<string, [event: string, target: RetryTarget]>}
 	const toolbar = {actions: actions(baseToolbar.actions), choose: runs.choose}
 	const notices = Option.toArray(
 		// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice.

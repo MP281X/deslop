@@ -7,23 +7,25 @@ import {Boolean, Effect, Function, HashMap, HashSet, Option, Schema, Stream, pip
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar, isWide} from '@deslop/components/model'
-import {blockingFailure} from '@deslop/runtime/client/live-stream'
-import {goBack, openItem, selection, shellApp, slide} from '@deslop/runtime/client/shell'
+import {observe} from '@deslop/runtime/client/atom'
+import {goBack, observeRead, openItem, readState, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {OpmRoute, Save, libraryOf, observeOpm, readOpm, registerChapters, targetOf} from './reads.ts'
+import {OpmReads, OpmRoute, Save, libraryOf, registerChapters, targetOf} from './reads.ts'
 
 import {Series, keyOf} from '#chapters/contract.ts'
 import {
 	bookOf,
+	catalogued,
 	chapterOf,
 	chapterView,
 	chaptersFields,
 	chaptersMessages,
 	chaptersScreen,
-	openedReader,
+	initialReader,
 	opened
 } from '#chapters/screen.ts'
 import type {Direction} from '#chapters/screen.ts'
@@ -33,7 +35,7 @@ const SCROLL = {scroll: false} as const
 // A press keeps its pointer, so the swipe ends on the reader wherever it goes.
 const CAPTURE: Html.PointerDownOptions = {capturePointer: true}
 
-const AccountRead = AsyncResult.Schema({error: Schema.Unknown, success: Account})
+const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
 // The screen's model and messages: the chapters' part, and the page's own. The shell owns the clock and the sign-in.
 type Model = typeof Model.Type
@@ -149,7 +151,7 @@ const Screen = Component.define({
 		height: 0,
 		listHidden: false,
 		reader: Boolean.match(targetOf($.props.route) === undefined, {
-			onFalse: openedReader,
+			onFalse: Function.constant(initialReader),
 			onTrue: Function.constUndefined
 		}),
 		route: $.props.route,
@@ -160,7 +162,8 @@ const Screen = Component.define({
 	parts: (p, model) => {
 		const viewer = AsyncResult.value(model.account)
 		const target = targetOf(model.route)
-		const failed = Option.isSome(blockingFailure(model.account)) || Option.isSome(blockingFailure(model.catalogue))
+		const reads = [model.account, model.catalogue]
+		const failed = Option.contains(readState(reads), 'failed')
 		return {
 			...chaptersScreen(model, p.props.now, Option.isSome(viewer)),
 			choose: p.part(chooseToolbar<Message>(Message.Chosen)),
@@ -187,7 +190,7 @@ const Screen = Component.define({
 					Boolean.match(event === 'pointerdown', {onFalse: Function.constUndefined, onTrue: Function.constant(CAPTURE)})
 				)
 			),
-			reads: [model.account, model.catalogue],
+			reads,
 			resize: p.part((el, event: string) =>
 				el.on(event, payload =>
 					pipe(
@@ -228,24 +231,21 @@ const Screen = Component.define({
 			Router.subscription(OpmRoute, state.model.route, route => Message.Route({route})),
 			Subscription.make(
 				'account',
-				readOpm(
-					reads => reads.account,
+				observeRead(
+					OpmReads.useSync(reads => reads.account),
 					result => Message.Account({result})
 				)
 			),
 			Subscription.make(
 				'catalogue',
-				readOpm(
-					reads => reads.chaptersAtom,
+				observeRead(
+					OpmReads.useSync(reads => reads.chaptersAtom),
 					catalogue => Message.Catalogue({catalogue})
 				)
 			),
 			Subscription.make(
 				'unsaved',
-				observeOpm(
-					reads => reads.unsavedAtom,
-					unsaved => Message.Unsaved({unsaved})
-				)
+				Stream.unwrap(OpmReads.useSync(reads => observe(reads.unsavedAtom, unsaved => Message.Unsaved({unsaved}))))
 			),
 			signedIn !== undefined && Subscription.make('push-registration', signedIn.id, () => registerChapters),
 			target !== undefined &&
@@ -260,7 +260,7 @@ const Screen = Component.define({
 	update: {
 		Account: ($, next) => $.evolve({account: next.result}),
 		Back: $ => $.run(goBack($.model, HOME, {chapter: undefined})),
-		Catalogue: ($, next) => $.set(opened({...$.model, catalogue: next.catalogue})),
+		Catalogue: ($, next) => $.set(catalogued($.model, next.catalogue)),
 		Chosen: ($, next) => choose($, next.id),
 		CoverSettled: ($, next) => $.evolve({covers: HashSet.add($.model.covers, next.src)}),
 		Expired: ($, next) => {
@@ -312,7 +312,10 @@ const Screen = Component.define({
 					...$.model,
 					hasListBehind: target !== undefined && (previous === undefined || $.model.hasListBehind),
 					listHidden: target !== undefined && $.model.listHidden,
-					reader: Boolean.match(target === undefined, {onFalse: openedReader, onTrue: Function.constUndefined}),
+					reader: Boolean.match(target === undefined, {
+						onFalse: Function.constant(initialReader),
+						onTrue: Function.constUndefined
+					}),
 					route: next.route
 				})
 			)

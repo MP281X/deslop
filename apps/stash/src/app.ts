@@ -8,7 +8,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {selection, shellApp, slide} from '@deslop/runtime/client/shell'
+import {observeRead, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -17,23 +17,23 @@ import {
 	BackToQueue,
 	ReadDraft,
 	Run,
+	StashReads,
 	StashRoute,
 	StoreDraft,
 	Wake,
 	activated,
 	noteOf,
-	readStash,
 	showsDetail
 } from './reads.ts'
 
 import {Kind, NoteId, TagName} from '#notes/contract.ts'
 import type {NoteItem} from '#notes/contract.ts'
-import {NotesModel, allNotes, gatedReads, notesFields, notesScreen, select} from '#notes/screen.ts'
+import {NotesModel, allNotes, detailRead, gatedReads, notesFields, notesScreen, select} from '#notes/screen.ts'
 
 const Message = UiSchema.TaggedEnum({
 	Account: {result: notesFields.account},
 	Back: {},
-	Body: {id: NoteId, result: notesFields.body},
+	Body: {result: notesFields.body, revision: Schema.Int},
 	Choose: {id: Schema.String},
 	ClearFilters: {},
 	Compose: {open: Schema.Boolean},
@@ -41,7 +41,7 @@ const Message = UiSchema.TaggedEnum({
 	DismissSaveProblem: {},
 	Draft: {text: Schema.String},
 	FilterTag: {tag: Schema.UndefinedOr(TagName)},
-	Media: {id: NoteId, result: notesFields.media},
+	Media: {result: notesFields.media, revision: Schema.Int},
 	Notes: {result: notesFields.notes},
 	Open: {id: Schema.String},
 	Problem: {text: Schema.UndefinedOr(Schema.String)},
@@ -226,8 +226,8 @@ const Screen = Component.define({
 			Router.subscription(StashRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
 				'account',
-				readStash(
-					reads => reads.account,
+				observeRead(
+					StashReads.useSync(reads => reads.account),
 					result => Message.Account({result})
 				)
 			),
@@ -238,23 +238,23 @@ const Screen = Component.define({
 			admitted &&
 				Subscription.make(
 					'notes',
-					readStash(
-						reads => reads.notesAtom,
+					observeRead(
+						StashReads.useSync(reads => reads.notesAtom),
 						result => Message.Notes({result})
 					)
 				),
 			item !== undefined &&
-				Subscription.make('body', [item.id, $.model.revision], () =>
-					readStash(
-						reads => reads.bodyAtoms(item),
-						result => Message.Body({id: item.id, result})
+				Subscription.make('body', $.model.revision, revision =>
+					observeRead(
+						StashReads.useSync(reads => reads.bodyAtoms(item)),
+						result => Message.Body({result, revision})
 					)
 				),
 			item !== undefined &&
-				Subscription.make('media', [item.id, $.model.revision], () =>
-					readStash(
-						reads => reads.mediaAtoms(item),
-						result => Message.Media({id: item.id, result})
+				Subscription.make('media', $.model.revision, revision =>
+					observeRead(
+						StashReads.useSync(reads => reads.mediaAtoms(item)),
+						result => Message.Media({result, revision})
 					)
 				)
 		]
@@ -274,18 +274,8 @@ const Screen = Component.define({
 		},
 		Back: $ => $.run(Command.asNoop(BackToQueue.make({narrowOnly: false}))),
 		Body: ($, input) => {
-			if (
-				$.model.selected?.id !== input.id ||
-				(AsyncResult.isInitial(input.result) && !AsyncResult.isInitial($.model.body))
-			) {
-				return $.model
-			}
-			if (AsyncResult.isFailure(input.result) && !isDeniedCause(input.result.cause)) {
-				return $.evolve({
-					body: AsyncResult.failureWithPrevious(input.result.cause, {previous: Option.some($.model.body)})
-				})
-			}
-			return $.evolve({body: input.result})
+			if ($.model.selected === undefined || $.model.revision !== input.revision) return $.model
+			return $.evolve({body: detailRead($.model.body, input.result)})
 		},
 		Choose: ($, input) => chosen($, input.id),
 		ClearFilters: $ => $.set(select({...$.model, kind: undefined, tag: undefined})),
@@ -299,8 +289,8 @@ const Screen = Component.define({
 			return next
 		},
 		Media: ($, input) => {
-			if ($.model.selected?.id !== input.id) return $.model
-			return $.evolve({media: input.result})
+			if ($.model.selected === undefined || $.model.revision !== input.revision) return $.model
+			return $.evolve({media: detailRead($.model.media, input.result)})
 		},
 		Notes: ($, input) => $.set(select({...$.model, notes: input.result})),
 		Open: ($, input) => {

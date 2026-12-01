@@ -10,6 +10,7 @@ import {
 	OpenUrl,
 	goBack,
 	listBehind,
+	observeRead,
 	openItem,
 	readState,
 	selection,
@@ -19,7 +20,7 @@ import {
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {DeployRoute, Execute, Operation, appOf, isDetail, readDeploy} from './reads.ts'
+import {DeployReads, DeployRoute, Execute, Operation, appOf, isDetail} from './reads.ts'
 
 import {ExposeInput} from '#exposures/contract.ts'
 import {exposeSheet, exposureInput, exposuresDialogs, exposuresMessages, reachAction} from '#exposures/screen.ts'
@@ -62,14 +63,15 @@ const Model = Schema.Struct({
 	dialog: Schema.Option(Dialog),
 	executing: Schema.Boolean,
 	hasListBehind: Schema.Boolean,
-	route: DeployRoute
+	route: DeployRoute,
+	signOutAccount: Schema.UndefinedOr(Schema.String)
 })
 
 const Message = UiSchema.TaggedEnum({
 	...exposuresMessages,
 	...inventoryMessages,
 	...metricsMessages,
-	Account: {admin: Schema.Boolean},
+	Account: {admin: Schema.Boolean, signOutAccount: Schema.UndefinedOr(Schema.String)},
 	Back: {},
 	ClosedDialog: {},
 	Operation: {operation: Operation},
@@ -258,7 +260,8 @@ const Screen = Component.define({
 		hasListBehind: false,
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
-		route: $.props.route
+		route: $.props.route,
+		signOutAccount: undefined
 	}),
 	parts: (p, model) => {
 		const screen = screenOf(model, p.props.now)
@@ -284,6 +287,7 @@ const Screen = Component.define({
 				open: isDetail(model.route),
 				select: id => Message.Select({id: ItemId.make(id)})
 			}),
+			signOutAccount: model.signOutAccount,
 			submit: p.part((el, event: string) =>
 				el.on(
 					event,
@@ -301,32 +305,38 @@ const Screen = Component.define({
 		DeployRoute.isAnyOf(['Home'])($.model.route) &&
 			Subscription.make(
 				'inventory',
-				readDeploy(
-					reads => reads.inventory,
+				observeRead(
+					DeployReads.useSync(reads => reads.inventory),
 					result => Message.Inventory({result})
 				)
 			),
 		DeployRoute.isAnyOf(['Home'])($.model.route) &&
 			Subscription.make(
 				'metrics',
-				readDeploy(
-					reads => reads.metrics,
+				observeRead(
+					DeployReads.useSync(reads => reads.metrics),
 					result => Message.Metrics({result})
 				)
 			),
 		DeployRoute.isAnyOf(['Home'])($.model.route) &&
 			Subscription.make(
 				'account',
-				readDeploy(
-					reads => reads.account,
-					result => Message.Account({admin: Option.exists(AsyncResult.value(result), account => account.admin)})
+				observeRead(
+					DeployReads.useSync(reads => reads.account),
+					result => {
+						const account = AsyncResult.value(result)
+						return Message.Account({
+							admin: Option.exists(account, viewer => viewer.admin),
+							signOutAccount: Option.getOrUndefined(Option.filter(account, viewer => viewer.signOut))?.name
+						})
+					}
 				)
 			),
 		Option.getOrUndefined(
 			Option.map($.model.effectiveApp, id =>
 				Subscription.make('app', id, app =>
-					readDeploy(
-						reads => reads.app(app),
+					observeRead(
+						DeployReads.useSync(reads => reads.app(app)),
 						result => Message.AppHistory({id: app, result})
 					)
 				)
@@ -334,7 +344,7 @@ const Screen = Component.define({
 		)
 	],
 	update: {
-		Account: ($, message) => $.evolve({admin: message.admin}),
+		Account: ($, message) => $.evolve({admin: message.admin, signOutAccount: message.signOutAccount}),
 		AppHistory: ($, message) => {
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
 			return $.evolve({appHistory: message.result})

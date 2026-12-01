@@ -1,12 +1,10 @@
-import {Stream, pipe} from 'effect'
+import {Stream} from 'effect'
 
-import {AsyncResult, AtomRegistry} from 'effect/reactivity'
-import type {Atom} from 'effect/reactivity'
+import {AsyncResult, Atom} from 'effect/reactivity'
+import type {AtomRegistry} from 'effect/reactivity'
 
 export function observe<A, M>(atom: Atom.Atom<A>, read: (value: A) => M) {
-	return Stream.unwrap(
-		AtomRegistry.AtomRegistry.useSync(registry => pipe(registry, AtomRegistry.toStream(atom), Stream.map(read)))
-	)
+	return Stream.map(Atom.toStream(atom), read)
 }
 
 export function refreshFailed<A, E>(
