@@ -1,13 +1,14 @@
 # Pull requests
 
 - **Unlink** PRs the host reports merged or closed before ending a turn.
-- **Stacks** exist to ease review: split only where a reviewer would otherwise lose the thread; a layer need not merge on its own. Any PR not based on the default branch is a layer made with the commands below, never `gh pr create --base <branch>` or a changed base. Corrections fold into their own layer before restacking onto the latest default branch.
+- **Stacks** exist to ease review: split only where a reviewer would otherwise lose the thread; a layer need not merge on its own. Any PR not based on the default branch is a layer made with the commands below, never `gh pr create --base <branch>` or a changed base. A fix amends the layer it belongs to, then restacks onto the latest default branch, never a new top layer.
 
 GitHub stacks act on the checked-out branch's stack and rebase the next layer when the one below merges:
 
 ```bash
 gh stack init <bottom> [<next> …]    # start, or adopt existing branches bottom first
 gh stack add <branch>                # a new layer on top, checked out before its first commit
+gh stack down [n]                    # check out a lower layer to amend it
 gh stack rebase [--upstack]          # before a push, or above an amended layer
 gh stack submit --auto               # first push: each PR a draft on its parent
 gh stack push                        # later rounds

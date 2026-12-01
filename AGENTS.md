@@ -24,3 +24,5 @@ Personal apps with one user, who also develops them.
 ## Agent instructions
 
 Write only what an agent would otherwise get wrong. Give agents the fewest steps and moving parts that do the job: each extra one can fail or break what he relies on, as a worktree per delegate kept a PR's changes out of his file tree. Replay a prompt or skill change on a real past message before merging.
+
+- **Repeated corrections.** A correction the user makes twice becomes, in the same PR, first a lint whose error names the fix, else a shared component, else an AGENTS.md rule, each proven to fail on the real past mistake.
