@@ -135,6 +135,15 @@ function offerAirport(model: Model, now: DateTime.Utc) {
 function saveTravel(row: TravelTime) {
 	return Command.map(Run.make({action: Action.cases.TripTime.make({row})}), Message.Reported)
 }
+function shownBoard(model: Model) {
+	const accountFailure = blockingFailure(model.account)
+	const problem = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
+	const live = Option.getOrUndefined(AsyncResult.value(model.board))
+	if (live === undefined && model.copy !== undefined && !isDeniedCause(problem ?? Cause.empty)) {
+		return {accountFailure, local: true, problem: undefined, signOut: model.copy.signOut, snapshot: model.copy.board}
+	}
+	return {accountFailure, local: false, problem, signOut: false, snapshot: live}
+}
 const Screen = Component.define({
 	message: Message,
 	model: Model,
@@ -169,14 +178,9 @@ const Screen = Component.define({
 	parts: (p, model) => {
 		const pending = Boolean.some([p.isRunning(Run), p.isRunning(ImportBooking)])
 		const now = DateTime.max(p.props.now, model.woke ?? p.props.now)
-		const accountFailure = blockingFailure(model.account)
-		const failureCause = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
-		const live = Option.getOrUndefined(AsyncResult.value(model.board))
-		const local = live === undefined && model.copy !== undefined && !isDeniedCause(failureCause ?? Cause.empty)
-		const problem = Boolean.match(local, {onFalse: () => failureCause, onTrue: Function.constUndefined})
-		const snapshot = live ?? Option.getOrUndefined(Option.liftPredicate(model.copy?.board, () => local))
-		const flights = snapshot?.flights
-		const travel = snapshot?.travel ?? []
+		const read = shownBoard(model)
+		const flights = read.snapshot?.flights
+		const travel = read.snapshot?.travel ?? []
 		const next = Option.getOrUndefined(Option.flatMap(Option.fromUndefinedOr(flights), rows => boardOf(rows, now)))
 		const target = targetOf(model.route)
 		function resolvedId() {
@@ -192,8 +196,7 @@ const Screen = Component.define({
 		const flight = findFlight()
 		const missing = target !== undefined && flights !== undefined && flight === undefined
 		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
-		const loaded = problem === undefined && flights !== undefined && !notFound
-		const stale = loaded && AsyncResult.isFailure(model.board)
+		const loaded = read.problem === undefined && flights !== undefined && !notFound
 		function selectedId() {
 			if (notFound) return id
 			if (model.route.search.pane === 'list') return undefined
@@ -207,31 +210,32 @@ const Screen = Component.define({
 					{disabled: pending, id: 'paste', label: 'Paste booking', symbol: 'document.on.clipboard'},
 					Message.PasteVisibility({open: true})
 				),
-				() => loaded && !local
+				() => loaded && !read.local
 			)
 		])
 		function readPass() {
 			if (!loaded || flight === undefined) return undefined
-			return boardingPass(flight, flights, now, travel, !local)
+			return boardingPass(flight, flights, now, travel, !read.local)
 		}
 		const board = readPass()
 
 		const travelOptions = Option.toArray(
-			Option.filter(Option.fromUndefinedOr(flight), () => !local && board?.toAirport === true)
+			Option.filter(Option.fromUndefinedOr(flight), () => !read.local && board?.toAirport === true)
 		)
 		const detailToolbar = [
 			...Array.flatMap(travelOptions, found => airportAction<Message>(found, travel, pending, travelPress)),
-			...Array.map(Array.getSomes([Option.filter(Option.fromUndefinedOr(flight), () => loaded && !local)]), found =>
-				deleteAction(found, pending, (flightId, name) => Message.OpenedDelete({id: flightId, name}))
+			...Array.map(
+				Array.getSomes([Option.filter(Option.fromUndefinedOr(flight), () => loaded && !read.local)]),
+				found => deleteAction(found, pending, (flightId, name) => Message.OpenedDelete({id: flightId, name}))
 			)
 		]
 		// What the page says when the flights did not load for a reason the shell does not answer.
 		function failure() {
-			if (problem === undefined || isDeniedCause(problem)) return undefined
-			if (model.copyReady && Option.exists(Cause.findErrorOption(problem), isDropped)) {
+			if (read.problem === undefined || isDeniedCause(read.problem)) return undefined
+			if (model.copyReady && Option.exists(Cause.findErrorOption(read.problem), isDropped)) {
 				return 'No saved board on this device'
 			}
-			if (Option.isSome(accountFailure)) return 'Couldn’t load Trips'
+			if (Option.isSome(read.accountFailure)) return 'Couldn’t load Trips'
 			return 'Couldn’t load flights'
 		}
 		function readHalfStep() {
@@ -251,9 +255,7 @@ const Screen = Component.define({
 
 		return {
 			board,
-			canSignOut:
-				loaded &&
-				(Option.exists(AsyncResult.value(model.account), user => user.signOut) || (local && model.copy.signOut)),
+			canSignOut: loaded && (Option.exists(AsyncResult.value(model.account), user => user.signOut) || read.signOut),
 			cancel: p.part((el, event: string) =>
 				el.on(
 					event,
@@ -283,8 +285,8 @@ const Screen = Component.define({
 				onTrue: Function.constUndefined
 			}),
 			itinerary: readItinerary(),
-			loading: problem === undefined && flights === undefined && !notFound,
-			local,
+			loading: read.problem === undefined && flights === undefined && !notFound,
+			local: read.local,
 			missing,
 			paste: p.part((el, event: string) => el.on(event, Message.PasteVisibility({open: true}))),
 			pasteOpen: model.paste.open,
@@ -305,7 +307,7 @@ const Screen = Component.define({
 				open: true,
 				select: rowId => Message.Select({id: rowId})
 			}),
-			stale,
+			stale: loaded && AsyncResult.isFailure(model.board),
 			submit: p.part((el, event: string) => el.on(event, Message.PasteSubmit(), {preventDefault: true})),
 			submitDisabled: pending || !hasDraft(model.paste),
 			text: p.part((el, event: string) =>
@@ -334,7 +336,7 @@ const Screen = Component.define({
 			},
 			tracker: {
 				detail: refresh('detail', flight?.id),
-				enabled: !local,
+				enabled: !read.local,
 				list: refresh('list', next?.id),
 				notice: model.trackerNotice
 			},
