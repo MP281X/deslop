@@ -22,6 +22,7 @@ import {
 	pipe
 } from 'effect'
 
+import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {requireNativeModule} from 'expo'
 import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
@@ -32,6 +33,7 @@ import {isWide} from '@deslop/components/model'
 import type {PaneLeaf} from '@deslop/components/model'
 import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeImage} from '@deslop/components/native/host'
 import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
 import {Scheme, hues, palettes} from '@deslop/components/styles'
@@ -410,10 +412,12 @@ function TagBar(h: H, screen: StashScreen, scheme: Scheme) {
 		)
 }
 
+const system = expoUi(expoUiPackage.version)
+
 const App = StashApp(Native.vocabulary, (host, view) =>
 	NativeTheme(host, scheme => {
 		const styles = nativeStyles(scheme)
-		const components = nativeComponents<never>({hue: hues.stash, scheme})
+		const components = nativeComponents<never>({hue: hues.stash, scheme, system})
 		const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
 			...components,
 			body: (h, screen, raw) => body(h, screen, scheme, raw),
@@ -450,7 +454,11 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 			stage: (h, screen, options, notice) =>
 				h.view
 					.style(styles.frame)
-					.children(ListDetail<never, never>(h, options, scheme), notice, report(h, screen, scheme, components)),
+					.children(
+						ListDetail<never, never>(h, options, scheme, system, {scrollRows: true}),
+						notice,
+						report(h, screen, scheme, components)
+					),
 			summary: (h, text) =>
 				h.text
 					.style({...styles.body, color: styles.line.color})

@@ -23,6 +23,7 @@ import {
 	pipe
 } from 'effect'
 
+import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {AtomRegistry} from 'effect/reactivity'
 import type {NativeModule} from 'expo'
 import {requireNativeModule} from 'expo'
@@ -31,6 +32,7 @@ import AppState from 'react-native/Libraries/AppState/AppState'
 import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
 import {ListDetail, nativeControls} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeImage, native} from '@deslop/components/native/host'
 import {Row} from '@deslop/components/native/swipe'
 import {NativeTheme, nativeColor, nativeStyles} from '@deslop/components/native/theme'
@@ -462,6 +464,8 @@ function Chapters(h: Native.H<never>, library: ChapterPane, chapterDrawing: Nati
 		.children(chapterContents<Native.H<never>, ChapterLeaf, View.Content<never>>(h, chapterDrawing, library))
 }
 
+const system = expoUi(expoUiPackage.version)
+
 function stageFor(scheme: Scheme) {
 	const controls = nativeControls({scheme})
 	const styles = nativeStyles(scheme)
@@ -491,7 +495,7 @@ function stageFor(scheme: Scheme) {
 			actions: Array.filter(parts.toolbar.actions, action => parts.list === undefined || action.repeatsList !== true)
 		}
 		function content() {
-			if (!beside) return ListDetail(h, parts.library, scheme)
+			if (!beside) return ListDetail(h, parts.library, scheme, system, {scrollRows: true})
 			return h.view.style(styles.panes).children(
 				parts.list !== undefined &&
 					SafeArea<never>()
@@ -506,7 +510,7 @@ function stageFor(scheme: Scheme) {
 							})
 						})
 						.children(
-							screen.bars && PaneToolbar(h, scheme, parts.library.list.toolbar),
+							screen.bars && PaneToolbar(h, scheme, parts.library.list.toolbar, undefined, system),
 							h.scroll
 								.key(`${screen.series}:beside`)
 								.style({...PANE, borderRightColor: nativeColor(scheme, colors.rule), borderRightWidth: 1})

@@ -96,11 +96,15 @@ function rowFill(hue: string, surface: string, part: number) {
 	return `rgb(${Array.join(channels, ',')})`
 }
 
+export type RowHost = typeof RowHost.Type
+const RowHost = Schema.Literals(['list', 'menu'])
+
 export function Row<M, R>(
 	h: Native.H<M>,
 	options: RowOptions<Native.NoTextInput<M, R>> & {wrapLine?: boolean},
 	hue: string,
-	scheme: Scheme
+	scheme: Scheme,
+	system?: RowHost
 ) {
 	const styles = nativeStyles(scheme)
 	const palette = palettes[scheme]
@@ -145,8 +149,12 @@ export function Row<M, R>(
 				onNone: () => h.view,
 				onSome: found => {
 					const enabled = Array.filter(found.items, item => item.disabled !== true)
+					const trigger = Boolean.match(system === undefined, {
+						onFalse: () => h.view,
+						onTrue: () => row.openMenu(h.view, 'longPress')
+					})
 					return found.choose(
-						row.openMenu(h.view, 'longPress').prop(
+						trigger.prop(
 							'accessibilityActions',
 							Array.map(enabled, item => ({label: item.label, name: item.id}))
 						),
@@ -157,22 +165,23 @@ export function Row<M, R>(
 			})
 			const element = Option.match(Option.fromUndefinedOr(options.select), {
 				onNone: () => {
-					if (actions === undefined) return base
+					if (actions === undefined || system !== undefined) return base
 					return Pressable(h, {element: base, props: {pressedStyle}})
 				},
-				onSome: pick =>
-					Pressable(h, {
-						element: pick(pick(base, 'accessibilityTap', options.item.id), 'press', options.item.id),
-						props: {pressedStyle}
-					})
+				onSome: pick => {
+					const accessible = pick(base, 'accessibilityTap', options.item.id)
 						.prop('accessible', true)
 						.prop('accessibilityRole', 'button')
 						.prop('accessibilityState', {selected: options.active})
 						.prop('accessibilityLabel', `${label}${trailing}`)
+					if (system !== undefined) return accessible
+					return Pressable(h, {element: pick(accessible, 'press', options.item.id), props: {pressedStyle}})
+				}
 			})
 			const swipeable = pipe(
 				options.actions,
 				Option.fromUndefinedOr,
+				Option.filter(() => system === undefined),
 				Option.flatMap(found =>
 					Array.findFirst(found.items, item => {
 						if (item.id !== found.swipe || item.disabled === true || item.symbol === undefined) return Option.none()
@@ -200,7 +209,10 @@ export function Row<M, R>(
 								onFalse: Function.constant(palette.rule),
 								onTrue: Function.constant('transparent')
 							}),
-							borderTopWidth: 0.5
+							borderTopWidth: Boolean.match(system === 'list', {
+								onFalse: Function.constant(0.5),
+								onTrue: Function.constant(0)
+							})
 						})
 						.children(
 							h.view.style(styles.lead).children(
@@ -251,7 +263,10 @@ export function Row<M, R>(
 										.style({...styles.figure, flexShrink: 1, fontVariant: FIGURES, maxWidth: '60%', textAlign: 'right'})
 										.children(row.trailing))
 						),
-					row.menuOpen && actions !== undefined && ActionMenu(h, actions.items, actions.choose, row.toggleMenu, scheme)
+					system === undefined &&
+						row.menuOpen &&
+						actions !== undefined &&
+						ActionMenu(h, actions.items, actions.choose, row.toggleMenu, scheme)
 				)
 			// The row is measured once, then laid in a scroll view of its own width: a drag left reveals the button, a full drag commits.
 			return Option.match(swipeable, {

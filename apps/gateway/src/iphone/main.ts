@@ -6,11 +6,14 @@ import {Native, NativeApp} from '@effect/ui-native'
 
 import {Effect, Layer, Option, pipe} from 'effect'
 
+import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {WebBrowserResultType, openAuthSessionAsync} from 'expo-web-browser'
 import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
 
 import type {PaneLeaf} from '@deslop/components/model'
+import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeImage} from '@deslop/components/native/host'
 import {symbols} from '@deslop/components/native/symbols.gen'
 import {NativeTheme, nativeColor, nativeStyles} from '@deslop/components/native/theme'
@@ -111,11 +114,15 @@ function KeySheet<M>(
 	}
 }
 
+const system = expoUi(expoUiPackage.version)
+
 const App = GatewayApp(Native.vocabulary, (h, screen) =>
 	NativeTheme(h, scheme => {
 		const drawing: GatewayUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
 			...nativeComponents<never>({hue: hues.gateway, scheme}),
 			keySheet: (host, current, actions) => KeySheet(host, current, actions, scheme),
+			listDetail: (host, options) =>
+				ListDetail(host, options, scheme, system, {scrollRows: true, sheetKeyboardInsets: false}),
 			logos: marks(scheme),
 			mark: undefined,
 			pasteField: (host, current) => PasteField(host, current, scheme)
