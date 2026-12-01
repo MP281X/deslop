@@ -7,6 +7,7 @@ import {shellProblem} from '@deslop/components/shell'
 
 import type {GatewayScreen} from '#app'
 
+import {spendReportView} from '#ai-metering/view.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keyRow, keySheetOf} from '#ai-proxy/view.ts'
 import {serverRow} from '#connections/view.ts'
@@ -79,18 +80,27 @@ function directories<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C
 }
 
 function spendSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
-	return sectionRows(host, ui, 'spend', 'AI spend', [
-		...Array.map(screen.aiUsage.rows ?? [], row =>
-			ui.row(host, {
-				active: false,
-				item: row.item,
-				trailing: ui.metric(host, {trend: {now: CHART_NOW, readings: row.readings}, value: row.item.trailing})
-			})
-		),
+	return [
+		...spendReportView(host, screen.aiUsage, ui),
 		...noticesOf(host, ui, screen.aiUsage.problem, retryWhen(screen, screen.aiUsage.retry)),
-		...noticeWhen(host, ui, screen.aiUsage.loading, 'Loading AI spend…'),
-		...noticeWhen(host, ui, screen.aiUsage.rows?.length === 0, 'No AI calls with a recorded payer')
-	])
+		...sectionRows(
+			host,
+			ui,
+			'payers',
+			'Payer totals · entire range',
+			Array.map(screen.aiUsage.rows ?? [], row =>
+				ui.row(host, {
+					active: false,
+					item: row.item,
+					trailing: ui.metric(host, {trend: {now: CHART_NOW, readings: row.readings}, value: row.item.trailing})
+				})
+			)
+		),
+		...sectionRows(host, ui, 'spend', 'AI spend', [
+			...noticeWhen(host, ui, screen.aiUsage.loading, 'Loading AI spend…'),
+			...noticeWhen(host, ui, screen.aiUsage.rows?.length === 0, 'No AI calls with a recorded payer')
+		])
+	]
 }
 
 export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {

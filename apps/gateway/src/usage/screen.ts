@@ -47,12 +47,12 @@ function startOf(range: UsageRange, index: number) {
 }
 
 // One value per source bucket, never unequal sums masquerading as equal slots.
-export function seriesOf(range: UsageRange, value: (at: DateTime.Utc) => number) {
+export function seriesOf<A>(range: UsageRange, value: (at: DateTime.Utc) => A) {
 	return Array.makeBy(range.count, index => value(startOf(range, index)))
 }
 
 // The shared chart's axis is one hour long; scale the elapsed bucket edges into it.
-export function bucketReadings(range: UsageRange, values: readonly number[]) {
+export function bucketReadings(range: UsageRange, values: readonly Option.Option<number>[]) {
 	const start = DateTime.toEpochMillis(range.from)
 	const end = DateTime.toEpochMillis(range.sampledAt)
 	const scale = Duration.toMillis(HOUR) / Number.max(1, end - start)
@@ -62,7 +62,7 @@ export function bucketReadings(range: UsageRange, values: readonly number[]) {
 	return Array.map(values, (value, index) => ({
 		from: position(startOf(range, index)),
 		time: position(startOf(range, index + 1)),
-		value: Option.some(value)
+		value
 	}))
 }
 
@@ -71,7 +71,7 @@ export function callTrend(range: UsageRange, values: readonly number[]) {
 	const peak = Array.reduce(values, 1, Number.max)
 	const readings = bucketReadings(
 		range,
-		Array.map(values, value => 4 + (92 * value) / peak)
+		Array.map(values, value => Option.some(4 + (92 * value) / peak))
 	)
 	if (!Array.isArrayNonEmpty(readings)) return []
 	return pipe(
@@ -91,7 +91,10 @@ export function callsChart(frame: TimeFrame, range: UsageRange, values: readonly
 	return {
 		empty: 'No calls',
 		now: CHART_NOW,
-		readings: Boolean.match(peak === 0, {onFalse: () => bucketReadings(range, values), onTrue: Array.empty}),
+		readings: Boolean.match(peak === 0, {
+			onFalse: () => bucketReadings(range, Array.map(values, Option.some)),
+			onTrue: Array.empty
+		}),
 		restarts: [],
 		ruler: [`${rulerLabel(frame, range.from)} UTC`, 'Current bucket (partial)'],
 		summary: Boolean.match(peak === 0, {

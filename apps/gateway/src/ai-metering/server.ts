@@ -1,17 +1,16 @@
 import type {DateTime} from 'effect'
-import {Context, Effect, Function, Layer, MutableList, Option, Schema, Stream, pipe} from 'effect'
+import {Context, Effect, Function, Layer, MutableList, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {Sse} from 'effect/encoding'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import type {AiModelId} from '@deslop/runtime/shared/ai'
+import type {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
-import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AiCall, AiUsageBreakdown, AiUsageQuery} from './contract.ts'
+import {AiCall, AiUsageBucket, AiUsageQuery} from './contract.ts'
 import type {AiUsageEntry, SpendSource} from './contract.ts'
 import {readUsage, totalsOf} from './response.ts'
 
@@ -44,23 +43,43 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 		// One read per report: the totals are summed from these buckets, so the figure and its sparkline always agree.
 		const listBuckets = SqlSchema.findAll({
 			Request: AiUsageQuery,
-			Result: Schema.Struct({at: DateTimeUtcFromFiniteMillis, ...AiUsageBreakdown.fields}),
+			Result: AiUsageBucket,
 			execute: query => sql`
-				SELECT at - at % ${query.size} AS at, spendSource, total(costUsd) AS costUsd,
-					sum(1 - costKnown) AS unknownCostCalls, sum(estimated) AS estimatedCalls
+				SELECT at - at % ${query.size} AS at, spendSource, provider, app, model,
+					total(costUsd) AS costUsd, sum(1 - costKnown) AS unknownCostCalls, sum(estimated) AS estimatedCalls,
+					sum(tokens) AS tokens, sum(1 - coalesce(tokensKnown, 0)) AS unknownTokenRows
 				FROM ${sql(AiCall.table)} WHERE owner = ${query.owner} AND at >= ${query.from} AND at < ${query.to}
-				GROUP BY 1, spendSource ORDER BY 1, spendSource
+				GROUP BY 1, spendSource, provider, app, model ORDER BY 1, spendSource, provider, app, model
 			`
 		})
-		const saveUsage = Effect.fnUntraced(function* (id: UserId, entry: AiUsageEntry, spendSource: SpendSource) {
+		const saveUsage = Effect.fnUntraced(function* (
+			id: UserId,
+			provider: AiProvider,
+			entry: AiUsageEntry,
+			spendSource: SpendSource,
+			finalUsage: boolean
+		) {
+			const tokens = Option.liftPredicate(
+				entry.inputTokens + entry.outputTokens + entry.cacheReadTokens + entry.cacheWriteTokens,
+				value =>
+					(entry.inputReported || entry.outputReported || value > 0) && Schema.is(Schema.Int)(value) && value >= 0
+			)
 			yield* pipe(
 				addUsage({
+					app: entry.app,
 					at: entry.at,
 					costKnown: entry.costSource !== 'unknown',
 					costUsd: Option.getOrElse(entry.costUsd, Function.constant(0)),
 					estimated: entry.estimated,
+					// Keep model identifiers, never free-form text or key-shaped values.
+					model: Option.filter(entry.model, model =>
+						Option.isSome(String.match(/^(?!(?:sk-|oc_sk_))[a-z0-9][a-z0-9._:/-]{0,255}$/u)(String.toLowerCase(model)))
+					),
 					owner: id,
-					spendSource
+					provider: Option.some(provider),
+					spendSource,
+					tokens,
+					tokensKnown: Option.some(Option.isSome(tokens) && finalUsage && entry.inputReported && entry.outputReported)
 				}),
 				Reactivity.mutation({aiUsage: [id]}),
 				withReactivity
@@ -81,22 +100,24 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				(
 					id: UserId,
 					provider: AiProvider,
-					model: Option.Option<AiModelId>,
-					at: DateTime.Utc,
+					request: {app: Option.Option<AiApp>; at: DateTime.Utc; model: Option.Option<AiModelId>},
 					response: {accepted: boolean; sse: boolean}
 				) =>
 					Effect.sync(() => {
 						const sse = response.sse
 						const state: {current: AiUsageEntry; finalUsage: boolean; pending: string} = {
 							current: {
-								at,
+								app: request.app,
+								at: request.at,
 								cacheReadTokens: 0,
 								cacheWriteTokens: 0,
 								costSource: 'unknown',
 								costUsd: Option.none(),
 								estimated: false,
+								inputReported: false,
 								inputTokens: 0,
-								model,
+								model: request.model,
+								outputReported: false,
 								outputTokens: 0,
 								spendSource: Option.filter(KEY_PAYERS[provider], () => response.accepted)
 							},
@@ -141,7 +162,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 									}
 									yield* Option.match(state.current.spendSource, {
 										onNone: () => Effect.void,
-										onSome: spendSource => saveUsage(id, state.current, spendSource)
+										onSome: spendSource => saveUsage(id, provider, state.current, spendSource, state.finalUsage)
 									})
 								}),
 								error => Effect.logWarning('AI usage could not be saved', error)

@@ -27,7 +27,7 @@ import {
 	periodOf
 } from './reads.ts'
 
-import {aiMeteringFields, aiMeteringMessages, payerRows} from '#ai-metering/screen.ts'
+import {aiMeteringFields, aiMeteringMessages, payerRows, spendReport} from '#ai-metering/screen.ts'
 import {AiKeySecret, KEY_MESSAGE, keyProvider} from '#ai-proxy/contract.ts'
 import {aiProxyFields, aiProxyMessages, credentialAction, keyRows} from '#ai-proxy/screen.ts'
 import {ServerId, canShowTools} from '#connections/contract.ts'
@@ -205,7 +205,10 @@ const Screen = Component.define({
 		mcpUsage: AsyncResult.initial(),
 		openedTools: undefined,
 		route: initial.props.route,
-		servers: AsyncResult.initial()
+		servers: AsyncResult.initial(),
+		spendFocus: undefined,
+		spendGroup: undefined,
+		spendMetric: 'Cost'
 	}),
 	parts: (p, model) => {
 		const keys = readPane(model.keys, 'AI keys')
@@ -217,7 +220,21 @@ const Screen = Component.define({
 		const target = toolsTarget(model.route, model.servers)
 		return {
 			adding: model.busy && model.dialog === undefined && model.connectFeedback?.outcome !== 'connecting',
-			aiUsage: {...aiUsage, rows: whenReady(aiUsage.value, payerRows)},
+			aiUsage: {
+				...aiUsage,
+				focus: p.part((el, event: string, focus: Model['spendFocus']) => el.on(event, Message.SpendFocused({focus}))),
+				grouped: p.part((el, event: string, group: NonNullable<Model['spendGroup']>) =>
+					el.on(event, Message.SpendGrouped({group}))
+				),
+				measure: p.part((el, event: string, metric: Model['spendMetric']) =>
+					el.on(event, Message.SpendMeasured({metric}))
+				),
+				metric: model.spendMetric,
+				report: whenReady(aiUsage.value, value =>
+					spendReport(value, periodOf(model.route), model.spendMetric, model.spendGroup, model.spendFocus)
+				),
+				rows: whenReady(aiUsage.value, payerRows)
+			},
 			back: p.part((el, event: string) => el.on(event, Message.Back())),
 			busy: model.busy,
 			cancel: p.part((el, event: string) => el.on(event, Message.CancelKey())),
@@ -446,7 +463,8 @@ const Screen = Component.define({
 				aiUsage: AsyncResult.initial(),
 				mcpUsage: AsyncResult.initial(),
 				openedTools,
-				route: message.route
+				route: message.route,
+				spendFocus: undefined
 			})
 		},
 		SaveKey: $ => {
@@ -463,6 +481,9 @@ const Screen = Component.define({
 				}),
 				servers: message.result
 			}),
+		SpendFocused: ($, message) => $.evolve({spendFocus: message.focus}),
+		SpendGrouped: ($, message) => $.evolve({spendFocus: undefined, spendGroup: message.group}),
+		SpendMeasured: ($, message) => $.evolve({spendMetric: message.metric}),
 		SubmitField: ($, message) => {
 			if ($.model.busy) return $.model
 			const value = String.trim(Redacted.value(message.entry))

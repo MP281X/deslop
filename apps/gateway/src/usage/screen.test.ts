@@ -54,7 +54,7 @@ it('keeps real bucket heights, clips the current extent and shows empty only for
 	const values = seriesOf(range, Function.constant(1))
 	assert.lengthOf(values, 96)
 	assert.isTrue(Array.every(values, value => value === 1))
-	const readings = bucketReadings(range, values)
+	const readings = bucketReadings(range, Array.map(values, Option.some))
 	const full = readings[0]
 	const partial = readings[95]
 	assert.isDefined(full)
