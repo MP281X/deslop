@@ -19,6 +19,7 @@ import {
 	Schema,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -30,22 +31,29 @@ import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import {AiGateway, AiUnavailableError, aiFailure} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
-import {listEvents} from '@deslop/runtime/shared/list'
 
+import {boardEvents} from './board.ts'
 import {instantOf, upsert} from './bookings.ts'
 import {
 	Airport,
+	type Board,
 	FlightExtraction,
 	FlightId,
-	FlightsError,
 	Flight,
+	FlightsError,
 	PlaceCode,
 	TicketSource,
-	TravelTime
+	TravelTime,
+	type ExtractedFlight,
+	type ExtractedFlights,
+	type FlightList,
+	type LocalTime,
+	type Place
 } from './contract.ts'
-import type {ExtractedFlight, ExtractedFlights, FlightList, LocalTime, Place} from './contract.ts'
 import {migrations} from './migrations.ts'
 import {byDeparture} from './shared.ts'
+
+import {trackingIdentity} from '#tracking/status.ts'
 
 const INSTRUCTIONS = `You read a booking confirmation or a screenshot of one and list the flights it confirms, for an app that tracks the owner's flights in real time.
 
@@ -230,7 +238,8 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		const extractor = yield* Extractor
 		const random = yield* SecureRandom.SecureRandom
 		// Writes tell this Reactivity of their commits, so callers need none of their own.
-		const withReactivity = Effect.provideService(Reactivity.Reactivity, yield* Reactivity.Reactivity)
+		const reactivity = yield* Reactivity.Reactivity
+		const publish = sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(['flights'])))
 
 		const flights = yield* SqlModel.makeRepository(Flight, {
 			idColumn: 'id',
@@ -258,20 +267,26 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			Result: TravelTime,
 			execute: () => sql`SELECT * FROM ${sql(TravelTime.table)}`
 		})
-		const saveTravel = SqlSchema.void({
+		const saveTravel = SqlSchema.findOneOption({
 			Request: TravelTime.insert,
+			Result: TravelTime,
 			execute: row => sql`
 				INSERT INTO ${sql(TravelTime.table)} ${sql.insert(row)}
 				ON CONFLICT (airport) DO UPDATE SET minutes = excluded.minutes
+				WHERE minutes <> excluded.minutes RETURNING *
 			`
 		})
 
-		const watch = pipe(
-			sql.reactive(['flights'], listAll),
-			// Only the newest list matters to a reader that falls behind.
-			Stream.buffer({capacity: 1, strategy: 'sliding'}),
+		const board = sql.withTransaction(
+			Effect.gen(function* () {
+				return {flights: yield* listAll, travel: yield* listTravel()} satisfies Board
+			})
+		)
+		const watch: Stream.Stream<Board, FlightsError> = yield* pipe(
+			sql.reactive(['flights'], board),
 			Stream.mapError(asStorageFlightsError),
-			Stream.withSpan('Flights.watch', {attributes: {'rpc.stream': true}})
+			Stream.withSpan('Flights.watch', {attributes: {'rpc.stream': true}}),
+			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 		)
 
 		// Airports resolve from their dataset, so a time reads in the right zone and a ride has coordinates.
@@ -302,68 +317,69 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			const stored = Record.fromIterableBy(current, flight => flight.id)
 			const next = upsert(current, incoming)
 			const kept = Record.fromIterableBy(next, flight => flight.id)
-			yield* pipe(
-				current,
-				Array.filter(flight => !Record.has(kept, flight.id)),
-				Effect.forEach(flight => flights.delete(flight.id), {concurrency: 1, discard: true})
-			)
-			yield* Effect.forEach(
+			const removed = Array.filter(current, flight => !Record.has(kept, flight.id))
+			const changed = Array.filter(
 				next,
+				flight =>
+					!pipe(
+						stored,
+						Record.get(flight.id),
+						Option.exists(before => Equal.equals(before, flight))
+					)
+			)
+			yield* Effect.forEach(removed, flight => flights.delete(flight.id), {concurrency: 1, discard: true})
+			yield* Effect.forEach(
+				changed,
 				flight =>
 					pipe(
 						stored,
-						Record.get(flight.id),
-						Option.match({
-							onNone: () => flights.insertVoid(flight),
-							onSome: before =>
-								pipe(
-									before,
-									Equal.equals(flight),
-									Boolean.match({onFalse: () => flights.updateVoid(flight), onTrue: () => Effect.void})
-								)
-						})
+						Record.has(flight.id),
+						Boolean.match({onFalse: () => flights.insertVoid(flight), onTrue: () => flights.updateVoid(flight)})
 					),
 				{concurrency: 1, discard: true}
 			)
+			if (Array.isArrayNonEmpty(removed) || Array.isArrayNonEmpty(changed)) yield* publish
 		})
 
 		return {
-			// What the phone watches: the whole list first, then only what changed, after each commit.
-			events: Stream.withSpan(
-				listEvents(watch, flight => flight.id),
-				'Flights.events',
-				{attributes: {'rpc.stream': true}}
-			),
+			events: Stream.withSpan(boardEvents(watch), 'Flights.events', {attributes: {'rpc.stream': true}}),
 			find: Effect.fn('Flights.find')((id: FlightId) => asFlightsError(find(id))),
 			list: pipe(listAll, asFlightsError, Effect.withSpan('Flights.list')),
 			remove: Effect.fn('Flights.remove')(function* (id: FlightId) {
 				yield* Effect.annotateCurrentSpan('flightId', id)
 				yield* pipe(
-					flights.delete(id),
-					Reactivity.mutation(['flights']),
+					Effect.gen(function* () {
+						if (Option.isNone(yield* find(id))) return
+						yield* flights.delete(id)
+						yield* publish
+					}),
 					sql.withTransaction,
 					Effect.mapError(cause => FlightsError.make({cause, message: 'The flight was not deleted.'}))
 				)
-			}, withReactivity),
-			// The newer state replaces the one it was made from, unless the flight changed or left meanwhile.
+			}),
+			// A status check owns only the live fields. Save it onto the current ticket unless the flight or report changed.
 			replace: Effect.fn('Flights.replace')(function* (before: Flight, after: Flight) {
 				yield* Effect.annotateCurrentSpan('flightId', before.id)
 				yield* pipe(
-					find(before.id),
-					Effect.flatMap(current =>
-						pipe(
-							current,
-							Option.exists(row => Equal.equals(row, before)),
-							Boolean.match({
-								onFalse: () => Effect.void,
-								onTrue: () => Reactivity.mutation(flights.updateVoid(after), ['flights'])
-							})
+					Effect.gen(function* () {
+						const current = yield* Effect.map(find(before.id), Option.getOrUndefined)
+						if (
+							current === undefined ||
+							trackingIdentity(current) !== trackingIdentity(before) ||
+							!Equal.equals(current.live, before.live) ||
+							Equal.equals(current.live, after.live)
+						) {
+							return
+						}
+						yield* flights.updateVoid(
+							Flight.make({...Struct.pick(current, Struct.keys(Flight.fields)), live: after.live})
 						)
-					),
+						yield* publish
+					}),
 					sql.withTransaction,
 					asFlightsError
 				)
-			}, withReactivity),
+			}),
 			save: Effect.fn('Flights.save')(function* (userId: UserId, source: TicketSource) {
 				yield* Effect.annotateCurrentSpan('userId', userId)
 				const items = yield* extractor.read(userId, source)
@@ -381,22 +397,20 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 						message: 'Some ticket segments could not be resolved. Check their places and times; no segments were saved.'
 					})
 				}
-				yield* pipe(
-					merge(Array.getSuccesses(resolved)),
-					Reactivity.mutation(['flights']),
-					sql.withTransaction,
-					asFlightsError
-				)
-			}, withReactivity),
+				yield* asFlightsError(sql.withTransaction(merge(Array.getSuccesses(resolved))))
+			}),
 			setTravel: Effect.fn('Flights.setTravel')(function* (row: TravelTime) {
 				yield* Effect.annotateCurrentSpan('airport', row.airport)
-				yield* Effect.mapError(saveTravel(row), cause =>
-					FlightsError.make({cause, message: 'The travel time was not saved.'})
+				return yield* pipe(
+					Effect.gen(function* () {
+						const saved = yield* saveTravel(row)
+						if (Option.isSome(saved)) yield* publish
+						return Option.getOrElse(saved, () => row)
+					}),
+					sql.withTransaction,
+					Effect.mapError(cause => FlightsError.make({cause, message: 'The travel time was not saved.'}))
 				)
 			}),
-			// The trip from home to each airport, which sets when to leave for a flight from it.
-			travel: pipe(listTravel(), asFlightsError, Effect.withSpan('Flights.travel')),
-			// What the push rounds follow: the whole list again after each commit.
 			watch
 		}
 	})

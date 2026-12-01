@@ -1,0 +1,76 @@
+import {Array, Effect, Equal, Function, HashMap, Option, Schedule, Stream, pipe} from 'effect'
+
+import {SqlError} from 'effect/sql'
+
+import type {Board, FlightId, FlightsError, PlaceCode} from './contract.ts'
+
+const EMPTY: Board = {flights: [], travel: []}
+
+function changed(patch: {removed: readonly string[]; upserted: readonly unknown[]}) {
+	return Array.isReadonlyArrayNonEmpty(patch.removed) || Array.isReadonlyArrayNonEmpty(patch.upserted)
+}
+
+function delta<A, K extends FlightId | PlaceCode>(before: readonly A[], current: readonly A[], key: (row: A) => K) {
+	const old = pipe(
+		before,
+		Array.map(row => [key(row), row] as const),
+		HashMap.fromIterable
+	)
+	const next = pipe(
+		current,
+		Array.map(row => [key(row), row] as const),
+		HashMap.fromIterable
+	)
+	return {
+		removed: pipe(
+			before,
+			Array.map(key),
+			Array.filter(id => !HashMap.has(next, id))
+		),
+		upserted: Array.filter(
+			current,
+			row =>
+				!pipe(
+					old,
+					HashMap.get(key(row)),
+					Option.exists(found => Equal.equals(found, row))
+				)
+		)
+	}
+}
+
+// A slow reader drops snapshots, never patches: each patch is from the last board that reader saw.
+export function boardEvents<E>(watch: Stream.Stream<Board, E>) {
+	return pipe(
+		watch,
+		Stream.buffer({capacity: 1, strategy: 'sliding'}),
+		Stream.mapAccum(
+			() => Option.none<Board>(),
+			(previous, board) => {
+				const before = Option.getOrElse(previous, Function.constant(EMPTY))
+				const reset = Option.isNone(previous)
+				const flights = delta(before.flights, board.flights, flight => flight.id)
+				const travel = delta(before.travel, board.travel, row => row.airport)
+				if (reset || changed(flights) || changed(travel)) {
+					return [Option.some(board), [{flights, reset, travel}]] as const
+				}
+				return [Option.some(board), []] as const
+			}
+		)
+	)
+}
+
+// The watcher replays the latest committed board; a round never waits indefinitely for its first value.
+export function latestBoard(watch: Stream.Stream<Board, FlightsError>) {
+	return pipe(Stream.runHead(watch), Effect.timeout('5 seconds'), Effect.map(Option.getOrUndefined))
+}
+
+export function retryBoard<A>(watch: Stream.Stream<A, FlightsError>) {
+	return Stream.retry(watch, $ =>
+		pipe(
+			$(Schedule.recurs(2)),
+			Schedule.addDelay(Function.constant(Effect.succeed('5 seconds'))),
+			Schedule.while(metadata => SqlError.isSqlError(metadata.input.cause))
+		)
+	)
+}
