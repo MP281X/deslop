@@ -22,6 +22,7 @@ import type {Hero} from './shared.ts'
 
 import type {Flight, FlightId, FlightList, FlightPhase, TravelTime} from '#flights/contract.ts'
 import {
+	airborneReportExpired,
 	airportByOf,
 	arrivalClockOf,
 	arrivalOf,
@@ -175,6 +176,7 @@ function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: r
 	function nextStep() {
 		if (feeder !== undefined && index > current.index) return changeHero(feeder, flight)
 		if (index >= current.index) return heroOf(journey, current, now, travel)
+		if (airborneReportExpired(flight, now)) return heroOf([flight], stepOf([flight], now, travel), now, travel)
 		return {
 			label: 'Landed in',
 			pending: false,

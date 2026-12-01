@@ -24,6 +24,7 @@ import {flightWords} from '#activities/shared.ts'
 import type {Flight, FlightId, FlightList, Place, PlaceCode, TravelTime} from '#flights/contract.ts'
 import {
 	afterArrival,
+	airborneReportExpired,
 	arrivalClockOf,
 	arrivalOf,
 	boardsAt,
@@ -31,6 +32,7 @@ import {
 	cancelledOf,
 	changeOf,
 	cityOf,
+	currentLegIndexOf,
 	departureOf,
 	divertedOf,
 	gateAt,
@@ -319,13 +321,17 @@ export function tripsOf(flights: FlightList, now: DateTime.Utc) {
 	}))
 }
 
-// The day of the next flight not yet an hour past its landing, from every flight saved, so a connection still has the flight before it.
+// The next current flight's whole day, so a connection still has the flight before it.
 function nextJourney(flights: FlightList, now: DateTime.Utc) {
-	return pipe(
-		upcomingOf(flights, now),
-		Array.head,
-		Option.flatMap(flight => journeyOf(flights, flight))
-	)
+	const coming = upcomingOf(flights, now)
+	const first = coming[0]
+	if (first === undefined) return Option.none<Journey>()
+	const journey = journeyOf(flights, first)
+	function expired(flight: Flight) {
+		return airborneReportExpired(flight, now)
+	}
+	if (!expired(first) && !Option.exists(journey, day => expired(day[legIndexOf(day, now)] ?? first))) return journey
+	return journeyOf(flights, coming[Option.getOrElse(currentLegIndexOf(coming, now), Function.constant(0))] ?? first)
 }
 
 // The flight under way or next, the one the board shows: the flight its day is at, so a landing hands the board to the connection.

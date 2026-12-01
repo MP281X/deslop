@@ -214,19 +214,15 @@ it('adds each traveller a ticket names to the flight under their own reservation
 })
 
 it('keeps two people of one name and code as two, on passes shared apart or one ticket without seats', () => {
-	assert.deepStrictEqual(
-		seating(upsert([], [ticket([alex(Option.some('15A'))]), ticket([alex(Option.some('15B'))])])),
-		[
-			[
-				'553',
-				false,
-				[
-					['Alex Wu', '15A', 'N1', 'confirmed'],
-					['Alex Wu', '15B', 'N1', 'confirmed']
-				]
-			]
-		]
-	)
+	const first = alex(Option.some('15A'))
+	const second = alex(Option.some('15B'))
+	const both = upsert(upsert([], [ticket([first])]), [ticket([second])])
+	assert.deepStrictEqual(both[0]?.travellers, [first, second])
+	const together = ticket([first, second])
+	assert.deepStrictEqual(upsert(both, [together]), both)
+	const savedTogether = upsert([], [together])
+	assert.deepStrictEqual(savedTogether[0]?.travellers, [first, second])
+	assert.deepStrictEqual(upsert(savedTogether, [together]), savedTogether)
 	const unseated = upsert([], [ticket([alex(Option.none()), alex(Option.none())])])
 	assert.lengthOf(unseated[0]?.travellers ?? [], 2)
 	// The same ticket shared again still holds two.

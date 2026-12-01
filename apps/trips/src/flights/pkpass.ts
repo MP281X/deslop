@@ -98,10 +98,11 @@ function passBytes(bytes: Uint8Array) {
 
 export const passText = Effect.fn('Flights.passText')(function* (bytes: Uint8Array) {
 	const text = (yield* passBytes(bytes)).toString('utf8')
-	yield* pipe(
+	const pass = yield* pipe(
 		text,
 		Schema.decodeEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))),
 		Effect.mapError(cause => FlightsError.make({cause, message: 'The Wallet pass JSON could not be read.'}))
 	)
-	return text
+	// The archive's boarding-pass style, not its MIME type, is positive evidence.
+	return {boardingPass: Schema.is(Schema.Struct({boardingPass: Schema.Record(Schema.String, Schema.Json)}))(pass), text}
 })

@@ -21,8 +21,65 @@ final class ShareViewController: UIViewController {
 
 private enum Phase: Equatable {
   case sending
-  case added
-  case failed(String)
+  case finished(String)
+  case failed(String, retry: Bool)
+}
+
+private struct Receipt: Decodable {
+  struct Change: Decodable {
+    let count: Int
+  }
+  let inserted: Change
+  let updated: Change
+  let removed: Change
+  let unchanged: Change
+  let cancelled: [String]
+  let unmatchedCancellations: Int
+}
+
+private struct Totals {
+  var inserted = 0
+  var updated = 0
+  var removed = 0
+  var unchanged = 0
+  var cancelled = 0
+  var unmatched = 0
+
+  mutating func add(_ receipt: Receipt) {
+    inserted += receipt.inserted.count
+    updated += receipt.updated.count
+    removed += receipt.removed.count
+    unchanged += receipt.unchanged.count
+    cancelled += receipt.cancelled.count
+    unmatched += receipt.unmatchedCancellations
+  }
+
+  var changes: String {
+    var parts: [String] = []
+    if inserted > 0 { parts.append("\(inserted) added") }
+    if updated > 0 { parts.append("\(updated) updated") }
+    if removed > 0 { parts.append("\(removed) removed") }
+    return parts.joined(separator: " · ")
+  }
+
+  var summary: String {
+    var parts = [changes]
+    if cancelled > 0 { parts.append("Cancellation matched.") }
+    if unmatched > 0 { parts.append("No matching reservation for a cancellation.") }
+    if unchanged > 0 { parts.append("\(unchanged) unchanged") }
+    return parts.filter { !$0.isEmpty }.joined(separator: "\n")
+  }
+}
+
+private struct ShareFailure: LocalizedError, Decodable {
+  let message: String
+  var errorDescription: String? { message }
+}
+
+private struct UnknownShareOutcome: LocalizedError {
+  var errorDescription: String? {
+    "Trips didn’t confirm the import. Check your board before retrying."
+  }
 }
 
 private enum Theme {
@@ -38,6 +95,11 @@ private enum Theme {
 private struct SaveView: View {
   let context: NSExtensionContext
   @State private var phase = Phase.sending
+  @State private var attempt = 0
+  @State private var startedAttempt: Int?
+  @State private var next = 0
+  @State private var totals = Totals()
+  @State private var pending: (Data, String)?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -54,15 +116,26 @@ private struct SaveView: View {
           Image(systemName: "tray.and.arrow.down").font(.system(size: 36, weight: .semibold))
             .foregroundStyle(Theme.muted).frame(height: 44)
           Text("Sending…").font(.headline).foregroundStyle(Theme.foreground)
-        case .added:
+        case .finished(let result):
           Image(systemName: "checkmark").font(.system(size: 36, weight: .semibold))
             .foregroundStyle(Theme.primary).frame(height: 44)
-          Text("Added").font(.headline).foregroundStyle(Theme.foreground)
-        case .failed(let message):
+          Text(result).font(.headline).foregroundStyle(Theme.foreground)
+        case .failed(let message, let retry):
           Image(systemName: "exclamationmark.triangle").font(.system(size: 34, weight: .semibold))
             .foregroundStyle(Theme.destructive).frame(height: 44)
           Text(message).font(.footnote).foregroundStyle(Theme.foreground)
-          Text("Tap to close").font(.caption).foregroundStyle(Theme.muted).padding(.top, 8)
+          if retry {
+            HStack(spacing: 20) {
+              Button("Close") { context.completeRequest(returningItems: nil) }.foregroundStyle(Theme.muted)
+              Button("Retry import") {
+                phase = .sending
+                attempt += 1
+              }.foregroundStyle(Theme.primary)
+            }
+            .font(.caption).padding(.top, 8)
+          } else {
+            Text("Tap to close").font(.caption).foregroundStyle(Theme.muted).padding(.top, 8)
+          }
         }
       }
       .multilineTextAlignment(.center)
@@ -73,56 +146,86 @@ private struct SaveView: View {
     .contentShape(Rectangle())
     .sensoryFeedback(trigger: phase) { _, next in
       switch next {
-      case .added: .success
+      case .finished: .success
       case .failed: .error
       default: nil
       }
     }
-    .onTapGesture { if case .failed = phase { context.completeRequest(returningItems: nil) } }
-    .task { await save() }
+    .onTapGesture {
+      if case .failed(_, false) = phase { context.completeRequest(returningItems: nil) }
+    }
+    .task(id: attempt) {
+      guard startedAttempt != attempt else { return }
+      startedAttempt = attempt
+      await save()
+    }
   }
 
   // A share can hold one image per ticket; each is read, sent and released in order, so one
   // ticket is in memory at a time and the ones sent before a failure stay saved.
   private func save() async {
-    var added = 0
     do {
       guard let address = Theme.app?.object(forInfoDictionaryKey: "DeslopServer") as? String,
         let server = URL(string: address)
       else { throw CocoaError(.featureUnsupported) }
       let tickets = SharedTicket.providers(in: context)
-      if tickets.isEmpty {
-        let text = try await SharedTicket.text(from: context)
-        try await send(Data(text.utf8), "text/plain; charset=utf-8", to: server)
-        added += 1
+      while next < max(tickets.count, 1) {
+        try Task.checkCancellation()
+        if pending == nil {
+          if tickets.isEmpty {
+            let text = try await SharedTicket.text(from: context)
+            pending = (Data(text.utf8), "text/plain; charset=utf-8")
+          } else {
+            pending = try await SharedTicket.read(tickets[next])
+          }
+        }
+        guard let (data, type) = pending else { return }
+        let receipt = try await send(data, type, to: server)
+        totals.add(receipt)
+        next += 1
+        pending = nil
       }
-      for provider in tickets {
-        let (data, type) = try await SharedTicket.read(provider)
-        try await send(data, type, to: server)
-        added += 1
-      }
-      phase = .added
-      try? await Task.sleep(for: .milliseconds(700))
+      let summary = totals.summary
+      phase = .finished(summary.isEmpty ? "No changes." : summary)
+      try await Task.sleep(for: .milliseconds(700))
       context.completeRequest(returningItems: nil)
+    } catch is CancellationError {
+      return
     } catch {
-      let saved = added > 0 ? "\(added) added before this failed. " : ""
-      phase = .failed(saved + error.localizedDescription)
+      let changes = totals.changes
+      let previous = changes.isEmpty ? "" : "\(changes) before this item. "
+      phase = .failed(previous + error.localizedDescription, retry: error is UnknownShareOutcome)
     }
   }
 
-  private func send(_ data: Data, _ type: String, to server: URL) async throws {
+  private func send(_ data: Data, _ type: String, to server: URL) async throws -> Receipt {
     var request = URLRequest(url: server.appendingPathComponent("share"))
     request.httpMethod = "POST"
     request.timeoutInterval = 240
     request.setValue(type, forHTTPHeaderField: "Content-Type")
     authorize(&request)
-    let (body, response) = try await URLSession.shared.upload(for: request, from: data)
-    guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-    guard (200..<300).contains(response.statusCode) else {
-      let message = response.statusCode == 401
-        ? "Open Trips and sign in, then share again."
-        : String(decoding: body, as: UTF8.self)
-      throw NSError(domain: "Trips", code: response.statusCode, userInfo: [NSLocalizedDescriptionKey: message])
+    let reply: (Data, URLResponse)
+    do {
+      reply = try await URLSession.shared.upload(for: request, from: data)
+    } catch {
+      try Task.checkCancellation()
+      throw UnknownShareOutcome()
+    }
+    let (body, response) = reply
+    guard let response = response as? HTTPURLResponse else { throw UnknownShareOutcome() }
+    switch response.statusCode {
+    case 200:
+      guard let receipt = try? JSONDecoder().decode(Receipt.self, from: body) else { throw UnknownShareOutcome() }
+      return receipt
+    case 401, 403:
+      throw ShareFailure(message: "Open Trips and sign in, then share again.")
+    case 422:
+      guard let failure = try? JSONDecoder().decode(ShareFailure.self, from: body) else { throw UnknownShareOutcome() }
+      throw failure
+    case 400, 413, 415:
+      throw ShareFailure(message: String(decoding: body, as: UTF8.self))
+    default:
+      throw UnknownShareOutcome()
     }
   }
 
@@ -192,7 +295,7 @@ private enum SharedTicket {
     let text = texts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else {
       throw NSError(domain: "Trips", code: 0,
-        userInfo: [NSLocalizedDescriptionKey: "Share an image, PDF, Wallet pass, text or URL."])
+        userInfo: [NSLocalizedDescriptionKey: "Share booking text, an image, a PDF or a Wallet pass."])
     }
     return text
   }
