@@ -63,16 +63,15 @@ function flight(number: string, from: string, to: string, departure: string, con
 	} satisfies ExtractedFlight
 }
 
-type BookingDocument = ExtractedFlight['document']
-
-// One person's booking for FR 1234, which prints when boarding starts.
-function pass(confirmation: string, name: string, seat: string, document: BookingDocument = 'boarding-pass') {
-	const boardingPass = document === 'boarding-pass'
+// One person's pass for FR 1234, which prints when boarding starts.
+function pass(confirmation: string, name: string, seat: string) {
 	return {
 		...flight('1234', 'BGY', 'STN', '2026-11-23T15:30', confirmation),
 		boarding: Option.some('2026-11-23T15:00'),
-		document,
-		travellers: [{boardingGroup: Option.none(), boardingPass, name, seat: Option.some(seat), ticket: Option.none()}]
+		document: 'boarding-pass',
+		travellers: [
+			{boardingGroup: Option.none(), boardingPass: true, name, seat: Option.some(seat), ticket: Option.none()}
+		]
 	} satisfies ExtractedFlight
 }
 
@@ -426,22 +425,21 @@ it.layer(flightsLayer)(test =>
 
 it.layer(flightsLayer)(test =>
 	test.effect(
-		'a remembered booking can correct its seat without claiming a same-named traveller from another pass',
+		'a remembered pass can correct its seat without claiming a same-named traveller from another pass',
 		Effect.fnUntraced(function* () {
 			const flights = yield* Flights
-			function save(text: string, seat: string, document: BookingDocument = 'reservation') {
-				MutableRef.set(next, Effect.succeed([pass('SAM123', 'Sam Example', seat, document)]))
+			function save(text: string, seat: string) {
+				MutableRef.set(next, Effect.succeed([pass('SAM123', 'Sam Example', seat)]))
 				return flights.save(USER, Effect.succeed({source: TicketSource.cases.text.make({text})}), 'foreground')
 			}
-			const booking = 'Booking SAM123 for Sam Example, seat 12A'
-			yield* save(booking, '12A')
-			yield* save('Separate boarding pass for Sam Example: 18B, SAM123', '18B', 'boarding-pass')
-			yield* save(booking, '14C')
-			const revised = yield* save('Booking SAM123 for Sam Example, seat 16D', '16D')
+			const ticket = 'Boarding pass SAM123 for Sam Example, seat 12A'
+			yield* save(ticket, '12A')
+			yield* save('Separate boarding pass for Sam Example: 18B, SAM123', '18B')
+			const revised = yield* save(ticket, '14C')
 			const saved = yield* flights.list
 			assert.deepStrictEqual(
 				Array.map(saved[0]?.travellers ?? [], traveller => traveller.seat),
-				[Option.some('16D'), Option.some('18B')]
+				[Option.some('14C'), Option.some('18B')]
 			)
 			assert.strictEqual(revised.receipt.updated.count, 1)
 		})

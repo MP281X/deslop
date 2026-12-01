@@ -135,16 +135,24 @@ function alikeFrom(entries: readonly Traveller[], entry: Traveller, index: numbe
 	)
 }
 
-// The ticket's word on a traveller: its status always, every other field only where it prints one, and a boarding pass once any was read.
+// A pass without a seat can keep its badge without vouching for a seat from the booking.
+function passSeatOf(traveller: SavedTraveller) {
+	return Option.filter(traveller.seat, () => traveller.boardingPass && traveller.seatOnPass !== false)
+}
+
+// Keep the newest seat printed on a pass, otherwise the newest seat the booking supplied.
 function updated(held: SavedTraveller, incoming: SavedTraveller) {
 	const importKeys = Array.union(held.importKeys ?? [], incoming.importKeys ?? [])
+	const boardingPass = held.boardingPass || incoming.boardingPass
+	const passSeat = newer(passSeatOf(held), passSeatOf(incoming))
 	return {
 		boardingGroup: newer(held.boardingGroup, incoming.boardingGroup),
-		boardingPass: held.boardingPass || incoming.boardingPass,
+		boardingPass,
 		confirmation: newer(held.confirmation, incoming.confirmation),
 		...(Array.isReadonlyArrayNonEmpty(importKeys) && {importKeys}),
 		name: newer(held.name, incoming.name),
-		seat: newer(held.seat, incoming.seat),
+		seat: Option.orElse(passSeat, () => newer(held.seat, incoming.seat)),
+		...(boardingPass && Option.isNone(passSeat) && {seatOnPass: false as const}),
 		status: incoming.status,
 		ticket: newer(held.ticket, incoming.ticket)
 	} satisfies SavedTraveller
@@ -205,7 +213,7 @@ function joined(seating: Seating, incoming: SavedTraveller) {
 	}
 }
 
-// A reservation can correct a named traveller's seat under the same reference; a separate pass needs stronger evidence.
+// The reservation and its first seated pass can disagree on the seat; two seated passes need stronger evidence.
 function seat(seating: Seating, incoming: SavedTraveller, alikeCount: number, namedOnce: boolean) {
 	return Option.getOrElse(wholeReservation(seating, incoming), () =>
 		pipe(
@@ -217,7 +225,11 @@ function seat(seating: Seating, incoming: SavedTraveller, alikeCount: number, na
 					namedOnce &&
 					evidence.name &&
 					Array.isArrayNonEmpty(Array.intersection(held.importKeys ?? [], incoming.importKeys ?? []))
-				const sameReservation = seating.reservation && namedOnce && evidence.code && evidence.name
+				const sameReservation =
+					namedOnce &&
+					evidence.code &&
+					evidence.name &&
+					(seating.reservation || (Option.isSome(passSeatOf(incoming)) && Option.isNone(passSeatOf(held))))
 				if (
 					!evidence.ticket &&
 					(differ(codeOf(held), codeOf(incoming)) ||
