@@ -13,7 +13,7 @@ gh stack rebase [--upstack]          # before a push, or above a changed layer
 gh stack submit --auto               # first push: each PR a draft on its parent
 gh stack push                        # later rounds
 gh stack sync --prune                # after a merge below
-gh stack unstack; gh stack init <bottom> …; gh stack submit --auto   # re-split: `modify` is interactive
+gh stack unstack; gh stack init <bottom> …; gh stack submit --auto   # re-split after moving commits with git and closing dropped layers' PRs; `modify` is interactive
 ```
 
 GitLab stacks act on the stack selected in this worktree. A commit's first message line is its MR's title (`Draft: ` opens a draft); `sync` never edits an existing MR. In a worktree, start one with `glab stack infer`, never `glab stack create`.
