@@ -1,21 +1,11 @@
-import {Array, Boolean, Context, Effect, HashMap, Layer, Order, Schedule, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Boolean, Context, Effect, Layer, Order, Schedule, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
-import {listEvents} from '@deslop/runtime/shared/list'
-
-import {
-	CatalogueRow,
-	Chapter,
-	ChapterState,
-	ChaptersError,
-	ReadingError,
-	ReadingPosition,
-	Series,
-	keyOf
-} from './contract.ts'
+import {makeCatalogue, manifestKey} from './catalogue.ts'
+import {Chapter, ChapterState, ChaptersError, Series, keyOf} from './contract.ts'
 import {makeDiscovery, missingRanges} from './discovery.ts'
 import {migrations, readingMigrations} from './migrations.ts'
 
@@ -25,7 +15,7 @@ import {Push} from '#push/server.ts'
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
 		readonly chapters: never
-		readonly reading: never
+		readonly [manifest: `manifest:${string}`]: never
 	}
 }
 
@@ -38,7 +28,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 		const sql = yield* SqlClient.SqlClient
 		const discover = yield* makeDiscovery
 		const push = yield* Push
-		const withReactivity = Effect.provideService(Reactivity.Reactivity, yield* Reactivity.Reactivity)
+		const catalogueReads = yield* makeCatalogue
 
 		const listStates = SqlSchema.findAll({
 			Request: Schema.Void,
@@ -49,17 +39,6 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			Request: Schema.Void,
 			Result: Chapter,
 			execute: () => sql`SELECT * FROM chapters WHERE notified = 0 ORDER BY number, series`
-		})
-		const listCatalogue = SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: CatalogueRow,
-			// Newest first, as the iPhone lists them.
-			execute: () => sql`SELECT series, number, title, pages, postedAt FROM chapters ORDER BY number DESC, series`
-		})
-		const listReading = SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: ReadingPosition,
-			execute: () => sql`SELECT * FROM ${sql(ReadingPosition.table)}`
 		})
 		const insertChapter = SqlSchema.void({
 			Request: Chapter.insert,
@@ -79,13 +58,6 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				WHERE series = ${row.series} AND number = ${row.number}
 			`
 		})
-		// Community imports and chapter revisions must not overwrite the reader's place.
-		const write = SqlSchema.void({
-			Request: ReadingPosition.insert,
-			execute: row =>
-				sql`INSERT INTO ${sql(ReadingPosition.table)} ${sql.insert(row)} ON CONFLICT (series, number) DO UPDATE SET done = excluded.done, page = excluded.page`
-		})
-
 		const states = Effect.mapError(listStates(), asStorageChaptersError)
 
 		const sync = Effect.gen(function* () {
@@ -123,7 +95,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 									{concurrency: 1, discard: true}
 								)
 							),
-							Reactivity.mutation(['chapters']),
+							Reactivity.mutation(['chapters', ...Array.map([...inserts, ...round.revisions], manifestKey)]),
 							sql.withTransaction,
 							Effect.mapError(asStorageChaptersError)
 						)
@@ -220,39 +192,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			Effect.forkScoped
 		)
 
-		return {
-			// What the iPhone watches: the whole list, then the chapters each commit changed; a page turn rereads saved places, not page lists.
-			events: pipe(
-				listEvents(
-					pipe(
-						Stream.zipLatest(sql.reactive(['chapters'], listCatalogue()), sql.reactive(['reading'], listReading())),
-						Stream.mapError(asStorageChaptersError),
-						Stream.map(pair => {
-							const saved = HashMap.fromIterable(
-								Array.map(pair[1], position => [keyOf(position), {done: position.done, page: position.page}] as const)
-							)
-							return Array.map(pair[0], row => ({...row, reading: HashMap.get(saved, keyOf(row))}))
-						})
-					),
-					keyOf
-				),
-				Stream.map(Struct.pick(['reset', 'upserted'])),
-				Stream.withSpan('Chapters.events', {attributes: {'rpc.stream': true}})
-			),
-			write: Effect.fn('Chapters.write')(function* (update: typeof ReadingPosition.insert.Type) {
-				yield* Effect.annotateCurrentSpan({
-					chapter: update.number,
-					done: update.done,
-					page: update.page,
-					series: update.series
-				})
-				yield* pipe(
-					write(update),
-					Reactivity.mutation(['reading']),
-					Effect.mapError(cause => ReadingError.make({cause, message: 'The reading position could not be saved.'}))
-				)
-			}, withReactivity)
-		}
+		return catalogueReads
 	})
 }) {
 	// The historical chapters ledger also creates devices and deliveries; the reading ledger runs after it.
