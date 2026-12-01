@@ -20,7 +20,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import type {ToolbarAction, ToolbarMenuItem, ToolbarOptions} from '@deslop/components/model'
-import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -326,7 +326,11 @@ const Screen = Component.define({
 			pending,
 			// A route the page does not answer comes before whatever failed to load.
 			reads: Boolean.match(notFound, {
-				onFalse: () => [model.account, model.flights, model.travel],
+				onFalse: () => [
+					model.account,
+					model.flights,
+					...Array.filter([model.travel], result => Option.exists(AsyncResult.cause(result), needsSignInCause))
+				],
 				onTrue: () => Array.empty<AsyncResult.AsyncResult<unknown, unknown>>()
 			}),
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),

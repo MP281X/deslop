@@ -7,9 +7,11 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
-import {isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {OpenUrl, Shell, observeRead, readState, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
+import {AuthError} from '@deslop/runtime/shared/auth'
+import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ScopeReadFailure, ScopeReads, ScopeRoute, levelOf, rangeOf, traceMissing} from '#reads'
@@ -31,11 +33,13 @@ import {detailOf, traceMenu, traceRow} from '#traces/screen.ts'
 
 const OVERVIEW_NOTICE = {failed: 'Couldn’t load operations', stale: 'Couldn’t refresh operations'}
 
+const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: Overview})
 const TraceRead = AsyncResult.Schema({error: ScopeReadFailure, success: TraceTree})
 
 type Model = typeof Model.Type
 const Model = Schema.Struct({
+	account: AccountRead,
 	chartWidth: Schema.Finite,
 	history: Schema.Array(ScopeRoute),
 	historyIndex: Schema.Int,
@@ -44,13 +48,12 @@ const Model = Schema.Struct({
 	overview: OverviewRead,
 	picking: Schema.Boolean,
 	route: ScopeRoute,
-	signOutAccount: Schema.UndefinedOr(Schema.String),
 	trace: Schema.optionalKey(Schema.Struct({id: TraceId, result: TraceRead}))
 })
 
 type Message = typeof Message.Type
 const Message = UiSchema.TaggedEnum({
-	Account: {signOutAccount: Schema.UndefinedOr(Schema.String)},
+	Account: {result: AccountRead},
 	Action: {id: Schema.String},
 	Back: {},
 	OpenLink: {url: Schema.String},
@@ -191,6 +194,7 @@ function screenFor(iphone: boolean) {
 		props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: ScopeRoute})
 	}).make({
 		init: $ => ({
+			account: AsyncResult.initial(),
 			chartWidth: 0,
 			history: [$.props.route],
 			historyIndex: 0,
@@ -198,8 +202,7 @@ function screenFor(iphone: boolean) {
 			opened: Option.none(),
 			overview: AsyncResult.initial(),
 			picking: false,
-			route: $.props.route,
-			signOutAccount: undefined
+			route: $.props.route
 		}),
 		parts: (p, model) => {
 			const selected = selectionFor(model)
@@ -255,7 +258,14 @@ function screenFor(iphone: boolean) {
 				pickApp: p.part((el, event: string, id: string) => el.on(event, () => Message.Action({id}))),
 				picking: model.picking,
 				range: rangeOf(model.route.search),
-				reads: Boolean.match(notFound, {onFalse: () => [model.overview, read], onTrue: () => []}),
+				reads: Boolean.match(notFound, {
+					onFalse: () => [
+						model.account,
+						model.overview,
+						...Array.filter([read], result => Option.exists(AsyncResult.cause(result), needsSignInCause))
+					],
+					onTrue: () => []
+				}),
 				resize: p.part((el, event: string) =>
 					el.on(event, payload => {
 						if (
@@ -301,7 +311,8 @@ function screenFor(iphone: boolean) {
 						})
 					)
 				},
-				signOutAccount: model.signOutAccount,
+				signOutAccount: Option.getOrUndefined(Option.filter(AsyncResult.value(model.account), viewer => viewer.signOut))
+					?.name,
 				source: Option.getOrUndefined(source),
 				toolbar: {
 					actions: Boolean.match(placeActionsInDetail, {onFalse: () => actions, onTrue: Array.empty}),
@@ -323,10 +334,7 @@ function screenFor(iphone: boolean) {
 					'Scope/Account',
 					observeRead(
 						Shell.useSync(shell => shell.account),
-						result => {
-							const account = Option.getOrUndefined(Option.filter(AsyncResult.value(result), viewer => viewer.signOut))
-							return Message.Account({signOutAccount: account?.name})
-						}
+						result => Message.Account({result})
 					)
 				),
 				Subscription.make('Scope/Overview', rangeOf($.model.route.search), range =>
@@ -346,7 +354,7 @@ function screenFor(iphone: boolean) {
 			]
 		},
 		update: {
-			Account: ($, message) => $.evolve({signOutAccount: message.signOutAccount}),
+			Account: ($, message) => $.evolve({account: message.result}),
 			Action: ($, message) => {
 				if (message.id === 'back' || message.id === 'dismissed') return back($, iphone, message.id === 'dismissed')
 				if (String.startsWith('app:')(message.id)) {

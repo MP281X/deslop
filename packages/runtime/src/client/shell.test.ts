@@ -30,6 +30,7 @@ import {blockingFailure, isDeniedCause, keepValueThroughOutages, reconnectOnDrop
 import {Shell, layerShell, observeRead, readState, signOutMessage} from '#client/shell.ts'
 import {AuthError, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
+import type {Account} from '#shared/schema.ts'
 
 function isSignOut(payload: unknown) {
 	return Predicate.hasProperty(payload, 'id') && payload.id === 'sign-out'
@@ -54,21 +55,25 @@ const transport = Layer.mergeAll(
 	RpcSerialization.layerSchemaBinary(),
 	layerRpcStreamClient
 )
-const host = Layer.provide(
-	layerShell(
-		transport,
-		{
-			acceptSignIn: Effect.succeedNone,
-			endSession: Effect.succeed({local: 'ended', remote: 'confirmed'} as const),
-			read: Effect.succeed({...DEVELOPER, signOut: false})
-		},
-		false
-	),
-	Layer.succeed(
-		HttpClient.HttpClient,
-		HttpClient.make(() => Effect.die('No HTTP expected'))
+function testHost(read: Effect.Effect<Account, AuthError>) {
+	return Layer.provide(
+		layerShell(
+			transport,
+			{
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.succeed({local: 'ended', remote: 'confirmed'} as const),
+				read
+			},
+			true
+		),
+		Layer.succeed(
+			HttpClient.HttpClient,
+			HttpClient.make(() => Effect.die('No HTTP expected'))
+		)
 	)
-)
+}
+
+const host = testHost(Effect.succeed({...DEVELOPER, signOut: false}))
 
 it.effect(
 	'the shell keeps transport services and fences the protocol from the previous account generation',
@@ -158,9 +163,25 @@ it.layer(host)(test => {
 	)
 
 	test.effect(
+		'a pane can ask the shell to sign in even when the account read succeeded',
+		Effect.fnUntraced(function* () {
+			const shell = yield* Shell
+			const registry = yield* AtomRegistry.AtomRegistry
+			const account = yield* mount(observeRead(shell.account, Function.identity))
+			yield* account.until(AsyncResult.isSuccess)
+			const pane = yield* mount(
+				observeRead(Atom.make(Effect.fail(AuthError.make({message: 'The pane asks for sign-in'}))), Function.identity)
+			)
+			yield* pane.until(AsyncResult.isFailure)
+			assert.isTrue(registry.get(shell.signInRequested))
+		})
+	)
+
+	test.effect(
 		'a mounted refusal clears its value and only an authorized answer lifts it',
 		Effect.fnUntraced(function* () {
 			const shell = yield* Shell
+			const registry = yield* AtomRegistry.AtomRegistry
 			const first = yield* Queue.unbounded<string, AuthError>()
 			const next = yield* Queue.unbounded<string, AuthError>()
 			const attempts = MutableRef.make(0)
@@ -182,11 +203,25 @@ it.layer(host)(test => {
 			const refused = yield* pane.next
 			assert.isTrue(Option.isNone(AsyncResult.value(refused)))
 			assert.isTrue(isDeniedCause(Option.getOrThrow(blockingFailure(refused))))
+			assert.isFalse(registry.get(shell.signInRequested))
 
 			yield* Effect.sync(shell.retry)
 			assert.isTrue(isDeniedCause(Option.getOrThrow(blockingFailure(yield* pane.until(AsyncResult.isWaiting)))))
 			yield* Queue.offer(next, 'authorized')
 			assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* pane.until(AsyncResult.isSuccess))), 'authorized')
+		})
+	)
+})
+
+it.layer(testHost(Effect.fail(AuthError.make({message: 'Sign in first'}))))(test => {
+	test.effect(
+		'the account asking for sign-in sends the shell to sign in',
+		Effect.fnUntraced(function* () {
+			const shell = yield* Shell
+			const registry = yield* AtomRegistry.AtomRegistry
+			const account = yield* mount(observeRead(shell.account, Function.identity))
+			yield* account.until(AsyncResult.isFailure)
+			assert.isTrue(registry.get(shell.signInRequested))
 		})
 	)
 })
