@@ -3,7 +3,7 @@ import type {Html} from '@effect/ui/html'
 
 import {Array, Boolean, Function, Number, Option} from 'effect'
 
-import {History, Sparkline} from './chart.ts'
+import {History, Sparkline, Stacked} from './chart.ts'
 import {Card, ControlButton, DetailSkeleton, Icon, Layout, ListDetail, Notice, styles, webStyle} from './design.ts'
 import {Row} from './menu.ts'
 
@@ -343,6 +343,7 @@ export function webComponents<M>(options: {hue: Hue}): Components<Html.H<M>, Pan
 			section: Section,
 			skeleton: DetailSkeleton,
 			sparkline: Sparkline,
+			stacked: Stacked,
 			status: (h, status) => Status(h, status, options.hue),
 			text: Text,
 			textField: TextField,

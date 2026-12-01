@@ -22,7 +22,7 @@ import {
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import {Measured} from './design.ts'
-import {nativeStyles} from './theme.ts'
+import {nativeColor, nativeStyle, nativeStyles} from './theme.ts'
 
 import {
 	PERCENT,
@@ -33,8 +33,11 @@ import {
 	pointNear,
 	pointReadout,
 	restartPositions,
+	stackedChart,
+	stackedStyles,
 	traceSegments
 } from '#src/shared/chart.ts'
+import type {StackedOptions} from '#src/shared/chart.ts'
 import type {HistoryOptions, SparklineOptions} from '#src/shared/components.ts'
 import type {Absent} from '#src/shared/model.ts'
 import {palettes} from '#src/shared/styles.ts'
@@ -473,4 +476,72 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions,
 				)
 		}
 	})
+}
+
+export function Stacked<M>(h: Native.H<M>, options: StackedOptions, scheme: Scheme) {
+	const chart = stackedChart(options)
+	const styles = nativeStyles(scheme)
+	return h.view.style(nativeStyle(scheme, stackedStyles.card)).children(
+		h.view
+			.style(nativeStyle(scheme, stackedStyles.head))
+			.children(
+				h.text.style(styles.tileValue).prop('accessibilityRole', 'header').children(options.title),
+				h.text.style(styles.scale).children(options.summary)
+			),
+		Scrub(h, {
+			key: options.pointKey,
+			view: cursor => {
+				const selected = pipe(
+					chart.points,
+					Array.findFirst(point => point.at === cursor.at),
+					Option.map(point => pointReadout(point, chart.max))
+				)
+				return cursor.track(h.view.style(nativeStyle(scheme, stackedStyles.plot)), chart.points).children(
+					Array.map(chart.columns, column => {
+						const readout = pointReadout(column.point, chart.max)
+						return h.view
+							.key(String.String(column.point.at))
+							.prop('accessible', true)
+							.prop('accessibilityRole', 'image')
+							.prop('accessibilityLabel', Array.join([readout.time, ...readout.values], ', '))
+							.style(stackedStyles.column)
+							.children(
+								Array.map(column.stack, segment =>
+									h.view
+										.key(segment.label)
+										.style({
+											...stackedStyles.bar,
+											backgroundColor: nativeColor(scheme, segment.color),
+											height: `${segment.height}%`
+										})
+								)
+							)
+					}),
+					Array.fromOption(Option.map(selected, point => PointReadout(h, point, palettes[scheme].ink, scheme)))
+				)
+			}
+		}),
+		h.view
+			.style(stackedStyles.ruler)
+			.prop('accessibilityElementsHidden', true)
+			.children(
+				Array.map(chart.columns, column =>
+					h.text
+						.key(String.String(column.point.at))
+						.style(nativeStyle(scheme, stackedStyles.axis))
+						.children(column.label)
+				)
+			),
+		h.view.style(stackedStyles.legend).children(
+			Array.map(options.series, series =>
+				h.view
+					.key(series.label)
+					.style(stackedStyles.item)
+					.children(
+						h.view.style({...styles.dot, backgroundColor: nativeColor(scheme, series.color)}),
+						h.text.style(styles.scale).children(series.label)
+					)
+			)
+		)
+	)
 }

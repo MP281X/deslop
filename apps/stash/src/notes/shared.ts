@@ -198,6 +198,30 @@ export function savedOf(note: NoteItem, now: DateTime.Utc) {
 	return dayOf(note.createdAt, now)
 }
 
+// The live queue is newest first. A local calendar day may be 23 or 25 hours.
+export function savedDays(notes: readonly NoteItem[], zone: DateTime.TimeZone) {
+	return Array.match(notes, {
+		onEmpty: () => [],
+		onNonEmpty: entries =>
+			pipe(
+				entries,
+				Array.map(note => {
+					const date = DateTime.setZone(note.createdAt, zone)
+					return {date, day: DateTime.formatIsoDate(date), note}
+				}),
+				Array.groupWith((left, right) => left.day === right.day),
+				Array.map(group => {
+					const first = Array.headNonEmpty(group)
+					return {
+						date: DateTime.startOf(first.date, 'day'),
+						key: first.day,
+						notes: Array.map(group, entry => entry.note)
+					}
+				})
+			)
+	})
+}
+
 export function issueOf(note: NoteItem) {
 	return Option.getOrElse(note.issue, () => `Couldn’t read this ${subjectOf(note)}`)
 }

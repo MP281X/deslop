@@ -4,7 +4,7 @@ import {Pressable} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Function, Number, Option, String} from 'effect'
 
-import {History, Sparkline} from './chart.ts'
+import {History, Sparkline, Stacked} from './chart.ts'
 import {Card, DetailSkeleton, Layout, ListDetail, Measured, nativeControls} from './design.ts'
 import {systemRow} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
@@ -385,6 +385,7 @@ export function nativeComponents<M>(appearance: {
 			section: Section,
 			skeleton: h => DetailSkeleton(h, scheme),
 			sparkline: (h, options) => Sparkline(h, options, scheme),
+			stacked: (h, options) => Stacked(h, options, scheme),
 			status: Status,
 			text: Text,
 			textField: TextField,

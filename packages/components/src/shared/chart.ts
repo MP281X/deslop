@@ -4,6 +4,7 @@ import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, Rec
 
 import type {HistoryOptions} from '#src/shared/components.ts'
 import type {Absent} from '#src/shared/model.ts'
+import {colors, styles} from '#src/shared/styles.ts'
 
 const STEPS = [1, 2, 2.5, 5, 10]
 
@@ -45,13 +46,17 @@ function level(value: number, max: number) {
 }
 
 type PointSeries = {label: string; prefix?: string | Absent; readings: readonly Reading[]; unit: string}
-type PointValue = {label: string; text: string; value?: number}
-type SamplePoint = {at: number; left: number; values: readonly PointValue[]}
+export type SamplePoint = {
+	at: number
+	left: number
+	time?: string
+	values: readonly {label: string; text: string; value?: number}[]
+}
 
 export const PointMessage = UiSchema.TaggedEnum({Point: {at: Schema.optional(Schema.Finite)}})
 
 // Join on the recorded instant, never the painted step or the nearest value in another series.
-export function sampledPoints(series: readonly PointSeries[], now: DateTime.Utc, duration = HOUR) {
+function sampledPoints(series: readonly PointSeries[], now: DateTime.Utc, duration = HOUR) {
 	return pipe(
 		series,
 		Array.flatMap((line, index) =>
@@ -99,7 +104,7 @@ export function sampledPoints(series: readonly PointSeries[], now: DateTime.Utc,
 	)
 }
 
-export function historyPoints(options: HistoryOptions) {
+export function historyPoints(options: HistoryOptions): SamplePoint[] {
 	return sampledPoints(
 		[{label: options.pointLabel, prefix: options.pointPrefix, readings: options.readings, unit: options.unit}],
 		options.now,
@@ -130,11 +135,13 @@ export function stepPoint(points: readonly SamplePoint[], at: number | Absent, f
 }
 
 export function pointReadout(point: SamplePoint, max: number) {
-	const time = pipe(
-		DateTime.formatIso(DateTime.makeUnsafe(point.at)),
-		String.replace('T', ' '),
-		String.replace(/(?:\.000)?Z$/u, ' UTC')
-	)
+	const time =
+		point.time ??
+		pipe(
+			DateTime.formatIso(DateTime.makeUnsafe(point.at)),
+			String.replace('T', ' '),
+			String.replace(/(?:\.000)?Z$/u, ' UTC')
+		)
 	return {
 		left: point.left,
 		marks: Array.flatMap(point.values, item =>
@@ -146,6 +153,63 @@ export function pointReadout(point: SamplePoint, max: number) {
 		values: Array.map(point.values, item => `${item.label} ${item.text}`)
 	}
 }
+
+export type StackedOptions = {
+	bins: readonly {at: number; label: string; title: string; values: readonly number[]}[]
+	label: string
+	pointKey: string
+	series: readonly {color: string; label: string}[]
+	summary: string
+	title: string
+}
+
+// Each occupied group gets one slot; the date labels, not a continuous axis, name them.
+export function stackedChart(options: StackedOptions) {
+	const max = Array.reduce(options.bins, 1, (size, bin) => Number.max(size, Number.sumAll(bin.values)))
+	const columns = Array.map(options.bins, (bin, index) => {
+		const stack = Array.flatMap(options.series, (series, i) => {
+			const count = bin.values[i] ?? 0
+			if (count <= 0) return []
+			return [{...series, count, height: (count / max) * PERCENT}]
+		})
+		const point: SamplePoint = {
+			at: bin.at,
+			left: ((index + 0.5) / options.bins.length) * PERCENT,
+			time: bin.title,
+			values: Array.map(stack, segment => ({label: segment.label, text: String.String(segment.count)}))
+		}
+		return {label: bin.label, point, stack}
+	})
+	return {columns, max, points: Array.map(columns, column => column.point)}
+}
+
+export const stackedStyles = {
+	axis: {...styles.scale, flex: 1, minWidth: 0, textAlign: 'center'},
+	bar: {borderRadius: 2, maxWidth: 26, width: '63%'},
+	card: {...styles.tile, display: 'flex', flexDirection: 'column', margin: 0},
+	column: {
+		alignItems: 'center',
+		display: 'flex',
+		flex: 1,
+		flexDirection: 'column-reverse',
+		height: '100%',
+		minWidth: 0
+	},
+	head: {...styles.overlineLine, flexWrap: 'wrap'},
+	item: {alignItems: 'center', display: 'flex', flexDirection: 'row', gap: 5},
+	legend: {columnGap: 10, display: 'flex', flexDirection: 'row', flexWrap: 'wrap', rowGap: 3},
+	plot: {
+		borderBottomColor: colors.rule,
+		borderBottomWidth: 1,
+		display: 'flex',
+		flexDirection: 'row',
+		height: 64,
+		position: 'relative'
+	},
+	ruler: {display: 'flex', flexDirection: 'row'},
+	summary: styles.scale,
+	title: styles.tileValue
+} as const
 
 // Clip readings to the window; missing readings break a trace instead of showing a zero.
 function windowed(readings: readonly Reading[], now: DateTime.Utc, duration: Duration.Duration) {

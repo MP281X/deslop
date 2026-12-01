@@ -7,9 +7,10 @@ import {
 	axisPosition,
 	gapSpans,
 	historyChart,
+	historyPoints,
 	pointNear,
 	pointReadout,
-	sampledPoints,
+	stackedChart,
 	stepPoint,
 	tracePaths
 } from '#src/shared/chart.ts'
@@ -22,6 +23,35 @@ const now = time(60)
 function reading(from: number, to: number, value: number) {
 	return {from: time(from), time: time(to), value: Option.some(value)}
 }
+
+it('scales stacked groups by their totals and reads only the sources in the selected group', () => {
+	const chart = stackedChart({
+		bins: [
+			{at: 1, label: '1 Dec', title: '1 Dec · 2 saves', values: [0, 2]},
+			{at: 5, label: '5 Dec', title: '5 Dec · 4 saves', values: [1, 3]}
+		],
+		label: 'Saves by date and source',
+		pointKey: 'queue',
+		series: [
+			{color: 'white', label: 'X'},
+			{color: 'orange', label: 'Web'}
+		],
+		summary: '1 Dec – 5 Dec',
+		title: '6 saves'
+	})
+	assert.deepStrictEqual(
+		Array.map(chart.columns, column => Array.map(column.stack, segment => segment.height)),
+		[[50], [25, 75]]
+	)
+	assert.deepStrictEqual(
+		Option.map(pointNear(chart.points, 75), point => pointReadout(point, chart.max)),
+		Option.some({left: 75, marks: [], time: '5 Dec · 4 saves', values: ['X 1', 'Web 3']})
+	)
+	assert.deepStrictEqual(
+		Option.map(pointNear(chart.points, 25), point => pointReadout(point, chart.max)),
+		Option.some({left: 25, marks: [], time: '1 Dec · 2 saves', values: ['Web 2']})
+	)
+})
 
 it('aligns timestamps and restarts to the same trailing hour', () => {
 	assert.strictEqual(axisPosition(time(15), now), 25)
@@ -136,46 +166,44 @@ it('projects the same readings and recent restart into different rolling windows
 	assert.strictEqual(hourly.max, 80)
 })
 
-it('reads only exact sample instants and leaves unmatched series blank', () => {
-	const points = sampledPoints(
-		[
-			{
-				label: 'CPU',
-				readings: [reading(5, 15, 2.41783), {from: time(15), time: time(30), value: Option.none()}, reading(40, 60, 0)],
-				unit: '%'
-			},
-			{
-				label: 'API',
-				prefix: '$',
-				readings: [{...reading(15, 30, 0.000123), approximate: true, at: time(15)}],
-				unit: ''
-			},
-			...Array.makeBy(10, i => ({label: `Worker ${i + 1}`, readings: [reading(40, 60, i)], unit: '%'}))
-		],
-		now
-	)
+const pointHistory = {
+	empty: 'No CPU readings',
+	now,
+	pointKey: 'cpu',
+	pointLabel: 'CPU',
+	restarts: [],
+	ruler: [],
+	summary: '',
+	title: 'CPU',
+	unit: '%'
+} as const
+
+it('steps only through recorded sample instants and skips a missing reading', () => {
+	const points = historyPoints({
+		...pointHistory,
+		readings: [
+			{...reading(5, 15, 2.41783), approximate: true, at: time(10)},
+			{from: time(15), time: time(30), value: Option.none()},
+			reading(40, 60, 0)
+		]
+	})
 	const left = Option.getOrThrow(pointNear(points, 0))
 	const right = Option.getOrThrow(pointNear(points, 100))
-	assert.strictEqual(left.left, 25)
+	assert.strictEqual(left.at, DateTime.toEpochMillis(time(10)))
 	assert.strictEqual(right.left, 100)
 	assert.strictEqual(Option.getOrThrow(pointNear(points, 50)).at, left.at)
 	assert.strictEqual(Option.getOrThrow(stepPoint(points, left.at, false)).at, left.at)
 	assert.strictEqual(Option.getOrThrow(stepPoint(points, right.at, false)).at, left.at)
 	assert.strictEqual(Option.getOrThrow(stepPoint(points, right.at, true)).at, right.at)
-	assert.deepStrictEqual(Array.take(pointReadout(left, 100).values, 3), [
-		'CPU 2.41783%',
-		'API ~$0.000123',
-		'Worker 1 —'
-	])
-	assert.deepStrictEqual(Array.take(pointReadout(right, 100).values, 3), ['CPU 0%', 'API —', 'Worker 1 0%'])
-	assert.lengthOf(pointReadout(right, 100).values, 12)
+	assert.deepStrictEqual(pointReadout(left, 100).values, ['CPU ~2.41783%'])
+	assert.deepStrictEqual(pointReadout(right, 100).values, ['CPU 0%'])
 })
 
 it('keeps the recorded time and value as the live window moves', () => {
 	const at = DateTime.makeUnsafe(59 * 60_000 + 123)
-	const series = [{label: 'CPU', readings: [{...reading(50, 59, 5), time: at}, reading(59, 60, 10)], unit: '%'}]
-	const short = sampledPoints(series, time(59.5), Duration.minutes(10))
-	const long = sampledPoints(series, time(60.5), Duration.days(30))
+	const readings = [{...reading(50, 59, 5), time: at}, reading(59, 60, 10)]
+	const short = historyPoints({...pointHistory, duration: Duration.minutes(10), now: time(59.5), readings})
+	const long = historyPoints({...pointHistory, duration: Duration.days(30), now: time(60.5), readings})
 	const before = pointReadout(Option.getOrThrow(Array.head(short)), 100)
 	const after = pointReadout(Option.getOrThrow(Array.head(long)), 100)
 	assert.notStrictEqual(before.left, after.left)
