@@ -112,6 +112,7 @@ NativeApp.register(
 		Layer.provideMerge(
 			layerActions,
 			layerIPhoneShell({
+				keepView: true,
 				name: 'auth',
 				replace: person => isHome(person) && person.search.person !== undefined,
 				route: AuthRoute

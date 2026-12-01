@@ -25,6 +25,7 @@ import {deleteItem} from '@deslop/components/components'
 import type {ToolbarAction} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
+import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {countOf, dayOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -79,6 +80,7 @@ export const notesFields = {
 	revision: Schema.Int,
 	route: StashRoute,
 	save: Schema.UndefinedOr(Schema.Struct({problem: Schema.UndefinedOr(Schema.String)})),
+	savedSignOut: Schema.optionalKey(Schema.Boolean),
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
 	selectedId: Schema.UndefinedOr(NoteId),
 	tag: Schema.UndefinedOr(TagName)
@@ -286,14 +288,20 @@ function readerPictures(note: NoteItem, gallery: readonly string[]) {
 }
 
 function reader(state: NotesModel, now: DateTime.Utc) {
-	const found = present(state)
-	if (found === undefined) return undefined
-	const note = found.item
 	const notes = allNotes(state)
+	const found = present(state)
+	const saved = pipe(
+		notes,
+		Array.findFirst(item => item.id === state.selectedId),
+		Option.filter(() => isSavedRead(state.notes) && !denied(state.detail))
+	)
+	const note = found?.item ?? Option.getOrUndefined(saved)
+	if (note === undefined) return undefined
+	const savedOnly = found === undefined
 	return {
 		body: pipe(
-			found.body,
-			Option.orElse(() => Option.map(found.savedText, savedTextBody)),
+			found?.body ?? Option.none(),
+			Option.orElse(() => Option.map(found?.savedText ?? Option.none(), savedTextBody)),
 			Option.getOrUndefined
 		),
 		denied: denied(state.gallery),
@@ -307,7 +315,7 @@ function reader(state: NotesModel, now: DateTime.Utc) {
 			Array.take(4),
 			Array.map(item => rowOf(item, now, state.pending))
 		),
-		retry: readerRetry(state),
+		retry: Boolean.match(savedOnly, {onFalse: () => readerRetry(state), onTrue: Function.constant(SAVED_VIEW)}),
 		saved: savedOf(note, now),
 		source: sourceLabelOf(note),
 		status: readerStatus(note),
@@ -414,12 +422,12 @@ function queueActions(state: NotesModel, signingOut: boolean) {
 			menu: [
 				{checked: state.kind === undefined, id: 'source-all', label: 'All sources'},
 				...Array.map(Kind.literals, kind => ({checked: state.kind === kind, id: `source-${kind}`, label: kinds[kind]})),
-				...Array.fromOption(
-					pipe(
-						AsyncResult.value(state.account),
-						Option.filter(account => account.signOut),
-						Option.map(() => ({disabled: state.pending || signingOut, id: 'sign-out', label: 'Sign out'}))
-					)
+				...Boolean.match(
+					state.savedSignOut === true || Option.exists(AsyncResult.value(state.account), account => account.signOut),
+					{
+						onFalse: Array.empty,
+						onTrue: () => [{disabled: state.pending || signingOut, id: 'sign-out', label: 'Sign out'}]
+					}
 				)
 			],
 			symbol: 'line.3.horizontal.decrease'
@@ -454,19 +462,25 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		composing: state.composing,
 		detail,
 		detailActions: detailActions(state),
-		detailFailed: Option.isSome(
+		detailFailed:
+			detail === undefined &&
+			Option.isSome(
+				Boolean.match(state.selectedId === undefined, {
+					onFalse: () => blockingFailure(state.detail),
+					onTrue: () => blockingFailure(queue)
+				})
+			),
+		detailLoading:
+			detail === undefined &&
 			Boolean.match(state.selectedId === undefined, {
-				onFalse: () => blockingFailure(state.detail),
-				onTrue: () => blockingFailure(queue)
-			})
-		),
-		detailLoading: Boolean.match(state.selectedId === undefined, {
-			onFalse: () => AsyncResult.isInitial(state.detail),
-			onTrue: () => AsyncResult.isInitial(queue)
-		}),
+				onFalse: () => AsyncResult.isInitial(state.detail),
+				onTrue: () => AsyncResult.isInitial(queue)
+			}),
 		detailMissing: id !== undefined && Option.exists(AsyncResult.value(state.detail), NoteDetail.isAnyOf(['Missing'])),
 		draft: state.draft,
-		failed: Option.exists(blockingFailure(state.account), cause => !isDeniedCause(cause) && !needsSignInCause(cause)),
+		failed:
+			!isSavedRead(state.notes) &&
+			Option.exists(blockingFailure(state.account), cause => !isDeniedCause(cause) && !needsSignInCause(cause)),
 		list: {...dates, loading: AsyncResult.isInitial(queue)},
 		pending: state.pending,
 		queueActions: (signingOut: boolean) => queueActions(state, signingOut),

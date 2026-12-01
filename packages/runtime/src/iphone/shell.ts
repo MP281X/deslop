@@ -2,12 +2,13 @@ import 'react-native/Libraries/Core/setUpXHR'
 
 import type {Router} from '@effect/ui'
 
-import {Effect, Layer, Option, Schema, pipe} from 'effect'
+import {Boolean, Effect, Layer, Option, Predicate, Schema, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {openAuthSessionAsync} from 'expo-web-browser'
 import {fetch} from 'expo/fetch'
+import {Settings} from 'react-native'
 import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
@@ -18,7 +19,8 @@ import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {layerSocketProtocol} from '#client/protocol.ts'
 import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
-import type {SnapshotStorage} from '#client/snapshot.ts'
+import {SnapshotError, SnapshotLaunch} from '#client/snapshot.ts'
+import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerUpdates} from '#iphone/updates.ts'
@@ -41,6 +43,25 @@ export type IPhoneOffline = {
 type AccountText = typeof AccountText.Type
 const AccountText = Schema.fromJsonString(Account)
 
+function snapshotKey(entry: SnapshotEntry) {
+	return `deslop.snapshot.${entry}`
+}
+
+function writeSnapshotSetting(entry: SnapshotEntry, text: string) {
+	return Effect.try({
+		catch: cause => SnapshotError.make({cause}),
+		try: () => Settings.set({[snapshotKey(entry)]: text})
+	})
+}
+
+// The preference domain is already private to each installed app.
+const SNAPSHOT_SETTINGS = {
+	read: entry => Effect.sync(() => Schema.decodeUnknownOption(Schema.NonEmptyString)(Settings.get(snapshotKey(entry)))),
+	// Empty values carry neither a copy nor an epoch; write them across the native bridge.
+	remove: entry => writeSnapshotSetting(entry, ''),
+	write: writeSnapshotSetting
+} satisfies SnapshotStorage
+
 // Everything an iPhone app takes from its name: its origins and scheme, the Keychain session and router.
 export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly link?: (url: string) => Option.Option<IPhoneLink>
@@ -49,10 +70,15 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly offline?: IPhoneOffline
 	readonly replace?: (route: Routes['Type']) => boolean
 	readonly route: Routes
+	readonly keepView?: true
 	readonly snapshots?: SnapshotStorage
 	readonly store?: IPhoneSessionStore
 }) {
 	const origins = iphoneOrigins(options.name)
+	const snapshots = Boolean.match(options.keepView === true, {
+		onFalse: () => options.snapshots,
+		onTrue: () => SNAPSHOT_SETTINGS
+	})
 	const session = iphoneSession(
 		origins,
 		options.store ?? secureSession({deleteItemAsync, getItemAsync, setItemAsync}, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY),
@@ -95,8 +121,13 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			hasSession: session.hasSession,
 			...Option.match(Option.fromUndefinedOr(offline), {onNone: () => ({}), onSome: kept => ({offline: kept})}),
 			read: session.readIPhoneAccount(fetch),
-			...(options.snapshots !== undefined && {
-				snapshot: {app: options.name, origin: `${origins.appOrigin}\n${origins.authOrigin}`, storage: options.snapshots}
+			...(snapshots !== undefined && {
+				snapshot: {
+					app: options.name,
+					hasSession: Effect.map(Effect.option(session.hasSession), present => Option.contains(present, true)),
+					origin: `${origins.appOrigin}\n${origins.authOrigin}`,
+					storage: snapshots
+				}
 			})
 		},
 		false
@@ -117,6 +148,13 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	return Layer.mergeAll(
 		pipe(foreground, Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
 		layerUpdates,
+		Layer.succeed(
+			SnapshotLaunch,
+			Effect.map(
+				Effect.promise(() => Linking.getInitialURL()),
+				Predicate.isNull
+			)
+		),
 		OpenUrl.toLayer(request =>
 			Effect.ignore(
 				Effect.tryPromise({

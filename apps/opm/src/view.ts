@@ -113,7 +113,7 @@ function libraryOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 				onFalse: () =>
 					Boolean.match(screen.stale, {
 						onFalse: () => ({state: 'ready'}),
-						onTrue: () => ({retry: screen.retryCatalogue, state: 'stale', text: 'Couldn’t refresh chapters'})
+						onTrue: () => ({retry: screen.retryCatalogue, state: 'stale', text: 'Chapters may be out of date'})
 					}),
 				onTrue: () => ({state: 'loading'})
 			}),
@@ -142,7 +142,7 @@ export function Workspace<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S
 		notice: accountNotice(host, ui, screen.accountSignOut.problem),
 		reader: readerOf(host, screen, ui),
 		readingNotice: {
-			...(screen.stale && {catalogue: {retry: screen.retryCatalogue, text: 'Couldn’t refresh chapters'}}),
+			...(screen.stale && {catalogue: {retry: screen.retryCatalogue, text: 'Chapters may be out of date'}}),
 			...(screen.saveProblem !== undefined && {save: screen.saveProblem})
 		},
 		toolbar: {actions: toolbarOf(screen), choose: screen.choose}

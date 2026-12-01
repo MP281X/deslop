@@ -1,6 +1,19 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 
-import {Array, Boolean, Cause, DateTime, Function, Option, Predicate, Result, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	Cause,
+	DateTime,
+	Function,
+	Option,
+	Predicate,
+	Result,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -16,6 +29,7 @@ import {
 	workspaceNavigation
 } from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
+import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {DateTimeUtcFromFiniteMillis, TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
 
 import {DeployReads, DeployRoute, Execute, Operation, appOf, isDetail, rangeOf, selectedRange} from './reads.ts'
@@ -58,7 +72,6 @@ const navigation = workspaceNavigation(
 	(previous, target) => routeDepth(previous) === 0 && selectedRange(previous) === selectedRange(target)
 )
 
-// The screen's model and messages: each feature's part, and the route's. The shell owns the session, the clock and the retry.
 type Dialog = typeof Dialog.Type
 const Dialog = Schema.TaggedUnion({...exposuresDialogs, ...inventoryDialogs})
 
@@ -79,14 +92,17 @@ const Model = Schema.Struct({
 	implicitDetailVisible: Schema.Boolean,
 	requested: Schema.Array(Acknowledgment),
 	route: DeployRoute,
-	signOutAccount: Schema.UndefinedOr(Schema.String)
+	signOutAccount: Schema.UndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
 })
 
 const Message = UiSchema.TaggedEnum({
 	...exposuresMessages,
 	...inventoryMessages,
 	...metricsMessages,
-	Account: {admin: Schema.Boolean, signOutAccount: Schema.UndefinedOr(Schema.String)},
+	Account: {
+		admin: Schema.Boolean,
+		signOutAccount: Schema.UndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
+	},
 	Back: {},
 	ClosedDialog: {},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
@@ -99,7 +115,6 @@ const Message = UiSchema.TaggedEnum({
 })
 
 type Message = typeof Message.Type
-
 function dialogOf(model: Model) {
 	return Option.getOrUndefined(
 		Option.map(model.dialog, dialog => {
@@ -122,7 +137,6 @@ function dialogOf(model: Model) {
 		})
 	)
 }
-
 function rowAction(name: string, row: Row, rows: readonly Row[]) {
 	const item = row.item
 	if (name === 'run') {
@@ -147,7 +161,6 @@ function rowAction(name: string, row: Row, rows: readonly Row[]) {
 		onSome: request => Message.OpenedExposure(request)
 	})
 }
-
 function actionOf(rows: readonly Row[], action?: string) {
 	if (action === undefined) return undefined
 	if (Schema.is(TimeFrame)(action)) return Message.Range({range: action})
@@ -160,36 +173,29 @@ function actionOf(rows: readonly Row[], action?: string) {
 		Option.match({onNone: Function.constUndefined, onSome: row => rowAction(target.action, row, rows)})
 	)
 }
-
 function openLogs(model: Model) {
 	if (!model.admin) return Option.none()
 	return Option.filter(model.dialog, Dialog.isAnyOf(['Logs']))
 }
-
 function operationError(error: unknown) {
 	if (Predicate.isError(error)) return error.message
 	return String.String(error)
 }
-
 function logResult(result: AsyncResult.AsyncResult<string, unknown>) {
 	if (AsyncResult.isFailure(result)) return Option.some(Result.fail(operationError(Cause.squash(result.cause))))
 	return Option.map(AsyncResult.value(result), Result.succeed)
 }
-
 function liveRequest(ack: Acknowledgment, now: DateTime.Utc) {
 	return DateTime.isLessThan(now, ack.until)
 }
-
 function withRequest(line: string, request?: string) {
 	if (request === undefined) return line
 	return pipe([line, request], Array.filter(String.isNonEmpty), Array.join(' · '))
 }
-
 function missingApp(route: DeployRoute, inventory: InventoryRead) {
 	const id = appOf(route)
 	return id !== undefined && id !== MACHINE && absenceConfirmed(inventory, id)
 }
-
 function screenOf(model: Model, now: DateTime.Utc) {
 	const snapshot = Option.getOrUndefined(AsyncResult.value(model.inventory))
 	const history = Option.getOrUndefined(AsyncResult.value(model.metrics))
@@ -228,7 +234,7 @@ function screenOf(model: Model, now: DateTime.Utc) {
 		}
 	}
 	function menu(entry: Row) {
-		return rowMenu(model.admin, model.executing, entry, free)
+		return rowMenu(model.admin && !isSavedRead(model.inventory), model.executing, entry, free)
 	}
 	const list = Array.map(rows, entry => ({
 		...annotate(
@@ -262,13 +268,17 @@ function screenOf(model: Model, now: DateTime.Utc) {
 		historyStatus: pipe(
 			snapshot,
 			Option.fromUndefinedOr,
+			Option.filter(() => !isSavedRead(model.inventory)),
 			Option.flatMap(value => Option.fromUndefinedOr(historyStatus(model, value))),
 			Option.getOrUndefined
 		),
 		id,
 		inventoryFailed: Option.contains(inventoryState, 'failed'),
 		list,
-		listStatus: Option.getOrUndefined(Option.map(inventoryState, state => LIST_STATUS[state])),
+		listStatus: Boolean.match(isSavedRead(model.inventory), {
+			onFalse: () => Option.getOrUndefined(Option.map(inventoryState, state => LIST_STATUS[state])),
+			onTrue: Function.constant(SAVED_VIEW)
+		}),
 		load: loadAverages(history),
 		loading,
 		machine,
@@ -406,15 +416,18 @@ const Screen = Component.define({
 		DeployRoute.isAnyOf(['Home'])($.model.route) &&
 			Subscription.make(
 				'account',
-				observeRead(
-					DeployReads.useSync(reads => reads.account),
-					result => {
-						const account = AsyncResult.value(result)
-						return Message.Account({
-							admin: Option.exists(account, viewer => viewer.admin),
-							signOutAccount: Option.getOrUndefined(Option.filter(account, viewer => viewer.signOut))?.name
+				Stream.unwrap(
+					DeployReads.useSync(reads =>
+						observeRead(reads.account, result => {
+							const account = AsyncResult.value(result)
+							return Message.Account({
+								admin: Option.exists(account, viewer => viewer.admin),
+								signOutAccount:
+									Option.getOrUndefined(Option.filter(account, viewer => viewer.signOut))?.name ??
+									(reads.savedSignOut() || undefined)
+							})
 						})
-					}
+					)
 				)
 			),
 		Option.getOrUndefined(

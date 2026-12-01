@@ -14,6 +14,7 @@ import {
 	Predicate,
 	Schema,
 	Stream,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -25,12 +26,14 @@ import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
+import {deviceView} from '@deslop/runtime/client/snapshot'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
-import {NoteId, NotesError, NotesRpcs} from '#notes/contract.ts'
-import type {NoteItem} from '#notes/contract.ts'
-import {CaptureAttempt, CaptureOffer, Clipboard} from '#notes/shared.ts'
+import {NoteId, NoteItem, NotesError, NotesRpcs} from '#notes/contract.ts'
+import {CaptureAttempt, CaptureOffer, Clipboard, kindOf, sourceLabelOf} from '#notes/shared.ts'
+
+const QUEUE_KEYS = ['createdAt', 'file', 'id', 'source', 'tags', 'title'] as const
 
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
@@ -51,6 +54,27 @@ export function showsDetail(route: StashRoute) {
 	)
 }
 
+type SavedQueue = typeof SavedQueue.Type
+const SavedQueue = Schema.Array(
+	Schema.Struct({...Struct.pick(NoteItem.json.fields, QUEUE_KEYS), sourceLabel: Schema.String, youtube: Schema.Boolean})
+)
+
+function restoredQueue(notes: SavedQueue) {
+	return Array.map(notes, note =>
+		NoteItem.make({
+			...Struct.pick(note, QUEUE_KEYS),
+			author: Option.some(note.sourceLabel),
+			coverRevision: Option.none(),
+			image: Option.none(),
+			issue: Option.none(),
+			openUrl: Option.none(),
+			status: 'ready',
+			summary: '',
+			url: Option.liftPredicate('https://www.youtube.com', () => note.youtube)
+		})
+	)
+}
+
 const newestFirst = pipe(
 	Order.mapInput(DateTime.Order, (item: NoteItem) => item.createdAt),
 	Order.combine(Order.mapInput(Order.String, (item: NoteItem) => item.id)),
@@ -60,7 +84,8 @@ const apply = listReducer(newestFirst, (note: NoteItem) => note.id)
 
 const changedAccount = NotesError.make({message: 'The account changed before Stash sent the save.'})
 
-function makeReads(shell: Context.Service.Shape<typeof Shell>) {
+const makeReads = Effect.fnUntraced(function* () {
+	const shell = yield* Shell
 	function active(registry: AtomRegistry.AtomRegistry, generation: number) {
 		return !registry.get(shell.blocked) && registry.get(shell.credentials) === generation
 	}
@@ -84,7 +109,16 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		)
 	}
 
-	const notesAtom = queueAtom()
+	const liveQueue = queueAtom()
+	const saved = yield* deviceView(shell, SavedQueue, StashRoute, (read, route) => {
+		const notes = read(liveQueue)
+		if (notes === undefined || !StashRoute.isAnyOf(['Home'])(route)) return undefined
+		return Array.map(notes, note => ({
+			...Struct.pick(note, QUEUE_KEYS),
+			sourceLabel: sourceLabelOf(note),
+			youtube: kindOf(note) === 'youtube'
+		}))
+	})
 
 	const detailAtoms = Atom.family((id: NoteId) => liveAtom(Client, 'notes.detail', {id}))
 	const galleryAtoms = Atom.family((note: {readonly id: NoteId; readonly source: string}) =>
@@ -113,7 +147,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		credentials: shell.credentials,
 		detailAtoms,
 		galleryAtoms,
-		notesAtom,
+		notesAtom: saved.read(liveQueue, restoredQueue, true),
 		regenerate: (registry: AtomRegistry.AtomRegistry, id: NoteId) =>
 			write(
 				registry,
@@ -127,14 +161,15 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 					return call('notes.remove', {id})
 				})
 			),
+		savedSignOut: saved.signOut,
 		searchAtom: (query: string) => queueAtom(query)
 	}
-}
+})
 
-export class StashReads extends Context.Service<StashReads, ReturnType<typeof makeReads>>()(
+export class StashReads extends Context.Service<StashReads, Effect.Success<ReturnType<typeof makeReads>>>()(
 	'@deslop/stash/reads/StashReads'
 ) {
-	static readonly layer = Layer.effect(this, Effect.map(Shell, makeReads))
+	static readonly layer = Layer.effect(this, makeReads())
 }
 
 // What each host does on its own: share and open, read the clipboard, keep the draft, hand queued shares over and tell when the app comes back.

@@ -10,7 +10,7 @@ import {UserId} from '#shared/auth.ts'
 const OWNER = {admin: true, id: UserId.make('github:1'), name: 'Owner', signOut: true}
 
 it.effect(
-	'a copy from another origin is erased, even when the owner is the same',
+	'a copy from another origin or without its local session is erased',
 	Effect.fnUntraced(function* () {
 		const files = MutableHashMap.empty<SnapshotEntry, string>()
 		const storage = {
@@ -32,6 +32,17 @@ it.effect(
 			Option.none()
 		)
 		assert.deepStrictEqual(yield* from.load, Option.none())
+		yield* from.save(OWNER, 'Board while signed in')
+		const signedOut = deviceSnapshots({
+			app: 'trips',
+			hasSession: Effect.succeed(false),
+			origin: 'https://one.example',
+			storage
+		}).snapshot(Schema.String)
+		assert.deepStrictEqual(yield* signedOut.load, Option.none())
+		assert.deepStrictEqual(yield* storage.read('copy'), Option.none())
+		yield* from.save({...OWNER, signOut: false}, 'Board from the tailnet')
+		assert.isTrue(Option.isSome(yield* signedOut.load))
 	})
 )
 

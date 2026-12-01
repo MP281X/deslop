@@ -540,6 +540,7 @@ const layerDevice = Layer.succeed(Device, {
 
 // The share extension reads the session this module keeps, so the shell signs in to it, and an app that cannot reach Auth is still signed out here.
 const layerShell = layerIPhoneShell({
+	keepView: true,
 	name: 'stash',
 	replace: showsDetail,
 	route: StashRoute,

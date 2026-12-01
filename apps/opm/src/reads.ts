@@ -30,6 +30,7 @@ import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {observePushTokens} from '@deslop/runtime/client/push'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
+import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError, isDenied} from '@deslop/runtime/shared/auth'
 import {listReducer} from '@deslop/runtime/shared/list'
@@ -109,16 +110,13 @@ export function chapterLink(linkScheme: string) {
 
 const reduceChapters = listReducer<ChapterEntry, ChapterKey>(Order.flip(byChapterNumber), keyOf)
 
-const offlineRead = AuthError.make({error: 'temporarily_unavailable', message: 'OPM is offline.'})
+const offlineRead = AuthError.make({error: 'temporarily_unavailable', message: SAVED_VIEW})
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
 	const device = Option.getOrUndefined(yield* Effect.serviceOption(PageDevice))
 	const snapshot = shell.snapshot(SavedChapters)
-	const copy = yield* Boolean.match(device === undefined, {
-		onFalse: () => Effect.map(snapshot.load, Option.getOrUndefined),
-		onTrue: () => Effect.undefined
-	})
+	const copy = Option.getOrUndefined(yield* snapshot.load)
 	const remembered = MutableRef.make({generation: 0, value: copy?.value ?? SavedChapters.make({manifests: []})})
 	const permit = Semaphore.makeUnsafe(1)
 	const refusedAtom = Atom.keepAlive(Atom.make(Option.none<number>()))
@@ -132,9 +130,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		) {
 			return undefined
 		}
-		const answer = get(shell.account)
-		if (AsyncResult.isFailure(answer) && Option.exists(Cause.findErrorOption(answer.cause), isDropped)) return copy
-		if (AsyncResult.isSuccess(answer)) return copy
+		if (!denied(get(shell.account))) return copy
 		return undefined
 	})
 	const offlineAtom = Atom.readable(get => {
@@ -151,7 +147,6 @@ const makeReads = Effect.fnUntraced(function* () {
 	}
 
 	function remember(generation: number, change: (saved: SavedChapters) => SavedChapters, revision?: Manifest) {
-		if (device === undefined) return Effect.void
 		return permit.withPermit(
 			Effect.gen(function* () {
 				function current() {
@@ -172,7 +167,7 @@ const makeReads = Effect.fnUntraced(function* () {
 					if (!current()) return
 					MutableRef.set(remembered, {generation, value})
 				}
-				if (revision !== undefined) {
+				if (revision !== undefined && device !== undefined) {
 					yield* Effect.ignore(device.manifest(revision), {log: 'Warn'})
 				}
 			})
@@ -183,7 +178,6 @@ const makeReads = Effect.fnUntraced(function* () {
 		live: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
 		select: (saved: SavedChapters) => A | Absent
 	) {
-		if (device === undefined) return live
 		return Atom.readable(
 			get => {
 				const result = get(live)
@@ -205,10 +199,9 @@ const makeReads = Effect.fnUntraced(function* () {
 	}
 
 	const reopen = Effect.gen(function* () {
-		if (device === undefined) return
 		const router = yield* Router.Router
 		const start = router.location()
-		if (start.url !== '/' || !(yield* device.reopenDefault)) return
+		if (start.url !== '/' || (device !== undefined && !(yield* device.reopenDefault))) return
 		yield* pipe(
 			Atom.toStream(availableAtom),
 			Stream.filterMap(Filter.fromPredicateOption(value => Option.fromUndefinedOr(value?.value.resume))),
@@ -247,7 +240,6 @@ const makeReads = Effect.fnUntraced(function* () {
 			Effect.suspend(() => {
 				if (generation !== get.once(shell.credentials) || !isDeniedCause(cause)) return Effect.void
 				get.set(placesAtom, HashMap.empty())
-				if (device === undefined) return Effect.void
 				get.set(refusedAtom, Option.some(generation))
 				MutableRef.set(remembered, {generation, value: {manifests: []}})
 				return shell.refuseSnapshot(generation)
@@ -288,17 +280,21 @@ const makeReads = Effect.fnUntraced(function* () {
 			Atom.setIdleTTL(
 				liveRead(generation =>
 					Stream.tap(Stream.unwrap(Effect.map(Client, call => call('chapters.manifest', chapter))), manifest =>
-						remember(
-							generation,
-							saved => ({
-								...saved,
-								manifests: Array.take(
-									[manifest, ...Array.filter(saved.manifests, previous => previous.key !== key)],
-									24
+						Boolean.match(device !== undefined, {
+							onFalse: () => Effect.void,
+							onTrue: () =>
+								remember(
+									generation,
+									saved => ({
+										...saved,
+										manifests: Array.take(
+											[manifest, ...Array.filter(saved.manifests, previous => previous.key !== key)],
+											24
+										)
+									}),
+									manifest
 								)
-							}),
-							manifest
-						)
+						})
 					)
 				),
 				0

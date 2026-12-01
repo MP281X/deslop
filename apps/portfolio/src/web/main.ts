@@ -5,6 +5,8 @@ import {BrowserHost, Html} from '@effect/ui/html'
 
 import {Effect, Filter, Function, Layer, Number, Option, Predicate, Schema, Stream} from 'effect'
 
+import {enableOfflineShell} from '@deslop/runtime/web/client'
+
 import {PortfolioRoute} from '#app'
 import {portfolioView} from '#view'
 
@@ -37,6 +39,8 @@ const pointerPositions = Stream.filterMap(
 const page = Effect.gen(function* () {
 	const root = document.getElementById('root')
 	if (Predicate.isNull(root)) return yield* Effect.die('Portfolio has no mount element')
+
+	yield* Effect.forkScoped(enableOfflineShell(['/', '/cv']))
 
 	// The printable CV opens without loading the public presence client.
 	return yield* portfolioView(
@@ -74,4 +78,4 @@ const page = Effect.gen(function* () {
 })
 
 // eslint-disable-next-line eslint/no-restricted-properties -- BrowserHost owns a page-lifetime scope.
-Effect.runFork(page)
+Effect.runFork(Effect.scoped(page))

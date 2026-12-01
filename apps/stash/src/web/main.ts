@@ -391,6 +391,9 @@ const layerDevice = Layer.provide(
 mountPage(StashRoute, root =>
 	Layer.provide(
 		BrowserHost.mount(App, Router.props(StashRoute), root),
-		Layer.provideMerge(layerStash, Layer.merge(layerDevice, layerWebShell('stash', {autoSignIn: false})))
+		Layer.provideMerge(
+			layerStash,
+			Layer.merge(layerDevice, layerWebShell('stash', {autoSignIn: false, snapshots: ['/']}))
+		)
 	)
 )

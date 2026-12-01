@@ -42,6 +42,6 @@ const App = DeployApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawi
 mountPage(DeployRoute, root =>
 	Layer.provide(
 		BrowserHost.mount(App, Router.props(DeployRoute), root),
-		Layer.provideMerge(layerDeploy, layerWebShell('deploy'))
+		Layer.provideMerge(layerDeploy, layerWebShell('deploy', {snapshots: ['/']}))
 	)
 )

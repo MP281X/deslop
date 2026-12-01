@@ -11,6 +11,7 @@ import {observe} from '@deslop/runtime/client/atom'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
@@ -76,6 +77,7 @@ const Message = UiSchema.TaggedEnum({
 	Restored: {text: Schema.String},
 	Route: {route: StashRoute},
 	Run: {action: Action},
+	SavedSignOut: {value: Schema.Boolean},
 	Search: {result: notesFields.search.fields.result, revision: Schema.Int},
 	SearchText: {text: Schema.String},
 	Settled: {action: Action, problem: Schema.UndefinedOr(Schema.String)},
@@ -279,6 +281,7 @@ const Screen = Component.define({
 			retryPaste: p.part((el, event: string) => el.on(event, Message.Choose({id: 'paste-retry'}))),
 			routeMissing: notFound || notes.detailMissing,
 			save: p.part((el, event: string) => el.on(event, Message.Choose({id: 'compose-save'}))),
+			savedQueue: isSavedRead(model.notes),
 			searchInput: p.part((el, event: string) =>
 				el.on(event, payload => {
 					if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
@@ -343,7 +346,11 @@ const Screen = Component.define({
 						result => Message.Detail({result, revision})
 					)
 				),
-			admitted &&
+			Subscription.make(
+				'saved-sign-out',
+				Stream.unwrap(StashReads.useSync(reads => observe(reads.savedSignOut, value => Message.SavedSignOut({value}))))
+			),
+			StashRoute.isAnyOf(['Home'])($.model.route) &&
 				Subscription.make(
 					'notes',
 					observeRead(
@@ -502,6 +509,7 @@ const Screen = Component.define({
 			return next.viewTransition(['design-layout'])
 		},
 		Run: ($, input) => start($, input.action),
+		SavedSignOut: ($, input) => $.evolve({savedSignOut: input.value}),
 		Search: ($, input) => $.set(searchRead($.model, input.revision, input.result)),
 		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
 		Settled: ($, input) => {

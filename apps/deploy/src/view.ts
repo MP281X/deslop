@@ -96,7 +96,10 @@ function toolbarOf(screen: DeployScreen, range: ToolbarAction) {
 				id: 'options',
 				label: 'Deploy controls',
 				menu: [
-					{disabled: true, id: 'account', label: `@${screen.signOutAccount}`},
+					...Boolean.match(Predicate.isString(screen.signOutAccount), {
+						onFalse: () => [],
+						onTrue: () => [{disabled: true, id: 'account', label: `@${screen.signOutAccount}`}]
+					}),
 					{disabled: signOut.pending, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'}
 				],
 				symbol: 'ellipsis'
