@@ -1,7 +1,7 @@
 import {Predicate} from 'effect'
 
 import type {Components} from '@deslop/components/components'
-import type {PaneLeaf, Press, SheetOptions} from '@deslop/components/model'
+import type {PaneLeaf, Press, SheetOptions, ToolbarOptions} from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
 
 import type {DeployScreen} from '#app'
@@ -48,6 +48,26 @@ function sheet<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
 	return actionSheet(host, screen, ui, screen.dialog, common)
 }
 
+function toolbarOf(screen: DeployScreen) {
+	if (screen.signOutAccount === undefined) return {actions: [], choose: screen.choose}
+	const signOut = screen.accountSignOut
+	return {
+		actions: [
+			{
+				id: 'options',
+				label: 'Deploy controls',
+				menu: [
+					{disabled: true, id: 'account', label: `@${screen.signOutAccount}`},
+					{disabled: signOut.pending, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'}
+				],
+				symbol: 'ellipsis'
+			}
+		],
+		choose: (el, event, idOf) =>
+			signOut.press(screen.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
+	} satisfies ToolbarOptions
+}
+
 export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
 	return workspace(host, ui, screen, {
 		detail: detailRows(host, screen, ui),
@@ -56,6 +76,6 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 		mark: artwork.deploy,
 		name: 'Deploy',
 		sheet: sheet(host, screen, ui),
-		toolbar: {actions: [], choose: screen.choose}
+		toolbar: toolbarOf(screen)
 	})
 }

@@ -1,14 +1,14 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
-import type {Mount} from '@effect/ui'
+import type {Mount, View} from '@effect/ui'
 
 import {Array, Boolean, DateTime, Function, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {ToolbarAction} from '@deslop/components/model'
+import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {OpenUrl, observeRead, readState, shellApp, slide} from '@deslop/runtime/client/shell'
+import {OpenUrl, Shell, observeRead, readState, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -44,11 +44,13 @@ const Model = Schema.Struct({
 	overview: OverviewRead,
 	picking: Schema.Boolean,
 	route: ScopeRoute,
+	signOutAccount: Schema.UndefinedOr(Schema.String),
 	trace: Schema.optionalKey(Schema.Struct({id: TraceId, result: TraceRead}))
 })
 
 type Message = typeof Message.Type
 const Message = UiSchema.TaggedEnum({
+	Account: {signOutAccount: Schema.UndefinedOr(Schema.String)},
 	Action: {id: Schema.String},
 	Back: {},
 	OpenLink: {url: Schema.String},
@@ -196,7 +198,8 @@ function screenFor(iphone: boolean) {
 			opened: Option.none(),
 			overview: AsyncResult.initial(),
 			picking: false,
-			route: $.props.route
+			route: $.props.route,
+			signOutAccount: undefined
 		}),
 		parts: (p, model) => {
 			const selected = selectionFor(model)
@@ -298,6 +301,7 @@ function screenFor(iphone: boolean) {
 						})
 					)
 				},
+				signOutAccount: model.signOutAccount,
 				source: Option.getOrUndefined(source),
 				toolbar: {
 					actions: Boolean.match(placeActionsInDetail, {onFalse: () => actions, onTrue: Array.empty}),
@@ -315,6 +319,16 @@ function screenFor(iphone: boolean) {
 		subscriptions: $ => {
 			const trace = Option.getOrUndefined(pickedTraceOf($.model))
 			return [
+				Subscription.make(
+					'Scope/Account',
+					observeRead(
+						Shell.useSync(shell => shell.account),
+						result => {
+							const account = Option.getOrUndefined(Option.filter(AsyncResult.value(result), viewer => viewer.signOut))
+							return Message.Account({signOutAccount: account?.name})
+						}
+					)
+				),
 				Subscription.make('Scope/Overview', rangeOf($.model.route.search), range =>
 					observeRead(
 						ScopeReads.useSync(reads => reads.overview(range)),
@@ -332,6 +346,7 @@ function screenFor(iphone: boolean) {
 			]
 		},
 		update: {
+			Account: ($, message) => $.evolve({signOutAccount: message.signOutAccount}),
 			Action: ($, message) => {
 				if (message.id === 'back' || message.id === 'dismissed') return back($, iphone, message.id === 'dismissed')
 				if (String.startsWith('app:')(message.id)) {
@@ -435,16 +450,52 @@ function screenFor(iphone: boolean) {
 	})
 }
 
-export type ScopeScreen = AppScreen<Component.Headless.Parts<ReturnType<typeof screenFor>>>
+export type ScopeScreen = Omit<AppScreen<Component.Headless.Parts<ReturnType<typeof screenFor>>>, 'toolbar'> & {
+	readonly toolbar: ToolbarOptions
+}
+
+function toolbarOf(screen: ScopeScreen) {
+	const toolbar = screen.toolbar
+	if (screen.signOutAccount === undefined) return toolbar
+	const signOut = screen.accountSignOut
+	return {
+		actions: [
+			{
+				id: 'options',
+				label: 'Scope controls',
+				menu: [
+					{disabled: true, id: 'account', label: `@${screen.signOutAccount}`},
+					{disabled: signOut.pending, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'}
+				],
+				symbol: 'ellipsis'
+			},
+			...toolbar.actions
+		],
+		choose: (el, event, idOf) =>
+			signOut.press(
+				toolbar.choose(el, event, payload =>
+					Option.getOrUndefined(Option.liftPredicate(idOf(payload), id => id !== 'sign-out'))
+				),
+				event,
+				payload => idOf(payload) === 'sign-out'
+			)
+	} satisfies ToolbarOptions
+}
 
 export function scopeApp(iphone: boolean) {
-	return shellApp({
+	const app = shellApp({
 		every: '30 seconds',
 		missing: 'Page not found',
 		name: 'Scope',
 		props: Schema.Struct({route: ScopeRoute}),
 		screen: screenFor(iphone)
 	})
+	return function App<V extends View.Elements, R>(
+		elements: View.Vocabulary<V>,
+		view: (h: View.WithTags<never, unknown, V>, screen: ScopeScreen) => View.Content<never, R>
+	) {
+		return app(elements, (h, screen) => view(h, {...screen, toolbar: toolbarOf(screen)}))
+	}
 }
 
 // The page measures the waterfall's width, which sizes its bars.
