@@ -96,14 +96,22 @@ private enum StashPhotos {
   // Rebuild the wire path from validated pieces; the web view cannot supply an origin, query or a different route.
   private static func imageRoute(_ path: String) -> String? {
     let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-    guard parts.count == 4 || parts.count == 6, parts[0].isEmpty, parts[1] == "api",
+    guard parts.count == 5 || parts.count == 7, parts[0].isEmpty, parts[1] == "api",
       UUID(uuidString: String(parts[3])) != nil
     else { return nil }
-    if parts.count == 4, parts[2] == "images" { return "api/images/\(parts[3])" }
-    if parts.count == 6, parts[2] == "notes", parts[4] == "media", let index = Int(parts[5]) {
-      return "api/notes/\(parts[3])/media/\(index)"
+    if parts.count == 5, parts[2] == "images", parts[4] == "original" || isRevision(parts[4]) {
+      return "api/images/\(parts[3])/\(parts[4])"
+    }
+    if parts.count == 7, parts[2] == "notes", parts[4] == "media",
+      isRevision(parts[5]), let index = Int(parts[6]), index >= 0
+    {
+      return "api/notes/\(parts[3])/media/\(parts[5])/\(index)"
     }
     return nil
+  }
+
+  private static func isRevision(_ value: Substring) -> Bool {
+    value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
   }
 
   private static func successful(_ data: Data, response: URLResponse) throws -> HTTPURLResponse {

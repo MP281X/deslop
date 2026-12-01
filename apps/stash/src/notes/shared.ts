@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Effect, Function, Option, Order, Record, Schema, String, pipe} from 'effect'
+import {Array, Boolean, DateTime, Duration, Effect, Function, Option, Order, Record, String, pipe} from 'effect'
 
 import type {RowData, ToolbarMenuItem} from '@deslop/components/model'
 import {ageOf, dayOf} from '@deslop/runtime/shared/format'
@@ -146,23 +146,6 @@ export function tagCounts(notes: readonly Pick<NoteItem, 'tags'>[]) {
 	)
 }
 
-type Page = typeof Page.Type
-// A page's path is its place in the pager and, for pictures, the server's route for it.
-const Page = Schema.Struct({kind: Schema.Literals(['cover', 'image']), path: Schema.String})
-
-// The pager's pages: the stored cover alone until the post's pictures are counted, then one page per picture. The cover is the post's first picture, so it stands for it and the phone downloads one fewer.
-function pagesOf(cover: boolean, id: string, count: number) {
-	if (count === 0) {
-		if (!cover) return []
-		return [Page.make({kind: 'cover', path: `${id}/cover`})]
-	}
-	return Array.makeBy(count, index => {
-		const path = `${id}/media/${index}`
-		if (cover && index === 0) return Page.make({kind: 'cover', path})
-		return Page.make({kind: 'image', path})
-	})
-}
-
 // A note's Markdown opens only web links, as the page reader keeps only http(s) anchors; a link to any other scheme, such as a phone number or an app, shows only its text.
 export function webLinksOnly(line: string) {
 	return pipe(
@@ -202,6 +185,10 @@ function actionsOf(note: NoteItem, pending: boolean) {
 	] satisfies readonly ToolbarMenuItem[]
 }
 
+export function coverPath(note: NoteItem) {
+	return Option.getOrUndefined(Option.map(note.coverRevision, revision => `/api/images/${note.id}/${revision}`))
+}
+
 export function rowOf(note: NoteItem, now: DateTime.Utc, pending: boolean) {
 	return {
 		actions: actionsOf(note, pending),
@@ -224,15 +211,8 @@ export function rowOf(note: NoteItem, now: DateTime.Utc, pending: boolean) {
 			title: note.title
 		} satisfies RowData,
 		logo: logos[kindOf(note)],
-		picture: Option.getOrUndefined(Option.map(note.image, () => `/api/images/${note.id}`))
+		picture: coverPath(note)
 	}
-}
-
-export function pathsOf(id: string, cover: boolean, count: number) {
-	return Array.map(pagesOf(cover, id, count), page => {
-		if (page.kind === 'cover') return `/api/images/${id}`
-		return `/api/notes/${page.path}`
-	})
 }
 
 // The link a copied text holds, with the scheme it may lack, or why none can be saved.

@@ -25,6 +25,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {layerOrganizing} from './server.ts'
 
+import {Listing} from '#listing/server.ts'
 import {Media} from '#media/server.ts'
 import {Extraction, NoteId, NotesError} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
@@ -60,6 +61,7 @@ const start = Effect.fnUntraced(function* (sources: Partial<Sources['Service']>)
 	const context = yield* Layer.build(
 		pipe(
 			layerOrganizing,
+			Layer.provideMerge(Listing.layer),
 			Layer.provideMerge(Notes.layer(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())),
 			Layer.provide([
 				SqliteClient.layer({filename: ':memory:'}),
@@ -83,15 +85,15 @@ const start = Effect.fnUntraced(function* (sources: Partial<Sources['Service']>)
 			])
 		)
 	)
-	return Context.get(context, Notes)
+	return {listing: Context.get(context, Listing), notes: Context.get(context, Notes)}
 })
 
-function settled(notes: Notes['Service'], id: NoteId) {
+function settled(services: {notes: Notes['Service']; listing: Listing['Service']}, id: NoteId) {
 	return pipe(
-		notes.saveActivity(id),
-		Stream.filter(state => state.status !== 'organizing'),
+		services.listing.saveActivity(id),
+		Stream.filter(state => Option.exists(state, value => value.status !== 'organizing')),
 		Stream.runHead,
-		Effect.andThen(notes.get(id))
+		Effect.andThen(services.notes.get(id))
 	)
 }
 
@@ -109,7 +111,7 @@ it.layer(NodeServices.layer)(test =>
 					return span
 				}
 			})
-			const notes = yield* Effect.provideService(
+			const services = yield* Effect.provideService(
 				start({
 					extract: Effect.fnUntraced(function* (url) {
 						yield* Ref.update(calls, Array.append(`extract ${url}`))
@@ -125,10 +127,10 @@ it.layer(NodeServices.layer)(test =>
 				Tracer.Tracer,
 				tracer
 			)
-			yield* Effect.provideService(notes.capture(USER, {id: FIRST, text: SHORT}), Tracer.Tracer, tracer)
+			yield* Effect.provideService(services.notes.capture(USER, {id: FIRST, text: SHORT}), Tracer.Tracer, tracer)
 			yield* Deferred.await(asked)
 			yield* TestClock.adjust('15 seconds')
-			const note = yield* settled(notes, FIRST)
+			const note = yield* settled(services, FIRST)
 			assert.deepStrictEqual(yield* Ref.get(calls), [`resolve ${SHORT}`, `resolve ${SHORT}`, `extract ${FINAL}`])
 			assert.deepStrictEqual([note.status, note.url, note.content], ['ready', Option.some(FINAL), 'The article text'])
 			assert.deepStrictEqual(
@@ -146,7 +148,7 @@ it.layer(NodeServices.layer)(test =>
 			const asked = yield* Deferred.make<void>()
 			const calls = yield* Ref.make(Array.empty<string>())
 			const redirected = Effect.as(Effect.sleep('16 seconds'), FINAL)
-			const notes = yield* start({
+			const services = yield* start({
 				extract: Effect.fnUntraced(function* (url) {
 					yield* Ref.update(calls, Array.append(`extract ${url}`))
 					assert.strictEqual(url, SHORT)
@@ -157,10 +159,10 @@ it.layer(NodeServices.layer)(test =>
 					return yield* pipe(Deferred.succeed(asked, undefined), Effect.andThen(redirected), resolverTimeout)
 				})
 			})
-			yield* notes.capture(USER, {id: FIRST, text: SHORT})
+			yield* services.notes.capture(USER, {id: FIRST, text: SHORT})
 			yield* Deferred.await(asked)
 			yield* TestClock.adjust('46 seconds')
-			const note = yield* settled(notes, FIRST)
+			const note = yield* settled(services, FIRST)
 			assert.deepStrictEqual(yield* Ref.get(calls), [`resolve ${SHORT}`, `resolve ${SHORT}`, `extract ${SHORT}`])
 			assert.deepStrictEqual([note.status, note.url, note.content], ['ready', Option.some(SHORT), 'The article text'])
 		})
@@ -172,23 +174,23 @@ it.layer(NodeServices.layer)(test =>
 		'joins a short link into a note already saved at its resolved URL without extracting it again',
 		Effect.fnUntraced(function* () {
 			const extracted = yield* Ref.make(Array.empty<string>())
-			const notes = yield* start({
+			const services = yield* start({
 				extract: Effect.fnUntraced(function* (url) {
 					yield* Ref.update(extracted, Array.append(url))
 					return page(url)
 				}),
 				resolve: () => Effect.succeed(FINAL)
 			})
-			yield* notes.capture(USER, {id: FIRST, text: FINAL})
-			yield* settled(notes, FIRST)
-			yield* notes.capture(USER, {id: SECOND, text: SHORT})
+			yield* services.notes.capture(USER, {id: FIRST, text: FINAL})
+			yield* settled(services, FIRST)
+			yield* services.notes.capture(USER, {id: SECOND, text: SHORT})
 			yield* pipe(
-				notes.saveActivity(SECOND),
-				Stream.filter(state => state.status !== 'organizing'),
+				services.listing.saveActivity(SECOND),
+				Stream.filter(state => Option.exists(state, value => value.status !== 'organizing')),
 				Stream.runHead
 			)
-			assert.deepStrictEqual(yield* notes.findNote(SECOND), Option.none())
-			assert.strictEqual(yield* notes.capture(USER, {id: SECOND, text: SHORT}), FIRST)
+			assert.deepStrictEqual(yield* services.notes.findNote(SECOND), Option.none())
+			assert.strictEqual(yield* services.notes.capture(USER, {id: SECOND, text: SHORT}), FIRST)
 			assert.deepStrictEqual(yield* Ref.get(extracted), [FINAL])
 		})
 	)

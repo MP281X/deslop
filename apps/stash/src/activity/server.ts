@@ -5,9 +5,11 @@ import {
 	Duration,
 	Effect,
 	FiberMap,
+	Function,
 	Layer,
 	MutableHashMap,
 	Option,
+	Result,
 	Stream,
 	SubscriptionRef,
 	pipe
@@ -88,7 +90,7 @@ export class SaveActivities extends Context.Service<SaveActivities>()('@deslop/s
 				captureId: NoteId,
 				initial: SaveState,
 				target: ActivityTarget,
-				states: Stream.Stream<SaveState, NotesError>
+				states: Stream.Stream<Option.Option<SaveState>, NotesError>
 			) {
 				if (!apns.enabled) return
 				const token = yield* SubscriptionRef.make(Option.none<ActivityTarget['token']>())
@@ -97,27 +99,36 @@ export class SaveActivities extends Context.Service<SaveActivities>()('@deslop/s
 					if (!(yield* push(target, 'start', initial, captureId))) return
 					yield* pipe(
 						states,
-						Stream.zipLatest(
+						// Keep following the note before a device has sent its update token.
+						Stream.zipLatest(SubscriptionRef.changes(token)),
+						Stream.filterMap(item =>
 							pipe(
-								SubscriptionRef.changes(token),
-								Stream.filter(Option.isSome),
-								Stream.map(value => value.value)
+								item[1],
+								Option.map(registered => ({state: item[0], token: registered})),
+								Result.fromOption(Function.constUndefined)
 							)
 						),
 						// APNs orders activity updates by second. Coalesce changes, and never share the start's timestamp.
 						Stream.debounce('1 second'),
-						Stream.takeUntil(item => item[0].status !== 'organizing'),
-						Stream.runForEach(item =>
-							Effect.gen(function* () {
-								const state = item[0]
-								const recipient = {...target, token: item[1]}
-								yield* push(recipient, 'update', state, captureId)
-								if (state.status === 'organizing') return
-								// Ending removes the Island immediately; leave the saved summary there long enough to read or tap.
-								yield* Effect.sleep('45 seconds')
-								yield* push(recipient, 'end', state, captureId)
-							})
-						)
+						Stream.switchMap(item => {
+							const recipient = {...target, token: item.token}
+							return Stream.fromEffect(
+								Option.match(item.state, {
+									// A confirmed deletion ends the activity even if its update token arrived late.
+									onNone: () => Effect.as(push(recipient, 'end', {...initial, status: 'failed'}, captureId), true),
+									onSome: Effect.fnUntraced(function* (state) {
+										yield* push(recipient, 'update', state, captureId)
+										if (state.status === 'organizing') return false
+										// Leave the saved summary long enough to read, unless the note is deleted meanwhile.
+										yield* Effect.sleep('45 seconds')
+										yield* push(recipient, 'end', state, captureId)
+										return true
+									})
+								})
+							)
+						}),
+						Stream.takeUntil(Function.identity),
+						Stream.runDrain
 					)
 				})
 				yield* FiberMap.run(

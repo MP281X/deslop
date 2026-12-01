@@ -132,6 +132,11 @@ export const migrations = Layer.effectDiscard(
 				)
 				yield* sql`DELETE FROM note_search`
 				yield* indexNotes(sql, sql`1 = 1`)
+			}),
+			'0005_cover_revision': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`ALTER TABLE notes ADD COLUMN coverRevision TEXT`
+				yield* sql`UPDATE notes SET coverRevision = 'original' WHERE image IS NOT NULL`
 			})
 		}),
 		table: 'notes_migrations'

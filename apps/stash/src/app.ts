@@ -26,22 +26,32 @@ import {
 	showsDetail
 } from './reads.ts'
 
-import {Kind, NoteId, TagName} from '#notes/contract.ts'
+import {Kind, NoteDetail, NoteId, TagName} from '#notes/contract.ts'
 import type {NoteItem} from '#notes/contract.ts'
-import {NotesModel, allNotes, detailRead, gatedReads, notesFields, notesScreen, select} from '#notes/screen.ts'
+import {
+	NotesModel,
+	allNotes,
+	detailRead,
+	gallerySource,
+	gatedReads,
+	notesFields,
+	notesScreen,
+	select,
+	selectedNote
+} from '#notes/screen.ts'
 
 const Message = UiSchema.TaggedEnum({
 	Account: {result: notesFields.account},
 	Back: {},
-	Body: {result: notesFields.body, revision: Schema.Int},
 	Choose: {id: Schema.String},
 	ClearFilters: {},
 	Compose: {open: Schema.Boolean},
+	Detail: {result: notesFields.detail, revision: Schema.Int},
 	DismissProblem: {},
 	DismissSaveProblem: {},
 	Draft: {text: Schema.String},
 	FilterTag: {tag: Schema.UndefinedOr(TagName)},
-	Media: {result: notesFields.media, revision: Schema.Int},
+	Gallery: {result: notesFields.gallery, revision: Schema.Int, source: Schema.String},
 	Notes: {result: notesFields.notes},
 	Open: {id: Schema.String},
 	Problem: {text: Schema.UndefinedOr(Schema.String)},
@@ -92,7 +102,7 @@ function readerAction(model: NotesModel, id: string) {
 		),
 		Option.getOrElse(() =>
 			pipe(
-				Option.fromUndefinedOr(model.selected),
+				Option.fromUndefinedOr(selectedNote(model)),
 				Option.map(note => noteAction(note, id)),
 				Option.getOrUndefined
 			)
@@ -144,18 +154,18 @@ const Screen = Component.define({
 	init: $ =>
 		$.set({
 			account: AsyncResult.initial(),
-			body: AsyncResult.initial(),
 			composing: false,
+			detail: AsyncResult.initial(),
 			draft: '',
+			gallery: AsyncResult.initial(),
 			kind: undefined,
-			media: AsyncResult.initial(),
 			notes: AsyncResult.initial(),
 			pending: false,
 			problem: undefined,
 			revision: 0,
 			route: $.props.route,
 			save: undefined,
-			selected: undefined,
+			selectedId: noteOf($.props.route),
 			tag: undefined
 		}).run(Command.map(ReadDraft.make({}), text => Message.Restored({text}))),
 	parts: (p, model) => {
@@ -217,11 +227,8 @@ const Screen = Component.define({
 		const admitted =
 			Option.isSome(AsyncResult.value($.model.account)) &&
 			!(AsyncResult.isFailure($.model.account) && isDeniedCause($.model.account.cause))
-		const item = pipe(
-			Option.fromUndefinedOr($.model.selected),
-			Option.filter(() => admitted),
-			Option.getOrUndefined
-		)
+		const id = $.model.selectedId
+		const source = gallerySource($.model)
 		return [
 			Router.subscription(StashRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
@@ -236,6 +243,14 @@ const Screen = Component.define({
 				Stream.map(activated, () => Message.Wake())
 			),
 			admitted &&
+				id !== undefined &&
+				Subscription.make('detail', $.model.revision, revision =>
+					observeRead(
+						StashReads.useSync(reads => reads.detailAtoms(id)),
+						result => Message.Detail({result, revision})
+					)
+				),
+			admitted &&
 				Subscription.make(
 					'notes',
 					observeRead(
@@ -243,18 +258,13 @@ const Screen = Component.define({
 						result => Message.Notes({result})
 					)
 				),
-			item !== undefined &&
-				Subscription.make('body', $.model.revision, revision =>
+			admitted &&
+				id !== undefined &&
+				source !== undefined &&
+				Subscription.make('gallery', [$.model.revision, source] as const, key =>
 					observeRead(
-						StashReads.useSync(reads => reads.bodyAtoms(item)),
-						result => Message.Body({result, revision})
-					)
-				),
-			item !== undefined &&
-				Subscription.make('media', $.model.revision, revision =>
-					observeRead(
-						StashReads.useSync(reads => reads.mediaAtoms(item)),
-						result => Message.Media({result, revision})
+						StashReads.useSync(reads => reads.galleryAtoms({id, source: key[1]})),
+						result => Message.Gallery({result, revision: key[0], source: key[1]})
 					)
 				)
 		]
@@ -266,20 +276,45 @@ const Screen = Component.define({
 			}
 			return $.evolve({
 				account: input.result,
-				body: AsyncResult.initial(),
-				media: AsyncResult.initial(),
+				detail: AsyncResult.initial(),
+				gallery: AsyncResult.initial(),
 				notes: AsyncResult.initial(),
-				selected: undefined
+				revision: $.model.revision + 1,
+				selectedId: noteOf($.model.route)
 			})
 		},
 		Back: $ => $.run(Command.asNoop(BackToQueue.make({narrowOnly: false}))),
-		Body: ($, input) => {
-			if ($.model.selected === undefined || $.model.revision !== input.revision) return $.model
-			return $.evolve({body: detailRead($.model.body, input.result)})
-		},
 		Choose: ($, input) => chosen($, input.id),
 		ClearFilters: $ => $.set(select({...$.model, kind: undefined, tag: undefined})),
 		Compose: ($, input) => compose($, input.open),
+		Detail: ($, input) => {
+			if ($.model.revision !== input.revision) return $.model
+			const updated = {...$.model, detail: detailRead($.model.detail, input.result)}
+			const next = Boolean.match(gallerySource(updated) === gallerySource($.model), {
+				onFalse: () => ({...updated, gallery: AsyncResult.initial()}),
+				onTrue: () => updated
+			})
+			if (
+				!AsyncResult.isSuccess(input.result) ||
+				noteOf($.model.route) === undefined ||
+				noteOf($.model.route) !== $.model.selectedId
+			) {
+				return $.set(next)
+			}
+			return Option.match(
+				NoteDetail.match(input.result.value, {
+					Joined: found => Option.some(StashRoute.Home({search: {note: found.into, pane: 'detail'}})),
+					Missing: () => Option.none<StashRoute>(),
+					Present: () => Option.none<StashRoute>(),
+					Removed: () => Option.some(StashRoute.Home({search: {}}))
+				}),
+				{
+					onNone: () => $.set(next),
+					onSome: target =>
+						$.set(select({...next, route: target})).run(Command.asNoop(Router.replace(StashRoute, target)))
+				}
+			)
+		},
 		DismissProblem: $ => $.evolve({problem: undefined}),
 		DismissSaveProblem: $ => $.evolve({save: undefined}),
 		Draft: ($, input) => $.evolve({draft: input.text}).run(Command.asNoop(StoreDraft.make({text: input.text}))),
@@ -288,9 +323,9 @@ const Screen = Component.define({
 			if (showsDetail($.model.route)) return next.run(Command.asNoop(BackToQueue.make({narrowOnly: true})))
 			return next
 		},
-		Media: ($, input) => {
-			if ($.model.selected === undefined || $.model.revision !== input.revision) return $.model
-			return $.evolve({media: detailRead($.model.media, input.result)})
+		Gallery: ($, input) => {
+			if ($.model.revision !== input.revision || gallerySource($.model) !== input.source) return $.model
+			return $.evolve({gallery: detailRead($.model.gallery, input.result)})
 		},
 		Notes: ($, input) => $.set(select({...$.model, notes: input.result})),
 		Open: ($, input) => {
