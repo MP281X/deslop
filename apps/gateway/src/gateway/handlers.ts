@@ -1,4 +1,4 @@
-import {Effect, Option, Result, Schema} from 'effect'
+import {Array, Effect, HashMap, Result, Schema, Tuple, pipe} from 'effect'
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
@@ -7,7 +7,7 @@ import {failureOptions} from '@deslop/runtime/shared/auth'
 import {MCP_PATH} from '@deslop/runtime/shared/schema'
 
 import {ToolRequest} from './contract.ts'
-import {Gateway, listingConnections} from './server.ts'
+import {Gateway, callingConnection, listingConnections} from './server.ts'
 
 import {Connections} from '#connections/server.ts'
 
@@ -17,22 +17,21 @@ export const gatewayHttp = HttpRouter.middleware()(
 		const gateway = yield* Gateway
 		const auth = yield* Auth
 		const connections = yield* Connections
-		// A tool call the gateway cannot route answers as a failed tool result, which MCP clients show to the agent.
-		const callTool = Effect.fnUntraced(function* (
-			call: Extract<ToolRequest, {method: 'tools/call'}>,
-			headers: HttpServerRequest.HttpServerRequest['headers']
+		const call = Effect.fnUntraced(function* <E, R>(
+			app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+			request: HttpServerRequest.HttpServerRequest,
+			tool: {readonly id: unknown; readonly params: {readonly name: string}}
 		) {
 			const resolved = yield* Effect.result(
-				gateway.resolve(call.params.name, headers, Effect.isSuccess(auth.user(headers)))
+				gateway.resolve(tool.params.name, request.headers, Effect.isSuccess(auth.user(request.headers)))
 			)
-			if (Result.isSuccess(resolved)) return Option.none()
-			return Option.some(
-				HttpServerResponse.jsonUnsafe({
-					id: call.id,
-					jsonrpc: '2.0',
-					result: {content: [{text: resolved.failure.message, type: 'text'}], isError: true}
-				})
-			)
+			if (Result.isSuccess(resolved)) return yield* Effect.provideService(app, callingConnection, resolved.success)
+			// A tool the Gateway cannot route is shown to the agent as a failed tool result.
+			return HttpServerResponse.jsonUnsafe({
+				id: tool.id,
+				jsonrpc: '2.0',
+				result: {content: [{text: resolved.failure.message, type: 'text'}], isError: true}
+			})
 		})
 		return app =>
 			Effect.gen(function* () {
@@ -42,12 +41,7 @@ export const gatewayHttp = HttpRouter.middleware()(
 				}
 				const body = yield* Effect.result(request.json)
 				if (Result.isFailure(body) || !Schema.is(ToolRequest)(body.success)) return yield* app
-				if (body.success.method === 'tools/call') {
-					return yield* Option.match(yield* callTool(body.success, request.headers), {
-						onNone: () => app,
-						onSome: Effect.succeed
-					})
-				}
+				if (body.success.method === 'tools/call') return yield* call(app, request, body.success)
 				const verified = yield* Effect.result(auth.user(request.headers))
 				if (Result.isFailure(verified)) {
 					return HttpServerResponse.jsonUnsafe({error: verified.failure.message}, failureOptions(verified.failure, 401))
@@ -58,7 +52,15 @@ export const gatewayHttp = HttpRouter.middleware()(
 				if (Result.isFailure(snapshot)) {
 					return HttpServerResponse.jsonUnsafe({error: snapshot.failure.message}, {status: 503})
 				}
-				const response = yield* Effect.provideService(app, listingConnections, Effect.succeed(snapshot.success))
+				const response = yield* Effect.provideService(
+					app,
+					listingConnections,
+					pipe(
+						snapshot.success,
+						Array.map(connection => Tuple.make(connection.id, connection)),
+						HashMap.fromIterable
+					)
+				)
 				yield* gateway.refresh(request.headers)
 				return response
 			})

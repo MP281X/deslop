@@ -16,7 +16,7 @@ import type {AiUsageEntry, SpendSource} from './contract.ts'
 import {readUsage, totalsOf} from './response.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
-import {usageWindow} from '#usage/window.ts'
+import {shareUsageWindows, usageWindow} from '#usage/window.ts'
 
 // A direct provider key is its own payer; OpenCode must name one in its response.
 const KEY_PAYERS: Record<AiProvider, Option.Option<SpendSource>> = {
@@ -66,6 +66,15 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				withReactivity
 			)
 		})
+		const reports = yield* shareUsageWindows((scope: {readonly id: UserId; readonly period: TimeFrame}) =>
+			usageWindow(scope.period, {aiUsage: [scope.id]}, range =>
+				Effect.mapBoth(listBuckets({...range, owner: scope.id}), {
+					onFailure: cause =>
+						AuthError.make({cause, error: 'temporarily_unavailable', message: 'AI usage storage failed'}),
+					onSuccess: series => ({series, totals: totalsOf(series)})
+				})
+			)
+		)
 		return {
 			// `accepted`: the provider took the request (2xx), so a direct key's payer is known even if its usage never arrives.
 			observe: Effect.fn('AiMetering.observe')(
@@ -150,17 +159,9 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					})
 			),
 			usage: (id: UserId, period: TimeFrame) =>
-				Stream.withSpan(
-					usageWindow(period, {aiUsage: [id]}, range =>
-						Effect.mapBoth(listBuckets({...range, owner: id}), {
-							onFailure: cause =>
-								AuthError.make({cause, error: 'temporarily_unavailable', message: 'AI usage storage failed'}),
-							onSuccess: series => ({series, totals: totalsOf(series)})
-						})
-					),
-					'AiMetering.usage',
-					{attributes: {period, 'rpc.stream': true, userId: id}}
-				)
+				Stream.withSpan(reports({id, period}), 'AiMetering.usage', {
+					attributes: {period, 'rpc.stream': true, userId: id}
+				})
 		}
 	})
 }) {

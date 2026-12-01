@@ -21,8 +21,7 @@ export function keyRow<H, C, S>(host: H, ui: GatewayUi<H, C, S>, row: KeyRow) {
 		active: false,
 		cover: ui.chip(host, {image: {pixel: false, source: ui.logos[row.provider]}}),
 		item: row.item,
-		mono: true,
-		trailing: ui.spend(host, row)
+		mono: true
 	})
 }
 

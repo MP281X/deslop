@@ -1,5 +1,4 @@
-import {Array, Boolean, Function, HashMap, Number, Option, Order, Schema, pipe} from 'effect'
-import type {DateTime} from 'effect'
+import {Array, Boolean, DateTime, Duration, Function, HashMap, Number, Option, Order, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -9,12 +8,10 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'
 
-import {ConnectionItem, McpUsageWindow, ServerId, failureMessage} from './contract.ts'
-import type {McpUsageReport} from './contract.ts'
+import {McpUsageWindow, ServerId, WatchedConnection, failureMessage} from './contract.ts'
+import type {ConnectionItem, McpUsageReport, ServerIdentity} from './contract.ts'
 
-import {seriesOf} from '#usage/screen.ts'
-
-const ServersRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(ConnectionItem)})
+const ServersRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(WatchedConnection)})
 const McpUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: McpUsageWindow})
 
 export const connectionsFields = {mcpUsage: McpUsageRead, servers: ServersRead}
@@ -46,7 +43,7 @@ function callsLabel(calls: number) {
 	return `${countOf(calls)} ${unit}`
 }
 
-// Every server's calls summed into the slots the keys' spend uses.
+// One value per source bucket, with the original duration.
 export function callsSeries(window: McpUsageWindow) {
 	const calls = pipe(
 		window.report,
@@ -59,21 +56,50 @@ export function callsSeries(window: McpUsageWindow) {
 			)
 		)
 	)
-	return seriesOf(window.range, at => pipe(calls, HashMap.get(at), Option.getOrElse(Function.constant(0))))
+	return Array.makeBy(window.range.count, index =>
+		pipe(
+			calls,
+			HashMap.get(DateTime.addDuration(window.range.from, Duration.times(window.range.size, index))),
+			Option.getOrElse(Function.constant(0))
+		)
+	)
 }
 
 export type ServerRow = {readonly item: RowData; readonly id: ServerId; readonly action?: string}
 
-export function serverRows(servers: readonly ConnectionItem[], usage: McpUsageReport): readonly ServerRow[] {
+function reportKey(server: ServerIdentity) {
+	return [server.id, server.generation] as const
+}
+
+export function serverRows(
+	servers: readonly WatchedConnection[],
+	usage?: McpUsageReport,
+	feedback?: {id: ServerId; text: string}
+): readonly ServerRow[] {
 	const callsByServer = HashMap.fromIterable(
-		Array.map(usage, entry => [entry.id, Number.sumAll(Array.map(entry.series, bucket => bucket.calls))] as const)
+		Array.map(
+			usage ?? [],
+			entry => [reportKey(entry), Number.sumAll(Array.map(entry.series, bucket => bucket.calls))] as const
+		)
 	)
 	return pipe(
 		servers,
 		Array.sort(Order.mapInput(Order.Number, urgency)),
 		Array.map(server => {
 			const problem = serverProblem(server)
+			const note = pipe(
+				Option.fromUndefinedOr(feedback),
+				Option.filter(entry => entry.id === server.id),
+				Option.map(entry => entry.text),
+				Option.getOrUndefined
+			)
+			const calls = pipe(HashMap.get(callsByServer, reportKey(server)), Option.map(callsLabel), Option.getOrUndefined)
 			if (problem !== undefined) {
+				const details = pipe(
+					[server.host, calls, note],
+					Array.filter(value => value !== undefined),
+					Array.join(' · ')
+				)
 				return {
 					action: Boolean.match(server.status === 'Connected', {
 						onFalse: Function.constant('Connect'),
@@ -82,8 +108,9 @@ export function serverRows(servers: readonly ConnectionItem[], usage: McpUsageRe
 					id: server.id,
 					item: {
 						id: `server:${server.id}`,
-						line: new URL(server.url).hostname,
+						line: server.host,
 						problem: {reason: problem, status: 'error' as const},
+						summary: details,
 						title: server.name
 					}
 				}
@@ -92,9 +119,10 @@ export function serverRows(servers: readonly ConnectionItem[], usage: McpUsageRe
 				id: server.id,
 				item: {
 					id: `server:${server.id}`,
-					line: new URL(server.url).hostname,
+					line: server.host,
+					summary: note ?? server.status,
 					title: server.name,
-					trailing: callsLabel(pipe(callsByServer, HashMap.get(server.id), Option.getOrElse(Function.constant(0))))
+					...(calls !== undefined && {trailing: calls})
 				}
 			}
 		})

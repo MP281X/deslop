@@ -9,16 +9,13 @@ import {Entry, GatewayReadFailure} from '#reads'
 import {AiKeyItem} from './contract.ts'
 import type {AiProvider} from './contract.ts'
 
-import type {AiUsageWindow, SpendSource} from '#ai-metering/contract.ts'
-import {aiCost, aiSeries} from '#ai-metering/screen.ts'
-
 const REFUSED_STATUSES = [401, 403]
 const PROVIDER_ORDER: readonly AiProvider[] = ['opencode', 'anthropic', 'openai']
 const PROVIDERS = {
-	anthropic: {label: 'Anthropic key', name: 'Anthropic', payer: 'byok', prefix: 'sk-ant-'},
-	openai: {label: 'OpenAI key', name: 'OpenAI', payer: 'openai', prefix: 'sk-'},
-	opencode: {label: 'Zen balance', name: 'OpenCode', payer: 'balance', prefix: 'oc_'}
-} satisfies Record<AiProvider, {label: string; name: string; payer: SpendSource; prefix: string}>
+	anthropic: {name: 'Anthropic', prefix: 'sk-ant-'},
+	openai: {name: 'OpenAI', prefix: 'sk-'},
+	opencode: {name: 'OpenCode', prefix: 'oc_'}
+} satisfies Record<AiProvider, {name: string; prefix: string}>
 
 const KeysRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(AiKeyItem)})
 
@@ -39,15 +36,9 @@ export function credentialAction(keys: readonly AiKeyItem[], provider?: AiProvid
 	return `${action} ${PROVIDERS[provider].name} key`
 }
 
-export type KeyRow = {
-	readonly item: RowData
-	readonly provider: AiProvider
-	readonly label: string
-	readonly value: string
-	readonly values: readonly number[]
-}
+export type KeyRow = {readonly item: RowData; readonly provider: AiProvider}
 
-export function keyRows(keys: readonly AiKeyItem[], usage: AiUsageWindow): readonly KeyRow[] {
+export function keyRows(keys: readonly AiKeyItem[]): readonly KeyRow[] {
 	const byProvider = HashMap.fromIterable(Array.map(keys, key => [key.provider, key] as const))
 	return Array.filterMap(PROVIDER_ORDER, provider =>
 		pipe(
@@ -68,10 +59,7 @@ export function keyRows(keys: readonly AiKeyItem[], usage: AiUsageWindow): reado
 						}),
 						title: providerDetails.name
 					},
-					label: providerDetails.label,
-					provider,
-					value: aiCost(usage.report, providerDetails.payer),
-					values: aiSeries(usage.report, providerDetails.payer, usage.range)
+					provider
 				}
 			})
 		)

@@ -16,6 +16,9 @@ export const ServerId = pipe(
 	Schema.brand('ServerId')
 )
 
+export type ConnectionGeneration = typeof ConnectionGeneration.Type
+export const ConnectionGeneration = pipe(Schema.NonEmptyString, Schema.brand('ConnectionGeneration'))
+
 export type ServerUrl = typeof ServerUrl.Type
 export const ServerUrl = Schema.NonEmptyString.check(
 	Schema.isMaxLength(2048),
@@ -61,21 +64,41 @@ export function failureMessage(reason: FailureReason) {
 }
 
 // A server as the page shows it.
+export type ServerHost = typeof ServerHost.Type
+export const ServerHost = pipe(
+	Schema.NonEmptyString,
+	Schema.check(
+		Schema.makeFilter(
+			(value: string) =>
+				Option.exists(Result.getSuccess(Url.fromString(`https://${value}/`)), url => url.hostname === value),
+			{expected: 'a hostname without a port, path or credentials'}
+		)
+	),
+	Schema.brand('ServerHost')
+)
+
 export type ConnectionItem = typeof ConnectionItem.Type
 export const ConnectionItem = Schema.Struct({
 	error: Model.optionalOption(FailureReason),
+	host: ServerHost,
 	icons: Schema.Array(ServerIcon),
 	id: ServerId,
 	name: Schema.NonEmptyString,
 	status: ConnectionStatus,
-	tools: Schema.Int,
-	url: ServerUrl
+	tools: Schema.Int
 })
+
+export type WatchedConnection = typeof WatchedConnection.Type
+export const WatchedConnection = Schema.Struct({...ConnectionItem.fields, generation: ConnectionGeneration})
 
 type McpUsageBucket = typeof McpUsageBucket.Type
 const McpUsageBucket = Schema.Struct({at: DateTimeUtcFromFiniteMillis, calls: Schema.Int})
 export type McpUsageServer = typeof McpUsageServer.Type
-export const McpUsageServer = Schema.Struct({id: ServerId, series: Schema.Array(McpUsageBucket)})
+export const McpUsageServer = Schema.Struct({
+	generation: ConnectionGeneration,
+	id: ServerId,
+	series: Schema.Array(McpUsageBucket)
+})
 export type McpUsageReport = typeof McpUsageReport.Type
 export const McpUsageReport = Schema.Array(McpUsageServer)
 export type McpUsageWindow = typeof McpUsageWindow.Type
@@ -84,15 +107,13 @@ export const McpUsageWindow = Schema.Struct({range: UsageRange, report: McpUsage
 export const ConnectionsRpcs = RpcGroup.make(
 	Rpc.make('connections.add', {error: AuthError, payload: Schema.Struct({url: ServerUrl}), success: ConnectionItem}),
 	Rpc.make('connections.usage', {error: AuthError, payload: TimeFrame, stream: true, success: McpUsageWindow}),
-	Rpc.make('connections.watch', {error: AuthError, stream: true, success: Schema.Array(ConnectionItem)})
+	Rpc.make('connections.watch', {error: AuthError, stream: true, success: Schema.Array(WatchedConnection)})
 )
 	.middleware(RpcAdmin)
 	.middleware(RpcAuth)
 
 export class UpstreamError extends Schema.TaggedError<UpstreamError>()('UpstreamError', {cause: Schema.Defect()}) {}
 
-export type ConnectionGeneration = typeof ConnectionGeneration.Type
-export const ConnectionGeneration = pipe(Schema.NonEmptyString, Schema.brand('ConnectionGeneration'))
 // A failed upstream exchange reduced to a fixed reason before any log or span sees it, since an upstream's own text can carry a body or a token. Only a session the server no longer knows, or a refused bearer, proves the request never ran.
 export class UpstreamExchangeError extends Schema.TaggedError<UpstreamExchangeError>()('UpstreamExchangeError', {
 	expired: Schema.Boolean,
@@ -129,12 +150,16 @@ export class McpCall extends Model.Class<McpCall>('McpCall')({at: Schema.DateTim
 export type ConnectionState = typeof ConnectionState.Type
 export const ConnectionState = Schema.Struct({...Connection.fields, status: ConnectionStatus})
 
-export type ServerReference = typeof ServerReference.Type
-export const ServerReference = Schema.Struct(Struct.pick(ConnectionState.fields, ['id', 'generation', 'name', 'mode']))
 export type ServerIdentity = typeof ServerIdentity.Type
 export const ServerIdentity = Schema.Struct(Struct.pick(ConnectionState.fields, ['id', 'generation']))
 export type ConnectionTarget = typeof ConnectionTarget.Type
 export const ConnectionTarget = Schema.Struct(Struct.pick(Connection.fields, ['generation', 'id', 'name', 'url']))
+export type ConnectionAccess = typeof ConnectionAccess.Type
+export const ConnectionAccess = Schema.Struct({
+	...ConnectionTarget.fields,
+	mode: ConnectionState.fields.mode,
+	status: ConnectionStatus
+})
 
 // What a discovery found: its tools and instructions clear an earlier failure; a failure keeps the last ones.
 export type Discovery = typeof Discovery.Type
