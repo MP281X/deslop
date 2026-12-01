@@ -59,6 +59,7 @@ declare module 'effect/reactivity/Reactivity' {
 		readonly notes: never
 		readonly noteDetail: NoteId
 		readonly noteRetirements: never
+		readonly stashGallery: string
 		readonly stashProgress: never
 	}
 }

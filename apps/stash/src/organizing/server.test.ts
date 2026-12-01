@@ -5,10 +5,13 @@ import {assert, it} from '@effect/vitest'
 // oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- In-memory tracer stands in for the exporter; no transport is exercised.
 import {
 	Array,
+	Boolean,
+	DateTime,
 	Context,
 	Deferred,
 	Effect,
 	FileSystem,
+	Function,
 	Layer,
 	MutableRef,
 	Option,
@@ -26,10 +29,13 @@ import {UserId} from '@deslop/runtime/shared/auth'
 import {layerOrganizing} from './server.ts'
 
 import {Listing} from '#listing/server.ts'
+import {MediaError} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
+import type {Picture} from '#notes/contract.ts'
 import {Extraction, NoteId, NotesError} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
+import {composeAttempt} from '#notes/shared.ts'
 import {Sources} from '#sources/server.ts'
 import {Organizer} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
@@ -57,7 +63,11 @@ function page(url: string) {
 	})
 }
 
-const start = Effect.fnUntraced(function* (sources: Partial<Sources['Service']>) {
+const start = Effect.fnUntraced(function* (
+	sources: Partial<Sources['Service']>,
+	media: Partial<Media['Service']> = {},
+	onInput: (input: {images: Picture[]; text: string}) => Effect.Effect<void> = () => Effect.void
+) {
 	const context = yield* Layer.build(
 		pipe(
 			layerOrganizing,
@@ -70,7 +80,7 @@ const start = Effect.fnUntraced(function* (sources: Partial<Sources['Service']>)
 				Layer.mock(Sources, sources),
 				Layer.mock(Organizer, {
 					organize: (_user, input) =>
-						Effect.succeed({
+						Effect.as(onInput({images: input.images, text: input.note.text}), {
 							body: input.note.content,
 							definitions: [],
 							screenText: '',
@@ -80,7 +90,7 @@ const start = Effect.fnUntraced(function* (sources: Partial<Sources['Service']>)
 							topics: ''
 						})
 				}),
-				Layer.mock(Media, {}),
+				Layer.mock(Media, media),
 				Layer.mock(Transcripts, {})
 			])
 		)
@@ -195,3 +205,73 @@ it.layer(NodeServices.layer)(test =>
 		})
 	)
 )
+
+it.layer(NodeServices.layer)(test => {
+	test.effect(
+		'resends the original draft after a lost receipt without creating another note or starting the organizer again',
+		Effect.fnUntraced(function* () {
+			const seen = yield* Ref.make(Array.empty<string>())
+			const services = yield* start({}, {}, input => Ref.update(seen, Array.append(input.text)))
+			const attempt = composeAttempt('A draft that was saved before the reply was lost', 1)
+			const lost = NotesError.make({message: 'Reply lost'})
+			assert.strictEqual(yield* Effect.flip(Effect.andThen(services.notes.capture(USER, attempt), lost)), lost)
+			yield* settled(services, attempt.id)
+			assert.strictEqual(yield* services.notes.capture(USER, composeAttempt(attempt.text, 1, attempt)), attempt.id)
+			assert.deepStrictEqual(yield* Ref.get(seen), [attempt.text])
+			assert.strictEqual((yield* services.listing.list({cursor: Option.none(), limit: 10, query: ''})).total, 1)
+			assert.notStrictEqual(
+				yield* services.notes.capture(USER, composeAttempt('A different draft', 1, attempt)),
+				attempt.id
+			)
+		})
+	)
+
+	test.effect(
+		'keeps photo originals, passes only admitted pictures, and does not ask the organizer when resizing fails',
+		Effect.fnUntraced(function* () {
+			const seen = yield* Ref.make(Array.empty<number>())
+			const resizes = yield* Ref.make(0)
+			const derivative = Uint8Array.of(1, 2, 3)
+			const services = yield* start(
+				{},
+				{
+					budget: Effect.succeed({deadline: DateTime.makeUnsafe(0), directory: ''}),
+					photo: () =>
+						pipe(
+							resizes,
+							Ref.getAndUpdate(count => count + 1),
+							Effect.flatMap(count => {
+								if (count === 0) return Effect.succeed(derivative)
+								return MediaError.make({message: 'Cannot resize'})
+							})
+						)
+				},
+				input => Ref.update(seen, Array.appendAll(Array.map(input.images, image => image.bytes.byteLength)))
+			)
+
+			yield* Effect.forEach(
+				[
+					[FIRST, 5_000_000],
+					[SECOND, 5_000_001],
+					[NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c03'), 5_000_002]
+				] as const,
+				Effect.fnUntraced(function* (entry, index) {
+					const original = new Uint8Array(entry[1])
+					original[0] = 7
+					yield* services.notes.captureFile(USER, {body: Stream.make(original), id: entry[0], type: 'image/jpeg'})
+					const note = yield* settled(services, entry[0])
+					const kept = yield* services.notes.image(entry[0], 'original')
+					assert.strictEqual(kept.bytes.byteLength, entry[1])
+					assert.strictEqual(kept.bytes[0], 7)
+					assert.strictEqual(
+						note.status,
+						Boolean.match(index === 2, {onFalse: Function.constant('ready'), onTrue: Function.constant('failed')})
+					)
+				}),
+				{concurrency: 1, discard: true}
+			)
+			assert.deepStrictEqual(yield* Ref.get(seen), [5_000_000, derivative.byteLength])
+			assert.strictEqual(yield* Ref.get(resizes), 2)
+		})
+	)
+})

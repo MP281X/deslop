@@ -7,7 +7,7 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {ProviderOrganization, normalizeOrganization} from './tags.ts'
 
-import {fitPictures, fitText} from '#notes/content.ts'
+import {fitText} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 import type {Note, Organization, Picture, TagEntry} from '#notes/contract.ts'
 
@@ -138,7 +138,7 @@ export class Organizer extends Context.Service<
 								{content: INSTRUCTIONS, role: 'system'},
 								{
 									content: [
-										...Array.flatMap(fitPictures(input.images), image => [
+										...Array.flatMap(input.images, image => [
 											{text: `${image.label}:`, type: 'text' as const},
 											{data: image.bytes, mediaType: image.type, type: 'file' as const}
 										]),
