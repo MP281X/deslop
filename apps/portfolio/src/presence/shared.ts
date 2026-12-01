@@ -1,6 +1,6 @@
 import {Array, Boolean, Function, HashMap, HashSet, Number, Option, Record, Tuple, pipe} from 'effect'
 
-import type {Color, Visitor, VisitorId, Visitors} from '#contracts'
+import type {Color, Visitor, VisitorId, Visitors} from './contract.ts'
 
 // The trail grid's pitch in CSS pixels; a cell paints all but the 2px of grid line.
 const CELL = 26
@@ -18,22 +18,12 @@ const CHANNELS: Record<Color, {blue: number; green: number; red: number}> = {
 	'#da702c': {blue: 0x2c, green: 0x70, red: 0xda}
 }
 
-// The passes over one cell, newest first, painted once as the source-over blend their stacked squares make: crossing colours mix and a repeated colour darkens.
-function blend(colors: Array.NonEmptyReadonlyArray<Color>) {
-	const opacity = 1 - (1 - PASS_OPACITY) ** Array.length(colors)
-	const blended = Array.reduce(colors, {blue: 0, green: 0, red: 0}, (sum, color, depth) => {
-		const weight = (PASS_OPACITY * (1 - PASS_OPACITY) ** depth) / opacity
-		return {
-			blue: sum.blue + CHANNELS[color].blue * weight,
-			green: sum.green + CHANNELS[color].green * weight,
-			red: sum.red + CHANNELS[color].red * weight
-		}
-	})
-	// Thousandths of a channel are finer than any screen shows, and keep float noise out of the page.
-	return {
-		fill: `rgb(${Number.round(blended.red, 3)} ${Number.round(blended.green, 3)} ${Number.round(blended.blue, 3)})`,
-		opacity
-	}
+// Moves under a quarter of a percent of the viewport are neither sent nor drawn.
+export function hasMeaningfulMove(current: {x: number; y: number}, next: {x: number; y: number}) {
+	const deltaX = next.x - current.x
+	const deltaY = next.y - current.y
+
+	return deltaX * deltaX + deltaY * deltaY >= 0.0025 * 0.0025
 }
 
 // The latest 180 positions in the order cursors reached them; a recolour starts a new stretch where the cursor is.
@@ -55,6 +45,24 @@ export function appendTrails(
 		Array.filter(visitor => !HashSet.has(positions, Tuple.make(visitor.id, visitor.color, visitor.x, visitor.y)))
 	)
 	return pipe(trails, Array.appendAll(moved), Array.takeRight(180))
+}
+
+// The passes over one cell, newest first, painted once as the source-over blend their stacked squares make: crossing colours mix and a repeated colour darkens.
+function blend(colors: Array.NonEmptyReadonlyArray<Color>) {
+	const opacity = 1 - (1 - PASS_OPACITY) ** Array.length(colors)
+	const blended = Array.reduce(colors, {blue: 0, green: 0, red: 0}, (sum, color, depth) => {
+		const weight = (PASS_OPACITY * (1 - PASS_OPACITY) ** depth) / opacity
+		return {
+			blue: sum.blue + CHANNELS[color].blue * weight,
+			green: sum.green + CHANNELS[color].green * weight,
+			red: sum.red + CHANNELS[color].red * weight
+		}
+	})
+	// Thousandths of a channel are finer than any screen shows, and keep float noise out of the page.
+	return {
+		fill: `rgb(${Number.round(blended.red, 3)} ${Number.round(blended.green, 3)} ${Number.round(blended.blue, 3)})`,
+		opacity
+	}
 }
 
 // One cell per grid step between a cursor's positions, in the colour of the stretch that reached it; a cell crossed again blends every pass, as overlapping translucent squares do.

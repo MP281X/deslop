@@ -22,8 +22,10 @@ import {
 
 import {SecureRandom} from 'effect/crypto'
 
-import {Color, PresenceError, Visitor, VisitorId, hasMeaningfulMove} from '#contracts'
-import type {GuestKey, JoinVisitor, MoveVisitor, RecolorVisitor, Scene, Visitors} from '#contracts'
+import {hasMeaningfulMove} from './shared.ts'
+
+import {Color, PresenceError, Visitor, VisitorId} from '#presence/contract.ts'
+import type {GuestKey, JoinVisitor, MoveVisitor, RecolorVisitor, Scene, Visitors} from '#presence/contract.ts'
 
 // The least time between two of a socket's commands: a cursor moves 20 times a second; a colour, picked by key press, changes 4.
 const SPACING = {move: 50, recolor: 250}
@@ -59,7 +61,7 @@ export class Presence extends Context.Service<
 		readonly move: (payload: MoveVisitor, connection: number) => Effect.Effect<void, PresenceError>
 		readonly recolor: (payload: RecolorVisitor, connection: number) => Effect.Effect<void, PresenceError>
 	}
->()('@deslop/portfolio/server/presence/service/Presence') {
+>()('@deslop/portfolio/presence/server/Presence') {
 	static readonly layer = Layer.effect(
 		this,
 		// Visitor state should not outlive the running room.

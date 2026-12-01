@@ -1,11 +1,11 @@
 import type {UserConfig} from 'vite-plus'
 
-export function serverPack(heapMiB: number) {
+function serverPack(heapMiB: number) {
 	return {
 		banner: `#!/usr/bin/env -S node --max-old-space-size=${heapMiB} --report-on-fatalerror`,
 		clean: false,
 		deps: {alwaysBundle: [/./u], onlyBundle: false},
-		entry: ['src/server/main.ts'],
+		entry: ['src/server.ts'],
 		format: 'esm',
 		// The icon a server serves at /icon, as its SVG markup.
 		loader: {'.svg': 'text'},
@@ -26,6 +26,6 @@ export function appBuild(heapMiB: number) {
 			rolldownOptions: {output: {codeSplitting: {groups: [{name: 'effect', test: /node_modules[\\/]effect[\\/]/u}]}}},
 			target: 'esnext'
 		},
-		pack: {...serverPack(heapMiB), entry: ['src/server.ts']}
+		pack: serverPack(heapMiB)
 	} satisfies UserConfig
 }

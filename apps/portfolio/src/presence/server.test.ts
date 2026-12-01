@@ -18,10 +18,10 @@ import {
 import {SecureRandom} from 'effect/crypto'
 import {TestClock} from 'effect/testing'
 
-import type {Scene, VisitorId} from '#contracts'
-import {GuestKey, PresenceError} from '#contracts'
+import {Presence} from './server.ts'
 
-import {Presence} from './service.ts'
+import type {Scene, VisitorId} from '#presence/contract.ts'
+import {GuestKey, PresenceError} from '#presence/contract.ts'
 
 const OBSERVER = GuestKey.make('00000000-0000-4000-8000-000000000001')
 const GUEST = GuestKey.make('00000000-0000-4000-8000-000000000002')

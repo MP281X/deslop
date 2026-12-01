@@ -1,8 +1,9 @@
 import type {ExpoConfig} from 'expo/config'
 
 import {iphoneUpdates} from '@deslop/runtime/config/iphone'
+import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
-import {appOrigin, scheme} from './src/iphone/origin.ts'
+const origins = iphoneOrigins('portfolio')
 
 export default {
 	ios: {
@@ -14,8 +15,8 @@ export default {
 	name: 'Portfolio',
 	orientation: 'default',
 	platforms: ['ios'],
-	scheme,
+	scheme: origins.scheme,
 	slug: 'portfolio',
 	userInterfaceStyle: 'dark',
-	...iphoneUpdates(appOrigin)
+	...iphoneUpdates(origins.appOrigin)
 } satisfies ExpoConfig

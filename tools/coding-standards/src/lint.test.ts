@@ -192,11 +192,16 @@ describe('deslop Oxlint plugin', {concurrent: true}, () => {
 				const source = `import {Rpc, RpcGroup, RpcMiddleware} from 'effect/rpc'
 class RpcAuth extends RpcMiddleware.Service<RpcAuth>()('RpcAuth') {}
 export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).middleware(RpcAuth) {}`
-				const rejected = yield* lintSource({'apps/scope/src/telemetry/contract.ts': source})
+				const rejected = yield* lintSource({
+					'apps/portfolio/src/presence/contract.ts': source,
+					'apps/scope/src/telemetry/contract.ts': source
+				})
 				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
-				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/coding-standards(feature-rpc)'])
+				assert.deepStrictEqual(customCodes(rejected.stdout), [
+					'@deslop/coding-standards(feature-rpc)',
+					'@deslop/coding-standards(feature-rpc)'
+				])
 				const accepted = yield* lintSource({
-					'apps/portfolio/src/contracts.ts': source,
 					'apps/scope/src/telemetry/contract.ts': pipe(
 						source,
 						String.replace('class TelemetryRpcs extends', 'const TelemetryRpcs ='),
@@ -608,7 +613,7 @@ export class Admit`
 			})
 		)
 		testApi.effect(
-			'keeps every app not yet moved apart from the feature layout and its sources under 600 lines',
+			'keeps every app in the feature layout and its sources under 600 lines',
 			Effect.fnUntraced(function* () {
 				const source = 'export const value = 1'
 				const long = `${source}\n${String.repeat(600)('// padding\n')}`
@@ -661,9 +666,13 @@ export class Admit`
 					'apps/deploy/src/stray.ts',
 					'apps/deploy/src/web/render.ts',
 					'apps/fresh/src/lib/format.ts',
+					'apps/portfolio/src/lib/format.ts',
 					'tools/create-app/template/src/lib/format.ts'
 				])
-				assert.deepStrictEqual(reported('eslint(max-lines)'), ['apps/deploy/src/metrics/long.ts'])
+				assert.deepStrictEqual(reported('eslint(max-lines)'), [
+					'apps/deploy/src/metrics/long.ts',
+					'apps/portfolio/src/lib/format.ts'
+				])
 			})
 		)
 		testApi.effect(
