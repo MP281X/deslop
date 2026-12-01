@@ -164,6 +164,12 @@ export default defineConfig({
 		],
 		rules: {
 			'@deslop/coding-standards/app-layout': ['error', ...UNMIGRATED],
+			'@deslop/coding-standards/feature-rpc': ['error', ...UNMIGRATED],
+			'@deslop/coding-standards/typed-rpc-read-failure': [
+				'error',
+				'apps/deploy/src/inventory/screen.ts',
+				'apps/deploy/src/metrics/screen.ts'
+			],
 			'eslint-js/no-restricted-syntax': [
 				...lint.rules['eslint-js/no-restricted-syntax'],
 				{

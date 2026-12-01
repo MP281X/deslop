@@ -248,3 +248,8 @@ export const copiedLink = Effect.fnUntraced(function* (copy: string) {
 	}
 	return yield* NotesError.make({message: 'The copied text holds no link.'})
 })
+
+export function atDevice<A>(message: string, call: () => PromiseLike<A>) {
+	// Effect passes a signal to thunks that take one; Expo native functions check the exact argument count.
+	return Effect.tryPromise({catch: cause => NotesError.make({cause, message}), try: () => call()})
+}

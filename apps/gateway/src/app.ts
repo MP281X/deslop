@@ -66,7 +66,7 @@ function readEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entr
 
 function runAction(action: Action) {
 	return Command.match(Execute.make({action}), {
-		onFailure: error => Message.ActionFailed({error, save: Action.isAnyOf(['SaveKey'])(action)}),
+		onFailure: error => Message.ActionFailed({error: error.message, save: Action.isAnyOf(['SaveKey'])(action)}),
 		onSuccess: () => Message.ActionFinished({action: action._tag})
 	})
 }

@@ -18,7 +18,7 @@ import {
 } from 'effect'
 
 import type {Migrator, SqlError} from 'effect/sql'
-import {SqlClient} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {Device} from '#shared/apns.ts'
 
@@ -135,11 +135,16 @@ function expectedColumns(model: Model) {
 const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], owned: readonly Model[]) {
 	const sql = yield* SqlClient.SqlClient
 	yield* Effect.forEach(migrations, Layer.build, {concurrency: 1, discard: true})
-	const tables = yield* sql<{name: string}>`
-		SELECT name FROM pragma_table_list
-		WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_migrations'
-		ORDER BY name
-	`
+	const listTables = SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Schema.Struct({name: Schema.String}),
+		execute: () => sql`
+			SELECT name FROM pragma_table_list
+			WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_migrations'
+			ORDER BY name
+		`
+	})
+	const tables = yield* listTables()
 	// The runtime's shared Device model describes the table of every app whose push migration creates one, unless the app models it itself.
 	const models = pipe(
 		tables,

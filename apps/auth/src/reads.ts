@@ -1,8 +1,9 @@
 import {Command, Route} from '@effect/ui'
 
-import {Context, Effect, Layer, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
+import {Cause, Context, Effect, Layer, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 
 import {observe} from '@deslop/runtime/client/atom'
 import {blockingFailure, keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
@@ -85,14 +86,9 @@ export function readAuth<A, M>(pick: (reads: ReturnType<typeof makeReads>) => At
 	return Stream.unwrap(AuthReads.useSync(reads => observe(pick(reads), read)))
 }
 
-function admissionError(failure: unknown) {
-	if (Predicate.hasProperty(failure, 'message') && String.isString(failure.message)) return failure.message
-	return 'Couldn’t answer the access request'
-}
-
 export class Admit extends Command.Service<Admit>()('Auth/Admit', {
 	args: {...AdmitParams.fields},
-	error: Schema.String
+	error: Schema.Union([AuthError, RpcClientError.RpcClientError, Schema.declare(Cause.isNoSuchElementError)])
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
@@ -108,8 +104,7 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {
 					}),
 					Effect.scoped,
 					Effect.provideService(AtomRegistry.AtomRegistry, registry),
-					Effect.asVoid,
-					Effect.mapError(admissionError)
+					Effect.asVoid
 				)
 			}
 		})

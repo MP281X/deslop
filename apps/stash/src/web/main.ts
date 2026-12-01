@@ -28,7 +28,7 @@ import type {StashUi} from '#view'
 import {NoteId, NotesError} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import {parseBody} from '#notes/screen.ts'
-import {copiedLink, isWebLink} from '#notes/shared.ts'
+import {atDevice, copiedLink, isWebLink} from '#notes/shared.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
 
@@ -194,12 +194,6 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 }
 
 const App = StashApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
-
-/* oxlint-disable typescript/no-restricted-types -- Clipboard and Blob return browser Promises. */
-function atDevice<A>(message: string, call: () => Promise<A>) {
-	return Effect.tryPromise({catch: cause => NotesError.make({cause, message}), try: call})
-}
-/* oxlint-enable typescript/no-restricted-types */
 
 function imageReadError(cause?: unknown) {
 	return NotesError.make({cause, message: IMAGE_READ_MESSAGE})

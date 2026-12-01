@@ -1,20 +1,31 @@
 import {Command, Route} from '@effect/ui'
 
-import {Context, Effect, Layer, Option, Predicate, Schema, Stream, String} from 'effect'
+import {Cause, Context, Effect, Layer, Option, Schema, Stream} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import type {AsyncResult} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 
 import {HOUR} from '@deslop/components/chart'
 import {liveAtom} from '@deslop/runtime/client/live-stream'
-import {writeOutcome} from '@deslop/runtime/client/protocol'
+import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
 
 import {ExposeInput} from '#exposures/contract.ts'
 import {AppId, ItemId, RunRequest} from '#inventory/contract.ts'
+import {DeployError} from '#machine/contract.ts'
+
+type DeployReadFailure = typeof DeployReadFailure.Type
+export const DeployReadFailure = Schema.Union([
+	AuthError,
+	DeployError,
+	RpcClientError.RpcClientError,
+	Schema.declare(Cause.isNoSuchElementError)
+])
 
 export type Operation = typeof Operation.Type
 export const Operation = Schema.TaggedUnion({
@@ -62,7 +73,7 @@ class DeployReads extends Context.Service<DeployReads, ReturnType<typeof makeRea
 
 export class Execute extends Command.Service<Execute>()('Deploy/Execute', {
 	args: {operation: Operation},
-	error: Schema.String,
+	error: Schema.Union([DeployReadFailure, WriteError]),
 	success: Schema.Option(Schema.String)
 }) {
 	static readonly layer = this.toLayer(
@@ -70,16 +81,10 @@ export class Execute extends Command.Service<Execute>()('Deploy/Execute', {
 			const reads = yield* DeployReads
 			const registry = yield* AtomRegistry.AtomRegistry
 			return request =>
-				Effect.mapError(
-					Effect.suspend(() => {
-						registry.set(reads.operation, request.operation)
-						return AtomRegistry.getResult(registry, reads.operation, {suspendOnWaiting: true})
-					}),
-					error => {
-						if (Predicate.isError(error)) return error.message
-						return String.String(error)
-					}
-				)
+				Effect.suspend(() => {
+					registry.set(reads.operation, request.operation)
+					return AtomRegistry.getResult(registry, reads.operation, {suspendOnWaiting: true})
+				})
 		})
 	)
 }
@@ -87,7 +92,7 @@ export class Execute extends Command.Service<Execute>()('Deploy/Execute', {
 // Deploy's own part of what an app mounts on: its reads, and the operations that run on them.
 export const layerDeploy = Layer.provideMerge(Execute.layer, DeployReads.layer)
 
-export function readDeploy<A extends AsyncResult.AsyncResult<unknown, unknown>, M>(
+export function readDeploy<A extends AsyncResult.AsyncResult<unknown, DeployReadFailure>, M>(
 	pick: (reads: ReturnType<typeof makeReads>) => Atom.Atom<A>,
 	read: (value: A) => M
 ) {

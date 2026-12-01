@@ -50,6 +50,7 @@ import {UpstreamError, failureMessage} from '#connections/contract.ts'
 import {connectionFailure, describe} from '#connections/failure.ts'
 import {clientMetadata} from '#connections/metadata.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
+import {discoveryFetch} from '#network/server.ts'
 
 export type CallbackFlow = {client: OAuthClient; id: ServerId; metadata: ServerMetadata; native: boolean}
 
@@ -64,14 +65,7 @@ const currentMetadata = Effect.fnUntraced(function* (
 	const metadata = yield* Schema.decodeUnknownEffect(ServerMetadata)(
 		yield* Effect.tryPromise({
 			catch: cause => UpstreamError.make({cause}),
-			try: signal =>
-				discoverAuthorizationServerMetadata(issuer, {
-					fetchFn: (target, init) =>
-						fetch(target, {
-							...init,
-							signal: AbortSignal.any([signal, ...Option.toArray(Option.fromNullishOr(init?.signal))])
-						})
-				})
+			try: signal => discoverAuthorizationServerMetadata(issuer, {fetchFn: discoveryFetch(fetch, signal)})
 		})
 	)
 	if (!Option.exists(metadata.code_challenge_methods_supported, methods => Array.contains(methods, 'S256'))) {

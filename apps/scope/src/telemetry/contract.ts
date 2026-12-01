@@ -252,7 +252,7 @@ export const SpanFacts = Schema.Struct(
 export type SpanFailure = typeof SpanFailure.Type
 export const SpanFailure = Schema.Struct(Struct.pick(Span.fields, ['error', 'exception']))
 
-export class TelemetryRpcs extends RpcGroup.make(
+export const TelemetryRpcs = RpcGroup.make(
 	Rpc.make('telemetry.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: Overview}),
 	Rpc.make('telemetry.trace', {
 		error: TelemetryError,
@@ -260,7 +260,7 @@ export class TelemetryRpcs extends RpcGroup.make(
 		stream: true,
 		success: TraceTree
 	})
-).middleware(RpcAuth) {}
+).middleware(RpcAuth)
 
 // The stored tables: hex ids become blobs, each sender and SQL statement is stored once, and rows name them by id.
 

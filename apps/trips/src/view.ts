@@ -1,8 +1,9 @@
 import {Component, Mount, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 
-import {Array, Boolean, Effect, Function, Number, Option, Predicate, Queue, Schema, Stream, String, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Number, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
+import {destructiveActions} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
@@ -27,6 +28,7 @@ const ACROSS = {alignItems: 'center', display: 'flex', flexDirection: 'row'} as 
 // The pieces the hosts draw differently: the sheet that takes a booking and, on the web, how the detail makes room for the next step on a half-folded screen.
 export type TripsUi<H, C, S> = Components<H, C, S> & {
 	booking: (host: H, screen: TripsScreen) => SheetOptions<C>
+	measureRoute?: ReturnType<typeof routeMeasure>
 	// The boarding pass's parts, with the next step alone above the half fold when there is one.
 	posture: (host: H, pass: readonly PaneLeaf<C>[], half?: PaneLeaf<C>) => readonly PaneLeaf<C>[]
 	// What went wrong with the last thing asked, over the page.
@@ -58,73 +60,51 @@ function dot<H, C, S>(host: H, ui: TripsUi<H, C, S>, colour: string) {
 
 const Fit = UiSchema.TaggedEnum({Measured: {clips: Schema.Boolean}})
 
-function measureText(node: HTMLElement) {
-	const canvas = node.ownerDocument.createElement('canvas').getContext('2d')
-	if (canvas === null) return undefined
-	const font = getComputedStyle(node).fontFamily
-	return (text: string, size: number) => {
-		canvas.font = `${size}px ${font}`
-		return canvas.measureText(text).width
-	}
-}
-
-function watchWidth(body: Element) {
-	return pipe(
-		Stream.callback<number>(out =>
-			Effect.acquireRelease(
-				Effect.sync(() => {
-					const observer = new ResizeObserver(() => {
-						Queue.offerUnsafe(out, body.getBoundingClientRect().width)
+// The normal row's title competes with its trailing figure (or its pair of changed times).
+export function routeMeasure(
+	measure: (
+		node: unknown
+	) => Option.Option<{available: Stream.Stream<number>; text: (value: string, size: number) => number}>
+) {
+	return Mount.makeStream(
+		'MeasureTripsRoute',
+		{
+			args: {
+				clocks: Schema.Array(Schema.String),
+				dot: Schema.Boolean,
+				figure: Schema.optional(Schema.String),
+				title: Schema.String
+			}
+		},
+		(node: unknown, _initial, changes) =>
+			Stream.unwrap(
+				Effect.sync(() =>
+					Option.match(measure(node), {
+						onNone: () => Stream.empty,
+						onSome: metrics =>
+							pipe(
+								Stream.zipLatestWith(metrics.available, changes, (available, args) => {
+									const title =
+										metrics.text(args.title, styles.title.fontSize) +
+										Boolean.match(args.dot, {
+											onFalse: Function.constant(0),
+											onTrue: Function.constant(styles.titleLine.gap + styles.dot.width)
+										})
+									const trailing = Option.match(Option.fromUndefinedOr(args.figure), {
+										onNone: () =>
+											Number.sumAll(Array.map(args.clocks, value => metrics.text(value, styles.line.fontSize))) + 6,
+										onSome: value => Number.min(metrics.text(value, styles.figure.fontSize), available * 0.6)
+									})
+									return title + styles.rowBody.gap + trailing > available
+								}),
+								Stream.changes,
+								Stream.map(clips => Fit.Measured({clips}))
+							)
 					})
-					observer.observe(body)
-					return observer
-				}),
-				observer => Effect.sync(() => observer.disconnect())
+				)
 			)
-		),
-		Stream.filter(width => width > 0),
-		Stream.changes
 	)
 }
-
-// The normal row's title competes with its trailing figure (or its pair of changed times).
-const MeasureRoute = Mount.makeStream(
-	'MeasureTripsRoute',
-	{
-		args: {
-			clocks: Schema.Array(Schema.String),
-			dot: Schema.Boolean,
-			figure: Schema.optional(Schema.String),
-			title: Schema.String
-		}
-	},
-	(node: unknown, _initial, changes) =>
-		Stream.unwrap(
-			Effect.sync(() => {
-				if (typeof HTMLElement === 'undefined' || !(node instanceof HTMLElement)) return Stream.empty
-				const body: Element | null = node.lastElementChild
-				const width = measureText(node)
-				if (body === null || width === undefined) return Stream.empty
-				return pipe(
-					Stream.zipLatestWith(watchWidth(body), changes, (available, args) => {
-						const title =
-							width(args.title, styles.title.fontSize) +
-							Boolean.match(args.dot, {
-								onFalse: Function.constant(0),
-								onTrue: Function.constant(styles.titleLine.gap + styles.dot.width)
-							})
-						const trailing = Option.match(Option.fromUndefinedOr(args.figure), {
-							onNone: () => Number.sumAll(Array.map(args.clocks, value => width(value, styles.line.fontSize))) + 6,
-							onSome: value => Number.min(width(value, styles.figure.fontSize), available * 0.6)
-						})
-						return title + styles.rowBody.gap + trailing > available
-					}),
-					Stream.changes,
-					Stream.map(clips => Fit.Measured({clips}))
-				)
-			})
-		)
-)
 
 const RouteFit = Component.define({message: Fit, model: Schema.Boolean, name: 'TripsRouteFit'}).make({
 	init: Function.constFalse,
@@ -175,21 +155,19 @@ function flightRow<H, C, S>(
 	ui: TripsUi<H, C, S>,
 	screen: TripsScreen,
 	row: FlightRow,
-	wide: boolean,
-	activeId?: string,
-	fit?: Component.Headless.Parts<typeof RouteFit>
+	options: {wide: boolean; activeId?: string; fit?: Component.Headless.Parts<typeof RouteFit>}
 ) {
 	const target = row.target
-	const title = Boolean.match(wide, {onFalse: () => row.item.title, onTrue: () => row.short ?? row.item.title})
+	const title = Boolean.match(options.wide, {onFalse: () => row.item.title, onTrue: () => row.short ?? row.item.title})
 	return ui.row(host, {
-		...Boolean.match(fit?.clips === true, {
+		...Boolean.match(options.fit?.clips === true, {
 			onFalse: () => ({
 				item: {...row.item, title},
 				...(row.moved !== undefined && {trailing: clock(host, ui, row.moved.current, row.moved)})
 			}),
 			onTrue: () => clippedRoute(host, ui, row, title)
 		}),
-		active: target !== undefined && target === activeId,
+		active: target !== undefined && target === options.activeId,
 		muted: row.muted,
 		...(row.glyph !== undefined && {
 			cover: ui.chip(host, {problem: row.item.problem?.status === 'error', symbol: row.glyph})
@@ -197,12 +175,13 @@ function flightRow<H, C, S>(
 		...(target !== undefined && {
 			select: (el, event) =>
 				screen.selection.select(
-					Option.match(Option.fromUndefinedOr(fit), {
+					Option.match(Option.fromUndefinedOr(options.fit), {
 						onNone: () => el,
-						onSome: layout =>
-							layout.measure(
+						onSome: layout => {
+							if (ui.measureRoute === undefined) return el
+							return layout.measure(
 								el,
-								MeasureRoute({
+								ui.measureRoute({
 									clocks: Option.match(Option.fromUndefinedOr(row.moved), {
 										onNone: Array.empty<string>,
 										onSome: moved => [moved.was, moved.current]
@@ -212,6 +191,7 @@ function flightRow<H, C, S>(
 									title
 								})
 							)
+						}
 					}),
 					event,
 					target
@@ -229,13 +209,14 @@ function itineraryFlightRow<H extends View.HelperBase<never, unknown>, C extends
 	wide: boolean,
 	activeId?: string
 ) {
-	if (row.short === undefined || row.target === undefined || typeof HTMLElement === 'undefined') {
-		return flightRow(host, ui, screen, row, wide, activeId)
+	const options = {...(activeId !== undefined && {activeId}), wide}
+	if (row.short === undefined || row.target === undefined || ui.measureRoute === undefined) {
+		return flightRow(host, ui, screen, row, options)
 	}
 	return RouteFit(host, {
 		key: row.item.id,
 		view: fit => {
-			const drawn: View.Input<never> = flightRow(host, ui, screen, row, wide, activeId, fit)
+			const drawn: View.Input<never> = flightRow(host, ui, screen, row, {...options, fit})
 			if (Predicate.isNullish(drawn) || drawn === false || Predicate.isString(drawn) || Array.isArray(drawn)) {
 				throw new TypeError('A Trips flight row must draw an element')
 			}
@@ -399,7 +380,7 @@ function passCard<H, C, S>(host: H, ui: TripsUi<H, C, S>, pass: BoardingPass) {
 // The flight's route over its pass, the steps of its day, the connection and the travellers.
 function board<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen, pass: BoardingPass) {
 	function rows(items: readonly FlightRow[]) {
-		return Array.map(items, item => flightRow(host, ui, screen, item, false))
+		return Array.map(items, item => flightRow(host, ui, screen, item, {wide: false}))
 	}
 	function notice() {
 		return Boolean.match(pass.toAirport, {onFalse: Array.empty, onTrue: () => travelNotice(host, ui, screen)})
@@ -460,18 +441,13 @@ function sheet<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen) {
 			const label = `Delete ${dialog.name}?`
 			return {
 				...common,
-				actions: [
-					ui.button(host, {disabled: dialog.pending, label: 'Cancel', press: screen.dismiss}),
-					ui.button(host, {
-						destructive: true,
-						disabled: dialog.pending,
-						label: Boolean.match(dialog.pending, {
-							onFalse: Function.constant('Delete'),
-							onTrue: Function.constant('Deleting…')
-						}),
-						press: screen.confirm
-					})
-				],
+				actions: destructiveActions(host, ui, {
+					confirm: screen.confirm,
+					dismiss: screen.dismiss,
+					label: 'Delete',
+					pending: dialog.pending,
+					pendingLabel: 'Deleting…'
+				}),
 				body: ui.text(host, styles.heading, label),
 				label,
 				pending: dialog.pending

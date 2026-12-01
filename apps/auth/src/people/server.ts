@@ -12,6 +12,7 @@ import {
 	Order,
 	Schema,
 	String,
+	Stream,
 	Struct,
 	pipe
 } from 'effect'
@@ -135,6 +136,7 @@ export class People extends Context.Service<
 			tailnet: boolean
 		) => Effect.Effect<Member, AuthError>
 		readonly list: (admin: Admin) => Effect.Effect<Person[], AuthError>
+		readonly watch: (admin: Admin) => Stream.Stream<Person[], AuthError>
 		readonly admit: (params: AdmitParams, admin: Admin) => Effect.Effect<Person, AuthError>
 		readonly remove: (id: UserId, admin: Admin) => Effect.Effect<Person, AuthError>
 	}
@@ -189,6 +191,9 @@ export class People extends Context.Service<
 					yield* sql`DELETE FROM ${bindings} WHERE userId = ${id}`
 					yield* sql`DELETE FROM ${table} WHERE id = ${id}`
 				})
+				const list = Effect.fn('People.list')(function* (_admin: Admin) {
+					return listPeople(yield* all(), admins)
+				}, asAuthError('Cannot read people'))
 				return People.of({
 					admit: Effect.fn('People.admit')(
 						function* (params) {
@@ -223,9 +228,7 @@ export class People extends Context.Service<
 					}, asAuthError('Cannot bind the tailnet user')),
 					bound: Effect.fn('People.bound')(boundRow, asAuthError('Cannot read the tailnet user')),
 					find,
-					list: Effect.fn('People.list')(function* () {
-						return listPeople(yield* all(), admins)
-					}, asAuthError('Cannot read people')),
+					list,
 					register: Effect.fn('People.register')(
 						function* (user, profileName, tailnet) {
 							// An empty name is stored as none, so it is compared as none: an unchanged person costs no write.
@@ -295,7 +298,8 @@ export class People extends Context.Service<
 						mutate,
 						sql.withTransaction,
 						asAuthError('Cannot remove the person; no changes committed')
-					)
+					),
+					watch: admin => Stream.buffer(sql.reactive(['people'], list(admin)), {capacity: 1, strategy: 'sliding'})
 				})
 			})
 		),

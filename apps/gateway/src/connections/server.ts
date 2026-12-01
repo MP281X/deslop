@@ -45,6 +45,7 @@ import {serverIcons, serverName} from './metadata.ts'
 import {migrations} from './migrations.ts'
 
 import {ConnectionGrant, ServerMetadata, connectable} from '#grants/contract.ts'
+import {discoveryFetch} from '#network/server.ts'
 import {Upstreams} from '#upstreams/server.ts'
 import {UsageRange} from '#usage/contract.ts'
 import {usageWindow} from '#usage/window.ts'
@@ -301,11 +302,7 @@ export class Connections extends Context.Service<
 				catch: cause => UpstreamError.make({cause}),
 				try: signal =>
 					discoverOAuthServerInfo(initial.url, {
-						fetchFn: (target, init) =>
-							fetch(target, {
-								...init,
-								signal: AbortSignal.any([signal, ...Option.toArray(Option.fromNullishOr(init?.signal))])
-							}),
+						fetchFn: discoveryFetch(fetch, signal),
 						...Option.match(Option.fromUndefinedOr(challenge.resourceMetadataUrl), {
 							onNone: () => ({}),
 							onSome: resourceMetadataUrl => ({resourceMetadataUrl})

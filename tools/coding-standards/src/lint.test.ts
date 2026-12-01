@@ -97,6 +97,7 @@ const lintSource = Effect.fnUntraced(function* (
 					'lint',
 					...files,
 					'--format=json',
+					'--threads=1',
 					'--type-aware',
 					'--type-check',
 					...Boolean.match(presetOnly, {onFalse: () => [], onTrue: () => ['--config', config]}),
@@ -184,6 +185,130 @@ function customCodes(output: OxlintOutput) {
 
 describe('deslop Oxlint plugin', {concurrent: true}, () => {
 	it.layer(NodeServices.layer)(testApi => {
+		testApi.effect(
+			'uses values for empty Effect RPC group subclasses without removing middleware',
+			Effect.fnUntraced(function* () {
+				// Scope's TelemetryRpcs in #676, reduced to telemetry.watch.
+				const source = `import {Rpc, RpcGroup, RpcMiddleware} from 'effect/rpc'
+class RpcAuth extends RpcMiddleware.Service<RpcAuth>()('RpcAuth') {}
+export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).middleware(RpcAuth) {}`
+				const rejected = yield* lintSource({'apps/scope/src/telemetry/contract.ts': source})
+				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
+				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/coding-standards(feature-rpc)'])
+				const accepted = yield* lintSource({
+					'apps/portfolio/src/contracts.ts': source,
+					'apps/scope/src/telemetry/contract.ts': pipe(
+						source,
+						String.replace('class TelemetryRpcs extends', 'const TelemetryRpcs ='),
+						String.replace(')).middleware(RpcAuth) {}', ')).middleware(RpcAuth)')
+					)
+				})
+				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
+			})
+		)
+		testApi.effect(
+			'puts RPC definitions in feature contracts and composes them at the app root',
+			Effect.fnUntraced(function* () {
+				// Portfolio originally defined presence.move in its root contracts.ts.
+				const source = `import {Rpc, RpcGroup} from 'effect/rpc'
+export const PresenceRpcs = RpcGroup.make(Rpc.make('presence.move'))`
+				const rejected = yield* lintSource({'apps/fresh/src/contracts.ts': source})
+				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
+				assert.lengthOf(
+					Array.filter(
+						rejected.stdout.diagnostics,
+						diagnostic =>
+							diagnostic.code === '@deslop/coding-standards(feature-rpc)' &&
+							String.includes('contract.ts')(diagnostic.message)
+					),
+					2
+				)
+				const accepted = yield* lintSource({
+					'apps/fresh/src/contracts.ts': `import {RpcMiddleware} from 'effect/rpc'
+import {PresenceRpcs} from './presence/contract.ts'
+class RpcAuth extends RpcMiddleware.Service<RpcAuth>()('RpcAuth') {}
+export const RpcContracts = PresenceRpcs.middleware(RpcAuth)`,
+					'apps/fresh/src/presence/contract.ts': source
+				})
+				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
+			})
+		)
+		testApi.effect(
+			'keeps browser globals in the web host rather than the shared app model',
+			Effect.fnUntraced(function* () {
+				const input = 'export function readTitle() { return document.title }'
+				const rejected = yield* lintSource({
+					'apps/fresh/src/app.ts': input,
+					'tools/create-app/template/src/app.ts': input
+				})
+				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
+				assert.deepStrictEqual(
+					Array.map(rejected.stdout.diagnostics, diagnostic => diagnostic.code),
+					['eslint(no-restricted-globals)', 'eslint(no-restricted-globals)']
+				)
+				const accepted = yield* lintSource({
+					'apps/fresh/src/app.ts': 'export function titleFor(section: string) { return `Fresh — ${section}` }',
+					'apps/fresh/src/web/main.ts': input,
+					'tools/create-app/template/src/web/main.ts': input
+				})
+				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
+			})
+		)
+		testApi.effect(
+			'keeps failures typed for the opt-in Deploy RPC reads',
+			Effect.fnUntraced(function* () {
+				// inventory.watch from #672, with the success schema reduced to the payload's name.
+				const source = `import {Schema} from 'effect'
+import {AsyncResult} from 'effect/reactivity'
+export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Struct({name: Schema.String})})`
+				const rejected = yield* lintSource({'apps/deploy/src/inventory/screen.ts': source})
+				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
+				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/coding-standards(typed-rpc-read-failure)'])
+				const accepted = yield* lintSource({
+					'apps/deploy/src/inventory/screen.ts': pipe(
+						source,
+						String.replace(
+							'export const InventoryRead',
+							`class DeployError extends Schema.TaggedError<DeployError>()('DeployError', {message: Schema.String}) {}
+export const InventoryRead`
+						),
+						String.replace('error: Schema.Unknown', 'error: DeployError')
+					),
+					'apps/gateway/src/connections/screen.ts': source
+				})
+				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
+			})
+		)
+		testApi.effect(
+			'keeps the typed failure on Auth/Admit and the text field on the error',
+			Effect.fnUntraced(function* () {
+				// Auth/Admit from #673, reduced to its Command declaration.
+				const source = `import {Command} from '@effect/ui'
+import {Schema} from 'effect'
+export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, error: Schema.String}) {}`
+				const command = `declare module '@effect/ui' {
+	export const Command: {
+		Service: <Self>() => (key: string, options: {args: object; error: object}) => new () => {readonly instance: (value: Self) => Self}
+	}
+}`
+				const rejected = yield* lintSource({'apps/auth/src/reads.ts': source, 'command.d.ts': command})
+				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
+				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/coding-standards(typed-command-failure)'])
+				const accepted = yield* lintSource({
+					'apps/auth/src/reads.ts': pipe(
+						source,
+						String.replace(
+							'export class Admit',
+							`class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {message: Schema.String}) {}
+export class Admit`
+						),
+						String.replace('error: Schema.String', 'error: AuthError')
+					),
+					'command.d.ts': command
+				})
+				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
+			})
+		)
 		testApi.effect(
 			'exports both members of schema-file pairs and keeps private pairs outside schema.ts',
 			Effect.fnUntraced(function* () {

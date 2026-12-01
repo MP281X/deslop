@@ -1,10 +1,10 @@
 import {SqliteClient} from '@effect/sql-sqlite-node'
 
-import {Array, Config, Duration, Effect, FileSystem, Layer, Option, Path, Schedule, pipe} from 'effect'
+import {Array, Config, Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, pipe} from 'effect'
 import type {PlatformError} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
-import {Migrator, SqlClient} from 'effect/sql'
+import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {appName, packageRoot} from '#server/package.ts'
 import {AuthorizationProbe} from '#server/probe.ts'
@@ -81,7 +81,12 @@ export function layerDataStore(directory: string) {
 						const sql = yield* SqliteClient.make({disableWAL: true, filename})
 						yield* sql`PRAGMA auto_vacuum = INCREMENTAL`
 						yield* sql`PRAGMA journal_mode = WAL`
-						if (!Array.some(yield* sql<{auto_vacuum: number}>`PRAGMA auto_vacuum`, row => row.auto_vacuum === 2)) {
+						const vacuumMode = SqlSchema.findAll({
+							Request: Schema.Void,
+							Result: Schema.Struct({auto_vacuum: Schema.Int}),
+							execute: () => sql`PRAGMA auto_vacuum`
+						})
+						if (!Array.some(yield* vacuumMode(), row => row.auto_vacuum === 2)) {
 							return yield* Effect.die(`${filename} was created without incremental vacuum`)
 						}
 					}),
