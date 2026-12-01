@@ -509,17 +509,22 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 		return readChildren(state, content, {notice: value => Notice(h, value.text, value.retry), skeleton}, empty)
 	}
 
-	function list(parts: ListParts) {
+	function listDock(parts: ListParts) {
 		const toolbar = toolbarView(h, shelf.toolbar, 'list', `${shelf.title} list actions`)
 		const toggle = parts.showSidebar && !parts.listHidden && sidebarToggle(h, parts)
-		const empty = shelf.state.state === 'ready' && shelf.rows === undefined
-		const withRail = showsRail(parts)
-		const dock =
+		return (
 			(toolbar !== undefined || toggle !== false) &&
 			h.div
 				.key('dock')
 				.class('design-dock design-list-dock')
 				.children(toolbar, toggle !== false && h.div.class('design-toolbar design-list-toggle').children(toggle))
+		)
+	}
+
+	function list(parts: ListParts) {
+		const dock = listDock(parts)
+		const empty = shelf.state.state === 'ready' && shelf.rows === undefined
+		const withRail = showsRail(parts)
 		const contents = [
 			paneTitle(h, shelf, true),
 			h.div
@@ -602,6 +607,20 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 			)
 	}
 
+	function detailBack(parts: ListParts, bareDetail: boolean) {
+		if (!detailLayout.opened || (!parts.bounded && parts.wide && !bareDetail)) return false
+		return h.div
+			.key('back')
+			.class('design-back-bar', parts.wide && !bareDetail && 'design-back-folded')
+			.children(
+				options.selection
+					.back(Button(h), 'click')
+					.class('design-control design-back')
+					.attr('aria-label', 'Back')
+					.children(Icon(h, 'chevron.left', ICON_SIZE), shelf.title)
+			)
+	}
+
 	function detail(parts: ListParts, panel: NonNullable<typeof options.detail>) {
 		// The dock survives the detail body. Its actions must not outlive the item they act on.
 		const toolbarKey = Option.match(Option.fromUndefinedOr(detailLayout.props.id ?? detailLayout.props.defaultId), {
@@ -622,14 +641,6 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 		const listActions = parts.listHidden && toolbarView(h, shelf.toolbar, 'hidden-list', `${shelf.title} list actions`)
 		// An opened detail with no heading or actions still needs a way out, even beside the list.
 		const bareDetail = panel.heading === undefined && panel.toolbar === undefined && panel.state.state !== 'loading'
-		const back =
-			(parts.bounded || !parts.wide || bareDetail) &&
-			detailLayout.opened &&
-			options.selection
-				.back(Button(h), 'click')
-				.class('design-control design-back')
-				.attr('aria-label', 'Back')
-				.children(Icon(h, 'chevron.left', ICON_SIZE), shelf.title)
 		const withFields = panel.rail !== undefined && parts.seam === undefined && parts.width >= panel.rail.at
 		const contents = [
 			panel.heading !== undefined && paneTitle(h, panel.heading, false),
@@ -648,11 +659,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 			})
 			.style(webStyle(styles.pane))
 			.children(
-				back !== false &&
-					h.div
-						.key('back')
-						.class('design-back-bar', parts.wide && !bareDetail && 'design-back-folded')
-						.children(back),
+				detailBack(parts, bareDetail),
 				paneScroll(h, parts.bounded, detailLayout.props.id).children(
 					h.div
 						.key(detailLayout.props.id ?? 'board')
