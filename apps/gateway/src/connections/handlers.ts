@@ -104,8 +104,13 @@ export const connectionsHandlers = ConnectionsRpcs.toLayer(
 			'connections.add': Effect.fnUntraced(function* (input, options) {
 				const added = yield* connections.add(input.url, yield* CurrentAdmin, options.headers)
 				// A new server's tools are read now, so its first list is not empty.
-				yield* gateway.connected(options.headers)
-				return added
+				if (added.status === 'Connected') {
+					yield* Effect.ignore(gateway.connected(added, options.headers), {
+						log: 'Warn',
+						message: 'Cannot publish MCP tools for the new connection'
+					})
+				}
+				return Struct.omit(added, ['generation'])
 			}),
 			'connections.usage': period => Stream.unwrap(Effect.map(CurrentAdmin, admin => connections.usage(period, admin))),
 			'connections.watch': () => Stream.unwrap(Effect.map(CurrentAdmin, connections.watch))

@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, pipe} from 'effect'
+import {Array, Boolean, Option, Predicate, pipe} from 'effect'
 
 import {sectionRows} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
@@ -8,9 +8,9 @@ import {shellProblem} from '@deslop/components/shell'
 import type {GatewayScreen} from '#app'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
-import type {KeyRow} from '#ai-proxy/screen.ts'
 import {keyRow, keySheetOf} from '#ai-proxy/view.ts'
 import {serverRow} from '#connections/view.ts'
+import {CHART_NOW} from '#usage/screen.ts'
 
 // A column of its own beside the other when the pane is wide.
 const COLUMNS = {alignItems: 'flex-start', display: 'flex', flexDirection: 'row', gap: 12} as const
@@ -25,14 +25,13 @@ export function inputValue(payload: unknown) {
 	return undefined
 }
 
-// The pieces the hosts draw differently: the providers' logos, the spend beside a key, the paste field and the key sheet.
+// The pieces the hosts draw differently: the providers' logos, the paste field and the key sheet.
 export type GatewayUi<H, C, S> = Components<H, C, S> & {
 	keySheet: (host: H, screen: GatewayScreen, actions: {cancel: C; save: C}) => SheetOptions<C> | Absent
 	logos: Record<AiProvider, string>
 	// The web's list header shows the app's pixel-art mark; the iPhone has none.
 	mark: string | Absent
 	pasteField: (host: H, screen: GatewayScreen) => PaneLeaf<C>
-	spend: (host: H, row: KeyRow) => PaneLeaf<C>
 }
 
 // The notice for a text, if there is one.
@@ -43,6 +42,10 @@ function noticesOf<H, C, S>(host: H, ui: GatewayUi<H, C, S>, text: string | Abse
 function retryWhen(screen: GatewayScreen, enabled: boolean) {
 	if (enabled) return screen.retry
 	return undefined
+}
+
+function noticeWhen<H, C, S>(host: H, ui: GatewayUi<H, C, S>, show: boolean, text: string) {
+	return Boolean.match(show, {onFalse: Array.empty, onTrue: () => [ui.notice(host, text)]})
 }
 
 function keysSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
@@ -60,9 +63,9 @@ function serversSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H
 }
 
 // The keys and the servers, side by side once the pane is wide enough for two columns.
-function groups<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>, wide: boolean) {
+function directories<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>, wide: boolean) {
 	const sections = [...keysSection(host, screen, ui), ...serversSection(host, screen, ui)]
-	if (Array.isReadonlyArrayEmpty(sections)) {
+	if (Array.isReadonlyArrayEmpty(sections) && screen.keys.rows?.length === 0 && screen.servers.rows?.length === 0) {
 		return [ui.section(host, '', ui.view(host, {key: 'empty'}, [ui.notice(host, 'No AI keys or MCP servers yet')]))]
 	}
 	if (!wide || sections.length < 2) return sections
@@ -75,22 +78,46 @@ function groups<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>,
 	]
 }
 
+function spendSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
+	return sectionRows(host, ui, 'spend', 'AI spend', [
+		...Array.map(screen.aiUsage.rows ?? [], row =>
+			ui.row(host, {
+				active: false,
+				item: row.item,
+				trailing: ui.metric(host, {leading: ui.sparkline(host, row.readings, CHART_NOW), value: row.item.trailing})
+			})
+		),
+		...noticesOf(host, ui, screen.aiUsage.problem, retryWhen(screen, screen.aiUsage.retry)),
+		...noticeWhen(host, ui, screen.aiUsage.loading, 'Loading AI spend…'),
+		...noticeWhen(host, ui, screen.aiUsage.rows?.length === 0, 'No AI calls with a recorded payer')
+	])
+}
+
 export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
 	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
 	return ui.listDetail(host, {
 		header: ui.view(host, {key: 'header', style: HEADER}, [
+			...pipe(
+				Option.fromUndefinedOr(screen.copyFeedback),
+				Option.map(text =>
+					ui.view(host, {key: 'copy-feedback', style: {alignSelf: 'flex-end'}}, [ui.notice(host, text)])
+				),
+				Option.toArray
+			),
 			ui.pasteField(host, screen),
-			...noticesOf(host, ui, screen.menuFeedback),
+			...noticeWhen(host, ui, screen.adding, 'Connecting…'),
 			...noticesOf(host, ui, screen.signOutProblem),
+			...noticesOf(host, ui, screen.mcpUsage.problem, retryWhen(screen, screen.mcpUsage.retry)),
+			...noticeWhen(host, ui, screen.mcpUsage.loading, 'Loading MCP usage…'),
 			...pipe(
 				Option.fromUndefinedOr(screen.chart),
 				Option.toArray,
 				Array.map(chart => ui.history(host, chart))
 			)
 		]),
-		list: (_active, wide) => groups(host, screen, ui, wide),
-		loading: screen.keys.loading || screen.servers.loading,
+		list: (_active, wide) => [...directories(host, screen, ui, wide), ...spendSection(host, screen, ui)],
+		loading: (screen.keys.loading || screen.servers.loading) && screen.aiUsage.rows === undefined,
 		mark: ui.mark,
 		name: 'Gateway',
 		selection: screen.selection,

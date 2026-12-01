@@ -1,9 +1,9 @@
-import {Effect, Option, Schema, Struct, pipe} from 'effect'
+import {Effect, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {Model} from 'effect/schema'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
-import {DateTimeUtcFromFiniteMillis, DurationFromSeconds} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis, DurationFromSeconds, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {Connection, ServerId, ServerUrl} from '#connections/contract.ts'
 
@@ -17,7 +17,27 @@ export const OAuthCode = pipe(Schema.NonEmptyString, Schema.brand('GatewayOAuthC
 export type ServerParams = typeof ServerParams.Type
 export const ServerParams = Schema.Struct({id: ServerId})
 export type ConnectParams = typeof ConnectParams.Type
-export const ConnectParams = Schema.Struct({...ServerParams.fields, native: Schema.optional(Schema.Literal('1'))})
+export const ConnectParams = Schema.Struct({
+	...ServerParams.fields,
+	native: Schema.optional(Schema.Literal('1')),
+	period: TimeFrame
+})
+
+export type ConnectOutcome = typeof ConnectOutcome.Type
+export const ConnectOutcome = Schema.Literals(['connected', 'cancelled', 'failed', 'superseded'])
+
+export type ConnectReturn = typeof ConnectReturn.Type
+export const ConnectReturn = Schema.Struct({connection: ServerId, outcome: ConnectOutcome, period: TimeFrame})
+
+export function connectReturnUrl(result: ConnectReturn, native: boolean) {
+	if (native) return `gateway://?${new URLSearchParams(result)}`
+	return `/?${new URLSearchParams(result)}`
+}
+
+export function readNativeConnectReturn(url: string) {
+	if (!String.startsWith('gateway://?')(url)) return Option.none<ConnectReturn>()
+	return Schema.decodeUnknownOption(ConnectReturn)(Record.fromEntries(new URL(url).searchParams))
+}
 
 export type ServerMetadata = typeof ServerMetadata.Type
 export const ServerMetadata = Schema.Struct({

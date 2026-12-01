@@ -1,9 +1,19 @@
 import {assert, it} from '@effect/vitest'
 
-import {Deferred, Effect, Fiber, Option, Ref, Result} from 'effect'
+import {Deferred, Effect, Fiber, Option, Ref, Result, Schema, pipe} from 'effect'
 
-import {ConnectionOAuthState, OAuthClient, OAuthCode, ServerMetadata} from './contract.ts'
-import {Grants} from './server.ts'
+import {AuthError, DEVELOPER} from '@deslop/runtime/shared/auth'
+
+import {
+	ConnectParams,
+	ConnectionOAuthState,
+	OAuthClient,
+	OAuthCode,
+	ServerMetadata,
+	connectReturnUrl,
+	readNativeConnectReturn
+} from './contract.ts'
+import {Grants, authorizeConnect, invalidRefresh} from './server.ts'
 
 import {ServerId} from '#connections/contract.ts'
 
@@ -19,7 +29,7 @@ it.effect(
 		const signIns = yield* Grants.makeSignIns
 		const tokensReady = yield* Deferred.make<void>()
 		const saved = yield* Ref.make('')
-		yield* signIns.publish(id, first)
+		yield* signIns.start(id, Effect.succeed({state: first}))
 		assert.isTrue(yield* signIns.isNewest(id, first))
 		const completing = yield* Effect.forkChild(
 			Effect.gen(function* () {
@@ -28,7 +38,7 @@ it.effect(
 			}),
 			{startImmediately: true}
 		)
-		yield* signIns.publish(id, second)
+		yield* signIns.start(id, Effect.succeed({state: second}))
 		yield* Deferred.succeed(tokensReady, undefined)
 		assert.isFalse(yield* Fiber.join(completing))
 		assert.strictEqual(yield* Ref.get(saved), '')
@@ -43,7 +53,7 @@ it.effect(
 		const signIns = yield* Grants.makeSignIns
 		const writing = yield* Deferred.make<void>()
 		const written = yield* Deferred.make<void>()
-		yield* signIns.publish(id, first)
+		yield* signIns.start(id, Effect.succeed({state: first}))
 		const committing = yield* Effect.forkChild(
 			signIns.commit(
 				id,
@@ -55,7 +65,9 @@ it.effect(
 			)
 		)
 		yield* Deferred.await(writing)
-		const publishing = yield* Effect.forkChild(signIns.publish(id, second), {startImmediately: true})
+		const publishing = yield* Effect.forkChild(signIns.start(id, Effect.succeed({state: second})), {
+			startImmediately: true
+		})
 		assert.isTrue(yield* signIns.isNewest(id, first))
 		yield* Deferred.succeed(written, undefined)
 		assert.isTrue(yield* Fiber.join(committing))
@@ -65,7 +77,7 @@ it.effect(
 )
 
 it.effect(
-	'a validated callback returns to its starting platform only after saving the grant',
+	'only a validated current callback can save the grant',
 	Effect.fnUntraced(function* () {
 		const signIns = yield* Grants.makeSignIns
 		const saves = yield* Ref.make(0)
@@ -79,11 +91,11 @@ it.effect(
 			response_types_supported: Option.some(['code']),
 			token_endpoint: `${ISSUER}/token`
 		})
-		function finish(native: boolean, state: ConnectionOAuthState, issuer: string) {
+		function finish(state: ConnectionOAuthState, issuer: string) {
 			return Grants.finishCallback(
 				{code: Option.some(OAuthCode.make('approved')), error: Option.none(), iss: Option.some(issuer), state},
 				Option.none(),
-				{client: OAuthClient.cases.Document.make({}), id, metadata, native},
+				{client: OAuthClient.cases.Document.make({}), id, metadata},
 				() =>
 					signIns.commit(
 						id,
@@ -92,17 +104,75 @@ it.effect(
 					)
 			)
 		}
-		yield* signIns.publish(id, first)
-		assert.isTrue(Result.isFailure(yield* Effect.result(finish(true, first, 'https://other.example.test'))))
+		yield* signIns.start(id, Effect.succeed({state: first}))
+		assert.isTrue(Result.isFailure(yield* Effect.result(finish(first, 'https://other.example.test'))))
 		assert.strictEqual(yield* Ref.get(saves), 0)
-		yield* signIns.publish(id, second)
-		assert.isTrue(Option.isNone(yield* finish(true, first, ISSUER)))
+		yield* signIns.start(id, Effect.succeed({state: second}))
+		assert.isFalse(yield* finish(first, ISSUER))
 		assert.strictEqual(yield* Ref.get(saves), 0)
-		assert.deepStrictEqual(yield* finish(true, second, ISSUER), Option.some('gateway://'))
+		assert.isTrue(yield* finish(second, ISSUER))
 		assert.strictEqual(yield* Ref.get(saves), 1)
 		const third = ConnectionOAuthState.make('third')
-		yield* signIns.publish(id, third)
-		assert.deepStrictEqual(yield* finish(false, third, ISSUER), Option.some('/'))
+		yield* signIns.start(id, Effect.succeed({state: third}))
+		assert.isTrue(yield* finish(third, ISSUER))
 		assert.strictEqual(yield* Ref.get(saves), 2)
 	}, Effect.scoped)
+)
+
+it('recognizes only typed invalid_grant token rejections', () => {
+	assert.isFalse(invalidRefresh(400, 'bad request'))
+	assert.isFalse(invalidRefresh(401, {error: 'invalid_client'}))
+	assert.isFalse(invalidRefresh(429, {error: 'invalid_grant'}))
+	assert.isFalse(invalidRefresh(400, {error: 'INVALID_GRANT'}))
+	assert.isTrue(invalidRefresh(400, {error: 'invalid_grant'}))
+})
+
+it('encodes only the exact row, range and fixed outcome for each host', () => {
+	const returned = {connection: id, outcome: 'connected', period: '7d'} as const
+	assert.strictEqual(connectReturnUrl(returned, false), '/?connection=provider&outcome=connected&period=7d')
+	assert.deepStrictEqual(readNativeConnectReturn(connectReturnUrl(returned, true)), Option.some(returned))
+	assert.isTrue(Option.isNone(readNativeConnectReturn('gateway://?connection=provider&outcome=connected&period=wrong')))
+	assert.isTrue(
+		Option.isNone(readNativeConnectReturn('gateway://other?connection=provider&outcome=connected&period=7d'))
+	)
+})
+
+it.effect(
+	'a changed server generation prevents an otherwise-current discovery from publishing',
+	Effect.fnUntraced(function* () {
+		const signIns = yield* Grants.makeSignIns
+		const current = yield* Ref.make(true)
+		const saved = yield* Ref.make(0)
+		yield* signIns.start(id, Effect.succeed({state: first}))
+		yield* Ref.set(current, false)
+		assert.isFalse(
+			yield* signIns.commit(
+				id,
+				first,
+				Ref.update(saved, count => count + 1),
+				Ref.get(current)
+			)
+		)
+		assert.strictEqual(yield* Ref.get(saved), 0)
+	}, Effect.scoped)
+)
+
+it.effect(
+	'Connect refuses anonymous and non-admin callers without reading their parameters',
+	Effect.fnUntraced(function* () {
+		const reads = yield* Ref.make(0)
+		const read = pipe(
+			reads,
+			Ref.update(count => count + 1),
+			Effect.andThen(Schema.decodeUnknownEffect(ConnectParams)({}))
+		)
+		const anonymous = yield* Effect.flip(authorizeConnect(AuthError.make({message: 'Sign in first'}), read))
+		assert.isTrue(Schema.is(AuthError)(anonymous))
+		const member = yield* Effect.flip(authorizeConnect(Effect.succeed({...DEVELOPER, admin: false}), read))
+		assert.isTrue(Schema.is(AuthError)(member))
+		assert.strictEqual(yield* Ref.get(reads), 0)
+
+		assert.isTrue(Schema.isSchemaError(yield* Effect.flip(authorizeConnect(Effect.succeed(DEVELOPER), read))))
+		assert.strictEqual(yield* Ref.get(reads), 1)
+	})
 )

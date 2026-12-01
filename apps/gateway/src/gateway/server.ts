@@ -14,6 +14,7 @@ import {
 	Option,
 	RcMap,
 	Ref,
+	Result,
 	Schema,
 	Semaphore,
 	String,
@@ -33,7 +34,7 @@ import {RemoteTool, RemoteTools, ToolArguments} from './contract.ts'
 import {compact, prunedTools} from './descriptors.ts'
 
 import {Discovery, failureMessage} from '#connections/contract.ts'
-import type {ConnectionGeneration, ConnectionState, ServerId, ServerReference} from '#connections/contract.ts'
+import type {ConnectionAccess, ServerId, ServerIdentity} from '#connections/contract.ts'
 import {connectionFailure, describe} from '#connections/failure.ts'
 import {serverIcons} from '#connections/metadata.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
@@ -43,17 +44,28 @@ import {Upstreams} from '#upstreams/server.ts'
 const discoveryHeaders = Context.Reference<Headers.Headers>('gateway/DiscoveryHeaders', {
 	defaultValue: () => Headers.empty
 })
-// A listing reads every connection's state once, on its first visibility check, rather than once per tool.
-export const listingConnections = Context.Reference<Effect.Effect<readonly ConnectionState[]>>(
+// Every tool on a list checks the same authorized snapshot by owner.
+export const listingConnections = Context.Reference<HashMap.HashMap<ServerId, ConnectionAccess>>(
 	'gateway/ListingConnections',
-	{defaultValue: () => Effect.succeed([])}
+	{defaultValue: () => HashMap.empty()}
 )
+
+// Resolution and MCP visibility are one admission phase for this request.
+export const callingConnection = Context.Reference<Option.Option<ConnectionAccess>>('gateway/CallingConnection', {
+	defaultValue: Option.none
+})
+
+type ToolTarget = Omit<ConnectionAccess, 'status'>
 
 export class Gateway extends Context.Service<
 	Gateway,
 	{
-		// A connection that was added or re-authorized: its tools are read now, even while another read runs.
-		readonly connected: (headers: Headers.Headers) => Effect.Effect<void>
+		// A connection that was added or re-authorized is refreshed on its own.
+		readonly connected: (
+			target: ServerIdentity,
+			headers: Headers.Headers,
+			commit?: (publish: Effect.Effect<void, AuthError>) => Effect.Effect<boolean, AuthError>
+		) => Effect.Effect<boolean, AuthError>
 		// A tools/list: runs or joins the first discovery, so a fresh process lists its stored connections' tools.
 		readonly first: (headers: Headers.Headers) => Effect.Effect<void>
 		// Resolve a known name without requiring the caller to list tools first.
@@ -61,7 +73,7 @@ export class Gateway extends Context.Service<
 			name: string,
 			headers: Headers.Headers,
 			authorize: Effect.Effect<boolean>
-		) => Effect.Effect<void, AuthError>
+		) => Effect.Effect<Option.Option<ConnectionAccess>, AuthError>
 		// A tools/list answered from the registry: a stale registry is refreshed in the background, and a changed tool set notifies clients.
 		readonly refresh: (headers: Headers.Headers) => Effect.Effect<void>
 		// A removed connection's tools leave the registry, and clients hear that their list changed.
@@ -90,11 +102,18 @@ export class Gateway extends Context.Service<
 			})
 			const visible = yield* Ref.make(HashSet.empty<string>())
 			// Each registered name's owner: lists, pruning and calls go by it, never by a name's prefix.
-			const installed = yield* Ref.make<
-				HashMap.HashMap<string, {fingerprint: string; generation: ConnectionGeneration; id: ConnectionState['id']}>
-			>(HashMap.empty())
+			const installed = yield* Ref.make<HashMap.HashMap<string, ServerIdentity & {fingerprint: string}>>(
+				HashMap.empty()
+			)
 			const refreshes = yield* Semaphore.make(1)
 			const scope = yield* Effect.scope
+			function readTarget(id: ServerId) {
+				return pipe(
+					connections.target(id),
+					Effect.tapError(error => Effect.logWarning('Tool visibility could not read its connection', error)),
+					Effect.option
+				)
+			}
 			const services = yield* Layer.build(
 				// MCP visibility is an access predicate, not a tool answer: failing to establish authorization denies visibility without replacing any requested tool result.
 				McpServer.visibility(options =>
@@ -107,16 +126,15 @@ export class Gateway extends Context.Service<
 								onNone: () => Effect.succeed(false),
 								onSome: Effect.fnUntraced(function* (entry) {
 									const current = yield* Boolean.match(options.method === 'tools/list', {
-										onFalse: () =>
-											pipe(
-												connections.get(entry.id),
-												Effect.tapError(error =>
-													Effect.logWarning('Tool visibility could not read its connection', error)
-												),
-												Effect.option
-											),
+										onFalse: Effect.fnUntraced(function* () {
+											return yield* pipe(
+												yield* callingConnection,
+												Option.filter(row => row.id === entry.id && row.generation === entry.generation),
+												Option.match({onNone: () => readTarget(entry.id), onSome: Effect.succeedSome})
+											)
+										}),
 										onTrue: Effect.fnUntraced(function* () {
-											return Array.findFirst(yield* yield* listingConnections, found => found.id === entry.id)
+											return HashMap.get(yield* listingConnections, entry.id)
 										})
 									})
 									return Option.exists(
@@ -149,7 +167,7 @@ export class Gateway extends Context.Service<
 				if (Array.isArrayNonEmpty(names)) yield* registry.notifications['notifications/tools/list_changed']({})
 			})
 			// A server's tools turn visible together, once its whole list is registered.
-			const updateVisible = Effect.fnUntraced(function* (server: ConnectionState, names: HashSet.HashSet<string>) {
+			const updateVisible = Effect.fnUntraced(function* (server: ServerIdentity, names: HashSet.HashSet<string>) {
 				const owned = yield* Ref.get(installed)
 				const changed = yield* Ref.modify(visible, current => {
 					const next = pipe(
@@ -171,28 +189,31 @@ export class Gateway extends Context.Service<
 				}
 				if (changed) yield* registry.notifications['notifications/tools/list_changed']({})
 			})
-			const resolveUpstream = Effect.fnUntraced(function* (server: ServerReference, headers: Headers.Headers) {
-				const current = yield* connections.get(server.id)
+			const resolveUpstream = Effect.fnUntraced(function* (server: ToolTarget, headers: Headers.Headers) {
+				if (server.mode === 'oauth') {
+					// Grants rechecks this generation under the token lock; the URL belongs to that generation.
+					const token = yield* grants.token(server.id, server.generation, Option.none())
+					return {
+						headers: Headers.fromInput({authorization: `Bearer ${token}`}),
+						token: Option.some(token),
+						url: server.url
+					}
+				}
+				const current = yield* connections.target(server.id)
 				if (current.generation !== server.generation || current.status !== 'Connected') {
 					return yield* AuthError.make({message: `${server.name} is not connected; connect it on ${url}`})
 				}
-				if (current.mode === 'public') return {headers: Headers.empty, token: Option.none<string>(), url: current.url}
-				if (current.mode === 'deslop') {
-					return {
-						headers: Headers.fromInput({[ON_BEHALF_HEADER]: (yield* auth.user(headers)).id}),
-						token: Option.none<string>(),
-						url: current.url
-					}
-				}
-				const token = yield* grants.token(server.id, server.generation, Option.none())
 				return {
-					headers: Headers.fromInput({authorization: `Bearer ${token}`}),
-					token: Option.some(token),
+					headers: yield* Boolean.match(current.mode === 'deslop', {
+						onFalse: () => Effect.succeed(Headers.empty),
+						onTrue: () => Effect.map(auth.user(headers), user => Headers.fromInput({[ON_BEHALF_HEADER]: user.id}))
+					}),
+					token: Option.none<string>(),
 					url: current.url
 				}
 			})
 			const withClient = Effect.fnUntraced(function* <A>(
-				server: ServerReference,
+				server: ToolTarget,
 				headers: Headers.Headers,
 				run: Parameters<typeof upstreams.use<A>>[1]
 			) {
@@ -212,7 +233,7 @@ export class Gateway extends Context.Service<
 				)
 			})
 			const call = Effect.fn('Gateway.call')(
-				function* (server: ServerReference, tool: McpSchema.Tool, input: unknown) {
+				function* (server: ToolTarget, tool: McpSchema.Tool, input: unknown) {
 					yield* Effect.annotateCurrentSpan({'mcp.server': server.id, 'mcp.tool': tool.name})
 					const request = yield* Effect.flatMap(
 						Effect.serviceOption(HttpServerRequest.HttpServerRequest),
@@ -249,32 +270,30 @@ export class Gateway extends Context.Service<
 						)
 					)
 			)
-			const discover = Effect.fnUntraced(function* (server: ConnectionState, headers: Headers.Headers) {
-				if (server.status !== 'Connected') {
-					return yield* updateVisible(server, HashSet.empty())
-				}
-				const found = yield* Effect.timeout(
+			function readCatalogue(server: ConnectionAccess, headers: Headers.Headers) {
+				return Effect.timeout(
 					withClient(server, headers, client =>
 						pipe(
 							client.listTools(),
-							Effect.flatMap(result => Effect.map(Schema.decodeUnknownEffect(RemoteTools)(result), tools => ({tools}))),
-							Effect.map(result => ({
-								icons: serverIcons(client.serverInfo),
-								instructions: client.instructions,
-								...result
-							}))
+							Effect.flatMap(Schema.decodeUnknownEffect(RemoteTools)),
+							Effect.map(tools => ({icons: serverIcons(client.serverInfo), instructions: client.instructions, tools}))
 						)
 					),
 					Duration.seconds(20)
 				)
-				const latest = yield* connections.get(server.id)
+			}
+			const publishCatalogue = Effect.fnUntraced(function* (
+				server: ConnectionAccess,
+				found: Effect.Success<ReturnType<typeof readCatalogue>>
+			) {
+				const latest = yield* connections.target(server.id)
 				if (latest.generation !== server.generation || latest.status === 'Not connected') {
 					return yield* AuthError.make({
 						error: 'temporarily_unavailable',
 						message: `${server.name} changed while its tools were read`
 					})
 				}
-				const reference = Struct.pick(server, ['id', 'generation', 'name', 'mode'])
+				const reference = Struct.pick(server, ['id', 'generation', 'name', 'mode', 'url'])
 				const names = yield* Effect.forEach(
 					found.tools,
 					Effect.fnUntraced(function* (tool) {
@@ -318,24 +337,50 @@ export class Gateway extends Context.Service<
 				)
 			})
 			const lastRead = yield* Ref.make(Option.none<DateTime.Utc>())
-			// Share only in-flight discovery; descriptors remain owned by the MCP registry.
+			// Connect's confirmed result supersedes reads that started before it, without waiting on their peers.
+			const publications = yield* RcMap.make({
+				lookup: Effect.fnUntraced(function* (_target: ServerIdentity) {
+					return {lock: yield* Semaphore.make(1), revision: yield* Ref.make(0)}
+				})
+			})
+			// A sweep or cold call joins only discovery of the same connection generation.
 			const reading = yield* RcMap.make({
-				lookup: Effect.fnUntraced(function* (id: ServerId) {
-					const server = yield* connections.get(id)
+				lookup: Effect.fnUntraced(function* (target: ServerIdentity) {
+					const publication = yield* RcMap.get(publications, target)
+					const revision = yield* Ref.get(publication.revision)
+					function ifCurrent<E>(publish: Effect.Effect<void, E>) {
+						return publication.lock.withPermit(
+							Effect.gen(function* () {
+								if ((yield* Ref.get(publication.revision)) === revision) yield* publish
+							})
+						)
+					}
+					const server = yield* connections.target(target.id)
+					if (server.generation !== target.generation) return
+					if (server.status !== 'Connected') return yield* ifCurrent(updateVisible(server, HashSet.empty()))
 					return yield* pipe(
-						discover(server, yield* discoveryHeaders),
+						Effect.fromResult(yield* Effect.result(readCatalogue(server, yield* discoveryHeaders))),
+						Effect.flatMap(found => publishCatalogue(server, found)),
 						Effect.tapError(error =>
 							Effect.logWarning(`${server.name} discovery failed: ${failureMessage(describe(error))}`)
 						),
 						Effect.tapError(error =>
-							connections.report(server.id, server.generation, Discovery.cases.Failed.make({error: describe(error)}))
+							Effect.ignore(
+								connections.report(server.id, server.generation, Discovery.cases.Failed.make({error: describe(error)})),
+								{log: 'Warn', message: 'Cannot save the MCP discovery failure'}
+							)
 						),
-						Effect.mapError(connectionFailure(server.name))
+						Effect.mapError(connectionFailure(server.name)),
+						ifCurrent
 					)
 				})
 			})
-			function readServer(id: ServerId, headers: Headers.Headers) {
-				return pipe(RcMap.get(reading, id), Effect.provideService(discoveryHeaders, headers), Effect.scoped)
+			function readServer(server: ServerIdentity, headers: Headers.Headers) {
+				return pipe(
+					RcMap.get(reading, Struct.pick(server, ['id', 'generation'])),
+					Effect.provideService(discoveryHeaders, headers),
+					Effect.scoped
+				)
 			}
 			const discovery = yield* FiberHandle.make<void, never>()
 			// Without a caller, Deslop servers are skipped: they answer only on someone's behalf.
@@ -348,8 +393,7 @@ export class Gateway extends Context.Service<
 					Effect.flatMap(definitions =>
 						Effect.forEach(
 							definitions,
-							server =>
-								Effect.ignore(readServer(server.id, headers), {log: 'Warn', message: 'Cannot discover MCP tools'}),
+							server => Effect.ignore(readServer(server, headers), {log: 'Warn', message: 'Cannot discover MCP tools'}),
 							{concurrency: 6, discard: true}
 						)
 					),
@@ -405,44 +449,104 @@ export class Gateway extends Context.Service<
 					{onlyIfMissing: true}
 				)
 			})
+			const resolveOwner = Effect.fnUntraced(function* (
+				name: string,
+				owner: ServerIdentity,
+				headers: Headers.Headers,
+				authorize: Effect.Effect<boolean>
+			) {
+				const current = yield* pipe(
+					connections.target(owner.id),
+					Effect.asSome,
+					Effect.catchIf(
+						error => error.error === undefined,
+						() => Effect.succeedNone
+					)
+				)
+				return yield* Option.match(current, {
+					onNone: () => Effect.succeedNone,
+					onSome: Effect.fnUntraced(function* (server) {
+						if (
+							server.generation === owner.generation &&
+							server.status === 'Connected' &&
+							HashSet.has(yield* Ref.get(visible), name)
+						) {
+							return current
+						}
+						if (!(yield* authorize)) return Option.none()
+						if (server.status !== 'Connected') {
+							return yield* AuthError.make({message: `${server.name} is not connected; connect it on ${url}`})
+						}
+						// A replacement must publish its own descriptor for this name; never rediscover another prefix owner.
+						yield* readServer(server, headers)
+						return Option.none()
+					})
+				})
+			})
+
+			const resolveUnknown = Effect.fnUntraced(function* (
+				name: string,
+				headers: Headers.Headers,
+				authorize: Effect.Effect<boolean>
+			) {
+				// An older id may hold an underscore, so every server whose id could begin the name is read, never just the first.
+				const candidates = Array.filter(yield* connections.definitions, server =>
+					String.startsWith(`${server.id}__`)(name)
+				)
+				if (!Array.isArrayNonEmpty(candidates)) return
+				// Registered calls use MCP's own auth check; discovery needs a verified bearer before starting work.
+				if (!(yield* authorize)) return
+				// A saved descriptor is not evidence that the server is still authorized.
+				const connected = Array.filter(candidates, server => server.status === 'Connected')
+				if (!Array.isArrayNonEmpty(connected)) {
+					return yield* AuthError.make({
+						message: `${Array.headNonEmpty(candidates).name} is not connected; connect it on ${url}`
+					})
+				}
+				yield* Effect.forEach(connected, server => readServer(server, headers), {
+					concurrency: 'unbounded',
+					discard: true
+				})
+			})
 			return Gateway.of({
-				connected: Effect.fn('Gateway.connected')(function* (headers) {
-					// A connection changed: queue a forced snapshot behind any older read.
-					yield* settle(yield* Effect.forkIn(refreshes.withPermits(1)(read(headers)), scope))
-				}),
+				connected: Effect.fn('Gateway.connected')(function* (target, headers, commit) {
+					const publication = yield* RcMap.get(publications, Struct.pick(target, ['id', 'generation']))
+					const server = yield* connections.target(target.id)
+					if (server.generation !== target.generation) return false
+					if (server.status !== 'Connected') {
+						return yield* AuthError.make({message: `${server.name} is not connected; connect it on ${url}`})
+					}
+					// A new Connect attempt cannot join a read started under an older grant.
+					const catalogue = yield* Effect.result(readCatalogue(server, headers))
+					const publish = Result.match(catalogue, {
+						onFailure: error =>
+							connections.report(server.id, server.generation, Discovery.cases.Failed.make({error: describe(error)})),
+						onSuccess: found => publishCatalogue(server, found)
+					})
+					const guarded = pipe(
+						Ref.update(publication.revision, count => count + 1),
+						Effect.andThen(publish),
+						Effect.mapError(connectionFailure(server.name)),
+						Semaphore.withPermit(publication.lock)
+					)
+					if (!(yield* (commit ?? Effect.as(true))(guarded))) {
+						return false
+					}
+					if (Result.isFailure(catalogue)) return yield* connectionFailure(server.name)(catalogue.failure)
+					return true
+				}, Effect.scoped),
 				first,
 				refresh,
 				removed: Effect.withSpan(prune, 'Gateway.removed'),
 				resolve: Effect.fn('Gateway.resolve')(function* (name, headers, authorize) {
-					const definitions = yield* connections.definitions
-					const owner = pipe(
+					return yield* pipe(
 						yield* Ref.get(installed),
 						HashMap.get(name),
-						Option.filter(entry =>
-							Array.some(
-								definitions,
-								server =>
-									server.id === entry.id && server.generation === entry.generation && server.status === 'Connected'
-							)
-						)
-					)
-					if (Option.isSome(owner) && HashSet.has(yield* Ref.get(visible), name)) return
-					// An older id may hold an underscore, so every server whose id could begin the name is read, never just the first.
-					const candidates = Array.filter(definitions, server => String.startsWith(`${server.id}__`)(name))
-					if (!Array.isArrayNonEmpty(candidates)) return
-					// Registered calls use MCP's own auth check; discovery needs a verified bearer before starting work.
-					if (!(yield* authorize)) return
-					// A saved descriptor is not evidence that the server is still authorized.
-					const connected = Array.filter(candidates, server => server.status === 'Connected')
-					if (!Array.isArrayNonEmpty(connected)) {
-						return yield* AuthError.make({
-							message: `${Array.headNonEmpty(candidates).name} is not connected; connect it on ${url}`
+						Option.match({
+							onNone: () => Effect.as(resolveUnknown(name, headers, authorize), Option.none()),
+							onSome: owner => resolveOwner(name, owner, headers, authorize)
 						})
-					}
-					yield* Effect.forEach(connected, server => readServer(server.id, headers), {
-						concurrency: 'unbounded',
-						discard: true
-					})
+					)
 				})
 			})
 		})
