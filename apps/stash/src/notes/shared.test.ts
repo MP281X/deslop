@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option} from 'effect'
+import {Array, Option, Schema} from 'effect'
 
 import {TagName} from './contract.ts'
 import {
@@ -53,6 +53,7 @@ it('opens the exact saved target independently of the link used to join notes', 
 
 it('keeps an unchanged draft and id on retry but gives edited or re-authorized drafts a new id', () => {
 	const first = composeAttempt('A draft\n', 1)
+	assert.isTrue(Schema.is(Schema.String.check(Schema.isUUID(4)))(first.id))
 	assert.strictEqual(composeAttempt('A draft\n', 1, first), first)
 	assert.notStrictEqual(composeAttempt('A draft', 1, first).id, first.id)
 	assert.notStrictEqual(composeAttempt('A draft\n', 2, first).id, first.id)
@@ -61,6 +62,7 @@ it('keeps an unchanged draft and id on retry but gives edited or re-authorized d
 it('binds one paste capture to the original photo and assigns another paste its own id', () => {
 	const jpeg = Clipboard.cases.Photo.make({jpeg: '/9j/'})
 	const first = pasteAttempt(jpeg, 1)
+	assert.isTrue(Schema.is(Schema.String.check(Schema.isUUID(4)))(first.id))
 	assert.deepStrictEqual(first.input, jpeg)
 	assert.notStrictEqual(pasteAttempt(jpeg, 1).id, first.id)
 })
