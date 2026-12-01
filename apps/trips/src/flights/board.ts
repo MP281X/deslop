@@ -2,7 +2,7 @@ import {Array, Effect, Equal, Function, HashMap, Option, Schedule, Stream, pipe}
 
 import {SqlError} from 'effect/sql'
 
-import type {Board, FlightId, FlightsError, PlaceCode} from './contract.ts'
+import type {Board, BoardCut, FlightId, FlightsError, PlaceCode} from './contract.ts'
 
 const EMPTY: Board = {flights: [], travel: []}
 
@@ -40,19 +40,24 @@ function delta<A, K extends FlightId | PlaceCode>(before: readonly A[], current:
 }
 
 // A slow reader drops snapshots, never patches: each patch is from the last board that reader saw.
-export function boardEvents<E>(watch: Stream.Stream<Board, E>) {
+export function boardEvents<E>(watch: Stream.Stream<Board & {cut: BoardCut}, E>) {
 	return pipe(
 		watch,
 		Stream.buffer({capacity: 1, strategy: 'sliding'}),
 		Stream.mapAccum(
-			() => Option.none<Board>(),
+			() => Option.none<Board & {cut: BoardCut}>(),
 			(previous, board) => {
 				const before = Option.getOrElse(previous, Function.constant(EMPTY))
 				const reset = Option.isNone(previous)
 				const flights = delta(before.flights, board.flights, flight => flight.id)
 				const travel = delta(before.travel, board.travel, row => row.airport)
-				if (reset || changed(flights) || changed(travel)) {
-					return [Option.some(board), [{flights, reset, travel}]] as const
+				if (
+					reset ||
+					changed(flights) ||
+					changed(travel) ||
+					Option.exists(previous, last => last.cut.revision !== board.cut.revision)
+				) {
+					return [Option.some(board), [{cut: board.cut, flights, reset, travel}]] as const
 				}
 				return [Option.some(board), []] as const
 			}

@@ -20,8 +20,8 @@ import {Handset, TripsRoute, layerTrips} from '#reads'
 import {Workspace, bookingAction, bookingSheet, routeMeasure} from '#view'
 import type {TripsUi} from '#view'
 
-import {FlightsError, readTicketFile} from '#flights/contract.ts'
-import type {TicketSource} from '#flights/contract.ts'
+import {FlightsError, bookingInstructions, readTicketFile} from '#flights/contract.ts'
+import {importButton, offerTicket} from '#flights/screen.ts'
 
 type H = Html.H<never>
 type Content = PaneLeaf<View.Input<never>>
@@ -38,29 +38,26 @@ function imageReadError(cause?: unknown) {
 	return FlightsError.make({cause, message: 'The booking image could not be read.'})
 }
 
-// An import names the browser's read, not its File. A skipped event leaves no file behind.
-const selected = new WeakMap<symbol, Effect.Effect<TicketSource, FlightsError>>()
 function offer(file: File) {
-	const read = readTicketFile(file, {
-		image: pipe(
-			encodeJpeg(file, {
-				alpha: true,
-				canvasError: () => FlightsError.make({message: 'The image canvas is not available.'}),
-				maxEdge: 1800,
-				quality: 0.88,
-				readError: imageReadError
-			}),
-			Effect.flatMap(HtmlFiles.readAsBytes),
-			Effect.mapError(imageReadError)
-		),
-		imageError: 'The booking image is too large.',
-		pdf: Effect.mapError(HtmlFiles.readAsBytes(file), cause =>
-			FlightsError.make({cause, message: 'The booking PDF could not be read.'})
-		)
-	})
-	const selection = Symbol('selected ticket')
-	selected.set(selection, read)
-	return selection
+	return offerTicket(
+		readTicketFile(file, {
+			image: pipe(
+				encodeJpeg(file, {
+					alpha: true,
+					canvasError: () => FlightsError.make({message: 'The image canvas is not available.'}),
+					maxEdge: 1800,
+					quality: 0.88,
+					readError: imageReadError
+				}),
+				Effect.flatMap(HtmlFiles.readAsBytes),
+				Effect.mapError(imageReadError)
+			),
+			imageError: 'The booking image is too large.',
+			pdf: Effect.mapError(HtmlFiles.readAsBytes(file), cause =>
+				FlightsError.make({cause, message: 'The booking PDF could not be read.'})
+			)
+		})
+	)
 }
 
 type FileSelection = typeof FileSelection.Type
@@ -72,16 +69,6 @@ function selectFile(payload: unknown) {
 		Option.flatMap(input => Array.head(input.files)),
 		Option.map(offer)
 	)
-}
-
-function ticket(selection?: symbol) {
-	return Effect.suspend(() => {
-		if (selection === undefined) return Effect.succeedNone
-		const picked = selected.get(selection)
-		selected.delete(selection)
-		if (picked === undefined) return Effect.succeedNone
-		return Effect.asSome(picked)
-	})
 }
 
 const clipboard = Stream.map(
@@ -137,68 +124,78 @@ const measureRoute = routeMeasure(node => {
 	return Option.some({available: watchWidth(body), text})
 })
 
-const drawing: TripsUi<H, Content, View.Content<never>> = {
-	...components,
-	booking: (h, screen) => {
-		const choose = screen.choose(h.input, 'change', selectFile)
-		return bookingSheet<Content>(
-			screen,
-			[
-				h.p.style(webStyle(styles.heading)).children('Paste booking'),
-				screen
-					.text(h.textarea, 'input')
-					.attrs({'aria-label': 'Paste booking text or link', placeholder: 'Paste booking text or link'})
-					.value(screen.pastedText),
-				screen.error !== undefined && h.p.attr('role', 'alert').children(screen.error),
-				screen.pasteRefused &&
-					h.p
-						.attr('role', 'alert')
-						.children('A booking was already being added. Paste this file again once it finishes.'),
-				h.label
-					.class('trips-file-control')
-					.style(webStyle(styles.control))
-					.children(
-						'Choose an image or PDF',
-						choose
-							.attrs({
-								accept: 'image/*,application/pdf',
-								'aria-label': 'Choose an image or PDF',
-								disabled: present(screen.pending),
-								type: 'file'
-							})
-							.value('')
-					)
-			],
-			[
-				screen
-					.cancel(control(h), 'click')
-					.attrs({disabled: present(screen.pending), type: 'button'})
-					.children('Cancel'),
-				screen
-					.submit(control(h), 'click')
-					.attrs({disabled: present(screen.submitDisabled), type: 'button'})
-					.children(bookingAction(screen.pending))
-			]
-		)
-	},
-	measureRoute,
-	posture: (h, pass, half) => [
-		...Option.toArray(Option.map(Option.fromUndefinedOr(half), step => h.div.class('trips-half').children(step))),
-		h.div
-			.class('trips-pass')
-			.attr('data-half-step', present(half !== undefined))
-			.children(pass)
-	],
-	stage: (h, options, report) =>
-		h.div
-			.style({height: '100%'})
-			.children(
-				ListDetail<never, never>(h, options),
-				report !== undefined && h.p.class('trips-report').attr('role', 'alert').children(report)
+function drawing(notice?: string) {
+	return {
+		...components,
+		booking: (h, screen) => {
+			const choose = screen.choose(h.input, 'change', selectFile)
+			return bookingSheet<Content>(
+				screen,
+				[
+					h.p.style(webStyle(styles.heading)).children('Paste booking'),
+					h.p.style(webStyle(styles.body)).children(bookingInstructions),
+					screen
+						.text(h.textarea, 'input')
+						.attrs({
+							'aria-label': 'Paste booking text',
+							disabled: present(screen.pending),
+							placeholder: 'Paste booking text'
+						})
+						.value(screen.pastedText),
+					screen.error !== undefined && h.p.attr('role', 'alert').children(screen.error),
+					screen.pasteRefused &&
+						h.p
+							.attr('role', 'alert')
+							.children('A booking was already being added. Paste this file again once it finishes.'),
+					h.label
+						.class('trips-file-control')
+						.style(webStyle(styles.control))
+						.children(
+							'Choose an image or PDF',
+							choose
+								.attrs({
+									accept: 'image/*,application/pdf',
+									'aria-label': 'Choose an image or PDF',
+									disabled: present(screen.pending),
+									type: 'file'
+								})
+								.value('')
+						)
+				],
+				[
+					screen
+						.cancel(control(h), 'click')
+						.attrs({disabled: present(screen.pending), type: 'button'})
+						.children('Cancel'),
+					screen
+						.submit(control(h), 'click')
+						.attrs({disabled: present(screen.submitDisabled), type: 'button'})
+						.children(importButton(screen.retryImport, bookingAction(screen.pending)))
+				]
 			)
+		},
+		measureRoute,
+		posture: (h, pass, half) => [
+			...Option.toArray(Option.map(Option.fromUndefinedOr(half), step => h.div.class('trips-half').children(step))),
+			h.div
+				.class('trips-pass')
+				.attr('data-half-step', present(half !== undefined))
+				.children(pass)
+		],
+		stage: (h, options, report) =>
+			h.div
+				.style({height: '100%'})
+				.children(
+					ListDetail<never, never>(h, options),
+					report !== undefined && h.p.class('trips-report').attr('role', 'alert').children(report),
+					report === undefined &&
+						notice !== undefined &&
+						h.p.class('trips-report').attr('role', 'status').children(notice)
+				)
+	} satisfies TripsUi<H, Content, View.Content<never>>
 }
 
-const App = TripsApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
+const App = TripsApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing(screen.importNotice)))
 
 // The page opens a link by leaving for it and reads the pasted file itself.
 const layerActions = Layer.succeed(Handset, {
@@ -207,8 +204,8 @@ const layerActions = Layer.succeed(Handset, {
 	notifications: Stream.empty,
 	openUrl: url => Effect.sync(() => location.assign(url)),
 	paste: clipboard,
-	push: Option.none(),
-	ticket
+	pick: Effect.succeedNone,
+	push: Option.none()
 })
 
 mountPage(TripsRoute, root =>

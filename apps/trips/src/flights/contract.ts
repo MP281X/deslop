@@ -1,4 +1,4 @@
-import {Duration, Effect, Schema, SchemaGetter, pipe} from 'effect'
+import {Duration, Effect, Schema, SchemaGetter, Option, String, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -24,6 +24,32 @@ export class FlightsError extends Schema.TaggedError<FlightsError>()('FlightsErr
 	cause: Schema.optional(Schema.Defect()),
 	message: Schema.String
 }) {}
+
+export type SegmentIssue = typeof SegmentIssue.Type
+const SegmentIssue = Schema.Struct({
+	detail: Schema.String,
+	field: Schema.Literals(['from', 'to', 'boarding', 'departure', 'arrival']),
+	segment: Schema.Int
+})
+
+export class ImportError extends Schema.TaggedError<ImportError>()('ImportError', {
+	cause: Schema.optional(Schema.Defect()),
+	issues: Schema.optionalKey(Schema.Array(SegmentIssue)),
+	message: Schema.String,
+	reason: Schema.Literals(['bare-url', 'no-flight', 'invalid-segments', 'preparation-timeout'])
+}) {}
+
+export const bookingInstructions =
+	'Copy the booking text, choose an image or PDF, or share a Wallet pass from your iPhone.'
+export const bareUrlMessage = 'Use booking text, an image or a PDF instead.'
+
+export function rejectBookingLink(text: string) {
+	// A link alone is not a ticket. Keep the text of a confirmation that includes one.
+	if (Option.isSome(String.match(/^https?:\/\/[^\s]+$/iu)(String.trim(text)))) {
+		return Effect.fail(ImportError.make({message: bareUrlMessage, reason: 'bare-url'}))
+	}
+	return Effect.void
+}
 
 export const IMAGE_BYTES = 4_000_000
 
@@ -155,12 +181,38 @@ export class TravelTime extends Model.Class<TravelTime>('TravelTime')({airport: 
 export type Board = typeof Board.Type
 export const Board = Schema.Struct({flights: Schema.Array(Flight.json), travel: Schema.Array(TravelTime)})
 
+export type BoardCut = typeof BoardCut.Type
+const BoardCut = Schema.Struct({epoch: Schema.String, revision: Schema.Int})
+
+export type ReadBoard = typeof ReadBoard.Type
+export const ReadBoard = Schema.Struct({...Board.fields, cut: Schema.optionalKey(BoardCut)})
+
 export type BoardEvent = typeof BoardEvent.Type
 const BoardEvent = Schema.Struct({
+	cut: BoardCut,
 	flights: Schema.Struct({removed: Schema.Array(FlightId), upserted: Schema.Array(Flight.json)}),
 	reset: Schema.Boolean,
 	travel: Schema.Struct({removed: Schema.Array(PlaceCode), upserted: Schema.Array(TravelTime)})
 })
+
+type FlightChanges = typeof FlightChanges.Type
+const FlightChanges = Schema.Struct({count: Schema.Int, ids: Schema.Array(FlightId)})
+
+export type ImportChannel = typeof ImportChannel.Type
+export const ImportChannel = Schema.Literals(['foreground', 'share'])
+
+export type ImportReceipt = typeof ImportReceipt.Type
+export const ImportReceipt = Schema.Struct({
+	cancelled: Schema.Array(FlightId),
+	inserted: FlightChanges,
+	removed: FlightChanges,
+	unchanged: FlightChanges,
+	unmatchedCancellations: Schema.Int,
+	updated: FlightChanges
+})
+
+export type BookingImport = typeof BookingImport.Type
+export const BookingImport = Schema.Struct({cut: BoardCut, receipt: ImportReceipt, upserted: Schema.Array(Flight.json)})
 
 // Times as the ticket prints them: local "2026-10-28T16:40", or with an offset when the source gives one.
 export type LocalTime = typeof LocalTime.Type
@@ -187,6 +239,7 @@ export const ExtractedFlight = Schema.Struct({
 	boarding: Schema.OptionFromOptionalKey(LocalTime),
 	confirmation: Schema.OptionFromOptionalKey(Short),
 	departure: LocalTime,
+	document: Schema.Literals(['reservation', 'boarding-pass', 'cancellation']),
 	flightNumber: TripNumber.annotate({description: 'Digits only, such as 553'}),
 	from: Short.annotate({description: 'IATA airport code'}),
 	status: ReservationStatus,
@@ -194,6 +247,9 @@ export const ExtractedFlight = Schema.Struct({
 	travellers: Schema.Array(
 		Schema.Struct({
 			boardingGroup: Schema.OptionFromOptionalKey(Short),
+			boardingPass: Schema.Boolean.annotate({
+				description: 'Positive boarding-pass evidence specifically for this passenger and segment'
+			}),
 			name: Name.annotate({description: 'Given names then family name, without titles, such as Matteo Rossi'}),
 			seat: Schema.OptionFromOptionalKey(Short),
 			ticket: Schema.OptionFromOptionalKey(
@@ -233,7 +289,11 @@ export const Airport = Schema.Struct({
 
 export const FlightsRpcs = RpcGroup.make(
 	Rpc.make('flights.events', {error: FlightsError, stream: true, success: BoardEvent}),
-	Rpc.make('flights.save', {error: FlightsError, payload: TicketSource}),
+	Rpc.make('flights.save', {
+		error: Schema.Union([FlightsError, ImportError]),
+		payload: TicketSource,
+		success: BookingImport
+	}),
 	Rpc.make('flights.remove', {error: FlightsError, payload: Schema.Struct({id: FlightId})}),
 	// The trip from home to each airport, saved once per airport.
 	Rpc.make('travel.set', {error: FlightsError, payload: TravelTime, success: TravelTime})

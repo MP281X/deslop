@@ -250,6 +250,35 @@ it.effect(
 	})
 )
 
+it('gives the next flight the lead once an overdue airborne report expires, without assuming a landing', () => {
+	const overdue = {
+		...flight('33333333', '205', BERGAMO, STANSTED, at('00:10'), at('02:19')),
+		live: tracking({checkedAt: at('00:44'), state: 'airborne'})
+	}
+	const independent = flight('44444444', '207', NEWARK, DUBLIN, at('06:24'), at('12:45'))
+	const onward = {...independent, from: STANSTED}
+	const now = at('05:12')
+	assert.strictEqual(Option.getOrUndefined(boardOf([overdue, independent], now))?.id, independent.id)
+	const connected = [overdue, onward]
+	assert.strictEqual(Option.getOrUndefined(boardOf(connected, now))?.id, onward.id)
+	assert.strictEqual(Option.getOrUndefined(nextHero(connected, now, []))?.label, 'Gate for FR 207')
+	assert.strictEqual(openedFlight(connected, {day: true, id: overdue.id}, now), onward.id)
+	const pass = boardingPass(overdue, connected, now, [])
+	assert.strictEqual(pass.hero.label, 'Lands in London')
+	assert.strictEqual(pass.hero.right, 'estimate passed')
+	assert.strictEqual(pass.status?.text, 'Updated 01:44')
+	assert.deepStrictEqual(pastOf(connected, now), [])
+
+	const recent = {...overdue, live: tracking({checkedAt: at('04:16'), state: 'airborne'})}
+	assert.strictEqual(Option.getOrUndefined(boardOf([recent, onward], at('04:25')))?.id, recent.id)
+	assert.strictEqual(Option.getOrUndefined(nextHero([recent, onward], at('04:25'), []))?.label, 'Lands in London')
+
+	const lateReport = {...overdue, live: tracking({checkedAt: at('04:22'), state: 'airborne'})}
+	assert.strictEqual(Option.getOrUndefined(boardOf([lateReport, onward], at('04:54')))?.id, lateReport.id)
+	assert.strictEqual(Option.getOrUndefined(boardOf([lateReport, onward], at('04:55')))?.id, onward.id)
+	assert.strictEqual(boardingPass(lateReport, [lateReport, onward], at('04:55'), []).status?.text, 'Updated 05:22')
+})
+
 it('keeps the onward flight but stops quoting a change time after the inbound diverts', () => {
 	const diverted = {...FIRST, live: tracking({state: 'diverted'})}
 	const all = [diverted, SECOND]

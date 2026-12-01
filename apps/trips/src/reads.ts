@@ -10,6 +10,7 @@ import {
 	Layer,
 	Option,
 	Order,
+	Predicate,
 	Redacted,
 	Schema,
 	Semaphore,
@@ -35,8 +36,19 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
 
-import {Board, FlightId, FlightsError, TicketSource, TravelTime} from '#flights/contract.ts'
-import type {BoardEvent, Flight} from '#flights/contract.ts'
+import {
+	Board,
+	BookingImport,
+	FlightId,
+	FlightsError,
+	ImportError,
+	TicketSource,
+	TravelTime,
+	rejectBookingLink
+} from '#flights/contract.ts'
+import type {BoardEvent, Flight, ReadBoard} from '#flights/contract.ts'
+import {TicketSelection} from '#flights/screen.ts'
+import type {BookingDraft} from '#flights/screen.ts'
 import {byDeparture} from '#flights/shared.ts'
 import {PhoneId, PushBundle} from '#push/contract.ts'
 
@@ -59,6 +71,14 @@ export function flightRoute(id: FlightId) {
 export function targetOf(route: TripsRoute) {
 	if (!TripsRoute.isAnyOf(['Day', 'Flight'])(route)) return undefined
 	return {day: TripsRoute.isAnyOf(['Day'])(route), id: route.params.id}
+}
+
+export function isOpen(route: TripsRoute) {
+	return targetOf(route) !== undefined
+}
+
+export function hasFlight(flights: readonly Flight[], id: FlightId) {
+	return Array.some(flights, flight => flight.id === id)
 }
 
 type Cached = typeof Cached.Type
@@ -92,9 +112,9 @@ export class Handset extends Context.Service<
 		readonly cache: Option.Option<BoardCache>
 		readonly notifications: Stream.Stream<Tap>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
-		readonly paste: Stream.Stream<symbol>
+		readonly paste: Stream.Stream<TicketSelection>
 		readonly push: Option.Option<PushSource>
-		readonly ticket: (selection?: symbol) => Effect.Effect<Option.Option<TicketSource>, FlightsError>
+		readonly pick: Effect.Effect<Option.Option<TicketSelection>, FlightsError>
 	}
 >()('@deslop/trips/reads/Handset') {}
 
@@ -108,8 +128,9 @@ function changed(patch: {removed: readonly string[]; upserted: readonly unknown[
 	return Array.isReadonlyArrayNonEmpty(patch.removed) || Array.isReadonlyArrayNonEmpty(patch.upserted)
 }
 
-function reduceBoard(before: Board, event: BoardEvent) {
+function reduceBoard(before: ReadBoard, event: BoardEvent) {
 	return {
+		cut: event.cut,
 		flights: Boolean.match(event.reset || changed(event.flights), {
 			onFalse: Function.constant(before.flights),
 			onTrue: () => reduceFlights(before.flights, {...event.flights, reset: event.reset})
@@ -118,14 +139,41 @@ function reduceBoard(before: Board, event: BoardEvent) {
 			onFalse: Function.constant(before.travel),
 			onTrue: () => reduceTravel(before.travel, {...event.travel, reset: event.reset})
 		})
-	} satisfies Board
+	} satisfies ReadBoard
 }
 
 function foldBoard<E, R>(events: Stream.Stream<BoardEvent, E, R>) {
 	return pipe(events, Stream.scan(Function.constant(EMPTY), reduceBoard), Stream.drop(1))
 }
 
-function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.Service.Shape<typeof Handset>) {
+// Only a cut not already on the board gets the acknowledged write; the live stream remains authoritative.
+export function applyBooking(board: ReadBoard, booking: BookingImport): ReadBoard {
+	if (
+		board.cut !== undefined &&
+		(board.cut.epoch !== booking.cut.epoch || board.cut.revision >= booking.cut.revision)
+	) {
+		return board
+	}
+	const patch = {removed: booking.receipt.removed.ids, upserted: booking.upserted}
+	if (!changed(patch)) return board
+	return {...board, cut: booking.cut, flights: reduceFlights(board.flights, {...patch, reset: false})}
+}
+
+export function olderBoard(
+	current: AsyncResult.AsyncResult<ReadBoard, FlightsReadFailure>,
+	arriving: AsyncResult.AsyncResult<ReadBoard, FlightsReadFailure>
+) {
+	if (!AsyncResult.isSuccess(arriving)) return false
+	const before = Option.getOrUndefined(AsyncResult.value(current))?.cut
+	const after: ReadBoard['cut'] = arriving.value.cut
+	return before !== undefined && after !== undefined && before.epoch === after.epoch && before.revision > after.revision
+}
+
+function makeReads(
+	shell: Context.Service.Shape<typeof Shell>,
+	device: Context.Service.Shape<typeof Handset>,
+	exclusive: Semaphore.Semaphore
+) {
 	class Client extends AtomRpc.Service<Client>()('Trips/Rpc', {
 		group: RpcContracts.middleware(RpcStream),
 		protocol: shell.protocol
@@ -169,7 +217,9 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 						reconnectOnDrop
 					)
 					// Only a cold board reads the disk. In particular Retry must not replay it over a refusal.
-					if (Option.exists(get.self<AsyncResult.AsyncResult<Board, FlightsReadFailure>>(), AsyncResult.isNotInitial)) {
+					if (
+						Option.exists(get.self<AsyncResult.AsyncResult<ReadBoard, FlightsReadFailure>>(), AsyncResult.isNotInitial)
+					) {
 						return watched
 					}
 					return pipe(
@@ -227,7 +277,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 		const account = registry.get(ownerAtom)
 		if (account !== undefined) registry.refresh(boardAtoms(account))
 	}
-	function write<E>(registry: AtomRegistry.AtomRegistry, effect: Effect.Effect<void, E, Client>) {
+	function write<A, E>(registry: AtomRegistry.AtomRegistry, effect: Effect.Effect<A, E, Client>) {
 		return pipe(
 			registry,
 			AtomRegistry.getResult(Client.runtime, {suspendOnWaiting: true}),
@@ -237,6 +287,8 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 	return {
 		account: shell.account,
 		boardAtoms,
+		exclusive,
+		generation: shell.credentials,
 		owner: ownerAtom,
 		pushAtom,
 		refresh,
@@ -245,10 +297,15 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 				registry,
 				Effect.flatMap(Client, call => call('flights.remove', {id}))
 			),
-		save: (registry: AtomRegistry.AtomRegistry, ticket: TicketSource) =>
+		save: (registry: AtomRegistry.AtomRegistry, generation: number, ticket: TicketSource) =>
 			write(
 				registry,
-				Effect.flatMap(Client, call => call('flights.save', ticket))
+				Effect.flatMap(Client, call => {
+					if (registry.get(shell.credentials) !== generation || registry.get(shell.blocked)) {
+						return Effect.fail(FlightsError.make({message: 'Sign in to save a booking.'}))
+					}
+					return call('flights.save', ticket)
+				})
 			),
 		setTravel: (registry: AtomRegistry.AtomRegistry, row: TravelTime) =>
 			write(registry, Effect.asVoid(Effect.flatMap(Client, call => call('travel.set', row))))
@@ -261,7 +318,7 @@ export class TripsReads extends Context.Service<TripsReads, ReturnType<typeof ma
 	static readonly layer = Layer.effect(
 		this,
 		Effect.gen(function* () {
-			return makeReads(yield* Shell, yield* Handset)
+			return makeReads(yield* Shell, yield* Handset, yield* Semaphore.make(1))
 		})
 	)
 }
@@ -276,13 +333,8 @@ export const activated = Stream.unwrap(Effect.map(Handset, device => device.acti
 export const tapped = Stream.unwrap(Effect.map(Handset, device => device.notifications))
 export const pasted = Stream.unwrap(Effect.map(Handset, device => device.paste))
 
-export type Action = typeof Action.Type
-export const Action = Schema.TaggedUnion({
-	Choose: {selection: Schema.UndefinedOr(Schema.Symbol)},
-	Delete: {id: FlightId},
-	Text: {text: Schema.String},
-	TripTime: {row: TravelTime}
-})
+type Action = typeof Action.Type
+export const Action = Schema.TaggedUnion({Delete: {id: FlightId}, TripTime: {row: TravelTime}})
 
 type FlightsReadFailure = typeof FlightsReadFailure.Type
 export const FlightsReadFailure = Schema.Union([
@@ -293,9 +345,20 @@ export const FlightsReadFailure = Schema.Union([
 ])
 
 type WriteFailure = typeof WriteFailure.Type
-const WriteFailure = Schema.Union([FlightsReadFailure, WriteError])
+const WriteFailure = Schema.Union([FlightsReadFailure, ImportError, WriteError])
 export type WriteCause = typeof WriteCause.Type
 export const WriteCause = Schema.Cause(WriteFailure, Schema.Defect())
+
+export function writeProblem(cause: WriteCause) {
+	return Option.match(Cause.findErrorOption(cause), {
+		onNone: () => {
+			const defect = Cause.squash(cause)
+			if (Predicate.isError(defect)) return defect.message
+			return Cause.pretty(cause)
+		},
+		onSome: error => error.message
+	})
+}
 
 // Neither a failure nor a save when the person left the picker alone.
 type Written = typeof Written.Type
@@ -306,58 +369,105 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* TripsReads
-			const device = yield* Handset
 			const registry = yield* AtomRegistry.AtomRegistry
-			const exclusive = yield* Semaphore.make(1)
-			function write(run: Effect.Effect<void, WriteFailure>, options: {signIn?: string} = {}) {
+			function write(run: Effect.Effect<void, WriteFailure>, signIn: string) {
 				return Effect.matchCause(
 					Effect.gen(function* () {
-						if (registry.get(reads.owner) === undefined) {
-							return yield* FlightsError.make({message: options.signIn ?? 'Sign in to save a booking.'})
-						}
+						if (registry.get(reads.owner) === undefined) return yield* FlightsError.make({message: signIn})
 						yield* run
 					}),
 					{onFailure: error => ({error, saved: false}), onSuccess: () => ({error: undefined, saved: true})}
 				)
 			}
-			function save(source: Effect.Effect<Option.Option<TicketSource>, FlightsError>) {
-				return Effect.matchEffect(source, {
-					onFailure: error => Effect.succeed({error: Cause.fail(error), saved: false}),
-					onSuccess: ticket =>
-						Option.match(ticket, {
-							onNone: () => Effect.succeed({error: undefined, saved: false}),
-							onSome: value => write(reads.save(registry, value))
-						})
-				})
-			}
-			return request =>
+			return (request: {readonly action: Action}) =>
 				pipe(
 					Action.match(request.action, {
-						Choose: input => save(device.ticket(input.selection)),
-						Delete: input => write(reads.remove(registry, input.id), {signIn: 'Sign in to delete a flight.'}),
-						Text: input =>
-							save(
-								Effect.mapBoth(TicketSource.cases.text.makeEffect({text: String.trim(input.text)}), {
-									onFailure: cause =>
-										FlightsError.make({cause, message: 'Paste booking text or a link, up to 60,000 characters.'}),
-									onSuccess: Option.some
-								})
-							),
-						TripTime: input => write(reads.setTravel(registry, input.row))
+						Delete: input => write(reads.remove(registry, input.id), 'Sign in to delete a flight.'),
+						TripTime: input => write(reads.setTravel(registry, input.row), 'Sign in to save a booking.')
 					}),
-					exclusive.withPermitsIfAvailable(1),
-					Effect.map(
-						Option.getOrElse(() => ({
-							error: Boolean.match(Action.isAnyOf(['Choose', 'Text'])(request.action), {
-								onFalse: Function.constUndefined,
-								onTrue: () =>
-									Cause.fail(
-										FlightsError.make({message: 'Wait for the current change to finish, then add this booking again.'})
-									)
+					reads.exclusive.withPermitsIfAvailable(1),
+					Effect.map(Option.getOrElse(() => ({error: undefined, saved: false})))
+				)
+		})
+	)
+}
+
+export type ImportOutcome = typeof ImportOutcome.Type
+export const ImportOutcome = Schema.TaggedUnion({
+	Accepted: {booking: BookingImport},
+	Cancelled: {},
+	Failed: {error: WriteCause, selection: Schema.UndefinedOr(TicketSelection)}
+})
+
+export type ImportIntent = typeof ImportIntent.Type
+export const ImportIntent = Schema.TaggedUnion({
+	File: {selection: Schema.UndefinedOr(TicketSelection)},
+	Text: {text: Schema.String}
+})
+
+export function intentOf(paste: BookingDraft) {
+	return Option.match(Option.fromUndefinedOr(paste.selection), {
+		onNone: () => ImportIntent.cases.Text.make({text: paste.text}),
+		onSome: selection => ImportIntent.cases.File.make({selection})
+	})
+}
+
+export class ImportBooking extends Command.Service<ImportBooking>()('Trips/ImportBooking', {
+	args: {intent: ImportIntent},
+	success: ImportOutcome
+}) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const reads = yield* TripsReads
+			const device = yield* Handset
+			const registry = yield* AtomRegistry.AtomRegistry
+
+			return request =>
+				pipe(
+					Effect.gen(function* () {
+						const generation = registry.get(reads.generation)
+						if (registry.get(reads.owner) === undefined) {
+							return yield* FlightsError.make({message: 'Sign in to save a booking.'})
+						}
+						function send(read: Effect.Effect<TicketSource, FlightsError | ImportError>, selection?: TicketSelection) {
+							return pipe(
+								read,
+								Effect.flatMap(ticket => reads.save(registry, generation, ticket)),
+								Effect.matchCause({
+									onFailure: error => ImportOutcome.cases.Failed.make({error, selection}),
+									onSuccess: booking => ImportOutcome.cases.Accepted.make({booking})
+								})
+							)
+						}
+						if (ImportIntent.isAnyOf(['Text'])(request.intent)) {
+							yield* rejectBookingLink(request.intent.text)
+							return yield* send(
+								Effect.mapError(TicketSource.cases.text.makeEffect({text: String.trim(request.intent.text)}), cause =>
+									FlightsError.make({cause, message: 'Paste booking text, up to 60,000 characters.'})
+								)
+							)
+						}
+						const picked = yield* Option.match(Option.fromUndefinedOr(request.intent.selection), {
+							onNone: () => device.pick,
+							onSome: Effect.succeedSome
+						})
+						return yield* Option.match(picked, {
+							onNone: () => Effect.succeed(ImportOutcome.cases.Cancelled.make({})),
+							onSome: selection => send(selection.read, selection)
+						})
+					}),
+					reads.exclusive.withPermitsIfAvailable(1),
+					Effect.match({
+						onFailure: error =>
+							ImportOutcome.cases.Failed.make({
+								error: Cause.fail(error),
+								selection: ImportIntent.match(request.intent, {
+									File: intent => intent.selection,
+									Text: Function.constUndefined
+								})
 							}),
-							saved: false
-						}))
-					)
+						onSuccess: result => Option.getOrElse(result, () => ImportOutcome.cases.Cancelled.make({}))
+					})
 				)
 		})
 	)
@@ -389,6 +499,6 @@ export class CloseFlight extends Command.Service<CloseFlight>()('Trips/CloseFlig
 
 // Trips' own part of what a host mounts on: its reads, and the commands that run on them and on the device.
 export const layerTrips = Layer.provideMerge(
-	Layer.mergeAll(Run.layer, Reload.layer, OpenUrl.layer, CloseFlight.layer),
+	Layer.mergeAll(Run.layer, ImportBooking.layer, Reload.layer, OpenUrl.layer, CloseFlight.layer),
 	TripsReads.layer
 )
