@@ -14,9 +14,11 @@ import type {
 	PaneLeaf,
 	Press,
 	RowOptions,
+	SheetOptions,
 	Status,
 	StatusOptions,
-	SymbolName
+	SymbolName,
+	ToolbarMenuItem
 } from '#src/shared/model.ts'
 import type {Hue, Tone} from '#src/shared/styles.ts'
 
@@ -147,24 +149,44 @@ export type Components<H, C, S> = HueDrawing<H, C, S> & {
 	row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
 }
 
-// A destructive confirmation keeps both actions disabled until the operation settles.
-export function destructiveActions<H, C>(
+export function deleteItem(id: string, disabled: boolean) {
+	return {destructive: true, disabled, id, label: 'Delete'} satisfies ToolbarMenuItem
+}
+
+// The web keeps the confirmation open but inert during the write; iPhone presents the same choice as a system alert.
+export function destructiveConfirmation<H, C>(
 	host: H,
-	ui: Pick<HueDrawing<H, C, never>, 'button'>,
-	options: {confirm: Press; dismiss: Press; label: string; pending: boolean; pendingLabel: string}
-) {
-	return [
-		ui.button(host, {disabled: options.pending, label: 'Cancel', press: options.dismiss}),
-		ui.button(host, {
-			destructive: true,
-			disabled: options.pending,
-			label: Boolean.match(options.pending, {
-				onFalse: Function.constant(options.label),
-				onTrue: Function.constant(options.pendingLabel)
-			}),
-			press: options.confirm
-		})
-	]
+	ui: Pick<HueDrawing<H, C, never>, 'button'> & Pick<HueDrawing<H, C, never>, 'paragraph'>,
+	options: {
+		action: string
+		confirm: Press
+		dismiss: Press
+		label: string
+		message?: string
+		pending: boolean
+		pendingLabel: string
+	}
+): SheetOptions<C> {
+	return {
+		actions: [
+			ui.button(host, {disabled: options.pending, label: 'Cancel', press: options.dismiss}),
+			ui.button(host, {
+				destructive: true,
+				disabled: options.pending,
+				label: Boolean.match(options.pending, {
+					onFalse: Function.constant(options.action),
+					onTrue: Function.constant(options.pendingLabel)
+				}),
+				press: options.confirm
+			})
+		],
+		body: Array.fromOption(Option.map(Option.fromUndefinedOr(options.message), text => ui.paragraph(host, text, true))),
+		confirmation: {action: options.action, confirm: options.confirm, message: options.message},
+		dismiss: options.dismiss,
+		label: options.label,
+		open: true,
+		pending: options.pending
+	}
 }
 
 // A titled card of rows, omitted when empty.

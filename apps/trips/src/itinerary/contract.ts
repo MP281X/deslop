@@ -1,4 +1,4 @@
-import {Route} from '@effect/ui'
+import {Command, Route, Router} from '@effect/ui'
 
 import {Array, Option, Schema, pipe} from 'effect'
 
@@ -31,8 +31,19 @@ export function isOpen(route: TripsRoute) {
 	return targetOf(route) !== undefined
 }
 
+// A flight opens as a new page from the list, and in place of the flight it replaces.
+export function navigateTo(from: TripsRoute, to: TripsRoute) {
+	if (!isOpen(from)) return Command.asNoop(Router.push(TripsRoute, to))
+	return Command.asNoop(Router.replace(TripsRoute, to))
+}
+
 export function hasFlight(flights: FlightList, id: FlightId) {
 	return Array.some(flights, flight => flight.id === id)
+}
+
+// An invalid deep link is still missing; only a flight that actually disappeared sends its reader back.
+export function flightDisappeared(after: FlightList, before?: FlightList, id?: FlightId) {
+	return id !== undefined && before !== undefined && hasFlight(before, id) && !hasFlight(after, id)
 }
 
 function rememberedRoute(route: TripsRoute, flights: FlightList) {

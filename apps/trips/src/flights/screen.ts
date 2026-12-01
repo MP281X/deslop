@@ -1,7 +1,14 @@
-import {Array, Boolean, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Cause, Function, Option, Schema, String, pipe} from 'effect'
 import type {Effect} from 'effect'
 
-import type {FlightsError, ImportReceipt, TicketSource} from './contract.ts'
+import {AsyncResult} from 'effect/reactivity'
+
+import type {Absent} from '@deslop/components/model'
+import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
+
+import type {FlightsError, ImportReceipt, ReadBoard, TicketSource} from './contract.ts'
+
+import type {LocalBoard} from '#itinerary/contract.ts'
 
 // Hold the host's read of the picked original, not another stored copy.
 class PickedBooking {
@@ -91,4 +98,24 @@ export function importSummary(receipt: ImportReceipt) {
 
 export function importButton(retry: boolean, otherwise: string) {
 	return Boolean.match(retry, {onFalse: Function.constant(otherwise), onTrue: Function.constant('Retry import')})
+}
+
+export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, copy?: LocalBoard) {
+	if (AsyncResult.isSuccess(board) || (AsyncResult.isFailure(board) && isDeniedCause(board.cause))) return undefined
+	return copy
+}
+
+// The local board is readable through a dropped connection, but cannot offer any writes.
+export function shownBoard(model: {
+	account: AsyncResult.AsyncResult<unknown, unknown>
+	board: AsyncResult.AsyncResult<ReadBoard, unknown>
+	copy?: LocalBoard | Absent
+}) {
+	const accountFailure = blockingFailure(model.account)
+	const problem = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
+	const live = Option.getOrUndefined(AsyncResult.value(model.board))
+	if (live === undefined && model.copy !== undefined && !isDeniedCause(problem ?? Cause.empty)) {
+		return {accountFailure, local: true, problem: undefined, signOut: model.copy.signOut, snapshot: model.copy.board}
+	}
+	return {accountFailure, local: false, problem, signOut: false, snapshot: live}
 }

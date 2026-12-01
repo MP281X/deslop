@@ -4,6 +4,8 @@ import {Pressable} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Effect, Function, Number, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
+import {systemRow} from './expo-ui.ts'
+import type {ExpoUi} from './expo-ui.ts'
 import {NativeImage} from './host.ts'
 import {symbols} from './symbols.gen.ts'
 import {nativeStyles} from './theme.ts'
@@ -11,7 +13,7 @@ import {ActionMenu} from './toolbar.ts'
 
 import {overlineLogoSize} from '#src/shared/components.ts'
 import {ROW_DEPTH_STEP, RowModel} from '#src/shared/model.ts'
-import type {RowOptions, ToolbarMenuItem} from '#src/shared/model.ts'
+import type {Absent, RowActions, RowOptions, ToolbarMenuItem} from '#src/shared/model.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
@@ -62,7 +64,7 @@ function SwipeButton<M>(
 	hue: string,
 	width: number,
 	press: Native.ViewElement<M, never, Native.ViewEvents, 'view'>,
-	swipe: {label: string; symbol: string},
+	swipe: {label: string; symbol?: string | Absent},
 	foreground: string,
 	leading: boolean
 ) {
@@ -78,12 +80,13 @@ function SwipeButton<M>(
 			// VoiceOver reaches the action through the row's own custom actions.
 			.prop('accessible', false)
 			.children(
-				NativeImage<M>()
-					.style({height: 22, width: 22})
-					.prop('resizeMode', 'contain')
-					.prop('source', [{height: 22, scale: 1, uri: swipe.symbol, width: 22}])
-					.prop('tintColor', foreground),
-				leading && h.text.style({color: foreground, fontSize: 13}).children(swipe.label)
+				swipe.symbol !== undefined &&
+					NativeImage<M>()
+						.style({height: 22, width: 22})
+						.prop('resizeMode', 'contain')
+						.prop('source', [{height: 22, scale: 1, uri: swipe.symbol, width: 22}])
+						.prop('tintColor', foreground),
+				(leading || swipe.symbol === undefined) && h.text.style({color: foreground, fontSize: 13}).children(swipe.label)
 			)
 	)
 }
@@ -107,17 +110,35 @@ function rowFill(hue: string, surface: string, part: number) {
 export type RowHost = typeof RowHost.Type
 const RowHost = Schema.Literals(['list', 'menu', 'leading'])
 
+function swipeOf(actions: RowActions, system?: RowHost) {
+	if (system === 'list' || system === 'menu') return undefined
+	return Option.getOrUndefined(
+		pipe(
+			actions.items,
+			Array.findFirst(
+				item =>
+					item.id === actions.swipe &&
+					item.disabled !== true &&
+					(item.destructive === true || item.symbol !== undefined)
+			),
+			Option.map(item => ({actions, item}))
+		)
+	)
+}
+
 export function Row<M, R>(
 	h: Native.H<M>,
 	options: RowOptions<Native.NoTextInput<M, R>>,
 	hue: string,
 	scheme: Scheme,
-	system?: RowHost
+	system?: RowHost,
+	menu?: ExpoUi
 ) {
 	const styles = nativeStyles(scheme)
 	const palette = palettes[scheme]
 	const leading = system === 'leading'
-	const hosted = system === 'list' || system === 'menu'
+	const ownMenu = system === undefined && menu === undefined
+	const hosted = system === 'list' || system === 'menu' || menu !== undefined
 	const mirror = Boolean.match(leading, {onFalse: Function.constUndefined, onTrue: () => [{scaleX: -1}]})
 	const lines = Boolean.match(options.select === undefined, {
 		onFalse: Function.constant(1),
@@ -164,7 +185,7 @@ export function Row<M, R>(
 				onNone: () => h.view,
 				onSome: found => {
 					const enabled = Array.filter(found.items, item => item.disabled !== true)
-					const trigger = Boolean.match(system === undefined, {
+					const trigger = Boolean.match(ownMenu, {
 						onFalse: () => h.view,
 						onTrue: () => row.openMenu(h.view, 'longPress')
 					})
@@ -193,18 +214,7 @@ export function Row<M, R>(
 					return Pressable(h, {element: pick(accessible, 'press', options.item.id), props: {pressedStyle}})
 				}
 			})
-			const swipe = pipe(
-				options.actions,
-				Option.fromUndefinedOr,
-				Option.filter(() => !hosted),
-				Option.flatMap(found =>
-					Array.findFirst(found.items, item => {
-						if (item.id !== found.swipe || item.disabled === true || item.symbol === undefined) return Option.none()
-						return Option.some({actions: found, id: item.id, label: item.label, symbol: item.symbol})
-					})
-				),
-				Option.getOrUndefined
-			)
+			const swipe = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(actions), found => swipeOf(found, system)))
 			const scrolling = leading || swipe !== undefined
 			// With a swipe, the scroll view's row carries the highlight.
 			const highlight = Boolean.match(options.active && !scrolling, {
@@ -276,7 +286,7 @@ export function Row<M, R>(
 										.style({...styles.figure, flexShrink: 1, fontVariant: FIGURES, maxWidth: '60%', textAlign: 'right'})
 										.children(row.trailing))
 						),
-					system === undefined &&
+					ownMenu &&
 						row.menuOpen &&
 						actions !== undefined &&
 						ActionMenu(h, actions.items, actions.choose, row.toggleMenu, scheme)
@@ -288,6 +298,10 @@ export function Row<M, R>(
 						Boolean.match(options.active, {onFalse: Function.constant({}), onTrue: Function.constant(selectedStyle)})
 					)
 				if (!leading && row.width === 0) return wrapper.children(drawn)
+				const content = Option.match(Option.fromUndefinedOr(menu), {
+					onNone: () => drawn,
+					onSome: host => systemRow(h, host, drawn, options, false, row.width)
+				})
 				// Keep cover views mounted while the leading swipe measures and while a write is pending.
 				const scroll = h.scroll
 					.horizontal()
@@ -303,33 +317,31 @@ export function Row<M, R>(
 					.prop('scrollEventThrottle', 16)
 					.prop('showsHorizontalScrollIndicator', false)
 					.prop('snapToOffsets', [0, SWIPE_WIDTH])
-					.children(drawn)
+					.children(content)
 				if (swipe === undefined || row.width === 0) return wrapper.children(scroll)
+				const destructive = swipe.item.destructive === true
+				const button = SwipeButton(
+					h,
+					Boolean.match(destructive, {onFalse: () => hue, onTrue: () => palette.error}),
+					Boolean.match(destructive, {onFalse: () => row.width, onTrue: () => SWIPE_WIDTH}),
+					row.closeSwipe(
+						swipe.actions.choose(h.view, 'press', () => swipe.item.id),
+						'pressOut'
+					),
+					{
+						label: swipe.item.label,
+						symbol: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(swipe.item.symbol), name => symbols[name]))
+					},
+					Boolean.match(scheme === 'dark', {onFalse: () => palettes.dark.ink, onTrue: () => palettes.light.ink}),
+					leading
+				)
+				// A destructive row reveals its button even after a full swipe; only a press can request confirmation.
+				if (destructive) return wrapper.children(scroll.children(button))
 				return wrapper.children(
 					row.settle(
 						row.drag(
 							row.beginDrag(
-								swipe.actions.choose(
-									scroll.children(
-										SwipeButton(
-											h,
-											hue,
-											row.width,
-											row.closeSwipe(
-												swipe.actions.choose(h.view, 'press', () => swipe.id),
-												'pressOut'
-											),
-											{label: swipe.label, symbol: symbols[swipe.symbol]},
-											Boolean.match(scheme === 'dark', {
-												onFalse: () => palettes.dark.ink,
-												onTrue: () => palettes.light.ink
-											}),
-											leading
-										)
-									),
-									'scrollEndDrag',
-									pastHalf(swipe.id)
-								),
+								swipe.actions.choose(scroll.children(button), 'scrollEndDrag', pastHalf(swipe.item.id)),
 								'scrollBeginDrag'
 							),
 							'scroll'
@@ -338,7 +350,7 @@ export function Row<M, R>(
 					)
 				)
 			}
-			if (scrolling) return scrollRow()
+			if (scrolling || menu !== undefined) return scrollRow()
 			return drawn
 		}
 	})

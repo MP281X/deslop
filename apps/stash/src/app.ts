@@ -56,8 +56,10 @@ const Message = UiSchema.TaggedEnum({
 	ClearFilters: {},
 	ClearSearch: {},
 	Compose: {open: Schema.Boolean},
+	ConfirmDelete: {},
 	Credentials: {generation: Schema.Int},
 	Detail: {result: notesFields.detail, revision: Schema.Int},
+	DismissDelete: {},
 	DismissProblem: {},
 	DismissSaveProblem: {},
 	Draft: {text: Schema.String},
@@ -104,7 +106,7 @@ function noteAction(note: NoteItem, verb: string) {
 }
 
 // A row's menu item names its note as `verb:id`; the open note's own buttons name only the verb.
-function readerAction(model: NotesModel, id: string) {
+function readerChoice(model: NotesModel, id: string) {
 	return pipe(
 		String.match(/^([a-z-]+):(.+)$/u)(id),
 		Option.flatMap(found => Option.all({noteId: Array.get(found, 2), verb: Array.get(found, 1)})),
@@ -113,22 +115,21 @@ function readerAction(model: NotesModel, id: string) {
 				queueNotes(model),
 				Array.findFirst(note => note.id === found.noteId),
 				Option.orElse(() => Array.findFirst(allNotes(model), note => note.id === found.noteId)),
-				Option.map(note => noteAction(note, found.verb))
+				Option.orElse(() =>
+					Option.filter(Option.fromUndefinedOr(selectedNote(model)), note => note.id === found.noteId)
+				),
+				Option.map(note => ({note, verb: found.verb}))
 			)
 		),
-		Option.getOrElse(() =>
-			pipe(
-				Option.fromUndefinedOr(selectedNote(model)),
-				Option.map(note => noteAction(note, id)),
-				Option.getOrUndefined
-			)
-		)
+		Option.orElse(() => Option.map(Option.fromUndefinedOr(selectedNote(model)), note => ({note, verb: id}))),
+		Option.getOrUndefined
 	)
 }
 
 // Starts what the person asked of a note, unless another action is under way.
 function start($: Step, action: Action) {
 	if ($.model.pending) return $.model
+	if ($.model.deletion !== undefined && !Action.isAnyOf(['Delete'])(action)) return $.model
 	return $.evolve({pending: true, problem: undefined}).run(run(action))
 }
 
@@ -154,7 +155,7 @@ function save($: Step) {
 
 function paste($: Step, offer?: CaptureOffer) {
 	const generation: NotesModel['generation'] = $.model.generation
-	if ($.model.pending || generation === undefined) return $.model
+	if ($.model.pending || $.model.deletion !== undefined || generation === undefined) return $.model
 	return $.evolve({attempt: undefined, pending: true, problem: undefined}).run(
 		Command.map(ReadPaste.make({offer}), result => Message.Pasted({generation, ...result}))
 	)
@@ -172,6 +173,13 @@ function filtered($: Step, id: string) {
 	return undefined
 }
 
+function requestDelete($: Step, note: NoteItem) {
+	if ($.model.composing || $.model.deletion !== undefined || $.model.generation === undefined || $.model.pending) {
+		return $.model
+	}
+	return $.evolve({deletion: {generation: $.model.generation, id: note.id, name: note.title}})
+}
+
 // What a toolbar or menu choice does, from the notes on screen.
 function chosen($: Step, id: string) {
 	if (id === 'compose') return compose($, true)
@@ -186,7 +194,10 @@ function chosen($: Step, id: string) {
 	}
 	const narrowed = filtered($, id)
 	if (narrowed !== undefined) return narrowed
-	const action = readerAction($.model, id)
+	const choice = readerChoice($.model, id)
+	if (choice === undefined) return $.model
+	if (choice.verb === 'delete') return requestDelete($, choice.note)
+	const action = noteAction(choice.note, choice.verb)
 	if (action === undefined) return $.model
 	return start($, action)
 }
@@ -225,6 +236,8 @@ const Screen = Component.define({
 			choose: p.part(chooseToolbar<Message>(Message.Choose)),
 			clearFilters: p.part((el, event: string) => el.on(event, Message.ClearFilters())),
 			clearSearch: p.part((el, event: string) => el.on(event, Message.ClearSearch())),
+			confirmDelete: p.part((el, event: string) => el.on(event, Message.ConfirmDelete())),
+			deletion: model.deletion,
 			dismiss: p.part((el, event: string) =>
 				el.on(
 					event,
@@ -235,6 +248,7 @@ const Screen = Component.define({
 					})
 				)
 			),
+			dismissDelete: p.part((el, event: string) => el.on(event, Message.DismissDelete())),
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissProblem())),
 			dismissSaveProblem: p.part((el, event: string) => el.on(event, Message.DismissSaveProblem())),
 			draftInput: p.part((el, event: string) =>
@@ -352,6 +366,7 @@ const Screen = Component.define({
 			return $.evolve({
 				account: input.result,
 				attempt: undefined,
+				deletion: undefined,
 				detail: AsyncResult.initial(),
 				gallery: AsyncResult.initial(),
 				notes: AsyncResult.initial(),
@@ -365,9 +380,13 @@ const Screen = Component.define({
 		ClearFilters: $ => $.set(changeSearch({...$.model, kind: undefined, tag: undefined}, '')),
 		ClearSearch: $ => $.set(changeSearch($.model, '')),
 		Compose: ($, input) => compose($, input.open),
+		ConfirmDelete: $ => {
+			if ($.model.deletion === undefined || $.model.deletion.generation !== $.model.generation) return $.model
+			return start($, Action.cases.Delete.make({generation: $.model.deletion.generation, id: $.model.deletion.id}))
+		},
 		Credentials: ($, input) => {
 			if ($.model.generation === input.generation) return $.model
-			return $.evolve({attempt: undefined, generation: input.generation, pending: false})
+			return $.evolve({attempt: undefined, deletion: undefined, generation: input.generation, pending: false})
 		},
 		Detail: ($, input) => {
 			if ($.model.revision !== input.revision) return $.model
@@ -397,6 +416,8 @@ const Screen = Component.define({
 				}
 			)
 		},
+		DismissDelete: $ =>
+			Boolean.match($.model.pending, {onFalse: () => $.evolve({deletion: undefined}), onTrue: () => $.model}),
 		DismissProblem: $ => {
 			if (!$.model.composing && $.model.problem === undefined) return $.evolve({save: undefined})
 			return $.evolve({
@@ -458,6 +479,10 @@ const Screen = Component.define({
 		Search: ($, input) => $.set(searchRead($.model, input.revision, input.result)),
 		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
 		Settled: ($, input) => {
+			if (Action.isAnyOf(['Delete'])(input.action)) {
+				if (input.action.generation !== $.model.generation) return $.model
+				return $.evolve({deletion: undefined, pending: false, problem: input.problem})
+			}
 			const next = $.evolve({pending: false})
 			if (!Action.isAnyOf(['Capture'])(input.action)) return next.evolve({problem: input.problem})
 			if (input.action.attempt.generation !== $.model.generation) return $.model

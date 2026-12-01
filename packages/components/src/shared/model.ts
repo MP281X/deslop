@@ -386,7 +386,8 @@ export type FactsOptions = {values: readonly Figure[]; choices?: {label: string;
 export type RowActions = {
 	items: readonly ToolbarMenuItem[]
 	choose: ToolbarOptions['choose']
-	// The ID of an item with a symbol; the web does nothing with it.
+	label?: string | Absent
+	// The ID of an item with a symbol or a destructive item; the web does nothing with it.
 	swipe?: string | Absent
 }
 
@@ -418,6 +419,7 @@ export type SheetOptions<Content> = {
 	height?: number | Absent
 	pending?: boolean | Absent
 	toolbar?: ToolbarOptions | Absent
+	confirmation?: {action: string; confirm: Press; message?: string | Absent} | Absent
 }
 
 export type LayoutOptions<Content> = {

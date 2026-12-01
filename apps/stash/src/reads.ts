@@ -118,6 +118,14 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 				registry,
 				Effect.flatMap(Client, call => call('notes.regenerate', {id}))
 			),
+		remove: (registry: AtomRegistry.AtomRegistry, id: NoteId, generation: number) =>
+			write(
+				registry,
+				Effect.flatMap(Client, call => {
+					if (!active(registry, generation)) return Effect.fail(NotesError.make({message: 'Sign in to delete a note.'}))
+					return call('notes.remove', {id})
+				})
+			),
 		searchAtom: (query: string) => queueAtom(query)
 	}
 }
@@ -156,6 +164,7 @@ export function dropped(available: boolean) {
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
 	Capture: {attempt: CaptureAttempt},
+	Delete: {generation: Schema.Int, id: NoteId},
 	OpenLink: {url: Schema.String},
 	Regenerate: {id: NoteId},
 	Share: {text: Schema.String}
@@ -210,6 +219,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 				Effect.matchCause(
 					Action.match(request.action, {
 						Capture: input => sendCapture(use, input.attempt),
+						Delete: input => use.reads.remove(use.registry, input.id, input.generation),
 						OpenLink: input => use.device.openLink(input.url),
 						Regenerate: input => use.reads.regenerate(use.registry, input.id),
 						Share: input => use.device.share(input.text)

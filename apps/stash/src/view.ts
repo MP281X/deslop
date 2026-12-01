@@ -1,5 +1,6 @@
 import {Array, Boolean, Function, Option, pipe} from 'effect'
 
+import {deleteItem, destructiveConfirmation} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, Selection, ToolbarOptions} from '@deslop/components/model'
 import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
@@ -59,8 +60,9 @@ function noteRow<H, C, S>(
 	activeId: Selection['id'],
 	grouped = false
 ) {
+	const remove = deleteItem(`delete:${entry.item.id}`, screen.pending)
 	return ui.row(host, {
-		actions: {choose: screen.choose, items: entry.actions},
+		actions: {choose: screen.choose, items: [...entry.actions, remove], swipe: remove.id},
 		active: activeId === entry.item.id,
 		item: Boolean.match(grouped, {
 			onFalse: () => entry.item,
@@ -195,7 +197,18 @@ function panesOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 			value: screen.searchText
 		},
 		selection: screen.selection,
-		sheet: composeSheet(host, screen, ui)
+		sheet: Option.match(Option.fromUndefinedOr(screen.deletion), {
+			onNone: () => composeSheet(host, screen, ui),
+			onSome: request =>
+				destructiveConfirmation(host, ui, {
+					action: 'Delete',
+					confirm: screen.confirmDelete,
+					dismiss: screen.dismissDelete,
+					label: `Delete ${request.name}?`,
+					pending: screen.pending,
+					pendingLabel: 'Deleting…'
+				})
+		})
 	} satisfies ListOptions<C> & Pick<TabbedListOptions<C>, 'search'>
 }
 

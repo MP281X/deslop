@@ -21,6 +21,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
 import type {StackedOptions} from '@deslop/components/chart'
+import {deleteItem} from '@deslop/components/components'
 import type {ToolbarAction} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
@@ -64,6 +65,9 @@ export const notesFields = {
 	account: ReadAccount,
 	attempt: Schema.UndefinedOr(CaptureAttempt),
 	composing: Schema.Boolean,
+	deletion: Schema.optionalKey(
+		Schema.UndefinedOr(Schema.Struct({generation: Schema.Int, id: NoteId, name: Schema.String}))
+	),
 	detail: ReadDetail,
 	draft: Schema.String,
 	gallery: ReadGallery,
@@ -393,7 +397,8 @@ function detailActions(state: NotesModel) {
 			label: 'Note options',
 			menu: [
 				...Array.fromOption(Option.map(openTarget(selected), () => ({id: 'open-link', label: 'Open link'}))),
-				{disabled: state.pending, id: 'regenerate', label: 'Regenerate'}
+				{disabled: state.pending, id: 'regenerate', label: 'Regenerate'},
+				deleteItem(`delete:${selected.id}`, state.pending)
 			],
 			symbol: 'ellipsis'
 		},

@@ -5,8 +5,9 @@ import {Array, Boolean, Cause, DateTime, Function, HashMap, Option, Predicate, S
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
+import {isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
 import {observeRead, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -45,11 +46,23 @@ import {
 	hasDraft,
 	importSummary,
 	importing,
+	shownBoard,
+	staleCopy,
 	startBooking
 } from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
-import {nextGateExpiry} from '#flights/shared.ts'
-import {LocalBoard, TripsRoute, flightRoute, hasFlight, isOpen, targetOf} from '#itinerary/contract.ts'
+import {nextGateExpiry, titleOf} from '#flights/shared.ts'
+import {
+	LocalBoard,
+	TripsRoute,
+	flightDisappeared,
+	flightRoute,
+	hasFlight,
+	home,
+	isOpen,
+	navigateTo,
+	targetOf
+} from '#itinerary/contract.ts'
 import {
 	TravelQuestion,
 	airportAction,
@@ -102,7 +115,7 @@ const Message = UiSchema.TaggedEnum({
 	Imported: {outcome: ImportOutcome},
 	OpenUrl: {url: Schema.String},
 	Opened: {route: TripsRoute},
-	OpenedDelete: {id: FlightId, name: Schema.String},
+	OpenedDelete: {id: Schema.String},
 	PasteText: {text: Schema.String},
 	PasteVisibility: {open: Schema.Boolean},
 	Reopened: {copy: Schema.UndefinedOr(LocalBoard)},
@@ -118,12 +131,6 @@ type Message = typeof Message.Type
 function ownerOf(account: Model['account']) {
 	return Option.getOrUndefined(Option.map(AsyncResult.value(account), user => user.id))
 }
-// A flight opens as a new page from the list, and in place of the flight it replaces.
-function navigateTo(from: TripsRoute, to: TripsRoute) {
-	if (!isOpen(from)) return Command.asNoop(Router.push(TripsRoute, to))
-	return Command.asNoop(Router.replace(TripsRoute, to))
-}
-
 const travelPress = {time: (row: TravelTime) => Message.TripTime({row}), url: (url: string) => Message.OpenUrl({url})}
 const airportMessage = {
 	answer: (row?: TravelTime) => Message.AirportAnswer({row}),
@@ -137,15 +144,6 @@ function offerAirport(model: Model, now: DateTime.Utc) {
 }
 function saveTravel(row: TravelTime) {
 	return Command.map(Run.make({action: Action.cases.TripTime.make({row})}), Message.Reported)
-}
-function shownBoard(model: Model) {
-	const accountFailure = blockingFailure(model.account)
-	const problem = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
-	const live = Option.getOrUndefined(AsyncResult.value(model.board))
-	if (live === undefined && model.copy !== undefined && !isDeniedCause(problem ?? Cause.empty)) {
-		return {accountFailure, local: true, problem: undefined, signOut: model.copy.signOut, snapshot: model.copy.board}
-	}
-	return {accountFailure, local: false, problem, signOut: false, snapshot: live}
 }
 const Screen = Component.define({
 	message: Message,
@@ -221,7 +219,6 @@ const Screen = Component.define({
 			return boardingPass(flight, flights, now, travel, !read.local)
 		}
 		const board = readPass()
-
 		const travelOptions = Option.toArray(
 			Option.filter(Option.fromUndefinedOr(flight), () => !read.local && board?.toAirport === true)
 		)
@@ -229,7 +226,7 @@ const Screen = Component.define({
 			...Array.flatMap(travelOptions, found => airportAction<Message>(found, travel, pending, travelPress)),
 			...Array.map(
 				Array.getSomes([Option.filter(Option.fromUndefinedOr(flight), () => loaded && !read.local)]),
-				found => deleteAction(found, pending, (flightId, name) => Message.OpenedDelete({id: flightId, name}))
+				found => deleteAction(found, pending, flightId => Message.OpenedDelete({id: flightId}))
 			)
 		]
 		// What the page says when the flights did not load for a reason the shell does not answer.
@@ -304,6 +301,7 @@ const Screen = Component.define({
 				onTrue: () => Array.empty<AsyncResult.AsyncResult<unknown, unknown>>()
 			}),
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
+			requestDelete: p.part(chooseToolbar<Message>(Message.OpenedDelete)),
 			retryImport: model.paste.error !== undefined,
 			routeMissing: notFound,
 			selection: selection(p, {
@@ -421,27 +419,27 @@ const Screen = Component.define({
 		Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
 		Board: ($, message) => {
 			if (olderBoard($.model.board, message.result)) return $.model
-			const copy = Boolean.match(
-				AsyncResult.isSuccess(message.result) ||
-					(AsyncResult.isFailure(message.result) && isDeniedCause(message.result.cause)),
-				{onFalse: () => $.model.copy, onTrue: Function.constUndefined}
+			const step = $.evolve({board: message.result, copy: staleCopy(message.result, $.model.copy)})
+			if (!AsyncResult.isSuccess(message.result)) return step
+			const next = Boolean.match(
+				$.model.dialog?._tag === 'Delete' &&
+					!$.model.dialog.pending &&
+					!hasFlight(message.result.value.flights, $.model.dialog.id),
+				{onFalse: () => step, onTrue: () => step.evolve({dialog: undefined})}
 			)
-			const step = $.evolve({board: message.result, copy})
-			const dialog = $.model.dialog
 			if (
-				dialog !== undefined &&
-				Dialog.isAnyOf(['Delete'])(dialog) &&
-				!dialog.pending &&
-				Option.exists(AsyncResult.value(message.result), board => !hasFlight(board.flights, dialog.id))
+				!flightDisappeared(
+					message.result.value.flights,
+					shownBoard($.model).snapshot?.flights,
+					targetOf($.model.route)?.id
+				)
 			) {
-				return step.evolve({dialog: undefined})
+				return next
 			}
-			return step
+			return next.run(Command.asNoop(Router.replace(TripsRoute, home)))
 		},
 		ClosedDialog: $ => {
-			if ($.model.dialog === undefined || (Dialog.isAnyOf(['Delete'])($.model.dialog) && $.model.dialog.pending)) {
-				return $.model
-			}
+			if ($.model.dialog?._tag === 'Delete' && $.model.dialog.pending) return $.model
 			return $.evolve({dialog: undefined})
 		},
 		ConfirmedDelete: $ => {
@@ -458,15 +456,9 @@ const Screen = Component.define({
 			)
 		},
 		Deleted: ($, message) => {
-			if ($.model.dialog === undefined || !Dialog.isAnyOf(['Delete'])($.model.dialog) || !$.model.dialog.pending) {
-				return $.model
-			}
+			if ($.model.dialog?._tag !== 'Delete' || !$.model.dialog.pending) return $.model
 			if (message.error !== undefined) {
 				return $.evolve({dialog: Dialog.cases.Failure.make({text: writeProblem(message.error)})})
-			}
-			// A deleted flight the route names leaves as Back does; the default flight beside the list just gives way.
-			if (message.saved && isOpen($.model.route)) {
-				return $.evolve({dialog: undefined}).run(Command.asNoop(CloseFlight.make({})))
 			}
 			if (message.saved) return $.evolve({dialog: undefined})
 			return $.evolve({dialog: {...$.model.dialog, pending: false}})
@@ -513,8 +505,11 @@ const Screen = Component.define({
 			),
 		Opened: ($, message) => $.run(navigateTo($.model.route, message.route)),
 		OpenedDelete: ($, message) => {
-			if (ownerOf($.model.account) === undefined || $.model.dialog !== undefined) return $.model
-			return $.evolve({dialog: Dialog.cases.Delete.make({id: message.id, name: message.name, pending: false})})
+			if (ownerOf($.model.account) === undefined || $.model.dialog !== undefined || $.model.paste.open) return $.model
+			const board = Option.getOrUndefined(AsyncResult.value($.model.board))
+			const found = Option.getOrUndefined(Array.findFirst(board?.flights ?? [], item => item.id === message.id))
+			if (found === undefined) return $.model
+			return $.evolve({dialog: Dialog.cases.Delete.make({id: found.id, name: titleOf(found), pending: false})})
 		},
 		PasteText: ($, message) => {
 			if (importing($.model.paste)) return $.model
@@ -537,16 +532,20 @@ const Screen = Component.define({
 		},
 		Route: ($, message) =>
 			slide(
-				$.evolve({dialog: undefined, importNotice: undefined, route: message.route, trackerNotice: undefined}),
+				$.evolve({
+					...($.model.dialog?._tag === 'Failure' && {dialog: undefined}),
+					importNotice: undefined,
+					route: message.route,
+					trackerNotice: undefined
+				}),
 				isOpen,
 				$.model.route,
 				message.route
 			),
-		Select: ($, message) =>
-			Option.match(Schema.decodeOption(FlightId)(message.id), {
-				onNone: () => $.model,
-				onSome: found => $.run(navigateTo($.model.route, flightRoute(found)))
-			}),
+		Select: ($, message) => {
+			if (!Schema.is(FlightId)(message.id)) return $.model
+			return $.run(navigateTo($.model.route, flightRoute(message.id)))
+		},
 		TrackerChecked: ($, message) => {
 			const trackerNotice = trackerProblem(message.result)
 			if (trackerNotice === undefined) return $.model

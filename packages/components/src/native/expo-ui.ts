@@ -5,7 +5,14 @@ import {Array, Boolean, Function, Option, Predicate, Schema} from 'effect'
 import type {DuoDisplayParts} from './duo.ts'
 import {native} from './host.ts'
 
-import type {Press, RowOptions, ToolbarAction, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
+import type {
+	Press,
+	RowOptions,
+	SheetOptions,
+	ToolbarAction,
+	ToolbarMenuItem,
+	ToolbarOptions
+} from '#src/shared/model.ts'
 
 const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
 const ROW_INSETS = {$type: 'listRowInsets', bottom: 0, leading: 0, top: 0, trailing: 0}
@@ -33,6 +40,7 @@ export function expoUi(version: string) {
 		return native(name, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, props)
 	}
 	return {
+		Alert: view('AlertView'),
 		Arrangement: view('ArrangementViewView'),
 		// SwiftUI's role is not the RN view's accessibility role.
 		Button: view('Button', {buttonRole: (node, value, host) => host.set(node, 'role', value)}),
@@ -56,6 +64,35 @@ export type ExpoUi = ReturnType<typeof expoUi>
 
 type ButtonPress = typeof ButtonPress.Type
 const ButtonPress = Schema.Struct({target: Schema.Finite, timeStamp: Schema.Finite})
+
+export function systemConfirmation<M, R>(ui: ExpoUi, sheet?: SheetOptions<Native.NoTextInput<M, R>>) {
+	if (sheet?.confirmation === undefined || !sheet.open || sheet.pending === true) return undefined
+	return ui
+		.Host<M>()
+		.key('confirmation')
+		.style({height: 1, left: 0, position: 'absolute', top: 0, width: 1})
+		.children(
+			ui
+				.Alert<M>()
+				.prop('isPresented', true)
+				.prop('title', sheet.label)
+				.children(
+					ui.Slot<M>().prop('name', 'trigger').children(ui.Text<M>().prop('text', ' ')),
+					ui
+						.Slot<M>()
+						.prop('name', 'actions')
+						.children(
+							sheet.dismiss(ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'Cancel'), 'buttonPress'),
+							sheet.confirmation.confirm(
+								ui.Button<M>().prop('buttonRole', 'destructive').prop('label', sheet.confirmation.action),
+								'buttonPress'
+							)
+						),
+					sheet.confirmation.message !== undefined &&
+						ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', sheet.confirmation.message))
+				)
+		)
+}
 
 function iconModifiers(label: string) {
 	return [
@@ -168,7 +205,7 @@ export function systemRow<M, R>(
 					ui
 						.Slot<M>()
 						.prop('name', 'actions')
-						.prop('extraProps', {allowsFullSwipe: true, edge: 'trailing'})
+						.prop('extraProps', {allowsFullSwipe: item.destructive !== true, edge: 'trailing'})
 						.children(command<M>(ui, item, actions.choose))
 			})
 		)

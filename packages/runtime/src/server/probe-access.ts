@@ -150,7 +150,15 @@ export const publicAccess: readonly Access[] = [
 		surface => ({app: 'stash', callers: ['member'] as const, surface: `http ${surface}`})
 	),
 	...Array.map(
-		['notes.events', 'notes.search', 'notes.detail', 'notes.gallery', 'notes.capture', 'notes.regenerate'],
+		[
+			'notes.events',
+			'notes.search',
+			'notes.detail',
+			'notes.gallery',
+			'notes.capture',
+			'notes.regenerate',
+			'notes.remove'
+		],
 		name => ({app: 'stash', callers: ['member'] as const, surface: `rpc ${name}`})
 	),
 	...Array.map(['search_notes', 'read_note', 'save_note', 'remove_note'], name => ({
