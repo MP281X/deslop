@@ -7,14 +7,23 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import type {RouteIntent} from '@deslop/components/navigation'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {OpenUrl, Shell, observeRead, readState, shellApp, slide} from '@deslop/runtime/client/shell'
+import {
+	OpenUrl,
+	Shell,
+	observeRead,
+	readState,
+	shellApp,
+	slide,
+	workspaceNavigation
+} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CopyTrace, ScopeReadFailure, ScopeReads, ScopeRoute, levelOf, rangeOf, tracePath} from '#reads'
+import {CopyTrace, ScopeReadFailure, ScopeReads, ScopeRoute, rangeOf, tracePath} from '#reads'
 import type {Search} from '#reads'
 
 import {
@@ -23,6 +32,9 @@ import {
 	appChoices,
 	controls,
 	operationRows,
+	parentSearch,
+	routeDepth,
+	sameParent,
 	select,
 	selectionOf,
 	shownSearch,
@@ -63,8 +75,6 @@ const Model = Schema.Struct({
 	chartWidth: Schema.Finite,
 	copyFeedback: Schema.UndefinedOr(Schema.String),
 	diagnostics: DiagnosticStates,
-	history: Schema.Array(ScopeRoute),
-	historyIndex: Schema.Int,
 	knownSources: Schema.Array(AppName),
 	opened: Schema.Option(AppName),
 	overview: OverviewRead,
@@ -92,10 +102,6 @@ const Message = UiSchema.TaggedEnum({
 	TraceRead: {id: TraceId, result: TimelineResult}
 })
 
-type HistoryMode = typeof HistoryMode.Type
-const HistoryMode = Schema.Literals(['push', 'replace'])
-type Step = Component.Step<Model, Message, never>
-
 const ExpireCopyFeedback = Command.make('Scope/ExpireCopyFeedback', {args: {}}, () =>
 	Effect.as(Effect.sleep('3 seconds'), Message.CopyFeedback({}))
 )
@@ -108,6 +114,7 @@ function selectionFor(model: Model) {
 }
 
 function pickedTraceOf(model: Model) {
+	if (routeDepth(model.route) === undefined) return Option.none<TraceId>()
 	return Option.map(selectionFor(model).activeTrace, trace => trace.id)
 }
 
@@ -123,81 +130,6 @@ function diagnosticsFor(model: Model) {
 
 function openedSearch(model: Model) {
 	return shownSearch(model.route.search, selectionFor(model).source)
-}
-
-function navigate($: Step, search: Search, history: HistoryMode = 'replace') {
-	const route = {...$.model.route, search}
-	if (ScopeRoute.print(route) === ScopeRoute.print($.model.route)) return $.model
-	const index = $.model.historyIndex
-	const nextHistory = Boolean.match(history === 'push', {
-		onFalse: () =>
-			Array.map($.model.history, (entry, position) => {
-				if (position === index) return route
-				return entry
-			}),
-		onTrue: () => pipe($.model.history, Array.take(index + 1), Array.append(route))
-	})
-	return $.evolve({history: nextHistory}).run(
-		Command.asNoop(Router.patchSearch(ScopeRoute, $.model.route, search, {history}))
-	)
-}
-
-function selectTrace($: Step, iphone: boolean, trace: TraceId, span: Option.Option<SpanLocator>) {
-	const selection = selectionFor($.model)
-	const pane = Option.match(span, {
-		onNone: Function.constant('Trace' as const),
-		onSome: Function.constant('Span' as const)
-	})
-	const search = Option.match(selection.activeKey, {
-		onNone: () => ({...$.model.route.search, pane: Option.some(pane), span, trace: Option.some(trace)}),
-		onSome: operation => select($.model.route.search, {operation, spanId: span, traceId: Option.some(trace)}, pane)
-	})
-	if (levelOf(search, iphone) > levelOf($.model.route.search, iphone)) return navigate($, search, 'push')
-	return navigate($, search)
-}
-
-function parentSearch(search: Search, iphone: boolean, dismissed: boolean) {
-	if (!dismissed) {
-		if (Option.isSome(search.span)) return {...search, pane: Option.some('Trace' as const), span: Option.none()}
-		if (iphone && Option.isSome(search.trace) && Option.isSome(search.operation)) {
-			return {...search, pane: Option.some('Traces' as const), trace: Option.none()}
-		}
-	}
-	return {
-		...search,
-		operation: Option.none(),
-		pane: Option.none(),
-		side: Option.none(),
-		span: Option.none(),
-		trace: Option.none()
-	}
-}
-
-function back($: Step, iphone: boolean, dismissed = false) {
-	const parent = parentSearch($.model.route.search, iphone, dismissed)
-	const level = levelOf(parent, iphone)
-	const matches = pipe(
-		$.model.history,
-		Array.get($.model.historyIndex - 1),
-		Option.exists(previous => {
-			if (rangeOf(previous.search) !== rangeOf(parent) || levelOf(previous.search, iphone) !== level) return false
-			const selection = selectionFor({...$.model, route: previous})
-			if (!Option.contains(parent.source, Option.getOrUndefined(selection.source))) return false
-			if (level === 0) return true
-			return (
-				Option.exists(
-					selection.activeKey,
-					key => Option.contains(parent.operation, key.name) && Option.contains(parent.side, key.runtime)
-				) &&
-				Option.match(parent.trace, {
-					onNone: Function.constTrue,
-					onSome: trace => Option.contains(pickedTraceOf({...$.model, route: previous}), trace)
-				})
-			)
-		})
-	)
-	if (matches) return $.run(Command.asNoop(Router.Back.make({})))
-	return navigate($, parent)
 }
 
 function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc) {
@@ -219,7 +151,37 @@ function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc) {
 }
 
 // One screen per host: the iPhone shows an operation's traces, a trace and a span on pages of their own.
-function screenFor(iphone: boolean) {
+function scopeNavigation(iphone: boolean) {
+	return workspaceNavigation(
+		ScopeRoute,
+		route => routeDepth(route, iphone),
+		(previous, target) => sameParent(previous, target, iphone)
+	)
+}
+
+function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNavigation>) {
+	type Step = Component.Step<Model, Message, never>
+	function navigate($: Step, search: Search, intent: RouteIntent = 'change') {
+		return $.run(navigation.issue(intent, $.model.route, ScopeRoute.Home({search})))
+	}
+	function back($: Step, dismissed = false) {
+		return navigate($, parentSearch($.model.route.search, iphone, dismissed), 'back')
+	}
+	function selectTrace($: Step, trace: TraceId, span: Option.Option<SpanLocator>) {
+		const pane = Boolean.match(Option.isNone(span), {
+			onFalse: Function.constant('Span' as const),
+			onTrue: Function.constant('Trace' as const)
+		})
+		return navigate(
+			$,
+			Option.match(selectionFor($.model).activeKey, {
+				onNone: () => ({...$.model.route.search, pane: Option.some(pane), span, trace: Option.some(trace)}),
+				onSome: operation => select($.model.route.search, {operation, spanId: span, traceId: Option.some(trace)}, pane)
+			}),
+			'select'
+		)
+	}
+
 	return Component.define({
 		message: Message,
 		model: Model,
@@ -231,8 +193,6 @@ function screenFor(iphone: boolean) {
 			chartWidth: 0,
 			copyFeedback: undefined,
 			diagnostics: {},
-			history: [$.props.route],
-			historyIndex: 0,
 			knownSources: [],
 			opened: Option.none(),
 			overview: AsyncResult.initial(),
@@ -244,7 +204,8 @@ function screenFor(iphone: boolean) {
 			const operations = operationRows(AsyncResult.value(model.overview), selected.source)
 			const active = activeOperationId(selected.activeKey)
 			const trace = Option.map(selected.activeTrace, current => `trace:${current.id}`)
-			const opened = levelOf(model.route.search, iphone) > 0
+			const depth = routeDepth(model.route, iphone)
+			const opened = (depth ?? 0) > 0
 			const traces = Option.match(selected.activeOperation, {
 				onNone: Array.empty,
 				onSome: value => value.operation.traces
@@ -254,7 +215,7 @@ function screenFor(iphone: boolean) {
 			const diagnostics = diagnosticReads(timeline, selected.pickedSpan, model.diagnostics)
 			const source = Option.orElse(selected.source, () => model.route.search.source)
 			const actions = controls(rangeOf(model.route.search))
-			const backActions: readonly ToolbarAction[] = Boolean.match(iphone && levelOf(model.route.search, iphone) > 1, {
+			const backActions: readonly ToolbarAction[] = Boolean.match(iphone && (depth ?? 0) > 1, {
 				onFalse: Array.empty,
 				onTrue: () => [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarAction]
 			})
@@ -264,7 +225,7 @@ function screenFor(iphone: boolean) {
 				overviewState,
 				state => state === 'failed' && Option.isNone(model.route.search.trace) && Option.isNone(timeline)
 			)
-			const notFound = ScopeRoute.isAnyOf(['NotFound'])(model.route)
+			const notFound = depth === undefined
 			const placeActionsInDetail = opened && Option.isNone(failure)
 			return {
 				activeTrace: Option.getOrUndefined(trace),
@@ -326,10 +287,7 @@ function screenFor(iphone: boolean) {
 						return undefined
 					})
 				),
-				routeMissing:
-					notFound ||
-					(Option.isSome(model.route.search.span) && Option.isNone(model.route.search.trace)) ||
-					Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
+				routeMissing: notFound || Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
 				selectSpan: p.part((el, event: string, locator: SpanLocator) => el.on(event, Message.Span({locator}))),
 				selection: {
 					back: p.part((el, event: string) =>
@@ -390,12 +348,13 @@ function screenFor(iphone: boolean) {
 					)
 				),
 				...diagnosticSubscriptions(diagnosticsFor($.model), Message.Diagnostic),
-				Subscription.make('Scope/Overview', rangeOf($.model.route.search), range =>
-					observeRead(
-						ScopeReads.useSync(reads => reads.overview(range)),
-						result => Message.Overview({range, result})
-					)
-				),
+				routeDepth($.model.route, iphone) !== undefined &&
+					Subscription.make('Scope/Overview', rangeOf($.model.route.search), range =>
+						observeRead(
+							ScopeReads.useSync(reads => reads.overview(range)),
+							result => Message.Overview({range, result})
+						)
+					),
 				trace !== undefined &&
 					Subscription.make('Scope/Trace', trace, id =>
 						observeRead(
@@ -425,7 +384,7 @@ function screenFor(iphone: boolean) {
 						})
 					)
 				}
-				if (message.id === 'back' || message.id === 'dismissed') return back($, iphone, message.id === 'dismissed')
+				if (message.id === 'back' || message.id === 'dismissed') return back($, message.id === 'dismissed')
 				if (String.startsWith('app:')(message.id)) {
 					return pipe(
 						$.model.knownSources,
@@ -451,15 +410,10 @@ function screenFor(iphone: boolean) {
 					Option.flatMap(active =>
 						Array.findFirst(active.operation.traces, current => message.id === `trace:${current.id}`)
 					),
-					Option.match({onNone: () => $.model, onSome: item => selectTrace($, iphone, item.id, Option.none())})
+					Option.match({onNone: () => $.model, onSome: item => selectTrace($, item.id, Option.none())})
 				)
 			},
-			Back: $ => {
-				if (ScopeRoute.isAnyOf(['NotFound'])($.model.route)) {
-					return $.run(Command.asNoop(Router.Replace.make({route: ScopeRoute.Home({search: $.model.route.search})})))
-				}
-				return back($, iphone)
-			},
+			Back: $ => back($),
 			CopyFeedback: ($, message) => {
 				const step = $.evolve({copyFeedback: message.text})
 				if (message.text === undefined) return step.model
@@ -476,15 +430,16 @@ function screenFor(iphone: boolean) {
 				return $.evolve({diagnostics: {...$.model.diagnostics, [message.scope]: changePage(page, message.direction)}})
 			},
 			OpenLink: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
-			Operation: ($, message) => {
-				const search = select(
-					$.model.route.search,
-					{operation: message.operation, spanId: Option.none(), traceId: Option.none()},
-					'Traces'
-				)
-				if (levelOf($.model.route.search) === 0) return navigate($, search, 'push')
-				return navigate($, search)
-			},
+			Operation: ($, message) =>
+				navigate(
+					$,
+					select(
+						$.model.route.search,
+						{operation: message.operation, spanId: Option.none(), traceId: Option.none()},
+						'Traces'
+					),
+					'select'
+				),
 			Overview: ($, message) => {
 				if (message.range !== rangeOf($.model.route.search)) return $.model
 				if (AsyncResult.isFailure(message.result) && isDeniedCause(message.result.cause)) {
@@ -508,32 +463,25 @@ function screenFor(iphone: boolean) {
 				if (message.width === $.model.chartWidth) return $.model
 				return $.evolve({chartWidth: message.width})
 			},
-			Route: ($, message) => {
-				const routeUrl = ScopeRoute.print(message.route)
-				const history = $.model.history
-				const known = Array.findFirstIndex(history, previous => ScopeRoute.print(previous) === routeUrl)
-
-				return slide(
+			Route: ($, message) =>
+				slide(
 					$.evolve({
-						history: Option.match(known, {onNone: () => [message.route], onSome: () => history}),
-						historyIndex: Option.getOrElse(known, Function.constant(0)),
 						overview: Boolean.match(rangeOf($.model.route.search) === rangeOf(message.route.search), {
 							onFalse: () => AsyncResult.initial(),
 							onTrue: () => $.model.overview
 						}),
 						route: message.route
 					}),
-					route => levelOf(route.search, iphone) > 0,
+					route => (routeDepth(route, iphone) ?? 0) > 0,
 					$.model.route,
 					message.route
-				)
-			},
+				),
 			Span: ($, message) =>
 				Option.match(pickedTraceOf($.model), {
 					onNone: () => $.model,
-					onSome: trace => selectTrace($, iphone, trace, Option.some(message.locator))
+					onSome: trace => selectTrace($, trace, Option.some(message.locator))
 				}),
-			Trace: ($, message) => selectTrace($, iphone, message.id, Option.none()),
+			Trace: ($, message) => selectTrace($, message.id, Option.none()),
 			TraceRead: ($, message) => {
 				if (!Option.contains(pickedTraceOf($.model), message.id)) return $.model
 				return $.evolve({trace: {id: message.id, result: message.result}})
@@ -575,12 +523,14 @@ function toolbarOf(screen: ScopeScreen) {
 }
 
 export function scopeApp(iphone: boolean) {
+	const navigation = scopeNavigation(iphone)
 	const app = shellApp({
 		every: '30 seconds',
 		missing: 'Page not found',
 		name: 'Scope',
 		props: Schema.Struct({route: ScopeRoute}),
-		screen: screenFor(iphone)
+		screen: screenFor(iphone, navigation),
+		workspace: navigation.layer
 	})
 	return function App<V extends View.Elements, R>(
 		elements: View.Vocabulary<V>,

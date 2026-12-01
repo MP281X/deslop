@@ -2,9 +2,10 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Function, Option, Predicate, Schema} from 'effect'
 
+import type {DuoDisplayParts} from './duo.ts'
 import {native} from './host.ts'
 
-import type {Press, RowOptions, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
+import type {Press, RowOptions, ToolbarAction, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
 
 const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
 const ROW_INSETS = {$type: 'listRowInsets', bottom: 0, leading: 0, top: 0, trailing: 0}
@@ -32,13 +33,17 @@ export function expoUi(version: string) {
 		return native(name, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, props)
 	}
 	return {
+		Arrangement: view('ArrangementViewView'),
 		// SwiftUI's role is not the RN view's accessibility role.
 		Button: view('Button', {buttonRole: (node, value, host) => host.set(node, 'role', value)}),
+		Column: view('VStackView'),
 		ContextMenu: view('ContextMenu'),
 		Host: view('HostView'),
 		List: view('ListView'),
 		Menu: view('MenuView'),
+		Popover: view('PopoverView'),
 		RNHost: view('RNHostView'),
+		Scroll: view('ScrollViewComponent'),
 		Section: view('SectionView'),
 		Slot: view('SlotView'),
 		Stack: view('HStackView'),
@@ -207,7 +212,51 @@ export function glassUpdate<M>(ui: ExpoUi, restart: Press) {
 		)
 }
 
-export function glassToolbar<M>(ui: ExpoUi, toolbar?: ToolbarOptions, toggle?: {label: string; press: Press}) {
+export type RetainedMenu = {id: string; state: DuoDisplayParts}
+
+function TraceChooser<M>(ui: ExpoUi, toolbar: ToolbarOptions, action: ToolbarAction, menu: RetainedMenu) {
+	const modifiers = [...iconModifiers(action.label), {$type: 'disabled', disabled: action.disabled === true}]
+	return menu.state
+		.dismiss(ui.Popover<M>().key(action.id).prop('isPresented', menu.state.chooserOpen), 'isPresentedChange')
+		.children(
+			ui
+				.Slot<M>()
+				.prop('name', 'trigger')
+				.children(
+					menu.state.present(
+						ui.Button<M>().prop('label', action.label).prop('systemImage', action.symbol).prop('modifiers', modifiers),
+						'buttonPress',
+						!menu.state.chooserOpen
+					)
+				),
+			ui
+				.Slot<M>()
+				.prop('name', 'popover')
+				.children(
+					ui
+						.Scroll<M>()
+						.prop('modifiers', [{$type: 'frame', maxHeight: 360}])
+						.children(
+							ui
+								.Column<M>()
+								.prop('spacing', 8)
+								.prop('modifiers', [{$type: 'padding', all: 12}])
+								.children(
+									Array.map(action.menu ?? [], item =>
+										menu.state.present(command<M>(ui, item, toolbar.choose), 'buttonPress', false)
+									)
+								)
+						)
+				)
+		)
+}
+
+export function glassToolbar<M>(
+	ui: ExpoUi,
+	toolbar?: ToolbarOptions,
+	toggle?: {label: string; press: Press},
+	menu?: RetainedMenu
+) {
 	return ui
 		.Host<M>()
 		.key('pane-toolbar')
@@ -233,6 +282,7 @@ export function glassToolbar<M>(ui: ExpoUi, toolbar?: ToolbarOptions, toggle?: {
 							if (action.menu === undefined) {
 								return command<M>(ui, action, toolbar.choose, true)
 							}
+							if (menu?.id === action.id) return TraceChooser<M>(ui, toolbar, action, menu)
 							return ui
 								.Menu<M>()
 								.key(action.id)

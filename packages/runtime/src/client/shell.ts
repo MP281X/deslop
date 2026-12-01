@@ -12,6 +12,7 @@ import {
 	MutableHashMap,
 	Option,
 	Predicate,
+	Record,
 	Schema,
 	Stream,
 	SubscriptionRef,
@@ -25,7 +26,8 @@ import {RpcClient, RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 
 import type {Absent} from '@deslop/components/model'
-import {DetailPane} from '@deslop/components/model'
+import {DetailPane, WorkspaceFrame} from '@deslop/components/model'
+import {RouteIntent, routeDecision, trackHistory} from '@deslop/components/navigation'
 
 import {accountLifecycle, signOutPresentation, signOutProblem} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
@@ -402,6 +404,60 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 
 export type RouteValue = {readonly _tag: string}
 
+class NavigateWorkspace extends Command.Service<NavigateWorkspace>()('NavigateWorkspace', {
+	args: {from: Schema.String, intent: RouteIntent, to: Schema.String}
+}) {}
+
+export function workspaceNavigation<Route extends RouteValue & {readonly search: Readonly<Record<string, unknown>>}>(
+	routes: {
+		readonly parse: (url: string) => Option.Option<Route>
+		readonly print: (route: Route) => string
+		readonly printPath: (route: Route) => string
+	},
+	depth: (route: Route) => number | Absent,
+	parent: (previous: Route, target: Route) => boolean
+) {
+	return {
+		issue: (intent: RouteIntent, from: Route, to: Route) =>
+			Command.asNoop(NavigateWorkspace.make({from: routes.print(from), intent, to: routes.print(to)})),
+		layer: NavigateWorkspace.toLayer(
+			Effect.gen(function* () {
+				const router = yield* Router.Router
+				const history = yield* trackHistory
+				return request =>
+					Stream.runForEachWhile(history, state =>
+						Option.match(Option.all({from: routes.parse(router.location().url), to: routes.parse(request.to)}), {
+							onNone: () => Effect.succeed(false),
+							onSome: route => {
+								if (routes.print(route.from) !== request.from) return Effect.succeed(false)
+								const decision = routeDecision(
+									request.intent,
+									route.from,
+									route.to,
+									pipe(state.entries, Array.get(state.index - 1), Option.flatMap(routes.parse)),
+									{depth, equal: (left, right) => routes.print(left) === routes.print(right), parent}
+								)
+								if (decision === undefined) return Effect.succeed(false)
+								if (decision === 'back') return Effect.as(router.back, false)
+								if (routes.printPath(route.from) !== routes.printPath(route.to)) {
+									return Effect.as(router.replace(route.to), false)
+								}
+								return Effect.as(
+									router.patchSearch(
+										route.from,
+										{...Record.map(route.from.search, Function.constUndefined), ...route.to.search},
+										{history: decision, scroll: false}
+									),
+									false
+								)
+							}
+						})
+					)
+			})
+		)
+	}
+}
+
 // Back from an item: to the home route from any other, to the page before when the list is behind the item, else to the list.
 export function goBack(
 	model: {readonly hasListBehind: boolean; readonly route: RouteValue},
@@ -499,6 +555,8 @@ export function shellApp<
 	readonly name: string
 	readonly props: Schema.Codec<Props, unknown>
 	readonly screen: Component.Headless<{readonly now: DateTime.Utc; readonly route: Props['route']}, never, Parts, Needs>
+	// fallow-ignore-next-line private-type-leak -- Apps supply the navigation layer made by workspaceNavigation, not its command.
+	readonly workspace?: Layer.Layer<NavigateWorkspace, never, Router.Router>
 }) {
 	const AppShell = appShell(options)
 	return function App<V extends View.Elements, R>(
@@ -524,7 +582,14 @@ export function shellApp<
 							})
 					})
 			}),
-			Component.provide(Layer.effect(DetailPane, SubscriptionRef.make(false)), {local: true})
+			Component.provide(Layer.effect(DetailPane, SubscriptionRef.make(false)), {local: true}),
+			Component.provide(
+				Option.match(Option.fromUndefinedOr(options.workspace), {
+					onNone: () => Layer.empty,
+					onSome: navigation => Layer.merge(navigation, Layer.succeed(WorkspaceFrame, true))
+				}),
+				{local: true}
+			)
 		)
 	}
 }

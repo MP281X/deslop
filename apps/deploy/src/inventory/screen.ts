@@ -22,7 +22,7 @@ import {axisPosition} from '@deslop/components/chart'
 import type {ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
 import {ageOf, clockOf, durationOf} from '@deslop/runtime/shared/format'
 
-import {DeployReadFailure, Operation} from '#reads'
+import {DeployReadFailure, DeployRoute, Operation, appOf, isDetail} from '#reads'
 
 import {AppId, ItemId, Snapshot} from './contract.ts'
 import type {InventoryItem} from './contract.ts'
@@ -578,4 +578,15 @@ export function appDetail(
 		}),
 		subtitle
 	}
+}
+export function routeDepth(route: DeployRoute) {
+	if (!DeployRoute.isAnyOf(['Home'])(route)) return undefined
+	if (isDetail(route)) return 1
+	return 0
+}
+
+export function listRoute(route: DeployRoute, missing: boolean) {
+	const app = appOf(route)
+	if (app === undefined || !isDetail(route) || missing) return DeployRoute.Home({search: {}})
+	return DeployRoute.Home({search: {app, pane: 'apps'}})
 }

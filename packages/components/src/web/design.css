@@ -366,6 +366,68 @@
 
 /* Each pane owns its scroll and controls. The dock has its own track, so the last
    row and the currently focused item can never disappear beneath it. */
+.design-panes {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+.design-region {
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+}
+.design-panes.design-bounded {
+	margin-inline: auto;
+	max-inline-size: 1440px;
+	width: 100%;
+}
+.design-bounded > .design-list-pane {
+	box-sizing: border-box;
+}
+.design-panes[data-seam] {
+	display: grid;
+	max-inline-size: none;
+}
+.design-panes[data-seam='columns'] {
+	grid-template-columns: var(--design-tracks);
+	grid-template-rows: minmax(0, 1fr);
+}
+.design-panes[data-seam='rows'] {
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: var(--design-tracks);
+}
+.design-panes[data-seam='columns'] > :is(.design-detail, .design-region) {
+	grid-column: 3;
+}
+.design-panes[data-seam='rows'] > :is(.design-detail, .design-region) {
+	grid-row: 3;
+}
+.design-panes.design-split:not([data-seam='rows']) > .design-list-pane {
+	border-inline-end: 1px solid var(--design-rule);
+}
+.design-panes[data-seam='rows'] > .design-list-pane {
+	border-block-end: 1px solid var(--design-rule);
+}
+/* The window can change its segments without changing its size or segment count. */
+.design-seam-measure {
+	height: var(--design-segment-start, 0px);
+	pointer-events: none;
+	position: absolute;
+	visibility: hidden;
+	width: var(--design-segment-end, 0px);
+}
+@media (horizontal-viewport-segments: 2) {
+	.design-workspace-frame {
+		--design-segment-end: env(viewport-segment-right 0 0);
+		--design-segment-start: env(viewport-segment-left 1 0);
+	}
+}
+@media (vertical-viewport-segments: 2) {
+	.design-workspace-frame {
+		--design-segment-end: env(viewport-segment-bottom 0 0);
+		--design-segment-start: env(viewport-segment-top 0 1);
+	}
+}
 .design-dock-pane {
 	display: flex;
 	flex-direction: column;
@@ -382,6 +444,10 @@
 	min-inline-size: 0;
 	overflow-y: auto;
 	width: 100%;
+}
+.design-bounded .design-pane-scroll,
+.design-regions .design-list-pane .design-pane-scroll {
+	overflow-anchor: none;
 }
 .design-pane-title {
 	align-items: center;
@@ -433,6 +499,9 @@
 }
 .design-back-bar {
 	padding: 4px var(--design-pane-inset) 0;
+}
+.design-back-folded:not(:focus-within) {
+	display: none;
 }
 .design-back,
 .design-icon-control {
@@ -684,6 +753,23 @@
 }
 .design-menu-item {
 	min-height: 44px;
+}
+/* The detail dock's chooser stays in its own segment, even when it needs to scroll. */
+.design-panes[data-seam='columns'] > .design-detail {
+	--design-menu-start: calc(var(--design-segment-start) + 12px);
+	--design-menu-width: env(viewport-segment-width 1 0);
+}
+.design-panes[data-seam='rows'] > .design-detail {
+	--design-menu-height: env(viewport-segment-height 0 1);
+}
+.design-panes[data-seam] > .design-detail > .design-dock .design-menu {
+	inset: auto 12px calc(66px + env(safe-area-inset-bottom, 0px)) var(--design-menu-start, 12px);
+	margin: 0 auto;
+	max-block-size: calc(var(--design-menu-height, 100dvh) - 78px);
+	max-inline-size: calc(var(--design-menu-width, 100dvw) - 24px);
+	min-inline-size: min(160px, calc(var(--design-menu-width, 100dvw) - 24px));
+	position-area: none;
+	position-try-fallbacks: none;
 }
 @media (orientation: landscape) and (height < 560px) {
 	.design-dock .design-menu {
