@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Function, HashSet, Option, pipe} from 'effect'
+import {Array, Boolean, DateTime, Duration, Function, HashSet, MutableHashMap, Option, pipe} from 'effect'
 
 import type {Absent, RowData, SymbolName} from '@deslop/components/model'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
@@ -8,8 +8,10 @@ import {
 	changeWords,
 	dateOf,
 	departureTimes,
+	flightIndex,
 	heroOf,
 	inSpan,
+	journeyOf,
 	movedFrom,
 	nextHero,
 	pastOf,
@@ -18,8 +20,7 @@ import {
 } from './shared.ts'
 import type {Hero} from './shared.ts'
 
-import type {FlightPhase} from '#activities/contract.ts'
-import type {Flight, FlightId, FlightList, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightId, FlightList, FlightPhase, TravelTime} from '#flights/contract.ts'
 import {
 	airportByOf,
 	arrivalClockOf,
@@ -28,8 +29,7 @@ import {
 	cityOf,
 	delayOf,
 	departureOf,
-	journeyOf,
-	journeysOf,
+	gateAt,
 	labelled,
 	line,
 	routeOf,
@@ -46,6 +46,8 @@ const PASS_PHASES: Partial<Record<FlightPhase, string>> = {
 	boarding: 'Boarding',
 	taxiing: 'Taxiing'
 }
+
+const rowDates = MutableHashMap.empty<string, Intl.DateTimeFormat>()
 
 export type FlightRow = ReturnType<typeof row>
 
@@ -84,41 +86,46 @@ function codeOf(place: Flight['from']) {
 	return Option.getOrElse(place.code, () => cityOf(place))
 }
 
+function rowDate(at: DateTime.Utc, timeZone: string, past: boolean) {
+	const key = `${timeZone}/${past}`
+	return pipe(
+		rowDates,
+		MutableHashMap.get(key),
+		Option.getOrElse(() => {
+			const format = new Intl.DateTimeFormat('en-GB', {
+				day: 'numeric',
+				month: 'short',
+				timeZone,
+				...(!past && {weekday: 'short'})
+			})
+			MutableHashMap.set(rowDates, key, format)
+			return format
+		}),
+		format => DateTime.formatIntl(at, format)
+	)
+}
+
 // A flight as a row: its route and, muted, the flight, the date and the time; at the trailing edge how long until it leaves, for the next one, or how long it flies.
 function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolName; past?: boolean; soon?: boolean}) {
 	const times = departureTimes(flight)
 	const zone = flight.from.timeZone
-	function dated(format: Intl.DateTimeFormatOptions) {
-		return DateTime.format(departureOf(flight), {
-			day: 'numeric',
-			locale: 'en-GB',
-			month: 'short',
-			timeZone: zone,
-			...format
-		})
-	}
+
 	const flies = spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))
 	const leaves = Boolean.match(options.soon === true && DateTime.isGreaterThan(departureOf(flight), now), {
 		onFalse: Function.constant(flies),
 		onTrue: () => inSpan(DateTime.distance(now, departureOf(flight)))
 	})
 	function day() {
-		if (options.past === true) return dated({})
+		if (options.past === true) return rowDate(departureOf(flight), zone, true)
 		if (isSameDay(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: zone}), now)) return 'Today'
-		return dated({weekday: 'short'})
+		return rowDate(departureOf(flight), zone, false)
 	}
 	return row(
 		flight.id,
 		routeOf(flight),
 		line([
 			Option.some(titleOf(flight)),
-			Option.filter(
-				labelled(
-					'gate',
-					Option.flatMap(flight.live, live => live.departureGate)
-				),
-				() => options.past !== true
-			),
+			Option.filter(labelled('gate', gateAt(flight, now).current), () => options.past !== true),
 			Option.some(day()),
 			Option.filter(times.value, () => options.past !== true && Option.isNone(times.was))
 		]),
@@ -156,7 +163,7 @@ function airportByRow(flight: Flight) {
 	)
 }
 
-export function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
+function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
 	const journey = Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)
 	const index = pipe(
 		journey,
@@ -206,7 +213,8 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 	const next = Option.getOrUndefined(nextHero(flights, now, travel))
 	const journeyEnds = Boolean.match(coming, {
 		onFalse: HashSet.empty<FlightId>,
-		onTrue: () => HashSet.fromIterable(Array.map(journeysOf(flights), journey => Array.lastNonEmpty(journey).id))
+		onTrue: () =>
+			HashSet.fromIterable(Array.map(flightIndex(flights).journeys, journey => Array.lastNonEmpty(journey).id))
 	})
 	return {
 		airport: Option.getOrUndefined(
@@ -261,7 +269,7 @@ function statusOf(flight: Flight, now: DateTime.Utc) {
 
 export function boardingPass(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
 	const day = dayAt(flight, flights, now, travel)
-	const gate = Option.flatMap(flight.live, live => live.departureGate)
+	const gate = gateAt(flight, now).current
 	const terminal = Option.flatMap(flight.live, live => live.departureTerminal)
 	const seats = travellersLine(flight, traveller => traveller.seat)
 	const groups = travellersLine(flight, traveller => traveller.boardingGroup)

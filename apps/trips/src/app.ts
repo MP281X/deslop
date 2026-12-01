@@ -7,7 +7,9 @@ import {
 	Cause,
 	DateTime,
 	Duration,
+	Effect,
 	Function,
+	HashMap,
 	Number,
 	Option,
 	Predicate,
@@ -20,7 +22,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import type {ToolbarAction, ToolbarMenuItem, ToolbarOptions} from '@deslop/components/model'
-import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -45,14 +47,23 @@ import {
 	targetOf
 } from './reads.ts'
 
-import {Flight, FlightId, TravelTime} from '#flights/contract.ts'
-import {bookedOf, directionsTo, rideTo, titleOf, travelLabel, travelTo, TRAVEL_CHOICES} from '#flights/shared.ts'
-import {boardingPass, dayAt, itinerary} from '#itinerary/screen.ts'
-import {boardOf, nextBoardOf, openedFlight} from '#itinerary/shared.ts'
+import {Board, FlightId, TravelTime} from '#flights/contract.ts'
+import type {Flight} from '#flights/contract.ts'
+import {
+	bookedOf,
+	nextGateExpiry,
+	directionsTo,
+	rideTo,
+	titleOf,
+	travelLabel,
+	travelTo,
+	TRAVEL_CHOICES
+} from '#flights/shared.ts'
+import {boardingPass, itinerary} from '#itinerary/screen.ts'
+import {boardOf, flightIndex, nextBoardOf, openedFlight} from '#itinerary/shared.ts'
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
-const FlightsRead = AsyncResult.Schema({error: FlightsReadFailure, success: Schema.Array(Flight.json)})
-const TravelRead = AsyncResult.Schema({error: FlightsReadFailure, success: Schema.Array(TravelTime)})
+const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: Board})
 type Dialog = typeof Dialog.Type
 export const Dialog = Schema.TaggedUnion({
 	Delete: {id: FlightId, name: Schema.String, pending: Schema.Boolean},
@@ -66,25 +77,25 @@ const PasteState = Schema.Literals(['ready', 'importing', 'refused', 'retry'])
 type Model = typeof Model.Type
 const Model = Schema.Struct({
 	account: AccountRead,
+	board: BoardRead,
 	dialog: Schema.UndefinedOr(Dialog),
 	error: Schema.UndefinedOr(Schema.String),
-	flights: FlightsRead,
 	pasteOpen: Schema.Boolean,
 	pasteState: PasteState,
 	pastedText: Schema.String,
 	route: TripsRoute,
-	travel: TravelRead,
-	// When the app last came back to the front, which the clock catches up with within the minute.
+	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
 	woke: Schema.UndefinedOr(DateTimeUtcFromFiniteMillis)
 })
 
 const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	Back: {},
+	Board: {result: BoardRead},
 	ClosedDialog: {},
 	ConfirmedDelete: {},
 	Deleted: {error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean},
-	Flights: {result: FlightsRead},
+	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	Imported: {error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean},
 	OpenUrl: {url: Schema.String},
 	Opened: {route: TripsRoute},
@@ -97,7 +108,6 @@ const Message = UiSchema.TaggedEnum({
 	Reread: {foreground: Schema.Boolean},
 	Route: {route: TripsRoute},
 	Select: {id: Schema.String},
-	Travel: {result: TravelRead},
 	TripTime: {row: TravelTime}
 })
 
@@ -172,6 +182,17 @@ function airportMenu(flight: Flight, travel: readonly TravelTime[], pending: boo
 	] satisfies readonly MenuItem[]
 }
 
+function gateCutover(at: DateTime.Utc) {
+	return Subscription.make('gate-expiry', DateTime.toEpochMillis(at), () =>
+		Stream.fromEffect(
+			Effect.gen(function* () {
+				yield* Effect.sleep(Duration.max(Duration.zero, DateTime.distance(yield* DateTime.now, at)))
+				return Message.GateExpired({now: DateTime.max(at, yield* DateTime.now)})
+			})
+		)
+	)
+}
+
 const Screen = Component.define({
 	message: Message,
 	model: Model,
@@ -181,26 +202,23 @@ const Screen = Component.define({
 }).make({
 	init: $ => ({
 		account: AsyncResult.initial(),
+		board: AsyncResult.initial(),
 		dialog: undefined,
 		error: undefined,
-		flights: AsyncResult.initial(),
 		pasteOpen: false,
 		pasteState: 'ready',
 		pastedText: '',
 		route: $.props.route,
-		travel: AsyncResult.initial(),
 		woke: undefined
 	}),
 	parts: (p, model) => {
 		const pending = p.isRunning(Run)
-		const now = Option.match(Option.fromUndefinedOr(model.woke), {
-			onNone: () => p.props.now,
-			onSome: woke => DateTime.max(p.props.now, woke)
-		})
+		const now = DateTime.max(p.props.now, model.woke ?? p.props.now)
 		const accountFailure = blockingFailure(model.account)
-		const problem = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.flights)))
-		const flights = Option.getOrUndefined(AsyncResult.value(model.flights))
-		const travel = Option.getOrElse(AsyncResult.value(model.travel), Array.empty<TravelTime>)
+		const problem = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
+		const snapshot = Option.getOrUndefined(AsyncResult.value(model.board))
+		const flights = snapshot?.flights
+		const travel = snapshot?.travel ?? []
 		const target = targetOf(model.route)
 		function resolvedId() {
 			if (flights === undefined || target === undefined) return target?.id
@@ -210,13 +228,13 @@ const Screen = Component.define({
 		function findFlight() {
 			if (flights === undefined) return undefined
 			if (id === undefined) return Option.getOrUndefined(boardOf(flights, now))
-			return Option.getOrUndefined(Array.findFirst(flights, item => item.id === id))
+			return Option.getOrUndefined(HashMap.get(flightIndex(flights).byId, id))
 		}
 		const flight = findFlight()
 		const missing = target !== undefined && flights !== undefined && flight === undefined
 		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
 		const loaded = problem === undefined && flights !== undefined && !notFound
-		const stale = loaded && AsyncResult.isFailure(model.flights)
+		const stale = loaded && AsyncResult.isFailure(model.board)
 		function selectedId() {
 			if (notFound) return id
 			if (model.route.search.pane === 'list') return undefined
@@ -233,8 +251,13 @@ const Screen = Component.define({
 				() => loaded
 			)
 		])
+		function readPass() {
+			if (!loaded || flight === undefined) return undefined
+			return boardingPass(flight, flights, now, travel)
+		}
+		const board = readPass()
 		function airport() {
-			if (!loaded || flight === undefined || !dayAt(flight, flights, now, travel).toAirport) return []
+			if (flight === undefined || board?.toAirport !== true) return []
 			const menu = airportMenu(flight, travel, pending)
 			if (Array.isReadonlyArrayEmpty(menu)) return []
 			return [
@@ -276,10 +299,6 @@ const Screen = Component.define({
 			if (Option.isSome(accountFailure)) return 'Couldn’t load Trips'
 			return 'Couldn’t load flights'
 		}
-		function readBoard() {
-			if (!loaded || flight === undefined) return undefined
-			return boardingPass(flight, flights, now, travel)
-		}
 		function readHalfStep() {
 			if (!loaded || target !== undefined) return undefined
 			return Option.getOrUndefined(nextBoardOf(flights, now))
@@ -290,7 +309,7 @@ const Screen = Component.define({
 		}
 
 		return {
-			board: readBoard(),
+			board,
 			canSignOut: loaded && Option.exists(AsyncResult.value(model.account), user => user.signOut),
 			cancel: p.part((el, event: string) =>
 				el.on(
@@ -326,11 +345,7 @@ const Screen = Component.define({
 			pending,
 			// A route the page does not answer comes before whatever failed to load.
 			reads: Boolean.match(notFound, {
-				onFalse: () => [
-					model.account,
-					model.flights,
-					...Array.filter([model.travel], result => Option.exists(AsyncResult.cause(result), needsSignInCause))
-				],
+				onFalse: () => [model.account, model.board],
 				onTrue: () => Array.empty<AsyncResult.AsyncResult<unknown, unknown>>()
 			}),
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
@@ -368,11 +383,13 @@ const Screen = Component.define({
 					})
 				)
 			},
-			travelFailed: AsyncResult.isFailure(model.travel)
+			travelFailed: AsyncResult.isFailure(model.board)
 		}
 	},
 	subscriptions: $ => {
 		const account = ownerOf($.model.account)
+		const now = DateTime.max($.props.now, $.model.woke ?? $.props.now)
+		const expires = Option.flatMap(AsyncResult.value($.model.board), board => nextGateExpiry(board.flights, now))
 		return [
 			Router.subscription(TripsRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
@@ -383,20 +400,14 @@ const Screen = Component.define({
 				)
 			),
 			account !== undefined &&
-				Subscription.make('flights', account, () =>
+				Subscription.make('board', account, () =>
 					observeRead(
-						TripsReads.useSync(reads => reads.flightsAtoms(account)),
-						result => Message.Flights({result})
-					)
-				),
-			account !== undefined &&
-				Subscription.make('travel', account, () =>
-					observeRead(
-						TripsReads.useSync(reads => reads.travelAtom),
-						result => Message.Travel({result})
+						TripsReads.useSync(reads => reads.boardAtoms(account)),
+						result => Message.Board({result})
 					)
 				),
 			account !== undefined && Subscription.make('push', account, () => registering),
+			Option.getOrUndefined(Option.map(expires, gateCutover)),
 			Subscription.make(
 				'foreground',
 				Stream.map(activated, () => Message.Reread({foreground: true}))
@@ -424,15 +435,26 @@ const Screen = Component.define({
 			}
 			return $.evolve({
 				account: message.result,
+				board: AsyncResult.initial(),
 				dialog: undefined,
-				flights: AsyncResult.initial(),
 				pasteOpen: false,
 				pasteState: 'ready',
-				pastedText: '',
-				travel: AsyncResult.initial()
+				pastedText: ''
 			})
 		},
 		Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
+		Board: ($, message) => {
+			const dialog = $.model.dialog
+			if (
+				dialog !== undefined &&
+				Dialog.isAnyOf(['Delete'])(dialog) &&
+				!dialog.pending &&
+				Option.exists(AsyncResult.value(message.result), board => !hasFlight(board.flights, dialog.id))
+			) {
+				return $.evolve({board: message.result, dialog: undefined})
+			}
+			return $.evolve({board: message.result})
+		},
 		ClosedDialog: $ => {
 			if ($.model.dialog === undefined || (Dialog.isAnyOf(['Delete'])($.model.dialog) && $.model.dialog.pending)) {
 				return $.model
@@ -444,7 +466,7 @@ const Screen = Component.define({
 			if (dialog === undefined || !Dialog.isAnyOf(['Delete'])(dialog) || dialog.pending) return $.model
 			if (
 				ownerOf($.model.account) === undefined ||
-				!Option.exists(AsyncResult.value($.model.flights), flights => hasFlight(flights, dialog.id))
+				!Option.exists(AsyncResult.value($.model.board), board => hasFlight(board.flights, dialog.id))
 			) {
 				return $.evolve({dialog: undefined})
 			}
@@ -466,18 +488,7 @@ const Screen = Component.define({
 			if (message.saved) return $.evolve({dialog: undefined})
 			return $.evolve({dialog: {...$.model.dialog, pending: false}})
 		},
-		Flights: ($, message) => {
-			const dialog = $.model.dialog
-			if (
-				dialog !== undefined &&
-				Dialog.isAnyOf(['Delete'])(dialog) &&
-				!dialog.pending &&
-				Option.exists(AsyncResult.value(message.result), flights => !hasFlight(flights, dialog.id))
-			) {
-				return $.evolve({dialog: undefined, flights: message.result})
-			}
-			return $.evolve({flights: message.result})
-		},
+		GateExpired: ($, message) => $.evolve({woke: DateTime.max(message.now, $.model.woke ?? message.now)}),
 		Imported: ($, message) => {
 			const refused = $.model.pasteState === 'refused'
 			const pasteState = Boolean.match(refused, {
@@ -537,7 +548,6 @@ const Screen = Component.define({
 				onNone: () => $.model,
 				onSome: found => $.run(navigateTo($.model.route, flightRoute(found)))
 			}),
-		Travel: ($, message) => $.evolve({travel: message.result}),
 		TripTime: ($, message) =>
 			$.evolve({error: undefined}).run(
 				Command.map(Run.make({action: Action.cases.TripTime.make({row: message.row})}), Message.Reported)

@@ -732,3 +732,27 @@ it('keeps distinct legs of the same flight number as distinct flights', () => {
 		2
 	)
 })
+
+it('a destination correction keeps the saved leg but not the old route’s report', () => {
+	const person = traveller('ROUTE', Option.some('Ada Lane'), Option.none())
+	const before = Flight.make({
+		...FLIGHT,
+		live: Option.some(
+			Schema.decodeSync(FlightTracking)({
+				checkedAt: DateTime.toEpochMillis(DEPARTS),
+				departureGate: 'B12',
+				providerId: 'old-route',
+				state: 'scheduled'
+			})
+		),
+		travellers: [person]
+	})
+	const correction = Flight.make({
+		...Struct.pick(ticket([person]), Struct.keys(Flight.fields)),
+		to: Schema.decodeSync(Place)({code: 'STN', name: 'Stansted', timeZone: 'Europe/London'})
+	})
+	assert.deepStrictEqual(
+		Array.map(upsert([before], [correction]), saved => [saved.id, saved.to, saved.live]),
+		[[before.id, correction.to, Option.none()]]
+	)
+})

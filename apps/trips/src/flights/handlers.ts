@@ -14,7 +14,6 @@ export const flightsHandlers = FlightsRpcs.toLayer(
 		'flights.events': () => flights.events,
 		'flights.remove': request => flights.remove(request.id),
 		'flights.save': request => Effect.flatMap(CurrentUser, user => flights.save(user.id, request)),
-		'travel.list': () => flights.travel,
 		'travel.set': request => flights.setTravel(request)
 	}))
 )

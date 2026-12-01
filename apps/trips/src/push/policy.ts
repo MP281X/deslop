@@ -23,18 +23,19 @@ import type {Flight, FlightList, Place, Traveller, TravelTime} from '#flights/co
 import {
 	airportByOf,
 	arrivalClockOf,
+	afterArrival,
 	arrivalOf,
 	autoStartOf,
 	boardsAt,
 	cancelledOf,
+	changeOf,
 	cityOf,
 	daysBetween,
 	delayOf,
 	departureOf,
-	feederOf,
+	gateAt,
 	HOUR,
 	isBooked,
-	isStale,
 	labelled,
 	landingDelayOf,
 	leaveByOf,
@@ -45,6 +46,7 @@ import {
 	travellersLine
 } from '#flights/shared.ts'
 import type {Journey} from '#flights/shared.ts'
+import {feederOf} from '#itinerary/shared.ts'
 
 // Ryanair's free check-in opens 72 hours before departure and closes 2 hours before, per its help centre in November 2026; other airlines get the common 24 hours, closing an hour before.
 const RYANAIR = ['FR', 'RK']
@@ -240,15 +242,9 @@ export function expiredActivities(
 }
 
 // The notification that comes with an activity the server starts; iOS shows none without one.
-export function startAlert(flight: Flight) {
+export function startAlert(flight: Flight, now: DateTime.Utc) {
 	return {
-		body: line([
-			Option.some(routeOf(flight)),
-			labelled(
-				'Gate',
-				Option.flatMap(flight.live, live => live.departureGate)
-			)
-		]),
+		body: line([Option.some(routeOf(flight)), labelled('Gate', gateAt(flight, now).current)]),
 		title: titleOf(flight)
 	}
 }
@@ -403,31 +399,30 @@ function connectionAlert(flight: Flight, now: DateTime.Utc, flights: FlightList)
 			feeder =>
 				(Option.isSome(feeder.live) || Option.isSome(flight.live)) &&
 				DateTime.isLessThan(now, departureOf(flight)) &&
-				!Option.exists(feeder.live, live => live.state === 'arrived' || live.state === 'diverted')
+				!Option.exists(feeder.live, live => live.state === 'arrived')
 		),
-		Option.flatMap(feeder => {
-			const change = Number.round(Duration.toMinutes(DateTime.distance(arrivalOf(feeder), departureOf(flight))), 0)
-			const booked = Duration.toMinutes(DateTime.distance(feeder.arrives, flight.departs))
-			return Option.liftPredicate<Alert>(
-				{
-					body: line([
-						Option.some(`${titleOf(feeder)} lands ${arrivalClockOf(feeder)}`),
-						Option.some(`${titleOf(flight)} departs ${clockIn(departureOf(flight), flight.from.timeZone)}`),
-						labelled(
-							'Gate',
-							Option.flatMap(flight.live, live => live.departureGate)
-						)
-					]),
-					category: 'connection',
-					title: Boolean.match(change > 0, {
-						onFalse: () => `${titleOf(flight)} may leave before ${titleOf(feeder)} lands`,
-						onTrue: () => `${change} min to change for ${titleOf(flight)}`
-					}),
-					value: `${Math.floor(change / 15) * 15}`
-				},
-				() => change < 60 || change <= booked - 15
-			)
-		})
+		Option.flatMap(feeder =>
+			Option.flatMap(changeOf(feeder, flight), time => {
+				const change = Number.round(Duration.toMinutes(time.now), 0)
+				const booked = Duration.toMinutes(time.booked)
+				return Option.liftPredicate<Alert>(
+					{
+						body: line([
+							Option.some(`${titleOf(feeder)} lands ${arrivalClockOf(feeder)}`),
+							Option.some(`${titleOf(flight)} departs ${clockIn(departureOf(flight), flight.from.timeZone)}`),
+							labelled('Gate', gateAt(flight, now).current)
+						]),
+						category: 'connection',
+						title: Boolean.match(change > 0, {
+							onFalse: () => `${titleOf(flight)} may leave before ${titleOf(feeder)} lands`,
+							onTrue: () => `${change} min to change for ${titleOf(flight)}`
+						}),
+						value: `${Math.floor(change / 15) * 15}`
+					},
+					() => change < 60 || change <= booked - 15
+				)
+			})
+		)
 	)
 }
 
@@ -551,12 +546,12 @@ function flightAlerts(flight: Flight, now: DateTime.Utc, stale: boolean, context
 // The news worth a notification, each under a key sent once: check-in, the plan and when to leave by the clock, the rest as FlightAware reports it; a cancellation is the only news a cancelled flight gets, from two days out.
 export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContext): Alert[] {
 	if (
-		DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(flight), Duration.hours(1))) ||
+		afterArrival(flight, now, HOUR) ||
 		(cancelledOf(flight) && DateTime.isLessThan(now, DateTime.subtractDuration(flight.departs, Duration.hours(48))))
 	) {
 		return Array.empty<Alert>()
 	}
-	return flightAlerts(flight, now, isStale(flight, now), context)
+	return flightAlerts(flight, now, gateAt(flight, now).stale, context)
 }
 
 // A new phase, flight, gate or five more minutes of delay comes at once; anything else may wait for the phone.
