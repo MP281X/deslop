@@ -1,4 +1,17 @@
-import {Array, Cause, Effect, Function, MutableRef, Option, Schedule, Schema, Stream, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	Clock,
+	Effect,
+	Function,
+	MutableRef,
+	Option,
+	References,
+	Schedule,
+	Schema,
+	Stream,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import type {Atom, AtomRpc} from 'effect/reactivity'
@@ -6,6 +19,8 @@ import {RpcClientError} from 'effect/rpc'
 import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
 
 import {AuthError, isDenied, needsSignIn} from '#shared/auth.ts'
+import {ReadMethod} from '#shared/rpc.ts'
+import {FirstValueSink} from '#shared/telemetry.ts'
 
 // Whether a failure holds a refusal: a sign-in the server no longer accepts or access it does not grant.
 export function isDeniedCause(cause: Cause.Cause<unknown>) {
@@ -70,11 +85,35 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 		})
 	)
 	return pipe(
-		recover(observed),
-		Stream.tap(() =>
-			Effect.sync(() => {
-				MutableRef.set(denied, Option.none())
-				MutableRef.set(misses, 0)
+		Stream.unwrap(
+			Effect.gen(function* () {
+				const start = yield* Clock.currentTimeNanos
+				const sink = yield* FirstValueSink
+				const parent = yield* Effect.option(Effect.currentParentSpan)
+				const sampled = (yield* References.TracerEnabled) && !Option.exists(parent, span => !span.sampled)
+				const useful = MutableRef.make(false)
+				const method = MutableRef.make(Option.none<string>())
+				return pipe(
+					observed,
+					Stream.tap(
+						Effect.fnUntraced(function* () {
+							if (sampled && !MutableRef.getAndSet(useful, true)) {
+								yield* sink({end: yield* Clock.currentTimeNanos, method: MutableRef.get(method), start})
+							}
+						})
+					),
+					Stream.provideService(
+						ReadMethod,
+						Option.some(tag => MutableRef.update(method, first => Option.orElse(first, () => Option.some(tag))))
+					),
+					recover,
+					Stream.tap(() =>
+						Effect.sync(() => {
+							MutableRef.set(denied, Option.none())
+							MutableRef.set(misses, 0)
+						})
+					)
+				)
 			})
 		),
 		Stream.catchCause(cause => Stream.failCause(gated(cause))),

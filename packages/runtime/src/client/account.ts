@@ -1,4 +1,17 @@
-import {Array, Boolean, Cause, Effect, Function, MutableRef, Option, Result, Schema, Semaphore, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	Cause,
+	Clock,
+	Effect,
+	Function,
+	MutableRef,
+	Option,
+	Result,
+	Schema,
+	Semaphore,
+	pipe
+} from 'effect'
 
 import {HttpClient, HttpClientResponse} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -7,6 +20,8 @@ import type {AtomRegistry} from 'effect/reactivity'
 
 import {AuthError, isDenied, needsSignIn, outageUnlessRefused} from '#shared/auth.ts'
 import {ACCOUNT_PATH, Account} from '#shared/schema.ts'
+import {FirstValueSink} from '#shared/telemetry.ts'
+import type {FirstValue} from '#shared/telemetry.ts'
 
 // Both clients distinguish a refusal from an outage, which must keep retrying.
 export function readAccount(origin: string, headers?: Headers.Input) {
@@ -76,6 +91,7 @@ export type AccountHost<R = never> = {
 		readonly wipe: Effect.Effect<Option.Option<string>>
 	}
 	readonly read: Effect.Effect<Account, AuthError, R>
+	readonly recordFirstValue?: (value: FirstValue) => Effect.Effect<void>
 }
 
 const notCurrent = AuthError.make({error: 'access_denied', message: 'The account changed; try again'})
@@ -95,6 +111,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const commits = Semaphore.makeUnsafe(1)
 	const offlineAllowedAtom = Atom.keepAlive(Atom.make(true))
 	const checking = MutableRef.make(Option.none<number>())
+	const measured = MutableRef.make(Option.none<number>())
 	function generation() {
 		return registry.get(credentialsAtom)
 	}
@@ -169,7 +186,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		})
 	})
 
-	const approve = Effect.fnUntraced(function* (answer: Account, kept: Option.Option<Account>) {
+	const approve = Effect.fnUntraced(function* (answer: Account, kept: Option.Option<Account>, timing: FirstValue) {
 		if (registry.get(sealedAtom) && answer.signOut) return
 		const replaces = Option.exists(
 			kept,
@@ -189,29 +206,38 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			registry.set(sealedAtom, false)
 			registry.set(verifyingAtom, false)
 		})
+		if (!Option.contains(MutableRef.get(measured), expected)) {
+			MutableRef.set(measured, Option.some(expected))
+			yield* (host.recordFirstValue ?? (yield* FirstValueSink))(timing)
+		}
 	})
 
 	const settle = Effect.fnUntraced(function* (
 		expected: number,
 		answer: Result.Result<Account, AuthError>,
-		saved: boolean
+		saved: boolean,
+		timing: FirstValue
 	) {
 		if (!isCurrent(expected)) return
 		const kept = yield* keptAccount
 		if (!isCurrent(expected)) return
 		yield* Result.match(answer, {
 			onFailure: error => refuse(error, kept, saved),
-			onSuccess: account => approve(account, kept)
+			onSuccess: account => approve(account, kept, timing)
 		})
 	})
 
 	const checkAccount = Effect.fnUntraced(function* (expected: number) {
+		const start = yield* Clock.currentTimeNanos
 		const answer = yield* Effect.result(host.read)
+		const end = yield* Clock.currentTimeNanos
 		const saved = yield* Boolean.match(
 			Result.isFailure(answer) && isDenied(answer.failure) && !needsSignIn(answer.failure),
 			{onFalse: () => Effect.succeed(false), onTrue: () => refusedSession}
 		)
-		yield* commits.withPermit(Effect.uninterruptible(settle(expected, answer, saved)))
+		yield* commits.withPermit(
+			Effect.uninterruptible(settle(expected, answer, saved, {end, method: Option.some('account.read'), start}))
+		)
 	})
 
 	const checkAtom = Atom.keepAlive(

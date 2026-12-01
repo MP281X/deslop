@@ -8,6 +8,7 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {accountLifecycle, signOutPresentation, signOutProblem} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
 import {AuthError, UserId} from '#shared/auth.ts'
+import type {FirstValue} from '#shared/telemetry.ts'
 
 const github = {admin: true, id: UserId.make('github:1'), name: 'Owner', signOut: true}
 const tailnet = {...github, signOut: false}
@@ -24,6 +25,45 @@ const mount = Effect.fnUntraced(function* (host: Layer.Layer<Host>, forget: () =
 	)
 	return {lifecycle, registry}
 })
+
+it.effect(
+	'times the first accepted account once per credential generation, not refusals or rechecks',
+	Effect.fnUntraced(function* () {
+		const replies = yield* Queue.unbounded<Effect.Effect<typeof github, AuthError>>()
+		const samples = yield* Queue.unbounded<FirstValue>()
+		const app = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.succeed({local: 'ended', remote: 'unconfirmed'} as const),
+				read: Effect.flatten(Queue.take(replies)),
+				recordFirstValue: Effect.fnUntraced(function* (value: FirstValue) {
+					yield* Queue.offer(samples, value)
+				})
+			})
+		)
+		yield* Queue.offer(replies, Effect.fail(AuthError.make({error: 'access_denied', message: 'Refused'})))
+		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
+		assert.deepStrictEqual(yield* Queue.clear(samples), [])
+
+		app.lifecycle.check()
+		yield* Queue.offer(replies, Effect.succeed(github))
+		assert.deepStrictEqual((yield* Queue.take(samples)).method, Option.some('account.read'))
+
+		app.lifecycle.check()
+		yield* Queue.offer(replies, Effect.succeed({...github, name: 'Updated'}))
+		yield* pipe(
+			AtomRegistry.toStream(app.registry, app.lifecycle.account),
+			Stream.filter(result => Option.exists(AsyncResult.value(result), found => found.name === 'Updated')),
+			Stream.runHead
+		)
+		assert.deepStrictEqual(yield* Queue.clear(samples), [])
+
+		app.lifecycle.returned()
+		yield* Queue.offer(replies, Effect.succeed(github))
+		assert.deepStrictEqual((yield* Queue.take(samples)).method, Option.some('account.read'))
+		assert.deepStrictEqual(yield* Queue.clear(samples), [])
+	})
+)
 
 it.effect(
 	'a departed generation cannot save a late account answer or repopulate a wiped cache',

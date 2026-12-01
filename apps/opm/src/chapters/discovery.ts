@@ -6,6 +6,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Exit,
 	Filter,
 	Function,
 	HashMap,
@@ -40,6 +41,8 @@ import {
 } from './contract.ts'
 import type {ChapterIdentity, ChapterState, ChaptersError} from './contract.ts'
 
+const READER_PROVIDER = {manga: 'mangaberri', webcomic: 'opmwc'} satisfies Record<Series, Provider>
+
 const MANGA_RELEASE =
 	/<a data-chapter-group="chapters"[^>]* href="(?<link>https:\/\/mangaberri\.com\/read\/one-punch-man\/\d+)">\s*<strong>Chapter (?<number>\d+(?:\.\d+)?)<\/strong>\s*<span>[^<]* · (?<date>[A-Z][a-z]{2} \d{1,2}, \d{4})/gu
 const WEBCOMIC_RELEASE =
@@ -60,6 +63,10 @@ const READERS = {manga: 'https://mangaberri.com/title/one-punch-man', webcomic: 
 const BROWSER =
 	'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
 const INDEXES = {manga: 'OPM', webcomic: 'JYHJU'}
+type Provider = typeof Provider.Type
+const Provider = Schema.Literals(['mangaberri', 'opmwc', 'cubari'])
+type ProviderStage = typeof ProviderStage.Type
+const ProviderStage = Schema.Literals(['releases', 'pages', 'series'])
 
 // Releases whose posts link only dead readers, with a translation that still loads: webcomic 158 from https://www.reddit.com/r/OPMFolk/comments/1sbfbrf/, manga 233 from its r/OPMFolk post, and 234 to 237 from @Floppysterino's gist, which numbers them two lower.
 const ARCHIVE_POSTS = Array.map(
@@ -386,15 +393,26 @@ export const makeDiscovery = Effect.gen(function* () {
 	// Closing each try releases its response body; rate limits and body timeouts use the same retry budget.
 	function read<A>(
 		url: string,
+		provider: Provider,
+		stage: ProviderStage,
 		decode: (
 			response: HttpClientResponse.HttpClientResponse
-		) => Effect.Effect<A, HttpClientError.HttpClientError | Schema.SchemaError>
+		) => Effect.Effect<A, HttpClientError.HttpClientError | Schema.SchemaError>,
+		empty: (answer: A) => boolean
 	) {
 		return pipe(
 			client.get(url),
 			Effect.flatMap(decode),
 			Effect.scoped,
 			Effect.timeout('20 seconds'),
+			Effect.exit,
+			Effect.tap(exit => {
+				if (Exit.isFailure(exit)) return Effect.annotateCurrentSpan('outcome', 'failed')
+				if (empty(exit.value)) return Effect.annotateCurrentSpan('outcome', 'empty')
+				return Effect.annotateCurrentSpan('outcome', 'decoded')
+			}),
+			Effect.withSpan('Chapters.providerAttempt', {attributes: {provider, stage}}),
+			Effect.flatten,
 			Effect.retry({schedule: Schedule.exponential('1 second'), times: 2, while: HttpClient.isTransientError}),
 			Effect.mapError(cause => ProviderReadError.make({cause, url}))
 		)
@@ -403,7 +421,13 @@ export const makeDiscovery = Effect.gen(function* () {
 	function releases(kind: Series) {
 		const url = READERS[kind]
 		return pipe(
-			read(url, response => Effect.map(response.text, body => postsFromReader(body, kind))),
+			read(
+				url,
+				READER_PROVIDER[kind],
+				'releases',
+				response => Effect.map(response.text, body => postsFromReader(body, kind)),
+				Array.isReadonlyArrayEmpty
+			),
 			Effect.filterOrFail(Array.isReadonlyArrayNonEmpty, () => EmptyListingError.make({url})),
 			Effect.tapError(error => Effect.logWarning(`The ${kind} reader was not read`, error)),
 			Effect.option
@@ -418,9 +442,19 @@ export const makeDiscovery = Effect.gen(function* () {
 		const readerPages = yield* Cache.make({
 			capacity: 512,
 			lookup: (source: {readonly kind: Series; readonly url: string}) =>
-				read(source.url, response => Effect.map(response.text, body => pagesFromReader(body, source.kind)))
+				read(
+					source.url,
+					READER_PROVIDER[source.kind],
+					'pages',
+					response => Effect.map(response.text, body => pagesFromReader(body, source.kind)),
+					Option.isNone
+				)
 		})
-		const cubari = yield* Cache.make({capacity: 512, lookup: (url: string) => read(url, decodeCubari)})
+		const cubari = yield* Cache.make({
+			capacity: 512,
+			lookup: (url: string) =>
+				read(url, 'cubari', 'series', decodeCubari, answer => Record.isEmptyRecord(answer.chapters))
+		})
 
 		function index(kind: Series) {
 			return pipe(

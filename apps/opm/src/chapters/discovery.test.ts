@@ -1,6 +1,20 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Effect, Fiber, MutableRef, Option, Predicate, Result, Schema, pipe} from 'effect'
+// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- In-memory tracer stands in for the exporter; no transport is exercised.
+import {
+	Array,
+	Cause,
+	DateTime,
+	Effect,
+	Fiber,
+	MutableRef,
+	Option,
+	Predicate,
+	Result,
+	Schema,
+	Tracer,
+	pipe
+} from 'effect'
 
 // oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- This memory-only client supplies provider answers and never makes a request.
 import {HttpClient, HttpClientResponse} from 'effect/http'
@@ -139,7 +153,23 @@ it.effect(
 				<img decoding="async" fetchpriority="low" src="https://mangaberri.com/media/source/page/1600326" data-page-image >
 			`)
 		})
-		const round = yield* fixture.round()
+		const observations = MutableRef.make(Array.empty<Tracer.Span>())
+		const tracer = Tracer.make({
+			span: options => {
+				const span = new Tracer.NativeSpan(options)
+				if (span.name === 'Chapters.providerAttempt') MutableRef.update(observations, Array.append(span))
+				return span
+			}
+		})
+		const round = yield* Effect.provideService(fixture.round(), Tracer.Tracer, tracer)
+		const seen = Array.map(MutableRef.get(observations), span => [
+			span.attributes.get('provider'),
+			span.attributes.get('stage'),
+			span.attributes.get('outcome')
+		])
+		assert.deepInclude(seen, ['mangaberri', 'releases', 'decoded'])
+		assert.deepInclude(seen, ['mangaberri', 'pages', 'decoded'])
+		assert.deepInclude(seen, ['opmwc', 'releases', 'failed'])
 		assert.deepStrictEqual(
 			Array.map(round.fresh, found => ({
 				notified: found.notified,

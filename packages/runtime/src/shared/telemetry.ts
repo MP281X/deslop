@@ -1,4 +1,5 @@
-import {Cause, Clock, Effect, Layer, Option, Schema} from 'effect'
+import {Array, Cause, Clock, Context, Effect, Exit, Layer, Option, Schema, pipe} from 'effect'
+import type {Tracer} from 'effect'
 
 import {FetchHttpClient, UrlParams} from 'effect/http'
 import {OtlpLogger, OtlpSerialization, OtlpTracer} from 'effect/observability'
@@ -6,13 +7,57 @@ import {OtlpLogger, OtlpSerialization, OtlpTracer} from 'effect/observability'
 export type Runtime = typeof Runtime.Type
 const Runtime = Schema.Literals(['web', 'mobile', 'server'])
 
+export type FirstValue = {readonly method: Option.Option<string>; readonly start: bigint; readonly end: bigint}
+
+export function emitFirstValue(tracer: Tracer.Tracer, value: FirstValue) {
+	const span = tracer.span({
+		annotations: Context.empty(),
+		kind: 'client',
+		links: [],
+		name: 'Read.firstValue',
+		parent: Option.none(),
+		root: true,
+		sampled: true,
+		startTime: value.start
+	})
+	Option.map(value.method, method => span.attribute('rpc.method', method))
+	span.end(value.end, Exit.void)
+}
+
+export const FirstValueSink = Context.Reference<(value: FirstValue) => Effect.Effect<void>>(
+	'@deslop/runtime/shared/telemetry/FirstValueSink',
+	{defaultValue: () => value => Effect.map(Effect.tracer, tracer => emitFirstValue(tracer, value))}
+)
+
+export const layerTelemetryRedaction = Layer.effect(
+	UrlParams.CurrentRedactedNames,
+	Effect.map(UrlParams.CurrentRedactedNames, redacted =>
+		Array.dedupe([
+			...redacted,
+			'code',
+			'state',
+			'request',
+			'access_token',
+			'refresh_token',
+			'id_token',
+			'client_secret',
+			'client_assertion',
+			'code_verifier',
+			'session',
+			'token',
+			// A pasted MCP server URL can carry its credential in the query.
+			'api_key',
+			'key'
+		])
+	)
+)
+
 // Scope's receiver is public, so exporters send no credentials; a release names its version, so Scope can drop what older ones sent.
-export function layerOtlp(serviceName: string, url: string, runtime: Runtime, version: string) {
-	return Layer.catchCause(
+export function layerOtlp(serviceName: string, url: string, runtime: Runtime, version: string, started?: bigint) {
+	return pipe(
 		Layer.unwrap(
 			Effect.gen(function* () {
-				const start = `${yield* Clock.currentTimeNanos}`
-				const redacted = yield* UrlParams.CurrentRedactedNames
+				const start = `${started ?? (yield* Clock.currentTimeNanos)}`
 				const resource = {
 					attributes: {'scope.run.started_unix_nano': start, 'scope.runtime': runtime, 'service.instance.id': start},
 					serviceName,
@@ -22,32 +67,16 @@ export function layerOtlp(serviceName: string, url: string, runtime: Runtime, ve
 				return Layer.provide(
 					Layer.mergeAll(
 						OtlpTracer.layer({resource, url: new URL('/v1/traces', url).href}),
-						OtlpLogger.layer({resource, url: new URL('/v1/logs', url).href}),
-						Layer.succeed(UrlParams.CurrentRedactedNames, [
-							...redacted,
-							'code',
-							'state',
-							'request',
-							'access_token',
-							'refresh_token',
-							'id_token',
-							'client_secret',
-							'client_assertion',
-							'code_verifier',
-							'session',
-							'token',
-							// A pasted MCP server URL can carry its credential in the query.
-							'api_key',
-							'key'
-						])
+						OtlpLogger.layer({resource, url: new URL('/v1/logs', url).href})
 					),
 					[OtlpSerialization.layerJson, FetchHttpClient.layer]
 				)
 			})
 		),
-		cause => {
+		Layer.catchCause(cause => {
 			if (Cause.hasInterrupts(cause)) return Layer.effectDiscard(Effect.interrupt)
 			return Layer.effectDiscard(Effect.logWarning('Telemetry is unavailable'))
-		}
+		}),
+		Layer.provideMerge(layerTelemetryRedaction)
 	)
 }
