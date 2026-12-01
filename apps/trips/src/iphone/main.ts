@@ -362,8 +362,11 @@ const clipboard = clipboardOffers<TicketSource, FlightsError>({
 					'The copied screenshot could not be read.'
 				)
 				if (image === null) return Option.none()
-				const jpeg = yield* bookingJpeg(image.data)
-				return Option.some(yield* decodeReply(TicketSource.cases.image, 'Choose an image up to 4 MB.')({image: jpeg}))
+				return Option.some(
+					yield* Effect.mapError(TicketSource.cases.image.makeEffect({image: yield* bookingJpeg(image.data)}), cause =>
+						FlightsError.make({cause, message: 'Choose an image up to 4 MB.'})
+					)
+				)
 			}
 			const text = String.trim(yield* nativeCall(getStringAsync, 'The copied booking text could not be read.'))
 			if (String.isEmpty(text)) return Option.none()
@@ -371,7 +374,9 @@ const clipboard = clipboardOffers<TicketSource, FlightsError>({
 				FlightsError.make({cause, message: 'Copy booking text, not a link.'})
 			)
 			return Option.some(
-				yield* decodeReply(TicketSource.cases.text, 'Paste booking text, up to 60,000 characters.')({text})
+				yield* Effect.mapError(TicketSource.cases.text.makeEffect({text}), cause =>
+					FlightsError.make({cause, message: 'Paste booking text, up to 60,000 characters.'})
+				)
 			)
 		}),
 	revision: clipboardRevision((classify, answered) => activity().clipboardMetadata(classify, answered))
