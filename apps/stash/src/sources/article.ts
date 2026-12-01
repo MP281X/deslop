@@ -2,7 +2,6 @@ import {Array, Boolean, DateTime, Function, Match, Number, Option, Order, Predic
 
 import {load} from 'cheerio'
 import type {CheerioAPI} from 'cheerio'
-import type {AnyNode} from 'domhandler'
 
 import {plainText} from '#notes/content.ts'
 import {Extraction} from '#notes/contract.ts'
@@ -26,7 +25,7 @@ const BLOCK_TAGS = [
 
 const BY_SIZE = Order.mapInput(Order.Number, (icon: {href: string; size: number}) => icon.size)
 
-function element($: CheerioAPI, input: {base: URL; inner: string; node: AnyNode; tag: string}) {
+function element($: CheerioAPI, input: {base: URL; inner: string; node: Parameters<typeof markdown>[1]; tag: string}) {
 	const text = String.trim(input.inner)
 	return pipe(
 		Match.value(input.tag),
@@ -61,7 +60,11 @@ function element($: CheerioAPI, input: {base: URL; inner: string; node: AnyNode;
 	)
 }
 
-function markdown($: CheerioAPI, node: AnyNode, base: URL): string {
+function markdown(
+	$: CheerioAPI,
+	node: ReturnType<ReturnType<CheerioAPI['root']>['contents']>[number],
+	base: URL
+): string {
 	if (node.nodeType === 3) return String.replaceAll(/\s+/gu, ' ')(node.data)
 	if (!Predicate.hasProperty(node, 'tagName')) return ''
 	const inner = pipe(

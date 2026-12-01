@@ -33,7 +33,6 @@
 	},
 	"dependencies": {
 		"@effect/platform-node": "latest",
-		"@typeonce/oxlint-plugin-effect-machine": "latest",
 		"effect": "latest",
 		"oxlint-plugin-eslint": "latest"
 	},

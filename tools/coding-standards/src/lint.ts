@@ -1,6 +1,5 @@
 import {Array, Record, pipe} from 'effect'
 
-import {recommended} from '@typeonce/oxlint-plugin-effect-machine/recommended'
 import type {OxlintConfig} from 'vite-plus/lint'
 import {definePlugin} from 'vite-plus/lint/plugins'
 import type {Plugin} from 'vite-plus/lint/plugins'
@@ -194,7 +193,6 @@ export const lint: OxlintConfig & {
 	},
 	jsPlugins: [
 		{name: '@deslop/coding-standards', specifier: import.meta.url},
-		{name: 'effect-machine', specifier: import.meta.resolve('@typeonce/oxlint-plugin-effect-machine')},
 		{name: 'eslint-js', specifier: import.meta.resolve('oxlint-plugin-eslint')},
 		{name: 'vite-plus', specifier: import.meta.resolve('vite-plus/oxlint-plugin')}
 	],
@@ -569,8 +567,6 @@ export const lint: OxlintConfig & {
 		'import/no-relative-parent-imports': 'error',
 		'import/no-self-import': 'error',
 		'import/no-unassigned-import': ['error', {allow: ['**/*.css']}],
-
-		...recommended,
 
 		'node/no-path-concat': 'error',
 		'node/no-top-level-await': ['error', {ignoreBin: false}],
