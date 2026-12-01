@@ -65,13 +65,17 @@ function travellersOf(item: ExtractedFlight, wallet: boolean, keys: readonly str
 			}
 		],
 		onNonEmpty: travellers =>
-			Array.map(travellers, traveller => ({
-				...traveller,
-				...reservation,
-				boardingPass: traveller.boardingPass || (wallet && travellers.length === 1),
-				importKeys: keys,
-				name: Option.some(traveller.name)
-			}))
+			Array.map(travellers, traveller => {
+				const boardingPass = traveller.boardingPass || (wallet && travellers.length === 1)
+				return {
+					...traveller,
+					...reservation,
+					boardingPass,
+					importKeys: keys,
+					name: Option.some(traveller.name),
+					...(boardingPass && Option.isSome(traveller.seat) && {seatOnPass: true as const})
+				}
+			})
 	})
 }
 

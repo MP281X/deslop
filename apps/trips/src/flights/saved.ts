@@ -8,7 +8,7 @@ export type SavedTraveller = typeof SavedTraveller.Type
 const SavedTraveller = Schema.Struct({
 	...Traveller.fields,
 	importKeys: Schema.optionalKey(Schema.Array(Schema.String)),
-	seatOnPass: Schema.optionalKey(Schema.Literal(false))
+	seatOnPass: Schema.optionalKey(Schema.Literal(true))
 })
 
 // Keep import evidence with its traveller in storage, not on the board or the wire.

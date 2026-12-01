@@ -5,6 +5,7 @@ import {Array, DateTime, Duration, Function, Option, Schema, String, Struct} fro
 import {instantOf, mergeBooking, upsert} from './bookings.ts'
 import type {FlightList, ReservationStatus, Traveller} from './contract.ts'
 import {FlightId, Flight, FlightTracking, Place, PlaceCode, TravelTime} from './contract.ts'
+import {SavedFlight} from './saved.ts'
 import {airportByOf, arrivalClockOf, daysBetween, cancelledOf, leaveByOf} from './shared.ts'
 
 const DEPARTS = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
@@ -242,7 +243,13 @@ it('lets a reservation change the seat of the named traveller it identifies by r
 
 it('keeps the seat printed on the pass over the seat in the confirmation regardless of order', () => {
 	const booking = {flight: ticket([alex(Option.some('12A'))]), reservation: true}
-	const pass = {flight: ticket([{...alex(Option.some('14C')), boardingPass: true}]), reservation: false}
+	const pass = {
+		flight: SavedFlight.make({
+			...Struct.pick(booking.flight, Struct.keys(Flight.fields)),
+			travellers: [{...alex(Option.some('14C')), boardingPass: true, seatOnPass: true}]
+		}),
+		reservation: false
+	}
 	assert.deepStrictEqual(mergeBooking([booking.flight], [pass]).flights[0]?.travellers, pass.flight.travellers)
 	assert.deepStrictEqual(mergeBooking([pass.flight], [booking]).flights[0]?.travellers, pass.flight.travellers)
 })
@@ -259,6 +266,14 @@ it('lets a booking change the seat when the pass did not print one', () => {
 		Array.map(saved.flights[0]?.travellers ?? [], entry => [entry.boardingPass, entry.seat]),
 		[[true, Option.some('14C')]]
 	)
+})
+
+it('does not treat a seat saved before its provenance was recorded as a pass seat', () => {
+	const held = mergeBooking(
+		[ticket([{...alex(Option.some('12A')), boardingPass: true}])],
+		[{flight: ticket([alex(Option.some('14C'))]), reservation: true}]
+	)
+	assert.deepStrictEqual(held.flights[0]?.travellers, [{...alex(Option.some('14C')), boardingPass: true}])
 })
 
 it('cancels only the travellers of the reservation a cancellation names', () => {

@@ -135,24 +135,23 @@ function alikeFrom(entries: readonly Traveller[], entry: Traveller, index: numbe
 	)
 }
 
-// A pass without a seat can keep its badge without vouching for a seat from the booking.
+// The boarding-pass badge alone says nothing about where the seat came from.
 function passSeatOf(traveller: SavedTraveller) {
-	return Option.filter(traveller.seat, () => traveller.boardingPass && traveller.seatOnPass !== false)
+	return Option.filter(traveller.seat, () => traveller.seatOnPass === true)
 }
 
 // Keep the newest seat printed on a pass, otherwise the newest seat the booking supplied.
 function updated(held: SavedTraveller, incoming: SavedTraveller) {
 	const importKeys = Array.union(held.importKeys ?? [], incoming.importKeys ?? [])
-	const boardingPass = held.boardingPass || incoming.boardingPass
 	const passSeat = newer(passSeatOf(held), passSeatOf(incoming))
 	return {
 		boardingGroup: newer(held.boardingGroup, incoming.boardingGroup),
-		boardingPass,
+		boardingPass: held.boardingPass || incoming.boardingPass,
 		confirmation: newer(held.confirmation, incoming.confirmation),
 		...(Array.isReadonlyArrayNonEmpty(importKeys) && {importKeys}),
 		name: newer(held.name, incoming.name),
 		seat: Option.orElse(passSeat, () => newer(held.seat, incoming.seat)),
-		...(boardingPass && Option.isNone(passSeat) && {seatOnPass: false as const}),
+		...(Option.isSome(passSeat) && {seatOnPass: true as const}),
 		status: incoming.status,
 		ticket: newer(held.ticket, incoming.ticket)
 	} satisfies SavedTraveller
@@ -266,12 +265,16 @@ function ticketTravellers(incoming: readonly SavedTraveller[]) {
 	return pipe(
 		incoming,
 		Array.dedupeWith(repeated),
-		Array.map(entry => {
-			if (entry.boardingPass || !Array.some(incoming, other => other.boardingPass && repeated(entry, other))) {
-				return entry
-			}
-			return {...entry, boardingPass: true}
-		})
+		Array.map(entry =>
+			pipe(
+				incoming,
+				Array.findFirst(other => other.boardingPass && repeated(entry, other)),
+				Option.match({
+					onNone: () => entry,
+					onSome: other => ({...entry, ...Struct.pick(other, ['boardingPass', 'seatOnPass'])})
+				})
+			)
+		)
 	)
 }
 
@@ -452,10 +455,12 @@ function arrivalsOf(leaving: readonly Held[]) {
 		pipe(
 			other.flight.travellers,
 			Array.filter((_, index) => among(other.leavers)(index)),
-			Array.map(
-				traveller =>
-					({...traveller, boardingGroup: Option.none(), boardingPass: false, seat: Option.none()}) satisfies Traveller
-			)
+			Array.map(traveller => ({
+				...Struct.omit(traveller, ['seatOnPass']),
+				boardingGroup: Option.none(),
+				boardingPass: false,
+				seat: Option.none()
+			}))
 		)
 	)
 }
