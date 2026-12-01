@@ -6,6 +6,8 @@ import {Array, Boolean, Effect, Function, Option, Predicate, Schema, pipe} from 
 
 import ActionSheetIOS from 'react-native/Libraries/ActionSheetIOS/ActionSheetIOS'
 
+import {glassToolbar} from './expo-ui.ts'
+import type {ExpoUi} from './expo-ui.ts'
 import {NativeImage, native} from './host.ts'
 import {symbols} from './symbols.gen.ts'
 import {nativeStyles} from './theme.ts'
@@ -43,11 +45,22 @@ function nativeAction(action: ToolbarAction, index: number) {
 	}
 }
 
-export function header<M>(visible: boolean, toolbar?: ToolbarOptions, portfolio = false) {
+type ButtonId = typeof ButtonId.Type
+const ButtonId = Schema.Struct({buttonId: Schema.String})
+type MenuId = typeof MenuId.Type
+const MenuId = Schema.Struct({menuId: Schema.String})
+
+export function header<M>(
+	visible: boolean,
+	toolbar?: ToolbarOptions,
+	portfolio = false,
+	heading?: {title: string; large?: boolean}
+) {
 	// An opaque bar would be drawn black, so a clear background leaves the system's glass and scroll-edge effect; the config is absolute so it takes no room from the screen's content.
 	const bar = Header<M>()
 		.style({position: 'absolute', width: '100%'})
-		.prop('title', '')
+		.prop('title', heading?.title ?? '')
+		.prop('largeTitle', heading?.large)
 		.prop('hideShadow', true)
 		.prop('translucent', true)
 		.prop('backgroundColor', 'transparent')
@@ -61,10 +74,16 @@ export function header<M>(visible: boolean, toolbar?: ToolbarOptions, portfolio 
 	if (toolbar === undefined) return bar
 	return toolbar.choose(
 		toolbar.choose(
-			bar.prop('headerRightBarButtonItems', Array.map(Array.reverse(toolbar.actions), nativeAction)),
+			bar.prop(
+				'headerRightBarButtonItems',
+				Array.map(Array.reverse(toolbar.actions), (action, index) => ({
+					...nativeAction(action, index),
+					...(heading !== undefined && {title: action.label})
+				}))
+			),
 			'pressHeaderBarButtonItem',
 			value => {
-				if (!Predicate.hasProperty(value, 'buttonId')) return undefined
+				if (!Schema.is(ButtonId)(value)) return undefined
 				return pipe(
 					toolbar.actions,
 					Array.findFirst(item => item.id === value.buttonId && item.menu === undefined && item.disabled !== true),
@@ -75,7 +94,7 @@ export function header<M>(visible: boolean, toolbar?: ToolbarOptions, portfolio 
 		),
 		'pressHeaderBarButtonMenuItem',
 		value => {
-			if (!Predicate.hasProperty(value, 'menuId')) return undefined
+			if (!Schema.is(MenuId)(value)) return undefined
 			return pipe(
 				toolbar.actions,
 				Array.flatMap(action => action.menu ?? []),
@@ -213,10 +232,12 @@ export function PaneToolbar<M>(
 	h: Native.H<M>,
 	scheme: Scheme,
 	toolbar?: ToolbarOptions,
-	toggle?: {label: string; press: Press}
+	toggle?: {label: string; press: Press},
+	system?: ExpoUi
 ) {
 	const styles = nativeStyles(scheme)
 	if (toggle === undefined && !Array.isReadonlyArrayNonEmpty(toolbar?.actions ?? [])) return undefined
+	if (system !== undefined) return glassToolbar<M>(system, toolbar, toggle)
 	return h.view
 		.style({
 			...styles.glass,

@@ -1,0 +1,249 @@
+import type {Native} from '@effect/ui-native'
+
+import {Array, Boolean, Function, Option, Predicate, Schema} from 'effect'
+
+import {native} from './host.ts'
+
+import type {Press, RowOptions, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
+
+const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
+const ROW_INSETS = {$type: 'listRowInsets', bottom: 0, leading: 0, top: 0, trailing: 0}
+const UNGROUPED_ROW = [ROW_INSETS, {$type: 'listRowBackground', color: 'transparent'}]
+
+declare const expo: {
+	readonly __expo_app_identifier__?: string
+	readonly getViewConfig: (module: string, view: string) => unknown
+}
+
+class ExpoViewRegistrationError extends Schema.TaggedError<ExpoViewRegistrationError>()('ExpoViewRegistrationError', {
+	message: Schema.String
+}) {}
+
+// Expo registers these descriptors in each app context. Mount the names it registered, without a React host.
+export function expoUi(version: string) {
+	const suffix = Option.match(Option.fromUndefinedOr(expo.__expo_app_identifier__), {
+		onNone: Function.constant(''),
+		onSome: identifier => `_${identifier}`
+	})
+	function view<Name extends string>(name: Name, props?: Native.ViewKind['props']) {
+		if (!Predicate.isObject(expo.getViewConfig('ExpoUI', name))) {
+			throw ExpoViewRegistrationError.make({message: `Expo UI ${version} did not register ${name}`})
+		}
+		return native(name, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, props)
+	}
+	return {
+		// SwiftUI's role is not the RN view's accessibility role.
+		Button: view('Button', {buttonRole: (node, value, host) => host.set(node, 'role', value)}),
+		ContextMenu: view('ContextMenu'),
+		Host: view('HostView'),
+		List: view('ListView'),
+		Menu: view('MenuView'),
+		RNHost: view('RNHostView'),
+		Section: view('SectionView'),
+		Slot: view('SlotView'),
+		Stack: view('HStackView'),
+		Swipe: view('SwipeActionsView'),
+		Text: view('TextView')
+	}
+}
+
+export type ExpoUi = ReturnType<typeof expoUi>
+
+type ButtonPress = typeof ButtonPress.Type
+const ButtonPress = Schema.Struct({target: Schema.Finite, timeStamp: Schema.Finite})
+
+function iconModifiers(label: string) {
+	return [
+		{$type: 'labelStyle', style: 'iconOnly'},
+		{$type: 'accessibilityLabel', label},
+		{$type: 'frame', height: 44, width: 44}
+	]
+}
+
+function command<M>(ui: ExpoUi, item: ToolbarMenuItem, choose: ToolbarOptions['choose'], icon = false) {
+	return choose(
+		ui
+			.Button<M>()
+			.key(item.id)
+			.prop('label', item.label)
+			.prop(
+				'systemImage',
+				Boolean.match(item.checked === true, {onFalse: () => item.symbol, onTrue: Function.constant('checkmark')})
+			)
+			.prop(
+				'buttonRole',
+				Boolean.match(item.destructive === true, {
+					onFalse: Function.constUndefined,
+					onTrue: Function.constant('destructive')
+				})
+			)
+			.prop('modifiers', [
+				...Boolean.match(icon, {onFalse: Array.empty, onTrue: () => iconModifiers(item.label)}),
+				{$type: 'disabled', disabled: item.disabled === true}
+			]),
+		'buttonPress',
+		payload => {
+			if (Schema.is(ButtonPress)(payload) && item.disabled !== true) return item.id
+			return undefined
+		}
+	)
+}
+
+// Size the hosted row from its Effect content, at the width SwiftUI gives it.
+export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInput<M, R>, width?: number) {
+	return ui
+		.RNHost<M>()
+		.prop('matchContentsVertical', true)
+		.prop('expoInternalSizeFromChildren', true)
+		.prop('expoInternalBoundedByHost', width === undefined)
+		.children(h.view.style({width}).prop('collapsable', false).children(child))
+}
+
+export function systemRow<M, R>(
+	h: Native.H<M>,
+	ui: ExpoUi,
+	child: Native.NoTextInput<M, R>,
+	options: RowOptions<Native.NoTextInput<M, R>>,
+	inList: boolean,
+	width?: number
+) {
+	// SwiftUI arbitrates the tap with scrolling, swiping and the context menu. The hosted row keeps its accessibility actions.
+	const label = hosted(h, ui, child, width)
+	const content = Option.match(Option.fromUndefinedOr(options.select), {
+		onNone: () => label,
+		onSome: select =>
+			select(
+				ui.Stack<M>().prop('modifiers', [{$type: 'contentShape', shape: 'rectangle'}, {$type: 'onTapGesture'}]),
+				'globalEvent',
+				options.item.id
+			).children(label)
+	})
+	const actions = options.actions
+	if (actions === undefined) return ui.Swipe<M>().prop('modifiers', [ROW_INSETS]).children(content)
+	const row = ui.ContextMenu<M>().children(
+		ui.Slot<M>().prop('name', 'trigger').children(content),
+		ui
+			.Slot<M>()
+			.prop('name', 'items')
+			.children(Array.map(actions.items, item => command<M>(ui, item, actions.choose)))
+	)
+	if (!inList) {
+		return ui.Host<M>().prop('matchContentsVertical', true).children(row)
+	}
+	const swipe = Array.findFirst(actions.items, item => item.id === actions.swipe && item.disabled !== true)
+	return ui
+		.Swipe<M>()
+		.prop('modifiers', [ROW_INSETS])
+		.children(
+			row,
+			Option.match(swipe, {
+				onNone: Function.constUndefined,
+				onSome: item =>
+					ui
+						.Slot<M>()
+						.prop('name', 'actions')
+						.prop('extraProps', {allowsFullSwipe: true, edge: 'trailing'})
+						.children(command<M>(ui, item, actions.choose))
+			})
+		)
+}
+
+export function systemList<M, R>(
+	h: Native.H<M>,
+	ui: ExpoUi,
+	top: Native.NoTextInput<M, R>,
+	rows: readonly Native.NoTextInput<M, R>[],
+	foot: number
+) {
+	return ui
+		.Host<M>()
+		.key('list')
+		.style({flex: 1})
+		.children(
+			ui
+				.List<M>()
+				.prop('modifiers', [
+					{$type: 'listStyle', style: 'insetGrouped'},
+					{$type: 'scrollContentBackground', visible: 'hidden'}
+				])
+				.children(
+					ui
+						.Stack<M>()
+						.key('top')
+						.prop('modifiers', UNGROUPED_ROW)
+						.children(hosted(h, ui, top)),
+					...rows,
+					foot > 0 &&
+						ui
+							.Stack<M>()
+							.key('foot')
+							.prop('modifiers', UNGROUPED_ROW)
+							.children(hosted(h, ui, h.view.style({height: foot})))
+				)
+		)
+}
+
+export function glassUpdate<M>(ui: ExpoUi, restart: Press) {
+	return ui
+		.Host<M>()
+		.style({alignSelf: 'center'})
+		.prop('matchContentsHorizontal', true)
+		.prop('matchContentsVertical', true)
+		.children(
+			ui
+				.Stack<M>()
+				.prop('spacing', 16)
+				.prop('modifiers', [{$type: 'padding', bottom: 5, leading: 16, top: 5, trailing: 5}, GLASS])
+				.children(
+					ui.Text<M>().prop('text', 'New version ready'),
+					restart(
+						ui
+							.Button<M>()
+							.prop('label', 'Restart')
+							.prop('modifiers', [{$type: 'buttonStyle', style: 'bordered'}]),
+						'buttonPress'
+					)
+				)
+		)
+}
+
+export function glassToolbar<M>(ui: ExpoUi, toolbar?: ToolbarOptions, toggle?: {label: string; press: Press}) {
+	return ui
+		.Host<M>()
+		.key('pane-toolbar')
+		.style({alignSelf: 'flex-end', marginHorizontal: 16, marginTop: 8})
+		.prop('matchContentsHorizontal', true)
+		.prop('matchContentsVertical', true)
+		.children(
+			ui
+				.Stack<M>()
+				.prop('spacing', 0)
+				.prop('modifiers', [GLASS])
+				.children(
+					toggle?.press(
+						ui
+							.Button<M>()
+							.prop('label', toggle.label)
+							.prop('systemImage', 'sidebar.left')
+							.prop('modifiers', iconModifiers(toggle.label)),
+						'buttonPress'
+					),
+					toolbar !== undefined &&
+						Array.map(toolbar.actions, action => {
+							if (action.menu === undefined) {
+								return command<M>(ui, action, toolbar.choose, true)
+							}
+							return ui
+								.Menu<M>()
+								.key(action.id)
+								.prop('label', action.label)
+								.prop('systemImage', action.symbol)
+								.prop('modifiers', [
+									...iconModifiers(action.label),
+									{$type: 'disabled', disabled: action.disabled === true}
+								])
+								.children(Array.map(action.menu, item => command<M>(ui, item, toolbar.choose)))
+						})
+				)
+		)
+}

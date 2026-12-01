@@ -7,11 +7,14 @@ import {Pressable} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Effect, Function, Layer, pipe} from 'effect'
 
+import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import type {PaneLeaf} from '@deslop/components/model'
+import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeImage} from '@deslop/components/native/host'
 import {symbols} from '@deslop/components/native/symbols.gen'
 import {NativeTheme, nativeColor, nativeStyle} from '@deslop/components/native/theme'
@@ -131,6 +134,8 @@ function Waterfall<M>(h: Native.H<M>, screen: ScopeScreen, chart: Chart, scheme:
 	)
 }
 
+const system = expoUi(expoUiPackage.version)
+
 const App = scopeApp(true)(Native.vocabulary, (h, workspace) =>
 	NativeTheme(h, scheme => {
 		const drawing: ScopeUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
@@ -153,7 +158,8 @@ const App = scopeApp(true)(Native.vocabulary, (h, workspace) =>
 					.prop('accessibilityRole', 'link')
 					.children(
 						host.text.style({...nativeStyle(scheme, style), textDecorationLine: 'underline'}).children(field.value)
-					)
+					),
+			listDetail: (host, options) => ListDetail(host, options, scheme, system, {scrollRows: true})
 		}
 		// In the compact trace the range travels with the detail; beside the operations it belongs to their list.
 		const ranges = Array.filter(workspace.detailToolbar, action => action.id === 'ranges')

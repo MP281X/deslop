@@ -5,7 +5,9 @@ import {Pressable} from '@effect/ui-native/kit'
 import {Array, Boolean, Function, Number, Option, String} from 'effect'
 
 import {History, Sparkline} from './chart.ts'
-import {Card, DetailSkeleton, Layout, ListDetail, nativeControls} from './design.ts'
+import {Card, DetailSkeleton, Layout, ListDetail, Measured, nativeControls} from './design.ts'
+import {systemRow} from './expo-ui.ts'
+import type {ExpoUi} from './expo-ui.ts'
 import {NativeImage} from './host.ts'
 import {Row} from './swipe.ts'
 import {symbols} from './symbols.gen.ts'
@@ -24,7 +26,15 @@ import type {
 	TextStyle,
 	ViewOptions
 } from '#src/shared/components.ts'
-import type {ButtonOptions, FactsOptions, Figure, PaneLeaf, Press, StatusOptions} from '#src/shared/model.ts'
+import type {
+	ButtonOptions,
+	FactsOptions,
+	Figure,
+	PaneLeaf,
+	Press,
+	RowOptions,
+	StatusOptions
+} from '#src/shared/model.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Hue, Scheme} from '#src/shared/styles.ts'
 
@@ -34,6 +44,7 @@ const FIGURES = ['tabular-nums'] as const
 export function nativeComponents<M>(appearance: {
 	hue: Hue
 	scheme: Scheme
+	system?: ExpoUi
 }): Components<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>> {
 	const scheme = appearance.scheme
 	const styles = nativeStyles(scheme)
@@ -229,6 +240,19 @@ export function nativeComponents<M>(appearance: {
 			.children(...content)
 	}
 
+	function drawRow(h: Native.H<M>, hue: string, row: RowOptions<Native.NoTextInput<M>>) {
+		const system = appearance.system
+		if (system === undefined || row.actions === undefined) return Row(h, row, hue, scheme)
+		// Give the menu its row's width without bounding the height of wrapped titles.
+		return Measured(h, {
+			key: row.item.id,
+			view: size =>
+				size
+					.measure(h.view, 'layout')
+					.children(size.width > 0 && systemRow(h, system, Row(h, row, hue, scheme, 'menu'), row, false, size.width))
+		})
+	}
+
 	function RowWithAction(h: Native.H<M>, id: string, row: Native.NoTextInput<M>, action?: Native.NoTextInput<M>) {
 		return h.view
 			.key(id)
@@ -360,7 +384,7 @@ export function nativeComponents<M>(appearance: {
 			numberTile: NumberTile,
 			paragraph: Paragraph,
 			regularSheetHeight: 0.58,
-			row: (h, hue, row) => Row(h, row, hue, scheme),
+			row: drawRow,
 			rowWithAction: RowWithAction,
 			section: Section,
 			skeleton: h => DetailSkeleton(h, scheme),

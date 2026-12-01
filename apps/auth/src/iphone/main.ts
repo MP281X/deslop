@@ -7,8 +7,12 @@ import {Pressable} from '@effect/ui-native/kit'
 
 import {Boolean, Effect, Function, Layer, Number, Option} from 'effect'
 
+import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
+
 import type {Press} from '@deslop/components/model'
+import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeTheme, nativeStyle, nativeStyles} from '@deslop/components/native/theme'
 import {hues, palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -76,13 +80,16 @@ function SignIn<M>(h: Native.H<M>, options: {label: string; press: Press}, schem
 		)
 }
 
+const system = expoUi(expoUiPackage.version)
+
 const App = AuthApp(Native.vocabulary, (h, screen) =>
 	NativeTheme(h, scheme => {
-		const components = nativeComponents<never>({hue: hues.auth, scheme})
+		const components = nativeComponents<never>({hue: hues.auth, scheme, system})
 		const drawing: AuthUi<Native.H<never>, ReturnType<typeof components.view>, View.Content<never>> = {
 			...components,
 			avatar: (host, avatar, size) => Picture(host, avatar, size, scheme),
 			line: (host, text) => Line(host, text, scheme),
+			listDetail: (host, options) => ListDetail(host, options, scheme, system, {scrollRows: true}),
 			mark: undefined,
 			signIn: (host, options) => SignIn(host, options, scheme)
 		}

@@ -22,6 +22,7 @@ import {
 	pipe
 } from 'effect'
 
+import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {Atom} from 'effect/reactivity'
 import {requireNativeModule} from 'expo'
 import {File, Paths} from 'expo-file-system'
@@ -44,6 +45,7 @@ import Linking from 'react-native/Libraries/Linking/Linking'
 import type {PaneLeaf} from '@deslop/components/model'
 import {ListDetail, nativeControls} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
 import {hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -303,6 +305,8 @@ const chooseTicket = Effect.gen(function* () {
 	)
 })
 
+const system = expoUi(expoUiPackage.version)
+
 function drawing(appearance: Scheme, notice?: string) {
 	const styles = nativeStyles(appearance)
 	const components = nativeComponents<never>({hue: hues.trips, scheme: appearance})
@@ -346,7 +350,7 @@ function drawing(appearance: Scheme, notice?: string) {
 		posture: (_h, pass) => pass,
 		stage: (h, options, report) =>
 			h.view.style({flex: 1}).children(
-				ListDetail<never, never>(h, options, appearance),
+				ListDetail<never, never>(h, options, appearance, system, {scrollRows: true}),
 				(report ?? notice) !== undefined &&
 					h.text
 						.style({
