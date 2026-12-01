@@ -1,14 +1,56 @@
-import {Array, DateTime, Effect, Function, Option, pipe} from 'effect'
+import {Array, Boolean, DateTime, Effect, Function, Option, String, pipe} from 'effect'
 
-import {SecureRandom} from 'effect/crypto'
+import {Digest, SecureRandom} from 'effect/crypto'
+
+import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {instantOf} from './bookings.ts'
-import {Flight, FlightId, ImportError, TicketSource, rejectBookingLink} from './contract.ts'
+import {FlightId, ImportError, TicketSource, rejectBookingLink} from './contract.ts'
 import type {ExtractedFlight, ExtractedFlights, FlightsError, LocalTime, Place, SegmentIssue} from './contract.ts'
+import {SavedFlight} from './saved.ts'
 
 export type BookingSource = {readonly source: TicketSource; readonly walletPass?: boolean}
 
-function travellersOf(item: ExtractedFlight, wallet: boolean) {
+// A revised reservation can differ in just the printed seat.
+function withoutSeats(text: string, items: ExtractedFlights) {
+	return pipe(
+		items,
+		Array.filter(item => item.document === 'reservation' && Option.isSome(item.confirmation)),
+		Array.flatMap(item => Array.getSomes(Array.map(item.travellers, traveller => traveller.seat))),
+		Array.filter(seat => Option.isSome(String.match(/^\d{1,3}[A-Z]$/iu)(seat))),
+		Array.dedupe,
+		Array.reduce(text, (source, seat) => String.replaceAll(new RegExp(`\\b${seat}\\b`, 'giu'), '<seat>')(source))
+	)
+}
+
+const keysOf = Effect.fnUntraced(function* (user: UserId, booking: BookingSource, items: ExtractedFlights) {
+	const digest = yield* Digest.Digest
+	const encoder = new TextEncoder()
+	function hash(bytes: Uint8Array) {
+		return digest.digestHex(Digest.sha256, bytes)
+	}
+	const content = yield* TicketSource.match(booking.source, {
+		image: ticket => hash(ticket.image),
+		pdf: ticket => hash(ticket.pdf),
+		text: ticket => Effect.succeed(ticket.text)
+	})
+	const exact = yield* hash(
+		encoder.encode(`${user}\0${booking.source._tag}\0${booking.walletPass === true}\0${content}`)
+	)
+	const seatless = yield* Effect.transposeOption(
+		pipe(
+			booking.source,
+			Option.liftPredicate(TicketSource.isAnyOf(['text'])),
+			Option.filter(() => booking.walletPass !== true),
+			Option.map(ticket => withoutSeats(ticket.text, items)),
+			Option.filter(text => text !== content),
+			Option.map(text => hash(encoder.encode(`${user}\0reservation\0${text}`)))
+		)
+	)
+	return {exact, seatless}
+})
+
+function travellersOf(item: ExtractedFlight, wallet: boolean, keys: readonly string[]) {
 	const reservation = {confirmation: item.confirmation, status: item.status}
 	return Array.match(item.travellers, {
 		onEmpty: () => [
@@ -26,6 +68,7 @@ function travellersOf(item: ExtractedFlight, wallet: boolean) {
 				...traveller,
 				...reservation,
 				boardingPass: traveller.boardingPass || (wallet && travellers.length === 1),
+				importKeys: keys,
 				name: Option.some(traveller.name)
 			}))
 	})
@@ -36,7 +79,8 @@ const resolve = Effect.fnUntraced(function* (
 	airport: (code: string) => Effect.Effect<Place, FlightsError>,
 	item: ExtractedFlight,
 	segment: number,
-	wallet: boolean
+	wallet: boolean,
+	keys: readonly string[]
 ) {
 	function issue(field: SegmentIssue['field'], detail: string) {
 		return {detail, field, segment} satisfies SegmentIssue
@@ -63,7 +107,7 @@ const resolve = Effect.fnUntraced(function* (
 	if (Option.exists(boardingAt, boarding => DateTime.isGreaterThan(boarding, departs))) {
 		return yield* Effect.fail(issue('boarding', 'Boarding must be at or before departure.'))
 	}
-	return Flight.make({
+	return SavedFlight.make({
 		airline: item.airlineName,
 		airlineCode: item.airlineCode,
 		arrives,
@@ -74,7 +118,7 @@ const resolve = Effect.fnUntraced(function* (
 		live: Option.none(),
 		number: item.flightNumber,
 		to,
-		travellers: travellersOf(item, wallet)
+		travellers: travellersOf(item, wallet, keys)
 	})
 })
 
@@ -99,6 +143,7 @@ function segmentsError(issues: readonly SegmentIssue[]) {
 }
 
 export function prepare<E, R>(
+	user: UserId,
 	input: Effect.Effect<BookingSource, E, R>,
 	read: (input: BookingSource) => Effect.Effect<ExtractedFlights, FlightsError>,
 	airport: (code: string) => Effect.Effect<Place, FlightsError>
@@ -115,9 +160,21 @@ export function prepare<E, R>(
 		}
 		// A parsed boarding-pass archive can identify its sole traveller and segment without the model inferring evidence.
 		const wallet = booking.walletPass === true && items.length === 1
+		const keys = yield* keysOf(user, booking, items)
 		return yield* pipe(
 			items,
-			Effect.validate((item, index) => resolve(airport, item, index + 1, wallet)),
+			Effect.validate((item, index) =>
+				resolve(
+					airport,
+					item,
+					index + 1,
+					wallet,
+					Boolean.match(item.document === 'reservation' && Option.isSome(item.confirmation), {
+						onFalse: () => [keys.exact],
+						onTrue: () => [keys.exact, ...Option.toArray(keys.seatless)]
+					})
+				)
+			),
 			Effect.mapError(segmentsError)
 		)
 	})

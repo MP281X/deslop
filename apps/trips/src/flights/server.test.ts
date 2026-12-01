@@ -425,6 +425,30 @@ it.layer(flightsLayer)(test =>
 
 it.layer(flightsLayer)(test =>
 	test.effect(
+		'a booking can correct its seat without claiming a same-named traveller from another document',
+		Effect.fnUntraced(function* () {
+			const flights = yield* Flights
+			function save(text: string, seat: string) {
+				MutableRef.set(next, Effect.succeed([{...pass('SAM123', 'Sam Example', seat), document: 'reservation'}]))
+				return flights.save(USER, Effect.succeed({source: TicketSource.cases.text.make({text})}), 'foreground')
+			}
+			const booking = 'Booking SAM123 for Sam Example, seat 12A'
+			yield* save(booking, '12A')
+			yield* save('Separate reservation for Sam Example: 18B, SAM123', '18B')
+			yield* save(booking, '14C')
+			const revised = yield* save('Booking SAM123 for Sam Example, seat 16D', '16D')
+			const saved = yield* flights.list
+			assert.deepStrictEqual(
+				Array.map(saved[0]?.travellers ?? [], traveller => traveller.seat),
+				[Option.some('16D'), Option.some('18B')]
+			)
+			assert.strictEqual(revised.receipt.updated.count, 1)
+		})
+	)
+)
+
+it.layer(flightsLayer)(test =>
+	test.effect(
 		'two board readers get the same committed travel and gate, but never rolled-back or unchanged rows',
 		Effect.fnUntraced(function* () {
 			const flights = yield* Flights

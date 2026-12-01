@@ -23,7 +23,7 @@ import {
 	pipe
 } from 'effect'
 
-import {SecureRandom} from 'effect/crypto'
+import {Digest, SecureRandom} from 'effect/crypto'
 import {HttpClient, HttpClientResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
@@ -49,12 +49,12 @@ import {
 	TicketSource,
 	TravelTime,
 	type ExtractedFlights,
-	type FlightList,
 	type Place
 } from './contract.ts'
 import {prepare} from './import.ts'
 import type {BookingSource} from './import.ts'
 import {migrations} from './migrations.ts'
+import {SavedFlight, publicFlight} from './saved.ts'
 import {byDeparture} from './shared.ts'
 
 import {trackingIdentity} from '#tracking/status.ts'
@@ -223,6 +223,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		const places = yield* Places
 		const extractor = yield* Extractor
 		const random = yield* SecureRandom.SecureRandom
+		const digest = yield* Digest.Digest
 		// Writes tell this Reactivity of their commits, so callers need none of their own.
 		const reactivity = yield* Reactivity.Reactivity
 		const epoch = yield* random.uuidV4()
@@ -236,7 +237,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(['flights'])))
 		)
 
-		const flights = yield* SqlModel.makeRepository(Flight, {
+		const flights = yield* SqlModel.makeRepository(SavedFlight, {
 			idColumn: 'id',
 			spanPrefix: 'Flights',
 			tableName: Flight.table
@@ -244,7 +245,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 
 		const listFlights = SqlSchema.findAll({
 			Request: Schema.Void,
-			Result: Flight,
+			Result: SavedFlight,
 			execute: () => sql`SELECT * FROM ${sql(Flight.table)}`
 		})
 
@@ -253,7 +254,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 
 		const find = SqlSchema.findOneOption({
 			Request: FlightId,
-			Result: Flight,
+			Result: SavedFlight,
 			execute: id => sql`SELECT * FROM ${sql(Flight.table)} WHERE id = ${id}`
 		})
 
@@ -276,7 +277,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			Effect.gen(function* () {
 				const rows = yield* listAll
 				const travel = yield* listTravel()
-				return {cut: cut(), flights: rows, travel} satisfies Board & {cut: BoardCut}
+				return {cut: cut(), flights: Array.map(rows, publicFlight), travel} satisfies Board & {cut: BoardCut}
 			})
 		)
 		const watch = yield* pipe(
@@ -287,13 +288,13 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		)
 
 		// Every segment merges into the flights as they are inside the caller's write transaction, so two saves never lose each other's merge; a flight a rebooking left with nobody on it goes.
-		const merge = Effect.fnUntraced(function* (incoming: FlightList) {
+		const merge = Effect.fnUntraced(function* (incoming: readonly SavedFlight[]) {
 			const current = yield* listAll
 			const stored = Record.fromIterableBy(current, flight => flight.id)
 			const merged = mergeBooking(current, incoming)
 			const kept = Record.fromIterableBy(merged.flights, flight => flight.id)
 			const removed = Array.filter(current, flight => !Record.has(kept, flight.id))
-			const changed = Array.filter(
+			const writes = Array.filter(
 				merged.flights,
 				flight =>
 					!pipe(
@@ -304,7 +305,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			)
 			yield* Effect.forEach(removed, flight => flights.delete(flight.id), {concurrency: 1, discard: true})
 			yield* Effect.forEach(
-				changed,
+				writes,
 				flight =>
 					pipe(
 						stored,
@@ -312,6 +313,18 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 						Boolean.match({onFalse: () => flights.insertVoid(flight), onTrue: () => flights.updateVoid(flight)})
 					),
 				{concurrency: 1, discard: true}
+			)
+			const changed = pipe(
+				writes,
+				Array.map(publicFlight),
+				Array.filter(
+					flight =>
+						!pipe(
+							stored,
+							Record.get(flight.id),
+							Option.exists(before => Equal.equals(publicFlight(before), flight))
+						)
+				)
 			)
 			if (Array.isArrayNonEmpty(removed) || Array.isArrayNonEmpty(changed)) yield* publish
 			const [inserted, updated] = Array.partition(changed, flight =>
@@ -344,8 +357,10 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		const committedBoard: Stream.Stream<Board, FlightsError> = watch
 		return {
 			events: Stream.withSpan(boardEvents(watch), 'Flights.events', {attributes: {'rpc.stream': true}}),
-			find: Effect.fn('Flights.find')((id: FlightId) => asFlightsError(find(id))),
-			list: pipe(listAll, asFlightsError, Effect.withSpan('Flights.list')),
+			find: Effect.fn('Flights.find')((id: FlightId) =>
+				pipe(find(id), Effect.map(Option.map(publicFlight)), asFlightsError)
+			),
+			list: pipe(listAll, Effect.map(Array.map(publicFlight)), asFlightsError, Effect.withSpan('Flights.list')),
 			remove: Effect.fn('Flights.remove')(function* (id: FlightId) {
 				yield* Effect.annotateCurrentSpan('flightId', id)
 				yield* pipe(
@@ -373,7 +388,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 							return
 						}
 						yield* flights.updateVoid(
-							Flight.make({...Struct.pick(current, Struct.keys(Flight.fields)), live: after.live})
+							SavedFlight.make({...Struct.pick(current, Struct.keys(SavedFlight.fields)), live: after.live})
 						)
 						yield* publish
 					}),
@@ -388,8 +403,9 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			) {
 				yield* Effect.annotateCurrentSpan('userId', userId)
 				const incoming = yield* pipe(
-					prepare(source, booking => extractor.read(userId, booking), places.airport),
+					prepare(userId, source, booking => extractor.read(userId, booking), places.airport),
 					Effect.provideService(SecureRandom.SecureRandom, random),
+					Effect.provideService(Digest.Digest, digest),
 					Effect.timeoutOrElse({
 						duration: Boolean.match(channel === 'share', {
 							onFalse: Function.constant('45 seconds'),
@@ -427,5 +443,5 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'bookings_migrations'})
 	)
 
-	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), [this.migrations, Digest.layerWebCrypto])
 }
