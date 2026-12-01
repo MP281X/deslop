@@ -1,21 +1,7 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 
-import {
-	Array,
-	Boolean,
-	Cause,
-	DateTime,
-	Duration,
-	Effect,
-	Function,
-	HashMap,
-	Option,
-	Predicate,
-	Schema,
-	Stream,
-	pipe
-} from 'effect'
+import {Array, Boolean, Cause, DateTime, Function, HashMap, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -59,6 +45,8 @@ import {BookingDraft, TicketSelection, emptyBooking, hasDraft, importSummary, im
 import {nextGateExpiry, titleOf} from '#flights/shared.ts'
 import {TravelQuestion, airportMenu, boardingPass, itinerary, travelPrompts, travelQuestion} from '#itinerary/screen.ts'
 import {boardOf, flightIndex, nextBoardOf, openedFlight} from '#itinerary/shared.ts'
+import {TrackingResult} from '#tracking/contract.ts'
+import {CheckTracker, TrackerPull, gateCutover, trackerProblem} from '#tracking/screen.ts'
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: ReadBoard})
@@ -79,6 +67,7 @@ const Model = Schema.Struct({
 	importNotice: Schema.UndefinedOr(Schema.String),
 	paste: BookingDraft,
 	route: TripsRoute,
+	trackerNotice: Schema.UndefinedOr(Schema.String),
 	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
 	woke: Schema.UndefinedOr(DateTimeUtcFromFiniteMillis)
 })
@@ -105,6 +94,8 @@ const Message = UiSchema.TaggedEnum({
 	Reread: {foreground: Schema.Boolean},
 	Route: {route: TripsRoute},
 	Select: {id: Schema.String},
+	TrackerChecked: {result: TrackingResult},
+	TrackerPulled: TrackerPull.fields,
 	TripTime: {row: TravelTime}
 })
 type Message = typeof Message.Type
@@ -140,16 +131,6 @@ function offerAirport(model: Model, now: DateTime.Utc) {
 function saveTravel(row: TravelTime) {
 	return Command.map(Run.make({action: Action.cases.TripTime.make({row})}), Message.Reported)
 }
-function gateCutover(at: DateTime.Utc) {
-	return Subscription.make('gate-expiry', DateTime.toEpochMillis(at), () =>
-		Stream.fromEffect(
-			Effect.gen(function* () {
-				yield* Effect.sleep(Duration.max(Duration.zero, DateTime.distance(yield* DateTime.now, at)))
-				return Message.GateExpired({now: DateTime.max(at, yield* DateTime.now)})
-			})
-		)
-	)
-}
 const Screen = Component.define({
 	message: Message,
 	model: Model,
@@ -160,7 +141,8 @@ const Screen = Component.define({
 			...model,
 			airportQuestion: undefined,
 			dialog: undefined,
-			paste: {...model.paste, selection: undefined, state: 'ready'}
+			paste: {...model.paste, selection: undefined, state: 'ready'},
+			trackerNotice: undefined
 		}) satisfies Model
 }).make({
 	init: $ => ({
@@ -173,6 +155,7 @@ const Screen = Component.define({
 		importNotice: undefined,
 		paste: emptyBooking,
 		route: $.props.route,
+		trackerNotice: undefined,
 		woke: undefined
 	}),
 	parts: (p, model) => {
@@ -183,6 +166,7 @@ const Screen = Component.define({
 		const snapshot = Option.getOrUndefined(AsyncResult.value(model.board))
 		const flights = snapshot?.flights
 		const travel = snapshot?.travel ?? []
+		const next = Option.getOrUndefined(Option.flatMap(Option.fromUndefinedOr(flights), rows => boardOf(rows, now)))
 		const target = targetOf(model.route)
 		function resolvedId() {
 			if (flights === undefined || target === undefined) return target?.id
@@ -190,8 +174,8 @@ const Screen = Component.define({
 		}
 		const id = resolvedId()
 		function findFlight() {
+			if (id === undefined) return next
 			if (flights === undefined) return undefined
-			if (id === undefined) return Option.getOrUndefined(boardOf(flights, now))
 			return Option.getOrUndefined(HashMap.get(flightIndex(flights).byId, id))
 		}
 		const flight = findFlight()
@@ -270,6 +254,12 @@ const Screen = Component.define({
 		function readItinerary() {
 			if (loaded) return itinerary(flights, now, travel)
 			return undefined
+		}
+		function refresh(pane: TrackerPull['pane'], at?: FlightId) {
+			return {
+				press: p.part((el, event: string) => el.on(event, Message.TrackerPulled({id: at, pane}))),
+				refreshing: p.isRunning(CheckTracker, {pane})
+			}
 		}
 
 		return {
@@ -352,6 +342,7 @@ const Screen = Component.define({
 					})
 				)
 			},
+			tracker: {detail: refresh('detail', flight?.id), list: refresh('list', next?.id), notice: model.trackerNotice},
 			travelFailed: AsyncResult.isFailure(model.board)
 		}
 	},
@@ -377,7 +368,7 @@ const Screen = Component.define({
 				),
 			Subscription.make('push', registering),
 			travelPrompts<Message>(airportMessage, $.model.airportQuestion, offerAirport($.model, now)),
-			Option.getOrUndefined(Option.map(expires, gateCutover)),
+			gateCutover(expires, at => Message.GateExpired({now: at})),
 			Subscription.make(
 				'foreground',
 				Stream.map(activated, () => Message.Reread({foreground: true}))
@@ -409,7 +400,8 @@ const Screen = Component.define({
 				board: AsyncResult.initial(),
 				dialog: undefined,
 				importNotice: undefined,
-				paste: emptyBooking
+				paste: emptyBooking,
+				trackerNotice: undefined
 			})
 		},
 		AirportAnswer: ($, message) => {
@@ -538,7 +530,7 @@ const Screen = Component.define({
 		},
 		Route: ($, message) =>
 			slide(
-				$.evolve({dialog: undefined, importNotice: undefined, route: message.route}),
+				$.evolve({dialog: undefined, importNotice: undefined, route: message.route, trackerNotice: undefined}),
 				isOpen,
 				$.model.route,
 				message.route
@@ -548,6 +540,15 @@ const Screen = Component.define({
 				onNone: () => $.model,
 				onSome: found => $.run(navigateTo($.model.route, flightRoute(found)))
 			}),
+		TrackerChecked: ($, message) => {
+			const trackerNotice = trackerProblem(message.result)
+			if (trackerNotice === undefined) return $.model
+			return $.evolve({trackerNotice})
+		},
+		TrackerPulled: ($, message) =>
+			$.evolve({trackerNotice: undefined}).run(
+				Command.map(CheckTracker.make({id: message.id, pane: message.pane}), result => Message.TrackerChecked({result}))
+			),
 		TripTime: ($, message) => $.evolve({error: undefined}).run(saveTravel(message.row))
 	}
 })

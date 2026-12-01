@@ -391,28 +391,35 @@ function drawing(appearance: Scheme, notice?: string) {
 			return {...sheet, height: 0.6}
 		},
 		posture: (_h, pass) => pass,
-		stage: (h, options, report) =>
-			h.view.style({flex: 1}).children(
-				ListDetail<never, never>(h, options, appearance, system, {scrollRows: true}),
-				(report ?? notice) !== undefined &&
+		stage: (h, options, report, tracker) => {
+			const alert = report ?? tracker.notice
+			const message = alert ?? notice
+			return h.view.style({flex: 1}).children(
+				ListDetail<never, never>(h, options, appearance, system, {
+					...(options.list.state.state !== 'loading' && {refresh: tracker}),
+					scrollRows: true
+				}),
+				message !== undefined &&
 					h.text
 						.style({
 							...styles.body,
 							backgroundColor: styles.control.backgroundColor,
 							bottom: 16,
 							left: 16,
+							...(tracker.notice !== undefined && {maxWidth: '90%'}),
 							padding: 10,
 							position: 'absolute'
 						})
 						.prop(
 							'accessibilityRole',
-							Boolean.match(report === undefined, {
+							Boolean.match(alert === undefined, {
 								onFalse: Function.constant('alert'),
 								onTrue: Function.constant('text')
 							})
 						)
-						.children(report ?? notice)
+						.children(message)
 			)
+		}
 	} satisfies TripsUi<H, Content, View.Content<never>>
 }
 

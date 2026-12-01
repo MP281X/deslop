@@ -53,9 +53,9 @@ import type {BookingDraft} from '#flights/screen.ts'
 import {byDeparture} from '#flights/shared.ts'
 import {PhoneId, PushBundle} from '#push/contract.ts'
 import type {Device} from '#push/contract.ts'
+import {trackerLayer} from '#tracking/screen.ts'
 
 const EMPTY: Board = {flights: [], travel: []}
-
 const search = {pane: Schema.optionalKey(Schema.Literals(['list', 'detail']))}
 export type TripsRoute = typeof TripsRoute.Type
 export const TripsRoute = Route.union({
@@ -185,10 +185,6 @@ function reduceBoard(before: ReadBoard, event: BoardEvent) {
 	} satisfies ReadBoard
 }
 
-function foldBoard<E, R>(events: Stream.Stream<BoardEvent, E, R>) {
-	return pipe(events, Stream.scan(Function.constant(EMPTY), reduceBoard), Stream.drop(1))
-}
-
 // Only a cut not already on the board gets the acknowledged write; the live stream remains authoritative.
 export function applyBooking(board: ReadBoard, booking: BookingImport): ReadBoard {
 	if (
@@ -230,7 +226,13 @@ function makeReads(
 			if (get(ownerAtom) !== account || get(shell.blocked)) return Stream.never
 			const generation = get(shell.credentials)
 			// Fold each connection's deltas before recovering the read, so only a real flight snapshot can lift a refusal.
-			const live = foldBoard(Stream.unwrap(Effect.map(Client, call => call('flights.events', undefined))))
+			const live = pipe(
+				Client,
+				Effect.map(call => call('flights.events', undefined)),
+				Stream.unwrap,
+				Stream.scan(Function.constant(EMPTY), reduceBoard),
+				Stream.drop(1)
+			)
 			return Option.match(device.cache, {
 				onNone: () => keepValueThroughOutages(get, live, reconnectOnDrop),
 				onSome: cache => {
@@ -355,11 +357,6 @@ function makeReads(
 			)
 		}
 	})
-	// Reads the board and travel times again when the iPhone comes to the front.
-	function refresh(registry: AtomRegistry.AtomRegistry) {
-		const account = registry.get(ownerAtom)
-		if (account !== undefined) registry.refresh(boardAtoms(account))
-	}
 	function write<A, E>(registry: AtomRegistry.AtomRegistry, effect: Effect.Effect<A, E, Client>) {
 		return pipe(
 			registry,
@@ -370,10 +367,19 @@ function makeReads(
 	return {
 		account: shell.account,
 		boardAtoms,
+		check(registry: AtomRegistry.AtomRegistry, id: FlightId) {
+			return write(
+				registry,
+				Effect.flatMap(Client, call => call('tracking.refresh', {id}))
+			)
+		},
 		exclusive,
 		generation: shell.credentials,
 		owner: ownerAtom,
-		refresh,
+		refresh(registry: AtomRegistry.AtomRegistry) {
+			const account = registry.get(ownerAtom)
+			if (account !== undefined) registry.refresh(boardAtoms(account))
+		},
 		register,
 		remove: (registry: AtomRegistry.AtomRegistry, id: FlightId) =>
 			write(
@@ -395,15 +401,12 @@ function makeReads(
 	}
 }
 
-export class TripsReads extends Context.Service<TripsReads, ReturnType<typeof makeReads>>()(
-	'@deslop/trips/reads/TripsReads'
-) {
-	static readonly layer = Layer.effect(
-		this,
-		Effect.gen(function* () {
-			return makeReads(yield* Shell, yield* Handset, yield* Semaphore.make(1))
-		})
-	)
+export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/reads/TripsReads', {
+	make: Effect.gen(function* () {
+		return makeReads(yield* Shell, yield* Handset, yield* Semaphore.make(1))
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
 }
 
 // The registration of this iPhone's tokens, running while someone is signed in.
@@ -593,8 +596,5 @@ export class CloseFlight extends Command.Service<CloseFlight>()('Trips/CloseFlig
 	static readonly layer = this.toLayer(backOrHome(TripsRoute.Home({search: {}})))
 }
 
-// Trips' own part of what a host mounts on: its reads, and the commands that run on them and on the device.
-export const layerTrips = Layer.provideMerge(
-	Layer.mergeAll(Run.layer, ImportBooking.layer, Reload.layer, OpenUrl.layer, CloseFlight.layer),
-	TripsReads.layer
-)
+const commands = Layer.mergeAll(Run.layer, ImportBooking.layer, Reload.layer, OpenUrl.layer, CloseFlight.layer)
+export const layerTrips = pipe(commands, Layer.merge(trackerLayer(TripsReads)), Layer.provideMerge(TripsReads.layer))

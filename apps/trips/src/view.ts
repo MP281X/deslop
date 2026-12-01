@@ -33,7 +33,7 @@ export type TripsUi<H, C, S> = Components<H, C, S> & {
 	// The boarding pass's parts, with the next step alone above the half fold when there is one.
 	posture: (host: H, pass: readonly PaneLeaf<C>[], half?: PaneLeaf<C>) => readonly PaneLeaf<C>[]
 	// What went wrong with the last thing asked, over the page.
-	stage: (host: H, options: ListOptions<C>, report: string | Absent) => S
+	stage: (host: H, options: ListOptions<C>, report: string | Absent, tracker: TripsScreen['tracker']) => S
 }
 
 // What a value that may be absent draws, as one element or none.
@@ -531,6 +531,7 @@ export function Workspace<H extends View.HelperBase<never, unknown>, C extends V
 			selection: screen.selection,
 			sheet: sheet(host, ui, screen)
 		} satisfies ListOptions<C | View.Child<never>>,
-		Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined})
+		Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined}),
+		screen.tracker
 	)
 }
