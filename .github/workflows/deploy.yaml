@@ -51,7 +51,18 @@ jobs:
       - name: Build
         run: vp run build
       - name: Probe each built server's authorization
-        run: for app in auth deploy gateway opm portfolio scope stash trips; do node "apps/$app/dist/server.js" probe; done
+        run: |
+          apps=(auth deploy gateway opm portfolio scope stash trips)
+          logs=$(mktemp -d)
+          status=0
+          printf '%s\n' "${apps[@]}" |
+            xargs -n 1 -P 4 bash -c 'node "apps/$2/dist/server.js" probe > "$1/$2.log" 2>&1 || exit 1' _ "$logs" || status=$?
+          for app in "${apps[@]}"; do
+            echo "::group::$app"
+            cat "$logs/$app.log"
+            echo "::endgroup::"
+          done
+          exit "$status"
       - name: Test
         run: vp run test
 
@@ -138,11 +149,13 @@ jobs:
           run-install: true
       - name: Prepare the iPhone app
         run: |
-          vp run iphone:prepare
+          TIMEFORMAT='Expo prebuild: %3Rs'
+          time vp run iphone:prepare
           # Prebuild writes the config's version into Info.plist. The archive's version settings apply to the app and its extensions alike.
           plutil -replace CFBundleShortVersionString -string '$(MARKETING_VERSION)' ios/*/Info.plist
           plutil -replace CFBundleVersion -string '$(CURRENT_PROJECT_VERSION)' ios/*/Info.plist
-          (cd ios && pod install)
+          TIMEFORMAT='CocoaPods install: %3Rs'
+          time (cd ios && pod install)
       - name: Sign and upload to TestFlight
         id: upload
         env:
@@ -172,7 +185,8 @@ jobs:
           workspace=${workspaces[0]}
           scheme=$(basename "$workspace" .xcworkspace)
           # Ad hoc signing preserves entitlements without a device profile. Export applies the App Store signature.
-          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' \
+          TIMEFORMAT='Xcode archive: %3Rs'
+          time xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/App.xcarchive" "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" \
             CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES \
             "MARKETING_VERSION=0.1.$RELEASE_NUMBER" "CURRENT_PROJECT_VERSION=$RELEASE_NUMBER" archive
@@ -195,7 +209,8 @@ jobs:
           </dict>
           </plist>
           EOF
-          sign_with_xcode -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+          TIMEFORMAT='Xcode sign and upload: %3Rs'
+          time sign_with_xcode -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export"
           jq -n --arg app "$APP" --arg build "$RELEASE_NUMBER" --arg fingerprint "$FINGERPRINT" --arg commit "$GITHUB_SHA" \
             '{app: $app, version: "0.1.\($build)", build: $build, fingerprint: $fingerprint, commit: $commit}' > "$RUNNER_TEMP/receipt.json"

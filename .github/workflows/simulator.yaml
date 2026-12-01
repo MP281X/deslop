@@ -23,33 +23,41 @@ jobs:
       group: fingerprint-${{ github.ref }}
       cancel-in-progress: true
     outputs:
-      simulator: ${{ steps.fingerprint.outputs.simulator }}
+      simulator: ${{ steps.fingerprint.outputs.simulator || '[]' }}
     steps:
+      # A stack's top branch holds every lower layer's commits, so only it builds.
+      - name: Check whether this branch tops its stack
+        id: stack
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          above=$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$GITHUB_REF_NAME" --state open --json url --jq '.[].url')
+          if [[ -z $above ]]; then echo "top=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v7
+        if: steps.stack.outputs.top == 'true'
       - uses: voidzero-dev/setup-vp@v1.22.0
+        if: steps.stack.outputs.top == 'true'
         with:
           node-version: '26'
           run-install: true
-      # A stack's top branch holds every lower layer's commits, so only it builds. The recipe hash also changes when the workflow changes how it builds.
+      # The recipe hash also changes when the workflow changes how it builds.
       - name: Find builds for each fingerprint
         id: fingerprint
+        if: steps.stack.outputs.top == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           builds=()
-          above=$(gh pr list --base "$GITHUB_REF_NAME" --state open --json url --jq '.[].url')
-          if [[ -z $above ]]; then
-            recipe=$(git rev-parse HEAD:.github/workflows/simulator.yaml | sha256sum | cut -c1-12)
-            for app in auth deploy gateway opm portfolio scope stash trips; do
-              native=$(cd "apps/$app" && vp exec expo-updates runtimeversion:resolve --platform ios | jq -er .runtimeVersion)
-              # Simulator builds embed the branch's JavaScript as well as its native runtime.
-              bundle=$(git rev-parse "HEAD:apps/$app" HEAD:packages HEAD:package.json HEAD:pnpm-lock.yaml HEAD:pnpm-workspace.yaml HEAD:vite.config.ts)
-              fingerprint=$(printf '%s\n' "$native" "$bundle" | sha256sum | cut -c1-64)
-              artifact="$app-simulator-$fingerprint-$recipe"
-              held=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not)] | length')
-              if [[ $held == 0 ]]; then builds+=("$(jq -cn --arg app "$app" --arg artifact "$artifact" '{$app, $artifact}')"); fi
-            done
-          fi
+          recipe=$(git rev-parse HEAD:.github/workflows/simulator.yaml | sha256sum | cut -c1-12)
+          for app in auth deploy gateway opm portfolio scope stash trips; do
+            native=$(cd "apps/$app" && vp exec expo-updates runtimeversion:resolve --platform ios | jq -er .runtimeVersion)
+            # Simulator builds embed the branch's JavaScript as well as its native runtime.
+            bundle=$(git rev-parse "HEAD:apps/$app" HEAD:packages HEAD:package.json HEAD:pnpm-lock.yaml HEAD:pnpm-workspace.yaml HEAD:vite.config.ts)
+            fingerprint=$(printf '%s\n' "$native" "$bundle" | sha256sum | cut -c1-64)
+            artifact="$app-simulator-$fingerprint-$recipe"
+            held=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not)] | length')
+            if [[ $held == 0 ]]; then builds+=("$(jq -cn --arg app "$app" --arg artifact "$artifact" '{$app, $artifact}')"); fi
+          done
           echo "simulator=$(jq -sc . <<< "${builds[*]}")" >> "$GITHUB_OUTPUT"
 
   simulator:
@@ -88,17 +96,21 @@ jobs:
         env:
           APP: ${{ matrix.app }}
         run: |
-          vp run iphone:prepare
-          (cd ios && pod install)
+          TIMEFORMAT='Expo prebuild: %3Rs'
+          time vp run iphone:prepare
+          TIMEFORMAT='CocoaPods install: %3Rs'
+          time (cd ios && pod install)
           workspaces=(ios/*.xcworkspace)
           workspace=${workspaces[0]}
           scheme=$(basename "$workspace" .xcworkspace)
           # Keep ad hoc signing for the embedded extensions and build only for the Apple silicon host.
-          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS Simulator' \
+          TIMEFORMAT='Xcode Simulator build: %3Rs'
+          time xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/derived" ARCHS=arm64 CODE_SIGN_IDENTITY=- \
             "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" build
           mv "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/"*.app "$RUNNER_TEMP/${APP}dev.app"
-          tar -czf "$RUNNER_TEMP/simulator.tar.gz" -C "$RUNNER_TEMP" "${APP}dev.app"
+          TIMEFORMAT='Pack Simulator app: %3Rs'
+          time tar -czf "$RUNNER_TEMP/simulator.tar.gz" -C "$RUNNER_TEMP" "${APP}dev.app"
       - name: Upload the Simulator app
         if: steps.artifact.outputs.needed == 'true'
         uses: actions/upload-artifact@v7
