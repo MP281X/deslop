@@ -1,12 +1,27 @@
 import {assert, it} from '@effect/vitest'
 
-import {Context, Deferred, Effect, Fiber, Function, Layer, Option, Queue, Ref, Stream, pipe} from 'effect'
+import {
+	Context,
+	Deferred,
+	Effect,
+	Fiber,
+	Function,
+	Layer,
+	MutableHashMap,
+	Option,
+	Queue,
+	Ref,
+	Schema,
+	Stream,
+	pipe
+} from 'effect'
 
 // oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The registry drives the lifecycle's account state, with no UI or transport.
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 
 import {accountLifecycle, signOutPresentation, signOutProblem} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
+import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {AuthError, UserId} from '#shared/auth.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
@@ -248,5 +263,44 @@ it.effect(
 			signOutPresentation(app.registry.get(app.lifecycle.account), app.registry.get(app.lifecycle.outcome)),
 			{problem: text, signOutGate: undefined}
 		)
+	})
+)
+
+it.effect(
+	'a saved view can appear before Auth but never admits a caller and is erased when Auth names another owner',
+	Effect.fnUntraced(function* () {
+		const entries = MutableHashMap.empty<SnapshotEntry, string>()
+		const storage = {
+			read: entry => Effect.sync(() => MutableHashMap.get(entries, entry)),
+			remove: entry =>
+				Effect.sync(() => {
+					MutableHashMap.remove(entries, entry)
+				}),
+			write: (entry, text) =>
+				Effect.sync(() => {
+					MutableHashMap.set(entries, entry, text)
+				})
+		} satisfies SnapshotStorage
+		const host = {
+			acceptSignIn: Effect.succeedNone,
+			endSession: Effect.succeed({local: 'ended', remote: 'confirmed'} as const),
+			read: Effect.succeed(github),
+			snapshot: {app: 'trips', origin: 'https://trips.example', storage}
+		} satisfies AccountHost
+		const admitted = yield* mount(Layer.succeed(Host, host))
+		yield* AtomRegistry.getResult(admitted.registry, admitted.lifecycle.account)
+		yield* admitted.lifecycle.snapshot(Schema.String).save(0, 'Own flight')
+		const answer = yield* Deferred.make<typeof github>()
+		const reopening = yield* mount(Layer.succeed(Host, {...host, read: Deferred.await(answer)}))
+		const copy = reopening.lifecycle.snapshot(Schema.String)
+		assert.deepStrictEqual(yield* copy.load, Option.some({signOut: true, value: 'Own flight'}))
+		assert.isTrue(AsyncResult.isInitial(reopening.registry.get(reopening.lifecycle.account)))
+
+		const other = {...github, id: UserId.make('github:2')}
+		yield* Deferred.succeed(answer, other)
+		assert.deepStrictEqual(yield* AtomRegistry.getResult(reopening.registry, reopening.lifecycle.account), other)
+		assert.strictEqual(reopening.registry.get(reopening.lifecycle.credentials), 1)
+		assert.strictEqual(MutableHashMap.size(entries), 0)
+		assert.deepStrictEqual(yield* copy.load, Option.none())
 	})
 )

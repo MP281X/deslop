@@ -5,8 +5,8 @@ import {Array, Boolean, Cause, DateTime, Function, HashMap, Option, Predicate, S
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
-import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
+import type {ToolbarOptions} from '@deslop/components/model'
+import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
 import {observeRead, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -24,26 +24,33 @@ import {
 	Reload,
 	Run,
 	TripsReads,
-	TripsRoute,
 	WriteCause,
 	activated,
 	applyBooking,
-	flightRoute,
-	hasFlight,
 	intentOf,
-	isOpen,
+	keepBoard,
 	olderBoard,
 	pasted,
 	registering,
+	reopenBoard,
 	tapped,
-	targetOf,
 	writeProblem
 } from './reads.ts'
 
 import {FlightId, PlaceCode, ReadBoard, TravelTime} from '#flights/contract.ts'
 import {BookingDraft, TicketSelection, emptyBooking, hasDraft, importSummary, importing} from '#flights/screen.ts'
-import {nextGateExpiry, titleOf} from '#flights/shared.ts'
-import {TravelQuestion, airportMenu, boardingPass, itinerary, travelPrompts, travelQuestion} from '#itinerary/screen.ts'
+import {nextGateExpiry} from '#flights/shared.ts'
+import {LocalBoard, TripsRoute, flightRoute, hasFlight, isOpen, targetOf} from '#itinerary/contract.ts'
+import {
+	TravelQuestion,
+	airportAction,
+	boardingPass,
+	deleteAction,
+	itinerary,
+	toolbarButton,
+	travelPrompts,
+	travelQuestion
+} from '#itinerary/screen.ts'
 import {boardOf, flightIndex, nextBoardOf, openedFlight} from '#itinerary/shared.ts'
 import {TrackingResult} from '#tracking/contract.ts'
 import {CheckTracker, TrackerPull, gateCutover, trackerProblem} from '#tracking/screen.ts'
@@ -62,6 +69,8 @@ const Model = Schema.Struct({
 	airportAsked: Schema.Array(PlaceCode),
 	airportQuestion: Schema.UndefinedOr(TravelQuestion),
 	board: BoardRead,
+	copy: Schema.UndefinedOr(LocalBoard),
+	copyReady: Schema.Boolean,
 	dialog: Schema.UndefinedOr(Dialog),
 	error: Schema.UndefinedOr(Schema.String),
 	importNotice: Schema.UndefinedOr(Schema.String),
@@ -90,6 +99,7 @@ const Message = UiSchema.TaggedEnum({
 	PasteSubmit: {},
 	PasteText: {text: Schema.String},
 	PasteVisibility: {open: Schema.Boolean},
+	Reopened: {copy: Schema.UndefinedOr(LocalBoard)},
 	Reported: {error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean},
 	Reread: {foreground: Schema.Boolean},
 	Route: {route: TripsRoute},
@@ -111,12 +121,6 @@ function navigateTo(from: TripsRoute, to: TripsRoute) {
 function importBooking(intent: ImportIntent) {
 	return Command.map(ImportBooking.make({intent}), (outcome: ImportOutcome) => Message.Imported({outcome}))
 }
-type ToolbarItem = {action: ToolbarAction; messages: readonly {id: string; onPress: Message}[]}
-
-function toolbarButton(action: ToolbarAction, onPress: Message) {
-	return {action, messages: [{id: action.id, onPress}]} satisfies ToolbarItem
-}
-
 const travelPress = {time: (row: TravelTime) => Message.TripTime({row}), url: (url: string) => Message.OpenUrl({url})}
 const airportMessage = {
 	answer: (row?: TravelTime) => Message.AirportAnswer({row}),
@@ -140,6 +144,8 @@ const Screen = Component.define({
 		({
 			...model,
 			airportQuestion: undefined,
+			copy: undefined,
+			copyReady: false,
 			dialog: undefined,
 			paste: {...model.paste, selection: undefined, state: 'ready'},
 			trackerNotice: undefined
@@ -150,6 +156,8 @@ const Screen = Component.define({
 		airportAsked: [],
 		airportQuestion: undefined,
 		board: AsyncResult.initial(),
+		copy: undefined,
+		copyReady: false,
 		dialog: undefined,
 		error: undefined,
 		importNotice: undefined,
@@ -162,8 +170,11 @@ const Screen = Component.define({
 		const pending = Boolean.some([p.isRunning(Run), p.isRunning(ImportBooking)])
 		const now = DateTime.max(p.props.now, model.woke ?? p.props.now)
 		const accountFailure = blockingFailure(model.account)
-		const problem = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
-		const snapshot = Option.getOrUndefined(AsyncResult.value(model.board))
+		const failureCause = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
+		const live = Option.getOrUndefined(AsyncResult.value(model.board))
+		const local = live === undefined && model.copy !== undefined && !isDeniedCause(failureCause ?? Cause.empty)
+		const problem = Boolean.match(local, {onFalse: () => failureCause, onTrue: Function.constUndefined})
+		const snapshot = live ?? Option.getOrUndefined(Option.liftPredicate(model.copy?.board, () => local))
 		const flights = snapshot?.flights
 		const travel = snapshot?.travel ?? []
 		const next = Option.getOrUndefined(Option.flatMap(Option.fromUndefinedOr(flights), rows => boardOf(rows, now)))
@@ -196,54 +207,30 @@ const Screen = Component.define({
 					{disabled: pending, id: 'paste', label: 'Paste booking', symbol: 'document.on.clipboard'},
 					Message.PasteVisibility({open: true})
 				),
-				() => loaded
+				() => loaded && !local
 			)
 		])
 		function readPass() {
 			if (!loaded || flight === undefined) return undefined
-			return boardingPass(flight, flights, now, travel)
+			return boardingPass(flight, flights, now, travel, !local)
 		}
 		const board = readPass()
-		function airport() {
-			if (flight === undefined || board?.toAirport !== true) return []
-			const menu = airportMenu<Message>(flight, travel, pending, travelPress)
-			if (Array.isReadonlyArrayEmpty(menu)) return []
-			return [
-				{
-					action: {
-						id: 'airport',
-						label: 'Airport travel',
-						menu: Array.map(menu, item => ({
-							...(Predicate.hasProperty(item, 'checked') && {checked: item.checked}),
-							...(Predicate.hasProperty(item, 'disabled') && {disabled: item.disabled}),
-							id: item.id,
-							label: item.label
-						})),
-						symbol: 'location'
-					},
-					messages: menu
-				} satisfies ToolbarItem
-			]
-		}
-		function more() {
-			if (!loaded || flight === undefined) return []
-			return [
-				{
-					action: {
-						disabled: pending,
-						id: 'more',
-						label: 'More',
-						menu: [{destructive: true, disabled: pending, id: 'delete', label: 'Delete'}],
-						symbol: 'ellipsis'
-					},
-					messages: [{id: 'delete', onPress: Message.OpenedDelete({id: flight.id, name: titleOf(flight)})}]
-				} satisfies ToolbarItem
-			]
-		}
-		const detailToolbar = [...airport(), ...more()]
+
+		const travelOptions = Option.toArray(
+			Option.filter(Option.fromUndefinedOr(flight), () => !local && board?.toAirport === true)
+		)
+		const detailToolbar = [
+			...Array.flatMap(travelOptions, found => airportAction<Message>(found, travel, pending, travelPress)),
+			...Array.map(Array.getSomes([Option.filter(Option.fromUndefinedOr(flight), () => loaded && !local)]), found =>
+				deleteAction(found, pending, (flightId, name) => Message.OpenedDelete({id: flightId, name}))
+			)
+		]
 		// What the page says when the flights did not load for a reason the shell does not answer.
 		function failure() {
 			if (problem === undefined || isDeniedCause(problem)) return undefined
+			if (model.copyReady && Option.exists(Cause.findErrorOption(problem), isDropped)) {
+				return 'No saved board on this device'
+			}
 			if (Option.isSome(accountFailure)) return 'Couldn’t load Trips'
 			return 'Couldn’t load flights'
 		}
@@ -264,7 +251,9 @@ const Screen = Component.define({
 
 		return {
 			board,
-			canSignOut: loaded && Option.exists(AsyncResult.value(model.account), user => user.signOut),
+			canSignOut:
+				loaded &&
+				(Option.exists(AsyncResult.value(model.account), user => user.signOut) || (local && model.copy.signOut)),
 			cancel: p.part((el, event: string) =>
 				el.on(
 					event,
@@ -295,6 +284,7 @@ const Screen = Component.define({
 			}),
 			itinerary: readItinerary(),
 			loading: problem === undefined && flights === undefined && !notFound,
+			local,
 			missing,
 			paste: p.part((el, event: string) => el.on(event, Message.PasteVisibility({open: true}))),
 			pasteOpen: model.paste.open,
@@ -342,7 +332,12 @@ const Screen = Component.define({
 					})
 				)
 			},
-			tracker: {detail: refresh('detail', flight?.id), list: refresh('list', next?.id), notice: model.trackerNotice},
+			tracker: {
+				detail: refresh('detail', flight?.id),
+				enabled: !local,
+				list: refresh('list', next?.id),
+				notice: model.trackerNotice
+			},
 			travelFailed: AsyncResult.isFailure(model.board)
 		}
 	},
@@ -351,6 +346,8 @@ const Screen = Component.define({
 		const now = DateTime.max($.props.now, $.model.woke ?? $.props.now)
 		const expires = Option.flatMap(AsyncResult.value($.model.board), board => nextGateExpiry(board.flights, now))
 		return [
+			reopenBoard(copy => Message.Reopened({copy})),
+			keepBoard($.model.route, $.model.copyReady),
 			Router.subscription(TripsRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
 				'account',
@@ -418,6 +415,12 @@ const Screen = Component.define({
 		Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
 		Board: ($, message) => {
 			if (olderBoard($.model.board, message.result)) return $.model
+			const copy = Boolean.match(
+				AsyncResult.isSuccess(message.result) ||
+					(AsyncResult.isFailure(message.result) && isDeniedCause(message.result.cause)),
+				{onFalse: () => $.model.copy, onTrue: Function.constUndefined}
+			)
+			const step = $.evolve({board: message.result, copy})
 			const dialog = $.model.dialog
 			if (
 				dialog !== undefined &&
@@ -425,9 +428,9 @@ const Screen = Component.define({
 				!dialog.pending &&
 				Option.exists(AsyncResult.value(message.result), board => !hasFlight(board.flights, dialog.id))
 			) {
-				return $.evolve({board: message.result, dialog: undefined})
+				return step.evolve({dialog: undefined})
 			}
-			return $.evolve({board: message.result})
+			return step
 		},
 		ClosedDialog: $ => {
 			if ($.model.dialog === undefined || (Dialog.isAnyOf(['Delete'])($.model.dialog) && $.model.dialog.pending)) {
@@ -518,6 +521,7 @@ const Screen = Component.define({
 			if (message.open === $.model.paste.open || importing($.model.paste)) return $.model
 			return $.evolve({error: undefined, importNotice: undefined, paste: {...emptyBooking, open: message.open}})
 		},
+		Reopened: ($, message) => $.evolve({copy: message.copy, copyReady: true}),
 		Reported: ($, message) => {
 			if (message.error !== undefined) return $.evolve({error: writeProblem(message.error)})
 			if (!message.saved) return $.model

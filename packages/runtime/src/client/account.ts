@@ -8,6 +8,7 @@ import {
 	MutableRef,
 	Option,
 	Result,
+	Schedule,
 	Schema,
 	Semaphore,
 	pipe
@@ -18,6 +19,8 @@ import type {Headers} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
 import type {AtomRegistry} from 'effect/reactivity'
 
+import {deviceSnapshots} from '#client/snapshot.ts'
+import type {SnapshotHost} from '#client/snapshot.ts'
 import {AuthError, isDenied, needsSignIn, outageUnlessRefused} from '#shared/auth.ts'
 import {ACCOUNT_PATH, Account} from '#shared/schema.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
@@ -92,6 +95,7 @@ export type AccountHost<R = never> = {
 	}
 	readonly read: Effect.Effect<Account, AuthError, R>
 	readonly recordFirstValue?: (value: FirstValue) => Effect.Effect<void>
+	readonly snapshot?: SnapshotHost
 }
 
 const notCurrent = AuthError.make({error: 'access_denied', message: 'The account changed; try again'})
@@ -109,6 +113,18 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const changingAtom = Atom.keepAlive(Atom.make(false))
 	const blockedAtom = Atom.readable(get => get(changingAtom) || get(sealedAtom) || get(verifyingAtom))
 	const commits = Semaphore.makeUnsafe(1)
+	const snapshots = Option.map(Option.fromUndefinedOr(host.snapshot), deviceSnapshots)
+	const confirmed = MutableRef.make(Option.none<Account>())
+	const copiedFrom = MutableRef.make(Option.none<Account['id']>())
+	const copyAllowed = MutableRef.make(true)
+	const clearCopy = pipe(
+		snapshots,
+		Option.match({onNone: () => Effect.succeed(true), onSome: cache => cache.clear}),
+		Effect.map(cleared => {
+			MutableRef.set(copiedFrom, Option.none())
+			return Option.liftPredicate('Could not clear offline data on this device.', () => !cleared)
+		})
+	)
 	const offlineAllowedAtom = Atom.keepAlive(Atom.make(true))
 	const checking = MutableRef.make(Option.none<number>())
 	const measured = MutableRef.make(Option.none<number>())
@@ -117,6 +133,8 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	}
 
 	function advance() {
+		MutableRef.set(confirmed, Option.none())
+		MutableRef.set(copyAllowed, false)
 		Atom.batch(() => {
 			registry.set(offlineAllowedAtom, false)
 			registry.set(currentAtom, AsyncResult.initial(true))
@@ -136,6 +154,48 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				})
 			)
 		)
+	}
+
+	function snapshot<A>(schema: Schema.Codec<A, unknown>) {
+		const codec = Option.map(snapshots, cache => cache.snapshot(schema))
+		const load = Effect.gen(function* () {
+			const cache = Option.getOrUndefined(codec)
+			if (generation() !== 0 || !MutableRef.get(copyAllowed) || cache === undefined) return Option.none()
+			const found = yield* Effect.map(cache.load, Option.getOrUndefined)
+			if (generation() !== 0 || !MutableRef.get(copyAllowed) || found === undefined) return Option.none()
+			if (Option.exists(MutableRef.get(confirmed), owner => owner.id !== found.key.owner)) {
+				yield* Effect.ignore(commit(0, clearCopy), {log: 'Warn', message: 'The credential epoch changed during reopen'})
+				return Option.none()
+			}
+			MutableRef.set(copiedFrom, Option.some(found.key.owner))
+			return Option.some({signOut: found.key.signOut, value: found.value})
+		})
+		function save(expected: number, value: A) {
+			return Effect.ignore(
+				commit(
+					expected,
+					Effect.suspend(() => {
+						const account = Option.getOrUndefined(MutableRef.get(confirmed))
+						const cache = Option.getOrUndefined(codec)
+						if (account === undefined || cache === undefined) return Effect.void
+						return cache.save(account, value)
+					})
+				),
+				{log: 'Warn', message: 'The offline copy could not be saved'}
+			)
+		}
+		return {load, save}
+	}
+
+	function refuseSnapshot(expected: number) {
+		return Effect.suspend(() => {
+			if (generation() !== expected || Option.isNone(snapshots)) return Effect.void
+			MutableRef.set(copyAllowed, false)
+			return Effect.ignore(commit(expected, clearCopy), {
+				log: 'Warn',
+				message: 'The credential epoch changed during refusal'
+			})
+		})
 	}
 
 	const keptAccount = Effect.suspend(() => {
@@ -173,9 +233,11 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			return
 		}
 		const clear = registry.get(offlineAllowedAtom)
-		if (Option.isSome(kept)) verify()
+		const clearSnapshot = Option.isSome(snapshots)
+		if (Option.isSome(kept) || (clearSnapshot && MutableRef.get(copyAllowed))) verify()
 		const expected = generation()
 		if (clear) yield* host.offline?.clear ?? Effect.void
+		if (clearSnapshot) yield* clearCopy
 		if (!isCurrent(expected)) return
 		Atom.batch(() => {
 			registry.set(offlineAllowedAtom, false)
@@ -192,14 +254,18 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			kept,
 			old => old.id !== answer.id || old.admin !== answer.admin || old.signOut !== answer.signOut
 		)
+		const differentCopy = Option.exists(MutableRef.get(copiedFrom), owner => owner !== answer.id)
 		const admitted = Option.exists(AsyncResult.error(registry.get(currentAtom)), isDenied)
-		if (replaces || admitted) verify()
+		if (replaces || admitted || differentCopy) verify()
 		const expected = generation()
 		if (replaces) yield* host.offline?.clear ?? Effect.void
+		if (replaces || differentCopy) yield* clearCopy
 		if (!isCurrent(expected)) return
 		yield* host.offline?.save(answer) ?? Effect.void
 		if (!isCurrent(expected)) return
 		Atom.batch(() => {
+			MutableRef.set(confirmed, Option.some(answer))
+			if (Option.isSome(snapshots)) MutableRef.set(copiedFrom, Option.some(answer.id))
 			registry.set(currentAtom, AsyncResult.success(answer))
 			registry.set(offlineAllowedAtom, true)
 			registry.set(savedSessionAtom, false)
@@ -238,6 +304,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		yield* commits.withPermit(
 			Effect.uninterruptible(settle(expected, answer, saved, {end, method: Option.some('account.read'), start}))
 		)
+		return Option.isSome(snapshots) && isCurrent(expected) && Result.isFailure(answer) && !isDenied(answer.failure)
 	})
 
 	const checkAtom = Atom.keepAlive(
@@ -246,11 +313,14 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				if (registry.get(changingAtom)) return Effect.void
 				const expected = generation()
 				MutableRef.set(checking, Option.some(expected))
-				return Effect.ensuring(
+				return pipe(
 					checkAccount(expected),
-					Effect.sync(() => {
-						if (Option.contains(MutableRef.get(checking), expected)) MutableRef.set(checking, Option.none())
-					})
+					Effect.repeat($ => Schedule.while($(Schedule.spaced('2 seconds')), step => step.input)),
+					Effect.ensuring(
+						Effect.sync(() => {
+							if (Option.contains(MutableRef.get(checking), expected)) MutableRef.set(checking, Option.none())
+						})
+					)
 				)
 			})
 		)
@@ -304,16 +374,21 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				return yield* Effect.ensuring(
 					commits.withPermit(
 						Effect.gen(function* () {
-							yield* Option.match(yield* host.offline?.wipe ?? Effect.succeedNone, {
-								onNone: () => Option.getOrElse(accepted, () => Effect.void),
-								onSome: () =>
-									Effect.fail(
-										AuthError.make({
-											error: 'temporarily_unavailable',
-											message: 'Could not clear offline data before signing in.'
-										})
-									)
-							})
+							const copyProblem = yield* clearCopy
+							yield* pipe(
+								yield* host.offline?.wipe ?? Effect.succeedNone,
+								Option.orElse(() => copyProblem),
+								Option.match({
+									onNone: () => Option.getOrElse(accepted, () => Effect.void),
+									onSome: () =>
+										Effect.fail(
+											AuthError.make({
+												error: 'temporarily_unavailable',
+												message: 'Could not clear offline data before signing in.'
+											})
+										)
+								})
+							)
 							registry.set(sealedAtom, false)
 							return true
 						})
@@ -333,11 +408,13 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			return yield* Effect.ensuring(
 				commits.withPermit(
 					Effect.gen(function* () {
+						const copyProblem = yield* clearCopy
 						const ended = yield* host.endSession
-						const result = Option.match(yield* host.offline?.wipe ?? Effect.succeedNone, {
-							onNone: () => ended,
-							onSome: problem => ({...ended, cleanup: problem})
-						})
+						const result = pipe(
+							yield* host.offline?.wipe ?? Effect.succeedNone,
+							Option.orElse(() => copyProblem),
+							Option.match({onNone: () => ended, onSome: problem => ({...ended, cleanup: problem})})
+						)
 						Atom.batch(() => {
 							registry.set(sealedAtom, ended.local === 'unconfirmed')
 							registry.set(outcomeAtom, Option.some(result))
@@ -362,9 +439,11 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		credentials: credentialsAtom,
 		outcome: outcomeAtom,
 		recheck,
+		refuseSnapshot,
 		returned,
 		savedSession: savedSessionAtom,
 		signOut,
-		signingOut: signingOutAtom
+		signingOut: signingOutAtom,
+		snapshot
 	}
 }

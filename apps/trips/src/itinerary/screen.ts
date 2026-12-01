@@ -12,12 +12,13 @@ import {
 	MutableHashMap,
 	Number,
 	Option,
+	Predicate,
 	Schema,
 	Stream,
 	pipe
 } from 'effect'
 
-import type {Absent, RowData, SymbolName, ToolbarMenuItem} from '@deslop/components/model'
+import type {Absent, RowData, SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
 import {
@@ -292,7 +293,13 @@ function statusOf(flight: Flight, now: DateTime.Utc) {
 	return {problem: undefined, text: text ?? 'On time'}
 }
 
-export function boardingPass(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
+export function boardingPass(
+	flight: Flight,
+	flights: FlightList,
+	now: DateTime.Utc,
+	travel: readonly TravelTime[],
+	privateDetails = true
+) {
 	const day = dayAt(flight, flights, now, travel)
 	const gate = gateAt(flight, now).current
 	const terminal = Option.flatMap(flight.live, live => live.departureTerminal)
@@ -312,37 +319,41 @@ export function boardingPass(flight: Flight, flights: FlightList, now: DateTime.
 	const facts = [
 		{label: 'Terminal', value: terminal},
 		{label: 'Gate', value: gate},
-		{label: 'Seat', value: seats},
-		{label: 'Group', value: groups}
+		...Option.toArray(Option.liftPredicate({label: 'Seat', value: seats}, () => privateDetails)),
+		...Option.toArray(Option.liftPredicate({label: 'Group', value: groups}, () => privateDetails))
 	]
-	const travellers = Array.flatMap(flight.travellers, (traveller, index) => {
-		const detail = line([labelled('Group', traveller.boardingGroup), traveller.confirmation])
-		if (
-			flight.travellers.length === 1 &&
-			Option.isNone(traveller.name) &&
-			detail === '' &&
-			traveller.status !== 'cancelled'
-		) {
-			return []
-		}
-		return [
-			row(
-				`traveller-${index}`,
-				Option.getOrElse(traveller.name, Function.constant('Traveller')),
-				detail,
-				Option.getOrUndefined(traveller.seat),
-				{
-					problem: Boolean.match(traveller.status === 'cancelled', {
-						onFalse: Function.constUndefined,
-						onTrue: () => ({
-							reason: line([Option.some('Cancelled'), Option.liftPredicate(detail, text => text !== '')]),
-							status: 'error' as const
+	const travellers = pipe(
+		privateDetails,
+		Boolean.match({onFalse: Array.empty, onTrue: () => flight.travellers}),
+		Array.flatMap((traveller, index) => {
+			const detail = line([labelled('Group', traveller.boardingGroup), traveller.confirmation])
+			if (
+				flight.travellers.length === 1 &&
+				Option.isNone(traveller.name) &&
+				detail === '' &&
+				traveller.status !== 'cancelled'
+			) {
+				return []
+			}
+			return [
+				row(
+					`traveller-${index}`,
+					Option.getOrElse(traveller.name, Function.constant('Traveller')),
+					detail,
+					Option.getOrUndefined(traveller.seat),
+					{
+						problem: Boolean.match(traveller.status === 'cancelled', {
+							onFalse: Function.constUndefined,
+							onTrue: () => ({
+								reason: line([Option.some('Cancelled'), Option.liftPredicate(detail, text => text !== '')]),
+								status: 'error' as const
+							})
 						})
-					})
-				}
-			)
-		]
-	})
+					}
+				)
+			]
+		})
+	)
 	return {
 		airline: `${flight.airline} · ${titleOf(flight)}`,
 		airlineCode: flight.airlineCode,
@@ -489,7 +500,7 @@ export function travelPrompts<M>(
 	)
 }
 
-export function airportMenu<M>(
+function airportMenu<M>(
 	flight: Flight,
 	travel: readonly TravelTime[],
 	pending: boolean,
@@ -519,4 +530,49 @@ export function airportMenu<M>(
 		{id: 'directions', label: 'Directions', onPress: press.url(directionsTo(flight.from))},
 		...Option.toArray(Option.map(rideTo(flight.from), url => ({id: 'ride', label: 'Ride', onPress: press.url(url)})))
 	] satisfies readonly (ToolbarMenuItem & {onPress: M})[]
+}
+
+type ToolbarItem<M> = {action: ToolbarAction; messages: readonly {id: string; onPress: M}[]}
+
+export function toolbarButton<M>(action: ToolbarAction, onPress: M) {
+	return {action, messages: [{id: action.id, onPress}]} satisfies ToolbarItem<M>
+}
+
+export function airportAction<M>(
+	flight: Flight,
+	travel: readonly TravelTime[],
+	pending: boolean,
+	press: Parameters<typeof airportMenu<M>>[3]
+) {
+	const menu = airportMenu(flight, travel, pending, press)
+	if (Array.isReadonlyArrayEmpty(menu)) return []
+	return [
+		{
+			action: {
+				id: 'airport',
+				label: 'Airport travel',
+				menu: Array.map(menu, item => ({
+					...(Predicate.hasProperty(item, 'checked') && {checked: item.checked}),
+					...(Predicate.hasProperty(item, 'disabled') && {disabled: item.disabled}),
+					id: item.id,
+					label: item.label
+				})),
+				symbol: 'location'
+			},
+			messages: menu
+		} satisfies ToolbarItem<M>
+	]
+}
+
+export function deleteAction<M>(flight: Flight, pending: boolean, press: (id: FlightId, name: string) => M) {
+	return {
+		action: {
+			disabled: pending,
+			id: 'more',
+			label: 'More',
+			menu: [{destructive: true, disabled: pending, id: 'delete', label: 'Delete'}],
+			symbol: 'ellipsis'
+		},
+		messages: [{id: 'delete', onPress: press(flight.id, titleOf(flight))}]
+	} satisfies ToolbarItem<M>
 }

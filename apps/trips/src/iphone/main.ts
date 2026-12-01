@@ -15,7 +15,6 @@ import {
 	Number,
 	Option,
 	Queue,
-	Result,
 	Schema,
 	Semaphore,
 	Stream,
@@ -51,14 +50,16 @@ import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
 import {hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
+import {SnapshotError} from '@deslop/runtime/client/snapshot'
+import type {SnapshotEntry, SnapshotStorage} from '@deslop/runtime/client/snapshot'
 import {secureSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 import {layerOtlp} from '@deslop/runtime/shared/telemetry'
 
 import {TripsApp} from '#app'
-import {Handset, PushPhone, TripsRoute, finishBookingImage, flightRoute, layerTrips, targetOf} from '#reads'
-import type {BoardCache, Tap} from '#reads'
+import {Handset, PushPhone, finishBookingImage, layerTrips} from '#reads'
+import type {Tap} from '#reads'
 import {Workspace, bookingAction, bookingSheet} from '#view'
 import type {TripsUi} from '#view'
 
@@ -67,6 +68,7 @@ import type {TravelMinutes} from '#flights/contract.ts'
 import {importButton, offerTicket} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
 import {directionsTo, rideTo, travelLabel} from '#flights/shared.ts'
+import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
 import {AirportPrompt} from '#itinerary/screen.ts'
 import {keychainGroup, scheme, sessionKey, sessionService} from '#push/shared.ts'
 
@@ -81,39 +83,45 @@ if (new URL(origins.appOrigin).hostname === 'trips.mp281x.xyz') {
 	Atom.runtime.addGlobalLayer(layerOtlp('@deslop/trips-ios', 'https://scope.mp281x.xyz', 'mobile', '0.1.0'))
 }
 
-// What the iPhone keeps on disk for a start without a network.
-function disk(name: string) {
-	function change(run: (file: File) => void) {
-		return Effect.try({
-			catch: cause => FlightsError.make({cause, message: 'Trips could not update its offline board'}),
-			try: () => run(new File(Paths.document, name))
-		})
+function snapshotFile(name: string) {
+	function access<A>(use: (file: File) => A) {
+		return Effect.try({catch: cause => SnapshotError.make({cause}), try: () => use(new File(Paths.document, name))})
 	}
-	const remove = change(file => {
-		if (file.exists) file.delete()
-	})
-	const cache = {
-		clear: Effect.ignore(remove, {log: 'Warn'}),
-		read: Effect.option(
-			Effect.tryPromise({
-				catch: cause => FlightsError.make({cause, message: 'Trips could not read its offline board'}),
-				try: () => new File(Paths.document, name).text()
+	return {
+		read: access(file => {
+			if (!file.exists) return Option.none()
+			return Option.some(file.textSync())
+		}),
+		remove: access(file => {
+			if (file.exists) file.delete()
+		}),
+		write: (text: string) =>
+			access(file => {
+				if (!file.exists) file.create()
+				file.writeSync(text)
 			})
-		),
-		write: text =>
-			Effect.ignore(
-				change(file => {
-					if (!file.exists) file.create()
-					file.writeSync(text)
-				}),
-				{log: 'Warn'}
-			)
-	} satisfies BoardCache
-	return {...cache, remove}
+	}
 }
 
-const accountCache = disk('account.json')
-const flightCache = disk('flights.json')
+function snapshotFileFor(entry: SnapshotEntry) {
+	return snapshotFile(`trips.snapshot.${entry}`)
+}
+
+const snapshots = {
+	read: entry => Effect.map(Effect.option(snapshotFileFor(entry).read), Option.flatten),
+	remove: entry => snapshotFileFor(entry).remove,
+	write: (entry, text) => snapshotFileFor(entry).write(text)
+} satisfies SnapshotStorage
+
+// The older files held the full account and passenger records. They are never read.
+const removeOldCopy = Layer.effectDiscard(
+	Effect.asVoid(
+		Effect.all([snapshotFile('account.json').remove, snapshotFile('flights.json').remove], {
+			concurrency: 1,
+			mode: 'result'
+		})
+	)
+)
 
 type ActivityModule = {
 	device: () => PromiseLike<unknown>
@@ -396,7 +404,7 @@ function drawing(appearance: Scheme, notice?: string) {
 			const message = alert ?? notice
 			return h.view.style({flex: 1}).children(
 				ListDetail<never, never>(h, options, appearance, system, {
-					...(options.list.state.state !== 'loading' && {refresh: tracker}),
+					...(tracker.enabled && options.list.state.state !== 'loading' && {refresh: tracker}),
 					scrollRows: true
 				}),
 				message !== undefined &&
@@ -438,23 +446,13 @@ function tripsLink(url: string) {
 	})
 }
 
-// The iPhone keeps its account and board for a start without a network, and wipes both with the session.
 const layerShell = layerIPhoneShell({
 	link: tripsLink,
 	linkScheme: scheme,
 	name: 'trips',
-	offline: {
-		clear: Effect.andThen(accountCache.clear, flightCache.clear),
-		failure: 'Trips could not clear its offline data.',
-		read: accountCache.read,
-		wipe: Effect.map(
-			Effect.all([accountCache.remove, flightCache.remove], {concurrency: 'unbounded', mode: 'result'}),
-			wiped => !Array.some(wiped, Result.isFailure)
-		),
-		write: accountCache.write
-	},
 	replace: route => targetOf(route) !== undefined,
 	route: TripsRoute,
+	snapshots,
 	store: secureSession({deleteItemAsync, getItemAsync, setItemAsync}, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, sessionKey, {
 		accessGroup: keychainGroup,
 		keychainService: sessionService
@@ -464,7 +462,6 @@ const layerShell = layerIPhoneShell({
 // The iPhone registers its tokens and opens links in Safari or the apps.
 const layerActions = Layer.succeed(Handset, {
 	activation,
-	cache: Option.some(flightCache),
 	notifications,
 	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
 	paste: Stream.empty,
@@ -476,12 +473,19 @@ const layerActions = Layer.succeed(Handset, {
 			decodeReply(PushPhone, 'iOS did not name this iPhone.')
 		),
 		starts
+	}),
+	reopenDefault: Effect.gen(function* () {
+		if (getLastNotificationResponse() !== null) return false
+		return (yield* Effect.promise(() => Linking.getInitialURL())) === null
 	})
 })
 
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(TripsRoute)),
-		Layer.provideMerge(layerTrips, Layer.provideMerge(layerActions, Layer.merge(airportPrompt, layerShell)))
+		Layer.provideMerge(
+			layerTrips,
+			Layer.provideMerge(layerActions, Layer.mergeAll(airportPrompt, layerShell, removeOldCopy))
+		)
 	)
 )

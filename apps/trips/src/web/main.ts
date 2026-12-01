@@ -16,12 +16,13 @@ import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {TripsApp} from '#app'
-import {Handset, TripsRoute, layerTrips} from '#reads'
+import {Handset, layerTrips} from '#reads'
 import {Workspace, bookingAction, bookingSheet, routeMeasure} from '#view'
 import type {TripsUi} from '#view'
 
 import {FlightsError, bookingInstructions, readTicketFile} from '#flights/contract.ts'
 import {importButton, offerTicket} from '#flights/screen.ts'
+import {TripsRoute} from '#itinerary/contract.ts'
 
 type H = Html.H<never>
 type Content = PaneLeaf<View.Input<never>>
@@ -205,17 +206,20 @@ const App = TripsApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawin
 // The page opens a link by leaving for it and reads the pasted file itself.
 const layerActions = Layer.succeed(Handset, {
 	activation: Stream.empty,
-	cache: Option.none(),
 	notifications: Stream.empty,
 	openUrl: url => Effect.sync(() => location.assign(url)),
 	paste: clipboard,
 	pick: Effect.succeedNone,
-	push: Option.none()
+	push: Option.none(),
+	reopenDefault: Effect.succeed(true)
 })
 
 mountPage(TripsRoute, root =>
 	Layer.provide(
 		BrowserHost.mount(App, Router.props(TripsRoute), root),
-		Layer.provideMerge(layerTrips, Layer.merge(layerWebShell('trips', {autoSignIn: false}), layerActions))
+		Layer.provideMerge(
+			layerTrips,
+			Layer.merge(layerWebShell('trips', {autoSignIn: false, snapshots: ['/', '/day/', '/flight/']}), layerActions)
+		)
 	)
 )

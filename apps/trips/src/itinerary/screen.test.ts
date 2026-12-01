@@ -1,7 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {DateTime, Option, Schema} from 'effect'
+import {Array, DateTime, Option, Schema} from 'effect'
 
+import {SavedTrips, flightRoute, restoreTrips, savedTrips} from './contract.ts'
 import {boardingPass, travelQuestion} from './screen.ts'
 
 import {Board, FlightId, Flight, FlightTracking, Place, PlaceCode} from '#flights/contract.ts'
@@ -92,4 +93,54 @@ it('skips an airport already asked about or saved, even when its connection is s
 	const saved = Schema.decodeSync(Board)({flights: [FIRST, CONNECTION], travel: [{airport: 'FCO', minutes: 45}]})
 	assert.isUndefined(travelQuestion(unsaved, NOW, asked))
 	assert.isUndefined(travelQuestion(saved, NOW, []))
+})
+
+it('keeps the flight and drops every passenger field from a saved copy', () => {
+	const board = Schema.decodeSync(Board)({
+		flights: [
+			{
+				...FIRST,
+				travellers: [
+					{
+						boardingGroup: '2',
+						boardingPass: true,
+						confirmation: 'PRIVATE',
+						name: 'Private passenger',
+						seat: '1A',
+						status: 'cancelled',
+						ticket: 'PRIVATE-TICKET'
+					}
+				]
+			}
+		],
+		travel: []
+	})
+	const route = flightRoute(FlightId.make(FIRST.id))
+	const copy = savedTrips(board, route)
+	assert.deepStrictEqual(Schema.encodeSync(SavedTrips)(copy).board.flights, [
+		{
+			airline: FIRST.airline,
+			airlineCode: FIRST.airlineCode,
+			arrives: FIRST.arrives,
+			cancelled: true,
+			departs: FIRST.departs,
+			from: FIRST.from,
+			id: FIRST.id,
+			number: FIRST.number,
+			to: FIRST.to
+		}
+	])
+	const restored = restoreTrips(copy)
+	assert.deepStrictEqual(restored.route, Option.some(route))
+
+	const pass = boardingPass(
+		Option.getOrThrow(Array.head(restored.board.flights)),
+		restored.board.flights,
+		NOW,
+		[],
+		false
+	)
+	assert.deepStrictEqual(pass.travellers, [])
+	assert.strictEqual(pass.status?.text, 'Cancelled')
+	assert.strictEqual(savedTrips({flights: [], travel: []}, route).path, '/')
 })

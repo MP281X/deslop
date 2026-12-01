@@ -1,4 +1,4 @@
-import {Effect, Layer, pipe} from 'effect'
+import {Effect, Layer, Option, Predicate, pipe} from 'effect'
 
 import {FetchHttpClient, HttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
@@ -9,6 +9,8 @@ import {layerWebTelemetry} from './telemetry.ts'
 import {readAccount} from '#client/account.ts'
 import type {SignOutOutcome} from '#client/account.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
+import {SnapshotError} from '#client/snapshot.ts'
+import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {signInUrl} from '#shared/auth.ts'
 import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 
@@ -64,3 +66,36 @@ export function pageSignIn(
 	}
 	page.assign(target)
 }
+
+export function pageSnapshots(name: string) {
+	function key(entry: SnapshotEntry) {
+		return `deslop.${name}.snapshot.${entry}`
+	}
+	const storage = {
+		read: entry =>
+			Effect.map(
+				Effect.option(
+					Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.getItem(key(entry))})
+				),
+				Option.flatMap(Option.fromNullishOr)
+			),
+		remove: entry =>
+			Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.removeItem(key(entry))}),
+		write: (entry, text) =>
+			Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.setItem(key(entry), text)})
+	} satisfies SnapshotStorage
+	return {app: name, origin: location.origin, storage}
+}
+
+export const enableOfflineShell = Effect.fnUntraced(function* (routes: readonly string[]) {
+	if (!Predicate.hasProperty(navigator, 'serviceWorker')) return
+	const query = new URLSearchParams()
+	for (const route of routes) query.append('route', route)
+	yield* Effect.ignore(
+		Effect.tryPromise({
+			catch: cause => SnapshotError.make({cause}),
+			try: () => navigator.serviceWorker.register(`/offline.js?${query}`, {updateViaCache: 'none'})
+		}),
+		{log: 'Warn', message: 'The offline shell could not be installed'}
+	)
+})
