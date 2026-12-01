@@ -320,6 +320,7 @@ function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNavigatio
 						})
 					)
 				},
+				showSourceTabs: !iphone,
 				signOutAccount: Option.getOrUndefined(Option.filter(AsyncResult.value(model.account), viewer => viewer.signOut))
 					?.name,
 				source: Option.getOrUndefined(source),

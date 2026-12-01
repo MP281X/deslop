@@ -20,17 +20,19 @@ import {
 	primaryRows,
 	secondaryRegion
 } from './layout.ts'
+import {Tabs, tabPanel} from './tabs.ts'
 
 import type {LayoutStyle} from '#src/shared/components.ts'
 import {ListModel, detailState, paneChildren, readChildren, skeletonRows} from '#src/shared/model.ts'
 import type {
 	Absent,
 	LayoutOptions,
+	ListOptions,
 	PaneLeaf,
 	PaneTitle,
-	ListOptions,
 	ListParts,
 	Press,
+	Selection,
 	SheetOptions,
 	SkeletonBar,
 	SymbolName,
@@ -442,7 +444,16 @@ export function DetailSkeleton<M>(h: Html.H<M>) {
 	)
 }
 
-export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M, R>>) {
+export type TabsOptions = {
+	id: string
+	items: Array.NonEmptyReadonlyArray<{active: boolean; id: string; label: string}>
+	label: string
+	select: Selection['select']
+}
+
+export type TabbedListOptions<C> = ListOptions<C> & {tabs?: TabsOptions | Absent}
+
+export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.Input<M, R>>) {
 	const detailLayout = detailState(options)
 	const shelf = options.list
 
@@ -585,12 +596,15 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 					WatchWorkspace({})
 				)
 				.children(
+					options.tabs !== undefined && Tabs(h, options.tabs),
 					h.span.class('design-seam-measure').attr('aria-hidden', 'true'),
-					paneGrid(h, parts, options.region !== undefined, detailLayout.props.id).children(
-						list(parts),
-						options.detail !== undefined && (parts.bounded || parts.detailVisible) && detail(parts, options.detail),
-						options.region !== undefined && parts.seam !== undefined && secondaryRegion(h, options.region)
-					),
+					paneGrid(h, parts, options.region !== undefined, detailLayout.props.id)
+						.attrs(tabPanel(options.tabs))
+						.children(
+							list(parts),
+							options.detail !== undefined && (parts.bounded || parts.detailVisible) && detail(parts, options.detail),
+							options.region !== undefined && parts.seam !== undefined && secondaryRegion(h, options.region)
+						),
 					options.sheet !== undefined && Sheet<M, R>(h, options.sheet),
 					loadingStatus(h)
 				)
