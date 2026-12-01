@@ -1,6 +1,23 @@
-import {Array, Boolean, DateTime, Duration, Function, HashSet, MutableHashMap, Option, pipe} from 'effect'
+import {Subscription} from '@effect/ui'
 
-import type {Absent, RowData, SymbolName} from '@deslop/components/model'
+import {
+	Array,
+	Boolean,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	HashSet,
+	MutableHashMap,
+	Number,
+	Option,
+	Schema,
+	Stream,
+	pipe
+} from 'effect'
+
+import type {Absent, RowData, SymbolName, ToolbarMenuItem} from '@deslop/components/model'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
 import {
@@ -20,19 +37,25 @@ import {
 } from './shared.ts'
 import type {Hero} from './shared.ts'
 
-import type {Flight, FlightId, FlightList, FlightPhase, TravelTime} from '#flights/contract.ts'
+import {PlaceCode, TravelTime} from '#flights/contract.ts'
+import type {Board, Flight, FlightId, FlightList, FlightPhase, TravelMinutes} from '#flights/contract.ts'
 import {
+	TRAVEL_CHOICES,
 	airborneReportExpired,
 	airportByOf,
 	arrivalClockOf,
 	arrivalOf,
 	boardsAt,
+	bookedOf,
+	cancelledOf,
 	cityOf,
 	delayOf,
 	departureOf,
+	directionsTo,
 	gateAt,
 	labelled,
 	line,
+	rideTo,
 	routeOf,
 	spanLabel,
 	stepOf,
@@ -401,4 +424,99 @@ export function boardingPass(flight: Flight, flights: FlightList, now: DateTime.
 		toAirport: day.toAirport,
 		travellers
 	}
+}
+
+export type TravelQuestion = typeof TravelQuestion.Type
+export const TravelQuestion = Schema.Struct({airport: PlaceCode, city: Schema.String})
+
+export function travelQuestion(board: Board, now: DateTime.Utc, asked: readonly PlaceCode[]) {
+	return pipe(
+		flightIndex(board.flights).journeys,
+		Array.findFirst(journey =>
+			pipe(
+				journey[0].from.code,
+				Option.filter(airport => !Array.contains(asked, airport)),
+				Option.filter(() => !cancelledOf(journey[0]) && DateTime.isLessThan(now, airportByOf(journey[0]))),
+				Option.filter(() => Option.isNone(travelTo(journey[0], board.travel))),
+				Option.map(airport => ({airport, city: cityOf(journey[0].from)}))
+			)
+		),
+		Option.getOrUndefined
+	)
+}
+
+export class AirportPrompt extends Context.Service<
+	AirportPrompt,
+	{
+		readonly ready: Effect.Effect<void>
+		readonly ask: (question: TravelQuestion) => Effect.Effect<Option.Option<TravelMinutes>>
+	}
+>()('@deslop/trips/itinerary/screen/AirportPrompt') {}
+
+export function travelPrompts<M>(
+	message: {offer: (question: TravelQuestion) => M; answer: (row?: TravelTime) => M},
+	active?: TravelQuestion,
+	next?: TravelQuestion
+) {
+	const question = active ?? next
+	if (question === undefined) return undefined
+	// Keep the answering subscription even when the board changes under an open alert.
+	const stage = Boolean.match(active === undefined, {
+		onFalse: Function.constant('answer'),
+		onTrue: Function.constant('offer')
+	})
+	return Subscription.make('airport-travel', `${stage}:${question.airport}`, () =>
+		Stream.unwrap(
+			Effect.map(
+				Effect.serviceOption(AirportPrompt),
+				Option.match({
+					onNone: () => Stream.empty,
+					onSome: host => {
+						if (active === undefined) return Stream.fromEffect(Effect.as(host.ready, message.offer(question)))
+						return Stream.fromEffect(
+							Effect.map(
+								host.ask(active),
+								Option.match({
+									onNone: () => message.answer(),
+									onSome: minutes => message.answer(TravelTime.make({airport: active.airport, minutes}))
+								})
+							)
+						)
+					}
+				})
+			)
+		)
+	)
+}
+
+export function airportMenu<M>(
+	flight: Flight,
+	travel: readonly TravelTime[],
+	pending: boolean,
+	press: {time: (row: TravelTime) => M; url: (value: string) => M}
+) {
+	const saved = Option.map(travelTo(flight, travel), Duration.toMinutes)
+	const times = pipe(
+		flight.from.code,
+		Option.map(airport =>
+			pipe(
+				Array.dedupe([...TRAVEL_CHOICES, ...Option.toArray(saved)]),
+				Array.sort(Number.Order),
+				Array.map(minutes => ({
+					checked: Option.contains(saved, minutes),
+					disabled: pending,
+					id: `airport-${minutes}`,
+					label: travelLabel(minutes),
+					onPress: press.time(TravelTime.make({airport, minutes}))
+				}))
+			)
+		),
+		Option.getOrElse(Array.empty<ToolbarMenuItem & {onPress: M}>)
+	)
+	if (!bookedOf(flight)) return times
+	return [
+		...times,
+		{id: 'directions', label: 'Directions', onPress: press.url(directionsTo(flight.from))},
+		...Option.toArray(Option.map(rideTo(flight.from), url => ({id: 'ride', label: 'Ride', onPress: press.url(url)})))
+	] satisfies readonly (ToolbarMenuItem & {onPress: M})[]
 }

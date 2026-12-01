@@ -17,6 +17,7 @@ import {
 	Queue,
 	Result,
 	Schema,
+	Semaphore,
 	Stream,
 	String,
 	pipe
@@ -39,6 +40,7 @@ import {
 } from 'expo-notifications'
 import type {NotificationResponse} from 'expo-notifications'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
+import {Alert} from 'react-native'
 import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
@@ -61,10 +63,14 @@ import {Workspace, bookingAction, bookingSheet} from '#view'
 import type {TripsUi} from '#view'
 
 import {FlightId, FlightsError, Place, bookingInstructions, readTicketFile} from '#flights/contract.ts'
+import type {TravelMinutes} from '#flights/contract.ts'
 import {importButton, offerTicket} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
-import {directionsTo, rideTo} from '#flights/shared.ts'
+import {directionsTo, rideTo, travelLabel} from '#flights/shared.ts'
+import {AirportPrompt} from '#itinerary/screen.ts'
 import {keychainGroup, scheme, sessionKey, sessionService} from '#push/shared.ts'
+
+const PROMPT_MINUTES = [30, 45, 60, 90, 120, 150, 180]
 
 type H = Native.H<never>
 type Content = PaneLeaf<Native.NoTextInput<never>>
@@ -146,6 +152,43 @@ const activation = Stream.callback<void>(queue =>
 	)
 )
 
+// The travel question and notification consent never present over each other.
+const modal = Semaphore.makeUnsafe(1)
+const front = Effect.suspend(() => {
+	if (AppState.currentState === 'active') return Effect.void
+	return Effect.asVoid(Stream.runHead(activation))
+})
+const airportPrompt = Layer.succeed(AirportPrompt, {
+	ask: question =>
+		modal.withPermit(
+			Effect.andThen(
+				front,
+				Effect.uninterruptible(
+					Effect.callback<Option.Option<TravelMinutes>>(resume => {
+						Alert.alert(
+							`How long does it take to get to ${question.city} airport?`,
+							`Trips tells you when to leave for flights from ${question.airport}: an hour before departure at the airport, less this trip.`,
+							[
+								...Array.map(PROMPT_MINUTES, minutes => ({
+									onPress: () => resume(Effect.succeedSome(minutes)),
+									text: travelLabel(minutes)
+								})),
+								{
+									onPress: () => {
+										resume(Effect.succeedNone)
+									},
+									style: 'cancel',
+									text: 'Not Now'
+								}
+							]
+						)
+					})
+				)
+			)
+		),
+	ready: modal.withPermit(front)
+})
+
 const alerts = Stream.callback<{value: string}>(queue =>
 	Effect.gen(function* () {
 		const updates = MutableRef.make(0)
@@ -162,7 +205,7 @@ const alerts = Stream.callback<{value: string}>(queue =>
 		const read = Effect.gen(function* () {
 			const permissionError = 'Notifications could not be requested.'
 			const permission = yield* Effect.flatMap(
-				nativeCall(requestPermissionsAsync, permissionError),
+				modal.withPermit(nativeCall(requestPermissionsAsync, permissionError)),
 				decodeReply(AlertPermission, permissionError)
 			)
 			MutableRef.set(allowed, permission.granted)
@@ -432,6 +475,6 @@ const layerActions = Layer.succeed(Handset, {
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(TripsRoute)),
-		Layer.provideMerge(layerTrips, Layer.provideMerge(layerActions, layerShell))
+		Layer.provideMerge(layerTrips, Layer.provideMerge(layerActions, Layer.merge(airportPrompt, layerShell)))
 	)
 )

@@ -10,7 +10,6 @@ import {
 	Effect,
 	Function,
 	HashMap,
-	Number,
 	Option,
 	Predicate,
 	Schema,
@@ -20,7 +19,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {ToolbarAction, ToolbarMenuItem, ToolbarOptions} from '@deslop/components/model'
+import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
@@ -55,20 +54,10 @@ import {
 	writeProblem
 } from './reads.ts'
 
-import {FlightId, ReadBoard, TravelTime} from '#flights/contract.ts'
-import type {Flight} from '#flights/contract.ts'
+import {FlightId, PlaceCode, ReadBoard, TravelTime} from '#flights/contract.ts'
 import {BookingDraft, TicketSelection, emptyBooking, hasDraft, importSummary, importing} from '#flights/screen.ts'
-import {
-	bookedOf,
-	nextGateExpiry,
-	directionsTo,
-	rideTo,
-	titleOf,
-	travelLabel,
-	travelTo,
-	TRAVEL_CHOICES
-} from '#flights/shared.ts'
-import {boardingPass, itinerary} from '#itinerary/screen.ts'
+import {nextGateExpiry, titleOf} from '#flights/shared.ts'
+import {TravelQuestion, airportMenu, boardingPass, itinerary, travelPrompts, travelQuestion} from '#itinerary/screen.ts'
 import {boardOf, flightIndex, nextBoardOf, openedFlight} from '#itinerary/shared.ts'
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
@@ -82,6 +71,8 @@ export const Dialog = Schema.TaggedUnion({
 type Model = typeof Model.Type
 const Model = Schema.Struct({
 	account: AccountRead,
+	airportAsked: Schema.Array(PlaceCode),
+	airportQuestion: Schema.UndefinedOr(TravelQuestion),
 	board: BoardRead,
 	dialog: Schema.UndefinedOr(Dialog),
 	error: Schema.UndefinedOr(Schema.String),
@@ -94,6 +85,8 @@ const Model = Schema.Struct({
 
 const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
+	AirportAnswer: {row: Schema.UndefinedOr(TravelTime)},
+	AirportOffer: {airport: PlaceCode},
 	Back: {},
 	Board: {result: BoardRead},
 	ClosedDialog: {},
@@ -127,42 +120,26 @@ function navigateTo(from: TripsRoute, to: TripsRoute) {
 function importBooking(intent: ImportIntent) {
 	return Command.map(ImportBooking.make({intent}), (outcome: ImportOutcome) => Message.Imported({outcome}))
 }
-type MenuItem = ToolbarMenuItem & {onPress: Message}
 type ToolbarItem = {action: ToolbarAction; messages: readonly {id: string; onPress: Message}[]}
 
 function toolbarButton(action: ToolbarAction, onPress: Message) {
 	return {action, messages: [{id: action.id, onPress}]} satisfies ToolbarItem
 }
 
-function airportMenu(flight: Flight, travel: readonly TravelTime[], pending: boolean) {
-	const saved = Option.map(travelTo(flight, travel), Duration.toMinutes)
-	const times = pipe(
-		flight.from.code,
-		Option.map(airport =>
-			pipe(
-				Array.dedupe([...TRAVEL_CHOICES, ...Option.toArray(saved)]),
-				Array.sort(Number.Order),
-				Array.map(minutes => ({
-					checked: Option.contains(saved, minutes),
-					disabled: pending,
-					id: `airport-${minutes}`,
-					label: travelLabel(minutes),
-					onPress: Message.TripTime({row: TravelTime.make({airport, minutes})})
-				}))
-			)
-		),
-		Option.getOrElse(Array.empty<MenuItem>)
-	)
-	if (!bookedOf(flight)) return times
-	return [
-		...times,
-		{id: 'directions', label: 'Directions', onPress: Message.OpenUrl({url: directionsTo(flight.from)})},
-		...Option.toArray(
-			Option.map(rideTo(flight.from), url => ({id: 'ride', label: 'Ride', onPress: Message.OpenUrl({url})}))
-		)
-	] satisfies readonly MenuItem[]
+const travelPress = {time: (row: TravelTime) => Message.TripTime({row}), url: (url: string) => Message.OpenUrl({url})}
+const airportMessage = {
+	answer: (row?: TravelTime) => Message.AirportAnswer({row}),
+	offer: (question: TravelQuestion) => Message.AirportOffer({airport: question.airport})
 }
-
+function offerAirport(model: Model, now: DateTime.Utc) {
+	if (model.airportQuestion !== undefined || model.dialog !== undefined) return undefined
+	if (model.paste.open || TripsRoute.isAnyOf(['NotFound'])(model.route)) return undefined
+	if (!AsyncResult.isSuccess(model.board) || model.board.value.cut === undefined) return undefined
+	return travelQuestion(model.board.value, now, model.airportAsked)
+}
+function saveTravel(row: TravelTime) {
+	return Command.map(Run.make({action: Action.cases.TripTime.make({row})}), Message.Reported)
+}
 function gateCutover(at: DateTime.Utc) {
 	return Subscription.make('gate-expiry', DateTime.toEpochMillis(at), () =>
 		Stream.fromEffect(
@@ -179,10 +156,17 @@ const Screen = Component.define({
 	name: 'Trips',
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: TripsRoute}),
 	restore: model =>
-		({...model, dialog: undefined, paste: {...model.paste, selection: undefined, state: 'ready'}}) satisfies Model
+		({
+			...model,
+			airportQuestion: undefined,
+			dialog: undefined,
+			paste: {...model.paste, selection: undefined, state: 'ready'}
+		}) satisfies Model
 }).make({
 	init: $ => ({
 		account: AsyncResult.initial(),
+		airportAsked: [],
+		airportQuestion: undefined,
 		board: AsyncResult.initial(),
 		dialog: undefined,
 		error: undefined,
@@ -238,7 +222,7 @@ const Screen = Component.define({
 		const board = readPass()
 		function airport() {
 			if (flight === undefined || board?.toAirport !== true) return []
-			const menu = airportMenu(flight, travel, pending)
+			const menu = airportMenu<Message>(flight, travel, pending, travelPress)
 			if (Array.isReadonlyArrayEmpty(menu)) return []
 			return [
 				{
@@ -392,6 +376,7 @@ const Screen = Component.define({
 					)
 				),
 			Subscription.make('push', registering),
+			travelPrompts<Message>(airportMessage, $.model.airportQuestion, offerAirport($.model, now)),
 			Option.getOrUndefined(Option.map(expires, gateCutover)),
 			Subscription.make(
 				'foreground',
@@ -420,11 +405,23 @@ const Screen = Component.define({
 			}
 			return $.evolve({
 				account: message.result,
+				airportQuestion: undefined,
 				board: AsyncResult.initial(),
 				dialog: undefined,
 				importNotice: undefined,
 				paste: emptyBooking
 			})
+		},
+		AirportAnswer: ($, message) => {
+			if ($.model.airportQuestion === undefined) return $.model
+			const step = $.evolve({airportQuestion: undefined})
+			if (message.row === undefined || message.row.airport !== $.model.airportQuestion.airport) return step
+			return step.evolve({error: undefined}).run(saveTravel(message.row))
+		},
+		AirportOffer: ($, message) => {
+			const question = offerAirport($.model, DateTime.nowUnsafe())
+			if (question?.airport !== message.airport) return $.model
+			return $.evolve({airportAsked: [...$.model.airportAsked, question.airport], airportQuestion: question})
 		},
 		Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
 		Board: ($, message) => {
@@ -551,10 +548,7 @@ const Screen = Component.define({
 				onNone: () => $.model,
 				onSome: found => $.run(navigateTo($.model.route, flightRoute(found)))
 			}),
-		TripTime: ($, message) =>
-			$.evolve({error: undefined}).run(
-				Command.map(Run.make({action: Action.cases.TripTime.make({row: message.row})}), Message.Reported)
-			)
+		TripTime: ($, message) => $.evolve({error: undefined}).run(saveTravel(message.row))
 	}
 })
 export type TripsScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
