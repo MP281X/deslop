@@ -10,10 +10,13 @@ import {ageOf, monthOf} from '@deslop/runtime/shared/format'
 
 import {AuthReadFailure, Reader, readValue} from '#reads'
 
-import {Person} from './contract.ts'
+import {PeopleReadError, Person} from './contract.ts'
 import type {Account} from './contract.ts'
 
-const PeopleRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(Person)})
+const PeopleRead = AsyncResult.Schema({
+	error: Schema.Union([AuthReadFailure, PeopleReadError]),
+	success: Schema.Array(Person)
+})
 export type PeopleRead = typeof PeopleRead.Type
 
 type AdmissionSource = typeof AdmissionSource.Type
@@ -179,11 +182,12 @@ export function peopleGroups(
 	waitingOnly: boolean,
 	viewer: Account,
 	now: DateTime.Utc,
+	notices: readonly Entry[],
 	admission?: Admission
 ): readonly Group[] {
-	const notices = problem(people, 'people')
 	return Option.match(readValue(people), {
-		onNone: () => [group('', notices)],
+		onNone: () =>
+			Boolean.match(Array.isReadonlyArrayEmpty(notices), {onFalse: () => [group('', notices)], onTrue: () => []}),
 		onSome: rows => {
 			const shown = Boolean.match(waitingOnly, {
 				onFalse: () => rows,

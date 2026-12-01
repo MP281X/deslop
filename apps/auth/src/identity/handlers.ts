@@ -21,7 +21,9 @@ export function authResponse<E, R>(effect: Effect.Effect<HttpServerResponse.Http
 }
 
 export const identityHandlers = IdentityRpcs.toLayer(
-	Effect.map(watchIdentity, watch => ({'people.account': (_, options) => watch(identifyRequestOf(options.headers))}))
+	Effect.map(watchIdentity, watch => ({
+		'people.account': (_, options) => watch(identifyRequestOf(options.headers, 'verify'))
+	}))
 )
 
 export const identityHttp = HttpRouter.use(router =>

@@ -1,26 +1,62 @@
-import {Array, Context, DateTime, Duration, Effect, Layer, Option, Schedule, Schema, Stream, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Layer,
+	Number,
+	Option,
+	RcMap,
+	Schedule,
+	Schema,
+	Stream,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {Digest, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {asAuthError} from '@deslop/runtime/shared/auth'
-import type {AuthError, UserId} from '@deslop/runtime/shared/auth'
+import {UserId, asAuthError} from '@deslop/runtime/shared/auth'
+import type {AuthError, IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {CookieSession, ListedSession} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 
+const IDLE_DAYS = 30
+
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
 		readonly sessions: never
+		readonly [key: `sessionRows:${string}`]: never
 	}
 }
+
+// The lease still ends at exactly thirty days after the last accepted check.
+function cutoff(now: DateTime.Utc) {
+	return DateTime.toEpochMillis(DateTime.subtract(now, {days: IDLE_DAYS}))
+}
+
+function expiresAt(row: CookieSession) {
+	return DateTime.add(row.lastSeenAt, {days: IDLE_DAYS})
+}
+
+function sessionRows(user: UserId) {
+	return `sessionRows:${user}` as const
+}
+
 export class Sessions extends Context.Service<
 	Sessions,
 	{
 		readonly create: (user: UserId, address: Option.Option<string>, browser: string) => Effect.Effect<string, AuthError>
-		readonly current: (secret: string) => Effect.Effect<Option.Option<CookieSession>, AuthError>
+		readonly current: (
+			secret: string,
+			purpose: IdentifyPurpose
+		) => Effect.Effect<Option.Option<CookieSession>, AuthError>
 		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
 		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
 		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
@@ -42,102 +78,149 @@ export class Sessions extends Context.Service<
 					return Effect.map(digest.digest(Digest.sha256, new TextEncoder().encode(secret)), Base64Url.encode)
 				}
 				const table = sql(CookieSession.table)
-				function mutate<A, E, R>(effect: Effect.Effect<A, E, R>) {
-					return pipe(
-						effect,
-						Reactivity.mutation(['sessions']),
-						Effect.provideService(Reactivity.Reactivity, reactivity)
-					)
+				function changed(user: UserId, identity: boolean) {
+					const keys = Boolean.match(identity, {
+						onFalse: () => [sessionRows(user)],
+						onTrue: () => ['sessions', sessionRows(user)]
+					})
+					return sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(keys)))
 				}
-				// A browser unused for thirty days is signed out.
-				const cutoff = Effect.map(DateTime.now, now => DateTime.subtract(now, {days: 30}))
 				const insert = SqlSchema.void({
 					Request: CookieSession.insert,
 					execute: row => sql`INSERT INTO ${table} ${sql.insert(row)}`
 				})
-				// An expired session can never be used or listed again, so nobody hears that it goes.
+				// Expired sessions already disappear at their cutoff; the sweep only reclaims their rows.
 				yield* pipe(
-					cutoff,
-					Effect.flatMap(since => sql`DELETE FROM ${table} WHERE lastSeenAt <= ${DateTime.toEpochMillis(since)}`),
+					DateTime.now,
+					Effect.flatMap(now => sql`DELETE FROM ${table} WHERE lastSeenAt <= ${cutoff(now)}`),
 					Effect.withSpan('Sessions.sweep'),
 					Effect.ignore({log: 'Warn', message: 'Expired sessions could not be deleted'}),
 					Effect.repeat(Schedule.spaced(Duration.hours(1))),
 					Effect.forkScoped
 				)
-				const current = Effect.fn('Sessions.current')(function* (secret: string) {
-					const id = yield* hash(secret)
-					const now = DateTime.toEpochMillis(yield* DateTime.now)
-					const since = DateTime.toEpochMillis(yield* cutoff)
-					return yield* SqlSchema.findOneOption({
-						Request: Schema.Void,
-						Result: CookieSession,
-						execute: () =>
-							sql`UPDATE ${table} SET lastSeenAt = ${now} WHERE id = ${id} AND lastSeenAt > ${since} RETURNING *`
-					})()
-				}, asAuthError('Cannot read the session'))
+				const current = Effect.fn('Sessions.current')(
+					function* (secret: string, purpose: IdentifyPurpose) {
+						const id = yield* hash(secret)
+						const at = yield* DateTime.now
+						const now = DateTime.toEpochMillis(at)
+						const since = cutoff(at)
+						const use = purpose === 'use'
+						const touched = yield* SqlSchema.findOneOption({
+							Request: Schema.Void,
+							Result: CookieSession,
+							execute: () =>
+								sql`UPDATE ${table}
+								SET lastSeenAt = ${now},
+									lastActivityAt = CASE WHEN ${use} THEN max(coalesce(lastActivityAt, ${now}), ${now}) ELSE lastActivityAt END
+								WHERE id = ${id} AND lastSeenAt > ${since}
+									AND (lastSeenAt <> ${now} OR (${use} AND (lastActivityAt IS NULL OR lastActivityAt < ${now})))
+								RETURNING *`
+						})()
+						return yield* Option.match(touched, {
+							// Matching a row already touched at this instant still verifies the caller.
+							onNone: () =>
+								SqlSchema.findOneOption({
+									Request: Schema.Void,
+									Result: CookieSession,
+									execute: () => sql`SELECT * FROM ${table} WHERE id = ${id} AND lastSeenAt > ${since}`
+								})(),
+							onSome: row => Effect.as(changed(row.userId, false), touched)
+						})
+					},
+					sql.withTransaction,
+					asAuthError('Cannot read the session')
+				)
 				const list = Effect.fn('Sessions.list')(function* (user: UserId) {
-					const since = DateTime.toEpochMillis(yield* cutoff)
+					const since = cutoff(yield* DateTime.now)
 					return yield* SqlSchema.findAll({
 						Request: Schema.Void,
 						Result: CookieSession,
 						execute: () =>
-							sql`SELECT * FROM ${table} WHERE userId = ${user} AND lastSeenAt > ${since} ORDER BY lastSeenAt DESC`
+							sql`SELECT * FROM ${table} WHERE userId = ${user} AND lastSeenAt > ${since}
+								ORDER BY lastActivityAt DESC, createdAt DESC`
 					})()
 				}, asAuthError('Cannot list sessions'))
-				return Sessions.of({
-					create: Effect.fn('Sessions.create')(
-						function* (user, address, browser) {
-							const secret = Base64Url.encode(yield* random.randomBytes(32))
-							const now = yield* DateTime.now
-							yield* insert({address, browser, createdAt: now, id: yield* hash(secret), lastSeenAt: now, userId: user})
-							return secret
-						},
-						mutate,
-						asAuthError('Cannot create the session')
-					),
-					current,
-					forget: Effect.fn('Sessions.forget')(
-						function* (secret) {
-							yield* sql`DELETE FROM ${table} WHERE id = ${yield* hash(secret)}`
-						},
-						mutate,
-						asAuthError('Cannot sign out; no changes committed')
-					),
-					forgetPerson: Effect.fn('Sessions.forgetPerson')(
-						function* (user) {
-							yield* sql`DELETE FROM ${table} WHERE userId = ${user}`
-						},
-						mutate,
-						asAuthError('Cannot sign out the person; no changes committed')
-					),
-					list,
-					remove: Effect.fn('Sessions.remove')(
-						function* (id: string, user: UserId) {
-							yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user}`
-						},
-						mutate,
-						asAuthError('Cannot sign out the session; no changes committed')
-					),
-					watch: (user, secret) =>
-						Stream.unwrap(
-							Effect.gen(function* () {
-								const own = yield* Option.match(secret, {onNone: () => Effect.succeedNone, onSome: current})
-								const listed = Effect.map(
-									list(user),
-									Array.map(row =>
-										ListedSession.make({
-											address: row.address,
-											browser: row.browser,
-											current: Option.exists(own, found => found.id === row.id),
-											id: row.id,
-											lastSeenAt: row.lastSeenAt
+				const liveRows = yield* RcMap.make({
+					lookup: (user: UserId) =>
+						pipe(
+							sql.reactive([sessionRows(user)], list(user)),
+							Stream.switchMap(rows =>
+								Stream.concat(
+									Stream.succeed(rows),
+									Stream.unfold(
+										rows,
+										Effect.fnUntraced(function* (live) {
+											if (!Array.isReadonlyArrayNonEmpty(live)) return undefined
+											const due = pipe(
+												live,
+												Array.map(row => DateTime.toEpochMillis(expiresAt(row))),
+												Array.min(Number.Order)
+											)
+											yield* Effect.sleep(Number.max(0, due - DateTime.toEpochMillis(yield* DateTime.now)))
+											return yield* Effect.map(list(user), next => Tuple.make(next, next))
 										})
 									)
 								)
-								// Using a session moves it up without telling anyone, and a session expires by the clock alone, so the open list also reads again each minute.
+							),
+							Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
+						)
+				})
+				return Sessions.of({
+					create: Effect.fn('Sessions.create')(function* (user, address, browser) {
+						const secret = Base64Url.encode(yield* random.randomBytes(32))
+						const now = yield* DateTime.now
+						yield* insert({
+							address,
+							browser,
+							createdAt: now,
+							id: yield* hash(secret),
+							lastActivityAt: Option.some(now),
+							lastSeenAt: now,
+							userId: user
+						})
+						yield* changed(user, true)
+						return secret
+					}, asAuthError('Cannot create the session')),
+					current,
+					forget: Effect.fn('Sessions.forget')(function* (secret) {
+						const id = yield* hash(secret)
+						const deleted = yield* SqlSchema.findOneOption({
+							Request: Schema.Void,
+							Result: Schema.Struct({userId: UserId}),
+							execute: () => sql`DELETE FROM ${table} WHERE id = ${id} RETURNING userId`
+						})()
+						yield* Option.match(deleted, {onNone: () => Effect.void, onSome: row => changed(row.userId, true)})
+					}, asAuthError('Cannot sign out; no changes committed')),
+					forgetPerson: Effect.fn('Sessions.forgetPerson')(function* (user) {
+						yield* sql`DELETE FROM ${table} WHERE userId = ${user}`
+						yield* changed(user, true)
+					}, asAuthError('Cannot sign out the person; no changes committed')),
+					list,
+					remove: Effect.fn('Sessions.remove')(function* (id: string, user: UserId) {
+						yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user}`
+						yield* changed(user, true)
+					}, asAuthError('Cannot sign out the session; no changes committed')),
+					watch: (user, secret) =>
+						Stream.unwrap(
+							Effect.gen(function* () {
+								const own = yield* Option.match(secret, {
+									onNone: () => Effect.succeedNone,
+									onSome: value => Effect.asSome(hash(value))
+								})
 								return pipe(
-									Stream.tick('1 minute'),
-									Stream.switchMap(() => sql.reactive(['sessions'], listed)),
+									yield* RcMap.get(liveRows, user),
+									Stream.map(
+										Array.map(row =>
+											ListedSession.make({
+												address: row.address,
+												browser: row.browser,
+												current: Option.contains(own, row.id),
+												expiresAt: expiresAt(row),
+												id: row.id,
+												lastActivityAt: row.lastActivityAt
+											})
+										)
+									),
 									Stream.changesWith(Schema.toEquivalence(Schema.Array(ListedSession))),
 									Stream.buffer({capacity: 1, strategy: 'sliding'})
 								)

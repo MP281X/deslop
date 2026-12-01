@@ -24,7 +24,7 @@ import {localAuth} from '@deslop/runtime/server/auth'
 import {AuthError, GitHubId, GitHubIdFromString, UserId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {Admin} from '@deslop/runtime/shared/auth'
 
-import {Person, Binding, Member} from './contract.ts'
+import {Person, Binding, Member, PeopleReadError} from './contract.ts'
 import type {AdmitParams, Role} from './contract.ts'
 import {peopleMigrations} from './migrations.ts'
 
@@ -92,7 +92,17 @@ function personOf(admins: readonly GitHubId[], row: Member) {
 	})
 }
 
-// The accounts asking for access first, then admins, then members, each newest first as the rows come.
+// Requests use their own dates; other accounts and tied requests keep the order of the rows.
+const roleOrder = Order.mapInput(Number.Order, (person: Person) => ROLE_ORDER[person.role])
+const newestRequest = Order.mapInput(Order.flip(Number.Order), (person: Person) =>
+	pipe(
+		person.requestedAt,
+		Option.orElse(() => person.since),
+		Option.map(DateTime.toEpochMillis),
+		Option.getOrElse(() => -Infinity)
+	)
+)
+
 function listPeople(rows: readonly Member[], admins: readonly GitHubId[]) {
 	const known = Array.map(rows, row => personOf(admins, row))
 	const knownIds = HashSet.fromIterable(Array.map(known, person => person.id))
@@ -115,7 +125,10 @@ function listPeople(rows: readonly Member[], admins: readonly GitHubId[]) {
 			),
 			...known
 		],
-		Order.mapInput(Number.Order, (person: Person) => ROLE_ORDER[person.role])
+		Order.combine(roleOrder, (a, b) => {
+			if (a.role !== 'Waiting') return 0
+			return newestRequest(a, b)
+		})
 	)
 }
 
@@ -135,8 +148,8 @@ export class People extends Context.Service<
 			fullName: Option.Option<string>,
 			tailnet: boolean
 		) => Effect.Effect<Member, AuthError>
-		readonly list: (admin: Admin) => Effect.Effect<Person[], AuthError>
-		readonly watch: (admin: Admin) => Stream.Stream<Person[], AuthError>
+		readonly list: (admin: Admin) => Effect.Effect<Person[], PeopleReadError>
+		readonly watch: (admin: Admin) => Stream.Stream<Person[], PeopleReadError>
 		readonly admit: (params: AdmitParams, admin: Admin) => Effect.Effect<Person, AuthError>
 		readonly remove: (id: UserId, admin: Admin) => Effect.Effect<Person, AuthError>
 	}
@@ -191,9 +204,12 @@ export class People extends Context.Service<
 					yield* sql`DELETE FROM ${bindings} WHERE userId = ${id}`
 					yield* sql`DELETE FROM ${table} WHERE id = ${id}`
 				})
-				const list = Effect.fn('People.list')(function* (_admin: Admin) {
-					return listPeople(yield* all(), admins)
-				}, asAuthError('Cannot read people'))
+				const list = Effect.fn('People.list')(
+					function* (_admin: Admin) {
+						return listPeople(yield* all(), admins)
+					},
+					Effect.mapError(cause => PeopleReadError.make({cause, message: 'Cannot read people'}))
+				)
 				return People.of({
 					admit: Effect.fn('People.admit')(
 						function* (params) {

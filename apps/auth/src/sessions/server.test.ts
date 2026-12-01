@@ -1,17 +1,22 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Duration, Effect, FileSystem, Layer, Option, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Queue, Stream, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
+import type {ListedSession} from './contract.ts'
 import {Sessions} from './server.ts'
 
 function daysAgo(days: number) {
 	return -Duration.toMillis(Duration.days(days))
+}
+
+function order(rows: readonly ListedSession[]) {
+	return Array.map(rows, row => [row.browser, row.current])
 }
 
 const layer = pipe(
@@ -41,8 +46,78 @@ it.layer(layer)(test =>
 			yield* TestClock.adjust('1 hour')
 			// Back on the day the live one was made, both would still be in time: only a deleted session is refused.
 			yield* TestClock.setTime(daysAgo(29))
-			assert.isTrue(Option.isNone(yield* sessions.current(expired)))
-			assert.isTrue(Option.isSome(yield* sessions.current(live)))
+			assert.isTrue(Option.isNone(yield* sessions.current(expired, 'verify')))
+			assert.isTrue(Option.isSome(yield* sessions.current(live, 'verify')))
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'verification extends the same lease without recording use, and both readers see use, revocation and expiry',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const user = UserId.make('github:4')
+			const first = yield* sessions.create(user, Option.none(), 'Firefox')
+			yield* TestClock.adjust(1)
+			const second = yield* sessions.create(user, Option.none(), 'Safari')
+			const a = yield* Queue.unbounded<readonly ListedSession[]>()
+			const b = yield* Queue.unbounded<readonly ListedSession[]>()
+			yield* pipe(
+				sessions.watch(user, Option.some(first)),
+				Stream.runForEach(rows => Queue.offer(a, rows)),
+				Effect.forkScoped
+			)
+			yield* pipe(
+				sessions.watch(user, Option.some(second)),
+				Stream.runForEach(rows => Queue.offer(b, rows)),
+				Effect.forkScoped
+			)
+			assert.deepStrictEqual(order(yield* Queue.take(a)), [
+				['Safari', false],
+				['Firefox', true]
+			])
+			assert.deepStrictEqual(order(yield* Queue.take(b)), [
+				['Safari', true],
+				['Firefox', false]
+			])
+
+			yield* TestClock.adjust('1 second')
+			const verified = yield* Effect.flatMap(sessions.current(first, 'verify'), Effect.fromOption)
+			assert.deepStrictEqual(verified.lastActivityAt, Option.some(DateTime.makeUnsafe(0)))
+			assert.deepStrictEqual(verified.lastSeenAt, DateTime.makeUnsafe(1001))
+			assert.deepStrictEqual(order(yield* Queue.take(a)), [
+				['Safari', false],
+				['Firefox', true]
+			])
+			assert.deepStrictEqual(order(yield* Queue.take(b)), [
+				['Safari', true],
+				['Firefox', false]
+			])
+
+			yield* TestClock.adjust('1 second')
+			yield* sessions.current(first, 'use')
+			const used = yield* Queue.take(a)
+			assert.deepStrictEqual(order(used), [
+				['Firefox', true],
+				['Safari', false]
+			])
+			assert.deepStrictEqual(order(yield* Queue.take(b)), [
+				['Firefox', false],
+				['Safari', true]
+			])
+			const active = yield* Effect.fromOption(Array.head(used))
+			assert.deepStrictEqual(active.lastActivityAt, Option.some(DateTime.makeUnsafe(2001)))
+
+			yield* sessions.forget(second)
+			assert.deepStrictEqual(order(yield* Queue.take(a)), [['Firefox', true]])
+			assert.deepStrictEqual(order(yield* Queue.take(b)), [['Firefox', false]])
+			yield* TestClock.setTime(DateTime.toEpochMillis(active.expiresAt) - 1)
+			assert.lengthOf(yield* sessions.list(user), 1)
+			yield* TestClock.adjust(1)
+			assert.isTrue(Option.isNone(yield* sessions.current(first, 'use')))
+			assert.deepStrictEqual(yield* Queue.take(a), [])
+			assert.deepStrictEqual(yield* Queue.take(b), [])
 		})
 	)
 )

@@ -20,6 +20,7 @@ import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {AuthError, GitHubId, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
+import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
 
@@ -45,7 +46,11 @@ type Admission = typeof Admission.Type
 const Admission = Schema.Literals(['Denied', 'Member', 'Waiting'])
 
 // A sealed login cookie stands in as its own state; the code `refused` is one GitHub turns down.
-function layer(admission = MutableRef.make<Admission>('Member'), forgotten = MutableRef.make(Array.empty<string>())) {
+function layer(
+	admission = MutableRef.make<Admission>('Member'),
+	forgotten = MutableRef.make(Array.empty<string>()),
+	purposes = MutableRef.make(Array.empty<IdentifyPurpose>())
+) {
 	return pipe(
 		SignIns.layer,
 		Layer.provide(
@@ -91,7 +96,8 @@ function layer(admission = MutableRef.make<Admission>('Member'), forgotten = Mut
 		),
 		Layer.provide(
 			Layer.mock(Identity, {
-				resolve: () => {
+				resolve: request => {
+					MutableRef.update(purposes, Array.append(request.purpose))
 					const role = MutableRef.get(admission)
 					if (role === 'Denied') return Effect.fail(AuthError.make({error: 'access_denied', message: 'Not admitted'}))
 					return Effect.succeed({...member, admin: false, role, signOut: true})
@@ -181,8 +187,9 @@ it.layer(layer())(test => {
 
 const admission = MutableRef.make<Admission>('Waiting')
 const forgotten = MutableRef.make(Array.empty<string>())
+const purposes = MutableRef.make(Array.empty<IdentifyPurpose>())
 
-it.layer(layer(admission, forgotten))(test =>
+it.layer(layer(admission, forgotten, purposes))(test =>
 	test.effect(
 		'only the matching native flow returns on approval, refuses on denial and forgets only its session on expiry',
 		Effect.fnUntraced(function* () {
@@ -204,6 +211,7 @@ it.layer(layer(admission, forgotten))(test =>
 			})
 			const wait = signIns.wait(new URLSearchParams({app: 'stash', state: 'stash'}), headers)
 			assert.isTrue(Option.isNone(yield* wait))
+			assert.deepStrictEqual(MutableRef.get(purposes), ['use', 'use', 'verify'])
 			assert.isTrue(
 				Result.isFailure(
 					yield* Effect.result(signIns.wait(new URLSearchParams({app: 'deploy', state: 'stash'}), headers))

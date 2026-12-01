@@ -39,7 +39,9 @@ runApp({
 	auth: Layer.provide(
 		Layer.effectContext(
 			Effect.map(Identity, identity =>
-				Auth.makeContext(headers => Effect.withSpan(identity.resolve(identifyRequestOf(headers)), 'Identity.account'))
+				Auth.makeContext((headers, purpose) =>
+					Effect.withSpan(identity.resolve(identifyRequestOf(headers, purpose)), 'Identity.account')
+				)
 			)
 		),
 		layerServices

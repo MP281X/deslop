@@ -5,14 +5,14 @@ import {Tool, Toolkit} from 'effect/ai'
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {AuthError, CurrentAdmin, CurrentUser, UserId} from '@deslop/runtime/shared/auth'
 
-import {Person, PeopleRpcs} from './contract.ts'
+import {PeopleReadError, Person, PeopleRpcs} from './contract.ts'
 import {People} from './server.ts'
 
 export const peopleTools = Toolkit.make(
 	Tool.make('list_people', {
 		dependencies: [CurrentUser],
 		description: 'List people and access requests. Only admins may list people.',
-		failure: AuthError,
+		failure: Schema.Union([AuthError, PeopleReadError]),
 		parameters: Tool.EmptyParams,
 		success: Schema.Struct({people: Schema.Array(Person)})
 	})

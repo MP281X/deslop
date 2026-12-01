@@ -14,6 +14,10 @@ export const sessionsMigrations = Layer.effectDiscard(
 			'0002_user_sessions': Effect.flatMap(
 				SqlClient.SqlClient,
 				sql => sql`CREATE INDEX cookie_sessions_user ON cookie_sessions (userId, lastSeenAt)`
+			),
+			'0003_meaningful_session_activity': Effect.flatMap(
+				SqlClient.SqlClient,
+				sql => sql`ALTER TABLE cookie_sessions ADD COLUMN lastActivityAt INTEGER`
 			)
 		}),
 		table: 'cookie_sessions_migrations'
