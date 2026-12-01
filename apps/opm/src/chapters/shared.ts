@@ -1,7 +1,24 @@
-import {Array, Boolean, Effect, Function, HashMap, HashSet, Number, Option, Stream, pipe} from 'effect'
+import type {DateTime} from 'effect'
+import {
+	Array,
+	Boolean,
+	Effect,
+	Equal,
+	Function,
+	HashMap,
+	HashSet,
+	Number,
+	Option,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
-import {keyOf} from './contract.ts'
-import type {ChapterKey, ChapterList, ChapterNumber, Position, ReadingPosition} from './contract.ts'
+import {dayOf, isSameDay} from '@deslop/runtime/shared/format'
+
+import {ChapterEntry, ChapterKey, ProgressPoint, ProgressVersion, ReadingTurn, keyOf} from './contract.ts'
+import type {ChapterList, ChapterNumber, Position, ProgressEvent, ReadingChapter, Series} from './contract.ts'
 
 export function pageAspect(width: number, height: number) {
 	if (height <= 0) return 0
@@ -25,33 +42,17 @@ export type ReaderState = {
 	strip: ChapterList
 }
 
-// The chapters a reader shows: initially the opened chapter and the next one.
-export function stripOf(state: ReaderState, following: ChapterList) {
-	return Array.match(state.strip, {onEmpty: () => Array.take(following, 2), onNonEmpty: shown => shown})
-}
-
-// Add one chapter ahead once the reader is in the last chapter of the strip.
-export function extendStrip(shown: ChapterList, following: ChapterList, current: ChapterNumber) {
-	if (!Option.exists(Array.last(shown), chapter => chapter.number === current)) return shown
-	return pipe(
-		following,
-		Array.findFirst(chapter => chapter.number > current),
-		Option.match({onNone: () => shown, onSome: chapter => [...shown, chapter]})
-	)
-}
-
 // The position and state after a turn, and the positions to save, in order. Passing into the next chapter finishes every page of the one before it.
 export function turnPage(
 	state: ReaderState,
-	turn: {following: ChapterList; opened: ChapterNumber; pages: Array.NonEmptyReadonlyArray<number>}
+	turn: {opened: ChapterNumber; pages: Array.NonEmptyReadonlyArray<number>}
 ) {
-	const shown = stripOf(state, turn.following)
 	const first = Array.headNonEmpty(turn.pages)
 	const last = Array.lastNonEmpty(turn.pages)
 	return pipe(
 		Array.zip(
-			shown,
-			Array.scan(shown, 0, (total, chapter) => total + chapter.pages.length)
+			state.strip,
+			Array.scan(state.strip, 0, (total, chapter) => total + chapter.pages.length)
 		),
 		Array.findFirst(pair => first < pair[1] + pair[0].pages.length),
 		Option.map(pair => {
@@ -61,7 +62,7 @@ export function turnPage(
 			const index = Boolean.match(atEnd, {onFalse: () => first, onTrue: () => last})
 			const page = index - pair[1]
 			const previous = Option.getOrElse(state.inView, () => turn.opened)
-			const before = Array.findFirst(shown, item => item.number === previous && item.number < chapter.number)
+			const before = Array.findFirst(state.strip, item => item.number === previous && item.number < chapter.number)
 			const passed = Option.match(before, {
 				onNone: () => state.finished,
 				onSome: item => HashSet.add(state.finished, item.number)
@@ -71,36 +72,21 @@ export function turnPage(
 				onFalse: () => passed,
 				onTrue: () => HashSet.add(passed, chapter.number)
 			})
-			const saves: (typeof ReadingPosition.json.Type)[] = [
+			const saves: ReadingTurn[] = [
 				...Option.toArray(
 					Option.map(before, item => ({
-						done: true,
-						number: item.number,
-						page: item.pages.length - 1,
-						series: item.series
+						base: item.base,
+						position: {done: true, number: item.number, page: item.pages.length - 1, series: item.series}
 					}))
 				),
-				{done: HashSet.has(finished, chapter.number), number: chapter.number, page, series: chapter.series}
+				{
+					base: chapter.base,
+					position: {done: HashSet.has(finished, chapter.number), number: chapter.number, page, series: chapter.series}
+				}
 			]
-			const next: ReaderState = {
-				finished,
-				inView: Option.some(chapter.number),
-				strip: extendStrip(shown, turn.following, chapter.number)
-			}
+			const next: ReaderState = {finished, inView: Option.some(chapter.number), strip: state.strip}
 			return {index, next, saves}
 		})
-	)
-}
-
-// Places the server has not taken yet, such as pages turned offline, stand in for its own until a later save of the same chapter lands.
-export function withUnsaved(chapters: ChapterList, unsaved: HashMap.HashMap<ChapterKey, Position>) {
-	if (HashMap.isEmpty(unsaved)) return chapters
-	return Array.map(chapters, chapter =>
-		pipe(
-			unsaved,
-			HashMap.get(keyOf(chapter)),
-			Option.match({onNone: () => chapter, onSome: reading => ({...chapter, reading: Option.some(reading)})})
-		)
 	)
 }
 
@@ -133,9 +119,214 @@ export function savedPage(chapter?: ChapterList[number]) {
 	)
 }
 
-export function progressOf(chapter: ChapterList[number]) {
-	if (Array.isReadonlyArrayEmpty(chapter.pages)) return undefined
-	if (!Option.exists(chapter.reading, position => !position.done && position.page > 0)) return undefined
-	const page = savedPage(chapter) + 1
-	return {ratio: page / chapter.pages.length, text: `${page}/${chapter.pages.length}`}
+function progressOf(pageCount: number, reading: Option.Option<Position>) {
+	if (pageCount === 0) return undefined
+	return pipe(
+		reading,
+		Option.filter(position => !position.done && position.page > 0),
+		Option.map(position => {
+			const page = Number.min(position.page + 1, pageCount)
+			return {ratio: page / pageCount, text: `${page}/${pageCount}`}
+		}),
+		Option.getOrUndefined
+	)
+}
+
+export type Progress = typeof Progress.Type
+export const Progress = Schema.Struct({...ProgressVersion.fields, positions: Schema.HashMap(ChapterKey, ProgressPoint)})
+
+type Place = typeof Place.Type
+const Place = Schema.Struct({
+	...ReadingTurn.fields,
+	problem: Schema.optionalKey(Schema.String),
+	readerVisit: Schema.Natural,
+	sequence: Schema.Natural,
+	stale: Schema.optionalKey(Schema.Boolean)
+})
+
+export type Places = typeof Places.Type
+export const Places = Schema.HashMap(ChapterKey, Place)
+
+export function progressWith(previous: Progress, event: ProgressEvent): Progress {
+	return {
+		epoch: event.epoch,
+		positions: Array.reduce(
+			event.upserted,
+			Boolean.match(event.reset, {onFalse: () => previous.positions, onTrue: () => HashMap.empty()}),
+			(positions, point) => HashMap.set(positions, keyOf(point.position), point)
+		),
+		version: event.version
+	}
+}
+
+// Even when a write's answer is lost, a newer commit to its chapter supersedes the pending turn.
+function settled(place: Place, progress?: Progress) {
+	if (progress === undefined) return false
+	if (progress.epoch !== place.base.epoch) return true
+	return pipe(
+		progress.positions,
+		HashMap.get(keyOf(place.position)),
+		Option.exists(point => point.version > place.base.version || Equal.equals(point.position, place.position))
+	)
+}
+
+export function pendingPlaces(places: Places, progress?: Progress) {
+	return HashMap.filter(places, place => place.stale === true || !settled(place, progress))
+}
+
+export function amendPlace(places: Places, key: ChapterKey, sequence: number, problem: string, stale = false) {
+	return HashMap.modifyAt(places, key, current =>
+		Option.flatMap(current, place => {
+			if (place.sequence !== sequence) return current
+			return Option.some({...place, problem, stale})
+		})
+	)
+}
+
+// A fresh gesture sees the latest saved place. Its witness then stays fixed while art loads and the write waits.
+export function basedTurn(turn: ReadingTurn, progress?: Progress): ReadingTurn {
+	if (progress === undefined) return turn
+	const point = Option.getOrUndefined(HashMap.get(progress.positions, keyOf(turn.position)))
+	const version = point?.version ?? 0
+	if (progress.epoch === turn.base.epoch && version <= turn.base.version) return turn
+	return {
+		base: {epoch: progress.epoch, version},
+		position: {...turn.position, done: turn.position.done || point?.position.done === true}
+	}
+}
+
+// A late manifest can carry older progress, but nothing can move art that is already open.
+export function openedPlace(chapter: ReadingChapter, places: Places, progress?: Progress) {
+	const key = keyOf(chapter)
+	const epoch = chapter.base.epoch
+	const canonical = Option.getOrUndefined(HashMap.get(progress?.positions ?? HashMap.empty(), key))
+	const shown = Boolean.match(
+		progress?.epoch === epoch && canonical !== undefined && canonical.version > chapter.base.version,
+		{
+			onFalse: Function.constant(chapter),
+			onTrue: () => {
+				if (canonical === undefined) return chapter
+				return {...chapter, base: {epoch, version: canonical.version}, reading: Option.some(canonical.position)}
+			}
+		}
+	)
+
+	return pipe(
+		HashMap.get(places, key),
+		Option.filter(
+			place => place.stale !== true && place.base.epoch === epoch && place.base.version >= shown.base.version
+		),
+		Option.match({
+			onNone: Function.constant(shown),
+			onSome: place => ({...shown, reading: Option.some(place.position)})
+		})
+	)
+}
+
+export type Library = typeof Library.Type
+export const Library = Schema.Struct({
+	adjacent: Schema.HashMap(ChapterKey, ChapterEntry),
+	entries: Schema.HashMap(ChapterKey, ChapterEntry),
+	manga: Schema.Array(ChapterEntry),
+	webcomic: Schema.Array(ChapterEntry)
+})
+
+export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: HashMap.empty(), manga: [], webcomic: []})
+
+function neighbours(items: readonly ChapterEntry[]) {
+	return pipe(items, Array.drop(1), Array.zip(items))
+}
+
+export function indexLibrary(entries: readonly ChapterEntry[]): Library {
+	const manga = Array.filter(entries, chapter => chapter.series === 'manga')
+	const webcomic = Array.filter(entries, chapter => chapter.series === 'webcomic')
+	return {
+		adjacent: HashMap.fromIterable(
+			Array.map([...neighbours(manga), ...neighbours(webcomic)], pair => [keyOf(pair[0]), pair[1]] as const)
+		),
+		entries: HashMap.fromIterable(Array.map(entries, chapter => [keyOf(chapter), chapter] as const)),
+		manga,
+		webcomic
+	}
+}
+
+function dateOf(postedAt: ChapterEntry['postedAt'], now: DateTime.Utc) {
+	return Option.match(postedAt, {
+		onNone: Function.constant(''),
+		onSome: at => Boolean.match(isSameDay(at, now), {onFalse: () => dayOf(at, now), onTrue: Function.constant('Today')})
+	})
+}
+
+function rowOf(entry: ChapterEntry, now: DateTime.Utc, reading: Option.Option<Position>, active: boolean) {
+	const done = Option.exists(reading, position => position.done)
+	const pages = `${entry.pageCount} p`
+	const progress = progressOf(entry.pageCount, reading)
+	const date = dateOf(entry.postedAt, now)
+	return {
+		active,
+		arc: entry.title,
+		cover: Option.getOrUndefined(entry.cover),
+		data: {
+			id: keyOf(entry),
+			line: pipe([entry.title, date], Array.filter(String.isNonEmpty), Array.join(' · ')),
+			title: `Chapter ${entry.number}`,
+			trailing: progress?.text ?? pages
+		},
+		muted: done,
+		note: pipe([date, progress?.text ?? pages], Array.filter(String.isNonEmpty), Array.join(' · ')),
+		progress
+	}
+}
+
+export type ChapterRow = ReturnType<typeof rowOf>
+
+export type Selection = {
+	readonly current?: ChapterNumber
+	readonly places: Places
+	readonly positions: Progress['positions']
+}
+function positionOf(chapter: ChapterEntry, state: Selection) {
+	const key = keyOf(chapter)
+	return Option.orElse(
+		pipe(
+			state.places,
+			HashMap.get(key),
+			Option.filter(place => place.stale !== true),
+			Option.map(place => place.position)
+		),
+		() =>
+			pipe(
+				state.positions,
+				HashMap.get(key),
+				Option.map(point => point.position)
+			)
+	)
+}
+
+type Rows = Selection & {now: DateTime.Utc; rows: readonly ChapterRow[]}
+const cachedRows = new WeakMap<readonly ChapterEntry[], Rows>()
+
+// Image, gesture and layout messages don't derive the catalogue again. Progress only reshapes rows whose position changed.
+export function libraryRows(library: Library, series: Series, now: DateTime.Utc, saved: Selection) {
+	const entries = library[series]
+	const previous = cachedRows.get(entries)
+	if (
+		previous?.now === now &&
+		previous.current === saved.current &&
+		previous.places === saved.places &&
+		previous.positions === saved.positions
+	) {
+		return previous.rows
+	}
+	const rows = Array.map(entries, (chapter, index) => {
+		const progress = positionOf(chapter, saved)
+		const active = chapter.number === saved.current
+		const cached = previous?.rows[index]
+		if (cached !== undefined && previous?.now === now && cached.active === active) {
+			if (Option.getOrUndefined(positionOf(chapter, previous)) === Option.getOrUndefined(progress)) return cached
+		}
+		return rowOf(chapter, now, progress, active)
+	})
+	cachedRows.set(entries, {...saved, now, rows})
+	return rows
 }
