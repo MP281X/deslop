@@ -6,12 +6,12 @@ import {Array, Boolean, Effect, Function, Layer, Option, Schema, String, pipe} f
 
 import {Reactivity} from 'effect/reactivity'
 
-import {ListOperationsParams, MeasureLatencyParams} from './contract.ts'
+import {DiagnosticSection, ListOperationsParams, MeasureLatencyParams} from './contract.ts'
 import {Search} from './server.ts'
 
 import {TracesRequest} from '#ingestion/contract.ts'
 import {Ingestion} from '#ingestion/server.ts'
-import {TraceId} from '#telemetry/contract.ts'
+import {SpanId, TraceId} from '#telemetry/contract.ts'
 import {Telemetry} from '#telemetry/server.ts'
 
 // Each test builds its own database, so no case sees another's rows or clock.
@@ -83,6 +83,26 @@ function operationSpan(index: number, name: string, failed: boolean = false) {
 		traceId: String.padStart(32, '0')(index.toString(16))
 	}
 }
+
+it.layer(layer)(test =>
+	test.effect(
+		'reports a missing span on a retained trace for every read section',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const search = yield* Search
+			const retained = operationSpan(1, 'kept')
+			yield* ingestion.ingestTraces(yield* serverExport('scope-proof', [retained]), 'identified')
+			const id = TraceId.make(retained.traceId)
+			const span = Option.some({spanId: SpanId.make('9999999999999999'), traceId: id})
+			assert.isUndefined((yield* Effect.flip(search.readSpans({id, limit: 1}, 0, span))).cause)
+			for (const section of DiagnosticSection.literals) {
+				assert.isUndefined(
+					(yield* Effect.flip(search.readDiagnostic({cursor: Option.none(), id, logLimit: 20, section, span}))).cause
+				)
+			}
+		})
+	)
+)
 
 it.layer(layer)(test =>
 	test.effect(

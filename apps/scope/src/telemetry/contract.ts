@@ -34,6 +34,17 @@ export const TraceId = pipe(
 export type SpanId = typeof SpanId.Type
 export const SpanId = pipe(Schema.String, Schema.check(Schema.isPattern(/^[a-fA-F0-9]{16}$/u)), Schema.brand('SpanId'))
 
+export type SpanLocator = typeof SpanLocator.Type
+export const SpanLocator = Schema.Struct({spanId: SpanId, traceId: TraceId})
+
+export function spanKey(span: SpanLocator): string {
+	return `${span.traceId}:${span.spanId}`
+}
+
+export function locatorOf(span: SpanLocator) {
+	return {spanId: span.spanId, traceId: span.traceId}
+}
+
 export type LogId = typeof LogId.Type
 // The first 53 bits of a record's digest, exact in a number and usable as its row id.
 export const LogId = pipe(Schema.Int, Schema.brand('ScopeLogId'))
@@ -223,25 +234,53 @@ export const Overview = Schema.Struct({
 	)
 })
 
-// A span as the trace view draws it: its row, where it sits in the tree and the timeline, and its logs. A linked trace's root hangs under the span it links to.
+// Waterfall geometry and failure messages, without attributes or log bodies.
+export type SpanMetadata = typeof SpanMetadata.Type
+export const SpanMetadata = Span.mapFields(fields => Struct.omit(fields, ['attributes']))
+
 export type TraceSpan = typeof TraceSpan.Type
 export const TraceSpan = Schema.Struct({
-	...Span.fields,
+	...Struct.omit(SpanMetadata.fields, ['parentSpanId']),
 	depth: Schema.Natural,
 	durationMs: DurationFromFiniteMillis,
-	logs: Schema.Array(Log),
-	offsetMs: DurationFromFiniteMillis
+	offsetMs: DurationFromFiniteMillis,
+	parent: Schema.OptionFromOptionalKey(SpanLocator)
 })
 
-// A trace and every trace a span link joins to it, as one tree in start order.
 export type TraceTree = typeof TraceTree.Type
 export const TraceTree = Schema.Struct({
 	durationMs: DurationFromFiniteMillis,
-	failureSpanId: Schema.OptionFromOptionalKey(SpanId),
+	failure: Schema.OptionFromOptionalKey(SpanLocator),
 	id: TraceId,
-	// Logs of the trace that name no span it holds.
-	logs: Schema.Array(Log),
-	spans: Schema.Array(TraceSpan)
+	spans: Schema.Array(TraceSpan),
+	start: DateTimeUtcFromFiniteMillis
+})
+
+export type TraceRead = typeof TraceRead.Type
+export const TraceRead = Schema.TaggedUnion({Missing: {}, Present: {trace: TraceTree}})
+
+export type LogCursor = typeof LogCursor.Type
+export const LogCursor = Schema.Struct(Struct.pick(Log.fields, ['id', 'time']))
+
+export type DiagnosticQuery = typeof DiagnosticQuery.Type
+export const DiagnosticQuery = Schema.Struct({
+	after: Schema.OptionFromOptionalKey(LogCursor),
+	id: TraceId,
+	span: Schema.OptionFromOptionalKey(SpanLocator)
+})
+
+export type DiagnosticLog = typeof DiagnosticLog.Type
+export const DiagnosticLog = Schema.Struct(
+	Struct.pick(Log.fields, ['id', 'message', 'severity', 'spanId', 'time', 'traceId'])
+)
+
+export type LogPage = typeof LogPage.Type
+export const LogPage = Schema.Struct({logs: Schema.Array(DiagnosticLog), next: Schema.OptionFromOptionalKey(LogCursor)})
+
+export type DiagnosticRead = typeof DiagnosticRead.Type
+export const DiagnosticRead = Schema.TaggedUnion({
+	Missing: {},
+	Present: {...LogPage.fields, attributes: Schema.OptionFromOptionalKey(Attributes)}
 })
 
 export function appName(service: ServiceName) {
@@ -317,24 +356,6 @@ export function sideOf(service: ServiceName | AppName, value: Runtime) {
 	return Option.none<Side>()
 }
 
-export type SpanFacts = typeof SpanFacts.Type
-export const SpanFacts = Schema.Struct(
-	Struct.pick(Span.fields, [
-		'attributes',
-		'duration',
-		'name',
-		'parentSpanId',
-		'run',
-		'runtime',
-		'service',
-		'spanId',
-		'start',
-		'status',
-		'traceId',
-		'version'
-	])
-)
-
 export type SpanFailure = typeof SpanFailure.Type
 export const SpanFailure = Schema.Struct(Struct.pick(Span.fields, ['error', 'exception']))
 
@@ -344,6 +365,12 @@ export const TelemetryRpcs = RpcGroup.make(
 		error: TelemetryError,
 		payload: Schema.Struct({id: TraceId}),
 		stream: true,
-		success: TraceTree
+		success: TraceRead
+	}),
+	Rpc.make('telemetry.diagnostic', {
+		error: TelemetryError,
+		payload: DiagnosticQuery,
+		stream: true,
+		success: DiagnosticRead
 	})
 ).middleware(RpcAuth)

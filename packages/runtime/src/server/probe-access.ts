@@ -131,7 +131,7 @@ export const publicAccess: readonly Access[] = [
 		}),
 		surface: 'http POST /v1/github'
 	},
-	...Array.map(['telemetry.watch', 'telemetry.trace'], name => ({
+	...Array.map(['telemetry.watch', 'telemetry.trace', 'telemetry.diagnostic'], name => ({
 		app: 'scope',
 		callers: ['member'] as const,
 		surface: `rpc ${name}`

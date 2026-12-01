@@ -337,5 +337,8 @@ export const migrations = {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE spans ADD COLUMN identified INTEGER NOT NULL DEFAULT 1`
 		yield* sql`ALTER TABLE logs ADD COLUMN identified INTEGER NOT NULL DEFAULT 1`
+	}),
+	'0008_trace_span_log_pages': Effect.gen(function* () {
+		yield* (yield* SqlClient.SqlClient)`CREATE INDEX logs_by_trace_span_time ON logs (trace, span, time, id)`
 	})
 }

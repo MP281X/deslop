@@ -2,29 +2,17 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {
-	Array,
-	Boolean,
-	DateTime,
-	Duration,
-	Effect,
-	Function,
-	Layer,
-	Option,
-	Schema,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Boolean, DateTime, Duration, Effect, Function, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
-import {TraceId} from './contract.ts'
+import {SpanId, TraceId} from './contract.ts'
+import type {LogCursor} from './contract.ts'
 import {Telemetry} from './server.ts'
 
 import {LogsRequest, TracesRequest} from '#ingestion/contract.ts'
 import {Ingestion} from '#ingestion/server.ts'
+import {FoundDiagnostic} from '#search/contract.ts'
 import {Search} from '#search/server.ts'
 
 // Each test builds its own database, so no case sees another's rows or clock.
@@ -37,7 +25,7 @@ const layer = pipe(
 
 it.layer(layer)(test =>
 	test.effect(
-		'pages the same linked spans and failure ancestors with or without detail reads',
+		'keeps linked spans with the same id distinct in the tree and selected log pages',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const search = yield* Search
@@ -46,8 +34,6 @@ it.layer(layer)(test =>
 			const logOnly = TraceId.make('33333333333333333333333333333333')
 			const root = '1111111111111111'
 			const failed = '2222222222222222'
-			const child = '3333333333333333'
-			const remote = '4444444444444444'
 			const resource = {attributes: [{key: 'service.name', value: {stringValue: 'linked-server'}}]}
 			yield* ingestion.ingestTraces(
 				yield* Schema.decodeEffect(TracesRequest)({
@@ -78,7 +64,7 @@ it.layer(layer)(test =>
 											endTimeUnixNano: '5000000',
 											name: 'child',
 											parentSpanId: root,
-											spanId: child,
+											spanId: '3333333333333333',
 											startTimeUnixNano: '2000000',
 											traceId: id
 										},
@@ -87,7 +73,7 @@ it.layer(layer)(test =>
 											endTimeUnixNano: '5000000',
 											links: [{spanId: failed, traceId: id}],
 											name: 'linked',
-											spanId: remote,
+											spanId: root,
 											startTimeUnixNano: '2000000',
 											traceId: linked
 										}
@@ -107,7 +93,13 @@ it.layer(layer)(test =>
 							scopeLogs: [
 								{
 									logRecords: [
-										{body: {stringValue: 'linked log'}, spanId: remote, timeUnixNano: '3000000', traceId: linked},
+										...Array.map(Array.range(1, 21), number => ({
+											body: {stringValue: `linked log ${number}`},
+											spanId: root,
+											timeUnixNano: '3000000',
+											traceId: linked
+										})),
+										{body: {stringValue: 'root log'}, spanId: root, timeUnixNano: '3000000', traceId: id},
 										{body: {stringValue: 'later log'}, timeUnixNano: '1000000', traceId: logOnly},
 										{body: {stringValue: 'first log'}, timeUnixNano: '500000', traceId: logOnly}
 									]
@@ -118,37 +110,58 @@ it.layer(layer)(test =>
 				}),
 				'identified'
 			)
-			function metadata(offset: number) {
-				return search.readTrace({id, limit: 1, spanMetadataOnly: true}, offset)
-			}
-			function full(offset: number) {
-				return search.readTrace({id, limit: 1, spanMetadataOnly: false}, offset)
-			}
-			function spanPage(answer: Effect.Success<ReturnType<typeof full>>) {
-				return {...Struct.omit(answer, ['logs']), spans: Array.map(answer.spans, Struct.omit(['attrs', 'logs']))}
-			}
-			const first = yield* metadata(0)
-			const next = Option.getOrThrow(first.nextOffset)
-			const second = yield* metadata(next)
-			assert.deepStrictEqual(spanPage(first), spanPage(yield* full(0)))
-			assert.deepStrictEqual(spanPage(second), spanPage(yield* full(next)))
+			const first = yield* search.readSpans({id, limit: 1}, 0, Option.none())
+			const second = yield* search.readSpans({id, limit: 1}, Option.getOrThrow(first.nextOffset), Option.none())
+			const failure = {spanId: SpanId.make(failed), traceId: id}
+			assert.deepStrictEqual(first.failure, Option.some(failure))
 			assert.deepStrictEqual(
-				Array.map(first.spans, span => span.id),
-				[root, failed, remote]
+				Array.map(first.spans, span => span.name),
+				['root', 'failed', 'linked']
 			)
+			assert.deepStrictEqual(Option.getOrThrow(Array.last(first.spans)).parent, Option.some(failure))
 			assert.deepStrictEqual(
-				Array.map(second.spans, span => span.id),
-				[root, failed, child]
+				Array.map(second.spans, span => span.name),
+				['root', 'failed', 'child']
 			)
 			assert.deepStrictEqual(second.nextOffset, Option.none())
-			const logsOnly = yield* search.readTrace({id: logOnly, limit: 1, spanMetadataOnly: true})
+
+			const selected = {spanId: SpanId.make(root), traceId: linked}
+			const attrs = yield* search.readDiagnostic({
+				cursor: Option.none(),
+				id,
+				logLimit: 20,
+				section: 'attributes',
+				span: Option.some(selected)
+			})
+			if (!FoundDiagnostic.isAnyOf(['Attributes'])(attrs)) return yield* Effect.die('expected attributes')
+			assert.deepStrictEqual(attrs.attrs, Option.some({'db.query.text': 'SELECT 42'}))
+			function readLogs(traceId: TraceId, cursor: Option.Option<LogCursor>) {
+				return search.readDiagnostic({
+					cursor,
+					id,
+					logLimit: 20,
+					section: 'logs',
+					span: Option.some({...selected, traceId})
+				})
+			}
+			const logs = yield* readLogs(linked, Option.none())
+			if (!FoundDiagnostic.isAnyOf(['Logs'])(logs)) return yield* Effect.die('expected logs')
+			assert.lengthOf(logs.page.logs, 20)
+			const tail = yield* readLogs(linked, logs.page.next)
+			if (!FoundDiagnostic.isAnyOf(['Logs'])(tail)) return yield* Effect.die('expected logs')
+			assert.lengthOf(tail.page.logs, 1)
+			assert.isFalse(Array.some(logs.page.logs, log => log.id === tail.page.logs[0]?.id))
+			assert.deepStrictEqual(tail.page.next, Option.none())
+			const local = yield* readLogs(id, Option.none())
+			if (!FoundDiagnostic.isAnyOf(['Logs'])(local)) return yield* Effect.die('expected logs')
+			assert.deepStrictEqual(
+				Array.map(local.page.logs, log => log.message),
+				['root log']
+			)
+			const logsOnly = yield* search.readSpans({id: logOnly, limit: 1}, 0, Option.none())
 			assert.strictEqual(DateTime.toEpochMillis(logsOnly.at), 0.5)
 			assert.deepStrictEqual(logsOnly.spans, [])
-			const missing = {id: TraceId.make('44444444444444444444444444444444'), limit: 1}
-			assert.strictEqual(
-				(yield* Effect.flip(search.readTrace({...missing, spanMetadataOnly: true}))).message,
-				(yield* Effect.flip(search.readTrace({...missing, spanMetadataOnly: false}))).message
-			)
+			assert.strictEqual((yield* Effect.flip(readLogs(logOnly, Option.none())))._tag, 'TelemetryError')
 		})
 	)
 )

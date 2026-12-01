@@ -2,21 +2,7 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {
-	Array,
-	DateTime,
-	Duration,
-	Effect,
-	Fiber,
-	Layer,
-	Option,
-	Order,
-	Schema,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Effect, Fiber, Layer, Option, Order, Schema, String, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
@@ -27,7 +13,7 @@ import {Ingestion} from './server.ts'
 
 import {FindTracesParams, SearchLogsParams} from '#search/contract.ts'
 import {Search} from '#search/server.ts'
-import {TelemetryError, TraceId} from '#telemetry/contract.ts'
+import {SpanId, TelemetryError, TraceId} from '#telemetry/contract.ts'
 import {Telemetry} from '#telemetry/server.ts'
 
 // Receipt is the test clock's first hour; a day ahead is a clock far past the ten minutes allowed.
@@ -68,7 +54,7 @@ const layer = pipe(
 )
 
 function readTree(telemetry: typeof Telemetry.Service, id: TraceId) {
-	return Effect.map(Stream.runHead(telemetry.watchTrace(id)), Option.getOrThrow)
+	return Effect.map(telemetry.readTimeline(id), result => result.tree)
 }
 
 function serverExport(service: string, spans: readonly unknown[]) {
@@ -228,9 +214,12 @@ it.layer(layer)(test =>
 			const search = yield* Search
 			yield* ingestion.ingestTraces(TRACES, 'identified')
 			yield* ingestion.ingestTraces(TRACES, 'identified')
-			const trace = yield* readTree(telemetry, ID)
-			assert.lengthOf(trace.spans, 1)
-			assert.strictEqual(trace.spans[0]?.attributes['db.query.text'], 'SELECT 42')
+			assert.lengthOf((yield* readTree(telemetry, ID)).spans, 1)
+			assert.strictEqual(
+				Option.getOrThrow(yield* telemetry.readAttributes([ID], {spanId: SpanId.make('1111111111111111'), traceId: ID}))
+					.attributes['db.query.text'],
+				'SELECT 42'
+			)
 			assert.strictEqual(
 				(yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({text: 'capture'}))).traces.length,
 				1
@@ -249,7 +238,7 @@ it.layer(layer)(test =>
 			yield* TestClock.adjust('719 hours')
 			assert.lengthOf((yield* readTree(telemetry, ID)).spans, 1)
 			yield* TestClock.adjust('2 hours')
-			assert.instanceOf(yield* Effect.flip(readTree(telemetry, ID)), TelemetryError)
+			assert.strictEqual((yield* Effect.flip(readTree(telemetry, ID)))._tag, 'TelemetryError')
 		})
 	)
 )
@@ -289,7 +278,7 @@ it.layer(slowDigestLayer)(test =>
 			yield* TestClock.adjust('29 days')
 			yield* TestClock.adjust('1 hour')
 			assert.lengthOf((yield* readTree(telemetry, ID)).spans, 1)
-			assert.instanceOf(yield* Effect.flip(readTree(telemetry, early)), TelemetryError)
+			assert.strictEqual((yield* Effect.flip(readTree(telemetry, early)))._tag, 'TelemetryError')
 		})
 	)
 )
@@ -766,7 +755,7 @@ it.layer(layer)(test =>
 				{concurrency: 1}
 			)
 			assert.deepStrictEqual(
-				Array.map((yield* ingestion.checkIngestion()).services, service => [
+				Array.map((yield* ingestion.checkIngestion(Option.none())).services, service => [
 					service.entries,
 					Option.map(service.runStarted, DateTime.toEpochMillis)
 				]),
@@ -774,7 +763,7 @@ it.layer(layer)(test =>
 			)
 			yield* ingestion.ingestTraces(yield* runExport(RECEIVED_NS, RECEIVED_NS + 10_000_000_000n), 'identified')
 			assert.deepStrictEqual(
-				Array.map((yield* ingestion.checkIngestion()).services, service => [
+				Array.map((yield* ingestion.checkIngestion(Option.none())).services, service => [
 					service.entries,
 					Option.map(service.runStarted, DateTime.toEpochMillis)
 				]),

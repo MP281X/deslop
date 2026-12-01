@@ -6,7 +6,7 @@ import type {ScopeScreen} from '#app'
 import type {ScopeUi} from '#view'
 
 import {scopeMark} from '#operations/view.ts'
-import type {LogRow, SpanDetail} from '#traces/screen.ts'
+import type {LogScope, SpanDetail, logRows} from '#traces/screen.ts'
 
 const ROW = {
 	alignItems: 'flex-start',
@@ -61,12 +61,17 @@ function failure<H, C, S>(host: H, ui: ScopeUi<H, C, S>, error: {message: string
 	)
 }
 
-function logs<H, C, S>(host: H, ui: ScopeUi<H, C, S>, title: string, entries: readonly LogRow[]) {
-	if (!Array.isReadonlyArrayNonEmpty(entries)) return []
-	const content = ui.view(
-		host,
-		{key: title},
-		Array.map(entries, log =>
+function logs<H, C, S>(
+	host: H,
+	screen: ScopeScreen,
+	ui: ScopeUi<H, C, S>,
+	scope: LogScope,
+	title: string,
+	page: ReturnType<typeof logRows>
+) {
+	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.previous) return []
+	const content = ui.view(host, {key: title}, [
+		...Array.map(page.entries, log =>
 			ui.view(host, {key: log.id, style: ROW}, [
 				ui.text(host, {...ui.code, ...styles.line}, log.time),
 				ui.view(host, {style: {flex: 1, minWidth: 0}}, [
@@ -81,8 +86,20 @@ function logs<H, C, S>(host: H, ui: ScopeUi<H, C, S>, title: string, entries: re
 					)
 				])
 			])
-		)
-	)
+		),
+		...Boolean.match(page.previous, {
+			onFalse: Array.empty,
+			onTrue: () => [
+				ui.button(host, {label: 'Previous logs', press: (el, event) => screen.logPage(el, event, scope, 'previous')})
+			]
+		}),
+		...Boolean.match(page.next, {
+			onFalse: Array.empty,
+			onTrue: () => [
+				ui.button(host, {label: 'Next logs', press: (el, event) => screen.logPage(el, event, scope, 'next')})
+			]
+		})
+	])
 	return [ui.section(host, title, content)]
 }
 
@@ -117,8 +134,7 @@ function span<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>, detai
 					)
 				)
 			]
-		}),
-		...logs(host, ui, 'Logs', detail.logs)
+		})
 	]
 }
 
@@ -140,6 +156,11 @@ export function detailView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H,
 		]
 	}
 	return [
+		...Option.toArray(Option.map(Option.fromUndefinedOr(screen.copyFeedback), text => ui.notice(host, text))),
+		...Boolean.match(
+			screen.diagnosticFailure && screen.outOfDate === undefined && screen.traceOutOfDate === undefined,
+			{onFalse: Array.empty, onTrue: () => [ui.notice(host, 'Couldn’t load the diagnostic', screen.retry)]}
+		),
 		...Option.toArray(
 			Option.map(Option.fromUndefinedOr(screen.traceOutOfDate), text => ui.notice(host, text, screen.retry))
 		),
@@ -158,6 +179,11 @@ export function detailView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H,
 			() => ui.notice(host, 'No spans')
 		),
 		...Option.match(screen.detail.span, {onNone: Array.empty, onSome: found => span(host, screen, ui, found)}),
-		...logs(host, ui, 'Trace logs', screen.detail.logs)
+		...Boolean.match(screen.detail.spanMissing, {
+			onFalse: Array.empty,
+			onTrue: () => [ui.notice(host, 'No kept span has this locator')]
+		}),
+		...logs(host, screen, ui, 'span', 'Logs', screen.detail.spanLogs),
+		...logs(host, screen, ui, 'trace', 'Trace logs', screen.detail.logs)
 	]
 }

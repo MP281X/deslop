@@ -1,7 +1,6 @@
 import {
 	Array,
 	Boolean,
-	DateTime,
 	Effect,
 	Function,
 	Number,
@@ -20,22 +19,23 @@ import {Tool, Toolkit} from 'effect/ai'
 
 import {
 	FindTracesParams,
+	FoundDiagnostic,
 	LatencyAnswer,
 	ListOperationsParams,
 	LogRow,
 	LogsAnswer,
 	MeasureLatencyParams,
 	OperationsAnswer,
-	ReadSpan,
+	CompactLog,
 	ReadTraceAnswer,
 	ReadTraceParams,
 	SearchLogsParams,
 	ToolAttributes,
 	TracesAnswer
 } from './contract.ts'
-import {Search} from './server.ts'
+import {Search, compactLog} from './server.ts'
 
-import {SpanId, TelemetryError} from '#telemetry/contract.ts'
+import {LogCursor, SpanLocator, TelemetryError} from '#telemetry/contract.ts'
 
 type TextWindow = typeof TextWindow.Type
 const TextWindow = Schema.Struct({
@@ -73,12 +73,13 @@ export const searchTools = Toolkit.make(
 		.annotate(Tool.Strict, true),
 	Tool.make('read_trace', {
 		description:
-			'Read a trace’s spans (at=offset ms, ms=duration), longest first selection in tree order, plus failing ancestors; a span from a linked trace names its trace. Pass nextOffset to continue. Select section=logs (one time order, each line naming its span: the cause of a failed step may sit on its job) or attributes and optional span id for bounded details; nextTextOffset/nextAttribute continue truncated fields.',
+			'Read a trace’s spans (at=offset ms, ms=duration), longest first selection in tree order, plus failing ancestors; each span and parent has a trace+span locator. Pass nextOffset to continue. Select section=logs (one time order, each line naming its span: the cause of a failed step may sit on its job) or attributes and a span locator for bounded details. For logs, pass nextLogCursor to continue; nextTextOffset/nextAttribute continue truncated fields.',
 		failure: TelemetryError,
 		parameters: Schema.Struct({
 			...ReadTraceParams.fields,
 			...TextWindow.fields,
 			...AttributeWindow.fields,
+			logCursor: Schema.OptionFromOptionalKey(LogCursor),
 			logLimit: pipe(
 				Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1})),
 				Schema.withDecodingDefaultTypeKey(Effect.succeed(20))
@@ -88,15 +89,16 @@ export const searchTools = Toolkit.make(
 				Schema.Literals(['spans', 'logs', 'attributes']),
 				Schema.withDecodingDefaultTypeKey(Effect.succeed('spans' as const))
 			),
-			span: Schema.OptionFromOptionalKey(SpanId)
+			span: Schema.OptionFromOptionalKey(SpanLocator)
 		}),
 		success: Schema.Struct({
-			...Struct.omit(ReadTraceAnswer.fields, ['spans']),
+			...ReadTraceAnswer.fields,
 			attributes: Schema.OptionFromOptionalKey(ToolAttributes),
+			logs: Schema.OptionFromOptionalKey(Schema.Array(CompactLog)),
 			nextAttribute: Schema.OptionFromOptionalKey(Schema.String),
+			nextLogCursor: Schema.OptionFromOptionalKey(LogCursor),
 			nextOffset: Schema.OptionFromOptionalKey(Schema.Natural),
-			nextTextOffset: Schema.OptionFromOptionalKey(Schema.Natural),
-			spans: Schema.Array(ReadSpan.mapFields(fields => Struct.omit(fields, ['attrs', 'logs'])))
+			nextTextOffset: Schema.OptionFromOptionalKey(Schema.Natural)
 		})
 	})
 		.annotate(Tool.Readonly, true)
@@ -208,25 +210,23 @@ function attributeWindow(
 }
 type TraceInput = typeof searchTools.tools.read_trace.parametersSchema.Type
 
-function traceAttributes(spans: readonly ReadSpan[], input: TraceInput) {
-	if (Option.isNone(input.span)) {
-		return Result.fail(
-			TelemetryError.make({message: 'section=attributes requires span; choose a span id from read_trace.'})
-		)
-	}
-	if (!Array.isReadonlyArrayNonEmpty(spans)) {
-		return Result.fail(
-			TelemetryError.make({message: 'This span is not in this trace page; omit span and use nextOffset to locate it.'})
-		)
-	}
-	const attrs = Option.getOrElse(Array.headNonEmpty(spans).attrs, () => ({}))
+const emptyTraceDetails = {
+	attributes: Option.none(),
+	logs: Option.none(),
+	nextAttribute: Option.none(),
+	nextLogCursor: Option.none(),
+	nextOffset: Option.none(),
+	nextTextOffset: Option.none()
+}
+
+function traceAttributes(attrs: Readonly<Record<string, string | number | boolean>>, input: TraceInput) {
 	return pipe(
 		input.attribute,
 		Option.filter(key => !Record.has(attrs, key)),
 		Option.match({
 			onNone: () => {
 				const window = attributeWindow(attrs, input)
-				return Result.succeed({...window, attributes: Option.some(window.attributes), spans: []})
+				return Result.succeed({...window, attributes: Option.some(window.attributes)})
 			},
 			onSome: key =>
 				Result.fail(
@@ -247,67 +247,50 @@ function traceAttributes(spans: readonly ReadSpan[], input: TraceInput) {
 	)
 }
 
-function traceResult(answer: Effect.Success<ReturnType<typeof Search.Service.readTrace>>, input: TraceInput) {
-	const metadata = {
-		...Struct.omit(answer, ['spans', 'logs', 'nextOffset']),
-		attributes: Option.none(),
-		logs: Option.none(),
-		nextAttribute: Option.none(),
-		nextOffset: Option.none(),
-		nextTextOffset: Option.none()
-	}
-	const spans = answer.spans
-	if (Option.isSome(input.span) && Array.isReadonlyArrayEmpty(spans)) {
-		return Result.fail(
-			TelemetryError.make({message: 'This span is not in this trace page; omit span and use nextOffset to locate it.'})
-		)
-	}
-	if (input.section === 'attributes') {
-		return Result.map(traceAttributes(spans, input), result => ({...metadata, ...result}))
-	}
-	if (input.section === 'logs') {
-		// One time order across the trace, each line naming its span, so a job's line sits between its steps' lines.
-		const spanLogs = Array.flatMap(spans, span => Option.getOrElse(span.logs, () => []))
-		const all = Array.sort(
-			[
-				...pipe(
-					answer.logs,
-					Option.filter(() => Option.isNone(input.span)),
-					Option.getOrElse(() => [])
-				),
-				...spanLogs
-			],
-			Order.mapInput(DateTime.Order, (log: {at: DateTime.Utc}) => log.at)
-		)
-		const logs = withinBudget(
-			Array.map(pipe(all, Array.drop(input.offset), Array.take(input.logLimit)), log => ({
-				...log,
-				message: textWindow(log.message, input.textOffset, input.textLimit).text,
-				whole: log.message
-			})),
-			log => log.message.length
-		)
-		return Result.succeed({
-			...metadata,
-			logs: Option.some(Array.map(logs, log => Struct.omit(log, ['whole']))),
-			nextOffset: Option.liftPredicate(input.offset + logs.length, next => next < all.length),
-			nextTextOffset: Option.liftPredicate(input.textOffset + input.textLimit, next =>
-				Array.some(logs, log => log.whole.length > next)
+function diagnosticResult(answer: Effect.Success<ReturnType<typeof Search.Service.readDiagnostic>>, input: TraceInput) {
+	const metadata = {...emptyTraceDetails, ...Struct.pick(answer, ['at', 'failure', 'id', 'ms', 'omitted']), spans: []}
+	if (FoundDiagnostic.isAnyOf(['Attributes'])(answer)) {
+		return Result.map(
+			traceAttributes(
+				Option.getOrElse(answer.attrs, () => ({})),
+				input
 			),
-			spans: []
-		})
+			result => ({...metadata, ...result})
+		)
 	}
+	const logs = withinBudget(
+		Array.map(answer.page.logs, row => ({
+			id: row.id,
+			log: {...compactLog(row), message: sliceWhole(row.message, input.textOffset, input.textLimit)},
+			whole: row.message
+		})),
+		row => row.log.message.length
+	)
 	return Result.succeed({
 		...metadata,
-		...Struct.pick(answer, ['nextOffset']),
+		logs: Option.some(Array.map(logs, row => row.log)),
+		nextLogCursor: Boolean.match(logs.length < answer.page.logs.length, {
+			onFalse: () => answer.page.next,
+			onTrue: () => Option.map(Array.last(logs), row => ({id: row.id, time: row.log.at}))
+		}),
 		nextTextOffset: Option.liftPredicate(input.textOffset + input.textLimit, next =>
-			Array.some(spans, span => Option.exists(span.error, error => error.length > next))
+			Array.some(logs, row => row.whole.length > next)
+		)
+	})
+}
+
+function spanResult(answer: Effect.Success<ReturnType<typeof Search.Service.readSpans>>, input: TraceInput) {
+	return {
+		...emptyTraceDetails,
+		...answer,
+		nextTextOffset: Option.liftPredicate(input.textOffset + input.textLimit, next =>
+			Array.some(answer.spans, span => Option.exists(span.error, error => error.length > next))
 		),
-		spans: Array.map(spans, span => ({
-			...Struct.omit(span, ['attrs', 'logs', 'error']),
+		spans: Array.map(answer.spans, span => ({
+			...span,
 			error: Option.map(span.error, error => sliceWhole(error, input.textOffset, input.textLimit))
 		}))
-	})
+	}
 }
 
 function logPage(answer: LogsAnswer, input: typeof searchTools.tools.search_logs.parametersSchema.Type) {
@@ -347,19 +330,18 @@ export const searchToolHandlers = searchTools.toLayer(
 		return searchTools.of({
 			list_operations: search.listOperations,
 			measure_latency: search.measureLatency,
-			read_trace: input =>
-				Effect.flatMap(
-					search.readTrace(
-						{...input, spanMetadataOnly: input.section === 'spans'},
-						input.offset,
-						input.span,
-						input.section === 'logs'
-					),
+			read_trace: input => {
+				if (input.section === 'spans') {
+					return Effect.map(search.readSpans(input, input.offset, input.span), answer => spanResult(answer, input))
+				}
+				return Effect.flatMap(
+					search.readDiagnostic({...input, cursor: input.logCursor, section: input.section}),
 					answer =>
 						Effect.fromResult<typeof searchTools.tools.read_trace.successSchema.Type, TelemetryError>(
-							traceResult(answer, input)
+							diagnosticResult(answer, input)
 						)
-				),
+				)
+			},
 			search_logs: input => Effect.map(search.searchLogs(input), answer => logPage(answer, input)),
 			search_traces: search.findTraces
 		})
