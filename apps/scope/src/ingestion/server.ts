@@ -27,8 +27,14 @@ import type {LogGroup} from './otlp.ts'
 import {ingestionStore} from './storage.ts'
 
 import {LogId, appName, sideOf} from '#telemetry/contract.ts'
-import type {Span, SpanLink} from '#telemetry/contract.ts'
-import {Telemetry, asTelemetryError, traceKey} from '#telemetry/server.ts'
+import type {AppName, Span, SpanLink, TraceId} from '#telemetry/contract.ts'
+import {traceKey} from '#telemetry/diagnostics.ts'
+import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
+
+function publish(change: {changed: boolean; ids: readonly TraceId[]}) {
+	if (!change.changed) return Effect.void
+	return Reactivity.invalidate(['telemetry', ...Array.map(change.ids, traceKey)])
+}
 
 export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/ingestion/server/Ingestion', {
 	make: Effect.gen(function* () {
@@ -40,26 +46,30 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 
 		const store = ingestionStore(sql)
 
-		// Live SQLite pages include rows, indexes and search; freed pages are reused, not counted as retained data.
+		// Live pages include rows, indexes and search. Enforce the disk guard in the export transaction before acknowledging.
 		const boundSize = Effect.gen(function* () {
 			const state = {size: yield* store.retainedSize()}
-			// A disk guard, not the retention rule: thirty days at November's rate (about 110 MB a day) fit under 4 GiB, so the oldest traces go first only when a flood would fill the disk.
 			while (state.size.bytes > 4 * 1024 * 1024 * 1024 && state.size.traces) {
-				yield* store.deleteTraces(Option.none())
-				// FTS deletion markers must be merged before measuring the retained search pages again.
+				yield* publish(yield* store.deleteTraces(Option.none()))
+				// The emergency path merges search deletion markers before remeasuring live pages.
 				yield* sql`INSERT INTO span_search (span_search) VALUES ('optimize')`
 				yield* sql`INSERT INTO log_search (log_search) VALUES ('optimize')`
 				state.size = yield* store.retainedSize()
 			}
 		})
 
-		// Thirty days of telemetry cover the longest time frame without keeping older runs in every query.
+		const pruneBatch = Effect.fnUntraced(function* (cutoff: DateTime.Utc) {
+			const change = yield* store.deleteTraces(Option.some(cutoff))
+			yield* publish(change)
+			return change.changed
+		}, sql.withTransaction)
+		// Thirty days of telemetry cover the longest time frame. Each expiry batch gives the writer back to exporters.
 		const prune = pipe(
-			DateTime.now,
-			Effect.flatMap(now => store.deleteTraces(Option.some(DateTime.subtractDuration(now, Duration.days(30))))),
-			Effect.andThen(boundSize),
-			Reactivity.mutation(['telemetry']),
-			sql.withTransaction,
+			Effect.gen(function* () {
+				const cutoff = DateTime.subtractDuration(yield* DateTime.now, Duration.days(30))
+				while (yield* pruneBatch(cutoff)) yield* Effect.yieldNow
+				yield* sql.withTransaction(boundSize)
+			}),
 			asTelemetryError,
 			withReactivity,
 			Effect.withSpan('Ingestion.prune')
@@ -142,12 +152,11 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 					)
 				)
 				yield* sql.withTransaction(
-					Effect.andThen(store.saveLogs({identified: origin !== 'anonymous', logs}), boundSize)
+					Effect.gen(function* () {
+						yield* publish(yield* store.saveLogs({identified: origin !== 'anonymous', logs}))
+						yield* boundSize
+					})
 				)
-				yield* Reactivity.invalidate([
-					'telemetry',
-					...pipe(Array.getSomes(Array.map(logs, log => log.traceId)), Array.dedupe, Array.map(traceKey))
-				])
 				// The records its origin may not write, which OTLP answers as rejected.
 				return items.length - admitted.length
 			},
@@ -162,17 +171,15 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				origin: Origin,
 				receivedAt: DateTime.Utc
 			) {
-				yield* store.saveExport({identified: origin !== 'anonymous', links: rows.links, receivedAt, spans: rows.spans})
+				yield* publish(
+					yield* store.saveExport({
+						identified: origin !== 'anonymous',
+						links: rows.links,
+						receivedAt,
+						spans: rows.spans
+					})
+				)
 				yield* boundSize
-				// The traces it wrote and those it links into, whose readers now hold a new linked trace.
-				yield* Reactivity.invalidate([
-					'telemetry',
-					...pipe(
-						[...Array.map(rows.spans, span => span.traceId), ...Array.map(rows.links, link => link.linkedTraceId)],
-						Array.dedupe,
-						Array.map(traceKey)
-					)
-				])
 			},
 			sql.withTransaction,
 			asTelemetryError,
@@ -180,14 +187,14 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		)
 
 		return {
-			checkIngestion: Effect.fn('Ingestion.checkIngestion')(function* () {
+			checkIngestion: Effect.fn('Ingestion.checkIngestion')(function* (app: Option.Option<AppName>) {
 				const rejected = Array.map(Record.values(yield* Ref.get(rejections)), rejection => ({
 					...Struct.pick(rejection, ['count', 'credential', 'route', 'status']),
 					lastAt: rejection.lastAt
 				}))
 				return {
 					rejections: Option.liftPredicate(rejected, Array.isReadonlyArrayNonEmpty),
-					services: Array.map(yield* store.listRuns(), run => {
+					services: Array.map(yield* store.listRuns(app), run => {
 						const side = sideOf(run.service, run.runtime)
 						return {
 							app: appName(run.service),

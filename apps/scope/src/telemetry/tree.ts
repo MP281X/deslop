@@ -1,20 +1,19 @@
 import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
 
-import {appName, Span} from './contract.ts'
+import {appName, locatorOf, spanKey} from './contract.ts'
 import type {
 	CountedOperation,
-	Log,
 	OperationTrace,
 	Overview,
 	RetainedService,
-	SpanFacts,
+	SpanMetadata,
 	SpanFailure,
 	SpanLink,
 	TraceId,
 	TraceTree
 } from './contract.ts'
 
-const byStart = Order.mapInput(DateTime.Order, (span: Pick<Span, 'start'>) => span.start)
+const byStart = Order.mapInput(DateTime.Order, (span: Pick<SpanMetadata, 'start'>) => span.start)
 
 // The diagnostic a failed span is remembered by: its exception's message or its status line, first line only, no stack trace.
 export function diagnosis(span: SpanFailure) {
@@ -27,19 +26,19 @@ export function diagnosis(span: SpanFailure) {
 }
 
 // How long a span ran; an open one has run no time yet.
-function spanDuration(span: Pick<Span, 'duration'>) {
+function spanDuration(span: Pick<SpanMetadata, 'duration'>) {
 	return Option.getOrElse(span.duration, () => Duration.zero)
 }
 
 // Effect marks every span a failure passed through as failed, so where it broke is the failed span with no failed child.
-function brokeAt<A extends SpanFacts>(spans: readonly A[]) {
+function brokeAt<A extends SpanMetadata>(spans: readonly A[]) {
 	const failedSpans = Array.filter(spans, span => span.status === 'failed')
 	const parents = HashSet.fromIterable(
 		Array.getSomes(Array.map(failedSpans, span => Option.map(span.parentSpanId, parent => `${span.traceId}:${parent}`)))
 	)
 	return pipe(
 		failedSpans,
-		Array.filter(span => !HashSet.has(parents, `${span.traceId}:${span.spanId}`)),
+		Array.filter(span => !HashSet.has(parents, spanKey(span))),
 		Array.match({
 			onEmpty: () => Option.none<A>(),
 			onNonEmpty: candidates => Option.some(Array.min(candidates, byStart))
@@ -48,7 +47,7 @@ function brokeAt<A extends SpanFacts>(spans: readonly A[]) {
 }
 
 // The span a trace starts from: one whose parent the trace doesn't hold, one sent without a parent before one whose parent is missing, the earliest if a skewed clock leaves several.
-function traceRoot<A extends SpanFacts>(spans: Array.NonEmptyReadonlyArray<A>) {
+function traceRoot<A extends SpanMetadata>(spans: Array.NonEmptyReadonlyArray<A>) {
 	const ids = HashSet.fromIterable(Array.map(spans, span => span.spanId))
 	const candidates = pipe(
 		spans,
@@ -64,7 +63,7 @@ function traceRoot<A extends SpanFacts>(spans: Array.NonEmptyReadonlyArray<A>) {
 }
 
 // A trace's start and length, without assembling its tree.
-function timingOf(spans: Array.NonEmptyReadonlyArray<SpanFacts>) {
+function timingOf(spans: Array.NonEmptyReadonlyArray<SpanMetadata>) {
 	const start = pipe(
 		spans,
 		Array.map(span => span.start),
@@ -79,9 +78,9 @@ function timingOf(spans: Array.NonEmptyReadonlyArray<SpanFacts>) {
 }
 
 // Each linked trace's root hangs under the span it links to, its own link first.
-function linkedParents(spans: readonly Span[], links: readonly SpanLink[]) {
-	const ids = HashSet.fromIterable(Array.map(spans, span => `${span.traceId}:${span.spanId}`))
-	const linksOf = Array.groupBy(links, link => `${link.traceId}:${link.spanId}`)
+function linkedParents(spans: readonly SpanMetadata[], links: readonly SpanLink[]) {
+	const ids = HashSet.fromIterable(Array.map(spans, span => spanKey(span)))
+	const linksOf = Array.groupBy(links, spanKey)
 	return Record.fromEntries(
 		Array.flatMap(Record.values(Array.groupBy(spans, span => span.traceId)), group => {
 			const root = traceRoot(group)
@@ -90,15 +89,15 @@ function linkedParents(spans: readonly Span[], links: readonly SpanLink[]) {
 				Array.findFirst(span =>
 					pipe(
 						linksOf,
-						Record.get(`${span.traceId}:${span.spanId}`),
+						Record.get(spanKey(span)),
 						Option.flatMap(Option.fromUndefinedOr),
 						Option.getOrElse(Array.empty<SpanLink>),
-						Array.findFirst(link => HashSet.has(ids, `${link.linkedTraceId}:${link.linkedSpanId}`))
+						Array.findFirst(link => HashSet.has(ids, spanKey({spanId: link.linkedSpanId, traceId: link.linkedTraceId})))
 					)
 				),
 				Option.match({
 					onNone: () => [],
-					onSome: link => [[`${root.traceId}:${root.spanId}`, `${link.linkedTraceId}:${link.linkedSpanId}`] as const]
+					onSome: link => [[spanKey(root), `${link.linkedTraceId}:${link.linkedSpanId}`] as const]
 				})
 			)
 		})
@@ -111,8 +110,8 @@ type Pending = Option.Option<{readonly depth: number; readonly node: TreeNode; r
 // A span in start order, with the span it hangs under when the trace holds it.
 type TreeNode = {
 	readonly index: number
-	readonly parent: Option.Option<{readonly index: number; readonly span: Span}>
-	readonly span: Span
+	readonly parent: Option.Option<{readonly index: number; readonly span: SpanMetadata}>
+	readonly span: SpanMetadata
 }
 
 function pendingOf(steps: readonly {depth: number; node: TreeNode}[], rest: Pending) {
@@ -120,41 +119,19 @@ function pendingOf(steps: readonly {depth: number; node: TreeNode}[], rest: Pend
 }
 
 // A trace and the traces its links join, as one tree in start order with each span's logs beside it.
-export function traceTree(id: TraceId, spans: readonly Span[], logs: readonly Log[], links: readonly SpanLink[]) {
+export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateTime.Utc, links: readonly SpanLink[]) {
 	const ordered = Array.sort(spans, byStart)
 	const indexed = Array.map(ordered, (span, index) => ({index, span}))
-	const byId = Record.fromIterableBy(indexed, item => `${item.span.traceId}:${item.span.spanId}`)
+	const byId = Record.fromIterableBy(indexed, item => spanKey(item.span))
 	const linked = linkedParents(ordered, links)
-	function parentOf(span: Span) {
+	function parentOf(span: SpanMetadata) {
 		return pipe(
 			linked,
-			Record.get(`${span.traceId}:${span.spanId}`),
+			Record.get(spanKey(span)),
 			Option.orElse(() => Option.map(span.parentSpanId, parent => `${span.traceId}:${parent}`))
 		)
 	}
-	const sortedLogs = Array.sort(
-		logs,
-		Order.mapInput(DateTime.Order, (log: Log) => log.time)
-	)
-	const timing = Array.match(ordered, {
-		onEmpty: () => ({durationMs: Duration.zero, start: Option.map(Array.head(sortedLogs), log => log.time)}),
-		onNonEmpty: retained => {
-			const bounds = timingOf(retained)
-			return {...bounds, start: Option.some(bounds.start)}
-		}
-	})
-	const bySpan = pipe(
-		sortedLogs,
-		Array.map(log =>
-			Option.map(Option.all({spanId: log.spanId, traceId: log.traceId}), ids => ({
-				log,
-				spanId: `${ids.traceId}:${ids.spanId}`
-			}))
-		),
-		Array.getSomes,
-		Array.groupBy(entry => entry.spanId),
-		Record.map(entries => Array.map(entries, entry => entry.log))
-	)
+	const timing = Array.match(ordered, {onEmpty: () => ({durationMs: Duration.zero, start: at}), onNonEmpty: timingOf})
 	const nodes = Array.map(
 		indexed,
 		item =>
@@ -198,32 +175,18 @@ export function traceTree(id: TraceId, spans: readonly Span[], logs: readonly Lo
 				})
 		)
 	)
-	const tree = Array.flatMap(Option.toArray(timing.start), start =>
-		Array.map(walk, step => ({
-			...Struct.pick(step.node.span, Struct.keys(Span.fields)),
-			depth: step.depth,
-			durationMs: spanDuration(step.node.span),
-			logs: pipe(
-				bySpan,
-				Record.get(`${step.node.span.traceId}:${step.node.span.spanId}`),
-				Option.getOrElse(Array.empty)
-			),
-			offsetMs: DateTime.distance(start, step.node.span.start),
-			parentSpanId: Option.map(step.node.parent, parent => parent.span.spanId)
-		}))
-	)
 	return {
 		durationMs: timing.durationMs,
-		failureSpanId: Option.map(brokeAt(ordered), span => span.spanId),
+		failure: Option.map(brokeAt(ordered), locatorOf),
 		id,
-		logs: Array.filter(
-			sortedLogs,
-			log =>
-				!Option.exists(Option.all({spanId: log.spanId, traceId: log.traceId}), ids =>
-					Record.has(byId, `${ids.traceId}:${ids.spanId}`)
-				)
-		),
-		spans: tree
+		spans: Array.map(walk, step => ({
+			...Struct.omit(step.node.span, ['parentSpanId']),
+			depth: step.depth,
+			durationMs: spanDuration(step.node.span),
+			offsetMs: DateTime.distance(timing.start, step.node.span.start),
+			parent: Option.map(step.node.parent, parent => locatorOf(parent.span))
+		})),
+		start: timing.start
 	} satisfies TraceTree
 }
 

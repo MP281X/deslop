@@ -1,8 +1,8 @@
-import {Route} from '@effect/ui'
+import {Command, Route} from '@effect/ui'
 
-import {Array, Cause, Context, Effect, Function, Layer, Option, Schema} from 'effect'
+import {Cause, Context, Effect, Function, Layer, Option, Schema, SchemaGetter, pipe} from 'effect'
 
-import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
+import {Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
 import {liveAtom} from '@deslop/runtime/client/live-stream'
@@ -11,7 +11,16 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AppName, MISSING, Runtime, SpanId, TelemetryError, TelemetryRpcs, TraceId} from '#telemetry/contract.ts'
+import {
+	AppName,
+	DiagnosticQuery,
+	Runtime,
+	SpanId,
+	SpanLocator,
+	TelemetryError,
+	TelemetryRpcs,
+	TraceId
+} from '#telemetry/contract.ts'
 
 export type ScopeReadFailure = typeof ScopeReadFailure.Type
 export const ScopeReadFailure = Schema.Union([
@@ -21,13 +30,22 @@ export const ScopeReadFailure = Schema.Union([
 	Schema.declare(Cause.isNoSuchElementError)
 ])
 
+type RouteSpan = typeof RouteSpan.Type
+const RouteSpan = pipe(
+	Schema.TemplateLiteralParser([TraceId, ':', SpanId]),
+	Schema.decodeTo(Schema.toType(SpanLocator), {
+		decode: SchemaGetter.transform(parts => ({spanId: parts[2], traceId: parts[0]})),
+		encode: SchemaGetter.transform(span => [span.traceId, ':', span.spanId] as const)
+	})
+)
+
 const fields = {
 	operation: Schema.OptionFromOptionalKey(Schema.String),
 	pane: Schema.OptionFromOptionalKey(Schema.Literals(['Traces', 'Trace', 'Span'])),
 	range: Schema.OptionFromOptionalKey(TimeFrame),
 	side: Schema.OptionFromOptionalKey(Runtime),
 	source: Schema.OptionFromOptionalKey(AppName),
-	span: Schema.OptionFromOptionalKey(SpanId),
+	span: Schema.OptionFromOptionalKey(RouteSpan),
 	trace: Schema.OptionFromOptionalKey(TraceId)
 }
 
@@ -49,9 +67,34 @@ export function levelOf(search: Search, iphone = false) {
 		if (iphone) return 3
 		return 2
 	}
-	if (iphone && Option.contains(search.pane, 'Trace')) return 2
+	if (iphone && (Option.contains(search.pane, 'Trace') || Option.isSome(search.trace))) return 2
 	if (Option.isSome(search.pane) || Option.isSome(search.operation) || Option.isSome(search.trace)) return 1
 	return 0
+}
+
+export function tracePath(id: TraceId) {
+	return ScopeRoute.print(
+		ScopeRoute.Home({
+			search: {
+				operation: Option.none(),
+				pane: Option.none(),
+				range: Option.none(),
+				side: Option.none(),
+				source: Option.none(),
+				span: Option.none(),
+				trace: Option.some(id)
+			}
+		})
+	)
+}
+
+export class CopyTrace extends Command.Service<CopyTrace>()('Scope/CopyTrace', {
+	args: {path: Schema.String},
+	error: TelemetryError
+}) {}
+
+export function encodeDiagnostic(query: DiagnosticQuery) {
+	return Schema.encodeSync(Schema.fromJsonString(DiagnosticQuery))(query)
 }
 
 function makeReads(shell: Context.Service.Shape<typeof Shell>) {
@@ -61,6 +104,9 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 	}) {}
 
 	return {
+		diagnostic: Atom.family((key: string) =>
+			liveAtom(Client, 'telemetry.diagnostic', Schema.decodeSync(Schema.fromJsonString(DiagnosticQuery))(key))
+		),
 		overview: Atom.family((range: TimeFrame) => liveAtom(Client, 'telemetry.watch', range)),
 		trace: Atom.family((id: TraceId) => liveAtom(Client, 'telemetry.trace', {id}))
 	}
@@ -74,15 +120,3 @@ export class ScopeReads extends Context.Service<ScopeReads, ReturnType<typeof ma
 
 // Scope's own part of what a host mounts on: its reads.
 export const layerScope = ScopeReads.layer
-
-// Whether a trace read failed because the server keeps nothing of that trace.
-export function traceMissing(result: AsyncResult.AsyncResult<unknown, ScopeReadFailure>) {
-	return (
-		AsyncResult.isFailure(result) &&
-		Array.some(
-			result.cause.reasons,
-			reason =>
-				Cause.isFailReason(reason) && Schema.is(TelemetryError)(reason.error) && reason.error.message === MISSING
-		)
-	)
-}

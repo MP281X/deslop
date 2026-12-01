@@ -206,23 +206,9 @@ export const ingestionTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 )
 
-function ingestionResult(
-	answer: IngestionAnswer,
-	input: typeof ingestionTools.tools.check_ingestion.parametersSchema.Type
-) {
-	return {
-		...answer,
-		services: Array.filter(answer.services, service =>
-			Option.match(input.app, {onNone: Function.constTrue, onSome: app => service.app === app})
-		)
-	}
-}
-
 export const ingestionToolHandlers = ingestionTools.toLayer(
 	Effect.gen(function* () {
 		const ingestion = yield* Ingestion
-		return ingestionTools.of({
-			check_ingestion: input => Effect.map(ingestion.checkIngestion(), answer => ingestionResult(answer, input))
-		})
+		return ingestionTools.of({check_ingestion: input => ingestion.checkIngestion(input.app)})
 	})
 )
