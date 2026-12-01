@@ -80,7 +80,10 @@ export class Identity extends Context.Service<
 			const resolve = Effect.fn('Identity.resolve')(function* (request: IdentifyRequest, waiting: boolean = false) {
 				if (local) return {...DEVELOPER, fullName: Option.none(), role: 'Admin' as const, signOut: false}
 				const identified = yield* Option.match(
-					yield* Option.match(request.session, {onNone: () => Effect.succeedNone, onSome: sessions.current}),
+					yield* Option.match(request.session, {
+						onNone: () => Effect.succeedNone,
+						onSome: secret => sessions.current(secret, request.purpose)
+					}),
 					{
 						onNone: () =>
 							pipe(

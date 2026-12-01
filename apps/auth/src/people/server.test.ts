@@ -111,6 +111,33 @@ it.layer(layer(forgotten))(test =>
 
 it.layer(layer())(test =>
 	test.effect(
+		'waiting order follows the request rather than the tailnet sighting, with stable ties',
+		Effect.fnUntraced(function* () {
+			const people = yield* People
+			const admin = yield* requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
+			const older = {id: UserId.make('github:2'), name: 'older-sighting'}
+			const first = {id: UserId.make('github:3'), name: 'first-request'}
+			const tied = {id: UserId.make('github:4'), name: 'same-request-time'}
+			yield* people.register(older, Option.none(), true)
+			yield* TestClock.adjust('1 hour')
+			yield* people.register(first, Option.none(), false)
+			yield* TestClock.adjust('1 hour')
+			yield* people.register(older, Option.none(), false)
+			yield* people.register(tied, Option.none(), false)
+			assert.deepStrictEqual(
+				pipe(
+					yield* people.list(admin),
+					Array.filter(person => person.role === 'Waiting'),
+					Array.map(person => person.id)
+				),
+				[tied.id, older.id, first.id]
+			)
+		})
+	)
+)
+
+it.layer(layer())(test =>
+	test.effect(
 		'an empty profile name is no change, so an unchanged person costs no write',
 		Effect.fnUntraced(function* () {
 			const people = yield* People

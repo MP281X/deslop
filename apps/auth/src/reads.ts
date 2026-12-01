@@ -1,18 +1,18 @@
 import {Command, Route} from '@effect/ui'
 
-import {Cause, Context, Effect, Layer, Option, Schema} from 'effect'
+import {Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
-import {blockingFailure, liveAtom} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, isDropped, keepValueThroughOutages, liveAtom} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
 
-import {AdmitParams} from '#people/contract.ts'
+import {AdmitParams, PeopleReadError} from '#people/contract.ts'
 
 type AuthReadFailure = typeof AuthReadFailure.Type
 export const AuthReadFailure = Schema.Union([
@@ -69,7 +69,20 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 				args
 			)
 		}),
-		people: Atom.family((_viewer: UserId) => liveAtom(Client, 'people.watch')),
+		people: Atom.family((_viewer: UserId) =>
+			Client.runtime.atom(get =>
+				keepValueThroughOutages(
+					get,
+					Stream.unwrap(Effect.map(Client, call => call('people.watch', undefined))),
+					Stream.retry($ =>
+						Schedule.while(
+							$(Schedule.spaced('1 second')),
+							metadata => Schema.is(PeopleReadError)(metadata.input) || isDropped(metadata.input)
+						)
+					)
+				)
+			)
+		),
 		sessions: Atom.family((_viewer: UserId) => liveAtom(Client, 'sessions.watch')),
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
 		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome)))

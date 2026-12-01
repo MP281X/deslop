@@ -1,7 +1,5 @@
 import {Cache, Context, Effect, Exit, Function, Layer, Schema, String, pipe} from 'effect'
 
-import {ChildProcessSpawner} from 'effect/process'
-
 import {AppError, executeProcess} from '@deslop/runtime/server/process'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
@@ -28,15 +26,14 @@ export class Tailnet extends Context.Service<
 	static readonly layer = Layer.effect(
 		Tailnet,
 		Effect.gen(function* () {
-			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 			// An answer is kept a minute; a failure is asked again on the next request.
 			const status = yield* Cache.makeWith(
 				() =>
 					pipe(
 						executeProcess('tailscale', ['status', '--json'], {timeout: '10 seconds'}),
-						Effect.flatMap(Schema.decodeUnknownEffect(StatusJson)),
-						Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-						unavailable('Cannot read the tailnet owner')
+						Effect.flatMap(text => Effect.withSpan(Schema.decodeEffect(StatusJson)(text), 'Tailnet.decodeStatus')),
+						unavailable('Cannot read the tailnet owner'),
+						Effect.withSpan('Tailnet.status')
 					),
 				{
 					capacity: 1,
@@ -47,9 +44,9 @@ export class Tailnet extends Context.Service<
 				(address: string) =>
 					pipe(
 						executeProcess('tailscale', ['whois', '--json', address], {timeout: '10 seconds'}),
-						Effect.flatMap(Schema.decodeUnknownEffect(WhoisJson)),
-						Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-						unavailable('Cannot identify the tailnet caller')
+						Effect.flatMap(text => Effect.withSpan(Schema.decodeEffect(WhoisJson)(text), 'Tailnet.decodeWhois')),
+						unavailable('Cannot identify the tailnet caller'),
+						Effect.withSpan('Tailnet.whois')
 					),
 				{
 					capacity: 1024,

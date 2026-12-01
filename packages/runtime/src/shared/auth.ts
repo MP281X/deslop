@@ -63,11 +63,15 @@ export function upgradeOnlyHeaders(headers: readonly [string, string][]) {
 
 export const IDENTIFY_PATH = '/api/identify'
 
+export type IdentifyPurpose = typeof IdentifyPurpose.Type
+const IdentifyPurpose = Schema.Literals(['use', 'verify'])
+
 // What an app forwards for Auth to name the caller.
 export type IdentifyRequest = typeof IdentifyRequest.Type
 export const IdentifyRequest = Schema.Struct({
 	address: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
 	onBehalfOf: Schema.OptionFromOptionalKey(UserId),
+	purpose: IdentifyPurpose,
 	session: Schema.OptionFromOptionalKey(Schema.NonEmptyString)
 })
 

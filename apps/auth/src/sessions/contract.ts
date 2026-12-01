@@ -9,8 +9,9 @@ import {AuthError, RpcAuth, UserId} from '@deslop/runtime/shared/auth'
 export class ListedSession extends Model.Class<ListedSession>('ListedSession')({
 	address: Model.FieldOption(Schema.String),
 	browser: Schema.String,
+	expiresAt: Schema.DateTimeUtcFromMillis,
 	id: Schema.String,
-	lastSeenAt: Schema.DateTimeUtcFromMillis,
+	lastActivityAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 
 	current: Schema.Boolean
 }) {}
@@ -25,6 +26,7 @@ export class CookieSession extends Model.Class<CookieSession>('CookieSession')({
 	browser: Schema.String,
 	createdAt: Schema.DateTimeUtcFromMillis,
 	id: Schema.String,
+	lastActivityAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	lastSeenAt: Schema.DateTimeUtcFromMillis,
 	userId: UserId
 }) {
