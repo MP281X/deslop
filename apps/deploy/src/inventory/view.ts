@@ -104,6 +104,7 @@ function appRow<H, C, S>(
 			active: app.id === active,
 			cover: cover(host, ui, app.item),
 			item: app,
+			motionKey: app.id,
 			select: screen.selection.select,
 			status: Boolean.match(app.problem === undefined && app.item.running && !app.job, {
 				onFalse: Function.constUndefined,
@@ -135,6 +136,7 @@ function machineRow<H, C, S>(
 		active: active === MACHINE,
 		cover: ui.chip(host, {symbol: 'cpu'}),
 		item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},
+		motionKey: MACHINE,
 		select: screen.selection.select,
 		trailing: ui.metric(host, {trend: {now: screen.now, readings: machine.readings}, value: machine.cpu, wide: roomy})
 	})

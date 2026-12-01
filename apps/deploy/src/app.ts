@@ -5,6 +5,7 @@ import {Array, Boolean, Cause, DateTime, Equal, Function, Option, Predicate, Res
 import {AsyncResult} from 'effect/reactivity'
 
 import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import {SelectionMotion, missingSelectionMotion, selectionMotion} from '@deslop/components/navigation'
 import {
 	OpenUrl,
 	observeDetailPane,
@@ -12,7 +13,6 @@ import {
 	readState,
 	selection,
 	shellApp,
-	slide,
 	workspaceNavigation
 } from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
@@ -90,7 +90,7 @@ const Message = UiSchema.TaggedEnum({
 	Operation: {operation: Operation, requested: Requested},
 	OperationDone: {requested: Schema.Option(Requested)},
 	OperationFailed: {error: Schema.String},
-	Route: {route: DeployRoute}
+	Route: {motion: Schema.UndefinedOr(SelectionMotion), route: DeployRoute}
 })
 
 type Message = typeof Message.Type
@@ -414,7 +414,15 @@ const Screen = Component.define({
 		}
 	},
 	subscriptions: $ => [
-		Router.subscription(DeployRoute, $.model.route, route => Message.Route({route})),
+		Router.subscription(DeployRoute, $.model.route, route => {
+			if (!DeployRoute.isAnyOf(['Home'])(route)) return Message.Route({motion: undefined, route})
+			return Message.Route({
+				motion: selectionMotion(
+					Boolean.match(isDetail(route), {onFalse: Function.constUndefined, onTrue: () => appOf(route)})
+				),
+				route
+			})
+		}),
 		Subscription.make(
 			'detail-pane',
 			observeDetailPane(visible => Message.ImplicitDetailVisibility({visible}))
@@ -562,18 +570,19 @@ const Screen = Component.define({
 			}),
 		OperationFailed: ($, message) =>
 			$.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: message.error})), executing: false}),
-		Route: ($, message) =>
-			slide(
-				$.set({
-					...$.model,
-					...selectHistory($.model, message.route, $.model.inventory, $.model.implicitDetailVisible),
-					dialog: Option.none(),
-					route: message.route
-				}),
-				isDetail,
-				$.model.route,
-				message.route
-			),
+		Route: ($, message) => {
+			const next = $.set({
+				...$.model,
+				...selectHistory($.model, message.route, $.model.inventory, $.model.implicitDetailVisible),
+				dialog: Option.none(),
+				route: message.route
+			})
+			if (message.motion !== undefined) return next.viewTransition([message.motion])
+			if (routeDepth(message.route) !== 0 || !isDetail($.model.route)) return next
+			const fade = missingApp($.model.route, $.model.inventory) && missingSelectionMotion()
+			if (fade === false || fade === undefined) return next
+			return next.viewTransition([fade])
+		},
 		Select: ($, message) =>
 			$.run(navigation.issue('select', $.model.route, DeployRoute.Home({search: {app: message.id, pane: 'process'}})))
 	}

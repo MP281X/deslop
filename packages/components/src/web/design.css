@@ -97,6 +97,67 @@
 	}
 }
 
+:is(
+	:active-view-transition-type(design-selection-open),
+	:active-view-transition-type(design-selection-back),
+	:active-view-transition-type(design-selection-return),
+	:active-view-transition-type(design-selection-change)
+) {
+	view-transition-name: none;
+	--design-selection-duration: 240ms;
+	--design-selection-fade-delay: 35ms;
+
+	& .design-detail {
+		view-transition-name: design-selection-detail;
+	}
+	& .design-panes:not(.design-split) .design-list-pane,
+	&:active-view-transition-type(design-selection-return) .design-list-pane {
+		view-transition-name: design-selection-list;
+	}
+	&::view-transition {
+		pointer-events: none;
+	}
+	&::view-transition-group(*) {
+		animation-duration: 120ms;
+	}
+	&::view-transition-group(design-selection-anchor) {
+		animation-duration: var(--design-selection-duration);
+		animation-timing-function: cubic-bezier(0.22, 0.82, 0.22, 1);
+		z-index: 1;
+	}
+	&::view-transition-old(*),
+	&::view-transition-new(*) {
+		animation-delay: var(--design-selection-fade-delay);
+		animation-duration: 120ms;
+	}
+}
+
+:is(:active-view-transition-type(design-selection-back), :active-view-transition-type(design-selection-return)) {
+	--design-selection-duration: 120ms;
+	--design-selection-fade-delay: 0ms;
+}
+
+:is(
+		:active-view-transition-type(design-selection-open),
+		:active-view-transition-type(design-selection-change),
+		:active-view-transition-type(design-selection-back)
+	)
+	.design-row[data-motion-anchor]
+	> :first-child,
+:is(:active-view-transition-type(design-selection-open), :active-view-transition-type(design-selection-change))
+	.design-panes:not(:has(.design-list-pane[data-motion-opening]))
+	.design-explicit-detail
+	.design-detail-body
+	> .design-pane-title
+	> [aria-hidden]:first-child,
+:active-view-transition-type(design-selection-back)
+	.design-explicit-detail
+	.design-detail-body
+	> .design-pane-title
+	> [aria-hidden]:first-child {
+	view-transition-name: design-selection-anchor;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.design-sheet:modal {
 		animation: 110ms ease both design-fade-in;
