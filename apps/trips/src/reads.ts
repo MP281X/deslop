@@ -1,13 +1,13 @@
 import {Command, Route} from '@effect/ui'
 
 import {
+	Boolean,
 	Cause,
 	Context,
 	Effect,
 	Function,
 	Layer,
 	Option,
-	Predicate,
 	Redacted,
 	Schema,
 	Semaphore,
@@ -17,17 +17,18 @@ import {
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 
 import {backOrHome} from '@deslop/components/navigation'
 import {observe} from '@deslop/runtime/client/atom'
 import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
-import {writeOutcome} from '@deslop/runtime/client/protocol'
+import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {registerPushToken} from '@deslop/runtime/client/push'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
 import type {Device} from '@deslop/runtime/shared/apns'
-import {UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
@@ -73,7 +74,7 @@ export const PushPhone = Schema.Struct({bundle: PushBundle, phone: PhoneId})
 // The tokens an iPhone reports for its alerts and for the Live Activities started on it.
 type PushSource = {
 	readonly alerts: Stream.Stream<string, FlightsError>
-	readonly device: Effect.Effect<PushPhone, FlightsError | Schema.SchemaError>
+	readonly device: Effect.Effect<PushPhone, FlightsError>
 	readonly starts: Stream.Stream<string, FlightsError>
 }
 
@@ -88,9 +89,9 @@ export class Handset extends Context.Service<
 		readonly cache: Option.Option<BoardCache>
 		readonly notifications: Stream.Stream<Tap>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
-		readonly paste: Stream.Stream<unknown>
+		readonly paste: Stream.Stream<symbol>
 		readonly push: Option.Option<PushSource>
-		readonly ticket: (file: unknown) => Effect.Effect<Option.Option<TicketSource>, FlightsError>
+		readonly ticket: (selection?: symbol) => Effect.Effect<Option.Option<TicketSource>, FlightsError>
 	}
 >()('@deslop/trips/reads/Handset') {}
 
@@ -237,7 +238,7 @@ class TripsReads extends Context.Service<TripsReads, ReturnType<typeof makeReads
 	)
 }
 
-export function readTrips<A extends AsyncResult.AsyncResult<unknown, unknown>, M>(
+export function readTrips<A extends AsyncResult.AsyncResult<unknown, FlightsReadFailure>, M>(
 	pick: (reads: ReturnType<typeof makeReads>) => Atom.Atom<A>,
 	read: (value: A) => M
 ) {
@@ -256,21 +257,28 @@ export const pasted = Stream.unwrap(Effect.map(Handset, device => device.paste))
 
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
+	Choose: {selection: Schema.UndefinedOr(Schema.Symbol)},
 	Delete: {id: FlightId},
-	File: {file: Schema.Unknown},
 	Text: {text: Schema.String},
 	TripTime: {row: TravelTime}
 })
 
-// What a write came to: the text of what went wrong, and whether it was saved; neither when it was left alone.
-type Written = typeof Written.Type
-const Written = Schema.Struct({error: Schema.UndefinedOr(Schema.String), saved: Schema.Boolean})
+export type FlightsReadFailure = typeof FlightsReadFailure.Type
+export const FlightsReadFailure = Schema.Union([
+	AuthError,
+	FlightsError,
+	RpcClientError.RpcClientError,
+	Schema.declare(Cause.isNoSuchElementError)
+])
 
-function failed(cause: Cause.Cause<unknown>) {
-	const reason = Cause.squash(cause)
-	if (Predicate.hasProperty(reason, 'message') && Predicate.isString(reason.message)) return reason.message
-	return Cause.pretty(cause)
-}
+type WriteFailure = typeof WriteFailure.Type
+const WriteFailure = Schema.Union([FlightsReadFailure, WriteError])
+export type WriteCause = typeof WriteCause.Type
+export const WriteCause = Schema.Cause(WriteFailure, Schema.Defect())
+
+// Neither a failure nor a save when the person left the picker alone.
+type Written = typeof Written.Type
+const Written = Schema.Struct({error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean})
 
 // Runs what the person asked: one at a time, and only while someone is signed in.
 export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Action}, success: Written}) {
@@ -280,7 +288,7 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 			const device = yield* Handset
 			const registry = yield* AtomRegistry.AtomRegistry
 			const exclusive = yield* Semaphore.make(1)
-			function write<E>(run: Effect.Effect<void, E>, options: {refreshTravel?: boolean; signIn?: string} = {}) {
+			function write(run: Effect.Effect<void, WriteFailure>, options: {refreshTravel?: boolean; signIn?: string} = {}) {
 				return Effect.matchCause(
 					Effect.gen(function* () {
 						if (registry.get(reads.owner) === undefined) {
@@ -289,15 +297,12 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 						yield* run
 						if (options.refreshTravel === true) registry.refresh(reads.travelAtom)
 					}),
-					{
-						onFailure: cause => ({error: failed(cause), saved: false}),
-						onSuccess: () => ({error: undefined, saved: true})
-					}
+					{onFailure: error => ({error, saved: false}), onSuccess: () => ({error: undefined, saved: true})}
 				)
 			}
 			function save(source: Effect.Effect<Option.Option<TicketSource>, FlightsError>) {
 				return Effect.matchEffect(source, {
-					onFailure: error => Effect.succeed({error: error.message, saved: false}),
+					onFailure: error => Effect.succeed({error: Cause.fail(error), saved: false}),
 					onSuccess: ticket =>
 						Option.match(ticket, {
 							onNone: () => Effect.succeed({error: undefined, saved: false}),
@@ -308,8 +313,8 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 			return request =>
 				pipe(
 					Action.match(request.action, {
+						Choose: input => save(device.ticket(input.selection)),
 						Delete: input => write(reads.remove(registry, input.id), {signIn: 'Sign in to delete a flight.'}),
-						File: input => save(device.ticket(input.file)),
 						Text: input =>
 							save(
 								Effect.mapBoth(TicketSource.cases.text.makeEffect({text: String.trim(input.text)}), {
@@ -321,7 +326,18 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 						TripTime: input => write(reads.setTravel(registry, input.row), {refreshTravel: true})
 					}),
 					exclusive.withPermitsIfAvailable(1),
-					Effect.map(Option.getOrElse(() => ({error: undefined, saved: false})))
+					Effect.map(
+						Option.getOrElse(() => ({
+							error: Boolean.match(Action.isAnyOf(['Choose', 'Text'])(request.action), {
+								onFalse: Function.constUndefined,
+								onTrue: () =>
+									Cause.fail(
+										FlightsError.make({message: 'Wait for the current change to finish, then add this booking again.'})
+									)
+							}),
+							saved: false
+						}))
+					)
 				)
 		})
 	)
@@ -341,18 +357,9 @@ export class Reload extends Command.Service<Reload>()('Trips/Reload', {args: {}}
 // Opens a link in the host, and says what went wrong, if anything.
 export class OpenUrl extends Command.Service<OpenUrl>()('Trips/OpenUrl', {
 	args: {url: Schema.String},
-	success: Schema.UndefinedOr(Schema.String)
+	error: FlightsError
 }) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			Handset,
-			device => request =>
-				Effect.match(device.openUrl(request.url), {
-					onFailure: error => error.message,
-					onSuccess: Function.constUndefined
-				})
-		)
-	)
+	static readonly layer = this.toLayer(Effect.map(Handset, device => request => device.openUrl(request.url)))
 }
 
 // Back from a flight: one step in the history, or the list itself when the flight was the way in.

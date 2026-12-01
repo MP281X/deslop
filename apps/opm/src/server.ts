@@ -14,10 +14,13 @@ import icon from '#web/icon.svg'
 
 runApp({
 	icon,
-	routes: pipe(
+	routes: Layer.provide(
 		layerRpc({group: RpcContracts, handlers: Layer.merge(chaptersHandlers, pushHandlers)}),
-		Layer.provide(Layer.provideMerge(Chapters.layer, Push.layer)),
-		Layer.provide(Layer.provide(Apns.layer, layerApnsClient))
+		pipe(
+			Chapters.layer,
+			Layer.provideMerge(Push.layer),
+			Layer.provide([Chapters.migrations, Layer.provide(Apns.layer, layerApnsClient)])
+		)
 	),
 	settings: {
 		APNS_KEY_ID: {description: "The APNs signing key's id", flag: 'apns-key-id', schema: Schema.NonEmptyString},

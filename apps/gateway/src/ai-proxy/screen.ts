@@ -1,8 +1,10 @@
-import {Array, Boolean, Function, HashMap, Option, Result, Schema, pipe} from 'effect'
+import {Array, Boolean, Cause, Function, HashMap, Option, Result, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 
 import type {RowData} from '@deslop/components/model'
+import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {Entry} from '#reads'
 
@@ -20,7 +22,9 @@ const PROVIDERS = {
 	opencode: {label: 'Zen balance', name: 'OpenCode', payer: 'balance', prefix: 'oc_'}
 } satisfies Record<AiProvider, {label: string; name: string; payer: SpendSource; prefix: string}>
 
-const KeysRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Array(AiKeyItem)})
+type ReadError = typeof ReadError.Type
+const ReadError = Schema.Union([AuthError, RpcClientError.RpcClientError, Schema.declare(Cause.isNoSuchElementError)])
+const KeysRead = AsyncResult.Schema({error: ReadError, success: Schema.Array(AiKeyItem)})
 type KeysRead = typeof KeysRead.Type
 
 // The keys, and the sheet that saves one.

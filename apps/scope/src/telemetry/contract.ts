@@ -1,4 +1,4 @@
-import {DateTime, Option, Schema, String, Struct, pipe} from 'effect'
+import {DateTime, Option, Schema, SchemaGetter, String, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -12,7 +12,11 @@ import {
 } from '@deslop/runtime/shared/time'
 
 export class TelemetryError extends Schema.TaggedError<TelemetryError>()('TelemetryError', {
-	cause: Schema.optional(Schema.Defect()),
+	// Keep the diagnostic on the server; neither RPC nor MCP encodes it.
+	cause: Schema.decodeTo<Schema.optionalKey<Schema.Unknown>, Schema.optionalKey<Schema.Never>>(
+		Schema.optionalKey(Schema.Unknown),
+		{decode: SchemaGetter.omit(), encode: SchemaGetter.omit()}
+	)(Schema.optionalKey(Schema.Never)),
 	message: Schema.String
 }) {}
 
@@ -55,32 +59,114 @@ export const Runtime = Schema.Literals(['web', 'mobile', 'server', 'ci', 'unknow
 export type Attributes = typeof Attributes.Type
 export const Attributes = Schema.Record(Schema.String, Schema.Json)
 
-// The resource fields every span and log carries: who sent it, from which run of which release.
-const SENDER = {
-	// When the sending process started, which tells its runs apart; none when it does not say.
-	run: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
+// The stored tables: hex ids become blobs, each sender and SQL statement is stored once, and rows name them by id.
+
+// One sender; UNIQUE keeps NULLs apart, so its index compares an absent run or release as a marker no real one takes.
+export class StoredResource extends Model.Class<StoredResource>('StoredResource')({
+	id: Schema.Int,
+	run: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	runtime: Runtime,
 	service: ServiceName,
-	// `service.version` as sent; none for a local build.
-	version: Schema.OptionFromNullOr(ReleaseVersion)
+	version: Model.FieldOption(ReleaseVersion)
+}) {
+	static readonly table = 'resources'
+}
+
+// One `db.query.text`, which spans name instead of repeating it.
+export class StoredStatement extends Model.Class<StoredStatement>('StoredStatement')({
+	id: Schema.Int,
+	text: Schema.String
+}) {
+	static readonly table = 'statements'
+}
+
+// A trace and what its lists show of its root, so no list reads its spans; ids rise in arrival order, so retention drops a range of them.
+export class StoredTrace extends Model.Class<StoredTrace>('StoredTrace')({
+	broken: Model.FieldOption(Schema.Uint8Array),
+	duration: Schema.DurationFromMillis,
+	end: DateTimeUtcFromFiniteMillis,
+	id: Schema.Int,
+	label: Model.FieldOption(Schema.String),
+	name: Schema.String,
+	receivedAt: Schema.DateTimeUtcFromMillis,
+	resource: Schema.Int,
+	root: Model.FieldOption(Schema.Uint8Array),
+	rooted: Model.BooleanSqlite,
+	spans: Schema.Int,
+	start: DateTimeUtcFromFiniteMillis,
+	// None for the logs of one export that name no trace.
+	traceId: Model.FieldOption(Schema.Uint8Array),
+	waits: Model.BooleanSqlite
+}) {
+	static readonly table = 'traces'
+}
+
+// A span with constant attribute keys and its SQL statement stripped from its attributes; its row id keys its search entry.
+export class StoredSpan extends Model.Class<StoredSpan>('StoredSpan')({
+	attributes: Model.JsonFromString(Attributes),
+	duration: Model.FieldOption(Schema.DurationFromMillis),
+	error: Model.FieldOption(Schema.String),
+	exception: Model.FieldOption(Schema.String),
+	id: Schema.Int,
+	// Whether Auth identified its sender; an anonymous export never replaces an identified span.
+	identified: Model.BooleanSqlite,
+	// 0 is work, whose duration is latency; 1 a stream's lifetime, 2 a machine's timer, 3 a request no route answered.
+	kind: Schema.Literals([0, 1, 2, 3]),
+	name: Schema.String,
+	parent: Model.FieldOption(Schema.Uint8Array),
+	resource: Schema.Int,
+	span: Schema.Uint8Array,
+	start: DateTimeUtcFromFiniteMillis,
+	statement: Model.FieldOption(Schema.Int),
+	// 0 ok, 1 failed, 2 denied.
+	status: Schema.Literals([0, 1, 2]),
+	trace: Schema.Int
+}) {
+	static readonly table = 'spans'
+}
+
+// A log under the trace it names, or under its export's own trace when it names none.
+export class StoredLog extends Model.Class<StoredLog>('StoredLog')({
+	attributes: Model.JsonFromString(Attributes),
+	id: LogId,
+	// Whether Auth identified its sender; an identified export replaces an anonymous record with the same digest.
+	identified: Model.BooleanSqlite,
+	message: Schema.String,
+	resource: Schema.Int,
+	severity: Schema.Int,
+	span: Model.FieldOption(Schema.Uint8Array),
+	time: DateTimeUtcFromFiniteMillis,
+	trace: Schema.Int
+}) {
+	static readonly table = 'logs'
+}
+
+// A link names the trace it points to by id, since that trace may not have arrived.
+export class StoredSpanLink extends Model.Class<StoredSpanLink>('StoredSpanLink')({
+	linkedSpan: Schema.Uint8Array,
+	linkedTrace: Schema.Uint8Array,
+	span: Schema.Uint8Array,
+	trace: Schema.Int
+}) {
+	static readonly table = 'span_links'
 }
 
 // One span, read from OTLP once on arrival; queries answer it with hex ids, its sender and its whole attributes.
 export type Span = typeof Span.Type
 export const Span = Schema.Struct({
-	...SENDER,
+	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
 	attributes: Schema.fromJsonString(Attributes),
 	// None while the span is still open, as a running CI workflow is.
-	duration: Schema.OptionFromNullOr(Schema.DurationFromMillis),
+	duration: StoredSpan.fields.duration,
 	// The status message of a failed or denied span.
-	error: Schema.OptionFromNullOr(Schema.String),
+	error: StoredSpan.fields.error,
 	// The message of its first exception, which a failure's diagnosis prefers.
-	exception: Schema.OptionFromNullOr(Schema.String),
-	name: Schema.String,
+	exception: StoredSpan.fields.exception,
+	name: StoredSpan.fields.name,
 	parentSpanId: Schema.OptionFromNullOr(SpanId),
 	spanId: SpanId,
 	// Fractional epoch milliseconds, retained by the public DateTime epoch mapping operation.
-	start: DateTimeUtcFromFiniteMillis,
+	start: StoredSpan.fields.start,
 	// A denied span failed only on a sign-in it lacked: no count, dot or error filter includes it.
 	status: Schema.Literals(['ok', 'failed', 'denied']),
 	traceId: TraceId
@@ -89,16 +175,16 @@ export const Span = Schema.Struct({
 // One log record; the identity of one that carries no id of its own is the digest of what it carries.
 export type Log = typeof Log.Type
 export const Log = Schema.Struct({
-	...SENDER,
+	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
 	attributes: Schema.fromJsonString(Attributes),
-	id: LogId,
-	message: Schema.String,
+	id: StoredLog.fields.id,
+	message: StoredLog.fields.message,
 	// When its export arrived; a log that names no stored trace starts one then.
-	receivedAt: Schema.DateTimeUtcFromMillis,
+	receivedAt: StoredTrace.fields.receivedAt,
 	// OTLP's severity number: 17 and above is an error.
-	severity: Schema.Int,
+	severity: StoredLog.fields.severity,
 	spanId: Schema.OptionFromNullOr(SpanId),
-	time: DateTimeUtcFromFiniteMillis,
+	time: StoredLog.fields.time,
 	traceId: Schema.OptionFromNullOr(TraceId)
 })
 
@@ -261,92 +347,3 @@ export const TelemetryRpcs = RpcGroup.make(
 		success: TraceTree
 	})
 ).middleware(RpcAuth)
-
-// The stored tables: hex ids become blobs, each sender and SQL statement is stored once, and rows name them by id.
-
-// One sender; UNIQUE keeps NULLs apart, so its index compares an absent run or release as a marker no real one takes.
-export class StoredResource extends Model.Class<StoredResource>('StoredResource')({
-	id: Schema.Int,
-	...Struct.pick(Span.fields, ['run', 'runtime', 'service', 'version'])
-}) {
-	static readonly table = 'resources'
-}
-
-// One `db.query.text`, which spans name instead of repeating it.
-export class StoredStatement extends Model.Class<StoredStatement>('StoredStatement')({
-	id: Schema.Int,
-	text: Schema.String
-}) {
-	static readonly table = 'statements'
-}
-
-// A trace and what its lists show of its root, so no list reads its spans; ids rise in arrival order, so retention drops a range of them.
-export class StoredTrace extends Model.Class<StoredTrace>('StoredTrace')({
-	broken: Model.FieldOption(Schema.Uint8Array),
-	duration: Schema.DurationFromMillis,
-	end: DateTimeUtcFromFiniteMillis,
-	id: Schema.Int,
-	label: Model.FieldOption(Schema.String),
-	name: Schema.String,
-	receivedAt: Schema.DateTimeUtcFromMillis,
-	resource: Schema.Int,
-	root: Model.FieldOption(Schema.Uint8Array),
-	rooted: Model.BooleanSqlite,
-	spans: Schema.Int,
-	start: DateTimeUtcFromFiniteMillis,
-	// None for the logs of one export that name no trace.
-	traceId: Model.FieldOption(Schema.Uint8Array),
-	waits: Model.BooleanSqlite
-}) {
-	static readonly table = 'traces'
-}
-
-// A span with constant attribute keys and its SQL statement stripped from its attributes; its row id keys its search entry.
-export class StoredSpan extends Model.Class<StoredSpan>('StoredSpan')({
-	attributes: Model.JsonFromString(Attributes),
-	duration: Model.FieldOption(Schema.DurationFromMillis),
-	error: Model.FieldOption(Schema.String),
-	exception: Model.FieldOption(Schema.String),
-	id: Schema.Int,
-	// Whether Auth identified its sender; an anonymous export never replaces an identified span.
-	identified: Model.BooleanSqlite,
-	// 0 is work, whose duration is latency; 1 a stream's lifetime, 2 a machine's timer, 3 a request no route answered.
-	kind: Schema.Literals([0, 1, 2, 3]),
-	name: Schema.String,
-	parent: Model.FieldOption(Schema.Uint8Array),
-	resource: Schema.Int,
-	span: Schema.Uint8Array,
-	start: DateTimeUtcFromFiniteMillis,
-	statement: Model.FieldOption(Schema.Int),
-	// 0 ok, 1 failed, 2 denied.
-	status: Schema.Literals([0, 1, 2]),
-	trace: Schema.Int
-}) {
-	static readonly table = 'spans'
-}
-
-// A log under the trace it names, or under its export's own trace when it names none.
-export class StoredLog extends Model.Class<StoredLog>('StoredLog')({
-	attributes: Model.JsonFromString(Attributes),
-	id: LogId,
-	// Whether Auth identified its sender; an identified export replaces an anonymous record with the same digest.
-	identified: Model.BooleanSqlite,
-	message: Schema.String,
-	resource: Schema.Int,
-	severity: Schema.Int,
-	span: Model.FieldOption(Schema.Uint8Array),
-	time: DateTimeUtcFromFiniteMillis,
-	trace: Schema.Int
-}) {
-	static readonly table = 'logs'
-}
-
-// A link names the trace it points to by id, since that trace may not have arrived.
-export class StoredSpanLink extends Model.Class<StoredSpanLink>('StoredSpanLink')({
-	linkedSpan: Schema.Uint8Array,
-	linkedTrace: Schema.Uint8Array,
-	span: Schema.Uint8Array,
-	trace: Schema.Int
-}) {
-	static readonly table = 'span_links'
-}

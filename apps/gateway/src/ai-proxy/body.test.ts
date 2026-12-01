@@ -1,6 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {openAiEndpoint, withStreamUsage} from './body.ts'
+import {Option, Schema} from 'effect'
+
+import {IncomingJson, openAiEndpoint, withStreamUsage} from './body.ts'
 
 it('asks for streaming Chat Completions usage independently of the query string', () => {
 	const fields = {model: 'gpt-4.1', stream: true}
@@ -16,4 +18,12 @@ it('leaves nonstreaming calls and explicit stream options alone', () => {
 	const explicit = {stream: true, stream_options: {include_usage: false}}
 	assert.strictEqual(withStreamUsage(nonstreaming, endpoint), nonstreaming)
 	assert.strictEqual(withStreamUsage(explicit, endpoint), explicit)
+})
+
+it('reads open provider options exactly as they will be forwarded', () => {
+	assert.deepStrictEqual(
+		Schema.decodeOption(IncomingJson)('{"input":[{"custom":null,"weight":1e400}],"model":"gpt-4.1"}'),
+		Schema.decodeOption(IncomingJson)('{"input":[{"custom":null,"weight":null}],"model":"gpt-4.1"}')
+	)
+	assert.deepStrictEqual(Schema.decodeOption(IncomingJson)('[{"model":"gpt-4.1"}]'), Option.none())
 })

@@ -34,6 +34,9 @@ import {DateTimeUtcFromSeconds} from '#shared/time.ts'
 type JwtClaims = typeof JwtClaims.Type
 const JwtClaims = Schema.fromJsonString(Schema.Struct({iat: DateTimeUtcFromSeconds, iss: Schema.String}))
 
+type Refusal = typeof Refusal.Type
+const Refusal = Schema.Struct({reason: Schema.String})
+
 type Target = {bundle: string; token: Redacted.Redacted<ApnsToken>}
 type Payload = {aps: Record<string, unknown>; [key: string]: unknown}
 
@@ -157,7 +160,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				Effect.map(response => ({
 					channel: Option.fromNullishOr(response.headers['apns-channel-id']),
 					reason: pipe(
-						HttpClientResponse.schemaBodyJson(Schema.Struct({reason: Schema.String}))(response),
+						HttpClientResponse.schemaBodyJson(Refusal)(response),
 						Effect.map(body => body.reason),
 						Effect.option
 					),

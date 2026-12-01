@@ -1,6 +1,18 @@
-import {Option, String, pipe} from 'effect'
+import {Option, Predicate, Schema, String, pipe} from 'effect'
 
-import type {JsonBody} from './contract.ts'
+import {JsonBody} from './contract.ts'
+
+// Overflowing JSON numbers were already serialized as null by the forwarding client.
+export type IncomingJson = typeof IncomingJson.Type
+export const IncomingJson = Schema.fromJsonString(JsonBody, {
+	reviver: (_key: string, value: unknown) => {
+		if (Predicate.isNumber(value) && !Schema.is(Schema.Finite)(value)) {
+			// oxlint-disable-next-line unicorn/no-null -- null is the JSON encoding of an overflowing number.
+			return null
+		}
+		return value
+	}
+})
 
 export function openAiEndpoint(rest: string) {
 	return pipe(

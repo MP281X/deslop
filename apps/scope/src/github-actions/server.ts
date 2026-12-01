@@ -9,7 +9,6 @@ import {
 	Effect,
 	Function,
 	Layer,
-	Number,
 	Option,
 	Redacted,
 	Result,
@@ -24,9 +23,10 @@ import {Reactivity} from 'effect/reactivity'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {LogFetch, WorkflowJob, WorkflowJobId} from './contract.ts'
-import type {WorkflowRun} from './contract.ts'
+import type {RepositoryName, WorkflowRun} from './contract.ts'
 import {migrations} from './migrations.ts'
-import {jobLogs, jobRecords, jobTrace, logLines, runTrace} from './records.ts'
+import {ciSpans, jobLogs, jobRecords, jobTrace, logLines, runTrace} from './records.ts'
+import type {CiSpan} from './records.ts'
 
 import {Ingestion} from '#ingestion/server.ts'
 import {TelemetryError} from '#telemetry/contract.ts'
@@ -79,6 +79,9 @@ declare module 'effect/reactivity/Reactivity' {
 }
 
 // How long GitHub asked to wait, when it said so in whole seconds, at most an hour; a date or any other form is ignored.
+type RetrySeconds = typeof RetrySeconds.Type
+const RetrySeconds = pipe(Schema.String.check(Schema.isPattern(/^\d+$/u)), Schema.decodeTo(Schema.BigIntFromString))
+
 function retryAfter(error: HttpClientError.HttpClientError | Cause.TimeoutError | TelemetryError) {
 	if (!HttpClientError.isHttpClientError(error) || !(error.reason instanceof HttpClientError.StatusCodeError)) {
 		return Duration.zero
@@ -87,11 +90,10 @@ function retryAfter(error: HttpClientError.HttpClientError | Cause.TimeoutError 
 		error.reason.response.headers['retry-after'],
 		Option.fromUndefinedOr,
 		Option.map(String.trim),
-		Option.filter(value => Option.isSome(String.match(/^\d+$/u)(value))),
-		Option.flatMap(Number.parse),
+		Option.flatMap(Schema.decodeOption(RetrySeconds)),
 		Option.match({
 			onNone: () => Duration.zero,
-			onSome: seconds => Duration.min(Duration.seconds(seconds), Duration.hours(1))
+			onSome: seconds => Duration.min(Duration.nanos(seconds * 1_000_000_000n), Duration.hours(1))
 		})
 	)
 }
@@ -166,7 +168,7 @@ export class GitHubActions extends Context.Service<GitHubActions>()(
 						Stream.grouped(500),
 						// A batch's number keeps equal lines of different batches apart, and a fetch replayed over an unchanged log (GitHub is asked only after the job completed) writes the same ids, so nothing is stored twice; a log that changed between attempts can leave duplicates.
 						Stream.zipWithIndex,
-						Stream.runForEach(batch => ingestion.ingestLogs(jobLogs(event, batch[0], batch[1]), 'github'))
+						Stream.runForEach(batch => ingestion.ingestLogGroups([jobLogs(event, batch[0], batch[1])], 'github'))
 					)
 				},
 				Effect.timeout(Duration.minutes(5))
@@ -224,13 +226,18 @@ export class GitHubActions extends Context.Service<GitHubActions>()(
 				})
 			})
 
+			const ingestCi = Effect.fnUntraced(function* (repository: RepositoryName, spans: readonly CiSpan[]) {
+				const receivedAt = yield* DateTime.now
+				yield* ingestion.ingestSpans({links: [], spans: ciSpans(repository, spans, receivedAt)}, 'github', receivedAt)
+			})
+
 			return {
 				ingestJob: Effect.fn('GitHubActions.ingestJob')(function* (event: WorkflowJob) {
 					if (event.action !== 'completed' || Option.contains(event.workflow_job.conclusion, 'skipped')) return
 					const requestedAt = yield* DateTime.now
 					// The job's spans and the request for its log commit together, so an acknowledged delivery never loses its log.
 					yield* pipe(
-						ingestion.ingestTraces(jobTrace(event), 'github'),
+						ingestCi(event.repository.full_name, jobTrace(event)),
 						Effect.andThen(
 							Option.match(logs.read, {
 								onNone: () => Effect.void,
@@ -248,7 +255,7 @@ export class GitHubActions extends Context.Service<GitHubActions>()(
 				}),
 				ingestRun: Effect.fn('GitHubActions.ingestRun')(function* (event: WorkflowRun) {
 					if (event.action === 'completed' || event.action === 'in_progress') {
-						yield* ingestion.ingestTraces(runTrace(event), 'github')
+						yield* ingestCi(event.repository.full_name, runTrace(event))
 					}
 				})
 			}

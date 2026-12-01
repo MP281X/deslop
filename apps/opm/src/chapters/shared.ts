@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, HashMap, HashSet, Number, Option, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, HashMap, HashSet, Number, Option, Stream, pipe} from 'effect'
 
 import {keyOf} from './contract.ts'
 import type {ChapterKey, ChapterList, ChapterNumber, Position, ReadingPosition} from './contract.ts'
@@ -6,6 +6,16 @@ import type {ChapterKey, ChapterList, ChapterNumber, Position, ReadingPosition} 
 export function pageAspect(width: number, height: number) {
 	if (height <= 0) return 0
 	return width / height
+}
+
+// A response that starts but never finishes won't give the reader a load or error event.
+export function pageImage(aspects: Stream.Stream<number>) {
+	return pipe(
+		aspects,
+		Stream.runHead,
+		Effect.timeoutOrElse({duration: '20 seconds', orElse: Function.constant(Effect.succeedNone)}),
+		Effect.map(Option.getOrElse(Function.constant(0)))
+	)
 }
 
 // The chapters the reader shows, the chapter in view and those it finished. Once opened, the strip only grows at its end, so revisions and filled gaps cannot move existing pages.

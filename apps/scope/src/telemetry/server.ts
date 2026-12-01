@@ -37,12 +37,14 @@ import {
 	RetainedService,
 	ServiceName,
 	Span,
-	SpanLink,
+	StoredSpanLink,
+	StoredStatement,
 	TelemetryError,
 	TraceDetail,
 	TraceId,
 	TraceIds,
 	TraceTree,
+	SpanId,
 	appName,
 	rangeStart
 } from './contract.ts'
@@ -102,9 +104,9 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 
 		const listSpans = SqlSchema.findAll({
 			Request: TraceIds,
-			Result: Span,
+			Result: Schema.Struct({...Span.fields, statement: Schema.OptionFromNullOr(StoredStatement.fields.text)}),
 			execute: ids => sql`
-				SELECT ${spanColumns}, json_patch(spans.attributes, json_object('db.query.text', statements.text)) AS attributes
+				SELECT ${spanColumns}, spans.attributes, statements.text AS statement
 				${spanFrom} LEFT JOIN statements ON statements.id = spans.statement
 				WHERE traces.traceId IN ${traceIds(ids)}
 			`
@@ -126,11 +128,28 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		})
 		const listLinks = SqlSchema.findAll({
 			Request: TraceIds,
-			Result: SpanLink,
+			Result: Schema.Struct({
+				linkedSpanId: pipe(
+					StoredSpanLink.fields.linkedSpan,
+					Schema.decodeTo(Schema.flip(Schema.Uint8ArrayFromHex)),
+					Schema.decodeTo(SpanId)
+				),
+				linkedTraceId: pipe(
+					StoredSpanLink.fields.linkedTrace,
+					Schema.decodeTo(Schema.flip(Schema.Uint8ArrayFromHex)),
+					Schema.decodeTo(TraceId)
+				),
+				spanId: pipe(
+					StoredSpanLink.fields.span,
+					Schema.decodeTo(Schema.flip(Schema.Uint8ArrayFromHex)),
+					Schema.decodeTo(SpanId)
+				),
+				traceId: TraceId
+			}),
 			execute: ids => sql`
 				SELECT
-					lower(hex(traces.traceId)) AS traceId, lower(hex(span_links.span)) AS spanId,
-					lower(hex(span_links.linkedTrace)) AS linkedTraceId, lower(hex(span_links.linkedSpan)) AS linkedSpanId
+					lower(hex(traces.traceId)) AS traceId, span_links.span AS spanId,
+					span_links.linkedTrace AS linkedTraceId, span_links.linkedSpan AS linkedSpanId
 				FROM span_links JOIN traces ON traces.id = span_links.trace
 				WHERE traces.traceId IN ${traceIds(ids)}
 			`
@@ -353,7 +372,13 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		const component = Effect.fn('Telemetry.read')(function* (id: TraceId) {
 			const traceId = TraceId.make(String.toLowerCase(id))
 			const ids = yield* linkedIds(traceId)
-			const spans = yield* listSpans(ids)
+			const spans = Array.map(yield* listSpans(ids), row => ({
+				...Struct.omit(row, ['statement']),
+				attributes: Option.match(row.statement, {
+					onNone: () => Record.remove(row.attributes, 'db.query.text'),
+					onSome: statement => Record.set(row.attributes, 'db.query.text', statement)
+				})
+			}))
 			const logs = yield* listLogs(ids)
 			if (Array.isReadonlyArrayEmpty(spans) && Array.isReadonlyArrayEmpty(logs)) {
 				return yield* TelemetryError.make({message: MISSING})

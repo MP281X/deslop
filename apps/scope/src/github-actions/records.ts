@@ -8,8 +8,11 @@ import {
 	HashMap,
 	Number,
 	Option,
+	Record,
+	Schema,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -23,9 +26,10 @@ import type {
 	WorkflowStepNumber
 } from './contract.ts'
 
-import {LogsRequest, TracesRequest} from '#ingestion/contract.ts'
-import type {ExportedLog, ExportedSpan} from '#ingestion/contract.ts'
-import {SpanId, TraceId} from '#telemetry/contract.ts'
+import type {ExportedLog} from '#ingestion/contract.ts'
+import {skewOf, spanTiming} from '#ingestion/otlp.ts'
+import type {LogGroup} from '#ingestion/otlp.ts'
+import {ServiceName, Span, SpanId, TraceId} from '#telemetry/contract.ts'
 
 // A runner line past this many characters is cut, so a line that never ends holds no more of the log in memory.
 const LINE_LIMIT = 64 * 1024
@@ -39,7 +43,6 @@ const ACTION_HEADER = /^Run (?:\.\/|docker:\/\/|[^\s/]+\/[^\s@]+@)/u
 const ANSI = /\u001B\[[0-9;]*m/gu
 // A step an action runs rather than the workflow's own command: its output is setup, checkout or cleanup chatter.
 const ACTION_STEP = /^(?:Run actions\/|Run \.\/|Post |Set up job$|Complete job$)/u
-const INSTRUMENTATION = {attributes: Option.none(), name: 'github-actions'}
 
 // A GitHub instant as exact epoch nanoseconds.
 function nanos(time: DateTime.Utc) {
@@ -67,30 +70,44 @@ function failedConclusion(conclusion: Option.Option<string>) {
 	return Option.exists(conclusion, value => Array.contains(['failure', 'timed_out', 'startup_failure'], value))
 }
 
-// A conclusion as an OTLP status: a failure or timeout failed, success is ok, and a cancelled or skipped one is neither.
-function statusOf(conclusion: Option.Option<string>, message: string) {
+export type CiSpan = typeof CiSpan.Type
+const CiSpan = Schema.Struct({
+	...Struct.pick(Span.fields, ['attributes', 'error', 'name', 'parentSpanId', 'spanId', 'status', 'traceId']),
+	end: Schema.Option(Schema.Duration),
+	start: Schema.Duration
+})
+
+function outcome(conclusion: Option.Option<string>, message: string) {
 	if (failedConclusion(conclusion)) {
-		return Option.some({code: Option.some(2), message: Option.some(message)})
+		return {error: Option.liftPredicate(message, String.isNonEmpty), status: 'failed'} as const
 	}
-	if (Option.contains(conclusion, 'success')) return Option.some({code: Option.some(1), message: Option.some('')})
-	return Option.some({code: Option.some(0), message: Option.some('')})
+	return {error: Option.none(), status: 'ok'} as const
+}
+
+export function ciSpans(
+	repository: RepositoryName,
+	spans: readonly CiSpan[],
+	receivedAt: DateTime.Utc
+): readonly Span[] {
+	const skew = skewOf(
+		Array.flatMap(spans, span => [span.start, ...Option.toArray(span.end)]),
+		receivedAt
+	)
+	return Array.map(spans, span => ({
+		...Struct.omit(span, ['end']),
+		...spanTiming(span.start, span.end, skew),
+		exception: Option.none(),
+		run: Option.none(),
+		runtime: 'ci',
+		service: ServiceName.make(
+			Boolean.match(String.isNonEmpty(repository), {onFalse: Function.constant('unknown'), onTrue: () => repository})
+		),
+		version: Option.none()
+	}))
 }
 
 function text(key: string, value: string) {
 	return {key, value: {stringValue: value}}
-}
-
-function repositoryTraces(repository: RepositoryName, spans: readonly ExportedSpan[]) {
-	return TracesRequest.make({
-		resourceSpans: Option.some([
-			{
-				resource: Option.some({
-					attributes: Option.some([text('service.name', repository), text('scope.runtime', 'ci')])
-				}),
-				scopeSpans: Option.some([{scope: INSTRUMENTATION, spans: Option.some(spans)}])
-			}
-		])
-	})
 }
 
 function runIds(event: WorkflowRun) {
@@ -109,31 +126,28 @@ function runLabel(run: WorkflowRun['workflow_run']) {
 }
 
 // A workflow run as its trace's root: running, it has no end yet, so the trace lasts as long as its finished jobs.
-export function runTrace(event: WorkflowRun) {
-	return repositoryTraces(event.repository.full_name, [
+export function runTrace(event: WorkflowRun): readonly CiSpan[] {
+	return [
 		{
-			attributes: Option.some([
-				text('github.title', event.workflow_run.display_title),
-				text('github.event', event.workflow_run.event),
-				text('github.run_number', `${event.workflow_run.run_number}`),
-				text('github.run_attempt', `${event.workflow_run.run_attempt}`),
-				text('trace.label', runLabel(event.workflow_run)),
-				text('git.branch', Option.getOrElse(event.workflow_run.head_branch, Function.constant(''))),
-				text('git.commit', event.workflow_run.head_sha),
-				text('github.conclusion', Option.getOrElse(event.workflow_run.conclusion, Function.constant(''))),
-				text('url.full', event.workflow_run.html_url)
+			attributes: Record.fromEntries([
+				['github.title', event.workflow_run.display_title],
+				['github.event', event.workflow_run.event],
+				['github.run_number', `${event.workflow_run.run_number}`],
+				['github.run_attempt', `${event.workflow_run.run_attempt}`],
+				['trace.label', runLabel(event.workflow_run)],
+				['git.branch', Option.getOrElse(event.workflow_run.head_branch, Function.constant(''))],
+				['git.commit', event.workflow_run.head_sha],
+				['github.conclusion', Option.getOrElse(event.workflow_run.conclusion, Function.constant(''))],
+				['url.full', event.workflow_run.html_url]
 			]),
-			endTimeUnixNano: Option.liftPredicate(nanos(event.workflow_run.updated_at), () => event.action === 'completed'),
-			events: Option.none(),
-			kind: Option.some(1),
-			links: Option.none(),
-			name: Option.some(Option.getOrElse(event.workflow_run.name, () => event.workflow_run.display_title)),
+			end: Option.liftPredicate(nanos(event.workflow_run.updated_at), () => event.action === 'completed'),
+			name: Option.getOrElse(event.workflow_run.name, () => event.workflow_run.display_title),
 			parentSpanId: Option.none(),
-			startTimeUnixNano: nanos(event.workflow_run.run_started_at),
-			status: statusOf(event.workflow_run.conclusion, `${event.workflow_run.display_title} failed`),
+			start: nanos(event.workflow_run.run_started_at),
+			...outcome(event.workflow_run.conclusion, `${event.workflow_run.display_title} failed`),
 			...runIds(event)
 		}
-	])
+	]
 }
 
 // The steps that ran, with the times GitHub gave them.
@@ -150,55 +164,48 @@ function stepSpanId(job: WorkflowJobId, step: WorkflowStepNumber) {
 }
 
 // A job as a span with its steps beneath it, each step linking to its GitHub log.
-export function jobTrace(event: WorkflowJob) {
+export function jobTrace(event: WorkflowJob): readonly CiSpan[] {
 	const job = event.workflow_job
 	const traceId = traceIdOf(job.run_id, job.run_attempt)
 	const steps = stepsOf(job)
-	const failed = Array.findFirst(steps, step =>
-		Option.exists(statusOf(step.conclusion, ''), status => Option.contains(status.code, 2))
-	)
-	return repositoryTraces(event.repository.full_name, [
+	const failed = Array.findFirst(steps, step => failedConclusion(step.conclusion))
+	const queued = Duration.toMillis(DateTime.distance(job.created_at, job.started_at))
+	return [
 		{
-			attributes: Option.some([
-				text('github.runner', Option.getOrElse(job.runner_name, Function.constant(''))),
-				text('github.conclusion', Option.getOrElse(job.conclusion, Function.constant(''))),
-				{
-					key: 'github.queued_ms',
-					value: {intValue: `${Duration.toMillis(DateTime.distance(job.created_at, job.started_at))}`}
-				},
-				text('url.full', job.html_url)
+			attributes: Record.fromEntries([
+				['github.runner', Option.getOrElse(job.runner_name, Function.constant(''))],
+				['github.conclusion', Option.getOrElse(job.conclusion, Function.constant(''))],
+				[
+					'github.queued_ms',
+					Boolean.match(Schema.is(Schema.Int)(queued), {onFalse: () => `${queued}`, onTrue: () => queued})
+				],
+				['url.full', job.html_url]
 			]),
-			endTimeUnixNano: Option.some(nanos(Option.getOrElse(job.completed_at, () => job.started_at))),
-			events: Option.none(),
-			kind: Option.some(1),
-			links: Option.none(),
-			name: Option.some(job.name),
+			end: Option.some(nanos(Option.getOrElse(job.completed_at, () => job.started_at))),
+			name: job.name,
 			parentSpanId: Option.some(runSpanId(job.run_id)),
 			spanId: jobSpanId(job.id),
-			startTimeUnixNano: nanos(job.started_at),
-			status: statusOf(
+			start: nanos(job.started_at),
+			...outcome(
 				job.conclusion,
 				Option.match(failed, {onNone: () => `${job.name} failed`, onSome: step => `${step.name} failed`})
 			),
 			traceId
 		},
 		...Array.map(steps, step => ({
-			attributes: Option.some([
-				text('github.conclusion', Option.getOrElse(step.conclusion, Function.constant(''))),
-				text('url.full', `${job.html_url}#step:${step.number}:1`)
-			]),
-			endTimeUnixNano: Option.some(nanos(step.completed)),
-			events: Option.none(),
-			kind: Option.some(1),
-			links: Option.none(),
-			name: Option.some(step.name),
+			attributes: {
+				'github.conclusion': Option.getOrElse(step.conclusion, Function.constant('')),
+				'url.full': `${job.html_url}#step:${step.number}:1`
+			},
+			end: Option.some(nanos(step.completed)),
+			name: step.name,
 			parentSpanId: Option.some(jobSpanId(job.id)),
 			spanId: stepSpanId(job.id, step.number),
-			startTimeUnixNano: nanos(step.started),
-			status: statusOf(step.conclusion, `${step.name} failed`),
+			start: nanos(step.started),
+			...outcome(step.conclusion, `${step.name} failed`),
 			traceId
 		}))
-	])
+	]
 }
 
 // A runner command's severity as OTLP's: errors are 17, warnings 13, everything else info.
@@ -472,19 +479,15 @@ export function jobRecords<E, R>(event: WorkflowJob, lines: Stream.Stream<string
 }
 
 // Some of a job's log records as one export under its repository; the batch is the export's place in the log.
-export function jobLogs(event: WorkflowJob, records: readonly ExportedLog[], batch: number) {
-	return LogsRequest.make({
-		resourceLogs: Option.some([
-			{
-				resource: Option.some({
-					attributes: Option.some([
-						text('service.name', event.repository.full_name),
-						text('scope.runtime', 'ci'),
-						text('github.log_batch', `${batch}`)
-					])
-				}),
-				scopeLogs: Option.some([{logRecords: Option.some(records), scope: INSTRUMENTATION}])
-			}
-		])
-	})
+export function jobLogs(event: WorkflowJob, records: readonly ExportedLog[], batch: number): LogGroup {
+	return {
+		records,
+		resource: Option.some({
+			attributes: Option.some([
+				text('service.name', event.repository.full_name),
+				text('scope.runtime', 'ci'),
+				text('github.log_batch', `${batch}`)
+			])
+		})
+	}
 }

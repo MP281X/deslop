@@ -4,7 +4,7 @@ import {Mount, Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
 
-import {Array, Boolean, Effect, Function, Layer, Number, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Layer, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
@@ -20,7 +20,10 @@ import {Workspace} from '#view'
 import type {OpmUi} from '#view'
 
 import type {ChapterRow} from '#chapters/screen.ts'
-import {pageAspect} from '#chapters/shared.ts'
+import {pageAspect, pageImage} from '#chapters/shared.ts'
+
+type ImageEvent = typeof ImageEvent.Type
+const ImageEvent = Schema.Literals(['load', 'error'])
 
 // The list scrolls in the nearest ancestor that scrolls: the page's list pane, or the pane beside the reader.
 function scrollerOf(node: HTMLElement): Option.Option<HTMLElement> {
@@ -74,26 +77,37 @@ function imageOf(node: unknown) {
 	return node
 }
 
-const PageShape = Mount.makeStream('Opm/PageShape', {args: {}}, (node: unknown) =>
-	Stream.callback<number>(queue =>
-		Effect.acquireRelease(
-			Effect.sync(() => {
-				const image = imageOf(node)
-				function loaded() {
-					Queue.offerUnsafe(queue, pageAspect(image.naturalWidth, image.naturalHeight))
-				}
-				image.addEventListener('load', loaded)
-				image.addEventListener('error', loaded)
-				if (image.complete) loaded()
-				return () => {
-					image.removeEventListener('load', loaded)
-					image.removeEventListener('error', loaded)
-				}
-			}),
-			remove => Effect.sync(remove)
+function imageEvents(image: HTMLImageElement, type: ImageEvent) {
+	return Stream.fromEventListener<Event>(
+		{
+			addEventListener(event, listener, options) {
+				image.addEventListener(event, listener, options)
+				// Check after subscribing: a cached response may have already finished before mount.
+				if (image.complete && (image.naturalWidth === 0) === (event === 'error')) listener(new Event(event))
+			},
+			removeEventListener: image.removeEventListener.bind(image)
+		},
+		type
+	)
+}
+
+const PageShape = Mount.makeStream('Opm/PageShape', {args: {}}, (node: unknown) => {
+	const image = imageOf(node)
+	return Stream.fromEffect(
+		pipe(
+			imageEvents(image, 'load'),
+			Stream.merge(imageEvents(image, 'error')),
+			Stream.map(() => pageAspect(image.naturalWidth, image.naturalHeight)),
+			pageImage,
+			Effect.tap(aspect =>
+				Effect.sync(() => {
+					// Release the stalled request so Reload page can start a fresh one.
+					if (aspect <= 0) image.removeAttribute('src')
+				})
+			)
 		)
 	)
-)
+})
 
 const mark = new URL('./icon.svg', import.meta.url).href
 
@@ -112,6 +126,7 @@ function Page<M>(h: Html.H<M>, screen: OpmScreen, page: OpmScreen['pages'][numbe
 			h.img,
 			Mount.map(PageShape({}), aspect => imaged(page.src, aspect))
 		)
+		.key(page.src)
 		.attrs({alt: `Page ${page.index + 1}`, draggable: 'false', referrerpolicy: 'no-referrer', src: page.src})
 }
 
@@ -147,22 +162,18 @@ function Reader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 
 const muted = webStyle({color: styles.line.color})
 
-const HideBrokenCover = Mount.makeStream('Opm/HideBrokenCover', {args: {}}, (node: unknown) =>
-	Stream.callback<never>(() =>
-		Effect.acquireRelease(
+const HideBrokenCover = Mount.makeStream('Opm/HideBrokenCover', {args: {}}, (node: unknown) => {
+	const image = imageOf(node)
+	return pipe(
+		imageEvents(image, 'error'),
+		Stream.tap(() =>
 			Effect.sync(() => {
-				const image = imageOf(node)
-				function hide() {
-					image.hidden = true
-				}
-				image.addEventListener('error', hide)
-				if (image.complete && image.naturalWidth === 0) hide()
-				return () => image.removeEventListener('error', hide)
-			}),
-			remove => Effect.sync(remove)
-		)
+				image.hidden = true
+			})
+		),
+		Stream.drain
 	)
-)
+})
 
 function CoverImage<M>(h: Html.H<M>, src?: string) {
 	if (src === undefined) return undefined

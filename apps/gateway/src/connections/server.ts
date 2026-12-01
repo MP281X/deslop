@@ -17,10 +17,10 @@ import {
 	pipe
 } from 'effect'
 
-import {discoverOAuthServerInfo, extractWWWAuthenticateParams} from '@modelcontextprotocol/client'
+import {McpSchema} from 'effect/ai'
 import {SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
-import {FetchHttpClient, Headers} from 'effect/http'
+import {FetchHttpClient, Headers, HttpClient, HttpClientRequest} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
@@ -30,22 +30,14 @@ import type {Admin} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {
-	Connection,
-	ConnectionGeneration,
-	ConnectionState,
-	McpCall,
-	McpUsageServer,
-	ServerId,
-	UpstreamError
-} from './contract.ts'
+import {Connection, ConnectionGeneration, ConnectionState, McpCall, McpUsageServer, ServerId} from './contract.ts'
 import type {ConnectionItem, ConnectionTarget, Discovery, McpUsageReport, ServerUrl} from './contract.ts'
 import {connectionFailure} from './failure.ts'
 import {serverIcons, serverName} from './metadata.ts'
 import {migrations} from './migrations.ts'
 
 import {ConnectionGrant, ServerMetadata, connectable} from '#grants/contract.ts'
-import {discoveryFetch} from '#network/server.ts'
+import {challenge, discoverProvider} from '#grants/provider.ts'
 import {Upstreams} from '#upstreams/server.ts'
 import {UsageRange} from '#usage/contract.ts'
 import {usageWindow} from '#usage/window.ts'
@@ -180,6 +172,11 @@ export class Connections extends Context.Service<
 				`
 		})
 		const fetch = yield* FetchHttpClient.Fetch
+		const probe = pipe(
+			yield* HttpClient.HttpClient,
+			HttpClient.withScope,
+			HttpClient.transformResponse(Effect.provideService(HttpClient.TracerPropagationEnabled, false))
+		)
 		const nonce = Effect.map((yield* SecureRandom.SecureRandom).randomBytes(32), Base64Url.encode)
 
 		// The server as it is now, if it is still the one a piece of work began with.
@@ -270,45 +267,22 @@ export class Connections extends Context.Service<
 				} satisfies typeof Connection.insert.Type
 			})
 			if (own) return yield* available()
-			const probe = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
-				id: 1,
-				jsonrpc: '2.0',
-				method: 'tools/list',
-				params: {}
-			})
-			const response = yield* Effect.tryPromise({
-				catch: cause => UpstreamError.make({cause}),
-				try: signal =>
-					fetch(initial.url, {
-						body: probe,
-						headers: {
-							accept: 'application/json, text/event-stream',
-							'content-type': 'application/json',
-							'mcp-protocol-version': '2025-06-18'
-						},
-						method: 'POST',
-						signal
-					})
-			})
-			const challenge = extractWWWAuthenticateParams(response)
-			yield* Option.match(Option.fromNullishOr(response.body), {
-				onNone: () => Effect.void,
-				onSome: Effect.fnUntraced(function* (body) {
-					yield* Effect.tryPromise({catch: cause => UpstreamError.make({cause}), try: () => body.cancel()})
-				})
-			})
-			// OAuth discovery must follow the server's advertised challenge and metadata.
-			const discovery = yield* Effect.tryPromise({
-				catch: cause => UpstreamError.make({cause}),
-				try: signal =>
-					discoverOAuthServerInfo(initial.url, {
-						fetchFn: discoveryFetch(fetch, signal),
-						...Option.match(Option.fromUndefinedOr(challenge.resourceMetadataUrl), {
-							onNone: () => ({}),
-							onSome: resourceMetadataUrl => ({resourceMetadataUrl})
-						})
-					})
-			})
+			const advertised = yield* pipe(
+				HttpClientRequest.post(initial.url, {
+					headers: {accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18'}
+				}),
+				HttpClientRequest.schemaBodyJson(McpSchema.JsonRpcRequest)({
+					id: 1,
+					jsonrpc: '2.0',
+					method: 'tools/list',
+					params: {}
+				}),
+				Effect.flatMap(request => probe.execute(request)),
+				Effect.map(challenge),
+				// Only the advertised challenge matters, even on a non-success status. Close before discovery.
+				Effect.scoped
+			)
+			const discovery = yield* discoverProvider(fetch, initial.url, advertised)
 			const resourceMetadata = Option.fromUndefinedOr(discovery.resourceMetadata)
 			const authorizationMetadata = Option.fromUndefinedOr(discovery.authorizationServerMetadata)
 			if (Option.exists(resourceMetadata, metadata => metadata.resource !== initial.url)) {
@@ -334,7 +308,7 @@ export class Connections extends Context.Service<
 							Option.getOrElse(() => initial.name)
 						),
 						scope: Option.some(
-							challenge.scope ??
+							advertised.scope ??
 								pipe(
 									resourceMetadata,
 									Option.flatMap(found => Option.fromUndefinedOr(found.scopes_supported)),

@@ -3,7 +3,7 @@ import {Config, Effect, Layer, Option, Redacted, Schema, SchemaGetter, String, p
 import {Mac} from 'effect/crypto'
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {WorkflowJob, WorkflowRun} from './contract.ts'
+import {WorkflowEvent, decodeWorkflowEvent} from './contract.ts'
 import {GitHubActions, GitHubLogs} from './server.ts'
 
 type Signature = typeof Signature.Type
@@ -39,22 +39,25 @@ export const githubActionsHttp = Layer.provide(
 									{onNone: () => Effect.succeed(false), onSome: tag => mac.verify(key, tag, body)}
 								)
 								if (!signed) return HttpServerResponse.empty({status: 401})
-								const text = new TextDecoder().decode(body)
-								// A run starts its trace without an end, so its jobs show under it as they finish; its completion replaces it.
-								if (request.headers['x-github-event'] === 'workflow_run') {
-									yield* github.ingestRun(yield* Schema.decodeEffect(Schema.fromJsonString(WorkflowRun))(text))
-								}
-								if (request.headers['x-github-event'] === 'workflow_job') {
-									yield* github.ingestJob(yield* Schema.decodeEffect(Schema.fromJsonString(WorkflowJob))(text))
-								}
-								// Other events, such as the ping a new webhook sends, need nothing beyond being received.
+								const event = yield* decodeWorkflowEvent(
+									new TextDecoder().decode(body),
+									request.headers['x-github-event']
+								)
+								yield* Option.match(event, {
+									onNone: () => Effect.void,
+									onSome: WorkflowEvent.match({
+										workflow_job: job => github.ingestJob(job.value),
+										workflow_run: run => github.ingestRun(run.value)
+									})
+								})
 								return HttpServerResponse.empty({status: 204})
 							}),
 							{
 								CryptoError: () => Effect.succeed(HttpServerResponse.empty({status: 401})),
 								HttpServerError: () => Effect.succeed(HttpServerResponse.empty({status: 400})),
-								SchemaError: () => Effect.succeed(HttpServerResponse.text('Invalid GitHub event body', {status: 400})),
-								TelemetryError: () => Effect.succeed(HttpServerResponse.empty({status: 503}))
+								TelemetryError: () => Effect.succeed(HttpServerResponse.empty({status: 503})),
+								WorkflowEventError: () =>
+									Effect.succeed(HttpServerResponse.text('Invalid GitHub event body', {status: 400}))
 							}
 						)
 					)

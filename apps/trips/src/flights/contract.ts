@@ -1,4 +1,4 @@
-import {Duration, Schema, SchemaGetter, pipe} from 'effect'
+import {Duration, Effect, Schema, SchemaGetter, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -33,6 +33,30 @@ export const TicketSource = Schema.TaggedUnion({
 	pdf: {pdf: Schema.Uint8Array.check(Schema.isMinLength(1), Schema.isMaxLength(IMAGE_BYTES))},
 	text: {text: Schema.NonEmptyString.check(Schema.isMaxLength(60_000))}
 })
+
+// The picker's metadata rejects an unusable file early; only the bytes read from it make a ticket.
+export function readTicketFile(
+	file: {readonly size: number; readonly type: string},
+	read: {
+		readonly pdf: Effect.Effect<Uint8Array, FlightsError>
+		readonly image: Effect.Effect<Uint8Array, FlightsError>
+		readonly imageError: string
+	}
+) {
+	return Effect.gen(function* () {
+		if (file.size === 0 || file.size > IMAGE_BYTES) {
+			return yield* FlightsError.make({message: 'Choose an image or PDF up to 4 MB.'})
+		}
+		if (file.type === 'application/pdf') {
+			return yield* Effect.mapError(TicketSource.cases.pdf.makeEffect({pdf: yield* read.pdf}), cause =>
+				FlightsError.make({cause, message: 'The booking PDF could not be read.'})
+			)
+		}
+		return yield* Effect.mapError(TicketSource.cases.image.makeEffect({image: yield* read.image}), cause =>
+			FlightsError.make({cause, message: read.imageError})
+		)
+	})
+}
 
 export type FlightId = typeof FlightId.Type
 export const FlightId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('FlightId'))

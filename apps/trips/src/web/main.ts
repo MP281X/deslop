@@ -5,7 +5,7 @@ import type {View} from '@effect/ui'
 import {Button} from '@effect/ui-kit'
 import {BrowserHost, Html, HtmlFiles} from '@effect/ui/html'
 
-import {Array, Boolean, Effect, Function, Layer, Option, Predicate, Queue, Stream, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Layer, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
@@ -20,7 +20,8 @@ import {Handset, TripsRoute, layerTrips} from '#reads'
 import {Workspace, bookingAction, bookingSheet, routeMeasure} from '#view'
 import type {TripsUi} from '#view'
 
-import {FlightsError, IMAGE_BYTES, TicketSource} from '#flights/contract.ts'
+import {FlightsError, readTicketFile} from '#flights/contract.ts'
+import type {TicketSource} from '#flights/contract.ts'
 
 type H = Html.H<never>
 type Content = PaneLeaf<View.Input<never>>
@@ -37,49 +38,67 @@ function imageReadError(cause?: unknown) {
 	return FlightsError.make({cause, message: 'The booking image could not be read.'})
 }
 
-const ticketFromFile = Effect.fnUntraced(function* (file: File) {
-	if (file.size === 0 || file.size > IMAGE_BYTES) {
-		return yield* FlightsError.make({message: 'Choose an image or PDF up to 4 MB.'})
-	}
-	if (file.type === 'application/pdf') {
-		const pdf = yield* Effect.mapError(HtmlFiles.readAsBytes(file), cause =>
+// An import names the browser's read, not its File. A skipped event leaves no file behind.
+const selected = new WeakMap<symbol, Effect.Effect<TicketSource, FlightsError>>()
+function offer(file: File) {
+	const read = readTicketFile(file, {
+		image: pipe(
+			encodeJpeg(file, {
+				alpha: true,
+				canvasError: () => FlightsError.make({message: 'The image canvas is not available.'}),
+				maxEdge: 1800,
+				quality: 0.88,
+				readError: imageReadError
+			}),
+			Effect.flatMap(HtmlFiles.readAsBytes),
+			Effect.mapError(imageReadError)
+		),
+		imageError: 'The booking image is too large.',
+		pdf: Effect.mapError(HtmlFiles.readAsBytes(file), cause =>
 			FlightsError.make({cause, message: 'The booking PDF could not be read.'})
 		)
-		return TicketSource.cases.pdf.make({pdf})
-	}
-	const image = yield* pipe(
-		encodeJpeg(file, {
-			alpha: true,
-			canvasError: () => FlightsError.make({message: 'The image canvas is not available.'}),
-			maxEdge: 1800,
-			quality: 0.88,
-			readError: imageReadError
-		}),
-		Effect.flatMap(HtmlFiles.readAsBytes),
-		Effect.mapError(imageReadError)
-	)
-	return yield* Effect.mapError(TicketSource.cases.image.makeEffect({image}), cause =>
-		FlightsError.make({cause, message: 'The booking image is too large.'})
-	)
-})
-
-function readTicket(file: unknown) {
-	if (!(file instanceof File)) return Effect.fail(FlightsError.make({message: 'Choose an image or PDF.'}))
-	return Effect.asSome(ticketFromFile(file))
+	})
+	const selection = Symbol('selected ticket')
+	selected.set(selection, read)
+	return selection
 }
 
-const clipboard = Stream.callback<unknown>(queue => {
-	function paste(event: ClipboardEvent) {
-		const file = event.clipboardData?.files.item(0)
-		if (Predicate.isNullish(file)) return
-		event.preventDefault()
-		Queue.offerUnsafe(queue, file)
-	}
-	return Effect.acquireRelease(
-		Effect.sync(() => document.addEventListener('paste', paste)),
-		() => Effect.sync(() => document.removeEventListener('paste', paste))
+type FileSelection = typeof FileSelection.Type
+const FileSelection = Schema.Struct({files: Schema.Array(Schema.instanceOf(File))})
+
+function selectFile(payload: unknown) {
+	return pipe(
+		Schema.decodeUnknownOption(FileSelection)(payload),
+		Option.flatMap(input => Array.head(input.files)),
+		Option.map(offer)
 	)
-})
+}
+
+function ticket(selection?: symbol) {
+	return Effect.suspend(() => {
+		if (selection === undefined) return Effect.succeedNone
+		const picked = selected.get(selection)
+		selected.delete(selection)
+		if (picked === undefined) return Effect.succeedNone
+		return Effect.asSome(picked)
+	})
+}
+
+const clipboard = Stream.map(
+	Stream.callback<File>(queue => {
+		function paste(event: ClipboardEvent) {
+			const file = event.clipboardData?.files.item(0)
+			if (Predicate.isNullish(file)) return
+			event.preventDefault()
+			Queue.offerUnsafe(queue, file)
+		}
+		return Effect.acquireRelease(
+			Effect.sync(() => document.addEventListener('paste', paste)),
+			() => Effect.sync(() => document.removeEventListener('paste', paste))
+		)
+	}),
+	offer
+)
 
 function measureText(node: HTMLElement) {
 	const canvas = node.ownerDocument.createElement('canvas').getContext('2d')
@@ -121,10 +140,7 @@ const measureRoute = routeMeasure(node => {
 const drawing: TripsUi<H, Content, View.Content<never>> = {
 	...components,
 	booking: (h, screen) => {
-		const choose = screen.file(h.input, 'change', value => {
-			if (!Predicate.hasProperty(value, 'files') || !Array.isArray(value.files)) return undefined
-			return Option.getOrUndefined(Array.head(value.files))
-		})
+		const choose = screen.choose(h.input, 'change', selectFile)
 		return bookingSheet<Content>(
 			screen,
 			[
@@ -134,6 +150,10 @@ const drawing: TripsUi<H, Content, View.Content<never>> = {
 					.attrs({'aria-label': 'Paste booking text or link', placeholder: 'Paste booking text or link'})
 					.value(screen.pastedText),
 				screen.error !== undefined && h.p.attr('role', 'alert').children(screen.error),
+				screen.pasteRefused &&
+					h.p
+						.attr('role', 'alert')
+						.children('A booking was already being added. Paste this file again once it finishes.'),
 				h.label
 					.class('trips-file-control')
 					.style(webStyle(styles.control))
@@ -188,7 +208,7 @@ const layerActions = Layer.succeed(Handset, {
 	openUrl: url => Effect.sync(() => location.assign(url)),
 	paste: clipboard,
 	push: Option.none(),
-	ticket: readTicket
+	ticket
 })
 
 mountPage(TripsRoute, root =>

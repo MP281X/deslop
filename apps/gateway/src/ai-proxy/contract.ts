@@ -53,4 +53,4 @@ export class AiRefusalError extends Schema.TaggedError<AiRefusalError>()('AiRefu
 
 export type JsonBody = typeof JsonBody.Type
 // An inference request's body, as both the model policy and the provider read it.
-export const JsonBody = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
+export const JsonBody = Schema.JsonObject

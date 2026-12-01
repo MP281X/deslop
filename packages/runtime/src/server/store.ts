@@ -1,6 +1,6 @@
 import {SqliteClient} from '@effect/sql-sqlite-node'
 
-import {Array, Config, Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, pipe} from 'effect'
+import {Config, Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, pipe} from 'effect'
 import type {PlatformError} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
@@ -81,12 +81,12 @@ export function layerDataStore(directory: string) {
 						const sql = yield* SqliteClient.make({disableWAL: true, filename})
 						yield* sql`PRAGMA auto_vacuum = INCREMENTAL`
 						yield* sql`PRAGMA journal_mode = WAL`
-						const vacuumMode = SqlSchema.findAll({
+						const vacuumMode = SqlSchema.findOneOption({
 							Request: Schema.Void,
 							Result: Schema.Struct({auto_vacuum: Schema.Int}),
 							execute: () => sql`PRAGMA auto_vacuum`
 						})
-						if (!Array.some(yield* vacuumMode(), row => row.auto_vacuum === 2)) {
+						if (!Option.exists(yield* vacuumMode(), row => row.auto_vacuum === 2)) {
 							return yield* Effect.die(`${filename} was created without incremental vacuum`)
 						}
 					}),
@@ -96,7 +96,7 @@ export function layerDataStore(directory: string) {
 			}
 			return Layer.provideMerge(
 				retiredSessions,
-				Layer.provideMerge(tuned, Layer.merge(SqliteClient.layer({filename}), Reactivity.layer))
+				Layer.provideMerge(tuned, Layer.provideMerge(SqliteClient.layer({filename}), Reactivity.layer))
 			)
 		})
 	)
