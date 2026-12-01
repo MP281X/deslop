@@ -1,7 +1,6 @@
 import {Command, Route} from '@effect/ui'
 
 import {
-	Boolean,
 	Cause,
 	Context,
 	Effect,
@@ -25,7 +24,7 @@ import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {registerPushToken} from '@deslop/runtime/client/push'
-import {Authenticate, Refresh, Shell, SignOut, observeRead} from '@deslop/runtime/client/shell'
+import {Shell, observeRead} from '@deslop/runtime/client/shell'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
 import type {Device} from '@deslop/runtime/shared/apns'
 import {UserId} from '@deslop/runtime/shared/auth'
@@ -106,6 +105,8 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 	)
 	const flightsAtoms = Atom.family((account: UserId) =>
 		Client.runtime.atom(get => {
+			if (get(ownerAtom) !== account || get(shell.blocked)) return Stream.never
+			const generation = get(shell.credentials)
 			const live = foldDeltas(Stream.unwrap(Effect.map(Client, call => call('flights.events', undefined))), reduce)
 			return Option.match(device.cache, {
 				onNone: () => keepValueThroughOutages(get, live, reconnectOnDrop),
@@ -130,14 +131,21 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 							pipe(
 								live,
 								Stream.tap(flights =>
-									pipe(
-										Schema.encodeEffect(Cached)({account, flights}),
-										Effect.flatMap(cache.write),
-										Effect.ignore({log: 'Warn', message: 'The offline board could not be saved'})
+									Effect.ignore(
+										shell.commit(
+											generation,
+											Effect.flatMap(Schema.encodeEffect(Cached)({account, flights}), cache.write)
+										),
+										{log: 'Warn', message: 'The offline board could not be saved'}
 									)
 								),
 								Stream.tapCause(cause => {
-									if (isDeniedCause(cause)) return cache.clear
+									if (isDeniedCause(cause)) {
+										return Effect.ignore(shell.commit(generation, cache.clear), {
+											log: 'Warn',
+											message: 'The refused offline board could not be cleared'
+										})
+									}
 									return Effect.void
 								})
 							),
@@ -182,10 +190,8 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 			{log: 'Warn', message: 'Trips could not register this iPhone'}
 		)
 	})
-	// Reads the account again and, unless `accountOnly`, the flights and travel times.
-	function refresh(registry: AtomRegistry.AtomRegistry, accountOnly: boolean) {
-		registry.refresh(shell.account)
-		if (accountOnly) return
+	// Reads the board and travel times again when the iPhone comes to the front.
+	function refresh(registry: AtomRegistry.AtomRegistry) {
 		const account = registry.get(ownerAtom)
 		if (account !== undefined) registry.refresh(flightsAtoms(account))
 		registry.refresh(travelAtom)
@@ -243,7 +249,7 @@ export const registering = Stream.unwrap(
 	TripsReads.useSync(reads => Stream.drain(observe(reads.pushAtom, Function.identity)))
 )
 
-// Each time the app comes to the front, and once as it starts.
+// Each time the app comes to the front.
 export const activated = Stream.unwrap(Effect.map(Handset, device => device.activation))
 export const tapped = Stream.unwrap(Effect.map(Handset, device => device.notifications))
 export const pasted = Stream.unwrap(Effect.map(Handset, device => device.paste))
@@ -252,7 +258,6 @@ export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
 	Delete: {id: FlightId},
 	File: {file: Schema.Unknown},
-	Session: {logout: Schema.Boolean},
 	Text: {text: Schema.String},
 	TripTime: {row: TravelTime}
 })
@@ -267,14 +272,6 @@ function failed(cause: Cause.Cause<unknown>) {
 	return Cause.pretty(cause)
 }
 
-// What signing in or out came to: the text of what went wrong, if anything.
-function settled<A, E, R>(change: Effect.Effect<A, E, R>) {
-	return Effect.matchCause(change, {
-		onFailure: cause => ({error: failed(cause), saved: false}),
-		onSuccess: () => ({error: undefined, saved: false})
-	})
-}
-
 // Runs what the person asked: one at a time, and only while someone is signed in.
 export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Action}, success: Written}) {
 	static readonly layer = this.toLayer(
@@ -282,9 +279,6 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 			const reads = yield* TripsReads
 			const device = yield* Handset
 			const registry = yield* AtomRegistry.AtomRegistry
-			const authenticate = yield* Authenticate
-			const refresh = yield* Refresh
-			const signOut = yield* SignOut
 			const exclusive = yield* Semaphore.make(1)
 			function write<E>(run: Effect.Effect<void, E>, options: {refreshTravel?: boolean; signIn?: string} = {}) {
 				return Effect.matchCause(
@@ -311,17 +305,11 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 						})
 				})
 			}
-			// Signing in or out is one of the person's asks, so it waits its turn with the others.
-			const signedIn = Effect.flatMap(authenticate({}), began =>
-				Boolean.match(began, {onFalse: () => Effect.void, onTrue: () => refresh({authenticated: true})})
-			)
-			const signedOut = Effect.asVoid(signOut({}))
 			return request =>
 				pipe(
 					Action.match(request.action, {
 						Delete: input => write(reads.remove(registry, input.id), {signIn: 'Sign in to delete a flight.'}),
 						File: input => save(device.ticket(input.file)),
-						Session: input => settled(Boolean.match(input.logout, {onFalse: () => signedIn, onTrue: () => signedOut})),
 						Text: input =>
 							save(
 								Effect.mapBoth(TicketSource.cases.text.makeEffect({text: String.trim(input.text)}), {
@@ -339,15 +327,13 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 	)
 }
 
-// Reads again after the app came back, or after a refusal the account may have changed.
-export class Reload extends Command.Service<Reload>()('Trips/Reload', {
-	args: {accountOnly: Schema.optionalKey(Schema.Boolean)}
-}) {
+// Reloads the board after the iPhone comes to the front.
+export class Reload extends Command.Service<Reload>()('Trips/Reload', {args: {}}) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* TripsReads
 			const registry = yield* AtomRegistry.AtomRegistry
-			return request => Effect.sync(() => reads.refresh(registry, request.accountOnly === true))
+			return () => Effect.sync(() => reads.refresh(registry))
 		})
 	)
 }

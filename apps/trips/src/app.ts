@@ -1,4 +1,5 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
+import type {View} from '@effect/ui'
 
 import {
 	Array,
@@ -21,7 +22,6 @@ import type {ToolbarAction, ToolbarMenuItem, ToolbarOptions} from '@deslop/compo
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
-import {isDenied} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -85,11 +85,9 @@ const Message = UiSchema.TaggedEnum({
 	PasteText: {text: Schema.String},
 	PasteVisibility: {open: Schema.Boolean},
 	Reported: {error: Schema.UndefinedOr(Schema.String), saved: Schema.Boolean},
-	Reread: {},
+	Reread: {foreground: Schema.Boolean},
 	Route: {route: TripsRoute},
 	Select: {id: Schema.String},
-	SignIn: {},
-	SignOut: {},
 	Travel: {result: TravelRead},
 	TripTime: {row: TravelTime}
 })
@@ -208,13 +206,6 @@ const Screen = Component.define({
 		const toolbar = Array.getSomes([
 			Option.liftPredicate(
 				toolbarButton(
-					{disabled: pending, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'},
-					Message.SignOut()
-				),
-				() => loaded && Option.exists(AsyncResult.value(model.account), user => user.signOut)
-			),
-			Option.liftPredicate(
-				toolbarButton(
 					{disabled: pending, id: 'paste', label: 'Paste booking', symbol: 'document.on.clipboard'},
 					Message.PasteVisibility({open: true})
 				),
@@ -279,6 +270,7 @@ const Screen = Component.define({
 
 		return {
 			board: readBoard(),
+			canSignOut: loaded && Option.exists(AsyncResult.value(model.account), user => user.signOut),
 			cancel: p.part((el, event: string) =>
 				el.on(
 					event,
@@ -318,7 +310,7 @@ const Screen = Component.define({
 				onFalse: () => [model.account, model.flights],
 				onTrue: () => Array.empty<AsyncResult.AsyncResult<unknown, unknown>>()
 			}),
-			reload: p.part((el, event: string) => el.on(event, Message.Reread())),
+			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
 			routeMissing: notFound || (missing && !stale && model.dialog === undefined),
 			selection: selection(p, {
 				back: Message.Back(),
@@ -326,7 +318,6 @@ const Screen = Component.define({
 				open: true,
 				select: rowId => Message.Select({id: rowId})
 			}),
-			signIn: p.part((el, event: string) => el.on(event, Message.SignIn())),
 			stale,
 			submit: p.part((el, event: string) => el.on(event, Message.PasteSubmit(), {preventDefault: true})),
 			submitDisabled: pending || String.isEmpty(String.trim(model.pastedText)),
@@ -385,7 +376,7 @@ const Screen = Component.define({
 			account !== undefined && Subscription.make('push', account, () => registering),
 			Subscription.make(
 				'foreground',
-				Stream.map(activated, () => Message.Reread())
+				Stream.map(activated, () => Message.Reread({foreground: true}))
 			),
 			Subscription.make(
 				'notifications',
@@ -452,9 +443,6 @@ const Screen = Component.define({
 			return $.evolve({dialog: {...$.model.dialog, pending: false}})
 		},
 		Flights: ($, message) => {
-			if (Option.exists(AsyncResult.error(message.result), isDenied)) {
-				return $.evolve({flights: message.result}).run(Command.asNoop(Reload.make({accountOnly: true})))
-			}
 			const dialog = $.model.dialog
 			if (
 				dialog !== undefined &&
@@ -491,7 +479,11 @@ const Screen = Component.define({
 			if (!message.saved) return $.model
 			return $.evolve({error: undefined, pasteOpen: false, pastedText: ''})
 		},
-		Reread: $ => $.evolve({error: undefined, woke: DateTime.nowUnsafe()}).run(Command.asNoop(Reload.make({}))),
+		Reread: ($, message) => {
+			const step = $.evolve({error: undefined, woke: DateTime.nowUnsafe()})
+			if (message.foreground) return step.run(Command.asNoop(Reload.make({})))
+			return step
+		},
 		Route: ($, message) =>
 			slide($.evolve({dialog: undefined, route: message.route}), isOpen, $.model.route, message.route),
 		Select: ($, message) =>
@@ -499,8 +491,6 @@ const Screen = Component.define({
 				onNone: () => $.model,
 				onSome: found => $.run(navigateTo($.model.route, flightRoute(found)))
 			}),
-		SignIn: $ => $.evolve({error: undefined}).run(run(Action.cases.Session.make({logout: false}))),
-		SignOut: $ => $.evolve({error: undefined}).run(run(Action.cases.Session.make({logout: true}))),
 		Travel: ($, message) => $.evolve({travel: message.result}),
 		TripTime: ($, message) => $.evolve({error: undefined}).run(run(Action.cases.TripTime.make({row: message.row})))
 	}
@@ -508,10 +498,41 @@ const Screen = Component.define({
 
 export type TripsScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
-export const TripsApp = shellApp({
+const app = shellApp({
 	every: '1 minute',
 	missing: 'Page not found',
 	name: 'Trips',
 	props: Schema.Struct({route: TripsRoute}),
 	screen: Screen
 })
+
+export function TripsApp<V extends View.Elements, R>(
+	elements: View.Vocabulary<V>,
+	view: (h: View.WithTags<never, unknown, V>, screen: TripsScreen) => View.Content<never, R>
+) {
+	return app(elements, (h, screen) => {
+		const accountSignOut = screen.accountSignOut
+		const toolbar = screen.toolbar
+		return view(h, {
+			...screen,
+			error: screen.error ?? accountSignOut.problem,
+			reload: (el, event) => screen.retry(screen.reload(el, event), event),
+			toolbar: {
+				actions: Boolean.match(screen.canSignOut, {
+					onFalse: () => toolbar.actions,
+					onTrue: () => [
+						{
+							disabled: screen.pending || accountSignOut.pending,
+							id: 'sign-out',
+							label: 'Sign out',
+							symbol: 'rectangle.portrait.and.arrow.right'
+						},
+						...toolbar.actions
+					]
+				}),
+				choose: (el, event, idOf) =>
+					accountSignOut.press(toolbar.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
+			}
+		})
+	})
+}

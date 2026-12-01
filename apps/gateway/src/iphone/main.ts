@@ -13,7 +13,7 @@ import {NativeImage, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {symbols} from '@deslop/components/native/symbols.gen'
 import {card, hues, muted} from '@deslop/components/styles'
-import {layerIPhoneShell, layerSignOut} from '@deslop/runtime/iphone/shell'
+import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
@@ -178,8 +178,7 @@ const layerActions = Layer.mergeAll(
 			catch: cause => AuthError.make({cause, message: 'Couldn’t copy MCP URL'}),
 			try: () => Clipboard.setString(`${origins.appOrigin}/mcp`)
 		})
-	),
-	layerSignOut
+	)
 )
 
 NativeApp.register(
