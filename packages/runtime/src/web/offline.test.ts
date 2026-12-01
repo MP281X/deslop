@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Cause, Effect, MutableRef} from 'effect'
 
-import {networkFirst} from './offline.ts'
+import {keptAsset, networkFirst} from './offline.ts'
 
 function browserAnswer<A, E>(value: Effect.Effect<A, E>) {
 	// oxlint-disable-next-line eslint/no-restricted-properties -- Stand in for a browser promise using an Effect test answer.
@@ -33,6 +33,49 @@ it.effect(
 				)
 			),
 			'saved shell'
+		)
+	})
+)
+
+it.effect(
+	'uses the active cache first without looking at the retained caches',
+	Effect.fnUntraced(function* () {
+		const checked = MutableRef.make(false)
+		assert.strictEqual(
+			yield* Effect.promise(() =>
+				keptAsset(
+					'A',
+					() =>
+						browserAnswer(
+							Effect.sync(() => {
+								MutableRef.set(checked, true)
+								return ['B']
+							})
+						),
+					release => browserAnswer(Effect.succeed(release))
+				)
+			),
+			'A'
+		)
+		assert.isFalse(MutableRef.get(checked))
+	})
+)
+
+it.effect(
+	'looks in a kept cache created after the active one on rollback',
+	Effect.fnUntraced(function* () {
+		assert.strictEqual(
+			yield* Effect.promise(() =>
+				keptAsset(
+					'A',
+					() => browserAnswer(Effect.succeed(['B'])),
+					release => {
+						if (release === 'B') return browserAnswer(Effect.succeed('B font'))
+						return browserAnswer(Effect.undefined)
+					}
+				)
+			),
+			'B font'
 		)
 	})
 )
