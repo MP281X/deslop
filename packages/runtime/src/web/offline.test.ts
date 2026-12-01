@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Cause, Effect, MutableRef} from 'effect'
+import {Array, Boolean, Cause, Effect, MutableRef, pipe} from 'effect'
 
-import {keptAsset, networkFirst} from './offline.ts'
+import {keptAsset, networkFirst, nextActivation} from './offline.ts'
 
 function browserAnswer<A, E>(value: Effect.Effect<A, E>) {
 	// oxlint-disable-next-line eslint/no-restricted-properties -- Stand in for a browser promise using an Effect test answer.
@@ -79,3 +79,45 @@ it.effect(
 		)
 	})
 )
+
+function keptDuring(deployments: readonly string[]) {
+	const [, kept] = Array.mapAccum(deployments, Array.empty<{name: string; sequence: number}>(), (releases, current) => {
+		// CacheStorage keeps creation order even when an existing cache becomes active again.
+		const installed = pipe(
+			releases,
+			Array.some(release => release.name === current),
+			Boolean.match({onFalse: () => Array.append(releases, {name: current, sequence: 0}), onTrue: () => releases})
+		)
+		const next = nextActivation(current, installed)
+		const retained = Array.flatMap(installed, release => {
+			if (release.name === current) return [{name: current, sequence: next.sequence}]
+			if (release.name === next.previous) return [release]
+			return []
+		})
+		return [retained, Array.map(retained, release => release.name)]
+	})
+	return kept
+}
+
+it('keeps the previous active release across successive deploys', () => {
+	assert.deepStrictEqual(keptDuring(['A', 'B', 'C']), [['A'], ['A', 'B'], ['B', 'C']])
+})
+
+it('remembers that a rolled-back release activated most recently', () => {
+	assert.deepStrictEqual(keptDuring(['A', 'B', 'A', 'C']), [['A'], ['A', 'B'], ['A', 'B'], ['A', 'C']])
+})
+
+it('keeps activation order across repeated rollbacks', () => {
+	assert.deepStrictEqual(keptDuring(['A', 'B', 'A', 'B', 'A', 'C', 'A', 'C', 'A', 'D']), [
+		['A'],
+		['A', 'B'],
+		['A', 'B'],
+		['A', 'B'],
+		['A', 'B'],
+		['A', 'C'],
+		['A', 'C'],
+		['A', 'C'],
+		['A', 'C'],
+		['A', 'D']
+	])
+})
