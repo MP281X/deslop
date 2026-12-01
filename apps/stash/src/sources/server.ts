@@ -282,9 +282,18 @@ const retriedTikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 
 const issue = Effect.fnUntraced(function* (url: URL, repository: string, number: string) {
 	const found = yield* decode(GitHubIssue, new URL(`https://api.github.com/repos/${repository}/issues/${number}`))
-	const comments = yield* decode(
-		Schema.Array(GitHubComment),
-		new URL(`https://api.github.com/repos/${repository}/issues/${number}/comments?per_page=100`)
+	const comments = yield* Effect.catchTag(
+		timeLimit(
+			'30 seconds',
+			'GitHub comments took too long.'
+		)(
+			decode(
+				Schema.Array(GitHubComment),
+				new URL(`https://api.github.com/repos/${repository}/issues/${number}/comments?per_page=100`)
+			)
+		),
+		'NotesError',
+		() => Effect.as(Effect.logWarning('GitHub issue comments could not be read'), Array.empty<GitHubComment>())
 	)
 	return Extraction.make({
 		author: Option.some(found.user.login),
@@ -315,12 +324,18 @@ const repositoryReadme = Effect.fnUntraced(function* (name: string) {
 	const file = yield* Effect.mapError(Schema.decodeEffect(Schema.fromJsonString(GitHubReadme))(body), cause =>
 		NotesError.make({cause, message: 'The README metadata could not be read.'})
 	)
-	return Option.some((yield* follow(new URL(file.download_url), api, 0)).body)
+	return Option.some((yield* follow(file.download_url, api, 0)).body)
 })
 
 const repository = Effect.fnUntraced(function* (url: URL, name: string) {
 	const found = yield* decode(GitHubRepo, new URL(`https://api.github.com/repos/${name}`))
-	const readme = yield* repositoryReadme(name)
+	const readme = yield* pipe(
+		repositoryReadme(name),
+		timeLimit('30 seconds', 'The GitHub README took too long.'),
+		Effect.catchTag('NotesError', () =>
+			Effect.as(Effect.logWarning('GitHub repository README could not be read'), Option.none<string>())
+		)
+	)
 	return Extraction.make({
 		author: Option.some(found.owner.login),
 		image: Option.some(`https://opengraph.githubassets.com/1/${name}`),
