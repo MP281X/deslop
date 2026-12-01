@@ -3,23 +3,17 @@ import 'react-native/Libraries/Core/setUpTimers'
 
 import {Component, Subscription, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
-import {Native} from '@effect/ui-native'
+import type {Native} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Effect, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
+import {native} from './host.ts'
 import {nativeStyles} from './theme.ts'
+import {PaneToolbar, header} from './toolbar.ts'
 import {restart, restartStream} from './update.ts'
 
-import {
-	ListModel,
-	detailState,
-	listChildren,
-	listToolbar,
-	paneChildren,
-	sidebarId,
-	skeletonRows
-} from '#src/shared/model.ts'
+import {ListModel, detailState, readChildren, paneChildren, skeletonRows, splitToolbar} from '#src/shared/model.ts'
 import type {
 	LayoutOptions,
 	ListOptions,
@@ -27,9 +21,7 @@ import type {
 	PaneLeaf,
 	SheetOptions,
 	SkeletonBar,
-	Stale,
-	ToolbarAction,
-	ToolbarOptions
+	Stale
 } from '#src/shared/model.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Scheme} from '#src/shared/styles.ts'
@@ -39,112 +31,10 @@ const CAPSULE_CLEARANCE = 51 + 12
 
 const SCREEN_STYLE = {bottom: 0, left: 0, position: 'absolute', right: 0, top: 0} as const satisfies Native.ViewStyle
 
-type NativeView<Tag extends string> = <M>() => Native.ViewElement<M, never, Record<string, unknown>, Tag>
-
-export function native<Tag extends string>(tag: Tag, viewName: string) {
-	// The registered builder has no handlers until a component adds its own.
-	const view: NativeView<Tag> = Function.constant(
-		Native.defineView(() => new Native.ViewElement<never, never, Record<string, unknown>, Tag>(tag), {viewName})
-	)
-	return view
-}
-
 // Use the linked Fabric views without importing their React components.
 const Stack = native('designStack', 'RNSScreenStack')
 const Screen = native('designScreen', 'RNSScreen')
-const Header = native('designHeader', 'RNSScreenStackHeaderConfig')
 const SafeArea = native('designSafeArea', 'RNCSafeAreaView')
-export const NativeImage = native('designImage', 'RCTImageView')
-
-// The right bar items run from the right edge inward, so they are reversed to read left to right like the web.
-function nativeAction(action: ToolbarAction, index: number) {
-	const button = {
-		accessibilityLabel: action.label,
-		disabled: action.disabled === true,
-		index,
-		sfSymbolName: action.symbol
-	}
-	if (action.menu === undefined) return {...button, buttonId: action.id}
-	return {
-		...button,
-		menu: {
-			items: Array.map(action.menu, entry => ({
-				disabled: entry.disabled,
-				menuId: entry.id,
-				sfSymbolName: entry.symbol,
-				state: Boolean.match(entry.checked === true, {
-					onFalse: Function.constant('off'),
-					onTrue: Function.constant('on')
-				}),
-				title: entry.label
-			})),
-			title: ''
-		}
-	}
-}
-
-function header<M>(visible: boolean, toolbar?: ToolbarOptions, portfolio = false) {
-	// An opaque bar would be drawn black, so a clear background leaves the system's glass and scroll-edge effect; the config is absolute so it takes no room from the screen's content.
-	const bar = Header<M>()
-		.style({position: 'absolute', width: '100%'})
-		.prop('title', '')
-		.prop('hideShadow', true)
-		.prop('translucent', true)
-		.prop('backgroundColor', 'transparent')
-		.prop('color', Boolean.match(portfolio, {onFalse: Function.constUndefined, onTrue: Function.constant('#fff')}))
-		.prop(
-			'userInterfaceStyle',
-			Boolean.match(portfolio, {onFalse: Function.constUndefined, onTrue: Function.constant('dark')})
-		)
-		.prop('backButtonDisplayMode', 'minimal')
-		.prop('hidden', !visible)
-	if (toolbar === undefined) return bar
-	return toolbar.choose(
-		toolbar.choose(
-			bar.prop('headerRightBarButtonItems', Array.map(Array.reverse(toolbar.actions), nativeAction)),
-			'pressHeaderBarButtonItem',
-			value => {
-				if (!Predicate.hasProperty(value, 'buttonId')) return undefined
-				return pipe(
-					toolbar.actions,
-					Array.findFirst(item => item.id === value.buttonId && item.menu === undefined && item.disabled !== true),
-					Option.map(item => item.id),
-					Option.getOrUndefined
-				)
-			}
-		),
-		'pressHeaderBarButtonMenuItem',
-		value => {
-			if (!Predicate.hasProperty(value, 'menuId')) return undefined
-			return pipe(
-				toolbar.actions,
-				Array.flatMap(action => action.menu ?? []),
-				Array.findFirst(item => item.id === value.menuId && item.disabled !== true),
-				Option.map(item => item.id),
-				Option.getOrUndefined
-			)
-		}
-	)
-}
-
-export function Toolbar<M>(_h: Native.H<M>, toolbar: ToolbarOptions) {
-	return header<M>(true, toolbar)
-}
-
-function chrome<M>(parts: ListParts, detail: boolean, toolbar?: ToolbarOptions) {
-	return parts.toolbar(
-		header<M>(detail || parts.wide || Array.isReadonlyArrayNonEmpty(toolbar?.actions ?? []), toolbar).prop(
-			'headerLeftBarButtonItems',
-			Boolean.match(parts.showSidebar, {
-				onFalse: Array.empty,
-				onTrue: () => [
-					{accessibilityLabel: parts.listAction, buttonId: sidebarId, index: 0, sfSymbolName: 'sidebar.left'}
-				]
-			})
-		),
-		'pressHeaderBarButtonItem'
-	)
-}
 
 // Placeholder bars are one neutral gray, with no sweep and no hue.
 function Bone<M>(h: Native.H<M>, width: Native.ViewStyle['width'], height: number, scheme: Scheme) {
@@ -177,42 +67,40 @@ function Sheet<M, R>(h: Native.H<M>, options: SheetOptions<Native.NoTextInput<M,
 		.prop('sheetGrabberVisible', options.pending !== true)
 		.prop('gestureEnabled', options.pending !== true)
 	const body = h.view
-		.style({
-			...styles.sheet,
-			flex: 1,
-			paddingTop: Boolean.match(options.toolbar === undefined, {
-				onFalse: Function.constant(0),
-				onTrue: Function.constant(24)
-			})
-		})
-		.prop('accessibilityLabel', options.label)
+		.style({...styles.sheet, flex: 1, paddingTop: 24})
 		.children(
+			PaneToolbar(h, scheme, options.toolbar),
 			h.scroll
 				.style(styles.pane)
 				.prop('automaticallyAdjustKeyboardInsets', true)
 				.prop('contentInsetAdjustmentBehavior', 'automatic')
-				.children(paneChildren(options.body)),
+				.children(
+					h.text.style(styles.heading).prop('accessibilityRole', 'header').children(options.label),
+					paneChildren(options.body)
+				),
 			options.actions !== undefined && h.view.style(styles.sheetActions).children(paneChildren(options.actions))
 		)
 	const element = Boolean.match(options.pending === true, {
 		onFalse: () => options.dismiss(sheet, 'dismissed'),
-		onTrue: () => sheet
+		onTrue: Function.constant(sheet)
 	})
-	if (options.toolbar === undefined) return element.children(body)
 	return element.children(
-		Stack<M>()
-			.style(styles.frame)
-			.prop('nativeContainerBackgroundColor', styles.sheet.backgroundColor)
-			.children(
-				screen<M>('sheet-content', styles.sheet.backgroundColor).children(body, header<M>(true, options.toolbar))
-			)
+		SafeArea<M>()
+			.style(styles.pane)
+			.prop('edges', {bottom: 'off', left: 'additive', right: 'additive', top: 'off'})
+			.children(body)
 	)
 }
 
-function listArea<M>(scheme: Scheme) {
+function listArea<M>(scheme: Scheme, split = false) {
 	return SafeArea<M>()
 		.style(nativeStyles(scheme).frame)
-		.prop('edges', {bottom: 'off', left: 'additive', right: 'additive', top: 'off'})
+		.prop('edges', {
+			bottom: 'off',
+			left: 'additive',
+			right: 'additive',
+			top: Boolean.match(split, {onFalse: Function.constant('off'), onTrue: Function.constant('additive')})
+		})
 }
 
 function listStyle(parts: ListParts, scheme: Scheme) {
@@ -466,8 +354,8 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 		return nativeControls({scheme}).Notice(h, stale.text, stale.retry)
 	}
 
-	// The detail's foot scrolls clear of the capsule while it shows; the list's notice moves to its top while the list is off screen.
-	function detail(listOff: boolean) {
+	// The detail scrolls clear of the update capsule.
+	function detail(panel: NonNullable<typeof options.detail>) {
 		return UpdateModel(h, {
 			key: 'update-detail',
 			view: update =>
@@ -484,25 +372,36 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 					// Beside the list, `automatic` insets only the list's scroll view, so the detail would sit under the bar.
 					.prop('contentInsetAdjustmentBehavior', 'always')
 					.children(
-						options.stale !== undefined && listOff && notice(options.stale),
-						Boolean.match(detailLayout.pending, {
-							onFalse: () => paneChildren(options.detail),
-							onTrue: () => [DetailSkeleton(h, scheme)]
-						})
+						panel.heading !== undefined &&
+							h.view
+								.style({alignItems: 'center', flexDirection: 'row', gap: 14})
+								.children(
+									panel.heading.leading,
+									h.view
+										.style(styles.lead)
+										.children(
+											h.text.style(styles.headline).prop('accessibilityRole', 'header').children(panel.heading.title),
+											panel.heading.subtitle !== undefined &&
+												h.text.style(styles.figure).children(panel.heading.subtitle)
+										)
+								),
+						...readChildren(panel.state, () => panel.content, {notice, skeleton: () => DetailSkeleton(h, scheme)})
 					)
 		})
 	}
 
 	// The bar floats over the rows' foot above the bottom safe area; 76 clears its height and the gap under it, so the last row scrolls clear of it.
 	const bar = Option.getOrUndefined(
-		Option.filter(Option.fromUndefinedOr(options.listBar), () => options.list !== undefined)
+		Option.filter(Option.fromUndefinedOr(options.list.bottom), () => options.list.rows !== undefined)
 	)
 
 	function list(parts: ListParts) {
-		const children = listChildren<PaneLeaf<Native.NoTextInput<M, R>>, Native.NoTextInput<M, R>>(options, parts, {
-			notice,
-			skeleton: () => ListSkeleton(h, scheme)
-		})
+		const children = readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
+			options.list.state,
+			() => options.list.rows?.(parts.activeId, parts.wide, parts.listRoomy),
+			{notice, skeleton: () => ListSkeleton(h, scheme)},
+			options.list.empty
+		)
 		const foot = Option.match(Option.fromUndefinedOr(bar), {
 			onNone: Function.constant(styles.rows.paddingBlock),
 			onSome: Function.constant(76)
@@ -512,6 +411,9 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 			key: 'update-list',
 			view: update =>
 				h.view.style(listStyle(parts, scheme)).children(
+					parts.showSidebar &&
+						!parts.listHidden &&
+						PaneToolbar(h, scheme, options.list.toolbar, {label: parts.listAction, press: parts.toggleList}),
 					h.scroll
 						.style(styles.pane)
 						.contentContainerStyle({
@@ -524,7 +426,17 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 						})
 						// `automatic` insets a list only while its rows overflow it, so a short list would start under the bar.
 						.prop('contentInsetAdjustmentBehavior', 'always')
-						.children(...children),
+						.children(
+							h.view.style({...styles.titleLine, marginBottom: 8}).children(
+								options.list.leading,
+								h.text
+									.style({...styles.workspaceTitle, flexShrink: 1})
+									.prop('accessibilityRole', 'header')
+									.children(options.list.title)
+							),
+							options.list.top,
+							...children
+						),
 					bar !== undefined &&
 						SafeArea<M>()
 							.style({bottom: 0, left: 0, position: 'absolute', right: 0})
@@ -540,6 +452,43 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 		})
 	}
 
+	function splitDetail(parts: ListParts) {
+		if (!parts.showSidebar || options.detail === undefined) return undefined
+		const listBar = Boolean.match(parts.listHidden, {
+			onFalse: Function.constUndefined,
+			onTrue: () => options.list.toolbar
+		})
+		const toolbar = splitToolbar(
+			listBar,
+			pipe(
+				Option.fromUndefinedOr(options.detail.toolbar),
+				Option.map(detailBar => ({
+					...detailBar,
+					actions: Array.filter(
+						detailBar.actions,
+						action => action.repeatsList !== true || !Array.some(listBar?.actions ?? [], item => item.id === action.id)
+					)
+				})),
+				Option.getOrUndefined
+			),
+			parts.listHidden
+		)
+		return h.view
+			.style(styles.pane)
+			.children(
+				PaneToolbar(
+					h,
+					scheme,
+					toolbar,
+					Boolean.match(parts.listHidden, {
+						onFalse: Function.constUndefined,
+						onTrue: () => ({label: parts.listAction, press: parts.toggleList})
+					})
+				),
+				detail(options.detail)
+			)
+	}
+
 	return ListModel(h, {
 		props: detailLayout.props,
 		view: parts =>
@@ -549,22 +498,23 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 					.prop('nativeContainerBackgroundColor', canvas)
 					.children(
 						screen<M>('list', canvas).children(
-							listArea<M>(scheme).children(
-								h.view.style(styles.panes).children(list(parts), parts.showSidebar && detail(parts.listHidden))
+							listArea<M>(scheme, parts.showSidebar).children(
+								h.view.style(styles.panes).children(list(parts), splitDetail(parts))
 							),
-							chrome<M>(
-								parts,
-								false,
-								listToolbar(options.toolbar, options.detailToolbar, parts.showSidebar, false, parts.listHidden)
-							)
+							Boolean.match(parts.showSidebar, {
+								onFalse: () =>
+									header<M>(Array.isReadonlyArrayNonEmpty(options.list.toolbar?.actions ?? []), options.list.toolbar),
+								onTrue: () => header<M>(false)
+							})
 						),
 						!parts.wide &&
 							parts.detailVisible &&
+							options.detail !== undefined &&
 							options.selection
 								.back(screen<M>('detail', canvas), 'dismissed')
 								.children(
-									listArea<M>(scheme).children(detail(true)),
-									chrome<M>(parts, true, listToolbar(options.toolbar, options.detailToolbar, false, true, false))
+									listArea<M>(scheme).children(detail(options.detail)),
+									header<M>(true, options.detail.toolbar)
 								),
 						options.sheet !== undefined && Sheet(h, options.sheet, scheme)
 					),

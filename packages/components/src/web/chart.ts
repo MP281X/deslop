@@ -1,12 +1,17 @@
-import {Component, Mount} from '@effect/ui'
+import {Component, Mount, UiSchema} from '@effect/ui'
 import type {Html} from '@effect/ui/html'
 
-import {Array, Boolean, Effect, MutableRef, Predicate, String, pipe} from 'effect'
+import {Array, Boolean, Effect, MutableRef, Option, Predicate, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
+
+import {WatchLayout} from './layout.ts'
 
 import {PERCENT, historyChart, tracePaths} from '#src/shared/chart.ts'
 import type {Reading} from '#src/shared/chart.ts'
 import type {HistoryOptions} from '#src/shared/components.ts'
+import type {resized} from '#src/shared/model.ts'
+import {colors} from '#src/shared/styles.ts'
+import type {Hue} from '#src/shared/styles.ts'
 
 // Each chart's gradient gets its own id, so charts drawn together never share a fill.
 const fillIds = MutableRef.make(0)
@@ -31,27 +36,44 @@ function svg<M>(h: Html.H<M>) {
 		.attrs({'aria-hidden': 'true', class: 'design-trace', preserveAspectRatio: 'none', viewBox: '0 0 100 100'})
 }
 
-export function Sparkline<M>(h: Html.H<M>, readings: readonly Reading[], now: DateTime.Utc) {
+export function Sparkline<M>(h: Html.H<M>, readings: readonly Reading[], now: DateTime.Utc, hue?: Hue) {
+	const line = tracePaths(readings, now, PERCENT).line
+	if (line === '') return h.span.attr('hidden', '')
 	return h.span
 		.class('design-spark')
+		.style({
+			'--hue': Option.match(Option.fromUndefinedOr(hue), {
+				onNone: () => colors.secondary,
+				onSome: name => colors.accent[name]
+			})
+		})
 		.children(
-			svg(h).children(
-				h
-					.el('path')
-					.attrs({
-						class: 'design-line',
-						d: tracePaths(readings, now, PERCENT).line,
-						'vector-effect': 'non-scaling-stroke'
-					})
-			)
+			svg(h).children(h.el('path').attrs({class: 'design-line', d: line, 'vector-effect': 'non-scaling-stroke'}))
 		)
 }
 
-export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
+const Plot = Component.define({
+	message: UiSchema.TaggedEnum({Resized: {height: Schema.Finite, width: Schema.Finite}}),
+	model: Schema.Struct({height: Schema.Finite}),
+	name: 'DesignPlot'
+}).make({
+	init: () => ({height: 0}),
+	parts: (p, model) => ({
+		height: model.height,
+		watch: p.part((el, mount: ReturnType<typeof WatchLayout>) => el.onMount(mount))
+	}),
+	update: {Resized: ($, size: ReturnType<typeof resized>) => $.evolve({height: size.height})}
+})
+
+function historyView<M>(
+	h: Html.H<M>,
+	hue: string,
+	options: HistoryOptions,
+	measured: Component.Headless.Parts<typeof Plot>
+) {
 	const chart = historyChart({
 		now: options.now,
-		// The plot's full height; design.css shortens it in landscape.
-		plot: 200,
+		plot: measured.height,
 		readings: options.readings,
 		restarts: options.restarts,
 		unit: options.unit
@@ -77,7 +99,7 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 			Boolean.match(empty, {
 				onFalse: () =>
 					h.div.class('design-axis').children(
-						h.div.class('design-grid').children(
+						measured.watch(h.div.class('design-grid'), WatchLayout({})).children(
 							svg(h).children(
 								h.el('defs').children(
 									h
@@ -133,4 +155,7 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 				onTrue: () => h.p.class('design-caption').children(options.empty)
 			})
 		)
+}
+export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
+	return Plot(h, {view: measured => historyView(h, hue, options, measured)})
 }

@@ -1,7 +1,6 @@
 import {Array, Boolean, String} from 'effect'
 
 import type {Selection} from '@deslop/components/model'
-import {styles} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
 import type {ScopeUi} from '#view'
@@ -36,7 +35,6 @@ export function pickerSheet<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H
 	if (!screen.picking) return undefined
 	return {
 		body: [
-			ui.text(host, {...styles.heading, marginBottom: 8}, 'Apps'),
 			ui.section(
 				host,
 				'',

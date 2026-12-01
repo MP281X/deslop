@@ -47,6 +47,15 @@ function report(h: Html.H<never>, screen: StashScreen) {
 	return h.div
 		.class('stash-report')
 		.attr('role', 'alert')
+		.style({
+			boxSizing: 'border-box',
+			marginBottom: '16px',
+			maxHeight: '40dvh',
+			overflowWrap: 'anywhere',
+			overflowY: 'auto',
+			position: 'static',
+			width: 'calc(100% - 32px)'
+		})
 		.children(h.p.children(screen.report), reportActions(h, screen, components))
 }
 
@@ -141,7 +150,13 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 	listBar: Function.constUndefined,
 	loadingNote: Skeleton,
 	meta: (h, note) =>
-		h.div.class('stash-meta').children(h.span.children(sourceIcon(h, note), note.source), h.time.children(note.saved)),
+		h.div
+			.class('stash-meta')
+			.children(
+				h.span.style({minWidth: '0', overflowWrap: 'anywhere'}).children(sourceIcon(h, note), note.source),
+				h.time.style({flexShrink: '0', whiteSpace: 'nowrap'}).children(note.saved)
+			),
+	noteStatus: status,
 	pictures: (h, note) =>
 		h.div
 			.class('stash-gallery')
@@ -165,25 +180,27 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 			.value(screen.draft)
 	}),
 	stage: (h, screen, options, notice) =>
-		h.div.class('stash-workspace').children(
-			ListDetail<never, never>(h, {
-				...options,
-				sheet: pipe(
-					Option.fromUndefinedOr(options.sheet),
-					Option.map(sheet => ({
-						...sheet,
-						actions: [
-							components.button(h, {label: 'Cancel', press: screen.dismiss}),
-							components.button(h, {disabled: screen.saveDisabled, label: screen.saveLabel, press: screen.save})
-						]
-					})),
-					Option.getOrUndefined
-				)
-			}),
-			notice,
-			report(h, screen)
-		),
-	status,
+		h.div
+			.class('stash-workspace')
+			.style({display: 'grid', gridTemplateRows: 'minmax(0, 1fr) auto'})
+			.children(
+				ListDetail<never, never>(h, {
+					...options,
+					sheet: pipe(
+						Option.fromUndefinedOr(options.sheet),
+						Option.map(sheet => ({
+							...sheet,
+							actions: [
+								components.button(h, {label: 'Cancel', press: screen.dismiss}),
+								components.button(h, {disabled: screen.saveDisabled, label: screen.saveLabel, press: screen.save})
+							]
+						})),
+						Option.getOrUndefined
+					)
+				}),
+				notice,
+				report(h, screen)
+			),
 	summary: (h, text) => h.p.class('stash-summary').children(text),
 	tags: (h, screen, tags) =>
 		h.div

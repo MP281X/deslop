@@ -6,7 +6,8 @@ import type {Html} from '@effect/ui/html'
 
 import {Array, Boolean, Function, Predicate, Record, Schema, String, pipe} from 'effect'
 
-import type {Layout, Measured, NativeImage} from '@deslop/components/native'
+import type {Layout, Measured} from '@deslop/components/native'
+import type {NativeImage} from '@deslop/components/native/host'
 
 import {Message} from '#app'
 

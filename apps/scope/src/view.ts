@@ -35,26 +35,35 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 	const empty = ui.empty(host, {line, mark: scopeMark})
 	return ui.listDetail(host, {
 		defaultId: screen.defaultId,
-		detail: detailView(host, screen, ui),
-		detailToolbar: screen.detailToolbar,
-		empty,
-		header: picker(host, screen, ui),
-		// A failed refresh takes the place of the empty view.
-		list: Boolean.match(Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined, {
-			onFalse: () => (activeId: Selection['id'], wide: boolean) => {
-				if (Array.isReadonlyArrayEmpty(screen.operations)) return empty
-				return listSections(host, screen, ui, activeId, wide)
-			},
-			onTrue: Function.constUndefined
-		}),
-		loading: screen.loading,
-		mark: scopeMark,
-		name: 'Scope',
+		detail: {
+			content: detailView(host, screen, ui),
+			state: {state: 'ready'},
+			toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
+		},
+		list: {
+			empty,
+			leading: ui.image(host, {pixel: true, size: 22, source: scopeMark}),
+			// A failed refresh takes the place of the empty view.
+			rows: Boolean.match(Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined, {
+				onFalse: () => (activeId: Selection['id'], wide: boolean) => {
+					if (Array.isReadonlyArrayEmpty(screen.operations)) return empty
+					return listSections(host, screen, ui, activeId, wide)
+				},
+				onTrue: Function.constUndefined
+			}),
+			state: Boolean.match(screen.loading, {
+				onFalse: () =>
+					Option.match(Option.fromUndefinedOr(screen.outOfDate), {
+						onNone: () => ({state: 'ready'}),
+						onSome: text => ({retry: screen.retry, state: 'stale', text})
+					}),
+				onTrue: () => ({state: 'loading'})
+			}),
+			title: 'Scope',
+			toolbar: screen.toolbar,
+			top: picker(host, screen, ui)
+		},
 		selection: screen.selection,
-		sheet: pickerSheet(host, screen, ui),
-		stale: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(screen.outOfDate), text => ({retry: screen.retry, text}))
-		),
-		toolbar: screen.toolbar
+		sheet: pickerSheet(host, screen, ui)
 	})
 }

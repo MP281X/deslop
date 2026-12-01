@@ -1,4 +1,4 @@
-import {Array, Boolean, Option, pipe} from 'effect'
+import {Array, Boolean, Function, Option, pipe} from 'effect'
 
 import type {Selection, SheetOptions, ToolbarOptions} from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
@@ -115,7 +115,7 @@ function groupView<H, C, S>(
 		group.title,
 		ui.view(
 			host,
-			{key: group.title},
+			{key: group.title, style: {overflowWrap: 'anywhere'}},
 			Array.map(group.entries, entry => entryView(host, ui, entry, reload, listed))
 		)
 	)
@@ -151,7 +151,6 @@ function denySheet<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthUi<H, C,
 			ui.button(host, {destructive: true, label: 'Deny', press: screen.deny.confirm})
 		],
 		body: ui.view(host, {style: {display: 'flex', flexDirection: 'column', gap: 8}}, [
-			ui.text(host, styles.heading, screen.deny.prompt.label),
 			ui.paragraph(host, 'Their request for access is declined.')
 		]),
 		dismiss: screen.deny.cancel,
@@ -161,29 +160,52 @@ function denySheet<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthUi<H, C,
 	} satisfies SheetOptions<C>
 }
 
+export function authTitle<H, C, S>(host: H, ui: AuthUi<H, C, S>) {
+	return {
+		leading: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(ui.mark), source => ui.image(host, {pixel: true, size: 22, source}))
+		),
+		title: 'Auth'
+	}
+}
+
 // The people beside the person: an admin's whole screen.
 export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthUi<H, C, S>) {
 	return workspace(host, ui, screen, {
-		detail: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(screen.detail), detail => detailView(host, ui, detail, screen.reload))
-		),
-		detailToolbar: screen.detailToolbar,
-		list: (active, wide) => [
-			...Array.map(screen.groups, group =>
-				groupView(host, ui, group, screen.reload, {
-					choose: screen.chooseRow,
-					selection: {id: active, select: screen.selection.select}
+		detail: Option.match(Option.fromUndefinedOr(screen.detail), {
+			onNone: () => {
+				if (!screen.loading || screen.selection.id === undefined) return undefined
+				return {state: {state: 'loading'}} as const
+			},
+			onSome: detail => ({
+				content: detailView(host, ui, detail, screen.reload),
+				state: {state: 'ready'},
+				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
+			})
+		}),
+		list: {
+			...authTitle(host, ui),
+			rows: (active, wide) => [
+				...Array.map(screen.groups, group =>
+					groupView(host, ui, group, screen.reload, {
+						choose: screen.chooseRow,
+						selection: {id: active, select: screen.selection.select}
+					})
+				),
+				...pipe(
+					wide,
+					Boolean.match({onFalse: () => screen.accountNotes, onTrue: () => []}),
+					Array.map(entry => entryView(host, ui, entry, screen.reload))
+				)
+			],
+			state: {
+				state: Boolean.match(screen.loading, {
+					onFalse: Function.constant('ready'),
+					onTrue: Function.constant('loading')
 				})
-			),
-			...pipe(
-				wide,
-				Boolean.match({onFalse: () => screen.accountNotes, onTrue: () => []}),
-				Array.map(entry => entryView(host, ui, entry, screen.reload))
-			)
-		],
-		mark: ui.mark,
-		name: 'Auth',
-		sheet: denySheet(host, screen, ui),
-		toolbar: screen.toolbar
+			},
+			toolbar: screen.toolbar
+		},
+		sheet: denySheet(host, screen, ui)
 	})
 }

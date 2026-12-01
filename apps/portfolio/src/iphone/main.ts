@@ -7,7 +7,8 @@ import {Effect, Layer, Schema, pipe} from 'effect'
 
 import Linking from 'react-native/Libraries/Linking/Linking'
 
-import {Layout, Measured, NativeImage} from '@deslop/components/native'
+import {Layout, Measured} from '@deslop/components/native'
+import {NativeImage} from '@deslop/components/native/host'
 import {iphoneRouter} from '@deslop/components/native/router'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 

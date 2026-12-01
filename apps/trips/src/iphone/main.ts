@@ -316,7 +316,6 @@ function drawing(appearance: Scheme, notice?: string) {
 			const sheet = bookingSheet<Content>(
 				screen,
 				h.view.style({alignItems: 'stretch', gap: 12}).children(
-					h.text.style(styles.heading).children('Paste booking'),
 					h.text.style(styles.body).children(bookingInstructions),
 					screen
 						.text(h.input, 'input')

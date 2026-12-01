@@ -2,17 +2,16 @@ import type {View} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Number, Option} from 'effect'
-
-import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
+import {Array, Boolean, Function, Number, Option, String} from 'effect'
 
 import {History, Sparkline} from './chart.ts'
-import {Card, DetailSkeleton, Layout, ListDetail, NativeImage, nativeControls} from './design.ts'
+import {Card, DetailSkeleton, Layout, ListDetail, nativeControls} from './design.ts'
+import {NativeImage} from './host.ts'
 import {Row} from './swipe.ts'
 import {symbols} from './symbols.gen.ts'
 import {nativeStyle, nativeStyles} from './theme.ts'
 
-import {chipImageSize, keyed, withHue} from '#src/shared/components.ts'
+import {chipImageSize, keyed, numberTileLine, withHue} from '#src/shared/components.ts'
 import type {
 	ChipOptions,
 	Components,
@@ -21,10 +20,11 @@ import type {
 	HeadlineOptions,
 	ImageOptions,
 	MetricOptions,
+	NumberTileOptions,
 	TextStyle,
 	ViewOptions
 } from '#src/shared/components.ts'
-import type {ButtonOptions, FactsOptions, Figure, PaneLeaf, Press} from '#src/shared/model.ts'
+import type {ButtonOptions, FactsOptions, Figure, PaneLeaf, Press, StatusOptions} from '#src/shared/model.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Hue, Scheme} from '#src/shared/styles.ts'
 
@@ -242,13 +242,14 @@ export function nativeComponents<M>(appearance: {
 			.children(h.view.style({backgroundColor: styles.line.color, borderRadius: 2, height: 4, width: `${proportion}%`}))
 	}
 
-	// A folded Duo's rows leave the text no room for a trend beside it, as the web drops it from rows under 300 px.
 	function Metric(h: Native.H<M>, options: MetricOptions<Native.NoTextInput<M>>) {
-		const window = Dimensions.get('window')
 		return h.view
 			.style({alignItems: 'center', flexDirection: 'row', gap: 8})
 			.children(
-				Number.min(window.width, window.height) >= 600 && options.leading,
+				options.leading,
+				options.wide === true &&
+					options.trend !== undefined &&
+					Sparkline(h, options.trend.readings, options.trend.now, scheme, options.trend.hue),
 				h.text
 					.style(
 						Boolean.match(options.wide === true, {
@@ -256,7 +257,44 @@ export function nativeComponents<M>(appearance: {
 							onTrue: () => ({...styles.figure, fontVariant: FIGURES, minWidth: 92, textAlign: 'right' as const})
 						})
 					)
-					.children(options.value)
+					.children(`${options.value}${options.unit ?? ''}`)
+			)
+	}
+
+	function NumberTile(h: Native.H<M>, options: NumberTileOptions) {
+		const line = numberTileLine(options)
+		return h.view
+			.style({...styles.tile, flexGrow: 1, flexShrink: 1})
+			.children(
+				h.text.style(styles.tileLabel).children(options.label),
+				h.text
+					.style({...styles.tileValue, fontVariant: FIGURES})
+					.children(
+						Boolean.match(options.value === undefined, {
+							onFalse: () => String.trim(`${options.value} ${options.unit ?? ''}`),
+							onTrue: Function.constant('—')
+						})
+					),
+				line !== undefined && Caption(h, line),
+				options.value !== undefined && options.progress !== undefined && Bar(h, options.progress),
+				options.value !== undefined &&
+					options.trend !== undefined &&
+					Sparkline(h, options.trend.readings, options.trend.now, scheme, options.trend.hue)
+			)
+	}
+
+	function statusColor(tone: StatusOptions['tone'], hue: Hue) {
+		if (tone === 'identity') return palette.accent[hue]
+		return palette[tone]
+	}
+
+	function Status(h: Native.H<M>, options: StatusOptions) {
+		const color = statusColor(options.tone, options.hue ?? appearance.hue)
+		return h.view
+			.style({alignItems: 'center', flexDirection: 'row', gap: 6, ...(options.presentation === 'pill' && styles.pill)})
+			.children(
+				h.view.style({...styles.dot, backgroundColor: color}),
+				h.text.style({...styles.line, color}).children(options.label)
 			)
 	}
 
@@ -319,13 +357,15 @@ export function nativeComponents<M>(appearance: {
 			message: Message,
 			metric: Metric,
 			notice: controls.Notice,
+			numberTile: NumberTile,
 			paragraph: Paragraph,
 			regularSheetHeight: 0.58,
 			row: (h, hue, row) => Row(h, row, hue, scheme),
 			rowWithAction: RowWithAction,
 			section: Section,
 			skeleton: h => DetailSkeleton(h, scheme),
-			sparkline: (h, readings, now) => Sparkline(h, readings, now, scheme),
+			sparkline: (h, readings, now, hue) => Sparkline(h, readings, now, scheme, hue),
+			status: Status,
 			text: Text,
 			textField: TextField,
 			view: Box

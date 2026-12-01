@@ -29,11 +29,12 @@ export function toolbarOf(screen: OpmScreen): readonly ToolbarAction[] {
 				},
 			screen.next && {id: 'next-page', label: 'Next page', symbol: 'chevron.left'},
 			screen.previous && {id: 'previous-page', label: 'Previous page', symbol: 'chevron.right'},
-			{id: 'series', label: 'Series', menu, symbol: 'books.vertical'},
+			{id: 'series', label: 'Series', menu, repeatsList: true, symbol: 'books.vertical'},
 			screen.signOut && {
 				disabled: screen.busy,
 				id: 'sign-out',
 				label: 'Sign out',
+				repeatsList: true,
 				symbol: 'rectangle.portrait.and.arrow.right'
 			}
 		] satisfies readonly (ToolbarAction | boolean)[],

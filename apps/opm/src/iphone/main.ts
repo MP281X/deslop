@@ -29,9 +29,12 @@ import {requireNativeModule} from 'expo'
 import AppState from 'react-native/Libraries/AppState/AppState'
 
 import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
-import {ListDetail, NativeImage, Toolbar, native, nativeControls} from '@deslop/components/native'
+import {ListDetail, nativeControls} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {NativeImage, native} from '@deslop/components/native/host'
+import {Row} from '@deslop/components/native/swipe'
 import {NativeTheme, nativeColor, nativeStyles} from '@deslop/components/native/theme'
+import {PaneToolbar, Toolbar} from '@deslop/components/native/toolbar'
 import {colors, hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {observeVisibleActivityTargets} from '@deslop/runtime/client/push'
@@ -431,9 +434,8 @@ function Tile(h: Native.H<never>, screen: OpmScreen, row: ChapterRow, scheme: Sc
 					fontWeight: '600',
 					lineHeight: 20
 				})
-				.prop('numberOfLines', 1)
 				.children(row.data.title),
-			h.text.style(styles.line).prop('numberOfLines', 1).children(row.note),
+			h.text.style(styles.line).children(row.note),
 			row.arc !== '' && h.text.style(styles.line).prop('numberOfLines', 1).children(row.arc)
 		)
 }
@@ -484,14 +486,27 @@ function stageFor(scheme: Scheme) {
 			)
 		const beside = screen.reader !== undefined && screen.wide
 		const pushed = screen.reader !== undefined && !screen.wide
+		const readerBar = {
+			...parts.toolbar,
+			actions: Array.filter(parts.toolbar.actions, action => parts.list === undefined || action.repeatsList !== true)
+		}
 		function content() {
 			if (!beside) return ListDetail(h, parts.library, scheme)
 			return h.view.style(styles.panes).children(
 				parts.list !== undefined &&
 					SafeArea<never>()
 						.style({width: screen.listWidth})
-						.prop('edges', {bottom: 'off', left: 'additive', right: 'additive', top: 'off'})
+						.prop('edges', {
+							bottom: 'off',
+							left: 'additive',
+							right: 'additive',
+							top: Boolean.match(screen.bars, {
+								onFalse: Function.constant('off'),
+								onTrue: Function.constant('additive')
+							})
+						})
 						.children(
+							screen.bars && PaneToolbar(h, scheme, parts.library.list.toolbar),
 							h.scroll
 								.key(`${screen.series}:beside`)
 								.style({...PANE, borderRightColor: nativeColor(scheme, colors.rule), borderRightWidth: 1})
@@ -514,7 +529,7 @@ function stageFor(scheme: Scheme) {
 						pane('list', scheme)
 							.prop('statusBarHidden', beside && !screen.bars)
 							.prop('homeIndicatorHidden', beside && !screen.bars)
-							.children(content(), beside && header(h, screen, parts.toolbar)),
+							.children(content(), beside && header(h, screen, readerBar)),
 						pushed &&
 							screen.selection
 								.back(pane('reader', scheme), 'dismissed')
@@ -536,6 +551,7 @@ function drawingFor(scheme: Scheme) {
 			h.view
 				.style({columnGap: 14, flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 10, rowGap: 22})
 				.children(tiles),
+		row: (h, row) => Row(h, {...row, wrapLine: true}, nativeColor(scheme, colors.accent.opm), scheme),
 		tile: (h, screen, row) => Tile(h, screen, row, scheme)
 	}
 	return {

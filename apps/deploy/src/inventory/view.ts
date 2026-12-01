@@ -11,7 +11,6 @@ import type {InventoryItem, Process} from './contract.ts'
 import {SECTIONS, menuItems} from './screen.ts'
 import {workloadName} from './shared.ts'
 
-import {sheetBody} from '#exposures/view.ts'
 import {MACHINE} from '#machine/screen.ts'
 import {load} from '#machine/view.ts'
 import type {Fact} from '#machine/view.ts'
@@ -106,16 +105,14 @@ function appRow<H, C, S>(
 			cover: cover(host, ui, app.item),
 			item: app,
 			select: screen.selection.select,
+			status: Boolean.match(app.problem === undefined && app.item.running && !app.job, {
+				onFalse: Function.constUndefined,
+				onTrue: () => ({label: 'Running', presentation: 'led', tone: 'success'})
+			}),
 			...Boolean.match(app.job, {
 				onFalse: () => ({
 					trailing: ui.metric(host, {
-						leading: Option.getOrUndefined(
-							pipe(
-								app.readings,
-								Option.liftPredicate(values => roomy && Array.isReadonlyArrayNonEmpty(values)),
-								Option.map(values => ui.sparkline(host, values, screen.now))
-							)
-						),
+						trend: {now: screen.now, readings: app.readings},
 						value: app.trailing,
 						wide: roomy
 					})
@@ -139,13 +136,7 @@ function machineRow<H, C, S>(
 		cover: ui.chip(host, {symbol: 'cpu'}),
 		item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},
 		select: screen.selection.select,
-		trailing: ui.metric(host, {
-			leading: Boolean.match(roomy, {
-				onFalse: Function.constUndefined,
-				onTrue: () => ui.sparkline(host, machine.readings, screen.now)
-			}),
-			value: machine.cpu
-		})
+		trailing: ui.metric(host, {trend: {now: screen.now, readings: machine.readings}, value: machine.cpu, wide: roomy})
 	})
 }
 
@@ -171,7 +162,6 @@ export function listRows<H, C, S>(
 		...sectionRows(host, ui, 'problems', '', Array.map(problems, row)),
 		...Array.flatMap(SECTIONS, title => sectionRows(host, ui, title, title, Array.map(sections[title] ?? [], row)))
 	]
-	if (screen.listStatus !== undefined) return [...rows, ui.notice(host, screen.listStatus, screen.retry)]
 	if (Array.isReadonlyArrayEmpty(screen.list)) return [...rows, ui.notice(host, 'No apps')]
 	return rows
 }
@@ -183,7 +173,29 @@ function fact<H, C, S>(host: H, ui: DeployUi<H, C, S>, entry: Fact) {
 	})
 }
 
-// An app's detail pane: its mark, name and state, history, facts and sites, processes and jobs.
+export function appHeading<H, C, S>(host: H, ui: DeployUi<H, C, S>, app: NonNullable<DeployScreen['detail']>) {
+	const pill =
+		ui.detailStatus === true &&
+		(app.item.running || app.status !== undefined) &&
+		!app.scheduled &&
+		String.isNonEmpty(app.state)
+	const subtitle = pipe(
+		[app.subtitle, Boolean.match(pill, {onFalse: () => app.state, onTrue: Function.constant('')}), app.request ?? ''],
+		Array.filter(String.isNonEmpty),
+		Array.join(' · ')
+	)
+	return {
+		badge: Boolean.match(pill, {
+			onFalse: Function.constUndefined,
+			onTrue: () => ui.status(host, {label: app.state, presentation: 'pill', tone: app.status ?? 'success'})
+		}),
+		leading: cover(host, ui, app.item, 56),
+		subtitle: Option.getOrUndefined(Option.liftPredicate(subtitle, String.isNonEmpty)),
+		title: app.name
+	}
+}
+
+// An app's detail pane: history, facts and sites, processes and jobs.
 export function appRows<H, C, S>(
 	host: H,
 	screen: DeployScreen,
@@ -202,12 +214,6 @@ export function appRows<H, C, S>(
 		...load(`${screen.machine?.name ?? 'Machine'} load`, screen.load)
 	]
 	return [
-		ui.headline(host, {
-			dot: app.status,
-			lead: cover(host, ui, app.item, 56),
-			line: pipe(app.subtitle, Option.liftPredicate(String.isNonEmpty), Option.getOrUndefined),
-			title: app.name
-		}),
 		...pipe(
 			app,
 			Option.liftPredicate(detail => detail.charted),
@@ -281,15 +287,10 @@ export function actionSheet<H, C, S>(
 					})
 			})
 		),
-		body: sheetBody(
-			host,
-			ui,
-			dialog.label,
-			pipe(
-				dialog,
-				Predicate.isTagged('Logs'),
-				Boolean.match({onFalse: () => ui.paragraph(host, dialog.text, true), onTrue: () => ui.logs(host, dialog.text)})
-			)
+		body: pipe(
+			dialog,
+			Predicate.isTagged('Logs'),
+			Boolean.match({onFalse: () => ui.paragraph(host, dialog.text, true), onTrue: () => ui.logs(host, dialog.text)})
 		),
 		height: pipe(
 			dialog,
