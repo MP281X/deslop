@@ -1,12 +1,13 @@
-import {Duration, Effect, Option, Predicate, Result, Schema, pipe} from 'effect'
+import {Effect, Option, Predicate, Result, Schema, pipe} from 'effect'
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {Auth, requireAdmin} from '@deslop/runtime/server/auth'
-import {AuthError, failureOptions, needsSignIn, signInUrl} from '@deslop/runtime/shared/auth'
+import {AuthError, failureOptions} from '@deslop/runtime/shared/auth'
 
 import {Callback, ConnectParams, ServerParams} from './contract.ts'
-import {Grants} from './server.ts'
+import {flowLifetime} from './flow.ts'
+import {Grants, authorizeConnect} from './server.ts'
 
 import type {ServerId} from '#connections/contract.ts'
 import {failureMessage} from '#connections/contract.ts'
@@ -46,43 +47,35 @@ export const grantsHttp = HttpRouter.use(router =>
 		const auth = yield* Auth
 		const grants = yield* Grants
 		const gateway = yield* Gateway
-		const url = yield* gatewayUrl
-		yield* router.add('GET', '/oauth/client.json', HttpServerResponse.jsonUnsafe(clientMetadata(url)))
+		yield* router.add('GET', '/oauth/client.json', HttpServerResponse.jsonUnsafe(clientMetadata(yield* gatewayUrl)))
 		yield* router.add(
 			'GET',
 			'/oauth/connect',
 			returning(
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
-					const params = yield* HttpServerRequest.schemaSearchParams(ConnectParams)
-					return yield* Option.match(
-						yield* pipe(
-							auth.user(request.headers),
-							Effect.asSome,
-							Effect.catchTag('AuthError', error => {
-								if (!needsSignIn(error)) return Effect.fail(error)
-								return Effect.succeedNone
-							})
-						),
-						{
-							onNone: () => Effect.succeed(HttpServerResponse.redirect(signInUrl(`${url}${request.url}`))),
-							onSome: user =>
-								Effect.flatMap(requireAdmin(user, 'Only an admin can manage MCP servers'), admin =>
-									Effect.map(grants.begin(params.id, admin, params.native === '1'), started =>
-										Option.match(started.state, {
-											onNone: () => HttpServerResponse.redirect(started.url),
-											onSome: state =>
-												HttpServerResponse.setCookieUnsafe(
-													HttpServerResponse.redirect(started.url),
-													`__Host-mcp-${state}`,
-													state,
-													{...COOKIE, maxAge: Duration.minutes(10)}
-												)
-										})
-									)
-								)
-						}
+					const allowed = yield* Effect.result(
+						authorizeConnect(auth.user(request.headers), HttpServerRequest.schemaSearchParams(ConnectParams))
 					)
+					if (Result.isFailure(allowed)) {
+						if (Schema.is(AuthError)(allowed.failure)) {
+							return HttpServerResponse.text(allowed.failure.message, failureOptions(allowed.failure, 401))
+						}
+						return yield* allowed.failure
+					}
+					const started = yield* grants.begin(allowed.success.params, allowed.success.admin, (target, commit) =>
+						gateway.connected(target, request.headers, commit)
+					)
+					return Option.match(started.flow, {
+						onNone: () => HttpServerResponse.redirect(started.url),
+						onSome: flow =>
+							HttpServerResponse.setCookieUnsafe(
+								HttpServerResponse.redirect(started.url),
+								`__Host-mcp-${flow.state}`,
+								flow.cookie,
+								{...COOKIE, maxAge: flowLifetime}
+							)
+					})
 				})
 			)
 		)
@@ -95,12 +88,13 @@ export const grantsHttp = HttpRouter.use(router =>
 			}
 			const user = yield* requireAdmin(named.success, 'Only an admin can manage MCP servers')
 			const params = yield* HttpServerRequest.schemaSearchParams(Callback)
-			if (request.cookies[`__Host-mcp-${params.state}`] !== params.state) {
-				return yield* AuthError.make({message: 'The connection belongs to another browser'})
-			}
-			const destination = yield* grants.complete(params, route, user)
-			// Its tools are read now, not at an agent's next tools/list.
-			yield* gateway.connected(request.headers)
+			const destination = yield* grants.complete(
+				params,
+				route,
+				user,
+				request.cookies[`__Host-mcp-${params.state}`] ?? '',
+				(target, commit) => gateway.connected(target, request.headers, commit)
+			)
 			return HttpServerResponse.expireCookieUnsafe(
 				HttpServerResponse.redirect(destination),
 				`__Host-mcp-${params.state}`,

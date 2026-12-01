@@ -16,6 +16,7 @@ import {RpcContracts} from '#contracts'
 
 import {AiSetKey} from '#ai-proxy/contract.ts'
 import {ServerId, ServerUrl} from '#connections/contract.ts'
+import {ConnectOutcome, ConnectReturn} from '#grants/contract.ts'
 
 type GatewayReadFailure = typeof GatewayReadFailure.Type
 export const GatewayReadFailure = Schema.Union([
@@ -25,7 +26,13 @@ export const GatewayReadFailure = Schema.Union([
 ])
 
 export const GatewayRoute = Route.union({
-	Home: Route.make('/', {search: {period: Schema.optional(TimeFrame)}}),
+	Home: Route.make('/', {
+		search: {
+			connection: Schema.optional(ServerId),
+			outcome: Schema.optional(ConnectOutcome),
+			period: Schema.optional(TimeFrame)
+		}
+	}),
 	NotFound: Route.make('/*')
 })
 
@@ -34,6 +41,13 @@ export type GatewayRoute = typeof GatewayRoute.Type
 export function periodOf(route: GatewayRoute): TimeFrame {
 	if (GatewayRoute.isAnyOf(['Home'])(route)) return route.search.period ?? '24h'
 	return '24h'
+}
+
+// Returning to a cached web page finishes the action without claiming provider approval.
+export function completeConnect(result?: ConnectReturn) {
+	const state = {busy: false, connectFeedback: undefined}
+	if (result === undefined || result.outcome === 'superseded') return {route: undefined, state}
+	return {route: GatewayRoute.Home({search: result}), state}
 }
 
 export type Entry = typeof Entry.Type
@@ -64,17 +78,26 @@ export class GatewayReads extends Context.Service<GatewayReads, ReturnType<typeo
 }
 
 export type Action = typeof Action.Type
-export const Action = Schema.TaggedUnion({AddServer: {url: Entry}, Connect: {id: ServerId}, SaveKey: {input: AiSetKey}})
+export const Action = Schema.TaggedUnion({
+	AddServer: {period: TimeFrame, url: Entry},
+	Connect: {id: ServerId, period: TimeFrame},
+	SaveKey: {input: AiSetKey}
+})
 
 // Opens the gateway's Connect page: the web navigates, the iPhone app starts an authentication session.
-export class Open extends Command.Service<Open>()('Gateway/Open', {args: {path: Schema.String}, error: AuthError}) {}
+export class Open extends Command.Service<Open>()('Gateway/Open', {
+	args: {id: ServerId, path: Schema.String, period: TimeFrame},
+	error: AuthError,
+	success: Schema.UndefinedOr(ConnectReturn)
+}) {}
 
 // Puts the gateway's MCP URL on the clipboard.
 export class Copy extends Command.Service<Copy>()('Gateway/Copy', {args: {}, error: AuthError}) {}
 
 export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 	args: {action: Action},
-	error: Schema.Union([AuthError, WriteError, Schema.declare(Cause.isNoSuchElementError)])
+	error: Schema.Union([AuthError, WriteError, Schema.declare(Cause.isNoSuchElementError)]),
+	success: Schema.UndefinedOr(ConnectReturn)
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
@@ -92,12 +115,12 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 							})
 						)
 						const server = yield* writeOutcome((yield* reads.client)('connections.add', {url}))
-						return Option.liftPredicate(server.id, () => server.status !== 'Connected')
+						return Option.liftPredicate({id: server.id, period: request.period}, () => server.status !== 'Connected')
 					}),
-					Connect: request => Effect.succeedSome(request.id),
+					Connect: request => Effect.succeedSome({id: request.id, period: request.period}),
 					SaveKey: Effect.fnUntraced(function* (request) {
 						yield* writeOutcome((yield* reads.client)('ai-proxy.setKey', request.input))
-						return Option.none<ServerId>()
+						return Option.none<{id: ServerId; period: TimeFrame}>()
 					})
 				})
 			)
@@ -107,10 +130,18 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 					Effect.flatMap(() => AtomRegistry.getResult(registry, actionAtom, {suspendOnWaiting: true})),
 					Effect.flatMap(
 						Option.match({
-							onNone: () => Effect.void,
-							onSome: id => open({path: `/oauth/connect?${new URLSearchParams({id})}`})
+							onNone: () => Effect.undefined,
+							onSome: target => open({...target, path: `/oauth/connect?${new URLSearchParams(target)}`})
 						})
 					),
+					Effect.tap(result => {
+						if (result?.outcome !== 'connected') return Effect.void
+						return pipe(
+							Effect.sync(() => registry.refresh(reads.servers)),
+							Effect.andThen(AtomRegistry.getResult(registry, reads.servers, {suspendOnWaiting: true})),
+							Effect.ignore({log: 'Warn', message: 'Could not refresh MCP servers after Connect'})
+						)
+					}),
 					Effect.ensuring(Effect.sync(() => registry.set(actionAtom, Atom.Reset)))
 				)
 		})

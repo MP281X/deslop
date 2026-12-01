@@ -4,7 +4,7 @@ import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
 
-import {Array, Effect, Layer, Predicate, pipe} from 'effect'
+import {Effect, Layer, Predicate} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
@@ -12,6 +12,7 @@ import {Icon} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {AuthError} from '@deslop/runtime/shared/auth'
+import {leaveForSignIn} from '@deslop/runtime/web/client'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {GatewayApp} from '#app'
@@ -21,7 +22,6 @@ import {ADD_LABEL, ADD_PLACEHOLDER, Workspace, inputValue} from '#view'
 import type {GatewayUi} from '#view'
 
 import {KEY_FORM, KEY_LABEL} from '#ai-proxy/view.ts'
-import {TRACE_HEIGHT, TRACE_WIDTH, tracePoints} from '#usage/screen.ts'
 import icon from '#web/icon.svg'
 import anthropic from '#web/marks/anthropic.svg'
 import openai from '#web/marks/openai.svg'
@@ -38,22 +38,6 @@ function entryOf(payload: unknown) {
 function attributeWhen(condition: boolean, value: string) {
 	if (condition) return value
 	return undefined
-}
-
-function Sparkline<M>(h: Html.H<M>, values: readonly number[]) {
-	const points = pipe(
-		tracePoints(values),
-		Array.map(point => `${point.x},${point.y}`),
-		Array.join(' ')
-	)
-	return h
-		.el('svg')
-		.attrs({'aria-hidden': 'true', class: 'gateway-trace', viewBox: `0 0 ${TRACE_WIDTH} ${TRACE_HEIGHT}`})
-		.children(
-			h
-				.el('polyline')
-				.attrs({fill: 'none', points, stroke: hues.gateway, 'stroke-linejoin': 'round', 'stroke-width': '1.5'})
-		)
 }
 
 function PasteField<M>(h: Html.H<M>, screen: GatewayScreen) {
@@ -130,11 +114,7 @@ const drawing: GatewayUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Conten
 	keySheet: KeySheet,
 	logos: LOGOS,
 	mark: icon,
-	pasteField: PasteField,
-	spend: (h, row) =>
-		h.span
-			.class('gateway-figures')
-			.children(Sparkline(h, row.values), h.span.children(row.value, h.span.class('gateway-payer').children(row.label)))
+	pasteField: PasteField
 }
 
 const App = GatewayApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
@@ -142,9 +122,9 @@ const App = GatewayApp(Html.vocabulary, (h, screen) => Workspace(h, screen, draw
 // The page leaves for the gateway's own address and copies the MCP URL to the clipboard.
 const layerActions = Layer.mergeAll(
 	Open.toLayer(request =>
-		Effect.andThen(
-			Effect.sync(() => location.assign(request.path)),
-			Effect.never
+		Effect.as(
+			leaveForSignIn(() => location.assign(request.path)),
+			undefined
 		)
 	),
 	Copy.toLayer(() =>

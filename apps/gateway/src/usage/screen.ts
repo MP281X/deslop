@@ -11,108 +11,78 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {UsageRange} from './contract.ts'
 
-const TICKS = {
-	'1h': ['−60m', '−30m', 'now'],
-	'7d': ['−7d', '−3.5d', 'now'],
-	'10m': ['−10m', '−5m', 'now'],
-	'24h': ['−24h', '−12h', 'now'],
-	'30d': ['−30d', '−15d', 'now']
-} satisfies Record<TimeFrame, readonly string[]>
+export const CHART_NOW = DateTime.makeUnsafe(Duration.toMillis(HOUR))
 
-// The history chart plots one rolling hour, so a period's slots are spread across an hour that starts at zero; the ruler names the span they really cover.
-const CHART_NOW = DateTime.makeUnsafe(Duration.toMillis(HOUR))
-
-export const TRACE_WIDTH = 50
-export const TRACE_HEIGHT = 16
-
-export function tracePoints(values: readonly number[]) {
-	const peak = Array.reduce(values, 0, Number.max)
-	const width = Number.max(1, values.length - 1)
-	return Array.map(values, (value, index) => ({
-		x: 1 + (index * (TRACE_WIDTH - 2)) / width,
-		y: Boolean.match(peak === 0, {
-			onFalse: () => TRACE_HEIGHT - 1 - (TRACE_HEIGHT - 2) * (value / peak),
-			onTrue: Function.constant(TRACE_HEIGHT - 1)
-		})
-	}))
+function unavailable(problem: string, retry: boolean) {
+	return {loading: false, problem, retry, value: undefined}
 }
 
-function readNotice(problem: string, retry: boolean) {
-	return {loading: false, problem, retry, rows: undefined}
+// Each read holds only its own previous value through an outage. A refusal clears even that value.
+export function readPane<A>(read: AsyncResult.AsyncResult<A, unknown>, label: string) {
+	const failure = blockingFailure(read)
+	if (Option.exists(failure, needsSignInCause)) return unavailable('Signing in…', false)
+	if (Option.exists(failure, isDeniedCause)) return unavailable(`Access denied · ${label}`, false)
+	if (Option.isSome(failure)) return unavailable(`Couldn’t load ${label}`, true)
+	const value = Option.getOrUndefined(AsyncResult.value(read))
+	if (AsyncResult.isFailure(read)) return {loading: false, problem: `Couldn’t refresh ${label}`, retry: true, value}
+	return {loading: value === undefined, problem: undefined, retry: false, value}
 }
 
-// Use the shared skeleton only while neither pane can show a row or a notice.
-export function listWaits(first: ReturnType<typeof readGroup>, second: ReturnType<typeof readGroup>) {
+// Use the shared skeleton only while neither directory can show a row or a notice.
+export function listWaits(
+	first: ReturnType<typeof readPane<readonly unknown[]>>,
+	second: ReturnType<typeof readPane<readonly unknown[]>>
+) {
 	return (
 		(first.loading || second.loading) &&
 		!Array.some(
 			[first, second],
-			group => group.problem !== undefined || Array.isReadonlyArrayNonEmpty(group.rows ?? [])
+			group => group.problem !== undefined || Array.isReadonlyArrayNonEmpty(group.value ?? [])
 		)
 	)
 }
 
-// A list and the usage drawn beside it: the rows or placeholder, with any failure or stale notice.
-export function readGroup<A, B, Row>(
-	source: AsyncResult.AsyncResult<readonly A[], unknown>,
-	usage: AsyncResult.AsyncResult<B, unknown>,
-	label: string,
-	rows: (items: readonly A[], usage: B) => readonly Row[]
-) {
-	const failures = Array.getSomes([blockingFailure(source), blockingFailure(usage)])
-	if (Array.some(failures, needsSignInCause)) return readNotice('Signing in…', false)
-	if (Array.some(failures, isDeniedCause)) return readNotice('Access denied', false)
-	if (Array.isArrayNonEmpty(failures)) return readNotice(`Couldn’t load ${label}`, true)
-	const items = Option.getOrUndefined(AsyncResult.value(source))
-	const report = Option.getOrUndefined(AsyncResult.value(usage))
-	const stale = AsyncResult.isFailure(source) || AsyncResult.isFailure(usage)
-	function withStaleNotice(group: {loading?: boolean; rows?: readonly Row[]}) {
-		return {
-			loading: group.loading ?? false,
-			problem: Boolean.match(stale, {onFalse: Function.constUndefined, onTrue: () => `Couldn’t refresh ${label}`}),
-			retry: stale,
-			rows: group.rows
-		}
-	}
-	if (items !== undefined && Array.isReadonlyArrayEmpty(items)) {
-		return withStaleNotice({rows: Array.empty<Row>()})
-	}
-	if (items === undefined || report === undefined) {
-		return withStaleNotice({loading: true})
-	}
-	return withStaleNotice({rows: rows(items, report)})
+function startOf(range: UsageRange, index: number) {
+	return DateTime.addDuration(range.from, Duration.times(range.size, index))
 }
 
-// Sum the source buckets into 60 chart slots like Deploy; ten minutes keeps its ten honest minute buckets.
+// One value per source bucket, never unequal sums masquerading as equal slots.
 export function seriesOf(range: UsageRange, value: (at: DateTime.Utc) => number) {
-	const slots = Number.min(60, range.count)
-	return Array.makeBy(slots, index =>
-		Number.sumAll(
-			Array.makeBy(Math.ceil(((index + 1) * range.count) / slots) - Math.ceil((index * range.count) / slots), offset =>
-				value(
-					DateTime.addDuration(
-						range.from,
-						Duration.times(range.size, Math.ceil((index * range.count) / slots) + offset)
-					)
-				)
-			)
-		)
-	)
+	return Array.makeBy(range.count, index => value(startOf(range, index)))
 }
 
-export function callsChart(frame: TimeFrame, values: readonly number[]): HistoryOptions {
-	const slot = Duration.toMillis(HOUR) / values.length
+// The shared chart's axis is one hour long; scale the elapsed bucket edges into it.
+export function bucketReadings(range: UsageRange, values: readonly number[]) {
+	const start = DateTime.toEpochMillis(range.from)
+	const end = DateTime.toEpochMillis(range.sampledAt)
+	const scale = Duration.toMillis(HOUR) / Number.max(1, end - start)
+	function position(time: DateTime.Utc) {
+		return DateTime.makeUnsafe((Number.min(end, DateTime.toEpochMillis(time)) - start) * scale)
+	}
+	return Array.map(values, (value, index) => ({
+		from: position(startOf(range, index)),
+		time: position(startOf(range, index + 1)),
+		value: Option.some(value)
+	}))
+}
+
+function rulerLabel(frame: TimeFrame, at: DateTime.Utc) {
+	if (frame === '7d' || frame === '30d') return DateTime.formatUtc(at, {day: 'numeric', month: 'short'})
+	return DateTime.formatUtc(at, {hour: '2-digit', hourCycle: 'h23', minute: '2-digit'})
+}
+
+export function callsChart(frame: TimeFrame, range: UsageRange, values: readonly number[]): HistoryOptions {
+	const peak = Array.reduce(values, 0, Number.max)
 	return {
 		empty: 'No calls',
 		now: CHART_NOW,
-		readings: Array.map(values, (value, index) => ({
-			from: DateTime.makeUnsafe(index * slot),
-			time: DateTime.makeUnsafe((index + 1) * slot),
-			value: Option.some(value)
-		})),
+		readings: Boolean.match(peak === 0, {onFalse: () => bucketReadings(range, values), onTrue: Array.empty}),
 		restarts: [],
-		ruler: TICKS[frame],
-		summary: `peak ${countOf(Array.reduce(values, 0, Number.max))}`,
+		ruler: [`${rulerLabel(frame, range.from)} UTC`, 'Current bucket (partial)'],
+		summary: Boolean.match(peak === 0, {
+			onFalse: () => `Peak ${countOf(peak)} · ${Duration.format(range.size)} buckets`,
+			onTrue: Function.constant('')
+		}),
 		title: `Calls · ${timeFrameLabel(frame)}`,
 		unit: ''
 	}

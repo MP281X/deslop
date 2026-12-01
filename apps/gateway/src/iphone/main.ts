@@ -4,9 +4,9 @@ import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Array, Effect, Layer, String, pipe} from 'effect'
+import {Effect, Layer, Option, pipe} from 'effect'
 
-import {openAuthSessionAsync} from 'expo-web-browser'
+import {WebBrowserResultType, openAuthSessionAsync} from 'expo-web-browser'
 import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
 
 import {NativeImage, styles} from '@deslop/components/native'
@@ -24,9 +24,7 @@ import {ADD_LABEL, ADD_PLACEHOLDER, Workspace, inputValue} from '#view'
 import type {GatewayUi} from '#view'
 
 import {KEY_LABEL, marks} from '#ai-proxy/view.ts'
-import {TRACE_HEIGHT, TRACE_WIDTH, tracePoints} from '#usage/screen.ts'
-
-const FIGURES = ['tabular-nums'] as const
+import {readNativeConnectReturn} from '#grants/contract.ts'
 
 const origins = iphoneOrigins('gateway')
 const FIELD = {
@@ -38,36 +36,6 @@ const FIELD = {
 }
 
 const components = nativeComponents<never>({hue: hues.gateway})
-
-function Sparkline<M>(h: Native.H<M>, values: readonly number[]) {
-	const points = tracePoints(values)
-	return h.view
-		.style({height: TRACE_HEIGHT, width: TRACE_WIDTH})
-		.prop('accessibilityElementsHidden', true)
-		.children(
-			pipe(
-				points,
-				Array.zip(Array.drop(points, 1)),
-				Array.map((segment, index) => {
-					const a = segment[0]
-					const b = segment[1]
-					const width = Math.hypot(b.x - a.x, b.y - a.y)
-					const angle = Math.atan2(b.y - a.y, b.x - a.x)
-					return h.view
-						.key(String.String(index))
-						.style({
-							backgroundColor: hues.gateway,
-							height: 1.5,
-							left: (a.x + b.x - width) / 2,
-							position: 'absolute',
-							top: (a.y + b.y - 1.5) / 2,
-							transform: [{rotate: `${angle}rad`}],
-							width
-						})
-				})
-			)
-		)
-}
 
 function PasteField<M>(h: Native.H<M>, screen: GatewayScreen) {
 	return h.view.children(
@@ -144,34 +112,34 @@ const drawing: GatewayUi<Native.H<never>, ReturnType<typeof components.view>, Vi
 	keySheet: KeySheet,
 	logos: marks,
 	mark: undefined,
-	pasteField: PasteField,
-	spend: (h, row) =>
-		h.view
-			.style({alignItems: 'center', flexDirection: 'row', gap: 8})
-			.children(
-				Sparkline(h, row.values),
-				h.view
-					.style({alignItems: 'flex-end', width: 94})
-					.children(
-						h.text.style({...styles.body, fontVariant: FIGURES}).children(row.value),
-						h.text.style(styles.line).children(row.label)
-					)
-			)
+	pasteField: PasteField
 }
 
 const App = GatewayApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))
 
-// The provider's approval closes the browser session only after Gateway has saved the grant.
+// Use Gateway’s existing callback to finish the browser session on this row and range.
 const layerActions = Layer.mergeAll(
 	Open.toLayer(request => {
 		const start = new URL(`${origins.appOrigin}${request.path}`)
 		start.searchParams.set('native', '1')
-		return Effect.asVoid(
-			Effect.tryPromise({
+		return Effect.gen(function* () {
+			const result = yield* Effect.tryPromise({
 				catch: cause => AuthError.make({cause, message: 'Could not open the server’s authorization page'}),
 				try: () => openAuthSessionAsync(start.href, `${origins.scheme}://`)
 			})
-		)
+			if (result.type === WebBrowserResultType.CANCEL || result.type === WebBrowserResultType.DISMISS) {
+				return {connection: request.id, outcome: 'cancelled', period: request.period} as const
+			}
+			if (result.type !== 'success') return yield* AuthError.make({message: 'Gateway could not confirm the connection'})
+			return yield* pipe(
+				readNativeConnectReturn(result.url),
+				Option.filter(returned => returned.connection === request.id && returned.period === request.period),
+				Option.match({
+					onNone: () => AuthError.make({message: 'Gateway could not confirm the connection'}),
+					onSome: Effect.succeed
+				})
+			)
+		})
 	}),
 	Copy.toLayer(() =>
 		Effect.try({

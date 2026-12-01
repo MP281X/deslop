@@ -1,52 +1,74 @@
 import {assert, it} from '@effect/vitest'
 
-import {Cause, Function, Option} from 'effect'
+import {Array, Cause, DateTime, Duration, Function, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import {listWaits, readGroup} from './screen.ts'
+import {bucketReadings, callsChart, listWaits, readPane, seriesOf} from './screen.ts'
 
 const outage = Cause.fail(AuthError.make({error: 'temporarily_unavailable', message: 'Unavailable'}))
 const refusal = Cause.fail(AuthError.make({error: 'access_denied', message: 'Admin access required'}))
 const inventory = AsyncResult.success(['server'])
 const usage = AsyncResult.success(3)
 
-function group(
-	items: AsyncResult.AsyncResult<readonly string[], AuthError>,
-	count: AsyncResult.AsyncResult<number, AuthError>
-) {
-	return readGroup(items, count, 'MCP servers', Function.identity)
-}
-
-it('waits only while neither pane can show a row or a notice', () => {
-	const waiting = group(inventory, AsyncResult.initial())
-	assert.isTrue(listWaits(waiting, group(AsyncResult.success([]), usage)))
-	assert.isFalse(listWaits(waiting, group(inventory, usage)))
-	assert.isFalse(listWaits(waiting, group(AsyncResult.failure(outage), usage)))
-})
-
-it('offers Retry for usage failures even when the inventory is empty', () => {
-	assert.deepEqual(group(AsyncResult.success([]), AsyncResult.failure(outage)), {
+it('a chart outage or refusal never withholds an authorized directory', () => {
+	assert.deepEqual(readPane(inventory, 'MCP servers').value, ['server'])
+	assert.deepEqual(readPane(AsyncResult.failure(outage), 'MCP usage'), {
 		loading: false,
-		problem: 'Couldn’t load MCP servers',
+		problem: 'Couldn’t load MCP usage',
 		retry: true,
-		rows: undefined
+		value: undefined
 	})
-})
-
-it('keeps the pane’s rows through an outage, but never through a refusal', () => {
-	assert.deepEqual(group(inventory, AsyncResult.failureWithPrevious(outage, {previous: Option.some(usage)})), {
+	assert.deepEqual(readPane(AsyncResult.failureWithPrevious(refusal, {previous: Option.some(usage)}), 'MCP usage'), {
 		loading: false,
-		problem: 'Couldn’t refresh MCP servers',
-		retry: true,
-		rows: ['server']
-	})
-	assert.deepEqual(group(inventory, AsyncResult.failure(refusal)), {
-		loading: false,
-		problem: 'Access denied',
+		problem: 'Access denied · MCP usage',
 		retry: false,
-		rows: undefined
+		value: undefined
 	})
+})
+
+it('only the affected pane retains its stale sample, with Retry', () => {
+	assert.deepEqual(readPane(AsyncResult.failureWithPrevious(outage, {previous: Option.some(usage)}), 'AI spend'), {
+		loading: false,
+		problem: 'Couldn’t refresh AI spend',
+		retry: true,
+		value: 3
+	})
+	const waiting = readPane(AsyncResult.initial<readonly string[]>(), 'AI keys')
+	assert.isTrue(listWaits(waiting, readPane(AsyncResult.success([]), 'MCP servers')))
+	assert.isFalse(listWaits(waiting, readPane(inventory, 'MCP servers')))
+})
+
+it('keeps real bucket heights, clips the current extent and shows empty only for proven zero calls', () => {
+	const size = Duration.minutes(15)
+	const to = DateTime.makeUnsafe('2026-03-16T00:00:00Z')
+	const range = {
+		count: 96,
+		from: DateTime.subtractDuration(to, Duration.hours(24)),
+		sampledAt: DateTime.subtractDuration(to, Duration.minutes(5)),
+		size,
+		to
+	}
+	const values = seriesOf(range, Function.constant(1))
+	assert.lengthOf(values, 96)
+	assert.isTrue(Array.every(values, value => value === 1))
+	const readings = bucketReadings(range, values)
+	const full = readings[0]
+	const partial = readings[95]
+	assert.isDefined(full)
+	assert.isDefined(partial)
+	assert.closeTo(
+		Duration.toMillis(DateTime.distance(partial.from, partial.time)) /
+			Duration.toMillis(DateTime.distance(full.from, full.time)),
+		2 / 3,
+		0.0001
+	)
+	const chart = callsChart('24h', range, values)
+	assert.strictEqual(chart.summary, 'Peak 1 · 15m buckets')
+	assert.strictEqual(chart.ruler[1], 'Current bucket (partial)')
+	const empty = callsChart('24h', range, seriesOf(range, Function.constant(0)))
+	assert.strictEqual(empty.empty, 'No calls')
+	assert.deepEqual(empty.readings, [])
 })
