@@ -43,7 +43,7 @@ export const AppMeasurement = Schema.Struct({
 
 // An app in a point: how long its CPU was measured within the point's apps coverage, which its own average weighs by.
 export type AppSample = typeof AppSample.Type
-export const AppSample = Schema.Struct({...AppMeasurement.fields, cpuCoverage: Coverage})
+export const AppSample = Schema.Struct({...AppMeasurement.fields, cpuCoverage: Schema.OptionFromOptionalKey(Coverage)})
 
 // One point of the machine's history in the series of one spacing: its readings from `since` to `time`, each averaged over the time it was measured.
 export class MachineSample extends Model.Class<MachineSample>('MachineSample')({
@@ -86,9 +86,11 @@ export const MachineHistory = Schema.Struct({
 })
 
 const processUsageFields = Struct.pick(Process.fields, ['cpu', 'memory'])
-
+export type ProcessTracks = typeof ProcessTracks.Type
+const ProcessTracks = Schema.Array(Schema.Struct({...processUsageFields, key: Schema.String, label: ProcessLabel}))
 export type AppHour = typeof AppHour.Type
 export const AppHour = Schema.Struct({
+	processError: TextFromEmpty,
 	processes: Schema.Array(
 		Schema.Struct({
 			key: Schema.String,
@@ -96,8 +98,31 @@ export const AppHour = Schema.Struct({
 			samples: Schema.Array(Schema.Struct({...processUsageFields, time: DateTimeUtcFromFiniteMillis}))
 		})
 	),
+	restartError: TextFromEmpty,
 	restarts: Schema.Array(DateTimeUtcFromFiniteMillis),
 	time: DateTimeUtcFromFiniteMillis
+})
+
+// Revision zero is an atomic reset; subsequent revisions contain only changed or expired rows.
+function historyFrame<Row extends Schema.Top, Status extends Schema.Top>(row: Row, status: Status) {
+	return Schema.Struct({
+		remove: Schema.Array(Schema.Int),
+		revision: Schema.Int,
+		status,
+		upsert: Schema.Array(Schema.Tuple([Schema.Int, row]))
+	})
+}
+
+export type MachineHistoryFrame = typeof MachineHistoryFrame.Type
+const MachineHistoryFrame = historyFrame(Sample.json, MachineHistory.mapFields(Struct.omit(['samples'])))
+
+export type AppHistoryFrame = typeof AppHistoryFrame.Type
+const AppHistoryFrame = Schema.Struct({
+	remove: Schema.Array(Schema.Int),
+	revision: Schema.Int,
+	status: AppHour.mapFields(Struct.omit(['processes'])),
+	// Labels travel once per changed track, not once per measurement in the reset.
+	upsert: AppHour.fields.processes
 })
 
 export const MetricsRpcs = RpcGroup.make(
@@ -105,13 +130,13 @@ export const MetricsRpcs = RpcGroup.make(
 		error: Schema.Union([AuthError, DeployError]),
 		payload: HistoryQuery,
 		stream: true,
-		success: MachineHistory
+		success: MachineHistoryFrame
 	}),
 	Rpc.make('metrics.app', {
 		error: Schema.Union([AuthError, DeployError]),
 		payload: AppRequest,
 		stream: true,
-		success: AppHour
+		success: AppHistoryFrame
 	})
 )
 
@@ -177,6 +202,7 @@ export const Counters = Schema.Struct({
 export class AppHistory extends Model.Class<AppHistory>('AppHistory')({
 	app: AppId,
 	cpu: Model.FieldOption(Schema.Finite),
+	cpuCoverage: Model.FieldOption(Coverage),
 	memory: Schema.Finite,
 	since: MachineSample.fields.since,
 	step: MachineSample.fields.step
@@ -193,9 +219,7 @@ export const Point = Schema.Struct({
 
 export class ProcessSample extends Model.Class<ProcessSample>('ProcessSample')({
 	app: AppId,
-	processes: Model.JsonFromString(
-		Schema.Array(Schema.Struct({...processUsageFields, key: Schema.String, label: ProcessLabel}))
-	),
+	processes: Model.JsonFromString(ProcessTracks),
 	time: MachineSample.fields.time
 }) {
 	static readonly table = 'process_samples'

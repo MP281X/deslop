@@ -1,4 +1,4 @@
-import {DateTime, Effect, Function, Option, Schema, SchemaGetter, String, pipe} from 'effect'
+import {Effect, Function, Option, Schema, SchemaGetter, String, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
@@ -39,10 +39,13 @@ const OptionalTextFromEmpty = pipe(
 
 export type ProcessLabel = typeof ProcessLabel.Type
 export const ProcessLabel = Schema.Struct({
-	// What the process is, readable: its program or app name and the few arguments that say which one.
+	// What the process is, from its executable rather than the command line.
 	detail: Schema.String,
 	name: Schema.String
 })
+
+// Only executable-derived history keys and labels are safe to publish.
+export const EXECUTABLE_TRACK_PREFIX = 'executable:'
 
 export type Process = typeof Process.Type
 export const Process = Schema.Struct({
@@ -144,6 +147,13 @@ const PortItem = InventoryFields.mapFields(fields => ({
 export type InventoryItem = typeof InventoryItem.Type
 export const InventoryItem = Schema.Union([...NonPortItem.members, PortItem])
 
+export type PortOwner = typeof PortOwner.Type
+export const PortOwner = Schema.TaggedUnion({
+	Absent: {},
+	Found: {owner: Schema.String, stamp: Schema.String},
+	Unavailable: {reason: Schema.String}
+})
+
 export type Snapshot = typeof Snapshot.Type
 export const Snapshot = Schema.Struct({
 	// Unlike synthesized view listeners, the collectors always send a port's unit key, even when empty.
@@ -178,6 +188,7 @@ export const InventoryRpcs = RpcGroup.make(
 	Rpc.make('inventory.logs', {
 		error: Schema.Union([AuthError, DeployError]),
 		payload: AppRequest,
+		stream: true,
 		success: Schema.String
 	}).middleware(RpcAdmin),
 	Rpc.make('inventory.restart', {error: Schema.Union([AuthError, DeployError]), payload: AppRequest}).middleware(
@@ -278,18 +289,10 @@ export type ProcessIdFromString = typeof ProcessIdFromString.Type
 export const ProcessIdFromString = pipe(Schema.FiniteFromString, Schema.decodeTo(ProcessId))
 
 export type Timer = typeof Timer.Type
-// `next` is in epoch microseconds.
 export const Timer = Schema.Struct({
 	activates: Schema.OptionFromNullOr(UnitId),
-	next: Schema.OptionFromNullOr(
-		pipe(
-			Schema.Finite,
-			Schema.decodeTo(Schema.DateTimeUtc, {
-				decode: SchemaGetter.transform(value => DateTime.mapEpochMillis(DateTime.makeUnsafe(0), () => value / 1000)),
-				encode: SchemaGetter.transform(value => DateTime.toEpochMillis(value) * 1000)
-			})
-		)
-	)
+	// systemd reports epoch microseconds, or a sentinel when it has no next start.
+	next: Schema.optional(Schema.Unknown)
 })
 
 export const APP_LIFECYCLE_MESSAGES = [

@@ -10,6 +10,7 @@ import {
 	Fiber,
 	FileSystem,
 	Function,
+	HashMap,
 	HashSet,
 	Layer,
 	Number,
@@ -26,30 +27,42 @@ import {
 
 import {HttpClient} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
-import {Reactivity} from 'effect/reactivity'
 
 import type {Admin} from '@deslop/runtime/shared/auth'
 
-import {APP_LIFECYCLE_MESSAGES, ExposureName, InventoryItem, ItemId, Timer} from './contract.ts'
+import {APP_LIFECYCLE_MESSAGES, ExposureName, InventoryItem, ItemId} from './contract.ts'
 import type {AppId, AppRequest, Process, RunJobInput, RunRequest, Snapshot} from './contract.ts'
-import {appUnit, ownedProcess, restartTimes} from './parse.ts'
+import {followLogs} from './journal.ts'
+import type {PortSources} from './ownership.ts'
+import {appUnit, jobUnit, ownedProcess, restartTimes} from './parse.ts'
 import type {AppAction} from './parse.ts'
-import {attachProcesses, processOwner, requestOf, workloads} from './shared.ts'
-import {processReadings, processes, appDetails, commandRunner, makeListeners, units} from './sources.ts'
+import {attachProcesses, processOwner, requestOf, stoppableUnit, workloads} from './shared.ts'
+import {processReadings, processes, appDetails, commandRunner, makeListeners, scheduledUnits, units} from './sources.ts'
 import type {Command} from './sources.ts'
 
 import {DeployError} from '#machine/contract.ts'
 import {scratchControlRefusal} from '#machine/controls.ts'
 import {Serve, TailnetStatus} from '#proxies/contract.ts'
 
-function collect<E extends {readonly message: string}, R>(name: string, effect: Effect.Effect<InventoryItem[], E, R>) {
+function collect<E extends {readonly message: string}, R>(
+	name: string,
+	effect: Effect.Effect<InventoryItem[], E, R>,
+	settled: Ref.Ref<Readonly<Record<string, InventoryItem[]>>>
+) {
 	return pipe(
 		effect,
 		Effect.timeout(Duration.seconds(10)),
 		Effect.withSpan('Inventory.collect', {attributes: {source: name}}),
-		Effect.match({
-			onFailure: cause => ({items: Array.empty<InventoryItem>(), source: {error: Option.some(cause.message), name}}),
-			onSuccess: items => ({items, source: {error: Option.none<string>(), name}})
+		Effect.matchEffect({
+			onFailure: cause =>
+				Effect.map(Ref.get(settled), previous => ({
+					items: previous[name] ?? [],
+					source: {error: Option.some(cause.message), name}
+				})),
+			onSuccess: Effect.fnUntraced(function* (items) {
+				yield* Ref.update(settled, Record.set(name, items))
+				return {items, source: {error: Option.none<string>(), name}}
+			})
 		})
 	)
 }
@@ -73,15 +86,14 @@ function containerRows(listing: string) {
 		listing,
 		String.split('\n'),
 		Array.filter(String.isNonEmpty),
-		Array.map(line => Schema.decodeOption(Schema.fromJsonString(Container))(line)),
-		Array.getSomes
+		Effect.forEach(line => Schema.decodeEffect(Schema.fromJsonString(Container))(line), {concurrency: 1})
 	)
 }
 
 function dockerSource(command: Command) {
 	return pipe(
 		command('docker', ['ps', '--all', '--format', '{{json .}}']),
-		Effect.map(containerRows),
+		Effect.flatMap(containerRows),
 		Effect.map(rows =>
 			Array.map(rows, row =>
 				InventoryItem.make({
@@ -150,8 +162,7 @@ function dockerSource(command: Command) {
 					url: Option.none()
 				})
 			)
-		),
-		effect => collect('Docker', effect)
+		)
 	)
 }
 
@@ -234,8 +245,9 @@ export class Inventory extends Context.Service<
 		>
 		readonly refresh: Effect.Effect<void>
 		readonly ensureFresh: Effect.Effect<void>
-		readonly logs: (input: AppRequest, admin: Admin) => Effect.Effect<string, DeployError>
-		readonly portOwnership: Effect.Effect<Snapshot['items']>
+		readonly changes: Stream.Stream<Snapshot>
+		readonly logs: (input: AppRequest, admin: Admin) => Stream.Stream<string, DeployError>
+		readonly portOwnership: Effect.Effect<PortSources, DeployError>
 		readonly restart: (input: AppRequest, admin: Admin) => Effect.Effect<void, DeployError>
 		readonly restarts: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<readonly DateTime.Utc[], DeployError>
 		readonly run: (input: RunRequest, admin: Admin) => Effect.Effect<void, DeployError>
@@ -260,10 +272,8 @@ export class Inventory extends Context.Service<
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
 			const http = yield* HttpClient.HttpClient
-			const reactivity = yield* Reactivity.Reactivity
-			const layerScope = yield* Effect.scope
-
-			const command = commandRunner(yield* ChildProcessSpawner.ChildProcessSpawner)
+			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+			const command = commandRunner(spawner)
 			const processState = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
 			const uid = userInfo().uid
 			const requireOwnedUnit = Effect.fnUntraced(function* (input: AppRequest) {
@@ -276,7 +286,7 @@ export class Inventory extends Context.Service<
 				if (!HashSet.has(yield* appDetails(command, [name]), name)) return yield* denied
 				return name
 			})
-			const listeners = yield* makeListeners(command, fs, http)
+			const listeners = yield* makeListeners(command, fs, http, uid)
 			// This machine's processes from /proc, each owned by its cgroup, and its systemd units, containers and listeners.
 			const processTable = pipe(
 				processes(processOwner),
@@ -303,47 +313,37 @@ export class Inventory extends Context.Service<
 					time: current.time
 				}
 			})
+			// Ownership never consults a last-known display snapshot.
 			const portOwnership = pipe(
-				Effect.all([dockerSource(command), collect('Listening ports', listeners.withoutProbes)], {
-					concurrency: 'unbounded'
-				}),
-				Effect.map(sources => Array.flatMap(sources, source => source.items)),
+				Effect.all({containers: dockerSource(command), listeners: listeners.withoutProbes}, {concurrency: 'unbounded'}),
+				Effect.mapError(cause =>
+					DeployError.make({cause, message: 'Docker bindings or listening ports could not be read'})
+				),
 				Effect.withSpan('Inventory.portOwnership')
 			)
+			const settled = yield* Ref.make<Readonly<Record<string, InventoryItem[]>>>({})
 			const machineSources = [
-				collect('User services', units(command, false)),
-				collect('System services', units(command, true)),
-				dockerSource(command),
-				collect('Listening ports', listeners.withProbes)
+				collect('User services', units(command, false), settled),
+				collect('System services', units(command, true), settled),
+				collect('Docker', dockerSource(command), settled),
+				collect('Listening ports', listeners.withProbes, settled),
+				collect('Tailnet', tailnetPeers(command), settled),
+				collect('Tailscale Serve', tailnetSites(command), settled)
 			]
-			// Only a service a timer starts, so the page can't start arbitrary units; system ones go through the machine's passwordless sudo.
-			const start = Effect.fnUntraced(
-				function* (input: RunRequest) {
-					yield* Effect.annotateCurrentSpan({job: input.name, scope: input.scope})
-					const timers = yield* Effect.flatMap(
-						command('systemctl', [
-							...Boolean.match(input.scope === 'system', {onFalse: () => ['--user'], onTrue: () => []}),
-							'list-timers',
-							'--all',
-							'--output=json',
-							'--no-pager'
-						]),
-						Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Timer)))
-					)
-					if (!Array.some(timers, timer => Option.contains(timer.activates, input.name))) {
-						return yield* DeployError.make({message: `${input.name} is not started by a timer`})
-					}
-					yield* Boolean.match(input.scope === 'system', {
-						onFalse: () => command('systemctl', ['--user', 'start', '--no-block', input.name]),
-						onTrue: () => command('sudo', ['-n', 'systemctl', 'start', '--no-block', input.name])
-					})
-				},
-				Effect.scoped,
-				Effect.mapError(cause => {
-					if (Schema.is(DeployError)(cause)) return cause
-					return DeployError.make({cause, message: 'Cannot start the job'})
+			// Start only the service a timer in this manager actually activates.
+			const start = Effect.fn('Inventory.run')(function* (input: RunRequest) {
+				yield* Effect.annotateCurrentSpan({job: input.name, scope: input.scope})
+				const denied = DeployError.make({message: `${input.name} is not started by a timer`})
+				if (!jobUnit(input.name)) return yield* denied
+				const scheduled = yield* Effect.mapError(scheduledUnits(command, input.scope), cause =>
+					DeployError.make({cause, message: 'Cannot read scheduled jobs'})
+				)
+				if (!HashMap.has(scheduled, input.name)) return yield* denied
+				yield* Boolean.match(input.scope === 'system', {
+					onFalse: () => command('systemctl', ['--user', 'start', '--no-block', '--', input.name]),
+					onTrue: () => command('sudo', ['-n', 'systemctl', 'start', '--no-block', '--', input.name])
 				})
-			)
+			})
 			const collectSnapshot = Effect.withSpan(
 				Effect.scoped(
 					Effect.gen(function* () {
@@ -357,20 +357,17 @@ export class Inventory extends Context.Service<
 								})
 							),
 							Effect.timeout(Duration.seconds(3)),
-							Effect.match({
-								onFailure: cause => ({error: Option.some(cause.message), records: []}),
-								onSuccess: records => ({error: Option.none<string>(), records})
+							Effect.matchEffect({
+								onFailure: cause =>
+									Effect.map(Ref.get(processState), state => ({
+										error: Option.some(cause.message),
+										records: Option.match(state, {onNone: Array.empty, onSome: read => read.readings})
+									})),
+								onSuccess: records => Effect.succeed({error: Option.none<string>(), records})
 							}),
 							Effect.forkScoped
 						)
-						const sources = yield* Effect.all(
-							[
-								...machineSources,
-								collect('Tailnet', tailnetPeers(command)),
-								collect('Tailscale Serve', tailnetSites(command))
-							],
-							{concurrency: 'unbounded'}
-						)
+						const sources = yield* Effect.all(machineSources, {concurrency: 'unbounded'})
 						const collected = yield* Fiber.join(processing)
 						return {
 							items: attachProcesses(
@@ -394,28 +391,26 @@ export class Inventory extends Context.Service<
 				Duration.seconds(5)
 			)
 			const refresh = Effect.andThen(invalidate, ensureFresh)
-			function wakeInventory<A>(effect: Effect.Effect<A, DeployError>) {
-				return Effect.onExit(effect, () =>
-					pipe(refresh, Effect.andThen(reactivity.invalidate(['deployInventory'])), Effect.forkIn(layerScope))
-				)
-			}
-			function changeApp(action: AppAction, input: AppRequest) {
-				return Effect.flatMap(requireOwnedUnit(input), name =>
-					wakeInventory(Effect.asVoid(command('systemctl', ['--user', action, '--no-block', '--', name])))
-				)
-			}
+			const changeApp = Effect.fnUntraced(function* (action: AppAction, input: AppRequest) {
+				const name = yield* requireOwnedUnit(input)
+				if (action === 'stop' && !stoppableUnit(name)) {
+					return yield* DeployError.make({message: `${name} must remain reachable`})
+				}
+				yield* command('systemctl', ['--user', action, '--no-block', '--', name])
+			})
 			return {
 				appProcesses,
+				changes: SubscriptionRef.changes(snapshot),
 				ensureFresh,
-				logs: Effect.fn('Inventory.logs')(function* (input) {
-					return yield* command('journalctl', [
-						'--quiet',
-						'--no-pager',
-						'--output=short-iso',
-						'--lines=200',
-						`--user-unit=${yield* requireOwnedUnit(input)}`
-					])
-				}),
+				logs: input =>
+					Stream.unwrap(
+						pipe(
+							requireOwnedUnit(input),
+							Effect.flatMap(unit => followLogs(command, spawner, unit)),
+							Effect.withSpan('Inventory.logs')
+						)
+					),
+
 				portOwnership,
 				refresh,
 				restart: Effect.fn('Inventory.restart')(input => changeApp('restart', input)),
@@ -438,19 +433,13 @@ export class Inventory extends Context.Service<
 						})
 					})
 				}),
-				// The caller gets the start's answer at once; the refresh that follows wakes viewers when it lands, so a deadline never waits on it.
-				run: Effect.fn('Inventory.run')(input => wakeInventory(start(input))),
+				// Acceptance is not a transition; the next watched read observes actual state.
+				run: start,
 				snapshot: SubscriptionRef.get(snapshot),
 				stop: Effect.fn('Inventory.stop')(input => changeApp('stop', input))
 			}
 		})
 	)
-}
-
-declare module 'effect/reactivity/Reactivity' {
-	interface Keys {
-		readonly deployInventory: never
-	}
 }
 
 // The run request for a scheduled job the page shows, by its id: names repeat across scopes and units.
@@ -466,23 +455,23 @@ export const jobRequest = Effect.fnUntraced(function* (snapshot: Snapshot, input
 	)
 })
 
-export function watchInventory(view: Effect.Effect<Snapshot>, refresh: Effect.Effect<void>) {
-	// Viewers share one inventory, read every five seconds and again after each change.
+export function watchInventory(
+	view: (snapshot: Snapshot) => Effect.Effect<Snapshot>,
+	inventory: Inventory['Service'],
+	exposureChanges: Stream.Stream<unknown>
+) {
+	// The canonical snapshot emits only when refreshed; the sampler belongs to the subscribed view.
 	return pipe(
-		Stream.fromEffect(view),
-		Stream.concat(
-			Stream.mergeAll(
-				[
-					Stream.fromEffectSchedule(Effect.andThen(refresh, view), Schedule.spaced(Duration.seconds(5))),
-					pipe(
-						Reactivity.stream(Effect.void, ['deployInventory']),
-						Stream.drop(1),
-						Stream.mapEffect(() => view)
-					)
-				],
-				{concurrency: 'unbounded'}
+		Stream.merge(
+			inventory.changes,
+			pipe(
+				exposureChanges,
+				Stream.drop(1),
+				Stream.mapEffect(() => inventory.snapshot)
 			)
 		),
+		Stream.mapEffect(view),
+		Stream.drainFork(Stream.fromEffectSchedule(inventory.ensureFresh, Schedule.spaced(Duration.seconds(5)))),
 		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 	)
 }

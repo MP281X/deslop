@@ -9,14 +9,13 @@ import {
 	Layer,
 	Option,
 	Path,
-	Predicate,
 	Schedule,
 	Schema,
 	String,
 	pipe
 } from 'effect'
 
-import {HttpClient, HttpClientError, HttpClientResponse} from 'effect/http'
+import {FetchHttpClient, HttpClient, HttpClientResponse} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 
 import {AppError, ToolPath, executeProcess} from '@deslop/runtime/server/process'
@@ -26,6 +25,7 @@ import {RUNTIME_PATH, RuntimeConfig} from '@deslop/runtime/shared/schema'
 import {Serve, TailnetStatus} from './contract.ts'
 
 import type {Exposure} from '#exposures/contract.ts'
+import {CADDY_UNIT} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 
 // The Caddyfile binds Caddy's management listener here, on loopback.
@@ -47,14 +47,6 @@ function asDeployError<A, E, R>(effect: Effect.Effect<A, E, R>) {
 	)
 }
 
-function refusedCode(value: unknown) {
-	return Predicate.hasProperty(value, 'code') && value.code === 'ECONNREFUSED'
-}
-
-function connectionRefused(cause: unknown) {
-	return refusedCode(cause) || (Predicate.hasProperty(cause, 'cause') && refusedCode(cause.cause))
-}
-
 // This worker's HTTPS front: Caddy for public hostnames, Tailscale Serve for tailnet ports, and what a port's server says it is.
 export class Proxies extends Context.Service<
 	Proxies,
@@ -69,7 +61,7 @@ export class Proxies extends Context.Service<
 		readonly serve: (port: number) => Effect.Effect<void, DeployError>
 		readonly unserve: (port: number) => Effect.Effect<void, DeployError>
 		// The Deslop runtime a port's server reports, if it answers as one.
-		readonly runtime: (port: number) => Effect.Effect<Option.Option<RuntimeConfig>>
+		readonly runtime: (port: number) => Effect.Effect<Option.Option<RuntimeConfig>, DeployError>
 	}
 >()('@deslop/deploy/proxies/server/Proxies') {
 	// The Caddyfile and Caddy's certificates live in `directory`.
@@ -125,7 +117,7 @@ export class Proxies extends Context.Service<
 							yield* fs.rename(config.staged, configFile)
 							// A reload keeps Caddy's process, so one still running an earlier release's binary restarts onto this one.
 							const running = yield* pipe(
-								run('systemctl', ['--user', 'show', '--property=MainPID', '--value', 'deslop-deploy-caddy.service']),
+								run('systemctl', ['--user', 'show', '--property=MainPID', '--value', CADDY_UNIT]),
 								Effect.map(String.trim),
 								Effect.flatMap(pid =>
 									Boolean.match(pid === '0', {
@@ -167,48 +159,31 @@ export class Proxies extends Context.Service<
 							DeployError.make({cause, message: 'Caddy did not load the owned public exposures'})
 						)
 					),
-					// oxlint-disable-next-line @deslop/coding-standards/service-method-span -- Classify at the probe boundary, then keep the service's optional result.
-					runtime: Effect.fnUntraced(function* (port) {
+					// A local server need not speak Deslop, but a redirect cannot attest to the local origin.
+					runtime: Effect.fn('Proxies.runtime')(function* (port) {
 						return yield* pipe(
 							http.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`),
-							Effect.flatMap(response =>
-								pipe(
-									HttpClientResponse.schemaBodyJson(RuntimeConfig)(response),
-									Effect.tap(() => Effect.annotateCurrentSpan('outcome', 'runtime')),
-									Effect.asSome,
-									Effect.matchEffect({
-										onFailure: error => {
-											if (response.status < 500) {
-												return Effect.as(Effect.annotateCurrentSpan('outcome', 'no_runtime'), Option.none())
-											}
-											return Effect.fail(error)
-										},
-										onSuccess: Effect.succeed
-									})
-								)
-							),
-							Effect.timeout(Duration.seconds(2)),
-							// A port need not have a Deslop runtime route. The probe reports that outcome, not a failed GET.
-							Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
-							Effect.matchEffect({
-								onFailure: error => {
+							Effect.flatMap(
+								Effect.fnUntraced(function* (response) {
 									if (
-										HttpClientError.isHttpClientError(error) &&
-										Predicate.isTagged(error.reason, 'TransportError') &&
-										connectionRefused(error.reason.cause)
+										response.status < 200 ||
+										(response.status >= 300 && response.status < 400) ||
+										response.status >= 500
 									) {
-										return Effect.as(Effect.annotateCurrentSpan('outcome', 'no_listener'), Option.none())
+										return yield* DeployError.make({message: 'The local runtime probe did not get a definitive answer'})
 									}
-									return Effect.andThen(
-										Effect.annotateCurrentSpan('outcome', 'failed'),
-										DeployError.make({message: 'The local runtime probe failed'})
-									)
-								},
-								onSuccess: Effect.succeed
-							}),
-							Effect.withSpan('Proxies.runtime'),
-							Effect.option,
-							Effect.map(Option.flatten)
+									if (response.status >= 400 || !String.includes('json')(response.headers['content-type'] ?? '')) {
+										return Option.none<RuntimeConfig>()
+									}
+									return Option.some(yield* HttpClientResponse.schemaBodyJson(RuntimeConfig)(response))
+								})
+							),
+							Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+							Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
+							Effect.timeout(Duration.seconds(2)),
+							Effect.mapError(cause =>
+								DeployError.make({cause, message: 'Could not verify what answers on the local port'})
+							)
 						)
 					}),
 					serve: Effect.fn('Proxies.serve')(function* (port) {

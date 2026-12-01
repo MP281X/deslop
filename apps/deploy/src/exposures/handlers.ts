@@ -56,6 +56,6 @@ export const exposuresToolHandlers = exposuresTools.toLayer(
 
 export const exposuresHandlers = ExposuresRpcs.toLayer(
 	Effect.map(Machine, machine =>
-		ExposuresRpcs.of({'exposures.expose': input => Effect.flatMap(CurrentAdmin, admin => machine.expose(input, admin))})
+		ExposuresRpcs.of({'exposures.expose': input => Effect.flatMap(CurrentAdmin, admin => machine.reach(input, admin))})
 	)
 )

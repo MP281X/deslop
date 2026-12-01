@@ -1,0 +1,160 @@
+import {assert, it} from '@effect/vitest'
+
+import {Array, Cause, DateTime, Duration, Option, String} from 'effect'
+
+import {AsyncResult} from 'effect/reactivity'
+
+import {detailPaneReport} from '@deslop/components/model'
+
+import {acknowledge, selectHistory} from './app.ts'
+import {DeployRoute} from './reads.ts'
+
+import {AppId, InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
+import {DeployError} from '#machine/contract.ts'
+import {Sample} from '#metrics/contract.ts'
+import {appReadings, machineReadings} from '#metrics/screen.ts'
+
+const now = DateTime.makeUnsafe(0)
+const first = ItemId.make('user:deslop-first.service')
+const second = ItemId.make('user:deslop-second.service')
+const firstKey = AppId.make('service:user:deslop-first.service')
+const secondKey = AppId.make('service:user:deslop-second.service')
+const home = DeployRoute.Home({search: {}})
+const empty = {appHistory: AsyncResult.initial(), defaultApp: Option.none(), effectiveApp: Option.none()}
+
+function unitItem(id: ItemId) {
+	return InventoryItem.make({
+		detail: '',
+		id,
+		kind: 'service',
+		name: UnitId.make(String.slice(5)(id)),
+		owned: Option.some(true),
+		scope: Option.some('user'),
+		state: 'running',
+		url: Option.none()
+	})
+}
+
+function inventory(ids: readonly ItemId[], failed = false) {
+	return AsyncResult.success({
+		items: Array.map(ids, unitItem),
+		sources: [{error: Option.liftPredicate('unavailable', () => failed), name: 'User services'}],
+		time: now
+	})
+}
+
+it('folded list keeps the default target without asking for its process history', () => {
+	const result = inventory([first, second])
+	const folded = selectHistory(empty, home, result, false)
+	assert.deepStrictEqual(folded.defaultApp, Option.some(first))
+	assert.isTrue(Option.isNone(folded.effectiveApp))
+	const wide = selectHistory(folded, home, result, true)
+	assert.deepStrictEqual(wide.effectiveApp, Option.some(firstKey))
+	const foldedAgain = selectHistory(wide, home, result, false)
+	assert.deepStrictEqual(foldedAgain.defaultApp, folded.defaultApp)
+	assert.isTrue(Option.isNone(foldedAgain.effectiveApp))
+	assert.deepStrictEqual(selectHistory(foldedAgain, home, result, true).effectiveApp, wide.effectiveApp)
+})
+
+it('returning from a folded detail never selects the implicit history', () => {
+	const result = inventory([first, second])
+	const visible = detailPaneReport({height: 678, width: 466}, {hasDetail: true, id: second}) !== false
+	const detail = selectHistory(empty, DeployRoute.Home({search: {app: second}}), result, visible)
+	assert.deepStrictEqual(detail.effectiveApp, Option.some(secondKey))
+	// The route reaches Deploy before the layout receives its new props.
+	const back = selectHistory(detail, home, result, detail.implicitDetailVisible)
+	assert.deepStrictEqual(back.defaultApp, Option.some(first))
+	assert.isTrue(Option.isNone(back.effectiveApp))
+})
+
+it('holds the linked target without reading it while its list is folded', () => {
+	const result = inventory([first, second])
+	const detail = selectHistory(empty, DeployRoute.Home({search: {app: second}}), result, false)
+	assert.deepStrictEqual(detail.effectiveApp, Option.some(secondKey))
+	const list = DeployRoute.Home({search: {app: second, pane: 'apps'}})
+	const back = selectHistory(detail, list, result, detail.implicitDetailVisible)
+	assert.isTrue(Option.isNone(back.effectiveApp))
+	assert.isTrue(Option.isNone(selectHistory(empty, list, result, false).effectiveApp))
+	assert.deepStrictEqual(selectHistory(back, list, result, true).effectiveApp, Option.some(secondKey))
+})
+
+it('opens only the linked unit, keeps its history through a temporary failure, and never opens a replacement', () => {
+	const result = inventory([first, second])
+	const route = DeployRoute.Home({search: {app: second}})
+	const linked = selectHistory(empty, route, result, false)
+	assert.deepStrictEqual(linked.effectiveApp, Option.some(secondKey))
+	const appHistory = AsyncResult.success({
+		processError: Option.none(),
+		processes: [],
+		restartError: Option.none(),
+		restarts: [now],
+		time: now
+	})
+	const outage = selectHistory(
+		{...linked, appHistory},
+		route,
+		AsyncResult.failure(Cause.fail(DeployError.make({message: 'Unavailable'})), {previousSuccess: Option.some(result)}),
+		true
+	)
+	assert.deepStrictEqual(outage.effectiveApp, linked.effectiveApp)
+	assert.strictEqual(outage.appHistory, appHistory)
+	assert.isTrue(Option.isNone(selectHistory(outage, route, inventory([first]), true).effectiveApp))
+})
+
+it('replaces an implicit target only after its source confirms absence', () => {
+	const degraded = selectHistory(
+		selectHistory(empty, home, inventory([first, second]), true),
+		home,
+		inventory([second], true),
+		true
+	)
+	assert.deepStrictEqual(degraded.defaultApp, Option.some(first))
+	const confirmed = selectHistory(degraded, home, inventory([second]), true)
+	assert.deepStrictEqual(confirmed.defaultApp, Option.some(second))
+	assert.deepStrictEqual(confirmed.effectiveApp, Option.some(secondKey))
+})
+
+it('acknowledges each exact target without replacing another request, and prunes expiry', () => {
+	const restart = {id: first, text: 'Restart requested'} as const
+	const run = {id: second, text: 'Run requested'} as const
+	const next = acknowledge(acknowledge([], restart, now), run, DateTime.add(now, {seconds: 1}))
+	assert.deepStrictEqual(
+		Array.map(next, ack => ack.id),
+		[first, second]
+	)
+	assert.deepStrictEqual(
+		Array.map(acknowledge(next, run, DateTime.add(now, {seconds: 8})), ack => ack.id),
+		[second]
+	)
+})
+
+it('reuses chart projections until the history snapshot changes', () => {
+	const oneSecond = Duration.seconds(1)
+	const point = Sample.make({
+		apps: Option.some([{cpu: Option.some(7), cpuCoverage: Option.some(oneSecond), id: firstKey, memory: 10}]),
+		appsCoverage: oneSecond,
+		cpu: Option.some(20),
+		cpuCoverage: oneSecond,
+		memoryCoverage: oneSecond,
+		memoryTotal: 20,
+		memoryUsed: 15,
+		since: now,
+		step: oneSecond,
+		storageCoverage: Duration.zero,
+		storageUsed: Option.none(),
+		time: DateTime.add(now, {seconds: 1})
+	})
+	const snapshot = {disks: [], error: Option.none(), load: [], samples: [point], stale: false, time: point.time}
+	const item = unitItem(first)
+	const app = appReadings(item, snapshot)
+	const machine = machineReadings(snapshot)
+	assert.deepStrictEqual(
+		Array.map(app, reading => reading.value),
+		[Option.some(7)]
+	)
+	assert.strictEqual(appReadings(item, snapshot), app)
+	assert.strictEqual(machineReadings(snapshot), machine)
+	const expired = {...snapshot, samples: []}
+	assert.isEmpty(appReadings(item, expired))
+	assert.isEmpty(machineReadings(expired))
+})

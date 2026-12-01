@@ -9,6 +9,7 @@ import {
 	Number,
 	Option,
 	Order,
+	Record,
 	Result,
 	Schema,
 	String,
@@ -19,10 +20,9 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {axisPosition} from '@deslop/components/chart'
 import type {ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
-import {ageOf, clockOf, durationOf, percentOf} from '@deslop/runtime/shared/format'
+import {ageOf, clockOf, durationOf} from '@deslop/runtime/shared/format'
 
-import {DeployReadFailure, Operation, appOf} from '#reads'
-import type {DeployRoute} from '#reads'
+import {DeployReadFailure, Operation} from '#reads'
 
 import {AppId, ItemId, Snapshot} from './contract.ts'
 import type {InventoryItem} from './contract.ts'
@@ -30,10 +30,9 @@ import {
 	availablePorts,
 	healthRank,
 	itemOwner,
-	processTrackUsage,
-	processTree,
 	requestOf,
 	rowUsageOrder,
+	stoppableUnit,
 	workloadName,
 	workloads
 } from './shared.ts'
@@ -41,19 +40,25 @@ import type {Row} from './shared.ts'
 
 import {ExposeInput} from '#exposures/contract.ts'
 import type {AppHour, MachineHistory, Sample} from '#metrics/contract.ts'
-import {appFigures, appReadings, memoryOf, restartReason} from '#metrics/screen.ts'
-import type {AppRead} from '#metrics/screen.ts'
+import {appFigures, appReadings, cpuPercentOf, memoryOf, restartReason} from '#metrics/screen.ts'
+import {processTrackUsage} from '#metrics/shared.ts'
+
+const ROW_SOURCES: Readonly<Record<string, string>> = {
+	docker: 'Docker',
+	exposure: 'Exposures',
+	peer: 'Tailnet',
+	port: 'Listening ports',
+	system: 'System services',
+	tailscale: 'Tailscale Serve',
+	user: 'User services'
+}
 
 const InventoryRead = AsyncResult.Schema({error: DeployReadFailure, success: Snapshot})
 
 export type InventoryRead = typeof InventoryRead.Type
 
 // This part of the screen's model, the messages that fill it, and the sheets that act on an app.
-export const inventoryFields = {
-	defaultApp: Schema.Option(ItemId),
-	effectiveApp: Schema.Option(AppId),
-	inventory: InventoryRead
-}
+export const inventoryFields = {inventory: InventoryRead}
 
 export const inventoryMessages = {
 	ConfirmedStop: {},
@@ -164,7 +169,7 @@ export function listItem(row: Row, now: DateTime.Utc, restart?: string, history?
 		section: sectionOf(row.item, job),
 		title: workloadName(row.item),
 		trailing: Boolean.match(job, {
-			onFalse: () => `${shown(figures.memory, memoryOf)}\n${shown(figures.cpu, percentOf)}`,
+			onFalse: () => `${shown(figures.memory, memoryOf)}\n${shown(figures.cpu, cpuPercentOf)}`,
 			onTrue: () => shown(row.item.next, at => clockOf(at))
 		})
 	}
@@ -195,40 +200,17 @@ export function rowsOf(inventory: InventoryRead) {
 	)
 }
 
-// The apps and the app the route shows, kept when it is the same, with the history that belongs to it.
-export function moveTo(
-	inventory: InventoryRead,
-	route: DeployRoute,
-	current: {
-		readonly appHistory: AppRead
-		readonly defaultApp: Option.Option<ItemId>
-		readonly effectiveApp: Option.Option<AppId>
-	}
-) {
-	const rows = rowsOf(inventory)
-	const defaultApp = Option.orElse(current.defaultApp, () =>
-		pipe(
-			rows,
-			Array.findFirst(row => !Option.contains(row.item.scheduled, true)),
-			Option.map(row => row.item.id)
-		)
+// Only an authoritative absence may drop the current selection. Hidden rows aren't valid detail targets.
+export function absenceConfirmed(inventory: InventoryRead, id: ItemId) {
+	if (!AsyncResult.isSuccess(inventory) || Array.some(rowsOf(inventory), row => row.item.id === id)) return false
+	return pipe(
+		ROW_SOURCES,
+		Record.get(String.split(id, ':')[0]),
+		Option.match({
+			onNone: Function.constTrue,
+			onSome: name => Array.some(inventory.value.sources, source => source.name === name && Option.isNone(source.error))
+		})
 	)
-	const id = appOf(route) ?? Option.getOrUndefined(defaultApp)
-	const effectiveApp = pipe(
-		rows,
-		Array.findFirst(row => row.item.id === id),
-		Option.flatMap(row => ownerOf(row.item))
-	)
-	return {
-		appHistory: pipe(
-			current.effectiveApp,
-			Equal.equals(effectiveApp),
-			Boolean.match({onFalse: () => AsyncResult.initial(), onTrue: () => current.appHistory})
-		),
-		defaultApp,
-		effectiveApp,
-		inventory
-	}
 }
 
 export function failureSheet(
@@ -273,7 +255,7 @@ export function stopSheet(
 }
 
 function processRows(item: InventoryItem, now: DateTime.Utc, history?: AppHour) {
-	const current = pipe(item.processes, Option.getOrElse(Array.empty), processTree, processTrackUsage)
+	const current = pipe(item.processes, Option.getOrElse(Array.empty), processTrackUsage)
 	const keys = HashSet.fromIterable(Array.map(current, track => track.key))
 	const tracks = [
 		...Array.map(current, track => ({...track, lastSeen: undefined})),
@@ -382,10 +364,8 @@ export function freePorts(rows: readonly Row[]) {
 }
 
 // The row's ports nobody can reach yet, each with the item an exposure publishes.
-function targetsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
-	return Array.getSomes(
-		Array.map(endpointsOf(row, free).ports, port => Option.map(port.target, target => ({label: port.label, target})))
-	)
+function targetsOf(ports: ReturnType<typeof endpointsOf>['ports']) {
+	return Array.getSomes(Array.map(ports, port => Option.map(port.target, target => ({label: port.label, target}))))
 }
 
 function reachActionName(kind: string, listener?: ItemId) {
@@ -400,7 +380,7 @@ export function reachRequest(name: string, row: Row, free: HashMap.HashMap<ItemI
 		Array.findFirst(kind => String.startsWith(`reach-${kind}.`)(name)),
 		Option.flatMap(kind =>
 			pipe(
-				targetsOf(row, free),
+				targetsOf(endpointsOf(row, free).ports),
 				Array.findFirst(port => name === reachActionName(kind, port.target.id)),
 				Option.map(port => ({kind, port: port.target}))
 			)
@@ -418,8 +398,9 @@ function reachOf(site: InventoryItem) {
 
 // Reach: Tailnet and Public, for each free port when there are several.
 function reachItems(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>, pending: boolean) {
-	if (Array.isReadonlyArrayEmpty(endpointsOf(row, free).ports)) return []
-	const targets = targetsOf(row, free)
+	const ports = endpointsOf(row, free).ports
+	if (Array.isReadonlyArrayEmpty(ports)) return []
+	const targets = targetsOf(ports)
 	const several = targets.length > 1
 	const choices = Boolean.match(several, {
 		onFalse: () => [{label: Option.none<string>(), listener: targets[0]?.target.id}],
@@ -450,8 +431,7 @@ export function rowMenu(admin: boolean, pending: boolean, row: Row, free: HashMa
 		return Option.some({lead: [], rest: [run], swipe: Option.none()} satisfies RowMenu)
 	}
 	const owned = Option.isSome(ownerOf(item))
-	const stoppable =
-		owned && Option.isNone(Option.flatMap(ownerOf(item), String.match(/deslop-(deploy|auth)\.service$/u)))
+	const stoppable = owned && stoppableUnit(item.name)
 	const lead = Boolean.match(owned, {
 		onFalse: () => [],
 		onTrue: () =>
@@ -577,7 +557,7 @@ export function appDetail(
 	return {
 		...endpoints,
 		charted,
-		cpu: shown(figures.cpu, percentOf),
+		cpu: shown(figures.cpu, cpuPercentOf),
 		facts,
 		item,
 		jobs: Array.map(jobs, job => ({...listItem(job, now), menu: context.menu(job)})),

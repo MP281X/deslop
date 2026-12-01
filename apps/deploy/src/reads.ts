@@ -1,12 +1,12 @@
 import {Command, Route} from '@effect/ui'
 
-import {Cause, Context, Effect, Layer, Option, Schema} from 'effect'
+import {Cause, Context, Effect, Layer, Schema, Stream} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
 import {HOUR} from '@deslop/components/chart'
-import {liveAtom} from '@deslop/runtime/client/live-stream'
+import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -14,9 +14,10 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
 
-import {ExposeInput} from '#exposures/contract.ts'
+import {ReachInput} from '#exposures/contract.ts'
 import {AppId, ItemId, RunRequest} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
+import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
 
 type DeployReadFailure = typeof DeployReadFailure.Type
 export const DeployReadFailure = Schema.Union([
@@ -28,8 +29,7 @@ export const DeployReadFailure = Schema.Union([
 
 export type Operation = typeof Operation.Type
 export const Operation = Schema.TaggedUnion({
-	Expose: {input: ExposeInput},
-	Logs: {id: AppId},
+	Expose: {input: ReachInput},
 	Restart: {id: AppId},
 	Run: {request: RunRequest},
 	Stop: {id: AppId}
@@ -42,16 +42,30 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 	}) {}
 
 	const inventoryAtom = liveAtom(Client, 'inventory.watch')
-	const metricsAtom = liveAtom(Client, 'metrics.watch', {minutes: HOUR})
-	const appAtoms = Atom.family((id: AppId) => liveAtom(Client, 'metrics.app', {id}))
+	const logsAtoms = Atom.family((id: AppId) => liveAtom(Client, 'inventory.logs', {id}))
+	const metricsAtom = Client.runtime.atom(get =>
+		keepValueThroughOutages(
+			get,
+			machineHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: HOUR})))),
+			reconnectOnDrop
+		)
+	)
+	const appAtoms = Atom.family((id: AppId) =>
+		Client.runtime.atom(get =>
+			keepValueThroughOutages(
+				get,
+				appHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.app', {id})))),
+				reconnectOnDrop
+			)
+		)
+	)
 	const operationAtom = Client.runtime.fn((request: Operation) =>
 		Effect.flatMap(Client, call =>
 			Operation.match(request, {
-				Expose: input => Effect.as(writeOutcome(call('exposures.expose', input.input)), Option.none<string>()),
-				Logs: input => Effect.asSome(call('inventory.logs', {id: input.id})),
-				Restart: input => Effect.as(writeOutcome(call('inventory.restart', {id: input.id})), Option.none<string>()),
-				Run: input => Effect.as(writeOutcome(call('inventory.run', input.request)), Option.none<string>()),
-				Stop: input => Effect.as(writeOutcome(call('inventory.stop', {id: input.id})), Option.none<string>())
+				Expose: input => Effect.asVoid(writeOutcome(call('exposures.expose', input.input))),
+				Restart: input => writeOutcome(call('inventory.restart', {id: input.id})),
+				Run: input => writeOutcome(call('inventory.run', input.request)),
+				Stop: input => writeOutcome(call('inventory.stop', {id: input.id}))
 			})
 		)
 	)
@@ -59,6 +73,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		account: shell.account,
 		app: appAtoms,
 		inventory: inventoryAtom,
+		logs: logsAtoms,
 		metrics: metricsAtom,
 		operation: operationAtom
 	}
@@ -73,7 +88,7 @@ export class DeployReads extends Context.Service<DeployReads, ReturnType<typeof 
 export class Execute extends Command.Service<Execute>()('Deploy/Execute', {
 	args: {operation: Operation},
 	error: Schema.Union([DeployReadFailure, WriteError]),
-	success: Schema.Option(Schema.String)
+	success: Schema.Void
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {

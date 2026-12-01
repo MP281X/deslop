@@ -4,20 +4,19 @@ import {AsyncResult} from 'effect/reactivity'
 
 import type {ToolbarAction} from '@deslop/components/model'
 
-import {ExposeInput} from './contract.ts'
+import {ReachInput} from './contract.ts'
 
-import {ExposureName, InventoryItem} from '#inventory/contract.ts'
+import {InventoryItem} from '#inventory/contract.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
-import {shown} from '#inventory/screen.ts'
 import {machineHost} from '#machine/screen.ts'
 
 // The sheet that publishes a port, and the messages that fill it.
-export const exposuresDialogs = {Expose: {hostname: Schema.String, kind: ExposeInput.fields.kind, port: InventoryItem}}
+export const exposuresDialogs = {Expose: {hostname: Schema.String, kind: ReachInput.fields.kind, port: InventoryItem}}
 export const exposuresMessages = {
 	Expose: {},
-	ExposureKind: {kind: ExposeInput.fields.kind},
+	ExposureKind: {kind: ReachInput.fields.kind},
 	Hostname: {value: Schema.String},
-	OpenedExposure: {kind: ExposeInput.fields.kind, port: InventoryItem},
+	OpenedExposure: {kind: ReachInput.fields.kind, port: InventoryItem},
 	OpenedUrl: {url: Schema.String}
 }
 
@@ -31,18 +30,7 @@ export function exposureInput(inventory: InventoryRead, dialog: ExposeDialog) {
 		onFalse: () => pipe(snapshot, Option.flatMap(machineHost), Option.getOrElse(Function.constant(''))),
 		onTrue: () => pipe(dialog.hostname, String.trim, String.toLowerCase)
 	})
-	return {
-		hostname,
-		kind: dialog.kind,
-		name: ExposureName.make(
-			Boolean.match(publicAccess, {
-				onFalse: () => `tailnet:${shown(dialog.port.port, String.String)}`,
-				onTrue: () => `public:${hostname}`
-			})
-		),
-		port: Option.getOrElse(dialog.port.port, Function.constant(0)),
-		publicAccess
-	}
+	return {hostname, kind: dialog.kind, port: Option.getOrElse(dialog.port.port, Function.constant(0)), publicAccess}
 }
 
 // The menu that picks who can reach the port.
@@ -51,7 +39,7 @@ export function reachAction(dialog: ExposeDialog, pending: boolean) {
 		disabled: pending,
 		id: 'reach',
 		label: 'Who can reach the port',
-		menu: Array.map(ExposeInput.fields.kind.literals, kind => ({
+		menu: Array.map(ReachInput.fields.kind.literals, kind => ({
 			checked: dialog.kind === kind,
 			id: kind,
 			label: String.capitalize(kind)
@@ -69,7 +57,7 @@ export function exposeSheet(
 	const input = exposureInput(inventory, dialog)
 	return {
 		...dialog,
-		disabled: pending || !Schema.is(ExposeInput)(input),
+		disabled: pending || !Schema.is(ReachInput)(input),
 		hostname: dialog.hostname,
 		label: `Expose ${Option.getOrElse(dialog.port.process, () => dialog.port.name)}`,
 		pending,

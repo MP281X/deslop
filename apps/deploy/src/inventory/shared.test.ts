@@ -5,10 +5,11 @@ import {Array, DateTime, Effect, Option, Order, Schema, pipe} from 'effect'
 import {ExposureName, InventoryItem, ItemId, Process, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
 import {jobRequest} from './server.ts'
-import {availablePorts, portOwner, processOwner, processTrackUsage, processTree, workloads} from './shared.ts'
+import {availablePorts, processOwner, processTree, workloads} from './shared.ts'
 import type {ProcessNode} from './shared.ts'
 
 import {DeployError} from '#machine/contract.ts'
+import {processTrackUsage} from '#metrics/shared.ts'
 
 const LISTENER = InventoryItem.make({
 	address: Option.some('127.0.0.1:5173'),
@@ -232,24 +233,6 @@ it('lists an owned exposure on its own when the service it reaches is hidden', (
 	)
 })
 
-it('names who a loopback proxy to a port reaches: a publishing container first, else each listener', () => {
-	const unit = {...LISTENER, scope: Option.some<ServiceScope>('user'), unit: Option.some(UnitId.make('app.service'))}
-	const container = InventoryItem.make({
-		bindings: Option.some([{address: '0.0.0.0:5173', port: 5173, protocol: 'tcp' as const}]),
-		detail: '',
-		id: ItemId.make('docker:1'),
-		kind: 'container',
-		name: 'grafana',
-		state: 'running',
-		url: Option.none()
-	})
-	assert.deepStrictEqual(portOwner([unit], 5173), Option.some('user:app.service'))
-	assert.deepStrictEqual(portOwner([LISTENER], 5173), Option.some('process:app'))
-	assert.deepStrictEqual(portOwner([unit, container], 5173), Option.some('container:grafana'))
-	assert.deepStrictEqual(portOwner([{...unit, address: Option.some('[::1]:5173')}], 5173), Option.none())
-	assert.deepStrictEqual(portOwner([unit], 5174), Option.none())
-})
-
 it.effect(
 	'starts the one job its id names when a user and a system timer share a name',
 	Effect.fnUntraced(function* () {
@@ -349,8 +332,8 @@ it('keeps unknown CPU unknown and terminates cyclic source relationships', () =>
 })
 
 it('tracks process roles across a restart without inventing identities for matching siblings', () => {
-	const before = pipe(reads(1), processTree, processTrackUsage)
-	assert.deepStrictEqual(pipe(reads(44), processTree, processTrackUsage), before)
+	const before = processTrackUsage(reads(1))
+	assert.deepStrictEqual(processTrackUsage(reads(44)), before)
 	assert.lengthOf(before, 2)
 	assert.deepStrictEqual(
 		pipe(

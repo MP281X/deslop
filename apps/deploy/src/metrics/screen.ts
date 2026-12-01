@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, Number, Option, pipe} from 'effect'
+import {Array, Boolean, DateTime, Duration, MutableHashMap, Number, Option, Record, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -10,7 +10,8 @@ import {countOf, fractionOf, percentOf} from '@deslop/runtime/shared/format'
 import {DeployReadFailure} from '#reads'
 
 import {AppHour, MachineHistory} from './contract.ts'
-import type {Sample} from './contract.ts'
+import type {AppSample, Sample} from './contract.ts'
+import {chartWindow, roundedPercent} from './shared.ts'
 
 import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem, Snapshot} from '#inventory/contract.ts'
@@ -25,8 +26,20 @@ export type AppRead = typeof AppRead.Type
 export const metricsFields = {appHistory: AppRead, metrics: MetricsRead}
 export const metricsMessages = {AppHistory: {id: AppId, result: AppRead}, Metrics: {result: MetricsRead}}
 
-function readingsOf(value: (sample: Sample) => Option.Option<number>, history?: MachineHistory) {
-	const samples = history?.samples ?? []
+const sampleApps = new WeakMap<Sample, Option.Option<Record<AppId, AppSample>>>()
+
+function appsOf(sample: Sample) {
+	const fresh = sampleApps.get(sample)
+	if (fresh !== undefined) return fresh
+	const apps = Option.map(
+		sample.apps,
+		Record.fromIterableBy(app => app.id)
+	)
+	sampleApps.set(sample, apps)
+	return apps
+}
+
+function readingsOf(samples: readonly Sample[]) {
 	return Array.map(samples, (sample, index) => {
 		const start = DateTime.toEpochMillis(sample.since)
 		const before = pipe(
@@ -39,38 +52,67 @@ function readingsOf(value: (sample: Sample) => Option.Option<number>, history?: 
 				Boolean.match(start - before < 1500, {onFalse: () => start - 1000, onTrue: () => before})
 			),
 			time: sample.time,
-			value: value(sample)
+			value: sample.cpu
 		} satisfies Reading
 	})
 }
 
+type ChartReadings = {
+	readonly machine: readonly Reading[]
+	readonly apps: MutableHashMap.MutableHashMap<AppId, readonly Reading[]>
+}
+const charts = new WeakMap<MachineHistory, ChartReadings>()
+
+function chartReadings(history: MachineHistory) {
+	const saved = charts.get(history)
+	if (saved !== undefined) return saved
+	const chart = {apps: MutableHashMap.empty<AppId, readonly Reading[]>(), machine: readingsOf(history.samples)}
+	charts.set(history, chart)
+	return chart
+}
+
 export function appReadings(item: InventoryItem, history?: MachineHistory) {
+	if (history === undefined) return []
 	const owner = itemOwner(item)
-	return readingsOf(
-		sample =>
-			Option.flatMap(sample.apps, apps =>
-				pipe(
-					apps,
-					Array.findFirst(app => app.id === owner),
-					Option.match({onNone: Function.constant(Option.some(0)), onSome: app => app.cpu})
+	const chart = chartReadings(history)
+	return pipe(
+		chart.apps,
+		MutableHashMap.get(owner),
+		Option.getOrElse(() => {
+			const value = Array.zipWith(chart.machine, history.samples, (reading, sample) => ({
+				...reading,
+				value: Option.flatMap(appsOf(sample), apps =>
+					pipe(
+						apps,
+						Record.get(owner),
+						Option.match({
+							onNone: () => Option.liftPredicate(0, () => Duration.equals(sample.appsCoverage, sample.memoryCoverage)),
+							onSome: app => app.cpu
+						})
+					)
 				)
-			),
-		history
+			}))
+			MutableHashMap.set(chart.apps, owner, value)
+			return value
+		})
 	)
 }
 
 export function machineReadings(history?: MachineHistory) {
-	return readingsOf(sample => sample.cpu, history)
+	if (history === undefined) return []
+	return chartReadings(history).machine
 }
 
 export function appFigures(item: InventoryItem, latest?: Sample) {
 	const processes = Option.getOrElse(item.processes, Array.empty)
-	const reading = Option.flatMap(latest?.apps ?? Option.none(), apps =>
-		Array.findFirst(apps, app => app.id === itemOwner(item))
+	const reading = pipe(
+		Option.fromUndefinedOr(latest),
+		Option.flatMap(appsOf),
+		Option.flatMap(Record.get(itemOwner(item)))
 	)
 	const cpu = Array.flatMap(processes, process => Option.toArray(process.cpu))
 	return {
-		cpu: Boolean.match(Array.isArrayNonEmpty(cpu), {
+		cpu: Boolean.match(Array.isArrayNonEmpty(cpu) && cpu.length === processes.length, {
 			onFalse: () => Option.flatMap(reading, app => app.cpu),
 			onTrue: () => Option.some(Number.sumAll(cpu))
 		}),
@@ -105,11 +147,26 @@ export function restartReason(restarts: readonly DateTime.Utc[], now: DateTime.U
 	return `Restarted ${recent.length} times in 10 min`
 }
 
-// What the chart says beside its title.
-export function summary(readings: readonly Reading[]) {
-	const values = Array.getSomes(Array.map(readings, reading => reading.value))
+export function cpuPercentOf(value: number) {
+	const rounded = roundedPercent(value)
+	if (rounded !== 0 && Math.abs(rounded) < 0.1) return `${rounded.toPrecision(2)}%`
+	return percentOf(rounded)
+}
+
+// The note uses the same window and clipping as the chart.
+export function summary(readings: readonly Reading[], now: DateTime.Utc) {
+	const start = chartWindow(Duration.hours(1), now).start
+	const values = pipe(
+		readings,
+		Array.map(reading => {
+			const left = DateTime.max(reading.from, start)
+			const right = DateTime.min(reading.time, now)
+			return Option.filter(reading.value, () => DateTime.isLessThan(left, right))
+		}),
+		Array.getSomes
+	)
 	if (Array.isArrayEmpty(values)) return ''
-	return `peak ${percentOf(Array.reduce(values, 0, Number.max))} · mean ${percentOf(Number.sumAll(values) / values.length)}`
+	return `peak ${cpuPercentOf(Array.reduce(values, 0, Number.max))} · mean ${cpuPercentOf(Number.sumAll(values) / values.length)}`
 }
 
 // What the history pane says about itself: a failed or stale read, or a source's problem; nothing when all is well.
@@ -118,9 +175,19 @@ export function historyStatus(
 	snapshot: Snapshot
 ) {
 	const history = Option.getOrUndefined(AsyncResult.value(model.metrics))
-	const state = readState([model.metrics, model.appHistory])
+	const app = Option.getOrUndefined(AsyncResult.value(model.appHistory))
+	const state = readState([model.metrics])
+	const process = readState([model.appHistory])
 	if (Option.contains(state, 'failed')) return {retry: true, text: 'Couldn’t load history'}
 	if (Option.isSome(state) || history?.stale === true) return {retry: true, text: 'History may be out of date'}
+	if (Option.contains(process, 'failed')) return {retry: true, text: 'Couldn’t load process history'}
+	if (Option.isSome(process)) return {retry: true, text: 'Process history may be out of date'}
+	if (Option.isSome(app?.processError ?? Option.none())) {
+		return {retry: true, text: 'Process history may be out of date'}
+	}
+	if (Option.isSome(app?.restartError ?? Option.none())) {
+		return {retry: true, text: 'Restart history may be out of date'}
+	}
 	const problems = [
 		...Array.flatMap(snapshot.sources, source =>
 			Option.toArray(Option.map(source.error, reason => `${source.name}: ${reason}`))

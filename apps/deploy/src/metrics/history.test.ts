@@ -1,22 +1,22 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, DateTime, Duration, Effect, Fiber, Option, Queue, Ref, Stream, pipe} from 'effect'
-
-import {TestClock} from 'effect/testing'
+import {Array, Boolean, DateTime, Duration, HashMap, Option, pipe} from 'effect'
 
 import {CgroupPath} from './contract.ts'
-import type {AppHour, Sample} from './contract.ts'
+import type {Sample} from './contract.ts'
 import {
+	alignedSamples,
 	appCgroup,
 	appShares,
 	cgroupUsage,
 	counters,
+	EMPTY_HISTORY,
 	expired,
-	history,
+	historySamples,
 	linuxDisks,
-	makeAppHistories,
 	rollup,
-	sample
+	sample,
+	updateHistory
 } from './history.ts'
 
 import {AppId} from '#inventory/contract.ts'
@@ -35,84 +35,9 @@ const POINT = {
 }
 const APP = AppId.make('service:user:app.service')
 
-it.effect(
-	'shares and replays an app reading, and stops only after its last viewer leaves',
-	Effect.fnUntraced(function* () {
-		const processReads = yield* Ref.make(0)
-		const restartReads = yield* Ref.make(0)
-		const watch = yield* makeAppHistories(
-			() =>
-				pipe(
-					processReads,
-					Ref.update(count => count + 1),
-					Effect.as([])
-				),
-			(_input, time) =>
-				pipe(
-					restartReads,
-					Ref.update(count => count + 1),
-					Effect.as([time])
-				)
-		)
-		const first = yield* Queue.unbounded<AppHour>()
-		const second = yield* Queue.unbounded<AppHour>()
-		const viewer = yield* pipe(
-			watch({id: APP}),
-			Stream.runForEach(hour => Queue.offer(first, hour)),
-			Effect.forkChild({startImmediately: true})
-		)
-		const initial = yield* Queue.take(first)
-		yield* TestClock.adjust('1 second')
-		const later = yield* pipe(
-			watch({id: APP}),
-			Stream.runForEach(hour => Queue.offer(second, hour)),
-			Effect.forkChild({startImmediately: true})
-		)
-		assert.deepStrictEqual(yield* Queue.take(second), initial)
-		yield* TestClock.adjust('4 seconds')
-		const tick = yield* Queue.take(first)
-		assert.deepStrictEqual(yield* Queue.take(second), tick)
-		assert.strictEqual(yield* Ref.get(processReads), 2)
-		assert.strictEqual(yield* Ref.get(restartReads), 2)
-
-		yield* Fiber.interrupt(viewer)
-		yield* TestClock.adjust('5 seconds')
-		assert.deepStrictEqual((yield* Queue.take(second)).time, yield* DateTime.now)
-		yield* Fiber.interrupt(later)
-		yield* TestClock.adjust('5 seconds')
-		assert.strictEqual(yield* Ref.get(processReads), 3)
-		assert.strictEqual(yield* Ref.get(restartReads), 3)
-
-		const now = yield* DateTime.now
-		assert.deepStrictEqual(
-			yield* Stream.runHead(watch({id: APP})),
-			Option.some({processes: [], restarts: [now], time: now})
-		)
-	}, Effect.scoped)
-)
-
-it.effect(
-	'reads each watched app for itself',
-	Effect.fnUntraced(function* () {
-		const watch = yield* makeAppHistories(
-			() => Effect.succeed([]),
-			input => Effect.succeed([DateTime.makeUnsafe(input.id.length)])
-		)
-		const other = AppId.make('service:user:other.service')
-		// The first app's viewer stays until the clock moves, so both apps are watched at once.
-		const first = yield* Effect.forkChild(Stream.runCollect(Stream.take(watch({id: APP}), 2)), {startImmediately: true})
-		const second = yield* Stream.runHead(watch({id: other}))
-		yield* TestClock.adjust('5 seconds')
-		assert.deepStrictEqual(
-			Array.map(yield* Fiber.join(first), hour => hour.restarts),
-			[[DateTime.makeUnsafe(APP.length)], [DateTime.makeUnsafe(APP.length)]]
-		)
-		assert.deepStrictEqual(
-			Option.map(second, hour => hour.restarts),
-			Option.some([DateTime.makeUnsafe(other.length)])
-		)
-	}, Effect.scoped)
-)
+function history(samples: readonly Sample[], range: Duration.Duration, now: DateTime.Utc) {
+	return historySamples(updateHistory(EMPTY_HISTORY, samples, range, now).slots)
+}
 
 it('measures CPU deltas and leaves resets and gaps unmeasured', () => {
 	const previous = counters('cpu 100 0 100 600 0 0 0 0', '100 0', DateTime.makeUnsafe(30_000))
@@ -172,7 +97,7 @@ it('weights an existing rollup by its coverage and counts missing apps as zero',
 	const stored = [
 		{
 			...POINT,
-			apps: Option.some([{cpu: Option.some(80), cpuCoverage: Duration.seconds(9), id: APP, memory: 1000}]),
+			apps: Option.some([{cpu: Option.some(80), cpuCoverage: Option.some(Duration.seconds(9)), id: APP, memory: 1000}]),
 			appsCoverage: Duration.seconds(9),
 			cpu: Option.some(50),
 			cpuCoverage: Duration.seconds(9),
@@ -372,4 +297,41 @@ it('keeps a buffered point while its range still shows it', () => {
 	const point = {...POINT, since: DateTime.makeUnsafe(0), step: Duration.seconds(10)}
 	assert.isFalse(expired(point, DateTime.makeUnsafe(610_000)))
 	assert.isTrue(expired(point, DateTime.makeUnsafe(610_001)))
+})
+
+it('updates the affected slot without moving the others, and includes the rolling left edge', () => {
+	const now = DateTime.makeUnsafe(3_639_000)
+	const range = Duration.hours(1)
+	const edge = {...POINT, since: DateTime.makeUnsafe(0), step: Duration.minutes(1), time: DateTime.makeUnsafe(40_000)}
+	const future = {...edge, since: DateTime.makeUnsafe(3_600_000), time: DateTime.makeUnsafe(3_640_000)}
+	const first = updateHistory(EMPTY_HISTORY, [edge, future], range, now)
+	assert.strictEqual(HashMap.size(first.slots), 1)
+	assert.strictEqual(HashMap.getUnsafe(first.slots, 2), edge)
+	const second = updateHistory(first, [], range, DateTime.makeUnsafe(3_639_500))
+	assert.strictEqual(HashMap.getUnsafe(second.slots, 2), edge)
+	const third = updateHistory(second, [], range, DateTime.makeUnsafe(3_640_000))
+	assert.strictEqual(HashMap.size(third.slots), 1)
+	assert.strictEqual(HashMap.getUnsafe(third.slots, 61), future)
+	const aligned = alignedSamples(third.slots, range, DateTime.makeUnsafe(3_640_000))
+	assert.strictEqual(aligned.length, 60)
+	assert.deepStrictEqual(Array.getSomes(aligned), [future])
+})
+
+it('keeps CPU with unknown coverage as a single point and leaves its aggregate unmeasured', () => {
+	const legacy = {
+		...POINT,
+		apps: Option.some([{cpu: Option.some(30), cpuCoverage: Option.none(), id: APP, memory: 100}]),
+		appsCoverage: Duration.seconds(1),
+		since: DateTime.makeUnsafe(1000),
+		step: Duration.seconds(10),
+		time: DateTime.makeUnsafe(1000)
+	}
+	assert.deepStrictEqual(appCpu(history([legacy], Duration.minutes(10), DateTime.makeUnsafe(1000))), Option.some(30))
+	const measured = {
+		...POINT,
+		apps: Option.some([{cpu: Option.some(40), id: APP, memory: 100}]),
+		appsCoverage: Duration.seconds(1),
+		time: DateTime.makeUnsafe(2000)
+	}
+	assert.deepStrictEqual(appCpu(rollup(measured, [legacy])), Option.none())
 })

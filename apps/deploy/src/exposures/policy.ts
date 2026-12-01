@@ -1,9 +1,11 @@
-import {Array, Function, Option, Record, String, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Option, Record, Schema, String, pipe} from 'effect'
 
-import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
+import {RuntimeConfig} from '@deslop/runtime/shared/schema'
 
-import type {Exposure, ExposeInput} from './contract.ts'
+import {ExposeInput} from './contract.ts'
+import type {Exposure, ReachInput} from './contract.ts'
 
+import {ExposureName, PortOwner} from '#inventory/contract.ts'
 import type {Serve} from '#proxies/contract.ts'
 import {CADDY_ADMIN_PORT} from '#proxies/server.ts'
 
@@ -16,24 +18,47 @@ export function reservedPort(port: number) {
 	)
 }
 
-// What answers on a port, as Deploy reads it: the inventory's owner, none when nothing listens, and the Deslop runtime it reports, if any.
-export type Listener = {readonly owner: Option.Option<string>; readonly runtime: Option.Option<RuntimeConfig>}
+// Only a fresh, unambiguous owner and a definitive local HTTP probe are publication evidence.
+export type Listener = typeof Listener.Type
+export const Listener = Schema.TaggedUnion({
+	Absent: PortOwner.cases.Absent.fields,
+	Found: {...PortOwner.cases.Found.fields, runtime: Schema.Option(RuntimeConfig)},
+	Unavailable: PortOwner.cases.Unavailable.fields
+})
+
+export const reachExposure = Effect.fnUntraced(function* (
+	input: ReachInput,
+	listener: Extract<Listener, {readonly _tag: 'Found'}>
+) {
+	const name = Option.match(listener.runtime, {
+		onNone: () =>
+			Boolean.match(input.kind === 'public', {
+				onFalse: () => `tailnet:${input.port}`,
+				onTrue: () => `public:${input.hostname}`
+			}),
+		onSome: runtime => runtime.name
+	})
+	return {...input, name: yield* Schema.decodeEffect(ExposeInput.fields.name)(ExposureName.make(name))}
+})
 
 // Why `exposure` may not be published over what now listens on its port; none when it may.
-export function refusal(exposure: Omit<ExposeInput, 'publicAccess'>, listener: Listener) {
+export function refusal(exposure: Omit<ExposeInput, 'publicAccess'>, listener: typeof Listener.cases.Found.Type) {
 	const reserved = reservedPort(exposure.port)
 	if (Option.isSome(reserved)) return reserved
-	// A Deslop app runs as `deslop-<name>` and says so at its runtime endpoint; a preview or dev server only says so.
+	// A managed unit and its runtime must name the same app; the runtime alone can name a preview.
+	const owner = pipe(
+		listener.owner,
+		String.match(/^user:deslop-([a-z0-9-]+?)(?:\.service)?$/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match[1]))
+	)
+	if (Option.exists(listener.runtime, runtime => Option.exists(owner, unit => runtime.name !== unit))) {
+		return Option.some(`The runtime on port ${exposure.port} does not match its service`)
+	}
+
 	return pipe(
 		listener.runtime,
 		Option.map(runtime => runtime.name),
-		Option.orElse(() =>
-			pipe(
-				listener.owner,
-				Option.flatMap(String.match(/^user:deslop-([a-z0-9-]+?)(?:\.service)?$/u)),
-				Option.flatMap(match => Option.fromUndefinedOr(match[1]))
-			)
-		),
+		Option.orElse(() => owner),
 		Option.flatMap(name =>
 			Option.match(listener.runtime, {
 				onNone: () => Option.some(`${name} did not say how it runs; publish it once it answers`),
@@ -73,21 +98,23 @@ export function ownedConflict(owned: readonly Exposure[], exposure: Exposure) {
 	return Option.none()
 }
 
-// Why a saved exposure is not published at this restore: nothing listens on its port, its port changed owner, or it may no longer be published. The row is kept, so it is published again once its saved owner listens on the port again; a new owner is never published under it, though it is still served until the proxy takes the withdrawal.
-export function restoreRefusal(row: Exposure, listener: Listener) {
-	return Option.match(listener.owner, {
-		onNone: () => Option.some(`Nothing listens on 127.0.0.1:${row.port}, so it is not published until its owner does`),
-		onSome: current =>
-			pipe(
-				row.owner,
-				Option.filter(saved => saved !== current),
-				Option.map(
-					saved =>
-						`Port ${row.port} now belongs to ${current}, not ${saved}, so Deploy withdraws this site; it returns when ${saved} listens again`
-				),
-				Option.orElse(() => refusal(row, listener))
-			)
-	})
+// A fresh owner mismatch is definitive even when the new listener's HTTP probe cannot answer.
+export function restoreRefusal(row: Exposure, listener: PortOwner) {
+	if (PortOwner.isAnyOf(['Unavailable'])(listener)) return Option.some(listener.reason)
+	if (PortOwner.isAnyOf(['Absent'])(listener)) {
+		return Option.some(`Nothing listens on 127.0.0.1:${row.port}, so it is not published until its owner does`)
+	}
+	return pipe(
+		row.owner,
+		Option.filter(saved => saved !== listener.owner),
+		Option.map(saved => {
+			// A bare executable's ownership stamp is private, not a process label.
+			if (String.startsWith('process:')(saved) || String.startsWith('process:')(listener.owner)) {
+				return `Port ${row.port} now has a different listener, so Deploy withdraws this site; it returns when its saved owner listens again`
+			}
+			return `Port ${row.port} now belongs to ${listener.owner}, not ${saved}, so Deploy withdraws this site; it returns when ${saved} listens again`
+		})
+	)
 }
 
 // Whether this tailnet row's own mapping, and only that, is what Tailscale Serve holds for its port.
