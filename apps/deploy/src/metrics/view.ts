@@ -22,7 +22,7 @@ export function historyChart<H, C, S>(
 		readings,
 		restarts,
 		ruler,
-		summary: summary(readings),
+		summary: summary(readings, screen.now),
 		title: 'CPU · last hour',
 		unit: '%'
 	})

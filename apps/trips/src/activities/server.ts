@@ -23,13 +23,13 @@ import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
-import {Activity, ActivityPropsJson, ChannelId, Retirement, ShowAction} from './contract.ts'
-import type {ActivityProps, Leg} from './contract.ts'
-import {activityProps, islandOf} from './shared.ts'
+import {Activity, ActivityProps, ActivityPropsJson, ChannelId, Retirement, ShowAction} from './contract.ts'
+import type {Leg} from './contract.ts'
+import {islandOf, flightWords} from './shared.ts'
 import {startAnswers} from './start.ts'
 
 import type {Flight, FlightId, TravelTime} from '#flights/contract.ts'
-import {isStale, line, stepOf} from '#flights/shared.ts'
+import {line, stepOf} from '#flights/shared.ts'
 import type {Journey} from '#flights/shared.ts'
 import type {Device} from '#push/contract.ts'
 import {PushError} from '#push/contract.ts'
@@ -215,7 +215,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			}
 			const body = {
 				aps: {
-					alert: startAlert(showing.flight),
+					alert: startAlert(showing.flight, showing.now),
 					// The day's link: the phone opens the flight the day is at when it is tapped, since an activity's attributes never change.
 					attributes: {url: `${SCHEMES[target.bundle]}://day/${Array.headNonEmpty(showing.journey).id}`},
 					'attributes-type': 'LiveActivityAttributes',
@@ -401,14 +401,13 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				context: {alerts: Record.ReadonlyRecord<string, readonly Alert[]>; travel: readonly TravelTime[]}
 			) {
 				const current = stepOf(journey, now, context.travel)
-				const stale = isStale(current.flight, now)
-				const step = activityProps(journey, current, context.travel, stale)
+				const step = ActivityProps.make(flightWords(journey, current, context.travel))
 				const showing = {
 					flight: current.flight,
 					journey,
 					leg: window.leg,
 					now,
-					props: Option.match(Option.fromUndefinedOr(islandOf(current.flight, step, context.travel, stale)), {
+					props: Option.match(Option.fromUndefinedOr(islandOf(current.flight, step, context.travel)), {
 						onNone: () => step,
 						onSome: words => ({...step, island: words})
 					}),

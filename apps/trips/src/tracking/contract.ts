@@ -13,6 +13,9 @@ export const FaFlight = Schema.Struct({
 	actual_out: Schema.OptionFromOptionalNullOr(Schema.DateTimeUtcFromString),
 	aircraft_type: Schema.OptionFromOptionalNullOr(Schema.String),
 	cancelled: Schema.Boolean,
+	destination: Schema.OptionFromOptionalNullOr(
+		Schema.Struct({code_iata: Schema.OptionFromOptionalNullOr(Schema.String)})
+	),
 	diverted: Schema.Boolean,
 	estimated_in: Schema.OptionFromOptionalNullOr(Schema.DateTimeUtcFromString),
 	estimated_out: Schema.OptionFromOptionalNullOr(Schema.DateTimeUtcFromString),

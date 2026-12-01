@@ -4,9 +4,9 @@ import type {ToolbarAction} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
-import type {OpmUi} from '#view'
+import type {ChapterDrawing} from '#view'
 
-import type {ChapterRow} from './screen.ts'
+import type {ChapterRow} from './shared.ts'
 
 // The toolbar: the reader's page turns and list, the series menu, and the way out.
 export function toolbarOf(screen: OpmScreen): readonly ToolbarAction[] {
@@ -47,13 +47,13 @@ export function gridOf(width: number) {
 	return {columns, tile: Number.max(0, Math.floor((width - 32 - 14 * (columns - 1)) / columns))}
 }
 
-function trailingOf<H, C, S>(host: H, ui: OpmUi<H, C, S>, progress: ChapterRow['progress']) {
+function trailingOf<H, C, S>(host: H, ui: ChapterDrawing<H, C, S>, progress: ChapterRow['progress']) {
 	if (progress === undefined) return undefined
 	return ui.text(host, {color: hues.opm, fontSize: 15, lineHeight: 20}, progress.text)
 }
 
 // The chapters as the rows of one section; the progress of a chapter in hand reads in the hue.
-export function chapterRows<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
+export function chapterRows<H, C, S>(host: H, screen: OpmScreen, ui: ChapterDrawing<H, C, S>) {
 	return ui.section(
 		host,
 		'',
@@ -75,7 +75,7 @@ export function chapterRows<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C,
 }
 
 // The chapters as a grid of covers.
-export function chapterGrid<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
+export function chapterGrid<H, C, S>(host: H, screen: OpmScreen, ui: ChapterDrawing<H, C, S>) {
 	return ui.grid(
 		host,
 		screen,

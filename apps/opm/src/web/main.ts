@@ -4,22 +4,41 @@ import {Mount, Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
 
-import {Array, Boolean, Effect, Function, Layer, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	Effect,
+	Equal,
+	Exit,
+	Function,
+	HashSet,
+	Layer,
+	MutableRef,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Queue,
+	Schema,
+	Stream,
+	pipe
+} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
-import {Layout, ListDetail, Toolbar, WatchLayout, ink, styles, webStyle} from '@deslop/components/web'
+import {Layout, ListDetail, Notice, Toolbar, WatchLayout, ink, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
-import {OpmApp, imaged, resized} from '#app'
+import {OpmApp, coverSettled, imaged, resized, visibleCovers} from '#app'
 import type {OpmScreen} from '#app'
 import {ChapterTokens, OpmRoute, layerOpm} from '#reads'
-import {Workspace} from '#view'
-import type {OpmUi} from '#view'
+import {Workspace, chapterContents} from '#view'
+import type {ChapterDrawing, ChapterPane, OpmUi} from '#view'
 
-import type {ChapterRow} from '#chapters/screen.ts'
+import {ChapterKey} from '#chapters/contract.ts'
+import type {ChapterRow} from '#chapters/shared.ts'
 import {pageAspect, pageImage} from '#chapters/shared.ts'
 
 type ImageEvent = typeof ImageEvent.Type
@@ -39,32 +58,97 @@ const nextFrame = Effect.callback<void>(resume => {
 	return Effect.sync(() => cancelAnimationFrame(frame))
 })
 
+const coverOrder = Order.make<Element>((a, b) => {
+	if (a === b) return 0
+	if ((a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) return -1
+	return 1
+})
+
+function covers(item: Element) {
+	const descendants = Array.fromIterable(item.querySelectorAll('[data-opm-cover]'))
+	if (item.matches('[data-opm-cover]')) return [item, ...descendants]
+	return descendants
+}
+
+function coverNodes(nodes: NodeList) {
+	return Array.flatMap(Array.fromIterable(nodes), node => {
+		if (node instanceof Element) return covers(node)
+		return []
+	})
+}
+
+function mountList(node: HTMLElement, id: string, send: (keys: readonly ChapterKey[]) => void) {
+	const key = `opm:list:${id}`
+	const scroller = Option.getOrElse(scrollerOf(node), Function.constant(node))
+	function save() {
+		if (scroller.clientHeight > 0) sessionStorage.setItem(key, `${scroller.scrollTop}`)
+	}
+	scroller.scrollTo({
+		top: pipe(
+			Option.fromNullOr(sessionStorage.getItem(key)),
+			Option.flatMap(Number.parse),
+			Option.getOrElse(Function.constant(0))
+		)
+	})
+	scroller.addEventListener('scroll', save, {passive: true})
+	const visible = MutableRef.make(HashSet.empty<Element>())
+	function publish() {
+		send(
+			pipe(
+				MutableRef.get(visible),
+				Array.sort(coverOrder),
+				Array.map(item => Schema.decodeUnknownOption(ChapterKey)(item.getAttribute('data-opm-cover'))),
+				Array.getSomes
+			)
+		)
+	}
+	const viewport = new IntersectionObserver(
+		entries => {
+			MutableRef.update(visible, current =>
+				Array.reduce(entries, current, (shown, entry) => {
+					const target = Equal.byReferenceUnsafe(entry.target)
+					if (entry.isIntersecting && entry.intersectionRatio > 0) return HashSet.add(shown, target)
+					return HashSet.remove(shown, target)
+				})
+			)
+			publish()
+		},
+		{root: scroller}
+	)
+	Array.forEach(covers(node), item => viewport.observe(item))
+	const observer = new MutationObserver(records => {
+		const removed = Array.flatMap(records, record => coverNodes(record.removedNodes))
+		Array.forEach(removed, item => viewport.unobserve(item))
+		Array.forEach(records, record => Array.forEach(coverNodes(record.addedNodes), item => viewport.observe(item)))
+		if (Array.isReadonlyArrayEmpty(removed)) return
+		MutableRef.update(visible, shown =>
+			Array.reduce(removed, shown, (keep, item) => HashSet.remove(keep, Equal.byReferenceUnsafe(item)))
+		)
+		publish()
+	})
+	observer.observe(node, {childList: true, subtree: true})
+	return () => {
+		observer.disconnect()
+		viewport.disconnect()
+		scroller.removeEventListener('scroll', save)
+	}
+}
+
 const ListPosition = Mount.makeStream(
 	'Opm/ListPosition',
 	{args: {active: Schema.Boolean, id: Schema.String}},
-	(node: HTMLElement, _initial, changes) =>
+	(node: unknown, _initial, changes) =>
 		Stream.switchMap(changes, state => {
-			if (!state.active) return Stream.never
-			return Stream.callback<never>(() =>
+			if (!(node instanceof HTMLElement) || !state.active) return Stream.empty
+			return Stream.callback<readonly ChapterKey[]>(queue =>
 				Effect.acquireRelease(
 					Effect.andThen(
 						nextFrame,
-						Effect.sync(() => {
-							const key = `opm:list:${state.id}`
-							const scroller = Option.getOrElse(scrollerOf(node), Function.constant(node))
-							function save() {
-								if (scroller.clientHeight > 0) sessionStorage.setItem(key, `${scroller.scrollTop}`)
-							}
-							scroller.scrollTo({
-								top: pipe(
-									Option.fromNullOr(sessionStorage.getItem(key)),
-									Option.flatMap(Number.parse),
-									Option.getOrElse(Function.constant(0))
-								)
+						Effect.sync(() =>
+							mountList(node, state.id, keys => {
+								Queue.offerUnsafe(queue, keys)
 							})
-							scroller.addEventListener('scroll', save, {passive: true})
-							return () => scroller.removeEventListener('scroll', save)
-						})
+						)
 					),
 					remove => Effect.sync(remove)
 				)
@@ -91,20 +175,34 @@ function imageEvents(image: HTMLImageElement, type: ImageEvent) {
 	)
 }
 
-const PageShape = Mount.makeStream('Opm/PageShape', {args: {}}, (node: unknown) => {
+function loadedImage(image: HTMLImageElement) {
+	return Effect.acquireUseRelease(
+		Effect.succeed(image),
+		node =>
+			pipe(
+				imageEvents(node, 'load'),
+				Stream.merge(imageEvents(node, 'error')),
+				Stream.map(() => pageAspect(node.naturalWidth, node.naturalHeight)),
+				pageImage
+			),
+		(node, exit) =>
+			Effect.sync(() => {
+				if (!node.complete || (Exit.isSuccess(exit) && exit.value <= 0)) node.removeAttribute('src')
+			})
+	)
+}
+
+const PageShape = Mount.makeStream('Opm/PageShape', {args: {}}, (node: unknown) =>
+	Stream.fromEffect(loadedImage(imageOf(node)))
+)
+
+const CoverShape = Mount.makeStream('Opm/CoverShape', {args: {}}, (node: unknown) => {
 	const image = imageOf(node)
 	return Stream.fromEffect(
-		pipe(
-			imageEvents(image, 'load'),
-			Stream.merge(imageEvents(image, 'error')),
-			Stream.map(() => pageAspect(image.naturalWidth, image.naturalHeight)),
-			pageImage,
-			Effect.tap(aspect =>
-				Effect.sync(() => {
-					// Release the stalled request so Reload page can start a fresh one.
-					if (aspect <= 0) image.removeAttribute('src')
-				})
-			)
+		Effect.tap(loadedImage(image), aspect =>
+			Effect.sync(() => {
+				if (aspect <= 0) image.hidden = true
+			})
 		)
 	)
 })
@@ -124,7 +222,7 @@ function Page<M>(h: Html.H<M>, screen: OpmScreen, page: OpmScreen['pages'][numbe
 	return screen
 		.watch(
 			h.img,
-			Mount.map(PageShape({}), aspect => imaged(page.src, aspect))
+			Mount.map(PageShape({}), aspect => imaged(page.index, page.src, aspect))
 		)
 		.key(page.src)
 		.attrs({alt: `Page ${page.index + 1}`, draggable: 'false', referrerpolicy: 'no-referrer', src: page.src})
@@ -162,29 +260,23 @@ function Reader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 
 const muted = webStyle({color: styles.line.color})
 
-const HideBrokenCover = Mount.makeStream('Opm/HideBrokenCover', {args: {}}, (node: unknown) => {
-	const image = imageOf(node)
-	return pipe(
-		imageEvents(image, 'error'),
-		Stream.tap(() =>
-			Effect.sync(() => {
-				image.hidden = true
-			})
-		),
-		Stream.drain
-	)
-})
-
-function CoverImage<M>(h: Html.H<M>, src?: string) {
-	if (src === undefined) return undefined
-	return h.img
+function CoverImage<M>(h: Html.H<M>, screen: OpmScreen, row: ChapterRow) {
+	const src = row.cover
+	if (src === undefined || !HashSet.has(screen.loadCovers, row.data.id)) return undefined
+	return screen
+		.watch(
+			h.img,
+			Mount.map(CoverShape({}), () => coverSettled(row.data.id, src))
+		)
 		.key(src)
 		.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src})
-		.onMount(HideBrokenCover({}))
 }
 
-function Cover<M>(h: Html.H<M>, row: ChapterRow) {
-	return h.span.class('opm-cover').attr('aria-hidden', 'true').children(CoverImage(h, row.cover))
+function Cover<M>(h: Html.H<M>, screen: OpmScreen, row: ChapterRow) {
+	return h.span
+		.class('opm-cover')
+		.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
+		.children(CoverImage(h, screen, row))
 }
 
 function Tile<M>(h: Html.H<M>, screen: OpmScreen, row: ChapterRow) {
@@ -196,9 +288,9 @@ function Tile<M>(h: Html.H<M>, screen: OpmScreen, row: ChapterRow) {
 		.children(
 			h.span
 				.class('opm-poster')
-				.attr('aria-hidden', 'true')
+				.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
 				.children(
-					CoverImage(h, row.cover),
+					CoverImage(h, screen, row),
 					row.progress !== undefined &&
 						h.span
 							.class('opm-progress')
@@ -213,12 +305,27 @@ function Tile<M>(h: Html.H<M>, screen: OpmScreen, row: ChapterRow) {
 		)
 }
 
-const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
-	...webComponents<never>({hue: hues.opm}),
-	chapters: (h, _screen, options, content) =>
-		h.div.onMount(ListPosition({active: options.active, id: options.id})).children(content),
-	cover: (h, _screen, row) => Cover(h, row),
+const components = webComponents<never>({hue: hues.opm})
+
+const chapterDrawing: ChapterDrawing<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
+	...components,
+	cover: (h, screen, row) => Cover(h, screen, row),
 	grid: (h, _screen, tiles) => h.div.class('opm-grid').children(tiles),
+	tile: (h, screen, row) => Tile(h, screen, row)
+}
+
+function Chapters(h: Html.H<never>, library: ChapterPane) {
+	return library.screen
+		.watch(
+			h.div,
+			Mount.map(ListPosition({active: library.active, id: library.id}), keys => visibleCovers(library.id, keys))
+		)
+		.children(chapterContents(h, chapterDrawing, library))
+}
+
+const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
+	...chapterDrawing,
+	chapters: (h, library) => h.lazy(Chapters, library),
 	mark,
 	reader: Reader,
 	stage: (h, screen, parts) => {
@@ -227,16 +334,28 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 			return Layout(h, {
 				content: h.div.class('opm-reading').children(
 					h.div.class('opm-toolbar').children(Toolbar(h, parts.toolbar)),
-					h.div.class('opm-panes').children(
-						parts.list !== undefined &&
-							h.section
-								.key('beside')
-								.class('opm-list')
-								.attr('aria-label', 'Chapters')
-								.style({flexBasis: `${screen.listWidth}px`})
-								.children(parts.list),
-						parts.reader
-					)
+					(parts.readingNotice.catalogue !== undefined || parts.readingNotice.save !== undefined) &&
+						h.div
+							.key('reading-notice')
+							.style({paddingTop: '52px'})
+							.children(
+								parts.readingNotice.catalogue !== undefined &&
+									Notice(h, parts.readingNotice.catalogue.text, parts.readingNotice.catalogue.retry),
+								parts.readingNotice.save !== undefined && Notice(h, parts.readingNotice.save)
+							),
+					h.div
+						.key('reading-panes')
+						.class('opm-panes')
+						.children(
+							parts.list !== undefined &&
+								h.section
+									.key('beside')
+									.class('opm-list')
+									.attr('aria-label', 'Chapters')
+									.style({flexBasis: `${screen.listWidth}px`})
+									.children(parts.list),
+							parts.reader
+						)
 				)
 			})
 		}
@@ -247,8 +366,7 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 			)
 			.class('opm')
 			.children(content(), parts.notice)
-	},
-	tile: (h, screen, row) => Tile(h, screen, row)
+	}
 }
 
 const App = OpmApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))

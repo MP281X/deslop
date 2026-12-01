@@ -2,61 +2,25 @@ import {
 	Array,
 	DateTime,
 	Duration,
-	Effect,
 	Function,
+	HashMap,
+	HashSet,
 	Number,
 	Option,
-	RcMap,
+	Order,
 	Record,
-	Schedule,
 	Schema,
-	Stream,
 	String,
 	Struct,
 	pipe
 } from 'effect'
 
-import {SqlSchema} from 'effect/sql'
-import type {SqlClient} from 'effect/sql'
+import {CpuCounters, HistoryMinutes, LoadAverages} from './contract.ts'
+import type {AppSample, CgroupPath, Counters, Disk, Point, Sample} from './contract.ts'
+import {chartWindow} from './shared.ts'
 
-import {
-	AppHistory,
-	CpuCounters,
-	HistoryMinutes,
-	LoadAverages,
-	MachineSample,
-	ProcessSample,
-	Sample
-} from './contract.ts'
-import type {AppHour, AppSample, CgroupPath, Counters, Disk, Point} from './contract.ts'
-
-import type {AppId, AppRequest} from '#inventory/contract.ts'
+import type {AppId} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
-
-// Each app's viewers share its latest reading until the last one leaves.
-export const makeAppHistories = Effect.fnUntraced(function* (
-	processHistory: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<AppHour['processes'], DeployError>,
-	restarts: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<AppHour['restarts'], DeployError>
-) {
-	const histories = yield* RcMap.make({
-		lookup: (id: AppId) =>
-			Stream.share(
-				Stream.fromEffectSchedule(
-					Effect.gen(function* () {
-						const time = yield* DateTime.now
-						const hour = yield* Effect.all(
-							{processes: processHistory({id}, time), restarts: restarts({id}, time)},
-							{concurrency: 'unbounded'}
-						)
-						return {...hour, time}
-					}),
-					Schedule.spaced(Duration.seconds(5))
-				),
-				{capacity: 1, replay: 1, strategy: 'sliding'}
-			)
-	})
-	return (input: AppRequest) => Stream.unwrap(RcMap.get(histories, input.id))
-})
 
 // Each range's series spacing, so its 60 slots hold a few points each. A series keeps its range.
 export const SERIES = {
@@ -83,10 +47,13 @@ export function resolution(range: Duration.Duration) {
 	return Duration.divideUnsafe(range, 60)
 }
 
-export function chartWindow(range: Duration.Duration, now: DateTime.Utc) {
-	const slot = Duration.toMillis(resolution(range))
-	const end = DateTime.mapEpochMillis(now, value => Math.ceil(value / slot) * slot)
-	return {end, start: DateTime.subtractDuration(end, range)}
+// Slot IDs are calendar boundaries, not offsets in a moving window.
+function slotAt(slot: Duration.Duration, time: DateTime.Utc) {
+	return Math.ceil(DateTime.toEpochMillis(time) / Duration.toMillis(slot))
+}
+
+function firstSlot(slot: Duration.Duration, time: DateTime.Utc) {
+	return slotAt(slot, time) - 59
 }
 
 // Average known readings by how long each was measured, so unread time between them weighs nothing.
@@ -111,11 +78,6 @@ function coverageSum(bucket: readonly Sample[], coverage: (point: Sample, index:
 	return Array.reduce(bucket, Duration.zero, (sum, point, index) => Duration.sum(sum, coverage(point, index)))
 }
 
-// How long an app's CPU was measured in a point that measured apps; one missing from it used nothing for as long as the point measured.
-function cpuCoverage(app: Option.Option<AppSample>, point: Sample) {
-	return Option.match(app, {onNone: () => point.appsCoverage, onSome: found => found.cpuCoverage})
-}
-
 // A bucket's samples as one point: its use averaged over the bucket, so a short spike still counts; sizes and totals from the latest.
 function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 	if (bucket.length === 1) return bucket[0]
@@ -133,13 +95,11 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 	// An app missing from a point that measured apps used nothing then, for as long as the point measured; one just started has no CPU reading yet, so its CPU average counts only the time it was read.
 	function appMean(
 		id: AppId,
-		coverage: (app: Option.Option<AppSample>, point: Sample) => Duration.Duration,
+		coverage: (point: Sample, index: number) => Duration.Duration,
 		read: (app: AppSample) => Option.Option<number>
 	) {
-		return mean(
-			reported,
-			(point, index) => coverage(appPoint(id, index), point),
-			(_point, index) => Option.match(appPoint(id, index), {onNone: () => Option.some(0), onSome: read})
+		return mean(reported, coverage, (_point, index) =>
+			Option.match(appPoint(id, index), {onNone: () => Option.some(0), onSome: read})
 		)
 	}
 	const last = Array.lastNonEmpty(bucket)
@@ -159,20 +119,36 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 								)
 							)
 						),
-						id => ({
-							cpu: appMean(id, cpuCoverage, app => app.cpu),
-							cpuCoverage: coverageSum(reported, (point, index) => cpuCoverage(appPoint(id, index), point)),
-							id,
-							memory: pipe(
-								appMean(
-									id,
-									(_app, point) => point.appsCoverage,
-									app => Option.some(app.memory)
-								),
-								Option.getOrElse(Function.constant(0)),
-								Number.round(0)
+						id => {
+							const durations = Option.all(
+								Array.map(reported, (point, index) =>
+									Option.match(appPoint(id, index), {
+										onNone: () => Option.some(point.appsCoverage),
+										onSome: found => found.cpuCoverage
+									})
+								)
 							)
-						})
+							return {
+								cpu: Option.flatMap(durations, weights =>
+									appMean(
+										id,
+										(_point, index) => weights[index] ?? Duration.zero,
+										app => app.cpu
+									)
+								),
+								cpuCoverage: Option.map(durations, weights => Array.reduce(weights, Duration.zero, Duration.sum)),
+								id,
+								memory: pipe(
+									appMean(
+										id,
+										point => point.appsCoverage,
+										app => Option.some(app.memory)
+									),
+									Option.getOrElse(Function.constant(0)),
+									Number.round(0)
+								)
+							}
+						}
 					)
 				)
 		}),
@@ -212,7 +188,9 @@ export function rollup(point: Point, stored: readonly Sample[]) {
 				point.apps,
 				Array.map(app => ({
 					...app,
-					cpuCoverage: Option.match(app.cpu, {onNone: () => Duration.zero, onSome: () => point.appsCoverage})
+					cpuCoverage: Option.some(
+						Option.match(app.cpu, {onNone: () => Duration.zero, onSome: () => point.appsCoverage})
+					)
 				}))
 			),
 			since: point.time,
@@ -226,22 +204,84 @@ export function rollup(point: Point, stored: readonly Sample[]) {
 	})
 }
 
-// A series' points as the range's slots, one merged point each.
-export function history(samples: readonly Sample[], minutes: Duration.Duration, now: DateTime.Utc) {
-	const window = chartWindow(minutes, now)
-	const slot = resolution(minutes)
-	return pipe(
-		Array.filter(
-			samples,
-			value => DateTime.isGreaterThan(value.time, window.start) && DateTime.isLessThanOrEqualTo(value.time, now)
-		),
-		Array.groupBy(
-			value =>
-				`${Number.clamp(Math.ceil(Duration.toMillis(DateTime.distance(window.start, value.time)) / Duration.toMillis(slot)) - 1, {maximum: 59, minimum: 0})}`
-		),
-		Record.values,
-		Array.map(merge)
+export const EMPTY_HISTORY = {
+	raw: HashMap.empty<number, {readonly key: number; readonly row: Sample}>(),
+	slots: HashMap.empty<number, Sample>(),
+	time: Option.none<DateTime.Utc>()
+}
+
+// Keep committed buckets when the pending buffer flushes; reproject only slots whose inputs changed.
+export function updateHistory(
+	previous: typeof EMPTY_HISTORY,
+	changed: readonly Sample[],
+	range: Duration.Duration,
+	now: DateTime.Utc
+) {
+	const window = chartWindow(range, now)
+	const slot = resolution(range)
+	const start = {dirty: HashSet.empty<number>(), raw: previous.raw}
+	function index(next: typeof start, row: Sample, id: number) {
+		const old = Option.getOrUndefined(HashMap.get(next.raw, id))
+		if (DateTime.isLessThanOrEqualTo(row.time, window.start)) {
+			if (old === undefined) return next
+			return {dirty: HashSet.add(next.dirty, old.key), raw: HashMap.remove(next.raw, id)}
+		}
+		// The fraction of a slot at the left of the rolling window belongs in its first slot.
+		const key = Number.max(firstSlot(slot, now), slotAt(slot, row.time))
+		const visible = DateTime.isLessThanOrEqualTo(row.time, now)
+		if (
+			old?.row === row &&
+			old.key === key &&
+			Option.exists(previous.time, at => DateTime.isLessThanOrEqualTo(row.time, at) === visible)
+		) {
+			return next
+		}
+		return {
+			dirty: pipe(next.dirty, HashSet.add(key), HashSet.add(old?.key ?? key)),
+			raw: HashMap.set(next.raw, id, {key, row})
+		}
+	}
+	const projected = Array.reduce(
+		changed,
+		HashMap.reduce(previous.raw, start, (next, bucket, id) => index(next, bucket.row, id)),
+		(next, row) => index(next, row, DateTime.toEpochMillis(row.since))
 	)
+
+	// Future rows are kept until visible if the wall clock moved backwards.
+	const affected = pipe(
+		HashMap.values(projected.raw),
+		Array.fromIterable,
+		Array.filter(bucket => HashSet.has(projected.dirty, bucket.key)),
+		Array.filter(bucket => DateTime.isLessThanOrEqualTo(bucket.row.time, now)),
+		Array.sort(Order.mapInput(DateTime.Order, (bucket: {readonly row: Sample}) => bucket.row.since)),
+		Array.groupBy(bucket => `${bucket.key}`),
+		Record.values
+	)
+	return {
+		raw: projected.raw,
+		slots: pipe(
+			previous.slots,
+			HashMap.removeMany(projected.dirty),
+			HashMap.setMany(
+				Array.map(affected, bucket => [bucket[0].key, merge(Array.map(bucket, point => point.row))] as const)
+			)
+		),
+		time: Option.some(now)
+	}
+}
+
+export function historySamples(slots: HashMap.HashMap<number, Sample>) {
+	return pipe(
+		HashMap.toEntries(slots),
+		Array.sort(Order.mapInput(Order.Number, (entry: readonly [number, Sample]) => entry[0])),
+		Array.map(entry => entry[1])
+	)
+}
+
+// Tool and chart use the same projected buckets; absent slots are gaps, not zeros.
+export function alignedSamples(samples: HashMap.HashMap<number, Sample>, range: Duration.Duration, now: DateTime.Utc) {
+	const first = firstSlot(resolution(range), now)
+	return Array.makeBy(60, index => HashMap.get(samples, first + index))
 }
 
 // One measurement, before it joins a series.
@@ -409,7 +449,7 @@ export type AppReading = {
 	total: Duration.Duration
 }
 
-// Each app holding at least 1 MiB, with its CPU since the previous reading as a share of the whole machine, measured per cgroup so one that restarted or appeared doesn't hide the others; `total` counts the machine's CPU time in /proc/stat's 10 ms ticks.
+// Each app holding at least 1 MiB, with its CPU since the previous reading as a share of the whole machine. The total is unknown if any of its current cgroups has no comparable reading.
 export function appShares(current: AppReading, previous: Option.Option<AppReading>) {
 	const elapsed = Option.match(previous, {
 		onNone: () => Duration.zero,
@@ -435,131 +475,14 @@ export function appShares(current: AppReading, previous: Option.Option<AppReadin
 				)
 			)
 			return {
-				cpu: Array.match(deltas, {
-					onEmpty: () => Option.none(),
-					onNonEmpty: () =>
-						Option.some(
-							pipe(
-								(Number.sumAll(deltas) / 1000 / Duration.toMillis(elapsed)) * 100,
-								Number.clamp({maximum: 100, minimum: 0}),
-								Number.round(2)
-							)
-						)
-				}),
+				cpu: pipe(
+					(Number.sumAll(deltas) / 1000 / Duration.toMillis(elapsed)) * 100,
+					Number.clamp({maximum: 100, minimum: 0}),
+					Option.liftPredicate(() => deltas.length === cgroups.length)
+				),
 				id,
 				memory: Number.round(Number.sumAll(Array.map(cgroups, cgroup => cgroup[1].memory)) / 1024, 0) * 1024
 			}
 		})
 	)
-}
-
-// The history's tables, as the sampler writes them and the charts read them.
-export function makeStore(sql: SqlClient.SqlClient) {
-	// Each machine point with its app rows as one array; the merge patch drops an unmeasured CPU's null key, and a stored app's CPU counts as measured for the whole point, which its row doesn't record. A point that measured apps without rows has an empty array; one that never measured them has none.
-	const joinedSamples = sql`SELECT s.*,
-		CASE WHEN COUNT(a.app) = 0 THEN CASE WHEN s.appsCoverage > 0 THEN '[]' END ELSE
-			json_group_array(json_patch('{}', json_object('id', a.app, 'cpu', a.cpu, 'cpuCoverage', CASE WHEN a.cpu IS NULL THEN 0 ELSE s.appsCoverage END, 'memory', a.memory)))
-		END AS apps
-		FROM ${sql(MachineSample.table)} s
-		LEFT JOIN ${sql(AppHistory.table)} a ON a.step = s.step AND a.since = s.since`
-	// The stored point of each series that a measurement at this time joins.
-	const listBuckets = SqlSchema.findAll({
-		Request: Sample.fields.time,
-		Result: Sample,
-		execute: time =>
-			sql`${joinedSamples} WHERE ${sql.or(
-				Array.map(Record.values(SERIES), spacing => {
-					const step = Duration.toMillis(spacing)
-					return sql`(s.step = ${step} AND s.since >= ${Math.floor(time / step) * step} AND s.since < ${(Math.floor(time / step) + 1) * step})`
-				})
-			)} GROUP BY s.step, s.since`
-	})
-	const saveMachineSamples = SqlSchema.void({
-		Request: Schema.NonEmptyArray(MachineSample.insert),
-		execute: rows => sql`INSERT OR REPLACE INTO ${sql(MachineSample.table)} ${sql.insert(rows)}`
-	})
-	const deleteAppSamples = SqlSchema.void({
-		Request: Schema.NonEmptyArray(MachineSample.insert),
-		execute: rows =>
-			sql`DELETE FROM ${sql(AppHistory.table)} WHERE ${sql.or(
-				Array.map(rows, row => sql`(step = ${row.step} AND since = ${row.since})`)
-			)}`
-	})
-	const saveAppSamples = SqlSchema.void({
-		Request: Schema.NonEmptyArray(AppHistory.insert),
-		execute: rows => sql`INSERT INTO ${sql(AppHistory.table)} ${sql.insert(rows)}`
-	})
-	// Statements of at most 500 rows, well inside SQLite's bound on variables however many apps a backlog holds.
-	const saveSamples = Effect.fnUntraced(function* (rows: Array.NonEmptyReadonlyArray<Sample>) {
-		const machines = pipe(
-			rows,
-			Array.map(row => Struct.omit(row, ['apps'])),
-			Array.chunksOf(500)
-		)
-		yield* Effect.forEach(machines, saveMachineSamples, {concurrency: 1})
-		yield* Effect.forEach(machines, deleteAppSamples, {concurrency: 1})
-		yield* pipe(
-			rows,
-			Array.flatMap(row =>
-				pipe(
-					row.apps,
-					Option.getOrElse(Array.empty),
-					Array.map(app => ({app: app.id, cpu: app.cpu, memory: app.memory, since: row.since, step: row.step}))
-				)
-			),
-			Array.chunksOf(500),
-			Effect.forEach(saveAppSamples, {concurrency: 1})
-		)
-	})
-	// One series from a bucket before the range's start: a point covers at most its step, so none that ends inside the range is missed.
-	const listSeries = SqlSchema.findAll({
-		Request: Schema.Struct({after: Sample.fields.since, step: Sample.fields.step}),
-		Result: Sample,
-		execute: query =>
-			sql`${joinedSamples} WHERE s.step = ${query.step} AND s.since > ${query.after} GROUP BY s.step, s.since ORDER BY s.since`
-	})
-	const listProcessSamples = SqlSchema.findAll({
-		Request: Schema.Struct({
-			after: ProcessSample.fields.time,
-			app: ProcessSample.fields.app,
-			now: ProcessSample.fields.time
-		}),
-		Result: ProcessSample,
-		execute: query =>
-			sql`SELECT * FROM ${sql(ProcessSample.table)} WHERE app = ${query.app} AND time > ${query.after} AND time <= ${query.now} ORDER BY time`
-	})
-	const saveProcessSamples = SqlSchema.void({
-		Request: Schema.NonEmptyArray(ProcessSample.insert),
-		execute: rows => sql`INSERT OR REPLACE INTO ${sql(ProcessSample.table)} ${sql.insert(rows)}`
-	})
-	const deleteProcessSamples = SqlSchema.void({
-		Request: ProcessSample.fields.time,
-		execute: before => sql`DELETE FROM ${sql(ProcessSample.table)} WHERE time <= ${before}`
-	})
-	// Each series keeps its range, and a bucket goes once all of it has aged out.
-	const deleteExpired = SqlSchema.void({
-		Request: Sample.fields.time,
-		execute: now =>
-			Effect.forEach(
-				[AppHistory.table, MachineSample.table],
-				table =>
-					sql`DELETE FROM ${sql(table)} WHERE ${sql.or(
-						Array.map(
-							HistoryMinutes.literals,
-							minutes =>
-								sql`(step = ${Duration.toMillis(SERIES[minutes])} AND since < ${now - Duration.toMillis(Duration.minutes(minutes)) - Duration.toMillis(SERIES[minutes])})`
-						)
-					)}`,
-				{concurrency: 1}
-			)
-	})
-	return {
-		deleteExpired,
-		deleteProcessSamples,
-		listBuckets,
-		listProcessSamples,
-		listSeries,
-		saveProcessSamples,
-		saveSamples
-	}
 }

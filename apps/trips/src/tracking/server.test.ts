@@ -17,6 +17,7 @@ import {
 	Record,
 	Ref,
 	Schema,
+	Stream,
 	Struct,
 	pipe
 } from 'effect'
@@ -142,6 +143,7 @@ it.layer(NodeServices.layer)(test =>
 			]
 			const operation = yield* Schema.decodeEffect(FaFlight)({
 				cancelled: false,
+				destination: {code_iata: 'LHR'},
 				diverted: false,
 				estimated_out: DateTime.formatIso(DateTime.addDuration(now, Duration.minutes(230))),
 				fa_flight_id: 'BAW553-1761600000-schedule-0001',
@@ -168,8 +170,8 @@ it.layer(NodeServices.layer)(test =>
 					Layer.provide(
 						Layer.mock(Flights, {
 							find: id => Effect.succeed(Array.findFirst(tickets, flight => flight.id === id)),
-							list: Effect.succeed(tickets),
-							replace: (_, after) => Queue.offer(replaced, after)
+							replace: (_, after) => Queue.offer(replaced, after),
+							watch: Stream.concat(Stream.make({flights: tickets, travel: []}), Stream.never)
 						})
 					),
 					Layer.provide(
@@ -218,6 +220,7 @@ it.layer(NodeServices.layer)(test =>
 function lateReport(now: DateTime.Utc, number: string) {
 	return Schema.decodeEffect(FaFlight)({
 		cancelled: false,
+		destination: {code_iata: 'LHR'},
 		diverted: false,
 		estimated_out: DateTime.formatIso(DateTime.addDuration(now, Duration.minutes(200))),
 		fa_flight_id: `BAW${number}-1761600000-schedule-0001`,
@@ -259,8 +262,8 @@ it.layer(NodeServices.layer)(test =>
 					Layer.provide(
 						Layer.mock(Flights, {
 							find: id => Effect.succeed(Array.findFirst([first, second], flight => flight.id === id)),
-							list: Effect.succeed([first, second]),
-							replace: (_, after) => Queue.offer(replaced, after)
+							replace: (_, after) => Queue.offer(replaced, after),
+							watch: Stream.concat(Stream.make({flights: [first, second], travel: []}), Stream.never)
 						})
 					),
 					Layer.provide(

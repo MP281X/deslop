@@ -539,7 +539,7 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 							)
 						),
 						!parts.wide &&
-							detailLayout.opened &&
+							parts.detailVisible &&
 							options.selection
 								.back(screen<M>('detail'), 'dismissed')
 								.children(

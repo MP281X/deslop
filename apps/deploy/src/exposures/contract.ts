@@ -9,22 +9,28 @@ import {ExposureName} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 // Public exposure needs explicit consent, which is checked and not kept.
-export type ExposeInput = typeof ExposeInput.Type
-export const ExposeInput = Schema.Struct({
+export type ReachInput = typeof ReachInput.Type
+export const ReachInput = Schema.Struct({
 	hostname: Schema.String.check(
 		Schema.isMaxLength(253),
 		Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u)
 	),
 	kind: Schema.Literals(['tailnet', 'public']),
-	name: ExposureName.check(Schema.isNonEmpty(), Schema.isMaxLength(260)),
 	port: Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024})),
 	publicAccess: Schema.Boolean
 })
 
+// MCP callers still choose the exact ownership name; the page uses the listener's identity.
+export type ExposeInput = typeof ExposeInput.Type
+export const ExposeInput = ReachInput.mapFields(fields => ({
+	...fields,
+	name: ExposureName.check(Schema.isNonEmpty(), Schema.isMaxLength(260))
+}))
+
 export const ExposuresRpcs = RpcGroup.make(
 	Rpc.make('exposures.expose', {
 		error: Schema.Union([AuthError, DeployError]),
-		payload: ExposeInput,
+		payload: ReachInput,
 		success: Schema.String
 	}).middleware(RpcAdmin)
 )

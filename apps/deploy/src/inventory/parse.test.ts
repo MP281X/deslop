@@ -25,12 +25,16 @@ it('accepts canonical apps in the managed user slice, but not helpers or jobs', 
 		`${unit('deslop-metrics', 'deslop', '=job.timer')}\nTriggeredBy`,
 		unit('deslop-setup', 'deslop', '', 'oneshot'),
 		unit('deslop-scope-update', 'deslop'),
-		unit('deslop-caddy', 'app'),
+		unit('deslop-deploy-caddy', 'deslop'),
 		unit('foreign', 'deslop')
 	]
-	assert.deepStrictEqual(ownedUnits(Array.join(properties, '\n\n')), HashSet.make(UnitId.make('deslop-scope.service')))
+	assert.deepStrictEqual(
+		ownedUnits(Array.join(properties, '\n\n')).owned,
+		HashSet.make(UnitId.make('deslop-scope.service'))
+	)
 	assert.deepStrictEqual(appUnit(AppId.make('service:system:deslop-scope.service')), Option.none())
 	assert.deepStrictEqual(appUnit(AppId.make('service:user:deslop-*.service')), Option.none())
+	assert.deepStrictEqual(appUnit(AppId.make('service:user:deslop-deploy-caddy.service')), Option.none())
 })
 
 it('samples only processes in the matching user manager and slice', () => {
@@ -104,8 +108,8 @@ it('gives no reason for a unit that recovered after it was listed', () => {
 it('reads a quoted process name and keeps a dual-stack wildcard within loopback reach', () => {
 	const socket = Option.getOrThrow(socketLine('tcp LISTEN 0 5 *:31000 *:* users:(("name"quote",pid=111,fd=5))'))
 	assert.deepStrictEqual(
-		Option.map(socket.process, process => process.name),
-		Option.some('name"quote')
+		Array.map(socket.processes, process => process.name),
+		['name"quote']
 	)
 	assert.isTrue(ipv4Reachable(socket.address))
 	assert.isFalse(ipv4Reachable('[::]:31000'))

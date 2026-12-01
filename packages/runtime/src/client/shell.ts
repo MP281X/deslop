@@ -14,6 +14,7 @@ import {
 	Predicate,
 	Schema,
 	Stream,
+	SubscriptionRef,
 	pipe
 } from 'effect'
 import type {Duration} from 'effect'
@@ -24,6 +25,7 @@ import {RpcClient, RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 
 import type {Absent} from '@deslop/components/model'
+import {DetailPane} from '@deslop/components/model'
 
 import {accountLifecycle, signOutPresentation, signOutProblem} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
@@ -243,6 +245,11 @@ export function readState(reads: readonly AsyncResult.AsyncResult<unknown, unkno
 	if (Array.some(reads, read => Option.isSome(blockingFailure(read)))) return Option.some<ReadState>('failed')
 	if (Array.some(reads, AsyncResult.isFailure)) return Option.some<ReadState>('stale')
 	return Option.none<ReadState>()
+}
+
+// A list/detail workspace reports the pane the host actually draws, not a second interpretation of its route.
+export function observeDetailPane<M>(toMessage: (visible: boolean) => M) {
+	return Stream.map(Stream.unwrap(DetailPane.useSync(SubscriptionRef.changes)), toMessage)
 }
 
 type SessionView = typeof SessionView.Type
@@ -498,23 +505,26 @@ export function shellApp<
 		elements: View.Vocabulary<V>,
 		view: (h: View.WithTags<never, unknown, V>, screen: AppScreen<Parts>) => View.Content<never, R>
 	) {
-		return Component.withElements(elements)({
-			message: Schema.Never,
-			model: Schema.Null,
-			name: 'App',
-			props: options.props
-		}).make({
-			init: Function.constNull,
-			update: Function.constNull,
-			view: h =>
-				AppShell(h, {
-					view: shell =>
-						options.screen(h, {
-							key: `${shell.accountGeneration}`,
-							props: {now: shell.now, route: h.props.route},
-							view: screen => view(h, {...screen, ...shell, problem: problemOf(screen, shell, options.missing)})
-						})
-				})
-		})
+		return pipe(
+			Component.withElements(elements)({
+				message: Schema.Never,
+				model: Schema.Null,
+				name: 'App',
+				props: options.props
+			}).make({
+				init: Function.constNull,
+				update: Function.constNull,
+				view: h =>
+					AppShell(h, {
+						view: shell =>
+							options.screen(h, {
+								key: `${shell.accountGeneration}`,
+								props: {now: shell.now, route: h.props.route},
+								view: screen => view(h, {...screen, ...shell, problem: problemOf(screen, shell, options.missing)})
+							})
+					})
+			}),
+			Component.provide(Layer.effect(DetailPane, SubscriptionRef.make(false)), {local: true})
+		)
 	}
 }

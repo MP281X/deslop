@@ -28,8 +28,8 @@ import {executeProcess} from '@deslop/runtime/server/process'
 
 import {InventoryItem, ItemId, Process, ProcessIdFromString, Timer, UnitId} from './contract.ts'
 import type {AppId, ProcessId, ServiceScope} from './contract.ts'
-import {commandLabel, maskArguments} from './labels.ts'
-import {appUnitName, ownedUnits, probeSocket, socketLine, socketUnit, unitFailures} from './parse.ts'
+import {executableLabel} from './labels.ts'
+import {appUnitName, jobUnit, ownedUnits, probeSocket, socketLine, socketUnit, unitFailures} from './parse.ts'
 
 import {DeployError} from '#machine/contract.ts'
 
@@ -51,24 +51,72 @@ export type Command = ReturnType<typeof commandRunner>
 type Unit = typeof Unit.Type
 const Unit = Schema.Struct({active: Schema.String, description: Schema.String, sub: Schema.String, unit: UnitId})
 
-// A JSON listing whose malformed rows are skipped, while an unreadable listing fails.
-function systemctlRows<A>(command: Command, args: string[], row: Schema.Decoder<A>) {
-	return pipe(
-		command('systemctl', args),
-		Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
-		Effect.map(rows => Array.getSomes(Array.map(rows, item => Schema.decodeUnknownOption(row)(item))))
-	)
-}
-
 // The units of these names that are owned apps.
 export function appDetails(command: Command, names: readonly UnitId[]) {
-	return Effect.map(
+	return pipe(
 		command(
 			'systemctl',
 			['--user', 'show', '--all', '--property=Id,LoadState,Slice,TriggeredBy,Type', '--', ...names],
 			'3 seconds'
 		),
-		ownedUnits
+		Effect.map(ownedUnits),
+		Effect.flatMap(report => {
+			if (Array.every(names, name => HashSet.has(report.checked, name))) return Effect.succeed(report.owned)
+			return DeployError.make({message: 'App ownership could not be read'})
+		})
+	)
+}
+
+type TimerMicros = typeof TimerMicros.Type
+const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: 2 ** 53 - 1, minimum: 1}))
+
+function managerFlags(scope: ServiceScope) {
+	if (scope === 'system') return []
+	return ['--user']
+}
+
+// Both inventory and Run now use the same manager's timer evidence. Only a known next start participates in ordering.
+export function scheduledUnits(command: Command, scope: ServiceScope) {
+	return pipe(
+		command('systemctl', [...managerFlags(scope), 'list-timers', '--all', '--output=json', '--no-pager']),
+		Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
+		// A malformed timer cannot authorize a job or hide a different timer's valid target.
+		Effect.map(rows =>
+			pipe(
+				rows,
+				Array.map(item => Schema.decodeUnknownOption(Timer)(item)),
+				Array.getSomes
+			)
+		),
+		Effect.map(
+			Array.reduce(HashMap.empty<UnitId, Option.Option<DateTime.Utc>>(), (scheduled, timer: Timer) =>
+				pipe(
+					timer.activates,
+					Option.filter(jobUnit),
+					Option.match({
+						onNone: () => scheduled,
+						onSome: unit =>
+							HashMap.set(
+								scheduled,
+								unit,
+								pipe(
+									[
+										Option.flatten(HashMap.get(scheduled, unit)),
+										Option.map(Schema.decodeUnknownOption(TimerMicros)(timer.next), micros =>
+											DateTime.makeUnsafe(Math.floor(micros / 1000))
+										)
+									],
+									Array.getSomes,
+									Array.match({
+										onEmpty: Option.none,
+										onNonEmpty: values => Option.some(Array.min(values, DateTime.Order))
+									})
+								)
+							)
+					})
+				)
+			)
+		)
 	)
 }
 
@@ -77,77 +125,65 @@ export const units = Effect.fnUntraced(function* (command: Command, system: bool
 		onFalse: Function.constant('user' as const),
 		onTrue: Function.constant('system' as const)
 	})
-	const scopeFlags = Boolean.match(system, {onFalse: () => ['--user'], onTrue: () => []})
+	const scopeFlags = managerFlags(scope)
 	// Each systemctl call costs a few hundred milliseconds, so the timers and units are read side by side.
 	const listed = yield* Effect.all(
 		{
-			rows: systemctlRows(
-				command,
-				[...scopeFlags, 'list-units', '--all', '--type=service', '--output=json', '--no-pager'],
-				Unit
+			rows: Effect.flatMap(
+				command('systemctl', [...scopeFlags, 'list-units', '--all', '--type=service', '--output=json', '--no-pager']),
+				Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Unit)))
 			),
-			timers: systemctlRows(command, [...scopeFlags, 'list-timers', '--all', '--output=json', '--no-pager'], Timer)
+			scheduled: scheduledUnits(command, scope)
 		},
 		{concurrency: 'unbounded'}
-	)
-	const scheduled = HashMap.fromIterable(
-		Array.getSomes(
-			Array.map(listed.timers, timer =>
-				Option.map(
-					timer.activates,
-					unit => [unit, Option.map(timer.next, next => DateTime.mapEpochMillis(next, Math.floor))] as const
-				)
-			)
-		)
 	)
 	const failed = pipe(
 		listed.rows,
 		Array.filter(row => row.active === 'failed'),
 		Array.map(row => row.unit)
 	)
-	const owned = yield* Array.match(
-		pipe(
-			listed.rows,
-			Array.map(row => row.unit),
-			Array.filter(name => !system && appUnitName(name) && !HashMap.has(scheduled, name))
-		),
-		{
-			onEmpty: () => Effect.succeed(HashSet.empty<UnitId>()),
-			onNonEmpty: Effect.fnUntraced(function* (names) {
-				return yield* Effect.catch(appDetails(command, names), cause =>
-					Effect.as(Effect.logWarning('App ownership could not be read', cause), HashSet.empty<UnitId>())
-				)
-			})
-		}
+	const names = pipe(
+		listed.rows,
+		Array.map(row => row.unit),
+		Array.filter(name => !system && appUnitName(name) && !HashMap.has(listed.scheduled, name))
 	)
-	// Optional failure diagnostics accompany the listed description and failed state; an unreadable reason leaves the diagnostic absent.
-	const failures = Option.getOrElse(
-		Option.flatten(
-			yield* pipe(
-				command(
-					'systemctl',
-					[
-						...scopeFlags,
-						'show',
-						...failed,
-						'-p',
-						'Id,ActiveState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp',
-						'--timestamp=unix'
-					],
-					'3 seconds'
-				),
-				Effect.map(unitFailures),
-				Effect.option,
-				Effect.when(Effect.succeed(Array.isReadonlyArrayNonEmpty(failed)))
-			)
-		),
-		() => unitFailures('')
+	const metadata = yield* Effect.all(
+		{
+			// A diagnostic failure doesn't make an otherwise readable service disappear.
+			failures: Array.match(failed, {
+				onEmpty: () => Effect.succeed(unitFailures('')),
+				onNonEmpty: Effect.fnUntraced(function* (failedUnits) {
+					return yield* pipe(
+						command(
+							'systemctl',
+							[
+								...scopeFlags,
+								'show',
+								'-p',
+								'Id,ActiveState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp',
+								'--timestamp=unix',
+								'--',
+								...failedUnits
+							],
+							'3 seconds'
+						),
+						Effect.option,
+						Effect.map(reason => unitFailures(Option.getOrElse(reason, Function.constant(''))))
+					)
+				})
+			}),
+			owned: Array.match(names, {
+				onEmpty: () => Effect.succeed(HashSet.empty<UnitId>()),
+				onNonEmpty: listedNames => appDetails(command, listedNames)
+			})
+		},
+		{concurrency: 'unbounded'}
 	)
 	return Array.map(listed.rows, row =>
 		InventoryItem.make({
 			active: row.active === 'active',
 			detail: `${scope} · ${row.description}`,
-			failure: Record.get(failures, row.unit),
+			failure: Record.get(metadata.failures, row.unit),
 			health: Boolean.match(row.active === 'failed', {
 				onFalse: Function.constant('quiet' as const),
 				onTrue: Function.constant('error' as const)
@@ -155,13 +191,13 @@ export const units = Effect.fnUntraced(function* (command: Command, system: bool
 			id: ItemId.make(`${scope}:${row.unit}`),
 			kind: 'service',
 			name: row.unit,
-			next: Option.flatten(HashMap.get(scheduled, row.unit)),
-			owned: Option.liftPredicate(true, () => HashSet.has(owned, row.unit)),
+			next: Option.flatten(HashMap.get(listed.scheduled, row.unit)),
+			owned: Option.liftPredicate(true, () => HashSet.has(metadata.owned, row.unit)),
 			running:
 				row.active === 'activating' ||
 				row.active === 'deactivating' ||
 				(row.active === 'active' && row.sub === 'running'),
-			scheduled: pipe(scheduled, HashMap.get(row.unit), Option.map(Function.constTrue)),
+			scheduled: pipe(listed.scheduled, HashMap.get(row.unit), Option.map(Function.constTrue)),
 			scope: Option.some(scope),
 			state: Boolean.match(row.active === 'active', {
 				onFalse: () => `${row.active} · ${row.sub}`,
@@ -211,105 +247,22 @@ const makeProbe = Effect.fnUntraced(function* (http: HttpClient.HttpClient) {
 	}
 })
 
-// Each listener with its unit, the app a Node listener's working directory names, and whether it answers HTTP. A PID whose start time changed while it was read was reused, so its listener keeps none of what was read.
-function portItems(
-	sockets: readonly Option.Option.Value<ReturnType<typeof socketLine>>[],
-	probe: Probe,
-	source: {
-		readonly cwd: (pid: ProcessId) => Effect.Effect<Option.Option<string>>
-		readonly owner: (pid: ProcessId) => Effect.Effect<Option.Option<{scope: ServiceScope; unit: UnitId}>>
-		readonly start: (pid: ProcessId) => Effect.Effect<Option.Option<string>>
-	}
-) {
-	return Effect.gen(function* () {
-		const metadata = HashMap.fromIterable(
-			yield* pipe(
-				Array.getSomes(Array.map(sockets, socket => socket.process)),
-				Array.dedupeWith((left, right) => left.pid === right.pid),
-				Effect.forEach(
-					Effect.fnUntraced(function* (process) {
-						const start = yield* source.start(process.pid)
-						const read = {
-							cwd: yield* Boolean.match(String.startsWith('node')(process.name), {
-								onFalse: () => Effect.succeedNone,
-								onTrue: () => source.cwd(process.pid)
-							}),
-							owner: yield* source.owner(process.pid),
-							start
-						}
-						if (Option.isNone(start) || !Equal.equals(start, yield* source.start(process.pid))) {
-							return [
-								process.pid,
-								{cwd: Option.none<string>(), owner: Option.none(), start: Option.none<string>()}
-							] as const
-						}
-						return [process.pid, read] as const
-					}),
-					{concurrency: 8}
-				)
-			)
-		)
-		return yield* Effect.forEach(
-			sockets,
-			Effect.fnUntraced(function* (socket) {
-				const origin = Option.flatMap(socket.process, process => HashMap.get(metadata, process.pid))
-				const owner = Option.flatMap(origin, process => process.owner)
-				const process = Option.flatMap(socket.process, match => {
-					if (!String.startsWith('node')(match.name)) return Option.liftPredicate(match.name, String.isNonEmpty)
-					return pipe(
-						Option.flatMap(origin, reading => reading.cwd),
-						Option.match({
-							onNone: () => match.name,
-							onSome: cwd =>
-								Option.match(String.match(/\/apps\/([^/]+)(?:\/|$)/u)(cwd), {
-									onNone: () => match.name,
-									onSome: app => app[1] ?? ''
-								})
-						}),
-						Option.liftPredicate(String.isNonEmpty)
-					)
-				})
-				const response = yield* Boolean.match(probeSocket(socket, Option.getOrElse(process, Function.constant(''))), {
-					onFalse: () => Effect.succeed(Option.none<{http: boolean; ui: boolean}>()),
-					onTrue: () =>
-						probe(
-							socket.port,
-							Option.match(socket.process, {
-								onNone: Function.constant(''),
-								onSome: listener =>
-									pipe(
-										origin,
-										Option.flatMap(value => value.start),
-										Option.match({onNone: Function.constant(''), onSome: start => `${listener.pid}:${start}`})
-									)
-							})
-						)
-				})
-				return InventoryItem.make({
-					address: Option.some(socket.address),
-					detail: `${socket.address} · ${Option.getOrElse(process, Function.constant('process unavailable'))}`,
-					http: Option.some(Option.exists(response, value => value.http)),
-					id: ItemId.make(`port:${socket.protocol}:${socket.address}`),
-					kind: 'port',
-					name: socket.address,
-					port: Option.some(socket.port),
-					process,
-					protocol: Option.some(
-						Boolean.match(socket.protocol === 'udp', {
-							onFalse: Function.constant('tcp' as const),
-							onTrue: Function.constant('udp' as const)
-						})
-					),
-					scope: Option.map(owner, found => found.scope),
-					state: socket.state,
-					ui: Option.some(Option.exists(response, value => value.ui)),
-					unit: Option.map(owner, found => found.unit),
-					url: Option.none()
-				})
-			}),
-			{concurrency: 8}
-		)
-	})
+export type ReadSocket = {
+	readonly identities: readonly Option.Option<{owner: string; stamp: string}>[]
+	readonly item: InventoryItem
+}
+type SocketProcess = {
+	readonly cwd: Option.Option<string>
+	readonly executable: Option.Option<string>
+	readonly identity: Option.Option<{owner: string; stamp: string}>
+	readonly unit: Option.Option<{scope: ServiceScope; unit: UnitId}>
+}
+
+const UNREADABLE_SOCKET_PROCESS: SocketProcess = {
+	cwd: Option.none(),
+	executable: Option.none(),
+	identity: Option.none(),
+	unit: Option.none()
 }
 
 // The comm field can contain ')' and spaces, so fields begin after its last closing parenthesis.
@@ -321,30 +274,157 @@ function statFields(stat: string) {
 	)
 }
 
+function socketStart(fs: FileSystem.FileSystem, pid: ProcessId) {
+	return Effect.flatMap(fs.readFileString(`/proc/${pid}/stat`), stat =>
+		pipe(stat, statFields, Option.flatMap(Array.get(19)), Effect.fromOption)
+	)
+}
+
+function listenerProcesses(
+	fs: FileSystem.FileSystem,
+	uid: number,
+	sockets: readonly Option.Option.Value<ReturnType<typeof socketLine>>[]
+) {
+	return pipe(
+		sockets,
+		Array.flatMap(socket => socket.processes),
+		Array.dedupeWith((left, right) => left.pid === right.pid),
+		Effect.forEach(
+			process =>
+				pipe(
+					Effect.gen(function* () {
+						const start = yield* socketStart(fs, process.pid)
+						const cgroup = yield* fs.readFileString(`/proc/${process.pid}/cgroup`)
+						const cwd = yield* Boolean.match(String.startsWith('node')(process.name), {
+							onFalse: () => Effect.succeedNone,
+							onTrue: () => Effect.option(fs.readLink(`/proc/${process.pid}/cwd`))
+						})
+						const unit = socketUnit(cgroup)
+						const executable = yield* Effect.option(fs.readLink(`/proc/${process.pid}/exe`))
+						if (!String.startsWith('0::')(cgroup) || start !== (yield* socketStart(fs, process.pid))) {
+							return UNREADABLE_SOCKET_PROCESS
+						}
+						const stamp = `${process.pid}:${start}`
+						const identity = Option.match(unit, {
+							onNone: () => Option.map(executable, path => `process:${path}:${stamp}`),
+							onSome: owned => {
+								if (owned.scope === 'user' && !String.includes(`/user@${uid}.service/`)(cgroup)) return Option.none()
+								return Option.some(`${owned.scope}:${owned.unit}`)
+							}
+						})
+						return {cwd, executable, identity: Option.map(identity, owner => ({owner, stamp})), unit}
+					}),
+					Effect.option,
+					Effect.map(read => [process.pid, Option.getOrElse(read, () => UNREADABLE_SOCKET_PROCESS)] as const)
+				),
+			{concurrency: 8}
+		),
+		Effect.map(HashMap.fromIterable)
+	)
+}
+
+function socketName(origin: SocketProcess) {
+	return pipe(
+		origin.cwd,
+		Option.flatMap(String.match(/\/apps\/([^/]+)(?:\/|$)/u)),
+		Option.flatMap(match => Array.get(match, 1)),
+		Option.orElse(() => Option.map(origin.executable, path => executableLabel(Option.some(path)).name))
+	)
+}
+
+function socketItem(
+	socket: Option.Option.Value<ReturnType<typeof socketLine>>,
+	process: Option.Option<string>,
+	origin: SocketProcess,
+	response: Option.Option<{http: boolean; ui: boolean}>
+) {
+	return InventoryItem.make({
+		address: Option.some(socket.address),
+		detail: `${socket.address} · ${Option.getOrElse(process, Function.constant('process unavailable'))}`,
+		http: Option.some(Option.exists(response, value => value.http)),
+		id: ItemId.make(`port:${socket.protocol}:${socket.address}`),
+		kind: 'port',
+		name: socket.address,
+		port: Option.some(socket.port),
+		process,
+		protocol: Option.some(socket.protocol),
+		scope: Option.map(origin.unit, found => found.scope),
+		state: socket.state,
+		ui: Option.some(Option.exists(response, value => value.ui)),
+		unit: Option.map(origin.unit, found => found.unit),
+		url: Option.none()
+	})
+}
+
+function portItems(
+	sockets: readonly Option.Option.Value<ReturnType<typeof socketLine>>[],
+	probe: Probe,
+	fs: FileSystem.FileSystem,
+	uid: number
+) {
+	return Effect.gen(function* () {
+		const metadata = yield* listenerProcesses(fs, uid, sockets)
+		return yield* Effect.forEach(
+			sockets,
+			Effect.fnUntraced(function* (socket) {
+				const origins = Array.map(socket.processes, process =>
+					pipe(
+						metadata,
+						HashMap.get(process.pid),
+						Option.getOrElse(() => UNREADABLE_SOCKET_PROCESS)
+					)
+				)
+				const origin = pipe(
+					origins,
+					Array.head,
+					Option.getOrElse(() => UNREADABLE_SOCKET_PROCESS)
+				)
+				const process = socketName(origin)
+				const response = yield* Boolean.match(probeSocket(socket, Option.getOrElse(process, Function.constant(''))), {
+					onFalse: () => Effect.succeedNone,
+					onTrue: () =>
+						probe(
+							socket.port,
+							Option.match(origin.identity, {onNone: Function.constant(''), onSome: value => value.stamp})
+						)
+				})
+				return {
+					identities: Array.map(origins, entry => entry.identity),
+					item: socketItem(socket, process, origin, response)
+				} satisfies ReadSocket
+			}),
+			{concurrency: 8}
+		)
+	})
+}
+
 // The listening sockets `ss` lists, with each one's owner read from /proc.
-export function makeListeners(command: Command, fs: FileSystem.FileSystem, http: HttpClient.HttpClient) {
+export function makeListeners(command: Command, fs: FileSystem.FileSystem, http: HttpClient.HttpClient, uid: number) {
 	function read(probe: Probe) {
 		return pipe(
 			command('ss', ['-H', '-lntup']),
-			Effect.map(text => pipe(text, String.trim, String.split('\n'), Array.map(socketLine), Array.getSomes)),
-			Effect.flatMap(sockets =>
-				portItems(sockets, probe, {
-					cwd: processId => Effect.option(fs.readLink(`/proc/${processId}/cwd`)),
-					owner: processId =>
-						Effect.map(Effect.option(fs.readFileString(`/proc/${processId}/cgroup`)), cgroup =>
-							socketUnit(Option.getOrElse(cgroup, Function.constant('')))
-						),
-					start: processId =>
-						Effect.map(
-							Effect.option(fs.readFileString(`/proc/${processId}/stat`)),
-							Option.flatMap(stat => Option.flatMap(statFields(stat), Array.get(19)))
-						)
-				})
-			)
+			Effect.flatMap(text =>
+				pipe(
+					text,
+					String.trim,
+					String.split('\n'),
+					Array.filter(String.isNonEmpty),
+					Effect.forEach(
+						line =>
+							pipe(
+								socketLine(line),
+								Effect.fromOption,
+								Effect.mapError(() => DeployError.make({message: 'Could not read the listening sockets'}))
+							),
+						{concurrency: 1}
+					)
+				)
+			),
+			Effect.flatMap(sockets => portItems(sockets, probe, fs, uid))
 		)
 	}
 	return Effect.map(makeProbe(http), probe => ({
-		withProbes: read(probe),
+		withProbes: Effect.map(read(probe), rows => Array.map(rows, row => row.item)),
 		withoutProbes: read(() => Effect.succeedNone)
 	}))
 }
@@ -376,7 +456,6 @@ export type ProcessMeasurement = {records: readonly ProcessReading[]; time: Date
 type ProcessStatus = typeof ProcessStatus.Type
 const ProcessStatus = Schema.Struct({
 	memory: ResidentMemoryFromKiB,
-	name: Schema.String,
 	parent: ProcessIdFromString,
 	pid: ProcessIdFromString
 })
@@ -409,7 +488,6 @@ function processStatus(status: string) {
 	}
 	return Schema.decodeUnknownEffect(ProcessStatus)({
 		memory: String.split(values['VmRSS'] ?? '', /\s+/u)[0] || '0',
-		name: values['Name'] ?? '',
 		parent: field('PPid'),
 		pid: field('Pid')
 	})
@@ -443,28 +521,12 @@ export const processes = Effect.fnUntraced(function* (ownerOf: (cgroup: string) 
 						const owner = yield* Effect.fromOption(ownerOf(yield* fs.readFileString(`/proc/${pid}/cgroup`)))
 						const status = yield* fs.readFileString(`/proc/${pid}/status`)
 						const processStat = yield* fs.readFileString(`/proc/${pid}/stat`)
-						const cwd = yield* Effect.option(fs.readLink(`/proc/${pid}/cwd`))
-						// A process whose arguments can't be read still counts, labelled by its name. They are read only to label it, never sent: each is masked and their number capped.
-						const command = Option.map(yield* Effect.option(fs.readFileString(`/proc/${pid}/cmdline`)), cmdline =>
-							maskArguments(pipe(cmdline, String.split('\0'), Array.filter(String.isNonEmpty), Array.take(40)))
-						)
+						const label = executableLabel(yield* Effect.option(fs.readLink(`/proc/${pid}/exe`)))
 						const counters = yield* processCounters(processStat)
 						const parsed = yield* processStatus(status)
 						return {
 							owner: Option.some(owner),
-							process: Process.make({
-								...parsed,
-								cpu: Option.none(),
-								// The label reads the masked arguments; a kernel thread or a zombie has none, so its name stands alone.
-								label: pipe(
-									command,
-									Option.filter(Array.isReadonlyArrayNonEmpty<string>),
-									Option.match({
-										onNone: () => ({detail: '', name: parsed.name}),
-										onSome: args => commandLabel(args, cwd)
-									})
-								)
-							}),
+							process: Process.make({...parsed, cpu: Option.none(), label, name: label.name}),
 							...counters
 						}
 					})

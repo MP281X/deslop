@@ -124,6 +124,24 @@ export class Flight extends Model.Class<Flight>('Flight')({
 	static readonly table = 'flights'
 }
 
+// Where the day stands: on the way to the airport, then at the gate, boarding, away from the gate before takeoff, in the air, and landed at its end.
+export type FlightPhase = typeof FlightPhase.Type
+export const FlightPhase = Schema.Literals([
+	'leave',
+	'airport',
+	'gate',
+	'boarding',
+	'taxiing',
+	'airborne',
+	'landed',
+	'cancelled',
+	'diverted'
+])
+
+// The day's bar: the way to the airport, the gate, boarding and the flight.
+export type Segment = typeof Segment.Type
+export const Segment = Schema.Literals([0, 1, 2, 3])
+
 export type FlightList = readonly Flight[]
 
 export type TravelMinutes = typeof TravelMinutes.Type
@@ -134,11 +152,14 @@ export class TravelTime extends Model.Class<TravelTime>('TravelTime')({airport: 
 	static readonly table = 'travel_times'
 }
 
-export type FlightsEvent = typeof FlightsEvent.Type
-export const FlightsEvent = Schema.Struct({
-	removed: Schema.Array(FlightId),
+export type Board = typeof Board.Type
+export const Board = Schema.Struct({flights: Schema.Array(Flight.json), travel: Schema.Array(TravelTime)})
+
+export type BoardEvent = typeof BoardEvent.Type
+const BoardEvent = Schema.Struct({
+	flights: Schema.Struct({removed: Schema.Array(FlightId), upserted: Schema.Array(Flight.json)}),
 	reset: Schema.Boolean,
-	upserted: Schema.Array(Flight.json)
+	travel: Schema.Struct({removed: Schema.Array(PlaceCode), upserted: Schema.Array(TravelTime)})
 })
 
 // Times as the ticket prints them: local "2026-10-28T16:40", or with an offset when the source gives one.
@@ -211,10 +232,9 @@ export const Airport = Schema.Struct({
 })
 
 export const FlightsRpcs = RpcGroup.make(
-	Rpc.make('flights.events', {error: FlightsError, stream: true, success: FlightsEvent}),
+	Rpc.make('flights.events', {error: FlightsError, stream: true, success: BoardEvent}),
 	Rpc.make('flights.save', {error: FlightsError, payload: TicketSource}),
 	Rpc.make('flights.remove', {error: FlightsError, payload: Schema.Struct({id: FlightId})}),
 	// The trip from home to each airport, saved once per airport.
-	Rpc.make('travel.list', {error: FlightsError, success: Schema.Array(TravelTime)}),
-	Rpc.make('travel.set', {error: FlightsError, payload: TravelTime})
+	Rpc.make('travel.set', {error: FlightsError, payload: TravelTime, success: TravelTime})
 ).middleware(RpcAuth)

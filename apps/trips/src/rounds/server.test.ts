@@ -21,6 +21,8 @@ import {
 	pipe
 } from 'effect'
 
+import {TestClock} from 'effect/testing'
+
 import {Apns} from '@deslop/runtime/server/apns'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {ApnsAnswer, ApnsError, ApnsToken} from '@deslop/runtime/shared/apns'
@@ -80,13 +82,10 @@ function flightAt(
 	})
 }
 const booked = Effect.map(DateTime.now, now => [flightAt(now, ID, Option.none())])
-// The same flight four hours out, before its Live Activity shows, from an airport whose clock reads midday now, so the plan it owes is never held for the morning, whenever the test runs.
-const bookedAtMidday = Effect.map(DateTime.now, now => {
-	const hours = 12 - DateTime.toParts(now).hour
-	const timeZone = Boolean.match(hours < 0, {onFalse: () => `Etc/GMT-${hours}`, onTrue: () => `Etc/GMT+${-hours}`})
-	return [flightAt(now, ID, Option.none(), timeZone, Duration.hours(4))]
-})
-const seated = Effect.map(DateTime.now, now => [flightAt(now, ID, Option.some('12B'))])
+// Four hours out, before its Live Activity shows, with its plan due at Rome's midday.
+const bookedAtMidday = Effect.map(DateTime.now, now => [
+	flightAt(now, ID, Option.none(), 'Europe/Rome', Duration.hours(4))
+])
 // The same flight with its gate posted just now.
 const gated = Effect.map(DateTime.now, now => [
 	Flight.make({
@@ -95,6 +94,18 @@ const gated = Effect.map(DateTime.now, now => [
 			Schema.decodeSync(FlightTracking)({
 				checkedAt: DateTime.toEpochMillis(now),
 				departureGate: 'B12',
+				state: 'scheduled'
+			})
+		)
+	})
+])
+const delayed = Effect.map(DateTime.now, now => [
+	Flight.make({
+		...Struct.pick(flightAt(now, ID, Option.none()), Struct.keys(Flight.fields)),
+		live: Option.some(
+			Schema.decodeSync(FlightTracking)({
+				checkedAt: DateTime.toEpochMillis(now),
+				departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(now, Duration.minutes(150))),
 				state: 'scheduled'
 			})
 		)
@@ -201,7 +212,9 @@ const serve = Effect.fnUntraced(function* <A, E>(
 	list: Flights['Service']['list'],
 	body: Effect.Effect<A, E, Push | Rounds>
 ) {
+	yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-23T11:00:00Z')))
 	const listed = yield* Deferred.make<void>()
+	const snapshot = yield* list
 	const context = yield* Layer.build(
 		pipe(
 			Rounds.layer,
@@ -210,9 +223,10 @@ const serve = Effect.fnUntraced(function* <A, E>(
 			Layer.provide(apns),
 			Layer.provide(
 				Layer.mock(Flights, {
-					list: Effect.tap(list, () => Deferred.succeed(listed, undefined)),
-					travel: Effect.succeed([]),
-					watch: Stream.never
+					watch: Stream.concat(
+						Stream.fromEffect(Effect.as(Deferred.succeed(listed, undefined), {flights: snapshot, travel: []})),
+						Stream.never
+					)
 				})
 			),
 			Layer.provide(layerDataStore(folder))
@@ -233,8 +247,8 @@ function register(device: Parameters<Push['Service']['register']>[0]) {
 }
 const registered = register(STARTER)
 
-// Real time, and real files, so a restart reopens the database the last run wrote.
-it.layer(NodeServices.layer, {excludeTestServices: true})(test => {
+// A pinned airport clock and real files, so a restart reopens the database the last run wrote.
+it.layer(NodeServices.layer)(test => {
 	test.effect(
 		'a channel Apple kept for a start it did not accept is deleted after every restart until Apple answers',
 		Effect.fnUntraced(function* () {
@@ -401,11 +415,11 @@ it.layer(NodeServices.layer, {excludeTestServices: true})(test => {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const kept = yield* running(ApnsAnswer.cases.ChannelGone.make({...ANSWER, status: 400}))
 			yield* serve(folder, kept.layer, booked, registered)
-			// The first round of this run shows the new seat on the channel Apple answers is gone, and starts nothing; the round after it starts the leg again.
+			// The first round of this run shows the new departure on the channel Apple answers is gone, and starts nothing; the round after it starts the leg again.
 			yield* serve(
 				folder,
 				kept.layer,
-				seated,
+				delayed,
 				Effect.gen(function* () {
 					yield* Deferred.await(kept.updated)
 					assert.strictEqual(MutableRef.get(kept.created), 1)

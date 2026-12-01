@@ -1,30 +1,36 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Fiber, HashMap, HashSet, Option, Ref, Stream, pipe} from 'effect'
+import {Array, DateTime, Effect, Fiber, HashMap, HashSet, Option, Ref, Stream, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
 import {ChapterNumber, keyOf} from './contract.ts'
 import type {ReadingChapter} from './contract.ts'
-import {pageImage, progressOf, savedPage, stripOf, turnPage, turnsOf, withUnsaved} from './shared.ts'
+import {
+	amendPlace,
+	openedPlace,
+	indexLibrary,
+	libraryRows,
+	pageImage,
+	pendingPlaces,
+	progressWith,
+	savedPage,
+	turnPage,
+	turnsOf
+} from './shared.ts'
 import type {ReaderState} from './shared.ts'
 
-function item(number: number, pages: number, version = 'a') {
+function item(number: number, pages: number) {
 	return {
+		base: {epoch: 'server', version: 0},
 		number: ChapterNumber.make(number),
-		pages: Array.makeBy(pages, page => `https://example.com/${number}/${version}/${page}.png`),
-		postedAt: Option.none(),
+		pages: Array.makeBy(pages, page => `https://example.com/${number}/a/${page}.png`),
 		reading: Option.none(),
-		series: 'manga' as const,
-		title: ''
+		series: 'manga' as const
 	} satisfies ReadingChapter
 }
 
 const OPENED: ReaderState = {finished: HashSet.empty(), inView: Option.none(), strip: []}
-
-function turn(state: ReaderState, following: readonly ReadingChapter[], index: number) {
-	return Option.getOrThrow(turnPage(state, {following, opened: ChapterNumber.make(240), pages: [index]}))
-}
 
 it.effect(
 	'fails and releases a stalled image after 20 seconds, then accepts a fresh load',
@@ -40,49 +46,55 @@ it.effect(
 	})
 )
 
-it('keeps the strip a reader opened while its pages are revised or a gap fills before it', () => {
-	const first = turn(OPENED, [item(240, 3), item(241, 2), item(242, 2)], 1)
-	const revised = [item(240, 3, 'b'), item(240.5, 1), item(241, 2), item(242, 2)]
-	assert.deepStrictEqual(stripOf(first.next, revised), [item(240, 3), item(241, 2)])
-	// Page 4 of the strip is the second page of 241, as the strip reported it, not a page of 240.5.
-	const second = turn(first.next, revised, 4)
-	assert.deepStrictEqual(second.saves, [
-		{done: true, number: ChapterNumber.make(240), page: 2, series: 'manga'},
-		{done: true, number: ChapterNumber.make(241), page: 1, series: 'manga'}
-	])
-	assert.deepStrictEqual(stripOf(second.next, revised), [item(240, 3), item(241, 2), item(242, 2)])
-})
-
 it('saves the first page of an interior spread and the last page of a chapter-ending spread', () => {
 	const following = [item(240, 5), item(241, 3)]
 	const opened = ChapterNumber.make(240)
-	const middle = Option.getOrThrow(turnPage(OPENED, {following, opened, pages: [1, 2]}))
+	const middle = Option.getOrThrow(turnPage({...OPENED, strip: following}, {opened, pages: [1, 2]}))
 	assert.strictEqual(middle.index, 1)
-	assert.deepStrictEqual(middle.saves, [{done: false, number: opened, page: 1, series: 'manga'}])
+	assert.deepStrictEqual(middle.saves, [
+		{base: {epoch: 'server', version: 0}, position: {done: false, number: opened, page: 1, series: 'manga'}}
+	])
 
-	const end = Option.getOrThrow(turnPage(middle.next, {following, opened, pages: [3, 4]}))
+	const end = Option.getOrThrow(turnPage(middle.next, {opened, pages: [3, 4]}))
 	assert.strictEqual(end.index, 4)
-	assert.deepStrictEqual(end.saves, [{done: true, number: opened, page: 4, series: 'manga'}])
+	assert.deepStrictEqual(end.saves, [
+		{base: {epoch: 'server', version: 0}, position: {done: true, number: opened, page: 4, series: 'manga'}}
+	])
 	assert.deepStrictEqual(end.next.strip, following)
 })
 
-it('shows a place the server has not taken over its own, leaving other chapters as they were', () => {
-	const chapters = [item(240, 3), item(241, 2)]
-	const shown = withUnsaved(chapters, HashMap.make([keyOf(item(241, 2)), {done: false, page: 1}]))
-	assert.strictEqual(shown[0], chapters[0])
-	assert.deepStrictEqual(shown[1]?.reading, Option.some({done: false, page: 1}))
-	assert.strictEqual(withUnsaved(chapters, HashMap.empty()), chapters)
-})
+function rowFor(chapter: ReadingChapter, page: number) {
+	return Array.head(
+		libraryRows(
+			indexLibrary([
+				{...chapter, cover: Option.none(), pageCount: chapter.pages.length, postedAt: Option.none(), title: ''}
+			]),
+			chapter.series,
+			DateTime.makeUnsafe(0),
+			{
+				places: HashMap.empty(),
+				positions: HashMap.make([
+					keyOf(chapter),
+					{position: {done: false, number: chapter.number, page, series: chapter.series}, version: 0}
+				])
+			}
+		)
+	)
+}
 
 it('shows and opens the last page when a revision removes the saved page', () => {
 	const reading = Option.some({done: false, page: 24})
-	const revised = {...item(240, 20, 'b'), reading}
+	const revised = {...item(240, 20), reading}
 	assert.strictEqual(savedPage(revised), 19)
-	assert.deepStrictEqual(progressOf(revised), {ratio: 1, text: '20/20'})
+	const revisedRow = Option.getOrThrow(rowFor(revised, 24))
+	assert.deepStrictEqual(revisedRow.progress, {ratio: 1, text: '20/20'})
+	assert.strictEqual(revisedRow.data.trailing, '20/20')
 
-	const single = {...item(240, 1, 'b'), reading}
+	const single = {...item(240, 1), reading}
 	assert.strictEqual(savedPage(single), 0)
-	assert.deepStrictEqual(progressOf(single), {ratio: 1, text: '1/1'})
+	const singleRow = Option.getOrThrow(rowFor(single, 24))
+	assert.deepStrictEqual(singleRow.progress, {ratio: 1, text: '1/1'})
+	assert.strictEqual(singleRow.data.trailing, '1/1')
 })
 
 it('pairs only portrait interior pages within each chapter and finds the same page when it folds', () => {
@@ -97,4 +109,52 @@ it('pairs only portrait interior pages within each chapter and finds the same pa
 		Option.getOrThrow(Array.findFirst(turnsOf(chapters, false, wide), pair => Array.contains(pair, 2))),
 		[2]
 	)
+})
+
+it('keeps unsaved intent until a newer commit to the same chapter, including after a lost acknowledgement', () => {
+	const saved = {done: false, number: ChapterNumber.make(253), page: 0, series: 'manga'} as const
+	const key = keyOf(saved)
+	const base = {epoch: 'server', version: 0}
+	const next = {...saved, page: 1}
+	const first = progressWith(
+		{epoch: '', positions: HashMap.empty(), version: 0},
+		{...base, reset: true, upserted: [{position: saved, version: 0}]}
+	)
+	const places = HashMap.make([key, {base, position: next, readerVisit: 0, sequence: 2}])
+	assert.strictEqual(amendPlace(places, key, 1, 'Superseded'), places)
+	assert.strictEqual(HashMap.size(pendingPlaces(amendPlace(places, key, 2, 'Write refused'), first)), 1)
+	const changed = progressWith(first, {
+		epoch: 'server',
+		reset: false,
+		upserted: [{position: {...saved, number: ChapterNumber.make(254)}, version: 1}],
+		version: 1
+	})
+	assert.strictEqual(HashMap.size(pendingPlaces(places, changed)), 1)
+	const current = progressWith(first, {
+		epoch: 'server',
+		reset: true,
+		upserted: [{position: {...saved, page: 2}, version: 2}],
+		version: 2
+	})
+	assert.isTrue(HashMap.isEmpty(pendingPlaces(places, current)))
+})
+
+it('reports a rejected turn without using it as saved progress', () => {
+	const chapter = item(240, 8)
+	const key = keyOf(chapter)
+	const position = {done: false, number: chapter.number, page: 2, series: chapter.series}
+	const progress = {epoch: 'server', positions: HashMap.make([key, {position, version: 1}]), version: 1}
+
+	const rejected = pendingPlaces(
+		amendPlace(
+			HashMap.make([key, {base: chapter.base, position: {...position, page: 1}, readerVisit: 0, sequence: 2}]),
+			key,
+			2,
+			'The saved position changed.',
+			true
+		),
+		progress
+	)
+	assert.strictEqual(Option.getOrThrow(HashMap.get(rejected, key)).problem, 'The saved position changed.')
+	assert.strictEqual(savedPage(openedPlace(chapter, rejected, progress)), 2)
 })

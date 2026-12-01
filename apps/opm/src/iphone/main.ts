@@ -1,33 +1,50 @@
 import 'react-native/Libraries/Core/setUpXHR'
 
-import {Router} from '@effect/ui'
+import {Mount, Router} from '@effect/ui'
 import type {View} from '@effect/ui'
-import {Native, NativeApp} from '@effect/ui-native'
+import {Native, NativeApp, NativeHost} from '@effect/ui-native'
 import {Pan, Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Effect, Function, Layer, Number, Option, Queue, Schema, Stream} from 'effect'
+import {
+	Array,
+	Boolean,
+	Effect,
+	Function,
+	HashSet,
+	Layer,
+	Number,
+	Option,
+	Predicate,
+	Queue,
+	Schedule,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
 import type {NativeModule} from 'expo'
 import {requireNativeModule} from 'expo'
 
 import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
-import {ListDetail, NativeImage, Toolbar, black, fold, native, styles} from '@deslop/components/native'
+import {ListDetail, NativeImage, Toolbar, black, fold, native, nativeControls, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {hues} from '@deslop/components/styles'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
-import {OpmApp} from '#app'
+import {OpmApp, visibleCovers} from '#app'
 import type {OpmScreen} from '#app'
 import {ChapterTokens, OpmRoute, layerOpm, targetOf} from '#reads'
-import {Workspace} from '#view'
-import type {OpmUi} from '#view'
+import {Workspace, chapterContents} from '#view'
+import type {ChapterDrawing, ChapterPane, OpmUi} from '#view'
 
-import {ChapterNumberFromString, Series} from '#chapters/contract.ts'
-import type {ChapterRow} from '#chapters/screen.ts'
+import {ChapterKey, ChapterNumberFromString, Series} from '#chapters/contract.ts'
+import type {ChapterRow} from '#chapters/shared.ts'
 import {gridOf} from '#chapters/view.ts'
 import {ChapterPushError} from '#push/contract.ts'
 import {variant} from '#push/shared.ts'
 
+const COVER = 'opm-cover:'
 const PANE = {flex: 1, minHeight: 0, minWidth: 0} as const
 // OPM's pixel-art mark.
 const MARK =
@@ -90,6 +107,82 @@ function image(src: string) {
 }
 
 const components = nativeComponents<never>({hue: hues.opm})
+const controls = nativeControls()
+
+type NativeCover = {readonly id: ChapterKey; readonly node: NativeHost.NativeNode}
+
+function nativeCovers(node: NativeHost.NativeNode): readonly NativeCover[] {
+	const id = node.props['nativeID']
+	if (Predicate.isString(id) && String.startsWith(COVER)(id)) {
+		return [{id: ChapterKey.make(String.slice(COVER.length)(id)), node}]
+	}
+	return Array.flatMap(
+		Array.unfold(node.first, child => {
+			if (child === undefined) return Option.none()
+			return Option.some([child, child.next])
+		}),
+		nativeCovers
+	)
+}
+
+function scrollOf(node: NativeHost.NativeNode): Option.Option<NativeHost.NativeNode> {
+	if (node.kind.content !== undefined) return Option.some(node)
+	return Option.flatMap(Option.fromUndefinedOr(node.parent), scrollOf)
+}
+
+function rectOf(node: NativeHost.NativeNode) {
+	if (node.shadow === undefined) return undefined
+	return node.host.ui.getBoundingClientRect(node.shadow, true)
+}
+
+// Cover bottoms are ordered even in a grid. Measure only the visible rows and the probes that find them.
+function firstCover(covers: readonly NativeCover[], top: number, start: number, end: number): number {
+	if (start >= end) return start
+	const probe = Math.floor((start + end) / 2)
+	const cover = covers[probe]
+	if (cover === undefined) return covers.length
+	const rect = rectOf(cover.node)
+	if (rect?.[1] === undefined || rect[3] === undefined) return covers.length
+	if (rect[1] + rect[3] <= top) return firstCover(covers, top, probe + 1, end)
+	return firstCover(covers, top, start, probe)
+}
+
+function visibleNativeCovers(node: NativeHost.NativeNode, covers: readonly NativeCover[]) {
+	const viewport = rectOf(node)
+	const top = viewport?.[1]
+	const height = viewport?.[3]
+	if (top === undefined || height === undefined || height <= 0) return []
+	return Array.unfold(firstCover(covers, top, 0, covers.length), index => {
+		const cover = covers[index]
+		if (cover === undefined) return Option.none()
+		const rect = rectOf(cover.node)
+		if (rect?.[1] === undefined || rect[1] >= top + height) return Option.none()
+		return Option.some([cover.id, index + 1])
+	})
+}
+
+const CoverWindow = Mount.makeStream(
+	'Opm/CoverWindow',
+	{args: {active: Schema.Boolean, count: Schema.Natural, id: Schema.String, width: Schema.Finite}},
+	(node: unknown, _initial, changes) =>
+		Stream.switchMap(changes, state => {
+			if (!(node instanceof NativeHost.NativeNode)) return Stream.empty
+			if (!state.active) return Stream.empty
+			return Option.match(scrollOf(node), {
+				onNone: () => Stream.empty,
+				onSome: scroll => {
+					const covers = nativeCovers(node)
+					return pipe(
+						Stream.fromSchedule(Schedule.spaced('80 millis')),
+						Stream.map(() => rectOf(node)),
+						Stream.changes,
+						Stream.map(() => visibleNativeCovers(scroll, covers)),
+						Stream.changes
+					)
+				}
+			})
+		})
+)
 
 function pane(id: string) {
 	return Page<never>()
@@ -120,7 +213,7 @@ function PageImage(h: Native.H<never>, screen: OpmScreen, page: OpmScreen['pages
 	}
 	return (
 		screen
-			.shape(screen.shape(image(page.src), 'error', page.src), 'load', page.src)
+			.shape(screen.shape(image(page.src), 'error', page.index, page.src), 'load', page.index, page.src)
 			.prop('accessible', page.visible)
 			.prop('accessibilityLabel', `Page ${page.index + 1}`)
 			.prop('resizeMode', 'contain')
@@ -198,6 +291,13 @@ function Cover(
 	row: ChapterRow,
 	size: {height: number; radius: number; width: number}
 ) {
+	function drawing() {
+		if (row.cover === undefined || !HashSet.has(screen.loadCovers, row.data.id)) return undefined
+		return screen
+			.settle(screen.settle(image(row.cover), 'load', row.data.id, row.cover), 'error', row.data.id, row.cover)
+			.prop('resizeMode', 'cover')
+			.style({height: size.height, width: size.width})
+	}
 	return h.view
 		.style({
 			backgroundColor: '#2c2c2e',
@@ -207,14 +307,9 @@ function Cover(
 			width: size.width
 		})
 		.prop('accessibilityElementsHidden', true)
-		.children(
-			row.cover !== undefined &&
-				row.loadCover &&
-				screen
-					.settle(screen.settle(image(row.cover), 'load', row.cover), 'error', row.cover)
-					.prop('resizeMode', 'cover')
-					.style({height: size.height, width: size.width})
-		)
+		.prop('collapsable', false)
+		.prop('nativeID', `${COVER}${row.data.id}`)
+		.children(drawing())
 }
 
 function Tile(h: Native.H<never>, screen: OpmScreen, row: ChapterRow) {
@@ -271,18 +366,54 @@ function Tile(h: Native.H<never>, screen: OpmScreen, row: ChapterRow) {
 		)
 }
 
-const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
+const chapterDrawing: ChapterDrawing<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
 	...components,
-	chapters: (h, _screen, _options, content) => h.view.children(content),
 	cover: (h, screen, row) => Cover(h, screen, row, {height: 46, radius: 6, width: 32}),
 	grid: (h, _screen, tiles) =>
 		h.view
 			.style({columnGap: 14, flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 10, rowGap: 22})
 			.children(tiles),
+	tile: (h, screen, row) => Tile(h, screen, row)
+}
+
+function Chapters(h: Native.H<never>, library: ChapterPane) {
+	return library.screen
+		.watch(
+			h.view,
+			Mount.map(
+				CoverWindow({
+					active: library.active,
+					count: library.screen.chapters.rows.length,
+					id: library.id,
+					width: library.screen.width
+				}),
+				keys => visibleCovers(library.id, keys)
+			)
+		)
+		.children(chapterContents(h, chapterDrawing, library))
+}
+
+const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
+	...chapterDrawing,
+	chapters: Chapters,
 	mark: MARK,
 	reader: Reader,
 	stage: (h, screen, parts) => {
-		const reader = parts.reader
+		const hasNotice = parts.readingNotice.catalogue !== undefined || parts.readingNotice.save !== undefined
+		const reader = h.view.style(PANE).children(
+			hasNotice &&
+				SafeArea<never>()
+					.prop('edges', {bottom: 'off', left: 'additive', right: 'additive', top: 'additive'})
+					.style({
+						paddingTop: Boolean.match(screen.bars, {onFalse: Function.constant(0), onTrue: Function.constant(40)})
+					})
+					.children(
+						parts.readingNotice.catalogue !== undefined &&
+							controls.Notice(h, parts.readingNotice.catalogue.text, parts.readingNotice.catalogue.retry),
+						parts.readingNotice.save !== undefined && controls.Notice(h, parts.readingNotice.save)
+					),
+			parts.reader
+		)
 		const beside = screen.reader !== undefined && screen.wide
 		const pushed = screen.reader !== undefined && !screen.wide
 		function content() {
@@ -325,8 +456,7 @@ const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.
 					),
 				parts.notice
 			)
-	},
-	tile: (h, screen, row) => Tile(h, screen, row)
+	}
 }
 
 const App = OpmApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))

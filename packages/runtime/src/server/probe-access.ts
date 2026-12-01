@@ -107,11 +107,10 @@ export const publicAccess: readonly Access[] = [
 	})),
 	{app: 'gateway', callers: Caller.literals, surface: 'http GET /oauth/client.json'},
 	{app: 'gateway', callers: ['member'], surface: 'http * /ai/*'},
-	...Array.map(['chapters.events', 'push.register', 'chapters.write'], name => ({
-		app: 'opm',
-		callers: ['member'] as const,
-		surface: `rpc ${name}`
-	})),
+	...Array.map(
+		['chapters.events', 'chapters.manifest', 'chapters.progress', 'push.register', 'chapters.write'],
+		name => ({app: 'opm', callers: ['member'] as const, surface: `rpc ${name}`})
+	),
 	...Array.map(['presence.join', 'presence.move', 'presence.recolor'], name => ({
 		app: 'portfolio',
 		callers: Caller.literals,
@@ -161,10 +160,11 @@ export const publicAccess: readonly Access[] = [
 		surface: `tool ${name}`
 	})),
 	{app: 'trips', callers: ['member'], surface: 'http POST /share'},
-	...Array.map(
-		['flights.events', 'flights.save', 'flights.remove', 'travel.list', 'travel.set', 'push.register'],
-		name => ({app: 'trips', callers: ['member'] as const, surface: `rpc ${name}`})
-	)
+	...Array.map(['flights.events', 'flights.save', 'flights.remove', 'travel.set', 'push.register'], name => ({
+		app: 'trips',
+		callers: ['member'] as const,
+		surface: `rpc ${name}`
+	}))
 ]
 
 export function accessOf(app: string, surface: string, identity: Identity) {

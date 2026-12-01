@@ -2,7 +2,7 @@ import {Array, Boolean, DateTime, Duration, Function, Option, String, pipe} from
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
-import {ActivityProps} from './contract.ts'
+import type {ActivityProps} from './contract.ts'
 
 import type {Flight, TravelTime} from '#flights/contract.ts'
 import {
@@ -31,14 +31,19 @@ import type {Journey, Step} from '#flights/shared.ts'
 function changeLine(journey: Journey, index: number) {
 	return pipe(
 		Option.all({feeder: Array.get(journey, index), next: Array.get(journey, index + 1)}),
-		Option.filter(found => changeOf(found.feeder, found.next).tight && !cancelledOf(found.next)),
-		Option.map(found => {
-			const change = changeOf(found.feeder, found.next).now
-			if (Duration.isLessThanOrEqualTo(change, Duration.zero)) {
-				return `${titleOf(found.next)} may leave before ${titleOf(found.feeder)} lands`
-			}
-			return `${spanLabel(change)} to change in ${cityOf(found.feeder.to)}`
-		})
+		Option.filter(found => !cancelledOf(found.next)),
+		Option.flatMap(found =>
+			pipe(
+				changeOf(found.feeder, found.next),
+				Option.filter(change => change.tight),
+				Option.map(change => {
+					if (Duration.isLessThanOrEqualTo(change.now, Duration.zero)) {
+						return `${titleOf(found.next)} may leave before ${titleOf(found.feeder)} lands`
+					}
+					return `${spanLabel(change.now)} to change in ${cityOf(found.feeder.to)}`
+				})
+			)
+		)
 	)
 }
 
@@ -110,19 +115,6 @@ function departsNote(flight: Flight) {
 	}
 }
 
-function gateOf(flight: Flight) {
-	return Option.flatMap(flight.live, live => live.departureGate)
-}
-
-// The gate it left, struck through beside the gate it moved to.
-function movedFrom(flight: Flight) {
-	return pipe(
-		flight.live,
-		Option.flatMap(live => live.previousGate),
-		Option.filter(() => Option.isSome(gateOf(flight)))
-	)
-}
-
 function homeWords(flight: Flight, leave: boolean, travel: readonly TravelTime[]) {
 	return {
 		...QUIET,
@@ -143,40 +135,42 @@ function homeWords(flight: Flight, leave: boolean, travel: readonly TravelTime[]
 }
 
 // The gate, or for a connection the gate of the flight he changes to, with the route since it is a new flight; its number is in the label then. The seats follow bare, so the line fits beside the departure in the Duo's island.
-function gateWords(flight: Flight, connection: boolean) {
+function gateWords(current: Step) {
+	const flight = current.flight
+	const connection = current.index > 0
 	const seats = travellersLine(flight, traveller => traveller.seat)
 	return {
 		...QUIET,
 		...departsNote(flight),
-		gate: gateOf(flight),
+		gate: current.gate.current,
 		label: Boolean.match(connection, {onFalse: Function.constant('Gate'), onTrue: () => `Gate for ${titleOf(flight)}`}),
-		pending: Option.isNone(gateOf(flight)),
+		pending: Option.isNone(current.gate.current),
 		small: line([
 			Option.some(Boolean.match(connection, {onFalse: () => titleOf(flight), onTrue: () => routeOf(flight)})),
 			seats
 		]),
 		symbol: 'airplane.departure' as const,
 		until: `Boards ${clockIn(boardsAt(flight), flight.from.timeZone)}`,
-		value: Option.getOrElse(gateOf(flight), Function.constant('Not yet')),
-		was: movedFrom(flight)
+		value: Option.getOrElse(current.gate.current, Function.constant('Not yet')),
+		was: current.gate.previous
 	}
 }
 
-function boardingWords(flight: Flight) {
+function boardingWords(current: Step) {
 	return {
 		...QUIET,
-		gate: gateOf(flight),
-		label: Option.match(gateOf(flight), {
+		gate: current.gate.current,
+		label: Option.match(current.gate.current, {
 			onNone: Function.constant('Boarding'),
 			onSome: Function.constant('Boarding at gate')
 		}),
-		note: `Lands ${arrivalClockOf(flight)}`,
+		note: `Lands ${arrivalClockOf(current.flight)}`,
 		noteTone: 'plain' as const,
-		small: line([Option.some(titleOf(flight)), seatsLine(flight)]),
+		small: line([Option.some(titleOf(current.flight)), seatsLine(current.flight)]),
 		symbol: 'airplane.departure' as const,
-		until: `Departs ${clockIn(departureOf(flight), flight.from.timeZone)}`,
-		value: Option.getOrElse(gateOf(flight), Function.constant('Now')),
-		was: movedFrom(flight)
+		until: `Departs ${clockIn(departureOf(current.flight), current.flight.from.timeZone)}`,
+		value: Option.getOrElse(current.gate.current, Function.constant('Now')),
+		was: current.gate.previous
 	}
 }
 
@@ -196,7 +190,8 @@ function taxiWords(flight: Flight) {
 }
 
 // The landing in the destination's clock; landing in another zone the small print says so in place of the route, since the label fits the Duo's island only on one line.
-function airborneWords(flight: Flight, next: Option.Option<Flight>) {
+function airborneWords(current: Step, next: Option.Option<Flight>) {
+	const flight = current.flight
 	return {
 		...QUIET,
 		label: `Lands in ${cityOf(flight.to)}`,
@@ -210,7 +205,10 @@ function airborneWords(flight: Flight, next: Option.Option<Flight>) {
 			onTrue: () => `${titleOf(flight)} · ${cityOf(flight.to)} time`
 		}),
 		symbol: 'airplane' as const,
-		until: 'Time left',
+		until: Option.match(current.deadline, {
+			onNone: Function.constant('Estimate passed'),
+			onSome: Function.constant('Time left')
+		}),
 		value: arrivalClockOf(flight)
 	}
 }
@@ -253,39 +251,39 @@ function wordsOf(journey: Journey, current: Step, travel: readonly TravelTime[])
 	if (current.phase === 'leave' || current.phase === 'airport') {
 		return homeWords(current.flight, current.phase === 'leave', travel)
 	}
-	if (current.phase === 'gate') return gateWords(current.flight, current.index > 0)
-	if (current.phase === 'boarding') return boardingWords(current.flight)
+	if (current.phase === 'gate') return gateWords(current)
+	if (current.phase === 'boarding') return boardingWords(current)
 	if (current.phase === 'taxiing') return taxiWords(current.flight)
-	if (current.phase === 'airborne') return airborneWords(current.flight, Array.get(journey, current.index + 1))
+	if (current.phase === 'airborne') return airborneWords(current, Array.get(journey, current.index + 1))
 	if (current.phase === 'landed') return landedWords(current.flight)
 	return stoppedWords(current.flight, current.phase === 'cancelled')
 }
 
 // An old answer says when it was read, so it never reads as the current gate; on the way to the airport a delay leads, after it a tight change.
-function problemOf(journey: Journey, current: Step, stale: boolean) {
+function problemOf(journey: Journey, current: Step) {
 	if (current.phase === 'landed' || current.phase === 'cancelled' || current.phase === 'diverted') {
 		return Option.none<string>()
 	}
 	const late = Option.filter(delayLine(current.flight), () => current.phase === 'leave' || current.phase === 'airport')
 	return pipe(
-		current.flight.live,
-		Option.filter(() => stale),
-		Option.map(live => `Updated ${clockIn(live.checkedAt, current.flight.from.timeZone)}`),
+		current.gate.checkedAt,
+		Option.filter(() => current.gate.stale),
+		Option.map(checkedAt => `Updated ${clockIn(checkedAt, current.flight.from.timeZone)}`),
 		Option.orElse(() => late),
 		Option.orElse(() => changeLine(journey, current.index))
 	)
 }
 
 function toneOf(current: Step, problem: Option.Option<string>) {
-	if (current.phase === 'cancelled' || current.phase === 'diverted') return 'bad'
-	if (Option.isSome(problem)) return 'warn'
-	return 'plain'
+	if (current.phase === 'cancelled' || current.phase === 'diverted') return 'bad' as const
+	if (Option.isSome(problem)) return 'warn' as const
+	return 'plain' as const
 }
 
-// What the day's activity shows at `current`, worded for the widget.
-export function activityProps(journey: Journey, current: Step, travel: readonly TravelTime[], stale: boolean) {
-	const problem = problemOf(journey, current, stale)
-	return ActivityProps.make({
+// The same step is worded for the board and pass as for the Live Activity.
+export function flightWords(journey: Journey, current: Step, travel: readonly TravelTime[]) {
+	const problem = problemOf(journey, current)
+	return {
 		...wordsOf(journey, current, travel),
 		deadline: current.deadline,
 		delay: Duration.minutes(delayOf(current.flight)),
@@ -296,10 +294,10 @@ export function activityProps(journey: Journey, current: Step, travel: readonly 
 		segmentUntil: current.segmentUntil,
 		since: current.since,
 		tone: toneOf(current, problem)
-	})
+	}
 }
 
-export function islandOf(flight: Flight, props: ActivityProps, travel: readonly TravelTime[], stale: boolean) {
+export function islandOf(flight: Flight, props: ActivityProps, travel: readonly TravelTime[]) {
 	const boards = clockIn(boardsAt(flight), flight.from.timeZone)
 	if (props.phase === 'leave' || props.phase === 'airport') {
 		const airport = Option.getOrElse(flight.from.code, () => flight.from.name)
@@ -320,8 +318,7 @@ export function islandOf(flight: Flight, props: ActivityProps, travel: readonly 
 	}
 	if (props.phase !== 'gate' && props.phase !== 'boarding') return undefined
 
-	const gate = Option.filter(props.gate, () => !stale)
-	const changed = Option.filter(gate, () => Option.isSome(props.was))
+	const changed = Option.filter(props.gate, () => Option.isSome(props.was))
 	const route = Option.all({from: flight.from.code, to: flight.to.code})
 	const seats = labelled(
 		'seat',
@@ -329,12 +326,12 @@ export function islandOf(flight: Flight, props: ActivityProps, travel: readonly 
 	)
 	return {
 		detail: `Boards ${boards}`,
-		footer: line([Option.filter(labelled('Gate', gate), () => Option.isNone(changed)), seats]),
+		footer: line([Option.filter(labelled('Gate', props.gate), () => Option.isNone(changed)), seats]),
 		title: Option.match(changed, {
 			onNone: () => line([Option.some(titleOf(flight)), Option.map(route, place => `${place.from} → ${place.to}`)]),
 			onSome: moved => `Gate changed to ${moved}`
 		}),
-		value: Option.getOrElse(gate, () => boards),
+		value: Option.getOrElse(props.gate, () => boards),
 		warning: Option.isSome(changed)
 	}
 }

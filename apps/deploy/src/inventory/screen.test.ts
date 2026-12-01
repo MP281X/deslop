@@ -2,8 +2,10 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, HashMap, Option, String, pipe} from 'effect'
 
+import {AsyncResult} from 'effect/reactivity'
+
 import {InventoryItem, ItemId, UnitId} from './contract.ts'
-import {appDetail, freePorts, menuItems, reachRequest, rowMenu, splitAction} from './screen.ts'
+import {absenceConfirmed, appDetail, freePorts, menuItems, reachRequest, rowMenu, splitAction} from './screen.ts'
 
 const SERVICE = InventoryItem.make({
 	active: true,
@@ -141,4 +143,21 @@ it('never offers Stop on Deploy or Auth, which would end the way back to start t
 
 it('offers Stop on another owned service, even one named like Auth', () => {
 	assert.isTrue(stoppable('auth.service'))
+})
+
+it('only confirms a missing or filtered row after its collector succeeds', () => {
+	const filtered = {...SERVICE, active: false, state: 'inactive'}
+	const snapshot = {
+		items: [filtered],
+		sources: [{error: Option.none<string>(), name: 'User services'}],
+		time: DateTime.makeUnsafe(0)
+	}
+	assert.isTrue(absenceConfirmed(AsyncResult.success(snapshot), filtered.id))
+	assert.isTrue(absenceConfirmed(AsyncResult.success(snapshot), ItemId.make('not-a-route')))
+	assert.isFalse(
+		absenceConfirmed(
+			AsyncResult.success({...snapshot, sources: [{error: Option.some('unreachable'), name: 'User services'}]}),
+			filtered.id
+		)
+	)
 })

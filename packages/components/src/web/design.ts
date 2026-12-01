@@ -591,7 +591,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 				h.div
 					.class('design-panes')
 					.style(webStyle(styles.panes))
-					.children(list(parts), (parts.showSidebar || detailLayout.opened) && detail(parts)),
+					.children(list(parts), parts.detailVisible && detail(parts)),
 				options.sheet !== undefined && Sheet<M, R>(h, options.sheet),
 				loadingStatus(h)
 			)

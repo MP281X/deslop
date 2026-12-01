@@ -5,7 +5,6 @@ import {
 	Array,
 	Boolean,
 	Context,
-	DateTime,
 	Deferred,
 	Effect,
 	Fiber,
@@ -15,21 +14,26 @@ import {
 	Option,
 	Queue,
 	Record,
+	Struct,
 	pipe
 } from 'effect'
 import type {Tracer} from 'effect'
 
+// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Seed a pre-ownership row in the scratch database.
+import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
+import {AppVersion} from '@deslop/runtime/shared/schema'
 import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
 
 import type {Exposure} from './contract.ts'
 import {Exposures} from './server.ts'
 
 import {ExposureName, InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
+import type {PortSources} from '#inventory/ownership.ts'
 import {Inventory} from '#inventory/server.ts'
 import {DeployError} from '#machine/contract.ts'
 import {scratchControlRefusal} from '#machine/controls.ts'
@@ -45,19 +49,22 @@ const WEB = {
 }
 
 function listening(unit: string, port = 5173) {
-	return InventoryItem.make({
-		address: Option.some(`127.0.0.1:${port}`),
-		detail: '',
-		id: ItemId.make(`test:port:tcp:127.0.0.1:${port}`),
-		kind: 'port',
-		name: `127.0.0.1:${port}`,
-		port: Option.some(port),
-		protocol: Option.some('tcp'),
-		scope: Option.some('user'),
-		state: 'LISTEN',
-		unit: Option.some(UnitId.make(unit)),
-		url: Option.none()
-	})
+	return {
+		identities: [Option.some({owner: `user:${unit}`, stamp: `fixture:${port}`})],
+		item: InventoryItem.make({
+			address: Option.some(`127.0.0.1:${port}`),
+			detail: '',
+			id: ItemId.make(`test:port:tcp:127.0.0.1:${port}`),
+			kind: 'port',
+			name: `127.0.0.1:${port}`,
+			port: Option.some(port),
+			protocol: Option.some('tcp'),
+			scope: Option.some('user'),
+			state: 'LISTEN',
+			unit: Option.some(UnitId.make(unit)),
+			url: Option.none()
+		})
+	}
 }
 
 function boundContainer(name: string) {
@@ -72,22 +79,25 @@ function boundContainer(name: string) {
 	})
 }
 
-// The worker's bindings and listeners, the last full inventory read, and the two proxies.
+// The worker's fresh bindings and listeners and the two proxies.
 const worker = Effect.fnUntraced(function* () {
 	const owner = MutableRef.make(Option.some('web.service'))
 	const container = MutableRef.make(Option.none<string>())
 	const ownershipReads = MutableRef.make(0)
-	const portOwnership = Effect.sync(() => {
+	const ownershipUnavailable = MutableRef.make(false)
+	const runtime = MutableRef.make(Option.none<RuntimeConfig>())
+	const unreadableRuntime = MutableRef.make(Option.none<number>())
+	const portOwnership = Effect.fnUntraced(function* () {
 		MutableRef.increment(ownershipReads)
-		return [
-			...Option.toArray(Option.map(MutableRef.get(container), boundContainer)),
-			...Option.toArray(Option.map(MutableRef.get(owner), unit => listening(unit))),
-			listening('second.service', 5174)
-		]
+		if (MutableRef.get(ownershipUnavailable)) return yield* DeployError.make({message: 'Socket source is unreadable'})
+		return {
+			containers: Option.toArray(Option.map(MutableRef.get(container), boundContainer)),
+			listeners: [
+				...Option.toArray(Option.map(MutableRef.get(owner), unit => listening(unit))),
+				listening('second.service', 5174)
+			]
+		} satisfies PortSources
 	})
-	const seen = MutableRef.make(yield* portOwnership)
-	MutableRef.set(ownershipReads, 0)
-	const inventoryReads = MutableRef.make(0)
 	const caddyUp = MutableRef.make(true)
 	const lastApply = MutableRef.make(Option.none<Tracer.Span>())
 	const gate = MutableRef.make(Option.none<Deferred.Deferred<void>>())
@@ -112,7 +122,10 @@ const worker = Effect.fnUntraced(function* () {
 			}),
 			runtime: Effect.fnUntraced(function* (port: number) {
 				yield* Queue.offer(probed, port)
-				return Option.none<RuntimeConfig>()
+				if (Option.contains(MutableRef.get(unreadableRuntime), port)) {
+					return yield* DeployError.make({message: 'Runtime probe is unreadable'})
+				}
+				return MutableRef.get(runtime)
 			}),
 			serve: port =>
 				Effect.sync(() => {
@@ -144,15 +157,7 @@ const worker = Effect.fnUntraced(function* () {
 			}),
 			validate: () => MutableRef.get(afterCheck)
 		}),
-		Layer.mock(Inventory, {
-			ensureFresh: Effect.void,
-			portOwnership,
-			refresh: Effect.map(portOwnership, items => {
-				MutableRef.set(seen, items)
-				MutableRef.update(inventoryReads, count => count + 1)
-			}),
-			snapshot: Effect.map(DateTime.now, time => ({items: MutableRef.get(seen), sources: [], time}))
-		})
+		Layer.mock(Inventory, {portOwnership: portOwnership()})
 	)
 	return {
 		afterCheck,
@@ -161,14 +166,16 @@ const worker = Effect.fnUntraced(function* () {
 		caddyUp,
 		container,
 		gate,
-		inventoryReads,
 		lastApply,
 		layer,
 		owner,
 		ownershipReads,
+		ownershipUnavailable,
 		probed,
+		runtime,
 		serving,
 		statusUnreadable,
+		unreadableRuntime,
 		unserveFails,
 		unserved
 	}
@@ -200,6 +207,137 @@ function states(items: Effect.Success<typeof Exposures.Service.items>) {
 }
 
 it.layer(NodeServices.layer)(test => {
+	test.effect(
+		'Reach saves a fixture app under its own name, preserves a plain hostname and refuses before changing a proxy',
+		Effect.fnUntraced(function* () {
+			const host = yield* worker()
+			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
+			const capability = yield* admin
+			MutableRef.set(host.owner, Option.some('deslop-fixture.service'))
+			MutableRef.set(
+				host.runtime,
+				Option.some({
+					auth: Option.some('https://auth.example.com'),
+					name: 'fixture',
+					traces: Option.none(),
+					version: AppVersion.make('0.1.1')
+				})
+			)
+			const request = {...Struct.omit(WEB, ['name']), hostname: 'fixture.example.com'}
+			assert.isTrue(yield* Effect.isFailure(exposures.reach({...request, publicAccess: false}, capability)))
+			assert.strictEqual(yield* Queue.size(host.probed), 0)
+			assert.isTrue(
+				yield* Effect.isFailure(exposures.reach({...request, hostname: 'not-fixture.example.com'}, capability))
+			)
+			assert.strictEqual(yield* Queue.size(host.asked), 0)
+			assert.strictEqual(yield* exposures.reach(request, capability), 'https://fixture.example.com')
+			assert.deepStrictEqual(yield* Queue.take(host.asked), ['fixture'])
+			yield* exposures.hide(ExposureName.make('fixture'), capability)
+			yield* exposures.reach(Struct.omit(tailnet('ignored', 5173), ['name']), capability)
+			assert.deepStrictEqual(states(yield* exposures.items), [['fixture', 'configured; check backend', 'quiet']])
+			yield* exposures.hide(ExposureName.make('fixture'), capability)
+			MutableRef.set(host.owner, Option.some('web.service'))
+			MutableRef.set(host.runtime, Option.none())
+			assert.strictEqual(
+				yield* exposures.reach({...request, hostname: 'other.example.com'}, capability),
+				'https://other.example.com'
+			)
+			assert.deepStrictEqual(states(yield* exposures.items), [
+				['public:other.example.com', 'configured; check backend', 'quiet']
+			])
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'an unreadable ownership source after restart leaves both proxies alone until fresh',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const host = yield* worker()
+			const capability = yield* admin
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const exposures = yield* start(folder, host.layer)
+					yield* exposures.expose(WEB, capability)
+					yield* exposures.expose(tailnet('second', 5174), capability)
+				})
+			)
+			yield* Queue.takeAll(host.probed)
+			MutableRef.set(host.ownershipUnavailable, true)
+			const exposures = yield* start(folder, host.layer)
+			const held = yield* exposures.items
+			assert.deepStrictEqual(states(held), [
+				['second', 'configured; check backend', 'warning'],
+				['web', 'configured; check backend', 'warning']
+			])
+			assert.strictEqual(
+				Option.getOrThrow(Option.flatMap(Array.head(held), item => item.failure)).reason,
+				'Socket source is unreadable'
+			)
+			assert.strictEqual(yield* Queue.size(host.probed), 0)
+			assert.isTrue(yield* Effect.isFailure(exposures.reach(Struct.omit(WEB, ['name']), capability)))
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web']])
+			assert.strictEqual(yield* Queue.size(host.unserved), 0)
+			assert.isTrue(Option.exists(MutableRef.get(host.serving).TCP, ports => Record.has(ports, '5174')))
+			MutableRef.set(host.ownershipUnavailable, false)
+			yield* TestClock.adjust('5 seconds')
+			assert.deepStrictEqual(yield* Queue.take(host.asked), ['web'])
+			assert.deepStrictEqual(states(yield* exposures.items), [
+				['second', 'configured; check backend', 'quiet'],
+				['web', 'configured; check backend', 'quiet']
+			])
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'a warm Caddy batch keeps the previously loaded mapping during a probe outage and withdraws it on a fresh rebind',
+		Effect.fnUntraced(function* () {
+			const host = yield* worker()
+			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
+			const capability = yield* admin
+			yield* exposures.expose(WEB, capability)
+			MutableRef.set(host.unreadableRuntime, Option.some(5173))
+			yield* exposures.expose(
+				{...WEB, hostname: 'other.example.com', name: ExposureName.make('other'), port: 5174},
+				capability
+			)
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], ['other', 'web']])
+			assert.deepStrictEqual(states(yield* exposures.items), [
+				['other', 'configured; check backend', 'quiet'],
+				['web', 'configured; check backend', 'warning']
+			])
+			MutableRef.set(host.owner, Option.some('another.service'))
+			yield* TestClock.adjust('5 seconds')
+			assert.deepStrictEqual(yield* Queue.take(host.asked), ['other'])
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'a saved ownerless row records its first owner even when that owner cannot be published',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const database = yield* Layer.build(Layer.provideMerge(Exposures.migrations, layerDataStore(folder)))
+			yield* pipe(
+				SqlClient.SqlClient,
+				Effect.flatMap(
+					sql => sql`INSERT INTO exposures (hostname, kind, name, port, state)
+					VALUES (${WEB.hostname}, ${WEB.kind}, ${WEB.name}, ${WEB.port}, 'active')`
+				),
+				Effect.provideContext(database)
+			)
+			const host = yield* worker()
+			MutableRef.set(host.owner, Option.some('deslop-first.service'))
+			const exposures = yield* start(folder, host.layer)
+			assert.deepStrictEqual(states(yield* exposures.items), [['web', 'configured; check backend', 'warning']])
+			MutableRef.set(host.owner, Option.some('replacement.service'))
+			yield* TestClock.adjust('5 seconds')
+			assert.include(
+				Option.getOrThrow(Option.flatMap(Array.head(yield* exposures.items), item => item.failure)).reason,
+				'not user:deslop-first.service'
+			)
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [[]])
+		}, Effect.scoped)
+	)
+
 	test.effect(
 		'scratch exposes saved rows for reads without starting reconciliation or changing ownership',
 		Effect.fnUntraced(function* () {
@@ -324,7 +462,6 @@ it.layer(NodeServices.layer)(test => {
 				[0, 1, 0]
 			)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], ['web'], [], []])
-			assert.strictEqual(MutableRef.get(host.inventoryReads), 1)
 		}, Effect.scoped)
 	)
 

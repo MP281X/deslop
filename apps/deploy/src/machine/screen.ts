@@ -1,12 +1,10 @@
 import {Array, Boolean, Function, Number, Option, String, pipe} from 'effect'
 
-import {percentOf} from '@deslop/runtime/shared/format'
-
 import {ItemId} from '#inventory/contract.ts'
 import type {Snapshot} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
 import type {MachineHistory} from '#metrics/contract.ts'
-import {gibOf, machineReadings} from '#metrics/screen.ts'
+import {cpuPercentOf, gibOf, machineReadings} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
 
@@ -33,7 +31,7 @@ export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 	const total = Number.sumAll(Array.map(disks, disk => disk.total))
 
 	return {
-		cpu: shown(latest?.cpu ?? Option.none(), percentOf),
+		cpu: shown(latest?.cpu ?? Option.none(), cpuPercentOf),
 		disk: Boolean.match(total > 0, {
 			onFalse: Function.constant('—'),
 			onTrue: () => `${gibOf(used)} / ${gibOf(total)} GiB`

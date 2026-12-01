@@ -1,8 +1,22 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, DateTime, Duration, Effect, FileSystem, Function, Option, Record, Schema, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	DateTime,
+	Duration,
+	Effect,
+	FileSystem,
+	Function,
+	Option,
+	Record,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
-import {AppId, Process} from './contract.ts'
+import {AppId, InventoryItem, ItemId, Process, Snapshot, UnitId} from './contract.ts'
+import {attachProcesses} from './shared.ts'
 import {processReadings, processes, units} from './sources.ts'
 
 const PREVIOUS = {
@@ -53,26 +67,23 @@ it('measures CPU deltas only across readings of the same live process', () => {
 })
 
 it.effect(
-	'skips malformed systemd rows but fails a non-listing source',
+	'rejects a partial unit listing as well as an unreadable listing',
 	Effect.fnUntraced(function* () {
-		const rows = yield* units(
+		const partial = units(
 			(_name, args) =>
 				pipe(
 					Array.contains(args, 'list-units'),
 					Boolean.match({
 						onFalse: Function.constant('[]'),
 						onTrue: Function.constant(
-							'[{"unit":"kept.service","active":"active","sub":"running","description":"Kept"},{"unit":0}]'
+							'[{"unit":"kept.service","active":"active","sub":"running","description":"Kept"},{"unit":"open.service","active":"active","sub":7,"description":"Open"}]'
 						)
 					}),
 					Effect.succeed
 				),
 			true
 		)
-		assert.deepStrictEqual(
-			Array.map(rows, row => row.id),
-			['system:kept.service']
-		)
+		assert.strictEqual((yield* Effect.flip(partial))._tag, 'SchemaError')
 		assert.strictEqual((yield* Effect.flip(units(() => Effect.succeed('not a listing'), true)))._tag, 'SchemaError')
 	})
 )
@@ -82,9 +93,9 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const files: Readonly<Record<string, string>> = {
 			'/proc/42/cgroup': 'owned',
-			'/proc/42/cmdline': '',
+			'/proc/42/cmdline': '/usr/bin/node\0--model=INLINE_MARKER\0--target\0FLAG_MARKER\0POSITION_MARKER\0',
 			'/proc/42/stat': '42 (name ) with spaces) S 0 0 0 0 0 0 0 0 0 0 11 12 0 0 0 0 0 0 19',
-			'/proc/42/status': 'Name:\tproc\nPid:\t42\nPPid:\t1\nVmRSS:\t9 kB',
+			'/proc/42/status': 'Name:\tTITLE_MARKER\nPid:\t42\nPPid:\t1\nVmRSS:\t9 kB',
 			'/proc/87/cgroup': 'owned',
 			'/proc/87/cmdline': '',
 			'/proc/87/stat': '87 (broken) S',
@@ -96,7 +107,8 @@ it.effect(
 			FileSystem.FileSystem,
 			FileSystem.makeNoop({
 				readDirectory: () => Effect.succeed(['42', '87', 'sys']),
-				readFileString: path => Effect.succeed(Option.getOrThrow(Record.get(files, path)))
+				readFileString: path => Effect.succeed(Option.getOrThrow(Record.get(files, path))),
+				readLink: () => Effect.succeed('/usr/bin/node')
 			})
 		)
 		assert.strictEqual(Duration.toMillis(read.total), 360)
@@ -109,5 +121,22 @@ it.effect(
 			})),
 			[{memory: 9216, pid: 42, start: 190, ticks: 230}]
 		)
+		const items = attachProcesses(
+			[
+				InventoryItem.make({
+					detail: '',
+					id: ItemId.make('user:fixture.service'),
+					kind: 'service',
+					name: UnitId.make('fixture.service'),
+					scope: Option.some('user'),
+					state: 'running',
+					url: Option.none()
+				})
+			],
+			read.records
+		)
+		const wire = yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot))({items, sources: [], time: read.time})
+		assert.include(wire, '"label":{"detail":"","name":"node"}')
+		assert.strictEqual(Array.fromIterable(String.matchAll(/_MARKER/gu)(wire)).length, 0)
 	})
 )

@@ -1,6 +1,7 @@
 import {Command, Route} from '@effect/ui'
 
 import {
+	Array,
 	Boolean,
 	Cause,
 	Context,
@@ -8,6 +9,7 @@ import {
 	Function,
 	Layer,
 	Option,
+	Order,
 	Redacted,
 	Schema,
 	Semaphore,
@@ -21,7 +23,6 @@ import {RpcClientError} from 'effect/rpc'
 
 import {backOrHome} from '@deslop/components/navigation'
 import {observe} from '@deslop/runtime/client/atom'
-import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {registerPushToken} from '@deslop/runtime/client/push'
@@ -34,9 +35,12 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
 
-import {Flight, FlightId, FlightsError, TicketSource, TravelTime} from '#flights/contract.ts'
+import {Board, FlightId, FlightsError, TicketSource, TravelTime} from '#flights/contract.ts'
+import type {BoardEvent, Flight} from '#flights/contract.ts'
 import {byDeparture} from '#flights/shared.ts'
 import {PhoneId, PushBundle} from '#push/contract.ts'
+
+const EMPTY: Board = {flights: [], travel: []}
 
 const search = {pane: Schema.optionalKey(Schema.Literals(['list', 'detail']))}
 export type TripsRoute = typeof TripsRoute.Type
@@ -58,8 +62,7 @@ export function targetOf(route: TripsRoute) {
 }
 
 type Cached = typeof Cached.Type
-const Cached = Schema.fromJsonString(Schema.Struct({account: UserId, flights: Schema.Array(Flight.json)}))
-const reduce = listReducer(byDeparture, flight => flight.id)
+const Cached = Schema.fromJsonString(Schema.Struct({account: UserId, board: Board, version: Schema.Literal(1)}))
 
 // The board kept on the iPhone for a start without a network.
 export type BoardCache = {
@@ -95,6 +98,33 @@ export class Handset extends Context.Service<
 	}
 >()('@deslop/trips/reads/Handset') {}
 
+const reduceFlights = listReducer(byDeparture, (flight: Flight) => flight.id)
+const reduceTravel = listReducer(
+	Order.mapInput(String.Order, (row: TravelTime) => row.airport),
+	row => row.airport
+)
+
+function changed(patch: {removed: readonly string[]; upserted: readonly unknown[]}) {
+	return Array.isReadonlyArrayNonEmpty(patch.removed) || Array.isReadonlyArrayNonEmpty(patch.upserted)
+}
+
+function reduceBoard(before: Board, event: BoardEvent) {
+	return {
+		flights: Boolean.match(event.reset || changed(event.flights), {
+			onFalse: Function.constant(before.flights),
+			onTrue: () => reduceFlights(before.flights, {...event.flights, reset: event.reset})
+		}),
+		travel: Boolean.match(event.reset || changed(event.travel), {
+			onFalse: Function.constant(before.travel),
+			onTrue: () => reduceTravel(before.travel, {...event.travel, reset: event.reset})
+		})
+	} satisfies Board
+}
+
+function foldBoard<E, R>(events: Stream.Stream<BoardEvent, E, R>) {
+	return pipe(events, Stream.scan(Function.constant(EMPTY), reduceBoard), Stream.drop(1))
+}
+
 function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.Service.Shape<typeof Handset>) {
 	class Client extends AtomRpc.Service<Client>()('Trips/Rpc', {
 		group: RpcContracts.middleware(RpcStream),
@@ -104,12 +134,12 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 	const ownerAtom = Atom.map(shell.account, result =>
 		Option.getOrUndefined(Option.map(AsyncResult.value(result), user => user.id))
 	)
-	const flightsAtoms = Atom.family((account: UserId) =>
+	const boardAtoms = Atom.family((account: UserId) =>
 		Client.runtime.atom(get => {
 			if (get(ownerAtom) !== account || get(shell.blocked)) return Stream.never
 			const generation = get(shell.credentials)
 			// Fold each connection's deltas before recovering the read, so only a real flight snapshot can lift a refusal.
-			const live = foldDeltas(Stream.unwrap(Effect.map(Client, call => call('flights.events', undefined))), reduce)
+			const live = foldBoard(Stream.unwrap(Effect.map(Client, call => call('flights.events', undefined))))
 			return Option.match(device.cache, {
 				onNone: () => keepValueThroughOutages(get, live, reconnectOnDrop),
 				onSome: cache => {
@@ -117,11 +147,11 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 						get,
 						pipe(
 							live,
-							Stream.tap(flights =>
+							Stream.tap(board =>
 								Effect.ignore(
 									shell.commit(
 										generation,
-										Effect.flatMap(Schema.encodeEffect(Cached)({account, flights}), cache.write)
+										Effect.flatMap(Schema.encodeEffect(Cached)({account, board, version: 1}), cache.write)
 									),
 									{log: 'Warn', message: 'The offline board could not be saved'}
 								)
@@ -139,12 +169,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 						reconnectOnDrop
 					)
 					// Only a cold board reads the disk. In particular Retry must not replay it over a refusal.
-					if (
-						Option.exists(
-							get.self<AsyncResult.AsyncResult<readonly Flight[], FlightsReadFailure>>(),
-							AsyncResult.isNotInitial
-						)
-					) {
+					if (Option.exists(get.self<AsyncResult.AsyncResult<Board, FlightsReadFailure>>(), AsyncResult.isNotInitial)) {
 						return watched
 					}
 					return pipe(
@@ -154,7 +179,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 								text,
 								Option.flatMap(Schema.decodeOption(Cached)),
 								Option.filter(copy => copy.account === account),
-								Option.map(copy => copy.flights),
+								Option.map(copy => copy.board),
 								Option.toArray
 							)
 						),
@@ -166,14 +191,6 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 			})
 		})
 	)
-	const travelAtom = Client.runtime.atom(get => {
-		if (get(ownerAtom) === undefined || get(shell.blocked)) return Stream.never
-		return keepValueThroughOutages(
-			get,
-			Stream.fromEffect(Effect.flatMap(Client, call => call('travel.list', undefined))),
-			reconnectOnDrop
-		)
-	})
 	// Registers the iPhone's tokens for as long as someone is signed in.
 	const pushAtom = Client.runtime.atom(get => {
 		const source = Option.getOrUndefined(device.push)
@@ -208,8 +225,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 	// Reads the board and travel times again when the iPhone comes to the front.
 	function refresh(registry: AtomRegistry.AtomRegistry) {
 		const account = registry.get(ownerAtom)
-		if (account !== undefined) registry.refresh(flightsAtoms(account))
-		registry.refresh(travelAtom)
+		if (account !== undefined) registry.refresh(boardAtoms(account))
 	}
 	function write<E>(registry: AtomRegistry.AtomRegistry, effect: Effect.Effect<void, E, Client>) {
 		return pipe(
@@ -220,7 +236,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 	}
 	return {
 		account: shell.account,
-		flightsAtoms,
+		boardAtoms,
 		owner: ownerAtom,
 		pushAtom,
 		refresh,
@@ -235,11 +251,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>, device: Context.S
 				Effect.flatMap(Client, call => call('flights.save', ticket))
 			),
 		setTravel: (registry: AtomRegistry.AtomRegistry, row: TravelTime) =>
-			write(
-				registry,
-				Effect.flatMap(Client, call => call('travel.set', row))
-			),
-		travelAtom
+			write(registry, Effect.asVoid(Effect.flatMap(Client, call => call('travel.set', row))))
 	}
 }
 
@@ -297,14 +309,13 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 			const device = yield* Handset
 			const registry = yield* AtomRegistry.AtomRegistry
 			const exclusive = yield* Semaphore.make(1)
-			function write(run: Effect.Effect<void, WriteFailure>, options: {refreshTravel?: boolean; signIn?: string} = {}) {
+			function write(run: Effect.Effect<void, WriteFailure>, options: {signIn?: string} = {}) {
 				return Effect.matchCause(
 					Effect.gen(function* () {
 						if (registry.get(reads.owner) === undefined) {
 							return yield* FlightsError.make({message: options.signIn ?? 'Sign in to save a booking.'})
 						}
 						yield* run
-						if (options.refreshTravel === true) registry.refresh(reads.travelAtom)
 					}),
 					{onFailure: error => ({error, saved: false}), onSuccess: () => ({error: undefined, saved: true})}
 				)
@@ -332,7 +343,7 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 									onSuccess: Option.some
 								})
 							),
-						TripTime: input => write(reads.setTravel(registry, input.row), {refreshTravel: true})
+						TripTime: input => write(reads.setTravel(registry, input.row))
 					}),
 					exclusive.withPermitsIfAvailable(1),
 					Effect.map(

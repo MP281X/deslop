@@ -71,5 +71,9 @@ export const migrations = {
 			) STRICT, WITHOUT ROWID
 		`
 		yield* sql`CREATE INDEX process_samples_time ON process_samples (time)`
-	})
+	}),
+	'0005_app_cpu_coverage': Effect.flatMap(
+		SqlClient.SqlClient,
+		sql => sql`ALTER TABLE app_samples ADD COLUMN cpuCoverage INTEGER CHECK (cpuCoverage IS NULL OR cpuCoverage >= 0)`
+	)
 }
