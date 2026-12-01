@@ -71,8 +71,7 @@ body{margin:0}*{box-sizing:border-box}[hidden]{display:none!important}
 .vh{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600;height:20px;white-space:nowrap}.vh>span:first-of-type{overflow:hidden;text-overflow:ellipsis}.vh b,.vh .tag{flex:none}.vh b{font:500 12px var(--font-mono);border:1px solid var(--border);border-radius:4px;padding:0 5px}.vh i{font-style:normal;font-weight:400;color:var(--muted-foreground)}
 .v.on .vh b{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}.tag{margin-left:auto;font-weight:500;font-size:12px;color:var(--muted-foreground);border:1px solid var(--border);border-radius:10px;padding:0 7px}
 .crop{align-self:start;position:relative;border:1px solid var(--border);border-radius:10px;overflow:hidden;pointer-events:none}.crop>div{min-width:var(--w)}
-.v:not([data-v=Today]) .crop{border-color:color-mix(in oklch,var(--success) 40%,var(--border))}.crop.held{border-color:var(--border)!important}
-.crop.held:after{content:'Today';position:absolute;top:6px;right:6px;font:600 11px var(--font-sans);background:var(--foreground);color:var(--background);border-radius:4px;padding:1px 6px}
+.v:not([data-v=Today]) .crop{border-color:color-mix(in oklch,var(--success) 40%,var(--border))}
 .crop :is(.add,.chg,.del,.tap){outline:1px dashed;outline-offset:2px;border-radius:5px}.crop div:is(.add,.chg,.del){outline-offset:-2px}.crop .add{outline-color:color-mix(in oklch,var(--success) 60%,transparent)}.crop .chg{outline-color:color-mix(in oklch,var(--warning) 70%,transparent)}.crop .del{outline-color:color-mix(in oklch,var(--destructive) 60%,transparent);opacity:.55;text-decoration:line-through}.crop .tap{outline:1.5px dashed var(--primary)}
 .note{font-size:13px;color:var(--muted-foreground);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.note:empty{display:none}
 .ans{display:flex;gap:10px;align-items:center;font-size:13px;border:1px dashed var(--border);border-radius:var(--radius);padding:6px 10px}.ans code{font:600 14px var(--font-mono);white-space:pre}.ans .cp{margin-left:auto;cursor:pointer;border:1px solid var(--border);border-radius:6px;padding:2px 10px;font-size:13px}
@@ -98,7 +97,7 @@ function card(d, no) {
     const head = r.sizes ? `<div class=rl style="grid-row:${take(1)}">${locator(r)}${r.sizes}</div>` : shared ? `<div class=rl style="grid-row:${take(1)}">${does(r)}</div>` : '';
     const on = k => P[no]?.includes(k), span = same ? 2 : last ? 3 : 2, at = take(span);
     const note = ([k, v], c, row) => `<div class="v${on(k) ? ' on' : ''}" data-p="${no} ${k}" style="grid-area:${row}/${c + 1}/span 2"><div class=vh><b>${k}</b><span>${v.label}</span></div><div class=note>${v.note}</div></div>`;
-    const cell = ([k, v], c) => `<div class="v${on(k) ? ' on' : ''}" data-p="${no} ${k}" data-v="${k}" data-r="${i}" style="grid-area:${at}/${c + 1}/span ${span}">
+    const cell = ([k, v], c) => `<div class="v${on(k) ? ' on' : ''}" data-p="${no} ${k}" data-v="${k}" style="grid-area:${at}/${c + 1}/span ${span}">
       <div class=vh><b>${k}</b><span>${i == 0 ? v.label : ''}${!shared && r.does ? ` <i>${does(r, k)}</i>` : ''}</span>${d.pick == k && i == 0 ? '<span class=tag>I\'d pick</span>' : ''}</div>
       ${crop(d, v.crops[i])}${last ? `<div class=note>${v.note}</div>` : ''}</div>`;
     return head + (same ? `<div class="v all" style="grid-row:${at}/span 2"><div class=vh><i>Same in every version</i></div>${crop(d, V[0][1].crops[i])}</div>`
@@ -111,15 +110,8 @@ function draw() {
   out.innerHTML = SHOWN.map(d => card(d, d.no)).join('')
     + `<div class=ans${PICK ? ' hidden' : ''}>Your answer <code></code><span class=cp data-c>Copy</span></div>`;
 }
-// Holding a version's crop swaps in Today's crop for the same row; a short press picks or unpicks the version.
-let held = null, timer;
-const release = () => { clearTimeout(timer); if (held) { held.c.classList.remove('held'); held.c.firstChild.innerHTML = held.html } };
-document.body.onpointerdown = e => { held = null; const v = e.target.closest('[data-v]:not([data-v=Today])'), no = v?.dataset.p.split(' ')[0], d = SHOWN.find(d => d.no == no);
-  if (!d?.versions.Today) return; const c = v.querySelector('.crop');
-  timer = setTimeout(() => { held = { c, html: c.firstChild.innerHTML }; c.firstChild.innerHTML = d.versions.Today.crops[v.dataset.r]; c.classList.add('held') }, 180) };
-for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) document.body.addEventListener(ev, () => { release(); if (ev == 'pointercancel') held = null });
 document.body.oncontextmenu = e => e.target.closest('[data-v]') && e.preventDefault();
-document.body.onclick = e => { if (held) return held = null;
+document.body.onclick = e => {
   const v = e.target.closest('[data-p]'); if (v) { const [n, k] = v.dataset.p.split(' '), p = P[n] || [];
     P[n] = p.includes(k) ? p.filter(x => x != k) : [...p, k].sort((a, b) => (a == 'Today' ? -1 : b == 'Today' ? 1 : a < b ? -1 : 1)); if (!P[n].length) delete P[n]; return mark() }
   const c = e.target.closest('[data-c]'); if (c && $ans()) copy(c) };
