@@ -70,10 +70,20 @@ function relatedOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>, 
 }
 
 function detailOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
-	if (screen.detailLoading) return ui.loadingNote(host)
-	if (screen.detailFailed) return ui.notice(host, 'Couldn’t load the note', screen.retry)
-	if (screen.detail === undefined) return undefined
-	return readerOf(host, screen, ui, screen.detail, relatedOf(host, screen, ui, screen.detail))
+	if (screen.detailLoading) return {state: {state: 'loading'}} satisfies ListOptions<C>['detail']
+	if (screen.detailFailed) {
+		return {
+			state: {retry: screen.retry, state: 'failed', text: 'Couldn’t load the note'}
+		} satisfies ListOptions<C>['detail']
+	}
+	const note = screen.detail
+	if (note === undefined) return undefined
+	return {
+		content: readerOf(host, screen, ui, note, relatedOf(host, screen, ui, note)),
+		heading: Boolean.match(note.denied, {onFalse: () => ({title: note.title}), onTrue: Function.constUndefined}),
+		state: {state: 'ready'},
+		toolbar: {actions: screen.detailActions, choose: screen.choose}
+	} satisfies ListOptions<C>['detail']
 }
 
 function composeSheet<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
@@ -103,43 +113,47 @@ function panesOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
 			Option.getOrElse(() => ({}))
 		),
 		detail: detailOf(host, screen, ui),
-		detailToolbar: screen.detailActions,
-		empty: ui.empty(host, {line: 'Tap to paste a link', mark: MARK, press: screen.paste}),
-		header: ui.header(host, screen),
-		list: Boolean.match(screen.queueEmpty, {
-			onFalse: () => (activeId: Selection['id']) =>
-				ui.list(
-					host,
-					screen,
-					Array.match(screen.list.rows, {
-						onEmpty: Array.empty,
-						onNonEmpty: rows => [
-							ui.section(
-								host,
-								'',
-								ui.view(
+		list: {
+			bottom: ui.listBar(host, screen),
+			empty: ui.empty(host, {line: 'Tap to paste a link', mark: MARK, press: screen.paste}),
+			leading: ui.image(host, {pixel: true, size: 22, source: MARK}),
+			rows: Boolean.match(screen.queueEmpty, {
+				onFalse: () => (activeId: Selection['id']) =>
+					ui.list(
+						host,
+						screen,
+						Array.match(screen.list.rows, {
+							onEmpty: Array.empty,
+							onNonEmpty: rows => [
+								ui.section(
 									host,
-									{},
-									Array.map(rows, entry => noteRow(host, screen, ui, entry, activeId))
+									'',
+									ui.view(
+										host,
+										{},
+										Array.map(rows, entry => noteRow(host, screen, ui, entry, activeId))
+									)
 								)
-							)
-						]
+							]
+						}),
+						queueNoticeOf(host, screen, ui)
+					),
+				onTrue: Function.constUndefined
+			}),
+			state: Boolean.match(screen.list.loading, {
+				onFalse: () =>
+					Boolean.match(screen.stale, {
+						onFalse: () => ({state: 'ready'}),
+						onTrue: () => ({retry: screen.retry, state: 'stale', text: 'Couldn’t refresh notes'})
 					}),
-					queueNoticeOf(host, screen, ui)
-				),
-			onTrue: Function.constUndefined
-		}),
-		listBar: ui.listBar(host, screen),
-		loading: screen.list.loading,
-		mark: MARK,
-		name: 'Stash',
+				onTrue: () => ({state: 'loading'})
+			}),
+			title: 'Stash',
+			toolbar: {actions: screen.queueActions, choose: screen.choose},
+			top: ui.header(host, screen)
+		},
 		selection: screen.selection,
-		sheet: composeSheet(host, screen, ui),
-		stale: Boolean.match(screen.stale, {
-			onFalse: Function.constUndefined,
-			onTrue: () => ({retry: screen.retry, text: 'Couldn’t refresh notes'})
-		}),
-		toolbar: {actions: screen.queueActions, choose: screen.choose}
+		sheet: composeSheet(host, screen, ui)
 	} satisfies ListOptions<C>
 }
 

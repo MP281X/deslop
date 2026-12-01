@@ -1,15 +1,15 @@
-import {Predicate} from 'effect'
+import {Boolean, Function, Option, Predicate} from 'effect'
 
 import type {Components} from '@deslop/components/components'
-import type {PaneLeaf, Press, SheetOptions, ToolbarOptions} from '@deslop/components/model'
+import type {PaneLeaf, PaneRead, Press, SheetOptions, ToolbarOptions} from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
 
 import type {DeployScreen} from '#app'
 
 import {exposeSheetOptions} from '#exposures/view.ts'
 import {artwork} from '#inventory/artwork.gen.ts'
-import {actionSheet, appRows, listRows} from '#inventory/view.ts'
-import {overview} from '#machine/view.ts'
+import {actionSheet, appHeading, appRows, listRows} from '#inventory/view.ts'
+import {overview, workerTiles} from '#machine/view.ts'
 
 export type SiteRow = NonNullable<DeployScreen['detail']>['exposures'][number]
 export type SheetCommon<C> = {
@@ -22,17 +22,54 @@ export type SheetCommon<C> = {
 
 // The one piece the hosts draw differently: the web links out, the iPhone presses.
 export type DeployUi<H, C, S> = Components<H, C, S> & {
+	detailStatus?: true
 	site: (host: H, site: SiteRow, open: (url: string) => Press) => PaneLeaf<C>
 }
 
-function detailRows<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
-	if (screen.loading) return [ui.skeleton(host)]
-	if (screen.inventoryFailed) return [ui.notice(host, 'Couldn’t load apps', screen.retry)]
-	if (screen.machineSelected) return overview(host, screen, ui)
-	if (screen.detail === undefined) {
-		return overview(host, screen, ui)
+function listRead(screen: DeployScreen) {
+	if (screen.loading) return {state: 'loading'} satisfies PaneRead
+	if (screen.listStatus === undefined) return {state: 'ready'} satisfies PaneRead
+	return {
+		retry: screen.retry,
+		state: Boolean.match(screen.inventoryFailed, {
+			onFalse: Function.constant('stale'),
+			onTrue: Function.constant('failed')
+		}),
+		text: screen.listStatus
+	} satisfies PaneRead
+}
+
+function detailRead(screen: DeployScreen) {
+	if (screen.historyStatus?.retry === true) {
+		return {retry: screen.retry, state: 'stale', text: screen.historyStatus.text} satisfies PaneRead
 	}
-	return appRows(host, screen, screen.detail, ui)
+	return {state: 'ready'} satisfies PaneRead
+}
+
+function detailPane<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
+	const heading = Option.match(Option.fromUndefinedOr(screen.detail), {
+		onNone: () => ({
+			leading: ui.chip(host, {size: 56, symbol: 'cpu'}),
+			title:
+				screen.machine?.name ??
+				Boolean.match(screen.machineSelected, {onFalse: Function.constant('App'), onTrue: Function.constant('Machine')})
+		}),
+		onSome: app => appHeading(host, ui, app)
+	})
+	const read = listRead(screen)
+	if (read.state === 'loading' || read.state === 'failed') {
+		if (screen.selection.id === undefined) return undefined
+		return {heading, state: read}
+	}
+	return {
+		content: Option.match(Option.fromUndefinedOr(screen.detail), {
+			onNone: () => overview(host, screen, ui),
+			onSome: app => appRows(host, screen, app, ui)
+		}),
+		heading,
+		state: detailRead(screen),
+		toolbar: {actions: screen.actions, choose: screen.choose}
+	}
 }
 
 function sheet<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
@@ -70,12 +107,15 @@ function toolbarOf(screen: DeployScreen) {
 
 export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
 	return workspace(host, ui, screen, {
-		detail: detailRows(host, screen, ui),
-		detailToolbar: screen.actions,
-		list: (active, _wide, roomy) => listRows(host, screen, active, roomy, ui),
-		mark: artwork.deploy,
-		name: 'Deploy',
-		sheet: sheet(host, screen, ui),
-		toolbar: toolbarOf(screen)
+		detail: detailPane(host, screen, ui),
+		list: {
+			leading: ui.image(host, {pixel: true, size: 28, source: artwork.deploy}),
+			rows: (active, _wide, roomy) => listRows(host, screen, active, roomy, ui),
+			state: listRead(screen),
+			title: 'Deploy',
+			toolbar: toolbarOf(screen),
+			top: workerTiles(host, screen, ui)
+		},
+		sheet: sheet(host, screen, ui)
 	})
 }

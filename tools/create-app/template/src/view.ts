@@ -1,21 +1,30 @@
 import type {Components} from '@deslop/components/components'
+import type {ListOptions, PaneRead} from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
 
 import type {ItemsScreen} from '#app'
 
-import {itemRows, listRows} from '#items/view.ts'
+import {itemPane, listRows} from '#items/view.ts'
 
-function detailRows<H, C, S>(host: H, screen: ItemsScreen, ui: Components<H, C, S>) {
-	if (screen.loading) return [ui.skeleton(host)]
-	if (screen.failed) return [ui.notice(host, 'Couldn’t load items', screen.retry)]
-	if (screen.detail !== undefined) return itemRows(host, screen.detail, ui)
-	if (screen.missing) return [ui.notice(host, 'Item not found')]
+function listRead(screen: ItemsScreen) {
+	if (screen.loading) return {state: 'loading'} satisfies PaneRead
+	if (screen.listProblem === undefined) return {state: 'ready'} satisfies PaneRead
+	return {...screen.listProblem, retry: screen.retry}
+}
+
+function detailPane<H, C, S>(host: H, screen: ItemsScreen, ui: Components<H, C, S>, read: PaneRead) {
+	if (read.state === 'loading' || read.state === 'failed') return {state: read}
+	if (screen.detail !== undefined) return itemPane(host, screen.detail, ui)
+	if (screen.missing) {
+		return {content: ui.notice(host, 'Item not found'), state: {state: 'ready'}} satisfies ListOptions<C>['detail']
+	}
 	return undefined
 }
 
 export function Workspace<H, C, S>(host: H, screen: ItemsScreen, ui: Components<H, C, S>) {
+	const read = listRead(screen)
 	return workspace(host, ui, screen, {
-		detail: detailRows(host, screen, ui),
-		list: active => ui.view(host, {key: 'items'}, listRows(host, screen, active, ui))
+		detail: detailPane(host, screen, ui, read),
+		list: {empty: ui.notice(host, 'No items'), rows: listRows(host, screen, ui), state: read, title: 'Items'}
 	})
 }

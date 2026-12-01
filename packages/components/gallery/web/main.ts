@@ -29,7 +29,6 @@ const Gallery = makeGallery(Html.vocabulary, (h, options) => {
 				.children(detail, closer),
 		sheetBody: () =>
 			h.div.children(
-				h.h2.style(webStyle(styles.heading)).children('Paste a link'),
 				h.p.style(webStyle(styles.body)).children(`Save a URL from the clipboard to ${options.visibility}.`)
 			)
 	})

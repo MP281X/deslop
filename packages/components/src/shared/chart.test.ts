@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option} from 'effect'
+import {Array, DateTime, Option, pipe} from 'effect'
 
 import {PERCENT, axisPosition, gapSpans, historyChart, tracePaths} from '#src/shared/chart.ts'
 
@@ -85,4 +85,18 @@ it('finds the blank stretches between traced intervals', () => {
 			{left: 40, right: 100}
 		]
 	)
+})
+
+it('keeps neighbouring labels only when the painted plot separates them', () => {
+	const readings = [reading(0, 59, 1.4), reading(59, 60, 0.8)]
+	function labelsAt(plot: number) {
+		return pipe(
+			historyChart({now, plot, readings, restarts: [], unit: '%'}).levels,
+			Array.filter(level => !level.hidden),
+			Array.map(level => level.label)
+		)
+	}
+	assert.deepStrictEqual(labelsAt(0), [])
+	assert.deepStrictEqual(labelsAt(102.5), ['1.5%', '0.5%'])
+	assert.deepStrictEqual(labelsAt(200), ['1.5%', '1%', '0.5%'])
 })

@@ -4,9 +4,10 @@ import {Pressable} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Effect, Function, Number, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
-import {NativeImage} from './design.ts'
+import {NativeImage} from './host.ts'
 import {symbols} from './symbols.gen.ts'
 import {nativeStyles} from './theme.ts'
+import {ActionMenu} from './toolbar.ts'
 
 import {overlineLogoSize} from '#src/shared/components.ts'
 import {RowModel} from '#src/shared/model.ts'
@@ -95,7 +96,12 @@ function rowFill(hue: string, surface: string, part: number) {
 	return `rgb(${Array.join(channels, ',')})`
 }
 
-export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput<M, R>>, hue: string, scheme: Scheme) {
+export function Row<M, R>(
+	h: Native.H<M>,
+	options: RowOptions<Native.NoTextInput<M, R>> & {wrapLine?: boolean},
+	hue: string,
+	scheme: Scheme
+) {
 	const styles = nativeStyles(scheme)
 	const palette = palettes[scheme]
 	const pressedStyle = {backgroundColor: rowFill(hue, palette.surface, 0.18)}
@@ -134,12 +140,13 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 				Array.join(', ')
 			)
 			// Only the menu's enabled items are the row's VoiceOver custom actions.
-			const base = Option.match(Option.fromUndefinedOr(options.actions), {
+			const actions = options.actions
+			const base = Option.match(Option.fromUndefinedOr(actions), {
 				onNone: () => h.view,
 				onSome: found => {
 					const enabled = Array.filter(found.items, item => item.disabled !== true)
 					return found.choose(
-						h.view.prop(
+						row.openMenu(h.view, 'longPress').prop(
 							'accessibilityActions',
 							Array.map(enabled, item => ({label: item.label, name: item.id}))
 						),
@@ -149,7 +156,10 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 				}
 			})
 			const element = Option.match(Option.fromUndefinedOr(options.select), {
-				onNone: () => base,
+				onNone: () => {
+					if (actions === undefined) return base
+					return Pressable(h, {element: base, props: {pressedStyle}})
+				},
 				onSome: pick =>
 					Pressable(h, {
 						element: pick(pick(base, 'accessibilityTap', options.item.id), 'press', options.item.id),
@@ -213,7 +223,7 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 									.style(styles.titleLine)
 									.children(
 										row.status !== undefined && h.view.style({...styles.dot, backgroundColor: palette[row.status]}),
-										h.text.style(title).prop('numberOfLines', 1).children(row.title)
+										h.text.style(title).children(row.title)
 									),
 								row.line !== '' &&
 									h.text
@@ -224,7 +234,13 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 												onTrue: Function.constant(palette.error)
 											})
 										})
-										.prop('numberOfLines', 1)
+										.prop(
+											'numberOfLines',
+											Boolean.match(options.wrapLine === true, {
+												onFalse: Function.constant(1),
+												onTrue: Function.constUndefined
+											})
+										)
 										.children(row.line),
 								row.summary !== undefined && h.text.style(styles.summary).prop('numberOfLines', 2).children(row.summary)
 							),
@@ -234,7 +250,8 @@ export function Row<M, R>(h: Native.H<M>, options: RowOptions<Native.NoTextInput
 									h.text
 										.style({...styles.figure, flexShrink: 1, fontVariant: FIGURES, maxWidth: '60%', textAlign: 'right'})
 										.children(row.trailing))
-						)
+						),
+					row.menuOpen && actions !== undefined && ActionMenu(h, actions.items, actions.choose, row.toggleMenu, scheme)
 				)
 			// The row is measured once, then laid in a scroll view of its own width: a drag left reveals the button, a full drag commits.
 			return Option.match(swipeable, {

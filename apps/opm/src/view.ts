@@ -88,32 +88,34 @@ function readerOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 // The chapters: a grid of covers where the page is wide, else the rows of one section; the shared loading and empty views stand in while they are not known.
 function libraryOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 	return {
-		empty: ui.empty(host, {line: 'No chapters', mark: ui.mark}),
-		header: ui.view(host, {style: {paddingBottom: 8}}, [ui.text(host, styles.heading, SERIES_NAMES[screen.series])]),
-		list: Boolean.match(screen.chapters.empty, {
-			onFalse: () => (_active: unknown, wide: boolean) =>
-				ui.chapters(
-					host,
-					chapterPane(screen, {
-						active: !screen.waiting && screen.reader === undefined,
-						grid: wide,
-						id: `${screen.series}:library`
-					})
-				),
-			onTrue: Function.constUndefined
-		}),
-		loading: screen.waiting,
-		mark: ui.mark,
-		name: 'OPM',
-		selection: screen.selection,
-		stale: Boolean.match(screen.stale, {
-			onFalse: Function.constUndefined,
-			onTrue: () => ({retry: screen.retryCatalogue, text: 'Couldn’t refresh chapters'})
-		}),
-		toolbar: {
-			actions: Array.filter(toolbarOf(screen), action => action.id === 'series' || action.id === 'sign-out'),
-			choose: screen.choose
-		}
+		list: {
+			empty: ui.empty(host, {line: 'No chapters', mark: ui.mark}),
+			leading: ui.image(host, {pixel: true, size: 22, source: ui.mark}),
+			rows: Boolean.match(screen.chapters.empty, {
+				onFalse: () => (_active: unknown, wide: boolean) =>
+					ui.chapters(
+						host,
+						chapterPane(screen, {
+							active: !screen.waiting && screen.reader === undefined,
+							grid: wide,
+							id: `${screen.series}:library`
+						})
+					),
+				onTrue: Function.constUndefined
+			}),
+			state: Boolean.match(screen.waiting, {
+				onFalse: () =>
+					Boolean.match(screen.stale, {
+						onFalse: () => ({state: 'ready'}),
+						onTrue: () => ({retry: screen.retryCatalogue, state: 'stale', text: 'Couldn’t refresh chapters'})
+					}),
+				onTrue: () => ({state: 'loading'})
+			}),
+			title: 'OPM',
+			toolbar: {actions: Array.filter(toolbarOf(screen), action => action.repeatsList === true), choose: screen.choose},
+			top: ui.view(host, {style: {paddingBottom: 8}}, [ui.text(host, styles.heading, SERIES_NAMES[screen.series])])
+		},
+		selection: screen.selection
 	} satisfies ListOptions<C>
 }
 

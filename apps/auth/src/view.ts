@@ -7,7 +7,7 @@ import type {AuthScreen} from '#app'
 
 import {accessScreen, notFound} from '#identity/view.ts'
 import type {Avatar} from '#people/screen.ts'
-import {detailView, directory} from '#people/view.ts'
+import {authTitle, detailView, directory} from '#people/view.ts'
 
 export type LineRole = typeof LineRole.Type
 const LineRole = Schema.Literals(['alert', 'status'])
@@ -29,11 +29,13 @@ export function Workspace<H, C, S>(host: H, screen: AuthScreen, ui: AuthUi<H, C,
 	if (screen.kind === 'sessions') {
 		// A member's whole screen: their own browser sessions.
 		return ui.listDetail(host, {
-			list: () => detailView(host, ui, screen.detail, screen.reload, 22),
-			mark: ui.mark,
-			name: 'Auth',
-			selection: screen.selection,
-			toolbar: screen.toolbar
+			list: {
+				...authTitle(host, ui),
+				rows: () => detailView(host, ui, screen.detail, screen.reload, 22),
+				state: {state: 'ready'},
+				toolbar: screen.toolbar
+			},
+			selection: screen.selection
 		})
 	}
 	return directory(host, screen, ui)

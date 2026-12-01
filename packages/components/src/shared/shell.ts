@@ -112,36 +112,14 @@ export function accountNotice<H, C, S>(host: H, ui: Components<H, C, S>, text: s
 export function workspace<H, C, S>(
 	host: H,
 	ui: Components<H, C, S>,
-	screen: Parameters<typeof shellProblem>[2] & {
-		readonly id: string | Absent
-		readonly loading: boolean
-		readonly selection: Selection
-	},
-	options: {
-		readonly detail: ListOptions<C>['detail']
-		readonly detailToolbar?: ListOptions<C>['detailToolbar']
-		readonly list?: ListOptions<C>['list']
-		readonly mark?: ListOptions<C>['mark']
-		readonly name?: ListOptions<C>['name']
-		readonly sheet?: ListOptions<C>['sheet']
-		readonly toolbar?: ListOptions<C>['toolbar']
-	}
+	screen: Parameters<typeof shellProblem>[2] & {readonly id: string | Absent; readonly selection: Selection},
+	options: Pick<ListOptions<C>, 'list'> & Pick<ListOptions<C>, 'detail'> & Pick<ListOptions<C>, 'sheet'>
 ) {
 	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
 	return ui.listDetail(host, {
-		defaultId: screen.id,
-		detailToolbar: options.detailToolbar,
-		...Option.match(Option.fromUndefinedOr(options.detail), {
-			onNone: () => ({}),
-			onSome: content => ({detail: content})
-		}),
-		list: options.list,
-		loading: screen.loading,
-		mark: options.mark,
-		name: options.name,
-		selection: screen.selection,
-		sheet: options.sheet,
-		toolbar: options.toolbar
+		...options,
+		defaultId: Boolean.match(options.detail === undefined, {onFalse: () => screen.id, onTrue: Function.constUndefined}),
+		selection: screen.selection
 	})
 }

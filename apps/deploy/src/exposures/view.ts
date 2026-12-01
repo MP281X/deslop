@@ -1,19 +1,11 @@
 import {Boolean, Function} from 'effect'
 
-import type {PaneLeaf, SheetOptions} from '@deslop/components/model'
-import {styles} from '@deslop/components/styles'
+import type {SheetOptions} from '@deslop/components/model'
 
 import type {DeployScreen} from '#app'
 import type {DeployUi, SheetCommon} from '#view'
 
 const EXPOSURE = 'deploy-exposure'
-const SHEET_BODY = {display: 'flex', flexDirection: 'column', gap: 8} as const
-
-// A sheet's heading above what it holds.
-export function sheetBody<H, C, S>(host: H, ui: DeployUi<H, C, S>, title: string, content: PaneLeaf<C>) {
-	return ui.view(host, {style: SHEET_BODY}, [ui.text(host, styles.heading, title), content])
-}
-
 // The sheet that publishes a port: its form, its toolbar menu and the button that submits it.
 export function exposeSheetOptions<H, C, S>(
 	host: H,
@@ -33,25 +25,20 @@ export function exposeSheetOptions<H, C, S>(
 			}),
 			press: screen.submit
 		}),
-		body: sheetBody(
-			host,
-			ui,
-			dialog.label,
-			ui.form(host, EXPOSURE, screen.submit, [
-				ui.caption(host, dialog.subtitle),
-				Boolean.match(dialog.kind === 'tailnet', {
-					onFalse: () =>
-						ui.textField(host, {
-							disabled: screen.pending,
-							input: screen.hostname,
-							label: 'Hostname',
-							placeholder: 'app.example.com',
-							value: dialog.hostname
-						}),
-					onTrue: () => ui.paragraph(host, dialog.text)
-				})
-			])
-		),
+		body: ui.form(host, EXPOSURE, screen.submit, [
+			ui.caption(host, dialog.subtitle),
+			Boolean.match(dialog.kind === 'tailnet', {
+				onFalse: () =>
+					ui.textField(host, {
+						disabled: screen.pending,
+						input: screen.hostname,
+						label: 'Hostname',
+						placeholder: 'app.example.com',
+						value: dialog.hostname
+					}),
+				onTrue: () => ui.paragraph(host, dialog.text)
+			})
+		]),
 		height: ui.regularSheetHeight
 	} satisfies SheetOptions<C>
 }

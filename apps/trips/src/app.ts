@@ -213,7 +213,6 @@ const Screen = Component.define({
 		const flight = findFlight()
 		const missing = target !== undefined && flights !== undefined && flight === undefined
 		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
-		const showingImport = Boolean.some([model.paste.open, model.importNotice !== undefined])
 		const loaded = problem === undefined && flights !== undefined && !notFound
 		const stale = loaded && AsyncResult.isFailure(model.board)
 		function selectedId() {
@@ -335,7 +334,7 @@ const Screen = Component.define({
 			}),
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
 			retryImport: model.paste.error !== undefined,
-			routeMissing: notFound || (missing && !stale && model.dialog === undefined && !showingImport),
+			routeMissing: notFound,
 			selection: selection(p, {
 				back: Message.Back(),
 				id: selectedId(),
