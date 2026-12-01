@@ -168,6 +168,10 @@ const Screen = Component.define({
 				toolbar: {actions: selectedPerson.actions, choose}
 			} as const
 		}
+		const peopleNotes = Boolean.match(selected !== undefined && selected !== viewer.id, {
+			onFalse: () => problem(model.people, 'people'),
+			onTrue: () => []
+		})
 		return {
 			...answered,
 			accountNotes: problem(model.account, 'account'),
@@ -176,7 +180,7 @@ const Screen = Component.define({
 			detail: selectedPerson.detail,
 			detailToolbar: selectedPerson.actions,
 			groups: Boolean.match(AsyncResult.isInitial(model.people), {
-				onFalse: () => peopleGroups(model.people, model.waitingOnly, viewer, now, model.admission),
+				onFalse: () => peopleGroups(model.people, model.waitingOnly, viewer, now, peopleNotes, model.admission),
 				onTrue: () => []
 			}),
 			id: viewer.id,

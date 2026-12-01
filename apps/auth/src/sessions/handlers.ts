@@ -46,7 +46,7 @@ export const sessionsHandlers = SessionsRpcs.toLayer(
 	Effect.map(Sessions, sessions => ({
 		'sessions.watch': (_, options) =>
 			Stream.unwrap(
-				Effect.map(CurrentUser, user => sessions.watch(user.id, identifyRequestOf(options.headers).session))
+				Effect.map(CurrentUser, user => sessions.watch(user.id, identifyRequestOf(options.headers, 'verify').session))
 			)
 	}))
 )

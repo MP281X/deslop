@@ -28,8 +28,13 @@ export const Person = Schema.Struct({
 export type AdmitParams = typeof AdmitParams.Type
 export const AdmitParams = Schema.Struct({allow: Schema.Boolean, id: UserId})
 
+export class PeopleReadError extends Schema.TaggedError<PeopleReadError>()('PeopleReadError', {
+	cause: Schema.optional(Schema.Defect()),
+	message: Schema.String
+}) {}
+
 export const PeopleRpcs = RpcGroup.make(
-	Rpc.make('people.watch', {error: AuthError, stream: true, success: Schema.Array(Person)}).middleware(RpcAdmin),
+	Rpc.make('people.watch', {error: PeopleReadError, stream: true, success: Schema.Array(Person)}).middleware(RpcAdmin),
 	Rpc.make('people.admit', {error: AuthError, payload: AdmitParams, success: Person}).middleware(RpcAdmin)
 ).middleware(RpcAuth)
 

@@ -77,6 +77,7 @@ function layer(tags: string[], status: Member['status'] = member.status, tailnet
 							browser: 'Safari',
 							createdAt: DateTime.makeUnsafe(1),
 							id: 'hash',
+							lastActivityAt: Option.none(),
 							lastSeenAt: DateTime.makeUnsafe(1),
 							userId: ID
 						})
@@ -125,6 +126,7 @@ it.layer(layer([]))(test =>
 			const request = IdentifyRequest.make({
 				address: Option.some('100.64.0.1'),
 				onBehalfOf: Option.some(UserId.make('github:4')),
+				purpose: 'use',
 				session: Option.some('valid')
 			})
 			assert.deepStrictEqual(
@@ -162,6 +164,7 @@ it.layer(layer([]))(test =>
 			const request = IdentifyRequest.make({
 				address: Option.some('127.0.0.1'),
 				onBehalfOf: Option.none(),
+				purpose: 'use',
 				session: Option.none()
 			})
 			assert.deepStrictEqual(
@@ -186,7 +189,12 @@ it.layer(layer(['tag:server']))(test =>
 					Result.isFailure(
 						yield* Effect.result(
 							identity.resolve(
-								IdentifyRequest.make({address: Option.some(address), onBehalfOf: Option.none(), session: Option.none()})
+								IdentifyRequest.make({
+									address: Option.some(address),
+									onBehalfOf: Option.none(),
+									purpose: 'use',
+									session: Option.none()
+								})
 							)
 						)
 					)
@@ -204,6 +212,7 @@ it.layer(layer([], Option.some('Waiting')))(test =>
 			const request = IdentifyRequest.make({
 				address: Option.none(),
 				onBehalfOf: Option.none(),
+				purpose: 'use',
 				session: Option.some('valid')
 			})
 			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(request))))
@@ -220,6 +229,7 @@ it.layer(layer([], Option.some('Waiting'), true))(test =>
 			const request = IdentifyRequest.make({
 				address: Option.some('100.64.0.1'),
 				onBehalfOf: Option.none(),
+				purpose: 'use',
 				session: Option.none()
 			})
 			assert.equal((yield* identity.resolve(request)).role, 'Member')
@@ -247,6 +257,7 @@ it.layer(layer([], member.status, false, lookups))(test =>
 			const request = IdentifyRequest.make({
 				address: Option.some('100.64.0.1'),
 				onBehalfOf: Option.none(),
+				purpose: 'use',
 				session: Option.none()
 			})
 			assert.equal((yield* identity.resolve(request)).id, 'github:3')

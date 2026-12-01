@@ -4,7 +4,7 @@ import type {DateTime} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {UserId} from '@deslop/runtime/shared/auth'
-import {ageOf} from '@deslop/runtime/shared/format'
+import {ageOf, clockOf, dayOf} from '@deslop/runtime/shared/format'
 
 import {AuthReadFailure, readValue} from '#reads'
 
@@ -22,8 +22,13 @@ export const sessionsFields = {sessions: SessionsRead}
 export const sessionsMessages = {Sessions: {result: SessionsRead, viewer: UserId}}
 
 function sessionRow(session: ListedSession, now: DateTime.Utc) {
-	const address = Option.getOrElse(session.address, Function.constant(''))
+	const address = Option.getOrUndefined(session.address)
 	const device = Option.getOrUndefined(deviceOf(session.browser))
+	const expires = `Expires ${dayOf(session.expiresAt, now)}, ${clockOf(session.expiresAt)}`
+	const activity = Option.match(session.lastActivityAt, {
+		onNone: Function.constant('No activity recorded'),
+		onSome: at => `Used ${ageOf(at, now)}`
+	})
 	function logo() {
 		if (device === undefined) return 'browser'
 		if (device === 'Android') return 'android'
@@ -35,10 +40,10 @@ function sessionRow(session: ListedSession, now: DateTime.Utc) {
 		current: session.current,
 		item: {
 			id: session.id,
-			line: Boolean.match(session.current, {onFalse: Function.constant(address), onTrue: Function.constant('')}),
-			...(session.current && address !== '' && {summary: address}),
+			line: Boolean.match(session.current, {onFalse: () => address ?? '', onTrue: Function.constant('')}),
+			summary: lineOf([session.current && address, expires]),
 			title: lineOf([browserOf(session.browser), device]),
-			trailing: ageOf(session.lastSeenAt, now)
+			trailing: activity
 		},
 		mark: Mark.cases.Device.make({device: logo()})
 	} satisfies AuthRow
