@@ -27,6 +27,21 @@ export type ClipboardOffer<A, E> = {
 	readonly revision: ClipboardRevision
 }
 
+const readApprovedCopy = Effect.fnUntraced(function* <A, E>(
+	offer: ClipboardOffer<A, E>,
+	active: () => boolean,
+	id: string,
+	kind: ClipboardKind
+) {
+	if (!active()) return {changed: false}
+	if ((yield* offer.revision(false)).id !== id) return {changed: true}
+	if (!active()) return {changed: false}
+	const result = yield* Effect.result(Effect.uninterruptible(offer.read(kind)))
+	if ((yield* offer.revision(false, id)).id !== id) return {changed: true}
+	if (!active()) return {changed: false}
+	return {changed: false, result: Effect.fromResult(result)}
+})
+
 export const inspectClipboard = Effect.fnUntraced(function* <A, E>(
 	offer: ClipboardOffer<A, E>,
 	active: () => boolean,
@@ -46,11 +61,5 @@ export const inspectClipboard = Effect.fnUntraced(function* <A, E>(
 	if (!(yield* offer.ask(copy.kind))) {
 		return {changed: (yield* offer.revision(false, copy.id)).id !== copy.id}
 	}
-	if (!active()) return {changed: false}
-	if ((yield* offer.revision(false)).id !== copy.id) return {changed: true}
-	if (!active()) return {changed: false}
-	const result = yield* Effect.result(Effect.uninterruptible(offer.read(copy.kind)))
-	if ((yield* offer.revision(false, copy.id)).id !== copy.id) return {changed: true}
-	if (!active()) return {changed: false}
-	return {changed: false, result: Effect.fromResult(result)}
+	return yield* readApprovedCopy(offer, active, copy.id, copy.kind)
 })
