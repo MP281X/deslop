@@ -23,7 +23,7 @@ import {
 	pipe
 } from 'effect'
 
-import {Digest, SecureRandom} from 'effect/crypto'
+import {SecureRandom} from 'effect/crypto'
 import {HttpClient, HttpClientResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
@@ -55,7 +55,6 @@ import {prepare} from './import.ts'
 import type {BookingSource} from './import.ts'
 import {migrations} from './migrations.ts'
 import {SavedFlight, publicFlight} from './saved.ts'
-import type {PreparedSegment} from './saved.ts'
 import {byDeparture} from './shared.ts'
 
 import {trackingIdentity} from '#tracking/status.ts'
@@ -224,7 +223,6 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		const places = yield* Places
 		const extractor = yield* Extractor
 		const random = yield* SecureRandom.SecureRandom
-		const digest = yield* Digest.Digest
 		// Writes tell this Reactivity of their commits, so callers need none of their own.
 		const reactivity = yield* Reactivity.Reactivity
 		const epoch = yield* random.uuidV4()
@@ -289,7 +287,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		)
 
 		// Every segment merges into the flights as they are inside the caller's write transaction, so two saves never lose each other's merge; a flight a rebooking left with nobody on it goes.
-		const merge = Effect.fnUntraced(function* (incoming: readonly PreparedSegment[]) {
+		const merge = Effect.fnUntraced(function* (incoming: readonly SavedFlight[]) {
 			const current = yield* listAll
 			const stored = Record.fromIterableBy(current, flight => flight.id)
 			const merged = mergeBooking(current, incoming)
@@ -404,9 +402,8 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			) {
 				yield* Effect.annotateCurrentSpan('userId', userId)
 				const incoming = yield* pipe(
-					prepare(userId, source, booking => extractor.read(userId, booking), places.airport),
+					prepare(source, booking => extractor.read(userId, booking), places.airport),
 					Effect.provideService(SecureRandom.SecureRandom, random),
-					Effect.provideService(Digest.Digest, digest),
 					Effect.timeoutOrElse({
 						duration: Boolean.match(channel === 'share', {
 							onFalse: Function.constant('45 seconds'),
@@ -444,5 +441,5 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'bookings_migrations'})
 	)
 
-	static readonly layer = Layer.provide(Layer.effect(this, this.make), [this.migrations, Digest.layerWebCrypto])
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
 }

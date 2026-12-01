@@ -2,7 +2,7 @@ import {Array, Boolean, DateTime, Duration, Equal, Function, Option, Order, Resu
 
 import type {Flight, FlightList, LocalTime, Traveller} from './contract.ts'
 import {SavedFlight, publicFlight} from './saved.ts'
-import type {PreparedSegment, SavedTraveller} from './saved.ts'
+import type {SavedTraveller} from './saved.ts'
 import {HOUR, bookedOf, isBooked, localDate} from './shared.ts'
 
 const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u
@@ -36,17 +36,13 @@ export function instantOf(time: LocalTime, timeZone: Option.Option<string>) {
 	)
 }
 
-// A field as printed, so "abc123 " and "ABC123" are the same code and "011A" and "11A" the same seat.
+// A field as printed, so "abc123 " and "ABC123" are the same code.
 function printed(value: Option.Option<string>) {
 	return pipe(value, Option.map(String.trim), Option.map(String.toUpperCase), Option.filter(String.isNonEmpty))
 }
 
 function codeOf(traveller: Traveller) {
 	return printed(traveller.confirmation)
-}
-
-function seatOf(traveller: Traveller) {
-	return Option.map(printed(traveller.seat), String.replace(/^0+(?=\d)/u, ''))
 }
 
 // An e-ticket number as its digits, so "125-2345678901" and "1252345678901" are one ticket.
@@ -87,52 +83,37 @@ function agree(left: Option.Option<string>, right: Option.Option<string>) {
 	return Option.isSome(left) && Equal.equals(left, right)
 }
 
-type Evidence = {readonly code: boolean; readonly name: boolean; readonly seat: boolean; readonly ticket: boolean}
+type Evidence = {readonly code: boolean; readonly name: boolean; readonly ticket: boolean}
 
-type Candidate = {readonly evidence: Evidence; readonly index: number; readonly sameImport?: boolean}
+type Candidate = {readonly evidence: Evidence; readonly index: number}
 
-// The e-ticket counts most, then the import, the name, the reservation and the seat.
+// The e-ticket counts most, then the name and the reservation.
 const bySurety = Order.combineAll([
 	Order.mapInput(Order.Boolean, (candidate: Candidate) => candidate.evidence.ticket),
-	Order.mapInput(Order.Boolean, (candidate: Candidate) => candidate.sameImport === true),
 	Order.mapInput(Order.Boolean, (candidate: Candidate) => candidate.evidence.name),
-	Order.mapInput(Order.Boolean, (candidate: Candidate) => candidate.evidence.code),
-	Order.mapInput(Order.Boolean, (candidate: Candidate) => candidate.evidence.seat)
+	Order.mapInput(Order.Boolean, (candidate: Candidate) => candidate.evidence.code)
 ])
 
 function evidenceBetween(held: Traveller, incoming: Traveller) {
 	return {
 		code: agree(codeOf(held), codeOf(incoming)),
 		name: agree(nameOf(held), nameOf(incoming)),
-		seat: agree(seatOf(held), seatOf(incoming)),
 		ticket: agree(ticketOf(held), ticketOf(incoming))
 	} satisfies Evidence
 }
 
-// The surest candidate, unless others are as sure and the ticket prints fewer people alike than them, when which one it means is unknown and it changes nobody.
-function chosen(candidates: readonly Candidate[], alikeCount: number) {
+// A ticket that could mean either of two travellers changes neither.
+function chosen(candidates: readonly Candidate[]) {
 	return pipe(
 		Array.match(candidates, {onEmpty: () => [], onNonEmpty: found => [Array.max(found, bySurety)]}),
 		Array.flatMap(surest => Array.filter(candidates, candidate => bySurety(candidate, surest) === 0)),
-		tied => Option.filter(Array.head(tied), () => tied.length <= alikeCount)
+		tied => Option.filter(Array.head(tied), () => tied.length === 1)
 	)
 }
 
-// Two entries of a ticket that nothing tells apart.
+// Repeated reads of the same traveller on a rebooking count once, regardless of seat.
 function alike(left: Traveller, right: Traveller) {
-	return (
-		left.status === right.status &&
-		Array.every([ticketOf, nameOf, codeOf, seatOf], field => Equal.equals(field(left), field(right)))
-	)
-}
-
-// How many entries from this one on a ticket prints alike, each of whom may take one of the candidates tied for it.
-function alikeFrom(entries: readonly Traveller[], entry: Traveller, index: number) {
-	return pipe(
-		entries,
-		Array.drop(index),
-		Array.countBy(other => alike(entry, other))
-	)
+	return Array.every([ticketOf, nameOf, codeOf], field => Equal.equals(field(left), field(right)))
 }
 
 // The boarding-pass badge alone says nothing about where the seat came from.
@@ -142,13 +123,11 @@ function passSeatOf(traveller: SavedTraveller) {
 
 // Keep the newest seat printed on a pass, otherwise the newest seat the booking supplied.
 function updated(held: SavedTraveller, incoming: SavedTraveller) {
-	const importKeys = Array.union(held.importKeys ?? [], incoming.importKeys ?? [])
 	const passSeat = newer(passSeatOf(held), passSeatOf(incoming))
 	return {
 		boardingGroup: newer(held.boardingGroup, incoming.boardingGroup),
 		boardingPass: held.boardingPass || incoming.boardingPass,
 		confirmation: newer(held.confirmation, incoming.confirmation),
-		...(Array.isReadonlyArrayNonEmpty(importKeys) && {importKeys}),
 		name: newer(held.name, incoming.name),
 		seat: Option.orElse(passSeat, () => newer(held.seat, incoming.seat)),
 		...(Option.isSome(passSeat) && {seatOnPass: true as const}),
@@ -157,17 +136,7 @@ function updated(held: SavedTraveller, incoming: SavedTraveller) {
 	} satisfies SavedTraveller
 }
 
-// The same person twice in one ticket, as a reader may list them: one seat holds one person, while two entries without a seat are the two people the ticket prints.
-function repeated(left: Traveller, right: Traveller) {
-	return Option.isSome(seatOf(left)) && alike(left, right) && Equal.equals(left.boardingGroup, right.boardingGroup)
-}
-
-type Seating = {
-	readonly claimed: readonly number[]
-	readonly matchedCancellations: number
-	readonly reservation: boolean
-	readonly travellers: readonly SavedTraveller[]
-}
+type Seating = {readonly matchedCancellations: number; readonly travellers: readonly SavedTraveller[]}
 
 // A traveller the ticket names nobody for, who speaks for their whole reservation.
 function wholeBooking(traveller: Traveller) {
@@ -205,49 +174,33 @@ function wholeReservation(seating: Seating, incoming: SavedTraveller) {
 // A traveller the flight does not hold joins it while their reservation stands; a cancellation of someone it never held changes nothing.
 function joined(seating: Seating, incoming: SavedTraveller) {
 	if (!isBooked(incoming)) return seating
-	return {
-		...seating,
-		claimed: [...seating.claimed, seating.travellers.length],
-		travellers: [...seating.travellers, incoming]
-	}
+	return {...seating, travellers: [...seating.travellers, incoming]}
 }
 
-// The reservation and its first pass can disagree on the seat; separate passes need stronger evidence.
-function seat(seating: Seating, incoming: SavedTraveller, alikeCount: number, namedOnce: boolean) {
+// A seat never identifies a person, even when the ticket leaves their name or reference out.
+function seat(seating: Seating, incoming: SavedTraveller) {
 	return Option.getOrElse(wholeReservation(seating, incoming), () =>
 		pipe(
 			seating.travellers,
 			Array.filterMap((held, index) => {
-				if (Array.contains(seating.claimed, index)) return Result.failVoid
 				const evidence = evidenceBetween(held, incoming)
-				const sameImport =
-					namedOnce &&
-					evidence.name &&
-					Array.isArrayNonEmpty(Array.intersection(held.importKeys ?? [], incoming.importKeys ?? []))
-				const sameReservation =
-					namedOnce &&
-					evidence.code &&
-					evidence.name &&
-					(seating.reservation || (Option.isSome(passSeatOf(incoming)) && !held.boardingPass))
 				if (
 					!evidence.ticket &&
-					(differ(codeOf(held), codeOf(incoming)) ||
+					((!evidence.code && !evidence.name) ||
+						differ(codeOf(held), codeOf(incoming)) ||
 						differ(ticketOf(held), ticketOf(incoming)) ||
-						differ(nameOf(held), nameOf(incoming)) ||
-						(!sameImport && !sameReservation && differ(seatOf(held), seatOf(incoming))))
+						differ(nameOf(held), nameOf(incoming)))
 				) {
 					return Result.failVoid
 				}
-				return Result.succeed({evidence, index, sameImport} satisfies Candidate)
+				return Result.succeed({evidence, index} satisfies Candidate)
 			}),
 			Array.match({
 				onEmpty: () => joined(seating, incoming),
 				onNonEmpty: candidates =>
-					Option.match(chosen(candidates, alikeCount), {
+					Option.match(chosen(candidates), {
 						onNone: () => seating,
 						onSome: found => ({
-							...seating,
-							claimed: [...seating.claimed, found.index],
 							matchedCancellations:
 								seating.matchedCancellations +
 								Boolean.match(isBooked(incoming), {onFalse: Function.constant(1), onTrue: Function.constant(0)}),
@@ -261,34 +214,9 @@ function seat(seating: Seating, incoming: SavedTraveller, alikeCount: number, na
 	)
 }
 
-function ticketTravellers(incoming: readonly SavedTraveller[]) {
-	return pipe(
-		incoming,
-		Array.dedupeWith(repeated),
-		Array.map(entry =>
-			pipe(
-				incoming,
-				Array.findFirst(other => other.boardingPass && repeated(entry, other)),
-				Option.match({
-					onNone: () => entry,
-					onSome: other => ({...entry, ...Struct.pick(other, ['boardingPass', 'seatOnPass'])})
-				})
-			)
-		)
-	)
-}
-
 // Each ticket adds the travellers it names, so passes shared for other people fill one flight, and updates the ones already on it.
-function seatTicket(existing: readonly SavedTraveller[], entries: readonly SavedTraveller[], reservation: boolean) {
-	const start: Seating = {claimed: [], matchedCancellations: 0, reservation, travellers: existing}
-	return Array.reduce(entries, start, (seating, entry, index) =>
-		seat(
-			seating,
-			entry,
-			alikeFrom(entries, entry, index),
-			Array.countBy(entries, other => agree(nameOf(entry), nameOf(other))) === 1
-		)
-	)
+function seatTicket(existing: readonly SavedTraveller[], entries: readonly SavedTraveller[]) {
+	return Array.reduce(entries, {matchedCancellations: 0, travellers: existing}, seat)
 }
 
 function withTravellers(flight: SavedFlight, travellers: readonly SavedTraveller[]) {
@@ -337,7 +265,6 @@ function among(leavers: readonly Leaver[]) {
 type Taking = {
 	readonly at: number
 	readonly mover: Traveller
-	readonly movers: readonly Traveller[]
 	readonly taken: readonly Leaver[]
 	readonly travellers: readonly Traveller[]
 }
@@ -366,8 +293,7 @@ function namedLeaver(taking: Taking) {
 					Option.filter(() => isBooked(held) && !among(taking.taken)(index)),
 					Option.match({onNone: () => Result.failVoid, onSome: evidence => Result.succeed({evidence, index})})
 				)
-			),
-			alikeFrom(taking.movers, taking.mover, taking.at)
+			)
 		),
 		Option.map(found => ({identified: found.evidence.ticket, index: found.index, mover: taking.at}) satisfies Leaver),
 		Option.toArray
@@ -377,7 +303,7 @@ function namedLeaver(taking: Taking) {
 function leaversOf(travellers: readonly Traveller[], movers: readonly Traveller[]) {
 	return Array.flatten(
 		Array.mapAccum(movers, Array.empty<Leaver>(), (taken, mover, at) => {
-			const taking = {at, mover, movers, taken, travellers} satisfies Taking
+			const taking = {at, mover, taken, travellers} satisfies Taking
 			const found = Boolean.match(wholeBooking(mover), {
 				onFalse: () => namedLeaver(taking),
 				onTrue: () => wholeLeavers(taking)
@@ -422,7 +348,7 @@ function covers(ticket: FlightList, held: readonly Held[]) {
 // The travellers a segment takes off each flight, by their places there: those it names or its whole reservation, still booked, from the flights it replaces outside the ticket's own.
 function leavingOf(flights: readonly SavedFlight[], ticket: FlightList, incoming: Flight) {
 	const services = Array.map(ticket, serviceOfFlight)
-	const movers = pipe(incoming.travellers, Array.filter(isBooked), Array.dedupeWith(repeated))
+	const movers = pipe(incoming.travellers, Array.filter(isBooked), Array.dedupeWith(alike))
 	const held = Array.map(
 		flights,
 		flight =>
@@ -469,17 +395,11 @@ function arrivalsOf(leaving: readonly Held[]) {
 function seated(
 	existing: readonly SavedTraveller[],
 	arrivals: readonly (readonly Traveller[])[],
-	incoming: readonly SavedTraveller[],
-	reservation: boolean
+	incoming: readonly SavedTraveller[]
 ) {
 	return seatTicket(
-		Array.reduce(
-			arrivals,
-			existing,
-			(soFar, arriving) => seatTicket(soFar, ticketTravellers(arriving), false).travellers
-		),
-		incoming,
-		reservation
+		Array.reduce(arrivals, existing, (soFar, arriving) => seatTicket(soFar, arriving).travellers),
+		incoming
 	)
 }
 
@@ -523,17 +443,14 @@ function remaining(other: Held) {
 }
 
 // One segment of a ticket joins its service, or becomes a flight of its own with its own id, alerts and Live Activity, unless it holds nobody, as a cancellation of a flight never saved. The travellers it moves leave the flights it replaces; a flight goes once nobody is left on it.
-function upsertOne(flights: readonly SavedFlight[], ticket: FlightList, segment: PreparedSegment) {
-	const incoming = segment.flight
+function upsertOne(flights: readonly SavedFlight[], ticket: FlightList, incoming: SavedFlight) {
 	const leaving = leavingOf(flights, ticket, incoming)
 	const arrivals = arrivalsOf(leaving)
 	const target = Array.findFirst(flights, held => sameService(held, incoming))
-	const entries = ticketTravellers(incoming.travellers)
 	const seating = seated(
 		Option.match(target, {onNone: () => [], onSome: flight => flight.travellers}),
 		arrivals,
-		entries,
-		segment.reservation
+		incoming.travellers
 	)
 	const merged = Option.match(target, {
 		onNone: () => withTravellers(incoming, seating.travellers),
@@ -556,13 +473,12 @@ function upsertOne(flights: readonly SavedFlight[], ticket: FlightList, segment:
 		}),
 		id: merged.id,
 		touched: bookedOf(incoming) || seating.matchedCancellations > 0,
-		unmatchedCancellations: Array.countBy(entries, entry => !isBooked(entry)) - seating.matchedCancellations
+		unmatchedCancellations: Array.countBy(incoming.travellers, entry => !isBooked(entry)) - seating.matchedCancellations
 	}
 }
 
 // All segments of one ticket stand together: none replaces another, as an itinerary's two flights on one route never do.
-export function mergeBooking(current: readonly SavedFlight[], incoming: readonly PreparedSegment[]) {
-	const ticket = Array.map(incoming, segment => segment.flight)
+export function mergeBooking(current: readonly SavedFlight[], incoming: readonly SavedFlight[]) {
 	return Array.reduce(
 		incoming,
 		{
@@ -572,7 +488,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 			unmatchedCancellations: 0
 		},
 		(merge, item) => {
-			const next = upsertOne(merge.flights, ticket, item)
+			const next = upsertOne(merge.flights, incoming, item)
 			return {
 				cancelled: Array.appendAll(
 					merge.cancelled,
@@ -588,13 +504,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 
 // fallow-ignore-next-line unused-export -- Booking and notification policy tests consume only the resulting flights.
 export function upsert(current: FlightList, incoming: FlightList) {
-	return Array.map(
-		mergeBooking(
-			current,
-			Array.map(incoming, flight => ({flight, reservation: false}))
-		).flights,
-		publicFlight
-	)
+	return Array.map(mergeBooking(current, incoming).flights, publicFlight)
 }
 
 // FlightAware searches at most two days ahead, so a lookup asks up to 47 hours on; tracking starts an hour inside that, so the first lookup reaches an hour past the booked departure, which a schedule moved a little later still falls in.

@@ -425,21 +425,19 @@ it.layer(flightsLayer)(test =>
 
 it.layer(flightsLayer)(test =>
 	test.effect(
-		'a remembered pass can correct its seat without claiming a same-named traveller from another pass',
+		'a reissued pass changes the seat for the same name and reservation without needing the original text',
 		Effect.fnUntraced(function* () {
 			const flights = yield* Flights
 			function save(text: string, seat: string) {
 				MutableRef.set(next, Effect.succeed([pass('SAM123', 'Sam Example', seat)]))
 				return flights.save(USER, Effect.succeed({source: TicketSource.cases.text.make({text})}), 'foreground')
 			}
-			const ticket = 'Boarding pass SAM123 for Sam Example, seat 12A'
-			yield* save(ticket, '12A')
-			yield* save('Separate boarding pass for Sam Example: 18B, SAM123', '18B')
-			const revised = yield* save(ticket, '14C')
+			yield* save('Boarding pass SAM123 for Sam Example, seat 12A', '12A')
+			const revised = yield* save('Sam Example · reissued boarding pass SAM123 · seat 14C', '14C')
 			const saved = yield* flights.list
 			assert.deepStrictEqual(
 				Array.map(saved[0]?.travellers ?? [], traveller => traveller.seat),
-				[Option.some('14C'), Option.some('18B')]
+				[Option.some('14C')]
 			)
 			assert.strictEqual(revised.receipt.updated.count, 1)
 		})
