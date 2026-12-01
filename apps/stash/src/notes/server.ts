@@ -3,6 +3,7 @@ import {
 	Array,
 	Boolean,
 	ByteSize,
+	Clock,
 	Context,
 	Duration,
 	Effect,
@@ -31,7 +32,7 @@ import {SqlClient, SqlError, SqlModel, SqlSchema} from 'effect/sql'
 import {dataDirectory} from '@deslop/runtime/server/store'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
-import {changeNote, newNote} from './changes.ts'
+import {captureLocation, changeNote, newNote, savedLocation} from './changes.ts'
 import {isVideo} from './content.ts'
 import {
 	Note,
@@ -45,7 +46,7 @@ import {
 	TagEntry,
 	visibleStatus
 } from './contract.ts'
-import type {Capture, CoverRevision, FileType, Image, Organization} from './contract.ts'
+import type {Capture, CaptureLocation, CoverRevision, FileType, Image, Organization} from './contract.ts'
 import {coverFiles} from './cover.ts'
 import {indexNotes, migrations} from './migrations.ts'
 import {retirement} from './retirement.ts'
@@ -275,9 +276,14 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		}
 
 		// Only a new share asks a failed note again; resending the same capture pays for nothing.
-		const share = Effect.fnUntraced(function* (saved: Note, capture: Capture, requester: UserId) {
+		const share = Effect.fnUntraced(function* (
+			saved: Note,
+			capture: Capture,
+			requester: UserId,
+			location?: CaptureLocation
+		) {
 			if (saved.id === capture.id) return
-			yield* storeChange(saved, NoteChange.cases.share.make({capture}))
+			yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))
 			if (saved.status === 'failed' || runs.isUnrecorded(saved.id)) {
 				yield* changeIn(saved.id, NoteChange.cases.retry.make({requester}))
 				yield* sql.afterCommit(Effect.asVoid(runs.cancel(saved.id)))
@@ -435,10 +441,13 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 
 		return {
 			capture: Effect.fn('Notes.capture')(function* (userId: UserId, input: Capture) {
+				const receivedAt = yield* Clock.currentTimeMillis
 				const text = String.trim(input.text)
 				if (String.isEmpty(text)) {
 					return yield* NotesError.make({message: 'Paste a link or write a note.', reason: 'Invalid'})
 				}
+				const capture = {id: input.id, text}
+				const location = captureLocation(capture, receivedAt)
 				const url = Option.fromUndefinedOr(captureUrl(text))
 				// The note and the work of organizing it commit together, so a request that ends early still leaves it to a worker.
 				const id = yield* pipe(
@@ -447,10 +456,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 						Option.match({
 							onNone: Effect.fnUntraced(function* () {
 								return yield* Option.match(yield* findSaved({id: input.id, url}), {
-									onNone: () => Effect.as(insertNote(newNote(userId, {...input, text}, url, Option.none())), input.id),
+									onNone: () => Effect.as(insertNote(newNote(userId, capture, url, Option.none(), location)), input.id),
 									// Keep the joined id retired, so its resend after deletion is refused as deleted.
 									onSome: Effect.fnUntraced(function* (found: Note) {
-										yield* share(found, {...input, text}, userId)
+										yield* share(found, capture, userId, location)
 										if (found.id !== input.id) {
 											yield* Reactivity.mutation(retire({id: input.id, mergedInto: Option.some(found.id)}), {
 												noteDetail: [input.id]
@@ -554,7 +563,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 										return {kept: yield* findNote(id), retired: Option.none<Note>()}
 									}),
 									onSome: Effect.fnUntraced(function* (saved: Note) {
-										yield* share(saved, {id, text: current.text}, current.requester)
+										yield* share(saved, {id, text: current.text}, current.requester, savedLocation(current))
 										yield* storeChange(current, NoteChange.cases.remove.make({into: Option.some(saved.id)}))
 										return {kept: Option.none<Note>(), retired: Option.some(current)}
 									})

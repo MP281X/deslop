@@ -362,14 +362,16 @@ const Screen = Component.define({
 				}
 			)
 		},
-		DismissProblem: $ =>
-			$.evolve({
+		DismissProblem: $ => {
+			if (!$.model.composing && $.model.problem === undefined) return $.evolve({save: undefined})
+			return $.evolve({
 				attempt: Boolean.match(Schema.is(CaptureAttempt.cases.Paste)($.model.attempt), {
 					onFalse: () => $.model.attempt,
 					onTrue: Function.constUndefined
 				}),
 				problem: undefined
-			}),
+			})
+		},
 		DismissSaveProblem: $ => $.evolve({save: undefined}),
 		Draft: ($, input) => {
 			const next = $.evolve({draft: input.text})

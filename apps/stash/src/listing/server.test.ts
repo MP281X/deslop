@@ -7,13 +7,13 @@ import {Array, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Queue, 
 import {Reactivity} from 'effect/reactivity'
 // oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Reject writes in a scratch DB to exercise the two commit outcomes without changing the note service.
 import {SqlClient} from 'effect/sql'
+import {TestClock} from 'effect/testing'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {Listing} from './server.ts'
 
-import {NoteChange, NoteDetail, NoteId, SavedTextLimit, TagName} from '#notes/contract.ts'
-import type {NotesError} from '#notes/contract.ts'
+import {NoteChange, NoteDetail, NoteId, NotesError, SavedTextLimit, TagName} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Sources} from '#sources/server.ts'
@@ -114,6 +114,59 @@ it.layer(NodeServices.layer)(test =>
 	)
 )
 
+it.layer(ordinary)(test =>
+	test.effect(
+		'keeps bounded saved text when a ready note has a summary but no body',
+		Effect.fnUntraced(function* () {
+			const listing = yield* Listing
+			const notes = yield* Notes
+			const text = `**Taken as written**
+${String.repeat(SavedTextLimit)('x')}`
+			yield* notes.capture(USER, {id: FIRST, text})
+			yield* notes.organized(FIRST, {...ORGANIZATION, body: ''}, text)
+			const detail = yield* Effect.flatMap(one(listing.detail(FIRST)), present)
+			assert.strictEqual(detail.item.status, 'ready')
+			assert.strictEqual(detail.item.summary, ORGANIZATION.summary)
+			assert.deepStrictEqual(detail.body, Option.none())
+			assert.deepStrictEqual(detail.savedText, Option.some(String.slice(0, SavedTextLimit)(text)))
+		})
+	)
+)
+
+it.layer(ordinary)(test =>
+	test.effect(
+		'keeps the original location when short links join a later direct capture out of receipt order',
+		Effect.fnUntraced(function* () {
+			const listing = yield* Listing
+			const notes = yield* Notes
+			const first = 'https://t.co/first#first'
+			const tied = 'https://t.co/tied#tied'
+			yield* notes.capture(USER, {id: SECOND, text: tied})
+			yield* notes.capture(USER, {id: FIRST, text: first})
+			yield* TestClock.adjust('7 millis')
+			yield* notes.capture(USER, {id: THIRD, text: 'https://t.co/later#later'})
+			yield* TestClock.adjust('8 millis')
+			yield* notes.capture(USER, {id: COVERED, text: `${ARTICLE}#direct`})
+			const reader = yield* view(listing.detail(COVERED))
+			assert.deepStrictEqual(
+				(yield* Effect.flatMap(reader.next, present)).item.openUrl,
+				Option.some(`${ARTICLE}#direct`)
+			)
+			yield* notes.resolved(SECOND, ARTICLE)
+			assert.deepStrictEqual((yield* Effect.flatMap(reader.next, present)).item.openUrl, Option.some(tied))
+			yield* notes.resolved(FIRST, ARTICLE)
+			assert.deepStrictEqual((yield* Effect.flatMap(reader.next, present)).item.openUrl, Option.some(first))
+			yield* notes.resolved(THIRD, ARTICLE)
+			const saved = yield* listing.list({cursor: Option.none(), limit: 10, query: ''})
+			assert.strictEqual(saved.total, 1)
+			assert.deepStrictEqual(
+				Array.map(saved.items, note => [note.id, note.openUrl, note.url]),
+				[[COVERED, Option.some(first), Option.some(ARTICLE)]]
+			)
+		})
+	)
+)
+
 it.layer(ordinary)(test => {
 	test.effect(
 		'follows a chain of merge successors and then reports removal, not a missing note',
@@ -198,7 +251,7 @@ it.layer(ordinary)(test => {
 
 function revisionOf(paths: readonly string[]) {
 	return pipe(
-		Array.head(paths),
+		Array.last(paths),
 		Option.flatMap(path => String.match(/\/media\/([a-f0-9]+)\//u)(path)),
 		Option.flatMap(match => Array.get(match, 1)),
 		Effect.fromOption
@@ -207,21 +260,73 @@ function revisionOf(paths: readonly string[]) {
 
 it.layer(NodeServices.layer)(test =>
 	test.effect(
-		'Regenerate replaces the active gallery even if the source reuses its picture URLs',
+		'keeps the saved cover on open, and Regenerate replaces it only with a usable first slide',
 		Effect.fnUntraced(function* () {
 			const color = yield* Ref.make(1)
-			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Only this fixture changes the same picture URL's bytes.
+			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Only this fixture changes the same picture URL's answer.
 			yield* Effect.provide(
 				Effect.gen(function* () {
 					const listing = yield* Listing
 					const notes = yield* Notes
 					yield* notes.capture(USER, {id: FIRST, text: CAPTURE})
 					yield* notes.organized(FIRST, ORGANIZATION, CAPTURE)
+					const cover = {bytes: Uint8Array.of(1), type: 'image/png'} as const
+					yield* notes.storeImage(FIRST, cover)
+					const saved = yield* Effect.fromOption((yield* notes.get(FIRST)).coverRevision)
 					const reader = yield* view(listing.gallery(FIRST, ARTICLE))
-					const before = yield* Effect.flatMap(reader.next, revisionOf)
-					assert.deepStrictEqual((yield* listing.mediaFile(FIRST, before, 0)).bytes, Uint8Array.of(1))
+					const initial = yield* reader.next
+					const before = yield* revisionOf(initial)
+					assert.deepStrictEqual(initial, [`/api/images/${FIRST}/${saved}`, `/api/notes/${FIRST}/media/${before}/1`])
 					yield* Ref.set(color, 2)
 					yield* listing.regenerate(USER, FIRST)
+					const regenerated = yield* reader.next
+					const after = yield* revisionOf(regenerated)
+					assert.notStrictEqual(after, before)
+					assert.deepStrictEqual(regenerated, [
+						`/api/notes/${FIRST}/media/${after}/0`,
+						`/api/notes/${FIRST}/media/${after}/1`
+					])
+					assert.deepStrictEqual((yield* listing.mediaFile(FIRST, after, 0)).bytes, Uint8Array.of(2))
+					yield* Ref.set(color, 0)
+					yield* listing.regenerate(USER, FIRST)
+					assert.deepStrictEqual(
+						yield* listing.mediaFile(FIRST, yield* Effect.flatMap(reader.next, revisionOf), 0),
+						cover
+					)
+					yield* reader.close
+				}),
+				Layer.provide(
+					fixture,
+					Layer.mock(Sources, {
+						image: () =>
+							Effect.flatMap(Ref.get(color), value => {
+								if (value === 0) return Effect.fail(NotesError.make({message: 'Picture not found.'}))
+								return Effect.succeed({bytes: Uint8Array.of(value), type: 'image/png'} as const)
+							}),
+						photos: () => Effect.succeed(['https://example.com/first.png', 'https://example.com/second.png'])
+					})
+				)
+			)
+		})
+	)
+)
+
+it.layer(NodeServices.layer)(test =>
+	test.effect(
+		'a stale picture read publishes the current manifest to the open reader without serving it at the old revision',
+		Effect.fnUntraced(function* () {
+			const picture = yield* Ref.make('https://example.com/first.png')
+			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Only this fixture replaces the first slide after the manifest expires.
+			yield* Effect.provide(
+				Effect.gen(function* () {
+					const listing = yield* Listing
+					yield* (yield* Notes).capture(USER, {id: FIRST, text: CAPTURE})
+					const reader = yield* view(listing.gallery(FIRST, ARTICLE))
+					const before = yield* Effect.flatMap(reader.next, revisionOf)
+					assert.instanceOf(yield* Effect.flip(listing.mediaFile(FIRST, before, 0)), NotesError)
+					yield* Ref.set(picture, 'https://example.com/replacement.png')
+					yield* TestClock.adjust('6 minutes')
+					assert.instanceOf(yield* Effect.flip(listing.mediaFile(FIRST, before, 0)), NotesError)
 					const after = yield* Effect.flatMap(reader.next, revisionOf)
 					assert.notStrictEqual(after, before)
 					assert.deepStrictEqual((yield* listing.mediaFile(FIRST, after, 0)).bytes, Uint8Array.of(2))
@@ -230,8 +335,13 @@ it.layer(NodeServices.layer)(test =>
 				Layer.provide(
 					fixture,
 					Layer.mock(Sources, {
-						image: () => Effect.map(Ref.get(color), value => ({bytes: Uint8Array.of(value), type: 'image/png'})),
-						photos: () => Effect.succeed(['https://example.com/fixture.png'])
+						image: url => {
+							if (!String.endsWith('/replacement.png')(url)) {
+								return Effect.fail(NotesError.make({message: 'Picture not found.'}))
+							}
+							return Effect.succeed({bytes: Uint8Array.of(2), type: 'image/png'} as const)
+						},
+						photos: () => Effect.map(Ref.get(picture), url => [url])
 					})
 				)
 			)

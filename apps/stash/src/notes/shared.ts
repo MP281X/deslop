@@ -1,6 +1,18 @@
-import {Array, Boolean, DateTime, Duration, Effect, Function, Option, Order, Record, Schema, String, pipe} from 'effect'
-
-import {SecureRandom} from 'effect/crypto'
+import {
+	Array,
+	Boolean,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Option,
+	Order,
+	Random,
+	Record,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import type {RowData, ToolbarMenuItem} from '@deslop/components/model'
 import {ageOf, dayOf} from '@deslop/runtime/shared/format'
@@ -208,7 +220,7 @@ function actionsOf(note: NoteItem, pending: boolean) {
 	] satisfies readonly ToolbarMenuItem[]
 }
 
-export function coverPath(note: NoteItem) {
+export function coverPath(note: {readonly coverRevision: NoteItem['coverRevision']; readonly id: NoteId}) {
 	return Option.getOrUndefined(Option.map(note.coverRevision, revision => `/api/images/${note.id}/${revision}`))
 }
 
@@ -266,6 +278,16 @@ export const CaptureAttempt = Schema.TaggedUnion({
 	Paste: {generation: Schema.Int, id: NoteId, input: Clipboard}
 })
 
+// Capture ids only identify retries and need to work on Hermes without Web Crypto.
+function captureId() {
+	const random = Random.Random.defaultValue()
+	function hex(width: number) {
+		return String.padStart(width, '0')(Math.floor(random.nextDoubleUnsafe() * 16 ** width).toString(16))
+	}
+	const variant = (8 + Math.floor(random.nextDoubleUnsafe() * 4)).toString(16)
+	return NoteId.make(`${hex(8)}-${hex(4)}-4${hex(3)}-${variant}${hex(3)}-${hex(8)}${hex(4)}`)
+}
+
 export function composeAttempt(text: string, generation: number, previous?: CaptureAttempt) {
 	if (
 		Schema.is(CaptureAttempt.cases.Compose)(previous) &&
@@ -274,9 +296,9 @@ export function composeAttempt(text: string, generation: number, previous?: Capt
 	) {
 		return previous
 	}
-	return CaptureAttempt.cases.Compose.make({generation, id: NoteId.make(SecureRandom.uuidV4Unsafe()), text})
+	return CaptureAttempt.cases.Compose.make({generation, id: captureId(), text})
 }
 
 export function pasteAttempt(input: Clipboard, generation: number) {
-	return CaptureAttempt.cases.Paste.make({generation, id: NoteId.make(SecureRandom.uuidV4Unsafe()), input})
+	return CaptureAttempt.cases.Paste.make({generation, id: captureId(), input})
 }
