@@ -55,6 +55,7 @@ import {prepare} from './import.ts'
 import type {BookingSource} from './import.ts'
 import {migrations} from './migrations.ts'
 import {SavedFlight, publicFlight} from './saved.ts'
+import type {PreparedSegment} from './saved.ts'
 import {byDeparture} from './shared.ts'
 
 import {trackingIdentity} from '#tracking/status.ts'
@@ -288,7 +289,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		)
 
 		// Every segment merges into the flights as they are inside the caller's write transaction, so two saves never lose each other's merge; a flight a rebooking left with nobody on it goes.
-		const merge = Effect.fnUntraced(function* (incoming: readonly SavedFlight[]) {
+		const merge = Effect.fnUntraced(function* (incoming: readonly PreparedSegment[]) {
 			const current = yield* listAll
 			const stored = Record.fromIterableBy(current, flight => flight.id)
 			const merged = mergeBooking(current, incoming)

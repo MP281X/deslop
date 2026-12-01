@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Function, Option, Schema, String, Struct} from 'effect'
 
-import {instantOf, upsert} from './bookings.ts'
+import {instantOf, mergeBooking, upsert} from './bookings.ts'
 import type {FlightList, ReservationStatus, Traveller} from './contract.ts'
 import {FlightId, Flight, FlightTracking, Place, PlaceCode, TravelTime} from './contract.ts'
 import {airportByOf, arrivalClockOf, daysBetween, cancelledOf, leaveByOf} from './shared.ts'
@@ -227,6 +227,17 @@ it('keeps two people of one name and code as two, on passes shared apart or one 
 	assert.lengthOf(unseated[0]?.travellers ?? [], 2)
 	// The same ticket shared again still holds two.
 	assert.deepStrictEqual(upsert(unseated, [ticket([alex(Option.none()), alex(Option.none())])]), unseated)
+})
+
+it('lets a reservation change the seat of the named traveller it identifies by reference', () => {
+	const old = ticket([alex(Option.some('12A'))])
+	const incoming = ticket([alex(Option.some('14C'))])
+	const revised = mergeBooking([old], [{flight: incoming, reservation: true}])
+	assert.deepStrictEqual(revised.flights[0]?.travellers, incoming.travellers)
+
+	const ambiguous = ticket([alex(Option.some('12A')), alex(Option.some('12B'))])
+	const held = mergeBooking([ambiguous], [{flight: incoming, reservation: true}])
+	assert.deepStrictEqual(held.flights[0]?.travellers, ambiguous.travellers)
 })
 
 it('cancels only the travellers of the reservation a cancellation names', () => {

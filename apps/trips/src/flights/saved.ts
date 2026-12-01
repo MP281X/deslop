@@ -13,6 +13,8 @@ export class SavedFlight extends Model.Class<SavedFlight>('SavedFlight')({
 	travellers: Model.JsonFromString(Schema.Array(SavedTraveller))
 }) {}
 
+export type PreparedSegment = {readonly flight: SavedFlight; readonly reservation: boolean}
+
 export function publicFlight(flight: SavedFlight) {
 	return Flight.make({
 		...Struct.pick(flight, Struct.keys(Flight.fields)),

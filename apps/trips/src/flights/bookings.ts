@@ -2,7 +2,7 @@ import {Array, Boolean, DateTime, Duration, Equal, Function, Option, Order, Resu
 
 import type {Flight, FlightList, LocalTime, Traveller} from './contract.ts'
 import {SavedFlight, publicFlight} from './saved.ts'
-import type {SavedTraveller} from './saved.ts'
+import type {PreparedSegment, SavedTraveller} from './saved.ts'
 import {HOUR, bookedOf, isBooked, localDate} from './shared.ts'
 
 const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u
@@ -158,6 +158,7 @@ function repeated(left: Traveller, right: Traveller) {
 type Seating = {
 	readonly claimed: readonly number[]
 	readonly matchedCancellations: number
+	readonly reservation: boolean
 	readonly travellers: readonly SavedTraveller[]
 }
 
@@ -204,7 +205,7 @@ function joined(seating: Seating, incoming: SavedTraveller) {
 	}
 }
 
-// A seat may change on the same e-ticket or for a name this import prints once. Another document's same-named traveller with a different seat still joins separately.
+// A reservation can correct a named traveller's seat under the same reference; a separate pass needs stronger evidence.
 function seat(seating: Seating, incoming: SavedTraveller, alikeCount: number, namedOnce: boolean) {
 	return Option.getOrElse(wholeReservation(seating, incoming), () =>
 		pipe(
@@ -216,12 +217,13 @@ function seat(seating: Seating, incoming: SavedTraveller, alikeCount: number, na
 					namedOnce &&
 					evidence.name &&
 					Array.isArrayNonEmpty(Array.intersection(held.importKeys ?? [], incoming.importKeys ?? []))
+				const sameReservation = seating.reservation && namedOnce && evidence.code && evidence.name
 				if (
 					!evidence.ticket &&
 					(differ(codeOf(held), codeOf(incoming)) ||
 						differ(ticketOf(held), ticketOf(incoming)) ||
 						differ(nameOf(held), nameOf(incoming)) ||
-						(!sameImport && differ(seatOf(held), seatOf(incoming))))
+						(!sameImport && !sameReservation && differ(seatOf(held), seatOf(incoming))))
 				) {
 					return Result.failVoid
 				}
@@ -233,6 +235,7 @@ function seat(seating: Seating, incoming: SavedTraveller, alikeCount: number, na
 					Option.match(chosen(candidates, alikeCount), {
 						onNone: () => seating,
 						onSome: found => ({
+							...seating,
 							claimed: [...seating.claimed, found.index],
 							matchedCancellations:
 								seating.matchedCancellations +
@@ -261,8 +264,8 @@ function ticketTravellers(incoming: readonly SavedTraveller[]) {
 }
 
 // Each ticket adds the travellers it names, so passes shared for other people fill one flight, and updates the ones already on it.
-function seatTicket(existing: readonly SavedTraveller[], entries: readonly SavedTraveller[]) {
-	const start: Seating = {claimed: [], matchedCancellations: 0, travellers: existing}
+function seatTicket(existing: readonly SavedTraveller[], entries: readonly SavedTraveller[], reservation: boolean) {
+	const start: Seating = {claimed: [], matchedCancellations: 0, reservation, travellers: existing}
 	return Array.reduce(entries, start, (seating, entry, index) =>
 		seat(
 			seating,
@@ -449,11 +452,17 @@ function arrivalsOf(leaving: readonly Held[]) {
 function seated(
 	existing: readonly SavedTraveller[],
 	arrivals: readonly (readonly Traveller[])[],
-	incoming: readonly SavedTraveller[]
+	incoming: readonly SavedTraveller[],
+	reservation: boolean
 ) {
 	return seatTicket(
-		Array.reduce(arrivals, existing, (soFar, arriving) => seatTicket(soFar, ticketTravellers(arriving)).travellers),
-		incoming
+		Array.reduce(
+			arrivals,
+			existing,
+			(soFar, arriving) => seatTicket(soFar, ticketTravellers(arriving), false).travellers
+		),
+		incoming,
+		reservation
 	)
 }
 
@@ -497,7 +506,8 @@ function remaining(other: Held) {
 }
 
 // One segment of a ticket joins its service, or becomes a flight of its own with its own id, alerts and Live Activity, unless it holds nobody, as a cancellation of a flight never saved. The travellers it moves leave the flights it replaces; a flight goes once nobody is left on it.
-function upsertOne(flights: readonly SavedFlight[], ticket: FlightList, incoming: SavedFlight) {
+function upsertOne(flights: readonly SavedFlight[], ticket: FlightList, segment: PreparedSegment) {
+	const incoming = segment.flight
 	const leaving = leavingOf(flights, ticket, incoming)
 	const arrivals = arrivalsOf(leaving)
 	const target = Array.findFirst(flights, held => sameService(held, incoming))
@@ -505,7 +515,8 @@ function upsertOne(flights: readonly SavedFlight[], ticket: FlightList, incoming
 	const seating = seated(
 		Option.match(target, {onNone: () => [], onSome: flight => flight.travellers}),
 		arrivals,
-		entries
+		entries,
+		segment.reservation
 	)
 	const merged = Option.match(target, {
 		onNone: () => withTravellers(incoming, seating.travellers),
@@ -533,7 +544,8 @@ function upsertOne(flights: readonly SavedFlight[], ticket: FlightList, incoming
 }
 
 // All segments of one ticket stand together: none replaces another, as an itinerary's two flights on one route never do.
-export function mergeBooking(current: readonly SavedFlight[], incoming: readonly SavedFlight[]) {
+export function mergeBooking(current: readonly SavedFlight[], incoming: readonly PreparedSegment[]) {
+	const ticket = Array.map(incoming, segment => segment.flight)
 	return Array.reduce(
 		incoming,
 		{
@@ -543,7 +555,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 			unmatchedCancellations: 0
 		},
 		(merge, item) => {
-			const next = upsertOne(merge.flights, incoming, item)
+			const next = upsertOne(merge.flights, ticket, item)
 			return {
 				cancelled: Array.appendAll(
 					merge.cancelled,
@@ -559,7 +571,13 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 
 // fallow-ignore-next-line unused-export -- Booking and notification policy tests consume only the resulting flights.
 export function upsert(current: FlightList, incoming: FlightList) {
-	return Array.map(mergeBooking(current, incoming).flights, publicFlight)
+	return Array.map(
+		mergeBooking(
+			current,
+			Array.map(incoming, flight => ({flight, reservation: false}))
+		).flights,
+		publicFlight
+	)
 }
 
 // FlightAware searches at most two days ahead, so a lookup asks up to 47 hours on; tracking starts an hour inside that, so the first lookup reaches an hour past the booked departure, which a schedule moved a little later still falls in.

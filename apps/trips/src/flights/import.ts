@@ -8,6 +8,7 @@ import {instantOf} from './bookings.ts'
 import {FlightId, ImportError, TicketSource, rejectBookingLink} from './contract.ts'
 import type {ExtractedFlight, ExtractedFlights, FlightsError, LocalTime, Place, SegmentIssue} from './contract.ts'
 import {SavedFlight} from './saved.ts'
+import type {PreparedSegment} from './saved.ts'
 
 export type BookingSource = {readonly source: TicketSource; readonly walletPass?: boolean}
 
@@ -107,7 +108,7 @@ const resolve = Effect.fnUntraced(function* (
 	if (Option.exists(boardingAt, boarding => DateTime.isGreaterThan(boarding, departs))) {
 		return yield* Effect.fail(issue('boarding', 'Boarding must be at or before departure.'))
 	}
-	return SavedFlight.make({
+	const flight = SavedFlight.make({
 		airline: item.airlineName,
 		airlineCode: item.airlineCode,
 		arrives,
@@ -120,6 +121,10 @@ const resolve = Effect.fnUntraced(function* (
 		to,
 		travellers: travellersOf(item, wallet, keys)
 	})
+	return {
+		flight,
+		reservation: !wallet && item.document === 'reservation' && item.status === 'confirmed'
+	} satisfies PreparedSegment
 })
 
 function segmentsError(issues: readonly SegmentIssue[]) {
