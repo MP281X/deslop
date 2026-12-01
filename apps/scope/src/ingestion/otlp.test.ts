@@ -1,9 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Schema} from 'effect'
+import {Array, DateTime, Duration, Effect, Option, Schema} from 'effect'
 
-import {TracesRequest} from './contract.ts'
-import {admittedSender, senderOf, spansOf} from './otlp.ts'
+import {ExportedSpan, LogsRequest, Nano, TracesRequest} from './contract.ts'
+import {admittedSender, logGroups, senderOf, spansOf} from './otlp.ts'
+
+import {TelemetryError} from '#telemetry/contract.ts'
 
 const RECEIVED = DateTime.makeUnsafe(3_600_000)
 
@@ -88,3 +90,70 @@ it('admits a repository name only from GitHub, and shows an anonymous ci runtime
 		Option.some('unknown')
 	)
 })
+
+it.effect(
+	'reads integer timestamps exactly and encodes both OTLP spellings as the same decimal',
+	Effect.fnUntraced(function* () {
+		const numeric = yield* Schema.decodeEffect(Nano)(9_007_199_254_740_991)
+		const decimal = yield* Schema.decodeEffect(Nano)('9007199254740991')
+		assert.strictEqual(Duration.toNanosUnsafe(numeric), 9_007_199_254_740_991n)
+		assert.strictEqual(yield* Schema.encodeEffect(Nano)(numeric), yield* Schema.encodeEffect(Nano)(decimal))
+		assert.strictEqual(yield* Schema.encodeEffect(Nano)(numeric), '9007199254740991')
+	})
+)
+
+it.effect(
+	'rejects fractional and lossy nanoseconds, and non-integer enum spellings',
+	Effect.fnUntraced(function* () {
+		for (const time of [0.5, 9_007_199_254_740_992, 'not a timestamp']) {
+			assert.strictEqual((yield* Effect.flip(Schema.decodeEffect(Nano)(time)))._tag, 'SchemaError')
+		}
+		assert.strictEqual(
+			(yield* Effect.flip(Schema.decodeEffect(ExportedSpan)(span({kind: 'SPAN_KIND_SERVER'}))))._tag,
+			'SchemaError'
+		)
+	})
+)
+
+it.effect(
+	'keeps storage diagnostics off the telemetry wire',
+	Effect.fnUntraced(function* () {
+		const error = TelemetryError.make({cause: 'private database diagnostic', message: 'Unavailable'})
+		const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(TelemetryError))(error)
+		assert.strictEqual(error.cause, 'private database diagnostic')
+		assert.strictEqual(encoded, '{"_tag":"TelemetryError","message":"Unavailable"}')
+	})
+)
+
+it('decodes span siblings independently and only keeps valid records for projection', () => {
+	const rows = spansOf(
+		exported('scope-server', [span({name: 'kept'}), span({spanId: 'bad'}), span({startTimeUnixNano: -1})]),
+		'identified',
+		RECEIVED
+	)
+	assert.deepStrictEqual(rows.rejected, {malformed: 2, reserved: 0})
+	assert.deepStrictEqual(
+		Array.map(rows.spans, item => item.name),
+		['kept']
+	)
+})
+
+it.effect(
+	'decodes log siblings independently without dropping the other scopes of a sender',
+	Effect.fnUntraced(function* () {
+		const batch = logGroups(
+			yield* Schema.decodeUnknownEffect(LogsRequest)({
+				resourceLogs: [{scopeLogs: [{logRecords: [{severityNumber: 9}, {severityNumber: 'bad'}]}, {logRecords: [{}]}]}]
+			})
+		)
+		assert.strictEqual(batch.malformed, 1)
+		assert.deepStrictEqual(
+			Array.flatMap(batch.groups, group => Array.map(group.records, log => log.severityNumber)),
+			[Option.some(9), Option.none()]
+		)
+		assert.strictEqual(
+			(yield* Effect.flip(Schema.decodeUnknownEffect(LogsRequest)({resourceLogs: 'not an array'})))._tag,
+			'SchemaError'
+		)
+	})
+)

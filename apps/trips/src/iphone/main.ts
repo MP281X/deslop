@@ -4,21 +4,7 @@ import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {
-	Array,
-	Boolean,
-	Effect,
-	Layer,
-	Number,
-	Option,
-	Predicate,
-	Queue,
-	Result,
-	Schema,
-	Stream,
-	String,
-	pipe
-} from 'effect'
+import {Array, Boolean, Effect, Layer, Number, Option, Queue, Result, Schema, Stream, String, pipe} from 'effect'
 
 import {Atom} from 'effect/reactivity'
 import {requireNativeModule} from 'expo'
@@ -54,7 +40,8 @@ import type {BoardCache, Tap} from '#reads'
 import {Workspace, bookingAction, bookingSheet} from '#view'
 import type {TripsUi} from '#view'
 
-import {FlightId, FlightsError, IMAGE_BYTES, Place, TicketSource} from '#flights/contract.ts'
+import {FlightId, FlightsError, Place, readTicketFile} from '#flights/contract.ts'
+import type {TicketSource} from '#flights/contract.ts'
 import {directionsTo, rideTo} from '#flights/shared.ts'
 import {keychainGroup, scheme, sessionKey, sessionService} from '#push/shared.ts'
 
@@ -106,7 +93,7 @@ const flightCache = disk('flights.json')
 
 type ActivityModule = {
 	device: () => PromiseLike<unknown>
-	addListener: (event: 'activityToken', callback: (token: {value: string}) => void) => {remove: () => void}
+	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
 }
 
 function activity() {
@@ -117,13 +104,30 @@ function nativeCall<A>(read: () => PromiseLike<A>, message: string) {
 	return Effect.tryPromise({catch: cause => FlightsError.make({cause, message}), try: read})
 }
 
+function decodeReply<S extends Schema.ConstraintDecoder<unknown>>(schema: S, message: string) {
+	return (reply: unknown) =>
+		Effect.mapError(Schema.decodeUnknownEffect(schema)(reply), cause => FlightsError.make({cause, message}))
+}
+
 function listen(attach: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(attach), subscription => Effect.sync(() => subscription.remove()))
 }
 
+type AlertPermission = typeof AlertPermission.Type
+const AlertPermission = Schema.Struct({granted: Schema.Boolean})
+type AlertToken = typeof AlertToken.Type
+const AlertToken = Schema.Struct({data: Schema.String, type: Schema.Literal('ios')})
+type ActivityToken = typeof ActivityToken.Type
+const ActivityToken = Schema.Struct({value: Schema.String})
+
 const alerts = Stream.callback<string, FlightsError>(queue =>
 	Effect.gen(function* () {
-		if (!(yield* nativeCall(() => requestPermissionsAsync(), 'Notifications could not be requested.')).granted) {
+		const permissionError = 'Notifications could not be requested.'
+		const permission = yield* Effect.flatMap(
+			nativeCall(requestPermissionsAsync, permissionError),
+			decodeReply(AlertPermission, permissionError)
+		)
+		if (!permission.granted) {
 			yield* Queue.end(queue)
 			return
 		}
@@ -136,21 +140,28 @@ const alerts = Stream.callback<string, FlightsError>(queue =>
 			'The Leave now actions could not be set up.'
 		)
 		yield* listen(() =>
-			addPushTokenListener(token => {
-				if (token.type === 'ios' && Predicate.isString(token.data)) Queue.offerUnsafe(queue, token.data)
+			addPushTokenListener(reply => {
+				Option.map(Schema.decodeUnknownOption(AlertToken)(reply), alert => Queue.offerUnsafe(queue, alert.data))
 			})
 		)
 		const token = yield* nativeCall(() => getDevicePushTokenAsync(), 'The iPhone could not register for push.')
-		if (token.type === 'ios' && Predicate.isString(token.data)) yield* Queue.offer(queue, token.data)
+		yield* Option.match(Schema.decodeUnknownOption(AlertToken)(token), {
+			onNone: () => Effect.void,
+			onSome: alert => Queue.offer(queue, alert.data)
+		})
 	})
 )
 
-const starts = Stream.callback<string, FlightsError>(queue =>
-	listen(() =>
-		activity().addListener('activityToken', token => {
-			Queue.offerUnsafe(queue, token.value)
-		})
-	)
+const starts = pipe(
+	Stream.callback<unknown>(queue =>
+		listen(() =>
+			activity().addListener('activityToken', reply => {
+				Queue.offerUnsafe(queue, reply)
+			})
+		)
+	),
+	Stream.mapEffect(decodeReply(ActivityToken, 'The Live Activity token could not be read.')),
+	Stream.map(token => token.value)
 )
 
 type Payload = typeof Payload.Type
@@ -198,45 +209,50 @@ function readImage<A>(run: () => PromiseLike<A>) {
 	})
 }
 
+type ImageSize = typeof ImageSize.Type
+const ImageSize = Schema.Struct({height: Schema.Finite, width: Schema.Finite})
+type FileLocation = typeof FileLocation.Type
+const FileLocation = Schema.Struct({uri: Schema.String})
+type PickedFile = typeof PickedFile.Type
+const PickedFile = Schema.Union([
+	Schema.Struct({canceled: Schema.Literal(false), result: Schema.instanceOf(File)}),
+	Schema.Struct({canceled: Schema.Literal(true), result: Schema.Null})
+])
+type FileDetails = typeof FileDetails.Type
+const FileDetails = Schema.Struct({size: Schema.Finite, type: Schema.String, uri: Schema.String})
+
 // Match the web picker: at most 1800 px on the long side.
-function fitted(source: ImageRef) {
-	if (Number.max(source.width, source.height) <= 1800) return Effect.succeed(source)
-	const size = Boolean.match(source.width >= source.height, {
+const fitted = Effect.fnUntraced(function* (source: ImageRef) {
+	const dimensions = yield* decodeReply(ImageSize, 'The booking image could not be read.')(source)
+	if (Number.max(dimensions.width, dimensions.height) <= 1800) return source
+	const size = Boolean.match(dimensions.width >= dimensions.height, {
 		onFalse: () => ({height: 1800}),
 		onTrue: () => ({width: 1800})
 	})
-	return readImage(() => ImageManipulator.manipulate(source).resize(size).renderAsync())
-}
+	return yield* readImage(() => ImageManipulator.manipulate(source).resize(size).renderAsync())
+})
 
-const bookingJpeg = Effect.fnUntraced(function* (file: File) {
-	const image = yield* fitted(yield* readImage(() => ImageManipulator.manipulate(file.uri).renderAsync()))
+const bookingJpeg = Effect.fnUntraced(function* (uri: string) {
+	const image = yield* fitted(yield* readImage(() => ImageManipulator.manipulate(uri).renderAsync()))
 	const jpeg = yield* readImage(() => image.saveAsync({compress: 0.88, format: SaveFormat.JPEG}))
-	return yield* readImage(() => new File(jpeg.uri).bytes())
+	const saved = yield* decodeReply(FileLocation, 'The booking image could not be read.')(jpeg)
+	return yield* readImage(() => new File(saved.uri).bytes())
 })
 
 const chooseTicket = Effect.gen(function* () {
-	const picked = yield* Effect.tryPromise({
-		catch: cause => FlightsError.make({cause, message: 'The booking file could not be opened.'}),
-		try: () => File.pickFileAsync({mimeTypes: ['image/*', 'application/pdf']})
-	})
+	const message = 'The booking file could not be opened.'
+	const picked = yield* Effect.flatMap(
+		nativeCall(() => File.pickFileAsync({mimeTypes: ['image/*', 'application/pdf']}), message),
+		decodeReply(PickedFile, message)
+	)
 	if (picked.canceled) return Option.none<TicketSource>()
 	const file = picked.result
-	if (file.size === 0 || file.size > IMAGE_BYTES) {
-		return yield* FlightsError.make({message: 'Choose an image or PDF up to 4 MB.'})
-	}
-	if (file.type === 'application/pdf') {
-		const pdf = yield* Effect.tryPromise({
-			catch: cause => FlightsError.make({cause, message: 'The booking PDF could not be read.'}),
-			try: () => file.bytes()
-		})
-		return Option.some(TicketSource.cases.pdf.make({pdf}))
-	}
-	return yield* pipe(
-		bookingJpeg(file),
-		Effect.flatMap(image => TicketSource.cases.image.makeEffect({image})),
-		Effect.mapBoth({
-			onFailure: cause => FlightsError.make({cause, message: 'The booking image could not be read.'}),
-			onSuccess: Option.some
+	const details = yield* decodeReply(FileDetails, message)(file)
+	return yield* Effect.asSome(
+		readTicketFile(details, {
+			image: bookingJpeg(details.uri),
+			imageError: 'The booking image could not be read.',
+			pdf: nativeCall(() => file.bytes(), 'The booking PDF could not be read.')
 		})
 	)
 })
@@ -338,7 +354,7 @@ const layerActions = Layer.succeed(Handset, {
 		alerts,
 		device: Effect.flatMap(
 			nativeCall(() => activity().device(), 'iOS did not name this iPhone.'),
-			Schema.decodeUnknownEffect(PushPhone)
+			decodeReply(PushPhone, 'iOS did not name this iPhone.')
 		),
 		starts
 	}),

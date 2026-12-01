@@ -20,11 +20,6 @@ import {
 	pipe
 } from 'effect'
 
-import {
-	discoverAuthorizationServerMetadata,
-	startAuthorization,
-	validateAuthorizationResponseIssuer
-} from '@modelcontextprotocol/client'
 import {SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
 import {FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse} from 'effect/http'
@@ -34,74 +29,35 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import type {Admin, UserId} from '@deslop/runtime/shared/auth'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import type {Callback, ConnectionAddress, ConnectionIssuer, OAuthCode, TokenExchange} from './contract.ts'
+import type {
+	Callback,
+	ConnectionAddress,
+	ConnectionIssuer,
+	OAuthCode,
+	ServerMetadata,
+	TokenExchange
+} from './contract.ts'
 import {
 	ConnectionGrant,
 	ConnectionOAuthState,
 	OAuthClient,
 	Registration,
-	ServerMetadata,
+	RegistrationBody,
 	Token,
 	connectable
 } from './contract.ts'
+import {currentMetadata, startFlow, validateAuthorizationResponseIssuer} from './provider.ts'
 
 import type {ConnectionGeneration, ConnectionState, ServerId} from '#connections/contract.ts'
-import {UpstreamError, failureMessage} from '#connections/contract.ts'
+import {failureMessage} from '#connections/contract.ts'
 import {connectionFailure, describe} from '#connections/failure.ts'
 import {clientMetadata} from '#connections/metadata.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
-import {discoveryFetch} from '#network/server.ts'
 
 export type CallbackFlow = {client: OAuthClient; id: ServerId; metadata: ServerMetadata; native: boolean}
 
 // A provider sign-in in progress, for ten minutes and in memory: a restart asks to connect again.
 type Pending = CallbackFlow & {generation: ConnectionGeneration; userId: UserId; verifier: string}
-
-// The provider's current capabilities, which must include S256 PKCE.
-const currentMetadata = Effect.fnUntraced(function* (
-	fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>,
-	issuer: string
-) {
-	const metadata = yield* Schema.decodeUnknownEffect(ServerMetadata)(
-		yield* Effect.tryPromise({
-			catch: cause => UpstreamError.make({cause}),
-			try: signal => discoverAuthorizationServerMetadata(issuer, {fetchFn: discoveryFetch(fetch, signal)})
-		})
-	)
-	if (!Option.exists(metadata.code_challenge_methods_supported, methods => Array.contains(methods, 'S256'))) {
-		return yield* AuthError.make({message: 'The provider must advertise S256 PKCE and safe authorization endpoints.'})
-	}
-	return metadata
-})
-
-const startFlow = Effect.fnUntraced(function* (
-	metadata: ServerMetadata,
-	request: {
-		readonly clientId: string
-		readonly redirectUrl: string
-		readonly resource: string
-		readonly scope: string
-		readonly state: ConnectionOAuthState
-	}
-) {
-	const encodedMetadata = yield* Schema.encodeEffect(ServerMetadata)(metadata)
-	return yield* Effect.tryPromise({
-		catch: cause => UpstreamError.make({cause}),
-		try: () =>
-			startAuthorization(metadata.issuer, {
-				clientInformation: {client_id: request.clientId},
-				metadata: {
-					...encodedMetadata,
-					code_challenge_methods_supported: [...(encodedMetadata.code_challenge_methods_supported ?? [])],
-					response_types_supported: [...(encodedMetadata.response_types_supported ?? [])]
-				},
-				redirectUrl: request.redirectUrl,
-				resource: request.resource,
-				scope: request.scope,
-				state: request.state
-			})
-	})
-})
 
 export class Grants extends Context.Service<
 	Grants,
@@ -218,8 +174,8 @@ export class Grants extends Context.Service<
 
 		// Each server's token is read and refreshed one call at a time, so concurrent calls never spend its refresh token twice.
 		const locks = yield* RcMap.make({lookup: (_id: ServerId) => Semaphore.make(1)})
-		const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
 		const fetch = yield* FetchHttpClient.Fetch
+		const http = HttpClient.withScope(HttpClient.filterStatusOk(yield* HttpClient.HttpClient))
 		const random = yield* SecureRandom.SecureRandom
 		const expired = AuthError.make({message: 'The connection expired; connect it again'})
 		const pending = yield* Cache.make<ConnectionOAuthState, Pending, AuthError>({
@@ -266,6 +222,7 @@ export class Grants extends Context.Service<
 							)
 					})
 				}),
+				Effect.scoped,
 				Effect.timeout(Duration.seconds(20))
 			)
 			return {
@@ -324,13 +281,15 @@ export class Grants extends Context.Service<
 										}),
 										onSome: Effect.fnUntraced(function* (endpoint) {
 											return yield* pipe(
-												HttpClientRequest.bodyJson(HttpClientRequest.post(endpoint), {
+												HttpClientRequest.post(endpoint),
+												HttpClientRequest.schemaBodyJson(RegistrationBody)({
 													...Struct.omit(clientInfo, ['client_id']),
 													redirect_uris: [`${callback}/${id}`]
 												}),
 												Effect.flatMap(request => http.execute(request)),
 												Effect.flatMap(HttpClientResponse.schemaBodyJson(Registration)),
-												Effect.map(found => OAuthClient.cases.Registered.make({clientId: found.client_id}))
+												Effect.map(found => OAuthClient.cases.Registered.make({clientId: found.client_id})),
+												Effect.scoped
 											)
 										})
 									})

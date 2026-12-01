@@ -1,8 +1,11 @@
 import {
 	Array,
 	Boolean,
+	Cache,
+	Cause,
 	DateTime,
 	Duration,
+	Effect,
 	Filter,
 	Function,
 	HashMap,
@@ -11,7 +14,9 @@ import {
 	Order,
 	Predicate,
 	Record,
+	Ref,
 	Result,
+	Schedule,
 	Schema,
 	String,
 	Struct,
@@ -19,10 +24,21 @@ import {
 } from 'effect'
 
 import {Base64Url} from 'effect/encoding'
+import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {NetAddress} from 'effect/net'
 
-import {Chapter, ChapterKey, ChapterNumber, ChapterNumberFromString, Post, keyOf} from './contract.ts'
-import type {ChapterIdentity, ChapterState, CubariSeries, DeadLink, Series} from './contract.ts'
+import {
+	Chapter,
+	ChapterKey,
+	ChapterNumber,
+	ChapterNumberFromString,
+	CubariSeries,
+	DeadLink,
+	Post,
+	Series,
+	keyOf
+} from './contract.ts'
+import type {ChapterIdentity, ChapterState, ChaptersError} from './contract.ts'
 
 const MANGA_RELEASE =
 	/<a data-chapter-group="chapters"[^>]* href="(?<link>https:\/\/mangaberri\.com\/read\/one-punch-man\/\d+)">\s*<strong>Chapter (?<number>\d+(?:\.\d+)?)<\/strong>\s*<span>[^<]* · (?<date>[A-Z][a-z]{2} \d{1,2}, \d{4})/gu
@@ -40,8 +56,30 @@ const WRAPPED = /^https:\/\/services\.f-ck\.me\/v1\/image\/(?<encoded>[\w+/=-]+)
 // A scanlation group named for untranslated pages.
 const RAW_GROUP = /\b(?:raws?|japanese|jp)\b/iu
 
-export const READERS = {manga: 'https://mangaberri.com/title/one-punch-man', webcomic: 'https://opmwc.anwinsharon.com/'}
-export const INDEXES = {manga: 'OPM', webcomic: 'JYHJU'}
+const READERS = {manga: 'https://mangaberri.com/title/one-punch-man', webcomic: 'https://opmwc.anwinsharon.com/'}
+const BROWSER =
+	'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+const INDEXES = {manga: 'OPM', webcomic: 'JYHJU'}
+
+// Releases whose posts link only dead readers, with a translation that still loads: webcomic 158 from https://www.reddit.com/r/OPMFolk/comments/1sbfbrf/, manga 233 from its r/OPMFolk post, and 234 to 237 from @Floppysterino's gist, which numbers them two lower.
+const ARCHIVE_POSTS = Array.map(
+	[
+		{number: 158, postedAt: '2026-04-03T00:00:00Z', series: 'webcomic', slug: 'qe4gz2dzk7j'},
+		{number: 233, postedAt: '2026-06-17T16:11:12Z', series: 'manga', slug: 'ne7bjjlnm45'},
+		{number: 234, postedAt: '2026-07-01T21:47:46Z', series: 'manga', slug: 'na7kblmpm78'},
+		{number: 235, postedAt: '2026-07-15T18:08:27Z', series: 'manga', slug: 'qb4zovevv7j'},
+		{number: 236, postedAt: '2026-07-29T21:13:30Z', series: 'manga', slug: 'n87wo5da3yx'},
+		{number: 237, postedAt: '2026-08-12T19:06:58Z', series: 'manga', slug: '9249q2bzmyn'}
+	] as const,
+	release =>
+		Post.make({
+			links: [`https://cubari.moe/read/imgchest/${release.slug}/1/1/`],
+			number: ChapterNumber.make(release.number),
+			postedAt: DateTime.makeUnsafe(release.postedAt),
+			revised: false,
+			series: release.series
+		})
+)
 
 type JsonString = typeof JsonString.Type
 const JsonString = Schema.fromJsonString(Schema.String)
@@ -49,6 +87,7 @@ type JsonPages = typeof JsonPages.Type
 const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
 // A new chapter tries the primary reader first, then the oldest fallback. A saved chapter takes the newest explicit revision that reads.
+// fallow-ignore-next-line unused-export -- Live readers no longer supply explicit revisions; the selection test uses posts marked revised.
 export function revisionCandidates(
 	posts: readonly Post[],
 	current: readonly ChapterState[],
@@ -157,7 +196,7 @@ function indexChapters(current: readonly ChapterIdentity[], chapters: readonly C
 }
 
 // Weigh both sources against the catalogue at the start of the round. A release both bring keeps the reader's pages, and only an explicit revision can replace pages already saved.
-export function roundChapters(
+function roundChapters(
 	current: readonly ChapterState[],
 	fromReaders: readonly Chapter[],
 	indexes: readonly {chapters: readonly Chapter[]; kind: Series}[]
@@ -177,7 +216,7 @@ export function roundChapters(
 	}
 }
 
-export function postsFromReader(html: string, kind: Series) {
+function postsFromReader(html: string, kind: Series) {
 	const manga = kind === 'manga'
 	return pipe(
 		String.matchAll(Boolean.match(manga, {onFalse: () => WEBCOMIC_RELEASE, onTrue: () => MANGA_RELEASE}))(html),
@@ -199,7 +238,7 @@ export function postsFromReader(html: string, kind: Series) {
 }
 
 // MangaBerri gives a date without a time. Keep the next day eligible so rounding down to midnight cannot swallow an alert.
-export function alreadyAnnounced(post: Post, link: string, now: DateTime.Utc) {
+function alreadyAnnounced(post: Post, link: string, now: DateTime.Utc) {
 	return pipe(
 		post.postedAt,
 		DateTime.distance(now),
@@ -210,13 +249,6 @@ export function alreadyAnnounced(post: Post, link: string, now: DateTime.Utc) {
 			})
 		)
 	)
-}
-
-export function seriesOf(link: string) {
-	return Option.map(Option.fromNullishOr(CUBARI.exec(link)?.groups), groups => ({
-		api: `https://cubari.moe/read/api/${groups['source']}/series/${groups['slug']}/`,
-		chapter: groups['chapter'] ?? '1'
-	}))
 }
 
 // What the reader's page loader admits: a name on the public internet over https, never plain http, an address typed as numbers or a name on the local network.
@@ -252,7 +284,7 @@ function pageLink(page: CubariSeries['chapters'][string]['groups'][string][numbe
 	return publicLink(page.src)
 }
 
-// A group's pages, if every one loads and they are no more than a chapter holds; the dead proxy's error texts drop.
+// A group's pages, if every URL is admitted and the group fits in a chapter; the dead proxy's error texts drop.
 function groupPages(pages: CubariSeries['chapters'][string]['groups'][string]) {
 	return Option.liftPredicate(
 		Array.getSomes(Array.map(pages, pageLink)),
@@ -261,7 +293,7 @@ function groupPages(pages: CubariSeries['chapters'][string]['groups'][string]) {
 	)
 }
 
-export function pagesFromReader(html: string, kind: Series) {
+function pagesFromReader(html: string, kind: Series) {
 	if (kind === 'webcomic') {
 		// The Next.js page payload carries the ordered URLs, not the rendered HTML.
 		return Array.findFirst(String.matchAll(WEBCOMIC_CHUNK)(html), match =>
@@ -281,8 +313,8 @@ export function pagesFromReader(html: string, kind: Series) {
 	)
 }
 
-// The first group whose pages all load, raws last, so a chapter reads in English whenever a translation is there.
-export function pagesOf(series: CubariSeries, chapter: string) {
+// The first group with admissible page URLs, raws last, so English translations come first.
+function pagesOf(series: CubariSeries, chapter: string) {
 	return Option.flatMap(Option.fromNullishOr(series.chapters[chapter]), found =>
 		pipe(
 			Record.toEntries(found.groups),
@@ -295,7 +327,7 @@ export function pagesOf(series: CubariSeries, chapter: string) {
 }
 
 // The chapter's own name from "Chapter 225: New Blood 3"; a title of only the number or a scanlation note has none.
-export function nameOf(title: string) {
+function nameOf(title: string) {
 	const name = String.trim(String.replace(/^.*?(?:Chapter|OPM(?:\s+WC)?)\s+[\d.]+\s*[:–—-]?\s*/iu, '')(title))
 	return Option.match(String.match(/^(?:translated|english(?:\s+translations?)?|translations?|raw)$/iu)(name), {
 		onNone: () => name,
@@ -304,7 +336,7 @@ export function nameOf(title: string) {
 }
 
 // One chapter per number: a key the index spells twice, such as 243.5 and 243.50, keeps its first spelling.
-export function chaptersFromIndex(index: CubariSeries, kind: Series) {
+function chaptersFromIndex(index: CubariSeries, kind: Series) {
 	return pipe(
 		Record.toEntries(index.chapters),
 		Array.filterMap(entry =>
@@ -330,3 +362,177 @@ export function chaptersFromIndex(index: CubariSeries, kind: Series) {
 		Array.dedupeWith((left, right) => left.number === right.number)
 	)
 }
+
+class ProviderReadError extends Schema.TaggedError<ProviderReadError>()('ProviderReadError', {
+	cause: Schema.Union([
+		Schema.declare(HttpClientError.isHttpClientError),
+		Schema.declare(Cause.isTimeoutError),
+		Schema.declare(Schema.isSchemaError)
+	]),
+	url: Schema.String
+}) {}
+
+class EmptyListingError extends Schema.TaggedError<EmptyListingError>()('EmptyListingError', {url: Schema.String}) {}
+
+class MissingPagesError extends Schema.TaggedError<MissingPagesError>()('MissingPagesError', {url: Schema.String}) {}
+
+export const makeDiscovery = Effect.gen(function* () {
+	const client = pipe(
+		yield* HttpClient.HttpClient,
+		HttpClient.mapRequest(HttpClientRequest.setHeader('user-agent', BROWSER)),
+		HttpClient.filterStatusOk,
+		HttpClient.withScope
+	)
+	// Closing each try releases its response body; rate limits and body timeouts use the same retry budget.
+	function read<A>(
+		url: string,
+		decode: (
+			response: HttpClientResponse.HttpClientResponse
+		) => Effect.Effect<A, HttpClientError.HttpClientError | Schema.SchemaError>
+	) {
+		return pipe(
+			client.get(url),
+			Effect.flatMap(decode),
+			Effect.scoped,
+			Effect.timeout('20 seconds'),
+			Effect.retry({schedule: Schedule.exponential('1 second'), times: 2, while: HttpClient.isTransientError}),
+			Effect.mapError(cause => ProviderReadError.make({cause, url}))
+		)
+	}
+
+	function releases(kind: Series) {
+		const url = READERS[kind]
+		return pipe(
+			read(url, response => Effect.map(response.text, body => postsFromReader(body, kind))),
+			Effect.filterOrFail(Array.isReadonlyArrayNonEmpty, () => EmptyListingError.make({url})),
+			Effect.tapError(error => Effect.logWarning(`The ${kind} reader was not read`, error)),
+			Effect.option
+		)
+	}
+
+	const decodeCubari = HttpClientResponse.schemaBodyJson(CubariSeries)
+	const deadLinks = yield* Ref.make(Array.empty<DeadLink>())
+
+	return Effect.fnUntraced(function* (states: Effect.Effect<readonly ChapterState[], ChaptersError>) {
+		// Share each decoded response within the round, including concurrent reads of the same URL.
+		const readerPages = yield* Cache.make({
+			capacity: 512,
+			lookup: (source: {readonly kind: Series; readonly url: string}) =>
+				read(source.url, response => Effect.map(response.text, body => pagesFromReader(body, source.kind)))
+		})
+		const cubari = yield* Cache.make({capacity: 512, lookup: (url: string) => read(url, decodeCubari)})
+
+		function index(kind: Series) {
+			return pipe(
+				Cache.get(cubari, `https://cubari.moe/read/api/gist/series/${INDEXES[kind]}/`),
+				Effect.map(answer => ({chapters: chaptersFromIndex(answer, kind), kind})),
+				Effect.tapError(error => Effect.logWarning(`The ${kind} community index was not read`, error)),
+				Effect.option
+			)
+		}
+
+		const fetched = yield* Effect.all(
+			{
+				indexes: Effect.forEach(Series.literals, index, {concurrency: 'unbounded'}),
+				readers: Effect.forEach(Series.literals, releases, {concurrency: 'unbounded'})
+			},
+			{concurrency: 'unbounded'}
+		)
+		const now = yield* DateTime.now
+		const current = yield* states
+		const posts = [...ARCHIVE_POSTS, ...Array.flatten(Array.getSomes(fetched.readers))]
+		// A 404 is skipped until the post leaves the list or a day passes.
+		yield* Ref.update(deadLinks, links =>
+			Array.filter(
+				links,
+				dead =>
+					pipe(dead.at, DateTime.distance(now), Duration.isLessThan(Duration.days(1))) &&
+					Array.some(posts, post => keyOf(post) === dead.key && Array.contains(post.links, dead.link))
+			)
+		)
+
+		function readCandidate(post: Post, link: string) {
+			return Effect.gen(function* () {
+				const details = yield* Option.match(Option.fromNullishOr(CUBARI.exec(link)?.groups), {
+					onNone: () =>
+						pipe(
+							readerPages,
+							Cache.get({kind: post.series, url: link}),
+							Effect.map(found => Option.map(found, pages => ({pages, title: ''})))
+						),
+					onSome: source => {
+						const api = `https://cubari.moe/read/api/${source['source']}/series/${source['slug']}/`
+						const number = source['chapter'] ?? '1'
+						return pipe(
+							cubari,
+							Cache.get(api),
+							Effect.map(answer =>
+								Option.map(pagesOf(answer, number), pages => ({
+									pages,
+									title: pipe(
+										Record.get(answer.chapters, number),
+										Option.flatMap(chapter => chapter.title),
+										Option.flatten,
+										Option.getOrElse(Function.constant('')),
+										nameOf
+									)
+								}))
+							)
+						)
+					}
+				})
+				return Chapter.make({
+					...(yield* Effect.fromOption(details, () => MissingPagesError.make({url: link}))),
+					notified: alreadyAnnounced(post, link, now),
+					number: post.number,
+					postedAt: Option.some(post.postedAt),
+					revisedAt: Option.none(),
+					series: post.series,
+					source: link
+				})
+			})
+		}
+
+		function resolveChapter(group: ReturnType<typeof revisionCandidates>[number]) {
+			const [key, candidates] = group
+			// The first candidate with admissible pages wins.
+			return Effect.firstSuccessOf(
+				Array.flatMap(candidates, candidate =>
+					Array.map(candidate.links, link =>
+						Effect.tapError(readCandidate(candidate.post, link), error => {
+							if (
+								!Schema.is(ProviderReadError)(error) ||
+								!HttpClientError.isHttpClientError(error.cause) ||
+								error.cause.response?.status !== 404
+							) {
+								return Effect.void
+							}
+							return Ref.update(deadLinks, links => {
+								if (Array.some(links, item => item.key === key && item.link === link)) return links
+								return [...links, DeadLink.make({at: now, key, link})]
+							})
+						})
+					)
+				)
+			)
+		}
+
+		const groups = revisionCandidates(posts, current, yield* Ref.get(deadLinks))
+		const found = yield* Effect.forEach(groups, group => Effect.result(resolveChapter(group)), {concurrency: 4})
+		return {
+			...roundChapters(current, Array.getSuccesses(found), Array.getSomes(fetched.indexes)),
+			current,
+			readerOutage: Array.every(fetched.readers, Option.isNone),
+			unreadable: pipe(
+				groups,
+				Array.zip(found),
+				Array.filterMap(pair =>
+					Result.match(pair[1], {
+						onFailure: error => Result.succeed({error, key: pair[0][0]}),
+						onSuccess: () => Result.failVoid
+					})
+				)
+			)
+		}
+	})
+})

@@ -1,12 +1,16 @@
-import {Schema, pipe} from 'effect'
+import {Effect, Option, Schema, pipe} from 'effect'
 
 import {Model} from 'effect/schema'
 
+// These numbers form fixed-width hex trace and span identifiers.
 export type WorkflowRunId = typeof WorkflowRunId.Type
-export const WorkflowRunId = pipe(Schema.Int, Schema.brand('WorkflowRunId'))
+export const WorkflowRunId = pipe(Schema.Natural, Schema.brand('WorkflowRunId'))
 
 export type WorkflowJobId = typeof WorkflowJobId.Type
-export const WorkflowJobId = pipe(Schema.Int, Schema.brand('WorkflowJobId'))
+export const WorkflowJobId = pipe(
+	Schema.Natural.check(Schema.isLessThanOrEqualTo(0xff_ff_ff_ff_ff_ff)),
+	Schema.brand('WorkflowJobId')
+)
 
 export type RepositoryName = typeof RepositoryName.Type
 export const RepositoryName = pipe(Schema.String, Schema.brand('GitHubRepositoryName'))
@@ -15,10 +19,16 @@ export type CommitSha = typeof CommitSha.Type
 export const CommitSha = pipe(Schema.String, Schema.brand('GitCommitSha'))
 
 export type WorkflowRunAttempt = typeof WorkflowRunAttempt.Type
-export const WorkflowRunAttempt = pipe(Schema.Int, Schema.brand('WorkflowRunAttempt'))
+export const WorkflowRunAttempt = pipe(
+	Schema.Natural.check(Schema.isLessThanOrEqualTo(0xff_ff_ff_ff)),
+	Schema.brand('WorkflowRunAttempt')
+)
 
 export type WorkflowStepNumber = typeof WorkflowStepNumber.Type
-export const WorkflowStepNumber = pipe(Schema.Int, Schema.brand('WorkflowStepNumber'))
+export const WorkflowStepNumber = pipe(
+	Schema.Natural.check(Schema.isLessThanOrEqualTo(0x0f_ff)),
+	Schema.brand('WorkflowStepNumber')
+)
 
 export type Repository = typeof Repository.Type
 // The parts of GitHub's webhook payloads a trace needs; ISO times and nulls are decoded once here.
@@ -71,6 +81,40 @@ export const WorkflowRun = Schema.Struct({
 		updated_at: Schema.DateTimeUtcFromString
 	})
 })
+
+class WorkflowEventError extends Schema.TaggedError<WorkflowEventError>()('WorkflowEventError', {
+	cause: Schema.Unknown
+}) {}
+
+type WorkflowEvent = typeof WorkflowEvent.Type
+export const WorkflowEvent = Schema.TaggedUnion({
+	workflow_job: {value: WorkflowJob},
+	workflow_run: {value: WorkflowRun}
+})
+
+export function decodeWorkflowEvent(text: string, event?: string) {
+	return Effect.mapError(
+		Effect.gen(function* () {
+			if (event === 'workflow_run') {
+				return Option.some<WorkflowEvent>(
+					WorkflowEvent.cases.workflow_run.make({
+						value: yield* Schema.decodeEffect(Schema.fromJsonString(WorkflowRun))(text)
+					})
+				)
+			}
+			if (event === 'workflow_job') {
+				return Option.some<WorkflowEvent>(
+					WorkflowEvent.cases.workflow_job.make({
+						value: yield* Schema.decodeEffect(Schema.fromJsonString(WorkflowJob))(text)
+					})
+				)
+			}
+			// Other signed events, such as a new webhook's ping, need no body.
+			return Option.none<WorkflowEvent>()
+		}),
+		cause => WorkflowEventError.make({cause})
+	)
+}
 
 // A job whose log the webhook asked for: the delivery that asked, how many attempts already failed, when the next is due and when it was finished or given up on.
 export class LogFetch extends Model.Class<LogFetch>('LogFetch')({

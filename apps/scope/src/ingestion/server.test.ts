@@ -486,7 +486,7 @@ it.layer(layer)(test =>
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			for (const service of [' MP281X/deslop ', '@deslop/MP281X/deslop', 'MP281X/deslop-server']) {
-				assert.strictEqual(
+				assert.deepStrictEqual(
 					yield* ingestion.ingestTraces(
 						yield* serverExport(service, [
 							{
@@ -498,7 +498,7 @@ it.layer(layer)(test =>
 						]),
 						'identified'
 					),
-					1
+					{malformed: 0, reserved: 1}
 				)
 			}
 		})
@@ -511,13 +511,22 @@ it.layer(layer)(test =>
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const telemetry = yield* Telemetry
-			assert.strictEqual(yield* ingestion.ingestTraces(yield* repositoryExport('ci'), 'anonymous'), 1)
-			assert.strictEqual(yield* ingestion.ingestTraces(yield* repositoryExport('server'), 'identified'), 1)
+			assert.deepStrictEqual(yield* ingestion.ingestTraces(yield* repositoryExport('ci'), 'anonymous'), {
+				malformed: 0,
+				reserved: 1
+			})
+			assert.deepStrictEqual(yield* ingestion.ingestTraces(yield* repositoryExport('server'), 'identified'), {
+				malformed: 0,
+				reserved: 1
+			})
 			assert.instanceOf(
 				yield* Effect.flip(readTree(telemetry, TraceId.make('fffffffffffffffffffffffffffffff7'))),
 				TelemetryError
 			)
-			assert.strictEqual(yield* ingestion.ingestTraces(yield* repositoryExport('ci'), 'github'), 0)
+			assert.deepStrictEqual(yield* ingestion.ingestTraces(yield* repositoryExport('ci'), 'github'), {
+				malformed: 0,
+				reserved: 0
+			})
 			assert.lengthOf((yield* readTree(telemetry, TraceId.make('fffffffffffffffffffffffffffffff7'))).spans, 1)
 			yield* ingestion.ingestTraces(
 				yield* ciExport([

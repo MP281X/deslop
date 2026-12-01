@@ -19,7 +19,7 @@ import {
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 
-import {WorkflowJob} from './contract.ts'
+import {WorkflowJob, decodeWorkflowEvent} from './contract.ts'
 import {GitHubActions, GitHubLogs} from './server.ts'
 
 import {Ingestion} from '#ingestion/server.ts'
@@ -149,4 +149,32 @@ it.layer(NodeServices.layer, {excludeTestServices: true})(test =>
 			)
 		})
 	)
+)
+
+it.effect(
+	'decodes workflow payload timestamps once and treats other signed events as pings',
+	Effect.fnUntraced(function* () {
+		const event = Option.getOrThrow(
+			yield* decodeWorkflowEvent(yield* Schema.encodeEffect(Schema.fromJsonString(WorkflowJob))(JOB), 'workflow_job')
+		)
+		assert.strictEqual(event._tag, 'workflow_job')
+		assert.deepStrictEqual(event.value, JOB)
+		assert.isTrue(Option.isNone(yield* decodeWorkflowEvent('ignored', 'ping')))
+		assert.strictEqual(
+			(yield* Effect.flip(decodeWorkflowEvent('{"workflow_run": {}}', 'workflow_run')))._tag,
+			'WorkflowEventError'
+		)
+	})
+)
+
+it.effect(
+	'fails webhook decoding when a run id cannot form a trace id',
+	Effect.fnUntraced(function* () {
+		const job = yield* Schema.encodeEffect(WorkflowJob)(JOB)
+		const text = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+			...job,
+			workflow_job: {...job.workflow_job, run_id: -1}
+		})
+		assert.strictEqual((yield* Effect.flip(decodeWorkflowEvent(text, 'workflow_job')))._tag, 'WorkflowEventError')
+	})
 )

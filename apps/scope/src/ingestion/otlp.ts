@@ -15,7 +15,7 @@ import {
 } from 'effect'
 
 import {Nano} from './contract.ts'
-import type {Attribute, ExportedLog, ExportedSpan, Origin, Resource, TracesRequest} from './contract.ts'
+import type {Attribute, ExportedLog, ExportedSpan, LogsRequest, Origin, Resource, TracesRequest} from './contract.ts'
 
 import {ReleaseVersion, Runtime, ServiceName, SpanId, TraceId, appName} from '#telemetry/contract.ts'
 import type {Attributes, Log, LogId, Span} from '#telemetry/contract.ts'
@@ -57,15 +57,6 @@ function attributesOf(attributes: readonly Attribute[]) {
 
 function textOf(attributes: Attributes, key: string) {
 	return pipe(attributes, Record.get(key), Option.filter(Predicate.isString))
-}
-
-function resourceText(resource: Option.Option<Resource>, key: string) {
-	return pipe(
-		resource,
-		Option.flatMap(value => value.attributes),
-		Option.map(attributesOf),
-		Option.flatMap(attributes => textOf(attributes, key))
-	)
 }
 
 // Effect names an HTTP span by its method alone: its route, or a client's path, says which request it was; unrouted server hits, mostly scanners, share one name. A machine step is named for its source.
@@ -119,29 +110,45 @@ function shifted(time: Duration.Duration, skew: Duration.Duration) {
 	return pipe(time, Duration.subtract(skew), Duration.max(Duration.zero))
 }
 
+// Subtract before rounding the start so short spans at modern epochs retain their duration.
+export function spanTiming(start: Duration.Duration, end: Option.Option<Duration.Duration>, skew: Duration.Duration) {
+	return {
+		duration: Option.map(end, time =>
+			pipe(Duration.subtract(time, start), Duration.max(Duration.zero), Duration.toMillis, Duration.millis)
+		),
+		start: instantOf(shifted(start, skew))
+	}
+}
+
 // Who sent a record: its service, the side it runs on, the run its process started and the release it built.
 export function senderOf(resource: Option.Option<Resource>) {
+	const attributes = pipe(
+		resource,
+		Option.flatMap(value => value.attributes),
+		Option.map(attributesOf),
+		Option.getOrElse(() => ({}))
+	)
 	return {
 		run: pipe(
-			resourceText(resource, 'scope.run.started_unix_nano'),
+			textOf(attributes, 'scope.run.started_unix_nano'),
 			Option.flatMap(Schema.decodeOption(Nano)),
 			Option.map(instantOf),
 			Option.map(DateTime.startOf('millisecond'))
 		),
 		runtime: pipe(
-			resourceText(resource, 'scope.runtime'),
+			textOf(attributes, 'scope.runtime'),
 			Option.filter(Schema.is(Runtime)),
 			Option.getOrElse(Function.constant('unknown' as const))
 		),
 		service: ServiceName.make(
 			pipe(
-				resourceText(resource, 'service.name'),
+				textOf(attributes, 'service.name'),
 				Option.filter(String.isNonEmpty),
 				Option.getOrElse(Function.constant('unknown'))
 			)
 		),
 		version: pipe(
-			resourceText(resource, 'service.version'),
+			textOf(attributes, 'service.version'),
 			Option.filter(String.isNonEmpty),
 			Option.map(version => ReleaseVersion.make(version))
 		)
@@ -194,6 +201,11 @@ function standing<A extends {readonly span: Span}>(items: readonly A[]) {
 	return Record.values(Record.fromIterableBy(Array.getSomes(kept), spanKey))
 }
 
+function readRecords<A>(candidates: readonly Option.Option<A>[]) {
+	const records = Array.getSomes(candidates)
+	return {malformed: candidates.length - records.length, records}
+}
+
 // The rows an OTLP traces export stores: one per span its origin may write, and one per link into another trace; the spans it may not write are counted.
 export function spansOf(payload: TracesRequest, origin: Origin, receivedAt: DateTime.Utc) {
 	const groups = pipe(
@@ -202,16 +214,17 @@ export function spansOf(payload: TracesRequest, origin: Origin, receivedAt: Date
 		Array.map(group => ({
 			// All spans in the group share one sender, regardless of instrumentation scope.
 			sender: admittedSender(senderOf(group.resource), origin),
-			spans: pipe(
+			...pipe(
 				group.scopeSpans,
-				Option.getOrElse(() => []),
-				Array.flatMap(scope => Option.getOrElse(scope.spans, () => []))
+				Option.getOrElse(Array.empty),
+				Array.flatMap(scope => Option.getOrElse(scope.spans, Array.empty)),
+				readRecords
 			)
 		})),
 		Array.map(group => ({
 			...group,
 			skew: skewOf(
-				Array.flatMap(group.spans, span => [span.startTimeUnixNano, ...Option.toArray(span.endTimeUnixNano)]),
+				Array.flatMap(group.records, span => [span.startTimeUnixNano, ...Option.toArray(span.endTimeUnixNano)]),
 				receivedAt
 			)
 		}))
@@ -222,7 +235,7 @@ export function spansOf(payload: TracesRequest, origin: Origin, receivedAt: Date
 			Option.match(group.sender, {
 				onNone: () => [],
 				onSome: sender =>
-					Array.map(group.spans, span => {
+					Array.map(group.records, span => {
 						const attributes = attributesOf(Option.getOrElse(span.attributes, Array.empty))
 						const exceptions = Option.match(span.events, {
 							onNone: () => [],
@@ -257,15 +270,7 @@ export function spansOf(payload: TracesRequest, origin: Origin, receivedAt: Date
 							span: {
 								...sender,
 								attributes,
-								// Subtract before rounding the start so short spans at modern epochs retain their duration.
-								duration: Option.map(span.endTimeUnixNano, end =>
-									pipe(
-										Duration.subtract(end, span.startTimeUnixNano),
-										Duration.max(Duration.zero),
-										Duration.toMillis,
-										Duration.millis
-									)
-								),
+								...spanTiming(span.startTimeUnixNano, span.endTimeUnixNano, group.skew),
 								error: pipe(
 									span.status,
 									Option.flatMap(status => status.message),
@@ -280,7 +285,6 @@ export function spansOf(payload: TracesRequest, origin: Origin, receivedAt: Date
 								name: spanName(span, attributes),
 								parentSpanId: Option.map(span.parentSpanId, id => SpanId.make(String.toLowerCase(id))),
 								spanId,
-								start: instantOf(shifted(span.startTimeUnixNano, group.skew)),
 								status: Boolean.match(failed, {
 									onFalse: Function.constant('ok' as const),
 									onTrue: () =>
@@ -298,14 +302,36 @@ export function spansOf(payload: TracesRequest, origin: Origin, receivedAt: Date
 	)
 	return {
 		links: Array.flatMap(latest, item => item.links),
-		rejected: pipe(
-			groups,
-			Array.filter(group => Option.isNone(group.sender)),
-			Array.map(group => group.spans.length),
-			Number.sumAll
-		),
+		rejected: {
+			malformed: Number.sumAll(Array.map(groups, group => group.malformed)),
+			reserved: pipe(
+				groups,
+				Array.filter(group => Option.isNone(group.sender)),
+				Array.map(group => group.records.length),
+				Number.sumAll
+			)
+		},
 		spans: Array.map(latest, item => item.span)
 	}
+}
+
+export type LogGroup = {readonly resource: Option.Option<Resource>; readonly records: readonly ExportedLog[]}
+
+export function logGroups(payload: LogsRequest) {
+	const groups = pipe(
+		payload.resourceLogs,
+		Option.getOrElse(Array.empty),
+		Array.map(group => ({
+			...pipe(
+				group.scopeLogs,
+				Option.getOrElse(Array.empty),
+				Array.flatMap(scope => Option.getOrElse(scope.logRecords, Array.empty)),
+				readRecords
+			),
+			resource: group.resource
+		}))
+	)
+	return {groups, malformed: Number.sumAll(Array.map(groups, group => group.malformed))}
 }
 
 // A severity as OTLP's number; a record with only a text level maps onto the same scale.

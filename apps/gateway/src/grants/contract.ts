@@ -31,6 +31,15 @@ export const ServerMetadata = Schema.Struct({
 	token_endpoint: ServerUrl
 })
 
+export type RegistrationBody = typeof RegistrationBody.Type
+export const RegistrationBody = Schema.Struct({
+	client_name: Schema.String,
+	grant_types: Schema.Array(Schema.String),
+	redirect_uris: Schema.Array(Schema.String),
+	response_types: Schema.Array(Schema.String),
+	token_endpoint_auth_method: Schema.String
+})
+
 export type Registration = typeof Registration.Type
 export const Registration = Schema.Struct({client_id: OAuthClientId})
 export type Token = typeof Token.Type

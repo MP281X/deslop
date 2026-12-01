@@ -1,15 +1,19 @@
+import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
 	Boolean,
+	Deferred,
 	Effect,
+	FileSystem,
 	Function,
 	Layer,
 	Option,
 	Order,
 	Predicate,
+	Queue,
 	Record,
 	Schema,
 	SchemaAST,
@@ -17,8 +21,11 @@ import {
 	pipe
 } from 'effect'
 
+import {Reactivity} from 'effect/reactivity'
 import type {Migrator, SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
+
+import {layerDataStore} from './store.ts'
 
 import {Device} from '#shared/apns.ts'
 
@@ -145,6 +152,11 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 		`
 	})
 	const tables = yield* listTables()
+	const tableColumns = SqlSchema.findAll({
+		Request: Schema.String,
+		Result: ColumnInfo,
+		execute: table => sql`SELECT name, type, "notnull" FROM pragma_table_xinfo(${table}) ORDER BY name`
+	})
 	// The runtime's shared Device model describes the table of every app whose push migration creates one, unless the app models it itself.
 	const models = pipe(
 		tables,
@@ -171,11 +183,7 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 	yield* Effect.forEach(
 		models,
 		Effect.fnUntraced(function* (model) {
-			const columns = yield* Effect.flatMap(
-				sql`SELECT name, type, "notnull" FROM pragma_table_xinfo(${model.table}) ORDER BY name`,
-				Schema.decodeUnknownEffect(Schema.Array(ColumnInfo))
-			)
-			assert.deepStrictEqual(columns, expectedColumns(model), model.table)
+			assert.deepStrictEqual(yield* tableColumns(model.table), expectedColumns(model), model.table)
 		}),
 		{concurrency: 1, discard: true}
 	)
@@ -187,6 +195,57 @@ it.effect.each(apps)('$app: every table has one model, and every model matches i
 			yield* Effect.provideContext(
 				checked(app.migrations, app.models),
 				yield* Layer.build(SqliteClient.layer({filename: ':memory:'}))
+			)
+		})
+	)
+)
+
+it.layer(NodeServices.layer)(test =>
+	test.effect(
+		'watchers on the data store see a committed nested write, not a rolled back one',
+		Effect.fnUntraced(function* () {
+			const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			yield* Effect.provideContext(
+				Effect.gen(function* () {
+					const sql = yield* SqlClient.SqlClient
+					const reactivity = yield* Reactivity.Reactivity
+					const keys = ['store-test']
+					yield* sql`CREATE TABLE writes (value INTEGER NOT NULL) STRICT`
+					const count = SqlSchema.findOne({
+						Request: Schema.Void,
+						Result: Schema.Struct({total: Schema.Int}),
+						execute: () => sql`SELECT count(*) AS total FROM writes`
+					})
+					const results = yield* sql.reactiveMailbox(keys, count())
+					assert.deepStrictEqual(yield* Queue.take(results), {total: 0})
+
+					const invalidated = yield* Deferred.make<void>()
+					yield* Effect.acquireRelease(
+						Effect.sync(() =>
+							reactivity.registerUnsafe(keys, () => {
+								Deferred.doneUnsafe(invalidated, Effect.void)
+							})
+						),
+						handler => Effect.sync(handler)
+					)
+					const write = pipe(
+						sql`INSERT INTO writes VALUES (1)`,
+						Reactivity.mutation(keys),
+						sql.withTransaction,
+						Effect.tap(() => Effect.map(Deferred.isDone(invalidated), fired => assert.isFalse(fired)))
+					)
+					assert.strictEqual(
+						yield* Effect.flip(sql.withTransaction(Effect.andThen(write, Effect.fail('rolled back')))),
+						'rolled back'
+					)
+					assert.isFalse(yield* Deferred.isDone(invalidated))
+					assert.deepStrictEqual(yield* count(), {total: 0})
+
+					yield* sql.withTransaction(write)
+					assert.isTrue(yield* Deferred.isDone(invalidated))
+					assert.deepStrictEqual(yield* Queue.take(results), {total: 1})
+				}),
+				yield* Layer.build(layerDataStore(directory))
 			)
 		})
 	)

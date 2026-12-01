@@ -1,9 +1,11 @@
-import {Array, Boolean, Function, HashMap, Number, Option, Order, Schema, pipe} from 'effect'
+import {Array, Boolean, Cause, Function, HashMap, Number, Option, Order, Schema, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 
 import type {RowData} from '@deslop/components/model'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import {countOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -12,8 +14,10 @@ import type {McpUsageReport} from './contract.ts'
 
 import {seriesOf} from '#usage/screen.ts'
 
-const ServersRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Array(ConnectionItem)})
-const McpUsageRead = AsyncResult.Schema({error: Schema.Unknown, success: McpUsageWindow})
+type ReadError = typeof ReadError.Type
+const ReadError = Schema.Union([AuthError, RpcClientError.RpcClientError, Schema.declare(Cause.isNoSuchElementError)])
+const ServersRead = AsyncResult.Schema({error: ReadError, success: Schema.Array(ConnectionItem)})
+const McpUsageRead = AsyncResult.Schema({error: ReadError, success: McpUsageWindow})
 
 export const connectionsFields = {mcpUsage: McpUsageRead, servers: ServersRead}
 export const connectionsMessages = {

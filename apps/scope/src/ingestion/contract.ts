@@ -1,17 +1,18 @@
-import {Duration, Function, Option, Schema, SchemaGetter, Struct, pipe} from 'effect'
+import {Effect, Function, Option, Schema, SchemaGetter, Struct, pipe} from 'effect'
 
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {AppName, ReleaseVersion, Side, Span, SpanId, TraceId} from '#telemetry/contract.ts'
 
 export type Nano = typeof Nano.Type
-// OTLP's decimal epoch nanoseconds stay exact until ingestion projects a stored instant or duration.
+// OTLP accepts decimal strings and safe JSON integers. Encode as decimals so a log's digest does not depend on the input spelling.
 export const Nano = pipe(
-	Schema.String.check(Schema.isPattern(/^\d{1,20}$/u)),
-	Schema.decodeTo(Schema.Duration.check(Schema.makeFilter(Duration.isFinite, {expected: 'finite epoch nanoseconds'})), {
-		decode: SchemaGetter.transform(value => Duration.nanos(BigInt(value))),
-		encode: SchemaGetter.transform(value => Duration.toNanosUnsafe(value).toString())
-	})
+	Schema.Union([Schema.String.check(Schema.isPattern(/^\d{1,20}$/u)), Schema.Natural]),
+	Schema.decodeTo(Schema.BigIntFromString, {
+		decode: SchemaGetter.transform(value => `${value}`),
+		encode: SchemaGetter.passthrough()
+	}),
+	Schema.decodeTo(Schema.DurationFromNanos)
 )
 
 export type SpanIdFromEmpty = typeof SpanIdFromEmpty.Type
@@ -70,7 +71,7 @@ export type ExportedSpan = typeof ExportedSpan.Type
 export const ExportedSpan = Schema.Struct({
 	...SpanDetails.fields,
 	endTimeUnixNano: Schema.OptionFromOptionalKey(Nano),
-	kind: Schema.OptionFromOptionalKey(Schema.Json),
+	kind: Schema.OptionFromOptionalKey(Schema.Int),
 	name: Schema.OptionFromOptionalKey(Schema.String),
 	parentSpanId: SpanIdFromEmpty,
 	spanId: SpanId,
@@ -97,6 +98,18 @@ export const ExportedLog = Schema.Struct({
 	traceId: TraceIdFromEmpty
 }).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 
+// A malformed record occupies its place in an otherwise valid export; siblings still decode and no diagnostic is returned to the sender.
+function record<A, I>(schema: Schema.Codec<A, I>) {
+	return pipe(
+		Schema.OptionFromNullOr(schema),
+		Schema.catchDecoding(() => Effect.succeedSome(Option.none()))
+	)
+}
+
+export class MalformedExportError extends Schema.TaggedError<MalformedExportError>()('MalformedExportError', {}) {}
+
+export type RejectedRecords = {readonly malformed: number; readonly reserved: number}
+
 export type TracesRequest = typeof TracesRequest.Type
 export const TracesRequest = Schema.Struct({
 	resourceSpans: Schema.OptionFromOptionalKey(
@@ -109,7 +122,7 @@ export const TracesRequest = Schema.Struct({
 						Schema.Struct({
 							schemaUrl: Schema.optionalKey(Schema.String),
 							scope: Schema.optionalKey(Resource),
-							spans: Schema.OptionFromOptionalKey(Schema.Array(ExportedSpan))
+							spans: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedSpan)))
 						}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 					)
 				)
@@ -128,7 +141,7 @@ export const LogsRequest = Schema.Struct({
 				scopeLogs: Schema.OptionFromOptionalKey(
 					Schema.Array(
 						Schema.Struct({
-							logRecords: Schema.OptionFromOptionalKey(Schema.Array(ExportedLog)),
+							logRecords: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedLog))),
 							schemaUrl: Schema.optionalKey(Schema.String),
 							scope: Schema.optionalKey(Resource)
 						}).annotate({parseOptions: {onExcessProperty: 'preserve'}})

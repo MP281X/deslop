@@ -1,18 +1,26 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Struct} from 'effect'
+import {Array, Cause, DateTime, Effect, Fiber, MutableRef, Option, Predicate, Result, Schema, pipe} from 'effect'
 
-import {Chapter, ChapterNumber, Post, keyOf} from './contract.ts'
-import type {Series} from './contract.ts'
-import {
-	alreadyAnnounced,
-	chaptersFromIndex,
-	missingRanges,
-	pagesFromReader,
-	postsFromReader,
-	revisionCandidates,
-	roundChapters
-} from './discovery.ts'
+// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- This memory-only client supplies provider answers and never makes a request.
+import {HttpClient, HttpClientResponse} from 'effect/http'
+import {TestClock} from 'effect/testing'
+
+import {ChapterKey, ChapterNumber, CubariSeries, Post, keyOf} from './contract.ts'
+import type {ChapterState, Series} from './contract.ts'
+import {makeDiscovery, missingRanges, revisionCandidates} from './discovery.ts'
+
+const MANGA = 'https://mangaberri.com/title/one-punch-man'
+const WEBCOMIC = 'https://opmwc.anwinsharon.com/'
+const PAGES = 'https://mangaberri.com/read/one-punch-man/50003'
+const MANGA_INDEX = 'https://cubari.moe/read/api/gist/series/OPM/'
+const WEBCOMIC_INDEX = 'https://cubari.moe/read/api/gist/series/JYHJU/'
+
+type IndexBody = typeof IndexBody.Type
+const IndexBody = Schema.fromJsonString(Schema.toEncoded(CubariSeries))
+const ARCHIVE_BODY = Schema.encodeSync(IndexBody)({
+	chapters: {'160': {groups: {English: ['https://example.com/archive.png']}, title: 'Chapter 160: Archive'}}
+})
 
 function releasePost(number: number, revised: boolean, at: string, link: string, series: Series = 'manga') {
 	return Post.make({
@@ -24,177 +32,21 @@ function releasePost(number: number, revised: boolean, at: string, link: string,
 	})
 }
 
-function chapter(series: Series, number: number, notified: boolean, postedAt = Option.none<DateTime.Utc>()) {
-	return Chapter.make({
-		notified,
+function chapter(series: Series, number: number, postedAt = Option.none<DateTime.Utc>()) {
+	return {
+		notified: true,
 		number: ChapterNumber.make(number),
-		pages: ['https://example.com/page.png'],
 		postedAt,
 		revisedAt: Option.none(),
 		series,
-		source: `https://cubari.moe/read/gist/JYHJU/${number}/1/`,
-		title: ''
-	})
+		source: `https://cubari.moe/read/gist/JYHJU/${number}/1/`
+	} satisfies ChapterState
 }
-
-it('announces index releases above the series high while silently filling gaps and keeping known chapters', () => {
-	assert.deepStrictEqual(
-		roundChapters(
-			[chapter('webcomic', 156, true), chapter('webcomic', 158, true), chapter('manga', 243, true)],
-			[],
-			[
-				{
-					chapters: Array.map([155, 156, 157, 158, 159, 160], number => chapter('webcomic', number, true)),
-					kind: 'webcomic'
-				}
-			]
-		).backfilled,
-		[chapter('webcomic', 157, true), chapter('webcomic', 159, false), chapter('webcomic', 160, false)]
-	)
-})
-
-it('reads dated English releases from the MangaBerri listing, not raws or other titles', () => {
-	assert.deepStrictEqual(
-		postsFromReader(
-			`
-		<a data-chapter-group="chapters" data-chapter-name="244 chapter 244" href="https://mangaberri.com/read/one-punch-man/50003"><strong>Chapter 244</strong><span>80 views · Nov 20, 2026 <span class="pink">↗</span></span></a>
-		<a data-chapter-group="raws" data-chapter-name="245 chapter 245" href="https://mangaberri.com/read/one-punch-man/50004"><strong>Chapter 245</strong><span>80 views · Nov 24, 2026</span></a>
-		<a data-chapter-group="chapters" data-chapter-name="1 chapter 1" href="https://mangaberri.com/read/other-title/123"><strong>Chapter 1</strong><span>80 views · Nov 24, 2026</span></a>
-	`,
-			'manga'
-		),
-		[
-			Post.make({
-				links: ['https://mangaberri.com/read/one-punch-man/50003'],
-				number: ChapterNumber.make(244),
-				postedAt: DateTime.makeUnsafe('2026-11-20T00:00:00Z'),
-				revised: false,
-				series: 'manga'
-			})
-		]
-	)
-})
-
-it('reads each dated webcomic card once, ignoring its second link and an undated card', () => {
-	assert.deepStrictEqual(
-		postsFromReader(
-			`
-		<article><a class="line-clamp-2 block" id="161" href="/read/161">Chapter 161</a></article>
-		<article><a class="line-clamp-2 block" id="160" href="/read/160">Chapter 160</a></h2>
-		<div><span>Updated:</span><time class="text-black font-bold" dateTime="2026-07-12T07:07:33.206Z">July 12, 2026</time></div>
-		<a class="rough-btn" aria-label="Read Chapter 160" href="/read/160">READ NOW 👊</a></article>
-	`,
-			'webcomic'
-		),
-		[
-			Post.make({
-				links: ['https://opmwc.anwinsharon.com/read/160'],
-				number: ChapterNumber.make(160),
-				postedAt: DateTime.makeUnsafe('2026-07-12T07:07:33.206Z'),
-				revised: false,
-				series: 'webcomic'
-			})
-		]
-	)
-})
-
-it('reads MangaBerri page images in order, excluding other images on the page', () => {
-	assert.deepStrictEqual(
-		pagesFromReader(
-			`
-		<img class="site-logo" src="/media/library/branding/site-logo.webp" alt="MangaBerri">
-		<img decoding="async" fetchpriority="high" src="https://mangaberri.com/media/source/page/1600325" alt="One Punch Man, chapter 244, page 1" loading="eager" data-page-image >
-		<img decoding="async" fetchpriority="low" src="https://mangaberri.com/media/source/page/1600326" alt="One Punch Man, chapter 244, page 2" loading="lazy" data-page-image >
-	`,
-			'manga'
-		),
-		Option.some([
-			'https://mangaberri.com/media/source/page/1600325',
-			'https://mangaberri.com/media/source/page/1600326'
-		])
-	)
-})
-
-it('reads ordered webcomic pages from the reader payload, not its social preview', () => {
-	assert.deepStrictEqual(
-		pagesFromReader(
-			`
-		<meta property="og:image" content="https://opm-images.anwinsharon.com/image?id=cover">
-		<script>self.__next_f.push([1,"a:[\\"$\\",\\"$Le\\",null,{\\"urls\\":[\\"https://opm-images.anwinsharon.com/image?id=1OmZdwCqGalZg3X5i4VYsZRkDjMLHvVkk\\",\\"https://opm-images.anwinsharon.com/image?id=18hXAJg14hfJCL1eXEqMyS68QGYZJqkCh\\"]}]\\n"])</script>
-	`,
-			'webcomic'
-		),
-		Option.some([
-			'https://opm-images.anwinsharon.com/image?id=1OmZdwCqGalZg3X5i4VYsZRkDjMLHvVkk',
-			'https://opm-images.anwinsharon.com/image?id=18hXAJg14hfJCL1eXEqMyS68QGYZJqkCh'
-		])
-	)
-})
-
-it('reads an index chapter once per number, from its first translated group of https pages', () => {
-	const group = {English: ['https://example.com/en.png']}
-	assert.deepStrictEqual(
-		Array.map(
-			chaptersFromIndex(
-				{
-					chapters: {
-						'1e12': {groups: group, release_date: Option.none(), title: Option.none()},
-						'123suffix': {groups: group, release_date: Option.none(), title: Option.none()},
-						'243.5': {groups: group, release_date: Option.none(), title: Option.none()},
-						'243.50': {groups: group, release_date: Option.none(), title: Option.none()},
-						'244': {
-							groups: {Japanese: ['https://example.com/jp.png'], ...group},
-							release_date: Option.none(),
-							title: Option.none()
-						},
-						'245': {
-							groups: {English: ['http://example.com/en.png']},
-							release_date: Option.none(),
-							title: Option.none()
-						},
-						Infinity: {groups: group, release_date: Option.none(), title: Option.none()},
-						NaN: {groups: group, release_date: Option.none(), title: Option.none()}
-					}
-				},
-				'manga'
-			),
-			found => `${found.number} ${Array.join(found.pages, ' ')}`
-		),
-		['244 https://example.com/en.png', '243.5 https://example.com/en.png']
-	)
-})
-
-function only(page: string) {
-	return {groups: {English: [page]}, release_date: Option.none(), title: Option.none()}
-}
-
-it('drops a chapter none of whose pages the reader would load', () => {
-	assert.deepStrictEqual(
-		Array.map(
-			chaptersFromIndex(
-				{
-					chapters: {
-						'1': only('https://example.com/ok.png'),
-						'2': only('https://localhost/private.png'),
-						'3': only('https://127.0.0.1/private.png'),
-						'4': only('https://93.184.216.34/page.png'),
-						'5': only('https://[::1]/private.png'),
-						'6': only('https://printer.local/page.png'),
-						'7': only('https://cdn.localhost/page.png')
-					}
-				},
-				'manga'
-			),
-			found => found.number
-		),
-		[1]
-	)
-})
 
 it('reports each run of missing whole numbers once, however far apart its neighbours', () => {
 	assert.deepStrictEqual(
 		missingRanges(
-			Array.map([230, 233, 233.5, 234, 1e12], number => chapter('manga', number, true)),
+			Array.map([230, 233, 233.5, 234, 1e12], number => chapter('manga', number)),
 			'manga'
 		),
 		[
@@ -202,7 +54,7 @@ it('reports each run of missing whole numbers once, however far apart its neighb
 			{from: 235, to: 1e12 - 1}
 		]
 	)
-	assert.deepStrictEqual(missingRanges([chapter('manga', 243.5, true)], 'manga'), [])
+	assert.deepStrictEqual(missingRanges([chapter('manga', 243.5)], 'manga'), [])
 })
 
 it('tries the first post of a new chapter and the newest revision of a known one first', () => {
@@ -215,7 +67,7 @@ it('tries the first post of a new chapter and the newest revision of a known one
 					releasePost(243, true, '2026-11-18T09:01:00Z', 'https://cubari.moe/read/imgchest/older/'),
 					releasePost(243, true, '2026-11-18T09:02:00Z', 'https://cubari.moe/read/imgchest/newer/')
 				],
-				[chapter('manga', 243, true, Option.some(DateTime.makeUnsafe('2026-11-01T00:00:00Z')))],
+				[chapter('manga', 243, Option.some(DateTime.makeUnsafe('2026-11-01T00:00:00Z')))],
 				[]
 			),
 			group => [group[0], Array.map(group[1], candidate => candidate.links[0])]
@@ -233,43 +85,269 @@ it('tries the first post of a new chapter and the newest revision of a known one
 	)
 })
 
-it('tries the primary reader before an older Cubari post for a missing chapter', () => {
-	const archive = 'https://cubari.moe/read/imgchest/qe4gz2dzk7j/1/1/'
-	const reader = 'https://opmwc.anwinsharon.com/read/158'
-	assert.deepStrictEqual(
-		Array.map(
-			revisionCandidates(
-				[
-					releasePost(158, false, '2026-04-03T00:00:00Z', archive, 'webcomic'),
-					releasePost(158, false, '2026-04-14T08:00:00Z', reader, 'webcomic')
-				],
-				[],
-				[]
-			),
-			group => [group[0], Array.flatMap(group[1], candidate => candidate.links)]
-		),
-		[[keyOf({number: ChapterNumber.make(158), series: 'webcomic'}), [reader, archive]]]
+function release(number: number, date = 'Nov 20, 2026') {
+	return `<a data-chapter-group="chapters" href="${PAGES}"><strong>Chapter ${number}</strong><span>80 views · ${date}</span></a>`
+}
+
+function response(body?: BodyInit, status = 200) {
+	// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Canned body and status for the in-memory provider.
+	return new Response(body, {status})
+}
+
+function encodeIndex(index: IndexBody) {
+	return Schema.encodeSync(IndexBody)(index)
+}
+
+function providers(replies: Readonly<Record<string, (signal: AbortSignal) => Response>>) {
+	const calls = MutableRef.make<string[]>([])
+	const client = HttpClient.make((request, url, signal) =>
+		Effect.sync(() => {
+			MutableRef.update(calls, urls => [...urls, url.href])
+			const reply = replies[url.href]
+			if (reply === undefined) return HttpClientResponse.fromWeb(request, response(undefined, 404))
+			return HttpClientResponse.fromWeb(request, reply(signal))
+		})
 	)
-})
+	return {
+		callsTo: (url: string) => Array.countBy(MutableRef.get(calls), called => called === url),
+		round: Effect.fnUntraced(function* (current: readonly ChapterState[] = []) {
+			return yield* pipe(
+				makeDiscovery,
+				Effect.provideService(HttpClient.HttpClient, client),
+				Effect.flatMap(discover => discover(Effect.succeed(current)))
+			)
+		})
+	}
+}
 
-it('still announces a MangaBerri release first found after midnight without announcing old chapters', () => {
-	const link = 'https://mangaberri.com/read/one-punch-man/50003'
-	const post = releasePost(244, false, '2026-11-20T00:00:00Z', link)
-	assert.isFalse(alreadyAnnounced(post, link, DateTime.makeUnsafe('2026-11-21T00:01:00Z')))
-	assert.isTrue(alreadyAnnounced(post, link, DateTime.makeUnsafe('2026-11-22T00:01:00Z')))
-})
-
-it('keeps the pages the reader brings in the round the index brings the same chapter', () => {
-	const fromReader = Chapter.make({
-		...Struct.pick(chapter('manga', 244, false), Struct.keys(Chapter.fields)),
-		pages: ['https://example.com/reader.png']
+it.effect(
+	'keeps dated English manga and ordered reader pages over the index, including a release found after midnight',
+	Effect.fnUntraced(function* () {
+		yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-21T00:01:00Z')))
+		const indexed = {groups: {English: ['https://example.com/index.png']}}
+		const fixture = providers({
+			[MANGA]: () =>
+				response(`${release(242, 'Nov 19, 2026')}${release(244)}
+				<a data-chapter-group="raws" href="https://mangaberri.com/read/one-punch-man/50004"><strong>Chapter 245</strong><span>80 views · Nov 24, 2026</span></a>
+				<a data-chapter-group="chapters" href="https://mangaberri.com/read/other-title/123"><strong>Chapter 1</strong><span>80 views · Nov 24, 2026</span></a>
+			`),
+			[MANGA_INDEX]: () => response(encodeIndex({chapters: {'243': indexed, '244': indexed}})),
+			[PAGES]: () =>
+				response(`
+				<img class="site-logo" src="/media/library/branding/site-logo.webp" alt="MangaBerri">
+				<img decoding="async" fetchpriority="high" src="https://mangaberri.com/media/source/page/1600325" data-page-image >
+				<img decoding="async" fetchpriority="low" src="https://mangaberri.com/media/source/page/1600326" data-page-image >
+			`)
+		})
+		const round = yield* fixture.round()
+		assert.deepStrictEqual(
+			Array.map(round.fresh, found => ({
+				notified: found.notified,
+				number: found.number,
+				pages: found.pages,
+				postedAt: found.postedAt
+			})),
+			[
+				{
+					notified: true,
+					number: ChapterNumber.make(242),
+					pages: [
+						'https://mangaberri.com/media/source/page/1600325',
+						'https://mangaberri.com/media/source/page/1600326'
+					],
+					postedAt: Option.some(DateTime.makeUnsafe('2026-11-19T00:00:00Z'))
+				},
+				{
+					notified: false,
+					number: ChapterNumber.make(244),
+					pages: [
+						'https://mangaberri.com/media/source/page/1600325',
+						'https://mangaberri.com/media/source/page/1600326'
+					],
+					postedAt: Option.some(DateTime.makeUnsafe('2026-11-20T00:00:00Z'))
+				}
+			]
+		)
+		assert.deepStrictEqual(Array.map(round.backfilled, keyOf), ['manga:243'])
+		assert.strictEqual(fixture.callsTo('https://mangaberri.com/read/one-punch-man/50004'), 0)
+		assert.strictEqual(fixture.callsTo('https://mangaberri.com/read/other-title/123'), 0)
 	})
-	assert.deepStrictEqual(
-		roundChapters(
-			[],
-			[fromReader],
-			[{chapters: [chapter('manga', 243, true), chapter('manga', 244, true)], kind: 'manga'}]
-		),
-		{backfilled: [chapter('manga', 243, true)], fresh: [fromReader], revisions: []}
-	)
-})
+)
+
+it.effect(
+	'reads a dated webcomic card once and prefers its ordered pages to the archive',
+	Effect.fnUntraced(function* () {
+		const fixture = providers({
+			[WEBCOMIC]: () =>
+				response(`
+				<article><a class="line-clamp-2 block" id="161" href="/read/161">Chapter 161</a></article>
+				<article><a class="line-clamp-2 block" id="158" href="/read/158">Chapter 158</a></h2>
+				<div><span>Updated:</span><time dateTime="2026-04-14T08:00:00Z">April 14, 2026</time></div>
+				<a aria-label="Read Chapter 158" href="/read/158">READ NOW 👊</a></article>
+			`),
+			'https://opmwc.anwinsharon.com/read/158': () =>
+				response(`
+				<meta property="og:image" content="https://opm-images.anwinsharon.com/image?id=cover">
+				<script>self.__next_f.push([1,"a:[\\"$\\",\\"$Le\\",null,{\\"urls\\":[\\"https://opm-images.anwinsharon.com/image?id=1OmZdwCqGalZg3X5i4VYsZRkDjMLHvVkk\\",\\"https://opm-images.anwinsharon.com/image?id=18hXAJg14hfJCL1eXEqMyS68QGYZJqkCh\\"]}]\\n"])</script>
+			`)
+		})
+		assert.deepStrictEqual(
+			Array.map((yield* fixture.round()).fresh, found => ({
+				key: keyOf(found),
+				pages: found.pages,
+				postedAt: found.postedAt
+			})),
+			[
+				{
+					key: ChapterKey.make('webcomic:158'),
+					pages: [
+						'https://opm-images.anwinsharon.com/image?id=1OmZdwCqGalZg3X5i4VYsZRkDjMLHvVkk',
+						'https://opm-images.anwinsharon.com/image?id=18hXAJg14hfJCL1eXEqMyS68QGYZJqkCh'
+					],
+					postedAt: Option.some(DateTime.makeUnsafe('2026-04-14T08:00:00Z'))
+				}
+			]
+		)
+		assert.strictEqual(fixture.callsTo('https://opmwc.anwinsharon.com/read/158'), 1)
+		assert.strictEqual(fixture.callsTo('https://opmwc.anwinsharon.com/read/161'), 0)
+		assert.strictEqual(fixture.callsTo('https://cubari.moe/read/api/imgchest/series/qe4gz2dzk7j/'), 0)
+	})
+)
+
+it.effect(
+	'uses index entries above the known minimum, notifying only above the known maximum',
+	Effect.fnUntraced(function* () {
+		const indexed = {groups: {English: ['https://example.com/index.png']}}
+		const fixture = providers({
+			[WEBCOMIC_INDEX]: () =>
+				response(
+					encodeIndex({
+						chapters: {'155': indexed, '156': indexed, '157': indexed, '158': indexed, '159': indexed, '160': indexed}
+					})
+				)
+		})
+		assert.deepStrictEqual(
+			Array.map(
+				(yield* fixture.round([chapter('webcomic', 156), chapter('webcomic', 158), chapter('manga', 243)])).backfilled,
+				found => [keyOf(found), found.notified]
+			),
+			[
+				['webcomic:157', true],
+				['webcomic:159', false],
+				['webcomic:160', false]
+			]
+		)
+	})
+)
+
+it.effect(
+	'keeps one index entry per chapter with the first admissible English pages',
+	Effect.fnUntraced(function* () {
+		const english = {English: ['https://example.com/en.png']}
+		const fixture = providers({
+			[MANGA_INDEX]: () =>
+				response(
+					encodeIndex({
+						chapters: {
+							'1e12': {groups: english},
+							'123suffix': {groups: english},
+							'243.5': {groups: english},
+							'243.50': {groups: {English: ['https://example.com/duplicate.png']}},
+							'244': {groups: {Japanese: ['https://example.com/jp.png'], ...english}},
+							'245': {groups: {English: ['http://example.com/en.png']}},
+							'246': {groups: {English: ['https://localhost/private.png']}},
+							'247': {groups: {English: ['https://127.0.0.1/private.png']}},
+							'248': {groups: {English: ['https://93.184.216.34/page.png']}},
+							'249': {groups: {English: ['https://[::1]/private.png']}},
+							'250': {groups: {English: ['https://printer.local/page.png']}},
+							'251': {groups: {English: ['https://cdn.localhost/page.png']}},
+							Infinity: {groups: english},
+							NaN: {groups: english}
+						}
+					})
+				)
+		})
+		assert.deepStrictEqual(
+			Array.map((yield* fixture.round()).backfilled, found => [keyOf(found), found.pages]),
+			[
+				[ChapterKey.make('manga:244'), ['https://example.com/en.png']],
+				[ChapterKey.make('manga:243.5'), ['https://example.com/en.png']]
+			]
+		)
+	})
+)
+
+it.effect(
+	'keeps healthy releases through an outage and reads shared pages only once',
+	Effect.fnUntraced(function* () {
+		const fixture = providers({
+			[MANGA]: () => response(release(244) + release(245)),
+			[MANGA_INDEX]: () => response('{"chapters": []}'),
+			[PAGES]: () => response('<img src="https://example.com/reader.png" data-page-image>'),
+			[WEBCOMIC_INDEX]: () => response(ARCHIVE_BODY)
+		})
+		const round = yield* fixture.round()
+
+		assert.isFalse(round.readerOutage)
+		assert.deepStrictEqual(
+			Array.map(round.fresh, found => ({number: found.number, pages: found.pages})),
+			[
+				{number: ChapterNumber.make(244), pages: ['https://example.com/reader.png']},
+				{number: ChapterNumber.make(245), pages: ['https://example.com/reader.png']}
+			]
+		)
+		assert.deepStrictEqual(
+			Array.map(round.backfilled, found => found.title),
+			['Archive']
+		)
+		assert.strictEqual(fixture.callsTo(WEBCOMIC), 1)
+		assert.strictEqual(fixture.callsTo(MANGA_INDEX), 1)
+		assert.strictEqual(fixture.callsTo(PAGES), 1)
+	})
+)
+
+it.effect(
+	'closes each timed-out body, exhausts the shared retry budget and still keeps the index',
+	Effect.fnUntraced(function* () {
+		const bodies = MutableRef.make<AbortSignal[]>([])
+		const fixture = providers({
+			[MANGA]: () => response(release(244) + release(245)),
+			[PAGES]: signal => {
+				MutableRef.update(bodies, signals => [...signals, signal])
+				return response(
+					new ReadableStream<Uint8Array>({
+						start(controller) {
+							controller.enqueue(new TextEncoder().encode('<img'))
+							signal.addEventListener(
+								'abort',
+								() => {
+									controller.error(signal.reason)
+								},
+								{once: true}
+							)
+						}
+					})
+				)
+			},
+			[WEBCOMIC_INDEX]: () => response(ARCHIVE_BODY)
+		})
+		const running = yield* Effect.forkChild(fixture.round())
+		yield* TestClock.adjust('64 seconds')
+		const round = yield* Fiber.join(running)
+
+		assert.isFalse(round.readerOutage)
+		assert.deepStrictEqual(round.fresh, [])
+		assert.strictEqual(round.backfilled.length, 1)
+		assert.strictEqual(fixture.callsTo(PAGES), 3)
+		assert.isTrue(Array.every(MutableRef.get(bodies), signal => signal.aborted))
+		assert.deepStrictEqual(
+			Array.filterMap(round.unreadable, item => {
+				if (Predicate.isTagged(item.error, 'ProviderReadError') && Cause.isTimeoutError(item.error.cause)) {
+					return Result.succeed(item.key)
+				}
+				return Result.failVoid
+			}),
+			['manga:244', 'manga:245']
+		)
+	})
+)

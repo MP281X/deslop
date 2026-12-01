@@ -38,7 +38,8 @@ import {AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, failureOptions} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
-import {openAiEndpoint, withStreamUsage} from './body.ts'
+import {admit} from './admission.ts'
+import {IncomingJson, openAiEndpoint, withStreamUsage} from './body.ts'
 import {AiKey, AiKeyItem, AiProvider, AiRefusalError, JsonBody, keyProvider} from './contract.ts'
 import type {AiSetKey} from './contract.ts'
 import {migrations} from './migrations.ts'
@@ -204,15 +205,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						),
 					onSome: Effect.fnUntraced(
 						function* (foundKey) {
-							const admitted = yield* Effect.acquireRelease(Semaphore.takeIfAvailable(admission, 1), taken =>
-								Boolean.match(taken, {onFalse: () => Effect.void, onTrue: () => Semaphore.release(admission, 1)})
-							)
-							if (!admitted) {
-								return yield* AiRefusalError.make({
-									message: 'Too many AI calls are in flight; retry shortly',
-									status: 429
-								})
-							}
+							yield* admit(admission)
 							const method = yield* Schema.decodeUnknownEffect(
 								Schema.Literals(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
 							)(request.method)
@@ -234,7 +227,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 									// The model policy and the provider read the same parsed JSON: the body is sent as Gateway decoded it.
 									const parsed = yield* pipe(
 										Option.liftThrowable(() => new TextDecoder('utf-8', {fatal: true}).decode(bytes))(),
-										Option.flatMap(Schema.decodeOption(JsonBody)),
+										Option.flatMap(Schema.decodeOption(IncomingJson)),
 										Option.map(fields => ({
 											fields: withStreamUsage(fields, endpoint),
 											model: Schema.decodeUnknownOption(AiModelId)(fields['model'])
@@ -244,9 +237,9 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 											onSome: Effect.succeed
 										})
 									)
-									return {body: Option.some(yield* Schema.encodeEffect(JsonBody)(parsed.fields)), model: parsed.model}
+									return {body: Option.some(parsed.fields), model: parsed.model}
 								}),
-								onTrue: () => Effect.succeed({body: Option.none<string>(), model: Option.none<AiModelId>()})
+								onTrue: () => Effect.succeed({body: Option.none<IncomingJson>(), model: Option.none<AiModelId>()})
 							})
 							const destination = destinationOf(method, rest, sent.model, endpoint)
 							if (Result.isFailure(destination)) return destination.failure
@@ -260,10 +253,10 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 								}),
 								outgoing =>
 									Option.match(sent.body, {
-										onNone: () => outgoing,
-										onSome: text => HttpClientRequest.bodyText(outgoing, text, 'application/json')
+										onNone: () => Effect.succeed(outgoing),
+										onSome: body => HttpClientRequest.schemaBodyJson(JsonBody)(body)(outgoing)
 									}),
-								client.execute,
+								Effect.flatMap(outgoing => client.execute(outgoing)),
 								Effect.timeout(ANSWER_DEADLINE),
 								Effect.catchTags({
 									HttpClientError: () =>

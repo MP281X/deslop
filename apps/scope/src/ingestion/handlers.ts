@@ -11,6 +11,7 @@ import {
 	Result,
 	Schema,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -28,10 +29,18 @@ import {Auth} from '@deslop/runtime/server/auth'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
 import {IngestionAnswer, IngestionService, LogsRequest, TracesRequest} from './contract.ts'
-import type {Origin} from './contract.ts'
+import type {MalformedExportError, Origin, RejectedRecords} from './contract.ts'
 import {Ingestion} from './server.ts'
 
 import {AppName, TelemetryError} from '#telemetry/contract.ts'
+
+const OTLP_FAILURES = {
+	body: {code: 3, message: 'Invalid or oversized OTLP body', status: 400},
+	json: {code: 3, message: 'Invalid OTLP JSON body', status: 400},
+	size: {code: 3, message: 'Invalid or oversized OTLP body', status: 413},
+	storage: {code: 14, message: 'Telemetry storage unavailable', status: 503},
+	type: {code: 3, message: 'Scope accepts uncompressed OTLP JSON only', status: 415}
+} as const
 
 // OTLP's names for the records a partial success rejected.
 const REJECTED = {'/v1/logs': 'rejectedLogRecords', '/v1/traces': 'rejectedSpans'} satisfies Record<IngestRoute, string>
@@ -42,61 +51,72 @@ const cors = HttpMiddleware.cors({allowedHeaders: ['content-type'], allowedMetho
 type IngestRoute = typeof IngestRoute.Type
 const IngestRoute = Schema.Literals(['/v1/traces', '/v1/logs'])
 
-// OTLP/HTTP JSON, uncompressed: protobuf and gzip are refused as unsupported, not read as broken JSON. The status codes and `code` values are the protocol's own.
+class OtlpError extends Schema.TaggedError<OtlpError>()('OtlpError', {
+	cause: Schema.optional(Schema.Unknown),
+	reason: Schema.Literals(['body', 'json', 'size', 'storage', 'type'])
+}) {}
+
+// The receiver accepts OTLP/HTTP JSON, uncompressed. The response is OTLP's status, never the parser's diagnostics.
 function reply<A, I>(
 	route: IngestRoute,
 	schema: Schema.Codec<A, I>,
-	save: (payload: A) => Effect.Effect<number, TelemetryError>
+	save: (payload: A) => Effect.Effect<RejectedRecords, MalformedExportError | TelemetryError>
 ) {
-	return Effect.flatMap(HttpServerRequest.HttpServerRequest, request => {
-		if (
-			!String.startsWith('application/json')(request.headers['content-type'] ?? '') ||
-			(request.headers['content-encoding'] ?? 'identity') !== 'identity'
-		) {
+	return Effect.catchTag(
+		Effect.gen(function* () {
+			const request = yield* HttpServerRequest.HttpServerRequest
+			const type = pipe(
+				request.headers['content-type'] ?? '',
+				String.split(';'),
+				Array.head,
+				Option.map(value => pipe(value, String.trim, String.toLowerCase))
+			)
+			if (
+				!Option.contains(type, 'application/json') ||
+				(request.headers['content-encoding'] ?? 'identity') !== 'identity'
+			) {
+				return yield* OtlpError.make({reason: 'type'})
+			}
+			const payload = yield* pipe(
+				HttpServerRequest.schemaBodyJson(schema),
+				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.mebibytes(1)),
+				Effect.catchTags({
+					HttpServerError: cause =>
+						OtlpError.make({
+							cause,
+							reason: Boolean.match(
+								cause.reason instanceof HttpServerError.RequestParseError && cause.reason.reason === 'BodyTooLarge',
+								{onFalse: Function.constant('body' as const), onTrue: Function.constant('size' as const)}
+							)
+						}),
+					SchemaError: cause => OtlpError.make({cause, reason: 'json'})
+				})
+			)
+			const rejected = yield* Effect.catchTags(save(payload), {
+				MalformedExportError: cause => OtlpError.make({cause, reason: 'json'}),
+				TelemetryError: cause => OtlpError.make({cause, reason: 'storage'})
+			})
+			const count = rejected.malformed + rejected.reserved
+			if (count === 0) return HttpServerResponse.jsonUnsafe({})
+			const messages = Array.getSomes([
+				Option.liftPredicate('Malformed OTLP records were rejected', () => rejected.malformed > 0),
+				Option.liftPredicate(
+					'GitHub repository names are written only by the GitHub webhook',
+					() => rejected.reserved > 0
+				)
+			])
+			return HttpServerResponse.jsonUnsafe({
+				partialSuccess: {errorMessage: Array.join(messages, '; '), [REJECTED[route]]: `${count}`}
+			})
+		}),
+		'OtlpError',
+		error => {
+			const failure = OTLP_FAILURES[error.reason]
 			return Effect.succeed(
-				HttpServerResponse.jsonUnsafe({code: 3, message: 'Scope accepts uncompressed OTLP JSON only'}, {status: 415})
+				HttpServerResponse.jsonUnsafe(Struct.pick(failure, ['code', 'message']), {status: failure.status})
 			)
 		}
-		return pipe(
-			HttpServerRequest.schemaBodyJson(schema),
-			Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.mebibytes(1)),
-			Effect.flatMap(save),
-			// Records under a name only GitHub's webhook writes are rejected, the rest of the export kept.
-			Effect.map(rejected =>
-				HttpServerResponse.jsonUnsafe(
-					Boolean.match(rejected > 0, {
-						onFalse: () => ({}),
-						onTrue: () => ({
-							partialSuccess: {
-								errorMessage: 'GitHub repository names are written only by the GitHub webhook',
-								[REJECTED[route]]: `${rejected}`
-							}
-						})
-					})
-				)
-			),
-			Effect.catchTags({
-				HttpServerError: error =>
-					Effect.succeed(
-						HttpServerResponse.jsonUnsafe(
-							{code: 3, message: 'Invalid or oversized OTLP body'},
-							{
-								status: Boolean.match(
-									error.reason instanceof HttpServerError.RequestParseError && error.reason.reason === 'BodyTooLarge',
-									{onFalse: Function.constant(400), onTrue: Function.constant(413)}
-								)
-							}
-						)
-					),
-				SchemaError: () =>
-					Effect.succeed(HttpServerResponse.jsonUnsafe({code: 3, message: 'Invalid OTLP JSON body'}, {status: 400})),
-				TelemetryError: () =>
-					Effect.succeed(
-						HttpServerResponse.jsonUnsafe({code: 14, message: 'Telemetry storage unavailable'}, {status: 503})
-					)
-			})
-		)
-	})
+	)
 }
 
 // OTLP is intentionally public: absent or refused identity uses the anonymous budget; identity outages return 503.
@@ -114,7 +134,7 @@ export const ingestionHttp = HttpRouter.use(router =>
 		const ingest = Effect.fnUntraced(function* <A, I>(
 			route: IngestRoute,
 			schema: Schema.Codec<A, I>,
-			save: (payload: A, origin: Origin) => Effect.Effect<number, TelemetryError>
+			save: (payload: A, origin: Origin) => Effect.Effect<RejectedRecords, MalformedExportError | TelemetryError>
 		) {
 			const request = yield* HttpServerRequest.HttpServerRequest
 			function credential() {

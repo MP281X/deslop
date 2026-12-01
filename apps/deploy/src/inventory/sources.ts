@@ -2,7 +2,6 @@ import {
 	Array,
 	Boolean,
 	Cache,
-	Context,
 	DateTime,
 	Duration,
 	Effect,
@@ -19,7 +18,6 @@ import {
 	Schema,
 	SchemaGetter,
 	String,
-	Tracer,
 	pipe
 } from 'effect'
 
@@ -180,29 +178,21 @@ type Probe = (port: number, identity: string) => Effect.Effect<Option.Option<{ht
 const makeProbe = Effect.fnUntraced(function* (http: HttpClient.HttpClient) {
 	// A refused or timed-out HEAD is a negative protocol probe, not a replacement for a required collector read.
 	function head(port: number) {
-		return pipe(
-			http.head(`http://127.0.0.1:${port}/`, {
-				headers: HttpTraceContext.toHeaders(
-					new Tracer.NativeSpan({
-						annotations: Context.empty(),
-						kind: 'internal',
-						links: [],
-						name: 'Deploy.probe',
-						parent: Option.none(),
-						sampled: false,
-						startTime: 0n
-					})
-				)
-			}),
-			Effect.map(value => ({
-				http: true,
-				ui:
-					value.status >= 200 && value.status < 400 && String.includes('text/html')(value.headers['content-type'] ?? '')
-			})),
-			Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-			Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
-			Effect.timeout(Duration.millis(700)),
-			Effect.option
+		return Effect.useSpan('Deploy.probe', {root: true, sampled: false}, span =>
+			pipe(
+				http.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}),
+				Effect.map(value => ({
+					http: true,
+					ui:
+						value.status >= 200 &&
+						value.status < 400 &&
+						String.includes('text/html')(value.headers['content-type'] ?? '')
+				})),
+				Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+				Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
+				Effect.timeout(Duration.millis(700)),
+				Effect.option
+			)
 		)
 	}
 	// A process that keeps its PID can still change what it serves, so an answer is asked again after ten minutes.
@@ -322,26 +312,35 @@ function portItems(
 	})
 }
 
+// The comm field can contain ')' and spaces, so fields begin after its last closing parenthesis.
+function statFields(stat: string) {
+	return pipe(
+		stat,
+		String.lastIndexOf(')'),
+		Option.map(at => pipe(stat, String.slice(at + 2), String.split(/\s+/u)))
+	)
+}
+
 // The listening sockets `ss` lists, with each one's owner read from /proc.
 export function makeListeners(command: Command, fs: FileSystem.FileSystem, http: HttpClient.HttpClient) {
 	function read(probe: Probe) {
-		return Effect.flatMap(command('ss', ['-H', '-lntup']), text =>
-			portItems(Array.getSomes(pipe(String.trim(text), String.split('\n'), Array.map(socketLine))), probe, {
-				cwd: processId => Effect.option(fs.readLink(`/proc/${processId}/cwd`)),
-				owner: processId =>
-					Effect.map(Effect.option(fs.readFileString(`/proc/${processId}/cgroup`)), cgroup =>
-						socketUnit(Option.getOrElse(cgroup, Function.constant('')))
-					),
-				start: processId =>
-					Effect.map(
-						Effect.option(fs.readFileString(`/proc/${processId}/stat`)),
-						Option.flatMap(stat =>
-							Option.flatMap(String.lastIndexOf(')')(stat), at =>
-								pipe(String.slice(at + 2)(stat), String.split(/\s+/u), Array.get(19))
-							)
+		return pipe(
+			command('ss', ['-H', '-lntup']),
+			Effect.map(text => pipe(text, String.trim, String.split('\n'), Array.map(socketLine), Array.getSomes)),
+			Effect.flatMap(sockets =>
+				portItems(sockets, probe, {
+					cwd: processId => Effect.option(fs.readLink(`/proc/${processId}/cwd`)),
+					owner: processId =>
+						Effect.map(Effect.option(fs.readFileString(`/proc/${processId}/cgroup`)), cgroup =>
+							socketUnit(Option.getOrElse(cgroup, Function.constant('')))
+						),
+					start: processId =>
+						Effect.map(
+							Effect.option(fs.readFileString(`/proc/${processId}/stat`)),
+							Option.flatMap(stat => Option.flatMap(statFields(stat), Array.get(19)))
 						)
-					)
-			})
+				})
+			)
 		)
 	}
 	return Effect.map(makeProbe(http), probe => ({
@@ -374,6 +373,21 @@ export type ProcessReading = {
 
 export type ProcessMeasurement = {records: readonly ProcessReading[]; time: DateTime.Utc; total: Duration.Duration}
 
+type ProcessStatus = typeof ProcessStatus.Type
+const ProcessStatus = Schema.Struct({
+	memory: ResidentMemoryFromKiB,
+	name: Schema.String,
+	parent: ProcessIdFromString,
+	pid: ProcessIdFromString
+})
+
+type ProcessCounters = typeof ProcessCounters.Type
+const ProcessCounters = Schema.Struct({
+	start: Schema.FiniteFromString,
+	system: Schema.FiniteFromString,
+	user: Schema.FiniteFromString
+})
+
 // Linux omits VmRSS for kernel threads and zombies, which own no resident userspace memory; a missing or empty Pid or PPid fails the reading.
 function processStatus(status: string) {
 	const values = pipe(
@@ -393,13 +407,23 @@ function processStatus(status: string) {
 	function field(name: string) {
 		return pipe(Record.get(values, name), Option.filter(String.isNonEmpty), Option.getOrUndefined)
 	}
-	return {
-		memory: Schema.decodeSync(ResidentMemoryFromKiB)(String.split(values['VmRSS'] ?? '', /\s+/u)[0] || '0'),
+	return Schema.decodeUnknownEffect(ProcessStatus)({
+		memory: String.split(values['VmRSS'] ?? '', /\s+/u)[0] || '0',
 		name: values['Name'] ?? '',
-		parent: Schema.decodeUnknownSync(ProcessIdFromString)(field('PPid')),
-		pid: Schema.decodeUnknownSync(ProcessIdFromString)(field('Pid'))
-	}
+		parent: field('PPid'),
+		pid: field('Pid')
+	})
 }
+
+const processCounters = Effect.fnUntraced(function* (stat: string) {
+	const fields = yield* Effect.fromOption(statFields(stat))
+	const decoded = yield* Schema.decodeUnknownEffect(ProcessCounters)({
+		start: fields[19],
+		system: fields[12],
+		user: fields[11]
+	})
+	return {start: Duration.millis(decoded.start * 10), ticks: Duration.millis((decoded.user + decoded.system) * 10)}
+})
 
 // Collector input permits vanished or unreadable individual processes to be skipped and optional metadata to be absent; whole-machine reads still fail.
 export const processes = Effect.fnUntraced(function* (ownerOf: (cgroup: string) => Option.Option<AppId>) {
@@ -424,14 +448,8 @@ export const processes = Effect.fnUntraced(function* (ownerOf: (cgroup: string) 
 						const command = Option.map(yield* Effect.option(fs.readFileString(`/proc/${pid}/cmdline`)), cmdline =>
 							maskArguments(pipe(cmdline, String.split('\0'), Array.filter(String.isNonEmpty), Array.take(40)))
 						)
-						const fields = String.split(
-							String.slice((yield* Effect.fromOption(String.lastIndexOf(')')(processStat))) + 2)(processStat),
-							/\s+/u
-						)
-						const parsed = yield* Effect.try({
-							catch: cause => DeployError.make({cause, message: `Process ${pid} has an unreadable status.`}),
-							try: () => processStatus(status)
-						})
+						const counters = yield* processCounters(processStat)
+						const parsed = yield* processStatus(status)
 						return {
 							owner: Option.some(owner),
 							process: Process.make({
@@ -447,12 +465,7 @@ export const processes = Effect.fnUntraced(function* (ownerOf: (cgroup: string) 
 									})
 								)
 							}),
-							start: Duration.millis((yield* Schema.decodeEffect(Schema.FiniteFromString)(fields[19] ?? '')) * 10),
-							ticks: Duration.millis(
-								((yield* Schema.decodeEffect(Schema.FiniteFromString)(fields[11] ?? '')) +
-									(yield* Schema.decodeEffect(Schema.FiniteFromString)(fields[12] ?? ''))) *
-									10
-							)
+							...counters
 						}
 					})
 				),

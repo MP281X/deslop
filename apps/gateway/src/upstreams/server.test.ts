@@ -1,11 +1,18 @@
 import {assert, it} from '@effect/vitest'
 
-import {Context, Deferred, Duration, Effect, Fiber, Layer, RcMap, Ref, Semaphore} from 'effect'
+import {Array, Context, Deferred, Duration, Effect, Fiber, Layer, Option, RcMap, Ref, Semaphore, pipe} from 'effect'
 import type {Scope} from 'effect'
 
+import {McpClientError, McpSchema} from 'effect/ai'
+import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
+import {AuthError} from '@deslop/runtime/shared/auth'
+
 import {Upstreams} from './server.ts'
+import type {ClientError, Upstream} from './server.ts'
+
+import {FailureReason, UpstreamError, UpstreamExchangeError} from '#connections/contract.ts'
 
 class Handshake extends Context.Service<Handshake, {connect: Effect.Effect<string, never, Scope.Scope>}>()(
 	'@deslop/gateway/upstreams/server.test/Handshake'
@@ -76,4 +83,155 @@ it.effect(
 		yield* TestClock.adjust('9 seconds')
 		assert.strictEqual(yield* Fiber.join(waiting), 'ready')
 	}, Effect.scoped)
+)
+
+const tool = McpSchema.Tool.make({inputSchema: {type: 'object'}, name: 'write'})
+const answer = McpSchema.CallToolResult.make({content: [{text: 'done', type: 'text'}]})
+function authorize(url: string) {
+	return Effect.succeed({headers: Headers.empty, url})
+}
+
+function httpError(status: number) {
+	return McpClientError.McpClientError.make({reason: McpClientError.HttpError.make({status})})
+}
+
+const refused = httpError(401)
+const expired = McpClientError.McpClientError.make({reason: McpClientError.ClosedError.make({sessionExpired: true})})
+const unavailable = UpstreamError.make({cause: AuthError.make({error: 'temporarily_unavailable', message: 'down'})})
+const unavailableReason = FailureReason.cases.Unavailable.make({})
+
+function standIn(attempt: Effect.Effect<McpSchema.CallToolResult, ClientError>) {
+	return {
+		callTool: () => attempt,
+		expired: (error: unknown) => error === expired,
+		instructions: Option.none(),
+		listTools: () => Effect.succeed([tool]),
+		serverInfo: Option.none()
+	} satisfies Upstream
+}
+
+it.effect(
+	'renews only a refused bearer, at most once, and does not replay a possibly committed action',
+	Effect.fnUntraced(function* () {
+		const calls = yield* Ref.make(0)
+		const renewals = yield* Ref.make(0)
+		const renew = Option.some(Ref.update(renewals, count => count + 1))
+		const run = Effect.fnUntraced(function* (failure: McpClientError.McpClientError | UpstreamError) {
+			const action = Effect.gen(function* () {
+				yield* Ref.update(calls, count => count + 1)
+				return yield* failure
+			})
+			const peer = yield* Upstreams.makeSessions(() => Effect.succeed(standIn(action)))
+			return yield* Effect.flip(peer.use(authorize('peer'), client => client.callTool(tool, {}), renew))
+		})
+		assert.deepStrictEqual(
+			yield* run(refused),
+			UpstreamExchangeError.make({
+				expired: false,
+				reason: FailureReason.cases.HttpStatus.make({code: 401}),
+				unauthorized: true
+			})
+		)
+		assert.strictEqual(yield* Ref.get(renewals), 1)
+		assert.strictEqual(yield* Ref.get(calls), 2)
+		assert.deepStrictEqual(
+			yield* run(unavailable),
+			UpstreamExchangeError.make({expired: false, reason: unavailableReason, unauthorized: false})
+		)
+		assert.strictEqual(yield* Ref.get(renewals), 1)
+		assert.strictEqual(yield* Ref.get(calls), 3)
+	}, Effect.scoped)
+)
+
+it.effect(
+	'reopens a confirmed expired session without renewing and leaves an unrelated peer available',
+	Effect.fnUntraced(function* () {
+		const sessions = yield* Ref.make(0)
+		const calls = yield* Ref.make(0)
+		const peers = yield* Upstreams.makeSessions(url =>
+			Effect.gen(function* () {
+				if (url === 'down') return yield* unavailable
+				const count = yield* Ref.updateAndGet(sessions, value => value + 1)
+				return standIn(
+					Effect.gen(function* () {
+						yield* Ref.update(calls, value => value + 1)
+						if (count === 1) return yield* expired
+						return answer
+					})
+				)
+			})
+		)
+		assert.deepStrictEqual(
+			yield* Effect.flip(peers.use(authorize('down'), client => client.listTools(), Option.none())),
+			UpstreamExchangeError.make({expired: false, reason: unavailableReason, unauthorized: false})
+		)
+		assert.deepStrictEqual(yield* peers.use(authorize('ready'), client => client.listTools(), Option.none()), [tool])
+		assert.deepStrictEqual(
+			yield* peers.use(authorize('ready'), client => client.callTool(tool, {}), Option.none()),
+			answer
+		)
+		assert.strictEqual(yield* Ref.get(sessions), 2)
+		assert.strictEqual(yield* Ref.get(calls), 2)
+	}, Effect.scoped)
+)
+
+it.effect(
+	'never repeats an action that reached its deadline',
+	Effect.fnUntraced(function* () {
+		const calls = yield* Ref.make(0)
+		const started = yield* Deferred.make<void>()
+		const peers = yield* Upstreams.makeSessions(() =>
+			Effect.succeed(
+				standIn(
+					pipe(
+						Ref.update(calls, value => value + 1),
+						Effect.andThen(Deferred.succeed(started, undefined)),
+						Effect.andThen(Effect.never)
+					)
+				)
+			)
+		)
+		const action = yield* Effect.forkChild(
+			Effect.flip(peers.use(authorize('slow'), client => client.callTool(tool, {}), Option.none()))
+		)
+		yield* Deferred.await(started)
+		yield* TestClock.adjust('5 minutes')
+		assert.deepStrictEqual(
+			yield* Fiber.join(action),
+			UpstreamExchangeError.make({expired: false, reason: FailureReason.cases.Timeout.make({}), unauthorized: false})
+		)
+		assert.strictEqual(yield* Ref.get(calls), 1)
+	}, Effect.scoped)
+)
+
+it.effect(
+	'uses the offered revision for a newer peer and negotiates only after a revision refusal',
+	Effect.fnUntraced(function* () {
+		const revisions = yield* Ref.make<readonly string[]>([])
+		function negotiate(status: Option.Option<number>) {
+			return Upstreams.negotiate(
+				protocol =>
+					Effect.gen(function* () {
+						yield* Ref.update(revisions, Array.append(protocol.protocolVersion))
+						return yield* Option.match(status, {
+							onNone: () => Effect.succeed(protocol.protocolVersion),
+							onSome: httpError
+						})
+					}),
+				Effect.gen(function* () {
+					yield* Ref.update(revisions, Array.append('legacy'))
+					return 'legacy'
+				})
+			)
+		}
+		const latest = '2026-07-28'
+		assert.strictEqual(yield* negotiate(Option.none()), latest)
+		assert.deepStrictEqual(yield* Ref.get(revisions), [latest])
+		yield* Ref.set(revisions, [])
+		assert.strictEqual(yield* negotiate(Option.some(400)), 'legacy')
+		assert.deepStrictEqual(yield* Ref.get(revisions), [latest, '2025-11-25', 'legacy'])
+		yield* Ref.set(revisions, [])
+		assert.deepStrictEqual(yield* Effect.flip(negotiate(Option.some(401))), httpError(401))
+		assert.deepStrictEqual(yield* Ref.get(revisions), [latest])
+	})
 )

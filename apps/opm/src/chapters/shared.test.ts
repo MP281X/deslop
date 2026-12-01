@@ -1,10 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, HashMap, HashSet, Option} from 'effect'
+import {Array, Effect, Fiber, HashMap, HashSet, Option, Ref, Stream, pipe} from 'effect'
+
+import {TestClock} from 'effect/testing'
 
 import {ChapterNumber, keyOf} from './contract.ts'
 import type {ReadingChapter} from './contract.ts'
-import {progressOf, savedPage, stripOf, turnPage, turnsOf, withUnsaved} from './shared.ts'
+import {pageImage, progressOf, savedPage, stripOf, turnPage, turnsOf, withUnsaved} from './shared.ts'
 import type {ReaderState} from './shared.ts'
 
 function item(number: number, pages: number, version = 'a') {
@@ -23,6 +25,20 @@ const OPENED: ReaderState = {finished: HashSet.empty(), inView: Option.none(), s
 function turn(state: ReaderState, following: readonly ReadingChapter[], index: number) {
 	return Option.getOrThrow(turnPage(state, {following, opened: ChapterNumber.make(240), pages: [index]}))
 }
+
+it.effect(
+	'fails and releases a stalled image after 20 seconds, then accepts a fresh load',
+	Effect.fnUntraced(function* () {
+		const released = yield* Ref.make(false)
+		const reading = yield* pipe(Stream.never, Stream.ensuring(Ref.set(released, true)), pageImage, Effect.forkChild)
+		yield* TestClock.adjust('19 seconds')
+		assert.isUndefined(reading.pollUnsafe())
+		yield* TestClock.adjust('1 second')
+		assert.strictEqual(yield* Fiber.join(reading), 0)
+		assert.isTrue(yield* Ref.get(released))
+		assert.strictEqual(yield* pageImage(Stream.make(0.6)), 0.6)
+	})
+)
 
 it('keeps the strip a reader opened while its pages are revised or a gap fills before it', () => {
 	const first = turn(OPENED, [item(240, 3), item(241, 2), item(242, 2)], 1)
