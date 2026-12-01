@@ -14,10 +14,10 @@ import {
 	catalogued,
 	chaptersScreen,
 	imageOf,
-	initialReader,
 	manifested,
 	markedChapter,
 	moved,
+	readerFor,
 	visibleSaves
 } from './screen.ts'
 import type {ChaptersModel} from './screen.ts'
@@ -50,6 +50,7 @@ function answer(chapter: ReadingChapter) {
 }
 
 function empty() {
+	const route = OpmRoute.Library({params: {}, search: {chapter: TARGET.number}})
 	return {
 		catalogue: AsyncResult.initial(),
 		coverWindow: undefined,
@@ -63,9 +64,10 @@ function empty() {
 		nextManifest: AsyncResult.initial(),
 		places: HashMap.empty(),
 		progress: AsyncResult.initial(),
-		reader: initialReader,
+		reader: readerFor(route),
 		readerVisit: 0,
-		route: OpmRoute.Library({params: {}, search: {chapter: TARGET.number}}),
+		route,
+		searchText: '',
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty(),
 		width: 669
@@ -128,7 +130,7 @@ it('keeps the artwork on catalogue failure and discards it on denial', () => {
 		outage,
 		AsyncResult.failure(Cause.fail(AuthError.make({error: 'access_denied', message: 'Refused'})))
 	)
-	assert.strictEqual(refused.reader, initialReader)
+	assert.strictEqual(refused.reader, readerFor(refused.route))
 	assert.isEmpty(artIn(refused))
 	assert.isUndefined(refused.reader?.page)
 })
@@ -297,8 +299,40 @@ it('uses a committed Unread for fresh turns without jumping the open reader', ()
 		progress: AsyncResult.success({epoch: 'server', positions: HashMap.make([key, {position, version: 2}]), version: 2})
 	}
 	assert.strictEqual(model.reader?.page, 2)
-	assert.strictEqual(manifested({...model, reader: initialReader}, key, answer(chapter)).reader.page, 0)
+	assert.strictEqual(manifested({...model, reader: readerFor(model.route)}, key, answer(chapter)).reader?.page, 0)
 	assert.deepStrictEqual(visibleSaves(imageOf(moved(model, -1), {aspect: 0.7, index: 1, src: '253/2'})).updates, [
 		{base: {epoch: 'server', version: 2}, position: {...position, page: 1}}
 	])
+})
+
+it('finds chapter numbers or titles in the current series without moving the open page', () => {
+	const first = {...manga(253, ['253/1', '253/2', '253/3']), reading: Option.some({done: false, page: 1})}
+	const match = {...entry(manga(253.5, ['253.5/1'])), title: 'The Éclipse'}
+	const other = {...match, series: 'webcomic' as const}
+	const now = DateTime.makeUnsafe(0)
+	const model = catalogued(open(first), AsyncResult.success([entry(first), match, other]))
+	function view(searchText: string) {
+		return chaptersScreen({...model, searchText}, now, true)
+	}
+	assert.deepStrictEqual(
+		Array.map(view('  ÉCLIPSE ').chapters.rows, row => row.data.id),
+		[keyOf(match)]
+	)
+	assert.deepStrictEqual(
+		Array.map(view('253.5').chapters.rows, row => row.data.id),
+		[keyOf(match)]
+	)
+	assert.isTrue(view('missing').chapters.empty)
+	assert.deepStrictEqual(view('missing').pages, view('').pages)
+	assert.deepStrictEqual(
+		Array.map(
+			chaptersScreen(
+				{...model, route: OpmRoute.Library({params: {}, search: {series: 'webcomic'}}), searchText: 'éclipse'},
+				now,
+				true
+			).chapters.rows,
+			row => row.data.id
+		),
+		[keyOf(other)]
+	)
 })

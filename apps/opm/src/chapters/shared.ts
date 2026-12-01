@@ -296,6 +296,21 @@ function rowOf(
 
 export type ChapterRow = ReturnType<typeof rowOf>
 
+const foundChapters = new WeakMap<readonly ChapterRow[], {query: string; rows: readonly ChapterRow[]}>()
+
+export function findChapters(chapters: readonly ChapterRow[], query: string) {
+	if (String.isEmpty(query)) return chapters
+	const previous = foundChapters.get(chapters)
+	if (previous?.query === query) return previous.rows
+	const rows = Array.filter(
+		chapters,
+		row =>
+			String.includes(query)(String.toLowerCase(row.data.title)) || String.includes(query)(String.toLowerCase(row.arc))
+	)
+	foundChapters.set(chapters, {query, rows})
+	return rows
+}
+
 export type Selection = {
 	readonly current?: ChapterNumber
 	readonly canMark?: boolean

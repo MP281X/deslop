@@ -15,14 +15,15 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {OpmReads, OpmRoute, RetryCatalogue, libraryOf, registerChapters, saveProgress, targetOf} from './reads.ts'
-import type {Save} from './reads.ts'
+import {OpmReads, OpmRoute, RetryCatalogue, libraryOf, registerChapters, saveProgress, seriesOf, targetOf} from '#reads'
+import type {Save} from '#reads'
 
 import {Series, keyOf} from '#chapters/contract.ts'
 import type {ChapterIdentity, ChapterKey} from '#chapters/contract.ts'
 import {
 	PageAction,
 	PageDevice,
+	Pointer,
 	bookOf,
 	catalogued,
 	chapterOf,
@@ -34,12 +35,13 @@ import {
 	downloadPageFile,
 	forgetChapters,
 	imageOf,
-	initialReader,
+	isChapter,
 	manifested,
 	markedChapter,
 	mountedPage,
 	moved,
 	nextTargetOf,
+	readerFor,
 	usePageFile,
 	visibleSaves
 } from '#chapters/screen.ts'
@@ -122,19 +124,6 @@ const UsePage = Command.make('Opm/UsePage', {args: {action: PageAction, uri: Sch
 	)
 )
 
-function isChapter(route: OpmRoute) {
-	return targetOf(route) !== undefined
-}
-
-// The pointer a press reports: its button, its place and which pointer made it.
-type Press = typeof Press.Type
-const Press = Schema.Struct({
-	button: Schema.optional(Schema.Finite),
-	pointerId: Schema.Int,
-	x: Schema.Finite,
-	y: Schema.Finite
-})
-
 type Swipe = typeof Swipe.Type
 const Swipe = Schema.Struct({dx: Schema.Finite, dy: Schema.Finite})
 
@@ -144,9 +133,11 @@ const Dimensions = Schema.Struct({source: Schema.Struct({height: Schema.Finite, 
 
 type Layout = typeof Layout.Type
 const Layout = Schema.Struct({layout: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
+type SearchValue = typeof SearchValue.Type
+const SearchValue = Schema.Struct({value: Schema.String})
 
 // A press the reader follows: where a pointer went down, came up or was lost, but only a main-button press starts one.
-function pointerMessage(event: string, press: Press) {
+function pointerMessage(event: string, press: typeof Pointer.Type) {
 	const place = {pointerId: press.pointerId, x: press.x, y: press.y}
 	if (event === 'pointercancel') return Message.PointerCancel({pointerId: press.pointerId})
 	if (event === 'pointerup') return Message.PointerUp(place)
@@ -214,7 +205,7 @@ function choose($: Step, id: string) {
 	if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn]))
 	if (Schema.is(Series)(id)) {
 		const route = libraryOf($.model.route)
-		if (id === (route.search.series ?? 'manga')) return $.model
+		if (id === seriesOf(route)) return $.model
 		return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter: undefined, series: id}, SCROLL)))
 	}
 	if (id === 'back') return $.run(goBack($.model, HOME, {chapter: undefined}))
@@ -256,13 +247,11 @@ const Screen = Component.define({
 		nextManifest: AsyncResult.initial(),
 		places: HashMap.empty(),
 		progress: AsyncResult.initial(),
-		reader: Boolean.match(targetOf($.props.route) === undefined, {
-			onFalse: Function.constant(initialReader),
-			onTrue: Function.constUndefined
-		}),
+		reader: readerFor($.props.route),
 		readerVisit: 0,
 		renderer: 0,
 		route: $.props.route,
+		searchText: '',
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty(),
 		width: 0
@@ -278,6 +267,7 @@ const Screen = Component.define({
 		return {
 			...chapters,
 			choose: p.part(chooseToolbar<Message>(Message.Chosen)),
+			clearSearch: p.part((el, event: string) => el.on(event, Message.SearchText({series: chapters.series, text: ''}))),
 			failed,
 			gesture: p.part((el, event: string) =>
 				el.on(event, payload => {
@@ -309,7 +299,7 @@ const Screen = Component.define({
 					event,
 					payload =>
 						pipe(
-							Schema.decodeUnknownOption(Press)(payload),
+							Schema.decodeUnknownOption(Pointer)(payload),
 							Option.flatMap(press => Option.fromUndefinedOr(pointerMessage(event, press))),
 							Option.getOrUndefined
 						),
@@ -333,6 +323,13 @@ const Screen = Component.define({
 			retryPage: p.part((el, event: string, src: string) => el.on(event, Message.RetryPage({src}))),
 			// A chapters read that failed is what the page shows, before a route it does not answer.
 			routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
+			searchInput: p.part((el, event: string) =>
+				el.on(event, payload => {
+					if (Schema.is(SearchValue)(payload)) return Message.SearchText({series: chapters.series, text: payload.value})
+					return undefined
+				})
+			),
+			searchText: model.searchText,
 			selection: selection(p, {
 				back: Message.Back(),
 				id: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(target), keyOf)),
@@ -514,11 +511,10 @@ const Screen = Component.define({
 		Route: ($, next) => {
 			const previous = targetOf($.model.route)
 			const target = targetOf(next.route)
+			const changedSeries = seriesOf($.model.route) !== seriesOf(next.route)
+			const route = {route: next.route, ...(changedSeries && {searchText: ''})}
 			if (previous?.number === target?.number && previous?.series === target?.series) {
-				if (libraryOf($.model.route).search.series !== libraryOf(next.route).search.series) {
-					return $.evolve({coverWindow: undefined, covers: HashMap.empty(), route: next.route})
-				}
-				return $.evolve({route: next.route})
+				return $.evolve({...(changedSeries && {coverWindow: undefined, covers: HashMap.empty()}), ...route})
 			}
 			const result = $.evolve({
 				coverWindow: undefined,
@@ -530,16 +526,17 @@ const Screen = Component.define({
 				nativeFiles: HashMap.empty(),
 				nativeLoaded: HashSet.empty(),
 				nextManifest: AsyncResult.initial(),
-				reader: Boolean.match(target === undefined, {
-					onFalse: Function.constant(initialReader),
-					onTrue: Function.constUndefined
-				}),
+				reader: readerFor(next.route),
 				readerVisit: $.model.readerVisit + 1,
 				renderer: $.model.renderer + 1,
-				route: next.route
+				...route
 			})
 			if (previous !== undefined && target !== undefined) return result.viewTransition(['design-layout'])
 			return slide(result, isChapter, $.model.route, next.route)
+		},
+		SearchText: ($, next) => {
+			if (next.series !== seriesOf($.model.route)) return $.model
+			return $.evolve({searchText: next.text})
 		},
 		Select: ($, next) => {
 			if (!OpmRoute.isAnyOf(['Library'])($.model.route)) return $.model

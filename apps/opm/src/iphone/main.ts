@@ -37,6 +37,7 @@ import {ListDetail, nativeControls} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {expoUi, hostedContextMenu} from '@deslop/components/native/expo-ui'
 import {NativeImage, native} from '@deslop/components/native/host'
+import {Search} from '@deslop/components/native/search'
 import {Row} from '@deslop/components/native/swipe'
 import {NativeTheme, nativeColor, nativeStyles} from '@deslop/components/native/theme'
 import {PaneToolbar, Toolbar} from '@deslop/components/native/toolbar'
@@ -222,7 +223,7 @@ function visibleNativeCovers(node: NativeHost.NativeNode, covers: readonly Nativ
 
 const CoverWindow = Mount.makeStream(
 	'Opm/CoverWindow',
-	{args: {active: Schema.Boolean, count: Schema.Natural, id: Schema.String, width: Schema.Finite}},
+	{args: {active: Schema.Boolean, id: Schema.String, rows: Schema.String, width: Schema.Finite}},
 	(node: unknown, _initial, changes) =>
 		Stream.switchMap(changes, state => {
 			if (!(node instanceof NativeHost.NativeNode)) return Stream.empty
@@ -449,8 +450,8 @@ function Chapters(h: Native.H<never>, library: ChapterPane, chapterDrawing: Nati
 			Mount.map(
 				CoverWindow({
 					active: library.active,
-					count: library.screen.chapters.rows.length,
 					id: library.id,
+					rows: `${library.screen.chapters.rows.length}:${library.screen.chapters.query}`,
 					width: library.screen.width
 				}),
 				keys => visibleCovers(library.id, keys)
@@ -510,7 +511,7 @@ function stageFor(scheme: Scheme) {
 								.contentContainerStyle(styles.rows)
 								.prop('contentInsetAdjustmentBehavior', 'automatic')
 								.prop('accessibilityLabel', 'Chapters')
-								.children(parts.list)
+								.children(Search(h, parts.library.search, scheme), parts.list)
 						),
 				reader
 			)

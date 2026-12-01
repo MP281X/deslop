@@ -62,9 +62,13 @@ export function libraryOf(route: OpmRoute) {
 	return OpmRoute.Library({params: {}, search: {}})
 }
 
+export function seriesOf(route: OpmRoute) {
+	return libraryOf(route).search.series ?? 'manga'
+}
+
 export function targetOf(route: OpmRoute) {
 	if (!OpmRoute.isAnyOf(['Library'])(route) || route.search.chapter === undefined) return undefined
-	return {number: route.search.chapter, series: route.search.series ?? 'manga'} satisfies ChapterIdentity
+	return {number: route.search.chapter, series: seriesOf(route)} satisfies ChapterIdentity
 }
 
 const reduceChapters = listReducer<ChapterEntry, ChapterKey>(Order.flip(byChapterNumber), keyOf)

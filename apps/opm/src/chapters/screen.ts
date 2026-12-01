@@ -13,6 +13,7 @@ import {
 	Option,
 	Random,
 	Schema,
+	String,
 	pipe
 } from 'effect'
 
@@ -23,7 +24,7 @@ import {isWide} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import {OpmRoute, libraryOf, targetOf} from '#reads'
+import {OpmRoute, seriesOf, targetOf} from '#reads'
 
 import type {ProgressPoint} from './contract.ts'
 import {
@@ -45,6 +46,7 @@ import {
 	Progress,
 	basedTurn,
 	emptyLibrary,
+	findChapters,
 	indexLibrary,
 	libraryRows,
 	markTurn,
@@ -65,6 +67,10 @@ const CatalogueRead = AsyncResult.Schema({error: ReadError, success: Schema.Arra
 const ManifestRead = AsyncResult.Schema({error: ReadError, success: Manifest})
 const ProgressRead = AsyncResult.Schema({error: ReadError, success: Progress})
 const Press = {pointerId: Schema.Int, x: Schema.Finite, y: Schema.Finite}
+
+// A native or web pointer reports its button, position and identity.
+type Pointer = typeof Pointer.Type
+export const Pointer = Schema.Struct({...Press, button: Schema.optional(Schema.Finite)})
 
 const emptyPositions = HashMap.empty<ChapterKey, ProgressPoint>()
 
@@ -145,6 +151,7 @@ export const chaptersFields = {
 	progress: ProgressRead,
 	reader: Schema.UndefinedOr(ReadingState),
 	readerVisit: Schema.Natural,
+	searchText: Schema.String,
 	shapes: Schema.HashMap(Schema.String, Schema.Finite),
 	widePages: Schema.HashSet(Schema.String)
 }
@@ -162,7 +169,8 @@ export const chaptersMessages = {
 	PointerUp: Press,
 	Progress: {places: Places, progress: ProgressRead},
 	RetryCatalogue: {},
-	RetryPage: {src: Schema.String}
+	RetryPage: {src: Schema.String},
+	SearchText: {series: Series, text: Schema.String}
 }
 
 export type ChaptersModel = typeof ChaptersModel.Type
@@ -199,7 +207,7 @@ export function markedChapter<Model extends ChaptersModel>(model: Model, id: str
 	}
 }
 
-export const initialReader = ReadingState.make({
+const initialReader = ReadingState.make({
 	bars: false,
 	expired: false,
 	finished: HashSet.empty(),
@@ -264,6 +272,14 @@ export function denied(read: AsyncResult.AsyncResult<unknown, ReadError>) {
 	return AsyncResult.isFailure(read) && isDeniedCause(read.cause)
 }
 
+export function isChapter(route: OpmRoute) {
+	return targetOf(route) !== undefined
+}
+
+export function readerFor(route: OpmRoute) {
+	return Boolean.match(isChapter(route), {onFalse: Function.constUndefined, onTrue: Function.constant(initialReader)})
+}
+
 export function forgetChapters<Model extends ChaptersModel>(model: Model): Model {
 	return {
 		...model,
@@ -274,6 +290,7 @@ export function forgetChapters<Model extends ChaptersModel>(model: Model): Model
 			onFalse: Function.constant(initialReader),
 			onTrue: Function.constUndefined
 		}),
+		searchText: '',
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty()
 	}
@@ -523,22 +540,24 @@ function saveProblem(model: ChaptersModel, series: Series, current?: ChapterNumb
 
 export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: boolean) {
 	const target = targetOf(model.route)
-	const series = libraryOf(model.route).search.series ?? 'manga'
+	const series = seriesOf(model.route)
 	const waiting = !viewer || Option.isNone(AsyncResult.value(model.catalogue))
 	const reading = Boolean.match(viewer, {onFalse: Function.constUndefined, onTrue: () => chapterView(model)})
 	const current = Option.getOrUndefined(model.reader?.inView ?? Option.none()) ?? target?.number
 	const wide = isWide(model)
 	const progress = AsyncResult.value(model.progress)
-	const rows = libraryRows(model.library, series, now, {
+	const chapters = libraryRows(model.library, series, now, {
 		...(wide && !model.listHidden && current !== undefined && {current}),
 		canMark: viewer && AsyncResult.isSuccess(model.progress),
 		places: model.places,
 		positions: Option.getOrUndefined(progress)?.positions ?? emptyPositions
 	})
+	const query = String.toLowerCase(String.trim(model.searchText))
+	const rows = findChapters(chapters, query)
 	const turn = reading?.turn ?? -1
 	return {
 		bars: model.reader?.bars === true,
-		chapters: {empty: Array.isReadonlyArrayEmpty(rows), rows},
+		chapters: {empty: Array.isReadonlyArrayEmpty(rows), query, rows},
 		listHidden: model.listHidden,
 		listWidth: listWidth(model),
 		loadCovers: coverLoads(model, series, target !== undefined, wide),

@@ -26,7 +26,7 @@ import {
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {colors, hues} from '@deslop/components/styles'
-import {Layout, ListDetail, Notice, Toolbar, WatchLayout, styles, webStyle} from '@deslop/components/web'
+import {Layout, ListDetail, Notice, Search, Toolbar, WatchLayout, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
@@ -369,7 +369,7 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 							.style({flexBasis: `${screen.listWidth}px`})
 							.children(
 								listToolbar !== undefined && h.div.class('opm-toolbar').children(Toolbar(h, listToolbar)),
-								h.div.class('opm-list').children(catalogueNotice(), parts.list)
+								h.div.class('opm-list').children(Search(h, parts.library.search), catalogueNotice(), parts.list)
 							)
 				)
 			})

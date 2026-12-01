@@ -61,7 +61,7 @@ const FIGURES: Html.Style = {fontVariantNumeric: 'tabular-nums'}
 const ICON_SIZE = 18
 const LIST_PANE = 'design-list-pane'
 
-export {FIGURES, FONT, MONO, WatchLayout, styles}
+export {FIGURES, FONT, MONO, Search, WatchLayout, styles}
 
 export function webStyle(style: LayoutStyle) {
 	return Record.map(style, (value, key) => {
