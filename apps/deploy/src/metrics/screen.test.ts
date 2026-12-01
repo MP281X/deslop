@@ -2,11 +2,12 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option, Schema, pipe} from 'effect'
 
-import type {AppHour} from './contract.ts'
-import {cpuPercentOf, processRows, summary} from './screen.ts'
+import type {AppHour, AppSample, MachineHistory} from './contract.ts'
+import {Sample} from './contract.ts'
+import {cpuPercentOf, diskReadings, processRows, summary, workloadSeries, workloadUsage} from './screen.ts'
 import {processKey} from './shared.ts'
 
-import {InventoryItem, ItemId, Process, UnitId} from '#inventory/contract.ts'
+import {AppId, InventoryItem, ItemId, Process, UnitId} from '#inventory/contract.ts'
 
 const MIB = 1024 ** 2
 
@@ -123,4 +124,94 @@ it('keeps stopped roles unindented with their last readings and gaps, omitting o
 		[5000, 5000, 5000]
 	)
 	assert.isEmpty(processRows(service, now))
+})
+
+const large = AppId.make('large')
+const small = AppId.make('small')
+const minor = AppId.make('minor')
+const second = Duration.seconds(1)
+
+function app(id: AppId, memory: number, cpu: number) {
+	return {cpu: Option.some(cpu), cpuCoverage: Option.some(second), id, memory} satisfies AppSample
+}
+
+function sample(at: number, apps: readonly AppSample[], change?: Partial<Sample>) {
+	return Sample.make({
+		apps: Option.some(apps),
+		appsCoverage: second,
+		cpu: Option.some(40),
+		cpuCoverage: second,
+		memoryCoverage: second,
+		memoryTotal: 1000,
+		memoryUsed: 500,
+		since: DateTime.makeUnsafe(at),
+		step: second,
+		storageCoverage: second,
+		storageUsed: Option.some(150),
+		time: DateTime.makeUnsafe(at),
+		...change
+	})
+}
+
+function machineHistory(samples: readonly Sample[]) {
+	return {
+		disks: [],
+		error: Option.none(),
+		load: [],
+		samples,
+		stale: false,
+		time: DateTime.makeUnsafe(10_000)
+	} satisfies MachineHistory
+}
+
+it('keeps large workloads named, combines small ones and measures the remainder against the whole machine', () => {
+	const usage = workloadUsage(
+		machineHistory([sample(1000, [app(large, 180, 15), app(small, 30, 2), app(minor, 20, 1)])])
+	)
+	assert.isDefined(usage)
+	const cpu = workloadSeries(usage, 'cpu')
+	assert.deepStrictEqual(cpu.bands, [large, 'other', 'system'])
+	assert.deepStrictEqual(cpu.bins, [{at: 1000, from: 0, values: [15, 3, 22]}])
+	assert.deepStrictEqual(workloadSeries(usage, 'memory').bins[0]?.values, [18, 5, 27])
+
+	const focused = workloadSeries(usage, 'cpu', small)
+	assert.deepStrictEqual(focused.bands, [large, small, 'other', 'system'])
+	assert.deepStrictEqual(focused.bins[0]?.values, [15, 2, 1, 22])
+})
+
+it('leaves missing app, CPU and incompatible totals blank, without treating measured empty apps as unknown', () => {
+	const usage = workloadUsage(
+		machineHistory([
+			sample(1000, [app(large, 180, 15)]),
+			sample(2000, [], {apps: Option.none(), appsCoverage: Duration.zero}),
+			sample(3000, [{...app(large, 180, 15), cpuCoverage: Option.some(Duration.millis(500))}]),
+			sample(4000, [], {cpuCoverage: Duration.millis(500)}),
+			sample(5000, [], {appsCoverage: Duration.millis(500)}),
+			sample(6000, [app(large, 180, 41)]),
+			sample(9000, [])
+		])
+	)
+	assert.isDefined(usage)
+	assert.deepStrictEqual(workloadSeries(usage, 'cpu').bins, [
+		{at: 1000, from: 0, values: [15, 25]},
+		{at: 9000, from: 8000, values: [0, 40]}
+	])
+	assert.deepStrictEqual(
+		Array.map(workloadSeries(usage, 'memory').bins, bin => bin.at),
+		[1000, 3000, 4000, 6000, 9000]
+	)
+})
+
+it('uses sampled disk bytes over current capacity, preserving unknown and measured zero', () => {
+	const readings = machineHistory([
+		sample(1000, []),
+		sample(2000, [], {storageCoverage: Duration.zero, storageUsed: Option.none()}),
+		sample(7000, [], {storageUsed: Option.some(0)})
+	])
+	assert.deepStrictEqual(diskReadings(0, readings), [])
+	assert.deepStrictEqual(
+		Array.map(diskReadings(600, readings), reading => reading.value),
+		[Option.some(25), Option.none(), Option.some(0)]
+	)
+	assert.deepStrictEqual(diskReadings(600, readings)[2]?.from, DateTime.makeUnsafe(6000))
 })

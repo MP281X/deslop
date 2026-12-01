@@ -11,12 +11,12 @@ import type {DeployUi, SheetCommon} from '#view'
 import {artwork} from './artwork.gen.ts'
 import type {InventoryItem, Process} from './contract.ts'
 import {SECTIONS, menuItems} from './screen.ts'
-import {workloadName} from './shared.ts'
+import {itemOwner, workloadName} from './shared.ts'
 
 import {MACHINE} from '#machine/screen.ts'
 import {load} from '#machine/view.ts'
 import type {Fact} from '#machine/view.ts'
-import {historyChart, historyNotices} from '#metrics/view.ts'
+import {historyChart, historyNotices, workloadCharts} from '#metrics/view.ts'
 
 const appMarks: Readonly<Record<string, string>> = {
 	auth: artwork.auth,
@@ -287,6 +287,10 @@ export function appRows<H, C, S>(
 			Option.map(detail => historyChart(host, screen, ui, detail.readings, detail.restarts)),
 			Option.toArray
 		),
+		...Boolean.match(app.charted && !screen.historyLoading, {
+			onFalse: () => [],
+			onTrue: () => workloadCharts(host, screen, ui, itemOwner(app.item))
+		}),
 		...historyNotices(host, screen, ui),
 		...sectionRows(host, ui, 'details', 'Details', [
 			...Array.map(facts, entry => fact(host, ui, entry)),

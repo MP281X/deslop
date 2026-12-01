@@ -49,6 +49,7 @@ type PointSeries = {label: string; prefix?: string | Absent; readings: readonly 
 export type SamplePoint = {
 	at: number
 	left: number
+	span?: {left: number; right: number}
 	time?: string
 	values: readonly {label: string; text: string; value?: number}[]
 }
@@ -113,13 +114,14 @@ export function historyPoints(options: HistoryOptions): SamplePoint[] {
 }
 
 export function pointNear(points: readonly SamplePoint[], left: number) {
-	return Array.reduce(points, Option.none<SamplePoint>(), (nearest, point) =>
-		pipe(
+	return Array.reduce(points, Option.none<SamplePoint>(), (nearest, point) => {
+		if (point.span !== undefined && (left < point.span.left || left > point.span.right)) return nearest
+		return pipe(
 			nearest,
 			Option.exists(previous => Math.abs(previous.left - left) <= Math.abs(point.left - left)),
 			Boolean.match({onFalse: () => Option.some(point), onTrue: () => nearest})
 		)
-	)
+	})
 }
 
 export function stepPoint(points: readonly SamplePoint[], at: number | Absent, forward: boolean) {
@@ -154,33 +156,69 @@ export function pointReadout(point: SamplePoint, max: number) {
 	}
 }
 
-export type StackedOptions = {
-	bins: readonly {at: number; label: string; title: string; values: readonly number[]}[]
-	label: string
-	pointKey: string
-	series: readonly {color: string; label: string}[]
-	summary: string
-	title: string
+// Two significant figures at most, so a label stays short.
+function labelled(value: number, unit: string) {
+	const decimals = Boolean.match(value === 0, {
+		onFalse: () => Number.max(0, 1 - Math.floor(Math.log10(Math.abs(value)))),
+		onTrue: Function.constant(0)
+	})
+	return `${Number.round(value, decimals)}${unit}`
 }
 
-// Each occupied group gets one slot; the date labels, not a continuous axis, name them.
+export type StackedOptions = {
+	bins: readonly {at: number; from?: number; label?: string; title?: string; values: readonly number[]}[]
+	label: string
+	pointKey: string
+	series: readonly {color: string; focus?: boolean; id?: string; label: string; opacity?: number}[]
+	summary: string
+	title: string
+	window?: {duration: Duration.Duration; empty: string; now: DateTime.Utc; ruler: readonly string[]}
+}
+
+// Counts have equal-width groups; percentages follow the measured intervals on a continuous 0–100% scale.
 export function stackedChart(options: StackedOptions) {
-	const max = Array.reduce(options.bins, 1, (size, bin) => Number.max(size, Number.sumAll(bin.values)))
-	const columns = Array.map(options.bins, (bin, index) => {
-		const stack = Array.flatMap(options.series, (series, i) => {
-			const count = bin.values[i] ?? 0
-			if (count <= 0) return []
-			return [{...series, count, height: (count / max) * PERCENT}]
+	const window = options.window
+	const max = Boolean.match(window === undefined, {
+		onFalse: Function.constant(PERCENT),
+		onTrue: () => Array.reduce(options.bins, 1, (size, bin) => Number.max(size, Number.sumAll(bin.values)))
+	})
+	const columns = Array.flatMap(options.bins, (bin, index) => {
+		const span = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(window), range => ({
+				left: Number.max(0, axisPosition(DateTime.makeUnsafe(bin.from ?? bin.at), range.now, range.duration)),
+				right: Number.min(PERCENT, axisPosition(DateTime.makeUnsafe(bin.at), range.now, range.duration))
+			}))
+		)
+		if (span !== undefined && span.right <= span.left) return []
+		const values = Array.flatMap(options.series, (series, i) => {
+			const count = bin.values[i]
+			if (count === undefined || count < 0 || (window === undefined && count === 0)) return []
+			return [{...series, count, height: (count / max) * PERCENT, key: series.id ?? series.label}]
 		})
 		const point: SamplePoint = {
 			at: bin.at,
-			left: ((index + 0.5) / options.bins.length) * PERCENT,
-			time: bin.title,
-			values: Array.map(stack, segment => ({label: segment.label, text: String.String(segment.count)}))
+			left: span?.right ?? ((index + 0.5) / options.bins.length) * PERCENT,
+			...(span !== undefined && {span}),
+			...(bin.title !== undefined && {time: bin.title}),
+			values: Array.map(values, segment => ({
+				label: segment.label,
+				text: Boolean.match(window === undefined, {
+					onFalse: () => labelled(segment.count, '%'),
+					onTrue: () => String.String(segment.count)
+				})
+			}))
 		}
-		return {label: bin.label, point, stack}
+		return [{label: bin.label ?? '', point, stack: Array.filter(values, segment => segment.count > 0)}]
 	})
-	return {columns, max, points: Array.map(columns, column => column.point)}
+	return {
+		columns,
+		max,
+		points: Array.map(columns, column => column.point),
+		ruler: Option.match(Option.fromUndefinedOr(window), {
+			onNone: () => Array.map(columns, column => ({key: String.String(column.point.at), label: column.label})),
+			onSome: range => Array.map(range.ruler, label => ({key: label, label}))
+		})
+	}
 }
 
 export const stackedStyles = {
@@ -196,7 +234,7 @@ export const stackedStyles = {
 		minWidth: 0
 	},
 	head: {...styles.overlineLine, flexWrap: 'wrap'},
-	item: {alignItems: 'center', display: 'flex', flexDirection: 'row', gap: 5},
+	item: {alignItems: 'center', display: 'flex', flexDirection: 'row', gap: 5, maxWidth: '100%'},
 	legend: {columnGap: 10, display: 'flex', flexDirection: 'row', flexWrap: 'wrap', rowGap: 3},
 	plot: {
 		borderBottomColor: colors.rule,
@@ -206,10 +244,24 @@ export const stackedStyles = {
 		height: 64,
 		position: 'relative'
 	},
+	rangeBar: {width: '100%'},
+	rangePlot: {borderTopColor: colors.rule, borderTopWidth: 1, height: 96},
+	rangeRuler: {display: 'flex', flexDirection: 'row', justifyContent: 'space-between'},
 	ruler: {display: 'flex', flexDirection: 'row'},
 	summary: styles.scale,
 	title: styles.tileValue
 } as const
+
+export function stackedColumn(point: SamplePoint) {
+	if (point.span === undefined) return stackedStyles.column
+	return {
+		...stackedStyles.column,
+		flex: 0,
+		left: `${point.span.left}%`,
+		position: 'absolute',
+		width: `${point.span.right - point.span.left}%`
+	} as const
+}
 
 // Clip readings to the window; missing readings break a trace instead of showing a zero.
 function windowed(readings: readonly Reading[], now: DateTime.Utc, duration: Duration.Duration) {
@@ -284,17 +336,9 @@ function niceStep(value: number) {
 	)
 }
 
-// Two significant figures at most, so a label stays short.
-function labelled(value: number, unit: string) {
-	const decimals = Boolean.match(value === 0, {
-		onFalse: () => Number.max(0, 1 - Math.floor(Math.log10(Math.abs(value)))),
-		onTrue: Function.constant(0)
-	})
-	return `${Number.round(value, decimals)}${unit}`
-}
-
 export type HistoryChartOptions = {
 	duration?: Duration.Duration | Absent
+	max?: number | Absent
 	now: DateTime.Utc
 	// The plot's height in pixels; labels near the end label are hidden by it.
 	plot: number
@@ -316,7 +360,10 @@ export function historyChart(options: HistoryChartOptions) {
 				)
 			)
 	})
-	const step = niceStep(Option.match(peak, {onNone: Function.constant(0), onSome: segment => segment.value / 4}))
+	const step = Option.match(Option.fromUndefinedOr(options.max), {
+		onNone: () => niceStep(Option.match(peak, {onNone: Function.constant(0), onSome: segment => segment.value / 4})),
+		onSome: max => max / 4
+	})
 	const max = step * 4
 	const end = Option.map(Array.last(segments), segment => ({
 		left: segment.right,

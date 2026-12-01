@@ -86,6 +86,7 @@ export function numberTileLine(options: NumberTileOptions) {
 export type HistoryOptions = {
 	duration?: Duration.Duration | Absent
 	empty: string
+	max?: number | Absent
 	now: DateTime.Utc
 	// Changes only when another chart or range replaces this one, not on live ticks.
 	pointKey: string

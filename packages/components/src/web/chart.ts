@@ -27,6 +27,7 @@ import {
 	pointReadout,
 	restartPositions,
 	stackedChart,
+	stackedColumn,
 	stackedStyles,
 	stepPoint,
 	tracePaths
@@ -262,6 +263,7 @@ function historyView<M>(
 ) {
 	const chart = historyChart({
 		duration: options.duration,
+		max: options.max,
 		now: options.now,
 		plot: measured.height,
 		readings: options.readings,
@@ -385,6 +387,14 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 
 export function Stacked<M>(h: Html.H<M>, options: StackedOptions) {
 	const chart = stackedChart(options)
+	const timed = options.window !== undefined
+	const bar = webStyle(Boolean.match(timed, {onFalse: () => stackedStyles.bar, onTrue: () => stackedStyles.rangeBar}))
+	const ruler = webStyle(
+		Boolean.match(timed, {onFalse: () => stackedStyles.ruler, onTrue: () => stackedStyles.rangeRuler})
+	)
+	const tick = webStyle(Boolean.match(timed, {onFalse: () => stackedStyles.axis, onTrue: () => stackedStyles.summary}))
+	const title = webStyle(Boolean.match(timed, {onFalse: () => stackedStyles.title, onTrue: () => styles.overline}))
+	const unit = Boolean.match(timed, {onFalse: Function.constant('date'), onTrue: Function.constant('sample')})
 	return Plot(h, {
 		key: options.pointKey,
 		view: cursor => {
@@ -394,77 +404,91 @@ export function Stacked<M>(h: Html.H<M>, options: StackedOptions) {
 				Option.flatMap(i => Array.get(chart.points, i)),
 				Option.map(point => pointReadout(point, chart.max))
 			)
-			return h.figure
+			const card = h.figure
 				.class('design-stacked')
 				.attr('aria-label', options.label)
 				.style(webStyle(stackedStyles.card))
+			const heading = h.figcaption
+				.style(webStyle(stackedStyles.head))
 				.children(
-					h.figcaption
-						.style(webStyle(stackedStyles.head))
-						.children(
-							h.strong.style(webStyle(stackedStyles.title)).children(options.title),
-							h.span.style(webStyle(stackedStyles.summary)).children(options.summary)
-						),
-					cursor
-						.select(h.div, chart.points)
-						.attrs({
-							'aria-label': `${options.label}; use Left and Right to read dates, Escape to clear`,
-							'aria-valuemax': String.String(chart.points.length),
-							'aria-valuemin': '0',
-							'aria-valuenow': String.String(Option.match(index, {onNone: Function.constant(0), onSome: i => i + 1})),
-							'aria-valuetext': Option.match(selected, {
-								onNone: Function.constant('No date selected'),
-								onSome: point => Array.join([point.time, ...point.values], ', ')
-							}),
-							role: 'slider',
-							tabindex: '0'
-						})
-						.style({
-							...webStyle(stackedStyles.plot),
-							borderBottomStyle: 'solid',
-							cursor: 'crosshair',
-							touchAction: 'pan-y'
-						})
-						.children(
-							Array.map(chart.columns, column =>
-								h.div
-									.key(String.String(column.point.at))
-									.attr('aria-hidden', 'true')
-									.style(webStyle(stackedStyles.column))
-									.children(
-										Array.map(column.stack, segment =>
-											h.span
-												.key(segment.label)
-												.style({
-													...webStyle(stackedStyles.bar),
-													backgroundColor: segment.color,
-													height: `${segment.height}%`
-												})
-										)
-									)
-							),
-							Array.flatMap(Array.fromOption(selected), point => PointReadout(h, point))
-						),
-					h.div
-						.style(webStyle(stackedStyles.ruler))
-						.attr('aria-hidden', 'true')
-						.children(
-							Array.map(chart.columns, column =>
-								h.span.key(String.String(column.point.at)).style(webStyle(stackedStyles.axis)).children(column.label)
-							)
-						),
-					h.div.style(webStyle(stackedStyles.legend)).children(
-						Array.map(options.series, series =>
-							h.span
-								.key(series.label)
-								.style(webStyle(stackedStyles.item))
+					h.strong.style(title).children(options.title),
+					h.span.style(webStyle(stackedStyles.summary)).children(options.summary)
+				)
+			if (options.window !== undefined && Array.isArrayEmpty(chart.points)) {
+				return card.children(heading, h.span.style(webStyle(stackedStyles.summary)).children(options.window.empty))
+			}
+			return card.children(
+				heading,
+				cursor
+					.select(h.div, chart.points)
+					.attrs({
+						'aria-label': `${options.label}; use Left and Right to read ${unit}s, Escape to clear`,
+						'aria-valuemax': String.String(chart.points.length),
+						'aria-valuemin': '0',
+						'aria-valuenow': String.String(Option.match(index, {onNone: Function.constant(0), onSome: i => i + 1})),
+						'aria-valuetext': Option.match(selected, {
+							onNone: () => `No ${unit} selected`,
+							onSome: point => Array.join([point.time, ...point.values], ', ')
+						}),
+						role: 'slider',
+						tabindex: '0'
+					})
+					.style({
+						...webStyle(stackedStyles.plot),
+						...(timed && {...webStyle(stackedStyles.rangePlot), borderTopStyle: 'solid'}),
+						borderBottomStyle: 'solid',
+						cursor: 'crosshair',
+						touchAction: 'pan-y'
+					})
+					.children(
+						Array.map(chart.columns, column =>
+							h.div
+								.key(String.String(column.point.at))
+								.attr('aria-hidden', 'true')
+								.style(webStyle(stackedColumn(column.point)))
 								.children(
-									h.span.attr('aria-hidden', 'true').style({...webStyle(styles.dot), backgroundColor: series.color}),
-									h.span.style(webStyle(stackedStyles.summary)).children(series.label)
+									Array.map(column.stack, segment =>
+										h.span
+											.key(segment.key)
+											.style({
+												...bar,
+												backgroundColor: segment.color,
+												height: `${segment.height}%`,
+												...(segment.opacity !== undefined && {opacity: String.String(segment.opacity)})
+											})
+									)
 								)
-						)
+						),
+						Array.flatMap(Array.fromOption(selected), point => PointReadout(h, point))
+					),
+				h.div
+					.style(ruler)
+					.attr('aria-hidden', 'true')
+					.children(Array.map(chart.ruler, entry => h.span.key(entry.key).style(tick).children(entry.label))),
+				h.div.style(webStyle(stackedStyles.legend)).children(
+					Array.map(options.series, series =>
+						h.span
+							.key(series.id ?? series.label)
+							.style(webStyle(stackedStyles.item))
+							.children(
+								h.span
+									.attr('aria-hidden', 'true')
+									.style({
+										...webStyle(styles.dot),
+										backgroundColor: series.color,
+										...(series.opacity !== undefined && {opacity: String.String(series.opacity)})
+									}),
+								h.span
+									.style({
+										...webStyle(stackedStyles.summary),
+										overflowWrap: 'anywhere',
+										...(series.focus === true && {color: colors.ink, fontWeight: '600'})
+									})
+									.children(series.label)
+							)
 					)
 				)
+			)
 		}
 	})
 }

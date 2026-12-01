@@ -213,3 +213,37 @@ it('keeps the recorded time and value as the live window moves', () => {
 	assert.lengthOf(short, 1)
 	assert.lengthOf(long, 2)
 })
+
+it('places percent stacks only in their sampled intervals and keeps the physical 100% scale', () => {
+	const chart = stackedChart({
+		bins: [
+			{at: 50 * 60_000, from: 49 * 60_000, values: [27, 0]},
+			{at: 52 * 60_000, from: 51 * 60_000, values: [12, 8]},
+			{at: 59 * 60_000, from: 58 * 60_000, values: [0, 0]}
+		],
+		label: 'CPU',
+		pointKey: 'cpu',
+		series: [
+			{color: 'blue', label: 'App'},
+			{color: 'gray', label: 'System'}
+		],
+		summary: '0–100%',
+		title: 'CPU',
+		window: {duration: Duration.minutes(10), empty: 'No readings', now, ruler: ['−10m', 'now']}
+	})
+	assert.strictEqual(chart.max, 100)
+	assert.lengthOf(chart.columns, 2)
+	assert.deepStrictEqual(
+		Array.map(chart.columns[0]?.stack ?? [], band => band.height),
+		[12, 8]
+	)
+	assert.isTrue(Option.isNone(pointNear(chart.points, 50)))
+	assert.deepStrictEqual(pointReadout(Option.getOrThrow(pointNear(chart.points, 15)), 100).values, [
+		'App 12%',
+		'System 8%'
+	])
+	assert.deepStrictEqual(pointReadout(Option.getOrThrow(pointNear(chart.points, 85)), 100).values, [
+		'App 0%',
+		'System 0%'
+	])
+})

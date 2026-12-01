@@ -3,11 +3,14 @@ import {
 	Boolean,
 	DateTime,
 	Duration,
+	Filter,
 	Function,
 	MutableHashMap,
 	Number,
 	Option,
+	Order,
 	Record,
+	Schema,
 	String,
 	pipe
 } from 'effect'
@@ -24,7 +27,7 @@ import {DeployReadFailure, rangeOf} from '#reads'
 import type {DeployRoute} from '#reads'
 
 import {AppHour, MachineHistory} from './contract.ts'
-import type {AppSample, Sample} from './contract.ts'
+import type {AppSample, BandId, Sample} from './contract.ts'
 import {chartWindow, processKey, processTrackUsage, roundedPercent} from './shared.ts'
 
 import {AppId} from '#inventory/contract.ts'
@@ -62,22 +65,23 @@ function appsOf(sample: Sample) {
 	return apps
 }
 
+// Keep the measured interval, allowing for the sampling second, not the space since the last bucket.
+function sampleSpan(samples: readonly Sample[], sample: Sample, index: number) {
+	const start = DateTime.toEpochMillis(sample.since)
+	const before = pipe(
+		samples,
+		Array.get(index - 1),
+		Option.match({onNone: () => start - 1000, onSome: previous => DateTime.toEpochMillis(previous.time)})
+	)
+	if (start - before < 1500) return {from: DateTime.makeUnsafe(before), time: sample.time}
+	return {from: DateTime.makeUnsafe(start - 1000), time: sample.time}
+}
+
 function readingsOf(samples: readonly Sample[]) {
-	return Array.map(samples, (sample, index) => {
-		const start = DateTime.toEpochMillis(sample.since)
-		const before = pipe(
-			samples,
-			Array.get(index - 1),
-			Option.match({onNone: () => start - 1000, onSome: previous => DateTime.toEpochMillis(previous.time)})
-		)
-		return {
-			from: DateTime.makeUnsafe(
-				Boolean.match(start - before < 1500, {onFalse: () => start - 1000, onTrue: () => before})
-			),
-			time: sample.time,
-			value: sample.cpu
-		} satisfies Reading
-	})
+	return Array.map(
+		samples,
+		(sample, index) => ({...sampleSpan(samples, sample, index), value: sample.cpu}) satisfies Reading
+	)
 }
 
 type ChartReadings = {
@@ -325,4 +329,134 @@ export function historyStatus(
 	]
 	if (Array.isArrayNonEmpty(problems)) return {retry: false, text: Array.join(problems, ' · ')}
 	return undefined
+}
+
+type Distribution = {apps: Record<AppId, number>; system: number}
+
+function memoryShares(sample: Sample) {
+	return pipe(
+		sample.apps,
+		Option.filter(
+			() =>
+				sample.memoryTotal > 0 &&
+				Duration.isPositive(sample.memoryCoverage) &&
+				Duration.equals(sample.appsCoverage, sample.memoryCoverage)
+		),
+		Option.map(apps => {
+			const total = Number.clamp((sample.memoryUsed / sample.memoryTotal) * 100, {maximum: 100, minimum: 0})
+			const measured = Record.fromIterableWith(apps, app => [app.id, (app.memory / sample.memoryTotal) * 100])
+			const used = Number.sumAll(Record.values(measured))
+			// Cgroup memory and machine memory are sampled separately. Fit the bands inside reported use.
+			const fit = Boolean.match(used > total, {onFalse: Function.constant(1), onTrue: () => total / used})
+			return {apps: Record.map(measured, value => value * fit), system: Number.max(0, total - used)}
+		})
+	)
+}
+
+function cpuShares(sample: Sample) {
+	if (
+		!Duration.isPositive(sample.cpuCoverage) ||
+		!Duration.equals(sample.cpuCoverage, sample.memoryCoverage) ||
+		!Duration.equals(sample.cpuCoverage, sample.appsCoverage)
+	) {
+		return Option.none()
+	}
+	return Option.flatMap(Option.all({apps: sample.apps, total: sample.cpu}), measured =>
+		pipe(
+			measured.apps,
+			Array.map(app =>
+				pipe(
+					app.cpu,
+					Option.filter(() =>
+						Option.exists(app.cpuCoverage, coverage => Duration.equals(coverage, sample.cpuCoverage))
+					),
+					Option.map(value => [app.id, value] as const)
+				)
+			),
+			Option.all,
+			Option.flatMap(entries => {
+				const system = measured.total - Number.sumAll(Array.map(entries, entry => entry[1]))
+				return Option.liftPredicate(
+					{apps: Record.fromEntries(entries), system: Number.max(0, system)} satisfies Distribution,
+					() => system >= -1e-9
+				)
+			})
+		)
+	)
+}
+
+function peaks(distributions: readonly Option.Option<Distribution>[]) {
+	return pipe(
+		distributions,
+		Array.getSomes,
+		Array.flatMap(row => Record.toEntries(row.apps)),
+		Array.groupBy(entry => entry[0]),
+		Record.map(entries => Array.reduce(entries, 0, (peak, entry) => Number.max(peak, entry[1])))
+	)
+}
+
+function sampledWorkloads(history: MachineHistory) {
+	const spans = Array.map(history.samples, (sample, index) => sampleSpan(history.samples, sample, index))
+	const cpu = Array.map(history.samples, cpuShares)
+	const memory = Array.map(history.samples, memoryShares)
+	const cpuPeak = peaks(cpu)
+	const memoryPeak = peaks(memory)
+	const ranked = pipe(
+		Array.dedupe([...Record.keys(cpuPeak), ...Record.keys(memoryPeak)]),
+		Array.map(id => ({cpu: cpuPeak[id] ?? 0, id, memory: memoryPeak[id] ?? 0})),
+		Array.sort(Order.mapInput(Order.flip(Number.Order), (app: {memory: number}) => app.memory))
+	)
+	return {cpu, memory, ranked, spans}
+}
+
+const usages = new WeakMap<MachineHistory, ReturnType<typeof sampledWorkloads>>()
+
+export function workloadUsage(history?: MachineHistory) {
+	if (history === undefined) return undefined
+	const saved = usages.get(history)
+	if (saved !== undefined) return saved
+	const usage = sampledWorkloads(history)
+	usages.set(history, usage)
+	return usage
+}
+
+type WorkloadMetric = typeof WorkloadMetric.Type
+export const WorkloadMetric = Schema.Literals(['cpu', 'memory'])
+
+export function workloadSeries(usage: ReturnType<typeof sampledWorkloads>, metric: WorkloadMetric, selected?: AppId) {
+	const [low, named] = Array.partition(
+		usage.ranked,
+		Filter.fromPredicate(app => app.cpu < 5 && app.memory < 5 && app.id !== selected)
+	)
+	const bands: readonly BandId[] = [
+		...Array.map(named, app => app.id),
+		...Boolean.match(Array.isArrayNonEmpty(low), {onFalse: Array.empty<'other'>, onTrue: () => ['other' as const]}),
+		'system'
+	]
+	const bins = Array.getSomes(
+		Array.zipWith(usage[metric], usage.spans, (reading, span) =>
+			Option.map(reading, row => ({
+				at: DateTime.toEpochMillis(span.time),
+				from: DateTime.toEpochMillis(span.from),
+				values: Array.map(bands, id => {
+					if (id === 'system') return row.system
+					if (id === 'other') return Number.sumAll(Array.map(low, app => row.apps[app.id] ?? 0))
+					return row.apps[id] ?? 0
+				})
+			}))
+		)
+	)
+	return {bands, bins}
+}
+
+export function diskReadings(total: number, history?: MachineHistory) {
+	if (history === undefined || total <= 0) return []
+	return Array.map(
+		history.samples,
+		(sample, index) =>
+			({
+				...sampleSpan(history.samples, sample, index),
+				value: Option.map(sample.storageUsed, used => Number.clamp((used / total) * 100, {maximum: 100, minimum: 0}))
+			}) satisfies Reading
+	)
 }

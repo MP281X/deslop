@@ -11,15 +11,16 @@ import {
 	Order,
 	Record,
 	Stream,
+	String,
 	Struct,
 	pipe
 } from 'effect'
 import type {Duration} from 'effect'
 
-import type {AppHistoryFrame, AppHour, MachineHistory, MachineHistoryFrame, ProcessTracks} from './contract.ts'
+import type {AppHistoryFrame, AppHour, BandId, MachineHistory, MachineHistoryFrame, ProcessTracks} from './contract.ts'
 
 import {EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
-import type {Process, ProcessLabel} from '#inventory/contract.ts'
+import type {AppId, Process, ProcessLabel} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 export type HistoryRows<A> = HashMap.HashMap<number, A>
@@ -241,6 +242,22 @@ export function appHistoryFrames<E, R>(source: Stream.Stream<AppHistoryFrame, E,
 
 export function chartWindow(range: Duration.Duration, now: DateTime.Utc) {
 	return {end: now, start: DateTime.subtractDuration(now, range)}
+}
+
+// A band's label: the page's name for the app when it has a row, else the unit or container the id names.
+export function bandName(id: BandId, labels: Record<AppId, string>) {
+	if (id === 'other') return 'Low impact'
+	if (id === 'system') return 'System'
+	return pipe(
+		labels,
+		Record.get(id),
+		Option.getOrElse(() =>
+			String.replaceAll(
+				/^service:[a-z]+:(?:deslop-)?|\.service$/gu,
+				''
+			)(String.replace(/^container:/u, 'container ')(id))
+		)
+	)
 }
 
 // Keep sub-tenth readings instead of rounding true activity to zero.

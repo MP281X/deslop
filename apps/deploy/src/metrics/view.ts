@@ -1,14 +1,19 @@
+import {Array, Boolean, Function, Number} from 'effect'
 import type {DateTime} from 'effect'
 
-import {ruler} from '@deslop/components/chart'
+import {PERCENT, ruler} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
+import {colors} from '@deslop/components/styles'
 import {timeFrameLabel} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 import type {DeployUi} from '#view'
 
-import {summary} from '#metrics/screen.ts'
+import type {AppId} from '#inventory/contract.ts'
+import type {BandId} from '#metrics/contract.ts'
+import {WorkloadMetric, summary, workloadSeries} from '#metrics/screen.ts'
+import {bandName} from '#metrics/shared.ts'
 
 const RULERS: Record<TimeFrame, readonly string[]> = {
 	'1h': ruler,
@@ -23,22 +28,82 @@ export function historyChart<H, C, S>(
 	screen: DeployScreen,
 	ui: DeployUi<H, C, S>,
 	readings: readonly Reading[],
-	restarts: readonly DateTime.Utc[]
+	restarts: readonly DateTime.Utc[],
+	metric = 'CPU'
 ) {
 	if (screen.historyLoading) return ui.skeleton(host)
 	const label = timeFrameLabel(screen.range)
+	const disk = metric === 'Disk'
 	return ui.history(host, {
 		duration: screen.duration,
-		empty: `No CPU readings in the ${label}`,
+		empty: Boolean.match(disk, {
+			onFalse: () => `No CPU readings in the ${label}`,
+			onTrue: () => `No disk readings in the ${label}`
+		}),
+		...(disk && {max: PERCENT}),
 		now: screen.now,
-		pointKey: `${screen.id}:${screen.range}`,
-		pointLabel: 'CPU',
+		pointKey: `${screen.id}:${screen.range}:${metric}`,
+		pointLabel: metric,
 		readings,
 		restarts,
 		ruler: RULERS[screen.range],
 		summary: summary(readings, screen.now, screen.duration),
-		title: `CPU · ${label}`,
+		title: `${metric} · ${label}`,
 		unit: '%'
+	})
+}
+
+function bandColor(id: BandId) {
+	if (id === 'system') return colors.outline
+	if (id === 'other') return colors.quiet
+	return colors.accent.deploy
+}
+
+export function workloadCharts<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>, selected?: AppId) {
+	if (screen.historyLoading) return [ui.skeleton(host)]
+	const machine = screen.machine
+	if (machine?.usage === undefined) return []
+	const usage = machine.usage
+	return Array.map(WorkloadMetric.literals, metric => {
+		const series = workloadSeries(usage, metric, selected)
+		const name = Boolean.match(metric === 'cpu', {
+			onFalse: Function.constant('Memory'),
+			onTrue: Function.constant('CPU')
+		})
+		const title = `Machine ${name} · ${timeFrameLabel(screen.range)}`
+		const focused = selected !== undefined && Array.contains(series.bands, selected)
+		return ui.stacked(host, {
+			bins: series.bins,
+			label: title,
+			pointKey: `${screen.id}:${screen.range}:stacked:${metric}`,
+			series: Array.map(series.bands, (id, index) => {
+				const opacity = Boolean.match(id === 'system', {
+					onFalse: () => 0.85 - (index * 0.55) / Number.max(1, series.bands.length - 2),
+					onTrue: Function.constant(0.4)
+				})
+				return {
+					color: bandColor(id),
+					focus: id === selected,
+					id,
+					label: bandName(id, machine.workloadNames),
+					opacity: Boolean.match(focused, {
+						onFalse: Function.constant(opacity),
+						onTrue: () => Boolean.match(id === selected, {onFalse: () => opacity * 0.4, onTrue: Function.constant(1)})
+					})
+				}
+			}),
+			summary: '0–100%',
+			title,
+			window: {
+				duration: screen.duration,
+				empty: Boolean.match(metric === 'cpu', {
+					onFalse: Function.constant('No complete memory readings'),
+					onTrue: Function.constant('No complete CPU readings')
+				}),
+				now: screen.now,
+				ruler: RULERS[screen.range]
+			}
+		})
 	})
 }
 
