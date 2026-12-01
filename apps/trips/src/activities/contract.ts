@@ -4,29 +4,11 @@ import {Model} from 'effect/schema'
 
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {DurationFromMinutes, FlightId} from '#flights/contract.ts'
+import {DurationFromMinutes, FlightId, FlightPhase, Segment} from '#flights/contract.ts'
 import {Device, PhoneId} from '#push/contract.ts'
 
 export type Tone = typeof Tone.Type
 export const Tone = Schema.Literals(['good', 'warn', 'bad', 'info', 'plain'])
-
-// Where the day stands: on the way to the airport, then at the gate, boarding, away from the gate before takeoff, in the air, and landed at its end.
-export type FlightPhase = typeof FlightPhase.Type
-export const FlightPhase = Schema.Literals([
-	'leave',
-	'airport',
-	'gate',
-	'boarding',
-	'taxiing',
-	'airborne',
-	'landed',
-	'cancelled',
-	'diverted'
-])
-
-// The day's bar: the way to the airport, the gate, boarding and the flight.
-export type Segment = typeof Segment.Type
-export const Segment = Schema.Literals([0, 1, 2, 3])
 
 // What the day's one Live Activity shows, already worded: the widget runtime renders it without logic of its own, and ActivityKit allows 4 KB per update. Two fields never move, what to do on the left and the time left on the right, over the bar and one line of small print.
 export type ActivityProps = typeof ActivityProps.Type

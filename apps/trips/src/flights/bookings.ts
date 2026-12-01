@@ -430,7 +430,15 @@ function combine(existing: Flight, incoming: Flight, arrivals: readonly (readonl
 			fields.boardingAt
 		),
 		id: existing.id,
-		live: Option.filter(existing.live, () => same),
+		live: Option.filter(
+			existing.live,
+			() =>
+				same &&
+				existing.airlineCode === fields.airlineCode &&
+				existing.number === fields.number &&
+				Equal.equals(existing.from.code, fields.from.code) &&
+				Equal.equals(existing.to.code, fields.to.code)
+		),
 		travellers: seated(existing.travellers, arrivals, incoming.travellers)
 	})
 }

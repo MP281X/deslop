@@ -20,11 +20,12 @@ import {
 import type {Alert, AlertContext} from './policy.ts'
 
 import {Activity, ChannelId} from '#activities/contract.ts'
-import {activityProps} from '#activities/shared.ts'
+import {flightWords} from '#activities/shared.ts'
 import {upsert} from '#flights/bookings.ts'
 import type {FlightList, Traveller} from '#flights/contract.ts'
 import {FlightId, Flight, FlightTracking, Place, PlaceCode, TravelTime} from '#flights/contract.ts'
-import {feederOf, stepOf} from '#flights/shared.ts'
+import {stepOf} from '#flights/shared.ts'
+import {feederOf} from '#itinerary/shared.ts'
 
 const NO_CONTEXT: AlertContext = {flights: [], travel: []}
 
@@ -70,7 +71,7 @@ const ACTIVITY = {
 	flightId: FLIGHT.id,
 	leg: 'departure' as const,
 	phone: PhoneId.make('phone-a'),
-	props: activityProps([FLIGHT], stepOf([FLIGHT], DEPARTS, []), [], false),
+	props: flightWords([FLIGHT], stepOf([FLIGHT], DEPARTS, []), []),
 	startedAt: DEPARTS
 }
 

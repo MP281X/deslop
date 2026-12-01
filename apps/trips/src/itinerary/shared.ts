@@ -6,6 +6,9 @@ import {
 	Duration,
 	Function,
 	HashSet,
+	MutableHashSet,
+	MutableList,
+	HashMap,
 	Number,
 	Option,
 	Order,
@@ -17,9 +20,10 @@ import {
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
-import {activityProps} from '#activities/shared.ts'
-import type {Flight, FlightId, FlightList, Place, TravelTime} from '#flights/contract.ts'
+import {flightWords} from '#activities/shared.ts'
+import type {Flight, FlightId, FlightList, Place, PlaceCode, TravelTime} from '#flights/contract.ts'
 import {
+	afterArrival,
 	arrivalClockOf,
 	arrivalOf,
 	boardsAt,
@@ -28,10 +32,9 @@ import {
 	changeOf,
 	cityOf,
 	departureOf,
-	feederOf,
+	divertedOf,
+	gateAt,
 	HOUR,
-	isStale,
-	journeyOf,
 	labelled,
 	legIndexOf,
 	line,
@@ -44,6 +47,8 @@ import {
 import type {Journey, Step} from '#flights/shared.ts'
 
 const HERO_PROBLEMS = {error: 'bad', warning: 'warn'} satisfies Record.ReadonlyRecord<ProblemStatus, RowProblem>
+
+const SHORT_MONTH = new Intl.DateTimeFormat('en-GB', {month: 'short', timeZone: 'UTC'})
 
 export type RowProblem = typeof RowProblem.Type
 const RowProblem = Schema.Literals(['bad', 'warn'])
@@ -62,25 +67,145 @@ export function inSpan(span: Duration.Duration) {
 	return `in ${spanLabel(span)}`
 }
 
-// Flights not yet an hour past their landing, soonest first.
-function upcomingOf(flights: FlightList, now: DateTime.Utc) {
+const CONNECTION_LIMIT = Duration.hours(12)
+const BY_EVENT = Order.combineAll<AirportEvent>([
+	Order.mapInput(DateTime.Order, event => event.at),
+	Order.mapInput(Order.Boolean, event => event.landing),
+	Order.mapInput(String.Order, event => event.flight.id)
+])
+
+type Arrival = {flight: Flight; before: Option.Option<Arrival>}
+type AirportEvent = {at: DateTime.Utc; flight: Flight; landing: boolean}
+type Connection = {feeder: Flight; onward: Flight}
+
+const BY_FLIGHT = Order.combine(
+	byDeparture,
+	Order.mapInput(String.Order, (flight: Flight) => flight.id)
+)
+
+// At each booked departure, the airport's latest prior, unclaimed arrival is its feeder.
+function connections(flights: FlightList) {
 	return pipe(
 		flights,
-		Array.filter(flight => pipe(arrivalOf(flight), DateTime.addDuration(HOUR), DateTime.isGreaterThanOrEqualTo(now))),
-		Array.sort(byDeparture)
+		Array.flatMap(flight => {
+			const takesOff = {at: flight.departs, flight, landing: false} satisfies AirportEvent
+			if (cancelledOf(flight) || !DateTime.isLessThan(flight.departs, flight.arrives)) return [takesOff]
+			return [takesOff, {at: flight.arrives, flight, landing: true} satisfies AirportEvent]
+		}),
+		Array.sort(BY_EVENT),
+		Array.mapAccum(HashMap.empty<PlaceCode, Arrival>(), (waiting, event) => {
+			if (event.landing) {
+				return [
+					Option.match(event.flight.to.code, {
+						onNone: () => waiting,
+						onSome: airport =>
+							HashMap.set(waiting, airport, {before: HashMap.get(waiting, airport), flight: event.flight})
+					}),
+					Option.none<Connection>()
+				] as const
+			}
+			return Option.match(event.flight.from.code, {
+				onNone: () => [waiting, Option.none<Connection>()] as const,
+				onSome: airport =>
+					pipe(
+						waiting,
+						HashMap.get(airport),
+						Option.filter(last =>
+							pipe(last.flight.arrives, DateTime.distance(event.at), Duration.isLessThanOrEqualTo(CONNECTION_LIMIT))
+						),
+						Option.match({
+							onNone: () => [waiting, Option.none<Connection>()] as const,
+							onSome: last =>
+								[
+									Option.match(last.before, {
+										onNone: () => HashMap.remove(waiting, airport),
+										onSome: earlier => HashMap.set(waiting, airport, earlier)
+									}),
+									Option.some({feeder: last.flight, onward: event.flight})
+								] as const
+						})
+					)
+			})
+		}),
+		sweep => Array.getSomes(sweep[1])
 	)
+}
+
+function indexFlights(flights: FlightList) {
+	const links = connections(flights)
+	const feeders = pipe(
+		links,
+		Array.map(link => [link.onward.id, link.feeder] as const),
+		HashMap.fromIterable
+	)
+	const onward = pipe(
+		links,
+		Array.map(link => [link.feeder.id, link.onward] as const),
+		HashMap.fromIterable
+	)
+	const ordered = Array.sort(flights, BY_FLIGHT)
+	const journeys = pipe(
+		ordered,
+		Array.filter(flight => !HashMap.has(feeders, flight.id)),
+		Array.map(
+			flight =>
+				Array.prepend(
+					Array.unfold(HashMap.get(onward, flight.id), next =>
+						Option.map(next, leg => [leg, HashMap.get(onward, leg.id)] as const)
+					),
+					flight
+				) satisfies Journey
+		)
+	)
+	return {
+		byId: pipe(
+			flights,
+			Array.map(flight => [flight.id, flight] as const),
+			HashMap.fromIterable
+		),
+		feeders,
+		journeys,
+		members: pipe(
+			journeys,
+			Array.flatMap(journey => Array.map(journey, leg => [leg.id, journey] as const)),
+			HashMap.fromIterable
+		),
+		ordered
+	}
+}
+
+const indexes = new WeakMap<FlightList, ReturnType<typeof indexFlights>>()
+
+export function flightIndex(flights: FlightList) {
+	const cached = indexes.get(flights)
+	if (cached !== undefined) return cached
+	const indexed = indexFlights(flights)
+	indexes.set(flights, indexed)
+	return indexed
+}
+
+export function feederOf(flight: Flight, flights: FlightList) {
+	return HashMap.get(flightIndex(flights).feeders, flight.id)
+}
+
+export function journeyOf(flights: FlightList, flight: Flight) {
+	return HashMap.get(flightIndex(flights).members, flight.id)
+}
+
+// Flights not yet an hour past their landing, soonest first.
+function upcomingOf(flights: FlightList, now: DateTime.Utc) {
+	return Array.filter(flightIndex(flights).ordered, flight => !afterArrival(flight, now, HOUR))
 }
 
 // Flights that landed in the last thirty days, latest first.
 export function pastOf(flights: FlightList, now: DateTime.Utc) {
 	return pipe(
-		flights,
+		flightIndex(flights).ordered,
 		Array.filter(
 			flight =>
-				pipe(arrivalOf(flight), DateTime.addDuration(HOUR), DateTime.isLessThan(now)) &&
+				afterArrival(flight, now, HOUR) &&
 				DateTime.isGreaterThan(arrivalOf(flight), DateTime.subtractDuration(now, Duration.days(30)))
 		),
-		Array.sort(byDeparture),
 		Array.reverse
 	)
 }
@@ -102,28 +227,31 @@ function placeOf(place: Place) {
 }
 
 // The coming flights split into trips: each runs until the flight that lands where its first one left from, or until two weeks pass before the next one leaves.
-function tripsIn(flights: readonly Flight[]): Array.NonEmptyReadonlyArray<Flight>[] {
-	return Array.match(flights, {
-		onEmpty: () => [],
-		onNonEmpty: all => {
-			const home = placeOf(Array.headNonEmpty(all).from)
-			const end = pipe(
-				all,
-				Array.findFirstIndex(
-					(flight, index) =>
-						placeOf(flight.to) === home ||
-						pipe(
-							all,
-							Array.get(index + 1),
-							Option.exists(next => Duration.toDays(DateTime.distance(arrivalOf(flight), departureOf(next))) >= 14)
-						)
+function tripsIn(days: readonly Journey[]) {
+	const trips = MutableList.make<MutableList.MutableList<Flight>>()
+	Array.reduce(
+		days,
+		Option.none<{home: string; last: Flight; trip: MutableList.MutableList<Flight>}>(),
+		(previous, day) => {
+			const first = Array.headNonEmpty(day)
+			const current = pipe(
+				previous,
+				Option.filter(
+					found =>
+						placeOf(found.last.to) !== found.home &&
+						Duration.toDays(DateTime.distance(arrivalOf(found.last), departureOf(first))) < 14
 				),
-				Option.getOrElse(() => all.length - 1)
+				Option.getOrElse(() => {
+					const trip = MutableList.make<Flight>()
+					MutableList.append(trips, trip)
+					return {home: placeOf(first.from), last: first, trip}
+				})
 			)
-			const [trip, rest] = Array.splitAtNonEmpty(all, end + 1)
-			return [trip, ...tripsIn(rest)]
+			MutableList.appendAll(current.trip, day)
+			return Option.some({...current, last: Array.lastNonEmpty(day)})
 		}
-	})
+	)
+	return pipe(MutableList.toArray(trips), Array.map(MutableList.toArray), Array.filter(Array.isArrayNonEmpty))
 }
 
 // A trip is named for where it ends, or for where the stay is longest when it comes back home.
@@ -150,7 +278,7 @@ function nameOf(trip: Array.NonEmptyReadonlyArray<Flight>) {
 }
 
 function monthOf(at: DateTime.Utc) {
-	return DateTime.format(at, {locale: 'en-GB', month: 'short', timeZone: 'UTC'})
+	return DateTime.formatIntl(at, SHORT_MONTH)
 }
 
 function dayOf(at: DateTime.Utc) {
@@ -172,7 +300,20 @@ function rangeOf(trip: Array.NonEmptyReadonlyArray<Flight>) {
 
 // The coming flights as trips, soonest first, each with the name and dates it is told by; a connection follows the change to it, found among every flight saved so it keeps its row across a date and after the flight before it left the list.
 export function tripsOf(flights: FlightList, now: DateTime.Utc) {
-	return Array.map(tripsIn(upcomingOf(flights, now)), trip => ({
+	const seen = MutableHashSet.empty<FlightId>()
+	const days = Array.filterMap(upcomingOf(flights, now), flight =>
+		pipe(
+			journeyOf(flights, flight),
+			Option.filter(day => !MutableHashSet.has(seen, Array.headNonEmpty(day).id)),
+			Option.map(day => {
+				MutableHashSet.add(seen, Array.headNonEmpty(day).id)
+				return Array.filter(day, leg => !afterArrival(leg, now, HOUR))
+			}),
+			Option.filter(Array.isArrayNonEmpty),
+			Option.match({onNone: () => Result.failVoid, onSome: Result.succeed})
+		)
+	)
+	return Array.map(tripsIn(days), trip => ({
 		name: `${nameOf(trip)} · ${rangeOf(trip)}`,
 		rows: Array.map(trip, flight => ({feeder: feederOf(flight, flights), flight}))
 	}))
@@ -192,20 +333,11 @@ export function boardOf(flights: FlightList, now: DateTime.Utc) {
 	return Option.flatMap(nextJourney(flights, now), journey => Array.get(journey, legIndexOf(journey, now)))
 }
 
-// The change from the board's flight to the next of its day, which a laptop's board stands for above the fold.
-function boardChangeOf(flights: FlightList, now: DateTime.Utc) {
-	return Option.flatMap(nextJourney(flights, now), journey => {
-		const index = legIndexOf(journey, now)
-		return Option.all({feeder: Array.get(journey, index), next: Array.get(journey, index + 1)})
-	})
-}
-
 // The flight a link opens: that one, or for the Live Activity's day link the flight the day is at.
 export function openedFlight(flights: FlightList, target: {day: boolean; id: FlightId}, now: DateTime.Utc) {
 	if (!target.day) return target.id
 	return pipe(
-		flights,
-		Array.findFirst(flight => flight.id === target.id),
+		HashMap.get(flightIndex(flights).byId, target.id),
 		Option.flatMap(flight => journeyOf(flights, flight)),
 		Option.flatMap(journey => Array.get(journey, legIndexOf(journey, now))),
 		Option.match({onNone: () => target.id, onSome: flight => flight.id})
@@ -214,18 +346,20 @@ export function openedFlight(flights: FlightList, target: {day: boolean; id: Fli
 
 // The change from one flight to the next in words: "1h 15m to change", tight with what it was booked as.
 export function changeWords(feeder: Flight, flight: Flight) {
-	const change = changeOf(feeder, flight)
-	return {
-		label: `${spanLabel(change.now)} to change`,
-		tight: change.tight,
-		was: Option.liftPredicate(`was ${spanLabel(change.booked)}`, () => change.tight)
-	}
+	return Option.match(changeOf(feeder, flight), {
+		onNone: () => ({label: 'Connection at risk', tight: true, was: Option.some('Inbound flight diverted')}),
+		onSome: change => ({
+			label: `${spanLabel(change.now)} to change`,
+			tight: change.tight,
+			was: Option.liftPredicate(`was ${spanLabel(change.booked)}`, () => change.tight)
+		})
+	})
 }
 
 // What the step's time large is counted to, in words: "in 25 min", "boards in 45 min", "at 15:02".
-function timeLeft(props: ReturnType<typeof activityProps>, now: DateTime.Utc) {
+function timeLeft(props: ReturnType<typeof flightWords>, now: DateTime.Utc) {
 	return Option.match(props.deadline, {
-		onNone: () => `${String.toLowerCase(props.until)} ${props.untilValue}`,
+		onNone: () => String.trim(`${String.toLowerCase(props.until)} ${props.untilValue}`),
 		onSome: at => {
 			const left = inSpan(DateTime.distance(now, at))
 			if (props.phase === 'gate') return `boards ${left}`
@@ -237,7 +371,7 @@ function timeLeft(props: ReturnType<typeof activityProps>, now: DateTime.Utc) {
 
 // The next step large, as the Live Activity words it: "Airport by", "09:30", "in 50 min".
 export function heroOf(journey: Journey, current: Step, now: DateTime.Utc, travel: readonly TravelTime[]) {
-	const props = activityProps(journey, current, travel, isStale(current.flight, now))
+	const props = flightWords(journey, current, travel)
 	return {
 		label: props.label,
 		pending: props.pending,
@@ -260,15 +394,29 @@ export type Hero = {
 
 // The change to a connection still ahead, said large: "To change in London", "1h 15m", "was 2h 05m".
 export function changeHero(feeder: Flight, flight: Flight) {
-	const change = changeWords(feeder, flight)
-	return {
-		label: `To change in ${cityOf(feeder.to)}`,
-		pending: false,
-		problem: Option.liftPredicate<RowProblem>('warn', () => change.tight),
-		right: Option.getOrElse(change.was, Function.constant('')),
-		value: spanLabel(changeOf(feeder, flight).now),
-		was: Option.none()
-	} satisfies Hero
+	return Option.match(changeOf(feeder, flight), {
+		onNone: () =>
+			({
+				label: 'Connection at risk',
+				pending: false,
+				problem: Option.some('warn'),
+				right: 'Inbound flight diverted',
+				value: 'Unknown',
+				was: Option.none()
+			}) satisfies Hero,
+		onSome: change =>
+			({
+				label: `To change in ${cityOf(feeder.to)}`,
+				pending: false,
+				problem: Option.liftPredicate<RowProblem>('warn', () => change.tight),
+				right: Boolean.match(change.tight, {
+					onFalse: Function.constant(''),
+					onTrue: () => `was ${spanLabel(change.booked)}`
+				}),
+				value: spanLabel(change.now),
+				was: Option.none()
+			}) satisfies Hero
+	})
 }
 
 // The next step of the day the first coming flight belongs to, the whole day counted, so a connection never asks to leave for its airport.
@@ -298,7 +446,7 @@ export function troubleOf(flight: Flight, now: DateTime.Utc) {
 		if (live.state === 'diverted') return Option.some<ListProblem>({reason: 'Diverted', status: 'error'})
 		return Option.liftPredicate<ListProblem>(
 			{reason: `Updated ${clockIn(live.checkedAt, flight.from.timeZone)}`, status: 'warning'},
-			() => isStale(flight, now)
+			() => gateAt(flight, now).stale
 		)
 	})
 }
@@ -331,7 +479,7 @@ function stepsOfFlight(flight: Flight, next: Option.Option<Flight>, now: DateTim
 		'Terminal',
 		Option.flatMap(flight.live, live => live.departureTerminal)
 	)
-	const gate = Option.flatMap(flight.live, live => live.departureGate)
+	const gate = gateAt(flight, now).current
 	const seat = labelled(
 		'seat',
 		travellersLine(flight, traveller => traveller.seat)
@@ -404,7 +552,18 @@ export type NextBoard = {hero: Hero; line: Option.Option<string>}
 
 // The next step above a laptop's fold in place of the change: its label large, its time with the gate for boarding, and its small print under it. Only a trip with a change to come has one.
 export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
-	if (Option.isNone(boardChangeOf(flights, now))) return Option.none<NextBoard>()
+	const change = pipe(
+		nextJourney(flights, now),
+		Option.flatMap(journey => {
+			const index = legIndexOf(journey, now)
+			return Option.all({feeder: Array.get(journey, index), next: Array.get(journey, index + 1)})
+		}),
+		Option.getOrUndefined
+	)
+	if (change === undefined) return Option.none<NextBoard>()
+	if (divertedOf(change.feeder)) {
+		return Option.some({hero: changeHero(change.feeder, change.next), line: Option.none()})
+	}
 	const steps = stepsOf(flights, now)
 	return pipe(
 		Array.findFirst(steps, step => DateTime.isGreaterThanOrEqualTo(step.at, now)),

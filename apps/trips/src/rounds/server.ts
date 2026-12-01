@@ -19,10 +19,11 @@ import {Apns} from '@deslop/runtime/server/apns'
 
 import {Activities} from '#activities/server.ts'
 import type {RoundState} from '#activities/server.ts'
+import {latestBoard, retryBoard} from '#flights/board.ts'
 import {Flights} from '#flights/server.ts'
-import {journeysOf} from '#flights/shared.ts'
+import {flightIndex} from '#itinerary/shared.ts'
 import {activeWindow, alertsOf, expiredActivities} from '#push/policy.ts'
-import {Push, asPushReadError, asPushSaveError} from '#push/server.ts'
+import {Push, asPushSaveError} from '#push/server.ts'
 
 // Each round shows the day's Live Activities and sends the alerts that came due; one follows every registration and every change of the flights, and one each half minute.
 export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/server/Rounds', {
@@ -41,22 +42,26 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 		const tick = pipe(
 			Effect.gen(function* () {
 				if (!apns.enabled) return
+				const latest = yield* latestBoard(flights.watch)
+				if (latest === undefined) return
+
 				const now = yield* DateTime.now
-				const all = yield* flights.list
 				const state = yield* roundState
-				const travel = yield* asPushReadError(flights.travel)
-				const context = {flights: all, travel}
-				const alerts = Record.fromIterableWith(all, flight => [flight.id, alertsOf(flight, now, context)] as const)
-				const journeys = journeysOf(all)
+
+				const alerts = Record.fromIterableWith(
+					latest.flights,
+					flight => [flight.id, alertsOf(flight, now, latest)] as const
+				)
+				const journeys = flightIndex(latest.flights).journeys
 				// The activities go first, so a change one tells itself is no notification as well.
 				yield* Effect.forEach(
 					journeys,
 					journey =>
 						pipe(
-							activeWindow(journey, now, travel),
+							activeWindow(journey, now, latest.travel),
 							Option.match({
 								onNone: () => Effect.void,
-								onSome: window => activities.show(journey, window, now, state, {alerts, travel})
+								onSome: window => activities.show(journey, window, now, state, {alerts, travel: latest.travel})
 							}),
 							Effect.ignore({
 								log: 'Warn',
@@ -66,7 +71,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 					{concurrency: 1, discard: true}
 				)
 				yield* Effect.forEach(
-					all,
+					latest.flights,
 					flight =>
 						Effect.ignore(push.announce(flight, now, alerts[flight.id] ?? []), {
 							log: 'Warn',
@@ -75,7 +80,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 					{concurrency: 1, discard: true}
 				)
 				yield* Effect.forEach(
-					expiredActivities(state.activities, journeys, now, travel),
+					expiredActivities(state.activities, journeys, now, latest.travel),
 					activity =>
 						Effect.ignore(activities.finish(activity, now), {log: 'Warn', message: 'An activity was not ended'}),
 					{concurrency: 1, discard: true}
@@ -84,7 +89,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 				yield* pipe(
 					Effect.andThen(
 						activities.forgetEndedBefore(DateTime.subtractDuration(now, Duration.days(2))),
-						push.forgetAlertsExcept(Array.map(all, flight => flight.id))
+						push.forgetAlertsExcept(Array.map(latest.flights, flight => flight.id))
 					),
 					sql.withTransaction,
 					asPushSaveError
@@ -99,6 +104,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 		yield* Effect.forkScoped(
 			pipe(
 				flights.watch,
+				retryBoard,
 				Stream.debounce('2 seconds'),
 				Stream.runForEach(() => tick),
 				Effect.ignore({log: 'Warn', message: 'The flights stopped reaching the push rounds'})
