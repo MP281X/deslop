@@ -11,7 +11,6 @@ import {spendReportView} from '#ai-metering/view.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keyRow, keySheetOf} from '#ai-proxy/view.ts'
 import {serverRow} from '#connections/view.ts'
-import {CHART_NOW} from '#usage/screen.ts'
 
 // A column of its own beside the other when the pane is wide.
 const COLUMNS = {alignItems: 'flex-start', display: 'flex', flexDirection: 'row', gap: 12} as const
@@ -89,11 +88,7 @@ function spendSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, 
 			'payers',
 			'Payer totals · entire range',
 			Array.map(screen.aiUsage.rows ?? [], row =>
-				ui.row(host, {
-					active: false,
-					item: row.item,
-					trailing: ui.metric(host, {trend: {now: CHART_NOW, readings: row.readings}, value: row.item.trailing})
-				})
+				ui.row(host, {active: false, item: row.item, trailing: ui.metric(host, {trend: row, value: row.item.trailing})})
 			)
 		),
 		...sectionRows(host, ui, 'spend', 'AI spend', [

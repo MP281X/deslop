@@ -51,19 +51,18 @@ export function seriesOf<A>(range: UsageRange, value: (at: DateTime.Utc) => A) {
 	return Array.makeBy(range.count, index => value(startOf(range, index)))
 }
 
-// The shared chart's axis is one hour long; scale the elapsed bucket edges into it.
-export function bucketReadings(range: UsageRange, values: readonly Option.Option<number>[]) {
-	const start = DateTime.toEpochMillis(range.from)
-	const end = DateTime.toEpochMillis(range.sampledAt)
-	const scale = Duration.toMillis(HOUR) / Number.max(1, end - start)
-	function position(time: DateTime.Utc) {
-		return DateTime.makeUnsafe((Number.min(end, DateTime.toEpochMillis(time)) - start) * scale)
+export function usageWindow(range: UsageRange) {
+	return {
+		duration: Duration.max(Duration.millis(1), DateTime.distance(range.from, range.sampledAt)),
+		now: range.sampledAt
 	}
-	return Array.map(values, (value, index) => ({
-		from: position(startOf(range, index)),
-		time: position(startOf(range, index + 1)),
-		value
-	}))
+}
+
+export function bucketReadings(range: UsageRange, values: readonly Option.Option<number>[]) {
+	return Array.map(values, (value, index) => {
+		const at = startOf(range, index)
+		return {at, from: at, time: DateTime.min(range.sampledAt, startOf(range, index + 1)), value}
+	})
 }
 
 // Compare a row's buckets to its own peak. Adjacent equal buckets make one stroke.
@@ -74,10 +73,19 @@ export function callTrend(range: UsageRange, values: readonly number[]) {
 		Array.map(values, value => Option.some(4 + (92 * value) / peak))
 	)
 	if (!Array.isArrayNonEmpty(readings)) return []
+	const start = DateTime.toEpochMillis(range.from)
+	const scale = Duration.toMillis(HOUR) / Duration.toMillis(usageWindow(range).duration)
+	function position(time: DateTime.Utc) {
+		return DateTime.makeUnsafe((DateTime.toEpochMillis(time) - start) * scale)
+	}
 	return pipe(
 		readings,
 		Array.groupWith((left, right) => Equal.equals(left.value, right.value)),
-		Array.map(group => ({...Array.headNonEmpty(group), time: Array.lastNonEmpty(group).time}))
+		Array.map(group => ({
+			from: position(Array.headNonEmpty(group).from),
+			time: position(Array.lastNonEmpty(group).time),
+			value: Array.headNonEmpty(group).value
+		}))
 	)
 }
 
@@ -89,8 +97,10 @@ function rulerLabel(frame: TimeFrame, at: DateTime.Utc) {
 export function callsChart(frame: TimeFrame, range: UsageRange, values: readonly number[]): HistoryOptions {
 	const peak = Array.reduce(values, 0, Number.max)
 	return {
+		...usageWindow(range),
 		empty: 'No calls',
-		now: CHART_NOW,
+		pointKey: `calls:${frame}`,
+		pointLabel: 'Calls',
 		readings: Boolean.match(peak === 0, {
 			onFalse: () => bucketReadings(range, Array.map(values, Option.some)),
 			onTrue: Array.empty

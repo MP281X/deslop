@@ -87,6 +87,10 @@ export type HistoryOptions = {
 	duration?: Duration.Duration | Absent
 	empty: string
 	now: DateTime.Utc
+	// Changes only when another chart or range replaces this one, not on live ticks.
+	pointKey: string
+	pointLabel: string
+	pointPrefix?: string | Absent
 	readings: readonly Reading[]
 	restarts: readonly DateTime.Utc[]
 	// The labels under the plot, oldest first, such as `ruler` for the last hour.

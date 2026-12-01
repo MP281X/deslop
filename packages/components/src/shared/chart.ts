@@ -1,5 +1,8 @@
-import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, pipe} from 'effect'
+import {UiSchema} from '@effect/ui'
 
+import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
+
+import type {HistoryOptions} from '#src/shared/components.ts'
 import type {Absent} from '#src/shared/model.ts'
 
 const STEPS = [1, 2, 2.5, 5, 10]
@@ -8,7 +11,14 @@ export const HOUR = Duration.hours(1)
 
 export const PERCENT = 100
 
-export type Reading = {from: DateTime.Utc; time: DateTime.Utc; value: Option.Option<number>}
+export type Reading = {
+	from: DateTime.Utc
+	time: DateTime.Utc
+	value: Option.Option<number>
+	// Buckets are drawn over an interval, but their recorded time is its start.
+	at?: DateTime.Utc | Absent
+	approximate?: boolean | Absent
+}
 type Segment = {left: number; right: number; value: number}
 
 // Every trace and marker maps timestamps onto the same rolling window.
@@ -32,6 +42,109 @@ function closeArea(area: string) {
 // A value's distance from the top of a plot that ends at `max`.
 function level(value: number, max: number) {
 	return 100 - Number.clamp((value / max) * 100, {maximum: 100, minimum: 0})
+}
+
+type PointSeries = {label: string; prefix?: string | Absent; readings: readonly Reading[]; unit: string}
+type PointValue = {label: string; text: string; value?: number}
+type SamplePoint = {at: number; left: number; values: readonly PointValue[]}
+
+export const PointMessage = UiSchema.TaggedEnum({Point: {at: Schema.optional(Schema.Finite)}})
+
+// Join on the recorded instant, never the painted step or the nearest value in another series.
+export function sampledPoints(series: readonly PointSeries[], now: DateTime.Utc, duration = HOUR) {
+	return pipe(
+		series,
+		Array.flatMap((line, index) =>
+			pipe(
+				line.readings,
+				Array.map(reading => {
+					const instant = reading.at ?? reading.time
+					const left = axisPosition(instant, now, duration)
+					return pipe(
+						reading.value,
+						Option.filter(() => left >= 0 && left <= 100),
+						Option.map(value => ({
+							at: DateTime.toEpochMillis(instant),
+							index,
+							left,
+							text: `${Boolean.match(reading.approximate === true, {onFalse: Function.constant(''), onTrue: Function.constant('~')})}${line.prefix ?? ''}${value}${line.unit}`,
+							value
+						}))
+					)
+				}),
+				Array.getSomes
+			)
+		),
+		Array.groupBy(point => String.String(point.at)),
+		Record.values,
+		Array.map(group => {
+			const first = Array.headNonEmpty(group)
+			const byIndex = Record.fromIterableBy(group, point => String.String(point.index))
+			return {
+				at: first.at,
+				left: first.left,
+				values: Array.map(series, (line, index) =>
+					pipe(
+						byIndex,
+						Record.get(String.String(index)),
+						Option.match({
+							onNone: () => ({label: line.label, text: '—'}),
+							onSome: point => ({label: line.label, text: point.text, value: point.value})
+						})
+					)
+				)
+			} satisfies SamplePoint
+		}),
+		Array.sort(Order.mapInput(Number.Order, (point: SamplePoint) => point.at))
+	)
+}
+
+export function historyPoints(options: HistoryOptions) {
+	return sampledPoints(
+		[{label: options.pointLabel, prefix: options.pointPrefix, readings: options.readings, unit: options.unit}],
+		options.now,
+		options.duration
+	)
+}
+
+export function pointNear(points: readonly SamplePoint[], left: number) {
+	return Array.reduce(points, Option.none<SamplePoint>(), (nearest, point) =>
+		pipe(
+			nearest,
+			Option.exists(previous => Math.abs(previous.left - left) <= Math.abs(point.left - left)),
+			Boolean.match({onFalse: () => Option.some(point), onTrue: () => nearest})
+		)
+	)
+}
+
+export function stepPoint(points: readonly SamplePoint[], at: number | Absent, forward: boolean) {
+	const by = Boolean.match(forward, {onFalse: Function.constant(-1), onTrue: Function.constant(1)})
+	return pipe(
+		points,
+		Array.findFirstIndex(point => point.at === at),
+		Option.match({
+			onNone: () => Boolean.match(forward, {onFalse: () => Array.last(points), onTrue: () => Array.head(points)}),
+			onSome: current => Array.get(points, Number.clamp(current + by, {maximum: points.length - 1, minimum: 0}))
+		})
+	)
+}
+
+export function pointReadout(point: SamplePoint, max: number) {
+	const time = pipe(
+		DateTime.formatIso(DateTime.makeUnsafe(point.at)),
+		String.replace('T', ' '),
+		String.replace(/(?:\.000)?Z$/u, ' UTC')
+	)
+	return {
+		left: point.left,
+		marks: Array.flatMap(point.values, item =>
+			Option.toArray(
+				Option.map(Option.fromUndefinedOr(item.value), value => ({label: item.label, top: level(value, max)}))
+			)
+		),
+		time,
+		values: Array.map(point.values, item => `${item.label} ${item.text}`)
+	}
 }
 
 // Clip readings to the window; missing readings break a trace instead of showing a zero.

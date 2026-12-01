@@ -1,19 +1,189 @@
-import type {Native} from '@effect/ui-native'
-import {Css} from '@effect/ui-native/kit'
+import {Component, Mount} from '@effect/ui'
+import {Native} from '@effect/ui-native'
+import type {NativeHost} from '@effect/ui-native'
+import {Css, Pan} from '@effect/ui-native/kit'
+import type {Gesture} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Function, Number, Option, String, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	Effect,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import {Measured} from './design.ts'
 import {nativeStyles} from './theme.ts'
 
-import {PERCENT, gapSpans, historyChart, restartPositions, traceSegments} from '#src/shared/chart.ts'
+import {
+	PERCENT,
+	PointMessage,
+	gapSpans,
+	historyChart,
+	historyPoints,
+	pointNear,
+	pointReadout,
+	restartPositions,
+	traceSegments
+} from '#src/shared/chart.ts'
 import type {HistoryOptions, SparklineOptions} from '#src/shared/components.ts'
+import type {Absent} from '#src/shared/model.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
 const POSITION = 'absolute'
+
+const PlotNode = Mount.make(
+	'KeepChartPlot',
+	{
+		args: {
+			capture: Schema.declare((value): value is (node: NativeHost.NativeNode) => void => Predicate.isFunction(value))
+		}
+	},
+	(node: NativeHost.NativeNode, _initial, changes) =>
+		pipe(
+			changes,
+			Stream.runForEach(args => Effect.sync(() => args.capture(node))),
+			Effect.as(Component.noop)
+		)
+)
+
+function scrubPoint(points: ReturnType<typeof historyPoints>, node: NativeHost.NativeNode | Absent, gesture: Gesture) {
+	if (gesture.numberActiveTouches !== 1 || node?.shadow === undefined) return undefined
+	const rect = node.host.ui.getBoundingClientRect(node.shadow, true)
+	if (Predicate.isNullish(rect)) return undefined
+	const [x = 0, y = 0, width = 0, height = 0] = rect
+	if (width <= 0 || gesture.moveX < x || gesture.moveX > x + width || gesture.moveY < y || gesture.moveY > y + height) {
+		return undefined
+	}
+	return pipe(
+		pointNear(points, ((gesture.moveX - x) / width) * PERCENT),
+		Option.map(point => point.at),
+		Option.getOrUndefined
+	)
+}
+
+const Scrub = Native.component({
+	message: PointMessage,
+	model: Schema.UndefinedOr(Schema.Finite),
+	name: 'DesignChartScrub'
+}).make({
+	init: Function.constUndefined,
+	parts: (p, at) => ({
+		at,
+		track: p.part('view', (plot, points: ReturnType<typeof historyPoints>) => {
+			if (Array.isArrayEmpty(points)) return plot
+			const node = MutableRef.make<NativeHost.NativeNode | Absent>(undefined)
+			const element = plot.onMount(
+				PlotNode({
+					capture: target => {
+						MutableRef.set(node, target)
+					}
+				})
+			)
+			function picked(gesture: Gesture) {
+				return scrubPoint(points, MutableRef.get(node), gesture)
+			}
+			return Pan(
+				{view: element},
+				{
+					element,
+					onCancel: () => PointMessage.Point({}),
+					onEnd: () => PointMessage.Point({}),
+					onMove: gesture => {
+						const next = picked(gesture)
+						if (next === at) return undefined
+						return PointMessage.Point({at: next})
+					},
+					onStart: gesture => {
+						const next = picked(gesture)
+						if (next === undefined) return undefined
+						return PointMessage.Point({at: next})
+					},
+					props: {axis: 'x', threshold: 6}
+				}
+			)
+		})
+	}),
+	update: {Point: ($, point) => $.set(point.at)}
+})
+
+function PointReadout<M>(h: Native.H<M>, point: ReturnType<typeof pointReadout>, hue: string, scheme: Scheme) {
+	const palette = palettes[scheme]
+	const label = {color: palette.surface, fontSize: 12, fontVariant: ['tabular-nums'] as const}
+	return h.view
+		.prop('pointerEvents', 'none')
+		.style({inset: 0, position: POSITION})
+		.children(
+			h.view.style({
+				backgroundColor: palette.secondary,
+				bottom: 0,
+				left: `${point.left}%`,
+				position: POSITION,
+				top: 0,
+				width: 1
+			}),
+			Array.map(point.marks, mark =>
+				h.view
+					.key(mark.label)
+					.style({
+						backgroundColor: hue,
+						borderColor: palette.surface,
+						borderRadius: 5,
+						borderWidth: 2,
+						height: 10,
+						left: `${point.left}%`,
+						marginLeft: -5,
+						marginTop: -5,
+						position: POSITION,
+						top: `${mark.top}%`,
+						width: 10
+					})
+			),
+			h.view
+				.style({
+					alignItems: Boolean.match(point.left < 25, {
+						onFalse: () =>
+							Boolean.match(point.left > 75, {
+								onFalse: Function.constant('center' as const),
+								onTrue: Function.constant('flex-end' as const)
+							}),
+						onTrue: Function.constant('flex-start' as const)
+					}),
+					left: 0,
+					position: POSITION,
+					right: 0,
+					top: 4
+				})
+				.children(
+					h.view
+						.style({
+							backgroundColor: palette.ink,
+							borderRadius: 8,
+							columnGap: 8,
+							flexDirection: 'row',
+							flexWrap: 'wrap',
+							maxWidth: '100%',
+							paddingHorizontal: 8,
+							paddingVertical: 4,
+							rowGap: 2
+						})
+						.children(
+							h.text.style(label).children(point.time),
+							Array.map(point.values, value => h.text.key(value).style(label).children(value))
+						)
+				)
+		)
+}
 
 // A folded Duo is the only screen under 600 wide. The plot is 200 tall, 150 beside a list and 110 on the folded screen, and in landscape never over 22% of the window's height.
 function plotHeight(width: number) {
@@ -190,91 +360,105 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions,
 					Boolean.match(empty, {
 						onFalse: () =>
 							h.view.style({marginTop: 10, paddingRight: 52}).children(
-								h.view.style({height: plot}).children(
-									Fill(h, hue, plotted, palette.surface),
-									Array.map(plotted.levels, level =>
-										h.view
-											.key(`line-${level.top}`)
-											.style({
-												backgroundColor: palette.rule,
-												height: 1,
-												left: 0,
-												position: POSITION,
-												right: 0,
-												top: `${level.top}%`
-											})
-									),
-									Trace(h, plotted.segments, hue, 2),
-									Array.map(plotted.restarts, (at, index) =>
-										h.view
-											.key(`restart-${index}`)
-											.style({
-												backgroundColor: palette.error,
-												bottom: 0,
-												left: `${at}%`,
-												position: POSITION,
-												top: 0,
-												width: 1
-											})
-									),
-									plotted.peak !== undefined &&
-										h.view.style({
-											backgroundColor: palette.ink,
-											borderRadius: 3.5,
-											height: 7,
-											left: `${plotted.peak.left}%`,
-											marginLeft: -3.5,
-											marginTop: -3.5,
-											position: POSITION,
-											top: `${plotted.peak.top}%`,
-											width: 7
-										}),
-									plotted.end !== undefined &&
-										h.view.style({
-											backgroundColor: hue,
-											borderColor: palette.surface,
-											borderRadius: 5,
-											borderWidth: 2,
-											height: 10,
-											left: `${plotted.end.left}%`,
-											marginLeft: -5,
-											marginTop: -5,
-											position: POSITION,
-											top: `${plotted.end.top}%`,
-											width: 10
-										}),
-									plotted.end !== undefined &&
-										h.text
-											.style({
-												color: hue,
-												fontSize: 12,
-												fontWeight: '600',
-												left: `${plotted.end.left}%`,
-												marginLeft: 10,
-												marginTop: -8,
-												position: POSITION,
-												top: `${plotted.end.top}%`
-											})
-											.children(plotted.end.value),
-									pipe(
-										plotted.levels,
-										Array.filter(level => !level.hidden),
-										Array.map(level =>
-											h.text
-												.key(`level-${level.top}`)
-												.style({
-													...styles.scale,
-													fontFamily: 'ui-monospace',
-													left: '100%',
-													marginLeft: 8,
-													marginTop: -7,
-													position: POSITION,
-													top: `${level.top}%`
-												})
-												.children(level.label)
+								Scrub(h, {
+									key: options.pointKey,
+									view: cursor => {
+										const points = historyPoints(options)
+										const readout = Option.getOrUndefined(
+											pipe(
+												points,
+												Array.findFirst(point => point.at === cursor.at),
+												Option.map(point => pointReadout(point, plotted.max))
+											)
 										)
-									)
-								),
+										return cursor.track(h.view.style({height: plot}), points).children(
+											Fill(h, hue, plotted, palette.surface),
+											Array.map(plotted.levels, level =>
+												h.view
+													.key(`line-${level.top}`)
+													.style({
+														backgroundColor: palette.rule,
+														height: 1,
+														left: 0,
+														position: POSITION,
+														right: 0,
+														top: `${level.top}%`
+													})
+											),
+											Trace(h, plotted.segments, hue, 2),
+											Array.map(plotted.restarts, (at, index) =>
+												h.view
+													.key(`restart-${index}`)
+													.style({
+														backgroundColor: palette.error,
+														bottom: 0,
+														left: `${at}%`,
+														position: POSITION,
+														top: 0,
+														width: 1
+													})
+											),
+											plotted.peak !== undefined &&
+												h.view.style({
+													backgroundColor: palette.ink,
+													borderRadius: 3.5,
+													height: 7,
+													left: `${plotted.peak.left}%`,
+													marginLeft: -3.5,
+													marginTop: -3.5,
+													position: POSITION,
+													top: `${plotted.peak.top}%`,
+													width: 7
+												}),
+											plotted.end !== undefined &&
+												h.view.style({
+													backgroundColor: hue,
+													borderColor: palette.surface,
+													borderRadius: 5,
+													borderWidth: 2,
+													height: 10,
+													left: `${plotted.end.left}%`,
+													marginLeft: -5,
+													marginTop: -5,
+													position: POSITION,
+													top: `${plotted.end.top}%`,
+													width: 10
+												}),
+											plotted.end !== undefined &&
+												h.text
+													.style({
+														color: hue,
+														fontSize: 12,
+														fontWeight: '600',
+														left: `${plotted.end.left}%`,
+														marginLeft: 10,
+														marginTop: -8,
+														position: POSITION,
+														top: `${plotted.end.top}%`
+													})
+													.children(plotted.end.value),
+											pipe(
+												plotted.levels,
+												Array.filter(level => !level.hidden),
+												Array.map(level =>
+													h.text
+														.key(`level-${level.top}`)
+														.style({
+															...styles.scale,
+															fontFamily: 'ui-monospace',
+															left: '100%',
+															marginLeft: 8,
+															marginTop: -7,
+															position: POSITION,
+															top: `${level.top}%`
+														})
+														.children(level.label)
+												)
+											),
+											readout !== undefined && PointReadout(h, readout, hue, scheme)
+										)
+									}
+								}),
 								h.view.style({flexDirection: 'row', justifyContent: 'space-between', marginTop: 8}).children(
 									Array.map(options.ruler, label =>
 										h.text

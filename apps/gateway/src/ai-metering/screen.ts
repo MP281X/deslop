@@ -26,7 +26,7 @@ import {GatewayReadFailure} from '#reads'
 import {AiUsageWindow} from './contract.ts'
 import type {AiUsageBreakdown, AiUsageBucket, SpendSource} from './contract.ts'
 
-import {CHART_NOW, bucketReadings, seriesOf} from '#usage/screen.ts'
+import {bucketReadings, seriesOf, usageWindow} from '#usage/screen.ts'
 
 const PAYERS = {
 	balance: 'Zen balance',
@@ -112,6 +112,7 @@ export function payerRows(window: AiUsageWindow) {
 				title: PAYERS[total.spendSource],
 				trailing: costOf(total.costUsd, uncertainCost(total))
 			},
+			...usageWindow(window.range),
 			readings: bucketReadings(window.range, values)
 		}
 	})
@@ -240,19 +241,38 @@ export function spendReport(
 	const byTime = Array.groupBy(picked, row => `${DateTime.toEpochMillis(row.at)}`)
 	const measured = seriesOf(window.range, at => {
 		const rows = byTime[`${DateTime.toEpochMillis(at)}`]
-		if (rows === undefined) return Option.some(0)
-		return valueOf(amounts(rows), metric)
+		if (rows === undefined) return {approximate: false, value: Option.some(0)}
+		const total = amounts(rows)
+		return {
+			approximate: Boolean.match(metric === 'Cost', {
+				onFalse: () => total.tokensUncertain,
+				onTrue: () => total.costUncertain
+			}),
+			value: valueOf(total, metric)
+		}
 	})
 	const total = amounts(picked)
+	const filter = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(focus), focusLabel))
 	return {
 		apps: reportRows(rowsFor('App'), metric, row => SpendFocus.cases.App.make({value: row.app}), focus),
 		buckets: reportRows(rowsFor('Bucket'), metric, row => SpendFocus.cases.Bucket.make({at: row.at}), focus),
 		chart: {
+			...usageWindow(window.range),
 			empty: 'No measured totals',
-			now: CHART_NOW,
+			pointKey: `${period}:${selectedGroup}:${metric}:${pipe(Option.fromUndefinedOr(focus), Option.map(focusKey), Option.getOrElse(Function.constant('')))}`,
+			pointLabel: metric,
+			pointPrefix: Boolean.match(metric === 'Cost', {onFalse: Function.constUndefined, onTrue: Function.constant('$')}),
 			readings: Option.match(valueOf(total, metric), {
 				onNone: Array.empty,
-				onSome: () => bucketReadings(window.range, measured)
+				onSome: () =>
+					Array.zipWith(
+						bucketReadings(
+							window.range,
+							Array.map(measured, item => item.value)
+						),
+						measured,
+						(reading, item) => ({...reading, approximate: item.approximate})
+					)
 			}),
 			restarts: [],
 			ruler: [bucketLabel(window.range.from), 'Current bucket (partial)'],
@@ -264,7 +284,7 @@ export function spendReport(
 			{label: 'Cost', value: costOf(total.costUsd, total.costUncertain)},
 			{label: 'Tokens', value: tokenTotal(total)}
 		],
-		filter: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(focus), focusLabel)),
+		filter,
 		group: selectedGroup,
 		groups: Array.filter(SpendGroup.literals, name => name === selectedGroup || byGroup[name] !== undefined),
 		hasCalls: Array.isArrayNonEmpty(picked),

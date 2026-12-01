@@ -31,6 +31,8 @@ export function historyChart<H, C, S>(
 		duration: screen.duration,
 		empty: `No CPU readings in the ${label}`,
 		now: screen.now,
+		pointKey: `${screen.id}:${screen.range}`,
+		pointLabel: 'CPU',
 		readings,
 		restarts,
 		ruler: RULERS[screen.range],

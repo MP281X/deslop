@@ -2,7 +2,17 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option, pipe} from 'effect'
 
-import {PERCENT, axisPosition, gapSpans, historyChart, tracePaths} from '#src/shared/chart.ts'
+import {
+	PERCENT,
+	axisPosition,
+	gapSpans,
+	historyChart,
+	pointNear,
+	pointReadout,
+	sampledPoints,
+	stepPoint,
+	tracePaths
+} from '#src/shared/chart.ts'
 
 function time(minute: number) {
 	return DateTime.makeUnsafe(minute * 60_000)
@@ -124,4 +134,54 @@ it('projects the same readings and recent restart into different rolling windows
 	])
 	assert.strictEqual(longer.max, 100)
 	assert.strictEqual(hourly.max, 80)
+})
+
+it('reads only exact sample instants and leaves unmatched series blank', () => {
+	const points = sampledPoints(
+		[
+			{
+				label: 'CPU',
+				readings: [reading(5, 15, 2.41783), {from: time(15), time: time(30), value: Option.none()}, reading(40, 60, 0)],
+				unit: '%'
+			},
+			{
+				label: 'API',
+				prefix: '$',
+				readings: [{...reading(15, 30, 0.000123), approximate: true, at: time(15)}],
+				unit: ''
+			},
+			...Array.makeBy(10, i => ({label: `Worker ${i + 1}`, readings: [reading(40, 60, i)], unit: '%'}))
+		],
+		now
+	)
+	const left = Option.getOrThrow(pointNear(points, 0))
+	const right = Option.getOrThrow(pointNear(points, 100))
+	assert.strictEqual(left.left, 25)
+	assert.strictEqual(right.left, 100)
+	assert.strictEqual(Option.getOrThrow(pointNear(points, 50)).at, left.at)
+	assert.strictEqual(Option.getOrThrow(stepPoint(points, left.at, false)).at, left.at)
+	assert.strictEqual(Option.getOrThrow(stepPoint(points, right.at, false)).at, left.at)
+	assert.strictEqual(Option.getOrThrow(stepPoint(points, right.at, true)).at, right.at)
+	assert.deepStrictEqual(Array.take(pointReadout(left, 100).values, 3), [
+		'CPU 2.41783%',
+		'API ~$0.000123',
+		'Worker 1 —'
+	])
+	assert.deepStrictEqual(Array.take(pointReadout(right, 100).values, 3), ['CPU 0%', 'API —', 'Worker 1 0%'])
+	assert.lengthOf(pointReadout(right, 100).values, 12)
+})
+
+it('keeps the recorded time and value as the live window moves', () => {
+	const at = DateTime.makeUnsafe(59 * 60_000 + 123)
+	const series = [{label: 'CPU', readings: [{...reading(50, 59, 5), time: at}, reading(59, 60, 10)], unit: '%'}]
+	const short = sampledPoints(series, time(59.5), Duration.minutes(10))
+	const long = sampledPoints(series, time(60.5), Duration.days(30))
+	const before = pointReadout(Option.getOrThrow(Array.head(short)), 100)
+	const after = pointReadout(Option.getOrThrow(Array.head(long)), 100)
+	assert.notStrictEqual(before.left, after.left)
+	assert.strictEqual(before.time, '1970-01-01 00:59:00.123 UTC')
+	assert.strictEqual(after.time, before.time)
+	assert.deepStrictEqual(after.values, before.values)
+	assert.lengthOf(short, 1)
+	assert.lengthOf(long, 2)
 })
