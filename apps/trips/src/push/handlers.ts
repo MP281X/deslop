@@ -1,5 +1,7 @@
 import {Effect, pipe} from 'effect'
 
+import {identifyRequestOf} from '@deslop/runtime/server/auth'
+
 import {PushRpcs} from './contract.ts'
 import {Push} from './server.ts'
 
@@ -13,7 +15,11 @@ export const pushHandlers = PushRpcs.toLayerHandler(
 		const push = yield* Push
 		const activities = yield* Activities
 		const rounds = yield* Rounds
-		return input =>
-			pipe(push.register(input), Effect.andThen(activities.clearStartHold(input)), Effect.andThen(rounds.registered))
+		return (input, options) =>
+			pipe(
+				push.register(input, identifyRequestOf(options.headers, 'verify').session),
+				Effect.andThen(activities.clearStartHold(input)),
+				Effect.andThen(rounds.registered)
+			)
 	})
 )

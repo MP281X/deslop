@@ -1,0 +1,75 @@
+import {Array, Config, DateTime, Effect, Option, Schema} from 'effect'
+
+import {Digest} from 'effect/crypto'
+import {Base64Url} from 'effect/encoding'
+import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {SqlClient, SqlSchema} from 'effect/sql'
+
+import {PushError} from './contract.ts'
+
+type SessionIds = typeof SessionIds.Type
+const SessionIds = Schema.Array(Schema.String)
+
+export const pushSessions = Effect.gen(function* () {
+	const issuer = yield* Config.option(Config.String('AUTH_URL'))
+	const http = yield* HttpClient.HttpClient
+	const digest = yield* Digest.Digest
+	const sql = yield* SqlClient.SqlClient
+	const sessions = SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Schema.Struct({sessionId: Schema.String}),
+		execute: () => sql`SELECT DISTINCT sessionId FROM devices WHERE sessionId IS NOT NULL`
+	})
+	const active = Effect.fnUntraced(
+		function* (ids: readonly string[]) {
+			const url = Option.getOrUndefined(Option.map(issuer, origin => new URL('/api/sessions/active', origin).href))
+			if (url === undefined || Array.isReadonlyArrayEmpty(ids)) return ids
+			const response = yield* HttpClientResponse.filterStatusOk(
+				yield* http.execute(yield* HttpClientRequest.bodyJson(HttpClientRequest.post(url), ids))
+			)
+			return yield* HttpClientResponse.schemaBodyJson(SessionIds)(response)
+		},
+		Effect.timeout('10 seconds'),
+		Effect.mapError(cause => PushError.make({cause, message: 'Auth could not verify the push sessions.'}))
+	)
+
+	const bind = Effect.fnUntraced(function* (secret: Option.Option<string>) {
+		const credential = Option.getOrUndefined(secret)
+		if (Option.isNone(issuer) || credential === undefined) return Option.none<string>()
+		const id = Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(credential)))
+		if (!Array.contains(yield* active([id]), id)) {
+			return yield* PushError.make({message: 'Sign in again to register this device.'})
+		}
+		return Option.some(id)
+	})
+
+	const prune = Effect.gen(function* () {
+		const ids = Array.map(yield* sessions(), row => row.sessionId)
+		const revoked = Array.difference(ids, yield* active(ids))
+		if (Array.isReadonlyArrayEmpty(revoked)) return
+		yield* sql.withTransaction(
+			Effect.gen(function* () {
+				const now = DateTime.toEpochMillis(yield* DateTime.now)
+				// Other tokens of the same phone can have been registered under a new session.
+				const lost = sql`
+					EXISTS (SELECT 1 FROM devices WHERE bundle = activities.bundle AND phone = activities.phone
+						AND sessionId IN ${sql.in(revoked)})
+					AND NOT EXISTS (SELECT 1 FROM devices WHERE bundle = activities.bundle AND phone = activities.phone
+						AND registeredAt IS NOT NULL AND (sessionId IS NULL OR sessionId NOT IN ${sql.in(revoked)}))
+				`
+				// Delete the channel through the existing retirement worker, with no final push to the phone.
+				yield* sql`
+					UPDATE retirements SET props = NULL WHERE channel IN (SELECT channel FROM activities WHERE ${lost})
+				`
+				yield* sql`
+					INSERT INTO retirements (bundle, channel, props, retiredAt)
+					SELECT bundle, channel, NULL, ${now} FROM activities WHERE endedAt IS NULL AND ${lost}
+					ON CONFLICT (channel) DO NOTHING
+				`
+				yield* sql`DELETE FROM activities WHERE ${lost}`
+				yield* sql`DELETE FROM devices WHERE sessionId IN ${sql.in(revoked)}`
+			})
+		)
+	})
+	return {bind, prune}
+})

@@ -1,19 +1,20 @@
-import {Array, Boolean, Context, Effect, Function, Layer, Option, Redacted, Schema, pipe} from 'effect'
-import type {DateTime} from 'effect'
+import {Array, Boolean, Context, DateTime, Effect, Function, Layer, Option, Redacted, Schema, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
+import {FetchHttpClient} from 'effect/http'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
-import {AbandonedAlert, AlertDelivery, Device, PushError, SentAlert} from './contract.ts'
+import {AbandonedAlert, AlertDelivery, Device, PushError, RegisteredDevice, SentAlert} from './contract.ts'
 import {cooldowns} from './cooldown.ts'
 import {migrations} from './migrations.ts'
 import {payloadFingerprints} from './payload.ts'
 import {announced, perDevice, unannouncedDevices} from './policy.ts'
 import type {Alert} from './policy.ts'
+import {pushSessions} from './sessions.ts'
 
 import type {FlightsError} from '#flights/contract.ts'
 import {FlightId, Place} from '#flights/contract.ts'
@@ -43,32 +44,35 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 		const apns = yield* Apns
 		const retries = yield* cooldowns
 		const fingerprint = yield* payloadFingerprints
+		const sessions = yield* pushSessions
 
 		const listDevices = SqlSchema.findAll({
 			Request: Schema.Void,
 			Result: Device,
-			execute: () => sql`SELECT * FROM ${sql(Device.table)}`
+			execute: () =>
+				sql`SELECT * FROM ${sql(RegisteredDevice.table)} WHERE registeredAt IS NOT NULL ORDER BY registeredAt DESC, token`
 		})
 		const saveDevice = SqlSchema.void({
-			Request: Device.insert,
+			Request: RegisteredDevice.insert,
 			execute: row => sql`
-				INSERT INTO ${sql(Device.table)} ${sql.insert(row)}
-				ON CONFLICT (token) DO UPDATE SET bundle = excluded.bundle, kind = excluded.kind
+				INSERT INTO ${sql(RegisteredDevice.table)} ${sql.insert(row)}
+				ON CONFLICT (token) DO UPDATE SET bundle = excluded.bundle, kind = excluded.kind, phone = excluded.phone,
+					registeredAt = excluded.registeredAt, sessionId = excluded.sessionId
 			`
 		})
-		// One Live Activity shows per app, started with the token of the iPhone that registered last; older ones would only be tried in the table's order.
+		// The newest phone still starts the app's Live Activity. Keep each phone's current token so revoking one cannot unregister another.
 		const forgetOtherStarters = SqlSchema.void({
 			Request: Device.insert,
 			execute: row => sql`
-				DELETE FROM ${sql(Device.table)}
-				WHERE bundle = ${row.bundle} AND kind = 'start' AND token <> ${row.token}
+				DELETE FROM ${sql(RegisteredDevice.table)}
+				WHERE bundle = ${row.bundle} AND phone = ${row.phone} AND kind = 'start' AND token <> ${row.token}
 			`
 		})
 		// Only while the token is still the one stored, so a token rotated meanwhile stays.
 		const forgetDevice = SqlSchema.void({
 			Request: Device.insert,
 			execute: row => sql`
-				DELETE FROM ${sql(Device.table)}
+				DELETE FROM ${sql(RegisteredDevice.table)}
 				WHERE bundle = ${row.bundle} AND kind = ${row.kind} AND token = ${row.token}
 			`
 		})
@@ -126,7 +130,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			return asPushSaveError(forgetDevice(device))
 		}
 
-		const devices = asPushReadError(listDevices())
+		const devices = asPushReadError(Effect.andThen(sessions.prune, listDevices()))
 		const alertDevices = Effect.map(devices, rows => Array.filter(rows, device => device.kind === 'alert'))
 
 		const notify = Effect.fnUntraced(function* (device: Device, alert: Alert, row: Omit<DeviceReceipt, 'token'>) {
@@ -181,7 +185,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 
 		// The APNs send is outside SQL. A new phone may have registered during it; only summarize what every current token took.
 		const summarize = Effect.fnUntraced(function* (row: Omit<DeviceReceipt, 'token'>, alert: Alert) {
-			const current = yield* alertDevices
+			const current = Array.filter(yield* listDevices(), device => device.kind === 'alert')
 			if (Array.isReadonlyArrayEmpty(current)) return
 			const delivered = yield* listDeliveries(row.flightId)
 			if (Array.isReadonlyArrayNonEmpty(unannouncedDevices(current, delivered, alert))) return
@@ -234,7 +238,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			}),
 			// The registered tokens, which the round reads once and the Live Activities pick their targets from.
 			devices,
-			// Only a dead token is forgotten.
+			// APNs can forget a dead token without affecting another token of the phone.
 			forget,
 			// Nothing reads the alerts of a flight that left.
 			forgetAlertsExcept: Effect.fn('Push.forgetAlertsExcept')(function* (ids: readonly FlightId[]) {
@@ -254,10 +258,15 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 						discard: true
 					})
 				),
-			register: Effect.fn('Push.register')(function* (device: typeof Device.insert.Type) {
+			register: Effect.fn('Push.register')(function* (
+				device: typeof Device.insert.Type,
+				secret: Option.Option<string> = Option.none()
+			) {
+				const sessionId = yield* sessions.bind(secret)
+				const registeredAt = DateTime.toEpochMillis(yield* DateTime.now)
 				yield* pipe(
 					Effect.gen(function* () {
-						yield* saveDevice(device)
+						yield* saveDevice({...device, registeredAt: Option.some(registeredAt), sessionId})
 						if (device.kind === 'start') yield* forgetOtherStarters(device)
 					}),
 					sql.withTransaction,
@@ -271,5 +280,9 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'push_migrations'})
 	)
 
-	static readonly layer = Layer.provide(Layer.effect(this, this.make), [this.migrations, Digest.layerWebCrypto])
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), [
+		this.migrations,
+		Digest.layerWebCrypto,
+		FetchHttpClient.layer
+	])
 }

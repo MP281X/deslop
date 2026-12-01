@@ -183,5 +183,19 @@ export const migrations = {
 		`
 		// An abandoned update is not the last projection the iPhone received.
 		yield* sql`ALTER TABLE activities ADD COLUMN abandonedUpdate TEXT`
+	}),
+	// Older registrations did not identify a session. They are inactive until the phone registers again.
+	'0013_push_sessions': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		const now = DateTime.toEpochMillis(yield* DateTime.now)
+		yield* sql`ALTER TABLE devices ADD COLUMN registeredAt INTEGER`
+		yield* sql`ALTER TABLE devices ADD COLUMN sessionId TEXT`
+		yield* sql`UPDATE retirements SET props = NULL`
+		yield* sql`
+			INSERT INTO retirements (bundle, channel, props, retiredAt)
+			SELECT bundle, channel, NULL, ${now} FROM activities WHERE endedAt IS NULL
+			ON CONFLICT (channel) DO NOTHING
+		`
+		yield* sql`DELETE FROM activities WHERE endedAt IS NULL`
 	})
 }

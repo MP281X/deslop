@@ -130,6 +130,18 @@ it('starts no activity again for a window whose activity ended', () => {
 	)
 })
 
+it('launches on the remaining phone instead of refreshing the revoked phone from the round snapshot', () => {
+	const remaining = Device.make({...STARTER, phone: PhoneId.make('phone-b')})
+	const window = {end: DateTime.addDuration(DEPARTS, Duration.hours(1)), leg: 'departure' as const, start: DEPARTS}
+	assert.deepStrictEqual(
+		Array.map(showPlan([remaining], [Activity.make(ACTIVITY)], [Flight.make(FLIGHT)], window), action => [
+			action._tag,
+			action.target.phone
+		]),
+		[['launch', remaining.phone]]
+	)
+})
+
 it('announces a gate change and a fifteen-minute delay once each', () => {
 	const alerts = alertsOf(
 		Flight.make({
