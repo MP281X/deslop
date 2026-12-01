@@ -30,15 +30,13 @@ export function nativeStyle<S extends Record.ReadonlyRecord<string, unknown>>(sc
 	}
 }
 
-function resolveDrawing(scheme: Scheme) {
+const DRAWINGS = Record.map(palettes, (_palette, scheme) => {
 	const resolved = {...styles}
 	// The resolver changes only color strings, never their type or other properties.
 	const entries: Record<string, Native.TextStyle> = resolved
 	for (const key of Record.keys(styles)) entries[key] = nativeStyle(scheme, styles[key])
 	return resolved
-}
-
-const DRAWINGS = Record.map(palettes, (_palette, scheme) => resolveDrawing(scheme))
+})
 
 export function nativeStyles(scheme: Scheme) {
 	return DRAWINGS[scheme]

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, DateTime, Deferred, Duration, Effect, Option, Ref, Stream, pipe} from 'effect'
+import {Array, Boolean, DateTime, Deferred, Duration, Effect, Function, Number, Option, Ref, Stream, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -41,7 +41,7 @@ it.layer(Reactivity.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const computations = yield* Ref.make(0)
 			const usage = yield* shareUsageWindows((scope: {owner: string; period: TimeFrame}) =>
-				usageWindow(scope.period, [], () => Ref.updateAndGet(computations, value => value + 1))
+				usageWindow(scope.period, [], Function.constant(Ref.updateAndGet(computations, Number.increment)))
 			)
 			function sample(owner: string, period: TimeFrame) {
 				return Effect.map(Stream.runHead(usage({owner, period})), head => Option.getOrThrow(head).report)
@@ -51,7 +51,7 @@ it.layer(Reactivity.layer)(test => {
 					const ready = yield* Deferred.make<void>()
 					yield* pipe(
 						usage({owner: 'one', period: '24h'}),
-						Stream.runForEach(() => Deferred.succeed(ready, undefined)),
+						Stream.runForEach(Function.constant(Deferred.succeed(ready, undefined))),
 						Effect.forkScoped
 					)
 					yield* Deferred.await(ready)
@@ -75,28 +75,32 @@ it.layer(Reactivity.layer)(test => {
 			const rolled = yield* Deferred.make<void>()
 			// The first call occupies the soon-to-expire oldest bucket. The second arrives on invalidation.
 			yield* pipe(
-				usageWindow('24h', TEST_USAGE, range =>
-					Effect.map(Ref.get(changed), live =>
-						pipe(
-							live,
+				usageWindow(
+					'24h',
+					TEST_USAGE,
+					Effect.fnUntraced(function* (range) {
+						return pipe(
+							yield* Ref.get(changed),
 							Boolean.match({
-								onFalse: () => [atMinute(15 - 24 * 60)],
-								onTrue: () => [atMinute(15 - 24 * 60), atMinute(12)]
+								onFalse: Function.constant([atMinute(15 - 24 * 60)]),
+								onTrue: Function.constant([atMinute(15 - 24 * 60), atMinute(12)])
 							}),
-							Array.countBy(at => at >= DateTime.toEpochMillis(range.from) && at < DateTime.toEpochMillis(range.to))
+							Array.countBy(
+								Number.between({
+									maximum: DateTime.toEpochMillis(range.to) - 1,
+									minimum: DateTime.toEpochMillis(range.from)
+								})
+							)
 						)
-					)
+					})
 				),
-				Stream.runForEach(snapshot =>
-					pipe(
-						counts,
-						Ref.updateAndGet(Array.append(snapshot.report)),
-						Effect.flatMap(values => {
-							if (values.length === 1) return Deferred.succeed(first, undefined)
-							if (values.length === 2) return Deferred.succeed(updated, undefined)
-							return Deferred.succeed(rolled, undefined)
-						})
-					)
+				Stream.runForEach(
+					Effect.fnUntraced(function* (snapshot) {
+						const values = yield* Ref.updateAndGet(counts, Array.append(snapshot.report))
+						if (values.length === 1) return yield* Deferred.succeed(first, undefined)
+						if (values.length === 2) return yield* Deferred.succeed(updated, undefined)
+						return yield* Deferred.succeed(rolled, undefined)
+					})
 				),
 				Effect.forkScoped
 			)

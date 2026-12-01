@@ -45,14 +45,19 @@ it('names who billed a call only from what its response reports', () => {
 })
 
 it('estimates direct Anthropic Messages usage for its payer across streaming updates', () => {
-	const start = Result.getOrThrow(
+	const end = Result.getOrThrow(
 		usageEntry(
-			'{"message":{"model":"claude-haiku-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":100,"cache_creation_input_tokens":20,"output_tokens":1}}}',
-			EMPTY,
+			'{"usage":{"output_tokens":5}}',
+			Result.getOrThrow(
+				usageEntry(
+					'{"message":{"model":"claude-haiku-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":100,"cache_creation_input_tokens":20,"output_tokens":1}}}',
+					EMPTY,
+					'anthropic'
+				)
+			),
 			'anthropic'
 		)
 	)
-	const end = Result.getOrThrow(usageEntry('{"usage":{"output_tokens":5}}', start, 'anthropic'))
 	assert.deepStrictEqual(end.spendSource, Option.some('byok'))
 	assert.deepInclude(end, {costSource: 'estimated', estimated: true, inputTokens: 10, outputTokens: 5})
 	assert.closeTo(Option.getOrThrow(end.costUsd), 0.000007, 1e-12)

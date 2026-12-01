@@ -81,12 +81,17 @@ export function layerDataStore(directory: string) {
 						const sql = yield* SqliteClient.make({disableWAL: true, filename})
 						yield* sql`PRAGMA auto_vacuum = INCREMENTAL`
 						yield* sql`PRAGMA journal_mode = WAL`
-						const vacuumMode = SqlSchema.findOneOption({
-							Request: Schema.Void,
-							Result: Schema.Struct({auto_vacuum: Schema.Int}),
-							execute: () => sql`PRAGMA auto_vacuum`
-						})
-						if (!Option.exists(yield* vacuumMode(), row => row.auto_vacuum === 2)) {
+
+						if (
+							!Option.exists(
+								yield* SqlSchema.findOneOption({
+									Request: Schema.Void,
+									Result: Schema.Struct({auto_vacuum: Schema.Int}),
+									execute: () => sql`PRAGMA auto_vacuum`
+								})(),
+								row => row.auto_vacuum === 2
+							)
+						) {
 							return yield* Effect.die(`${filename} was created without incremental vacuum`)
 						}
 					}),

@@ -26,8 +26,8 @@ export const identityHandlers = IdentityRpcs.toLayer(
 	}))
 )
 
-export const identityHttp = HttpRouter.use(router =>
-	Effect.gen(function* () {
+export const identityHttp = HttpRouter.use(
+	Effect.fnUntraced(function* (router) {
 		const identity = yield* Identity
 		yield* router.add(
 			'POST',

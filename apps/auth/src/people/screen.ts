@@ -111,18 +111,6 @@ export function lineOf(parts: readonly unknown[]) {
 export function personRow(person: Account, membership?: Person, now?: DateTime.Utc) {
 	const username = Option.isSome(person.fullName) && `@${person.name}`
 	const waiting = person.role === 'Waiting'
-	function trailing() {
-		if (membership === undefined) return undefined
-		if (waiting && now !== undefined) {
-			return pipe(
-				membership.requestedAt,
-				Option.orElse(() => membership.since),
-				Option.map(at => ageOf(at, now)),
-				Option.getOrUndefined
-			)
-		}
-		return Option.getOrUndefined(Option.map(membership.since, monthOf))
-	}
 	return {
 		item: {
 			id: person.id,
@@ -139,7 +127,18 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 				onTrue: () => ({reason: lineOf([username, 'Waiting for approval']), status: 'warning' as const})
 			}),
 			title: Option.getOrElse(person.fullName, () => person.name),
-			trailing: trailing()
+			trailing: Option.getOrUndefined(
+				Option.flatMap(Option.fromUndefinedOr(membership), member => {
+					if (waiting && now !== undefined) {
+						return pipe(
+							member.requestedAt,
+							Option.orElse(() => member.since),
+							Option.map(at => ageOf(at, now))
+						)
+					}
+					return Option.map(member.since, monthOf)
+				})
+			)
 		},
 		mark: Mark.cases.Avatar.make({
 			initial: String.toUpperCase(String.slice(0, 1)(person.name)),
@@ -279,17 +278,16 @@ export function personDetail(
 		onFalse: () => [],
 		onTrue: () => admissionItems(person, admission?.pending === true)
 	})
-	function notes() {
-		const failure = admissionNotice(id, 'detail', admission)
-		if (failure !== undefined) return [failure]
-		if (!waiting) return [notice('Only your browser sessions are visible')]
-		return []
-	}
+	const notes = Option.match(Option.fromUndefinedOr(admissionNotice(id, 'detail', admission)), {
+		onNone: () =>
+			Boolean.match(waiting, {onFalse: () => [notice('Only your browser sessions are visible')], onTrue: Array.empty}),
+		onSome: Array.of
+	})
 	return {
 		actions,
 		detail: {
 			groups: [],
-			notes: [...notes(), ...problem(people, 'people'), ...tail.signOut, ...tail.account],
+			notes: [...notes, ...problem(people, 'people'), ...tail.signOut, ...tail.account],
 			person: personRow(person)
 		}
 	}

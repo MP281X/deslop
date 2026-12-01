@@ -8,7 +8,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer, Device, apnsSize, tooLargeAnswer} from '@deslop/runtime/shared/apns'
 
-import {ChapterDelivery, ChapterPushError} from './contract.ts'
+import {ChapterDelivery, PushError} from './contract.ts'
 import {schemeOf} from './shared.ts'
 
 import {ChapterIdentity, keyOf} from '#chapters/contract.ts'
@@ -16,25 +16,8 @@ import type {Chapter} from '#chapters/contract.ts'
 
 const ACTIVITY_SERIES = {manga: 'One Punch Man', webcomic: 'OPM Webcomic'}
 
-function announcement(chapter: Chapter, timestamp: number, bundle: string) {
-	const name = ACTIVITY_SERIES[chapter.series]
-	const pageCount = `${chapter.pages.length} pages, out now`
-	const payload = {
-		aps: {
-			alert: {body: chapter.title || pageCount, sound: 'default', title: `${name} · Chapter ${chapter.number}`},
-			attributes: {url: `${schemeOf(bundle)}://chapter/${chapter.series}/${chapter.number}`},
-			'attributes-type': 'ChapterActivityAttributes',
-			'content-state': {name, number: `${chapter.number}`, pages: chapter.pages.length},
-			event: 'start',
-			timestamp
-		}
-	}
-	if (Option.isSome(tooLargeAnswer(apnsSize(payload)))) payload.aps.alert.body = pageCount
-	return payload
-}
-
 function asPushError(message: string) {
-	return Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) => ChapterPushError.make({cause, message}))
+	return Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) => PushError.make({cause, message}))
 }
 
 export class Push extends Context.Service<Push>()('@deslop/opm/push/server/Push', {
@@ -84,12 +67,30 @@ export class Push extends Context.Service<Push>()('@deslop/opm/push/server/Push'
 				if (!apns.enabled) return true
 				const identity = {number: chapter.number, series: chapter.series}
 				const timestamp = DateTime.toEpochSeconds(yield* DateTime.now)
-				const outcomes = yield* Effect.forEach(
-					yield* asPushReadError(listWaiting(identity)),
-					device =>
-						Effect.catch(
-							Effect.gen(function* () {
-								const payload = announcement(chapter, timestamp, device.bundle)
+
+				return Array.every(
+					yield* Effect.forEach(
+						yield* asPushReadError(listWaiting(identity)),
+						Effect.fnUntraced(
+							function* (device) {
+								const name = ACTIVITY_SERIES[chapter.series]
+								const pageCount = `${chapter.pages.length} pages, out now`
+								const payload = {
+									aps: {
+										alert: {
+											body: chapter.title || pageCount,
+											sound: 'default',
+											title: `${name} · Chapter ${chapter.number}`
+										},
+										attributes: {url: `${schemeOf(device.bundle)}://chapter/${chapter.series}/${chapter.number}`},
+										'attributes-type': 'ChapterActivityAttributes',
+										'content-state': {name, number: `${chapter.number}`, pages: chapter.pages.length},
+										event: 'start',
+										timestamp
+									}
+								}
+								if (Option.isSome(tooLargeAnswer(apnsSize(payload)))) payload.aps.alert.body = pageCount
+
 								const answer = yield* Option.match(tooLargeAnswer(apnsSize(payload)), {
 									onNone: () => apns.sendToDevice(device, 'liveactivity', payload, 10, keyOf(chapter)),
 									onSome: Effect.succeed
@@ -108,12 +109,13 @@ export class Push extends Context.Service<Push>()('@deslop/opm/push/server/Push'
 									// The payload is at fault, not the device: it stays registered, and the same activity would only be refused again.
 									TooLarge: () => finish
 								})
-							}),
-							cause => Effect.as(Effect.logWarning('A chapter push failed', cause), false)
+							},
+							Effect.catch(cause => Effect.as(Effect.logWarning('A chapter push failed', cause), false))
 						),
-					{concurrency: 1}
+						{concurrency: 1}
+					),
+					Function.identity
 				)
-				return Array.every(outcomes, Function.identity)
 			}),
 			register: Effect.fn('Push.register')(function* (device: typeof Device.insert.Type) {
 				yield* asPushSaveError(saveDevice(device))

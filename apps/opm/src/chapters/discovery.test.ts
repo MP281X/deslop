@@ -22,7 +22,9 @@ import {TestClock} from 'effect/testing'
 
 import {ChapterKey, ChapterNumber, CubariSeries, Post, keyOf} from './contract.ts'
 import type {ChapterState, Series} from './contract.ts'
-import {makeDiscovery, missingRanges, revisionCandidates} from './discovery.ts'
+import {makeDiscovery} from './discovery.ts'
+
+import {missingRanges, revisionCandidates} from '#chapters/sources.ts'
 
 const MANGA = 'https://mangaberri.com/title/one-punch-man'
 const WEBCOMIC = 'https://opmwc.anwinsharon.com/'

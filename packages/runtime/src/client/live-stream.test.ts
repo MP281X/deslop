@@ -120,13 +120,12 @@ it.effect(
 				dropped,
 				Stream.concat(Stream.make('fresh'), dropped)
 			],
-			stream =>
-				Stream.retry(stream, $ =>
-					Schedule.while(
-						$(Schedule.upTo(Schedule.spaced('1 second'), {times: 4})),
-						metadata => metadata.input === denied || metadata.input === unavailable
-					)
+			Stream.retry($ =>
+				Schedule.while(
+					$(Schedule.upTo(Schedule.spaced('1 second'), {times: 4})),
+					metadata => metadata.input === denied || metadata.input === unavailable
 				)
+			)
 		)
 		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'kept')
 

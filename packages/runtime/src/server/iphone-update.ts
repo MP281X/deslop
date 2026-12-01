@@ -8,16 +8,6 @@ import type {Auth} from '#server/auth.ts'
 import {packageRoot} from '#server/package.ts'
 import {failureOptions} from '#shared/auth.ts'
 
-function indexAssets(launchAsset: IPhoneExport['launchAsset'], assets: IPhoneExport['assets']) {
-	return Array.reduce(assets, HashMap.make([launchAsset.hash, launchAsset]), (index, asset) =>
-		HashMap.modifyAt(
-			index,
-			asset.hash,
-			Option.orElseSome(() => asset)
-		)
-	)
-}
-
 export const registerIPhoneUpdates = Effect.fnUntraced(function* (
 	router: HttpRouter.HttpRouter,
 	auth: Auth['Service'],
@@ -29,7 +19,16 @@ export const registerIPhoneUpdates = Effect.fnUntraced(function* (
 	const manifestFile = path.join(directory, 'update.json')
 	if (!(yield* fs.exists(manifestFile))) return
 	const manifest = yield* Schema.decodeEffect(IPhoneExport)(yield* fs.readFileString(manifestFile))
-	const assets = indexAssets(manifest.launchAsset, manifest.assets)
+	const assets = Array.reduce(
+		manifest.assets,
+		HashMap.make([manifest.launchAsset.hash, manifest.launchAsset]),
+		(index, asset) =>
+			HashMap.modifyAt(
+				index,
+				asset.hash,
+				Option.orElseSome(() => asset)
+			)
+	)
 	const assetsPath = `${IPHONE_UPDATE_PATH}/assets`
 	const headers = {'cache-control': 'no-store', 'expo-protocol-version': '1', 'expo-sfv-version': '0'}
 

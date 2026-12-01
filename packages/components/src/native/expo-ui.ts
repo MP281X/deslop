@@ -5,14 +5,7 @@ import {Array, Boolean, Function, Option, Predicate, Schema} from 'effect'
 import type {DuoDisplayParts} from './duo.ts'
 import {native} from './host.ts'
 
-import type {
-	Press,
-	RowOptions,
-	SheetOptions,
-	ToolbarAction,
-	ToolbarMenuItem,
-	ToolbarOptions
-} from '#src/shared/model.ts'
+import type {Press, RowOptions, SheetOptions, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
 
 const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
 const ROW_INSETS = {$type: 'listRowInsets', bottom: 0, leading: 0, top: 0, trailing: 0}
@@ -272,43 +265,6 @@ export function glassUpdate<M>(ui: ExpoUi, restart: Press) {
 
 export type RetainedMenu = {id: string; state: DuoDisplayParts}
 
-function TraceChooser<M>(ui: ExpoUi, toolbar: ToolbarOptions, action: ToolbarAction, menu: RetainedMenu) {
-	const modifiers = [...iconModifiers(action.label), {$type: 'disabled', disabled: action.disabled === true}]
-	return menu.state
-		.dismiss(ui.Popover<M>().key(action.id).prop('isPresented', menu.state.chooserOpen), 'isPresentedChange')
-		.children(
-			ui
-				.Slot<M>()
-				.prop('name', 'trigger')
-				.children(
-					menu.state.present(
-						ui.Button<M>().prop('label', action.label).prop('systemImage', action.symbol).prop('modifiers', modifiers),
-						'buttonPress',
-						!menu.state.chooserOpen
-					)
-				),
-			ui
-				.Slot<M>()
-				.prop('name', 'popover')
-				.children(
-					ui
-						.Scroll<M>()
-						.prop('modifiers', [{$type: 'frame', maxHeight: 360}])
-						.children(
-							ui
-								.Column<M>()
-								.prop('spacing', 8)
-								.prop('modifiers', [{$type: 'padding', all: 12}])
-								.children(
-									Array.map(action.menu ?? [], item =>
-										menu.state.present(command<M>(ui, item, toolbar.choose), 'buttonPress', false)
-									)
-								)
-						)
-				)
-		)
-}
-
 export function glassToolbar<M>(
 	ui: ExpoUi,
 	toolbar?: ToolbarOptions,
@@ -340,7 +296,52 @@ export function glassToolbar<M>(
 							if (action.menu === undefined) {
 								return command<M>(ui, action, toolbar.choose, true)
 							}
-							if (menu?.id === action.id) return TraceChooser<M>(ui, toolbar, action, menu)
+							if (menu?.id === action.id) {
+								const modifiers = [
+									...iconModifiers(action.label),
+									{$type: 'disabled', disabled: action.disabled === true}
+								]
+								return menu.state
+									.dismiss(
+										ui.Popover<M>().key(action.id).prop('isPresented', menu.state.chooserOpen),
+										'isPresentedChange'
+									)
+									.children(
+										ui
+											.Slot<M>()
+											.prop('name', 'trigger')
+											.children(
+												menu.state.present(
+													ui
+														.Button<M>()
+														.prop('label', action.label)
+														.prop('systemImage', action.symbol)
+														.prop('modifiers', modifiers),
+													'buttonPress',
+													!menu.state.chooserOpen
+												)
+											),
+										ui
+											.Slot<M>()
+											.prop('name', 'popover')
+											.children(
+												ui
+													.Scroll<M>()
+													.prop('modifiers', [{$type: 'frame', maxHeight: 360}])
+													.children(
+														ui
+															.Column<M>()
+															.prop('spacing', 8)
+															.prop('modifiers', [{$type: 'padding', all: 12}])
+															.children(
+																Array.map(action.menu ?? [], item =>
+																	menu.state.present(command<M>(ui, item, toolbar.choose), 'buttonPress', false)
+																)
+															)
+													)
+											)
+									)
+							}
 							return ui
 								.Menu<M>()
 								.key(action.id)

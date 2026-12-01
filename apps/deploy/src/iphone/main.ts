@@ -6,44 +6,21 @@ import {Layer, Option} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
-import type {PaneLeaf, Press} from '@deslop/components/model'
+import type {PaneLeaf} from '@deslop/components/model'
 import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {expoUi, hosted, systemRow} from '@deslop/components/native/expo-ui'
 import {Row} from '@deslop/components/native/swipe'
 import {NativeTheme, nativeColor, nativeStyles} from '@deslop/components/native/theme'
 import {colors, hues, palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {DeployApp} from '#app'
 import {DeployRoute, isDetail, layerDeploy} from '#reads'
 import {Workspace} from '#view'
-import type {DeployUi, SiteRow} from '#view'
+import type {DeployUi} from '#view'
 
 import {listRows} from '#inventory/view.ts'
-
-function Site<M>(
-	h: Native.H<M>,
-	site: SiteRow,
-	open: (url: string) => Press,
-	scheme: Scheme,
-	components: Pick<DeployUi<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>>, 'button'>
-) {
-	const styles = nativeStyles(scheme)
-	return h.view
-		.key(site.id)
-		.style(styles.titleLine)
-		.children(
-			site.status !== undefined &&
-				h.view.style({...styles.dot, backgroundColor: nativeColor(scheme, colors[site.status])}),
-			Option.match(Option.fromUndefinedOr(site.url), {
-				onNone: () => h.text.style(styles.body).children(site.label),
-				onSome: url => components.button(h, {label: site.label, press: open(url)})
-			}),
-			site.line !== undefined && h.text.style({...styles.line, flexShrink: 1}).children(site.line)
-		)
-}
 
 const system = expoUi(expoUiPackage.version)
 
@@ -97,7 +74,21 @@ const App = DeployApp(Native.vocabulary, (h, screen) =>
 					row.item.id
 				)
 			},
-			site: (host, site, open) => Site(host, site, open, scheme, components)
+			site: (host, site, open) => {
+				const styles = nativeStyles(scheme)
+				return host.view
+					.key(site.id)
+					.style(styles.titleLine)
+					.children(
+						site.status !== undefined &&
+							host.view.style({...styles.dot, backgroundColor: nativeColor(scheme, colors[site.status])}),
+						Option.match(Option.fromUndefinedOr(site.url), {
+							onNone: () => host.text.style(styles.body).children(site.label),
+							onSome: url => components.button(host, {label: site.label, press: open(url)})
+						}),
+						site.line !== undefined && host.text.style({...styles.line, flexShrink: 1}).children(site.line)
+					)
+			}
 		}
 		return Workspace(h, screen, drawing)
 	})

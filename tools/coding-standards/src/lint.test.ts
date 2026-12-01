@@ -186,6 +186,82 @@ function customCodes(output: OxlintOutput) {
 describe('deslop Oxlint plugin', {concurrent: true}, () => {
 	it.layer(NodeServices.layer)(testApi => {
 		testApi.effect(
+			'keeps single-use snapshots on their execution path and fixed-arity forwarders transparent',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'apps/auth/src/github/server.ts': `import {Effect, SecureRandom} from 'effect'
+declare const encode: (bytes: Uint8Array) => string
+export const nonce = Effect.gen(function* () {
+	const random = yield* SecureRandom.SecureRandom // reported
+	return Effect.map(random.randomBytes(32), encode)
+})
+declare function read(): number
+const total = read() // reported
+export const pair = [total]
+export function property(note: {id: number}) {
+	const {id} = note // reported
+	return id
+}
+export function local() {
+	let count = read() // reported
+	return count
+}
+export function fn() {
+	function compute() { const n = read(); return n + n } // reported
+	return compute()
+}
+function Line(host: Host, text: string, scheme: Scheme) { return host.text.style(nativeStyles(scheme).line).children(text) } // reported
+const magnitude = (n: number) => n * n // reported
+const increment = function(n: number) { return n + 1 } // reported
+const walk = function descend(n: number): number { return n ? descend(n - 1) : 0 }
+function recursive(n: number): number { return n ? recursive(n - 1) : 0 }
+function listed(n: number) { return n * 2 }
+export {listed}
+export function outer(scheme: Scheme) {
+	return {line: (host: Host, text: string) => Line(host, text, scheme), count: (n: number) => magnitude(increment(recursive(walk(n))))}
+}
+const snapshot = read()
+export function captured() { return snapshot }
+export function later() { const saved = read(); read(); return saved }
+export function guarded(ok: boolean) { const saved = read(); return ok && saved }
+export function crossesGetter() { const saved = read(); return [account.name, saved] }
+export function loop() { const saved = read(); while (read()) consume(saved) }
+export const send = (request: number, notification?: boolean) => request + Number(notification)
+export const optional = (request: number) => send(request)
+export const double = (n: number) => n * 2
+export const forwarded = Effect.map(Effect.succeed(2), n => double(n)) // reported
+export const receiver = (request: number) => account.send(request)
+export const opt = (n?: number) => Number(n)
+export const preservesOptional = (n?: number) => opt(n)
+export const defaults = (n = 2) => double(n)
+export const asynchronous = async (n: number) => double(n)
+export function written() { let n = read(); n = read(); return n }`
+				})
+				const lines = reportedLines(result, 'no-pass-through-name')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+		testApi.effect(
+			'keeps the PushError wire tag, Effect.void arrow and public components entry',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'apps/deploy/src/inventory/server.test.ts': `import {Effect, Function} from 'effect'
+export const inventory = {kill: Function.constant(Effect.void), stop: () => Effect.void}`,
+					'apps/gateway/src/grants/provider.ts': `import {validateAuthorizationResponseIssuer} from '@modelcontextprotocol/client'
+export {validateAuthorizationResponseIssuer}`,
+					'apps/opm/src/push/contract.ts': `import {Schema} from 'effect'
+export class ChapterPushError extends Schema.TaggedError<ChapterPushError>()('PushError', {message: Schema.String}) {}`,
+					'packages/components/src/web/design.ts': `import {page} from './page.ts'
+export {page}`
+				})
+				assert.deepStrictEqual(customCodes(result.stdout), [
+					'@deslop/coding-standards(effect-call-form)',
+					'@deslop/coding-standards(name-by-kind)',
+					'@deslop/coding-standards(no-barrel-module)'
+				])
+			})
+		)
+		testApi.effect(
 			'uses values for empty Effect RPC group subclasses without removing middleware',
 			Effect.fnUntraced(function* () {
 				// Scope's TelemetryRpcs in #676, reduced to telemetry.watch.
@@ -1070,6 +1146,7 @@ export class Admit`
 					customCodes(result.stdout),
 					Array.sort(
 						[
+							'@deslop/coding-standards(no-barrel-module)',
 							'@deslop/coding-standards(effect-call-form)',
 							'@deslop/coding-standards(effect-call-form)',
 							'@deslop/coding-standards(effect-call-form)',
@@ -2033,6 +2110,10 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 								'	const method = obj.method',
 								'	return method!()',
 								'}',
+								'export function optional(maybe?: {method: () => number}) {',
+								'	const method = maybe?.method',
+								'	return method?.()',
+								'}',
 								'export function pattern() {',
 								'	obj.first()',
 								'	const matcher = /x/u',
@@ -2121,6 +2202,10 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 							'export function asserted() {',
 							'	const method = obj.method',
 							'	return method!()',
+							'}',
+							'export function optional(maybe?: {method: () => number}) {',
+							'	const method = maybe?.method',
+							'	return method?.()',
 							'}',
 							'export function pattern() {',
 							'	obj.first()',

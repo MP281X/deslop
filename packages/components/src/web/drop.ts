@@ -7,19 +7,6 @@ function isLink(text: string) {
 	return Option.isSome(String.match(/^https?:\/\/[^\s]+$/iu)(text))
 }
 
-function dropped(payload: DataTransfer) {
-	const file = payload.files.item(0)
-	if (file !== null) return file
-	return pipe(
-		payload.getData(URI),
-		String.split(/\r?\n/u),
-		Array.map(String.trim),
-		Array.findFirst(isLink),
-		Option.orElse(() => Option.liftPredicate(String.trim(payload.getData(TEXT)), isLink)),
-		Option.getOrUndefined
-	)
-}
-
 function transfer(event: DragEvent) {
 	if (
 		event.dataTransfer === null ||
@@ -31,8 +18,9 @@ function transfer(event: DragEvent) {
 	return event.dataTransfer
 }
 
-function dragOver(available: boolean) {
-	return (event: DragEvent) => {
+// Catch the browser's default navigation even over a sheet or a signed-out page.
+export function watchDrops(label: string, style: string, available: boolean) {
+	function over(event: DragEvent) {
 		const payload = transfer(event)
 		if (payload === undefined) return
 		payload.dropEffect = Boolean.match(available, {
@@ -40,10 +28,7 @@ function dragOver(available: boolean) {
 			onTrue: Function.constant('copy' as const)
 		})
 	}
-}
 
-// Catch the browser's default navigation even over a sheet or a signed-out page.
-export function watchDrops(label: string, style: string, available: boolean) {
 	return Stream.callback<File | string>(queue =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
@@ -77,12 +62,25 @@ export function watchDrops(label: string, style: string, available: boolean) {
 					clear()
 					const payload = transfer(event)
 					if (!available || payload === undefined) return
-					const input = dropped(payload)
+
+					const file = payload.files.item(0)
+					if (file !== null) {
+						Queue.offerUnsafe(queue, file)
+						return
+					}
+					const input = pipe(
+						payload.getData(URI),
+						String.split(/\r?\n/u),
+						Array.map(String.trim),
+						Array.findFirst(isLink),
+						Option.orElse(() => Option.liftPredicate(String.trim(payload.getData(TEXT)), isLink)),
+						Option.getOrUndefined
+					)
+
 					if (input !== undefined) Queue.offerUnsafe(queue, input)
 				}
 
 				addEventListener('dragenter', enter, true)
-				const over = dragOver(available)
 				addEventListener('dragover', over, true)
 				addEventListener('dragleave', leave, true)
 				addEventListener('dragend', clear, true)

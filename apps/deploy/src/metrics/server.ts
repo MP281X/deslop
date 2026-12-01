@@ -14,7 +14,6 @@ import {
 	Layer,
 	Option,
 	Order,
-	Predicate,
 	PubSub,
 	RcMap,
 	Record,
@@ -23,39 +22,28 @@ import {
 	Schema,
 	Semaphore,
 	Stream,
-	String,
 	Struct,
 	pipe
 } from 'effect'
 
-import type {PlatformError} from 'effect/PlatformError'
 import {ChildProcessSpawner} from 'effect/process'
 import {Migrator, SqlClient} from 'effect/sql'
 import type {SqlError} from 'effect/sql'
 
-import {executeProcess} from '@deslop/runtime/server/process'
-
-import {CgroupPath, Counters, HistoryQuery} from './contract.ts'
-import type {AppSample, Disk, HistoryMinutes, MachineHistory, MetricSource, Sample} from './contract.ts'
+import {HistoryQuery} from './contract.ts'
+import type {AppSample, Disk, HistoryMinutes, MachineHistory, MetricSource, Sample, Counters} from './contract.ts'
 import {
 	SERIES,
 	alignedSamples,
-	appCgroup,
-	appShares,
-	cgroupUsage,
-	counters,
-	coverageOf,
 	expired,
 	EMPTY_HISTORY,
 	historySamples,
-	linuxDisks,
 	resolution,
 	rollup,
-	sample,
 	updateHistory
 } from './history.ts'
-import type {AppReading} from './history.ts'
 import {watchJournal} from './journal.ts'
+import {machineSampler} from './machine-sampler.ts'
 import {migrations} from './migrations.ts'
 import {makeAppHistories} from './processes.ts'
 import type {ProcessUpdate, ReadProcesses} from './processes.ts'
@@ -64,125 +52,15 @@ import type {HistorySnapshot} from './shared.ts'
 import {makeStore} from './storage.ts'
 
 import {Inventory} from '#inventory/server.ts'
-import {processOwner} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
-
-const CGROUP = '/sys/fs/cgroup'
 
 const asHistoryError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
 	DeployError.make({cause, message: 'The resource history could not be read or written.'})
 )
 
-// An unreadable machine should report a monitoring error rather than crash the sampler.
-function counted(read: () => Counters) {
-	return Effect.flatMap(
-		Effect.try({catch: cause => DeployError.make({cause, message: 'The machine counters are unreadable.'}), try: read}),
-		Schema.decodeEffect(Schema.toType(Counters))
-	)
-}
-
-function sampled<A>(read: () => A) {
-	return Effect.try({
-		catch: cause => DeployError.make({cause, message: 'The machine sample is unreadable.'}),
-		try: read
-	})
-}
-
 function sameBucket(row: Sample, time: DateTime.Utc) {
 	const step = Duration.toMillis(row.step)
 	return Math.floor(DateTime.toEpochMillis(row.since) / step) === Math.floor(DateTime.toEpochMillis(time) / step)
-}
-
-// Each app cgroup's memory and CPU time, which count processes that came and went between samples.
-function cgroupReader(fs: FileSystem.FileSystem) {
-	// The cgroups that are each one app, opened level by level through slices and user managers without entering an app; a cgroup gone mid-walk has no children.
-	function walk(
-		pending: readonly CgroupPath[],
-		found: readonly CgroupPath[]
-	): Effect.Effect<readonly CgroupPath[], PlatformError> {
-		if (Array.isReadonlyArrayEmpty(pending)) return Effect.succeed(found)
-		return pipe(
-			pending,
-			Effect.forEach(
-				path =>
-					pipe(
-						fs.readDirectory(`${CGROUP}${path}`),
-						Effect.catchTag('PlatformError', cause => {
-							if (Predicate.isTagged(cause.reason, 'NotFound')) return Effect.succeed(Array.empty<string>())
-							return Effect.fail(cause)
-						}),
-						Effect.map(names =>
-							pipe(
-								names,
-								Array.filter(name => Option.isSome(String.match(/\.(?:slice|scope|service)$/u)(name))),
-								Array.map(name => ({
-									app: appCgroup(`${path}/${name}`, names),
-									path: CgroupPath.make(`${path}/${name}`)
-								}))
-							)
-						)
-					),
-				{concurrency: 'unbounded'}
-			),
-			Effect.flatMap(levels => {
-				const children = Array.flatten(levels)
-				return walk(
-					pipe(
-						children,
-						Array.filter(
-							child => !child.app && Option.isSome(String.match(/(?:\.slice|\/user@[0-9]+\.service)$/u)(child.path))
-						),
-						Array.map(child => child.path)
-					),
-					[
-						...found,
-						...pipe(
-							children,
-							Array.filter(child => child.app),
-							Array.map(child => child.path)
-						)
-					]
-				)
-			})
-		)
-	}
-	const appCgroups = walk([CgroupPath.make('')], [])
-	// Each app cgroup's memory and CPU time, which count processes that came and went between samples.
-
-	return Effect.gen(function* () {
-		const readings = yield* Effect.forEach(
-			yield* appCgroups,
-			path =>
-				Option.match(processOwner(path), {
-					onNone: () => Effect.fail(DeployError.make({message: `The cgroup ${path} has no app owner.`})),
-					onSome: Effect.fnUntraced(function* (id) {
-						return yield* pipe(
-							Effect.all(
-								{
-									cpu: fs.readFileString(`${CGROUP}${path}/cpu.stat`),
-									memory: fs.readFileString(`${CGROUP}${path}/memory.stat`)
-								},
-								{concurrency: 'unbounded'}
-							),
-							Effect.catchTag('PlatformError', cause => {
-								if (Predicate.isTagged(cause.reason, 'NotFound')) return Effect.undefined
-								return Effect.fail(cause)
-							}),
-							Effect.flatMap(stats => {
-								if (stats === undefined) return Effect.succeedNone
-								return Option.match(cgroupUsage(stats.cpu, stats.memory), {
-									onNone: () =>
-										Effect.fail(DeployError.make({message: `The cgroup counters for ${path} are missing or invalid.`})),
-									onSome: usage => Effect.succeedSome([path, {id, ...usage}] as const)
-								})
-							})
-						)
-					})
-				}),
-			{concurrency: 8}
-		)
-		return Record.fromEntries(Array.getSomes(readings))
-	})
 }
 
 export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/server/Metrics', {
@@ -192,7 +70,6 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		const fs = yield* FileSystem.FileSystem
 		const sql = yield* SqlClient.SqlClient
 		const store = makeStore(sql)
-		const apps = cgroupReader(fs)
 
 		const processChanges = yield* PubSub.unbounded<ProcessUpdate>()
 		const collectProcesses = pipe(
@@ -204,11 +81,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					Record.values,
 					Array.map(group => ({
 						app: group[0].app,
-						processes: pipe(
-							group,
-							Array.map(reading => reading.process),
-							processTrackUsage
-						),
+						processes: pipe(group, Array.map(Struct.get('process')), processTrackUsage),
 						time: current.time
 					}))
 				)
@@ -232,8 +105,6 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			)
 		)
 		const lastCounters = yield* Ref.make(Option.none<Counters>())
-		const lastApps = yield* Ref.make(Option.none<AppReading>())
-		const storage = yield* Ref.make<readonly Disk[]>([])
 		// Keep the raw reading apart from range buckets, whose latest point is an average.
 		const latest = yield* Ref.make<{disks: readonly Disk[]; latestCpu?: number; load: readonly number[]}>({
 			disks: [],
@@ -249,114 +120,33 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				})
 			)
 		}
-		// A disk that never answers is killed after ten seconds and leaves the last disks read; a row df writes that isn't a disk fails only the disks.
-		const refreshStorage = pipe(
-			executeProcess(
-				'df',
-				[
-					'-B1',
-					'--output=target,size,used',
-					'-x',
-					'tmpfs',
-					'-x',
-					'devtmpfs',
-					'-x',
-					'overlay',
-					'-x',
-					'squashfs',
-					'-x',
-					'efivarfs'
-				],
-				{timeout: '10 seconds'}
-			),
-			Effect.flatMap(text =>
-				Effect.try({
-					catch: cause => DeployError.make({cause, message: 'The disk sizes are unreadable.'}),
-					try: () => linuxDisks(text)
-				})
-			),
-			Effect.tap(disks => Effect.annotateCurrentSpan('disks', disks.length)),
-			Effect.flatMap(disks => Ref.set(storage, disks)),
-			Effect.andThen(report('disks', Option.none())),
-			Effect.withSpan('Metrics.refreshStorage'),
-			Effect.tapError(cause => report('disks', Option.some(cause.message))),
-			Effect.ignore({log: 'Warn', message: 'The disk sizes were not read'})
-		)
-		// A sample reads /proc, and each app's cgroup, so the history can split memory and CPU by app; a slow or failed cgroup read only drops the apps.
-		const measure = Effect.fn('Metrics.sample')(function* (
-			time: DateTime.Utc,
-			disks: readonly Disk[],
-			old: Option.Option<Counters>
-		) {
-			const files = yield* Effect.all(
-				{
-					load: fs.readFileString('/proc/loadavg'),
-					memory: fs.readFileString('/proc/meminfo'),
-					stat: fs.readFileString('/proc/stat'),
-					uptime: fs.readFileString('/proc/uptime')
-				},
-				{concurrency: 'unbounded'}
-			)
-			const current = yield* counted(() => counters(files.stat, files.uptime, time))
-			const shares = yield* pipe(
-				apps,
-				Effect.timeoutOrElse({
-					duration: Duration.seconds(1),
-					orElse: () => Effect.fail(DeployError.make({message: 'Per-app metrics exceeded their sampling window.'}))
-				}),
-				Effect.flatMap(usage =>
-					Ref.modify(lastApps, last => {
-						const cgroups = {cgroups: usage, time, total: current.cpuTotal}
-						return [appShares(cgroups, last), Option.some(cgroups)]
-					})
-				),
-				Effect.tap(report('apps', Option.none())),
-				Effect.asSome,
-				Effect.catch(cause =>
-					pipe(
-						Effect.logWarning('Per-app metrics could not be read', cause),
-						Effect.andThen(report('apps', Option.some(cause.message))),
-						Effect.as(Option.none())
-					)
-				)
-			)
-			const value = yield* sampled(() => sample(current, files.memory, disks, old, Option.some(files.load)))
-			return {current, value: {...value, point: {...value.point, apps: shares, appsCoverage: coverageOf(shares)}}}
-		})
+		const sampler = yield* machineSampler(fs, report)
 		const pending = yield* Ref.make<readonly Sample[]>(yield* asHistoryError(store.listBuckets(yield* DateTime.now)))
 		const writes = yield* Semaphore.make(1)
 		const machineChanges = yield* PubSub.unbounded<readonly Sample[]>()
+		const sortApps = Option.map(Array.sort(Order.mapInput(Order.String, (app: AppSample) => app.id)))
 		const collect = pipe(
 			Effect.gen(function* () {
 				const time = yield* DateTime.now
-				const measurement = yield* measure(time, yield* Ref.get(storage), yield* Ref.get(lastCounters))
+				const inBucket = Filter.fromPredicate((row: Sample) => sameBucket(row, time))
+				const measurement = yield* sampler.measure(time, yield* Ref.get(sampler.storage), yield* Ref.get(lastCounters))
 				yield* Ref.set(lastCounters, Option.some(measurement.current))
-				yield* writes.withPermits(1)(
-					Effect.uninterruptible(
-						Effect.gen(function* () {
-							const changed = yield* Ref.modify(pending, rows => {
-								const [current, completed] = Array.partition(
-									rows,
-									Filter.fromPredicate(row => sameBucket(row, time))
-								)
-								const updated = Array.map(rollup(measurement.value.point, current), row =>
-									Struct.evolve(row, {
-										apps: Option.map(Array.sort(Order.mapInput(Order.String, (app: AppSample) => app.id)))
-									})
-								)
-								return [updated, [...completed, ...updated]]
-							})
-							yield* Ref.set(latest, {
-								disks: measurement.value.disks,
-								...Option.match(measurement.value.point.cpu, {
-									onNone: () => ({}),
-									onSome: value => ({latestCpu: value})
-								}),
-								load: measurement.value.load
-							})
-							yield* PubSub.publish(machineChanges, changed)
+				yield* pipe(
+					Ref.modify(pending, rows => {
+						const [current, completed] = Array.partition(rows, inBucket)
+						const changed = Array.map(rollup(measurement.value.point, current), Struct.evolve({apps: sortApps}))
+						return [changed, [...completed, ...changed]] as const
+					}),
+					Effect.tap(
+						Ref.set(latest, {
+							disks: measurement.value.disks,
+							...Option.match(measurement.value.point.cpu, {onNone: () => ({}), onSome: value => ({latestCpu: value})}),
+							load: measurement.value.load
 						})
-					)
+					),
+					Effect.flatMap(changed => PubSub.publish(machineChanges, changed)),
+					Effect.uninterruptible,
+					writes.withPermits(1)
 				)
 				yield* report('sample', Option.none())
 			}),
@@ -430,7 +220,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		yield* pipe(collect, Effect.schedule(Schedule.fixed(Duration.seconds(1))), Effect.forkScoped)
 		yield* pipe(flush, Effect.schedule(Schedule.fixed(Duration.seconds(10))), Effect.forkScoped)
 		yield* pipe(collectProcesses, Effect.repeat(Schedule.spaced(Duration.seconds(5))), Effect.forkScoped)
-		yield* pipe(refreshStorage, Effect.repeat(Schedule.spaced(Duration.seconds(30))), Effect.forkScoped)
+		yield* pipe(sampler.refreshStorage, Effect.repeat(Schedule.spaced(Duration.seconds(30))), Effect.forkScoped)
 		// Expired points go every minute.
 		yield* pipe(
 			prune,
@@ -452,24 +242,16 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			yield* Effect.annotateCurrentSpan({minutes})
 			const range = Duration.minutes(minutes)
 			const step = SERIES[minutes]
+			function inSeries(row: Sample) {
+				return Duration.equals(row.step, step)
+			}
 			const observed = yield* writes.withPermits(1)(
 				Effect.gen(function* () {
 					const time = yield* DateTime.now
 					const committed = yield* drain
-					const cold = Option.match(previous.time, {
-						onNone: Function.constTrue,
-						onSome: at => DateTime.isLessThan(time, at)
-					})
-					if (!cold) {
-						return {
-							state: updateHistory(
-								previous,
-								Array.filter(Array.flatten(committed), row => Duration.equals(row.step, step)),
-								range,
-								time
-							),
-							time
-						}
+
+					if (!Option.match(previous.time, {onNone: Function.constTrue, onSome: at => DateTime.isLessThan(time, at)})) {
+						return {state: updateHistory(previous, Array.filter(Array.flatten(committed), inSeries), range, time), time}
 					}
 					const stored = yield* asHistoryError(
 						store.listSeries({after: DateTime.subtractDuration(chartWindow(range, time).start, step), step})
@@ -477,7 +259,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					return {
 						state: updateHistory(
 							EMPTY_HISTORY,
-							[...stored, ...Array.filter(yield* Ref.get(pending), row => Duration.equals(row.step, step))],
+							[...stored, ...Array.filter(yield* Ref.get(pending), inSeries)],
 							range,
 							time
 						),
@@ -487,13 +269,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			)
 			const latestReading = yield* Ref.get(latest)
 			const newest = HashMap.reduce(observed.state.slots, Option.none<DateTime.Utc>(), (known, point) =>
-				Option.some(
-					pipe(
-						known,
-						Option.getOrElse(() => point.time),
-						DateTime.max(point.time)
-					)
-				)
+				Option.some(pipe(known, Option.getOrElse(Function.constant(point.time)), DateTime.max(point.time)))
 			)
 			const status: Status = {
 				...latestReading,
@@ -524,11 +300,10 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 									})
 								),
 								() => EMPTY_HISTORY,
-								previous =>
-									Effect.map(
-										projection(minutes, previous, PubSub.takeUpTo(subscription, Infinity)),
-										next => [next.state, [next satisfies Snapshot]] as const
-									)
+								Effect.fnUntraced(function* (previous: typeof EMPTY_HISTORY) {
+									const next = yield* projection(minutes, previous, PubSub.takeUpTo(subscription, Infinity))
+									return [next.state, [next satisfies Snapshot]] as const
+								})
 							)
 						)
 					),

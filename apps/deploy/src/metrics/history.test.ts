@@ -4,20 +4,8 @@ import {Array, Boolean, DateTime, Duration, HashMap, Option, pipe} from 'effect'
 
 import {CgroupPath} from './contract.ts'
 import type {Sample} from './contract.ts'
-import {
-	alignedSamples,
-	appCgroup,
-	appShares,
-	cgroupUsage,
-	counters,
-	EMPTY_HISTORY,
-	expired,
-	historySamples,
-	linuxDisks,
-	rollup,
-	sample,
-	updateHistory
-} from './history.ts'
+import {alignedSamples, EMPTY_HISTORY, expired, historySamples, rollup, updateHistory} from './history.ts'
+import {appCgroup, appShares, cgroupUsage, counters, linuxDisks, sample} from './sampling.ts'
 
 import {AppId} from '#inventory/contract.ts'
 

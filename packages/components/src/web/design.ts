@@ -24,7 +24,6 @@ import {
 	secondaryRegion,
 	splitBasis
 } from './layout.ts'
-import type {PaneSplit} from './layout.ts'
 import {Search} from './search.ts'
 import {Tabs, tabPanel} from './tabs.ts'
 
@@ -41,9 +40,7 @@ import type {
 	Press,
 	Selection,
 	SheetOptions,
-	SkeletonBar,
 	SymbolName,
-	ToolbarAction,
 	ToolbarMenuItem,
 	ToolbarOptions
 } from '#src/shared/model.ts'
@@ -62,6 +59,11 @@ const ICON_SIZE = 18
 const LIST_PANE = 'design-list-pane'
 
 export {FIGURES, FONT, MONO, Search, WatchLayout, styles}
+
+export function optionalChild<A, B>(value: A | Absent, draw: (part: A) => B) {
+	if (value === undefined) return undefined
+	return draw(value)
+}
 
 export function webStyle(style: LayoutStyle) {
 	return Record.map(style, (value, key) => {
@@ -195,45 +197,45 @@ export function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
 	)
 }
 
-// A named action either dispatches its existing binding or opens its own scoped popover.
-function actionView<M>(h: Html.H<M>, toolbar: ToolbarOptions, action: ToolbarAction, scope: string) {
-	const button = Button(h, {props: {disabled: action.disabled}})
-		.class('design-control design-icon-control')
-		.attrs({'aria-label': action.label, title: action.label})
-		.children(Icon(h, action.symbol, ICON_SIZE))
-	if (action.menu === undefined) {
-		return toolbar.choose(button.key(action.id), 'click', () =>
-			Boolean.match(action.disabled === true || Array.countBy(toolbar.actions, other => other.id === action.id) !== 1, {
-				onFalse: () => action.id,
-				onTrue: Function.constUndefined
-			})
-		)
-	}
-	const id = `design-menu-${scope}-${encodeURIComponent(action.id)}`
-	return h.div
-		.key(action.id)
-		.children(
-			button.attrs({'aria-controls': id, popovertarget: id}),
-			Menu(h, {choose: toolbar.choose, id, items: action.menu, label: action.label}).attr('popover', 'auto')
-		)
-}
-
 function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: string, label: string) {
 	if (toolbar === undefined || Array.isReadonlyArrayEmpty(toolbar.actions)) return undefined
 	return h.div
 		.class('design-toolbar')
 		.attrs({'aria-label': label, role: 'group'})
-		.children(Array.map(toolbar.actions, action => actionView(h, toolbar, action, scope)))
+		.children(
+			// A named action either dispatches its existing binding or opens its own scoped popover.
+			Array.map(toolbar.actions, action => {
+				const button = Button(h, {props: {disabled: action.disabled}})
+					.class('design-control design-icon-control')
+					.attrs({'aria-label': action.label, title: action.label})
+					.children(Icon(h, action.symbol, ICON_SIZE))
+				if (action.menu === undefined) {
+					return toolbar.choose(button.key(action.id), 'click', () =>
+						Boolean.match(
+							action.disabled === true || Array.countBy(toolbar.actions, other => other.id === action.id) !== 1,
+							{onFalse: () => action.id, onTrue: Function.constUndefined}
+						)
+					)
+				}
+				const id = `design-menu-${scope}-${encodeURIComponent(action.id)}`
+				return h.div
+					.key(action.id)
+					.children(
+						button.attrs({'aria-controls': id, popovertarget: id}),
+						Menu(h, {choose: toolbar.choose, id, items: action.menu, label: action.label}).attr('popover', 'auto')
+					)
+			})
+		)
 }
 
 function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>>) {
 	if (!options.open) return undefined
 	const dialog = h.dialog.modal(true).on('cancel', Function.constUndefined, {preventDefault: 'always'})
-	const element = Boolean.match(options.pending === true, {
+
+	return Boolean.match(options.pending === true, {
 		onFalse: () => options.dismiss(dialog, 'cancel'),
 		onTrue: () => dialog
 	})
-	return element
 		.class('design-sheet')
 		.attr('aria-label', options.label)
 		.style({
@@ -346,14 +348,15 @@ const AnnounceLoading = Mount.make('AnnounceDesignLoading', {}, (node: HTMLEleme
 				const visible = MutableRef.make(Array.empty<HTMLElement>())
 
 				function update() {
-					const active = MutableRef.updateAndGet(
-						visible,
-						Array.filter(placeholder => pane.contains(placeholder) && placeholder.checkVisibility())
+					const text = Boolean.match(
+						Array.isArrayNonEmpty(
+							MutableRef.updateAndGet(
+								visible,
+								Array.filter(placeholder => pane.contains(placeholder) && placeholder.checkVisibility())
+							)
+						),
+						{onFalse: Function.constant(''), onTrue: Function.constant('Loading…')}
 					)
-					const text = Boolean.match(Array.isArrayNonEmpty(active), {
-						onFalse: Function.constant(''),
-						onTrue: Function.constant('Loading…')
-					})
 					if (node.textContent !== text) node.replaceChildren(text)
 				}
 
@@ -381,13 +384,6 @@ const AnnounceLoading = Mount.make('AnnounceDesignLoading', {}, (node: HTMLEleme
 	)
 )
 
-function loadingStatus<M>(h: Html.H<M>) {
-	return h.span
-		.attr('role', 'status')
-		.style({clipPath: 'inset(50%)', height: '1px', overflow: 'hidden', position: 'absolute', width: '1px'})
-		.onMount(AnnounceLoading({}))
-}
-
 function pendingContent<M>(h: Html.H<M>, content: View.Input<M>) {
 	return h.div.key('pending-content').attrs({'aria-busy': 'true', 'data-design-pending': ''}).children(content)
 }
@@ -395,40 +391,6 @@ function pendingContent<M>(h: Html.H<M>, content: View.Input<M>) {
 // A rounded card holding rows; its first row's hairline falls above the card and is clipped.
 export function Card<M>(h: Html.H<M>, children: View.Input<M>) {
 	return h.div.style(webStyle(styles.card)).children(h.div.style({marginTop: '-1px'}).children(children))
-}
-
-function RowSkeleton<M>(h: Html.H<M>, bar: SkeletonBar, index: number) {
-	return h.div
-		.key(`${index}`)
-		.style({...webStyle(styles.row), opacity: `${bar.opacity}`})
-		.children(
-			h.span.style({...webStyle(styles.bone), borderRadius: '9px', flexShrink: '0', height: '36px', width: '36px'}),
-			h.span
-				.style({...webStyle(styles.rowBody), borderTop: `.5px solid ${colors.rule}`})
-				.children(
-					h.span
-						.style({...webStyle(styles.lead), gap: '6px'})
-						.children(Bone(h, `${bar.title}%`, '13px'), Bone(h, `${bar.line}%`, '10px')),
-					Bone(h, '52px', '12px')
-				)
-		)
-}
-
-// Eight neutral rows shaped like real ones; they appear after 300 ms of loading.
-function ListSkeleton<M>(h: Html.H<M>) {
-	return pendingContent(
-		h,
-		h.div
-			.class('design-delayed')
-			.attr('aria-hidden', 'true')
-			.style({paddingBlock: '10px'})
-			.children(
-				Card(
-					h,
-					Array.map(skeletonRows, (bar, index) => RowSkeleton(h, bar, index))
-				)
-			)
-	)
 }
 
 // A title bar, a line and a chart-sized block; they appear after 300 ms of loading.
@@ -472,32 +434,30 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 	const rail = shelf.rail
 	const listResize = options.resizeList
 	const split = Option.getOrUndefined(
-		Option.map(
-			Option.fromUndefinedOr(listResize),
-			resize => ({minimum: resize.minimum, remainder: resize.detailMinimum}) satisfies PaneSplit
-		)
+		Option.map(Option.fromUndefinedOr(listResize), resize => ({
+			label: resize.label,
+			minimum: resize.minimum,
+			remainder: resize.detailMinimum
+		}))
 	)
 
-	function showsRail(parts: ListParts) {
-		return rail !== undefined && parts.seam === undefined && parts.width >= rail.at
+	const listEmpty = shelf.state.state === 'ready' && shelf.rows === undefined
+	function showsRail(parts: ListParts, side: typeof rail) {
+		return side !== undefined && parts.seam === undefined && parts.width >= side.at
 	}
 
 	function canResize(parts: ListParts) {
 		return (
-			parts.showSidebar && !parts.listHidden && parts.seam === undefined && (rail === undefined || showsRail(parts))
+			split !== undefined &&
+			parts.showSidebar &&
+			!parts.listHidden &&
+			parts.seam === undefined &&
+			(rail === undefined || showsRail(parts, rail))
 		)
 	}
 
 	function listOffscreen(parts: ListParts) {
 		return parts.listHidden || (!parts.wide && detailLayout.opened)
-	}
-
-	function hidesRepeat(parts: ListParts, action: ToolbarAction) {
-		return (
-			parts.showSidebar &&
-			action.repeatsList === true &&
-			Array.some(shelf.toolbar?.actions ?? [], item => item.id === action.id)
-		)
 	}
 
 	function read(
@@ -509,245 +469,293 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 		return readChildren(state, content, {notice: value => Notice(h, value.text, value.retry), skeleton}, empty)
 	}
 
-	function listDock(parts: ListParts) {
-		const toolbar = toolbarView(h, shelf.toolbar, 'list', `${shelf.title} list actions`)
-		const toggle = parts.showSidebar && !parts.listHidden && sidebarToggle(h, parts)
-		return (
-			(toolbar !== undefined || toggle !== false) &&
-			h.div
-				.key('dock')
-				.class('design-dock design-list-dock')
-				.children(toolbar, toggle !== false && h.div.class('design-toolbar design-list-toggle').children(toggle))
-		)
-	}
-
-	function list(parts: ListParts) {
-		const dock = listDock(parts)
-		const empty = shelf.state.state === 'ready' && shelf.rows === undefined
-		const withRail = showsRail(parts)
-		const contents = [
-			paneTitle(h, shelf, true),
-			h.div
-				.class('design-list-body')
-				.style({
-					display: empty && 'flex',
-					flex: empty && '1',
-					flexDirection: 'column',
-					paddingBlockEnd: parts.wide && !withRail && rail?.content !== undefined && '0'
-				})
-				.children(
-					options.search !== undefined && Search(h, options.search),
-					shelf.top,
-					...read(
-						shelf.state,
-						() => primaryRows(parts, options),
-						() => ListSkeleton(h),
-						shelf.empty
-					),
-					shelf.bottom
-				)
-		]
-		const scroll = paneScroll(h, parts.bounded).children(
-			Option.match(Option.fromUndefinedOr(rail), {
-				onNone: () => contents,
-				onSome: side =>
-					panePair(h, parts, {
-						active: withRail,
-						id: 'design-list-primary',
-						initial: `${parts.splitWidth}px`,
-						label: side.label,
-						pane: 'rail',
-						primary: contents,
-						primaryLabel: side.primaryLabel,
-						rail: h.div
-							.class('design-list-body')
-							.style({paddingBlockStart: !withRail && '0'})
-							.children(railChildren(side, withRail)),
-						split: {minimum: 272, remainder: 264},
-						visible: parts.wide && (withRail || side.content !== undefined)
-					})
-			})
-		)
-		const initial = `${parts.splitWidth + Boolean.match(withRail, {onFalse: Function.constant(0), onTrue: Function.constant(328)})}px`
-		const basis = pipe(
-			Option.fromUndefinedOr(split),
-			Option.filter(() => canResize(parts)),
-			Option.match({
-				onNone: () => `0 0 ${initial}`,
-				onSome: bounds => splitBasis(bounds, initial, parts.paneWidths.list)
-			})
-		)
-		return h.section
-			.class('design-dock-pane design-list-pane')
-			.onMount(WatchSelectionMotion({id: detailLayout.props.id}))
-			.attrs({
-				'aria-label': 'List',
-				hidden: Boolean.match(listOffscreen(parts), {onFalse: Function.constUndefined, onTrue: Function.constant('')}),
-				id: Option.getOrUndefined(Option.liftPredicate(LIST_PANE, () => split !== undefined))
-			})
-			.style({
-				...webStyle(styles.pane),
-				borderInlineEnd: split !== undefined && canResize(parts) && 'none',
-				...(parts.showSidebar && {flex: basis})
-			})
-			.children(
-				listResize !== undefined &&
-					rail === undefined &&
-					parts.watch(
-						h.span
-							.key('measure')
-							.attr('aria-hidden', 'true')
-							.style({inset: '0', pointerEvents: 'none', position: 'absolute', visibility: 'hidden'}),
-						Mount.map(WatchLayout({}), size => listMeasured({roomy: size.width >= 360}))
-					),
-				...Boolean.match(parts.showSidebar || (parts.bounded && options.region === undefined), {
-					onFalse: () => [scroll, dock],
-					onTrue: () => [dock, scroll]
-				})
-			)
-	}
-
-	function detailBack(parts: ListParts, bareDetail: boolean) {
-		if (!detailLayout.opened || (!parts.bounded && parts.wide && !bareDetail)) return false
-		return h.div
-			.key('back')
-			.class('design-back-bar', parts.wide && !bareDetail && 'design-back-folded')
-			.children(
-				options.selection
-					.back(Button(h), 'click')
-					.class('design-control design-back')
-					.attr('aria-label', 'Back')
-					.children(Icon(h, 'chevron.left', ICON_SIZE), shelf.title)
-			)
-	}
-
-	function detail(parts: ListParts, panel: NonNullable<typeof options.detail>) {
-		// The dock survives the detail body. Its actions must not outlive the item they act on.
-		const toolbarKey = Option.match(Option.fromUndefinedOr(detailLayout.props.id ?? detailLayout.props.defaultId), {
-			onNone: Function.constant('detail'),
-			onSome: id => `detail:${id}`
-		})
-		const toolbar = toolbarView(
-			h,
-			Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(panel.toolbar), actions => ({
-					...actions,
-					actions: Array.filter(actions.actions, action => !hidesRepeat(parts, action))
-				}))
-			),
-			'detail',
-			'Detail actions'
-		)?.key(toolbarKey)
-		const listActions = parts.listHidden && toolbarView(h, shelf.toolbar, 'hidden-list', `${shelf.title} list actions`)
-		// An opened detail with no heading or actions still needs a way out, even beside the list.
-		const bareDetail = panel.heading === undefined && panel.toolbar === undefined && panel.state.state !== 'loading'
-		const withFields = panel.rail !== undefined && parts.seam === undefined && parts.width >= panel.rail.at
-		const contents = [
-			panel.heading !== undefined && paneTitle(h, panel.heading, false),
-			listOffscreen(parts) && shelf.state.state === 'stale' && Notice(h, shelf.state.text, shelf.state.retry),
-			...read(
-				panel.state,
-				() => panel.content,
-				() => DetailSkeleton(h)
-			)
-		]
-		return h.section
-			.class('design-detail design-dock-pane', detailLayout.opened && 'design-explicit-detail')
-			.attrs({
-				'aria-label': 'Detail',
-				hidden: Boolean.match(parts.detailVisible, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
-			})
-			.style(webStyle(styles.pane))
-			.children(
-				detailBack(parts, bareDetail),
-				paneScroll(h, parts.bounded, detailLayout.props.id).children(
-					h.div
-						.key(detailLayout.props.id ?? 'board')
-						.class('design-detail-body')
-						.style(
-							Boolean.match(withFields, {
-								onFalse: () => ({}),
-								onTrue: () => ({...webStyle(styles.pane), maxWidth: 'none', padding: '0'})
-							})
-						)
-						.children(
-							Option.match(Option.fromUndefinedOr(panel.rail), {
-								onNone: () => contents,
-								onSome: fields =>
-									panePair(h, parts, {
-										active: withFields,
-										id: 'design-detail-primary',
-										initial: 'calc(100% - 408px)',
-										label: fields.label,
-										pane: 'detail',
-										primary: h.div
-											.style({
-												display: 'flex',
-												flexDirection: 'column',
-												gap: '12px',
-												padding: withFields && '8px 16px 16px'
-											})
-											.children(contents),
-										primaryLabel: fields.primaryLabel,
-										rail: h.div
-											.style({
-												display: 'flex',
-												flexDirection: 'column',
-												gap: '12px',
-												padding: withFields && '8px 16px 16px',
-												paddingBlockStart: !withFields && fields.content !== undefined && '12px'
-											})
-											.children(railChildren(fields, withFields)),
-										split: {minimum: 340, remainder: 320},
-										visible: true
-									})
-							})
-						)
-				),
-				(parts.listHidden || toolbar !== undefined) &&
-					h.div
-						.key('dock')
-						.class('design-dock')
-						.children(
-							parts.listHidden && h.div.class('design-toolbar').children(sidebarToggle(h, parts)),
-							listActions,
-							toolbar
-						)
-			)
-	}
-
 	return ListModel(h, {
 		props: detailLayout.props,
-		view: parts =>
-			parts
+		view: parts => {
+			const toolbar = toolbarView(h, shelf.toolbar, 'list', `${shelf.title} list actions`)
+			const toggle = parts.showSidebar && !parts.listHidden && sidebarToggle(h, parts)
+			const dock =
+				(toolbar !== undefined || toggle !== false) &&
+				h.div
+					.key('dock')
+					.class('design-dock design-list-dock')
+					.children(toolbar, toggle !== false && h.div.class('design-toolbar design-list-toggle').children(toggle))
+
+			const withRail = showsRail(parts, rail)
+			const contents = [
+				paneTitle(h, shelf, true),
+				h.div
+					.class('design-list-body')
+					.style({
+						display: listEmpty && 'flex',
+						flex: listEmpty && '1',
+						flexDirection: 'column',
+						paddingBlockEnd: parts.wide && !withRail && rail?.content !== undefined && '0'
+					})
+					.children(
+						optionalChild(options.search, value => Search(h, value)),
+						shelf.top,
+						...read(
+							shelf.state,
+							() => primaryRows(parts, options),
+							() =>
+								pendingContent(
+									h,
+									h.div
+										.class('design-delayed')
+										.attr('aria-hidden', 'true')
+										.style({paddingBlock: '10px'})
+										.children(
+											Card(
+												h,
+												// Eight neutral rows shaped like real ones; they appear after 300 ms of loading.
+												Array.map(skeletonRows, (bar, index) =>
+													h.div
+														.key(`${index}`)
+														.style({...webStyle(styles.row), opacity: `${bar.opacity}`})
+														.children(
+															h.span.style({
+																...webStyle(styles.bone),
+																borderRadius: '9px',
+																flexShrink: '0',
+																height: '36px',
+																width: '36px'
+															}),
+															h.span
+																.style({...webStyle(styles.rowBody), borderTop: `.5px solid ${colors.rule}`})
+																.children(
+																	h.span
+																		.style({...webStyle(styles.lead), gap: '6px'})
+																		.children(Bone(h, `${bar.title}%`, '13px'), Bone(h, `${bar.line}%`, '10px')),
+																	Bone(h, '52px', '12px')
+																)
+														)
+												)
+											)
+										)
+								),
+							shelf.empty
+						),
+						shelf.bottom
+					)
+			]
+			const scroll = paneScroll(h, parts.bounded).children(
+				Option.match(Option.fromUndefinedOr(rail), {
+					onNone: () => contents,
+					onSome: side =>
+						panePair(h, parts, {
+							active: withRail,
+							id: 'design-list-primary',
+							initial: `${parts.splitWidth}px`,
+							label: side.label,
+							pane: 'rail',
+							primary: contents,
+							primaryLabel: side.primaryLabel,
+							rail: h.div
+								.class('design-list-body')
+								.style({paddingBlockStart: !withRail && '0'})
+								.children(railChildren(side, withRail)),
+							split: {minimum: 272, remainder: 264},
+							visible: parts.wide && (withRail || side.content !== undefined)
+						})
+				})
+			)
+			const initial = `${parts.splitWidth + Boolean.match(withRail, {onFalse: Function.constant(0), onTrue: Function.constant(328)})}px`
+			const basis = pipe(
+				Option.fromUndefinedOr(split),
+				Option.filter(() => canResize(parts)),
+				Option.match({
+					onNone: () => `0 0 ${initial}`,
+					onSome: bounds => splitBasis(bounds, initial, parts.paneWidths.list)
+				})
+			)
+			const listPane = h.section
+				.class('design-dock-pane design-list-pane')
+				.onMount(WatchSelectionMotion({id: detailLayout.props.id}))
+				.attrs({
+					'aria-label': 'List',
+					hidden: Boolean.match(listOffscreen(parts), {
+						onFalse: Function.constUndefined,
+						onTrue: Function.constant('')
+					}),
+					id: Option.getOrUndefined(Option.liftPredicate(LIST_PANE, () => split !== undefined))
+				})
+				.style({
+					...webStyle(styles.pane),
+					borderInlineEnd: canResize(parts) && 'none',
+					...(parts.showSidebar && {flex: basis})
+				})
+				.children(
+					listResize !== undefined &&
+						rail === undefined &&
+						parts.watch(
+							h.span
+								.key('measure')
+								.attr('aria-hidden', 'true')
+								.style({inset: '0', pointerEvents: 'none', position: 'absolute', visibility: 'hidden'}),
+							Mount.map(WatchLayout({}), size => listMeasured({roomy: size.width >= 360}))
+						),
+					...Boolean.match(parts.showSidebar || (parts.bounded && options.region === undefined), {
+						onFalse: () => [scroll, dock],
+						onTrue: () => [dock, scroll]
+					})
+				)
+
+			const detailPane = Option.match(Option.fromUndefinedOr(options.detail), {
+				onNone: Function.constUndefined,
+				onSome: panel => {
+					if (!parts.bounded && !parts.detailVisible) return undefined
+					// The dock survives the detail body. Its actions must not outlive the item they act on.
+					const toolbarKey = Option.match(
+						Option.fromUndefinedOr(detailLayout.props.id ?? detailLayout.props.defaultId),
+						{onNone: Function.constant('detail'), onSome: id => `detail:${id}`}
+					)
+					const detailToolbar = toolbarView(
+						h,
+						Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(panel.toolbar), actions => ({
+								...actions,
+								actions: Array.filter(
+									actions.actions,
+									action =>
+										!(
+											parts.showSidebar &&
+											action.repeatsList === true &&
+											Array.some(shelf.toolbar?.actions ?? [], item => item.id === action.id)
+										)
+								)
+							}))
+						),
+						'detail',
+						'Detail actions'
+					)?.key(toolbarKey)
+					const listActions =
+						parts.listHidden && toolbarView(h, shelf.toolbar, 'hidden-list', `${shelf.title} list actions`)
+					// An opened detail with no heading or actions still needs a way out, even beside the list.
+					const bareDetail =
+						panel.heading === undefined && panel.toolbar === undefined && panel.state.state !== 'loading'
+					const withFields = showsRail(parts, panel.rail)
+					const detailContents = [
+						optionalChild(panel.heading, value => paneTitle(h, value, false)),
+						listOffscreen(parts) && shelf.state.state === 'stale' && Notice(h, shelf.state.text, shelf.state.retry),
+						...read(
+							panel.state,
+							() => panel.content,
+							() => DetailSkeleton(h)
+						)
+					]
+					return h.section
+						.class('design-detail design-dock-pane', detailLayout.opened && 'design-explicit-detail')
+						.attrs({
+							'aria-label': 'Detail',
+							hidden: Boolean.match(parts.detailVisible, {
+								onFalse: Function.constant(''),
+								onTrue: Function.constUndefined
+							})
+						})
+						.style(webStyle(styles.pane))
+						.children(
+							detailLayout.opened &&
+								(parts.bounded || !parts.wide || bareDetail) &&
+								h.div
+									.key('back')
+									.class('design-back-bar', parts.wide && !bareDetail && 'design-back-folded')
+									.children(
+										options.selection
+											.back(Button(h), 'click')
+											.class('design-control design-back')
+											.attr('aria-label', 'Back')
+											.children(Icon(h, 'chevron.left', ICON_SIZE), shelf.title)
+									),
+							paneScroll(h, parts.bounded, detailLayout.props.id).children(
+								h.div
+									.key(detailLayout.props.id ?? 'board')
+									.class('design-detail-body')
+									.style(
+										Boolean.match(withFields, {
+											onFalse: () => ({}),
+											onTrue: () => ({...webStyle(styles.pane), maxWidth: 'none', padding: '0'})
+										})
+									)
+									.children(
+										Option.match(Option.fromUndefinedOr(panel.rail), {
+											onNone: () => detailContents,
+											onSome: fields =>
+												panePair(h, parts, {
+													active: withFields,
+													id: 'design-detail-primary',
+													initial: 'calc(100% - 408px)',
+													label: fields.label,
+													pane: 'detail',
+													primary: h.div
+														.style({
+															display: 'flex',
+															flexDirection: 'column',
+															gap: '12px',
+															padding: withFields && '8px 16px 16px'
+														})
+														.children(detailContents),
+													primaryLabel: fields.primaryLabel,
+													rail: h.div
+														.style({
+															display: 'flex',
+															flexDirection: 'column',
+															gap: '12px',
+															padding: withFields && '8px 16px 16px',
+															paddingBlockStart: !withFields && fields.content !== undefined && '12px'
+														})
+														.children(railChildren(fields, withFields)),
+													split: {minimum: 340, remainder: 320},
+													visible: true
+												})
+										})
+									)
+							),
+							(parts.listHidden || detailToolbar !== undefined) &&
+								h.div
+									.key('dock')
+									.class('design-dock')
+									.children(
+										parts.listHidden && h.div.class('design-toolbar').children(sidebarToggle(h, parts)),
+										listActions,
+										detailToolbar
+									)
+						)
+				}
+			})
+			return parts
 				.watch(
 					frame(h).class('design-workspace-frame', options.region !== undefined && 'design-regions'),
 					WatchWorkspace({})
 				)
 				.children(
-					options.tabs !== undefined && Tabs(h, options.tabs),
+					optionalChild(options.tabs, value => Tabs(h, value)),
 					h.div
 						.attr('aria-hidden', 'true')
 						.style({overflow: 'hidden', position: 'relative'})
 						.children(h.span.class('design-seam-measure')),
-					paneGrid(h, parts, options.region !== undefined, showsRail(parts), detailLayout.props.id)
+					paneGrid(h, parts, options.region !== undefined, withRail, detailLayout.props.id)
 						.attrs(tabPanel(options.tabs))
 						.children(
-							list(parts),
-							split !== undefined &&
-								listResize !== undefined &&
-								paneDivider(h, parts, split, {
+							listPane,
+							optionalChild(split, bounds =>
+								paneDivider(h, parts, bounds, {
 									active: canResize(parts),
 									controls: LIST_PANE,
-									label: listResize.label,
+									label: bounds.label,
 									pane: 'list'
-								}),
-							options.detail !== undefined && (parts.bounded || parts.detailVisible) && detail(parts, options.detail),
-							options.region !== undefined && parts.seam !== undefined && secondaryRegion(h, options.region)
+								})
+							),
+							detailPane,
+							optionalChild(options.region, region => parts.seam !== undefined && secondaryRegion(h, region))
 						),
-					options.sheet !== undefined && Sheet<M, R>(h, options.sheet),
-					loadingStatus(h)
+					optionalChild(options.sheet, value => Sheet<M, R>(h, value)),
+					h.span
+						.attr('role', 'status')
+						.style({clipPath: 'inset(50%)', height: '1px', overflow: 'hidden', position: 'absolute', width: '1px'})
+						.onMount(AnnounceLoading({}))
 				)
+		}
 	})
 }
 

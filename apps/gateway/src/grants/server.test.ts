@@ -13,7 +13,8 @@ import {
 	connectReturnUrl,
 	readNativeConnectReturn
 } from './contract.ts'
-import {Grants, authorizeConnect, invalidRefresh} from './server.ts'
+import {Grants, authorizeConnect} from './server.ts'
+import {invalidRefresh} from './tokens.ts'
 
 import {ServerId} from '#connections/contract.ts'
 

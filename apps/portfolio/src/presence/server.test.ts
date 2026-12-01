@@ -44,19 +44,19 @@ const tab = Effect.fnUntraced(function* (presence: typeof Presence.Service, key:
 	const ready = yield* Deferred.make<Scene>()
 	const seen = yield* SubscriptionRef.make<Option.Option<Scene>>(Option.none())
 	const read = yield* Ref.make(0)
-	const fiber = yield* pipe(
-		presence.join({color: '#da702c', key, name: `tab-${connection}`}, connection),
-		Stream.runForEach(
-			Effect.fnUntraced(function* (scene) {
-				yield* SubscriptionRef.set(seen, Option.some(scene))
-				yield* Ref.update(read, count => count + 1)
-				yield* Deferred.succeed(ready, scene)
-			})
-		),
-		Effect.forkScoped
-	)
+
 	return {
-		fiber,
+		fiber: yield* pipe(
+			presence.join({color: '#da702c', key, name: `tab-${connection}`}, connection),
+			Stream.runForEach(
+				Effect.fnUntraced(function* (scene) {
+					yield* SubscriptionRef.set(seen, Option.some(scene))
+					yield* Ref.update(read, count => count + 1)
+					yield* Deferred.succeed(ready, scene)
+				})
+			),
+			Effect.forkScoped
+		),
 		latest: Effect.flatMap(SubscriptionRef.get(seen), Effect.fromOption),
 		own: (yield* Deferred.await(ready)).own,
 		read,

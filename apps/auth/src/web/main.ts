@@ -39,62 +39,54 @@ function markStyle(source: string, size: number) {
 
 const components = webComponents<never>({hue: hues.auth})
 
-function Chip(h: Html.H<never>, options: ChipOptions) {
-	if (options.image === undefined) return components.chip(h, options)
-	const size = options.size ?? 36
-	return h.span
-		.attr('aria-hidden', 'true')
-		.style(
-			webStyle({
-				...styles.chip,
-				borderRadius: Number.round(size / 4, 0),
-				color: styles.title.color,
-				height: size,
-				width: size
-			})
-		)
-		.children(h.span.style(markStyle(options.image.source, chipImageSize(size, options.image.pixel))))
-}
-
-function Picture<M>(h: Html.H<M>, avatar: Avatar, size: number) {
-	return h.span
-		.attr('aria-hidden', 'true')
-		.style({
-			...webStyle(avatarStyle(size)),
-			...webStyle(styles.title),
-			fontSize: `${Number.round(size * 0.4, 0)}px`,
-			fontWeight: '700'
-		})
-		.children(
-			Option.match(Option.fromUndefinedOr(avatar.url), {
-				onNone: () => avatar.initial,
-				onSome: url =>
-					h.img
-						.style({height: '100%', inset: '0', objectFit: 'cover', position: 'absolute', width: '100%'})
-						.attrs({alt: '', referrerpolicy: 'no-referrer', src: url})
-			})
-		)
-}
-
-function Line<M>(h: Html.H<M>, text: string, role: LineRole) {
-	return h.p.attr('role', role).style(webStyle(styles.line)).children(text)
-}
-
-// The GitHub sign-in is a button that carries the GitHub mark.
-function SignIn<M>(h: Html.H<M>, options: {label: string; press: Press}) {
-	return options
-		.press(h.button.class('design-control design-button').attr('type', 'button'), 'click')
-		.style({...webStyle(styles.control), color: styles.title.color, gap: '8px'})
-		.children(h.span.style(markStyle(marks.github, 20)).attr('aria-hidden', 'true'), options.label)
-}
-
 const drawing: AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...components,
-	avatar: Picture,
-	chip: Chip,
-	line: Line,
+	avatar<M>(h: Html.H<M>, avatar: Avatar, size: number) {
+		return h.span
+			.attr('aria-hidden', 'true')
+			.style({
+				...webStyle(avatarStyle(size)),
+				...webStyle(styles.title),
+				fontSize: `${Number.round(size * 0.4, 0)}px`,
+				fontWeight: '700'
+			})
+			.children(
+				Option.match(Option.fromUndefinedOr(avatar.url), {
+					onNone: () => avatar.initial,
+					onSome: url =>
+						h.img
+							.style({height: '100%', inset: '0', objectFit: 'cover', position: 'absolute', width: '100%'})
+							.attrs({alt: '', referrerpolicy: 'no-referrer', src: url})
+				})
+			)
+	},
+	chip(h: Html.H<never>, options: ChipOptions) {
+		if (options.image === undefined) return components.chip(h, options)
+		const size = options.size ?? 36
+		return h.span
+			.attr('aria-hidden', 'true')
+			.style(
+				webStyle({
+					...styles.chip,
+					borderRadius: Number.round(size / 4, 0),
+					color: styles.title.color,
+					height: size,
+					width: size
+				})
+			)
+			.children(h.span.style(markStyle(options.image.source, chipImageSize(size, options.image.pixel))))
+	},
+	line<M>(h: Html.H<M>, text: string, role: LineRole) {
+		return h.p.attr('role', role).style(webStyle(styles.line)).children(text)
+	},
 	mark: icon,
-	signIn: SignIn
+	// The GitHub sign-in is a button that carries the GitHub mark.
+	signIn<M>(h: Html.H<M>, options: {label: string; press: Press}) {
+		return options
+			.press(h.button.class('design-control design-button').attr('type', 'button'), 'click')
+			.style({...webStyle(styles.control), color: styles.title.color, gap: '8px'})
+			.children(h.span.style(markStyle(marks.github, 20)).attr('aria-hidden', 'true'), options.label)
+	}
 }
 
 const App = AuthApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing), {retryUnconfirmedSignOut: true})

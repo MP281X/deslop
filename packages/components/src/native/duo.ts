@@ -1,7 +1,7 @@
 import {Component, Subscription, UiSchema} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
-import {Boolean, Effect, Function, Predicate, Schema, Stream} from 'effect'
+import {Boolean, Effect, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import type {ExpoUi} from './expo-ui.ts'
 
@@ -162,10 +162,7 @@ export function DuoBoard<M, R>(
 	content: Native.NoTextInput<M, R>
 ) {
 	const board = h.view.key('board').style({overflow: 'hidden', position: 'absolute'})
-	function regionStyle() {
-		if (!duo.halfOpen || duo.region === undefined) return board.style({bottom: 0, left: 0, right: 0, top: 0})
-		return board.style({height: duo.region.height, left: duo.region.x, top: duo.region.y, width: duo.region.width})
-	}
+
 	return h.view.style({flex: 1}).children(
 		system
 			.Host<M>()
@@ -189,6 +186,17 @@ export function DuoBoard<M, R>(
 							)
 					)
 			),
-		regionStyle().children(content)
+		board
+			.style(
+				pipe(
+					Option.fromUndefinedOr(duo.region),
+					Option.filter(() => duo.halfOpen),
+					Option.match({
+						onNone: Function.constant({bottom: 0, left: 0, right: 0, top: 0}),
+						onSome: region => ({height: region.height, left: region.x, top: region.y, width: region.width})
+					})
+				)
+			)
+			.children(content)
 	)
 }

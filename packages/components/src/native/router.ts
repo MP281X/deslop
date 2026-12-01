@@ -4,33 +4,6 @@ import {Boolean, Effect, Function, Layer, Option, String, pipe} from 'effect'
 
 import Linking from 'react-native/Libraries/Linking/Linking'
 
-function iphonePath(appOrigin: string, scheme: string, url: string) {
-	for (const prefix of [`${scheme}://`, appOrigin]) {
-		if (String.startsWith(`${prefix}/`)(url)) return Option.some(String.slice(prefix.length)(url))
-	}
-	return Option.none()
-}
-
-// This Effect UI release has no iOS Router host. Feed the shared Router the OS's warm links.
-function followIPhoneLinks(navigate: (router: Router.Router, url: string) => Option.Option<Effect.Effect<unknown>>) {
-	return Layer.effectDiscard(
-		Effect.gen(function* () {
-			const router = yield* Router.Router
-			yield* Effect.acquireRelease(
-				Effect.sync(() =>
-					Linking.addEventListener('url', event => {
-						Option.map(navigate(router, event.url), next => {
-							// oxlint-disable-next-line eslint/no-restricted-properties -- This device event enters the mounted router from outside Effect.
-							Effect.runFork(next)
-						})
-					})
-				),
-				subscription => Effect.sync(() => subscription.remove())
-			)
-		})
-	)
-}
-
 // Where a link opens and what to do once it has: an app's own link can mean more than a path.
 export type IPhoneLink = {readonly followed: Effect.Effect<void>; readonly path: string}
 
@@ -45,32 +18,39 @@ export function iphoneRouter(
 	} = {}
 ) {
 	function linkOf(url: string) {
-		return pipe(
-			Option.fromUndefinedOr(options.link),
-			Option.flatMap(link => link(url)),
-			Option.orElse(() =>
-				Option.map(iphonePath(appOrigin, scheme, url), path => ({followed: Effect.void, path}) satisfies IPhoneLink)
-			)
-		)
+		const custom = options.link?.(url)
+		if (custom !== undefined && Option.isSome(custom)) return custom
+		for (const prefix of [`${scheme}://`, appOrigin]) {
+			if (String.startsWith(`${prefix}/`)(url)) {
+				return Option.some({followed: Effect.void, path: String.slice(prefix.length)(url)} satisfies IPhoneLink)
+			}
+		}
+		return Option.none()
 	}
-	const follow = followIPhoneLinks((router, url) =>
-		pipe(
-			Option.fromNullishOr(url),
-			Option.flatMap(linkOf),
-			Option.flatMap(link =>
-				Option.map(routes.parse(link.path), route =>
-					pipe(
-						options.replace?.(router.location()) ?? true,
-						Boolean.match({
-							// oxlint-disable-next-line @deslop/coding-standards/no-native-method-call -- This is Effect UI Router navigation.
-							onFalse: () => router.push(route),
-							onTrue: () => router.replace(route)
-						}),
-						Effect.tap(() => link.followed)
-					)
-				)
+	// This Effect UI release has no iOS Router host. Feed the shared Router the OS's warm links.
+	const follow = Layer.effectDiscard(
+		Effect.gen(function* () {
+			const router = yield* Router.Router
+			yield* Effect.acquireRelease(
+				Effect.sync(() =>
+					Linking.addEventListener('url', event => {
+						const link = Option.getOrUndefined(Option.flatMap(Option.fromNullishOr(event.url), linkOf))
+						if (link === undefined) return
+						const route = Option.getOrUndefined(routes.parse(link.path))
+						if (route === undefined) return
+						// oxlint-disable-next-line eslint/no-restricted-properties -- This device event enters the mounted router from outside Effect.
+						Effect.runFork(
+							pipe(
+								options.replace?.(router.location()) ?? true,
+								Boolean.match({onFalse: () => router.push(route), onTrue: () => router.replace(route)}),
+								Effect.andThen(link.followed)
+							)
+						)
+					})
+				),
+				subscription => Effect.sync(() => subscription.remove())
 			)
-		)
+		})
 	)
 	return Layer.unwrap(
 		Effect.gen(function* () {

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Number} from 'effect'
+import {pipe, Match, Array, Boolean, Function, Number} from 'effect'
 import type {DateTime} from 'effect'
 
 import {PERCENT, ruler} from '@deslop/components/chart'
@@ -11,7 +11,6 @@ import type {DeployScreen} from '#app'
 import type {DeployUi} from '#view'
 
 import type {AppId} from '#inventory/contract.ts'
-import type {BandId} from '#metrics/contract.ts'
 import {WorkloadMetric, summary, workloadSeries} from '#metrics/screen.ts'
 import {bandName} from '#metrics/shared.ts'
 
@@ -53,12 +52,6 @@ export function historyChart<H, C, S>(
 	})
 }
 
-function bandColor(id: BandId) {
-	if (id === 'system') return colors.outline
-	if (id === 'other') return colors.quiet
-	return colors.accent.deploy
-}
-
 export function workloadCharts<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>, selected?: AppId) {
 	if (screen.historyLoading) return [ui.skeleton(host)]
 	const machine = screen.machine
@@ -66,11 +59,11 @@ export function workloadCharts<H, C, S>(host: H, screen: DeployScreen, ui: Deplo
 	const usage = machine.usage
 	return Array.map(WorkloadMetric.literals, metric => {
 		const series = workloadSeries(usage, metric, selected)
-		const name = Boolean.match(metric === 'cpu', {
+
+		const title = `Machine ${Boolean.match(metric === 'cpu', {
 			onFalse: Function.constant('Memory'),
 			onTrue: Function.constant('CPU')
-		})
-		const title = `Machine ${name} · ${timeFrameLabel(screen.range)}`
+		})} · ${timeFrameLabel(screen.range)}`
 		const focused = selected !== undefined && Array.contains(series.bands, selected)
 		return ui.stacked(host, {
 			bins: series.bins,
@@ -82,7 +75,12 @@ export function workloadCharts<H, C, S>(host: H, screen: DeployScreen, ui: Deplo
 					onTrue: Function.constant(0.4)
 				})
 				return {
-					color: bandColor(id),
+					color: pipe(
+						Match.value(id),
+						Match.when('system', Function.constant(colors.outline)),
+						Match.when('other', Function.constant(colors.quiet)),
+						Match.orElse(Function.constant(colors.accent.deploy))
+					),
 					focus: id === selected,
 					id,
 					label: bandName(id, machine.workloadNames),

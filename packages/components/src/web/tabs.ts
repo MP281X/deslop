@@ -2,9 +2,10 @@ import {Mount} from '@effect/ui'
 import {Button} from '@effect/ui-kit'
 import type {Html} from '@effect/ui/html'
 
-import {Array, Boolean, Effect, Function, Option, Stream, pipe} from 'effect'
+import {Array, Boolean, Function, Option} from 'effect'
 
 import type {TabsOptions} from './design.ts'
+import {focusedIndex, watch} from './layout.ts'
 
 import type {Absent} from '#src/shared/model.ts'
 import {colors} from '#src/shared/styles.ts'
@@ -33,53 +34,38 @@ function revealTab(strip: HTMLElement, tab: HTMLElement) {
 	else if (item.right > bounds.right) strip.scrollBy({left: item.right - bounds.right})
 }
 
-function tabAfter(key: string, index: number, count: number) {
-	if (key === 'Home') return 0
-	if (key === 'End') return count - 1
-	if (key === 'ArrowLeft') return (index + count - 1) % count
-	if (key === 'ArrowRight') return (index + 1) % count
-	return -1
-}
-
 const WatchTabs = Mount.makeStream('WatchDesignTabs', {args: {}}, (strip: HTMLElement) =>
-	Stream.callback<never>(() =>
-		Effect.acquireRelease(
-			Effect.sync(() => {
-				function reveal() {
-					const tab = strip.querySelector<HTMLElement>('[aria-selected="true"]')
-					if (tab !== null) revealTab(strip, tab)
-				}
-				function onKey(event: KeyboardEvent) {
-					if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-					const tabs = Array.fromIterable(strip.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
-					const next = Option.getOrUndefined(
-						pipe(
-							tabs,
-							Array.findFirstIndex(tab => tab === event.target),
-							Option.flatMap(at => Array.get(tabs, tabAfter(event.key, at, tabs.length)))
-						)
-					)
-					if (next === undefined) return
-					event.preventDefault()
-					next.focus({preventScroll: true})
-					revealTab(strip, next)
-					next.click()
-				}
+	watch<never>(() => {
+		function reveal() {
+			const tab = strip.querySelector<HTMLElement>('[aria-selected="true"]')
+			if (tab !== null) revealTab(strip, tab)
+		}
+		function onKey(event: KeyboardEvent) {
+			if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+			const tabs = Array.fromIterable(strip.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+			const at = Option.getOrUndefined(Array.findFirstIndex(tabs, tab => tab === event.target))
+			if (at === undefined) return
+			const index = focusedIndex(event.key, false, at, tabs.length - 1)
+			if (index === undefined) return
+			const next = tabs[index]
+			if (next === undefined) return
+			event.preventDefault()
+			next.focus({preventScroll: true})
+			revealTab(strip, next)
+			next.click()
+		}
 
-				strip.addEventListener('keydown', onKey)
-				const changes = new MutationObserver(reveal)
-				changes.observe(strip, {attributeFilter: ['aria-selected'], childList: true, subtree: true})
-				const sizes = new ResizeObserver(reveal)
-				sizes.observe(strip)
-				return () => {
-					strip.removeEventListener('keydown', onKey)
-					changes.disconnect()
-					sizes.disconnect()
-				}
-			}),
-			release => Effect.sync(release)
-		)
-	)
+		strip.addEventListener('keydown', onKey)
+		const changes = new MutationObserver(reveal)
+		changes.observe(strip, {attributeFilter: ['aria-selected'], childList: true, subtree: true})
+		const sizes = new ResizeObserver(reveal)
+		sizes.observe(strip)
+		return () => {
+			strip.removeEventListener('keydown', onKey)
+			changes.disconnect()
+			sizes.disconnect()
+		}
+	})
 )
 
 export function Tabs<M>(h: Html.H<M>, tabs: TabsOptions) {

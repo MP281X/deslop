@@ -48,21 +48,6 @@ function cover<H, C, S>(host: H, ui: AuthUi<H, C, S>, mark: Mark, size: number) 
 	return ui.avatar(host, mark, size)
 }
 
-function skeletonRow<H, C, S>(host: H, ui: AuthUi<H, C, S>, id: string) {
-	function bar(width: number | `${number}%`, height: number, borderRadius = 4) {
-		return ui.view(
-			host,
-			{decorative: true, style: {backgroundColor: styles.control.backgroundColor, borderRadius, height, width}},
-			[]
-		)
-	}
-	return ui.view(host, {decorative: true, key: id, style: styles.row}, [
-		bar(36, 36, 9),
-		ui.view(host, {style: {...styles.lead, gap: 6}}, [bar('58%', 12), bar('36%', 10)]),
-		bar(30, 8)
-	])
-}
-
 // A row, a row-shaped skeleton or a notice, in the list or the detail.
 export function entryView<H, C, S>(
 	host: H,
@@ -96,7 +81,20 @@ export function entryView<H, C, S>(
 		if (entry.row.current !== true) return row
 		return ui.view(host, {key: entry.row.item.id, style: {overflowWrap: 'anywhere'}}, [row])
 	}
-	if (entry.kind === 'skeleton') return skeletonRow(host, ui, entry.id)
+	if (entry.kind === 'skeleton') {
+		function bar(width: number | `${number}%`, height: number, borderRadius = 4) {
+			return ui.view(
+				host,
+				{decorative: true, style: {backgroundColor: styles.control.backgroundColor, borderRadius, height, width}},
+				[]
+			)
+		}
+		return ui.view(host, {decorative: true, key: entry.id, style: styles.row}, [
+			bar(36, 36, 9),
+			ui.view(host, {style: {...styles.lead, gap: 6}}, [bar('58%', 12), bar('36%', 10)]),
+			bar(30, 8)
+		])
+	}
 	const target = entry.retry
 	if (target === undefined) return ui.notice(host, entry.text)
 	return ui.notice(host, entry.text, (element, event) => reload(element, event, target))
@@ -140,24 +138,6 @@ export function detailView<H, C, S>(
 		...Array.map(detail.groups, group => groupView(host, ui, group, reload)),
 		...Array.map(detail.notes, entry => entryView(host, ui, entry, reload))
 	]
-}
-
-// The sheet that asks before a waiting person is denied.
-function denySheet<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthUi<H, C, S>) {
-	if (screen.deny?.prompt === undefined) return undefined
-	return {
-		actions: [
-			ui.button(host, {label: 'Cancel', press: screen.deny.cancel}),
-			ui.button(host, {destructive: true, label: 'Deny', press: screen.deny.confirm})
-		],
-		body: ui.view(host, {style: {display: 'flex', flexDirection: 'column', gap: 8}}, [
-			ui.paragraph(host, 'Their request for access is declined.')
-		]),
-		dismiss: screen.deny.cancel,
-		height: ui.regularSheetHeight,
-		label: screen.deny.prompt.label,
-		open: true
-	} satisfies SheetOptions<C>
 }
 
 export function authTitle<H, C, S>(host: H, ui: AuthUi<H, C, S>) {
@@ -206,6 +186,26 @@ export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthU
 			},
 			toolbar: screen.toolbar
 		},
-		sheet: denySheet(host, screen, ui)
+		sheet: Option.getOrUndefined(
+			Option.flatMap(Option.fromUndefinedOr(screen.deny), deny =>
+				Option.map(
+					Option.fromUndefinedOr(deny.prompt),
+					prompt =>
+						({
+							actions: [
+								ui.button(host, {label: 'Cancel', press: deny.cancel}),
+								ui.button(host, {destructive: true, label: 'Deny', press: deny.confirm})
+							],
+							body: ui.view(host, {style: {display: 'flex', flexDirection: 'column', gap: 8}}, [
+								ui.paragraph(host, 'Their request for access is declined.')
+							]),
+							dismiss: deny.cancel,
+							height: ui.regularSheetHeight,
+							label: prompt.label,
+							open: true
+						}) satisfies SheetOptions<C>
+				)
+			)
+		)
 	})
 }

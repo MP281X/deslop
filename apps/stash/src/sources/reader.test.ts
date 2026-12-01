@@ -46,7 +46,8 @@ it.effect(
 					),
 					Effect.provideService(Dns.Dns, dns),
 					Effect.result,
-					Effect.map(result => Option.map(Result.getFailure(result), error => error.reason))
+					Effect.map(Result.getFailure),
+					Effect.map(Option.map(error => error.reason))
 				),
 			{concurrency: 1}
 		)

@@ -9,11 +9,12 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Equal,
+	Predicate,
 	Exit,
 	FileSystem,
 	Function,
 	Layer,
-	Match,
 	Number,
 	Option,
 	Order,
@@ -22,18 +23,17 @@ import {
 	Redacted,
 	Ref,
 	Schema,
-	Stream,
 	String,
 	pipe
 } from 'effect'
 
 import {Dns} from 'effect/net'
-import type {PlatformError} from 'effect/PlatformError'
-import {ChildProcess, ChildProcessSpawner} from 'effect/process'
+import {ChildProcessSpawner} from 'effect/process'
 
 import {ToolPath} from '@deslop/runtime/server/process'
 import {dataDirectory} from '@deslop/runtime/server/store'
 
+import {mediaCommand} from './command.ts'
 import {MediaError, MediaMetadata, Probe} from './contract.ts'
 import type {MediaBudget} from './contract.ts'
 import {LOCAL_ONLY, isBlocked, withoutProxy, ytDlpRun} from './media-text.ts'
@@ -43,21 +43,6 @@ import {NotesError} from '#notes/contract.ts'
 import {isYouTube} from '#notes/shared.ts'
 
 const NOTE_DEADLINE = Duration.hours(1)
-
-const NOTE_BYTES = ByteSize.gibibytes(2)
-
-function output(stream: Stream.Stream<Uint8Array, PlatformError>, command: string, limit: ByteSize.ByteSize) {
-	return Stream.limitBytes<PlatformError | MediaError, never>(stream, limit, () =>
-		Stream.fail(MediaError.make({message: `${command} wrote more than Stash reads.`, reason: 'Budget'}))
-	)
-}
-
-function outgrown() {
-	return MediaError.make({
-		message: `The note's media work outgrew its ${ByteSize.format(NOTE_BYTES)}.`,
-		reason: 'Budget'
-	})
-}
 
 // Keep tool diagnostics on the existing media operation, not on the timing stages.
 function timeStills(name: string) {
@@ -89,7 +74,6 @@ export function withinDeadline(budget: MediaBudget) {
 // When set, every read of a source exits through this proxy, so sites never see the server's address; `{session}` keeps one exit address per request.
 export const sourceProxy = Config.option(Config.Redacted('STASH_PROXY'))
 
-// The tools a note's media work runs: yt-dlp and ffmpeg inside the note's own budget, its frames, and its link inspected.
 export class Media extends Context.Service<Media>()('@deslop/stash/media/server/Media', {
 	make: Effect.fnUntraced(function* (directory: string) {
 		const fs = yield* FileSystem.FileSystem
@@ -103,78 +87,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 		yield* fs.makeDirectory(scratch, {mode: 0o700, recursive: true})
 		const budgets = yield* Ref.make(0)
 
-		// The bytes in the note's folder now; a file or folder a tool or another call removes while it is read counts as gone.
-		const used = Effect.fnUntraced(function* (folder: string) {
-			const names = yield* pipe(
-				fs.readDirectory(folder, {recursive: true}),
-				Effect.option,
-				Effect.map(Option.getOrElse(Array.empty<string>))
-			)
-			const sizes = yield* Effect.forEach(
-				names,
-				name =>
-					pipe(
-						fs.stat(path.join(folder, name)),
-						Effect.option,
-						Effect.map(
-							Option.match({
-								onNone: () => ByteSize.bytes(0),
-								onSome: found =>
-									Boolean.match(found.type === 'File', {onFalse: () => ByteSize.bytes(0), onTrue: () => found.size})
-							})
-						)
-					),
-				{concurrency: 'unbounded'}
-			)
-			return Array.reduce(sizes, ByteSize.bytes(0), ByteSize.sum)
-		})
-		// The allowance is checked once a second while a tool runs and once more when it exits, not enforced as a quota: a tool can exceed it for up to a second, and what it leaves behind is found before its output is accepted.
-		const overspent = Effect.fnUntraced(function* (folder: string) {
-			while (!ByteSize.isGreaterThan(yield* used(folder), NOTE_BYTES)) yield* Effect.sleep('1 second')
-			return yield* outgrown()
-		})
-		const withinAllowance = Effect.fnUntraced(function* (folder: string) {
-			if (ByteSize.isGreaterThan(yield* used(folder), NOTE_BYTES)) return yield* outgrown()
-		})
-		const run = Effect.fn('Media.command')(function* (
-			budget: MediaBudget,
-			command: string,
-			args: string[],
-			options: {readonly output: ByteSize.ByteSize; readonly stdin: Option.Option<string>}
-		) {
-			yield* Effect.annotateCurrentSpan({command, 'command.arguments': args.length})
-			yield* fs.makeDirectory(budget.directory, {mode: 0o700, recursive: true})
-			const child = yield* ChildProcess.make(yield* locate(command), args, {
-				forceKillAfter: Duration.seconds(5),
-				stderr: 'pipe',
-				stdin: Option.match(options.stdin, {
-					onNone: Function.constant('ignore' as const),
-					onSome: text => Stream.make(new TextEncoder().encode(text))
-				}),
-				stdout: 'pipe'
-			})
-			return yield* pipe(
-				Effect.all(
-					{
-						exitCode: child.exitCode,
-						stderr: pipe(output(child.stderr, command, ByteSize.mebibytes(1)), Stream.decodeText, Stream.mkString),
-						stdout: Stream.mkUint8Array(output(child.stdout, command, options.output))
-					},
-					{concurrency: 'unbounded'}
-				),
-				Effect.raceFirst(overspent(budget.directory)),
-				Effect.tap(() => withinAllowance(budget.directory)),
-				Effect.timeoutOrElse({
-					duration: pipe(
-						Match.value(command),
-						Match.when('yt-dlp', () => Duration.minutes(30)),
-						Match.when('ffprobe', () => Duration.minutes(1)),
-						Match.orElse(() => Duration.minutes(10))
-					),
-					orElse: () => Effect.fail(MediaError.make({message: `${command} exceeded its time limit`, reason: 'Budget'}))
-				})
-			)
-		}, Effect.scoped)
+		const run = mediaCommand(fs, path, locate)
 		// Each call works in its own folder inside the note's.
 		const workspace = Effect.fnUntraced(function* (budget: MediaBudget, prefix: string) {
 			yield* fs.makeDirectory(budget.directory, {mode: 0o700, recursive: true})
@@ -215,7 +128,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			return yield* Effect.repeat(
 				Effect.gen(function* () {
 					const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
-					const proxy = Option.map(exit, url => Redacted.value(sticky(url, session)))
+					const proxy = pipe(exit, Option.map(sticky(session)), Option.map(Redacted.value))
 					const command = ytDlpRun([...ytDlpArgs, ...args, link], proxy)
 					const result = yield* run(budget, 'yt-dlp', command.args, {output: limit, stdin: command.stdin})
 					return {
@@ -299,11 +212,9 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				Array.filter(String.startsWith('frame-')),
 				Array.sort(Order.String),
 				Effect.forEach(
-					(file, index) =>
-						Effect.map(fs.readFile(path.join(work, file)), bytes => ({
-							bytes,
-							seconds: Duration.times(length, index / count)
-						})),
+					Effect.fnUntraced(function* (file, index) {
+						return {bytes: yield* fs.readFile(path.join(work, file)), seconds: Duration.times(length, index / count)}
+					}),
 					{concurrency: 'unbounded'}
 				)
 			)
@@ -357,15 +268,19 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						}),
 						timeStills('Media.downloadStills')
 					)
-					const video = path.join(
-						work,
-						yield* pipe(
-							Array.findFirst(yield* fs.readDirectory(work), String.startsWith('video.')),
-							Effect.fromOption,
-							Effect.mapError(cause => MediaError.make({cause, message: 'yt-dlp downloaded no video'}))
-						)
+
+					return yield* sample(
+						budget,
+						path.join(
+							work,
+							yield* pipe(
+								Array.findFirst(yield* fs.readDirectory(work), String.startsWith('video.')),
+								Effect.fromOption,
+								Effect.mapError(cause => MediaError.make({cause, message: 'yt-dlp downloaded no video'}))
+							)
+						),
+						work
 					)
-					return yield* sample(budget, video, work)
 				},
 				Effect.scoped,
 				withProcesses,
@@ -414,7 +329,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 					return yield* Effect.catch(inspect(link), error =>
 						pipe(
 							video,
-							Option.filter(url => url !== link),
+							Option.filter(Predicate.not(Equal.equals(link))),
 							Option.match({
 								onNone: () => Effect.fail(error),
 								onSome: url =>

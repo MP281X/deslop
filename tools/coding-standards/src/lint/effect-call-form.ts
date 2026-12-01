@@ -396,21 +396,26 @@ function stable(context: LintContext, node: ESTree.Node): boolean {
 	)
 }
 
+export function effectModuleMember(context: LintContext, node: ESTree.Node) {
+	return (
+		node.type === 'MemberExpression' &&
+		!node.computed &&
+		node.object.type === 'Identifier' &&
+		Record.has(MODULES, node.object.name) &&
+		isImportBinding({
+			context,
+			importedName: node.object.name,
+			node: node.object,
+			source: moduleSource(node.object.name)
+		})
+	)
+}
+
 // A direct call reads its callee before the subject and calls a member on its object, so only an immutable binding, an Effect module's export or a built step keeps the result.
 function inertCallee(context: LintContext, node: ESTree.Node) {
 	if (node.type === 'Identifier') return immutable(context, node)
 	if (node.type === 'CallExpression') return stable(context, node)
-	if (node.type !== 'MemberExpression' || node.computed || node.object.type !== 'Identifier') return false
-	return (
-		transaction(context, node) ||
-		(Record.has(MODULES, node.object.name) &&
-			isImportBinding({
-				context,
-				importedName: node.object.name,
-				node: node.object,
-				source: moduleSource(node.object.name)
-			}))
-	)
+	return effectModuleMember(context, node) || transaction(context, node)
 }
 
 function directArguments(callee: ESTree.Node, subjects: ESTree.Node[], args: ESTree.Node[]) {
@@ -1013,6 +1018,16 @@ export const effectCallForm = defineRule({
 	create: context => ({
 		ArrowFunctionExpression: node => normalizeGenerator(context, node),
 		CallExpression: node => {
+			const value = node.arguments[0]
+			if (
+				node.arguments.length === 1 &&
+				value !== undefined &&
+				value.type !== 'SpreadElement' &&
+				importedMember({context, importedName: 'Function', node: node.callee, propertyName: 'constant'}) &&
+				importedMember({context, importedName: 'Effect', node: value, propertyName: 'void'})
+			) {
+				context.report({message: 'Write () => Effect.void for this fixed callback.', node})
+			}
 			normalizeForwarding(context, node)
 			normalizeCallee(context, node)
 			normalizeCurriedSchema(context, node)

@@ -13,7 +13,7 @@ import type {DetailScrollParts} from './detail-scroll.ts'
 import {Arrangement, DuoBoard, DuoDisplay, Hinge} from './duo.ts'
 import type {DuoDisplayParts} from './duo.ts'
 import {glassUpdate, hosted, systemConfirmation, systemList} from './expo-ui.ts'
-import type {ExpoUi, RetainedMenu} from './expo-ui.ts'
+import type {ExpoUi} from './expo-ui.ts'
 import {pullRefresh} from './refresh.ts'
 import type {PullRefresh} from './refresh.ts'
 import {SafeArea, Sheet, Stack, displayParts, listArea, listStyle, screen} from './screen.ts'
@@ -24,7 +24,7 @@ import {UpdateModel} from './update.ts'
 import type {UpdateParts} from './update.ts'
 
 import {ListModel, detailState, readChildren, paneChildren, skeletonRows, splitToolbar} from '#src/shared/model.ts'
-import type {LayoutOptions, ListParts, PaneLeaf, SkeletonBar, Stale} from '#src/shared/model.ts'
+import type {LayoutOptions, PaneLeaf, Stale} from '#src/shared/model.ts'
 import type {SearchableListOptions} from '#src/shared/search.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Scheme} from '#src/shared/styles.ts'
@@ -40,24 +40,6 @@ function Bone<M>(h: Native.H<M>, width: Native.ViewStyle['width'], height: numbe
 // A rounded card holding rows; its first row's hairline falls above the card and is clipped.
 export function Card<M>(h: Native.H<M>, children: readonly Native.NoTextInput<M>[], scheme: Scheme) {
 	return h.view.style(nativeStyles(scheme).card).children(h.view.style({marginTop: -1}).children(...children))
-}
-
-function RowSkeleton<M>(h: Native.H<M>, bar: SkeletonBar, index: number, scheme: Scheme) {
-	const styles = nativeStyles(scheme)
-	return h.view
-		.key(`${index}`)
-		.style({...styles.row, opacity: bar.opacity})
-		.children(
-			h.view.style({...styles.bone, borderRadius: 9, flexShrink: 0, height: 36, width: 36}),
-			h.view
-				.style({...styles.rowBody, borderTopColor: palettes[scheme].rule, borderTopWidth: 0.5})
-				.children(
-					h.view
-						.style({...styles.lead, gap: 6})
-						.children(Bone(h, `${bar.title}%`, 13, scheme), Bone(h, `${bar.line}%`, 10, scheme)),
-					Bone(h, 52, 12, scheme)
-				)
-		)
 }
 
 const WidthMessage = UiSchema.TaggedEnum({Measured: {width: Schema.Finite}})
@@ -90,24 +72,6 @@ const DelayModel = Component.define({message: DelayMessage, model: Schema.Boolea
 	],
 	update: {Elapsed: $ => $.set(true)}
 })
-
-// Eight neutral rows shaped like real ones, after 300 ms of loading.
-function ListSkeleton<M>(h: Native.H<M>, scheme: Scheme) {
-	return DelayModel(h, {
-		key: 'list-skeleton',
-		view: delay =>
-			h.view.children(
-				delay.elapsed &&
-					h.view.style({paddingVertical: 10}).children(
-						Card(
-							h,
-							Array.map(skeletonRows, (bar, index) => RowSkeleton(h, bar, index, scheme)),
-							scheme
-						)
-					)
-			)
-	})
-}
 
 // A title bar, a line and a chart-sized block, after 300 ms of loading.
 export function DetailSkeleton<M>(h: Native.H<M>, scheme: Scheme) {
@@ -156,40 +120,16 @@ export function nativeControls(options: {scheme: Scheme; disabledOpacity?: numbe
 			)
 	}
 
-	function Notice<M>(h: Native.H<M>, text: string, retry?: View.Part<string, [event: string]>) {
-		return h.view
-			.style({alignItems: 'flex-start', paddingHorizontal: 12, paddingVertical: 8})
-			.children(
-				h.text.style(styles.line).children(text),
-				retry !== undefined && Button(h, retry(retry(h.view, 'press'), 'accessibilityTap'), 'Retry')
-			)
+	return {
+		Button,
+		Notice: <M>(h: Native.H<M>, text: string, retry?: View.Part<string, [event: string]>) =>
+			h.view
+				.style({alignItems: 'flex-start', paddingHorizontal: 12, paddingVertical: 8})
+				.children(
+					h.text.style(styles.line).children(text),
+					retry !== undefined && Button(h, retry(retry(h.view, 'press'), 'accessibilityTap'), 'Retry')
+				)
 	}
-
-	return {Button, Notice}
-}
-
-// The capsule itself, drawn once a newer version has downloaded.
-function UpdateCapsule<M>(h: Native.H<M>, update: UpdateParts, scheme: Scheme, system?: ExpoUi) {
-	if (!update.ready) return undefined
-	if (system !== undefined) return glassUpdate<M>(system, update.restart)
-	return h.view
-		.style({
-			alignItems: 'center',
-			alignSelf: 'center',
-			backgroundColor: palettes[scheme].surface,
-			borderColor: palettes[scheme].glassEdge,
-			borderRadius: 24,
-			borderWidth: 0.5,
-			flexDirection: 'row',
-			gap: 20,
-			paddingBlock: 5,
-			paddingLeft: 18,
-			paddingRight: 5
-		})
-		.children(
-			h.text.style(nativeStyles(scheme).body).children('New version ready'),
-			nativeControls({scheme}).Button(h, update.restart(update.restart(h.view, 'press'), 'accessibilityTap'), 'Restart')
-		)
 }
 
 // A capsule 12 pt above the bottom safe area, over any screen, once a newer version has downloaded: `start` keeps it clear of a list beside the detail, `foot` lifts it over a list's floating bar.
@@ -208,7 +148,35 @@ function UpdateBar<M>(
 			h.view
 				.style({flex: 1, justifyContent: 'flex-end', paddingBottom: 12 + place.foot, paddingLeft: place.start})
 				.prop('pointerEvents', 'box-none')
-				.children(UpdateCapsule(h, update, scheme, system))
+				.children(
+					update.ready &&
+						Option.match(Option.fromUndefinedOr(system), {
+							onNone: () =>
+								h.view
+									.style({
+										alignItems: 'center',
+										alignSelf: 'center',
+										backgroundColor: palettes[scheme].surface,
+										borderColor: palettes[scheme].glassEdge,
+										borderRadius: 24,
+										borderWidth: 0.5,
+										flexDirection: 'row',
+										gap: 20,
+										paddingBlock: 5,
+										paddingLeft: 18,
+										paddingRight: 5
+									})
+									.children(
+										h.text.style(nativeStyles(scheme).body).children('New version ready'),
+										nativeControls({scheme}).Button(
+											h,
+											update.restart(update.restart(h.view, 'press'), 'accessibilityTap'),
+											'Restart'
+										)
+									),
+							onSome: host => glassUpdate<M>(host, update.restart)
+						})
+				)
 		)
 }
 
@@ -308,271 +276,311 @@ export function ListDetail<M, R>(
 		Option.filter(Option.fromUndefinedOr(options.list.bottom), () => options.list.rows !== undefined)
 	)
 
-	function list(parts: ListParts, ready: boolean, arranged: boolean, memory?: DetailScrollParts) {
-		// App-drawn cards stay in a scroll view so their own SwiftUI row menus receive the hold.
-		const listSystem = Boolean.match(settings?.scrollRows === true, {
-			onFalse: () => system,
-			onTrue: Function.constUndefined
-		})
-		function host(child: PaneLeaf<Native.NoTextInput<M, R>>) {
-			if (listSystem === undefined) return child
-			return hosted(h, listSystem, child)
-		}
-		const children = readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
-			options.list.state,
-			() => options.list.rows?.(parts.activeId, parts.wide, parts.listRoomy),
-			{notice: stale => host(notice(stale)), skeleton: () => host(ListSkeleton(h, scheme))},
-			Array.map(paneChildren(options.list.empty), host)
-		)
-		const foot = Option.match(Option.fromUndefinedOr(bar), {
-			onNone: Function.constant(styles.rows.paddingBlock),
-			onSome: Function.constant(76)
-		})
-		const title = h.view.style({...styles.titleLine, marginBottom: 8}).children(
-			options.list.leading,
-			(system === undefined || parts.showSidebar) &&
-				h.text
-					.style({...styles.workspaceTitle, flexShrink: 1})
-					.prop('accessibilityRole', 'header')
-					.children(options.list.title)
-		)
-		const search = options.search !== undefined && Search(h, options.search, scheme)
-		function rows() {
-			const clearance = Boolean.match(ready && !parts.showSidebar, {
-				onFalse: Function.constant(0),
-				onTrue: Function.constant(CAPSULE_CLEARANCE)
-			})
-			if (listSystem !== undefined) {
-				const bottom = Boolean.match(bar !== undefined, {onFalse: Function.constant(0), onTrue: () => foot})
-				return systemList(h, listSystem, h.view.children(title, search, options.list.top), children, bottom + clearance)
-			}
-			return (
-				retainedScroll('rows', memory, settings?.refresh?.list)
-					.style(styles.pane)
-					.contentContainerStyle({...styles.rows, flexGrow: 1, paddingBottom: foot + clearance})
-					// `automatic` insets a list only while its rows overflow it.
-					.prop('contentInsetAdjustmentBehavior', 'always')
-					.children(pullRefresh(h, settings?.refresh?.list), title, search, options.list.top, ...children)
-			)
-		}
-		// The rows keep clear of the bar and of the capsule while it shows over them, not when it floats over the detail beside them.
-		const style = Boolean.match(arranged, {
-			onFalse: () => listStyle(parts, scheme),
-			onTrue: () => ({
-				...styles.pane,
-				display: Boolean.match(parts.listHidden, {
-					onFalse: Function.constant('flex' as const),
-					onTrue: Function.constant('none' as const)
-				})
-			})
-		})
-		return h.view.style(style).children(
-			parts.showSidebar &&
-				!parts.listHidden &&
-				PaneToolbar(h, scheme, options.list.toolbar, {label: parts.listAction, press: parts.toggleList}, system),
-			rows(),
-			bar !== undefined &&
-				SafeArea<M>()
-					.style({bottom: 0, left: 0, position: 'absolute', right: 0})
-					.prop('edges', {bottom: 'additive', left: 'off', right: 'off', top: 'off'})
-					.prop('pointerEvents', 'box-none')
-					.children(
-						h.view
-							.style({marginBottom: 12, marginHorizontal: styles.rows.paddingInline})
-							.prop('pointerEvents', 'box-none')
-							.children(bar)
-					)
-		)
-	}
-
-	function splitDetail(
-		parts: ListParts,
-		update: UpdateParts,
-		arranged: boolean,
-		memory?: DetailScrollParts,
-		menu?: RetainedMenu
-	) {
-		if (!parts.showSidebar || options.detail === undefined) return undefined
-		const listBar = Boolean.match(parts.listHidden, {
-			onFalse: Function.constUndefined,
-			onTrue: () => options.list.toolbar
-		})
-		const toolbar = splitToolbar(
-			listBar,
-			pipe(
-				Option.fromUndefinedOr(options.detail.toolbar),
-				Option.map(detailBar => ({
-					...detailBar,
-					actions: pipe(
-						detailBar.actions,
-						Array.filter(
-							action =>
-								action.repeatsList !== true || !Array.some(listBar?.actions ?? [], item => item.id === action.id)
-						),
-						Array.map(action => {
-							if (action.id === menu?.id) return {...action, repeatsList: false}
-							return action
-						})
-					)
-				})),
-				Option.getOrUndefined
-			),
-			parts.listHidden
-		)
-		return h.view
-			.style(styles.pane)
-			.children(
-				PaneToolbar(
-					h,
-					scheme,
-					toolbar,
-					Boolean.match(parts.listHidden, {
-						onFalse: Function.constUndefined,
-						onTrue: () => ({label: parts.listAction, press: parts.toggleList})
-					}),
-					system,
-					Option.getOrUndefined(
-						Option.map(Option.fromUndefinedOr(menu), entry => ({
-							...entry,
-							id: Boolean.match(listBar !== undefined, {onFalse: () => entry.id, onTrue: () => `detail:${entry.id}`})
-						}))
-					)
-				),
-				detail(options.detail, update.ready, memory),
-				arranged && UpdateBar(h, {foot: 0, start: 0}, scheme, update, system)
-			)
-	}
-
-	function compactDetail(parts: ListParts, update: UpdateParts, memory?: DetailScrollParts, menu?: RetainedMenu) {
-		if (parts.wide || !parts.detailVisible || options.detail === undefined) return undefined
-		const chooser = Option.map(Option.fromUndefinedOr(options.detail.toolbar), detailBar => ({
-			...detailBar,
-			actions: Array.filter(detailBar.actions, action => action.id === menu?.id)
-		}))
-		const navigationBar = Option.map(Option.fromUndefinedOr(options.detail.toolbar), detailBar => ({
-			...detailBar,
-			actions: Array.filter(detailBar.actions, action => action.id !== menu?.id)
-		}))
-		return options.selection.back(screen<M>('detail', canvas), 'dismissed').children(
-			listArea<M>(
-				scheme,
-				Option.exists(chooser, detailBar => Array.isReadonlyArrayNonEmpty(detailBar.actions))
-			).children(
-				PaneToolbar(h, scheme, Option.getOrUndefined(chooser), undefined, system, menu),
-				detail(options.detail, update.ready, memory)
-			),
-			header<M>(
-				true,
-				Option.getOrUndefined(navigationBar),
-				false,
-				Boolean.match(system !== undefined, {onFalse: Function.constUndefined, onTrue: () => ({title: ''})})
-			)
-		)
-	}
-
-	function display(frame: ListParts, duo?: DuoDisplayParts) {
+	const search = options.search !== undefined && Search(h, options.search, scheme)
+	const alert = options.sheet?.confirmation !== undefined && system !== undefined
+	function workspace(update: UpdateParts, memory?: DetailScrollParts, duo?: DuoDisplayParts) {
+		const hasDuo = system !== undefined && duo !== undefined
 		const compact = duo?.display === 'cover' || (settings?.avoidHinge === true && duo?.halfOpen === true)
 		const arranged = duo?.display === 'inner' && detailLayout.props.hasDetail
+		function panes(rowsMemory?: DetailScrollParts) {
+			return ListModel(h, {
+				props: detailLayout.props,
+				view: frame => {
+					const parts = displayParts(frame, detailLayout.props, compact, arranged)
+					const split = arranged && !frame.listHidden && system !== undefined
+					const menu = Option.getOrUndefined(
+						Option.flatMap(Option.fromUndefinedOr(duo), state => {
+							if (state.display === 'ordinary' || settings?.duoMenu === undefined) return Option.none()
+							return Option.some({id: settings.duoMenu, state})
+						})
+					)
+					const secondary = Option.match(Option.fromUndefinedOr(options.detail), {
+						onNone: Function.constUndefined,
+						onSome: panel => {
+							if (!parts.showSidebar) return undefined
+							const listBar = Boolean.match(parts.listHidden, {
+								onFalse: Function.constUndefined,
+								onTrue: () => options.list.toolbar
+							})
+							const toolbar = splitToolbar(
+								listBar,
+								pipe(
+									Option.fromUndefinedOr(panel.toolbar),
+									Option.map(detailBar => ({
+										...detailBar,
+										actions: pipe(
+											detailBar.actions,
+											Array.filter(
+												action =>
+													action.repeatsList !== true ||
+													!Array.some(listBar?.actions ?? [], item => item.id === action.id)
+											),
+											Array.map(action => {
+												if (action.id === menu?.id) return {...action, repeatsList: false}
+												return action
+											})
+										)
+									})),
+									Option.getOrUndefined
+								),
+								parts.listHidden
+							)
+							return h.view
+								.style(styles.pane)
+								.children(
+									PaneToolbar(
+										h,
+										scheme,
+										toolbar,
+										Boolean.match(parts.listHidden, {
+											onFalse: Function.constUndefined,
+											onTrue: () => ({label: parts.listAction, press: parts.toggleList})
+										}),
+										system,
+										Option.getOrUndefined(
+											Option.map(Option.fromUndefinedOr(menu), entry => ({
+												...entry,
+												id: Boolean.match(listBar !== undefined, {
+													onFalse: () => entry.id,
+													onTrue: () => `detail:${entry.id}`
+												})
+											}))
+										)
+									),
+									detail(panel, update.ready, memory),
+									arranged && UpdateBar(h, {foot: 0, start: 0}, scheme, update, system)
+								)
+						}
+					})
+					// App-drawn cards stay in a scroll view so their own SwiftUI row menus receive the hold.
+					const listSystem = Boolean.match(settings?.scrollRows === true, {
+						onFalse: () => system,
+						onTrue: Function.constUndefined
+					})
+					function host(child: PaneLeaf<Native.NoTextInput<M, R>>) {
+						if (listSystem === undefined) return child
+						return hosted(h, listSystem, child)
+					}
+					const children = readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
+						options.list.state,
+						() => options.list.rows?.(parts.activeId, parts.wide, parts.listRoomy),
+						{
+							notice: stale => host(notice(stale)),
+							skeleton: () =>
+								host(
+									DelayModel(h, {
+										key: 'list-skeleton',
+										view: delay =>
+											h.view.children(
+												delay.elapsed &&
+													h.view.style({paddingVertical: 10}).children(
+														Card(
+															h,
+															// Eight neutral rows shaped like real ones, after 300 ms of loading.
+															Array.map(skeletonRows, (bone, index) =>
+																h.view
+																	.key(`${index}`)
+																	.style({...styles.row, opacity: bone.opacity})
+																	.children(
+																		h.view.style({
+																			...styles.bone,
+																			borderRadius: 9,
+																			flexShrink: 0,
+																			height: 36,
+																			width: 36
+																		}),
+																		h.view
+																			.style({
+																				...styles.rowBody,
+																				borderTopColor: palettes[scheme].rule,
+																				borderTopWidth: 0.5
+																			})
+																			.children(
+																				h.view
+																					.style({...styles.lead, gap: 6})
+																					.children(
+																						Bone(h, `${bone.title}%`, 13, scheme),
+																						Bone(h, `${bone.line}%`, 10, scheme)
+																					),
+																				Bone(h, 52, 12, scheme)
+																			)
+																	)
+															),
+															scheme
+														)
+													)
+											)
+									})
+								)
+						},
+						Array.map(paneChildren(options.list.empty), host)
+					)
+					const foot = Option.match(Option.fromUndefinedOr(bar), {
+						onNone: Function.constant(styles.rows.paddingBlock),
+						onSome: Function.constant(76)
+					})
+					const title = h.view.style({...styles.titleLine, marginBottom: 8}).children(
+						options.list.leading,
+						(system === undefined || parts.showSidebar) &&
+							h.text
+								.style({...styles.workspaceTitle, flexShrink: 1})
+								.prop('accessibilityRole', 'header')
+								.children(options.list.title)
+					)
 
-		return {
-			active: duo !== undefined && duo.display !== 'ordinary',
-			arranged,
-			parts: displayParts(frame, detailLayout.props, compact, arranged)
-		}
-	}
+					// The rows keep clear of the bar and of the capsule while it shows over them, not when it floats over the detail beside them.
+					const clearance = Boolean.match(update.ready && !parts.showSidebar, {
+						onFalse: Function.constant(0),
+						onTrue: Function.constant(CAPSULE_CLEARANCE)
+					})
+					const rowView = Option.match(Option.fromUndefinedOr(listSystem), {
+						onNone: () =>
+							retainedScroll('rows', rowsMemory, settings?.refresh?.list)
+								.style(styles.pane)
+								.contentContainerStyle({...styles.rows, flexGrow: 1, paddingBottom: foot + clearance})
+								// `automatic` insets a list only while its rows overflow it.
+								.prop('contentInsetAdjustmentBehavior', 'always')
+								.children(pullRefresh(h, settings?.refresh?.list), title, search, options.list.top, ...children),
+						onSome: hostSystem => {
+							const bottom = Boolean.match(bar !== undefined, {onFalse: Function.constant(0), onTrue: () => foot})
+							return systemList(
+								h,
+								hostSystem,
+								h.view.children(title, search, options.list.top),
+								children,
+								bottom + clearance
+							)
+						}
+					})
+					const style = Boolean.match(split, {
+						onFalse: () => listStyle(parts, scheme),
+						onTrue: () => ({
+							...styles.pane,
+							display: Boolean.match(parts.listHidden, {
+								onFalse: Function.constant('flex' as const),
+								onTrue: Function.constant('none' as const)
+							})
+						})
+					})
+					const listToolbarVisible = parts.showSidebar && !parts.listHidden
+					const rows = h.view.style(style).children(
+						listToolbarVisible &&
+							PaneToolbar(h, scheme, options.list.toolbar, {label: parts.listAction, press: parts.toggleList}, system),
+						rowView,
+						bar !== undefined &&
+							SafeArea<M>()
+								.style({bottom: 0, left: 0, position: 'absolute', right: 0})
+								.prop('edges', {bottom: 'additive', left: 'off', right: 'off', top: 'off'})
+								.prop('pointerEvents', 'box-none')
+								.children(
+									h.view
+										.style({marginBottom: 12, marginHorizontal: styles.rows.paddingInline})
+										.prop('pointerEvents', 'box-none')
+										.children(bar)
+								)
+					)
 
-	function project(
-		frame: ListParts,
-		update: UpdateParts,
-		memory?: DetailScrollParts,
-		duo?: DuoDisplayParts,
-		rowsMemory?: DetailScrollParts
-	) {
-		const layout = display(frame, duo)
-		const split = layout.arranged && !frame.listHidden && system !== undefined
-		function chooser() {
-			if (!layout.active || duo === undefined || settings?.duoMenu === undefined) return undefined
-			return {id: settings.duoMenu, state: duo}
-		}
-		const menu = chooser()
-		const secondary = splitDetail(layout.parts, update, layout.arranged, memory, menu)
-		const rows = list(layout.parts, update.ready, split, rowsMemory)
-		function singleBoard() {
-			const content = listArea<M>(scheme, layout.parts.showSidebar).children(
-				h.view.style(styles.panes).children(rows, secondary)
-			)
-			if (settings?.avoidHinge === true && system !== undefined && duo !== undefined) {
-				return DuoBoard(h, system, duo, content)
-			}
-			return content
-		}
-		function body() {
-			if (!split) {
-				return singleBoard()
-			}
-			return Arrangement(h, system, {
-				primary: listArea<M>(scheme, true).children(rows),
-				secondary: listArea<M>(scheme, true).children(secondary)
-			})
-		}
+					function body() {
+						if (!split) {
+							const board = listArea<M>(scheme, parts.showSidebar).children(
+								h.view.style(styles.panes).children(rows, secondary)
+							)
+							if (settings?.avoidHinge === true && hasDuo) {
+								return DuoBoard(h, system, duo, board)
+							}
+							return board
+						}
+						return Arrangement(h, system, {
+							primary: listArea<M>(scheme, true).children(rows),
+							secondary: listArea<M>(scheme, true).children(secondary)
+						})
+					}
 
-		// Keep UIKit on the same screen when the device unfolds.
-		const showsDetail = layout.arranged && detailLayout.opened
-		const alert = options.sheet?.confirmation !== undefined && system !== undefined
-		return frame.layout(h.view.style(styles.frame), 'layout').children(
-			Stack<M>()
-				.style(styles.frame)
-				.prop('nativeContainerBackgroundColor', canvas)
-				.children(
-					screen<M>('list', canvas).children(
-						!showsDetail && body(),
-						Boolean.match(layout.parts.showSidebar, {
-							onFalse: () =>
-								header<M>(
-									system !== undefined || Array.isReadonlyArrayNonEmpty(options.list.toolbar?.actions ?? []),
-									options.list.toolbar,
-									false,
-									Boolean.match(system !== undefined, {
-										onFalse: Function.constUndefined,
-										onTrue: () => ({large: true, title: options.list.title})
+					// Keep UIKit on the same screen when the device unfolds.
+					const showsDetail = arranged && detailLayout.opened
+
+					return frame.layout(h.view.style(styles.frame), 'layout').children(
+						Stack<M>()
+							.style(styles.frame)
+							.prop('nativeContainerBackgroundColor', canvas)
+							.children(
+								screen<M>('list', canvas).children(
+									!showsDetail && body(),
+									Boolean.match(parts.showSidebar, {
+										onFalse: () =>
+											header<M>(
+												system !== undefined || Array.isReadonlyArrayNonEmpty(options.list.toolbar?.actions ?? []),
+												options.list.toolbar,
+												false,
+												Boolean.match(system !== undefined, {
+													onFalse: Function.constUndefined,
+													onTrue: () => ({large: true, title: options.list.title})
+												})
+											),
+										onTrue: () => header<M>(false)
 									})
 								),
-							onTrue: () => header<M>(false)
-						})
-					),
-					Boolean.match(showsDetail, {
-						onFalse: () => compactDetail(layout.parts, update, memory, menu),
-						onTrue: () => screen<M>('detail', canvas).prop('gestureEnabled', false).children(body(), header<M>(false))
-					}),
-					!alert &&
-						options.sheet !== undefined &&
-						Sheet(h, options.sheet, scheme, system, settings?.sheetKeyboardInsets)
-				),
-			alert && systemConfirmation<M, R>(system, options.sheet),
-			system !== undefined && duo !== undefined && Hinge<M>(system, duo),
-			!layout.arranged &&
-				UpdateBar(
-					h,
-					{
-						foot: Boolean.match(bar !== undefined && !layout.parts.showSidebar && !detailLayout.opened, {
-							onFalse: Function.constant(0),
-							onTrue: Function.constant(76)
-						}),
-						start: Boolean.match(layout.parts.showSidebar && !layout.parts.listHidden, {
-							onFalse: Function.constant(0),
-							onTrue: () => layout.parts.splitWidth
-						})
-					},
-					scheme,
-					update,
-					system
-				)
-		)
-	}
-
-	function workspace(update: UpdateParts, memory?: DetailScrollParts, duo?: DuoDisplayParts) {
-		function panes(rowsMemory?: DetailScrollParts) {
-			return ListModel(h, {props: detailLayout.props, view: parts => project(parts, update, memory, duo, rowsMemory)})
+								Boolean.match(showsDetail, {
+									onFalse: () => {
+										if (parts.wide || !parts.detailVisible || options.detail === undefined) {
+											return undefined
+										}
+										const chooser = Option.map(Option.fromUndefinedOr(options.detail.toolbar), detailBar => ({
+											...detailBar,
+											actions: Array.filter(detailBar.actions, action => action.id === menu?.id)
+										}))
+										const navigationBar = Option.map(Option.fromUndefinedOr(options.detail.toolbar), detailBar => ({
+											...detailBar,
+											actions: Array.filter(detailBar.actions, action => action.id !== menu?.id)
+										}))
+										return options.selection.back(screen<M>('detail', canvas), 'dismissed').children(
+											listArea<M>(
+												scheme,
+												Option.exists(chooser, detailBar => Array.isReadonlyArrayNonEmpty(detailBar.actions))
+											).children(
+												PaneToolbar(h, scheme, Option.getOrUndefined(chooser), undefined, system, menu),
+												detail(options.detail, update.ready, memory)
+											),
+											header<M>(
+												true,
+												Option.getOrUndefined(navigationBar),
+												false,
+												Boolean.match(system !== undefined, {
+													onFalse: Function.constUndefined,
+													onTrue: () => ({title: ''})
+												})
+											)
+										)
+									},
+									onTrue: () =>
+										screen<M>('detail', canvas).prop('gestureEnabled', false).children(body(), header<M>(false))
+								}),
+								!alert &&
+									options.sheet !== undefined &&
+									Sheet(h, options.sheet, scheme, system, settings?.sheetKeyboardInsets)
+							),
+						alert && systemConfirmation<M, R>(system, options.sheet),
+						hasDuo && Hinge<M>(system, duo),
+						!arranged &&
+							UpdateBar(
+								h,
+								{
+									foot: Boolean.match(bar !== undefined && !parts.showSidebar && !detailLayout.opened, {
+										onFalse: Function.constant(0),
+										onTrue: Function.constant(76)
+									}),
+									start: Boolean.match(listToolbarVisible, {
+										onFalse: Function.constant(0),
+										onTrue: () => parts.splitWidth
+									})
+								},
+								scheme,
+								update,
+								system
+							)
+					)
+				}
+			})
 		}
 		if (duo === undefined || settings?.scrollRows !== true) return panes()
 		return DetailScroll(h, {key: 'list-scroll', props: {id: 'rows'}, view: panes})

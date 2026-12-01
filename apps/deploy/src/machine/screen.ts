@@ -17,13 +17,6 @@ export function machineHost(snapshot: Snapshot) {
 	)
 }
 
-function machineName(snapshot: Snapshot) {
-	return Option.match(machineHost(snapshot), {
-		onNone: Function.constant('Machine'),
-		onSome: hostname => Array.headNonEmpty(String.split(hostname, '.'))
-	})
-}
-
 export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 	const latest = Option.getOrUndefined(Array.last(history?.samples ?? []))
 	const readings = machineReadings(history)
@@ -42,7 +35,10 @@ export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 			onNone: Function.constant('—'),
 			onSome: sample => `${gibOf(sample.memoryUsed)} / ${gibOf(sample.memoryTotal)} GiB`
 		}),
-		name: machineName(snapshot),
+		name: Option.match(machineHost(snapshot), {
+			onNone: Function.constant('Machine'),
+			onSome: hostname => Array.headNonEmpty(String.split(hostname, '.'))
+		}),
 		readings,
 		usage: workloadUsage(history),
 		workloadNames: ownerNames(snapshot)

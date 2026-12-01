@@ -1,4 +1,4 @@
-import {Clock, Duration, Effect, HashMap, Option, Ref, pipe} from 'effect'
+import {Clock, Duration, Effect, HashMap, Option, Ref, flow, pipe} from 'effect'
 
 const RETRY_AFTER = Duration.toMillis(Duration.minutes(1))
 
@@ -8,10 +8,10 @@ export const cooldowns = Effect.gen(function* () {
 	return {
 		defer: Effect.fnUntraced(function* (key: string) {
 			const now = yield* Clock.currentTimeMillis
-			yield* Ref.update(until, entries =>
-				pipe(
-					entries,
-					HashMap.filter(time => time > now),
+			yield* Ref.update(
+				until,
+				flow(
+					HashMap.filter((time: number) => time > now),
 					HashMap.set(key, now + RETRY_AFTER)
 				)
 			)

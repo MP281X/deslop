@@ -1,0 +1,221 @@
+import {UiSchema} from '@effect/ui'
+
+import {Array, Boolean, DateTime, Function, Option, String, pipe, Schema} from 'effect'
+
+import {AsyncResult} from 'effect/reactivity'
+
+import type {ToolbarAction} from '@deslop/components/model'
+import {SelectionMotion} from '@deslop/components/navigation'
+import {readState} from '@deslop/runtime/client/shell'
+import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
+import {timeFrameDuration, DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+
+import {DeployRoute, appOf, rangeOf, Operation} from '#reads'
+
+import {actionsOf, appDetail, freePorts, rowMenu} from '#app-detail/screen.ts'
+import {exposeSheet, reachAction, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
+import {AppId, ItemId} from '#inventory/contract.ts'
+import {
+	absenceConfirmed,
+	failureSheet,
+	listItem,
+	logsSheet,
+	rowsOf,
+	stopSheet,
+	inventoryDialogs,
+	inventoryFields,
+	inventoryMessages
+} from '#inventory/screen.ts'
+import type {InventoryRead} from '#inventory/screen.ts'
+import type {Row} from '#inventory/shared.ts'
+import {MACHINE, loadAverages, machineDetail} from '#machine/screen.ts'
+import {gibOf, historyStatus, restartReason, metricsFields, metricsMessages} from '#metrics/screen.ts'
+
+const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Apps may be out of date'} as const
+
+type Dialog = typeof Dialog.Type
+
+export const Dialog = Schema.TaggedUnion({...exposuresDialogs, ...inventoryDialogs})
+
+export type Requested = typeof Requested.Type
+
+const Requested = Schema.Struct({id: ItemId, text: Schema.Literals(['Run requested', 'Restart requested'])})
+
+export type Acknowledgment = typeof Acknowledgment.Type
+
+const Acknowledgment = Requested.mapFields(fields => ({...fields, until: DateTimeUtcFromFiniteMillis}))
+
+export type Model = typeof Model.Type
+
+export const Model = Schema.Struct({
+	...inventoryFields,
+	...metricsFields,
+	admin: Schema.Boolean,
+	defaultApp: Schema.Option(ItemId),
+	dialog: Schema.Option(Dialog),
+	effectiveApp: Schema.Option(AppId),
+	executing: Schema.Boolean,
+	implicitDetailVisible: Schema.Boolean,
+	requested: Schema.Array(Acknowledgment),
+	route: DeployRoute,
+	signOutAccount: Schema.UndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
+})
+
+export const Message = UiSchema.TaggedEnum({
+	...exposuresMessages,
+	...inventoryMessages,
+	...metricsMessages,
+	Account: {
+		admin: Schema.Boolean,
+		signOutAccount: Schema.UndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
+	},
+	Back: {},
+	ClosedDialog: {},
+	ImplicitDetailVisibility: {visible: Schema.Boolean},
+	Logs: {id: AppId, result: inventoryDialogs.Logs.result},
+	Operation: {operation: Operation, requested: Requested},
+	OperationDone: {requested: Schema.Option(Requested)},
+	OperationFailed: {error: Schema.String},
+	Range: {range: TimeFrame},
+	Route: {motion: Schema.UndefinedOr(SelectionMotion), route: DeployRoute}
+})
+
+export function liveRequest(ack: Acknowledgment, now: DateTime.Utc) {
+	return DateTime.isLessThan(now, ack.until)
+}
+
+function withRequest(line: string, request?: string) {
+	if (request === undefined) return line
+	return pipe([line, request], Array.filter(String.isNonEmpty), Array.join(' · '))
+}
+
+export function missingApp(route: DeployRoute, inventory: InventoryRead) {
+	const id = appOf(route)
+	return id !== undefined && id !== MACHINE && absenceConfirmed(inventory, id)
+}
+
+export function screenOf(model: Model, now: DateTime.Utc) {
+	const snapshot = Option.getOrUndefined(AsyncResult.value(model.inventory))
+	const history = Option.getOrUndefined(AsyncResult.value(model.metrics))
+	const app = Option.getOrUndefined(AsyncResult.value(model.appHistory))
+	const rows = rowsOf(model.inventory)
+	const range = rangeOf(model.route)
+	const latest = Option.getOrUndefined(Array.last(history?.samples ?? []))
+	const id = appOf(model.route) ?? Option.getOrUndefined(model.defaultApp)
+	const row = Option.getOrUndefined(Array.findFirst(rows, candidate => candidate.item.id === id))
+	const machine = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(snapshot), value => machineDetail(value, history))
+	)
+	const loading = AsyncResult.isInitial(model.inventory)
+	const historyLoading = AsyncResult.isInitial(model.metrics)
+	const restart = restartReason(app?.restarts ?? [], now)
+	const free = freePorts(rows)
+	function requested(item: Row['item']) {
+		return pipe(
+			model.requested,
+			Array.findFirst(ack => model.admin && ack.id === item.id && liveRequest(ack, now)),
+			Option.map(ack => ack.text),
+			Option.getOrUndefined
+		)
+	}
+	function annotate<T extends {readonly item: Row['item']; readonly line: string; readonly problem?: {reason: string}}>(
+		entry: T
+	) {
+		const request = requested(entry.item)
+		if (request === undefined) return entry
+		return {
+			...entry,
+			line: withRequest(entry.line, request),
+			...(entry.problem !== undefined && {
+				problem: {...entry.problem, reason: withRequest(entry.problem.reason, request)}
+			})
+		}
+	}
+	function menu(entry: Row) {
+		return rowMenu(model.admin && !isSavedRead(model.inventory), model.executing, entry, free)
+	}
+	const list = Array.map(rows, entry => ({
+		...annotate(
+			listItem(
+				entry,
+				now,
+				Boolean.match(entry.item.id === row?.item.id, {
+					onFalse: Function.constUndefined,
+					onTrue: Function.constant(restart)
+				}),
+				history,
+				latest
+			)
+		),
+		menu: menu(entry)
+	}))
+	const detail = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(row), value => {
+			const panel = appDetail(value, rows, {free, menu}, now, history, app)
+			return {...panel, jobs: Array.map(panel.jobs, annotate), request: requested(value.item)}
+		})
+	)
+	const inventoryState = readState([model.inventory])
+	return {
+		actions: actionsOf(Option.flatMap(Option.fromUndefinedOr(row), menu)),
+		admin: model.admin,
+		detail,
+		dialog: Option.getOrUndefined(
+			Option.map(model.dialog, (dialog: Dialog) => {
+				const pending = model.executing && Dialog.isAnyOf(['Expose', 'Stop'])(dialog)
+				const actions: readonly ToolbarAction[] = [
+					{disabled: pending, id: 'close', label: 'Close', symbol: 'xmark'},
+					...pipe(
+						dialog,
+						Option.liftPredicate(Dialog.isAnyOf(['Expose'])),
+						Option.map(expose => reachAction(expose, pending)),
+						Option.toArray
+					)
+				]
+				return Dialog.match(dialog, {
+					Expose: expose => exposeSheet(model.inventory, expose, pending, actions),
+					Failure: failure => failureSheet(failure, pending, actions),
+					Logs: logs => logsSheet(logs, pending, actions),
+					Stop: stop => stopSheet(stop, pending, actions)
+				})
+			})
+		),
+		duration: timeFrameDuration(range),
+		historyLoading,
+		historyStatus: pipe(
+			snapshot,
+			Option.fromUndefinedOr,
+			Option.filter(() => !isSavedRead(model.inventory)),
+			Option.flatMap(value => Option.fromUndefinedOr(historyStatus(model, value))),
+			Option.getOrUndefined
+		),
+		id,
+		inventoryFailed: Option.contains(inventoryState, 'failed'),
+		list,
+		listStatus: Boolean.match(isSavedRead(model.inventory), {
+			onFalse: () => Option.getOrUndefined(Option.map(inventoryState, state => LIST_STATUS[state])),
+			onTrue: Function.constant(SAVED_VIEW)
+		}),
+		load: loadAverages(history),
+		loading,
+		machine,
+		machineSelected: id === MACHINE,
+		now,
+		pending: model.executing,
+		range,
+		reads: [model.inventory, model.metrics, model.appHistory],
+		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
+		row,
+		rows,
+		workerMemory: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(latest), sample => ({
+				progress: Boolean.match(sample.memoryTotal > 0, {
+					onFalse: Function.constUndefined,
+					onTrue: () => (sample.memoryUsed * 100) / sample.memoryTotal
+				}),
+				total: gibOf(sample.memoryTotal),
+				used: gibOf(sample.memoryUsed)
+			}))
+		)
+	}
+}

@@ -264,7 +264,7 @@ export const notesHttp = HttpRouter.use(router =>
 							pipe(request.headers['content-type'] ?? '', String.split(';'), Array.headNonEmpty, String.trim)
 						),
 						'SchemaError',
-						() => Effect.fail(unsupportedUpload)
+						Function.constant(Effect.fail(unsupportedUpload))
 					)
 					yield* notes.captureFile((yield* CurrentUser).id, {body: request.stream, id: (yield* noteIdParam).id, type})
 					return HttpServerResponse.empty({status: 204})

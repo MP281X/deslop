@@ -1,8 +1,6 @@
 import {
-	Array,
 	Boolean,
 	Cache,
-	DateTime,
 	Duration,
 	Context,
 	Function,
@@ -13,44 +11,25 @@ import {
 	Match,
 	Option,
 	RcMap,
-	Redacted,
 	Ref,
 	Result,
-	Schema,
 	Semaphore,
-	Struct,
 	pipe
 } from 'effect'
 
-import {FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse} from 'effect/http'
-import {Reactivity} from 'effect/reactivity'
-import {SqlClient, SqlSchema} from 'effect/sql'
+import {validateAuthorizationResponseIssuer} from '@modelcontextprotocol/client'
+import {FetchHttpClient, HttpClient} from 'effect/http'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import type {Admin, User, UserId} from '@deslop/runtime/shared/auth'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import type {
-	Callback,
-	ConnectParams,
-	ConnectionIssuer,
-	ConnectionOAuthState,
-	OAuthCode,
-	ServerMetadata,
-	TokenExchange
-} from './contract.ts'
-import {
-	ConnectionAddress,
-	ConnectionGrant,
-	OAuthClient,
-	Registration,
-	RegistrationBody,
-	Token,
-	connectable
-} from './contract.ts'
+import type {Callback, ConnectParams, ConnectionOAuthState, OAuthCode, ServerMetadata} from './contract.ts'
+import {OAuthClient} from './contract.ts'
 import {destination, flowLifetime, makeFlow} from './flow.ts'
 import type {Destination} from './flow.ts'
-import {currentMetadata, startFlow, validateAuthorizationResponseIssuer} from './provider.ts'
+import {currentMetadata, registration, startFlow} from './provider.ts'
+import {makeTokens} from './tokens.ts'
 
 import type {ConnectionGeneration, ConnectionState, ServerId, ServerIdentity} from '#connections/contract.ts'
 import {failureMessage} from '#connections/contract.ts'
@@ -73,21 +52,6 @@ export const authorizeConnect = Effect.fnUntraced(function* <E, R>(
 ) {
 	return {admin: yield* requireAdmin(yield* identify, 'Only an admin can manage MCP servers'), params: yield* read}
 })
-
-type TokenRejection = typeof TokenRejection.Type
-const TokenRejection = Schema.Struct({error: Schema.Literal('invalid_grant')})
-
-// fallow-ignore-next-line unused-export -- The refresh test classifies provider bodies without an OAuth server.
-export function invalidRefresh(status: number, rejected: unknown) {
-	return Array.contains([400, 401], status) && Schema.is(TokenRejection)(rejected)
-}
-
-function rejectedRefresh(error: HttpClientError.HttpClientError) {
-	if (!(error.reason instanceof HttpClientError.StatusCodeError)) return Effect.succeed(false)
-	const response = error.reason.response
-	if (!Array.contains([400, 401], response.status)) return Effect.succeed(false)
-	return pipe(response.json, Effect.option, Effect.map(Option.exists(body => invalidRefresh(response.status, body))))
-}
 
 export class Grants extends Context.Service<
 	Grants,
@@ -163,11 +127,13 @@ export class Grants extends Context.Service<
 		save: (code: OAuthCode) => Effect.Effect<boolean, E, R>
 	) {
 		// RFC 9700 §4.4.2: the answer must come from this server's authorization server, by its own callback or its issuer.
-		const fromIssuer = Match.valueTags(flow.client, {
-			Document: () => Option.isNone(route),
-			Registered: () => Option.contains(route, flow.id)
-		})
-		if (!fromIssuer) {
+
+		if (
+			!Match.valueTags(flow.client, {
+				Document: () => Option.isNone(route),
+				Registered: () => Option.contains(route, flow.id)
+			})
+		) {
 			return yield* AuthError.make({message: 'The answer came from another authorization server'})
 		}
 		yield* Effect.try({
@@ -181,20 +147,20 @@ export class Grants extends Context.Service<
 						Option.contains(flow.metadata.authorization_response_iss_parameter_supported, true)
 				})
 		})
-		const code = yield* pipe(
-			params.code,
-			Option.filter(() => Option.isNone(params.error)),
-			Option.match({
-				onNone: () => AuthError.make({message: 'The provider declined the connection'}),
-				onSome: Effect.succeed
-			})
+
+		return yield* save(
+			yield* pipe(
+				params.code,
+				Option.filter(() => Option.isNone(params.error)),
+				Option.match({
+					onNone: () => AuthError.make({message: 'The provider declined the connection'}),
+					onSome: Effect.succeed
+				})
+			)
 		)
-		return yield* save(code)
 	})
 
 	static readonly make = Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		const reactivity = yield* Reactivity.Reactivity
 		const connections = yield* Connections
 		const origin = yield* gatewayUrl
 		const callback = `${origin}/oauth/callback`
@@ -202,32 +168,7 @@ export class Grants extends Context.Service<
 		function clientIdOf(client: OAuthClient) {
 			return Match.valueTags(client, {Document: () => clientInfo.client_id, Registered: found => found.clientId})
 		}
-		const findGrant = SqlSchema.findOneOption({
-			Request: ConnectionGrant.fields.serverId,
-			Result: ConnectionGrant,
-			execute: id => sql`SELECT * FROM ${sql(ConnectionGrant.table)} WHERE serverId = ${id}`
-		})
-		// A grant whose refresh token the provider refused shows Expired until it is connected again; a token another call already renewed is left alone.
-		const endGrant = SqlSchema.findAll({
-			Request: Schema.Struct({
-				generation: ConnectionAddress.fields.generation,
-				refreshToken: Schema.String,
-				serverId: ConnectionGrant.fields.serverId
-			}),
-			Result: Schema.Struct({serverId: ConnectionGrant.fields.serverId}),
-			execute: request => sql`
-				UPDATE ${sql(ConnectionGrant.table)} SET expiresAt = 0, refreshToken = NULL
-				WHERE serverId = ${request.serverId} AND refreshToken = ${request.refreshToken}
-				AND EXISTS (
-					SELECT 1 FROM connections WHERE id = ${request.serverId} AND generation = ${request.generation}
-				)
-				RETURNING serverId
-			`
-		})
-		const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
-
-		// Each server's token is read and refreshed one call at a time, so concurrent calls never spend its refresh token twice.
-		const locks = yield* RcMap.make({lookup: (_id: ServerId) => Semaphore.make(1)})
+		const tokens = yield* makeTokens
 		const fetch = yield* FetchHttpClient.Fetch
 		const http = HttpClient.withScope(HttpClient.filterStatusOk(yield* HttpClient.HttpClient))
 		const browser = yield* makeFlow
@@ -239,56 +180,6 @@ export class Grants extends Context.Service<
 		})
 		const callbacks = yield* Semaphore.make(1)
 		const signIns = yield* Grants.makeSignIns
-
-		const exchange = Effect.fnUntraced(function* (
-			connection: ConnectionAddress,
-			issued: ConnectionIssuer,
-			params: TokenExchange
-		) {
-			// The refresh token this exchange spends, if it renews a grant.
-			const spent = pipe(
-				Match.value(params),
-				Match.when({grant_type: 'refresh_token'}, request => Option.some(request.refresh_token)),
-				Match.orElse(() => Option.none())
-			)
-			const token = yield* pipe(
-				HttpClientRequest.post(issued.tokenEndpoint),
-				HttpClientRequest.bodyUrlParams({...params, client_id: issued.clientId, resource: connection.url}),
-				http.execute,
-				Effect.flatMap(HttpClientResponse.schemaBodyJson(Token)),
-				Effect.tapErrorTag('HttpClientError', cause =>
-					Option.match(spent, {
-						onNone: () => Effect.void,
-						onSome: Effect.fnUntraced(function* (refreshToken) {
-							if (!(yield* rejectedRefresh(cause))) return
-							yield* pipe(
-								endGrant({generation: connection.generation, refreshToken, serverId: connection.id}),
-								Effect.tap(rows => {
-									if (Array.isReadonlyArrayEmpty(rows)) return Effect.void
-									return sql.afterCommit(reactivity.invalidate(['connections']))
-								}),
-								sql.withTransaction,
-								asStorageAuthError
-							)
-						})
-					})
-				),
-				Effect.scoped,
-				Effect.timeout(Duration.seconds(20))
-			)
-			return {
-				accessToken: token.access_token,
-				clientId: issued.clientId,
-				expiresAt: DateTime.addDuration(
-					yield* DateTime.now,
-					Option.getOrElse(token.expires_in, () => Duration.hours(1))
-				),
-				// A refresh answer may leave the refresh token out, which keeps the one it spent.
-				refreshToken: Option.orElse(token.refresh_token, () => Option.map(spent, Redacted.make)),
-				serverId: connection.id,
-				tokenEndpoint: issued.tokenEndpoint
-			}
-		})
 
 		function commitFor(connection: ConnectionState, state: ConnectionOAuthState) {
 			const current = pipe(
@@ -311,13 +202,11 @@ export class Grants extends Context.Service<
 		const failAttempt = Effect.fnUntraced(function* (connection: ServerIdentity, commit: Commit, cause: unknown) {
 			const reason = describe(cause)
 			yield* Effect.logWarning(`The MCP connection could not be completed: ${failureMessage(reason)}`)
-			const reported = yield* commit(
-				connections.change(connection.id, connection.generation, () => ({error: Option.some(reason)}))
+
+			return Boolean.match(
+				yield* commit(connections.change(connection.id, connection.generation, () => ({error: Option.some(reason)}))),
+				{onFalse: Function.constant('superseded' as const), onTrue: Function.constant('failed' as const)}
 			)
-			return Boolean.match(reported, {
-				onFalse: Function.constant('superseded' as const),
-				onTrue: Function.constant('failed' as const)
-			})
 		})
 
 		const discoverOutcome = Effect.fnUntraced(function* (target: ServerIdentity, commit: Commit, discover: Discover) {
@@ -345,25 +234,7 @@ export class Grants extends Context.Service<
 						Effect.gen(function* () {
 							const metadata = yield* currentMetadata(fetch, oauth.issuer)
 							// Each connection registers anew and keeps its grant until the new client has tokens.
-							const client = yield* Option.match(metadata.registration_endpoint, {
-								onNone: Effect.fnUntraced(function* () {
-									yield* connectable(metadata)
-									return OAuthClient.cases.Document.make({})
-								}),
-								onSome: Effect.fnUntraced(function* (endpoint) {
-									return yield* pipe(
-										HttpClientRequest.post(endpoint),
-										HttpClientRequest.schemaBodyJson(RegistrationBody)({
-											...Struct.omit(clientInfo, ['client_id']),
-											redirect_uris: [`${callback}/${params.id}`]
-										}),
-										Effect.flatMap(request => http.execute(request)),
-										Effect.flatMap(HttpClientResponse.schemaBodyJson(Registration)),
-										Effect.map(found => OAuthClient.cases.Registered.make({clientId: found.client_id})),
-										Effect.scoped
-									)
-								})
-							})
+							const client = yield* registration(metadata, http, clientInfo, `${callback}/${params.id}`)
 							const authorization = yield* startFlow(metadata, {
 								clientId: clientIdOf(client),
 								redirectUrl: Match.valueTags(client, {
@@ -374,18 +245,22 @@ export class Grants extends Context.Service<
 								scope: oauth.scope,
 								state: signed.state
 							})
-							const published = yield* commit(
-								Cache.set(pending, signed.state, {
-									...back,
-									...oauth,
-									client,
-									generation: connection.generation,
-									metadata,
-									userId: user.id,
-									verifier: authorization.codeVerifier
-								})
-							)
-							if (!published) return {flow: Option.none(), url: destination(back, 'superseded')}
+
+							if (
+								!(yield* commit(
+									Cache.set(pending, signed.state, {
+										...back,
+										...oauth,
+										client,
+										generation: connection.generation,
+										metadata,
+										userId: user.id,
+										verifier: authorization.codeVerifier
+									})
+								))
+							) {
+								return {flow: Option.none(), url: destination(back, 'superseded')}
+							}
 							return {flow: Option.some(signed), url: authorization.authorizationUrl.href}
 						}),
 						Effect.timeout(Duration.seconds(20)),
@@ -436,7 +311,7 @@ export class Grants extends Context.Service<
 								route,
 								flow,
 								Effect.fnUntraced(function* (code) {
-									const renewed = yield* exchange(
+									const renewed = yield* tokens.exchange(
 										connection,
 										{clientId: clientIdOf(flow.client), tokenEndpoint: flow.metadata.token_endpoint},
 										{
@@ -451,7 +326,7 @@ export class Grants extends Context.Service<
 									)
 									// A refresh already in flight cannot land after these new tokens.
 									return yield* Semaphore.withPermit(
-										yield* RcMap.get(locks, connection.id),
+										yield* RcMap.get(tokens.locks, connection.id),
 										commit(connections.authorize(connection.generation, renewed, true))
 									)
 								})
@@ -468,57 +343,7 @@ export class Grants extends Context.Service<
 				},
 				Effect.mapError(connectionFailure('Cannot finish the connection'))
 			),
-			token: Effect.fn('Grants.token')(
-				function* (id: ServerId, generation: ConnectionGeneration, rejectedToken: Option.Option<string>) {
-					// The grant is read under its server's lock, so a call that waited sees the token the one before it saved.
-					return yield* Semaphore.withPermit(
-						yield* RcMap.get(locks, id),
-						Effect.timeout(
-							Effect.gen(function* () {
-								const connection = yield* connections.target(id)
-								if (connection.generation !== generation) {
-									return yield* AuthError.make({message: 'This MCP connection was replaced.'})
-								}
-								const now = yield* DateTime.now
-								return yield* Option.match(yield* asStorageAuthError(findGrant(id)), {
-									onNone: () => Effect.fail(AuthError.make({message: `Connect ${connection.name} on ${origin}`})),
-									onSome: grant => {
-										// A token that can be refreshed is renewed 30 seconds early; one that cannot is used to its end.
-										const margin = Option.match(grant.refreshToken, {
-											onNone: () => Duration.zero,
-											onSome: () => Duration.seconds(30)
-										})
-										const access = Redacted.value(grant.accessToken)
-										if (
-											!Option.contains(rejectedToken, access) &&
-											DateTime.isGreaterThan(grant.expiresAt, DateTime.addDuration(now, margin))
-										) {
-											return Effect.succeed(access)
-										}
-										return Option.match(grant.refreshToken, {
-											onNone: () =>
-												Effect.fail(
-													AuthError.make({message: `Reconnect ${connection.name}; its authorization expired`})
-												),
-											onSome: Effect.fnUntraced(function* (refresh) {
-												const renewed = yield* exchange(connection, grant, {
-													grant_type: 'refresh_token',
-													refresh_token: Redacted.value(refresh)
-												})
-												yield* connections.authorize(generation, renewed, false)
-												return Redacted.value(renewed.accessToken)
-											})
-										})
-									}
-								})
-							}),
-							Duration.seconds(20)
-						)
-					)
-				},
-				Effect.scoped,
-				Effect.mapError(connectionFailure('Cannot refresh this MCP; reconnect it from the MCP page'))
-			)
+			token: tokens.token
 		})
 	})
 

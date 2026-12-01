@@ -70,19 +70,15 @@ const makeReads = Effect.fnUntraced(function* () {
 	}) {}
 
 	const account = liveAtom(Client, 'people.account')
-	const peopleAtoms = Atom.family((_viewer: UserId) =>
-		Client.runtime.atom(get =>
-			keepValueThroughOutages(
-				get,
-				Stream.unwrap(Effect.map(Client, call => call('people.watch', undefined))),
-				Stream.retry($ =>
-					Schedule.while(
-						$(Schedule.spaced('1 second')),
-						metadata => Schema.is(PeopleReadError)(metadata.input) || isDropped(metadata.input)
-					)
-				)
-			)
+	const watchPeople = Stream.unwrap(Effect.map(Client, call => call('people.watch', undefined)))
+	const retryPeople: (stream: typeof watchPeople) => typeof watchPeople = Stream.retry($ =>
+		Schedule.while(
+			$(Schedule.spaced('1 second')),
+			metadata => Schema.is(PeopleReadError)(metadata.input) || isDropped(metadata.input)
 		)
+	)
+	const peopleAtoms = Atom.family((_viewer: UserId) =>
+		Client.runtime.atom(get => keepValueThroughOutages(get, watchPeople, retryPeople))
 	)
 	const saved = yield* deviceView(
 		shell,

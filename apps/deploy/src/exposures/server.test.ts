@@ -67,18 +67,6 @@ function listening(unit: string, port = 5173) {
 	}
 }
 
-function boundContainer(name: string) {
-	return InventoryItem.make({
-		bindings: Option.some([{address: '127.0.0.1:5173', port: 5173, protocol: 'tcp'}]),
-		detail: '',
-		id: ItemId.make(`docker:${name}`),
-		kind: 'container',
-		name,
-		state: 'running',
-		url: Option.none()
-	})
-}
-
 // The worker's fresh bindings and listeners and the two proxies.
 const worker = Effect.fnUntraced(function* () {
 	const owner = MutableRef.make(Option.some('web.service'))
@@ -91,7 +79,19 @@ const worker = Effect.fnUntraced(function* () {
 		MutableRef.increment(ownershipReads)
 		if (MutableRef.get(ownershipUnavailable)) return yield* DeployError.make({message: 'Socket source is unreadable'})
 		return {
-			containers: Option.toArray(Option.map(MutableRef.get(container), boundContainer)),
+			containers: Option.toArray(
+				Option.map(MutableRef.get(container), (name: string) =>
+					InventoryItem.make({
+						bindings: Option.some([{address: '127.0.0.1:5173', port: 5173, protocol: 'tcp'}]),
+						detail: '',
+						id: ItemId.make(`docker:${name}`),
+						kind: 'container',
+						name,
+						state: 'running',
+						url: Option.none()
+					})
+				)
+			),
 			listeners: [
 				...Option.toArray(Option.map(MutableRef.get(owner), unit => listening(unit))),
 				listening('second.service', 5174)
@@ -109,56 +109,7 @@ const worker = Effect.fnUntraced(function* () {
 	const asked = yield* Queue.unbounded<readonly string[]>()
 	const probed = yield* Queue.unbounded<number>()
 	const unserved = yield* Queue.unbounded<number>()
-	const layer = Layer.mergeAll(
-		Layer.mock(Proxies, {
-			apply: Effect.fnUntraced(function* (rows: readonly Exposure[]) {
-				MutableRef.set(lastApply, yield* Effect.option(Effect.currentSpan))
-				yield* Queue.offer(
-					asked,
-					Array.map(rows, row => row.name)
-				)
-				yield* Option.match(MutableRef.get(gate), {onNone: () => Effect.void, onSome: Deferred.await})
-				if (!MutableRef.get(caddyUp)) return yield* DeployError.make({message: 'Caddy is down'})
-			}),
-			runtime: Effect.fnUntraced(function* (port: number) {
-				yield* Queue.offer(probed, port)
-				if (Option.contains(MutableRef.get(unreadableRuntime), port)) {
-					return yield* DeployError.make({message: 'Runtime probe is unreadable'})
-				}
-				return MutableRef.get(runtime)
-			}),
-			serve: port =>
-				Effect.sync(() => {
-					MutableRef.update(serving, status => ({
-						...status,
-						TCP: Option.some({...Option.getOrElse(status.TCP, () => ({})), [`${port}`]: {HTTPS: true}}),
-						Web: Option.some({
-							...Option.getOrElse(status.Web, () => ({})),
-							[`web.ts.net:${port}`]: {Handlers: {'/': {Proxy: Option.some(`http://127.0.0.1:${port}`)}}}
-						})
-					}))
-				}),
-			serveStatus: Effect.suspend(() =>
-				Boolean.match(MutableRef.get(statusUnreadable), {
-					onFalse: () => Effect.succeed(MutableRef.get(serving)),
-					onTrue: () => DeployError.make({message: 'Tailscale is down'})
-				})
-			),
-			tailnetName: Effect.succeedSome('web.ts.net'),
-			unserve: Effect.fnUntraced(function* (port: number) {
-				yield* Queue.offer(unserved, port)
-				if (MutableRef.get(unserveFails)) return yield* DeployError.make({message: 'Tailscale is down'})
-				MutableRef.update(serving, status => ({
-					...status,
-					TCP: Option.map(status.TCP, Record.remove(`${port}`)),
-					Web: Option.map(status.Web, Record.remove(`web.ts.net:${port}`))
-				}))
-				yield* MutableRef.get(afterUnserve)
-			}),
-			validate: () => MutableRef.get(afterCheck)
-		}),
-		Layer.mock(Inventory, {portOwnership: portOwnership()})
-	)
+
 	return {
 		afterCheck,
 		afterUnserve,
@@ -167,7 +118,56 @@ const worker = Effect.fnUntraced(function* () {
 		container,
 		gate,
 		lastApply,
-		layer,
+		layer: Layer.mergeAll(
+			Layer.mock(Proxies, {
+				apply: Effect.fnUntraced(function* (rows: readonly Exposure[]) {
+					MutableRef.set(lastApply, yield* Effect.option(Effect.currentSpan))
+					yield* Queue.offer(
+						asked,
+						Array.map(rows, row => row.name)
+					)
+					yield* Option.match(MutableRef.get(gate), {onNone: () => Effect.void, onSome: Deferred.await})
+					if (!MutableRef.get(caddyUp)) return yield* DeployError.make({message: 'Caddy is down'})
+				}),
+				runtime: Effect.fnUntraced(function* (port: number) {
+					yield* Queue.offer(probed, port)
+					if (Option.contains(MutableRef.get(unreadableRuntime), port)) {
+						return yield* DeployError.make({message: 'Runtime probe is unreadable'})
+					}
+					return MutableRef.get(runtime)
+				}),
+				serve: port =>
+					Effect.sync(() => {
+						MutableRef.update(serving, status => ({
+							...status,
+							TCP: Option.some({...Option.getOrUndefined(status.TCP), [`${port}`]: {HTTPS: true}}),
+							Web: Option.some({
+								...Option.getOrUndefined(status.Web),
+								[`web.ts.net:${port}`]: {Handlers: {'/': {Proxy: Option.some(`http://127.0.0.1:${port}`)}}}
+							})
+						}))
+					}),
+				serveStatus: Effect.suspend(() =>
+					Boolean.match(MutableRef.get(statusUnreadable), {
+						onFalse: () => Effect.succeed(MutableRef.get(serving)),
+						onTrue: () => DeployError.make({message: 'Tailscale is down'})
+					})
+				),
+				tailnetName: Effect.succeedSome('web.ts.net'),
+				unserve: Effect.fnUntraced(function* (port: number) {
+					yield* Queue.offer(unserved, port)
+					if (MutableRef.get(unserveFails)) return yield* DeployError.make({message: 'Tailscale is down'})
+					MutableRef.update(serving, status => ({
+						...status,
+						TCP: Option.map(status.TCP, Record.remove(`${port}`)),
+						Web: Option.map(status.Web, Record.remove(`web.ts.net:${port}`))
+					}))
+					yield* MutableRef.get(afterUnserve)
+				}),
+				validate: () => MutableRef.get(afterCheck)
+			}),
+			Layer.mock(Inventory, {portOwnership: portOwnership()})
+		),
 		owner,
 		ownershipReads,
 		ownershipUnavailable,
@@ -346,8 +346,7 @@ it.layer(NodeServices.layer)(test => {
 			const capability = yield* admin
 			yield* Effect.scoped(
 				Effect.gen(function* () {
-					const exposures = yield* start(folder, host.layer)
-					yield* exposures.expose(WEB, capability)
+					yield* (yield* start(folder, host.layer)).expose(WEB, capability)
 				})
 			)
 			const exposures = Context.get(
@@ -594,13 +593,14 @@ it.layer(NodeServices.layer)(test => {
 			MutableRef.set(
 				host.afterUnserve,
 				Effect.sync(() => {
-					MutableRef.update(host.serving, status => ({
+					const status = MutableRef.get(host.serving)
+					MutableRef.set(host.serving, {
 						...status,
 						Web: Option.map(
 							status.Web,
 							Record.set('web.ts.net:5174', {Handlers: {'/': {Proxy: Option.some('http://127.0.0.1:9')}}})
 						)
-					}))
+					})
 				})
 			)
 			yield* exposures.hide(ExposureName.make('second'), yield* admin)

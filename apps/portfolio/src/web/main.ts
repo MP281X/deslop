@@ -36,46 +36,52 @@ const pointerPositions = Stream.filterMap(
 	})
 )
 
-const page = Effect.gen(function* () {
-	const root = document.getElementById('root')
-	if (Predicate.isNull(root)) return yield* Effect.die('Portfolio has no mount element')
-
-	yield* Effect.forkScoped(enableOfflineShell(['/', '/cv']))
-
-	// The printable CV opens without loading the public presence client.
-	return yield* portfolioView(
-		Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home()),
-		{
-			cv: () =>
-				Effect.gen(function* () {
-					const drawing = yield* Effect.promise(() => import('#cv/view.ts'))
-					const Cv = Html.component({message: Schema.Literal('Print'), model: Schema.Void, name: 'PortfolioCV'}).make({
-						head: () => [Head.title(CvScreen.title)],
-						init: Function.constUndefined,
-						update: $ => $.run(Command.asNoop(Print.make({}))),
-						view: drawing.WebCv
-					})
-					return yield* Layer.launch(BrowserHost.mount(Cv, {}, root))
-				}),
-			profile: () =>
-				Effect.flatMap(
-					Effect.promise(() => import('#presence/view.ts')),
-					view =>
-						Layer.launch(
-							BrowserHost.mount(
-								view.ProfilePage({
-									pointer: pointerPositions,
-									resize: Stream.map(Stream.fromEventListener(window, 'resize'), readViewport),
-									viewport: readViewport
-								}),
-								{},
-								root
-							)
-						)
-				)
-		}
-	)
-})
-
 // eslint-disable-next-line eslint/no-restricted-properties -- BrowserHost owns a page-lifetime scope.
-Effect.runFork(Effect.scoped(page))
+Effect.runFork(
+	Effect.scoped(
+		Effect.gen(function* () {
+			const root = document.getElementById('root')
+			if (Predicate.isNull(root)) return yield* Effect.die('Portfolio has no mount element')
+
+			yield* Effect.forkScoped(enableOfflineShell(['/', '/cv']))
+
+			// The printable CV opens without loading the public presence client.
+			return yield* portfolioView(
+				Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home()),
+				{
+					cv: () =>
+						Effect.gen(function* () {
+							const drawing = yield* Effect.promise(() => import('#cv/view.ts'))
+							const Cv = Html.component({
+								message: Schema.Literal('Print'),
+								model: Schema.Void,
+								name: 'PortfolioCV'
+							}).make({
+								head: () => [Head.title(CvScreen.title)],
+								init: Function.constUndefined,
+								update: $ => $.run(Command.asNoop(Print.make({}))),
+								view: drawing.WebCv
+							})
+							return yield* Layer.launch(BrowserHost.mount(Cv, {}, root))
+						}),
+					profile: () =>
+						Effect.flatMap(
+							Effect.promise(() => import('#presence/view.ts')),
+							view =>
+								Layer.launch(
+									BrowserHost.mount(
+										view.ProfilePage({
+											pointer: pointerPositions,
+											resize: Stream.map(Stream.fromEventListener(window, 'resize'), readViewport),
+											viewport: readViewport
+										}),
+										{},
+										root
+									)
+								)
+						)
+				}
+			)
+		})
+	)
+)

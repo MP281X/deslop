@@ -25,7 +25,8 @@
 		"#telemetry/*": "./src/telemetry/*",
 		"#traces/*": "./src/traces/*",
 		"#view": "./src/view.ts",
-		"#web/*": "./src/web/*"
+		"#web/*": "./src/web/*",
+		"#workspace/*": "./src/workspace/*"
 	},
 	"publishConfig": {
 		"access": "public"

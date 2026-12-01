@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {Array, Boolean, Option} from 'effect'
 
 import {sectionRows} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
@@ -46,13 +46,9 @@ function breakdown<H, C, S>(host: H, spend: Spend, ui: Components<H, C, S>, titl
 	)
 }
 
-function chart<H, C, S>(host: H, ui: Components<H, C, S>, report: Report) {
-	if (!report.hasCalls) return ui.notice(host, 'No matching AI calls')
-	return ui.history(host, report.chart)
-}
-
 export function spendReportView<H, C, S>(host: H, spend: GatewayScreen['aiUsage'], ui: Components<H, C, S>) {
-	if (spend.report === undefined || !spend.report.hasUsage) return []
+	const report = spend.report
+	if (report === undefined || !report.hasUsage) return []
 	return [
 		...sectionRows(host, ui, 'spend-report', 'AI spend', [
 			ui.view(host, {key: 'spend-controls', style: REPORT}, [
@@ -60,8 +56,8 @@ export function spendReportView<H, C, S>(host: H, spend: GatewayScreen['aiUsage'
 					host,
 					ui,
 					'provider',
-					spend.report.groups,
-					spend.report.group,
+					report.groups,
+					report.group,
 					group => (el, event) => spend.grouped(el, event, group)
 				),
 				choices(
@@ -72,9 +68,9 @@ export function spendReportView<H, C, S>(host: H, spend: GatewayScreen['aiUsage'
 					spend.metric,
 					metric => (el, event) => spend.measure(el, event, metric)
 				),
-				ui.figures(host, spend.report.figures),
+				ui.figures(host, report.figures),
 				...Option.toArray(
-					Option.map(Option.fromUndefinedOr(spend.report.filter), filter =>
+					Option.map(Option.fromUndefinedOr(report.filter), filter =>
 						ui.view(host, {key: 'spend-filter', style: CONTROLS}, [
 							ui.button(host, {
 								description: `Clear filter: ${filter}`,
@@ -85,10 +81,13 @@ export function spendReportView<H, C, S>(host: H, spend: GatewayScreen['aiUsage'
 					)
 				)
 			]),
-			chart(host, ui, spend.report)
+			Boolean.match(report.hasCalls, {
+				onFalse: () => ui.notice(host, 'No matching AI calls'),
+				onTrue: () => ui.history(host, report.chart)
+			})
 		]),
-		...breakdown(host, spend, ui, 'By app', spend.report.apps),
-		...breakdown(host, spend, ui, 'By model', spend.report.models),
-		...breakdown(host, spend, ui, 'By time', spend.report.buckets)
+		...breakdown(host, spend, ui, 'By app', report.apps),
+		...breakdown(host, spend, ui, 'By model', report.models),
+		...breakdown(host, spend, ui, 'By time', report.buckets)
 	]
 }

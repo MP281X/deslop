@@ -1,27 +1,27 @@
-import {Array, Boolean, Equal, Option, Schema, String, pipe} from 'effect'
+import {Command, UiSchema} from '@effect/ui'
+
+import {Array, Boolean, Equal, Option, Schema, String, pipe, DateTime, Effect, Function} from 'effect'
+
+import {AsyncResult} from 'effect/reactivity'
 
 import type {RowData, ToolbarAction} from '@deslop/components/model'
+import {workspaceNavigation} from '@deslop/runtime/client/shell'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
-import {timeFrameLabel, timeFrameMenu} from '@deslop/runtime/shared/time'
+import {Account} from '@deslop/runtime/shared/schema'
+import {timeFrameLabel, timeFrameMenu, TimeFrame} from '@deslop/runtime/shared/time'
 
-import type {Search, ListOverview} from '#reads'
-import {ScopeRoute, levelOf, openingApp, rangeOf} from '#reads'
+import type {Search} from '#reads'
+import {ScopeRoute, levelOf, openingApp, rangeOf, ListOverview, ScopeReadFailure} from '#reads'
 
-import {AppName, Operation, Runtime, SpanId, TraceId} from '#telemetry/contract.ts'
+import {AppName, Operation, Runtime, SpanId, TraceId, SpanLocator, TraceRead, rangeStart} from '#telemetry/contract.ts'
+import {DiagnosticStates, DiagnosticUpdate, LogDirection, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 
 const SIDES: Record<Runtime, string> = {ci: 'CI', mobile: 'iOS', server: 'Server', unknown: '', web: 'Web'}
 
 export type OperationKey = typeof OperationKey.Type
-export const OperationKey = Schema.Struct({app: AppName, name: Operation.fields.name, runtime: Runtime})
+const OperationKey = Schema.Struct({app: AppName, name: Operation.fields.name, runtime: Runtime})
 export type Selection = {operation: OperationKey; spanId: Search['span']; traceId: Search['trace']}
-
-function selectionIn(search: Search) {
-	return Option.map(
-		Option.all({app: search.source, name: search.operation, runtime: search.side}),
-		operation => ({operation, spanId: search.span, traceId: search.trace}) satisfies Selection
-	)
-}
 
 // The URL a selection produces in the given pane; a pick keeps the pane it was made in and the page's time frame.
 export function select(search: Search, selection: Selection, pane: Option.Option.Value<Search['pane']>) {
@@ -73,17 +73,6 @@ export function parentSearch(search: Search, iphone: boolean, dismissed: boolean
 	}
 }
 
-export function sameParent(previous: ScopeRoute, target: ScopeRoute, iphone: boolean) {
-	return (
-		routeDepth(previous, iphone) === routeDepth(target, iphone) &&
-		rangeOf(previous.search) === rangeOf(target.search) &&
-		(Option.isNone(previous.search.source) || Equal.equals(previous.search.source, target.search.source)) &&
-		Equal.equals(previous.search.operation, target.search.operation) &&
-		Equal.equals(previous.search.side, target.search.side) &&
-		Equal.equals(previous.search.trace, target.search.trace)
-	)
-}
-
 type ActiveOperation = {
 	app: ListOverview['apps'][number]
 	operation: ListOverview['apps'][number]['operations'][number]
@@ -98,39 +87,38 @@ function operationsOf(overview: ListOverview, source: Option.Option<AppName>) {
 	)
 }
 
-function findOperation(overview: ListOverview, key: OperationKey) {
-	return pipe(
-		overview.apps,
-		Array.findFirst(app => app.name === key.app),
-		Option.flatMap(app =>
-			pipe(
-				app.operations,
-				Array.findFirst(operation => operation.runtime === key.runtime && operation.name === key.name),
-				Option.map(operation => ({app, operation}))
-			)
-		)
-	)
-}
-
 // A quiet frame is not a missing trace: retain explicit URL ids for the detail reader; defaults apply only without a trace id.
+// fallow-ignore-next-line unused-export -- The selection test chooses source and range without mounting the screen.
 export function selectionOf(overview: Option.Option<ListOverview>, search: Search, opened: Option.Option<AppName>) {
 	const requested = Option.map(search.trace, id => TraceId.make(String.toLowerCase(id)))
-	const selection = selectionIn({...search, source: Option.orElse(search.source, () => opened)})
+	const selection = Option.map(
+		Option.all({app: Option.orElse(search.source, () => opened), name: search.operation, runtime: search.side}),
+		operation => ({operation, spanId: search.span, traceId: search.trace}) satisfies Selection
+	)
 	const source = pipe(
 		search.source,
 		Option.orElse(() =>
 			Option.filter(
 				opened,
 				name =>
-					Option.isSome(requested) ||
-					Option.exists(overview, current => Array.some(current.apps, app => app.name === name))
+					Option.isSome(requested) || Array.some(Option.getOrUndefined(overview)?.apps ?? [], app => app.name === name)
 			)
 		),
 		Option.orElse(() => Option.flatMap(overview, openingApp))
 	)
 	const activeOperation = pipe(
 		Option.map(selection, selected => selected.operation),
-		Option.flatMap(key => Option.flatMap(overview, current => findOperation(current, key))),
+		Option.flatMap(key => {
+			const chosen = Option.getOrUndefined(
+				Array.findFirst(Option.getOrUndefined(overview)?.apps ?? [], candidate => candidate.name === key.app)
+			)
+			if (chosen === undefined) return Option.none<ActiveOperation>()
+			return pipe(
+				chosen.operations,
+				Array.findFirst(operation => operation.runtime === key.runtime && operation.name === key.name),
+				Option.map(operation => ({app: chosen, operation}))
+			)
+		}),
 		Option.filter(active => Option.contains(source, active.app.name)),
 		Option.orElse(() =>
 			Boolean.match(Option.isSome(requested), {
@@ -144,6 +132,7 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 			})
 		)
 	)
+	// A deliberate operation or trace stays selected even if its rows are outside this time frame.
 	const activeKey = pipe(
 		activeOperation,
 		Option.map(active => ({app: active.app.name, name: active.operation.name, runtime: active.operation.runtime})),
@@ -155,25 +144,25 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 			onSome: id => Array.findFirst(active.operation.traces, trace => trace.id === id)
 		})
 	)
-	const activeTrace = pipe(
-		requested,
-		Option.orElse(() => Option.map(listed, trace => trace.id)),
-		Option.map(id => ({id, summary: listed}))
-	)
-	const pickedSpan = pipe(
-		search.span,
-		Option.filter(() => Option.isSome(requested)),
-		Option.map(span => ({
-			spanId: SpanId.make(String.toLowerCase(span.spanId)),
-			traceId: TraceId.make(String.toLowerCase(span.traceId))
-		}))
-	)
-	return {activeKey, activeOperation, activeTrace, pickedSpan, source}
-}
 
-// A deliberate operation or trace stays selected even if its rows are outside this time frame.
-export function shownSearch(search: Search, source: Option.Option<AppName>) {
-	return {...search, source: Option.orElse(search.source, () => source)}
+	return {
+		activeKey,
+		activeOperation,
+		activeTrace: pipe(
+			requested,
+			Option.orElse(() => Option.map(listed, trace => trace.id)),
+			Option.map(id => ({id, summary: listed}))
+		),
+		pickedSpan: pipe(
+			search.span,
+			Option.filter(() => Option.isSome(requested)),
+			Option.map(span => ({
+				spanId: SpanId.make(String.toLowerCase(span.spanId)),
+				traceId: TraceId.make(String.toLowerCase(span.traceId))
+			}))
+		),
+		source
+	}
 }
 
 function operationId(key: OperationKey) {
@@ -249,4 +238,116 @@ export function controls(range: TimeFrame) {
 	return [
 		{id: 'ranges', label: `Range: ${range}`, menu: timeFrameMenu(range, frame => `range:${frame}`), symbol: 'clock'}
 	] satisfies readonly ToolbarAction[]
+}
+
+export const COPY_MENU = {
+	id: 'trace-menu',
+	label: 'Trace options',
+	menu: [{id: 'copy-trace', label: 'Copy trace link'}],
+	symbol: 'ellipsis'
+} satisfies ToolbarAction
+
+export const OVERVIEW_NOTICE = {failed: 'Couldn’t load operations', stale: 'Couldn’t refresh operations'}
+
+const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
+const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: ListOverview})
+const TimelineResult = AsyncResult.Schema({error: ScopeReadFailure, success: TraceRead})
+
+export type Model = typeof Model.Type
+export const Model = Schema.Struct({
+	account: AccountRead,
+	chartWidth: Schema.Finite,
+	copyFeedback: Schema.UndefinedOr(Schema.String),
+	diagnostics: DiagnosticStates,
+	knownSources: Schema.Array(AppName),
+	opened: Schema.Option(AppName),
+	overview: OverviewRead,
+	picking: Schema.Boolean,
+	route: ScopeRoute,
+	savedSignOut: Schema.optionalKey(Schema.Boolean),
+	trace: Schema.optionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
+})
+
+export type Message = typeof Message.Type
+export const Message = UiSchema.TaggedEnum({
+	Account: {result: AccountRead, savedSignOut: Schema.Boolean},
+	Action: {id: Schema.String},
+	Back: {},
+	CopyFeedback: {text: Schema.optionalKey(Schema.String)},
+	Diagnostic: DiagnosticUpdate.fields,
+	LogPage: {direction: LogDirection, scope: LogScope},
+	OpenLink: {url: Schema.String},
+	Operation: {operation: OperationKey},
+	Overview: {range: TimeFrame, result: OverviewRead},
+	Picker: {open: Schema.Boolean},
+	Resize: {width: Schema.Finite},
+	Route: {route: ScopeRoute},
+	Span: {locator: SpanLocator},
+	Trace: {id: TraceId},
+	TraceRead: {id: TraceId, result: TimelineResult}
+})
+
+export const ExpireCopyFeedback = Command.make('Scope/ExpireCopyFeedback', {args: {}}, () =>
+	Effect.as(Effect.sleep('3 seconds'), Message.CopyFeedback({}))
+)
+
+export function selectionFor(model: Model) {
+	return selectionOf(AsyncResult.value(model.overview), model.route.search, model.opened)
+}
+
+export function pickedTraceOf(model: Model) {
+	if (routeDepth(model.route) === undefined) return Option.none<TraceId>()
+	return Option.map(selectionFor(model).activeTrace, trace => trace.id)
+}
+
+export function traceReadOf(model: Model) {
+	const id = pickedTraceOf(model)
+	if (model.trace !== undefined && Option.contains(id, model.trace.id)) return model.trace.result
+	return AsyncResult.initial()
+}
+
+export function diagnosticsFor(model: Model) {
+	return diagnosticReads(AsyncResult.value(traceReadOf(model)), selectionFor(model).pickedSpan, model.diagnostics)
+}
+
+export function openedSearch(model: Model) {
+	const source = selectionFor(model).source
+	return {...model.route.search, source: Option.orElse(model.route.search.source, () => source)}
+}
+
+export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc) {
+	const cutoff = rangeStart(range, now)
+	const current = openedSearch(model)
+	if (Option.isSome(current.trace)) return {...current, range: Option.some(range)}
+
+	if (
+		Option.exists(
+			selectionFor(model).activeTrace,
+			trace => !Option.exists(trace.summary, summary => DateTime.isLessThan(summary.start, cutoff))
+		)
+	) {
+		return {...current, range: Option.some(range)}
+	}
+	return {
+		...current,
+		pane: Option.map(current.pane, Function.constant('Traces' as const)),
+		range: Option.some(range),
+		span: Option.none(),
+		trace: Option.none()
+	}
+}
+
+// One screen per host: the iPhone shows an operation's traces, a trace and a span on pages of their own.
+export function scopeNavigation(iphone: boolean) {
+	return workspaceNavigation(
+		ScopeRoute,
+		route => routeDepth(route, iphone),
+		(previous, target) =>
+			routeDepth(previous, iphone) === routeDepth(target, iphone) &&
+			rangeOf(previous.search) === rangeOf(target.search) &&
+			(Option.isNone(previous.search.source) || Equal.equals(previous.search.source, target.search.source)) &&
+			Equal.equals(previous.search.operation, target.search.operation) &&
+			Equal.equals(previous.search.side, target.search.side) &&
+			Equal.equals(previous.search.trace, target.search.trace)
+	)
 }

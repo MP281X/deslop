@@ -1,7 +1,6 @@
 import type {DateTime} from 'effect'
-import {Context, Effect, Function, Layer, MutableList, Option, Schema, Stream, String, pipe} from 'effect'
+import {Context, Effect, Function, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
-import {Sse} from 'effect/encoding'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -12,17 +11,11 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AiCall, AiUsageBucket, AiUsageQuery} from './contract.ts'
 import type {AiUsageEntry, SpendSource} from './contract.ts'
-import {readUsage, totalsOf} from './response.ts'
+import {observation} from './observation.ts'
+import {totalsOf} from './response.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
 import {shareUsageWindows, usageWindow} from '#usage/window.ts'
-
-// A direct provider key is its own payer; OpenCode must name one in its response.
-const KEY_PAYERS: Record<AiProvider, Option.Option<SpendSource>> = {
-	anthropic: Option.some('byok'),
-	openai: Option.some('openai'),
-	opencode: Option.none()
-}
 
 // AiProxy's migrations (ai_migrations) own the AI tables.
 
@@ -96,89 +89,16 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 		)
 		return {
 			// `accepted`: the provider took the request (2xx), so a direct key's payer is known even if its usage never arrives.
-			observe: Effect.fn('AiMetering.observe')(
-				(
-					id: UserId,
-					provider: AiProvider,
-					request: {app: Option.Option<AiApp>; at: DateTime.Utc; model: Option.Option<AiModelId>},
-					response: {accepted: boolean; sse: boolean}
-				) =>
-					Effect.sync(() => {
-						const sse = response.sse
-						const state: {current: AiUsageEntry; finalUsage: boolean; pending: string} = {
-							current: {
-								app: request.app,
-								at: request.at,
-								cacheReadTokens: 0,
-								cacheWriteTokens: 0,
-								costSource: 'unknown',
-								costUsd: Option.none(),
-								estimated: false,
-								inputReported: false,
-								inputTokens: 0,
-								model: request.model,
-								outputReported: false,
-								outputTokens: 0,
-								spendSource: Option.filter(KEY_PAYERS[provider], () => response.accepted)
-							},
-							finalUsage: false,
-							pending: ''
-						}
-						const updateUsage = Effect.fnUntraced(function* (text: string) {
-							// The event's text is the model's output, so the warning carries none of it.
-							const read = yield* Effect.catch(Effect.fromResult(readUsage(text, state.current, provider)), () =>
-								Effect.as(Effect.logWarning('AI usage was malformed; keeping previously read usage'), {
-									entry: state.current,
-									finalUsage: false
-								})
-							)
-							state.current = read.entry
-							state.finalUsage ||= read.finalUsage
-						})
-						const decoder = new TextDecoder()
-						const events = MutableList.make<string>()
-						const parser = Sse.makeParser(event => {
-							if (event._tag === 'Event') MutableList.append(events, event.data)
-						})
-						const feed = Effect.fnUntraced(function* (text: string) {
-							const error = parser.feed(text)
-							for (const eventText of MutableList.toArray(events)) yield* updateUsage(eventText)
-							MutableList.clear(events)
-							if (error !== undefined) return yield* error
-						})
-						return {
-							save: Effect.catchCause(
-								Effect.gen(function* () {
-									if (sse) {
-										yield* Effect.catchCause(feed(`${decoder.decode()}\n\n`), () =>
-											Effect.logWarning('AI usage response could not be read')
-										)
-									} else {
-										yield* updateUsage(state.pending + decoder.decode())
-									}
-									// A stream that failed, broke off or ended on an in-band error keeps what it read as an incomplete figure.
-									if (!state.finalUsage) {
-										state.current = {...state.current, costSource: 'unknown'}
-									}
-									yield* Option.match(state.current.spendSource, {
-										onNone: () => Effect.void,
-										onSome: spendSource => saveUsage(id, provider, state.current, spendSource, state.finalUsage)
-									})
-								}),
-								error => Effect.logWarning('AI usage could not be saved', error)
-							),
-							write: (chunk: Uint8Array) =>
-								Effect.catchCause(
-									Effect.gen(function* () {
-										const text = decoder.decode(chunk, {stream: true})
-										if (sse) yield* feed(text)
-										else if (state.pending.length <= 10 * 1024 * 1024) state.pending += text
-									}),
-									() => Effect.logWarning('AI usage response could not be read')
-								)
-						}
-					})
-			),
+			observe: Effect.fn('AiMetering.observe')(function* (
+				id: UserId,
+				provider: AiProvider,
+				request: {app: Option.Option<AiApp>; at: DateTime.Utc; model: Option.Option<AiModelId>},
+				response: {accepted: boolean; sse: boolean}
+			) {
+				return yield* observation(provider, request, response, (entry, payer, final) =>
+					saveUsage(id, provider, entry, payer, final)
+				)
+			}),
 			usage: (id: UserId, period: TimeFrame) =>
 				Stream.withSpan(reports({id, period}), 'AiMetering.usage', {
 					attributes: {period, 'rpc.stream': true, userId: id}

@@ -37,14 +37,14 @@ import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {Auth} from '@deslop/runtime/server/auth'
-import {AI_APP_HEADER, AiApp, AiModelId} from '@deslop/runtime/shared/ai'
+import {AI_APP_HEADER, AiApp} from '@deslop/runtime/shared/ai'
 import {AuthError, failureOptions} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {admit} from './admission.ts'
-import {IncomingJson, openAiEndpoint, withStreamUsage} from './body.ts'
 import {AiKey, AiKeyItem, AiProvider, AiRefusalError, JsonBody, keyProvider} from './contract.ts'
 import type {AiSetKey} from './contract.ts'
+import {prepareInference} from './inference.ts'
 import {migrations} from './migrations.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'
@@ -116,39 +116,6 @@ export const observedAnswer = Effect.fnUntraced(function* <E>(
 	return response
 }, Effect.uninterruptible)
 
-function inferencePath(rest: string) {
-	const state: {path: Option.Option<string>} = {path: Option.some(Array.headNonEmpty(String.split(rest, '?')))}
-	while (Option.exists(state.path, String.includes('%'))) {
-		state.path = Option.flatMap(state.path, Option.liftThrowable(decodeURIComponent))
-	}
-	return Option.filter(state.path, value => !String.includes('..')(value))
-}
-
-function isClaude(value: string) {
-	return pipe(value, String.match(/(?:^|\/)claude-/iu), Option.isSome)
-}
-
-function destinationOf(method: string, rest: string, model: Option.Option<AiModelId>, endpoint: Option.Option<string>) {
-	const path = inferencePath(rest)
-	if (Option.isNone(path)) return Result.fail(failure('Invalid inference path', 400))
-	if (String.startsWith('openai/')(rest)) {
-		if (method !== 'POST' || Option.isNone(endpoint)) {
-			return Result.fail(failure('Unknown OpenAI endpoint', 404))
-		}
-		return Result.succeed(`https://api.openai.com/${String.slice('openai/'.length)(rest)}`)
-	}
-	if (!String.startsWith('anthropic/')(rest)) {
-		if (Option.exists(model, isClaude) || Option.exists(path, isClaude)) {
-			return Result.fail(failure('Claude must use the Anthropic key: use /ai/anthropic/v1/messages', 403))
-		}
-		return Result.succeed(`https://opencode.ai/inference/${rest}`)
-	}
-	if (method !== 'POST' || pipe(rest, String.match(/^anthropic\/v1\/messages(?:\?.*)?$/u), Option.isNone)) {
-		return Result.fail(failure('Unknown Anthropic endpoint', 404))
-	}
-	return Result.succeed(`https://api.anthropic.com/${String.slice('anthropic/'.length)(rest)}`)
-}
-
 const asAuthError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
 	AuthError.make({cause, error: 'temporarily_unavailable', message: 'AI Gateway storage failed'})
 )
@@ -216,146 +183,97 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					Stream.provideService(Reactivity.Reactivity, reactivity),
 					Stream.withSpan('AiProxy.key', {attributes: {'rpc.stream': true, userId: id}})
 				),
-			proxy: Effect.fn('AiProxy.proxy')(function* (rest: string) {
-				const request = yield* HttpServerRequest.HttpServerRequest
-				const now = yield* DateTime.now
-				const person = yield* Effect.result(auth.user(request.headers))
-				if (Result.isFailure(person)) {
-					return HttpServerResponse.jsonUnsafe(
-						{error: {message: 'AI access could not be verified. Check your sign-in or try again shortly.'}},
-						failureOptions(person.failure, 401)
+			proxy: Effect.fn('AiProxy.proxy')(
+				function* (rest: string) {
+					const request = yield* HttpServerRequest.HttpServerRequest
+					const now = yield* DateTime.now
+					const person = yield* Effect.result(auth.user(request.headers))
+					if (Result.isFailure(person)) {
+						return HttpServerResponse.jsonUnsafe(
+							{error: {message: 'AI access could not be verified. Check your sign-in or try again shortly.'}},
+							failureOptions(person.failure, 401)
+						)
+					}
+					const provider = pipe(
+						rest,
+						Match.value,
+						Match.when(String.startsWith('anthropic/'), Function.constant('anthropic' as const)),
+						Match.when(String.startsWith('openai/'), Function.constant('openai' as const)),
+						Match.orElse(Function.constant('opencode' as const))
 					)
-				}
-				const provider = pipe(
-					rest,
-					Match.value,
-					Match.when(String.startsWith('anthropic/'), Function.constant('anthropic' as const)),
-					Match.when(String.startsWith('openai/'), Function.constant('openai' as const)),
-					Match.orElse(Function.constant('opencode' as const))
-				)
-				return yield* Option.match(yield* asAuthError(findKey({owner: person.success.id, provider})), {
-					onNone: () =>
-						Effect.succeed(
-							HttpServerResponse.jsonUnsafe(
-								{
-									error: {
-										message: `Save your ${{anthropic: 'Anthropic API', openai: 'OpenAI API', opencode: 'OpenCode service account'}[provider]} key in Gateway`
-									}
-								},
-								{status: 402}
-							)
-						),
-					onSome: Effect.fnUntraced(
-						function* (foundKey) {
-							yield* admit(admission)
-							const method = yield* Schema.decodeUnknownEffect(
-								Schema.Literals(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
-							)(request.method)
-							const endpoint = openAiEndpoint(rest)
-							const sent = yield* Boolean.match(method === 'GET' || method === 'HEAD', {
-								onFalse: Effect.fnUntraced(function* () {
-									if (
-										!Option.exists(Option.fromUndefinedOr(request.headers['content-type']), type =>
-											String.startsWith('application/json')(String.toLowerCase(type))
-										) ||
-										!Option.match(Option.fromUndefinedOr(request.headers['content-encoding']), {
-											onNone: Function.constTrue,
-											onSome: encoding => String.toLowerCase(encoding) === 'identity'
-										})
-									) {
-										return yield* AiRefusalError.make({message: 'Send the body as uncompressed JSON', status: 415})
-									}
-									const bytes = new Uint8Array(yield* request.arrayBuffer)
-									// The model policy and the provider read the same parsed JSON: the body is sent as Gateway decoded it.
-									const parsed = yield* pipe(
-										Option.liftThrowable(() => new TextDecoder('utf-8', {fatal: true}).decode(bytes))(),
-										Option.flatMap(Schema.decodeOption(IncomingJson)),
-										Option.map(fields => ({
-											fields: withStreamUsage(fields, endpoint),
-											model: Schema.decodeUnknownOption(AiModelId)(fields['model'])
-										})),
-										Option.match({
-											onNone: () => AiRefusalError.make({message: 'The body must be a JSON object', status: 400}),
-											onSome: Effect.succeed
-										})
-									)
-									return {body: Option.some(parsed.fields), model: parsed.model}
-								}),
-								onTrue: () => Effect.succeed({body: Option.none<IncomingJson>(), model: Option.none<AiModelId>()})
+					const foundKey = Option.getOrUndefined(yield* asAuthError(findKey({owner: person.success.id, provider})))
+					if (foundKey === undefined) {
+						return failure(
+							`Save your ${{anthropic: 'Anthropic API', openai: 'OpenAI API', opencode: 'OpenCode service account'}[provider]} key in Gateway`,
+							402
+						)
+					}
+					yield* admit(admission)
+					const sent = yield* prepareInference(request, rest)
+					const forwarded = kept(request.headers, REQUEST_HEADERS, REQUEST_PREFIXES[provider])
+					const response = yield* pipe(
+						HttpClientRequest.make(sent.method)(sent.url, {
+							headers: Boolean.match(provider === 'anthropic', {
+								onFalse: () => Headers.set(forwarded, 'authorization', `Bearer ${Redacted.value(foundKey.secret)}`),
+								onTrue: () => Headers.set(forwarded, 'x-api-key', Redacted.value(foundKey.secret))
 							})
-							const destination = destinationOf(method, rest, sent.model, endpoint)
-							if (Result.isFailure(destination)) return destination.failure
-							const forwarded = kept(request.headers, REQUEST_HEADERS, REQUEST_PREFIXES[provider])
-							const response = yield* pipe(
-								HttpClientRequest.make(method)(destination.success, {
-									headers: Boolean.match(provider === 'anthropic', {
-										onFalse: () => Headers.set(forwarded, 'authorization', `Bearer ${Redacted.value(foundKey.secret)}`),
-										onTrue: () => Headers.set(forwarded, 'x-api-key', Redacted.value(foundKey.secret))
-									})
-								}),
-								outgoing =>
-									Option.match(sent.body, {
-										onNone: () => Effect.succeed(outgoing),
-										onSome: body => HttpClientRequest.schemaBodyJson(JsonBody)(body)(outgoing)
-									}),
-								Effect.flatMap(outgoing => client.execute(outgoing)),
-								Effect.timeout(ANSWER_DEADLINE),
-								Effect.catchTags({
-									HttpClientError: () =>
-										AiRefusalError.make({message: 'The AI provider could not be reached', status: 502}),
-									TimeoutError: () =>
-										AiRefusalError.make({message: 'The AI provider did not answer in time', status: 504})
-								}),
-								Effect.tap(answer => Effect.annotateCurrentSpan({status: answer.status})),
-								Effect.withSpan('AiProxy.headers', {attributes: {provider}})
-							)
-							// Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
-							yield* Effect.ignore(
-								pipe(
-									markKey({
-										lastStatus: Option.some(response.status),
-										owner: person.success.id,
-										secret: foundKey.secret
-									}),
-									Effect.tap(row => {
-										if (Option.isNone(row)) return Effect.void
-										return reactivity.invalidate({aiKeys: [person.success.id]})
-									}),
-									asAuthError
-								),
-								{log: 'Warn', message: 'AI key status could not be saved'}
-							)
-							const meter = yield* metering.observe(
-								foundKey.owner,
-								provider,
-								{app: Schema.decodeUnknownOption(AiApp)(request.headers[AI_APP_HEADER]), at: now, model: sent.model},
-								{
-									accepted: response.status >= 200 && response.status < 300,
-									sse: Option.exists(
-										Option.fromUndefinedOr(response.headers['content-type']),
-										String.includes('text/event-stream')
-									)
-								}
-							)
-							return yield* observedAnswer(
-								pipe(
-									response.stream,
-									Stream.timeoutOrElse({
-										duration: ANSWER_DEADLINE,
-										orElse: () => Stream.fail(new Cause.TimeoutError('The AI provider stopped answering'))
-									}),
-									Stream.tap(meter.write)
-								),
-								meter.save,
-								provider,
-								method === 'HEAD',
-								{headers: kept(response.headers, RESPONSE_HEADERS, RESPONSE_PREFIXES), status: response.status}
-							)
-						},
-						Effect.catchTag('AiRefusalError', refusal => Effect.succeed(failure(refusal.message, refusal.status)))
+						}),
+						outgoing =>
+							Option.match(sent.body, {
+								onNone: () => Effect.succeed(outgoing),
+								onSome: body => HttpClientRequest.schemaBodyJson(JsonBody)(body)(outgoing)
+							}),
+						Effect.flatMap(outgoing => client.execute(outgoing)),
+						Effect.timeout(ANSWER_DEADLINE),
+						Effect.catchTags({
+							HttpClientError: () =>
+								AiRefusalError.make({message: 'The AI provider could not be reached', status: 502}),
+							TimeoutError: () => AiRefusalError.make({message: 'The AI provider did not answer in time', status: 504})
+						}),
+						Effect.tap(answer => Effect.annotateCurrentSpan({status: answer.status})),
+						Effect.withSpan('AiProxy.headers', {attributes: {provider}})
 					)
-				})
-			}),
+					// Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
+					yield* Effect.ignore(
+						pipe(
+							markKey({lastStatus: Option.some(response.status), owner: person.success.id, secret: foundKey.secret}),
+							Effect.tap(row => {
+								if (Option.isNone(row)) return Effect.void
+								return reactivity.invalidate({aiKeys: [person.success.id]})
+							}),
+							asAuthError
+						),
+						{log: 'Warn', message: 'AI key status could not be saved'}
+					)
+					const meter = yield* metering.observe(
+						foundKey.owner,
+						provider,
+						{app: Schema.decodeUnknownOption(AiApp)(request.headers[AI_APP_HEADER]), at: now, model: sent.model},
+						{
+							accepted: response.status >= 200 && response.status < 300,
+							sse: Option.exists(
+								Option.fromUndefinedOr(response.headers['content-type']),
+								String.includes('text/event-stream')
+							)
+						}
+					)
+					return yield* observedAnswer(
+						pipe(
+							response.stream,
+							Stream.timeoutOrElse({
+								duration: ANSWER_DEADLINE,
+								orElse: () => Stream.fail(new Cause.TimeoutError('The AI provider stopped answering'))
+							}),
+							Stream.tap(meter.write)
+						),
+						meter.save,
+						provider,
+						sent.method === 'HEAD',
+						{headers: kept(response.headers, RESPONSE_HEADERS, RESPONSE_PREFIXES), status: response.status}
+					)
+				},
+				Effect.catchTag('AiRefusalError', refusal => Effect.succeed(failure(refusal.message, refusal.status)))
+			),
 			removeKey: Effect.fn('AiProxy.removeKey')(function* (id: UserId, provider: AiProvider) {
 				yield* Effect.annotateCurrentSpan('userId', id)
 				if (

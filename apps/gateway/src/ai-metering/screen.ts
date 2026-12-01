@@ -138,22 +138,6 @@ function tokenTotal(total: ReturnType<typeof amounts>) {
 	})
 }
 
-function groupOf(row: AiUsageBucket) {
-	if (Option.contains(row.provider, 'anthropic')) return 'Anthropic'
-	if (Option.contains(row.provider, 'openai')) return 'OpenAI'
-	if (Option.contains(row.provider, 'opencode')) return 'OpenCode'
-	return 'Earlier'
-}
-
-function inFocus(row: AiUsageBucket, focus?: SpendFocus) {
-	if (focus === undefined) return true
-	return SpendFocus.match(focus, {
-		App: choice => Equal.equals(choice.value, row.app),
-		Bucket: choice => Equal.equals(choice.at, row.at),
-		Model: choice => Equal.equals(choice.value, row.model)
-	})
-}
-
 function bucketLabel(at: DateTime.Utc) {
 	return `${DateTime.formatUtc(at, {day: 'numeric', hour: '2-digit', hourCycle: 'h23', minute: '2-digit', month: 'short'})} UTC`
 }
@@ -226,14 +210,26 @@ export function spendReport(
 	group?: SpendGroup,
 	focus?: SpendFocus
 ) {
-	const byGroup = Array.groupBy(window.report.series, groupOf)
+	const byGroup = Array.groupBy(window.report.series, (row: AiUsageBucket) => {
+		if (Option.contains(row.provider, 'anthropic')) return 'Anthropic'
+		if (Option.contains(row.provider, 'openai')) return 'OpenAI'
+		if (Option.contains(row.provider, 'opencode')) return 'OpenCode'
+		return 'Earlier'
+	})
 	const selectedGroup = pipe(
 		Option.fromUndefinedOr(group),
 		Option.orElse(() => Array.findFirst(SpendGroup.literals, name => byGroup[name] !== undefined)),
 		Option.getOrElse(Function.constant<SpendGroup>('OpenCode'))
 	)
 	const source = byGroup[selectedGroup] ?? []
-	const picked = Array.filter(source, row => inFocus(row, focus))
+	const picked = Array.filter(source, row => {
+		if (focus === undefined) return true
+		return SpendFocus.match(focus, {
+			App: choice => Equal.equals(choice.value, row.app),
+			Bucket: choice => Equal.equals(choice.at, row.at),
+			Model: choice => Equal.equals(choice.value, row.model)
+		})
+	})
 	function rowsFor(dimension: SpendFocus['_tag']) {
 		if (focus !== undefined && SpendFocus.isAnyOf([dimension])(focus)) return source
 		return picked

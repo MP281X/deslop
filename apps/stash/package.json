@@ -20,6 +20,7 @@
 		"#activity/*": "./src/activity/*",
 		"#app": "./src/app.ts",
 		"#listing/*": "./src/listing/*",
+		"#markdown/*": "./src/markdown/*",
 		"#media/*": "./src/media/*",
 		"#notes/*": "./src/notes/*",
 		"#organizing/*": "./src/organizing/*",

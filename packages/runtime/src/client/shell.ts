@@ -45,9 +45,14 @@ const retired = RpcClientError.RpcClientError.make({
 
 type LiveRead = Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>
 
-function mountedReads(registry: AtomRegistry.AtomRegistry) {
+function makeShell(
+	transport: ReturnType<typeof layerSocketProtocol>,
+	host: AccountHost,
+	autoSignIn: boolean,
+	registry: AtomRegistry.AtomRegistry
+) {
 	const observers = MutableHashMap.empty<LiveRead, number>()
-	return {
+	const reads = {
 		forget: () => {
 			Array.forEach(MutableHashMap.keys(observers), read =>
 				registry.ensureNode(read).setInitialValue(AsyncResult.initial(true))
@@ -65,25 +70,15 @@ function mountedReads(registry: AtomRegistry.AtomRegistry) {
 				),
 				() =>
 					Effect.sync(() =>
-						MutableHashMap.modifyAt(observers, read, count =>
-							pipe(
-								count,
-								Option.map(value => value - 1),
-								Option.filter(value => value > 0)
-							)
-						)
+						MutableHashMap.modifyAt(observers, read, count => {
+							const remaining = Option.getOrElse(count, Function.constant(0)) - 1
+							if (remaining <= 0) return Option.none()
+							return Option.some(remaining)
+						})
 					)
 			)
 	}
-}
 
-function makeShell(
-	transport: ReturnType<typeof layerSocketProtocol>,
-	host: AccountHost,
-	autoSignIn: boolean,
-	registry: AtomRegistry.AtomRegistry
-) {
-	const reads = mountedReads(registry)
 	const lifecycle = accountLifecycle(host, registry, reads.forget)
 	return {
 		...lifecycle,

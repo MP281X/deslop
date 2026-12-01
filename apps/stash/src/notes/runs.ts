@@ -41,24 +41,23 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 		const progress = MutableHashMap.empty<NoteId, Progress>()
 		return {
 			// Request cancellation before giving up the turn, but keep the fiber registered until cleanup ends.
-			cancel: Effect.fn('Runs.cancel')((id: NoteId) =>
-				Effect.sync(() =>
-					Option.map(FiberMap.getUnsafe(running, id), fiber => {
-						fiber.addObserver(() => {
-							Queue.offerUnsafe(signals, undefined)
-						})
-						fiber.interruptUnsafe()
-						return fiber
+			cancel: Effect.fn('Runs.cancel')(function* (id: NoteId) {
+				const runningFiber = yield* FiberMap.get(running, id)
+				for (const fiber of Option.toArray(runningFiber)) {
+					fiber.addObserver(() => {
+						Queue.offerUnsafe(signals, undefined)
 					})
-				)
-			),
+					fiber.interruptUnsafe()
+				}
+				return runningFiber
+			}),
 			// Reads the notes waiting and queues every one this server is neither queuing nor running, in one turn, so repeated signals and scans start each note once.
 			claim: <E, R>(read: Effect.Effect<readonly Pending[], E, R>) =>
 				Semaphore.withPermit(
 					dispatch,
-					Effect.flatMap(read, waiting =>
-						pipe(
-							waiting,
+					Effect.gen(function* () {
+						yield* pipe(
+							yield* read,
 							Array.filter(
 								note =>
 									!MutableHashMap.has(queued, note.id) &&
@@ -66,15 +65,14 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 									!MutableHashSet.has(unrecorded, note.id)
 							),
 							Effect.forEach(
-								note =>
-									Effect.andThen(
-										Effect.sync(() => MutableHashMap.set(queued, note.id, note)),
-										Queue.offer(ready, undefined)
-									),
+								note => {
+									MutableHashMap.set(queued, note.id, note)
+									return Queue.offer(ready, undefined)
+								},
 								{concurrency: 1, discard: true}
 							)
 						)
-					)
+					})
 				),
 			// Takes the turn of whatever writes while a run could be starting or stopping.
 			exclusive: <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(dispatch, effect),
@@ -88,15 +86,11 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 			),
 			isUnrecorded: (id: NoteId) => MutableHashSet.has(unrecorded, id),
 			// A commit that leaves a note organizing: the claim looks at once and the run links back to the request.
-			requested: Effect.fn('Runs.requested')((id: NoteId, request: Option.Option<Tracer.Span>) =>
-				Effect.andThen(
-					Effect.sync(() => {
-						MutableHashSet.remove(unrecorded, id)
-						return Option.map(request, span => MutableHashMap.set(requests, id, span))
-					}),
-					Queue.offer(signals, undefined)
-				)
-			),
+			requested: Effect.fn('Runs.requested')(function* (id: NoteId, request: Option.Option<Tracer.Span>) {
+				MutableHashSet.remove(unrecorded, id)
+				Option.map(request, span => MutableHashMap.set(requests, id, span))
+				return yield* Queue.offer(signals, undefined)
+			}),
 			signals: Stream.fromQueue(signals),
 			// Starts the queued note that was saved last, once a worker is free, so fresh captures jump ahead of the resumed backlog.
 			start: <A, E, R>(organize: (id: NoteId) => Effect.Effect<A, E, R>) =>

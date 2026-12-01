@@ -5,7 +5,9 @@ import {Array, DateTime, HashMap, Option, String, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {InventoryItem, ItemId, UnitId} from './contract.ts'
-import {absenceConfirmed, appDetail, freePorts, menuItems, reachRequest, rowMenu, splitAction} from './screen.ts'
+import {absenceConfirmed} from './screen.ts'
+
+import {appDetail, freePorts, menuItems, reachRequest, rowMenu, splitAction} from '#app-detail/screen.ts'
 
 const SERVICE = InventoryItem.make({
 	active: true,

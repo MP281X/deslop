@@ -167,12 +167,12 @@ it.layer(host)(test => {
 		Effect.fnUntraced(function* () {
 			const shell = yield* Shell
 			const registry = yield* AtomRegistry.AtomRegistry
-			const account = yield* mount(observeRead(shell.account, Function.identity))
-			yield* account.until(AsyncResult.isSuccess)
-			const pane = yield* mount(
+
+			yield* (yield* mount(observeRead(shell.account, Function.identity))).until(AsyncResult.isSuccess)
+
+			yield* (yield* mount(
 				observeRead(Atom.make(Effect.fail(AuthError.make({message: 'The pane asks for sign-in'}))), Function.identity)
-			)
-			yield* pane.until(AsyncResult.isFailure)
+			)).until(AsyncResult.isFailure)
 			assert.isTrue(registry.get(shell.signInRequested))
 		})
 	)
@@ -185,16 +185,11 @@ it.layer(host)(test => {
 			const first = yield* Queue.unbounded<string, AuthError>()
 			const next = yield* Queue.unbounded<string, AuthError>()
 			const attempts = MutableRef.make(0)
-			const readAtom = Atom.make(get =>
-				keepValueThroughOutages(
-					get,
-					Stream.suspend(() => {
-						if (MutableRef.incrementAndGet(attempts) === 1) return Stream.fromQueue(first)
-						return Stream.fromQueue(next)
-					}),
-					reconnectOnDrop
-				)
-			)
+			const attemptsStream = Stream.suspend(() => {
+				if (MutableRef.incrementAndGet(attempts) === 1) return Stream.fromQueue(first)
+				return Stream.fromQueue(next)
+			})
+			const readAtom = Atom.make(get => keepValueThroughOutages(get, attemptsStream, reconnectOnDrop))
 			const pane = yield* mount(observeRead(readAtom, Function.identity))
 			assert.isTrue(AsyncResult.isInitial(yield* pane.next))
 			yield* Queue.offer(first, 'permitted')
@@ -219,8 +214,8 @@ it.layer(testHost(Effect.fail(AuthError.make({message: 'Sign in first'}))))(test
 		Effect.fnUntraced(function* () {
 			const shell = yield* Shell
 			const registry = yield* AtomRegistry.AtomRegistry
-			const account = yield* mount(observeRead(shell.account, Function.identity))
-			yield* account.until(AsyncResult.isFailure)
+
+			yield* (yield* mount(observeRead(shell.account, Function.identity))).until(AsyncResult.isFailure)
 			assert.isTrue(registry.get(shell.signInRequested))
 		})
 	)

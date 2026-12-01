@@ -1,6 +1,19 @@
 import {assert, it} from '@effect/vitest'
 
-import {ConfigProvider, Context, Effect, Fiber, Layer, Option, Predicate, Redacted, Ref, String, pipe} from 'effect'
+import {
+	Array,
+	ConfigProvider,
+	Context,
+	Effect,
+	Fiber,
+	Layer,
+	Option,
+	Predicate,
+	Redacted,
+	Ref,
+	String,
+	pipe
+} from 'effect'
 
 import {SecureRandom, Signature} from 'effect/crypto'
 // oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Only the canned response is returned; the client never sends a request.
@@ -46,11 +59,11 @@ it.layer(signing)(test =>
 			const pem = yield* Jwk.exportPkcs8(yield* Jwk.importPrivate(keys.privateKey, 'ES256'), {format: 'pem'})
 			const outgoing = yield* Ref.make<readonly {bearer: string; bytes: number}[]>([])
 			const stub = HttpClient.make(request => {
-				const body = request.body
+				const body: typeof request.body = request.body
 				if (!Predicate.isTagged(body, 'Uint8Array')) return Effect.die('Expected an encoded payload')
 				return pipe(
 					outgoing,
-					Ref.update(sent => [...sent, {bearer: request.headers['authorization'] ?? '', bytes: body.contentLength}]),
+					Ref.update(Array.append({bearer: request.headers['authorization'] ?? '', bytes: body.contentLength})),
 					Effect.as(HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.empty())))
 				)
 			})

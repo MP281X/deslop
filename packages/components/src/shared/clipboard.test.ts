@@ -45,18 +45,25 @@ function fixture() {
 			})
 	})
 
-	function inspect(changed = false) {
-		return Effect.scoped(
-			Effect.flatMap(Layer.build(layer), context =>
-				Effect.provideContext(
-					Board.use(board => inspectClipboard(board, () => MutableRef.get(account), changed)),
-					context
+	return {
+		account,
+		approve,
+		asks,
+		id,
+		inspect: (changed = false) =>
+			Effect.scoped(
+				Effect.flatMap(Layer.build(layer), context =>
+					Effect.provideContext(
+						Board.use(board => inspectClipboard(board, () => MutableRef.get(account), changed)),
+						context
+					)
 				)
-			)
-		)
+			),
+		kind,
+		onAsk,
+		onRead,
+		reads
 	}
-
-	return {account, approve, asks, id, inspect, kind, onAsk, onRead, reads}
 }
 
 it.effect(

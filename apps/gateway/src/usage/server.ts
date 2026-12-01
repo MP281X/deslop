@@ -34,10 +34,10 @@ export class Usage extends Context.Service<Usage>()('@deslop/gateway/usage/serve
 		function expire(deleteOld: typeof deleteAiCalls, before: DateTime.Utc) {
 			return Stream.runCount(
 				Stream.paginate(undefined, () =>
-					Effect.map(
-						deleteOld(before),
-						rows => [rows, Option.filter(Option.some(undefined), () => rows.length === SWEEP_BATCH)] as const
-					)
+					Effect.map(deleteOld(before), rows => {
+						if (rows.length === SWEEP_BATCH) return [rows, Option.some(undefined)] as const
+						return [rows, Option.none()] as const
+					})
 				)
 			)
 		}

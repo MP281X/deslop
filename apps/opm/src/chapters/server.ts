@@ -6,10 +6,11 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {makeCatalogue, manifestKey} from './catalogue.ts'
 import {Chapter, ChapterState, ChaptersError, Series, keyOf} from './contract.ts'
-import {makeDiscovery, missingRanges} from './discovery.ts'
+import {makeDiscovery} from './discovery.ts'
 import {migrations, readingMigrations} from './migrations.ts'
 
-import type {ChapterPushError} from '#push/contract.ts'
+import {numbersOf, missingRanges, rangeLabel} from '#chapters/sources.ts'
+import type {PushError} from '#push/contract.ts'
 import {Push} from '#push/server.ts'
 
 declare module 'effect/reactivity/Reactivity' {
@@ -19,7 +20,7 @@ declare module 'effect/reactivity/Reactivity' {
 	}
 }
 
-function asStorageChaptersError(cause: SqlError.SqlError | Schema.SchemaError | ChapterPushError) {
+function asStorageChaptersError(cause: SqlError.SqlError | Schema.SchemaError | PushError) {
 	return ChaptersError.make({cause, message: 'The chapter storage failed.'})
 }
 
@@ -64,37 +65,26 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			const round = yield* discover(states)
 			const inserts = [...round.fresh, ...round.backfilled]
 			const changed = Array.isReadonlyArrayNonEmpty(inserts) || Array.isReadonlyArrayNonEmpty(round.revisions)
+			const changes = Effect.gen(function* () {
+				for (const chapter of inserts) {
+					yield* insertChapter(chapter)
+					if (!chapter.notified) yield* push.takeRecipients(chapter)
+				}
+				for (const chapter of round.revisions) {
+					yield* revise({
+						number: chapter.number,
+						pages: chapter.pages,
+						revisedAt: chapter.postedAt,
+						series: chapter.series,
+						source: chapter.source
+					})
+				}
+			})
 			const saved = yield* Effect.withSpan(
 				Effect.gen(function* () {
 					if (changed) {
 						yield* pipe(
-							// A chapter still to be announced is for the devices registered as it is saved.
-							Effect.forEach(
-								inserts,
-								chapter =>
-									Effect.andThen(
-										insertChapter(chapter),
-										Boolean.match(chapter.notified, {
-											onFalse: () => push.takeRecipients(chapter),
-											onTrue: () => Effect.void
-										})
-									),
-								{concurrency: 1, discard: true}
-							),
-							Effect.andThen(
-								Effect.forEach(
-									round.revisions,
-									chapter =>
-										revise({
-											number: chapter.number,
-											pages: chapter.pages,
-											revisedAt: chapter.postedAt,
-											series: chapter.series,
-											source: chapter.source
-										}),
-									{concurrency: 1, discard: true}
-								)
-							),
+							changes,
 							Reactivity.mutation(['chapters', ...Array.map([...inserts, ...round.revisions], manifestKey)]),
 							sql.withTransaction,
 							Effect.mapError(asStorageChaptersError)
@@ -114,35 +104,21 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 						revised: round.revisions.length,
 						rows: catalogue.length
 					})
-					yield* Effect.forEach(
-						Series.literals,
-						series => {
-							const numbers = pipe(
-								catalogue,
-								Array.filter(chapter => chapter.series === series),
-								Array.map(chapter => chapter.number)
-							)
-							if (!Array.isReadonlyArrayNonEmpty(numbers)) return Effect.void
-							return Effect.annotateCurrentSpan({
+					for (const series of Series.literals) {
+						const numbers = numbersOf(catalogue, series)
+						if (Array.isReadonlyArrayNonEmpty(numbers)) {
+							yield* Effect.annotateCurrentSpan({
 								[`${series}.first`]: Array.min(numbers, Order.Number),
 								[`${series}.last`]: Array.max(numbers, Order.Number)
 							})
-						},
-						{concurrency: 1, discard: true}
-					)
+						}
+					}
 					return catalogue
 				}),
 				'Chapters.catalogue'
 			)
 			const unreadable = [
-				...Array.flatMap(Series.literals, kind =>
-					Array.map(missingRanges(saved, kind), range =>
-						Boolean.match(range.from === range.to, {
-							onFalse: () => `${kind}:${range.from}-${range.to}`,
-							onTrue: () => `${kind}:${range.from}`
-						})
-					)
-				),
+				...Array.flatMap(Series.literals, kind => Array.map(missingRanges(saved, kind), rangeLabel(kind))),
 				...round.unreadable
 			]
 			if (Array.isReadonlyArrayNonEmpty(unreadable)) {
@@ -157,21 +133,18 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 		// Discovery has no say in what the iPhone sees, so marking a chapter announced tells no subscriber.
 		const notify = Effect.ignore(
 			Effect.gen(function* () {
-				yield* Effect.forEach(
-					yield* Effect.mapError(listPending(), asStorageChaptersError),
-					chapter =>
-						Effect.ignore(
-							Effect.gen(function* () {
-								if (!(yield* push.announce(chapter))) return
-								yield* Effect.mapError(
-									announce({notified: true, number: chapter.number, series: chapter.series}),
-									asStorageChaptersError
-								)
-							}),
-							{log: 'Warn', message: `Chapter ${keyOf(chapter)} was not announced yet`}
-						),
-					{concurrency: 1, discard: true}
-				)
+				for (const chapter of yield* Effect.mapError(listPending(), asStorageChaptersError)) {
+					yield* Effect.ignore(
+						Effect.gen(function* () {
+							if (!(yield* push.announce(chapter))) return
+							yield* Effect.mapError(
+								announce({notified: true, number: chapter.number, series: chapter.series}),
+								asStorageChaptersError
+							)
+						}),
+						{log: 'Warn', message: `Chapter ${keyOf(chapter)} was not announced yet`}
+					)
+				}
 			}),
 			{log: 'Warn', message: 'The new chapters were not announced'}
 		)

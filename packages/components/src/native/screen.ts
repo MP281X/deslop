@@ -77,11 +77,11 @@ export function Sheet<M, R>(
 			),
 		system === undefined && actions
 	)
-	const element = Boolean.match(options.pending === true, {
+
+	return Boolean.match(options.pending === true, {
 		onFalse: () => options.dismiss(sheet, 'dismissed'),
 		onTrue: Function.constant(sheet)
-	})
-	return element.children(
+	}).children(
 		SafeArea<M>()
 			.style(styles.pane)
 			.prop('edges', {bottom: 'off', left: 'additive', right: 'additive', top: 'off'})

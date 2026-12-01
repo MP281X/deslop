@@ -25,41 +25,6 @@ const BLOCK_TAGS = [
 
 const BY_SIZE = Order.mapInput(Order.Number, (icon: {href: string; size: number}) => icon.size)
 
-function element($: CheerioAPI, input: {base: URL; inner: string; node: Parameters<typeof markdown>[1]; tag: string}) {
-	const text = String.trim(input.inner)
-	return pipe(
-		Match.value(input.tag),
-		Match.when('li', () => {
-			const marker = Boolean.match($(input.node).parent().is('ol'), {
-				onFalse: Function.constant('-'),
-				onTrue: () => `${$(input.node).index() + 1}.`
-			})
-			return `\n${String.repeat($(input.node).parents('ul, ol').length - 1)('  ')}${marker} ${text}`
-		}),
-		Match.when('pre', () => `\n\n\`\`\`\n${$(input.node).text()}\n\`\`\`\n\n`),
-		Match.when('code', () => `\`${text}\``),
-		Match.when('br', Function.constant('\n')),
-		Match.when('tr', () => `\n${text}`),
-		Match.when(
-			name => name === 'td' || name === 'th',
-			() => `${text} | `
-		),
-		Match.when('a', () =>
-			pipe(
-				Option.fromNullishOr($(input.node).attr('href')),
-				Option.flatMap(Option.liftThrowable(href => new URL(href, input.base))),
-				Option.filter(link => (link.protocol === 'https:' || link.protocol === 'http:') && String.isNonEmpty(text)),
-				Option.match({onNone: () => input.inner, onSome: link => `[${text}](${link.href})`})
-			)
-		),
-		Match.when(
-			name => Array.contains(BLOCK_TAGS, name),
-			() => `\n\n${text}\n\n`
-		),
-		Match.orElse(() => input.inner)
-	)
-}
-
 function markdown(
 	$: CheerioAPI,
 	node: ReturnType<ReturnType<CheerioAPI['root']>['contents']>[number],
@@ -75,7 +40,40 @@ function markdown(
 	return pipe(
 		Array.findFirstIndex(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], heading => heading === node.tagName),
 		Option.map(index => `\n\n${String.repeat(index + 1)('#')} ${String.trim(inner)}\n\n`),
-		Option.getOrElse(() => element($, {base, inner, node, tag: node.tagName}))
+		Option.getOrElse(() => {
+			const text = String.trim(inner)
+			return pipe(
+				Match.value(node.tagName),
+				Match.when('li', () => {
+					const marker = Boolean.match($(node).parent().is('ol'), {
+						onFalse: Function.constant('-'),
+						onTrue: () => `${$(node).index() + 1}.`
+					})
+					return `\n${String.repeat($(node).parents('ul, ol').length - 1)('  ')}${marker} ${text}`
+				}),
+				Match.when('pre', () => `\n\n\`\`\`\n${$(node).text()}\n\`\`\`\n\n`),
+				Match.when('code', () => `\`${text}\``),
+				Match.when('br', Function.constant('\n')),
+				Match.when('tr', () => `\n${text}`),
+				Match.when(
+					name => name === 'td' || name === 'th',
+					() => `${text} | `
+				),
+				Match.when('a', () =>
+					pipe(
+						Option.fromNullishOr($(node).attr('href')),
+						Option.flatMap(Option.liftThrowable(href => new URL(href, base))),
+						Option.filter(link => (link.protocol === 'https:' || link.protocol === 'http:') && String.isNonEmpty(text)),
+						Option.match({onNone: () => inner, onSome: link => `[${text}](${link.href})`})
+					)
+				),
+				Match.when(
+					name => Array.contains(BLOCK_TAGS, name),
+					() => `\n\n${text}\n\n`
+				),
+				Match.orElse(() => inner)
+			)
+		})
 	)
 }
 
@@ -85,15 +83,15 @@ export function pageText(html: string, url: URL) {
 	$('script, style, noscript, iframe, svg, nav, header, footer, form, aside, button, dialog, template').remove()
 	const description =
 		$('meta[property="og:description"]').attr('content') ?? $('meta[name="description"]').attr('content')
-	const root = pipe(
-		['article', 'main', '[role="main"]'],
-		Array.map(selector => $(selector).first()),
-		Array.findFirst(found => String.length(plainText(found.text())) >= 200),
-		Option.getOrElse(() => $('body'))
-	)
+
 	// Whitespace stays only inside code blocks; elsewhere it is markup indentation.
 	const body = pipe(
-		root.toArray(),
+		pipe(
+			['article', 'main', '[role="main"]'],
+			Array.map(selector => $(selector).first()),
+			Array.findFirst(found => String.length(plainText(found.text())) >= 200),
+			Option.getOrElse(() => $('body'))
+		).toArray(),
 		Array.map(node => markdown($, node, url)),
 		Array.join(''),
 		String.split('```'),
@@ -142,7 +140,7 @@ export function pageText(html: string, url: URL) {
 								href,
 								size: pipe(
 									String.match(/(\d+)x\d+/u)(link.attr('sizes') ?? ''),
-									Option.flatMap(match => Array.get(match, 1)),
+									Option.flatMap(Array.get(1)),
 									Option.flatMap(Number.parse),
 									Option.getOrElse(Function.constant(0))
 								)

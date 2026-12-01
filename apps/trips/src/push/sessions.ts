@@ -33,47 +33,47 @@ export const pushSessions = Effect.gen(function* () {
 		Effect.mapError(cause => PushError.make({cause, message: 'Auth could not verify the push sessions.'}))
 	)
 
-	const bind = Effect.fnUntraced(function* (secret: Option.Option<string>) {
-		const credential = Option.getOrUndefined(secret)
-		if (Option.isNone(issuer) || credential === undefined) return Option.none<string>()
-		const id = Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(credential)))
-		if (!Array.contains(yield* active([id]), id)) {
-			return yield* PushError.make({message: 'Sign in again to register this device.'})
-		}
-		return Option.some(id)
-	})
-
-	const prune = Effect.gen(function* () {
-		const ids = Array.map(yield* sessions(), row => row.sessionId)
-		// During an Auth outage, keep the last known targets. A refusal already seen was removed from SQL.
-		const revoked = Option.match(yield* Effect.option(active(ids)), {
-			onNone: () => [],
-			onSome: checked => Array.difference(ids, checked)
-		})
-		if (Array.isReadonlyArrayEmpty(revoked)) return
-		yield* sql.withTransaction(
-			Effect.gen(function* () {
-				const now = DateTime.toEpochMillis(yield* DateTime.now)
-				// Other tokens of the same phone can have been registered under a new session.
-				const lost = sql`
+	return {
+		bind: Effect.fnUntraced(function* (secret: Option.Option<string>) {
+			const credential = Option.getOrUndefined(secret)
+			if (Option.isNone(issuer) || credential === undefined) return Option.none<string>()
+			const id = Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(credential)))
+			if (!Array.contains(yield* active([id]), id)) {
+				return yield* PushError.make({message: 'Sign in again to register this device.'})
+			}
+			return Option.some(id)
+		}),
+		prune: Effect.gen(function* () {
+			const ids = Array.map(yield* sessions(), row => row.sessionId)
+			// During an Auth outage, keep the last known targets. A refusal already seen was removed from SQL.
+			const revoked = Option.match(yield* Effect.option(active(ids)), {
+				onNone: () => [],
+				onSome: checked => Array.difference(ids, checked)
+			})
+			if (Array.isReadonlyArrayEmpty(revoked)) return
+			yield* sql.withTransaction(
+				Effect.gen(function* () {
+					const now = DateTime.toEpochMillis(yield* DateTime.now)
+					// Other tokens of the same phone can have been registered under a new session.
+					const lost = sql`
 					EXISTS (SELECT 1 FROM devices WHERE bundle = activities.bundle AND phone = activities.phone
 						AND sessionId IN ${sql.in(revoked)})
 					AND NOT EXISTS (SELECT 1 FROM devices WHERE bundle = activities.bundle AND phone = activities.phone
 						AND registeredAt IS NOT NULL AND (sessionId IS NULL OR sessionId NOT IN ${sql.in(revoked)}))
 				`
-				// Delete the channel through the existing retirement worker, with no final push to the phone.
-				yield* sql`
+					// Delete the channel through the existing retirement worker, with no final push to the phone.
+					yield* sql`
 					UPDATE retirements SET props = NULL WHERE channel IN (SELECT channel FROM activities WHERE ${lost})
 				`
-				yield* sql`
+					yield* sql`
 					INSERT INTO retirements (bundle, channel, props, retiredAt)
 					SELECT bundle, channel, NULL, ${now} FROM activities WHERE endedAt IS NULL AND ${lost}
 					ON CONFLICT (channel) DO NOTHING
 				`
-				yield* sql`DELETE FROM activities WHERE ${lost}`
-				yield* sql`DELETE FROM devices WHERE sessionId IN ${sql.in(revoked)}`
-			})
-		)
-	})
-	return {bind, prune}
+					yield* sql`DELETE FROM activities WHERE ${lost}`
+					yield* sql`DELETE FROM devices WHERE sessionId IN ${sql.in(revoked)}`
+				})
+			)
+		})
+	}
 })

@@ -26,11 +26,16 @@ export type ExposeDialog = {readonly _tag: 'Expose'} & Schema.Struct.Type<typeof
 export function exposureInput(inventory: InventoryRead, dialog: ExposeDialog) {
 	const snapshot = AsyncResult.value(inventory)
 	const publicAccess = dialog.kind === 'public'
-	const hostname = Boolean.match(publicAccess, {
-		onFalse: () => pipe(snapshot, Option.flatMap(machineHost), Option.getOrElse(Function.constant(''))),
-		onTrue: () => pipe(dialog.hostname, String.trim, String.toLowerCase)
-	})
-	return {hostname, kind: dialog.kind, port: Option.getOrElse(dialog.port.port, Function.constant(0)), publicAccess}
+
+	return {
+		hostname: Boolean.match(publicAccess, {
+			onFalse: () => pipe(snapshot, Option.flatMap(machineHost), Option.getOrElse(Function.constant(''))),
+			onTrue: () => pipe(dialog.hostname, String.trim, String.toLowerCase)
+		}),
+		kind: dialog.kind,
+		port: Option.getOrElse(dialog.port.port, Function.constant(0)),
+		publicAccess
+	}
 }
 
 // The menu that picks who can reach the port.

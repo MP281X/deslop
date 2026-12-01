@@ -8,21 +8,6 @@ import {LegacyFlight} from './contract.ts'
 // The push tables that name a flight; `requests` is dropped by push's own migrations, so nothing in it moves.
 const PUSH_TABLES = ['activities', 'sent_alerts', 'deliveries']
 
-// Rows of one service, keyed as a ticket finds its flight, join the first saved.
-function joinedOf(rows: readonly LegacyFlight[]) {
-	const start: {joined: readonly {id: string; into: string}[]; kept: readonly LegacyFlight[]} = {joined: [], kept: []}
-	return Array.reduce(rows, start, (state, row) =>
-		pipe(
-			state.kept,
-			Array.findFirst(kept => serviceOf(kept) === serviceOf(row)),
-			Option.match({
-				onNone: () => ({...state, kept: [...state.kept, row]}),
-				onSome: into => ({...state, joined: [...state.joined, {id: row.id, into: into.id}]})
-			})
-		)
-	).joined
-}
-
 export const migrations = {
 	'0001_bookings': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
@@ -124,10 +109,21 @@ export const migrations = {
 			yield* sql`DELETE FROM activities WHERE endedAt IS NULL`
 		}
 		yield* Effect.forEach(
-			joinedOf(rows),
-			pair =>
-				Effect.gen(function* () {
-					yield* sql`
+			Array.reduce(
+				rows,
+				{joined: Array.empty<{id: string; into: string}>(), kept: Array.empty<LegacyFlight>()},
+				(state, row) =>
+					pipe(
+						state.kept,
+						Array.findFirst(kept => serviceOf(kept) === serviceOf(row)),
+						Option.match({
+							onNone: () => ({...state, kept: [...state.kept, row]}),
+							onSome: into => ({...state, joined: [...state.joined, {id: row.id, into: into.id}]})
+						})
+					)
+			).joined,
+			Effect.fnUntraced(function* (pair) {
+				yield* sql`
 						UPDATE flights SET
 							travellers = (
 								SELECT json_group_array(json(value)) FROM (
@@ -138,17 +134,17 @@ export const migrations = {
 							boardingAt = coalesce(boardingAt, (SELECT boardingAt FROM flights WHERE id = ${pair.id}))
 						WHERE id = ${pair.into}
 					`
-					yield* sql`DELETE FROM flights WHERE id = ${pair.id}`
-					if (!pushed) return
-					// A record both rows hold keeps the later time either was sent, so an alert the joined row received last still reads as the latest and is not sent again.
-					yield* sql`
+				yield* sql`DELETE FROM flights WHERE id = ${pair.id}`
+				if (!pushed) return
+				// A record both rows hold keeps the later time either was sent, so an alert the joined row received last still reads as the latest and is not sent again.
+				yield* sql`
 						UPDATE sent_alerts SET sentAt = max(sentAt, coalesce((
 							SELECT max(joined.sentAt) FROM sent_alerts AS joined
 							WHERE joined.bookingId = ${pair.id} AND joined.category = sent_alerts.category AND joined.value IS sent_alerts.value
 						), sentAt))
 						WHERE bookingId = ${pair.into}
 					`
-					yield* sql`
+				yield* sql`
 						UPDATE deliveries SET sentAt = max(sentAt, coalesce((
 							SELECT max(joined.sentAt) FROM deliveries AS joined
 							WHERE joined.bookingId = ${pair.id} AND joined.category = deliveries.category AND joined.value IS deliveries.value
@@ -156,17 +152,17 @@ export const migrations = {
 						), sentAt))
 						WHERE bookingId = ${pair.into}
 					`
-					// Every other record moves to the flight it joined unless that flight holds its like already, as an ended activity for the same leg and app.
-					yield* Effect.forEach(
-						PUSH_TABLES,
-						table => sql`UPDATE OR IGNORE ${sql(table)} SET bookingId = ${pair.into} WHERE bookingId = ${pair.id}`,
-						{concurrency: 1, discard: true}
-					)
-					yield* Effect.forEach(PUSH_TABLES, table => sql`DELETE FROM ${sql(table)} WHERE bookingId = ${pair.id}`, {
-						concurrency: 1,
-						discard: true
-					})
-				}),
+				// Every other record moves to the flight it joined unless that flight holds its like already, as an ended activity for the same leg and app.
+				yield* Effect.forEach(
+					PUSH_TABLES,
+					table => sql`UPDATE OR IGNORE ${sql(table)} SET bookingId = ${pair.into} WHERE bookingId = ${pair.id}`,
+					{concurrency: 1, discard: true}
+				)
+				yield* Effect.forEach(PUSH_TABLES, table => sql`DELETE FROM ${sql(table)} WHERE bookingId = ${pair.id}`, {
+					concurrency: 1,
+					discard: true
+				})
+			}),
 			{concurrency: 1, discard: true}
 		)
 		yield* sql`ALTER TABLE flights DROP COLUMN seat`

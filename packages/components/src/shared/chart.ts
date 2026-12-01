@@ -65,7 +65,13 @@ function readingSpan(reading: Reading, now: DateTime.Utc, duration: Duration.Dur
 }
 
 // Join on the recorded instant, never the painted step or the nearest value in another series.
-function sampledPoints(series: readonly PointSeries[], now: DateTime.Utc, duration = HOUR) {
+export function historyPoints(options: HistoryOptions): SamplePoint[] {
+	const series: readonly PointSeries[] = [
+		{label: options.pointLabel, prefix: options.pointPrefix, readings: options.readings, unit: options.unit}
+	]
+	const now = options.now
+	const duration = options.duration ?? HOUR
+
 	return pipe(
 		series,
 		Array.flatMap((line, index) =>
@@ -119,14 +125,6 @@ function sampledPoints(series: readonly PointSeries[], now: DateTime.Utc, durati
 	)
 }
 
-export function historyPoints(options: HistoryOptions): SamplePoint[] {
-	return sampledPoints(
-		[{label: options.pointLabel, prefix: options.pointPrefix, readings: options.readings, unit: options.unit}],
-		options.now,
-		options.duration
-	)
-}
-
 export function pointNear(points: readonly SamplePoint[], left: number) {
 	return Array.reduce(points, Option.none<SamplePoint>(), (nearest, point) => {
 		if (point.span !== undefined && (left < point.span.left || left > point.span.right)) return nearest
@@ -174,11 +172,13 @@ export function pointReadout(point: SamplePoint, max: number) {
 
 // Two significant figures at most, so a label stays short.
 function labelled(value: number, unit: string) {
-	const decimals = Boolean.match(value === 0, {
-		onFalse: () => Number.max(0, 1 - Math.floor(Math.log10(Math.abs(value)))),
-		onTrue: Function.constant(0)
-	})
-	return `${Number.round(value, decimals)}${unit}`
+	return `${Number.round(
+		value,
+		Boolean.match(value === 0, {
+			onFalse: () => Number.max(0, 1 - Math.floor(Math.log10(Math.abs(value)))),
+			onTrue: Function.constant(0)
+		})
+	)}${unit}`
 }
 
 export type StackedOptions = {
@@ -339,18 +339,6 @@ export function gapSpans(segments: readonly {left: number; right: number}[]) {
 // The last hour's labels under a history's plot.
 export const ruler = ['−60m', '−45m', '−30m', '−15m', 'now']
 
-// The smallest 1, 2, 2.5 or 5 times a power of ten that is at least `value`.
-function niceStep(value: number) {
-	if (value <= 0) return 0.25
-	const power = 10 ** Math.floor(Math.log10(value))
-	return pipe(
-		STEPS,
-		Array.findFirst(step => step * power >= value * (1 - 1e-9)),
-		Option.getOrElse(Function.constant(10)),
-		step => step * power
-	)
-}
-
 export type HistoryChartOptions = {
 	duration?: Duration.Duration | Absent
 	max?: number | Absent
@@ -375,8 +363,19 @@ export function historyChart(options: HistoryChartOptions) {
 				)
 			)
 	})
+	// The smallest 1, 2, 2.5 or 5 times a power of ten that is at least `value`.
 	const step = Option.match(Option.fromUndefinedOr(options.max), {
-		onNone: () => niceStep(Option.match(peak, {onNone: Function.constant(0), onSome: segment => segment.value / 4})),
+		onNone: () => {
+			const value = Option.match(peak, {onNone: Function.constant(0), onSome: segment => segment.value / 4})
+			if (value <= 0) return 0.25
+			const power = 10 ** Math.floor(Math.log10(value))
+			return pipe(
+				STEPS,
+				Array.findFirst(factor => factor * power >= value * (1 - 1e-9)),
+				Option.getOrElse(Function.constant(10)),
+				factor => factor * power
+			)
+		},
 		onSome: max => max / 4
 	})
 	const max = step * 4

@@ -8,7 +8,9 @@ import {
 	Array,
 	Boolean,
 	Effect,
+	Equal,
 	Function,
+	Match,
 	Layer,
 	Option,
 	Predicate,
@@ -32,14 +34,14 @@ import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {StashApp} from '#app'
-import type {Reader, StashScreen} from '#app'
+import type {StashScreen} from '#app'
 import {Device, StashRoute, layerStash} from '#reads'
 import {Workspace} from '#view'
 import type {StashUi} from '#view'
 
+import {parseBody} from '#markdown/screen.ts'
 import {NotesError, PdfBytes} from '#notes/contract.ts'
 import type {FileType, NoteId, TagName} from '#notes/contract.ts'
-import {parseBody} from '#notes/screen.ts'
 import {Clipboard, atDevice, copiedLink, isWebLink, offerCapture} from '#notes/shared.ts'
 import {reportActions} from '#notes/view.ts'
 
@@ -56,40 +58,6 @@ function TagButton<M>(h: Html.H<M>, screen: StashScreen, tag: TagName, count?: n
 		.attr('type', 'button')
 		.attr('aria-pressed', `${screen.tag === tag}`)
 		.children(tag, count !== undefined && h.small.children(`${count}`))
-}
-
-function report(h: Html.H<never>, screen: StashScreen) {
-	if (screen.report === undefined) return undefined
-	return h.div
-		.class('stash-report')
-		.attr('role', 'alert')
-		.style({
-			boxSizing: 'border-box',
-			marginBottom: '16px',
-			maxHeight: '40dvh',
-			overflowWrap: 'anywhere',
-			overflowY: 'auto',
-			position: 'static',
-			width: 'calc(100% - 32px)'
-		})
-		.children(h.p.children(screen.report), reportActions(h, screen, components))
-}
-
-function body<M>(h: Html.H<M>, raw: string) {
-	return Result.match(parseBody(raw), {
-		onFailure: () => h.p.class('stash-plaintext').children(raw),
-		onSuccess: document =>
-			Markdown.view(h, document, {
-				views: {
-					Heading: (node, _, content) => node.h2.children(content),
-					Image: (node, image) => node.span.children(image.alt),
-					Link: (node, link, content) => {
-						if (!isWebLink(link.url)) return node.span.children(content)
-						return node.a.attrs({href: link.url, rel: 'noreferrer', target: '_blank'}).children(content)
-					}
-				}
-			}).class('stash-prose')
-	})
 }
 
 const PictureMessage = UiSchema.TaggedEnum({Failed: {}, Retry: {}})
@@ -123,29 +91,23 @@ const logos = {
 	youtube: new URL('./assets/youtube.svg', import.meta.url).href
 }
 
-function sourceIcon<M>(h: Html.H<M>, note: Reader) {
-	if (note.kind === 'file' || note.kind === 'note' || note.kind === 'web') return undefined
-	if (note.kind === 'x') return h.span.class('stash-source-logo stash-x-logo').attr('aria-hidden', 'true')
-	return h.img.class('stash-source-logo').attrs({alt: '', src: logos[note.kind]})
-}
-
-function Skeleton<M>(h: Html.H<M>) {
-	return h.div
-		.class('stash-body-skeleton')
-		.attrs({'aria-label': 'Loading note', role: 'status'})
-		.children(h.div, h.div, h.div, h.div)
-}
-
-function status<M>(h: Html.H<M>, text: string, failed: boolean) {
-	return h.p
-		.class('stash-status')
-		.attr('role', 'status')
-		.children(failed && h.span.class('stash-error-dot'), text)
-}
-
 const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...components,
-	body: (h, _screen, raw) => body(h, raw),
+	body: (h, _screen, raw) =>
+		Result.match(parseBody(raw), {
+			onFailure: () => h.p.class('stash-plaintext').children(raw),
+			onSuccess: document =>
+				Markdown.view(h, document, {
+					views: {
+						Heading: (node, _, content) => node.h2.children(content),
+						Image: (node, image) => node.span.children(image.alt),
+						Link: (node, link, content) => {
+							if (!isWebLink(link.url)) return node.span.children(content)
+							return node.a.attrs({href: link.url, rel: 'noreferrer', target: '_blank'}).children(content)
+						}
+					}
+				}).class('stash-prose')
+		}),
 	denied: h => h.p.style(webStyle(styles.line)).children('Access denied'),
 	header: (h, screen) =>
 		h.div.key('tags').children(
@@ -164,15 +126,31 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 		),
 	list: (h, _screen, rows, note) => h.div.key('notes').children(rows, note),
 	listBar: Function.constUndefined,
-	loadingNote: Skeleton,
-	meta: (h, note) =>
+	loadingNote: h =>
 		h.div
-			.class('stash-meta')
-			.children(
-				h.span.style({minWidth: '0', overflowWrap: 'anywhere'}).children(sourceIcon(h, note), note.source),
-				h.time.style({flexShrink: '0', whiteSpace: 'nowrap'}).children(note.saved)
+			.class('stash-body-skeleton')
+			.attrs({'aria-label': 'Loading note', role: 'status'})
+			.children(h.div, h.div, h.div, h.div),
+	meta: (h, note) =>
+		h.div.class('stash-meta').children(
+			h.span.style({minWidth: '0', overflowWrap: 'anywhere'}).children(
+				pipe(
+					Match.value(note.kind),
+					Match.when('x', () => h.span.class('stash-source-logo stash-x-logo').attr('aria-hidden', 'true')),
+					Match.when(Match.is('tiktok', 'youtube'), kind =>
+						h.img.class('stash-source-logo').attrs({alt: '', src: logos[kind]})
+					),
+					Match.orElse(Function.constUndefined)
+				),
+				note.source
 			),
-	noteStatus: status,
+			h.time.style({flexShrink: '0', whiteSpace: 'nowrap'}).children(note.saved)
+		),
+	noteStatus: (h, text, failed) =>
+		h.p
+			.class('stash-status')
+			.attr('role', 'status')
+			.children(failed && h.span.class('stash-error-dot'), text),
 	pictures: (h, note) =>
 		h.div
 			.class('stash-gallery')
@@ -215,7 +193,23 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 					)
 				}),
 				notice,
-				report(h, screen)
+				Boolean.match(screen.report === undefined, {
+					onFalse: () =>
+						h.div
+							.class('stash-report')
+							.attr('role', 'alert')
+							.style({
+								boxSizing: 'border-box',
+								marginBottom: '16px',
+								maxHeight: '40dvh',
+								overflowWrap: 'anywhere',
+								overflowY: 'auto',
+								position: 'static',
+								width: 'calc(100% - 32px)'
+							})
+							.children(h.p.children(screen.report), reportActions(h, screen, components)),
+					onTrue: Function.constUndefined
+				})
 			),
 	summary: (h, text) => h.p.class('stash-summary').children(text),
 	tags: (h, screen, tags) =>
@@ -291,7 +285,7 @@ const paste = Effect.gen(function* () {
 			pipe(
 				item.types,
 				Array.findFirst(String.startsWith('image/')),
-				Option.orElse(() => Option.liftPredicate(PDF_TYPE, type => Array.contains(item.types, type))),
+				Option.orElse(() => Array.findFirst(item.types, Equal.equals(PDF_TYPE))),
 				Option.map(type => ({item, type}))
 			)
 		),
@@ -325,42 +319,23 @@ const pastedPdf = Stream.callback<File>(queue => {
 	)
 })
 
-function drop(available: boolean) {
-	const drops = dropTarget('Drop a link, image or PDF to save', colors.accent.stash, available)
-	return pipe(
-		available,
-		Boolean.match({onFalse: () => drops, onTrue: () => Stream.merge(drops, pastedPdf)}),
-		Stream.map(input => {
-			if (Predicate.isString(input)) return offerCapture(captureLink(input))
-			return offerCapture(captureFile(input))
-		})
-	)
-}
-
-function share(text: string) {
-	if (Predicate.hasProperty(navigator, 'share')) {
-		return Effect.catchIf(
-			Effect.tryPromise({
-				catch: cause => NotesError.make({cause, message: 'The share sheet could not open.'}),
-				try: () => navigator.share({text})
-			}),
-			error => error.cause instanceof DOMException && error.cause.name === 'AbortError',
-			() => Effect.void
-		)
-	}
-	return Effect.tryPromise({
-		catch: cause => NotesError.make({cause, message: 'The note could not be copied.'}),
-		try: () => navigator.clipboard.writeText(text)
-	})
-}
-
 // The page reads the clipboard and shares through the browser, keeps the draft in its storage, and has no queued shares to hand over.
 const layerDevice = Layer.provide(
 	Layer.effect(
 		Device,
 		Effect.map(HttpClient.HttpClient, client => ({
 			activation: Stream.never,
-			drop,
+			drop: (available: boolean) => {
+				const drops = dropTarget('Drop a link, image or PDF to save', colors.accent.stash, available)
+				return pipe(
+					available,
+					Boolean.match({onFalse: () => drops, onTrue: () => Stream.merge(drops, pastedPdf)}),
+					Stream.map(input => {
+						if (Predicate.isString(input)) return offerCapture(captureLink(input))
+						return offerCapture(captureFile(input))
+					})
+				)
+			},
 			narrow: () => matchMedia('(width < 640px), (640px <= width < 800px) and (height < 600px)').matches,
 			openLink: (url: string) =>
 				Effect.sync(() => {
@@ -379,7 +354,22 @@ const layerDevice = Layer.provide(
 				)
 			}),
 			settleShares: Effect.succeed([]),
-			share,
+			share: (text: string) => {
+				if (Predicate.hasProperty(navigator, 'share')) {
+					return Effect.catchIf(
+						Effect.tryPromise({
+							catch: cause => NotesError.make({cause, message: 'The share sheet could not open.'}),
+							try: () => navigator.share({text})
+						}),
+						error => error.cause instanceof DOMException && error.cause.name === 'AbortError',
+						() => Effect.void
+					)
+				}
+				return Effect.tryPromise({
+					catch: cause => NotesError.make({cause, message: 'The note could not be copied.'}),
+					try: () => navigator.clipboard.writeText(text)
+				})
+			},
 			writeDraft: (text: string) => {
 				localStorage.setItem('stash.draft', text)
 			}

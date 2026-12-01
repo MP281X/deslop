@@ -12,6 +12,7 @@ import {
 	Function,
 	HashMap,
 	Layer,
+	Number,
 	Option,
 	Ref,
 	Schema,
@@ -80,7 +81,7 @@ const setup = Effect.fnUntraced(function* (
 	const reads = yield* Ref.make<readonly string[]>([])
 	const storage = Layer.mock(Connections, {
 		definitions: pipe(
-			Ref.update(scans, n => n + 1),
+			Ref.update(scans, Number.increment),
 			Effect.andThen(Ref.get(rows)),
 			Effect.map(found => Array.fromIterable(HashMap.values(found)))
 		),
@@ -226,19 +227,23 @@ const slowFirstRead = Effect.fnUntraced(function* (row: ConnectionState) {
 	const started = yield* Deferred.make<void>()
 	const resume = yield* Deferred.make<void>()
 	const reads = yield* Ref.make(0)
-	const service = yield* setup([row], () =>
-		Effect.succeed(
-			peer(
-				Effect.gen(function* () {
-					if ((yield* Ref.updateAndGet(reads, n => n + 1)) !== 1) return [descriptor('new')]
-					yield* Deferred.succeed(started, undefined)
-					yield* Deferred.await(resume)
-					return [descriptor('old')]
-				})
+
+	return {
+		resume,
+		service: yield* setup([row], () =>
+			Effect.succeed(
+				peer(
+					Effect.gen(function* () {
+						if ((yield* Ref.updateAndGet(reads, Number.increment)) !== 1) return [descriptor('new')]
+						yield* Deferred.succeed(started, undefined)
+						yield* Deferred.await(resume)
+						return [descriptor('old')]
+					})
+				)
 			)
-		)
-	)
-	return {resume, service, started}
+		),
+		started
+	}
 })
 
 it.effect(

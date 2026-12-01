@@ -128,25 +128,29 @@ const apple = Effect.fnUntraced(function* (
 	const asked = yield* Queue.unbounded<string>()
 	const created = MutableRef.make(0)
 	const sent = yield* Deferred.make<void>()
-	const layer = Layer.mock(Apns, {
-		createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
-		deleteChannel: (_, channel) =>
-			Effect.gen(function* () {
+
+	return {
+		asked,
+		created,
+		layer: Layer.mock(Apns, {
+			createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
+			deleteChannel: Effect.fnUntraced(function* (_bundle: string, channel: string) {
 				yield* Queue.offer(asked, channel)
 				yield* Deferred.await(gate)
 				if (Array.contains(deleted, channel)) return ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})
 				return ApnsAnswer.cases.Retry.make(ANSWER)
 			}),
-		enabled: true,
-		startActivity: () =>
-			Effect.suspend(() => {
-				if (how === 'fails') return ApnsError.make({message: 'APNs did not answer.'})
-				if (how === 'hangs') return Effect.andThen(Deferred.succeed(sent, undefined), Effect.never)
-				return Effect.succeed(ApnsAnswer.cases.Retry.make(ANSWER))
-			}),
-		startHeld: () => Effect.succeedNone
-	})
-	return {asked, created, layer, sent}
+			enabled: true,
+			startActivity: () =>
+				Effect.suspend(() => {
+					if (how === 'fails') return ApnsError.make({message: 'APNs did not answer.'})
+					if (how === 'hangs') return Effect.andThen(Deferred.succeed(sent, undefined), Effect.never)
+					return Effect.succeed(ApnsAnswer.cases.Retry.make(ANSWER))
+				}),
+			startHeld: () => Effect.succeedNone
+		}),
+		sent
+	}
 })
 
 // Apple accepts every start and end and keeps every channel its delete is asked for; `update` is what it answers an update, and `updated` is done once it has.
@@ -156,26 +160,33 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 	const updated = yield* Deferred.make<void>()
 	const attempts = MutableRef.make(0)
 	const answer = MutableRef.make(update)
-	const layer = Layer.mock(Apns, {
-		broadcast: (_bundle, _channel, aps) =>
-			Boolean.match(aps['event'] === 'update', {
-				onFalse: () => Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})),
-				onTrue: Effect.fnUntraced(function* () {
-					MutableRef.incrementAndGet(attempts)
-					yield* Deferred.succeed(updated, undefined)
-					return MutableRef.get(answer)
-				})
+
+	return {
+		answer,
+		asked,
+		attempts,
+		created,
+		layer: Layer.mock(Apns, {
+			broadcast: (_bundle, _channel, aps) =>
+				Boolean.match(aps['event'] === 'update', {
+					onFalse: () => Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})),
+					onTrue: Effect.fnUntraced(function* () {
+						MutableRef.incrementAndGet(attempts)
+						yield* Deferred.succeed(updated, undefined)
+						return MutableRef.get(answer)
+					})
+				}),
+			createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
+			deleteChannel: Effect.fnUntraced(function* (_bundle: string, channel: string) {
+				yield* Queue.offer(asked, channel)
+				return ApnsAnswer.cases.Retry.make(ANSWER)
 			}),
-		createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
-		deleteChannel: Effect.fnUntraced(function* (_bundle: string, channel: string) {
-			yield* Queue.offer(asked, channel)
-			return ApnsAnswer.cases.Retry.make(ANSWER)
+			enabled: true,
+			startActivity: () => Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})),
+			startHeld: () => Effect.succeedNone
 		}),
-		enabled: true,
-		startActivity: () => Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})),
-		startHeld: () => Effect.succeedNone
-	})
-	return {answer, asked, attempts, created, layer, updated}
+		updated
+	}
 })
 
 type Titled = typeof Titled.Type
@@ -187,29 +198,33 @@ function telling(dead: readonly string[] = []) {
 	const sent = MutableRef.make(Array.empty<readonly [string, string]>())
 	const created = MutableRef.make(0)
 	const accepted = ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})
-	const layer = Layer.mock(Apns, {
-		broadcast: (_bundle, _channel, aps) =>
-			Effect.sync(() => {
-				Option.map(Schema.decodeUnknownOption(Titled)(aps['alert']), alert =>
-					MutableRef.update(told, Array.append(alert.title))
-				)
-				return accepted
-			}),
-		createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
-		deleteChannel: () => Effect.succeed(accepted),
-		enabled: true,
-		sendToDevice: (target, _type, body) =>
-			Effect.sync(() => {
-				Option.map(Schema.decodeUnknownOption(Titled)(body.aps['alert']), alert =>
-					MutableRef.update(sent, Array.append([Redacted.value(target.token), alert.title] as const))
-				)
-				if (!Array.contains(dead, Redacted.value(target.token))) return accepted
-				return ApnsAnswer.cases.DeadToken.make({...ANSWER, reason: Option.some('Unregistered'), status: 410})
-			}),
-		startActivity: () => Effect.succeed(accepted),
-		startHeld: () => Effect.succeedNone
-	})
-	return {layer, sent, told}
+
+	return {
+		layer: Layer.mock(Apns, {
+			broadcast: (_bundle, _channel, aps) =>
+				Effect.sync(() => {
+					Option.map(Schema.decodeUnknownOption(Titled)(aps['alert']), alert =>
+						MutableRef.update(told, Array.append(alert.title))
+					)
+					return accepted
+				}),
+			createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
+			deleteChannel: () => Effect.succeed(accepted),
+			enabled: true,
+			sendToDevice: (target, _type, body) =>
+				Effect.sync(() => {
+					Option.map(Schema.decodeUnknownOption(Titled)(body.aps['alert']), alert =>
+						MutableRef.update(sent, Array.append([Redacted.value(target.token), alert.title] as const))
+					)
+					if (!Array.contains(dead, Redacted.value(target.token))) return accepted
+					return ApnsAnswer.cases.DeadToken.make({...ANSWER, reason: Option.some('Unregistered'), status: 410})
+				}),
+			startActivity: () => Effect.succeed(accepted),
+			startHeld: () => Effect.succeedNone
+		}),
+		sent,
+		told
+	}
 }
 
 const open = Effect.tap(Deferred.make<void>(), gate => Deferred.succeed(gate, undefined))

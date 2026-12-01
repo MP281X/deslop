@@ -165,48 +165,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		)
 	}
 
-	function snapshot<A>(schema: Schema.Codec<A, unknown>) {
-		const codec = Option.map(snapshots, cache => cache.snapshot(schema))
-		const load = Effect.gen(function* () {
-			const cache = Option.getOrUndefined(codec)
-			if (generation() !== 0 || !MutableRef.get(copyAllowed) || cache === undefined) return Option.none()
-			const found = yield* Effect.map(cache.load, Option.getOrUndefined)
-			if (generation() !== 0 || !MutableRef.get(copyAllowed) || found === undefined) return Option.none()
-			if (Option.exists(MutableRef.get(confirmed), owner => owner.id !== found.key.owner)) {
-				yield* Effect.ignore(commit(0, clearCopy), {log: 'Warn', message: 'The credential epoch changed during reopen'})
-				return Option.none()
-			}
-			MutableRef.set(copiedFrom, Option.some(found.key.owner))
-			return Option.some({signOut: found.key.signOut, value: found.value})
-		})
-		function save(expected: number, value: A) {
-			return Effect.ignore(
-				commit(
-					expected,
-					Effect.suspend(() => {
-						const account = Option.getOrUndefined(MutableRef.get(confirmed))
-						const cache = Option.getOrUndefined(codec)
-						if (account === undefined || cache === undefined) return Effect.void
-						return cache.save(account, value)
-					})
-				),
-				{log: 'Warn', message: 'The offline copy could not be saved'}
-			)
-		}
-		return {load, save}
-	}
-
-	function refuseSnapshot(expected: number) {
-		return Effect.suspend(() => {
-			if (generation() !== expected || Option.isNone(snapshots)) return Effect.void
-			MutableRef.set(copyAllowed, false)
-			return Effect.ignore(commit(expected, clearCopy), {
-				log: 'Warn',
-				message: 'The credential epoch changed during refusal'
-			})
-		})
-	}
-
 	function rememberSignOut(outcome: SignOutOutcome, sealed: boolean) {
 		return Option.match(localSignOut, {
 			onNone: () => Effect.succeedNone,
@@ -381,10 +339,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		if (!registry.get(changingAtom)) registry.refresh(checkAtom)
 	}
 
-	function recheck() {
-		if (!Option.contains(MutableRef.get(checking), generation())) check()
-	}
-
 	const accountAtom = Atom.readable(
 		get => {
 			get(checkAtom)
@@ -392,12 +346,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		},
 		() => check()
 	)
-
-	function returned() {
-		if (registry.get(changingAtom)) return
-		verify()
-		check()
-	}
 
 	function startChange() {
 		Atom.batch(() => {
@@ -447,88 +395,131 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		)
 	})
 
-	const authenticate = Effect.gen(function* () {
-		if (registry.get(changingAtom)) return false
-		if (!registry.get(sealedAtom)) registry.set(outcomeAtom, Option.none())
-		if (host.leavesForSignIn === true) return yield* leaveForSignIn
-		const expected = generation()
-		const accepted = Option.getOrUndefined(yield* host.acceptSignIn)
-		if (accepted === undefined) return false
-		return yield* Effect.uninterruptible(
-			Effect.gen(function* () {
-				if (expected !== generation() || registry.get(changingAtom)) return false
-				startChange()
-				return yield* Effect.ensuring(
-					commits.withPermit(
-						Effect.gen(function* () {
-							yield* retireForSignIn
-							yield* accepted
-							yield* clearSignOut
-							registry.set(sealedAtom, false)
-							return true
-						})
-					),
-					Effect.sync(finishChange)
-				)
-			})
-		)
-	})
-
-	const signOut = Effect.uninterruptible(
-		Effect.gen(function* () {
-			if (registry.get(changingAtom)) return yield* unavailable
-			registry.set(signingOutAtom, true)
-			registry.set(outcomeAtom, Option.none())
-			startChange()
-			return yield* Effect.ensuring(
-				commits.withPermit(
-					Effect.gen(function* () {
-						yield* rememberSignOut(ENDING, true)
-						const copyProblem = yield* clearCopy
-						const ended = yield* host.endSession
-						const sealed = ended.local === 'unconfirmed' || (Option.isSome(localSignOut) && ended.local === 'sealed')
-						const result = pipe(
-							yield* host.offline?.wipe ?? Effect.succeedNone,
-							Option.orElse(() => copyProblem),
-							Option.match({onNone: () => ended, onSome: problem => ({...ended, cleanup: problem})})
-						)
-						const outcome = Option.match(yield* rememberSignOut(result, sealed), {
-							onNone: () => result,
-							onSome: cleanup => ({...result, cleanup: result.cleanup ?? cleanup})
-						})
-						Atom.batch(() => {
-							registry.set(sealedAtom, sealed)
-							registry.set(outcomeAtom, Option.some(outcome))
-							if (Option.isSome(localSignOut)) {
-								MutableRef.set(locallySignedOut, Option.some(true))
-								registry.set(currentAtom, signedOut)
-							}
-						})
-						return outcome
-					})
-				),
-				Effect.sync(() => {
-					registry.set(signingOutAtom, false)
-					finishChange()
-				})
-			)
-		})
-	)
-
 	return {
 		account: accountAtom,
-		authenticate,
+		authenticate: Effect.gen(function* () {
+			if (registry.get(changingAtom)) return false
+			if (!registry.get(sealedAtom)) registry.set(outcomeAtom, Option.none())
+			if (host.leavesForSignIn === true) return yield* leaveForSignIn
+			const expected = generation()
+			const accepted = Option.getOrUndefined(yield* host.acceptSignIn)
+			if (accepted === undefined) return false
+			return yield* Effect.uninterruptible(
+				Effect.gen(function* () {
+					if (expected !== generation() || registry.get(changingAtom)) return false
+					startChange()
+					return yield* Effect.ensuring(
+						commits.withPermit(
+							Effect.gen(function* () {
+								yield* retireForSignIn
+								yield* accepted
+								yield* clearSignOut
+								registry.set(sealedAtom, false)
+								return true
+							})
+						),
+						Effect.sync(finishChange)
+					)
+				})
+			)
+		}),
 		blocked: blockedAtom,
 		check,
 		commit,
 		credentials: credentialsAtom,
 		outcome: outcomeAtom,
-		recheck,
-		refuseSnapshot,
-		returned,
+		recheck: () => {
+			if (!Option.contains(MutableRef.get(checking), generation())) check()
+		},
+		refuseSnapshot: (expected: number) =>
+			Effect.suspend(() => {
+				if (generation() !== expected || Option.isNone(snapshots)) return Effect.void
+				MutableRef.set(copyAllowed, false)
+				return Effect.ignore(commit(expected, clearCopy), {
+					log: 'Warn',
+					message: 'The credential epoch changed during refusal'
+				})
+			}),
+		returned: () => {
+			if (registry.get(changingAtom)) return
+			verify()
+			check()
+		},
 		savedSession: savedSessionAtom,
-		signOut,
+		signOut: Effect.uninterruptible(
+			Effect.gen(function* () {
+				if (registry.get(changingAtom)) return yield* unavailable
+				registry.set(signingOutAtom, true)
+				registry.set(outcomeAtom, Option.none())
+				startChange()
+				return yield* Effect.ensuring(
+					commits.withPermit(
+						Effect.gen(function* () {
+							yield* rememberSignOut(ENDING, true)
+							const copyProblem = yield* clearCopy
+							const ended = yield* host.endSession
+							const sealed = ended.local === 'unconfirmed' || (Option.isSome(localSignOut) && ended.local === 'sealed')
+							const result = pipe(
+								yield* host.offline?.wipe ?? Effect.succeedNone,
+								Option.orElse(() => copyProblem),
+								Option.match({onNone: () => ended, onSome: problem => ({...ended, cleanup: problem})})
+							)
+							const outcome = Option.match(yield* rememberSignOut(result, sealed), {
+								onNone: () => result,
+								onSome: cleanup => ({...result, cleanup: result.cleanup ?? cleanup})
+							})
+							Atom.batch(() => {
+								registry.set(sealedAtom, sealed)
+								registry.set(outcomeAtom, Option.some(outcome))
+								if (Option.isSome(localSignOut)) {
+									MutableRef.set(locallySignedOut, Option.some(true))
+									registry.set(currentAtom, signedOut)
+								}
+							})
+							return outcome
+						})
+					),
+					Effect.sync(() => {
+						registry.set(signingOutAtom, false)
+						finishChange()
+					})
+				)
+			})
+		),
 		signingOut: signingOutAtom,
-		snapshot
+		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
+			const codec = Option.map(snapshots, cache => cache.snapshot(schema))
+
+			return {
+				load: Effect.gen(function* () {
+					const cache = Option.getOrUndefined(codec)
+					if (generation() !== 0 || !MutableRef.get(copyAllowed) || cache === undefined) return Option.none()
+					const found = yield* Effect.map(cache.load, Option.getOrUndefined)
+					if (generation() !== 0 || !MutableRef.get(copyAllowed) || found === undefined) return Option.none()
+					if (Option.exists(MutableRef.get(confirmed), owner => owner.id !== found.key.owner)) {
+						yield* Effect.ignore(commit(0, clearCopy), {
+							log: 'Warn',
+							message: 'The credential epoch changed during reopen'
+						})
+						return Option.none()
+					}
+					MutableRef.set(copiedFrom, Option.some(found.key.owner))
+					return Option.some({signOut: found.key.signOut, value: found.value})
+				}),
+				save: (expected: number, value: A) =>
+					Effect.ignore(
+						commit(
+							expected,
+							Effect.suspend(() => {
+								const account = Option.getOrUndefined(MutableRef.get(confirmed))
+								const cache = Option.getOrUndefined(codec)
+								if (account === undefined || cache === undefined) return Effect.void
+								return cache.save(account, value)
+							})
+						),
+						{log: 'Warn', message: 'The offline copy could not be saved'}
+					)
+			}
+		}
 	}
 }

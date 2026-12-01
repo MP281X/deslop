@@ -93,8 +93,8 @@ export function fitPictures(images: readonly Picture[]) {
 	)
 }
 
-export function sticky(proxy: Redacted.Redacted, session: string) {
-	return Redacted.make(String.replaceAll('{session}', session)(Redacted.value(proxy)))
+export function sticky(session: string) {
+	return (proxy: Redacted.Redacted) => Redacted.make(String.replaceAll('{session}', session)(Redacted.value(proxy)))
 }
 
 // A source is read only from a named web host whose every IPv4 address is public; the media tools fetch only links that pass it too.

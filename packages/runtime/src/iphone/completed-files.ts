@@ -211,28 +211,6 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 		return Option.none<F>()
 	})
 
-	function trim() {
-		const pinned = pipe(
-			MutableHashMap.values(active),
-			Array.fromIterable,
-			Array.map(entry => entry.stored.uri),
-			HashSet.fromIterable
-		)
-		pipe(
-			list(files),
-			Array.filter((entry): entry is D => entry instanceof host.Directory),
-			Array.flatMap(savedFiles),
-			Array.sortWith(file => file.lastModified ?? 0, Order.flip(Order.Number)),
-			Array.reduce(0, (size, file, index) => {
-				const total = size + file.size
-				if ((total > limits.bytes || index >= limits.files) && !HashSet.has(pinned, file.uri)) {
-					erase(file.parentDirectory)
-				}
-				return total
-			})
-		)
-	}
-
 	const decoded = Effect.fnUntraced(function* (uri: string, success: boolean) {
 		yield* fileDisk(() => {
 			const file = Option.getOrUndefined(MutableHashMap.get(active, uri))
@@ -245,7 +223,26 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 			// Publish only after transfer EOF and acceptance by the caller.
 			file.stored.parentDirectory.create({idempotent: true, intermediates: true})
 			file.source.copySync(file.stored)
-			trim()
+
+			const pinned = pipe(
+				MutableHashMap.values(active),
+				Array.fromIterable,
+				Array.map(entry => entry.stored.uri),
+				HashSet.fromIterable
+			)
+			pipe(
+				list(files),
+				Array.filter((entry): entry is D => entry instanceof host.Directory),
+				Array.flatMap(savedFiles),
+				Array.sortWith(candidate => candidate.lastModified ?? 0, Order.flip(Order.Number)),
+				Array.reduce(0, (size, candidate, index) => {
+					const total = size + candidate.size
+					if ((total > limits.bytes || index >= limits.files) && !HashSet.has(pinned, candidate.uri)) {
+						erase(candidate.parentDirectory)
+					}
+					return total
+				})
+			)
 		})
 	})
 
@@ -268,80 +265,79 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 		})
 	})
 
-	function read(uri: string) {
-		return new host.File(uri).base64()
-	}
-
-	function stage(id: number) {
-		const dir = new host.Directory(stages, `${id}`)
-		const mounted = MutableRef.make(true)
-		const opened = MutableRef.make(Option.none<string>())
-		return {
-			open: Effect.fnUntraced(function* (request: FileRequest) {
-				const stamp = yield* fileDisk(epoch)
-				const group = Option.getOrUndefined(MutableHashMap.get(groups, request.group))
-				function current() {
-					return (
-						MutableRef.get(mounted) &&
-						epoch() === stamp &&
-						Option.getOrUndefined(MutableHashMap.get(groups, request.group)) === group
-					)
-				}
-				if (group !== undefined && !group.accepts(request.slot, request.src)) {
-					return yield* fileError('The file group changed.')
-				}
-				const collection = new host.Directory(files, encodeURIComponent(request.group))
-				const prefix = `p-${request.slot}-`
-				if (stamp !== undefined && group !== undefined) {
-					const cached = yield* Effect.map(existing(collection, prefix), Option.getOrUndefined)
-					if (!(yield* fileDisk(current))) return yield* fileError('The file group changed.')
-					if (cached !== undefined) {
-						MutableRef.set(opened, Option.some(cached.uri))
-						MutableHashMap.set(active, cached.uri, {current, source: cached, stored: cached})
-						return cached.uri
+	return {
+		decoded,
+		prepare: Effect.ignore(
+			access(() => {
+				erase(stages)
+				if (epoch() === undefined || !entryFile('copy').exists) erase(files)
+			}),
+			{log: 'Warn'}
+		),
+		read: (uri: string) => new host.File(uri).base64(),
+		revise,
+		stage: (id: number) => {
+			const dir = new host.Directory(stages, `${id}`)
+			const mounted = MutableRef.make(true)
+			const opened = MutableRef.make(Option.none<string>())
+			return {
+				open: Effect.fnUntraced(function* (request: FileRequest) {
+					const stamp = yield* fileDisk(epoch)
+					const group = Option.getOrUndefined(MutableHashMap.get(groups, request.group))
+					function current() {
+						return (
+							MutableRef.get(mounted) &&
+							epoch() === stamp &&
+							Option.getOrUndefined(MutableHashMap.get(groups, request.group)) === group
+						)
 					}
-				}
-				yield* fileDisk(() => dir.create({intermediates: true}))
-				const source = yield* download(request, dir, host.File, limits.fileBytes)
-				const digest = yield* Effect.option(Effect.tryPromise({catch: fileError, try: () => source.digest('MD5')}))
-				if (!(yield* fileDisk(current))) return yield* fileError('The file group changed.')
-				if (stamp !== undefined && group !== undefined) {
-					Option.match(digest, {
+					if (group !== undefined && !group.accepts(request.slot, request.src)) {
+						return yield* fileError('The file group changed.')
+					}
+					const collection = new host.Directory(files, encodeURIComponent(request.group))
+					const prefix = `p-${request.slot}-`
+					if (stamp !== undefined && group !== undefined) {
+						const cached = yield* Effect.map(existing(collection, prefix), Option.getOrUndefined)
+						if (!(yield* fileDisk(current))) return yield* fileError('The file group changed.')
+						if (cached !== undefined) {
+							MutableRef.set(opened, Option.some(cached.uri))
+							MutableHashMap.set(active, cached.uri, {current, source: cached, stored: cached})
+							return cached.uri
+						}
+					}
+					yield* fileDisk(() => dir.create({intermediates: true}))
+					const source = yield* download(request, dir, host.File, limits.fileBytes)
+					const digest = yield* Effect.option(Effect.tryPromise({catch: fileError, try: () => source.digest('MD5')}))
+					if (!(yield* fileDisk(current))) return yield* fileError('The file group changed.')
+					if (stamp !== undefined && group !== undefined) {
+						Option.match(digest, {
+							onNone: Function.constVoid,
+							onSome: hash => {
+								MutableHashMap.set(active, source.uri, {
+									current,
+									source,
+									stored: new host.File(collection, `${prefix}${hash}`, source.name)
+								})
+							}
+						})
+					}
+					MutableRef.set(opened, Option.some(source.uri))
+					return source.uri
+				}),
+				remove: () => {
+					MutableRef.set(mounted, false)
+					Option.match(MutableRef.get(opened), {
 						onNone: Function.constVoid,
-						onSome: hash => {
-							MutableHashMap.set(active, source.uri, {
-								current,
-								source,
-								stored: new host.File(collection, `${prefix}${hash}`, source.name)
-							})
+						onSome: uri => {
+							MutableHashMap.remove(active, uri)
 						}
 					})
+					erase(dir)
 				}
-				MutableRef.set(opened, Option.some(source.uri))
-				return source.uri
-			}),
-			remove: () => {
-				MutableRef.set(mounted, false)
-				Option.match(MutableRef.get(opened), {
-					onNone: Function.constVoid,
-					onSome: uri => {
-						MutableHashMap.remove(active, uri)
-					}
-				})
-				erase(dir)
 			}
-		}
+		},
+		storage
 	}
-
-	const prepare = Effect.ignore(
-		access(() => {
-			erase(stages)
-			if (epoch() === undefined || !entryFile('copy').exists) erase(files)
-		}),
-		{log: 'Warn'}
-	)
-
-	return {decoded, prepare, read, revise, stage, storage}
 }
 
 export type CompletedFiles = ReturnType<typeof completedFiles>

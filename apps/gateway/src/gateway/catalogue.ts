@@ -1,0 +1,319 @@
+import {
+	Array,
+	Boolean,
+	Duration,
+	Context,
+	Effect,
+	Equal,
+	HashMap,
+	HashSet,
+	Layer,
+	Option,
+	Ref,
+	Schema,
+	String,
+	Struct,
+	SubscriptionRef,
+	pipe
+} from 'effect'
+
+import {McpSchema, McpServer} from 'effect/ai'
+import {Digest} from 'effect/crypto'
+import {Base64Url} from 'effect/encoding'
+import {Headers, HttpServerRequest} from 'effect/http'
+
+import {Auth} from '@deslop/runtime/server/auth'
+import {AuthError, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
+
+import {RemoteTool, RemoteTools, ToolArguments} from './contract.ts'
+import {compact, prunedTools} from './descriptors.ts'
+import type {Catalogue} from './descriptors.ts'
+
+import {Discovery} from '#connections/contract.ts'
+import type {ConnectionAccess, ServerId, ServerIdentity} from '#connections/contract.ts'
+import {connectionFailure} from '#connections/failure.ts'
+import {serverIcons} from '#connections/metadata.ts'
+import {Connections, gatewayUrl} from '#connections/server.ts'
+import {Grants} from '#grants/server.ts'
+import {Upstreams} from '#upstreams/server.ts'
+
+type ToolTarget = Omit<ConnectionAccess, 'status'>
+// Every tool on a list checks the same authorized snapshot by owner.
+export const listingConnections = Context.Reference<HashMap.HashMap<ServerId, ConnectionAccess>>(
+	'gateway/ListingConnections',
+	{defaultValue: () => HashMap.empty()}
+)
+
+// Resolution and MCP visibility are one admission phase for this request.
+export const callingConnection = Context.Reference<Option.Option<ConnectionAccess>>('gateway/CallingConnection', {
+	defaultValue: Option.none
+})
+
+export const makeCatalogue = Effect.gen(function* () {
+	const registry = yield* McpServer.McpServer
+	const auth = yield* Auth
+	const url = yield* gatewayUrl
+	const connections = yield* Connections
+	const grants = yield* Grants
+	const upstreams = yield* Upstreams
+	const digest = yield* Digest.Digest
+	const namespaced = Effect.fnUntraced(function* (fullName: string) {
+		if (
+			fullName.length <= 64 &&
+			Option.isSome(String.match(/^[a-zA-Z0-9_-]+$/u)(fullName)) &&
+			!String.includes('__encoded_')(fullName)
+		) {
+			return fullName
+		}
+		return `${String.slice(0, 41)(String.replaceAll(/[^a-zA-Z0-9_-]/gu, '_')(fullName))}__encoded_${String.slice(0, 12)(Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(fullName))))}`
+	})
+	const visible = yield* Ref.make(HashSet.empty<string>())
+	const catalogues = yield* SubscriptionRef.make(HashMap.empty<ServerId, Catalogue>())
+	// Each registered name's owner: lists, pruning and calls go by it, never by a name's prefix.
+	const installed = yield* Ref.make<HashMap.HashMap<string, ServerIdentity & {fingerprint: string}>>(HashMap.empty())
+
+	const services = yield* Layer.build(
+		McpServer.visibility(
+			Effect.fnUntraced(function* (options: Parameters<Parameters<typeof McpServer.visibility>[0]>[0]) {
+				if (!HashSet.has(yield* Ref.get(visible), options.target)) return false
+				const owner = Option.getOrUndefined(HashMap.get(yield* Ref.get(installed), options.target))
+				if (owner === undefined) return false
+				if (options.method === 'tools/list') {
+					const found = Option.getOrUndefined(HashMap.get(yield* listingConnections, owner.id))
+					return found !== undefined && found.generation === owner.generation && found.status === 'Connected'
+				}
+				const admitted = Option.getOrUndefined(yield* callingConnection)
+				if (admitted !== undefined && admitted.id === owner.id && admitted.generation === owner.generation) {
+					return admitted.status === 'Connected'
+				}
+				return Option.exists(
+					yield* pipe(
+						connections.target(owner.id),
+						Effect.tapError(error => Effect.logWarning('Tool visibility could not read its connection', error)),
+						Effect.option
+					),
+					found => found.generation === owner.generation && found.status === 'Connected'
+				)
+			})
+		).layer
+	)
+	// McpServer has no removal: a removed name keeps a bare descriptor the usability check hides, so its schema and handler are released.
+	const remove = Effect.fnUntraced(function* (name: string) {
+		yield* Ref.update(installed, HashMap.remove(name))
+		yield* Ref.update(visible, HashSet.remove(name))
+		yield* registry.addTool({
+			annotations: Context.empty(),
+			handle: () =>
+				Effect.succeed(
+					McpSchema.CallToolResult.make({content: [{text: 'This tool was removed', type: 'text'}], isError: true})
+				),
+			services,
+			tool: McpSchema.Tool.make({inputSchema: {type: 'object'}, name})
+		})
+	})
+	const prune = Effect.gen(function* () {
+		const definitions = yield* connections.definitions
+		const names = prunedTools(definitions, yield* Ref.get(installed))
+		const generations = pipe(
+			definitions,
+			Array.filter(server => server.status !== 'Not connected'),
+			Array.map(server => [server.id, server.generation] as const),
+			HashMap.fromIterable
+		)
+		yield* SubscriptionRef.update(
+			catalogues,
+			HashMap.filter((catalogue, id) => pipe(generations, HashMap.get(id), Option.contains(catalogue.generation)))
+		)
+		yield* Effect.forEach(names, remove, {concurrency: 1, discard: true})
+		if (Array.isArrayNonEmpty(names)) yield* registry.notifications['notifications/tools/list_changed']({})
+	})
+	// A server's tools turn visible together, once its whole list is registered.
+	const updateVisible = Effect.fnUntraced(function* (server: ServerIdentity, names: HashSet.HashSet<string>) {
+		const namesToHide = pipe(
+			Array.fromIterable(yield* Ref.get(installed)),
+			Array.filter(entry => entry[1].id === server.id),
+			Array.map(entry => entry[0])
+		)
+		const changed = yield* Ref.modify(visible, current => {
+			const next = pipe(current, HashSet.difference(HashSet.fromIterable(namesToHide)), HashSet.union(names))
+			return [!Equal.equals(current, next), next]
+		})
+		for (const entry of yield* Ref.get(installed)) {
+			if (entry[1].id === server.id && !HashSet.has(names, entry[0])) yield* remove(entry[0])
+		}
+		if (changed) yield* registry.notifications['notifications/tools/list_changed']({})
+	})
+	const resolveUpstream = Effect.fnUntraced(function* (server: ToolTarget, headers: Headers.Headers) {
+		if (server.mode === 'oauth') {
+			// Grants rechecks this generation under the token lock; the URL belongs to that generation.
+			const token = yield* grants.token(server.id, server.generation, Option.none())
+			return {
+				headers: Headers.fromInput({authorization: `Bearer ${token}`}),
+				token: Option.some(token),
+				url: server.url
+			}
+		}
+		const current = yield* connections.target(server.id)
+		if (current.generation !== server.generation || current.status !== 'Connected') {
+			return yield* AuthError.make({message: `${server.name} is not connected; connect it on ${url}`})
+		}
+		return {
+			headers: yield* Boolean.match(current.mode === 'deslop', {
+				onFalse: () => Effect.succeed(Headers.empty),
+				onTrue: () => Effect.map(auth.user(headers), user => Headers.fromInput({[ON_BEHALF_HEADER]: user.id}))
+			}),
+			token: Option.none<string>(),
+			url: current.url
+		}
+	})
+	const withClient = Effect.fnUntraced(function* <A>(
+		server: ToolTarget,
+		headers: Headers.Headers,
+		run: Parameters<typeof upstreams.use<A>>[1]
+	) {
+		// The token the rejected attempt sent, so a refresh replaces exactly that one.
+		const sent = yield* Ref.make(Option.none<string>())
+		const authorize = Effect.tap(resolveUpstream(server, headers), current => Ref.set(sent, current.token))
+		const renew = Effect.asVoid(
+			Effect.flatMap(Ref.get(sent), token => grants.token(server.id, server.generation, token))
+		)
+		return yield* Effect.mapError(
+			upstreams.use(
+				authorize,
+				run,
+				Option.liftPredicate(renew, () => server.mode === 'oauth')
+			),
+			connectionFailure(server.name)
+		)
+	})
+	const call = Effect.fn('Gateway.call')(
+		function* (server: ToolTarget, tool: McpSchema.Tool, input: unknown) {
+			yield* Effect.annotateCurrentSpan({'mcp.server': server.id, 'mcp.tool': tool.name})
+			const request = yield* Effect.flatMap(
+				Effect.serviceOption(HttpServerRequest.HttpServerRequest),
+				Effect.fromOption
+			)
+			const args = yield* Schema.decodeUnknownEffect(ToolArguments)(input ?? {})
+			return yield* withClient(
+				server,
+				request.headers,
+				Effect.fnUntraced(function* (client) {
+					const result = yield* client.callTool(tool, args)
+					yield* Effect.ignore(connections.called(server.id, server.generation), {
+						log: 'Warn',
+						message: 'Accepted MCP call could not be counted'
+					})
+					yield* Effect.annotateCurrentSpan({'mcp.is_error': result.isError === true})
+					return result
+				})
+			)
+		},
+		// The agent reads the failure as a tool result; the trace keeps its cause.
+		(effect, server) =>
+			pipe(
+				effect,
+				Effect.tapCause(cause => Effect.logWarning(`${server.name} call failed`, cause)),
+				Effect.catch(cause =>
+					Effect.succeed(
+						McpSchema.CallToolResult.make({
+							content: [
+								{
+									text: `${connectionFailure(server.name)(cause).message}. The action may already have committed; inspect its current state before retrying. Use list_mcp_connections for connection failures.`,
+									type: 'text'
+								}
+							],
+							isError: true
+						})
+					)
+				)
+			)
+	)
+	function readCatalogue(server: ConnectionAccess, headers: Headers.Headers) {
+		return Effect.timeout(
+			withClient(server, headers, client =>
+				pipe(
+					client.listTools(),
+					Effect.flatMap(Schema.decodeUnknownEffect(RemoteTools)),
+					Effect.map(tools => ({icons: serverIcons(client.serverInfo), instructions: client.instructions, tools}))
+				)
+			),
+			Duration.seconds(20)
+		)
+	}
+
+	return {
+		catalogues,
+		installed,
+		prune,
+		publishCatalogue: Effect.fnUntraced(function* (
+			server: ConnectionAccess,
+			found: Effect.Success<ReturnType<typeof readCatalogue>>
+		) {
+			const latest = yield* connections.target(server.id)
+			if (latest.generation !== server.generation || latest.status === 'Not connected') {
+				return yield* AuthError.make({
+					error: 'temporarily_unavailable',
+					message: `${server.name} changed while its tools were read`
+				})
+			}
+			const reference = Struct.pick(server, ['id', 'generation', 'name', 'mode', 'url'])
+
+			const published = pipe(
+				yield* Effect.forEach(
+					found.tools,
+					Effect.fnUntraced(function* (tool) {
+						const name = yield* namespaced(`${server.id}__${tool.name}`)
+						const fingerprint = yield* Schema.encodeEffect(Schema.fromJsonString(RemoteTool))(tool)
+						const existing = Option.getOrUndefined(HashMap.get(yield* Ref.get(installed), name))
+						// A name another server already owns stays with it: registering it again would send that server's calls here.
+						if (existing !== undefined && existing.id !== server.id) {
+							yield* Effect.logWarning(`${server.name} lists a tool whose name another server owns`, {name})
+							return Option.none<string>()
+						}
+						if (existing?.fingerprint !== `${server.generation}:${fingerprint}`) {
+							yield* Ref.update(
+								installed,
+								HashMap.set(name, {
+									fingerprint: `${server.generation}:${fingerprint}`,
+									generation: server.generation,
+									id: server.id
+								})
+							)
+							yield* registry.addTool({
+								annotations: Context.empty(),
+								handle: (input: unknown) => call(reference, compact(tool), input),
+								services,
+								tool: McpSchema.Tool.make({...compact(tool), name})
+							})
+						}
+						return Option.some(name)
+					}),
+					{concurrency: 1}
+				),
+				Array.getSomes,
+				HashSet.fromIterable
+			)
+
+			yield* updateVisible(server, published)
+			yield* SubscriptionRef.update(
+				catalogues,
+				HashMap.set<ServerId, Catalogue>(server.id, {
+					generation: server.generation,
+					names: Array.sort(Array.fromIterable(published), String.Order)
+				})
+			)
+			yield* connections.report(
+				server.id,
+				server.generation,
+				Discovery.cases.Discovered.make({
+					icons: found.icons,
+					instructions: found.instructions,
+					tools: Array.map(found.tools, tool => tool.name)
+				})
+			)
+		}),
+		readCatalogue,
+		updateVisible,
+		visible
+	}
+})

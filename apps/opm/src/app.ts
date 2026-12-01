@@ -1,145 +1,44 @@
-import {Command, Component, Mount, Router, Subscription, UiSchema} from '@effect/ui'
+import {Command, Component, Router, Subscription} from '@effect/ui'
 import type {View} from '@effect/ui'
-import type {Html} from '@effect/ui/html'
 
 import {Array, Boolean, Effect, Equal, Function, HashMap, HashSet, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 
-import {chooseToolbar, isWide} from '@deslop/components/model'
-import type {Absent} from '@deslop/components/model'
+import {isWide} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
-import {goBack, observeRead, openItem, readState, selection, shellApp, slide} from '@deslop/runtime/client/shell'
+import {goBack, observeRead, openItem, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
-import {AuthError} from '@deslop/runtime/shared/auth'
-import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {
-	OpmReads,
-	OpmRoute,
-	RetryCatalogue,
-	denied,
-	libraryOf,
-	registerChapters,
-	saveProgress,
-	seriesOf,
-	targetOf,
-	watchManifest
-} from '#reads'
+import {OpmReads, RetryCatalogue, saveProgress, watchManifest} from '#reads'
 import type {Save} from '#reads'
 
 import {ChapterKey, Series, keyOf} from '#chapters/contract.ts'
 import {
-	Pointer,
 	catalogued,
-	chaptersFields,
-	chaptersMessages,
-	chaptersScreen,
 	forgetChapters,
-	imageOf,
 	isChapter,
 	manifested,
 	markedChapter,
-	mountedPage,
-	moved,
 	nextTargetOf,
 	readerFor,
 	refreshArt,
-	revisedArt,
-	visibleSaves
+	revisedArt
 } from '#chapters/screen.ts'
 import type {Direction} from '#chapters/screen.ts'
-import {
-	DecodedPage,
-	DownloadPage,
-	NativeArt,
-	PageAction,
-	PageLocation,
-	UsePage,
-	bookOf,
-	coverOf,
-	emptyLibrary,
-	nativeFile,
-	newRenderer,
-	pageAspect
-} from '#chapters/shared.ts'
+import {bookOf} from '#chapters/shared.ts'
+import {DecodedPage, UsePage, nativeFile, newRenderer} from '#downloads/screen.ts'
+import {OpmRoute, libraryOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
+import {Model, Message, readyChapter, chapterParts} from '#navigation/screen.ts'
+import {denied} from '#offline/screen.ts'
+import {registerChapters} from '#push/screen.ts'
+import {imageOf, mountedPage, moved, visibleSaves} from '#reader/screen.ts'
 
 const SCROLL = {scroll: false} as const
-// A press keeps its pointer, so the swipe ends on the reader wherever it goes.
-const CAPTURE: Html.PointerDownOptions = {capturePointer: true}
-
-const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
-// The screen's model and messages: the chapters' part, and the page's own. The shell owns the clock and the sign-in.
-type Model = typeof Model.Type
-const Model = Schema.Struct({
-	...chaptersFields,
-	account: AccountRead,
-	generation: Schema.Natural,
-	hasListBehind: Schema.Boolean,
-	height: Schema.Finite,
-	listHidden: Schema.Boolean,
-	...NativeArt.fields,
-	offline: Schema.UndefinedOr(Schema.Boolean),
-	route: OpmRoute,
-	width: Schema.Finite
-})
-
-const Message = UiSchema.TaggedEnum({
-	...chaptersMessages,
-	Account: {
-		generation: Schema.Natural,
-		native: Schema.Boolean,
-		offline: Schema.UndefinedOr(Schema.Boolean),
-		result: AccountRead
-	},
-	Back: {},
-	Chosen: {id: Schema.String},
-	Image: {
-		...chaptersMessages.Image,
-		renderer: Schema.optionalKey(Schema.Natural),
-		uri: Schema.optionalKey(Schema.String)
-	},
-	Layout: {height: Schema.Finite, width: Schema.Finite},
-	PageAction: {...PageLocation, action: PageAction, uri: Schema.String},
-	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.UndefinedOr(Schema.String)},
-	Route: {route: OpmRoute},
-	Select: {id: Schema.String}
-})
-
-type Message = typeof Message.Type
 type Step = Component.Step<Model, Message, never, Save | RetryCatalogue>
 
 const HOME = OpmRoute.Library({params: {}, search: {}})
-
-type Swipe = typeof Swipe.Type
-const Swipe = Schema.Struct({dx: Schema.Finite, dy: Schema.Finite})
-
-type Dimensions = typeof Dimensions.Type
-// What a native picture reports once it loads: the size of its source.
-const Dimensions = Schema.Struct({source: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
-
-type Layout = typeof Layout.Type
-const Layout = Schema.Struct({layout: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
-type SearchValue = typeof SearchValue.Type
-const SearchValue = Schema.Struct({value: Schema.String})
-
-// A press the reader follows: where a pointer went down, came up or was lost, but only a main-button press starts one.
-function pointerMessage(event: string, press: typeof Pointer.Type) {
-	const place = {pointerId: press.pointerId, x: press.x, y: press.y}
-	if (event === 'pointercancel') return Message.PointerCancel({pointerId: press.pointerId})
-	if (event === 'pointerup') return Message.PointerUp(place)
-	if (press.button === 0) return Message.PointerDown(place)
-	return undefined
-}
-
-function readyChapter(model: Model) {
-	const target = targetOf(model.route)
-	const page = model.reader?.page
-	if (target === undefined || page === undefined || !HashSet.has(model.nativeLoaded, page)) return undefined
-	// Only a manifest can put a chapter in the strip. Its prefetched art is not ready until that chapter is current.
-	return {number: Option.getOrElse(model.reader?.inView ?? Option.none(), () => target.number), series: target.series}
-}
 
 function recordPage($: Step, model: Model) {
 	const turn = visibleSaves(model)
@@ -166,29 +65,6 @@ function gesture($: Step, dx: number, dy: number) {
 	}
 	if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return $.evolve({reader: {...$.model.reader, bars: !$.model.reader.bars}})
 	return $
-}
-
-// The choices in the series menu and the toolbar.
-function choose($: Step, id: string) {
-	const mark = markedChapter($.model, id)
-	if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn]))
-	if (Schema.is(Series)(id)) {
-		const route = libraryOf($.model.route)
-		if (id === seriesOf(route)) return $.model
-		return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter: undefined, series: id}, SCROLL)))
-	}
-	if (id === 'back') return $.run(goBack($.model, HOME, {chapter: undefined}))
-	if (id === 'sidebar') {
-		return recordPage($, {
-			...$.model,
-			coverWindow: undefined,
-			covers: HashMap.empty(),
-			listHidden: !$.model.listHidden
-		}).viewTransition(['design-layout'])
-	}
-	if (id === 'next-page') return movePage($, 1)
-	if (id === 'previous-page') return movePage($, -1)
-	return $.model
 }
 
 const Screen = Component.define({
@@ -227,107 +103,7 @@ const Screen = Component.define({
 		widePages: HashSet.empty(),
 		width: 0
 	}),
-	parts: (p, model) => {
-		const viewer = AsyncResult.value(model.account)
-		const target = targetOf(model.route)
-		const reads = [model.account, model.catalogue, model.manifest, model.nextManifest, model.progress]
-		const failed =
-			(model.offline === undefined && Option.contains(readState([model.account]), 'failed')) ||
-			(target === undefined && Option.contains(readState([model.catalogue]), 'failed'))
-		const chapters = chaptersScreen(model, p.props.now, model.offline !== undefined || Option.isSome(viewer))
-		return {
-			...chapters,
-			choose: p.part(chooseToolbar<Message>(Message.Chosen)),
-			clearSearch: p.part((el, event: string) => el.on(event, Message.SearchText({series: chapters.series, text: ''}))),
-			failed,
-			gesture: p.part((el, event: string) =>
-				el.on(event, payload => {
-					if (event === 'press') return Message.Gesture({dx: 0, dy: 0})
-					return pipe(
-						Schema.decodeUnknownOption(Swipe)(payload),
-						Option.map(swipe => Message.Gesture(swipe)),
-						Option.getOrUndefined
-					)
-				})
-			),
-			pageAction: p.part(
-				(el, event: string, idOf: (payload: unknown) => string | Absent, index: number, src: string, uri: string) =>
-					el.on(event, payload => {
-						const action = idOf(payload)
-						if (Schema.is(PageAction)(action)) {
-							return Message.PageAction({action, index, renderer: model.renderer, src, uri})
-						}
-						return undefined
-					})
-			),
-			pages: Array.map(chapters.pages, page => {
-				const file = nativeFile(model, page.index, page.src)
-				return {
-					...page,
-					file: file?.uri,
-					nativeLoaded: HashSet.has(model.nativeLoaded, page.index),
-					network: file?.network === true || model.offline !== undefined
-				}
-			}),
-			pointer: p.part((el, event: string) =>
-				el.on(
-					event,
-					payload =>
-						pipe(
-							Schema.decodeUnknownOption(Pointer)(payload),
-							Option.flatMap(press => Option.fromUndefinedOr(pointerMessage(event, press))),
-							Option.getOrUndefined
-						),
-					Boolean.match(event === 'pointerdown', {onFalse: Function.constUndefined, onTrue: Function.constant(CAPTURE)})
-				)
-			),
-			readerGeneration: model.generation,
-			reads,
-			readyChapter: readyChapter(model),
-			renderer: model.renderer,
-			resize: p.part((el, event: string) =>
-				el.on(event, payload =>
-					pipe(
-						Schema.decodeUnknownOption(Layout)(payload),
-						Option.map(found => Message.Layout(found.layout)),
-						Option.getOrUndefined
-					)
-				)
-			),
-			retryCatalogue: p.part((el, event: string) => el.on(event, Message.RetryCatalogue())),
-			retryPage: p.part((el, event: string, src: string) => el.on(event, Message.RetryPage({src}))),
-			// A chapters read that failed is what the page shows, before a route it does not answer.
-			routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
-			searchInput: p.part((el, event: string) =>
-				el.on(event, payload => {
-					if (Schema.is(SearchValue)(payload)) return Message.SearchText({series: chapters.series, text: payload.value})
-					return undefined
-				})
-			),
-			searchText: model.searchText,
-			selection: selection(p, {
-				back: Message.Back(),
-				id: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(target), keyOf)),
-				open: target !== undefined,
-				select: id => Message.Select({id})
-			}),
-			settle: p.part((el, event: string, id: ChapterKey, src: string) => el.on(event, Message.CoverSettled({id, src}))),
-			shape: p.part((el, event: string, index: number, src: string, renderer: number, uri: string) =>
-				el.on(event, payload => {
-					if (event === 'error') return Message.Image({aspect: 0, index, renderer, src, uri})
-					return pipe(
-						Schema.decodeUnknownOption(Dimensions)(payload),
-						Option.map(size =>
-							Message.Image({aspect: pageAspect(size.source.width, size.source.height), index, renderer, src, uri})
-						),
-						Option.getOrUndefined
-					)
-				})
-			),
-			signOut: model.offline ?? Option.exists(viewer, account => account.signOut),
-			watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
-		}
-	},
+	parts: chapterParts,
 	subscriptions: state => {
 		const target = targetOf(state.model.route)
 		const next = nextTargetOf(state.model)
@@ -401,7 +177,27 @@ const Screen = Component.define({
 			const model = catalogued($.model, next.catalogue)
 			return $.set(Boolean.match(denied(next.catalogue), {onFalse: () => model, onTrue: () => newRenderer(model)}))
 		},
-		Chosen: ($, next) => choose($, next.id),
+		Chosen: ($, next) => {
+			const mark = markedChapter($.model, next.id)
+			if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn]))
+			if (Schema.is(Series)(next.id)) {
+				const route = libraryOf($.model.route)
+				if (next.id === seriesOf(route)) return $.model
+				return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter: undefined, series: next.id}, SCROLL)))
+			}
+			if (next.id === 'back') return $.run(goBack($.model, HOME, {chapter: undefined}))
+			if (next.id === 'sidebar') {
+				return recordPage($, {
+					...$.model,
+					coverWindow: undefined,
+					covers: HashMap.empty(),
+					listHidden: !$.model.listHidden
+				}).viewTransition(['design-layout'])
+			}
+			if (next.id === 'next-page') return movePage($, 1)
+			if (next.id === 'previous-page') return movePage($, -1)
+			return $.model
+		},
 		CoverSettled: ($, next) => {
 			if (
 				!Array.contains($.model.coverWindow?.visible ?? [], next.id) ||
@@ -571,29 +367,4 @@ export function OpmApp<V extends View.Elements, R>(
 				screen.accountSignOut.press(screen.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
 		})
 	)
-}
-
-// The page measures its own size, which decides how many panes it draws.
-export function resized(size: {readonly height: number; readonly width: number}) {
-	return Message.Layout(size)
-}
-
-// A page's picture reports its shape once it loads, or none when it failed.
-export function imaged(index: number, src: string, aspect: number) {
-	return Message.Image({aspect, index, src})
-}
-
-export function downloadPage(page: {chapter: ChapterKey; index: number; page: number; src: string}, renderer: number) {
-	return Mount.map(
-		DownloadPage({chapter: page.chapter, index: page.index, page: page.page, renderer, src: page.src}),
-		Message.PageFile
-	)
-}
-
-export function visibleCovers(id: string, visible: readonly ChapterKey[]) {
-	return Message.CoversVisible({id, visible})
-}
-
-export function coverSettled(id: ChapterKey, src: string) {
-	return Message.CoverSettled({id, src})
 }

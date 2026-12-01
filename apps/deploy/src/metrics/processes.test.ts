@@ -86,13 +86,13 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		yield* TestClock.setTime(4000)
 		const changes = yield* PubSub.unbounded<ProcessUpdate>()
-		const watch = yield* makeAppHistories(
-			() => Effect.fail(DeployError.make({message: 'Samples offline'})),
-			changes,
-			() => Stream.succeed(Result.succeed([DateTime.makeUnsafe(3000)]))
-		)
+
 		const frame = yield* pipe(
-			watch({id: APP}),
+			(yield* makeAppHistories(
+				() => Effect.fail(DeployError.make({message: 'Samples offline'})),
+				changes,
+				() => Stream.succeed(Result.succeed([DateTime.makeUnsafe(3000)]))
+			))({id: APP}),
 			Stream.filter(
 				value => Option.isSome(value.status.processError) && Array.isReadonlyArrayNonEmpty(value.status.restarts)
 			),

@@ -1,13 +1,11 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 
-import type {DateTime} from 'effect'
 import {Array, Boolean, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {goBack, listBehind, observeRead, openItem, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
@@ -17,14 +15,12 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {Admit, AuthReads, AuthRoute, ReturnTo, StartSignIn, isDetail, isHome, readValue, selectedOf} from './reads.ts'
 
-import type {SignedAccount} from '#identity/contract.ts'
-import {identityFields, identityMessages, accessState, showSignOut, signOutAction, signed} from '#identity/screen.ts'
+import {identityFields, identityMessages, accessState, showSignOut, signed, withSignOut} from '#identity/screen.ts'
 import {
 	admissionOf,
 	denialOf,
 	filterAction,
 	group,
-	notice,
 	peopleFields,
 	peopleGroups,
 	peopleMessages,
@@ -32,7 +28,6 @@ import {
 	personRow,
 	problem
 } from '#people/screen.ts'
-import type {RetryTarget} from '#people/screen.ts'
 import {sessionEntries, sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 
 // The screen's model and messages: each feature's part, and the route's. The shell owns the clock.
@@ -54,49 +49,18 @@ const Message = UiSchema.TaggedEnum({
 	Route: {route: AuthRoute}
 })
 
-// An account that signed in with somewhere to go goes there.
-function returnAfter(route: AuthRoute, account?: SignedAccount) {
-	if (!isHome(route) || route.search.next === undefined || account === undefined || account.role === 'Waiting') {
-		return []
-	}
-	return [Command.asNoop(ReturnTo.make({next: route.search.next}))]
-}
-
-function admissionError(failure: unknown) {
-	if (Predicate.hasProperty(failure, 'message') && String.isString(failure.message)) return failure.message
-	return 'Couldn’t answer the access request'
-}
-
 function admit(viewer: UserId, answer: {allow: boolean; id: UserId}) {
 	return pipe(
 		Admit.make(answer),
 		Command.match({
-			onFailure: error => Message.Admission({error: admissionError(error), id: answer.id, viewer}),
+			onFailure: error => {
+				if (Predicate.hasProperty(error, 'message') && String.isString(error.message)) {
+					return Message.Admission({error: error.message, id: answer.id, viewer})
+				}
+				return Message.Admission({error: 'Couldn’t answer the access request', id: answer.id, viewer})
+			},
 			onSuccess: () => Message.Admission({id: answer.id, viewer})
 		})
-	)
-}
-
-function detailOf(model: Model, viewer: SignedAccount, now: DateTime.Utc, id?: UserId) {
-	const account = problem(model.account, 'account')
-	if (id === undefined || id === viewer.id || viewer.role !== 'Admin') {
-		return {
-			actions: showSignOut(viewer),
-			detail: {
-				groups: Boolean.match(isSavedRead(model.account), {
-					onFalse: () => [group('Sessions', sessionEntries(model.sessions, now))],
-					onTrue: Array.empty
-				}),
-				notes: account,
-				person: personRow(viewer)
-			}
-		}
-	}
-	return personDetail(
-		model.people,
-		id,
-		{account: Boolean.match(isSavedRead(model.account), {onFalse: () => account, onTrue: Array.empty}), signOut: []},
-		model.admission
 	)
 }
 
@@ -167,7 +131,34 @@ const Screen = Component.define({
 				toolbar: {actions: showSignOut(viewer), choose}
 			} as const
 		}
-		const selectedPerson = detailOf(model, viewer, now, selected)
+		const account = problem(model.account, 'account')
+		const selectedPerson = pipe(
+			Option.fromUndefinedOr(selected),
+			Option.filter(id => id !== viewer.id && viewer.role === 'Admin'),
+			Option.match({
+				onNone: () => ({
+					actions: showSignOut(viewer),
+					detail: {
+						groups: Boolean.match(isSavedRead(model.account), {
+							onFalse: () => [group('Sessions', sessionEntries(model.sessions, now))],
+							onTrue: Array.empty
+						}),
+						notes: account,
+						person: personRow(viewer)
+					}
+				}),
+				onSome: id =>
+					personDetail(
+						model.people,
+						id,
+						{
+							account: Boolean.match(isSavedRead(model.account), {onFalse: () => account, onTrue: Array.empty}),
+							signOut: []
+						},
+						model.admission
+					)
+			})
+		)
 		if (viewer.role !== 'Admin') {
 			return {
 				...answered,
@@ -252,8 +243,19 @@ const Screen = Component.define({
 		Account: ($, message) => {
 			const previous = signed($.model.account)
 			const next = signed(message.result)
+			// An account that signed in with somewhere to go goes there.
 			const returning = Boolean.match(isSavedRead(message.result), {
-				onFalse: () => returnAfter($.model.route, next),
+				onFalse: () => {
+					if (
+						!isHome($.model.route) ||
+						$.model.route.search.next === undefined ||
+						next === undefined ||
+						next.role === 'Waiting'
+					) {
+						return []
+					}
+					return [Command.asNoop(ReturnTo.make({next: $.model.route.search.next}))]
+				},
 				onTrue: Array.empty
 			})
 			if (previous?.id === next?.id && previous?.role === next?.role) {
@@ -361,7 +363,7 @@ const Screen = Component.define({
 	}
 })
 
-type ShellScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
+export type ShellScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 export type AuthScreen = ReturnType<typeof withSignOut>
 
 const App = shellApp({
@@ -371,71 +373,6 @@ const App = shellApp({
 	props: Schema.Struct({route: AuthRoute}),
 	screen: Screen
 })
-
-function withSignOut(screen: ShellScreen, retryUnconfirmedSignOut: boolean) {
-	if (screen.kind === 'not-found') return screen
-	const signOut = screen.accountSignOut
-	const baseToolbar = screen.toolbar
-	function actions(items: readonly ToolbarAction[]) {
-		return Array.map(items, item => {
-			if (item.id === 'sign-out') return {...item, disabled: signOut.pending}
-			return item
-		})
-	}
-	const runs = {
-		choose: (el, event, identify) =>
-			signOut.press(
-				baseToolbar.choose(el, event, payload => {
-					const id = identify(payload)
-					if (id === 'sign-out') return undefined
-					return id
-				}),
-				event,
-				payload => identify(payload) === 'sign-out'
-			),
-		reload: (el, event, target) => {
-			if (target === 'sign-out') return signOut.press(el, event)
-			return screen.retry(el, event)
-		}
-	} satisfies {choose: ToolbarOptions['choose']; reload: View.Part<string, [event: string, target: RetryTarget]>}
-	const toolbar = {actions: actions(baseToolbar.actions), choose: runs.choose}
-	const notices = Option.toArray(
-		// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice.
-		Option.map(Option.fromUndefinedOr(signOut.problem ?? screen.problem?.text), text =>
-			notice(
-				text,
-				Boolean.match(retryUnconfirmedSignOut, {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant('sign-out')
-				})
-			)
-		)
-	)
-	if (screen.kind === 'access') {
-		const accessToolbar = Boolean.match(signOut.canEndRefusedSession && Array.isReadonlyArrayEmpty(toolbar.actions), {
-			onFalse: () => toolbar,
-			onTrue: () => ({actions: actions([signOutAction]), choose: runs.choose})
-		})
-		return {...screen, entries: [...notices, ...screen.entries], reload: runs.reload, toolbar: accessToolbar}
-	}
-	if (screen.kind === 'sessions') {
-		return {
-			...screen,
-			detail: {...screen.detail, notes: [...notices, ...screen.detail.notes]},
-			reload: runs.reload,
-			toolbar
-		}
-	}
-	return {
-		...screen,
-		detail: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(screen.detail), detail => ({...detail, notes: [...notices, ...detail.notes]}))
-		),
-		detailToolbar: actions(screen.detailToolbar),
-		reload: runs.reload,
-		toolbar
-	}
-}
 
 export function AuthApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,

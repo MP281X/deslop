@@ -16,8 +16,9 @@ import {
 } from 'effect'
 
 import {AppId, InventoryItem, ItemId, Process, Snapshot, UnitId} from './contract.ts'
-import {attachProcesses} from './shared.ts'
 import {processReadings, processes, units} from './sources.ts'
+
+import {attachProcesses} from '#processes/shared.ts'
 
 const PREVIOUS = {
 	records: [

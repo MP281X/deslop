@@ -1,12 +1,10 @@
-import {Array, Boolean, Function, Number} from 'effect'
+import {Array, Boolean, Function, Number, Option} from 'effect'
 
 import type {ToolbarAction} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
 import type {ChapterDrawing, OpmUi} from '#view'
-
-import type {ChapterRow} from './shared.ts'
 
 export function chapterSearch(screen: OpmScreen) {
 	return {clear: screen.clearSearch, input: screen.searchInput, label: 'Search', value: screen.searchText}
@@ -60,11 +58,6 @@ export function gridOf(width: number) {
 	return {columns, tile: Number.max(0, Math.floor((width - 32 - 14 * (columns - 1)) / columns))}
 }
 
-function trailingOf<H, C, S>(host: H, ui: ChapterDrawing<H, C, S>, progress: ChapterRow['progress']) {
-	if (progress === undefined) return undefined
-	return ui.text(host, {color: colors.accent.opm, fontSize: 15, lineHeight: 20}, progress.text)
-}
-
 // The chapters as the rows of one section; the progress of a chapter in hand reads in the hue.
 export function chapterRows<H, C, S>(host: H, screen: OpmScreen, ui: ChapterDrawing<H, C, S>) {
 	return ui.section(
@@ -82,7 +75,11 @@ export function chapterRows<H, C, S>(host: H, screen: OpmScreen, ui: ChapterDraw
 					item: row.data,
 					muted: row.muted,
 					select: screen.selection.select,
-					trailing: trailingOf(host, ui, row.progress)
+					trailing: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(row.progress), progress =>
+							ui.text(host, {color: colors.accent.opm, fontSize: 15, lineHeight: 20}, progress.text)
+						)
+					)
 				})
 			)
 		)

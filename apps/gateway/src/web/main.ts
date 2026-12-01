@@ -29,92 +29,87 @@ import opencode from '#web/marks/opencode.svg'
 
 const LOGOS = {anthropic, openai, opencode}
 
-function entryOf(payload: unknown) {
-	if (!Predicate.hasProperty(payload, 'fields') || !Predicate.hasProperty(payload.fields, 'entry')) return undefined
-	if (Predicate.isString(payload.fields.entry)) return payload.fields.entry
-	return undefined
-}
-
 function attributeWhen(condition: boolean, value: string) {
 	if (condition) return value
 	return undefined
 }
 
-function PasteField<M>(h: Html.H<M>, screen: GatewayScreen) {
-	return screen
-		.submit(h.form, 'submit', entryOf)
-		.class('gateway-add')
-		.children(
-			h.label.class('gateway-field').children(
-				Icon(h, 'document.on.clipboard', 17),
-				screen
-					.clear(h.input, 'input')
-					.key(screen.fieldVersion)
-					.class('gateway-paste')
-					.attrs({
-						'aria-describedby': attributeWhen(screen.fieldError !== undefined, 'gateway-add-error'),
-						'aria-invalid': attributeWhen(screen.fieldError !== undefined, 'true'),
-						'aria-label': ADD_LABEL,
-						autocapitalize: 'none',
-						autocomplete: 'off',
-						disabled: attributeWhen(screen.busy, ''),
-						enterkeyhint: 'go',
-						name: 'entry',
-						placeholder: ADD_PLACEHOLDER,
-						spellcheck: 'false',
-						type: 'text'
-					})
-			),
-			screen.fieldError !== undefined &&
-				h.p.class('gateway-alert').id('gateway-add-error').attr('role', 'alert').children(screen.fieldError)
-		)
-}
-
-function KeySheet<M>(
-	h: Html.H<M>,
-	screen: GatewayScreen,
-	actions: {cancel: PaneLeaf<View.Input<M>>; save: PaneLeaf<View.Input<M>>}
-) {
-	if (screen.dialog === undefined) return undefined
-	return {
-		actions: h.div.class('gateway-key-actions').children(actions.cancel, actions.save),
-		body: screen
-			.save(h.form, 'submit')
-			.id(KEY_FORM)
-			.children(
-				h.label.class('gateway-key-label').attr('for', 'gateway-key').children(KEY_LABEL),
-				screen
-					.edit(h.input, 'input', inputValue)
-					.class('gateway-input')
-					.id('gateway-key')
-					.attrs({
-						'aria-describedby': attributeWhen(screen.dialog.error !== undefined, 'gateway-key-error'),
-						'aria-invalid': attributeWhen(screen.dialog.invalid, 'true'),
-						autocapitalize: 'none',
-						autocomplete: 'off',
-						autofocus: '',
-						disabled: attributeWhen(screen.busy, ''),
-						enterkeyhint: 'go',
-						spellcheck: 'false',
-						type: 'password'
-					})
-					.value(screen.dialog.secret),
-				screen.dialog.error !== undefined &&
-					h.p.class('gateway-alert').id('gateway-key-error').attr('role', 'alert').children(screen.dialog.error)
-			),
-		dismiss: screen.cancel,
-		label: KEY_LABEL,
-		open: true,
-		pending: screen.busy
-	}
-}
-
 const drawing: GatewayUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...webComponents<never>({hue: hues.gateway}),
-	keySheet: KeySheet,
+	keySheet: <M>(
+		h: Html.H<M>,
+		screen: GatewayScreen,
+		actions: {cancel: PaneLeaf<View.Input<M>>; save: PaneLeaf<View.Input<M>>}
+	) => {
+		if (screen.dialog === undefined) return undefined
+		return {
+			actions: h.div.class('gateway-key-actions').children(actions.cancel, actions.save),
+			body: screen
+				.save(h.form, 'submit')
+				.id(KEY_FORM)
+				.children(
+					h.label.class('gateway-key-label').attr('for', 'gateway-key').children(KEY_LABEL),
+					screen
+						.edit(h.input, 'input', inputValue)
+						.class('gateway-input')
+						.id('gateway-key')
+						.attrs({
+							'aria-describedby': attributeWhen(screen.dialog.error !== undefined, 'gateway-key-error'),
+							'aria-invalid': attributeWhen(screen.dialog.invalid, 'true'),
+							autocapitalize: 'none',
+							autocomplete: 'off',
+							autofocus: '',
+							disabled: attributeWhen(screen.busy, ''),
+							enterkeyhint: 'go',
+							spellcheck: 'false',
+							type: 'password'
+						})
+						.value(screen.dialog.secret),
+					screen.dialog.error !== undefined &&
+						h.p.class('gateway-alert').id('gateway-key-error').attr('role', 'alert').children(screen.dialog.error)
+				),
+			dismiss: screen.cancel,
+			label: KEY_LABEL,
+			open: true,
+			pending: screen.busy
+		}
+	},
 	logos: LOGOS,
 	mark: icon,
-	pasteField: PasteField
+	pasteField: (h, screen) =>
+		screen
+			.submit(h.form, 'submit', (payload: unknown) => {
+				if (!Predicate.hasProperty(payload, 'fields') || !Predicate.hasProperty(payload.fields, 'entry')) {
+					return undefined
+				}
+				if (Predicate.isString(payload.fields.entry)) return payload.fields.entry
+				return undefined
+			})
+			.class('gateway-add')
+			.children(
+				h.label.class('gateway-field').children(
+					Icon(h, 'document.on.clipboard', 17),
+					screen
+						.clear(h.input, 'input')
+						.key(screen.fieldVersion)
+						.class('gateway-paste')
+						.attrs({
+							'aria-describedby': attributeWhen(screen.fieldError !== undefined, 'gateway-add-error'),
+							'aria-invalid': attributeWhen(screen.fieldError !== undefined, 'true'),
+							'aria-label': ADD_LABEL,
+							autocapitalize: 'none',
+							autocomplete: 'off',
+							disabled: attributeWhen(screen.busy, ''),
+							enterkeyhint: 'go',
+							name: 'entry',
+							placeholder: ADD_PLACEHOLDER,
+							spellcheck: 'false',
+							type: 'text'
+						})
+				),
+				screen.fieldError !== undefined &&
+					h.p.class('gateway-alert').id('gateway-add-error').attr('role', 'alert').children(screen.fieldError)
+			)
 }
 
 const App = GatewayApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))

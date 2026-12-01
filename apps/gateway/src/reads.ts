@@ -158,23 +158,21 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 			const registry = yield* AtomRegistry.AtomRegistry
 			const open = yield* Open
 			// A finished action answers with the server whose authorization page opens next, if any.
-			const actionAtom = reads.runtime.fn((action: Action) =>
-				Action.match(action, {
-					AddServer: Effect.fnUntraced(function* (request) {
-						const url = yield* Effect.mapError(Schema.decodeEffect(ServerUrl)(Redacted.value(request.url)), cause =>
-							AuthError.make({
-								cause,
-								message: 'Enter a public HTTPS MCP URL without credentials or a fragment, outside the gateway itself.'
-							})
-						)
-						const server = yield* writeOutcome((yield* reads.client)('connections.add', {url}))
-						return Option.liftPredicate({id: server.id, period: request.period}, () => server.status !== 'Connected')
-					}),
-					Connect: request => Effect.succeedSome({id: request.id, period: request.period}),
-					SaveKey: Effect.fnUntraced(function* (request) {
+			const actionAtom = reads.runtime.fn(
+				Effect.fnUntraced(function* (request: Action) {
+					if (Action.isAnyOf(['Connect'])(request)) return Option.some({id: request.id, period: request.period})
+					if (Action.isAnyOf(['SaveKey'])(request)) {
 						yield* writeOutcome((yield* reads.client)('ai-proxy.setKey', request.input))
 						return Option.none<{id: ServerId; period: TimeFrame}>()
-					})
+					}
+					const url = yield* Effect.mapError(Schema.decodeEffect(ServerUrl)(Redacted.value(request.url)), cause =>
+						AuthError.make({
+							cause,
+							message: 'Enter a public HTTPS MCP URL without credentials or a fragment, outside the gateway itself.'
+						})
+					)
+					const server = yield* writeOutcome((yield* reads.client)('connections.add', {url}))
+					return Option.liftPredicate({id: server.id, period: request.period}, () => server.status !== 'Connected')
 				})
 			)
 			return request =>

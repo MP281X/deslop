@@ -10,55 +10,43 @@ import {
 	Layer,
 	Match,
 	Option,
-	Schema,
 	Stream,
 	String,
 	Struct,
 	pipe
 } from 'effect'
 
-import {McpSchema} from 'effect/ai'
 import {SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
-import {FetchHttpClient, Headers, HttpClient, HttpClientRequest} from 'effect/http'
+import type {Headers} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
-import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
+import {Migrator, SqlClient} from 'effect/sql'
 
-import {Auth} from '@deslop/runtime/server/auth'
-import {AuthError, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import type {Admin} from '@deslop/runtime/shared/auth'
-import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {
-	Connection,
-	ConnectionAccess,
-	ConnectionGeneration,
-	ConnectionState,
-	FailureReason,
-	McpCall,
-	McpUsageServer,
-	ServerHost,
-	ServerId
-} from './contract.ts'
+import {ConnectionGeneration, ServerHost, ServerId} from './contract.ts'
 import type {
 	ConnectionItem,
-	ConnectionTarget,
 	Discovery,
 	McpUsageReport,
 	ServerIdentity,
 	ServerUrl,
-	WatchedConnection
+	WatchedConnection,
+	ConnectionAccess,
+	ConnectionState,
+	Connection
 } from './contract.ts'
+import {makeDiscovery} from './discovery.ts'
 import {connectionFailure} from './failure.ts'
-import {serverIcons, serverName} from './metadata.ts'
+import {serverName} from './metadata.ts'
 import {migrations} from './migrations.ts'
+import {connectionStorage, removedServer} from './storage.ts'
 
-import {ConnectionGrant, ServerMetadata, connectable} from '#grants/contract.ts'
-import {challenge, discoverProvider} from '#grants/provider.ts'
+import type {ConnectionGrant} from '#grants/contract.ts'
 import {Upstreams} from '#upstreams/server.ts'
-import {UsageRange} from '#usage/contract.ts'
-import {shareUsageWindows, usageWindow} from '#usage/window.ts'
+import type {UsageRange} from '#usage/contract.ts'
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -70,13 +58,6 @@ declare module 'effect/reactivity/Reactivity' {
 export const gatewayUrl = Config.String('APP_URL')
 
 const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
-
-// The server's columns an update writes, to change only some of them.
-function editable(connection: Connection) {
-	return Struct.pick(connection, Struct.keys(Connection.update.fields))
-}
-
-const removedServer = AuthError.make({message: 'This MCP was removed. Add it again on the MCP page.'})
 
 // A server removed since it was listed answers as removed, not as missing storage.
 function existing<A, E>(found: Effect.Effect<Option.Option<A>, E>) {
@@ -137,271 +118,20 @@ export class Connections extends Context.Service<
 	static readonly make = Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		// Writes tell this Reactivity of their commits, so callers need none of their own.
-		const reactivity = yield* Reactivity.Reactivity
-		const withReactivity = Effect.provideService(Reactivity.Reactivity, reactivity)
+		const withReactivity = Effect.provideService(Reactivity.Reactivity, yield* Reactivity.Reactivity)
 		const origin = yield* gatewayUrl
-		const auth = yield* Auth
-		const upstreams = yield* Upstreams
 		const parent = pipe(String.split(new URL(origin).hostname, '.'), Array.drop(1), Array.join('.'))
-		// Only HTTPS subdomains of Gateway's parent domain receive the caller's identity.
-		function deslop(url: string) {
-			const target = new URL(url)
-			return target.protocol === 'https:' && String.isNonEmpty(parent) && String.endsWith(`.${parent}`)(target.hostname)
-		}
-
-		const connections = yield* SqlModel.makeRepository(Connection, {
-			idColumn: 'id',
-			spanPrefix: 'Connections',
-			tableName: Connection.table
-		})
-		// Each server's row with its status as of `now`.
-		function states(now: typeof DateTimeUtcFromFiniteMillis.Encoded, slim = false) {
-			const table = sql(Connection.table)
-			return sql`
-					SELECT ${Boolean.match(slim, {
-						onFalse: () => sql`${table}.*`,
-						onTrue: () => sql`generation, id, name, url, mode`
-					})}, CASE
-						WHEN mode <> 'oauth' THEN 'Connected'
-						WHEN serverId IS NULL THEN 'Not connected'
-						WHEN expiresAt <= ${now} AND refreshToken IS NULL THEN 'Expired'
-						ELSE 'Connected'
-					END AS status
-					FROM ${sql(Connection.table)} LEFT JOIN ${sql(ConnectionGrant.table)} ON serverId = id
-				`
-		}
-		// In the order they were added.
-		const listStates = SqlSchema.findAll({
-			Request: DateTimeUtcFromFiniteMillis,
-			Result: ConnectionState,
-			execute: now => sql`${states(now)} ORDER BY ${sql(Connection.table)}.rowid`
-		})
-		const findState = SqlSchema.findOneOption({
-			Request: Schema.Struct({id: Connection.fields.id, now: DateTimeUtcFromFiniteMillis}),
-			Result: ConnectionState,
-			execute: request => sql`${states(request.now)} WHERE id = ${request.id}`
-		})
-		const findTarget = SqlSchema.findOneOption({
-			Request: Schema.Struct({id: Connection.fields.id, now: DateTimeUtcFromFiniteMillis}),
-			Result: ConnectionAccess,
-			execute: request => sql`${states(request.now, true)} WHERE id = ${request.id}`
-		})
-		const findTaken = SqlSchema.findAll({
-			Request: Schema.Struct(Struct.pick(Connection.fields, ['id', 'url'])),
-			Result: Schema.Struct(Struct.pick(Connection.fields, ['id', 'url'])),
-			execute: request =>
-				sql`SELECT id, url FROM ${sql(Connection.table)} WHERE id = ${request.id} OR url = ${request.url}`
-		})
-		const deleteConnection = SqlSchema.findAll({
-			Request: Connection.fields.id,
-			Result: Schema.Struct(Struct.pick(Connection.fields, ['id'])),
-			execute: id => sql`DELETE FROM ${sql(Connection.table)} WHERE id = ${id} RETURNING id`
-		})
-		const saveGrant = SqlSchema.void({
-			Request: ConnectionGrant.insert,
-			execute: row => sql`INSERT OR REPLACE INTO ${sql(ConnectionGrant.table)} ${sql.insert(row)}`
-		})
-		const countCall = SqlSchema.void({
-			Request: Schema.Struct({...McpCall.fields, generation: ConnectionGeneration}),
-			execute: request => sql`
-					INSERT INTO ${sql(McpCall.table)} (serverId, at)
-					SELECT id, ${request.at} FROM ${sql(Connection.table)}
-					WHERE id = ${request.serverId} AND generation = ${request.generation}
-				`
-		})
-		// Every server, with its calls summed into the range's buckets.
-		const listCalls = SqlSchema.findAll({
-			Request: UsageRange,
-			Result: Schema.Struct({...McpUsageServer.fields, series: Schema.fromJsonString(McpUsageServer.fields.series)}),
-			execute: range => sql`
-					SELECT id, generation, (
-						SELECT json_group_array(json_object('at', at, 'calls', calls)) FROM (
-							SELECT at - at % ${range.size} AS at, count(*) AS calls FROM ${sql(McpCall.table)}
-							WHERE serverId = ${sql(Connection.table)}.id AND at >= ${range.from} AND at < ${range.to}
-							GROUP BY 1 ORDER BY 1
-						)
-					) AS series
-					FROM ${sql(Connection.table)}
-					ORDER BY rowid
-				`
-		})
-		const reports = yield* shareUsageWindows((period: TimeFrame) =>
-			Stream.provideService(
-				usageWindow(period, ['connectionCalls'], range =>
-					Effect.mapError(listCalls(range), connectionFailure('MCP storage failed'))
-				),
-				Reactivity.Reactivity,
-				reactivity
-			)
-		)
-		const fetch = yield* FetchHttpClient.Fetch
-		const probe = pipe(
-			yield* HttpClient.HttpClient,
-			HttpClient.withScope,
-			HttpClient.transformResponse(Effect.provideService(HttpClient.TracerPropagationEnabled, false))
-		)
+		const upstreams = yield* Upstreams
+		const discover = yield* makeDiscovery
+		const storage = yield* connectionStorage
 		const nonce = Effect.map((yield* SecureRandom.SecureRandom).randomBytes(32), Base64Url.encode)
 
-		// The server as it is now, if it is still the one a piece of work began with.
-		function current(id: ServerId, generation: ConnectionGeneration) {
-			return pipe(
-				connections.findById(id),
-				Effect.catchNoSuchElement,
-				Effect.map(Option.filter(found => found.generation === generation))
-			)
-		}
-		// The server is read again inside the write, so one removed or replaced meanwhile is left alone.
-		function change(
-			id: ServerId,
-			generation: ConnectionGeneration,
-			patch: (connection: Connection) => Partial<typeof Connection.update.Type>
-		) {
-			return pipe(
-				Effect.gen(function* () {
-					const found = Option.getOrUndefined(yield* current(id, generation))
-					if (found === undefined) return yield* removedServer
-					const before = editable(found)
-					const after = {...before, ...patch(found)}
-					if (Schema.toEquivalence(Connection.update)(before, after)) return
-					yield* Reactivity.mutation(connections.updateVoid(after), ['connections'])
-				}),
-				sql.withTransaction,
-				withReactivity,
-				asStorageAuthError
-			)
-		}
-		// A token write is not proof that this server's tools are available.
-		function authorize(
-			generation: ConnectionGeneration,
-			grant: typeof ConnectionGrant.insert.Type,
-			awaitingDiscovery: boolean
-		) {
-			return pipe(
-				Effect.gen(function* () {
-					if (awaitingDiscovery) {
-						const found = Option.getOrUndefined(yield* current(grant.serverId, generation))
-						if (found === undefined) return yield* removedServer
-						if (Option.isNone(found.error)) {
-							yield* connections.updateVoid({
-								...editable(found),
-								error: Option.some(FailureReason.cases.Unavailable.make({}))
-							})
-						}
-					} else if (
-						!Option.exists(
-							yield* findTarget({id: grant.serverId, now: yield* DateTime.now}),
-							target => target.generation === generation
-						)
-					) {
-						return yield* removedServer
-					}
-					yield* saveGrant(grant)
-				}),
-				Reactivity.mutation(['connections']),
-				sql.withTransaction,
-				withReactivity,
-				asStorageAuthError
-			)
-		}
-		// What an address answers to: a Deslop server takes the caller's identity, a public one needs nothing, and a provider with OAuth is read for its authorization server.
-		const discover = Effect.fnUntraced(function* (initial: ConnectionTarget, headers: Headers.Headers) {
-			const own = deslop(initial.url)
-			const access = yield* Boolean.match(own, {
-				onFalse: () => Effect.succeed(Headers.empty),
-				onTrue: () => Effect.map(auth.user(headers), user => Headers.fromInput({[ON_BEHALF_HEADER]: user.id}))
-			})
-			const available = Effect.fnUntraced(function* () {
-				const found = yield* upstreams.use(
-					Effect.succeed({headers: access, url: initial.url}),
-					client =>
-						Effect.map(client.listTools(), tools => ({
-							info: client.serverInfo,
-							instructions: client.instructions,
-							tools
-						})),
-					Option.none()
-				)
-				return {
-					...initial,
-					error: Option.none(),
-					icons: serverIcons(found.info),
-					instructions: found.instructions,
-					issuer: Option.none(),
-					mode: Boolean.match(own, {
-						onFalse: Function.constant('public' as const),
-						onTrue: Function.constant('deslop' as const)
-					}),
-					name: pipe(
-						Option.map(found.info, server => server.name),
-						Option.map(String.trim),
-						Option.filter(String.isNonEmpty),
-						Option.getOrElse(() => initial.name)
-					),
-					scope: Option.none(),
-					tools: Array.length(found.tools)
-				} satisfies typeof Connection.insert.Type
-			})
-			if (own) return yield* available()
-			const advertised = yield* pipe(
-				HttpClientRequest.post(initial.url, {
-					headers: {accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18'}
-				}),
-				HttpClientRequest.schemaBodyJson(McpSchema.JsonRpcRequest)({
-					id: 1,
-					jsonrpc: '2.0',
-					method: 'tools/list',
-					params: {}
-				}),
-				Effect.flatMap(request => probe.execute(request)),
-				Effect.map(challenge),
-				// Only the advertised challenge matters, even on a non-success status. Close before discovery.
-				Effect.scoped
-			)
-			const discovery = yield* discoverProvider(fetch, initial.url, advertised)
-			const resourceMetadata = Option.fromUndefinedOr(discovery.resourceMetadata)
-			const authorizationMetadata = Option.fromUndefinedOr(discovery.authorizationServerMetadata)
-			if (Option.exists(resourceMetadata, metadata => metadata.resource !== initial.url)) {
-				return yield* AuthError.make({message: 'The MCP metadata names a different resource URL.'})
-			}
-			return yield* Option.match(authorizationMetadata, {
-				onNone: available,
-				onSome: Effect.fnUntraced(function* (serverMetadata) {
-					const metadata = yield* Schema.decodeUnknownEffect(ServerMetadata)(serverMetadata)
-					yield* connectable(metadata)
-					return {
-						...initial,
-						error: Option.none(),
-						icons: [],
-						instructions: Option.none(),
-						issuer: Option.some(metadata.issuer),
-						mode: 'oauth',
-						name: pipe(
-							resourceMetadata,
-							Option.flatMap(found => Option.fromUndefinedOr(found.resource_name)),
-							Option.map(String.trim),
-							Option.filter(String.isNonEmpty),
-							Option.getOrElse(() => initial.name)
-						),
-						scope: Option.some(
-							advertised.scope ??
-								pipe(
-									resourceMetadata,
-									Option.flatMap(found => Option.fromUndefinedOr(found.scopes_supported)),
-									Option.getOrElse(() => []),
-									Array.join(' ')
-								)
-						),
-						tools: 0
-					} satisfies typeof Connection.insert.Type
-				})
-			})
-		})
 		const get = Effect.fn('Connections.get')(function* (id: ServerId) {
-			return yield* existing(findState({id, now: yield* DateTime.now}))
+			return yield* existing(storage.findState({id, now: yield* DateTime.now}))
 		})
 		const definitions = pipe(
 			DateTime.now,
-			Effect.flatMap(now => asStorageAuthError(listStates(now))),
+			Effect.flatMap(now => asStorageAuthError(storage.listStates(now))),
 			Effect.withSpan('Connections.definitions')
 		)
 		const list = Effect.map(
@@ -418,7 +148,7 @@ export class Connections extends Context.Service<
 					}
 					const added = AuthError.make({message: 'This MCP has already been added.'})
 					const base = ServerId.make(serverName(url) || 'mcp')
-					const taken = yield* asStorageAuthError(findTaken({id: base, url}))
+					const taken = yield* asStorageAuthError(storage.findTaken({id: base, url}))
 					if (Array.some(taken, row => row.url === url)) return yield* added
 					const suffix = pipe(
 						yield* nonce,
@@ -434,16 +164,17 @@ export class Connections extends Context.Service<
 					const row = yield* pipe(
 						discover(
 							{generation: ConnectionGeneration.make(yield* nonce), id, name: String.capitalize(base), url},
-							headers
+							headers,
+							parent
 						),
 						// Discovery takes seconds, so the URL and id are checked again where the server is saved.
-						Effect.flatMap(connection =>
-							pipe(
-								Effect.gen(function* () {
-									if (Array.isReadonlyArrayNonEmpty(yield* findTaken({id, url}))) return yield* added
-									yield* connections.insertVoid(connection)
+						Effect.flatMap(
+							Effect.fnUntraced(
+								function* (connection) {
+									if (Array.isReadonlyArrayNonEmpty(yield* storage.findTaken({id, url}))) return yield* added
+									yield* storage.connections.insertVoid(connection)
 									return connection
-								}),
+								},
 								Reactivity.mutation(['connections', 'connectionCalls']),
 								sql.withTransaction,
 								withReactivity
@@ -469,34 +200,40 @@ export class Connections extends Context.Service<
 					connectionFailure('Cannot add this MCP. Check its public HTTPS URL and OAuth discovery support')
 				)
 			),
-			authorize,
+			authorize: storage.authorize,
 			called: Effect.fn('Connections.called')(function* (id, generation) {
 				yield* Effect.annotateCurrentSpan('serverId', id)
 				yield* pipe(
-					countCall({at: yield* DateTime.now, generation, serverId: id}),
+					storage.countCall({at: yield* DateTime.now, generation, serverId: id}),
 					Reactivity.mutation(['connectionCalls']),
 					withReactivity,
 					Effect.catchCause(cause => Effect.logWarning('MCP usage could not be recorded', cause))
 				)
 			}),
-			change,
+			change: storage.change,
 			definitions,
 			get,
 			// The server's grant and calls go with it.
 			remove: Effect.fn('Connections.remove')(function* (id: ServerId) {
 				const connection = yield* get(id)
-				const removed = yield* pipe(
-					deleteConnection(id),
-					Reactivity.mutation(['connections', 'connectionCalls']),
-					withReactivity,
-					Effect.mapError(connectionFailure('Cannot change this MCP connection'))
-				)
-				if (Array.isReadonlyArrayEmpty(removed)) return yield* removedServer
+
+				if (
+					Array.isReadonlyArrayEmpty(
+						yield* pipe(
+							storage.deleteConnection(id),
+							Reactivity.mutation(['connections', 'connectionCalls']),
+							withReactivity,
+							Effect.mapError(connectionFailure('Cannot change this MCP connection'))
+						)
+					)
+				) {
+					return yield* removedServer
+				}
 				yield* upstreams.forget(connection.url)
 			}),
 			report: Effect.fn('Connections.report')(function* (id, generation, outcome) {
 				yield* Effect.annotateCurrentSpan({outcome: outcome._tag, serverId: id})
-				yield* change(id, generation, () =>
+				yield* storage.change(id, generation, () =>
 					Match.valueTags(outcome, {
 						Discovered: discovered => ({
 							error: Option.none(),
@@ -509,10 +246,10 @@ export class Connections extends Context.Service<
 				)
 			}),
 			target: Effect.fn('Connections.target')(function* (id: ServerId) {
-				return yield* existing(findTarget({id, now: yield* DateTime.now}))
+				return yield* existing(storage.findTarget({id, now: yield* DateTime.now}))
 			}),
 			usage: period =>
-				Stream.withSpan(reports(period), 'Connections.usage', {attributes: {period, 'rpc.stream': true}}),
+				Stream.withSpan(storage.reports(period), 'Connections.usage', {attributes: {period, 'rpc.stream': true}}),
 			// The list is read again after each change and once a minute, so an expired provider shows as expired.
 			watch: user =>
 				pipe(

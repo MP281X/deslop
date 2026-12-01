@@ -15,27 +15,6 @@ const byStanding = pipe(
 	)
 )
 
-function commentLine(comment: Comment) {
-	return Array.join(
-		[
-			`**${Option.getOrElse(comment.author, Function.constant('Someone'))}**`,
-			pipe(
-				comment.author_is_uploader,
-				Option.getOrElse(Function.constFalse),
-				Boolean.match({onFalse: Function.constant(''), onTrue: Function.constant(' (the uploader)')})
-			),
-			pipe(
-				comment.is_pinned,
-				Option.getOrElse(Function.constFalse),
-				Boolean.match({onFalse: Function.constant(''), onTrue: Function.constant(', pinned')})
-			),
-			Option.match(comment.like_count, {onNone: Function.constant(''), onSome: likes => `, ${likes} likes`}),
-			`: ${String.trim(comment.text)}`
-		],
-		''
-	)
-}
-
 export function captionTracks(media: MediaMetadata) {
 	const automatic = Record.keys(Option.getOrElse(media.automatic_captions, () => ({})))
 	const original = Option.orElse(media.language, () =>
@@ -101,13 +80,15 @@ export function ytDlpRun(args: readonly string[], proxy: Option.Option<string>) 
 
 // yt-dlp's stderr after it read its proxy from stdin, without the prompt for it and without the proxy's address or either part of its credentials.
 export function withoutProxy(stderr: string, proxy: string) {
-	const credentials = pipe(
-		Option.fromNullishOr(URL.parse(proxy)),
-		Option.match({onNone: () => [], onSome: url => [url.username, url.password]}),
-		Array.flatMap(part => [part, ...Option.toArray(Option.liftThrowable(decodeURIComponent)(part))])
-	)
 	return pipe(
-		[proxy, ...credentials],
+		[
+			proxy,
+			...pipe(
+				Option.fromNullishOr(URL.parse(proxy)),
+				Option.match({onNone: () => [], onSome: url => [url.username, url.password]}),
+				Array.flatMap(part => [part, ...Option.toArray(Option.liftThrowable(decodeURIComponent)(part))])
+			)
+		],
 		Array.filter(String.isNonEmpty),
 		// The whole address goes first, so its parts do not split it.
 		Array.sort(Order.flip(Order.mapInput(Order.Number, String.length))),
@@ -155,7 +136,35 @@ export function mediaMarkdown(media: MediaMetadata, link: string) {
 				Option.filter(comments => Array.isReadonlyArrayNonEmpty(comments)),
 				Option.map(
 					comments =>
-						`## Top comments\n\n${pipe(comments, Array.sort(byStanding), Array.take(40), Array.map(commentLine), Array.join('\n\n'))}`
+						`## Top comments\n\n${pipe(
+							comments,
+							Array.sort(byStanding),
+							Array.take(40),
+							Array.map((comment: Comment) =>
+								Array.join(
+									[
+										`**${Option.getOrElse(comment.author, Function.constant('Someone'))}**`,
+										pipe(
+											comment.author_is_uploader,
+											Option.getOrElse(Function.constFalse),
+											Boolean.match({onFalse: Function.constant(''), onTrue: Function.constant(' (the uploader)')})
+										),
+										pipe(
+											comment.is_pinned,
+											Option.getOrElse(Function.constFalse),
+											Boolean.match({onFalse: Function.constant(''), onTrue: Function.constant(', pinned')})
+										),
+										Option.match(comment.like_count, {
+											onNone: Function.constant(''),
+											onSome: likes => `, ${likes} likes`
+										}),
+										`: ${String.trim(comment.text)}`
+									],
+									''
+								)
+							),
+							Array.join('\n\n')
+						)}`
 				)
 			)
 		]),
@@ -170,46 +179,42 @@ export function captionTranscript(input: {authored: boolean; vtt: string}) {
 		String.split('\n\n'),
 		Array.flatMap(block => {
 			const lines = String.split(block, '\n')
+			const found = Option.getOrUndefined(Array.findFirstWithIndex(lines, String.includes('-->')))
+			if (found === undefined) return []
+			const [timing, index] = found
+			const times = pipe(
+				timing,
+				String.split(' --> '),
+				Array.map(time =>
+					pipe(
+						time,
+						String.split(' '),
+						Array.headNonEmpty,
+						String.split(':'),
+						Array.map(Number.parse),
+						Option.all,
+						Option.map(Array.reduce(0, (total, part: number) => total * 60 + part)),
+						Option.filter(Schema.is(Schema.Finite)),
+						Option.map(Duration.seconds)
+					)
+				)
+			)
 			return pipe(
-				Array.findFirstWithIndex(lines, String.includes('-->')),
-				Option.map(found => {
-					const [timing, index] = found
-					const times = pipe(
-						timing,
-						String.split(' --> '),
-						Array.map(time =>
-							pipe(
-								time,
-								String.split(' '),
-								Array.headNonEmpty,
-								String.split(':'),
-								Array.map(Number.parse),
-								Option.all,
-								Option.map(parts => Array.reduce(parts, 0, (total, part) => total * 60 + part)),
-								Option.filter(Schema.is(Schema.Finite)),
-								Option.map(Duration.seconds)
-							)
-						)
+				lines,
+				Array.drop(index + 1),
+				Array.map(line => ({
+					end: Array.lastNonEmpty(times),
+					start: Array.headNonEmpty(times),
+					text: pipe(
+						line,
+						String.replaceAll(/<[^>]+>/gu, ''),
+						String.replaceAll('&nbsp;', ' '),
+						String.replaceAll('&lt;', '<'),
+						String.replaceAll('&gt;', '>'),
+						String.replaceAll('&amp;', '&'),
+						String.trim
 					)
-					return pipe(
-						lines,
-						Array.drop(index + 1),
-						Array.map(line => ({
-							end: Array.lastNonEmpty(times),
-							start: Array.headNonEmpty(times),
-							text: pipe(
-								line,
-								String.replaceAll(/<[^>]+>/gu, ''),
-								String.replaceAll('&nbsp;', ' '),
-								String.replaceAll('&lt;', '<'),
-								String.replaceAll('&gt;', '>'),
-								String.replaceAll('&amp;', '&'),
-								String.trim
-							)
-						}))
-					)
-				}),
-				Option.getOrElse(Array.empty)
+				}))
 			)
 		}),
 		Array.filter(cue => String.isNonEmpty(cue.text))

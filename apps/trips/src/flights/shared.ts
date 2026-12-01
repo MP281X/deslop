@@ -2,16 +2,7 @@ import {Array, DateTime, Duration, Number, Option, Order, Record, Result, Schema
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
-import type {
-	Flight,
-	FlightList,
-	FlightTracking,
-	FlightPhase,
-	Place,
-	Segment,
-	Traveller,
-	TravelTime
-} from './contract.ts'
+import type {Flight, FlightList, FlightTracking, Place, Traveller, TravelTime} from './contract.ts'
 
 export const HOUR = Duration.hours(1)
 
@@ -99,14 +90,12 @@ export function daysBetween(from: DateTime.Utc, fromZone: string, to: DateTime.U
 }
 
 // The days a clock lands after or before the day it set out, as boarding passes print it: " +1", " −1" or nothing.
-function dayMark(days: number) {
-	if (days === 0) return ''
-	if (days > 0) return ` +${days}`
-	return ` −${-days}`
-}
-
 export function arrivalClockOf(flight: Flight) {
-	return `${clockIn(arrivalOf(flight), flight.to.timeZone)}${dayMark(daysBetween(departureOf(flight), flight.from.timeZone, arrivalOf(flight), flight.to.timeZone))}`
+	const clock = clockIn(arrivalOf(flight), flight.to.timeZone)
+	const days = daysBetween(departureOf(flight), flight.from.timeZone, arrivalOf(flight), flight.to.timeZone)
+	if (days === 0) return clock
+	if (days > 0) return `${clock} +${days}`
+	return `${clock} −${-days}`
 }
 
 // Soonest first, live delays included.
@@ -122,15 +111,20 @@ export function routeOf(flight: Flight) {
 
 // A field the newer ticket leaves out keeps what the older one printed.
 export const HORIZON = Duration.hours(47)
+
 const TRACKED = Duration.hours(46)
+
 const CHECK_CUTS = {
 	day: Duration.hours(24),
 	near: Duration.hours(3),
 	ready: Duration.minutes(90),
 	sixHours: Duration.hours(6)
 }
+
 const AFTER_DEPARTURE = Duration.minutes(30)
+
 const BEFORE_LANDING = Duration.minutes(45)
+
 const AFTER_LANDING = Duration.minutes(15)
 
 // In the air every quarter hour, and every five minutes from 45 minutes before the landing to a quarter hour after it.
@@ -143,22 +137,6 @@ function airbornePace(flight: Flight, now: DateTime.Utc) {
 		return Duration.minutes(5)
 	}
 	return Duration.minutes(15)
-}
-
-// On the ground the pace quickens at each cutover, inclusive: every two minutes only from 90 minutes out, while the gate is unknown and before the booked departure, then every five.
-function groundPace(flight: Flight, now: DateTime.Utc) {
-	const left = DateTime.distance(now, departureOf(flight))
-	if (Duration.isGreaterThan(left, CHECK_CUTS.day)) return Duration.hours(6)
-	if (Duration.isGreaterThan(left, CHECK_CUTS.sixHours)) return Duration.hours(3)
-	if (Duration.isGreaterThan(left, CHECK_CUTS.near)) return Duration.minutes(30)
-	if (Duration.isGreaterThan(left, CHECK_CUTS.ready)) return Duration.minutes(10)
-	if (
-		DateTime.isLessThan(now, flight.departs) &&
-		!Option.exists(flight.live, live => Option.isSome(live.departureGate))
-	) {
-		return Duration.minutes(2)
-	}
-	return Duration.minutes(5)
 }
 
 // A flight it never reported landing is let go two hours after it was due.
@@ -187,14 +165,27 @@ export function checkEvery(flight: Flight, now: DateTime.Utc) {
 	) {
 		return Option.some(airbornePace(flight, now))
 	}
-	return Option.some(groundPace(flight, now))
+
+	// On the ground the pace quickens at each cutover, inclusive: every two minutes only from 90 minutes out, while the gate is unknown and before the booked departure, then every five.
+	const left = DateTime.distance(now, departureOf(flight))
+	if (Duration.isGreaterThan(left, CHECK_CUTS.day)) return Option.some(Duration.hours(6))
+	if (Duration.isGreaterThan(left, CHECK_CUTS.sixHours)) return Option.some(Duration.hours(3))
+	if (Duration.isGreaterThan(left, CHECK_CUTS.near)) return Option.some(Duration.minutes(30))
+	if (Duration.isGreaterThan(left, CHECK_CUTS.ready)) return Option.some(Duration.minutes(10))
+	if (
+		DateTime.isLessThan(now, flight.departs) &&
+		!Option.exists(flight.live, live => Option.isSome(live.departureGate))
+	) {
+		return Option.some(Duration.minutes(2))
+	}
+	return Option.some(Duration.minutes(5))
 }
 
 function graceOf(every: Duration.Duration) {
 	return pipe(every, Duration.times(2), Duration.sum(Duration.minutes(2)))
 }
 
-function knownAirborne(flight: Flight) {
+export function knownAirborne(flight: Flight) {
 	return !cancelledOf(flight) && Option.exists(flight.live, live => live.state === 'airborne')
 }
 
@@ -232,7 +223,7 @@ function isStale(flight: Flight, now: DateTime.Utc) {
 }
 
 // What FlightAware last said while its reports keep coming; once stale, the clock speaks for it.
-function reported(flight: Flight, now: DateTime.Utc) {
+export function reported(flight: Flight, now: DateTime.Utc) {
 	return Option.filter(flight.live, () => !isStale(flight, now))
 }
 
@@ -307,7 +298,7 @@ export function gateAt(flight: Flight, now: DateTime.Utc) {
 }
 
 // Landed counts as arrived on the phone, the island and the server alike. A report that still has it flying wins over an estimate that passed.
-function arrived(flight: Flight, now: DateTime.Utc) {
+export function arrived(flight: Flight, now: DateTime.Utc) {
 	if (Option.exists(flight.live, live => live.state === 'arrived' || live.state === 'landed')) return true
 	if (knownAirborne(flight)) return false
 	return Option.isNone(reported(flight, now)) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(flight))
@@ -319,195 +310,6 @@ export function afterArrival(flight: Flight, now: DateTime.Utc, grace: Duration.
 		DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(flight), grace)) &&
 		(arrived(flight, now) || cancelledOf(flight) || Option.exists(flight.live, live => live.state === 'diverted'))
 	)
-}
-
-// A day of flying: each flight leaves from where the one before it lands. One Live Activity follows it, handed from flight to flight at each landing.
-export type Journey = Array.NonEmptyReadonlyArray<Flight>
-
-// "45 min", or "1h 15m" from an hour.
-export function spanLabel(span: Duration.Duration) {
-	const minutes = Number.max(0, Number.round(Duration.toMinutes(span), 0))
-	if (minutes < 60) return `${minutes} min`
-	return `${Math.floor(minutes / 60)}h ${String.padStart(2, '0')(`${Number.remainder(minutes, 60)}`)}m`
-}
-
-export function divertedOf(flight: Flight) {
-	return Option.exists(flight.live, live => live.state === 'diverted')
-}
-
-// The change from `feeder` to `flight` as it stands now, and as booked; it is tight under an hour or once it shrank by fifteen minutes.
-export function changeOf(feeder: Flight, flight: Flight) {
-	if (divertedOf(feeder)) return Option.none()
-	const booked = DateTime.distance(feeder.arrives, flight.departs)
-	const now = DateTime.distance(arrivalOf(feeder), departureOf(flight))
-	return Option.some({
-		booked,
-		now,
-		tight:
-			Duration.isLessThan(now, HOUR) ||
-			Duration.isLessThanOrEqualTo(now, Duration.subtract(booked, Duration.minutes(15)))
-	})
-}
-
-// The whole minutes a flight leaves after its booked time, as every alert and screen counts them: 14 min 30 s late is 14.
-export function delayOf(flight: Flight) {
-	return Math.floor(Duration.toMinutes(DateTime.distance(flight.departs, departureOf(flight))))
-}
-
-// The whole minutes it lands after its booked time, counted as a departure's are.
-export function landingDelayOf(flight: Flight) {
-	return Math.floor(Duration.toMinutes(DateTime.distance(flight.arrives, arrivalOf(flight))))
-}
-
-// Boarding as the pass prints it, moved by the delay and never earlier; half an hour before departure without a pass.
-export function boardsAt(flight: Flight) {
-	return Option.match(flight.boardingAt, {
-		onNone: () => DateTime.subtractDuration(departureOf(flight), Duration.minutes(30)),
-		onSome: at => DateTime.addDuration(at, Duration.minutes(Number.max(0, delayOf(flight))))
-	})
-}
-
-// The day's activity opens three hours before the first departure, or a quarter of an hour before leaving home when that is earlier.
-export function autoStartOf(journey: Journey, travel: readonly TravelTime[]) {
-	const first = Array.headNonEmpty(journey)
-	const early = DateTime.subtractDuration(first.departs, Duration.hours(3))
-	return pipe(
-		leaveByOf(first, travel),
-		Option.map(at => DateTime.min(early, DateTime.subtractDuration(at, Duration.minutes(15)))),
-		Option.getOrElse(() => early)
-	)
-}
-
-// One step of the day: its flight, its phase, and the time the ring drains from `since` to `deadline`; the bar's current part fills over its own span.
-export type Step = {
-	deadline: Option.Option<DateTime.Utc>
-	flight: Flight
-	gate: ReturnType<typeof gateAt>
-	index: number
-	phase: FlightPhase
-	segment: Segment
-	segmentSince: DateTime.Utc
-	segmentUntil: DateTime.Utc
-	since: DateTime.Utc
-}
-
-type Span = {since: DateTime.Utc; until: DateTime.Utc}
-
-type StepAt = {flight: Flight; index: number; phase: FlightPhase; segment: Segment}
-
-function step(at: StepAt, since: DateTime.Utc, deadline: Option.Option<DateTime.Utc>, span?: Span) {
-	return {
-		...at,
-		deadline,
-		segmentSince: span?.since ?? since,
-		segmentUntil: span?.until ?? Option.getOrElse(deadline, () => since),
-		since
-	} satisfies Omit<Step, 'gate'>
-}
-
-// Off the ground: FlightAware saw it take off, or without its reports the clock passed the departure. Leaving the gate is not taking off.
-function airborne(flight: Flight, now: DateTime.Utc) {
-	if (knownAirborne(flight)) return true
-	return Option.isNone(reported(flight, now)) && DateTime.isGreaterThanOrEqualTo(now, departureOf(flight))
-}
-
-// The first flight on the way to its airport: leave by, then airport by, then its gate.
-function firstStep(journey: Journey, now: DateTime.Utc, travel: readonly TravelTime[]) {
-	const flight = Array.headNonEmpty(journey)
-	const start = autoStartOf(journey, travel)
-	const toAirport = {since: start, until: airportByOf(flight)}
-	const leave = leaveByOf(flight, travel)
-	if (Option.exists(leave, by => DateTime.isLessThan(now, by))) {
-		return step({flight, index: 0, phase: 'leave', segment: 0}, start, leave, toAirport)
-	}
-	if (DateTime.isLessThan(now, airportByOf(flight))) {
-		return step(
-			{flight, index: 0, phase: 'airport', segment: 0},
-			Option.getOrElse(leave, () => start),
-			Option.some(airportByOf(flight)),
-			toAirport
-		)
-	}
-	return step({flight, index: 0, phase: 'gate', segment: 1}, airportByOf(flight), Option.some(boardsAt(flight)))
-}
-
-function takeoffOf(flight: Flight) {
-	return pipe(
-		flight.live,
-		Option.flatMap(live => Option.orElse(live.takeoffActual, () => live.departureActual)),
-		Option.getOrElse(() => departureOf(flight))
-	)
-}
-
-// A flight that will not fly, that flew or that is flying; none while it is still on the ground.
-function flownStep(flight: Flight, index: number, now: DateTime.Utc) {
-	const flying = {since: takeoffOf(flight), until: arrivalOf(flight)}
-	if (cancelledOf(flight)) {
-		return Option.some(step({flight, index, phase: 'cancelled', segment: 0}, flight.departs, Option.none()))
-	}
-	if (Option.exists(flight.live, live => live.state === 'diverted')) {
-		return Option.some(step({flight, index, phase: 'diverted', segment: 3}, takeoffOf(flight), Option.none(), flying))
-	}
-	if (arrived(flight, now)) {
-		return Option.some(step({flight, index, phase: 'landed', segment: 3}, arrivalOf(flight), Option.none(), flying))
-	}
-	if (airborne(flight, now)) {
-		return Option.some(
-			step(
-				{flight, index, phase: 'airborne', segment: 3},
-				takeoffOf(flight),
-				Option.liftPredicate(flying.until, at => DateTime.isLessThan(now, at)),
-				flying
-			)
-		)
-	}
-	return Option.none()
-}
-
-export function currentLegIndexOf(flights: FlightList, now: DateTime.Utc) {
-	return Array.findFirstIndex(
-		flights,
-		flight => !cancelledOf(flight) && !arrived(flight, now) && !airborneReportExpired(flight, now)
-	)
-}
-
-// The first leg still to land, or the last once all have. An expired report yields to a current leg without counting as a landing.
-export function legIndexOf(journey: Journey, now: DateTime.Utc) {
-	const index = pipe(
-		journey,
-		Array.findFirstIndex(flight => cancelledOf(flight) || !arrived(flight, now)),
-		Option.getOrElse(() => journey.length - 1)
-	)
-	if (!airborneReportExpired(journey[index] ?? Array.headNonEmpty(journey), now)) return index
-	return Option.getOrElse(currentLegIndexOf(journey, now), () => index)
-}
-
-// Where the day stands at its flight; at a landing the day goes on to the next flight's gate.
-export function stepOf(journey: Journey, now: DateTime.Utc, travel: readonly TravelTime[]) {
-	const index = legIndexOf(journey, now)
-	const flight = journey[index] ?? Array.headNonEmpty(journey)
-	const timed = Option.getOrElse(flownStep(flight, index, now), () => {
-		// Pushed back from the gate and not yet off the ground.
-		if (Option.exists(reported(flight, now), live => live.state === 'departed')) {
-			return step({flight, index, phase: 'taxiing', segment: 2}, departureOf(flight), Option.none(), {
-				since: boardsAt(flight),
-				until: departureOf(flight)
-			})
-		}
-		if (DateTime.isGreaterThanOrEqualTo(now, boardsAt(flight))) {
-			return step({flight, index, phase: 'boarding', segment: 2}, boardsAt(flight), Option.some(departureOf(flight)))
-		}
-		return pipe(
-			journey,
-			Array.get(index - 1),
-			Option.match({
-				onNone: () => firstStep(journey, now, travel),
-				onSome: feeder =>
-					step({flight, index, phase: 'gate', segment: 1}, arrivalOf(feeder), Option.some(boardsAt(flight)))
-			})
-		)
-	})
-	return {...timed, gate: gateAt(flight, now)} satisfies Step
 }
 
 export function cityOf(place: Place) {
@@ -523,6 +325,7 @@ export function directionsTo(place: Place) {
 }
 
 type Drop = typeof Drop.Type
+
 const Drop = Schema.fromJsonString(
 	Schema.Struct({addressLine1: Schema.String, latitude: Schema.Finite, longitude: Schema.Finite})
 )

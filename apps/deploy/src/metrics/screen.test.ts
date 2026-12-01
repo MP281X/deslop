@@ -9,7 +9,6 @@ import {
 	cpuPercentOf,
 	diskReadings,
 	machineReadings,
-	processRows,
 	summary,
 	workloadSeries,
 	workloadUsage
@@ -17,6 +16,7 @@ import {
 import {processKey} from './shared.ts'
 
 import {AppId, InventoryItem, ItemId, Process, UnitId} from '#inventory/contract.ts'
+import {processRows} from '#processes/screen.ts'
 
 const MIB = 1024 ** 2
 

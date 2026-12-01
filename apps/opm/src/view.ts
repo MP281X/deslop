@@ -1,4 +1,4 @@
-import {Array, Boolean, Equal} from 'effect'
+import {Array, Boolean, Equal, Function, Option} from 'effect'
 
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, Stale, ToolbarOptions} from '@deslop/components/model'
@@ -8,8 +8,8 @@ import {styles} from '@deslop/components/styles'
 import type {OpmScreen} from '#app'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
-import type {ChapterRow} from '#chapters/shared.ts'
 import {chapterEmpty, chapterGrid, chapterRows, chapterSearch, toolbarOf} from '#chapters/view.ts'
+import type {ChapterRow} from '#library/screen.ts'
 
 // The pieces the hosts draw differently: the covers and their grid, the reader's pages, the notices and how the library, the reader and the list beside it sit in the page.
 export type ChapterDrawing<H, C, S> = Components<H, C, S> & {
@@ -76,71 +76,63 @@ export function chapterContents<H, C, S>(host: H, ui: ChapterDrawing<H, C, S>, p
 }
 
 // The problem that takes the page's place: a sign-in or refusal the shell found, a route that is not one, or chapters that did not load.
-function problemOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
-	const problem = shellProblem(host, ui, screen)
-	if (problem !== undefined) return problem
-	if (!screen.failed) return undefined
-	return problemScreen(host, ui, {retry: screen.retry, text: 'Couldn’t load chapters'})
-}
-
-function readerOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
-	if (screen.reader === undefined) return undefined
-	return ui.reader(host, screen, screen.reader)
-}
 
 // The chapters: a grid of covers where the page is wide, else the rows of one section; the shared loading and empty views stand in while they are not known.
-function libraryOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
-	return {
-		list: {
-			empty: chapterEmpty(host, screen, ui),
-			leading: ui.image(host, {pixel: true, size: 22, source: ui.mark}),
-			rows: Boolean.match(screen.chapters.empty, {
-				onFalse: () => (_active: unknown, wide: boolean) =>
-					ui.chapters(
-						host,
-						chapterPane(screen, {
-							active: !screen.waiting && screen.reader === undefined,
-							grid: wide,
-							id: `${screen.series}:library`
-						})
-					),
-				onTrue: () => {
-					if (screen.chapters.query === '') return undefined
-					return () => chapterEmpty(host, screen, ui)
-				}
-			}),
-			state: Boolean.match(screen.waiting, {
-				onFalse: () =>
-					Boolean.match(screen.stale, {
-						onFalse: () => ({state: 'ready'}),
-						onTrue: () => ({retry: screen.retryCatalogue, state: 'stale', text: 'Chapters may be out of date'})
-					}),
-				onTrue: () => ({state: 'loading'})
-			}),
-			title: 'OPM',
-			toolbar: {actions: Array.filter(toolbarOf(screen), action => action.repeatsList === true), choose: screen.choose},
-			top: ui.view(host, {style: {paddingBottom: 8}}, [ui.text(host, styles.heading, SERIES_NAMES[screen.series])])
-		},
-		search: chapterSearch(screen),
-		selection: screen.selection
-	} satisfies SearchableLibrary<C>
-}
-
-function besideOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
-	if (screen.reader === undefined || !screen.wide || screen.listHidden) return undefined
-	if (screen.waiting) return ui.skeleton(host)
-	if (screen.chapters.empty) return chapterEmpty(host, screen, ui)
-	return ui.chapters(host, chapterPane(screen, {active: true, grid: false, id: `${screen.series}:beside`}))
-}
 
 export function Workspace<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
-	const problem = problemOf(host, screen, ui)
+	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
+	if (screen.failed) return problemScreen(host, ui, {retry: screen.retry, text: 'Couldn’t load chapters'})
 	return ui.stage(host, screen, {
-		library: libraryOf(host, screen, ui),
-		list: besideOf(host, screen, ui),
+		library: {
+			list: {
+				empty: chapterEmpty(host, screen, ui),
+				leading: ui.image(host, {pixel: true, size: 22, source: ui.mark}),
+				rows: Boolean.match(screen.chapters.empty, {
+					onFalse: () => (_active: unknown, wide: boolean) =>
+						ui.chapters(
+							host,
+							chapterPane(screen, {
+								active: !screen.waiting && screen.reader === undefined,
+								grid: wide,
+								id: `${screen.series}:library`
+							})
+						),
+					onTrue: () => {
+						if (screen.chapters.query === '') return undefined
+						return () => chapterEmpty(host, screen, ui)
+					}
+				}),
+				state: Boolean.match(screen.waiting, {
+					onFalse: () =>
+						Boolean.match(screen.stale, {
+							onFalse: () => ({state: 'ready'}),
+							onTrue: () => ({retry: screen.retryCatalogue, state: 'stale', text: 'Chapters may be out of date'})
+						}),
+					onTrue: () => ({state: 'loading'})
+				}),
+				title: 'OPM',
+				toolbar: {
+					actions: Array.filter(toolbarOf(screen), action => action.repeatsList === true),
+					choose: screen.choose
+				},
+				top: ui.view(host, {style: {paddingBottom: 8}}, [ui.text(host, styles.heading, SERIES_NAMES[screen.series])])
+			},
+			search: chapterSearch(screen),
+			selection: screen.selection
+		} satisfies SearchableLibrary<C>,
+		list: Boolean.match(screen.reader !== undefined && screen.wide && !screen.listHidden, {
+			onFalse: Function.constUndefined,
+			onTrue: () => {
+				if (screen.waiting) return ui.skeleton(host)
+				if (screen.chapters.empty) return chapterEmpty(host, screen, ui)
+				return ui.chapters(host, chapterPane(screen, {active: true, grid: false, id: `${screen.series}:beside`}))
+			}
+		}),
 		notice: accountNotice(host, ui, screen.accountSignOut.problem),
-		reader: readerOf(host, screen, ui),
+		reader: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(screen.reader), reader => ui.reader(host, screen, reader))
+		),
 		readingNotice: {
 			...(screen.stale && {catalogue: {retry: screen.retryCatalogue, text: 'Chapters may be out of date'}}),
 			...(screen.saveProblem !== undefined && {save: screen.saveProblem})

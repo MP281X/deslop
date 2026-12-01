@@ -4,13 +4,11 @@ import {
 	Boolean,
 	Context,
 	DateTime,
-	Duration,
 	Effect,
 	Function,
 	HashSet,
 	Layer,
 	Option,
-	Queue,
 	Ref,
 	Result,
 	Schema,
@@ -23,23 +21,23 @@ import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
-import {Activity, ActivityProps, ActivityPropsJson, ChannelId, Retirement, ShowAction} from './contract.ts'
+import {Activity, ActivityProps, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
 import type {Leg} from './contract.ts'
+import {activityPhones, holds, ridesActivity, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
+import type {Span} from './policy.ts'
+import {ACTIVITY_NAME, UNSTARTED, retirements} from './retirements.ts'
 import {islandOf, flightWords} from './shared.ts'
 import {startAnswers} from './start.ts'
 
 import type {Flight, FlightId, TravelTime} from '#flights/contract.ts'
-import {line, stepOf} from '#flights/shared.ts'
-import type {Journey} from '#flights/shared.ts'
+import {line} from '#flights/shared.ts'
+import {stepOf} from '#journey/shared.ts'
+import type {Journey} from '#journey/shared.ts'
 import type {Device} from '#push/contract.ts'
 import {PushError} from '#push/contract.ts'
-import {cooldowns} from '#push/cooldown.ts'
 import {payloadFingerprints} from '#push/payload.ts'
-import {activityPhones, holds, ridesActivity, ridingAlerts, showPlan, startAlert, urgencyOf} from '#push/policy.ts'
-import type {Alert, Span} from '#push/policy.ts'
-import {Push, asPushError, asPushReadError, asPushSaveError} from '#push/server.ts'
-
-const ACTIVITY_NAME = 'JourneyActivity'
+import type {Alert} from '#push/policy.ts'
+import {Push, asPushReadError, asPushSaveError} from '#push/server.ts'
 
 const SCHEMES: Record.ReadonlyRecord<string, string> = {
 	'xyz.mp281x.trips': 'trips',
@@ -47,7 +45,6 @@ const SCHEMES: Record.ReadonlyRecord<string, string> = {
 }
 
 // A channel written down before its start is sent was never retired, so it carries the epoch where a retired one carries the time it was; that tells it from a started channel whose end Apple took, whose activity may be gone.
-const UNSTARTED = DateTime.makeUnsafe(0)
 
 // The day an activity shows, and the flight it is at.
 type Showing = {flight: Flight; journey: Journey; leg: Leg; now: DateTime.Utc; props: ActivityProps; window: Span}
@@ -62,7 +59,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const push = yield* Push
 		const apns = yield* Apns
 		const starts = yield* startAnswers
-		const retries = yield* cooldowns
 		const fingerprint = yield* payloadFingerprints
 
 		const activities = yield* SqlModel.makeRepository(Activity, {
@@ -111,47 +107,11 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				UPDATE activities SET abandonedUpdate = ${row.payload} WHERE channel = ${row.channel} AND endedAt IS NULL
 			`
 		})
-		const listRetirements = SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: Retirement,
-			execute: () => sql`SELECT * FROM ${sql(Retirement.table)} ORDER BY retiredAt`
-		})
-		const findRetirement = SqlSchema.findOneOption({
-			Request: ChannelId,
-			Result: Retirement,
-			execute: channel => sql`SELECT * FROM ${sql(Retirement.table)} WHERE channel = ${channel}`
-		})
-		// A channel that never started has no content to end; one that started and was ended is retired, with or without its activity.
-		const findUnstarted = SqlSchema.findOneOption({
-			Request: Schema.String,
-			Result: Retirement,
-			execute: bundle => sql`
-				SELECT * FROM ${sql(Retirement.table)}
-				WHERE bundle = ${bundle} AND props IS NULL AND retiredAt = ${DateTime.toEpochMillis(UNSTARTED)}
-				LIMIT 1
-			`
-		})
-		const endSent = SqlSchema.void({
-			Request: ChannelId,
-			execute: channel => sql`UPDATE ${sql(Retirement.table)} SET props = NULL WHERE channel = ${channel}`
-		})
-		const forgetRetirement = SqlSchema.void({
-			Request: ChannelId,
-			execute: channel => sql`DELETE FROM ${sql(Retirement.table)} WHERE channel = ${channel}`
-		})
-		const recordRetirement = SqlSchema.void({
-			Request: Retirement.insert,
-			execute: row => sql`INSERT INTO ${sql(Retirement.table)} ${sql.insert(row)} ON CONFLICT (channel) DO NOTHING`
-		})
 		const forgetEndedBefore = SqlSchema.void({
 			Request: Schema.DateTimeUtcFromMillis,
 			execute: time => sql`DELETE FROM ${sql(Activity.table)} WHERE endedAt < ${time}`
 		})
-		// Signals that a retirement was written; signals sent while the worker is busy make one more pass, not one each.
-		const retiring = yield* Queue.sliding<void>(1)
-		const wake = Queue.offer(retiring, undefined)
-		// Channels whose start is in flight, which the worker leaves to it; known in memory only, so after a crash the worker deletes them.
-		const starting = yield* Ref.make(HashSet.empty<ChannelId>())
+		const channels = yield* retirements
 		// Channels Apple answered it no longer has, until the activity of each is forgotten; known in memory only, so a restart asks Apple once more.
 		const lost = yield* Ref.make(HashSet.empty<ChannelId>())
 
@@ -171,7 +131,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					Option.match({
 						onNone: () => Effect.void,
 						onSome: finished =>
-							recordRetirement({
+							channels.recordRetirement({
 								bundle: finished.bundle,
 								channel: finished.channel,
 								props: Option.some(finished.props),
@@ -182,7 +142,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				sql.withTransaction,
 				asPushSaveError
 			)
-			yield* wake
+			yield* channels.wake
 		})
 
 		// A channel is written down as owed before its start is sent, so a crash or a refused start leaves it for the worker to delete; the transaction that saves the started activity removes that row, and the one it replaces is retired in it.
@@ -193,10 +153,10 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		) {
 			const channel = ChannelId.make(yield* apns.createChannel(target.bundle))
 			yield* Effect.acquireUseRelease(
-				Ref.update(starting, HashSet.add(channel)),
+				Ref.update(channels.starting, HashSet.add(channel)),
 				Effect.fnUntraced(function* () {
 					yield* asPushSaveError(
-						recordRetirement({bundle: target.bundle, channel, props: Option.none(), retiredAt: UNSTARTED})
+						channels.recordRetirement({bundle: target.bundle, channel, props: Option.none(), retiredAt: UNSTARTED})
 					)
 					yield* starts.settle(yield* apns.startActivity(target, showing.leg, channel, body), target)
 					const row = {
@@ -211,13 +171,13 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 						startedAt: showing.now
 					}
 					yield* pipe(
-						forgetRetirement(channel),
+						channels.forgetRetirement(channel),
 						Effect.andThen(findRunning(row)),
 						Effect.tap(
 							Option.match({
 								onNone: () => Effect.void,
 								onSome: activity =>
-									recordRetirement({
+									channels.recordRetirement({
 										bundle: activity.bundle,
 										channel: activity.channel,
 										props: Option.some(activity.props),
@@ -225,19 +185,19 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 									})
 							})
 						),
-						Effect.tap(() => startActivity(row)),
+						Effect.andThen(startActivity(row)),
 						sql.withTransaction,
 						asPushSaveError
 					)
 				}),
-				() => pipe(starting, Ref.update(HashSet.remove(channel)), Effect.andThen(wake))
+				() => pipe(channels.starting, Ref.update(HashSet.remove(channel)), Effect.andThen(channels.wake))
 			)
 		})
 
 		// A start waits while Apple has not confirmed deleting an earlier channel of its app that never started, so an outage makes no more channels; an ended activity's channel awaiting its delete does not hold one.
 		const launch = Effect.fnUntraced(function* (target: Device, showing: Showing) {
 			if (yield* starts.isHeld(target)) return
-			if (Option.isSome(yield* asPushReadError(findUnstarted(target.bundle)))) {
+			if (Option.isSome(yield* asPushReadError(channels.findUnstarted(target.bundle)))) {
 				return yield* PushError.make({message: 'Apple has not confirmed deleting the channel of an earlier start.'})
 			}
 			const body = {
@@ -258,74 +218,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			})
 		})
 
-		// The end goes first; the retirement is forgotten only after Apple deleted the channel or answered that it never will, so a throttled answer or a restart leaves it for the next pass, and an end Apple accepted is sent again when Trips stops before it saved that it was sent.
-		const retire = Effect.fnUntraced(
-			function* (retirement: Retirement, now: DateTime.Utc) {
-				if (yield* retries.held(`retire ${retirement.channel}`)) return
-				yield* Option.match(retirement.props, {
-					onNone: () => Effect.void,
-					onSome: Effect.fnUntraced(function* (props) {
-						const answer = yield* apns.broadcast(
-							retirement.bundle,
-							retirement.channel,
-							{
-								'content-state': {name: ACTIVITY_NAME, props: yield* Schema.encodeEffect(ActivityPropsJson)(props)},
-								'dismissal-date': DateTime.toEpochSeconds(DateTime.addDuration(now, Duration.minutes(10))),
-								event: 'end',
-								timestamp: DateTime.toEpochSeconds(now)
-							},
-							10,
-							now
-						)
-						if (ApnsAnswer.isAnyOf(['Refused', 'Retry'])(answer)) {
-							return yield* PushError.make({cause: answer, message: 'Apple did not accept the Live Activity end.'})
-						}
-						if (ApnsAnswer.isAnyOf(['Accepted'])(answer)) yield* asPushSaveError(endSent(retirement.channel))
-						// A dead channel or permanently invalid end has no end still to send; try its delete.
-					})
-				})
-				const deleted = yield* asPushError('Apple was not asked to delete the Live Activity channel.')(
-					apns.deleteChannel(retirement.bundle, retirement.channel)
-				)
-				if (ApnsAnswer.isAnyOf(['Refused', 'Retry'])(deleted)) {
-					return yield* PushError.make({cause: deleted, message: 'Apple did not delete the Live Activity channel.'})
-				}
-				yield* asPushSaveError(forgetRetirement(retirement.channel))
-			},
-			(effect, retirement) => Effect.tapError(effect, () => retries.defer(`retire ${retirement.channel}`))
-		)
-
-		// A channel whose start is in flight is that start's until it saves the activity or fails.
-		const retireUnlessStarting = Effect.fnUntraced(function* (listed: Retirement, now: DateTime.Utc) {
-			if (HashSet.has(yield* Ref.get(starting), listed.channel)) return
-			// Read again, since the start may have saved the channel as an activity after the list was read.
-			yield* Option.match(yield* asPushReadError(findRetirement(listed.channel)), {
-				onNone: () => Effect.void,
-				onSome: current => retire(current, now)
-			})
-		})
-
-		// Claims every pending retirement at start, after each signal, and each minute for the answers Apple asked to retry.
-		yield* pipe(
-			Effect.gen(function* () {
-				if (!apns.enabled) return
-				const now = yield* DateTime.now
-				yield* Effect.forEach(
-					yield* asPushReadError(listRetirements()),
-					retirement =>
-						Effect.ignore(retireUnlessStarting(retirement, now), {
-							log: 'Warn',
-							message: 'A Live Activity channel was not retired'
-						}),
-					{concurrency: 1, discard: true}
-				)
-			}),
-			Effect.ignore({log: 'Warn', message: 'The Live Activity retirements could not be read'}),
-			Effect.andThen(Effect.timeoutOrElse(Queue.take(retiring), {duration: '1 minute', orElse: () => Effect.void})),
-			Effect.forever,
-			Effect.forkScoped
-		)
-
 		// Keep Apple's last accepted projection. An update and the alerts it carried share one commit.
 		const refresh = Effect.fnUntraced(function* (
 			activity: Activity,
@@ -335,7 +227,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		) {
 			if (HashSet.has(yield* Ref.get(lost), activity.channel)) return yield* forget(activity)
 			const key = `refresh ${activity.channel}`
-			if (yield* retries.held(key)) return
+			if (yield* channels.retries.held(key)) return
 			const shown = yield* Schema.encodeEffect(ActivityPropsJson)(activity.props)
 			const next = yield* Schema.encodeEffect(ActivityPropsJson)(showing.props)
 			if (next === shown && Array.isReadonlyArrayEmpty(riding)) return
@@ -366,19 +258,17 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					}),
 					showing.now
 				),
-				() => retries.defer(key)
+				() => channels.retries.defer(key)
 			)
 			const phones = activityPhones(devices, activity)
 			const deliver = push.record(
-				Array.flatMap(riding, item =>
-					Array.map(phones, device => ({
-						category: item.alert.category,
-						flightId: item.flightId,
-						sentAt: showing.now,
-						token: device.token,
-						value: Option.fromUndefinedOr(item.alert.value)
-					}))
-				)
+				Array.cartesianWith(riding, phones, (item, device) => ({
+					category: item.alert.category,
+					flightId: item.flightId,
+					sentAt: showing.now,
+					token: device.token,
+					value: Option.fromUndefinedOr(item.alert.value)
+				}))
 			)
 			yield* ApnsAnswer.match(answer, {
 				Accepted: () =>
@@ -390,8 +280,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					),
 				ChannelGone: () => forget(activity),
 				DeadToken: () => finish(activity, showing.now),
-				Refused: () => retries.defer(key),
-				Retry: () => retries.defer(key),
+				Refused: () => channels.retries.defer(key),
+				Retry: () => channels.retries.defer(key),
 				TooLarge: () => asPushSaveError(abandonUpdate({channel: activity.channel, payload}))
 			})
 		})
@@ -403,20 +293,20 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			devices: readonly Device[],
 			activity: Activity
 		) {
-			const each = yield* Effect.forEach(
-				journey,
-				Effect.fnUntraced(function* (flight) {
-					const candidates = alerts[flight.id] ?? []
-					if (!Array.some(candidates, ridesActivity)) return Array.empty<Riding>()
-					const receipts = yield* push.receipts(flight.id)
-					return Array.map(
-						ridingAlerts(candidates, receipts.sent, receipts.delivered, devices, activity),
-						alert => ({alert, flightId: flight.id}) satisfies Riding
-					)
-				}),
-				{concurrency: 1}
+			return pipe(
+				yield* Effect.forEach(
+					journey,
+					Effect.fnUntraced(function* (flight) {
+						const candidates = alerts[flight.id] ?? []
+						if (!Array.some(candidates, ridesActivity)) return {alerts: Array.empty<Alert>(), flight}
+						const receipts = yield* push.receipts(flight.id)
+						return {alerts: ridingAlerts(candidates, receipts.sent, receipts.delivered, devices, activity), flight}
+					}),
+					{concurrency: 1}
+				),
+				Array.flatMap(part => Array.cartesian([part.flight.id], part.alerts)),
+				Array.map(pair => ({alert: pair[1], flightId: pair[0]}))
 			)
-			return Array.flatten(each)
 		})
 
 		return {
@@ -460,7 +350,9 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 							!holds(activity, window)
 					),
 					Effect.forEach(
-						activity => Effect.map(Effect.result(finish(activity, now)), result => ({bundle: activity.bundle, result})),
+						Effect.fnUntraced(function* (activity) {
+							return {bundle: activity.bundle, result: yield* Effect.result(finish(activity, now))}
+						}),
 						{concurrency: 1}
 					)
 				)
@@ -472,17 +364,15 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				)
 				const outcomes = yield* Effect.forEach(
 					showPlan(state.devices, state.activities, journey, window),
-					action => {
+					Effect.fnUntraced(function* (action) {
 						if (!ShowAction.isAnyOf(['launch'])(action)) {
-							return Effect.result(
-								Effect.flatMap(ridingOf(journey, context.alerts, state.devices, action.target), riding =>
-									refresh(action.target, showing, riding, state.devices)
-								)
-							)
+							const riding = yield* Effect.result(ridingOf(journey, context.alerts, state.devices, action.target))
+							if (Result.isFailure(riding)) return riding
+							return yield* Effect.result(refresh(action.target, showing, riding.success, state.devices))
 						}
-						if (Array.contains(held, action.target.bundle)) return Effect.result(Effect.void)
-						return Effect.result(launch(action.target, showing))
-					},
+						if (Array.contains(held, action.target.bundle)) return yield* Effect.result(Effect.void)
+						return yield* Effect.result(launch(action.target, showing))
+					}),
 					{concurrency: 1}
 				)
 				yield* Option.match(

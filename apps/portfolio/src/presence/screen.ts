@@ -38,18 +38,18 @@ export const cursorPublisher = Effect.fnUntraced(function* (moves: Stream.Stream
 		return Stream.unwrap(
 			Effect.gen(function* () {
 				const joined = yield* Deferred.make<void>()
-				const last = yield* Ref.get(published)
+				const last = Option.getOrUndefined(yield* Ref.get(published))
 				const pending = pipe(
 					moves,
 					Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
-					Stream.dropWhile(move => Option.exists(last, sent => !hasMeaningfulMove(sent, move))),
+					Stream.dropWhile(move => last !== undefined && !hasMeaningfulMove(last, move)),
 					Stream.changesWith((previous, next) => !hasMeaningfulMove(previous, next)),
 					Stream.buffer({capacity: 1, strategy: 'sliding'}),
 					Stream.throttle({cost: Array.length, duration: '50 millis', units: 1}),
 					Stream.tap(move =>
 						pipe(
 							send(move),
-							Effect.tap(() => Ref.set(published, Option.some(move))),
+							Effect.andThen(Ref.set(published, Option.some(move))),
 							Effect.ignore({log: 'Debug', message: 'The cursor move did not reach the room'})
 						)
 					)
@@ -104,28 +104,26 @@ const sceneAtom = Atom.keepAlive(
 		Stream.unwrap(
 			Effect.gen(function* () {
 				const identity = yield* get.result(identityAtom)
+				const call = yield* RpcClient
 				const withMoves = yield* cursorPublisher(AtomRegistry.toStream(get.registry, ownCursorAtom))
 
 				// A dropped socket can rejoin, but retrying an unreadable scene will not repair it.
 				return keepValueThroughOutages(
 					get,
 					pipe(
-						Stream.unwrap(
-							Effect.map(RpcClient, call =>
-								withMoves(call('presence.join', {...identity, color: get.once(ownColorAtom)}), cursor =>
-									call('presence.move', cursor)
-								)
-							)
+						withMoves(
+							Stream.suspend(() => call('presence.join', {...identity, color: get.once(ownColorAtom)})),
+							cursor => call('presence.move', cursor)
 						),
-						Stream.tap(scene =>
-							Effect.sync(() => {
-								pipe(
-									scene.visitors,
-									Array.findFirst(visitor => visitor.id === scene.own && visitor.color !== get.once(ownColorAtom)),
-									Option.map(visitor => get.set(ownColorAtom, visitor.color))
-								)
-							})
-						),
+						Stream.map(scene => {
+							for (const visitor of scene.visitors) {
+								if (visitor.id === scene.own && visitor.color !== get.once(ownColorAtom)) {
+									get.set(ownColorAtom, visitor.color)
+									break
+								}
+							}
+							return scene
+						}),
 						Stream.mapAccum(
 							() => ({bots: [], trails: [], visitors: []}),
 							(previous: {bots: Visitors; trails: Visitors; visitors: Visitors}, update: Scene) => {
@@ -186,18 +184,6 @@ export class Recolor extends Command.Service<Recolor>()('Portfolio/Recolor', {ar
 	)
 }
 
-function pointerMoves(pointer: Stream.Stream<MoveVisitor>) {
-	return Stream.unwrap(
-		Effect.map(AtomRegistry.AtomRegistry, registry =>
-			pipe(
-				pointer,
-				Stream.tap(move => Effect.sync(() => registry.set(ownCursorAtom, Option.some(move)))),
-				Stream.drain
-			)
-		)
-	)
-}
-
 export function presenceSubscriptions(host: PresenceHost) {
 	return [
 		Subscription.make(
@@ -228,7 +214,18 @@ export function presenceSubscriptions(host: PresenceHost) {
 				)
 			)
 		),
-		Subscription.make('pointer', pointerMoves(host.pointer)),
+		Subscription.make(
+			'pointer',
+			Stream.unwrap(
+				Effect.map(AtomRegistry.AtomRegistry, registry =>
+					pipe(
+						host.pointer,
+						Stream.tap(move => Effect.sync(() => registry.set(ownCursorAtom, Option.some(move)))),
+						Stream.drain
+					)
+				)
+			)
+		),
 		Subscription.make(
 			'resize',
 			Stream.map(host.resize, viewport => Message.Resized({viewport}))

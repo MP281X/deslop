@@ -1,0 +1,273 @@
+import type {Cause, SchemaIssue} from 'effect'
+import {Array, Duration, Effect, Function, Match, Option, Schedule, Schema, Struct, pipe} from 'effect'
+
+import type {PlatformError} from 'effect/PlatformError'
+import {Reactivity} from 'effect/reactivity'
+import type {SqlClient} from 'effect/sql'
+import {SqlError, SqlModel, SqlSchema} from 'effect/sql'
+
+import type {UserId} from '@deslop/runtime/shared/auth'
+
+import type {newNote} from './changes.ts'
+import {changeNote} from './changes.ts'
+import {Note, NoteChange, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry} from './contract.ts'
+import type {Capture, CaptureLocation, Organization} from './contract.ts'
+import {indexNotes} from './migrations.ts'
+import {retirement} from './retirement.ts'
+import type {Runs} from './runs.ts'
+
+import {reconcileOrganization} from '#tags/tags.ts'
+
+export function asStorageNotesError(
+	cause:
+		| SqlError.SqlError
+		| Schema.SchemaError
+		| SchemaIssue.Issue
+		| PlatformError
+		| Cause.NoSuchElementError
+		| NotesError
+) {
+	// A NotesError already says what happened, such as a deleted note's retired id.
+	if (Schema.is(NotesError)(cause)) return cause
+	return NotesError.make({cause, message: 'The notes or their files could not be read or written.'})
+}
+
+export const asNotesError = Effect.mapError(asStorageNotesError)
+
+function detailKeys(id: NoteId) {
+	return {noteDetail: [id], notes: []}
+}
+
+// SQLite waits its busy timeout for the write lock before it reports the database locked, so a retryable SQL error, wrapped or not, is a database still busy; any other storage failure is not helped by waiting.
+function busy(error: unknown) {
+	const cause = pipe(
+		Match.value(error),
+		Match.when(Schema.is(NotesError), failure => failure.cause),
+		Match.orElse(Function.identity)
+	)
+	return SqlError.isSqlError(cause) && cause.isRetryable
+}
+
+const patiently = Schedule.modifyDelay(Schedule.exponential('1 second'), step =>
+	Effect.succeed(Duration.min(step.duration, Duration.seconds(30)))
+)
+
+// What a provider answered, or the end of a run, is tried again with a growing pause until the database takes it: dropping it would ask the provider, and charge, again. A stop or a removal interrupts the wait.
+function untilStored<A, E, R>(write: Effect.Effect<A, E, R>) {
+	// oxlint-disable-next-line @deslop/coding-standards/retry-policy -- Only a busy database is retried, and the write is the one way an answer already paid for is kept; a bound would drop it and ask the provider again.
+	return Effect.retry(write, {schedule: patiently, while: busy})
+}
+
+// The notes' rows and files, and what keeps them in step: the writes of a capture, an upload, a removal and each step of organizing, and the state that lets a run and a request take turns.
+export const noteWrites = Effect.fnUntraced(function* (
+	sql: SqlClient.SqlClient,
+	runs: Runs['Service'],
+	reactivity: Reactivity.Reactivity
+) {
+	function reindex(id: NoteId) {
+		return indexNotes(sql, sql`id = ${id}`)
+	}
+
+	const notes = yield* SqlModel.makeRepository(Note, {idColumn: 'id', spanPrefix: 'Notes', tableName: Note.table})
+
+	// Locally canonical links join immediately; shortened links join after background resolution.
+	const findSaved = SqlSchema.findOneOption({
+		Request: Schema.Struct({id: NoteId, url: Schema.OptionFromNullOr(Schema.String)}),
+		Result: Note,
+		execute: request => sql`
+				SELECT * FROM notes WHERE id = ${request.id} OR url = ${request.url}
+				ORDER BY id = ${request.id} DESC
+				LIMIT 1
+			`
+	})
+	const findResolved = SqlSchema.findOneOption({
+		Request: Schema.Struct({id: NoteId, url: Schema.String}),
+		Result: Note,
+		execute: request => sql`
+				SELECT * FROM notes WHERE id != ${request.id} AND url = ${request.url}
+				ORDER BY createdAt, id LIMIT 1
+			`
+	})
+	const retired = retirement(sql)
+	const retire = SqlSchema.void({
+		Request: RetiredNote.insert,
+		execute: row => sql`INSERT OR REPLACE INTO ${sql(RetiredNote.table)} ${sql.insert(row)}`
+	})
+	// Tags in use, most used first, with their definitions.
+	const listTagEntries = SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: TagEntry,
+		execute: () => sql`
+				SELECT tags.name, tags.definition, count(*) AS count
+				FROM note_tags JOIN tags ON tags.name = note_tags.tag
+				GROUP BY tags.name
+				ORDER BY count DESC, tags.name
+			`
+	})
+	// A tag keeps the definition it was first given; one first used without a definition takes the next it is given.
+	const defineTags = SqlSchema.void({
+		Request: Schema.NonEmptyArray(Tag.insert),
+		execute: rows => sql`
+				INSERT INTO ${sql(Tag.table)} ${sql.insert(rows)}
+				ON CONFLICT (name) DO UPDATE SET definition = coalesce(definition, excluded.definition)
+			`
+	})
+	const insertNoteTags = SqlSchema.void({
+		Request: Schema.NonEmptyArray(NoteTag.insert),
+		execute: rows => sql`INSERT INTO ${sql(NoteTag.table)} ${sql.insert(rows)}`
+	})
+	const deleteNoteTags = SqlSchema.void({
+		Request: NoteId,
+		execute: id => sql`DELETE FROM ${sql(NoteTag.table)} WHERE noteId = ${id}`
+	})
+
+	function findNote(id: NoteId) {
+		return pipe(notes.findById(id), Effect.catchNoSuchElement, asNotesError)
+	}
+
+	// Store a transition against the note the caller reread inside its write transaction, so an intervening change survives and a note removed meanwhile stays removed.
+	function storeChange(note: Note, update: NoteChange) {
+		return pipe(
+			Match.value(changeNote(note, update)),
+			Match.tag('Unchanged', () => Effect.void),
+			// The id stays retired, so a late resend of its capture cannot bring the note back.
+			Match.tag('Removed', () =>
+				pipe(
+					notes.delete(note.id),
+					Effect.andThen(
+						retire({
+							id: note.id,
+							mergedInto: pipe(
+								Match.value(update),
+								Match.tag('remove', removal => removal.into),
+								Match.orElse(() => Option.none<NoteId>())
+							)
+						})
+					),
+					Reactivity.mutation({...detailKeys(note.id), noteRetirements: []})
+				)
+			),
+			Match.tag('Changed', changed =>
+				pipe(
+					notes.update(Struct.pick(changed.note, Struct.keys(Note.update.fields))),
+					Effect.andThen(reindex(note.id)),
+					Reactivity.mutation(detailKeys(note.id))
+				)
+			),
+			Match.exhaustive
+		)
+	}
+
+	function changeIn(id: NoteId, update: NoteChange) {
+		return Effect.flatMap(
+			findNote(id),
+			Option.match({onNone: () => Effect.void, onSome: note => storeChange(note, update)})
+		)
+	}
+
+	// Called in the transaction that leaves the note organizing: once it commits, the person has asked again, the claim looks at once and the run links back to this request.
+	function organizeLater(id: NoteId) {
+		return Effect.flatMap(Effect.option(Effect.currentSpan), request =>
+			sql.afterCommit(
+				Effect.andThen(runs.requested(id, request), reactivity.invalidate({noteDetail: [id], stashProgress: []}))
+			)
+		)
+	}
+
+	// Only a new share asks a failed note again; resending the same capture pays for nothing.
+	const share = Effect.fnUntraced(function* (
+		saved: Note,
+		capture: Capture,
+		requester: UserId,
+		location?: CaptureLocation
+	) {
+		if (saved.id === capture.id) return
+		yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))
+		if (saved.status === 'failed' || runs.isUnrecorded(saved.id)) {
+			yield* changeIn(saved.id, NoteChange.cases.retry.make({requester}))
+			yield* sql.afterCommit(Effect.asVoid(runs.cancel(saved.id)))
+			yield* organizeLater(saved.id)
+		}
+	})
+
+	const writeOrganization = Effect.fnUntraced(function* (
+		note: Note,
+		found: ReturnType<typeof reconcileOrganization>,
+		read: string
+	) {
+		yield* deleteNoteTags(note.id)
+		yield* Array.match(found.tags, {
+			onEmpty: () => Effect.void,
+			onNonEmpty: tags =>
+				Effect.andThen(
+					defineTags(tags),
+					insertNoteTags(Array.map(tags, (entry, position) => ({noteId: note.id, position, tag: entry.name})))
+				)
+		})
+		yield* storeChange(note, NoteChange.cases.organize.make({organization: found.organization, read}))
+	})
+
+	return {
+		// A change a run stores.
+		change: (id: NoteId, update: NoteChange) =>
+			pipe(changeIn(id, update), sql.withTransaction, runs.exclusive, asNotesError),
+		changeIn,
+		findNote,
+		findResolved,
+		findSaved,
+		// A new note is searchable and waits for a claim from the transaction that saves it.
+		insertNote: Effect.fnUntraced(function* (note: ReturnType<typeof newNote>) {
+			return yield* pipe(
+				Note.insert.makeEffect(note),
+				Effect.flatMap(notes.insert),
+				Effect.tap(() => reindex(note.id)),
+				Effect.tap(() => organizeLater(note.id)),
+				Reactivity.mutation(detailKeys(note.id))
+			)
+		}),
+		listTagEntries,
+		organizeLater,
+		// The organized note, its tags and their definitions land together or not at all, and watchers hear of it once it commits; a note removed meanwhile stays removed, and words shared after `read` stay visible.
+		organized: Effect.fnUntraced(function* (id: NoteId, organization: Organization, read: string) {
+			return yield* pipe(
+				Effect.flatMap(
+					findNote(id),
+					Option.match({
+						onNone: () => Effect.void,
+						onSome: note =>
+							Effect.flatMap(listTagEntries(), entries =>
+								writeOrganization(
+									note,
+									reconcileOrganization(organization, Array.map(entries, Struct.get('name'))),
+									read
+								)
+							)
+					})
+				),
+				sql.withTransaction,
+				runs.exclusive,
+				untilStored,
+				asNotesError
+			)
+		}),
+		// A change that stores a provider's answer or settles the run; each try takes the permit on its own, so the pause before the next does not hold it.
+		persist: Effect.fnUntraced(function* (id: NoteId, update: NoteChange) {
+			return yield* pipe(
+				changeIn(id, update),
+				sql.withTransaction,
+				// A share must see an unrecorded run as soon as its final write fails for good.
+				Effect.tapError(error => {
+					if (!NoteChange.isAnyOf(['stop'])(update) || busy(error)) return Effect.void
+					return Effect.andThen(runs.unrecord(id), reactivity.invalidate({noteDetail: [id], stashProgress: []}))
+				}),
+				runs.exclusive,
+				untilStored,
+				asNotesError
+			)
+		}),
+		retire,
+		retired,
+		share,
+		storeChange
+	}
+})

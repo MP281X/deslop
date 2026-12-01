@@ -2,7 +2,7 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Layer, Queue, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Layer, Queue, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -41,21 +41,15 @@ it.layer(layer)(test =>
 		Effect.fnUntraced(function* () {
 			const telemetry = yield* Telemetry
 			const ingestion = yield* Ingestion
-			const views = yield* Effect.forEach(
-				[ID, ID],
-				id =>
-					Effect.gen(function* () {
-						const view = yield* Queue.unbounded<TraceRead>()
-						yield* pipe(
-							telemetry.watchTrace(id),
-							Stream.runForEach(read => Queue.offer(view, read)),
-							Effect.forkChild
-						)
-						return view
-					}),
-				{concurrency: 1}
-			)
-			const marks = Effect.forEach(views, queue => Effect.map(Queue.take(queue), read => read._tag), {concurrency: 1})
+			const views = [yield* Queue.unbounded<TraceRead>(), yield* Queue.unbounded<TraceRead>()]
+			for (const view of views) {
+				yield* pipe(
+					telemetry.watchTrace(ID),
+					Stream.runForEach(read => Queue.offer(view, read)),
+					Effect.forkChild
+				)
+			}
+			const marks = Effect.forEach(views, queue => Effect.map(Queue.take(queue), Struct.get('_tag')), {concurrency: 1})
 			assert.deepStrictEqual(yield* marks, ['Missing', 'Missing'])
 
 			const traces = yield* spans([records])

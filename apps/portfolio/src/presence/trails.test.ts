@@ -30,23 +30,6 @@ it('adds only the cursors that moved or changed colour, keeping the latest 180 p
 	)
 })
 
-// What the page showed when every pass was its own 22% square, each painted source-over the ones before it on a white page.
-function stacked(passes: readonly (readonly [number, number, number])[]) {
-	return Array.map([0, 1, 2] as const, channel =>
-		Array.reduce(passes, 255, (below, color) => 0.22 * color[channel] + 0.78 * below)
-	)
-}
-
-// The cell's one square on the same white page.
-function painted(cell: {fill: string; opacity: number}) {
-	return pipe(
-		cell.fill,
-		String.slice(4, -1),
-		String.split(' '),
-		Array.map(channel => cell.opacity * Option.getOrThrow(Number.parse(channel)) + (1 - cell.opacity) * 255)
-	)
-}
-
 it('paints one cell per grid step, blending every pass over it as stacked translucent squares do', () => {
 	const cells = trailCells([at('a', 0, 0), at('a', 0.04, 0, '#4385be'), at('a', 0, 0, '#4385be')], VIEWPORT)
 	assert.deepStrictEqual(
@@ -60,26 +43,24 @@ it('paints one cell per grid step, blending every pass over it as stacked transl
 		]
 	)
 	// Oldest pass first: the first cell was crossed orange, orange, then blue; the middle ones orange then blue; the last blue twice.
-	const passes = [
+
+	for (const pass of Array.zip(cells, [
 		[ORANGE, ORANGE, BLUE],
 		[ORANGE, BLUE],
 		[ORANGE, BLUE],
 		[ORANGE, BLUE],
 		[BLUE, BLUE]
-	]
-	pipe(
-		cells,
-		Array.zip(passes),
-		Array.forEach(cell => {
-			pipe(
-				painted(cell[0]),
-				Array.zip(stacked(cell[1])),
-				Array.forEach(channel => {
-					assert.closeTo(channel[0], channel[1], 1e-3)
-				})
+	])) {
+		const [cell, colors] = pass
+		const channels = pipe(cell.fill, String.slice(4, -1), String.split(' '))
+		for (const channel of [0, 1, 2] as const) {
+			assert.closeTo(
+				cell.opacity * Option.getOrThrow(Number.parse(Array.getUnsafe(channels, channel))) + (1 - cell.opacity) * 255,
+				Array.reduce(colors, 255, (below, color) => 0.22 * color[channel] + 0.78 * below),
+				1e-3
 			)
-		})
-	)
+		}
+	}
 	// A repeated colour keeps its hue and darkens with each pass.
 	assert.deepStrictEqual(
 		Option.map(Array.last(cells), cell => cell.opacity),

@@ -104,13 +104,15 @@ function layer(tags: string[], status: Member['status'] = member.status, tailnet
 					asAuthError('Cannot read the tailnet owner')
 				),
 				whois: Effect.fnUntraced(function* (address) {
-					const found = yield* pipe(
-						Schema.decodeEffect(WhoisJson)(
-							`{"Node": {}, "UserProfile": ${Boolean.match(address === '100.64.0.2', {onFalse: () => OWNER, onTrue: () => OTHER})}}`
-						),
-						asAuthError('Cannot identify the tailnet caller')
-					)
-					return {...found, Node: {Tags: tags}}
+					return {
+						...(yield* pipe(
+							Schema.decodeEffect(WhoisJson)(
+								`{"Node": {}, "UserProfile": ${Boolean.match(address === '100.64.0.2', {onFalse: () => OWNER, onTrue: () => OTHER})}}`
+							),
+							asAuthError('Cannot identify the tailnet caller')
+						)),
+						Node: {Tags: tags}
+					}
 				})
 			})
 		),

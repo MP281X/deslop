@@ -26,24 +26,31 @@ const INITIAL = {
 const activity = Effect.fnUntraced(function* (holdUpdate?: Effect.Effect<void>) {
 	const pushes = yield* Queue.unbounded<{event: unknown; token: typeof UPDATE}>()
 	const states = yield* SubscriptionRef.make<Option.Option<SaveState>>(Option.some(INITIAL))
-	const services = yield* Layer.build(
-		Layer.provide(
-			SaveActivities.layer,
-			Layer.mock(Apns, {
-				enabled: true,
-				sendToDevice: Effect.fnUntraced(function* (
-					target: Parameters<Apns['Service']['sendToDevice']>[0],
-					_type: Parameters<Apns['Service']['sendToDevice']>[1],
-					payload: Parameters<Apns['Service']['sendToDevice']>[2]
-				) {
-					yield* Queue.offer(pushes, {event: payload.aps['event'], token: target.token})
-					if (payload.aps['event'] === 'update' && holdUpdate !== undefined) yield* holdUpdate
-					return ApnsAnswer.cases.Accepted.make({channel: Option.none(), reason: Option.none(), status: 200})
-				})
-			})
-		)
-	)
-	return {actions: Context.get(services, SaveActivities), pushes, states}
+
+	return {
+		actions: Context.get(
+			yield* Layer.build(
+				Layer.provide(
+					SaveActivities.layer,
+					Layer.mock(Apns, {
+						enabled: true,
+						sendToDevice: Effect.fnUntraced(function* (
+							target: Parameters<Apns['Service']['sendToDevice']>[0],
+							_type: Parameters<Apns['Service']['sendToDevice']>[1],
+							payload: Parameters<Apns['Service']['sendToDevice']>[2]
+						) {
+							yield* Queue.offer(pushes, {event: payload.aps['event'], token: target.token})
+							if (payload.aps['event'] === 'update' && holdUpdate !== undefined) yield* holdUpdate
+							return ApnsAnswer.cases.Accepted.make({channel: Option.none(), reason: Option.none(), status: 200})
+						})
+					})
+				)
+			),
+			SaveActivities
+		),
+		pushes,
+		states
+	}
 })
 
 it.live(

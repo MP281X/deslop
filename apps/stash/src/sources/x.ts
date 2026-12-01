@@ -39,43 +39,42 @@ export function tikTokExtraction(
 }
 
 // A block's entity ranges name entityMap entries by their key; links and code blocks live there.
-function articleText(article: FxArticle) {
-	// findFirst used the first entry when a source repeated a key.
-	const entities = HashMap.fromIterable(
-		Array.map(Array.reverse(article.content.entityMap), entity => [entity.key, entity] as const)
-	)
-	const lines = Array.filterMap(article.content.blocks, block => {
-		const attached = Array.filterMap(block.entityRanges, range =>
-			pipe(
-				entities,
-				HashMap.get(`${range.key}`),
-				Option.flatMap(entity => Option.orElse(entity.value.data.markdown, () => entity.value.data.url)),
-				Result.fromOption(Function.constUndefined)
-			)
-		)
-		const text = pipe([String.trim(block.text), ...attached], Array.filter(String.isNonEmpty), Array.join(' '))
-		if (String.isEmpty(text)) return Result.failVoid
-		return Result.succeed(
-			pipe(
-				Match.value(block.type),
-				Match.when('header-one', () => `# ${text}`),
-				Match.when('header-two', () => `## ${text}`),
-				Match.when('header-three', () => `### ${text}`),
-				Match.when('unordered-list-item', () => `- ${text}`),
-				Match.when('ordered-list-item', () => `1. ${text}`),
-				Match.when('blockquote', () => `> ${text}`),
-				Match.orElse(() => text)
-			)
-		)
-	})
-	return `# ${article.title}\n\n${Array.join(lines, '\n\n')}`
-}
-
 function said(post: FxPost) {
 	return pipe(
 		[
 			`**${post.author.name} (@${post.author.screen_name})**: ${plainText(post.text)}`,
-			Option.match(post.article, {onNone: Function.constant(''), onSome: articleText})
+			Option.match(post.article, {
+				onNone: Function.constant(''),
+				onSome: (article: FxArticle) => {
+					// findFirst used the first entry when a source repeated a key.
+					const entities = HashMap.fromIterable(
+						Array.map(
+							Array.reverse(article.content.entityMap),
+							entity => [entity.key, Option.firstSomeOf([entity.value.data.markdown, entity.value.data.url])] as const
+						)
+					)
+					const lines = Array.filterMap(article.content.blocks, block => {
+						const attached = Array.filterMap(block.entityRanges, range =>
+							pipe(entities, HashMap.get(`${range.key}`), Option.flatten, Result.fromOption(Function.constUndefined))
+						)
+						const text = pipe([String.trim(block.text), ...attached], Array.filter(String.isNonEmpty), Array.join(' '))
+						if (String.isEmpty(text)) return Result.failVoid
+						return Result.succeed(
+							pipe(
+								Match.value(block.type),
+								Match.when('header-one', () => `# ${text}`),
+								Match.when('header-two', () => `## ${text}`),
+								Match.when('header-three', () => `### ${text}`),
+								Match.when('unordered-list-item', () => `- ${text}`),
+								Match.when('ordered-list-item', () => `1. ${text}`),
+								Match.when('blockquote', () => `> ${text}`),
+								Match.orElse(() => text)
+							)
+						)
+					})
+					return `# ${article.title}\n\n${Array.join(lines, '\n\n')}`
+				}
+			})
 		],
 		Array.filter(String.isNonEmpty),
 		Array.join('\n\n')
@@ -114,7 +113,6 @@ export function conversationPlan(conversation: FxConversation, status: FxPost, q
 	const replies: readonly FxPost[] = Option.getOrElse(conversation.replies, () => [])
 	const byId = HashMap.fromIterable(Array.map(Array.reverse(replies), post => [post.id, post] as const))
 	// The author's follow-ups answer the saved post or an earlier follow-up; the author's answers to readers stay replies.
-
 	const followUps = pipe(
 		replies,
 		Array.filter(post => post.author.id === status.author.id),

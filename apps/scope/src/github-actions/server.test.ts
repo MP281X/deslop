@@ -2,6 +2,7 @@ import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
 import {
+	Struct,
 	Array,
 	Context,
 	DateTime,
@@ -55,15 +56,6 @@ const JOB = Schema.decodeSync(WorkflowJob)({
 const TRACE = TraceId.make('00000000000000000000000100000001')
 const STEP = {spanId: SpanId.make('3000000000002001'), traceId: TRACE}
 
-function firstStepLogs(telemetry: typeof Telemetry.Service) {
-	return pipe(
-		telemetry.watchDiagnostic({after: Option.none(), id: TRACE, span: Option.some(STEP)}),
-		Stream.filter(DiagnosticRead.isAnyOf(['Present'])),
-		Stream.filter(page => Array.isReadonlyArrayNonEmpty(page.logs)),
-		Stream.runHead
-	)
-}
-
 // GitHub as the worker meets it: every log request is counted, then answered with what `answer` gives.
 function gitHub(requests: Ref.Ref<number>, answer: Effect.Effect<string>) {
 	return Layer.mock(GitHubLogs, {
@@ -101,10 +93,12 @@ it.layer(NodeServices.layer, {excludeTestServices: true})(test =>
 			// The first run stores the job and starts its fetch, then stops before GitHub answers.
 			yield* Effect.scoped(
 				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						server(directory, gitHub(requests, Effect.andThen(Deferred.succeed(asked, undefined), Effect.never)))
+					const github = Context.get(
+						yield* Layer.build(
+							server(directory, gitHub(requests, Effect.andThen(Deferred.succeed(asked, undefined), Effect.never)))
+						),
+						GitHubActions
 					)
-					const github = Context.get(context, GitHubActions)
 					yield* github.ingestJob(JOB)
 					yield* github.ingestJob(JOB)
 					yield* Deferred.await(asked)
@@ -114,16 +108,24 @@ it.layer(NodeServices.layer, {excludeTestServices: true})(test =>
 			// The next run on the same data claims the fetch at start and stores the log under the job's step.
 			const tree = yield* Effect.scoped(
 				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						server(directory, gitHub(requests, Effect.succeed('2026-11-18T10:00:08.0000000Z ##[error]build failed\n')))
+					return yield* pipe(
+						Context.get(
+							yield* Layer.build(
+								server(
+									directory,
+									gitHub(requests, Effect.succeed('2026-11-18T10:00:08.0000000Z ##[error]build failed\n'))
+								)
+							),
+							Telemetry
+						).watchDiagnostic({after: Option.none(), id: TRACE, span: Option.some(STEP)}),
+						Stream.filter(DiagnosticRead.isAnyOf(['Present'])),
+						Stream.map(Struct.get('logs')),
+						Stream.filter(Array.isReadonlyArrayNonEmpty),
+						Stream.runHead
 					)
-					return yield* firstStepLogs(Context.get(context, Telemetry))
 				})
 			)
-			assert.deepStrictEqual(
-				Option.map(tree, page => Array.map(page.logs, log => log.message)),
-				Option.some(['build failed'])
-			)
+			assert.deepStrictEqual(Option.map(tree, Array.map(Struct.get('message'))), Option.some(['build failed']))
 			assert.strictEqual(yield* Ref.get(requests), 2)
 		})
 	)
@@ -133,44 +135,38 @@ it.layer(NodeServices.layer, {excludeTestServices: true})(test =>
 	test.effect(
 		'keeps every repeated line of a failed job log across its batches',
 		Effect.fnUntraced(function* () {
-			const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const requests = yield* Ref.make(0)
-			const total = yield* Effect.scoped(
-				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						server(
-							directory,
-							gitHub(
-								requests,
-								Effect.succeed(
-									`${String.repeat(501)(
-										'2026-11-18T10:00:08.0000000Z ##[error]again\n'
-									)}2026-11-18T10:00:08.1000000Z ##[error]last batch\n`
-								)
-							)
+			const context = yield* Layer.build(
+				server(
+					yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
+					gitHub(
+						yield* Ref.make(0),
+						Effect.succeed(
+							`${String.repeat(501)(
+								'2026-11-18T10:00:08.0000000Z ##[error]again\n'
+							)}2026-11-18T10:00:08.1000000Z ##[error]last batch\n`
 						)
 					)
-					yield* Context.get(context, GitHubActions).ingestJob(JOB)
-					const telemetry = Context.get(context, Telemetry)
-					// The sentinel's timestamp lets the observer wait for the last batch, independent of the order of the tied rows.
-					yield* pipe(
-						telemetry.watchDiagnostic({
-							after: Option.some({
-								id: LogId.make(9_007_199_254_740_991),
-								time: DateTime.makeUnsafe('2026-11-18T10:00:08Z')
-							}),
-							id: TRACE,
-							span: Option.some(STEP)
-						}),
-						Stream.filter(DiagnosticRead.isAnyOf(['Present'])),
-						Stream.filter(page => Array.some(page.logs, log => log.message === 'last batch')),
-						Stream.runHead
-					)
-					return Array.countBy(
-						(yield* telemetry.readLogs([TRACE], Option.some(STEP), Option.none(), 1000, false)).logs,
-						log => log.message === 'again'
-					)
-				})
+				)
+			)
+			yield* Context.get(context, GitHubActions).ingestJob(JOB)
+			const telemetry = Context.get(context, Telemetry)
+			// The sentinel's timestamp lets the observer wait for the last batch, independent of the order of the tied rows.
+			yield* pipe(
+				telemetry.watchDiagnostic({
+					after: Option.some({
+						id: LogId.make(9_007_199_254_740_991),
+						time: DateTime.makeUnsafe('2026-11-18T10:00:08Z')
+					}),
+					id: TRACE,
+					span: Option.some(STEP)
+				}),
+				Stream.filter(DiagnosticRead.isAnyOf(['Present'])),
+				Stream.filter(page => Array.some(page.logs, Schema.is(Schema.Struct({message: Schema.Literal('last batch')})))),
+				Stream.runHead
+			)
+			const total = Array.countBy(
+				(yield* telemetry.readLogs([TRACE], Option.some(STEP), Option.none(), 1000, false)).logs,
+				log => log.message === 'again'
 			)
 			assert.strictEqual(total, 501)
 		})

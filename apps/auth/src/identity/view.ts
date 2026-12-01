@@ -1,6 +1,6 @@
-import {Array} from 'effect'
+import {Array, Boolean, Function} from 'effect'
 
-import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
+import type {PaneLeaf} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {styles} from '@deslop/components/styles'
 
@@ -17,12 +17,6 @@ const CENTERED = {
 	justifyContent: 'center',
 	padding: 20
 } as const
-
-// A toolbar with nothing to press takes no room.
-function visibleToolbar(toolbar: ToolbarOptions) {
-	if (Array.isReadonlyArrayNonEmpty(toolbar.actions)) return toolbar
-	return undefined
-}
 
 export function notFound<H, C, S>(host: H, screen: Kind<'not-found'>, ui: AuthUi<H, C, S>) {
 	return problemScreen(host, ui, {back: screen.back, text: 'Page not found'})
@@ -45,7 +39,11 @@ export function accessScreen<H, C, S>(host: H, screen: Kind<'access'>, ui: AuthU
 			),
 			...Array.map(screen.entries, entry => entryView(host, ui, entry, screen.reload))
 		]),
-		toolbar: visibleToolbar(screen.toolbar)
+		// A toolbar with nothing to press takes no room.
+		toolbar: Boolean.match(Array.isReadonlyArrayNonEmpty(screen.toolbar.actions), {
+			onFalse: Function.constUndefined,
+			onTrue: () => screen.toolbar
+		})
 	})
 }
 

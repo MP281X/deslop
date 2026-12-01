@@ -1,33 +1,14 @@
-import {MarkdownParser} from '@effect/ui/html'
-import type {Markdown} from '@effect/ui/html'
-
-import {
-	Array,
-	Boolean,
-	Cause,
-	DateTime,
-	Function,
-	Match,
-	Option,
-	Order,
-	Predicate,
-	Result,
-	Schema,
-	String,
-	pipe
-} from 'effect'
+import type {DateTime} from 'effect'
+import {Array, Boolean, Cause, Function, Match, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
-import type {StackedOptions} from '@deslop/components/chart'
 import {deleteItem} from '@deslop/components/components'
 import type {ToolbarAction} from '@deslop/components/model'
-import {colors} from '@deslop/components/styles'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
-import {countOf, dayOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
 
 import {StashRoute, noteOf} from '#reads'
@@ -41,13 +22,13 @@ import {
 	kinds,
 	coverPath,
 	rowOf,
-	savedDays,
 	savedOf,
 	sourceLabelOf,
 	subjectOf,
-	tagCounts,
-	webLinksOnly
+	tagCounts
 } from './shared.ts'
+
+import {queueDates} from '#listing/screen.ts'
 
 const ReadAccount = AsyncResult.Schema({error: AuthError, success: Account})
 type ReadFailure = typeof ReadFailure.Type
@@ -88,77 +69,6 @@ export const notesFields = {
 
 export type NotesModel = typeof NotesModel.Type
 export const NotesModel = Schema.Struct(notesFields)
-
-function inlineText(content: readonly Markdown.Inline[]): string {
-	return pipe(
-		content,
-		Array.map(
-			Match.valueTags({
-				Emphasis: node => inlineText(node.content),
-				HardBreak: Function.constant('\n'),
-				Image: node => node.alt,
-				InlineCode: node => node.value,
-				Link: node => inlineText(node.content),
-				Strikethrough: node => inlineText(node.content),
-				Strong: node => inlineText(node.content),
-				Text: node => node.value
-			})
-		),
-		Array.join('')
-	)
-}
-
-function datedPoint(item: Markdown.ListItem) {
-	const [paragraph] = item.blocks
-	if (item.blocks.length !== 1 || paragraph?._tag !== 'Paragraph') return Option.none()
-	// Read the first year-shaped parenthesis, not a later date in the same point or a link URL.
-	return pipe(
-		inlineText(paragraph.content),
-		String.match(/^[^\n]+? \((\d[^\n()]*)\)/u),
-		Option.flatMap(capture => Array.get(capture, 1)),
-		Option.filter(year => Option.isSome(String.match(/^\d{4}$/u)(year))),
-		Option.map(year => ({item, year}))
-	)
-}
-
-function liftKeyPoints(blocks: readonly Markdown.Block[]) {
-	return pipe(
-		blocks,
-		Array.findFirstIndex(block => Predicate.isTagged(block, 'Heading') && inlineText(block.content) === 'Key points'),
-		Option.flatMap(index => {
-			const [heading, list] = Array.drop(blocks, index)
-			if (heading === undefined || !Predicate.isTagged(list, 'List')) return Option.none()
-			return pipe(
-				list.items,
-				Array.map(datedPoint),
-				Option.all,
-				Option.map(points => [
-					heading,
-					{
-						...list,
-						isOrdered: true,
-						items: pipe(
-							points,
-							Array.sort(Order.mapInput(Order.String, (point: {year: string}) => point.year)),
-							Array.map(point => point.item)
-						),
-						startNumber: Option.some(1)
-					},
-					...Array.take(blocks, index),
-					...Array.drop(blocks, index + 2)
-				])
-			)
-		}),
-		Option.getOrElse(() => blocks)
-	)
-}
-
-export function parseBody(body: string) {
-	return Result.map(
-		Result.try({catch: Function.identity, try: () => MarkdownParser.parseMarkdown(webLinksOnly(body))}),
-		document => ({blocks: liftKeyPoints(document.blocks)})
-	)
-}
 
 export function allNotes(state: NotesModel) {
 	return Option.getOrElse(AsyncResult.value(state.notes), Array.empty<NoteItem>)
@@ -244,18 +154,6 @@ export function gatedReads(state: NotesModel) {
 	]
 }
 
-function readerRetry(state: NotesModel) {
-	if (AsyncResult.isFailure(state.detail)) return 'Couldn’t refresh the note'
-	if (AsyncResult.isFailure(state.gallery)) return 'Pictures unavailable'
-	return undefined
-}
-
-function readerStatus(note: NoteItem) {
-	if (note.status === 'failed') return issueOf(note)
-	if (note.status === 'organizing') return `Reading this ${subjectOf(note)}…`
-	return undefined
-}
-
 // A changed revision of the same note opens new atoms; only a real reply supersedes a refusal or a kept result.
 export function detailRead<A, E>(previous: AsyncResult.AsyncResult<A, E>, result: AsyncResult.AsyncResult<A, E>) {
 	if (AsyncResult.isSuccess(result) || denied(result)) return result
@@ -266,202 +164,145 @@ export function detailRead<A, E>(previous: AsyncResult.AsyncResult<A, E>, result
 	return AsyncResult.failureWithPrevious(result.cause, {previous: Option.some(previous), waiting: result.waiting})
 }
 
-// Use a literal Markdown paragraph, not instructions, links, or formatting from the captured words.
-// oxlint-disable effecttsgo/prefer-effect-string -- Escape each punctuation character as its literal Markdown entity.
-function savedTextBody(text: string) {
-	const literal = text.replaceAll(
-		// oxlint-disable-next-line eslint/no-control-regex -- A saved tab is text, not Markdown indentation.
-		/[\x09\x20-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/gu,
-		char => `&#${pipe(char, String.charCodeAt(0), Option.getOrElse(Function.constant(0)))};`
-	)
-	return `## Saved text\n\n${String.replaceAll(/\r?\n/gu, '  \n')(literal)}`
-}
-
-// oxlint-enable effecttsgo/prefer-effect-string
-
-function readerPictures(note: NoteItem, gallery: readonly string[]) {
-	// Once the source answers, all slides come from the same gallery revision.
-	if (Array.isReadonlyArrayNonEmpty(gallery)) return gallery
-	const cover = coverPath(note)
-	if (cover === undefined) return []
-	return [cover]
-}
-
-function reader(state: NotesModel, now: DateTime.Utc) {
-	const notes = allNotes(state)
-	const found = present(state)
-	const saved = pipe(
-		notes,
-		Array.findFirst(item => item.id === state.selectedId),
-		Option.filter(() => isSavedRead(state.notes) && !denied(state.detail))
-	)
-	const note = found?.item ?? Option.getOrUndefined(saved)
-	if (note === undefined) return undefined
-	const savedOnly = found === undefined
+export function initialNotes(route: StashRoute): NotesModel {
 	return {
-		body: pipe(
-			found?.body ?? Option.none(),
-			Option.orElse(() => Option.map(found?.savedText ?? Option.none(), savedTextBody)),
-			Option.getOrUndefined
-		),
-		denied: denied(state.gallery),
-		id: note.id,
-		kind: kindOf(note),
-		loading: false,
-		pictures: readerPictures(note, Option.getOrElse(AsyncResult.value(state.gallery), Array.empty<string>)),
-		related: pipe(
-			notes,
-			Array.filter(item => item.id !== note.id && Array.some(item.tags, tag => Array.contains(note.tags, tag))),
-			Array.take(4),
-			Array.map(item => rowOf(item, now, state.pending))
-		),
-		retry: Boolean.match(savedOnly, {onFalse: () => readerRetry(state), onTrue: Function.constant(SAVED_VIEW)}),
-		saved: savedOf(note, now),
-		source: sourceLabelOf(note),
-		status: readerStatus(note),
-		statusFailed: note.status === 'failed',
-		summary: note.summary,
-		tags: Array.map(note.tags, tag => ({count: Array.countBy(notes, item => Array.contains(item.tags, tag)), tag})),
-		title: note.title
+		account: AsyncResult.initial(),
+		attempt: undefined,
+		composing: false,
+		detail: AsyncResult.initial(),
+		draft: '',
+		gallery: AsyncResult.initial(),
+		generation: undefined,
+		kind: undefined,
+		notes: AsyncResult.initial(),
+		pending: false,
+		problem: undefined,
+		revision: 0,
+		route,
+		save: undefined,
+		search: {result: AsyncResult.initial(), revision: 0, text: ''},
+		selectedId: noteOf(route),
+		tag: undefined
 	}
 }
 
-function queueNotice(state: NotesModel, notes: readonly NoteItem[]) {
-	const read = queueRead(state)
-	if (Option.isSome(blockingFailure(read))) return 'failed'
-	if (!AsyncResult.isSuccess(read) || Array.isReadonlyArrayNonEmpty(notes)) return undefined
-	if (!String.isEmpty(searchQuery(state)) || state.kind !== undefined || state.tag !== undefined) return 'no-match'
-	return undefined
+export function retryPaste(state: NotesModel) {
+	if (state.pending) return Option.none()
+	return Option.filter(Option.fromUndefinedOr(state.attempt), Schema.is(CaptureAttempt.cases.Paste))
 }
 
-const sourceColors = {
-	file: colors.accent.deploy,
-	note: colors.secondary,
-	tiktok: colors.accent.scope,
-	web: colors.accent.stash,
-	x: colors.ink,
-	youtube: colors.error
-} satisfies Record<Kind, string>
-
-function saves(total: number) {
-	if (total === 1) return '1 save'
-	return `${countOf(total)} saves`
-}
-
-function queueDates(notes: readonly NoteItem[], now: DateTime.Utc, pending: boolean, pointKey: string) {
-	const local = DateTime.setZone(now, DateTime.zoneMakeLocal())
-	const today = DateTime.formatIsoDate(local)
-	const days = savedDays(notes, local.zone)
-	const groups = Array.flatMap(days, day => {
-		const rows = Array.map(day.notes, note => rowOf(note, now, pending))
-		const date = dayOf(day.date, local)
-		if (day.key !== today) return [{key: day.key, rows, title: date}]
-		return pipe(
-			rows,
-			Array.groupWith((left, right) => left.item.overline.time === right.item.overline.time),
-			Array.map(entries => {
-				const age = Array.headNonEmpty(entries).item.overline.time
-				if (age === date) return {key: day.key, rows: entries, title: date}
-				return {
-					key: `${day.key}/${age}`,
-					rows: entries,
-					title: Boolean.match(age === 'now', {onFalse: () => `${age} ago`, onTrue: Function.constant('Now')})
-				}
-			})
-		)
-	})
-	const chart = Array.match(Array.reverse(Array.take(days, 8)), {
-		onEmpty: Function.constUndefined,
-		onNonEmpty: shown => {
-			const counts = Array.map(shown, day => ({day, sources: Array.map(day.notes, kindOf)}))
-			const sources = Array.filter(Kind.literals, kind => Array.some(counts, bin => Array.contains(bin.sources, kind)))
-			const first = dayOf(Array.headNonEmpty(shown).date, local)
-			const last = dayOf(Array.lastNonEmpty(shown).date, local)
-			const span = Boolean.match(first === last, {onFalse: () => `${first} – ${last}`, onTrue: () => first})
-			return {
-				bins: Array.map(counts, bin => ({
-					at: DateTime.toEpochMillis(bin.day.date),
-					label: dayOf(bin.day.date, bin.day.date),
-					title: `${dayOf(bin.day.date, local)} · ${saves(bin.sources.length)}`,
-					values: Array.map(sources, kind => Array.countBy(bin.sources, found => found === kind))
-				})),
-				label: 'Saves by date and source',
-				pointKey,
-				series: Array.map(sources, kind => ({color: sourceColors[kind], label: kinds[kind]})),
-				summary: Boolean.match(days.length > shown.length, {onFalse: () => span, onTrue: () => `Recent: ${span}`}),
-				title: saves(notes.length)
-			} satisfies StackedOptions
-		}
-	})
-	return {chart, groups}
-}
-
-function detailActions(state: NotesModel) {
-	const selected = selectedNote(state)
-	if (selected === undefined || denied(state.gallery)) return []
-	return [
-		{
-			id: 'note-options',
-			label: 'Note options',
-			menu: [
-				...Array.fromOption(Option.map(openTarget(selected), () => ({id: 'open-link', label: 'Open link'}))),
-				{disabled: state.pending, id: 'regenerate', label: 'Regenerate'},
-				deleteItem(`delete:${selected.id}`, state.pending)
-			],
-			symbol: 'ellipsis'
-		},
-		{disabled: state.pending, id: 'share', label: 'Share', symbol: 'square.and.arrow.up'}
-	] satisfies readonly ToolbarAction[]
-}
-
-function queueActions(state: NotesModel, signingOut: boolean) {
-	return [
-		{
-			id: 'queue-options',
-			label: 'Queue options',
-			menu: [
-				{checked: state.kind === undefined, id: 'source-all', label: 'All sources'},
-				...Array.map(Kind.literals, kind => ({checked: state.kind === kind, id: `source-${kind}`, label: kinds[kind]})),
-				...Boolean.match(
-					state.savedSignOut === true || Option.exists(AsyncResult.value(state.account), account => account.signOut),
-					{
-						onFalse: Array.empty,
-						onTrue: () => [{disabled: state.pending || signingOut, id: 'sign-out', label: 'Sign out'}]
-					}
-				)
-			],
-			symbol: 'line.3.horizontal.decrease'
-		},
-		{disabled: state.pending, id: 'paste', label: 'Paste link', symbol: 'doc.on.clipboard'},
-		{id: 'compose', label: 'New note', symbol: 'square.and.pencil'}
-	] satisfies readonly ToolbarAction[]
-}
-
-function saveDisabled(state: NotesModel) {
+export function saveDisabled(state: NotesModel) {
 	return state.pending || String.isEmpty(String.trim(state.draft))
 }
 
 // What the screen draws of the notes: the queue and the note beside it, the sheet that writes one, and the toolbars.
 export function notesScreen(state: NotesModel, now: DateTime.Utc) {
-	const detail = reader(state, now)
+	const all = allNotes(state)
+	const found = present(state)
+	const saved = pipe(
+		all,
+		Array.findFirst(item => item.id === state.selectedId),
+		Option.filter(() => isSavedRead(state.notes) && !denied(state.detail))
+	)
+	const body = Option.orElse(found?.body ?? Option.none(), () =>
+		Option.map(found?.savedText ?? Option.none(), (text: string) => {
+			// oxlint-disable effecttsgo/prefer-effect-string -- Escape each punctuation character as its literal Markdown entity.
+			// Use a literal Markdown paragraph, not instructions, links, or formatting from the captured words.
+			const literal = text.replaceAll(
+				// oxlint-disable-next-line eslint/no-control-regex -- A saved tab is text, not Markdown indentation.
+				/[\x09\x20-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/gu,
+				char => `&#${pipe(char, String.charCodeAt(0), Option.getOrElse(Function.constant(0)))};`
+			)
+			// oxlint-enable effecttsgo/prefer-effect-string
+			return `## Saved text\n\n${String.replaceAll(/\r?\n/gu, '  \n')(literal)}`
+		})
+	)
+	const detail = pipe(
+		Option.fromUndefinedOr(found?.item ?? Option.getOrUndefined(saved)),
+		Option.map(note => ({
+			body: Option.getOrUndefined(body),
+			denied: denied(state.gallery),
+			id: note.id,
+			kind: kindOf(note),
+			loading: false,
+			pictures: pipe(
+				AsyncResult.value(state.gallery),
+				Option.getOrElse(Array.empty<string>),
+				Array.match({onEmpty: () => Array.fromNullishOr(coverPath(note)), onNonEmpty: Function.identity})
+			),
+			related: pipe(
+				all,
+				Array.filter(item => item.id !== note.id && Array.some(item.tags, tag => Array.contains(note.tags, tag))),
+				Array.take(4),
+				Array.map(item => rowOf(item, now, state.pending))
+			),
+			retry: Boolean.match(found === undefined, {
+				onFalse: () => {
+					if (AsyncResult.isFailure(state.detail)) return 'Couldn’t refresh the note'
+					if (AsyncResult.isFailure(state.gallery)) return 'Pictures unavailable'
+					return undefined
+				},
+				onTrue: Function.constant(SAVED_VIEW)
+			}),
+			saved: savedOf(note, now),
+			source: sourceLabelOf(note),
+			status: pipe(
+				Match.value(note.status),
+				Match.when('failed', () => issueOf(note)),
+				Match.when('organizing', () => `Reading this ${subjectOf(note)}…`),
+				Match.orElse(Function.constUndefined)
+			),
+			statusFailed: note.status === 'failed',
+			summary: note.summary,
+			tags: Array.map(note.tags, tag => ({count: Array.countBy(all, item => Array.contains(item.tags, tag)), tag})),
+			title: note.title
+		})),
+		Option.getOrUndefined
+	)
 	const id = noteOf(state.route)
 	const queue = queueRead(state)
 	const searching = !String.isEmpty(searchQuery(state))
 	const notes = visibleNotes(state)
+	const queueNotice = Boolean.match(Option.isSome(blockingFailure(queue)), {
+		onFalse: () =>
+			Boolean.match(
+				AsyncResult.isSuccess(queue) &&
+					Array.isReadonlyArrayEmpty(notes) &&
+					(searching || state.kind !== undefined || state.tag !== undefined),
+				{onFalse: Function.constUndefined, onTrue: Function.constant('no-match')}
+			),
+		onTrue: Function.constant('failed')
+	})
 	const dates = queueDates(notes, now, state.pending, `${state.search.revision}:${state.kind ?? ''}:${state.tag ?? ''}`)
+	const detailActions = Array.flatMap(Array.fromNullishOr(selectedNote(state)), selected => {
+		if (denied(state.gallery)) return []
+		return [
+			{
+				id: 'note-options',
+				label: 'Note options',
+				menu: [
+					...Array.fromOption(Option.map(openTarget(selected), () => ({id: 'open-link', label: 'Open link'}))),
+					{disabled: state.pending, id: 'regenerate', label: 'Regenerate'},
+					deleteItem(`delete:${selected.id}`, state.pending)
+				],
+				symbol: 'ellipsis'
+			},
+			{disabled: state.pending, id: 'share', label: 'Share', symbol: 'square.and.arrow.up'}
+		] satisfies readonly ToolbarAction[]
+	})
 	const saveLabel = Boolean.match(
 		Schema.is(CaptureAttempt.cases.Compose)(state.attempt) && state.save?.problem !== undefined,
 		{onFalse: Function.constant('Save'), onTrue: Function.constant('Retry')}
 	)
 	return {
-		canRetryPaste: Schema.is(CaptureAttempt.cases.Paste)(state.attempt) && !state.pending,
+		canRetryPaste: Option.isSome(retryPaste(state)),
 		composeActions: [
 			{disabled: state.pending, id: 'compose-cancel', label: 'Cancel', symbol: 'xmark'},
 			{disabled: saveDisabled(state), id: 'compose-save', label: saveLabel, symbol: 'checkmark'}
 		] satisfies readonly ToolbarAction[],
 		composing: state.composing,
 		detail,
-		detailActions: detailActions(state),
+		detailActions,
 		detailFailed:
 			detail === undefined &&
 			Option.isSome(
@@ -483,10 +324,35 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 			Option.exists(blockingFailure(state.account), cause => !isDeniedCause(cause) && !needsSignInCause(cause)),
 		list: {...dates, loading: AsyncResult.isInitial(queue)},
 		pending: state.pending,
-		queueActions: (signingOut: boolean) => queueActions(state, signingOut),
+		queueActions: (signingOut: boolean) =>
+			[
+				{
+					id: 'queue-options',
+					label: 'Queue options',
+					menu: [
+						{checked: state.kind === undefined, id: 'source-all', label: 'All sources'},
+						...Array.map(Kind.literals, kind => ({
+							checked: state.kind === kind,
+							id: `source-${kind}`,
+							label: kinds[kind]
+						})),
+						...Boolean.match(
+							state.savedSignOut === true ||
+								Option.exists(AsyncResult.value(state.account), account => account.signOut),
+							{
+								onFalse: Array.empty,
+								onTrue: () => [{disabled: state.pending || signingOut, id: 'sign-out', label: 'Sign out'}]
+							}
+						)
+					],
+					symbol: 'line.3.horizontal.decrease'
+				},
+				{disabled: state.pending, id: 'paste', label: 'Paste link', symbol: 'doc.on.clipboard'},
+				{id: 'compose', label: 'New note', symbol: 'square.and.pencil'}
+			] satisfies readonly ToolbarAction[],
 		// Nothing is saved yet, which the screen answers with its empty view rather than a line in the list.
 		queueEmpty: !searching && AsyncResult.isSuccess(state.notes) && Array.isReadonlyArrayEmpty(allNotes(state)),
-		queueNotice: queueNotice(state, notes),
+		queueNotice,
 		report:
 			state.problem ??
 			Boolean.match(state.composing, {onFalse: () => state.save?.problem, onTrue: Function.constUndefined}),

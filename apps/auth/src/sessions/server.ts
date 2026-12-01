@@ -152,13 +152,16 @@ export class Sessions extends Context.Service<
 										rows,
 										Effect.fnUntraced(function* (live) {
 											if (!Array.isReadonlyArrayNonEmpty(live)) return undefined
-											const due = pipe(
-												live,
-												Array.map(row => DateTime.toEpochMillis(expiresAt(row))),
-												Array.min(Number.Order)
+
+											yield* Effect.sleep(
+												Number.max(
+													0,
+													pipe(live, Array.map(expiresAt), Array.map(DateTime.toEpochMillis), Array.min(Number.Order)) -
+														DateTime.toEpochMillis(yield* DateTime.now)
+												)
 											)
-											yield* Effect.sleep(Number.max(0, due - DateTime.toEpochMillis(yield* DateTime.now)))
-											return yield* Effect.map(list(user), next => Tuple.make(next, next))
+											const next = yield* list(user)
+											return Tuple.make(next, next)
 										})
 									)
 								)
@@ -169,12 +172,15 @@ export class Sessions extends Context.Service<
 				return Sessions.of({
 					active: Effect.fn('Sessions.active')(function* (ids) {
 						const since = cutoff(yield* DateTime.now)
-						const rows = yield* SqlSchema.findAll({
-							Request: Schema.Void,
-							Result: Schema.Struct({id: Schema.String}),
-							execute: () => sql`SELECT id FROM ${table} WHERE id IN ${sql.in(ids)} AND lastSeenAt > ${since}`
-						})()
-						return Array.map(rows, row => row.id)
+
+						return Array.map(
+							yield* SqlSchema.findAll({
+								Request: Schema.Void,
+								Result: Schema.Struct({id: Schema.String}),
+								execute: () => sql`SELECT id FROM ${table} WHERE id IN ${sql.in(ids)} AND lastSeenAt > ${since}`
+							})(),
+							row => row.id
+						)
 					}, asAuthError('Cannot read active sessions')),
 					create: Effect.fn('Sessions.create')(function* (user, address, browser) {
 						const secret = Base64Url.encode(yield* random.randomBytes(32))
@@ -194,12 +200,15 @@ export class Sessions extends Context.Service<
 					current,
 					forget: Effect.fn('Sessions.forget')(function* (secret) {
 						const id = yield* hash(secret)
-						const deleted = yield* SqlSchema.findOneOption({
-							Request: Schema.Void,
-							Result: Schema.Struct({userId: UserId}),
-							execute: () => sql`DELETE FROM ${table} WHERE id = ${id} RETURNING userId`
-						})()
-						yield* Option.match(deleted, {onNone: () => Effect.void, onSome: row => changed(row.userId, true)})
+
+						yield* Option.match(
+							yield* SqlSchema.findOneOption({
+								Request: Schema.Void,
+								Result: Schema.Struct({userId: UserId}),
+								execute: () => sql`DELETE FROM ${table} WHERE id = ${id} RETURNING userId`
+							})(),
+							{onNone: () => Effect.void, onSome: row => changed(row.userId, true)}
+						)
 					}, asAuthError('Cannot sign out; no changes committed')),
 					forgetPerson: Effect.fn('Sessions.forgetPerson')(function* (user) {
 						yield* sql`DELETE FROM ${table} WHERE userId = ${user}`

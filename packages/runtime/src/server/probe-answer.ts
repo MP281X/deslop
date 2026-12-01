@@ -81,35 +81,6 @@ export function rpcFailureCodec(error: Schema.Constraint) {
 	)
 }
 
-function failureAnswer(error: unknown) {
-	if (Schema.is(AuthError)(error)) {
-		return {
-			kind: Boolean.match(error.error === 'temporarily_unavailable', {
-				onFalse: Function.constant('auth rejection'),
-				onTrue: Function.constant('transport error')
-			}),
-			observed: error.message
-		} satisfies Answer
-	}
-	if (Schema.is(RpcDomainError)(error)) return {kind: 'domain answer', observed: error.message} satisfies Answer
-	if (Schema.is(RpcClientError.RpcClientError)(error)) {
-		return {
-			kind: Boolean.match(Schema.is(RpcClientError.RpcClientDefect)(error.reason), {
-				onFalse: Function.constant('transport error'),
-				onTrue: Function.constant('invalid response')
-			}),
-			observed: error.message
-		} satisfies Answer
-	}
-	if (Cause.isNoSuchElementError(error)) {
-		return {kind: 'invalid response', observed: 'RPC stream ended before returning a value'} satisfies Answer
-	}
-	if (Cause.isTimeoutError(error) || HttpClientError.isHttpClientError(error)) {
-		return {kind: 'transport error', observed: error.message} satisfies Answer
-	}
-	return {kind: 'invalid response', observed: String.slice(0, 500)(Inspectable.toStringUnknown(error))} satisfies Answer
-}
-
 function observe<E, R>(request: Effect.Effect<Answer, E, R>) {
 	return pipe(
 		request,
@@ -118,11 +89,46 @@ function observe<E, R>(request: Effect.Effect<Answer, E, R>) {
 			onFailure: cause => {
 				if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
 				const failed = Cause.findError(cause)
-				if (cause.reasons.length === 1 && Result.isSuccess(failed)) {
-					if (Schema.is(ProbeError)(failed.success)) return Effect.fail(failed.success)
-					return Effect.succeed(failureAnswer(failed.success))
+				if (cause.reasons.length !== 1 || Result.isFailure(failed)) {
+					return Effect.succeed<Answer>({kind: 'invalid response', observed: String.slice(0, 500)(Cause.pretty(cause))})
 				}
-				return Effect.succeed<Answer>({kind: 'invalid response', observed: String.slice(0, 500)(Cause.pretty(cause))})
+				if (Schema.is(ProbeError)(failed.success)) return Effect.fail(failed.success)
+				const error: unknown = failed.success
+
+				if (Schema.is(AuthError)(error)) {
+					return Effect.succeed({
+						kind: Boolean.match(error.error === 'temporarily_unavailable', {
+							onFalse: Function.constant('auth rejection'),
+							onTrue: Function.constant('transport error')
+						}),
+						observed: error.message
+					} satisfies Answer)
+				}
+				if (Schema.is(RpcDomainError)(error)) {
+					return Effect.succeed({kind: 'domain answer', observed: error.message} satisfies Answer)
+				}
+				if (Schema.is(RpcClientError.RpcClientError)(error)) {
+					return Effect.succeed({
+						kind: Boolean.match(Schema.is(RpcClientError.RpcClientDefect)(error.reason), {
+							onFalse: Function.constant('transport error'),
+							onTrue: Function.constant('invalid response')
+						}),
+						observed: error.message
+					} satisfies Answer)
+				}
+				if (Cause.isNoSuchElementError(error)) {
+					return Effect.succeed({
+						kind: 'invalid response',
+						observed: 'RPC stream ended before returning a value'
+					} satisfies Answer)
+				}
+				if (Cause.isTimeoutError(error) || HttpClientError.isHttpClientError(error)) {
+					return Effect.succeed({kind: 'transport error', observed: error.message} satisfies Answer)
+				}
+				return Effect.succeed({
+					kind: 'invalid response',
+					observed: String.slice(0, 500)(Inspectable.toStringUnknown(error))
+				} satisfies Answer)
 			},
 			onSuccess: Effect.succeed
 		})

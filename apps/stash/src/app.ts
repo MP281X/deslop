@@ -1,7 +1,7 @@
-import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
+import {Command, Component, Router, Subscription} from '@effect/ui'
 import type {View} from '@effect/ui'
 
-import {Array, Boolean, Effect, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
+import {Boolean, Effect, Function, Option, Predicate, Schema, Stream, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -14,13 +14,11 @@ import type {AppScreen} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
+import {Message, start, startCapture, paste, compose, chosen} from './capture/screen.ts'
 import {
 	Action,
 	BackToQueue,
-	clipboardCaptureFields,
 	ReadDraft,
-	ReadPaste,
-	Run,
 	StashReads,
 	StashRoute,
 	StoreDraft,
@@ -32,180 +30,24 @@ import {
 	showsDetail
 } from './reads.ts'
 
-import {Kind, NoteDetail, NoteId, TagName} from '#notes/contract.ts'
-import type {NoteItem} from '#notes/contract.ts'
+import type {TagName} from '#notes/contract.ts'
+import {NoteDetail, NoteId} from '#notes/contract.ts'
 import {
 	NotesModel,
-	allNotes,
+	initialNotes,
 	changeSearch,
 	detailRead,
 	gallerySource,
 	gatedReads,
-	notesFields,
 	notesScreen,
-	queueNotes,
 	queueRead,
 	searchQuery,
 	searchRead,
-	select,
-	selectedNote
+	select
 } from '#notes/screen.ts'
-import {CaptureAttempt, CaptureOffer, Clipboard, composeAttempt, pasteAttempt, openTarget} from '#notes/shared.ts'
+import {CaptureAttempt, pasteAttempt} from '#notes/shared.ts'
 
-const Message = UiSchema.TaggedEnum({
-	Account: {result: notesFields.account},
-	Back: {},
-	Choose: {id: Schema.String},
-	ClearFilters: {},
-	ClearSearch: {},
-	ClipboardAccepted: clipboardCaptureFields,
-	Compose: {open: Schema.Boolean},
-	ConfirmDelete: {},
-	Credentials: {generation: Schema.Int},
-	Detail: {result: notesFields.detail, revision: Schema.Int},
-	DismissDelete: {},
-	DismissProblem: {},
-	DismissSaveProblem: {},
-	Draft: {text: Schema.String},
-	Dropped: {offer: CaptureOffer},
-	FilterTag: {tag: Schema.UndefinedOr(TagName)},
-	Gallery: {result: notesFields.gallery, revision: Schema.Int, source: Schema.String},
-	Notes: {result: notesFields.notes},
-	Open: {id: Schema.String},
-	Pasted: {generation: Schema.Int, input: Schema.optional(Clipboard), problem: Schema.optional(Schema.String)},
-	Problem: {text: Schema.UndefinedOr(Schema.String)},
-	Restored: {text: Schema.String},
-	Route: {route: StashRoute},
-	Run: {action: Action},
-	SavedSignOut: {value: Schema.Boolean},
-	Search: {result: notesFields.search.fields.result, revision: Schema.Int},
-	SearchText: {text: Schema.String},
-	Settled: {action: Action, problem: Schema.UndefinedOr(Schema.String)},
-	Wake: {}
-})
-
-type Message = typeof Message.Type
-
-type Step = Component.Step<NotesModel, Message, never>
-
-function run(action: Action) {
-	return pipe(
-		Run.make({action}),
-		Command.map(problem => Message.Settled({action, problem}))
-	)
-}
-
-function noteAction(note: NoteItem, verb: string) {
-	if (verb === 'regenerate') return Action.cases.Regenerate.make({id: note.id})
-	if (verb === 'share') {
-		return Action.cases.Share.make({text: Option.getOrUndefined(openTarget(note)) ?? (note.summary || note.title)})
-	}
-	if (verb === 'open-link') {
-		return pipe(
-			openTarget(note),
-			Option.map(url => Action.cases.OpenLink.make({url})),
-			Option.getOrUndefined
-		)
-	}
-	return undefined
-}
-
-// A row's menu item names its note as `verb:id`; the open note's own buttons name only the verb.
-function readerChoice(model: NotesModel, id: string) {
-	return pipe(
-		String.match(/^([a-z-]+):(.+)$/u)(id),
-		Option.flatMap(found => Option.all({noteId: Array.get(found, 2), verb: Array.get(found, 1)})),
-		Option.flatMap(found =>
-			pipe(
-				queueNotes(model),
-				Array.findFirst(note => note.id === found.noteId),
-				Option.orElse(() => Array.findFirst(allNotes(model), note => note.id === found.noteId)),
-				Option.orElse(() =>
-					Option.filter(Option.fromUndefinedOr(selectedNote(model)), note => note.id === found.noteId)
-				),
-				Option.map(note => ({note, verb: found.verb}))
-			)
-		),
-		Option.orElse(() => Option.map(Option.fromUndefinedOr(selectedNote(model)), note => ({note, verb: id}))),
-		Option.getOrUndefined
-	)
-}
-
-// Starts what the person asked of a note, unless another action is under way.
-function start($: Step, action: Action) {
-	if ($.model.pending) return $.model
-	if ($.model.deletion !== undefined && !Action.isAnyOf(['Delete'])(action)) return $.model
-	return $.evolve({pending: true, problem: undefined}).run(run(action))
-}
-
-function startCapture($: Step, attempt: CaptureAttempt) {
-	const pending = $.evolve({attempt, pending: true, problem: undefined})
-	if (Schema.is(CaptureAttempt.cases.Compose)(attempt)) {
-		return pending.evolve({save: {problem: undefined}}).run(run(Action.cases.Capture.make({attempt})))
-	}
-	return pending.run(run(Action.cases.Capture.make({attempt})))
-}
-
-function save($: Step) {
-	if (
-		$.model.pending ||
-		$.model.generation === undefined ||
-		!$.model.composing ||
-		String.isEmpty(String.trim($.model.draft))
-	) {
-		return $.model
-	}
-	return startCapture($, composeAttempt($.model.draft, $.model.generation, $.model.attempt))
-}
-
-function paste($: Step, offer?: CaptureOffer) {
-	const generation: NotesModel['generation'] = $.model.generation
-	if ($.model.pending || $.model.deletion !== undefined || generation === undefined) return $.model
-	return $.evolve({attempt: undefined, pending: true, problem: undefined}).run(
-		Command.map(ReadPaste.make({offer}), result => Message.Pasted({generation, ...result}))
-	)
-}
-
-function compose($: Step, open: boolean) {
-	return $.evolve({composing: open})
-}
-
-// The queue narrowed by a source choice, or none when the choice names none.
-function filtered($: Step, id: string) {
-	if (id === 'source-all') return $.set(select({...$.model, kind: undefined}))
-	const kind = String.slice('source-'.length)(id)
-	if (String.startsWith('source-')(id) && Schema.is(Kind)(kind)) return $.set(select({...$.model, kind}))
-	return undefined
-}
-
-function requestDelete($: Step, note: NoteItem) {
-	if ($.model.composing || $.model.deletion !== undefined || $.model.generation === undefined || $.model.pending) {
-		return $.model
-	}
-	return $.evolve({deletion: {generation: $.model.generation, id: note.id, name: note.title}})
-}
-
-// What a toolbar or menu choice does, from the notes on screen.
-function chosen($: Step, id: string) {
-	if (id === 'compose') return compose($, true)
-	if (id === 'compose-cancel') return compose($, false)
-	if (id === 'compose-save') return save($)
-	if (id === 'paste') return paste($)
-	if (id === 'paste-retry') {
-		if (!$.model.pending && Schema.is(CaptureAttempt.cases.Paste)($.model.attempt)) {
-			return startCapture($, $.model.attempt)
-		}
-		return $.model
-	}
-	const narrowed = filtered($, id)
-	if (narrowed !== undefined) return narrowed
-	const choice = readerChoice($.model, id)
-	if (choice === undefined) return $.model
-	if (choice.verb === 'delete') return requestDelete($, choice.note)
-	const action = noteAction(choice.note, choice.verb)
-	if (action === undefined) return $.model
-	return start($, action)
-}
+export type Step = Component.Step<NotesModel, Message, never>
 
 const Screen = Component.define({
 	message: Message,
@@ -213,26 +55,7 @@ const Screen = Component.define({
 	name: 'Stash',
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: StashRoute})
 }).make({
-	init: $ =>
-		$.set({
-			account: AsyncResult.initial(),
-			attempt: undefined,
-			composing: false,
-			detail: AsyncResult.initial(),
-			draft: '',
-			gallery: AsyncResult.initial(),
-			generation: undefined,
-			kind: undefined,
-			notes: AsyncResult.initial(),
-			pending: false,
-			problem: undefined,
-			revision: 0,
-			route: $.props.route,
-			save: undefined,
-			search: {result: AsyncResult.initial(), revision: 0, text: ''},
-			selectedId: noteOf($.props.route),
-			tag: undefined
-		}).run(Command.map(ReadDraft.make({}), text => Message.Restored({text}))),
+	init: $ => $.set(initialNotes($.props.route)).run(Command.map(ReadDraft.make({}), text => Message.Restored({text}))),
 	parts: (p, model) => {
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
 		const notes = notesScreen(model, p.props.now)

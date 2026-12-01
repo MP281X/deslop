@@ -1,44 +1,15 @@
-import type {Component, View} from '@effect/ui'
+import type {View} from '@effect/ui'
 import {Button} from '@effect/ui-kit'
 import type {Html} from '@effect/ui/html'
 
 import {Boolean, Function, Option} from 'effect'
 
-import {FIGURES, FONT, Icon, MONO, Menu, webStyle} from './design.ts'
+import {FIGURES, FONT, Icon, MONO, Menu, optionalChild, webStyle} from './design.ts'
 
 import {overlineLogoSize} from '#src/shared/components.ts'
-import type {RowActions, RowOptions, StatusOptions} from '#src/shared/model.ts'
+import type {RowOptions, StatusOptions} from '#src/shared/model.ts'
 import {ROW_DEPTH_STEP, RowModel} from '#src/shared/model.ts'
 import {colors, styles} from '#src/shared/styles.ts'
-
-function rowMenu<M, R>(
-	h: Html.H<M>,
-	row: Component.Headless.Parts<typeof RowModel>,
-	actions: RowActions,
-	drawn: View.Input<M, R>
-) {
-	const label = actions.label ?? row.title
-	return h.div.class('design-action-row').children(
-		row.menuX !== undefined &&
-			row.menuY !== undefined &&
-			h.span
-				.attr('aria-hidden', 'true')
-				.class('design-menu-point')
-				.style({left: `${row.menuX}px`, top: `${row.menuY}px`}),
-		drawn,
-		row
-			.contextKey(row.contextMenu(row.openMenu(Button(h), 'click'), 'contextmenu'), 'keydown')
-			.class('design-control design-icon-control design-row-menu-trigger')
-			.attrs({'aria-expanded': `${row.menuOpen}`, 'aria-label': `Actions for ${label}`})
-			.children(Icon(h, 'ellipsis', 18)),
-		row.toggleMenu(
-			Menu(h, {choose: actions.choose, items: actions.items, label})
-				.class('design-menu design-context-menu')
-				.popover('auto', row.menuOpen),
-			'toggle'
-		)
-	)
-}
 
 // A row, and for one with actions the menu a right click or key opens beside it.
 export function Row<M, R>(
@@ -72,11 +43,10 @@ export function Row<M, R>(
 		key: options.item.id,
 		props: options.item,
 		view: row => {
-			const target = Boolean.match(options.actions === undefined || options.select === undefined, {
+			const drawn = Boolean.match(options.actions === undefined || options.select === undefined, {
 				onFalse: () => row.contextMenu(row.contextKey(element, 'keydown'), 'contextmenu'),
 				onTrue: () => element
 			})
-			const drawn = target
 				.attr(
 					'aria-current',
 					Boolean.match(options.active, {onFalse: Function.constUndefined, onTrue: Function.constant('true')})
@@ -122,29 +92,28 @@ export function Row<M, R>(
 						.children(
 							h.span.style(webStyle(styles.lead)).children(
 								row.overline !== undefined &&
-									h.span
-										.style(webStyle(styles.overlineLine))
-										.children(
-											h.span
-												.style({alignItems: 'center', display: 'flex', flexShrink: '1', gap: '6px', minWidth: '0'})
-												.children(
-													options.logo !== undefined &&
-														h.img
-															.attrs({alt: '', src: options.logo})
-															.style({
-																display: 'block',
-																flexShrink: '0',
-																height: `${overlineLogoSize}px`,
-																objectFit: 'contain',
-																width: `${overlineLogoSize}px`
-															}),
-													h.span.class('design-row-text').style(webStyle(styles.overline)).children(row.overline.text)
+									h.span.style(webStyle(styles.overlineLine)).children(
+										h.span
+											.style({alignItems: 'center', display: 'flex', flexShrink: '1', gap: '6px', minWidth: '0'})
+											.children(
+												optionalChild(options.logo, logo =>
+													h.img
+														.attrs({alt: '', src: logo})
+														.style({
+															display: 'block',
+															flexShrink: '0',
+															height: `${overlineLogoSize}px`,
+															objectFit: 'contain',
+															width: `${overlineLogoSize}px`
+														})
 												),
-											row.overline.time !== undefined &&
-												h.span
-													.style({...webStyle(styles.summary), ...FIGURES, flexShrink: '0', whiteSpace: 'nowrap'})
-													.children(row.overline.time)
-										),
+												h.span.class('design-row-text').style(webStyle(styles.overline)).children(row.overline.text)
+											),
+										row.overline.time !== undefined &&
+											h.span
+												.style({...webStyle(styles.summary), ...FIGURES, flexShrink: '0', whiteSpace: 'nowrap'})
+												.children(row.overline.time)
+									),
 								h.span
 									.style(webStyle(styles.titleLine))
 									.children(
@@ -164,11 +133,12 @@ export function Row<M, R>(
 											})
 										})
 										.children(row.line),
-								options.status !== undefined && status(h, options.status),
-								row.summary !== undefined &&
+								optionalChild(options.status, value => status(h, value)),
+								optionalChild(row.summary, summary =>
 									h.span
 										.style({...webStyle(styles.summary), overflowWrap: 'anywhere', whiteSpace: 'pre-line'})
-										.children(row.summary)
+										.children(summary)
+								)
 							),
 							(options.trailing !== undefined || row.trailing !== undefined) &&
 								h.span
@@ -180,7 +150,28 @@ export function Row<M, R>(
 						)
 				)
 			if (options.actions === undefined) return drawn
-			return rowMenu(h, row, options.actions, drawn)
+
+			const label = options.actions.label ?? row.title
+			return h.div.class('design-action-row').children(
+				row.menuX !== undefined &&
+					row.menuY !== undefined &&
+					h.span
+						.attr('aria-hidden', 'true')
+						.class('design-menu-point')
+						.style({left: `${row.menuX}px`, top: `${row.menuY}px`}),
+				drawn,
+				row
+					.contextKey(row.contextMenu(row.openMenu(Button(h), 'click'), 'contextmenu'), 'keydown')
+					.class('design-control design-icon-control design-row-menu-trigger')
+					.attrs({'aria-expanded': `${row.menuOpen}`, 'aria-label': `Actions for ${label}`})
+					.children(Icon(h, 'ellipsis', 18)),
+				row.toggleMenu(
+					Menu(h, {choose: options.actions.choose, items: options.actions.items, label})
+						.class('design-menu design-context-menu')
+						.popover('auto', row.menuOpen),
+					'toggle'
+				)
+			)
 		}
 	})
 }

@@ -39,8 +39,8 @@ export class GitHub extends Context.Service<
 			const CALLBACK = new URL('/auth/github/callback', yield* Config.String('APP_URL')).href
 			const sealing = yield* pendingSignIns
 			const waiting = {openWaiting: sealing.openWaiting, sealWaiting: sealing.sealWaiting}
-			const random = yield* SecureRandom.SecureRandom
-			const nonce = Effect.map(random.randomBytes(32), Base64Url.encode)
+
+			const nonce = Effect.map((yield* SecureRandom.SecureRandom).randomBytes(32), Base64Url.encode)
 			const start = Effect.fnUntraced(function* (flow: SignInParams) {
 				const state = GitHubOAuthState.make(yield* nonce)
 				const verifier = yield* nonce

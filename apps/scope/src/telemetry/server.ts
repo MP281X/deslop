@@ -175,29 +175,29 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				settledBefore
 			}
 			const selection = pick(yield* listOperationCounts(query))
-			const examples = Array.groupBy(
+
+			const tracesByOperation = pipe(
 				yield* Boolean.match(Array.isReadonlyArrayNonEmpty(selection.items), {
 					onFalse: () => Effect.succeed([]),
 					onTrue: () => listKeptTraces({...query, picked: selection.items})
 				}),
-				operationKey
+				Array.map(row => ({
+					key: operationKey(row),
+					trace: {
+						duration: row.duration,
+						failure: Option.all({error: Option.some(diagnosis(row)), span: row.broken}),
+						id: row.id,
+						label: row.label,
+						start: row.start
+					}
+				})),
+				Array.groupBy(Struct.get('key'))
 			)
-			const operations = Array.flatMap(selection.items, operation =>
-				pipe(
-					Record.get(examples, operationKey(operation)),
-					Option.toArray,
-					Array.map(traces => ({
-						...operation,
-						traces: Array.map(traces, row => ({
-							duration: row.duration,
-							failure: Option.map(row.broken, span => ({error: diagnosis(row), span})),
-							id: row.id,
-							label: row.label,
-							start: row.start
-						}))
-					}))
-				)
-			)
+			const operations = Array.flatMap(selection.items, operation => {
+				const traces = Option.getOrUndefined(Record.get(tracesByOperation, operationKey(operation)))
+				if (traces === undefined) return []
+				return [{...operation, traces: Array.map(traces, Struct.get('trace'))}]
+			})
 			return {last: selection.last, overview: overviewOf(operations, services)}
 		})
 		// When a quiet frame's overview next changes without a write: its oldest trace leaves the frame, or a trace without a root settles a minute after it started.
@@ -212,37 +212,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				(SELECT min(start) FROM traces WHERE NOT waits AND NOT rooted AND start >= ${query.settledBefore}) AS unsettled`
 		})
 		// A wake-up at that moment, checked at least once a minute since a write can bring an earlier one.
-		function settles(range: TimeFrame) {
-			return pipe(
-				Effect.gen(function* () {
-					const now = yield* DateTime.now
-					const next = yield* listChanges({
-						cutoff: rangeStart(range, now),
-						settledBefore: DateTime.subtractDuration(now, Duration.minutes(1))
-					})
-					const due = pipe(
-						[
-							Option.map(next.oldest, start => DateTime.addDuration(start, timeFrameDuration(range))),
-							Option.map(next.unsettled, start => DateTime.addDuration(start, Duration.minutes(1)))
-						],
-						Array.getSomes,
-						Array.match({
-							onEmpty: () => Option.none<DateTime.Utc>(),
-							onNonEmpty: times => Option.some(Array.min(times, DateTime.Order))
-						})
-					)
-					const wait = Option.match(due, {
-						onNone: () => Duration.minutes(1),
-						onSome: at =>
-							pipe(DateTime.distance(now, at), Duration.sum(Duration.millis(1)), Duration.min(Duration.minutes(1)))
-					})
-					yield* Effect.sleep(wait)
-					return Option.exists(due, at => DateTime.isLessThanOrEqualTo(at, DateTime.addDuration(now, wait)))
-				}),
-				Stream.fromEffectRepeat,
-				Stream.filter(Function.identity)
-			)
-		}
+
 		// Cache lookups may run in an RPC's scope; shared sources belong to this service instead.
 		const serviceScope = yield* Effect.scope
 		const overviews = yield* Cache.make({
@@ -250,7 +220,36 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			lookup: Effect.fnUntraced(function* (range: TimeFrame) {
 				return yield* pipe(
 					// liveRead owns buffering and the cooldown; the shared stream replays its latest answer.
-					Stream.merge(sql.reactive(['telemetry'], Effect.void), settles(range)),
+					Stream.merge(
+						sql.reactive(['telemetry'], Effect.void),
+						pipe(
+							Effect.gen(function* () {
+								const now = yield* DateTime.now
+								const next = yield* listChanges({
+									cutoff: rangeStart(range, now),
+									settledBefore: DateTime.subtractDuration(now, Duration.minutes(1))
+								})
+								const deadlines = Array.getSomes([
+									Option.map(next.oldest, DateTime.addDuration(timeFrameDuration(range))),
+									Option.map(next.unsettled, DateTime.addDuration(Duration.minutes(1)))
+								])
+								if (!Array.isReadonlyArrayNonEmpty(deadlines)) {
+									yield* Effect.sleep(Duration.minutes(1))
+									return false
+								}
+								const at = Array.min(deadlines, DateTime.Order)
+								const wait = pipe(
+									DateTime.distance(now, at),
+									Duration.sum(Duration.millis(1)),
+									Duration.min(Duration.minutes(1))
+								)
+								yield* Effect.sleep(wait)
+								return DateTime.isLessThanOrEqualTo(at, DateTime.addDuration(now, wait))
+							}),
+							Stream.fromEffectRepeat,
+							Stream.filter(Function.identity)
+						)
+					),
 					liveRead(Effect.map(readOverview(range), result => result.overview)),
 					Stream.changesWith(Schema.toEquivalence(Overview)),
 					Stream.mapError(cause => TelemetryError.make({cause, message: UNAVAILABLE})),

@@ -5,6 +5,7 @@ import {
 	Context,
 	DateTime,
 	Effect,
+	Function,
 	HashSet,
 	Layer,
 	Number,
@@ -24,8 +25,8 @@ import {localAuth} from '@deslop/runtime/server/auth'
 import {AuthError, GitHubId, GitHubIdFromString, UserId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {Admin} from '@deslop/runtime/shared/auth'
 
+import type {MemberStatus, AdmitParams, Role} from './contract.ts'
 import {Person, Binding, Member, PeopleReadError} from './contract.ts'
-import type {AdmitParams, Role} from './contract.ts'
 import {peopleMigrations} from './migrations.ts'
 
 import {Sessions} from '#sessions/server.ts'
@@ -74,20 +75,22 @@ export function roleOf(admins: readonly GitHubId[], id: UserId, row: Option.Opti
 	return 'Waiting' as const
 }
 
-// People lists someone as waiting only while their browser asks, whatever the tailnet lets them do.
-function listedRoleOf(admins: readonly GitHubId[], row: Member) {
-	if (isAdmin(admins, row.id)) return 'Admin' as const
-	if (Option.contains(row.status, 'Waiting')) return 'Waiting' as const
-	return 'Member' as const
-}
-
 function personOf(admins: readonly GitHubId[], row: Member) {
 	return Person.make({
 		admin: isAdmin(admins, row.id),
 		...Struct.pick(row, ['id', 'name']),
 		fullName: Option.filter(row.fullName, String.isNonEmpty),
 		requestedAt: row.requestedAt,
-		role: listedRoleOf(admins, row),
+		// People lists someone as waiting only while their browser asks, whatever the tailnet lets them do.
+		role: Boolean.match(isAdmin(admins, row.id), {
+			onFalse: () =>
+				pipe(
+					row.status,
+					Option.contains<MemberStatus>('Waiting'),
+					Boolean.match({onFalse: Function.constant('Member' as const), onTrue: Function.constant('Waiting' as const)})
+				),
+			onTrue: Function.constant('Admin' as const)
+		}),
 		since: row.since
 	})
 }
@@ -102,35 +105,6 @@ const newestRequest = Order.mapInput(Order.flip(Number.Order), (person: Person) 
 		Option.getOrElse(() => -Infinity)
 	)
 )
-
-function listPeople(rows: readonly Member[], admins: readonly GitHubId[]) {
-	const known = Array.map(rows, row => personOf(admins, row))
-	const knownIds = HashSet.fromIterable(Array.map(known, person => person.id))
-	return Array.sort(
-		[
-			...pipe(
-				admins,
-				Array.filter(id => !HashSet.has(knownIds, `github:${id}`)),
-				Array.map(id =>
-					Person.make({
-						admin: true,
-						fullName: Option.none(),
-						id: UserId.make(`github:${id}`),
-						name: `GitHub ${id}`,
-						requestedAt: Option.none(),
-						role: 'Admin',
-						since: Option.none()
-					})
-				)
-			),
-			...known
-		],
-		Order.combine(roleOrder, (a, b) => {
-			if (a.role !== 'Waiting') return 0
-			return newestRequest(a, b)
-		})
-	)
-}
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -206,7 +180,32 @@ export class People extends Context.Service<
 				})
 				const list = Effect.fn('People.list')(
 					function* (_admin: Admin) {
-						return listPeople(yield* all(), admins)
+						const known = Array.map(yield* all(), row => personOf(admins, row))
+						const knownIds = HashSet.fromIterable(Array.map(known, person => person.id))
+						return Array.sort(
+							[
+								...pipe(
+									admins,
+									Array.filter(id => !HashSet.has(knownIds, `github:${id}`)),
+									Array.map(id =>
+										Person.make({
+											admin: true,
+											fullName: Option.none(),
+											id: UserId.make(`github:${id}`),
+											name: `GitHub ${id}`,
+											requestedAt: Option.none(),
+											role: 'Admin',
+											since: Option.none()
+										})
+									)
+								),
+								...known
+							],
+							Order.combine(roleOrder, (a, b) => {
+								if (a.role !== 'Waiting') return 0
+								return newestRequest(a, b)
+							})
+						)
 					},
 					Effect.mapError(cause => PeopleReadError.make({cause, message: 'Cannot read people'}))
 				)
@@ -276,22 +275,26 @@ export class People extends Context.Service<
 								return yield* Effect.fromOption(row)
 							}
 							const now = Option.some(yield* DateTime.now)
-							function requestedAt() {
-								if (!Option.contains(status, 'Waiting')) return Option.none()
-								return Option.match(row, {
-									onNone: () => now,
-									onSome: member => {
-										if (Option.contains(member.status, 'Waiting')) return member.requestedAt
-										return now
-									}
-								})
-							}
 							yield* mutate(
 								upsert({
 									fullName,
 									id: user.id,
 									name: user.name,
-									requestedAt: requestedAt(),
+									requestedAt: pipe(
+										status,
+										Option.contains<MemberStatus>('Waiting'),
+										Boolean.match({
+											onFalse: Option.none,
+											onTrue: () =>
+												Option.match(row, {
+													onNone: () => now,
+													onSome: member => {
+														if (Option.contains(member.status, 'Waiting')) return member.requestedAt
+														return now
+													}
+												})
+										})
+									),
 									since: now,
 									status,
 									tailnet: seen

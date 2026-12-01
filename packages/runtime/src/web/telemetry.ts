@@ -18,33 +18,6 @@ export function layerWebTelemetry(applicationName: string) {
 				const exportLoggers = MutableRef.make<readonly Logger.Logger<unknown, unknown>[]>([])
 				const pending = MutableRef.make(Option.some<readonly FirstValue[]>([]))
 
-				function connect(config: RuntimeConfig) {
-					return Option.match(config.traces, {
-						onNone: () => Effect.void,
-						onSome: url =>
-							Effect.gen(function* () {
-								const exported = yield* Layer.buildWithScope(
-									layerOtlp(`${applicationName}-client`, url, 'web', config.version, started),
-									scope
-								)
-								const tracer = Option.fromUndefinedOr(Context.getOrUndefined(exported, Tracer.Tracer))
-								MutableRef.set(remote, tracer)
-								MutableRef.set(
-									exportLoggers,
-									Array.filter(
-										Array.fromIterable(Context.get(exported, Logger.CurrentLoggers)),
-										logger => !localLoggers.has(logger)
-									)
-								)
-								Option.map(tracer, active =>
-									Option.map(MutableRef.get(pending), values =>
-										Array.forEach(values, value => emitFirstValue(active, value))
-									)
-								)
-							})
-					})
-				}
-
 				yield* pipe(
 					(yield* HttpClient.HttpClient).get(RUNTIME_PATH),
 					Effect.flatMap(HttpClientResponse.filterStatusOk),
@@ -52,26 +25,51 @@ export function layerWebTelemetry(applicationName: string) {
 					Effect.timeout('3 seconds'),
 					Effect.tapError(error => Effect.logWarning('Telemetry is off: the runtime config did not load', error)),
 					Effect.option,
-					Effect.flatMap(Option.match({onNone: () => Effect.void, onSome: connect})),
+					Effect.flatMap(
+						Effect.fnUntraced(function* (result) {
+							const config = Option.getOrUndefined(result)
+							if (config === undefined) return
+							const url = Option.getOrUndefined(config.traces)
+							if (url === undefined) return
+							const exported = yield* Layer.buildWithScope(
+								layerOtlp(`${applicationName}-client`, url, 'web', config.version, started),
+								scope
+							)
+							const tracer = Option.fromUndefinedOr(Context.getOrUndefined(exported, Tracer.Tracer))
+							MutableRef.set(remote, tracer)
+							MutableRef.set(
+								exportLoggers,
+								Array.filter(
+									Array.fromIterable(Context.get(exported, Logger.CurrentLoggers)),
+									logger => !localLoggers.has(logger)
+								)
+							)
+							const active = Option.getOrUndefined(tracer)
+							if (active !== undefined) {
+								for (const value of Option.getOrElse(MutableRef.get(pending), Array.empty<FirstValue>)) {
+									emitFirstValue(active, value)
+								}
+							}
+						})
+					),
 					Effect.ensuring(Effect.sync(() => MutableRef.set(pending, Option.none()))),
 					Effect.interruptible,
 					Effect.forkScoped
 				)
 
-				const logs = yield* Layer.build(
-					Logger.layer(
-						[
-							Logger.make(options =>
-								Array.forEach(MutableRef.get(exportLoggers), logger => {
-									logger.log(options)
-								})
-							)
-						],
-						{mergeWithExisting: true}
-					)
-				)
 				return pipe(
-					logs,
+					yield* Layer.build(
+						Logger.layer(
+							[
+								Logger.make(options =>
+									Array.forEach(MutableRef.get(exportLoggers), logger => {
+										logger.log(options)
+									})
+								)
+							],
+							{mergeWithExisting: true}
+						)
+					),
 					Context.add(
 						Tracer.Tracer,
 						Tracer.make({
@@ -80,20 +78,18 @@ export function layerWebTelemetry(applicationName: string) {
 						})
 					),
 					Context.add(FirstValueSink, value =>
-						Effect.sync(() =>
-							Option.match(MutableRef.get(remote), {
-								onNone: () =>
-									// Only a bounded set of completed first reads waits for config, never arbitrary spans or logs.
-									MutableRef.update(
-										pending,
-										Option.map(values => {
-											if (values.length >= 64) return values
-											return Array.append(values, value)
-										})
-									),
-								onSome: tracer => emitFirstValue(tracer, value)
-							})
-						)
+						Effect.sync(() => {
+							const tracer = Option.getOrUndefined(MutableRef.get(remote))
+							if (tracer !== undefined) {
+								emitFirstValue(tracer, value)
+								return
+							}
+							// Only a bounded set of completed first reads waits for config, never arbitrary spans or logs.
+							const values = Option.getOrUndefined(MutableRef.get(pending))
+							if (values !== undefined && values.length < 64) {
+								MutableRef.set(pending, Option.some(Array.append(values, value)))
+							}
+						})
 					)
 				)
 			})

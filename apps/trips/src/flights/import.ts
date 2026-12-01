@@ -9,33 +9,6 @@ import {SavedFlight} from './saved.ts'
 
 export type BookingSource = {readonly source: TicketSource; readonly walletPass?: boolean}
 
-function travellersOf(item: ExtractedFlight, wallet: boolean) {
-	const reservation = {confirmation: item.confirmation, status: item.status}
-	return Array.match(item.travellers, {
-		onEmpty: () => [
-			{
-				...reservation,
-				boardingGroup: Option.none(),
-				boardingPass: false,
-				name: Option.none(),
-				seat: Option.none(),
-				ticket: Option.none()
-			}
-		],
-		onNonEmpty: travellers =>
-			Array.map(travellers, traveller => {
-				const boardingPass = traveller.boardingPass || (wallet && travellers.length === 1)
-				return {
-					...traveller,
-					...reservation,
-					boardingPass,
-					name: Option.some(traveller.name),
-					...(boardingPass && Option.isSome(traveller.seat) && {seatOnPass: true as const})
-				}
-			})
-	})
-}
-
 // Resolve each field in its own airport's zone and check the resulting instants, not the printed clock times.
 const resolve = Effect.fnUntraced(function* (
 	airport: (code: string) => Effect.Effect<Place, FlightsError>,
@@ -68,6 +41,7 @@ const resolve = Effect.fnUntraced(function* (
 	if (Option.exists(boardingAt, boarding => DateTime.isGreaterThan(boarding, departs))) {
 		return yield* Effect.fail(issue('boarding', 'Boarding must be at or before departure.'))
 	}
+	const reservation = {confirmation: item.confirmation, status: item.status}
 	return SavedFlight.make({
 		airline: item.airlineName,
 		airlineCode: item.airlineCode,
@@ -79,29 +53,31 @@ const resolve = Effect.fnUntraced(function* (
 		live: Option.none(),
 		number: item.flightNumber,
 		to,
-		travellers: travellersOf(item, wallet)
+		travellers: Array.match(item.travellers, {
+			onEmpty: () => [
+				{
+					...reservation,
+					boardingGroup: Option.none(),
+					boardingPass: false,
+					name: Option.none(),
+					seat: Option.none(),
+					ticket: Option.none()
+				}
+			],
+			onNonEmpty: travellers =>
+				Array.map(travellers, traveller => {
+					const boardingPass = traveller.boardingPass || (wallet && travellers.length === 1)
+					return {
+						...traveller,
+						...reservation,
+						boardingPass,
+						name: Option.some(traveller.name),
+						...(boardingPass && Option.isSome(traveller.seat) && {seatOnPass: true as const})
+					}
+				})
+		})
 	})
 })
-
-function segmentsError(issues: readonly SegmentIssue[]) {
-	const details = pipe(
-		issues,
-		Array.take(3),
-		Array.map(issue => `Segment ${issue.segment}: ${issue.detail}`),
-		Array.join(' ')
-	)
-	const more = pipe(
-		` (${issues.length} segments need attention.)`,
-		Option.liftPredicate(() => issues.length > 3),
-		Option.getOrElse(Function.constant(''))
-	)
-	return ImportError.make({
-		cause: issues,
-		issues,
-		message: `${details}${more} No segments were saved.`,
-		reason: 'invalid-segments'
-	})
-}
 
 export function prepare<E, R>(
 	input: Effect.Effect<BookingSource, E, R>,
@@ -123,7 +99,25 @@ export function prepare<E, R>(
 		return yield* pipe(
 			items,
 			Effect.validate((item, index) => resolve(airport, item, index + 1, wallet)),
-			Effect.mapError(segmentsError)
+			Effect.mapError((issues: readonly SegmentIssue[]) => {
+				const details = pipe(
+					issues,
+					Array.take(3),
+					Array.map(issue => `Segment ${issue.segment}: ${issue.detail}`),
+					Array.join(' ')
+				)
+				const more = pipe(
+					` (${issues.length} segments need attention.)`,
+					Option.liftPredicate(() => issues.length > 3),
+					Option.getOrElse(Function.constant(''))
+				)
+				return ImportError.make({
+					cause: issues,
+					issues,
+					message: `${details}${more} No segments were saved.`,
+					reason: 'invalid-segments'
+				})
+			})
 		)
 	})
 }

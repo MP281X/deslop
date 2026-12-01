@@ -51,17 +51,6 @@ function byStart<T extends FlameSpan>() {
 	)
 }
 
-// A zero-length extent occupies its instant, so it collides with an interval ending there.
-function collides(extent: Interval, interval: Interval) {
-	if (Duration.isZero(Duration.subtract(extent.end, extent.start))) {
-		return (
-			Duration.isLessThanOrEqualTo(interval.start, extent.start) &&
-			Duration.isLessThanOrEqualTo(extent.start, interval.end)
-		)
-	}
-	return Duration.isLessThan(extent.start, interval.end) && Duration.isLessThan(interval.start, extent.end)
-}
-
 // The time a span's label takes before its start and after its end.
 export type Reservation = {after: Duration.Duration; before: Duration.Duration}
 
@@ -98,7 +87,18 @@ export function lanesOf<T extends FlameSpan>(spans: readonly T[], reservations: 
 			const extent = extentOf(span, reservations)
 			return pipe(
 				existing,
-				Array.findFirstIndex(lane => Array.every(lane, interval => !collides(extent, interval))),
+				Array.findFirstIndex(lane =>
+					Array.every(lane, interval => {
+						// A zero-length extent occupies its instant, so it collides with an interval ending there.
+						if (Duration.isZero(Duration.subtract(extent.end, extent.start))) {
+							return !(
+								Duration.isLessThanOrEqualTo(interval.start, extent.start) &&
+								Duration.isLessThanOrEqualTo(extent.start, interval.end)
+							)
+						}
+						return !(Duration.isLessThan(extent.start, interval.end) && Duration.isLessThan(interval.start, extent.end))
+					})
+				),
 				Option.match({
 					onNone: () => [Array.append(existing, Array.make(extent)), {lane: existing.length, span}] as const,
 					onSome: lane =>

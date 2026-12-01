@@ -1,7 +1,7 @@
 import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Stream, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Stream, Struct, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -98,13 +98,7 @@ it.layer(layer)(test =>
 				[2.5]
 			)
 			assert.deepStrictEqual(
-				Array.map(payerRows(latest), row =>
-					pipe(
-						row.readings,
-						Array.last,
-						Option.flatMap(reading => reading.value)
-					)
-				),
+				Array.map(payerRows(latest), row => pipe(row.readings, Array.last, Option.flatMap(Struct.get('value')))),
 				[Option.some(2.5)]
 			)
 		})

@@ -92,8 +92,11 @@ export function bookingPastes(
 						Stream.mapEffect(answer =>
 							Effect.match(answer, {
 								onFailure: error => Option.some(bookingFile(new PickedBooking(Effect.fail(error), generation))),
-								onSuccess: ticket =>
-									Option.map(ticket, value => bookingFile(new PickedBooking(Effect.succeed(value), generation)))
+								onSuccess: ticket => {
+									const value = Option.getOrUndefined(ticket)
+									if (value === undefined) return Option.none<ImportIntent>()
+									return Option.some(bookingFile(new PickedBooking(Effect.succeed(value), generation)))
+								}
 							})
 						),
 						Stream.filterMap(Filter.fromPredicateOption(Function.identity)),

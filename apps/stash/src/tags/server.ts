@@ -111,18 +111,11 @@ export class Organizer extends Context.Service<
 								`Author: ${Option.getOrElse(input.note.author, Function.constant('none'))}`,
 								`Tags in use:\n${pipe(
 									Array.take(input.tags, 150),
-									Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-									Option.map(entries =>
-										pipe(
-											entries,
-											Array.map(
-												tag =>
-													`- ${tag.name} (${tag.count}): ${Option.getOrElse(tag.definition, Function.constant('no definition yet'))}`
-											),
-											Array.join('\n')
-										)
+									Array.map(
+										tag =>
+											`- ${tag.name} (${tag.count}): ${Option.getOrElse(tag.definition, Function.constant('no definition yet'))}`
 									),
-									Option.getOrElse(Function.constant('none'))
+									Array.match({onEmpty: Function.constant('none'), onNonEmpty: Array.join('\n')})
 								)}`,
 								`Link title: ${input.note.title}`,
 								`Saved text: ${input.note.text}`,

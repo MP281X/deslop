@@ -11,6 +11,7 @@ import {
 	MutableHashMap,
 	Number,
 	Option,
+	Predicate,
 	Record,
 	Schedule,
 	Schema,
@@ -53,6 +54,10 @@ const SERVER_BOTS = [
 
 type Command = typeof Command.Type
 const Command = Schema.Literals(['move', 'recolor'])
+
+function visitorWithId(id: VisitorId) {
+	return (visitor: Visitor) => visitor.id === id
+}
 
 export class Presence extends Context.Service<
 	Presence,
@@ -135,6 +140,20 @@ export class Presence extends Context.Service<
 				return joined.id
 			})
 
+			function revise(id: VisitorId, change: (visitor: Visitor) => Option.Option<Visitor>) {
+				return SubscriptionRef.updateSome(room, scene => {
+					const index = Option.getOrUndefined(Array.findFirstIndex(scene.visitors, visitorWithId(id)))
+					if (index === undefined) return Option.none()
+					const visitor = Option.getOrUndefined(pipe(scene.visitors, Array.get(index), Option.flatMap(change)))
+					if (visitor === undefined) return Option.none()
+					return pipe(
+						scene.visitors,
+						Array.replace(index, visitor),
+						Option.map(visitors => ({...scene, visitors}))
+					)
+				})
+			}
+
 			return Presence.of({
 				join: (payload, connection) =>
 					// A connection's trace should include its departure, not just admission.
@@ -145,85 +164,81 @@ export class Presence extends Context.Service<
 								const fresh = VisitorId.make(
 									`v-${String.slice(0, 12)(String.replace('-', '')(yield* random.uuidV4()))}`
 								)
-								const admitted = yield* Effect.acquireRelease(
-									SubscriptionRef.modify(room, scene => {
-										const guest = Record.get(scene.guests, payload.key)
-										if (
-											MutableHashMap.has(connections, connection) ||
-											MutableHashMap.size(connections) >= 256 ||
-											(Option.isNone(guest) && scene.visitors.length >= 128)
-										) {
-											return [Option.none(), scene]
-										}
-										const id = Option.match(guest, {onNone: () => fresh, onSome: present => present.id})
-										MutableHashMap.set(connections, connection, {id, last: {move: -Infinity, recolor: -Infinity}})
-										return [
-											Option.some(id),
-											{
-												...scene,
-												guests: {
-													...scene.guests,
-													[payload.key]: {
-														id,
-														tabs: Option.match(guest, {
-															onNone: Function.constant(1),
-															onSome: present => present.tabs + 1
-														})
-													}
-												},
-												visitors: Boolean.match(Option.isNone(guest), {
-													onFalse: () => scene.visitors,
-													onTrue: () =>
-														Array.append(
-															scene.visitors,
-															Visitor.make({color: payload.color, id, name: payload.name, x: 0.5, y: 0.5})
-														)
-												})
+
+								return yield* Option.match(
+									yield* Effect.acquireRelease(
+										SubscriptionRef.modify(room, scene => {
+											const guest = Record.get(scene.guests, payload.key)
+											if (
+												MutableHashMap.has(connections, connection) ||
+												MutableHashMap.size(connections) >= 256 ||
+												(Option.isNone(guest) && scene.visitors.length >= 128)
+											) {
+												return [Option.none(), scene]
 											}
-										]
-									}),
-									Option.match({
-										onNone: () => Effect.void,
-										onSome: id =>
-											SubscriptionRef.update(room, scene => {
-												MutableHashMap.remove(connections, connection)
-												return pipe(
-													scene.guests,
-													Record.get(payload.key),
-													Option.match({
-														onNone: () => scene,
-														onSome: guest => {
-															if (guest.tabs > 1) {
-																return {...scene, guests: {...scene.guests, [payload.key]: {id, tabs: guest.tabs - 1}}}
-															}
-															const visitors = Array.filter(scene.visitors, visitor => visitor.id !== id)
-															return {
-																bots: Boolean.match(Array.isReadonlyArrayEmpty(visitors), {
-																	onFalse: () => scene.bots,
-																	onTrue: () => []
-																}),
-																guests: Record.remove(scene.guests, payload.key),
-																visitors
-															}
+											const id = Option.match(guest, {onNone: () => fresh, onSome: present => present.id})
+											MutableHashMap.set(connections, connection, {id, last: {move: -Infinity, recolor: -Infinity}})
+											return [
+												Option.some(id),
+												{
+													...scene,
+													guests: {
+														...scene.guests,
+														[payload.key]: {
+															id,
+															tabs: Option.match(guest, {
+																onNone: Function.constant(1),
+																onSome: present => present.tabs + 1
+															})
 														}
+													},
+													visitors: Boolean.match(Option.isNone(guest), {
+														onFalse: () => scene.visitors,
+														onTrue: () =>
+															Array.append(
+																scene.visitors,
+																Visitor.make({color: payload.color, id, name: payload.name, x: 0.5, y: 0.5})
+															)
 													})
+												}
+											]
+										}),
+										Option.match({
+											onNone: () => Effect.void,
+											onSome: id =>
+												SubscriptionRef.update(room, scene => {
+													MutableHashMap.remove(connections, connection)
+													const guest = Option.getOrUndefined(Record.get(scene.guests, payload.key))
+													if (guest === undefined) return scene
+													if (guest.tabs > 1) {
+														return {...scene, guests: {...scene.guests, [payload.key]: {id, tabs: guest.tabs - 1}}}
+													}
+													const visitors = Array.filter(scene.visitors, Predicate.not(visitorWithId(id)))
+													return {
+														bots: Boolean.match(Array.isReadonlyArrayEmpty(visitors), {
+															onFalse: () => scene.bots,
+															onTrue: () => []
+														}),
+														guests: Record.remove(scene.guests, payload.key),
+														visitors
+													}
+												})
+										})
+									),
+									{
+										onNone: () =>
+											Effect.fail(PresenceError.make({message: 'Room capacity reached or connection already joined'})),
+										onSome: id =>
+											Effect.as(
+												Effect.annotateCurrentSpan('visitorId', id),
+												pipe(
+													SubscriptionRef.changes(published),
+													Stream.map(scene => ({...scene, own: id})),
+													Stream.buffer({capacity: 1, strategy: 'sliding'})
 												)
-											})
-									})
-								)
-								return yield* Option.match(admitted, {
-									onNone: () =>
-										Effect.fail(PresenceError.make({message: 'Room capacity reached or connection already joined'})),
-									onSome: id =>
-										Effect.as(
-											Effect.annotateCurrentSpan('visitorId', id),
-											pipe(
-												SubscriptionRef.changes(published),
-												Stream.map(scene => ({...scene, own: id})),
-												Stream.buffer({capacity: 1, strategy: 'sliding'})
 											)
-										)
-								})
+									}
+								)
 							})
 						),
 						'Presence.join',
@@ -231,35 +246,16 @@ export class Presence extends Context.Service<
 					),
 				// oxlint-disable-next-line @deslop/coding-standards/service-method-span -- Anyone may send 20 moves a second per socket, and a span each would flood Scope as RPC spans did before #255; the join's span records the visit.
 				move: Effect.fnUntraced(function* (payload, connection) {
-					const id = yield* admit(connection, 'move')
-					yield* SubscriptionRef.updateSome(room, scene =>
-						pipe(
-							scene.visitors,
-							Array.findFirstIndex(visitor => visitor.id === id && hasMeaningfulMove(visitor, payload)),
-							Option.map(index => ({
-								...scene,
-								visitors: Array.map(scene.visitors, (visitor, position) => {
-									if (position === index) return {...visitor, x: payload.x, y: payload.y}
-									return visitor
-								})
-							}))
-						)
-					)
+					yield* revise(yield* admit(connection, 'move'), visitor => {
+						if (hasMeaningfulMove(visitor, payload)) return Option.some({...visitor, x: payload.x, y: payload.y})
+						return Option.none()
+					})
 				}),
 				// oxlint-disable-next-line @deslop/coding-standards/service-method-span -- A public command beside move, kept out of Scope for the same reason.
 				recolor: Effect.fnUntraced(function* (payload, connection) {
-					const id = yield* admit(connection, 'recolor')
-					yield* SubscriptionRef.updateSome(room, scene => {
-						if (!Array.some(scene.visitors, visitor => visitor.id === id && visitor.color !== payload.color)) {
-							return Option.none()
-						}
-						return Option.some({
-							...scene,
-							visitors: Array.map(scene.visitors, visitor => {
-								if (visitor.id === id) return {...visitor, color: payload.color}
-								return visitor
-							})
-						})
+					yield* revise(yield* admit(connection, 'recolor'), visitor => {
+						if (visitor.color !== payload.color) return Option.some({...visitor, color: payload.color})
+						return Option.none()
 					})
 				})
 			})

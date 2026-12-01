@@ -2,8 +2,8 @@ import {Array, Option, Order, pipe} from 'effect'
 
 import {PortOwner} from './contract.ts'
 import type {InventoryItem} from './contract.ts'
+import type {ReadSocket} from './listeners.ts'
 import {ipv4Reachable} from './shared.ts'
-import type {ReadSocket} from './sources.ts'
 
 export type PortSources = {readonly containers: readonly InventoryItem[]; readonly listeners: readonly ReadSocket[]}
 

@@ -98,27 +98,6 @@ export function ownedUnits(text: string) {
 	}
 }
 
-function failureReason(result: string, status: number, ran: boolean) {
-	if (result === 'exit-code' && !ran) return 'Failed before starting'
-	const signal = SIGNALS[status] ?? `signal ${status}`
-	return pipe(
-		Match.value(result),
-		Match.when('exit-code', () =>
-			Option.match(Option.fromUndefinedOr(SIGNALS[status - 128]), {
-				onNone: () => `Exited with code ${status}`,
-				onSome: name => `Exited with code ${status} (${name})`
-			})
-		),
-		Match.when('signal', () => `Killed by ${signal}`),
-		Match.when('core-dump', () => `Crashed with ${signal}`),
-		Match.when('oom-kill', Function.constant('Killed for running out of memory')),
-		Match.when('timeout', Function.constant('Timed out')),
-		Match.when('watchdog', Function.constant('Stopped answering its watchdog')),
-		Match.when('start-limit-hit', Function.constant('Restarted too often')),
-		Match.orElse(() => `Failed: ${result}`)
-	)
-}
-
 // Why each failed unit stopped and when, by unit, from `systemctl show -p Id,ActiveState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp --timestamp=unix`. A unit that recovered between its listing and this read is no longer failed, so it has no reason.
 export function unitFailures(text: string) {
 	return pipe(
@@ -136,21 +115,36 @@ export function unitFailures(text: string) {
 			) {
 				return []
 			}
-			return Option.match(status, {
-				onNone: () => [],
-				onSome: exitStatus => [
-					[
-						UnitId.make(id),
-						{
-							at: Option.map(Number.parse(String.replace(/^@/u, '')(fields['StateChangeTimestamp'] ?? '')), seconds =>
-								DateTime.mapEpochMillis(DateTime.makeUnsafe(0), () => seconds * 1000)
-							),
-							// A unit whose start step failed never ran its main process, which leaves its code 0.
-							reason: failureReason(result, exitStatus, fields['ExecMainCode'] !== '0')
-						}
-					] as const
-				]
-			})
+			const exitStatus = Option.getOrUndefined(status)
+			if (exitStatus === undefined) return []
+			const signal = SIGNALS[exitStatus] ?? `signal ${exitStatus}`
+			return [
+				[
+					UnitId.make(id),
+					{
+						at: Option.map(Number.parse(String.replace(/^@/u, '')(fields['StateChangeTimestamp'] ?? '')), seconds =>
+							DateTime.mapEpochMillis(DateTime.makeUnsafe(0), () => seconds * 1000)
+						),
+						// A unit whose start step failed never ran its main process, which leaves its code 0.
+						reason: pipe(
+							Match.value(result),
+							Match.when('exit-code', () => {
+								if (fields['ExecMainCode'] === '0') return 'Failed before starting'
+								const name = SIGNALS[exitStatus - 128]
+								if (name === undefined) return `Exited with code ${exitStatus}`
+								return `Exited with code ${exitStatus} (${name})`
+							}),
+							Match.when('signal', () => `Killed by ${signal}`),
+							Match.when('core-dump', () => `Crashed with ${signal}`),
+							Match.when('oom-kill', Function.constant('Killed for running out of memory')),
+							Match.when('timeout', Function.constant('Timed out')),
+							Match.when('watchdog', Function.constant('Stopped answering its watchdog')),
+							Match.when('start-limit-hit', Function.constant('Restarted too often')),
+							Match.orElse(() => `Failed: ${result}`)
+						)
+					}
+				] as const
+			]
 		}),
 		Record.fromEntries
 	)

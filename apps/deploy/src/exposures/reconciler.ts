@@ -1,4 +1,4 @@
-import {Deferred, Duration, Effect, Exit, Function, Number, Option, Queue, Ref, pipe} from 'effect'
+import {Deferred, Duration, Effect, Exit, Number, Option, Queue, Ref, pipe} from 'effect'
 import type {Equivalence} from 'effect'
 
 // One pass at a time over saved state: every request made during a pass shares exactly one more, and an unfinished pass runs again after a pause that doubles from five seconds to ten minutes while it leaves the same things unfinished; a different outcome starts again at five seconds.
@@ -30,17 +30,14 @@ export const makeReconciler = Effect.fnUntraced(function* <A, E>(
 			})
 			yield* Ref.update(retry, state => {
 				if (Exit.isSuccess(exit) && finished(exit.value)) return Option.none()
-				const before = Option.flatMap(state, last => last.outcome)
+				const last = Option.getOrUndefined(state)
+				const before = last?.outcome ?? Option.none<A>()
 				const outcome = Exit.match(exit, {onFailure: () => before, onSuccess: Option.some})
 				// A failed pass and one that left the same things unfinished wait longer; anything new is tried again soon.
-				return Option.some({
-					failed: pipe(
-						state,
-						Option.filter(() => Option.makeEquivalence(unchanged)(before, outcome)),
-						Option.match({onNone: Function.constant(0), onSome: last => Number.min(last.failed + 1, 7)})
-					),
-					outcome
-				})
+				if (last !== undefined && Option.makeEquivalence(unchanged)(before, outcome)) {
+					return Option.some({failed: Number.min(last.failed + 1, 7), outcome})
+				}
+				return Option.some({failed: 0, outcome})
 			})
 		}),
 		Effect.forever,

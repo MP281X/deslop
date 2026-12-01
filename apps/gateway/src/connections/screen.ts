@@ -31,23 +31,6 @@ export const connectionsMessages = {
 	Tools: openedToolsFields
 }
 
-function serverProblem(server: ConnectionItem) {
-	if (server.status === 'Expired') return 'Authorization expired'
-	return Option.match(server.error, {
-		onNone: () => {
-			if (server.status === 'Not connected') return 'Not connected'
-			return undefined
-		},
-		onSome: failureMessage
-	})
-}
-
-function urgency(server: ConnectionItem) {
-	if (server.status === 'Expired' || Option.isSome(server.error)) return 0
-	if (server.status === 'Not connected') return 1
-	return 2
-}
-
 function countLabel(value: number, unit: string) {
 	if (value === 1) return `1 ${unit}`
 	return `${countOf(value)} ${unit}s`
@@ -91,18 +74,6 @@ function lastSeenTools(server: WatchedConnection, available: boolean) {
 	return undefined
 }
 
-function callsFor(entry: Option.Option<McpUsageServer>, usage?: McpUsageWindow) {
-	if (usage === undefined) return undefined
-	return pipe(
-		entry,
-		Option.map(row => ({
-			label: countLabel(Number.sumAll(Array.map(row.series, bucket => bucket.calls)), 'call'),
-			trend: callTrend(usage.range, series(usage, [row]))
-		})),
-		Option.getOrUndefined
-	)
-}
-
 export function serverRows(
 	servers: readonly WatchedConnection[],
 	usage?: McpUsageWindow,
@@ -113,16 +84,42 @@ export function serverRows(
 	)
 	return pipe(
 		servers,
-		Array.sort(Order.mapInput(Order.Number, urgency)),
+		Array.sort(
+			Order.mapInput(Order.Number, (server: ConnectionItem) => {
+				if (server.status === 'Expired' || Option.isSome(server.error)) return 0
+				if (server.status === 'Not connected') return 1
+				return 2
+			})
+		),
 		Array.map(server => {
-			const problem = serverProblem(server)
+			const problem = Boolean.match(server.status === 'Expired', {
+				onFalse: () =>
+					Option.getOrUndefined(
+						pipe(
+							server.error,
+							Option.map(failureMessage),
+							Option.orElse(() => Option.liftPredicate(server.status, status => status === 'Not connected'))
+						)
+					),
+				onTrue: Function.constant('Authorization expired')
+			})
 			const note = pipe(
 				Option.fromUndefinedOr(feedback),
 				Option.filter(entry => entry.id === server.id),
 				Option.map(entry => entry.text),
 				Option.getOrUndefined
 			)
-			const calls = callsFor(HashMap.get(callsByServer, reportKey(server)), usage)
+			const calls = pipe(
+				HashMap.get(callsByServer, reportKey(server)),
+				Option.flatMap(row => {
+					if (usage === undefined) return Option.none()
+					return Option.some({
+						label: countLabel(Number.sumAll(Array.map(row.series, bucket => bucket.calls)), 'call'),
+						trend: callTrend(usage.range, series(usage, [row]))
+					})
+				}),
+				Option.getOrUndefined
+			)
 			const summary = pipe(
 				Boolean.match(problem === undefined, {
 					onFalse: () => [lastSeenTools(server, false), calls?.label, server.host, note],

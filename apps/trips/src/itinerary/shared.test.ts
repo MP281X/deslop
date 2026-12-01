@@ -5,12 +5,13 @@ import {Array, DateTime, Duration, Effect, Function, Option, Schema, Struct, pip
 import {TestClock} from 'effect/testing'
 
 import {flightDisappeared} from './contract.ts'
-import {boardingPass} from './screen.ts'
-import {boardOf, nextBoardOf, nextHero, openedFlight, pastOf, tripsOf} from './shared.ts'
+import {nextBoardOf, nextHero} from './shared.ts'
 
+import {boardOf, openedFlight, pastOf, tripsOf} from '#connections/shared.ts'
 import {FlightId, Flight, Place, PlaceCode, TravelTime} from '#flights/contract.ts'
 import type {FlightTracking} from '#flights/contract.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
+import {boardingPass} from '#pass/screen.ts'
 import {alertsOf} from '#push/policy.ts'
 
 const BERGAMO = Schema.decodeSync(Place)({city: 'Bergamo', code: 'BGY', name: 'Milan Bergamo', timeZone: 'Europe/Rome'})
@@ -90,7 +91,7 @@ it('keeps the change row of a connection across a date, from the whole day', () 
 	function rows(now: DateTime.Utc) {
 		return Array.map(tripsOf([overnight, onward], now), trip => [
 			trip.name,
-			Array.map(trip.rows, row => Option.map(row.feeder, feeder => feeder.number))
+			Array.map(trip.rows, row => Option.map(row.feeder, Struct.get('number')))
 		])
 	}
 	assert.deepStrictEqual(rows(at('05:00')), [['Dublin · 22–23 Nov', [Option.none(), Option.some('1')]]])
@@ -166,11 +167,11 @@ const FIRST_AT_GATE = {
 	}),
 	travellers: [PASSENGER]
 }
-const SECOND_LATE = {
-	...SECOND,
-	live: tracking({departureTerminal: Option.some('5'), inboundDelay: Option.some(Duration.minutes(20))})
-}
-const TRIP = [FIRST_AT_GATE, SECOND_LATE]
+
+const TRIP = [
+	FIRST_AT_GATE,
+	{...SECOND, live: tracking({departureTerminal: Option.some('5'), inboundDelay: Option.some(Duration.minutes(20))})}
+]
 
 it('leads a laptop with the next step of a trip with a change to come, the gate beside its time', () => {
 	assert.deepStrictEqual(

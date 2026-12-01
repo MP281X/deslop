@@ -3,12 +3,10 @@ import {Array, Effect, Filter, Option, Schema, pipe} from 'effect'
 import type {SqlClient, Statement} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {ServiceRun} from './contract.ts'
+import {serviceRuns} from './service-runs.ts'
 
 import {
-	AppName,
 	Log,
-	ServiceName,
 	Span,
 	SpanLink,
 	StoredLog,
@@ -18,10 +16,8 @@ import {
 	StoredStatement,
 	StoredTrace,
 	Trace,
-	TraceId,
-	appName
+	TraceId
 } from '#telemetry/contract.ts'
-import {effectiveRuntime} from '#telemetry/senders.ts'
 
 type TraceChange = typeof TraceChange.Type
 const TraceChange = Schema.Struct({trace: Schema.Int})
@@ -331,15 +327,18 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		const rows = yield* findVictims(cutoff)
 		if (Array.isReadonlyArrayEmpty(rows)) return {changed: false, ids: []}
 		const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, row => row.trace))}))`
-		const links = yield* decodeEndpoints(
-			yield* sql`
+
+		const keys = yield* changesOf(
+			rows,
+			yield* decodeEndpoints(
+				yield* sql`
 			SELECT trace, lower(hex(linkedTrace)) AS endpoint FROM span_links WHERE trace IN ${victims}
 			UNION
 			SELECT span_links.trace, lower(hex(target.traceId)) AS endpoint FROM traces AS target
 			JOIN span_links ON span_links.linkedTrace = target.traceId WHERE target.id IN ${victims}
 		`
+			)
 		)
-		const keys = yield* changesOf(rows, links)
 		const candidates = yield* Schema.decodeUnknownEffect(
 			Schema.Array(Schema.Struct({id: Schema.Int, statement: Schema.BooleanFromBit}))
 		)(
@@ -377,52 +376,6 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			EXISTS (SELECT 1 FROM traces) AS traces`
 	})
 	// Pick the newest real sender per app and side; only its run and release contribute to that row.
-	const listRuns = SqlSchema.findAll({
-		Request: Schema.OptionFromNullOr(AppName),
-		Result: ServiceRun,
-		execute: app => {
-			const service = sql`resources.service`
-			const packageName = sql`CASE WHEN substr(${service}, 1, 8) = '@deslop/' THEN substr(${service}, 9) ELSE ${service} END`
-			const canonical = sql`CASE
-				WHEN (${packageName}) GLOB '*-server' OR (${packageName}) GLOB '*-client' THEN substr((${packageName}), 1, length((${packageName})) - 7)
-				WHEN (${packageName}) GLOB '*-ios' THEN substr((${packageName}), 1, length((${packageName})) - 4)
-				ELSE (${packageName}) END`
-			const where = Option.match(Option.fromNullOr(app), {
-				onNone: () => sql`true`,
-				onSome: name =>
-					sql`resources.service IN ${sql.in(
-						pipe(
-							['', '-server', '-client', '-ios'],
-							Array.flatMap(suffix => [`${name}${suffix}`, `@deslop/${name}${suffix}`]),
-							Array.filter(raw => appName(ServiceName.make(raw)) === name)
-						)
-					)}`
-			})
-			return sql`
-				WITH recent AS MATERIALIZED (
-					SELECT resources.*, ${canonical} AS app,
-						${effectiveRuntime(sql, service, sql`resources.runtime`)} AS side,
-						(SELECT max(start) FROM spans WHERE resource = resources.id) AS lastSpan,
-						(SELECT max(time) FROM logs WHERE resource = resources.id) AS lastLog
-					FROM resources WHERE ${where}
-				), heard AS MATERIALIZED (
-					SELECT *, max(coalesce(lastSpan, lastLog), coalesce(lastLog, lastSpan)) AS lastEvent
-					FROM recent WHERE lastSpan IS NOT NULL OR lastLog IS NOT NULL
-				), ranked AS (
-					SELECT *, row_number() OVER (PARTITION BY app, side ORDER BY lastEvent DESC, run DESC, id) AS place
-					FROM heard
-				)
-				SELECT winner.service, winner.side AS runtime, winner.run, winner.version, winner.lastEvent,
-					sum((SELECT count(*) FROM spans WHERE resource = sender.id)
-						+ (SELECT count(*) FROM logs WHERE resource = sender.id)) AS entries
-				FROM ranked AS winner JOIN heard AS sender
-					ON sender.app = winner.app AND sender.side = winner.side
-					AND sender.run IS winner.run AND sender.version IS winner.version
-				WHERE winner.place = 1 GROUP BY winner.id
-				ORDER BY winner.app, winner.side
-			`
-		}
-	})
 
-	return {deleteTraces, listRuns, retainedSize, saveExport, saveLogs}
+	return {deleteTraces, listRuns: serviceRuns(sql), retainedSize, saveExport, saveLogs}
 }
