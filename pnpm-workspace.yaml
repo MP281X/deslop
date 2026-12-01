@@ -1,15 +1,20 @@
+# Effect UI, UI Kit, and UI Native are unpublished to npm; keep their pkg.pr.new pins on the same commit.
+
 packages:
   - apps/*
   - packages/*
   - tools/*
 
 catalog:
+  # Update Vite+, its Vite core, and Vitest together so the workspace uses the bundled toolchain.
   vite-plus: 1.8.0
-  # @effect/tsgo 0.73.4 patches tsrs2 and tsrs4 only, and Vite+ 1.8 needs tsrs4; back to latest once it patches tsrs5.
+  # Vite+ 1.8 bundles tsrs4 and @effect/tsgo 0.74.1 cannot patch tsrs6. Upgrade when Vite+ bundles a newer tsrs that @effect/tsgo can patch.
   tsrs: 7.1.0-beta.tsrs4
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vitest: 5.1.1
 
 overrides:
+  # Use Vite+'s core for plugins and peers as well as direct imports.
   vite: 'catalog:'
 strictPeerDependencies: true
 minimumReleaseAge: 0

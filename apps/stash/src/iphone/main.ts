@@ -23,7 +23,7 @@ import {
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
-import {requireNativeModule} from 'expo-modules-core'
+import {requireNativeModule} from 'expo'
 import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 import Share from 'react-native/Libraries/Share/Share'
