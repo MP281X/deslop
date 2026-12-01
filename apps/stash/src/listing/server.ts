@@ -9,6 +9,7 @@ import {
 	Function,
 	HashSet,
 	Layer,
+	MutableHashMap,
 	Option,
 	Schema,
 	Stream,
@@ -18,7 +19,10 @@ import {
 } from 'effect'
 
 import {Digest} from 'effect/crypto'
+import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
+
+import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {saveState} from '#activity/contract.ts'
 import {queryWords} from '#notes/content.ts'
@@ -58,20 +62,27 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		const notes = yield* Notes
 		const runs = yield* Runs
 		const digest = yield* Digest.Digest
+		const reactivity = yield* Reactivity.Reactivity
+		const galleryGenerations = MutableHashMap.empty<string, number>()
 		// The server keeps no pictures on disk: what a post shows is read from its source when a note opens and held in memory for a few minutes, so the phone's requests for its pictures share one read.
 		const lists = yield* Cache.makeWith(
 			Effect.fnUntraced(function* (link: string) {
+				const generation = pipe(galleryGenerations, MutableHashMap.get(link), Option.getOrElse(Function.constant(0)))
 				const links = yield* sources.photos(link)
 				return {
 					links,
-					revision: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(Array.join(links, '\n')))
+					revision: yield* digest.digestHex(
+						Digest.sha256,
+						new TextEncoder().encode(Array.join([`${generation}`, ...links], '\n'))
+					)
 				}
 			}),
 			{capacity: 32, timeToLive: lifetime}
 		)
 		// A residential exit is sometimes offline, so a picture gets two more tries, each from another address.
 		const pictures = yield* Cache.makeWith(
-			(url: string) => Effect.retry(sources.image(url), {times: 2, while: error => error.reason === 'Unreachable'}),
+			(key: {readonly url: string; readonly revision: string}) =>
+				Effect.retry(sources.image(key.url), {times: 2, while: error => error.reason === 'Unreachable'}),
 			{capacity: 32, timeToLive: lifetime}
 		)
 		// The list's columns, named by the model, and the note's tags in the order the AI gave them as one JSON array.
@@ -258,11 +269,19 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 				Stream.withSpan('Notes.events', {attributes: {'rpc.stream': true}})
 			),
 			// Hydrate independently of the selected-note stream. Only the note's current, checked source may fill its gallery.
-			gallery: Effect.fn('Listing.gallery')(function* (id: NoteId, source: string) {
-				if (!Option.contains(yield* mediaLink(id), source)) return []
-				const gallery = yield* Cache.get(lists, source)
-				return Array.map(gallery.links, (_, index) => `/api/notes/${id}/media/${gallery.revision}/${index}`)
-			}),
+			gallery: (id: NoteId, source: string) =>
+				pipe(
+					sql.reactive(
+						{stashGallery: [source]},
+						Effect.gen(function* () {
+							if (!Option.contains(yield* mediaLink(id), source)) return []
+							const gallery = yield* Cache.get(lists, source)
+							return Array.map(gallery.links, (_, index) => `/api/notes/${id}/media/${gallery.revision}/${index}`)
+						})
+					),
+					Stream.changesWith(Schema.toEquivalence(Schema.Array(Schema.String))),
+					Stream.withSpan('Listing.gallery', {attributes: {'rpc.stream': true}})
+				),
 			item: Effect.fn('Listing.item')(savedItem),
 			// A page of the notes matching a query, newest first, and how many match in all.
 			list: Effect.fn('Listing.list')(function* (input: {
@@ -299,12 +318,26 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 						pipe(
 							Array.get(gallery.links, index),
 							Option.filter(() => gallery.revision === revision),
+							Option.map(url => ({revision, url})),
 							Effect.fromOption
 						)
 					),
 					Effect.catchTag('NoSuchElementError', () => NotesError.make({message: 'This note has no such picture.'})),
-					Effect.flatMap(link => Cache.get(pictures, link))
+					Effect.flatMap(key => Cache.get(pictures, key))
 				)
+			}),
+			regenerate: Effect.fn('Listing.regenerate')(function* (user: UserId, id: NoteId) {
+				yield* notes.regenerate(user, id)
+				yield* Option.match(yield* mediaLink(id), {
+					onNone: () => Effect.void,
+					onSome: Effect.fnUntraced(function* (source) {
+						MutableHashMap.modifyAt(galleryGenerations, source, prior =>
+							Option.some(1 + Option.getOrElse(prior, Function.constant(0)))
+						)
+						yield* Cache.invalidate(lists, source)
+						yield* reactivity.invalidate({stashGallery: [source]})
+					})
+				})
 			}),
 			// The capture id follows a shortened link into the existing note when the resolver joins them.
 			saveActivity: (id: NoteId) =>

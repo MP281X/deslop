@@ -3,6 +3,7 @@ import {
 	Context,
 	DateTime,
 	Duration,
+	Deferred,
 	Effect,
 	FiberMap,
 	Function,
@@ -94,9 +95,11 @@ export class SaveActivities extends Context.Service<SaveActivities>()('@deslop/s
 			) {
 				if (!apns.enabled) return
 				const token = yield* SubscriptionRef.make(Option.none<ActivityTarget['token']>())
-				const watch = Effect.gen(function* () {
+				const watch = Effect.fnUntraced(function* () {
 					MutableHashMap.set(active, captureId, {token, user})
 					if (!(yield* push(target, 'start', initial, captureId))) return
+					const jobs = yield* FiberMap.make<string>()
+					const ended = yield* Deferred.make<void>()
 					yield* pipe(
 						states,
 						// Keep following the note before a device has sent its update token.
@@ -110,32 +113,44 @@ export class SaveActivities extends Context.Service<SaveActivities>()('@deslop/s
 						),
 						// APNs orders activity updates by second. Coalesce changes, and never share the start's timestamp.
 						Stream.debounce('1 second'),
-						Stream.switchMap(item => {
+						Stream.takeUntil(item => Option.isNone(item.state)),
+						Stream.runForEach(item => {
 							const recipient = {...target, token: item.token}
-							return Stream.fromEffect(
+							function end(state: SaveState) {
+								return pipe(
+									push(recipient, 'end', state, captureId),
+									Effect.ignore({log: 'Warn', message: 'Stash Live Activity could not be ended'}),
+									Effect.andThen(Deferred.succeed(ended, undefined))
+								)
+							}
+							// Replace the current push without waiting for its network cleanup.
+							return FiberMap.run(
+								jobs,
+								'push',
 								Option.match(item.state, {
-									// A confirmed deletion ends the activity even if its update token arrived late.
-									onNone: () => Effect.as(push(recipient, 'end', {...initial, status: 'failed'}, captureId), true),
+									onNone: () => Effect.asVoid(end({...initial, status: 'failed'})),
 									onSome: Effect.fnUntraced(function* (state) {
-										yield* push(recipient, 'update', state, captureId)
-										if (state.status === 'organizing') return false
+										yield* Effect.ignore(push(recipient, 'update', state, captureId), {
+											log: 'Warn',
+											message: 'Stash Live Activity could not be updated'
+										})
+										if (state.status === 'organizing') return
 										// Leave the saved summary long enough to read, unless the note is deleted meanwhile.
 										yield* Effect.sleep('45 seconds')
-										yield* push(recipient, 'end', state, captureId)
-										return true
+										yield* end(state)
 									})
 								})
 							)
 						}),
-						Stream.takeUntil(Function.identity),
-						Stream.runDrain
+						Effect.andThen(Deferred.await(ended)),
+						Effect.raceFirst(Deferred.await(ended))
 					)
-				})
+				}, Effect.scoped)
 				yield* FiberMap.run(
 					runs,
 					captureId,
 					pipe(
-						watch,
+						watch(),
 						Effect.timeout('2 hours'),
 						Effect.ignore({log: 'Warn', message: 'Stash Live Activity could not be delivered'}),
 						Effect.ensuring(Effect.sync(() => MutableHashMap.remove(active, captureId)))

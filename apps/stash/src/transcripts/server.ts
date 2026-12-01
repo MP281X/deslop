@@ -24,20 +24,12 @@ import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {AiGateway} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
-import {recoverSpeech} from './speech.ts'
+import {filterSpeech, recoverSpeech} from './speech.ts'
 import type {TranscriptionProgress} from './speech.ts'
 
 import {CreatorCaptions, MediaError, Refusal, Transcript, TranscriptionResponse} from '#media/contract.ts'
 import type {MediaBudget, MediaMetadata} from '#media/contract.ts'
-import {
-	captionTracks,
-	captionTranscript,
-	clock,
-	isBlocked,
-	LOCAL_ONLY,
-	mediaMarkdown,
-	speechOnly
-} from '#media/media-text.ts'
+import {captionTracks, captionTranscript, clock, isBlocked, LOCAL_ONLY, mediaMarkdown} from '#media/media-text.ts'
 import {Media, withinDeadline} from '#media/server.ts'
 
 const MAX_TRANSCRIPTION_DURATION = Duration.hours(2)
@@ -74,37 +66,7 @@ const transcriptOf = Effect.fnUntraced(function* (
 			onSome: Effect.succeed
 		})
 	)
-	// A bad model response must not hide missing speech as silence.
-	if (answer.kind === 'silence') return answer
-	// An out-of-range timestamp could put speech in the wrong part of the assembled transcript.
-	const segments = Array.filter(
-		answer.segments,
-		segment =>
-			Duration.isGreaterThanOrEqualTo(segment.start, Duration.zero) && Duration.isLessThan(segment.start, duration)
-	)
-	if (segments.length !== answer.segments.length) {
-		yield* Effect.logWarning('Audio chunk returned timestamps outside its duration', {
-			chunk: index + 1,
-			dropped: answer.segments.length - segments.length
-		})
-	}
-	if (Array.isArrayEmpty(segments)) {
-		return yield* MediaError.make({message: 'Audio chunk returned no speech segments without reporting silence'})
-	}
-	if (
-		Option.isNone(
-			speechOnly(
-				pipe(
-					segments,
-					Array.map(segment => `[${clock(segment.start)}] ${segment.text}\n`),
-					Array.join('')
-				)
-			)
-		)
-	) {
-		return yield* MediaError.make({message: 'Audio chunk did not contain usable speech'})
-	}
-	return {kind: 'speech' as const, segments}
+	return yield* filterSpeech(answer, duration, index)
 })
 
 // Gateway's refusal carries its instruction, such as to save a key, which the person needs to see.

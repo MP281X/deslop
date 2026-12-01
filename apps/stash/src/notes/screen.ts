@@ -15,7 +15,8 @@ import {StashRoute, noteOf} from '#reads'
 
 import {Kind, NoteDetail, NoteId, NoteItem, NotesError, TagName} from './contract.ts'
 import {
-	isWebLink,
+	CaptureAttempt,
+	openTarget,
 	issueOf,
 	kindOf,
 	kinds,
@@ -43,10 +44,12 @@ const ReadGallery = AsyncResult.Schema({error: ReadFailure, success: Schema.Arra
 // What the screen keeps of the notes: the reads, the note open and the filters on the queue, the draft and what the last action said.
 export const notesFields = {
 	account: ReadAccount,
+	attempt: Schema.UndefinedOr(CaptureAttempt),
 	composing: Schema.Boolean,
 	detail: ReadDetail,
 	draft: Schema.String,
 	gallery: ReadGallery,
+	generation: Schema.UndefinedOr(Schema.Int),
 	kind: Schema.UndefinedOr(Kind),
 	notes: ReadNotes,
 	pending: Schema.Boolean,
@@ -151,8 +154,8 @@ export function detailRead<A, E>(previous: AsyncResult.AsyncResult<A, E>, result
 }
 
 // Use a literal Markdown paragraph, not instructions, links, or formatting from the captured words.
+// oxlint-disable effecttsgo/prefer-effect-string -- Escape each punctuation character as its literal Markdown entity.
 function savedTextBody(text: string) {
-	// oxlint-disable-next-line effecttsgo/prefer-effect-string -- Escape each punctuation character as its literal Markdown entity.
 	const literal = text.replaceAll(
 		// oxlint-disable-next-line eslint/no-control-regex -- A saved tab is text, not Markdown indentation.
 		/[\x09\x20-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/gu,
@@ -160,6 +163,8 @@ function savedTextBody(text: string) {
 	)
 	return `## Saved text\n\n${String.replaceAll(/\r?\n/gu, '  \n')(literal)}`
 }
+
+// oxlint-enable effecttsgo/prefer-effect-string
 
 function readerPictures(note: NoteItem, gallery: readonly string[]) {
 	const cover = coverPath(note)
@@ -215,13 +220,7 @@ function detailActions(state: NotesModel) {
 			id: 'note-options',
 			label: 'Note options',
 			menu: [
-				...Array.fromOption(
-					pipe(
-						selected.url,
-						Option.filter(isWebLink),
-						Option.map(() => ({id: 'open-link', label: 'Open link'}))
-					)
-				),
+				...Array.fromOption(Option.map(openTarget(selected), () => ({id: 'open-link', label: 'Open link'}))),
 				{disabled: state.pending, id: 'regenerate', label: 'Regenerate'}
 			],
 			symbol: 'ellipsis'
@@ -261,10 +260,15 @@ function saveDisabled(state: NotesModel) {
 export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 	const detail = reader(state, now)
 	const id = noteOf(state.route)
+	const saveLabel = Boolean.match(
+		Schema.is(CaptureAttempt.cases.Compose)(state.attempt) && state.save?.problem !== undefined,
+		{onFalse: Function.constant('Save'), onTrue: Function.constant('Retry')}
+	)
 	return {
+		canRetryPaste: Schema.is(CaptureAttempt.cases.Paste)(state.attempt) && !state.pending,
 		composeActions: [
 			{disabled: state.pending, id: 'compose-cancel', label: 'Cancel', symbol: 'xmark'},
-			{disabled: saveDisabled(state), id: 'compose-save', label: 'Save', symbol: 'checkmark'}
+			{disabled: saveDisabled(state), id: 'compose-save', label: saveLabel, symbol: 'checkmark'}
 		] satisfies readonly ToolbarAction[],
 		composing: state.composing,
 		detail,
@@ -293,6 +297,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		queueNotice: queueNotice(state),
 		report: state.problem,
 		saveDisabled: saveDisabled(state),
+		saveLabel,
 		saveProblem: state.save?.problem,
 		tag: state.tag,
 		tags: tagCounts(allNotes(state))

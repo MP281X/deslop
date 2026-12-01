@@ -11,6 +11,7 @@ import {
 	Layer,
 	Option,
 	Random,
+	Ref,
 	Redacted,
 	Result,
 	Schema,
@@ -38,6 +39,7 @@ import {
 	TikTokPage
 } from './contract.ts'
 import type {FxPost} from './contract.ts'
+import {readPublicArticle} from './reader.ts'
 import {sourceSpanAttributes} from './telemetry.ts'
 import {conversationExtraction, conversationPhotos, conversationPlan, tikTokExtraction} from './x.ts'
 
@@ -163,8 +165,10 @@ function attempt<A, E>(url: URL, read: (response: HttpClientResponse.HttpClientR
 const follow = Effect.fnUntraced(function* <A, E>(
 	url: URL,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
-	hops: number
+	hops: number,
+	visit: (url: URL) => Effect.Effect<void> = () => Effect.void
 ): Effect.fn.Return<{body: A; type: string; url: URL}, NotesError, Dns.Dns> {
+	yield* visit(url)
 	const proxied = Option.isSome(yield* Exit)
 	const answer = yield* pipe(
 		attempt(url, read),
@@ -181,7 +185,7 @@ const follow = Effect.fnUntraced(function* <A, E>(
 	)
 	if (answer.status >= 300 && answer.status < 400 && answer.location !== undefined) {
 		if (hops === 5) return yield* NotesError.make({message: 'The link redirects too often.'})
-		return yield* follow(new URL(answer.location, url), read, hops + 1)
+		return yield* follow(new URL(answer.location, url), read, hops + 1, visit)
 	}
 	return yield* Option.match(answer.body, {
 		onNone: () => Effect.fail(NotesError.make({message: `The link answered with status ${answer.status}.`})),
@@ -375,11 +379,10 @@ const gitHub = Effect.fnUntraced(function* (url: URL) {
 	)
 })
 
-const reader = Effect.fnUntraced(function* (url: URL) {
-	const answer = yield* timeLimit(
-		'30 seconds',
-		'The reader took too long.'
-	)(decode(Reader, new URL(`https://r.jina.ai/${url.href}`)))
+const reader = Effect.fnUntraced(function* (url: URL, captured: URL) {
+	const answer = yield* readPublicArticle(captured, url, target =>
+		timeLimit('30 seconds', 'The reader took too long.')(decode(Reader, target))
+	)
 	if (CHALLENGE.test(answer.data.content) || String.isEmpty(String.trim(answer.data.content))) {
 		return yield* NotesError.make({message: 'The site blocks automated reading.'})
 	}
@@ -399,26 +402,32 @@ function readable(found: {body: string; type: string; url: URL}) {
 	return Option.liftPredicate(pageText(found.body, found.url), extraction => String.isNonEmpty(extraction.text))
 }
 
-const readPage = Effect.fnUntraced(function* (url: URL) {
+const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
+	const last = yield* Ref.make(url)
 	const loaded = yield* pipe(
-		follow(url, page, 0),
+		follow(url, page, 0, target => Ref.set(last, target)),
 		Effect.filterOrFail(
 			found => !CHALLENGE.test(found.body),
 			() => NotesError.make({message: 'The site answered with a bot check.'})
 		),
 		Effect.result
 	)
+	const target = yield* Ref.get(last)
 	return yield* Result.match(loaded, {
-		onFailure: error => Effect.mapError(reader(url), () => error),
+		onFailure: error =>
+			Effect.mapError(reader(target, captured), refused => {
+				if (refused.reason === 'ReaderPrivate') return refused
+				return error
+			}),
 		onSuccess: found =>
 			Option.match(readable(found), {
-				onNone: () => reader(url),
+				onNone: () => reader(found.url, captured),
 				onSome: extraction =>
 					Boolean.match(String.length(extraction.text) * 40 < String.length(found.body), {
 						onFalse: () => Effect.succeed(extraction),
 						onTrue: () =>
 							pipe(
-								reader(url),
+								reader(found.url, captured),
 								Effect.tapError(error =>
 									Effect.logWarning('The rendered article could not be read; keeping its extracted text', error)
 								),
@@ -492,7 +501,7 @@ const xPhotos = Effect.fnUntraced(function* (url: URL) {
 export class Sources extends Context.Service<
 	Sources,
 	{
-		readonly extract: (url: string) => Effect.Effect<Extraction, NotesError>
+		readonly extract: (url: string, captured?: string) => Effect.Effect<Extraction, NotesError>
 		readonly image: (url: string) => Effect.Effect<Image, NotesError>
 		readonly photos: (url: string) => Effect.Effect<string[], NotesError>
 		readonly resolve: (url: string) => Effect.Effect<string, NotesError>
@@ -508,7 +517,7 @@ export class Sources extends Context.Service<
 
 			return Sources.of({
 				extract: Effect.fn('Sources.extract')(
-					function* (link) {
+					function* (link, captured = link) {
 						const url = yield* resolve(new URL(link), 0)
 						const source = sourceOf(url.href)
 						if (isTikTokPhoto(url)) return yield* retriedTikTokPhotos(url)
@@ -526,10 +535,12 @@ export class Sources extends Context.Service<
 								plainText(Option.getOrElse(embed.title, Function.constant('A YouTube video')))
 							)
 						}
+						const chosen = new URL(captured)
+						const target = Boolean.match(url.origin === chosen.origin, {onFalse: () => url, onTrue: () => chosen})
 						if (url.hostname === 'github.com') {
-							return yield* Effect.catchTag(gitHub(url), 'NotesError', () => readPage(url))
+							return yield* Effect.catchTag(gitHub(url), 'NotesError', () => readPage(target, chosen))
 						}
-						return yield* readPage(url)
+						return yield* readPage(target, chosen)
 					},
 					timeLimit('2 minutes', 'Reading the link took too long.'),
 					through

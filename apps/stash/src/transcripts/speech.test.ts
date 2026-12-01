@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Context, Duration, Effect, Layer, Option, Result} from 'effect'
 
-import {recoverSpeech} from './speech.ts'
+import {filterSpeech, recoverSpeech} from './speech.ts'
 
 import {MediaError} from '#media/contract.ts'
 import type {Transcript} from '#media/contract.ts'
@@ -101,3 +101,31 @@ it.layer(Speech.layer)(test => {
 		)
 	)
 })
+
+it.effect(
+	'keeps the original fractional start of usable speech and drops repeated, noisy, and out-of-chunk segments',
+	Effect.fnUntraced(function* () {
+		const heard = {start: Duration.millis(1250), text: '明日行きます。'}
+		const answer = yield* filterSpeech(
+			{
+				kind: 'speech',
+				segments: [
+					{start: Duration.seconds(30), text: 'From another chunk.'},
+					{start: Duration.seconds(0), text: 'la la la la la'},
+					heard,
+					{...heard, start: Duration.seconds(4)},
+					{start: Duration.seconds(6), text: '…'}
+				]
+			},
+			Duration.seconds(30),
+			0
+		)
+		assert.deepStrictEqual(answer, {kind: 'speech', segments: [heard]})
+	})
+)
+
+it.effect('does not turn a chunk of unusable segments into confirmed silence', () =>
+	Effect.map(Effect.flip(filterSpeech(speech('la la la la la'), Duration.seconds(30), 0)), error =>
+		assert.instanceOf(error, MediaError)
+	)
+)

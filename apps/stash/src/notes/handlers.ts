@@ -8,6 +8,7 @@ import {CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {Capture, CoverRevision, FileType, NoteId, NoteItem, NotesCursor, NotesError, NotesRpcs} from './contract.ts'
 import {Notes} from './server.ts'
+import {openTarget} from './shared.ts'
 
 import {ActivityTarget, saveState} from '#activity/contract.ts'
 import {SaveActivities} from '#activity/server.ts'
@@ -23,7 +24,7 @@ export const notesHandlers = NotesRpcs.toLayer(
 			'notes.detail': input => listing.detail(input.id),
 			'notes.events': () => listing.events,
 			'notes.gallery': input => listing.gallery(input.id, input.source),
-			'notes.regenerate': input => Effect.flatMap(CurrentUser, user => notes.regenerate(user.id, input.id))
+			'notes.regenerate': input => Effect.flatMap(CurrentUser, user => listing.regenerate(user.id, input.id))
 		})
 	})
 )
@@ -114,8 +115,9 @@ export const notesTools = Toolkit.make(
 
 function row(note: NoteItem) {
 	return {
-		...Struct.pick(note, ['id', 'status', 'summary', 'tags', 'title', 'url']),
-		saved: DateTime.formatIsoDateUtc(note.createdAt)
+		...Struct.pick(note, ['id', 'status', 'summary', 'tags', 'title']),
+		saved: DateTime.formatIsoDateUtc(note.createdAt),
+		url: openTarget(note)
 	} satisfies NoteSummary
 }
 
