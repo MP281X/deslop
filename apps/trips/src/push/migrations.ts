@@ -166,5 +166,22 @@ export const migrations = {
 			ON CONFLICT (channel) DO NOTHING
 		`
 		yield* sql`DELETE FROM activities`
+	}),
+	'0012_push_disposition': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		// Old receipts still suppress repeats but cannot establish APNs acceptance.
+		yield* sql`ALTER TABLE deliveries ADD COLUMN disposition TEXT NOT NULL DEFAULT 'legacy' CHECK (disposition IN ('legacy', 'accepted'))`
+		yield* sql`ALTER TABLE sent_alerts ADD COLUMN disposition TEXT NOT NULL DEFAULT 'legacy' CHECK (disposition IN ('legacy', 'accepted'))`
+		yield* sql`
+			CREATE TABLE abandoned_alerts (
+				flightId TEXT NOT NULL,
+				category TEXT NOT NULL,
+				token TEXT NOT NULL,
+				payload TEXT NOT NULL,
+				PRIMARY KEY (flightId, category, token)
+			) STRICT, WITHOUT ROWID
+		`
+		// An abandoned update is not the last projection the iPhone received.
+		yield* sql`ALTER TABLE activities ADD COLUMN abandonedUpdate TEXT`
 	})
 }

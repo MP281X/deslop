@@ -164,6 +164,33 @@ it.effect(
 )
 
 it.effect(
+	'registers A again when the device rotates from A to B and back before B answers',
+	Effect.fnUntraced(function* () {
+		const phone = yield* standIn()
+		const current = yield* Ref.make(Option.none<ApnsToken>())
+		yield* Effect.forkChild(
+			phone.watch(
+				Effect.fnUntraced(function* (token: ApnsToken) {
+					// The server changes its target before the reply arrives.
+					yield* Ref.set(current, Option.some(token))
+					if (token === B) yield* Effect.uninterruptible(Effect.sleep('2 seconds'))
+				})
+			)
+		)
+		yield* phone.send(A)
+		assert.strictEqual(yield* Queue.take(phone.acknowledged), A)
+		yield* phone.send(B)
+		yield* TestClock.adjust('1100 millis')
+		assert.isTrue(Option.contains(yield* Ref.get(current), B))
+		yield* phone.send(A)
+		yield* TestClock.adjust('1 second')
+		assert.deepStrictEqual(yield* Queue.clear(phone.asked), [A, B, A])
+		assert.deepStrictEqual(yield* Queue.clear(phone.acknowledged), [A])
+		assert.isTrue(Option.contains(yield* Ref.get(current), A))
+	})
+)
+
+it.effect(
 	'a refusal ends the lane until a new generation registers the same token',
 	Effect.fnUntraced(function* () {
 		const phone = yield* standIn()

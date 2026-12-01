@@ -99,18 +99,21 @@ const gated = Effect.map(DateTime.now, now => [
 		)
 	})
 ])
-const delayed = Effect.map(DateTime.now, now => [
-	Flight.make({
-		...Struct.pick(flightAt(now, ID, Option.none()), Struct.keys(Flight.fields)),
-		live: Option.some(
-			Schema.decodeSync(FlightTracking)({
-				checkedAt: DateTime.toEpochMillis(now),
-				departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(now, Duration.minutes(150))),
-				state: 'scheduled'
-			})
-		)
-	})
-])
+function delayedBy(minutes: number) {
+	return Effect.map(DateTime.now, now => [
+		Flight.make({
+			...Struct.pick(flightAt(now, ID, Option.none()), Struct.keys(Flight.fields)),
+			live: Option.some(
+				Schema.decodeSync(FlightTracking)({
+					checkedAt: DateTime.toEpochMillis(now),
+					departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(now, Duration.minutes(minutes))),
+					state: 'scheduled'
+				})
+			)
+		})
+	])
+}
+const delayed = delayedBy(150)
 const both = Effect.map(DateTime.now, now => [flightAt(now, ID, Option.none()), flightAt(now, OTHER, Option.none())])
 
 type StartOutcome = typeof StartOutcome.Type
@@ -151,11 +154,17 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 	const asked = yield* Queue.unbounded<string>()
 	const created = MutableRef.make(0)
 	const updated = yield* Deferred.make<void>()
+	const attempts = MutableRef.make(0)
+	const answer = MutableRef.make(update)
 	const layer = Layer.mock(Apns, {
 		broadcast: (_bundle, _channel, aps) =>
 			Boolean.match(aps['event'] === 'update', {
 				onFalse: () => Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})),
-				onTrue: () => Effect.as(Deferred.succeed(updated, undefined), update)
+				onTrue: Effect.fnUntraced(function* () {
+					MutableRef.incrementAndGet(attempts)
+					yield* Deferred.succeed(updated, undefined)
+					return MutableRef.get(answer)
+				})
 			}),
 		createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
 		deleteChannel: Effect.fnUntraced(function* (_bundle: string, channel: string) {
@@ -166,7 +175,7 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 		startActivity: () => Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})),
 		startHeld: () => Effect.succeedNone
 	})
-	return {asked, created, layer, updated}
+	return {answer, asked, attempts, created, layer, updated}
 })
 
 type Titled = typeof Titled.Type
@@ -210,7 +219,7 @@ const serve = Effect.fnUntraced(function* <A, E>(
 	folder: string,
 	apns: Layer.Layer<Apns>,
 	list: Flights['Service']['list'],
-	body: Effect.Effect<A, E, Push | Rounds>
+	body: Effect.Effect<A, E, Activities | Push | Rounds>
 ) {
 	yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-23T11:00:00Z')))
 	const listed = yield* Deferred.make<void>()
@@ -323,7 +332,7 @@ it.layer(NodeServices.layer)(test => {
 					// Another app has its own channel, which the first one's wait does not hold.
 					yield* register(DEV_STARTER)
 					yield* Deferred.succeed(gate, undefined)
-					assert.deepStrictEqual(yield* Queue.takeBetween(throttled.asked, 2, 2), ['c1', 'c2'])
+					assert.strictEqual(yield* Queue.take(throttled.asked), 'c2')
 				})
 			)
 		})
@@ -406,6 +415,58 @@ it.layer(NodeServices.layer)(test => {
 				],
 				[['BA 553 · Gate B12'], [[Redacted.value(other.token), 'BA 553 · Gate B12']]]
 			)
+		})
+	)
+
+	test.effect(
+		'a refused Activity update leaves the last accepted projection intact and only retries after the cooldown',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const accepted = ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})
+			const standIn = yield* running(ApnsAnswer.cases.Refused.make({...ANSWER, status: 403}))
+			const original = yield* serve(
+				folder,
+				standIn.layer,
+				booked,
+				Effect.andThen(
+					registered,
+					Activities.use(activities => activities.list)
+				)
+			)
+			yield* serve(
+				folder,
+				standIn.layer,
+				delayed,
+				Effect.gen(function* () {
+					const activities = yield* Activities
+					yield* registered
+					assert.deepStrictEqual(yield* activities.list, original)
+					assert.strictEqual(MutableRef.get(standIn.attempts), 1)
+					MutableRef.set(standIn.answer, accepted)
+					yield* registered
+					assert.strictEqual(MutableRef.get(standIn.attempts), 1)
+					yield* TestClock.adjust('1 minute')
+					yield* registered
+					assert.strictEqual(MutableRef.get(standIn.attempts), 2)
+					assert.notDeepEqual(yield* activities.list, original)
+				})
+			)
+		})
+	)
+
+	test.effect(
+		'one permanently invalid Activity payload is abandoned across restarts without replacing the accepted projection',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const invalid = yield* running(ApnsAnswer.cases.TooLarge.make({...ANSWER, status: 413}))
+			yield* serve(folder, invalid.layer, booked, registered)
+			yield* serve(folder, invalid.layer, delayed, registered)
+			assert.strictEqual(MutableRef.get(invalid.attempts), 1)
+			yield* serve(folder, invalid.layer, delayed, registered)
+			assert.strictEqual(MutableRef.get(invalid.attempts), 1)
+			const updated = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
+			yield* serve(folder, updated.layer, delayedBy(175), registered)
+			assert.strictEqual(MutableRef.get(updated.attempts), 1)
 		})
 	)
 
