@@ -18,8 +18,10 @@ import {axisPosition} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
 import {readState} from '@deslop/runtime/client/shell'
 import {clockOf, countOf, fractionOf, percentOf} from '@deslop/runtime/shared/format'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {DeployReadFailure} from '#reads'
+import {DeployReadFailure, rangeOf} from '#reads'
+import type {DeployRoute} from '#reads'
 
 import {AppHour, MachineHistory} from './contract.ts'
 import type {AppSample, Sample} from './contract.ts'
@@ -37,7 +39,15 @@ export type AppRead = typeof AppRead.Type
 
 // This part of the screen's model and the messages that fill it.
 export const metricsFields = {appHistory: AppRead, metrics: MetricsRead}
-export const metricsMessages = {AppHistory: {id: AppId, result: AppRead}, Metrics: {result: MetricsRead}}
+export const metricsMessages = {
+	AppHistory: {id: AppId, result: AppRead},
+	Metrics: {range: TimeFrame, result: MetricsRead}
+}
+
+export function metricsOnRoute(model: {metrics: MetricsRead; route: DeployRoute}, route: DeployRoute) {
+	if (rangeOf(model.route) === rangeOf(route)) return model.metrics
+	return AsyncResult.initial()
+}
 
 const sampleApps = new WeakMap<Sample, Option.Option<Record<AppId, AppSample>>>()
 
@@ -273,8 +283,8 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 }
 
 // The note uses the same window and clipping as the chart.
-export function summary(readings: readonly Reading[], now: DateTime.Utc) {
-	const start = chartWindow(Duration.hours(1), now).start
+export function summary(readings: readonly Reading[], now: DateTime.Utc, duration: Duration.Duration) {
+	const start = chartWindow(duration, now).start
 	const values = pipe(
 		readings,
 		Array.map(reading => {

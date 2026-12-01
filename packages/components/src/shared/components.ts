@@ -1,7 +1,7 @@
 import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Function, Number, Option} from 'effect'
-import type {DateTime, Record} from 'effect'
+import type {DateTime, Duration, Record} from 'effect'
 
 import type {Reading} from '#src/shared/chart.ts'
 import type {
@@ -52,7 +52,12 @@ export type HeadlineOptions<Content> = {
 	line?: string | Absent
 }
 
-export type Trend = {readings: readonly Reading[]; now: DateTime.Utc; hue?: Hue | Absent}
+export type Trend = {
+	duration?: Duration.Duration | Absent
+	readings: readonly Reading[]
+	now: DateTime.Utc
+	hue?: Hue | Absent
+}
 
 export type SparklineOptions = Trend & {marks?: {label: string; restarts: readonly DateTime.Utc[]} | Absent}
 
@@ -79,6 +84,7 @@ export function numberTileLine(options: NumberTileOptions) {
 }
 
 export type HistoryOptions = {
+	duration?: Duration.Duration | Absent
 	empty: string
 	now: DateTime.Utc
 	readings: readonly Reading[]

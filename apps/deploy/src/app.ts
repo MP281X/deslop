@@ -1,6 +1,6 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 
-import {Array, Boolean, Cause, DateTime, Equal, Function, Option, Predicate, Result, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Cause, DateTime, Function, Option, Predicate, Result, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -16,9 +16,9 @@ import {
 	workspaceNavigation
 } from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
-import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis, TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
 
-import {DeployReads, DeployRoute, Execute, Operation, appOf, isDetail} from './reads.ts'
+import {DeployReads, DeployRoute, Execute, Operation, appOf, isDetail, rangeOf, selectedRange} from './reads.ts'
 
 import {ReachInput} from '#exposures/contract.ts'
 import {exposeSheet, exposureInput, exposuresDialogs, exposuresMessages, reachAction} from '#exposures/screen.ts'
@@ -41,6 +41,7 @@ import {
 	rowMenu,
 	rowsOf,
 	runJob,
+	selectHistory,
 	splitAction,
 	stopSheet
 } from '#inventory/screen.ts'
@@ -48,11 +49,14 @@ import type {InventoryRead} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import {MACHINE, loadAverages, machineDetail} from '#machine/screen.ts'
-import {historyStatus, gibOf, metricsFields, metricsMessages, restartReason} from '#metrics/screen.ts'
-import type {AppRead} from '#metrics/screen.ts'
+import {gibOf, historyStatus, metricsFields, metricsMessages, metricsOnRoute, restartReason} from '#metrics/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Apps may be out of date'} as const
-const navigation = workspaceNavigation(DeployRoute, routeDepth, previous => routeDepth(previous) === 0)
+const navigation = workspaceNavigation(
+	DeployRoute,
+	routeDepth,
+	(previous, target) => routeDepth(previous) === 0 && selectedRange(previous) === selectedRange(target)
+)
 
 // The screen's model and messages: each feature's part, and the route's. The shell owns the session, the clock and the retry.
 type Dialog = typeof Dialog.Type
@@ -90,6 +94,7 @@ const Message = UiSchema.TaggedEnum({
 	Operation: {operation: Operation, requested: Requested},
 	OperationDone: {requested: Schema.Option(Requested)},
 	OperationFailed: {error: Schema.String},
+	Range: {range: TimeFrame},
 	Route: {motion: Schema.UndefinedOr(SelectionMotion), route: DeployRoute}
 })
 
@@ -145,6 +150,7 @@ function rowAction(name: string, row: Row, rows: readonly Row[]) {
 
 function actionOf(rows: readonly Row[], action?: string) {
 	if (action === undefined) return undefined
+	if (Schema.is(TimeFrame)(action)) return Message.Range({range: action})
 	if (action === 'close') return Message.ClosedDialog()
 	if (action === 'tailnet' || action === 'public') return Message.ExposureKind({kind: action})
 	const target = splitAction(action)
@@ -153,52 +159,6 @@ function actionOf(rows: readonly Row[], action?: string) {
 		Array.findFirst(candidate => candidate.item.id === target.id),
 		Option.match({onNone: Function.constUndefined, onSome: row => rowAction(target.action, row, rows)})
 	)
-}
-
-// fallow-ignore-next-line unused-export -- Own-logic tests exercise selection without mounting a UI.
-export function selectHistory(
-	current: {
-		readonly appHistory: AppRead
-		readonly defaultApp: Option.Option<ItemId>
-		readonly effectiveApp: Option.Option<AppId>
-	},
-	route: DeployRoute,
-	inventory: InventoryRead,
-	implicitDetailVisible: boolean
-) {
-	const rows = rowsOf(inventory)
-	const defaultApp = pipe(
-		current.defaultApp,
-		Option.filter(id => !absenceConfirmed(inventory, id)),
-		Option.orElse(() =>
-			pipe(
-				rows,
-				Array.findFirst(row => !Option.contains(row.item.scheduled, true)),
-				Option.map(row => row.item.id)
-			)
-		)
-	)
-	const target = appOf(route) ?? Option.getOrUndefined(defaultApp)
-	const effectiveApp = Boolean.match(routeDepth(route) !== undefined && (implicitDetailVisible || isDetail(route)), {
-		onFalse: Option.none,
-		onTrue: () =>
-			pipe(
-				rows,
-				Array.findFirst(row => row.item.id === target),
-				Option.flatMap(row => ownerOf(row.item))
-			)
-	})
-	return {
-		appHistory: pipe(
-			current.effectiveApp,
-			Equal.equals(effectiveApp),
-			Boolean.match({onFalse: () => AsyncResult.initial(), onTrue: () => current.appHistory})
-		),
-		defaultApp,
-		effectiveApp,
-		implicitDetailVisible,
-		inventory
-	}
 }
 
 function openLogs(model: Model) {
@@ -235,6 +195,7 @@ function screenOf(model: Model, now: DateTime.Utc) {
 	const history = Option.getOrUndefined(AsyncResult.value(model.metrics))
 	const app = Option.getOrUndefined(AsyncResult.value(model.appHistory))
 	const rows = rowsOf(model.inventory)
+	const range = rangeOf(model.route)
 	const latest = Option.getOrUndefined(Array.last(history?.samples ?? []))
 	const id = appOf(model.route) ?? Option.getOrUndefined(model.defaultApp)
 	const row = Option.getOrUndefined(Array.findFirst(rows, candidate => candidate.item.id === id))
@@ -296,6 +257,7 @@ function screenOf(model: Model, now: DateTime.Utc) {
 		admin: model.admin,
 		detail,
 		dialog: dialogOf(model),
+		duration: timeFrameDuration(range),
 		historyLoading,
 		historyStatus: pipe(
 			snapshot,
@@ -313,6 +275,7 @@ function screenOf(model: Model, now: DateTime.Utc) {
 		machineSelected: id === MACHINE,
 		now,
 		pending: model.executing,
+		range,
 		reads: [model.inventory, model.metrics, model.appHistory],
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		row,
@@ -358,6 +321,7 @@ const Screen = Component.define({
 		...selectHistory(model, props.route, model.inventory, false),
 		dialog: Option.none(),
 		executing: false,
+		metrics: metricsOnRoute(model, props.route),
 		requested: [],
 		route: props.route
 	})
@@ -415,13 +379,10 @@ const Screen = Component.define({
 	},
 	subscriptions: $ => [
 		Router.subscription(DeployRoute, $.model.route, route => {
-			if (!DeployRoute.isAnyOf(['Home'])(route)) return Message.Route({motion: undefined, route})
-			return Message.Route({
-				motion: selectionMotion(
-					Boolean.match(isDetail(route), {onFalse: Function.constUndefined, onTrue: () => appOf(route)})
-				),
-				route
-			})
+			if (!isDetail(route) || (isDetail($.model.route) && appOf(route) === appOf($.model.route))) {
+				return Message.Route({motion: undefined, route})
+			}
+			return Message.Route({motion: selectionMotion(appOf(route)), route})
 		}),
 		Subscription.make(
 			'detail-pane',
@@ -436,11 +397,10 @@ const Screen = Component.define({
 				)
 			),
 		DeployRoute.isAnyOf(['Home'])($.model.route) &&
-			Subscription.make(
-				'metrics',
+			Subscription.make('metrics', rangeOf($.model.route), range =>
 				observeRead(
-					DeployReads.useSync(reads => reads.metrics),
-					result => Message.Metrics({result})
+					DeployReads.useSync(reads => reads.metrics(range)),
+					result => Message.Metrics({range, result})
 				)
 			),
 		DeployRoute.isAnyOf(['Home'])($.model.route) &&
@@ -537,7 +497,10 @@ const Screen = Component.define({
 			if (dialog === undefined || dialog.id !== message.id) return $.model
 			return $.evolve({dialog: Option.some({...dialog, result: message.result})})
 		},
-		Metrics: ($, message) => $.evolve({metrics: message.result}),
+		Metrics: ($, message) => {
+			if (message.range !== rangeOf($.model.route)) return $.model
+			return $.evolve({metrics: message.result})
+		},
 		OpenedExposure: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
 			return $.evolve({
@@ -570,11 +533,20 @@ const Screen = Component.define({
 			}),
 		OperationFailed: ($, message) =>
 			$.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: message.error})), executing: false}),
+		Range: ($, message) => {
+			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || $.model.route.search.range === message.range) return $.model
+			return $.run(
+				Command.asNoop(
+					Router.patchSearch(DeployRoute, $.model.route, {range: message.range}, {history: 'replace', scroll: false})
+				)
+			)
+		},
 		Route: ($, message) => {
 			const next = $.set({
 				...$.model,
 				...selectHistory($.model, message.route, $.model.inventory, $.model.implicitDetailVisible),
 				dialog: Option.none(),
+				metrics: metricsOnRoute($.model, message.route),
 				route: message.route
 			})
 			if (message.motion !== undefined) return next.viewTransition([message.motion])
@@ -583,8 +555,16 @@ const Screen = Component.define({
 			if (fade === false || fade === undefined) return next
 			return next.viewTransition([fade])
 		},
-		Select: ($, message) =>
-			$.run(navigation.issue('select', $.model.route, DeployRoute.Home({search: {app: message.id, pane: 'process'}})))
+		Select: ($, message) => {
+			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
+			return $.run(
+				navigation.issue(
+					'select',
+					$.model.route,
+					DeployRoute.Home({search: {...$.model.route.search, app: message.id, pane: 'process'}})
+				)
+			)
+		}
 	}
 })
 

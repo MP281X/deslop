@@ -1,24 +1,25 @@
 import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, pipe} from 'effect'
 
+import type {Absent} from '#src/shared/model.ts'
+
 const STEPS = [1, 2, 2.5, 5, 10]
 
 export const HOUR = Duration.hours(1)
-const HOUR_MS = Duration.toMillis(HOUR)
 
 export const PERCENT = 100
 
 export type Reading = {from: DateTime.Utc; time: DateTime.Utc; value: Option.Option<number>}
 type Segment = {left: number; right: number; value: number}
 
-// Every trace and marker maps timestamps onto exactly the same rolling hour.
-export function axisPosition(at: DateTime.Utc, now: DateTime.Utc) {
-	return (1 - (DateTime.toEpochMillis(now) - DateTime.toEpochMillis(at)) / HOUR_MS) * 100
+// Every trace and marker maps timestamps onto the same rolling window.
+export function axisPosition(at: DateTime.Utc, now: DateTime.Utc, duration = HOUR) {
+	return (1 - (DateTime.toEpochMillis(now) - DateTime.toEpochMillis(at)) / Duration.toMillis(duration)) * 100
 }
 
-export function restartPositions(restarts: readonly DateTime.Utc[], now: DateTime.Utc) {
+export function restartPositions(restarts: readonly DateTime.Utc[], now: DateTime.Utc, duration = HOUR) {
 	return pipe(
 		restarts,
-		Array.map(at => axisPosition(at, now)),
+		Array.map(at => axisPosition(at, now, duration)),
 		Array.filter(x => x >= 0 && x <= 100)
 	)
 }
@@ -33,11 +34,11 @@ function level(value: number, max: number) {
 	return 100 - Number.clamp((value / max) * 100, {maximum: 100, minimum: 0})
 }
 
-// The readings inside the hour, clipped to it; missing readings break a trace instead of showing a zero.
-function windowed(readings: readonly Reading[], now: DateTime.Utc) {
+// Clip readings to the window; missing readings break a trace instead of showing a zero.
+function windowed(readings: readonly Reading[], now: DateTime.Utc, duration: Duration.Duration) {
 	return Array.flatMap(readings, reading => {
-		const left = Number.max(0, axisPosition(reading.from, now))
-		const right = Number.min(100, axisPosition(reading.time, now))
+		const left = Number.max(0, axisPosition(reading.from, now, duration))
+		const right = Number.min(100, axisPosition(reading.time, now, duration))
 		if (right <= left) return []
 		return pipe(
 			reading.value,
@@ -47,33 +48,37 @@ function windowed(readings: readonly Reading[], now: DateTime.Utc) {
 	})
 }
 
-export function traceSegments(readings: readonly Reading[], now: DateTime.Utc, max: number) {
-	return Array.map(windowed(readings, now), segment => ({
+export function traceSegments(readings: readonly Reading[], now: DateTime.Utc, max: number, duration = HOUR) {
+	return Array.map(windowed(readings, now, duration), segment => ({
 		left: segment.left,
 		right: segment.right,
 		y: level(segment.value, max)
 	}))
 }
 
-export function tracePaths(readings: readonly Reading[], now: DateTime.Utc, max: number) {
-	const paths = Array.reduce(traceSegments(readings, now, max), {area: '', lastRight: -1, line: ''}, (last, point) => {
-		if (point.left === last.lastRight) {
+export function tracePaths(readings: readonly Reading[], now: DateTime.Utc, max: number, duration = HOUR) {
+	const paths = Array.reduce(
+		traceSegments(readings, now, max, duration),
+		{area: '', lastRight: -1, line: ''},
+		(last, point) => {
+			if (point.left === last.lastRight) {
+				return {
+					area: `${last.area}V${point.y}H${point.right}`,
+					lastRight: point.right,
+					line: `${last.line}V${point.y}H${point.right}`
+				}
+			}
 			return {
-				area: `${last.area}V${point.y}H${point.right}`,
+				area: `${closeArea(last.area)}M${point.left} 100V${point.y}H${point.right}`,
 				lastRight: point.right,
-				line: `${last.line}V${point.y}H${point.right}`
+				line: `${last.line}M${point.left} ${point.y}H${point.right}`
 			}
 		}
-		return {
-			area: `${closeArea(last.area)}M${point.left} 100V${point.y}H${point.right}`,
-			lastRight: point.right,
-			line: `${last.line}M${point.left} ${point.y}H${point.right}`
-		}
-	})
+	)
 	return {area: closeArea(paths.area), line: paths.line}
 }
 
-// The stretches of the hour a trace leaves blank, in order.
+// The stretches a trace leaves blank, in order.
 export function gapSpans(segments: readonly {left: number; right: number}[]) {
 	const spans = Array.reduce(
 		segments,
@@ -112,6 +117,7 @@ function labelled(value: number, unit: string) {
 }
 
 export type HistoryChartOptions = {
+	duration?: Duration.Duration | Absent
 	now: DateTime.Utc
 	// The plot's height in pixels; labels near the end label are hidden by it.
 	plot: number
@@ -122,7 +128,7 @@ export type HistoryChartOptions = {
 
 // One scale, the peak rounded up to a step of four, drives the path, the gridlines, the peak and the end.
 export function historyChart(options: HistoryChartOptions) {
-	const segments = windowed(options.readings, options.now)
+	const segments = windowed(options.readings, options.now, options.duration ?? HOUR)
 	const peak = Array.match(segments, {
 		onEmpty: () => Option.none<Segment>(),
 		onNonEmpty: entries =>
@@ -156,11 +162,11 @@ export function historyChart(options: HistoryChartOptions) {
 			}
 		}),
 		max,
-		paths: tracePaths(options.readings, options.now, max),
+		paths: tracePaths(options.readings, options.now, max, options.duration),
 		peak: Option.getOrUndefined(
 			Option.map(peak, segment => ({left: (segment.left + segment.right) / 2, top: level(segment.value, max)}))
 		),
-		restarts: restartPositions(options.restarts, options.now),
-		segments: traceSegments(options.readings, options.now, max)
+		restarts: restartPositions(options.restarts, options.now, options.duration),
+		segments: traceSegments(options.readings, options.now, max, options.duration)
 	}
 }

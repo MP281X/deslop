@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, pipe} from 'effect'
 
 import {PERCENT, axisPosition, gapSpans, historyChart, tracePaths} from '#src/shared/chart.ts'
 
@@ -99,4 +99,29 @@ it('keeps neighbouring labels only when the painted plot separates them', () => 
 	assert.deepStrictEqual(labelsAt(0), [])
 	assert.deepStrictEqual(labelsAt(102.5), ['1.5%', '0.5%'])
 	assert.deepStrictEqual(labelsAt(200), ['1.5%', '1%', '0.5%'])
+})
+
+it('projects the same readings and recent restart into different rolling windows without bridging gaps', () => {
+	const options = {
+		now,
+		plot: 136,
+		readings: [reading(-30, 0, 100), reading(0, 15, 60), reading(30, 45, 50)],
+		restarts: [time(30)],
+		unit: '%'
+	}
+	const longer = historyChart({...options, duration: Duration.hours(2)})
+	const hourly = historyChart(options)
+	assert.deepStrictEqual(longer.restarts, [75])
+	assert.deepStrictEqual(hourly.restarts, [50])
+	assert.deepStrictEqual(gapSpans(hourly.segments), [
+		{left: 25, right: 50},
+		{left: 75, right: 100}
+	])
+	assert.deepStrictEqual(gapSpans(longer.segments), [
+		{left: 0, right: 25},
+		{left: 62.5, right: 75},
+		{left: 87.5, right: 100}
+	])
+	assert.strictEqual(longer.max, 100)
+	assert.strictEqual(hourly.max, 80)
 })

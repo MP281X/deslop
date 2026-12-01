@@ -117,7 +117,7 @@ function appRow<H, C, S>(
 			...Boolean.match(app.job, {
 				onFalse: () => ({
 					trailing: ui.metric(host, {
-						trend: {now: screen.now, readings: app.readings},
+						trend: {duration: screen.duration, now: screen.now, readings: app.readings},
 						value: app.trailing,
 						wide: roomy
 					})
@@ -142,7 +142,11 @@ function machineRow<H, C, S>(
 		item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},
 		motionKey: MACHINE,
 		select: screen.selection.select,
-		trailing: ui.metric(host, {trend: {now: screen.now, readings: machine.readings}, value: machine.cpu, wide: roomy})
+		trailing: ui.metric(host, {
+			trend: {duration: screen.duration, now: screen.now, readings: machine.readings},
+			value: machine.cpu,
+			wide: roomy
+		})
 	})
 }
 

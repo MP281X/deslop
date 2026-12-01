@@ -21,7 +21,7 @@ export function workerTiles<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi
 	return ui.view(host, {style: {display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 12}}, [
 		ui.numberTile(host, {
 			label: 'CPU',
-			trend: {hue: 'deploy', now: screen.now, readings: screen.machine.readings},
+			trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: screen.machine.readings},
 			unit: '%',
 			value: Option.getOrUndefined(
 				pipe(

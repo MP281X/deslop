@@ -6,10 +6,11 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {detailPaneReport} from '@deslop/components/model'
 
-import {acknowledge, selectHistory} from './app.ts'
+import {acknowledge} from './app.ts'
 import {DeployRoute} from './reads.ts'
 
 import {AppId, InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
+import {selectHistory} from '#inventory/screen.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Sample} from '#metrics/contract.ts'
 import {appReadings, machineReadings} from '#metrics/screen.ts'

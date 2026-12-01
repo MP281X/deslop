@@ -2,11 +2,21 @@ import type {DateTime} from 'effect'
 
 import {ruler} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
+import {timeFrameLabel} from '@deslop/runtime/shared/time'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 import type {DeployUi} from '#view'
 
 import {summary} from '#metrics/screen.ts'
+
+const RULERS: Record<TimeFrame, readonly string[]> = {
+	'1h': ruler,
+	'7d': ['−7d', '−5.25d', '−3.5d', '−1.75d', 'now'],
+	'10m': ['−10m', '−7.5m', '−5m', '−2.5m', 'now'],
+	'24h': ['−24h', '−18h', '−12h', '−6h', 'now'],
+	'30d': ['−30d', '−22.5d', '−15d', '−7.5d', 'now']
+}
 
 export function historyChart<H, C, S>(
 	host: H,
@@ -16,14 +26,16 @@ export function historyChart<H, C, S>(
 	restarts: readonly DateTime.Utc[]
 ) {
 	if (screen.historyLoading) return ui.skeleton(host)
+	const label = timeFrameLabel(screen.range)
 	return ui.history(host, {
-		empty: 'No CPU readings in the last hour',
+		duration: screen.duration,
+		empty: `No CPU readings in the ${label}`,
 		now: screen.now,
 		readings,
 		restarts,
-		ruler,
-		summary: summary(readings, screen.now),
-		title: 'CPU · last hour',
+		ruler: RULERS[screen.range],
+		summary: summary(readings, screen.now, screen.duration),
+		title: `CPU · ${label}`,
 		unit: '%'
 	})
 }

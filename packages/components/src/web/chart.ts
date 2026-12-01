@@ -34,7 +34,7 @@ function svg<M>(h: Html.H<M>) {
 }
 
 export function Sparkline<M>(h: Html.H<M>, options: SparklineOptions) {
-	const line = tracePaths(options.readings, options.now, PERCENT).line
+	const line = tracePaths(options.readings, options.now, PERCENT, options.duration).line
 	if (line === '' && options.marks === undefined) return h.span.attr('hidden', '')
 	return h.span
 		.class('design-spark', options.marks !== undefined && 'design-spark-marked')
@@ -49,7 +49,7 @@ export function Sparkline<M>(h: Html.H<M>, options: SparklineOptions) {
 			svg(h).children(
 				h.el('path').attrs({class: 'design-line', d: line, 'vector-effect': 'non-scaling-stroke'}),
 				options.marks !== undefined &&
-					Array.map(restartPositions(options.marks.restarts, options.now), (at, index) =>
+					Array.map(restartPositions(options.marks.restarts, options.now, options.duration), (at, index) =>
 						h
 							.el('path')
 							.key(String.String(index))
@@ -79,6 +79,7 @@ function historyView<M>(
 	measured: Component.Headless.Parts<typeof Plot>
 ) {
 	const chart = historyChart({
+		duration: options.duration,
 		now: options.now,
 		plot: measured.height,
 		readings: options.readings,

@@ -19,7 +19,7 @@ import {AsyncResult} from 'effect/reactivity'
 import type {ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
 import {ageOf, clockOf, durationOf} from '@deslop/runtime/shared/format'
 
-import {DeployReadFailure, DeployRoute, Operation, appOf, isDetail} from '#reads'
+import {DeployReadFailure, DeployRoute, Operation, appOf, isDetail, selectedRange} from '#reads'
 
 import {AppId, ItemId, Snapshot} from './contract.ts'
 import type {InventoryItem} from './contract.ts'
@@ -38,6 +38,7 @@ import type {Row} from './shared.ts'
 import {ExposeInput} from '#exposures/contract.ts'
 import type {AppHour, MachineHistory, Sample} from '#metrics/contract.ts'
 import {appFigures, appReadings, cpuPercentOf, memoryOf, processRows, restartReason} from '#metrics/screen.ts'
+import type {AppRead} from '#metrics/screen.ts'
 
 const ROW_SOURCES: Readonly<Record<string, string>> = {
 	docker: 'Docker',
@@ -545,6 +546,52 @@ export function routeDepth(route: DeployRoute) {
 
 export function listRoute(route: DeployRoute, missing: boolean) {
 	const app = appOf(route)
-	if (app === undefined || !isDetail(route) || missing) return DeployRoute.Home({search: {}})
-	return DeployRoute.Home({search: {app, pane: 'apps'}})
+	const range = selectedRange(route)
+	if (app === undefined || !isDetail(route) || missing) return DeployRoute.Home({search: {range}})
+	return DeployRoute.Home({search: {app, pane: 'apps', range}})
+}
+
+export function selectHistory(
+	current: {
+		readonly appHistory: AppRead
+		readonly defaultApp: Option.Option<ItemId>
+		readonly effectiveApp: Option.Option<AppId>
+	},
+	route: DeployRoute,
+	inventory: InventoryRead,
+	implicitDetailVisible: boolean
+) {
+	const rows = rowsOf(inventory)
+	const defaultApp = pipe(
+		current.defaultApp,
+		Option.filter(id => !absenceConfirmed(inventory, id)),
+		Option.orElse(() =>
+			pipe(
+				rows,
+				Array.findFirst(row => !Option.contains(row.item.scheduled, true)),
+				Option.map(row => row.item.id)
+			)
+		)
+	)
+	const target = appOf(route) ?? Option.getOrUndefined(defaultApp)
+	const effectiveApp = Boolean.match(routeDepth(route) !== undefined && (implicitDetailVisible || isDetail(route)), {
+		onFalse: Option.none,
+		onTrue: () =>
+			pipe(
+				rows,
+				Array.findFirst(row => row.item.id === target),
+				Option.flatMap(row => ownerOf(row.item))
+			)
+	})
+	return {
+		appHistory: pipe(
+			current.effectiveApp,
+			Equal.equals(effectiveApp),
+			Boolean.match({onFalse: () => AsyncResult.initial(), onTrue: () => current.appHistory})
+		),
+		defaultApp,
+		effectiveApp,
+		implicitDetailVisible,
+		inventory
+	}
 }

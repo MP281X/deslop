@@ -66,7 +66,7 @@ function Trace<M>(
 
 export function Sparkline<M>(h: Native.H<M>, options: SparklineOptions, scheme: Scheme) {
 	const marks = options.marks
-	const segments = traceSegments(options.readings, options.now, PERCENT)
+	const segments = traceSegments(options.readings, options.now, PERCENT, options.duration)
 	if (Array.isArrayEmpty(segments) && marks === undefined) return h.view
 	const plot = h.view.style({
 		flexShrink: 1000,
@@ -89,7 +89,7 @@ export function Sparkline<M>(h: Native.H<M>, options: SparklineOptions, scheme: 
 			1
 		),
 		marks !== undefined &&
-			Array.map(restartPositions(marks.restarts, options.now), (at, index) =>
+			Array.map(restartPositions(marks.restarts, options.now, options.duration), (at, index) =>
 				h.view
 					.key(`restart-${index}`)
 					.style({
@@ -151,6 +151,7 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions,
 		view: chart => {
 			const plot = plotHeight(chart.width)
 			const plotted = historyChart({
+				duration: options.duration,
 				now: options.now,
 				plot,
 				readings: options.readings,

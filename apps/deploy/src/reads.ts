@@ -5,12 +5,12 @@ import {Cause, Context, Effect, Layer, Schema, Stream} from 'effect'
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
-import {HOUR} from '@deslop/components/chart'
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
+import {TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
@@ -43,11 +43,15 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 
 	const inventoryAtom = liveAtom(Client, 'inventory.watch')
 	const logsAtoms = Atom.family((id: AppId) => liveAtom(Client, 'inventory.logs', {id}))
-	const metricsAtom = Client.runtime.atom(get =>
-		keepValueThroughOutages(
-			get,
-			machineHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: HOUR})))),
-			reconnectOnDrop
+	const metricsAtoms = Atom.family((range: TimeFrame) =>
+		Client.runtime.atom(get =>
+			keepValueThroughOutages(
+				get,
+				machineHistoryFrames(
+					Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: timeFrameDuration(range)})))
+				),
+				reconnectOnDrop
+			)
 		)
 	)
 	const appAtoms = Atom.family((id: AppId) =>
@@ -74,7 +78,7 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		app: appAtoms,
 		inventory: inventoryAtom,
 		logs: logsAtoms,
-		metrics: metricsAtom,
+		metrics: metricsAtoms,
 		operation: operationAtom
 	}
 }
@@ -108,7 +112,11 @@ export const layerDeploy = Layer.provideMerge(Execute.layer, DeployReads.layer)
 
 export const DeployRoute = Route.union({
 	Home: Route.make('/', {
-		search: {app: Schema.optional(ItemId), pane: Schema.optional(Schema.Literals(['apps', 'process']))}
+		search: {
+			app: Schema.optional(ItemId),
+			pane: Schema.optional(Schema.Literals(['apps', 'process'])),
+			range: Schema.optional(TimeFrame)
+		}
 	}),
 	NotFound: Route.make('/*')
 })
@@ -122,4 +130,13 @@ export function isDetail(route: DeployRoute) {
 export function appOf(route: DeployRoute) {
 	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.app
 	return undefined
+}
+
+export function selectedRange(route: DeployRoute) {
+	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.range
+	return undefined
+}
+
+export function rangeOf(route: DeployRoute): TimeFrame {
+	return selectedRange(route) ?? '24h'
 }

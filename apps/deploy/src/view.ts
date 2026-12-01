@@ -1,8 +1,9 @@
 import {Boolean, Function, Option, Predicate} from 'effect'
 
 import type {Components} from '@deslop/components/components'
-import type {PaneLeaf, PaneRead, Press, SheetOptions, ToolbarOptions} from '@deslop/components/model'
+import type {PaneLeaf, PaneRead, Press, SheetOptions, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
+import {timeFrameMenu} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
@@ -46,7 +47,7 @@ function detailRead(screen: DeployScreen) {
 	return {state: 'ready'} satisfies PaneRead
 }
 
-function detailPane<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
+function detailPane<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>, range: ToolbarAction) {
 	const heading = Option.match(Option.fromUndefinedOr(screen.detail), {
 		onNone: () => ({
 			leading: ui.chip(host, {size: 56, symbol: 'cpu'}),
@@ -56,10 +57,11 @@ function detailPane<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S
 		}),
 		onSome: app => appHeading(host, ui, app)
 	})
+	const toolbar = {actions: [{...range, repeatsList: true}, ...screen.actions], choose: screen.choose}
 	const read = listRead(screen)
 	if (read.state === 'loading' || read.state === 'failed') {
 		if (screen.selection.id === undefined) return undefined
-		return {heading, state: read}
+		return {heading, state: read, toolbar: {...toolbar, actions: [{...range, repeatsList: true}]}}
 	}
 	return {
 		content: Option.match(Option.fromUndefinedOr(screen.detail), {
@@ -68,7 +70,7 @@ function detailPane<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S
 		}),
 		heading,
 		state: detailRead(screen),
-		toolbar: {actions: screen.actions, choose: screen.choose}
+		toolbar
 	}
 }
 
@@ -85,8 +87,8 @@ function sheet<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
 	return actionSheet(host, screen, ui, screen.dialog, common)
 }
 
-function toolbarOf(screen: DeployScreen) {
-	if (screen.signOutAccount === undefined) return {actions: [], choose: screen.choose}
+function toolbarOf(screen: DeployScreen, range: ToolbarAction) {
+	if (screen.signOutAccount === undefined) return {actions: [range], choose: screen.choose}
 	const signOut = screen.accountSignOut
 	return {
 		actions: [
@@ -98,7 +100,8 @@ function toolbarOf(screen: DeployScreen) {
 					{disabled: signOut.pending, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'}
 				],
 				symbol: 'ellipsis'
-			}
+			},
+			range
 		],
 		choose: (el, event, idOf) =>
 			signOut.press(screen.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
@@ -106,14 +109,20 @@ function toolbarOf(screen: DeployScreen) {
 }
 
 export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
+	const range = {
+		id: 'range',
+		label: `Range: ${screen.range}`,
+		menu: timeFrameMenu(screen.range, Function.identity),
+		symbol: 'clock'
+	} satisfies ToolbarAction
 	return workspace(host, ui, screen, {
-		detail: detailPane(host, screen, ui),
+		detail: detailPane(host, screen, ui, range),
 		list: {
 			leading: ui.image(host, {pixel: true, size: 28, source: artwork.deploy}),
 			rows: (active, _wide, roomy) => listRows(host, screen, active, roomy, ui),
 			state: listRead(screen),
 			title: 'Deploy',
-			toolbar: toolbarOf(screen),
+			toolbar: toolbarOf(screen, range),
 			top: workerTiles(host, screen, ui)
 		},
 		sheet: sheet(host, screen, ui)

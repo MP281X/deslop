@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Schema, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, Schema, pipe} from 'effect'
 
 import type {AppHour} from './contract.ts'
 import {cpuPercentOf, processRows, summary} from './screen.ts'
@@ -20,7 +20,8 @@ it('uses the chart window for the note and preserves a nonzero CPU reading under
 				{from: DateTime.makeUnsafe(1000), time: DateTime.makeUnsafe(3000), value: Option.some(0.014)},
 				{from: DateTime.makeUnsafe(3000), time: DateTime.makeUnsafe(4000), value: Option.none()}
 			],
-			DateTime.makeUnsafe(3_602_000)
+			DateTime.makeUnsafe(3_602_000),
+			Duration.hours(1)
 		),
 		'peak 0.014% · mean 0.014%'
 	)
