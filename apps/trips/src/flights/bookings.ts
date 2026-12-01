@@ -111,11 +111,6 @@ function chosen(candidates: readonly Candidate[]) {
 	)
 }
 
-// Repeated reads of the same traveller on a rebooking count once, regardless of seat.
-function alike(left: Traveller, right: Traveller) {
-	return Array.every([ticketOf, nameOf, codeOf], field => Equal.equals(field(left), field(right)))
-}
-
 // The boarding-pass badge alone says nothing about where the seat came from.
 function passSeatOf(traveller: SavedTraveller) {
 	return Option.filter(traveller.seat, () => traveller.seatOnPass === true)
@@ -348,7 +343,14 @@ function covers(ticket: FlightList, held: readonly Held[]) {
 // The travellers a segment takes off each flight, by their places there: those it names or its whole reservation, still booked, from the flights it replaces outside the ticket's own.
 function leavingOf(flights: readonly SavedFlight[], ticket: FlightList, incoming: Flight) {
 	const services = Array.map(ticket, serviceOfFlight)
-	const movers = pipe(incoming.travellers, Array.filter(isBooked), Array.dedupeWith(alike))
+	// Repeated reads of the same traveller on a rebooking count once, regardless of seat.
+	const movers = pipe(
+		incoming.travellers,
+		Array.filter(isBooked),
+		Array.dedupeWith((left, right) =>
+			Array.every([ticketOf, nameOf, codeOf], field => Equal.equals(field(left), field(right)))
+		)
+	)
 	const held = Array.map(
 		flights,
 		flight =>
