@@ -37,7 +37,7 @@ import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {Auth} from '@deslop/runtime/server/auth'
-import {AiModelId} from '@deslop/runtime/shared/ai'
+import {AI_APP_HEADER, AiApp, AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, failureOptions} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
@@ -325,13 +325,18 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 								),
 								{log: 'Warn', message: 'AI key status could not be saved'}
 							)
-							const meter = yield* metering.observe(foundKey.owner, provider, sent.model, now, {
-								accepted: response.status >= 200 && response.status < 300,
-								sse: Option.exists(
-									Option.fromUndefinedOr(response.headers['content-type']),
-									String.includes('text/event-stream')
-								)
-							})
+							const meter = yield* metering.observe(
+								foundKey.owner,
+								provider,
+								{app: Schema.decodeUnknownOption(AiApp)(request.headers[AI_APP_HEADER]), at: now, model: sent.model},
+								{
+									accepted: response.status >= 200 && response.status < 300,
+									sse: Option.exists(
+										Option.fromUndefinedOr(response.headers['content-type']),
+										String.includes('text/event-stream')
+									)
+								}
+							)
 							return yield* observedAnswer(
 								pipe(
 									response.stream,

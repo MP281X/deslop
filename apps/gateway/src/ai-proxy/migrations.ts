@@ -126,5 +126,13 @@ export const migrations = {
 			SELECT owner, hour, spendSource, costUsd, estimatedCalls > 0, unknownCostCalls = 0 FROM ai_usage`
 		yield* sql`DROP TABLE ai_usage`
 		yield* sql`CREATE INDEX ai_calls_owner_at ON ai_calls (owner, at)`
+	}),
+	'0009_ai_call_dimensions': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE ai_calls ADD COLUMN provider TEXT CHECK (provider IN ('opencode', 'anthropic', 'openai'))`
+		yield* sql`ALTER TABLE ai_calls ADD COLUMN app TEXT`
+		yield* sql`ALTER TABLE ai_calls ADD COLUMN model TEXT`
+		yield* sql`ALTER TABLE ai_calls ADD COLUMN tokens REAL`
+		yield* sql`ALTER TABLE ai_calls ADD COLUMN tokensKnown INTEGER CHECK (tokensKnown IN (0, 1))`
 	})
 }

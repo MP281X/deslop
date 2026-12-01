@@ -5,6 +5,8 @@ import {Config, Context, Effect, Layer, Option, Schema, pipe} from 'effect'
 import {AiError} from 'effect/ai'
 import {HttpClient, HttpClientRequest} from 'effect/http'
 
+import {appName} from '#server/package.ts'
+import {AI_APP_HEADER, AiApp} from '#shared/ai.ts'
 import {ON_BEHALF_HEADER} from '#shared/auth.ts'
 import type {UserId} from '#shared/auth.ts'
 
@@ -65,6 +67,7 @@ export class AiGateway extends Context.Service<
 	static readonly layer = Layer.effect(
 		this,
 		Effect.gen(function* () {
+			const app = Schema.decodeUnknownOption(AiApp)(yield* appName)
 			const apiUrl = pipe(
 				yield* Config.option(Config.String('GATEWAY_URL')),
 				Option.match({
@@ -77,7 +80,13 @@ export class AiGateway extends Context.Service<
 				yield* Effect.annotateCurrentSpan('userId', userId)
 				// Gateway trusts this claim only from an app on Auth's machine, and charges the person's own key.
 				return (client: HttpClient.HttpClient) =>
-					HttpClient.mapRequest(client, HttpClientRequest.setHeader(ON_BEHALF_HEADER, userId))
+					HttpClient.mapRequest(client, request => {
+						const authorized = HttpClientRequest.setHeader(request, ON_BEHALF_HEADER, userId)
+						return Option.match(app, {
+							onNone: () => authorized,
+							onSome: label => HttpClientRequest.setHeader(authorized, AI_APP_HEADER, label)
+						})
+					})
 			})
 			return AiGateway.of({apiUrl, authorize})
 		})

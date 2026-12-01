@@ -3,10 +3,11 @@ import {Schema} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AiModelId} from '@deslop/runtime/shared/ai'
+import {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, RpcAuth, User} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
+import {AiProvider} from '#ai-proxy/contract.ts'
 import {UsageRange} from '#usage/contract.ts'
 
 export type SpendSource = typeof SpendSource.Type
@@ -19,9 +20,20 @@ export const AiUsageBreakdown = Schema.Struct({
 	spendSource: SpendSource,
 	unknownCostCalls: Schema.Finite
 })
+
+export type AiUsageBucket = typeof AiUsageBucket.Type
+export const AiUsageBucket = Schema.Struct({
+	...AiUsageBreakdown.fields,
+	app: Schema.OptionFromNullOr(AiApp),
+	at: DateTimeUtcFromFiniteMillis,
+	model: Schema.OptionFromNullOr(AiModelId),
+	provider: Schema.OptionFromNullOr(AiProvider),
+	tokens: Schema.OptionFromNullOr(Schema.Finite),
+	unknownTokenRows: Schema.Finite
+})
 export type AiUsageReport = typeof AiUsageReport.Type
 export const AiUsageReport = Schema.Struct({
-	series: Schema.Array(Schema.Struct({at: DateTimeUtcFromFiniteMillis, ...AiUsageBreakdown.fields})),
+	series: Schema.Array(AiUsageBucket),
 	totals: Schema.Array(AiUsageBreakdown)
 })
 
@@ -34,12 +46,17 @@ export const AiMeteringRpcs = RpcGroup.make(
 
 // One person's call, attributed to the billed balance or provider key.
 export class AiCall extends Model.Class<AiCall>('AiCall')({
+	app: Model.FieldOption(AiApp),
 	at: Schema.DateTimeUtcFromMillis,
 	costKnown: Schema.BooleanFromBit,
 	costUsd: Schema.Finite,
 	estimated: Schema.BooleanFromBit,
+	model: Model.FieldOption(AiModelId),
 	owner: Model.Sensitive(User.fields.id),
-	spendSource: SpendSource
+	provider: Model.FieldOption(AiProvider),
+	spendSource: SpendSource,
+	tokens: Model.FieldOption(Schema.Finite),
+	tokensKnown: Model.FieldOption(Schema.BooleanFromBit)
 }) {
 	static readonly table = 'ai_calls'
 }
@@ -51,14 +68,17 @@ export const AiUsageQuery = Schema.Struct({...UsageRange.fields, owner: AiCall.f
 // A call being metered: what its response reported, read as it streams.
 export type AiUsageEntry = typeof AiUsageEntry.Type
 export const AiUsageEntry = Schema.Struct({
+	app: Schema.OptionFromOptionalKey(AiApp),
 	at: DateTimeUtcFromFiniteMillis,
 	cacheReadTokens: Schema.Finite,
 	cacheWriteTokens: Schema.Finite,
 	costSource: Schema.Literals(['provider', 'estimated', 'unknown']),
 	costUsd: Schema.OptionFromOptionalKey(Schema.Finite),
 	estimated: Schema.Boolean,
+	inputReported: Schema.Boolean,
 	inputTokens: Schema.Finite,
 	model: Schema.OptionFromOptional(AiModelId),
+	outputReported: Schema.Boolean,
 	outputTokens: Schema.Finite,
 	// Direct provider keys identify their payer; OpenCode must name one in its response.
 	spendSource: Schema.OptionFromOptionalKey(SpendSource)

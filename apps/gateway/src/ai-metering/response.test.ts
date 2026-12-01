@@ -15,7 +15,9 @@ const EMPTY = Schema.decodeSync(AiUsageEntry)({
 	cacheWriteTokens: 0,
 	costSource: 'unknown',
 	estimated: false,
+	inputReported: false,
 	inputTokens: 0,
+	outputReported: false,
 	outputTokens: 0
 })
 

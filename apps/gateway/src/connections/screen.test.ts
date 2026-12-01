@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {DateTime, Option} from 'effect'
+import {Array, DateTime, Duration, Option} from 'effect'
 
 import {ConnectionGeneration, ServerHost, ServerId} from './contract.ts'
 import type {WatchedConnection} from './contract.ts'
 import {serverRows} from './screen.ts'
 
-it('keeps a removed generation’s report off the server that reuses its ID', () => {
+it('draws only this server’s bucket and never shows the old generation’s counts or timeline', () => {
 	const old: WatchedConnection = {
 		error: Option.none(),
 		generation: ConnectionGeneration.make('previous'),
@@ -19,10 +19,31 @@ it('keeps a removed generation’s report off the server that reuses its ID', ()
 	}
 	const replacement = {...old, generation: ConnectionGeneration.make('replacement')}
 	const held = {generation: old.generation, id: old.id, series: [{at: DateTime.makeUnsafe(0), calls: 14}]}
-	assert.strictEqual(serverRows([old], [held])[0]?.item.trailing, '14 calls')
-	assert.isUndefined(serverRows([replacement], [held])[0]?.item.trailing)
+	const range = {
+		count: 3,
+		from: DateTime.makeUnsafe(0),
+		sampledAt: DateTime.makeUnsafe(180_000),
+		size: Duration.minutes(1),
+		to: DateTime.makeUnsafe(180_000)
+	}
+	const row = serverRows([old], {range, report: [held]})[0]
+	assert.strictEqual(row?.item.summary, 'Connected · 1 tool · 14 calls')
+	assert.deepStrictEqual(
+		Array.map(row?.trend ?? [], bucket => Option.getOrUndefined(bucket.value)),
+		[96, 4]
+	)
+	const replaced = serverRows([replacement], {range, report: [held]})[0]
+	assert.strictEqual(replaced?.item.summary, 'Connected · 1 tool')
+	assert.isUndefined(replaced?.trend)
 	assert.strictEqual(
-		serverRows([replacement], [{generation: replacement.generation, id: replacement.id, series: []}])[0]?.item.trailing,
-		'0 calls'
+		serverRows([replacement], {
+			range,
+			report: [{generation: replacement.generation, id: replacement.id, series: []}]
+		})[0]?.item.summary,
+		'Connected · 1 tool · 0 calls'
+	)
+	assert.strictEqual(
+		serverRows([{...old, status: 'Not connected'}], {range, report: [held]})[0]?.item.summary,
+		'1 tool last seen · 14 calls · other.fixture.invalid'
 	)
 })

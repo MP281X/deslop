@@ -38,7 +38,12 @@ it.layer(layer)(test =>
 			const now = yield* DateTime.now
 			const metering = yield* AiMetering
 			const record = Effect.fnUntraced(function* (owner: UserId, at: DateTime.Utc, body: string, provider: AiProvider) {
-				const metered = yield* metering.observe(owner, provider, Option.none(), at, {accepted: true, sse: false})
+				const metered = yield* metering.observe(
+					owner,
+					provider,
+					{app: Option.none(), at, model: Option.none()},
+					{accepted: true, sse: false}
+				)
 				yield* metered.write(new TextEncoder().encode(body))
 				yield* metered.save
 			})

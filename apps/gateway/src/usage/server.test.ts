@@ -71,10 +71,12 @@ it.layer(layer)(test =>
 			for (const age of [90, 31, 30, 29, 0]) {
 				yield* TestClock.setTime(daysAgo(age))
 				yield* connections.called(added.id, generation)
-				yield* (yield* metering.observe(UserId.make('github:2'), 'anthropic', Option.none(), yield* DateTime.now, {
-					accepted: true,
-					sse: false
-				})).save
+				yield* (yield* metering.observe(
+					UserId.make('github:2'),
+					'anthropic',
+					{app: Option.none(), at: yield* DateTime.now, model: Option.none()},
+					{accepted: true, sse: false}
+				)).save
 			}
 			// More old calls than one batch, so the sweep goes on until none is left.
 			yield* TestClock.setTime(daysAgo(60))

@@ -1,26 +1,59 @@
-import {Option, pipe} from 'effect'
+import {Array, Boolean, Function, Option, pipe} from 'effect'
+
+import {styles} from '@deslop/components/styles'
 
 import type {GatewayScreen} from '#app'
 import type {GatewayUi} from '#view'
 
 import type {ServerRow} from './screen.ts'
 
+import {CHART_NOW} from '#usage/screen.ts'
+
+function toolList<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
+	if (screen.servers.tools?.loading === true) return ui.notice(host, 'Loading tools…')
+	if (screen.servers.tools?.problem !== undefined) {
+		return ui.notice(
+			host,
+			screen.servers.tools.problem,
+			Boolean.match(screen.servers.tools.retry, {onFalse: Function.constUndefined, onTrue: () => screen.retry})
+		)
+	}
+	const names = Option.getOrUndefined(screen.servers.tools?.value ?? Option.none())
+	if (names === undefined) return ui.notice(host, 'Tools unavailable')
+	if (Array.isReadonlyArrayEmpty(names)) return ui.notice(host, 'No tools')
+	return ui.view(host, {style: styles.rows}, [ui.caption(host, 'Tools'), ui.logs(host, Array.join(names, '\n'))])
+}
+
 export function serverRow<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>, row: ServerRow) {
-	return ui.row(host, {
-		active: false,
+	const active = screen.servers.open === row.id
+	const drawn = ui.row(host, {
+		active,
+		chevron: true,
 		cover: ui.chip(host, {problem: row.item.problem !== undefined, symbol: 'link'}),
 		item: row.item,
+		select: (element, event) => screen.servers.toggle(element, event, row.id),
 		trailing: pipe(
-			Option.fromUndefinedOr(row.action),
-			Option.map(action =>
-				ui.button(host, {
-					description: `${action} ${row.item.title}`,
-					disabled: screen.busy,
-					label: action,
-					press: (element, event) => screen.connect(element, event, row.id)
-				})
-			),
+			Option.fromUndefinedOr(row.trend),
+			Option.map(readings => ui.sparkline(host, readings, CHART_NOW)),
 			Option.getOrUndefined
 		)
 	})
+	const control = pipe(
+		Option.fromUndefinedOr(row.action),
+		Option.map(action =>
+			ui.button(host, {
+				description: `${action} ${row.item.title}`,
+				disabled: screen.busy,
+				label: action,
+				press: (element, event) => screen.connect(element, event, row.id)
+			})
+		),
+		Option.getOrUndefined
+	)
+	const line = Boolean.match(control === undefined, {
+		onFalse: () => ui.rowWithAction(host, row.id, drawn, control),
+		onTrue: Function.constant(drawn)
+	})
+	if (!active) return [line]
+	return [line, ui.view(host, {key: `tools:${row.id}`}, [toolList(host, screen, ui)])]
 }

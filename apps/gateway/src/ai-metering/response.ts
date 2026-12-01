@@ -51,6 +51,46 @@ function usageOf(decoded: Usage, entry: AiUsageEntry, provider: AiProvider) {
 		Option.orElse(() => Option.flatMap(decoded.usageMetadata, value => value.cost)),
 		Option.orElse(() => decoded.cost)
 	)
+	// Anthropic input excludes cached tokens; OpenAI Responses and Chat Completions include them.
+	const input = pipe(
+		Option.flatMap(usage, value => value.input_tokens),
+		Option.orElse(() => Option.flatMap(responseUsage, value => value.input_tokens)),
+		Option.map(tokens => {
+			if (provider === 'openai' || Option.isSome(responseUsage) || Option.isSome(details)) {
+				return Number.max(0, tokens - cacheReadTokens - cacheWriteTokens)
+			}
+			return tokens
+		}),
+		Option.orElse(() => Option.flatMap(messageUsage, value => value.input_tokens)),
+		Option.orElse(() =>
+			pipe(
+				usage,
+				Option.flatMap(value => value.prompt_tokens),
+				Option.map(prompt => Number.max(0, prompt - cacheReadTokens - cacheWriteTokens))
+			)
+		),
+		Option.orElse(() =>
+			pipe(
+				decoded.usageMetadata,
+				Option.flatMap(value => value.promptTokenCount),
+				Option.map(prompt => Number.max(0, prompt - cacheReadTokens))
+			)
+		)
+	)
+	const output = pipe(
+		Option.flatMap(usage, value => value.output_tokens),
+		Option.orElse(() => Option.flatMap(responseUsage, value => value.output_tokens)),
+		Option.orElse(() => Option.flatMap(messageUsage, value => value.output_tokens)),
+		Option.orElse(() => Option.flatMap(usage, value => value.completion_tokens)),
+		Option.orElse(() =>
+			Option.flatMap(decoded.usageMetadata, value =>
+				Option.map(
+					value.candidatesTokenCount,
+					count => count + Option.getOrElse(value.thoughtsTokenCount, Function.constant(0))
+				)
+			)
+		)
+	)
 	const current: AiUsageEntry = {
 		...entry,
 		cacheReadTokens,
@@ -58,31 +98,8 @@ function usageOf(decoded: Usage, entry: AiUsageEntry, provider: AiProvider) {
 		costSource: Option.match(cost, {onNone: () => entry.costSource, onSome: Function.constant('provider' as const)}),
 		costUsd: Option.orElse(cost, () => entry.costUsd),
 		estimated: Option.match(billing, {onNone: () => entry.estimated, onSome: value => value.estimated === true}),
-		// Anthropic input excludes cached tokens; OpenAI Responses and Chat Completions include them.
-		inputTokens: pipe(
-			Option.flatMap(usage, value => value.input_tokens),
-			Option.orElse(() => Option.flatMap(responseUsage, value => value.input_tokens)),
-			Option.map(input => {
-				if (provider === 'openai') return Number.max(0, input - cacheReadTokens - cacheWriteTokens)
-				return input
-			}),
-			Option.orElse(() => Option.flatMap(messageUsage, value => value.input_tokens)),
-			Option.orElse(() =>
-				pipe(
-					usage,
-					Option.flatMap(value => value.prompt_tokens),
-					Option.map(prompt => Number.max(0, prompt - cacheReadTokens - cacheWriteTokens))
-				)
-			),
-			Option.orElse(() =>
-				pipe(
-					decoded.usageMetadata,
-					Option.flatMap(value => value.promptTokenCount),
-					Option.map(prompt => Number.max(0, prompt - cacheReadTokens))
-				)
-			),
-			Option.getOrElse(() => entry.inputTokens)
-		),
+		inputReported: entry.inputReported || Option.isSome(input),
+		inputTokens: Option.getOrElse(input, () => entry.inputTokens),
 		model: pipe(
 			decoded.model,
 			Option.orElse(() => Option.flatMap(decoded.response, response => response.model)),
@@ -90,21 +107,8 @@ function usageOf(decoded: Usage, entry: AiUsageEntry, provider: AiProvider) {
 			Option.orElse(() => Option.flatMap(decoded.message, value => value.model)),
 			Option.orElse(() => entry.model)
 		),
-		outputTokens: pipe(
-			Option.flatMap(usage, value => value.output_tokens),
-			Option.orElse(() => Option.flatMap(responseUsage, value => value.output_tokens)),
-			Option.orElse(() => Option.flatMap(messageUsage, value => value.output_tokens)),
-			Option.orElse(() => Option.flatMap(usage, value => value.completion_tokens)),
-			Option.orElse(() =>
-				Option.map(
-					decoded.usageMetadata,
-					value =>
-						Option.getOrElse(value.candidatesTokenCount, Function.constant(0)) +
-						Option.getOrElse(value.thoughtsTokenCount, Function.constant(0))
-				)
-			),
-			Option.getOrElse(() => entry.outputTokens)
-		),
+		outputReported: entry.outputReported || Option.isSome(output),
+		outputTokens: Option.getOrElse(output, () => entry.outputTokens),
 		spendSource: pipe(
 			billing,
 			Option.map(value => value.billing_source),
