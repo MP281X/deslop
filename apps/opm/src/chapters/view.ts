@@ -4,9 +4,21 @@ import type {ToolbarAction} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
-import type {ChapterDrawing} from '#view'
+import type {ChapterDrawing, OpmUi} from '#view'
 
 import type {ChapterRow} from './shared.ts'
+
+export function chapterSearch(screen: OpmScreen) {
+	return {clear: screen.clearSearch, input: screen.searchInput, label: 'Search', value: screen.searchText}
+}
+
+export function chapterEmpty<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
+	const line = Boolean.match(screen.chapters.query === '', {
+		onFalse: Function.constant('No chapters match'),
+		onTrue: Function.constant('No chapters')
+	})
+	return ui.empty(host, {line, mark: ui.mark})
+}
 
 // The toolbar: the reader's page turns and list, the series menu, and the way out.
 export function toolbarOf(screen: OpmScreen): readonly ToolbarAction[] {
@@ -63,6 +75,8 @@ export function chapterRows<H, C, S>(host: H, screen: OpmScreen, ui: ChapterDraw
 			{},
 			Array.map(screen.chapters.rows, row =>
 				ui.row(host, {
+					...(ui.chapterSwipe === true &&
+						row.mark !== undefined && {actions: {choose: screen.choose, items: [row.mark], swipe: row.mark.id}}),
 					active: row.active,
 					cover: ui.cover(host, screen, row),
 					item: row.data,

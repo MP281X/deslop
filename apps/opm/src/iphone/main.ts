@@ -27,28 +27,35 @@ import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {AtomRegistry} from 'effect/reactivity'
 import type {NativeModule} from 'expo'
 import {requireNativeModule} from 'expo'
+import {setImageAsync} from 'expo-clipboard'
+import {Directory, File, Paths} from 'expo-file-system'
 import AppState from 'react-native/Libraries/AppState/AppState'
+import Linking from 'react-native/Libraries/Linking/Linking'
+import Share from 'react-native/Libraries/Share/Share'
 
 import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
 import {ListDetail, nativeControls} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {expoUi} from '@deslop/components/native/expo-ui'
+import {expoUi, hostedContextMenu} from '@deslop/components/native/expo-ui'
 import {NativeImage, native} from '@deslop/components/native/host'
+import {Search} from '@deslop/components/native/search'
 import {Row} from '@deslop/components/native/swipe'
 import {NativeTheme, nativeColor, nativeStyles} from '@deslop/components/native/theme'
 import {PaneToolbar, Toolbar} from '@deslop/components/native/toolbar'
 import {colors, hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {observeVisibleActivityTargets} from '@deslop/runtime/client/push'
+import {completedFiles} from '@deslop/runtime/iphone/completed-files'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
-import {OpmApp, visibleCovers} from '#app'
+import {OpmApp, downloadPage, visibleCovers} from '#app'
 import type {OpmScreen} from '#app'
-import {ChapterTokens, OpmReads, OpmRoute, layerOpm, targetOf} from '#reads'
+import {ChapterTokens, OpmReads, OpmRoute, chapterLink, layerOpm, targetOf} from '#reads'
 import {Workspace, chapterContents} from '#view'
 import type {ChapterDrawing, ChapterPane, OpmUi} from '#view'
 
-import {ChapterIdentity, ChapterKey, ChapterNumberFromString, Series} from '#chapters/contract.ts'
+import {ChapterIdentity, ChapterKey} from '#chapters/contract.ts'
+import {layerPageFiles} from '#chapters/screen.ts'
 import type {ChapterRow} from '#chapters/shared.ts'
 import {gridOf} from '#chapters/view.ts'
 import {ChapterBundle, ChapterPushError} from '#push/contract.ts'
@@ -59,8 +66,17 @@ const PANE = {flex: 1, minHeight: 0, minWidth: 0} as const
 // OPM's pixel-art mark.
 const MARK =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAqUExURQAAAHpdTPPRt/7n1bONdOS8nvn15symiyohHMC9rf/88Kd0V8mEgYuJfMbPBo0AAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAACQSURBVDjLzdJBDsQgCAVQURAqev/rjhibaTLCbPu3vHxCQkqvCuQM4bggFZ/kjFgruwSISrV4ZAKiGpAFIrLBk/wCkQchhAOQu+W6DkBa24DQA20vOgMTpBIAi66aP0ACoDoXBUBE3St4gd7FAYnZSO/dA7PDiJALbhKAL5mA0fmsRXAMdp/TCI4UBRjSu/IBCNIIBENMR2MAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDDVQOYkAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAwpB1emAAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMPMIf0cAAAAASUVORK5CYII='
-const ALIGNMENT = {left: 'flex-end', right: 'flex-start', single: 'center'} as const
+const PAGE_EDGES = {
+	left: {alignItems: 'flex-end', left: 0, marginRight: 0.5, right: '50%'},
+	right: {alignItems: 'flex-start', left: '50%', marginLeft: 0.5, right: 0},
+	single: {alignItems: 'center', left: 0, right: 0}
+} as const
+const PAGE_ACTIONS = [
+	{id: 'copy', label: 'Copy', symbol: 'doc.on.clipboard'},
+	{id: 'share', label: 'Share', symbol: 'square.and.arrow.up'}
+] as const
 
+const system = expoUi(expoUiPackage.version)
 const Stack = native('opmStack', 'RNSScreenStack')
 const Page = native('opmPage', 'RNSScreen')
 const SafeArea = native('opmSafeArea', 'RNCSafeAreaView')
@@ -86,22 +102,6 @@ const tokens = Stream.callback<{readonly bundle: ChapterBundle; readonly value: 
 		listener => Effect.sync(() => listener.remove())
 	)
 )
-
-type ChapterActivityLink = typeof ChapterActivityLink.Type
-const ChapterActivityLink = Schema.TemplateLiteralParser([
-	linkScheme,
-	'://chapter/',
-	Series,
-	'/',
-	ChapterNumberFromString
-])
-
-function chapterLink(url: string) {
-	return Option.map(Schema.decodeUnknownOption(ChapterActivityLink)(url), parts => ({
-		followed: Effect.void,
-		path: OpmRoute.print(OpmRoute.Library({params: {}, search: {chapter: parts[4], series: parts[2]}}))
-	}))
-}
 
 const foreground = Stream.callback<boolean>(queue =>
 	Effect.acquireRelease(
@@ -209,7 +209,7 @@ function visibleNativeCovers(node: NativeHost.NativeNode, covers: readonly Nativ
 
 const CoverWindow = Mount.makeStream(
 	'Opm/CoverWindow',
-	{args: {active: Schema.Boolean, count: Schema.Natural, id: Schema.String, width: Schema.Finite}},
+	{args: {active: Schema.Boolean, id: Schema.String, rows: Schema.String, width: Schema.Finite}},
 	(node: unknown, _initial, changes) =>
 		Stream.switchMap(changes, state => {
 			if (!(node instanceof NativeHost.NativeNode)) return Stream.empty
@@ -254,40 +254,60 @@ function header(h: Native.H<never>, screen: OpmScreen, toolbar: ToolbarOptions) 
 		.prop('backgroundColor', 'transparent')
 }
 
-const edge = Boolean.match({onFalse: Function.constant(0), onTrue: Function.constant('50%' as const)})
-
 function PageImage(
 	h: Native.H<never>,
 	screen: OpmScreen,
 	page: OpmScreen['pages'][number],
-	spread: boolean,
 	button: ReturnType<typeof nativeComponents<never>>['button']
 ) {
+	const wrapper = h.view
+		.key(`${screen.renderer}:${page.index}:${page.src}`)
+		.style({
+			...PAGE_EDGES[page.side],
+			bottom: 0,
+			justifyContent: 'center',
+			opacity: Boolean.match(page.visible, {onFalse: Function.constant(0), onTrue: Function.constant(1)}),
+			position: 'absolute',
+			top: 0
+		})
+		.prop('accessibilityElementsHidden', !page.visible)
+		.prop(
+			'pointerEvents',
+			Boolean.match(page.visible, {onFalse: Function.constant('none'), onTrue: Function.constant('box-none')})
+		)
 	if (page.failed) {
-		return (
-			page.visible && button(h, {label: 'Reload page', press: (el, event) => screen.retryPage(el, event, page.src)})
+		return wrapper.children(
+			page.visible &&
+				button(h, {
+					label: Boolean.match(page.network, {
+						onFalse: Function.constant('Reload page'),
+						onTrue: Function.constant('This page needs the network. Retry')
+					}),
+					press: (el, event) => screen.retryPage(el, event, page.src)
+				})
 		)
 	}
-	return (
+	const mounted = screen.watch(wrapper, downloadPage(page, screen.renderer))
+	const uri = page.file
+	if (uri === undefined) return mounted
+	const location = [page.index, page.src, screen.renderer, uri] as const
+
+	const menu = hostedContextMenu(
+		system,
 		screen
-			.shape(
-				screen.shape(image(page.src), 'error', page.index, page.src, screen.renderer),
-				'load',
-				page.index,
-				page.src,
-				screen.renderer
-			)
+			.shape(screen.shape(image(uri), 'error', ...location), 'load', ...location)
 			.prop('accessible', page.visible)
 			.prop('accessibilityLabel', `Page ${page.index + 1}`)
 			.prop('resizeMode', 'contain')
-			// A page fills what its pane gives it: a spread's page is as wide as its shape at the pane's height, within its half.
-			.style(
-				Boolean.match(spread && page.visible, {
-					onFalse: () => ({height: '100%', width: '100%'}) as const,
-					onTrue: () => ({aspectRatio: page.aspect, height: '100%', maxWidth: '100%'}) as const
-				})
-			)
+			.style({height: '100%', width: '100%'}),
+		Boolean.match(page.nativeLoaded && page.visible, {onFalse: Array.empty, onTrue: Function.constant(PAGE_ACTIONS)}),
+		(el, event, idOf) => screen.pageAction(el, event, idOf, page.index, page.src, uri)
 	)
+	const size = Boolean.match(page.side === 'single', {
+		onFalse: () => ({aspectRatio: page.aspect, height: '100%', maxWidth: '100%'}) as const,
+		onTrue: () => ({height: '100%', width: '100%'}) as const
+	})
+	return mounted.children(menu.style(size))
 }
 
 function Reader(
@@ -298,7 +318,6 @@ function Reader(
 	button: ReturnType<typeof nativeComponents<never>>['button']
 ) {
 	const styles = nativeStyles(scheme)
-	const spread = Array.countBy(screen.pages, page => page.visible) === 2
 	function pending() {
 		if (reader.ready) return undefined
 		if (!reader.waiting) return h.text.style(styles.line).children('Chapter unavailable')
@@ -326,37 +345,7 @@ function Reader(
 		.prop('accessibilityLabel', reader.title)
 		.children(
 			pending(),
-			Array.map(screen.pages, page =>
-				h.view
-					.key(`${page.index}`)
-					.style({
-						alignItems: ALIGNMENT[page.side],
-						bottom: 0,
-						justifyContent: 'center',
-						left: edge(page.side === 'right'),
-						opacity: Boolean.match(page.visible, {onFalse: Function.constant(0), onTrue: Function.constant(1)}),
-						position: 'absolute',
-						right: edge(page.side === 'left'),
-						top: 0,
-						...(spread &&
-							page.visible && {
-								marginLeft: Boolean.match(page.side === 'right', {
-									onFalse: Function.constant(0),
-									onTrue: Function.constant(0.5)
-								}),
-								marginRight: Boolean.match(page.side === 'left', {
-									onFalse: Function.constant(0),
-									onTrue: Function.constant(0.5)
-								})
-							})
-					})
-					.prop('accessibilityElementsHidden', !page.visible)
-					.prop(
-						'pointerEvents',
-						Boolean.match(page.visible, {onFalse: Function.constant('none'), onTrue: Function.constant('box-none')})
-					)
-					.children(PageImage(h, screen, page, spread, button))
-			)
+			Array.map(screen.pages, page => PageImage(h, screen, page, button))
 		)
 }
 
@@ -454,8 +443,8 @@ function Chapters(h: Native.H<never>, library: ChapterPane, chapterDrawing: Nati
 			Mount.map(
 				CoverWindow({
 					active: library.active,
-					count: library.screen.chapters.rows.length,
 					id: library.id,
+					rows: `${library.screen.chapters.rows.length}:${library.screen.chapters.query}`,
 					width: library.screen.width
 				}),
 				keys => visibleCovers(library.id, keys)
@@ -463,8 +452,6 @@ function Chapters(h: Native.H<never>, library: ChapterPane, chapterDrawing: Nati
 		)
 		.children(chapterContents<Native.H<never>, ChapterLeaf, View.Content<never>>(h, chapterDrawing, library))
 }
-
-const system = expoUi(expoUiPackage.version)
 
 function stageFor(scheme: Scheme) {
 	const controls = nativeControls({scheme})
@@ -517,7 +504,7 @@ function stageFor(scheme: Scheme) {
 								.contentContainerStyle(styles.rows)
 								.prop('contentInsetAdjustmentBehavior', 'automatic')
 								.prop('accessibilityLabel', 'Chapters')
-								.children(parts.list)
+								.children(Search(h, parts.library.search, scheme), parts.list)
 						),
 				reader
 			)
@@ -550,12 +537,13 @@ function drawingFor(scheme: Scheme) {
 	const components = nativeComponents<never>({hue: hues.opm, scheme})
 	const chapterDrawing: NativeChapters = {
 		...components,
+		chapterSwipe: true,
 		cover: (h, screen, row) => Cover(h, screen, row, {height: 46, radius: 6, width: 32}, scheme),
 		grid: (h, _screen, tiles) =>
 			h.view
 				.style({columnGap: 14, flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 10, rowGap: 22})
 				.children(tiles),
-		row: (h, row) => Row(h, row, nativeColor(scheme, colors.accent.opm), scheme),
+		row: (h, row) => Row(h, row, nativeColor(scheme, colors.accent.opm), scheme, 'leading'),
 		tile: (h, screen, row) => Tile(h, screen, row, scheme)
 	}
 	return {
@@ -573,19 +561,31 @@ const App = OpmApp(Native.vocabulary, (h, screen) =>
 	)
 )
 
-const layerTokens = Layer.succeed(ChapterTokens, tokens)
+const files = completedFiles(
+	{Directory, File, folder: 'pages', root: new Directory(Paths.cache, 'opm-offline')},
+	{bytes: 512 * 1024 * 1024, fileBytes: 32 * 1024 * 1024, files: 512}
+)
+const layerPages = layerPageFiles(files, {
+	copy: setImageAsync,
+	reopenDefault: Effect.map(
+		Effect.promise(() => Linking.getInitialURL()),
+		url => url === null
+	),
+	share: uri => Share.share({url: uri})
+})
 
 const layerShell = layerIPhoneShell({
-	link: chapterLink,
+	link: chapterLink(linkScheme),
 	linkScheme,
 	name: 'opm',
 	replace: route => targetOf(route) !== undefined,
-	route: OpmRoute
+	route: OpmRoute,
+	snapshots: files.storage
 })
 
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(OpmRoute)),
-		Layer.provideMerge(layerOpm, Layer.merge(layerTokens, layerShell))
+		Layer.provideMerge(layerOpm, Layer.mergeAll(Layer.succeed(ChapterTokens, tokens), layerShell, layerPages))
 	)
 )

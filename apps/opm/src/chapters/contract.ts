@@ -97,7 +97,11 @@ export const ProgressEvent = Schema.Struct({
 })
 
 export type ReadingTurn = typeof ReadingTurn.Type
-export const ReadingTurn = Schema.Struct({base: ProgressVersion, position: ReadingPosition.json})
+export const ReadingTurn = Schema.Struct({
+	base: ProgressVersion,
+	mark: Schema.optionalKey(Schema.Literal(true)),
+	position: ReadingPosition.json
+})
 
 export type ReadingWrite = typeof ReadingWrite.Type
 export const ReadingWrite = Schema.TaggedUnion({Saved: {base: ProgressVersion}, Stale: {base: ProgressVersion}})

@@ -1,12 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Fiber, HashMap, HashSet, Option, Ref, Stream, pipe} from 'effect'
+import {Array, DateTime, Effect, Fiber, HashMap, HashSet, Option, Ref, Schema, Stream, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {ChapterNumber, keyOf} from './contract.ts'
+import {ChapterNumber, Manifest, keyOf} from './contract.ts'
 import type {ReadingChapter} from './contract.ts'
 import {
+	SavedChapters,
 	amendPlace,
 	openedPlace,
 	indexLibrary,
@@ -43,6 +44,37 @@ it.effect(
 		assert.strictEqual(yield* Fiber.join(reading), 0)
 		assert.isTrue(yield* Ref.get(released))
 		assert.strictEqual(yield* pageImage(Stream.make(0.6)), 0.6)
+	})
+)
+
+it.effect(
+	'round trips the remembered chapter and position through disk JSON',
+	Effect.fnUntraced(function* () {
+		const identity = {number: ChapterNumber.make(240), series: 'manga'} as const
+		const key = keyOf(identity)
+		const copy = SavedChapters.make({
+			catalogue: [],
+			manifests: [
+				Manifest.cases.Selected.make({
+					chapter: {
+						...identity,
+						base: {epoch: 'server', version: 0},
+						pages: ['first', 'second'],
+						reading: Option.none()
+					},
+					key,
+					revision: Option.none()
+				})
+			],
+			progress: {
+				epoch: 'server',
+				positions: HashMap.make([key, {position: {...identity, done: true, page: 1}, version: 1}]),
+				version: 1
+			},
+			resume: identity
+		})
+		const Json = Schema.fromJsonString(SavedChapters)
+		assert.deepStrictEqual(yield* Effect.flatMap(Schema.encodeEffect(Json)(copy), Schema.decodeEffect(Json)), copy)
 	})
 )
 
@@ -157,4 +189,20 @@ it('reports a rejected turn without using it as saved progress', () => {
 	)
 	assert.strictEqual(Option.getOrThrow(HashMap.get(rejected, key)).problem, 'The saved position changed.')
 	assert.strictEqual(savedPage(openedPlace(chapter, rejected, progress)), 2)
+})
+
+it('rolls back a rejected optimistic mark without using it to open the reader', () => {
+	const chapter = item(240, 8)
+	const key = keyOf(chapter)
+	const position = {done: true, number: chapter.number, page: 7, series: chapter.series}
+	const base = {epoch: 'server', version: 1}
+	const progress = {...base, positions: HashMap.make([key, {position, version: base.version}])}
+	const places = HashMap.make([
+		key,
+		{base, mark: true as const, position: {...position, done: false, page: 0}, readerVisit: 0, sequence: 2}
+	])
+	assert.strictEqual(savedPage(openedPlace(chapter, places, progress)), 7)
+	assert.strictEqual(amendPlace(places, key, 1, 'Superseded'), places)
+	assert.isTrue(HashMap.isEmpty(amendPlace(places, key, 2, 'Refused')))
+	assert.isTrue(HashMap.isEmpty(amendPlace(places, key, 2, 'Conflict', true)))
 })

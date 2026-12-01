@@ -10,7 +10,18 @@ import {OpmRoute} from '#reads'
 
 import {ChapterNumber, ChaptersError, Manifest, keyOf} from './contract.ts'
 import type {ChapterEntry, ReadingChapter} from './contract.ts'
-import {catalogued, chaptersScreen, imageOf, initialReader, manifested, moved, visibleSaves} from './screen.ts'
+import {
+	catalogued,
+	chaptersScreen,
+	imageOf,
+	manifested,
+	markedChapter,
+	moved,
+	readerFor,
+	refreshArt,
+	revisedArt,
+	visibleSaves
+} from './screen.ts'
 import type {ChaptersModel} from './screen.ts'
 import {emptyLibrary} from './shared.ts'
 
@@ -41,6 +52,7 @@ function answer(chapter: ReadingChapter) {
 }
 
 function empty() {
+	const route = OpmRoute.Library({params: {}, search: {chapter: TARGET.number}})
 	return {
 		catalogue: AsyncResult.initial(),
 		coverWindow: undefined,
@@ -54,9 +66,10 @@ function empty() {
 		nextManifest: AsyncResult.initial(),
 		places: HashMap.empty(),
 		progress: AsyncResult.initial(),
-		reader: initialReader,
+		reader: readerFor(route),
 		readerVisit: 0,
-		route: OpmRoute.Library({params: {}, search: {chapter: TARGET.number}}),
+		route,
+		searchText: '',
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty(),
 		width: 669
@@ -105,6 +118,23 @@ it('extends an open strip when an adjacent manifest arrives but never fills a ga
 	assert.deepStrictEqual(artIn(extended), ['253/1', '253/2', '254/1', '254/2', '255/1'])
 })
 
+it('replaces revised native art without moving the open chapter or keeping its loaded flags', () => {
+	const first = manga(253, ['253/1', '253/2'])
+	const next = manga(254, ['254/1', '254/2'])
+	const strip = manifested(
+		catalogued(open(first), AsyncResult.success(Array.map([next, first], entry))),
+		keyOf(next),
+		answer(next)
+	)
+	const onNext = imageOf(moved(moved(moved(strip, 1), 1), 1), {aspect: 0.7, index: 3, src: '254/2'})
+	const manifest = answer({...first, pages: ['253/new-1']})
+	assert.isTrue(revisedArt(onNext.manifest, manifest))
+	const refreshed = refreshArt(manifested(onNext, keyOf(first), manifest))
+	assert.deepStrictEqual(artIn(refreshed), ['253/new-1', '254/1', '254/2'])
+	assert.strictEqual(refreshed.reader?.page, 2)
+	assert.isFalse(visibleSaves(refreshed).ready)
+})
+
 it('keeps the artwork on catalogue failure and discards it on denial', () => {
 	const first = manga(253, ['253/1', '253/2'])
 	const model = open(first)
@@ -119,7 +149,7 @@ it('keeps the artwork on catalogue failure and discards it on denial', () => {
 		outage,
 		AsyncResult.failure(Cause.fail(AuthError.make({error: 'access_denied', message: 'Refused'})))
 	)
-	assert.strictEqual(refused.reader, initialReader)
+	assert.strictEqual(refused.reader, readerFor(refused.route))
 	assert.isEmpty(artIn(refused))
 	assert.isUndefined(refused.reader?.page)
 })
@@ -249,4 +279,79 @@ it('shows a rejected turn only in the reader visit that sent it', () => {
 	const now = DateTime.makeUnsafe(0)
 	assert.strictEqual(chaptersScreen({...model, places}, now, true).saveProblem, problem)
 	assert.isUndefined(chaptersScreen({...model, places, readerVisit: 1}, now, true).saveProblem)
+})
+
+it('marks a chapter without moving the open art or saving a superseded turn when its image loads', () => {
+	const first = manga(253, ['253/1', '253/2', '253/3'])
+	const second = manga(254, ['254/1', '254/2'])
+	const model = {
+		...moved(catalogued(open(first), AsyncResult.success(Array.map([second, first], entry))), 1),
+		progress: AsyncResult.success({epoch: 'server', positions: HashMap.empty(), version: 0})
+	}
+	const other = markedChapter(model, 'read:manga:254')
+	assert.deepStrictEqual(other?.turn, {
+		base: {epoch: 'server', version: 0},
+		mark: true,
+		position: {done: true, number: second.number, page: 1, series: second.series}
+	})
+	assert.deepStrictEqual(other?.model.reader, model.reader)
+	const marked = pipe(
+		markedChapter(model, 'read:manga:253'),
+		Option.fromUndefinedOr,
+		Option.getOrThrow,
+		result => result.model
+	)
+	assert.strictEqual(marked.reader?.page, 1)
+	assert.isEmpty(visibleSaves(imageOf(marked, {aspect: 0.7, index: 1, src: '253/2'})).updates)
+})
+
+it('uses a committed Unread for fresh turns without jumping the open reader', () => {
+	const chapter = {
+		...manga(253, ['253/1', '253/2', '253/3']),
+		base: {epoch: 'server', version: 1},
+		reading: Option.some({done: true, page: 2})
+	}
+	const key = keyOf(chapter)
+	const position = {...TARGET, done: false, page: 0}
+	const model = {
+		...open(chapter),
+		progress: AsyncResult.success({epoch: 'server', positions: HashMap.make([key, {position, version: 2}]), version: 2})
+	}
+	assert.strictEqual(model.reader?.page, 2)
+	assert.strictEqual(manifested({...model, reader: readerFor(model.route)}, key, answer(chapter)).reader?.page, 0)
+	assert.deepStrictEqual(visibleSaves(imageOf(moved(model, -1), {aspect: 0.7, index: 1, src: '253/2'})).updates, [
+		{base: {epoch: 'server', version: 2}, position: {...position, page: 1}}
+	])
+})
+
+it('finds chapter numbers or titles in the current series without moving the open page', () => {
+	const first = {...manga(253, ['253/1', '253/2', '253/3']), reading: Option.some({done: false, page: 1})}
+	const match = {...entry(manga(253.5, ['253.5/1'])), title: 'The Éclipse'}
+	const other = {...match, series: 'webcomic' as const}
+	const now = DateTime.makeUnsafe(0)
+	const model = catalogued(open(first), AsyncResult.success([entry(first), match, other]))
+	function view(searchText: string) {
+		return chaptersScreen({...model, searchText}, now, true)
+	}
+	assert.deepStrictEqual(
+		Array.map(view('  ÉCLIPSE ').chapters.rows, row => row.data.id),
+		[keyOf(match)]
+	)
+	assert.deepStrictEqual(
+		Array.map(view('253.5').chapters.rows, row => row.data.id),
+		[keyOf(match)]
+	)
+	assert.isTrue(view('missing').chapters.empty)
+	assert.deepStrictEqual(view('missing').pages, view('').pages)
+	assert.deepStrictEqual(
+		Array.map(
+			chaptersScreen(
+				{...model, route: OpmRoute.Library({params: {}, search: {series: 'webcomic'}}), searchText: 'éclipse'},
+				now,
+				true
+			).chapters.rows,
+			row => row.data.id
+		),
+		[keyOf(other)]
+	)
 })

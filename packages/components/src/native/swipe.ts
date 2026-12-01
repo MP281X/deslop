@@ -63,11 +63,18 @@ function SwipeButton<M>(
 	width: number,
 	press: Native.ViewElement<M, never, Native.ViewEvents, 'view'>,
 	swipe: {label: string; symbol: string},
-	foreground: string
+	foreground: string,
+	leading: boolean
 ) {
 	return h.view.style({backgroundColor: hue, flexDirection: 'row', width}).children(
 		Pressable(h, {element: press, props: {}})
-			.style({alignItems: 'center', justifyContent: 'center', width: SWIPE_WIDTH})
+			.style({
+				alignItems: 'center',
+				gap: 2,
+				justifyContent: 'center',
+				...(leading && {transform: [{scaleX: -1}]}),
+				width: SWIPE_WIDTH
+			})
 			// VoiceOver reaches the action through the row's own custom actions.
 			.prop('accessible', false)
 			.children(
@@ -75,7 +82,8 @@ function SwipeButton<M>(
 					.style({height: 22, width: 22})
 					.prop('resizeMode', 'contain')
 					.prop('source', [{height: 22, scale: 1, uri: swipe.symbol, width: 22}])
-					.prop('tintColor', foreground)
+					.prop('tintColor', foreground),
+				leading && h.text.style({color: foreground, fontSize: 13}).children(swipe.label)
 			)
 	)
 }
@@ -97,7 +105,7 @@ function rowFill(hue: string, surface: string, part: number) {
 }
 
 export type RowHost = typeof RowHost.Type
-const RowHost = Schema.Literals(['list', 'menu'])
+const RowHost = Schema.Literals(['list', 'menu', 'leading'])
 
 export function Row<M, R>(
 	h: Native.H<M>,
@@ -108,6 +116,9 @@ export function Row<M, R>(
 ) {
 	const styles = nativeStyles(scheme)
 	const palette = palettes[scheme]
+	const leading = system === 'leading'
+	const hosted = system === 'list' || system === 'menu'
+	const mirror = Boolean.match(leading, {onFalse: Function.constUndefined, onTrue: () => [{scaleX: -1}]})
 	const lines = Boolean.match(options.select === undefined, {
 		onFalse: Function.constant(1),
 		onTrue: Function.constUndefined
@@ -169,7 +180,7 @@ export function Row<M, R>(
 			})
 			const element = Option.match(Option.fromUndefinedOr(options.select), {
 				onNone: () => {
-					if (actions === undefined || system !== undefined) return base
+					if (actions === undefined || hosted) return base
 					return Pressable(h, {element: base, props: {pressedStyle}})
 				},
 				onSome: pick => {
@@ -178,23 +189,25 @@ export function Row<M, R>(
 						.prop('accessibilityRole', 'button')
 						.prop('accessibilityState', {selected: options.active})
 						.prop('accessibilityLabel', `${label}${trailing}`)
-					if (system !== undefined) return accessible
+					if (hosted) return accessible
 					return Pressable(h, {element: pick(accessible, 'press', options.item.id), props: {pressedStyle}})
 				}
 			})
-			const swipeable = pipe(
+			const swipe = pipe(
 				options.actions,
 				Option.fromUndefinedOr,
-				Option.filter(() => system === undefined),
+				Option.filter(() => !hosted),
 				Option.flatMap(found =>
 					Array.findFirst(found.items, item => {
 						if (item.id !== found.swipe || item.disabled === true || item.symbol === undefined) return Option.none()
 						return Option.some({actions: found, id: item.id, label: item.label, symbol: item.symbol})
 					})
-				)
+				),
+				Option.getOrUndefined
 			)
+			const scrolling = leading || swipe !== undefined
 			// With a swipe, the scroll view's row carries the highlight.
-			const highlight = Boolean.match(options.active && Option.isNone(swipeable), {
+			const highlight = Boolean.match(options.active && !scrolling, {
 				onFalse: Function.constant({backgroundColor: 'transparent'}),
 				onTrue: Function.constant(selectedStyle)
 			})
@@ -203,6 +216,7 @@ export function Row<M, R>(
 					...styles.row,
 					...highlight,
 					...(options.depth !== undefined && {paddingStart: styles.row.paddingInline + options.depth * ROW_DEPTH_STEP}),
+					...(leading && {transform: mirror}),
 					width: Boolean.match(row.width === 0, {onFalse: () => row.width, onTrue: Function.constUndefined})
 				})
 				.children(
@@ -267,63 +281,65 @@ export function Row<M, R>(
 						actions !== undefined &&
 						ActionMenu(h, actions.items, actions.choose, row.toggleMenu, scheme)
 				)
-			// The row is measured once, then laid in a scroll view of its own width: a drag left reveals the button, a full drag commits.
-			return Option.match(swipeable, {
-				onNone: () => drawn,
-				onSome: swipe =>
-					row
-						.measure(h.view, 'layout')
-						.style(
-							Boolean.match(options.active, {onFalse: Function.constant({}), onTrue: Function.constant(selectedStyle)})
-						)
-						.children(
-							Boolean.match(row.width === 0, {
-								onFalse: () =>
-									row.settle(
-										row.drag(
-											row.beginDrag(
-												swipe.actions.choose(
-													h.scroll
-														.horizontal()
-														.onMount(CloseSwipe({generation: row.generation}))
-														.style({width: row.width})
-														.prop('bounces', false)
-														.prop('decelerationRate', 'fast')
-														.prop('directionalLockEnabled', true)
-														.prop('scrollEventThrottle', 16)
-														.prop('showsHorizontalScrollIndicator', false)
-														.prop('snapToOffsets', [0, SWIPE_WIDTH])
-														.children(
-															drawn,
-															SwipeButton(
-																h,
-																hue,
-																row.width,
-																// A press commits, and once it ends the row scrolls closed.
-																row.closeSwipe(
-																	swipe.actions.choose(h.view, 'press', () => swipe.id),
-																	'pressOut'
-																),
-																{label: swipe.label, symbol: symbols[swipe.symbol]},
-																Boolean.match(scheme === 'dark', {
-																	onFalse: () => palettes.dark.ink,
-																	onTrue: () => palettes.light.ink
-																})
-															)
-														),
-													'scrollEndDrag',
-													pastHalf(swipe.id)
-												),
-												'scrollBeginDrag'
+			function scrollRow() {
+				const wrapper = row
+					.measure(h.view, 'layout')
+					.style(
+						Boolean.match(options.active, {onFalse: Function.constant({}), onTrue: Function.constant(selectedStyle)})
+					)
+				if (!leading && row.width === 0) return wrapper.children(drawn)
+				// Keep cover views mounted while the leading swipe measures and while a write is pending.
+				const scroll = h.scroll
+					.horizontal()
+					.onMount(CloseSwipe({generation: row.generation}))
+					.style({
+						transform: mirror,
+						width: Boolean.match(row.width === 0, {onFalse: () => row.width, onTrue: Function.constUndefined})
+					})
+					.prop('bounces', false)
+					.prop('decelerationRate', 'fast')
+					.prop('directionalLockEnabled', true)
+					.prop('scrollEnabled', swipe !== undefined && row.width > 0)
+					.prop('scrollEventThrottle', 16)
+					.prop('showsHorizontalScrollIndicator', false)
+					.prop('snapToOffsets', [0, SWIPE_WIDTH])
+					.children(drawn)
+				if (swipe === undefined || row.width === 0) return wrapper.children(scroll)
+				return wrapper.children(
+					row.settle(
+						row.drag(
+							row.beginDrag(
+								swipe.actions.choose(
+									scroll.children(
+										SwipeButton(
+											h,
+											hue,
+											row.width,
+											row.closeSwipe(
+												swipe.actions.choose(h.view, 'press', () => swipe.id),
+												'pressOut'
 											),
-											'scroll'
-										),
-										'momentumScrollEnd'
+											{label: swipe.label, symbol: symbols[swipe.symbol]},
+											Boolean.match(scheme === 'dark', {
+												onFalse: () => palettes.dark.ink,
+												onTrue: () => palettes.light.ink
+											}),
+											leading
+										)
 									),
-								onTrue: () => drawn
-							})
-						)
-			})
+									'scrollEndDrag',
+									pastHalf(swipe.id)
+								),
+								'scrollBeginDrag'
+							),
+							'scroll'
+						),
+						'momentumScrollEnd'
+					)
+				)
+			}
+			if (scrolling) return scrollRow()
+			return drawn
 		}
 	})
 }

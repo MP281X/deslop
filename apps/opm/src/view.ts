@@ -1,4 +1,4 @@
-import {Array, Boolean, Equal, Function} from 'effect'
+import {Array, Boolean, Equal} from 'effect'
 
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, Stale, ToolbarOptions} from '@deslop/components/model'
@@ -9,10 +9,11 @@ import type {OpmScreen} from '#app'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
 import type {ChapterRow} from '#chapters/shared.ts'
-import {chapterGrid, chapterRows, toolbarOf} from '#chapters/view.ts'
+import {chapterEmpty, chapterGrid, chapterRows, chapterSearch, toolbarOf} from '#chapters/view.ts'
 
 // The pieces the hosts draw differently: the covers and their grid, the reader's pages, the notices and how the library, the reader and the list beside it sit in the page.
 export type ChapterDrawing<H, C, S> = Components<H, C, S> & {
+	chapterSwipe?: true
 	cover: (host: H, screen: OpmScreen, row: ChapterRow) => PaneLeaf<C>
 	grid: (host: H, screen: OpmScreen, tiles: readonly PaneLeaf<C>[]) => PaneLeaf<C>
 	tile: (host: H, screen: OpmScreen, row: ChapterRow) => PaneLeaf<C>
@@ -30,7 +31,7 @@ export type OpmUi<H, C, S> = ChapterDrawing<H, C, S> &
 			screen: OpmScreen,
 			parts: {
 				// The chapters' page, drawn where it fits: alone, or under the reader pushed over it.
-				library: ListOptions<C>
+				library: SearchableLibrary<C>
 				// The chapters beside the reader, while the page is wide and the list shown.
 				list: PaneLeaf<C> | Absent
 				notice: PaneLeaf<C> | Absent
@@ -40,6 +41,8 @@ export type OpmUi<H, C, S> = ChapterDrawing<H, C, S> &
 			}
 		) => S
 	}
+
+export type SearchableLibrary<C> = ListOptions<C> & {search: ReturnType<typeof chapterSearch>}
 
 export type ChapterPane = {
 	readonly active: boolean
@@ -89,7 +92,7 @@ function readerOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 function libraryOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 	return {
 		list: {
-			empty: ui.empty(host, {line: 'No chapters', mark: ui.mark}),
+			empty: chapterEmpty(host, screen, ui),
 			leading: ui.image(host, {pixel: true, size: 22, source: ui.mark}),
 			rows: Boolean.match(screen.chapters.empty, {
 				onFalse: () => (_active: unknown, wide: boolean) =>
@@ -101,7 +104,10 @@ function libraryOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 							id: `${screen.series}:library`
 						})
 					),
-				onTrue: Function.constUndefined
+				onTrue: () => {
+					if (screen.chapters.query === '') return undefined
+					return () => chapterEmpty(host, screen, ui)
+				}
 			}),
 			state: Boolean.match(screen.waiting, {
 				onFalse: () =>
@@ -115,14 +121,15 @@ function libraryOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 			toolbar: {actions: Array.filter(toolbarOf(screen), action => action.repeatsList === true), choose: screen.choose},
 			top: ui.view(host, {style: {paddingBottom: 8}}, [ui.text(host, styles.heading, SERIES_NAMES[screen.series])])
 		},
+		search: chapterSearch(screen),
 		selection: screen.selection
-	} satisfies ListOptions<C>
+	} satisfies SearchableLibrary<C>
 }
 
 function besideOf<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
 	if (screen.reader === undefined || !screen.wide || screen.listHidden) return undefined
 	if (screen.waiting) return ui.skeleton(host)
-	if (screen.chapters.empty) return ui.empty(host, {line: 'No chapters', mark: ui.mark})
+	if (screen.chapters.empty) return chapterEmpty(host, screen, ui)
 	return ui.chapters(host, chapterPane(screen, {active: true, grid: false, id: `${screen.series}:beside`}))
 }
 
