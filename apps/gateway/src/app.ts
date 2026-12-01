@@ -8,9 +8,11 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {Absent, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import {observe} from '@deslop/runtime/client/atom'
 import {needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, selection, shellApp} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
+import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame, timeFrameMenu} from '@deslop/runtime/shared/time'
@@ -57,7 +59,8 @@ const Model = Schema.Struct({
 	copyVersion: Schema.Int,
 	fieldError: Schema.UndefinedOr(Schema.String),
 	fieldVersion: Schema.Int,
-	route: GatewayRoute
+	route: GatewayRoute,
+	savedSignOut: Schema.optionalKey(Schema.Boolean)
 })
 
 const Message = UiSchema.TaggedEnum({
@@ -74,6 +77,7 @@ const Message = UiSchema.TaggedEnum({
 	CopyFeedback: {text: Schema.String},
 	CopyFeedbackExpired: {version: Schema.Int},
 	Route: {route: GatewayRoute},
+	SavedSignOut: {value: Schema.Boolean},
 	SubmitField: {entry: Entry},
 	ToggleServer: {id: ServerId}
 })
@@ -115,7 +119,7 @@ function whenReady<A, B>(value: A | Absent, project: (ready: A) => B) {
 
 function toolsTarget(route: GatewayRoute, servers: Model['servers']) {
 	const opened = openedServerOf(route)
-	if (opened === undefined) return undefined
+	if (opened === undefined || isSavedRead(servers)) return undefined
 	return pipe(
 		readPane(servers, 'MCP servers').value ?? [],
 		Array.findFirst(server => server.id === opened && canShowTools(server)),
@@ -158,7 +162,7 @@ function toolbarActions(model: Model, accountCaption: boolean, signingOut: boole
 	const range = periodOf(model.route)
 	const account = Option.getOrUndefined(AsyncResult.value(model.account))
 	// The caption only says whose session the sign out ends, so it never opens a menu alone.
-	const items = Boolean.match(account?.signOut === true, {
+	const items = Boolean.match(account?.signOut === true || model.savedSignOut === true, {
 		onFalse: Array.empty,
 		onTrue: () => [
 			...Option.toArray(
@@ -273,8 +277,15 @@ const Screen = Component.define({
 				...servers,
 				loading: waiting && servers.loading,
 				open: openedServerOf(model.route),
+				problem: Boolean.match(isSavedRead(model.servers), {
+					onFalse: () => servers.problem,
+					onTrue: Function.constant(SAVED_VIEW)
+				}),
 				rows: whenReady(servers.value, items =>
-					serverRows(items, mcpUsage.value, feedbackFor(model.connectFeedback, model.servers))
+					Array.map(serverRows(items, mcpUsage.value, feedbackFor(model.connectFeedback, model.servers)), row => {
+						if (isSavedRead(model.servers)) return Struct.omit(row, ['action'])
+						return row
+					})
 				),
 				toggle: p.part((el, event: string, id: ServerId) => el.on(event, Message.ToggleServer({id}))),
 				tools: whenReady(target, server =>
@@ -318,6 +329,12 @@ const Screen = Component.define({
 						result => Message.Account({result})
 					)
 				),
+			Subscription.make(
+				'saved-sign-out',
+				Stream.unwrap(
+					GatewayReads.useSync(reads => observe(reads.savedSignOut, value => Message.SavedSignOut({value})))
+				)
+			),
 			target !== undefined &&
 				Subscription.make('server-tools', [target.id, target.generation], key =>
 					observeRead(
@@ -473,6 +490,7 @@ const Screen = Component.define({
 			if (!Schema.is(AiKeySecret)(value)) return $.model
 			return $.evolve({busy: true}).run(runAction(Action.cases.SaveKey.make({input: {secret: Redacted.make(value)}})))
 		},
+		SavedSignOut: ($, message) => $.evolve({savedSignOut: message.value}),
 		Servers: ($, message) =>
 			$.evolve({
 				openedTools: Boolean.match(sameServer($.model.openedTools, toolsTarget($.model.route, message.result)), {

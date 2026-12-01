@@ -1,15 +1,14 @@
-import {Array, Boolean, DateTime, Equal, Option, Order, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Equal, Option, Schema, String, pipe} from 'effect'
 
 import type {RowData, ToolbarAction} from '@deslop/components/model'
 import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {timeFrameLabel, timeFrameMenu} from '@deslop/runtime/shared/time'
 
-import type {Search} from '#reads'
-import {ScopeRoute, levelOf, rangeOf} from '#reads'
+import type {Search, ListOverview} from '#reads'
+import {ScopeRoute, levelOf, openingApp, rangeOf} from '#reads'
 
 import {AppName, Operation, Runtime, SpanId, TraceId} from '#telemetry/contract.ts'
-import type {Overview} from '#telemetry/contract.ts'
 
 const SIDES: Record<Runtime, string> = {ci: 'CI', mobile: 'iOS', server: 'Server', unknown: '', web: 'Web'}
 
@@ -85,43 +84,21 @@ export function sameParent(previous: ScopeRoute, target: ScopeRoute, iphone: boo
 	)
 }
 
-// The app a plain open lands on: the one whose newest failed trace is newest, else the first tab.
-function openingApp(overview: Overview) {
-	return pipe(
-		Array.flatMap(overview.apps, app =>
-			Array.flatMap(app.operations, operation =>
-				Array.getSomes(
-					Array.map(operation.traces, trace => Option.map(trace.failure, () => ({app: app.name, start: trace.start})))
-				)
-			)
-		),
-		Array.match({
-			onEmpty: () => Option.none<{app: AppName; start: DateTime.Utc}>(),
-			onNonEmpty: entries =>
-				Option.some(
-					Array.max(
-						entries,
-						Order.mapInput(DateTime.Order, entry => entry.start)
-					)
-				)
-		}),
-		Option.map(entry => entry.app),
-		Option.orElse(() => Option.map(Array.head(overview.apps), app => app.name))
-	)
+type ActiveOperation = {
+	app: ListOverview['apps'][number]
+	operation: ListOverview['apps'][number]['operations'][number]
 }
-
-type ActiveOperation = {app: Overview['apps'][number]; operation: Operation}
 
 // One app's operations, in the overview's order: failing first, then most recently seen.
-function operationsOf(overview: Overview, source: Option.Option<AppName>) {
+function operationsOf(overview: ListOverview, source: Option.Option<AppName>) {
 	return pipe(
 		overview.apps,
-		Array.filter((app: Overview['apps'][number]) => Option.contains(source, app.name)),
-		Array.flatMap((app: Overview['apps'][number]) => Array.map(app.operations, operation => ({app, operation})))
+		Array.filter((app: ListOverview['apps'][number]) => Option.contains(source, app.name)),
+		Array.flatMap((app: ListOverview['apps'][number]) => Array.map(app.operations, operation => ({app, operation})))
 	)
 }
 
-function findOperation(overview: Overview, key: OperationKey) {
+function findOperation(overview: ListOverview, key: OperationKey) {
 	return pipe(
 		overview.apps,
 		Array.findFirst(app => app.name === key.app),
@@ -136,7 +113,7 @@ function findOperation(overview: Overview, key: OperationKey) {
 }
 
 // A quiet frame is not a missing trace: retain explicit URL ids for the detail reader; defaults apply only without a trace id.
-export function selectionOf(overview: Option.Option<Overview>, search: Search, opened: Option.Option<AppName>) {
+export function selectionOf(overview: Option.Option<ListOverview>, search: Search, opened: Option.Option<AppName>) {
 	const requested = Option.map(search.trace, id => TraceId.make(String.toLowerCase(id)))
 	const selection = selectionIn({...search, source: Option.orElse(search.source, () => opened)})
 	const source = pipe(
@@ -209,7 +186,7 @@ export function problemDot(failed: boolean, reason: string) {
 }
 
 // One row per operation of the chosen app, with the id its selection carries and the failure a hover names.
-export function operationRows(overview: Option.Option<Overview>, source: Option.Option<AppName>) {
+export function operationRows(overview: Option.Option<ListOverview>, source: Option.Option<AppName>) {
 	return pipe(
 		overview,
 		Option.map(value => operationsOf(value, source)),

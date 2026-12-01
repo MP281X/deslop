@@ -1,7 +1,7 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 import type {Mount, View} from '@effect/ui'
 
-import {Array, Boolean, DateTime, Effect, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Boolean, DateTime, Effect, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -9,21 +9,14 @@ import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {
-	OpenUrl,
-	Shell,
-	observeRead,
-	readState,
-	shellApp,
-	slide,
-	workspaceNavigation
-} from '@deslop/runtime/client/shell'
+import {OpenUrl, observeRead, readState, shellApp, slide, workspaceNavigation} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
+import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CopyTrace, ScopeReadFailure, ScopeReads, ScopeRoute, rangeOf, tracePath} from '#reads'
+import {CopyTrace, ListOverview, ScopeReadFailure, ScopeReads, ScopeRoute, rangeOf, tracePath} from '#reads'
 import type {Search} from '#reads'
 
 import {
@@ -40,7 +33,7 @@ import {
 	shownSearch,
 	sourceSearch
 } from '#operations/screen.ts'
-import {AppName, Overview, SpanLocator, TraceId, TraceRead, rangeStart} from '#telemetry/contract.ts'
+import {AppName, SpanLocator, TraceId, TraceRead, rangeStart} from '#telemetry/contract.ts'
 import {
 	DiagnosticStates,
 	DiagnosticUpdate,
@@ -66,7 +59,7 @@ const COPY_MENU = {
 const OVERVIEW_NOTICE = {failed: 'Couldn’t load operations', stale: 'Couldn’t refresh operations'}
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
-const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: Overview})
+const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: ListOverview})
 const TimelineResult = AsyncResult.Schema({error: ScopeReadFailure, success: TraceRead})
 
 type Model = typeof Model.Type
@@ -80,12 +73,13 @@ const Model = Schema.Struct({
 	overview: OverviewRead,
 	picking: Schema.Boolean,
 	route: ScopeRoute,
+	savedSignOut: Schema.optionalKey(Schema.Boolean),
 	trace: Schema.optionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
 })
 
 type Message = typeof Message.Type
 const Message = UiSchema.TaggedEnum({
-	Account: {result: AccountRead},
+	Account: {result: AccountRead, savedSignOut: Schema.Boolean},
 	Action: {id: Schema.String},
 	Back: {},
 	CopyFeedback: {text: Schema.optionalKey(Schema.String)},
@@ -265,7 +259,10 @@ function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNavigatio
 				openLink: p.part((el, event: string, url: string) => el.on(event, Message.OpenLink({url}))),
 				openPicker: p.part((el, event: string, _id: string) => el.on(event, () => Message.Picker({open: true}))),
 				operations,
-				outOfDate: Option.getOrUndefined(Option.map(overviewState, state => OVERVIEW_NOTICE[state])),
+				outOfDate: Boolean.match(isSavedRead(model.overview), {
+					onFalse: () => Option.getOrUndefined(Option.map(overviewState, state => OVERVIEW_NOTICE[state])),
+					onTrue: Function.constant(SAVED_VIEW)
+				}),
 				pickApp: p.part((el, event: string, id: string) => el.on(event, () => Message.Action({id}))),
 				picking: model.picking,
 				range: rangeOf(model.route.search),
@@ -319,19 +316,25 @@ function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNavigatio
 					)
 				},
 				showSourceTabs: !iphone,
-				signOutAccount: Option.getOrUndefined(Option.filter(AsyncResult.value(model.account), viewer => viewer.signOut))
-					?.name,
+				signOutAccount:
+					Option.getOrUndefined(Option.filter(AsyncResult.value(model.account), viewer => viewer.signOut))?.name ??
+					(model.savedSignOut === true || undefined),
 				source: Option.getOrUndefined(source),
 				toolbar: {
 					actions: Boolean.match(iphone && placeActionsInDetail, {onFalse: () => actions, onTrue: Array.empty}),
 					choose: p.part(chooseToolbar<Message>(Message.Action))
 				},
 				// The operations' Retry reaches the trace as well.
-				traceOutOfDate: Boolean.match(
-					Option.isNone(overviewState) &&
-						(Option.contains(traceReads.traceState, 'stale') || Option.contains(traceReads.diagnosticState, 'stale')),
-					{onFalse: Function.constUndefined, onTrue: Function.constant('Couldn’t refresh this trace')}
-				),
+				traceOutOfDate: Boolean.match(isSavedRead(model.overview), {
+					onFalse: () =>
+						Boolean.match(
+							Option.isNone(overviewState) &&
+								(Option.contains(traceReads.traceState, 'stale') ||
+									Option.contains(traceReads.diagnosticState, 'stale')),
+							{onFalse: Function.constUndefined, onTrue: Function.constant('Couldn’t refresh this trace')}
+						),
+					onTrue: Function.constant(SAVED_VIEW)
+				}),
 				traces: Array.map(traces, item => traceRow(item, p.props.now)),
 				watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 			}
@@ -341,9 +344,10 @@ function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNavigatio
 			return [
 				Subscription.make(
 					'Scope/Account',
-					observeRead(
-						Shell.useSync(shell => shell.account),
-						result => Message.Account({result})
+					Stream.unwrap(
+						ScopeReads.useSync(reads =>
+							observeRead(reads.account, result => Message.Account({result, savedSignOut: reads.savedSignOut()}))
+						)
 					)
 				),
 				...diagnosticSubscriptions(diagnosticsFor($.model), Message.Diagnostic),
@@ -365,7 +369,7 @@ function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNavigatio
 			]
 		},
 		update: {
-			Account: ($, message) => $.evolve({account: message.result}),
+			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: ($, message) => {
 				if (message.id === 'copy-trace') {
 					return pipe(
@@ -503,7 +507,10 @@ function toolbarOf(screen: ScopeScreen) {
 				id: 'options',
 				label: 'Scope controls',
 				menu: [
-					{disabled: true, id: 'account', label: `@${screen.signOutAccount}`},
+					...Boolean.match(Predicate.isString(screen.signOutAccount), {
+						onFalse: Array.empty,
+						onTrue: () => [{disabled: true, id: 'account', label: `@${screen.signOutAccount}`}]
+					}),
 					{disabled: signOut.pending, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'}
 				],
 				symbol: 'ellipsis'

@@ -5,6 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import type {RowData, SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
+import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {ageOf, monthOf} from '@deslop/runtime/shared/format'
 
@@ -88,6 +89,7 @@ export function loading(reader: Reader, count: number) {
 }
 
 export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Reader) {
+	if (isSavedRead(result)) return [notice(SAVED_VIEW, reader)]
 	const failure = Option.getOrUndefined(blockingFailure(result))
 	if (failure !== undefined) {
 		if (needsSignInCause(failure)) return [notice('Signing in…')]

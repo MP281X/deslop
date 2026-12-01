@@ -7,7 +7,6 @@ import {
 	Context,
 	Deferred,
 	Effect,
-	Fiber,
 	Filter,
 	Function,
 	Layer,
@@ -25,6 +24,7 @@ import {
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
+import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {backOrHome} from '@deslop/components/navigation'
 import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
@@ -48,7 +48,8 @@ import {
 	rejectBookingLink
 } from '#flights/contract.ts'
 import type {BoardEvent, Flight, ReadBoard} from '#flights/contract.ts'
-import {ImportIntent, TicketSelection, bookingFile} from '#flights/screen.ts'
+import type {BookingCapture} from '#flights/screen.ts'
+import {ImportIntent, TicketSelection, bookingPastes} from '#flights/screen.ts'
 import {byDeparture} from '#flights/shared.ts'
 import {SavedTrips, TripsRoute, hasFlight, home, restoreTrips, savedTrips, targetOf} from '#itinerary/contract.ts'
 import type {LocalBoard} from '#itinerary/contract.ts'
@@ -120,6 +121,7 @@ export class Handset extends Context.Service<
 		readonly notifications: Stream.Stream<Tap>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<TicketSelection>
+		readonly clipboard?: ClipboardOffers<TicketSource, FlightsError>
 		readonly drop?: (available: boolean) => Stream.Stream<ImportIntent>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 		readonly pick: Effect.Effect<Option.Option<TicketSelection>, FlightsError>
@@ -413,14 +415,15 @@ export const registering = Stream.unwrap(TripsReads.useSync(reads => Stream.drai
 
 export const activated = Stream.unwrap(Effect.map(Handset, device => device.activation))
 export const tapped = Stream.unwrap(Effect.map(Handset, device => device.notifications))
-export const pasted = Stream.unwrap(
-	Effect.map(Handset, device => Stream.map(device.paste, picked => ({input: bookingFile(picked)})))
-)
+export function pasted<M>(open: boolean, available: boolean, show: (capture: BookingCapture) => M) {
+	return Subscription.make('paste', [open, available] as const, state =>
+		Stream.unwrap(Handset.useSync(device => Stream.map(bookingPastes(device, state), show)))
+	)
+}
+
 export function bookingDrops(available: boolean) {
 	return Stream.unwrap(
-		Effect.map(Handset, device =>
-			Stream.map(device.drop?.(available) ?? Stream.empty, input => ({dropped: true, input}))
-		)
+		Handset.useSync(device => Stream.map(device.drop?.(available) ?? Stream.empty, input => ({dropped: true, input})))
 	)
 }
 
@@ -490,13 +493,6 @@ export const ImportOutcome = Schema.TaggedUnion({
 	Failed: {error: WriteCause, selection: Schema.UndefinedOr(TicketSelection)}
 })
 
-// Expo cannot cancel the JPEG save. Stop waiting on interruption, but let its bracket release the file once it arrives.
-export function finishBookingImage<A, E>(conversion: Effect.Effect<A, E>) {
-	return Effect.acquireUseRelease(Effect.forkDetach(conversion), Fiber.join, fiber =>
-		Effect.sync(() => fiber.interruptUnsafe())
-	)
-}
-
 export class ImportBooking extends Command.Service<ImportBooking>()('Trips/ImportBooking', {
 	args: {intent: ImportIntent},
 	success: ImportOutcome
@@ -546,10 +542,20 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 						})
 						return yield* Option.match(picked, {
 							onNone: () => Effect.succeed(ImportOutcome.cases.Cancelled.make({})),
-							onSome: selection => send(selection.read, selection)
+							onSome: selection => {
+								if (selection.generation !== undefined && selection.generation !== generation) {
+									return Effect.succeed(ImportOutcome.cases.Cancelled.make({}))
+								}
+								return send(selection.read, selection)
+							}
 						})
 					}),
-					reads.exclusive.withPermitsIfAvailable(1),
+					effect => {
+						if (ImportIntent.isAnyOf(['File'])(request.intent) && request.intent.selection?.generation !== undefined) {
+							return Effect.asSome(reads.exclusive.withPermit(effect))
+						}
+						return reads.exclusive.withPermitsIfAvailable(1)(effect)
+					},
 					Effect.match({
 						onFailure: error =>
 							ImportOutcome.cases.Failed.make({

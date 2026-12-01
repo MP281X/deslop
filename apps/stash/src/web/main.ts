@@ -206,7 +206,7 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 						Option.fromUndefinedOr(options.sheet),
 						Option.map(sheet => ({
 							...sheet,
-							actions: [
+							actions: sheet.actions ?? [
 								components.button(h, {label: 'Cancel', press: screen.dismiss}),
 								components.button(h, {disabled: screen.saveDisabled, label: screen.saveLabel, press: screen.save})
 							]
@@ -391,6 +391,9 @@ const layerDevice = Layer.provide(
 mountPage(StashRoute, root =>
 	Layer.provide(
 		BrowserHost.mount(App, Router.props(StashRoute), root),
-		Layer.provideMerge(layerStash, Layer.merge(layerDevice, layerWebShell('stash', {autoSignIn: false})))
+		Layer.provideMerge(
+			layerStash,
+			Layer.merge(layerDevice, layerWebShell('stash', {autoSignIn: false, snapshots: ['/']}))
+		)
 	)
 )

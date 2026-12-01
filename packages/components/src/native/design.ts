@@ -12,7 +12,7 @@ import {DetailScroll, RestoreDetailScroll} from './detail-scroll.ts'
 import type {DetailScrollParts} from './detail-scroll.ts'
 import {Arrangement, DuoBoard, DuoDisplay, Hinge} from './duo.ts'
 import type {DuoDisplayParts} from './duo.ts'
-import {glassUpdate, hosted, systemList} from './expo-ui.ts'
+import {glassUpdate, hosted, systemConfirmation, systemList} from './expo-ui.ts'
 import type {ExpoUi, RetainedMenu} from './expo-ui.ts'
 import {pullRefresh} from './refresh.ts'
 import type {PullRefresh} from './refresh.ts'
@@ -518,6 +518,7 @@ export function ListDetail<M, R>(
 
 		// Keep UIKit on the same screen when the device unfolds.
 		const showsDetail = layout.arranged && detailLayout.opened
+		const alert = options.sheet?.confirmation !== undefined && system !== undefined
 		return frame.layout(h.view.style(styles.frame), 'layout').children(
 			Stack<M>()
 				.style(styles.frame)
@@ -543,8 +544,11 @@ export function ListDetail<M, R>(
 						onFalse: () => compactDetail(layout.parts, update, memory, menu),
 						onTrue: () => screen<M>('detail', canvas).prop('gestureEnabled', false).children(body(), header<M>(false))
 					}),
-					options.sheet !== undefined && Sheet(h, options.sheet, scheme, system, settings?.sheetKeyboardInsets)
+					!alert &&
+						options.sheet !== undefined &&
+						Sheet(h, options.sheet, scheme, system, settings?.sheetKeyboardInsets)
 				),
+			alert && systemConfirmation<M, R>(system, options.sheet),
 			system !== undefined && duo !== undefined && Hinge<M>(system, duo),
 			!layout.arranged &&
 				UpdateBar(

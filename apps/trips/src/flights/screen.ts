@@ -1,13 +1,23 @@
-import {Array, Boolean, Function, Option, Schema, String, pipe} from 'effect'
-import type {Effect} from 'effect'
+import {Array, Boolean, Cause, Effect, Fiber, Filter, Function, Option, Schema, Stream, String, pipe} from 'effect'
 
-import type {FlightsError, ImportReceipt, TicketSource} from './contract.ts'
+import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
+
+import type {Absent} from '@deslop/components/model'
+import type {ClipboardOffers} from '@deslop/components/native/clipboard'
+import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {Shell} from '@deslop/runtime/client/shell'
+
+import type {FlightsError, ImportReceipt, ReadBoard, TicketSource} from './contract.ts'
+
+import type {LocalBoard} from '#itinerary/contract.ts'
 
 // Hold the host's read of the picked original, not another stored copy.
 class PickedBooking {
 	readonly read: Effect.Effect<TicketSource, FlightsError>
-	constructor(read: Effect.Effect<TicketSource, FlightsError>) {
+	readonly generation?: number
+	constructor(read: Effect.Effect<TicketSource, FlightsError>, generation?: number) {
 		this.read = read
+		if (generation !== undefined) this.generation = generation
 	}
 }
 
@@ -53,6 +63,48 @@ export const BookingCapture = Schema.Struct({
 	input: Schema.optional(ImportIntent)
 })
 
+export function bookingPastes(
+	device: {
+		readonly paste: Stream.Stream<TicketSelection>
+		readonly clipboard?: ClipboardOffers<TicketSource, FlightsError>
+	},
+	state: readonly [boolean, boolean]
+) {
+	if (state[0]) return Stream.map(device.paste, picked => ({input: bookingFile(picked)}))
+	if (!state[1]) return Stream.empty
+	const readClipboard = device.clipboard
+	if (readClipboard === undefined) return Stream.empty
+	return Stream.unwrap(
+		Effect.gen(function* () {
+			const shell = yield* Shell
+			const registry = yield* AtomRegistry.AtomRegistry
+			const signedInAtom = Atom.readable(get => {
+				if (get(shell.blocked) || !AsyncResult.isSuccess(get(shell.account))) return undefined
+				return get(shell.credentials)
+			})
+			return pipe(
+				Atom.toStream(signedInAtom),
+				Stream.changes,
+				Stream.switchMap(generation => {
+					if (generation === undefined) return Stream.empty
+					return pipe(
+						readClipboard(generation, () => registry.get(signedInAtom) === generation),
+						Stream.mapEffect(answer =>
+							Effect.match(answer, {
+								onFailure: error => Option.some(bookingFile(new PickedBooking(Effect.fail(error), generation))),
+								onSuccess: ticket =>
+									Option.map(ticket, value => bookingFile(new PickedBooking(Effect.succeed(value), generation)))
+							})
+						),
+						Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
+						Stream.map(input => ({dropped: true, input}))
+					)
+				})
+			)
+		})
+	)
+}
+
 export function startBooking(paste: BookingDraft, request: BookingCapture) {
 	if ((!paste.open && request.dropped !== true) || (request.input === undefined && !hasDraft(paste))) return undefined
 	if (importing(paste)) {
@@ -91,4 +143,30 @@ export function importSummary(receipt: ImportReceipt) {
 
 export function importButton(retry: boolean, otherwise: string) {
 	return Boolean.match(retry, {onFalse: Function.constant(otherwise), onTrue: Function.constant('Retry import')})
+}
+
+export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, copy?: LocalBoard) {
+	if (AsyncResult.isSuccess(board) || (AsyncResult.isFailure(board) && isDeniedCause(board.cause))) return undefined
+	return copy
+}
+
+// The local board is readable through a dropped connection, but cannot offer any writes.
+export function shownBoard(model: {
+	account: AsyncResult.AsyncResult<unknown, unknown>
+	board: AsyncResult.AsyncResult<ReadBoard, unknown>
+	copy?: LocalBoard | Absent
+}) {
+	const accountFailure = blockingFailure(model.account)
+	const problem = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
+	const live = Option.getOrUndefined(AsyncResult.value(model.board))
+	if (live === undefined && model.copy !== undefined && !isDeniedCause(problem ?? Cause.empty)) {
+		return {accountFailure, local: true, problem: undefined, signOut: model.copy.signOut, snapshot: model.copy.board}
+	}
+	return {accountFailure, local: false, problem, signOut: false, snapshot: live}
+}
+// Expo cannot cancel the JPEG save. Stop waiting on interruption, but let its bracket release the file once it arrives.
+export function finishBookingImage<A, E>(conversion: Effect.Effect<A, E>) {
+	return Effect.acquireUseRelease(Effect.forkDetach(conversion), Fiber.join, fiber =>
+		Effect.sync(() => fiber.interruptUnsafe())
+	)
 }

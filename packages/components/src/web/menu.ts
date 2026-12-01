@@ -17,6 +17,7 @@ function rowMenu<M, R>(
 	actions: RowActions,
 	drawn: View.Input<M, R>
 ) {
+	const label = actions.label ?? row.title
 	return h.div.class('design-action-row').children(
 		row.menuX !== undefined &&
 			row.menuY !== undefined &&
@@ -28,10 +29,10 @@ function rowMenu<M, R>(
 		row
 			.contextKey(row.contextMenu(row.openMenu(Button(h), 'click'), 'contextmenu'), 'keydown')
 			.class('design-control design-icon-control design-row-menu-trigger')
-			.attrs({'aria-expanded': `${row.menuOpen}`, 'aria-label': `Actions for ${row.title}`})
+			.attrs({'aria-expanded': `${row.menuOpen}`, 'aria-label': `Actions for ${label}`})
 			.children(Icon(h, 'ellipsis', 18)),
 		row.toggleMenu(
-			Menu(h, {choose: actions.choose, items: actions.items, label: row.title})
+			Menu(h, {choose: actions.choose, items: actions.items, label})
 				.class('design-menu design-context-menu')
 				.popover('auto', row.menuOpen),
 			'toggle'

@@ -253,5 +253,6 @@ export const NotesRpcs = RpcGroup.make(
 		success: Schema.Array(Schema.String)
 	}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteItem.json}),
-	Rpc.make('notes.regenerate', {error: NotesError, payload: Schema.Struct({id: NoteId})})
+	Rpc.make('notes.regenerate', {error: NotesError, payload: Schema.Struct({id: NoteId})}),
+	Rpc.make('notes.remove', {error: NotesError, payload: Schema.Struct({id: NoteId})})
 ).middleware(RpcAuth)

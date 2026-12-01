@@ -1,3 +1,4 @@
+import Darwin
 import ExpoModulesCore
 import Foundation
 import UIKit
@@ -35,6 +36,39 @@ public final class StashNativeModule: Module {
 
     AsyncFunction("saveImage") { (id: String, data: String) in
       try await StashPhotos.save(id: id, encoded: data)
+    }
+
+    AsyncFunction("clipboardMetadata") { (classify: Bool, answered: String?) async throws -> [String: Any] in
+      try await Task { @MainActor in
+        var boot = timeval()
+        var size = MemoryLayout<timeval>.size
+        var mib = [CTL_KERN, KERN_BOOTTIME]
+        guard sysctl(&mib, 2, &boot, &size, nil, 0) == 0 else { throw CocoaError(.fileReadUnknown) }
+
+        let board = UIPasteboard.general
+        let key = "stash.clipboard.answered"
+        let defaults = UserDefaults.standard
+        if let answered { defaults.set(answered, forKey: key) }
+        let count = board.changeCount
+        let id = "\(boot.tv_sec).\(boot.tv_usec):\(count)"
+        let seen = defaults.string(forKey: key) == id
+        var reply: [String: Any] = ["id": id, "answered": seen]
+        if classify && !seen {
+          if board.hasImages {
+            reply["kind"] = "image"
+          } else if board.hasURLs {
+            reply["kind"] = "link"
+          } else if board.hasStrings {
+            let link: Bool = try await withCheckedThrowingContinuation { continuation in
+              board.detectPatterns(for: [\.probableWebURL]) { result in
+                continuation.resume(with: result.map { $0.contains(\.probableWebURL) })
+              }
+            }
+            if board.changeCount == count, link { reply["kind"] = "link" }
+          }
+        }
+        return reply
+      }.value
     }
 
     AsyncFunction("paste") { () async throws -> [String: String] in

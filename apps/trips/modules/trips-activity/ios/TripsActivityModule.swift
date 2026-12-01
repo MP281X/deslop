@@ -1,3 +1,4 @@
+import Darwin
 import ActivityKit
 import ExpoModulesCore
 import UIKit
@@ -14,6 +15,29 @@ public final class TripsActivityModule: Module {
                 "bundle": Bundle.main.bundleIdentifier,
                 "phone": UIDevice.current.identifierForVendor?.uuidString,
             ]
+        }.runOnQueue(.main)
+
+        AsyncFunction("clipboardMetadata") { (classify: Bool, answered: String?) throws -> [String: Any] in
+            var boot = timeval()
+            var size = MemoryLayout<timeval>.size
+            var mib = [CTL_KERN, KERN_BOOTTIME]
+            guard sysctl(&mib, 2, &boot, &size, nil, 0) == 0 else { throw CocoaError(.fileReadUnknown) }
+
+            let board = UIPasteboard.general
+            let key = "trips.clipboard.answered"
+            let defaults = UserDefaults.standard
+            if let answered { defaults.set(answered, forKey: key) }
+            let id = "\(boot.tv_sec).\(boot.tv_usec):\(board.changeCount)"
+            let seen = defaults.string(forKey: key) == id
+            var reply: [String: Any] = ["id": id, "answered": seen]
+            if classify && !seen {
+                if board.hasImages {
+                    reply["kind"] = "image"
+                } else if board.hasStrings && !board.hasURLs {
+                    reply["kind"] = "text"
+                }
+            }
+            return reply
         }.runOnQueue(.main)
 
         OnStartObserving("activityToken") {

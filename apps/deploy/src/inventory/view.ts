@@ -1,7 +1,7 @@
 import {Array, Boolean, DateTime, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
 
 import {axisPosition, restartPositions} from '@deslop/components/chart'
-import {destructiveActions, sectionRows} from '@deslop/components/components'
+import {destructiveConfirmation, sectionRows} from '@deslop/components/components'
 import type {PaneLeaf, Selection} from '@deslop/components/model'
 import {styles} from '@deslop/components/styles'
 
@@ -351,23 +351,24 @@ export function actionSheet<H, C, S>(
 	dialog: Exclude<NonNullable<DeployScreen['dialog']>, {readonly _tag: 'Expose'}>,
 	common: SheetCommon<C>
 ) {
+	if (Predicate.isTagged(dialog, 'Stop')) {
+		return {
+			...common,
+			...destructiveConfirmation(host, ui, {
+				action: 'Stop',
+				confirm: screen.confirm,
+				dismiss: common.dismiss,
+				label: common.label,
+				message: dialog.text,
+				pending: dialog.pending,
+				pendingLabel: 'Stopping…'
+			}),
+			height: ui.regularSheetHeight
+		}
+	}
 	return {
 		...common,
-		actions: pipe(
-			dialog,
-			Predicate.isTagged('Stop'),
-			Boolean.match({
-				onFalse: () => ui.view(host, {}, []),
-				onTrue: () =>
-					destructiveActions(host, ui, {
-						confirm: screen.confirm,
-						dismiss: screen.dismiss,
-						label: 'Stop',
-						pending: dialog.pending,
-						pendingLabel: 'Stopping…'
-					})
-			})
-		),
+		actions: ui.view(host, {}, []),
 		body: pipe(
 			dialog,
 			Predicate.isTagged('Logs'),

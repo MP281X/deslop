@@ -8,6 +8,7 @@ import {RpcClientError} from 'effect/rpc'
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
+import {deviceView} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
@@ -15,9 +16,10 @@ import {TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
 import {RpcContracts} from '#contracts'
 
 import {ReachInput} from '#exposures/contract.ts'
-import {AppId, ItemId, RunRequest} from '#inventory/contract.ts'
+import {AppId, ItemId, RunRequest, Snapshot} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
+import {MachineHistory} from '#metrics/contract.ts'
 import {appHistoryFrames, machineHistoryFrames} from '#metrics/shared.ts'
 
 type DeployReadFailure = typeof DeployReadFailure.Type
@@ -36,7 +38,43 @@ export const Operation = Schema.TaggedUnion({
 	Stop: {id: AppId}
 })
 
-function makeReads(shell: Context.Service.Shape<typeof Shell>) {
+export const DeployRoute = Route.union({
+	Home: Route.make('/', {
+		search: {
+			app: Schema.optional(ItemId),
+			pane: Schema.optional(Schema.Literals(['apps', 'process'])),
+			range: Schema.optional(TimeFrame)
+		}
+	}),
+	NotFound: Route.make('/*')
+})
+
+export type DeployRoute = typeof DeployRoute.Type
+
+export function isDetail(route: DeployRoute) {
+	return DeployRoute.isAnyOf(['Home'])(route) && route.search.app !== undefined && route.search.pane !== 'apps'
+}
+
+export function appOf(route: DeployRoute) {
+	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.app
+	return undefined
+}
+
+export function selectedRange(route: DeployRoute) {
+	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.range
+	return undefined
+}
+
+export function rangeOf(route: DeployRoute): TimeFrame {
+	return selectedRange(route) ?? '24h'
+}
+
+type SavedDeploy = typeof SavedDeploy.Type
+const SavedDeploy = Schema.Struct({inventory: Snapshot, machine: Schema.optionalKey(MachineHistory), range: TimeFrame})
+
+const makeReads = Effect.fnUntraced(function* () {
+	const shell = yield* Shell
+	const registry = yield* AtomRegistry.AtomRegistry
 	class Client extends AtomRpc.Service<Client>()('Deploy/Rpc', {
 		group: RpcContracts.middleware(RpcStream),
 		protocol: shell.protocol
@@ -74,20 +112,44 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 			})
 		)
 	)
+	const saved = yield* deviceView(shell, SavedDeploy, DeployRoute, (read, route) => {
+		if (!DeployRoute.isAnyOf(['Home'])(route)) return undefined
+		const range = rangeOf(route)
+		const inventory = read(inventoryAtom)
+		const machine = read(metricsAtoms(range))
+		if (inventory === undefined) return undefined
+		return {
+			inventory: {
+				...inventory,
+				items: Array.map(inventory.items, item => ({...item, failure: Option.none(), processes: Option.none()})),
+				sources: Array.map(inventory.sources, source => ({error: Option.none(), name: source.name}))
+			},
+			...(machine !== undefined && {
+				machine: {...machine, error: Option.none(), samples: Array.takeRight(machine.samples, 1), stale: true}
+			}),
+			range
+		}
+	})
 	return {
 		account: shell.account,
 		app: appAtoms,
-		inventory: inventoryAtom,
+		inventory: saved.read(inventoryAtom, copy => copy.inventory),
 		logs: logsAtoms,
-		metrics: metricsAtoms,
-		operation: operationAtom
+		metrics: Atom.family((range: TimeFrame) =>
+			saved.read(metricsAtoms(range), copy => {
+				if (copy.range !== range) return undefined
+				return copy.machine
+			})
+		),
+		operation: operationAtom,
+		savedSignOut: () => registry.get(saved.signOut)
 	}
-}
+})
 
-export class DeployReads extends Context.Service<DeployReads, ReturnType<typeof makeReads>>()(
+export class DeployReads extends Context.Service<DeployReads, Effect.Success<ReturnType<typeof makeReads>>>()(
 	'@deslop/deploy/reads/DeployReads'
 ) {
-	static readonly layer = Layer.effect(this, Effect.map(Shell, makeReads))
+	static readonly layer = Layer.effect(this, makeReads())
 }
 
 export class Execute extends Command.Service<Execute>()('Deploy/Execute', {
@@ -110,37 +172,6 @@ export class Execute extends Command.Service<Execute>()('Deploy/Execute', {
 
 // Deploy's own part of what an app mounts on: its reads, and the operations that run on them.
 export const layerDeploy = Layer.provideMerge(Execute.layer, DeployReads.layer)
-
-export const DeployRoute = Route.union({
-	Home: Route.make('/', {
-		search: {
-			app: Schema.optional(ItemId),
-			pane: Schema.optional(Schema.Literals(['apps', 'process'])),
-			range: Schema.optional(TimeFrame)
-		}
-	}),
-	NotFound: Route.make('/*')
-})
-
-export type DeployRoute = typeof DeployRoute.Type
-
-export function isDetail(route: DeployRoute) {
-	return DeployRoute.isAnyOf(['Home'])(route) && route.search.app !== undefined && route.search.pane !== 'apps'
-}
-
-export function appOf(route: DeployRoute) {
-	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.app
-	return undefined
-}
-
-export function selectedRange(route: DeployRoute) {
-	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.range
-	return undefined
-}
-
-export function rangeOf(route: DeployRoute): TimeFrame {
-	return selectedRange(route) ?? '24h'
-}
 
 export function scopePath(item: InventoryItem, range: TimeFrame) {
 	if (item.kind !== 'service' || !Option.contains(item.owned, true) || !Option.contains(item.scope, 'user')) {

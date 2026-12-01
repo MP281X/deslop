@@ -106,6 +106,9 @@ const App = DeployApp(Native.vocabulary, (h, screen) =>
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(DeployRoute)),
-		Layer.provideMerge(layerDeploy, layerIPhoneShell({name: 'deploy', replace: isDetail, route: DeployRoute}))
+		Layer.provideMerge(
+			layerDeploy,
+			layerIPhoneShell({keepView: true, name: 'deploy', replace: isDetail, route: DeployRoute})
+		)
 	)
 )

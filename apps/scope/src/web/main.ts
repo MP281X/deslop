@@ -151,6 +151,6 @@ const clipboard = CopyTrace.toLayer(request =>
 mountPage(ScopeRoute, root =>
 	Layer.provide(
 		BrowserHost.mount(App, Router.props(ScopeRoute), root),
-		Layer.provideMerge(layerScope, Layer.merge(clipboard, layerWebShell('scope', {telemetry: false})))
+		Layer.provideMerge(layerScope, Layer.merge(clipboard, layerWebShell('scope', {snapshots: ['/'], telemetry: false})))
 	)
 )

@@ -35,6 +35,7 @@ export const notesHandlers = NotesRpcs.toLayer(
 			'notes.events': () => listing.events,
 			'notes.gallery': input => listing.gallery(input.id, input.source),
 			'notes.regenerate': input => Effect.flatMap(CurrentUser, user => listing.regenerate(user.id, input.id)),
+			'notes.remove': input => notes.remove(input.id),
 			'notes.search': input => listing.search(input.query)
 		})
 	})

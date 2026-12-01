@@ -14,22 +14,26 @@ import {
 	Predicate,
 	Schema,
 	Stream,
+	Struct,
 	pipe
 } from 'effect'
 
-import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
+import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {backOrHome} from '@deslop/components/navigation'
 import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
+import {deviceView} from '@deslop/runtime/client/snapshot'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
-import {NoteId, NotesError, NotesRpcs} from '#notes/contract.ts'
-import type {NoteItem} from '#notes/contract.ts'
-import {CaptureAttempt, CaptureOffer, Clipboard} from '#notes/shared.ts'
+import {NoteId, NoteItem, NotesError, NotesRpcs} from '#notes/contract.ts'
+import {CaptureAttempt, CaptureOffer, Clipboard, kindOf, sourceLabelOf} from '#notes/shared.ts'
+
+const QUEUE_KEYS = ['createdAt', 'file', 'id', 'source', 'tags', 'title'] as const
 
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
@@ -50,6 +54,27 @@ export function showsDetail(route: StashRoute) {
 	)
 }
 
+type SavedQueue = typeof SavedQueue.Type
+const SavedQueue = Schema.Array(
+	Schema.Struct({...Struct.pick(NoteItem.json.fields, QUEUE_KEYS), sourceLabel: Schema.String, youtube: Schema.Boolean})
+)
+
+function restoredQueue(notes: SavedQueue) {
+	return Array.map(notes, note =>
+		NoteItem.make({
+			...Struct.pick(note, QUEUE_KEYS),
+			author: Option.some(note.sourceLabel),
+			coverRevision: Option.none(),
+			image: Option.none(),
+			issue: Option.none(),
+			openUrl: Option.none(),
+			status: 'ready',
+			summary: '',
+			url: Option.liftPredicate('https://www.youtube.com', () => note.youtube)
+		})
+	)
+}
+
 const newestFirst = pipe(
 	Order.mapInput(DateTime.Order, (item: NoteItem) => item.createdAt),
 	Order.combine(Order.mapInput(Order.String, (item: NoteItem) => item.id)),
@@ -59,7 +84,8 @@ const apply = listReducer(newestFirst, (note: NoteItem) => note.id)
 
 const changedAccount = NotesError.make({message: 'The account changed before Stash sent the save.'})
 
-function makeReads(shell: Context.Service.Shape<typeof Shell>) {
+const makeReads = Effect.fnUntraced(function* () {
+	const shell = yield* Shell
 	function active(registry: AtomRegistry.AtomRegistry, generation: number) {
 		return !registry.get(shell.blocked) && registry.get(shell.credentials) === generation
 	}
@@ -83,7 +109,16 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		)
 	}
 
-	const notesAtom = queueAtom()
+	const liveQueue = queueAtom()
+	const saved = yield* deviceView(shell, SavedQueue, StashRoute, (read, route) => {
+		const notes = read(liveQueue)
+		if (notes === undefined || !StashRoute.isAnyOf(['Home'])(route)) return undefined
+		return Array.map(notes, note => ({
+			...Struct.pick(note, QUEUE_KEYS),
+			sourceLabel: sourceLabelOf(note),
+			youtube: kindOf(note) === 'youtube'
+		}))
+	})
 
 	const detailAtoms = Atom.family((id: NoteId) => liveAtom(Client, 'notes.detail', {id}))
 	const galleryAtoms = Atom.family((note: {readonly id: NoteId; readonly source: string}) =>
@@ -112,20 +147,29 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		credentials: shell.credentials,
 		detailAtoms,
 		galleryAtoms,
-		notesAtom,
+		notesAtom: saved.read(liveQueue, restoredQueue, true),
 		regenerate: (registry: AtomRegistry.AtomRegistry, id: NoteId) =>
 			write(
 				registry,
 				Effect.flatMap(Client, call => call('notes.regenerate', {id}))
 			),
+		remove: (registry: AtomRegistry.AtomRegistry, id: NoteId, generation: number) =>
+			write(
+				registry,
+				Effect.flatMap(Client, call => {
+					if (!active(registry, generation)) return Effect.fail(NotesError.make({message: 'Sign in to delete a note.'}))
+					return call('notes.remove', {id})
+				})
+			),
+		savedSignOut: saved.signOut,
 		searchAtom: (query: string) => queueAtom(query)
 	}
-}
+})
 
-export class StashReads extends Context.Service<StashReads, ReturnType<typeof makeReads>>()(
+export class StashReads extends Context.Service<StashReads, Effect.Success<ReturnType<typeof makeReads>>>()(
 	'@deslop/stash/reads/StashReads'
 ) {
-	static readonly layer = Layer.effect(this, Effect.map(Shell, makeReads))
+	static readonly layer = Layer.effect(this, makeReads())
 }
 
 // What each host does on its own: share and open, read the clipboard, keep the draft, hand queued shares over and tell when the app comes back.
@@ -133,6 +177,7 @@ export class Device extends Context.Service<
 	Device,
 	{
 		readonly activation: Stream.Stream<void>
+		readonly clipboard?: ClipboardOffers<Clipboard, NotesError>
 		readonly narrow: () => boolean
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
 		readonly drop?: (available: boolean) => Stream.Stream<CaptureOffer>
@@ -156,6 +201,7 @@ export function dropped(available: boolean) {
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
 	Capture: {attempt: CaptureAttempt},
+	Delete: {generation: Schema.Int, id: NoteId},
 	OpenLink: {url: Schema.String},
 	Regenerate: {id: NoteId},
 	Share: {text: Schema.String}
@@ -210,6 +256,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 				Effect.matchCause(
 					Action.match(request.action, {
 						Capture: input => sendCapture(use, input.attempt),
+						Delete: input => use.reads.remove(use.registry, input.id, input.generation),
 						OpenLink: input => use.device.openLink(input.url),
 						Regenerate: input => use.reads.regenerate(use.registry, input.id),
 						Share: input => use.device.share(input.text)
@@ -220,10 +267,34 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 	)
 }
 
+type CaptureRead = typeof CaptureRead.Type
+const CaptureRead = Schema.Struct({input: Schema.optional(Clipboard), problem: Schema.optional(Schema.String)})
+export const clipboardCaptureFields = {...CaptureRead.fields, generation: Schema.Int}
+
+export function clipboardCaptures(generation: number) {
+	return Stream.unwrap(
+		Effect.map(services, use =>
+			Stream.mapEffect(
+				use.device.clipboard?.(
+					generation,
+					() =>
+						use.reads.active(use.registry, generation) &&
+						Option.isSome(AsyncResult.value(use.registry.get(use.reads.account)))
+				) ?? Stream.empty,
+				answer =>
+					Effect.match(answer, {
+						onFailure: error => ({generation, problem: error.message}),
+						onSuccess: input => ({generation, input: Option.getOrUndefined(input)})
+					})
+			)
+		)
+	)
+}
+
 // Read the input before sending anything, so retry can send it again without rereading the clipboard or drag.
 export class ReadPaste extends Command.Service<ReadPaste>()('Stash/ReadPaste', {
 	args: {offer: Schema.optional(CaptureOffer)},
-	success: Schema.Struct({input: Schema.optional(Clipboard), problem: Schema.optional(Schema.String)})
+	success: CaptureRead
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

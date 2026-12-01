@@ -243,6 +243,7 @@ export function nativeComponents<M>(appearance: {
 	function drawRow(h: Native.H<M>, hue: string, row: RowOptions<Native.NoTextInput<M>>) {
 		const system = appearance.system
 		if (system === undefined || row.actions === undefined) return Row(h, row, hue, scheme)
+		if (row.actions.swipe !== undefined) return Row(h, row, hue, scheme, undefined, system)
 		// Give the menu its row's width without bounding the height of wrapped titles.
 		return Measured(h, {
 			key: row.item.id,

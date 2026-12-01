@@ -174,7 +174,7 @@ NativeApp.register(
 		pipe(
 			layerGateway,
 			Layer.provideMerge(layerActions),
-			Layer.provideMerge(layerIPhoneShell({name: 'gateway', route: GatewayRoute}))
+			Layer.provideMerge(layerIPhoneShell({keepView: true, name: 'gateway', route: GatewayRoute}))
 		)
 	)
 )

@@ -4,6 +4,7 @@ import {Array, DateTime, Duration, Effect, Function, Option, Schema, Struct, pip
 
 import {TestClock} from 'effect/testing'
 
+import {flightDisappeared} from './contract.ts'
 import {boardingPass} from './screen.ts'
 import {boardOf, nextBoardOf, nextHero, openedFlight, pastOf, tripsOf} from './shared.ts'
 
@@ -51,6 +52,13 @@ function flight(id: string, number: string, from: Place, to: Place, departs: Dat
 const FIRST = flight('11111111', '1234', BERGAMO, STANSTED, at('09:00'), at('11:00'))
 const SECOND = flight('22222222', '206', STANSTED, DUBLIN, at('18:00'), at('20:00'))
 const DAY = [FIRST, SECOND]
+
+it('leaves the selected flight alone unless it was on the board and then disappeared', () => {
+	assert.isTrue(flightDisappeared([SECOND], DAY, FIRST.id))
+	assert.isFalse(flightDisappeared([SECOND], DAY, SECOND.id))
+	assert.isFalse(flightDisappeared([SECOND], [], FIRST.id))
+	assert.isFalse(flightDisappeared([SECOND], undefined, FIRST.id))
+})
 
 it("opens the Live Activity's day link at the flight the day is at, while a flight's own link stays on it", () => {
 	assert.deepStrictEqual(

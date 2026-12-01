@@ -198,7 +198,12 @@ NativeApp.register(
 			layerScope,
 			Layer.merge(
 				clipboard,
-				layerIPhoneShell({name: 'scope', replace: route => levelOf(route.search) > 0, route: ScopeRoute})
+				layerIPhoneShell({
+					keepView: true,
+					name: 'scope',
+					replace: route => levelOf(route.search) > 0,
+					route: ScopeRoute
+				})
 			)
 		)
 	)

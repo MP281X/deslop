@@ -3,7 +3,7 @@ import type {View} from '@effect/ui'
 
 import {Array, Boolean, Effect, Function, Number, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
-import {destructiveActions} from '@deslop/components/components'
+import {deleteItem, destructiveConfirmation} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
@@ -160,7 +160,7 @@ function flightRow<H, C, S>(
 	ui: TripsUi<H, C, S>,
 	screen: TripsScreen,
 	row: FlightRow,
-	options: {wide: boolean; activeId?: string; fit?: Component.Headless.Parts<typeof RouteFit>}
+	options: {wide: boolean; activeId?: string; canDelete?: boolean; fit?: Component.Headless.Parts<typeof RouteFit>}
 ) {
 	const target = row.target
 	const title = Boolean.match(options.wide, {onFalse: () => row.item.title, onTrue: () => row.short ?? row.item.title})
@@ -173,6 +173,15 @@ function flightRow<H, C, S>(
 			onTrue: () => clippedRoute(host, ui, row, title)
 		}),
 		active: target !== undefined && target === options.activeId,
+		...(target !== undefined &&
+			options.canDelete === true && {
+				actions: {
+					choose: screen.requestDelete,
+					items: [deleteItem(target, screen.pending)],
+					label: title,
+					swipe: target
+				}
+			}),
 		muted: row.muted,
 		...(row.glyph !== undefined && {
 			cover: ui.chip(host, {problem: row.item.problem?.status === 'error', symbol: row.glyph})
@@ -214,7 +223,7 @@ function itineraryFlightRow<H extends View.HelperBase<never, unknown>, C extends
 	wide: boolean,
 	activeId?: string
 ) {
-	const options = {...(activeId !== undefined && {activeId}), wide}
+	const options = {...(activeId !== undefined && {activeId}), canDelete: !screen.local, wide}
 	if (row.short === undefined || row.target === undefined || ui.measureRoute === undefined) {
 		return flightRow(host, ui, screen, row, options)
 	}
@@ -439,22 +448,15 @@ function sheet<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen: TripsScreen) {
 	if (screen.dialog === undefined) return ui.booking(host, screen)
 	const common = {dismiss: screen.dismiss, height: ui.regularSheetHeight, open: true}
 	return Dialog.match(screen.dialog, {
-		Delete: dialog => {
-			const label = `Delete ${dialog.name}?`
-			return {
-				...common,
-				actions: destructiveActions(host, ui, {
-					confirm: screen.confirm,
-					dismiss: screen.dismiss,
-					label: 'Delete',
-					pending: dialog.pending,
-					pendingLabel: 'Deleting…'
-				}),
-				body: [],
-				label,
-				pending: dialog.pending
-			} satisfies SheetOptions<C>
-		},
+		Delete: dialog =>
+			destructiveConfirmation(host, ui, {
+				action: 'Delete',
+				confirm: screen.confirm,
+				dismiss: screen.dismiss,
+				label: `Delete ${dialog.name}?`,
+				pending: dialog.pending,
+				pendingLabel: 'Deleting…'
+			}),
 		Failure: dialog =>
 			({
 				...common,

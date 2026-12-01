@@ -1,6 +1,6 @@
 import {Command, Route} from '@effect/ui'
 
-import {Cause, Context, Effect, Layer, Option, Redacted, Schema, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Redacted, Schema, pipe} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -8,14 +8,16 @@ import {RpcClientError} from 'effect/rpc'
 import {liveAtom} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
+import {deviceView} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
+import {AiUsageWindow} from '#ai-metering/contract.ts'
 import {AiSetKey} from '#ai-proxy/contract.ts'
-import {ServerId, ServerUrl} from '#connections/contract.ts'
+import {McpUsageWindow, ServerId, ServerUrl, WatchedConnection} from '#connections/contract.ts'
 import type {ServerIdentity} from '#connections/contract.ts'
 import {ConnectOutcome, ConnectReturn} from '#grants/contract.ts'
 
@@ -61,28 +63,71 @@ export type Entry = typeof Entry.Type
 // What someone pastes or types: a key or a server's address, which the model holds redacted.
 export const Entry = Schema.Redacted(Schema.String)
 
-function makeReads(shell: Context.Service.Shape<typeof Shell>) {
+type SavedGateway = typeof SavedGateway.Type
+const SavedGateway = Schema.Struct({
+	ai: Schema.optionalKey(AiUsageWindow),
+	mcp: Schema.optionalKey(McpUsageWindow),
+	period: TimeFrame,
+	servers: Schema.Array(WatchedConnection)
+})
+
+const makeReads = Effect.fnUntraced(function* () {
+	const shell = yield* Shell
 	class Client extends AtomRpc.Service<Client>()('Gateway/Rpc', {
 		group: RpcContracts.middleware(RpcStream),
 		protocol: shell.protocol
 	}) {}
 
+	const aiUsageAtoms = Atom.family((period: TimeFrame) => liveAtom(Client, 'ai-metering.usage', period))
+	const mcpUsageAtoms = Atom.family((period: TimeFrame) => liveAtom(Client, 'connections.usage', period))
+	const servers = liveAtom(Client, 'connections.watch')
+	const saved = yield* deviceView(
+		shell,
+		SavedGateway,
+		GatewayRoute,
+		(read, route) => {
+			if (!GatewayRoute.isAnyOf(['Home'])(route)) return undefined
+			const period = periodOf(route)
+			const items = read(servers)
+			const ai = read(aiUsageAtoms(period))
+			const mcp = read(mcpUsageAtoms(period))
+			if (items === undefined) return undefined
+			return {
+				...(ai !== undefined && {ai}),
+				...(mcp !== undefined && {mcp}),
+				period,
+				servers: Array.map(items, server => ({...server, icons: []}))
+			}
+		},
+		{admin: true, route: route => GatewayRoute.Home({search: {period: periodOf(route), server: openedServerOf(route)}})}
+	)
 	return {
 		account: shell.account,
-		aiUsage: Atom.family((period: TimeFrame) => liveAtom(Client, 'ai-metering.usage', period)),
+		aiUsage: Atom.family((period: TimeFrame) =>
+			saved.read(aiUsageAtoms(period), copy => {
+				if (copy.period !== period) return undefined
+				return copy.ai
+			})
+		),
 		client: Client,
 		keys: liveAtom(Client, 'ai-proxy.key'),
-		mcpUsage: Atom.family((period: TimeFrame) => liveAtom(Client, 'connections.usage', period)),
+		mcpUsage: Atom.family((period: TimeFrame) =>
+			saved.read(mcpUsageAtoms(period), copy => {
+				if (copy.period !== period) return undefined
+				return copy.mcp
+			})
+		),
 		runtime: Client.runtime,
-		servers: liveAtom(Client, 'connections.watch'),
+		savedSignOut: saved.signOut,
+		servers: saved.read(servers, copy => copy.servers),
 		tools: Atom.family((target: ServerIdentity) => liveAtom(Client, 'connections.tools', target))
 	}
-}
+})
 
-export class GatewayReads extends Context.Service<GatewayReads, ReturnType<typeof makeReads>>()(
+export class GatewayReads extends Context.Service<GatewayReads, Effect.Success<ReturnType<typeof makeReads>>>()(
 	'@deslop/gateway/reads/GatewayReads'
 ) {
-	static readonly layer = Layer.effect(this, Effect.map(Shell, makeReads))
+	static readonly layer = Layer.effect(this, makeReads())
 }
 
 export type Action = typeof Action.Type

@@ -11,6 +11,7 @@ import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {goBack, listBehind, observeRead, openItem, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -82,13 +83,21 @@ function detailOf(model: Model, viewer: SignedAccount, now: DateTime.Utc, id?: U
 		return {
 			actions: showSignOut(viewer),
 			detail: {
-				groups: [group('Sessions', sessionEntries(model.sessions, now))],
+				groups: Boolean.match(isSavedRead(model.account), {
+					onFalse: () => [group('Sessions', sessionEntries(model.sessions, now))],
+					onTrue: Array.empty
+				}),
 				notes: account,
 				person: personRow(viewer)
 			}
 		}
 	}
-	return personDetail(model.people, id, {account, signOut: []}, model.admission)
+	return personDetail(
+		model.people,
+		id,
+		{account: Boolean.match(isSavedRead(model.account), {onFalse: () => account, onTrue: Array.empty}), signOut: []},
+		model.admission
+	)
 }
 
 const Screen = Component.define({
@@ -174,7 +183,10 @@ const Screen = Component.define({
 		})
 		return {
 			...answered,
-			accountNotes: problem(model.account, 'account'),
+			accountNotes: Boolean.match(isSavedRead(model.account), {
+				onFalse: () => problem(model.account, 'account'),
+				onTrue: Array.empty
+			}),
 			chooseRow,
 			deny,
 			detail: selectedPerson.detail,
@@ -227,6 +239,7 @@ const Screen = Component.define({
 			home &&
 				viewer !== undefined &&
 				viewer.role !== 'Waiting' &&
+				!isSavedRead($.model.account) &&
 				Subscription.make('sessions', viewer.id, id =>
 					observeRead(
 						AuthReads.useSync(reads => reads.sessions(id)),
@@ -239,7 +252,10 @@ const Screen = Component.define({
 		Account: ($, message) => {
 			const previous = signed($.model.account)
 			const next = signed(message.result)
-			const returning = returnAfter($.model.route, next)
+			const returning = Boolean.match(isSavedRead(message.result), {
+				onFalse: () => returnAfter($.model.route, next),
+				onTrue: Array.empty
+			})
 			if (previous?.id === next?.id && previous?.role === next?.role) {
 				return $.evolve({account: message.result}).run(...returning)
 			}

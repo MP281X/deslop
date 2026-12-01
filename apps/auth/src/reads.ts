@@ -1,18 +1,20 @@
 import {Command, Route} from '@effect/ui'
 
-import {Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
 import {blockingFailure, isDropped, keepValueThroughOutages, liveAtom} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
+import {deviceView} from '@deslop/runtime/client/snapshot'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
 
-import {AdmitParams, PeopleReadError} from '#people/contract.ts'
+import {SignedAccount} from '#identity/contract.ts'
+import {AdmitParams, PeopleReadError, Person} from '#people/contract.ts'
 
 type AuthReadFailure = typeof AuthReadFailure.Type
 export const AuthReadFailure = Schema.Union([
@@ -54,14 +56,57 @@ export function readValue<A, E>(result: AsyncResult.AsyncResult<A, E>) {
 	return AsyncResult.value(result)
 }
 
-function makeReads(shell: Context.Service.Shape<typeof Shell>) {
+type SavedDirectory = typeof SavedDirectory.Type
+const SavedDirectory = Schema.Struct({
+	people: Schema.Array(Person),
+	viewer: SignedAccount.mapFields(Struct.omit(['signOut']))
+})
+
+const makeReads = Effect.fnUntraced(function* () {
+	const shell = yield* Shell
 	class Client extends AtomRpc.Service<Client>()('Auth/Rpc', {
 		group: RpcContracts.middleware(RpcStream),
 		protocol: shell.protocol
 	}) {}
 
+	const account = liveAtom(Client, 'people.account')
+	const peopleAtoms = Atom.family((_viewer: UserId) =>
+		Client.runtime.atom(get =>
+			keepValueThroughOutages(
+				get,
+				Stream.unwrap(Effect.map(Client, call => call('people.watch', undefined))),
+				Stream.retry($ =>
+					Schedule.while(
+						$(Schedule.spaced('1 second')),
+						metadata => Schema.is(PeopleReadError)(metadata.input) || isDropped(metadata.input)
+					)
+				)
+			)
+		)
+	)
+	const saved = yield* deviceView(
+		shell,
+		SavedDirectory,
+		AuthRoute,
+		(read, route) => {
+			if (!isHome(route)) return undefined
+			const viewer = read(account)
+			if (viewer?.role !== 'Admin') return undefined
+			const rows = read(peopleAtoms(viewer.id))
+			if (rows === undefined) return undefined
+			return {people: Array.filter(rows, person => person.role !== 'Waiting'), viewer: Struct.omit(viewer, ['signOut'])}
+		},
+		{
+			admin: true,
+			route: (route, copy) => {
+				const person = selectedOf(route)
+				if (!isHome(route) || !Array.some(copy.people, row => row.id === person)) return AuthRoute.Home({search: {}})
+				return AuthRoute.Home({search: {pane: route.search.pane, person}})
+			}
+		}
+	)
 	return {
-		account: liveAtom(Client, 'people.account'),
+		account: saved.read(account, (copy, signOut) => ({...copy.viewer, signOut})),
 		admit: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, args: AdmitParams) {
 			// A write uses one client snapshot, so rebuilding the RPC runtime cannot send it again.
 			yield* Context.get(yield* AtomRegistry.getResult(registry, Client.runtime, {suspendOnWaiting: true}), Client)(
@@ -69,30 +114,26 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 				args
 			)
 		}),
-		people: Atom.family((_viewer: UserId) =>
-			Client.runtime.atom(get =>
-				keepValueThroughOutages(
-					get,
-					Stream.unwrap(Effect.map(Client, call => call('people.watch', undefined))),
-					Stream.retry($ =>
-						Schedule.while(
-							$(Schedule.spaced('1 second')),
-							metadata => Schema.is(PeopleReadError)(metadata.input) || isDropped(metadata.input)
-						)
-					)
-				)
+		people: Atom.family((viewer: UserId) =>
+			saved.read(
+				peopleAtoms(viewer),
+				copy => {
+					if (copy.viewer.id !== viewer) return undefined
+					return copy.people
+				},
+				true
 			)
 		),
 		sessions: Atom.family((_viewer: UserId) => liveAtom(Client, 'sessions.watch')),
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
 		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome)))
 	}
-}
+})
 
-export class AuthReads extends Context.Service<AuthReads, ReturnType<typeof makeReads>>()(
+export class AuthReads extends Context.Service<AuthReads, Effect.Success<ReturnType<typeof makeReads>>>()(
 	'@deslop/auth/reads/AuthReads'
 ) {
-	static readonly layer = Layer.effect(this, Effect.map(Shell, makeReads))
+	static readonly layer = Layer.effect(this, makeReads())
 }
 
 export class Admit extends Command.Service<Admit>()('Auth/Admit', {

@@ -138,6 +138,6 @@ const layerActions = Layer.mergeAll(
 mountPage(GatewayRoute, root =>
 	Layer.provide(
 		BrowserHost.mount(App, Router.props(GatewayRoute), root),
-		Layer.provideMerge(layerGateway, Layer.merge(layerActions, layerWebShell('gateway')))
+		Layer.provideMerge(layerGateway, Layer.merge(layerActions, layerWebShell('gateway', {snapshots: ['/']})))
 	)
 )
