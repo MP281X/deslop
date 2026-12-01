@@ -1,9 +1,11 @@
-import {Array, Boolean, DateTime, Duration, Effect, Function, Option, Order, Record, String, pipe} from 'effect'
+import {Array, Boolean, DateTime, Duration, Effect, Function, Option, Order, Record, Schema, String, pipe} from 'effect'
+
+import {SecureRandom} from 'effect/crypto'
 
 import type {RowData, ToolbarMenuItem} from '@deslop/components/model'
 import {ageOf, dayOf} from '@deslop/runtime/shared/format'
 
-import {NotesError} from './contract.ts'
+import {NoteId, NotesError} from './contract.ts'
 import type {Kind, NoteItem, TagName} from './contract.ts'
 import {logos} from './logos.gen.ts'
 
@@ -70,6 +72,27 @@ function canonicalUrl(link: string) {
 		onNone: () => withoutTracking(link),
 		onSome: id => `https://www.youtube.com/watch?v=${id}`
 	})
+}
+
+export function isWebLink(url: string) {
+	if (Option.isNone(String.match(/^https?:\/\//iu)(url))) return false
+	return Option.exists(
+		Option.liftThrowable((value: string) => new URL(value))(url),
+		found => found.protocol === 'https:' || found.protocol === 'http:'
+	)
+}
+
+export function captureTarget(text: string) {
+	const trimmed = String.trim(text)
+	return pipe(
+		String.match(URL_PATTERN)(trimmed),
+		Option.flatMap(Array.head),
+		Option.map(link =>
+			Boolean.match(link === trimmed, {onFalse: () => withoutTrailingPunctuation(link), onTrue: () => link})
+		),
+		Option.filter(isWebLink),
+		Option.getOrUndefined
+	)
 }
 
 export function captureUrl(text: string) {
@@ -166,8 +189,12 @@ export function issueOf(note: NoteItem) {
 	return Option.getOrElse(note.issue, () => `Couldn’t read this ${subjectOf(note)}`)
 }
 
-export function isWebLink(url: string) {
-	return Option.isSome(String.match(/^https?:\/\//iu)(url))
+export function openTarget(note: {openUrl: Option.Option<string>; url: Option.Option<string>}) {
+	return pipe(
+		note.openUrl,
+		Option.orElse(() => note.url),
+		Option.filter(isWebLink)
+	)
 }
 
 // What a row's menu and swipe offer: each item names its note, as the shared row requires.
@@ -175,11 +202,7 @@ function actionsOf(note: NoteItem, pending: boolean) {
 	return [
 		{disabled: pending, id: `share:${note.id}`, label: 'Share', symbol: 'square.and.arrow.up'},
 		...Array.fromOption(
-			pipe(
-				note.url,
-				Option.filter(isWebLink),
-				Option.map(() => ({id: `open-link:${note.id}`, label: 'Open link', symbol: 'link' as const}))
-			)
+			Option.map(openTarget(note), () => ({id: `open-link:${note.id}`, label: 'Open link', symbol: 'link' as const}))
 		),
 		{disabled: pending, id: `regenerate:${note.id}`, label: 'Regenerate', symbol: 'arrow.clockwise'}
 	] satisfies readonly ToolbarMenuItem[]
@@ -232,4 +255,28 @@ export const copiedLink = Effect.fnUntraced(function* (copy: string) {
 export function atDevice<A>(message: string, call: () => PromiseLike<A>) {
 	// Effect passes a signal to thunks that take one; Expo native functions check the exact argument count.
 	return Effect.tryPromise({catch: cause => NotesError.make({cause, message}), try: () => call()})
+}
+
+export type Clipboard = typeof Clipboard.Type
+export const Clipboard = Schema.TaggedUnion({Link: {text: Schema.String}, Photo: {jpeg: Schema.String}})
+
+export type CaptureAttempt = typeof CaptureAttempt.Type
+export const CaptureAttempt = Schema.TaggedUnion({
+	Compose: {generation: Schema.Int, id: NoteId, text: Schema.String},
+	Paste: {generation: Schema.Int, id: NoteId, input: Clipboard}
+})
+
+export function composeAttempt(text: string, generation: number, previous?: CaptureAttempt) {
+	if (
+		Schema.is(CaptureAttempt.cases.Compose)(previous) &&
+		previous.text === text &&
+		previous.generation === generation
+	) {
+		return previous
+	}
+	return CaptureAttempt.cases.Compose.make({generation, id: NoteId.make(SecureRandom.uuidV4Unsafe()), text})
+}
+
+export function pasteAttempt(input: Clipboard, generation: number) {
+	return CaptureAttempt.cases.Paste.make({generation, id: NoteId.make(SecureRandom.uuidV4Unsafe()), input})
 }

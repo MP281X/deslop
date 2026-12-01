@@ -72,12 +72,19 @@ export function fitText(content: string, transcript: string) {
 }
 
 // Pictures travel as base64 inside Gateway's 10 MiB request: they share 6 MiB in the order given, which puts the preview and the post's own images before video stills, and Anthropic takes at most 5 MB and 100 of them.
+export const ModelImageBytes = 5_000_000
+
 export function fitPictures(images: readonly Picture[]) {
 	return pipe(
 		images,
 		Array.mapAccum({bytes: 0, count: 0}, (used, image) => {
 			const bytes = used.bytes + image.bytes.byteLength
-			if (image.bytes.byteLength > 5_000_000 || bytes > 6 * 1024 * 1024 || used.count >= 100) {
+			if (
+				image.bytes.byteLength === 0 ||
+				image.bytes.byteLength > ModelImageBytes ||
+				bytes > 6 * 1024 * 1024 ||
+				used.count >= 100
+			) {
 				return [used, Option.none<Picture>()]
 			}
 			return [{bytes, count: used.count + 1}, Option.some(image)]
@@ -95,6 +102,7 @@ export const publicAddress = Effect.fnUntraced(function* (url: URL) {
 	if (
 		(url.protocol !== 'https:' && url.protocol !== 'http:') ||
 		String.isNonEmpty(url.username) ||
+		String.isNonEmpty(url.password) ||
 		Result.isSuccess(NetAddress.ipFromString(url.hostname)) ||
 		!String.includes('.')(url.hostname)
 	) {

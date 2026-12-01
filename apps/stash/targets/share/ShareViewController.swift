@@ -102,13 +102,16 @@ private struct SaveView: View {
   private func save() async {
     do {
       let upload = try Upload()
-      let shared = await SharedText.read(from: context)
+      var providers = ShareProviders(context)
+      let shared = try await SharedText.read(from: context, providers: &providers)
+      try Task.checkCancellation()
       // A shared web page keeps its link even when it also offers an image.
-      if !shared.hasLink, let outcome = try await SharedFile.send(from: context, with: upload) {
+      if !shared.hasLink, let outcome = try await SharedFile.send(from: &providers, with: upload) {
         await finish(outcome)
         return
       }
       if shared.text.isEmpty {
+        if providers.timedOut { throw ProviderFailure.timedOut }
         phase = .failed("Share a link, text, a photo or a video.")
         return
       }
@@ -181,6 +184,7 @@ private struct Upload {
       if (200..<300).contains(answer.status) { return .saved }
       if (400..<500).contains(answer.status) { throw rejection(answer.status, answer.message) }
     }
+    try Task.checkCancellation()
     let body = file(named: name)
     try payload.write(to: body, options: .atomic)
     send(body, to: path, type: type, id: id)
@@ -202,7 +206,7 @@ private struct Upload {
   private func sendNow(_ payload: Data, to path: String, type: String) async throws -> ShareAnswer {
     var request = store.request(path, type: type)
     request.timeoutInterval = 10
-    let (body, response) = try await URLSession.shared.upload(for: request, from: payload)
+    let (body, response) = try await StashServer.foreground.upload(for: request, from: payload)
     return ShareAnswer(data: body, response: response)
   }
 
@@ -218,53 +222,30 @@ private struct Upload {
   }
 }
 
-// A provider that never answers would keep the sheet saying "Saving…", so each load is cancelled after 20 seconds,
-// which ends it with an error; a load that ignores the cancellation still answers only once.
-private func loaded<T: Sendable>(_ start: (@escaping @Sendable (T?, Error?) -> Void) -> Progress) async throws -> T {
-  try await withCheckedThrowingContinuation { continuation in
-    let once = Once(continuation)
-    let progress = start { value, error in
-      if let value {
-        once.resume(returning: value)
-      } else {
-        once.resume(throwing: error ?? CocoaError(.fileReadUnknown))
-      }
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 20) { progress.cancel() }
-  }
-}
-
-private final class Once<T: Sendable>: @unchecked Sendable {
-  private let lock = NSLock()
-  private var continuation: CheckedContinuation<T, Error>?
-
-  init(_ continuation: CheckedContinuation<T, Error>) {
-    self.continuation = continuation
-  }
-
-  func resume(returning value: T) {
-    lock.withLock { continuation.take() }?.resume(returning: value)
-  }
-
-  func resume(throwing error: Error) {
-    lock.withLock { continuation.take() }?.resume(throwing: error)
-  }
-}
-
 private enum SharedText {
   // TikTok and X share a link, Safari a link and its title or a selection, other apps plain text.
-  static func read(from context: NSExtensionContext) async -> (text: String, hasLink: Bool) {
+  static func read(from context: NSExtensionContext, providers: inout ShareProviders) async throws
+    -> (text: String, hasLink: Bool)
+  {
     var texts: [String] = []
     var links: [String] = []
-    for provider in providers(of: context) {
-      if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
-        let url: URL = try? await loaded({ done in provider.loadObject(ofClass: URL.self) { url, error in done(url, error) } }),
-        !url.isFileURL
-      {
-        links.append(url.absoluteString)
+    for provider in providers.items {
+      if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+        do {
+          let url: URL = try await loaded(until: providers.deadline(for: provider)) { done in
+            provider.loadObject(ofClass: URL.self) { url, error in done(url, error) }
+          }
+          if !url.isFileURL { links.append(url.absoluteString) }
+        } catch is ProviderFailure {
+          providers.timedOut = true
+        } catch { try Task.checkCancellation() }
       }
-      if let text = await registeredText(from: provider) {
-        texts.append(text)
+      if let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .plainText) == true }) {
+        do {
+          texts.append(try await registeredText(type, from: provider, until: providers.deadline(for: provider)))
+        } catch is ProviderFailure {
+          providers.timedOut = true
+        } catch { try Task.checkCancellation() }
       }
     }
     // Safari hands a selection over as one plain-text attachment with the same text in the item, so the item is read only without one.
@@ -278,10 +259,10 @@ private enum SharedText {
 
   // loadObject(ofClass: String.self) accepts only UTF-8 text, so the item is loaded by the type the provider registered,
   // as a string, an attributed string or encoded bytes. loadItem has no Progress, so the cancellation is this one's.
-  private static func registeredText(from provider: NSItemProvider) async -> String? {
-    guard let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .plainText) == true })
-    else { return nil }
-    return try? await loaded { done in
+  private static func registeredText(_ type: String, from provider: NSItemProvider, until deadline: DispatchTime)
+    async throws -> String
+  {
+    try await loaded(until: deadline) { done in
       let progress = Progress(totalUnitCount: 1)
       progress.cancellationHandler = { done(nil, CocoaError(.userCancelled)) }
       provider.loadItem(forTypeIdentifier: type, options: nil) { item, error in
@@ -304,17 +285,18 @@ private enum SharedFile {
   static let maxVideoBytes = 1 << 30
 
   // A video goes as it is, because the server reads MP4 and QuickTime; a photo goes as a JPEG.
-  static func send(from context: NSExtensionContext, with upload: Upload) async throws -> Outcome? {
-    let items = providers(of: context)
+  static func send(from providers: inout ShareProviders, with upload: Upload) async throws -> Outcome? {
+    let items = providers.items
     let id = UUID().uuidString.lowercased()
     if let provider = items.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.movie.identifier) }) {
       let mp4 = provider.hasItemConformingToTypeIdentifier(UTType.mpeg4Movie.identifier)
       let target = upload.file(named: "\(id).\(mp4 ? "mp4" : "mov")")
       // The system deletes the loaded file when the handler returns, so the size check and the copy happen inside it.
-      let _: Bool = try await loaded { done in
+      let staged: URL = try await loaded(until: providers.deadline(for: provider), discard: removeStaged) { done in
         provider.loadFileRepresentation(forTypeIdentifier: mp4 ? UTType.mpeg4Movie.identifier : UTType.movie.identifier) {
           url, error in
           guard let url else { return done(nil, error) }
+          let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
           do {
             let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
             if size > maxVideoBytes {
@@ -324,49 +306,70 @@ private enum SharedFile {
                   domain: "Stash", code: 413,
                   userInfo: [NSLocalizedDescriptionKey: "Stash takes videos up to 1 GB."]))
             }
-            try FileManager.default.copyItem(at: url, to: target)
-            done(true, nil)
+            try FileManager.default.copyItem(at: url, to: staging)
+            done(staging, nil)
           } catch {
+            removeStaged(staging)
             done(nil, error)
           }
         }
       }
+      defer { removeStaged(staged) }
+      try Task.checkCancellation()
+      try FileManager.default.moveItem(at: staged, to: target)
       // A video can take minutes to upload, longer than the sheet stays open.
       upload.send(target, to: "api/files/\(id)", type: mp4 ? "video/mp4" : "video/quicktime", id: id)
       return .queued
     }
     if let provider = items.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
-      guard let jpeg = try await jpeg(from: provider) else {
+      guard let jpeg = try await jpeg(from: provider, until: providers.deadline(for: provider)) else {
         throw CocoaError(.fileReadCorruptFile)
       }
+      try Task.checkCancellation()
       return try await upload.deliver(jpeg, named: "\(id).jpg", to: "api/files/\(id)", type: "image/jpeg", id: id)
     }
     return nil
   }
 
+  private static func removeStaged(_ file: URL) {
+    try? FileManager.default.removeItem(at: file)
+  }
+
   // A full-size photo decoded at once can pass the extension's memory limit, so every photo is downsampled to 4096
   // pixels: from its file while decoding, or, for a provider that offers only an image object, by drawing it smaller.
-  private static func jpeg(from provider: NSItemProvider) async throws -> Data? {
+  private static func jpeg(from provider: NSItemProvider, until deadline: DispatchTime) async throws -> Data? {
     let type =
       provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true } ?? UTType.image.identifier
-    let fromFile: Data? = try? await loaded { done in
-      provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
-        let options: [CFString: Any] = [
-          kCGImageSourceCreateThumbnailFromImageAlways: true,
-          kCGImageSourceCreateThumbnailWithTransform: true,
-          kCGImageSourceThumbnailMaxPixelSize: 4096,
-        ]
-        guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-          let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-        else { return done(nil, error) }
-        done(UIImage(cgImage: image).jpegData(compressionQuality: 0.85), nil)
+    do {
+      let fromFile: Data = try await loaded(until: deadline) { done in
+        provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
+          let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 4096,
+          ]
+          guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+          else { return done(nil, error) }
+          done(UIImage(cgImage: image).jpegData(compressionQuality: 0.85), nil)
+        }
+      }
+      return fromFile
+    } catch let error as ProviderFailure {
+      throw error
+    } catch {
+      try Task.checkCancellation()
+    }
+    guard provider.canLoadObject(ofClass: UIImage.self) else { return nil }
+    return try await loaded(until: deadline) { done in
+      provider.loadObject(ofClass: UIImage.self) { item, error in
+        guard let image = item as? UIImage else { return done(nil, error) }
+        done(resize(image), nil)
       }
     }
-    if let fromFile { return fromFile }
-    guard provider.canLoadObject(ofClass: UIImage.self) else { return nil }
-    let image: UIImage = try await loaded { done in
-      provider.loadObject(ofClass: UIImage.self) { image, error in done(image as? UIImage, error) }
-    }
+  }
+
+  private static func resize(_ image: UIImage) -> Data {
     let scale = min(1, 4096 / max(image.size.width, image.size.height, 1))
     let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
     let format = UIGraphicsImageRendererFormat()
@@ -375,8 +378,4 @@ private enum SharedFile {
       image.draw(in: CGRect(origin: .zero, size: size))
     }
   }
-}
-
-private func providers(of context: NSExtensionContext) -> [NSItemProvider] {
-  context.inputItems.compactMap { $0 as? NSExtensionItem }.flatMap { $0.attachments ?? [] }
 }

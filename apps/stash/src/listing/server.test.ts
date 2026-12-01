@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Queue, Stream, String, pipe} from 'effect'
+import {Array, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Queue, Ref, Stream, String, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 // oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Reject writes in a scratch DB to exercise the two commit outcomes without changing the note service.
@@ -58,8 +58,8 @@ function present(found: NoteDetail) {
 	return pipe(found, Option.liftPredicate(NoteDetail.isAnyOf(['Present'])), Effect.fromOption)
 }
 
-const view = Effect.fnUntraced(function* (stream: Stream.Stream<NoteDetail, NotesError>) {
-	const values = yield* Queue.unbounded<NoteDetail>()
+const view = Effect.fnUntraced(function* <A>(stream: Stream.Stream<A, NotesError>) {
+	const values = yield* Queue.unbounded<A>()
 	return {
 		close: Fiber.interrupt(
 			yield* pipe(
@@ -84,7 +84,7 @@ it.layer(NodeServices.layer)(test =>
 					const notes = yield* Notes
 					const captured = `${CAPTURE} ${String.repeat(SavedTextLimit)('a')}`
 					yield* notes.capture(USER, {id: FIRST, text: captured})
-					const slowArt = yield* Effect.forkScoped(listing.gallery(FIRST, ARTICLE))
+					const slowArt = yield* Effect.forkScoped(one(listing.gallery(FIRST, ARTICLE)))
 					const first = yield* view(listing.detail(FIRST))
 					const second = yield* view(listing.detail(FIRST))
 					const pending = yield* Effect.flatMap(first.next, present)
@@ -195,3 +195,46 @@ it.layer(ordinary)(test => {
 		})
 	)
 })
+
+function revisionOf(paths: readonly string[]) {
+	return pipe(
+		Array.head(paths),
+		Option.flatMap(path => String.match(/\/media\/([a-f0-9]+)\//u)(path)),
+		Option.flatMap(match => Array.get(match, 1)),
+		Effect.fromOption
+	)
+}
+
+it.layer(NodeServices.layer)(test =>
+	test.effect(
+		'Regenerate replaces the active gallery even if the source reuses its picture URLs',
+		Effect.fnUntraced(function* () {
+			const color = yield* Ref.make(1)
+			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Only this fixture changes the same picture URL's bytes.
+			yield* Effect.provide(
+				Effect.gen(function* () {
+					const listing = yield* Listing
+					const notes = yield* Notes
+					yield* notes.capture(USER, {id: FIRST, text: CAPTURE})
+					yield* notes.organized(FIRST, ORGANIZATION, CAPTURE)
+					const reader = yield* view(listing.gallery(FIRST, ARTICLE))
+					const before = yield* Effect.flatMap(reader.next, revisionOf)
+					assert.deepStrictEqual((yield* listing.mediaFile(FIRST, before, 0)).bytes, Uint8Array.of(1))
+					yield* Ref.set(color, 2)
+					yield* listing.regenerate(USER, FIRST)
+					const after = yield* Effect.flatMap(reader.next, revisionOf)
+					assert.notStrictEqual(after, before)
+					assert.deepStrictEqual((yield* listing.mediaFile(FIRST, after, 0)).bytes, Uint8Array.of(2))
+					yield* reader.close
+				}),
+				Layer.provide(
+					fixture,
+					Layer.mock(Sources, {
+						image: () => Effect.map(Ref.get(color), value => ({bytes: Uint8Array.of(value), type: 'image/png'})),
+						photos: () => Effect.succeed(['https://example.com/fixture.png'])
+					})
+				)
+			)
+		})
+	)
+)

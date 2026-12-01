@@ -5,7 +5,7 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import {commentOf} from './content.ts'
 import {Note, NoteChangeResult, visibleStatus} from './contract.ts'
 import type {Capture, FileType, NoteChange} from './contract.ts'
-import {sourceOf} from './shared.ts'
+import {captureTarget, sourceOf} from './shared.ts'
 
 // Words saved after the organization read the note stay visible under its body as the owner's own lines, without paying for another pass.
 function annotated(body: string, words: readonly string[]) {
@@ -198,6 +198,7 @@ export function newNote(requester: UserId, input: Capture, url: Option.Option<st
 		id: input.id,
 		image: Option.filter(file, type => type === 'image/jpeg'),
 		issue: Option.none(),
+		openUrl: Option.fromUndefinedOr(captureTarget(input.text)),
 		requester,
 		screenText: Option.none(),
 		source: Option.match(url, {onNone: Function.constant('Note' as const), onSome: sourceOf}),

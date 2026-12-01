@@ -6,7 +6,7 @@ import {BrowserHost, Html, Markdown} from '@effect/ui/html'
 
 import {Array, Effect, Function, Layer, Option, Predicate, Result, Schema, Stream, String, pipe} from 'effect'
 
-import {SecureRandom} from 'effect/crypto'
+import {Base64} from 'effect/encoding'
 import {FetchHttpClient, HttpBody, HttpClient} from 'effect/http'
 
 import type {PaneLeaf} from '@deslop/components/model'
@@ -23,10 +23,11 @@ import {Device, StashRoute, layerStash} from '#reads'
 import {Workspace} from '#view'
 import type {StashUi} from '#view'
 
-import {NoteId, NotesError} from '#notes/contract.ts'
-import type {TagName} from '#notes/contract.ts'
+import {NotesError} from '#notes/contract.ts'
+import type {NoteId, TagName} from '#notes/contract.ts'
 import {parseBody} from '#notes/screen.ts'
-import {atDevice, copiedLink, isWebLink} from '#notes/shared.ts'
+import {Clipboard, atDevice, copiedLink, isWebLink} from '#notes/shared.ts'
+import {reportActions} from '#notes/view.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
 
@@ -46,7 +47,7 @@ function report(h: Html.H<never>, screen: StashScreen) {
 	return h.div
 		.class('stash-report')
 		.attr('role', 'alert')
-		.children(h.p.children(screen.report), components.button(h, {label: 'Dismiss', press: screen.dismissProblem}))
+		.children(h.p.children(screen.report), reportActions(h, screen, components))
 }
 
 function body<M>(h: Html.H<M>, raw: string) {
@@ -173,7 +174,7 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 						...sheet,
 						actions: [
 							components.button(h, {label: 'Cancel', press: screen.dismiss}),
-							components.button(h, {disabled: screen.saveDisabled, label: 'Save', press: screen.save})
+							components.button(h, {disabled: screen.saveDisabled, label: screen.saveLabel, press: screen.save})
 						]
 					})),
 					Option.getOrUndefined
@@ -198,7 +199,7 @@ function imageReadError(cause?: unknown) {
 	return NotesError.make({cause, message: IMAGE_READ_MESSAGE})
 }
 
-const sendImage = Effect.fnUntraced(function* (image: Blob) {
+const readImage = Effect.fnUntraced(function* (image: Blob) {
 	const jpegImage = yield* encodeJpeg(image, {
 		alpha: false,
 		canvasError: imageReadError,
@@ -208,39 +209,48 @@ const sendImage = Effect.fnUntraced(function* (image: Blob) {
 	if (jpegImage.size > 20_000_000) {
 		return yield* NotesError.make({message: 'The copied image is larger than 20 MB.'})
 	}
-	const buffer = yield* atDevice(IMAGE_READ_MESSAGE, () => jpegImage.arrayBuffer())
-	const response = yield* HttpClient.post(`/api/files/${NoteId.make(SecureRandom.uuidV4Unsafe())}`, {
-		body: HttpBody.uint8Array(new Uint8Array(buffer), 'image/jpeg')
+	return Clipboard.cases.Photo.make({
+		jpeg: Base64.encode(new Uint8Array(yield* atDevice(IMAGE_READ_MESSAGE, () => jpegImage.arrayBuffer())))
 	})
-	if (response.status >= 300) {
-		return yield* NotesError.make({message: (yield* response.text) || 'The copied image could not be saved.'})
-	}
 })
 
-const paste = Effect.catchTag(
-	Effect.gen(function* () {
-		const photo = pipe(
-			yield* atDevice('The clipboard could not be read.', () => navigator.clipboard.read()),
-			Array.findFirst(item =>
-				pipe(
-					item.types,
-					Array.findFirst(String.startsWith('image/')),
-					Option.map(type => ({item, type}))
-				)
-			),
-			Option.getOrUndefined
-		)
-		if (photo !== undefined) {
-			yield* sendImage(yield* atDevice(IMAGE_READ_MESSAGE, () => photo.item.getType(photo.type)))
-			return Option.none<string>()
+const savePhoto = Effect.fnUntraced(
+	function* (id: NoteId, jpeg: string) {
+		const response = yield* HttpClient.post(`/api/files/${id}`, {
+			body: HttpBody.uint8Array(
+				yield* Effect.mapError(Effect.fromResult(Base64.decode(jpeg)), imageReadError),
+				'image/jpeg'
+			)
+		})
+		if (response.status >= 300) {
+			return yield* NotesError.make({message: (yield* response.text) || 'The copied image could not be saved.'})
 		}
-		return Option.some(
-			yield* copiedLink(yield* atDevice('The copied link could not be read.', () => navigator.clipboard.readText()))
-		)
-	}),
-	'HttpClientError',
-	cause => NotesError.make({cause, message: 'The copied image could not be saved.'})
+	},
+	Effect.catchTag('HttpClientError', cause =>
+		NotesError.make({cause, message: 'Stash did not confirm the photo was saved.'})
+	)
 )
+
+const paste = Effect.gen(function* () {
+	const photo = pipe(
+		yield* atDevice('The clipboard could not be read.', () => navigator.clipboard.read()),
+		Array.findFirst(item =>
+			pipe(
+				item.types,
+				Array.findFirst(String.startsWith('image/')),
+				Option.map(type => ({item, type}))
+			)
+		),
+		Option.getOrUndefined
+	)
+	if (photo !== undefined) {
+		return yield* readImage(yield* atDevice(IMAGE_READ_MESSAGE, () => photo.item.getType(photo.type)))
+	}
+	const text = yield* copiedLink(
+		yield* atDevice('The copied link could not be read.', () => navigator.clipboard.readText())
+	)
+	return Clipboard.cases.Link.make({text})
+})
 
 function share(text: string) {
 	if (Predicate.hasProperty(navigator, 'share')) {
@@ -270,8 +280,10 @@ const layerDevice = Layer.provide(
 				Effect.sync(() => {
 					open(url, '_blank', 'noreferrer')
 				}),
-			paste: Effect.provideService(paste, HttpClient.HttpClient, client),
+			paste,
 			readDraft: () => localStorage.getItem('stash.draft') ?? '',
+			savePhoto: (id: NoteId, jpeg: string) =>
+				Effect.provideService(savePhoto(id, jpeg), HttpClient.HttpClient, client),
 			settleShares: Effect.succeed([]),
 			share,
 			writeDraft: (text: string) => {

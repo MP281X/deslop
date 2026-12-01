@@ -9,7 +9,9 @@ export class NotesError extends Schema.TaggedError<NotesError>()('NotesError', {
 	cause: Schema.optional(Schema.Defect()),
 	message: Schema.String,
 	// Invalid, TooLarge and Removed are final answers to a capture, so a sender never queues it again.
-	reason: Schema.optional(Schema.Literals(['Unreachable', 'UnreadablePhoto', 'Invalid', 'TooLarge', 'Removed']))
+	reason: Schema.optional(
+		Schema.Literals(['Unreachable', 'UnreadablePhoto', 'Invalid', 'TooLarge', 'Removed', 'ReaderPrivate'])
+	)
 }) {}
 
 export type NoteId = typeof NoteId.Type
@@ -48,6 +50,7 @@ export class Note extends Model.Class<Note>('Note')({
 	id: NoteId,
 	image: Model.FieldOption(ImageType),
 	issue: Model.FieldOption(Schema.String),
+	openUrl: Model.FieldOption(Schema.String),
 	// Whose AI keys organize the note, so a restart resumes it on their behalf; it never leaves the server.
 	requester: Model.Sensitive(User.fields.id),
 	screenText: Model.FieldOption(Schema.String),
@@ -225,6 +228,7 @@ export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.gallery', {
 		error: NotesError,
 		payload: Schema.Struct({id: NoteId, source: Schema.String}),
+		stream: true,
 		success: Schema.Array(Schema.String)
 	}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteItem.json}),

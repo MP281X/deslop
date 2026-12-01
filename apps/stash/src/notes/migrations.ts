@@ -137,7 +137,8 @@ export const migrations = Layer.effectDiscard(
 				const sql = yield* SqlClient.SqlClient
 				yield* sql`ALTER TABLE notes ADD COLUMN coverRevision TEXT`
 				yield* sql`UPDATE notes SET coverRevision = 'original' WHERE image IS NOT NULL`
-			})
+			}),
+			'0006_capture_target': Effect.flatMap(SqlClient.SqlClient, sql => sql`ALTER TABLE notes ADD COLUMN openUrl TEXT`)
 		}),
 		table: 'notes_migrations'
 	})

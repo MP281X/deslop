@@ -22,7 +22,6 @@ import {
 	pipe
 } from 'effect'
 
-import {SecureRandom} from 'effect/crypto'
 import {requireNativeModule} from 'expo'
 import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
@@ -43,10 +42,11 @@ import {Device, StashRoute, layerStash, showsDetail} from '#reads'
 import {Workspace} from '#view'
 import type {StashUi} from '#view'
 
-import {ImageType, NoteId} from '#notes/contract.ts'
-import type {TagName} from '#notes/contract.ts'
+import {ImageType} from '#notes/contract.ts'
+import type {NoteId, TagName} from '#notes/contract.ts'
 import {parseBody} from '#notes/screen.ts'
-import {atDevice, copiedLink, isWebLink} from '#notes/shared.ts'
+import {Clipboard, atDevice, copiedLink, isWebLink} from '#notes/shared.ts'
+import {reportActions} from '#notes/view.ts'
 
 type H = Native.H<never>
 type Content = Exclude<Native.NoTextInput<never>, readonly unknown[]>
@@ -371,10 +371,7 @@ function report(h: H, screen: StashScreen) {
 			position: 'absolute',
 			right: 80
 		})
-		.children(
-			h.text.style(styles.body).children(screen.report),
-			components.button(h, {label: 'Dismiss', press: screen.dismissProblem})
-		)
+		.children(h.text.style(styles.body).children(screen.report), reportActions(h, screen, components))
 }
 
 // The tags in a capsule floating over the foot of the list, in thumb's reach: opaque, with a hairline, scrolling sideways through every tag.
@@ -469,11 +466,8 @@ const activation = Stream.callback<void>(queue =>
 
 const paste = Effect.gen(function* () {
 	const clipboard = yield* atDevice('The clipboard could not be read.', StashNative.paste)
-	const image = clipboard.image
-	if (image === undefined) return Option.some(yield* copiedLink(clipboard.text ?? ''))
-	const id = NoteId.make(SecureRandom.uuidV4Unsafe())
-	yield* atDevice('The copied image could not be saved.', () => StashNative.saveImage(id, image))
-	return Option.none<string>()
+	if (clipboard.image !== undefined) return Clipboard.cases.Photo.make({jpeg: clipboard.image})
+	return Clipboard.cases.Link.make({text: yield* copiedLink(clipboard.text ?? '')})
 })
 
 // The phone reads the clipboard and shares through the system, keeps the draft in the native module, and hands over the shares the extension queued.
@@ -485,6 +479,8 @@ const layerDevice = Layer.succeed(Device, {
 	}),
 	paste,
 	readDraft: StashNative.readDraft,
+	savePhoto: (id, jpeg) =>
+		atDevice('Stash did not confirm the photo was saved.', () => StashNative.saveImage(id, jpeg)),
 	settleShares: atDevice('Queued shares could not be sent.', StashNative.settleShares),
 	share: Effect.fnUntraced(function* (text: string) {
 		yield* atDevice('The share sheet could not open.', () => Share.share({message: text}))

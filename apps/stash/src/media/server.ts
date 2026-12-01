@@ -38,7 +38,7 @@ import {MediaError, MediaMetadata, Probe} from './contract.ts'
 import type {MediaBudget} from './contract.ts'
 import {LOCAL_ONLY, isBlocked, withoutProxy, ytDlpRun} from './media-text.ts'
 
-import {publicAddress, sticky} from '#notes/content.ts'
+import {ModelImageBytes, publicAddress, sticky} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 import {isYouTube} from '#notes/shared.ts'
 
@@ -432,6 +432,38 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			),
 			// What the transcripts reuse: the tools the media work runs with.
 			lengthOf,
+			photo: Effect.fn('Media.photo')(
+				function* (budget: MediaBudget, file: string) {
+					const result = yield* run(
+						budget,
+						'ffmpeg',
+						[
+							'-v',
+							'error',
+							...LOCAL_ONLY,
+							'-i',
+							file,
+							'-vf',
+							'scale=1600:1600:force_original_aspect_ratio=decrease',
+							'-frames:v',
+							'1',
+							'-q:v',
+							'5',
+							'-f',
+							'mjpeg',
+							'pipe:1'
+						],
+						{output: ByteSize.bytes(ModelImageBytes), stdin: Option.none()}
+					)
+					if (result.exitCode !== 0 || result.stdout.byteLength === 0) {
+						return yield* MediaError.make({message: 'The saved photo could not be resized.'})
+					}
+					return result.stdout
+				},
+				withProcesses,
+				(effect, budget) => withinDeadline(budget)(effect),
+				timeStills('Media.resizePhoto')
+			),
 			probe,
 			run,
 			withProcesses,

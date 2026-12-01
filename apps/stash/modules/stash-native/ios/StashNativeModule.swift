@@ -59,17 +59,10 @@ public final class StashNativeModule: Module {
 private enum StashPhotos {
   static let maxBytes = 20_000_000
   private static let types: Set<String> = ["image/gif", "image/jpeg", "image/png", "image/webp"]
-  private static let session: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.httpCookieStorage = nil
-    configuration.httpShouldSetCookies = false
-    return URLSession(configuration: configuration, delegate: StashPhotoSessionDelegate(), delegateQueue: nil)
-  }()
-
   static func image(at path: String) async throws -> (data: String, type: String) {
     guard let route = imageRoute(path) else { throw URLError(.badURL) }
     let request = try StashServer(app: .main).request(route, method: "GET")
-    let (data, response) = try await session.data(for: request)
+    let (data, response) = try await StashServer.foreground.data(for: request)
     let answer = try successful(data, response: response)
     guard let type = answer.mimeType?.lowercased(), types.contains(type) else {
       throw URLError(.cannotDecodeContentData)
@@ -89,7 +82,7 @@ private enum StashPhotos {
       throw refusal("Stash takes pasted images up to 20 MB.", status: 413)
     }
     let request = try StashServer(app: .main).request("api/files/\(id)", method: "POST", type: "image/jpeg")
-    let (data, response) = try await session.upload(for: request, from: bytes)
+    let (data, response) = try await StashServer.foreground.upload(for: request, from: bytes)
     _ = try successful(data, response: response)
   }
 
@@ -129,15 +122,6 @@ private enum StashPhotos {
   }
 }
 
-private final class StashPhotoSessionDelegate: NSObject, URLSessionTaskDelegate {
-  func urlSession(
-    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
-  ) {
-    completionHandler(nil)
-  }
-}
-
 private actor PendingShares {
   private var settling = false
 
@@ -163,7 +147,7 @@ private actor PendingShares {
       } else {
         let queued = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
         if recorded == nil, now.timeIntervalSince(queued) < 86_400 { continue }
-        guard let (data, response) = try? await URLSession.shared.upload(
+        guard let (data, response) = try? await StashServer.foreground.upload(
           for: store.request(route.path, type: route.type), fromFile: body)
         else { continue }
         answer = ShareAnswer(data: data, response: response)

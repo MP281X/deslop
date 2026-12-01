@@ -2,6 +2,15 @@ import Foundation
 import Security
 
 struct StashServer: Sendable {
+  static let foreground: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpCookieStorage = nil
+    configuration.httpShouldSetCookies = false
+    configuration.timeoutIntervalForResource = 60
+    return URLSession(configuration: configuration, delegate: StashRedirectGuard(), delegateQueue: nil)
+  }()
+
+
   private let origin: URL
   private let keychainGroup: String
 
@@ -30,7 +39,7 @@ struct StashServer: Sendable {
     request.setValue(type, forHTTPHeaderField: "Content-Type")
     request.httpShouldHandleCookies = false
     // Auth already recognizes a tailnet device; otherwise both targets read the session from the shared Keychain.
-    if let secret = try? secret() {
+    if origin.scheme == "https", let secret = try? secret() {
       request.setValue("__Secure-deslop-session=\(secret)", forHTTPHeaderField: "Cookie")
     }
     return request
@@ -110,9 +119,21 @@ struct ShareStore: Sendable {
   func backgroundConfiguration(_ identifier: String) -> URLSessionConfiguration {
     let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
     configuration.sharedContainerIdentifier = group
+    configuration.httpCookieStorage = nil
+    configuration.httpShouldSetCookies = false
     configuration.isDiscretionary = false
     configuration.timeoutIntervalForResource = 86_400
     return configuration
+  }
+}
+
+// Do not send an authenticated request to an endpoint other than the one the app configured.
+class StashRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
   }
 }
 
@@ -134,7 +155,7 @@ struct ShareAnswer: Codable {
   var final: Bool { (400..<500).contains(status) && status != 401 && status != 403 }
 }
 
-final class ShareUploadRecorder: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class ShareUploadRecorder: StashRedirectGuard, URLSessionDataDelegate, @unchecked Sendable {
   private let folder: URL
   private let finished: (() -> Void)?
   // Each instance belongs to one session, whose default delegate queue is serial.
@@ -154,7 +175,9 @@ final class ShareUploadRecorder: NSObject, URLSessionDataDelegate, @unchecked Se
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     let data = answers.removeValue(forKey: task.taskIdentifier) ?? Data()
     guard let name = task.taskDescription else { return }
-    let answer = ShareAnswer(data: data, response: error == nil ? task.response : nil)
+    // iOS's transfer daemon follows redirects without asking its delegate. Never count that response as Stash's receipt.
+    let response = error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil
+    let answer = ShareAnswer(data: data, response: response)
     if let encoded = try? JSONEncoder().encode(answer) {
       try? encoded.write(to: ShareAnswer.file(for: folder.appendingPathComponent(name)), options: .atomic)
     }

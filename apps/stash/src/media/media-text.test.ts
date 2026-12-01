@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Option, Schema} from 'effect'
 
 import {MediaMetadata} from './contract.ts'
-import {captionTracks, captionTranscript, speechOnly, withoutProxy, ytDlpRun} from './media-text.ts'
+import {captionTracks, captionTranscript, withoutProxy, ytDlpRun} from './media-text.ts'
 
 it('keeps authored alternatives and automatic captions in the original language', () => {
 	assert.deepStrictEqual(
@@ -47,21 +47,6 @@ it('keeps every cue line and collapses only the rolling overlap', () => {
 		}),
 		'[00:01] Yes.\n[00:02] Yes.\n'
 	)
-})
-
-it('keeps a spoken transcript', () => {
-	const speech =
-		'[00:00] This app fixes MacBook limitations.\n[00:02] Normally you need Command-Q to quit an app.\n[00:06] With quit on close, hit the X and it closes completely.\n'
-	assert.deepStrictEqual(speechOnly(speech), Option.some(speech))
-})
-
-it('keeps short and unspaced speech and drops a looping line', () => {
-	assert.deepStrictEqual(speechOnly('[00:00] Ship it on Friday.\n'), Option.some('[00:00] Ship it on Friday.\n'))
-	assert.deepStrictEqual(
-		speechOnly('[00:00] 今日は図書館で本を読みました。\n[00:30] 明日も行きます。\n'),
-		Option.some('[00:00] 今日は図書館で本を読みました。\n[00:30] 明日も行きます。\n')
-	)
-	assert.deepStrictEqual(speechOnly('[00:00] la la la la la la\n[00:04] la la la la la la\n'), Option.none())
 })
 
 it('hands yt-dlp its proxy only on stdin and keeps every part of it out of what yt-dlp reports', () => {

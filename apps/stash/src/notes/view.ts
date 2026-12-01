@@ -18,6 +18,13 @@ export type ReaderUi<H, C> = {
 	tags: (host: H, screen: StashScreen, tags: Reader['tags']) => PaneLeaf<C>
 }
 
+export function reportActions<H, C, S>(host: H, screen: StashScreen, ui: Pick<Components<H, C, S>, 'button'>) {
+	return [
+		screen.canRetryPaste && ui.button(host, {label: 'Retry', press: screen.retryPaste}),
+		ui.button(host, {label: 'Dismiss', press: screen.dismissProblem})
+	]
+}
+
 // An open note: its title, source and time, takeaway, tags and body, then the notes that share a tag.
 export function readerOf<H, C, S>(
 	host: H,
