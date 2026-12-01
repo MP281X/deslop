@@ -43,10 +43,8 @@ import type {PaneLeaf} from '@deslop/components/model'
 import {ListDetail, black, ink, nativeControls, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {hues} from '@deslop/components/styles'
-import {SignOut, SignOutSession} from '@deslop/runtime/client/shell'
 import {secureSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
-import {AuthError} from '@deslop/runtime/shared/auth'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 import {layerOtlp} from '@deslop/runtime/shared/telemetry'
 
@@ -308,14 +306,12 @@ function tripsLink(url: string) {
 
 // The iPhone keeps its account and board for a start without a network, and wipes both with the session.
 const layerShell = layerIPhoneShell({
-	// Auth's redirect to the page after sign-out counts, as does any success, but no other redirect.
-	confirmsSignOut: code => code === 303 || (code >= 200 && code < 300),
 	link: tripsLink,
 	linkScheme: scheme,
 	name: 'trips',
 	offline: {
 		clear: Effect.andThen(accountCache.clear, flightCache.clear),
-		failure: 'Signed out on this iPhone, but Trips could not clear its offline data.',
+		failure: 'Trips could not clear its offline data.',
 		read: accountCache.read,
 		wipe: Effect.map(
 			Effect.all([accountCache.remove, flightCache.remove], {concurrency: 'unbounded', mode: 'result'}),
@@ -331,35 +327,23 @@ const layerShell = layerIPhoneShell({
 	})
 })
 
-// The iPhone registers its tokens, opens links in Safari or the apps, and asks Auth itself to end the shared session.
-const layerActions = Layer.mergeAll(
-	Layer.succeed(Handset, {
-		activation,
-		cache: Option.some(flightCache),
-		notifications,
-		openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
-		paste: Stream.empty,
-		push: Option.some({
-			alerts,
-			device: Effect.flatMap(
-				nativeCall(() => activity().device(), 'iOS did not name this iPhone.'),
-				Schema.decodeUnknownEffect(PushPhone)
-			),
-			starts
-		}),
-		ticket: () => chooseTicket
+// The iPhone registers its tokens and opens links in Safari or the apps.
+const layerActions = Layer.succeed(Handset, {
+	activation,
+	cache: Option.some(flightCache),
+	notifications,
+	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
+	paste: Stream.empty,
+	push: Option.some({
+		alerts,
+		device: Effect.flatMap(
+			nativeCall(() => activity().device(), 'iOS did not name this iPhone.'),
+			Schema.decodeUnknownEffect(PushPhone)
+		),
+		starts
 	}),
-	SignOut.toLayer(
-		Effect.map(
-			SignOutSession,
-			signOut => () =>
-				Effect.flatMap(signOut({failure: 'Could not clear the session'}), confirmed => {
-					if (confirmed) return Effect.succeed(true)
-					return AuthError.make({message: 'Signed out on this iPhone. Auth did not confirm signing out elsewhere.'})
-				})
-		)
-	)
-)
+	ticket: () => chooseTicket
+})
 
 NativeApp.register(
 	Layer.provide(

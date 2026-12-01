@@ -152,3 +152,8 @@ export class RpcAuth extends RpcMiddleware.Service<RpcAuth, {provides: CurrentUs
 	'@deslop/runtime/shared/auth/RpcAuth',
 	{error: AuthError}
 ) {}
+
+// Auth ends the session before returning a 303; an arbitrary redirect is not confirmation.
+export function isSignOutConfirmed(status: number) {
+	return status === 303 || (status >= 200 && status < 300)
+}

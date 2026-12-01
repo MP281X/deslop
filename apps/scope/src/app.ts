@@ -7,7 +7,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction} from '@deslop/components/model'
-import {OpenUrl, Refresh, shellApp, slide} from '@deslop/runtime/client/shell'
+import {OpenUrl, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -332,7 +332,6 @@ function screenFor(iphone: boolean) {
 		},
 		update: {
 			Action: ($, message) => {
-				if (message.id === 'retry') return $.run(Command.asNoop(Refresh.make({authenticated: false})))
 				if (message.id === 'back' || message.id === 'dismissed') return back($, iphone, message.id === 'dismissed')
 				if (String.startsWith('app:')(message.id)) {
 					return pipe(

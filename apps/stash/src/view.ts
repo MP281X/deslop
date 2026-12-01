@@ -2,7 +2,7 @@ import {Array, Boolean, Function, Option, pipe} from 'effect'
 
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, Selection, ToolbarOptions} from '@deslop/components/model'
-import {problemScreen, shellProblem} from '@deslop/components/shell'
+import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 
 import type {Reader, StashScreen} from '#app'
 
@@ -20,7 +20,7 @@ export type StashUi<H, C, S> = Components<H, C, S> &
 		list: (host: H, screen: StashScreen, rows: readonly PaneLeaf<C>[], note: PaneLeaf<C> | Absent) => PaneLeaf<C>
 		listBar: (host: H, screen: StashScreen) => C | Absent
 		sheet: (host: H, screen: StashScreen) => {body: PaneLeaf<C>; height?: number; toolbar?: ToolbarOptions}
-		stage: (host: H, screen: StashScreen, options: ListOptions<C>) => S
+		stage: (host: H, screen: StashScreen, options: ListOptions<C>, notice: PaneLeaf<C> | Absent) => S
 		thumbnail: (host: H, path: string) => PaneLeaf<C>
 	}
 
@@ -95,10 +95,8 @@ function composeSheet<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S
 	}
 }
 
-export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
-	const gate = gateOf(host, screen, ui)
-	if (gate !== undefined) return gate
-	return ui.stage(host, screen, {
+function panesOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
+	return {
 		...pipe(
 			Option.fromUndefinedOr(screen.detail),
 			Option.map(note => ({defaultId: note.id})),
@@ -142,5 +140,11 @@ export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, 
 			onTrue: () => ({retry: screen.retry, text: 'Couldn’t refresh notes'})
 		}),
 		toolbar: {actions: screen.queueActions, choose: screen.choose}
-	})
+	} satisfies ListOptions<C>
+}
+
+export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
+	const gate = gateOf(host, screen, ui)
+	if (gate !== undefined) return gate
+	return ui.stage(host, screen, panesOf(host, screen, ui), accountNotice(host, ui, screen.accountSignOut.problem))
 }

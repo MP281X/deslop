@@ -8,7 +8,7 @@ import {localAuth} from '@deslop/runtime/server/auth'
 import {AuthError, DEVELOPER, GitHubId, asAuthError} from '@deslop/runtime/shared/auth'
 
 import {GitHubClientId, GitHubOAuthState, GitHubToken, GitHubUser} from './contract.ts'
-import type {PendingSignIn, SignInParams} from './contract.ts'
+import type {PendingSignIn, SignInParams, WaitingSignIn} from './contract.ts'
 import {pendingSignIns} from './pending.ts'
 import {accessTokenOf} from './token.ts'
 
@@ -25,7 +25,9 @@ export class GitHub extends Context.Service<
 	{
 		readonly finish: (code: string, pending: PendingSignIn) => Effect.Effect<GitHubUser, AuthError>
 		readonly login: (login: string) => Effect.Effect<GitHubUser, AuthError>
+		readonly openWaiting: (state: GitHubOAuthState, sealed: string) => Effect.Effect<WaitingSignIn, AuthError>
 		readonly resume: (state: GitHubOAuthState, sealed: string) => Effect.Effect<PendingSignIn, AuthError>
+		readonly sealWaiting: (state: GitHubOAuthState, waiting: WaitingSignIn) => Effect.Effect<string, AuthError>
 		readonly start: (
 			flow: SignInParams
 		) => Effect.Effect<{sealed: string; state: GitHubOAuthState; url: string}, AuthError>
@@ -36,6 +38,7 @@ export class GitHub extends Context.Service<
 		Effect.gen(function* () {
 			const CALLBACK = new URL('/auth/github/callback', yield* Config.String('APP_URL')).href
 			const sealing = yield* pendingSignIns
+			const waiting = {openWaiting: sealing.openWaiting, sealWaiting: sealing.sealWaiting}
 			const random = yield* SecureRandom.SecureRandom
 			const nonce = Effect.map(random.randomBytes(32), Base64Url.encode)
 			const start = Effect.fnUntraced(function* (flow: SignInParams) {
@@ -46,6 +49,7 @@ export class GitHub extends Context.Service<
 			// Without an issuer there is no GitHub app: the GitHub step returns at once as the developer, an admin there.
 			if (yield* localAuth) {
 				return GitHub.of({
+					...waiting,
 					finish: () => Effect.withSpan(Effect.succeed(DEVELOPER_PROFILE), 'GitHub.finish'),
 					login: () => Effect.withSpan(Effect.succeed(DEVELOPER_PROFILE), 'GitHub.login'),
 					resume: sealing.open,
@@ -73,6 +77,7 @@ export class GitHub extends Context.Service<
 				)
 			})
 			return GitHub.of({
+				...waiting,
 				finish: Effect.fn('GitHub.finish')(function* (code: string, pending: PendingSignIn) {
 					const token = yield* pipe(
 						HttpClientRequest.post('https://github.com/login/oauth/access_token'),

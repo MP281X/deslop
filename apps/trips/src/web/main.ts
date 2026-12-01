@@ -12,9 +12,6 @@ import {hues} from '@deslop/components/styles'
 import {ListDetail, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
-import {Authenticate, SignOut} from '@deslop/runtime/client/shell'
-import {signInUrl} from '@deslop/runtime/shared/auth'
-import {leaveForSignIn, submitSignOut} from '@deslop/runtime/web/client'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
@@ -183,20 +180,16 @@ const drawing: TripsUi<H, Content, View.Content<never>> = {
 
 const App = TripsApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
 
-// The page opens a link by leaving for it, reads the pasted file itself and ends the session through Auth's own page, so a sign-in leaves the page in the history.
-const layerActions = Layer.mergeAll(
-	Layer.succeed(Handset, {
-		activation: Stream.empty,
-		cache: Option.none(),
-		notifications: Stream.empty,
-		openUrl: url => Effect.sync(() => location.assign(url)),
-		paste: clipboard,
-		push: Option.none(),
-		ticket: readTicket
-	}),
-	Authenticate.toLayer(() => leaveForSignIn(() => location.assign(signInUrl(location.href)))),
-	SignOut.toLayer(() => Effect.as(Effect.sync(submitSignOut), true))
-)
+// The page opens a link by leaving for it and reads the pasted file itself.
+const layerActions = Layer.succeed(Handset, {
+	activation: Stream.empty,
+	cache: Option.none(),
+	notifications: Stream.empty,
+	openUrl: url => Effect.sync(() => location.assign(url)),
+	paste: clipboard,
+	push: Option.none(),
+	ticket: readTicket
+})
 
 mountPage(TripsRoute, root =>
 	Layer.provide(

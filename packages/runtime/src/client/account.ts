@@ -1,9 +1,11 @@
-import {Effect, pipe} from 'effect'
+import {Array, Boolean, Cause, Effect, Function, MutableRef, Option, Result, Schema, Semaphore, pipe} from 'effect'
 
 import {HttpClient, HttpClientResponse} from 'effect/http'
 import type {Headers} from 'effect/http'
+import {AsyncResult, Atom} from 'effect/reactivity'
+import type {AtomRegistry} from 'effect/reactivity'
 
-import {AuthError, outageUnlessRefused} from '#shared/auth.ts'
+import {AuthError, isDenied, needsSignIn, outageUnlessRefused} from '#shared/auth.ts'
 import {ACCOUNT_PATH, Account} from '#shared/schema.ts'
 
 // Both clients distinguish a refusal from an outage, which must keep retrying.
@@ -25,4 +27,318 @@ export function readAccount(origin: string, headers?: Headers.Input) {
 		),
 		outageUnlessRefused('The server could not be reached')
 	)
+}
+
+// Ending the credentials this host uses, ending the shared session at Auth, and erasing offline data are separate facts.
+export type SignOutOutcome = typeof SignOutOutcome.Type
+const SignOutOutcome = Schema.Struct({
+	cleanup: Schema.optionalKey(Schema.String),
+	local: Schema.Literals(['ended', 'sealed', 'unconfirmed']),
+	remote: Schema.Literals(['confirmed', 'not_needed', 'unconfirmed'])
+})
+
+export function signOutProblem(outcome: SignOutOutcome) {
+	const remote = 'Auth did not confirm ending the shared session.'
+	if (outcome.local === 'ended' && outcome.cleanup === undefined && outcome.remote === 'unconfirmed') {
+		return `Signed out on this iPhone. ${remote}`
+	}
+	const problems = Array.getSomes([
+		Option.liftPredicate(
+			'This iPhone stopped using the session, but could not clear it from Keychain.',
+			() => outcome.local === 'sealed'
+		),
+		Option.fromUndefinedOr(outcome.cleanup),
+		Option.liftPredicate(remote, () => outcome.remote === 'unconfirmed')
+	])
+	if (Array.isArrayEmpty(problems)) return undefined
+	return Array.join(problems, ' ')
+}
+
+type AccountResult = AsyncResult.AsyncResult<Account, AuthError>
+
+export function signOutPresentation(
+	account: AsyncResult.AsyncResult<Account, AuthError>,
+	outcome: Option.Option<SignOutOutcome>
+) {
+	const text = Option.getOrUndefined(Option.map(outcome, signOutProblem))
+	if (AsyncResult.isSuccess(account)) return {problem: text, signOutGate: undefined}
+	return {problem: undefined, signOutGate: text}
+}
+
+export type AccountHost<R = never> = {
+	readonly acceptSignIn: Effect.Effect<Option.Option<Effect.Effect<void, AuthError>>, AuthError>
+	readonly endSession: Effect.Effect<SignOutOutcome, never, R>
+	readonly hasSession?: Effect.Effect<boolean, AuthError>
+	readonly offline?: {
+		readonly clear: Effect.Effect<void>
+		readonly read: Effect.Effect<Option.Option<Account>>
+		readonly save: (account: Account) => Effect.Effect<void>
+		readonly wipe: Effect.Effect<Option.Option<string>>
+	}
+	readonly read: Effect.Effect<Account, AuthError, R>
+}
+
+const notCurrent = AuthError.make({error: 'access_denied', message: 'The account changed; try again'})
+const unavailable = AuthError.make({error: 'temporarily_unavailable', message: 'Account change in progress'})
+
+export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomRegistry, forgetReads: () => void) {
+	const credentialsAtom = Atom.keepAlive(Atom.make(0))
+	const currentAtom = Atom.keepAlive(Atom.make<AccountResult>(AsyncResult.initial(true)))
+	const signingOutAtom = Atom.keepAlive(Atom.make(false))
+	const outcomeAtom = Atom.keepAlive(Atom.make(Option.none<SignOutOutcome>()))
+	const savedSessionAtom = Atom.keepAlive(Atom.make(false))
+	// A browser may still carry an HttpOnly cookie. Do not send private calls while its removal is uncertain.
+	const sealedAtom = Atom.keepAlive(Atom.make(false))
+	const verifyingAtom = Atom.keepAlive(Atom.make(false))
+	const changingAtom = Atom.keepAlive(Atom.make(false))
+	const blockedAtom = Atom.readable(get => get(changingAtom) || get(sealedAtom) || get(verifyingAtom))
+	const commits = Semaphore.makeUnsafe(1)
+	const offlineAllowedAtom = Atom.keepAlive(Atom.make(true))
+	const checking = MutableRef.make(Option.none<number>())
+	function generation() {
+		return registry.get(credentialsAtom)
+	}
+
+	function advance() {
+		Atom.batch(() => {
+			registry.set(offlineAllowedAtom, false)
+			registry.set(currentAtom, AsyncResult.initial(true))
+			registry.set(savedSessionAtom, false)
+			registry.update(credentialsAtom, version => version + 1)
+			forgetReads()
+		})
+	}
+
+	// A read does not hold the permit while waiting on the network. A write which already started must finish before the wipe.
+	function commit<A, E, R>(expected: number, write: Effect.Effect<A, E, R>) {
+		return commits.withPermit(
+			Effect.uninterruptible(
+				Effect.suspend<A, E | AuthError, R>(() => {
+					if (expected !== generation() || registry.get(blockedAtom)) return Effect.fail(notCurrent)
+					return write
+				})
+			)
+		)
+	}
+
+	const keptAccount = Effect.suspend(() => {
+		const previous = AsyncResult.value(registry.get(currentAtom))
+		if (Option.isSome(previous) || !registry.get(offlineAllowedAtom)) return Effect.succeed(previous)
+		return host.offline?.read ?? Effect.succeedNone
+	})
+
+	const refusedSession = Effect.map(
+		Effect.option(host.hasSession ?? Effect.succeed(false)),
+		Option.getOrElse(Function.constFalse)
+	)
+
+	function isCurrent(expected: number) {
+		return generation() === expected && !registry.get(changingAtom)
+	}
+
+	function verify() {
+		Atom.batch(() => {
+			registry.set(verifyingAtom, true)
+			advance()
+		})
+	}
+
+	const refuse = Effect.fnUntraced(function* (error: AuthError, kept: Option.Option<Account>, saved: boolean) {
+		const failed = AsyncResult.failure<Account, AuthError>(Cause.fail(error))
+		if (!isDenied(error)) {
+			registry.set(
+				currentAtom,
+				Boolean.match(registry.get(blockedAtom), {
+					onFalse: () => Option.match(kept, {onNone: () => failed, onSome: AsyncResult.success}),
+					onTrue: () => failed
+				})
+			)
+			return
+		}
+		const clear = registry.get(offlineAllowedAtom)
+		if (Option.isSome(kept)) verify()
+		const expected = generation()
+		if (clear) yield* host.offline?.clear ?? Effect.void
+		if (!isCurrent(expected)) return
+		Atom.batch(() => {
+			registry.set(offlineAllowedAtom, false)
+			registry.set(savedSessionAtom, saved)
+			registry.set(verifyingAtom, false)
+			if (needsSignIn(error)) registry.set(sealedAtom, false)
+			registry.set(currentAtom, failed)
+		})
+	})
+
+	const approve = Effect.fnUntraced(function* (answer: Account, kept: Option.Option<Account>) {
+		if (registry.get(sealedAtom) && answer.signOut) return
+		const replaces = Option.exists(
+			kept,
+			old => old.id !== answer.id || old.admin !== answer.admin || old.signOut !== answer.signOut
+		)
+		const admitted = Option.exists(AsyncResult.error(registry.get(currentAtom)), isDenied)
+		if (replaces || admitted) verify()
+		const expected = generation()
+		if (replaces) yield* host.offline?.clear ?? Effect.void
+		if (!isCurrent(expected)) return
+		yield* host.offline?.save(answer) ?? Effect.void
+		if (!isCurrent(expected)) return
+		Atom.batch(() => {
+			registry.set(currentAtom, AsyncResult.success(answer))
+			registry.set(offlineAllowedAtom, true)
+			registry.set(savedSessionAtom, false)
+			registry.set(sealedAtom, false)
+			registry.set(verifyingAtom, false)
+		})
+	})
+
+	const settle = Effect.fnUntraced(function* (
+		expected: number,
+		answer: Result.Result<Account, AuthError>,
+		saved: boolean
+	) {
+		if (!isCurrent(expected)) return
+		const kept = yield* keptAccount
+		if (!isCurrent(expected)) return
+		yield* Result.match(answer, {
+			onFailure: error => refuse(error, kept, saved),
+			onSuccess: account => approve(account, kept)
+		})
+	})
+
+	const checkAccount = Effect.fnUntraced(function* (expected: number) {
+		const answer = yield* Effect.result(host.read)
+		const saved = yield* Boolean.match(
+			Result.isFailure(answer) && isDenied(answer.failure) && !needsSignIn(answer.failure),
+			{onFalse: () => Effect.succeed(false), onTrue: () => refusedSession}
+		)
+		yield* commits.withPermit(Effect.uninterruptible(settle(expected, answer, saved)))
+	})
+
+	const checkAtom = Atom.keepAlive(
+		Atom.make(
+			Effect.suspend(() => {
+				if (registry.get(changingAtom)) return Effect.void
+				const expected = generation()
+				MutableRef.set(checking, Option.some(expected))
+				return Effect.ensuring(
+					checkAccount(expected),
+					Effect.sync(() => {
+						if (Option.contains(MutableRef.get(checking), expected)) MutableRef.set(checking, Option.none())
+					})
+				)
+			})
+		)
+	)
+
+	function check() {
+		if (!registry.get(changingAtom)) registry.refresh(checkAtom)
+	}
+
+	function recheck() {
+		if (!Option.contains(MutableRef.get(checking), generation())) check()
+	}
+
+	const accountAtom = Atom.readable(
+		get => {
+			get(checkAtom)
+			return get(currentAtom)
+		},
+		() => check()
+	)
+
+	function returned() {
+		if (registry.get(changingAtom)) return
+		verify()
+		check()
+	}
+
+	function startChange() {
+		Atom.batch(() => {
+			registry.set(changingAtom, true)
+			registry.set(verifyingAtom, false)
+			advance()
+		})
+	}
+
+	function finishChange() {
+		registry.set(changingAtom, false)
+		check()
+	}
+
+	const authenticate = Effect.gen(function* () {
+		if (registry.get(changingAtom)) return false
+		if (!registry.get(sealedAtom)) registry.set(outcomeAtom, Option.none())
+		const expected = generation()
+		const accepted = yield* host.acceptSignIn
+		if (Option.isNone(accepted)) return false
+		return yield* Effect.uninterruptible(
+			Effect.gen(function* () {
+				if (expected !== generation() || registry.get(changingAtom)) return false
+				startChange()
+				return yield* Effect.ensuring(
+					commits.withPermit(
+						Effect.gen(function* () {
+							yield* Option.match(yield* host.offline?.wipe ?? Effect.succeedNone, {
+								onNone: () => Option.getOrElse(accepted, () => Effect.void),
+								onSome: () =>
+									Effect.fail(
+										AuthError.make({
+											error: 'temporarily_unavailable',
+											message: 'Could not clear offline data before signing in.'
+										})
+									)
+							})
+							registry.set(sealedAtom, false)
+							return true
+						})
+					),
+					Effect.sync(finishChange)
+				)
+			})
+		)
+	})
+
+	const signOut = Effect.uninterruptible(
+		Effect.gen(function* () {
+			if (registry.get(changingAtom)) return yield* unavailable
+			registry.set(signingOutAtom, true)
+			registry.set(outcomeAtom, Option.none())
+			startChange()
+			return yield* Effect.ensuring(
+				commits.withPermit(
+					Effect.gen(function* () {
+						const ended = yield* host.endSession
+						const result = Option.match(yield* host.offline?.wipe ?? Effect.succeedNone, {
+							onNone: () => ended,
+							onSome: problem => ({...ended, cleanup: problem})
+						})
+						Atom.batch(() => {
+							registry.set(sealedAtom, ended.local === 'unconfirmed')
+							registry.set(outcomeAtom, Option.some(result))
+						})
+						return result
+					})
+				),
+				Effect.sync(() => {
+					registry.set(signingOutAtom, false)
+					finishChange()
+				})
+			)
+		})
+	)
+
+	return {
+		account: accountAtom,
+		authenticate,
+		blocked: blockedAtom,
+		check,
+		commit,
+		credentials: credentialsAtom,
+		outcome: outcomeAtom,
+		recheck,
+		returned,
+		savedSession: savedSessionAtom,
+		signOut,
+		signingOut: signingOutAtom
+	}
 }

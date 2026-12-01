@@ -14,8 +14,6 @@ import {hues} from '@deslop/components/styles'
 import {ListDetail, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
-import {SignOut} from '@deslop/runtime/client/shell'
-import {AuthError} from '@deslop/runtime/shared/auth'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
@@ -165,7 +163,7 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 			.attrs({'aria-label': 'Write a note', autofocus: '', maxlength: '20000', placeholder: 'Write a note'})
 			.value(screen.draft)
 	}),
-	stage: (h, screen, options) =>
+	stage: (h, screen, options, notice) =>
 		h.div.class('stash-workspace').children(
 			ListDetail<never, never>(h, {
 				...options,
@@ -181,6 +179,7 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 					Option.getOrUndefined
 				)
 			}),
+			notice,
 			report(h, screen)
 		),
 	status,
@@ -283,31 +282,9 @@ const layerDevice = Layer.provide(
 	FetchHttpClient.layer
 )
 
-// Auth's own sign-out answers with a redirect, which fetch shows as an opaque response with status 0; the page reloads to ask who it is again.
-const layerSignOut = Layer.provide(
-	SignOut.toLayer(
-		Effect.map(HttpClient.HttpClient, client =>
-			Effect.fnUntraced(function* () {
-				const response = yield* pipe(
-					client.post('/auth/sign-out'),
-					Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-					Effect.mapError(cause => AuthError.make({cause, message: 'Auth could not confirm sign-out'}))
-				)
-				if (response.status !== 0) return yield* AuthError.make({message: 'Auth could not confirm sign-out'})
-				location.reload()
-				return true
-			})
-		)
-	),
-	FetchHttpClient.layer
-)
-
 mountPage(StashRoute, root =>
 	Layer.provide(
 		BrowserHost.mount(App, Router.props(StashRoute), root),
-		Layer.provideMerge(
-			layerStash,
-			Layer.mergeAll(layerDevice, layerSignOut, layerWebShell('stash', {autoSignIn: false}))
-		)
+		Layer.provideMerge(layerStash, Layer.merge(layerDevice, layerWebShell('stash', {autoSignIn: false})))
 	)
 )

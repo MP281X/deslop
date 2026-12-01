@@ -7,7 +7,6 @@ import {AsyncResult} from 'effect/reactivity'
 
 import type {ToolbarAction} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
-import {signOutState} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
@@ -48,7 +47,6 @@ export const notesFields = {
 	route: StashRoute,
 	save: Schema.UndefinedOr(Schema.Struct({problem: Schema.UndefinedOr(Schema.String)})),
 	selected: Schema.UndefinedOr(NoteItem.json),
-	...signOutState.fields,
 	tag: Schema.UndefinedOr(TagName)
 }
 
@@ -181,7 +179,7 @@ function detailActions(state: NotesModel) {
 	] satisfies readonly ToolbarAction[]
 }
 
-function queueActions(state: NotesModel) {
+function queueActions(state: NotesModel, signingOut: boolean) {
 	return [
 		{
 			id: 'queue-options',
@@ -193,7 +191,7 @@ function queueActions(state: NotesModel) {
 					pipe(
 						AsyncResult.value(state.account),
 						Option.filter(account => account.signOut),
-						Option.map(() => ({disabled: state.pending, id: 'sign-out', label: 'Sign out'}))
+						Option.map(() => ({disabled: state.pending || signingOut, id: 'sign-out', label: 'Sign out'}))
 					)
 				)
 			],
@@ -230,7 +228,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 			rows: Array.map(visibleNotes(state), note => rowOf(note, now, state.pending))
 		},
 		pending: state.pending,
-		queueActions: queueActions(state),
+		queueActions: (signingOut: boolean) => queueActions(state, signingOut),
 		// Nothing is saved yet, which the screen answers with its empty view rather than a line in the list.
 		queueEmpty: AsyncResult.isSuccess(state.notes) && Array.isReadonlyArrayEmpty(allNotes(state)),
 		queueNotice: queueNotice(state),

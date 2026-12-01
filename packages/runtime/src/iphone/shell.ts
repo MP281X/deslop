@@ -2,14 +2,13 @@ import 'react-native/Libraries/Core/setUpXHR'
 
 import type {Router} from '@effect/ui'
 
-import {Boolean, Effect, Layer, Option, Schema, pipe} from 'effect'
+import {Effect, Layer, Option, Schema, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
-import type {HttpClient} from 'effect/http'
-import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {openAuthSessionAsync} from 'expo-web-browser'
 import {fetch} from 'expo/fetch'
+import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 
@@ -18,11 +17,10 @@ import type {IPhoneLink} from '@deslop/components/native/router'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {layerSocketProtocol} from '#client/protocol.ts'
-import {Authenticate, OpenUrl, SignOut, SignOutSession, layerShell} from '#client/shell.ts'
-import {iphoneSession, isSignOutConfirmed, secureSession} from '#iphone/session.ts'
+import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
+import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerUpdates} from '#iphone/updates.ts'
-import {AuthError, isDenied} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
 class OpenUrlError extends Schema.TaggedError<OpenUrlError>()('OpenUrlError', {
@@ -42,66 +40,8 @@ export type IPhoneOffline = {
 type AccountText = typeof AccountText.Type
 const AccountText = Schema.fromJsonString(Account)
 
-// Auth's answer while it comes, the kept account while Auth cannot be reached, and nothing while the session ends.
-function offlineAccount(read: Effect.Effect<Account, AuthError, HttpClient.HttpClient>, offline: IPhoneOffline) {
-	const cachedAtom = Atom.keepAlive(
-		Atom.make(Effect.map(offline.read, Option.flatMap(Schema.decodeOption(AccountText))))
-	)
-	const signingOutAtom = Atom.make(false)
-	const checkedAtom = Atom.runtime(FetchHttpClient.layer).atom(get =>
-		pipe(
-			read,
-			Effect.tap(account =>
-				pipe(
-					Schema.encodeEffect(AccountText)(account),
-					Effect.flatMap(offline.write),
-					Effect.ignore({log: 'Warn', message: 'The offline account could not be saved'}),
-					Effect.andThen(Effect.sync(() => get.registry.refresh(cachedAtom)))
-				)
-			),
-			Effect.tapError(error => {
-				if (!isDenied(error)) return Effect.void
-				return Effect.andThen(
-					offline.clear,
-					Effect.sync(() => get.registry.refresh(cachedAtom))
-				)
-			})
-		)
-	)
-	const accountAtom = Atom.readable(
-		get => {
-			const result = get(checkedAtom)
-			if (get(signingOutAtom)) return AsyncResult.initial<Account, AuthError>()
-			if (AsyncResult.isSuccess(result)) return result
-			if (Option.exists(AsyncResult.error(result), isDenied)) return result
-			return Option.match(AsyncResult.value(get(cachedAtom)), {
-				onNone: () => result,
-				onSome: snapshot => Option.match(snapshot, {onNone: () => result, onSome: user => AsyncResult.success(user)})
-			})
-		},
-		refresh => refresh(checkedAtom)
-	)
-	// Wipes what the iPhone kept, and reads the account again with nothing shown meanwhile.
-	const wipe = Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry) {
-		const wiped = yield* offline.wipe
-		registry.refresh(cachedAtom)
-		registry.set(signingOutAtom, true)
-		yield* Effect.ensuring(
-			pipe(
-				Effect.sync(() => registry.refresh(checkedAtom)),
-				Effect.andThen(AtomRegistry.getResult(registry, checkedAtom, {suspendOnWaiting: true})),
-				Effect.ignore({log: 'Warn', message: 'The account could not be read again after sign-out'})
-			),
-			Effect.sync(() => registry.set(signingOutAtom, false))
-		)
-		return wiped
-	})
-	return {accountAtom, wipe}
-}
-
-// Everything an iPhone app takes from its name: its origins and scheme, the session, the router that follows `<name>://` links, and the shell's sign-in. `replace` names the routes a link replaces instead of pushing, `link` reads the links of its own that a path cannot say, `linkScheme` is the scheme of a build whose links differ from the name's, such as a development build, and `confirmsSignOut` the statuses of Auth's answer that count as ending the session elsewhere, 200 to 399 unless named. The session lives in the app's own Keychain unless `store` names another, as Stash's, shared with its share extension, and `offline` keeps the account for a start without a network.
+// Everything an iPhone app takes from its name: its origins and scheme, the Keychain session and router.
 export function layerIPhoneShell<Routes extends Router.Routes>(options: {
-	readonly confirmsSignOut?: (status: number) => boolean
 	readonly link?: (url: string) => Option.Option<IPhoneLink>
 	readonly linkScheme?: string
 	readonly name: string
@@ -117,45 +57,60 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		openAuthSessionAsync,
 		WebSocket
 	)
-	const read = session.readIPhoneAccount(fetch)
-	const offline = Option.map(Option.fromUndefinedOr(options.offline), kept => ({kept, ...offlineAccount(read, kept)}))
-	return Layer.mergeAll(
-		layerShell(
-			layerSocketProtocol(session.layerIPhoneSocket),
-			Option.match(offline, {
-				onNone: () => Atom.runtime(FetchHttpClient.layer).atom(read),
-				onSome: found => found.accountAtom
-			}),
-			false
-		),
-		Authenticate.toLayer(() => session.signIn),
-		Layer.provide(
-			SignOutSession.toLayer(
-				Effect.gen(function* () {
-					const registry = yield* AtomRegistry.AtomRegistry
-					return request =>
-						Effect.gen(function* () {
-							const status = yield* Effect.mapError(session.signOut(fetch), cause =>
-								AuthError.make({cause, message: request.failure})
+	const offline = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(options.offline), kept => ({
+			clear: kept.clear,
+			read: pipe(
+				kept.read,
+				Effect.map(Option.flatMap(Schema.decodeOption(AccountText))),
+				Effect.flatMap(found =>
+					Option.match(found, {
+						onNone: () => Effect.succeedNone,
+						onSome: account => {
+							if (!account.signOut) return Effect.succeed(found)
+							return Effect.map(Effect.option(session.hasSession), checked =>
+								Option.filter(found, () => Option.contains(checked, true))
 							)
-							const confirmed = (options.confirmsSignOut ?? isSignOutConfirmed)(status)
-							const kept = yield* Option.match(offline, {
-								onNone: () => Effect.succeed(true),
-								onSome: found => found.wipe(registry)
-							})
-							return yield* Boolean.match(kept, {
-								onFalse: () =>
-									Option.match(offline, {
-										onNone: () => Effect.succeed(confirmed),
-										onSome: found => Effect.fail(AuthError.make({message: found.kept.failure}))
-									}),
-								onTrue: () => Effect.succeed(confirmed)
-							})
-						})
-				})
+						}
+					})
+				)
 			),
-			AtomRegistry.layer
-		),
+			save: Effect.fnUntraced(function* (account: Account) {
+				yield* pipe(
+					Schema.encodeEffect(AccountText)(account),
+					Effect.flatMap(kept.write),
+					Effect.ignore({log: 'Warn', message: 'The offline account could not be saved'})
+				)
+			}),
+			wipe: Effect.map(kept.wipe, wiped => Option.liftPredicate(kept.failure, () => !wiped))
+		}))
+	)
+	const shell = layerShell(
+		layerSocketProtocol(session.layerIPhoneSocket),
+		{
+			acceptSignIn: session.acceptSignIn,
+			endSession: session.signOut(fetch),
+			hasSession: session.hasSession,
+			...Option.match(Option.fromUndefinedOr(offline), {onNone: () => ({}), onSome: kept => ({offline: kept})}),
+			read: session.readIPhoneAccount(fetch)
+		},
+		false
+	)
+	const foreground = Layer.effectDiscard(
+		Effect.gen(function* () {
+			const account = yield* Shell
+			yield* Effect.acquireRelease(
+				Effect.sync(() =>
+					AppState.addEventListener('change', state => {
+						if (state === 'active') account.recheck()
+					})
+				),
+				subscription => Effect.sync(() => subscription.remove())
+			)
+		})
+	)
+	return Layer.mergeAll(
+		pipe(foreground, Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
 		layerUpdates,
 		OpenUrl.toLayer(request =>
 			Effect.ignore(
@@ -177,8 +132,3 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		})
 	)
 }
-
-// An app's sign out: Auth's answer through the shell's session, whether or not Auth confirmed it.
-export const layerSignOut = SignOut.toLayer(
-	Effect.map(SignOutSession, signOut => () => signOut({failure: 'Could not clear the session'}))
-)

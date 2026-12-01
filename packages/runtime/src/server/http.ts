@@ -27,9 +27,18 @@ import {registerIPhoneUpdates} from '#server/iphone-update.ts'
 import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {appName, packageMetadata} from '#server/package.ts'
 import {recordRpcContracts, recordToolContracts} from '#server/probe.ts'
-import {FRAME_HEADERS, failureOptions, upgradeOnlyHeaders} from '#shared/auth.ts'
+import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import {RpcStream, layerRpcStream} from '#shared/rpc.ts'
-import {ACCOUNT_PATH, Account, MANIFEST_PATH, MCP_PATH, RPC_PATH, RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
+import {
+	ACCOUNT_PATH,
+	Account,
+	MANIFEST_PATH,
+	MCP_PATH,
+	RPC_PATH,
+	RUNTIME_PATH,
+	RuntimeConfig,
+	SIGN_OUT_PATH
+} from '#shared/schema.ts'
 import {layerOtlp} from '#shared/telemetry.ts'
 
 const LOOPBACK = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$/iu
@@ -123,7 +132,7 @@ export const layerRoutes = HttpRouter.use(router =>
 			'GET',
 			ACCOUNT_PATH,
 			Effect.gen(function* () {
-				const account = yield* Effect.result(auth.account((yield* HttpServerRequest.HttpServerRequest).headers))
+				const account = yield* Effect.result(auth.recheck((yield* HttpServerRequest.HttpServerRequest).headers))
 				if (Result.isFailure(account)) return HttpServerResponse.empty(failureOptions(account.failure, 401))
 				return yield* HttpServerResponse.schemaJson(Account)(account.success, {headers: {'cache-control': 'no-store'}})
 			})
@@ -144,7 +153,7 @@ export const layerRoutes = HttpRouter.use(router =>
 			const client = yield* HttpClient.HttpClient
 			yield* router.add(
 				'POST',
-				'/auth/sign-out',
+				SIGN_OUT_PATH,
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
 					if (request.headers['origin'] !== new URL(canonical).origin) {
@@ -160,7 +169,14 @@ export const layerRoutes = HttpRouter.use(router =>
 						}),
 						Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
 						Effect.timeout('10 seconds'),
-						Effect.map(HttpServerResponse.fromClientResponse),
+						Effect.map(response => {
+							if (!isSignOutConfirmed(response.status)) return HttpServerResponse.empty({status: 503})
+							// Fetch masks redirects, including their status. The proxy has seen Auth's answer and can attest to it.
+							return HttpServerResponse.mergeCookies(
+								HttpServerResponse.empty({headers: {'cache-control': 'no-store'}, status: 204}),
+								response.cookies
+							)
+						}),
 						Effect.tapError(() => Effect.logWarning('Auth did not confirm sign-out')),
 						Effect.catch(() =>
 							Effect.succeed(

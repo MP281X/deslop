@@ -14,7 +14,7 @@ import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
 import {ListDetail, NativeImage, Toolbar, black, fold, native, styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {hues} from '@deslop/components/styles'
-import {layerIPhoneShell, layerSignOut} from '@deslop/runtime/iphone/shell'
+import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {OpmApp} from '#app'
 import type {OpmScreen} from '#app'
@@ -322,7 +322,8 @@ const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.
 								.prop('statusBarHidden', !screen.bars)
 								.prop('homeIndicatorHidden', !screen.bars)
 								.children(reader, header(h, screen, parts.toolbar))
-					)
+					),
+				parts.notice
 			)
 	},
 	tile: (h, screen, row) => Tile(h, screen, row)
@@ -330,8 +331,7 @@ const drawing: OpmUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.
 
 const App = OpmApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))
 
-// The iPhone reports its push-to-start tokens, and asks Auth itself to end the shared session.
-const layerActions = Layer.mergeAll(Layer.succeed(ChapterTokens, tokens), layerSignOut)
+const layerTokens = Layer.succeed(ChapterTokens, tokens)
 
 const layerShell = layerIPhoneShell({
 	link: chapterLink,
@@ -344,6 +344,6 @@ const layerShell = layerIPhoneShell({
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(OpmRoute)),
-		Layer.provideMerge(layerOpm, Layer.provideMerge(layerActions, layerShell))
+		Layer.provideMerge(layerOpm, Layer.merge(layerTokens, layerShell))
 	)
 )

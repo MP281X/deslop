@@ -81,11 +81,15 @@ export class Auth extends Context.Service<
 	Auth,
 	{
 		readonly account: (headers: Headers.Headers) => Effect.Effect<Account, AuthError>
+		readonly recheck: (headers: Headers.Headers) => Effect.Effect<Account, AuthError>
 		readonly user: (headers: Headers.Headers) => Effect.Effect<User, AuthError>
 	}
 >()('@deslop/runtime/server/auth') {
 	// A socket stays its person's only while Auth keeps naming them, checked again every five minutes.
-	static readonly makeContext = (account: (headers: Headers.Headers) => Effect.Effect<Account, AuthError>) => {
+	static readonly makeContext = (
+		account: (headers: Headers.Headers) => Effect.Effect<Account, AuthError>,
+		recheck = account
+	) => {
 		function user(headers: Headers.Headers, options?: Tracer.SpanOptionsNoTrace) {
 			return pipe(
 				Effect.suspend(() => account(headers)),
@@ -94,7 +98,7 @@ export class Auth extends Context.Service<
 			)
 		}
 		return pipe(
-			Context.make(Auth, Auth.of({account, user})),
+			Context.make(Auth, Auth.of({account, recheck, user})),
 			Context.add(
 				RpcAuth,
 				RpcAuth.of((effect, request) =>
@@ -161,14 +165,14 @@ export class Auth extends Context.Service<
 							timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
 						}
 					)
-					return Auth.makeContext(
-						Effect.fn('Auth.account')(function* (headers: Headers.Headers) {
-							return yield* Cache.get(
-								answers,
-								yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(identifyRequestOf(headers))
-							)
+					function lookup(refresh: boolean) {
+						return Effect.fn('Auth.account')(function* (headers: Headers.Headers) {
+							const key = yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(identifyRequestOf(headers))
+							if (refresh) yield* Cache.invalidate(answers, key)
+							return yield* Cache.get(answers, key)
 						}, asAuthError('The request could not be read'))
-					)
+					}
+					return Auth.makeContext(lookup(false), lookup(true))
 				})
 			)
 		})

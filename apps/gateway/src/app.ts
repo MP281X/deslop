@@ -1,4 +1,5 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
+import type {View} from '@effect/ui'
 
 import {Array, Boolean, Effect, Function, Option, Redacted, Result, Schema, String, pipe} from 'effect'
 
@@ -6,8 +7,8 @@ import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
-import {endSignOut, selection, shellApp, signOutNotice, signOutState, startSignOut} from '@deslop/runtime/client/shell'
+import type {Absent, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import {selection, shellApp} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame, timeFrameMenu} from '@deslop/runtime/shared/time'
@@ -34,8 +35,7 @@ const Model = Schema.Struct({
 	fieldError: Schema.UndefinedOr(Schema.String),
 	fieldVersion: Schema.Int,
 	menuFeedback: Schema.UndefinedOr(Schema.String),
-	route: GatewayRoute,
-	...signOutState.fields
+	route: GatewayRoute
 })
 
 const Message = UiSchema.TaggedEnum({
@@ -51,7 +51,6 @@ const Message = UiSchema.TaggedEnum({
 	CopyFeedback: {text: Schema.String},
 	CopyFeedbackExpired: {},
 	Route: {route: GatewayRoute},
-	SignedOut: signOutState.signedOut,
 	SubmitField: {entry: Entry}
 })
 type Message = typeof Message.Type
@@ -97,7 +96,7 @@ function keyDialog(model: Model) {
 	)
 }
 
-function toolbarActions(model: Model, accountCaption: boolean) {
+function toolbarActions(model: Model, accountCaption: boolean, signingOut: boolean) {
 	const range = periodOf(model.route)
 	const account = Option.getOrUndefined(AsyncResult.value(model.account))
 	// The caption only says whose session the sign out ends, so it never opens a menu alone.
@@ -111,7 +110,7 @@ function toolbarActions(model: Model, accountCaption: boolean) {
 					Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
 				)
 			),
-			{id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right' as const}
+			{disabled: signingOut, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right' as const}
 		]
 	})
 	return [
@@ -132,7 +131,7 @@ const Screen = Component.define({
 	message: Message,
 	model: Model,
 	name: 'Gateway',
-	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: GatewayRoute, signIns: Schema.optionalKey(Schema.Int)})
+	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: GatewayRoute})
 }).make({
 	init: initial => ({
 		account: AsyncResult.initial(),
@@ -145,8 +144,7 @@ const Screen = Component.define({
 		mcpUsage: AsyncResult.initial(),
 		menuFeedback: undefined,
 		route: initial.props.route,
-		servers: AsyncResult.initial(),
-		...signOutState.init
+		servers: AsyncResult.initial()
 	}),
 	parts: (p, model) => {
 		const keys = readGroup(model.keys, model.aiUsage, 'AI keys', keyRows)
@@ -187,14 +185,16 @@ const Screen = Component.define({
 			// The rows are not selectable; the shared list still wants the selection's parts.
 			selection: selection(p, {back: Message.Back(), id: undefined, open: false, select: () => Message.Back()}),
 			servers,
-			signOutProblem: signOutNotice(model, p.props.signIns),
 			submit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 				el.on(
 					event,
 					readEntry(text, entry => Message.SubmitField({entry}))
 				)
 			),
-			toolbar: (accountCaption: boolean) => ({actions: toolbarActions(model, accountCaption), choose})
+			toolbar: (accountCaption: boolean, signingOut: boolean) => ({
+				actions: toolbarActions(model, accountCaption, signingOut),
+				choose
+			})
 		}
 	},
 	subscriptions: state => {
@@ -273,7 +273,6 @@ const Screen = Component.define({
 					})
 				)
 			}
-			if (message.id === 'sign-out') return startSignOut($, outcome => Message.SignedOut(outcome))
 			if (
 				!Schema.is(TimeFrame)(message.id) ||
 				!GatewayRoute.isAnyOf(['Home'])($.model.route) ||
@@ -312,7 +311,6 @@ const Screen = Component.define({
 			return $.evolve({busy: true}).run(runAction(Action.cases.SaveKey.make({input: {secret: Redacted.make(value)}})))
 		},
 		Servers: ($, message) => $.evolve({servers: message.result}),
-		SignedOut: ($, message) => endSignOut($, message, $.props.signIns),
 		SubmitField: ($, message) => {
 			if ($.model.busy) return $.model
 			const value = String.trim(Redacted.value(message.entry))
@@ -337,12 +335,44 @@ const Screen = Component.define({
 	}
 })
 
-export type GatewayScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
-
-export const GatewayApp = shellApp({
+const app = shellApp({
 	every: '1 minute',
 	missing: 'Page not found',
 	name: 'Gateway',
 	props: Schema.Struct({route: GatewayRoute}),
 	screen: Screen
 })
+
+export type GatewayScreen = Omit<AppScreen<Component.Headless.Parts<typeof Screen>>, 'toolbar'> & {
+	readonly signOutProblem: string | Absent
+	readonly toolbar: (accountCaption: boolean) => ToolbarOptions
+}
+
+export function GatewayApp<V extends View.Elements, R>(
+	elements: View.Vocabulary<V>,
+	view: (h: View.WithTags<never, unknown, V>, screen: GatewayScreen) => View.Content<never, R>
+) {
+	return app(elements, (h, screen) => {
+		const accountSignOut = screen.accountSignOut
+		return view(h, {
+			...screen,
+			signOutProblem: accountSignOut.problem,
+			toolbar: accountCaption => {
+				const toolbar = screen.toolbar(accountCaption, accountSignOut.pending)
+				return {
+					actions: toolbar.actions,
+					choose: (el, event, idOf) =>
+						accountSignOut.press(
+							toolbar.choose(el, event, payload => {
+								const id = idOf(payload)
+								if (id === 'sign-out') return undefined
+								return id
+							}),
+							event,
+							payload => idOf(payload) === 'sign-out'
+						)
+				}
+			}
+		})
+	})
+}

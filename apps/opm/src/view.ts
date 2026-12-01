@@ -2,7 +2,7 @@ import {Array, Boolean, Function} from 'effect'
 
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, ToolbarOptions} from '@deslop/components/model'
-import {problemScreen, shellProblem} from '@deslop/components/shell'
+import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 import {styles} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
@@ -28,6 +28,7 @@ export type OpmUi<H, C, S> = Components<H, C, S> & {
 			library: ListOptions<C>
 			// The chapters beside the reader, while the page is wide and the list shown.
 			list: PaneLeaf<C> | Absent
+			notice: PaneLeaf<C> | Absent
 			reader: PaneLeaf<C> | Absent
 			toolbar: ToolbarOptions
 		}
@@ -94,6 +95,7 @@ export function Workspace<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S
 	return ui.stage(host, screen, {
 		library: libraryOf(host, screen, ui),
 		list: besideOf(host, screen, ui),
+		notice: accountNotice(host, ui, screen.accountSignOut.problem),
 		reader: readerOf(host, screen, ui),
 		toolbar: {actions: toolbarOf(screen), choose: screen.choose}
 	})

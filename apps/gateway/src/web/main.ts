@@ -11,9 +11,7 @@ import {hues} from '@deslop/components/styles'
 import {Icon} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
-import {SignOut} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
-import {submitSignOut} from '@deslop/runtime/web/client'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {GatewayApp} from '#app'
@@ -141,20 +139,20 @@ const drawing: GatewayUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Conten
 
 const App = GatewayApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
 
-function leave(navigate: () => void) {
-	return Effect.andThen(Effect.sync(navigate), Effect.never)
-}
-
-// The page leaves for the gateway's own address and for Auth's sign-out, and copies the MCP URL to the clipboard.
+// The page leaves for the gateway's own address and copies the MCP URL to the clipboard.
 const layerActions = Layer.mergeAll(
-	Open.toLayer(request => leave(() => location.assign(request.path))),
+	Open.toLayer(request =>
+		Effect.andThen(
+			Effect.sync(() => location.assign(request.path)),
+			Effect.never
+		)
+	),
 	Copy.toLayer(() =>
 		Effect.tryPromise({
 			catch: cause => AuthError.make({cause, message: 'Couldn’t copy MCP URL'}),
 			try: () => navigator.clipboard.writeText(`${location.origin}/mcp`)
 		})
-	),
-	SignOut.toLayer(() => leave(submitSignOut))
+	)
 )
 
 mountPage(GatewayRoute, root =>

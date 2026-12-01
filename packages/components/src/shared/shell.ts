@@ -2,8 +2,7 @@ import {Boolean, Function, Option, pipe} from 'effect'
 
 import type {Components} from '#src/shared/components.ts'
 import type {Absent, ListOptions, Press, Selection} from '#src/shared/model.ts'
-
-export type Problem = {readonly back: boolean; readonly signIn: boolean; readonly text: string}
+import {card} from '#src/shared/styles.ts'
 
 // The screen in place of an app's content when the shell finds a refusal or a sign-in to make, a link that leads nowhere, or the app has a read to retry.
 export function problemScreen<H, C, S>(
@@ -13,6 +12,7 @@ export function problemScreen<H, C, S>(
 		readonly back?: Press
 		readonly retry?: Press
 		readonly signIn?: {readonly press: Press; readonly running: boolean}
+		readonly signOut?: {readonly pending: boolean; readonly press: Press} | Absent
 		readonly signOutProblem?: string | Absent
 		readonly text: string
 	}
@@ -40,6 +40,11 @@ export function problemScreen<H, C, S>(
 					Option.toArray
 				),
 				...pipe(
+					Option.fromUndefinedOr(problem.signOut),
+					Option.map(action => ui.button(host, {disabled: action.pending, label: 'Sign out', press: action.press})),
+					Option.toArray
+				),
+				...pipe(
 					Option.fromUndefinedOr(problem.signOutProblem),
 					Option.map(text => ui.notice(host, text)),
 					Option.toArray
@@ -54,36 +59,63 @@ export function shellProblem<H, C, S>(
 	host: H,
 	ui: Components<H, C, S>,
 	screen: {
+		readonly accountSignOut?: {
+			readonly canEndRefusedSession: boolean
+			readonly pending: boolean
+			readonly press: Press
+			readonly problem: string | Absent
+		}
 		readonly authenticate: Press
-		readonly problem: Problem | Absent
+		readonly problem: {readonly back: boolean; readonly signIn: boolean; readonly text: string} | Absent
 		readonly selection: Pick<Selection, 'back'>
 		readonly signingIn: boolean
-		readonly signOutProblem?: string | Absent
 	}
 ) {
-	if (screen.problem === undefined) return undefined
+	const problem = screen.problem
+	if (problem === undefined) return undefined
+	const endRefused = !problem.back && !problem.signIn && screen.accountSignOut?.canEndRefusedSession === true
+	const notice = screen.accountSignOut?.problem
 	return problemScreen(host, ui, {
-		signOutProblem: screen.signOutProblem,
-		text: screen.problem.text,
-		...Boolean.match(screen.problem.back, {onFalse: () => ({}), onTrue: () => ({back: screen.selection.back})}),
-		...Boolean.match(screen.problem.signIn, {
+		signOut: Option.getOrUndefined(Option.liftPredicate(screen.accountSignOut, () => endRefused)),
+		signOutProblem: Option.getOrUndefined(Option.liftPredicate(notice, text => text !== problem.text)),
+		text: problem.text,
+		...Boolean.match(problem.back, {onFalse: () => ({}), onTrue: () => ({back: screen.selection.back})}),
+		...Boolean.match(problem.signIn, {
 			onFalse: () => ({}),
 			onTrue: () => ({signIn: {press: screen.authenticate, running: screen.signingIn}})
 		})
 	})
 }
 
+// A sign-out the server did not confirm can leave an admitted account usable; keep the warning over the content.
+export function accountNotice<H, C, S>(host: H, ui: Components<H, C, S>, text: string | Absent) {
+	if (text === undefined) return undefined
+	return ui.view(
+		host,
+		{
+			style: {
+				backgroundColor: card,
+				borderRadius: 8,
+				bottom: 40,
+				left: 12,
+				pointerEvents: 'none',
+				position: 'absolute',
+				right: 12,
+				zIndex: 1
+			}
+		},
+		[ui.notice(host, text)]
+	)
+}
+
 // An app's whole screen: the shell's problem when there is one, else its list beside its detail.
 export function workspace<H, C, S>(
 	host: H,
 	ui: Components<H, C, S>,
-	screen: {
-		readonly authenticate: Press
+	screen: Parameters<typeof shellProblem>[2] & {
 		readonly id: string | Absent
 		readonly loading: boolean
-		readonly problem: Problem | Absent
 		readonly selection: Selection
-		readonly signingIn: boolean
 	},
 	options: {
 		readonly detail: ListOptions<C>['detail']
