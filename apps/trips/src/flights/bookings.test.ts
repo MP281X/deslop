@@ -240,16 +240,38 @@ function seatedPass(seat: string) {
 	return SavedFlight.make({...FLIGHT, travellers: [{...alex(Option.some(seat)), boardingPass: true, seatOnPass: true}]})
 }
 
-it('keeps a saved pass seat when merging an unnumbered duplicate into a named e-ticket', () => {
+it('keeps a saved pass seat when assigning the first e-ticket to the unnumbered rows', () => {
 	const numbered = {...alex(Option.some('12A')), ticket: Option.some('1250000000001')}
 
 	const saved = mergeBooking(
-		[SavedFlight.make({...FLIGHT, travellers: [numbered, ...seatedPass('13B').travellers]})],
+		[SavedFlight.make({...FLIGHT, travellers: [alex(Option.some('12A')), ...seatedPass('13B').travellers]})],
 		[ticket([{...numbered, seat: Option.some('14C')}])]
 	)
 	assert.deepStrictEqual(saved.flights[0]?.travellers, [
 		{...numbered, boardingPass: true, seat: Option.some('13B'), seatOnPass: true}
 	])
+})
+
+it('gives unnumbered rows to a new e-ticket without touching a different e-ticket', () => {
+	const first = {...alex(Option.some('12A')), ticket: Option.some('1250000000001')}
+	const second = {...alex(Option.some('14C')), ticket: Option.some('1250000000002')}
+	const unnumbered = [alex(Option.some('15D')), alex(Option.some('16E'))]
+	const held = ticket([first, ...unnumbered])
+	assert.deepStrictEqual(upsert([held], [ticket([second])])[0]?.travellers, [first, second])
+	const reissued = {...first, seat: Option.some('14C')}
+	assert.deepStrictEqual(upsert([held], [ticket([reissued])])[0]?.travellers, [reissued, ...unnumbered])
+})
+
+it('keeps one unnumbered traveller alongside the different e-tickets', () => {
+	const first = {...alex(Option.some('12A')), ticket: Option.some('1250000000001')}
+	const second = {...alex(Option.some('13B')), ticket: Option.some('1250000000002')}
+	const revised = alex(Option.some('14C'))
+	const incoming = ticket([revised])
+	const held = ticket([first, second, alex(Option.some('15D')), alex(Option.some('16E'))])
+	assert.deepStrictEqual(upsert([held], [incoming])[0]?.travellers, [first, second, revised])
+	const added = upsert([ticket([first, second])], [incoming])
+	assert.deepStrictEqual(added[0]?.travellers, [first, second, revised])
+	assert.deepStrictEqual(upsert(added, [incoming]), added)
 })
 
 it('keeps the seat printed on the pass over the seat in the confirmation regardless of order', () => {

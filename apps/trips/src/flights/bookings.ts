@@ -116,18 +116,14 @@ function evidenceBetween(held: Traveller, incoming: Traveller) {
 	} satisfies Evidence
 }
 
-function surest<A extends Candidate>(candidates: readonly A[]) {
+// An incomplete identity that could mean either of two travellers changes neither.
+function chosen<A extends Candidate>(candidates: readonly A[]) {
 	return pipe(
 		candidates,
 		Array.match({onEmpty: () => [], onNonEmpty: found => [Array.max(found, bySurety)]}),
-		Array.flatMap(best => Array.filter(candidates, candidate => bySurety(candidate, best) === 0))
+		Array.flatMap(best => Array.filter(candidates, candidate => bySurety(candidate, best) === 0)),
+		best => Option.filter(Array.head(best), () => best.length === 1)
 	)
-}
-
-// A rebooking that could mean either of two travellers moves neither.
-function chosen(candidates: readonly Candidate[]) {
-	const best = surest(candidates)
-	return Option.filter(Array.head(best), () => best.length === 1)
 }
 
 // The boarding-pass badge alone says nothing about where the seat came from.
@@ -193,10 +189,6 @@ function joined(seating: Seating, incoming: SavedTraveller) {
 
 type SeatMatch = Candidate & {readonly traveller: SavedTraveller}
 
-function sameNamedBooking(match: SeatMatch) {
-	return match.evidence.name && match.evidence.code
-}
-
 // Fold the saved facts in their existing order, then update the first place with the incoming document.
 function seatedMatches(seating: Seating, incoming: SavedTraveller, matches: Array.NonEmptyReadonlyArray<SeatMatch>) {
 	const first = Array.headNonEmpty(matches)
@@ -216,6 +208,16 @@ function seatedMatches(seating: Seating, incoming: SavedTraveller, matches: Arra
 	}
 }
 
+// On a named booking, an exact e-ticket wins; otherwise the import takes the unnumbered rows before choosing to join.
+function seatNamedBooking(seating: Seating, incoming: SavedTraveller, named: Array.NonEmptyReadonlyArray<SeatMatch>) {
+	const exact = Array.filter(named, match => match.evidence.ticket)
+	if (Array.isArrayNonEmpty(exact)) return seatedMatches(seating, incoming, exact)
+	const unnumbered = Array.filter(named, match => Option.isNone(ticketOf(match.traveller)))
+	if (Array.isArrayNonEmpty(unnumbered)) return seatedMatches(seating, incoming, unnumbered)
+	if (Option.isNone(ticketOf(incoming)) && named.length === 1) return seatedMatches(seating, incoming, named)
+	return joined(seating, incoming)
+}
+
 // A seat never identifies a person, even when the ticket leaves their name or reference out.
 function seat(seating: Seating, incoming: SavedTraveller) {
 	return Option.getOrElse(wholeReservation(seating, incoming), () => {
@@ -224,6 +226,8 @@ function seat(seating: Seating, incoming: SavedTraveller) {
 			index,
 			traveller
 		}))
+		const named = Array.filter(held, match => match.evidence.name && match.evidence.code)
+		if (Array.isArrayNonEmpty(named)) return seatNamedBooking(seating, incoming, named)
 		const candidates = Array.filter(
 			held,
 			match =>
@@ -234,24 +238,9 @@ function seat(seating: Seating, incoming: SavedTraveller) {
 					!differ(nameOf(match.traveller), nameOf(incoming)))
 		)
 		if (Array.isArrayEmpty(candidates)) return joined(seating, incoming)
-		return Array.match(surest(candidates), {
-			onEmpty: () => seating,
-			onNonEmpty: best => {
-				const first = Array.headNonEmpty(best)
-				// Collapse saved duplicates in the named booking, but a missing number cannot unite different e-tickets.
-				if (sameNamedBooking(first)) {
-					const named = Array.filter(held, sameNamedBooking)
-					const tickets = Array.dedupe(
-						Array.getSomes([ticketOf(incoming), ...Array.map(named, match => ticketOf(match.traveller))])
-					)
-					if (Array.isArrayNonEmpty(named) && named.length > 1 && tickets.length <= 1) {
-						return seatedMatches(seating, incoming, named)
-					}
-					if (first.evidence.ticket) return seatedMatches(seating, incoming, best)
-				}
-				if (best.length === 1) return seatedMatches(seating, incoming, best)
-				return seating
-			}
+		return Option.match(chosen(candidates), {
+			onNone: () => seating,
+			onSome: match => seatedMatches(seating, incoming, [match])
 		})
 	})
 }
