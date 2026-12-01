@@ -7,7 +7,7 @@ import {destructiveActions} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
-import {hairline, ink, status, styles} from '@deslop/components/styles'
+import {colors, styles} from '@deslop/components/styles'
 
 import {Dialog} from '#app'
 import type {TripsScreen} from '#app'
@@ -123,19 +123,19 @@ function clippedRoute<H, C, S>(host: H, ui: TripsUi<H, C, S>, row: FlightRow, ti
 	const clockSuffix = / · (\d{2}:\d{2})$/u
 	const time = Option.getOrUndefined(Option.map(String.match(clockSuffix)(subtitle), found => found[1]))
 	const titleColor = Boolean.match(row.muted, {
-		onFalse: Function.constant(ink),
+		onFalse: Function.constant(colors.ink),
 		onTrue: Function.constant(styles.line.color)
 	})
 	const captionColor = Boolean.match(row.item.problem?.status === 'error', {
 		onFalse: Function.constant(styles.line.color),
-		onTrue: Function.constant(status.error)
+		onTrue: Function.constant(colors.error)
 	})
 	return {
 		item: {id: row.item.id, line: '', title: ''},
 		// The custom content replaces the row's empty lead, including its gap.
 		trailing: ui.view(host, {style: {...COLUMN, flexBasis: '100%', marginLeft: -styles.rowBody.gap, minWidth: 0}}, [
 			ui.view(host, {style: styles.titleLine}, [
-				...present(row.item.problem, found => dot(host, ui, status[found.status])),
+				...present(row.item.problem, found => dot(host, ui, colors[found.status])),
 				ui.text(host, {...styles.title, color: titleColor}, title)
 			]),
 			ui.view(host, {style: {...ACROSS, alignSelf: 'flex-end', gap: 6}}, [
@@ -244,14 +244,14 @@ function figure<H, C, S>(
 ) {
 	return ui.view(host, {style: {...COLUMN, gap: 4, paddingBlock: padding.block, paddingInline: padding.inline}}, [
 		ui.view(host, {style: styles.titleLine}, [
-			...present(heroStatus(hero), found => dot(host, ui, status[found])),
+			...present(heroStatus(hero), found => dot(host, ui, colors[found])),
 			ui.text(host, styles.line, hero.label)
 		]),
 		ui.view(host, {style: {...ACROSS, alignItems: 'baseline', flexWrap: 'wrap', gap: 8}}, [
 			ui.text(
 				host,
 				{
-					color: ink,
+					color: colors.ink,
 					fontSize: 34,
 					fontWeight: '700',
 					lineHeight: 40,
@@ -310,7 +310,7 @@ function itineraryRows<H extends View.HelperBase<never, unknown>, C extends View
 function place<H, C, S>(host: H, ui: TripsUi<H, C, S>, at: BoardingPass['from'], side: typeof END | typeof START) {
 	const [time, day] = String.split(at.time, ' ')
 	return ui.view(host, {style: {...COLUMN, flex: 1, minWidth: 0, ...side}}, [
-		ui.text(host, {color: ink, fontSize: 40, fontWeight: '700', lineHeight: 46}, at.code),
+		ui.text(host, {color: colors.ink, fontSize: 40, fontWeight: '700', lineHeight: 46}, at.code),
 		ui.text(host, styles.line, at.city),
 		ui.view(host, {style: {...ACROSS, alignItems: 'baseline', gap: 4}}, [
 			ui.text(host, styles.headline, time),
@@ -330,7 +330,7 @@ function tear<H, C, S>(host: H, ui: TripsUi<H, C, S>, facts: BoardingPass['facts
 				decorative: true,
 				style: {
 					borderBottomWidth: 0,
-					borderColor: hairline,
+					borderColor: colors.rule,
 					borderLeftWidth: 0,
 					borderRightWidth: 0,
 					borderStyle: 'dashed',
@@ -363,7 +363,7 @@ function passCard<H, C, S>(host: H, ui: TripsUi<H, C, S>, pass: BoardingPass) {
 			]),
 			...present(pass.status, state =>
 				ui.view(host, {style: {...ACROSS, gap: 6}}, [
-					...present(state.problem, found => dot(host, ui, status[found])),
+					...present(state.problem, found => dot(host, ui, colors[found])),
 					ui.text(host, styles.line, state.text)
 				])
 			)

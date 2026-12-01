@@ -10,10 +10,10 @@ import {NavigateMenu} from './layout.ts'
 import {overlineLogoSize} from '#src/shared/components.ts'
 import type {RowOptions} from '#src/shared/model.ts'
 import {RowModel} from '#src/shared/model.ts'
-import {hairline, ink, status, styles} from '#src/shared/styles.ts'
+import {colors, styles} from '#src/shared/styles.ts'
 
 // A row, and for one with actions the menu a right click or key opens beside it.
-export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
+export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>, hue = colors.ink) {
 	const element = Option.match(Option.fromUndefinedOr(options.select), {
 		onNone: () => h.div,
 		onSome: select => select(Button(h), 'click', options.item.id)
@@ -22,7 +22,7 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 		...webStyle(styles.title),
 		...TRUNCATE,
 		color: Boolean.match(options.muted === true, {
-			onFalse: Function.constant(ink),
+			onFalse: Function.constant(colors.ink),
 			onTrue: Function.constant(styles.line.color)
 		})
 	}
@@ -65,6 +65,7 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 				.class('design-row')
 				.style({
 					...webStyle(styles.row),
+					'--design-row-hue': hue,
 					backgroundColor: 'var(--design-row-background)',
 					border: '0',
 					boxSizing: 'border-box',
@@ -80,7 +81,7 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 					options.cover,
 					// The hairline is clear beside a selected row.
 					h.span
-						.style({...webStyle(styles.rowBody), borderTop: `.5px solid var(--design-row-rule, ${hairline})`})
+						.style({...webStyle(styles.rowBody), borderTop: `.5px solid var(--design-row-rule, ${colors.rule})`})
 						.children(
 							h.span
 								.style(webStyle(styles.lead))
@@ -113,7 +114,7 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 										.style(webStyle(styles.titleLine))
 										.children(
 											row.status !== undefined &&
-												h.span.style({...webStyle(styles.dot), backgroundColor: status[row.status]}),
+												h.span.style({...webStyle(styles.dot), backgroundColor: colors[row.status]}),
 											h.span.style(title).children(row.title)
 										),
 									row.line !== '' &&
@@ -122,7 +123,7 @@ export function Row<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
 												...line,
 												color: Boolean.match(row.status === 'error', {
 													onFalse: Function.constant(line.color),
-													onTrue: Function.constant(status.error)
+													onTrue: Function.constant(colors.error)
 												})
 											})
 											.children(row.line),

@@ -7,8 +7,8 @@ import {BrowserHost, Html} from '@effect/ui/html'
 import {Array, Boolean, Effect, Function, Layer} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {hues, muted} from '@deslop/components/styles'
-import {Icon, WatchLayout, status, webStyle} from '@deslop/components/web'
+import {colors, hues} from '@deslop/components/styles'
+import {Icon, WatchLayout, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
@@ -68,8 +68,8 @@ function Waterfall<M>(h: H<M>, screen: ScopeScreen, chart: Chart) {
 								.attr('aria-hidden', 'true')
 								.style({
 									backgroundColor: Boolean.match(bar.failed, {
-										onFalse: Function.constant(BAR_FILL),
-										onTrue: Function.constant(status.error)
+										onFalse: Function.constant(`light-dark(${colors.accent.scope}, ${BAR_FILL})`),
+										onTrue: Function.constant(colors.error)
 									}),
 									left: `${bar.left - bar.hit.left}px`,
 									width: `${bar.bar}px`
@@ -95,7 +95,7 @@ function Waterfall<M>(h: H<M>, screen: ScopeScreen, chart: Chart) {
 const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...webComponents<never>({hue: hues.scope}),
 	chart: Waterfall,
-	chevron: h => h.span.style({color: muted, display: 'flex'}).children(Icon(h, 'chevron.down', 14)),
+	chevron: h => h.span.style({color: colors.secondary, display: 'flex'}).children(Icon(h, 'chevron.down', 14)),
 	code: {fontFamily: 'ui-monospace, "SF Mono", "Geist Mono Variable", monospace', overflowWrap: 'anywhere'},
 	entry: (h, id, title, row) => h.div.key(id).attr('title', title).children(row),
 	link: (h, _screen, field, style) =>

@@ -1,6 +1,6 @@
 import {Array, Boolean, Function, Option, pipe} from 'effect'
 
-import {hairline, ink, muted, status, styles} from '@deslop/components/styles'
+import {colors, styles} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
 import type {ScopeUi} from '#view'
@@ -25,17 +25,17 @@ function attribute<H, C, S>(
 	field: SpanDetail['fields'][number],
 	index: number
 ) {
-	const value = {...ui.code, ...styles.line, color: muted, textAlign: 'right'} as const
+	const value = {...ui.code, ...styles.line, color: colors.secondary, textAlign: 'right'} as const
 	return ui.view(host, {key: field.id}, [
 		...Boolean.match(index === 0, {
 			onFalse: () => [
-				ui.view(host, {decorative: true, style: {backgroundColor: hairline, height: 0.5, marginInline: 16}}, [])
+				ui.view(host, {decorative: true, style: {backgroundColor: colors.rule, height: 0.5, marginInline: 16}}, [])
 			],
 			onTrue: Array.empty
 		}),
 		ui.view(host, {style: {...ROW, flexWrap: 'wrap', rowGap: 4}}, [
 			ui.view(host, {style: {flexBasis: 200, flexGrow: 1, flexShrink: 1, minWidth: 0}}, [
-				ui.text(host, {...ui.code, ...styles.line, color: ink}, field.label)
+				ui.text(host, {...ui.code, ...styles.line, color: colors.ink}, field.label)
 			]),
 			ui.view(host, {style: {flexBasis: 270, flexGrow: 1.35, flexShrink: 1, minWidth: 0}}, [
 				Option.match(Option.fromUndefinedOr(field.url), {
@@ -55,7 +55,7 @@ function failure<H, C, S>(host: H, ui: ScopeUi<H, C, S>, error: {message: string
 			ui.chip(host, {problem: true, symbol: 'exclamationmark.circle'}),
 			ui.view(host, {style: {display: 'flex', flex: 1, flexDirection: 'column', gap: 3, minWidth: 0}}, [
 				ui.text(host, {...styles.title, fontWeight: '600'}, error.title),
-				ui.text(host, {...ui.code, ...styles.line, color: status.error}, error.message)
+				ui.text(host, {...ui.code, ...styles.line, color: colors.error}, error.message)
 			])
 		])
 	)
@@ -80,7 +80,7 @@ function logs<H, C, S>(
 						{
 							...ui.code,
 							...styles.line,
-							color: Boolean.match(log.failed, {onFalse: () => ink, onTrue: () => status.error})
+							color: Boolean.match(log.failed, {onFalse: () => colors.ink, onTrue: () => colors.error})
 						},
 						log.text
 					)

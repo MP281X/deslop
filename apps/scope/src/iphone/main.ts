@@ -11,10 +11,12 @@ import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {NativeImage, black, ink, status, styles} from '@deslop/components/native'
+import {NativeImage} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {symbols} from '@deslop/components/native/symbols.gen'
-import {hues, muted} from '@deslop/components/styles'
+import {NativeTheme, nativeColor, nativeStyle} from '@deslop/components/native/theme'
+import {colors, hues} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/styles'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
@@ -29,14 +31,21 @@ import {BAR, BAR_FILL, LANE, SCALE} from '#traces/screen.ts'
 import type {Chart} from '#traces/screen.ts'
 
 const SCALE_STYLE = {
-	color: styles.line.color,
 	fontFamily: 'ui-monospace',
 	fontSize: SCALE,
 	fontVariant: ['tabular-nums'],
 	lineHeight: 16
 } as const satisfies Native.TextStyle
 
-function Waterfall<M>(h: Native.H<M>, screen: ScopeScreen, chart: Chart) {
+function Waterfall<M>(h: Native.H<M>, screen: ScopeScreen, chart: Chart, scheme: Scheme) {
+	const ink = nativeColor(scheme, colors.ink)
+	const canvas = nativeColor(scheme, colors.canvas)
+	const error = nativeColor(scheme, colors.error)
+	const fill = Boolean.match(scheme === 'light', {
+		onFalse: Function.constant(BAR_FILL),
+		onTrue: () => nativeColor(scheme, colors.accent.scope)
+	})
+	const axis = {...SCALE_STYLE, color: nativeColor(scheme, colors.quiet)}
 	return h.view.style({gap: 3, paddingBlock: 12, paddingInline: 14}).children(
 		h.view
 			.style({flexDirection: 'row', justifyContent: 'space-between', paddingTop: 3})
@@ -45,9 +54,7 @@ function Waterfall<M>(h: Native.H<M>, screen: ScopeScreen, chart: Chart) {
 				pipe(
 					chart.ticks,
 					Array.filter((_tick, index) => index % 2 === 0 || Dimensions.get('window').width >= 600),
-					Array.map(tick =>
-						h.text.key(`${tick.ratio}`).style(SCALE_STYLE).prop('numberOfLines', 1).children(tick.label)
-					)
+					Array.map(tick => h.text.key(`${tick.ratio}`).style(axis).prop('numberOfLines', 1).children(tick.label))
 				)
 			),
 		screen
@@ -55,8 +62,12 @@ function Waterfall<M>(h: Native.H<M>, screen: ScopeScreen, chart: Chart) {
 			.style({height: chart.height, position: 'relative'})
 			.prop('accessibilityLabel', 'Spans')
 			.children(
-				Array.map(chart.bars, bar =>
-					Pressable(h, {
+				Array.map(chart.bars, bar => {
+					const label = Boolean.match(bar.failed || scheme === 'light', {
+						onFalse: Function.constant(ink),
+						onTrue: Function.constant(canvas)
+					})
+					return Pressable(h, {
 						element: screen.selectSpan(
 							screen.selectSpan(h.view, 'accessibilityTap', locatorOf(bar.span)),
 							'press',
@@ -75,10 +86,10 @@ function Waterfall<M>(h: Native.H<M>, screen: ScopeScreen, chart: Chart) {
 								.style({
 									alignItems: 'flex-start',
 									backgroundColor: Boolean.match(bar.failed, {
-										onFalse: Function.constant(BAR_FILL),
-										onTrue: Function.constant(status.error)
+										onFalse: Function.constant(fill),
+										onTrue: Function.constant(error)
 									}),
-									borderColor: ink,
+									borderColor: label,
 									borderRadius: 4,
 									borderWidth: Boolean.match(bar.selected, {
 										onFalse: Function.constant(0),
@@ -95,14 +106,7 @@ function Waterfall<M>(h: Native.H<M>, screen: ScopeScreen, chart: Chart) {
 								.children(
 									bar.place === 'inside' &&
 										h.text
-											.style({
-												...SCALE_STYLE,
-												color: Boolean.match(bar.failed, {
-													onFalse: Function.constant(ink),
-													onTrue: Function.constant(black)
-												}),
-												paddingInline: 5
-											})
+											.style({...SCALE_STYLE, color: label, paddingInline: 5})
 											.prop('numberOfLines', 1)
 											.children(bar.label)
 								),
@@ -122,33 +126,38 @@ function Waterfall<M>(h: Native.H<M>, screen: ScopeScreen, chart: Chart) {
 									.prop('numberOfLines', 1)
 									.children(bar.label)
 						)
-				)
+				})
 			)
 	)
 }
 
-const drawing: ScopeUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
-	...nativeComponents<never>({hue: hues.scope}),
-	chart: Waterfall,
-	chevron: () =>
-		NativeImage<never>()
-			.style({height: 14, width: 14})
-			.prop('resizeMode', 'contain')
-			.prop('source', [{height: 14, scale: 1, uri: symbols['chevron.down'], width: 14}])
-			.prop('tintColor', muted),
-	code: {fontFamily: 'ui-monospace'},
-	entry: (_h, _id, _title, row) => row,
-	link: (h, screen, field, style) =>
-		Pressable(h, {
-			element: screen.openLink(screen.openLink(h.view, 'accessibilityTap', field.url), 'press', field.url),
-			props: {pressedStyle: {opacity: 0.68}}
-		})
-			.prop('accessible', true)
-			.prop('accessibilityRole', 'link')
-			.children(h.text.style({...style, textDecorationLine: 'underline'}).children(field.value))
-}
-
-const App = scopeApp(true)(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))
+const App = scopeApp(true)(Native.vocabulary, (h, workspace) =>
+	NativeTheme(h, scheme => {
+		const drawing: ScopeUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
+			...nativeComponents<never>({hue: hues.scope, scheme}),
+			chart: (host, screen, chart) => Waterfall(host, screen, chart, scheme),
+			chevron: () =>
+				NativeImage<never>()
+					.style({height: 14, width: 14})
+					.prop('resizeMode', 'contain')
+					.prop('source', [{height: 14, scale: 1, uri: symbols['chevron.down'], width: 14}])
+					.prop('tintColor', nativeColor(scheme, colors.secondary)),
+			code: {fontFamily: 'ui-monospace'},
+			entry: (_h, _id, _title, row) => row,
+			link: (host, screen, field, style) =>
+				Pressable(host, {
+					element: screen.openLink(screen.openLink(host.view, 'accessibilityTap', field.url), 'press', field.url),
+					props: {pressedStyle: {opacity: 0.68}}
+				})
+					.prop('accessible', true)
+					.prop('accessibilityRole', 'link')
+					.children(
+						host.text.style({...nativeStyle(scheme, style), textDecorationLine: 'underline'}).children(field.value)
+					)
+		}
+		return Workspace(h, workspace, drawing)
+	})
+)
 
 const clipboard = CopyTrace.toLayer(request =>
 	Effect.try({

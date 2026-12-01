@@ -211,7 +211,7 @@ export const layerWeb = Layer.unwrap(
 				Effect.succeed(
 					HttpServerResponse.jsonUnsafe(
 						{
-							background_color: '#0d0c0c',
+							...(name === 'Portfolio' && {background_color: '#0d0c0c', theme_color: '#0d0c0c'}),
 							display: 'standalone',
 							// Only the tiled raster: an installed icon must be opaque, and /icon is transparent.
 							icons: [{purpose: 'any', src: '/apple-touch-icon.png', type: 'image/png'}],
@@ -219,8 +219,7 @@ export const layerWeb = Layer.unwrap(
 							name,
 							scope: '/',
 							short_name: name,
-							start_url: '/',
-							theme_color: '#0d0c0c'
+							start_url: '/'
 						},
 						{contentType: 'application/manifest+json', headers: {'cache-control': 'no-cache'}}
 					)

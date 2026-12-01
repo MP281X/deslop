@@ -95,12 +95,12 @@ const Picture = Html.component({
 
 const logos = {
 	tiktok: new URL('./assets/tiktok.svg', import.meta.url).href,
-	x: new URL('./assets/x.svg', import.meta.url).href,
 	youtube: new URL('./assets/youtube.svg', import.meta.url).href
 }
 
 function sourceIcon<M>(h: Html.H<M>, note: Reader) {
 	if (note.kind === 'file' || note.kind === 'note' || note.kind === 'web') return undefined
+	if (note.kind === 'x') return h.span.class('stash-source-logo stash-x-logo').attr('aria-hidden', 'true')
 	return h.img.class('stash-source-logo').attrs({alt: '', src: logos[note.kind]})
 }
 

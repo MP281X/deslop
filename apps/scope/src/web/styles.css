@@ -16,8 +16,8 @@
 	top: 0;
 	z-index: 1;
 	height: 36px;
-	background: #1c1c1e;
-	color: #a1a1a1;
+	background: var(--design-surface);
+	color: var(--design-quiet);
 	font:
 		12px 'SF Mono',
 		'Geist Mono',
@@ -62,7 +62,7 @@
 	border: 0;
 	border-radius: 4px;
 	background: transparent;
-	color: #f4f4f4;
+	color: var(--design-ink);
 	font:
 		12px 'SF Mono',
 		'Geist Mono',
@@ -74,7 +74,7 @@
 
 .scope-mark:focus-visible {
 	z-index: 1;
-	outline: 1px solid #f4f4f4;
+	outline: 1px solid var(--design-ink);
 }
 
 .scope-bar {
@@ -83,11 +83,12 @@
 	align-items: center;
 	overflow: hidden;
 	border-radius: 4px;
+	color: light-dark(var(--design-canvas), var(--design-ink));
 	white-space: nowrap;
 }
 
 .scope-mark[aria-current='true'] .scope-bar {
-	outline: 1px solid #f4f4f4;
+	outline: 1px solid currentColor;
 	outline-offset: -1px;
 }
 
@@ -103,8 +104,8 @@
 	padding-inline: 6px;
 }
 
-.scope-bar-failed span {
-	color: #000;
+.scope-bar-failed {
+	color: var(--design-canvas);
 }
 
 .scope-after {

@@ -30,9 +30,10 @@ import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import {isWide} from '@deslop/components/model'
 import type {PaneLeaf} from '@deslop/components/model'
-import {ListDetail, NativeImage, ink, status, styles} from '@deslop/components/native'
+import {ListDetail, NativeImage} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {card, chipFill, hues} from '@deslop/components/styles'
+import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
+import {Scheme, hues, palettes} from '@deslop/components/styles'
 import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -66,10 +67,8 @@ const StashNative = requireNativeModule<{
 }>('StashNative')
 // oxlint-enable typescript/no-restricted-types
 
-const components = nativeComponents<never>({hue: hues.stash})
-
-// A tag as the iPhone draws it: neutral gray when it is the one filtering, on the colour its place gives it otherwise.
-function TagChip(h: H, screen: StashScreen, options: {count?: number; idle: string; label: string; tag?: TagName}) {
+function TagChip(h: H, screen: StashScreen, scheme: Scheme, options: {count?: number; label: string; tag?: TagName}) {
+	const palette = palettes[scheme]
 	const selected = screen.tag === options.tag
 	const label = Boolean.match(options.count === undefined, {
 		onFalse: () => `${options.label}  ${options.count}`,
@@ -77,7 +76,7 @@ function TagChip(h: H, screen: StashScreen, options: {count?: number; idle: stri
 	})
 	return Pressable(h, {
 		element: screen.filter(screen.filter(h.view, 'press', options.tag), 'accessibilityTap', options.tag),
-		props: {pressedStyle: {backgroundColor: '#2b2b2b'}}
+		props: {pressedStyle: {backgroundColor: palette.raised}}
 	})
 		.prop('accessible', true)
 		.prop('accessibilityLabel', label)
@@ -86,8 +85,8 @@ function TagChip(h: H, screen: StashScreen, options: {count?: number; idle: stri
 		.style({
 			alignItems: 'center',
 			backgroundColor: Boolean.match(selected, {
-				onFalse: Function.constant(options.idle),
-				onTrue: Function.constant('#3a3a3c')
+				onFalse: Function.constant(palette.surface),
+				onTrue: Function.constant(palette.control)
 			}),
 			borderRadius: 17,
 			justifyContent: 'center',
@@ -98,8 +97,8 @@ function TagChip(h: H, screen: StashScreen, options: {count?: number; idle: stri
 			h.text
 				.style({
 					color: Boolean.match(selected, {
-						onFalse: Function.constant(styles.line.color),
-						onTrue: Function.constant(ink)
+						onFalse: Function.constant(palette.secondary),
+						onTrue: Function.constant(palette.ink)
 					}),
 					fontSize: 14,
 					lineHeight: 20
@@ -130,6 +129,7 @@ const Picture = Native.component({
 		height: Schema.Finite,
 		label: Schema.String,
 		path: Schema.String,
+		scheme: Scheme,
 		thumbnail: Schema.Boolean,
 		width: Schema.Finite
 	})
@@ -137,6 +137,7 @@ const Picture = Native.component({
 	init: $ => $.set(undefined).run(load.make({path: $.props.path})),
 	update: {Loaded: ($, input) => $.set(input.uri), Retry: $ => $.set(undefined).run(load.make({path: $.props.path}))},
 	view: (h, uri) => {
+		const palette = palettes[h.props.scheme]
 		const style = {
 			borderRadius: Boolean.match(h.props.thumbnail, {onFalse: Function.constant(0), onTrue: Function.constant(12)}),
 			height: h.props.height,
@@ -146,14 +147,14 @@ const Picture = Native.component({
 			return h.view.style({
 				...style,
 				backgroundColor: Boolean.match(h.props.thumbnail, {
-					onFalse: Function.constant('#181818'),
-					onTrue: Function.constant(chipFill)
+					onFalse: Function.constant(palette.surface),
+					onTrue: Function.constant(palette.raised)
 				})
 			})
 		}
 		if (uri === '') {
 			return h.text
-				.style({...styles.line, ...style})
+				.style({...nativeStyles(h.props.scheme).line, ...style})
 				.on('press', PictureMessage.Retry())
 				.children('Picture unavailable. Tap to retry.')
 		}
@@ -174,7 +175,7 @@ const Gallery = Native.component({
 	message: GalleryMessage,
 	model: Schema.Struct({page: Schema.Int, width: Schema.Finite}),
 	name: 'StashGallery',
-	props: Schema.Struct({paths: Schema.Array(Schema.String)})
+	props: Schema.Struct({paths: Schema.Array(Schema.String), scheme: Scheme})
 }).make({
 	init: () => ({page: 0, width: 0}),
 	update: {
@@ -215,6 +216,7 @@ const Gallery = Native.component({
 										height: 304,
 										label: `Picture ${index + 1} of ${h.props.paths.length}`,
 										path,
+										scheme: h.props.scheme,
 										thumbnail: false,
 										width: model.width
 									}
@@ -223,7 +225,7 @@ const Gallery = Native.component({
 						),
 				h.props.paths.length > 1 &&
 					h.text
-						.style({...styles.line, alignSelf: 'center', fontVariant: ['tabular-nums']})
+						.style({...nativeStyles(h.props.scheme).line, alignSelf: 'center', fontVariant: ['tabular-nums']})
 						.children(`${model.page + 1} / ${h.props.paths.length}`)
 			)
 })
@@ -252,7 +254,8 @@ function inline(h: H, screen: StashScreen, nodes: readonly Markdown.Inline[]): r
 	)
 }
 
-function table(h: H, screen: StashScreen, node: Markdown.Table, key: string) {
+function table(h: H, screen: StashScreen, scheme: Scheme, node: Markdown.Table, key: string) {
+	const styles = nativeStyles(scheme)
 	return h.view
 		.key(key)
 		.style({gap: 6})
@@ -280,12 +283,13 @@ function table(h: H, screen: StashScreen, node: Markdown.Table, key: string) {
 		)
 }
 
-function blocks(h: H, screen: StashScreen, nodes: readonly Markdown.Block[]): readonly Content[] {
+function blocks(h: H, screen: StashScreen, scheme: Scheme, nodes: readonly Markdown.Block[]): readonly Content[] {
+	const styles = nativeStyles(scheme)
 	function nested(content: readonly Markdown.Block[], key: string) {
 		return h.view
 			.key(key)
 			.style({gap: 8, paddingLeft: 12})
-			.children(blocks(h, screen, content))
+			.children(blocks(h, screen, scheme, content))
 	}
 
 	function list(node: Markdown.List, key: string) {
@@ -306,7 +310,7 @@ function blocks(h: H, screen: StashScreen, nodes: readonly Markdown.Block[]): re
 										onTrue: () => `${Option.getOrElse(node.startNumber, Function.constant(1)) + position}.`
 									})
 								),
-							h.view.style({flex: 1, gap: 6}).children(blocks(h, screen, item.blocks))
+							h.view.style({flex: 1, gap: 6}).children(blocks(h, screen, scheme, item.blocks))
 						)
 				)
 			)
@@ -334,35 +338,41 @@ function blocks(h: H, screen: StashScreen, nodes: readonly Markdown.Block[]): re
 					.style(styles.body)
 					.prop('selectable', true)
 					.children(inline(h, screen, node.content)),
-			Table: node => table(h, screen, node, key),
+			Table: node => table(h, screen, scheme, node, key),
 			ThematicBreak: () => h.view.key(key).style({height: 8})
 		})
 	})
 }
 
-function body(h: H, screen: StashScreen, raw: string) {
+function body(h: H, screen: StashScreen, scheme: Scheme, raw: string) {
 	return Result.match(parseBody(raw), {
-		onFailure: () => h.text.style(styles.body).prop('selectable', true).children(raw),
-		onSuccess: document => h.view.style({gap: 12}).children(blocks(h, screen, document.blocks))
+		onFailure: () => h.text.style(nativeStyles(scheme).body).prop('selectable', true).children(raw),
+		onSuccess: document => h.view.style({gap: 12}).children(blocks(h, screen, scheme, document.blocks))
 	})
 }
 
-function problem(h: H, text: string, failed: boolean, retry?: Content) {
+function problem(h: H, scheme: Scheme, text: string, failed: boolean, retry?: Content) {
+	const styles = nativeStyles(scheme)
 	return h.view
 		.style({alignItems: 'center', flexDirection: 'row', gap: 8})
 		.children(
-			failed && h.view.style({...styles.dot, backgroundColor: status.error}),
+			failed && h.view.style({...styles.dot, backgroundColor: palettes[scheme].error}),
 			h.text.style({...styles.line, flexShrink: 1}).children(text),
 			retry
 		)
 }
 
-function report(h: H, screen: StashScreen) {
+function report(
+	h: H,
+	screen: StashScreen,
+	scheme: Scheme,
+	components: Pick<ReturnType<typeof nativeComponents<never>>, 'button'>
+) {
 	if (screen.report === undefined) return undefined
 	return h.view
 		.prop('accessibilityRole', 'alert')
 		.style({
-			backgroundColor: '#202020',
+			backgroundColor: palettes[scheme].surface,
 			borderRadius: 10,
 			bottom: 34,
 			gap: 8,
@@ -371,17 +381,18 @@ function report(h: H, screen: StashScreen) {
 			position: 'absolute',
 			right: 80
 		})
-		.children(h.text.style(styles.body).children(screen.report), reportActions(h, screen, components))
+		.children(h.text.style(nativeStyles(scheme).body).children(screen.report), reportActions(h, screen, components))
 }
 
 // The tags in a capsule floating over the foot of the list, in thumb's reach: opaque, with a hairline, scrolling sideways through every tag.
-function TagBar(h: H, screen: StashScreen) {
+function TagBar(h: H, screen: StashScreen, scheme: Scheme) {
 	if (Array.isReadonlyArrayEmpty(screen.tags)) return undefined
+	const palette = palettes[scheme]
 	return h.view
 		.prop('accessibilityLabel', 'Filter by tag')
 		.style({
-			backgroundColor: card,
-			borderColor: 'rgba(235,235,245,.18)',
+			backgroundColor: palette.surface,
+			borderColor: palette.glassEdge,
 			borderRadius: 24,
 			borderWidth: 0.5,
 			overflow: 'hidden'
@@ -392,65 +403,72 @@ function TagBar(h: H, screen: StashScreen) {
 				.prop('showsHorizontalScrollIndicator', false)
 				.contentContainerStyle({alignItems: 'center', gap: 4, padding: 5})
 				.children(
-					TagChip(h, screen, {idle: card, label: 'All'}),
-					Array.map(screen.tags, entry =>
-						TagChip(h, screen, {idle: card, label: entry.tag, tag: entry.tag}).key(entry.tag)
-					)
+					TagChip(h, screen, scheme, {label: 'All'}),
+					Array.map(screen.tags, entry => TagChip(h, screen, scheme, {label: entry.tag, tag: entry.tag}).key(entry.tag))
 				)
 		)
 }
 
-const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
-	...components,
-	body,
-	denied: h => h.text.style(styles.line).children('Access denied'),
-	header: Function.constUndefined,
-	list: (h, _screen, rows, note) => h.view.children(rows, note),
-	listBar: TagBar,
-	loadingNote: h => components.skeleton(h),
-	meta: (h, note) =>
-		h.view
-			.style({flexDirection: 'row', gap: 10, justifyContent: 'space-between'})
-			.children(
-				h.text.style({...styles.line, flexShrink: 1}).children(note.source),
-				h.text.style({...styles.line, fontVariant: ['tabular-nums']}).children(note.saved)
-			),
-	pictures: (h, note) => Gallery(h, {key: note.id, props: {paths: note.pictures}}),
-	retry: (h, screen, text) => problem(h, text, true, components.button(h, {label: 'Retry', press: screen.retry})),
-	sheet: (h, screen) => ({
-		body: screen
-			.draftInput(h.input, 'input')
-			.style({...styles.body, minHeight: 140})
-			.prop('accessibilityLabel', 'Write a note')
-			.prop('autoFocus', true)
-			.prop('maxLength', 20_000)
-			.prop('multiline', true)
-			.prop('placeholderTextColor', styles.line.color)
-			.placeholder('Write a note')
-			.value(screen.draft),
-		height: 0.8,
-		toolbar: {actions: screen.composeActions, choose: screen.choose}
-	}),
-	stage: (h, screen, options, notice) =>
-		h.view.style(styles.frame).children(ListDetail<never, never>(h, options), notice, report(h, screen)),
-	status: (h, text, failed) => problem(h, text, failed),
-	summary: (h, text) =>
-		h.text
-			.style({...styles.body, color: styles.line.color})
-			.prop('selectable', true)
-			.children(text),
-	tags: (h, screen, tags) =>
-		h.view
-			.style({flexDirection: 'row', flexWrap: 'wrap', gap: 6})
-			.children(
-				Array.map(tags, entry =>
-					TagChip(h, screen, {count: entry.count, idle: card, label: entry.tag, tag: entry.tag}).key(entry.tag)
-				)
-			),
-	thumbnail: (h, path) => Picture(h, {key: path, props: {height: 52, label: '', path, thumbnail: true, width: 52}})
-}
-
-const App = StashApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))
+const App = StashApp(Native.vocabulary, (host, view) =>
+	NativeTheme(host, scheme => {
+		const styles = nativeStyles(scheme)
+		const components = nativeComponents<never>({hue: hues.stash, scheme})
+		const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
+			...components,
+			body: (h, screen, raw) => body(h, screen, scheme, raw),
+			denied: h => h.text.style(styles.line).children('Access denied'),
+			header: Function.constUndefined,
+			list: (h, _screen, rows, note) => h.view.children(rows, note),
+			listBar: (h, screen) => TagBar(h, screen, scheme),
+			loadingNote: h => components.skeleton(h),
+			meta: (h, note) =>
+				h.view
+					.style({flexDirection: 'row', gap: 10, justifyContent: 'space-between'})
+					.children(
+						h.text.style({...styles.line, flexShrink: 1}).children(note.source),
+						h.text.style({...styles.line, fontVariant: ['tabular-nums']}).children(note.saved)
+					),
+			pictures: (h, note) => Gallery(h, {key: note.id, props: {paths: note.pictures, scheme}}),
+			retry: (h, screen, text) =>
+				problem(h, scheme, text, true, components.button(h, {label: 'Retry', press: screen.retry})),
+			sheet: (h, screen) => ({
+				body: screen
+					.draftInput(h.input, 'input')
+					.style({...styles.body, minHeight: 140})
+					.prop('accessibilityLabel', 'Write a note')
+					.prop('autoFocus', true)
+					.prop('maxLength', 20_000)
+					.prop('multiline', true)
+					.prop('placeholderTextColor', styles.line.color)
+					.placeholder('Write a note')
+					.value(screen.draft),
+				height: 0.8,
+				toolbar: {actions: screen.composeActions, choose: screen.choose}
+			}),
+			stage: (h, screen, options, notice) =>
+				h.view
+					.style(styles.frame)
+					.children(ListDetail<never, never>(h, options, scheme), notice, report(h, screen, scheme, components)),
+			status: (h, text, failed) => problem(h, scheme, text, failed),
+			summary: (h, text) =>
+				h.text
+					.style({...styles.body, color: styles.line.color})
+					.prop('selectable', true)
+					.children(text),
+			tags: (h, screen, tags) =>
+				h.view
+					.style({flexDirection: 'row', flexWrap: 'wrap', gap: 6})
+					.children(
+						Array.map(tags, entry =>
+							TagChip(h, screen, scheme, {count: entry.count, label: entry.tag, tag: entry.tag}).key(entry.tag)
+						)
+					),
+			thumbnail: (h, path) =>
+				Picture(h, {key: path, props: {height: 52, label: '', path, scheme, thumbnail: true, width: 52}})
+		}
+		return Workspace(host, view, drawing)
+	})
+)
 
 const activation = Stream.callback<void>(queue =>
 	Effect.acquireRelease(

@@ -2,7 +2,7 @@ import {Array, Boolean, Option, pipe} from 'effect'
 
 import type {Selection, SheetOptions, ToolbarOptions} from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
-import {ink, styles} from '@deslop/components/styles'
+import {colors, styles} from '@deslop/components/styles'
 
 import type {AuthUi, Kind} from '#view'
 
@@ -30,7 +30,7 @@ export type Listed = {choose: ToolbarOptions['choose']; selection: Omit<Selectio
 export function avatarStyle(size: number) {
 	return {
 		alignItems: 'center',
-		backgroundColor: '#2c2c2e',
+		backgroundColor: colors.control,
 		borderRadius: size / 2,
 		display: 'flex',
 		flexShrink: 0,
@@ -86,7 +86,7 @@ export function entryView<H, C, S>(
 						{style: {alignItems: 'flex-end', display: 'flex', flexDirection: 'column', flexShrink: 0, gap: 2}},
 						[
 							ui.view(host, {style: {...styles.chip, borderRadius: 9, paddingInline: 6}}, [
-								ui.text(host, {...styles.line, color: ink, fontSize: 12, fontWeight: '600'}, 'This device')
+								ui.text(host, {...styles.line, color: colors.ink, fontSize: 12, fontWeight: '600'}, 'This device')
 							]),
 							ui.text(host, styles.figure, entry.row.item.trailing)
 						]

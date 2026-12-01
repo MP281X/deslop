@@ -18,6 +18,6 @@ export default {
 	platforms: ['ios'],
 	scheme: origins.scheme,
 	slug: 'scope',
-	userInterfaceStyle: 'dark',
+	userInterfaceStyle: 'automatic',
 	...iphoneUpdates(origins.appOrigin)
 } satisfies ExpoConfig

@@ -13,3 +13,10 @@ declare module 'react-native/Libraries/Utilities/Dimensions' {
 	const Dimensions: typeof ReactNative.Dimensions
 	export default Dimensions
 }
+
+declare module 'react-native/Libraries/Utilities/Appearance' {
+	import type * as ReactNative from 'react-native'
+
+	export const addChangeListener: typeof ReactNative.Appearance.addChangeListener
+	export const getColorScheme: typeof ReactNative.Appearance.getColorScheme
+}

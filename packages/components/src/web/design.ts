@@ -28,7 +28,7 @@ import type {
 	ToolbarMenuItem,
 	ToolbarOptions
 } from '#src/shared/model.ts'
-import {black, card, fold, hairline, ink, status, styles} from '#src/shared/styles.ts'
+import {colors, styles} from '#src/shared/styles.ts'
 
 const FONT = '-apple-system, system-ui, "Geist Variable", sans-serif'
 
@@ -40,7 +40,7 @@ const TRUNCATE: Html.Style = {minWidth: '0', overflow: 'hidden', textOverflow: '
 const FIGURES: Html.Style = {fontVariantNumeric: 'tabular-nums'}
 const ICON_SIZE = 18
 
-export {FIGURES, FONT, MONO, TRUNCATE, WatchLayout, ink, status, styles}
+export {FIGURES, FONT, MONO, TRUNCATE, WatchLayout, styles}
 
 export function webStyle(style: LayoutStyle) {
 	return Record.map(style, (value, key) => {
@@ -50,11 +50,11 @@ export function webStyle(style: LayoutStyle) {
 	})
 }
 
-const control = {...webStyle(styles.control), border: '0', color: ink, cursor: 'pointer', fontFamily: FONT}
+const control = {...webStyle(styles.control), border: '0', color: colors.ink, cursor: 'pointer', fontFamily: FONT}
 // The list header's and the detail row's buttons are 34 px circles; a plain one has no fill.
 const roundControl = {
 	...control,
-	backgroundColor: card,
+	backgroundColor: colors.surface,
 	borderRadius: '17px',
 	flexShrink: '0',
 	height: '34px',
@@ -134,7 +134,7 @@ export function Menu<M>(
 			border: '0',
 			borderRadius: '8px',
 			boxSizing: 'border-box',
-			color: ink,
+			color: colors.ink,
 			fontFamily: FONT,
 			minWidth: '160px',
 			padding: '4px',
@@ -148,7 +148,7 @@ export function Menu<M>(
 					h.div
 						.key(`${item.id}-separator`)
 						.attr('role', 'separator')
-						.style({backgroundColor: fold, height: '1px', margin: '4px 6px'}),
+						.style({backgroundColor: colors.rule, height: '1px', margin: '4px 6px'}),
 				options.choose(
 					Button(h, {props: {disabled: item.disabled}})
 						.key(item.id)
@@ -170,8 +170,8 @@ export function Menu<M>(
 							...control,
 							backgroundColor: 'transparent',
 							color: Boolean.match(item.destructive === true, {
-								onFalse: Function.constant(ink),
-								onTrue: Function.constant(status.error)
+								onFalse: Function.constant(colors.ink),
+								onTrue: Function.constant(colors.error)
 							}),
 							gap: '8px',
 							justifyContent: 'flex-start',
@@ -195,7 +195,7 @@ export function ControlButton<M>(h: Html.H<M>, disabled: boolean | Absent, destr
 		.class('design-control design-button')
 		.attr('type', 'button')
 		.disabled(disabled === true)
-		.style({...webStyle(styles.control), ...(destructive === true && {color: status.error})})
+		.style({...webStyle(styles.control), ...(destructive === true && {color: colors.error})})
 }
 
 export function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
@@ -260,9 +260,9 @@ function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>>) {
 		.style({
 			...webStyle(styles.sheet),
 			border: '0',
-			borderRadius: '20px 20px 0 0',
+			borderRadius: '26px 26px 0 0',
 			boxSizing: 'border-box',
-			colorScheme: 'dark',
+			color: colors.ink,
 			fontFamily: FONT,
 			height: pipe(
 				Option.fromUndefinedOr(options.height),
@@ -305,7 +305,7 @@ function listHeader<M, R>(h: Html.H<M>, parts: ListParts, options: ListOptions<V
 	return h.header
 		.style({
 			alignItems: 'center',
-			backgroundColor: black,
+			backgroundColor: colors.canvas,
 			display: 'flex',
 			flexWrap: 'wrap',
 			gap: '8px',
@@ -338,8 +338,7 @@ function listHeader<M, R>(h: Html.H<M>, parts: ListParts, options: ListOptions<V
 function frame<M>(h: Html.H<M>) {
 	return h.main.style({
 		...webStyle(styles.frame),
-		color: ink,
-		colorScheme: 'dark',
+		color: colors.ink,
 		flexDirection: 'column',
 		fontFamily: FONT,
 		height: '100%',
@@ -430,7 +429,7 @@ function RowSkeleton<M>(h: Html.H<M>, bar: SkeletonBar, index: number) {
 		.children(
 			h.span.style({...webStyle(styles.bone), borderRadius: '9px', flexShrink: '0', height: '36px', width: '36px'}),
 			h.span
-				.style({...webStyle(styles.rowBody), borderTop: `.5px solid ${hairline}`})
+				.style({...webStyle(styles.rowBody), borderTop: `.5px solid ${colors.rule}`})
 				.children(
 					h.span
 						.style({...webStyle(styles.lead), gap: '6px'})
@@ -497,7 +496,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 			.attr('aria-label', 'List')
 			.style({
 				...webStyle(styles.pane),
-				borderInlineEnd: parts.showSidebar && `1px solid ${fold}`,
+				borderInlineEnd: parts.showSidebar && `1px solid ${colors.rule}`,
 				boxSizing: 'border-box',
 				display: Boolean.match(parts.listHidden || (!parts.wide && detailLayout.opened), {
 					onFalse: () => Boolean.match(empty, {onFalse: Function.constant('block'), onTrue: Function.constant('flex')}),
@@ -544,7 +543,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 						h.div
 							.style({
 								alignItems: 'center',
-								backgroundColor: black,
+								backgroundColor: colors.canvas,
 								display: 'flex',
 								gap: '12px',
 								margin: `-${styles.detail.padding}px -${styles.detail.padding}px 0`,

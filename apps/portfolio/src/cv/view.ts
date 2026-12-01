@@ -132,36 +132,41 @@ export function NativeCv(h: H, ui: NativeDrawing, printUrl: string) {
 		onEmit: message => message,
 		props: {printUrl},
 		view: actions =>
-			ui.layout(h, {
-				content: Column(
-					h,
-					'cv',
-					false,
-					CvHeading(h, ui),
-					...cvSections<NativeChild>({
-						education: entry => CvEntry(h, entry),
-						experience: job => CvEntry(h, job, BulletList(h, job.highlights)),
-						languages: languages => h.text.style(styles.cvBody).children(`Languages: ${languages}`),
-						project: project => CvEntry(h, project, h.text.style(styles.cvBody).children(project.description)),
-						projects: section,
-						skill: skill =>
-							h.text
-								.key(skill.area)
-								.style(styles.cvBody)
-								.children(h.text.style({fontWeight: '600'}).children(`${skill.area}: `), skill.items),
-						skills: section,
-						studies: section,
-						work: section
-					})
-				),
-				toolbar: {
-					actions: [
-						{id: 'home', label: 'Portfolio', symbol: 'chevron.left'},
-						{id: 'print', label: 'Open printable CV', symbol: 'doc.text'}
-					],
-					choose: actions.choose
-				}
-			})
+			ui.layout(
+				h,
+				{
+					content: Column(
+						h,
+						'cv',
+						false,
+						CvHeading(h, ui),
+						...cvSections<NativeChild>({
+							education: entry => CvEntry(h, entry),
+							experience: job => CvEntry(h, job, BulletList(h, job.highlights)),
+							languages: languages => h.text.style(styles.cvBody).children(`Languages: ${languages}`),
+							project: project => CvEntry(h, project, h.text.style(styles.cvBody).children(project.description)),
+							projects: section,
+							skill: skill =>
+								h.text
+									.key(skill.area)
+									.style(styles.cvBody)
+									.children(h.text.style({fontWeight: '600'}).children(`${skill.area}: `), skill.items),
+							skills: section,
+							studies: section,
+							work: section
+						})
+					),
+					portfolio: true,
+					toolbar: {
+						actions: [
+							{id: 'home', label: 'Portfolio', symbol: 'chevron.left'},
+							{id: 'print', label: 'Open printable CV', symbol: 'doc.text'}
+						],
+						choose: actions.choose
+					}
+				},
+				'dark'
+			)
 	})
 }
 
