@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Option, Order, Schema, String, pipe} from 'effect'
+import {Array, Boolean, DateTime, Equal, Option, Order, Schema, String, pipe} from 'effect'
 
 import type {RowData, ToolbarAction} from '@deslop/components/model'
 import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
@@ -6,6 +6,7 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {timeFrameLabel, timeFrameMenu} from '@deslop/runtime/shared/time'
 
 import type {Search} from '#reads'
+import {ScopeRoute, levelOf, rangeOf} from '#reads'
 
 import {AppName, Operation, Runtime, SpanId, TraceId} from '#telemetry/contract.ts'
 import type {Overview} from '#telemetry/contract.ts'
@@ -48,6 +49,40 @@ export function sourceSearch(search: Search, app: AppName) {
 		span: Option.none(),
 		trace: Option.none()
 	}
+}
+
+export function routeDepth(route: ScopeRoute, iphone = false) {
+	if (!ScopeRoute.isAnyOf(['Home'])(route)) return undefined
+	if (Option.isSome(route.search.span) && Option.isNone(route.search.trace)) return undefined
+	return levelOf(route.search, iphone)
+}
+
+export function parentSearch(search: Search, iphone: boolean, dismissed: boolean) {
+	if (!dismissed && Option.isSome(search.trace)) {
+		if (Option.isSome(search.span)) return {...search, pane: Option.some('Trace' as const), span: Option.none()}
+		if (iphone && Option.isSome(search.operation)) {
+			return {...search, pane: Option.some('Traces' as const), trace: Option.none()}
+		}
+	}
+	return {
+		...search,
+		operation: Option.none(),
+		pane: Option.none(),
+		side: Option.none(),
+		span: Option.none(),
+		trace: Option.none()
+	}
+}
+
+export function sameParent(previous: ScopeRoute, target: ScopeRoute, iphone: boolean) {
+	return (
+		routeDepth(previous, iphone) === routeDepth(target, iphone) &&
+		rangeOf(previous.search) === rangeOf(target.search) &&
+		(Option.isNone(previous.search.source) || Equal.equals(previous.search.source, target.search.source)) &&
+		Equal.equals(previous.search.operation, target.search.operation) &&
+		Equal.equals(previous.search.side, target.search.side) &&
+		Equal.equals(previous.search.trace, target.search.trace)
+	)
 }
 
 // The app a plain open lands on: the one whose newest failed trace is newest, else the first tab.

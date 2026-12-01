@@ -1,9 +1,25 @@
 import {Component, Mount} from '@effect/ui'
+import type {View} from '@effect/ui'
+import type {Html} from '@effect/ui/html'
 
-import {Array, Boolean, Effect, Function, MutableRef, Option, Predicate, Queue, Stream, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	Effect,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Queue,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
-import type {Absent} from '#src/shared/model.ts'
-import {resized} from '#src/shared/model.ts'
+import {WorkspaceFrame, paneChildren, resized} from '#src/shared/model.ts'
+import type {Absent, ListOptions, ListParts, PaneContent, PaneLeaf} from '#src/shared/model.ts'
 
 export const WatchLayout = Mount.makeStream('WatchDesignLayout', {args: {}}, (node: unknown) =>
 	Stream.callback<ReturnType<typeof resized>>(out =>
@@ -21,6 +37,208 @@ export const WatchLayout = Mount.makeStream('WatchDesignLayout', {args: {}}, (no
 		)
 	)
 )
+
+function seamOf(node: HTMLElement, bounds: DOMRect, columns: boolean, rows: boolean) {
+	const axis = Boolean.match(columns, {
+		onFalse: () => Boolean.match(rows, {onFalse: Function.constUndefined, onTrue: Function.constant('rows' as const)}),
+		onTrue: Function.constant('columns' as const)
+	})
+	if (axis === undefined) return undefined
+	const style = getComputedStyle(node)
+	function pixels(name: string) {
+		return pipe(style.getPropertyValue(name), String.trim, String.replace(/px$/u, ''), Number.parse)
+	}
+	return Option.getOrUndefined(
+		Option.map(Option.all({end: pixels('--design-segment-end'), start: pixels('--design-segment-start')}), span => ({
+			axis,
+			gap: Number.max(0, span.start - span.end),
+			lead: Number.max(0, span.end - Boolean.match(columns, {onFalse: () => bounds.top, onTrue: () => bounds.left}))
+		}))
+	)
+}
+
+// Read the actual seam, including a zero-width fold. A flat viewport reserves nothing.
+export const WatchWorkspace = Mount.makeStream('WatchDesignWorkspace', {args: {}}, (node: unknown) =>
+	Stream.unwrap(
+		Effect.map(Effect.serviceOption(WorkspaceFrame), workspace =>
+			Stream.callback<ReturnType<typeof resized>>(out =>
+				Effect.acquireRelease(
+					Effect.sync(() => {
+						if (!(node instanceof HTMLElement)) throw new TypeError('The workspace mount needs an HTML element')
+						const enabled = Option.isSome(workspace) || node.classList.contains('design-regions')
+						const columns = matchMedia('(horizontal-viewport-segments: 2)')
+						const rows = matchMedia('(vertical-viewport-segments: 2)')
+						function measure() {
+							if (!(node instanceof HTMLElement)) return
+							const bounds = node.getBoundingClientRect()
+							const size = {height: bounds.height, width: bounds.width}
+							if (!enabled) {
+								Queue.offerUnsafe(out, resized(size))
+								return
+							}
+							const seam = seamOf(node, bounds, columns.matches, rows.matches)
+							Queue.offerUnsafe(out, resized({...size, web: {...(seam !== undefined && {seam})}}))
+						}
+						const observer = new ResizeObserver(measure)
+						observer.observe(node)
+						if (enabled) {
+							const probe = node.querySelector('.design-seam-measure')
+							if (probe !== null) observer.observe(probe)
+							columns.addEventListener('change', measure)
+							rows.addEventListener('change', measure)
+							addEventListener('resize', measure)
+						}
+						return () => {
+							observer.disconnect()
+							columns.removeEventListener('change', measure)
+							rows.removeEventListener('change', measure)
+							removeEventListener('resize', measure)
+						}
+					}),
+					release => Effect.sync(release)
+				)
+			)
+		)
+	)
+)
+
+export function secondaryRegion<M, R>(h: Html.H<M>, content: PaneContent<PaneLeaf<View.Input<M, R>>>) {
+	return h.section
+		.class('design-dock-pane design-region')
+		.children(
+			h.div.class('design-pane-scroll').children(h.div.class('design-detail-body').children(paneChildren(content)))
+		)
+}
+
+export function primaryRows<C>(parts: ListParts, options: ListOptions<C>) {
+	const rows = options.list.rows?.(
+		parts.activeId,
+		parts.wide && (options.region === undefined || parts.seam === undefined),
+		parts.listRoomy
+	)
+	if (options.region === undefined || parts.seam !== undefined) return rows
+	return [...paneChildren(rows ?? options.list.empty), ...paneChildren(options.region)]
+}
+
+function scrollFrame(box: HTMLElement) {
+	return {height: box.clientHeight, limit: box.scrollHeight - box.clientHeight, width: box.clientWidth}
+}
+
+// A taller frame can temporarily clamp the scroll. Keep the requested offset until the user moves it.
+const KeepPaneScroll = Mount.makeStream(
+	'KeepDesignPaneScroll',
+	{args: {item: Schema.optional(Schema.String)}},
+	(box: HTMLElement) =>
+		Stream.callback<never>(() =>
+			Effect.acquireRelease(
+				Effect.sync(() => {
+					const offset = MutableRef.make(box.scrollTop)
+					const frame = MutableRef.make(scrollFrame(box))
+					function restore() {
+						MutableRef.set(frame, scrollFrame(box))
+						if (box.clientHeight > 0 && box.scrollTop !== MutableRef.get(offset)) {
+							box.scrollTo({top: MutableRef.get(offset)})
+						}
+					}
+					function remember(event: Event) {
+						if (event.target !== box || box.clientHeight === 0) return
+						const next = scrollFrame(box)
+						const previous = MutableRef.get(frame)
+						if (next.height !== previous.height || next.limit !== previous.limit || next.width !== previous.width) {
+							restore()
+							return
+						}
+						if (
+							MutableRef.get(offset) > next.limit &&
+							Number.between(box.scrollTop - next.limit, {maximum: 1, minimum: -1})
+						) {
+							return
+						}
+						MutableRef.set(offset, box.scrollTop)
+					}
+					// An implicitly focusable scroller can lose focus when its content fits.
+					function keepFocus() {
+						if (box.parentElement?.classList.contains('design-explicit-detail') === true) {
+							box.setAttribute('tabindex', '-1')
+						}
+					}
+					function clearFocus() {
+						box.removeAttribute('tabindex')
+					}
+					const observer = new ResizeObserver(restore)
+					observer.observe(box)
+					Array.forEach(box.children, child => observer.observe(child))
+					box.addEventListener('focus', keepFocus)
+					box.addEventListener('blur', clearFocus)
+					box.addEventListener('scroll', remember)
+					return () => {
+						observer.disconnect()
+						box.removeEventListener('focus', keepFocus)
+						box.removeEventListener('blur', clearFocus)
+						box.removeEventListener('scroll', remember)
+						clearFocus()
+					}
+				}),
+				release => Effect.sync(release)
+			)
+		)
+)
+
+// A hidden row cannot hold DOM focus. Use Back until its selected row is visible again.
+const KeepPaneFocus = Mount.makeStream(
+	'KeepDesignPaneFocus',
+	{args: {item: Schema.UndefinedOr(Schema.String), wide: Schema.Boolean}},
+	(node: HTMLElement, initial, changes) => {
+		const previous = MutableRef.make(initial)
+		const origin = MutableRef.make<HTMLElement | Absent>(undefined)
+		return Stream.drain(
+			Stream.tap(changes, next =>
+				Effect.sync(() => {
+					const prior = MutableRef.getAndSet(previous, next)
+					if (prior.item !== next.item) MutableRef.set(origin, undefined)
+					if (prior.item !== next.item || next.item === undefined || prior.wide === next.wide) return
+					const active: Element | null = node.ownerDocument.activeElement
+					const back = node.querySelector<HTMLElement>('.design-detail .design-back')
+					if (next.wide) {
+						const row = MutableRef.getAndSet(origin, undefined)
+						if (active === back && row?.matches('[aria-current="true"]') === true) row.focus()
+					} else if (
+						active instanceof HTMLElement &&
+						active.closest('.design-list-pane')?.parentElement === node &&
+						active.dataset['motionKey'] === next.item &&
+						back !== null
+					) {
+						MutableRef.set(origin, active)
+						back.focus({preventScroll: true})
+					}
+				})
+			)
+		)
+	}
+)
+
+export function paneGrid<M>(h: Html.H<M>, parts: ListParts, hasRegion: boolean, item?: string) {
+	return h.div
+		.class(
+			'design-panes',
+			parts.bounded && !hasRegion && 'design-bounded',
+			(parts.showSidebar || (hasRegion && parts.seam !== undefined)) && 'design-split'
+		)
+		.onMount(KeepPaneFocus({item, wide: parts.wide}))
+		.attr('data-seam', parts.seam?.axis)
+		.style(
+			Option.match(Option.fromUndefinedOr(parts.seam), {
+				onNone: () => ({}),
+				onSome: seam => ({'--design-tracks': `${seam.lead}px ${seam.gap}px minmax(0, 1fr)`})
+			})
+		)
+}
+
+export function paneScroll<M>(h: Html.H<M>, retain: boolean, item?: string) {
+	const scroll = h.div.key('scroll').class('design-pane-scroll')
+	if (retain) return scroll.onMount(KeepPaneScroll({item}))
+	return scroll
+}
 
 // Takes focus when its element appears.
 export const FocusNode = Mount.make('FocusDesignNode', {}, (node: unknown) =>

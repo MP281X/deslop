@@ -96,13 +96,18 @@ function spendSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, 
 export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
 	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
+	const web = ui.mark !== undefined
+	const spend = spendSection(host, screen, ui)
 	return ui.listDetail(host, {
 		list: {
 			leading: Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(ui.mark), source => ui.image(host, {pixel: true, size: 28, source}))
 			),
 
-			rows: (_active, wide) => [...directories(host, screen, ui, wide), ...spendSection(host, screen, ui)],
+			rows: (_active, wide) => [
+				...directories(host, screen, ui, wide),
+				...Boolean.match(web, {onFalse: () => spend, onTrue: Array.empty})
+			],
 			state: {
 				state: Boolean.match((screen.keys.loading || screen.servers.loading) && screen.aiUsage.rows === undefined, {
 					onFalse: Function.constant('ready'),
@@ -111,7 +116,7 @@ export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 			},
 			title: 'Gateway',
 			// The web, which draws the mark, names the account in the menu.
-			toolbar: screen.toolbar(ui.mark !== undefined),
+			toolbar: screen.toolbar(web),
 			top: ui.view(host, {key: 'header', style: HEADER}, [
 				...pipe(
 					Option.fromUndefinedOr(screen.copyFeedback),
@@ -132,6 +137,7 @@ export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 				)
 			])
 		},
+		region: Boolean.match(web, {onFalse: Function.constUndefined, onTrue: () => spend}),
 		selection: screen.selection,
 		sheet: keySheetOf(host, screen, ui)
 	})

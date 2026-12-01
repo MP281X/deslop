@@ -8,36 +8,25 @@ import {Pressable} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Effect, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
+import {DetailScroll, RestoreDetailScroll} from './detail-scroll.ts'
+import type {DetailScrollParts} from './detail-scroll.ts'
+import {Arrangement, DuoBoard, DuoDisplay, Hinge} from './duo.ts'
+import type {DuoDisplayParts} from './duo.ts'
 import {glassUpdate, hosted, systemList} from './expo-ui.ts'
-import type {ExpoUi} from './expo-ui.ts'
-import {native} from './host.ts'
+import type {ExpoUi, RetainedMenu} from './expo-ui.ts'
+import {SafeArea, Sheet, Stack, displayParts, listArea, listStyle, screen} from './screen.ts'
 import {nativeStyles} from './theme.ts'
 import {PaneToolbar, header} from './toolbar.ts'
 import {UpdateModel} from './update.ts'
 import type {UpdateParts} from './update.ts'
 
 import {ListModel, detailState, readChildren, paneChildren, skeletonRows, splitToolbar} from '#src/shared/model.ts'
-import type {
-	LayoutOptions,
-	ListOptions,
-	ListParts,
-	PaneLeaf,
-	SheetOptions,
-	SkeletonBar,
-	Stale
-} from '#src/shared/model.ts'
+import type {LayoutOptions, ListOptions, ListParts, PaneLeaf, SkeletonBar, Stale} from '#src/shared/model.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
 // What content keeps clear of under the capsule: 40 pt of button in 5 pt of padding and a hairline border, and the 12 pt gap above what it floats over.
 const CAPSULE_CLEARANCE = 51 + 12
-
-const SCREEN_STYLE = {bottom: 0, left: 0, position: 'absolute', right: 0, top: 0} as const satisfies Native.ViewStyle
-
-// Use the linked Fabric views without importing their React components.
-const Stack = native('designStack', 'RNSScreenStack')
-const Screen = native('designScreen', 'RNSScreen')
-const SafeArea = native('designSafeArea', 'RNCSafeAreaView')
 
 // Placeholder bars are one neutral gray, with no sweep and no hue.
 function Bone<M>(h: Native.H<M>, width: Native.ViewStyle['width'], height: number, scheme: Scheme) {
@@ -47,100 +36,6 @@ function Bone<M>(h: Native.H<M>, width: Native.ViewStyle['width'], height: numbe
 // A rounded card holding rows; its first row's hairline falls above the card and is clipped.
 export function Card<M>(h: Native.H<M>, children: readonly Native.NoTextInput<M>[], scheme: Scheme) {
 	return h.view.style(nativeStyles(scheme).card).children(h.view.style({marginTop: -1}).children(...children))
-}
-
-function screen<M>(id: string, backgroundColor: string) {
-	return Screen<M>()
-		.key(id)
-		.style({...SCREEN_STYLE, backgroundColor})
-		.prop('activityState', 2)
-		.prop('screenId', id)
-}
-
-function Sheet<M, R>(
-	h: Native.H<M>,
-	options: SheetOptions<Native.NoTextInput<M, R>>,
-	scheme: Scheme,
-	system?: ExpoUi,
-	keyboardInsets = true
-) {
-	if (!options.open) return undefined
-	const styles = nativeStyles(scheme)
-	const height = options.height ?? 0.4
-	const detents = Boolean.match(system !== undefined && height < 1, {
-		onFalse: () => [height],
-		onTrue: () => [height, 1]
-	})
-	const sheet = Screen<M>()
-		.key('sheet')
-		.style({...SCREEN_STYLE, backgroundColor: styles.sheet.backgroundColor})
-		.prop('activityState', 2)
-		.prop('screenId', 'sheet')
-		.prop('stackPresentation', 'formSheet')
-		.prop('sheetAllowedDetents', detents)
-		.prop('sheetExpandsWhenScrolledToEdge', system !== undefined)
-		.prop('sheetGrabberVisible', options.pending !== true)
-		.prop('gestureEnabled', options.pending !== true)
-	const actions =
-		options.actions !== undefined &&
-		h.view
-			.style({...styles.sheetActions, ...(system !== undefined && {marginTop: 'auto'})})
-			.children(paneChildren(options.actions))
-	const body = h.view.style({...styles.sheet, flex: 1, paddingTop: 24}).children(
-		PaneToolbar(h, scheme, options.toolbar, undefined, system),
-		h.scroll
-			.style(styles.pane)
-			.contentContainerStyle({...(system !== undefined && {flexGrow: 1, gap: 16})})
-			.prop('automaticallyAdjustKeyboardInsets', keyboardInsets)
-			.prop('contentInsetAdjustmentBehavior', 'automatic')
-			.prop(
-				'keyboardShouldPersistTaps',
-				Boolean.match(system !== undefined, {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant('handled' as const)
-				})
-			)
-			.children(
-				h.text.style(styles.heading).prop('accessibilityRole', 'header').children(options.label),
-				paneChildren(options.body),
-				system !== undefined && actions
-			),
-		system === undefined && actions
-	)
-	const element = Boolean.match(options.pending === true, {
-		onFalse: () => options.dismiss(sheet, 'dismissed'),
-		onTrue: Function.constant(sheet)
-	})
-	return element.children(
-		SafeArea<M>()
-			.style(styles.pane)
-			.prop('edges', {bottom: 'off', left: 'additive', right: 'additive', top: 'off'})
-			.children(body)
-	)
-}
-
-function listArea<M>(scheme: Scheme, split = false) {
-	return SafeArea<M>()
-		.style(nativeStyles(scheme).frame)
-		.prop('edges', {
-			bottom: 'off',
-			left: 'additive',
-			right: 'additive',
-			top: Boolean.match(split, {onFalse: Function.constant('off'), onTrue: Function.constant('additive')})
-		})
-}
-
-function listStyle(parts: ListParts, scheme: Scheme) {
-	if (!parts.showSidebar) return nativeStyles(scheme).pane
-	return {
-		borderRightColor: palettes[scheme].rule,
-		borderRightWidth: 1,
-		display: Boolean.match(parts.listHidden, {
-			onFalse: Function.constant('flex' as const),
-			onTrue: Function.constant('none' as const)
-		}),
-		width: parts.splitWidth
-	} satisfies Native.ViewStyle
 }
 
 function RowSkeleton<M>(h: Native.H<M>, bar: SkeletonBar, index: number, scheme: Scheme) {
@@ -340,7 +235,14 @@ export function ListDetail<M, R>(
 	options: ListOptions<Native.NoTextInput<M, R>>,
 	scheme: Scheme,
 	system?: ExpoUi,
-	settings?: {scrollRows?: boolean; sheetKeyboardInsets?: boolean}
+	settings?: {
+		duo?: boolean
+		avoidHinge?: boolean
+		duoMenu?: string
+		rememberDetailScroll?: boolean
+		scrollRows?: boolean
+		sheetKeyboardInsets?: boolean
+	}
 ) {
 	const styles = nativeStyles(scheme)
 	const canvas = palettes[scheme].canvas
@@ -350,11 +252,20 @@ export function ListDetail<M, R>(
 		return nativeControls({scheme}).Notice(h, stale.text, stale.retry)
 	}
 
+	function retainedScroll(id: string, memory?: DetailScrollParts) {
+		const scroll = h.scroll.key(id)
+		if (memory === undefined) return scroll
+		return memory
+			.measure(
+				memory.remember(memory.remember(memory.momentum(scroll, id), 'scrollEndDrag', id), 'momentumScrollEnd', id)
+			)
+			.onMount(RestoreDetailScroll({frame: memory.frame, y: memory.offset(id)}))
+	}
+
 	// The detail scrolls clear of the update capsule.
-	function detail(panel: NonNullable<typeof options.detail>, ready: boolean) {
+	function detail(panel: NonNullable<typeof options.detail>, ready: boolean, memory?: DetailScrollParts) {
 		return (
-			h.scroll
-				.key(detailLayout.props.id ?? 'board')
+			retainedScroll(detailLayout.props.id ?? 'board', memory)
 				.style(styles.pane)
 				.contentContainerStyle({
 					...styles.detail,
@@ -388,7 +299,7 @@ export function ListDetail<M, R>(
 		Option.filter(Option.fromUndefinedOr(options.list.bottom), () => options.list.rows !== undefined)
 	)
 
-	function list(parts: ListParts, ready: boolean) {
+	function list(parts: ListParts, ready: boolean, arranged: boolean, memory?: DetailScrollParts) {
 		// App-drawn cards stay in a scroll view so their own SwiftUI row menus receive the hold.
 		const listSystem = Boolean.match(settings?.scrollRows === true, {
 			onFalse: () => system,
@@ -426,7 +337,7 @@ export function ListDetail<M, R>(
 				return systemList(h, listSystem, h.view.children(title, options.list.top), children, bottom + clearance)
 			}
 			return (
-				h.scroll
+				retainedScroll('rows', memory)
 					.style(styles.pane)
 					.contentContainerStyle({...styles.rows, flexGrow: 1, paddingBottom: foot + clearance})
 					// `automatic` insets a list only while its rows overflow it.
@@ -435,7 +346,17 @@ export function ListDetail<M, R>(
 			)
 		}
 		// The rows keep clear of the bar and of the capsule while it shows over them, not when it floats over the detail beside them.
-		return h.view.style(listStyle(parts, scheme)).children(
+		const style = Boolean.match(arranged, {
+			onFalse: () => listStyle(parts, scheme),
+			onTrue: () => ({
+				...styles.pane,
+				display: Boolean.match(parts.listHidden, {
+					onFalse: Function.constant('flex' as const),
+					onTrue: Function.constant('none' as const)
+				})
+			})
+		})
+		return h.view.style(style).children(
 			parts.showSidebar &&
 				!parts.listHidden &&
 				PaneToolbar(h, scheme, options.list.toolbar, {label: parts.listAction, press: parts.toggleList}, system),
@@ -454,7 +375,13 @@ export function ListDetail<M, R>(
 		)
 	}
 
-	function splitDetail(parts: ListParts, ready: boolean) {
+	function splitDetail(
+		parts: ListParts,
+		update: UpdateParts,
+		arranged: boolean,
+		memory?: DetailScrollParts,
+		menu?: RetainedMenu
+	) {
 		if (!parts.showSidebar || options.detail === undefined) return undefined
 		const listBar = Boolean.match(parts.listHidden, {
 			onFalse: Function.constUndefined,
@@ -466,9 +393,16 @@ export function ListDetail<M, R>(
 				Option.fromUndefinedOr(options.detail.toolbar),
 				Option.map(detailBar => ({
 					...detailBar,
-					actions: Array.filter(
+					actions: pipe(
 						detailBar.actions,
-						action => action.repeatsList !== true || !Array.some(listBar?.actions ?? [], item => item.id === action.id)
+						Array.filter(
+							action =>
+								action.repeatsList !== true || !Array.some(listBar?.actions ?? [], item => item.id === action.id)
+						),
+						Array.map(action => {
+							if (action.id === menu?.id) return {...action, repeatsList: false}
+							return action
+						})
 					)
 				})),
 				Option.getOrUndefined
@@ -486,77 +420,159 @@ export function ListDetail<M, R>(
 						onFalse: Function.constUndefined,
 						onTrue: () => ({label: parts.listAction, press: parts.toggleList})
 					}),
-					system
+					system,
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(menu), entry => ({
+							...entry,
+							id: Boolean.match(listBar !== undefined, {onFalse: () => entry.id, onTrue: () => `detail:${entry.id}`})
+						}))
+					)
 				),
-				detail(options.detail, ready)
+				detail(options.detail, update.ready, memory),
+				arranged && UpdateBar(h, {foot: 0, start: 0}, scheme, update, system)
 			)
 	}
 
-	function workspace(update: UpdateParts) {
-		return ListModel(h, {
-			props: detailLayout.props,
-			view: parts =>
-				parts.layout(h.view.style(styles.frame), 'layout').children(
-					Stack<M>()
-						.style(styles.frame)
-						.prop('nativeContainerBackgroundColor', canvas)
-						.children(
-							screen<M>('list', canvas).children(
-								listArea<M>(scheme, parts.showSidebar).children(
-									h.view.style(styles.panes).children(list(parts, update.ready), splitDetail(parts, update.ready))
-								),
-								Boolean.match(parts.showSidebar, {
-									onFalse: () =>
-										header<M>(
-											system !== undefined || Array.isReadonlyArrayNonEmpty(options.list.toolbar?.actions ?? []),
-											options.list.toolbar,
-											false,
-											Boolean.match(system !== undefined, {
-												onFalse: Function.constUndefined,
-												onTrue: () => ({large: true, title: options.list.title})
-											})
-										),
-									onTrue: () => header<M>(false)
-								})
-							),
-							!parts.wide &&
-								parts.detailVisible &&
-								options.detail !== undefined &&
-								options.selection
-									.back(screen<M>('detail', canvas), 'dismissed')
-									.children(
-										listArea<M>(scheme).children(detail(options.detail, update.ready)),
-										header<M>(
-											true,
-											options.detail.toolbar,
-											false,
-											Boolean.match(system !== undefined, {
-												onFalse: Function.constUndefined,
-												onTrue: () => ({title: ''})
-											})
-										)
-									),
-							options.sheet !== undefined && Sheet(h, options.sheet, scheme, system, settings?.sheetKeyboardInsets)
-						),
-					// Over the detail when the list is beside it, and above the list's bar when that list fills the screen.
-					UpdateBar(
-						h,
-						{
-							foot: Boolean.match(bar !== undefined && !parts.showSidebar && !detailLayout.opened, {
-								onFalse: Function.constant(0),
-								onTrue: Function.constant(76)
-							}),
-							start: Boolean.match(parts.showSidebar && !parts.listHidden, {
-								onFalse: Function.constant(0),
-								onTrue: () => parts.splitWidth
-							})
-						},
-						scheme,
-						update,
-						system
-					)
-				)
-		})
+	function compactDetail(parts: ListParts, update: UpdateParts, memory?: DetailScrollParts, menu?: RetainedMenu) {
+		if (parts.wide || !parts.detailVisible || options.detail === undefined) return undefined
+		const chooser = Option.map(Option.fromUndefinedOr(options.detail.toolbar), detailBar => ({
+			...detailBar,
+			actions: Array.filter(detailBar.actions, action => action.id === menu?.id)
+		}))
+		const navigationBar = Option.map(Option.fromUndefinedOr(options.detail.toolbar), detailBar => ({
+			...detailBar,
+			actions: Array.filter(detailBar.actions, action => action.id !== menu?.id)
+		}))
+		return options.selection.back(screen<M>('detail', canvas), 'dismissed').children(
+			listArea<M>(
+				scheme,
+				Option.exists(chooser, detailBar => Array.isReadonlyArrayNonEmpty(detailBar.actions))
+			).children(
+				PaneToolbar(h, scheme, Option.getOrUndefined(chooser), undefined, system, menu),
+				detail(options.detail, update.ready, memory)
+			),
+			header<M>(
+				true,
+				Option.getOrUndefined(navigationBar),
+				false,
+				Boolean.match(system !== undefined, {onFalse: Function.constUndefined, onTrue: () => ({title: ''})})
+			)
+		)
 	}
-	return UpdateModel(h, {key: 'update', view: workspace})
+
+	function display(frame: ListParts, duo?: DuoDisplayParts) {
+		const compact = duo?.display === 'cover' || (settings?.avoidHinge === true && duo?.halfOpen === true)
+		const arranged = duo?.display === 'inner' && detailLayout.props.hasDetail
+
+		return {
+			active: duo !== undefined && duo.display !== 'ordinary',
+			arranged,
+			parts: displayParts(frame, detailLayout.props, compact, arranged)
+		}
+	}
+
+	function project(
+		frame: ListParts,
+		update: UpdateParts,
+		memory?: DetailScrollParts,
+		duo?: DuoDisplayParts,
+		rowsMemory?: DetailScrollParts
+	) {
+		const layout = display(frame, duo)
+		const split = layout.arranged && !frame.listHidden && system !== undefined
+		function chooser() {
+			if (!layout.active || duo === undefined || settings?.duoMenu === undefined) return undefined
+			return {id: settings.duoMenu, state: duo}
+		}
+		const menu = chooser()
+		const secondary = splitDetail(layout.parts, update, layout.arranged, memory, menu)
+		const rows = list(layout.parts, update.ready, split, rowsMemory)
+		function singleBoard() {
+			const content = listArea<M>(scheme, layout.parts.showSidebar).children(
+				h.view.style(styles.panes).children(rows, secondary)
+			)
+			if (settings?.avoidHinge === true && system !== undefined && duo !== undefined) {
+				return DuoBoard(h, system, duo, content)
+			}
+			return content
+		}
+		function body() {
+			if (!split) {
+				return singleBoard()
+			}
+			return Arrangement(h, system, {
+				primary: listArea<M>(scheme, true).children(rows),
+				secondary: listArea<M>(scheme, true).children(secondary)
+			})
+		}
+
+		// Keep UIKit on the same screen when the device unfolds.
+		const showsDetail = layout.arranged && detailLayout.opened
+		return frame.layout(h.view.style(styles.frame), 'layout').children(
+			Stack<M>()
+				.style(styles.frame)
+				.prop('nativeContainerBackgroundColor', canvas)
+				.children(
+					screen<M>('list', canvas).children(
+						!showsDetail && body(),
+						Boolean.match(layout.parts.showSidebar, {
+							onFalse: () =>
+								header<M>(
+									system !== undefined || Array.isReadonlyArrayNonEmpty(options.list.toolbar?.actions ?? []),
+									options.list.toolbar,
+									false,
+									Boolean.match(system !== undefined, {
+										onFalse: Function.constUndefined,
+										onTrue: () => ({large: true, title: options.list.title})
+									})
+								),
+							onTrue: () => header<M>(false)
+						})
+					),
+					Boolean.match(showsDetail, {
+						onFalse: () => compactDetail(layout.parts, update, memory, menu),
+						onTrue: () => screen<M>('detail', canvas).prop('gestureEnabled', false).children(body(), header<M>(false))
+					}),
+					options.sheet !== undefined && Sheet(h, options.sheet, scheme, system, settings?.sheetKeyboardInsets)
+				),
+			system !== undefined && duo !== undefined && Hinge<M>(system, duo),
+			!layout.arranged &&
+				UpdateBar(
+					h,
+					{
+						foot: Boolean.match(bar !== undefined && !layout.parts.showSidebar && !detailLayout.opened, {
+							onFalse: Function.constant(0),
+							onTrue: Function.constant(76)
+						}),
+						start: Boolean.match(layout.parts.showSidebar && !layout.parts.listHidden, {
+							onFalse: Function.constant(0),
+							onTrue: () => layout.parts.splitWidth
+						})
+					},
+					scheme,
+					update,
+					system
+				)
+		)
+	}
+
+	function workspace(update: UpdateParts, memory?: DetailScrollParts, duo?: DuoDisplayParts) {
+		function panes(rowsMemory?: DetailScrollParts) {
+			return ListModel(h, {props: detailLayout.props, view: parts => project(parts, update, memory, duo, rowsMemory)})
+		}
+		if (duo === undefined || settings?.scrollRows !== true) return panes()
+		return DetailScroll(h, {key: 'list-scroll', props: {id: 'rows'}, view: panes})
+	}
+
+	return UpdateModel(h, {
+		key: 'update',
+		view: update => {
+			function layout(memory?: DetailScrollParts) {
+				if (settings?.duo !== true || system === undefined) return workspace(update, memory)
+				return DuoDisplay(h, {key: 'duo', view: duo => workspace(update, memory, duo)})
+			}
+			if (settings?.rememberDetailScroll !== true) return layout()
+			return DetailScroll(h, {key: 'detail-scroll', props: {id: detailLayout.props.id}, view: layout})
+		}
+	})
 }

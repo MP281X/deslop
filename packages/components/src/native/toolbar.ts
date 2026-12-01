@@ -7,7 +7,7 @@ import {Array, Boolean, Effect, Function, Option, Predicate, Schema, pipe} from 
 import ActionSheetIOS from 'react-native/Libraries/ActionSheetIOS/ActionSheetIOS'
 
 import {glassToolbar} from './expo-ui.ts'
-import type {ExpoUi} from './expo-ui.ts'
+import type {ExpoUi, RetainedMenu} from './expo-ui.ts'
 import {NativeImage, native} from './host.ts'
 import {symbols} from './symbols.gen.ts'
 import {nativeStyles} from './theme.ts'
@@ -233,11 +233,12 @@ export function PaneToolbar<M>(
 	scheme: Scheme,
 	toolbar?: ToolbarOptions,
 	toggle?: {label: string; press: Press},
-	system?: ExpoUi
+	system?: ExpoUi,
+	menu?: RetainedMenu
 ) {
 	const styles = nativeStyles(scheme)
 	if (toggle === undefined && !Array.isReadonlyArrayNonEmpty(toolbar?.actions ?? [])) return undefined
-	if (system !== undefined) return glassToolbar<M>(system, toolbar, toggle)
+	if (system !== undefined) return glassToolbar<M>(system, toolbar, toggle, menu)
 	return h.view
 		.style({
 			...styles.glass,

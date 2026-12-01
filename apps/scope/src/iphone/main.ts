@@ -159,7 +159,13 @@ const App = scopeApp(true)(Native.vocabulary, (h, workspace) =>
 					.children(
 						host.text.style({...nativeStyle(scheme, style), textDecorationLine: 'underline'}).children(field.value)
 					),
-			listDetail: (host, options) => ListDetail(host, options, scheme, system, {scrollRows: true})
+			listDetail: (host, options) =>
+				ListDetail(host, options, scheme, system, {
+					duo: true,
+					duoMenu: 'traces',
+					rememberDetailScroll: true,
+					scrollRows: true
+				})
 		}
 		// In the compact trace the range travels with the detail; beside the operations it belongs to their list.
 		const ranges = Array.filter(workspace.detailToolbar, action => action.id === 'ranges')

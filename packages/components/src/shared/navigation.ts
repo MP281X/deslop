@@ -1,6 +1,8 @@
 import {Router} from '@effect/ui'
 
-import {Array, Effect, Option, Stream, SubscriptionRef, pipe} from 'effect'
+import {Array, Effect, Option, Schema, Stream, SubscriptionRef, pipe} from 'effect'
+
+import type {Absent} from '#src/shared/model.ts'
 
 type AppHistory = {readonly entries: readonly string[]; readonly index: number; readonly seq: number}
 type AppLocation = {readonly action: Router.Action; readonly seq: number; readonly url: string}
@@ -40,20 +42,51 @@ export function move(history: AppHistory, location: AppLocation) {
 	)
 }
 
+export const trackHistory = Effect.gen(function* () {
+	const router = yield* Router.Router
+	const initial = router.location()
+	const history = yield* SubscriptionRef.make<AppHistory>({entries: [initial.url], index: 0, seq: initial.seq})
+	yield* pipe(
+		router.changes,
+		Stream.runForEach(location => SubscriptionRef.update(history, state => move(state, location))),
+		Effect.forkScoped({startImmediately: true})
+	)
+	return Stream.filter(SubscriptionRef.changes(history), state => state.seq >= router.location().seq)
+})
+
+export type RouteIntent = typeof RouteIntent.Type
+export const RouteIntent = Schema.Literals(['back', 'change', 'select'])
+
+// Only an acknowledged Router move records an entry. Resizing is not a navigation intent.
+export function routeDecision<Route>(
+	intent: RouteIntent,
+	from: Route,
+	to: Route,
+	previous: Option.Option<Route>,
+	options: {
+		depth: (route: Route) => number | Absent
+		equal: (left: Route, right: Route) => boolean
+		parent?: (previous: Route, target: Route) => boolean
+	}
+) {
+	const current = options.depth(from)
+	const target = options.depth(to)
+	if (target === undefined || options.equal(from, to)) return undefined
+	if (intent === 'back') {
+		if (Option.exists(previous, route => (options.parent ?? options.equal)(route, to))) return 'back'
+		return 'replace'
+	}
+	if (current === undefined) return undefined
+	if (intent === 'select' && target > current) return 'push'
+	return 'replace'
+}
+
 export function backOrHome(home: Router.Location['route']) {
 	return Effect.gen(function* () {
 		const router = yield* Router.Router
-		const initial = router.location()
-		const history = yield* SubscriptionRef.make<AppHistory>({entries: [initial.url], index: 0, seq: initial.seq})
-		yield* pipe(
-			router.changes,
-			Stream.runForEach(location => SubscriptionRef.update(history, state => move(state, location))),
-			Effect.forkScoped({startImmediately: true})
-		)
+		const history = yield* trackHistory
 		return () =>
-			Stream.runForEachWhile(SubscriptionRef.changes(history), state => {
-				// The location may have changed before the history observer caught up.
-				if (state.seq < router.location().seq) return Effect.succeed(true)
+			Stream.runForEachWhile(history, state => {
 				if (state.index === 0) return Effect.as(router.replace(home), false)
 				return Effect.as(router.back, false)
 			})

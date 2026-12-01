@@ -7,15 +7,13 @@ import {AsyncResult} from 'effect/reactivity'
 import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {
 	OpenUrl,
-	goBack,
-	listBehind,
 	observeDetailPane,
 	observeRead,
-	openItem,
 	readState,
 	selection,
 	shellApp,
-	slide
+	slide,
+	workspaceNavigation
 } from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -35,9 +33,11 @@ import {
 	inventoryFields,
 	inventoryMessages,
 	listItem,
+	listRoute,
 	logsSheet,
 	ownerOf,
 	reachRequest,
+	routeDepth,
 	rowMenu,
 	rowsOf,
 	runJob,
@@ -52,6 +52,7 @@ import {historyStatus, gibOf, metricsFields, metricsMessages, restartReason} fro
 import type {AppRead} from '#metrics/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Apps may be out of date'} as const
+const navigation = workspaceNavigation(DeployRoute, routeDepth, previous => routeDepth(previous) === 0)
 
 // The screen's model and messages: each feature's part, and the route's. The shell owns the session, the clock and the retry.
 type Dialog = typeof Dialog.Type
@@ -71,7 +72,6 @@ const Model = Schema.Struct({
 	dialog: Schema.Option(Dialog),
 	effectiveApp: Schema.Option(AppId),
 	executing: Schema.Boolean,
-	hasListBehind: Schema.Boolean,
 	implicitDetailVisible: Schema.Boolean,
 	requested: Schema.Array(Acknowledgment),
 	route: DeployRoute,
@@ -179,18 +179,15 @@ export function selectHistory(
 		)
 	)
 	const target = appOf(route) ?? Option.getOrUndefined(defaultApp)
-	const effectiveApp = Boolean.match(
-		DeployRoute.isAnyOf(['Home'])(route) && (implicitDetailVisible || isDetail(route)),
-		{
-			onFalse: Option.none,
-			onTrue: () =>
-				pipe(
-					rows,
-					Array.findFirst(row => row.item.id === target),
-					Option.flatMap(row => ownerOf(row.item))
-				)
-		}
-	)
+	const effectiveApp = Boolean.match(routeDepth(route) !== undefined && (implicitDetailVisible || isDetail(route)), {
+		onFalse: Option.none,
+		onTrue: () =>
+			pipe(
+				rows,
+				Array.findFirst(row => row.item.id === target),
+				Option.flatMap(row => ownerOf(row.item))
+			)
+	})
 	return {
 		appHistory: pipe(
 			current.effectiveApp,
@@ -228,19 +225,22 @@ function withRequest(line: string, request?: string) {
 	return pipe([line, request], Array.filter(String.isNonEmpty), Array.join(' · '))
 }
 
+function missingApp(route: DeployRoute, inventory: InventoryRead) {
+	const id = appOf(route)
+	return id !== undefined && id !== MACHINE && absenceConfirmed(inventory, id)
+}
+
 function screenOf(model: Model, now: DateTime.Utc) {
 	const snapshot = Option.getOrUndefined(AsyncResult.value(model.inventory))
 	const history = Option.getOrUndefined(AsyncResult.value(model.metrics))
 	const app = Option.getOrUndefined(AsyncResult.value(model.appHistory))
 	const rows = rowsOf(model.inventory)
 	const latest = Option.getOrUndefined(Array.last(history?.samples ?? []))
-	const explicitId = appOf(model.route)
-	const id = explicitId ?? Option.getOrUndefined(model.defaultApp)
+	const id = appOf(model.route) ?? Option.getOrUndefined(model.defaultApp)
 	const row = Option.getOrUndefined(Array.findFirst(rows, candidate => candidate.item.id === id))
 	const machine = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(snapshot), value => machineDetail(value, history))
 	)
-	const missing = explicitId !== undefined && explicitId !== MACHINE && absenceConfirmed(model.inventory, explicitId)
 	const loading = AsyncResult.isInitial(model.inventory)
 	const historyLoading = AsyncResult.isInitial(model.metrics)
 	const restart = restartReason(app?.restarts ?? [], now)
@@ -314,7 +314,7 @@ function screenOf(model: Model, now: DateTime.Utc) {
 		now,
 		pending: model.executing,
 		reads: [model.inventory, model.metrics, model.appHistory],
-		routeMissing: missing || DeployRoute.isAnyOf(['NotFound'])(model.route),
+		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		row,
 		rows,
 		workerMemory: Option.getOrUndefined(
@@ -369,7 +369,6 @@ const Screen = Component.define({
 		dialog: Option.none(),
 		effectiveApp: Option.none(),
 		executing: false,
-		hasListBehind: false,
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
@@ -482,7 +481,10 @@ const Screen = Component.define({
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
 			return $.evolve({appHistory: message.result})
 		},
-		Back: $ => $.run(goBack($.model, DeployRoute.Home({search: {}}), {pane: 'apps'})),
+		Back: $ =>
+			$.run(
+				navigation.issue('back', $.model.route, listRoute($.model.route, missingApp($.model.route, $.model.inventory)))
+			),
 		ClosedDialog: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
 			if (dialog === undefined || ($.model.executing && Dialog.isAnyOf(['Expose', 'Stop'])(dialog))) return $.model
@@ -566,19 +568,14 @@ const Screen = Component.define({
 					...$.model,
 					...selectHistory($.model, message.route, $.model.inventory, $.model.implicitDetailVisible),
 					dialog: Option.none(),
-					hasListBehind: isDetail(message.route) && $.model.hasListBehind,
 					route: message.route
 				}),
 				isDetail,
 				$.model.route,
 				message.route
 			),
-		Select: ($, message) => {
-			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
-			return $.evolve({hasListBehind: listBehind($.model, isDetail)}).run(
-				openItem($.model.route, isDetail, {app: message.id, pane: 'process'})
-			)
-		}
+		Select: ($, message) =>
+			$.run(navigation.issue('select', $.model.route, DeployRoute.Home({search: {app: message.id, pane: 'process'}})))
 	}
 })
 
@@ -589,5 +586,6 @@ export const DeployApp = shellApp({
 	missing: 'Page not found',
 	name: 'Deploy',
 	props: Schema.Struct({route: DeployRoute}),
-	screen: Screen
+	screen: Screen,
+	workspace: navigation.layer
 })
