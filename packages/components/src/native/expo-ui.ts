@@ -104,6 +104,33 @@ export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInp
 		.children(h.view.style({width}).prop('collapsable', false).children(child))
 }
 
+function contextMenu<M, R>(
+	ui: ExpoUi,
+	content: Native.NoTextInput<M, R>,
+	items: readonly ToolbarMenuItem[],
+	choose: ToolbarOptions['choose']
+) {
+	return ui.ContextMenu<M>().children(
+		ui.Slot<M>().prop('name', 'trigger').children(content),
+		ui
+			.Slot<M>()
+			.prop('name', 'items')
+			.children(Array.map(items, item => command<M>(ui, item, choose)))
+	)
+}
+
+export function hostedContextMenu<M, R>(
+	ui: ExpoUi,
+	content: Native.NoTextInput<M, R>,
+	items: readonly ToolbarMenuItem[],
+	choose: ToolbarOptions['choose']
+) {
+	return ui
+		.Host<M>()
+		.prop('ignoreSafeArea', 'all')
+		.children(contextMenu(ui, ui.RNHost<M>().children(content), items, choose))
+}
+
 export function systemRow<M, R>(
 	h: Native.H<M>,
 	ui: ExpoUi,
@@ -125,13 +152,7 @@ export function systemRow<M, R>(
 	})
 	const actions = options.actions
 	if (actions === undefined) return ui.Swipe<M>().prop('modifiers', [ROW_INSETS]).children(content)
-	const row = ui.ContextMenu<M>().children(
-		ui.Slot<M>().prop('name', 'trigger').children(content),
-		ui
-			.Slot<M>()
-			.prop('name', 'items')
-			.children(Array.map(actions.items, item => command<M>(ui, item, actions.choose)))
-	)
+	const row = contextMenu(ui, content, actions.items, actions.choose)
 	if (!inList) {
 		return ui.Host<M>().prop('matchContentsVertical', true).children(row)
 	}

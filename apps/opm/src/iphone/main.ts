@@ -27,12 +27,15 @@ import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {AtomRegistry} from 'effect/reactivity'
 import type {NativeModule} from 'expo'
 import {requireNativeModule} from 'expo'
+import {setImageAsync} from 'expo-clipboard'
+import {Directory, File, Paths} from 'expo-file-system'
 import AppState from 'react-native/Libraries/AppState/AppState'
+import Share from 'react-native/Libraries/Share/Share'
 
 import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
 import {ListDetail, nativeControls} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {expoUi} from '@deslop/components/native/expo-ui'
+import {expoUi, hostedContextMenu} from '@deslop/components/native/expo-ui'
 import {NativeImage, native} from '@deslop/components/native/host'
 import {Row} from '@deslop/components/native/swipe'
 import {NativeTheme, nativeColor, nativeStyles} from '@deslop/components/native/theme'
@@ -42,13 +45,14 @@ import type {Scheme} from '@deslop/components/styles'
 import {observeVisibleActivityTargets} from '@deslop/runtime/client/push'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
-import {OpmApp, visibleCovers} from '#app'
+import {OpmApp, downloadPage, visibleCovers} from '#app'
 import type {OpmScreen} from '#app'
 import {ChapterTokens, OpmReads, OpmRoute, layerOpm, targetOf} from '#reads'
 import {Workspace, chapterContents} from '#view'
 import type {ChapterDrawing, ChapterPane, OpmUi} from '#view'
 
 import {ChapterIdentity, ChapterKey, ChapterNumberFromString, Series} from '#chapters/contract.ts'
+import {PageDevice} from '#chapters/screen.ts'
 import type {ChapterRow} from '#chapters/shared.ts'
 import {gridOf} from '#chapters/view.ts'
 import {ChapterBundle, ChapterPushError} from '#push/contract.ts'
@@ -59,8 +63,17 @@ const PANE = {flex: 1, minHeight: 0, minWidth: 0} as const
 // OPM's pixel-art mark.
 const MARK =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAqUExURQAAAHpdTPPRt/7n1bONdOS8nvn15symiyohHMC9rf/88Kd0V8mEgYuJfMbPBo0AAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAACQSURBVDjLzdJBDsQgCAVQURAqev/rjhibaTLCbPu3vHxCQkqvCuQM4bggFZ/kjFgruwSISrV4ZAKiGpAFIrLBk/wCkQchhAOQu+W6DkBa24DQA20vOgMTpBIAi66aP0ACoDoXBUBE3St4gd7FAYnZSO/dA7PDiJALbhKAL5mA0fmsRXAMdp/TCI4UBRjSu/IBCNIIBENMR2MAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDDVQOYkAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAwpB1emAAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMPMIf0cAAAAASUVORK5CYII='
-const ALIGNMENT = {left: 'flex-end', right: 'flex-start', single: 'center'} as const
+const PAGE_EDGES = {
+	left: {alignItems: 'flex-end', left: 0, marginRight: 0.5, right: '50%'},
+	right: {alignItems: 'flex-start', left: '50%', marginLeft: 0.5, right: 0},
+	single: {alignItems: 'center', left: 0, right: 0}
+} as const
+const PAGE_ACTIONS = [
+	{id: 'copy', label: 'Copy', symbol: 'doc.on.clipboard'},
+	{id: 'share', label: 'Share', symbol: 'square.and.arrow.up'}
+] as const
 
+const system = expoUi(expoUiPackage.version)
 const Stack = native('opmStack', 'RNSScreenStack')
 const Page = native('opmPage', 'RNSScreen')
 const SafeArea = native('opmSafeArea', 'RNCSafeAreaView')
@@ -254,40 +267,53 @@ function header(h: Native.H<never>, screen: OpmScreen, toolbar: ToolbarOptions) 
 		.prop('backgroundColor', 'transparent')
 }
 
-const edge = Boolean.match({onFalse: Function.constant(0), onTrue: Function.constant('50%' as const)})
-
 function PageImage(
 	h: Native.H<never>,
 	screen: OpmScreen,
 	page: OpmScreen['pages'][number],
-	spread: boolean,
 	button: ReturnType<typeof nativeComponents<never>>['button']
 ) {
+	const wrapper = h.view
+		.key(`${screen.renderer}:${page.index}:${page.src}`)
+		.style({
+			...PAGE_EDGES[page.side],
+			bottom: 0,
+			justifyContent: 'center',
+			opacity: Boolean.match(page.visible, {onFalse: Function.constant(0), onTrue: Function.constant(1)}),
+			position: 'absolute',
+			top: 0
+		})
+		.prop('accessibilityElementsHidden', !page.visible)
+		.prop(
+			'pointerEvents',
+			Boolean.match(page.visible, {onFalse: Function.constant('none'), onTrue: Function.constant('box-none')})
+		)
 	if (page.failed) {
-		return (
+		return wrapper.children(
 			page.visible && button(h, {label: 'Reload page', press: (el, event) => screen.retryPage(el, event, page.src)})
 		)
 	}
-	return (
+	const mounted = screen.watch(wrapper, downloadPage(page.index, page.src, screen.renderer))
+	const uri = page.file
+	if (uri === undefined) return mounted
+	const location = [page.index, page.src, screen.renderer, uri] as const
+
+	const menu = hostedContextMenu(
+		system,
 		screen
-			.shape(
-				screen.shape(image(page.src), 'error', page.index, page.src, screen.renderer),
-				'load',
-				page.index,
-				page.src,
-				screen.renderer
-			)
+			.shape(screen.shape(image(uri), 'error', ...location), 'load', ...location)
 			.prop('accessible', page.visible)
 			.prop('accessibilityLabel', `Page ${page.index + 1}`)
 			.prop('resizeMode', 'contain')
-			// A page fills what its pane gives it: a spread's page is as wide as its shape at the pane's height, within its half.
-			.style(
-				Boolean.match(spread && page.visible, {
-					onFalse: () => ({height: '100%', width: '100%'}) as const,
-					onTrue: () => ({aspectRatio: page.aspect, height: '100%', maxWidth: '100%'}) as const
-				})
-			)
+			.style({height: '100%', width: '100%'}),
+		Boolean.match(page.nativeLoaded && page.visible, {onFalse: Array.empty, onTrue: Function.constant(PAGE_ACTIONS)}),
+		(el, event, idOf) => screen.pageAction(el, event, idOf, page.index, page.src, uri)
 	)
+	const size = Boolean.match(page.side === 'single', {
+		onFalse: () => ({aspectRatio: page.aspect, height: '100%', maxWidth: '100%'}) as const,
+		onTrue: () => ({height: '100%', width: '100%'}) as const
+	})
+	return mounted.children(menu.style(size))
 }
 
 function Reader(
@@ -298,7 +324,6 @@ function Reader(
 	button: ReturnType<typeof nativeComponents<never>>['button']
 ) {
 	const styles = nativeStyles(scheme)
-	const spread = Array.countBy(screen.pages, page => page.visible) === 2
 	function pending() {
 		if (reader.ready) return undefined
 		if (!reader.waiting) return h.text.style(styles.line).children('Chapter unavailable')
@@ -326,37 +351,7 @@ function Reader(
 		.prop('accessibilityLabel', reader.title)
 		.children(
 			pending(),
-			Array.map(screen.pages, page =>
-				h.view
-					.key(`${page.index}`)
-					.style({
-						alignItems: ALIGNMENT[page.side],
-						bottom: 0,
-						justifyContent: 'center',
-						left: edge(page.side === 'right'),
-						opacity: Boolean.match(page.visible, {onFalse: Function.constant(0), onTrue: Function.constant(1)}),
-						position: 'absolute',
-						right: edge(page.side === 'left'),
-						top: 0,
-						...(spread &&
-							page.visible && {
-								marginLeft: Boolean.match(page.side === 'right', {
-									onFalse: Function.constant(0),
-									onTrue: Function.constant(0.5)
-								}),
-								marginRight: Boolean.match(page.side === 'left', {
-									onFalse: Function.constant(0),
-									onTrue: Function.constant(0.5)
-								})
-							})
-					})
-					.prop('accessibilityElementsHidden', !page.visible)
-					.prop(
-						'pointerEvents',
-						Boolean.match(page.visible, {onFalse: Function.constant('none'), onTrue: Function.constant('box-none')})
-					)
-					.children(PageImage(h, screen, page, spread, button))
-			)
+			Array.map(screen.pages, page => PageImage(h, screen, page, button))
 		)
 }
 
@@ -463,8 +458,6 @@ function Chapters(h: Native.H<never>, library: ChapterPane, chapterDrawing: Nati
 		)
 		.children(chapterContents<Native.H<never>, ChapterLeaf, View.Content<never>>(h, chapterDrawing, library))
 }
-
-const system = expoUi(expoUiPackage.version)
 
 function stageFor(scheme: Scheme) {
 	const controls = nativeControls({scheme})
@@ -575,6 +568,20 @@ const App = OpmApp(Native.vocabulary, (h, screen) =>
 
 const layerTokens = Layer.succeed(ChapterTokens, tokens)
 
+const layerPages = Layer.succeed(PageDevice, {
+	copy: setImageAsync,
+	read: uri => new File(uri).base64(),
+	share: uri => Share.share({url: uri}),
+	stage: id => {
+		const directory = new Directory(Paths.cache, `opm-page-${id}`)
+		directory.create()
+		return {
+			download: (src, signal) => File.downloadFileAsync(src, directory, {signal}),
+			remove: () => directory.delete()
+		}
+	}
+})
+
 const layerShell = layerIPhoneShell({
 	link: chapterLink,
 	linkScheme,
@@ -586,6 +593,6 @@ const layerShell = layerIPhoneShell({
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(OpmRoute)),
-		Layer.provideMerge(layerOpm, Layer.merge(layerTokens, layerShell))
+		Layer.provideMerge(layerOpm, Layer.mergeAll(layerTokens, layerShell, layerPages))
 	)
 )

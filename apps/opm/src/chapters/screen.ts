@@ -1,5 +1,20 @@
 import type {DateTime} from 'effect'
-import {Array, Boolean, Cause, Filter, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	Cause,
+	Context,
+	Effect,
+	Filter,
+	Function,
+	HashMap,
+	HashSet,
+	Number,
+	Option,
+	Random,
+	Schema,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -65,6 +80,52 @@ const ReadingState = Schema.Struct({
 	pending: Schema.Array(ReadingTurn),
 	press: Schema.UndefinedOr(Schema.Struct(Press)),
 	strip: Schema.Array(ReadingChapter)
+})
+
+type PageAction = typeof PageAction.Type
+export const PageAction = Schema.Literals(['copy', 'share'])
+
+type PageDirectory = {
+	readonly download: (src: string, signal: AbortSignal) => PromiseLike<{uri: string}>
+	readonly remove: () => void
+}
+
+export class PageDevice extends Context.Service<
+	PageDevice,
+	{
+		readonly stage: (id: number) => PageDirectory
+		readonly read: (uri: string) => PromiseLike<string>
+		readonly copy: (base64: string) => PromiseLike<void>
+		readonly share: (uri: string) => PromiseLike<unknown>
+	}
+>()('@deslop/opm/chapters/screen/PageDevice') {}
+
+class PageDeviceError extends Schema.TaggedError<PageDeviceError>()('PageDeviceError', {cause: Schema.Defect()}) {}
+
+function pageError(cause: unknown) {
+	return PageDeviceError.make({cause})
+}
+
+// Keep the bytes rendered by this page until its view leaves the strip.
+export const downloadPageFile = Effect.fnUntraced(function* (device: PageDevice['Service'], src: string) {
+	const id = yield* Random.nextInt
+	const directory = yield* Effect.acquireRelease(Effect.try({catch: pageError, try: () => device.stage(id)}), staged =>
+		Effect.ignore(Effect.try({catch: pageError, try: staged.remove}), {log: 'Warn'})
+	)
+	return (yield* Effect.tryPromise({catch: pageError, try: signal => directory.download(src, signal)})).uri
+})
+
+export const usePageFile = Effect.fnUntraced(function* (
+	device: PageDevice['Service'],
+	action: PageAction,
+	uri: string
+) {
+	if (action === 'copy') {
+		const image = yield* Effect.tryPromise({catch: pageError, try: () => device.read(uri)})
+		yield* Effect.tryPromise({catch: pageError, try: () => device.copy(image)})
+	} else {
+		yield* Effect.tryPromise({catch: pageError, try: () => device.share(uri)})
+	}
 })
 
 type CoverWindow = typeof CoverWindow.Type
@@ -310,18 +371,18 @@ export function visibleSaves<Model extends ChaptersModel>(model: Model) {
 	return {model: {...model, loaded, reader: {...model.reader, finished, pending: []}}, updates: model.reader.pending}
 }
 
+export function mountedPage(model: ChaptersModel, index: number, src: string, visible = false) {
+	const reading = chapterView(model)
+	if (reading?.pages[index] !== src) return false
+	if (visible) return Array.contains(reading.turns[reading.turn] ?? [], index)
+	return Array.contains(stripesOf(reading), index)
+}
+
 export function imageOf<Model extends ChaptersModel>(
 	model: Model,
 	image: {aspect: number; index: number; src: string}
 ): Model {
-	const reading = chapterView(model)
-	if (
-		reading === undefined ||
-		reading.pages[image.index] !== image.src ||
-		!Array.contains(stripesOf(reading), image.index)
-	) {
-		return model
-	}
+	if (!mountedPage(model, image.index, image.src)) return model
 	if (image.aspect <= 0) {
 		return {...model, failed: HashSet.add(model.failed, image.src), loaded: HashSet.remove(model.loaded, image.index)}
 	}

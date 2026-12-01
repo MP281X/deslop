@@ -1,5 +1,5 @@
-import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
-import type {Mount, View} from '@effect/ui'
+import {Command, Component, Mount, Router, Subscription, UiSchema} from '@effect/ui'
+import type {View} from '@effect/ui'
 import type {Html} from '@effect/ui/html'
 
 import {Array, Boolean, Effect, Equal, Function, HashMap, HashSet, Option, Schema, Stream, pipe} from 'effect'
@@ -7,6 +7,7 @@ import {Array, Boolean, Effect, Equal, Function, HashMap, HashSet, Option, Schem
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 
 import {chooseToolbar, isWide} from '@deslop/components/model'
+import type {Absent} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {goBack, observeRead, openItem, readState, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
@@ -19,6 +20,8 @@ import {OpmReads, OpmRoute, RetryCatalogue, Save, libraryOf, registerChapters, t
 import {Series, keyOf} from '#chapters/contract.ts'
 import type {ChapterIdentity, ChapterKey} from '#chapters/contract.ts'
 import {
+	PageAction,
+	PageDevice,
 	bookOf,
 	catalogued,
 	chapterOf,
@@ -27,12 +30,15 @@ import {
 	chaptersScreen,
 	coverOf,
 	denied,
+	downloadPageFile,
 	forgetChapters,
 	imageOf,
 	initialReader,
 	manifested,
+	mountedPage,
 	moved,
 	nextTargetOf,
+	usePageFile,
 	visibleSaves
 } from '#chapters/screen.ts'
 import type {Direction} from '#chapters/screen.ts'
@@ -43,7 +49,9 @@ const SCROLL = {scroll: false} as const
 const CAPTURE: Html.PointerDownOptions = {capturePointer: true}
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
-
+type PageFile = typeof PageFile.Type
+const PageFile = Schema.Struct({src: Schema.String, uri: Schema.String})
+const PageLocation = {index: Schema.Natural, renderer: Schema.Natural, src: Schema.String}
 // The screen's model and messages: the chapters' part, and the page's own. The shell owns the clock and the sign-in.
 type Model = typeof Model.Type
 const Model = Schema.Struct({
@@ -53,6 +61,7 @@ const Model = Schema.Struct({
 	hasListBehind: Schema.Boolean,
 	height: Schema.Finite,
 	listHidden: Schema.Boolean,
+	nativeFiles: Schema.HashMap(Schema.Natural, PageFile),
 	nativeLoaded: Schema.HashSet(Schema.Natural),
 	renderer: Schema.Natural,
 	route: OpmRoute,
@@ -64,8 +73,14 @@ const Message = UiSchema.TaggedEnum({
 	Account: {generation: Schema.Natural, result: AccountRead},
 	Back: {},
 	Chosen: {id: Schema.String},
-	Image: {...chaptersMessages.Image, renderer: Schema.optionalKey(Schema.Natural)},
+	Image: {
+		...chaptersMessages.Image,
+		renderer: Schema.optionalKey(Schema.Natural),
+		uri: Schema.optionalKey(Schema.String)
+	},
 	Layout: {height: Schema.Finite, width: Schema.Finite},
+	PageAction: {...PageLocation, action: PageAction, uri: Schema.String},
+	PageFile: {...PageLocation, uri: Schema.UndefinedOr(Schema.String)},
 	Route: {route: OpmRoute},
 	Select: {id: Schema.String}
 })
@@ -74,6 +89,36 @@ type Message = typeof Message.Type
 type Step = Component.Step<Model, Message, never, Save | RetryCatalogue>
 
 const HOME = OpmRoute.Library({params: {}, search: {}})
+
+const DownloadPage = Mount.makeStream('Opm/DownloadPage', {args: PageLocation}, (_node, page) =>
+	Stream.unwrap(
+		Effect.map(
+			Effect.serviceOption(PageDevice),
+			Option.match({
+				onNone: () => Stream.empty,
+				onSome: device =>
+					Stream.unwrap(
+						Effect.map(Effect.option(downloadPageFile(device, page.src)), uri =>
+							Stream.concat(Stream.make(Message.PageFile({...page, uri: Option.getOrUndefined(uri)})), Stream.never)
+						)
+					)
+			})
+		)
+	)
+)
+
+const UsePage = Command.make('Opm/UsePage', {args: {action: PageAction, uri: Schema.String}}, request =>
+	Effect.flatMap(
+		Effect.serviceOption(PageDevice),
+		Option.match({
+			onNone: () => Effect.succeed(Component.noop),
+			onSome: Effect.fnUntraced(function* (device) {
+				yield* Effect.ignore(usePageFile(device, request.action, request.uri), {log: 'Warn'})
+				return Component.noop
+			})
+		})
+	)
+)
 
 function isChapter(route: OpmRoute) {
 	return targetOf(route) !== undefined
@@ -109,7 +154,11 @@ function pointerMessage(event: string, press: Press) {
 
 function recordPage($: Step, model: Model) {
 	const turn = visibleSaves(model)
-	const next = $.set({...turn.model, nativeLoaded: HashSet.intersection(turn.model.nativeLoaded, turn.model.loaded)})
+	const next = $.set({
+		...turn.model,
+		nativeFiles: HashMap.filter(turn.model.nativeFiles, (file, index) => mountedPage(turn.model, index, file.src)),
+		nativeLoaded: HashSet.intersection(turn.model.nativeLoaded, turn.model.loaded)
+	})
 	if (Array.isReadonlyArrayEmpty(turn.updates)) return next
 	return next.run(
 		Command.asNoop(Save.make({generation: model.generation, readerVisit: model.readerVisit, updates: turn.updates}))
@@ -117,7 +166,13 @@ function recordPage($: Step, model: Model) {
 }
 
 function newRenderer(model: Model) {
-	return {...model, nativeLoaded: HashSet.empty<number>(), renderer: model.renderer + 1}
+	return {...model, nativeFiles: HashMap.empty(), nativeLoaded: HashSet.empty(), renderer: model.renderer + 1}
+}
+
+function nativeFile(model: Model, index: number, src: string) {
+	const file = Option.getOrUndefined(HashMap.get(model.nativeFiles, index))
+	if (file?.src === src) return file.uri
+	return undefined
 }
 
 function readyChapter(model: Model) {
@@ -194,6 +249,7 @@ const Screen = Component.define({
 		listHidden: false,
 		loaded: HashSet.empty(),
 		manifest: AsyncResult.initial(),
+		nativeFiles: HashMap.empty(),
 		nativeLoaded: HashSet.empty(),
 		nextManifest: AsyncResult.initial(),
 		places: HashMap.empty(),
@@ -216,8 +272,9 @@ const Screen = Component.define({
 		const failed =
 			Option.contains(readState([model.account]), 'failed') ||
 			(target === undefined && Option.contains(readState([model.catalogue]), 'failed'))
+		const chapters = chaptersScreen(model, p.props.now, Option.isSome(viewer))
 		return {
-			...chaptersScreen(model, p.props.now, Option.isSome(viewer)),
+			...chapters,
 			choose: p.part(chooseToolbar<Message>(Message.Chosen)),
 			failed,
 			gesture: p.part((el, event: string) =>
@@ -230,6 +287,21 @@ const Screen = Component.define({
 					)
 				})
 			),
+			pageAction: p.part(
+				(el, event: string, idOf: (payload: unknown) => string | Absent, index: number, src: string, uri: string) =>
+					el.on(event, payload => {
+						const action = idOf(payload)
+						if (Schema.is(PageAction)(action)) {
+							return Message.PageAction({action, index, renderer: model.renderer, src, uri})
+						}
+						return undefined
+					})
+			),
+			pages: Array.map(chapters.pages, page => ({
+				...page,
+				file: nativeFile(model, page.index, page.src),
+				nativeLoaded: HashSet.has(model.nativeLoaded, page.index)
+			})),
 			pointer: p.part((el, event: string) =>
 				el.on(
 					event,
@@ -266,13 +338,13 @@ const Screen = Component.define({
 				select: id => Message.Select({id})
 			}),
 			settle: p.part((el, event: string, id: ChapterKey, src: string) => el.on(event, Message.CoverSettled({id, src}))),
-			shape: p.part((el, event: string, index: number, src: string, renderer: number) =>
+			shape: p.part((el, event: string, index: number, src: string, renderer: number, uri: string) =>
 				el.on(event, payload => {
-					if (event === 'error') return Message.Image({aspect: 0, index, renderer, src})
+					if (event === 'error') return Message.Image({aspect: 0, index, renderer, src, uri})
 					return pipe(
 						Schema.decodeUnknownOption(Dimensions)(payload),
 						Option.map(size =>
-							Message.Image({aspect: pageAspect(size.source.width, size.source.height), index, renderer, src})
+							Message.Image({aspect: pageAspect(size.source.width, size.source.height), index, renderer, src, uri})
 						),
 						Option.getOrUndefined
 					)
@@ -366,10 +438,18 @@ const Screen = Component.define({
 		},
 		Gesture: ($, next) => gesture($, next.dx, next.dy),
 		Image: ($, message) => {
-			if (message.renderer !== undefined && message.renderer !== $.model.renderer) return $.model
+			if (
+				message.renderer !== undefined &&
+				(message.renderer !== $.model.renderer || message.uri !== nativeFile($.model, message.index, message.src))
+			) {
+				return $.model
+			}
 			const model = imageOf($.model, message)
 			if (model === $.model) return $.model
-			if (message.renderer === undefined || message.aspect <= 0) return recordPage($, model)
+			if (message.renderer === undefined) return recordPage($, model)
+			if (message.aspect <= 0) {
+				return recordPage($, {...model, nativeFiles: HashMap.remove(model.nativeFiles, message.index)})
+			}
 			return recordPage($, {...model, nativeLoaded: HashSet.add(model.nativeLoaded, message.index)})
 		},
 		Layout: ($, message) => {
@@ -391,6 +471,22 @@ const Screen = Component.define({
 			const model = manifested($.model, next.key, next.result)
 			if (model !== $.model && denied(next.result)) return $.set(newRenderer(model))
 			return $.set(model)
+		},
+		PageAction: ($, next) => {
+			if (
+				next.renderer !== $.model.renderer ||
+				!mountedPage($.model, next.index, next.src, true) ||
+				!HashSet.has($.model.nativeLoaded, next.index) ||
+				nativeFile($.model, next.index, next.src) !== next.uri
+			) {
+				return $.model
+			}
+			return $.run(UsePage.make({action: next.action, uri: next.uri}))
+		},
+		PageFile: ($, next) => {
+			if (next.renderer !== $.model.renderer || !mountedPage($.model, next.index, next.src)) return $.model
+			if (next.uri === undefined) return recordPage($, imageOf($.model, {...next, aspect: 0}))
+			return $.evolve({nativeFiles: HashMap.set($.model.nativeFiles, next.index, {src: next.src, uri: next.uri})})
 		},
 		PointerCancel: ($, cancel) => {
 			if ($.model.reader?.press?.pointerId !== cancel.pointerId) return $.model
@@ -429,6 +525,7 @@ const Screen = Component.define({
 				listHidden: target !== undefined && $.model.listHidden,
 				loaded: HashSet.empty(),
 				manifest: AsyncResult.initial(),
+				nativeFiles: HashMap.empty(),
 				nativeLoaded: HashSet.empty(),
 				nextManifest: AsyncResult.initial(),
 				reader: Boolean.match(target === undefined, {
@@ -484,6 +581,10 @@ export function resized(size: {readonly height: number; readonly width: number})
 // A page's picture reports its shape once it loads, or none when it failed.
 export function imaged(index: number, src: string, aspect: number) {
 	return Message.Image({aspect, index, src})
+}
+
+export function downloadPage(index: number, src: string, renderer: number) {
+	return DownloadPage({index, renderer, src})
 }
 
 export function visibleCovers(id: string, visible: readonly ChapterKey[]) {
