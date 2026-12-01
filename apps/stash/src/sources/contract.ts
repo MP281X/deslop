@@ -125,7 +125,7 @@ export type GitHubIssue = typeof GitHubIssue.Type
 export const GitHubIssue = Schema.Struct({...GitHubComment.fields, state: Schema.String, title: Schema.String})
 
 export type GitHubReadme = typeof GitHubReadme.Type
-export const GitHubReadme = Schema.Struct({download_url: Schema.String})
+export const GitHubReadme = Schema.Struct({download_url: Schema.URLFromString})
 
 export type Reader = typeof Reader.Type
 export const Reader = Schema.Struct({data: Schema.Struct({content: Schema.String, title: Schema.String})})

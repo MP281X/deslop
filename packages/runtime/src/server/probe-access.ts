@@ -144,12 +144,12 @@ export const publicAccess: readonly Access[] = [
 			'POST /api/capture',
 			'POST /api/capture/:id/activity',
 			'POST /api/files/:id',
-			'GET /api/images/:id',
-			'GET /api/notes/:id/media/:index'
+			'GET /api/images/:id/:revision',
+			'GET /api/notes/:id/media/:revision/:index'
 		],
 		surface => ({app: 'stash', callers: ['member'] as const, surface: `http ${surface}`})
 	),
-	...Array.map(['notes.events', 'notes.body', 'notes.media', 'notes.capture', 'notes.regenerate'], name => ({
+	...Array.map(['notes.events', 'notes.detail', 'notes.gallery', 'notes.capture', 'notes.regenerate'], name => ({
 		app: 'stash',
 		callers: ['member'] as const,
 		surface: `rpc ${name}`

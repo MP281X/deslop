@@ -6,7 +6,7 @@ import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {Capture, FileType, NoteId, NoteItem, NotesCursor, NotesError, NotesRpcs} from './contract.ts'
+import {Capture, CoverRevision, FileType, NoteId, NoteItem, NotesCursor, NotesError, NotesRpcs} from './contract.ts'
 import {Notes} from './server.ts'
 
 import {ActivityTarget, saveState} from '#activity/contract.ts'
@@ -18,11 +18,11 @@ export const notesHandlers = NotesRpcs.toLayer(
 		const notes = yield* Notes
 		const listing = yield* Listing
 		return NotesRpcs.of({
-			'notes.body': input => listing.body(input.id),
 			'notes.capture': input =>
 				Effect.flatMap(CurrentUser, user => Effect.flatMap(notes.capture(user.id, input), listing.item)),
+			'notes.detail': input => listing.detail(input.id),
 			'notes.events': () => listing.events,
-			'notes.media': input => listing.media(input.id),
+			'notes.gallery': input => listing.gallery(input.id, input.source),
 			'notes.regenerate': input => Effect.flatMap(CurrentUser, user => notes.regenerate(user.id, input.id))
 		})
 	})
@@ -196,8 +196,10 @@ const capture = HttpServerRequest.schemaBodyJson(
 
 const noteIdParam = HttpRouter.schemaPathParams(Schema.Struct({id: NoteId}))
 
+const coverParams = HttpRouter.schemaPathParams(Schema.Struct({id: NoteId, revision: CoverRevision}))
+
 const mediaParams = HttpRouter.schemaPathParams(
-	Schema.Struct({id: NoteId, index: Schema.FiniteFromString.check(Schema.isInt())})
+	Schema.Struct({id: NoteId, index: Schema.FiniteFromString.check(Schema.isInt()), revision: CoverRevision})
 )
 
 // A share the server can never take answers with a 4xx status, which the share extension shows instead of queueing it again; storage failures stay 500, which it retries.
@@ -226,7 +228,7 @@ export const notesHttp = HttpRouter.use(router =>
 					const input = yield* capture
 					const note = yield* Effect.flatMap(notes.capture(user, input), listing.item)
 					if (input.activity !== undefined && Option.isSome(note.url)) {
-						yield* activities.start(user, input.id, saveState(note), input.activity, notes.saveActivity(input.id))
+						yield* activities.start(user, input.id, saveState(note), input.activity, listing.saveActivity(input.id))
 					}
 					return HttpServerResponse.empty({status: 204})
 				}),
@@ -262,24 +264,25 @@ export const notesHttp = HttpRouter.use(router =>
 		)
 		yield* router.add(
 			'GET',
-			'/api/images/:id',
+			'/api/images/:id/:revision',
 			Effect.gen(function* () {
-				const image = yield* notes.image((yield* noteIdParam).id)
+				const params = yield* coverParams
+				const image = yield* notes.image(params.id, params.revision)
 				return HttpServerResponse.uint8Array(image.bytes, {
 					contentType: image.type,
-					headers: {'cache-control': 'private, max-age=31536000, immutable'}
+					headers: {'cache-control': 'private, no-store'}
 				})
 			})
 		)
 		yield* router.add(
 			'GET',
-			'/api/notes/:id/media/:index',
+			'/api/notes/:id/media/:revision/:index',
 			Effect.gen(function* () {
 				const params = yield* mediaParams
-				const file = yield* listing.mediaFile(params.id, params.index)
+				const file = yield* listing.mediaFile(params.id, params.revision, params.index)
 				return HttpServerResponse.uint8Array(file.bytes, {
 					contentType: file.type,
-					headers: {'cache-control': 'private, max-age=300'}
+					headers: {'cache-control': 'private, no-store'}
 				})
 			})
 		)

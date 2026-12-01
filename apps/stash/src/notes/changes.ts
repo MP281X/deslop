@@ -40,7 +40,17 @@ export function changeNote(note: Note, update: NoteChange) {
 			)
 		}),
 		Match.tag('image', change =>
-			NoteChangeResult.cases.Changed.make({note: {...fields, image: Option.some(change.image)}})
+			pipe(
+				note.coverRevision,
+				Option.contains(change.revision),
+				Boolean.match({
+					onFalse: () =>
+						NoteChangeResult.cases.Changed.make({
+							note: {...fields, coverRevision: Option.some(change.revision), image: Option.some(change.image)}
+						}),
+					onTrue: () => NoteChangeResult.cases.Unchanged.make({})
+				})
+			)
 		),
 		Match.tag('resolve', change =>
 			NoteChangeResult.cases.Changed.make({
@@ -179,6 +189,11 @@ export function newNote(requester: UserId, input: Capture, url: Option.Option<st
 		author: Option.none(),
 		body: Option.none(),
 		content: '',
+		coverRevision: pipe(
+			file,
+			Option.filter(type => type === 'image/jpeg'),
+			Option.as('original')
+		),
 		file,
 		id: input.id,
 		image: Option.filter(file, type => type === 'image/jpeg'),

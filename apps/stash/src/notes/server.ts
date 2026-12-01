@@ -23,6 +23,7 @@ import {
 	pipe
 } from 'effect'
 
+import {Digest} from 'effect/crypto'
 import type {PlatformError} from 'effect/PlatformError'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlError, SqlModel, SqlSchema} from 'effect/sql'
@@ -32,18 +33,32 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {changeNote, newNote} from './changes.ts'
 import {isVideo} from './content.ts'
-import {Note, NoteChange, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry, visibleStatus} from './contract.ts'
-import type {Capture, FileType, Image, Organization} from './contract.ts'
+import {
+	Note,
+	NoteChange,
+	NoteDestination,
+	NoteId,
+	NoteTag,
+	NotesError,
+	RetiredNote,
+	Tag,
+	TagEntry,
+	visibleStatus
+} from './contract.ts'
+import type {Capture, CoverRevision, FileType, Image, Organization} from './contract.ts'
+import {coverFiles} from './cover.ts'
 import {indexNotes, migrations} from './migrations.ts'
+import {retirement} from './retirement.ts'
 import {Runs} from './runs.ts'
 import {captureUrl} from './shared.ts'
 
-import {saveState} from '#activity/contract.ts'
 import {reconcileOrganization} from '#tags/tags.ts'
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
 		readonly notes: never
+		readonly noteDetail: NoteId
+		readonly noteRetirements: never
 		readonly stashProgress: never
 	}
 }
@@ -65,6 +80,10 @@ export function asStorageNotesError(
 export const asNotesError = Effect.mapError(asStorageNotesError)
 
 export const missing = NotesError.make({message: 'No note has this id; find its id with search_notes.'})
+
+function detailKeys(id: NoteId) {
+	return {noteDetail: [id], notes: []}
+}
 
 const removed = NotesError.make({message: 'This note was deleted after it was saved.', reason: 'Removed'})
 
@@ -96,10 +115,16 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		const path = yield* Path.Path
 		const images = path.join(directory, 'images')
 		const files = path.join(directory, 'files')
-		function removeFiles(id: NoteId) {
+		const covers = yield* coverFiles(images)
+		function removeFiles(note: Note) {
 			return pipe(
-				fs.remove(path.join(images, id), {force: true}),
-				Effect.andThen(fs.remove(path.join(files, id), {force: true})),
+				Effect.forEach(
+					Option.toArray(Option.filter(note.coverRevision, revision => revision !== 'original')),
+					revision => covers.remove(note.id, revision),
+					{concurrency: 1, discard: true}
+				),
+				Effect.andThen(covers.remove(note.id, 'original')),
+				Effect.andThen(fs.remove(path.join(files, note.id), {force: true})),
 				Effect.mapError(cause =>
 					NotesError.make({cause, message: 'The note was deleted, but its saved files could not be removed.'})
 				)
@@ -137,11 +162,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				ORDER BY createdAt, id LIMIT 1
 			`
 		})
-		const findRetired = SqlSchema.findOneOption({
-			Request: NoteId,
-			Result: RetiredNote,
-			execute: id => sql`SELECT * FROM ${sql(RetiredNote.table)} WHERE id = ${id}`
-		})
+		const retired = retirement(sql)
 		const retire = SqlSchema.void({
 			Request: RetiredNote.insert,
 			execute: row => sql`INSERT OR REPLACE INTO ${sql(RetiredNote.table)} ${sql.insert(row)}`
@@ -178,6 +199,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			return pipe(notes.findById(id), Effect.catchNoSuchElement, asNotesError)
 		}
 
+		function problem(id: NoteId) {
+			return Option.liftPredicate('The result could not be saved.', () => runs.isUnrecorded(id))
+		}
+
 		// Store a transition against the note the caller reread inside its write transaction, so an intervening change survives and a note removed meanwhile stays removed.
 		function storeChange(note: Note, update: NoteChange) {
 			return pipe(
@@ -197,14 +222,14 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 								)
 							})
 						),
-						Reactivity.mutation(['notes'])
+						Reactivity.mutation({...detailKeys(note.id), noteRetirements: []})
 					)
 				),
 				Match.tag('Changed', changed =>
 					pipe(
 						notes.update(Struct.pick(changed.note, Struct.keys(Note.update.fields))),
 						Effect.andThen(reindex(note.id)),
-						Reactivity.mutation(['notes'])
+						Reactivity.mutation(detailKeys(note.id))
 					)
 				),
 				Match.exhaustive
@@ -230,8 +255,8 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				sql.withTransaction,
 				// A share must see an unrecorded run as soon as its final write fails for good.
 				Effect.tapError(error => {
-					if (NoteChange.isAnyOf(['stop'])(update) && !busy(error)) return runs.unrecord(id)
-					return Effect.void
+					if (!NoteChange.isAnyOf(['stop'])(update) || busy(error)) return Effect.void
+					return Effect.andThen(runs.unrecord(id), reactivity.invalidate({noteDetail: [id], stashProgress: []}))
 				}),
 				runs.exclusive,
 				untilStored,
@@ -241,7 +266,11 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 
 		// Called in the transaction that leaves the note organizing: once it commits, the person has asked again, the claim looks at once and the run links back to this request.
 		function organizeLater(id: NoteId) {
-			return Effect.flatMap(Effect.option(Effect.currentSpan), request => sql.afterCommit(runs.requested(id, request)))
+			return Effect.flatMap(Effect.option(Effect.currentSpan), request =>
+				sql.afterCommit(
+					Effect.andThen(runs.requested(id, request), reactivity.invalidate({noteDetail: [id], stashProgress: []}))
+				)
+			)
 		}
 
 		// Only a new share asks a failed note again; resending the same capture pays for nothing.
@@ -262,14 +291,28 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				Effect.flatMap(notes.insert),
 				Effect.tap(() => reindex(note.id)),
 				Effect.tap(() => organizeLater(note.id)),
-				Reactivity.mutation(['notes'])
+				Reactivity.mutation(detailKeys(note.id))
 			)
 		}
 
 		const storeImage = Effect.fnUntraced(function* (id: NoteId, image: Image) {
-			yield* asNotesError(fs.writeFile(path.join(images, id), image.bytes, {mode: 0o600}))
-			yield* change(id, NoteChange.cases.image.make({image: image.type}))
-		})
+			const permit = yield* RcMap.get(publications, id)
+			yield* pipe(
+				Effect.flatMap(
+					findNote(id),
+					Option.match({
+						onNone: () => Effect.void,
+						onSome: note =>
+							covers.store(note, image, revision =>
+								sql.withTransaction(changeIn(id, NoteChange.cases.image.make({image: image.type, revision})))
+							)
+					})
+				),
+				Semaphore.withPermit(permit),
+				runs.exclusive,
+				asNotesError
+			)
+		}, Effect.scoped)
 
 		const writeOrganization = Effect.fnUntraced(function* (
 			note: Note,
@@ -315,23 +358,14 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			)
 		}
 
-		// A retired capture id answers with the note it joined, followed through any later joins, or as deleted; none says the id was never retired.
-		function retired(
-			id: NoteId
-		): Effect.Effect<Option.Option<Note>, NotesError | SqlError.SqlError | Schema.SchemaError> {
+		// Capture replay follows the same retired chain, without asking the provider again.
+		function replay(id: NoteId) {
 			return Effect.flatMap(
-				findRetired(id),
-				Option.match({
-					onNone: () => Effect.succeed(Option.none<Note>()),
-					onSome: Effect.fnUntraced(function* (row: RetiredNote) {
-						const joined = yield* Option.match(row.mergedInto, {
-							onNone: () => Effect.succeed(Option.none<Note>()),
-							onSome: into =>
-								Effect.flatMap(findNote(into), Option.match({onNone: () => retired(into), onSome: Effect.succeedSome}))
-						})
-						if (Option.isNone(joined)) return yield* removed
-						return joined
-					})
+				retired.destination(id),
+				NoteDestination.match({
+					Joined: result => Effect.succeedSome(result.into),
+					Missing: () => Effect.succeedNone,
+					Removed: () => Effect.fail(removed)
 				})
 			)
 		}
@@ -360,7 +394,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			return yield* pipe(
 				Effect.gen(function* () {
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
-					if (Option.isSome(yield* findRetired(input.id))) return yield* removed
+					if (Option.isSome(yield* retired.retired(input.id))) return yield* removed
 					return yield* Option.match(yield* findNote(input.id), {
 						onNone: Effect.fnUntraced(function* () {
 							yield* asNotesError(fs.rename(partial, stored))
@@ -407,7 +441,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				const url = Option.fromUndefinedOr(captureUrl(text))
 				// The note and the work of organizing it commit together, so a request that ends early still leaves it to a worker.
 				const id = yield* pipe(
-					retired(input.id),
+					replay(input.id),
 					Effect.flatMap(
 						Option.match({
 							onNone: Effect.fnUntraced(function* () {
@@ -416,12 +450,16 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 									// Keep the joined id retired, so its resend after deletion is refused as deleted.
 									onSome: Effect.fnUntraced(function* (found: Note) {
 										yield* share(found, {...input, text}, userId)
-										if (found.id !== input.id) yield* retire({id: input.id, mergedInto: Option.some(found.id)})
+										if (found.id !== input.id) {
+											yield* Reactivity.mutation(retire({id: input.id, mergedInto: Option.some(found.id)}), {
+												noteDetail: [input.id]
+											})
+										}
 										return found.id
 									})
 								})
 							}),
-							onSome: joined => Effect.succeed(joined.id)
+							onSome: Effect.succeed
 						})
 					),
 					sql.withTransaction,
@@ -435,29 +473,25 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				input: {body: Stream.Stream<Uint8Array, unknown>; id: NoteId; type: FileType}
 			) {
 				// A resend of a kept upload answers with its note and a deleted one as deleted, without reading the body again.
-				return yield* Option.match(yield* asNotesError(retired(input.id)), {
+				return yield* Option.match(yield* asNotesError(replay(input.id)), {
 					onNone: Effect.fnUntraced(function* () {
 						if (Option.isNone(yield* findNote(input.id))) yield* Effect.scoped(receive(userId, input))
 						return input.id
 					}),
-					onSome: joined => Effect.succeed(joined.id)
+					onSome: Effect.succeed
 				})
 			}, withReactivity),
 			change,
+			destination: retired.destination,
 			directories: {files, images, root: directory},
 			findNote,
 			get,
-			image: Effect.fn('Notes.image')(function* (id: NoteId) {
-				const type = yield* pipe(
-					findNote(id),
-					Effect.map(Option.flatMap(note => note.image)),
-					Effect.flatMap(Effect.fromOption),
-					Effect.catchTag('NoSuchElementError', () => NotesError.make({message: 'This note has no preview image.'}))
-				)
-				return {bytes: yield* asNotesError(fs.readFile(path.join(images, id))), type}
+			image: Effect.fn('Notes.image')(function* (id: NoteId, revision: CoverRevision) {
+				return yield* asNotesError(Effect.flatMap(get(id), note => covers.read(note, revision)))
 			}),
 			organized,
 			persist,
+			problem,
 			regenerate: Effect.fn('Notes.regenerate')(function* (userId: UserId, id: NoteId) {
 				yield* get(id)
 				// Signal cancellation only after commit; the old run keeps its slot until cleanup, without holding up other saves.
@@ -483,15 +517,21 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 							yield* RcMap.get(publications, id),
 							Effect.gen(function* () {
 								// A deletion that fails leaves the run and the answer it waits to store alone; it holds the permit already, so it does not write as a run does.
-								yield* pipe(
-									changeIn(id, NoteChange.cases.remove.make({into: Option.none()})),
+								const note = yield* pipe(
+									findNote(id),
+									Effect.tap(
+										Option.match({
+											onNone: () => Effect.void,
+											onSome: saved => storeChange(saved, NoteChange.cases.remove.make({into: Option.none()}))
+										})
+									),
 									sql.withTransaction,
 									asNotesError
 								)
 								yield* runs.forget(id)
 								// The run ends before its files go, so it cannot write a preview after them; its stores find no note.
 								yield* runs.stop(id)
-								yield* removeFiles(id)
+								yield* Option.match(note, {onNone: () => Effect.void, onSome: removeFiles})
 							})
 						)
 					)
@@ -501,19 +541,21 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			),
 			// Once the link is resolved: the note takes its canonical link, or joins the note already saved under it, which leaves it with no files; none says it is gone.
 			resolved: Effect.fnUntraced(function* (id: NoteId, url: string) {
-				return yield* pipe(
-					findNote(id),
+				const result = yield* pipe(
 					Effect.flatMap(
+						findNote(id),
 						Option.match({
-							onNone: () => Effect.succeed(Option.none<Note>()),
+							onNone: () => Effect.succeed({kept: Option.none<Note>(), retired: Option.none<Note>()}),
 							onSome: Effect.fnUntraced(function* (current: Note) {
 								return yield* Option.match(yield* findResolved({id, url}), {
-									onNone: () =>
-										Effect.andThen(storeChange(current, NoteChange.cases.resolve.make({url})), findNote(id)),
+									onNone: Effect.fnUntraced(function* () {
+										yield* storeChange(current, NoteChange.cases.resolve.make({url}))
+										return {kept: yield* findNote(id), retired: Option.none<Note>()}
+									}),
 									onSome: Effect.fnUntraced(function* (saved: Note) {
 										yield* share(saved, {id, text: current.text}, current.requester)
 										yield* storeChange(current, NoteChange.cases.remove.make({into: Option.some(saved.id)}))
-										return Option.none<Note>()
+										return {kept: Option.none<Note>(), retired: Option.some(current)}
 									})
 								})
 							})
@@ -521,30 +563,11 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					),
 					sql.withTransaction,
 					runs.exclusive,
-					asNotesError,
-					Effect.tap(note => Option.match(note, {onNone: () => removeFiles(id), onSome: () => Effect.void}))
+					asNotesError
 				)
+				yield* Option.match(result.retired, {onNone: () => Effect.void, onSome: removeFiles})
+				return result.kept
 			}),
-			// The capture id follows a shortened link into the existing note when the resolver joins them.
-			saveActivity: (id: NoteId) =>
-				Stream.changes(
-					reactivity.stream(
-						['notes', 'stashProgress'],
-						pipe(
-							Effect.gen(function* () {
-								const note = yield* Option.match(yield* retired(id), {onNone: () => get(id), onSome: Effect.succeed})
-								const state = saveState(note)
-								if (state.status !== 'organizing') return state
-								return Option.match(runs.trackedOf(note.id), {
-									onNone: () => state,
-									onSome: transcription => ({...state, ...transcription})
-								})
-							}),
-							sql.withTransaction,
-							asNotesError
-						)
-					)
-				),
 			storeImage,
 			tagEntries: listTagEntries
 		}
@@ -552,7 +575,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 }) {
 	static readonly migrations = migrations
 	static readonly layer = (directory: string) =>
-		Layer.provide(Layer.effect(this, this.make(directory)), this.migrations)
+		Layer.provide(Layer.effect(this, this.make(directory)), [this.migrations, Digest.layerWebCrypto])
 }
 
 export const layerNotes = Layer.unwrap(

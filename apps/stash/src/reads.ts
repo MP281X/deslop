@@ -22,7 +22,7 @@ import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
 import {backOrHome} from '@deslop/components/navigation'
 import {foldDeltas} from '@deslop/runtime/client/delta-stream'
-import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
+import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {listReducer} from '@deslop/runtime/shared/list'
@@ -71,16 +71,15 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 		)
 	)
 
-	function detailAtom<A, E>(read: Effect.Effect<A, E, Client>) {
-		return Client.runtime.atom(get => keepValueThroughOutages(get, Stream.fromEffect(read)))
-	}
-
-	// When an item changes, reread its body and pictures.
-	const bodyAtoms = Atom.family((item: NoteItem) =>
-		detailAtom(Effect.flatMap(Client, call => call('notes.body', {id: item.id})))
-	)
-	const mediaAtoms = Atom.family((item: NoteItem) =>
-		detailAtom(Effect.flatMap(Client, call => call('notes.media', {id: item.id})))
+	const detailAtoms = Atom.family((id: NoteId) => liveAtom(Client, 'notes.detail', {id}))
+	const galleryAtoms = Atom.family((note: {readonly id: NoteId; readonly source: string}) =>
+		Client.runtime.atom(get =>
+			keepValueThroughOutages(
+				get,
+				Stream.fromEffect(Effect.flatMap(Client, call => call('notes.gallery', note))),
+				reconnectOnDrop
+			)
+		)
 	)
 
 	function write<A, E>(registry: AtomRegistry.AtomRegistry, effect: Effect.Effect<A, E, Client>) {
@@ -93,13 +92,13 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 
 	return {
 		account: shell.account,
-		bodyAtoms,
 		capture: (registry: AtomRegistry.AtomRegistry, text: string) =>
 			write(
 				registry,
 				Effect.flatMap(Client, call => call('notes.capture', {id: NoteId.make(SecureRandom.uuidV4Unsafe()), text}))
 			),
-		mediaAtoms,
+		detailAtoms,
+		galleryAtoms,
 		notesAtom,
 		regenerate: (registry: AtomRegistry.AtomRegistry, id: NoteId) =>
 			write(
