@@ -1,5 +1,5 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
-import type {Mount} from '@effect/ui'
+import type {Mount, View} from '@effect/ui'
 import type {Html} from '@effect/ui/html'
 
 import {Boolean, Effect, Function, HashMap, HashSet, Option, Schema, Stream, pipe} from 'effect'
@@ -8,17 +8,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar, isWide} from '@deslop/components/model'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
-import {
-	endSignOut,
-	goBack,
-	openItem,
-	selection,
-	shellApp,
-	signOutNotice,
-	signOutState,
-	slide,
-	startSignOut
-} from '@deslop/runtime/client/shell'
+import {goBack, openItem, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -54,8 +44,7 @@ const Model = Schema.Struct({
 	height: Schema.Finite,
 	listHidden: Schema.Boolean,
 	route: OpmRoute,
-	width: Schema.Finite,
-	...signOutState.fields
+	width: Schema.Finite
 })
 
 const Message = UiSchema.TaggedEnum({
@@ -65,8 +54,7 @@ const Message = UiSchema.TaggedEnum({
 	Chosen: {id: Schema.String},
 	Layout: {height: Schema.Finite, width: Schema.Finite},
 	Route: {route: OpmRoute},
-	Select: {id: Schema.String},
-	SignedOut: signOutState.signedOut
+	Select: {id: Schema.String}
 })
 
 type Message = typeof Message.Type
@@ -142,7 +130,6 @@ function choose($: Step, id: string) {
 	if (id === 'sidebar') return $.evolve({listHidden: !$.model.listHidden}).viewTransition(['design-layout'])
 	if (id === 'next-page') return movePage($, 1)
 	if (id === 'previous-page') return movePage($, -1)
-	if (id === 'sign-out') return startSignOut($, outcome => Message.SignedOut(outcome))
 	return $.model
 }
 
@@ -150,7 +137,7 @@ const Screen = Component.define({
 	message: Message,
 	model: Model,
 	name: 'Opm',
-	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: OpmRoute, signIns: Schema.optionalKey(Schema.Int)}),
+	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: OpmRoute}),
 	restore: false
 }).make({
 	init: $ => ({
@@ -168,8 +155,7 @@ const Screen = Component.define({
 		route: $.props.route,
 		shapes: HashMap.empty(),
 		unsaved: HashMap.empty(),
-		width: 0,
-		...signOutState.init
+		width: 0
 	}),
 	parts: (p, model) => {
 		const viewer = AsyncResult.value(model.account)
@@ -177,7 +163,6 @@ const Screen = Component.define({
 		const failed = Option.isSome(blockingFailure(model.account)) || Option.isSome(blockingFailure(model.catalogue))
 		return {
 			...chaptersScreen(model, p.props.now, Option.isSome(viewer)),
-			busy: model.signingOut,
 			choose: p.part(chooseToolbar<Message>(Message.Chosen)),
 			failed,
 			gesture: p.part((el, event: string) =>
@@ -233,7 +218,6 @@ const Screen = Component.define({
 				})
 			),
 			signOut: Option.exists(viewer, account => account.signOut),
-			signOutProblem: signOutNotice(model, p.props.signIns),
 			watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 		}
 	},
@@ -342,20 +326,33 @@ const Screen = Component.define({
 				onSome: chapter => $.run(openItem($.model.route, isChapter, {chapter: chapter.number, series: chapter.series}))
 			})
 		},
-		SignedOut: ($, message) => endSignOut($, message, $.props.signIns),
 		Unsaved: ($, next) => $.set(opened({...$.model, unsaved: next.unsaved}))
 	}
 })
 
-export type OpmScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
+export type OpmScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {readonly busy: boolean}
 
-export const OpmApp = shellApp({
+const app = shellApp({
 	every: '1 minute',
 	missing: 'Page not found',
 	name: 'OPM',
 	props: Schema.Struct({route: OpmRoute}),
 	screen: Screen
 })
+
+export function OpmApp<V extends View.Elements, R>(
+	elements: View.Vocabulary<V>,
+	view: (h: View.WithTags<never, unknown, V>, screen: OpmScreen) => View.Content<never, R>
+) {
+	return app(elements, (h, screen) =>
+		view(h, {
+			...screen,
+			busy: screen.accountSignOut.pending,
+			choose: (el, event, idOf) =>
+				screen.accountSignOut.press(screen.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
+		})
+	)
+}
 
 // The page measures its own size, which decides how many panes it draws.
 export function resized(size: {readonly height: number; readonly width: number}) {

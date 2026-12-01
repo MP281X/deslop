@@ -35,7 +35,7 @@ import {ListDetail, NativeImage, ink, status, styles} from '@deslop/components/n
 import {nativeComponents} from '@deslop/components/native/components'
 import {card, chipFill, hues} from '@deslop/components/styles'
 import {nativeSession} from '@deslop/runtime/iphone/session'
-import {layerIPhoneShell, layerSignOut} from '@deslop/runtime/iphone/shell'
+import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {StashApp} from '#app'
 import type {StashScreen} from '#app'
@@ -434,8 +434,8 @@ const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<neve
 		height: 0.8,
 		toolbar: {actions: screen.composeActions, choose: screen.choose}
 	}),
-	stage: (h, screen, options) =>
-		h.view.style(styles.frame).children(ListDetail<never, never>(h, options), report(h, screen)),
+	stage: (h, screen, options, notice) =>
+		h.view.style(styles.frame).children(ListDetail<never, never>(h, options), notice, report(h, screen)),
 	status: (h, text, failed) => problem(h, text, failed),
 	summary: (h, text) =>
 		h.text
@@ -500,11 +500,9 @@ const layerShell = layerIPhoneShell({
 	store: nativeSession(StashNative)
 })
 
-const layerActions = Layer.merge(layerDevice, layerSignOut)
-
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(StashRoute)),
-		Layer.provideMerge(layerStash, Layer.provideMerge(layerActions, layerShell))
+		Layer.provideMerge(layerStash, Layer.merge(layerDevice, layerShell))
 	)
 )

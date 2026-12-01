@@ -6,15 +6,11 @@ import {BrowserHost, Html} from '@effect/ui/html'
 
 import {Array, Boolean, Effect, Function, Layer, Number, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
 
-import {FetchHttpClient, HttpClient} from 'effect/http'
-
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
 import {Layout, ListDetail, Toolbar, WatchLayout, ink, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
-import {SignOut} from '@deslop/runtime/client/shell'
-import {AuthError} from '@deslop/runtime/shared/auth'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {OpmApp, imaged, resized} from '#app'
@@ -239,40 +235,18 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 				Mount.map(WatchLayout({}), size => resized(size))
 			)
 			.class('opm')
-			.children(content())
+			.children(content(), parts.notice)
 	},
 	tile: (h, screen, row) => Tile(h, screen, row)
 }
 
 const App = OpmApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
 
-// The web gets no push-to-start tokens, and asks Auth to end the shared session, which says whether it confirmed.
-const layerActions = Layer.mergeAll(
-	Layer.succeed(ChapterTokens, Stream.empty),
-	Layer.provide(
-		SignOut.toLayer(
-			Effect.map(
-				HttpClient.HttpClient,
-				client => () =>
-					Effect.mapBoth(
-						Effect.suspend(() =>
-							client.post(new URL(`/auth/sign-out?${new URLSearchParams({next: location.href})}`, location.origin))
-						),
-						{
-							onFailure: cause =>
-								AuthError.make({cause, error: 'temporarily_unavailable', message: 'Auth did not confirm sign-out'}),
-							onSuccess: result => result.status >= 200 && result.status < 400
-						}
-					)
-			)
-		),
-		FetchHttpClient.layer
-	)
-)
+const layerTokens = Layer.succeed(ChapterTokens, Stream.empty)
 
 mountPage(OpmRoute, root =>
 	Layer.provide(
 		BrowserHost.mount(App, Router.props(OpmRoute), root),
-		Layer.provideMerge(layerOpm, Layer.merge(layerActions, layerWebShell('opm', {autoSignIn: false})))
+		Layer.provideMerge(layerOpm, Layer.merge(layerTokens, layerWebShell('opm', {autoSignIn: false})))
 	)
 )

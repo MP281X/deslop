@@ -1,20 +1,14 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
+import type {View} from '@effect/ui'
 
 import {Array, Boolean, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {chooseToolbar} from '@deslop/components/model'
+import type {ToolbarAction} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {
-	endSignOut,
-	selection,
-	shellApp,
-	signOutNotice,
-	signOutState,
-	slide,
-	startSignOut
-} from '@deslop/runtime/client/shell'
+import {selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -55,7 +49,6 @@ const Message = UiSchema.TaggedEnum({
 	Route: {route: StashRoute},
 	Run: {action: Action},
 	Settled: {action: Action, problem: Schema.UndefinedOr(Schema.String)},
-	SignedOut: signOutState.signedOut,
 	Wake: {}
 })
 
@@ -135,10 +128,6 @@ function chosen($: Step, id: string) {
 	if (id === 'compose-cancel') return compose($, false)
 	if (id === 'compose-save') return start($, Action.cases.Capture.make({text: $.model.draft}))
 	if (id === 'paste') return start($, Action.cases.Paste.make({}))
-	if (id === 'sign-out') {
-		if ($.model.pending) return $.model
-		return startSignOut($, outcome => Message.SignedOut(outcome))
-	}
 	const narrowed = filtered($, id)
 	if (narrowed !== undefined) return narrowed
 	const action = readerAction($.model, id)
@@ -150,7 +139,7 @@ const Screen = Component.define({
 	message: Message,
 	model: NotesModel,
 	name: 'Stash',
-	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: StashRoute, signIns: Schema.optionalKey(Schema.Int)})
+	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: StashRoute})
 }).make({
 	init: $ =>
 		$.set({
@@ -167,7 +156,6 @@ const Screen = Component.define({
 			route: $.props.route,
 			save: undefined,
 			selected: undefined,
-			...signOutState.init,
 			tag: undefined
 		}).run(Command.map(ReadDraft.make({}), text => Message.Restored({text}))),
 	parts: (p, model) => {
@@ -221,7 +209,6 @@ const Screen = Component.define({
 				open: showsDetail(model.route),
 				select: id => Message.Open({id})
 			}),
-			signOutProblem: signOutNotice(model, p.props.signIns),
 			// The notes failed to refresh while the old ones stay shown.
 			stale: AsyncResult.isFailure(model.notes) && Option.isNone(blockingFailure(model.notes))
 		}
@@ -349,18 +336,37 @@ const Screen = Component.define({
 			if ($.model.draft !== input.action.text) return close
 			return close.evolve({draft: ''}).run(Command.asNoop(StoreDraft.make({text: ''})))
 		},
-		SignedOut: ($, input) => endSignOut($, input, $.props.signIns),
 		Wake: $ => $.run(Command.map(Wake.make({refresh: true}), text => Message.Problem({text})))
 	}
 })
 
-export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
+export type StashScreen = Omit<AppScreen<Component.Headless.Parts<typeof Screen>>, 'queueActions'> & {
+	readonly queueActions: readonly ToolbarAction[]
+}
 export type Reader = NonNullable<StashScreen['detail']>
 
-export const StashApp = shellApp({
+const app = shellApp({
 	every: '1 minute',
 	missing: 'Page not found',
 	name: 'Stash',
 	props: Schema.Struct({route: StashRoute}),
 	screen: Screen
 })
+
+export function StashApp<V extends View.Elements, R>(
+	elements: View.Vocabulary<V>,
+	view: (h: View.WithTags<never, unknown, V>, screen: StashScreen) => View.Content<never, R>
+) {
+	return app(elements, (h, screen) =>
+		view(h, {
+			...screen,
+			choose: (el, event, idOf) =>
+				screen.accountSignOut.press(
+					screen.choose(el, event, idOf),
+					event,
+					payload => !screen.pending && idOf(payload) === 'sign-out'
+				),
+			queueActions: screen.queueActions(screen.accountSignOut.pending)
+		})
+	)
+}
