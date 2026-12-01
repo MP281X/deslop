@@ -1,4 +1,18 @@
-import {Array, Boolean, DateTime, Duration, Equal, Function, Option, Order, Result, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	DateTime,
+	Duration,
+	Equal,
+	Function,
+	HashSet,
+	Option,
+	Order,
+	Result,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import type {Flight, FlightList, LocalTime, Traveller} from './contract.ts'
 import {SavedFlight, publicFlight} from './saved.ts'
@@ -102,13 +116,18 @@ function evidenceBetween(held: Traveller, incoming: Traveller) {
 	} satisfies Evidence
 }
 
-// A ticket that could mean either of two travellers changes neither.
-function chosen(candidates: readonly Candidate[]) {
+function surest<A extends Candidate>(candidates: readonly A[]) {
 	return pipe(
-		Array.match(candidates, {onEmpty: () => [], onNonEmpty: found => [Array.max(found, bySurety)]}),
-		Array.flatMap(surest => Array.filter(candidates, candidate => bySurety(candidate, surest) === 0)),
-		tied => Option.filter(Array.head(tied), () => tied.length === 1)
+		candidates,
+		Array.match({onEmpty: () => [], onNonEmpty: found => [Array.max(found, bySurety)]}),
+		Array.flatMap(best => Array.filter(candidates, candidate => bySurety(candidate, best) === 0))
 	)
+}
+
+// A rebooking that could mean either of two travellers moves neither.
+function chosen(candidates: readonly Candidate[]) {
+	const best = surest(candidates)
+	return Option.filter(Array.head(best), () => best.length === 1)
 }
 
 // The boarding-pass badge alone says nothing about where the seat came from.
@@ -172,41 +191,69 @@ function joined(seating: Seating, incoming: SavedTraveller) {
 	return {...seating, travellers: [...seating.travellers, incoming]}
 }
 
+type SeatMatch = Candidate & {readonly traveller: SavedTraveller}
+
+function sameNamedBooking(match: SeatMatch) {
+	return match.evidence.name && match.evidence.code
+}
+
+// Fold the saved facts in their existing order, then update the first place with the incoming document.
+function seatedMatches(seating: Seating, incoming: SavedTraveller, matches: Array.NonEmptyReadonlyArray<SeatMatch>) {
+	const first = Array.headNonEmpty(matches)
+	const held = Array.reduce(Array.tailNonEmpty(matches), first.traveller, (traveller, match) =>
+		updated(traveller, match.traveller)
+	)
+	const indices = HashSet.fromIterable(Array.map(matches, match => match.index))
+	return {
+		matchedCancellations:
+			seating.matchedCancellations +
+			Boolean.match(isBooked(incoming), {onFalse: Function.constant(1), onTrue: Function.constant(0)}),
+		travellers: Array.filterMap(seating.travellers, (traveller, index) => {
+			if (index === first.index) return Result.succeed(updated(held, incoming))
+			if (HashSet.has(indices, index)) return Result.failVoid
+			return Result.succeed(traveller)
+		})
+	}
+}
+
 // A seat never identifies a person, even when the ticket leaves their name or reference out.
 function seat(seating: Seating, incoming: SavedTraveller) {
-	return Option.getOrElse(wholeReservation(seating, incoming), () =>
-		pipe(
-			seating.travellers,
-			Array.filterMap((held, index) => {
-				const evidence = evidenceBetween(held, incoming)
-				if (
-					!evidence.ticket &&
-					((!evidence.code && !evidence.name) ||
-						differ(codeOf(held), codeOf(incoming)) ||
-						differ(ticketOf(held), ticketOf(incoming)) ||
-						differ(nameOf(held), nameOf(incoming)))
-				) {
-					return Result.failVoid
-				}
-				return Result.succeed({evidence, index} satisfies Candidate)
-			}),
-			Array.match({
-				onEmpty: () => joined(seating, incoming),
-				onNonEmpty: candidates =>
-					Option.match(chosen(candidates), {
-						onNone: () => seating,
-						onSome: found => ({
-							matchedCancellations:
-								seating.matchedCancellations +
-								Boolean.match(isBooked(incoming), {onFalse: Function.constant(1), onTrue: Function.constant(0)}),
-							travellers: Array.map(seating.travellers, (held, index) =>
-								Boolean.match(index === found.index, {onFalse: () => held, onTrue: () => updated(held, incoming)})
-							)
-						})
-					})
-			})
+	return Option.getOrElse(wholeReservation(seating, incoming), () => {
+		const held = Array.map(seating.travellers, (traveller, index) => ({
+			evidence: evidenceBetween(traveller, incoming),
+			index,
+			traveller
+		}))
+		const candidates = Array.filter(
+			held,
+			match =>
+				match.evidence.ticket ||
+				((match.evidence.code || match.evidence.name) &&
+					!differ(codeOf(match.traveller), codeOf(incoming)) &&
+					!differ(ticketOf(match.traveller), ticketOf(incoming)) &&
+					!differ(nameOf(match.traveller), nameOf(incoming)))
 		)
-	)
+		if (Array.isArrayEmpty(candidates)) return joined(seating, incoming)
+		return Array.match(surest(candidates), {
+			onEmpty: () => seating,
+			onNonEmpty: best => {
+				const first = Array.headNonEmpty(best)
+				// Collapse saved duplicates in the named booking, but a missing number cannot unite different e-tickets.
+				if (sameNamedBooking(first)) {
+					const named = Array.filter(held, sameNamedBooking)
+					const tickets = Array.dedupe(
+						Array.getSomes([ticketOf(incoming), ...Array.map(named, match => ticketOf(match.traveller))])
+					)
+					if (Array.isArrayNonEmpty(named) && named.length > 1 && tickets.length <= 1) {
+						return seatedMatches(seating, incoming, named)
+					}
+					if (first.evidence.ticket) return seatedMatches(seating, incoming, best)
+				}
+				if (best.length === 1) return seatedMatches(seating, incoming, best)
+				return seating
+			}
+		})
+	})
 }
 
 // Each ticket adds the travellers it names, so passes shared for other people fill one flight, and updates the ones already on it.

@@ -229,9 +229,28 @@ it('treats the same name and code as one traveller even when the ticket lists tw
 	assert.deepStrictEqual(upsert(unseated, [ticket([alex(Option.none()), alex(Option.none())])]), unseated)
 })
 
+it('folds saved duplicates into the first place on re-import without moving other travellers', () => {
+	const other = traveller('N1', Option.some('Ada Byron'), Option.some('7D'))
+	const held = ticket([{...alex(Option.some('12A')), name: Option.some('WU/ALEX MR')}, other, alex(Option.some('13B'))])
+	const incoming = alex(Option.some('14C'))
+	assert.deepStrictEqual(upsert([held], [ticket([incoming])])[0]?.travellers, [incoming, other])
+})
+
 function seatedPass(seat: string) {
 	return SavedFlight.make({...FLIGHT, travellers: [{...alex(Option.some(seat)), boardingPass: true, seatOnPass: true}]})
 }
+
+it('keeps a saved pass seat when merging an unnumbered duplicate into a named e-ticket', () => {
+	const numbered = {...alex(Option.some('12A')), ticket: Option.some('1250000000001')}
+
+	const saved = mergeBooking(
+		[SavedFlight.make({...FLIGHT, travellers: [numbered, ...seatedPass('13B').travellers]})],
+		[ticket([{...numbered, seat: Option.some('14C')}])]
+	)
+	assert.deepStrictEqual(saved.flights[0]?.travellers, [
+		{...numbered, boardingPass: true, seat: Option.some('13B'), seatOnPass: true}
+	])
+})
 
 it('keeps the seat printed on the pass over the seat in the confirmation regardless of order', () => {
 	const booking = ticket([alex(Option.some('12A'))])
