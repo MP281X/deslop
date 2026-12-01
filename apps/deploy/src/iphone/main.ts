@@ -88,7 +88,8 @@ const App = DeployApp(Native.vocabulary, (h, screen) =>
 						}
 					},
 					scheme,
-					system
+					system,
+					{duo: true, rememberDetailScroll: true}
 				),
 			row: (host, row) => {
 				if (row.actions === undefined) return components.row(host, row)

@@ -122,7 +122,12 @@ const App = GatewayApp(Native.vocabulary, (h, screen) =>
 			...nativeComponents<never>({hue: hues.gateway, scheme}),
 			keySheet: (host, current, actions) => KeySheet(host, current, actions, scheme),
 			listDetail: (host, options) =>
-				ListDetail(host, options, scheme, system, {scrollRows: true, sheetKeyboardInsets: false}),
+				ListDetail(host, options, scheme, system, {
+					avoidHinge: true,
+					duo: true,
+					scrollRows: true,
+					sheetKeyboardInsets: false
+				}),
 			logos: marks(scheme),
 			mark: undefined,
 			pasteField: (host, current) => PasteField(host, current, scheme)

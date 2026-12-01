@@ -170,7 +170,17 @@ export const skeletonRows: readonly SkeletonBar[] = Array.map(PLACEHOLDER_BARS, 
 	opacity: Number.max(0.15, 1 - index * 0.12)
 }))
 
-const LayoutMessage = UiSchema.TaggedEnum({Resized: {height: Schema.Finite, width: Schema.Finite}, ToggledList: {}})
+type WebFrame = typeof WebFrame.Type
+const WebFrame = Schema.Struct({
+	seam: Schema.optionalKey(
+		Schema.Struct({axis: Schema.Literals(['columns', 'rows']), gap: Schema.Finite, lead: Schema.Finite})
+	)
+})
+const sameWebFrame = Schema.toEquivalence(Schema.UndefinedOr(WebFrame))
+const LayoutMessage = UiSchema.TaggedEnum({
+	Resized: {height: Schema.Finite, web: Schema.optionalKey(WebFrame), width: Schema.Finite},
+	ToggledList: {}
+})
 type LayoutMessage = typeof LayoutMessage.Type
 
 type Layout = typeof Layout.Type
@@ -179,6 +189,7 @@ const Layout = Schema.Struct({
 	focusToggle: Schema.Boolean,
 	height: Schema.Finite,
 	listHidden: Schema.Boolean,
+	web: Schema.optionalKey(WebFrame),
 	width: Schema.Finite
 })
 
@@ -189,8 +200,13 @@ export function isWide(size: {width: number; height: number}) {
 function splitWidth(layout: Layout) {
 	if (layout.width < layout.height) return 270
 	if (layout.width < 1000) return 320
+	if (layout.web !== undefined) return 384
 	return 380
 }
+
+export class WorkspaceFrame extends Context.Service<WorkspaceFrame, true>()(
+	'@deslop/components/shared/model/WorkspaceFrame'
+) {}
 
 export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.SubscriptionRef<boolean>>()(
 	'@deslop/components/shared/model/DetailPane'
@@ -198,10 +214,11 @@ export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.Subs
 
 // fallow-ignore-next-line unused-export -- Own-logic tests exercise the layout decision without mounting a host.
 export function paneState(
-	layout: {readonly height: number; readonly width: number},
+	// fallow-ignore-next-line private-type-leak -- The host owns the measured frame; tests supply an ordinary size.
+	layout: {readonly height: number; readonly width: number; readonly web?: WebFrame},
 	props: {readonly hasDetail: boolean; readonly id: string | Absent}
 ) {
-	const wide = isWide(layout)
+	const wide = layout.web?.seam !== undefined || isWide(layout)
 	const showSidebar = wide && props.hasDetail
 	return {detailVisible: showSidebar || (props.hasDetail && props.id !== undefined), showSidebar, wide}
 }
@@ -229,7 +246,7 @@ export const reportDetailPane = Stream.unwrap(
 // A narrow detail is explicit; its visibility must not authorize the default on Back.
 // fallow-ignore-next-line unused-export -- Deploy tests the report and selection together without mounting a host.
 export function detailPaneReport(
-	layout: {readonly height: number; readonly width: number},
+	layout: Parameters<typeof paneState>[0],
 	props: {readonly hasDetail: boolean; readonly id: string | Absent}
 ) {
 	return paneState(layout, props).showSidebar && Subscription.make('detail-pane', reportDetailPane)
@@ -249,13 +266,22 @@ export const ListModel = Component.define({
 	parts: (p, model) => {
 		const panes = paneState(model, p.props)
 		const listHidden = panes.showSidebar && model.listHidden
-		const listWidth = Boolean.match(panes.showSidebar, {onFalse: () => model.width, onTrue: () => splitWidth(model)})
+		const seam = model.web?.seam
+		const width = model.width
+		const listWidth = Boolean.match(panes.showSidebar, {
+			onFalse: () => width,
+			onTrue: () => {
+				if (seam?.axis === 'rows') return width
+				return seam?.lead ?? splitWidth(model)
+			}
+		})
 		return {
 			...panes,
 			activeId: Boolean.match(panes.showSidebar && !listHidden, {
 				onFalse: Function.constUndefined,
 				onTrue: () => p.props.id ?? p.props.defaultId
 			}),
+			bounded: model.web !== undefined,
 			focusToggle: model.focusToggle,
 			layout: p.part((el, event: string) =>
 				el.on(event, value => {
@@ -274,6 +300,7 @@ export const ListModel = Component.define({
 			listHidden,
 			// Whether the list column itself has room for a trend beside a row's figures.
 			listRoomy: listWidth >= 360,
+			seam,
 			splitWidth: splitWidth(model),
 			toggleList: p.part((el, event: string) => el.on(event, LayoutMessage.ToggledList())),
 			watch: p.part((el, mount: Mount.Issued<LayoutMessage, never, unknown, never>) => el.onMount(mount))
@@ -282,9 +309,11 @@ export const ListModel = Component.define({
 	subscriptions: $ => [detailPaneReport($.model, $.props)],
 	update: {
 		Resized: ($, size) => {
-			if ($.model.width === size.width && $.model.height === size.height) return $.model
+			if (sameWebFrame($.model.web, size.web) && $.model.width === size.width && $.model.height === size.height) {
+				return $.model
+			}
 			const next = $.evolve({...size, focusToggle: false})
-			if (isWide($.model) === isWide(size)) return next
+			if (size.web !== undefined || isWide($.model) === isWide(size)) return next
 			return next.viewTransition(['design-layout'])
 		},
 		ToggledList: $ => $.evolve({focusToggle: true, listHidden: !$.model.listHidden}).viewTransition(['design-layout'])
@@ -407,6 +436,8 @@ export type SearchOptions = {label: string; placeholder: string; value: string; 
 export type ListOptions<Content> = {
 	selection: Selection
 	defaultId?: string | Absent
+	// A secondary region of the same page, not an item to navigate to.
+	region?: PaneContent<PaneLeaf<Content>> | Absent
 	list: PaneTitle<Content> & {
 		state: PaneRead
 		top?: Content | Absent

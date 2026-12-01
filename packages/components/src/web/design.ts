@@ -9,7 +9,17 @@ import type {Html} from '@effect/ui/html'
 
 import {Array, Boolean, Effect, Function, MutableRef, Option, Predicate, Record, pipe} from 'effect'
 
-import {FocusNode, NavigateMenu, RestoreSheetFocus, WatchLayout} from './layout.ts'
+import {
+	FocusNode,
+	NavigateMenu,
+	RestoreSheetFocus,
+	WatchLayout,
+	WatchWorkspace,
+	paneGrid,
+	paneScroll,
+	primaryRows,
+	secondaryRegion
+} from './layout.ts'
 
 import type {LayoutStyle} from '#src/shared/components.ts'
 import {ListModel, detailState, paneChildren, readChildren, skeletonRows} from '#src/shared/model.ts'
@@ -28,6 +38,7 @@ import type {
 	ToolbarMenuItem,
 	ToolbarOptions
 } from '#src/shared/model.ts'
+import {WatchSelectionMotion} from '#src/shared/navigation.ts'
 import {colors, styles} from '#src/shared/styles.ts'
 
 const FONT = '-apple-system, system-ui, "Geist Variable", sans-serif'
@@ -440,10 +451,11 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 	}
 
 	function hidesRepeat(parts: ListParts, action: ToolbarAction) {
-		if (!parts.showSidebar || action.repeatsList !== true) return false
-		if (!parts.listHidden) return true
-		// The named list group still owns its actions when it moves to the detail.
-		return Array.some(shelf.toolbar?.actions ?? [], item => item.id === action.id)
+		return (
+			parts.showSidebar &&
+			action.repeatsList === true &&
+			Array.some(shelf.toolbar?.actions ?? [], item => item.id === action.id)
+		)
 	}
 
 	function read(
@@ -465,43 +477,36 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 				.key('dock')
 				.class('design-dock design-list-dock')
 				.children(toolbar, toggle !== false && h.div.class('design-toolbar design-list-toggle').children(toggle))
-		const scroll = h.div
-			.key('scroll')
-			.class('design-pane-scroll')
-			.children(
-				paneTitle(h, shelf, true),
-				h.div
-					.class('design-list-body')
-					.style({display: empty && 'flex', flex: empty && '1', flexDirection: 'column'})
-					.children(
-						shelf.top,
-						...read(
-							shelf.state,
-							() => shelf.rows?.(parts.activeId, parts.wide, parts.listRoomy),
-							() => ListSkeleton(h),
-							shelf.empty
-						),
-						shelf.bottom
-					)
-			)
-		return (
-			h.section
-				.class('design-dock-pane')
-				.attrs({
-					'aria-label': 'List',
-					hidden: Boolean.match(listOffscreen(parts), {onFalse: Function.constUndefined, onTrue: Function.constant('')})
-				})
-				.style({
-					...webStyle(styles.pane),
-					borderInlineEnd: parts.showSidebar && `1px solid ${colors.rule}`,
-					flex: Boolean.match(parts.showSidebar, {
-						onFalse: Function.constant('1'),
-						onTrue: () => `0 0 ${parts.splitWidth}px`
-					})
-				})
-				// Tab from the toggle into the list, even though its dock sits below the rows.
-				.children(...Boolean.match(parts.showSidebar, {onFalse: () => [scroll, dock], onTrue: () => [dock, scroll]}))
+		const scroll = paneScroll(h, parts.bounded).children(
+			paneTitle(h, shelf, true),
+			h.div
+				.class('design-list-body')
+				.style({display: empty && 'flex', flex: empty && '1', flexDirection: 'column'})
+				.children(
+					shelf.top,
+					...read(
+						shelf.state,
+						() => primaryRows(parts, options),
+						() => ListSkeleton(h),
+						shelf.empty
+					),
+					shelf.bottom
+				)
 		)
+		return h.section
+			.class('design-dock-pane design-list-pane')
+			.onMount(WatchSelectionMotion({id: detailLayout.props.id}))
+			.attrs({
+				'aria-label': 'List',
+				hidden: Boolean.match(listOffscreen(parts), {onFalse: Function.constUndefined, onTrue: Function.constant('')})
+			})
+			.style({...webStyle(styles.pane), ...(parts.showSidebar && {flex: `0 0 ${parts.splitWidth}px`})})
+			.children(
+				...Boolean.match(parts.showSidebar || (parts.bounded && options.region === undefined), {
+					onFalse: () => [scroll, dock],
+					onTrue: () => [dock, scroll]
+				})
+			)
 	}
 
 	function detail(parts: ListParts, panel: NonNullable<typeof options.detail>) {
@@ -525,7 +530,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 		// An opened detail with no heading or actions still needs a way out, even beside the list.
 		const bareDetail = panel.heading === undefined && panel.toolbar === undefined && panel.state.state !== 'loading'
 		const back =
-			(!parts.wide || bareDetail) &&
+			(parts.bounded || !parts.wide || bareDetail) &&
 			detailLayout.opened &&
 			options.selection
 				.back(Button(h), 'click')
@@ -533,12 +538,19 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 				.attr('aria-label', 'Back')
 				.children(Icon(h, 'chevron.left', ICON_SIZE), shelf.title)
 		return h.section
-			.class('design-detail design-dock-pane')
-			.attr('aria-label', 'Detail')
+			.class('design-detail design-dock-pane', detailLayout.opened && 'design-explicit-detail')
+			.attrs({
+				'aria-label': 'Detail',
+				hidden: Boolean.match(parts.detailVisible, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
+			})
 			.style(webStyle(styles.pane))
 			.children(
-				back !== false && h.div.class('design-back-bar').children(back),
-				h.div.class('design-pane-scroll').children(
+				back !== false &&
+					h.div
+						.key('back')
+						.class('design-back-bar', parts.wide && !bareDetail && 'design-back-folded')
+						.children(back),
+				paneScroll(h, parts.bounded, detailLayout.props.id).children(
 					h.div
 						.key(detailLayout.props.id ?? 'board')
 						.class('design-detail-body')
@@ -554,6 +566,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 				),
 				(parts.listHidden || toolbar !== undefined) &&
 					h.div
+						.key('dock')
 						.class('design-dock')
 						.children(
 							parts.listHidden && h.div.class('design-toolbar').children(sidebarToggle(h, parts)),
@@ -566,13 +579,20 @@ export function ListDetail<M, R>(h: Html.H<M>, options: ListOptions<View.Input<M
 	return ListModel(h, {
 		props: detailLayout.props,
 		view: parts =>
-			parts.watch(frame(h), WatchLayout({})).children(
-				h.div
-					.class('design-panes')
-					.style(webStyle(styles.panes))
-					.children(list(parts), parts.detailVisible && options.detail !== undefined && detail(parts, options.detail)),
-				options.sheet !== undefined && Sheet<M, R>(h, options.sheet),
-				loadingStatus(h)
-			)
+			parts
+				.watch(
+					frame(h).class('design-workspace-frame', options.region !== undefined && 'design-regions'),
+					WatchWorkspace({})
+				)
+				.children(
+					h.span.class('design-seam-measure').attr('aria-hidden', 'true'),
+					paneGrid(h, parts, options.region !== undefined, detailLayout.props.id).children(
+						list(parts),
+						options.detail !== undefined && (parts.bounded || parts.detailVisible) && detail(parts, options.detail),
+						options.region !== undefined && parts.seam !== undefined && secondaryRegion(h, options.region)
+					),
+					options.sheet !== undefined && Sheet<M, R>(h, options.sheet),
+					loadingStatus(h)
+				)
 	})
 }
