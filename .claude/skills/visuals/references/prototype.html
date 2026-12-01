@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><script>
-/* PROTOTYPE. Every open question of the reply is a card here, never repeated in its text.
-   DECISIONS, numbered from FIRST, each {name, who, w, pick, rows, versions}; pick is the version I'd pick.
+/* PROTOTYPE. DECISIONS, numbered from FIRST, each {name, w, pick, rows, versions}; pick is the version I'd pick.
    versions  {Today, a, b, c, d}: {label, note, crops: [html, …]}, one crop per row; Today is what ships now, or omit it.
+             note is at most two short lines.
    rows      a journey's screens, [{does}, …], does saying what leads to that screen ('' for the first, or {Today, a} when it differs);
              or a change's distinct layouts, [{sizes, screen: [w, h], at: [x, y, w, h]}, …], at being where the crop sits on that screen.
              Omit rows for one crop that looks the same at every size. A row whose crop is the same in every version is drawn once.
@@ -27,7 +27,7 @@ const apps = (end = '', cls = '') => `<div class=tb><b>Apps</b></div>${row(dot, 
 const detail = (end, pop = '') => `<div class=tb><b class=lbl>stash</b>${end}</div>${pop}${row('', 'CPU', '<span class=m>7.2%</span>')}${row('', 'Memory', '<span class=m>212 MB</span>')}`;
 
 const DECISIONS = [{
-  name: 'Restart a failing app', who: 'Martin', w: 300,
+  name: 'Restart a failing app', w: 300,
   rows: [{ does: '' }, { does: 'tap stash' }],
   versions: {
     Today: { label: 'In the detail menu', note: 'Two taps from the list.', crops: [apps(), detail(`<span class="btn ghost iconly">${ic('Dots')}</span>`, `<div class="pop tap">Restart</div>`)] },
@@ -35,7 +35,7 @@ const DECISIONS = [{
     b: { label: 'Restart in the detail', note: 'A button beside the title; the list stays as it is.', crops: [apps(), detail(btn('prim add tap', 'Restart', 'Restart'))] },
   },
 }, {
-  name: 'Stop restarting a crash loop', who: 'Martin', w: 340, pick: 'a',
+  name: 'Stop restarting a crash loop', w: 340, pick: 'a',
   versions: {
     a: { label: 'Give up after 3', note: 'The app stays stopped until restarted by hand.', crops: [code(['// deploy/handlers.ts', '-const restart = (app: App) => start(app)', '+const MAX_RESTARTS = 3', '+const restart = (app: App) =>', '+  app.restarts < MAX_RESTARTS ? start(app) : stop(app)'])] },
     b: { label: 'Back off between tries', note: 'Never gives up; waits longer after each failure.', crops: [code(['// deploy/handlers.ts', '-const restart = (app: App) => start(app)', '+const restart = (app: App) =>', '+  Effect.sleep(Duration.seconds(2 ** app.restarts)).pipe(Effect.zipRight(start(app)))'])] },
@@ -61,22 +61,21 @@ body{color:var(--foreground);font:13px/1.4 var(--font-sans)}
 <!-- ENGINE -->
 <style>
 body{margin:0}*{box-sizing:border-box}[hidden]{display:none!important}
-.dec{border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin-bottom:16px}@media(max-width:480px){.dec{padding:12px 8px}}
-.hd{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:baseline;margin:0 0 10px}.no{font:600 13px var(--font-mono);background:var(--foreground);color:var(--background);border-radius:6px;padding:1px 7px}
-.nm{font-size:16px;font-weight:600}.who{grid-column:2;font-size:13px;color:var(--muted-foreground)}
-.rl{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted-foreground);margin:16px 0 4px}.loc{flex:none}
-.vs{display:flex;gap:4px;margin:0 -8px;overflow-x:auto;scrollbar-width:thin}.vs.more{mask-image:linear-gradient(90deg,#000 calc(100% - 48px),#0000)}
-.v{cursor:pointer;display:grid;gap:6px;align-content:start;border-radius:calc(var(--radius) + 2px);padding:8px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.dec{border:1px solid var(--border);border-radius:var(--radius);padding:10px;margin-bottom:10px}@media(max-width:480px){.dec{padding:8px 6px}}
+.hd{display:flex;gap:8px;align-items:baseline;margin:0 0 4px}.no{font:600 13px var(--font-mono);background:var(--foreground);color:var(--background);border-radius:6px;padding:1px 7px}
+.nm{font-size:15px;font-weight:600}
+.rl{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted-foreground);margin:8px 0 2px}.loc{flex:none}
+.vs{display:flex;gap:2px;margin:0 -4px;overflow-x:auto;scrollbar-width:thin}.vs.more{mask-image:linear-gradient(90deg,#000 calc(100% - 48px),#0000)}
+.v{cursor:pointer;display:grid;gap:4px;align-content:start;border-radius:calc(var(--radius) + 2px);padding:4px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .v:hover{background:color-mix(in oklch,var(--foreground) 4%,transparent)}.v.on{background:color-mix(in oklch,var(--primary) 14%,transparent)}.v.all{cursor:default;background:none}
 .vh{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600;height:20px;white-space:nowrap}.vh>span:first-of-type{overflow:hidden;text-overflow:ellipsis}.vh b,.vh .tag{flex:none}.vh b{font:500 12px var(--font-mono);border:1px solid var(--border);border-radius:4px;padding:0 5px}.vh i{font-style:normal;font-weight:400;color:var(--muted-foreground)}
 .v.on .vh b{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}.tag{margin-left:auto;font-weight:500;font-size:12px;color:var(--muted-foreground);border:1px solid var(--border);border-radius:10px;padding:0 7px}
 .crop{position:relative;border:1px solid var(--border);border-radius:10px;overflow:hidden;pointer-events:none}.crop>div{min-width:var(--w)}
 .v:not([data-v=Today]) .crop{border-color:color-mix(in oklch,var(--success) 40%,var(--border))}.crop.held{border-color:var(--border)!important}
 .crop.held:after{content:'Today';position:absolute;top:6px;right:6px;font:600 11px var(--font-sans);background:var(--foreground);color:var(--background);border-radius:4px;padding:1px 6px}
-.crop :is(.add,.chg,.del,.tap){outline:1px dashed;outline-offset:2px;border-radius:5px}.crop div:is(.add,.chg,.del){outline-offset:-2px}.crop .add{outline-color:color-mix(in oklch,var(--success) 60%,transparent)}.crop .chg{outline-color:color-mix(in oklch,var(--warning) 70%,transparent)}.crop .del{outline-color:color-mix(in oklch,var(--destructive) 60%,transparent);opacity:.55;text-decoration:line-through}.crop .tap{outline:1.5px dashed var(--primary)}.k{display:inline-block;width:12px;height:10px;border:1px dashed;border-radius:3px;margin:0 4px 0 10px;vertical-align:-1px}
-.note{font-size:13px;color:var(--muted-foreground)}.note:empty{display:none}
-.ans{display:flex;gap:12px;align-items:flex-start;font-size:14px;border:1px dashed var(--border);border-radius:var(--radius);padding:12px 16px}.ans code{font:600 14px var(--font-mono);white-space:pre}.ans .cp{margin-left:auto;cursor:pointer;border:1px solid var(--border);border-radius:6px;padding:2px 10px;font-size:13px}
-.tip{font-size:13px;color:var(--muted-foreground);margin:0 0 10px}
+.crop :is(.add,.chg,.del,.tap){outline:1px dashed;outline-offset:2px;border-radius:5px}.crop div:is(.add,.chg,.del){outline-offset:-2px}.crop .add{outline-color:color-mix(in oklch,var(--success) 60%,transparent)}.crop .chg{outline-color:color-mix(in oklch,var(--warning) 70%,transparent)}.crop .del{outline-color:color-mix(in oklch,var(--destructive) 60%,transparent);opacity:.55;text-decoration:line-through}.crop .tap{outline:1.5px dashed var(--primary)}
+.note{font-size:13px;color:var(--muted-foreground);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.note:empty{display:none}
+.ans{display:flex;gap:10px;align-items:center;font-size:13px;border:1px dashed var(--border);border-radius:var(--radius);padding:6px 10px}.ans code{font:600 14px var(--font-mono);white-space:pre}.ans .cp{margin-left:auto;cursor:pointer;border:1px solid var(--border);border-radius:6px;padding:2px 10px;font-size:13px}
 </style></head><body><div id="out"></div><script>
 document.head.insertAdjacentHTML('beforeend', `<style>${APP_CSS}</style>`);
 const P = {};
@@ -91,7 +90,7 @@ const locator = ({ screen: [w, h], at: [x, y, cw, ch] }) => { const s = 40 / Mat
 const does = (r, k) => r.does ? `↓ ${typeof r.does == 'string' ? r.does : r.does[k]}` : '';
 function card(d, no) {
   const V = Object.entries(d.versions), rows = d.rows || [{}];
-  return `<section class=dec><div class=hd><span class=no>${no}</span><span class=nm>${d.name}</span><span class=who>${d.who}</span></div>` + rows.map((r, i) => {
+  return `<section class=dec><div class=hd><span class=no>${no}</span><span class=nm>${d.name}</span></div>` + rows.map((r, i) => {
     const same = V.length > 1 && V.every(([, v]) => v.crops[i] == V[0][1].crops[i]), last = i == rows.length - 1, shared = typeof r.does == 'string' && r.does;
     const head = r.sizes ? `<div class=rl>${locator(r)}${r.sizes}</div>` : shared ? `<div class=rl>${does(r)}</div>` : '';
     const on = k => P[no]?.includes(k);
@@ -105,7 +104,7 @@ function card(d, no) {
 // Several picks ask for a new version between them.
 const $ans = () => Object.keys(P).map(n => `${n}. ${P[n].length > 1 ? `between ${P[n].slice(0, -1).join(', ')} and ${P[n].at(-1)}` : P[n][0]}`).join('\n');
 function draw() {
-  out.innerHTML = `<div class=tip${PICK ? ' hidden' : ''}>Hold a crop to see Today in its place. Click a version to pick it, or several to ask for one between them.<br><span class=k style="color:var(--success);margin-left:0"></span>added<span class=k style="color:var(--warning)"></span>changed<span class=k style="color:var(--destructive)"></span>removed<span class=k style="color:var(--primary)"></span>tapped</div>` + SHOWN.map(d => card(d, d.no)).join('')
+  out.innerHTML = SHOWN.map(d => card(d, d.no)).join('')
     + `<div class=ans${PICK ? ' hidden' : ''}>Your answer <code></code><span class=cp data-c>Copy</span></div>`;
 }
 // Holding a version's crop swaps in Today's crop for the same row; a short press picks or unpicks the version.
