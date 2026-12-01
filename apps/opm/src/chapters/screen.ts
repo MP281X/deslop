@@ -1,38 +1,33 @@
-import type {DateTime} from 'effect'
 import {
 	Array,
 	Boolean,
-	Cause,
-	Context,
+	DateTime,
 	Effect,
+	Equal,
 	Filter,
 	Function,
 	HashMap,
 	HashSet,
+	Layer,
 	Number,
 	Option,
-	Random,
 	Schema,
 	String,
 	pipe
 } from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {RpcClientError} from 'effect/rpc'
 
 import {isWide} from '@deslop/components/model'
-import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import type {CompletedFileError, CompletedFiles} from '@deslop/runtime/iphone/completed-files'
 
-import {OpmRoute, seriesOf, targetOf} from '#reads'
+import {CatalogueRead, ManifestRead, OpmRoute, ProgressRead, denied, seriesOf, targetOf} from '#reads'
 
 import type {ProgressPoint} from './contract.ts'
 import {
-	ChapterEntry,
 	ChapterIdentity,
 	ChapterKey,
 	ChapterNumber,
-	ChaptersError,
 	Manifest,
 	ReadingChapter,
 	ReadingTurn,
@@ -42,30 +37,92 @@ import {
 } from './contract.ts'
 import {
 	Library,
+	PageDevice,
+	PageDeviceError,
 	Places,
-	Progress,
 	basedTurn,
+	bookOf,
+	coverOf,
 	emptyLibrary,
 	findChapters,
 	indexLibrary,
 	libraryRows,
 	markTurn,
 	openedPlace,
+	readerAfterReset,
 	savedPage,
 	turnPage,
 	turnsOf
 } from './shared.ts'
 
-export type ReadError = typeof ReadError.Type
-const ReadError = Schema.Union([
-	AuthError,
-	ChaptersError,
-	RpcClientError.RpcClientError,
-	Schema.declare(Cause.isNoSuchElementError)
+const MIME_EXTENSIONS = HashMap.fromIterable([
+	['image/gif', 'gif'],
+	['image/jpeg', 'jpg'],
+	['image/png', 'png'],
+	['image/webp', 'webp']
 ])
-const CatalogueRead = AsyncResult.Schema({error: ReadError, success: Schema.Array(ChapterEntry)})
-const ManifestRead = AsyncResult.Schema({error: ReadError, success: Manifest})
-const ProgressRead = AsyncResult.Schema({error: ReadError, success: Progress})
+
+function pageName(src: string, index: number, type: string) {
+	return pipe(
+		String.split(new URL(src).pathname, '/'),
+		Array.last,
+		Option.filter(name =>
+			Option.isSome(String.match(/^[a-z0-9._-]{1,120}\.(?:avif|gif|heic|jpe?g|png|webp)$/iu)(name))
+		),
+		Option.getOrElse(
+			() => `Page ${index + 1}.${pipe(MIME_EXTENSIONS, HashMap.get(type), Option.getOrElse(Function.constant('img')))}`
+		)
+	)
+}
+
+type Marker = typeof Marker.Type
+const Marker = Schema.fromJsonString(Schema.Tuple([Schema.Option(Schema.Finite), Schema.Array(Schema.String)]))
+
+const asPageFileError = Effect.mapError((error: CompletedFileError) =>
+	PageDeviceError.make({cause: error.cause, network: error.network})
+)
+
+export function layerPageFiles(
+	files: CompletedFiles,
+	actions: {
+		copy: PageDevice['Service']['copy']
+		reopenDefault: PageDevice['Service']['reopenDefault']
+		share: PageDevice['Service']['share']
+	}
+) {
+	const device: PageDevice['Service'] = {
+		...actions,
+		decoded: (uri, success) => asPageFileError(files.decoded(uri, success)),
+		manifest: Effect.fnUntraced(function* (manifest) {
+			if (!Manifest.isAnyOf(['Selected'])(manifest)) return yield* asPageFileError(files.revise(manifest.key))
+			const stamp = yield* Effect.mapError(
+				Schema.encodeEffect(Marker)([Option.map(manifest.revision, DateTime.toEpochMillis), manifest.chapter.pages]),
+				cause => PageDeviceError.make({cause, network: false})
+			)
+			yield* asPageFileError(
+				files.revise(manifest.key, {accepts: (slot, src) => manifest.chapter.pages[slot] === src, stamp})
+			)
+		}),
+		read: files.read,
+		stage: id => {
+			const stage = files.stage(id)
+			return {
+				open: page =>
+					asPageFileError(
+						stage.open({
+							group: page.chapter,
+							name: type => pageName(page.src, page.page, type),
+							slot: page.page,
+							src: page.src
+						})
+					),
+				remove: stage.remove
+			}
+		}
+	}
+	return Layer.effect(PageDevice, Effect.as(files.prepare, device))
+}
+
 const Press = {pointerId: Schema.Int, x: Schema.Finite, y: Schema.Finite}
 
 // A native or web pointer reports its button, position and identity.
@@ -87,52 +144,6 @@ const ReadingState = Schema.Struct({
 	pending: Schema.Array(ReadingTurn),
 	press: Schema.UndefinedOr(Schema.Struct(Press)),
 	strip: Schema.Array(ReadingChapter)
-})
-
-type PageAction = typeof PageAction.Type
-export const PageAction = Schema.Literals(['copy', 'share'])
-
-type PageDirectory = {
-	readonly download: (src: string, signal: AbortSignal) => PromiseLike<{uri: string}>
-	readonly remove: () => void
-}
-
-export class PageDevice extends Context.Service<
-	PageDevice,
-	{
-		readonly stage: (id: number) => PageDirectory
-		readonly read: (uri: string) => PromiseLike<string>
-		readonly copy: (base64: string) => PromiseLike<void>
-		readonly share: (uri: string) => PromiseLike<unknown>
-	}
->()('@deslop/opm/chapters/screen/PageDevice') {}
-
-class PageDeviceError extends Schema.TaggedError<PageDeviceError>()('PageDeviceError', {cause: Schema.Defect()}) {}
-
-function pageError(cause: unknown) {
-	return PageDeviceError.make({cause})
-}
-
-// Keep the bytes rendered by this page until its view leaves the strip.
-export const downloadPageFile = Effect.fnUntraced(function* (device: PageDevice['Service'], src: string) {
-	const id = yield* Random.nextInt
-	const directory = yield* Effect.acquireRelease(Effect.try({catch: pageError, try: () => device.stage(id)}), staged =>
-		Effect.ignore(Effect.try({catch: pageError, try: staged.remove}), {log: 'Warn'})
-	)
-	return (yield* Effect.tryPromise({catch: pageError, try: signal => directory.download(src, signal)})).uri
-})
-
-export const usePageFile = Effect.fnUntraced(function* (
-	device: PageDevice['Service'],
-	action: PageAction,
-	uri: string
-) {
-	if (action === 'copy') {
-		const image = yield* Effect.tryPromise({catch: pageError, try: () => device.read(uri)})
-		yield* Effect.tryPromise({catch: pageError, try: () => device.copy(image)})
-	} else {
-		yield* Effect.tryPromise({catch: pageError, try: () => device.share(uri)})
-	}
 })
 
 type CoverWindow = typeof CoverWindow.Type
@@ -182,14 +193,6 @@ const ChaptersModel = Schema.Struct({
 	width: Schema.Finite
 })
 
-export function bookOf(size: {height: number; width: number}) {
-	return size.width >= 700 && size.height > 0 && size.width > size.height
-}
-
-export function chapterOf(model: ChaptersModel, id: string) {
-	return HashMap.get(model.library.entries, ChapterKey.make(id))
-}
-
 export function markedChapter<Model extends ChaptersModel>(model: Model, id: string) {
 	if (!AsyncResult.isSuccess(model.progress)) return undefined
 	const progress = Option.getOrUndefined(AsyncResult.value(model.progress))
@@ -229,12 +232,9 @@ export function nextTargetOf(model: ChaptersModel) {
 }
 
 function selected(read: ChaptersModel['manifest'], key: ChapterKey) {
-	return pipe(
-		AsyncResult.value(read),
-		Option.filter(Manifest.isAnyOf(['Selected'])),
-		Option.filter(manifest => manifest.key === key),
-		Option.map(manifest => manifest.chapter)
-	)
+	const manifest = Option.getOrUndefined(AsyncResult.value(read))
+	if (manifest?.key === key && Manifest.isAnyOf(['Selected'])(manifest)) return Option.some(manifest.chapter)
+	return Option.none()
 }
 
 // A late revision never replaces art already in the strip. Only its end can grow.
@@ -266,10 +266,6 @@ function opened<Model extends ChaptersModel>(model: Model) {
 			return {...model, reader: {...reader, page: savedPage(shown), strip: [shown]}}
 		}
 	})
-}
-
-export function denied(read: AsyncResult.AsyncResult<unknown, ReadError>) {
-	return AsyncResult.isFailure(read) && isDeniedCause(read.cause)
 }
 
 export function isChapter(route: OpmRoute) {
@@ -305,6 +301,52 @@ export function catalogued<Model extends ChaptersModel>(model: Model, catalogue:
 	return opened({...model, catalogue, library: indexLibrary(entries)})
 }
 
+export function revisedArt(before: ChaptersModel['manifest'], after: ChaptersModel['manifest']) {
+	return Option.exists(
+		AsyncResult.value(before),
+		old =>
+			Manifest.isAnyOf(['Selected'])(old) &&
+			Option.exists(
+				AsyncResult.value(after),
+				next =>
+					old.key === next.key &&
+					(!Manifest.isAnyOf(['Selected'])(next) ||
+						!Equal.equals(old.revision, next.revision) ||
+						!Equal.equals(old.chapter.pages, next.chapter.pages))
+			)
+	)
+}
+
+export function refreshArt<Model extends ChaptersModel>(model: Model) {
+	const reader = model.reader
+	const first = reader?.strip[0]
+	if (reader?.page === undefined || first === undefined) return model
+	const key = keyOf(first)
+	const chapter = Option.getOrUndefined(selected(model.manifest, key))
+	const reset = {
+		...model,
+		failed: HashSet.empty(),
+		loaded: HashSet.empty(),
+		shapes: HashMap.empty(),
+		widePages: HashSet.empty()
+	}
+	if (chapter === undefined) return {...reset, reader: {...initialReader, bars: reader.bars}}
+	// Preserve the page within its chapter, even when the chapter before it changed length.
+	const page = Boolean.match(reader.page < first.pages.length, {
+		onFalse: () => (reader.page ?? 0) + chapter.pages.length - first.pages.length,
+		onTrue: () => Number.min(reader.page ?? 0, chapter.pages.length - 1)
+	})
+	return {
+		...reset,
+		reader: {
+			...reader,
+			page,
+			pending: Array.filter(reader.pending, turn => keyOf(turn.position) !== key),
+			strip: [chapter, ...Array.drop(reader.strip, 1)]
+		}
+	}
+}
+
 export function manifested<Model extends ChaptersModel>(
 	model: Model,
 	key: ChapterKey,
@@ -325,14 +367,21 @@ export function manifested<Model extends ChaptersModel>(
 
 const cachedStrips = new WeakMap<
 	readonly ReadingChapter[],
-	{pages: readonly string[]; turns: ReturnType<typeof turnsOf>; spread: boolean; wide: ChaptersModel['widePages']}
+	{
+		pages: readonly {chapter: ChapterKey; page: number; src: string}[]
+		turns: ReturnType<typeof turnsOf>
+		spread: boolean
+		wide: ChaptersModel['widePages']
+	}
 >()
 
 function turnsInStrip(strip: readonly ReadingChapter[], spread: boolean, wide: ChaptersModel['widePages']) {
 	const cached = cachedStrips.get(strip)
 	if (cached?.spread === spread && cached.wide === wide) return cached
 	const found = {
-		pages: cached?.pages ?? Array.flatMap(strip, chapter => chapter.pages),
+		pages:
+			cached?.pages ??
+			Array.flatMap(strip, chapter => Array.map(chapter.pages, (src, page) => ({chapter: keyOf(chapter), page, src}))),
 		spread,
 		turns: turnsOf(strip, spread, wide),
 		wide
@@ -356,37 +405,6 @@ function chapterView(model: ChaptersModel) {
 function stripesOf(reading: NonNullable<ReturnType<typeof chapterView>>) {
 	const start = Number.max(0, reading.turn - 1)
 	return pipe(reading.turns, Array.drop(start), Array.take(reading.turn + 3 - start), Array.flatten)
-}
-
-// A committed reset updates the witness for the next turn, not the page already on screen.
-function readerAfterReset(reader: ReadingState, places: Places, progress?: Progress) {
-	if (progress === undefined) return reader
-	const [result, strip] = Array.mapAccum(
-		reader.strip,
-		{changed: false, finished: reader.finished},
-		(state, chapter) => {
-			const key = keyOf(chapter)
-			const point = Option.getOrUndefined(HashMap.get(progress.positions, key))
-			if (
-				point?.position.done !== false ||
-				(!HashSet.has(reader.finished, chapter.number) && !Option.exists(chapter.reading, position => position.done)) ||
-				(progress.epoch === chapter.base.epoch && point.version <= chapter.base.version) ||
-				pipe(
-					places,
-					HashMap.get(key),
-					Option.exists(place => place.stale !== true && place.position.done)
-				)
-			) {
-				return [state, chapter]
-			}
-			return [
-				{changed: true, finished: HashSet.remove(state.finished, chapter.number)},
-				{...chapter, base: {epoch: progress.epoch, version: point.version}, reading: Option.some(point.position)}
-			]
-		}
-	)
-	if (!result.changed) return reader
-	return {...reader, finished: result.finished, strip}
 }
 
 export function moved<Model extends ChaptersModel>(model: Model, direction: Direction): Model {
@@ -423,16 +441,13 @@ export function moved<Model extends ChaptersModel>(model: Model, direction: Dire
 
 export function visibleSaves<Model extends ChaptersModel>(model: Model) {
 	const reading = chapterView(model)
-	if (model.reader === undefined || reading === undefined) return {model, updates: []}
+	if (model.reader === undefined || reading === undefined) return {model, ready: false, updates: []}
 	const loaded = HashSet.intersection(model.loaded, HashSet.fromIterable(stripesOf(reading)))
 	const active = reading.turns[reading.turn] ?? []
-	if (
-		Array.isReadonlyArrayEmpty(active) ||
-		!Array.every(active, index => HashSet.has(loaded, index)) ||
-		Array.isReadonlyArrayEmpty(model.reader.pending)
-	) {
-		if (HashSet.size(loaded) === HashSet.size(model.loaded)) return {model, updates: []}
-		return {model: {...model, loaded}, updates: []}
+	const ready = !Array.isReadonlyArrayEmpty(active) && Array.every(active, index => HashSet.has(loaded, index))
+	if (!ready || Array.isReadonlyArrayEmpty(model.reader.pending)) {
+		if (HashSet.size(loaded) === HashSet.size(model.loaded)) return {model, ready, updates: []}
+		return {model: {...model, loaded}, ready, updates: []}
 	}
 	const finished = Array.reduce(model.reader.pending, model.reader.finished, (done, update) =>
 		Boolean.match(update.position.done, {
@@ -440,12 +455,16 @@ export function visibleSaves<Model extends ChaptersModel>(model: Model) {
 			onTrue: () => HashSet.add(done, update.position.number)
 		})
 	)
-	return {model: {...model, loaded, reader: {...model.reader, finished, pending: []}}, updates: model.reader.pending}
+	return {
+		model: {...model, loaded, reader: {...model.reader, finished, pending: []}},
+		ready,
+		updates: model.reader.pending
+	}
 }
 
 export function mountedPage(model: ChaptersModel, index: number, src: string, visible = false) {
 	const reading = chapterView(model)
-	if (reading?.pages[index] !== src) return false
+	if (reading?.pages[index]?.src !== src) return false
 	if (visible) return Array.contains(reading.turns[reading.turn] ?? [], index)
 	return Array.contains(stripesOf(reading), index)
 }
@@ -468,14 +487,6 @@ export function imageOf<Model extends ChaptersModel>(
 			onTrue: () => HashSet.add(model.widePages, image.src)
 		})
 	}
-}
-
-export function coverOf(model: ChaptersModel, id: ChapterKey) {
-	return pipe(
-		model.library.entries,
-		HashMap.get(id),
-		Option.flatMap(row => row.cover)
-	)
 }
 
 function coverLoads(model: ChaptersModel, series: Series, open: boolean, wide: boolean) {
@@ -514,12 +525,12 @@ function artOf(model: ChaptersModel, reading?: ReturnType<typeof chapterView>) {
 	return pipe(
 		stripesOf(reading),
 		Array.map(index =>
-			Option.map(Option.fromUndefinedOr(reading.pages[index]), src => ({
-				aspect: pipe(model.shapes, HashMap.get(src), Option.getOrElse(Function.constant(0.71))),
-				failed: HashSet.has(model.failed, src),
+			Option.map(Option.fromUndefinedOr(reading.pages[index]), page => ({
+				...page,
+				aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(0.71))),
+				failed: HashSet.has(model.failed, page.src),
 				index,
 				side: sideOf(index),
-				src,
 				visible: HashSet.has(visible, index)
 			}))
 		),

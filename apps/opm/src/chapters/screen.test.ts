@@ -18,6 +18,8 @@ import {
 	markedChapter,
 	moved,
 	readerFor,
+	refreshArt,
+	revisedArt,
 	visibleSaves
 } from './screen.ts'
 import type {ChaptersModel} from './screen.ts'
@@ -114,6 +116,23 @@ it('extends an open strip when an adjacent manifest arrives but never fills a ga
 	const extended = manifested(atEnd, keyOf(later), answer(later))
 	assert.strictEqual(extended.reader?.page, 3)
 	assert.deepStrictEqual(artIn(extended), ['253/1', '253/2', '254/1', '254/2', '255/1'])
+})
+
+it('replaces revised native art without moving the open chapter or keeping its loaded flags', () => {
+	const first = manga(253, ['253/1', '253/2'])
+	const next = manga(254, ['254/1', '254/2'])
+	const strip = manifested(
+		catalogued(open(first), AsyncResult.success(Array.map([next, first], entry))),
+		keyOf(next),
+		answer(next)
+	)
+	const onNext = imageOf(moved(moved(moved(strip, 1), 1), 1), {aspect: 0.7, index: 3, src: '254/2'})
+	const manifest = answer({...first, pages: ['253/new-1']})
+	assert.isTrue(revisedArt(onNext.manifest, manifest))
+	const refreshed = refreshArt(manifested(onNext, keyOf(first), manifest))
+	assert.deepStrictEqual(artIn(refreshed), ['253/new-1', '254/1', '254/2'])
+	assert.strictEqual(refreshed.reader?.page, 2)
+	assert.isFalse(visibleSaves(refreshed).ready)
 })
 
 it('keeps the artwork on catalogue failure and discards it on denial', () => {

@@ -30,6 +30,7 @@ import {requireNativeModule} from 'expo'
 import {setImageAsync} from 'expo-clipboard'
 import {Directory, File, Paths} from 'expo-file-system'
 import AppState from 'react-native/Libraries/AppState/AppState'
+import Linking from 'react-native/Libraries/Linking/Linking'
 import Share from 'react-native/Libraries/Share/Share'
 
 import type {PaneLeaf, ToolbarOptions} from '@deslop/components/model'
@@ -44,16 +45,17 @@ import {PaneToolbar, Toolbar} from '@deslop/components/native/toolbar'
 import {colors, hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {observeVisibleActivityTargets} from '@deslop/runtime/client/push'
+import {completedFiles} from '@deslop/runtime/iphone/completed-files'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {OpmApp, downloadPage, visibleCovers} from '#app'
 import type {OpmScreen} from '#app'
-import {ChapterTokens, OpmReads, OpmRoute, layerOpm, targetOf} from '#reads'
+import {ChapterTokens, OpmReads, OpmRoute, chapterLink, layerOpm, targetOf} from '#reads'
 import {Workspace, chapterContents} from '#view'
 import type {ChapterDrawing, ChapterPane, OpmUi} from '#view'
 
-import {ChapterIdentity, ChapterKey, ChapterNumberFromString, Series} from '#chapters/contract.ts'
-import {PageDevice} from '#chapters/screen.ts'
+import {ChapterIdentity, ChapterKey} from '#chapters/contract.ts'
+import {layerPageFiles} from '#chapters/screen.ts'
 import type {ChapterRow} from '#chapters/shared.ts'
 import {gridOf} from '#chapters/view.ts'
 import {ChapterBundle, ChapterPushError} from '#push/contract.ts'
@@ -100,22 +102,6 @@ const tokens = Stream.callback<{readonly bundle: ChapterBundle; readonly value: 
 		listener => Effect.sync(() => listener.remove())
 	)
 )
-
-type ChapterActivityLink = typeof ChapterActivityLink.Type
-const ChapterActivityLink = Schema.TemplateLiteralParser([
-	linkScheme,
-	'://chapter/',
-	Series,
-	'/',
-	ChapterNumberFromString
-])
-
-function chapterLink(url: string) {
-	return Option.map(Schema.decodeUnknownOption(ChapterActivityLink)(url), parts => ({
-		followed: Effect.void,
-		path: OpmRoute.print(OpmRoute.Library({params: {}, search: {chapter: parts[4], series: parts[2]}}))
-	}))
-}
 
 const foreground = Stream.callback<boolean>(queue =>
 	Effect.acquireRelease(
@@ -291,10 +277,17 @@ function PageImage(
 		)
 	if (page.failed) {
 		return wrapper.children(
-			page.visible && button(h, {label: 'Reload page', press: (el, event) => screen.retryPage(el, event, page.src)})
+			page.visible &&
+				button(h, {
+					label: Boolean.match(page.network, {
+						onFalse: Function.constant('Reload page'),
+						onTrue: Function.constant('This page needs the network. Retry')
+					}),
+					press: (el, event) => screen.retryPage(el, event, page.src)
+				})
 		)
 	}
-	const mounted = screen.watch(wrapper, downloadPage(page.index, page.src, screen.renderer))
+	const mounted = screen.watch(wrapper, downloadPage(page, screen.renderer))
 	const uri = page.file
 	if (uri === undefined) return mounted
 	const location = [page.index, page.src, screen.renderer, uri] as const
@@ -568,33 +561,31 @@ const App = OpmApp(Native.vocabulary, (h, screen) =>
 	)
 )
 
-const layerTokens = Layer.succeed(ChapterTokens, tokens)
-
-const layerPages = Layer.succeed(PageDevice, {
+const files = completedFiles(
+	{Directory, File, folder: 'pages', root: new Directory(Paths.cache, 'opm-offline')},
+	{bytes: 512 * 1024 * 1024, fileBytes: 32 * 1024 * 1024, files: 512}
+)
+const layerPages = layerPageFiles(files, {
 	copy: setImageAsync,
-	read: uri => new File(uri).base64(),
-	share: uri => Share.share({url: uri}),
-	stage: id => {
-		const directory = new Directory(Paths.cache, `opm-page-${id}`)
-		directory.create()
-		return {
-			download: (src, signal) => File.downloadFileAsync(src, directory, {signal}),
-			remove: () => directory.delete()
-		}
-	}
+	reopenDefault: Effect.map(
+		Effect.promise(() => Linking.getInitialURL()),
+		url => url === null
+	),
+	share: uri => Share.share({url: uri})
 })
 
 const layerShell = layerIPhoneShell({
-	link: chapterLink,
+	link: chapterLink(linkScheme),
 	linkScheme,
 	name: 'opm',
 	replace: route => targetOf(route) !== undefined,
-	route: OpmRoute
+	route: OpmRoute,
+	snapshots: files.storage
 })
 
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(OpmRoute)),
-		Layer.provideMerge(layerOpm, Layer.mergeAll(layerTokens, layerShell, layerPages))
+		Layer.provideMerge(layerOpm, Layer.mergeAll(Layer.succeed(ChapterTokens, tokens), layerShell, layerPages))
 	)
 )

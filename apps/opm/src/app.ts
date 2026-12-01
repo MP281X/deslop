@@ -15,24 +15,27 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {OpmReads, OpmRoute, RetryCatalogue, libraryOf, registerChapters, saveProgress, seriesOf, targetOf} from '#reads'
+import {
+	OpmReads,
+	OpmRoute,
+	RetryCatalogue,
+	denied,
+	libraryOf,
+	registerChapters,
+	saveProgress,
+	seriesOf,
+	targetOf,
+	watchManifest
+} from '#reads'
 import type {Save} from '#reads'
 
-import {Series, keyOf} from '#chapters/contract.ts'
-import type {ChapterIdentity, ChapterKey} from '#chapters/contract.ts'
+import {ChapterKey, Series, keyOf} from '#chapters/contract.ts'
 import {
-	PageAction,
-	PageDevice,
 	Pointer,
-	bookOf,
 	catalogued,
-	chapterOf,
 	chaptersFields,
 	chaptersMessages,
 	chaptersScreen,
-	coverOf,
-	denied,
-	downloadPageFile,
 	forgetChapters,
 	imageOf,
 	isChapter,
@@ -42,20 +45,31 @@ import {
 	moved,
 	nextTargetOf,
 	readerFor,
-	usePageFile,
+	refreshArt,
+	revisedArt,
 	visibleSaves
 } from '#chapters/screen.ts'
 import type {Direction} from '#chapters/screen.ts'
-import {emptyLibrary, pageAspect} from '#chapters/shared.ts'
+import {
+	DecodedPage,
+	DownloadPage,
+	NativeArt,
+	PageAction,
+	PageLocation,
+	UsePage,
+	bookOf,
+	coverOf,
+	emptyLibrary,
+	nativeFile,
+	newRenderer,
+	pageAspect
+} from '#chapters/shared.ts'
 
 const SCROLL = {scroll: false} as const
 // A press keeps its pointer, so the swipe ends on the reader wherever it goes.
 const CAPTURE: Html.PointerDownOptions = {capturePointer: true}
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
-type PageFile = typeof PageFile.Type
-const PageFile = Schema.Struct({src: Schema.String, uri: Schema.String})
-const PageLocation = {index: Schema.Natural, renderer: Schema.Natural, src: Schema.String}
 // The screen's model and messages: the chapters' part, and the page's own. The shell owns the clock and the sign-in.
 type Model = typeof Model.Type
 const Model = Schema.Struct({
@@ -65,16 +79,20 @@ const Model = Schema.Struct({
 	hasListBehind: Schema.Boolean,
 	height: Schema.Finite,
 	listHidden: Schema.Boolean,
-	nativeFiles: Schema.HashMap(Schema.Natural, PageFile),
-	nativeLoaded: Schema.HashSet(Schema.Natural),
-	renderer: Schema.Natural,
+	...NativeArt.fields,
+	offline: Schema.UndefinedOr(Schema.Boolean),
 	route: OpmRoute,
 	width: Schema.Finite
 })
 
 const Message = UiSchema.TaggedEnum({
 	...chaptersMessages,
-	Account: {generation: Schema.Natural, result: AccountRead},
+	Account: {
+		generation: Schema.Natural,
+		native: Schema.Boolean,
+		offline: Schema.UndefinedOr(Schema.Boolean),
+		result: AccountRead
+	},
 	Back: {},
 	Chosen: {id: Schema.String},
 	Image: {
@@ -84,7 +102,7 @@ const Message = UiSchema.TaggedEnum({
 	},
 	Layout: {height: Schema.Finite, width: Schema.Finite},
 	PageAction: {...PageLocation, action: PageAction, uri: Schema.String},
-	PageFile: {...PageLocation, uri: Schema.UndefinedOr(Schema.String)},
+	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.UndefinedOr(Schema.String)},
 	Route: {route: OpmRoute},
 	Select: {id: Schema.String}
 })
@@ -93,36 +111,6 @@ type Message = typeof Message.Type
 type Step = Component.Step<Model, Message, never, Save | RetryCatalogue>
 
 const HOME = OpmRoute.Library({params: {}, search: {}})
-
-const DownloadPage = Mount.makeStream('Opm/DownloadPage', {args: PageLocation}, (_node, page) =>
-	Stream.unwrap(
-		Effect.map(
-			Effect.serviceOption(PageDevice),
-			Option.match({
-				onNone: () => Stream.empty,
-				onSome: device =>
-					Stream.unwrap(
-						Effect.map(Effect.option(downloadPageFile(device, page.src)), uri =>
-							Stream.concat(Stream.make(Message.PageFile({...page, uri: Option.getOrUndefined(uri)})), Stream.never)
-						)
-					)
-			})
-		)
-	)
-)
-
-const UsePage = Command.make('Opm/UsePage', {args: {action: PageAction, uri: Schema.String}}, request =>
-	Effect.flatMap(
-		Effect.serviceOption(PageDevice),
-		Option.match({
-			onNone: () => Effect.succeed(Component.noop),
-			onSome: Effect.fnUntraced(function* (device) {
-				yield* Effect.ignore(usePageFile(device, request.action, request.uri), {log: 'Warn'})
-				return Component.noop
-			})
-		})
-	)
-)
 
 type Swipe = typeof Swipe.Type
 const Swipe = Schema.Struct({dx: Schema.Finite, dy: Schema.Finite})
@@ -145,27 +133,6 @@ function pointerMessage(event: string, press: typeof Pointer.Type) {
 	return undefined
 }
 
-function recordPage($: Step, model: Model) {
-	const turn = visibleSaves(model)
-	const next = $.set({
-		...turn.model,
-		nativeFiles: HashMap.filter(turn.model.nativeFiles, (file, index) => mountedPage(turn.model, index, file.src)),
-		nativeLoaded: HashSet.intersection(turn.model.nativeLoaded, turn.model.loaded)
-	})
-	if (Array.isReadonlyArrayEmpty(turn.updates)) return next
-	return next.run(saveProgress(model, turn.updates))
-}
-
-function newRenderer(model: Model) {
-	return {...model, nativeFiles: HashMap.empty(), nativeLoaded: HashSet.empty(), renderer: model.renderer + 1}
-}
-
-function nativeFile(model: Model, index: number, src: string) {
-	const file = Option.getOrUndefined(HashMap.get(model.nativeFiles, index))
-	if (file?.src === src) return file.uri
-	return undefined
-}
-
 function readyChapter(model: Model) {
 	const target = targetOf(model.route)
 	const page = model.reader?.page
@@ -174,20 +141,22 @@ function readyChapter(model: Model) {
 	return {number: Option.getOrElse(model.reader?.inView ?? Option.none(), () => target.number), series: target.series}
 }
 
+function recordPage($: Step, model: Model) {
+	const turn = visibleSaves(model)
+	const next = $.set({
+		...turn.model,
+		nativeFiles: HashMap.filter(turn.model.nativeFiles, (file, index) => mountedPage(turn.model, index, file.src)),
+		nativeLoaded: HashSet.intersection(turn.model.nativeLoaded, turn.model.loaded)
+	})
+	const resume = Boolean.match(turn.ready, {onFalse: Function.constUndefined, onTrue: () => readyChapter(next.model)})
+	if (resume === undefined && Array.isReadonlyArrayEmpty(turn.updates)) return next
+	return next.run(saveProgress(model, turn.updates, resume))
+}
+
 function movePage($: Step, direction: Direction) {
 	const next = moved($.model, direction)
 	if (next === $.model) return $
 	return recordPage($, next)
-}
-
-function watchManifest(chapter: ChapterIdentity) {
-	const key = keyOf(chapter)
-	return Subscription.make(`manifest:${key}`, key, () =>
-		observeRead(
-			OpmReads.useSync(reads => reads.manifestAtom(chapter)),
-			result => Message.Manifest({key, result})
-		)
-	)
 }
 
 function gesture($: Step, dx: number, dy: number) {
@@ -242,9 +211,11 @@ const Screen = Component.define({
 		listHidden: false,
 		loaded: HashSet.empty(),
 		manifest: AsyncResult.initial(),
+		native: false,
 		nativeFiles: HashMap.empty(),
 		nativeLoaded: HashSet.empty(),
 		nextManifest: AsyncResult.initial(),
+		offline: undefined,
 		places: HashMap.empty(),
 		progress: AsyncResult.initial(),
 		reader: readerFor($.props.route),
@@ -261,9 +232,9 @@ const Screen = Component.define({
 		const target = targetOf(model.route)
 		const reads = [model.account, model.catalogue, model.manifest, model.nextManifest, model.progress]
 		const failed =
-			Option.contains(readState([model.account]), 'failed') ||
+			(model.offline === undefined && Option.contains(readState([model.account]), 'failed')) ||
 			(target === undefined && Option.contains(readState([model.catalogue]), 'failed'))
-		const chapters = chaptersScreen(model, p.props.now, Option.isSome(viewer))
+		const chapters = chaptersScreen(model, p.props.now, model.offline !== undefined || Option.isSome(viewer))
 		return {
 			...chapters,
 			choose: p.part(chooseToolbar<Message>(Message.Chosen)),
@@ -289,11 +260,15 @@ const Screen = Component.define({
 						return undefined
 					})
 			),
-			pages: Array.map(chapters.pages, page => ({
-				...page,
-				file: nativeFile(model, page.index, page.src),
-				nativeLoaded: HashSet.has(model.nativeLoaded, page.index)
-			})),
+			pages: Array.map(chapters.pages, page => {
+				const file = nativeFile(model, page.index, page.src)
+				return {
+					...page,
+					file: file?.uri,
+					nativeLoaded: HashSet.has(model.nativeLoaded, page.index),
+					network: file?.network === true || model.offline !== undefined
+				}
+			}),
 			pointer: p.part((el, event: string) =>
 				el.on(
 					event,
@@ -349,7 +324,7 @@ const Screen = Component.define({
 					)
 				})
 			),
-			signOut: Option.exists(viewer, account => account.signOut),
+			signOut: model.offline ?? Option.exists(viewer, account => account.signOut),
 			watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 		}
 	},
@@ -365,12 +340,21 @@ const Screen = Component.define({
 						const reads = yield* OpmReads
 						const registry = yield* AtomRegistry.AtomRegistry
 						return observeRead(reads.account, result =>
-							Message.Account({generation: registry.get(reads.credentials), result})
+							Message.Account({
+								generation: registry.get(reads.credentials),
+								native: reads.native,
+								offline: registry.get(reads.offline),
+								result
+							})
 						)
 					})
 				)
 			),
-			target !== undefined && watchManifest(target),
+			Subscription.make(
+				'reopen',
+				Stream.unwrap(Effect.map(OpmReads, reads => Stream.drain(Stream.fromEffect(reads.reopen))))
+			),
+			target !== undefined && watchManifest(target, Message.Manifest),
 			Subscription.make(
 				'catalogue',
 				observeRead(
@@ -389,7 +373,7 @@ const Screen = Component.define({
 					)
 				)
 			),
-			next !== undefined && watchManifest(next),
+			next !== undefined && watchManifest(next, Message.Manifest),
 			Subscription.make('push-registration', registerChapters),
 			target !== undefined &&
 				state.model.reader !== undefined &&
@@ -402,7 +386,13 @@ const Screen = Component.define({
 	},
 	update: {
 		Account: ($, next) => {
-			const model = {...$.model, account: next.result, generation: next.generation}
+			const model = {
+				...$.model,
+				account: next.result,
+				generation: next.generation,
+				native: next.native,
+				offline: next.offline
+			}
 			if (denied(next.result)) return $.set(newRenderer(forgetChapters(model)))
 			return $.set(model)
 		},
@@ -439,17 +429,19 @@ const Screen = Component.define({
 		Image: ($, message) => {
 			if (
 				message.renderer !== undefined &&
-				(message.renderer !== $.model.renderer || message.uri !== nativeFile($.model, message.index, message.src))
+				(message.renderer !== $.model.renderer || message.uri !== nativeFile($.model, message.index, message.src)?.uri)
 			) {
 				return $.model
 			}
 			const model = imageOf($.model, message)
 			if (model === $.model) return $.model
-			if (message.renderer === undefined) return recordPage($, model)
-			if (message.aspect <= 0) {
-				return recordPage($, {...model, nativeFiles: HashMap.remove(model.nativeFiles, message.index)})
-			}
-			return recordPage($, {...model, nativeLoaded: HashSet.add(model.nativeLoaded, message.index)})
+			if (message.uri === undefined) return recordPage($, model)
+			const success = message.aspect > 0
+			const update = Boolean.match(success, {
+				onFalse: () => ({...model, nativeFiles: HashMap.remove(model.nativeFiles, message.index)}),
+				onTrue: () => ({...model, nativeLoaded: HashSet.add(model.nativeLoaded, message.index)})
+			})
+			return recordPage($.run(DecodedPage.make({success, uri: message.uri})), update)
 		},
 		Layout: ($, message) => {
 			if (message.width === $.model.width && message.height === $.model.height) return $.model
@@ -469,6 +461,9 @@ const Screen = Component.define({
 		Manifest: ($, next) => {
 			const model = manifested($.model, next.key, next.result)
 			if (model !== $.model && denied(next.result)) return $.set(newRenderer(model))
+			if ($.model.native && targetOf($.model.route) !== undefined && revisedArt($.model.manifest, model.manifest)) {
+				return $.set(newRenderer(refreshArt(model)))
+			}
 			return $.set(model)
 		},
 		PageAction: ($, next) => {
@@ -476,7 +471,7 @@ const Screen = Component.define({
 				next.renderer !== $.model.renderer ||
 				!mountedPage($.model, next.index, next.src, true) ||
 				!HashSet.has($.model.nativeLoaded, next.index) ||
-				nativeFile($.model, next.index, next.src) !== next.uri
+				nativeFile($.model, next.index, next.src)?.uri !== next.uri
 			) {
 				return $.model
 			}
@@ -484,8 +479,9 @@ const Screen = Component.define({
 		},
 		PageFile: ($, next) => {
 			if (next.renderer !== $.model.renderer || !mountedPage($.model, next.index, next.src)) return $.model
-			if (next.uri === undefined) return recordPage($, imageOf($.model, {...next, aspect: 0}))
-			return $.evolve({nativeFiles: HashMap.set($.model.nativeFiles, next.index, {src: next.src, uri: next.uri})})
+			const model = {...$.model, nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)}
+			if (next.uri === undefined) return recordPage($, imageOf(model, {...next, aspect: 0}))
+			return $.set(model)
 		},
 		PointerCancel: ($, cancel) => {
 			if ($.model.reader?.press?.pointerId !== cancel.pointerId) return $.model
@@ -540,10 +536,15 @@ const Screen = Component.define({
 		},
 		Select: ($, next) => {
 			if (!OpmRoute.isAnyOf(['Library'])($.model.route)) return $.model
-			return Option.match(chapterOf($.model, next.id), {
-				onNone: () => $.model,
-				onSome: chapter => $.run(openItem($.model.route, isChapter, {chapter: chapter.number, series: chapter.series}))
-			})
+			return pipe(
+				$.model.library.entries,
+				HashMap.get(ChapterKey.make(next.id)),
+				Option.match({
+					onNone: () => $.model,
+					onSome: chapter =>
+						$.run(openItem($.model.route, isChapter, {chapter: chapter.number, series: chapter.series}))
+				})
+			)
 		}
 	}
 })
@@ -582,8 +583,11 @@ export function imaged(index: number, src: string, aspect: number) {
 	return Message.Image({aspect, index, src})
 }
 
-export function downloadPage(index: number, src: string, renderer: number) {
-	return DownloadPage({index, renderer, src})
+export function downloadPage(page: {chapter: ChapterKey; index: number; page: number; src: string}, renderer: number) {
+	return Mount.map(
+		DownloadPage({chapter: page.chapter, index: page.index, page: page.page, renderer, src: page.src}),
+		Message.PageFile
+	)
 }
 
 export function visibleCovers(id: string, visible: readonly ChapterKey[]) {
