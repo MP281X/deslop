@@ -1,7 +1,19 @@
-import {Component, UiSchema} from '@effect/ui'
+import {Component, Subscription, UiSchema} from '@effect/ui'
 import type {Mount, View} from '@effect/ui'
 
-import {Array, Boolean, Function, Number, Predicate, Schema} from 'effect'
+import {
+	Array,
+	Boolean,
+	Context,
+	Effect,
+	Function,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	Stream,
+	SubscriptionRef
+} from 'effect'
 
 const PLACEHOLDER_BARS = [
 	{line: 70, title: 52},
@@ -178,6 +190,49 @@ function splitWidth(layout: Layout) {
 	return 380
 }
 
+export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.SubscriptionRef<boolean>>()(
+	'@deslop/components/shared/model/DetailPane'
+) {}
+
+// fallow-ignore-next-line unused-export -- Own-logic tests exercise the layout decision without mounting a host.
+export function paneState(
+	layout: {readonly height: number; readonly width: number},
+	props: {readonly hasDetail: boolean; readonly id: string | Absent}
+) {
+	const wide = isWide(layout)
+	const showSidebar = wide && props.hasDetail
+	return {detailVisible: showSidebar || (props.hasDetail && props.id !== undefined), showSidebar, wide}
+}
+
+// Scope the signal to the split that can draw an implicit detail.
+// fallow-ignore-next-line unused-export -- The pane test drives the report without mounting a list-detail screen.
+export const reportDetailPane = Stream.unwrap(
+	Effect.map(
+		Effect.serviceOption(DetailPane),
+		Option.match({
+			onNone: () => Stream.empty,
+			onSome: pane =>
+				Stream.scoped(
+					Stream.fromEffectDrain(
+						Effect.andThen(
+							Effect.acquireRelease(SubscriptionRef.set(pane, true), () => SubscriptionRef.set(pane, false)),
+							Effect.never
+						)
+					)
+				)
+		})
+	)
+)
+
+// A narrow detail is explicit; its visibility must not authorize the default on Back.
+// fallow-ignore-next-line unused-export -- Deploy tests the report and selection together without mounting a host.
+export function detailPaneReport(
+	layout: {readonly height: number; readonly width: number},
+	props: {readonly hasDetail: boolean; readonly id: string | Absent}
+) {
+	return paneState(layout, props).showSidebar && Subscription.make('detail-pane', reportDetailPane)
+}
+
 export const ListModel = Component.define({
 	message: LayoutMessage,
 	model: Layout,
@@ -190,12 +245,12 @@ export const ListModel = Component.define({
 }).make({
 	init: () => ({focusToggle: false, height: 0, listHidden: false, width: 0}),
 	parts: (p, model) => {
-		const wide = isWide(model)
-		const showSidebar = wide && p.props.hasDetail
-		const listHidden = showSidebar && model.listHidden
-		const listWidth = Boolean.match(showSidebar, {onFalse: () => model.width, onTrue: () => splitWidth(model)})
+		const panes = paneState(model, p.props)
+		const listHidden = panes.showSidebar && model.listHidden
+		const listWidth = Boolean.match(panes.showSidebar, {onFalse: () => model.width, onTrue: () => splitWidth(model)})
 		return {
-			activeId: Boolean.match(showSidebar && !listHidden, {
+			...panes,
+			activeId: Boolean.match(panes.showSidebar && !listHidden, {
 				onFalse: Function.constUndefined,
 				onTrue: () => p.props.id ?? p.props.defaultId
 			}),
@@ -217,7 +272,6 @@ export const ListModel = Component.define({
 			listHidden,
 			// Whether the list column itself has room for a trend beside a row's figures.
 			listRoomy: listWidth >= 360,
-			showSidebar,
 			splitWidth: splitWidth(model),
 			toggleList: p.part((el, event: string) => el.on(event, LayoutMessage.ToggledList())),
 			toolbar: p.part((el, event: string) =>
@@ -226,10 +280,10 @@ export const ListModel = Component.define({
 					return LayoutMessage.ToggledList()
 				})
 			),
-			watch: p.part((el, mount: Mount.Issued<LayoutMessage, never, unknown, never>) => el.onMount(mount)),
-			wide
+			watch: p.part((el, mount: Mount.Issued<LayoutMessage, never, unknown, never>) => el.onMount(mount))
 		}
 	},
+	subscriptions: $ => [detailPaneReport($.model, $.props)],
 	update: {
 		Resized: ($, size) => {
 			if ($.model.width === size.width && $.model.height === size.height) return $.model

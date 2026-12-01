@@ -19,12 +19,19 @@ import {
 import {AppId, ExposureName, ItemId, UnitId} from './contract.ts'
 import type {InventoryItem, Process, ProcessId, ProcessLabel, RunRequest, ServiceScope, Snapshot} from './contract.ts'
 
+export const CADDY_UNIT = 'deslop-deploy-caddy.service'
+
 type SocketBinding = Option.Option.Value<InventoryItem['bindings']>[number]
 
 type SocketAddress = {
 	readonly address: InventoryItem['address']
 	readonly port: InventoryItem['port']
 	readonly protocol: InventoryItem['protocol']
+}
+
+// Deploy and Auth must remain reachable; only their Stop action is protected.
+export function stoppableUnit(name: string) {
+	return !Array.contains(['deslop-deploy.service', 'deslop-auth.service', CADDY_UNIT], name)
 }
 
 // A listener 127.0.0.1 reaches: IPv4 loopback or any address, or a dual-stack wildcard (`*`), which a probe still has to answer. An IPv6-only or interface address is out of a loopback proxy's reach.
@@ -456,28 +463,6 @@ export function processTree(rows: readonly Process[]) {
 	return settle(Array.map(roots, place), appMemory)
 }
 
-// A process keeps its track when its wrapper or PID changes.
-function tracks(nodes: readonly ProcessNode[]): {key: string; node: ProcessNode}[] {
-	return Array.flatMap(nodes, node => [
-		{key: `${node.label.name.length}:${node.label.name}${node.label.detail.length}:${node.label.detail}`, node},
-		...tracks(node.children)
-	])
-}
-
-// Indistinguishable processes share a track rather than being numbered by changing PIDs.
-export function processTrackUsage(nodes: readonly ProcessNode[]) {
-	return pipe(
-		tracks(nodes),
-		Array.groupBy(track => track.key),
-		Record.values,
-		Array.map(group => ({
-			key: group[0].key,
-			label: group[0].node.label,
-			...usage(Array.map(group, track => track.node))
-		}))
-	)
-}
-
 // The service or container a process or cgroup belongs to: `service:<scope>:<unit>` or `container:<short id>`. Under a user manager, `app-<name>.slice` holds what `<name>.service` started outside its own cgroup, like T3 Code's agents.
 export function processOwner(cgroup: string) {
 	const container = pipe(
@@ -513,43 +498,6 @@ export function processOwner(cgroup: string) {
 				)
 			)
 		)
-	)
-}
-
-// Who a loopback proxy to `port` reaches: the containers that publish it, else each listener's unit or process, joined; none when nothing listens.
-export function portOwner(items: Snapshot['items'], port: number) {
-	const containers = Array.flatMap(items, item => {
-		if (item.kind !== 'container') return []
-		return pipe(
-			Array.flatten(Option.toArray(item.bindings)),
-			Array.filter(binding => binding.protocol === 'tcp' && binding.port === port && ipv4Reachable(binding.address)),
-			Array.map(() => `container:${item.name}`)
-		)
-	})
-	return pipe(
-		Array.match(containers, {
-			onEmpty: () =>
-				Array.flatMap(items, item => {
-					if (
-						item.kind !== 'port' ||
-						!Option.contains(item.port, port) ||
-						!Option.contains(item.protocol, 'tcp') ||
-						!Option.exists(item.address, ipv4Reachable)
-					) {
-						return []
-					}
-					return [
-						Option.match(item.unit, {
-							onNone: () => `process:${Option.getOrElse(item.process, Function.constant('unknown'))}`,
-							onSome: unit => `${Option.getOrElse(item.scope, Function.constant('system'))}:${unit}`
-						})
-					]
-				}),
-			onNonEmpty: Function.identity
-		}),
-		Array.dedupe,
-		Array.sort(Order.String),
-		Array.match({onEmpty: Option.none, onNonEmpty: owners => Option.some(Array.join(owners, ' + '))})
 	)
 }
 

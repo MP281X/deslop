@@ -11,6 +11,7 @@ import {
 	Order,
 	Schema,
 	String,
+	Stream,
 	Struct,
 	pipe
 } from 'effect'
@@ -31,7 +32,7 @@ import {
 	RunJobInput
 } from './contract.ts'
 import type {HttpsExposure, InventoryItem, Job, ProcessSummary, Snapshot} from './contract.ts'
-import {Inventory, jobRequest, watchInventory} from './server.ts'
+import {Inventory, jobRequest} from './server.ts'
 import {healthRank, important, processTree, rowUsageOrder, workloadName, workloads} from './shared.ts'
 import type {ProcessNode, Row} from './shared.ts'
 
@@ -372,11 +373,11 @@ export const inventoryHandlers = InventoryRpcs.toLayer(
 		const inventory = yield* Inventory
 		const machine = yield* Machine
 		return InventoryRpcs.of({
-			'inventory.logs': input => Effect.flatMap(CurrentAdmin, admin => inventory.logs(input, admin)),
+			'inventory.logs': input => Stream.unwrap(Effect.map(CurrentAdmin, admin => inventory.logs(input, admin))),
 			'inventory.restart': input => Effect.flatMap(CurrentAdmin, admin => inventory.restart(input, admin)),
 			'inventory.run': input => Effect.flatMap(CurrentAdmin, admin => inventory.run(input, admin)),
 			'inventory.stop': input => Effect.flatMap(CurrentAdmin, admin => inventory.stop(input, admin)),
-			'inventory.watch': Function.constant(yield* watchInventory(machine.view, inventory.ensureFresh))
+			'inventory.watch': Function.constant(machine.watch)
 		})
 	})
 )

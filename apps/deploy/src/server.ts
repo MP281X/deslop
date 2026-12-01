@@ -67,7 +67,7 @@ const layerServices = Layer.unwrap(
 			onTrue: () => Inventory.layer
 		})
 		return pipe(
-			Machine.layer(live),
+			Machine.layer,
 			// Live exposures read port owners from the inventory.
 			Layer.provideMerge(
 				Boolean.match(live, {onFalse: () => Exposures.scratch, onTrue: () => Exposures.layer(directory)})

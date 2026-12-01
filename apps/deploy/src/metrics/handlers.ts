@@ -1,32 +1,14 @@
-import {
-	Array,
-	Boolean,
-	Cache,
-	DateTime,
-	Duration,
-	Effect,
-	Number,
-	Option,
-	Order,
-	Record,
-	Schedule,
-	Schema,
-	Scope,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Effect, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
 import {HistoryQuery, MetricsRpcs, ResourceHistory} from './contract.ts'
 import type {AppUsage, BandId, MachineHistory, Sample} from './contract.ts'
-import {SERIES, chartWindow, makeAppHistories, resolution} from './history.ts'
+import {resolution} from './history.ts'
 import {Metrics} from './server.ts'
+import {chartWindow, roundedPercent} from './shared.ts'
 
 import type {AppId} from '#inventory/contract.ts'
-import {Inventory} from '#inventory/server.ts'
 import {ownerNames} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
@@ -38,27 +20,6 @@ const MetricSummary = Schema.Struct({
 	min: Schema.OptionFromOptionalKey(Schema.Finite),
 	samples: Schema.Int
 })
-
-// Each of the range's 60 slots in order, with None for a missing sample or reading and Some for its rounded value.
-function series(machine: MachineHistory, minutes: Duration.Duration, read: (sample: Sample) => Option.Option<number>) {
-	const start = chartWindow(minutes, machine.time).start
-	const slot = resolution(minutes)
-	const bySlot = Record.fromIterableWith(
-		machine.samples,
-		point =>
-			[
-				`${Number.clamp(Math.ceil(Duration.toMillis(DateTime.distance(start, point.time)) / Duration.toMillis(slot)) - 1, {maximum: 59, minimum: 0})}`,
-				point
-			] as const
-	)
-	return Array.makeBy(60, index =>
-		pipe(
-			Option.fromUndefinedOr(bySlot[`${index}`]),
-			Option.flatMap(read),
-			Option.map(value => Number.round(value, 1))
-		)
-	)
-}
 
 const ResourceSummary = ResourceHistory.mapFields(fields => ({
 	...fields,
@@ -130,7 +91,7 @@ function appsOf(labels: Record<AppId, string>, latest: Sample) {
 			Array.map(
 				app =>
 					({
-						cpu: Option.map(app.cpu, value => Number.round(value, 1)),
+						cpu: Option.map(app.cpu, roundedPercent),
 						mib: Number.round(app.memory / 1024 ** 2, 0),
 						name: bandName(app.id, labels)
 					}) satisfies AppUsage
@@ -150,7 +111,7 @@ function appsOf(labels: Record<AppId, string>, latest: Sample) {
 		{
 			cpu: Array.match(cpus, {
 				onEmpty: () => Option.none(),
-				onNonEmpty: values => Option.some(Number.round(Number.sumAll(values), 1))
+				onNonEmpty: values => Option.some(roundedPercent(Number.sumAll(values)))
 			}),
 			mib: Number.sumAll(Array.map(rest, (app: AppUsage) => app.mib)),
 			name: 'other'
@@ -159,20 +120,27 @@ function appsOf(labels: Record<AppId, string>, latest: Sample) {
 }
 
 // Memory, CPU and disk as 60 aligned points with the current figures and the heaviest apps, in as few tokens as the page's charts need.
-function resourceHistory(machine: MachineHistory, minutes: HistoryQuery['minutes'], labels: Record<AppId, string>) {
+function resourceHistory(
+	machine: MachineHistory & {readonly slots: readonly Option.Option<Sample>[]},
+	minutes: HistoryQuery['minutes'],
+	labels: Record<AppId, string>
+) {
 	const latest = Array.last(machine.samples)
 	const storageTotal = diskTotal(machine)
+	function series(read: (sample: Sample) => Option.Option<number>) {
+		return Array.map(machine.slots, slot => pipe(slot, Option.flatMap(read), Option.map(roundedPercent)))
+	}
 	return {
 		apps: Option.match(latest, {onNone: () => [], onSome: point => appsOf(labels, point)}),
-		cpuPct: series(machine, minutes, point => point.cpu),
-		diskPct: series(machine, minutes, point =>
+		cpuPct: series(point => point.cpu),
+		diskPct: series(point =>
 			Option.flatMap(point.storageUsed, used => Option.map(storageTotal, total => (used / total) * 100))
 		),
 		error: machine.error,
 		from: chartWindow(minutes, machine.time).start,
-		memoryPct: series(machine, minutes, point => Option.some((point.memoryUsed / point.memoryTotal) * 100)),
+		memoryPct: series(point => Option.some((point.memoryUsed / point.memoryTotal) * 100)),
 		now: Option.map(latest, point => ({
-			cpuPct: Option.map(point.cpu, value => Number.round(value, 1)),
+			cpuPct: Option.map(point.cpu, roundedPercent),
 			diskGiB: Option.map(point.storageUsed, used => Number.round(used / 1024 ** 3, 1)),
 			diskTotalGiB: Option.map(storageTotal, total => Number.round(total / 1024 ** 3, 1)),
 			load: Option.liftPredicate(machine.load, Array.isReadonlyArrayNonEmpty),
@@ -212,37 +180,5 @@ export const metricsToolHandlers = metricsTools.toLayer(
 )
 
 export const metricsHandlers = MetricsRpcs.toLayer(
-	Effect.gen(function* () {
-		const inventory = yield* Inventory
-		const metrics = yield* Metrics
-		const watchApp = yield* makeAppHistories(metrics.processHistory, inventory.restarts)
-		// A cache lookup inherits its caller's scope; shared sources belong to this layer, not the first RPC.
-		const scope = yield* Effect.scope
-		// Viewers share one range sampler; the source stops when its last viewer leaves.
-		const histories = yield* Cache.make({
-			capacity: Record.size(SERIES),
-			lookup: Effect.fnUntraced(function* (minutes: HistoryQuery['minutes']) {
-				return yield* pipe(
-					Stream.fromEffectSchedule(
-						metrics.read({minutes}),
-						pipe(
-							minutes,
-							Duration.equals(Duration.hours(1)),
-							Boolean.match({
-								onFalse: () => Duration.min(resolution(minutes), Duration.seconds(30)),
-								onTrue: () => Duration.seconds(5)
-							}),
-							Schedule.spaced
-						)
-					),
-					Stream.share({capacity: 1, replay: 1, strategy: 'sliding'}),
-					Effect.provideService(Scope.Scope, scope)
-				)
-			})
-		})
-		return MetricsRpcs.of({
-			'metrics.app': watchApp,
-			'metrics.watch': query => Stream.unwrap(Cache.get(histories, query.minutes))
-		})
-	})
+	Effect.map(Metrics, metrics => MetricsRpcs.of({'metrics.app': metrics.watchApp, 'metrics.watch': metrics.watch}))
 )

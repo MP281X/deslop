@@ -17,7 +17,7 @@ import {
 
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, ProcessIdFromString, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
-import {ipv4Reachable} from './shared.ts'
+import {CADDY_UNIT, ipv4Reachable, stoppableUnit} from './shared.ts'
 
 const APP_UNIT = /^deslop-[a-z0-9-]+\.service$/u
 
@@ -34,6 +34,15 @@ const [STARTED, , RESTART_SCHEDULED] = APP_LIFECYCLE_MESSAGES
 
 export function appUnitName(name: string) {
 	return !String.endsWith('-update.service')(name) && Option.isSome(String.match(APP_UNIT)(name))
+}
+
+// Exact service names only. A timer listing is not authority to expand a glob, template or option.
+export function jobUnit(name: string) {
+	return (
+		stoppableUnit(name) &&
+		!String.endsWith('@.service')(name) &&
+		Option.isSome(String.match(/^(?:[\w:.@-]|\\x[0-9a-f]{2})+\.service$/u)(name))
+	)
 }
 
 function unitProperties(text: string) {
@@ -61,26 +70,32 @@ function unitProperties(text: string) {
 
 // The installer puts apps, not update jobs or helper services, in this slice.
 export function ownedUnits(text: string) {
-	return pipe(
+	const rows = Array.filter(
 		unitProperties(text),
-		Array.filterMap(
-			Filter.fromPredicateOption(fields => {
-				const name = fields['Id'] ?? ''
-				const type = fields['Type'] ?? ''
-				return Option.liftPredicate(
-					UnitId.make(name),
-					unit =>
-						appUnitName(unit) &&
-						fields['LoadState'] === 'loaded' &&
-						fields['Slice'] === 'deslop.slice' &&
-						fields['TriggeredBy'] === '' &&
-						type !== '' &&
-						type !== 'oneshot'
-				)
-			})
-		),
-		HashSet.fromIterable
+		fields =>
+			String.isNonEmpty(fields['Id'] ?? '') &&
+			String.isNonEmpty(fields['LoadState'] ?? '') &&
+			(fields['LoadState'] !== 'loaded' ||
+				(fields['Slice'] !== undefined && fields['TriggeredBy'] !== undefined && fields['Type'] !== undefined))
 	)
+	return {
+		checked: HashSet.fromIterable(Array.map(rows, fields => UnitId.make(fields['Id'] ?? ''))),
+		owned: pipe(
+			rows,
+			Array.filter(
+				fields =>
+					appUnitName(fields['Id'] ?? '') &&
+					fields['Id'] !== CADDY_UNIT &&
+					fields['LoadState'] === 'loaded' &&
+					fields['Slice'] === 'deslop.slice' &&
+					fields['TriggeredBy'] === '' &&
+					fields['Type'] !== '' &&
+					fields['Type'] !== 'oneshot'
+			),
+			Array.map(fields => UnitId.make(fields['Id'] ?? '')),
+			HashSet.fromIterable
+		)
+	}
 }
 
 function failureReason(result: string, status: number, ran: boolean) {
@@ -151,11 +166,18 @@ export function socketLine(line: string) {
 	return Option.map(Number.parse(Array.lastNonEmpty(String.split(address, ':'))), port => ({
 		address,
 		port,
-		// A name may itself hold a quote; it ends at the quote before its pid.
-		process: Option.flatMap(String.match(/users:\(\("(.+?)",pid=([0-9]+)/u)(line), match =>
-			Option.map(Schema.decodeOption(ProcessIdFromString)(match[2] ?? ''), pid => ({name: match[1] ?? '', pid}))
+		// A socket may be inherited or reused; every reported process must agree before it is ownership evidence.
+		processes: pipe(
+			Array.fromIterable(String.matchAll(/\("(.+?)",pid=([0-9]+)/gu)(line)),
+			Array.map(match =>
+				Option.map(Schema.decodeOption(ProcessIdFromString)(match[2] ?? ''), pid => ({name: match[1] ?? '', pid}))
+			),
+			Array.getSomes
 		),
-		protocol: fields[0],
+		protocol: Boolean.match(fields[0] === 'tcp', {
+			onFalse: Function.constant('udp' as const),
+			onTrue: Function.constant('tcp' as const)
+		}),
 		state
 	}))
 }
@@ -192,7 +214,7 @@ export function appUnit(id: AppId) {
 		id,
 		String.match(/^service:user:(.+)$/u),
 		Option.flatMap(match => Array.get(match, 1)),
-		Option.filter(appUnitName),
+		Option.filter(name => appUnitName(name) && name !== CADDY_UNIT),
 		Option.map(name => UnitId.make(name))
 	)
 }

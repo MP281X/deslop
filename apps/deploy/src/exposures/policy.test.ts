@@ -3,9 +3,10 @@ import {assert, it} from '@effect/vitest'
 import {Array, Option} from 'effect'
 
 import {AppVersion} from '@deslop/runtime/shared/schema'
+import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
 
 import {Exposure} from './contract.ts'
-import {ownedConflict, refusal, restoreRefusal} from './policy.ts'
+import {Listener, ownedConflict, refusal, restoreRefusal} from './policy.ts'
 
 import {ExposureName} from '#inventory/contract.ts'
 
@@ -26,14 +27,14 @@ function saved(owner: Option.Option<string>) {
 	return Exposure.make({...exposure('web', 'web.example.com'), owner, state: 'active'})
 }
 
-const STASH = {owner: Option.some('user:deslop-stash.service'), runtime: app('stash', Option.some('example.com'))}
+function found(owner: string, runtime: Option.Option<RuntimeConfig> = Option.none()) {
+	return Listener.cases.Found.make({owner, runtime, stamp: 'fixture'})
+}
+
+const STASH = found('user:deslop-stash.service', app('stash', Option.some('example.com')))
 
 it('refuses Caddy’s admin port whatever listens on it', () => {
-	assert.isTrue(
-		Option.isSome(
-			refusal(exposure('admin', 'admin.example.com', 20_219), {owner: Option.none(), runtime: Option.none()})
-		)
-	)
+	assert.isTrue(Option.isSome(refusal(exposure('admin', 'admin.example.com', 20_219), STASH)))
 })
 
 it('publishes a Deslop app only under its own name and hostname', () => {
@@ -46,57 +47,41 @@ it('publishes a Deslop app only under its own name and hostname', () => {
 it('refuses another app’s port, and an app that runs without a domain', () => {
 	assert.isTrue(
 		Option.isSome(
-			refusal(exposure('stash', 'stash.example.com'), {
-				owner: Option.some('user:deslop-auth.service'),
-				runtime: app('auth', Option.some('example.com'))
-			})
+			refusal(
+				exposure('stash', 'stash.example.com'),
+				found('user:deslop-auth.service', app('auth', Option.some('example.com')))
+			)
 		)
 	)
 	assert.isTrue(
 		Option.isSome(
-			refusal(exposure('deploy', 'deploy.example.com'), {
-				owner: Option.some('user:deslop-deploy.service'),
-				runtime: app('deploy', Option.none())
-			})
+			refusal(
+				exposure('deploy', 'deploy.example.com'),
+				found('user:deslop-deploy.service', app('deploy', Option.none()))
+			)
 		)
 	)
 	// A preview names no Deslop unit but still answers as the app.
 	assert.isTrue(
 		Option.isSome(
-			refusal(exposure('stash', 'stash.example.com'), {
-				owner: Option.some('user:preview-stash.service'),
-				runtime: app('stash', Option.none())
-			})
+			refusal(exposure('stash', 'stash.example.com'), found('user:preview-stash.service', app('stash', Option.none())))
 		)
 	)
 })
 
 it('refuses a Deslop unit that does not say how it runs, and publishes any other listener', () => {
-	assert.isTrue(
-		Option.isSome(
-			refusal(exposure('stash', 'stash.example.com'), {
-				owner: Option.some('user:deslop-stash.service'),
-				runtime: Option.none()
-			})
-		)
-	)
-	assert.isTrue(
-		Option.isNone(
-			refusal(exposure('grafana', 'grafana.example.com'), {
-				owner: Option.some('container:grafana'),
-				runtime: Option.none()
-			})
-		)
-	)
+	assert.isTrue(Option.isSome(refusal(exposure('stash', 'stash.example.com'), found('user:deslop-stash.service'))))
+	assert.isTrue(Option.isNone(refusal(exposure('grafana', 'grafana.example.com'), found('container:grafana'))))
 })
 
 it('does not restore a row whose port is empty or now belongs to another owner, and checks a row saved without one only by policy', () => {
 	const row = saved(Option.some('user:web.service'))
-	const listener = {owner: Option.some('user:other.service'), runtime: Option.none()}
+	const listener = found('user:other.service')
+	const absent = Listener.cases.Absent.make({})
 	assert.isTrue(Option.isSome(restoreRefusal(row, listener)))
-	assert.isTrue(Option.isNone(restoreRefusal(row, {...listener, owner: Option.some('user:web.service')})))
-	assert.isTrue(Option.isSome(restoreRefusal(row, {...listener, owner: Option.none()})))
-	assert.isTrue(Option.isSome(restoreRefusal(saved(Option.none()), {...listener, owner: Option.none()})))
+	assert.isTrue(Option.isNone(restoreRefusal(row, found('user:web.service'))))
+	assert.isTrue(Option.isSome(restoreRefusal(row, absent)))
+	assert.isTrue(Option.isSome(restoreRefusal(saved(Option.none()), absent)))
 	assert.isTrue(Option.isNone(restoreRefusal(saved(Option.none()), listener)))
 })
 

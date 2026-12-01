@@ -1,7 +1,6 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 
-import {Array, Boolean, Function, Option, Predicate, Result, Schema, String, pipe} from 'effect'
-import type {DateTime} from 'effect'
+import {Array, Boolean, Cause, DateTime, Equal, Function, Option, Predicate, Result, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -10,6 +9,7 @@ import {
 	OpenUrl,
 	goBack,
 	listBehind,
+	observeDetailPane,
 	observeRead,
 	openItem,
 	readState,
@@ -22,10 +22,11 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {DeployReads, DeployRoute, Execute, Operation, appOf, isDetail} from './reads.ts'
 
-import {ExposeInput} from '#exposures/contract.ts'
+import {ReachInput} from '#exposures/contract.ts'
 import {exposeSheet, exposureInput, exposuresDialogs, exposuresMessages, reachAction} from '#exposures/screen.ts'
-import {ItemId} from '#inventory/contract.ts'
+import {AppId, ItemId} from '#inventory/contract.ts'
 import {
+	absenceConfirmed,
 	actionsOf,
 	appDetail,
 	failureSheet,
@@ -35,7 +36,6 @@ import {
 	inventoryMessages,
 	listItem,
 	logsSheet,
-	moveTo,
 	ownerOf,
 	reachRequest,
 	rowMenu,
@@ -44,10 +44,12 @@ import {
 	splitAction,
 	stopSheet
 } from '#inventory/screen.ts'
+import type {InventoryRead} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import {MACHINE, loadAverages, machineDetail} from '#machine/screen.ts'
 import {historyStatus, metricsFields, metricsMessages, restartReason} from '#metrics/screen.ts'
+import type {AppRead} from '#metrics/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Apps may be out of date'} as const
 
@@ -55,14 +57,23 @@ const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Apps may be out of 
 type Dialog = typeof Dialog.Type
 const Dialog = Schema.TaggedUnion({...exposuresDialogs, ...inventoryDialogs})
 
+type Requested = typeof Requested.Type
+const Requested = Schema.Struct({id: ItemId, text: Schema.Literals(['Run requested', 'Restart requested'])})
+type Acknowledgment = typeof Acknowledgment.Type
+const Acknowledgment = Requested.mapFields(fields => ({...fields, until: DateTimeUtcFromFiniteMillis}))
+
 type Model = typeof Model.Type
 const Model = Schema.Struct({
 	...inventoryFields,
 	...metricsFields,
 	admin: Schema.Boolean,
+	defaultApp: Schema.Option(ItemId),
 	dialog: Schema.Option(Dialog),
+	effectiveApp: Schema.Option(AppId),
 	executing: Schema.Boolean,
 	hasListBehind: Schema.Boolean,
+	implicitDetailVisible: Schema.Boolean,
+	requested: Schema.Array(Acknowledgment),
 	route: DeployRoute,
 	signOutAccount: Schema.UndefinedOr(Schema.String)
 })
@@ -74,9 +85,11 @@ const Message = UiSchema.TaggedEnum({
 	Account: {admin: Schema.Boolean, signOutAccount: Schema.UndefinedOr(Schema.String)},
 	Back: {},
 	ClosedDialog: {},
-	Operation: {operation: Operation},
-	OperationDone: {operation: Operation, text: Schema.Option(Schema.String)},
-	OperationFailed: {error: Schema.String, operation: Operation},
+	ImplicitDetailVisibility: {visible: Schema.Boolean},
+	Logs: {id: AppId, result: inventoryDialogs.Logs.result},
+	Operation: {operation: Operation, requested: Requested},
+	OperationDone: {requested: Schema.Option(Requested)},
+	OperationFailed: {error: Schema.String},
 	Route: {route: DeployRoute}
 })
 
@@ -107,14 +120,21 @@ function dialogOf(model: Model) {
 
 function rowAction(name: string, row: Row, rows: readonly Row[]) {
 	const item = row.item
-	if (name === 'run') return Message.Operation({operation: runJob(item)})
+	if (name === 'run') {
+		return Message.Operation({operation: runJob(item), requested: {id: item.id, text: 'Run requested'}})
+	}
 	return Option.match(reachRequest(name, row, freePorts(rows)), {
 		onNone: () =>
 			Option.match(ownerOf(item), {
 				onNone: Function.constUndefined,
 				onSome: id => {
 					if (name === 'logs') return Message.OpenedLogs({id, name: workloadName(item)})
-					if (name === 'restart') return Message.Operation({operation: Operation.cases.Restart.make({id})})
+					if (name === 'restart') {
+						return Message.Operation({
+							operation: Operation.cases.Restart.make({id}),
+							requested: {id: item.id, text: 'Restart requested'}
+						})
+					}
 					if (name === 'stop') return Message.OpenedStop({id, name: workloadName(item)})
 					return undefined
 				}
@@ -135,6 +155,79 @@ function actionOf(rows: readonly Row[], action?: string) {
 	)
 }
 
+// fallow-ignore-next-line unused-export -- Own-logic tests exercise selection without mounting a UI.
+export function selectHistory(
+	current: {
+		readonly appHistory: AppRead
+		readonly defaultApp: Option.Option<ItemId>
+		readonly effectiveApp: Option.Option<AppId>
+	},
+	route: DeployRoute,
+	inventory: InventoryRead,
+	implicitDetailVisible: boolean
+) {
+	const rows = rowsOf(inventory)
+	const defaultApp = pipe(
+		current.defaultApp,
+		Option.filter(id => !absenceConfirmed(inventory, id)),
+		Option.orElse(() =>
+			pipe(
+				rows,
+				Array.findFirst(row => !Option.contains(row.item.scheduled, true)),
+				Option.map(row => row.item.id)
+			)
+		)
+	)
+	const target = appOf(route) ?? Option.getOrUndefined(defaultApp)
+	const effectiveApp = Boolean.match(
+		DeployRoute.isAnyOf(['Home'])(route) && (implicitDetailVisible || isDetail(route)),
+		{
+			onFalse: Option.none,
+			onTrue: () =>
+				pipe(
+					rows,
+					Array.findFirst(row => row.item.id === target),
+					Option.flatMap(row => ownerOf(row.item))
+				)
+		}
+	)
+	return {
+		appHistory: pipe(
+			current.effectiveApp,
+			Equal.equals(effectiveApp),
+			Boolean.match({onFalse: () => AsyncResult.initial(), onTrue: () => current.appHistory})
+		),
+		defaultApp,
+		effectiveApp,
+		implicitDetailVisible,
+		inventory
+	}
+}
+
+function openLogs(model: Model) {
+	if (!model.admin) return Option.none()
+	return Option.filter(model.dialog, Dialog.isAnyOf(['Logs']))
+}
+
+function operationError(error: unknown) {
+	if (Predicate.isError(error)) return error.message
+	return String.String(error)
+}
+
+function logResult(result: AsyncResult.AsyncResult<string, unknown>) {
+	if (AsyncResult.isFailure(result)) return Option.some(Result.fail(operationError(Cause.squash(result.cause))))
+	return Option.map(AsyncResult.value(result), Result.succeed)
+}
+
+function liveRequest(ack: Acknowledgment, now: DateTime.Utc) {
+	return DateTime.isLessThan(now, ack.until)
+}
+
+function withRequest(line: string, request?: string) {
+	if (request === undefined) return line
+	return pipe([line, request], Array.filter(String.isNonEmpty), Array.join(' · '))
+}
+
 function screenOf(model: Model, now: DateTime.Utc) {
 	const snapshot = Option.getOrUndefined(AsyncResult.value(model.inventory))
 	const history = Option.getOrUndefined(AsyncResult.value(model.metrics))
@@ -147,31 +240,59 @@ function screenOf(model: Model, now: DateTime.Utc) {
 	const machine = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(snapshot), value => machineDetail(value, history))
 	)
-	const missing =
-		explicitId !== undefined && explicitId !== MACHINE && row === undefined && AsyncResult.isSuccess(model.inventory)
+	const missing = explicitId !== undefined && explicitId !== MACHINE && absenceConfirmed(model.inventory, explicitId)
 	const loading = AsyncResult.isInitial(model.inventory)
 	const historyLoading = AsyncResult.isInitial(model.metrics)
-	const appLoading = Option.isSome(model.effectiveApp) && AsyncResult.isInitial(model.appHistory)
 	const restart = restartReason(app?.restarts ?? [], now)
 	const free = freePorts(rows)
+	function requested(item: Row['item']) {
+		return pipe(
+			model.requested,
+			Array.findFirst(ack => model.admin && ack.id === item.id && liveRequest(ack, now)),
+			Option.map(ack => ack.text),
+			Option.getOrUndefined
+		)
+	}
+	function annotate<T extends {readonly item: Row['item']; readonly line: string; readonly problem?: {reason: string}}>(
+		entry: T
+	) {
+		const request = requested(entry.item)
+		if (request === undefined) return entry
+		return {
+			...entry,
+			line: withRequest(entry.line, request),
+			...(entry.problem !== undefined && {
+				problem: {...entry.problem, reason: withRequest(entry.problem.reason, request)}
+			})
+		}
+	}
 	function menu(entry: Row) {
 		return rowMenu(model.admin, model.executing, entry, free)
 	}
 	const list = Array.map(rows, entry => ({
-		...listItem(
-			entry,
-			now,
-			Boolean.match(entry.item.id === row?.item.id, {
-				onFalse: Function.constUndefined,
-				onTrue: Function.constant(restart)
-			}),
-			history,
-			latest
+		...annotate(
+			listItem(
+				entry,
+				now,
+				Boolean.match(entry.item.id === row?.item.id, {
+					onFalse: Function.constUndefined,
+					onTrue: Function.constant(restart)
+				}),
+				history,
+				latest
+			)
 		),
 		menu: menu(entry)
 	}))
 	const detail = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(row), value => appDetail(value, rows, {free, menu}, now, history, app))
+		Option.map(Option.fromUndefinedOr(row), value => {
+			const panel = appDetail(value, rows, {free, menu}, now, history, app)
+			return {
+				...panel,
+				jobs: Array.map(panel.jobs, annotate),
+				subtitle: withRequest(panel.subtitle, requested(value.item))
+			}
+		})
 	)
 	const inventoryState = readState([model.inventory])
 	return {
@@ -179,7 +300,7 @@ function screenOf(model: Model, now: DateTime.Utc) {
 		admin: model.admin,
 		detail,
 		dialog: dialogOf(model),
-		historyLoading: historyLoading || appLoading,
+		historyLoading,
 		historyStatus: pipe(
 			snapshot,
 			Option.fromUndefinedOr,
@@ -203,44 +324,22 @@ function screenOf(model: Model, now: DateTime.Utc) {
 	}
 }
 
-function operationError(error: unknown) {
-	if (Predicate.isError(error)) return error.message
-	return String.String(error)
-}
-
-function execute(operation: Operation) {
+function execute(operation: Operation, requested?: Requested) {
 	return pipe(
 		Execute.make({operation}),
 		Command.match({
-			onFailure: error => Message.OperationFailed({error: operationError(error), operation}),
-			onSuccess: text => Message.OperationDone({operation, text})
+			onFailure: error => Message.OperationFailed({error: operationError(error)}),
+			onSuccess: () => Message.OperationDone({requested: Option.fromUndefinedOr(requested)})
 		})
 	)
 }
 
-function settleOperation(
-	$: Component.Step<Model, Message, never>,
-	operation: Operation,
-	outcome: Result.Result<Option.Option<string>, string>
-) {
-	const next = $.evolve({executing: false})
-	const dialog = Option.getOrUndefined($.model.dialog)
-	if (Operation.isAnyOf(['Logs'])(operation)) {
-		if (dialog === undefined || !Dialog.isAnyOf(['Logs'])(dialog) || dialog.id !== operation.id) return next
-		return next.evolve({
-			dialog: Option.some({
-				...dialog,
-				result: Result.match(outcome, {
-					onFailure: error => Option.some(Result.fail(error)),
-					onSuccess: Option.map(Result.succeed)
-				})
-			})
-		})
-	}
-	return Result.match(outcome, {
-		onFailure: error => next.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: error}))}),
-		onSuccess: () => next.evolve({dialog: Option.none()})
-	})
+// fallow-ignore-next-line unused-export private-type-leak -- Own-logic tests exercise the acknowledgement's lifetime and target.
+export function acknowledge(previous: readonly Acknowledgment[], requested: Requested, now: DateTime.Utc) {
+	return [
+		...Array.filter(previous, ack => ack.id !== requested.id && liveRequest(ack, now)),
+		{...requested, until: DateTime.add(now, {seconds: 8})}
+	]
 }
 
 const Screen = Component.define({
@@ -248,7 +347,14 @@ const Screen = Component.define({
 	model: Model,
 	name: 'Deploy',
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: DeployRoute}),
-	restore: model => ({...model, dialog: Option.none(), executing: false})
+	restore: (model, props) => ({
+		...model,
+		...selectHistory(model, props.route, model.inventory, false),
+		dialog: Option.none(),
+		executing: false,
+		requested: [],
+		route: props.route
+	})
 }).make({
 	init: $ => ({
 		admin: false,
@@ -258,8 +364,10 @@ const Screen = Component.define({
 		effectiveApp: Option.none(),
 		executing: false,
 		hasListBehind: false,
+		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
+		requested: [],
 		route: $.props.route,
 		signOutAccount: undefined
 	}),
@@ -302,6 +410,10 @@ const Screen = Component.define({
 	},
 	subscriptions: $ => [
 		Router.subscription(DeployRoute, $.model.route, route => Message.Route({route})),
+		Subscription.make(
+			'detail-pane',
+			observeDetailPane(visible => Message.ImplicitDetailVisibility({visible}))
+		),
 		DeployRoute.isAnyOf(['Home'])($.model.route) &&
 			Subscription.make(
 				'inventory',
@@ -341,10 +453,25 @@ const Screen = Component.define({
 					)
 				)
 			)
+		),
+		Option.getOrUndefined(
+			Option.map(openLogs($.model), logs =>
+				Subscription.make('logs', logs.id, id =>
+					observeRead(
+						DeployReads.useSync(reads => reads.logs(id)),
+						result => Message.Logs({id, result: logResult(result)})
+					)
+				)
+			)
 		)
 	],
 	update: {
-		Account: ($, message) => $.evolve({admin: message.admin, signOutAccount: message.signOutAccount}),
+		Account: ($, message) =>
+			$.evolve({
+				admin: message.admin,
+				signOutAccount: message.signOutAccount,
+				...(!message.admin && {dialog: Option.none(), requested: []})
+			}),
 		AppHistory: ($, message) => {
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
 			return $.evolve({appHistory: message.result})
@@ -368,7 +495,7 @@ const Screen = Component.define({
 				return $.model
 			}
 			const input = exposureInput($.model.inventory, dialog)
-			if (!Schema.is(ExposeInput)(input)) return $.model
+			if (!Schema.is(ReachInput)(input)) return $.model
 			return $.evolve({executing: true}).run(execute(Operation.cases.Expose.make({input})))
 		},
 		ExposureKind: ($, message) =>
@@ -385,7 +512,15 @@ const Screen = Component.define({
 					return dialog
 				})
 			}),
-		Inventory: ($, message) => $.set({...$.model, ...moveTo(message.result, $.model.route, $.model)}),
+		ImplicitDetailVisibility: ($, message) =>
+			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, message.visible)),
+		Inventory: ($, message) =>
+			$.evolve(selectHistory($.model, $.model.route, message.result, $.model.implicitDetailVisible)),
+		Logs: ($, message) => {
+			const dialog = Option.getOrUndefined(openLogs($.model))
+			if (dialog === undefined || dialog.id !== message.id) return $.model
+			return $.evolve({dialog: Option.some({...dialog, result: message.result})})
+		},
 		Metrics: ($, message) => $.evolve({metrics: message.result}),
 		OpenedExposure: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
@@ -396,9 +531,8 @@ const Screen = Component.define({
 		OpenedLogs: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
 			return $.evolve({
-				dialog: Option.some(Dialog.cases.Logs.make({id: message.id, name: message.name, result: Option.none()})),
-				executing: true
-			}).run(execute(Operation.cases.Logs.make({id: message.id})))
+				dialog: Option.some(Dialog.cases.Logs.make({id: message.id, name: message.name, result: Option.none()}))
+			})
 		},
 		OpenedStop: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
@@ -407,15 +541,24 @@ const Screen = Component.define({
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 		Operation: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
-			return $.evolve({executing: true}).run(execute(message.operation))
+			return $.evolve({executing: true}).run(execute(message.operation, message.requested))
 		},
-		OperationDone: ($, message) => settleOperation($, message.operation, Result.succeed(message.text)),
-		OperationFailed: ($, message) => settleOperation($, message.operation, Result.fail(message.error)),
+		OperationDone: ($, message) =>
+			$.evolve({
+				dialog: Option.none(),
+				executing: false,
+				requested: Option.match(message.requested, {
+					onNone: () => $.model.requested,
+					onSome: request => acknowledge($.model.requested, request, $.props.now)
+				})
+			}),
+		OperationFailed: ($, message) =>
+			$.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: message.error})), executing: false}),
 		Route: ($, message) =>
 			slide(
 				$.set({
 					...$.model,
-					...moveTo($.model.inventory, message.route, $.model),
+					...selectHistory($.model, message.route, $.model.inventory, $.model.implicitDetailVisible),
 					dialog: Option.none(),
 					hasListBehind: isDetail(message.route) && $.model.hasListBehind,
 					route: message.route
