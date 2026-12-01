@@ -4,12 +4,12 @@ import {Context, Deferred, Effect, Fiber, Layer, Option, Queue, Stream, Subscrip
 
 import {TestClock} from 'effect/testing'
 
-import type {MoveVisitor} from '#contracts'
+import {cursorPublisher} from './screen.ts'
 
-import {cursorPublisher} from './publisher.ts'
+import type {MoveVisitor} from '#presence/contract.ts'
 
 class CursorSink extends Context.Service<CursorSink, {readonly send: (move: MoveVisitor) => Effect.Effect<void>}>()(
-	'@deslop/portfolio/web/presence/publisher.test/CursorSink'
+	'@deslop/portfolio/presence/publisher.test/CursorSink'
 ) {}
 
 it.effect(

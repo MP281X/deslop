@@ -16,11 +16,11 @@
 	"sideEffects": false,
 	"main": "src/iphone/main.ts",
 	"imports": {
-		"#contracts": "./src/contracts.ts",
-		"#server/*": "./src/server/*",
-		"#web/*": "./src/web/*",
-		"#iphone/*": "./src/iphone/*",
-		"#screens/*": "./src/screens/*"
+		"#app": "./src/app.ts",
+		"#cv/*": "./src/cv/*",
+		"#presence/*": "./src/presence/*",
+		"#profile/*": "./src/profile/*",
+		"#view": "./src/view.ts"
 	},
 	"publishConfig": {
 		"access": "public"

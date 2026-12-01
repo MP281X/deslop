@@ -1,5 +1,154 @@
+import {Record, Schema} from 'effect'
+
+import {PortfolioRoute} from '#app'
+
+// The single source for the home page and the CV, cut to what fits one printed A4 page.
+
+const PROFILE = {
+	firstName: 'Matteo',
+	lastName: 'Paludgnach',
+	location: 'Moimacco (UD), Italy',
+	portfolio: 'portfolio.mp281x.xyz',
+	title: 'Full-Stack TypeScript Developer',
+	vat: 'IT03224930309'
+}
+
+const CONTACTS = {
+	email: {href: 'mailto:matteo@mp281x.xyz', label: 'Email', value: 'matteo@mp281x.xyz'},
+	github: {href: 'https://github.com/MP281X', label: 'GitHub', value: 'github.com/MP281X'},
+	pec: {href: 'mailto:matteo.paludgnach@pec.it', label: 'PEC', value: 'matteo.paludgnach@pec.it'},
+	phone: {href: 'tel:+393518853376', label: 'Phone', value: '+39 351 885 3376'}
+}
+
+const SKILLS = [
+	{
+		area: 'Frontend',
+		icon: 'monitor',
+		items: 'TypeScript, React, TanStack (Router, Query, Form, Table), Tailwind CSS, Vite+ (Vite, Vitest, Oxlint)'
+	},
+	{area: 'Backend & Data', icon: 'hardDrives', items: 'Effect, Node.js, Bun, PostgreSQL, Drizzle, OpenAPI, SSE'},
+	{area: 'AI', icon: 'sparkle', items: 'AI agents, MCP servers, Claude Code, Codex, OpenCode'},
+	{
+		area: 'Cloud & DevOps',
+		icon: 'stack',
+		items: 'Docker, AWS, CI/CD (GitHub Actions, GitLab CI), OpenTelemetry, Git, Linux'
+	}
+] as const
+
+const PROJECTS = [
+	{
+		description:
+			'A template monorepo built for coding agents: generators, shared patterns, lint rules and skills keep the Effect web and iOS apps they write consistent and high quality.',
+		href: 'https://github.com/MP281X/deslop',
+		name: 'deslop',
+		role: 'Monorepo Template for Coding Agents',
+		stack: 'Effect · React · TypeScript · Expo · Vite+ · MCP'
+	},
+	{
+		description: 'An open-source video platform with FFmpeg/HLS processing and real-time upload progress.',
+		href: 'https://github.com/MP281X/blixter_video',
+		name: 'blixter',
+		role: 'Video Streaming Platform',
+		stack: 'TypeScript · FFmpeg · PostgreSQL · Redis'
+	}
+]
+
+const EXPERIENCE = [
+	{
+		company: 'Datapizza',
+		highlights: [
+			'Building Dual, Datapizza’s platform for AI agents and workflow automation',
+			'Reworked the frontend architecture and the monorepo’s build, lint and CI tooling'
+		],
+		note: 'Freelance',
+		period: 'Sep 2026 – Present',
+		role: 'Full-Stack Developer'
+	},
+	{
+		company: 'Humans.Tech',
+		highlights: [
+			'Set up the shared frontend architecture and tooling for new products',
+			'Built chat interfaces for conversations between people and with AI agents',
+			'Built UI primitives such as tables and virtualized lists for large datasets'
+		],
+		location: 'Frosinone, Italy',
+		period: 'Apr 2026 – Jul 2026',
+		role: 'Frontend Developer'
+	},
+	{
+		company: 'Tinexta Cyber',
+		highlights: [
+			'Built a real-time inventory of devices and cabling for a major telecom company',
+			'Used ElectricSQL in the React frontend to sync every change live to all connected users',
+			'Generated a typed API client from the backend’s OpenAPI schema',
+			'Containerized and deployed services with Docker'
+		],
+		location: 'Udine, Italy',
+		period: 'Oct 2024 – Mar 2026',
+		role: 'Full-Stack Developer'
+	},
+	{
+		company: 'Altitudo',
+		highlights: [
+			'Migrated the build system from Create React App to Vite',
+			'Improved rendering performance with targeted memoization'
+		],
+		location: 'Salzburg, Austria',
+		note: 'Erasmus Internship',
+		period: 'Jan 2024 – Mar 2024',
+		role: 'Frontend Developer'
+	},
+	{
+		company: 'BizAway',
+		highlights: [
+			'Built a type-safe end-to-end API testing framework on the OpenAPI schema',
+			'Built a type-safe email template framework from TSX components'
+		],
+		location: 'Spilimbergo, Italy',
+		note: 'Internship',
+		period: 'Jun 2023 – Aug 2023',
+		role: 'Backend Developer'
+	}
+]
+
+const EDUCATION = [
+	{degree: 'Cloud Developer Diploma', grade: '95/100', period: '2022 – 2024', school: 'ITS Alto Adriatico'}
+]
+
+const LANGUAGES = [
+	{language: 'Italian', level: 'Native'},
+	{language: 'English', level: 'C1'},
+	{language: 'Spanish', level: 'Basic'}
+]
+
+export type SectionName = typeof SectionName.Type
+export const SectionName = Schema.Literals(['profile', 'skills', 'experience', 'projects', 'education', 'contact'])
+
+const name = `${PROFILE.firstName} ${PROFILE.lastName}`
+const cvPath = PortfolioRoute.print(PortfolioRoute.Cv())
+
+export const ProfileScreen = {
+	contactRows: [
+		{...CONTACTS.email, icon: 'envelope'},
+		{...CONTACTS.pec, icon: 'sealCheck'},
+		{...CONTACTS.phone, icon: 'phone'},
+		{...CONTACTS.github, icon: 'github'},
+		{href: cvPath, icon: 'fileText', label: 'CV', value: `${PROFILE.portfolio}${cvPath}`}
+	],
+	contacts: CONTACTS,
+	cvPath,
+	education: EDUCATION,
+	experience: EXPERIENCE,
+	languages: LANGUAGES,
+	name,
+	profile: PROFILE,
+	projects: PROJECTS,
+	skills: SKILLS,
+	summary: 'Building AI agents and web apps end to end with Effect and React.'
+} as const
+
 // The web's Phosphor icons (MIT), regular weight, as black 96px PNGs the iPhone tints.
-export const icons = {
+export const nativeIcons = {
 	arrowUpRight:
 		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRAAAAAAAAPlDu38AAAAJcEhZcwAAASAAAAEgAKj/ZiUAAAAHdElNRQfqCx0RLhZMn1ktAAACY0lEQVR42u3cO49MYQDG8Z/Fxi1YG4XEJRGXUKr0GonKJ/ERKHQStUJCx2egFEoKlQoRVG6J0LCrOLsSay9nzpxz3jMzzy+ZZIvJzDv/ZzYzU8wQERERERERERERERERERHTalvh+5/DAvYO4Cwb+YHP+N3FjZd80AdxDVdX/h6q73iEW/hY+jBtuq56Vi1PyOUOdpaO1pZFvBhA1FEub3Gy7RBzhQaYw45C993UfhzoIkQJn/C40H2Po/XXzFLPwiXVi9oeXMG+QudYxrzqXVgRpd/6zeOo6l+777MsqV6LbuJijet/xSU87/mcU2sBd/FLvRfhL7hQ+tDT4hDuGe1tcAZoSZP4GaAldeK/wjcZoHV14j/BZbyWAVpVJ/5TnMUxvJEBWlM3/rmV65+QAVozanwyQGuaxCcDtKJpfDLA2MaJTwYYS9345ze5jQzQUBvxyQCNtBWfDDCyNuOTAUbSdnwyQG1dxCcD1NJVfDLAlrqMTwbYVNfxyQAb6iM+GWBdfcUnA/ynz/hkgH/0HZ8M8FeJ+GQAlItPBiganxkfoHR8ZniAIcRnRgcYSnxmcIAhxWfGBhhafGZogCHGZ0YGGGp8ZmCARdw3zPhw3BQPMPT4cBgv1znXe5wpeK6xTUJ8qq/u3l7nbA+wq/DZGpuU+KuOqH6a4B0+qOKfKn2opiYt/qp51U8TnMbu0odpalLjT4U68Z9J/E4s2Pp9fuJ36IbEL2ar3wJK/I5t9EEm8Xuy0QeZxO/R2g8yD1Vfgo41uvyNnnnVt863q4b4WfrBRkRERERERERERERERERE9OkPeG7R0aADVFoAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjlUMTc6NDY6MjIrMDA6MDBNruvKAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI5VDE3OjQ2OjIyKzAwOjAwPPNTdgAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yOVQxNzo0NjoyMiswMDowMGvmcqkAAAAASUVORK5CYII=',
 	envelope:
@@ -21,3 +170,34 @@ export const icons = {
 	stack:
 		'data:image/png;base64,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'
 } as const
+export type NativeIconName = typeof NativeIconName.Type
+const NativeIconName = Schema.Literals(Record.keys(nativeIcons))
+
+export const webIconPaths = {
+	arrowUpRight:
+		'M200,64V168a8,8,0,0,1-16,0V83.31L69.66,197.66a8,8,0,0,1-11.32-11.32L172.69,72H88a8,8,0,0,1,0-16H192A8,8,0,0,1,200,64Z',
+	close:
+		'M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z',
+	cursor:
+		'M168,132.69,214.08,115l.33-.13A16,16,0,0,0,213,85.07L52.92,32.8A15.95,15.95,0,0,0,32.8,52.92L85.07,213a15.82,15.82,0,0,0,14.41,11l.78,0a15.84,15.84,0,0,0,14.61-9.59l.13-.33L132.69,168,184,219.31a16,16,0,0,0,22.63,0l12.68-12.68a16,16,0,0,0,0-22.63ZM195.31,208,144,156.69a16,16,0,0,0-26,4.93c0,.11-.09.22-.13.32l-17.65,46L48,48l159.85,52.2-45.95,17.64-.32.13a16,16,0,0,0-4.93,26h0L208,195.31Z',
+	envelope:
+		'M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48Zm-96,85.15L52.57,64H203.43ZM98.71,128,40,181.81V74.19Zm11.84,10.85,12,11.05a8,8,0,0,0,10.82,0l12-11.05,58,53.15H52.57ZM157.29,128,216,74.18V181.82Z',
+	fileText:
+		'M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-32-80a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,136Zm0,32a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,168Z',
+	github:
+		'M208.31,75.68A59.78,59.78,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58.14,58.14,0,0,0,208.31,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.72,41.72,0,0,1,200,104Z',
+	hardDrives:
+		'M208,136H48a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V152A16,16,0,0,0,208,136Zm0,64H48V152H208v48Zm0-160H48A16,16,0,0,0,32,56v48a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V56A16,16,0,0,0,208,40Zm0,64H48V56H208v48ZM192,80a12,12,0,1,1-12-12A12,12,0,0,1,192,80Zm0,96a12,12,0,1,1-12-12A12,12,0,0,1,192,176Z',
+	monitor:
+		'M208,40H48A24,24,0,0,0,24,64V176a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V64A24,24,0,0,0,208,40Zm8,136a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V64a8,8,0,0,1,8-8H208a8,8,0,0,1,8,8Zm-48,48a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,224Z',
+	phone:
+		'M222.37,158.46l-47.11-21.11-.13-.06a16,16,0,0,0-15.17,1.4,8.12,8.12,0,0,0-.75.56L134.87,160c-15.42-7.49-31.34-23.29-38.83-38.51l20.78-24.71c.2-.25.39-.5.57-.77a16,16,0,0,0,1.32-15.06l0-.12L97.54,33.64a16,16,0,0,0-16.62-9.52A56.26,56.26,0,0,0,32,80c0,79.4,64.6,144,144,144a56.26,56.26,0,0,0,55.88-48.92A16,16,0,0,0,222.37,158.46ZM176,208A128.14,128.14,0,0,1,48,80,40.2,40.2,0,0,1,82.87,40a.61.61,0,0,0,0,.12l21,47L83.2,111.86a6.13,6.13,0,0,0-.57.77,16,16,0,0,0-1,15.7c9.06,18.53,27.73,37.06,46.46,46.11a16,16,0,0,0,15.75-1.14,8.44,8.44,0,0,0,.74-.56L168.89,152l47,21.05h0s.08,0,.11,0A40.21,40.21,0,0,1,176,208Z',
+	printer:
+		'M214.67,72H200V40a8,8,0,0,0-8-8H64a8,8,0,0,0-8,8V72H41.33C27.36,72,16,82.77,16,96v80a8,8,0,0,0,8,8H56v32a8,8,0,0,0,8,8H192a8,8,0,0,0,8-8V184h32a8,8,0,0,0,8-8V96C240,82.77,228.64,72,214.67,72ZM72,48H184V72H72ZM184,208H72V160H184Zm40-40H200V152a8,8,0,0,0-8-8H64a8,8,0,0,0-8,8v16H32V96c0-4.41,4.19-8,9.33-8H214.67c5.14,0,9.33,3.59,9.33,8Zm-24-52a12,12,0,1,1-12-12A12,12,0,0,1,200,116Z',
+	sealCheck:
+		'M225.86,102.82c-3.77-3.94-7.67-8-9.14-11.57-1.36-3.27-1.44-8.69-1.52-13.94-.15-9.76-.31-20.82-8-28.51s-18.75-7.85-28.51-8c-5.25-.08-10.67-.16-13.94-1.52-3.56-1.47-7.63-5.37-11.57-9.14C146.28,23.51,138.44,16,128,16s-18.27,7.51-25.18,14.14c-3.94,3.77-8,7.67-11.57,9.14C88,40.64,82.56,40.72,77.31,40.8c-9.76.15-20.82.31-28.51,8S41,67.55,40.8,77.31c-.08,5.25-.16,10.67-1.52,13.94-1.47,3.56-5.37,7.63-9.14,11.57C23.51,109.72,16,117.56,16,128s7.51,18.27,14.14,25.18c3.77,3.94,7.67,8,9.14,11.57,1.36,3.27,1.44,8.69,1.52,13.94.15,9.76.31,20.82,8,28.51s18.75,7.85,28.51,8c5.25.08,10.67.16,13.94,1.52,3.56,1.47,7.63,5.37,11.57,9.14C109.72,232.49,117.56,240,128,240s18.27-7.51,25.18-14.14c3.94-3.77,8-7.67,11.57-9.14,3.27-1.36,8.69-1.44,13.94-1.52,9.76-.15,20.82-.31,28.51-8s7.85-18.75,8-28.51c.08-5.25.16-10.67,1.52-13.94,1.47-3.56,5.37-7.63,9.14-11.57C232.49,146.28,240,138.44,240,128S232.49,109.73,225.86,102.82Zm-11.55,39.29c-4.79,5-9.75,10.17-12.38,16.52-2.52,6.1-2.63,13.07-2.73,19.82-.1,7-.21,14.33-3.32,17.43s-10.39,3.22-17.43,3.32c-6.75.1-13.72.21-19.82,2.73-6.35,2.63-11.52,7.59-16.52,12.38S132,224,128,224s-9.15-4.92-14.11-9.69-10.17-9.75-16.52-12.38c-6.1-2.52-13.07-2.63-19.82-2.73-7-.1-14.33-.21-17.43-3.32s-3.22-10.39-3.32-17.43c-.1-6.75-.21-13.72-2.73-19.82-2.63-6.35-7.59-11.52-12.38-16.52S32,132,32,128s4.92-9.15,9.69-14.11,9.75-10.17,12.38-16.52c2.52-6.1,2.63-13.07,2.73-19.82.1-7,.21-14.33,3.32-17.43S70.51,56.9,77.55,56.8c6.75-.1,13.72-.21,19.82-2.73,6.35-2.63,11.52-7.59,16.52-12.38S124,32,128,32s9.15,4.92,14.11,9.69,10.17,9.75,16.52,12.38c6.1,2.52,13.07,2.63,19.82,2.73,7,.1,14.33.21,17.43,3.32s3.22,10.39,3.32,17.43c.1,6.75.21,13.72,2.73,19.82,2.63,6.35,7.59,11.52,12.38,16.52S224,124,224,128,219.08,137.15,214.31,142.11ZM173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34Z',
+	sparkle:
+		'M197.58,129.06,146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144ZM144,40a8,8,0,0,1,8-8h16V16a8,8,0,0,1,16,0V32h16a8,8,0,0,1,0,16H184V64a8,8,0,0,1-16,0V48H152A8,8,0,0,1,144,40ZM248,88a8,8,0,0,1-8,8h-8v8a8,8,0,0,1-16,0V96h-8a8,8,0,0,1,0-16h8V72a8,8,0,0,1,16,0v8h8A8,8,0,0,1,248,88Z',
+	stack:
+		'M230.91,172A8,8,0,0,1,228,182.91l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,36,169.09l92,53.65,92-53.65A8,8,0,0,1,230.91,172ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM24,80a8,8,0,0,1,4-6.91l96-56a8,8,0,0,1,8.06,0l96,56a8,8,0,0,1,0,13.82l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,24,80Zm23.88,0L128,126.74,208.12,80,128,33.26Z'
+}

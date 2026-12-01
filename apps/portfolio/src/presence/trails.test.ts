@@ -2,9 +2,9 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Number, Option, String, pipe} from 'effect'
 
-import {Visitor, VisitorId} from '#contracts'
+import {appendTrails, trailCells} from './shared.ts'
 
-import {appendTrails, trailCells} from '#web/presence/trails.ts'
+import {Visitor, VisitorId} from '#presence/contract.ts'
 
 const VIEWPORT = {height: 1040, width: 2600}
 const ORANGE = [0xda, 0x70, 0x2c] as const

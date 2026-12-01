@@ -41,16 +41,8 @@ export type RecolorVisitor = typeof RecolorVisitor.Type
 const RecolorVisitor = Schema.Struct(Struct.pick(Visitor.fields, ['color']))
 
 // Visitors are guests, so the room needs no sign-in; a guest key, not the caller, decides whose cursor a socket moves.
-export const RpcContracts = RpcGroup.make(
+export const PresenceRpcs = RpcGroup.make(
 	Rpc.make('presence.join', {error: PresenceError, payload: JoinVisitor, stream: true, success: Scene}),
 	Rpc.make('presence.move', {error: PresenceError, payload: MoveVisitor}),
 	Rpc.make('presence.recolor', {error: PresenceError, payload: RecolorVisitor})
 )
-
-// Moves under a quarter of a percent of the viewport are neither sent nor drawn.
-export function hasMeaningfulMove(current: {x: number; y: number}, next: {x: number; y: number}) {
-	const deltaX = next.x - current.x
-	const deltaY = next.y - current.y
-
-	return deltaX * deltaX + deltaY * deltaY >= 0.0025 * 0.0025
-}
