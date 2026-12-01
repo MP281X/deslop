@@ -1,4 +1,4 @@
-import {Boolean, Config, Context, Effect, Layer, Option, Record, Schema, pipe} from 'effect'
+import {Boolean, Config, Context, DateTime, Effect, Layer, Option, Record, Schema, pipe} from 'effect'
 
 import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -11,7 +11,8 @@ import {
 	IdentifyRequest,
 	SESSION_COOKIE,
 	UserId,
-	asAuthError
+	asAuthError,
+	isDenied
 } from '@deslop/runtime/shared/auth'
 
 import {returnTarget} from './shared.ts'
@@ -26,16 +27,26 @@ export function loginCookie(state: string) {
 	return `__Host-login-${state}`
 }
 
+type FinishedSignIn = {state: GitHubOAuthState; target: string; session: Option.Option<string>; waiting?: string}
+
+type WaitingQuery = typeof WaitingQuery.Type
+const WaitingQuery = Schema.Struct({...AppSignIn.fields, state: GitHubOAuthState})
+
+function sealedBy(headers: Headers.Headers, state: GitHubOAuthState) {
+	return Cookies.parseHeader(headers['cookie'] ?? '')[loginCookie(state)] ?? ''
+}
+
 export class SignIns extends Context.Service<
 	SignIns,
 	{
 		readonly start: (
 			query: URLSearchParams
 		) => Effect.Effect<{sealed: string; state: GitHubOAuthState; url: string}, AuthError>
-		readonly finish: (
+		readonly finish: (query: URLSearchParams, headers: Headers.Headers) => Effect.Effect<FinishedSignIn, AuthError>
+		readonly wait: (
 			query: URLSearchParams,
 			headers: Headers.Headers
-		) => Effect.Effect<{state: GitHubOAuthState; target: string; session: Option.Option<string>}, AuthError>
+		) => Effect.Effect<Option.Option<{state: GitHubOAuthState; target: string}>, AuthError>
 		readonly signOut: (query: URLSearchParams, headers: Headers.Headers) => Effect.Effect<string, AuthError>
 	}
 >()('@deslop/auth/sign-ins/server/SignIns') {
@@ -49,6 +60,15 @@ export class SignIns extends Context.Service<
 			const sql = yield* SqlClient.SqlClient
 			const canonical = yield* Config.String('APP_URL')
 			const local = yield* localAuth
+			function nativeCallback(app: AppSignIn['app'], answer: URLSearchParams) {
+				return new URL(`/signed-in/${app}?${answer}`, canonical).href
+			}
+			function accountFor(session: string) {
+				return identity.resolve(
+					IdentifyRequest.make({address: Option.none(), onBehalfOf: Option.none(), session: Option.some(session)}),
+					true
+				)
+			}
 			function nextOf(query: URLSearchParams) {
 				return pipe(
 					returnTarget(query.get('next') ?? canonical, canonical, local),
@@ -62,10 +82,7 @@ export class SignIns extends Context.Service<
 						Schema.decodeUnknownEffect(GitHubOAuthState)(query.get('state')),
 						cause => AuthError.make({cause, error: 'access_denied', message: 'Invalid GitHub callback'})
 					)
-					const pending = yield* github.resume(
-						state,
-						Cookies.parseHeader(headers['cookie'] ?? '')[loginCookie(state)] ?? ''
-					)
+					const pending = yield* github.resume(state, sealedBy(headers, state))
 					// Only a flow this browser started hears why GitHub ended it; a callback that matches none is refused above.
 					return yield* pipe(
 						Effect.succeed(query),
@@ -92,35 +109,38 @@ export class SignIns extends Context.Service<
 										Option.fromNullishOr(headers[CLIENT_HEADER]),
 										headers['user-agent'] ?? 'Browser'
 									)
-									const account = yield* identity.resolve(
-										IdentifyRequest.make({
-											address: Option.none(),
-											onBehalfOf: Option.none(),
-											session: Option.some(secret)
-										}),
-										true
-									)
-									return {account, secret}
+									return {role: (yield* accountFor(secret)).role, secret}
 								})
 							)
 						),
 						asAuthError('Cannot finish the sign-in'),
-						Effect.map(signed =>
-							Option.match(pending.app, {
-								onNone: () => ({
-									session: Option.some(signed.secret),
-									state,
-									target: Boolean.match(signed.account.role === 'Waiting', {
-										onFalse: () => pending.next,
-										onTrue: () => `/?${new URLSearchParams({next: pending.next})}`
-									})
-								}),
-								onSome: app => ({
+						Effect.flatMap(
+							Effect.fnUntraced(function* (signed) {
+								const app = Option.getOrUndefined(pending.app)?.app
+								if (app === undefined) {
+									return {
+										session: Option.some(signed.secret),
+										state,
+										target: Boolean.match(signed.role === 'Waiting', {
+											onFalse: () => pending.next,
+											onTrue: () => `/?${new URLSearchParams({next: pending.next})}`
+										})
+									}
+								}
+								// Auth can show its own live account while waiting. Other apps must not receive a session until admitted.
+								if (app === 'auth' || signed.role !== 'Waiting') {
+									return {
+										session: Option.none<string>(),
+										state,
+										target: nativeCallback(app, new URLSearchParams({session: signed.secret}))
+									}
+								}
+								return {
 									session: Option.none<string>(),
 									state,
-									target: new URL(`/signed-in/${app.app}?${new URLSearchParams({session: signed.secret})}`, canonical)
-										.href
-								})
+									target: `/auth/github/wait?${new URLSearchParams({app, state})}`,
+									waiting: yield* github.sealWaiting(state, {app, expires: pending.expires, session: signed.secret})
+								}
 							})
 						),
 						// GitHub has spent the code by now, so the person lands where a new sign-in starts, told why this one failed.
@@ -130,8 +150,7 @@ export class SignIns extends Context.Service<
 								state,
 								target: Option.match(pending.app, {
 									onNone: () => `/?${new URLSearchParams({error: error.message, next: pending.next})}`,
-									onSome: app =>
-										new URL(`/signed-in/${app.app}?${new URLSearchParams({error: error.message})}`, canonical).href
+									onSome: app => nativeCallback(app.app, new URLSearchParams({error: error.message}))
 								})
 							})
 						)
@@ -165,6 +184,41 @@ export class SignIns extends Context.Service<
 						app,
 						next: yield* Option.match(app, {onNone: () => nextOf(query), onSome: () => Effect.succeed(canonical)})
 					})
+				}),
+				wait: Effect.fn('SignIns.wait')(function* (query, headers) {
+					const flow = yield* Effect.mapError(
+						Schema.decodeUnknownEffect(WaitingQuery)(Record.fromEntries(query)),
+						cause => AuthError.make({cause, error: 'access_denied', message: 'Invalid waiting sign-in'})
+					)
+					function ended(error: string) {
+						return Option.some({state: flow.state, target: nativeCallback(flow.app, new URLSearchParams({error}))})
+					}
+					const pending = Option.getOrUndefined(
+						yield* Effect.option(github.openWaiting(flow.state, sealedBy(headers, flow.state)))
+					)
+					if (pending === undefined) return ended('The sign-in expired; sign in again')
+					if (pending.app !== flow.app) {
+						return yield* AuthError.make({error: 'access_denied', message: 'Invalid waiting sign-in'})
+					}
+					return yield* pipe(
+						sql.withTransaction(
+							Effect.gen(function* () {
+								const account = yield* accountFor(pending.session)
+								if (!DateTime.isGreaterThan(pending.expires, yield* DateTime.now)) {
+									// A second request near the deadline cannot remove an approved session already sent to the app.
+									if (account.role === 'Waiting') yield* sessions.forget(pending.session)
+									return ended('The sign-in expired; sign in again')
+								}
+								if (account.role === 'Waiting') return Option.none()
+								return Option.some({
+									state: flow.state,
+									target: nativeCallback(flow.app, new URLSearchParams({session: pending.session}))
+								})
+							})
+						),
+						asAuthError('Couldn’t check your sign-in'),
+						Effect.catchIf(isDenied, () => Effect.succeed(ended('The sign-in was denied or expired; sign in again')))
+					)
 				})
 			})
 		})

@@ -2,21 +2,20 @@ import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
 
-import {Effect, Layer, Number, Option, pipe} from 'effect'
-
-import {FetchHttpClient, HttpClient, HttpClientResponse} from 'effect/http'
+import {Effect, Function, Layer, Number, Option, Stream, pipe} from 'effect'
 
 import type {PaneLeaf, Press} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
 import {styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
-import {AuthError, signInUrl} from '@deslop/runtime/shared/auth'
+import {observe} from '@deslop/runtime/client/atom'
+import {Shell} from '@deslop/runtime/client/shell'
 import {leaveForSignIn} from '@deslop/runtime/web/client'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {AuthApp} from '#app'
-import {RecoverSignIn, ReturnTo, SignOut, StartSignIn, AuthRoute, layerAuth} from '#reads'
+import {ReturnTo, StartSignIn, AuthRoute, layerAuth} from '#reads'
 import {Workspace} from '#view'
 import type {AuthUi, LineRole} from '#view'
 
@@ -68,41 +67,39 @@ const drawing: AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<n
 	signIn: SignIn
 }
 
-const App = AuthApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
+const App = AuthApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing), {retryUnconfirmedSignOut: true})
 
-// Auth is its own sign-in: the page goes to GitHub for the app that sent it here, and signing out reloads the page.
-const layerActions = Layer.provide(
-	Layer.mergeAll(
-		StartSignIn.toLayer(args =>
+// Auth starts directly at GitHub for the app that sent it here.
+const layerActions = Layer.mergeAll(
+	StartSignIn.toLayer(args =>
+		Effect.asVoid(
 			leaveForSignIn(() => location.assign(`/sign-in?${new URLSearchParams({next: args.next ?? location.origin})}`))
-		),
-		RecoverSignIn.toLayer(() => Effect.sync(() => location.replace(signInUrl(location.href)))),
-		ReturnTo.toLayer(request =>
-			Effect.sync(() => {
-				Option.map(returnTarget(request.next, location.origin, location.protocol === 'http:'), target =>
-					location.assign(target)
-				)
-			})
-		),
-		SignOut.toLayer(
-			Effect.map(
-				HttpClient.HttpClient,
-				client => () =>
-					pipe(
-						client.post(new URL('/sign-out', location.origin)),
-						Effect.flatMap(HttpClientResponse.filterStatusOk),
-						Effect.mapError(cause =>
-							AuthError.make({cause, error: 'temporarily_unavailable', message: 'Couldn’t sign out'})
-						),
-						Effect.tap(() => Effect.sync(() => location.replace('/'))),
-						Effect.as(false)
-					)
-			)
 		)
 	),
-	FetchHttpClient.layer
+	ReturnTo.toLayer(request =>
+		Effect.sync(() => {
+			Option.map(returnTarget(request.next, location.origin, location.protocol === 'http:'), target =>
+				location.assign(target)
+			)
+		})
+	),
+	// On confirmed sign-out Auth returns to its home page; an unconfirmed end stays put with the shell's notice.
+	Layer.effectDiscard(
+		Effect.gen(function* () {
+			yield* pipe(
+				observe((yield* Shell).outcome, outcome => Option.exists(outcome, result => result.remote === 'confirmed')),
+				Stream.filter(Function.identity),
+				Stream.runForEach(() => Effect.sync(() => location.replace('/'))),
+				Effect.forkScoped
+			)
+		})
+	)
 )
 
-const layerPage = pipe(layerAuth, Layer.merge(layerActions), Layer.provideMerge(layerWebShell('auth')))
+const layerPage = pipe(
+	layerAuth,
+	Layer.merge(layerActions),
+	Layer.provideMerge(layerWebShell('auth', {autoSignIn: false}))
+)
 
 mountPage(AuthRoute, root => Layer.provide(BrowserHost.mount(App, Router.props(AuthRoute), root), layerPage))

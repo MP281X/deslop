@@ -21,6 +21,14 @@ export const PendingSignIn = Schema.Struct({
 })
 export type PendingSignInJson = typeof PendingSignInJson.Type
 export const PendingSignInJson = Schema.fromJsonString(PendingSignIn)
+export type WaitingSignIn = typeof WaitingSignIn.Type
+export const WaitingSignIn = Schema.Struct({
+	...AppSignIn.fields,
+	expires: Schema.DateTimeUtcFromMillis,
+	session: Schema.NonEmptyString
+})
+export type WaitingSignInJson = typeof WaitingSignInJson.Type
+export const WaitingSignInJson = Schema.fromJsonString(WaitingSignIn)
 export type CallbackParams = typeof CallbackParams.Type
 export const CallbackParams = Schema.Struct({code: Schema.NonEmptyString, state: GitHubOAuthState})
 export type GitHubRefusal = typeof GitHubRefusal.Type

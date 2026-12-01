@@ -11,11 +11,11 @@ import type {Press} from '@deslop/components/model'
 import {styles} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {hues} from '@deslop/components/styles'
-import {Authenticate, SignOutSession} from '@deslop/runtime/client/shell'
+import {Authenticate} from '@deslop/runtime/client/shell'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {AuthApp} from '#app'
-import {AuthRoute, RecoverSignIn, isHome, Refresh, ReturnTo, SignOut, StartSignIn, layerAuth} from '#reads'
+import {AuthRoute, isHome, ReturnTo, StartSignIn, layerAuth} from '#reads'
 import {Workspace} from '#view'
 import type {AuthUi} from '#view'
 
@@ -81,15 +81,11 @@ const drawing: AuthUi<Native.H<never>, ReturnType<typeof components.view>, View.
 
 const App = AuthApp(Native.vocabulary, (h, screen) => Workspace(h, screen, drawing))
 
-// Signing in and out go through the shell's session; an expired session sends the app back to read its account, which shows the sign-in.
+// Auth keeps its own sign-in button; the shell owns the iPhone session.
 const layerActions = Layer.provideMerge(
 	Layer.mergeAll(
-		StartSignIn.toLayer(Effect.map(Authenticate, authenticate => () => authenticate({}))),
-		ReturnTo.toLayer(() => Effect.void),
-		SignOut.toLayer(
-			Effect.map(SignOutSession, signOut => () => Effect.as(signOut({failure: 'Couldn’t sign out'}), true))
-		),
-		RecoverSignIn.toLayer(Effect.map(Refresh, refresh => () => refresh({reader: 'account'})))
+		StartSignIn.toLayer(Effect.map(Authenticate, authenticate => () => Effect.asVoid(authenticate({})))),
+		ReturnTo.toLayer(() => Effect.void)
 	),
 	layerAuth
 )

@@ -7,7 +7,7 @@ import {RpcClientError} from 'effect/rpc'
 
 import {observe} from '@deslop/runtime/client/atom'
 import {blockingFailure, keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
-import {Shell} from '@deslop/runtime/client/shell'
+import {Shell, observeRead} from '@deslop/runtime/client/shell'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
@@ -56,34 +56,49 @@ function makeReads(shell: Context.Service.Shape<typeof Shell>) {
 	}) {}
 
 	// An unreachable server is not a refusal. Keep the last account through an outage.
-	const accountAtom = Client.runtime.atom(get =>
-		keepValueThroughOutages(
-			get,
-			pipe(
-				Stream.unwrap(Effect.map(Client, call => call('people.account', undefined))),
-				Stream.map(Option.some),
-				Stream.catchTag('AuthError', error => {
-					if (error.error === 'temporarily_unavailable') return Stream.fail(error)
-					return Stream.make(Option.none<SignedAccount>())
-				})
-			),
-			reconnectOnDrop
+	const accountAtoms = Atom.family((_generation: number) =>
+		Client.runtime.atom(get =>
+			keepValueThroughOutages(
+				get,
+				pipe(
+					Stream.unwrap(Effect.map(Client, call => call('people.account', undefined))),
+					Stream.map(Option.some),
+					Stream.catchTag('AuthError', error => {
+						if (error.error === 'temporarily_unavailable') return Stream.fail(error)
+						return Stream.make(Option.none<SignedAccount>())
+					})
+				),
+				reconnectOnDrop
+			)
 		)
 	)
+	// Auth can show a Waiting account; the shell still owns whether this host may use its credentials.
+	const ownAccountAtom = Atom.readable(get => {
+		if (!get(shell.blocked)) return get(accountAtoms(get(shell.credentials)))
+		if (Option.isSome(get(shell.outcome))) return AsyncResult.success(Option.none<SignedAccount>())
+		return AsyncResult.initial(true)
+	})
 	const peopleAtoms = Atom.family((_viewer: UserId) => liveAtom(Client, 'people.watch'))
 	const sessionAtoms = Atom.family((_viewer: UserId) => liveAtom(Client, 'sessions.watch'))
 	const admitAtoms = Atom.family((id: UserId) =>
 		Client.runtime.fn((allow: boolean) => Effect.flatMap(Client, call => call('people.admit', {allow, id})))
 	)
-	return {accountAtom, admitAtoms, peopleAtoms, sessionAtoms}
+	return {accountAtoms, admitAtoms, ownAccountAtom, peopleAtoms, sessionAtoms}
 }
 
 class AuthReads extends Context.Service<AuthReads, ReturnType<typeof makeReads>>()('@deslop/auth/reads/AuthReads') {
 	static readonly layer = Layer.effect(this, Effect.map(Shell, makeReads))
 }
 
-export function readAuth<A, M>(pick: (reads: ReturnType<typeof makeReads>) => Atom.Atom<A>, read: (value: A) => M) {
-	return Stream.unwrap(AuthReads.useSync(reads => observe(pick(reads), read)))
+export function readOwnAccount<M>(read: (value: Atom.Type<ReturnType<typeof makeReads>['ownAccountAtom']>) => M) {
+	return Stream.unwrap(AuthReads.useSync(reads => observe(reads.ownAccountAtom, read)))
+}
+
+export function readAuth<A extends AsyncResult.AsyncResult<unknown, unknown>, M>(
+	pick: (reads: ReturnType<typeof makeReads>) => Atom.Atom<A>,
+	read: (value: A) => M
+) {
+	return Stream.unwrap(AuthReads.useSync(reads => observeRead(pick(reads), read)))
 }
 
 export class Admit extends Command.Service<Admit>()('Auth/Admit', {
@@ -112,7 +127,7 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {
 }
 
 export class Refresh extends Command.Service<Refresh>()('Auth/Refresh', {
-	args: {reader: Reader, sessionChanged: Schema.optionalKey(Schema.Boolean), viewer: Schema.optional(UserId)}
+	args: {reader: Reader, viewer: Schema.optional(UserId)}
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
@@ -121,10 +136,9 @@ export class Refresh extends Command.Service<Refresh>()('Auth/Refresh', {
 			const registry = yield* AtomRegistry.AtomRegistry
 			return args =>
 				Effect.sync(() => {
-					// The session cookie is carried by the upgrade, so a new sign-in reopens the socket.
-					if (args.sessionChanged === true) registry.update(shell.credentials, version => version + 1)
 					if (args.reader === 'account') {
-						registry.refresh(reads.accountAtom)
+						shell.recheck()
+						if (!registry.get(shell.blocked)) registry.refresh(reads.accountAtoms(registry.get(shell.credentials)))
 						return
 					}
 					if (args.viewer === undefined) return
@@ -138,21 +152,11 @@ export class Refresh extends Command.Service<Refresh>()('Auth/Refresh', {
 	)
 }
 
-// Auth's own sign-in: the page leaves for GitHub and the app opens a browser sheet. `true` once a session was stored.
+// Auth's own sign-in: the page leaves for GitHub and the app opens the shell's browser sheet.
 export class StartSignIn extends Command.Service<StartSignIn>()('Auth/StartSignIn', {
 	args: {next: Schema.optional(Schema.String)},
-	error: AuthError,
-	success: Schema.Boolean
+	error: AuthError
 }) {}
-
-// Whether this client stays open to start over: the page reloads, the app does not.
-export class SignOut extends Command.Service<SignOut>()('Auth/SignOut', {
-	args: {},
-	error: AuthError,
-	success: Schema.Boolean
-}) {}
-
-export class RecoverSignIn extends Command.Service<RecoverSignIn>()('Auth/RecoverSignIn', {args: {}}) {}
 
 // Once signed in, the page goes where the app that sent it here asked.
 export class ReturnTo extends Command.Service<ReturnTo>()('Auth/ReturnTo', {args: {next: Schema.String}}) {}
