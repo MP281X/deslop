@@ -212,7 +212,7 @@ function joined(seating: Seating, incoming: SavedTraveller) {
 	}
 }
 
-// The reservation and its first seated pass can disagree on the seat; two seated passes need stronger evidence.
+// The reservation and its first pass can disagree on the seat; separate passes need stronger evidence.
 function seat(seating: Seating, incoming: SavedTraveller, alikeCount: number, namedOnce: boolean) {
 	return Option.getOrElse(wholeReservation(seating, incoming), () =>
 		pipe(
@@ -228,7 +228,7 @@ function seat(seating: Seating, incoming: SavedTraveller, alikeCount: number, na
 					namedOnce &&
 					evidence.code &&
 					evidence.name &&
-					(seating.reservation || (Option.isSome(passSeatOf(incoming)) && Option.isNone(passSeatOf(held))))
+					(seating.reservation || (Option.isSome(passSeatOf(incoming)) && !held.boardingPass))
 				if (
 					!evidence.ticket &&
 					(differ(codeOf(held), codeOf(incoming)) ||

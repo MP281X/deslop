@@ -276,6 +276,16 @@ it('does not treat a seat saved before its provenance was recorded as a pass sea
 	assert.deepStrictEqual(held.flights[0]?.travellers, [{...alex(Option.some('14C')), boardingPass: true}])
 })
 
+it('keeps a second boarding pass separate from a pass saved without seat provenance', () => {
+	const legacy = ticket([{...alex(Option.some('12A')), boardingPass: true}])
+	const incoming = SavedFlight.make({
+		...Struct.pick(legacy, Struct.keys(Flight.fields)),
+		travellers: [{...alex(Option.some('14C')), boardingPass: true, seatOnPass: true}]
+	})
+	const merged = mergeBooking([legacy], [{flight: incoming, reservation: false}])
+	assert.deepStrictEqual(merged.flights[0]?.travellers, [...legacy.travellers, ...incoming.travellers])
+})
+
 it('cancels only the travellers of the reservation a cancellation names', () => {
 	const both = upsert(
 		[],
