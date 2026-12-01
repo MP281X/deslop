@@ -305,22 +305,27 @@ function ProfileContacts(h: H, ui: NativeDrawing) {
 }
 
 export function NativeProfile(h: H, ui: NativeDrawing) {
-	return ui.layout(h, {
-		content: Column(
-			h,
-			'profile',
-			true,
-			...profileSections<H, NativeChild>(h, {
-				contact: host => ProfileContacts(host, ui),
-				education: host => ProfileEducation(host, ui),
-				experience: host => ProfileExperience(host, ui),
-				profile: ProfileHeading,
-				projects: host => ProfileProjects(host, ui),
-				skills: host => ProfileSkills(host, ui)
-			}),
-			h.text.style(profileStyles.meta).children(`© 2026 ${ProfileScreen.name} · VAT ${ProfileScreen.profile.vat}`)
-		)
-	})
+	return ui.layout(
+		h,
+		{
+			content: Column(
+				h,
+				'profile',
+				true,
+				...profileSections<H, NativeChild>(h, {
+					contact: host => ProfileContacts(host, ui),
+					education: host => ProfileEducation(host, ui),
+					experience: host => ProfileExperience(host, ui),
+					profile: ProfileHeading,
+					projects: host => ProfileProjects(host, ui),
+					skills: host => ProfileSkills(host, ui)
+				}),
+				h.text.style(profileStyles.meta).children(`© 2026 ${ProfileScreen.name} · VAT ${ProfileScreen.profile.vat}`)
+			),
+			portfolio: true
+		},
+		'dark'
+	)
 }
 export type IconName = typeof IconName.Type
 const IconName = Schema.Literals(Record.keys(webIconPaths))

@@ -17,7 +17,7 @@ import type {
 	Status,
 	SymbolName
 } from '#src/shared/model.ts'
-import {chipFill, ink, status, tint} from '#src/shared/styles.ts'
+import type {Tone} from '#src/shared/styles.ts'
 
 export type LayoutStyle = Record.ReadonlyRecord<string, string | number>
 export type ViewStyle = LayoutStyle & Native.ViewStyle
@@ -46,7 +46,7 @@ export type EmptyOptions = {line: string; mark: string; press?: Press | Absent}
 
 export type HeadlineOptions<Content> = {
 	title: string
-	dot?: Status | Absent
+	dot?: Extract<Tone, Status> | Absent
 	lead?: Content | Absent
 	line?: string | Absent
 }
@@ -173,15 +173,3 @@ export function chipImageSize(size: number, pixel: boolean) {
 
 // The height of the logo before a row's overline, about its text.
 export const overlineLogoSize = 14
-
-// A glyph chip is the hue tinted on itself, or red for a problem; any other chip is neutral.
-export function chipPaint(hue: string, options: ChipOptions) {
-	const color = Boolean.match(options.problem === true, {
-		onFalse: Function.constant(hue),
-		onTrue: Function.constant(status.error)
-	})
-	return Boolean.match(options.symbol === undefined, {
-		onFalse: () => ({background: tint(color), foreground: color}),
-		onTrue: Function.constant({background: chipFill, foreground: ink})
-	})
-}

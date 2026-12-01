@@ -3,7 +3,7 @@
 	inset: 52px 0 0;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	background: #000;
+	background: var(--design-canvas);
 }
 
 #root:not(:empty) + .trips-startup {
@@ -13,19 +13,21 @@
 .trips-skeleton-list {
 	margin: 8px 20px;
 	height: 162px;
-	background:
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='136' height='54' fill='%23202020'%3E%3Crect y='12' width='120' height='12' rx='4'/%3E%3Crect y='30' width='136' height='10' rx='4'/%3E%3C/svg%3E")
+	background: var(--design-control);
+	mask:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='136' height='54'%3E%3Crect y='12' width='120' height='12' rx='4'/%3E%3Crect y='30' width='136' height='10' rx='4'/%3E%3C/svg%3E")
 			left top / 136px 54px repeat-y,
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='54' fill='%23202020'%3E%3Crect y='22' width='40' height='10' rx='4'/%3E%3C/svg%3E")
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='54'%3E%3Crect y='22' width='40' height='10' rx='4'/%3E%3C/svg%3E")
 			right top / 40px 54px repeat-y;
 }
 
 .trips-skeleton-board {
 	min-height: 254px;
-	background:
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='62' fill='%23202020'%3E%3Crect width='138' height='10' rx='4'/%3E%3Crect y='20' width='32' height='10' rx='4'/%3E%3Crect y='37' width='72' height='25' rx='4'/%3E%3C/svg%3E")
+	background: var(--design-control);
+	mask:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='62'%3E%3Crect width='138' height='10' rx='4'/%3E%3Crect y='20' width='32' height='10' rx='4'/%3E%3Crect y='37' width='72' height='25' rx='4'/%3E%3C/svg%3E")
 			left top / 160px 62px no-repeat,
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='136' height='54' fill='%23202020'%3E%3Crect y='12' width='64' height='12' rx='4'/%3E%3Crect y='30' width='112' height='10' rx='4'/%3E%3C/svg%3E")
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='136' height='54'%3E%3Crect y='12' width='64' height='12' rx='4'/%3E%3Crect y='30' width='112' height='10' rx='4'/%3E%3C/svg%3E")
 			left 88px / 136px 54px repeat-y;
 }
 

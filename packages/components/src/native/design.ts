@@ -8,6 +8,7 @@ import {Pressable} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Effect, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
+import {nativeStyles} from './theme.ts'
 import {restart, restartStream} from './update.ts'
 
 import {
@@ -30,22 +31,13 @@ import type {
 	ToolbarAction,
 	ToolbarOptions
 } from '#src/shared/model.ts'
-import {black, card, fold, hairline, ink, status, styles} from '#src/shared/styles.ts'
+import {palettes} from '#src/shared/styles.ts'
+import type {Scheme} from '#src/shared/styles.ts'
 
 // What content keeps clear of under the capsule: 40 pt of button in 5 pt of padding and a hairline border, and the 12 pt gap above what it floats over.
 const CAPSULE_CLEARANCE = 51 + 12
 
-const PRESSED_STYLE = {backgroundColor: '#2b2b2b'}
-const SCREEN_STYLE = {
-	backgroundColor: black,
-	bottom: 0,
-	left: 0,
-	position: 'absolute',
-	right: 0,
-	top: 0
-} as const satisfies Native.ViewStyle
-
-export {black, fold, ink, status, styles}
+const SCREEN_STYLE = {bottom: 0, left: 0, position: 'absolute', right: 0, top: 0} as const satisfies Native.ViewStyle
 
 type NativeView<Tag extends string> = <M>() => Native.ViewElement<M, never, Record<string, unknown>, Tag>
 
@@ -91,7 +83,7 @@ function nativeAction(action: ToolbarAction, index: number) {
 	}
 }
 
-function header<M>(visible: boolean, toolbar?: ToolbarOptions) {
+function header<M>(visible: boolean, toolbar?: ToolbarOptions, portfolio = false) {
 	// An opaque bar would be drawn black, so a clear background leaves the system's glass and scroll-edge effect; the config is absolute so it takes no room from the screen's content.
 	const bar = Header<M>()
 		.style({position: 'absolute', width: '100%'})
@@ -99,8 +91,11 @@ function header<M>(visible: boolean, toolbar?: ToolbarOptions) {
 		.prop('hideShadow', true)
 		.prop('translucent', true)
 		.prop('backgroundColor', 'transparent')
-		.prop('color', '#fff')
-		.prop('userInterfaceStyle', 'dark')
+		.prop('color', Boolean.match(portfolio, {onFalse: Function.constUndefined, onTrue: Function.constant('#fff')}))
+		.prop(
+			'userInterfaceStyle',
+			Boolean.match(portfolio, {onFalse: Function.constUndefined, onTrue: Function.constant('dark')})
+		)
 		.prop('backButtonDisplayMode', 'minimal')
 		.prop('hidden', !visible)
 	if (toolbar === undefined) return bar
@@ -152,21 +147,26 @@ function chrome<M>(parts: ListParts, detail: boolean, toolbar?: ToolbarOptions) 
 }
 
 // Placeholder bars are one neutral gray, with no sweep and no hue.
-function Bone<M>(h: Native.H<M>, width: Native.ViewStyle['width'], height: number) {
-	return h.view.style({...styles.bone, height, width})
+function Bone<M>(h: Native.H<M>, width: Native.ViewStyle['width'], height: number, scheme: Scheme) {
+	return h.view.style({...nativeStyles(scheme).bone, height, width})
 }
 
 // A rounded card holding rows; its first row's hairline falls above the card and is clipped.
-export function Card<M>(h: Native.H<M>, children: readonly Native.NoTextInput<M>[]) {
-	return h.view.style(styles.card).children(h.view.style({marginTop: -1}).children(...children))
+export function Card<M>(h: Native.H<M>, children: readonly Native.NoTextInput<M>[], scheme: Scheme) {
+	return h.view.style(nativeStyles(scheme).card).children(h.view.style({marginTop: -1}).children(...children))
 }
 
-function screen<M>(id: string) {
-	return Screen<M>().key(id).style(SCREEN_STYLE).prop('activityState', 2).prop('screenId', id)
+function screen<M>(id: string, backgroundColor: string) {
+	return Screen<M>()
+		.key(id)
+		.style({...SCREEN_STYLE, backgroundColor})
+		.prop('activityState', 2)
+		.prop('screenId', id)
 }
 
-function Sheet<M, R>(h: Native.H<M>, options: SheetOptions<Native.NoTextInput<M, R>>) {
+function Sheet<M, R>(h: Native.H<M>, options: SheetOptions<Native.NoTextInput<M, R>>, scheme: Scheme) {
 	if (!options.open) return undefined
+	const styles = nativeStyles(scheme)
 	const sheet = Screen<M>()
 		.key('sheet')
 		.style({...SCREEN_STYLE, backgroundColor: styles.sheet.backgroundColor})
@@ -203,20 +203,22 @@ function Sheet<M, R>(h: Native.H<M>, options: SheetOptions<Native.NoTextInput<M,
 		Stack<M>()
 			.style(styles.frame)
 			.prop('nativeContainerBackgroundColor', styles.sheet.backgroundColor)
-			.children(screen<M>('sheet-content').children(body, header<M>(true, options.toolbar)))
+			.children(
+				screen<M>('sheet-content', styles.sheet.backgroundColor).children(body, header<M>(true, options.toolbar))
+			)
 	)
 }
 
-function listArea<M>() {
+function listArea<M>(scheme: Scheme) {
 	return SafeArea<M>()
-		.style(styles.frame)
+		.style(nativeStyles(scheme).frame)
 		.prop('edges', {bottom: 'off', left: 'additive', right: 'additive', top: 'off'})
 }
 
-function listStyle(parts: ListParts) {
-	if (!parts.showSidebar) return styles.pane
+function listStyle(parts: ListParts, scheme: Scheme) {
+	if (!parts.showSidebar) return nativeStyles(scheme).pane
 	return {
-		borderRightColor: fold,
+		borderRightColor: palettes[scheme].rule,
 		borderRightWidth: 1,
 		display: Boolean.match(parts.listHidden, {
 			onFalse: Function.constant('flex' as const),
@@ -226,17 +228,20 @@ function listStyle(parts: ListParts) {
 	} satisfies Native.ViewStyle
 }
 
-function RowSkeleton<M>(h: Native.H<M>, bar: SkeletonBar, index: number) {
+function RowSkeleton<M>(h: Native.H<M>, bar: SkeletonBar, index: number, scheme: Scheme) {
+	const styles = nativeStyles(scheme)
 	return h.view
 		.key(`${index}`)
 		.style({...styles.row, opacity: bar.opacity})
 		.children(
 			h.view.style({...styles.bone, borderRadius: 9, flexShrink: 0, height: 36, width: 36}),
 			h.view
-				.style({...styles.rowBody, borderTopColor: hairline, borderTopWidth: 0.5})
+				.style({...styles.rowBody, borderTopColor: palettes[scheme].rule, borderTopWidth: 0.5})
 				.children(
-					h.view.style({...styles.lead, gap: 6}).children(Bone(h, `${bar.title}%`, 13), Bone(h, `${bar.line}%`, 10)),
-					Bone(h, 52, 12)
+					h.view
+						.style({...styles.lead, gap: 6})
+						.children(Bone(h, `${bar.title}%`, 13, scheme), Bone(h, `${bar.line}%`, 10, scheme)),
+					Bone(h, 52, 12, scheme)
 				)
 		)
 }
@@ -273,7 +278,7 @@ const DelayModel = Component.define({message: DelayMessage, model: Schema.Boolea
 })
 
 // Eight neutral rows shaped like real ones, after 300 ms of loading.
-function ListSkeleton<M>(h: Native.H<M>) {
+function ListSkeleton<M>(h: Native.H<M>, scheme: Scheme) {
 	return DelayModel(h, {
 		key: 'list-skeleton',
 		view: delay =>
@@ -282,7 +287,8 @@ function ListSkeleton<M>(h: Native.H<M>) {
 					h.view.style({paddingVertical: 10}).children(
 						Card(
 							h,
-							Array.map(skeletonRows, (bar, index) => RowSkeleton(h, bar, index))
+							Array.map(skeletonRows, (bar, index) => RowSkeleton(h, bar, index, scheme)),
+							scheme
 						)
 					)
 			)
@@ -290,7 +296,7 @@ function ListSkeleton<M>(h: Native.H<M>) {
 }
 
 // A title bar, a line and a chart-sized block, after 300 ms of loading.
-export function DetailSkeleton<M>(h: Native.H<M>) {
+export function DetailSkeleton<M>(h: Native.H<M>, scheme: Scheme) {
 	return DelayModel(h, {
 		key: 'detail-skeleton',
 		view: delay =>
@@ -298,15 +304,17 @@ export function DetailSkeleton<M>(h: Native.H<M>) {
 				.style({gap: 10})
 				.children(
 					delay.elapsed && [
-						Bone(h, '40%', 26),
-						Bone(h, '26%', 13),
-						h.view.style({...styles.bone, borderRadius: 24, height: 200, marginTop: 10})
+						Bone(h, '40%', 26, scheme),
+						Bone(h, '26%', 13, scheme),
+						h.view.style({...nativeStyles(scheme).bone, borderRadius: 24, height: 200, marginTop: 10})
 					]
 				)
 	})
 }
 
-export function nativeControls(options: {disabledOpacity?: number} = {}) {
+export function nativeControls(options: {scheme: Scheme; disabledOpacity?: number}) {
+	const styles = nativeStyles(options.scheme)
+	const palette = palettes[options.scheme]
 	function Button<M>(
 		h: Native.H<M>,
 		element: Native.ViewElement<M, never, Native.ViewEvents, 'view'>,
@@ -314,7 +322,7 @@ export function nativeControls(options: {disabledOpacity?: number} = {}) {
 		disabled = false,
 		destructive = false
 	) {
-		return Pressable(h, {element, props: {disabled, pressedStyle: PRESSED_STYLE}})
+		return Pressable(h, {element, props: {disabled, pressedStyle: {backgroundColor: palette.control}}})
 			.style({
 				...styles.control,
 				opacity: Boolean.match(disabled, {onFalse: Function.constant(1), onTrue: () => options.disabledOpacity ?? 0.45})
@@ -327,7 +335,7 @@ export function nativeControls(options: {disabledOpacity?: number} = {}) {
 					.style(
 						Boolean.match(destructive, {
 							onFalse: Function.constant(styles.body),
-							onTrue: () => ({...styles.body, color: status.error})
+							onTrue: () => ({...styles.body, color: palette.error})
 						})
 					)
 					.children(label)
@@ -381,15 +389,15 @@ const UpdateModel = Component.define({
 type UpdateParts = Component.Headless.Parts<typeof UpdateModel>
 
 // The capsule itself, drawn once a newer version has downloaded.
-function UpdateCapsule<M>(h: Native.H<M>, update: UpdateParts) {
+function UpdateCapsule<M>(h: Native.H<M>, update: UpdateParts, scheme: Scheme) {
 	return (
 		update.ready &&
 		h.view
 			.style({
 				alignItems: 'center',
 				alignSelf: 'center',
-				backgroundColor: card,
-				borderColor: 'rgba(235,235,245,.18)',
+				backgroundColor: palettes[scheme].surface,
+				borderColor: palettes[scheme].glassEdge,
 				borderRadius: 24,
 				borderWidth: 0.5,
 				flexDirection: 'row',
@@ -399,14 +407,18 @@ function UpdateCapsule<M>(h: Native.H<M>, update: UpdateParts) {
 				paddingRight: 5
 			})
 			.children(
-				h.text.style(styles.body).children('New version ready'),
-				nativeControls().Button(h, update.restart(update.restart(h.view, 'press'), 'accessibilityTap'), 'Restart')
+				h.text.style(nativeStyles(scheme).body).children('New version ready'),
+				nativeControls({scheme}).Button(
+					h,
+					update.restart(update.restart(h.view, 'press'), 'accessibilityTap'),
+					'Restart'
+				)
 			)
 	)
 }
 
 // A capsule 12 pt above the bottom safe area, over any screen, once a newer version has downloaded: `start` keeps it clear of a list beside the detail, `foot` lifts it over a list's floating bar.
-function UpdateBar<M>(h: Native.H<M>, place: {readonly foot: number; readonly start: number}) {
+function UpdateBar<M>(h: Native.H<M>, place: {readonly foot: number; readonly start: number}, scheme: Scheme) {
 	return UpdateModel(h, {
 		key: 'update-bar',
 		view: update =>
@@ -418,32 +430,40 @@ function UpdateBar<M>(h: Native.H<M>, place: {readonly foot: number; readonly st
 					h.view
 						.style({flex: 1, justifyContent: 'flex-end', paddingBottom: 12 + place.foot, paddingLeft: place.start})
 						.prop('pointerEvents', 'box-none')
-						.children(UpdateCapsule(h, update))
+						.children(UpdateCapsule(h, update, scheme))
 				)
 	})
 }
 
 export function Layout<M, R>(
 	h: Native.H<M>,
-	options: LayoutOptions<Native.NoTextInput<M, R>> & {content: Native.NoTextInput<M, R>}
+	options: LayoutOptions<Native.NoTextInput<M, R>> & {content: Native.NoTextInput<M, R>; portfolio?: boolean},
+	scheme: Scheme
 ) {
+	const styles = nativeStyles(scheme)
+	const canvas = palettes[scheme].canvas
 	return h.view.style(styles.frame).children(
 		Stack<M>()
 			.style(styles.frame)
-			.prop('nativeContainerBackgroundColor', black)
+			.prop('nativeContainerBackgroundColor', canvas)
 			.children(
-				screen<M>('layout').children(options.content, header<M>(options.toolbar !== undefined, options.toolbar)),
-				options.sheet !== undefined && Sheet(h, options.sheet)
+				screen<M>('layout', canvas).children(
+					options.content,
+					header<M>(options.toolbar !== undefined, options.toolbar, options.portfolio === true)
+				),
+				options.sheet !== undefined && Sheet(h, options.sheet, scheme)
 			),
-		UpdateBar(h, {foot: 0, start: 0})
+		UpdateBar(h, {foot: 0, start: 0}, scheme)
 	)
 }
 
-export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoTextInput<M, R>>) {
+export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoTextInput<M, R>>, scheme: Scheme) {
+	const styles = nativeStyles(scheme)
+	const canvas = palettes[scheme].canvas
 	const detailLayout = detailState(options)
 
 	function notice(stale: Stale) {
-		return nativeControls().Notice(h, stale.text, stale.retry)
+		return nativeControls({scheme}).Notice(h, stale.text, stale.retry)
 	}
 
 	// The detail's foot scrolls clear of the capsule while it shows; the list's notice moves to its top while the list is off screen.
@@ -467,7 +487,7 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 						options.stale !== undefined && listOff && notice(options.stale),
 						Boolean.match(detailLayout.pending, {
 							onFalse: () => paneChildren(options.detail),
-							onTrue: () => [DetailSkeleton(h)]
+							onTrue: () => [DetailSkeleton(h, scheme)]
 						})
 					)
 		})
@@ -481,7 +501,7 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 	function list(parts: ListParts) {
 		const children = listChildren<PaneLeaf<Native.NoTextInput<M, R>>, Native.NoTextInput<M, R>>(options, parts, {
 			notice,
-			skeleton: () => ListSkeleton(h)
+			skeleton: () => ListSkeleton(h, scheme)
 		})
 		const foot = Option.match(Option.fromUndefinedOr(bar), {
 			onNone: Function.constant(styles.rows.paddingBlock),
@@ -491,7 +511,7 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 		return UpdateModel(h, {
 			key: 'update-list',
 			view: update =>
-				h.view.style(listStyle(parts)).children(
+				h.view.style(listStyle(parts, scheme)).children(
 					h.scroll
 						.style(styles.pane)
 						.contentContainerStyle({
@@ -526,10 +546,10 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 			parts.layout(h.view.style(styles.frame), 'layout').children(
 				Stack<M>()
 					.style(styles.frame)
-					.prop('nativeContainerBackgroundColor', black)
+					.prop('nativeContainerBackgroundColor', canvas)
 					.children(
-						screen<M>('list').children(
-							listArea<M>().children(
+						screen<M>('list', canvas).children(
+							listArea<M>(scheme).children(
 								h.view.style(styles.panes).children(list(parts), parts.showSidebar && detail(parts.listHidden))
 							),
 							chrome<M>(
@@ -541,24 +561,28 @@ export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoT
 						!parts.wide &&
 							parts.detailVisible &&
 							options.selection
-								.back(screen<M>('detail'), 'dismissed')
+								.back(screen<M>('detail', canvas), 'dismissed')
 								.children(
-									listArea<M>().children(detail(true)),
+									listArea<M>(scheme).children(detail(true)),
 									chrome<M>(parts, true, listToolbar(options.toolbar, options.detailToolbar, false, true, false))
 								),
-						options.sheet !== undefined && Sheet(h, options.sheet)
+						options.sheet !== undefined && Sheet(h, options.sheet, scheme)
 					),
 				// Over the detail when the list is beside it, and above the list's bar when that list fills the screen.
-				UpdateBar(h, {
-					foot: Boolean.match(bar !== undefined && !parts.showSidebar && !detailLayout.opened, {
-						onFalse: Function.constant(0),
-						onTrue: Function.constant(76)
-					}),
-					start: Boolean.match(parts.showSidebar && !parts.listHidden, {
-						onFalse: Function.constant(0),
-						onTrue: () => parts.splitWidth
-					})
-				})
+				UpdateBar(
+					h,
+					{
+						foot: Boolean.match(bar !== undefined && !parts.showSidebar && !detailLayout.opened, {
+							onFalse: Function.constant(0),
+							onTrue: Function.constant(76)
+						}),
+						start: Boolean.match(parts.showSidebar && !parts.listHidden, {
+							onFalse: Function.constant(0),
+							onTrue: () => parts.splitWidth
+						})
+					},
+					scheme
+				)
 			)
 	})
 }

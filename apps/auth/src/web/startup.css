@@ -1,5 +1,4 @@
 .auth-startup {
-	--lines: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='156' height='54' fill='%23202020'%3E%3Crect y='13' width='28' height='28' rx='14'/%3E%3Crect x='40' y='13' width='112' height='12' rx='4'/%3E%3Crect x='40' y='31' width='72' height='10' rx='4'/%3E%3C/svg%3E");
 	position: fixed;
 	inset: 0;
 	display: grid;
@@ -9,7 +8,15 @@
 
 .auth-skeleton-list {
 	height: 162px;
-	background: var(--lines) left 12px top / 156px 54px repeat-y;
+}
+
+.auth-skeleton-list::before {
+	content: '';
+	display: block;
+	height: 100%;
+	background: var(--design-control);
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='156' height='54'%3E%3Crect y='13' width='28' height='28' rx='14'/%3E%3Crect x='40' y='13' width='112' height='12' rx='4'/%3E%3Crect x='40' y='31' width='72' height='10' rx='4'/%3E%3C/svg%3E")
+		left 12px top / 156px 54px repeat-y;
 }
 
 .auth-skeleton-detail {

@@ -2,7 +2,7 @@ import {Boolean, Function, Option, pipe} from 'effect'
 
 import type {Components} from '#src/shared/components.ts'
 import type {Absent, ListOptions, Press, Selection} from '#src/shared/model.ts'
-import {card} from '#src/shared/styles.ts'
+import {colors} from '#src/shared/styles.ts'
 
 // The screen in place of an app's content when the shell finds a refusal or a sign-in to make, a link that leads nowhere, or the app has a read to retry.
 export function problemScreen<H, C, S>(
@@ -94,7 +94,7 @@ export function accountNotice<H, C, S>(host: H, ui: Components<H, C, S>, text: s
 		host,
 		{
 			style: {
-				backgroundColor: card,
+				backgroundColor: colors.surface,
 				borderRadius: 8,
 				bottom: 40,
 				left: 12,
