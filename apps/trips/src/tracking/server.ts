@@ -31,6 +31,7 @@ import type {HttpClientError} from 'effect/http'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {FaFlights, Lookups} from './contract.ts'
+import type {TrackingResult} from './contract.ts'
 import {migrations} from './migrations.ts'
 import {
 	designatorOf,
@@ -45,13 +46,18 @@ import {
 
 import {latestBoard, retryBoard} from '#flights/board.ts'
 import {FlightsError, Flight, TripNumber} from '#flights/contract.ts'
-import type {ProviderFlightId} from '#flights/contract.ts'
+import type {FlightId, ProviderFlightId} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
 import {HORIZON, checkEvery} from '#flights/shared.ts'
 
 // FlightAware's personal plan includes $5 a month, a thousand lookups.
 const MONTHLY_LOOKUPS = 1000
 const INBOUND_TTL = Duration.minutes(30)
+
+class TrackingRefusalError extends Schema.TaggedError<TrackingRefusalError>()('TrackingRefusalError', {
+	message: Schema.String,
+	reason: Schema.Literals(['paused', 'spent'])
+}) {}
 
 type InboundAnswer = {at: DateTime.Utc; late: Option.Option<Duration.Duration>}
 
@@ -60,8 +66,8 @@ function freshAt(answer: InboundAnswer, now: DateTime.Utc) {
 }
 
 // fallow-ignore-next-line unused-export -- The eviction test fills the cache without running FlightAware's rate limiter.
-export const makeInboundReads = Effect.fnUntraced(function* (
-	read: (id: ProviderFlightId, now: DateTime.Utc) => Effect.Effect<Option.Option<Duration.Duration>, FlightsError>
+export const makeInboundReads = Effect.fnUntraced(function* <E>(
+	read: (id: ProviderFlightId, now: DateTime.Utc) => Effect.Effect<Option.Option<Duration.Duration>, E>
 ) {
 	const answers = yield* Cache.make<ProviderFlightId, InboundAnswer>({
 		// Ten FlightAware requests a minute for half an hour.
@@ -192,7 +198,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		const byDesignator = Option.getOrUndefined(flightAware.flights)
 		if (byDesignator === undefined) {
 			yield* Effect.logWarning('Flight tracking is off: AEROAPI_KEY is not configured.')
-			return
+			return {refresh: Effect.fn('Tracking.refresh')((_id: FlightId) => Effect.succeed<TrackingResult>('off'))}
 		}
 
 		const findLookups = SqlSchema.findOneOption({
@@ -218,8 +224,9 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 				const month = String.slice(0, 7)(DateTime.formatIso(yield* DateTime.now))
 				const calls = Option.match(yield* findLookups(month), {onNone: Function.constant(0), onSome: row => row.calls})
 				if (calls >= MONTHLY_LOOKUPS) {
-					return yield* FlightsError.make({
-						message: `FlightAware's ${MONTHLY_LOOKUPS} lookups for ${month} are used up.`
+					return yield* TrackingRefusalError.make({
+						message: `FlightAware's ${MONTHLY_LOOKUPS} lookups for ${month} are used up.`,
+						reason: 'spent'
 					})
 				}
 				yield* forgetOtherMonths(month)
@@ -249,7 +256,10 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 				onSome: Effect.succeed
 			})
 			if (yield* flightsPaused(now)) {
-				return yield* FlightsError.make({message: 'FlightAware is not answering; Trips asks again in a few minutes.'})
+				return yield* TrackingRefusalError.make({
+					message: 'FlightAware is not answering; Trips asks again in a few minutes.',
+					reason: 'paused'
+				})
 			}
 			yield* spend
 			return yield* pipe(
@@ -300,7 +310,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		const admissions = yield* Semaphore.make(1)
 		const running = yield* Ref.make(Record.empty<string, DateTime.Utc>())
 
-		const observe = Effect.fnUntraced(function* (group: readonly Flight[], now: DateTime.Utc) {
+		const observe = Effect.fnUntraced(function* (group: readonly Flight[], now: DateTime.Utc, requested?: FlightId) {
 			const observation = yield* Semaphore.withPermit(
 				turns,
 				Effect.gen(function* () {
@@ -324,63 +334,81 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 						Effect.map(Array.getSomes)
 					)
 					if (!Array.isArrayNonEmpty(items)) return undefined
+					if (requested !== undefined && !Array.some(items, item => item.id === requested)) return undefined
 					return {answer: yield* lookup(Array.headNonEmpty(items), now), items}
 				})
 			)
-			if (observation === undefined) return
-			yield* Effect.forEach(
+			if (observation === undefined) return 'moved' as const
+			const results = yield* Effect.forEach(
 				observation.items,
 				item =>
 					Option.match(pickFlight(observation.answer.flights, item), {
-						onNone: () => Effect.void,
+						onNone: () => Effect.succeed('empty' as const),
 						onSome: Effect.fnUntraced(function* (found) {
 							const late = yield* Option.match(inboundOf(found, item), {
 								onNone: () => Effect.succeedNone,
 								onSome: id => inbounds.get(id, now)
 							})
-							yield* flights.replace(
-								item,
-								Flight.make({
-									...Struct.pick(item, Struct.keys(Flight.fields)),
-									live: Option.some(flightTracking(found, now, item.live, late))
-								})
-							)
+							const live = Option.some(flightTracking(found, now, item.live, late))
+							yield* flights.replace(item, Flight.make({...Struct.pick(item, Struct.keys(Flight.fields)), live}))
+							if (item.id === requested) {
+								if (
+									!Option.exists(
+										yield* flights.find(item.id),
+										flight => trackingIdentity(flight) === trackingIdentity(item) && Equal.equals(flight.live, live)
+									)
+								) {
+									return 'moved' as const
+								}
+								if (Equal.equals(item.live, live)) return 'unchanged' as const
+							}
+							return 'checked' as const
 						})
 					}),
-				{concurrency: 1, discard: true}
+				{concurrency: 1}
+			)
+			return pipe(
+				observation.items,
+				Array.findFirstIndex(item => item.id === requested),
+				Option.flatMap(index => Array.get(results, index)),
+				Option.getOrElse(Function.constant('empty' as const))
 			)
 		})
 
-		const check = Effect.fnUntraced(function* (group: readonly Flight[], now: DateTime.Utc) {
-			const admitted = yield* Semaphore.withPermit(
-				admissions,
+		function check(group: Array.NonEmptyReadonlyArray<Flight>, now: DateTime.Utc, requested?: FlightId) {
+			return Effect.uninterruptibleMask(restore =>
 				Effect.gen(function* () {
-					const tried = yield* Ref.get(attempts)
-					const active = yield* Ref.get(running)
-					if (Array.some(group, flight => Record.has(active, trackingIdentity(flight)))) return []
-					if (!Array.some(group, flight => isDue(flight, now, Record.get(tried, trackingIdentity(flight))))) return []
-					const checked = Record.fromIterableWith(group, flight => [trackingIdentity(flight), now])
-					yield* Ref.update(
-						attempts,
-						Record.union(checked, (_, latest) => latest)
+					const key = lookupKey(Array.headNonEmpty(group))
+					const admitted = yield* Semaphore.withPermit(
+						admissions,
+						Effect.gen(function* () {
+							if (Record.has(yield* Ref.get(running), key)) return 'busy' as const
+							const tried = yield* Ref.get(attempts)
+							if (
+								requested === undefined &&
+								!Array.some(group, flight => isDue(flight, now, Record.get(tried, trackingIdentity(flight))))
+							) {
+								return 'unchanged' as const
+							}
+							yield* Ref.update(
+								attempts,
+								Record.union(
+									Record.fromIterableWith(group, flight => [trackingIdentity(flight), now]),
+									(_, latest) => latest
+								)
+							)
+							yield* Ref.update(running, Record.set(key, now))
+							return undefined
+						})
 					)
-					yield* Ref.update(
-						running,
-						Record.union(checked, (_, latest) => latest)
+					if (admitted !== undefined) return admitted
+					return yield* Effect.ensuring(
+						restore(observe(group, now, requested)),
+						Ref.update(running, Record.remove(key))
 					)
-					return group
 				})
 			)
-			if (Array.isReadonlyArrayEmpty(admitted)) return
-			const ids = HashSet.fromIterable(Array.map(admitted, trackingIdentity))
-			yield* Effect.ensuring(
-				observe(admitted, now),
-				Ref.update(
-					running,
-					Record.filter((_, id) => !HashSet.has(ids, id))
-				)
-			)
-		})
+		}
 
 		const checks = yield* FiberSet.make()
 		const round = pipe(
@@ -448,6 +476,27 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			Stream.runForEach(Function.constant(round)),
 			Effect.forkScoped
 		)
+
+		return {
+			refresh: Effect.fn('Tracking.refresh')(
+				function* (id: FlightId) {
+					yield* Effect.annotateCurrentSpan('flightId', id)
+					const now = yield* DateTime.now
+					const all = yield* flights.list
+					const flight = Option.getOrUndefined(
+						Array.findFirst(all, item => item.id === id && Option.isSome(checkEvery(item, now)))
+					)
+					if (flight === undefined) return 'notTracked' as const
+					const key = lookupKey(flight)
+					const group = Array.filter(all, item => lookupKey(item) === key && Option.isSome(checkEvery(item, now)))
+					if (!Array.isArrayNonEmpty(group)) return 'notTracked' as const
+					return yield* check(group, now, id)
+				},
+				Effect.catchTag('TrackingRefusalError', refusal => Effect.succeed(refusal.reason)),
+				Effect.catch(error => Effect.as(Effect.logWarning('The tracker check failed', error), 'failed' as const)),
+				Effect.timeoutOrElse({duration: '52 seconds', orElse: () => Effect.succeed('timedOut' as const)})
+			)
+		}
 	})
 }) {
 	// The table this service owns, made and changed at start in one transaction.

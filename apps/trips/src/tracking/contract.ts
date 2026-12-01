@@ -1,8 +1,29 @@
 import {Schema} from 'effect'
 
+import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {ProviderFlightId} from '#flights/contract.ts'
+import {RpcAuth} from '@deslop/runtime/shared/auth'
+
+import {FlightId, ProviderFlightId} from '#flights/contract.ts'
+
+export type TrackingResult = typeof TrackingResult.Type
+export const TrackingResult = Schema.Literals([
+	'busy',
+	'checked',
+	'empty',
+	'failed',
+	'moved',
+	'notTracked',
+	'off',
+	'paused',
+	'spent',
+	'timedOut',
+	'unchanged'
+])
+export const TrackingRpcs = RpcGroup.make(
+	Rpc.make('tracking.refresh', {payload: {id: FlightId}, success: TrackingResult})
+).middleware(RpcAuth)
 
 // FlightAware AeroAPI v4 GET /flights/{ident}: times are ISO instants, every operational field is null until known.
 export type FaFlight = typeof FaFlight.Type

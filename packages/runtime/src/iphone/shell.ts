@@ -18,6 +18,7 @@ import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {layerSocketProtocol} from '#client/protocol.ts'
 import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
+import type {SnapshotStorage} from '#client/snapshot.ts'
 import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerUpdates} from '#iphone/updates.ts'
@@ -48,6 +49,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly offline?: IPhoneOffline
 	readonly replace?: (route: Routes['Type']) => boolean
 	readonly route: Routes
+	readonly snapshots?: SnapshotStorage
 	readonly store?: IPhoneSessionStore
 }) {
 	const origins = iphoneOrigins(options.name)
@@ -92,7 +94,10 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			endSession: session.signOut(fetch),
 			hasSession: session.hasSession,
 			...Option.match(Option.fromUndefinedOr(offline), {onNone: () => ({}), onSome: kept => ({offline: kept})}),
-			read: session.readIPhoneAccount(fetch)
+			read: session.readIPhoneAccount(fetch),
+			...(options.snapshots !== undefined && {
+				snapshot: {app: options.name, origin: `${origins.appOrigin}\n${origins.authOrigin}`, storage: options.snapshots}
+			})
 		},
 		false
 	)

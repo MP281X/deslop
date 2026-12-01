@@ -125,7 +125,8 @@ export const layerOrganizing = Layer.effectDiscard(
 				String.isNonEmpty(plainText(note.content)) ||
 				Option.exists(note.transcript, text => String.isNonEmpty(plainText(text))) ||
 				String.isNonEmpty(commentOf(note.text))
-			const empty = !hasText && Array.isReadonlyArrayEmpty(bounded)
+			const pdf = Option.contains(note.file, 'application/pdf')
+			const empty = !pdf && !hasText && Array.isReadonlyArrayEmpty(bounded)
 			if (empty && !Option.contains(note.file, 'image/jpeg')) {
 				return yield* notes.persist(note.id, NoteChange.cases.empty.make({}))
 			}
@@ -135,7 +136,14 @@ export const layerOrganizing = Layer.effectDiscard(
 						empty,
 						Boolean.match({onFalse: () => Effect.succeed(bounded), onTrue: () => photo(note, label)}),
 						Effect.flatMap(images =>
-							Effect.flatMap(asNotesError(notes.tagEntries()), tags => organizer.organize(userId, {images, note, tags}))
+							Effect.gen(function* () {
+								const tags = yield* asNotesError(notes.tagEntries())
+								const document = yield* Boolean.match(pdf, {
+									onFalse: () => Effect.succeedNone,
+									onTrue: () => Effect.asSome(asNotesError(fs.readFile(path.join(notes.directories.files, note.id))))
+								})
+								return yield* organizer.organize(userId, {document, images, note, tags})
+							})
 						)
 					)
 				),
@@ -471,7 +479,7 @@ export const layerOrganizing = Layer.effectDiscard(
 			})
 		}
 
-		// The files each kept note owns: a preview or photo in images, an uploaded video in files.
+		// The files each kept note owns: a preview or photo in images, an uploaded video or PDF in files.
 		const listOwners = SqlSchema.findAll({
 			Request: Schema.Void,
 			Result: Schema.Struct(Struct.pick(Note.fields, ['coverRevision', 'file', 'id'])),
@@ -495,10 +503,10 @@ export const layerOrganizing = Layer.effectDiscard(
 				...Array.fromOption(Option.liftPredicate(owner.id, () => Option.contains(owner.file, 'image/jpeg')))
 			])
 		)
-		const videos = HashSet.fromIterable(
+		const files = HashSet.fromIterable(
 			pipe(
 				owners,
-				Array.filter(owner => Option.exists(owner.file, isVideo)),
+				Array.filter(owner => Option.exists(owner.file, type => type !== 'image/jpeg')),
 				Array.map(owner => owner.id)
 			)
 		)
@@ -506,7 +514,7 @@ export const layerOrganizing = Layer.effectDiscard(
 			Effect.all(
 				[
 					sweep(notes.directories.images, name => HashSet.has(previews, name)),
-					sweep(notes.directories.files, name => HashSet.has(videos, name)),
+					sweep(notes.directories.files, name => HashSet.has(files, name)),
 					sweep(notes.directories.root, name => !String.startsWith('upload-')(name))
 				],
 				{concurrency: 'unbounded'}

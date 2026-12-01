@@ -14,6 +14,8 @@ import {Arrangement, DuoBoard, DuoDisplay, Hinge} from './duo.ts'
 import type {DuoDisplayParts} from './duo.ts'
 import {glassUpdate, hosted, systemList} from './expo-ui.ts'
 import type {ExpoUi, RetainedMenu} from './expo-ui.ts'
+import {pullRefresh} from './refresh.ts'
+import type {PullRefresh} from './refresh.ts'
 import {SafeArea, Sheet, Stack, displayParts, listArea, listStyle, screen} from './screen.ts'
 import {Search} from './search.ts'
 import {nativeStyles} from './theme.ts'
@@ -242,6 +244,7 @@ export function ListDetail<M, R>(
 		avoidHinge?: boolean
 		duoMenu?: string
 		rememberDetailScroll?: boolean
+		refresh?: {list: PullRefresh; detail: PullRefresh}
 		scrollRows?: boolean
 		sheetKeyboardInsets?: boolean
 	}
@@ -254,8 +257,11 @@ export function ListDetail<M, R>(
 		return nativeControls({scheme}).Notice(h, stale.text, stale.retry)
 	}
 
-	function retainedScroll(id: string, memory?: DetailScrollParts) {
-		const scroll = h.scroll.key(id)
+	function retainedScroll(id: string, memory?: DetailScrollParts, refresh?: PullRefresh) {
+		const scroll = Boolean.match(refresh === undefined, {
+			onFalse: () => h.scroll.key(id).prop('alwaysBounceVertical', true),
+			onTrue: () => h.scroll.key(id)
+		})
 		if (memory === undefined) return scroll
 		return memory
 			.measure(
@@ -267,7 +273,7 @@ export function ListDetail<M, R>(
 	// The detail scrolls clear of the update capsule.
 	function detail(panel: NonNullable<typeof options.detail>, ready: boolean, memory?: DetailScrollParts) {
 		return (
-			retainedScroll(detailLayout.props.id ?? 'board', memory)
+			retainedScroll(detailLayout.props.id ?? 'board', memory, settings?.refresh?.detail)
 				.style(styles.pane)
 				.contentContainerStyle({
 					...styles.detail,
@@ -279,6 +285,7 @@ export function ListDetail<M, R>(
 				// Beside the list, `automatic` insets only the list's scroll view, so the detail would sit under the bar.
 				.prop('contentInsetAdjustmentBehavior', 'always')
 				.children(
+					pullRefresh(h, settings?.refresh?.detail),
 					panel.heading !== undefined &&
 						h.view
 							.style({alignItems: 'center', flexDirection: 'row', gap: 14})
@@ -340,12 +347,12 @@ export function ListDetail<M, R>(
 				return systemList(h, listSystem, h.view.children(title, search, options.list.top), children, bottom + clearance)
 			}
 			return (
-				retainedScroll('rows', memory)
+				retainedScroll('rows', memory, settings?.refresh?.list)
 					.style(styles.pane)
 					.contentContainerStyle({...styles.rows, flexGrow: 1, paddingBottom: foot + clearance})
 					// `automatic` insets a list only while its rows overflow it.
 					.prop('contentInsetAdjustmentBehavior', 'always')
-					.children(title, search, options.list.top, ...children)
+					.children(pullRefresh(h, settings?.refresh?.list), title, search, options.list.top, ...children)
 			)
 		}
 		// The rows keep clear of the bar and of the capsule while it shows over them, not when it floats over the detail beside them.

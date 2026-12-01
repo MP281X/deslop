@@ -37,6 +37,37 @@ export function hasDraft(draft: BookingDraft) {
 
 export const emptyBooking = {error: undefined, open: false, selection: undefined, state: 'ready', text: ''} as const
 
+export type ImportIntent = typeof ImportIntent.Type
+export const ImportIntent = Schema.TaggedUnion({
+	File: {selection: Schema.UndefinedOr(TicketSelection)},
+	Text: {text: Schema.String}
+})
+
+export function bookingFile(selection?: TicketSelection) {
+	return ImportIntent.cases.File.make({selection})
+}
+
+export type BookingCapture = typeof BookingCapture.Type
+export const BookingCapture = Schema.Struct({
+	dropped: Schema.optional(Schema.Boolean),
+	input: Schema.optional(ImportIntent)
+})
+
+export function startBooking(paste: BookingDraft, request: BookingCapture) {
+	if ((!paste.open && request.dropped !== true) || (request.input === undefined && !hasDraft(paste))) return undefined
+	if (importing(paste)) {
+		if (request.input === undefined) return undefined
+		return {draft: {...paste, state: 'refused' as const}}
+	}
+	const intent =
+		request.input ??
+		Option.match(Option.fromUndefinedOr(paste.selection), {
+			onNone: () => ImportIntent.cases.Text.make({text: paste.text}),
+			onSome: bookingFile
+		})
+	return {draft: {...paste, error: undefined, open: true, state: 'importing' as const}, intent}
+}
+
 function changes(count: number, label: string) {
 	return pipe(
 		count,

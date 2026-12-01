@@ -1,8 +1,7 @@
-import type {Cause, SchemaIssue} from 'effect'
+import type {Cause, SchemaIssue, Stream} from 'effect'
 import {
 	Array,
 	Boolean,
-	ByteSize,
 	Clock,
 	Context,
 	Duration,
@@ -18,7 +17,6 @@ import {
 	Schedule,
 	Schema,
 	Semaphore,
-	Stream,
 	String,
 	Struct,
 	pipe
@@ -33,7 +31,6 @@ import {dataDirectory} from '@deslop/runtime/server/store'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {captureLocation, changeNote, newNote, savedLocation} from './changes.ts'
-import {isVideo} from './content.ts'
 import {
 	Note,
 	NoteChange,
@@ -52,6 +49,7 @@ import {indexNotes, migrations} from './migrations.ts'
 import {retirement} from './retirement.ts'
 import {Runs} from './runs.ts'
 import {captureUrl} from './shared.ts'
+import {stageUpload} from './upload.ts'
 
 import {reconcileOrganization} from '#tags/tags.ts'
 
@@ -381,22 +379,8 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			userId: UserId,
 			input: {body: Stream.Stream<Uint8Array, unknown>; id: NoteId; type: FileType}
 		) {
-			const stored = path.join(
-				Boolean.match(isVideo(input.type), {onFalse: () => images, onTrue: () => files}),
-				input.id
-			)
 			const partial = path.join(yield* asNotesError(fs.makeTempDirectoryScoped({directory, prefix: 'upload-'})), 'body')
-			yield* pipe(
-				input.body,
-				Stream.mapError(cause => NotesError.make({cause, message: 'The upload broke off.'})),
-				Stream.limitBytes(ByteSize.gibibytes(1), () =>
-					Stream.fail(NotesError.make({message: 'The file is larger than 1 GiB.', reason: 'TooLarge'}))
-				),
-				Stream.run(fs.sink(partial, {mode: 0o600})),
-				Effect.catchTag('PlatformError', cause =>
-					Effect.fail(NotesError.make({cause, message: 'The upload could not be written.'}))
-				)
-			)
+			yield* asNotesError(stageUpload(fs, partial, input.type, input.body))
 			const publication = yield* RcMap.get(publications, input.id)
 			return yield* pipe(
 				Effect.gen(function* () {
@@ -404,6 +388,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					if (Option.isSome(yield* retired.retired(input.id))) return yield* removed
 					return yield* Option.match(yield* findNote(input.id), {
 						onNone: Effect.fnUntraced(function* () {
+							const stored = path.join(
+								Boolean.match(input.type === 'image/jpeg', {onFalse: () => files, onTrue: () => images}),
+								input.id
+							)
 							yield* asNotesError(fs.rename(partial, stored))
 							yield* pipe(
 								insertNote(newNote(userId, {id: input.id, text: ''}, Option.none(), Option.some(input.type))),

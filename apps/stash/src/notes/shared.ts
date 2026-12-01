@@ -126,7 +126,7 @@ export function isYouTube(url: string) {
 }
 
 export const kinds = {
-	file: 'Photos and Videos',
+	file: 'Photos, Videos and PDFs',
 	note: 'Notes',
 	tiktok: 'TikTok',
 	web: 'Web',
@@ -160,6 +160,7 @@ export function sourceLabelOf(note: NoteItem) {
 
 export function subjectOf(note: NoteItem) {
 	if (Option.contains(note.file, 'image/jpeg')) return 'photo'
+	if (Option.contains(note.file, 'application/pdf')) return 'PDF'
 	if (Option.isSome(note.file)) return 'video'
 	if (note.source === 'Note') return 'note'
 	return 'link'
@@ -270,7 +271,24 @@ export function atDevice<A>(message: string, call: () => PromiseLike<A>) {
 }
 
 export type Clipboard = typeof Clipboard.Type
-export const Clipboard = Schema.TaggedUnion({Link: {text: Schema.String}, Photo: {jpeg: Schema.String}})
+export const Clipboard = Schema.TaggedUnion({
+	Link: {text: Schema.String},
+	Pdf: {bytes: Schema.Uint8Array},
+	Photo: {jpeg: Schema.String}
+})
+
+class CaptureInput {
+	readonly read: Effect.Effect<Clipboard, NotesError>
+	constructor(read: Effect.Effect<Clipboard, NotesError>) {
+		this.read = read
+	}
+}
+export type CaptureOffer = typeof CaptureOffer.Type
+export const CaptureOffer = Schema.instanceOf(CaptureInput)
+
+export function offerCapture(read: Effect.Effect<Clipboard, NotesError>) {
+	return new CaptureInput(read)
+}
 
 export type CaptureAttempt = typeof CaptureAttempt.Type
 export const CaptureAttempt = Schema.TaggedUnion({

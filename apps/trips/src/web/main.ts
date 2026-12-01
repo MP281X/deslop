@@ -8,20 +8,21 @@ import {BrowserHost, Html, HtmlFiles} from '@effect/ui/html'
 import {Array, Boolean, Effect, Function, Layer, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {hues} from '@deslop/components/styles'
-import {ListDetail, styles, webStyle} from '@deslop/components/web'
+import {colors, hues} from '@deslop/components/styles'
+import {ListDetail, dropTarget, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {TripsApp} from '#app'
-import {Handset, TripsRoute, layerTrips} from '#reads'
+import {Handset, layerTrips} from '#reads'
 import {Workspace, bookingAction, bookingSheet, routeMeasure} from '#view'
 import type {TripsUi} from '#view'
 
 import {FlightsError, bookingInstructions, readTicketFile} from '#flights/contract.ts'
-import {importButton, offerTicket} from '#flights/screen.ts'
+import {ImportIntent, bookingFile, importButton, offerTicket} from '#flights/screen.ts'
+import {TripsRoute} from '#itinerary/contract.ts'
 
 type H = Html.H<never>
 type Content = PaneLeaf<View.Input<never>>
@@ -86,6 +87,13 @@ const clipboard = Stream.map(
 	}),
 	offer
 )
+
+function drop(available: boolean) {
+	return Stream.map(dropTarget('Drop an image or PDF to add a booking', colors.accent.trips, available), input => {
+		if (Predicate.isString(input)) return ImportIntent.cases.Text.make({text: input})
+		return bookingFile(offer(input))
+	})
+}
 
 function measureText(node: HTMLElement) {
 	const canvas = node.ownerDocument.createElement('canvas').getContext('2d')
@@ -205,17 +213,21 @@ const App = TripsApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawin
 // The page opens a link by leaving for it and reads the pasted file itself.
 const layerActions = Layer.succeed(Handset, {
 	activation: Stream.empty,
-	cache: Option.none(),
+	drop,
 	notifications: Stream.empty,
 	openUrl: url => Effect.sync(() => location.assign(url)),
 	paste: clipboard,
 	pick: Effect.succeedNone,
-	push: Option.none()
+	push: Option.none(),
+	reopenDefault: Effect.succeed(true)
 })
 
 mountPage(TripsRoute, root =>
 	Layer.provide(
 		BrowserHost.mount(App, Router.props(TripsRoute), root),
-		Layer.provideMerge(layerTrips, Layer.merge(layerWebShell('trips', {autoSignIn: false}), layerActions))
+		Layer.provideMerge(
+			layerTrips,
+			Layer.merge(layerWebShell('trips', {autoSignIn: false, snapshots: ['/', '/day/', '/flight/']}), layerActions)
+		)
 	)
 )

@@ -4,14 +4,28 @@ import {Router, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html, Markdown} from '@effect/ui/html'
 
-import {Array, Effect, Function, Layer, Option, Predicate, Result, Schema, Stream, String, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	Effect,
+	Function,
+	Layer,
+	Option,
+	Predicate,
+	Queue,
+	Result,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
 import {Base64} from 'effect/encoding'
 import {FetchHttpClient, HttpBody, HttpClient} from 'effect/http'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {hues} from '@deslop/components/styles'
-import {ListDetail, styles, webStyle} from '@deslop/components/web'
+import {colors, hues} from '@deslop/components/styles'
+import {ListDetail, dropTarget, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {encodeJpeg} from '@deslop/runtime/web/image'
@@ -23,13 +37,15 @@ import {Device, StashRoute, layerStash} from '#reads'
 import {Workspace} from '#view'
 import type {StashUi} from '#view'
 
-import {NotesError} from '#notes/contract.ts'
-import type {NoteId, TagName} from '#notes/contract.ts'
+import {NotesError, PdfBytes} from '#notes/contract.ts'
+import type {FileType, NoteId, TagName} from '#notes/contract.ts'
 import {parseBody} from '#notes/screen.ts'
-import {Clipboard, atDevice, copiedLink, isWebLink} from '#notes/shared.ts'
+import {Clipboard, atDevice, copiedLink, isWebLink, offerCapture} from '#notes/shared.ts'
 import {reportActions} from '#notes/view.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
+const PDF_TYPE = 'application/pdf'
+const PDF_READ_MESSAGE = 'The PDF could not be read.'
 
 const components = webComponents<never>({hue: hues.stash})
 
@@ -231,43 +247,95 @@ const readImage = Effect.fnUntraced(function* (image: Blob) {
 	})
 })
 
-const savePhoto = Effect.fnUntraced(
-	function* (id: NoteId, jpeg: string) {
-		const response = yield* HttpClient.post(`/api/files/${id}`, {
-			body: HttpBody.uint8Array(
-				yield* Effect.mapError(Effect.fromResult(Base64.decode(jpeg)), imageReadError),
-				'image/jpeg'
-			)
+function captureLink(input: string) {
+	return Effect.map(copiedLink(input), text => Clipboard.cases.Link.make({text}))
+}
+
+const captureFile = Effect.fnUntraced(function* (file: Blob) {
+	if (String.startsWith('image/')(file.type)) return yield* readImage(file)
+	if (file.type !== PDF_TYPE) return yield* NotesError.make({message: 'Choose an image or PDF.'})
+	if (file.size === 0) return yield* NotesError.make({message: PDF_READ_MESSAGE})
+	if (file.size > PdfBytes) return yield* NotesError.make({message: 'The PDF is larger than 20 MB.'})
+	return Clipboard.cases.Pdf.make({bytes: new Uint8Array(yield* atDevice(PDF_READ_MESSAGE, () => file.arrayBuffer()))})
+})
+
+const saveFile = Effect.fnUntraced(
+	function* (id: NoteId, bytes: Uint8Array, type: FileType) {
+		const response = yield* HttpClient.post(`/api/files/${id}`, {body: HttpBody.uint8Array(bytes, type)})
+		if (response.status < 300) return
+		return yield* NotesError.make({
+			message:
+				(yield* response.text) ||
+				Boolean.match(type === PDF_TYPE, {
+					onFalse: Function.constant('The copied image could not be saved.'),
+					onTrue: Function.constant('The PDF could not be saved.')
+				})
 		})
-		if (response.status >= 300) {
-			return yield* NotesError.make({message: (yield* response.text) || 'The copied image could not be saved.'})
-		}
 	},
-	Effect.catchTag('HttpClientError', cause =>
-		NotesError.make({cause, message: 'Stash did not confirm the photo was saved.'})
-	)
+	(effect, _id, _bytes, type) =>
+		Effect.catchTag(effect, 'HttpClientError', cause =>
+			NotesError.make({
+				cause,
+				message: Boolean.match(type === PDF_TYPE, {
+					onFalse: Function.constant('Stash did not confirm the photo was saved.'),
+					onTrue: Function.constant('Stash did not confirm the PDF was saved.')
+				})
+			})
+		)
 )
 
 const paste = Effect.gen(function* () {
-	const photo = pipe(
+	const file = pipe(
 		yield* atDevice('The clipboard could not be read.', () => navigator.clipboard.read()),
 		Array.findFirst(item =>
 			pipe(
 				item.types,
 				Array.findFirst(String.startsWith('image/')),
+				Option.orElse(() => Option.liftPredicate(PDF_TYPE, type => Array.contains(item.types, type))),
 				Option.map(type => ({item, type}))
 			)
 		),
 		Option.getOrUndefined
 	)
-	if (photo !== undefined) {
-		return yield* readImage(yield* atDevice(IMAGE_READ_MESSAGE, () => photo.item.getType(photo.type)))
+	if (file !== undefined) {
+		return yield* captureFile(
+			yield* atDevice(
+				Boolean.match(file.type === PDF_TYPE, {
+					onFalse: Function.constant(IMAGE_READ_MESSAGE),
+					onTrue: Function.constant(PDF_READ_MESSAGE)
+				}),
+				() => file.item.getType(file.type)
+			)
+		)
 	}
-	const text = yield* copiedLink(
-		yield* atDevice('The copied link could not be read.', () => navigator.clipboard.readText())
-	)
-	return Clipboard.cases.Link.make({text})
+	return yield* captureLink(yield* atDevice('The copied link could not be read.', () => navigator.clipboard.readText()))
 })
+
+// A system Paste event can expose a file even if the async clipboard omits that type.
+const pastedPdf = Stream.callback<File>(queue => {
+	function pasted(event: ClipboardEvent) {
+		const file = event.clipboardData?.files.item(0)
+		if (Predicate.isNullish(file) || file.type !== PDF_TYPE) return
+		event.preventDefault()
+		Queue.offerUnsafe(queue, file)
+	}
+	return Effect.acquireRelease(
+		Effect.sync(() => document.addEventListener('paste', pasted)),
+		() => Effect.sync(() => document.removeEventListener('paste', pasted))
+	)
+})
+
+function drop(available: boolean) {
+	const drops = dropTarget('Drop a link, image or PDF to save', colors.accent.stash, available)
+	return pipe(
+		available,
+		Boolean.match({onFalse: () => drops, onTrue: () => Stream.merge(drops, pastedPdf)}),
+		Stream.map(input => {
+			if (Predicate.isString(input)) return offerCapture(captureLink(input))
+			return offerCapture(captureFile(input))
+		})
+	)
+}
 
 function share(text: string) {
 	if (Predicate.hasProperty(navigator, 'share')) {
@@ -292,6 +360,7 @@ const layerDevice = Layer.provide(
 		Device,
 		Effect.map(HttpClient.HttpClient, client => ({
 			activation: Stream.never,
+			drop,
 			narrow: () => matchMedia('(width < 640px), (640px <= width < 800px) and (height < 600px)').matches,
 			openLink: (url: string) =>
 				Effect.sync(() => {
@@ -299,8 +368,16 @@ const layerDevice = Layer.provide(
 				}),
 			paste,
 			readDraft: () => localStorage.getItem('stash.draft') ?? '',
-			savePhoto: (id: NoteId, jpeg: string) =>
-				Effect.provideService(savePhoto(id, jpeg), HttpClient.HttpClient, client),
+			savePdf: Effect.fnUntraced(function* (id, bytes) {
+				return yield* Effect.provideService(saveFile(id, bytes, PDF_TYPE), HttpClient.HttpClient, client)
+			}),
+			savePhoto: Effect.fnUntraced(function* (id, jpeg) {
+				return yield* Effect.provideService(
+					saveFile(id, yield* Effect.mapError(Effect.fromResult(Base64.decode(jpeg)), imageReadError), 'image/jpeg'),
+					HttpClient.HttpClient,
+					client
+				)
+			}),
 			settleShares: Effect.succeed([]),
 			share,
 			writeDraft: (text: string) => {

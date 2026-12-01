@@ -5,11 +5,22 @@ import {Atom} from 'effect/reactivity'
 
 import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
-import {endPageSession, layerPageProtocol, leaveForSignIn, pageSignIn, readPageAccount} from '#web/client.ts'
+import {
+	enableOfflineShell,
+	endPageSession,
+	layerPageProtocol,
+	leaveForSignIn,
+	pageSignIn,
+	pageSnapshots,
+	readPageAccount
+} from '#web/client.ts'
 import {layerWebTelemetry} from '#web/telemetry.ts'
 
 // The page's part of the shell: the telemetry it sends to Scope unless `telemetry` is off, its account and socket, and the sign-in that leaves for Auth, which it does by itself unless `autoSignIn` is off and the app draws a link instead.
-export function layerWebShell(name: string, options: {readonly autoSignIn?: false; readonly telemetry?: false} = {}) {
+export function layerWebShell(
+	name: string,
+	options: {readonly autoSignIn?: false; readonly snapshots?: readonly string[]; readonly telemetry?: false} = {}
+) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const telemetry = yield* Boolean.match(options.telemetry !== false, {
@@ -28,7 +39,8 @@ export function layerWebShell(name: string, options: {readonly autoSignIn?: fals
 					),
 					endSession: endPageSession,
 					read: readPageAccount,
-					recordFirstValue: Context.get(telemetry, FirstValueSink)
+					recordFirstValue: Context.get(telemetry, FirstValueSink),
+					...(options.snapshots !== undefined && {snapshot: pageSnapshots(name)})
 				},
 				autoSignIn
 			)
@@ -37,6 +49,7 @@ export function layerWebShell(name: string, options: {readonly autoSignIn?: fals
 				Layer.effectDiscard(
 					Effect.gen(function* () {
 						const account = yield* Shell
+						if (options.snapshots !== undefined) yield* Effect.forkScoped(enableOfflineShell(options.snapshots))
 						function shown(event: PageTransitionEvent) {
 							if (event.persisted) account.returned()
 						}
@@ -46,11 +59,13 @@ export function layerWebShell(name: string, options: {readonly autoSignIn?: fals
 						yield* Effect.acquireRelease(
 							Effect.sync(() => {
 								addEventListener('pageshow', shown)
+								if (options.snapshots !== undefined) addEventListener('online', account.recheck)
 								document.addEventListener('visibilitychange', visible)
 							}),
 							() =>
 								Effect.sync(() => {
 									removeEventListener('pageshow', shown)
+									if (options.snapshots !== undefined) removeEventListener('online', account.recheck)
 									document.removeEventListener('visibilitychange', visible)
 								})
 						)

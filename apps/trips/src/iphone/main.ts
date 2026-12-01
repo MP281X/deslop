@@ -15,8 +15,8 @@ import {
 	Number,
 	Option,
 	Queue,
-	Result,
 	Schema,
+	Semaphore,
 	Stream,
 	String,
 	pipe
@@ -39,6 +39,7 @@ import {
 } from 'expo-notifications'
 import type {NotificationResponse} from 'expo-notifications'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
+import {Alert} from 'react-native'
 import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
@@ -49,22 +50,29 @@ import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
 import {hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
+import {SnapshotError} from '@deslop/runtime/client/snapshot'
+import type {SnapshotEntry, SnapshotStorage} from '@deslop/runtime/client/snapshot'
 import {secureSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 import {layerOtlp} from '@deslop/runtime/shared/telemetry'
 
 import {TripsApp} from '#app'
-import {Handset, PushPhone, TripsRoute, finishBookingImage, flightRoute, layerTrips, targetOf} from '#reads'
-import type {BoardCache, Tap} from '#reads'
+import {Handset, PushPhone, finishBookingImage, layerTrips} from '#reads'
+import type {Tap} from '#reads'
 import {Workspace, bookingAction, bookingSheet} from '#view'
 import type {TripsUi} from '#view'
 
 import {FlightId, FlightsError, Place, bookingInstructions, readTicketFile} from '#flights/contract.ts'
+import type {TravelMinutes} from '#flights/contract.ts'
 import {importButton, offerTicket} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
-import {directionsTo, rideTo} from '#flights/shared.ts'
+import {directionsTo, rideTo, travelLabel} from '#flights/shared.ts'
+import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
+import {AirportPrompt} from '#itinerary/screen.ts'
 import {keychainGroup, scheme, sessionKey, sessionService} from '#push/shared.ts'
+
+const PROMPT_MINUTES = [30, 45, 60, 90, 120, 150, 180]
 
 type H = Native.H<never>
 type Content = PaneLeaf<Native.NoTextInput<never>>
@@ -75,39 +83,45 @@ if (new URL(origins.appOrigin).hostname === 'trips.mp281x.xyz') {
 	Atom.runtime.addGlobalLayer(layerOtlp('@deslop/trips-ios', 'https://scope.mp281x.xyz', 'mobile', '0.1.0'))
 }
 
-// What the iPhone keeps on disk for a start without a network.
-function disk(name: string) {
-	function change(run: (file: File) => void) {
-		return Effect.try({
-			catch: cause => FlightsError.make({cause, message: 'Trips could not update its offline board'}),
-			try: () => run(new File(Paths.document, name))
-		})
+function snapshotFile(name: string) {
+	function access<A>(use: (file: File) => A) {
+		return Effect.try({catch: cause => SnapshotError.make({cause}), try: () => use(new File(Paths.document, name))})
 	}
-	const remove = change(file => {
-		if (file.exists) file.delete()
-	})
-	const cache = {
-		clear: Effect.ignore(remove, {log: 'Warn'}),
-		read: Effect.option(
-			Effect.tryPromise({
-				catch: cause => FlightsError.make({cause, message: 'Trips could not read its offline board'}),
-				try: () => new File(Paths.document, name).text()
+	return {
+		read: access(file => {
+			if (!file.exists) return Option.none()
+			return Option.some(file.textSync())
+		}),
+		remove: access(file => {
+			if (file.exists) file.delete()
+		}),
+		write: (text: string) =>
+			access(file => {
+				if (!file.exists) file.create()
+				file.writeSync(text)
 			})
-		),
-		write: text =>
-			Effect.ignore(
-				change(file => {
-					if (!file.exists) file.create()
-					file.writeSync(text)
-				}),
-				{log: 'Warn'}
-			)
-	} satisfies BoardCache
-	return {...cache, remove}
+	}
 }
 
-const accountCache = disk('account.json')
-const flightCache = disk('flights.json')
+function snapshotFileFor(entry: SnapshotEntry) {
+	return snapshotFile(`trips.snapshot.${entry}`)
+}
+
+const snapshots = {
+	read: entry => Effect.map(Effect.option(snapshotFileFor(entry).read), Option.flatten),
+	remove: entry => snapshotFileFor(entry).remove,
+	write: (entry, text) => snapshotFileFor(entry).write(text)
+} satisfies SnapshotStorage
+
+// The older files held the full account and passenger records. They are never read.
+const removeOldCopy = Layer.effectDiscard(
+	Effect.asVoid(
+		Effect.all([snapshotFile('account.json').remove, snapshotFile('flights.json').remove], {
+			concurrency: 1,
+			mode: 'result'
+		})
+	)
+)
 
 type ActivityModule = {
 	device: () => PromiseLike<unknown>
@@ -146,6 +160,43 @@ const activation = Stream.callback<void>(queue =>
 	)
 )
 
+// The travel question and notification consent never present over each other.
+const modal = Semaphore.makeUnsafe(1)
+const front = Effect.suspend(() => {
+	if (AppState.currentState === 'active') return Effect.void
+	return Effect.asVoid(Stream.runHead(activation))
+})
+const airportPrompt = Layer.succeed(AirportPrompt, {
+	ask: question =>
+		modal.withPermit(
+			Effect.andThen(
+				front,
+				Effect.uninterruptible(
+					Effect.callback<Option.Option<TravelMinutes>>(resume => {
+						Alert.alert(
+							`How long does it take to get to ${question.city} airport?`,
+							`Trips tells you when to leave for flights from ${question.airport}: an hour before departure at the airport, less this trip.`,
+							[
+								...Array.map(PROMPT_MINUTES, minutes => ({
+									onPress: () => resume(Effect.succeedSome(minutes)),
+									text: travelLabel(minutes)
+								})),
+								{
+									onPress: () => {
+										resume(Effect.succeedNone)
+									},
+									style: 'cancel',
+									text: 'Not Now'
+								}
+							]
+						)
+					})
+				)
+			)
+		),
+	ready: modal.withPermit(front)
+})
+
 const alerts = Stream.callback<{value: string}>(queue =>
 	Effect.gen(function* () {
 		const updates = MutableRef.make(0)
@@ -162,7 +213,7 @@ const alerts = Stream.callback<{value: string}>(queue =>
 		const read = Effect.gen(function* () {
 			const permissionError = 'Notifications could not be requested.'
 			const permission = yield* Effect.flatMap(
-				nativeCall(requestPermissionsAsync, permissionError),
+				modal.withPermit(nativeCall(requestPermissionsAsync, permissionError)),
 				decodeReply(AlertPermission, permissionError)
 			)
 			MutableRef.set(allowed, permission.granted)
@@ -348,28 +399,35 @@ function drawing(appearance: Scheme, notice?: string) {
 			return {...sheet, height: 0.6}
 		},
 		posture: (_h, pass) => pass,
-		stage: (h, options, report) =>
-			h.view.style({flex: 1}).children(
-				ListDetail<never, never>(h, options, appearance, system, {scrollRows: true}),
-				(report ?? notice) !== undefined &&
+		stage: (h, options, report, tracker) => {
+			const alert = report ?? tracker.notice
+			const message = alert ?? notice
+			return h.view.style({flex: 1}).children(
+				ListDetail<never, never>(h, options, appearance, system, {
+					...(tracker.enabled && options.list.state.state !== 'loading' && {refresh: tracker}),
+					scrollRows: true
+				}),
+				message !== undefined &&
 					h.text
 						.style({
 							...styles.body,
 							backgroundColor: styles.control.backgroundColor,
 							bottom: 16,
 							left: 16,
+							...(tracker.notice !== undefined && {maxWidth: '90%'}),
 							padding: 10,
 							position: 'absolute'
 						})
 						.prop(
 							'accessibilityRole',
-							Boolean.match(report === undefined, {
+							Boolean.match(alert === undefined, {
 								onFalse: Function.constant('alert'),
 								onTrue: Function.constant('text')
 							})
 						)
-						.children(report ?? notice)
+						.children(message)
 			)
+		}
 	} satisfies TripsUi<H, Content, View.Content<never>>
 }
 
@@ -388,23 +446,13 @@ function tripsLink(url: string) {
 	})
 }
 
-// The iPhone keeps its account and board for a start without a network, and wipes both with the session.
 const layerShell = layerIPhoneShell({
 	link: tripsLink,
 	linkScheme: scheme,
 	name: 'trips',
-	offline: {
-		clear: Effect.andThen(accountCache.clear, flightCache.clear),
-		failure: 'Trips could not clear its offline data.',
-		read: accountCache.read,
-		wipe: Effect.map(
-			Effect.all([accountCache.remove, flightCache.remove], {concurrency: 'unbounded', mode: 'result'}),
-			wiped => !Array.some(wiped, Result.isFailure)
-		),
-		write: accountCache.write
-	},
 	replace: route => targetOf(route) !== undefined,
 	route: TripsRoute,
+	snapshots,
 	store: secureSession({deleteItemAsync, getItemAsync, setItemAsync}, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, sessionKey, {
 		accessGroup: keychainGroup,
 		keychainService: sessionService
@@ -414,7 +462,6 @@ const layerShell = layerIPhoneShell({
 // The iPhone registers its tokens and opens links in Safari or the apps.
 const layerActions = Layer.succeed(Handset, {
 	activation,
-	cache: Option.some(flightCache),
 	notifications,
 	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
 	paste: Stream.empty,
@@ -426,12 +473,19 @@ const layerActions = Layer.succeed(Handset, {
 			decodeReply(PushPhone, 'iOS did not name this iPhone.')
 		),
 		starts
+	}),
+	reopenDefault: Effect.gen(function* () {
+		if (getLastNotificationResponse() !== null) return false
+		return (yield* Effect.promise(() => Linking.getInitialURL())) === null
 	})
 })
 
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(TripsRoute)),
-		Layer.provideMerge(layerTrips, Layer.provideMerge(layerActions, layerShell))
+		Layer.provideMerge(
+			layerTrips,
+			Layer.provideMerge(layerActions, Layer.mergeAll(airportPrompt, layerShell, removeOldCopy))
+		)
 	)
 )

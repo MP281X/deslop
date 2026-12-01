@@ -33,7 +33,7 @@ export type TripsUi<H, C, S> = Components<H, C, S> & {
 	// The boarding pass's parts, with the next step alone above the half fold when there is one.
 	posture: (host: H, pass: readonly PaneLeaf<C>[], half?: PaneLeaf<C>) => readonly PaneLeaf<C>[]
 	// What went wrong with the last thing asked, over the page.
-	stage: (host: H, options: ListOptions<C>, report: string | Absent) => S
+	stage: (host: H, options: ListOptions<C>, report: string | Absent, tracker: TripsScreen['tracker']) => S
 }
 
 // What a value that may be absent draws, as one element or none.
@@ -479,11 +479,20 @@ export function Workspace<H extends View.HelperBase<never, unknown>, C extends V
 			return {
 				content: board(host, ui, screen, screen.board),
 				heading: {subtitle: screen.board.line, title: screen.board.title},
-				state: {state: 'ready'},
+				state: Boolean.match(screen.local, {
+					onFalse: () => ({state: 'ready'}),
+					onTrue: () => ({retry: screen.reload, state: 'stale', text: 'Last known flight · Not current'})
+				}),
 				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
 			} satisfies Detail
 		}
 		if (screen.missing) {
+			if (screen.local) {
+				return {
+					content: ui.message(host, 'Flight not saved on this device', []),
+					state: {retry: screen.reload, state: 'stale', text: 'Not current'}
+				} satisfies Detail
+			}
 			const text = Boolean.match(
 				screen.stale || screen.dialog !== undefined || screen.pasteOpen || screen.importNotice !== undefined,
 				{onFalse: Function.constant('Page not found'), onTrue: Function.constant('Flight not loaded')}
@@ -497,9 +506,16 @@ export function Workspace<H extends View.HelperBase<never, unknown>, C extends V
 	function nothing() {
 		if (screen.itinerary === undefined || screen.itinerary.coming) return undefined
 		if (Array.isReadonlyArrayNonEmpty(screen.itinerary.past)) return undefined
+		if (screen.local) return ui.message(host, 'No flights in the saved board', [])
 		return ui.empty(host, {line: 'Tap to paste a booking', mark: MARK, press: screen.paste})
 	}
 	const quiet = nothing()
+	function rows() {
+		if (quiet !== undefined && screen.local) return () => quiet
+		if (quiet !== undefined || screen.itinerary === undefined) return undefined
+		const itinerary = screen.itinerary
+		return (id: Selection['id'], wide: boolean) => itineraryRows(host, ui, screen, itinerary, wide, id)
+	}
 	return ui.stage(
 		host,
 		{
@@ -508,20 +524,19 @@ export function Workspace<H extends View.HelperBase<never, unknown>, C extends V
 			list: {
 				...(quiet !== undefined && {empty: quiet}),
 				leading: ui.image(host, {pixel: true, size: 22, source: MARK}),
-				rows: Option.getOrUndefined(
-					pipe(
-						Option.fromUndefinedOr(screen.itinerary),
-						Option.filter(() => quiet === undefined),
-						Option.map(
-							itinerary => (id: Selection['id'], wide: boolean) => itineraryRows(host, ui, screen, itinerary, wide, id)
-						)
-					)
-				),
+				rows: rows(),
 				state: Boolean.match(screen.loading, {
 					onFalse: () =>
-						Boolean.match(screen.stale, {
+						Boolean.match(screen.stale || screen.local, {
 							onFalse: () => ({state: 'ready'}),
-							onTrue: () => ({retry: screen.reload, state: 'stale', text: 'Couldn’t refresh flights'})
+							onTrue: () => ({
+								retry: screen.reload,
+								state: 'stale',
+								text: Boolean.match(screen.local, {
+									onFalse: Function.constant('Couldn’t refresh flights'),
+									onTrue: Function.constant('Last known board · Not current')
+								})
+							})
 						}),
 					onTrue: () => ({state: 'loading'})
 				}),
@@ -531,6 +546,7 @@ export function Workspace<H extends View.HelperBase<never, unknown>, C extends V
 			selection: screen.selection,
 			sheet: sheet(host, ui, screen)
 		} satisfies ListOptions<C | View.Child<never>>,
-		Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined})
+		Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined}),
+		screen.tracker
 	)
 }

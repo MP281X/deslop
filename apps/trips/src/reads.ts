@@ -1,4 +1,4 @@
-import {Command, Route} from '@effect/ui'
+import {Command, Router, Subscription} from '@effect/ui'
 
 import {
 	Array,
@@ -31,14 +31,14 @@ import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {observePushTokens} from '@deslop/runtime/client/push'
 import {Shell} from '@deslop/runtime/client/shell'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
-import {AuthError, UserId, isDenied} from '@deslop/runtime/shared/auth'
+import {AuthError, isDenied} from '@deslop/runtime/shared/auth'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
+import type {Account} from '@deslop/runtime/shared/schema'
 
 import {RpcContracts} from '#contracts'
 
 import {
-	Board,
 	BookingImport,
 	FlightId,
 	FlightsError,
@@ -48,51 +48,15 @@ import {
 	rejectBookingLink
 } from '#flights/contract.ts'
 import type {BoardEvent, Flight, ReadBoard} from '#flights/contract.ts'
-import {TicketSelection} from '#flights/screen.ts'
-import type {BookingDraft} from '#flights/screen.ts'
+import {ImportIntent, TicketSelection, bookingFile} from '#flights/screen.ts'
 import {byDeparture} from '#flights/shared.ts'
+import {SavedTrips, TripsRoute, hasFlight, home, restoreTrips, savedTrips, targetOf} from '#itinerary/contract.ts'
+import type {LocalBoard} from '#itinerary/contract.ts'
 import {PhoneId, PushBundle} from '#push/contract.ts'
 import type {Device} from '#push/contract.ts'
+import {trackerLayer} from '#tracking/screen.ts'
 
-const EMPTY: Board = {flights: [], travel: []}
-
-const search = {pane: Schema.optionalKey(Schema.Literals(['list', 'detail']))}
-export type TripsRoute = typeof TripsRoute.Type
-export const TripsRoute = Route.union({
-	Day: Route.make('/day/:id', {params: {id: FlightId}, search}),
-	Flight: Route.make('/flight/:id', {params: {id: FlightId}, search}),
-	Home: Route.make('/', {search}),
-	NotFound: Route.make('/*')
-})
-
-export function flightRoute(id: FlightId) {
-	return TripsRoute.Flight({params: {id}, search: {}})
-}
-
-// The flight a route opens, and whether it is the day the Live Activity links to.
-export function targetOf(route: TripsRoute) {
-	if (!TripsRoute.isAnyOf(['Day', 'Flight'])(route)) return undefined
-	return {day: TripsRoute.isAnyOf(['Day'])(route), id: route.params.id}
-}
-
-export function isOpen(route: TripsRoute) {
-	return targetOf(route) !== undefined
-}
-
-export function hasFlight(flights: readonly Flight[], id: FlightId) {
-	return Array.some(flights, flight => flight.id === id)
-}
-
-type Cached = typeof Cached.Type
-const Cached = Schema.fromJsonString(Schema.Struct({account: UserId, board: Board, version: Schema.Literal(1)}))
-
-// The board kept on the iPhone for a start without a network.
-export type BoardCache = {
-	readonly clear: Effect.Effect<void>
-	readonly read: Effect.Effect<Option.Option<string>>
-	readonly write: (text: string) => Effect.Effect<void>
-}
-
+const EMPTY: ReadBoard = {flights: [], travel: []}
 export type PushPhone = typeof PushPhone.Type
 export const PushPhone = Schema.Struct({bundle: PushBundle, phone: PhoneId})
 
@@ -152,10 +116,11 @@ export class Handset extends Context.Service<
 	Handset,
 	{
 		readonly activation: Stream.Stream<void>
-		readonly cache: Option.Option<BoardCache>
+		readonly reopenDefault: Effect.Effect<boolean>
 		readonly notifications: Stream.Stream<Tap>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<TicketSelection>
+		readonly drop?: (available: boolean) => Stream.Stream<ImportIntent>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 		readonly pick: Effect.Effect<Option.Option<TicketSelection>, FlightsError>
 	}
@@ -183,10 +148,6 @@ function reduceBoard(before: ReadBoard, event: BoardEvent) {
 			onTrue: () => reduceTravel(before.travel, {...event.travel, reset: event.reset})
 		})
 	} satisfies ReadBoard
-}
-
-function foldBoard<E, R>(events: Stream.Stream<BoardEvent, E, R>) {
-	return pipe(events, Stream.scan(Function.constant(EMPTY), reduceBoard), Stream.drop(1))
 }
 
 // Only a cut not already on the board gets the acknowledged write; the live stream remains authoritative.
@@ -225,65 +186,86 @@ function makeReads(
 	const ownerAtom = Atom.map(shell.account, result =>
 		Option.getOrUndefined(Option.map(AsyncResult.value(result), user => user.id))
 	)
-	const boardAtoms = Atom.family((account: UserId) =>
+	const snapshot = shell.snapshot(SavedTrips)
+	const boardAtoms = Atom.family((account: Account['id']) =>
 		Client.runtime.atom(get => {
 			if (get(ownerAtom) !== account || get(shell.blocked)) return Stream.never
 			const generation = get(shell.credentials)
-			// Fold each connection's deltas before recovering the read, so only a real flight snapshot can lift a refusal.
-			const live = foldBoard(Stream.unwrap(Effect.map(Client, call => call('flights.events', undefined))))
-			return Option.match(device.cache, {
-				onNone: () => keepValueThroughOutages(get, live, reconnectOnDrop),
-				onSome: cache => {
-					const watched = keepValueThroughOutages(
-						get,
-						pipe(
-							live,
-							Stream.tap(board =>
-								Effect.ignore(
-									shell.commit(
-										generation,
-										Effect.flatMap(Schema.encodeEffect(Cached)({account, board, version: 1}), cache.write)
-									),
-									{log: 'Warn', message: 'The offline board could not be saved'}
-								)
-							),
-							Stream.tapCause(cause => {
-								if (isDeniedCause(cause)) {
-									return Effect.ignore(shell.commit(generation, cache.clear), {
-										log: 'Warn',
-										message: 'The refused offline board could not be cleared'
-									})
-								}
-								return Effect.void
-							})
-						),
+
+			return keepValueThroughOutages(
+				get,
+				pipe(
+					Client,
+					Effect.map(call => call('flights.events', undefined)),
+					Stream.unwrap,
+					Stream.scan(Function.constant(EMPTY), reduceBoard),
+					Stream.drop(1)
+				),
+				source =>
+					pipe(
+						source,
+						Stream.tapCause(cause => {
+							if (!isDeniedCause(cause)) return Effect.void
+							return shell.refuseSnapshot(generation)
+						}),
 						reconnectOnDrop
 					)
-					// Only a cold board reads the disk. In particular Retry must not replay it over a refusal.
-					if (
-						Option.exists(get.self<AsyncResult.AsyncResult<ReadBoard, FlightsReadFailure>>(), AsyncResult.isNotInitial)
-					) {
-						return watched
-					}
-					return pipe(
-						cache.read,
-						Effect.map(text =>
-							pipe(
-								text,
-								Option.flatMap(Schema.decodeOption(Cached)),
-								Option.filter(copy => copy.account === account),
-								Option.map(copy => copy.board),
-								Option.toArray
-							)
-						),
-						Stream.fromEffect,
-						Stream.flattenIterable,
-						Stream.concat(watched)
-					)
-				}
-			})
+			)
 		})
 	)
+	const reopen = Effect.gen(function* () {
+		const registry = yield* AtomRegistry.AtomRegistry
+		const router = yield* Router.Router
+		const start = router.location()
+		const generation = registry.get(shell.credentials)
+		const copy = yield* Effect.map(snapshot.load, Option.getOrUndefined)
+		if (copy === undefined || registry.get(shell.credentials) !== generation) return undefined
+		const restored = restoreTrips(copy.value)
+		if (
+			router.location() === start &&
+			start.url === '/' &&
+			(yield* device.reopenDefault) &&
+			router.location() === start &&
+			registry.get(shell.credentials) === generation
+		) {
+			const route = Option.getOrUndefined(restored.route)
+			if (route === undefined) return {board: restored.board, signOut: copy.signOut}
+			const target = targetOf(route)
+			const board = pipe(
+				registry.get(ownerAtom),
+				Option.fromUndefinedOr,
+				Option.flatMap(owner => AsyncResult.value(registry.get(boardAtoms(owner))))
+			)
+			if (target === undefined || !Option.exists(board, answer => !hasFlight(answer.flights, target.id))) {
+				yield* router.replace(route)
+			}
+		}
+		if (registry.get(shell.credentials) !== generation) return undefined
+		return {board: restored.board, signOut: copy.signOut}
+	})
+	function remember(route: TripsRoute) {
+		return Stream.unwrap(
+			Effect.gen(function* () {
+				const registry = yield* AtomRegistry.AtomRegistry
+				const router = yield* Router.Router
+				const generation = registry.get(shell.credentials)
+				return pipe(
+					Atom.toStream(ownerAtom),
+					Stream.changes,
+					Stream.switchMap(account => {
+						if (account === undefined) return Stream.empty
+						return Atom.toStream(boardAtoms(account))
+					}),
+					Stream.filter(AsyncResult.isSuccess),
+					Stream.tap(result => {
+						if (result.value.cut === undefined || router.location().url !== TripsRoute.print(route)) return Effect.void
+						return snapshot.save(generation, savedTrips(result.value, route))
+					}),
+					Stream.drain
+				)
+			})
+		)
+	}
 	const signedInAtom = Atom.readable(get => {
 		const account = get(shell.account)
 		if (get(shell.blocked) || !AsyncResult.isSuccess(account)) return Option.none<number>()
@@ -355,11 +337,6 @@ function makeReads(
 			)
 		}
 	})
-	// Reads the board and travel times again when the iPhone comes to the front.
-	function refresh(registry: AtomRegistry.AtomRegistry) {
-		const account = registry.get(ownerAtom)
-		if (account !== undefined) registry.refresh(boardAtoms(account))
-	}
 	function write<A, E>(registry: AtomRegistry.AtomRegistry, effect: Effect.Effect<A, E, Client>) {
 		return pipe(
 			registry,
@@ -370,16 +347,27 @@ function makeReads(
 	return {
 		account: shell.account,
 		boardAtoms,
+		check(registry: AtomRegistry.AtomRegistry, id: FlightId) {
+			return write(
+				registry,
+				Effect.flatMap(Client, call => call('tracking.refresh', {id}))
+			)
+		},
 		exclusive,
 		generation: shell.credentials,
 		owner: ownerAtom,
-		refresh,
+		refresh(registry: AtomRegistry.AtomRegistry) {
+			const account = registry.get(ownerAtom)
+			if (account !== undefined) registry.refresh(boardAtoms(account))
+		},
 		register,
+		remember,
 		remove: (registry: AtomRegistry.AtomRegistry, id: FlightId) =>
 			write(
 				registry,
 				Effect.flatMap(Client, call => call('flights.remove', {id}))
 			),
+		reopen,
 		save: (registry: AtomRegistry.AtomRegistry, generation: number, ticket: TicketSource) =>
 			write(
 				registry,
@@ -395,24 +383,46 @@ function makeReads(
 	}
 }
 
-export class TripsReads extends Context.Service<TripsReads, ReturnType<typeof makeReads>>()(
-	'@deslop/trips/reads/TripsReads'
-) {
-	static readonly layer = Layer.effect(
-		this,
-		Effect.gen(function* () {
-			return makeReads(yield* Shell, yield* Handset, yield* Semaphore.make(1))
-		})
+export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/reads/TripsReads', {
+	make: Effect.gen(function* () {
+		return makeReads(yield* Shell, yield* Handset, yield* Semaphore.make(1))
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
+}
+
+export function reopenBoard<M>(show: (copy?: LocalBoard) => M) {
+	return Subscription.make(
+		'reopen',
+		Stream.fromEffect(
+			Effect.map(
+				TripsReads.use(reads => reads.reopen),
+				show
+			)
+		)
+	)
+}
+export function keepBoard(route: TripsRoute, ready: boolean) {
+	if (!ready || TripsRoute.isAnyOf(['NotFound'])(route)) return undefined
+	return Subscription.make('remember', TripsRoute.print(route), () =>
+		Stream.unwrap(TripsReads.useSync(reads => reads.remember(route)))
 	)
 }
 
-// The registration of this iPhone's tokens, running while someone is signed in.
 export const registering = Stream.unwrap(TripsReads.useSync(reads => Stream.drain(reads.register)))
 
-// Each time the app comes to the front.
 export const activated = Stream.unwrap(Effect.map(Handset, device => device.activation))
 export const tapped = Stream.unwrap(Effect.map(Handset, device => device.notifications))
-export const pasted = Stream.unwrap(Effect.map(Handset, device => device.paste))
+export const pasted = Stream.unwrap(
+	Effect.map(Handset, device => Stream.map(device.paste, picked => ({input: bookingFile(picked)})))
+)
+export function bookingDrops(available: boolean) {
+	return Stream.unwrap(
+		Effect.map(Handset, device =>
+			Stream.map(device.drop?.(available) ?? Stream.empty, input => ({dropped: true, input}))
+		)
+	)
+}
 
 type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({Delete: {id: FlightId}, TripTime: {row: TravelTime}})
@@ -479,19 +489,6 @@ export const ImportOutcome = Schema.TaggedUnion({
 	Cancelled: {},
 	Failed: {error: WriteCause, selection: Schema.UndefinedOr(TicketSelection)}
 })
-
-export type ImportIntent = typeof ImportIntent.Type
-export const ImportIntent = Schema.TaggedUnion({
-	File: {selection: Schema.UndefinedOr(TicketSelection)},
-	Text: {text: Schema.String}
-})
-
-export function intentOf(paste: BookingDraft) {
-	return Option.match(Option.fromUndefinedOr(paste.selection), {
-		onNone: () => ImportIntent.cases.Text.make({text: paste.text}),
-		onSome: selection => ImportIntent.cases.File.make({selection})
-	})
-}
 
 // Expo cannot cancel the JPEG save. Stop waiting on interruption, but let its bracket release the file once it arrives.
 export function finishBookingImage<A, E>(conversion: Effect.Effect<A, E>) {
@@ -590,11 +587,8 @@ export class OpenUrl extends Command.Service<OpenUrl>()('Trips/OpenUrl', {
 
 // Back from a flight: one step in the history, or the list itself when the flight was the way in.
 export class CloseFlight extends Command.Service<CloseFlight>()('Trips/CloseFlight', {args: {}}) {
-	static readonly layer = this.toLayer(backOrHome(TripsRoute.Home({search: {}})))
+	static readonly layer = this.toLayer(backOrHome(home))
 }
 
-// Trips' own part of what a host mounts on: its reads, and the commands that run on them and on the device.
-export const layerTrips = Layer.provideMerge(
-	Layer.mergeAll(Run.layer, ImportBooking.layer, Reload.layer, OpenUrl.layer, CloseFlight.layer),
-	TripsReads.layer
-)
+const commands = Layer.mergeAll(Run.layer, ImportBooking.layer, Reload.layer, OpenUrl.layer, CloseFlight.layer)
+export const layerTrips = pipe(commands, Layer.merge(trackerLayer(TripsReads)), Layer.provideMerge(TripsReads.layer))

@@ -6,7 +6,17 @@ import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {Capture, CoverRevision, FileType, NoteId, NoteItem, NotesCursor, NotesError, NotesRpcs} from './contract.ts'
+import {
+	Capture,
+	CoverRevision,
+	FileType,
+	NoteId,
+	NoteItem,
+	NotesCursor,
+	NotesError,
+	NotesRpcs,
+	unsupportedUpload
+} from './contract.ts'
 import {Notes} from './server.ts'
 import {openTarget} from './shared.ts'
 
@@ -253,10 +263,7 @@ export const notesHttp = HttpRouter.use(router =>
 							pipe(request.headers['content-type'] ?? '', String.split(';'), Array.headNonEmpty, String.trim)
 						),
 						'SchemaError',
-						() =>
-							Effect.fail(
-								NotesError.make({message: 'Share a JPEG photo or an MP4 or QuickTime video.', reason: 'Invalid'})
-							)
+						() => Effect.fail(unsupportedUpload)
 					)
 					yield* notes.captureFile((yield* CurrentUser).id, {body: request.stream, id: (yield* noteIdParam).id, type})
 					return HttpServerResponse.empty({status: 204})

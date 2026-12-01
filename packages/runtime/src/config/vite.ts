@@ -1,8 +1,13 @@
-import {Array, Option, String, pipe} from 'effect'
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite runs in Node; hash the emitted HTML and asset names to version the offline shell.
+import {createHash} from 'node:crypto'
+
+import {Array, Option, Record, String, pipe} from 'effect'
 
 import type {UserConfig} from 'vite-plus'
 
 import {designVariables, palettes, Scheme} from '@deslop/components/styles'
+
+import {offlineWorker} from '#web/offline.ts'
 
 const HOUSE = 'html[data-design="house"]'
 function preference(scheme: Scheme) {
@@ -49,6 +54,30 @@ export function appBuild(heapMiB: number) {
 		},
 		pack: serverPack(heapMiB),
 		plugins: [
+			{
+				apply: 'build',
+				generateBundle: {
+					handler(_options, bundle) {
+						const index = bundle['index.html']
+						if (index?.type !== 'asset') return
+						const files = pipe(
+							Record.keys<string, unknown>(bundle),
+							Array.filter(String.startsWith('assets/')),
+							Array.map(name => `/${name}`)
+						)
+						this.emitFile({
+							fileName: 'offline.js',
+							source: offlineWorker(
+								createHash('sha256').update(index.source).update(Array.join(files, '\n')).digest('hex'),
+								['/index.html', ...files]
+							),
+							type: 'asset'
+						})
+					},
+					order: 'post'
+				},
+				name: 'offline-static-assets'
+			},
 			{
 				name: 'house-appearance',
 				transformIndexHtml(html) {

@@ -1,6 +1,24 @@
-import {Array, Boolean, DateTime, Duration, Function, HashSet, MutableHashMap, Option, pipe} from 'effect'
+import {Subscription} from '@effect/ui'
 
-import type {Absent, RowData, SymbolName} from '@deslop/components/model'
+import {
+	Array,
+	Boolean,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	HashSet,
+	MutableHashMap,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	Stream,
+	pipe
+} from 'effect'
+
+import type {Absent, RowData, SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
 import {
@@ -20,19 +38,25 @@ import {
 } from './shared.ts'
 import type {Hero} from './shared.ts'
 
-import type {Flight, FlightId, FlightList, FlightPhase, TravelTime} from '#flights/contract.ts'
+import {PlaceCode, TravelTime} from '#flights/contract.ts'
+import type {Board, Flight, FlightId, FlightList, FlightPhase, TravelMinutes} from '#flights/contract.ts'
 import {
+	TRAVEL_CHOICES,
 	airborneReportExpired,
 	airportByOf,
 	arrivalClockOf,
 	arrivalOf,
 	boardsAt,
+	bookedOf,
+	cancelledOf,
 	cityOf,
 	delayOf,
 	departureOf,
+	directionsTo,
 	gateAt,
 	labelled,
 	line,
+	rideTo,
 	routeOf,
 	spanLabel,
 	stepOf,
@@ -269,7 +293,13 @@ function statusOf(flight: Flight, now: DateTime.Utc) {
 	return {problem: undefined, text: text ?? 'On time'}
 }
 
-export function boardingPass(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
+export function boardingPass(
+	flight: Flight,
+	flights: FlightList,
+	now: DateTime.Utc,
+	travel: readonly TravelTime[],
+	privateDetails = true
+) {
 	const day = dayAt(flight, flights, now, travel)
 	const gate = gateAt(flight, now).current
 	const terminal = Option.flatMap(flight.live, live => live.departureTerminal)
@@ -289,37 +319,41 @@ export function boardingPass(flight: Flight, flights: FlightList, now: DateTime.
 	const facts = [
 		{label: 'Terminal', value: terminal},
 		{label: 'Gate', value: gate},
-		{label: 'Seat', value: seats},
-		{label: 'Group', value: groups}
+		...Option.toArray(Option.liftPredicate({label: 'Seat', value: seats}, () => privateDetails)),
+		...Option.toArray(Option.liftPredicate({label: 'Group', value: groups}, () => privateDetails))
 	]
-	const travellers = Array.flatMap(flight.travellers, (traveller, index) => {
-		const detail = line([labelled('Group', traveller.boardingGroup), traveller.confirmation])
-		if (
-			flight.travellers.length === 1 &&
-			Option.isNone(traveller.name) &&
-			detail === '' &&
-			traveller.status !== 'cancelled'
-		) {
-			return []
-		}
-		return [
-			row(
-				`traveller-${index}`,
-				Option.getOrElse(traveller.name, Function.constant('Traveller')),
-				detail,
-				Option.getOrUndefined(traveller.seat),
-				{
-					problem: Boolean.match(traveller.status === 'cancelled', {
-						onFalse: Function.constUndefined,
-						onTrue: () => ({
-							reason: line([Option.some('Cancelled'), Option.liftPredicate(detail, text => text !== '')]),
-							status: 'error' as const
+	const travellers = pipe(
+		privateDetails,
+		Boolean.match({onFalse: Array.empty, onTrue: () => flight.travellers}),
+		Array.flatMap((traveller, index) => {
+			const detail = line([labelled('Group', traveller.boardingGroup), traveller.confirmation])
+			if (
+				flight.travellers.length === 1 &&
+				Option.isNone(traveller.name) &&
+				detail === '' &&
+				traveller.status !== 'cancelled'
+			) {
+				return []
+			}
+			return [
+				row(
+					`traveller-${index}`,
+					Option.getOrElse(traveller.name, Function.constant('Traveller')),
+					detail,
+					Option.getOrUndefined(traveller.seat),
+					{
+						problem: Boolean.match(traveller.status === 'cancelled', {
+							onFalse: Function.constUndefined,
+							onTrue: () => ({
+								reason: line([Option.some('Cancelled'), Option.liftPredicate(detail, text => text !== '')]),
+								status: 'error' as const
+							})
 						})
-					})
-				}
-			)
-		]
-	})
+					}
+				)
+			]
+		})
+	)
 	return {
 		airline: `${flight.airline} · ${titleOf(flight)}`,
 		airlineCode: flight.airlineCode,
@@ -401,4 +435,144 @@ export function boardingPass(flight: Flight, flights: FlightList, now: DateTime.
 		toAirport: day.toAirport,
 		travellers
 	}
+}
+
+export type TravelQuestion = typeof TravelQuestion.Type
+export const TravelQuestion = Schema.Struct({airport: PlaceCode, city: Schema.String})
+
+export function travelQuestion(board: Board, now: DateTime.Utc, asked: readonly PlaceCode[]) {
+	return pipe(
+		flightIndex(board.flights).journeys,
+		Array.findFirst(journey =>
+			pipe(
+				journey[0].from.code,
+				Option.filter(airport => !Array.contains(asked, airport)),
+				Option.filter(() => !cancelledOf(journey[0]) && DateTime.isLessThan(now, airportByOf(journey[0]))),
+				Option.filter(() => Option.isNone(travelTo(journey[0], board.travel))),
+				Option.map(airport => ({airport, city: cityOf(journey[0].from)}))
+			)
+		),
+		Option.getOrUndefined
+	)
+}
+
+export class AirportPrompt extends Context.Service<
+	AirportPrompt,
+	{
+		readonly ready: Effect.Effect<void>
+		readonly ask: (question: TravelQuestion) => Effect.Effect<Option.Option<TravelMinutes>>
+	}
+>()('@deslop/trips/itinerary/screen/AirportPrompt') {}
+
+export function travelPrompts<M>(
+	message: {offer: (question: TravelQuestion) => M; answer: (row?: TravelTime) => M},
+	active?: TravelQuestion,
+	next?: TravelQuestion
+) {
+	const question = active ?? next
+	if (question === undefined) return undefined
+	// Keep the answering subscription even when the board changes under an open alert.
+	const stage = Boolean.match(active === undefined, {
+		onFalse: Function.constant('answer'),
+		onTrue: Function.constant('offer')
+	})
+	return Subscription.make('airport-travel', `${stage}:${question.airport}`, () =>
+		Stream.unwrap(
+			Effect.map(
+				Effect.serviceOption(AirportPrompt),
+				Option.match({
+					onNone: () => Stream.empty,
+					onSome: host => {
+						if (active === undefined) return Stream.fromEffect(Effect.as(host.ready, message.offer(question)))
+						return Stream.fromEffect(
+							Effect.map(
+								host.ask(active),
+								Option.match({
+									onNone: () => message.answer(),
+									onSome: minutes => message.answer(TravelTime.make({airport: active.airport, minutes}))
+								})
+							)
+						)
+					}
+				})
+			)
+		)
+	)
+}
+
+function airportMenu<M>(
+	flight: Flight,
+	travel: readonly TravelTime[],
+	pending: boolean,
+	press: {time: (row: TravelTime) => M; url: (value: string) => M}
+) {
+	const saved = Option.map(travelTo(flight, travel), Duration.toMinutes)
+	const times = pipe(
+		flight.from.code,
+		Option.map(airport =>
+			pipe(
+				Array.dedupe([...TRAVEL_CHOICES, ...Option.toArray(saved)]),
+				Array.sort(Number.Order),
+				Array.map(minutes => ({
+					checked: Option.contains(saved, minutes),
+					disabled: pending,
+					id: `airport-${minutes}`,
+					label: travelLabel(minutes),
+					onPress: press.time(TravelTime.make({airport, minutes}))
+				}))
+			)
+		),
+		Option.getOrElse(Array.empty<ToolbarMenuItem & {onPress: M}>)
+	)
+	if (!bookedOf(flight)) return times
+	return [
+		...times,
+		{id: 'directions', label: 'Directions', onPress: press.url(directionsTo(flight.from))},
+		...Option.toArray(Option.map(rideTo(flight.from), url => ({id: 'ride', label: 'Ride', onPress: press.url(url)})))
+	] satisfies readonly (ToolbarMenuItem & {onPress: M})[]
+}
+
+type ToolbarItem<M> = {action: ToolbarAction; messages: readonly {id: string; onPress: M}[]}
+
+export function toolbarButton<M>(action: ToolbarAction, onPress: M) {
+	return {action, messages: [{id: action.id, onPress}]} satisfies ToolbarItem<M>
+}
+
+export function airportAction<M>(
+	flight: Flight,
+	travel: readonly TravelTime[],
+	pending: boolean,
+	press: Parameters<typeof airportMenu<M>>[3]
+) {
+	const menu = airportMenu(flight, travel, pending, press)
+	if (Array.isReadonlyArrayEmpty(menu)) return []
+	return [
+		{
+			action: {
+				id: 'airport',
+				label: 'Airport travel',
+				menu: Array.map(menu, item => ({
+					...(Predicate.hasProperty(item, 'checked') && {checked: item.checked}),
+					...(Predicate.hasProperty(item, 'disabled') && {disabled: item.disabled}),
+					id: item.id,
+					label: item.label
+				})),
+				symbol: 'location'
+			},
+			messages: menu
+		} satisfies ToolbarItem<M>
+	]
+}
+
+export function deleteAction<M>(flight: Flight, pending: boolean, press: (id: FlightId, name: string) => M) {
+	return {
+		action: {
+			disabled: pending,
+			id: 'more',
+			label: 'More',
+			menu: [{destructive: true, disabled: pending, id: 'delete', label: 'Delete'}],
+			symbol: 'ellipsis'
+		},
+		messages: [{id: 'delete', onPress: press(flight.id, titleOf(flight))}]
+	} satisfies ToolbarItem<M>
 }

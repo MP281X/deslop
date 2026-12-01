@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
+	Context,
 	DateTime,
 	Deferred,
 	Duration,
@@ -28,6 +29,7 @@ import {layerDataStore} from '@deslop/runtime/server/store'
 
 import {FaFlight} from './contract.ts'
 import {FlightAware, Tracking, makeInboundReads} from './server.ts'
+import {flightTracking} from './status.ts'
 
 import {FlightId, Flight, Place, ProviderFlightId} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
@@ -300,6 +302,80 @@ it.layer(NodeServices.layer)(test =>
 				),
 				[Option.some(50), Option.some(50)]
 			)
+		}, Effect.scoped)
+	)
+)
+
+it.layer(NodeServices.layer)(test =>
+	test.effect(
+		'a manual check admits a flight before its next scheduled check, but shares admission with other checks',
+		Effect.fnUntraced(function* () {
+			const now = yield* DateTime.now
+			const booking = ticket(now, FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'), 'ABC123')
+			const report = {
+				...(yield* lateReport(now, booking.number)),
+				gate_origin: Option.some('B12'),
+				inbound_fa_flight_id: Option.none()
+			}
+			const first = Flight.make({
+				...Struct.pick(booking, Struct.keys(Flight.fields)),
+				live: Option.some(flightTracking({...report, gate_origin: Option.some('A9')}, now, Option.none()))
+			})
+			const booked = yield* Ref.make(first)
+			const calls = yield* Ref.make(0)
+			const started = yield* Deferred.make<void>()
+			const missing = yield* Deferred.make<void>()
+			const answer = yield* Deferred.make<void>()
+			const context = yield* Layer.build(
+				pipe(
+					Tracking.layer,
+					Layer.provide(
+						Layer.mock(Flights, {
+							find: id => Effect.map(Ref.get(booked), flight => Option.liftPredicate(flight, row => row.id === id)),
+							list: Effect.map(Ref.get(booked), Array.of),
+							replace: (_, after) => Ref.set(booked, after),
+							watch: Stream.concat(Stream.make({flights: [first], travel: []}), Stream.never)
+						})
+					),
+					Layer.provide(
+						Layer.mock(FlightAware, {
+							flights: Option.some(
+								Effect.fnUntraced(function* () {
+									if ((yield* Ref.updateAndGet(calls, count => count + 1)) > 1) {
+										yield* Deferred.succeed(missing, undefined)
+										return {flights: []}
+									}
+									yield* Deferred.succeed(started, undefined)
+									yield* Deferred.await(answer)
+									return {flights: [report]}
+								})
+							),
+							operation: Option.none()
+						})
+					),
+					Layer.provide(layerDataStore(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()))
+				)
+			)
+			const tracking = Context.get(context, Tracking)
+			yield* TestClock.adjust('1 second')
+			assert.strictEqual(yield* Ref.get(calls), 0)
+			const checking = yield* Effect.forkChild(tracking.refresh(booking.id), {startImmediately: true})
+			yield* Deferred.await(started)
+			assert.strictEqual(yield* tracking.refresh(booking.id), 'busy')
+			assert.strictEqual(yield* Ref.get(calls), 1)
+			yield* Deferred.succeed(answer, undefined)
+			yield* TestClock.adjust('6 seconds')
+			assert.strictEqual(yield* Fiber.join(checking), 'checked')
+			assert.deepStrictEqual(
+				Option.flatMap((yield* Ref.get(booked)).live, live => live.departureGate),
+				Option.some('B12')
+			)
+			const empty = yield* Effect.forkChild(tracking.refresh(booking.id), {startImmediately: true})
+			yield* Deferred.await(missing)
+			yield* TestClock.adjust('6 seconds')
+			assert.strictEqual(yield* Fiber.join(empty), 'empty')
+			assert.strictEqual(yield* tracking.refresh(FlightId.make('2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e')), 'notTracked')
+			assert.strictEqual(yield* Ref.get(calls), 2)
 		}, Effect.scoped)
 	)
 )
