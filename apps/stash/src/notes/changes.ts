@@ -245,8 +245,13 @@ export function newNote(
 					Option.getOrElse(() => input.text),
 					String.slice(0, 200)
 				),
-			onSome: type =>
-				Boolean.match(type === 'image/jpeg', {onFalse: Function.constant('video'), onTrue: Function.constant('image')})
+			onSome: type => {
+				if (type === 'application/pdf') return 'PDF'
+				return Boolean.match(type === 'image/jpeg', {
+					onFalse: Function.constant('video'),
+					onTrue: Function.constant('image')
+				})
+			}
 		}),
 		topics: Option.none(),
 		transcript: Option.none(),

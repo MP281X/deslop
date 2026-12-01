@@ -38,7 +38,9 @@ export type CoverRevision = typeof CoverRevision.Type
 export const CoverRevision = Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{64})$/u))
 
 export type FileType = typeof FileType.Type
-export const FileType = Schema.Literals(['image/jpeg', 'video/mp4', 'video/quicktime'])
+export const FileType = Schema.Literals(['application/pdf', 'image/jpeg', 'video/mp4', 'video/quicktime'])
+
+export const PdfBytes = 20_000_000
 
 type NoteStatus = typeof NoteStatus.Type
 const NoteStatus = Schema.Literals(['organizing', 'ready', 'failed'])

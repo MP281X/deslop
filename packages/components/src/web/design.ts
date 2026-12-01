@@ -9,6 +9,7 @@ import type {Html} from '@effect/ui/html'
 
 import {Array, Boolean, Effect, Function, MutableRef, Option, Predicate, Record, pipe} from 'effect'
 
+import {watchDrops} from './drop.ts'
 import {
 	FocusNode,
 	NavigateMenu,
@@ -612,4 +613,14 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 					loadingStatus(h)
 				)
 	})
+}
+
+export function dropTarget(label: string, accent: string, available: boolean) {
+	return watchDrops(
+		label,
+		`background-color:${colors.glass};border:2px dashed ${accent};border-radius:24px;
+			box-sizing:border-box;color:${colors.ink};font:600 17px/1.35 ${FONT};height:auto;
+			inset:12px;margin:0;padding:24px;place-items:center;pointer-events:none;text-align:center;width:auto`,
+		available
+	)
 }

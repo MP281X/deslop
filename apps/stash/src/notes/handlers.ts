@@ -255,7 +255,7 @@ export const notesHttp = HttpRouter.use(router =>
 						'SchemaError',
 						() =>
 							Effect.fail(
-								NotesError.make({message: 'Share a JPEG photo or an MP4 or QuickTime video.', reason: 'Invalid'})
+								NotesError.make({message: 'Share a PDF, JPEG photo, or MP4 or QuickTime video.', reason: 'Invalid'})
 							)
 					)
 					yield* notes.captureFile((yield* CurrentUser).id, {body: request.stream, id: (yield* noteIdParam).id, type})

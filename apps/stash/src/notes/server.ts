@@ -33,7 +33,6 @@ import {dataDirectory} from '@deslop/runtime/server/store'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {captureLocation, changeNote, newNote, savedLocation} from './changes.ts'
-import {isVideo} from './content.ts'
 import {
 	Note,
 	NoteChange,
@@ -41,6 +40,7 @@ import {
 	NoteId,
 	NoteTag,
 	NotesError,
+	PdfBytes,
 	RetiredNote,
 	Tag,
 	TagEntry,
@@ -87,6 +87,8 @@ function detailKeys(id: NoteId) {
 	return {noteDetail: [id], notes: []}
 }
 
+const longUpload = NotesError.make({message: 'The file is larger than 1 GiB.', reason: 'TooLarge'})
+const longPdf = NotesError.make({message: 'The PDF is larger than 20 MB.', reason: 'TooLarge'})
 const removed = NotesError.make({message: 'This note was deleted after it was saved.', reason: 'Removed'})
 
 // SQLite waits its busy timeout for the write lock before it reports the database locked, so a retryable SQL error, wrapped or not, is a database still busy; any other storage failure is not helped by waiting.
@@ -381,17 +383,15 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			userId: UserId,
 			input: {body: Stream.Stream<Uint8Array, unknown>; id: NoteId; type: FileType}
 		) {
-			const stored = path.join(
-				Boolean.match(isVideo(input.type), {onFalse: () => images, onTrue: () => files}),
-				input.id
-			)
+			const limit = Boolean.match(input.type === 'application/pdf', {
+				onFalse: () => ({bytes: ByteSize.gibibytes(1), error: longUpload}),
+				onTrue: () => ({bytes: ByteSize.bytes(PdfBytes), error: longPdf})
+			})
 			const partial = path.join(yield* asNotesError(fs.makeTempDirectoryScoped({directory, prefix: 'upload-'})), 'body')
 			yield* pipe(
 				input.body,
 				Stream.mapError(cause => NotesError.make({cause, message: 'The upload broke off.'})),
-				Stream.limitBytes(ByteSize.gibibytes(1), () =>
-					Stream.fail(NotesError.make({message: 'The file is larger than 1 GiB.', reason: 'TooLarge'}))
-				),
+				Stream.limitBytes(limit.bytes, () => Stream.fail(limit.error)),
 				Stream.run(fs.sink(partial, {mode: 0o600})),
 				Effect.catchTag('PlatformError', cause =>
 					Effect.fail(NotesError.make({cause, message: 'The upload could not be written.'}))
@@ -404,6 +404,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					if (Option.isSome(yield* retired.retired(input.id))) return yield* removed
 					return yield* Option.match(yield* findNote(input.id), {
 						onNone: Effect.fnUntraced(function* () {
+							const stored = path.join(
+								Boolean.match(input.type === 'image/jpeg', {onFalse: () => files, onTrue: () => images}),
+								input.id
+							)
 							yield* asNotesError(fs.rename(partial, stored))
 							yield* pipe(
 								insertNote(newNote(userId, {id: input.id, text: ''}, Option.none(), Option.some(input.type))),

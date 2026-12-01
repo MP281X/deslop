@@ -18,7 +18,6 @@ import {
 	CloseFlight,
 	FlightsReadFailure,
 	ImportBooking,
-	ImportIntent,
 	ImportOutcome,
 	OpenUrl,
 	Reload,
@@ -27,7 +26,7 @@ import {
 	WriteCause,
 	activated,
 	applyBooking,
-	intentOf,
+	bookingDrops,
 	keepBoard,
 	olderBoard,
 	pasted,
@@ -38,7 +37,17 @@ import {
 } from './reads.ts'
 
 import {FlightId, PlaceCode, ReadBoard, TravelTime} from '#flights/contract.ts'
-import {BookingDraft, TicketSelection, emptyBooking, hasDraft, importSummary, importing} from '#flights/screen.ts'
+import {
+	BookingCapture,
+	BookingDraft,
+	bookingFile,
+	emptyBooking,
+	hasDraft,
+	importSummary,
+	importing,
+	startBooking
+} from '#flights/screen.ts'
+import type {TicketSelection} from '#flights/screen.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
 import {LocalBoard, TripsRoute, flightRoute, hasFlight, isOpen, targetOf} from '#itinerary/contract.ts'
 import {
@@ -62,7 +71,6 @@ export const Dialog = Schema.TaggedUnion({
 	Delete: {id: FlightId, name: Schema.String, pending: Schema.Boolean},
 	Failure: {text: Schema.String}
 })
-
 type Model = typeof Model.Type
 const Model = Schema.Struct({
 	account: AccountRead,
@@ -80,7 +88,6 @@ const Model = Schema.Struct({
 	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
 	woke: Schema.UndefinedOr(DateTimeUtcFromFiniteMillis)
 })
-
 const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	AirportAnswer: {row: Schema.UndefinedOr(TravelTime)},
@@ -91,12 +98,11 @@ const Message = UiSchema.TaggedEnum({
 	ConfirmedDelete: {},
 	Deleted: {error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
+	Import: BookingCapture.fields,
 	Imported: {outcome: ImportOutcome},
 	OpenUrl: {url: Schema.String},
 	Opened: {route: TripsRoute},
 	OpenedDelete: {id: FlightId, name: Schema.String},
-	PasteFile: {selection: Schema.UndefinedOr(TicketSelection)},
-	PasteSubmit: {},
 	PasteText: {text: Schema.String},
 	PasteVisibility: {open: Schema.Boolean},
 	Reopened: {copy: Schema.UndefinedOr(LocalBoard)},
@@ -118,9 +124,6 @@ function navigateTo(from: TripsRoute, to: TripsRoute) {
 	return Command.asNoop(Router.replace(TripsRoute, to))
 }
 
-function importBooking(intent: ImportIntent) {
-	return Command.map(ImportBooking.make({intent}), (outcome: ImportOutcome) => Message.Imported({outcome}))
-}
 const travelPress = {time: (row: TravelTime) => Message.TripTime({row}), url: (url: string) => Message.OpenUrl({url})}
 const airportMessage = {
 	answer: (row?: TravelTime) => Message.AirportAnswer({row}),
@@ -268,8 +271,10 @@ const Screen = Component.define({
 			),
 			choose: p.part((el, event: string, select?: (value: unknown) => Option.Option<TicketSelection>) =>
 				el.on(event, value => {
-					if (select === undefined) return Message.PasteFile({selection: undefined})
-					return Option.getOrUndefined(Option.map(select(value), picked => Message.PasteFile({selection: picked})))
+					if (select === undefined) return Message.Import({input: bookingFile()})
+					return Option.getOrUndefined(
+						Option.map(select(value), picked => Message.Import({input: bookingFile(picked)}))
+					)
 				})
 			),
 			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmedDelete())),
@@ -308,7 +313,7 @@ const Screen = Component.define({
 				select: rowId => Message.Select({id: rowId})
 			}),
 			stale: loaded && AsyncResult.isFailure(model.board),
-			submit: p.part((el, event: string) => el.on(event, Message.PasteSubmit(), {preventDefault: true})),
+			submit: p.part((el, event: string) => el.on(event, Message.Import({}), {preventDefault: true})),
 			submitDisabled: pending || !hasDraft(model.paste),
 			text: p.part((el, event: string) =>
 				el.on(event, value => {
@@ -381,11 +386,10 @@ const Screen = Component.define({
 					)
 				)
 			),
-			$.model.paste.open &&
-				Subscription.make(
-					'paste',
-					Stream.map(pasted, picked => Message.PasteFile({selection: picked}))
-				)
+			Subscription.make('drop', ownerOf($.model.account) !== undefined, available =>
+				Stream.map(bookingDrops(available), Message.Import)
+			),
+			$.model.paste.open && Subscription.make('paste', Stream.map(pasted, Message.Import))
 		]
 	},
 	update: {
@@ -468,8 +472,18 @@ const Screen = Component.define({
 			return $.evolve({dialog: {...$.model.dialog, pending: false}})
 		},
 		GateExpired: ($, message) => $.evolve({woke: DateTime.max(message.now, $.model.woke ?? message.now)}),
+		Import: ($, message) => {
+			const capture = startBooking($.model.paste, message)
+			if (capture === undefined) return $.model
+			if (capture.intent === undefined) return $.evolve({paste: capture.draft})
+			return $.evolve({paste: capture.draft}).run(
+				Command.map(ImportBooking.make({intent: capture.intent}), (outcome: ImportOutcome) =>
+					Message.Imported({outcome})
+				)
+			)
+		},
 		Imported: ($, message) => {
-			const paste: BookingDraft = $.model.paste
+			const paste = $.model.paste
 			if (!importing(paste)) return $.model
 			const ignored = paste.state === 'refused'
 			const state = Boolean.match(ignored, {
@@ -501,19 +515,6 @@ const Screen = Component.define({
 		OpenedDelete: ($, message) => {
 			if (ownerOf($.model.account) === undefined || $.model.dialog !== undefined) return $.model
 			return $.evolve({dialog: Dialog.cases.Delete.make({id: message.id, name: message.name, pending: false})})
-		},
-		PasteFile: ($, message) => {
-			const paste: BookingDraft = $.model.paste
-			if (!paste.open) return $.model
-			if (importing(paste)) return $.evolve({paste: {...paste, state: 'refused'}})
-			return $.evolve({paste: {...paste, error: undefined, state: 'importing'}}).run(
-				importBooking(ImportIntent.cases.File.make({selection: message.selection}))
-			)
-		},
-		PasteSubmit: $ => {
-			const paste: BookingDraft = $.model.paste
-			if (importing(paste) || !hasDraft(paste)) return $.model
-			return $.evolve({paste: {...paste, error: undefined, state: 'importing'}}).run(importBooking(intentOf(paste)))
 		},
 		PasteText: ($, message) => {
 			if (importing($.model.paste)) return $.model

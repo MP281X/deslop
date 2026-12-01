@@ -32,7 +32,7 @@ import {Listing} from '#listing/server.ts'
 import {MediaError} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import type {Picture} from '#notes/contract.ts'
-import {Extraction, NoteId, NotesError} from '#notes/contract.ts'
+import {Extraction, NoteId, NotesError, PdfBytes} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {composeAttempt} from '#notes/shared.ts'
@@ -66,7 +66,11 @@ function page(url: string) {
 const start = Effect.fnUntraced(function* (
 	sources: Partial<Sources['Service']>,
 	media: Partial<Media['Service']> = {},
-	onInput: (input: {images: Picture[]; text: string}) => Effect.Effect<void> = () => Effect.void
+	onInput: (input: {
+		document: Option.Option<Uint8Array>
+		images: Picture[]
+		text: string
+	}) => Effect.Effect<void> = () => Effect.void
 ) {
 	const context = yield* Layer.build(
 		pipe(
@@ -80,7 +84,7 @@ const start = Effect.fnUntraced(function* (
 				Layer.mock(Sources, sources),
 				Layer.mock(Organizer, {
 					organize: (_user, input) =>
-						Effect.as(onInput({images: input.images, text: input.note.text}), {
+						Effect.as(onInput({document: input.document, images: input.images, text: input.note.text}), {
 							body: input.note.content,
 							definitions: [],
 							screenText: '',
@@ -272,6 +276,44 @@ it.layer(NodeServices.layer)(test => {
 			)
 			assert.deepStrictEqual(yield* Ref.get(seen), [5_000_000, derivative.byteLength])
 			assert.strictEqual(yield* Ref.get(resizes), 2)
+		})
+	)
+})
+
+it.layer(NodeServices.layer)(test => {
+	test.effect(
+		'organizes the original PDF once, even if its capture is resent',
+		Effect.fnUntraced(function* () {
+			const seen = yield* Ref.make(Array.empty<Option.Option<Uint8Array>>())
+			const document = new TextEncoder().encode('%PDF-1.7')
+			const services = yield* start({}, {}, input => Ref.update(seen, Array.append(input.document)))
+			yield* services.notes.captureFile(USER, {body: Stream.make(document), id: FIRST, type: 'application/pdf'})
+			const note = yield* settled(services, FIRST)
+			yield* services.notes.captureFile(USER, {
+				body: Stream.die('A replay should not read its body.'),
+				id: FIRST,
+				type: 'application/pdf'
+			})
+			assert.deepStrictEqual(
+				[note.file, note.image, note.status],
+				[Option.some('application/pdf'), Option.none(), 'ready']
+			)
+			assert.deepStrictEqual(yield* Ref.get(seen), [Option.some(document)])
+		})
+	)
+	test.effect(
+		'refuses a PDF larger than the capture limit without keeping a note',
+		Effect.fnUntraced(function* () {
+			const services = yield* start({})
+			const failure = yield* Effect.flip(
+				services.notes.captureFile(USER, {
+					body: Stream.make(new Uint8Array(PdfBytes + 1)),
+					id: FIRST,
+					type: 'application/pdf'
+				})
+			)
+			assert.strictEqual(failure.reason, 'TooLarge')
+			assert.deepStrictEqual(yield* services.notes.findNote(FIRST), Option.none())
 		})
 	)
 })

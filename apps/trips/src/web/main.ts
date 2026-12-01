@@ -8,8 +8,8 @@ import {BrowserHost, Html, HtmlFiles} from '@effect/ui/html'
 import {Array, Boolean, Effect, Function, Layer, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {hues} from '@deslop/components/styles'
-import {ListDetail, styles, webStyle} from '@deslop/components/web'
+import {colors, hues} from '@deslop/components/styles'
+import {ListDetail, dropTarget, styles, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {encodeJpeg} from '@deslop/runtime/web/image'
@@ -21,7 +21,7 @@ import {Workspace, bookingAction, bookingSheet, routeMeasure} from '#view'
 import type {TripsUi} from '#view'
 
 import {FlightsError, bookingInstructions, readTicketFile} from '#flights/contract.ts'
-import {importButton, offerTicket} from '#flights/screen.ts'
+import {ImportIntent, bookingFile, importButton, offerTicket} from '#flights/screen.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
 
 type H = Html.H<never>
@@ -87,6 +87,13 @@ const clipboard = Stream.map(
 	}),
 	offer
 )
+
+function drop(available: boolean) {
+	return Stream.map(dropTarget('Drop an image or PDF to add a booking', colors.accent.trips, available), input => {
+		if (Predicate.isString(input)) return ImportIntent.cases.Text.make({text: input})
+		return bookingFile(offer(input))
+	})
+}
 
 function measureText(node: HTMLElement) {
 	const canvas = node.ownerDocument.createElement('canvas').getContext('2d')
@@ -206,6 +213,7 @@ const App = TripsApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawin
 // The page opens a link by leaving for it and reads the pasted file itself.
 const layerActions = Layer.succeed(Handset, {
 	activation: Stream.empty,
+	drop,
 	notifications: Stream.empty,
 	openUrl: url => Effect.sync(() => location.assign(url)),
 	paste: clipboard,

@@ -48,8 +48,7 @@ import {
 	rejectBookingLink
 } from '#flights/contract.ts'
 import type {BoardEvent, Flight, ReadBoard} from '#flights/contract.ts'
-import {TicketSelection} from '#flights/screen.ts'
-import type {BookingDraft} from '#flights/screen.ts'
+import {ImportIntent, TicketSelection, bookingFile} from '#flights/screen.ts'
 import {byDeparture} from '#flights/shared.ts'
 import {SavedTrips, TripsRoute, hasFlight, home, restoreTrips, savedTrips, targetOf} from '#itinerary/contract.ts'
 import type {LocalBoard} from '#itinerary/contract.ts'
@@ -121,6 +120,7 @@ export class Handset extends Context.Service<
 		readonly notifications: Stream.Stream<Tap>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<TicketSelection>
+		readonly drop?: (available: boolean) => Stream.Stream<ImportIntent>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 		readonly pick: Effect.Effect<Option.Option<TicketSelection>, FlightsError>
 	}
@@ -413,7 +413,16 @@ export const registering = Stream.unwrap(TripsReads.useSync(reads => Stream.drai
 
 export const activated = Stream.unwrap(Effect.map(Handset, device => device.activation))
 export const tapped = Stream.unwrap(Effect.map(Handset, device => device.notifications))
-export const pasted = Stream.unwrap(Effect.map(Handset, device => device.paste))
+export const pasted = Stream.unwrap(
+	Effect.map(Handset, device => Stream.map(device.paste, picked => ({input: bookingFile(picked)})))
+)
+export function bookingDrops(available: boolean) {
+	return Stream.unwrap(
+		Effect.map(Handset, device =>
+			Stream.map(device.drop?.(available) ?? Stream.empty, input => ({dropped: true, input}))
+		)
+	)
+}
 
 type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({Delete: {id: FlightId}, TripTime: {row: TravelTime}})
@@ -480,19 +489,6 @@ export const ImportOutcome = Schema.TaggedUnion({
 	Cancelled: {},
 	Failed: {error: WriteCause, selection: Schema.UndefinedOr(TicketSelection)}
 })
-
-export type ImportIntent = typeof ImportIntent.Type
-export const ImportIntent = Schema.TaggedUnion({
-	File: {selection: Schema.UndefinedOr(TicketSelection)},
-	Text: {text: Schema.String}
-})
-
-export function intentOf(paste: BookingDraft) {
-	return Option.match(Option.fromUndefinedOr(paste.selection), {
-		onNone: () => ImportIntent.cases.Text.make({text: paste.text}),
-		onSome: selection => ImportIntent.cases.File.make({selection})
-	})
-}
 
 // Expo cannot cancel the JPEG save. Stop waiting on interruption, but let its bracket release the file once it arrives.
 export function finishBookingImage<A, E>(conversion: Effect.Effect<A, E>) {

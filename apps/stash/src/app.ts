@@ -24,6 +24,7 @@ import {
 	StoreDraft,
 	Wake,
 	activated,
+	dropped,
 	noteOf,
 	showsDetail
 } from './reads.ts'
@@ -46,7 +47,7 @@ import {
 	select,
 	selectedNote
 } from '#notes/screen.ts'
-import {CaptureAttempt, Clipboard, composeAttempt, pasteAttempt, openTarget} from '#notes/shared.ts'
+import {CaptureAttempt, CaptureOffer, Clipboard, composeAttempt, pasteAttempt, openTarget} from '#notes/shared.ts'
 
 const Message = UiSchema.TaggedEnum({
 	Account: {result: notesFields.account},
@@ -60,6 +61,7 @@ const Message = UiSchema.TaggedEnum({
 	DismissProblem: {},
 	DismissSaveProblem: {},
 	Draft: {text: Schema.String},
+	Dropped: {offer: CaptureOffer},
 	FilterTag: {tag: Schema.UndefinedOr(TagName)},
 	Gallery: {result: notesFields.gallery, revision: Schema.Int, source: Schema.String},
 	Notes: {result: notesFields.notes},
@@ -150,11 +152,11 @@ function save($: Step) {
 	return startCapture($, composeAttempt($.model.draft, $.model.generation, $.model.attempt))
 }
 
-function paste($: Step) {
+function paste($: Step, offer?: CaptureOffer) {
 	const generation: NotesModel['generation'] = $.model.generation
 	if ($.model.pending || generation === undefined) return $.model
 	return $.evolve({attempt: undefined, pending: true, problem: undefined}).run(
-		Command.map(ReadPaste.make({}), result => Message.Pasted({generation, ...result}))
+		Command.map(ReadPaste.make({offer}), result => Message.Pasted({generation, ...result}))
 	)
 }
 
@@ -300,6 +302,9 @@ const Screen = Component.define({
 					Effect.map(StashReads, reads => observe(reads.credentials, generation => Message.Credentials({generation})))
 				)
 			),
+			Subscription.make('drop', admitted, available =>
+				Stream.map(dropped(available), offer => Message.Dropped({offer}))
+			),
 			Subscription.make(
 				'activation',
 				Stream.map(activated, () => Message.Wake())
@@ -412,6 +417,7 @@ const Screen = Component.define({
 			}
 			return next.run(Command.asNoop(StoreDraft.make({text: input.text})))
 		},
+		Dropped: ($, input) => paste($, input.offer),
 		FilterTag: ($, input) => {
 			const next = $.set(select({...$.model, tag: input.tag}))
 			if (showsDetail($.model.route)) return next.run(Command.asNoop(BackToQueue.make({narrowOnly: true})))

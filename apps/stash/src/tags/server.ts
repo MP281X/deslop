@@ -15,8 +15,9 @@ const INSTRUCTIONS = `You turn one saved entry into the note that replaces it. T
 
 # The entry
 
-An entry is a link (an X post, a TikTok, a YouTube video, a web page, a GitHub repository or issue), a written note, a photo, a screenshot or a video file. You get:
+An entry is a link (an X post, a TikTok, a YouTube video, a web page, a GitHub repository or issue), a written note, a photo, a screenshot, a video file or a PDF. You get:
 - Link content: the source text. For an X post: the posts it answers, the post, the author's follow-ups, the quoted post or article, linked posts, the text of linked pages, the author's answers to readers' questions, then replies with their likes. For a video: title, uploader, date, length, description, chapters and top comments with likes. "[cut here]" marks text too long to include.
+- PDF: read the document as source content, including its charts and tables.
 - Video transcript: speech recognition with [mm:ss] times. It can mishear names or be song lyrics or noise; ignore it when it says nothing about the topic, and fix obvious mishearings from context.
 - Images, each introduced by its label: the preview, the post's other images, or video stills with their time. Read every image: charts, tables, slides, code and screenshots often hold the numbers and names the text leaves out.
 - The words the owner typed when saving, and the tags in use.
@@ -84,7 +85,7 @@ export class Organizer extends Context.Service<
 	{
 		readonly organize: (
 			userId: UserId,
-			input: {images: Picture[]; note: Note; tags: TagEntry[]}
+			input: {document: Option.Option<Uint8Array>; images: Picture[]; note: Note; tags: TagEntry[]}
 		) => Effect.Effect<Organization, NotesError>
 	}
 >()('@deslop/stash/tags/server/Organizer') {
@@ -142,6 +143,11 @@ export class Organizer extends Context.Service<
 											{text: `${image.label}:`, type: 'text' as const},
 											{data: image.bytes, mediaType: image.type, type: 'file' as const}
 										]),
+										...Array.map(Array.fromOption(input.document), bytes => ({
+											data: bytes,
+											mediaType: 'application/pdf',
+											type: 'file' as const
+										})),
 										{text: entry, type: 'text' as const}
 									],
 									role: 'user'

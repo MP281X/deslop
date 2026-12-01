@@ -29,7 +29,7 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {NoteId, NotesError, NotesRpcs} from '#notes/contract.ts'
 import type {NoteItem} from '#notes/contract.ts'
-import {CaptureAttempt, Clipboard} from '#notes/shared.ts'
+import {CaptureAttempt, CaptureOffer, Clipboard} from '#notes/shared.ts'
 
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
@@ -135,7 +135,9 @@ export class Device extends Context.Service<
 		readonly activation: Stream.Stream<void>
 		readonly narrow: () => boolean
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
+		readonly drop?: (available: boolean) => Stream.Stream<CaptureOffer>
 		readonly paste: Effect.Effect<Clipboard, NotesError>
+		readonly savePdf?: (id: NoteId, bytes: Uint8Array) => Effect.Effect<void, NotesError>
 		readonly savePhoto: (id: NoteId, jpeg: string) => Effect.Effect<void, NotesError>
 		readonly readDraft: () => string
 		readonly settleShares: Effect.Effect<readonly string[], NotesError>
@@ -146,6 +148,10 @@ export class Device extends Context.Service<
 
 // Each time the app comes to the front, and once as it starts.
 export const activated = Stream.unwrap(Effect.map(Device, device => device.activation))
+
+export function dropped(available: boolean) {
+	return Stream.unwrap(Effect.map(Device, device => device.drop?.(available) ?? Stream.empty))
+}
 
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
@@ -179,6 +185,9 @@ const sendCapture = Effect.fnUntraced(
 			Paste: input =>
 				Clipboard.match(input.input, {
 					Link: link => text(link.text),
+					Pdf: pdf =>
+						use.device.savePdf?.(input.id, pdf.bytes) ??
+						Effect.fail(NotesError.make({message: 'PDF capture is not available on this device.'})),
 					Photo: photo => use.device.savePhoto(input.id, photo.jpeg)
 				})
 		})
@@ -211,20 +220,20 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 	)
 }
 
-// Read the clipboard before sending anything, so retry can send exactly this input without asking it again.
+// Read the input before sending anything, so retry can send it again without rereading the clipboard or drag.
 export class ReadPaste extends Command.Service<ReadPaste>()('Stash/ReadPaste', {
-	args: {},
+	args: {offer: Schema.optional(CaptureOffer)},
 	success: Schema.Struct({input: Schema.optional(Clipboard), problem: Schema.optional(Schema.String)})
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			Device,
-			device => () =>
+			device => request =>
 				pipe(
-					device.paste,
+					request.offer?.read ?? device.paste,
 					Effect.timeoutOrElse({
 						duration: '1 minute',
-						orElse: () => NotesError.make({message: 'The clipboard could not be read in time.'})
+						orElse: () => NotesError.make({message: 'The capture could not be read in time.'})
 					}),
 					Effect.matchCause({onFailure: cause => ({problem: problemText(cause)}), onSuccess: input => ({input})})
 				)
