@@ -1,12 +1,11 @@
 import {
+	Match,
 	Array,
 	Boolean,
 	Equal,
-	Filter,
 	Function,
 	HashMap,
 	HashSet,
-	MutableHashSet,
 	Number,
 	Option,
 	Order,
@@ -17,11 +16,9 @@ import {
 } from 'effect'
 
 import {AppId, ExposureName, ItemId, UnitId} from './contract.ts'
-import type {InventoryItem, Process, ProcessId, ProcessLabel, RunRequest, ServiceScope, Snapshot} from './contract.ts'
+import type {InventoryItem, RunRequest, ServiceScope, Snapshot} from './contract.ts'
 
 export const CADDY_UNIT = 'deslop-deploy-caddy.service'
-
-type SocketBinding = Option.Option.Value<InventoryItem['bindings']>[number]
 
 type SocketAddress = {
 	readonly address: InventoryItem['address']
@@ -40,18 +37,13 @@ export function ipv4Reachable(address: string) {
 }
 
 // A loopback proxy can only reach these TCP listeners, not a tailnet-interface-only socket or UDP.
-function loopbackPort(item: InventoryItem) {
+
+function appPort(item: InventoryItem) {
 	return (
 		item.kind === 'port' &&
 		Option.contains(item.protocol, 'tcp') &&
 		Option.exists(item.port, port => port >= 1024) &&
-		Option.exists(item.address, ipv4Reachable)
-	)
-}
-
-function appPort(item: InventoryItem) {
-	return (
-		loopbackPort(item) &&
+		Option.exists(item.address, ipv4Reachable) &&
 		Option.isSome(item.process) &&
 		!Option.exists(item.port, port => Array.contains([5353, 5355], port)) &&
 		!Option.exists(item.process, process =>
@@ -106,35 +98,23 @@ export function itemOwner(item: InventoryItem) {
 	return AppId.make(`service:${Option.getOrElse(item.scope, Function.constant('system'))}:${serviceUnit(item)}`)
 }
 
-function fullName(item: InventoryItem) {
-	if (item.kind === 'port') return Option.getOrElse(item.process, () => item.name)
-	if (item.kind === 'container' && String.startsWith('deslop-')(item.name)) {
-		return String.replace(/-[0-9]+$/u, '')(String.slice(7)(item.name))
-	}
-	if (String.startsWith('preview-')(item.name)) {
-		return Option.match(String.match(/@deslop\/([a-z0-9-]+)/u)(item.detail), {
-			onNone: () => `Preview ${String.replace(/\.service$/u, '')(String.slice(8)(item.name))}`,
-			onSome: app => `${app[1]} preview`
-		})
-	}
-	return String.replaceAll(/^deslop-|\.service$/gu, '')(item.name)
-}
-
 export function workloadName(item: InventoryItem) {
 	return pipe(
-		fullName(item),
+		Match.value(item),
+		Match.when({kind: 'port'}, port => Option.getOrElse(port.process, () => port.name)),
+		Match.when({kind: 'container', name: String.startsWith('deslop-')}, container =>
+			String.replace(/-[0-9]+$/u, '')(String.slice(7)(container.name))
+		),
+		Match.when({name: String.startsWith('preview-')}, preview =>
+			Option.match(String.match(/@deslop\/([a-z0-9-]+)/u)(preview.detail), {
+				onNone: () => `Preview ${String.replace(/\.service$/u, '')(String.slice(8)(preview.name))}`,
+				onSome: app => `${app[1]} preview`
+			})
+		),
+		Match.orElse(other => String.replaceAll(/^deslop-|\.service$/gu, '')(other.name)),
 		String.replaceAll(/\b([a-f0-9]{7})[a-f0-9]+\b/giu, '$1'),
 		String.replaceAll(/\b(?=[a-z0-9]{10,}\b)(?=[a-z0-9]*[0-9])([a-z0-9]{7})[a-z0-9]+\b/giu, '$1')
 	)
-}
-
-function sameSocket(listener: InventoryItem, binding: SocketBinding) {
-	if (Option.contains(listener.address, 'container') || binding.address === 'container') return false
-	if (!Option.contains(listener.port, binding.port) || !Option.contains(listener.protocol, binding.protocol)) {
-		return false
-	}
-	if (Option.contains(listener.address, binding.address)) return true
-	return Option.exists(listener.address, ipv4Reachable) && ipv4Reachable(binding.address)
 }
 
 function socket(binding: SocketAddress) {
@@ -241,20 +221,23 @@ export function workloads(items: readonly InventoryItem[]) {
 	const visible = pipe(
 		rows,
 		Array.map(row => {
-			const reachable = Array.dedupe(
-				pipe(
-					row.listeners,
-					Array.filter(listener =>
-						Option.exists(listener.port, port =>
-							sameSocket(listener, {address: `127.0.0.1:${port}`, port, protocol: 'tcp'})
+			const exposed = pipe(
+				Array.flatMap(
+					Array.dedupe(
+						pipe(
+							row.listeners,
+							Array.filter(
+								listener =>
+									Option.isSome(listener.port) &&
+									Option.contains(listener.protocol, 'tcp') &&
+									Option.exists(listener.address, ipv4Reachable)
+							),
+							Array.map(listener => listener.port),
+							Array.getSomes
 						)
 					),
-					Array.map(listener => listener.port),
-					Array.getSomes
-				)
-			)
-			const exposed = pipe(
-				Array.flatMap(reachable, port => exposuresBySocket[`${port}`] ?? []),
+					port => exposuresBySocket[`${port}`] ?? []
+				),
 				Array.sortWith(entry => entry.index, Order.Number),
 				Array.map(entry => entry.item)
 			)
@@ -356,183 +339,12 @@ export function availablePorts(rows: readonly Row[]) {
 						(!Array.some(row.listeners, candidate => Option.contains(candidate.ui, true)) ||
 							Option.contains(listener.ui, true)) &&
 						!Option.exists(row.item.links, Array.isReadonlyArrayNonEmpty) &&
-						!Array.some(row.exposures, exposure =>
-							Option.makeEquivalence<number>((x, y) => x === y)(exposure.port, listener.port)
-						)
+						!Array.some(row.exposures, exposure => Equal.equals(exposure.port, listener.port))
 				),
 				Array.map(listener => ({...listener, process: Option.some(workloadName(row.item))}))
 			)
 		)
 	)
-}
-
-// The live tree's figures are per process; the summary's figures include the subtree.
-export type ProcessNode = {
-	children: readonly ProcessNode[]
-	cpu: Option.Option<number>
-	label: ProcessLabel
-	memory: number
-	pid: ProcessId
-	small: boolean
-}
-
-function usage(nodes: readonly ProcessNode[]) {
-	return {
-		cpu: pipe(
-			nodes,
-			Array.map(node => node.cpu),
-			Array.getSomes,
-			Array.match({onEmpty: () => Option.none(), onNonEmpty: values => Option.some(Number.sumAll(values))})
-		),
-		memory: Number.sumAll(Array.map(nodes, node => node.memory))
-	}
-}
-
-const byUsage = pipe(
-	Order.flip(Order.Number),
-	Order.mapInput((node: ProcessNode) => node.memory),
-	Order.combine(Order.mapInput(Option.makeOrder(Order.flip(Order.Number)), (node: ProcessNode) => node.cpu))
-)
-
-// Children heaviest first; below 2% of the app's memory and half a percent of the machine's CPU a process barely moves the usage, so it reads muted.
-function settle(children: readonly ProcessNode[], appMemory: number) {
-	return pipe(
-		children,
-		Array.sort(byUsage),
-		Array.map(node => ({...node, small: node.memory < appMemory * 0.02 && !Option.exists(node.cpu, cpu => cpu >= 0.5)}))
-	)
-}
-
-function sameLabel(first: ProcessLabel, second: ProcessLabel) {
-	return first.name === second.name && first.detail === second.detail
-}
-
-// A child that says the same thing as its parent is the same row: hide it, keep its descendants, and leave its usage in the parent's total.
-function absorb(label: ProcessLabel, children: readonly ProcessNode[]): readonly ProcessNode[] {
-	const [matching, other] = Array.partition(
-		children,
-		Filter.fromPredicate(child => sameLabel(child.label, label))
-	)
-	if (Array.isArrayEmpty(matching)) return children
-	return [
-		...other,
-		...absorb(
-			label,
-			Array.flatMap(matching, child => child.children)
-		)
-	]
-}
-
-function fold(node: ProcessNode): ProcessNode {
-	return {...node, children: absorb(node.label, Array.map(node.children, fold))}
-}
-
-// The summary folds a child with its parent's label; the live tree keeps their actual parentage.
-export function processTree(rows: readonly Process[], options?: {readonly live: boolean}) {
-	const pids = MutableHashSet.fromIterable(Array.map(rows, row => row.pid))
-	const children = Array.groupBy(rows, row => String.String(row.parent))
-	const visited = MutableHashSet.empty<ProcessId>()
-	function build(row: Process): ProcessNode {
-		MutableHashSet.add(visited, row.pid)
-		const below = pipe(
-			Record.get(children, `${row.pid}`),
-			Option.getOrElse(Array.empty<Process>),
-			Array.filter(child => !MutableHashSet.has(visited, child.pid)),
-			Array.map(build)
-		)
-		const self: ProcessNode = {
-			children: [],
-			cpu: row.cpu,
-			label: row.label,
-			memory: row.memory,
-			pid: row.pid,
-			small: false
-		}
-		if (options?.live === true) return {...self, children: below}
-		return {...self, ...usage([self, ...below]), children: below}
-	}
-	const roots = pipe(
-		Array.filter(rows, row => !MutableHashSet.has(pids, row.parent)),
-		// A malformed source whose parents form a cycle has no root, so its first process starts the tree.
-		Array.match({onEmpty: () => Array.take(rows, 1), onNonEmpty: Function.identity}),
-		Array.map(build)
-	)
-	const trees = Boolean.match(options?.live === true, {
-		onFalse: () => Array.map(roots, fold),
-		onTrue: () => [
-			...roots,
-			...Array.flatMap(rows, row => {
-				if (MutableHashSet.has(visited, row.pid)) return []
-				return [build(row)]
-			})
-		]
-	})
-	const appMemory = Boolean.match(options?.live === true, {
-		onFalse: () => usage(trees).memory,
-		onTrue: () => Number.sumAll(Array.map(rows, row => row.memory))
-	})
-	function place(node: ProcessNode): ProcessNode {
-		return {...node, children: settle(Array.map(node.children, place), appMemory)}
-	}
-	return settle(Array.map(trees, place), appMemory)
-}
-
-// The service or container a process or cgroup belongs to: `service:<scope>:<unit>` or `container:<short id>`. Under a user manager, `app-<name>.slice` holds what `<name>.service` started outside its own cgroup, like T3 Code's agents.
-export function processOwner(cgroup: string) {
-	const container = pipe(
-		cgroup,
-		String.match(/\/(?:docker-|docker\/)([a-f0-9]{12,64})(?:\.scope)?(?:\/|\n|$)/u),
-		Option.flatMap(match => Array.get(match, 1))
-	)
-	if (Option.isSome(container)) return Option.map(container, id => AppId.make(`container:${String.slice(0, 12)(id)}`))
-	const segments = String.split(cgroup, /[/\n]/u)
-	const service = Array.findLastIndex(segments, String.endsWith('.service'))
-	const userService = Array.findFirstIndex(segments, segment =>
-		Option.isSome(String.match(/^user@[0-9]+\.service$/u)(segment))
-	)
-	return pipe(
-		userService,
-		Option.filter(index => !Option.exists(service, last => last > index)),
-		Option.flatMap(index =>
-			pipe(
-				segments,
-				Array.drop(index + 1),
-				Array.findFirst(segment => String.match(/^app-(.+)\.slice$/u)(segment))
-			)
-		),
-		Option.map(match => AppId.make(`service:user:${match[1]}.service`)),
-		Option.orElse(() =>
-			Option.map(service, index =>
-				AppId.make(
-					`service:${pipe(
-						userService,
-						Option.exists(first => index > first),
-						Boolean.match({onFalse: Function.constant('system'), onTrue: Function.constant('user')})
-					)}:${segments[index]}`
-				)
-			)
-		)
-	)
-}
-
-export function attachProcesses(
-	items: readonly InventoryItem[],
-	records: readonly {owner: Option.Option<AppId>; process: Process}[]
-) {
-	const owners = Array.groupBy(
-		Array.getSomes(Array.map(records, record => Option.map(record.owner, owner => ({owner, process: record.process})))),
-		record => record.owner
-	)
-	return Array.map(items, item => ({
-		...item,
-		processes: Option.some(
-			pipe(
-				item.kind === 'service' || item.kind === 'container',
-				Boolean.match({onFalse: () => [], onTrue: () => owners[itemOwner(item)] ?? []}),
-				Array.map(record => record.process)
-			)
-		)
-	}))
 }
 
 // Each app's history name, keyed the way its samples are: `service:<scope>:<unit>` or `container:<short id>`, named as the page's rows name it.

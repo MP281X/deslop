@@ -97,24 +97,24 @@ export function makeStore(sql: SqlClient.SqlClient) {
 		execute: before => sql`DELETE FROM ${sql(ProcessSample.table)} WHERE time <= ${before}`
 	})
 	// Each series keeps its range, and a bucket goes once all of it has aged out.
-	const deleteExpired = SqlSchema.void({
-		Request: Sample.fields.time,
-		execute: now =>
-			Effect.forEach(
-				[AppHistory.table, MachineSample.table],
-				table =>
-					sql`DELETE FROM ${sql(table)} WHERE ${sql.or(
-						Array.map(
-							HistoryMinutes.literals,
-							minutes =>
-								sql`(step = ${Duration.toMillis(SERIES[minutes])} AND since < ${now - Duration.toMillis(Duration.minutes(minutes)) - Duration.toMillis(SERIES[minutes])})`
-						)
-					)}`,
-				{concurrency: 1}
-			)
-	})
+
 	return {
-		deleteExpired,
+		deleteExpired: SqlSchema.void({
+			Request: Sample.fields.time,
+			execute: now =>
+				Effect.forEach(
+					[AppHistory.table, MachineSample.table],
+					table =>
+						sql`DELETE FROM ${sql(table)} WHERE ${sql.or(
+							Array.map(
+								HistoryMinutes.literals,
+								minutes =>
+									sql`(step = ${Duration.toMillis(SERIES[minutes])} AND since < ${now - Duration.toMillis(Duration.minutes(minutes)) - Duration.toMillis(SERIES[minutes])})`
+							)
+						)}`,
+					{concurrency: 1}
+				)
+		}),
 		deleteProcessSamples,
 		listBuckets,
 		listProcessSamples,

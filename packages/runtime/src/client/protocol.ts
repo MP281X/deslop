@@ -45,38 +45,6 @@ export const layerAnswerDeadline = Layer.effect(
 			return request
 		}
 
-		function expire(clientId: number, requestId: number | string) {
-			// Read when the deadline passes, by when an answer may have settled the request.
-			return Effect.suspend(() =>
-				Option.match(take(requestId), {
-					onNone: () => Effect.void,
-					onSome: request =>
-						Effect.gen(function* () {
-							// A send can reach the wire before its effect finishes.
-							const error = RpcClientError.RpcClientError.make({
-								reason: Socket.SocketReadError.make({cause: `No answer within ${Duration.format(ANSWER_WITHIN)}`})
-							})
-							yield* Deferred.fail(request.timedOut, error)
-							yield* pipe(
-								receivers,
-								MutableHashMap.get(clientId),
-								Option.match({
-									onNone: () => Effect.void,
-									onSome: receive =>
-										// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
-										receive({_tag: 'ClientProtocolError', error, requestIds: [requestId]})
-								})
-							)
-							yield* Effect.ignore(
-								// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
-								protocol.send(clientId, {_tag: 'Interrupt', requestId}),
-								{log: 'Warn', message: 'The server was not told to stop an unanswered request'}
-							)
-						})
-				})
-			)
-		}
-
 		function settle(requestIds: readonly (number | string)[]) {
 			return Effect.forEach(
 				requestIds,
@@ -137,7 +105,29 @@ export const layerAnswerDeadline = Layer.effect(
 						Effect.gen(function* () {
 							const tracked: Waiting = {
 								clientId,
-								deadline: yield* pipe(expire(clientId, request.id), Effect.delay(ANSWER_WITHIN), Effect.forkIn(scope)),
+								deadline: yield* pipe(
+									Effect.gen(function* () {
+										const expired = Option.getOrUndefined(take(request.id))
+										if (expired === undefined) return
+										// A send can reach the wire before its effect finishes.
+										const error = RpcClientError.RpcClientError.make({
+											reason: Socket.SocketReadError.make({cause: `No answer within ${Duration.format(ANSWER_WITHIN)}`})
+										})
+										yield* Deferred.fail(expired.timedOut, error)
+										const receive = Option.getOrUndefined(MutableHashMap.get(receivers, clientId))
+										if (receive !== undefined) {
+											// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
+											yield* receive({_tag: 'ClientProtocolError', error, requestIds: [request.id]})
+										}
+										yield* Effect.ignore(
+											// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
+											protocol.send(clientId, {_tag: 'Interrupt', requestId: request.id}),
+											{log: 'Warn', message: 'The server was not told to stop an unanswered request'}
+										)
+									}),
+									Effect.delay(ANSWER_WITHIN),
+									Effect.forkIn(scope)
+								),
 								timedOut: yield* Deferred.make<never, RpcClientError.RpcClientError>()
 							}
 							MutableHashMap.set(waiting, request.id, tracked)

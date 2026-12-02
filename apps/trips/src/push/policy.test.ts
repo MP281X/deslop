@@ -6,9 +6,12 @@ import {ApnsToken} from '@deslop/runtime/shared/apns'
 
 import {AlertDelivery, Device, PhoneId, SentAlert} from './contract.ts'
 import type {AlertCategory} from './contract.ts'
+import {alertsOf} from './policy.ts'
+import type {Alert, AlertContext} from './policy.ts'
+
+import {Activity, ChannelId} from '#activities/contract.ts'
 import {
 	activityPhones,
-	alertsOf,
 	announced,
 	expiredActivities,
 	holds,
@@ -16,16 +19,13 @@ import {
 	ridingAlerts,
 	showPlan,
 	unannouncedDevices
-} from './policy.ts'
-import type {Alert, AlertContext} from './policy.ts'
-
-import {Activity, ChannelId} from '#activities/contract.ts'
+} from '#activities/policy.ts'
 import {flightWords} from '#activities/shared.ts'
+import {feederOf} from '#connections/shared.ts'
 import {upsert} from '#flights/bookings.ts'
 import type {FlightList, Traveller} from '#flights/contract.ts'
 import {FlightId, Flight, FlightTracking, Place, PlaceCode, TravelTime} from '#flights/contract.ts'
-import {stepOf} from '#flights/shared.ts'
-import {feederOf} from '#itinerary/shared.ts'
+import {stepOf} from '#journey/shared.ts'
 
 const NO_CONTEXT: AlertContext = {flights: [], travel: []}
 
@@ -308,25 +308,27 @@ it('announces nothing from live data that stopped updating', () => {
 it('words a delay by whether the flight has left', () => {
 	const departs = DateTime.makeUnsafe('2026-11-18T08:00:00Z')
 	const now = DateTime.addDuration(departs, Duration.minutes(25))
-	function running(state: FlightTracking['state']) {
-		return Flight.make({
-			...FLIGHT,
-			arrives: DateTime.addDuration(departs, Duration.hours(1)),
-			departs,
-			live: Option.some(
-				Schema.decodeSync(FlightTracking)({
-					arrivalEstimated: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(90))),
-					checkedAt: DateTime.toEpochMillis(now),
-					departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(30))),
-					state
-				})
-			)
-		})
-	}
+
 	assert.deepStrictEqual(
 		Array.map(['scheduled', 'departed'] as const, state =>
 			pipe(
-				alertsOf(running(state), now, NO_CONTEXT),
+				alertsOf(
+					Flight.make({
+						...FLIGHT,
+						arrives: DateTime.addDuration(departs, Duration.hours(1)),
+						departs,
+						live: Option.some(
+							Schema.decodeSync(FlightTracking)({
+								arrivalEstimated: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(90))),
+								checkedAt: DateTime.toEpochMillis(now),
+								departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(30))),
+								state
+							})
+						)
+					}),
+					now,
+					NO_CONTEXT
+				),
 				Array.filter(alert => alert.category === 'delay'),
 				Array.map(alert => alert.body)
 			)

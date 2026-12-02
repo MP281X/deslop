@@ -18,33 +18,6 @@ import {Scheme, palettes} from '#src/shared/styles.ts'
 const Header = native('designHeader', 'RNSScreenStackHeaderConfig')
 
 // The right bar items run from the right edge inward, so they are reversed to read left to right like the web.
-function nativeAction(action: ToolbarAction, index: number) {
-	const button = {
-		accessibilityLabel: action.label,
-		disabled: action.disabled === true,
-		index,
-		sfSymbolName: action.symbol
-	}
-	if (action.menu === undefined) return {...button, buttonId: action.id}
-	return {
-		...button,
-		menu: {
-			items: Array.map(action.menu, entry => ({
-				destructive: entry.destructive,
-				disabled: entry.disabled,
-				menuId: entry.id,
-				sfSymbolName: entry.symbol,
-				state: Boolean.match(entry.checked === true, {
-					onFalse: Function.constant('off'),
-					onTrue: Function.constant('on')
-				}),
-				title: entry.label
-			})),
-			title: ''
-		}
-	}
-}
-
 type ButtonId = typeof ButtonId.Type
 const ButtonId = Schema.Struct({buttonId: Schema.String})
 type MenuId = typeof MenuId.Type
@@ -76,10 +49,33 @@ export function header<M>(
 		toolbar.choose(
 			bar.prop(
 				'headerRightBarButtonItems',
-				Array.map(Array.reverse(toolbar.actions), (action, index) => ({
-					...nativeAction(action, index),
-					...(heading !== undefined && {title: action.label})
-				}))
+				Array.map(Array.reverse(toolbar.actions), (action, index) => {
+					const button = {
+						accessibilityLabel: action.label,
+						disabled: action.disabled === true,
+						index,
+						...(heading !== undefined && {title: action.label}),
+						sfSymbolName: action.symbol
+					}
+					if (action.menu === undefined) return {...button, buttonId: action.id}
+					return {
+						...button,
+						menu: {
+							items: Array.map(action.menu, entry => ({
+								destructive: entry.destructive,
+								disabled: entry.disabled,
+								menuId: entry.id,
+								sfSymbolName: entry.symbol,
+								state: Boolean.match(entry.checked === true, {
+									onFalse: Function.constant('off'),
+									onTrue: Function.constant('on')
+								}),
+								title: entry.label
+							})),
+							title: ''
+						}
+					}
+				})
 			),
 			'pressHeaderBarButtonItem',
 			value => {
@@ -123,8 +119,8 @@ const ShowMenu = Mount.make(
 	'DesignActionMenu',
 	{args: {items: Schema.Array(MenuItem), scheme: Scheme}},
 	(node: NativeHost.NativeNode, args) =>
-		Effect.as(
-			Effect.callback(resume => {
+		Effect.map(
+			Effect.callback<number>(resume => {
 				ActionSheetIOS.showActionSheetWithOptions(
 					{
 						cancelButtonIndex: args.items.length,
@@ -145,11 +141,13 @@ const ShowMenu = Mount.make(
 						],
 						tintColor: palettes[args.scheme].ink
 					},
-					index =>
-						resume(Effect.sync(() => node.host.fire(node, 'menuResult', {id: args.items[index]?.id, open: false})))
+					index => resume(Effect.succeed(index))
 				)
 			}),
-			Component.noop
+			index => {
+				node.host.fire(node, 'menuResult', {id: args.items[index]?.id, open: false})
+				return Component.noop
+			}
 		)
 )
 
@@ -212,21 +210,6 @@ function IconButton<M>(h: Native.H<M>, action: ToolbarAction, press: Press, sche
 		)
 }
 
-function Action<M>(h: Native.H<M>, action: ToolbarAction, choose: ToolbarOptions['choose'], scheme: Scheme) {
-	const items = action.menu
-	if (items === undefined) {
-		return IconButton(h, action, (el, event) => choose(el, event, () => action.id), scheme).key(action.id)
-	}
-	return Menu(h, {
-		key: action.id,
-		view: menu =>
-			h.view.children(
-				IconButton(h, action, menu.open, scheme),
-				menu.opened && ActionMenu(h, items, choose, menu.close, scheme)
-			)
-	})
-}
-
 // The Duo relocates navigation bar items to one system rail in landscape. A split's controls stay in their panes.
 export function PaneToolbar<M>(
 	h: Native.H<M>,
@@ -252,6 +235,22 @@ export function PaneToolbar<M>(
 		.children(
 			toggle !== undefined &&
 				IconButton(h, {id: 'sidebar', label: toggle.label, symbol: 'sidebar.left'}, toggle.press, scheme),
-			toolbar !== undefined && Array.map(toolbar.actions, action => Action(h, action, toolbar.choose, scheme))
+			toolbar !== undefined &&
+				Array.map(toolbar.actions, action => {
+					const items = action.menu
+					if (items === undefined) {
+						return IconButton(h, action, (el, event) => toolbar.choose(el, event, () => action.id), scheme).key(
+							action.id
+						)
+					}
+					return Menu(h, {
+						key: action.id,
+						view: popover =>
+							h.view.children(
+								IconButton(h, action, popover.open, scheme),
+								popover.opened && ActionMenu(h, items, toolbar.choose, popover.close, scheme)
+							)
+					})
+				})
 		)
 }

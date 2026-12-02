@@ -9,9 +9,11 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {StashRoute} from '#reads'
 
 import {NoteDetail, NoteId, NoteItem, NotesError, TagName} from './contract.ts'
-import {changeSearch, detailRead, notesScreen, parseBody, searchRead} from './screen.ts'
+import {changeSearch, detailRead, notesScreen, searchRead} from './screen.ts'
 import type {NotesModel} from './screen.ts'
 import {savedDays} from './shared.ts'
+
+import {parseBody} from '#markdown/screen.ts'
 
 const NOW = DateTime.makeUnsafe(0)
 const ID = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
@@ -38,13 +40,16 @@ const MODEL: NotesModel = {
 it('lifts the dated points without changing their inline content or the surrounding prose', () => {
 	const before = '## Context\n\nThe 2025 retrospective.'
 	const after = '## Details\n\n- Unrelated milestone (2010).\n- Another milestone (1990).'
-	const points = [
-		'**Public release (2024):** The reader shipped.',
-		'[First sketch](https://example.com/sketch) (1998): An early design.',
-		'Draft reviewed (2020): See the [design review](https://example.com/2001).',
-		'Spec approved (2020): The second 2020 point.'
-	]
-	const pointBlock = `- ${Array.join(points, '\n- ')}`
+
+	const pointBlock = `- ${Array.join(
+		[
+			'**Public release (2024):** The reader shipped.',
+			'[First sketch](https://example.com/sketch) (1998): An early design.',
+			'Draft reviewed (2020): See the [design review](https://example.com/2001).',
+			'Spec approved (2020): The second 2020 point.'
+		],
+		'\n- '
+	)}`
 	const source = Result.getOrThrow(parseBody(pointBlock))
 	const parsed = Result.getOrThrow(parseBody(`${before}\n\n## Key points\n\n${pointBlock}\n\n${after}`))
 	const [list] = source.blocks

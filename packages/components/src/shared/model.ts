@@ -69,12 +69,6 @@ function finite(value: unknown, key: string) {
 }
 
 // The keys that open a context menu from the keyboard.
-function isContextKey(value: unknown) {
-	if (!Predicate.hasProperty(value, 'key')) return false
-	if (value.key === 'ContextMenu') return true
-	return value.key === 'F10' && Predicate.hasProperty(value, 'shift') && value.shift === true
-}
-
 export const RowModel = Component.define({
 	message: RowMessage,
 	model: RowState,
@@ -92,10 +86,12 @@ export const RowModel = Component.define({
 			el.on(
 				event,
 				value =>
-					Boolean.match(isContextKey(value), {
-						onFalse: Function.constUndefined,
-						onTrue: () => RowMessage.OpenedMenu({x: undefined, y: undefined})
-					}),
+					Boolean.match(
+						Predicate.hasProperty(value, 'key') &&
+							(value.key === 'ContextMenu' ||
+								(value.key === 'F10' && Predicate.hasProperty(value, 'shift') && value.shift === true)),
+						{onFalse: Function.constUndefined, onTrue: () => RowMessage.OpenedMenu({x: undefined, y: undefined})}
+					),
 				{preventDefault: true}
 			)
 		),

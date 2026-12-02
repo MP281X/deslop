@@ -1,3 +1,4 @@
+// fallow-ignore-file duplicate-export -- Each app owns its folder-named Push service; their context identities and notification policies are distinct.
 import {Schema} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
@@ -10,14 +11,14 @@ import {ChapterIdentity} from '#chapters/contract.ts'
 export type ChapterBundle = typeof ChapterBundle.Type
 export const ChapterBundle = Schema.Literals(['xyz.mp281x.opm', 'xyz.mp281x.opm.dev'])
 
-export class ChapterPushError extends Schema.TaggedError<ChapterPushError>()('PushError', {
+export class PushError extends Schema.TaggedError<PushError>()('PushError', {
 	cause: Schema.optional(Schema.Defect()),
 	message: Schema.String
 }) {}
 
 export const PushRpcs = RpcGroup.make(
 	Rpc.make('push.register', {
-		error: ChapterPushError,
+		error: PushError,
 		payload: Device.insert.mapFields(fields => ({...fields, bundle: ChapterBundle, kind: Schema.Literal('start')}))
 	})
 )

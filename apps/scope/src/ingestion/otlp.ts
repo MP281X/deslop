@@ -5,6 +5,7 @@ import {
 	Duration,
 	Function,
 	HashMap,
+	Match,
 	Number,
 	Option,
 	Predicate,
@@ -15,7 +16,7 @@ import {
 } from 'effect'
 
 import {Nano} from './contract.ts'
-import type {Attribute, ExportedLog, ExportedSpan, LogsRequest, Origin, Resource, TracesRequest} from './contract.ts'
+import type {Attribute, ExportedLog, LogsRequest, Origin, Resource, TracesRequest} from './contract.ts'
 
 import {ReleaseVersion, Runtime, ServiceName, SpanId, TraceId, appName} from '#telemetry/contract.ts'
 import type {Attributes, Log, LogId, Span} from '#telemetry/contract.ts'
@@ -23,70 +24,34 @@ import type {Attributes, Log, LogId, Span} from '#telemetry/contract.ts'
 // A GitHub repository's full name, as GitHub Actions runs are stored under.
 const REPOSITORY = /^[A-Za-z\d][A-Za-z\d-]{0,38}\/[\w.-]{1,100}$/u
 
-// An OTLP attribute's one primitive value, unwrapped; an integer past what a number holds exactly stays the string OTLP sent.
-function primitiveOf(value: unknown) {
-	if (Predicate.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)) return Option.some(value)
-	if (value === null || !Predicate.isObject(value) || Array.isArray(value)) return Option.none<Schema.Json>()
-	const integer = value['intValue']
-	if (Predicate.isNumber(integer)) return Option.some(integer)
-	if (Predicate.isString(integer)) {
-		return Option.some(
-			pipe(
-				Number.parse(integer),
-				Option.filter(parsed => Math.abs(parsed) <= 2 ** 53 - 1),
-				Option.getOrElse(() => integer)
-			)
-		)
-	}
-	const double = value['doubleValue']
-	if (Predicate.isNumber(double)) return Option.some(double)
-	const bool = value['boolValue']
-	if (Predicate.isBoolean(bool)) return Option.some(bool)
-	const string = value['stringValue']
-	if (Predicate.isString(string)) return Option.some(string)
-	return Option.none<Schema.Json>()
-}
-
 // OTLP's attribute list as one object, each primitive unwrapped; an array or map keeps the shape OTLP sent.
 function attributesOf(attributes: readonly Attribute[]) {
-	return Record.fromIterableWith(
-		attributes,
-		attribute => [attribute.key, Option.getOrElse(primitiveOf(attribute.value), () => attribute.value)] as const
-	)
+	return Record.fromIterableWith<Attribute, string, Schema.Json>(attributes, attribute => {
+		// An OTLP attribute's one primitive value, unwrapped; an integer past what a number holds exactly stays the string OTLP sent.
+		const integer = attribute.value['intValue']
+		if (Predicate.isNumber(integer)) return [attribute.key, integer] as const
+		if (Predicate.isString(integer)) {
+			return [
+				attribute.key,
+				pipe(
+					Number.parse(integer),
+					Option.filter(parsed => Math.abs(parsed) <= 2 ** 53 - 1),
+					Option.getOrElse(() => integer)
+				)
+			] as const
+		}
+		const double = attribute.value['doubleValue']
+		if (Predicate.isNumber(double)) return [attribute.key, double] as const
+		const bool = attribute.value['boolValue']
+		if (Predicate.isBoolean(bool)) return [attribute.key, bool] as const
+		const string = attribute.value['stringValue']
+		if (Predicate.isString(string)) return [attribute.key, string] as const
+		return [attribute.key, attribute.value] as const
+	})
 }
 
 function textOf(attributes: Attributes, key: string) {
 	return pipe(attributes, Record.get(key), Option.filter(Predicate.isString))
-}
-
-// Effect names an HTTP span by its method alone: its route, or a client's path, says which request it was; unrouted server hits, mostly scanners, share one name. A machine step is named for its source.
-function spanName(span: ExportedSpan, attributes: Attributes) {
-	const name = Option.getOrElse(span.name, Function.constant(''))
-	if (name === '') return name
-	if (name === 'Machine.invoke') {
-		return pipe(
-			textOf(attributes, 'machine.invoke.source'),
-			Option.filter(String.isNonEmpty),
-			Option.match({onNone: () => name, onSome: source => `Machine.invoke ${source}`})
-		)
-	}
-	if (!Option.contains(textOf(attributes, 'http.request.method'), name)) return name
-	return pipe(
-		textOf(attributes, 'http.route'),
-		Option.filter(String.isNonEmpty),
-		Option.match({
-			onNone: () => {
-				// OTLP's SpanKind 2 is a server answering a request.
-				if (Option.contains(span.kind, 2)) return `${name} (no route)`
-				return pipe(
-					textOf(attributes, 'url.path'),
-					Option.filter(String.isNonEmpty),
-					Option.match({onNone: () => name, onSome: path => `${name} ${path}`})
-				)
-			},
-			onSome: route => `${name} ${route}`
-		})
-	)
 }
 
 // The stored encoding truncates epoch nanoseconds to microseconds, then represents them as fractional milliseconds.
@@ -171,34 +136,9 @@ function leaves(value: Schema.Json): string[] {
 	return Array.flatMap(Record.values(value), leaves)
 }
 
-// A span is denied when every exception event is an AuthError, or its HTTP response is 401 or 403.
-function deniedSpan(attributes: Attributes, exceptions: readonly Attributes[]) {
-	const code = attributes['http.response.status_code']
-	if (code === 401 || code === 403) return true
-	return Array.match(exceptions, {
-		onEmpty: Function.constFalse,
-		onNonEmpty: found =>
-			Array.every(found, exception => Option.contains(textOf(exception, 'exception.type'), 'AuthError'))
-	})
-}
-
 // One span of one trace, however often an export names it.
 function spanKey(item: {readonly span: Span}) {
 	return `${item.span.traceId}:${item.span.spanId}`
-}
-
-// The record of each span that stands for one export, read in order: the last send of a span, except that a CI start never replaces that span's completion sent earlier in it. A span id sent by an app and by CI at once belongs to no sender, and such an export is not promised to end as its records sent one by one would.
-function standing<A extends {readonly span: Span}>(items: readonly A[]) {
-	// Whether the record standing for each span so far is a completion.
-	const [, kept] = Array.mapAccum(items, HashMap.empty<string, boolean>(), (completed, item) => {
-		const late =
-			item.span.runtime === 'ci' &&
-			Option.isNone(item.span.duration) &&
-			pipe(completed, HashMap.get(spanKey(item)), Option.contains(true))
-		if (late) return [completed, Option.none<A>()]
-		return [HashMap.set(completed, spanKey(item), Option.isSome(item.span.duration)), Option.some(item)]
-	})
-	return Record.values(Record.fromIterableBy(Array.getSomes(kept), spanKey))
 }
 
 function readRecords<A>(candidates: readonly Option.Option<A>[]) {
@@ -230,76 +170,117 @@ export function spansOf(payload: TracesRequest, origin: Origin, receivedAt: Date
 		}))
 	)
 
-	const latest = standing(
-		Array.flatMap(groups, group =>
-			Option.match(group.sender, {
-				onNone: () => [],
-				onSome: sender =>
-					Array.map(group.records, span => {
-						const attributes = attributesOf(Option.getOrElse(span.attributes, Array.empty))
-						const exceptions = Option.match(span.events, {
-							onNone: () => [],
-							onSome: events =>
+	// Whether the record standing for each span so far is a completion.
+	const [, kept] = pipe(
+		groups,
+		Array.flatMap(group => {
+			const sender = Option.getOrUndefined(group.sender)
+			if (sender === undefined) return []
+			return Array.map(group.records, span => {
+				const attributes = attributesOf(Option.getOrElse(span.attributes, Array.empty))
+				const name = Option.getOrElse(span.name, Function.constant(''))
+				const method = textOf(attributes, 'http.request.method')
+				const route = Option.getOrUndefined(Option.filter(textOf(attributes, 'http.route'), String.isNonEmpty))
+				const exceptions = Option.match(span.events, {
+					onNone: () => [],
+					onSome: events =>
+						pipe(
+							events,
+							Array.filter(event => event.name === 'exception'),
+							Array.map(event => attributesOf(Option.getOrElse(event.attributes, Array.empty)))
+						)
+				})
+				const failed = Option.exists(span.status, status => Option.contains(status.code, 2))
+				const traceId = TraceId.make(String.toLowerCase(span.traceId))
+				const spanId = SpanId.make(String.toLowerCase(span.spanId))
+				return {
+					links: pipe(
+						span.links,
+						Option.getOrElse(() => []),
+						Array.flatMap(link =>
+							Boolean.match(String.toLowerCase(link.traceId) === traceId, {
+								onFalse: () => [
+									{
+										linkedSpanId: SpanId.make(String.toLowerCase(link.spanId)),
+										linkedTraceId: TraceId.make(String.toLowerCase(link.traceId)),
+										spanId,
+										traceId
+									}
+								],
+								onTrue: () => []
+							})
+						)
+					),
+					span: {
+						...sender,
+						attributes,
+						...spanTiming(span.startTimeUnixNano, span.endTimeUnixNano, group.skew),
+						error: pipe(
+							span.status,
+							Option.flatMap(status => status.message),
+							Option.filter(Predicate.isString),
+							Option.filter(message => failed && String.isNonEmpty(message))
+						),
+						exception: pipe(
+							Array.head(exceptions),
+							Option.flatMap(exception => textOf(exception, 'exception.message')),
+							Option.filter(String.isNonEmpty)
+						),
+						// Effect names an HTTP span by its method alone: its route, or a client's path, says which request it was; unrouted server hits, mostly scanners, share one name. A machine step is named for its source.
+						name: pipe(
+							Match.value(name),
+							Match.when('Machine.invoke', () =>
 								pipe(
-									events,
-									Array.filter(event => event.name === 'exception'),
-									Array.map(event => attributesOf(Option.getOrElse(event.attributes, () => [])))
-								)
-						})
-						const failed = Option.exists(span.status, status => Option.contains(status.code, 2))
-						const traceId = TraceId.make(String.toLowerCase(span.traceId))
-						const spanId = SpanId.make(String.toLowerCase(span.spanId))
-						return {
-							links: pipe(
-								span.links,
-								Option.getOrElse(() => []),
-								Array.flatMap(link =>
-									Boolean.match(String.toLowerCase(link.traceId) === traceId, {
-										onFalse: () => [
-											{
-												linkedSpanId: SpanId.make(String.toLowerCase(link.spanId)),
-												linkedTraceId: TraceId.make(String.toLowerCase(link.traceId)),
-												spanId,
-												traceId
-											}
-										],
-										onTrue: () => []
-									})
+									textOf(attributes, 'machine.invoke.source'),
+									Option.filter(String.isNonEmpty),
+									Option.match({onNone: () => name, onSome: source => `Machine.invoke ${source}`})
 								)
 							),
-							span: {
-								...sender,
-								attributes,
-								...spanTiming(span.startTimeUnixNano, span.endTimeUnixNano, group.skew),
-								error: pipe(
-									span.status,
-									Option.flatMap(status => status.message),
-									Option.filter(Predicate.isString),
-									Option.filter(message => failed && String.isNonEmpty(message))
-								),
-								exception: pipe(
-									Array.head(exceptions),
-									Option.flatMap(exception => textOf(exception, 'exception.message')),
-									Option.filter(String.isNonEmpty)
-								),
-								name: spanName(span, attributes),
-								parentSpanId: Option.map(span.parentSpanId, id => SpanId.make(String.toLowerCase(id))),
-								spanId,
-								status: Boolean.match(failed, {
-									onFalse: Function.constant('ok' as const),
-									onTrue: () =>
-										Boolean.match(deniedSpan(attributes, exceptions), {
-											onFalse: Function.constant('failed' as const),
-											onTrue: Function.constant('denied' as const)
-										})
-								}),
-								traceId
-							} satisfies Span
-						}
-					})
+							Match.orElse(value => {
+								if (value === '' || !Option.contains(method, value)) return value
+								if (route !== undefined) return `${value} ${route}`
+								if (Option.contains(span.kind, 2)) return `${value} (no route)`
+								return pipe(
+									textOf(attributes, 'url.path'),
+									Option.filter(String.isNonEmpty),
+									Option.match({onNone: () => value, onSome: path => `${value} ${path}`})
+								)
+							})
+						),
+						parentSpanId: Option.map(span.parentSpanId, id => SpanId.make(String.toLowerCase(id))),
+						spanId,
+						// A span is denied when every exception event is an AuthError, or its HTTP response is 401 or 403.
+						status: Boolean.match(failed, {
+							onFalse: Function.constant('ok' as const),
+							onTrue: () =>
+								Boolean.match(
+									attributes['http.response.status_code'] === 401 ||
+										attributes['http.response.status_code'] === 403 ||
+										(Array.isReadonlyArrayNonEmpty(exceptions) &&
+											Array.every(exceptions, exception =>
+												Option.contains(textOf(exception, 'exception.type'), 'AuthError')
+											)),
+									{onFalse: Function.constant('failed' as const), onTrue: Function.constant('denied' as const)}
+								)
+						}),
+						traceId
+					} satisfies Span
+				}
 			})
-		)
+		}),
+		// The record of each span that stands for one export, read in order: the last send of a span, except that a CI start never replaces that span's completion sent earlier in it. A span id sent by an app and by CI at once belongs to no sender, and such an export is not promised to end as its records sent one by one would.
+		Array.mapAccum(HashMap.empty<string, boolean>(), (completed, item) => {
+			if (
+				item.span.runtime === 'ci' &&
+				Option.isNone(item.span.duration) &&
+				pipe(completed, HashMap.get(spanKey(item)), Option.contains(true))
+			) {
+				return [completed, Option.none<typeof item>()]
+			}
+			return [HashMap.set(completed, spanKey(item), Option.isSome(item.span.duration)), Option.some(item)]
+		})
 	)
+	const latest = Record.values(Record.fromIterableBy(Array.getSomes(kept), spanKey))
 	return {
 		links: Array.flatMap(latest, item => item.links),
 		rejected: {
@@ -334,18 +315,6 @@ export function logGroups(payload: LogsRequest) {
 	return {groups, malformed: Number.sumAll(Array.map(groups, group => group.malformed))}
 }
 
-// A severity as OTLP's number; a record with only a text level maps onto the same scale.
-function severityOf(number: Option.Option<number>, text: Option.Option<string>) {
-	return Option.getOrElse(number, () => {
-		const level = Option.map(text, String.toUpperCase)
-		if (Option.exists(level, value => value === 'FATAL' || value === 'ERROR')) return 17
-		if (Option.contains(level, 'WARN')) return 13
-		if (Option.contains(level, 'INFO')) return 9
-		if (Option.contains(level, 'DEBUG')) return 5
-		return 0
-	})
-}
-
 // When a log record says it happened: its event time, else when it was observed.
 export function logTimeOf(log: ExportedLog) {
 	return pipe(
@@ -369,7 +338,15 @@ export function logOf(
 		id,
 		message: Option.match(log.body, {onNone: Function.constant(''), onSome: body => Array.join(leaves(body), ' ')}),
 		receivedAt,
-		severity: severityOf(log.severityNumber, log.severityText),
+		// A severity as OTLP's number; a record with only a text level maps onto the same scale.
+		severity: Option.getOrElse(log.severityNumber, () => {
+			const level = Option.map(log.severityText, String.toUpperCase)
+			if (Option.exists(level, value => value === 'FATAL' || value === 'ERROR')) return 17
+			if (Option.contains(level, 'WARN')) return 13
+			if (Option.contains(level, 'INFO')) return 9
+			if (Option.contains(level, 'DEBUG')) return 5
+			return 0
+		}),
 		spanId: Option.map(log.spanId, value => SpanId.make(String.toLowerCase(value))),
 		// A record without an event time happened when it was observed, else when its export arrived.
 		time: Option.match(logTimeOf(log), {onNone: () => receivedAt, onSome: nanos => instantOf(shifted(nanos, skew))}),

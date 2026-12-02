@@ -41,6 +41,17 @@ const fetchNewer = pipe(
 	Effect.ignore({log: 'Warn', message: 'Could not fetch a new version'})
 )
 
+const foreground = Stream.callback<void>(queue =>
+	Effect.acquireRelease(
+		Effect.sync(() =>
+			AppState.addEventListener('change', state => {
+				if (state === 'active') Queue.offerUnsafe(queue, undefined)
+			})
+		),
+		subscription => Effect.sync(() => subscription.remove())
+	)
+)
+
 function report(pending: boolean) {
 	setRestart(
 		Boolean.match(pending, {onFalse: () => Option.none<Effect.Effect<void>>(), onTrue: () => Option.some(restart)})
@@ -57,16 +68,7 @@ export const layerUpdates = Layer.effectDiscard(
 			subscription => Effect.sync(() => subscription.remove())
 		)
 		yield* pipe(
-			Stream.callback<void>(queue =>
-				Effect.acquireRelease(
-					Effect.sync(() =>
-						AppState.addEventListener('change', state => {
-							if (state === 'active') Queue.offerUnsafe(queue, undefined)
-						})
-					),
-					subscription => Effect.sync(() => subscription.remove())
-				)
-			),
+			foreground,
 			Stream.runForEach(() => fetchNewer),
 			Effect.forkScoped
 		)

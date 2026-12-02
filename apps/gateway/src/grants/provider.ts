@@ -1,21 +1,22 @@
-import {Array, Effect, Option, Schema} from 'effect'
-import type {Context} from 'effect'
+import {Array, Effect, Option, Schema, Struct, pipe} from 'effect'
+import type {Context, Scope} from 'effect'
 
 import {
 	discoverAuthorizationServerMetadata,
 	discoverOAuthServerInfo,
 	extractWWWAuthenticateParams,
-	startAuthorization,
-	validateAuthorizationResponseIssuer
+	startAuthorization
 } from '@modelcontextprotocol/client'
-import type {FetchHttpClient, HttpClientResponse} from 'effect/http'
+import type {FetchHttpClient, HttpClient, HttpClientError} from 'effect/http'
+import {HttpClientRequest, HttpClientResponse} from 'effect/http'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import {ServerMetadata} from './contract.ts'
+import {ServerMetadata, connectable, Registration, RegistrationBody, OAuthClient} from './contract.ts'
 import type {ConnectionOAuthState} from './contract.ts'
 
 import {UpstreamError} from '#connections/contract.ts'
+import type {clientMetadata} from '#connections/metadata.ts'
 import {discoveryFetch} from '#network/server.ts'
 
 // The SDK parser reads only this header. The probe's scoped response never hands its body to the SDK.
@@ -89,4 +90,26 @@ export const startFlow = Effect.fnUntraced(function* (
 	})
 })
 
-export {validateAuthorizationResponseIssuer}
+export const registration = Effect.fnUntraced(function* (
+	metadata: ServerMetadata,
+	http: HttpClient.HttpClient.With<HttpClientError.HttpClientError, Scope.Scope>,
+	clientInfo: ReturnType<typeof clientMetadata>,
+	redirect: string
+) {
+	const endpoint = Option.getOrUndefined(metadata.registration_endpoint)
+	if (endpoint === undefined) {
+		yield* connectable(metadata)
+		return OAuthClient.cases.Document.make({})
+	}
+	const registered = yield* pipe(
+		HttpClientRequest.post(endpoint),
+		HttpClientRequest.schemaBodyJson(RegistrationBody)({
+			...Struct.omit(clientInfo, ['client_id']),
+			redirect_uris: [redirect]
+		}),
+		Effect.flatMap(http.execute),
+		Effect.flatMap(HttpClientResponse.schemaBodyJson(Registration)),
+		Effect.scoped
+	)
+	return OAuthClient.cases.Registered.make({clientId: registered.client_id})
+})

@@ -1,10 +1,12 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite+ loads this configuration before an Effect runtime; discover native app boundaries and the test root synchronously.
 import {existsSync} from 'node:fs'
 
-import {Array, Boolean} from 'effect'
+import {Array, Boolean, Record, String} from 'effect'
 
 import {defineConfig} from 'vite-plus'
 
+import components from './packages/components/package.json' with {type: 'json'}
+import runtime from './packages/runtime/package.json' with {type: 'json'}
 import {lint} from './tools/coding-standards/src/lint.ts'
 
 // The apps not yet moved to Deploy's feature layout; every other app and the template must follow it, and each app's migration removes its name here.
@@ -118,10 +120,17 @@ export default defineConfig({
 		ignorePatterns: ['**/*.gen.ts'],
 		overrides: [
 			{
+				files: [
+					...Array.map(Record.values(components.exports), entry => `**/packages/components/${String.slice(2)(entry)}`),
+					...Array.map(Record.values(runtime.exports), entry => `**/packages/runtime/${String.slice(2)(entry)}`)
+				],
+				rules: {'@deslop/coding-standards/no-barrel-module': ['error', 'public-entry']}
+			},
+			{
 				// A source file stays small enough to read whole; a test may be longer.
 				excludeFiles: ['**/*.test.ts', ...Array.map(UNMIGRATED, name => `**/apps/${name}/**`)],
 				files: ['**/apps/*/**', '**/tools/create-app/template/**'],
-				rules: {'eslint/max-lines': ['error', 600]}
+				rules: {'eslint/max-lines': ['error', 400]}
 			},
 			{
 				files: ['**/tools/coding-standards/src/lint.test.ts'],

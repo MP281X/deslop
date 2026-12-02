@@ -83,31 +83,27 @@ export const layerProbeRouter = Layer.effect(
 	HttpRouter.HttpRouter,
 	Effect.gen(function* () {
 		const router = yield* HttpRouter.HttpRouter
-		return Option.match(yield* Effect.serviceOption(AuthorizationProbe), {
-			onNone: () => router,
-			onSome: probe => {
-				function capture(current: HttpRouter.HttpRouter, prefix: string): HttpRouter.HttpRouter {
-					return HttpRouter.HttpRouter.of({
-						...current,
-						add: Effect.fnUntraced(function* (method, path, handler, options) {
-							yield* Ref.update(probe.routes, routes => Array.append(routes, {method, path: `${prefix}${path}`}))
-							return yield* current.add(method, path, handler, options)
-						}),
-						addAll: Effect.fnUntraced(function* (routes) {
-							yield* Ref.update(probe.routes, saved =>
-								Array.appendAll(
-									saved,
-									Array.map(routes, route => ({method: route.method, path: `${prefix}${route.path}`}))
-								)
-							)
-							return yield* current.addAll(routes)
-						}),
-						prefixed: path => capture(current.prefixed(path), `${prefix}${path}`)
-					})
-				}
-				return capture(router, '')
-			}
-		})
+		const probe = Option.getOrUndefined(yield* Effect.serviceOption(AuthorizationProbe))
+		if (probe === undefined) return router
+		const captured = probe.routes
+		function capture(current: HttpRouter.HttpRouter, prefix: string): HttpRouter.HttpRouter {
+			return HttpRouter.HttpRouter.of({
+				...current,
+				add: Effect.fnUntraced(function* (method, path, handler, options) {
+					yield* Ref.update(captured, routes => Array.append(routes, {method, path: `${prefix}${path}`}))
+					return yield* current.add(method, path, handler, options)
+				}),
+				addAll: Effect.fnUntraced(function* (routes) {
+					yield* Ref.update(
+						captured,
+						Array.appendAll(Array.map(routes, route => ({method: route.method, path: `${prefix}${route.path}`})))
+					)
+					return yield* current.addAll(routes)
+				}),
+				prefixed: path => capture(current.prefixed(path), `${prefix}${path}`)
+			})
+		}
+		return capture(router, '')
 	})
 )
 
@@ -129,24 +125,21 @@ export function recordRpcContracts<Rpcs extends Rpc.AnyWithProps>(group: RpcGrou
 
 export function recordToolContracts(contracts: Toolkit.Any) {
 	return Effect.gen(function* () {
-		yield* Option.match(yield* Effect.serviceOption(AuthorizationProbe), {
-			onNone: () => Effect.void,
-			onSome: Effect.fnUntraced(function* (active) {
-				const tools = yield* Effect.forEach(
-					Record.values(contracts.tools),
-					tool =>
-						Effect.gen(function* () {
-							return {
-								name: yield* Schema.decodeUnknownEffect(Schema.String)(tool.name),
-								parametersSchema: tool.parametersSchema,
-								successSchema: tool.successSchema
-							}
-						}),
-					{concurrency: 1}
-				)
-				yield* Ref.update(active.tools, saved => Array.appendAll(saved, tools))
-			})
-		})
+		const active = Option.getOrUndefined(yield* Effect.serviceOption(AuthorizationProbe))
+		if (active === undefined) return
+		const tools = yield* Effect.forEach(
+			Record.values(contracts.tools),
+			tool =>
+				Effect.gen(function* () {
+					return {
+						name: yield* Schema.decodeUnknownEffect(Schema.String)(tool.name),
+						parametersSchema: tool.parametersSchema,
+						successSchema: tool.successSchema
+					}
+				}),
+			{concurrency: 1}
+		)
+		yield* Ref.update(active.tools, Array.appendAll(tools))
 	})
 }
 
@@ -246,6 +239,14 @@ const fixtureAuth = Layer.succeedContext(
 	})
 )
 
+function names(items: readonly {readonly name: string}[]) {
+	return pipe(
+		items,
+		Array.map(tool => tool.name),
+		Array.sort(String.Order)
+	)
+}
+
 // Real routes, handlers and migrations run against fixture identities, isolated configuration and temporary data.
 export function probeServer<A, E>(
 	start: (auth: Layer.Layer<Auth | RpcAuth | RpcAdmin>) => Layer.Layer<A | HttpServer.HttpServer, E>
@@ -282,17 +283,21 @@ export function probeServer<A, E>(
 				Layer.build
 			)
 			const origin = HttpServer.formatAddress(Context.get(context, HttpServer.HttpServer).address)
-			for (const identity of ['member', 'admin']) {
-				const response = yield* pipe(
-					HttpClientRequest.get(`${origin}/api/account`),
-					HttpClientRequest.setHeader('x-probe-caller', identity),
-					HttpClient.execute
-				)
-				const account = yield* HttpClientResponse.schemaBodyJson(Account)(response)
-				if (response.status !== 200 || account.admin !== (identity === 'admin')) {
-					return yield* fail(`${app}: fixture ${identity} was not identified correctly`)
-				}
-			}
+			yield* Effect.forEach(
+				['member', 'admin'],
+				Effect.fnUntraced(function* (identity) {
+					const response = yield* pipe(
+						HttpClientRequest.get(`${origin}/api/account`),
+						HttpClientRequest.setHeader('x-probe-caller', identity),
+						HttpClient.execute
+					)
+					const account = yield* HttpClientResponse.schemaBodyJson(Account)(response)
+					if (response.status !== 200 || account.admin !== (identity === 'admin')) {
+						return yield* fail(`${app}: fixture ${identity} was not identified correctly`)
+					}
+				}),
+				{concurrency: 1, discard: true}
+			)
 			const routes = yield* Ref.get(probe.routes)
 			const rpcs = yield* Ref.get(probe.rpcs)
 			const tools = yield* Ref.get(probe.tools)
@@ -315,23 +320,10 @@ export function probeServer<A, E>(
 				)}]`
 			)
 			if (Array.some(routes, route => route.path === '/mcp')) {
-				const listed = yield* toolsListed(mcpRequest(origin, 'admin', 'tools/list', {}))
-				if (
-					!Schema.toEquivalence(Schema.Array(Schema.String))(
-						pipe(
-							listed.tools,
-							Array.map(tool => tool.name),
-							Array.sort(String.Order)
-						),
-						pipe(
-							tools,
-							Array.map(tool => tool.name),
-							Array.sort(String.Order)
-						)
-					)
-				) {
-					return yield* fail(`${app}: tools/list does not match tool contracts`)
-				}
+				yield* Effect.flatMap(toolsListed(mcpRequest(origin, 'admin', 'tools/list', {})), listed => {
+					if (Schema.toEquivalence(Schema.Array(Schema.String))(names(listed.tools), names(tools))) return Effect.void
+					return fail(`${app}: tools/list does not match tool contracts`)
+				})
 			}
 			// Every exception names a surface this app registers, so the inventory changes with its routes.
 			const registered = [
@@ -366,25 +358,29 @@ export function probeServer<A, E>(
 							return yield* Effect.provideContext(
 								Effect.gen(function* () {
 									if (RpcSchema.isStreamSchema(rpc.contract.successSchema)) {
-										const client = yield* RpcClient.make(
-											RpcGroup.make(
-												Rpc.make(rpc.name, {
-													...encoded,
-													stream: true,
-													success: Schema.toEncoded(rpc.contract.successSchema.success)
-												})
+										return yield* Effect.flatMap(
+											Stream.runHead(
+												(yield* RpcClient.make(
+													RpcGroup.make(
+														Rpc.make(rpc.name, {
+															...encoded,
+															stream: true,
+															success: Schema.toEncoded(rpc.contract.successSchema.success)
+														})
+													),
+													{flatten: true}
+												))(rpc.name, input, options)
 											),
-											{flatten: true}
+											Effect.fromOption
 										)
-										return yield* Effect.flatMap(Stream.runHead(client(rpc.name, input, options)), Effect.fromOption)
 									}
-									const client = yield* RpcClient.make(
+
+									return yield* (yield* RpcClient.make(
 										RpcGroup.make(
 											Rpc.make(rpc.name, {...encoded, success: Schema.toEncoded(rpc.contract.successSchema)})
 										),
 										{flatten: true}
-									)
-									return yield* client(rpc.name, input, options)
+									))(rpc.name, input, options)
 								}),
 								yield* Layer.build(
 									pipe(
@@ -401,57 +397,52 @@ export function probeServer<A, E>(
 				)
 			}
 			for (const caller of Caller.literals) {
-				yield* Effect.forEach(
-					routes,
-					route =>
-						Effect.gen(function* () {
-							const path = pipe(
-								route.path,
-								String.replaceAll(':index', '0'),
-								String.replaceAll(/:[a-zA-Z]+/gu, 'probe'),
-								String.replaceAll('*', 'probe')
+				for (const route of routes) {
+					const path = pipe(
+						route.path,
+						String.replaceAll(':index', '0'),
+						String.replaceAll(/:[a-zA-Z]+/gu, 'probe'),
+						String.replaceAll('*', 'probe')
+					)
+					const methods = Boolean.match(route.method === '*', {
+						onFalse: () => Array.filter(Array.fromIterable(HttpMethod.all), method => method === route.method),
+						onTrue: () => Array.fromIterable(HttpMethod.all)
+					})
+					if (Array.isReadonlyArrayEmpty(methods)) return yield* fail(`Unprobed HTTP method ${route.method}`)
+					for (const method of methods) {
+						// A request comes from the app's own page, so a refusal is authorization's, not the cross-site guard's; MCP refuses pages and answers agents, which send no Origin.
+						const request = pipe(
+							HttpClientRequest.make(method)(`${origin}${path}`, {
+								headers: {
+									'x-probe-caller': caller,
+									...Boolean.match(route.path === MCP_PATH, {
+										onFalse: () => ({origin: canonical, 'sec-fetch-site': 'same-origin'}),
+										onTrue: () => ({})
+									})
+								},
+								urlParams: {code: 'probe', id: 'probe', state: 'probe'}
+							}),
+							fixture =>
+								Boolean.match(app === 'scope' && method === 'POST' && route.path === '/v1/traces', {
+									onFalse: () => HttpClientRequest.bodyJson(fixture, {}),
+									onTrue: () => Effect.flatMap(traceExport, body => HttpClientRequest.bodyJson(fixture, body))
+								}),
+							Effect.flatMap(HttpClient.execute),
+							Effect.flatMap(response =>
+								Effect.map(response.text, text => ({
+									location: Option.fromUndefinedOr(response.headers['location']),
+									status: response.status,
+									text
+								}))
 							)
-							const methods = Boolean.match(route.method === '*', {
-								onFalse: () => Array.filter(Array.fromIterable(HttpMethod.all), method => method === route.method),
-								onTrue: () => Array.fromIterable(HttpMethod.all)
-							})
-							if (Array.isReadonlyArrayEmpty(methods)) return yield* fail(`Unprobed HTTP method ${route.method}`)
-							for (const method of methods) {
-								// A request comes from the app's own page, so a refusal is authorization's, not the cross-site guard's; MCP refuses pages and answers agents, which send no Origin.
-								const request = pipe(
-									HttpClientRequest.make(method)(`${origin}${path}`, {
-										headers: {
-											'x-probe-caller': caller,
-											...Boolean.match(route.path === MCP_PATH, {
-												onFalse: () => ({origin: canonical, 'sec-fetch-site': 'same-origin'}),
-												onTrue: () => ({})
-											})
-										},
-										urlParams: {code: 'probe', id: 'probe', state: 'probe'}
-									}),
-									fixture =>
-										Boolean.match(app === 'scope' && method === 'POST' && route.path === '/v1/traces', {
-											onFalse: () => HttpClientRequest.bodyJson(fixture, {}),
-											onTrue: () => Effect.flatMap(traceExport, body => HttpClientRequest.bodyJson(fixture, body))
-										}),
-									Effect.flatMap(HttpClient.execute),
-									Effect.flatMap(response =>
-										Effect.map(response.text, text => ({
-											location: Option.fromUndefinedOr(response.headers['location']),
-											status: response.status,
-											text
-										}))
-									)
-								)
-								yield* verify(
-									`http ${route.method} ${route.path}`,
-									caller,
-									httpOutcome(canonical, app, method, route.path, request)
-								)
-							}
-						}),
-					{concurrency: 1, discard: true}
-				)
+						)
+						yield* verify(
+							`http ${route.method} ${route.path}`,
+							caller,
+							httpOutcome(canonical, app, method, route.path, request)
+						)
+					}
+				}
 				yield* Effect.forEach(rpcs, rpc => rpcAnswer(rpc, caller), {concurrency: 1, discard: true})
 				yield* Effect.forEach(
 					tools,

@@ -1,4 +1,18 @@
-import {ByteSize, Context, Duration, Effect, Exit, Layer, Option, RcMap, Schema, Scope, Semaphore, pipe} from 'effect'
+import {
+	ByteSize,
+	Context,
+	Duration,
+	Effect,
+	Exit,
+	Layer,
+	Option,
+	RcMap,
+	Result,
+	Schema,
+	Scope,
+	Semaphore,
+	pipe
+} from 'effect'
 
 import {McpClient, McpClientError, McpProtocol, McpSchema} from 'effect/ai'
 import {FetchHttpClient, Headers, HttpClient, HttpClientRequest} from 'effect/http'
@@ -147,6 +161,41 @@ const makeSessions = Effect.fnUntraced(function* (
 	const slots = yield* RcMap.make({lookup: (_url: string) => Semaphore.make(8)})
 	// A session no borrower has used for an hour ends, including sessions started by a failed Add.
 	const sessions = yield* RcMap.make({idleTimeToLive: Duration.hours(1), lookup: connect})
+	const execute = Effect.fnUntraced(function* <A>(
+		authorize: Effect.Effect<{headers: Headers.Headers; url: string}, AuthError>,
+		run: (upstream: Upstream) => Effect.Effect<A, ClientError>
+	) {
+		// Removal, replacement and expiry are checked again before a rejected session is reopened.
+		const access = yield* authorize
+		const lock = yield* RcMap.get(locks, access.url)
+		const session = yield* pipe(
+			acquireSession(sessions, access.url, lock),
+			Effect.provideService(accessHeaders, access.headers),
+			Effect.mapError(error => failureOf(error, false))
+		)
+		// A slow upstream action must not hold up discovery or another action.
+		const result = yield* pipe(
+			run(session),
+			Semaphore.withPermit(yield* RcMap.get(slots, access.url)),
+			Effect.timeout(ACTION_DEADLINE),
+			Effect.provideService(accessHeaders, access.headers),
+			Effect.result
+		)
+		if (Result.isSuccess(result)) return result.success
+		const failure = failureOf(result.failure, session.expired(result.failure))
+		if (failure.expired || failure.unauthorized) {
+			yield* Semaphore.withPermit(
+				lock,
+				Effect.gen(function* () {
+					// A delayed failure from an old session must not invalidate a newer one.
+					if (Option.getOrUndefined(yield* RcMap.getOption(sessions, access.url)) === session) {
+						yield* RcMap.invalidate(sessions, access.url)
+					}
+				})
+			)
+		}
+		return yield* failure
+	})
 	return {
 		forget: Effect.fn('Upstreams.forget')(function* (url: string) {
 			yield* Semaphore.withPermit(yield* RcMap.get(locks, url), RcMap.invalidate(sessions, url))
@@ -157,46 +206,18 @@ const makeSessions = Effect.fnUntraced(function* (
 			// Replaces a refused bearer before the one retry a 401 earns; without it, a 401 is final.
 			renew: Option.Option<Effect.Effect<void, AuthError>>
 		) {
-			const execute = Effect.gen(function* () {
-				// Removal, replacement and expiry are checked again before a rejected session is reopened.
-				const access = yield* authorize
-				const lock = yield* RcMap.get(locks, access.url)
-				const session = yield* pipe(
-					acquireSession(sessions, access.url, lock),
-					Effect.provideService(accessHeaders, access.headers),
-					Effect.mapError(error => failureOf(error, false))
-				)
-				// A slow upstream action must not hold up discovery or another action.
-				return yield* pipe(
-					run(session),
-					Semaphore.withPermit(yield* RcMap.get(slots, access.url)),
-					Effect.timeout(ACTION_DEADLINE),
-					Effect.provideService(accessHeaders, access.headers),
-					Effect.mapError(error => failureOf(error, session.expired(error))),
-					Effect.tapError(failure => {
-						if (!failure.expired && !failure.unauthorized) return Effect.void
-						return Semaphore.withPermit(
-							lock,
-							Effect.gen(function* () {
-								// A delayed failure from an old session must not invalidate a newer one.
-								if (Option.exists(yield* RcMap.getOption(sessions, access.url), value => value === session)) {
-									yield* RcMap.invalidate(sessions, access.url)
-								}
-							})
-						)
-					})
-				)
-			})
 			// Only these two answers prove the request never ran, so either earns exactly one more try.
-			return yield* Effect.catchTag(execute, 'UpstreamExchangeError', failure => {
-				if (failure.expired) return execute
-				return pipe(
-					renew,
-					Option.filter(() => failure.unauthorized),
-					Option.map(replace => Effect.andThen(replace, execute)),
-					Option.getOrElse(() => Effect.fail(failure))
-				)
-			})
+			const result = yield* Effect.result(execute(authorize, run))
+			if (Result.isSuccess(result)) return result.success
+			if (Schema.is(UpstreamExchangeError)(result.failure)) {
+				if (result.failure.expired) return yield* execute(authorize, run)
+				const replace = Option.getOrUndefined(renew)
+				if (result.failure.unauthorized && replace !== undefined) {
+					yield* replace
+					return yield* execute(authorize, run)
+				}
+			}
+			return yield* result.failure
 		}, Effect.scoped)
 	}
 })

@@ -19,15 +19,21 @@
 	"imports": {
 		"#activities/*": "./src/activities/*",
 		"#app": "./src/app.ts",
+		"#board/*": "./src/board/*",
+		"#capture/*": "./src/capture/*",
+		"#connections/*": "./src/connections/*",
 		"#contracts": "./src/contracts.ts",
 		"#flights/*": "./src/flights/*",
 		"#itinerary/*": "./src/itinerary/*",
+		"#journey/*": "./src/journey/*",
+		"#pass/*": "./src/pass/*",
 		"#push/*": "./src/push/*",
 		"#reads": "./src/reads.ts",
 		"#rounds/*": "./src/rounds/*",
 		"#tracking/*": "./src/tracking/*",
 		"#view": "./src/view.ts",
-		"#web/*": "./src/web/*"
+		"#web/*": "./src/web/*",
+		"#workspace/*": "./src/workspace/*"
 	},
 	"publishConfig": {
 		"access": "public"

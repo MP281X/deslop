@@ -32,14 +32,6 @@ import {DeployError} from '#machine/contract.ts'
 export const CADDY_ADMIN_PORT = 20_219
 
 // A stop waits at most ten seconds for open connections such as WebSockets, never forever.
-function caddyConfig(rows: readonly Exposure[], storage: string) {
-	return `{\n\tadmin 127.0.0.1:${CADDY_ADMIN_PORT}\n\tgrace_period 10s\n\tpersist_config off\n\tstorage file_system {\n\t\troot ${Schema.encodeSync(Schema.fromJsonString(Schema.String))(storage)}\n\t}\n}\n\n${pipe(
-		rows,
-		Array.filter(row => row.kind === 'public'),
-		Array.map(row => `${row.hostname} {\n\tencode\n\treverse_proxy 127.0.0.1:${row.port}\n}\n`),
-		Array.join('\n')
-	)}`
-}
 
 function asDeployError<A, E, R>(effect: Effect.Effect<A, E, R>) {
 	return Effect.mapError(effect, cause =>
@@ -106,7 +98,15 @@ export class Proxies extends Context.Service<
 					yield* fs.makeDirectory(path.join(directory, 'caddy'), {mode: 0o700, recursive: true})
 					const staged = yield* fs.makeTempFileScoped({directory, prefix: 'Caddyfile.'})
 					yield* fs.chmod(staged, 0o600)
-					yield* fs.writeFileString(staged, caddyConfig(rows, path.join(directory, 'caddy')))
+					yield* fs.writeFileString(
+						staged,
+						`{\n\tadmin 127.0.0.1:${CADDY_ADMIN_PORT}\n\tgrace_period 10s\n\tpersist_config off\n\tstorage file_system {\n\t\troot ${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.String))(path.join(directory, 'caddy'))}\n\t}\n}\n\n${pipe(
+							rows,
+							Array.filter(row => row.kind === 'public'),
+							Array.map(row => `${row.hostname} {\n\tencode\n\treverse_proxy 127.0.0.1:${row.port}\n}\n`),
+							Array.join('\n')
+						)}`
+					)
 					yield* run(binary, ['validate', '--config', staged, '--adapter', 'caddyfile'])
 					return {binary, staged}
 				})

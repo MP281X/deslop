@@ -82,26 +82,16 @@ const makeReads = Effect.fnUntraced(function* () {
 
 	const inventoryAtom = liveAtom(Client, 'inventory.watch')
 	const logsAtoms = Atom.family((id: AppId) => liveAtom(Client, 'inventory.logs', {id}))
-	const metricsAtoms = Atom.family((range: TimeFrame) =>
-		Client.runtime.atom(get =>
-			keepValueThroughOutages(
-				get,
-				machineHistoryFrames(
-					Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: timeFrameDuration(range)})))
-				),
-				reconnectOnDrop
-			)
+	const metricsAtoms = Atom.family((range: TimeFrame) => {
+		const frames = machineHistoryFrames(
+			Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: timeFrameDuration(range)})))
 		)
-	)
-	const appAtoms = Atom.family((id: AppId) =>
-		Client.runtime.atom(get =>
-			keepValueThroughOutages(
-				get,
-				appHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.app', {id})))),
-				reconnectOnDrop
-			)
-		)
-	)
+		return Client.runtime.atom(get => keepValueThroughOutages(get, frames, reconnectOnDrop))
+	})
+	const appAtoms = Atom.family((id: AppId) => {
+		const frames = appHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.app', {id}))))
+		return Client.runtime.atom(get => keepValueThroughOutages(get, frames, reconnectOnDrop))
+	})
 	const operationAtom = Client.runtime.fn((request: Operation) =>
 		Effect.flatMap(Client, call =>
 			Operation.match(request, {

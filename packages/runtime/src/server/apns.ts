@@ -161,7 +161,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 					channel: Option.fromNullishOr(response.headers['apns-channel-id']),
 					reason: pipe(
 						HttpClientResponse.schemaBodyJson(Refusal)(response),
-						Effect.map(body => body.reason),
+						Effect.map(Struct.get('reason')),
 						Effect.option
 					),
 					status: response.status
@@ -180,7 +180,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			const answer = apnsAnswer(reply)
 			const receivedAt = yield* DateTime.now
 			yield* Ref.update(retrying, cached => {
-				const current = HashMap.filter(cached, entry => DateTime.isGreaterThan(entry.until, receivedAt))
+				const current = HashMap.filter(cached, Function.flow(Struct.get('until'), DateTime.isGreaterThan(receivedAt)))
 				if (!ApnsAnswer.isAnyOf(['Retry'])(answer)) return HashMap.remove(current, key)
 				return HashMap.set(current, key, {
 					answer,

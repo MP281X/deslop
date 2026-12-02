@@ -63,17 +63,20 @@ it.layer(NodeServices.layer)(test => {
 					)
 			})
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const context = yield* pipe(
-				Metrics.layer,
-				Layer.provide([
-					files,
-					Layer.mock(Inventory, {appProcesses: Effect.map(DateTime.now, time => ({readings: [], time}))}),
-					Layer.mock(ChildProcessSpawner, {spawn: Function.constant(Effect.never)})
-				]),
-				Layer.provide(layerDataStore(folder)),
-				Layer.build
+
+			const metrics = Context.get(
+				yield* pipe(
+					Metrics.layer,
+					Layer.provide([
+						files,
+						Layer.mock(Inventory, {appProcesses: Effect.map(DateTime.now, time => ({readings: [], time}))}),
+						Layer.mock(ChildProcessSpawner, {spawn: Function.constant(Effect.never)})
+					]),
+					Layer.provide(layerDataStore(folder)),
+					Layer.build
+				),
+				Metrics
 			)
-			const metrics = Context.get(context, Metrics)
 			const read = metrics.read({minutes: Duration.minutes(10)})
 			const warning = Option.some('Per-app metrics exceeded their sampling window.')
 

@@ -34,24 +34,6 @@ export type StashUi<H, C, S> = Components<H, C, S> &
 
 type Entry = Reader['related'][number]
 
-function queueNoticeOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
-	if (screen.stale) return undefined
-	if (screen.queueNotice === 'failed') {
-		return ui.notice(
-			host,
-			Boolean.match(screen.searching, {
-				onFalse: Function.constant('Couldn’t load notes'),
-				onTrue: Function.constant('Couldn’t search notes')
-			}),
-			screen.retry
-		)
-	}
-	if (screen.queueNotice === 'no-match') {
-		return ui.message(host, 'No notes match', [ui.button(host, {label: 'Clear filters', press: screen.clearFilters})])
-	}
-	return undefined
-}
-
 // A note as the shared row draws it, Mail style: its source and time, title and summary, its picture at the trailing edge when it has one, and a menu that names it.
 function noteRow<H, C, S>(
 	host: H,
@@ -75,154 +57,178 @@ function noteRow<H, C, S>(
 	})
 }
 
-// What takes the notes' place: the shell's sign-in, refusal or page that is not one, or an outage.
-function gateOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
+export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
+	// What takes the notes' place: the shell's sign-in, refusal or page that is not one, or an outage.
 	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
-	if (!screen.failed) return undefined
-	return problemScreen(host, ui, {retry: screen.retry, text: 'Couldn’t connect to Stash'})
-}
-
-// The notes that share a tag with the open one, once its body has arrived.
-function relatedOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>, note: Reader) {
-	if (note.loading || Array.isReadonlyArrayEmpty(note.related)) return undefined
-	return ui.section(
+	if (screen.failed) {
+		const failed = problemScreen(host, ui, {retry: screen.retry, text: 'Couldn’t connect to Stash'})
+		if (failed !== undefined) return failed
+	}
+	return ui.stage(
 		host,
-		'Related notes',
-		ui.view(
-			host,
-			{},
-			Array.map(note.related, entry => noteRow(host, screen, ui, entry, undefined))
-		)
-	)
-}
-
-function detailOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
-	if (screen.detailLoading) return {state: {state: 'loading'}} satisfies ListOptions<C>['detail']
-	if (screen.detailFailed) {
-		return {
-			state: {retry: screen.retry, state: 'failed', text: 'Couldn’t load the note'}
-		} satisfies ListOptions<C>['detail']
-	}
-	const note = screen.detail
-	if (note === undefined) return undefined
-	return {
-		content: readerOf(host, screen, ui, note, relatedOf(host, screen, ui, note)),
-		heading: Boolean.match(note.denied, {onFalse: () => ({title: note.title}), onTrue: Function.constUndefined}),
-		state: {state: 'ready'},
-		toolbar: {actions: screen.detailActions, choose: screen.choose}
-	} satisfies ListOptions<C>['detail']
-}
-
-function composeSheet<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
-	const sheet = ui.sheet(host, screen)
-	return {
-		...sheet,
-		body: Option.match(Option.fromUndefinedOr(screen.saveProblem), {
-			onNone: () => [sheet.body],
-			onSome: report => [
-				sheet.body,
-				ui.paragraph(host, report, true),
-				ui.button(host, {label: 'Dismiss', press: screen.dismissSaveProblem})
-			]
-		}),
-		dismiss: screen.dismiss,
-		label: 'New note',
-		open: screen.composing,
-		pending: screen.pending
-	}
-}
-
-function panesOf<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
-	return {
-		...pipe(
-			Option.fromUndefinedOr(screen.detail),
-			Option.map(note => ({defaultId: note.id})),
-			Option.getOrElse(() => ({}))
-		),
-		detail: detailOf(host, screen, ui),
-		list: {
-			bottom: ui.listBar(host, screen),
-			empty: ui.empty(host, {line: 'Tap to paste a link', mark: MARK, press: screen.paste}),
-			leading: ui.image(host, {pixel: true, size: 22, source: MARK}),
-			rows: Boolean.match(screen.queueEmpty, {
-				onFalse: () => (activeId: Selection['id']) =>
-					ui.list(
-						host,
-						screen,
-						[
-							...Array.fromOption(
-								Option.map(Option.fromUndefinedOr(screen.list.chart), chart => ui.stacked(host, chart))
-							),
-							...Array.map(screen.list.groups, group =>
-								ui.view(host, {key: group.key}, [
+		screen,
+		{
+			...pipe(
+				Option.fromUndefinedOr(screen.detail),
+				Option.map(note => ({defaultId: note.id})),
+				Option.getOrElse(() => ({}))
+			),
+			detail: Boolean.match(screen.detailLoading, {
+				onFalse: () => {
+					if (screen.detailFailed) {
+						return {state: {retry: screen.retry, state: 'failed', text: 'Couldn’t load the note'}} as const
+					}
+					const note = screen.detail
+					if (note === undefined) return undefined
+					return {
+						content: readerOf(
+							host,
+							screen,
+							ui,
+							note,
+							// The notes that share a tag with the open one, once its body has arrived.
+							Boolean.match(note.loading || Array.isReadonlyArrayEmpty(note.related), {
+								onFalse: () =>
 									ui.section(
 										host,
-										group.title,
+										'Related notes',
 										ui.view(
 											host,
 											{},
-											Array.map(group.rows, entry => noteRow(host, screen, ui, entry, activeId, true))
+											Array.map(note.related, entry => noteRow(host, screen, ui, entry, undefined))
 										)
-									)
-								])
-							)
-						],
-						queueNoticeOf(host, screen, ui)
-					),
-				onTrue: Function.constUndefined
-			}),
-			state: Boolean.match(screen.list.loading, {
-				onFalse: () =>
-					Boolean.match(
-						screen.stale &&
-							!(screen.savedQueue && screen.selection.id !== undefined && screen.detail?.retry === SAVED_VIEW),
-						{
-							onFalse: () => ({state: 'ready'}),
-							onTrue: () => ({
-								retry: screen.retry,
-								state: 'stale',
-								text: Boolean.match(screen.savedQueue, {
-									onFalse: () =>
-										Boolean.match(screen.searching, {
-											onFalse: Function.constant('Couldn’t refresh notes'),
-											onTrue: Function.constant('Couldn’t refresh search')
-										}),
-									onTrue: Function.constant(SAVED_VIEW)
-								})
+									),
+								onTrue: Function.constUndefined
 							})
-						}
-					),
-				onTrue: () => ({state: 'loading'})
+						),
+						heading: Boolean.match(note.denied, {
+							onFalse: () => ({title: note.title}),
+							onTrue: Function.constUndefined
+						}),
+						state: {state: 'ready'},
+						toolbar: {actions: screen.detailActions, choose: screen.choose}
+					} satisfies ListOptions<C>['detail']
+				},
+				onTrue: () => ({state: {state: 'loading'}}) as const
 			}),
-			title: 'Stash',
-			toolbar: {actions: screen.queueActions, choose: screen.choose},
-			top: ui.header(host, screen)
-		},
-		search: {
-			clear: screen.clearSearch,
-			input: screen.searchInput,
-			label: 'Search saved words',
-			value: screen.searchText
-		},
-		selection: screen.selection,
-		sheet: Option.match(Option.fromUndefinedOr(screen.deletion), {
-			onNone: () => composeSheet(host, screen, ui),
-			onSome: request =>
-				destructiveConfirmation(host, ui, {
-					action: 'Delete',
-					confirm: screen.confirmDelete,
-					dismiss: screen.dismissDelete,
-					label: `Delete ${request.name}?`,
-					pending: screen.pending,
-					pendingLabel: 'Deleting…'
-				})
-		})
-	} satisfies ListOptions<C> & Pick<TabbedListOptions<C>, 'search'>
-}
-
-export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, C, S>) {
-	const gate = gateOf(host, screen, ui)
-	if (gate !== undefined) return gate
-	return ui.stage(host, screen, panesOf(host, screen, ui), accountNotice(host, ui, screen.accountSignOut.problem))
+			list: {
+				bottom: ui.listBar(host, screen),
+				empty: ui.empty(host, {line: 'Tap to paste a link', mark: MARK, press: screen.paste}),
+				leading: ui.image(host, {pixel: true, size: 22, source: MARK}),
+				rows: Boolean.match(screen.queueEmpty, {
+					onFalse: () => (activeId: Selection['id']) => {
+						const notice = Boolean.match(screen.stale, {
+							onFalse: () => {
+								if (screen.queueNotice === 'failed') {
+									return ui.notice(
+										host,
+										Boolean.match(screen.searching, {
+											onFalse: Function.constant('Couldn’t load notes'),
+											onTrue: Function.constant('Couldn’t search notes')
+										}),
+										screen.retry
+									)
+								}
+								if (screen.queueNotice === 'no-match') {
+									return ui.message(host, 'No notes match', [
+										ui.button(host, {label: 'Clear filters', press: screen.clearFilters})
+									])
+								}
+								return undefined
+							},
+							onTrue: Function.constUndefined
+						})
+						return ui.list(
+							host,
+							screen,
+							[
+								...Array.fromOption(
+									Option.map(Option.fromUndefinedOr(screen.list.chart), chart => ui.stacked(host, chart))
+								),
+								...Array.map(screen.list.groups, group =>
+									ui.view(host, {key: group.key}, [
+										ui.section(
+											host,
+											group.title,
+											ui.view(
+												host,
+												{},
+												Array.map(group.rows, entry => noteRow(host, screen, ui, entry, activeId, true))
+											)
+										)
+									])
+								)
+							],
+							notice
+						)
+					},
+					onTrue: Function.constUndefined
+				}),
+				state: Boolean.match(screen.list.loading, {
+					onFalse: () =>
+						Boolean.match(
+							screen.stale &&
+								!(screen.savedQueue && screen.selection.id !== undefined && screen.detail?.retry === SAVED_VIEW),
+							{
+								onFalse: () => ({state: 'ready'}),
+								onTrue: () => ({
+									retry: screen.retry,
+									state: 'stale',
+									text: Boolean.match(screen.savedQueue, {
+										onFalse: () =>
+											Boolean.match(screen.searching, {
+												onFalse: Function.constant('Couldn’t refresh notes'),
+												onTrue: Function.constant('Couldn’t refresh search')
+											}),
+										onTrue: Function.constant(SAVED_VIEW)
+									})
+								})
+							}
+						),
+					onTrue: () => ({state: 'loading'})
+				}),
+				title: 'Stash',
+				toolbar: {actions: screen.queueActions, choose: screen.choose},
+				top: ui.header(host, screen)
+			},
+			search: {
+				clear: screen.clearSearch,
+				input: screen.searchInput,
+				label: 'Search saved words',
+				value: screen.searchText
+			},
+			selection: screen.selection,
+			sheet: Option.match(Option.fromUndefinedOr(screen.deletion), {
+				onNone: () => {
+					const sheet = ui.sheet(host, screen)
+					return {
+						...sheet,
+						body: Option.match(Option.fromUndefinedOr(screen.saveProblem), {
+							onNone: () => [sheet.body],
+							onSome: report => [
+								sheet.body,
+								ui.paragraph(host, report, true),
+								ui.button(host, {label: 'Dismiss', press: screen.dismissSaveProblem})
+							]
+						}),
+						dismiss: screen.dismiss,
+						label: 'New note',
+						open: screen.composing,
+						pending: screen.pending
+					}
+				},
+				onSome: request =>
+					destructiveConfirmation(host, ui, {
+						action: 'Delete',
+						confirm: screen.confirmDelete,
+						dismiss: screen.dismissDelete,
+						label: `Delete ${request.name}?`,
+						pending: screen.pending,
+						pendingLabel: 'Deleting…'
+					})
+			})
+		} satisfies ListOptions<C> & Pick<TabbedListOptions<C>, 'search'>,
+		accountNotice(host, ui, screen.accountSignOut.problem)
+	)
 }

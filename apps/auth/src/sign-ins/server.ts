@@ -24,6 +24,9 @@ import {Identity} from '#identity/server.ts'
 import {People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 
+function invalid(cause: unknown) {
+	return AuthError.make({cause, error: 'access_denied', message: 'Invalid GitHub callback'})
+}
 export function loginCookie(state: string) {
 	return `__Host-login-${state}`
 }
@@ -86,38 +89,34 @@ export class SignIns extends Context.Service<
 				finish: Effect.fn('SignIns.finish')(function* (query, headers) {
 					const state = yield* Effect.mapError(
 						Schema.decodeUnknownEffect(GitHubOAuthState)(query.get('state')),
-						cause => AuthError.make({cause, error: 'access_denied', message: 'Invalid GitHub callback'})
+						invalid
 					)
 					const pending = yield* github.resume(state, sealedBy(headers, state))
 					// Only a flow this browser started hears why GitHub ended it; a callback that matches none is refused above.
 					return yield* pipe(
-						Effect.succeed(query),
-						Effect.filterOrFail(
-							params => !params.has('error'),
-							() => AuthError.make({error: 'access_denied', message: 'GitHub sign-in was cancelled'})
-						),
-						Effect.flatMap(params =>
-							Effect.mapError(Schema.decodeUnknownEffect(CallbackParams)(Record.fromEntries(params)), cause =>
-								AuthError.make({cause, error: 'access_denied', message: 'Invalid GitHub callback'})
+						Effect.gen(function* () {
+							if (query.has('error')) {
+								return yield* AuthError.make({error: 'access_denied', message: 'GitHub sign-in was cancelled'})
+							}
+							const params = yield* Effect.mapError(
+								Schema.decodeUnknownEffect(CallbackParams)(Record.fromEntries(query)),
+								invalid
 							)
-						),
-						Effect.flatMap(params => github.finish(params.code, pending)),
-						// The person, their session and the answer they get commit together, so an admin's decision lands before or after the whole sign-in.
-						Effect.flatMap(profile =>
-							sql.withTransaction(
-								Effect.gen(function* () {
-									const secret = yield* sessions.create(
-										(yield* people.register(
-											{id: UserId.make(`github:${profile.id}`), name: profile.login},
-											profile.name,
-											false
-										)).id,
-										Option.fromNullishOr(headers[CLIENT_HEADER]),
-										headers['user-agent'] ?? 'Browser'
-									)
-									return {role: (yield* accountFor(secret, 'use')).role, secret}
-								})
-							)
+							return yield* github.finish(params.code, pending)
+						}),
+						Effect.flatMap(
+							Effect.fnUntraced(function* (profile) {
+								const secret = yield* sessions.create(
+									(yield* people.register(
+										{id: UserId.make(`github:${profile.id}`), name: profile.login},
+										profile.name,
+										false
+									)).id,
+									Option.fromNullishOr(headers[CLIENT_HEADER]),
+									headers['user-agent'] ?? 'Browser'
+								)
+								return {role: (yield* accountFor(secret, 'use')).role, secret}
+							}, sql.withTransaction)
 						),
 						asAuthError('Cannot finish the sign-in'),
 						Effect.flatMap(

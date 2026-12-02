@@ -150,7 +150,7 @@ export function flightTracking(
 	// The provider can return an earlier snapshot of the same operation. It is not a newer observation.
 	if (prior !== undefined && Option.isSome(same) && PHASE_ORDER[state] < PHASE_ORDER[prior.state]) return prior
 	const gate = text(answer.gate_origin)
-	const tracking: FlightTracking = {
+	return {
 		aircraft: text(answer.aircraft_type),
 		arrivalActual: Option.orElse(answer.actual_in, () => answer.actual_on),
 		arrivalEstimated: answer.estimated_in,
@@ -168,7 +168,7 @@ export function flightTracking(
 					pipe(
 						last,
 						Option.flatMap(previous => previous.previousGate),
-						Option.filter(() => Option.exists(last, previous => Option.contains(previous.departureGate, current)))
+						Option.filter(() => prior !== undefined && Option.contains(prior.departureGate, current))
 					)
 				)
 			)
@@ -176,19 +176,15 @@ export function flightTracking(
 		providerId: Option.some(answer.fa_flight_id),
 		state,
 		takeoffActual: Option.orElse(answer.actual_off, () => Option.flatMap(same, previous => previous.takeoffActual))
-	}
-	return tracking
-}
-
-// Whether `wait` passed since the later of the saved report and the last attempt: an attempt counts answered or not, so a failing provider is asked on the same schedule, and the report counts after a restart, which forgets the attempts.
-function waited(flight: Flight, now: DateTime.Utc, attemptedAt: Option.Option<DateTime.Utc>, wait: Duration.Duration) {
-	return Array.match(Array.getSomes([Option.map(flight.live, live => live.checkedAt), attemptedAt]), {
-		onEmpty: Function.constTrue,
-		onNonEmpty: times =>
-			pipe(Array.max(times, DateTime.Order), DateTime.distance(now), Duration.isGreaterThanOrEqualTo(wait))
-	})
+	} satisfies FlightTracking
 }
 
 export function isDue(flight: Flight, now: DateTime.Utc, attemptedAt: Option.Option<DateTime.Utc>) {
-	return Option.exists(checkEvery(flight, now), every => waited(flight, now, attemptedAt, every))
+	return Option.exists(checkEvery(flight, now), every =>
+		Array.match(Array.getSomes([Option.map(flight.live, live => live.checkedAt), attemptedAt]), {
+			onEmpty: Function.constTrue,
+			onNonEmpty: times =>
+				pipe(Array.max(times, DateTime.Order), DateTime.distance(now), Duration.isGreaterThanOrEqualTo(every))
+		})
+	)
 }

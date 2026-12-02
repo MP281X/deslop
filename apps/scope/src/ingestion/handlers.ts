@@ -1,127 +1,25 @@
-import {
-	Array,
-	Boolean,
-	ByteSize,
-	Cache,
-	Duration,
-	Effect,
-	Function,
-	Option,
-	Ref,
-	Result,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Cache, Duration, Effect, Function, Ref, Result, Schema} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
-import {
-	HttpIncomingMessage,
-	HttpMiddleware,
-	HttpRouter,
-	HttpServerError,
-	HttpServerRequest,
-	HttpServerResponse
-} from 'effect/http'
+import {HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
 import {IngestionAnswer, IngestionService, LogsRequest, TracesRequest} from './contract.ts'
 import type {MalformedExportError, Origin, RejectedRecords} from './contract.ts'
+import type {IngestRoute} from './otlp-http.ts'
+import {reply} from './otlp-http.ts'
 import {Ingestion} from './server.ts'
 
 import {AppName, TelemetryError} from '#telemetry/contract.ts'
 
-const OTLP_FAILURES = {
-	body: {code: 3, message: 'Invalid or oversized OTLP body', status: 400},
-	json: {code: 3, message: 'Invalid OTLP JSON body', status: 400},
-	size: {code: 3, message: 'Invalid or oversized OTLP body', status: 413},
-	storage: {code: 14, message: 'Telemetry storage unavailable', status: 503},
-	type: {code: 3, message: 'Scope accepts uncompressed OTLP JSON only', status: 415}
-} as const
-
-// OTLP's names for the records a partial success rejected.
-const REJECTED = {'/v1/logs': 'rejectedLogRecords', '/v1/traces': 'rejectedSpans'} satisfies Record<IngestRoute, string>
-
 // Any page, server or phone may export without signing in, as OTLP receivers take it.
 const cors = HttpMiddleware.cors({allowedHeaders: ['content-type'], allowedMethods: ['POST']})
 
-type IngestRoute = typeof IngestRoute.Type
-const IngestRoute = Schema.Literals(['/v1/traces', '/v1/logs'])
-
-class OtlpError extends Schema.TaggedError<OtlpError>()('OtlpError', {
-	cause: Schema.optional(Schema.Unknown),
-	reason: Schema.Literals(['body', 'json', 'size', 'storage', 'type'])
-}) {}
-
-// The receiver accepts OTLP/HTTP JSON, uncompressed. The response is OTLP's status, never the parser's diagnostics.
-function reply<A, I>(
-	route: IngestRoute,
-	schema: Schema.Codec<A, I>,
-	save: (payload: A) => Effect.Effect<RejectedRecords, MalformedExportError | TelemetryError>
-) {
-	return Effect.catchTag(
-		Effect.gen(function* () {
-			const request = yield* HttpServerRequest.HttpServerRequest
-			const type = pipe(
-				request.headers['content-type'] ?? '',
-				String.split(';'),
-				Array.head,
-				Option.map(value => pipe(value, String.trim, String.toLowerCase))
-			)
-			if (
-				!Option.contains(type, 'application/json') ||
-				(request.headers['content-encoding'] ?? 'identity') !== 'identity'
-			) {
-				return yield* OtlpError.make({reason: 'type'})
-			}
-			const payload = yield* pipe(
-				HttpServerRequest.schemaBodyJson(schema),
-				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.mebibytes(1)),
-				Effect.catchTags({
-					HttpServerError: cause =>
-						OtlpError.make({
-							cause,
-							reason: Boolean.match(
-								cause.reason instanceof HttpServerError.RequestParseError && cause.reason.reason === 'BodyTooLarge',
-								{onFalse: Function.constant('body' as const), onTrue: Function.constant('size' as const)}
-							)
-						}),
-					SchemaError: cause => OtlpError.make({cause, reason: 'json'})
-				})
-			)
-			const rejected = yield* Effect.catchTags(save(payload), {
-				MalformedExportError: cause => OtlpError.make({cause, reason: 'json'}),
-				TelemetryError: cause => OtlpError.make({cause, reason: 'storage'})
-			})
-			const count = rejected.malformed + rejected.reserved
-			if (count === 0) return HttpServerResponse.jsonUnsafe({})
-			const messages = Array.getSomes([
-				Option.liftPredicate('Malformed OTLP records were rejected', () => rejected.malformed > 0),
-				Option.liftPredicate(
-					'GitHub repository names are written only by the GitHub webhook',
-					() => rejected.reserved > 0
-				)
-			])
-			return HttpServerResponse.jsonUnsafe({
-				partialSuccess: {errorMessage: Array.join(messages, '; '), [REJECTED[route]]: `${count}`}
-			})
-		}),
-		'OtlpError',
-		error => {
-			const failure = OTLP_FAILURES[error.reason]
-			return Effect.succeed(
-				HttpServerResponse.jsonUnsafe(Struct.pick(failure, ['code', 'message']), {status: failure.status})
-			)
-		}
-	)
-}
-
 // OTLP is intentionally public: absent or refused identity uses the anonymous budget; identity outages return 503.
-export const ingestionHttp = HttpRouter.use(router =>
-	Effect.gen(function* () {
+export const ingestionHttp = HttpRouter.use(
+	Effect.fnUntraced(function* (router) {
 		const ingestion = yield* Ingestion
 		const auth = yield* Auth
 		// Each sender gets its own one-minute budget, so one flooding address never spends another's.
@@ -152,29 +50,18 @@ export const ingestionHttp = HttpRouter.use(router =>
 				onFailure: () => [`address:${request.headers[CLIENT_HEADER] ?? 'local'}`, 600] as const,
 				onSuccess: user => [`user:${user.id}`, 1200] as const
 			})
-			const response = yield* Boolean.match(
-				yield* Ref.modify(yield* Cache.get(admissions, sender), used => [used < budget, used + 1]),
-				{
-					onFalse: () =>
-						Effect.succeed(
-							HttpServerResponse.jsonUnsafe(
-								{code: 8, message: 'OTLP admission budget exhausted'},
-								{headers: {'retry-after': '60'}, status: 429}
-							)
-						),
-					// A caller Auth names is identified; an anonymous export never replaces what an identified one stored.
-					onTrue: () =>
-						reply(route, schema, payload =>
-							save(
-								payload,
-								Result.match(person, {
-									onFailure: Function.constant('anonymous' as const),
-									onSuccess: Function.constant('identified' as const)
-								})
-							)
-						)
-				}
-			)
+			if (!(yield* Ref.modify(yield* Cache.get(admissions, sender), used => [used < budget, used + 1]))) {
+				yield* ingestion.reject({credential: credential(), route, status: 429})
+				return HttpServerResponse.jsonUnsafe(
+					{code: 8, message: 'OTLP admission budget exhausted'},
+					{headers: {'retry-after': '60'}, status: 429}
+				)
+			}
+			const origin = Result.match(person, {
+				onFailure: Function.constant('anonymous' as const),
+				onSuccess: Function.constant('identified' as const)
+			})
+			const response = yield* reply(route, schema, payload => save(payload, origin))
 			if (response.status >= 400) {
 				yield* ingestion.reject({credential: credential(), route, status: response.status})
 			}

@@ -37,6 +37,7 @@ import {
 	restoreRefusal,
 	servesPort
 } from './policy.ts'
+import {decision, reconcileCaddy, reconcileTailnet} from './publication.ts'
 import {makeReconciler} from './reconciler.ts'
 
 import {InventoryItem, ItemId, PortOwner} from '#inventory/contract.ts'
@@ -51,17 +52,6 @@ import {Proxies} from '#proxies/server.ts'
 const asStorageDeployError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
 	DeployError.make({cause, message: 'The owned exposures could not be read or written.'})
 )
-
-type Decision = {
-	readonly held: Option.Option<string>
-	readonly publish: boolean
-	readonly row: Exposure
-	readonly unreadable: boolean
-}
-
-function decision(row: Exposure, held: Option.Option<string>, unreadable = false) {
-	return {held, publish: row.state === 'active' && Option.isNone(held), row, unreadable} satisfies Decision
-}
 
 function portEvidence(sources: Result.Result<PortSources, DeployError>, port: number) {
 	if (Result.isFailure(sources)) return PortOwner.cases.Unavailable.make({reason: sources.failure.message})
@@ -154,107 +144,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			})
 		})
 
-		// Caddy loads the public rows to publish when they differ from what it last loaded, and again after any failed load; a removal's row goes only after a load that succeeded.
-		const reconcileCaddy = Effect.fnUntraced(function* (rows: readonly Decision[]) {
-			const previous = yield* Ref.get(loaded)
-			// Without a known complete configuration, a partial replacement could take a live site down.
-			if (Option.isNone(previous) && Array.some(rows, entry => entry.unreadable)) {
-				return Record.fromIterableWith(
-					rows,
-					entry =>
-						[
-							entry.row.name,
-							Option.getOrElse(entry.held, Function.constant('Caddy is unchanged until listener ownership can be read'))
-						] as const
-				)
-			}
-			const sites = pipe(
-				rows,
-				Array.filter(
-					entry =>
-						entry.publish ||
-						(entry.unreadable && Option.exists(previous, last => Array.some(last, row => row.name === entry.row.name)))
-				),
-				Array.map(entry => entry.row)
-			)
-			const failure = yield* pipe(
-				previous,
-				Option.match({
-					onNone: () => Array.isReadonlyArrayNonEmpty(rows),
-					onSome: last =>
-						!Array.makeEquivalence<Exposure>((a, b) => a.hostname === b.hostname && a.port === b.port)(last, sites)
-				}),
-				Boolean.match({
-					onFalse: () => Effect.succeedNone,
-					onTrue: () =>
-						pipe(
-							proxies.apply(sites),
-							Effect.andThen(Ref.set(loaded, Option.some(sites))),
-							Effect.tapError(() => Ref.set(loaded, Option.none())),
-							Effect.flip,
-							Effect.option
-						)
-				})
-			)
-			if (Option.isNone(failure)) {
-				yield* pipe(
-					rows,
-					Array.filter(entry => entry.row.state === 'removing'),
-					Effect.forEach(entry => deleting(entry.row.name), {concurrency: 1, discard: true})
-				)
-			}
-			// After a failed load Caddy still holds what it last loaded, so a held row's reason also says its withdrawal has not reached Caddy.
-			return Option.match(failure, {
-				onNone: () => Record.empty<ExposureName, string>(),
-				onSome: cause =>
-					Record.fromIterableWith(
-						rows,
-						entry =>
-							[
-								entry.row.name,
-								Option.match(entry.held, {
-									onNone: () => cause.message,
-									onSome: reason => `${reason}. Caddy has not loaded this yet: ${cause.message}`
-								})
-							] as const
-					)
-			})
-		})
-
-		// Tailscale Serve maps each tailnet row to publish and drops Deploy's own mapping of the rest; a mapping changed outside Deploy is left alone. The status is read right before each row's command and the CLI has no conditional removal, so a change landing during that one command can still be overwritten.
-		const reconcileTailnet = Effect.fnUntraced(function* (rows: readonly Decision[]) {
-			if (!Array.isReadonlyArrayNonEmpty(rows)) return Record.empty<ExposureName, string>()
-			const outcomes = yield* Effect.forEach(
-				rows,
-				Effect.fnUntraced(function* (entry) {
-					const current = yield* proxies.serveStatus
-					const present = servesPort(current, entry.row.port)
-					if (entry.publish && present && !ownsMapping(current, entry.row)) {
-						return yield* DeployError.make({
-							message: 'This Tailscale mapping was changed outside Deploy, so Deploy leaves it alone'
-						})
-					}
-					if (entry.publish && !present) {
-						yield* proxies.serve(entry.row.port)
-						if (!ownsMapping(yield* proxies.serveStatus, entry.row)) {
-							return yield* DeployError.make({message: 'Tailscale configured a different hostname or target'})
-						}
-					}
-					if (!entry.publish && present && ownsMapping(current, entry.row)) yield* proxies.unserve(entry.row.port)
-					if (entry.row.state === 'removing') yield* deleting(entry.row.name)
-				}, Effect.result),
-				{concurrency: 1}
-			)
-			return Record.fromIterableWith(
-				Array.getSomes(
-					Array.zipWith(rows, outcomes, (entry, outcome) =>
-						Option.map(Result.getFailure(outcome), cause => [entry.row.name, cause.message] as const)
-					)
-				),
-				Function.identity
-			)
-		})
-
 		// Makes the machine match the rows: active rows whose port still belongs to their owner are published, the rest are not, and a removal's row goes once Deploy's own mapping is gone, not once nothing serves the address: a mapping changed outside Deploy is left alone and its row still goes.
 		const reconciler = yield* makeReconciler(
 			Semaphore.withPermit(
@@ -297,18 +186,32 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 							{concurrency: 'unbounded'}
 						)
 						const refused = {
-							...(yield* reconcileCaddy(Array.filter(decided, entry => entry.row.kind === 'public'))),
+							...(yield* reconcileCaddy(
+								proxies,
+								loaded,
+								deleting,
+								Array.filter(decided, entry => entry.row.kind === 'public')
+							)),
 							...(yield* reconcileTailnet(
+								proxies,
+								deleting,
 								Array.filter(decided, entry => entry.row.kind === 'tailnet' && !entry.unreadable)
 							))
 						}
-						const held = Record.fromIterableWith(
-							Array.getSomes(
-								Array.map(decided, entry => Option.map(entry.held, reason => [entry.row.name, reason] as const))
+
+						const found = {
+							...Record.fromIterableWith(
+								Array.getSomes(
+									Array.map(decided, entry => {
+										const reason = Option.getOrUndefined(entry.held)
+										if (reason === undefined) return Option.none()
+										return Option.some([entry.row.name, reason] as const)
+									})
+								),
+								Function.identity
 							),
-							Function.identity
-						)
-						const found = {...held, ...refused}
+							...refused
+						}
 						yield* Effect.annotateCurrentSpan({
 							applied: decided.length - Record.size(found),
 							held: Record.size(found) - Record.size(refused),

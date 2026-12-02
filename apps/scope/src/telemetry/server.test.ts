@@ -219,6 +219,14 @@ it.layer(layer)(test =>
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const telemetry = yield* Telemetry
+			const allSpans = Array.map(Array.range(0, 39), index => ({
+				endTimeUnixNano: '40000000',
+				name: 'example',
+				spanId: '1111111111111111',
+				startTimeUnixNano: `${index * 1_000_000}`,
+				status: {code: Boolean.match(index >= 28, {onFalse: Function.constant(1), onTrue: Function.constant(2)})},
+				traceId: String.padStart(32, '0')((index + 1).toString(16))
+			}))
 			yield* ingestion.ingestTraces(
 				yield* Schema.decodeEffect(TracesRequest)({
 					resourceSpans: Array.map([0, 1], group => ({
@@ -236,20 +244,7 @@ it.layer(layer)(test =>
 								{key: 'scope.runtime', value: {stringValue: 'server'}}
 							]
 						},
-						scopeSpans: [
-							{
-								spans: Array.map(Array.range(group * 20, group * 20 + 19), index => ({
-									endTimeUnixNano: '40000000',
-									name: 'example',
-									spanId: '1111111111111111',
-									startTimeUnixNano: `${index * 1_000_000}`,
-									status: {
-										code: Boolean.match(index >= 28, {onFalse: Function.constant(1), onTrue: Function.constant(2)})
-									},
-									traceId: String.padStart(32, '0')((index + 1).toString(16))
-								}))
-							}
-						]
+						scopeSpans: [{spans: pipe(allSpans, Array.drop(group * 20), Array.take(20))}]
 					}))
 				}),
 				'identified'

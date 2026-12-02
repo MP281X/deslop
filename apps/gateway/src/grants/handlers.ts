@@ -42,8 +42,8 @@ function returning<E, R>(step: Effect.Effect<HttpServerResponse.HttpServerRespon
 	)
 }
 
-export const grantsHttp = HttpRouter.use(router =>
-	Effect.gen(function* () {
+export const grantsHttp = HttpRouter.use(
+	Effect.fnUntraced(function* (router: HttpRouter.HttpRouter) {
 		const auth = yield* Auth
 		const grants = yield* Grants
 		const gateway = yield* Gateway
@@ -88,15 +88,17 @@ export const grantsHttp = HttpRouter.use(router =>
 			}
 			const user = yield* requireAdmin(named.success, 'Only an admin can manage MCP servers')
 			const params = yield* HttpServerRequest.schemaSearchParams(Callback)
-			const destination = yield* grants.complete(
-				params,
-				route,
-				user,
-				request.cookies[`__Host-mcp-${params.state}`] ?? '',
-				(target, commit) => gateway.connected(target, request.headers, commit)
-			)
+
 			return HttpServerResponse.expireCookieUnsafe(
-				HttpServerResponse.redirect(destination),
+				HttpServerResponse.redirect(
+					yield* grants.complete(
+						params,
+						route,
+						user,
+						request.cookies[`__Host-mcp-${params.state}`] ?? '',
+						(target, commit) => gateway.connected(target, request.headers, commit)
+					)
+				),
 				`__Host-mcp-${params.state}`,
 				COOKIE
 			)

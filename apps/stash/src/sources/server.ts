@@ -1,204 +1,24 @@
-import {NodeHttpClient} from '@effect/platform-node'
-
-import type {Duration} from 'effect'
-import {
-	Array,
-	Boolean,
-	ByteSize,
-	Context,
-	Effect,
-	Function,
-	Layer,
-	Option,
-	Random,
-	Ref,
-	Redacted,
-	Result,
-	Schema,
-	Stream,
-	String,
-	flow,
-	pipe
-} from 'effect'
+import {Array, Boolean, Context, Effect, Function, Layer, Option, Ref, Result, Schema, String, flow, pipe} from 'effect'
 
 import {load} from 'cheerio'
-import {HttpClient} from 'effect/http'
-import type {HttpClientResponse} from 'effect/http'
-import {Dns, NetAddress} from 'effect/net'
+import {Dns} from 'effect/net'
 
 import {pageText} from './article.ts'
-import {
-	FxConversation,
-	FxStatus,
-	GitHubComment,
-	GitHubIssue,
-	GitHubReadme,
-	GitHubRepo,
-	OEmbed,
-	Reader,
-	TikTokPage
-} from './contract.ts'
+import {FxConversation, FxStatus, OEmbed, Reader, TikTokPage} from './contract.ts'
 import type {FxPost} from './contract.ts'
+import {gitHub} from './github.ts'
+import {imageBytes, Exit, timeLimit, page, api, attempt, follow, decode} from './http.ts'
 import {readPublicArticle} from './reader.ts'
-import {sourceSpanAttributes} from './telemetry.ts'
 import {conversationExtraction, conversationPhotos, conversationPlan, tikTokExtraction} from './x.ts'
 
 import {sourceProxy} from '#media/server.ts'
-import {plainText, publicAddress, sticky} from '#notes/content.ts'
+import {plainText} from '#notes/content.ts'
 import {Extraction, ImageType, NotesError} from '#notes/contract.ts'
 import type {Image} from '#notes/contract.ts'
 import {canonical, isYouTube, sourceOf} from '#notes/shared.ts'
 
 const CHALLENGE =
 	/Just a moment\.\.\.|Verify you are human|Attention Required! \| Cloudflare|Enable JavaScript and cookies to continue|Performing security verification/u
-
-const UNREACHABLE = 'The link could not be loaded.'
-
-const Exit = Context.Reference<Option.Option<Redacted.Redacted>>('@deslop/stash/sources/server/Exit', {
-	defaultValue: Option.none
-})
-
-function timeLimit(duration: Duration.Input, message: string, reason?: NotesError['reason']) {
-	return Effect.timeoutOrElse({duration, orElse: () => Effect.fail(NotesError.make({message, reason}))})
-}
-
-function readText(bytes: number) {
-	return (response: HttpClientResponse.HttpClientResponse) =>
-		pipe(
-			response.stream,
-			Stream.mapError(cause =>
-				NotesError.make({cause: Redacted.make(cause), message: 'The source could not be read.'})
-			),
-			Stream.limitBytes(ByteSize.bytes(bytes), () =>
-				Stream.fail(NotesError.make({message: 'The source is too large to read.'}))
-			),
-			Stream.decodeText,
-			Stream.mkString
-		)
-}
-
-const page = readText(6 * 1024 * 1024)
-const api = readText(4 * 1024 * 1024)
-
-function readBytes(response: HttpClientResponse.HttpClientResponse) {
-	return pipe(
-		response.stream,
-		Stream.mapError(cause =>
-			NotesError.make({cause: Redacted.make(cause), message: 'The preview image could not be read.'})
-		),
-		Stream.limitBytes(ByteSize.mebibytes(3), () =>
-			Stream.fail(NotesError.make({message: 'The preview image is too large.'}))
-		),
-		Stream.mkUint8Array
-	)
-}
-
-// Pinning the checked address stops a rebinding host from reaching the tailnet; the proxy resolves outside it.
-const readSource = Effect.fnUntraced(function* <A, E>(
-	url: URL,
-	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>
-) {
-	const address = NetAddress.formatIp(yield* publicAddress(url))
-	const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
-	const proxy = Option.map(yield* Exit, exit => sticky(exit, session))
-	return yield* pipe(
-		HttpClient.get(url, {
-			headers: {
-				accept: 'text/html,application/json,image/*',
-				'accept-language': 'en-US,en;q=0.9',
-				'user-agent': 'Mozilla/5.0 (compatible; DeslopNotes/1.0)'
-			}
-		}),
-		Effect.flatMap(response =>
-			pipe(
-				read(response),
-				Effect.when(Effect.succeed(response.status === 200)),
-				Effect.map(body => ({
-					body,
-					location: response.headers['location'],
-					status: response.status,
-					type: response.headers['content-type'] ?? ''
-				}))
-			)
-		),
-		Effect.scoped,
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Each request owns an agent pinned to its checked address or its proxy.
-		Effect.provide(
-			Layer.provide(
-				NodeHttpClient.layerNodeHttpNoAgent,
-				Option.match(proxy, {
-					onNone: () =>
-						NodeHttpClient.layerAgentOptions({
-							autoSelectFamily: false,
-							// oxlint-disable-next-line unicorn/no-null -- Node's lookup callback takes null on success.
-							lookup: (_hostname, _options, callback) => callback(null, address, 4)
-						}),
-					// Expo's types make NODE_ENV required in every environment object.
-					onSome: exit =>
-						NodeHttpClient.layerAgentOptions({
-							proxyEnv: {HTTP_PROXY: Redacted.value(exit), HTTPS_PROXY: Redacted.value(exit), NODE_ENV: 'production'}
-						})
-				})
-			)
-		),
-		Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
-		Effect.mapError(cause =>
-			pipe(
-				cause,
-				Option.liftPredicate(Schema.is(NotesError)),
-				Option.getOrElse(() =>
-					NotesError.make({cause: Redacted.make(cause), message: UNREACHABLE, reason: 'Unreachable'})
-				)
-			)
-		)
-	)
-})
-
-function attempt<A, E>(url: URL, read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>) {
-	return pipe(
-		readSource(url, read),
-		Effect.tap(found => Effect.annotateCurrentSpan('status', found.status)),
-		Effect.withSpan('Sources.fetch', {attributes: sourceSpanAttributes(url)})
-	)
-}
-
-const follow = Effect.fnUntraced(function* <A, E>(
-	url: URL,
-	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
-	hops: number,
-	visit: (url: URL) => Effect.Effect<void> = () => Effect.void
-): Effect.fn.Return<{body: A; type: string; url: URL}, NotesError, Dns.Dns> {
-	yield* visit(url)
-	const proxied = Option.isSome(yield* Exit)
-	const answer = yield* pipe(
-		attempt(url, read),
-		Effect.filterOrFail(
-			// A residential exit can be offline or flagged; each new try gets another exit address.
-			found => !proxied || !Array.contains([403, 429, 500, 502, 503], found.status),
-			() => NotesError.make({message: UNREACHABLE, reason: 'Unreachable'})
-		),
-		timeLimit('15 seconds', UNREACHABLE, 'Unreachable'),
-		Effect.retry({
-			times: Boolean.match(proxied, {onFalse: Function.constant(0), onTrue: Function.constant(2)}),
-			while: error => error.reason === 'Unreachable'
-		})
-	)
-	if (answer.status >= 300 && answer.status < 400 && answer.location !== undefined) {
-		if (hops === 5) return yield* NotesError.make({message: 'The link redirects too often.'})
-		return yield* follow(new URL(answer.location, url), read, hops + 1, visit)
-	}
-	return yield* Option.match(answer.body, {
-		onNone: () => Effect.fail(NotesError.make({message: `The link answered with status ${answer.status}.`})),
-		onSome: body => Effect.succeed({body, type: answer.type, url})
-	})
-})
-
-const decode = Effect.fnUntraced(function* <S extends Schema.Constraint>(schema: S, url: URL) {
-	return yield* Effect.mapError(
-		Schema.decodeEffect(Schema.fromJsonString(schema))((yield* follow(url, api, 0)).body),
-		cause => NotesError.make({cause, message: 'The source answered in an unknown format.'})
-	)
-})
 
 function fx<S extends Schema.Constraint>(schema: S, path: string) {
 	return decode(schema, new URL(`https://api.fxtwitter.com/2/${path}`))
@@ -284,101 +104,6 @@ const retriedTikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 	})
 })
 
-const issue = Effect.fnUntraced(function* (url: URL, repository: string, number: string) {
-	const found = yield* decode(GitHubIssue, new URL(`https://api.github.com/repos/${repository}/issues/${number}`))
-	const comments = yield* Effect.catchTag(
-		timeLimit(
-			'30 seconds',
-			'GitHub comments took too long.'
-		)(
-			decode(
-				Schema.Array(GitHubComment),
-				new URL(`https://api.github.com/repos/${repository}/issues/${number}/comments?per_page=100`)
-			)
-		),
-		'NotesError',
-		() => Effect.as(Effect.logWarning('GitHub issue comments could not be read'), Array.empty<GitHubComment>())
-	)
-	return Extraction.make({
-		author: Option.some(found.user.login),
-		image: Option.some(`https://opengraph.githubassets.com/1/${repository}/issues/${number}`),
-		slides: Option.none(),
-		text: pipe(
-			[found, ...comments],
-			Array.map(post => Option.map(post.body, body => `**${post.user.login}**: ${body}`)),
-			Array.getSomes,
-			Array.prepend(`# ${found.title} (${found.state})`),
-			Array.join('\n\n')
-		),
-		title: found.title,
-		url: canonical(url),
-		video: Option.none()
-	})
-})
-
-// A repository without a README answers 404; the note keeps the description and topics.
-const repositoryReadme = Effect.fnUntraced(function* (name: string) {
-	const readmeResponse = yield* attempt(new URL(`https://api.github.com/repos/${name}/readme`), api)
-	if (readmeResponse.status === 404) return Option.none<string>()
-	const body = yield* pipe(
-		readmeResponse.body,
-		Effect.fromOption,
-		Effect.mapError(() => NotesError.make({message: `The README answered with status ${readmeResponse.status}.`}))
-	)
-	const file = yield* Effect.mapError(Schema.decodeEffect(Schema.fromJsonString(GitHubReadme))(body), cause =>
-		NotesError.make({cause, message: 'The README metadata could not be read.'})
-	)
-	return Option.some((yield* follow(file.download_url, api, 0)).body)
-})
-
-const repository = Effect.fnUntraced(function* (url: URL, name: string) {
-	const found = yield* decode(GitHubRepo, new URL(`https://api.github.com/repos/${name}`))
-	const readme = yield* pipe(
-		repositoryReadme(name),
-		timeLimit('30 seconds', 'The GitHub README took too long.'),
-		Effect.catchTag('NotesError', () =>
-			Effect.as(Effect.logWarning('GitHub repository README could not be read'), Option.none<string>())
-		)
-	)
-	return Extraction.make({
-		author: Option.some(found.owner.login),
-		image: Option.some(`https://opengraph.githubassets.com/1/${name}`),
-		slides: Option.none(),
-		text: pipe(
-			[
-				found.description,
-				pipe(
-					found.topics,
-					Option.filter(Array.isReadonlyArrayNonEmpty),
-					Option.map(topics => `Topics: ${Array.join(topics, ', ')}`)
-				),
-				Option.flatten(found.homepage),
-				readme
-			],
-			Array.getSomes,
-			Array.filter(String.isNonEmpty),
-			Array.join('\n\n')
-		),
-		title: found.full_name,
-		url: canonical(url),
-		video: Option.none()
-	})
-})
-
-const gitHub = Effect.fnUntraced(function* (url: URL) {
-	const path = pipe(url.pathname, String.split('/'), Array.filter(String.isNonEmpty))
-	const name = pipe(path, Array.take(2), Array.join('/'))
-	if (path.length === 2) return yield* repository(url, name)
-	return yield* pipe(
-		Option.all([Array.get(path, 2), Array.get(path, 3)]),
-		Option.filter(parts => parts[0] === 'issues' || parts[0] === 'pull'),
-		Option.match({
-			onNone: () => Effect.fail(NotesError.make({message: 'The GitHub page is neither a repository nor an issue.'})),
-			onSome: parts => issue(url, name, parts[1])
-		})
-	)
-})
-
 const reader = Effect.fnUntraced(function* (url: URL, captured: URL) {
 	const answer = yield* readPublicArticle(captured, url, target =>
 		timeLimit('30 seconds', 'The reader took too long.')(decode(Reader, target))
@@ -397,11 +122,6 @@ const reader = Effect.fnUntraced(function* (url: URL, captured: URL) {
 	})
 })
 
-function readable(found: {body: string; type: string; url: URL}) {
-	if (!String.includes('text/html')(String.toLowerCase(found.type))) return Option.none<Extraction>()
-	return Option.liftPredicate(pageText(found.body, found.url), extraction => String.isNonEmpty(extraction.text))
-}
-
 const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 	const last = yield* Ref.make(url)
 	const loaded = yield* pipe(
@@ -419,44 +139,36 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 				if (refused.reason === 'ReaderPrivate') return refused
 				return error
 			}),
-		onSuccess: found =>
-			Option.match(readable(found), {
-				onNone: () => reader(found.url, captured),
-				onSome: extraction =>
-					Boolean.match(String.length(extraction.text) * 40 < String.length(found.body), {
-						onFalse: () => Effect.succeed(extraction),
-						onTrue: () =>
-							pipe(
-								reader(found.url, captured),
-								Effect.tapError(error =>
-									Effect.logWarning('The rendered article could not be read; keeping its extracted text', error)
-								),
-								Effect.option,
-								Effect.map(
-									Option.match({
-										onNone: () => extraction,
-										onSome: rendered => ({...rendered, author: extraction.author, image: extraction.image})
-									})
+		onSuccess: found => {
+			if (!String.includes('text/html')(String.toLowerCase(found.type))) return reader(found.url, captured)
+			return pipe(
+				pageText(found.body, found.url),
+				Option.liftPredicate(extraction => String.isNonEmpty(extraction.text)),
+				Option.match({
+					onNone: () => reader(found.url, captured),
+					onSome: extraction =>
+						Boolean.match(String.length(extraction.text) * 40 < String.length(found.body), {
+							onFalse: () => Effect.succeed(extraction),
+							onTrue: () =>
+								pipe(
+									reader(found.url, captured),
+									Effect.tapError(error =>
+										Effect.logWarning('The rendered article could not be read; keeping its extracted text', error)
+									),
+									Effect.option,
+									Effect.map(
+										Option.match({
+											onNone: () => extraction,
+											onSome: rendered => ({...rendered, author: extraction.author, image: extraction.image})
+										})
+									)
 								)
-							)
-					})
-			})
+						})
+				})
+			)
+		}
 	})
 })
-
-// A linked article or repository often holds what the post only points at.
-function readLinked(url: URL) {
-	return pipe(
-		Boolean.match(url.hostname === 'github.com', {
-			onFalse: () => readPage(url),
-			onTrue: () => Effect.catchTag(gitHub(url), 'NotesError', () => readPage(url))
-		}),
-		Effect.map(found => `### ${found.title}\n\n${found.url}\n\n${String.slice(0, 40_000)(found.text)}`),
-		timeLimit('40 seconds', 'The linked page took too long.'),
-		Effect.tapError(error => Effect.logWarning('The linked page was not read', error)),
-		Effect.option
-	)
-}
 
 const xPlan = Effect.fnUntraced(function* (url: URL) {
 	const id = yield* pipe(
@@ -486,7 +198,25 @@ function linkedPosts(plan: Effect.Success<ReturnType<typeof xPlan>>) {
 const xThread = Effect.fnUntraced(function* (url: URL) {
 	const plan = yield* xPlan(url)
 	const linked = yield* Effect.all(
-		{pages: Effect.forEach(plan.pages, readLinked, {concurrency: 'unbounded'}), posts: linkedPosts(plan)},
+		{
+			pages: Effect.forEach(
+				plan.pages,
+				// A linked article or repository often holds what the post only points at.
+				(linkedUrl: URL) =>
+					pipe(
+						Boolean.match(linkedUrl.hostname === 'github.com', {
+							onFalse: () => readPage(linkedUrl),
+							onTrue: () => Effect.catchTag(gitHub(linkedUrl), 'NotesError', () => readPage(linkedUrl))
+						}),
+						Effect.map(found => `### ${found.title}\n\n${found.url}\n\n${String.slice(0, 40_000)(found.text)}`),
+						timeLimit('40 seconds', 'The linked page took too long.'),
+						Effect.tapError(error => Effect.logWarning('The linked page was not read', error)),
+						Effect.option
+					),
+				{concurrency: 'unbounded'}
+			),
+			posts: linkedPosts(plan)
+		},
 		{concurrency: 'unbounded'}
 	)
 	return conversationExtraction(url, plan, linked)
@@ -547,11 +277,14 @@ export class Sources extends Context.Service<
 				),
 				image: Effect.fn('Sources.image')(
 					function* (link) {
-						const url = yield* Effect.try({
-							catch: cause => NotesError.make({cause, message: 'The preview image link is invalid.'}),
-							try: () => new URL(link)
-						})
-						const image = yield* follow(url, readBytes, 0)
+						const image = yield* follow(
+							yield* Effect.try({
+								catch: cause => NotesError.make({cause, message: 'The preview image link is invalid.'}),
+								try: () => new URL(link)
+							}),
+							imageBytes,
+							0
+						)
 						const type = yield* pipe(
 							image.type,
 							String.split(';'),

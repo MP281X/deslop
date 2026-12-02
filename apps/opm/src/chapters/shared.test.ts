@@ -10,9 +10,6 @@ import {
 	SavedChapters,
 	amendPlace,
 	openedPlace,
-	indexLibrary,
-	libraryRows,
-	pageImage,
 	pendingPlaces,
 	progressWith,
 	savedPage,
@@ -20,6 +17,9 @@ import {
 	turnsOf
 } from './shared.ts'
 import type {ReaderState} from './shared.ts'
+
+import {pageImage} from '#downloads/screen.ts'
+import {indexLibrary, libraryRows} from '#library/screen.ts'
 
 function item(number: number, pages: number) {
 	return {

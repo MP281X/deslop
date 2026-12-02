@@ -33,19 +33,17 @@ const BLOCKED = Array.map(
 	IpNetwork.fromStringUnsafe
 )
 
-function isPrivateAddress(ip: NetAddress.IpAddress) {
-	if (NetAddress.isIpv4Address(ip)) return NetAddress.isPrivate(ip)
-	return NetAddress.isUniqueLocal(ip)
-}
-
 export function isPublicIp(ip: NetAddress.IpAddress) {
+	if (NetAddress.isIpv4Address(ip)) {
+		if (NetAddress.isPrivate(ip) || NetAddress.isBroadcast(ip)) return false
+	} else if (NetAddress.isUniqueLocal(ip)) {
+		return false
+	}
 	return (
 		!NetAddress.isUnspecified(ip) &&
 		!NetAddress.isLoopback(ip) &&
 		!NetAddress.isLinkLocal(ip) &&
 		!NetAddress.isMulticast(ip) &&
-		!(NetAddress.isIpv4Address(ip) && NetAddress.isBroadcast(ip)) &&
-		!isPrivateAddress(ip) &&
 		!Array.some(BLOCKED, network => IpNetwork.contains(network, ip))
 	)
 }

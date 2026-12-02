@@ -5,7 +5,7 @@ import {closeReader, dismissSheet, serviceItems, togglePending} from '#gallery/s
 import type {GalleryView} from '#gallery/selection.ts'
 import {ruler} from '#src/shared/chart.ts'
 import type {Components} from '#src/shared/components.ts'
-import type {ListOptions, PaneLeaf, RowActions, RowData, Selection} from '#src/shared/model.ts'
+import type {ListOptions, PaneLeaf, RowActions, Selection} from '#src/shared/model.ts'
 
 export type GalleryDraw<Content> = {
 	action: (label: string, message: typeof closeReader | typeof dismissSheet | typeof togglePending) => PaneLeaf<Content>
@@ -13,77 +13,45 @@ export type GalleryDraw<Content> = {
 	sheetBody: () => PaneLeaf<Content>
 }
 
-// What a service's menu and swipe offer, each item naming its row.
-function serviceActions(id: string, choose: RowActions['choose']) {
-	return {choose, items: serviceItems(id), swipe: `restart:${id}`} satisfies RowActions
-}
-
-// A Mail-style row carries its picture at the trailing edge, any other row its chip at the leading edge.
-function galleryCover<H, C, S>(h: H, item: RowData, ui: Components<H, C, S>) {
-	if (item.problem !== undefined) return ui.chip(h, {problem: true, symbol: 'exclamationmark.circle'})
-	if (item.overline !== undefined) return undefined
-	return ui.chip(h, {image: {pixel: true, source: mark}})
-}
-
-function galleryTrailing<H, C, S>(h: H, item: RowData, ui: Components<H, C, S>, wide: boolean) {
-	if (item.overline !== undefined) return ui.chip(h, {image: {pixel: true, source: mark}, size: 56})
-	if (wide && item.id === 'duo-preview') {
-		return ui.metric(h, {trend: {now, readings}, value: item.trailing ?? '', wide: true})
-	}
-	return undefined
-}
-
-function galleryRows<H, C, S>(
-	h: H,
-	options: GalleryView,
-	ui: Components<H, C, S>,
-	activeId: Selection['id'],
-	wide: boolean
-) {
-	return Array.map(options.rows, item =>
-		ui.row(h, {
-			actions: serviceActions(item.id, options.toolbar.choose),
-			active: activeId === item.id,
-			cover: galleryCover(h, item, ui),
-			item,
-			mono: item.id === 'api-key',
-			muted: item.id === 't3',
-			select: options.selection.select,
-			trailing: galleryTrailing(h, item, ui, wide)
+export function renderGallery<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S>, render: GalleryDraw<C>) {
+	if (options.reader) {
+		return ui.layout(h, {
+			content: render.reader(
+				[ui.headline(h, {line: 'The app draws this edge-to-edge screen.', title: 'Reader'}), ui.caption(h, '1 / 1')],
+				render.action('Close reader', closeReader)
+			)
 		})
-	)
-}
-
-function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S>, render: GalleryDraw<C>) {
+	}
 	// The service whose logs the sheet shows, when a menu's Logs opened it.
 	const logged = Option.flatMap(Option.fromUndefinedOr(options.logsFor), id =>
 		Array.findFirst(rows, row => row.id === id)
 	)
 
-	function detail() {
-		const row = Option.fromUndefinedOr(options.selected)
-		return [
-			ui.history(h, {
-				empty: 'No CPU readings in the last hour',
-				now,
-				pointKey: 'cpu',
-				pointLabel: 'CPU',
-				readings,
-				restarts,
-				ruler,
-				summary: 'peak 1.4% · mean 0.6%',
-				title: 'CPU · last hour',
-				unit: '%'
-			}),
-			ui.caption(h, Option.match(row, {onNone: Function.constant(`${rows.length} services`), onSome: detailFigure}))
-		]
-	}
-
-	return {
+	return ui.listDetail(h, {
 		defaultId: options.defaultId,
 		detail: Boolean.match(options.listOnly, {
 			onFalse: () => ({
-				content: detail(),
+				content: [
+					ui.history(h, {
+						empty: 'No CPU readings in the last hour',
+						now,
+						pointKey: 'cpu',
+						pointLabel: 'CPU',
+						readings,
+						restarts,
+						ruler,
+						summary: 'peak 1.4% · mean 0.6%',
+						title: 'CPU · last hour',
+						unit: '%'
+					}),
+					ui.caption(
+						h,
+						Option.match(Option.fromUndefinedOr(options.selected), {
+							onNone: Function.constant(`${rows.length} services`),
+							onSome: detailFigure
+						})
+					)
+				],
 				heading: {
 					leading: ui.chip(h, {image: {pixel: true, source: mark}, size: 56}),
 					subtitle: Option.match(Option.fromUndefinedOr(options.selected), {
@@ -107,7 +75,44 @@ function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S
 			leading: ui.image(h, {pixel: true, size: 28, source: mark}),
 			rows: Boolean.match(Array.isReadonlyArrayEmpty(options.rows), {
 				onFalse: () => (activeId: Selection['id'], wide: boolean) =>
-					ui.section(h, 'Today', ui.view(h, {}, galleryRows(h, options, ui, activeId, wide))),
+					ui.section(
+						h,
+						'Today',
+						ui.view(
+							h,
+							{},
+							Array.map(options.rows, item =>
+								ui.row(h, {
+									actions: {
+										choose: options.toolbar.choose,
+										items: serviceItems(item.id),
+										swipe: `restart:${item.id}`
+									} satisfies RowActions,
+									active: activeId === item.id,
+									cover: Boolean.match(item.problem !== undefined, {
+										onFalse: () => {
+											if (item.overline === undefined) return ui.chip(h, {image: {pixel: true, source: mark}})
+											return undefined
+										},
+										onTrue: () => ui.chip(h, {problem: true, symbol: 'exclamationmark.circle'})
+									}),
+									item,
+									mono: item.id === 'api-key',
+									muted: item.id === 't3',
+									select: options.selection.select,
+									trailing: Boolean.match(item.overline !== undefined, {
+										onFalse: () => {
+											if (wide && item.id === 'duo-preview') {
+												return ui.metric(h, {trend: {now, readings}, value: item.trailing ?? '', wide: true})
+											}
+											return undefined
+										},
+										onTrue: () => ui.chip(h, {image: {pixel: true, source: mark}, size: 56})
+									})
+								})
+							)
+						)
+					),
 				onTrue: Function.constUndefined
 			}),
 			state: {
@@ -134,17 +139,5 @@ function galleryList<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S
 			pending: options.pending,
 			toolbar: Option.match(logged, {onNone: () => options.sheetToolbar, onSome: Function.constUndefined})
 		}
-	} satisfies ListOptions<C>
-}
-
-export function renderGallery<H, C, S>(h: H, options: GalleryView, ui: Components<H, C, S>, render: GalleryDraw<C>) {
-	if (options.reader) {
-		return ui.layout(h, {
-			content: render.reader(
-				[ui.headline(h, {line: 'The app draws this edge-to-edge screen.', title: 'Reader'}), ui.caption(h, '1 / 1')],
-				render.action('Close reader', closeReader)
-			)
-		})
-	}
-	return ui.listDetail(h, galleryList(h, options, ui, render))
+	} satisfies ListOptions<C>)
 }

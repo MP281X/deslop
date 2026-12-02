@@ -12,6 +12,7 @@ import {
 	FileSystem,
 	Layer,
 	MutableRef,
+	Number,
 	Option,
 	Order,
 	Queue,
@@ -28,7 +29,8 @@ import {TestClock} from 'effect/testing'
 import {layerDataStore} from '@deslop/runtime/server/store'
 
 import {FaFlight} from './contract.ts'
-import {FlightAware, Tracking, makeInboundReads} from './server.ts'
+import {FlightAware, makeInboundReads} from './flightaware.ts'
+import {Tracking} from './server.ts'
 import {flightTracking} from './status.ts'
 
 import {FlightId, Flight, Place, ProviderFlightId} from '#flights/contract.ts'
@@ -178,20 +180,20 @@ it.layer(NodeServices.layer)(test =>
 					),
 					Layer.provide(
 						Layer.mock(FlightAware, {
-							flights: Option.some(() =>
-								pipe(
-									Effect.sync(() => MutableRef.increment(lookups)),
-									Effect.andThen(Deferred.succeed(asked, undefined)),
-									Effect.as({flights: [operation]})
-								)
+							flights: Option.some(
+								Effect.fnUntraced(function* () {
+									MutableRef.increment(lookups)
+									yield* Deferred.succeed(asked, undefined)
+									return {flights: [operation]}
+								})
 							),
-							operation: Option.some(() =>
-								pipe(
-									Effect.sync(() => MutableRef.increment(lookups)),
-									Effect.andThen(Deferred.succeed(askedInbound, undefined)),
-									Effect.andThen(Effect.sleep('15 seconds')),
-									Effect.as({flights: [inbound]})
-								)
+							operation: Option.some(
+								Effect.fnUntraced(function* () {
+									MutableRef.increment(lookups)
+									yield* Deferred.succeed(askedInbound, undefined)
+									yield* Effect.sleep('15 seconds')
+									return {flights: [inbound]}
+								})
 							)
 						})
 					),
@@ -209,8 +211,8 @@ it.layer(NodeServices.layer)(test =>
 			assert.deepStrictEqual(
 				Array.map(reports, flight => [
 					flight.id,
-					Option.flatMap(flight.live, live => live.departureGate),
-					Option.flatMap(flight.live, live => Option.map(live.inboundDelay, Duration.toMinutes))
+					Option.flatMap(flight.live, Struct.get('departureGate')),
+					pipe(flight.live, Option.flatMap(Struct.get('inboundDelay')), Option.map(Duration.toMinutes))
 				]),
 				Array.map(tickets, flight => [flight.id, Option.some('B12'), Option.some(50)])
 			)
@@ -257,6 +259,12 @@ it.layer(NodeServices.layer)(test =>
 				scheduled_in: DateTime.formatIso(DateTime.addDuration(now, Duration.minutes(110)))
 			})
 			const asked = MutableRef.make(Array.empty<string>())
+			function reply(id: string, flights: readonly FaFlight[]) {
+				return Effect.sync(() => {
+					MutableRef.update(asked, Array.append(id))
+					return {flights}
+				})
+			}
 			const replaced = yield* Queue.unbounded<Flight>()
 			yield* Layer.build(
 				pipe(
@@ -271,17 +279,9 @@ it.layer(NodeServices.layer)(test =>
 					Layer.provide(
 						Layer.mock(FlightAware, {
 							flights: Option.some((designator: string) =>
-								Effect.sync(() => {
-									MutableRef.update(asked, Array.append(designator))
-									return {flights: Option.toArray(Record.get(reports, designator))}
-								})
+								reply(designator, Option.toArray(Record.get(reports, designator)))
 							),
-							operation: Option.some((id: string) =>
-								Effect.sync(() => {
-									MutableRef.update(asked, Array.append(id))
-									return {flights: [inbound]}
-								})
-							)
+							operation: Option.some((id: string) => reply(id, [inbound]))
 						})
 					),
 					Layer.provide(layerDataStore(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()))
@@ -298,7 +298,7 @@ it.layer(NodeServices.layer)(test =>
 			])
 			assert.deepStrictEqual(
 				Array.map(flights, flight =>
-					Option.flatMap(flight.live, live => Option.map(live.inboundDelay, Duration.toMinutes))
+					pipe(flight.live, Option.flatMap(Struct.get('inboundDelay')), Option.map(Duration.toMinutes))
 				),
 				[Option.some(50), Option.some(50)]
 			)
@@ -326,37 +326,44 @@ it.layer(NodeServices.layer)(test =>
 			const started = yield* Deferred.make<void>()
 			const missing = yield* Deferred.make<void>()
 			const answer = yield* Deferred.make<void>()
-			const context = yield* Layer.build(
-				pipe(
-					Tracking.layer,
-					Layer.provide(
-						Layer.mock(Flights, {
-							find: id => Effect.map(Ref.get(booked), flight => Option.liftPredicate(flight, row => row.id === id)),
-							list: Effect.map(Ref.get(booked), Array.of),
-							replace: (_, after) => Ref.set(booked, after),
-							watch: Stream.concat(Stream.make({flights: [first], travel: []}), Stream.never)
-						})
-					),
-					Layer.provide(
-						Layer.mock(FlightAware, {
-							flights: Option.some(
-								Effect.fnUntraced(function* () {
-									if ((yield* Ref.updateAndGet(calls, count => count + 1)) > 1) {
-										yield* Deferred.succeed(missing, undefined)
-										return {flights: []}
-									}
-									yield* Deferred.succeed(started, undefined)
-									yield* Deferred.await(answer)
-									return {flights: [report]}
-								})
-							),
-							operation: Option.none()
-						})
-					),
-					Layer.provide(layerDataStore(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()))
-				)
+
+			const tracking = Context.get(
+				yield* Layer.build(
+					pipe(
+						Tracking.layer,
+						Layer.provide(
+							Layer.mock(Flights, {
+								find: id =>
+									Effect.map(
+										Ref.get(booked),
+										Option.liftPredicate(flight => flight.id === id)
+									),
+								list: Effect.map(Ref.get(booked), Array.of),
+								replace: (_, after) => Ref.set(booked, after),
+								watch: Stream.concat(Stream.make({flights: [first], travel: []}), Stream.never)
+							})
+						),
+						Layer.provide(
+							Layer.mock(FlightAware, {
+								flights: Option.some(
+									Effect.fnUntraced(function* () {
+										if ((yield* Ref.updateAndGet(calls, Number.increment)) > 1) {
+											yield* Deferred.succeed(missing, undefined)
+											return {flights: []}
+										}
+										yield* Deferred.succeed(started, undefined)
+										yield* Deferred.await(answer)
+										return {flights: [report]}
+									})
+								),
+								operation: Option.none()
+							})
+						),
+						Layer.provide(layerDataStore(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()))
+					)
+				),
+				Tracking
 			)
-			const tracking = Context.get(context, Tracking)
 			yield* TestClock.adjust('1 second')
 			assert.strictEqual(yield* Ref.get(calls), 0)
 			const checking = yield* Effect.forkChild(tracking.refresh(booking.id), {startImmediately: true})

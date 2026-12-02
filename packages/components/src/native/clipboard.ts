@@ -26,28 +26,6 @@ export type ClipboardOffers<A, E> = (
 	active: () => boolean
 ) => Stream.Stream<Effect.Effect<Option.Option<A>, E>>
 
-function answer(title: string, confirm: string) {
-	return Effect.uninterruptible(
-		Effect.callback<boolean>(resume => {
-			Alert.alert(title, undefined, [
-				{
-					onPress: () => {
-						resume(Effect.succeed(false))
-					},
-					style: 'cancel',
-					text: 'Not Now'
-				},
-				{
-					onPress: () => {
-						resume(Effect.succeed(true))
-					},
-					text: confirm
-				}
-			])
-		})
-	)
-}
-
 const foreground = Stream.callback<void>(queue =>
 	Effect.acquireRelease(
 		Effect.sync(() => {
@@ -70,7 +48,32 @@ export function clipboardOffers<A, E>(
 ): ClipboardOffers<A, E> {
 	const modal = options.modal ?? Semaphore.makeUnsafe(1)
 	const previous = MutableRef.make(0)
-	const offer: ClipboardOffer<A, E> = {...options, ask: kind => answer(options.question(kind), options.confirm)}
+	const offer: ClipboardOffer<A, E> = {
+		...options,
+		ask: kind => {
+			const title = options.question(kind)
+
+			return Effect.uninterruptible(
+				Effect.callback<boolean>(resume => {
+					Alert.alert(title, undefined, [
+						{
+							onPress: () => {
+								resume(Effect.succeed(false))
+							},
+							style: 'cancel',
+							text: 'Not Now'
+						},
+						{
+							onPress: () => {
+								resume(Effect.succeed(true))
+							},
+							text: options.confirm
+						}
+					])
+				})
+			)
+		}
+	}
 	return (generation, active) =>
 		pipe(
 			foreground,

@@ -48,38 +48,11 @@ function noticeWhen<H, C, S>(host: H, ui: GatewayUi<H, C, S>, show: boolean, tex
 	return Boolean.match(show, {onFalse: Array.empty, onTrue: () => [ui.notice(host, text)]})
 }
 
-function keysSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
-	return sectionRows(host, ui, 'keys', 'AI keys', [
-		...Array.map(screen.keys.rows ?? [], row => keyRow(host, ui, row)),
-		...noticesOf(host, ui, screen.keys.problem, retryWhen(screen, screen.keys.retry))
-	])
-}
-
-function serversSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
-	return sectionRows(host, ui, 'servers', 'MCP servers', [
-		...Array.flatMap(screen.servers.rows ?? [], row => serverRow(host, screen, ui, row)),
-		...noticesOf(host, ui, screen.servers.problem, retryWhen(screen, screen.servers.retry))
-	])
-}
-
-// The keys and the servers, side by side once the pane is wide enough for two columns.
-function directories<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>, wide: boolean) {
-	const sections = [...keysSection(host, screen, ui), ...serversSection(host, screen, ui)]
-	if (Array.isReadonlyArrayEmpty(sections) && screen.keys.rows?.length === 0 && screen.servers.rows?.length === 0) {
-		return [ui.section(host, '', ui.view(host, {key: 'empty'}, [ui.notice(host, 'No AI keys or MCP servers yet')]))]
-	}
-	if (!wide || sections.length < 2) return sections
-	return [
-		ui.view(
-			host,
-			{key: 'columns', style: COLUMNS},
-			Array.map(sections, (section, index) => ui.view(host, {key: `column-${index}`, style: COLUMN}, [section]))
-		)
-	]
-}
-
-function spendSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
-	return [
+export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
+	const problem = shellProblem(host, ui, screen)
+	if (problem !== undefined) return problem
+	const web = ui.mark !== undefined
+	const spend = [
 		...spendReportView(host, screen.aiUsage, ui),
 		...noticesOf(host, ui, screen.aiUsage.problem, retryWhen(screen, screen.aiUsage.retry)),
 		...sectionRows(
@@ -96,23 +69,46 @@ function spendSection<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, 
 			...noticeWhen(host, ui, screen.aiUsage.rows?.length === 0, 'No AI calls with a recorded payer')
 		])
 	]
-}
-
-export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
-	const problem = shellProblem(host, ui, screen)
-	if (problem !== undefined) return problem
-	const web = ui.mark !== undefined
-	const spend = spendSection(host, screen, ui)
 	return ui.listDetail(host, {
 		list: {
 			leading: Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(ui.mark), source => ui.image(host, {pixel: true, size: 28, source}))
 			),
 
-			rows: (_active, wide) => [
-				...directories(host, screen, ui, wide),
-				...Boolean.match(web, {onFalse: () => spend, onTrue: Array.empty})
-			],
+			// The keys and the servers, side by side once the pane is wide enough for two columns.
+			rows: (_active, wide) => {
+				const tail = Boolean.match(web, {onFalse: () => spend, onTrue: Array.empty})
+
+				const sections = [
+					...sectionRows(host, ui, 'keys', 'AI keys', [
+						...Array.map(screen.keys.rows ?? [], row => keyRow(host, ui, row)),
+						...noticesOf(host, ui, screen.keys.problem, retryWhen(screen, screen.keys.retry))
+					]),
+					...sectionRows(host, ui, 'servers', 'MCP servers', [
+						...Array.flatMap(screen.servers.rows ?? [], row => serverRow(host, screen, ui, row)),
+						...noticesOf(host, ui, screen.servers.problem, retryWhen(screen, screen.servers.retry))
+					])
+				]
+				if (
+					Array.isReadonlyArrayEmpty(sections) &&
+					screen.keys.rows?.length === 0 &&
+					screen.servers.rows?.length === 0
+				) {
+					return [
+						ui.section(host, '', ui.view(host, {key: 'empty'}, [ui.notice(host, 'No AI keys or MCP servers yet')])),
+						...tail
+					]
+				}
+				if (!wide || sections.length < 2) return [...sections, ...tail]
+				return [
+					ui.view(
+						host,
+						{key: 'columns', style: COLUMNS},
+						Array.map(sections, (section, index) => ui.view(host, {key: `column-${index}`, style: COLUMN}, [section]))
+					),
+					...tail
+				]
+			},
 			state: {
 				state: Boolean.match((screen.keys.loading || screen.servers.loading) && screen.aiUsage.rows === undefined, {
 					onFalse: Function.constant('ready'),

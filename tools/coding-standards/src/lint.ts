@@ -238,6 +238,13 @@ export const lint: OxlintConfig & {
 	options: {denyWarnings: true, reportUnusedDisableDirectives: 'deny', typeAware: false, typeCheck: false},
 	overrides: [
 		{
+			files: ['**/apps/**', '**/packages/**'],
+			rules: {
+				'@deslop/coding-standards/no-pass-through-name': ['error', 'strict-bindings'],
+				'eslint/max-nested-callbacks': ['error', 3]
+			}
+		},
+		{
 			excludeFiles: ['**/*.test.ts'],
 			files: ['**/*'],
 			rules: {

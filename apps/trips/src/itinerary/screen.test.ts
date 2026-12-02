@@ -3,9 +3,10 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Option, Schema} from 'effect'
 
 import {SavedTrips, flightRoute, restoreTrips, savedTrips} from './contract.ts'
-import {boardingPass, travelQuestion} from './screen.ts'
+import {travelQuestion} from './screen.ts'
 
 import {Board, FlightId, Flight, FlightTracking, Place, PlaceCode} from '#flights/contract.ts'
+import {boardingPass} from '#pass/screen.ts'
 
 const ROME = {city: 'Rome', code: 'FCO', name: 'Fiumicino', timeZone: 'Europe/Rome'}
 const LONDON = {city: 'London', code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}

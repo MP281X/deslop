@@ -27,6 +27,7 @@ import {
 	variableFromScope
 } from '#lib/ast.ts'
 import {singleUseModulePrimitive} from '#lib/module-literal.ts'
+import {localForwarder, movableName, singleUseHelper} from '#lib/one-use.ts'
 
 const OPTION_WRAPS = ['fromNullOr', 'fromNullishOr', 'fromUndefinedOr', 'some']
 const OPTION_UNWRAPS = ['getOrElse', 'getOrNull', 'getOrUndefined']
@@ -684,12 +685,17 @@ function checkBinding(context: Context, node: ESTree.VariableDeclarator, execute
 
 export const noPassThroughName = defineRule({
 	create: context => {
+		const strict = Array.contains(context.options, 'strict-bindings')
 		const effects = MutableList.make<ESTree.Node>()
 		const bindings = MutableList.make<ESTree.VariableDeclarator>()
 		function effect(node: ESTree.Node) {
 			MutableList.append(effects, node)
 		}
 		function checkFunction(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
+			if (strict && singleUseHelper(context, node)) {
+				context.report({message: 'Inline this function at its only use; preserve its free bindings.', node})
+				return
+			}
 			if (
 				node.type !== 'FunctionDeclaration' &&
 				node.parent.type !== 'MethodDefinition' &&
@@ -710,7 +716,10 @@ export const noPassThroughName = defineRule({
 					return
 				}
 			}
-			if (reportsIndirection({context, node})) {
+			const callee = localForwarder(context, node)
+			if (callee !== undefined) {
+				context.report({message: `Pass ${callee.name} directly instead of forwarding its parameters.`, node})
+			} else if ((!strict || constantFunction({context, node})) && reportsIndirection({context, node})) {
 				context.report({message: indirectionMessage({context, node}), node})
 			}
 		}
@@ -755,7 +764,15 @@ export const noPassThroughName = defineRule({
 			'Program:exit': () => {
 				const executed = MutableList.toArray(effects)
 				for (const node of MutableList.toArray(bindings)) {
-					checkBinding(context, node, executed)
+					if (strict) {
+						const name = movableName(context, node)
+						if (name !== undefined) {
+							if (Option.isSome(inlinePlan(context, node, executed))) checkBinding(context, node, executed)
+							else context.report({message: 'Inline this binding at its only use in the next statement.', node: name})
+						}
+					} else {
+						checkBinding(context, node, executed)
+					}
 				}
 			},
 			ReturnStatement: node => {
@@ -789,6 +806,11 @@ export const noPassThroughName = defineRule({
 			UpdateExpression: effect,
 			VariableDeclarator: node => {
 				MutableList.append(bindings, node)
+				if (exportedAlias({context, node})) {
+					context.report({message: 'Export the value under one name; this second name is an alias.', node})
+				}
+				if (strict) return
+
 				if (
 					node.id.type === 'Identifier' &&
 					node.init?.type === 'CallExpression' &&
@@ -813,9 +835,6 @@ export const noPassThroughName = defineRule({
 							node
 						})
 					}
-				}
-				if (exportedAlias({context, node})) {
-					context.report({message: 'Export the value under one name; this second name is an alias.', node})
 				}
 				if (redundantConstAlias({context, node})) {
 					context.report({
@@ -863,6 +882,7 @@ export function defaults(value: Option.Option<boolean>) { return [Option.getOrEl
 			}
 		},
 		fixable: 'code',
+		schema: [{enum: ['strict-bindings']}],
 		type: 'problem'
 	}
 })

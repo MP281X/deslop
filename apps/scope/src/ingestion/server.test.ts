@@ -357,7 +357,7 @@ it.layer(layer)(test =>
 			const telemetry = yield* Telemetry
 			const id = TraceId.make('fffffffffffffffffffffffffffffff5')
 			const span = {endTimeUnixNano: '10000000', spanId: '1111111111111111', startTimeUnixNano: '0', traceId: id}
-			const names = Effect.map(readTree(telemetry, id), trace => Array.map(trace.spans, item => item.name))
+			const names = Effect.map(readTree(telemetry, id), trace => Array.map(trace.spans, Struct.get('name')))
 			const other = TraceId.make('fffffffffffffffffffffffffffffff6')
 			yield* ingestion.ingestTraces(TRACES, 'identified')
 			yield* ingestion.ingestTraces(
@@ -671,9 +671,9 @@ it.layer(layer)(test =>
 			]
 			yield* Effect.forEach(
 				cases,
-				item =>
-					Effect.flatMap(
-						serverExport('clock-server', [
+				Effect.fnUntraced(function* (item) {
+					yield* ingestion.ingestTraces(
+						yield* serverExport('clock-server', [
 							{
 								endTimeUnixNano: ns(item.end),
 								name: 'work',
@@ -682,21 +682,18 @@ it.layer(layer)(test =>
 								traceId: item.id
 							}
 						]),
-						request => ingestion.ingestTraces(request, 'identified')
-					),
+						'identified'
+					)
+				}),
 				{concurrency: 1}
 			)
-			assert.deepStrictEqual(
-				yield* Effect.forEach(
-					cases,
-					item =>
-						Effect.map(readTree(telemetry, TraceId.make(item.id)), trace =>
-							Array.map(trace.spans, span => [DateTime.toEpochMillis(span.start), Duration.toMillis(span.durationMs)])
-						),
-					{concurrency: 1}
-				),
-				Array.map(cases, item => [[item.startMs, item.durationMs]])
-			)
+			for (const item of cases) {
+				const tree = yield* readTree(telemetry, TraceId.make(item.id))
+				assert.deepStrictEqual(
+					Array.map(tree.spans, span => [DateTime.toEpochMillis(span.start), Duration.toMillis(span.durationMs)]),
+					[[item.startMs, item.durationMs]]
+				)
+			}
 		})
 	)
 )
@@ -746,12 +743,10 @@ it.layer(layer)(test =>
 			yield* TestClock.adjust('1 hour')
 			yield* Effect.forEach(
 				[0n, 1n, 2n, 3n],
-				offset =>
-					pipe(
-						runExport(FAST_NS, RECEIVED_NS + offset),
-						Effect.flatMap(request => ingestion.ingestTraces(request, 'identified')),
-						Effect.andThen(TestClock.adjust('1 second'))
-					),
+				Effect.fnUntraced(function* (offset) {
+					yield* ingestion.ingestTraces(yield* runExport(FAST_NS, RECEIVED_NS + offset), 'identified')
+					yield* TestClock.adjust('1 second')
+				}),
 				{concurrency: 1}
 			)
 			assert.deepStrictEqual(

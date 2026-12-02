@@ -9,12 +9,14 @@ import {
 	Effect,
 	Fiber,
 	FileSystem,
+	Function,
 	Layer,
 	MutableRef,
 	Option,
 	Redacted,
 	Schema,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -137,17 +139,19 @@ it.layer(NodeServices.layer)(test => {
 						[first, 'B2'],
 						[other, 'B2']
 					])
-					assert.deepStrictEqual(
-						Array.map((yield* push.receipts(ID)).delivered, row => [
-							Redacted.value(row.token),
-							Option.getOrUndefined(row.value),
-							row.disposition
-						]),
-						[
-							[first, 'B2', 'accepted'],
-							[other, 'B2', 'accepted']
-						]
-					)
+					const delivered = (yield* push.receipts(ID)).delivered
+					for (const index of Array.range(0, 1)) {
+						const row = delivered[index]
+						assert.isDefined(row)
+						assert.deepStrictEqual(
+							[Redacted.value(row.token), Option.getOrUndefined(row.value), row.disposition],
+							[
+								[first, 'B2', 'accepted'],
+								[other, 'B2', 'accepted']
+							][index]
+						)
+					}
+					assert.lengthOf(delivered, 2)
 				})
 			)
 		})
@@ -157,7 +161,7 @@ it.layer(NodeServices.layer)(test => {
 		'holds back the same refused payload locally without holding a revised alert',
 		Effect.fnUntraced(function* () {
 			const next = MutableRef.make<ApnsAnswer>(REFUSED)
-			const standIn = apple(() => Effect.sync(() => MutableRef.get(next)))
+			const standIn = apple(Function.constant(Effect.sync(() => MutableRef.get(next))))
 			yield* onDisk(
 				yield* scratchDirectory,
 				standIn.layer,
@@ -174,14 +178,8 @@ it.layer(NodeServices.layer)(test => {
 					yield* announce(push, {...ALERT, body: 'Check in'})
 					assert.lengthOf(MutableRef.get(standIn.calls), 2)
 					const receipts = yield* push.receipts(ID)
-					assert.deepStrictEqual(
-						Array.map(receipts.delivered, row => row.disposition),
-						['accepted']
-					)
-					assert.deepStrictEqual(
-						Array.map(receipts.sent, row => row.disposition),
-						['accepted']
-					)
+					assert.deepStrictEqual(Array.map(receipts.delivered, Struct.get('disposition')), ['accepted'])
+					assert.deepStrictEqual(Array.map(receipts.sent, Struct.get('disposition')), ['accepted'])
 				})
 			)
 		})
@@ -191,7 +189,7 @@ it.layer(NodeServices.layer)(test => {
 		'a configuration refusal of the same payload can recover once its local cooldown ends',
 		Effect.fnUntraced(function* () {
 			const next = MutableRef.make<ApnsAnswer>(REFUSED)
-			const standIn = apple(() => Effect.sync(() => MutableRef.get(next)))
+			const standIn = apple(Function.constant(Effect.sync(() => MutableRef.get(next))))
 			yield* onDisk(
 				yield* scratchDirectory,
 				standIn.layer,
@@ -248,13 +246,13 @@ it.layer(NodeServices.layer)(test => {
 		'a transport outage retries only the unserved phone even after a process restart',
 		Effect.fnUntraced(function* () {
 			const folder = yield* scratchDirectory
-			const outage = apple(token => {
-				if (token === Redacted.value(FIRST.token)) return Effect.succeed(ACCEPTED)
-				return ApnsError.make({message: 'APNs did not answer'})
-			})
+
 			yield* onDisk(
 				folder,
-				outage.layer,
+				apple(token => {
+					if (token === Redacted.value(FIRST.token)) return Effect.succeed(ACCEPTED)
+					return ApnsError.make({message: 'APNs did not answer'})
+				}).layer,
 				Effect.gen(function* () {
 					const push = yield* Push
 					yield* push.register(FIRST)
@@ -263,10 +261,9 @@ it.layer(NodeServices.layer)(test => {
 					yield* announce(push)
 					const receipts = yield* push.receipts(ID)
 					assert.lengthOf(receipts.sent, 0)
-					assert.deepStrictEqual(
-						Array.map(receipts.delivered, row => Redacted.value(row.token)),
-						[Redacted.value(FIRST.token)]
-					)
+					assert.deepStrictEqual(pipe(receipts.delivered, Array.map(Struct.get('token')), Array.map(Redacted.value)), [
+						Redacted.value(FIRST.token)
+					])
 				})
 			)
 			const healthy = apple(() => Effect.succeed(ACCEPTED))

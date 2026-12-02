@@ -7,7 +7,8 @@ import {flightTracking, isDue, pickFlight} from './status.ts'
 
 import {flightWords} from '#activities/shared.ts'
 import {FlightId, Flight, Place, ProviderFlightId} from '#flights/contract.ts'
-import {checkEvery, gateAt, stepOf} from '#flights/shared.ts'
+import {checkEvery, gateAt} from '#flights/shared.ts'
+import {stepOf} from '#journey/shared.ts'
 import {alertsOf} from '#push/policy.ts'
 
 const ANSWER = Schema.decodeSync(FaFlight)({
@@ -133,25 +134,24 @@ it('takes the faster pace at each cutover itself', () => {
 	)
 })
 
-// Every 30-second round from before tracking starts until it stops, for a flight FlightAware never reports.
-function lookupsOver(flight: Flight) {
-	const start = DateTime.subtractDuration(flight.departs, Duration.hours(48))
-	return pipe(
-		Array.makeBy(2 * 60 * (48 + 2 + 3), index => DateTime.addDuration(start, Duration.seconds(30 * index))),
-		Array.reduce({attempted: Option.none<DateTime.Utc>(), lookups: 0}, (state, now) => {
-			if (!isDue(flight, now, state.attempted)) return state
-			return {attempted: Option.some(now), lookups: state.lookups + 1}
-		}),
-		state => state.lookups
-	)
-}
-
 it('bounds the lookups of a flight that never reports', () => {
 	const flight = Flight.make({
 		...Struct.pick(flightAt(DateTime.makeUnsafe('2026-10-28T15:40:00Z')), Struct.keys(Flight.fields)),
 		arrives: DateTime.makeUnsafe('2026-10-28T17:40:00Z')
 	})
-	assert.strictEqual(lookupsOver(flight), 98)
+
+	const start = DateTime.subtractDuration(flight.departs, Duration.hours(48))
+	assert.strictEqual(
+		pipe(
+			Array.makeBy(2 * 60 * (48 + 2 + 3), index => DateTime.addDuration(start, Duration.seconds(30 * index))),
+			Array.reduce({attempted: Option.none<DateTime.Utc>(), lookups: 0}, (state, now) => {
+				if (!isDue(flight, now, state.attempted)) return state
+				return {attempted: Option.some(now), lookups: state.lookups + 1}
+			}),
+			state => state.lookups
+		),
+		98
+	)
 })
 
 it('waits from the saved report after a restart forgot the last attempt', () => {

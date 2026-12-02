@@ -105,17 +105,14 @@ export const AppHour = Schema.Struct({
 })
 
 // Revision zero is an atomic reset; subsequent revisions contain only changed or expired rows.
-function historyFrame<Row extends Schema.Top, Status extends Schema.Top>(row: Row, status: Status) {
-	return Schema.Struct({
-		remove: Schema.Array(Schema.Int),
-		revision: Schema.Int,
-		status,
-		upsert: Schema.Array(Schema.Tuple([Schema.Int, row]))
-	})
-}
 
 export type MachineHistoryFrame = typeof MachineHistoryFrame.Type
-const MachineHistoryFrame = historyFrame(Sample.json, MachineHistory.mapFields(Struct.omit(['samples'])))
+const MachineHistoryFrame = Schema.Struct({
+	remove: Schema.Array(Schema.Int),
+	revision: Schema.Int,
+	status: MachineHistory.mapFields(Struct.omit(['samples'])),
+	upsert: Schema.Array(Schema.Tuple([Schema.Int, Sample.json]))
+})
 
 export type AppHistoryFrame = typeof AppHistoryFrame.Type
 const AppHistoryFrame = Schema.Struct({

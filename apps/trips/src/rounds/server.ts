@@ -18,12 +18,13 @@ import {SqlClient} from 'effect/sql'
 
 import {Apns} from '@deslop/runtime/server/apns'
 
+import {activeWindow, expiredActivities} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
 import type {RoundState} from '#activities/server.ts'
+import {flightIndex} from '#connections/shared.ts'
 import {latestBoard, retryBoard} from '#flights/board.ts'
 import {Flights} from '#flights/server.ts'
-import {flightIndex} from '#itinerary/shared.ts'
-import {activeWindow, alertsOf, expiredActivities} from '#push/policy.ts'
+import {alertsOf} from '#push/policy.ts'
 import {Push, asPushSaveError} from '#push/server.ts'
 
 // Each round shows the day's Live Activities and sends the alerts that came due; one follows every registration and every change of the flights, and one each half minute.

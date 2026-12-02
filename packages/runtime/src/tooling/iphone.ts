@@ -9,8 +9,9 @@ import {IPHONE_EXPORT_DIRECTORY, writeIPhoneExport} from '#config/iphone-export.
 class ExpoError extends Schema.TaggedError<ExpoError>()('ExpoError', {message: Schema.String}) {}
 
 const expo = Effect.fnUntraced(function* (args: readonly string[]) {
-	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-	const code = yield* spawner.exitCode(ChildProcess.make('expo', args, {stderr: 'inherit', stdout: 'inherit'}))
+	const code = yield* (yield* ChildProcessSpawner.ChildProcessSpawner).exitCode(
+		ChildProcess.make('expo', args, {stderr: 'inherit', stdout: 'inherit'})
+	)
 	if (code !== 0) return yield* ExpoError.make({message: `Expo ${args[0]} exited with ${code}`})
 })
 

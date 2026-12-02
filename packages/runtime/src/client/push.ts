@@ -12,14 +12,9 @@ import {
 	String,
 	pipe
 } from 'effect'
-import type {Duration} from 'effect'
 
 import {isDeniedCause, isDropped} from '#client/live-stream.ts'
 import {ApnsToken} from '#shared/apns.ts'
-
-function retryRegistration<E, R>(registration: Effect.Effect<void, E, R>, delay: Duration.Input, times: number) {
-	return Effect.retry(registration, {schedule: Schedule.exponential(delay), times, while: isDropped})
-}
 
 // A mounted target can be checked again after foregrounding, even when it did not change.
 export function observeVisibleActivityTargets<A, R, R2>(
@@ -36,12 +31,6 @@ export function observeVisibleActivityTargets<A, R, R2>(
 
 type Registration = typeof Registration.Type
 const Registration = Schema.Literals(['acknowledged', 'failed', 'pending', 'refused'])
-
-function registrationFailure(cause: Cause.Cause<unknown>) {
-	if (isDeniedCause(cause)) return 'refused'
-	if (Option.exists(Cause.findErrorOption(cause), isDropped)) return 'pending'
-	return 'failed'
-}
 
 // One lane belongs to one signed-in generation, bundle and push kind.
 export function observePushTokens<Input extends {readonly value: unknown}, E, R, R2>(
@@ -63,13 +52,17 @@ export function observePushTokens<Input extends {readonly value: unknown}, E, R,
 			Stream.changesWith((previous, current) => previous.token === current.token),
 			Stream.map(current => ({...current, sequence: MutableRef.incrementAndGet(latest)})),
 			Stream.switchMap(current => {
-				const attempt: Effect.Effect<Registration, never, R> = Effect.matchCause(
-					retryRegistration(
-						Effect.suspend(() => register(current.token, current.event)),
-						'250 millis',
-						3
-					),
-					{onFailure: registrationFailure, onSuccess: Function.constant('acknowledged')}
+				const attempt: Effect.Effect<Registration, never, R> = pipe(
+					Effect.suspend(() => register(current.token, current.event)),
+					Effect.retry({schedule: Schedule.exponential('250 millis'), times: 3, while: isDropped}),
+					Effect.matchCause({
+						onFailure: (cause: Cause.Cause<unknown>) => {
+							if (isDeniedCause(cause)) return 'refused'
+							if (Option.exists(Cause.findErrorOption(cause), isDropped)) return 'pending'
+							return 'failed'
+						},
+						onSuccess: Function.constant('acknowledged')
+					})
 				)
 				return pipe(
 					Stream.concat(Stream.make(undefined), recovered),

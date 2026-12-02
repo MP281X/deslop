@@ -2,18 +2,16 @@ import {DateTime, Duration, MutableHashMap, Number, Option, Schema, pipe} from '
 
 // One English form for what a person reads on the web and the iPhone: dates day first on a 24-hour clock ("21 Oct", "15:28"), numbers grouped ("1,234", "$1.23").
 const NUMBERS = 'en'
-const CLOCKS = {
-	millisecond: {fractionalSecondDigits: 3, hour: '2-digit', hourCycle: 'h23', minute: '2-digit', second: '2-digit'},
-	minute: {hour: '2-digit', hourCycle: 'h23', minute: '2-digit'},
-	second: {hour: '2-digit', hourCycle: 'h23', minute: '2-digit', second: '2-digit'}
-} satisfies Record<ClockUnit, Intl.DateTimeFormatOptions>
+
 const DATE_KINDS = {
-	...CLOCKS,
 	day: {day: 'numeric', month: 'short'},
 	dayWithYear: {day: 'numeric', month: 'short', year: 'numeric'},
+	millisecond: {fractionalSecondDigits: 3, hour: '2-digit', hourCycle: 'h23', minute: '2-digit', second: '2-digit'},
+	minute: {hour: '2-digit', hourCycle: 'h23', minute: '2-digit'},
 	month: {month: 'short', year: 'numeric'},
+	second: {hour: '2-digit', hourCycle: 'h23', minute: '2-digit', second: '2-digit'},
 	year: {year: 'numeric'}
-} satisfies Record<string, Intl.DateTimeFormatOptions>
+} satisfies Record<DateKind, Intl.DateTimeFormatOptions>
 const dateFormats = MutableHashMap.empty<string, Intl.DateTimeFormat>()
 
 export type ClockUnit = typeof ClockUnit.Type

@@ -15,14 +15,12 @@ import {styles, webStyle} from '#src/web/design.ts'
 
 const ui = webComponents<GalleryMessage>({hue: hues.deploy})
 
-const Gallery = makeGallery(Html.vocabulary, (h, options) => {
-	function action(text: string, onPress: typeof dismissSheet | typeof closeReader | typeof togglePending) {
-		return Button(h, {onPress})
-			.style({...webStyle(styles.control), border: '0', color: styles.title.color})
-			.children(text)
-	}
-	return renderGallery<typeof h, PaneLeaf<View.Input<GalleryMessage>>, View.Content<GalleryMessage>>(h, options, ui, {
-		action,
+const Gallery = makeGallery(Html.vocabulary, (h, options) =>
+	renderGallery<typeof h, PaneLeaf<View.Input<GalleryMessage>>, View.Content<GalleryMessage>>(h, options, ui, {
+		action: (text: string, onPress: typeof dismissSheet | typeof closeReader | typeof togglePending) =>
+			Button(h, {onPress})
+				.style({...webStyle(styles.control), border: '0', color: styles.title.color})
+				.children(text),
 		reader: (detail, closer) =>
 			h.div
 				.style({backgroundColor: '#090909', boxSizing: 'border-box', flex: '1', padding: '24px'})
@@ -32,7 +30,7 @@ const Gallery = makeGallery(Html.vocabulary, (h, options) => {
 				h.p.style(webStyle(styles.body)).children(`Save a URL from the clipboard to ${options.visibility}.`)
 			)
 	})
-})
+)
 
 for (const entry of designVariables('dark')) document.documentElement.style.setProperty(entry[0], entry[1])
 

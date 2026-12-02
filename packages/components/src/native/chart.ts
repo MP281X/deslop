@@ -61,21 +61,6 @@ const PlotNode = Mount.make(
 		)
 )
 
-function scrubPoint(points: ReturnType<typeof historyPoints>, node: NativeHost.NativeNode | Absent, gesture: Gesture) {
-	if (gesture.numberActiveTouches !== 1 || node?.shadow === undefined) return undefined
-	const rect = node.host.ui.getBoundingClientRect(node.shadow, true)
-	if (Predicate.isNullish(rect)) return undefined
-	const [x = 0, y = 0, width = 0, height = 0] = rect
-	if (width <= 0 || gesture.moveX < x || gesture.moveX > x + width || gesture.moveY < y || gesture.moveY > y + height) {
-		return undefined
-	}
-	return pipe(
-		pointNear(points, ((gesture.moveX - x) / width) * PERCENT),
-		Option.map(point => point.at),
-		Option.getOrUndefined
-	)
-}
-
 const Scrub = Native.component({
 	message: PointMessage,
 	model: Schema.UndefinedOr(Schema.Finite),
@@ -95,7 +80,26 @@ const Scrub = Native.component({
 				})
 			)
 			function picked(gesture: Gesture) {
-				return scrubPoint(points, MutableRef.get(node), gesture)
+				const target = MutableRef.get(node)
+
+				if (gesture.numberActiveTouches !== 1 || target?.shadow === undefined) return undefined
+				const rect = target.host.ui.getBoundingClientRect(target.shadow, true)
+				if (Predicate.isNullish(rect)) return undefined
+				const [x = 0, y = 0, width = 0, height = 0] = rect
+				if (
+					width <= 0 ||
+					gesture.moveX < x ||
+					gesture.moveX > x + width ||
+					gesture.moveY < y ||
+					gesture.moveY > y + height
+				) {
+					return undefined
+				}
+				return pipe(
+					pointNear(points, ((gesture.moveX - x) / width) * PERCENT),
+					Option.map(point => point.at),
+					Option.getOrUndefined
+				)
 			}
 			return Pan(
 				{view: element},
@@ -189,18 +193,6 @@ function PointReadout<M>(h: Native.H<M>, point: ReturnType<typeof pointReadout>,
 		)
 }
 
-// A folded Duo is the only screen under 600 wide. The plot is 200 tall, 150 beside a list and 110 on the folded screen, and in landscape never over 22% of the window's height.
-function plotHeight(width: number) {
-	const window = Dimensions.get('window')
-	const limit = Boolean.match(window.width > window.height, {
-		onFalse: Function.constant(Infinity),
-		onTrue: () => Math.floor(window.height * 0.22)
-	})
-	if (Number.min(window.width, window.height) < 600) return Number.min(110, limit)
-	if (width < 400) return Number.min(150, limit)
-	return Number.min(200, limit)
-}
-
 function Trace<M>(
 	h: Native.H<M>,
 	segments: readonly {left: number; right: number; y: number}[],
@@ -278,52 +270,24 @@ export function Sparkline<M>(h: Native.H<M>, options: SparklineOptions, scheme: 
 	)
 }
 
-// The area under the trace: one gradient over the plot, with the card's colour laid over what lies above the line.
-function Fill<M>(h: Native.H<M>, hue: string, chart: ReturnType<typeof historyChart>, surface: string) {
-	return [
-		h.view
-			.key('fill')
-			.style({
-				backgroundImage: Css.backgroundImage(`linear-gradient(${hue}52, ${hue}00)`),
-				bottom: 0,
-				left: 0,
-				position: POSITION,
-				right: 0,
-				top: `${chart.fillTop}%`
-			}),
-		...Array.map(chart.segments, (point, index) =>
-			h.view
-				.key(`above-${index}`)
-				.style({
-					backgroundColor: surface,
-					height: `${point.y}%`,
-					left: `${point.left}%`,
-					position: POSITION,
-					top: 0,
-					width: `${point.right - point.left}%`
-				})
-		),
-		...Array.map(gapSpans(chart.segments), (span, index) =>
-			h.view
-				.key(`gap-${index}`)
-				.style({
-					backgroundColor: surface,
-					bottom: 0,
-					left: `${span.left}%`,
-					position: POSITION,
-					top: 0,
-					width: `${span.right - span.left}%`
-				})
-		)
-	]
-}
-
 export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions, scheme: Scheme) {
 	const styles = nativeStyles(scheme)
 	const palette = palettes[scheme]
 	return Measured(h, {
 		view: chart => {
-			const plot = plotHeight(chart.width)
+			// A folded Duo is the only screen under 600 wide. The plot is 200 tall, 150 beside a list and 110 on the folded screen, and in landscape never over 22% of the window's height.
+			const window = Dimensions.get('window')
+			const plot = pipe(
+				window.width > window.height,
+				Boolean.match({onFalse: Function.constant(Infinity), onTrue: () => Math.floor(window.height * 0.22)}),
+				Number.min(
+					Boolean.match(Number.min(window.width, window.height) < 600, {
+						onFalse: () =>
+							Boolean.match(chart.width < 400, {onFalse: Function.constant(200), onTrue: Function.constant(150)}),
+						onTrue: Function.constant(110)
+					})
+				)
+			)
 			const plotted = historyChart({
 				duration: options.duration,
 				max: options.max,
@@ -377,7 +341,43 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions,
 											)
 										)
 										return cursor.track(h.view.style({height: plot}), points).children(
-											Fill(h, hue, plotted, palette.surface),
+											[
+												h.view
+													// The area under the trace: one gradient over the plot, with the card's colour laid over what lies above the line.
+													.key('fill')
+													.style({
+														backgroundImage: Css.backgroundImage(`linear-gradient(${hue}52, ${hue}00)`),
+														bottom: 0,
+														left: 0,
+														position: POSITION,
+														right: 0,
+														top: `${plotted.fillTop}%`
+													}),
+												...Array.map(plotted.segments, (point, index) =>
+													h.view
+														.key(`above-${index}`)
+														.style({
+															backgroundColor: palette.surface,
+															height: `${point.y}%`,
+															left: `${point.left}%`,
+															position: POSITION,
+															top: 0,
+															width: `${point.right - point.left}%`
+														})
+												),
+												...Array.map(gapSpans(plotted.segments), (span, index) =>
+													h.view
+														.key(`gap-${index}`)
+														.style({
+															backgroundColor: palette.surface,
+															bottom: 0,
+															left: `${span.left}%`,
+															position: POSITION,
+															top: 0,
+															width: `${span.right - span.left}%`
+														})
+												)
+											],
 											Array.map(plotted.levels, level =>
 												h.view
 													.key(`line-${level.top}`)

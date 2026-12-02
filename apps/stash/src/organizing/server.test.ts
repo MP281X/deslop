@@ -12,6 +12,8 @@ import {
 	Effect,
 	FileSystem,
 	Function,
+	Struct,
+	flow,
 	Layer,
 	MutableRef,
 	Option,
@@ -105,7 +107,7 @@ const start = Effect.fnUntraced(function* (
 function settled(services: {notes: Notes['Service']; listing: Listing['Service']}, id: NoteId) {
 	return pipe(
 		services.listing.saveActivity(id),
-		Stream.filter(state => Option.exists(state, value => value.status !== 'organizing')),
+		Stream.filter(Option.exists(value => value.status !== 'organizing')),
 		Stream.runHead,
 		Effect.andThen(services.notes.get(id))
 	)
@@ -200,7 +202,7 @@ it.layer(NodeServices.layer)(test =>
 			yield* services.notes.capture(USER, {id: SECOND, text: SHORT})
 			yield* pipe(
 				services.listing.saveActivity(SECOND),
-				Stream.filter(state => Option.exists(state, value => value.status !== 'organizing')),
+				Stream.filter(Option.exists(value => value.status !== 'organizing')),
 				Stream.runHead
 			)
 			assert.deepStrictEqual(yield* services.notes.findNote(SECOND), Option.none())
@@ -250,7 +252,11 @@ it.layer(NodeServices.layer)(test => {
 							})
 						)
 				},
-				input => Ref.update(seen, Array.appendAll(Array.map(input.images, image => image.bytes.byteLength)))
+				input =>
+					Ref.update(
+						seen,
+						Array.appendAll(Array.map(input.images, flow(Struct.get('bytes'), Struct.get('byteLength'))))
+					)
 			)
 
 			yield* Effect.forEach(

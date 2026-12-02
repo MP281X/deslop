@@ -39,31 +39,21 @@ export function appendTrails(
 			Array.map(visitor => Tuple.make(visitor.id, visitor.color, visitor.x, visitor.y))
 		)
 	)
-	const moved = pipe(
-		update.visitors,
-		Array.appendAll(update.bots),
-		Array.filter(visitor => !HashSet.has(positions, Tuple.make(visitor.id, visitor.color, visitor.x, visitor.y)))
+
+	return pipe(
+		trails,
+		Array.appendAll(
+			pipe(
+				update.visitors,
+				Array.appendAll(update.bots),
+				Array.filter(visitor => !HashSet.has(positions, Tuple.make(visitor.id, visitor.color, visitor.x, visitor.y)))
+			)
+		),
+		Array.takeRight(180)
 	)
-	return pipe(trails, Array.appendAll(moved), Array.takeRight(180))
 }
 
 // The passes over one cell, newest first, painted once as the source-over blend their stacked squares make: crossing colours mix and a repeated colour darkens.
-function blend(colors: Array.NonEmptyReadonlyArray<Color>) {
-	const opacity = 1 - (1 - PASS_OPACITY) ** Array.length(colors)
-	const blended = Array.reduce(colors, {blue: 0, green: 0, red: 0}, (sum, color, depth) => {
-		const weight = (PASS_OPACITY * (1 - PASS_OPACITY) ** depth) / opacity
-		return {
-			blue: sum.blue + CHANNELS[color].blue * weight,
-			green: sum.green + CHANNELS[color].green * weight,
-			red: sum.red + CHANNELS[color].red * weight
-		}
-	})
-	// Thousandths of a channel are finer than any screen shows, and keep float noise out of the page.
-	return {
-		fill: `rgb(${Number.round(blended.red, 3)} ${Number.round(blended.green, 3)} ${Number.round(blended.blue, 3)})`,
-		opacity
-	}
-}
 
 // One cell per grid step between a cursor's positions, in the colour of the stretch that reached it; a cell crossed again blends every pass, as overlapping translucent squares do.
 export function trailCells(trails: Visitors, viewport: {height: number; width: number}) {
@@ -86,11 +76,12 @@ export function trailCells(trails: Visitors, viewport: {height: number; width: n
 				const progress = Boolean.match(stepCount === 0, {onFalse: () => step / stepCount, onTrue: Function.constant(1)})
 				const col = Number.round(previous.col + (current.col - previous.col) * progress, 0)
 				const row = Number.round(previous.row + (current.row - previous.row) * progress, 0)
-				const color = Boolean.match(progress < 1, {
-					onFalse: () => current.trail.color,
-					onTrue: () => previous.trail.color
-				})
-				return {color, x: col * CELL + 1, y: row * CELL + 1}
+
+				return {
+					color: Boolean.match(progress < 1, {onFalse: () => current.trail.color, onTrue: () => previous.trail.color}),
+					x: col * CELL + 1,
+					y: row * CELL + 1
+				}
 			})
 			return [HashMap.set(previousByVisitor, trail.id, current), segment]
 		}
@@ -101,12 +92,26 @@ export function trailCells(trails: Visitors, viewport: {height: number; width: n
 		Array.flatten,
 		Array.reverse,
 		Array.groupBy(cell => `${cell.x}:${cell.y}`),
-		Record.collect((key, passes) => ({
-			...blend(Array.map(passes, pass => pass.color)),
-			key,
-			x: Array.headNonEmpty(passes).x,
-			y: Array.headNonEmpty(passes).y
-		})),
+		Record.collect((key, passes) => {
+			const colors = Array.map(passes, pass => pass.color)
+			const opacity = 1 - (1 - PASS_OPACITY) ** Array.length(colors)
+			const blended = Array.reduce(colors, {blue: 0, green: 0, red: 0}, (sum, color, depth) => {
+				const weight = (PASS_OPACITY * (1 - PASS_OPACITY) ** depth) / opacity
+				return {
+					blue: sum.blue + CHANNELS[color].blue * weight,
+					green: sum.green + CHANNELS[color].green * weight,
+					red: sum.red + CHANNELS[color].red * weight
+				}
+			})
+			// Thousandths of a channel are finer than any screen shows, and keep float noise out of the page.
+			return {
+				fill: `rgb(${Number.round(blended.red, 3)} ${Number.round(blended.green, 3)} ${Number.round(blended.blue, 3)})`,
+				key,
+				opacity,
+				x: Array.headNonEmpty(passes).x,
+				y: Array.headNonEmpty(passes).y
+			}
+		}),
 		Array.take(1024)
 	)
 }

@@ -6,24 +6,13 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import {OpmRoute} from '#reads'
-
 import {ChapterNumber, ChaptersError, Manifest, keyOf} from './contract.ts'
 import type {ChapterEntry, ReadingChapter} from './contract.ts'
-import {
-	catalogued,
-	chaptersScreen,
-	imageOf,
-	manifested,
-	markedChapter,
-	moved,
-	readerFor,
-	refreshArt,
-	revisedArt,
-	visibleSaves
-} from './screen.ts'
+import {catalogued, manifested, markedChapter, readerFor, refreshArt, revisedArt} from './screen.ts'
 import type {ChaptersModel} from './screen.ts'
-import {emptyLibrary} from './shared.ts'
+
+import {OpmRoute, emptyLibrary} from '#library/screen.ts'
+import {chaptersScreen, imageOf, moved, visibleSaves} from '#reader/screen.ts'
 
 const TARGET = {number: ChapterNumber.make(253), series: 'manga'} as const
 

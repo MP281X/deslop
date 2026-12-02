@@ -14,9 +14,10 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const uses = MutableRef.make(0)
 		const result = yield* Effect.promise(() =>
-			networkFirst(browserAnswer(Effect.succeed(503)), () =>
-				browserAnswer(Effect.sync(() => MutableRef.incrementAndGet(uses)))
-			)
+			networkFirst(browserAnswer(Effect.succeed(503)), () => {
+				MutableRef.incrementAndGet(uses)
+				return browserAnswer(Effect.succeed(MutableRef.get(uses)))
+			})
 		)
 		assert.strictEqual(result, 503)
 		assert.strictEqual(MutableRef.get(uses), 0)
@@ -45,13 +46,10 @@ it.effect(
 			yield* Effect.promise(() =>
 				keptAsset(
 					'A',
-					() =>
-						browserAnswer(
-							Effect.sync(() => {
-								MutableRef.set(checked, true)
-								return ['B']
-							})
-						),
+					() => {
+						MutableRef.set(checked, true)
+						return browserAnswer(Effect.succeed(['B']))
+					},
 					release => browserAnswer(Effect.succeed(release))
 				)
 			),

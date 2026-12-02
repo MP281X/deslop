@@ -86,12 +86,15 @@ export const makeCatalogue = Effect.gen(function* () {
 			WHERE series = ${chapter.series} AND number = ${chapter.number}
 		`
 	})
-	const listReading = SqlSchema.findAll({
-		Request: Schema.Void,
-		Result: ReadingPosition,
-		execute: () => sql`SELECT * FROM ${sql(ReadingPosition.table)}`
-	})
-	const positions = yield* Effect.mapError(listReading(), readError)
+
+	const positions = yield* Effect.mapError(
+		SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: ReadingPosition,
+			execute: () => sql`SELECT * FROM ${sql(ReadingPosition.table)}`
+		})(),
+		readError
+	)
 	const progress = yield* SubscriptionRef.make({
 		last: Option.none<ProgressPoint>(),
 		positions: HashMap.fromIterable(
@@ -100,46 +103,6 @@ export const makeCatalogue = Effect.gen(function* () {
 		version: 0
 	})
 	const epoch = yield* Effect.sync(() => SecureRandom.uuidV4Unsafe())
-
-	function manifest(chapter: ChapterIdentity) {
-		const key = keyOf(chapter)
-		return pipe(
-			sql.reactive([manifestKey(chapter)], readManifest(chapter)),
-			Stream.mapError(readError),
-			Stream.mapEffect(row =>
-				Effect.map(SubscriptionRef.get(progress), saved =>
-					pipe(
-						row,
-						Option.flatMap(found =>
-							Option.map(Schema.decodeOption(ManifestPages)(found.pages), (pages: ManifestPages) => {
-								const point = HashMap.get(saved.positions, key)
-								return Manifest.cases.Selected.make({
-									chapter: {
-										base: {
-											epoch,
-											version: pipe(
-												point,
-												Option.map(item => item.version),
-												Option.getOrElse(Function.constant(0))
-											)
-										},
-										number: found.number,
-										pages,
-										reading: Option.map(point, item => item.position),
-										series: found.series
-									},
-									key,
-									revision: found.revisedAt
-								})
-							})
-						),
-						Option.getOrElse(() => Manifest.cases.Missing.make({key}))
-					)
-				)
-			),
-			Stream.changes
-		)
-	}
 
 	const permit = Semaphore.makeUnsafe(1)
 	const write = SqlSchema.void({
@@ -150,7 +113,35 @@ export const makeCatalogue = Effect.gen(function* () {
 
 	return {
 		events: listEvents(catalogue, keyOf),
-		manifest,
+		manifest: (chapter: ChapterIdentity) => {
+			const key = keyOf(chapter)
+			return pipe(
+				sql.reactive([manifestKey(chapter)], readManifest(chapter)),
+				Stream.mapError(readError),
+				Stream.mapEffect(
+					Effect.fnUntraced(function* (row) {
+						const saved = yield* SubscriptionRef.get(progress)
+						const found = Option.getOrUndefined(row)
+						if (found === undefined) return Manifest.cases.Missing.make({key})
+						const pages = Option.getOrUndefined(Schema.decodeOption(ManifestPages)(found.pages))
+						if (pages === undefined) return Manifest.cases.Missing.make({key})
+						const point = Option.getOrUndefined(HashMap.get(saved.positions, key))
+						return Manifest.cases.Selected.make({
+							chapter: {
+								base: {epoch, version: point?.version ?? 0},
+								number: found.number,
+								pages,
+								reading: Option.fromUndefinedOr(point?.position),
+								series: found.series
+							},
+							key,
+							revision: found.revisedAt
+						})
+					})
+				),
+				Stream.changes
+			)
+		},
 		progress: pipe(
 			SubscriptionRef.changes(progress),
 			Stream.buffer({capacity: 1, strategy: 'sliding'}),
@@ -163,57 +154,57 @@ export const makeCatalogue = Effect.gen(function* () {
 				return [snapshot.version, [{epoch, reset, upserted, version: snapshot.version}]] as const
 			})
 		),
-		write: Effect.fn('Chapters.write')(function* (turn: ReadingTurn) {
-			yield* Effect.annotateCurrentSpan({
-				chapter: turn.position.number,
-				done: turn.position.done,
-				page: turn.position.page,
-				series: turn.position.series
-			})
-			return yield* permit.withPermit(
-				Effect.uninterruptible(
-					Effect.gen(function* () {
-						const key = keyOf(turn.position)
-						const current = yield* SubscriptionRef.get(progress)
-						const before = Option.getOrUndefined(HashMap.get(current.positions, key))
-						const base = {epoch, version: before?.version ?? 0}
-						// Another reader's commit is not the base this turn saw, even when the new page is lower.
-						if (
-							!Equal.equals(turn.base, base) ||
-							(before?.position.done === true && !turn.position.done && turn.mark !== true)
-						) {
-							return ReadingWrite.cases.Stale.make({base})
-						}
-						const page = yield* Boolean.match(turn.mark === true, {
-							onFalse: () => Effect.succeed(turn.position.page),
-							onTrue: () =>
-								pipe(
-									readManifest(turn.position),
-									Effect.map(found => Option.flatMap(found, row => Schema.decodeOption(ManifestPages)(row.pages))),
-									Effect.flatMap(found => Effect.fromOption(found)),
-									Effect.mapBoth({
-										onFailure: cause => ReadingError.make({cause, message: 'The chapter is unavailable.'}),
-										onSuccess: pages =>
-											Boolean.match(turn.position.done, {onFalse: Function.constant(0), onTrue: () => pages.length - 1})
-									})
-								)
-						})
-						const position = ReadingPosition.make({...turn.position, page})
-						if (Equal.equals(before?.position, position)) return ReadingWrite.cases.Saved.make({base})
-						yield* Effect.mapError(write(position), cause =>
-							ReadingError.make({cause, message: 'The reading position could not be saved.'})
+		write: Effect.fn('Chapters.write')(
+			function* (turn: ReadingTurn) {
+				const key = keyOf(turn.position)
+				const current = yield* SubscriptionRef.get(progress)
+				const before = Option.getOrUndefined(HashMap.get(current.positions, key))
+				const base = {epoch, version: before?.version ?? 0}
+				// Another reader's commit is not the base this turn saw, even when the new page is lower.
+				if (
+					!Equal.equals(turn.base, base) ||
+					(before?.position.done === true && !turn.position.done && turn.mark !== true)
+				) {
+					return ReadingWrite.cases.Stale.make({base})
+				}
+				const page = yield* Boolean.match(turn.mark === true, {
+					onFalse: () => Effect.succeed(turn.position.page),
+					onTrue: () =>
+						pipe(
+							readManifest(turn.position),
+							Effect.flatMap(Effect.fromOption),
+							Effect.flatMap(row => Effect.fromOption(Schema.decodeOption(ManifestPages)(row.pages))),
+							Effect.mapBoth({
+								onFailure: cause => ReadingError.make({cause, message: 'The chapter is unavailable.'}),
+								onSuccess: pages =>
+									Boolean.match(turn.position.done, {onFalse: Function.constant(0), onTrue: () => pages.length - 1})
+							})
 						)
-						// A saved position and its version refer to the same committed point.
-						const version = current.version + 1
-						yield* SubscriptionRef.set(progress, {
-							last: Option.some({position, version}),
-							positions: HashMap.set(current.positions, key, {position, version}),
-							version
-						})
-						return ReadingWrite.cases.Saved.make({base: {epoch, version}})
-					})
+				})
+				const position = ReadingPosition.make({...turn.position, page})
+				if (Equal.equals(before?.position, position)) return ReadingWrite.cases.Saved.make({base})
+				yield* Effect.mapError(write(position), cause =>
+					ReadingError.make({cause, message: 'The reading position could not be saved.'})
 				)
-			)
-		})
+				// A saved position and its version refer to the same committed point.
+				const version = current.version + 1
+				yield* SubscriptionRef.set(progress, {
+					last: Option.some({position, version}),
+					positions: HashMap.set(current.positions, key, {position, version}),
+					version
+				})
+				return ReadingWrite.cases.Saved.make({base: {epoch, version}})
+			},
+			(effect, turn) =>
+				Effect.andThen(
+					Effect.annotateCurrentSpan({
+						chapter: turn.position.number,
+						done: turn.position.done,
+						page: turn.position.page,
+						series: turn.position.series
+					}),
+					permit.withPermit(Effect.uninterruptible(effect))
+				)
+		)
 	}
 })

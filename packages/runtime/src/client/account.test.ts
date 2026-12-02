@@ -43,18 +43,25 @@ const mount = Effect.fnUntraced(function* (host: Layer.Layer<Host>, forget: () =
 
 function snapshotFixture() {
 	const entries = MutableHashMap.empty<SnapshotEntry, string>()
-	const storage = {
-		read: entry => Effect.sync(() => MutableHashMap.get(entries, entry)),
-		remove: entry =>
-			Effect.sync(() => {
-				MutableHashMap.remove(entries, entry)
-			}),
-		write: (entry, text) =>
-			Effect.sync(() => {
-				MutableHashMap.set(entries, entry, text)
-			})
-	} satisfies SnapshotStorage
-	return {entries, host: {app: 'trips', origin: 'https://trips.example', storage}}
+
+	return {
+		entries,
+		host: {
+			app: 'trips',
+			origin: 'https://trips.example',
+			storage: {
+				read: entry => Effect.sync(() => MutableHashMap.get(entries, entry)),
+				remove: entry =>
+					Effect.sync(() => {
+						MutableHashMap.remove(entries, entry)
+					}),
+				write: (entry, text) =>
+					Effect.sync(() => {
+						MutableHashMap.set(entries, entry, text)
+					})
+			} satisfies SnapshotStorage
+		}
+	}
 }
 
 it.effect(

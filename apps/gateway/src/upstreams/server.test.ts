@@ -1,6 +1,20 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Deferred, Duration, Effect, Fiber, Layer, Option, RcMap, Ref, Semaphore, pipe} from 'effect'
+import {
+	Array,
+	Context,
+	Deferred,
+	Duration,
+	Effect,
+	Fiber,
+	Layer,
+	Number,
+	Option,
+	RcMap,
+	Ref,
+	Semaphore,
+	pipe
+} from 'effect'
 import type {Scope} from 'effect'
 
 import {McpClientError, McpSchema} from 'effect/ai'
@@ -32,7 +46,7 @@ it.effect(
 		const closed = yield* Deferred.make<void>()
 		const attempts = yield* Ref.make(0)
 		const connect = Effect.gen(function* () {
-			if ((yield* Ref.updateAndGet(attempts, count => count + 1)) > 1) return 'ready'
+			if ((yield* Ref.updateAndGet(attempts, Number.increment)) > 1) return 'ready'
 			yield* Effect.acquireRelease(Deferred.succeed(started, undefined), () =>
 				Effect.andThen(Effect.sleep('4 seconds'), Deferred.succeed(closed, undefined))
 			)
@@ -63,11 +77,14 @@ it.effect(
 		const closed = yield* Deferred.make<void>()
 		const next = yield* Deferred.make<void>()
 		const connect = Effect.gen(function* () {
-			const first = yield* Effect.acquireRelease(Deferred.succeed(started, undefined), isFirst => {
-				if (isFirst) return Deferred.succeed(closed, undefined)
-				return Effect.void
-			})
-			if (first) return yield* Effect.never
+			if (
+				yield* Effect.acquireRelease(Deferred.succeed(started, undefined), isFirst => {
+					if (isFirst) return Deferred.succeed(closed, undefined)
+					return Effect.void
+				})
+			) {
+				return yield* Effect.never
+			}
 			assert.isTrue(yield* Deferred.isDone(closed))
 			yield* Deferred.succeed(next, undefined)
 			yield* Effect.sleep('9 seconds')
@@ -115,14 +132,20 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const calls = yield* Ref.make(0)
 		const renewals = yield* Ref.make(0)
-		const renew = Option.some(Ref.update(renewals, count => count + 1))
+		const renew = Option.some(Ref.update(renewals, Number.increment))
 		const run = Effect.fnUntraced(function* (failure: McpClientError.McpClientError | UpstreamError) {
 			const action = Effect.gen(function* () {
-				yield* Ref.update(calls, count => count + 1)
+				yield* Ref.update(calls, Number.increment)
 				return yield* failure
 			})
-			const peer = yield* Upstreams.makeSessions(() => Effect.succeed(standIn(action)))
-			return yield* Effect.flip(peer.use(authorize('peer'), client => client.callTool(tool, {}), renew))
+
+			return yield* Effect.flip(
+				(yield* Upstreams.makeSessions(() => Effect.succeed(standIn(action)))).use(
+					authorize('peer'),
+					client => client.callTool(tool, {}),
+					renew
+				)
+			)
 		})
 		assert.deepStrictEqual(
 			yield* run(refused),
@@ -148,13 +171,13 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const sessions = yield* Ref.make(0)
 		const calls = yield* Ref.make(0)
-		const peers = yield* Upstreams.makeSessions(url =>
-			Effect.gen(function* () {
+		const peers = yield* Upstreams.makeSessions(
+			Effect.fnUntraced(function* (url: string) {
 				if (url === 'down') return yield* unavailable
-				const count = yield* Ref.updateAndGet(sessions, value => value + 1)
+				const count = yield* Ref.updateAndGet(sessions, Number.increment)
 				return standIn(
 					Effect.gen(function* () {
-						yield* Ref.update(calls, value => value + 1)
+						yield* Ref.update(calls, Number.increment)
 						if (count === 1) return yield* expired
 						return answer
 					})
@@ -180,19 +203,21 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const calls = yield* Ref.make(0)
 		const started = yield* Deferred.make<void>()
-		const peers = yield* Upstreams.makeSessions(() =>
-			Effect.succeed(
-				standIn(
-					pipe(
-						Ref.update(calls, value => value + 1),
-						Effect.andThen(Deferred.succeed(started, undefined)),
-						Effect.andThen(Effect.never)
-					)
-				)
-			)
-		)
+
 		const action = yield* Effect.forkChild(
-			Effect.flip(peers.use(authorize('slow'), client => client.callTool(tool, {}), Option.none()))
+			Effect.flip(
+				(yield* Upstreams.makeSessions(() =>
+					Effect.succeed(
+						standIn(
+							pipe(
+								Ref.update(calls, Number.increment),
+								Effect.andThen(Deferred.succeed(started, undefined)),
+								Effect.andThen(Effect.never)
+							)
+						)
+					)
+				)).use(authorize('slow'), client => client.callTool(tool, {}), Option.none())
+			)
 		)
 		yield* Deferred.await(started)
 		yield* TestClock.adjust('5 minutes')

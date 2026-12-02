@@ -8,8 +8,9 @@ import {Message} from '#app'
 
 import {CvActions, CvScreen} from './screen.ts'
 
-import {BulletList, Column, INK, Icon, MONO, MUTED, nativeLink, paperStyles} from '#profile/view.ts'
-import type {Body, H, NativeChild, NativeDrawing} from '#profile/view.ts'
+import {BulletList, Column, INK, MONO, MUTED, PaperGrid, nativeLink, paperStyles} from '#paper/view.ts'
+import type {Body, H, NativeChild, NativeDrawing} from '#paper/view.ts'
+import {Icon} from '#profile/view.ts'
 
 type CvRows = typeof CvScreen
 
@@ -41,73 +42,6 @@ const styles = {
 	cvHeading: {color: INK, fontFamily: MONO, fontSize: 13, fontWeight: '700', letterSpacing: 1.8}
 } as const satisfies Readonly<Record<string, Native.TextStyle>>
 
-function CvGrid(h: H) {
-	const line = {backgroundColor: '#ffffff', position: 'absolute'} as const
-	return h.view
-		.style({
-			bottom: 0,
-			left: 0,
-			opacity: 0.07,
-			overflow: 'hidden',
-			pointerEvents: 'none',
-			position: 'absolute',
-			right: 0,
-			top: 0
-		})
-		.children(
-			Array.makeBy(31, column =>
-				h.view.key(`column-${column}`).style({...line, bottom: 0, left: column * 26, top: 0, width: 1})
-			),
-			Array.makeBy(20, row => h.view.key(`row-${row}`).style({...line, height: 1, left: 0, right: 0, top: row * 26}))
-		)
-}
-
-function CvHeading(h: H, ui: NativeDrawing) {
-	return h.view.style({borderBottomColor: INK, borderBottomWidth: 2, gap: 12, paddingBottom: 12}).children(
-		CvGrid(h),
-		h.text
-			.prop('accessibilityRole', 'header')
-			.style({...styles.cvHeading, fontSize: 26, letterSpacing: 3, textTransform: 'uppercase'})
-			.children(CvScreen.profile.firstName),
-		h.text
-			.style({...styles.cvHeading, color: MUTED, fontSize: 20, textTransform: 'uppercase'})
-			.children(CvScreen.profile.lastName),
-		h.text.style({...styles.cvHeading, textTransform: 'uppercase'}).children(CvScreen.profile.title),
-		h.text.style(styles.cvBody).children(CvScreen.summary),
-		h.view.style({columnGap: 14, flexDirection: 'row', flexWrap: 'wrap'}).children(
-			h.text.style({...styles.meta, alignSelf: 'center'}).children(CvScreen.profile.location),
-			Array.map(
-				[
-					CvScreen.contacts.phone,
-					CvScreen.contacts.email,
-					CvScreen.contacts.github,
-					{...CvScreen.contacts.pec, value: `PEC ${CvScreen.contacts.pec.value}`},
-					CvScreen.website
-				],
-				link =>
-					h.view
-						.key(link.href)
-						.children(
-							nativeLink(
-								h,
-								ui,
-								link.value,
-								Message.OpenedLink({url: link.href}),
-								h.text.style(styles.meta).children(link.value)
-							)
-						)
-			),
-			h.text.style({...styles.meta, alignSelf: 'center'}).children(`VAT ${CvScreen.profile.vat}`)
-		)
-	)
-}
-
-function CvSection(h: H, name: string, body: Body) {
-	return h.view
-		.style({gap: 8})
-		.children(h.text.prop('accessibilityRole', 'header').style(styles.cvHeading).children(name), body)
-}
-
 function CvEntry(h: H, input: {aside: string; details: readonly string[]; title: string}, body?: Body) {
 	return h.view
 		.key(input.title)
@@ -126,7 +60,12 @@ function CvEntry(h: H, input: {aside: string; details: readonly string[]; title:
 
 export function NativeCv(h: H, ui: NativeDrawing, printUrl: string) {
 	function section(label: string, rows: readonly NativeChild[]) {
-		return CvSection(h, String.toUpperCase(label), rows)
+		return h.view
+			.style({gap: 8})
+			.children(
+				h.text.prop('accessibilityRole', 'header').style(styles.cvHeading).children(String.toUpperCase(label)),
+				rows
+			)
 	}
 	return CvActions(h, {
 		onEmit: message => message,
@@ -139,7 +78,43 @@ export function NativeCv(h: H, ui: NativeDrawing, printUrl: string) {
 						h,
 						'cv',
 						false,
-						CvHeading(h, ui),
+						h.view.style({borderBottomColor: INK, borderBottomWidth: 2, gap: 12, paddingBottom: 12}).children(
+							PaperGrid(h, 31, 20, 0.07),
+							h.text
+								.prop('accessibilityRole', 'header')
+								.style({...styles.cvHeading, fontSize: 26, letterSpacing: 3, textTransform: 'uppercase'})
+								.children(CvScreen.profile.firstName),
+							h.text
+								.style({...styles.cvHeading, color: MUTED, fontSize: 20, textTransform: 'uppercase'})
+								.children(CvScreen.profile.lastName),
+							h.text.style({...styles.cvHeading, textTransform: 'uppercase'}).children(CvScreen.profile.title),
+							h.text.style(styles.cvBody).children(CvScreen.summary),
+							h.view.style({columnGap: 14, flexDirection: 'row', flexWrap: 'wrap'}).children(
+								h.text.style({...styles.meta, alignSelf: 'center'}).children(CvScreen.profile.location),
+								Array.map(
+									[
+										CvScreen.contacts.phone,
+										CvScreen.contacts.email,
+										CvScreen.contacts.github,
+										{...CvScreen.contacts.pec, value: `PEC ${CvScreen.contacts.pec.value}`},
+										CvScreen.website
+									],
+									link =>
+										h.view
+											.key(link.href)
+											.children(
+												nativeLink(
+													h,
+													ui,
+													link.value,
+													Message.OpenedLink({url: link.href}),
+													h.text.style(styles.meta).children(link.value)
+												)
+											)
+								),
+								h.text.style({...styles.meta, alignSelf: 'center'}).children(`VAT ${CvScreen.profile.vat}`)
+							)
+						),
 						...cvSections<NativeChild>({
 							education: entry => CvEntry(h, entry),
 							experience: job => CvEntry(h, job, BulletList(h, job.highlights)),
@@ -203,94 +178,7 @@ function Entry(
 		)
 }
 
-function Bullets(h: Html.H<'Print'>, items: string[]) {
-	return h.ul
-		.class('flex flex-col gap-0.5')
-		.children(
-			Array.map(items, item =>
-				h.li
-					.key(item)
-					.class('flex gap-2.5')
-					.children(
-						h.span.attr('aria-hidden', 'true').class('border-foreground/75 mt-1.75 size-1 shrink-0 border-2'),
-						h.span.children(item)
-					)
-			)
-		)
-}
-
 // Drawn line by line: PDF viewers render a tiled background unevenly and drop some of its lines.
-function HeaderGrid(h: Html.H<'Print'>) {
-	return h
-		.el('svg')
-		.attrs({
-			'aria-hidden': 'true',
-			class: 'text-foreground pointer-events-none absolute inset-0 -z-1 size-full border-r border-current opacity-7'
-		})
-		.children(
-			Array.makeBy(31, column =>
-				h
-					.el('line')
-					.key(`column-${column}`)
-					.attrs({stroke: 'currentColor', x1: `${column * 26 + 0.5}`, x2: `${column * 26 + 0.5}`, y1: '0', y2: '100%'})
-			),
-			Array.makeBy(11, row =>
-				h
-					.el('line')
-					.key(`row-${row}`)
-					.attrs({stroke: 'currentColor', x1: '0', x2: '100%', y1: `${row * 26 + 0.5}`, y2: `${row * 26 + 0.5}`})
-			)
-		)
-}
-
-function Header(h: Html.H<'Print'>) {
-	return h.header
-		.class(
-			'border-foreground relative isolate flex h-65.5 flex-col justify-between border-b-2 pt-4 pb-3 font-mono sm:h-46'
-		)
-		.children(
-			HeaderGrid(h),
-			h.h1
-				.class('tracking-name text-2xl leading-none font-extrabold uppercase')
-				.children(
-					`${CvScreen.profile.firstName} `,
-					h.span
-						.class('text-foreground/55 tracking-label mt-0.5 block text-xl font-medium')
-						.children(CvScreen.profile.lastName)
-				),
-			h.div
-				.class('flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-6')
-				.children(
-					h.div
-						.class('flex flex-col gap-1')
-						.children(
-							h.p
-								.class('text-label tracking-label flex items-center gap-2 whitespace-nowrap uppercase')
-								.children(
-									h.span.attr('aria-hidden', 'true').class('border-foreground size-2 border-4'),
-									CvScreen.profile.title
-								),
-							h.p.class('font-document text-document').children(CvScreen.summary)
-						),
-					h.address
-						.class('text-foreground/70 text-label whitespace-nowrap not-italic sm:text-right')
-						.children(
-							`${CvScreen.profile.location} · `,
-							WebLink(h, CvScreen.contacts.phone),
-							h.br,
-							WebLink(h, CvScreen.contacts.email),
-							' · ',
-							WebLink(h, CvScreen.contacts.github),
-							h.br,
-							'PEC ',
-							WebLink(h, CvScreen.contacts.pec),
-							h.br,
-							WebLink(h, CvScreen.website),
-							` · VAT ${CvScreen.profile.vat}`
-						)
-				)
-		)
-}
 
 export function WebCv(h: Html.H<'Print'>) {
 	return h.main
@@ -317,10 +205,105 @@ export function WebCv(h: Html.H<'Print'>) {
 					'font-document text-document print:min-h-printed-page trail-grid-width mx-auto flex flex-col gap-3 print:justify-between'
 				)
 				.children(
-					Header(h),
+					h.header
+						.class(
+							'border-foreground relative isolate flex h-65.5 flex-col justify-between border-b-2 pt-4 pb-3 font-mono sm:h-46'
+						)
+						.children(
+							h
+								.el('svg')
+								.attrs({
+									'aria-hidden': 'true',
+									class:
+										'text-foreground pointer-events-none absolute inset-0 -z-1 size-full border-r border-current opacity-7'
+								})
+								.children(
+									Array.makeBy(31, column =>
+										h
+											.el('line')
+											.key(`column-${column}`)
+											.attrs({
+												stroke: 'currentColor',
+												x1: `${column * 26 + 0.5}`,
+												x2: `${column * 26 + 0.5}`,
+												y1: '0',
+												y2: '100%'
+											})
+									),
+									Array.makeBy(11, row =>
+										h
+											.el('line')
+											.key(`row-${row}`)
+											.attrs({
+												stroke: 'currentColor',
+												x1: '0',
+												x2: '100%',
+												y1: `${row * 26 + 0.5}`,
+												y2: `${row * 26 + 0.5}`
+											})
+									)
+								),
+							h.h1
+								.class('tracking-name text-2xl leading-none font-extrabold uppercase')
+								.children(
+									`${CvScreen.profile.firstName} `,
+									h.span
+										.class('text-foreground/55 tracking-label mt-0.5 block text-xl font-medium')
+										.children(CvScreen.profile.lastName)
+								),
+							h.div
+								.class('flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-6')
+								.children(
+									h.div
+										.class('flex flex-col gap-1')
+										.children(
+											h.p
+												.class('text-label tracking-label flex items-center gap-2 whitespace-nowrap uppercase')
+												.children(
+													h.span.attr('aria-hidden', 'true').class('border-foreground size-2 border-4'),
+													CvScreen.profile.title
+												),
+											h.p.class('font-document text-document').children(CvScreen.summary)
+										),
+									h.address
+										.class('text-foreground/70 text-label whitespace-nowrap not-italic sm:text-right')
+										.children(
+											`${CvScreen.profile.location} · `,
+											WebLink(h, CvScreen.contacts.phone),
+											h.br,
+											WebLink(h, CvScreen.contacts.email),
+											' · ',
+											WebLink(h, CvScreen.contacts.github),
+											h.br,
+											'PEC ',
+											WebLink(h, CvScreen.contacts.pec),
+											h.br,
+											WebLink(h, CvScreen.website),
+											` · VAT ${CvScreen.profile.vat}`
+										)
+								)
+						),
 					cvSections<View.Content<'Print'>>({
 						education: entry => Entry(h, entry),
-						experience: job => Entry(h, {...job, body: Bullets(h, job.highlights)}),
+						experience: job =>
+							Entry(h, {
+								...job,
+								body: h.ul
+									.class('flex flex-col gap-0.5')
+									.children(
+										Array.map(job.highlights, item =>
+											h.li
+												.key(item)
+												.class('flex gap-2.5')
+												.children(
+													h.span
+														.attr('aria-hidden', 'true')
+														.class('border-foreground/75 mt-1.75 size-1 shrink-0 border-2'),
+													h.span.children(item)
+												)
+										)
+									)
+							}),
 						languages: languages =>
 							h.p.children(h.strong.class('font-semibold').children('Languages:'), ' ', languages),
 						project: project => Entry(h, {...project, body: h.p.children(project.description)}),

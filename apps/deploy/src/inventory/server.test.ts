@@ -1,6 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
 import {
+	Match,
+	Number,
 	Array,
 	Boolean,
 	Context,
@@ -73,47 +75,6 @@ function appRequest(name: string) {
 	return {id: AppId.make(`service:user:${name}`)}
 }
 
-function ownedProperties(args: readonly string[]) {
-	return pipe(
-		args,
-		Array.filter(name => Array.contains([APP, HELPER, AUTH], name)),
-		Array.map(name => `Id=${name}\nLoadState=loaded\nSlice=deslop.slice\nTriggeredBy=\nType=simple`),
-		Array.join('\n\n')
-	)
-}
-
-function fixtureReply(command: string, args: readonly string[], failed: boolean, malformed: boolean) {
-	const user = Array.contains(args, '--user')
-	const code = Boolean.match(failed, {onFalse: Function.constant(0), onTrue: Function.constant(1)})
-	if (Array.contains(args, 'list-units')) {
-		if (!user) return {code: 0, stdout: '[]'}
-		return {
-			code,
-			stdout: Boolean.match(malformed, {
-				onFalse: Function.constant(LISTING),
-				onTrue: Function.constant(MALFORMED_LISTING)
-			})
-		}
-	}
-	if (Array.contains(args, 'list-timers')) {
-		return {code: 0, stdout: Boolean.match(user, {onFalse: Function.constant('[]'), onTrue: Function.constant(TIMERS)})}
-	}
-	if (Array.contains(args, 'show')) return {code, stdout: ownedProperties(args)}
-	if (Array.contains(args, 'status')) return {code: 0, stdout: '{}'}
-	if (command !== 'journalctl') return {code: 0, stdout: ''}
-	return {
-		code: 0,
-		stdout: pipe(
-			args,
-			Array.contains('--follow'),
-			Boolean.match({
-				onFalse: Function.constant('same time, first cursor\n-- cursor: fixture-cursor\n'),
-				onTrue: Function.constant('same time, newer cursor\n')
-			})
-		)
-	}
-}
-
 const fixtureHost = Effect.fnUntraced(function* () {
 	const commandLog = yield* Ref.make(Array.empty<readonly string[]>())
 	const failed = yield* Ref.make(false)
@@ -125,8 +86,45 @@ const fixtureHost = Effect.fnUntraced(function* () {
 			const args = Array.filter(command.args, Predicate.isString)
 			yield* Ref.update(commandLog, Array.append([command.command, ...args]))
 			const following = Array.contains(args, '--follow')
-			if (following) yield* Effect.addFinalizer(() => Ref.update(closed, count => count + 1))
-			const reply = fixtureReply(command.command, args, yield* Ref.get(failed), yield* Ref.get(malformed))
+			if (following) yield* Effect.addFinalizer(() => Ref.update(closed, Number.increment))
+			const code = Boolean.match(yield* Ref.get(failed), {onFalse: Function.constant(0), onTrue: Function.constant(1)})
+			const broken = yield* Ref.get(malformed)
+			const user = Array.contains(args, '--user')
+			const properties = pipe(
+				args,
+				Array.filter(name => Array.contains([APP, HELPER, AUTH], name)),
+				Array.map(name => `Id=${name}\nLoadState=loaded\nSlice=deslop.slice\nTriggeredBy=\nType=simple`),
+				Array.join('\n\n')
+			)
+			const reply = pipe(
+				Match.value(args),
+				Match.when(Array.contains('list-units'), () => {
+					if (!user) return {code: 0, stdout: '[]'}
+					return {
+						code,
+						stdout: Boolean.match(broken, {
+							onFalse: Function.constant(LISTING),
+							onTrue: Function.constant(MALFORMED_LISTING)
+						})
+					}
+				}),
+				Match.when(Array.contains('list-timers'), () => ({
+					code: 0,
+					stdout: Boolean.match(user, {onFalse: Function.constant('[]'), onTrue: Function.constant(TIMERS)})
+				})),
+				Match.when(Array.contains('show'), () => ({code, stdout: properties})),
+				Match.when(Array.contains('status'), Function.constant({code: 0, stdout: '{}'})),
+				Match.orElse(() => {
+					if (command.command !== 'journalctl') return {code: 0, stdout: ''}
+					return {
+						code: 0,
+						stdout: Boolean.match(following, {
+							onFalse: Function.constant('same time, first cursor\n-- cursor: fixture-cursor\n'),
+							onTrue: Function.constant('same time, newer cursor\n')
+						})
+					}
+				})
+			)
 			const output = Stream.encodeText(Stream.make(reply.stdout))
 			return makeHandle({
 				all: Stream.empty,
@@ -134,7 +132,7 @@ const fixtureHost = Effect.fnUntraced(function* () {
 				getInputFd: Function.constant(Sink.drain),
 				getOutputFd: Function.constant(Stream.empty),
 				isRunning: Effect.succeed(following),
-				kill: Function.constant(Effect.void),
+				kill: () => Effect.void,
 				pid: ProcessId(42),
 				stderr: Stream.empty,
 				stdin: Sink.drain,
@@ -146,29 +144,35 @@ const fixtureHost = Effect.fnUntraced(function* () {
 			})
 		})
 	)
-	const inventory = Context.get(
-		yield* Layer.build(
-			Layer.provide(
-				Inventory.layer,
-				Layer.mergeAll(
-					Layer.succeed(ChildProcessSpawner, spawner),
-					Layer.succeed(
-						HttpClient.HttpClient,
-						HttpClient.make(() => Effect.die('No socket probes expected'))
-					),
-					Layer.succeed(
-						FileSystem.FileSystem,
-						FileSystem.makeNoop({
-							readDirectory: () => Effect.succeed([]),
-							readFileString: () => Effect.succeed('cpu 1 2 3 4 5 6 7 8')
-						})
+
+	return {
+		closed,
+		commandLog,
+		failed,
+		inventory: Context.get(
+			yield* Layer.build(
+				Layer.provide(
+					Inventory.layer,
+					Layer.mergeAll(
+						Layer.succeed(ChildProcessSpawner, spawner),
+						Layer.succeed(
+							HttpClient.HttpClient,
+							HttpClient.make(() => Effect.die('No socket probes expected'))
+						),
+						Layer.succeed(
+							FileSystem.FileSystem,
+							FileSystem.makeNoop({
+								readDirectory: () => Effect.succeed([]),
+								readFileString: () => Effect.succeed('cpu 1 2 3 4 5 6 7 8')
+							})
+						)
 					)
 				)
-			)
+			),
+			Inventory
 		),
-		Inventory
-	)
-	return {closed, commandLog, failed, inventory, malformed}
+		malformed
+	}
 })
 
 it.effect(

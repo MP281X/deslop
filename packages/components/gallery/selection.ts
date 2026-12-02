@@ -72,49 +72,6 @@ export function serviceItems(id: string) {
 	] satisfies readonly ToolbarMenuItem[]
 }
 
-function filterRows(filter: Filter, outcomes: Readonly<Record<string, Outcome>>) {
-	const drawn = Array.map(rows, row => {
-		const outcome = outcomes[row.id]
-		if (outcome === undefined) return row
-		return {...Struct.omit(row, ['problem']), line: `${outcome} · just now`}
-	})
-	if (filter === 'Empty') return []
-	if (filter === 'Problems') return Array.filter(drawn, row => row.problem !== undefined)
-	return drawn
-}
-
-function toolbar(filter: Filter, listOnly: boolean) {
-	return [
-		{
-			id: 'list-only',
-			label: Boolean.match(listOnly, {
-				onFalse: Function.constant('List only'),
-				onTrue: Function.constant('Show detail')
-			}),
-			symbol: 'sidebar.left'
-		},
-		{id: 'paste', label: 'Paste', symbol: 'doc.on.clipboard'},
-		{id: 'reader', label: 'Reader', symbol: 'books.vertical'},
-		{
-			id: 'filter',
-			label: 'Filter',
-			menu: Array.map(Filter.literals, item => ({checked: item === filter, id: item, label: item})),
-			symbol: 'line.3.horizontal.decrease'
-		}
-	] satisfies readonly ToolbarAction[]
-}
-
-function sheetToolbar(visibility: Visibility) {
-	return [
-		{
-			id: 'visibility',
-			label: 'Visibility',
-			menu: Array.map(Visibility.literals, mode => ({checked: mode === visibility, id: mode, label: mode})),
-			symbol: 'ellipsis'
-		}
-	] satisfies readonly ToolbarAction[]
-}
-
 export type GalleryView = {
 	defaultId: Selection['id']
 	listOnly: boolean
@@ -242,12 +199,52 @@ export function makeGallery<V extends View.Elements>(
 						logsFor: model.logsFor,
 						pending: model.pending,
 						reader: model.reader,
-						rows: filterRows(model.filter, model.outcomes),
+						rows: Array.flatMap(rows, row => {
+							if (model.filter === 'Empty') return []
+							const outcome = model.outcomes[row.id]
+							if (model.filter === 'Problems' && (outcome !== undefined || row.problem === undefined)) return []
+							if (outcome === undefined) return [row]
+							return [{...Struct.omit(row, ['problem']), line: `${outcome} · just now`}]
+						}),
 						selected: Option.getOrUndefined(Array.findFirst(rows, row => row.id === (id ?? DEFAULT_ID))),
 						selection,
 						sheetOpen: model.sheetOpen || model.logsFor !== undefined,
-						sheetToolbar: {actions: sheetToolbar(model.visibility), choose: selection.choose},
-						toolbar: {actions: toolbar(model.filter, model.listOnly), choose: selection.choose},
+						sheetToolbar: {
+							actions: [
+								{
+									id: 'visibility',
+									label: 'Visibility',
+									menu: Array.map(Visibility.literals, mode => ({
+										checked: mode === model.visibility,
+										id: mode,
+										label: mode
+									})),
+									symbol: 'ellipsis'
+								}
+							] satisfies readonly ToolbarAction[],
+							choose: selection.choose
+						},
+						toolbar: {
+							actions: [
+								{
+									id: 'list-only',
+									label: Boolean.match(model.listOnly, {
+										onFalse: Function.constant('List only'),
+										onTrue: Function.constant('Show detail')
+									}),
+									symbol: 'sidebar.left'
+								},
+								{id: 'paste', label: 'Paste', symbol: 'doc.on.clipboard'},
+								{id: 'reader', label: 'Reader', symbol: 'books.vertical'},
+								{
+									id: 'filter',
+									label: 'Filter',
+									menu: Array.map(Filter.literals, item => ({checked: item === model.filter, id: item, label: item})),
+									symbol: 'line.3.horizontal.decrease'
+								}
+							] satisfies readonly ToolbarAction[],
+							choose: selection.choose
+						},
 						visibility: model.visibility
 					})
 			})

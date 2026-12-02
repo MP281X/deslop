@@ -33,20 +33,6 @@ export function catalogueNames(catalogues: HashMap.HashMap<ServerIdentity['id'],
 	)
 }
 
-// Bounds that only restate a JSON number's range tell an agent nothing.
-function quiet(property: Readonly<Record<string, unknown>> | boolean) {
-	if (Predicate.isBoolean(property)) return property
-	return Record.filter(
-		property,
-		(value, key) =>
-			!(
-				(key === 'maximum' || key === 'minimum') &&
-				Predicate.isNumber(value) &&
-				Math.abs(value) >= 9_007_199_254_740_991
-			)
-	)
-}
-
 export function compact(tool: RemoteTool) {
 	return Struct.evolve(tool, {
 		inputSchema: inputSchema => ({
@@ -58,7 +44,21 @@ export function compact(tool: RemoteTool) {
 			type: 'object' as const,
 			...Option.match(inputSchema.properties, {
 				onNone: () => ({}),
-				onSome: properties => ({properties: Record.map(properties, quiet)})
+				// Bounds that only restate a JSON number's range tell an agent nothing.
+				onSome: properties => ({
+					properties: Record.map(properties, (property: Readonly<Record<string, unknown>> | boolean) => {
+						if (Predicate.isBoolean(property)) return property
+						return Record.filter(
+							property,
+							(value, key) =>
+								!(
+									(key === 'maximum' || key === 'minimum') &&
+									Predicate.isNumber(value) &&
+									Math.abs(value) >= 9_007_199_254_740_991
+								)
+						)
+					})
+				})
 			})
 		})
 	})

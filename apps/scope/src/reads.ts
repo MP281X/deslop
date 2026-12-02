@@ -11,6 +11,7 @@ import {
 	Option,
 	Order,
 	Schema,
+	Struct,
 	SchemaGetter,
 	pipe
 } from 'effect'
@@ -120,23 +121,15 @@ export const ListOverview = Overview.mapFields(() => ({
 	apps: Schema.Array(Overview.fields.apps.value.mapFields(app => ({...app, operations: Schema.Array(ListOperation)})))
 }))
 
-function savedOverview(overview: Overview) {
-	return {
-		apps: Array.map(overview.apps, app => ({
-			...app,
-			operations: Array.map(app.operations, operation => ({...operation, traces: []}))
-		}))
-	}
-}
-
 // The app a plain open lands on: the one whose newest failed trace is newest, else the first tab.
 export function openingApp(overview: ListOverview) {
 	return pipe(
 		Array.flatMap(overview.apps, app =>
 			Array.flatMap(app.operations, operation =>
-				Array.getSomes(
-					Array.map(operation.traces, trace => Option.map(trace.failure, () => ({app: app.name, start: trace.start})))
-				)
+				Array.flatMap(operation.traces, trace => {
+					if (Option.isNone(trace.failure)) return []
+					return [{app: app.name, start: trace.start}]
+				})
 			)
 		),
 		Array.match({
@@ -179,7 +172,16 @@ const makeReads = Effect.fnUntraced(function* () {
 			const range = rangeOf(route.search)
 			const current = read(overviewAtoms(range))
 			if (current === undefined) return undefined
-			return {overview: savedOverview(current), range, source: openingApp(current)}
+			return {
+				overview: {
+					apps: Array.map(current.apps, app => ({
+						...app,
+						operations: Array.map(app.operations, Struct.assign({traces: []}))
+					}))
+				},
+				range,
+				source: openingApp(current)
+			}
 		},
 		{
 			route: (route, copy) =>

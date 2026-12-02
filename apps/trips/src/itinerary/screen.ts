@@ -22,36 +22,21 @@ import {deleteItem} from '@deslop/components/components'
 import type {Absent, RowData, SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
-import {
-	changeHero,
-	changeWords,
-	dateOf,
-	departureTimes,
-	flightIndex,
-	heroOf,
-	inSpan,
-	journeyOf,
-	movedFrom,
-	nextHero,
-	pastOf,
-	tripsOf,
-	troubleOf
-} from './shared.ts'
+import {changeHero, changeWords, departureTimes, heroOf, inSpan, nextHero, troubleOf} from './shared.ts'
 import type {Hero} from './shared.ts'
 
+import {flightIndex, journeyOf, pastOf, tripsOf} from '#connections/shared.ts'
 import {PlaceCode, TravelTime} from '#flights/contract.ts'
-import type {Board, Flight, FlightId, FlightList, FlightPhase, TravelMinutes} from '#flights/contract.ts'
+import type {Board, Flight, FlightId, FlightList, TravelMinutes} from '#flights/contract.ts'
 import {
 	TRAVEL_CHOICES,
 	airborneReportExpired,
 	airportByOf,
 	arrivalClockOf,
 	arrivalOf,
-	boardsAt,
 	bookedOf,
 	cancelledOf,
 	cityOf,
-	delayOf,
 	departureOf,
 	directionsTo,
 	gateAt,
@@ -59,31 +44,23 @@ import {
 	line,
 	rideTo,
 	routeOf,
-	spanLabel,
-	stepOf,
 	titleOf,
 	travelLabel,
-	travelTo,
-	travellersLine
+	travelTo
 } from '#flights/shared.ts'
-
-const PASS_PHASES: Partial<Record<FlightPhase, string>> = {
-	airborne: 'In the air',
-	boarding: 'Boarding',
-	taxiing: 'Taxiing'
-}
+import {spanLabel, stepOf} from '#journey/shared.ts'
 
 const rowDates = MutableHashMap.empty<string, Intl.DateTimeFormat>()
 
 export type FlightRow = ReturnType<typeof row>
 
 // A time that moved: what it was, struck through, and what it is now.
-function movedOf(was: Option.Option<string>, current?: string) {
+export function movedOf(was: Option.Option<string>, current?: string) {
 	if (current === undefined) return undefined
 	return Option.getOrUndefined(Option.map(was, previous => ({current, was: previous})))
 }
 
-function row(
+export function row(
 	id: string,
 	title: string,
 	muted: string,
@@ -108,27 +85,8 @@ function row(
 }
 
 // An airport's code, or its city when the ticket names none.
-function codeOf(place: Flight['from']) {
+export function codeOf(place: Flight['from']) {
 	return Option.getOrElse(place.code, () => cityOf(place))
-}
-
-function rowDate(at: DateTime.Utc, timeZone: string, past: boolean) {
-	const key = `${timeZone}/${past}`
-	return pipe(
-		rowDates,
-		MutableHashMap.get(key),
-		Option.getOrElse(() => {
-			const format = new Intl.DateTimeFormat('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				timeZone,
-				...(!past && {weekday: 'short'})
-			})
-			MutableHashMap.set(rowDates, key, format)
-			return format
-		}),
-		format => DateTime.formatIntl(at, format)
-	)
 }
 
 // A flight as a row: its route and, muted, the flight, the date and the time; at the trailing edge how long until it leaves, for the next one, or how long it flies.
@@ -141,18 +99,41 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 		onFalse: Function.constant(flies),
 		onTrue: () => inSpan(DateTime.distance(now, departureOf(flight)))
 	})
-	function day() {
-		if (options.past === true) return rowDate(departureOf(flight), zone, true)
-		if (isSameDay(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: zone}), now)) return 'Today'
-		return rowDate(departureOf(flight), zone, false)
-	}
+
 	return row(
 		flight.id,
 		routeOf(flight),
 		line([
 			Option.some(titleOf(flight)),
 			Option.filter(labelled('gate', gateAt(flight, now).current), () => options.past !== true),
-			Option.some(day()),
+			Option.some(
+				Boolean.match(
+					options.past !== true && isSameDay(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: zone}), now),
+					{
+						onFalse: () => {
+							const at = departureOf(flight)
+							const past = options.past === true
+							const key = `${zone}/${past}`
+							return pipe(
+								rowDates,
+								MutableHashMap.get(key),
+								Option.getOrElse(() => {
+									const format = new Intl.DateTimeFormat('en-GB', {
+										day: 'numeric',
+										month: 'short',
+										timeZone: zone,
+										...(!past && {weekday: 'short'})
+									})
+									MutableHashMap.set(rowDates, key, format)
+									return format
+								}),
+								format => DateTime.formatIntl(at, format)
+							)
+						},
+						onTrue: Function.constant('Today')
+					}
+				)
+			),
 			Option.filter(times.value, () => options.past !== true && Option.isNone(times.was))
 		]),
 		leaves,
@@ -170,16 +151,7 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 	)
 }
 
-function changeRow(feeder: Flight, flight: Flight) {
-	const change = changeWords(feeder, flight)
-
-	return row(`${flight.id}-change`, change.label, '', undefined, {
-		glyph: 'clock',
-		problem: Option.getOrUndefined(Option.map(change.was, reason => ({reason, status: 'warning' as const})))
-	})
-}
-
-function airportByRow(flight: Flight) {
+export function airportByRow(flight: Flight) {
 	return row(
 		'airport-by',
 		'At the airport by',
@@ -189,7 +161,7 @@ function airportByRow(flight: Flight) {
 	)
 }
 
-function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
+export function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
 	const journey = Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)
 	const index = pipe(
 		journey,
@@ -198,11 +170,19 @@ function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: r
 	)
 	const current = stepOf(journey, now, travel)
 	const feeder = Option.getOrUndefined(Array.get(journey, index - 1))
-	function nextStep() {
-		if (feeder !== undefined && index > current.index) return changeHero(feeder, flight)
-		if (index >= current.index) return heroOf(journey, current, now, travel)
-		if (airborneReportExpired(flight, now)) return heroOf([flight], stepOf([flight], now, travel), now, travel)
-		return {
+
+	const common = {
+		next: Option.getOrUndefined(Array.get(journey, index + 1)),
+		toAirport: index === 0 && current.index === 0 && (current.phase === 'leave' || current.phase === 'airport')
+	}
+	if (feeder !== undefined && index > current.index) return {...common, hero: changeHero(feeder, flight)}
+	if (index >= current.index) return {...common, hero: heroOf(journey, current, now, travel)}
+	if (airborneReportExpired(flight, now)) {
+		return {...common, hero: heroOf([flight], stepOf([flight], now, travel), now, travel)}
+	}
+	return {
+		...common,
+		hero: {
 			label: 'Landed in',
 			pending: false,
 			problem: Option.none(),
@@ -211,26 +191,9 @@ function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: r
 			was: Option.none()
 		} satisfies Hero
 	}
-	return {
-		hero: nextStep(),
-		next: Option.getOrUndefined(Array.get(journey, index + 1)),
-		toAirport: index === 0 && current.index === 0 && (current.phase === 'leave' || current.phase === 'airport')
-	}
 }
 
 export type Itinerary = ReturnType<typeof itinerary>
-
-// Whether a flight ends its day of flying, which is where it arrives.
-function glyphOf(journeyEnds: HashSet.HashSet<FlightId>, id: FlightId) {
-	return pipe(
-		journeyEnds,
-		HashSet.has(id),
-		Boolean.match({
-			onFalse: Function.constant('airplane.departure' as const),
-			onTrue: Function.constant('airplane.arrival' as const)
-		})
-	)
-}
 
 export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
 	const trips = tripsOf(flights, now)
@@ -238,6 +201,7 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 	const past = pastOf(flights, now)
 	const first = Option.getOrUndefined(Option.flatMap(Array.head(trips), trip => Array.head(trip.rows)))
 	const next = Option.getOrUndefined(nextHero(flights, now, travel))
+	// Whether a flight ends its day of flying, which is where it arrives.
 	const journeyEnds = Boolean.match(coming, {
 		onFalse: HashSet.empty<FlightId>,
 		onTrue: () =>
@@ -258,9 +222,29 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 		trips: Array.map(trips, trip => ({
 			name: trip.name,
 			rows: Array.flatMap(trip.rows, found => [
-				...Option.toArray(Option.map(found.feeder, from => changeRow(from, found.flight))),
+				...Option.toArray(
+					Option.map(found.feeder, from => {
+						const change = changeWords(from, found.flight)
+
+						const reason = Option.getOrUndefined(change.was)
+						return row(`${found.flight.id}-change`, change.label, '', undefined, {
+							glyph: 'clock',
+							problem: Boolean.match(reason === undefined, {
+								onFalse: () => ({reason: reason ?? '', status: 'warning' as const}),
+								onTrue: Function.constUndefined
+							})
+						})
+					})
+				),
 				bookedRow(found.flight, now, {
-					glyph: glyphOf(journeyEnds, found.flight.id),
+					glyph: pipe(
+						journeyEnds,
+						HashSet.has(found.flight.id),
+						Boolean.match({
+							onFalse: Function.constant('airplane.departure' as const),
+							onTrue: Function.constant('airplane.arrival' as const)
+						})
+					),
 					soon: first?.flight.id === found.flight.id
 				})
 			])
@@ -268,177 +252,8 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 	}
 }
 
-export type BoardingPass = ReturnType<typeof boardingPass>
-
-export function heroStatus(hero: Hero) {
-	return Option.getOrUndefined(
-		Option.map(hero.problem, problem =>
-			Boolean.match(problem === 'bad', {
-				onFalse: Function.constant('warning' as const),
-				onTrue: Function.constant('error' as const)
-			})
-		)
-	)
-}
-
-// What the flight is doing now, with any delay beside it.
-function statusOf(flight: Flight, now: DateTime.Utc) {
-	const trouble = Option.getOrUndefined(troubleOf(flight, now))
-	if (trouble !== undefined) return {problem: trouble.status, text: trouble.reason}
-	if (Option.isNone(flight.live)) return undefined
-	const phase = stepOf([flight], now, []).phase
-	if (phase === 'landed') return {problem: undefined, text: 'Landed'}
-	const text = PASS_PHASES[phase]
-	const late = delayOf(flight)
-	if (late >= 5) return {problem: 'warning' as const, text: `${text ?? 'Scheduled'} · Delayed ${late} min`}
-	return {problem: undefined, text: text ?? 'On time'}
-}
-
-export function boardingPass(
-	flight: Flight,
-	flights: FlightList,
-	now: DateTime.Utc,
-	travel: readonly TravelTime[],
-	privateDetails = true
-) {
-	const day = dayAt(flight, flights, now, travel)
-	const gate = gateAt(flight, now).current
-	const terminal = Option.flatMap(flight.live, live => live.departureTerminal)
-	const seats = travellersLine(flight, traveller => traveller.seat)
-	const groups = travellersLine(flight, traveller => traveller.boardingGroup)
-	const boarded = Option.flatMap(flight.boardingAt, booked => movedFrom(booked, boardsAt(flight), flight.from.timeZone))
-	const drive = travelTo(flight, travel)
-	const late = pipe(
-		flight.live,
-		Option.flatMap(live => live.inboundDelay),
-		Option.map(Duration.toMinutes),
-		Option.filter(minutes => minutes >= 15 && day.toAirport)
-	)
-	const problem = troubleOf(flight, now)
-	const times = departureTimes(flight)
-	const lands = movedFrom(flight.arrives, arrivalOf(flight), flight.to.timeZone)
-	const facts = [
-		{label: 'Terminal', value: terminal},
-		{label: 'Gate', value: gate},
-		...Option.toArray(Option.liftPredicate({label: 'Seat', value: seats}, () => privateDetails)),
-		...Option.toArray(Option.liftPredicate({label: 'Group', value: groups}, () => privateDetails))
-	]
-	const travellers = pipe(
-		privateDetails,
-		Boolean.match({onFalse: Array.empty, onTrue: () => flight.travellers}),
-		Array.flatMap((traveller, index) => {
-			const detail = line([labelled('Group', traveller.boardingGroup), traveller.confirmation])
-			if (
-				flight.travellers.length === 1 &&
-				Option.isNone(traveller.name) &&
-				detail === '' &&
-				traveller.status !== 'cancelled'
-			) {
-				return []
-			}
-			return [
-				row(
-					`traveller-${index}`,
-					Option.getOrElse(traveller.name, Function.constant('Traveller')),
-					detail,
-					Option.getOrUndefined(traveller.seat),
-					{
-						problem: Boolean.match(traveller.status === 'cancelled', {
-							onFalse: Function.constUndefined,
-							onTrue: () => ({
-								reason: line([Option.some('Cancelled'), Option.liftPredicate(detail, text => text !== '')]),
-								status: 'error' as const
-							})
-						})
-					}
-				)
-			]
-		})
-	)
-	return {
-		airline: `${flight.airline} · ${titleOf(flight)}`,
-		airlineCode: flight.airlineCode,
-		connection: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(day.next), to => {
-				const change = changeWords(flight, to)
-				const target = `${titleOf(to)} to ${cityOf(to.to)}`
-				return row('connection', change.label, target, clockIn(departureOf(to), to.from.timeZone), {
-					glyph: 'clock',
-					problem: Boolean.match(change.tight, {
-						onFalse: Function.constUndefined,
-						onTrue: () => ({reason: line([Option.some(target), change.was]), status: 'warning' as const})
-					}),
-					target: to.id
-				})
-			})
-		),
-		facts: pipe(
-			facts,
-			Array.some(fact => Option.isSome(fact.value)),
-			Boolean.match({
-				onFalse: Array.empty<{label: string; value: string}>,
-				onTrue: () =>
-					Array.map(facts, fact => ({label: fact.label, value: Option.getOrElse(fact.value, Function.constant('—'))}))
-			})
-		),
-		from: {
-			city: cityOf(flight.from),
-			code: codeOf(flight.from),
-			moved: movedOf(times.was, Option.getOrUndefined(times.value)),
-			time: Option.getOrElse(times.value, Function.constant(''))
-		},
-		hero: day.hero,
-		line: `${dateOf(flight)} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
-		note: Option.getOrUndefined(
-			pipe(
-				drive,
-				Option.filter(() => day.toAirport),
-				Option.map(minutes => `${flight.from.name} in ${travelLabel(Duration.toMinutes(minutes))} by car`)
-			)
-		),
-		status: statusOf(flight, now),
-		steps: [
-			row('boards', 'Boarding', '', clockIn(boardsAt(flight), flight.from.timeZone), {
-				glyph: 'ticket',
-				moved: movedOf(boarded, clockIn(boardsAt(flight), flight.from.timeZone))
-			}),
-			row(
-				'departs',
-				'Departs',
-				line([Option.some(flight.from.name), Option.flatMap(flight.live, live => live.aircraft)]),
-				Option.getOrUndefined(times.value),
-				{glyph: 'airplane.departure', moved: movedOf(times.was, Option.getOrUndefined(times.value))}
-			),
-			row('lands', 'Lands', flight.to.name, arrivalClockOf(flight), {
-				glyph: 'airplane.arrival',
-				moved: movedOf(lands, arrivalClockOf(flight))
-			}),
-			...Array.getSomes([
-				Option.liftPredicate(airportByRow(flight), () => day.toAirport),
-				Option.map(problem, issue =>
-					row('flight-problem', titleOf(flight), '', undefined, {glyph: 'exclamationmark.circle', problem: issue})
-				),
-				Option.map(late, minutes =>
-					row('inbound', 'Inbound flight', '', undefined, {
-						glyph: 'exclamationmark.circle',
-						problem: {reason: `Plane flying in ${minutes} min late`, status: 'warning'}
-					})
-				)
-			])
-		],
-		title: routeOf(flight),
-		to: {
-			city: cityOf(flight.to),
-			code: codeOf(flight.to),
-			moved: movedOf(lands, arrivalClockOf(flight)),
-			time: arrivalClockOf(flight)
-		},
-		toAirport: day.toAirport,
-		travellers
-	}
-}
-
 export type TravelQuestion = typeof TravelQuestion.Type
+
 export const TravelQuestion = Schema.Struct({airport: PlaceCode, city: Schema.String})
 
 export function travelQuestion(board: Board, now: DateTime.Utc, asked: readonly PlaceCode[]) {

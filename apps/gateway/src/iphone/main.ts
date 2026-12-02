@@ -18,13 +18,11 @@ import {NativeImage} from '@deslop/components/native/host'
 import {symbols} from '@deslop/components/native/symbols.gen'
 import {NativeTheme, nativeColor, nativeStyles} from '@deslop/components/native/theme'
 import {colors, hues} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {GatewayApp} from '#app'
-import type {GatewayScreen} from '#app'
 import {Copy, GatewayRoute, Open, layerGateway} from '#reads'
 import {ADD_LABEL, ADD_PLACEHOLDER, Workspace, inputValue} from '#view'
 import type {GatewayUi} from '#view'
@@ -34,93 +32,46 @@ import {readNativeConnectReturn} from '#grants/contract.ts'
 
 const origins = iphoneOrigins('gateway')
 
-function PasteField<M>(h: Native.H<M>, screen: GatewayScreen, scheme: Scheme) {
-	const styles = nativeStyles(scheme)
-	const secondary = nativeColor(scheme, colors.secondary)
-	return h.view.children(
-		h.view
-			.style({
-				alignItems: 'center',
-				backgroundColor: nativeColor(scheme, colors.surface),
-				borderRadius: 14,
-				flexDirection: 'row',
-				gap: 10,
-				minHeight: 44,
-				paddingHorizontal: 14
-			})
-			.children(
-				NativeImage<M>()
-					.style({height: 17, width: 17})
-					.prop('resizeMode', 'contain')
-					.prop('source', [{height: 17, scale: 1, uri: symbols['document.on.clipboard'], width: 17}])
-					.prop('tintColor', secondary),
-				screen
-					.submit(screen.clear(h.input, 'input'), 'submit', inputValue)
-					.key(screen.fieldVersion)
-					.style({...styles.body, flex: 1, fontSize: 16, minHeight: 44})
-					.prop('accessibilityLabel', ADD_LABEL)
-					.prop('autoCapitalize', 'none')
-					.prop('autoCorrect', false)
-					.prop('editable', !screen.busy)
-					.prop('placeholderTextColor', secondary)
-					.prop('returnKeyType', 'go')
-					.placeholder(ADD_PLACEHOLDER)
-			),
-		screen.fieldError !== undefined &&
-			h.text
-				.style({...styles.line, paddingHorizontal: 14, paddingTop: 6})
-				.prop('role', 'alert')
-				.children(screen.fieldError)
-	)
-}
-
-function KeySheet<M>(
-	h: Native.H<M>,
-	screen: GatewayScreen,
-	actions: {cancel: PaneLeaf<Native.NoTextInput<M>>; save: PaneLeaf<Native.NoTextInput<M>>},
-	scheme: Scheme
-) {
-	if (screen.dialog === undefined) return undefined
-	const styles = nativeStyles(scheme)
-	return {
-		body: h.view.style({gap: 8}).children(
-			h.text.style(styles.body).children(KEY_LABEL),
-			screen
-				.save(screen.edit(h.input, 'input', inputValue), 'submit')
-				.style({
-					...styles.body,
-					backgroundColor: styles.control.backgroundColor,
-					borderRadius: 8,
-					minHeight: 44,
-					paddingHorizontal: 12
-				})
-				.prop('accessibilityLabel', KEY_LABEL)
-				.prop('autoCapitalize', 'none')
-				.prop('autoCorrect', false)
-				.prop('autoFocus', true)
-				.prop('editable', !screen.busy)
-				.prop('returnKeyType', 'go')
-				.prop('secureTextEntry', true)
-				.value(screen.dialog.secret),
-			screen.dialog.error !== undefined &&
-				h.text.style(styles.line).prop('role', 'alert').children(screen.dialog.error),
-			h.view.style(styles.sheetActions).children(actions.cancel, actions.save)
-		),
-		dismiss: screen.cancel,
-		height: 0.55,
-		label: KEY_LABEL,
-		open: true,
-		pending: screen.busy
-	}
-}
-
 const system = expoUi(expoUiPackage.version)
 
 const App = GatewayApp(Native.vocabulary, (h, screen) =>
 	NativeTheme(h, scheme => {
 		const drawing: GatewayUi<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
 			...nativeComponents<never>({hue: hues.gateway, scheme}),
-			keySheet: (host, current, actions) => KeySheet(host, current, actions, scheme),
+			keySheet: (host, current, actions) => {
+				if (current.dialog === undefined) return undefined
+				const styles = nativeStyles(scheme)
+				return {
+					body: host.view.style({gap: 8}).children(
+						host.text.style(styles.body).children(KEY_LABEL),
+						current
+							.save(current.edit(host.input, 'input', inputValue), 'submit')
+							.style({
+								...styles.body,
+								backgroundColor: styles.control.backgroundColor,
+								borderRadius: 8,
+								minHeight: 44,
+								paddingHorizontal: 12
+							})
+							.prop('accessibilityLabel', KEY_LABEL)
+							.prop('autoCapitalize', 'none')
+							.prop('autoCorrect', false)
+							.prop('autoFocus', true)
+							.prop('editable', !current.busy)
+							.prop('returnKeyType', 'go')
+							.prop('secureTextEntry', true)
+							.value(current.dialog.secret),
+						current.dialog.error !== undefined &&
+							host.text.style(styles.line).prop('role', 'alert').children(current.dialog.error),
+						host.view.style(styles.sheetActions).children(actions.cancel, actions.save)
+					),
+					dismiss: current.cancel,
+					height: 0.55,
+					label: KEY_LABEL,
+					open: true,
+					pending: current.busy
+				}
+			},
 			listDetail: (host, options) =>
 				ListDetail(host, options, scheme, system, {
 					avoidHinge: true,
@@ -130,7 +81,45 @@ const App = GatewayApp(Native.vocabulary, (h, screen) =>
 				}),
 			logos: marks(scheme),
 			mark: undefined,
-			pasteField: (host, current) => PasteField(host, current, scheme)
+			pasteField: (host, current) => {
+				const styles = nativeStyles(scheme)
+				const secondary = nativeColor(scheme, colors.secondary)
+				return host.view.children(
+					host.view
+						.style({
+							alignItems: 'center',
+							backgroundColor: nativeColor(scheme, colors.surface),
+							borderRadius: 14,
+							flexDirection: 'row',
+							gap: 10,
+							minHeight: 44,
+							paddingHorizontal: 14
+						})
+						.children(
+							NativeImage<never>()
+								.style({height: 17, width: 17})
+								.prop('resizeMode', 'contain')
+								.prop('source', [{height: 17, scale: 1, uri: symbols['document.on.clipboard'], width: 17}])
+								.prop('tintColor', secondary),
+							current
+								.submit(current.clear(host.input, 'input'), 'submit', inputValue)
+								.key(current.fieldVersion)
+								.style({...styles.body, flex: 1, fontSize: 16, minHeight: 44})
+								.prop('accessibilityLabel', ADD_LABEL)
+								.prop('autoCapitalize', 'none')
+								.prop('autoCorrect', false)
+								.prop('editable', !current.busy)
+								.prop('placeholderTextColor', secondary)
+								.prop('returnKeyType', 'go')
+								.placeholder(ADD_PLACEHOLDER)
+						),
+					current.fieldError !== undefined &&
+						host.text
+							.style({...styles.line, paddingHorizontal: 14, paddingTop: 6})
+							.prop('role', 'alert')
+							.children(current.fieldError)
+				)
+			}
 		}
 		return Workspace(h, screen, drawing)
 	})

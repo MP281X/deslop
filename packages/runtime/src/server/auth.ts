@@ -74,11 +74,6 @@ export const clientAddress = HttpMiddleware.make(app =>
 	)
 )
 
-function refusalOf(status: number, message: string) {
-	if (status === 403) return AuthError.make({error: 'access_denied', message})
-	return AuthError.make({message})
-}
-
 // Subscriptions may be opened again by the runtime without the browser doing anything.
 function purposeOf(success: Schema.Constraint) {
 	if (RpcSchema.isStreamSchema(success)) return 'verify'
@@ -165,10 +160,12 @@ export class Auth extends Context.Service<
 								client.execute
 							)
 							if (response.status === 401 || response.status === 403) {
-								return yield* refusalOf(
-									response.status,
-									Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
+								const message = Option.getOrElse(
+									yield* Effect.option(response.text),
+									Function.constant('Sign in first')
 								)
+								if (response.status === 403) return yield* AuthError.make({error: 'access_denied', message})
+								return yield* AuthError.make({message})
 							}
 							return yield* HttpClientResponse.schemaBodyJson(Account)(
 								yield* HttpClientResponse.filterStatusOk(response)

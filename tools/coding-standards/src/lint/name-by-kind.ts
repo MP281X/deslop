@@ -308,6 +308,34 @@ export const nameByKind = defineRule({
 			}
 		}
 		return {
+			'ClassDeclaration[superClass.type="CallExpression"]': (node: ESTree.Node) => {
+				if (node.type !== 'ClassDeclaration') return
+
+				if (
+					node.superClass?.type !== 'CallExpression' ||
+					node.superClass.callee.type !== 'CallExpression' ||
+					!importedMember({
+						context,
+						importedName: 'Schema',
+						node: node.superClass.callee.callee,
+						propertyName: 'TaggedError'
+					})
+				) {
+					return
+				}
+				const tag = node.superClass.arguments[0]
+				if (
+					node.id !== null &&
+					tag?.type === 'Literal' &&
+					Predicate.isString(tag.value) &&
+					node.id.name !== tag.value
+				) {
+					context.report({
+						message: `Rename the class and its references to ${tag.value}; keep the serialized tag.`,
+						node: node.id
+					})
+				}
+			},
 			...Record.fromIterableWith(NAMING, row => [row.selector, listener(row)]),
 			'Program:exit': (program: ESTree.Program) => {
 				const executed = Array.filter(descendants(context, program), node =>

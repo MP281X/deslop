@@ -17,9 +17,9 @@ import type {Message} from '#app'
 import {portfolioView} from '#view'
 
 import {NativeCv} from '#cv/view.ts'
+import {NativeProfile} from '#paper/view.ts'
+import type {NativeDrawing} from '#paper/view.ts'
 import {ProfileScreen} from '#profile/screen.ts'
-import {NativeProfile} from '#profile/view.ts'
-import type {NativeDrawing} from '#profile/view.ts'
 
 class OpenLinkError extends Schema.TaggedError<OpenLinkError>()('OpenLinkError', {cause: Schema.Unknown}) {}
 

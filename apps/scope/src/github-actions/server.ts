@@ -1,4 +1,3 @@
-import type {Cause} from 'effect'
 import {
 	Array,
 	Boolean,
@@ -25,8 +24,9 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import {LogFetch, WorkflowJob, WorkflowJobId} from './contract.ts'
 import type {RepositoryName, WorkflowRun} from './contract.ts'
 import {migrations} from './migrations.ts'
-import {ciSpans, jobLogs, jobRecords, jobTrace, logLines, runTrace} from './records.ts'
-import type {CiSpan} from './records.ts'
+import {jobLogs, jobRecords, logLines} from './records.ts'
+import {ciSpans, jobTrace, runTrace} from './spans.ts'
+import type {CiSpan} from './spans.ts'
 
 import {Ingestion} from '#ingestion/server.ts'
 import {TelemetryError} from '#telemetry/contract.ts'
@@ -81,31 +81,6 @@ declare module 'effect/reactivity/Reactivity' {
 // How long GitHub asked to wait, when it said so in whole seconds, at most an hour; a date or any other form is ignored.
 type RetrySeconds = typeof RetrySeconds.Type
 const RetrySeconds = pipe(Schema.String.check(Schema.isPattern(/^\d+$/u)), Schema.decodeTo(Schema.BigIntFromString))
-
-function retryAfter(error: HttpClientError.HttpClientError | Cause.TimeoutError | TelemetryError) {
-	if (!HttpClientError.isHttpClientError(error) || !(error.reason instanceof HttpClientError.StatusCodeError)) {
-		return Duration.zero
-	}
-	return pipe(
-		error.reason.response.headers['retry-after'],
-		Option.fromUndefinedOr,
-		Option.map(String.trim),
-		Option.flatMap(Schema.decodeOption(RetrySeconds)),
-		Option.match({
-			onNone: () => Duration.zero,
-			onSome: seconds => Duration.min(Duration.nanos(seconds * 1_000_000_000n), Duration.hours(1))
-		})
-	)
-}
-
-// A failure worth another attempt: GitHub or the network faltered, or the storage was busy; any other refusal stays refused.
-function transient(error: HttpClientError.HttpClientError | Cause.TimeoutError | TelemetryError) {
-	if (!HttpClientError.isHttpClientError(error)) return true
-	if (error.reason instanceof HttpClientError.StatusCodeError) {
-		return Array.contains([408, 429], error.reason.response.status) || error.reason.response.status >= 500
-	}
-	return true
-}
 
 export class GitHubActions extends Context.Service<GitHubActions>()(
 	'@deslop/scope/github-actions/server/GitHubActions',
@@ -178,10 +153,36 @@ export class GitHubActions extends Context.Service<GitHubActions>()(
 				const result = yield* Effect.result(fetchLog(fetch.event, read))
 				const now = yield* DateTime.now
 				// Six attempts, the waits between them doubling from a minute or as long as GitHub asked, before a log that keeps failing is given up on.
-				const retry = Result.isFailure(result) && transient(result.failure) && fetch.attempts < 5
+				const retry =
+					Result.isFailure(result) &&
+					(!HttpClientError.isHttpClientError(result.failure) ||
+						!(result.failure.reason instanceof HttpClientError.StatusCodeError) ||
+						Array.contains([408, 429], result.failure.reason.response.status) ||
+						result.failure.reason.response.status >= 500) &&
+					fetch.attempts < 5
 				const wait = Duration.max(
 					Duration.minutes(2 ** fetch.attempts),
-					Result.match(result, {onFailure: retryAfter, onSuccess: Function.constant(Duration.zero)})
+					Result.match(result, {
+						onFailure: error => {
+							if (
+								!HttpClientError.isHttpClientError(error) ||
+								!(error.reason instanceof HttpClientError.StatusCodeError)
+							) {
+								return Duration.zero
+							}
+							return pipe(
+								error.reason.response.headers['retry-after'],
+								Option.fromUndefinedOr,
+								Option.map(String.trim),
+								Option.flatMap(Schema.decodeOption(RetrySeconds)),
+								Option.match({
+									onNone: () => Duration.zero,
+									onSome: seconds => Duration.min(Duration.nanos(seconds * 1_000_000_000n), Duration.hours(1))
+								})
+							)
+						},
+						onSuccess: Function.constant(Duration.zero)
+					})
 				)
 				if (Result.isFailure(result)) {
 					yield* Effect.annotateLogs(Effect.logWarning('GitHub job logs could not be ingested', result.failure), {

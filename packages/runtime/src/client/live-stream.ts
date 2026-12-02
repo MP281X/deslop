@@ -74,7 +74,8 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 	const misses = MutableRef.make(0)
 	const observed = Stream.tapCause(source, cause =>
 		Effect.sync(() => {
-			MutableRef.update(denied, previous => Option.orElse(denials(cause), () => previous))
+			const refusals = denials(cause)
+			if (Option.isSome(refusals)) MutableRef.set(denied, refusals)
 			const failure = gated(cause)
 			if (Option.isSome(MutableRef.get(denied))) {
 				get.setSelf(AsyncResult.failure(failure))
@@ -104,7 +105,9 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 					),
 					Stream.provideService(
 						ReadMethod,
-						Option.some(tag => MutableRef.update(method, first => Option.orElse(first, () => Option.some(tag))))
+						Option.some(tag => {
+							if (Option.isNone(MutableRef.get(method))) MutableRef.set(method, Option.some(tag))
+						})
 					),
 					recover,
 					Stream.tap(() =>

@@ -24,11 +24,13 @@
 	"main": "src/iphone/main.ts",
 	"imports": {
 		"#app": "./src/app.ts",
+		"#app-detail/*": "./src/app-detail/*",
 		"#contracts": "./src/contracts.ts",
 		"#exposures/*": "./src/exposures/*",
 		"#inventory/*": "./src/inventory/*",
 		"#machine/*": "./src/machine/*",
 		"#metrics/*": "./src/metrics/*",
+		"#processes/*": "./src/processes/*",
 		"#proxies/*": "./src/proxies/*",
 		"#reads": "./src/reads.ts",
 		"#view": "./src/view.ts",

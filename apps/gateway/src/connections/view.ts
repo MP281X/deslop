@@ -9,21 +9,6 @@ import type {ServerRow} from './screen.ts'
 
 import {CHART_NOW} from '#usage/screen.ts'
 
-function toolList<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
-	if (screen.servers.tools?.loading === true) return ui.notice(host, 'Loading tools…')
-	if (screen.servers.tools?.problem !== undefined) {
-		return ui.notice(
-			host,
-			screen.servers.tools.problem,
-			Boolean.match(screen.servers.tools.retry, {onFalse: Function.constUndefined, onTrue: () => screen.retry})
-		)
-	}
-	const names = Option.getOrUndefined(screen.servers.tools?.value ?? Option.none())
-	if (names === undefined) return ui.notice(host, 'Tools unavailable')
-	if (Array.isReadonlyArrayEmpty(names)) return ui.notice(host, 'No tools')
-	return ui.view(host, {style: styles.rows}, [ui.caption(host, 'Tools'), ui.logs(host, Array.join(names, '\n'))])
-}
-
 export function serverRow<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>, row: ServerRow) {
 	const active = screen.servers.open === row.id
 	const drawn = ui.row(host, {
@@ -55,5 +40,23 @@ export function serverRow<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 		onTrue: Function.constant(drawn)
 	})
 	if (!active) return [line]
-	return [line, ui.view(host, {key: `tools:${row.id}`}, [toolList(host, screen, ui)])]
+	function expanded(content: C) {
+		return [line, ui.view(host, {key: `tools:${row.id}`}, [content])]
+	}
+	if (screen.servers.tools?.loading === true) return expanded(ui.notice(host, 'Loading tools…'))
+	if (screen.servers.tools?.problem !== undefined) {
+		return expanded(
+			ui.notice(
+				host,
+				screen.servers.tools.problem,
+				Boolean.match(screen.servers.tools.retry, {onFalse: Function.constUndefined, onTrue: () => screen.retry})
+			)
+		)
+	}
+	const names = Option.getOrUndefined(screen.servers.tools?.value ?? Option.none())
+	if (names === undefined) return expanded(ui.notice(host, 'Tools unavailable'))
+	if (Array.isReadonlyArrayEmpty(names)) return expanded(ui.notice(host, 'No tools'))
+	return expanded(
+		ui.view(host, {style: styles.rows}, [ui.caption(host, 'Tools'), ui.logs(host, Array.join(names, '\n'))])
+	)
 }

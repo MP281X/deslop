@@ -6,8 +6,9 @@ import {Auth} from '@deslop/runtime/server/auth'
 import {failureOptions} from '@deslop/runtime/shared/auth'
 import {MCP_PATH} from '@deslop/runtime/shared/schema'
 
+import {callingConnection, listingConnections} from './catalogue.ts'
 import {ToolRequest} from './contract.ts'
-import {Gateway, callingConnection, listingConnections} from './server.ts'
+import {Gateway} from './server.ts'
 
 import {Connections} from '#connections/server.ts'
 

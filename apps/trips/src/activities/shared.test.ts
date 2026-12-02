@@ -2,13 +2,13 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option, Schema, Struct} from 'effect'
 
+import {activeWindow} from './policy.ts'
 import {flightWords} from './shared.ts'
 
+import {flightIndex} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place, PlaceCode, TravelTime} from '#flights/contract.ts'
-import {stepOf} from '#flights/shared.ts'
-import type {Journey} from '#flights/shared.ts'
-import {flightIndex} from '#itinerary/shared.ts'
-import {activeWindow} from '#push/policy.ts'
+import {stepOf} from '#journey/shared.ts'
+import type {Journey} from '#journey/shared.ts'
 
 // Monday 23 November: FR 1234 Bergamo → Stansted at 10:30 (09:30Z), 50 min late; FR 206 Stansted → Dublin at 13:40. Bergamo is two hours from home.
 const BERGAMO = Schema.decodeSync(Place)({city: 'Bergamo', code: 'BGY', name: 'Milan Bergamo', timeZone: 'Europe/Rome'})

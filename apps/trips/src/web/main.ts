@@ -16,13 +16,15 @@ import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {TripsApp} from '#app'
-import {Handset, layerTrips} from '#reads'
-import {Workspace, bookingAction, bookingSheet, routeMeasure} from '#view'
-import type {TripsUi} from '#view'
+import {layerTrips} from '#reads'
+import {Workspace, bookingAction, bookingSheet} from '#view'
 
+import {Handset} from '#board/screen.ts'
 import {FlightsError, bookingInstructions, readTicketFile} from '#flights/contract.ts'
 import {ImportIntent, bookingFile, importButton, offerTicket} from '#flights/screen.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
+import {routeMeasure} from '#itinerary/view.ts'
+import type {TripsUi} from '#itinerary/view.ts'
 
 type H = Html.H<never>
 type Content = PaneLeaf<View.Input<never>>
@@ -64,14 +66,6 @@ function offer(file: File) {
 type FileSelection = typeof FileSelection.Type
 const FileSelection = Schema.Struct({files: Schema.Array(Schema.instanceOf(File))})
 
-function selectFile(payload: unknown) {
-	return pipe(
-		Schema.decodeUnknownOption(FileSelection)(payload),
-		Option.flatMap(input => Array.head(input.files)),
-		Option.map(offer)
-	)
-}
-
 const clipboard = Stream.map(
 	Stream.callback<File>(queue => {
 		function paste(event: ClipboardEvent) {
@@ -88,55 +82,47 @@ const clipboard = Stream.map(
 	offer
 )
 
-function drop(available: boolean) {
-	return Stream.map(dropTarget('Drop an image or PDF to add a booking', colors.accent.trips, available), input => {
-		if (Predicate.isString(input)) return ImportIntent.cases.Text.make({text: input})
-		return bookingFile(offer(input))
-	})
-}
-
-function measureText(node: HTMLElement) {
-	const canvas = node.ownerDocument.createElement('canvas').getContext('2d')
-	if (canvas === null) return undefined
-	const font = getComputedStyle(node).fontFamily
-	return (text: string, size: number) => {
-		canvas.font = `${size}px ${font}`
-		return canvas.measureText(text).width
-	}
-}
-
-function watchWidth(body: Element) {
-	return pipe(
-		Stream.callback<number>(out =>
-			Effect.acquireRelease(
-				Effect.sync(() => {
-					const observer = new ResizeObserver(() => {
-						Queue.offerUnsafe(out, body.getBoundingClientRect().width)
-					})
-					observer.observe(body)
-					return observer
-				}),
-				observer => Effect.sync(() => observer.disconnect())
-			)
-		),
-		Stream.filter(width => width > 0),
-		Stream.changes
-	)
-}
-
 const measureRoute = routeMeasure(node => {
 	if (!(node instanceof HTMLElement)) return Option.none()
 	const body: Element | null = node.lastElementChild
-	const text = measureText(node)
-	if (body === null || text === undefined) return Option.none()
-	return Option.some({available: watchWidth(body), text})
+	const canvas = node.ownerDocument.createElement('canvas').getContext('2d')
+	if (body === null || canvas === null) return Option.none()
+	const font = getComputedStyle(node).fontFamily
+	return Option.some({
+		available: pipe(
+			Stream.callback<number>(out =>
+				Effect.acquireRelease(
+					Effect.sync(() => {
+						const observer = new ResizeObserver(() => {
+							Queue.offerUnsafe(out, body.getBoundingClientRect().width)
+						})
+						observer.observe(body)
+						return observer
+					}),
+					observer => Effect.sync(observer.disconnect.bind(observer))
+				)
+			),
+			Stream.filter(width => width > 0),
+			Stream.changes
+		),
+		text: size => text => {
+			canvas.font = `${size}px ${font}`
+			return canvas.measureText(text).width
+		}
+	})
 })
 
-function drawing(notice?: string) {
-	return {
+const App = TripsApp(Html.vocabulary, (host, workspace) =>
+	Workspace(host, workspace, {
 		...components,
 		booking: (h, screen) => {
-			const choose = screen.choose(h.input, 'change', selectFile)
+			const choose = screen.choose(h.input, 'change', (payload: unknown) =>
+				pipe(
+					Schema.decodeUnknownOption(FileSelection)(payload),
+					Option.flatMap(input => Array.head(input.files)),
+					Option.map(offer)
+				)
+			)
 			return bookingSheet<Content>(
 				screen,
 				[
@@ -187,7 +173,7 @@ function drawing(notice?: string) {
 				.children(pass)
 		],
 		stage: (h, options, report) => {
-			const message = report ?? notice
+			const message = report ?? workspace.importNotice
 			return h.div.style({height: '100%', overflowWrap: 'anywhere'}).children(
 				ListDetail<never, never>(h, options),
 				message !== undefined &&
@@ -205,15 +191,18 @@ function drawing(notice?: string) {
 						.children(message)
 			)
 		}
-	} satisfies TripsUi<H, Content, View.Content<never>>
-}
-
-const App = TripsApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing(screen.importNotice)))
+	} satisfies TripsUi<H, Content, View.Content<never>>)
+)
 
 // The page opens a link by leaving for it and reads the pasted file itself.
 const layerActions = Layer.succeed(Handset, {
 	activation: Stream.empty,
-	drop,
+	drop(available: boolean) {
+		return Stream.map(dropTarget('Drop an image or PDF to add a booking', colors.accent.trips, available), input => {
+			if (Predicate.isString(input)) return ImportIntent.cases.Text.make({text: input})
+			return bookingFile(offer(input))
+		})
+	},
 	notifications: Stream.empty,
 	openUrl: url => Effect.sync(() => location.assign(url)),
 	paste: clipboard,

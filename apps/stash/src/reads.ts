@@ -59,22 +59,6 @@ const SavedQueue = Schema.Array(
 	Schema.Struct({...Struct.pick(NoteItem.json.fields, QUEUE_KEYS), sourceLabel: Schema.String, youtube: Schema.Boolean})
 )
 
-function restoredQueue(notes: SavedQueue) {
-	return Array.map(notes, note =>
-		NoteItem.make({
-			...Struct.pick(note, QUEUE_KEYS),
-			author: Option.some(note.sourceLabel),
-			coverRevision: Option.none(),
-			image: Option.none(),
-			issue: Option.none(),
-			openUrl: Option.none(),
-			status: 'ready',
-			summary: '',
-			url: Option.liftPredicate('https://www.youtube.com', () => note.youtube)
-		})
-	)
-}
-
 const newestFirst = pipe(
 	Order.mapInput(DateTime.Order, (item: NoteItem) => item.createdAt),
 	Order.combine(Order.mapInput(Order.String, (item: NoteItem) => item.id)),
@@ -147,7 +131,27 @@ const makeReads = Effect.fnUntraced(function* () {
 		credentials: shell.credentials,
 		detailAtoms,
 		galleryAtoms,
-		notesAtom: saved.read(liveQueue, restoredQueue, true),
+		notesAtom: saved.read(
+			liveQueue,
+			(notes: SavedQueue) =>
+				Array.map(notes, note =>
+					NoteItem.make({
+						...Struct.pick(note, QUEUE_KEYS),
+						author: Option.some(note.sourceLabel),
+						coverRevision: Option.none(),
+						image: Option.none(),
+						issue: Option.none(),
+						openUrl: Option.none(),
+						status: 'ready',
+						summary: '',
+						url: Boolean.match(note.youtube, {
+							onFalse: Option.none<string>,
+							onTrue: Function.constant(Option.some('https://www.youtube.com'))
+						})
+					})
+				),
+			true
+		),
 		regenerate: (registry: AtomRegistry.AtomRegistry, id: NoteId) =>
 			write(
 				registry,
@@ -323,10 +327,14 @@ export class Wake extends Command.Service<Wake>()('Stash/Wake', {
 			use => request =>
 				Effect.gen(function* () {
 					if (request.refresh) use.registry.refresh(use.reads.account)
-					const account = yield* Effect.option(
-						AtomRegistry.getResult(use.registry, use.reads.account, {suspendOnWaiting: true})
-					)
-					if (Option.isNone(account)) return undefined
+
+					if (
+						Option.isNone(
+							yield* Effect.option(AtomRegistry.getResult(use.registry, use.reads.account, {suspendOnWaiting: true}))
+						)
+					) {
+						return undefined
+					}
 					return yield* Effect.match(use.device.settleShares, {
 						onFailure: error => error.message,
 						onSuccess: rejections =>

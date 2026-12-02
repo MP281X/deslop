@@ -96,9 +96,10 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						onNone: () => Effect.succeedNone,
 						onSome: account => {
 							if (!account.signOut) return Effect.succeed(found)
-							return Effect.map(Effect.option(session.hasSession), checked =>
-								Option.filter(found, () => Option.contains(checked, true))
-							)
+							return Effect.map(Effect.option(session.hasSession), checked => {
+								if (Option.contains(checked, true)) return found
+								return Option.none()
+							})
 						}
 					})
 				)
@@ -132,21 +133,25 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		},
 		false
 	)
-	const foreground = Layer.effectDiscard(
-		Effect.gen(function* () {
-			const account = yield* Shell
-			yield* Effect.acquireRelease(
-				Effect.sync(() =>
-					AppState.addEventListener('change', state => {
-						if (state === 'active') account.recheck()
-					})
-				),
-				subscription => Effect.sync(() => subscription.remove())
-			)
-		})
-	)
+
 	return Layer.mergeAll(
-		pipe(foreground, Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
+		pipe(
+			Layer.effectDiscard(
+				Effect.gen(function* () {
+					const account = yield* Shell
+					yield* Effect.acquireRelease(
+						Effect.sync(() =>
+							AppState.addEventListener('change', state => {
+								if (state === 'active') account.recheck()
+							})
+						),
+						subscription => Effect.sync(() => subscription.remove())
+					)
+				})
+			),
+			Layer.provideMerge(shell),
+			Layer.provide(FetchHttpClient.layer)
+		),
 		layerUpdates,
 		Layer.succeed(
 			SnapshotLaunch,

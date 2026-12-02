@@ -10,6 +10,8 @@ import {
 	Effect,
 	Exit,
 	FileSystem,
+	Function,
+	Match,
 	Option,
 	Path,
 	Schedule,
@@ -64,18 +66,17 @@ export function withLifecycleLock(name: string) {
 		)
 }
 
-// A wildcard listener answers on loopback, and an IPv6 address needs brackets in a URL.
-function authorityOf(host: string) {
-	if (host === '0.0.0.0') return '127.0.0.1'
-	if (host === '::') return '[::1]'
-	if (String.includes(':')(host)) return `[${host}]`
-	return host
-}
-
 // The address the updater asks for the version, built before anything is installed.
 export function runtimeUrl(host: string, port: string) {
+	const authority: string = pipe(
+		Match.value(host),
+		Match.when('0.0.0.0', Function.constant('127.0.0.1')),
+		Match.when('::', Function.constant('[::1]')),
+		Match.when(String.includes(':'), value => `[${value}]`),
+		Match.orElse((value: string) => value)
+	)
 	return pipe(
-		Option.liftThrowable(() => new URL(RUNTIME_PATH, `http://${authorityOf(host)}:${port}`).href)(),
+		Option.liftThrowable(() => new URL(RUNTIME_PATH, `http://${authority}:${port}`).href)(),
 		Effect.fromOption,
 		Effect.mapError(() => AppError.make({message: `The service's host ${host} and port ${port} name no address`}))
 	)
@@ -269,10 +270,13 @@ export const updateRelease = Effect.fnUntraced(function* (name: string, url: str
 				{timeout: '5 minutes'}
 			)
 			const installed = path.join(staging, 'node_modules', '@deslop', name)
-			const version = (yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({version: AppVersion})))(
-				yield* fs.readFileString(path.join(installed, 'package.json'))
-			)).version
-			if (version !== latest || !(yield* releaseExists(installed))) {
+
+			if (
+				(yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({version: AppVersion})))(
+					yield* fs.readFileString(path.join(installed, 'package.json'))
+				)).version !== latest ||
+				!(yield* releaseExists(installed))
+			) {
 				return yield* AppError.make({message: `npm did not install ${name} ${latest}`})
 			}
 			yield* fs.remove(directory, {force: true, recursive: true})

@@ -28,12 +28,12 @@ export const aiProxyMessages = {CancelKey: {}, EditedKey: {secret: Entry}, Keys:
 
 export function credentialAction(keys: readonly AiKeyItem[], provider?: AiProvider) {
 	if (provider === undefined) return 'Save key'
-	const action = pipe(
+
+	return `${pipe(
 		keys,
 		Array.some(key => key.provider === provider),
 		Boolean.match({onFalse: Function.constant('Save'), onTrue: Function.constant('Replace')})
-	)
-	return `${action} ${PROVIDERS[provider].name} key`
+	)} ${PROVIDERS[provider].name} key`
 }
 
 export type KeyRow = {readonly item: RowData; readonly provider: AiProvider}

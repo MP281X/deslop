@@ -17,9 +17,16 @@
 	"main": "src/iphone/main.ts",
 	"imports": {
 		"#app": "./src/app.ts",
+		"#bookshelf/*": "./src/bookshelf/*",
 		"#chapters/*": "./src/chapters/*",
 		"#contracts": "./src/contracts.ts",
+		"#downloads/*": "./src/downloads/*",
+		"#library/*": "./src/library/*",
+		"#navigation/*": "./src/navigation/*",
+		"#offline/*": "./src/offline/*",
+		"#progress/*": "./src/progress/*",
 		"#push/*": "./src/push/*",
+		"#reader/*": "./src/reader/*",
 		"#reads": "./src/reads.ts",
 		"#view": "./src/view.ts",
 		"#web/*": "./src/web/*"

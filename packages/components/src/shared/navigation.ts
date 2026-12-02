@@ -1,6 +1,18 @@
 import {Mount, Router} from '@effect/ui'
 
-import {Array, Effect, MutableRef, Number, Option, Predicate, Schema, Stream, SubscriptionRef, pipe} from 'effect'
+import {
+	Array,
+	Effect,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	Stream,
+	SubscriptionRef,
+	pipe
+} from 'effect'
 
 import type {Absent} from '#src/shared/model.ts'
 
@@ -168,25 +180,24 @@ export const WatchSelectionMotion = Mount.makeStream(
 							addEventListener('resize', cancel)
 							reduced.addEventListener('change', cancel)
 						}),
-						() =>
+						Function.constant(
 							Effect.sync(() => {
 								if (selectionHosts.get(host) === prepare) selectionHosts.delete(host)
 								removeEventListener('resize', cancel)
 								reduced.removeEventListener('change', cancel)
 							})
+						)
 					)
 					return Stream.drain(
-						Stream.tap(changes, next =>
-							Effect.sync(() => {
-								MutableRef.set(committed, next.id)
-								MutableRef.set(pending, false)
-								pane.removeAttribute('data-motion-opening')
-								clearRow()
-								const returning = pane.getAttribute('data-motion-return')
-								pane.removeAttribute('data-motion-return')
-								if (next.id === undefined && returning !== null) markVisibleRow(pane, returning)
-							})
-						)
+						Stream.map(changes, next => {
+							MutableRef.set(committed, next.id)
+							MutableRef.set(pending, false)
+							pane.removeAttribute('data-motion-opening')
+							clearRow()
+							const returning = pane.getAttribute('data-motion-return')
+							pane.removeAttribute('data-motion-return')
+							if (next.id === undefined && returning !== null) markVisibleRow(pane, returning)
+						})
 					)
 				})
 			)

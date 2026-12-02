@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Option, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Option, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -55,30 +55,27 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 		return connectionsTools.of({
 			list_mcp_connections: Effect.fnUntraced(function* (input) {
 				const all = yield* connections.definitions
-				yield* pipe(
-					input.server,
-					Option.filter(id => !Array.some(all, server => server.id === id)),
-					Option.match({
-						onNone: () => Effect.void,
-						onSome: id =>
-							AuthError.make({
-								message: `Unknown server ${id}; valid servers: ${pipe(
-									all,
-									Array.map(server => server.id),
-									Array.join(', ')
-								)}. Nothing changed.`
-							})
+				const id = Option.getOrUndefined(input.server)
+				if (id !== undefined && !Array.some(all, server => server.id === id)) {
+					return yield* AuthError.make({
+						message: `Unknown server ${id}; valid servers: ${pipe(
+							all,
+							Array.map(server => server.id),
+							Array.join(', ')
+						)}. Nothing changed.`
 					})
-				)
+				}
+
 				return {
 					servers: pipe(
 						all,
-						Array.filter(server =>
-							Option.match(input.server, {onNone: Function.constTrue, onSome: id => server.id === id})
-						),
+						Array.filter(server => id === undefined || server.id === id),
 						Array.map(server => ({
 							error: server.error,
-							instructions: Option.filter(server.instructions, () => Option.contains(input.server, server.id)),
+							instructions: Boolean.match(id === server.id, {
+								onFalse: Option.none<string>,
+								onTrue: Function.constant(server.instructions)
+							}),
 							...Struct.pick(server, ['id', 'status', 'tools'])
 						}))
 					)
@@ -117,14 +114,14 @@ export const connectionsHandlers = ConnectionsRpcs.toLayer(
 					Effect.map(CurrentAdmin, admin =>
 						pipe(
 							connections.watch(admin),
-							Stream.zipLatestWith(gateway.tools(target, options.headers), (servers, names) =>
-								Option.filter(names, () =>
-									Array.some(
-										servers,
-										server => server.id === target.id && server.generation === target.generation && canShowTools(server)
-									)
-								)
-							),
+							Stream.zipLatestWith(gateway.tools(target, options.headers), (servers, names) => {
+								for (const server of servers) {
+									if (server.id === target.id && server.generation === target.generation && canShowTools(server)) {
+										return names
+									}
+								}
+								return Option.none()
+							}),
 							Stream.changesWith(Schema.toEquivalence(ServerTools))
 						)
 					)

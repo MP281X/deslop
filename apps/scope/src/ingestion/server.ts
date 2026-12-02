@@ -1,32 +1,17 @@
-import {
-	Array,
-	Context,
-	DateTime,
-	Duration,
-	Effect,
-	Function,
-	HashMap,
-	Layer,
-	Option,
-	Record,
-	Ref,
-	Schedule,
-	Schema,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Context, DateTime, Duration, Effect, Layer, Option, Record, Ref, Schedule, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
-import {ExportedLog, MalformedExportError, Resource} from './contract.ts'
+import {MalformedExportError} from './contract.ts'
 import type {IngestionAnswer, LogsRequest, Origin, RejectedExport, Rejection, TracesRequest} from './contract.ts'
-import {admittedSender, logGroups, logOf, logTimeOf, senderOf, skewOf, spansOf} from './otlp.ts'
+import {logBatch} from './log-batch.ts'
+import {logGroups, spansOf} from './otlp.ts'
 import type {LogGroup} from './otlp.ts'
 import {ingestionStore} from './storage.ts'
 
-import {LogId, appName, sideOf} from '#telemetry/contract.ts'
+import {appName, sideOf} from '#telemetry/contract.ts'
 import type {AppName, Span, SpanLink, TraceId} from '#telemetry/contract.ts'
 import {traceKey} from '#telemetry/diagnostics.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
@@ -86,79 +71,15 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		const ingestLogGroups = Effect.fn('Ingestion.ingestLogGroups')(
 			function* (groups: readonly LogGroup[], origin: Origin) {
 				const receivedAt = yield* DateTime.now
-				const items = yield* pipe(
-					groups,
-					Effect.forEach(
-						Effect.fnUntraced(function* (group) {
-							// All logs in the group share one sender, regardless of instrumentation scope.
-							const sender = admittedSender(senderOf(group.resource), origin)
-							const resource = yield* Effect.transposeOption(Option.map(group.resource, Schema.encodeEffect(Resource)))
-							const skew = skewOf(
-								Array.flatMap(group.records, record => Option.toArray(logTimeOf(record))),
-								receivedAt
-							)
-							return Array.map(group.records, log => ({log, resource, sender, skew}))
-						}),
-						{concurrency: 1}
-					),
-					Effect.map(Array.flatten)
-				)
-				const admitted = Array.getSomes(
-					Array.map(items, item => Option.map(item.sender, sender => ({...item, sender})))
-				)
-				const logs = yield* pipe(
-					admitted,
-					Effect.forEach(
-						Effect.fnUntraced(function* (item) {
-							const log = yield* Schema.encodeEffect(ExportedLog)(item.log)
-							// Retries must deduplicate even if the exporter changes how it writes absent fields.
-							const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
-								attributes: log.attributes ?? [],
-								body: log.body ?? {},
-								observedTimeUnixNano: log.observedTimeUnixNano ?? '',
-								resource: Option.getOrElse(item.resource, () => ({})),
-								severityNumber: log.severityNumber,
-								severityText: log.severityText ?? '',
-								spanId: log.spanId ?? '',
-								timeUnixNano: log.timeUnixNano ?? '',
-								traceId: log.traceId ?? ''
-							})
-							return {encoded, item}
-						}),
-						{concurrency: 1}
-					),
-					Effect.flatMap(entries =>
-						Effect.forEach(
-							// A record has no id of its own: its identity is what it carries and how many equal records came before it in its export, so a retried export matches and two equal lines both stay.
-							Array.mapAccum(entries, HashMap.empty<string, number>(), (seen, entry) => {
-								const occurrence = pipe(seen, HashMap.get(entry.encoded), Option.getOrElse(Function.constant(0)))
-								return [HashMap.set(seen, entry.encoded, occurrence + 1), {...entry, occurrence}] as const
-							})[1],
-							Effect.fnUntraced(function* (entry) {
-								// The digest's first 53 bits, read as one integer exact in a number.
-								const bytes = yield* digest.digest(Digest.sha256, utf8.encode(`${entry.occurrence}:${entry.encoded}`))
-								return logOf(
-									entry.item.sender,
-									entry.item.log,
-									LogId.make(
-										Array.reduce(bytes.subarray(1, 7), (bytes[0] ?? 0) % 32, (value, byte) => value * 256 + byte)
-									),
-									receivedAt,
-									entry.item.skew
-								)
-							}),
-							{concurrency: 1}
-						)
-					)
-				)
+				const batch = yield* logBatch(groups, origin, receivedAt, digest, utf8)
 				yield* sql.withTransaction(
 					Effect.gen(function* () {
-						yield* publish(yield* store.saveLogs({identified: origin !== 'anonymous', logs}))
+						yield* publish(yield* store.saveLogs({identified: origin !== 'anonymous', logs: batch.logs}))
 						yield* boundSize
 					})
 				)
 				// The records its origin may not write, which OTLP answers as rejected.
-				return items.length - admitted.length
+				return batch.rejected
 			},
 			asTelemetryError,
 			withReactivity
@@ -188,12 +109,15 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 
 		return {
 			checkIngestion: Effect.fn('Ingestion.checkIngestion')(function* (app: Option.Option<AppName>) {
-				const rejected = Array.map(Record.values(yield* Ref.get(rejections)), rejection => ({
-					...Struct.pick(rejection, ['count', 'credential', 'route', 'status']),
-					lastAt: rejection.lastAt
-				}))
 				return {
-					rejections: Option.liftPredicate(rejected, Array.isReadonlyArrayNonEmpty),
+					rejections: pipe(
+						Record.values(yield* Ref.get(rejections)),
+						Array.map(rejection => ({
+							...Struct.pick(rejection, ['count', 'credential', 'route', 'status']),
+							lastAt: rejection.lastAt
+						})),
+						Option.liftPredicate(Array.isReadonlyArrayNonEmpty)
+					),
 					services: Array.map(yield* store.listRuns(app), run => {
 						const side = sideOf(run.service, run.runtime)
 						return {

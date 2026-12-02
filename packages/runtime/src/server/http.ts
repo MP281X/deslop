@@ -49,7 +49,7 @@ const crossSiteGuard = HttpMiddleware.make(app =>
 	Effect.gen(function* () {
 		const request = yield* HttpServerRequest.HttpServerRequest
 		const host = request.headers['host'] ?? ''
-		const origin = Option.fromNullishOr(request.headers['origin'])
+		const origin = request.headers['origin']
 		if (yield* localAuth) {
 			const canonical = new URL(yield* Config.String('APP_URL')).hostname
 			if (
@@ -61,12 +61,10 @@ const crossSiteGuard = HttpMiddleware.make(app =>
 				return HttpServerResponse.empty({status: 403})
 			}
 		}
-		const foreign = Option.exists(
-			origin,
-			value => !Option.exists(Option.liftThrowable(() => new URL(value).host)(), originHost => originHost === host)
-		)
+
 		if (
-			foreign &&
+			origin !== undefined &&
+			!Option.contains(Option.liftThrowable(() => new URL(origin).host)(), host) &&
 			request.headers['sec-fetch-site'] !== 'same-origin' &&
 			!Array.contains(OTLP, Array.headNonEmpty(String.split(request.url, '?')))
 		) {
@@ -163,26 +161,26 @@ export const layerRoutes = HttpRouter.use(router =>
 					target.search = new URLSearchParams({
 						next: new URL(request.url, canonical).searchParams.get('next') ?? canonical
 					}).toString()
-					return yield* pipe(
+					const result = yield* pipe(
 						client.post(target.href, {
 							headers: {cookie: request.headers['cookie'] ?? '', origin: new URL(origin).origin}
 						}),
 						Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
 						Effect.timeout('10 seconds'),
-						Effect.map(response => {
-							if (!isSignOutConfirmed(response.status)) return HttpServerResponse.empty({status: 503})
-							// Fetch masks redirects, including their status. The proxy has seen Auth's answer and can attest to it.
-							return HttpServerResponse.mergeCookies(
-								HttpServerResponse.empty({headers: {'cache-control': 'no-store'}, status: 204}),
-								response.cookies
-							)
-						}),
-						Effect.tapError(() => Effect.logWarning('Auth did not confirm sign-out')),
-						Effect.catch(() =>
-							Effect.succeed(
-								HttpServerResponse.text('Auth sign-out was not confirmed; the shared session may remain', {status: 503})
-							)
-						)
+						Effect.result
+					)
+					if (Result.isFailure(result)) {
+						yield* Effect.logWarning('Auth did not confirm sign-out')
+						return HttpServerResponse.text('Auth sign-out was not confirmed; the shared session may remain', {
+							status: 503
+						})
+					}
+
+					if (!isSignOutConfirmed(result.success.status)) return HttpServerResponse.empty({status: 503})
+					// Fetch masks redirects, including their status. The proxy has seen Auth's answer and can attest to it.
+					return HttpServerResponse.mergeCookies(
+						HttpServerResponse.empty({headers: {'cache-control': 'no-store'}, status: 204}),
+						result.success.cookies
 					)
 				})
 			)

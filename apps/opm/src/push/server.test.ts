@@ -38,38 +38,44 @@ function apple() {
 	const sent = MutableRef.make<string[]>([])
 	const payloads = MutableRef.make<Parameters<Context.Service.Shape<typeof Apns>['sendToDevice']>[2][]>([])
 	const held = MutableRef.make<Record<string, {asked: Deferred.Deferred<void>; answer: Deferred.Deferred<void>}>>({})
-	const layer = pipe(
-		Push.layer,
-		Layer.provide(
-			Layer.mock(Apns, {
-				enabled: true,
-				sendToDevice: (target, _type, payload) =>
-					Effect.gen(function* () {
-						const name = String.slice(0, 1)(Redacted.value(target.token))
-						MutableRef.update(sent, names => [...names, name])
-						MutableRef.update(payloads, values => [...values, payload])
-						const hold = MutableRef.get(held)[name]
-						if (hold !== undefined) {
-							yield* Deferred.succeed(hold.asked, undefined)
-							yield* Deferred.await(hold.answer)
-						}
-						return MutableRef.get(answers)[name] ?? ApnsAnswer.cases.Accepted.make(ANSWER)
-					})
-			})
-		),
-		Layer.provideMerge(Chapters.migrations),
-		Layer.provideMerge(
-			Layer.unwrap(
-				pipe(
-					FileSystem.FileSystem,
-					Effect.flatMap(fs => fs.makeTempDirectoryScoped()),
-					Effect.map(layerDataStore)
+
+	return {
+		answers,
+		held,
+		layer: pipe(
+			Push.layer,
+			Layer.provide(
+				Layer.mock(Apns, {
+					enabled: true,
+					sendToDevice: (target, _type, payload) =>
+						Effect.gen(function* () {
+							const name = String.slice(0, 1)(Redacted.value(target.token))
+							MutableRef.update(sent, names => [...names, name])
+							MutableRef.update(payloads, values => [...values, payload])
+							const hold = MutableRef.get(held)[name]
+							if (hold !== undefined) {
+								yield* Deferred.succeed(hold.asked, undefined)
+								yield* Deferred.await(hold.answer)
+							}
+							return MutableRef.get(answers)[name] ?? ApnsAnswer.cases.Accepted.make(ANSWER)
+						})
+				})
+			),
+			Layer.provideMerge(Chapters.migrations),
+			Layer.provideMerge(
+				Layer.unwrap(
+					pipe(
+						FileSystem.FileSystem,
+						Effect.flatMap(fs => fs.makeTempDirectoryScoped()),
+						Effect.map(layerDataStore)
+					)
 				)
-			)
+			),
+			Layer.provide(NodeServices.layer)
 		),
-		Layer.provide(NodeServices.layer)
-	)
-	return {answers, held, layer, payloads, sent}
+		payloads,
+		sent
+	}
 }
 
 const recipients = apple()

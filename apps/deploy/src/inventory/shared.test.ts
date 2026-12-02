@@ -5,11 +5,12 @@ import {Array, DateTime, Effect, Option, Order, Schema, pipe} from 'effect'
 import {ExposureName, InventoryItem, ItemId, Process, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
 import {jobRequest} from './server.ts'
-import {availablePorts, processOwner, processTree, workloads} from './shared.ts'
-import type {ProcessNode} from './shared.ts'
+import {availablePorts, workloads} from './shared.ts'
 
 import {DeployError} from '#machine/contract.ts'
 import {processTrackUsage} from '#metrics/shared.ts'
+import {processOwner, processTree} from '#processes/shared.ts'
+import type {ProcessNode} from '#processes/shared.ts'
 
 const LISTENER = InventoryItem.make({
 	address: Option.some('127.0.0.1:5173'),

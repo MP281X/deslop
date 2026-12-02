@@ -3,8 +3,8 @@ import {assert, it} from '@effect/vitest'
 import {Option} from 'effect'
 
 import {InventoryItem, ItemId, PortOwner} from './contract.ts'
+import type {ReadSocket} from './listeners.ts'
 import {portOwner} from './ownership.ts'
-import type {ReadSocket} from './sources.ts'
 
 function socket(address: string, ...identities: ReadSocket['identities']) {
 	return {

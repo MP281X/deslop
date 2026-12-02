@@ -255,134 +255,137 @@ function PointReadout<M>(h: Html.H<M>, point: ReturnType<typeof pointReadout>) {
 	]
 }
 
-function historyView<M>(
-	h: Html.H<M>,
-	hue: string,
-	options: HistoryOptions,
-	measured: Component.Headless.Parts<typeof Plot>
-) {
-	const chart = historyChart({
-		duration: options.duration,
-		max: options.max,
-		now: options.now,
-		plot: measured.height,
-		readings: options.readings,
-		restarts: options.restarts,
-		unit: options.unit
-	})
-	const empty = chart.end === undefined && Array.isArrayEmpty(chart.restarts)
-	const points = historyPoints(options)
-	const readout = pipe(
-		points,
-		Array.findFirst(point => point.at === measured.at),
-		Option.map(point => pointReadout(point, chart.max)),
-		Option.getOrUndefined
-	)
-	const grid = measured.watch(h.div.class('design-grid'), WatchLayout({}))
-	const target = Array.match(points, {
-		onEmpty: () => grid,
-		onNonEmpty: samples =>
-			measured
-				.select(grid, samples)
-				.attrs({
-					'aria-label': `${options.title}; use Left and Right to read samples, Escape to clear`,
-					'aria-valuemax': String.String(samples.length),
-					'aria-valuemin': '0',
-					'aria-valuenow': pipe(
-						Array.findFirstIndex(samples, sample => sample.at === measured.at),
-						Option.map(index => index + 1),
-						Option.getOrElse(Function.constant(0)),
-						String.String
-					),
-					'aria-valuetext': Option.match(Option.fromUndefinedOr(readout), {
-						onNone: Function.constant('No sample selected'),
-						onSome: point => Array.join([point.time, ...point.values], ', ')
-					}),
-					role: 'slider',
-					tabindex: '0'
-				})
-				.style({cursor: 'crosshair', touchAction: 'pan-y', userSelect: 'none'})
-	})
-	return h.figure
-		.class('design-history')
-		.attrs({
-			'aria-label': Boolean.match(empty, {
-				onFalse: () => `${options.title}, ${options.summary}`,
-				onTrue: () => options.empty
-			}),
-			...(Array.isArrayEmpty(points) && {role: 'img'})
-		})
-		.style({'--hue': hue})
-		.children(
-			h.div
-				.class('design-history-head')
-				.children(
-					h.figcaption.class('design-history-title').children(options.title),
-					h.span.class('design-caption').children(options.summary)
-				),
-			Boolean.match(empty, {
-				onFalse: () =>
-					h.div.class('design-axis').children(
-						target.children(
-							svg(h).children(
-								h.el('defs').children(
-									h
-										.el('linearGradient')
-										.attrs({x1: '0', x2: '0', y1: '0', y2: '1'})
-										.children(
-											h.el('stop').attrs({class: 'design-fill-top', offset: '0'}),
-											h.el('stop').attrs({class: 'design-fill-bottom', offset: '1'})
-										)
-								),
-								h.path.attr('d', chart.paths.area).onMount(FillHistory({})),
-								h.el('path').attrs({class: 'design-line', d: chart.paths.line, 'vector-effect': 'non-scaling-stroke'})
-							),
-							Array.map(chart.levels, level =>
-								h.span
-									.key(`line-${level.top}`)
-									.class('design-gridline')
-									.attr('aria-hidden', 'true')
-									.style({top: `${level.top}%`})
-							),
-							Array.map(chart.restarts, (at, index) =>
-								h.span
-									.key(String.String(index))
-									.class('design-restart')
-									.style({insetInlineStart: `${at}%`})
-							),
-							chart.peak !== undefined &&
-								h.span.class('design-peak').style({insetInlineStart: `${chart.peak.left}%`, top: `${chart.peak.top}%`}),
-							chart.end !== undefined &&
-								h.span.class('design-end').style({insetInlineStart: `${chart.end.left}%`, top: `${chart.end.top}%`}),
-							chart.end !== undefined &&
-								h.span
-									.class('design-end-label')
-									.style({insetInlineStart: `${chart.end.left}%`, top: `${chart.end.top}%`})
-									.children(chart.end.value),
-							pipe(
-								chart.levels,
-								Array.filter(level => !level.hidden),
-								Array.map(level =>
-									h.span
-										.key(`level-${level.top}`)
-										.class('design-level')
-										.style({top: `${level.top}%`})
-										.children(level.label)
-								)
-							),
-							readout !== undefined && PointReadout(h, readout)
-						),
-						h.div
-							.class('design-ruler')
-							.attr('aria-hidden', 'true')
-							.children(Array.map(options.ruler, label => h.span.key(label).children(label)))
-					),
-				onTrue: () => h.p.class('design-caption').children(options.empty)
-			})
-		)
-}
 export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
-	return Plot(h, {key: options.pointKey, view: measured => historyView(h, hue, options, measured)})
+	return Plot(h, {
+		key: options.pointKey,
+		view: measured => {
+			const chart = historyChart({
+				duration: options.duration,
+				max: options.max,
+				now: options.now,
+				plot: measured.height,
+				readings: options.readings,
+				restarts: options.restarts,
+				unit: options.unit
+			})
+			const empty = chart.end === undefined && Array.isArrayEmpty(chart.restarts)
+			const points = historyPoints(options)
+			const readout = pipe(
+				points,
+				Array.findFirst(point => point.at === measured.at),
+				Option.map(point => pointReadout(point, chart.max)),
+				Option.getOrUndefined
+			)
+			const grid = measured.watch(h.div.class('design-grid'), WatchLayout({}))
+			const target = Array.match(points, {
+				onEmpty: () => grid,
+				onNonEmpty: samples =>
+					measured
+						.select(grid, samples)
+						.attrs({
+							'aria-label': `${options.title}; use Left and Right to read samples, Escape to clear`,
+							'aria-valuemax': String.String(samples.length),
+							'aria-valuemin': '0',
+							'aria-valuenow': pipe(
+								Array.findFirstIndex(samples, sample => sample.at === measured.at),
+								Option.map(index => index + 1),
+								Option.getOrElse(Function.constant(0)),
+								String.String
+							),
+							'aria-valuetext': Option.match(Option.fromUndefinedOr(readout), {
+								onNone: Function.constant('No sample selected'),
+								onSome: point => Array.join([point.time, ...point.values], ', ')
+							}),
+							role: 'slider',
+							tabindex: '0'
+						})
+						.style({cursor: 'crosshair', touchAction: 'pan-y', userSelect: 'none'})
+			})
+			return h.figure
+				.class('design-history')
+				.attrs({
+					'aria-label': Boolean.match(empty, {
+						onFalse: () => `${options.title}, ${options.summary}`,
+						onTrue: () => options.empty
+					}),
+					...(Array.isArrayEmpty(points) && {role: 'img'})
+				})
+				.style({'--hue': hue})
+				.children(
+					h.div
+						.class('design-history-head')
+						.children(
+							h.figcaption.class('design-history-title').children(options.title),
+							h.span.class('design-caption').children(options.summary)
+						),
+					Boolean.match(empty, {
+						onFalse: () =>
+							h.div.class('design-axis').children(
+								target.children(
+									svg(h).children(
+										h.el('defs').children(
+											h
+												.el('linearGradient')
+												.attrs({x1: '0', x2: '0', y1: '0', y2: '1'})
+												.children(
+													h.el('stop').attrs({class: 'design-fill-top', offset: '0'}),
+													h.el('stop').attrs({class: 'design-fill-bottom', offset: '1'})
+												)
+										),
+										h.path.attr('d', chart.paths.area).onMount(FillHistory({})),
+										h
+											.el('path')
+											.attrs({class: 'design-line', d: chart.paths.line, 'vector-effect': 'non-scaling-stroke'})
+									),
+									Array.map(chart.levels, level =>
+										h.span
+											.key(`line-${level.top}`)
+											.class('design-gridline')
+											.attr('aria-hidden', 'true')
+											.style({top: `${level.top}%`})
+									),
+									Array.map(chart.restarts, (at, index) =>
+										h.span
+											.key(String.String(index))
+											.class('design-restart')
+											.style({insetInlineStart: `${at}%`})
+									),
+									chart.peak !== undefined &&
+										h.span
+											.class('design-peak')
+											.style({insetInlineStart: `${chart.peak.left}%`, top: `${chart.peak.top}%`}),
+									chart.end !== undefined &&
+										h.span
+											.class('design-end')
+											.style({insetInlineStart: `${chart.end.left}%`, top: `${chart.end.top}%`}),
+									chart.end !== undefined &&
+										h.span
+											.class('design-end-label')
+											.style({insetInlineStart: `${chart.end.left}%`, top: `${chart.end.top}%`})
+											.children(chart.end.value),
+									pipe(
+										chart.levels,
+										Array.filter(level => !level.hidden),
+										Array.map(level =>
+											h.span
+												.key(`level-${level.top}`)
+												.class('design-level')
+												.style({top: `${level.top}%`})
+												.children(level.label)
+										)
+									),
+									readout !== undefined && PointReadout(h, readout)
+								),
+								h.div
+									.class('design-ruler')
+									.attr('aria-hidden', 'true')
+									.children(Array.map(options.ruler, label => h.span.key(label).children(label)))
+							),
+						onTrue: () => h.p.class('design-caption').children(options.empty)
+					})
+				)
+		}
+	})
 }
 
 export function Stacked<M>(h: Html.H<M>, options: StackedOptions) {

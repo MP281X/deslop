@@ -13,10 +13,10 @@ import {AbandonedAlert, AlertDelivery, Device, PushError, RegisteredDevice, Sent
 import {cooldowns} from './cooldown.ts'
 import {migrations} from './migrations.ts'
 import {payloadFingerprints} from './payload.ts'
-import {announced, perDevice, unannouncedDevices} from './policy.ts'
 import type {Alert} from './policy.ts'
 import {pushSessions} from './sessions.ts'
 
+import {announced, perDevice, unannouncedDevices} from '#activities/policy.ts'
 import type {FlightsError} from '#flights/contract.ts'
 import {FlightId, Place} from '#flights/contract.ts'
 
@@ -233,21 +233,18 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 				const due = Array.filter(candidates, alert => perDevice(alert) || !announced(sent, alert))
 				if (Array.isReadonlyArrayEmpty(due)) return
 				const delivered = yield* asPushReadError(listDeliveries(flightId))
-				yield* Effect.forEach(
-					due,
-					Effect.fnUntraced(function* (alert) {
-						const row = {category: alert.category, flightId, sentAt: now, value: Option.fromUndefinedOr(alert.value)}
-						const pending = unannouncedDevices(yield* alertDevices, delivered, alert)
-						if (Array.isReadonlyArrayEmpty(pending) && announced(sent, alert)) return
+				for (const alert of due) {
+					const row = {category: alert.category, flightId, sentAt: now, value: Option.fromUndefinedOr(alert.value)}
+					const pending = unannouncedDevices(yield* alertDevices, delivered, alert)
+					if (Array.isReadonlyArrayNonEmpty(pending) || !announced(sent, alert)) {
 						yield* Effect.forEach(
 							pending,
 							device => Effect.ignore(notify(device, alert, row), {log: 'Warn', message: 'An alert was not sent'}),
 							{concurrency: 1, discard: true}
 						)
 						yield* asPushSaveError(sql.withTransaction(summarize(row, alert)))
-					}),
-					{concurrency: 1, discard: true}
-				)
+					}
+				}
 			}),
 			// The registered tokens, which the round reads once and the Live Activities pick their targets from.
 			devices,

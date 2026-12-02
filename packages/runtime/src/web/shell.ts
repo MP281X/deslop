@@ -1,4 +1,4 @@
-import {Boolean, Context, Effect, Layer, Option, pipe} from 'effect'
+import {Boolean, Context, Effect, Function, Layer, Option, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
@@ -63,12 +63,13 @@ export function layerWebShell(
 								if (options.snapshots !== undefined) addEventListener('online', account.recheck)
 								document.addEventListener('visibilitychange', visible)
 							}),
-							() =>
+							Function.constant(
 								Effect.sync(() => {
 									removeEventListener('pageshow', shown)
 									if (options.snapshots !== undefined) removeEventListener('online', account.recheck)
 									document.removeEventListener('visibilitychange', visible)
 								})
+							)
 						)
 					})
 				),

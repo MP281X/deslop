@@ -1,4 +1,4 @@
-import {ByteSize, Effect, Match, Option, String, pipe} from 'effect'
+import {ByteSize, Effect, Match, Option, Record, String, pipe} from 'effect'
 import type {SchemaIssue} from 'effect'
 
 import {HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -27,8 +27,18 @@ function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {
 	})
 }
 
-export const flightsHttp = HttpRouter.use(router =>
-	Effect.gen(function* () {
+const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.Effect<BookingSource, FlightsError>> = {
+	'application/pdf': bytes => ticket(TicketSource.cases.pdf.makeEffect({pdf: bytes})),
+	'application/vnd.apple.pkpass': Effect.fnUntraced(function* (bytes) {
+		const pass = yield* passText(bytes)
+		return {...(yield* ticket(TicketSource.cases.text.makeEffect({text: pass.text}))), walletPass: pass.boardingPass}
+	}),
+	'image/jpeg': bytes => ticket(TicketSource.cases.image.makeEffect({image: bytes})),
+	'text/plain': bytes => ticket(TicketSource.cases.text.makeEffect({text: new TextDecoder().decode(bytes)}))
+}
+
+export const flightsHttp = HttpRouter.use(
+	Effect.fnUntraced(function* (router) {
 		const flights = yield* Flights
 		yield* router.add(
 			'POST',
@@ -37,43 +47,24 @@ export const flightsHttp = HttpRouter.use(router =>
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
 					// The type decides before the body is read, so an unsupported share is refused without buffering it.
-					return yield* pipe(
-						Match.value(pipe(request.headers['content-type'] ?? '', String.split(';'), parts => String.trim(parts[0]))),
-						Match.when('application/pdf', () =>
-							Option.some((bytes: Uint8Array) => ticket(TicketSource.cases.pdf.makeEffect({pdf: bytes})))
-						),
-						Match.when('image/jpeg', () =>
-							Option.some((bytes: Uint8Array) => ticket(TicketSource.cases.image.makeEffect({image: bytes})))
-						),
-						Match.when('application/vnd.apple.pkpass', () =>
-							Option.some((bytes: Uint8Array) =>
-								Effect.flatMap(passText(bytes), pass =>
-									Effect.map(ticket(TicketSource.cases.text.makeEffect({text: pass.text})), input => ({
-										...input,
-										walletPass: pass.boardingPass
-									}))
-								)
-							)
-						),
-						Match.when('text/plain', () =>
-							Option.some((bytes: Uint8Array) =>
-								ticket(TicketSource.cases.text.makeEffect({text: new TextDecoder().decode(bytes)}))
-							)
-						),
-						Match.orElse(() => Option.none()),
-						Option.match({
-							onNone: () =>
-								Effect.succeed(
-									HttpServerResponse.text('Share booking text, an image, a PDF or a Wallet pass.', {status: 415})
-								),
-							onSome: source =>
-								Effect.gen(function* () {
-									const input = Effect.flatMap(request.arrayBuffer, buffer => source(new Uint8Array(buffer)))
-									const result = yield* flights.save((yield* CurrentUser).id, input, 'share')
-									return yield* HttpServerResponse.schemaJson(ImportReceipt)(result.receipt)
-								})
-						})
+
+					const source = Option.getOrUndefined(
+						Record.get(shareSources, String.trim(String.split(request.headers['content-type'] ?? '', ';')[0]))
 					)
+					if (source === undefined) {
+						return HttpServerResponse.text('Share booking text, an image, a PDF or a Wallet pass.', {status: 415})
+					}
+
+					const result = yield* flights.save(
+						(yield* CurrentUser).id,
+						pipe(
+							request.arrayBuffer,
+							Effect.map(buffer => new Uint8Array(buffer)),
+							Effect.flatMap(source)
+						),
+						'share'
+					)
+					return yield* HttpServerResponse.schemaJson(ImportReceipt)(result.receipt)
 				}),
 				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
 				Effect.catchTags({

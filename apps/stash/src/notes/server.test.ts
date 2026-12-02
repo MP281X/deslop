@@ -11,6 +11,8 @@ import {
 	Effect,
 	FileSystem,
 	Layer,
+	Number,
+	Struct,
 	Option,
 	Path,
 	Queue,
@@ -60,6 +62,13 @@ const ORGANIZATION: Organization = {
 }
 
 // The notes, their listing and the workers on a database and folder, with the sources, the organizer and the media tools stood in.
+function withServer<S, E, R, A, E2, R2>(
+	layer: Layer.Layer<S, E, R>,
+	use: (context: Context.Context<S>) => Effect.Effect<A, E2, R2>
+) {
+	return Effect.scoped(Effect.flatMap(Layer.build(layer), use))
+}
+
 function servicesOn<D, S>(
 	directory: string,
 	database: Layer.Layer<SqlClient.SqlClient | Reactivity.Reactivity, SqlError.SqlError, D>,
@@ -100,9 +109,8 @@ function notesLayerWith<R>(sources: Layer.Layer<Sources, never, R>) {
 	return Layer.provide(
 		Layer.unwrap(
 			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem
 				return servicesOn(
-					yield* fs.makeTempDirectoryScoped(),
+					yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
 					Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer),
 					sources,
 					() => Effect.fail(NotesError.make({message: 'Offline'}))
@@ -125,12 +133,12 @@ it.layer(notesLayer)(test =>
 			yield* notes.capture(UserId.make('github:1'), {id: FIRST, text: 'Über den Wolken'})
 			for (const query of ['über', 'Über', 'ÜB']) {
 				assert.deepStrictEqual(
-					Array.map((yield* listing.list({cursor: Option.none(), limit: 10, query})).items, note => note.id),
+					Array.map((yield* listing.list({cursor: Option.none(), limit: 10, query})).items, Struct.get('id')),
 					[FIRST]
 				)
 			}
 			const initial = Option.getOrThrow(yield* Stream.runHead(listing.events))
-			assert.deepStrictEqual([initial.reset, Array.map(initial.upserted, note => note.id)], [true, [FIRST]])
+			assert.deepStrictEqual([initial.reset, Array.map(initial.upserted, Struct.get('id'))], [true, [FIRST]])
 			const watching = yield* Deferred.make<void>()
 			const removed = yield* pipe(
 				listing.events,
@@ -157,15 +165,15 @@ it.layer(notesLayer)(test =>
 			yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
 			yield* notes.capture(user, {id: SECOND, text: 'Cumin history'})
 			const first = yield* listing.list({cursor: Option.none(), limit: 1, query: 'CUMIN'})
-			assert.deepStrictEqual([Array.map(first.items, note => note.id), first.total], [[SECOND], 2])
+			assert.deepStrictEqual([Array.map(first.items, Struct.get('id')), first.total], [[SECOND], 2])
 			assert.deepStrictEqual(
-				Array.map((yield* listing.list({cursor: first.next, limit: 1, query: 'cumin'})).items, note => note.id),
+				Array.map((yield* listing.list({cursor: first.next, limit: 1, query: 'cumin'})).items, Struct.get('id')),
 				[FIRST]
 			)
 			assert.deepStrictEqual(
 				Array.map(
 					(yield* listing.list({cursor: Option.none(), limit: 10, query: 'cumin lentils !'})).items,
-					note => note.id
+					Struct.get('id')
 				),
 				[FIRST]
 			)
@@ -184,7 +192,7 @@ it.layer(notesLayer)(test =>
 			yield* notes.capture(user, {id: SECOND, text: 'Templates in C++'})
 			yield* notes.capture(user, {id: THIRD, text: 'Pointers in C'})
 			const found = Effect.fnUntraced(function* (query: string) {
-				return Array.map((yield* listing.list({cursor: Option.none(), limit: 10, query})).items, note => note.id)
+				return Array.map((yield* listing.list({cursor: Option.none(), limit: 10, query})).items, Struct.get('id'))
 			})
 			assert.deepStrictEqual(yield* found('図書館'), [FIRST])
 			assert.deepStrictEqual(yield* found(String.normalize('NFD')('ガラス')), [FIRST])
@@ -394,7 +402,7 @@ it.layer(NodeServices.layer)(test =>
 						resolve: () => Effect.succeed(FINAL)
 					}),
 					Effect.fnUntraced(function* () {
-						if ((yield* Ref.getAndUpdate(calls, count => count + 1)) === 0) {
+						if ((yield* Ref.getAndUpdate(calls, Number.increment)) === 0) {
 							return yield* NotesError.make({message: 'First attempt failed'})
 						}
 						return ORGANIZATION
@@ -502,8 +510,9 @@ it.layer(NodeServices.layer)(test => {
 	test.effect.each([
 		{label: 'resumes a committed speech refresh after shutdown before transcription', regenerate: false},
 		{label: 'keeps the saved transcript when a restarted Regenerate is refused', regenerate: true}
-	])('$label', scenario =>
-		Effect.gen(function* () {
+	])(
+		'$label',
+		Effect.fnUntraced(function* (scenario) {
 			const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const rereading = yield* Deferred.make<void>()
 			const reads = yield* Ref.make(0)
@@ -517,25 +526,23 @@ it.layer(NodeServices.layer)(test => {
 				}
 				return {complete: true, text: Option.some(RECOVERED)}
 			})
-			yield* Effect.scoped(
-				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						videoNotes(
-							directory,
-							() =>
-								Boolean.match(scenario.regenerate, {
-									onFalse: () => Effect.fail(NotesError.make({message: 'Organizer unavailable'})),
-									onTrue: () => Effect.succeed(ORGANIZATION)
-								}),
-							transcript,
-							Effect.fnUntraced(function* () {
-								if ((yield* Ref.updateAndGet(reads, count => count + 1)) === 2) {
-									return yield* Effect.andThen(Deferred.succeed(rereading, undefined), Effect.never)
-								}
-								return videoPage()
-							})
-						)
-					)
+			yield* withServer(
+				videoNotes(
+					directory,
+					() =>
+						Boolean.match(scenario.regenerate, {
+							onFalse: () => Effect.fail(NotesError.make({message: 'Organizer unavailable'})),
+							onTrue: () => Effect.succeed(ORGANIZATION)
+						}),
+					transcript,
+					Effect.fnUntraced(function* () {
+						if ((yield* Ref.updateAndGet(reads, Number.increment)) === 2) {
+							return yield* Effect.andThen(Deferred.succeed(rereading, undefined), Effect.never)
+						}
+						return videoPage()
+					})
+				),
+				Effect.fnUntraced(function* (context) {
 					const notes = Context.get(context, Notes)
 					const listing = Context.get(context, Listing)
 					yield* notes.capture(original, {id: FIRST, text: VIDEO})
@@ -572,22 +579,18 @@ it.layer(NodeServices.layer)(test =>
 			const user = UserId.make('github:1')
 			const started = yield* Deferred.make<void>()
 			// The first server saves the note and stops while its organizer is still working.
-			yield* Effect.scoped(
-				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						notesIn(directory, () => Effect.andThen(Deferred.succeed(started, undefined), Effect.never))
-					)
+			yield* withServer(
+				notesIn(directory, () => Effect.andThen(Deferred.succeed(started, undefined), Effect.never)),
+				Effect.fnUntraced(function* (context) {
 					yield* Context.get(context, Notes).capture(user, {id: FIRST, text: 'Lentils with cumin'})
 					yield* Deferred.await(started)
 				})
 			)
 			// The next server on the same data claims the note at start.
 			const requesters = yield* Ref.make(Array.empty<UserId>())
-			const note = yield* Effect.scoped(
-				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						notesIn(directory, userId => pipe(requesters, Ref.update(Array.append(userId)), Effect.as(ORGANIZATION)))
-					)
+			const note = yield* withServer(
+				notesIn(directory, userId => pipe(requesters, Ref.update(Array.append(userId)), Effect.as(ORGANIZATION))),
+				Effect.fnUntraced(function* (context) {
 					const notes = Context.get(context, Notes)
 					yield* settled(Context.get(context, Listing), 1)
 					return yield* notes.get(FIRST)
@@ -606,13 +609,11 @@ it.layer(NodeServices.layer)(test =>
 			const user = UserId.make('github:1')
 			const started = yield* Queue.unbounded<NoteId>()
 			const open = yield* Deferred.make<void>()
-			const calls = yield* Effect.scoped(
-				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						notesIn(directory, (_userId, input) =>
-							pipe(Queue.offer(started, input.note.id), Effect.andThen(Deferred.await(open)), Effect.as(ORGANIZATION))
-						)
-					)
+			const calls = yield* withServer(
+				notesIn(directory, (_userId, input) =>
+					pipe(Queue.offer(started, input.note.id), Effect.andThen(Deferred.await(open)), Effect.as(ORGANIZATION))
+				),
+				Effect.fnUntraced(function* (context) {
 					const notes = Context.get(context, Notes)
 					const listing = Context.get(context, Listing)
 					yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
@@ -635,10 +636,13 @@ it.layer(NodeServices.layer)(test =>
 // A second connection on the notes database in the folder, as another process would open it.
 const otherConnection = Effect.fnUntraced(function* (directory: string) {
 	const path = yield* Path.Path
-	const context = yield* Layer.build(
-		Layer.provide(SqliteClient.layer({filename: path.join(directory, 'notes.db')}), Reactivity.layer)
+
+	return Context.get(
+		yield* Layer.build(
+			Layer.provide(SqliteClient.layer({filename: path.join(directory, 'notes.db')}), Reactivity.layer)
+		),
+		SqliteClient.SqliteClient
 	)
-	return Context.get(context, SqliteClient.SqliteClient)
 })
 
 // The other connection holds the write lock until it rolls back.
@@ -654,18 +658,16 @@ const organizedBehindLock = Effect.fnUntraced(function* (answer: Effect.Effect<O
 	const requests = yield* Ref.make(0)
 	const asked = yield* Deferred.make<void>()
 	const answered = yield* Deferred.make<void>()
-	return yield* Effect.scoped(
-		Effect.gen(function* () {
-			const context = yield* Layer.build(
-				notesIn(directory, () =>
-					pipe(
-						Ref.update(requests, count => count + 1),
-						Effect.andThen(Deferred.succeed(asked, undefined)),
-						Effect.andThen(Deferred.await(answered)),
-						Effect.andThen(answer)
-					)
-				)
+	return yield* withServer(
+		notesIn(directory, () =>
+			pipe(
+				Ref.update(requests, Number.increment),
+				Effect.andThen(Deferred.succeed(asked, undefined)),
+				Effect.andThen(Deferred.await(answered)),
+				Effect.andThen(answer)
 			)
+		),
+		Effect.fnUntraced(function* (context) {
 			const notes = Context.get(context, Notes)
 			yield* notes.capture(UserId.make('github:1'), {id: FIRST, text: 'Lentils with cumin'})
 			yield* Deferred.await(asked)
@@ -675,12 +677,16 @@ const organizedBehindLock = Effect.fnUntraced(function* (answer: Effect.Effect<O
 			yield* TestClock.adjust('3 minutes')
 			const waiting = yield* notes.get(FIRST)
 			yield* release
-			const final = yield* pipe(
-				TestClock.adjust('30 seconds'),
-				Effect.andThen(notes.get(FIRST)),
-				Effect.repeat({times: 100, until: note => note.status !== 'organizing'})
-			)
-			return {final, requests: yield* Ref.get(requests), waiting}
+
+			return {
+				final: yield* pipe(
+					TestClock.adjust('30 seconds'),
+					Effect.andThen(notes.get(FIRST)),
+					Effect.repeat({times: 100, until: note => note.status !== 'organizing'})
+				),
+				requests: yield* Ref.get(requests),
+				waiting
+			}
 		})
 	)
 })
@@ -714,16 +720,14 @@ it.layer(NodeServices.layer)(test =>
 // An uploaded video whose tools all fail with the error, so nothing in it can be read.
 const unreadableVideo = Effect.fnUntraced(function* (error: MediaError) {
 	const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-	return yield* Effect.scoped(
-		Effect.gen(function* () {
-			const context = yield* Layer.build(
-				notesIn(
-					directory,
-					() => Effect.succeed(ORGANIZATION),
-					{budget: Effect.succeed({deadline: DateTime.makeUnsafe(0), directory}), fileFrames: () => Effect.fail(error)},
-					{fileTranscript: () => Effect.fail(error)}
-				)
-			)
+	return yield* withServer(
+		notesIn(
+			directory,
+			() => Effect.succeed(ORGANIZATION),
+			{budget: Effect.succeed({deadline: DateTime.makeUnsafe(0), directory}), fileFrames: () => Effect.fail(error)},
+			{fileTranscript: () => Effect.fail(error)}
+		),
+		Effect.fnUntraced(function* (context) {
 			const notes = Context.get(context, Notes)
 			const listing = Context.get(context, Listing)
 			yield* notes.captureFile(UserId.make('github:1'), {
@@ -776,34 +780,32 @@ it.layer(NodeServices.layer)(test =>
 			const asked = yield* Deferred.make<void>()
 			const answered = yield* Deferred.make<void>()
 			const user = UserId.make('github:1')
-			return yield* Effect.scoped(
-				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						notesIn(directory, () =>
-							pipe(
-								Ref.update(requests, count => count + 1),
-								Effect.andThen(Deferred.succeed(asked, undefined)),
-								Effect.andThen(Deferred.await(answered)),
-								Effect.as(ORGANIZATION)
-							)
+			const notes = Context.get(
+				yield* Layer.build(
+					notesIn(directory, () =>
+						pipe(
+							Ref.update(requests, Number.increment),
+							Effect.andThen(Deferred.succeed(asked, undefined)),
+							Effect.andThen(Deferred.await(answered)),
+							Effect.as(ORGANIZATION)
 						)
 					)
-					const notes = Context.get(context, Notes)
-					yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
-					yield* Deferred.await(asked)
-					const release = yield* lockDatabase(directory)
-					yield* Deferred.succeed(answered, undefined)
-					// The answer cannot be stored yet and waits to be tried again.
-					yield* TestClock.adjust('1 second')
-					const failure = yield* Effect.flip(notes.remove(FIRST))
-					yield* release
-					const final = yield* settledAfterTicks(notes)
-					// The minute scans since would have asked the provider again had the run been lost.
-					assert.deepStrictEqual(
-						[failure._tag, final.status, final.title, yield* Ref.get(requests)],
-						['NotesError', 'ready', 'Soup', 1]
-					)
-				})
+				),
+				Notes
+			)
+			yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
+			yield* Deferred.await(asked)
+			const release = yield* lockDatabase(directory)
+			yield* Deferred.succeed(answered, undefined)
+			// The answer cannot be stored yet and waits to be tried again.
+			yield* TestClock.adjust('1 second')
+			const failure = yield* Effect.flip(notes.remove(FIRST))
+			yield* release
+			const final = yield* settledAfterTicks(notes)
+			// The minute scans since would have asked the provider again had the run been lost.
+			assert.deepStrictEqual(
+				[failure._tag, final.status, final.title, yield* Ref.get(requests)],
+				['NotesError', 'ready', 'Soup', 1]
 			)
 		})
 	)
@@ -818,34 +820,32 @@ it.layer(NodeServices.layer)(test =>
 			const asked = yield* Deferred.make<void>()
 			const answered = yield* Deferred.make<void>()
 			const user = UserId.make('github:1')
-			return yield* Effect.scoped(
-				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						notesIn(directory, () =>
-							pipe(
-								Ref.update(requests, count => count + 1),
-								Effect.andThen(Deferred.succeed(asked, undefined)),
-								Effect.andThen(Deferred.await(answered)),
-								Effect.as(ORGANIZATION)
-							)
+			const notes = Context.get(
+				yield* Layer.build(
+					notesIn(directory, () =>
+						pipe(
+							Ref.update(requests, Number.increment),
+							Effect.andThen(Deferred.succeed(asked, undefined)),
+							Effect.andThen(Deferred.await(answered)),
+							Effect.as(ORGANIZATION)
 						)
 					)
-					const notes = Context.get(context, Notes)
-					yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
-					yield* Deferred.await(asked)
-					const release = yield* lockDatabase(directory)
-					yield* Deferred.succeed(answered, undefined)
-					// The answer cannot be stored yet and waits to be tried again.
-					yield* TestClock.adjust('1 second')
-					const failure = yield* Effect.flip(notes.regenerate(user, FIRST))
-					yield* release
-					const final = yield* settledAfterTicks(notes)
-					// The minute scans since would have asked the provider again had the run been lost.
-					assert.deepStrictEqual(
-						[failure._tag, final.status, final.title, yield* Ref.get(requests)],
-						['NotesError', 'ready', 'Soup', 1]
-					)
-				})
+				),
+				Notes
+			)
+			yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
+			yield* Deferred.await(asked)
+			const release = yield* lockDatabase(directory)
+			yield* Deferred.succeed(answered, undefined)
+			// The answer cannot be stored yet and waits to be tried again.
+			yield* TestClock.adjust('1 second')
+			const failure = yield* Effect.flip(notes.regenerate(user, FIRST))
+			yield* release
+			const final = yield* settledAfterTicks(notes)
+			// The minute scans since would have asked the provider again had the run been lost.
+			assert.deepStrictEqual(
+				[failure._tag, final.status, final.title, yield* Ref.get(requests)],
+				['NotesError', 'ready', 'Soup', 1]
 			)
 		})
 	)
@@ -859,31 +859,23 @@ it.layer(NodeServices.layer)(test =>
 			const requests = yield* Ref.make(0)
 			const asked = yield* Deferred.make<void>()
 			const user = UserId.make('github:1')
-			return yield* Effect.scoped(
-				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						notesIn(directory, () =>
-							pipe(
-								requests,
-								Ref.updateAndGet(count => count + 1),
-								Effect.flatMap(count =>
-									Boolean.match(count === 1, {
-										onFalse: () => Effect.succeed({...ORGANIZATION, title: 'Again'}),
-										// The first run waits for an answer that never comes.
-										onTrue: () => Effect.andThen(Deferred.succeed(asked, undefined), Effect.never)
-									})
-								)
-							)
-						)
+			const notes = Context.get(
+				yield* Layer.build(
+					notesIn(
+						directory,
+						Effect.fnUntraced(function* () {
+							if ((yield* Ref.updateAndGet(requests, Number.increment)) !== 1) return {...ORGANIZATION, title: 'Again'}
+							return yield* Effect.andThen(Deferred.succeed(asked, undefined), Effect.never)
+						})
 					)
-					const notes = Context.get(context, Notes)
-					yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
-					yield* Deferred.await(asked)
-					yield* notes.regenerate(user, FIRST)
-					const final = yield* settledAfterTicks(notes)
-					assert.deepStrictEqual([final.status, final.title, yield* Ref.get(requests)], ['ready', 'Again', 2])
-				})
+				),
+				Notes
 			)
+			yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
+			yield* Deferred.await(asked)
+			yield* notes.regenerate(user, FIRST)
+			const final = yield* settledAfterTicks(notes)
+			assert.deepStrictEqual([final.status, final.title, yield* Ref.get(requests)], ['ready', 'Again', 2])
 		})
 	)
 )
@@ -897,48 +889,40 @@ it.layer(NodeServices.layer)(test =>
 			const asked = yield* Deferred.make<void>()
 			const answered = yield* Deferred.make<void>()
 			const user = UserId.make('github:1')
-			return yield* Effect.scoped(
-				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						notesIn(directory, () =>
-							pipe(
-								requests,
-								Ref.updateAndGet(count => count + 1),
-								Effect.flatMap(count =>
-									Boolean.match(count === 1, {
-										onFalse: () => Effect.succeed({...ORGANIZATION, title: 'Again'}),
-										onTrue: () =>
-											pipe(
-												Deferred.succeed(asked, undefined),
-												Effect.andThen(Deferred.await(answered)),
-												Effect.as(ORGANIZATION)
-											)
-									})
-								)
+			const notes = Context.get(
+				yield* Layer.build(
+					notesIn(
+						directory,
+						Effect.fnUntraced(function* () {
+							if ((yield* Ref.updateAndGet(requests, Number.increment)) !== 1) return {...ORGANIZATION, title: 'Again'}
+							return yield* pipe(
+								Deferred.succeed(asked, undefined),
+								Effect.andThen(Deferred.await(answered)),
+								Effect.as(ORGANIZATION)
 							)
-						)
+						})
 					)
-					const notes = Context.get(context, Notes)
-					yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
-					yield* Deferred.await(asked)
-					const other = yield* otherConnection(directory)
-					// The restart's write succeeds and its commit fails: the row it adds has no parent, which SQLite checks only then.
-					yield* other.unsafe('CREATE TABLE parent (id INTEGER PRIMARY KEY)')
-					yield* other.unsafe('CREATE TABLE child (id INTEGER REFERENCES parent (id) DEFERRABLE INITIALLY DEFERRED)')
-					yield* other.unsafe(
-						`CREATE TRIGGER orphan AFTER UPDATE ON notes WHEN new.id = '${FIRST}' BEGIN INSERT INTO child VALUES (1); END`
-					)
-					const failure = yield* Effect.flip(notes.regenerate(user, FIRST))
-					yield* other.unsafe('DROP TRIGGER orphan')
-					// The minute scans since would have asked the provider again had the restart stopped the run.
-					yield* TestClock.adjust('3 minutes')
-					yield* Deferred.succeed(answered, undefined)
-					const final = yield* settledAfterTicks(notes)
-					assert.deepStrictEqual(
-						[failure._tag, final.status, final.title, yield* Ref.get(requests)],
-						['NotesError', 'ready', 'Soup', 1]
-					)
-				})
+				),
+				Notes
+			)
+			yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
+			yield* Deferred.await(asked)
+			const other = yield* otherConnection(directory)
+			// The restart's write succeeds and its commit fails: the row it adds has no parent, which SQLite checks only then.
+			yield* other.unsafe('CREATE TABLE parent (id INTEGER PRIMARY KEY)')
+			yield* other.unsafe('CREATE TABLE child (id INTEGER REFERENCES parent (id) DEFERRABLE INITIALLY DEFERRED)')
+			yield* other.unsafe(
+				`CREATE TRIGGER orphan AFTER UPDATE ON notes WHEN new.id = '${FIRST}' BEGIN INSERT INTO child VALUES (1); END`
+			)
+			const failure = yield* Effect.flip(notes.regenerate(user, FIRST))
+			yield* other.unsafe('DROP TRIGGER orphan')
+			// The minute scans since would have asked the provider again had the restart stopped the run.
+			yield* TestClock.adjust('3 minutes')
+			yield* Deferred.succeed(answered, undefined)
+			const final = yield* settledAfterTicks(notes)
+			assert.deepStrictEqual(
+				[failure._tag, final.status, final.title, yield* Ref.get(requests)],
+				['NotesError', 'ready', 'Soup', 1]
 			)
 		})
 	)
@@ -954,51 +938,40 @@ it.layer(NodeServices.layer)(test =>
 			const answered = yield* Deferred.make<void>()
 			const user = UserId.make('github:1')
 			const other = UserId.make('github:2')
-			return yield* Effect.scoped(
-				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						notesIn(directory, () =>
-							pipe(
-								requests,
-								Ref.updateAndGet(count => count + 1),
-								Effect.flatMap(count =>
-									Boolean.match(count === 1, {
-										onFalse: () => Effect.succeed({...ORGANIZATION, title: 'Again'}),
-										// The first request answers only after the restart committed, and the stop waits for it.
-										onTrue: () =>
-											pipe(
-												Deferred.succeed(asked, undefined),
-												Effect.andThen(Deferred.await(answered)),
-												Effect.uninterruptible,
-												Effect.as(ORGANIZATION)
-											)
-									})
-								)
-							)
+			const context = yield* Layer.build(
+				notesIn(
+					directory,
+					Effect.fnUntraced(function* () {
+						if ((yield* Ref.updateAndGet(requests, Number.increment)) !== 1) return {...ORGANIZATION, title: 'Again'}
+						return yield* pipe(
+							Deferred.succeed(asked, undefined),
+							Effect.andThen(Deferred.await(answered)),
+							Effect.uninterruptible,
+							Effect.as(ORGANIZATION)
 						)
-					)
-					const notes = Context.get(context, Notes)
-					const listing = Context.get(context, Listing)
-					yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
-					yield* Deferred.await(asked)
-					const watching = yield* Deferred.make<void>()
-					const restarted = yield* pipe(
-						listing.events,
-						Stream.tap(() => Deferred.succeed(watching, undefined)),
-						Stream.mapEffect(() => notes.get(FIRST)),
-						Stream.filter(note => note.requester === other),
-						Stream.runHead,
-						Effect.forkChild
-					)
-					yield* Deferred.await(watching)
-					const regenerating = yield* Effect.forkChild(notes.regenerate(other, FIRST))
-					yield* Fiber.join(restarted)
-					yield* Deferred.succeed(answered, undefined)
-					yield* Fiber.join(regenerating)
-					const final = yield* settledAfterTicks(notes)
-					assert.deepStrictEqual([final.status, final.title, yield* Ref.get(requests)], ['ready', 'Again', 2])
-				})
+					})
+				)
 			)
+			const notes = Context.get(context, Notes)
+			const listing = Context.get(context, Listing)
+			yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
+			yield* Deferred.await(asked)
+			const watching = yield* Deferred.make<void>()
+			const restarted = yield* pipe(
+				listing.events,
+				Stream.tap(() => Deferred.succeed(watching, undefined)),
+				Stream.mapEffect(() => notes.get(FIRST)),
+				Stream.filter(note => note.requester === other),
+				Stream.runHead,
+				Effect.forkChild
+			)
+			yield* Deferred.await(watching)
+			const regenerating = yield* Effect.forkChild(notes.regenerate(other, FIRST))
+			yield* Fiber.join(restarted)
+			yield* Deferred.succeed(answered, undefined)
+			yield* Fiber.join(regenerating)
+			const final = yield* settledAfterTicks(notes)
+			assert.deepStrictEqual([final.status, final.title, yield* Ref.get(requests)], ['ready', 'Again', 2])
 		})
 	)
 )
@@ -1014,31 +987,29 @@ it.layer(NodeServices.layer)(test =>
 				Ref.get(asked),
 				Array.countBy(id => id === FIRST)
 			)
-			return yield* Effect.scoped(
-				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						notesIn(directory, (_userId, input) =>
-							pipe(asked, Ref.update(Array.append(input.note.id)), Effect.as(ORGANIZATION))
-						)
+			const notes = Context.get(
+				yield* Layer.build(
+					notesIn(directory, (_userId, input) =>
+						pipe(asked, Ref.update(Array.append(input.note.id)), Effect.as(ORGANIZATION))
 					)
-					const notes = Context.get(context, Notes)
-					const other = yield* otherConnection(directory)
-					// Every update of the first note fails for good, as a full disk would.
-					yield* other.unsafe(
-						`CREATE TRIGGER reject_first BEFORE UPDATE ON notes WHEN old.id = '${FIRST}' BEGIN SELECT RAISE(ABORT, 'rejected'); END`
-					)
-					yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
-					yield* TestClock.adjust('1 second')
-					// The scans each minute and the next capture's claim find the first note still organizing.
-					yield* TestClock.adjust('3 minutes')
-					yield* notes.capture(user, {id: SECOND, text: 'Cumin history'})
-					yield* TestClock.adjust('3 minutes')
-					assert.deepStrictEqual([(yield* notes.get(FIRST)).status, yield* timesAsked], ['organizing', 1])
-					yield* other.unsafe('DROP TRIGGER reject_first')
-					yield* notes.regenerate(user, FIRST)
-					assert.deepStrictEqual([(yield* settledAfterTicks(notes)).status, yield* timesAsked], ['ready', 2])
-				})
+				),
+				Notes
 			)
+			const other = yield* otherConnection(directory)
+			// Every update of the first note fails for good, as a full disk would.
+			yield* other.unsafe(
+				`CREATE TRIGGER reject_first BEFORE UPDATE ON notes WHEN old.id = '${FIRST}' BEGIN SELECT RAISE(ABORT, 'rejected'); END`
+			)
+			yield* notes.capture(user, {id: FIRST, text: 'Lentils with cumin'})
+			yield* TestClock.adjust('1 second')
+			// The scans each minute and the next capture's claim find the first note still organizing.
+			yield* TestClock.adjust('3 minutes')
+			yield* notes.capture(user, {id: SECOND, text: 'Cumin history'})
+			yield* TestClock.adjust('3 minutes')
+			assert.deepStrictEqual([(yield* notes.get(FIRST)).status, yield* timesAsked], ['organizing', 1])
+			yield* other.unsafe('DROP TRIGGER reject_first')
+			yield* notes.regenerate(user, FIRST)
+			assert.deepStrictEqual([(yield* settledAfterTicks(notes)).status, yield* timesAsked], ['ready', 2])
 		})
 	)
 )
@@ -1052,37 +1023,32 @@ it.layer(NodeServices.layer)(test =>
 			const gate = yield* Deferred.make<void>()
 			const error = MediaError.make({message: 'ffprobe exceeded its time limit', reason: 'Budget'})
 			const reading = Effect.andThen(Deferred.succeed(asked, undefined), Deferred.await(gate))
-			return yield* Effect.scoped(
-				Effect.gen(function* () {
-					const context = yield* Layer.build(
-						notesIn(
-							directory,
-							() => Effect.succeed(ORGANIZATION),
-							{
-								budget: Effect.succeed({deadline: DateTime.makeUnsafe(0), directory}),
-								fileFrames: () => Effect.andThen(reading, Effect.fail(error))
-							},
-							{fileTranscript: () => Effect.andThen(reading, Effect.fail(error))}
-						)
+			const notes = Context.get(
+				yield* Layer.build(
+					notesIn(
+						directory,
+						() => Effect.succeed(ORGANIZATION),
+						{
+							budget: Effect.succeed({deadline: DateTime.makeUnsafe(0), directory}),
+							fileFrames: () => Effect.andThen(reading, Effect.fail(error))
+						},
+						{fileTranscript: () => Effect.andThen(reading, Effect.fail(error))}
 					)
-					const notes = Context.get(context, Notes)
-					yield* notes.captureFile(UserId.make('github:1'), {
-						body: Stream.make(new Uint8Array([1])),
-						id: FIRST,
-						type: 'video/mp4'
-					})
-					yield* Deferred.await(asked)
-					const release = yield* lockDatabase(directory)
-					yield* Deferred.succeed(gate, undefined)
-					yield* TestClock.adjust('1 second')
-					yield* release
-					const final = yield* settledAfterTicks(notes)
-					assert.deepStrictEqual(
-						[final.status, final.issue],
-						['failed', Option.some('ffprobe exceeded its time limit')]
-					)
-				})
+				),
+				Notes
 			)
+			yield* notes.captureFile(UserId.make('github:1'), {
+				body: Stream.make(new Uint8Array([1])),
+				id: FIRST,
+				type: 'video/mp4'
+			})
+			yield* Deferred.await(asked)
+			const release = yield* lockDatabase(directory)
+			yield* Deferred.succeed(gate, undefined)
+			yield* TestClock.adjust('1 second')
+			yield* release
+			const final = yield* settledAfterTicks(notes)
+			assert.deepStrictEqual([final.status, final.issue], ['failed', Option.some('ffprobe exceeded its time limit')])
 		})
 	)
 )
@@ -1154,17 +1120,20 @@ it.layer(NodeServices.layer)(test => {
 			const cleaning = yield* Deferred.make<void>()
 			const finish = yield* Deferred.make<void>()
 			const owner = UserId.make('github:1')
-			const context = yield* Layer.build(
-				notesIn(directory, (user, input) => {
-					if (user !== owner || input.note.id !== FIRST) return Effect.succeed(ORGANIZATION)
-					return pipe(
-						Deferred.succeed(started, undefined),
-						Effect.andThen(Effect.never),
-						Effect.ensuring(Effect.andThen(Deferred.succeed(cleaning, undefined), Deferred.await(finish)))
-					)
-				})
+
+			const notes = Context.get(
+				yield* Layer.build(
+					notesIn(directory, (user, input) => {
+						if (user !== owner || input.note.id !== FIRST) return Effect.succeed(ORGANIZATION)
+						return pipe(
+							Deferred.succeed(started, undefined),
+							Effect.andThen(Effect.never),
+							Effect.ensuring(Effect.andThen(Deferred.succeed(cleaning, undefined), Deferred.await(finish)))
+						)
+					})
+				),
+				Notes
 			)
-			const notes = Context.get(context, Notes)
 			yield* notes.capture(owner, {id: FIRST, text: 'Original words'})
 			yield* Deferred.await(started)
 			const regenerating = yield* Effect.forkChild(notes.regenerate(UserId.make('github:2'), FIRST))

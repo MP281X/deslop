@@ -1,5 +1,6 @@
 import {
 	Array,
+	Boolean,
 	Effect,
 	Function,
 	Option,
@@ -168,10 +169,6 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 				WHERE ${spanWhere(locator)}
 			`
 		})
-		function orphanFilter(orphans: boolean) {
-			if (!orphans) return sql``
-			return sql`AND NOT EXISTS (SELECT 1 FROM spans WHERE spans.trace = logs.trace AND spans.span = logs.span)`
-		}
 
 		// Detail pages don't read attribute JSON from any log. search_logs separately exposes log attributes.
 		const readLogRows = SqlSchema.findAll({
@@ -197,7 +194,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 						onNone: () => sql``,
 						onSome: after => sql`AND (logs.time, logs.id) > (${after.time}, ${after.id})`
 					})}
-					${orphanFilter(query.orphans)}
+					${Boolean.match(query.orphans, {onFalse: () => sql``, onTrue: () => sql`AND NOT EXISTS (SELECT 1 FROM spans WHERE spans.trace = logs.trace AND spans.span = logs.span)`})}
 					ORDER BY logs.time, logs.id LIMIT ${query.limit + 1}
 				`
 			}
@@ -326,15 +323,21 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 				const entry = normalizeId(id)
 				const ids = yield* linkedIds(entry)
 				const facts = yield* summary(ids)
-				const start = yield* Option.match(facts.start, {
-					onNone: () => Effect.map(earliestLog(ids), row => row.at),
-					onSome: value => Effect.succeedSome(value)
-				})
-				const at = yield* Option.match(start, {
-					onNone: () => TelemetryError.make({message: MISSING}),
-					onSome: Effect.succeed
-				})
-				return {at, durationMs: facts.durationMs, failure: yield* failureOf(ids), id: entry, ids, spans: facts.spans}
+
+				return {
+					at: yield* Option.match(
+						yield* Option.match(facts.start, {
+							onNone: () => Effect.map(earliestLog(ids), row => row.at),
+							onSome: value => Effect.succeedSome(value)
+						}),
+						{onNone: () => TelemetryError.make({message: MISSING}), onSome: Effect.succeed}
+					),
+					durationMs: facts.durationMs,
+					failure: yield* failureOf(ids),
+					id: entry,
+					ids,
+					spans: facts.spans
+				}
 			}),
 			readLogs: logsOf,
 			readTimeline: Effect.fnUntraced(function* (id: TraceId) {

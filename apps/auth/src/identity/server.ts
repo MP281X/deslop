@@ -1,6 +1,6 @@
 import {networkInterfaces} from 'node:os'
 
-import {Array, Context, Effect, Layer, Option, RcMap, Record, Result, Semaphore, Stream, String, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Option, RcMap, Record, Result, Semaphore, Stream, String} from 'effect'
 
 import {IpNetwork, NetAddress} from 'effect/net'
 import {SqlClient} from 'effect/sql'
@@ -23,13 +23,14 @@ export function isMachine(address: string) {
 	)
 }
 // Tailscale's address ranges.
-const TAILNET = [IpNetwork.fromStringUnsafe('100.64.0.0/10'), IpNetwork.fromStringUnsafe('fd7a:115c:a1e0::/48')]
+const V4 = IpNetwork.fromStringUnsafe('100.64.0.0/10')
+const V6 = IpNetwork.fromStringUnsafe('fd7a:115c:a1e0::/48')
 
-function isTailnet(address: string) {
-	return Option.exists(Result.getSuccess(NetAddress.ipFromString(address)), ip =>
-		Array.some(TAILNET, network => IpNetwork.contains(network, ip))
-	)
+function requireUntagged(count: number) {
+	if (count > 0) return Effect.fail(AuthError.make({message: 'Sign in first'}))
+	return Effect.void
 }
+
 export class Identity extends Context.Service<
 	Identity,
 	{readonly resolve: (request: IdentifyRequest, waiting?: boolean) => Effect.Effect<SignedAccount, AuthError>}
@@ -85,41 +86,26 @@ export class Identity extends Context.Service<
 						onSome: secret => sessions.current(secret, request.purpose)
 					}),
 					{
-						onNone: () =>
-							pipe(
-								request.address,
-								Option.match({
-									onNone: () => Effect.fail(AuthError.make({message: 'Sign in first'})),
-									onSome: address =>
-										Effect.gen(function* () {
-											if (isMachine(address)) {
-												return yield* Option.match(request.onBehalfOf, {
-													onNone: () =>
-														Effect.gen(function* () {
-															const found = yield* owners.status
-															if ((found.Self.Tags?.length ?? 0) > 0) {
-																return yield* AuthError.make({message: 'Sign in first'})
-															}
-															return yield* pipe(
-																found.User,
-																Record.get(found.Self.UserID),
-																Option.match({
-																	onNone: () => Effect.fail(AuthError.make({message: 'Sign in first'})),
-																	onSome: tailnet
-																})
-															)
-														}),
-													onSome: id => Effect.succeed({id})
-												})
-											}
-											if (!isTailnet(address)) return yield* AuthError.make({message: 'Sign in first'})
-											const found = yield* owners.whois(address)
-											if ((found.Node.Tags?.length ?? 0) > 0) return yield* AuthError.make({message: 'Sign in first'})
-											return yield* tailnet(found.UserProfile)
-										})
-								}),
-								Effect.map((user: {readonly id: UserId}) => ({id: user.id, signOut: false}))
-							),
+						onNone: Effect.fnUntraced(function* () {
+							const address = Option.getOrUndefined(request.address)
+							if (address === undefined) return yield* AuthError.make({message: 'Sign in first'})
+							if (isMachine(address)) {
+								const caller = Option.getOrUndefined(request.onBehalfOf)
+								if (caller !== undefined) return {id: caller, signOut: false}
+								const found = yield* owners.status
+								yield* requireUntagged(found.Self.Tags?.length ?? 0)
+								const user = Option.getOrUndefined(Record.get(found.User, found.Self.UserID))
+								if (user === undefined) return yield* AuthError.make({message: 'Sign in first'})
+								return {id: (yield* tailnet(user)).id, signOut: false}
+							}
+							const ip = Option.getOrUndefined(Result.getSuccess(NetAddress.ipFromString(address)))
+							if (ip === undefined || (!IpNetwork.contains(V4, ip) && !IpNetwork.contains(V6, ip))) {
+								return yield* AuthError.make({message: 'Sign in first'})
+							}
+							const found = yield* owners.whois(address)
+							yield* requireUntagged(found.Node.Tags?.length ?? 0)
+							return {id: (yield* tailnet(found.UserProfile)).id, signOut: false}
+						}),
 						onSome: row => Effect.succeed({id: row.userId, signOut: true})
 					}
 				)

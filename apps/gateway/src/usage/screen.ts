@@ -89,11 +89,6 @@ export function callTrend(range: UsageRange, values: readonly number[]) {
 	)
 }
 
-function rulerLabel(frame: TimeFrame, at: DateTime.Utc) {
-	if (frame === '7d' || frame === '30d') return DateTime.formatUtc(at, {day: 'numeric', month: 'short'})
-	return DateTime.formatUtc(at, {hour: '2-digit', hourCycle: 'h23', minute: '2-digit'})
-}
-
 export function callsChart(frame: TimeFrame, range: UsageRange, values: readonly number[]): HistoryOptions {
 	const peak = Array.reduce(values, 0, Number.max)
 	return {
@@ -106,7 +101,10 @@ export function callsChart(frame: TimeFrame, range: UsageRange, values: readonly
 			onTrue: Array.empty
 		}),
 		restarts: [],
-		ruler: [`${rulerLabel(frame, range.from)} UTC`, 'Current bucket (partial)'],
+		ruler: [
+			`${DateTime.formatUtc(range.from, Boolean.match(frame === '7d' || frame === '30d', {onFalse: Function.constant({hour: '2-digit', hourCycle: 'h23', minute: '2-digit'} as const), onTrue: Function.constant({day: 'numeric', month: 'short'} as const)}))} UTC`,
+			'Current bucket (partial)'
+		],
 		summary: Boolean.match(peak === 0, {
 			onFalse: () => `Peak ${countOf(peak)} · ${Duration.format(range.size)} buckets`,
 			onTrue: Function.constant('')

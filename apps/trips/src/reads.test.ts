@@ -7,8 +7,8 @@ import {TestClock} from 'effect/testing'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import {registerPhone} from '#reads'
-import type {PushPhone} from '#reads'
+import {registerPhone} from './push/screen.ts'
+import type {PushPhone} from './push/screen.ts'
 
 import {finishBookingImage} from '#flights/screen.ts'
 import {PhoneId} from '#push/contract.ts'

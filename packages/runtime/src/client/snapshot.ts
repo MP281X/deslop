@@ -8,6 +8,7 @@ import {
 	Context,
 	Effect,
 	Equal,
+	Function,
 	MutableHashSet,
 	MutableRef,
 	Option,
@@ -63,75 +64,84 @@ const Binding = Schema.Struct({
 export function deviceSnapshots(host: SnapshotHost) {
 	const storage = host.storage
 	const signedOut = storage.read('signOut')
-	const clear = Effect.all([storage.remove('epoch'), storage.remove('copy')], {concurrency: 1, mode: 'result'})
-	function snapshot<A>(schema: Schema.Codec<A, unknown>) {
-		const Text = Schema.fromJsonString(Schema.Struct({key: Binding, value: schema}))
-		const load = Effect.gen(function* () {
-			if (Option.isSome(yield* signedOut)) return Option.none()
-			const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
-			if (epoch === undefined) return Option.none()
-			const found = pipe(
-				yield* storage.read('copy'),
-				Option.filter(text => String.length(text) <= LIMIT),
-				Option.flatMap(Schema.decodeOption(Text)),
-				Option.filter(copy => copy.key.app === host.app && copy.key.origin === host.origin && copy.key.epoch === epoch)
+
+	return {
+		clear: Effect.map(
+			Effect.all([storage.remove('epoch'), storage.remove('copy')], {concurrency: 1, mode: 'result'}),
+			Array.every(Result.isSuccess)
+		),
+		signOut: <A>(schema: Schema.Codec<A, unknown>) => {
+			const Text = Schema.fromJsonString(
+				Schema.Struct({app: Schema.String, origin: Schema.String, value: schema, version: Schema.Literal(1)})
 			)
-			const session = yield* pipe(
-				found,
-				Option.filter(copy => copy.key.signOut),
-				Option.match({onNone: () => Effect.succeed(true), onSome: () => host.hasSession ?? Effect.succeed(true)})
-			)
-			if (!Option.contains(yield* storage.read('epoch'), epoch)) return Option.none()
-			if (Option.isSome(yield* signedOut)) return Option.none()
-			if (Option.isSome(found) && session) return found
-			yield* Effect.ignore(storage.remove('copy'), {log: 'Warn'})
-			return Option.none()
-		})
-		const save = Effect.fnUntraced(function* (account: Account, value: A) {
-			if (Option.isSome(yield* signedOut)) return
-			const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
-			const stamp = epoch ?? `${yield* Clock.currentTimeMillis}:${yield* Random.next}`
-			const text = yield* Schema.encodeEffect(Text)({
-				key: {
-					app: host.app,
-					epoch: stamp,
-					origin: host.origin,
-					owner: account.id,
-					signOut: account.signOut,
-					version: 1
-				},
-				value
-			})
-			if (String.length(text) > LIMIT) {
-				yield* storage.remove('copy')
-				return
+			return {
+				read: Effect.map(signedOut, found =>
+					pipe(
+						found,
+						Option.flatMap(Schema.decodeOption(Text)),
+						Option.filter(entry => entry.app === host.app && entry.origin === host.origin),
+						Option.map(entry => entry.value)
+					)
+				),
+				remove: storage.remove('signOut'),
+				write: (value: A) =>
+					Effect.flatMap(Schema.encodeEffect(Text)({app: host.app, origin: host.origin, value, version: 1}), text =>
+						storage.write('signOut', text)
+					)
 			}
-			if (epoch === undefined) yield* storage.write('epoch', stamp)
-			if (Option.contains(yield* storage.read('epoch'), stamp)) yield* storage.write('copy', text)
-		})
-		return {load, save}
-	}
-	function signOut<A>(schema: Schema.Codec<A, unknown>) {
-		const Text = Schema.fromJsonString(
-			Schema.Struct({app: Schema.String, origin: Schema.String, value: schema, version: Schema.Literal(1)})
-		)
-		return {
-			read: Effect.map(signedOut, found =>
-				pipe(
-					found,
-					Option.flatMap(Schema.decodeOption(Text)),
-					Option.filter(entry => entry.app === host.app && entry.origin === host.origin),
-					Option.map(entry => entry.value)
-				)
-			),
-			remove: storage.remove('signOut'),
-			write: (value: A) =>
-				Effect.flatMap(Schema.encodeEffect(Text)({app: host.app, origin: host.origin, value, version: 1}), text =>
-					storage.write('signOut', text)
-				)
+		},
+		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
+			const Text = Schema.fromJsonString(Schema.Struct({key: Binding, value: schema}))
+
+			return {
+				load: Effect.gen(function* () {
+					if (Option.isSome(yield* signedOut)) return Option.none()
+					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
+					if (epoch === undefined) return Option.none()
+					const found = pipe(
+						yield* storage.read('copy'),
+						Option.filter(text => String.length(text) <= LIMIT),
+						Option.flatMap(Schema.decodeOption(Text)),
+						Option.filter(
+							copy => copy.key.app === host.app && copy.key.origin === host.origin && copy.key.epoch === epoch
+						)
+					)
+					const session = yield* pipe(
+						found,
+						Option.filter(copy => copy.key.signOut),
+						Option.match({onNone: () => Effect.succeed(true), onSome: () => host.hasSession ?? Effect.succeed(true)})
+					)
+					if (!Option.contains(yield* storage.read('epoch'), epoch)) return Option.none()
+					if (Option.isSome(yield* signedOut)) return Option.none()
+					if (Option.isSome(found) && session) return found
+					yield* Effect.ignore(storage.remove('copy'), {log: 'Warn'})
+					return Option.none()
+				}),
+				save: Effect.fnUntraced(function* (account: Account, value: A) {
+					if (Option.isSome(yield* signedOut)) return
+					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
+					const stamp = epoch ?? `${yield* Clock.currentTimeMillis}:${yield* Random.next}`
+					const text = yield* Schema.encodeEffect(Text)({
+						key: {
+							app: host.app,
+							epoch: stamp,
+							origin: host.origin,
+							owner: account.id,
+							signOut: account.signOut,
+							version: 1
+						},
+						value
+					})
+					if (String.length(text) > LIMIT) {
+						yield* storage.remove('copy')
+						return
+					}
+					if (epoch === undefined) yield* storage.write('epoch', stamp)
+					if (Option.contains(yield* storage.read('epoch'), stamp)) yield* storage.write('copy', text)
+				})
+			}
 		}
 	}
-	return {clear: Effect.map(clear, Array.every(Result.isSuccess)), signOut, snapshot}
 }
 
 // A cold link to the default route is still a link, not permission to replace it with a saved route.
@@ -193,9 +203,9 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 
 	yield* pipe(
 		router.changes,
-		Stream.switchMap(location =>
-			Atom.toStream(
-				Atom.readable(get => {
+		Stream.switchMap(
+			Function.flow(
+				(location: Router.Location) => (get: Atom.AtomContext) => {
 					const generation = get(shell.credentials)
 					const account = get(shell.account)
 					if (get(shell.blocked) || !AsyncResult.isSuccess(account)) return undefined
@@ -225,7 +235,9 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 						generation,
 						value: {path: routes.print(options.route?.(route, value) ?? route), value}
 					} as const
-				})
+				},
+				Atom.readable,
+				Atom.toStream
 			)
 		),
 		Stream.changesWith((before, after) => Equal.equals(before, after)),

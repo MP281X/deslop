@@ -1,25 +1,23 @@
 import {
+	Effect,
+	Schema,
+	pipe,
 	Array,
 	Boolean,
-	Effect,
 	Function,
 	Number,
 	Option,
 	Order,
 	Predicate,
 	Record,
-	Result,
-	Schema,
 	String,
-	Struct,
-	pipe
+	Struct
 } from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
 import {
 	FindTracesParams,
-	FoundDiagnostic,
 	LatencyAnswer,
 	ListOperationsParams,
 	LogRow,
@@ -31,9 +29,11 @@ import {
 	ReadTraceParams,
 	SearchLogsParams,
 	ToolAttributes,
-	TracesAnswer
+	TracesAnswer,
+	FoundDiagnostic
 } from './contract.ts'
-import {Search, compactLog} from './server.ts'
+import {compactLog} from './results.ts'
+import {Search} from './server.ts'
 
 import {LogCursor, SpanLocator, TelemetryError} from '#telemetry/contract.ts'
 
@@ -150,13 +150,6 @@ function sliceWhole(text: string, offset: number, limit: number) {
 	)(text)
 }
 
-function textWindow(text: string, offset: number, limit: number) {
-	return {
-		nextTextOffset: Option.liftPredicate(offset + limit, next => next < text.length),
-		text: sliceWhole(text, offset, limit)
-	}
-}
-
 // The leading rows whose text fits 64,000 characters, always at least one; past it, a page ends early and its continuation picks up the rest.
 function withinBudget<A>(rows: readonly A[], size: (row: A) => number) {
 	const [, kept] = Array.mapAccum(rows, 0, (used, row, index) => {
@@ -219,44 +212,42 @@ const emptyTraceDetails = {
 	nextTextOffset: Option.none()
 }
 
-function traceAttributes(attrs: Readonly<Record<string, string | number | boolean>>, input: TraceInput) {
-	return pipe(
-		input.attribute,
-		Option.filter(key => !Record.has(attrs, key)),
-		Option.match({
-			onNone: () => {
-				const window = attributeWindow(attrs, input)
-				return Result.succeed({...window, attributes: Option.some(window.attributes)})
-			},
-			onSome: key =>
-				Result.fail(
-					TelemetryError.make({
-						message: pipe(
-							Record.keys(attrs),
-							Array.sort(Order.String),
-							Array.take(20),
-							Array.match({
-								onEmpty: () => `Unknown attribute ${key}; this span has no attributes.`,
-								onNonEmpty: keys =>
-									`Unknown attribute ${key}; omit attribute to page through them all, which start with ${Array.join(keys, ', ')}.`
-							})
-						)
-					})
-				)
-		})
-	)
-}
-
-function diagnosticResult(answer: Effect.Success<ReturnType<typeof Search.Service.readDiagnostic>>, input: TraceInput) {
+const readTracePage = Effect.fnUntraced(function* (search: typeof Search.Service, input: TraceInput) {
+	if (input.section === 'spans') {
+		const answer = yield* search.readSpans(input, input.offset, input.span)
+		return {
+			...emptyTraceDetails,
+			...answer,
+			nextTextOffset: Option.liftPredicate(input.textOffset + input.textLimit, next =>
+				Array.some(answer.spans, span => (Option.getOrUndefined(span.error)?.length ?? 0) > next)
+			),
+			spans: Array.map(answer.spans, span => ({
+				...span,
+				error: Option.map(span.error, error => sliceWhole(error, input.textOffset, input.textLimit))
+			}))
+		}
+	}
+	const answer = yield* search.readDiagnostic({...input, cursor: input.logCursor, section: input.section})
 	const metadata = {...emptyTraceDetails, ...Struct.pick(answer, ['at', 'failure', 'id', 'ms', 'omitted']), spans: []}
 	if (FoundDiagnostic.isAnyOf(['Attributes'])(answer)) {
-		return Result.map(
-			traceAttributes(
-				Option.getOrElse(answer.attrs, () => ({})),
-				input
-			),
-			result => ({...metadata, ...result})
-		)
+		const attrs = Option.getOrElse(answer.attrs, () => ({}))
+		const key = Option.getOrUndefined(input.attribute)
+		if (key !== undefined && !Record.has(attrs, key)) {
+			return yield* TelemetryError.make({
+				message: pipe(
+					Record.keys(attrs),
+					Array.sort(Order.String),
+					Array.take(20),
+					Array.match({
+						onEmpty: () => `Unknown attribute ${key}; this span has no attributes.`,
+						onNonEmpty: keys =>
+							`Unknown attribute ${key}; omit attribute to page through them all, which start with ${Array.join(keys, ', ')}.`
+					})
+				)
+			})
+		}
+		const window = attributeWindow(attrs, input)
+		return {...metadata, ...window, attributes: Option.some(window.attributes)}
 	}
 	const logs = withinBudget(
 		Array.map(answer.page.logs, row => ({
@@ -266,7 +257,7 @@ function diagnosticResult(answer: Effect.Success<ReturnType<typeof Search.Servic
 		})),
 		row => row.log.message.length
 	)
-	return Result.succeed({
+	return {
 		...metadata,
 		logs: Option.some(Array.map(logs, row => row.log)),
 		nextLogCursor: Boolean.match(logs.length < answer.page.logs.length, {
@@ -276,27 +267,19 @@ function diagnosticResult(answer: Effect.Success<ReturnType<typeof Search.Servic
 		nextTextOffset: Option.liftPredicate(input.textOffset + input.textLimit, next =>
 			Array.some(logs, row => row.whole.length > next)
 		)
-	})
-}
-
-function spanResult(answer: Effect.Success<ReturnType<typeof Search.Service.readSpans>>, input: TraceInput) {
-	return {
-		...emptyTraceDetails,
-		...answer,
-		nextTextOffset: Option.liftPredicate(input.textOffset + input.textLimit, next =>
-			Array.some(answer.spans, span => Option.exists(span.error, error => error.length > next))
-		),
-		spans: Array.map(answer.spans, span => ({
-			...span,
-			error: Option.map(span.error, error => sliceWhole(error, input.textOffset, input.textLimit))
-		}))
 	}
-}
-
-function logPage(answer: LogsAnswer, input: typeof searchTools.tools.search_logs.parametersSchema.Type) {
+})
+const searchLogPage = Effect.fnUntraced(function* (
+	search: typeof Search.Service,
+	input: typeof searchTools.tools.search_logs.parametersSchema.Type
+) {
+	const answer = yield* search.searchLogs(input)
 	const logs = withinBudget(
 		Array.map(answer.logs, log => {
-			const message = textWindow(log.message, input.textOffset, input.textLimit)
+			const message = {
+				nextTextOffset: Option.liftPredicate(input.textOffset + input.textLimit, next => next < log.message.length),
+				text: sliceWhole(log.message, input.textOffset, input.textLimit)
+			}
 			const attrs = attributeWindow(
 				Option.getOrElse(log.attrs, () => ({})),
 				input
@@ -322,7 +305,7 @@ function logPage(answer: LogsAnswer, input: typeof searchTools.tools.search_logs
 			onTrue: () => Option.map(Array.last(logs), log => ({id: log.id, time: log.at}))
 		})
 	}
-}
+})
 
 export const searchToolHandlers = searchTools.toLayer(
 	Effect.gen(function* () {
@@ -330,19 +313,8 @@ export const searchToolHandlers = searchTools.toLayer(
 		return searchTools.of({
 			list_operations: search.listOperations,
 			measure_latency: search.measureLatency,
-			read_trace: input => {
-				if (input.section === 'spans') {
-					return Effect.map(search.readSpans(input, input.offset, input.span), answer => spanResult(answer, input))
-				}
-				return Effect.flatMap(
-					search.readDiagnostic({...input, cursor: input.logCursor, section: input.section}),
-					answer =>
-						Effect.fromResult<typeof searchTools.tools.read_trace.successSchema.Type, TelemetryError>(
-							diagnosticResult(answer, input)
-						)
-				)
-			},
-			search_logs: input => Effect.map(search.searchLogs(input), answer => logPage(answer, input)),
+			read_trace: input => readTracePage(search, input),
+			search_logs: input => searchLogPage(search, input),
 			search_traces: search.findTraces
 		})
 	})

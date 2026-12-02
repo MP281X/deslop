@@ -5,6 +5,7 @@ import {
 	Duration,
 	Effect,
 	Function,
+	Match,
 	Option,
 	Order,
 	Random,
@@ -49,41 +50,11 @@ function withoutTrailingPunctuation(link: string): string {
 	return trimmed
 }
 
-// youtu.be, Shorts, live and embed links and the mobile site all name one video by its id.
-function youTubeId(url: URL) {
-	if (url.hostname === 'youtu.be') {
-		return pipe(url.pathname, String.split('/'), Array.findFirst(String.isNonEmpty))
-	}
-	if (Option.isNone(String.match(/(?:^|\.)youtube\.com$/u)(url.hostname))) return Option.none<string>()
-	return Option.orElse(Option.fromNullishOr(url.searchParams.get('v')), () =>
-		Option.flatMap(String.match(/^\/(?:shorts|live|embed)\/([\w-]+)/u)(url.pathname), match => Array.get(match, 1))
-	)
-}
-
 export function sourceOf(url: string) {
 	const host = new URL(url).hostname
 	if (Array.contains(X_HOSTS, host) || host === 't.co') return 'X'
 	if (host === 'tiktok.com' || String.endsWith('.tiktok.com')(host)) return 'TikTok'
 	return 'Website'
-}
-
-function withoutTracking(link: string) {
-	const url = new URL(link)
-	if (Array.contains(X_HOSTS, url.hostname)) url.hostname = 'x.com'
-	if (sourceOf(url.href) === 'Website') {
-		for (const key of TRACKING_PARAMETERS) url.searchParams.delete(key)
-	} else {
-		url.search = ''
-	}
-	url.hash = ''
-	return url.href
-}
-
-function canonicalUrl(link: string) {
-	return Option.match(youTubeId(new URL(link)), {
-		onNone: () => withoutTracking(link),
-		onSome: id => `https://www.youtube.com/watch?v=${id}`
-	})
 }
 
 export function isWebLink(url: string) {
@@ -112,7 +83,34 @@ export function captureUrl(text: string) {
 		String.match(URL_PATTERN)(text),
 		Option.flatMap(Array.head),
 		Option.map(withoutTrailingPunctuation),
-		Option.flatMap(Option.liftThrowable(canonicalUrl)),
+		Option.flatMap(
+			Option.liftThrowable((link: string) => {
+				const url = new URL(link)
+				// youtu.be, Shorts, live and embed links and the mobile site all name one video by its id.
+				const video = pipe(
+					Match.value(url.hostname),
+					Match.when('youtu.be', () => pipe(url.pathname, String.split('/'), Array.findFirst(String.isNonEmpty))),
+					Match.when(
+						host => Option.isSome(String.match(/(?:^|\.)youtube\.com$/u)(host)),
+						() =>
+							Option.orElse(Option.fromNullishOr(url.searchParams.get('v')), () =>
+								Option.flatMap(String.match(/^\/(?:shorts|live|embed)\/([\w-]+)/u)(url.pathname), Array.get(1))
+							)
+					),
+					Match.orElse(() => Option.none<string>()),
+					Option.getOrUndefined
+				)
+				if (video !== undefined) return `https://www.youtube.com/watch?v=${video}`
+				if (Array.contains(X_HOSTS, url.hostname)) url.hostname = 'x.com'
+				if (sourceOf(url.href) === 'Website') {
+					for (const key of TRACKING_PARAMETERS) url.searchParams.delete(key)
+				} else {
+					url.search = ''
+				}
+				url.hash = ''
+				return url.href
+			})
+		),
 		Option.getOrUndefined
 	)
 }
@@ -234,24 +232,20 @@ export function openTarget(note: {openUrl: Option.Option<string>; url: Option.Op
 	)
 }
 
-// What a row's menu and swipe offer: each item names its note, as the shared row requires.
-function actionsOf(note: NoteItem, pending: boolean) {
-	return [
-		{disabled: pending, id: `share:${note.id}`, label: 'Share', symbol: 'square.and.arrow.up'},
-		...Array.fromOption(
-			Option.map(openTarget(note), () => ({id: `open-link:${note.id}`, label: 'Open link', symbol: 'link' as const}))
-		),
-		{disabled: pending, id: `regenerate:${note.id}`, label: 'Regenerate', symbol: 'arrow.clockwise'}
-	] satisfies readonly ToolbarMenuItem[]
-}
-
 export function coverPath(note: {readonly coverRevision: NoteItem['coverRevision']; readonly id: NoteId}) {
 	return Option.getOrUndefined(Option.map(note.coverRevision, revision => `/api/images/${note.id}/${revision}`))
 }
 
 export function rowOf(note: NoteItem, now: DateTime.Utc, pending: boolean) {
 	return {
-		actions: actionsOf(note, pending),
+		// What a row's menu and swipe offer: each item names its note, as the shared row requires.
+		actions: [
+			{disabled: pending, id: `share:${note.id}`, label: 'Share', symbol: 'square.and.arrow.up'},
+			...Array.fromOption(
+				Option.map(openTarget(note), () => ({id: `open-link:${note.id}`, label: 'Open link', symbol: 'link' as const}))
+			),
+			{disabled: pending, id: `regenerate:${note.id}`, label: 'Regenerate', symbol: 'arrow.clockwise'}
+		] satisfies readonly ToolbarMenuItem[],
 		item: {
 			id: note.id,
 			line: '',

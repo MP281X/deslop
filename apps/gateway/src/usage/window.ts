@@ -16,24 +16,6 @@ const BUCKETS: Record<TimeFrame, Duration.Duration> = {
 	'30d': Duration.hours(12)
 }
 
-function timeFrameRange(frame: TimeFrame, now: DateTime.Utc) {
-	const duration = timeFrameDuration(frame)
-	const size = BUCKETS[frame]
-	const millis = Duration.toMillis(size)
-	const to = DateTime.mapEpochMillis(now, value => Math.floor(value / millis) * millis + millis)
-	return {
-		count: Duration.toMillis(duration) / millis,
-		from: DateTime.subtractDuration(to, duration),
-		sampledAt: now,
-		size,
-		to
-	} satisfies UsageRange
-}
-
-function waitUntil(boundary: DateTime.Utc) {
-	return Effect.flatMap(DateTime.now, now => Effect.sleep(DateTime.distance(now, boundary)))
-}
-
 // A committed call updates the current report; without one only a bucket rollover changes which calls belong to it.
 export function usageWindow<A, E, R>(
 	frame: TimeFrame,
@@ -43,8 +25,25 @@ export function usageWindow<A, E, R>(
 	return Stream.switchMap(
 		Stream.unfold(Option.none<DateTime.Utc>(), previous =>
 			Effect.gen(function* () {
-				yield* Option.match(previous, {onNone: () => Effect.void, onSome: waitUntil})
-				const range = timeFrameRange(frame, yield* DateTime.now)
+				yield* Option.match(previous, {
+					onNone: () => Effect.void,
+					onSome: (boundary: DateTime.Utc) =>
+						Effect.flatMap(DateTime.now, now => Effect.sleep(DateTime.distance(now, boundary)))
+				})
+				const now = yield* DateTime.now
+
+				const duration = timeFrameDuration(frame)
+				const size = BUCKETS[frame]
+				const millis = Duration.toMillis(size)
+				const to = DateTime.mapEpochMillis(now, value => Math.floor(value / millis) * millis + millis)
+				const range = {
+					count: Duration.toMillis(duration) / millis,
+					from: DateTime.subtractDuration(to, duration),
+					sampledAt: now,
+					size,
+					to
+				} satisfies UsageRange
+
 				return [range, Option.some(range.to)] as const
 			})
 		),

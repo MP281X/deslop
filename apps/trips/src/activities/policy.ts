@@ -1,0 +1,220 @@
+import {Array, DateTime, Duration, Function, HashSet, Number, Option, Redacted, Result, String, pipe} from 'effect'
+
+import {ShowAction} from '#activities/contract.ts'
+import type {Activity, ActivityProps, Leg} from '#activities/contract.ts'
+import type {Flight, TravelTime} from '#flights/contract.ts'
+import {arrivalOf, cancelledOf, departureOf, gateAt, HOUR, labelled, line, routeOf, titleOf} from '#flights/shared.ts'
+import {autoStartOf, stepOf} from '#journey/shared.ts'
+import type {Journey} from '#journey/shared.ts'
+import type {AlertCategory, AlertDelivery, Device, SentAlert} from '#push/contract.ts'
+import type {Alert} from '#push/policy.ts'
+
+// ActivityKit ends a Live Activity after eight hours; half an hour stays in reserve for delays.
+const ACTIVITY_LIFETIME = Duration.hours(7.5)
+
+// What a running Live Activity tells as its own alert, in place of a notification.
+const ACTIVITY_CATEGORIES = HashSet.make<AlertCategory[]>(
+	'cancelled',
+	'diverted',
+	'gate',
+	'delay',
+	'boarding',
+	'connection'
+)
+
+export type Span = {end: DateTime.Utc; start: DateTime.Utc}
+
+// An activity covers the window while ActivityKit keeps it alive, unless it ended before the window began.
+export function holds(activity: Activity, window: Span) {
+	if (pipe(activity.startedAt, DateTime.addDuration(ACTIVITY_LIFETIME), DateTime.isLessThan(window.end))) return false
+	return Option.match(activity.endedAt, {
+		onNone: Function.constTrue,
+		onSome: ended => DateTime.isGreaterThanOrEqualTo(ended, window.start)
+	})
+}
+
+// A delay and a connection count down in steps, each told once, however the estimate drifts back.
+function stepped(alert: Alert) {
+	return alert.category === 'delay' || alert.category === 'connection'
+}
+
+// A gate is a value each phone must end on, so it is reconciled per device, never skipped for a flight-wide record; the other categories are once per flight.
+export function perDevice(alert: Alert) {
+	return alert.value !== undefined && !stepped(alert)
+}
+
+// `sent` holds the keys sent for the flight, oldest first.
+export function announced(sent: readonly SentAlert[], alert: Alert) {
+	if (alert.value === undefined || stepped(alert)) {
+		return Array.some(
+			sent,
+			found =>
+				found.category === alert.category &&
+				Option.makeEquivalence(String.Equivalence)(found.value, Option.fromUndefinedOr(alert.value))
+		)
+	}
+	return pipe(
+		sent,
+		Array.findLast(found => found.category === alert.category),
+		Option.exists(found => Option.contains(found.value, alert.value))
+	)
+}
+
+// Retry only devices without a terminal answer for this alert; one phone's acceptance says nothing about another.
+export function unannouncedDevices(devices: readonly Device[], deliveries: readonly AlertDelivery[], alert: Alert) {
+	return Array.filter(
+		devices,
+		device =>
+			!announced(
+				Array.filter(deliveries, delivery => Redacted.value(delivery.token) === Redacted.value(device.token)),
+				alert
+			)
+	)
+}
+
+export function ridesActivity(alert: Alert) {
+	return HashSet.has(ACTIVITY_CATEGORIES, alert.category)
+}
+
+// The alert tokens of the iPhone and app an activity runs on, the only ones its alerts reach.
+export function activityPhones(devices: readonly Device[], activity: Activity) {
+	return Array.filter(
+		devices,
+		device => device.kind === 'alert' && device.bundle === activity.bundle && device.phone === activity.phone
+	)
+}
+
+// The changes a running activity tells as its own alert: those its iPhone still awaits as a notification. Other phones get them as notifications.
+export function ridingAlerts(
+	alerts: readonly Alert[],
+	sent: readonly SentAlert[],
+	deliveries: readonly AlertDelivery[],
+	devices: readonly Device[],
+	activity: Activity
+) {
+	const phones = activityPhones(devices, activity)
+	return Array.filter(
+		alerts,
+		alert =>
+			ridesActivity(alert) &&
+			(perDevice(alert) || !announced(sent, alert)) &&
+			Array.isReadonlyArrayNonEmpty(unannouncedDevices(phones, deliveries, alert))
+	)
+}
+
+type ActivityWindow = {end: DateTime.Utc; leg: Leg; start: DateTime.Utc}
+
+// The day's activity, from its start to three quarters of an hour after the last landing, or an hour after a cancellation was read. A day longer than ActivityKit's eight hours hands over to a second activity at a moment both can cover: the last takeoff then, or else midway, so neither runs out on a late start. Only a day longer than two activities leaves a time with neither.
+
+export function activeWindow(journey: Journey, now: DateTime.Utc, travel: readonly TravelTime[]) {
+	function covers(window: ActivityWindow) {
+		return DateTime.isLessThanOrEqualTo(window.start, now) && DateTime.isLessThan(now, window.end)
+	}
+	const start = autoStartOf(journey, travel)
+	const landed = DateTime.addDuration(arrivalOf(Array.lastNonEmpty(journey)), Duration.minutes(45))
+	const end = pipe(
+		stepOf(journey, now, travel).flight.live,
+		Option.filter(live => live.state === 'cancelled'),
+		Option.map(live => pipe(live.checkedAt, DateTime.addDuration(HOUR), DateTime.min(landed))),
+		Option.getOrElse(() => landed)
+	)
+	if (pipe(start, DateTime.distance(end), Duration.isLessThanOrEqualTo(ACTIVITY_LIFETIME))) {
+		return Array.findFirst([{end, leg: 'departure', start}] satisfies ActivityWindow[], covers)
+	}
+	const latest = DateTime.addDuration(start, ACTIVITY_LIFETIME)
+	const earliest = DateTime.subtractDuration(end, ACTIVITY_LIFETIME)
+	if (DateTime.isGreaterThan(earliest, latest)) {
+		return Array.findFirst(
+			[
+				{end: latest, leg: 'departure', start},
+				{end, leg: 'arrival', start: earliest}
+			] satisfies ActivityWindow[],
+			covers
+		)
+	}
+	const cut = pipe(
+		journey,
+		Array.map(flight => DateTime.addDuration(departureOf(flight), Duration.minutes(45))),
+		Array.filter(at => DateTime.between(at, {maximum: latest, minimum: earliest})),
+		Array.last,
+		Option.getOrElse(() =>
+			DateTime.addDuration(earliest, pipe(earliest, DateTime.distance(latest), Duration.divideUnsafe(2)))
+		)
+	)
+	return Array.findFirst(
+		[
+			{end: cut, leg: 'departure', start},
+			{end, leg: 'arrival', start: cut}
+		] satisfies ActivityWindow[],
+		covers
+	)
+}
+
+// Per app: refresh the activity that covers the window, or start one with the app's push-to-start token; an ended one stays ended, and a day whose every flight is cancelled only shows its cancellation on a running one. A day's activities are kept under its first flight.
+export function showPlan(
+	devices: readonly Device[],
+	activities: readonly Activity[],
+	journey: Journey,
+	window: Span & {leg: Leg}
+) {
+	const id = Array.headNonEmpty(journey).id
+	const starters = Array.filter(devices, device => device.kind === 'start' && !Array.every(journey, cancelledOf))
+	const covering = Array.filter(
+		activities,
+		item =>
+			item.flightId === id &&
+			item.leg === window.leg &&
+			holds(item, window) &&
+			Array.some(devices, device => device.phone === item.phone && device.bundle === item.bundle)
+	)
+	const startersByBundle = Array.groupBy(starters, device => device.bundle)
+	const coveringByBundle = Array.groupBy(covering, item => item.bundle)
+	return Array.filterMap(
+		Array.dedupe([...Array.map(starters, device => device.bundle), ...Array.map(covering, item => item.bundle)]),
+		bundle =>
+			Option.match(Array.head(coveringByBundle[bundle] ?? []), {
+				onNone: () =>
+					Option.match(Array.head(startersByBundle[bundle] ?? []), {
+						onNone: () => Result.failVoid,
+						onSome: target => Result.succeed<ShowAction>(ShowAction.cases.launch.make({target}))
+					}),
+				onSome: target => {
+					if (Option.isSome(target.endedAt)) return Result.failVoid
+					return Result.succeed<ShowAction>(ShowAction.cases.refresh.make({target}))
+				}
+			})
+	)
+}
+
+// Running activities whose window has passed, or whose day is gone.
+export function expiredActivities(
+	activities: readonly Activity[],
+	journeys: readonly Journey[],
+	now: DateTime.Utc,
+	travel: readonly TravelTime[]
+) {
+	return Array.filter(
+		activities,
+		activity =>
+			Option.isNone(activity.endedAt) &&
+			!pipe(
+				journeys,
+				Array.findFirst(journey => Array.headNonEmpty(journey).id === activity.flightId),
+				Option.flatMap(journey => activeWindow(journey, now, travel)),
+				Option.exists(window => window.leg === activity.leg)
+			)
+	)
+}
+
+// The notification that comes with an activity the server starts; iOS shows none without one.
+export function startAlert(flight: Flight, now: DateTime.Utc) {
+	return {
+		body: line([Option.some(routeOf(flight)), labelled('Gate', gateAt(flight, now).current)]),
+		title: titleOf(flight)
+	}
+}
+
+// A new phase, flight, gate or five more minutes of delay comes at once; anything else may wait for the phone.
+export function urgencyOf(props: ActivityProps) {
+	return `${props.phase}|${props.label}|${Option.getOrElse(props.gate, Function.constant(''))}|${Number.round(Duration.toMinutes(props.delay) / 5, 0)}`
+}

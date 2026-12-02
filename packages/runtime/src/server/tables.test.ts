@@ -111,38 +111,28 @@ function columnOf(ast: SchemaAST.AST): {readonly nullable: boolean; readonly typ
 		}
 	}
 	if (SchemaAST.isNumber(ast)) {
-		const integer = Array.some(
-			ast.checks ?? [],
-			check => check.annotations?.representation?.id === 'effect/schema/isInt'
-		)
 		return {
 			nullable: false,
-			types: [Boolean.match(integer, {onFalse: Function.constant('REAL'), onTrue: Function.constant('INTEGER')})]
+			types: [
+				pipe(
+					ast.checks ?? Array.empty<SchemaAST.Check<unknown>>(),
+					Array.some(
+						(check: SchemaAST.Check<unknown>) => check.annotations?.representation?.id === 'effect/schema/isInt'
+					),
+					Boolean.match({onFalse: Function.constant('REAL'), onTrue: Function.constant('INTEGER')})
+				)
+			]
 		}
 	}
 	return {nullable: false, types: [`unknown ${ast._tag}`]}
-}
-
-function expectedColumns(model: Model) {
-	const encoded = SchemaAST.toEncoded(model.ast)
-	if (!SchemaAST.isObjects(encoded)) return assert.fail(`${model.table} encodes to an object`)
-	return pipe(
-		encoded.propertySignatures,
-		// A key the row may leave out, such as a kind's tag that decoding fills in, is no column.
-		Array.filter(property => !SchemaAST.isOptional(property.type)),
-		Array.map(property => {
-			const column = columnOf(property.type)
-			return {name: property.name.toString(), notnull: !column.nullable, type: Array.join(column.types, '|')}
-		}),
-		Array.sort(Order.mapInput(Order.String, (column: ColumnInfo) => column.name))
-	)
 }
 
 // Every service of the app migrates one database; then each table is compared with its model through SQLite's own description. A full-text index is a virtual table over shadow tables, which SQLite owns.
 const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], owned: readonly Model[]) {
 	const sql = yield* SqlClient.SqlClient
 	yield* Effect.forEach(migrations, Layer.build, {concurrency: 1, discard: true})
-	const listTables = SqlSchema.findAll({
+
+	const tables = yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: Schema.Struct({name: Schema.String}),
 		execute: () => sql`
@@ -150,8 +140,7 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 			WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_migrations'
 			ORDER BY name
 		`
-	})
-	const tables = yield* listTables()
+	})()
 	const tableColumns = SqlSchema.findAll({
 		Request: Schema.String,
 		Result: ColumnInfo,
@@ -183,7 +172,24 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 	yield* Effect.forEach(
 		models,
 		Effect.fnUntraced(function* (model) {
-			assert.deepStrictEqual(yield* tableColumns(model.table), expectedColumns(model), model.table)
+			const actual = yield* tableColumns(model.table)
+
+			const encoded = SchemaAST.toEncoded(model.ast)
+			if (!SchemaAST.isObjects(encoded)) return assert.fail(`${model.table} encodes to an object`)
+			assert.deepStrictEqual(
+				actual,
+				pipe(
+					encoded.propertySignatures,
+					// A key the row may leave out, such as a kind's tag that decoding fills in, is no column.
+					Array.filter(property => !SchemaAST.isOptional(property.type)),
+					Array.map(property => {
+						const column = columnOf(property.type)
+						return {name: property.name.toString(), notnull: !column.nullable, type: Array.join(column.types, '|')}
+					}),
+					Array.sort(Order.mapInput(Order.String, (column: ColumnInfo) => column.name))
+				),
+				model.table
+			)
 		}),
 		{concurrency: 1, discard: true}
 	)
@@ -200,53 +206,57 @@ it.effect.each(apps)('$app: every table has one model, and every model matches i
 	)
 )
 
-it.layer(NodeServices.layer)(test =>
+it.layer(
+	Layer.provide(
+		Layer.unwrap(
+			Effect.gen(function* () {
+				return layerDataStore(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())
+			})
+		),
+		NodeServices.layer
+	)
+)(test =>
 	test.effect(
 		'watchers on the data store see a committed nested write, not a rolled back one',
 		Effect.fnUntraced(function* () {
-			const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			yield* Effect.provideContext(
-				Effect.gen(function* () {
-					const sql = yield* SqlClient.SqlClient
-					const reactivity = yield* Reactivity.Reactivity
-					const keys = ['store-test']
-					yield* sql`CREATE TABLE writes (value INTEGER NOT NULL) STRICT`
-					const count = SqlSchema.findOne({
-						Request: Schema.Void,
-						Result: Schema.Struct({total: Schema.Int}),
-						execute: () => sql`SELECT count(*) AS total FROM writes`
-					})
-					const results = yield* sql.reactiveMailbox(keys, count())
-					assert.deepStrictEqual(yield* Queue.take(results), {total: 0})
+			const sql = yield* SqlClient.SqlClient
+			const reactivity = yield* Reactivity.Reactivity
+			const keys = ['store-test']
+			yield* sql`CREATE TABLE writes (value INTEGER NOT NULL) STRICT`
+			const count = SqlSchema.findOne({
+				Request: Schema.Void,
+				Result: Schema.Struct({total: Schema.Int}),
+				execute: () => sql`SELECT count(*) AS total FROM writes`
+			})
+			const results = yield* sql.reactiveMailbox(keys, count())
+			assert.deepStrictEqual(yield* Queue.take(results), {total: 0})
 
-					const invalidated = yield* Deferred.make<void>()
-					yield* Effect.acquireRelease(
-						Effect.sync(() =>
-							reactivity.registerUnsafe(keys, () => {
-								Deferred.doneUnsafe(invalidated, Effect.void)
-							})
-						),
-						handler => Effect.sync(handler)
+			const invalidated = yield* Deferred.make<void>()
+			yield* Effect.addFinalizer(
+				Function.constant(
+					Effect.sync(
+						reactivity.registerUnsafe(keys, () => {
+							Deferred.doneUnsafe(invalidated, Effect.void)
+						})
 					)
-					const write = pipe(
-						sql`INSERT INTO writes VALUES (1)`,
-						Reactivity.mutation(keys),
-						sql.withTransaction,
-						Effect.tap(() => Effect.map(Deferred.isDone(invalidated), fired => assert.isFalse(fired)))
-					)
-					assert.strictEqual(
-						yield* Effect.flip(sql.withTransaction(Effect.andThen(write, Effect.fail('rolled back')))),
-						'rolled back'
-					)
-					assert.isFalse(yield* Deferred.isDone(invalidated))
-					assert.deepStrictEqual(yield* count(), {total: 0})
-
-					yield* sql.withTransaction(write)
-					assert.isTrue(yield* Deferred.isDone(invalidated))
-					assert.deepStrictEqual(yield* Queue.take(results), {total: 1})
-				}),
-				yield* Layer.build(layerDataStore(directory))
+				)
 			)
+			const write = pipe(
+				sql`INSERT INTO writes VALUES (1)`,
+				Reactivity.mutation(keys),
+				sql.withTransaction,
+				Effect.tap(Function.constant(Effect.map(Deferred.isDone(invalidated), fired => assert.isFalse(fired))))
+			)
+			assert.strictEqual(
+				yield* Effect.flip(sql.withTransaction(Effect.andThen(write, Effect.fail('rolled back')))),
+				'rolled back'
+			)
+			assert.isFalse(yield* Deferred.isDone(invalidated))
+			assert.deepStrictEqual(yield* count(), {total: 0})
+
+			yield* sql.withTransaction(write)
+			assert.isTrue(yield* Deferred.isDone(invalidated))
+			assert.deepStrictEqual(yield* Queue.take(results), {total: 1})
 		})
 	)
 )

@@ -38,8 +38,8 @@ const association = {
 	}
 }
 
-export const signInsHttp = HttpRouter.use(router =>
-	Effect.gen(function* () {
+export const signInsHttp = HttpRouter.use(
+	Effect.fnUntraced(function* (router) {
 		const signIns = yield* SignIns
 		const canonical = yield* Config.String('APP_URL')
 		const sessionCookie = {
@@ -84,12 +84,11 @@ export const signInsHttp = HttpRouter.use(router =>
 						})
 					}
 					return pipe(
-						response,
-						reply =>
-							Option.match(result.session, {
-								onNone: () => reply,
-								onSome: secret => HttpServerResponse.setCookieUnsafe(reply, SESSION_COOKIE, secret, sessionCookie)
-							}),
+						result.session,
+						Option.match({
+							onNone: () => response,
+							onSome: secret => HttpServerResponse.setCookieUnsafe(response, SESSION_COOKIE, secret, sessionCookie)
+						}),
 						HttpServerResponse.expireCookieUnsafe(loginCookie(result.state), COOKIE)
 					)
 				})

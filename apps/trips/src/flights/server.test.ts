@@ -39,10 +39,12 @@ import {
 	bareUrlMessage
 } from './contract.ts'
 import type {BoardEvent, ExtractedFlight, ExtractedFlights, ImportChannel} from './contract.ts'
-import {Extractor, Flights, Places} from './server.ts'
+import {Extractor} from './extractor.ts'
+import {Flights, Places} from './server.ts'
 
 import {FaFlight} from '#tracking/contract.ts'
-import {FlightAware, Tracking} from '#tracking/server.ts'
+import {FlightAware} from '#tracking/flightaware.ts'
+import {Tracking} from '#tracking/server.ts'
 
 const USER = UserId.make('github:1')
 
@@ -292,13 +294,13 @@ it.layer(flightsLayer)(test =>
 				}
 			])
 			assert.deepStrictEqual(
-				Array.flatMap(result.upserted, leg => Array.map(leg.travellers, person => person.boardingPass)),
+				Array.flatMap(result.upserted, leg => Array.map(leg.travellers, Struct.get('boardingPass'))),
 				[true, false]
 			)
 			const boardingPrinted = yield* share([{...ticket, travellers: [{...ada, boardingPass: false, name: 'Ali Hart'}]}])
 			assert.isTrue(Array.isReadonlyArrayNonEmpty(boardingPrinted.upserted))
 			assert.deepStrictEqual(
-				Array.flatMap(boardingPrinted.upserted, leg => Array.map(leg.travellers, person => person.boardingPass)),
+				Array.flatMap(boardingPrinted.upserted, leg => Array.map(leg.travellers, Struct.get('boardingPass'))),
 				[true, false]
 			)
 			MutableRef.set(
@@ -313,14 +315,14 @@ it.layer(flightsLayer)(test =>
 					}
 				])
 			)
-			const flights = yield* Flights
-			const wallet = yield* flights.save(
+
+			const wallet = yield* (yield* Flights).save(
 				USER,
 				Effect.succeed({source: TicketSource.cases.text.make({text: 'Wallet pass JSON'}), walletPass: true}),
 				'share'
 			)
 			assert.deepStrictEqual(
-				Array.flatMap(wallet.upserted, leg => Array.map(leg.travellers, person => person.boardingPass)),
+				Array.flatMap(wallet.upserted, leg => Array.map(leg.travellers, Struct.get('boardingPass'))),
 				[true]
 			)
 		})
@@ -363,8 +365,7 @@ it.layer(flightsLayer)(test =>
 			}
 			const after = report('B12')
 			const refreshes = MutableRef.make(0)
-			const reactivity = yield* Reactivity.Reactivity
-			reactivity.registerUnsafe(['flights'], () => {
+			;(yield* Reactivity.Reactivity).registerUnsafe(['flights'], () => {
 				MutableRef.increment(refreshes)
 			})
 			yield* flights.replace(before, after)
@@ -580,8 +581,8 @@ it.layer(flightsLayer)(test =>
 			yield* TestClock.adjust('6 seconds')
 			assert.deepStrictEqual(
 				Array.map((yield* Queue.take(watched)).flights.upserted, leg => [
-					Option.flatMap(leg.live, live => live.departureGate),
-					Array.map(leg.travellers, person => person.seat)
+					Option.flatMap(leg.live, Struct.get('departureGate')),
+					Array.map(leg.travellers, Struct.get('seat'))
 				]),
 				[[Option.some('K9'), [Option.some('14C'), Option.some('14D')]]]
 			)
