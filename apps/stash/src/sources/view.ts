@@ -53,14 +53,17 @@ export function sourcePicker<M>(h: Html.H<M>, screen: StashScreen) {
 	)
 }
 
-export function queueToolbar(toolbar: ToolbarOptions) {
+export function queueToolbar(screen: StashScreen): ToolbarOptions {
 	return {
-		...toolbar,
-		actions: Array.flatMap(toolbar.actions, action => {
-			if (action.id !== 'queue-options') return [action]
+		actions: Array.flatMap(screen.queueActions, action => {
+			if (action.id !== 'queue-options') {
+				if (screen.composing) return []
+				return [{...action, palette: action.id === 'compose' || (action.id === 'paste' && screen.clipboardReady)}]
+			}
 			const menu = Array.filter(action.menu ?? [], item => !sourceItem(item))
 			if (Array.isReadonlyArrayEmpty(menu)) return []
-			return [{...action, menu}]
-		})
+			return [{...action, menu, palette: false}]
+		}),
+		choose: screen.choose
 	}
 }

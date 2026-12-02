@@ -2,7 +2,7 @@ import {Array, Boolean, Function, Option, pipe} from 'effect'
 
 import {destructiveConfirmation} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
-import type {Absent, ListOptions, PaneLeaf, Selection, ToolbarOptions} from '@deslop/components/model'
+import type {Absent, ListOptions, PaletteAction, PaneLeaf, Selection, ToolbarOptions} from '@deslop/components/model'
 import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 import type {TabbedListOptions} from '@deslop/components/web'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
@@ -40,6 +40,10 @@ export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, 
 		const failed = problemScreen(host, ui, {retry: screen.retry, text: 'Couldn’t connect to Stash'})
 		if (failed !== undefined) return failed
 	}
+	const entries = Boolean.match(screen.queueEmpty || screen.queueNotice === 'no-match', {
+		onFalse: () => Array.flatMap(screen.list.dates, day => day.rows),
+		onTrue: Function.constUndefined
+	})
 	return ui.stage(
 		host,
 		screen,
@@ -70,20 +74,29 @@ export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, 
 			}),
 			list: {
 				bottom: ui.listBar(host, screen),
+				commands: Array.map(
+					entries ?? [],
+					entry =>
+						({
+							id: `note:${entry.item.id}`,
+							label: entry.item.title,
+							press: (element, event) => screen.selection.select(element, event, entry.item.id)
+						}) satisfies PaletteAction
+				),
 				empty: Boolean.match(screen.queueNotice === 'no-match', {
 					onFalse: () => ui.empty(host, {line: 'Tap to paste a link', mark: MARK, press: screen.paste}),
 					onTrue: () => ui.noMatch(host, screen)
 				}),
 				leading: ui.image(host, {pixel: true, size: 22, source: MARK}),
-				rows: Boolean.match(screen.queueEmpty || screen.queueNotice === 'no-match', {
-					onFalse: () => (activeId: Selection['id']) =>
-						Array.flatMap(screen.list.dates, day =>
-							Array.map(day.rows, entry =>
+				rows: Option.getOrUndefined(
+					Option.map(
+						Option.fromUndefinedOr(entries),
+						notes => (activeId: Selection['id']) =>
+							Array.map(notes, entry =>
 								ui.row(host, {...directoryItem(screen, entry, activeId), cover: ui.thumbnail(host, entry.picture)})
 							)
-						),
-					onTrue: Function.constUndefined
-				}),
+					)
+				),
 				state: Boolean.match(screen.list.loading, {
 					onFalse: () => {
 						if (screen.queueNotice === 'failed') {
