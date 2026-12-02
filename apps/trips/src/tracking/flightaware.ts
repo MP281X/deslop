@@ -24,28 +24,28 @@ import {HORIZON} from '#flights/shared.ts'
 
 const INBOUND_TTL = Duration.minutes(30)
 
-type InboundAnswer = {at: DateTime.Utc; late: Option.Option<Duration.Duration>}
+type InboundAnswer<A> = {at: DateTime.Utc; flight: Option.Option<A>}
 
-function freshAt(answer: InboundAnswer, now: DateTime.Utc) {
+function freshAt<A>(answer: InboundAnswer<A>, now: DateTime.Utc) {
 	return pipe(answer.at, DateTime.distance(now), Duration.isLessThan(INBOUND_TTL))
 }
 
-export const makeInboundReads = Effect.fnUntraced(function* <E>(
-	read: (id: ProviderFlightId, now: DateTime.Utc) => Effect.Effect<Option.Option<Duration.Duration>, E>
+export const makeInboundReads = Effect.fnUntraced(function* <A, E>(
+	read: (id: ProviderFlightId, now: DateTime.Utc) => Effect.Effect<Option.Option<A>, E>
 ) {
-	const answers = yield* Cache.make<ProviderFlightId, InboundAnswer>({
+	const answers = yield* Cache.make<ProviderFlightId, InboundAnswer<A>>({
 		// Ten FlightAware requests a minute for half an hour.
 		capacity: 300,
 		lookup: () => Effect.die('Only completed inbound reads enter the cache.')
 	})
 	// A queued read has no TTL and takes no space in the answer cache.
-	const pending = yield* Ref.make(Record.empty<ProviderFlightId, Deferred.Deferred<Option.Option<Duration.Duration>>>())
+	const pending = yield* Ref.make(Record.empty<ProviderFlightId, Deferred.Deferred<Option.Option<A>>>())
 
 	return {
 		get: (id: ProviderFlightId, now: DateTime.Utc) =>
 			Effect.uninterruptibleMask(
 				Effect.fnUntraced(function* (restore) {
-					const mine = yield* Deferred.make<Option.Option<Duration.Duration>>()
+					const mine = yield* Deferred.make<Option.Option<A>>()
 					const shared = yield* Ref.modify(pending, known =>
 						pipe(
 							known,
@@ -70,16 +70,13 @@ export const makeInboundReads = Effect.fnUntraced(function* <E>(
 											answers,
 											Cache.invalidate(id),
 											Effect.andThen(read(id, now)),
-											Effect.tap(late => Cache.set(answers, id, {at: now, late})),
+											Effect.tap(flight => Cache.set(answers, id, {at: now, flight})),
 											Effect.catch(error =>
-												Effect.as(
-													Effect.logWarning('The plane flying in was not read', error),
-													Option.none<Duration.Duration>()
-												)
+												Effect.as(Effect.logWarning('The plane flying in was not read', error), Option.none<A>())
 											)
 										)
 									),
-								onSome: answer => Effect.succeed(answer.late)
+								onSome: answer => Effect.succeed(answer.flight)
 							})
 						),
 						Effect.onExit(exit =>

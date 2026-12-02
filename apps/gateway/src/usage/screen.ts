@@ -2,7 +2,7 @@ import {Array, Boolean, DateTime, Duration, Equal, Function, Number, Option, pip
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {HOUR} from '@deslop/components/chart'
+import {HOUR, ruler} from '@deslop/components/chart'
 import type {HistoryOptions} from '@deslop/components/components'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {countOf} from '@deslop/runtime/shared/format'
@@ -89,6 +89,14 @@ export function callTrend(range: UsageRange, values: readonly number[]) {
 	)
 }
 
+const RULERS: Record<TimeFrame, readonly string[]> = {
+	'1h': ruler,
+	'7d': ['−7d', '−5.25d', '−3.5d', '−1.75d', 'now'],
+	'10m': ['−10m', '−7.5m', '−5m', '−2.5m', 'now'],
+	'24h': ['−24h', '−18h', '−12h', '−6h', 'now'],
+	'30d': ['−30d', '−22.5d', '−15d', '−7.5d', 'now']
+}
+
 export function callsChart(frame: TimeFrame, range: UsageRange, values: readonly number[]): HistoryOptions {
 	const peak = Array.reduce(values, 0, Number.max)
 	return {
@@ -101,12 +109,9 @@ export function callsChart(frame: TimeFrame, range: UsageRange, values: readonly
 			onTrue: Array.empty
 		}),
 		restarts: [],
-		ruler: [
-			`${DateTime.formatUtc(range.from, Boolean.match(frame === '7d' || frame === '30d', {onFalse: Function.constant({hour: '2-digit', hourCycle: 'h23', minute: '2-digit'} as const), onTrue: Function.constant({day: 'numeric', month: 'short'} as const)}))} UTC`,
-			'Current bucket (partial)'
-		],
+		ruler: RULERS[frame],
 		summary: Boolean.match(peak === 0, {
-			onFalse: () => `Peak ${countOf(peak)} · ${Duration.format(range.size)} buckets`,
+			onFalse: () => `Peak ${countOf(peak)} · ${Duration.format(range.size)} buckets · Current bucket (partial)`,
 			onTrue: Function.constant('')
 		}),
 		title: `Calls · ${timeFrameLabel(frame)}`,

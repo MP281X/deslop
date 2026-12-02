@@ -17,6 +17,7 @@ export default {
 	name: 'Deploy',
 	orientation: 'default',
 	platforms: ['ios'],
+	plugins: ['expo-notifications'],
 	scheme: origins.scheme,
 	slug: 'deploy',
 	userInterfaceStyle: 'automatic',

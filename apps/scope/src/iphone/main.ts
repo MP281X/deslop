@@ -18,7 +18,6 @@ import {nativeComponents} from '@deslop/components/native/components'
 import {DuoDisplay, Hinge} from '@deslop/components/native/duo'
 import {expoUi, hosted} from '@deslop/components/native/expo-ui'
 import {NativeImage} from '@deslop/components/native/host'
-import {ListFilter} from '@deslop/components/native/list-filter'
 import {systemText} from '@deslop/components/native/recycled'
 import {symbols} from '@deslop/components/native/symbols.gen'
 import {NativeTheme, nativeColor, nativeStyle} from '@deslop/components/native/theme'
@@ -31,6 +30,7 @@ import {CopyTrace, ScopeRoute, layerScope, levelOf} from '#reads'
 import {Workspace} from '#view'
 import type {ScopeUi} from '#view'
 
+import {SourceBrowser} from '#search/screen.ts'
 import {TelemetryError, locatorOf, spanKey} from '#telemetry/contract.ts'
 import type {Chart} from '#traces/screen.ts'
 import {BAR, BAR_FILL, LANE, SCALE} from '#traces/screen.ts'
@@ -39,8 +39,9 @@ const system = expoUi(expoUiPackage.version)
 
 const App = scopeApp(true)(Native.vocabulary, (h, workspace) =>
 	NativeTheme(h, scheme =>
-		ListFilter(h, {
-			key: 'operations-filter',
+		SourceBrowser(h, {
+			key: `source:${workspace.source ?? ''}:${workspace.range}`,
+			props: {app: workspace.source, range: workspace.range},
 			view: filter => {
 				const ring = nativeColor(scheme, colors.accent.scope)
 
@@ -262,7 +263,7 @@ const App = scopeApp(true)(Native.vocabulary, (h, workspace) =>
 													onFalse: () => ({
 														...options.list,
 														leading: undefined,
-														search: {...filter, cancel: filter.clear, label: 'Search', placeholder: 'Search operations'}
+														search: {...filter, cancel: filter.clear, label: 'Search', placeholder: filter.label}
 													}),
 													onTrue: () => ({
 														...options.list,
@@ -308,7 +309,28 @@ const App = scopeApp(true)(Native.vocabulary, (h, workspace) =>
 									.Slot<never>()
 									.prop('name', 'content')
 									.children(Array.map(rows, row => hosted(host, system, row)))
+							),
+					operationColumns: (_h, count, latency, heading) => {
+						const font = Boolean.match(heading === undefined, {
+							onFalse: Function.constant('caption'),
+							onTrue: Function.constant('subheadline')
+						})
+						return system
+							.Stack<never>()
+							.prop('spacing', 8)
+							.children(
+								heading !== undefined && systemText<never>(system, heading, font),
+								heading !== undefined && system.Spacer<never>(),
+								systemText<never>(system, count, font),
+								system
+									.Text<never>()
+									.prop('text', latency)
+									.prop('modifiers', [
+										{$type: 'font', textStyle: font},
+										{$type: 'frame', alignment: 'trailing', minWidth: 52}
+									])
 							)
+					}
 				}
 				// In the compact trace the range travels with the detail; beside the operations it belongs to their list.
 				const ranges = Array.filter(workspace.detailToolbar, action => action.id === 'ranges')
@@ -320,11 +342,10 @@ const App = scopeApp(true)(Native.vocabulary, (h, workspace) =>
 							if (action.id === 'ranges') return {...action, repeatsList: true}
 							return action
 						}),
-						operations: Array.filter(workspace.operations, row => filter.matches(`${row.item.title} ${row.item.line}`)),
 						toolbar: {...workspace.toolbar, actions: [...workspace.toolbar.actions, ...ranges]}
 					},
 					drawing,
-					filter.value
+					filter
 				)
 			}
 		})

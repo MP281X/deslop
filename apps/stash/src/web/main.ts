@@ -42,6 +42,7 @@ import {NotesError, PdfBytes} from '#notes/contract.ts'
 import type {FileType, NoteId, TagName} from '#notes/contract.ts'
 import {Clipboard, atDevice, copiedLink, isWebLink, offerCapture} from '#notes/shared.ts'
 import {reportActions} from '#notes/view.ts'
+import {sourcePicker, queueToolbar} from '#sources/view.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
 const PDF_TYPE = 'application/pdf'
@@ -89,23 +90,7 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 			.class('design-filter-rail')
 			.attr('aria-label', 'Note filters')
 			.children(
-				h.div.class('design-source-filter').children(
-					h.h2.children('Sources'),
-					Array.flatMap(screen.queueActions, action =>
-						Array.flatMap(action.menu ?? [], item => {
-							if (!String.startsWith('source-')(item.id) && item.id !== 'sign-out') return []
-							return [
-								screen
-									.choose(h.button, 'click', () => item.id)
-									.key(item.id)
-									.disabled(item.disabled === true)
-									.attr('type', 'button')
-									.attr('aria-pressed', `${item.checked === true}`)
-									.children(item.label)
-							]
-						})
-					)
-				),
+				sourcePicker(h, screen),
 				Array.isReadonlyArrayNonEmpty(screen.tags) && h.h2.class('design-filter-heading').children('Tags'),
 				Array.isReadonlyArrayNonEmpty(screen.tags) &&
 					h.div
@@ -175,7 +160,6 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 	sheet: (h, screen) => ({
 		body: screen
 			.draftInput(h.textarea, 'input')
-			.class('design-article-draft')
 			.attrs({'aria-label': 'Write a note', autofocus: '', maxlength: '20000', placeholder: 'Write a note'})
 			.value(screen.draft)
 	}),
@@ -183,6 +167,7 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 		h.div.class('design-article-workspace').children(
 			ListDetail<never, never>(h, {
 				...options,
+				list: {...options.list, toolbar: queueToolbar({actions: screen.queueActions, choose: screen.choose})},
 				...(screen.detail !== undefined &&
 					!screen.detail.denied &&
 					options.detail?.heading !== undefined && {

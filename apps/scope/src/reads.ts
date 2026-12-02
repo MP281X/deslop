@@ -26,6 +26,7 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
+import type {SourceLogQuery} from '#telemetry/contract.ts'
 import {
 	AppName,
 	DiagnosticQuery,
@@ -208,6 +209,8 @@ const makeReads = Effect.fnUntraced(function* () {
 			})
 		),
 		savedSignOut: () => registry.get(saved.signOut),
+		sourceLogs: (query: SourceLogQuery) =>
+			Client.runtime.atom(Effect.flatMap(Client, call => call('telemetry.searchLogs', query))),
 		trace: Atom.family((id: TraceId) => liveAtom(Client, 'telemetry.trace', {id}))
 	}
 })

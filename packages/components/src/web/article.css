@@ -149,28 +149,6 @@
 	height: 6px;
 }
 
-.design-article-draft {
-	background: var(--design-raised);
-	border: 0;
-	box-sizing: border-box;
-	color: var(--design-ink);
-	font: inherit;
-	line-height: 1.5;
-	min-height: 9em;
-	outline: none;
-	resize: none;
-	width: 100%;
-}
-
-.design-article-draft:focus-visible {
-	outline: 2px solid var(--design-ink);
-	outline-offset: -2px;
-}
-
-.design-article-draft::placeholder {
-	color: var(--design-quiet);
-}
-
 .design-article-report {
 	background: var(--design-surface);
 	border: 1px solid var(--design-rule);
@@ -264,9 +242,14 @@
 	font-size: 13px;
 	background: transparent;
 }
-.design-source-filter,
+/* The chosen source stays in view at every width; its heading and sign-out join it only in the wide rail. */
 .design-filter-heading {
 	display: none;
+}
+@media (width < 1200px) {
+	.design-source-filter > :is(h2, button) {
+		display: none;
+	}
 }
 @media (width >= 1200px) {
 	.design-article-workspace {

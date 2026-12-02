@@ -67,8 +67,8 @@ it('keeps real bucket heights, clips the current extent and shows empty only for
 		0.0001
 	)
 	const chart = callsChart('24h', range, values)
-	assert.strictEqual(chart.summary, 'Peak 1 · 15m buckets')
-	assert.strictEqual(chart.ruler[1], 'Current bucket (partial)')
+	assert.strictEqual(chart.summary, 'Peak 1 · 15m buckets · Current bucket (partial)')
+	assert.deepStrictEqual(chart.ruler, ['−24h', '−18h', '−12h', '−6h', 'now'])
 	const point = Option.getOrThrow(Array.last(historyPoints(chart)))
 	assert.strictEqual(point.at, DateTime.toEpochMillis(partial.from))
 	assert.deepStrictEqual(pointReadout(point, 100).values, ['Calls 1'])

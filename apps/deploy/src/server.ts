@@ -19,6 +19,8 @@ import {liveHostControls} from '#machine/controls.ts'
 import {Machine} from '#machine/server.ts'
 import {metricsHandlers, metricsToolHandlers, metricsTools} from '#metrics/handlers.ts'
 import {Metrics} from '#metrics/server.ts'
+import {pushHandlers} from '#push/handlers.ts'
+import {ServiceAlerts} from '#push/server.ts'
 import icon from '#web/icon.svg'
 
 const toolkit = Toolkit.merge(inventoryTools, metricsTools, exposuresTools)
@@ -67,7 +69,7 @@ const layerServices = Layer.unwrap(
 			onTrue: () => Inventory.layer
 		})
 		return pipe(
-			Machine.layer,
+			Layer.provideMerge(ServiceAlerts.layer, Machine.layer),
 			// Live exposures read port owners from the inventory.
 			Layer.provideMerge(
 				Boolean.match(live, {onFalse: () => Exposures.scratch, onTrue: () => Exposures.layer(directory)})
@@ -83,7 +85,10 @@ runApp({
 	routes: Layer.provide(
 		Layer.mergeAll(
 			signedInFraming,
-			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(inventoryHandlers, metricsHandlers, exposuresHandlers)}),
+			layerRpc({
+				group: RpcContracts,
+				handlers: Layer.mergeAll(inventoryHandlers, metricsHandlers, exposuresHandlers, pushHandlers)
+			}),
 			layerMcp({
 				contracts: toolkit,
 				instructions:

@@ -36,7 +36,23 @@ export function select(search: Search, selection: Selection, pane: Option.Option
 	} satisfies Search
 }
 
-// The bar chooses one app at a time and clears the selection it no longer contains; choosing the chosen app again changes nothing.
+export function logSearch(search: Search, target: {trace: TraceId; span: Option.Option<SpanId>}): Search {
+	return {
+		...search,
+		operation: Option.none(),
+		pane: Option.some(
+			Boolean.match(Option.isSome(target.span), {
+				onFalse: Function.constant('Trace' as const),
+				onTrue: Function.constant('Span' as const)
+			})
+		),
+		side: Option.none(),
+		span: Option.map(target.span, spanId => ({spanId, traceId: target.trace})),
+		trace: Option.some(target.trace)
+	}
+}
+
+// The bar chooses one app at a time and clears the selection it no longer contains.
 export function sourceSearch(search: Search, app: AppName) {
 	if (Option.contains(search.source, app)) return search
 	return {
@@ -184,10 +200,6 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 			const key = {app: entry.app.name, name: entry.operation.name, runtime: entry.operation.runtime}
 			const side = SIDES[entry.operation.runtime]
 			const count = compactCountOf(entry.operation.count)
-			const countWithFailures = Boolean.match(entry.operation.failures > 0, {
-				onFalse: () => count,
-				onTrue: () => `${compactCountOf(entry.operation.failures)}/${count}`
-			})
 			const failure = pipe(
 				entry.operation.traces,
 				Array.findFirst(trace => Option.isSome(trace.failure)),
@@ -198,6 +210,7 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 				onSome: error => `Failed in ${error.span}`
 			})
 			return {
+				count: `${compactCountOf(entry.operation.failures)} / ${count}`,
 				failed: entry.operation.failures > 0,
 				hint: Option.match(failure, {
 					onNone: () => reason,
@@ -207,10 +220,10 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 				item: {
 					id: operationId(key),
 					line: Boolean.match(entry.operation.failures > 0, {onFalse: () => side, onTrue: () => reason}),
-					title: entry.operation.name,
-					trailing: `${countWithFailures} · ${durationOf(entry.operation.p50Ms)}`
+					title: entry.operation.name
 				} satisfies RowData,
-				key
+				key,
+				latency: durationOf(entry.operation.p50Ms)
 			}
 		})
 	)
@@ -276,6 +289,7 @@ export const Message = UiSchema.TaggedEnum({
 	CopyFeedback: {text: Schema.optionalKey(Schema.String)},
 	Diagnostic: DiagnosticUpdate.fields,
 	LogPage: {direction: LogDirection, scope: LogScope},
+	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
 	OpenLink: {url: Schema.String},
 	Operation: {operation: OperationKey},
 	Overview: {range: TimeFrame, result: OverviewRead},

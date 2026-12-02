@@ -1,6 +1,7 @@
-import {Array, Boolean, String} from 'effect'
+import {Array, Boolean, Function, String, Option} from 'effect'
 
 import type {Selection} from '@deslop/components/model'
+import {workbenchStyles} from '@deslop/components/styles'
 import type {TabsOptions} from '@deslop/components/web'
 
 import type {ScopeScreen} from '#app'
@@ -77,6 +78,35 @@ export function operationSection<H, C, S>(
 	ui: ScopeUi<H, C, S>,
 	activeId: Selection['id']
 ) {
+	function columns(count: string, latency: string, heading?: string) {
+		if (ui.operationColumns !== undefined) return ui.operationColumns(host, count, latency, heading)
+		const font = Boolean.match(heading === undefined, {
+			onFalse: () => workbenchStyles.line,
+			onTrue: () => ({...workbenchStyles.figure, fontFamily: 'ui-monospace, monospace'})
+		})
+		return ui.view(
+			host,
+			{
+				style: {
+					alignItems: 'baseline',
+					display: 'flex',
+					flexDirection: 'row',
+					gap: 8,
+					paddingInline: Boolean.match(heading === undefined, {
+						onFalse: () => workbenchStyles.row.paddingInline,
+						onTrue: Function.constant(0)
+					})
+				}
+			},
+			[
+				...Option.toArray(
+					Option.map(Option.fromUndefinedOr(heading), text => ui.text(host, {...workbenchStyles.line, flex: 1}, text))
+				),
+				ui.text(host, font, count),
+				ui.text(host, {...font, minWidth: 52, textAlign: 'right'}, latency)
+			]
+		)
+	}
 	const operations = Array.map(screen.operations, row =>
 		ui.entry(
 			host,
@@ -85,12 +115,14 @@ export function operationSection<H, C, S>(
 			ui.row(host, {
 				active: row.item.id === activeId,
 				item: {...row.item, ...problemDot(row.failed, row.hint)},
-				select: screen.selection.select
+				select: screen.selection.select,
+				trailing: columns(row.count, row.latency)
 			})
 		)
 	)
-	if (ui.listSection !== undefined) return ui.listSection(host, 'operations', 'Operations', operations)
-	return ui.section(host, '', ui.view(host, {key: 'operations'}, operations))
+	const heading = columns('Failures / total', 'p50', 'Operations')
+	if (ui.listSection !== undefined) return ui.listSection(host, 'operations', '', [heading, ...operations])
+	return ui.section(host, '', ui.view(host, {key: 'operations'}, [heading, ...operations]))
 }
 
 export function traceSection<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>, active: boolean) {

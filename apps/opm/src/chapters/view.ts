@@ -11,11 +11,8 @@ export function chapterSearch(screen: OpmScreen) {
 }
 
 export function chapterEmpty<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S>) {
-	const line = Boolean.match(screen.chapters.query === '', {
-		onFalse: Function.constant('No chapters match'),
-		onTrue: Function.constant('No chapters')
-	})
-	return ui.empty(host, {line, mark: ui.mark})
+	if (screen.chapters.query === '') return ui.empty(host, {line: 'No chapters', mark: ui.mark})
+	return ui.message(host, 'No chapters match', [ui.button(host, {label: 'Clear filter', press: screen.clearSearch})])
 }
 
 // The toolbar: the reader's page turns and list, the series menu, and the way out.

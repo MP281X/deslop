@@ -13,7 +13,10 @@ export function serverRow<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 	const active = screen.servers.open === row.id
 	const drawn = ui.row(host, {
 		active,
-		chevron: true,
+		chevron: Boolean.match(active, {
+			onFalse: Function.constant('right' as const),
+			onTrue: Function.constant('down' as const)
+		}),
 		cover: ui.chip(host, {problem: row.item.problem !== undefined, symbol: 'link'}),
 		item: row.item,
 		select: (element, event) => screen.servers.toggle(element, event, row.id),

@@ -1,7 +1,7 @@
 import type {View} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, HashSet, Match, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Function, HashSet, Match, Number, Option, Predicate, Schema, pipe} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
@@ -157,6 +157,14 @@ function shelf(h: H, screen: OpmScreen, half?: CoverHalf) {
 								.children(
 									!compact && cover(h, screen, chapter, coverWidth),
 									systemText<never>(system, chapter.data.title, 'headline'),
+									chapter.arc !== '' &&
+										system
+											.Text<never>()
+											.prop('text', chapter.arc)
+											.prop('modifiers', [
+												{$type: 'font', textStyle: 'caption'},
+												{$type: 'lineLimit', limit: 1}
+											]),
 									systemText<never>(system, chapter.date, 'caption'),
 									systemText<never>(system, chapter.state, 'caption')
 								)
@@ -231,15 +239,16 @@ export function drawingFor(scheme: Scheme) {
 					function list(half?: CoverHalf) {
 						const body = pipe(
 							Match.value(screen),
-							Match.when({waiting: true}, () => system.Progress<never>()),
-							Match.when({chapters: {empty: true}}, () =>
-								unavailable(
-									system,
-									Boolean.match(String.isEmpty(screen.searchText), {
-										onFalse: () => `No results for “${screen.searchText}”`,
-										onTrue: Function.constant('No chapters')
+							// The second half of a spread shelf repeats neither the spinner nor the empty state.
+							Match.when({waiting: true}, () => half !== 'secondary' && system.Progress<never>()),
+							Match.when(
+								{chapters: {empty: true}},
+								() =>
+									half !== 'secondary' &&
+									Boolean.match(screen.chapters.query === '', {
+										onFalse: () => unavailable(system, 'No chapters match', 'Clear filter', screen.clearSearch),
+										onTrue: () => unavailable(system, 'No chapters')
 									})
-								)
 							),
 							Match.orElse(() => shelf(h, screen, half))
 						)

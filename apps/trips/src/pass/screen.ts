@@ -3,7 +3,7 @@ import {Array, Boolean, DateTime, Duration, Function, Option, pipe} from 'effect
 import {clockIn} from '@deslop/runtime/shared/format'
 
 import {dateOf} from '#connections/shared.ts'
-import type {Flight, FlightList, FlightPhase, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightList, FlightPhase, TrackingState, TravelTime} from '#flights/contract.ts'
 import {
 	arrivalClockOf,
 	arrivalOf,
@@ -22,6 +22,16 @@ import {movedOf, row, codeOf, airportByRow, dayAt} from '#itinerary/screen.ts'
 import {changeWords, departureTimes, movedFrom, troubleOf} from '#itinerary/shared.ts'
 import type {Hero} from '#itinerary/shared.ts'
 import {boardsAt, delayOf, spanLabel, stepOf} from '#journey/shared.ts'
+
+const INBOUND_STATES: Record<TrackingState, string> = {
+	airborne: 'In flight',
+	arrived: 'Arrived',
+	cancelled: 'Cancelled',
+	departed: 'Taxiing',
+	diverted: 'Diverted',
+	landed: 'Landed',
+	scheduled: 'Scheduled'
+}
 
 const PASS_PHASES: Partial<Record<FlightPhase, string>> = {
 	airborne: 'In the air',
@@ -139,6 +149,31 @@ export function boardingPass(
 			time: Option.getOrElse(times.value, Function.constant(''))
 		},
 		hero: day.hero,
+		incoming: Option.getOrUndefined(
+			pipe(
+				flight.live,
+				Option.flatMap(live => Option.fromUndefinedOr(live.inbound)),
+				Option.map(incoming =>
+					row(
+						'incoming-aircraft',
+						'Incoming aircraft',
+						`${incoming.from} → ${incoming.to} · ${INBOUND_STATES[incoming.state]}`,
+						pipe(
+							incoming.arrival,
+							Option.filter(() => Option.contains(flight.from.code, incoming.to)),
+							Option.map(at =>
+								Boolean.match(incoming.state === 'arrived', {
+									onFalse: () => `ETA ${clockIn(at, flight.from.timeZone)}`,
+									onTrue: () => clockIn(at, flight.from.timeZone)
+								})
+							),
+							Option.getOrUndefined
+						),
+						{glyph: 'airplane.arrival'}
+					)
+				)
+			)
+		),
 		line: `${date} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
 		note: Option.getOrUndefined(
 			pipe(

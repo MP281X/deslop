@@ -19,14 +19,7 @@ export function bookingSheet<C>(
 	body: SheetOptions<C>['body'],
 	actions: NonNullable<SheetOptions<C>['actions']>
 ): SheetOptions<C> {
-	return {
-		actions,
-		body,
-		dismiss: screen.cancel,
-		label: 'Paste booking',
-		open: screen.pasteOpen,
-		pending: screen.pending
-	}
+	return {actions, body, dismiss: screen.cancel, label: 'Add booking', open: screen.pasteOpen, pending: screen.pending}
 }
 
 export function bookingAction(pending: boolean) {
@@ -51,7 +44,13 @@ export function Workspace<H extends View.HelperBase<never, unknown>, C extends V
 			onFalse: Function.constUndefined,
 			onTrue: () =>
 				Boolean.match(screen.local, {
-					onFalse: () => ui.empty(host, {line: 'Tap to paste a booking', mark: MARK, press: screen.paste}),
+					onFalse: () =>
+						ui.empty(host, {
+							line: 'Paste text or add an image or PDF.',
+							mark: MARK,
+							press: screen.paste,
+							title: 'Add booking'
+						}),
 					onTrue: () => ui.message(host, 'No flights in the saved board', [])
 				})
 		}
@@ -118,6 +117,7 @@ export function Workspace<H extends View.HelperBase<never, unknown>, C extends V
 						}),
 					onTrue: () => ({state: 'loading'})
 				}),
+				...(!screen.local && quiet === undefined && {top: ui.caption(host, 'Paste text or add an image or PDF.')}),
 				title: 'Trips',
 				toolbar: screen.toolbar
 			},

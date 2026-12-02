@@ -78,6 +78,16 @@ function cover<H, C, S>(host: H, ui: DeployUi<H, C, S>, item: InventoryItem, siz
 
 type ListApp = DeployScreen['list'][number]
 
+export function filteredInventory(screen: DeployScreen, matches: (text: string) => boolean) {
+	return {
+		...screen,
+		list: Array.filter(screen.list, app => matches(`${app.item.name} ${app.title} ${app.line}`)),
+		machine: Option.getOrUndefined(
+			Option.filter(Option.fromUndefinedOr(screen.machine), machine => matches(machine.name))
+		)
+	}
+}
+
 function rowActions(screen: DeployScreen, app: ListApp) {
 	return Option.getOrUndefined(
 		Option.map(app.menu, menu => ({

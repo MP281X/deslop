@@ -1,17 +1,15 @@
-import {Array, Boolean, Function, Match, Option, Schema, pipe} from 'effect'
-import type {DateTime} from 'effect'
+import {Array, Boolean, Function, Option, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {UserId} from '@deslop/runtime/shared/auth'
-import {ageOf, clockOf, dayOf} from '@deslop/runtime/shared/format'
 
 import {AuthReadFailure, readValue} from '#reads'
 
 import {ListedSession} from './contract.ts'
-import {browserOf, deviceOf} from './shared.ts'
+import {deviceOf} from './shared.ts'
 
-import {Mark, empty, lineOf, loading, problem, row} from '#people/screen.ts'
+import {Mark, empty, loading, problem, row} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
 
 const SessionsRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(ListedSession)})
@@ -25,7 +23,7 @@ export const sessionsMessages = {
 	Sessions: {result: SessionsRead, viewer: UserId}
 }
 
-export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc) {
+export function sessionEntries(sessions: SessionsRead) {
 	const rows = Option.getOrUndefined(readValue(sessions))
 	if (rows === undefined && AsyncResult.isInitial(sessions)) return loading('sessions', 3)
 	const notices = problem(sessions, 'sessions')
@@ -33,33 +31,18 @@ export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc) {
 	if (Array.isReadonlyArrayEmpty(rows)) return [empty('No browser sessions'), ...notices]
 	return [
 		...Array.map(rows, session => {
-			const address = Option.getOrUndefined(session.address)
-			const device = Option.getOrUndefined(deviceOf(session.browser))
-			const expires = `Expires ${dayOf(session.expiresAt, now)}, ${clockOf(session.expiresAt)}`
-			const activity = Option.match(session.lastActivityAt, {
-				onNone: Function.constant('No activity recorded'),
-				onSome: at => `Used ${ageOf(at, now)}`
-			})
+			const address = Option.getOrElse(session.address, Function.constant('Unknown IP'))
+			const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
 			return row({
 				current: session.current,
-				item: {
-					id: session.id,
-					line: Boolean.match(session.current, {onFalse: () => address ?? '', onTrue: Function.constant('')}),
-					summary: lineOf([session.current && address, expires]),
-					title: lineOf([browserOf(session.browser), device]),
-					trailing: activity
-				},
+				item: {id: session.id, line: '', title: address},
 				mark: Mark.cases.Device.make({
-					device: pipe(
-						Match.value(device),
-						Match.when(undefined, Function.constant('browser' as const)),
-						Match.when('Android', Function.constant('android' as const)),
-						Match.when('Linux', Function.constant('linux' as const)),
-						Match.when('Windows', Function.constant('windows' as const)),
-						Match.orElse(Function.constant('apple' as const))
-					)
+					device: Boolean.match(device === 'iPhone' || device === 'iPad' || device === 'Android', {
+						onFalse: Function.constant('computer'),
+						onTrue: Function.constant('phone')
+					})
 				}),
-				session: {address: address ?? 'Unknown IP', device: device ?? 'Browser'}
+				session: {address, device}
 			} satisfies AuthRow)
 		}),
 		...notices

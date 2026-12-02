@@ -15,7 +15,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import {AiUsageWindow} from '#ai-metering/contract.ts'
+import {AiUsageWindow, SetBudget} from '#ai-metering/contract.ts'
 import {AiSetKey} from '#ai-proxy/contract.ts'
 import {McpUsageWindow, ServerId, ServerUrl, WatchedConnection} from '#connections/contract.ts'
 import type {ServerIdentity} from '#connections/contract.ts'
@@ -134,6 +134,7 @@ export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
 	AddServer: {period: TimeFrame, url: Entry},
 	Connect: {id: ServerId, period: TimeFrame},
+	SaveBudget: {input: SetBudget},
 	SaveKey: {input: AiSetKey}
 })
 
@@ -161,6 +162,10 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 			const actionAtom = reads.runtime.fn(
 				Effect.fnUntraced(function* (request: Action) {
 					if (Action.isAnyOf(['Connect'])(request)) return Option.some({id: request.id, period: request.period})
+					if (Action.isAnyOf(['SaveBudget'])(request)) {
+						yield* writeOutcome((yield* reads.client)('ai-metering.setBudget', request.input))
+						return Option.none<{id: ServerId; period: TimeFrame}>()
+					}
 					if (Action.isAnyOf(['SaveKey'])(request)) {
 						yield* writeOutcome((yield* reads.client)('ai-proxy.setKey', request.input))
 						return Option.none<{id: ServerId; period: TimeFrame}>()

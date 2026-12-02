@@ -17,6 +17,7 @@ export default {
 	name: 'Auth',
 	orientation: 'default',
 	platforms: ['ios'],
+	plugins: ['expo-notifications'],
 	scheme: origins.scheme,
 	slug: 'auth',
 	userInterfaceStyle: 'automatic',

@@ -40,8 +40,8 @@ import {
 	traceRow
 } from './results.ts'
 
-import {Log, Span, TelemetryError, TraceId, appName, rangeStart, sideOf} from '#telemetry/contract.ts'
-import type {AppName, LogCursor, ServiceName, SpanLocator} from '#telemetry/contract.ts'
+import {SourceLog, Log, Span, TelemetryError, TraceId, appName, rangeStart, sideOf} from '#telemetry/contract.ts'
+import type {AppName, LogCursor, ServiceName, SpanLocator, SourceLogQuery} from '#telemetry/contract.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
 // An absent locator is a successful storage read, not a storage error.
@@ -180,6 +180,24 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			)
 		})
 
+		const sourceLogs = SqlSchema.findAll({
+			Request: Schema.Struct({
+				cutoff: LatencyQuery.fields.cutoff,
+				services: Schema.Array(Span.fields.service),
+				text: Schema.String
+			}),
+			Result: SourceLog,
+			execute: query => sql`
+				SELECT logs.id, logs.message, traces.name AS operation,
+					nullif(lower(hex(traces.traceId)), '') AS trace, nullif(lower(hex(named.span)), '') AS span, named.name AS spanName
+				${telemetry.fragments.logFrom}
+				LEFT JOIN spans AS named ON named.trace = logs.trace AND named.span = logs.span
+				WHERE resources.service IN ${sql.in(query.services)} AND logs.time >= ${query.cutoff}
+					AND logs.id IN (SELECT rowid FROM log_search WHERE log_search MATCH ${`message : ${phrase(query.text)}`})
+				ORDER BY logs.time DESC, logs.id LIMIT 50
+			`
+		})
+
 		return {
 			findTraces: Effect.fn('Search.findTraces')(function* (input: FindTracesParams) {
 				const page = pageOf(
@@ -315,6 +333,11 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					}),
 					nextCursor: Option.map(page.last, Struct.pick(['id', 'time']))
 				} satisfies LogsAnswer
+			}, asTelemetryError),
+			sourceLogs: Effect.fn('Search.sourceLogs')(function* (input: SourceLogQuery) {
+				const services = Option.getOrElse(yield* servicesOf(Option.some(input.app)), Array.empty<ServiceName>)
+				if (Array.isReadonlyArrayEmpty(services)) return []
+				return yield* sourceLogs({cutoff: rangeStart(input.range, yield* DateTime.now), services, text: input.text})
 			}, asTelemetryError)
 		}
 	})

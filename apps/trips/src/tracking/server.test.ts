@@ -138,8 +138,9 @@ function ticket(now: DateTime.Utc, id: FlightId, confirmation: string) {
 
 it.layer(NodeServices.layer)(test =>
 	test.effect(
-		'two tickets share their flight and inbound lookups, even when the inbound gap runs past the request deadline',
+		'two on-time tickets share their flight and inbound lookups, even when the inbound gap runs past the request deadline',
 		Effect.fnUntraced(function* () {
+			yield* TestClock.adjust('15 days')
 			const now = yield* DateTime.now
 			const tickets: Flight[] = [
 				ticket(now, FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'), 'ABC123'),
@@ -149,7 +150,7 @@ it.layer(NodeServices.layer)(test =>
 				cancelled: false,
 				destination: {code_iata: 'LHR'},
 				diverted: false,
-				estimated_out: DateTime.formatIso(DateTime.addDuration(now, Duration.minutes(230))),
+				estimated_out: DateTime.formatIso(DateTime.addDuration(now, Duration.hours(3))),
 				fa_flight_id: 'BAW553-1761600000-schedule-0001',
 				gate_origin: 'B12',
 				inbound_fa_flight_id: 'BAW552-1761590000-schedule-0001',
@@ -157,10 +158,13 @@ it.layer(NodeServices.layer)(test =>
 				scheduled_out: DateTime.formatIso(DateTime.addDuration(now, Duration.hours(3)))
 			})
 			const inbound = yield* Schema.decodeEffect(FaFlight)({
+				actual_off: DateTime.formatIso(now),
 				cancelled: false,
+				destination: {code_iata: 'FCO'},
 				diverted: false,
 				estimated_in: DateTime.formatIso(DateTime.addDuration(now, Duration.minutes(160))),
 				fa_flight_id: 'BAW552-1761590000-schedule-0001',
+				origin: {code_iata: 'LHR'},
 				scheduled_in: DateTime.formatIso(DateTime.addDuration(now, Duration.minutes(110)))
 			})
 			const lookups = MutableRef.make(0)
@@ -238,6 +242,7 @@ it.layer(NodeServices.layer)(test =>
 	test.effect(
 		'two late flights waiting for the same plane ask about it once',
 		Effect.fnUntraced(function* () {
+			yield* TestClock.adjust('15 days')
 			const now = yield* DateTime.now
 			const first = ticket(now, FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'), 'ABC123')
 			const second = Flight.make({
@@ -308,15 +313,11 @@ it.layer(NodeServices.layer)(test =>
 
 it.layer(NodeServices.layer)(test =>
 	test.effect(
-		'a manual check admits a flight before its next scheduled check, but shares admission with other checks',
+		'a manual check shares admission, saving the booked gate without an inbound lookup above monthly pace',
 		Effect.fnUntraced(function* () {
 			const now = yield* DateTime.now
 			const booking = ticket(now, FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'), 'ABC123')
-			const report = {
-				...(yield* lateReport(now, booking.number)),
-				gate_origin: Option.some('B12'),
-				inbound_fa_flight_id: Option.none()
-			}
+			const report = {...(yield* lateReport(now, booking.number)), gate_origin: Option.some('B12')}
 			const first = Flight.make({
 				...Struct.pick(booking, Struct.keys(Flight.fields)),
 				live: Option.some(flightTracking({...report, gate_origin: Option.some('A9')}, now, Option.none()))
@@ -356,7 +357,7 @@ it.layer(NodeServices.layer)(test =>
 										return {flights: [report]}
 									})
 								),
-								operation: Option.none()
+								operation: Option.some(() => Effect.die('Above pace, only the booked flight can spend a lookup.'))
 							})
 						),
 						Layer.provide(layerDataStore(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()))

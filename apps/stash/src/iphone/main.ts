@@ -41,6 +41,7 @@ import {filterPills, noteRow, noteSplit, systemSheet, unavailable} from '@deslop
 import {recycled, systemText} from '@deslop/components/native/recycled'
 import {NativeField} from '@deslop/components/native/search-binding'
 import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
+import {writingField} from '@deslop/components/native/writing-field'
 import {hues, palettes} from '@deslop/components/styles'
 import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
@@ -149,22 +150,13 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 			retry: (_h, stash, text) => unavailable(system, text, 'Retry', stash.retry),
 			section: (h, title, child) => hosted(h, system, components.section(h, title, child)),
 			sheet: (h, stash) => ({
-				body: NativeField(h, {
+				body: writingField(h, system, {
+					autoFocus: true,
+					input: stash.draftInput,
 					key: 'draft',
-					view: field =>
-						field.bind(
-							stash.draftInput(
-								system
-									.Field<never>()
-									.prop('axis', 'vertical')
-									.prop('autoFocus', true)
-									.prop('maxLength', 20_000)
-									.prop('placeholder', 'Write a note')
-									.prop('text', field.id),
-								'textChange'
-							),
-							stash.draft
-						)
+					label: 'Write a note',
+					maxLength: 20_000,
+					value: stash.draft
 				}),
 				height: 0.8,
 				toolbar: {actions: stash.composeActions, choose: stash.choose}
@@ -191,7 +183,7 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 									unavailable(system, options.list.state.text, 'Retry', options.list.state.retry),
 								!stash.stale &&
 									stash.queueNotice === 'no-match' &&
-									unavailable(system, 'No notes match', 'Clear filters', stash.clearFilters),
+									unavailable(system, 'No notes match', 'Clear filter', stash.clearFilters),
 								!stash.stale &&
 									stash.queueNotice === 'failed' &&
 									unavailable(system, 'Couldn’t load notes', 'Retry', stash.retry),

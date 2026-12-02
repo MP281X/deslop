@@ -103,6 +103,7 @@ export function boardingPassView<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen:
 					]),
 				onSome: draw => draw(host, pass)
 			}),
+			...present(pass.incoming, found => flightRow(host, ui, screen, found, {wide: false})),
 			Option.match(Option.fromUndefinedOr(ui.timeline), {
 				onNone: () =>
 					ui.section(

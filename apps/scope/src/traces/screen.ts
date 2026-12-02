@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Boolean, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
+import {Predicate, Array, Boolean, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -245,4 +245,17 @@ export function detailOf(options: {
 			Option.getOrElse(Function.constant(label))
 		)
 	}
+}
+
+export function resize(event: string, payload: unknown) {
+	const key = Boolean.match(event === 'globalEvent', {
+		onFalse: Function.constant('layout' as const),
+		onTrue: Function.constant('onGeometryChange' as const)
+	})
+	if (!Predicate.hasProperty(payload, key)) return Option.none<number>()
+	const measured = payload[key]
+	if (Predicate.hasProperty(measured, 'width') && Predicate.isNumber(measured.width)) {
+		return Option.some(measured.width)
+	}
+	return Option.none<number>()
 }

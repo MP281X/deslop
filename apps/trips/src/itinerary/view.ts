@@ -324,19 +324,7 @@ export function itineraryRows<H extends View.HelperBase<never, unknown>, C exten
 }
 
 export function flightRail<C>(options: ListOptions<C>): ListOptions<C> {
-	const list = {
-		...options.list,
-		leading: undefined,
-		toolbar: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(options.list.toolbar), toolbar => ({
-				...toolbar,
-				actions: Array.map(toolbar.actions, action => {
-					if (action.id === 'paste') return {...action, label: 'Add booking', symbol: 'plus' as const}
-					return action
-				})
-			}))
-		)
-	}
+	const list = {...options.list, leading: undefined}
 	if (options.detail?.toolbar === undefined) return {...options, list}
 	const [links, travel] = pipe(
 		options.detail.toolbar.actions,

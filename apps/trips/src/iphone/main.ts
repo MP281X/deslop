@@ -286,7 +286,6 @@ const App = TripsApp(Native.vocabulary, (host, workspace) =>
 					[components.button(h, {disabled: screen.pending, label: 'Cancel', press: screen.cancel})]
 				),
 				height: 0.6,
-				label: 'Add booking',
 				toolbar: {
 					actions: [
 						{

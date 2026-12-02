@@ -1,5 +1,4 @@
-import type {DateTime} from 'effect'
-import {Context, Effect, Function, Layer, Option, Schema, Stream, String, pipe} from 'effect'
+import {Context, DateTime, Effect, Function, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -9,12 +8,13 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AiCall, AiUsageBucket, AiUsageQuery} from './contract.ts'
-import type {AiUsageEntry, SpendSource} from './contract.ts'
+import {AiCall, AiUsageBucket, AiUsageQuery, Month, MonthlyBudget, PayerBudget} from './contract.ts'
+import type {AiUsageEntry, SpendSource, SetBudget} from './contract.ts'
 import {observation} from './observation.ts'
 import {totalsOf} from './response.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
+import type {UsageRange} from '#usage/contract.ts'
 import {shareUsageWindows, usageWindow} from '#usage/window.ts'
 
 // AiProxy's migrations (ai_migrations) own the AI tables.
@@ -44,6 +44,28 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				FROM ${sql(AiCall.table)} WHERE owner = ${query.owner} AND at >= ${query.from} AND at < ${query.to}
 				GROUP BY 1, spendSource, provider, app, model ORDER BY 1, spendSource, provider, app, model
 			`
+		})
+		const budgets = SqlSchema.findAll({
+			Request: Schema.Struct({
+				from: Schema.DateTimeUtcFromMillis,
+				month: Month,
+				owner: AiCall.fields.owner,
+				to: Schema.DateTimeUtcFromMillis
+			}),
+			Result: PayerBudget,
+			execute: q => sql`
+				WITH spend AS (
+					SELECT spendSource, total(costUsd) costUsd, sum(estimated) estimatedCalls, sum(1-costKnown) unknownCostCalls
+					FROM ai_calls WHERE owner = ${q.owner} AND at >= ${q.from} AND at < ${q.to} GROUP BY spendSource
+				), limits AS (SELECT spendSource, amount FROM ${sql(MonthlyBudget.table)} WHERE owner = ${q.owner} AND month = ${q.month})
+				SELECT spendSource, amount, coalesce(costUsd,0) costUsd, coalesce(estimatedCalls,0) estimatedCalls,
+					coalesce(unknownCostCalls,0) unknownCostCalls FROM spend FULL JOIN limits USING (spendSource) ORDER BY spendSource
+			`
+		})
+		const saveBudget = SqlSchema.void({
+			Request: MonthlyBudget.insert,
+			execute: q => sql`INSERT INTO ${sql(MonthlyBudget.table)} ${sql.insert(q)}
+				ON CONFLICT (owner, month, spendSource) DO UPDATE SET amount = excluded.amount`
 		})
 		const saveUsage = Effect.fnUntraced(function* (
 			id: UserId,
@@ -78,14 +100,25 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				withReactivity
 			)
 		})
-		const reports = yield* shareUsageWindows((scope: {readonly id: UserId; readonly period: TimeFrame}) =>
-			usageWindow(scope.period, {aiUsage: [scope.id]}, range =>
-				Effect.mapBoth(listBuckets({...range, owner: scope.id}), {
-					onFailure: cause =>
-						AuthError.make({cause, error: 'temporarily_unavailable', message: 'AI usage storage failed'}),
-					onSuccess: series => ({series, totals: totalsOf(series)})
-				})
+		const report = Effect.fnUntraced(
+			function* (owner: UserId, range: UsageRange) {
+				const from = DateTime.startOf(range.sampledAt, 'month')
+				const month = String.slice(0, 7)(DateTime.formatIso(from))
+				const series = yield* listBuckets({...range, owner})
+				return {
+					budgets: yield* budgets({from, month, owner, to: DateTime.add(from, {months: 1})}),
+					month,
+					series,
+					totals: totalsOf(series)
+				}
+			},
+			sql.withTransaction,
+			Effect.mapError(cause =>
+				AuthError.make({cause, error: 'temporarily_unavailable', message: 'AI usage storage failed'})
 			)
+		)
+		const reports = yield* shareUsageWindows((scope: {readonly id: UserId; readonly period: TimeFrame}) =>
+			usageWindow(scope.period, {aiUsage: [scope.id]}, range => report(scope.id, range))
 		)
 		return {
 			// `accepted`: the provider took the request (2xx), so a direct key's payer is known even if its usage never arrives.
@@ -99,6 +132,14 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					saveUsage(id, provider, entry, payer, final)
 				)
 			}),
+			setBudget: Effect.fn('AiMetering.setBudget')((owner: UserId, input: SetBudget) =>
+				pipe(
+					saveBudget({...input, owner}),
+					Reactivity.mutation({aiUsage: [owner]}),
+					withReactivity,
+					Effect.mapError(cause => AuthError.make({cause, message: 'Could not save monthly budget'}))
+				)
+			),
 			usage: (id: UserId, period: TimeFrame) =>
 				Stream.withSpan(reports({id, period}), 'AiMetering.usage', {
 					attributes: {period, 'rpc.stream': true, userId: id}

@@ -21,7 +21,7 @@ import {connectionsFields, connectionsMessages} from '#connections/screen.ts'
 import {ConnectReturn} from '#grants/contract.ts'
 import {readPane} from '#usage/screen.ts'
 
-const ACTION_NAMES = ['AddServer', 'Connect', 'SaveKey'] as const
+const ACTION_NAMES = ['AddServer', 'Connect', 'SaveBudget', 'SaveKey'] as const
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
 // The screen's model and messages: each feature's part, and the page's own. The shell owns the clock and the redirect to sign in.
@@ -98,6 +98,9 @@ export const definition = Component.define({
 export const update = definition.update({
 	Account: ($, message) => $.evolve({account: message.result}),
 	ActionFailed: ($, message) => {
+		if (message.action === 'SaveBudget' && $.model.budget !== undefined) {
+			return $.evolve({budget: {...$.model.budget, error: message.error}, busy: false})
+		}
 		if (message.action === 'SaveKey' && $.model.dialog !== undefined) {
 			return $.evolve({busy: false, dialog: {...$.model.dialog, error: message.error}})
 		}
@@ -107,6 +110,7 @@ export const update = definition.update({
 		return $.evolve({busy: false, fieldError: message.error})
 	},
 	ActionFinished: ($, message) => {
+		if (message.action === 'SaveBudget') return $.evolve({budget: undefined, busy: false})
 		if (message.action === 'SaveKey') return $.evolve({busy: false, dialog: undefined})
 		const completion = completeConnect(message.result)
 		const done = $.evolve({
@@ -124,6 +128,42 @@ export const update = definition.update({
 		return $.evolve({aiUsage: message.result})
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(GatewayRoute, GatewayRoute.Home({search: {}})))),
+	BudgetCancelled: $ => {
+		if ($.model.busy) return $.model
+		return $.evolve({budget: undefined})
+	},
+	BudgetChoosing: $ => $.evolve({choosingBudget: !$.model.choosingBudget}),
+	BudgetEdited: ($, msg) => {
+		if ($.model.budget === undefined || $.model.busy) return $.model
+		return $.evolve({budget: {...$.model.budget, amount: msg.amount, error: undefined}})
+	},
+	BudgetOpened: ($, msg) => {
+		const report = Option.getOrUndefined(AsyncResult.value($.model.aiUsage))?.report
+		if (report === undefined || $.model.busy || isSavedRead($.model.aiUsage)) return $.model
+		const amount = pipe(
+			report.budgets,
+			Array.findFirst(row => row.spendSource === msg.spendSource),
+			Option.flatMap(row => row.amount),
+			Option.map(value => `${value}`),
+			Option.getOrElse(Function.constant(''))
+		)
+		return $.evolve({budget: {amount, month: report.month, spendSource: msg.spendSource}, choosingBudget: false})
+	},
+	BudgetSaved: $ => {
+		if ($.model.budget === undefined || $.model.busy) return $.model
+		const amount = Option.getOrUndefined(Schema.decodeOption(Schema.FiniteFromString)($.model.budget.amount))
+		// Up to twelve whole digits and cents, so the saved amount reopens as the same digits.
+		if (amount === undefined || Option.isNone(String.match(/^\d{1,12}(?:\.\d{1,2})?$/u)($.model.budget.amount))) {
+			return $.evolve({budget: {...$.model.budget, error: 'Enter a monthly amount in USD.'}})
+		}
+		return $.evolve({busy: true}).run(
+			runAction(
+				Action.cases.SaveBudget.make({
+					input: {amount, month: $.model.budget.month, spendSource: $.model.budget.spendSource}
+				})
+			)
+		)
+	},
 	CancelKey: $ => {
 		if ($.model.busy) return $.model
 		return $.evolve({dialog: undefined})

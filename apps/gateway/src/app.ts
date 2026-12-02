@@ -1,7 +1,20 @@
 import {Router, Subscription} from '@effect/ui'
 import type {View, Component} from '@effect/ui'
 
-import {Array, Boolean, Function, Option, Predicate, Redacted, Schema, Stream, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	DateTime,
+	Function,
+	Option,
+	Predicate,
+	Redacted,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -17,7 +30,7 @@ import {timeFrameMenu} from '@deslop/runtime/shared/time'
 import type {Entry} from './reads.ts'
 import {GatewayReads, GatewayRoute, openedServerOf, periodOf} from './reads.ts'
 
-import {SpendGroup, SpendMetric, payerRows, spendReport} from '#ai-metering/screen.ts'
+import {monthBudgets, payerName, SpendGroup, SpendMetric, payerRows, spendReport} from '#ai-metering/screen.ts'
 import {AiKeySecret, KEY_MESSAGE, keyProvider} from '#ai-proxy/contract.ts'
 import {credentialAction, keyRows} from '#ai-proxy/screen.ts'
 import type {ServerId} from '#connections/contract.ts'
@@ -43,7 +56,9 @@ const Screen = definition.make({
 	init: initial => ({
 		account: AsyncResult.initial(),
 		aiUsage: AsyncResult.initial(),
+		budget: undefined,
 		busy: false,
+		choosingBudget: false,
 		connectFeedback: undefined,
 		copyFeedback: undefined,
 		copyVersion: 0,
@@ -93,6 +108,23 @@ const Screen = definition.make({
 			adding: model.busy && model.dialog === undefined && model.connectFeedback?.outcome !== 'connecting',
 			aiUsage: {
 				...aiUsage,
+				budgetReadOnly: isSavedRead(model.aiUsage),
+				budgets: whenReady(aiUsage.value, monthBudgets),
+				cancelBudget: p.part((el, event: string) => el.on(event, Message.BudgetCancelled())),
+				chooseBudget: p.part((el, event: string) => el.on(event, Message.BudgetChoosing())),
+				choosingBudget: model.choosingBudget,
+				editBudget: p.part((el, event: string) =>
+					el.on(event, (payload: unknown) => {
+						if (Predicate.hasProperty(payload, 'text') && Predicate.isString(payload.text)) {
+							return Message.BudgetEdited({amount: payload.text})
+						}
+						if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
+							return Message.BudgetEdited({amount: payload.value})
+						}
+						return undefined
+					})
+				),
+				editor: whenReady(model.budget, budget => ({...budget, label: payerName(budget.spendSource)})),
 				focus: p.part((el, event: string, focus: Model['spendFocus']) => el.on(event, Message.SpendFocused({focus}))),
 				grouped: p.part((el, event: string, group: NonNullable<Model['spendGroup']>) =>
 					el.on(event, Message.SpendGrouped({group}))
@@ -101,6 +133,10 @@ const Screen = definition.make({
 					el.on(event, Message.SpendMeasured({metric}))
 				),
 				metric: model.spendMetric,
+				month: whenReady(aiUsage.value, value => DateTime.formatUtc(value.range.sampledAt, {month: 'long'})),
+				openBudget: p.part((el, event: string, spendSource: NonNullable<Model['budget']>['spendSource']) =>
+					el.on(event, Message.BudgetOpened({spendSource}))
+				),
 				pick: p.part((el, event: string) =>
 					el.on(event, change => {
 						if (!Predicate.hasProperty(change, 'selection')) return undefined
@@ -112,7 +148,8 @@ const Screen = definition.make({
 				report: whenReady(aiUsage.value, value =>
 					spendReport(value, periodOf(model.route), model.spendMetric, model.spendGroup, model.spendFocus)
 				),
-				rows: whenReady(aiUsage.value, payerRows)
+				rows: whenReady(aiUsage.value, payerRows),
+				saveBudget: p.part((el, event: string) => el.on(event, Message.BudgetSaved()))
 			},
 			back: p.part((el, event: string) => el.on(event, Message.Back())),
 			busy: model.busy,

@@ -76,7 +76,15 @@ export function Row<M, R>(
 			Option.match(Option.fromUndefinedOr(options.trailing), {
 				onNone: () => item.trailing !== undefined && systemText<M>(ui, item.trailing, 'subheadline'),
 				onSome: child => hosted(h, ui, child)
-			})
+			}),
+			(options.chevron === 'right' || options.chevron === 'down') &&
+				ui
+					.Image<M>()
+					.prop('systemName', `chevron.${options.chevron}`)
+					.prop('modifiers', [
+						{$type: 'font', textStyle: 'footnote', weight: 'semibold'},
+						{$type: 'foregroundStyle', style: {color: palette.quiet, type: 'color'}}
+					])
 		)
 	if (placement === 'list' || placement === 'menu') return label
 	return systemRow(

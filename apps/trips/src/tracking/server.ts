@@ -26,16 +26,7 @@ import {Lookups} from './contract.ts'
 import type {TrackingResult, FaFlights} from './contract.ts'
 import {makeInboundReads, FlightAware} from './flightaware.ts'
 import {migrations} from './migrations.ts'
-import {
-	designatorOf,
-	flightTracking,
-	inboundOf,
-	isDue,
-	lateness,
-	lookupKey,
-	pickFlight,
-	trackingIdentity
-} from './status.ts'
+import {designatorOf, flightTracking, inboundOf, isDue, lookupKey, pickFlight, trackingIdentity} from './status.ts'
 
 import {latestBoard, retryBoard} from '#flights/board.ts'
 import {FlightsError, Flight, TripNumber} from '#flights/contract.ts'
@@ -83,25 +74,6 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			execute: month => sql`DELETE FROM ${sql(Lookups.table)} WHERE month <> ${month}`
 		})
 
-		const spend = pipe(
-			Effect.gen(function* () {
-				const month = String.slice(0, 7)(DateTime.formatIso(yield* DateTime.now))
-				const calls = Option.match(yield* findLookups(month), {onNone: Function.constant(0), onSome: row => row.calls})
-				if (calls >= MONTHLY_LOOKUPS) {
-					return yield* TrackingRefusalError.make({
-						message: `FlightAware's ${MONTHLY_LOOKUPS} lookups for ${month} are used up.`,
-						reason: 'spent'
-					})
-				}
-				yield* forgetOtherMonths(month)
-				yield* saveLookups({calls: calls + 1, month})
-			}),
-			sql.withTransaction,
-			Effect.catchTag(['SqlError', 'SchemaError'], cause =>
-				Effect.fail(FlightsError.make({cause, message: 'The lookup count could not be saved.'}))
-			)
-		)
-
 		// After FlightAware fails, every flight waits ten minutes rather than spend the month's lookups on an outage.
 		const flightsPausedUntil = yield* Ref.make(Option.none<DateTime.Utc>())
 		const flightsPaused = Effect.fnUntraced(function* (now: DateTime.Utc) {
@@ -113,7 +85,8 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		const ask = Effect.fnUntraced(function* <E>(
 			request: Option.Option<Effect.Effect<FaFlights, E>>,
 			now: DateTime.Utc,
-			what: string
+			what: string,
+			inbound = false
 		) {
 			const found = yield* Option.match(request, {
 				onNone: () => FlightsError.make({message: 'The server has no FlightAware key.'}),
@@ -125,7 +98,40 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 					reason: 'paused'
 				})
 			}
-			yield* spend
+			yield* pipe(
+				Effect.gen(function* () {
+					const current = yield* DateTime.now
+					const month = String.slice(0, 7)(DateTime.formatIso(current))
+					const calls = Option.match(yield* findLookups(month), {
+						onNone: Function.constant(0),
+						onSome: row => row.calls
+					})
+					const start = DateTime.startOf(current, 'month')
+					if (
+						inbound &&
+						calls >
+							(MONTHLY_LOOKUPS * Duration.toMillis(DateTime.distance(start, current))) /
+								Duration.toMillis(DateTime.distance(start, DateTime.add(start, {months: 1})))
+					) {
+						return yield* TrackingRefusalError.make({
+							message: 'Remaining lookups are reserved for booked flights.',
+							reason: 'spent'
+						})
+					}
+					if (calls >= MONTHLY_LOOKUPS) {
+						return yield* TrackingRefusalError.make({
+							message: `FlightAware's ${MONTHLY_LOOKUPS} lookups for ${month} are used up.`,
+							reason: 'spent'
+						})
+					}
+					yield* forgetOtherMonths(month)
+					yield* saveLookups({calls: calls + 1, month})
+				}),
+				sql.withTransaction,
+				Effect.catchTag(['SqlError', 'SchemaError'], cause =>
+					Effect.fail(FlightsError.make({cause, message: 'The lookup count could not be saved.'}))
+				)
+			)
 			return yield* pipe(
 				found,
 				Effect.timeout('20 seconds'),
@@ -155,17 +161,17 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 
 		const inbounds = yield* makeInboundReads(
 			Effect.fnUntraced(function* (id, now) {
-				return pipe(
+				return Array.findFirst(
 					(yield* Semaphore.withPermit(
 						turns,
 						ask(
 							Option.map(flightAware.operation, operation => operation(id)),
 							now,
-							`the plane flying in as ${id}`
+							`the plane flying in as ${id}`,
+							true
 						)
 					)).flights,
-					Array.findFirst(candidate => candidate.fa_flight_id === id),
-					Option.flatMap(lateness)
+					candidate => candidate.fa_flight_id === id
 				)
 			})
 		)
@@ -214,11 +220,11 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 								const found = Option.getOrUndefined(pickFlight(observation.answer.flights, item))
 								if (found === undefined) return 'empty' as const
 
-								const late = yield* Option.match(inboundOf(found, item), {
+								const inbound = yield* Option.match(inboundOf(found), {
 									onNone: () => Effect.succeedNone,
 									onSome: id => inbounds.get(id, now)
 								})
-								const live = Option.some(flightTracking(found, now, item.live, late))
+								const live = Option.some(flightTracking(found, now, item.live, inbound))
 								yield* flights.replace(item, Flight.make({...Struct.pick(item, Struct.keys(Flight.fields)), live}))
 								if (item.id === requested) {
 									const saved = Option.getOrUndefined(yield* flights.find(item.id))
