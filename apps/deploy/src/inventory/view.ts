@@ -18,6 +18,7 @@ import {itemOwner, workloadName} from './shared.ts'
 import {menuItems} from '#app-detail/screen.ts'
 import {MACHINE} from '#machine/screen.ts'
 import {load} from '#machine/view.ts'
+import type {Fact} from '#machine/view.ts'
 import {historyChart, historyNotices, workloadCharts} from '#metrics/view.ts'
 
 const appMarks: Readonly<Record<string, string>> = {
@@ -185,7 +186,7 @@ export function appRows<H, C, S>(
 	ui: DeployUi<H, C, S>
 ) {
 	const scope = scopePath(app.item, screen.range)
-	const facts = [
+	const facts: readonly Fact[] = [
 		...Boolean.match(app.scheduled, {
 			onFalse: () => [
 				{label: 'Memory', value: app.memory},
