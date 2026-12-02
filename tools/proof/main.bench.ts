@@ -198,7 +198,7 @@ const main = Effect.gen(function* () {
 		'| App | Phase | Samples | p50 ms | p95 ms |',
 		'| --- | --- | ---: | ---: | ---: |',
 		`| Scope | Cold server startup (spawn → listening) | ${COUNT} | ${percentiles(Array.map(result.measurements, item => item.startupMs))} |`,
-		`| Scope | Cold first typed frame (call → decoded projection) | ${COUNT} | ${percentiles(Array.map(result.measurements, item => item.firstMs))} |`,
+		`| Scope | Cold first typed frame (new socket → decoded projection) | ${COUNT} | ${percentiles(Array.map(result.measurements, item => item.firstMs))} |`,
 		`| Scope | Warm typed log read (same socket) | ${COUNT} | ${percentiles(Array.map(result.measurements, item => item.warmMs))} |`,
 		''
 	])

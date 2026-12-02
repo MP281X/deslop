@@ -65,8 +65,8 @@ To update Stash's FFmpeg, ffprobe or yt-dlp or Deploy's Caddy, take the upstream
 
 ## Build measurements
 
-After `vp run build`, run `vp run measure`. It prints the same report Verify writes to its job summary. The numbers are informational; they never gate release. A nonmatching size reference is shown as a dash.
+After `vp run build`, run `vp run measure`. It prints the same report Verify writes to its job summary. The numbers are informational; the measurement step has a two-minute limit and a failure does not fail Verify. A nonmatching size reference is shown as a dash.
 
 Web bytes sum the separately gzipped files in the static JS/CSS entry graph (including preloads, not lazy routes, fonts, or install assets). iPhone OTA bytes are the actual launch bundle and other assets named by the update manifest, not an IPA or network transfer. Compare like build toolchains and OTA origins; even a repeat export can differ slightly.
 
-Scope timing samples run serially against a migrated temporary database and a loopback Auth fixture. A cold sample starts a new server and socket without flushing OS caches; the warm typed log read runs on that socket after three warm-ups. `vp run measure -- --large` doubles the synthetic fixture from 240 to 480 traces and logs. Neither command measures meaningful browser paint or native launch; measure those in T3 and on the device.
+Scope timing samples run serially against a migrated temporary database and a loopback Auth fixture. A cold sample starts a new server and socket without flushing OS caches; its first-frame clock starts before connecting and stops when the first projection is decoded, before subscription cleanup. The warm typed log read runs on that socket after three warm-ups. `vp run measure -- --large` doubles the synthetic fixture from 240 to 480 traces and logs. Neither command measures meaningful browser paint or native launch; measure those in T3 and on the device.

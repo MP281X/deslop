@@ -271,7 +271,7 @@ function seedScope(base: string, cookie: string, operations: number) {
 // oxlint-disable-next-line typescript/consistent-type-assertions -- Node 26 implements upgrade headers; lib.dom declares only browser subprotocols.
 const NodeWebSocket = WebSocket as unknown as new (url: string, options: {headers: {cookie: string}}) => WebSocket
 
-function scopeSamples(base: string, cookie: string, operations: number) {
+function scopeSamples(base: string, cookie: string, operations: number, socketStart: bigint) {
 	const socket = Layer.provide(
 		Layer.effect(
 			Socket.Socket,
@@ -282,10 +282,14 @@ function scopeSamples(base: string, cookie: string, operations: number) {
 	return pipe(
 		Effect.gen(function* () {
 			const client = yield* RpcClient.make(TelemetryRpcs.middleware(RpcStream), {flatten: true})
-			const start = yield* Clock.currentTimeNanos
-			const first = yield* pipe(client('telemetry.watch', '24h'), Stream.runHead, Effect.flatMap(Effect.fromOption))
-			const firstMs = elapsed(start, yield* Clock.currentTimeNanos)
-			const overview = Array.flatMap(first.apps, app => app.operations)
+			const first = yield* pipe(
+				client('telemetry.watch', '24h'),
+				Stream.mapEffect(value => Effect.map(Clock.currentTimeNanos, received => ({received, value}))),
+				Stream.runHead,
+				Effect.flatMap(Effect.fromOption)
+			)
+			const firstMs = elapsed(socketStart, first.received)
+			const overview = Array.flatMap(first.value.apps, app => app.operations)
 			if (
 				overview.length !== operations ||
 				Number.sumAll(Array.map(overview, op => op.count)) !== operations * TRACES_PER_OPERATION
@@ -327,6 +331,8 @@ export function measureScope(count: number, operations: number) {
 		const session = randomUUID()
 		const cookie = `${SESSION_COOKIE}=${session}`
 		const authority = yield* fixtureIssuer(scratch.path, port + 1, session)
+		// Scope picks the nearest workspace for its database, including when TMPDIR is inside a checkout.
+		copyFileSync('pnpm-workspace.yaml', join(scratch.path, 'pnpm-workspace.yaml'))
 		cpSync('apps/scope/dist', join(scratch.path, 'dist'), {recursive: true})
 		copyFileSync('apps/scope/package.json', join(scratch.path, 'package.json'))
 		yield* Effect.scoped(
@@ -341,7 +347,7 @@ export function measureScope(count: number, operations: number) {
 						Effect.gen(function* () {
 							return {
 								startupMs: yield* scopeServer(scratch.path, port, authority),
-								...(yield* scopeSamples(base, cookie, operations))
+								...(yield* scopeSamples(base, cookie, operations, yield* Clock.currentTimeNanos))
 							}
 						})
 					),
