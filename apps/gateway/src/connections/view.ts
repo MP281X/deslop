@@ -1,5 +1,6 @@
 import {Array, Number, Option, pipe} from 'effect'
 
+import type {PaletteAction} from '@deslop/components/model'
 import {countOf} from '@deslop/runtime/shared/format'
 
 import type {GatewayScreen} from '#app'
@@ -9,16 +10,20 @@ import type {ServerId} from './contract.ts'
 import {callsSeries} from './screen.ts'
 import type {ServerRow} from './screen.ts'
 
-import {DirectoryPane, paneId} from '#gateway/screen.ts'
 import {callsChart} from '#usage/screen.ts'
 
-export function serverRow<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>, row: ServerRow) {
-	const pane = DirectoryPane.cases.Server.make({id: row.id})
+export function serverRow<H, C, S>(
+	host: H,
+	screen: GatewayScreen,
+	ui: GatewayUi<H, C, S>,
+	row: ServerRow,
+	entry: PaletteAction
+) {
 	return ui.row(host, {
-		active: screen.directory.selection.id === paneId(pane),
+		active: screen.directory.selection.id === entry.id,
 		cover: ui.chip(host, {problem: row.item.problem !== undefined, size: 18, symbol: 'link'}),
 		item: row.item,
-		select: (element, event) => screen.directory.open(element, event, pane)
+		select: (el, event) => entry.press(el, event)
 	})
 }
 

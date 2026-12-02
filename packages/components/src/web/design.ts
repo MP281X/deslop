@@ -25,6 +25,7 @@ import {
 	secondaryRegion,
 	splitBasis
 } from './layout.ts'
+import {ActionPalette, toolbarCommands} from './palette.ts'
 import {Search} from './search.ts'
 import {ReadStatus, actionLabel} from './status.ts'
 import {Tabs, tabPanel} from './tabs.ts'
@@ -412,7 +413,8 @@ export function Layout<M, R>(
 		options.title !== undefined && paneTitle<M, R>(h, {title: options.title}, true, stale),
 		options.toolbar !== undefined && Toolbar(h, options.toolbar),
 		options.content,
-		options.sheet !== undefined && Sheet<M, R>(h, options.sheet)
+		options.sheet !== undefined && Sheet<M, R>(h, options.sheet),
+		ActionPalette(h, [...toolbarCommands(options.toolbar, 'screen'), ...(options.commands ?? [])])
 	)
 }
 
@@ -766,33 +768,53 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 				Option.fromUndefinedOr(options.detail),
 				() => parts.bounded || parts.detailVisible
 			)
+			const detailToolbarOptions = Option.getOrUndefined(
+				pipe(
+					visibleDetail,
+					Option.flatMap(panel => Option.fromUndefinedOr(panel.toolbar)),
+					Option.map(toolbar => ({
+						...toolbar,
+						actions: Array.filter(
+							toolbar.actions,
+							action =>
+								!(
+									(persistentBar || parts.showSidebar) &&
+									action.repeatsList === true &&
+									Array.some(shelf.toolbar?.actions ?? [], item => item.id === action.id)
+								)
+						)
+					}))
+				)
+			)
+			const toolbarKey = Option.match(Option.fromUndefinedOr(detailLayout.props.id ?? detailLayout.props.defaultId), {
+				onNone: Function.constant('detail'),
+				onSome: id => `detail:${id}`
+			})
+			const shelfToolbar = Option.getOrUndefined(
+				Option.liftPredicate(
+					shelf.toolbar,
+					() => fullBar(parts) || !listOffscreen(parts) || (parts.listHidden && parts.detailVisible)
+				)
+			)
+			const panelToolbar = Option.getOrUndefined(Option.liftPredicate(detailToolbarOptions, () => parts.detailVisible))
+			const listCommands = Option.getOrUndefined(
+				Option.liftPredicate(
+					shelf.commands,
+					() => !listOffscreen(parts) && (shelf.state.state === 'ready' || shelf.state.state === 'stale')
+				)
+			)
+			const detailCommands = Option.getOrUndefined(
+				Option.liftPredicate(
+					options.detail?.commands,
+					() =>
+						parts.detailVisible && (options.detail?.state.state === 'ready' || options.detail?.state.state === 'stale')
+				)
+			)
 			const detailDock = Option.match(visibleDetail, {
 				onNone: Function.constUndefined,
 				onSome: panel => {
 					// The dock survives the detail body. Its actions must not outlive the item they act on.
-					const toolbarKey = Option.match(
-						Option.fromUndefinedOr(detailLayout.props.id ?? detailLayout.props.defaultId),
-						{onNone: Function.constant('detail'), onSome: id => `detail:${id}`}
-					)
-					const detailToolbar = toolbarView(
-						h,
-						Option.getOrUndefined(
-							Option.map(Option.fromUndefinedOr(panel.toolbar), actions => ({
-								...actions,
-								actions: Array.filter(
-									actions.actions,
-									action =>
-										!(
-											(persistentBar || parts.showSidebar) &&
-											action.repeatsList === true &&
-											Array.some(shelf.toolbar?.actions ?? [], item => item.id === action.id)
-										)
-								)
-							}))
-						),
-						'detail',
-						'Detail actions'
-					)?.key(toolbarKey)
+					const detailToolbar = toolbarView(h, detailToolbarOptions, 'detail', 'Detail actions')?.key(toolbarKey)
 					const hiddenShelf = parts.listHidden && !persistentBar
 					const listActions = hiddenShelf && toolbarView(h, shelf.toolbar, 'hidden-list', `${shelf.title} list actions`)
 					return h.div
@@ -925,6 +947,12 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 							optionalChild(options.region, region => parts.seam !== undefined && secondaryRegion(h, region))
 						),
 					optionalChild(options.sheet, value => Sheet<M, R>(h, value)),
+					ActionPalette(h, [
+						...toolbarCommands(shelfToolbar, 'list'),
+						...(listCommands ?? []),
+						...toolbarCommands(panelToolbar, toolbarKey),
+						...(detailCommands ?? [])
+					]),
 					h.span
 						.attr('role', 'status')
 						.style({clipPath: 'inset(50%)', height: '1px', overflow: 'hidden', position: 'absolute', width: '1px'})
