@@ -69,8 +69,8 @@ const PREVIEW = Array.join(
 export default defineConfig({
 	create: {
 		templates: [
-			{description: 'Create a Deslop server with web and iPhone clients', name: 'app', template: './tools/create-app'},
-			{description: 'Create a standard Deslop package', name: 'package', template: './tools/create-package'}
+			{description: 'Create a Deslop server with web and iPhone clients', name: 'app', template: './tools/create/app'},
+			{description: 'Create a standard Deslop package', name: 'package', template: './tools/create/package'}
 		]
 	},
 	fmt: {
@@ -130,7 +130,7 @@ export default defineConfig({
 			{
 				// A source file stays small enough to read whole; a test may be longer.
 				excludeFiles: ['**/*.test.ts', ...Array.map(UNMIGRATED, name => `**/apps/${name}/**`)],
-				files: ['**/apps/*/**', '**/tools/create-app/template/**'],
+				files: ['**/apps/*/**', '**/tools/create/app/template/**'],
 				rules: {'eslint/max-lines': ['error', 400]}
 			},
 			{
@@ -200,8 +200,8 @@ export default defineConfig({
 				command: [
 					'vp fmt --list-different',
 					'coding-standards app-styles',
-					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/*/template/**"',
-					'vp lint tools/create-app/template tools/create-package/template --report-unused-disable-directives-severity=off',
+					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
+					'vp lint tools/create/app/template tools/create/package/template --report-unused-disable-directives-severity=off',
 					'vp run fallow'
 				],
 				dependsOn: ['prepare:web']
@@ -239,8 +239,8 @@ export default defineConfig({
 					'coding-standards app-styles',
 					// Before the lint too, so a lint error that stops the run still leaves every file formatted.
 					'vp fmt',
-					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --fix --type-aware --type-check --ignore-pattern "tools/*/template/**"',
-					'vp lint tools/create-app/template tools/create-package/template --fix --report-unused-disable-directives-severity=off',
+					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --fix --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
+					'vp lint tools/create/app/template tools/create/package/template --fix --report-unused-disable-directives-severity=off',
 					// After the lint fixes, whose rewrites are unformatted.
 					'vp fmt',
 					'vp run fallow'

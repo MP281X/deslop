@@ -15,7 +15,11 @@ export const copyTemplate = Effect.fnUntraced(function* (input: {
 	yield* Effect.scoped(
 		Effect.gen(function* () {
 			const root = path.join(
-				yield* fs.makeTempDirectoryScoped({directory: path.dirname(input.to), prefix: '.scaffold-'}),
+				// Vite+ finds written manifests under apps/. Stage outside it so it never formats a vanished directory.
+				yield* fs.makeTempDirectoryScoped({
+					directory: path.resolve(import.meta.dirname, '../../..'),
+					prefix: '.scaffold-'
+				}),
 				path.basename(input.to)
 			)
 			yield* fs.makeDirectory(root)

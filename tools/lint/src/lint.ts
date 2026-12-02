@@ -267,7 +267,7 @@ export const lint: OxlintConfig & {
 			}
 		},
 		{
-			files: ['**/apps/*/src/*/handlers.ts', '**/tools/create-app/template/src/*/handlers.ts'],
+			files: ['**/apps/*/src/*/handlers.ts', '**/tools/create/app/template/src/*/handlers.ts'],
 			rules: {
 				'eslint/no-restricted-imports': [
 					'error',
@@ -296,8 +296,8 @@ export const lint: OxlintConfig & {
 			files: [
 				'**/apps/*/src/{app,view}.ts',
 				'**/apps/*/src/*/{screen,view}.ts',
-				'**/tools/create-app/template/src/{app,view}.ts',
-				'**/tools/create-app/template/src/*/{screen,view}.ts'
+				'**/tools/create/app/template/src/{app,view}.ts',
+				'**/tools/create/app/template/src/*/{screen,view}.ts'
 			],
 			rules: {
 				'eslint/no-restricted-globals': [
@@ -328,7 +328,7 @@ export const lint: OxlintConfig & {
 		},
 		{
 			excludeFiles: ['**/*.test.ts', '**/migrations.ts'],
-			files: ['**/apps/*/src/**', '**/tools/create-app/template/src/**'],
+			files: ['**/apps/*/src/**', '**/tools/create/app/template/src/**'],
 			rules: {'eslint/max-params': ['error', {max: 6}]}
 		},
 		{files: ['**/*.config.ts'], rules: {'import/no-default-export': 'off'}},

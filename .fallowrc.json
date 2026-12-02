@@ -7,6 +7,7 @@
 		"apps/*/src/modules/*/plugins.ts",
 		"tools/build/src/metro.ts",
 		"tools/build/src/vite.ts",
+		"tools/create/src/{app,package}.cli.ts",
 		"apps/portfolio/src/profile/document.ts",
 		// The app manifests select these sheets for the generated first-load HTML.
 		"packages/components/src/web/{article,boarding-pass,book-reader,key-list,startup,waterfall}.css"
@@ -112,7 +113,7 @@
 		{"file": "tools/build/src/vite.ts", "exports": ["appBuild"]},
 		{"file": "apps/portfolio/src/profile/document.ts", "exports": ["profilePlugins"]}
 	],
-	"ignorePatterns": ["**/*.gen.ts", "tools/*/template/**", "!tools/build/**"],
+	"ignorePatterns": ["**/*.gen.ts", "tools/create/*/template/**", "!tools/build/**"],
 	"overrides": [
 		{
 			// Schemas and their types are exported in pairs by policy

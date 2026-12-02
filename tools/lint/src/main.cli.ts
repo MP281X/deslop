@@ -82,7 +82,7 @@ function nativePlacement(relative: string, name?: string) {
 function appPlacement(file: string) {
 	const [, name, relative] = pipe(
 		file,
-		String.match(/^(?:apps\/([^/]+)|tools\/create-app\/template)\/(.+)$/u),
+		String.match(/^(?:apps\/([^/]+)|tools\/create\/app\/template)\/(.+)$/u),
 		Option.getOrElse(() => [])
 	)
 	if (relative === undefined) return undefined
@@ -112,7 +112,7 @@ const checkAppFiles = Effect.gen(function* () {
 			'--exclude-standard',
 			'--',
 			'apps',
-			'tools/create-app/template'
+			'tools/create/app/template'
 		])
 	)
 	const findings = yield* pipe(

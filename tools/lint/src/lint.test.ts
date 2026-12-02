@@ -341,7 +341,7 @@ export const RpcContracts = PresenceRpcs.middleware(RpcAuth)`,
 				const input = 'export function readTitle() { return document.title }'
 				const rejected = yield* lintSource({
 					'apps/fresh/src/app.ts': input,
-					'tools/create-app/template/src/app.ts': input
+					'tools/create/app/template/src/app.ts': input
 				})
 				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
 				assert.deepStrictEqual(
@@ -351,7 +351,7 @@ export const RpcContracts = PresenceRpcs.middleware(RpcAuth)`,
 				const accepted = yield* lintSource({
 					'apps/fresh/src/app.ts': 'export function titleFor(section: string) { return `Fresh — ${section}` }',
 					'apps/fresh/src/web/main.ts': input,
-					'tools/create-app/template/src/web/main.ts': input
+					'tools/create/app/template/src/web/main.ts': input
 				})
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
 			})
@@ -738,7 +738,7 @@ export class Admit`
 					'apps/deploy/src/web/render.ts': source,
 					'apps/fresh/src/lib/format.ts': source,
 					'apps/portfolio/src/lib/format.ts': long,
-					'tools/create-app/template/src/lib/format.ts': source
+					'tools/create/app/template/src/lib/format.ts': source
 				}
 				const result = yield* lintSource(inputs)
 				function reported(rule: string) {
@@ -765,7 +765,7 @@ export class Admit`
 					'apps/deploy/src/web/render.ts',
 					'apps/fresh/src/lib/format.ts',
 					'apps/portfolio/src/lib/format.ts',
-					'tools/create-app/template/src/lib/format.ts'
+					'tools/create/app/template/src/lib/format.ts'
 				])
 				assert.deepStrictEqual(reported('eslint(max-lines)'), [
 					'apps/deploy/src/metrics/long.ts',

@@ -1,13 +1,12 @@
 {
-	"name": "@deslop/create-app",
+	"name": "@deslop/create",
 	"version": "0.0.0",
-	"bin": "./bin/index.ts",
+	"private": true,
 	"type": "module",
 	"imports": {
 		"#package.*": "./package.*"
 	},
 	"dependencies": {
-		"@deslop/create-package": "workspace:*",
 		"@effect/platform-node": "latest",
 		"effect": "latest"
 	}

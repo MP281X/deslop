@@ -799,19 +799,7 @@ importers:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@26.6.11)(@vitest/ui@5.1.1)(jiti@2.7.0)(terser@5.51.4)
 
-  tools/create-app:
-    dependencies:
-      '@deslop/create-package':
-        specifier: workspace:*
-        version: link:../create-package
-      '@effect/platform-node':
-        specifier: latest
-        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
-      effect:
-        specifier: latest
-        version: 4.2.0
-
-  tools/create-package:
+  tools/create:
     dependencies:
       '@effect/platform-node':
         specifier: latest
