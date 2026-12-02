@@ -647,7 +647,27 @@
 	font-size: 20px;
 	overflow-wrap: anywhere;
 }
-.design-sheet :is(input, button):focus-visible,
+.design-sheet textarea {
+	background: var(--design-canvas);
+	border: 1px solid var(--design-rule);
+	border-radius: 8px;
+	box-sizing: border-box;
+	color: inherit;
+	display: block;
+	font: inherit;
+	font-size: max(16px, 1em);
+	line-height: 1.5;
+	margin-block: 12px;
+	min-height: 8rem;
+	padding: 12px;
+	resize: vertical;
+	width: 100%;
+}
+.design-sheet textarea::placeholder {
+	color: var(--design-quiet);
+	opacity: 1;
+}
+.design-sheet :is(input, button, textarea):focus-visible,
 .design-menu-item:focus-visible,
 .design-row:focus-visible,
 .design-control:focus-visible {

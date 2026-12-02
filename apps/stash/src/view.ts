@@ -133,7 +133,7 @@ export function Workspace<H, C, S>(host: H, screen: StashScreen, ui: StashUi<H, 
 								}
 								if (screen.queueNotice === 'no-match') {
 									return ui.message(host, 'No notes match', [
-										ui.button(host, {label: 'Clear filters', press: screen.clearFilters})
+										ui.button(host, {label: 'Clear filter', press: screen.clearFilters})
 									])
 								}
 								return undefined

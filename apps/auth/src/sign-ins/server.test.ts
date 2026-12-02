@@ -24,6 +24,7 @@ import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
 
+import {Alerts} from '#alerts/server.ts'
 import {AppSignIn, GitHubOAuthState} from '#github/contract.ts'
 import {pendingSignIns} from '#github/pending.ts'
 import {GitHub} from '#github/server.ts'
@@ -87,7 +88,10 @@ function layer(
 				NodeCrypto.layer
 			)
 		),
-		Layer.provide(Layer.mock(People, {register: () => Effect.succeed(Member.make(member))})),
+		Layer.provide(Layer.mock(Alerts, {pending: () => Effect.void})),
+		Layer.provide(
+			Layer.mock(People, {find: () => Effect.succeedNone, register: () => Effect.succeed(Member.make(member))})
+		),
 		Layer.provide(
 			Layer.mock(Sessions, {
 				create: () => Effect.succeed('secret'),

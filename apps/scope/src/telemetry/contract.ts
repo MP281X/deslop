@@ -359,7 +359,20 @@ export function sideOf(service: ServiceName | AppName, value: Runtime) {
 export type SpanFailure = typeof SpanFailure.Type
 export const SpanFailure = Schema.Struct(Struct.pick(Span.fields, ['error', 'exception']))
 
+export type SourceLogQuery = typeof SourceLogQuery.Type
+export const SourceLogQuery = Schema.Struct({app: AppName, range: TimeFrame, text: Schema.NonEmptyString})
+export type SourceLog = typeof SourceLog.Type
+export const SourceLog = Schema.Struct({
+	id: LogId,
+	message: Schema.String,
+	operation: Schema.String,
+	span: Schema.OptionFromNullOr(SpanId),
+	spanName: Schema.OptionFromNullOr(Schema.String),
+	trace: Schema.OptionFromNullOr(TraceId)
+})
+
 export const TelemetryRpcs = RpcGroup.make(
+	Rpc.make('telemetry.searchLogs', {error: TelemetryError, payload: SourceLogQuery, success: Schema.Array(SourceLog)}),
 	Rpc.make('telemetry.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: Overview}),
 	Rpc.make('telemetry.trace', {
 		error: TelemetryError,

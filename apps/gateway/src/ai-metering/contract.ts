@@ -21,6 +21,24 @@ export const AiUsageBreakdown = Schema.Struct({
 	unknownCostCalls: Schema.Finite
 })
 
+export type Month = typeof Month.Type
+export const Month = Schema.String.check(Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])$/u))
+export type SetBudget = typeof SetBudget.Type
+export const SetBudget = Schema.Struct({
+	amount: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+	month: Month,
+	spendSource: SpendSource
+})
+export class MonthlyBudget extends Model.Class<MonthlyBudget>('MonthlyBudget')({
+	...SetBudget.fields,
+	owner: Model.Sensitive(User.fields.id)
+}) {
+	static readonly table = 'monthly_budgets'
+}
+
+export type PayerBudget = typeof PayerBudget.Type
+export const PayerBudget = Schema.Struct({...AiUsageBreakdown.fields, amount: Schema.OptionFromNullOr(Schema.Finite)})
+
 export type AiUsageBucket = typeof AiUsageBucket.Type
 export const AiUsageBucket = Schema.Struct({
 	...AiUsageBreakdown.fields,
@@ -33,6 +51,8 @@ export const AiUsageBucket = Schema.Struct({
 })
 export type AiUsageReport = typeof AiUsageReport.Type
 export const AiUsageReport = Schema.Struct({
+	budgets: Schema.Array(PayerBudget),
+	month: Month,
 	series: Schema.Array(AiUsageBucket),
 	totals: Schema.Array(AiUsageBreakdown)
 })
@@ -41,6 +61,7 @@ export type AiUsageWindow = typeof AiUsageWindow.Type
 export const AiUsageWindow = Schema.Struct({range: UsageRange, report: AiUsageReport})
 
 export const AiMeteringRpcs = RpcGroup.make(
+	Rpc.make('ai-metering.setBudget', {error: AuthError, payload: SetBudget}),
 	Rpc.make('ai-metering.usage', {error: AuthError, payload: TimeFrame, stream: true, success: AiUsageWindow})
 ).middleware(RpcAuth)
 

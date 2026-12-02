@@ -200,7 +200,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	return {
 		bars: model.reader?.bars === true,
 		chapters: {empty: Array.isReadonlyArrayEmpty(rows), query, rows},
-		continueReading: Boolean.match(model.native && !open && query === '', {
+		continueReading: Boolean.match(!open && query === '', {
 			onFalse: Function.constUndefined,
 			onTrue: () => continueChapter(rows, model.places, Option.getOrUndefined(progress)?.positions ?? emptyPositions)
 		}),

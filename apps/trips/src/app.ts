@@ -98,7 +98,7 @@ const Screen = definition.make({
 		const toolbar = Array.getSomes([
 			Option.liftPredicate(
 				toolbarButton(
-					{disabled: pending, id: 'paste', label: 'Paste booking', symbol: 'document.on.clipboard'},
+					{disabled: pending, id: 'paste', label: 'Add booking', symbol: 'plus'},
 					Message.PasteVisibility({open: true})
 				),
 				() => loaded && !read.local

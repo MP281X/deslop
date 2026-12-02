@@ -42,6 +42,7 @@ import {ItemId} from '#inventory/contract.ts'
 import {ownerOf, runJob} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
 import {metricsOnRoute} from '#metrics/screen.ts'
+import {serviceNotifications} from '#push/screen.ts'
 
 const navigation = workspaceNavigation(
 	DeployRoute,
@@ -176,6 +177,7 @@ const Screen = Component.define({
 		}
 	},
 	subscriptions: $ => [
+		serviceNotifications,
 		Router.subscription(DeployRoute, $.model.route, route => {
 			if (!isDetail(route) || (isDetail($.model.route) && appOf(route) === appOf($.model.route))) {
 				return Message.Route({motion: undefined, route})
@@ -383,10 +385,6 @@ const Screen = Component.define({
 		}
 	}
 })
-
-export function logPane(visible: boolean) {
-	return Message.LogPane({visible})
-}
 
 export type DeployScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 

@@ -5,23 +5,26 @@ import {BrowserHost, Html} from '@effect/ui/html'
 import {Effect, Layer, Option, Stream, pipe} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
+import {ListFilter} from '@deslop/components/native/list-filter'
 import {hues} from '@deslop/components/styles'
 import {ListDetail} from '@deslop/components/web'
 import {FactStrip, MachineTable, ProcessTable, webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
-import {DeployApp, logPane} from '#app'
+import {DeployApp} from '#app'
 import {DeployRoute, layerDeploy} from '#reads'
 import {Workspace} from '#view'
 import type {DeployUi, SiteRow} from '#view'
 
 import {tracesLink} from '#app-detail/view.ts'
+import {filteredInventory, listRows} from '#inventory/view.ts'
+import {Message} from '#workspace/screen.ts'
 
 const WatchLogPane = Mount.makeStream('DeployLogPane', {args: {}}, () => {
 	const wide = matchMedia('(min-width: 3000px)')
 	function visibility() {
-		return logPane(wide.matches && !document.hidden)
+		return Message.LogPane({visible: wide.matches && !document.hidden})
 	}
 	return pipe(
 		Stream.fromEventListener(wide, 'change'),
@@ -61,12 +64,22 @@ const App = DeployApp(Html.vocabulary, (h, screen) =>
 			Workspace<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>>(h, screen, {
 				...drawing,
 				listDetail: (host, options) =>
-					ListDetail<never, never>(host, {
-						...options,
-						detailBarEnd: Option.getOrUndefined(
-							Option.flatMap(Option.fromUndefinedOr(screen.detail), app => tracesLink(host, screen, drawing, app))
-						),
-						headingInBar: true
+					ListFilter(host, {
+						key: 'inventory-filter',
+						view: filter =>
+							ListDetail<never, never>(host, {
+								...options,
+								detailBarEnd: Option.getOrUndefined(
+									Option.flatMap(Option.fromUndefinedOr(screen.detail), app => tracesLink(host, screen, drawing, app))
+								),
+								headingInBar: true,
+								list: {
+									...options.list,
+									rows: (active, _wide, roomy) =>
+										listRows(host, filteredInventory(screen, filter.matches), active, roomy, drawing)
+								},
+								search: {...filter, label: 'Search inventory'}
+							})
 					})
 			}),
 			screen.tail !== undefined &&

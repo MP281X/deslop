@@ -43,10 +43,16 @@ export class Usage extends Context.Service<Usage>()('@deslop/gateway/usage/serve
 		}
 		const sweep = pipe(
 			DateTime.now,
-			Effect.map(now => DateTime.subtractDuration(now, Duration.days(30))),
-			Effect.flatMap(before =>
-				Effect.all({aiCalls: expire(deleteAiCalls, before), mcpCalls: expire(deleteMcpCalls, before)}, {concurrency: 1})
-			),
+			Effect.flatMap(now => {
+				const before = DateTime.subtractDuration(now, Duration.days(30))
+				return Effect.all(
+					{
+						aiCalls: expire(deleteAiCalls, DateTime.min(before, DateTime.startOf(now, 'month'))),
+						mcpCalls: expire(deleteMcpCalls, before)
+					},
+					{concurrency: 1}
+				)
+			}),
 			Effect.tap(deleted =>
 				Effect.logInfo(`Deleted usage older than 30 days: ${deleted.aiCalls} AI calls, ${deleted.mcpCalls} MCP calls`)
 			),

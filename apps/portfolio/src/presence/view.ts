@@ -30,10 +30,10 @@ const Message = UiSchema.TaggedEnum({
 
 type H = Html.H<typeof Message.Type>
 
-function ShortcutRow(h: H, label: string, keys: View.Input<typeof Message.Type>, title?: string) {
+function ShortcutRow(h: H, label: string, keys: View.Input<typeof Message.Type>) {
 	return h.div
 		.class('flex min-h-9 items-center justify-between gap-6 py-2')
-		.children(h.span.class('text-sm').attr('title', title).children(label), keys)
+		.children(h.span.class('text-sm').children(label), keys)
 }
 
 export function ProfilePage(host: PresenceHost) {
@@ -184,17 +184,8 @@ export function ProfilePage(host: PresenceHost) {
 								.children(
 									h.h2.id('shortcuts-title').class('text-sm font-medium').children('Shortcuts'),
 									h.div.class('flex flex-col').children(
-										ShortcutRow(
-											h,
-											'Jump to a section',
-											h.span
-												.class('inline-flex items-center gap-1')
-												.children(key.children('1'), '–', key.children('6')),
-											pipe(
-												SectionName.literals,
-												Array.map((name, index) => `${index + 1} ${name}`),
-												Array.join(' · ')
-											)
+										Array.map(SectionName.literals, (section, index) =>
+											ShortcutRow(h, String.capitalize(section), key.children(`${index + 1}`))
 										),
 										ShortcutRow(h, 'Change cursor color', key.children('r')),
 										ShortcutRow(h, 'Toggle this panel', key.children('?')),

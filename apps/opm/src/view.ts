@@ -115,7 +115,21 @@ export function Workspace<H, C, S>(host: H, screen: OpmScreen, ui: OpmUi<H, C, S
 					actions: Array.filter(toolbarOf(screen), action => action.repeatsList === true),
 					choose: screen.choose
 				},
-				top: ui.view(host, {style: {paddingBottom: 8}}, [ui.text(host, styles.heading, SERIES_NAMES[screen.series])])
+				top: ui.view(host, {style: {paddingBottom: 8}}, [
+					...Array.map(Option.toArray(Option.fromUndefinedOr(screen.continueReading)), row =>
+						ui.section(
+							host,
+							'Continue reading',
+							ui.row(host, {
+								active: false,
+								chevron: true,
+								item: {id: row.data.id, line: `${SERIES_NAMES[screen.series]} · ${row.state}`, title: row.data.title},
+								select: screen.selection.select
+							})
+						)
+					),
+					ui.text(host, styles.heading, SERIES_NAMES[screen.series])
+				])
 			},
 			search: chapterSearch(screen),
 			selection: screen.selection

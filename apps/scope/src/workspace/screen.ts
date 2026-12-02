@@ -1,7 +1,7 @@
 import {Command, Component, Router, Subscription} from '@effect/ui'
 import type {Mount} from '@effect/ui'
 
-import {Array, Boolean, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -17,6 +17,7 @@ import {CopyTrace, ScopeReads, ScopeRoute, rangeOf, tracePath} from '#reads'
 import type {Search} from '#reads'
 
 import {
+	logSearch,
 	activeOperationId,
 	appChoices,
 	controls,
@@ -38,7 +39,7 @@ import {
 	traceReadOf
 } from '#operations/screen.ts'
 import type {scopeNavigation} from '#operations/screen.ts'
-import type {SpanLocator, TraceId} from '#telemetry/contract.ts'
+import type {SpanId, SpanLocator, TraceId} from '#telemetry/contract.ts'
 import {TraceRead} from '#telemetry/contract.ts'
 import type {LogDirection, LogScope} from '#telemetry/screen.ts'
 import {
@@ -48,7 +49,7 @@ import {
 	recordDiagnostic,
 	traceReadState
 } from '#telemetry/screen.ts'
-import {detailOf, traceMenu, traceRow} from '#traces/screen.ts'
+import {resize, detailOf, traceMenu, traceRow} from '#traces/screen.ts'
 
 export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNavigation>) {
 	type Step = Component.Step<Model, Message, never>
@@ -150,12 +151,14 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 					})
 				],
 				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
-				explicitSource: Option.isSome(model.route.search.source),
 				failure,
 				inspecting: Option.isSome(selected.pickedSpan),
 				loading: AsyncResult.isInitial(model.overview),
 				logPage: p.part((el, event: string, scope: LogScope, direction: LogDirection) =>
 					el.on(event, Message.LogPage({direction, scope}))
+				),
+				logTarget: p.part((el, event: string, id: TraceId, span: Option.Option<SpanId>) =>
+					el.on(event, Message.LogTarget({span, trace: id}))
 				),
 				openLink: p.part((el, event: string, url: string) => el.on(event, Message.OpenLink({url}))),
 				openPicker: p.part((el, event: string, _id: string) => el.on(event, () => Message.Picker({open: true}))),
@@ -172,18 +175,9 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 					onTrue: () => []
 				}),
 				resize: p.part((el, event: string) =>
-					el.on(event, payload => {
-						const key = Boolean.match(event === 'globalEvent', {
-							onFalse: Function.constant('layout' as const),
-							onTrue: Function.constant('onGeometryChange' as const)
-						})
-						if (!Predicate.hasProperty(payload, key)) return undefined
-						const measured = payload[key]
-						if (Predicate.hasProperty(measured, 'width') && Predicate.isNumber(measured.width)) {
-							return Message.Resize({width: measured.width})
-						}
-						return undefined
-					})
+					el.on(event, payload =>
+						Option.getOrUndefined(Option.map(resize(event, payload), width => Message.Resize({width})))
+					)
 				),
 				routeMissing: notFound || Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
 				selectSpan: p.part((el, event: string, locator: SpanLocator) => el.on(event, Message.Span({locator}))),
@@ -335,6 +329,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				if (page === undefined) return $.model
 				return $.evolve({diagnostics: {...$.model.diagnostics, [message.scope]: changePage(page, message.direction)}})
 			},
+			LogTarget: ($, message) => navigate($, logSearch(openedSearch($.model), message), 'select'),
 			OpenLink: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 			Operation: ($, message) =>
 				navigate(

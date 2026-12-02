@@ -96,7 +96,7 @@ export function workloadCharts<H, C, S>(host: H, screen: DeployScreen, ui: Deplo
 				duration: screen.duration,
 				empty: Boolean.match(metric === 'cpu', {
 					onFalse: Function.constant('No complete memory readings'),
-					onTrue: Function.constant('No complete CPU readings')
+					onTrue: Function.constant('Per-app CPU unavailable')
 				}),
 				now: screen.now,
 				ruler: RULERS[screen.range]

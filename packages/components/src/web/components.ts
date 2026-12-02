@@ -346,6 +346,7 @@ export function webComponents<M>(appearance: {
 				} as const
 				const content = [
 					Image(h, {pixel: true, size: 96, source: options.mark}),
+					options.title !== undefined && h.strong.style(webStyle(workbenchStyles.heading)).children(options.title),
 					h.span.style(webStyle(workbenchStyles.emptyLine)).children(options.line)
 				]
 				if (options.press === undefined) return h.div.style(style).children(...content)

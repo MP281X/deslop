@@ -32,9 +32,11 @@
 		"#metrics/*": "./src/metrics/*",
 		"#processes/*": "./src/processes/*",
 		"#proxies/*": "./src/proxies/*",
+		"#push/*": "./src/push/*",
 		"#reads": "./src/reads.ts",
 		"#view": "./src/view.ts",
-		"#web/*": "./src/web/*"
+		"#web/*": "./src/web/*",
+		"#workspace/*": "./src/workspace/*"
 	},
 	"publishConfig": {
 		"access": "public"
@@ -56,6 +58,7 @@
 		"@expo/ui": "~58.0.30",
 		"effect": "latest",
 		"expo": "latest",
+		"expo-notifications": "latest",
 		"expo-secure-store": "latest",
 		"expo-system-ui": "latest",
 		"expo-updates": "latest",

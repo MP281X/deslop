@@ -73,7 +73,8 @@ function rowOf(
 		cover: Option.getOrUndefined(entry.cover),
 		data: {
 			id: keyOf(entry),
-			line: pipe([entry.title, date], Array.filter(String.isNonEmpty), Array.join(' · ')),
+			line: entry.title,
+			summary: date,
 			title: `Chapter ${entry.number}`,
 			trailing: progress?.text ?? pages
 		},

@@ -1,8 +1,8 @@
-import {Router} from '@effect/ui'
+import {Component, Router, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
 
-import {Effect, Function, Layer, Option, Stream, pipe} from 'effect'
+import {Effect, Function, Layer, Option, Schema, Stream, pipe} from 'effect'
 
 import {chipImageSize} from '@deslop/components/components'
 import type {ChipOptions} from '@deslop/components/components'
@@ -35,7 +35,7 @@ function mark<M>(h: Html.H<M>, source: string, size: number) {
 
 const components = webComponents<never>({hue: hues.auth})
 
-const drawing: AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
+const drawing: Omit<AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>>, 'device'> = {
 	...components,
 	avatar<M>(h: Html.H<M>, avatar: Avatar, size: number) {
 		return h.span
@@ -74,11 +74,56 @@ const drawing: AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<n
 	}
 }
 
+const SessionAction = UiSchema.TaggedEnum({Ask: {}, Cancel: {}})
+const Prompt = Component.define({
+	message: SessionAction,
+	model: Schema.Boolean,
+	name: 'EndWebSession',
+	restore: false
+}).make({
+	init: Function.constFalse,
+	parts: (p, asking) => ({
+		ask: p.part((el, event: string) => el.on(event, SessionAction.Ask())),
+		asking,
+		cancel: p.part((el, event: string) => el.on(event, SessionAction.Cancel()))
+	}),
+	update: {Ask: $ => $.set(true), Cancel: $ => $.set(false)}
+})
+
 const App = AuthApp(
 	Html.vocabulary,
 	(h, screen) =>
 		Workspace<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>>(h, screen, {
 			...drawing,
+			device: (host, id, session, current, draw) => {
+				const row = draw()
+				if (current) return row
+				return Prompt(host, {
+					key: id,
+					view: prompt =>
+						host.div.children(
+							components.rowWithAction(
+								host,
+								id,
+								row,
+								components.button(host, {
+									description: `End session at ${session.address}`,
+									label: 'End…',
+									press: prompt.ask
+								})
+							),
+							prompt.asking &&
+								components.message(host, `End session at ${session.address}?`, [
+									components.button(host, {label: 'Cancel', press: prompt.cancel}),
+									components.button(host, {
+										destructive: true,
+										label: 'End session',
+										press: (el, event) => screen.endSession(prompt.cancel(el, event), event, id)
+									})
+								])
+						)
+				})
+			},
 			...readLayouts<never>(screen.stale)
 		}),
 	{retryUnconfirmedSignOut: true}

@@ -22,6 +22,7 @@ import {AuthRoute, isHome, ReturnTo, StartSignIn, layerAuth} from '#reads'
 import {Workspace} from '#view'
 import type {AuthUi} from '#view'
 
+import {layerAlerts} from '#alerts/screen.ts'
 import {marks} from '#identity/view.ts'
 import {avatarStyle} from '#people/view.ts'
 import {sessionDevice} from '#sessions/view.ts'
@@ -63,18 +64,18 @@ const App = AuthApp(Native.vocabulary, (h, screen) =>
 							)
 					)
 			},
-			device: (host, id, address, device, current) =>
+			device: (host, id, session, current) =>
 				sessionDevice(
 					host,
 					system,
 					{
-						address,
+						address: session.address,
 						color: Boolean.match(current, {
 							onFalse: () => palettes[scheme].secondary,
 							onTrue: () => palettes[scheme].accent.auth
 						}),
 						danger: palettes[scheme].error,
-						device,
+						device: session.device,
 						id
 					},
 					(el, event) => screen.endSession(el, event, id)
@@ -145,6 +146,7 @@ const App = AuthApp(Native.vocabulary, (h, screen) =>
 // Auth keeps its own sign-in button; the shell owns the iPhone session.
 const layerActions = Layer.provideMerge(
 	Layer.mergeAll(
+		layerAlerts,
 		StartSignIn.toLayer(Effect.map(Authenticate, authenticate => () => Effect.asVoid(authenticate({})))),
 		ReturnTo.toLayer(() => Effect.void)
 	),

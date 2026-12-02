@@ -372,7 +372,8 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 				{id: 'compose', label: 'New note', symbol: 'square.and.pencil'}
 			] satisfies readonly ToolbarAction[],
 		// Nothing is saved yet, which the screen answers with its empty view rather than a line in the list.
-		queueEmpty: !searching && AsyncResult.isSuccess(state.notes) && Array.isReadonlyArrayEmpty(allNotes(state)),
+		queueEmpty:
+			queueNotice === undefined && AsyncResult.isSuccess(state.notes) && Array.isReadonlyArrayEmpty(allNotes(state)),
 		queueNotice,
 		report:
 			state.problem ??

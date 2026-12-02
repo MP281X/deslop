@@ -98,7 +98,10 @@ export function nativeComponents<M>(appearance: {
 					)
 			},
 			empty: (_h, options) => {
-				const empty = system.Unavailable<M>().prop('title', options.line).prop('systemImage', 'tray')
+				const empty = Option.match(Option.fromUndefinedOr(options.title), {
+					onNone: () => system.Unavailable<M>().prop('title', options.line),
+					onSome: title => system.Unavailable<M>().prop('title', title).prop('description', options.line)
+				}).prop('systemImage', 'tray')
 				if (options.press === undefined) return mount(empty)
 				return mount(
 					options.press(

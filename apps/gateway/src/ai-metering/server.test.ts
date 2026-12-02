@@ -8,7 +8,7 @@ import {TestClock} from 'effect/testing'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {payerRows} from './screen.ts'
+import {monthBudgets, payerRows} from './screen.ts'
 import {AiMetering} from './server.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -88,7 +88,18 @@ it.layer(layer)(test =>
 					['Go Plus', '$1.00']
 				]
 			)
+			yield* metering.setBudget(OWNER, {amount: 50, month: '1970-01', spendSource: 'openai'})
+			yield* metering.setBudget(OWNER, {amount: 15, month: '1970-02', spendSource: 'openai'})
+			yield* metering.setBudget(UserId.make('github:other'), {amount: 2, month: '1970-01', spendSource: 'openai'})
 			const latest = Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '10m')))
+			assert.deepStrictEqual(
+				pipe(
+					monthBudgets(latest),
+					Array.findFirst(row => row.payer === 'openai'),
+					Option.map(row => row.item.trailing)
+				),
+				Option.some('~$47.50 left')
+			)
 			assert.deepStrictEqual(
 				Array.map(payerRows(latest), row => row.item.line),
 				['1 estimated · 1 missing cost']

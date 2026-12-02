@@ -1,14 +1,15 @@
 import {Command, Route} from '@effect/ui'
 
-import {Array, Cause, Context, Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Redacted, Schema, Stream, String, pipe} from 'effect'
 
-import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
+import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
@@ -120,6 +121,9 @@ const makeReads = Effect.fnUntraced(function* () {
 			range
 		}
 	})
+	const signedInAtom = Atom.readable(get =>
+		Option.liftPredicate(get(shell.credentials), () => !get(shell.blocked) && AsyncResult.isSuccess(get(shell.account)))
+	)
 	return {
 		account: shell.account,
 		app: appAtoms,
@@ -132,7 +136,17 @@ const makeReads = Effect.fnUntraced(function* () {
 			})
 		),
 		operation: operationAtom,
-		savedSignOut: () => registry.get(saved.signOut)
+		registerToken: Effect.fnUntraced(function* (token: ApnsToken, generation: number) {
+			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
+			if (!Option.contains(registry.get(signedInAtom), generation)) return
+			yield* pipe(
+				Client,
+				Effect.flatMap(call => call('push.register', {bundle: 'xyz.mp281x.deploy', token: Redacted.make(token)})),
+				Effect.provideContext(context)
+			)
+		}),
+		savedSignOut: () => registry.get(saved.signOut),
+		signedInAtom
 	}
 })
 

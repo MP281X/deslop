@@ -146,7 +146,17 @@ export function Row<M, R>(
 											h.span.style({...webStyle(workbenchStyles.figure), ...FIGURES}).children(row.trailing)
 									),
 							date,
-							options.chevron === true && options.select !== undefined && Icon(h, 'chevron.right', 14)
+							options.chevron !== undefined &&
+								options.chevron !== false &&
+								options.select !== undefined &&
+								Icon(
+									h,
+									Boolean.match(options.chevron === 'down', {
+										onFalse: Function.constant('chevron.right'),
+										onTrue: Function.constant('chevron.down')
+									}),
+									14
+								)
 						)
 				)
 			if (options.actions === undefined) return drawn

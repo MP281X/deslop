@@ -16,6 +16,7 @@ import {CopyTrace, ScopeRoute, layerScope} from '#reads'
 import {Workspace} from '#view'
 import type {ScopeUi} from '#view'
 
+import {SourceBrowser} from '#search/screen.ts'
 import {TelemetryError, locatorOf, spanKey} from '#telemetry/contract.ts'
 import {LANE} from '#traces/screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from '#traces/shared.ts'
@@ -125,7 +126,13 @@ const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 	resizable: true
 }
 
-const App = scopeApp(false)(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
+const App = scopeApp(false)(Html.vocabulary, (h, screen) =>
+	SourceBrowser(h, {
+		key: `source:${screen.source ?? ''}:${screen.range}`,
+		props: {app: screen.source, range: screen.range},
+		view: filter => Workspace(h, screen, drawing, filter)
+	})
+)
 
 const clipboard = CopyTrace.toLayer(request =>
 	Effect.tryPromise({

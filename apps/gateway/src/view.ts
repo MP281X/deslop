@@ -54,6 +54,38 @@ export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 	if (problem !== undefined) return problem
 	const web = ui.mark !== undefined
 	const spend = [
+		...Array.map(Option.toArray(Option.fromUndefinedOr(screen.aiUsage.budgets)), budgets =>
+			ui.view(host, {key: 'monthly-budgets', style: HEADER}, [
+				ui.view(host, {style: {...COLUMNS, alignItems: 'center', justifyContent: 'space-between'}}, [
+					ui.caption(host, `${screen.aiUsage.month} budgets`),
+					ui.button(host, {
+						disabled: screen.busy || screen.aiUsage.budgetReadOnly,
+						label: Boolean.match(screen.aiUsage.choosingBudget, {
+							onFalse: Function.constant('Edit'),
+							onTrue: Function.constant('Done')
+						}),
+						press: screen.aiUsage.chooseBudget
+					})
+				]),
+				...sectionRows(
+					host,
+					ui,
+					'payers-this-month',
+					'',
+					pipe(
+						budgets,
+						Array.filter(budget => budget.listed || screen.aiUsage.choosingBudget),
+						Array.map(budget =>
+							ui.row(host, {
+								active: false,
+								item: budget.item,
+								select: (el, event) => screen.aiUsage.openBudget(el, event, budget.payer)
+							})
+						)
+					)
+				)
+			])
+		),
 		...spendReportView(host, screen.aiUsage, ui),
 		...noticesOf(host, ui, screen.aiUsage.problem, retryWhen(screen, screen.aiUsage.retry)),
 		...sectionRows(
@@ -152,6 +184,30 @@ export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 		},
 		region: spend,
 		selection: screen.selection,
-		sheet: keySheetOf(host, screen, ui)
+		sheet: Option.match(Option.fromUndefinedOr(screen.aiUsage.editor), {
+			onNone: () => keySheetOf(host, screen, ui),
+			onSome: editor => ({
+				actions: [
+					ui.button(host, {disabled: screen.busy, label: 'Cancel', press: screen.aiUsage.cancelBudget}),
+					ui.button(host, {disabled: screen.busy, label: 'Save', press: screen.aiUsage.saveBudget})
+				],
+				body: ui.view(host, {style: COLUMN}, [
+					ui.caption(host, editor.label),
+					ui.textField(host, {
+						disabled: screen.busy,
+						input: screen.aiUsage.editBudget,
+						label: 'Monthly amount (USD)',
+						placeholder: '0.00',
+						value: editor.amount
+					}),
+					...noticesOf(host, ui, editor.error)
+				]),
+				dismiss: screen.aiUsage.cancelBudget,
+				height: ui.regularSheetHeight,
+				label: 'Edit monthly budget',
+				open: true,
+				pending: screen.busy
+			})
+		})
 	})
 }

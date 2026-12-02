@@ -1,7 +1,6 @@
 import type {View} from '@effect/ui'
 
 import {Option, Schema, pipe, Array, Boolean, Function} from 'effect'
-import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -118,7 +117,6 @@ export function selectedDetail(
 	model: Model,
 	viewer: SignedAccount,
 	selected: UserId | Absent,
-	now: DateTime.Utc,
 	account: readonly Notice[]
 ) {
 	return pipe(
@@ -129,7 +127,7 @@ export function selectedDetail(
 				actions: showSignOut(viewer),
 				detail: {
 					groups: Boolean.match(isSavedRead(model.account), {
-						onFalse: () => [group('Sessions', sessionEntries(model.sessions, now))],
+						onFalse: () => [group('Sessions', sessionEntries(model.sessions))],
 						onTrue: Array.empty
 					}),
 					notes: [

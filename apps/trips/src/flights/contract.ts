@@ -102,6 +102,17 @@ export type ReservationStatus = typeof ReservationStatus.Type
 // Whether the reservation stands; a cancelled one stays listed so the change is visible.
 export const ReservationStatus = Schema.Literals(['confirmed', 'cancelled'])
 
+export type TrackingState = typeof TrackingState.Type
+const TrackingState = Schema.Literals([
+	'scheduled',
+	'departed',
+	'airborne',
+	'landed',
+	'arrived',
+	'cancelled',
+	'diverted'
+])
+
 // What the flight provider reports; every field is absent until the provider knows it, and each check replaces the whole record.
 export type FlightTracking = typeof FlightTracking.Type
 export const FlightTracking = Schema.Struct({
@@ -113,11 +124,18 @@ export const FlightTracking = Schema.Struct({
 	departureEstimated: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
 	departureGate: Schema.OptionFromOptionalKey(Schema.String),
 	departureTerminal: Schema.OptionFromOptionalKey(Schema.String),
-	// How late the plane flying in lands, read only while this flight is late, so a delay can name its cause.
+	inbound: Schema.optionalKey(
+		Schema.Struct({
+			arrival: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
+			from: Schema.String,
+			state: TrackingState,
+			to: Schema.String
+		})
+	),
 	inboundDelay: Schema.OptionFromOptionalKey(DurationFromMinutes),
 	previousGate: Schema.OptionFromOptionalKey(Schema.String),
 	providerId: Schema.OptionFromOptionalKey(ProviderFlightId),
-	state: Schema.Literals(['scheduled', 'departed', 'airborne', 'landed', 'arrived', 'cancelled', 'diverted']),
+	state: TrackingState,
 	takeoffActual: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis)
 })
 

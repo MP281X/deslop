@@ -134,5 +134,12 @@ export const migrations = {
 		yield* sql`ALTER TABLE ai_calls ADD COLUMN model TEXT`
 		yield* sql`ALTER TABLE ai_calls ADD COLUMN tokens REAL`
 		yield* sql`ALTER TABLE ai_calls ADD COLUMN tokensKnown INTEGER CHECK (tokensKnown IN (0, 1))`
-	})
+	}),
+	'0010_monthly_budgets': Effect.flatMap(
+		SqlClient.SqlClient,
+		sql => sql`
+		CREATE TABLE monthly_budgets (owner TEXT NOT NULL, month TEXT NOT NULL, spendSource TEXT NOT NULL,
+			amount REAL NOT NULL CHECK (amount >= 0), PRIMARY KEY (owner, month, spendSource)) STRICT
+	`
+	)
 }

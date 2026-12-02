@@ -387,9 +387,13 @@ export type RowActions = {
 	swipe?: string | Absent
 }
 
+// A row that shows its contents beneath it, closed and open, on both hosts.
+export type Disclosure = typeof Disclosure.Type
+const Disclosure = Schema.Literals(['right', 'down'])
+
 export type RowOptions<Content> = {
 	status?: StatusOptions | Absent
-	chevron?: boolean | Absent
+	chevron?: boolean | Disclosure | Absent
 	depth?: number | Absent
 	motionKey?: string | Absent
 	item: RowData

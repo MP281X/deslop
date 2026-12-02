@@ -16,27 +16,6 @@
 	cursor: default;
 }
 
-.design-sheet textarea {
-	display: block;
-	box-sizing: border-box;
-	width: 100%;
-	margin-block: 12px;
-	min-height: 8rem;
-	border: 0;
-	border-radius: 0;
-	padding: 12px;
-	font: inherit;
-	font-size: max(16px, 1em);
-	background: var(--design-canvas);
-	color: inherit;
-	resize: vertical;
-}
-
-.design-sheet textarea::placeholder {
-	color: var(--design-quiet);
-	opacity: 1;
-}
-
 .design-boarding-pass-file-control {
 	display: inline-flex;
 	position: relative;

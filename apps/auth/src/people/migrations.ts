@@ -50,6 +50,11 @@ export const peopleMigrations = Layer.effectDiscard(
 			'0006_requested_at': Effect.flatMap(
 				SqlClient.SqlClient,
 				sql => sql`ALTER TABLE members ADD COLUMN requestedAt INTEGER`
+			),
+			'0007_request_devices': Effect.flatMap(
+				SqlClient.SqlClient,
+				sql =>
+					sql`CREATE TABLE request_devices (token TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL, session TEXT) STRICT`
 			)
 		}),
 		table: 'members_migrations'

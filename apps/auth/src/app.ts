@@ -1,7 +1,7 @@
 import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 
-import {Array, Boolean, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -36,12 +36,14 @@ import {
 	withSignOut
 } from '#identity/screen.ts'
 import {
+	admissionError,
 	admissionOf,
 	denialOf,
 	filterAction,
 	peopleFields,
 	peopleGroups,
 	peopleMessages,
+	personHidden,
 	problem
 } from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
@@ -68,12 +70,7 @@ function admit(viewer: UserId, answer: {allow: boolean; id: UserId}) {
 	return pipe(
 		Admit.make(answer),
 		Command.match({
-			onFailure: error => {
-				if (Predicate.hasProperty(error, 'message') && String.isString(error.message)) {
-					return Message.Admission({error: error.message, id: answer.id, viewer})
-				}
-				return Message.Admission({error: 'Couldn’t answer the access request', id: answer.id, viewer})
-			},
+			onFailure: error => Message.Admission({error: admissionError(error), id: answer.id, viewer}),
 			onSuccess: () => Message.Admission({id: answer.id, viewer})
 		})
 	)
@@ -156,7 +153,7 @@ const Screen = Component.define({
 			} as const
 		}
 		const account = problem(model.account, 'account')
-		const selectedPerson = selectedDetail(model, viewer, selected, now, account)
+		const selectedPerson = selectedDetail(model, viewer, selected, account)
 		if (viewer.role !== 'Admin') {
 			return {
 				...answered,
@@ -170,6 +167,7 @@ const Screen = Component.define({
 			onFalse: () => problem(model.people, 'people'),
 			onTrue: () => []
 		})
+		const hidden = personHidden(model.people, model.waitingOnly, selected ?? viewer.id)
 		return {
 			...answered,
 			accountNotes: Boolean.match(isSavedRead(model.account), {
@@ -178,7 +176,7 @@ const Screen = Component.define({
 			}),
 			chooseRow,
 			deny,
-			detail: selectedPerson.detail,
+			detail: Boolean.match(hidden, {onFalse: () => selectedPerson.detail, onTrue: Function.constUndefined}),
 			detailToolbar: selectedPerson.actions,
 			groups: Boolean.match(AsyncResult.isInitial(model.people), {
 				onFalse: () => peopleGroups(model.people, model.waitingOnly, viewer, now, peopleNotes, model.admission),
@@ -187,7 +185,7 @@ const Screen = Component.define({
 			id: viewer.id,
 			kind: 'directory',
 			loading: AsyncResult.isInitial(model.people),
-			selection: open,
+			selection: {...open, id: Boolean.match(hidden, {onFalse: () => open.id, onTrue: Function.constUndefined})},
 			toolbar: {actions: [filterAction(model.waitingOnly)], choose}
 		} as const
 	},

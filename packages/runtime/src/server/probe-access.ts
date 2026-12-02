@@ -89,7 +89,7 @@ export const publicAccess: readonly Access[] = [
 		callers: ['member'] as const,
 		surface: `tool ${name}`
 	})),
-	...Array.map(['metrics.watch', 'metrics.app', 'inventory.watch'], name => ({
+	...Array.map(['metrics.watch', 'metrics.app', 'inventory.watch', 'push.register'], name => ({
 		app: 'deploy',
 		callers: ['member'] as const,
 		surface: `rpc ${name}`
@@ -99,7 +99,7 @@ export const publicAccess: readonly Access[] = [
 		callers: ['member'] as const,
 		surface: `tool ${name}`
 	})),
-	...Array.map(['ai-proxy.key', 'ai-proxy.setKey', 'ai-metering.usage'], name => ({
+	...Array.map(['ai-proxy.key', 'ai-proxy.setKey', 'ai-metering.usage', 'ai-metering.setBudget'], name => ({
 		app: 'gateway',
 		callers: ['member'] as const,
 		surface: `rpc ${name}`
@@ -134,7 +134,7 @@ export const publicAccess: readonly Access[] = [
 		}),
 		surface: 'http POST /v1/github'
 	},
-	...Array.map(['telemetry.watch', 'telemetry.trace', 'telemetry.diagnostic'], name => ({
+	...Array.map(['telemetry.watch', 'telemetry.trace', 'telemetry.diagnostic', 'telemetry.searchLogs'], name => ({
 		app: 'scope',
 		callers: ['member'] as const,
 		surface: `rpc ${name}`

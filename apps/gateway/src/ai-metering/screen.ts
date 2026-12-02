@@ -23,8 +23,8 @@ import {DateTimeUtcFromFiniteMillis, TimeFrame, timeFrameLabel} from '@deslop/ru
 
 import {GatewayReadFailure} from '#reads'
 
-import {AiUsageWindow} from './contract.ts'
-import type {AiUsageBreakdown, AiUsageBucket, SpendSource} from './contract.ts'
+import {AiUsageWindow, Month, SpendSource} from './contract.ts'
+import type {AiUsageBreakdown, AiUsageBucket} from './contract.ts'
 
 import {bucketReadings, seriesOf, usageWindow} from '#usage/screen.ts'
 
@@ -52,12 +52,26 @@ const SpendFocus = Schema.TaggedUnion({
 
 export const aiMeteringFields = {
 	aiUsage: AiUsageRead,
+	budget: Schema.UndefinedOr(
+		Schema.Struct({
+			amount: Schema.String,
+			error: Schema.optional(Schema.String),
+			month: Month,
+			spendSource: SpendSource
+		})
+	),
+	choosingBudget: Schema.Boolean,
 	spendFocus: Schema.UndefinedOr(SpendFocus),
 	spendGroup: Schema.UndefinedOr(SpendGroup),
 	spendMetric: SpendMetric
 }
 export const aiMeteringMessages = {
 	AiUsage: {period: TimeFrame, result: AiUsageRead},
+	BudgetCancelled: {},
+	BudgetChoosing: {},
+	BudgetEdited: {amount: Schema.String},
+	BudgetOpened: {spendSource: SpendSource},
+	BudgetSaved: {},
 	SpendFocused: {focus: Schema.UndefinedOr(SpendFocus)},
 	SpendGrouped: {group: SpendGroup},
 	SpendMeasured: {metric: SpendMetric}
@@ -84,6 +98,33 @@ function costNote(count: number, label: string) {
 		Option.liftPredicate(value => value > 0),
 		Option.map(value => `${countOf(value)} ${label}`)
 	)
+}
+
+export function payerName(payer: SpendSource) {
+	if (payer === 'balance') return 'OpenCode balance'
+	return PAYERS[payer]
+}
+
+export function monthBudgets(window: AiUsageWindow) {
+	return Array.map(SpendSource.literals, payer => {
+		const total = Option.getOrUndefined(Array.findFirst(window.report.budgets, row => row.spendSource === payer))
+		const amount = Option.getOrUndefined(total?.amount ?? Option.none())
+		const spent = total?.costUsd ?? 0
+		const uncertain = total !== undefined && uncertainCost(total)
+		return {
+			item: {
+				id: payer,
+				line: `${costOf(spent, uncertain)} spent${Boolean.match(amount === undefined, {onFalse: () => ` of ${usdOf(amount ?? 0)}`, onTrue: Function.constant('')})}`,
+				title: payerName(payer),
+				trailing: Option.match(total?.amount ?? Option.none(), {
+					onNone: Function.constant('Set budget'),
+					onSome: limit => `${costOf(limit - spent, uncertain)} left`
+				})
+			},
+			listed: total !== undefined,
+			payer
+		}
+	})
 }
 
 export function payerRows(window: AiUsageWindow) {

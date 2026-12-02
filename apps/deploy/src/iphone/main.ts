@@ -2,9 +2,18 @@ import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Layer, Option, Predicate, Schema, String} from 'effect'
+import {Array, Boolean, Effect, Function, Layer, Option, Predicate, Queue, Schema, Stream, String} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
+import {
+	addNotificationResponseReceivedListener,
+	addPushTokenListener,
+	clearLastNotificationResponse,
+	getDevicePushTokenAsync,
+	getLastNotificationResponse,
+	requestPermissionsAsync
+} from 'expo-notifications'
+import type {NotificationResponse} from 'expo-notifications'
 
 import type {SparklineOptions} from '@deslop/components/components'
 import {paneChildren} from '@deslop/components/model'
@@ -27,8 +36,65 @@ import {DeployRoute, isDetail, layerDeploy} from '#reads'
 import {Workspace} from '#view'
 import type {DeployUi} from '#view'
 
-import {listRows} from '#inventory/view.ts'
+import {ItemId} from '#inventory/contract.ts'
+import {filteredInventory, listRows} from '#inventory/view.ts'
+import {DeployError} from '#machine/contract.ts'
 import {MACHINE} from '#machine/screen.ts'
+import {NotificationPhone} from '#push/screen.ts'
+
+type Token = typeof Token.Type
+const Token = Schema.Struct({data: Schema.String, type: Schema.Literal('ios')})
+type Payload = typeof Payload.Type
+const Payload = Schema.Struct({item: ItemId})
+
+function listen(register: () => {remove: () => void}) {
+	return Effect.acquireRelease(Effect.sync(register), subscription => Effect.sync(() => subscription.remove()))
+}
+
+const notificationPhone = Layer.succeed(NotificationPhone, {
+	taps: Stream.callback<ItemId>(
+		Effect.fnUntraced(function* (queue) {
+			function tap(response: NotificationResponse) {
+				const target = Option.getOrUndefined(
+					Schema.decodeUnknownOption(Payload)(response.notification.request.content.data)
+				)
+				if (target === undefined) return
+				clearLastNotificationResponse()
+				Queue.offerUnsafe(queue, target.item)
+			}
+			yield* listen(() => addNotificationResponseReceivedListener(tap))
+			const last = getLastNotificationResponse()
+			if (last !== null) tap(last)
+		})
+	),
+	tokens: Stream.callback<{value: string}>(
+		Effect.fnUntraced(function* (queue) {
+			const permission = Option.getOrUndefined(
+				yield* Effect.option(
+					Effect.tryPromise({
+						catch: cause => DeployError.make({cause, message: 'Notification permission could not be read'}),
+						try: () => requestPermissionsAsync()
+					})
+				)
+			)
+			if (permission?.granted !== true) return
+			function record(reply: unknown) {
+				const device = Option.getOrUndefined(Schema.decodeUnknownOption(Token)(reply))
+				if (device !== undefined) Queue.offerUnsafe(queue, {value: device.data})
+			}
+			yield* listen(() => addPushTokenListener(record))
+			yield* Effect.tap(
+				Effect.option(
+					Effect.tryPromise({
+						catch: cause => DeployError.make({cause, message: 'Notification token could not be read'}),
+						try: () => getDevicePushTokenAsync()
+					})
+				),
+				result => Effect.sync(() => Option.map(result, record))
+			)
+		})
+	)
+})
 
 const system = expoUi(expoUiPackage.version)
 
@@ -92,13 +158,7 @@ const App = DeployApp(Native.vocabulary, (h, screen) =>
 									rows: (active, _wide, roomy) =>
 										listRows<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>>(
 											host,
-											{
-												...screen,
-												list: Array.filter(screen.list, app => filter.matches(`${app.title} ${app.line}`)),
-												machine: Option.getOrUndefined(
-													Option.filter(Option.fromUndefinedOr(screen.machine), machine => filter.matches(machine.name))
-												)
-											},
+											filteredInventory(screen, filter.matches),
 											active,
 											roomy,
 											{
@@ -254,7 +314,10 @@ NativeApp.register(
 		NativeApp.mount(App, Router.props(DeployRoute)),
 		Layer.provideMerge(
 			layerDeploy,
-			layerIPhoneShell({keepView: true, name: 'deploy', replace: isDetail, route: DeployRoute})
+			Layer.merge(
+				notificationPhone,
+				layerIPhoneShell({keepView: true, name: 'deploy', replace: isDetail, route: DeployRoute})
+			)
 		)
 	)
 )

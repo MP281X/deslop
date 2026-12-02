@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -50,7 +50,7 @@ export const peopleMessages = {
 export type Mark = typeof Mark.Type
 export const Mark = Schema.TaggedUnion({
 	Avatar: {initial: Schema.String, url: Schema.optional(Schema.String)},
-	Device: {device: Schema.Literals(['apple', 'android', 'windows', 'linux', 'browser'])},
+	Device: {device: Schema.Literals(['phone', 'computer'])},
 	Glyph: {symbol: Schema.Literals(['clock'] satisfies readonly SymbolName[])}
 })
 
@@ -78,7 +78,7 @@ export type Notice = {kind: 'notice'; text: string; retry?: RetryTarget}
 export type Entry =
 	| {kind: 'row'; row: AuthRow}
 	| {kind: 'skeleton'; id: string}
-	| {kind: 'empty'; text: string}
+	| {kind: 'empty'; text: string; filtered?: boolean}
 	| Notice
 
 export function empty(text: string) {
@@ -87,6 +87,18 @@ export function empty(text: string) {
 
 export function notice(text: string, retry?: RetryTarget) {
 	return {kind: 'notice', text, ...(retry !== undefined && {retry})} satisfies Notice
+}
+
+export function admissionError(error: unknown) {
+	if (Predicate.hasProperty(error, 'message') && String.isString(error.message)) return error.message
+	return 'Couldn’t answer the access request'
+}
+
+export function personHidden(people: PeopleRead, waitingOnly: boolean, id: UserId) {
+	return (
+		waitingOnly &&
+		!Option.exists(readValue(people), rows => Array.some(rows, person => person.id === id && person.role === 'Waiting'))
+	)
 }
 
 function admissionNotice(id: UserId, source: AdmissionSource, admission?: Admission) {
@@ -118,7 +130,7 @@ export function group(title: string, entries: readonly Entry[]) {
 	return {entries, title} satisfies Group
 }
 
-export function lineOf(parts: readonly unknown[]) {
+function lineOf(parts: readonly unknown[]) {
 	return pipe(parts, Array.filter(String.isString), Array.join(' · '))
 }
 
@@ -211,12 +223,10 @@ export function peopleGroups(
 			if (Array.isReadonlyArrayEmpty(shown)) {
 				return [
 					group('', [
-						empty(
-							Boolean.match(waitingOnly, {
-								onFalse: Function.constant('No people'),
-								onTrue: Function.constant('No requests for approval')
-							})
-						),
+						Boolean.match(waitingOnly, {
+							onFalse: () => empty('No people'),
+							onTrue: () => ({...empty('No requests for approval'), filtered: true})
+						}),
 						...notices
 					])
 				]

@@ -41,7 +41,7 @@ it('keeps earlier and direct charges separate, while payer totals and each bucke
 	] satisfies AiUsageBucket[]
 	const window: AiUsageWindow = {
 		range: {count: 2, from: START, sampledAt: NEXT, size: Duration.minutes(1), to: DateTime.makeUnsafe(120_000)},
-		report: {series, totals: totalsOf(series)}
+		report: {budgets: [], month: '2026-03', series, totals: totalsOf(series)}
 	}
 	const openCode = spendReport(window, '10m', 'Cost', 'OpenCode')
 	assert.deepStrictEqual(

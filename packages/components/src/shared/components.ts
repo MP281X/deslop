@@ -45,7 +45,7 @@ export type ChipOptions = {
 }
 
 // The app's mark centred over one quiet line; with a press the whole screen is the tap target.
-export type EmptyOptions = {line: string; mark: string; press?: Press | Absent}
+export type EmptyOptions = {line: string; mark: string; press?: Press | Absent; title?: string | Absent}
 
 export type HeadlineOptions<Content> = {
 	title: string
