@@ -71,7 +71,7 @@ export function dockerSource(command: Command) {
 					),
 					detail: row.Status,
 					health: Boolean.match(
-						String.includes('unhealthy')(row.Status) || Option.isSome(String.match(row.Status, /Exited \([1-9]/u)),
+						String.includes(row.Status, 'unhealthy') || Option.isSome(String.match(row.Status, /Exited \([1-9]/u)),
 						{
 							onFalse: () =>
 								Boolean.match(row.State === 'restarting', {
@@ -94,10 +94,11 @@ export function dockerSource(command: Command) {
 						)
 					),
 					name: row.Names,
-					state: Boolean.match(String.includes('unhealthy')(row.Status), {
-						onFalse: () => row.State,
-						onTrue: Function.constant('unhealthy')
-					}),
+					state: pipe(
+						row.Status,
+						String.includes('unhealthy'),
+						Boolean.match({onFalse: () => row.State, onTrue: Function.constant('unhealthy')})
+					),
 					url: Option.none()
 				})
 			)

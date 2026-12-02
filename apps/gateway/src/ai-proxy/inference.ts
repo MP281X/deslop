@@ -22,7 +22,7 @@ export const prepareInference = Effect.fnUntraced(function* (
 		onFalse: Effect.fnUntraced(function* () {
 			if (
 				!Option.exists(Option.fromUndefinedOr(request.headers['content-type']), type =>
-					String.startsWith('application/json')(String.toLowerCase(type))
+					String.startsWith(String.toLowerCase(type), 'application/json')
 				) ||
 				!Option.match(Option.fromUndefinedOr(request.headers['content-encoding']), {
 					onNone: Function.constTrue,
@@ -56,7 +56,7 @@ export const prepareInference = Effect.fnUntraced(function* (
 	if (Option.isNone(decoded.path) || Option.exists(decoded.path, String.includes('..'))) {
 		return yield* AiRefusalError.make({message: 'Invalid inference path', status: 400})
 	}
-	if (String.startsWith('openai/')(rest)) {
+	if (String.startsWith(rest, 'openai/')) {
 		if (method !== 'POST' || Option.isNone(endpoint)) {
 			return yield* AiRefusalError.make({message: 'Unknown OpenAI endpoint', status: 404})
 		}
@@ -64,10 +64,10 @@ export const prepareInference = Effect.fnUntraced(function* (
 			body: sent.body,
 			method,
 			model: sent.model,
-			url: `https://api.openai.com/${String.slice('openai/'.length)(rest)}`
+			url: `https://api.openai.com/${String.slice(rest, 'openai/'.length)}`
 		}
 	}
-	if (!String.startsWith('anthropic/')(rest)) {
+	if (!String.startsWith(rest, 'anthropic/')) {
 		if (Option.exists(sent.model, isClaude) || Option.exists(decoded.path, isClaude)) {
 			return yield* AiRefusalError.make({
 				message: 'Claude must use the Anthropic key: use /ai/anthropic/v1/messages',
@@ -83,6 +83,6 @@ export const prepareInference = Effect.fnUntraced(function* (
 		body: sent.body,
 		method,
 		model: sent.model,
-		url: `https://api.anthropic.com/${String.slice('anthropic/'.length)(rest)}`
+		url: `https://api.anthropic.com/${String.slice(rest, 'anthropic/'.length)}`
 	}
 })

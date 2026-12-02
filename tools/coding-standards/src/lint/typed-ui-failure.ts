@@ -41,7 +41,7 @@ export const typedRpcReadFailure = defineRule({
 		const selected = pipe(
 			context.options,
 			Array.filter(Predicate.isString),
-			Array.some(file => filename === file || String.endsWith(`/${file}`)(filename))
+			Array.some(file => filename === file || String.endsWith(filename, `/${file}`))
 		)
 		if (!selected) return {}
 		return {

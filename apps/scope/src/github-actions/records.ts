@@ -20,7 +20,7 @@ export function logLines<E, R>(log: Stream.Stream<string, E, R>) {
 		Stream.mapAccum(Function.constant(''), (partial, chunk) => {
 			const lines = String.split(`${partial}${chunk}`, '\n')
 			return [
-				String.slice(0, LINE_LIMIT)(Array.lastNonEmpty(lines)),
+				String.slice(Array.lastNonEmpty(lines), 0, LINE_LIMIT),
 				Array.map(Array.initNonEmpty(lines), String.slice(0, LINE_LIMIT))
 			] as const
 		})

@@ -52,7 +52,7 @@ function flight(number: string, from: string, to: string, departure: string, con
 	return {
 		airlineCode: 'BA',
 		airlineName: 'British Airways',
-		arrival: `${String.slice(0, 11)(departure)}23:00`,
+		arrival: `${String.slice(departure, 0, 11)}23:00`,
 		boarding: Option.none(),
 		confirmation: Option.some(confirmation),
 		departure,

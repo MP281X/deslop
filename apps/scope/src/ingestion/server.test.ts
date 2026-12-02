@@ -562,7 +562,7 @@ function runExport(started: bigint, at: bigint) {
 								name: 'work',
 								spanId: '1111111111111111',
 								startTimeUnixNano: ns(at),
-								traceId: pipe(`${at}`, String.padStart(32, 'd'))
+								traceId: String.padStart(`${at}`, 32, 'd')
 							}
 						]
 					}

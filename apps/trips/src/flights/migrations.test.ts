@@ -27,7 +27,7 @@ const store = Layer.provide(
 
 function migrate(upTo: string) {
 	return Migrator.make({})({
-		loader: Migrator.fromRecord(Record.filter(migrations, (_, key) => String.localeCompare(upTo)(key) < 0)),
+		loader: Migrator.fromRecord(Record.filter(migrations, (_, key) => String.localeCompare(key, upTo) < 0)),
 		table: 'bookings_migrations'
 	})
 }

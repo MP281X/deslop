@@ -138,7 +138,7 @@ export function findChapters(chapters: readonly ChapterRow[], query: string) {
 	const rows = Array.filter(
 		chapters,
 		row =>
-			String.includes(query)(String.toLowerCase(row.data.title)) || String.includes(query)(String.toLowerCase(row.arc))
+			String.includes(String.toLowerCase(row.data.title), query) || String.includes(String.toLowerCase(row.arc), query)
 	)
 	foundChapters.set(chapters, {query, rows})
 	return rows
@@ -181,12 +181,13 @@ function canMark(chapter: ChapterEntry, state: Selection) {
 }
 
 export function markTurn(library: Library, places: Places, progress: Progress, id: string) {
-	const prefix = Boolean.match(String.startsWith('unread:')(id), {
-		onFalse: Function.constant('read:'),
-		onTrue: Function.constant('unread:')
-	})
-	if (!String.startsWith(prefix)(id)) return undefined
-	const key = ChapterKey.make(String.slice(prefix.length)(id))
+	const prefix = pipe(
+		id,
+		String.startsWith('unread:'),
+		Boolean.match({onFalse: Function.constant('read:'), onTrue: Function.constant('unread:')})
+	)
+	if (!String.startsWith(id, prefix)) return undefined
+	const key = ChapterKey.make(String.slice(id, prefix.length))
 	const chapter = Option.getOrUndefined(HashMap.get(library.entries, key))
 	const state = {canMark: true, places, positions: progress.positions}
 	if (chapter === undefined || !canMark(chapter, state)) return undefined

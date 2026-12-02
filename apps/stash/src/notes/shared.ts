@@ -44,8 +44,8 @@ export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 
 function withoutTrailingPunctuation(link: string): string {
 	const trimmed = String.replace(link, /[.,;:!?\]]+$/u, '')
-	if (String.endsWith(')')(trimmed) && String.split(trimmed, ')').length > String.split(trimmed, '(').length) {
-		return withoutTrailingPunctuation(String.slice(0, -1)(trimmed))
+	if (String.endsWith(trimmed, ')') && String.split(trimmed, ')').length > String.split(trimmed, '(').length) {
+		return withoutTrailingPunctuation(String.slice(trimmed, 0, -1))
 	}
 	return trimmed
 }
@@ -53,7 +53,7 @@ function withoutTrailingPunctuation(link: string): string {
 export function sourceOf(url: string) {
 	const host = new URL(url).hostname
 	if (Array.contains(X_HOSTS, host) || host === 't.co') return 'X'
-	if (host === 'tiktok.com' || String.endsWith('.tiktok.com')(host)) return 'TikTok'
+	if (host === 'tiktok.com' || String.endsWith(host, '.tiktok.com')) return 'TikTok'
 	return 'Website'
 }
 
@@ -318,7 +318,7 @@ export const CaptureAttempt = Schema.TaggedUnion({
 function captureId() {
 	const random = Random.Random.defaultValue()
 	function hex(width: number) {
-		return String.padStart(width, '0')(Math.floor(random.nextDoubleUnsafe() * 16 ** width).toString(16))
+		return String.padStart(Math.floor(random.nextDoubleUnsafe() * 16 ** width).toString(16), width, '0')
 	}
 	const variant = (8 + Math.floor(random.nextDoubleUnsafe() * 4)).toString(16)
 	return NoteId.make(`${hex(8)}-${hex(4)}-4${hex(3)}-${variant}${hex(3)}-${hex(8)}${hex(4)}`)

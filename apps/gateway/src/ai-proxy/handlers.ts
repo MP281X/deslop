@@ -49,7 +49,7 @@ export const aiProxyHttp = HttpRouter.use(router =>
 			'*',
 			'/ai/*',
 			Effect.gen(function* () {
-				return yield* ai.proxy(String.slice('/ai/'.length)((yield* HttpServerRequest.HttpServerRequest).url))
+				return yield* ai.proxy(String.slice((yield* HttpServerRequest.HttpServerRequest).url, '/ai/'.length))
 			})
 		)
 	})

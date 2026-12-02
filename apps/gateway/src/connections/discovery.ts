@@ -56,7 +56,7 @@ export const makeDiscovery = Effect.gen(function* () {
 	return Effect.fnUntraced(function* (initial: ConnectionTarget, headers: Headers.Headers, parent: string) {
 		const target = new URL(initial.url)
 		const own =
-			target.protocol === 'https:' && String.isNonEmpty(parent) && String.endsWith(`.${parent}`)(target.hostname)
+			target.protocol === 'https:' && String.isNonEmpty(parent) && String.endsWith(target.hostname, `.${parent}`)
 		const access = yield* Boolean.match(own, {
 			onFalse: () => Effect.succeed(Headers.empty),
 			onTrue: () => Effect.map(auth.user(headers), user => Headers.fromInput({[ON_BEHALF_HEADER]: user.id}))

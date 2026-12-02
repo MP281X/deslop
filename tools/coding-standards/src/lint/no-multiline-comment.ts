@@ -24,7 +24,7 @@ export const noMultilineComment = defineRule({
 				Array.filter(
 					(comment, index) =>
 						(adjacentLines(comment, comments[index + 1]) && !adjacentLines(comments[index - 1], comment)) ||
-						(comment.type === 'Block' && String.includes('\n')(String.trim(comment.value)))
+						(comment.type === 'Block' && String.includes(String.trim(comment.value), '\n'))
 				),
 				Array.forEach(comment =>
 					context.report({

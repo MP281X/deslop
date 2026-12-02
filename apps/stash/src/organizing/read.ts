@@ -112,7 +112,7 @@ export function* noteReader() {
 							details.info,
 							Function.constant(sourceOf(input.url) !== 'X' || input.useInfo)
 						)
-						const title = String.slice(0, 120)(details.title)
+						const title = String.slice(details.title, 0, 120)
 						const transcript = yield* pipe(
 							details.transcript((elapsed, total) =>
 								Effect.andThen(runs.track(note.id, {elapsed, title, total}), reactivity.invalidate(['stashProgress']))

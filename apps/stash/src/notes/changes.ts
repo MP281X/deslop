@@ -147,7 +147,7 @@ export function changeNote(note: Note, update: NoteChange) {
 							pipe(
 								Option.liftPredicate(note.text, String.startsWith(change.read)),
 								Option.map(text =>
-									pipe(String.slice(change.read.length)(text), String.split('\n'), Array.map(String.trim))
+									pipe(String.slice(text, change.read.length), String.split('\n'), Array.map(String.trim))
 								),
 								Option.getOrElse(Array.empty<string>),
 								Array.filter(String.isNonEmpty)

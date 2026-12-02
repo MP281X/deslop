@@ -214,7 +214,7 @@ export function command<M>(ui: ExpoUi, item: ToolbarMenuItem, choose: ToolbarOpt
 // Size the hosted row from its Effect content, at the width SwiftUI gives it.
 export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInput<M, R>, width?: number) {
 	// A drawing already in SwiftUI needs no second hosting controller inside the pane.
-	if (View.isElementBuilder(child) && String.startsWith('swiftUI:')(child.tag)) {
+	if (View.isElementBuilder(child) && String.startsWith(child.tag, 'swiftUI:')) {
 		const element = View.build<M, R, []>(child, [])
 		if (element.tag !== 'swiftUI:HostView') return ui.Group<M>().children(element)
 		const modifiers = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))(element.props['modifiers'])

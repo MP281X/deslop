@@ -290,9 +290,9 @@ export const processes = Effect.fnUntraced(function* (ownerOf: (cgroup: string) 
 						String.trim(status),
 						String.split('\n'),
 						Array.flatMap(line => {
-							const at = Option.getOrUndefined(String.indexOf(':')(line))
+							const at = Option.getOrUndefined(String.indexOf(line, ':'))
 							if (at === undefined) return []
-							return [[String.slice(0, at)(line), String.trim(String.slice(at + 1)(line))] as const]
+							return [[String.slice(line, 0, at), String.trim(String.slice(line, at + 1))] as const]
 						}),
 						Record.fromEntries
 					)

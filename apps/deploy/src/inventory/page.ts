@@ -89,7 +89,7 @@ export function inventoryPage(
 				!Option.contains(row.item.scheduled, true) &&
 				(query === undefined ||
 					Array.some([workloadName(row.item), row.item.name, ...Option.toArray(row.item.unit)], name =>
-						String.includes(query)(String.toLowerCase(name))
+						String.includes(String.toLowerCase(name), query)
 					)) &&
 				(!onlyFailing || row.item.health !== 'quiet')
 		),

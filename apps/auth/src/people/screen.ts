@@ -142,10 +142,11 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 			id: person.id,
 			line: lineOf([
 				username,
-				Boolean.match(String.startsWith('github:')(person.id), {
-					onFalse: Function.constant('Tailnet'),
-					onTrue: Function.constant('GitHub')
-				}),
+				pipe(
+					person.id,
+					String.startsWith('github:'),
+					Boolean.match({onFalse: Function.constant('Tailnet'), onTrue: Function.constant('GitHub')})
+				),
 				person.role === 'Admin' && 'admin'
 			]),
 			problem: Boolean.match(waiting, {
@@ -167,7 +168,7 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 			)
 		},
 		mark: Mark.cases.Avatar.make({
-			initial: String.toUpperCase(String.slice(0, 1)(person.name)),
+			initial: String.toUpperCase(String.slice(person.name, 0, 1)),
 			url: pipe(
 				String.match(person.id, /^github:([1-9]\d*)$/u),
 				Option.map(id => `https://avatars.githubusercontent.com/u/${id[1]}?s=96`),

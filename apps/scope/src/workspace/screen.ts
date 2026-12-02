@@ -196,7 +196,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 					}),
 					select: p.part((el, event: string, id: string) =>
 						el.on(event, () => {
-							if (String.startsWith('trace:')(id)) {
+							if (String.startsWith(id, 'trace:')) {
 								return pipe(
 									Array.findFirst(traces, item => `trace:${item.id}` === id),
 									Option.map(item => Message.Trace({id: item.id})),
@@ -284,7 +284,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 					)
 				}
 				if (message.id === 'back' || message.id === 'dismissed') return back($, message.id === 'dismissed')
-				if (String.startsWith('app:')(message.id)) {
+				if (String.startsWith(message.id, 'app:')) {
 					return pipe(
 						[...$.model.knownSources, ...Option.toArray($.model.route.search.source)],
 						Array.findFirst(app => message.id === `app:${app}`),
@@ -294,7 +294,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 						})
 					)
 				}
-				if (String.startsWith('range:')(message.id)) {
+				if (String.startsWith(message.id, 'range:')) {
 					return pipe(
 						TimeFrame.literals,
 						Array.findFirst(frame => message.id === `range:${frame}`),

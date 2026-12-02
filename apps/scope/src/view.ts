@@ -34,7 +34,7 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 		return problemScreen(host, ui, {retry: screen.retry, text: 'Couldn’t load operations'})
 	}
 	const query = String.toLowerCase(String.trim(filter.value))
-	const operations = Array.filter(screen.operations, row => String.includes(query)(String.toLowerCase(row.item.title)))
+	const operations = Array.filter(screen.operations, row => String.includes(String.toLowerCase(row.item.title), query))
 	const quiet =
 		!filter.logs &&
 		!screen.loading &&

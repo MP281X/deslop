@@ -77,7 +77,7 @@ export const layerOrganizing = Layer.effectDiscard(
 				[
 					sweep(notes.directories.images, name => HashSet.has(previews, name)),
 					sweep(notes.directories.files, name => HashSet.has(files, name)),
-					sweep(notes.directories.root, name => !String.startsWith('upload-')(name))
+					sweep(notes.directories.root, name => !String.startsWith(name, 'upload-'))
 				],
 				{concurrency: 'unbounded'}
 			)

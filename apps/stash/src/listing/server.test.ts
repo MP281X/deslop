@@ -91,7 +91,7 @@ it.layer(NodeServices.layer)(test =>
 					assert.deepStrictEqual(pending, yield* second.next)
 					assert.strictEqual(pending.item.status, 'organizing')
 					assert.deepStrictEqual(pending.body, Option.none())
-					assert.deepStrictEqual(pending.savedText, Option.some(String.slice(0, SavedTextLimit)(captured)))
+					assert.deepStrictEqual(pending.savedText, Option.some(String.slice(captured, 0, SavedTextLimit)))
 					yield* notes.capture(USER, {id: SECOND, text: 'Unrelated capture'})
 					yield* notes.organized(FIRST, ORGANIZATION, captured)
 					const ready = yield* Effect.flatMap(first.next, present)
@@ -156,7 +156,7 @@ ${String.repeat('x', SavedTextLimit)}`
 			assert.strictEqual(detail.item.status, 'ready')
 			assert.strictEqual(detail.item.summary, ORGANIZATION.summary)
 			assert.deepStrictEqual(detail.body, Option.none())
-			assert.deepStrictEqual(detail.savedText, Option.some(String.slice(0, SavedTextLimit)(text)))
+			assert.deepStrictEqual(detail.savedText, Option.some(String.slice(text, 0, SavedTextLimit)))
 		})
 	)
 )
@@ -364,7 +364,7 @@ it.layer(NodeServices.layer)(test =>
 					fixture,
 					Layer.mock(Sources, {
 						image: url => {
-							if (!String.endsWith('/replacement.png')(url)) {
+							if (!String.endsWith(url, '/replacement.png')) {
 								return Effect.fail(NotesError.make({message: 'Picture not found.'}))
 							}
 							return Effect.succeed({bytes: Uint8Array.of(2), type: 'image/png'} as const)

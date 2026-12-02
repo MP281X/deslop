@@ -58,8 +58,8 @@ export function serviceFacts<H, C, S>(
 			pipe(
 				screen.actions,
 				Array.flatMap(action => action.menu ?? []),
-				Array.filter(item => String.startsWith('Reach: ')(item.label)),
-				Array.map(item => ({...item, label: String.slice('Reach: '.length)(item.label)}))
+				Array.filter(item => String.startsWith(item.label, 'Reach: ')),
+				Array.map(item => ({...item, label: String.slice(item.label, 'Reach: '.length)}))
 			),
 			screen.choose
 		)

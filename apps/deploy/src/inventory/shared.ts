@@ -92,7 +92,7 @@ function serviceUnit(item: InventoryItem) {
 export function itemOwner(item: InventoryItem) {
 	if (item.kind === 'container') {
 		return AppId.make(
-			`container:${String.slice(0, 12)(Option.getOrElse(Array.last(String.split(item.id, 'docker:')), Function.constant('')))}`
+			`container:${pipe(Array.last(String.split(item.id, 'docker:')), Option.getOrElse(Function.constant('')), String.slice(0, 12))}`
 		)
 	}
 	return AppId.make(`service:${Option.getOrElse(item.scope, Function.constant('system'))}:${serviceUnit(item)}`)
@@ -103,14 +103,14 @@ export function workloadName(item: InventoryItem) {
 		Match.value(item),
 		Match.when({kind: 'port'}, port => Option.getOrElse(port.process, () => port.name)),
 		Match.when({kind: 'container', name: String.startsWith('deslop-')}, container =>
-			String.replace(String.slice(7)(container.name), /-[0-9]+$/u, '')
+			String.replace(String.slice(container.name, 7), /-[0-9]+$/u, '')
 		),
 		Match.when({name: String.startsWith('preview-')}, preview =>
 			pipe(
 				preview.detail,
 				String.match(/@deslop\/([a-z0-9-]+)/u),
 				Option.match({
-					onNone: () => `Preview ${String.replace(String.slice(8)(preview.name), /\.service$/u, '')}`,
+					onNone: () => `Preview ${String.replace(String.slice(preview.name, 8), /\.service$/u, '')}`,
 					onSome: app => `${app[1]} preview`
 				})
 			)

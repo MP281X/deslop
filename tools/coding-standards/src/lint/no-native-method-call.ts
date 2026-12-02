@@ -196,7 +196,7 @@ export const noNativeMethodCall = defineRule({
 					// String.match returns every match of a global pattern, unlike exec, so only a non-global exec maps to it.
 					name =>
 						name === 'test' ||
-						(name === 'exec' && Option.exists(Option.flatten(regExpFlags), flags => !String.includes('g')(flags)))
+						(name === 'exec' && Option.exists(Option.flatten(regExpFlags), flags => !String.includes(flags, 'g')))
 				)
 			) {
 				context.report({

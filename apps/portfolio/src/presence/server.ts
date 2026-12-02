@@ -162,7 +162,7 @@ export class Presence extends Context.Service<
 							Effect.gen(function* () {
 								// 48 random bits: unique among 128 visitors and unrelated to the key.
 								const fresh = VisitorId.make(
-									`v-${String.slice(0, 12)(String.replace(yield* random.uuidV4(), '-', ''))}`
+									`v-${pipe(yield* random.uuidV4(), String.replace('-', ''), String.slice(0, 12))}`
 								)
 
 								return yield* Option.match(

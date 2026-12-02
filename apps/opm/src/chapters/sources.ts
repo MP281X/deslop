@@ -212,9 +212,9 @@ function publicLink(link: string) {
 					url.protocol === 'https:' &&
 					url.hostname !== '' &&
 					url.hostname !== 'localhost' &&
-					!String.endsWith('.local')(url.hostname) &&
-					!String.endsWith('.localhost')(url.hostname) &&
-					!String.includes(':')(url.hostname) &&
+					!String.endsWith(url.hostname, '.local') &&
+					!String.endsWith(url.hostname, '.localhost') &&
+					!String.includes(url.hostname, ':') &&
 					!Result.isSuccess(NetAddress.ipFromString(url.hostname)) &&
 					Option.isNone(String.match(url.hostname, /^[\d.]+$/u))
 			)

@@ -10,7 +10,7 @@ import {URL_PATTERN, isYouTube, sourceOf} from './shared.ts'
 
 export function hasVideo(url: string) {
 	const link = new URL(url)
-	if (sourceOf(url) === 'TikTok') return !String.includes('/photo/')(link.pathname)
+	if (sourceOf(url) === 'TikTok') return !String.includes(link.pathname, '/photo/')
 	return sourceOf(url) === 'X' || isYouTube(url)
 }
 
@@ -58,7 +58,7 @@ function tokensOf(text: string) {
 function cut(text: string, tokens: number) {
 	const estimate = tokensOf(text)
 	if (estimate <= tokens) return text
-	return `${String.slice(0, Math.floor((String.length(text) * tokens) / estimate))(text)}\n[cut here]`
+	return `${String.slice(text, 0, Math.floor((String.length(text) * tokens) / estimate))}\n[cut here]`
 }
 
 // The content and the transcript share one budget of about 100,000 tokens, so with the pictures, the prompt and 32,000 output tokens one request stays inside the model's window; a short one leaves its share to the other.
@@ -104,7 +104,7 @@ export const publicAddress = Effect.fnUntraced(function* (url: URL) {
 		String.isNonEmpty(url.username) ||
 		String.isNonEmpty(url.password) ||
 		Result.isSuccess(NetAddress.ipFromString(url.hostname)) ||
-		!String.includes('.')(url.hostname)
+		!String.includes(url.hostname, '.')
 	) {
 		return yield* NotesError.make({message: 'Only public web links can be read.'})
 	}

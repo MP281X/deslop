@@ -25,7 +25,7 @@ const makeProbe = Effect.fnUntraced(function* (http: HttpClient.HttpClient) {
 					ui:
 						value.status >= 200 &&
 						value.status < 400 &&
-						String.includes('text/html')(value.headers['content-type'] ?? '')
+						String.includes(value.headers['content-type'] ?? '', 'text/html')
 				})),
 				Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
 				Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
@@ -113,13 +113,17 @@ export function makeListeners(command: Command, fs: FileSystem.FileSystem, http:
 							Effect.gen(function* () {
 								const start = yield* socketStart(fs, process.pid)
 								const cgroup = yield* fs.readFileString(`/proc/${process.pid}/cgroup`)
-								const cwd = yield* Boolean.match(String.startsWith('node')(process.name), {
-									onFalse: () => Effect.succeedNone,
-									onTrue: () => Effect.option(fs.readLink(`/proc/${process.pid}/cwd`))
-								})
+								const cwd = yield* pipe(
+									process.name,
+									String.startsWith('node'),
+									Boolean.match({
+										onFalse: () => Effect.succeedNone,
+										onTrue: () => Effect.option(fs.readLink(`/proc/${process.pid}/cwd`))
+									})
+								)
 								const unit = socketUnit(cgroup)
 								const executable = yield* Effect.option(fs.readLink(`/proc/${process.pid}/exe`))
-								if (!String.startsWith('0::')(cgroup) || start !== (yield* socketStart(fs, process.pid))) {
+								if (!String.startsWith(cgroup, '0::') || start !== (yield* socketStart(fs, process.pid))) {
 									return UNREADABLE_SOCKET_PROCESS
 								}
 								const stamp = `${process.pid}:${start}`
@@ -130,7 +134,7 @@ export function makeListeners(command: Command, fs: FileSystem.FileSystem, http:
 									if (path === undefined) return {cwd, executable, identity: Option.none(), unit}
 									return {cwd, executable, identity: Option.some({owner: `process:${path}:${stamp}`, stamp}), unit}
 								}
-								if (owned.scope === 'user' && !String.includes(`/user@${uid}.service/`)(cgroup)) {
+								if (owned.scope === 'user' && !String.includes(cgroup, `/user@${uid}.service/`)) {
 									return {cwd, executable, identity: Option.none(), unit}
 								}
 								return {cwd, executable, identity: Option.some({owner: `${owned.scope}:${owned.unit}`, stamp}), unit}

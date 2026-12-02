@@ -345,11 +345,11 @@ const App = TripsApp(Native.vocabulary, (host, workspace) =>
 const layerShell = layerIPhoneShell({
 	link: (url: string) => {
 		const app = `${scheme}://`
-		if (!String.startsWith(app)(url)) return Option.none()
-		const path = String.slice(app.length)(url)
+		if (!String.startsWith(url, app)) return Option.none()
+		const path = String.slice(url, app.length)
 		return Option.some({
 			followed: Effect.void,
-			path: Boolean.match(String.startsWith('/')(path), {onFalse: () => `/${path}`, onTrue: () => path})
+			path: pipe(path, String.startsWith('/'), Boolean.match({onFalse: () => `/${path}`, onTrue: () => path}))
 		})
 	},
 	linkScheme: scheme,

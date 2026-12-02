@@ -92,8 +92,8 @@ export function chosen($: Step, id: string) {
 	}
 	// The queue narrowed by a source choice, or none when the choice names none.
 	if (id === 'source-all') return $.set(select({...$.model, kind: undefined}))
-	const kind = String.slice('source-'.length)(id)
-	if (String.startsWith('source-')(id) && Schema.is(Kind)(kind)) return $.set(select({...$.model, kind}))
+	const kind = String.slice(id, 'source-'.length)
+	if (String.startsWith(id, 'source-') && Schema.is(Kind)(kind)) return $.set(select({...$.model, kind}))
 
 	// A row's menu item names its note as `verb:id`; the open note's own buttons name only the verb.
 	const choice = pipe(

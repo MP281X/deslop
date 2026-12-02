@@ -82,8 +82,8 @@ it.layer(signing)(test =>
 			assert.lengthOf(sent, 1)
 			assert.strictEqual(sent[0]?.bytes, 4096)
 			const bearer = sent[0]?.bearer ?? ''
-			assert.isTrue(String.startsWith('bearer ')(bearer))
-			const token = yield* Jws.verify(String.slice(7)(bearer), publicKey)
+			assert.isTrue(String.startsWith(bearer, 'bearer '))
+			const token = yield* Jws.verify(String.slice(bearer, 7), publicKey)
 			assert.strictEqual(token.protectedHeader.alg, 'ES256')
 			assert.strictEqual(token.protectedHeader.kid, 'KEY')
 			assert.strictEqual(new TextDecoder().decode(token.payload), '{"iat":1,"iss":"TEAM"}')

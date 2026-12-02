@@ -233,7 +233,7 @@ function captureLink(input: string) {
 }
 
 const captureFile = Effect.fnUntraced(function* (file: Blob) {
-	if (String.startsWith('image/')(file.type)) return yield* readImage(file)
+	if (String.startsWith(file.type, 'image/')) return yield* readImage(file)
 	if (file.type !== PDF_TYPE) return yield* NotesError.make({message: 'Choose an image or PDF.'})
 	if (file.size === 0) return yield* NotesError.make({message: PDF_READ_MESSAGE})
 	if (file.size > PdfBytes) return yield* NotesError.make({message: 'The PDF is larger than 20 MB.'})

@@ -84,7 +84,7 @@ function stringCall(context: Context, node: ESTree.Node, name: string) {
 	return Option.some({operands: node.arguments, text: node.callee.object})
 }
 
-// The first character of a string: `text[0]`, `text.charAt(0)` or `String.slice(0, 1)(text)`, with an optional `?? ''`.
+// The first character of a string: `text[0]`, `text.charAt(0)` or `String.slice(text, 0, 1)`, with an optional `?? ''`.
 function firstCharacterOf(context: Context, node: ESTree.Node): Option.Option<ESTree.Node> {
 	if (node.type === 'LogicalExpression' && node.operator === '??') return firstCharacterOf(context, node.left)
 	if (node.type === 'MemberExpression' && node.computed && isNumber(0, node.property)) return Option.some(node.object)
@@ -104,7 +104,7 @@ function firstCharacterOf(context: Context, node: ESTree.Node): Option.Option<ES
 	)
 }
 
-// The rest of a string after its first character: `String.slice(1)(text)` or `text.slice(1)`.
+// The rest of a string after its first character: `String.slice(text, 1)` or `text.slice(1)`.
 function restOf(context: Context, node: ESTree.Node) {
 	return pipe(
 		Option.orElse(stringCall(context, node, 'slice'), () => stringCall(context, node, 'substring')),
@@ -1007,7 +1007,7 @@ export function totalAmount(notes: readonly {amount: number}[]) { return Array.r
 					},
 					{
 						'sample.ts': `import {String} from 'effect'
-export function titleOf(text: string) { return String.toUpperCase(String.slice(0, 1)(text)) + String.slice(1)(text) }`
+export function titleOf(text: string) { return String.toUpperCase(String.slice(text, 0, 1)) + String.slice(text, 1) }`
 					}
 				]
 			}

@@ -22,9 +22,9 @@ export function instantOf(time: LocalTime, timeZone: Option.Option<string>) {
 			return (
 				`${parts.year}${pipe(
 					[parts.month, parts.day, parts.hour, parts.minute],
-					Array.map(part => String.padStart(2, '0')(`${part}`)),
+					Array.map(part => String.padStart(`${part}`, 2, '0')),
 					Array.join('')
-				)}` === String.replaceAll(String.slice(0, 16)(time), /\D/gu, '')
+				)}` === pipe(time, String.slice(0, 16), String.replaceAll(/\D/gu, ''))
 			)
 		}),
 		Option.map(DateTime.toUtc)

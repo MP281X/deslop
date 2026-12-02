@@ -87,7 +87,7 @@ export const layerServerProtocol = Layer.mergeAll(
 			return (
 				previous(request) ||
 				(path === RPC_PATH && String.toLowerCase(request.headers['upgrade'] ?? '') === 'websocket') ||
-				String.startsWith('/assets/')(path) ||
+				String.startsWith(path, '/assets/') ||
 				Array.contains(['/icon', '/favicon.ico', '/apple-touch-icon.png', MANIFEST_PATH], path)
 			)
 		})

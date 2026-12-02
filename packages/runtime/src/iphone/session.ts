@@ -97,7 +97,7 @@ export function nativeSession(store: {readSession: () => string | null; writeSes
 }
 
 function headersFor(origin: string, value: Option.Option<string>) {
-	if (!String.startsWith('https://')(origin)) return Headers.empty
+	if (!String.startsWith(origin, 'https://')) return Headers.empty
 	return Option.match(value, {
 		onNone: () => Headers.empty,
 		onSome: secret => Headers.fromInput({cookie: `${SESSION_COOKIE}=${secret}`})
@@ -170,14 +170,14 @@ export function iphoneSession(
 	return {
 		// Accept the session only from Auth's own HTTPS result, never from an app deep link.
 		acceptSignIn: Effect.gen(function* () {
-			if (!String.startsWith('https://')(origins.authOrigin)) return yield* signInFailure('Auth requires HTTPS')
+			if (!String.startsWith(origins.authOrigin, 'https://')) return yield* signInFailure('Auth requires HTTPS')
 			const result = yield* Effect.tryPromise({
 				catch: signInFailure,
 				try: () => openAuthSession(start, callback, {preferUniversalLinks: true})
 			})
 			if (result.type !== 'success') return Option.none()
-			if (!String.startsWith(`${callback}?`)(result.url)) return yield* signInFailure('Unexpected Auth callback')
-			const query = new URLSearchParams(String.slice(callback.length + 1)(result.url))
+			if (!String.startsWith(result.url, `${callback}?`)) return yield* signInFailure('Unexpected Auth callback')
+			const query = new URLSearchParams(String.slice(result.url, callback.length + 1))
 			const refusal = query.get('error')
 			if (refusal !== null) return yield* AuthError.make({message: refusal})
 			const secret = query.get('session')
@@ -219,7 +219,7 @@ export function iphoneSession(
 					)
 					if (Result.isFailure(credential)) return {local, remote: 'unconfirmed'} satisfies SignOutOutcome
 					if (Option.isNone(credential.success)) return {local, remote: 'not_needed'} satisfies SignOutOutcome
-					if (!String.startsWith('https://')(origins.authOrigin)) {
+					if (!String.startsWith(origins.authOrigin, 'https://')) {
 						return {local, remote: 'unconfirmed'} satisfies SignOutOutcome
 					}
 

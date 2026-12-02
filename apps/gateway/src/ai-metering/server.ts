@@ -103,7 +103,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 		const report = Effect.fnUntraced(
 			function* (owner: UserId, range: UsageRange) {
 				const from = DateTime.startOf(range.sampledAt, 'month')
-				const month = String.slice(0, 7)(DateTime.formatIso(from))
+				const month = String.slice(DateTime.formatIso(from), 0, 7)
 				const series = yield* listBuckets({...range, owner})
 				return {
 					budgets: yield* budgets({from, month, owner, to: DateTime.add(from, {months: 1})}),

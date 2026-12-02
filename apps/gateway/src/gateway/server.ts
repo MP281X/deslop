@@ -223,7 +223,7 @@ export class Gateway extends Context.Service<
 			) {
 				// An older id may hold an underscore, so every server whose id could begin the name is read, never just the first.
 				const candidates = Array.filter(yield* connections.definitions, server =>
-					String.startsWith(`${server.id}__`)(name)
+					String.startsWith(name, `${server.id}__`)
 				)
 				if (!Array.isArrayNonEmpty(candidates)) return
 				// Registered calls use MCP's own auth check; discovery needs a verified bearer before starting work.

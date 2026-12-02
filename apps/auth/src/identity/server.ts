@@ -47,13 +47,13 @@ export class Identity extends Context.Service<
 			// A tailnet user's first sightings resolve one at a time, so requests that arrive together for it ask GitHub once and are all the account that was bound; another user's never wait for it.
 			const sightings = yield* RcMap.make({lookup: (_id: TailnetUserId) => Semaphore.make(1)})
 			const sighted = Effect.fnUntraced(function* (profile: Profile) {
-				const user = yield* github.login(String.slice(0, -7)(profile.LoginName))
+				const user = yield* github.login(String.slice(profile.LoginName, 0, -7))
 				const member = yield* people.register({id: UserId.make(`github:${user.id}`), name: user.login}, user.name, true)
 				yield* people.bind(profile.ID, member.id)
 				return member
 			})
 			const tailnet = Effect.fnUntraced(function* (profile: Profile) {
-				if (String.endsWith('@github')(profile.LoginName)) {
+				if (String.endsWith(profile.LoginName, '@github')) {
 					// GitHub is asked by login only the first time, so a login that later changes hands cannot become someone else.
 					return yield* Option.match(yield* people.bound(profile.ID), {
 						onNone: () =>

@@ -90,7 +90,7 @@ function observe<E, R>(request: Effect.Effect<Answer, E, R>) {
 				if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
 				const failed = Cause.findError(cause)
 				if (cause.reasons.length !== 1 || Result.isFailure(failed)) {
-					return Effect.succeed<Answer>({kind: 'invalid response', observed: String.slice(0, 500)(Cause.pretty(cause))})
+					return Effect.succeed<Answer>({kind: 'invalid response', observed: String.slice(Cause.pretty(cause), 0, 500)})
 				}
 				if (Schema.is(ProbeError)(failed.success)) return Effect.fail(failed.success)
 				const error: unknown = failed.success
@@ -127,7 +127,7 @@ function observe<E, R>(request: Effect.Effect<Answer, E, R>) {
 				}
 				return Effect.succeed({
 					kind: 'invalid response',
-					observed: String.slice(0, 500)(Inspectable.toStringUnknown(error))
+					observed: String.slice(Inspectable.toStringUnknown(error), 0, 500)
 				} satisfies Answer)
 			},
 			onSuccess: Effect.succeed
@@ -144,7 +144,7 @@ export type HttpReply = Reply & {readonly location: Option.Option<string>}
 
 function httpStatus(reply: Reply) {
 	if (reply.text === '') return `HTTP ${reply.status}`
-	return `HTTP ${reply.status}: ${String.slice(0, 350)(reply.text)}`
+	return `HTTP ${reply.status}: ${String.slice(reply.text, 0, 350)}`
 }
 
 // These statuses are answers to the exact fabricated requests, not a blanket 4xx pass.
@@ -312,7 +312,7 @@ export function toolOutcome<E, R>(name: string, success: Schema.Top, request: Ef
 				// Effect's error-mode tools expose declared error messages as text, not their failure schema.
 				const content = Option.getOrUndefined(Array.head(envelope.result.content))
 				if (envelope.result.content.length === 1 && content?.type === 'text') {
-					if (String.startsWith('Only an admin')(content.text)) {
+					if (String.startsWith(content.text, 'Only an admin')) {
 						return {kind: 'auth rejection', observed: content.text} satisfies Answer
 					}
 					if (name === 'read_note' && content.text === 'No note has this id; find its id with search_notes.') {

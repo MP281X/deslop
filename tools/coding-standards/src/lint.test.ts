@@ -146,7 +146,7 @@ const lintSource = Effect.fnUntraced(function* (
 		// Rolldown appends a plugin timing warning on a loaded host; it is not a lint diagnostic.
 		stderr: pipe(
 			String.split(result.linted.stderr, '\n'),
-			Array.takeWhile(line => !String.includes('[PLUGIN_TIMINGS]')(line)),
+			Array.takeWhile(line => !String.includes(line, '[PLUGIN_TIMINGS]')),
 			Array.join('\n'),
 			String.trim
 		),
@@ -160,7 +160,7 @@ function reportedLines(result: {sources: string[]; stdout: OxlintOutput}, rule: 
 		marked: pipe(
 			String.split(result.sources[0] ?? '', '\n'),
 			Array.map((line, index) => ({line, number: index + 1})),
-			Array.filter(entry => String.includes('// reported')(entry.line)),
+			Array.filter(entry => String.includes(entry.line, '// reported')),
 			Array.map(entry => entry.number)
 		),
 		reported: pipe(
@@ -321,7 +321,7 @@ export const PresenceRpcs = RpcGroup.make(Rpc.make('presence.move'))`
 						rejected.stdout.diagnostics,
 						diagnostic =>
 							diagnostic.code === '@deslop/coding-standards(feature-rpc)' &&
-							String.includes('contract.ts')(diagnostic.message)
+							String.includes(diagnostic.message, 'contract.ts')
 					),
 					2
 				)
@@ -520,9 +520,10 @@ export class Admit`
 					Array.flatMap(examples, rule =>
 						Array.flatMap(rule.examples.fixes ?? [], (_, index) => {
 							// A native rule may report the shape a custom fix settles; another custom rule, an Effect rule or a type error may not.
+							const fixture = `/${rule.name}/fixes-${index}/`
 							const codes = pipe(
 								before.stdout.diagnostics,
-								Array.filter(diagnostic => String.includes(`/${rule.name}/fixes-${index}/`)(diagnostic.filename ?? '')),
+								Array.filter(diagnostic => String.includes(diagnostic.filename ?? '', fixture)),
 								Array.map(diagnostic => diagnostic.code),
 								Array.filter(code =>
 									Option.isSome(
@@ -745,7 +746,7 @@ export class Admit`
 						result.stdout.diagnostics,
 						Array.filter(diagnostic => diagnostic.code === rule),
 						Array.flatMap(diagnostic =>
-							Array.filter(Record.keys(inputs), name => String.endsWith(name)(diagnostic.filename ?? ''))
+							Array.filter(Record.keys(inputs), name => String.endsWith(diagnostic.filename ?? '', name))
 						),
 						Array.sort(String.Order)
 					)
@@ -816,7 +817,10 @@ export class Admit`
 								'export const nested = Array.join(Array.map(values, value => `${value}`), ",")',
 								'export const applied = Array.take(2)(values)',
 								'export const ordered = Array.take(Array.drop(values, read()), read())',
-								'export const curriedOnly = String.includes("x")("text")',
+								'export function replace(input: {replacement: string}, subject: () => string) { return String.replace("x", input.replacement)(subject()) }',
+								'export const search = String.includes("b", 1)("abc")',
+								'export const slice = String.slice(1, 2)("abc")',
+								'export const curriedOnly = String.normalize("NFC")("text")',
 								'export const unchanged = pipe(values, Array.drop(1), Array.take(2))',
 								'export const unsafe = Array.take(read())(readValues())',
 								'export class Service extends Context.Service<Service, {}>()("Service") {}',
@@ -832,28 +836,29 @@ export class Admit`
 					},
 					['--fix']
 				)
-				assert.include(fixed.sources[0] ?? '', 'Array.take(values, 2)')
-				assert.include(fixed.sources[0] ?? '', 'export const singleForward = Array.take(values, 2)')
-				assert.include(fixed.sources[0] ?? '', 'export const appliedArrow = Array.take(values, 2)')
-				assert.include(fixed.sources[0] ?? '', 'export const ordinaryForward = transform(values, 2)')
-				assert.include(fixed.sources[0] ?? '', 'export const ordinaryApplied = transform(values, 2)')
-				assert.include(fixed.sources[0] ?? '', 'Array.map(value => `${value}`)')
-				assert.include(fixed.sources[0] ?? '', 'Array.take(Array.drop(values, read()), read())')
-				assert.include(fixed.sources[0] ?? '', "Context.Service<Service, {}>()('Service')")
-				assert.include(fixed.sources[0] ?? '', 'Option.filter(value => value > 0)')
-				assert.include(fixed.sources[0] ?? '', "String.includes('x')('text')")
-				assert.include(fixed.sources[0] ?? '', 'Array.take(read())(readValues())')
+				const source = fixed.sources[0] ?? ''
+				assert.include(source, 'Array.take(values, 2)')
+				assert.include(source, 'export const singleForward = Array.take(values, 2)')
+				assert.include(source, 'export const appliedArrow = Array.take(values, 2)')
+				assert.include(source, 'export const ordinaryForward = transform(values, 2)')
+				assert.include(source, 'export const ordinaryApplied = transform(values, 2)')
+				assert.include(source, 'Array.map(value => `${value}`)')
+				assert.include(source, 'Array.take(Array.drop(values, read()), read())')
+				assert.include(source, "Context.Service<Service, {}>()('Service')")
+				assert.include(source, 'Option.filter(value => value > 0)')
+				assert.include(source, "String.replace('x', input.replacement)(subject())")
+				assert.include(source, "String.includes('abc', 'b', 1)")
+				assert.include(source, "String.slice('abc', 1, 2)")
+				assert.include(source, "String.normalize('NFC')('text')")
+				assert.include(source, 'Array.take(read())(readValues())')
 				assert.lengthOf(
 					Array.filter(
 						fixed.stdout.diagnostics,
 						diagnostic => diagnostic.code === '@deslop/coding-standards(effect-call-form)'
 					),
-					2
+					3
 				)
-				assert.deepStrictEqual(
-					(yield* lintSource({'calls.ts': fixed.sources[0] ?? ''}, ['--fix'])).sources,
-					fixed.sources
-				)
+				assert.deepStrictEqual((yield* lintSource({'calls.ts': source}, ['--fix'])).sources, fixed.sources)
 			})
 		)
 		testApi.effect(
@@ -868,7 +873,7 @@ export class Admit`
 								'declare const offset: number',
 								'declare const span: Parameters<typeof Effect.withParentSpan>[1]',
 								'class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}',
-								'export function page(input: {offset: number; limit: number}) { return Array.take(Array.drop(values, input.offset), input.limit + 1) }',
+								'export function page(offset: number, limit: number) { return Array.take(Array.drop(values, offset), limit + 1) }',
 								'export const lazy = Effect.andThen(Effect.as(Effect.void, 1), Effect.sync(() => 2))',
 								'export const sleeping = Effect.andThen(Effect.as(Effect.void, 1), Effect.sleep("1 second"))',
 								'export const promised = Effect.andThen(Effect.as(Effect.void, 1), Effect.promise(async () => 2))',
@@ -894,8 +899,8 @@ export class Admit`
 					['--fix']
 				)
 				const source = result.sources[0] ?? ''
-				assert.include(source, 'Array.drop(input.offset),')
-				assert.include(source, 'Array.take(input.limit + 1)')
+				assert.include(source, 'Array.drop(offset),')
+				assert.include(source, 'Array.take(limit + 1)')
 				assert.include(source, "Effect.catchTag('Missing', error => Effect.succeed(error._tag))")
 				assert.include(
 					source,
@@ -984,7 +989,7 @@ export class Admit`
 							'atoms.ts':
 								"import {Atom} from 'effect/reactivity'\nimport {Effect, Layer} from 'effect'\nexport const bad = Atom.runtime(Layer.empty).atom(Effect.void)\nexport const goodAtom = Atom.runtime(Layer.empty).atom(Effect.void)"
 						})).stdout.diagnostics,
-						diagnostic => String.includes('an atom with the Atom suffix')(diagnostic.message)
+						diagnostic => String.includes(diagnostic.message, 'an atom with the Atom suffix')
 					),
 					1
 				)
@@ -1046,7 +1051,7 @@ export class Admit`
 					pipe(
 						source,
 						Array.filter(
-							line => String.startsWith('export const bad')(line) || String.startsWith('export function bad')(line)
+							line => String.startsWith(line, 'export const bad') || String.startsWith(line, 'export function bad')
 						),
 						Array.sort(String.Order)
 					)
@@ -1257,8 +1262,8 @@ export class Admit`
 							'declare const load: Effect.Effect<number, {message: string}>',
 							'declare const note: Effect.Effect<{message: string}>',
 							'declare const flag: boolean',
-							'export function bounded(text: string) { return Boolean.match(String.length(text) > 3, {onFalse: () => text, onTrue: () => String.slice(0, 3)(text)}) }',
-							'export function direct(text: string) { if (String.length(text) > 3) return String.slice(0, 3)(text); return text }',
+							'export function bounded(text: string) { return Boolean.match(String.length(text) > 3, {onFalse: () => text, onTrue: () => String.slice(text, 0, 3)}) }',
+							'export function direct(text: string) { if (String.length(text) > 3) return String.slice(text, 0, 3); return text }',
 							'function label(done: boolean) { return Boolean.match(done, {onFalse: Function.constant("Running"), onTrue: Function.constant("Done")}) }',
 							'export const labelled = label(flag)',
 							'export const generator = Effect.gen(function* () { yield* Effect.void; return Boolean.match(flag, {onFalse: Function.constant("Running"), onTrue: Function.constant("Done")}) })',
@@ -1391,7 +1396,7 @@ export class Admit`
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic => String.includes('Array.some')(diagnostic.message)),
+						Array.filter(diagnostic => String.includes(diagnostic.message, 'Array.some')),
 						Array.map(diagnostic => diagnostic.labels[0]?.span.line ?? 0),
 						Array.sort(Order.Number)
 					),
@@ -1878,8 +1883,8 @@ export function depositPrice(price: number) { return price - helper }`
 					Array.filter(
 						result.stdout.diagnostics,
 						diagnostic =>
-							String.includes('the module constant HELPER')(diagnostic.message) &&
-							String.includes('the domain value')(diagnostic.message)
+							String.includes(diagnostic.message, 'the module constant HELPER') &&
+							String.includes(diagnostic.message, 'the domain value')
 					),
 					1
 				)
@@ -2938,7 +2943,7 @@ export type Unknown = 'ready' | unknown`
 					pipe(
 						source,
 						Array.filter(
-							line => String.startsWith('export const bad')(line) || String.startsWith('export function bad')(line)
+							line => String.startsWith(line, 'export const bad') || String.startsWith(line, 'export function bad')
 						),
 						Array.sort(String.Order)
 					)
@@ -3936,7 +3941,7 @@ export type Unknown = 'ready' | unknown`
 					pipe(
 						result.stdout.diagnostics,
 						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(no-wall-clock)'),
-						Array.every(diagnostic => String.includes('Clock.currentTimeMillis')(diagnostic.message))
+						Array.every(diagnostic => String.includes(diagnostic.message, 'Clock.currentTimeMillis'))
 					)
 				)
 			})
@@ -4255,7 +4260,7 @@ export type Unknown = 'ready' | unknown`
 						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(service-schema-file)'),
 						Array.map(diagnostic =>
 							pipe(
-								Array.findFirst(Record.keys(inputs), name => String.endsWith(name)(diagnostic.filename ?? '')),
+								Array.findFirst(Record.keys(inputs), name => String.endsWith(diagnostic.filename ?? '', name)),
 								Option.map(name => `${name}:${diagnostic.labels[0]?.span.line ?? 0}`),
 								Option.getOrElse(() => diagnostic.filename ?? '')
 							)
@@ -4268,7 +4273,7 @@ export type Unknown = 'ready' | unknown`
 							pipe(
 								String.split(result.sources[index] ?? '', '\n'),
 								Array.map((line, lineIndex) => ({line, number: lineIndex + 1})),
-								Array.filter(entry => String.includes('// reported')(entry.line)),
+								Array.filter(entry => String.includes(entry.line, '// reported')),
 								Array.map(entry => `${name}:${entry.number}`)
 							)
 						),

@@ -24,7 +24,7 @@ export function captionTracks(media: MediaMetadata) {
 	function preferred(language: string) {
 		const spoken = String.replace(language, /-orig$/u, '')
 		return (
-			String.endsWith('-orig')(language) ||
+			String.endsWith(language, '-orig') ||
 			Option.exists(
 				original,
 				languageOfSource =>
@@ -100,7 +100,7 @@ export function withoutProxy(stderr: string, proxy: string) {
 
 export function clock(seconds: Duration.Duration) {
 	const parts = Duration.parts(seconds)
-	return `${String.padStart(2, '0')(`${(parts.days * 24 + parts.hours) * 60 + parts.minutes}`)}:${String.padStart(2, '0')(`${parts.seconds}`)}`
+	return `${String.padStart(`${(parts.days * 24 + parts.hours) * 60 + parts.minutes}`, 2, '0')}:${String.padStart(`${parts.seconds}`, 2, '0')}`
 }
 
 export function mediaMarkdown(media: MediaMetadata, link: string) {

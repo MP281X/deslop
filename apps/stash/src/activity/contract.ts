@@ -19,8 +19,8 @@ export function saveState(note: Note | NoteItem) {
 		noteId: note.id,
 		source: Option.match(note.url, {onNone: Function.constant(''), onSome: url => new URL(url).hostname}),
 		status: visibleStatus(note.status),
-		summary: String.slice(0, 400)(note.summary),
-		title: String.slice(0, 120)(note.title)
+		summary: String.slice(note.summary, 0, 400),
+		title: String.slice(note.title, 0, 120)
 	}
 }
 

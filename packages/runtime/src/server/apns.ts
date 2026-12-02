@@ -41,7 +41,7 @@ type Target = {bundle: string; token: Redacted.Redacted<ApnsToken>}
 type Payload = {aps: Record<string, unknown>; [key: string]: unknown}
 
 function hostsOf(bundle: string) {
-	if (String.endsWith('.dev')(bundle)) {
+	if (String.endsWith(bundle, '.dev')) {
 		return {
 			channels: 'https://api-manage-broadcast.sandbox.push.apple.com:2195',
 			devices: 'https://api.sandbox.push.apple.com'
@@ -156,7 +156,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			const token = Redacted.value(yield* providerToken)
 			const reply = yield* pipe(
 				client.execute(HttpClientRequest.setHeader(request, 'authorization', `bearer ${token}`)),
-				Effect.provideService(HttpClient.TracerDisabledWhen, outgoing => String.includes('/3/device/')(outgoing.url)),
+				Effect.provideService(HttpClient.TracerDisabledWhen, outgoing => String.includes(outgoing.url, '/3/device/')),
 				Effect.map(response => ({
 					channel: Option.fromNullishOr(response.headers['apns-channel-id']),
 					reason: pipe(

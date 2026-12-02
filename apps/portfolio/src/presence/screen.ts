@@ -75,7 +75,7 @@ const identityAtom = Atom.keepAlive(
 	Atom.kvs({
 		defaultValue: () => ({
 			key: GuestKey.make(SecureRandom.uuidV4Unsafe()),
-			name: `Guest-${String.slice(0, 3)(SecureRandom.uuidV4Unsafe())}`
+			name: `Guest-${String.slice(SecureRandom.uuidV4Unsafe(), 0, 3)}`
 		}),
 		key: 'portfolio.guest',
 		mode: 'async',

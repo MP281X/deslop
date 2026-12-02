@@ -168,7 +168,7 @@ it.effect(
 		yield* Effect.forEach(
 			Array.range(0, 127),
 			index =>
-				tab(presence, GuestKey.make(`00000000-0000-4000-8000-${String.padStart(12, '0')(`${index}`)}`), 1000 + index),
+				tab(presence, GuestKey.make(`00000000-0000-4000-8000-${String.padStart(`${index}`, 12, '0')}`), 1000 + index),
 			{concurrency: 1, discard: true}
 		)
 		assert.instanceOf(

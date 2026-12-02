@@ -69,10 +69,14 @@ export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
 								.key(item.label)
 								.attrs({
 									href: item.href,
-									...Boolean.match(String.startsWith('/')(item.href), {
-										onFalse: () => ({rel: 'noopener noreferrer', target: '_blank'}),
-										onTrue: Function.constant({})
-									})
+									...pipe(
+										item.href,
+										String.startsWith('/'),
+										Boolean.match({
+											onFalse: () => ({rel: 'noopener noreferrer', target: '_blank'}),
+											onTrue: Function.constant({})
+										})
+									)
 								})
 								.class('hover:text-primary flex h-7 items-center gap-2 text-sm')
 								.children(

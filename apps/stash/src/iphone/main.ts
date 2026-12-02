@@ -74,7 +74,7 @@ const pictures = gallery(system, path =>
 const documentView = markdown(system, isWebLink)
 
 function sourceItem(item: ToolbarMenuItem) {
-	return String.startsWith('source-')(item.id)
+	return String.startsWith(item.id, 'source-')
 }
 
 const App = StashApp(Native.vocabulary, (host, view) =>

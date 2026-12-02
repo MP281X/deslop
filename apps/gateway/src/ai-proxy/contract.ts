@@ -14,8 +14,8 @@ export const AiKeySecret = Schema.String.check(
 )
 
 export function keyProvider(secret: AiKeySecret): AiProvider {
-	if (String.startsWith('oc_sk_')(secret)) return 'opencode'
-	if (String.startsWith('sk-ant-')(secret)) return 'anthropic'
+	if (String.startsWith(secret, 'oc_sk_')) return 'opencode'
+	if (String.startsWith(secret, 'sk-ant-')) return 'anthropic'
 	return 'openai'
 }
 

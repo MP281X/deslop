@@ -20,8 +20,8 @@ export function iphoneRouter(
 		const custom = options.link?.(url)
 		if (custom !== undefined && Option.isSome(custom)) return custom
 		for (const prefix of [`${scheme}://`, appOrigin]) {
-			if (String.startsWith(`${prefix}/`)(url)) {
-				return Option.some({followed: Effect.void, path: String.slice(prefix.length)(url)} satisfies IPhoneLink)
+			if (String.startsWith(url, `${prefix}/`)) {
+				return Option.some({followed: Effect.void, path: String.slice(url, prefix.length)} satisfies IPhoneLink)
 			}
 		}
 		return Option.none()

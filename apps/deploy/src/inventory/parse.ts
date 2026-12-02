@@ -33,14 +33,14 @@ const SIGNALS: Record<number, string> = {
 const [STARTED, , RESTART_SCHEDULED] = APP_LIFECYCLE_MESSAGES
 
 export function appUnitName(name: string) {
-	return !String.endsWith('-update.service')(name) && Option.isSome(String.match(name, APP_UNIT))
+	return !String.endsWith(name, '-update.service') && Option.isSome(String.match(name, APP_UNIT))
 }
 
 // Exact service names only. A timer listing is not authority to expand a glob, template or option.
 export function jobUnit(name: string) {
 	return (
 		stoppableUnit(name) &&
-		!String.endsWith('@.service')(name) &&
+		!String.endsWith(name, '@.service') &&
 		Option.isSome(String.match(name, /^(?:[\w:.@-]|\\x[0-9a-f]{2})+\.service$/u))
 	)
 }
@@ -56,9 +56,10 @@ function unitProperties(text: string) {
 				String.split('\n'),
 				Array.filterMap(
 					Filter.fromPredicateOption(line =>
-						Option.map(
-							String.indexOf('=')(line),
-							at => [String.slice(0, at)(line), String.slice(at + 1)(line)] as const
+						pipe(
+							line,
+							String.indexOf('='),
+							Option.map(at => [String.slice(line, 0, at), String.slice(line, at + 1)] as const)
 						)
 					)
 				),

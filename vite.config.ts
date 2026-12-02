@@ -121,8 +121,8 @@ export default defineConfig({
 		overrides: [
 			{
 				files: [
-					...Array.map(Record.values(components.exports), entry => `**/packages/components/${String.slice(2)(entry)}`),
-					...Array.map(Record.values(runtime.exports), entry => `**/packages/runtime/${String.slice(2)(entry)}`)
+					...Array.map(Record.values(components.exports), entry => `**/packages/components/${String.slice(entry, 2)}`),
+					...Array.map(Record.values(runtime.exports), entry => `**/packages/runtime/${String.slice(entry, 2)}`)
 				],
 				rules: {'@deslop/coding-standards/no-barrel-module': ['error', 'public-entry']}
 			},

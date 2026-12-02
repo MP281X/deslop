@@ -109,7 +109,7 @@ export function restoreRefusal(row: Exposure, listener: PortOwner) {
 		Option.filter(saved => saved !== listener.owner),
 		Option.map(saved => {
 			// A bare executable's ownership stamp is private, not a process label.
-			if (String.startsWith('process:')(saved) || String.startsWith('process:')(listener.owner)) {
+			if (String.startsWith(saved, 'process:') || String.startsWith(listener.owner, 'process:')) {
 				return `Port ${row.port} now has a different listener, so Deploy withdraws this site; it returns when its saved owner listens again`
 			}
 			return `Port ${row.port} now belongs to ${listener.owner}, not ${saved}, so Deploy withdraws this site; it returns when ${saved} listens again`

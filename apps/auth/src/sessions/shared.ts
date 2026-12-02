@@ -13,7 +13,7 @@ const DEVICES = [
 export function deviceOf(userAgent: string) {
 	return pipe(
 		DEVICES,
-		Array.findFirst(device => String.includes(device.token)(userAgent)),
+		Array.findFirst(device => String.includes(userAgent, device.token)),
 		Option.map(device => device.name)
 	)
 }

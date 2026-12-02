@@ -426,7 +426,7 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual(
 				[
 					MutableRef.get(standIn.told),
-					Array.filter(MutableRef.get(standIn.sent), pair => String.includes('Gate')(pair[1]))
+					Array.filter(MutableRef.get(standIn.sent), pair => String.includes(pair[1], 'Gate'))
 				],
 				[['BA 553 · Gate B12'], [[Redacted.value(other.token), 'BA 553 · Gate B12']]]
 			)

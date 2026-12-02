@@ -47,7 +47,7 @@ function discardedReturnType(context: Context, node: ESTree.Node): boolean {
 	) {
 		return redundantReturnAnnotation(context, node.parent.parent)
 	}
-	return node.parent !== null && String.startsWith('TS')(node.parent.type) && discardedReturnType(context, node.parent)
+	return node.parent !== null && String.startsWith(node.parent.type, 'TS') && discardedReturnType(context, node.parent)
 }
 
 // A schema's own members describe its type, so `typeof X.Type` and `typeof X.literals` stay.

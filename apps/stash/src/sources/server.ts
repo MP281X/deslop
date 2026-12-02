@@ -93,7 +93,7 @@ const tikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 })
 
 function isTikTokPhoto(url: URL) {
-	return sourceOf(url.href) === 'TikTok' && String.includes('/photo/')(url.pathname)
+	return sourceOf(url.href) === 'TikTok' && String.includes(url.pathname, '/photo/')
 }
 
 // TikTok answers some exits with a login page instead of the post.
@@ -140,7 +140,7 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 				return error
 			}),
 		onSuccess: found => {
-			if (!String.includes('text/html')(String.toLowerCase(found.type))) return reader(found.url, captured)
+			if (!String.includes(String.toLowerCase(found.type), 'text/html')) return reader(found.url, captured)
 			return pipe(
 				pageText(found.body, found.url),
 				Option.liftPredicate(extraction => String.isNonEmpty(extraction.text)),
@@ -208,7 +208,7 @@ const xThread = Effect.fnUntraced(function* (url: URL) {
 							onFalse: () => readPage(linkedUrl),
 							onTrue: () => Effect.catchTag(gitHub(linkedUrl), 'NotesError', () => readPage(linkedUrl))
 						}),
-						Effect.map(found => `### ${found.title}\n\n${found.url}\n\n${String.slice(0, 40_000)(found.text)}`),
+						Effect.map(found => `### ${found.title}\n\n${found.url}\n\n${String.slice(found.text, 0, 40_000)}`),
 						timeLimit('40 seconds', 'The linked page took too long.'),
 						Effect.tapError(error => Effect.logWarning('The linked page was not read', error)),
 						Effect.option

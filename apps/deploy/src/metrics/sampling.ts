@@ -125,7 +125,7 @@ export function sample(
 export function appCgroup(path: string, siblings: readonly string[]) {
 	const name = Option.getOrElse(Array.last(String.split(path, '/')), Function.constant(''))
 	if (Option.isSome(String.match(name, /^docker-[a-f0-9]{12,64}\.scope$/u))) return true
-	if (String.endsWith('.service')(name)) return Option.isNone(String.match(name, /^user@[0-9]+\.service$/u))
+	if (String.endsWith(name, '.service')) return Option.isNone(String.match(name, /^user@[0-9]+\.service$/u))
 	return pipe(
 		path,
 		String.match(/\/user@[0-9]+\.service\/app\.slice\/app-([^/]+)\.slice$/u),

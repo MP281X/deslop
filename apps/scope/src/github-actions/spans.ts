@@ -19,7 +19,7 @@ function nanos(time: DateTime.Utc) {
 }
 
 function hex(value: number, width: number) {
-	return String.padStart(width, '0')(value.toString(16))
+	return String.padStart(value.toString(16), width, '0')
 }
 
 // A run attempt is one trace and its ids come from GitHub's, so each event joins it and a repeated delivery replaces what it sent.

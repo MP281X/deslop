@@ -106,7 +106,7 @@ function needsAlias(input: {context: Context; declaration: ESTree.VariableDeclar
 		paths,
 		checked =>
 			tested(checked.node) &&
-			Array.some(callbacks, read => read.text === checked.text || String.startsWith(`${checked.text}.`)(read.text))
+			Array.some(callbacks, read => read.text === checked.text || String.startsWith(read.text, `${checked.text}.`))
 	)
 }
 
@@ -186,7 +186,7 @@ function report(input: {
 								reads,
 								read =>
 									// A JSX tag name also has a closing name.
-									String.startsWith('JSX')(read.parent.type) ||
+									String.startsWith(read.parent.type, 'JSX') ||
 									// A read inside a callback, a loop or a branch runs a different number of times than the declaration.
 									enclosed({
 										block: input.declaration.parent,

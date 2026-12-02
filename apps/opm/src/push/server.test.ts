@@ -49,7 +49,7 @@ function apple() {
 					enabled: true,
 					sendToDevice: (target, _type, payload) =>
 						Effect.gen(function* () {
-							const name = String.slice(0, 1)(Redacted.value(target.token))
+							const name = String.slice(Redacted.value(target.token), 0, 1)
 							MutableRef.update(sent, names => [...names, name])
 							MutableRef.update(payloads, values => [...values, payload])
 							const hold = MutableRef.get(held)[name]

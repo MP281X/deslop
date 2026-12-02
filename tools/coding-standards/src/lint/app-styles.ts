@@ -8,9 +8,9 @@ import {memberName, resolveBinding} from '#lib/ast.ts'
 export const appStyles = defineRule({
 	create: context => {
 		const file = Option.getOrUndefined(appFile(context.filename, ['portfolio']))
-		if (file === undefined || !String.startsWith('src/')(file)) return {}
+		if (file === undefined || !String.startsWith(file, 'src/')) return {}
 		const web =
-			String.startsWith('src/web/')(file) ||
+			String.startsWith(file, 'src/web/') ||
 			Array.some(
 				context.sourceCode.ast.body,
 				node =>
@@ -37,7 +37,7 @@ export const appStyles = defineRule({
 							prop.type === 'Property' &&
 							prop.key.type === 'Literal' &&
 							Predicate.isString(prop.key.value) &&
-							String.startsWith('--')(prop.key.value)
+							String.startsWith(prop.key.value, '--')
 					)
 				) {
 					return

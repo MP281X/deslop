@@ -55,6 +55,10 @@ import {
 	variableFromScope
 } from '#lib/ast.ts'
 
+// Unlike Function.dual, these overloads dispatch on which argument is a string.
+const STRING_SUBJECT = ['padEnd', 'padStart', 'slice', 'substring']
+const STRING_SEARCH = ['endsWith', 'includes', 'indexOf', 'lastIndexOf', 'localeCompare', 'startsWith']
+
 const MODULES: Record.ReadonlyRecord<string, Record.ReadonlyRecord<string, unknown>> = {
 	Array,
 	AsyncResult,
@@ -104,6 +108,17 @@ const MODULES: Record.ReadonlyRecord<string, Record.ReadonlyRecord<string, unkno
 	Struct,
 	SubscriptionRef,
 	SynchronizedRef
+}
+
+function stringArgument(node: ESTree.Node) {
+	if (node.type !== 'MemberExpression' || node.object.type !== 'Identifier' || node.object.name !== 'String') {
+		return undefined
+	}
+	const method = Option.getOrUndefined(memberName(node))
+	if (method === undefined) return undefined
+	if (Array.contains(STRING_SUBJECT, method)) return 0
+	if (Array.contains(STRING_SEARCH, method)) return 1
+	return undefined
 }
 
 function moduleSource(name: string) {
@@ -191,6 +206,7 @@ function dual(context: LintContext, node: ESTree.Node) {
 				fn === Layer.withSpan ||
 				fn === Equal.equals ||
 				tagFirst(node) ||
+				stringArgument(node) !== undefined ||
 				matches(/return function \(self\)|return self => body\(self, \.\.\.args\)/u)(fn.toString())
 			DUALS.set(fn, result)
 			return result
@@ -220,12 +236,6 @@ function stableConstructor(context: LintContext, node: ESTree.CallExpression) {
 				'Effect.annotateLogsScoped',
 				'Ref.update',
 				'Queue.offer',
-				'String.includes',
-				'String.startsWith',
-				'String.endsWith',
-				'String.slice',
-				'String.match',
-				'String.replace',
 				'Effect.gen',
 				'Effect.fn',
 				'Effect.fnUntraced',
@@ -328,6 +338,13 @@ function dataFirst(context: LintContext, node: ESTree.Node): node is ESTree.Call
 		!(node.parent.type === 'CallExpression' && node.parent.callee === node) &&
 		!Array.some(node.arguments, argument => argument.type === 'SpreadElement') &&
 		Option.exists(dual(context, callee), fn => {
+			const index = stringArgument(callee)
+			if (index !== undefined) {
+				const argument = node.arguments[index]
+				return (
+					node.arguments.length >= fn.length || (argument !== undefined && argumentKind(context, argument) === 'string')
+				)
+			}
 			if (Number.isGreaterThan(fn.length, 0)) return node.arguments.length >= fn.length
 			return predicateDataFirst(context, callee, node.arguments)
 		})
@@ -351,6 +368,21 @@ function immutable(context: LintContext, node: ESTree.Node) {
 						definition.node.parent.type === 'VariableDeclaration' &&
 						definition.node.parent.kind === 'const')
 			)
+	)
+}
+
+export function effectModuleMember(context: LintContext, node: ESTree.Node) {
+	return (
+		node.type === 'MemberExpression' &&
+		!node.computed &&
+		node.object.type === 'Identifier' &&
+		Record.has(MODULES, node.object.name) &&
+		isImportBinding({
+			context,
+			importedName: node.object.name,
+			node: node.object,
+			source: moduleSource(node.object.name)
+		})
 	)
 }
 
@@ -390,24 +422,9 @@ function stable(context: LintContext, node: ESTree.Node): boolean {
 		),
 		Match.when(
 			{computed: false, type: 'MemberExpression'},
-			value => transaction(context, value) || stable(context, value.object)
+			value => transaction(context, value) || effectModuleMember(context, value)
 		),
 		Match.orElse(value => immutable(context, value))
-	)
-}
-
-export function effectModuleMember(context: LintContext, node: ESTree.Node) {
-	return (
-		node.type === 'MemberExpression' &&
-		!node.computed &&
-		node.object.type === 'Identifier' &&
-		Record.has(MODULES, node.object.name) &&
-		isImportBinding({
-			context,
-			importedName: node.object.name,
-			node: node.object,
-			source: moduleSource(node.object.name)
-		})
 	)
 }
 
@@ -766,7 +783,7 @@ function normalizeSingleStep(context: LintContext, node: ESTree.CallExpression) 
 		),
 		onTrue: Function.constant('')
 	})
-	if (Option.isSome(plainForwarding(context, step))) {
+	if (Option.isSome(forwardedBody(context, step))) {
 		context.report({
 			fix: fixer => singleStepFixes(context, node, fixer),
 			message: `Call the operation directly instead of forwarding a pipeline subject.${unfixed}`,

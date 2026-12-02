@@ -580,14 +580,14 @@ export function splitToolbar(list: ToolbarOptions | Absent, detail: ToolbarOptio
 			detail.choose(
 				list.choose(el, event, payload => {
 					const id = identify(payload)
-					if (id === undefined || String.startsWith('detail:')(id)) return undefined
+					if (id === undefined || String.startsWith(id, 'detail:')) return undefined
 					return id
 				}),
 				event,
 				payload => {
 					const id = identify(payload)
-					if (id === undefined || !String.startsWith('detail:')(id)) return undefined
-					return String.slice('detail:'.length)(id)
+					if (id === undefined || !String.startsWith(id, 'detail:')) return undefined
+					return String.slice(id, 'detail:'.length)
 				}
 			)
 	} satisfies ToolbarOptions

@@ -18,7 +18,7 @@ const ANSI = /\u001B\[[0-9;]*m/gu
 function stepBoundary(name: string) {
 	if (name === 'Complete job') return 'complete'
 	if (name === 'Set up job') return 'none'
-	if (String.startsWith('Post ')(name)) return 'post'
+	if (String.startsWith(name, 'Post ')) return 'post'
 	return 'run'
 }
 
@@ -98,7 +98,7 @@ export function lineReader(event: WorkflowJob) {
 					nanos: Duration.nanos(
 						BigInt(Math.floor(DateTime.toEpochMillis(date) / 1000)) * 1_000_000_000n + BigInt(fraction)
 					),
-					script: String.startsWith('\u001B[36;1m')(rawMessage),
+					script: String.startsWith(rawMessage, '\u001B[36;1m'),
 					time: date
 				}))
 			}),
@@ -125,7 +125,7 @@ export function lineReader(event: WorkflowJob) {
 					() => seen.active
 				)
 				if (!line.script || String.trim(line.message) !== '') seen.pending = Option.none()
-				if (line.command === 'group' && String.startsWith('Run ')(line.message)) {
+				if (line.command === 'group' && String.startsWith(line.message, 'Run ')) {
 					seen.pending = Option.map(nextStep('run', second), step => ({step, title: line.message}))
 				}
 				const post = line.command === '' && line.message === 'Post job cleanup.'

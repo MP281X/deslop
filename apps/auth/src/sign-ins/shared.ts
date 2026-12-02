@@ -13,10 +13,9 @@ export function returnTarget(next: string, canonical: string, local: boolean) {
 		Option.filter(target => {
 			if (target.username !== '' || target.password !== '') return false
 			if (local) return target.origin === new URL(canonical).origin
-			return (
-				target.protocol === 'https:' &&
-				(target.hostname === parentDomain(canonical) || String.endsWith(`.${parentDomain(canonical)}`)(target.hostname))
-			)
+			if (target.protocol !== 'https:') return false
+			const domain = parentDomain(canonical)
+			return target.hostname === domain || String.endsWith(target.hostname, `.${domain}`)
 		}),
 		Option.map(target => target.href)
 	)

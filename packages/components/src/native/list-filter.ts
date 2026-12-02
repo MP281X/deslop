@@ -22,7 +22,7 @@ export const ListFilter = Component.define({
 				return undefined
 			})
 		),
-		matches: (text: string) => String.includes(String.toLowerCase(String.trim(value)))(String.toLowerCase(text)),
+		matches: (text: string) => String.includes(String.toLowerCase(text), String.toLowerCase(String.trim(value))),
 		value
 	}),
 	update: {Changed: ($, message) => $.set(message.value)}

@@ -18,7 +18,7 @@ import {logRows, spanOf, spanDetail} from '#telemetry/screen.ts'
 
 // A trace's name in a row or heading: the source's own number when it has one, else the id's short form.
 function traceLabel(trace: OperationTrace) {
-	return Option.getOrElse(trace.label, () => String.slice(0, 8)(trace.id))
+	return Option.getOrElse(trace.label, () => String.slice(trace.id, 0, 8))
 }
 
 export const LANE = 24
@@ -60,7 +60,7 @@ function waterfall(trace: TraceTree, focus: Option.Option<string>, measured: num
 		const characters = Number.clamp(Math.floor(choice.room / ADVANCE), {maximum: full.length, minimum: 1})
 		const label = Boolean.match(characters < full.length, {
 			onFalse: Function.constant(full),
-			onTrue: () => `${String.slice(0, characters - 1)(full)}…`
+			onTrue: () => `${String.slice(full, 0, characters - 1)}…`
 		})
 		const labelWidth = label.length * ADVANCE
 		return {bar, full, label, labelWidth, left, place: choice.place, room: labelWidth + 8}
@@ -208,7 +208,7 @@ export function detailOf(options: {
 		Array.findFirst(trace.spans, span => spanKey(span) === spanKey(locator))
 	)
 	const attributes = options.diagnostics.span?.attributes ?? Option.none<Attributes>()
-	const label = Option.match(active.summary, {onNone: () => String.slice(0, 8)(active.id), onSome: traceLabel})
+	const label = Option.match(active.summary, {onNone: () => String.slice(active.id, 0, 8), onSome: traceLabel})
 	const start = Option.match(active.summary, {onNone: () => trace.start, onSome: summary => summary.start})
 	const key = Option.map(focus, spanKey)
 	const id = Option.getOrUndefined(key)

@@ -155,14 +155,14 @@ export const notesToolHandlers = notesTools.toLayer(
 					onTrue: Function.constant('text' as const)
 				})
 				const source = Option.getOrElse(texts[section], Function.constant(''))
-				const chunk = String.slice(input.offset, input.offset + input.limit)(source)
+				const chunk = String.slice(source, input.offset, input.offset + input.limit)
 				const text = Boolean.match(section === 'transcript' && input.offset + chunk.length < source.length, {
 					onFalse: () => chunk,
 					onTrue: () =>
 						pipe(
 							chunk,
 							String.lastIndexOf('\n'),
-							Option.map(index => String.slice(0, index + 1)(chunk)),
+							Option.map(index => String.slice(chunk, 0, index + 1)),
 							Option.getOrElse(() => chunk)
 						)
 				})
