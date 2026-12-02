@@ -240,7 +240,11 @@ export function drawingFor(scheme: Scheme) {
 						const body = pipe(
 							Match.value(screen),
 							// The second half of a spread shelf repeats neither the spinner nor the empty state.
-							Match.when({waiting: true}, () => half !== 'secondary' && system.Progress<never>()),
+							Match.when(
+								{waiting: true},
+								() =>
+									half !== 'secondary' && (screen.stale || !screen.hideInitialPlaceholder) && system.Progress<never>()
+							),
 							Match.when(
 								{chapters: {empty: true}},
 								() =>

@@ -253,7 +253,12 @@ const App = DeployApp(Native.vocabulary, (h, screen) =>
 							},
 							scheme,
 							system,
-							{accent: palettes[scheme].accent.deploy, duo: true, rememberDetailScroll: true}
+							{
+								accent: palettes[scheme].accent.deploy,
+								duo: true,
+								hideInitialPlaceholder: screen.hideInitialPlaceholder,
+								rememberDetailScroll: true
+							}
 						)
 				})
 			},

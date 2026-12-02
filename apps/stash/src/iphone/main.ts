@@ -178,7 +178,9 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 							)
 							.children(
 								options.list.bottom,
-								options.list.state.state === 'loading' && system.Progress<never>(),
+								options.list.state.state === 'loading' &&
+									(stash.searching || !stash.hideInitialPlaceholder) &&
+									system.Progress<never>(),
 								(options.list.state.state === 'stale' || options.list.state.state === 'failed') &&
 									unavailable(system, options.list.state.text, 'Retry', options.list.state.retry),
 								!stash.stale &&

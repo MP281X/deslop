@@ -17,7 +17,7 @@ import type {IPhoneLink} from '@deslop/components/native/router'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {layerSocketProtocol} from '#client/protocol.ts'
-import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
+import {NativeFirstRead, OpenUrl, Shell, layerShell} from '#client/shell.ts'
 import {SnapshotError, SnapshotLaunch} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {iphoneSession, secureSession} from '#iphone/session.ts'
@@ -134,6 +134,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	)
 
 	return Layer.mergeAll(
+		NativeFirstRead.layer,
 		pipe(
 			Layer.effectDiscard(
 				Effect.gen(function* () {

@@ -305,6 +305,7 @@ const App = TripsApp(Native.vocabulary, (host, workspace) =>
 				return h.view.style({flex: 1}).children(
 					ListDetail<never, never>(h, flightRail(options), appearance, system, {
 						accent: palettes[appearance].accent.trips,
+						hideInitialPlaceholder: workspace.hideInitialPlaceholder,
 						...(options.sheet?.open !== true &&
 							workspace.board !== undefined &&
 							Schema.is(FlightId)(options.selection.id) && {
