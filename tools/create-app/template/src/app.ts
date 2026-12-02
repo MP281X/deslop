@@ -1,15 +1,16 @@
-import {Array, Option, Schema} from 'effect'
+import {Array, Function, Option, Predicate, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Component, Router, Subscription, UiSchema} from 'effect/ui'
+import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
+import type {ToolbarOptions} from '@deslop/components/model'
 import {goBack, listBehind, openItem, readState, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {AppRoute, isDetail, itemOf, readItems} from './reads.ts'
+import {AddItem, AppRoute, isDetail, itemOf, readItems} from './reads.ts'
 
-import {itemsFields, itemsMessages, listItem, rowsOf} from '#items/screen.ts'
+import {itemsFields, itemsMessages, listItem, rowsOf, titleToAdd} from '#items/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load items', stale: 'Items may be out of date'} as const
 
@@ -19,40 +20,56 @@ const Model = Schema.Struct({...itemsFields, hasListBehind: Schema.Boolean, rout
 
 const Message = UiSchema.TaggedEnum({...itemsMessages, Back: {}, Route: {route: AppRoute}})
 
-function screenOf(model: Model) {
-	const items = rowsOf(model.items)
-	const explicitId = itemOf(model.route)
-	const id = explicitId ?? Option.getOrUndefined(Option.map(Array.head(items), item => item.id))
-	const item = Array.findFirst(items, candidate => candidate.id === id)
-	const state = readState([model.items])
-	return {
-		detail: Option.getOrUndefined(item),
-		id,
-		list: Array.map(items, listItem),
-		listProblem: Option.getOrUndefined(Option.map(state, value => ({state: value, text: LIST_STATUS[value]}))),
-		loading: AsyncResult.isInitial(model.items),
-		missing: explicitId !== undefined && Option.isNone(item),
-		reads: [model.items],
-		routeMissing: AppRoute.isAnyOf(['NotFound'])(model.route)
-	}
-}
-
 const Screen = Component.define({
 	message: Message,
 	model: Model,
 	name: 'Items',
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: AppRoute})
 }).make({
-	init: $ => ({hasListBehind: false, items: AsyncResult.initial(), route: $.props.route}),
-	parts: (p, model) => ({
-		...screenOf(model),
-		selection: selection(p, {
-			back: Message.Back(),
-			id: itemOf(model.route),
-			open: isDetail(model.route),
-			select: id => Message.Select({id})
-		})
-	}),
+	init: $ => ({draft: undefined, hasListBehind: false, items: AsyncResult.initial(), route: $.props.route}),
+	parts: (p, model) => {
+		const items = rowsOf(model.items)
+		const explicitId = itemOf(model.route)
+		const id = explicitId ?? Option.getOrUndefined(Option.map(Array.head(items), item => item.id))
+		const item = Array.findFirst(items, candidate => candidate.id === id)
+		const state = readState([model.items])
+		return {
+			add: p.part((el, event: string) => el.on(event, Message.Add(), {preventDefault: 'always'})),
+			canAdd: AppRoute.isAnyOf(['Home'])(model.route) && AsyncResult.isSuccess(model.items),
+			canSubmit:
+				model.draft !== undefined && AsyncResult.isSuccess(model.items) && titleToAdd(model.draft) !== undefined,
+			cancelAdd: p.part((el, event: string) => el.on(event, Message.CancelAdd())),
+			detail: Option.getOrUndefined(item),
+			draft: model.draft,
+			editTitle: p.part((el, event: string) =>
+				el.on(event, payload => {
+					if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
+						return Message.EditTitle({title: payload.value})
+					}
+					return undefined
+				})
+			),
+			id,
+			list: Array.map(items, listItem),
+			listProblem: Option.getOrUndefined(Option.map(state, value => ({state: value, text: LIST_STATUS[value]}))),
+			loading: AsyncResult.isInitial(model.items),
+			missing: explicitId !== undefined && Option.isNone(item),
+			openAdd: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
+				el.on(event, payload => {
+					if (idOf(payload) === 'add') return Message.OpenAdd()
+					return undefined
+				})
+			),
+			reads: [model.items],
+			routeMissing: AppRoute.isAnyOf(['NotFound'])(model.route),
+			selection: selection(p, {
+				back: Message.Back(),
+				id: explicitId,
+				open: isDetail(model.route),
+				select: selected => Message.Select({id: selected})
+			})
+		}
+	},
 	subscriptions: $ => [
 		Router.subscription(AppRoute, $.model.route, route => Message.Route({route})),
 		AppRoute.isAnyOf(['Home'])($.model.route) &&
@@ -65,8 +82,42 @@ const Screen = Component.define({
 			)
 	],
 	update: {
+		Add: $ => {
+			if ($.model.draft === undefined || !AsyncResult.isSuccess($.model.items)) return $.model
+			const title = titleToAdd($.model.draft)
+			if (title === undefined) return $.model
+			return $.evolve({draft: {...$.model.draft, pending: true, problem: undefined}}).run(
+				Command.match(AddItem.make({title}), {
+					onFailure: error => Message.AddFailed({problem: error.message}),
+					onSuccess: Function.constant(Message.Added())
+				})
+			)
+		},
+		AddFailed: ($, message) => {
+			if ($.model.draft === undefined) return $.model
+			return $.evolve({draft: {...$.model.draft, pending: false, problem: message.problem}})
+		},
+		Added: $ => $.evolve({draft: undefined}),
 		Back: $ => $.run(goBack($.model, AppRoute.Home({search: {}}), {pane: 'items'})),
+		CancelAdd: $ => {
+			if ($.model.draft?.pending === true) return $.model
+			return $.evolve({draft: undefined})
+		},
+		EditTitle: ($, message) => {
+			if ($.model.draft === undefined || $.model.draft.pending) return $.model
+			return $.evolve({draft: {...$.model.draft, problem: undefined, title: message.title}})
+		},
 		Items: ($, message) => $.evolve({items: message.result}),
+		OpenAdd: $ => {
+			if (
+				!AppRoute.isAnyOf(['Home'])($.model.route) ||
+				!AsyncResult.isSuccess($.model.items) ||
+				$.model.draft !== undefined
+			) {
+				return $.model
+			}
+			return $.evolve({draft: {pending: false, problem: undefined, title: ''}})
+		},
 		Route: ($, message) =>
 			slide(
 				$.evolve({hasListBehind: isDetail(message.route) && $.model.hasListBehind, route: message.route}),

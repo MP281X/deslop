@@ -1,23 +1,38 @@
 import {Context, Effect, Layer, Schema} from 'effect'
 
+import {SecureRandom} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
-import {Item, ItemsError} from './contract.ts'
+import {CreateItem, Item, ItemsError} from './contract.ts'
 import {migrations} from './migrations.ts'
 
 export class Items extends Context.Service<Items>()('@deslop/template-app/items/server/Items', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
-		const listItems = SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: Item,
-			execute: () => sql`SELECT * FROM ${sql(Item.table)} ORDER BY title`
+		const random = yield* SecureRandom.SecureRandom
+		const insert = SqlSchema.void({
+			Request: Schema.Struct({...CreateItem.fields, id: Schema.String}),
+			execute: item =>
+				sql`INSERT INTO ${sql(Item.table)} (id, title, line, body) VALUES (${item.id}, ${item.title}, 'Added item', '')`
 		})
-		const items = Effect.mapError(listItems(), cause =>
-			ItemsError.make({cause, message: 'The items could not be read.'})
+		const items = Effect.mapError(
+			SqlSchema.findAll({
+				Request: Schema.Void,
+				Result: Item,
+				execute: () => sql`SELECT * FROM ${sql(Item.table)} ORDER BY title`
+			})(),
+			cause => ItemsError.make({cause, message: 'The items could not be read.'})
 		)
 		return {
+			create: Effect.fn('Items.create')(
+				function* (input: CreateItem) {
+					yield* insert({...input, id: yield* random.uuidV4()})
+				},
+				Reactivity.mutation(['items']),
+				sql.withTransaction,
+				Effect.mapError(cause => ItemsError.make({cause, message: 'The item could not be added.'}))
+			),
 			// The items now, and again after each change to them.
 			watch: Reactivity.stream(items, ['items'])
 		}

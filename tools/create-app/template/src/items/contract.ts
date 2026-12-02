@@ -19,6 +19,9 @@ export class Item extends Model.Class<Item>('Item')({
 	static readonly table = 'items'
 }
 
+export type CreateItem = typeof CreateItem.Type
+export const CreateItem = Schema.Struct({title: Schema.Trimmed.check(Schema.isNonEmpty())})
 export const ItemsRpcs = RpcGroup.make(
+	Rpc.make('items.create', {error: Schema.Union([AuthError, ItemsError]), payload: CreateItem}),
 	Rpc.make('items.watch', {error: Schema.Union([AuthError, ItemsError]), stream: true, success: Schema.Array(Item)})
 )
