@@ -2,6 +2,7 @@
 
 - **Unlink** PRs the host reports merged or closed before ending a turn.
 - **Stacks** exist to ease review: split only where a reviewer would otherwise lose the thread; a layer need not merge on its own. Any PR not based on the default branch is a layer made with the commands below, never `gh pr create --base <branch>` or a changed base. A stack starts from the default branch, never from another stack's branch. Any change goes in as a plain new commit on the layer it belongs to, at any depth, never an amend (on GitLab, where a layer is one commit, `glab stack amend`); then restack the layers above. Re-splitting a stack moves commits between layers, and closes or adds PRs as needed.
+- **GitHub merge advice.** He squash-merges whole stacks in T3, never individual layers. Before naming a stack he can merge now, fetch the default branch and check the whole stack at its current heads. After any merge, check again; restack what is behind or conflicts, run the required local checks before pushing, and wait for host checks on the new heads. Don't present a later stack as ready on the strength of checks from before the squash.
 
 GitHub stacks act on the checked-out branch's stack and rebase the next layer when the one below merges:
 
@@ -12,7 +13,6 @@ gh stack down [n]                    # check out a lower layer to commit to it
 gh stack rebase [--upstack]          # before a push, or above a changed layer
 gh stack submit --auto               # first push: each PR a draft on its parent
 gh stack push                        # later rounds
-gh stack sync --prune                # after a merge below
 gh stack unstack; gh stack init <bottom> …; gh stack submit --auto   # re-split after moving commits with git and closing dropped layers' PRs; `modify` is interactive
 ```
 
