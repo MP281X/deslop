@@ -163,19 +163,25 @@ function optionId(index: number) {
 }
 
 export function ActionPalette<M>(h: Html.H<M>, commands: readonly PaletteAction[]) {
+	// A disabled copy still makes an ID ambiguous.
+	const byId = Array.groupBy(commands, action => action.id)
 	const enabled = Array.filter(
 		commands,
 		action =>
 			action.disabled !== true &&
 			action.destructive !== true &&
 			action.form === undefined &&
-			Array.countBy(commands, other => other.id === action.id) === 1
+			byId[action.id]?.length === 1
 	)
 	if (Array.isReadonlyArrayEmpty(enabled)) return undefined
 
 	return Palette(h, {
 		key: 'action-palette',
 		view: palette => {
+			const frame = palette.shortcuts(h.div.style({display: 'contents'}))
+			const portal = palette.dialog.portal(h.div)
+			if (portal === undefined) return frame
+
 			const query = String.toLowerCase(String.trim(palette.query))
 			const matches = Array.filter(enabled, action => String.includes(String.toLowerCase(action.label), query))
 			const active = palette.active ?? Option.getOrUndefined(Array.head(matches))?.id
@@ -216,24 +222,25 @@ export function ActionPalette<M>(h: Html.H<M>, commands: readonly PaletteAction[
 					'click'
 				)
 			)
-			const portal = palette.dialog.portal(h.div)?.children(
-				palette.dialog.backdrop(h.div.class('design-palette-backdrop')),
-				palette.dialog.viewport(h.div.class('design-palette-viewport')).children(
-					palette.dialog.popup(h.div.class('design-palette')).children(
-						h.header.children(
-							palette.dialog.title(h.h2).children('Actions'),
-							palette.dialog.close(h.button.class('design-control')).children('Close')
-						),
-						input,
-						h.div
-							.attrs({'aria-label': 'Actions', id: RESULTS, role: 'listbox'})
-							.onMount(RevealOption({id: selected}))
-							.children(results),
-						Array.isReadonlyArrayEmpty(matches) && h.p.attr('role', 'status').children('No matching actions')
+			return frame.children(
+				portal.children(
+					palette.dialog.backdrop(h.div.class('design-palette-backdrop')),
+					palette.dialog.viewport(h.div.class('design-palette-viewport')).children(
+						palette.dialog.popup(h.div.class('design-palette')).children(
+							h.header.children(
+								palette.dialog.title(h.h2).children('Actions'),
+								palette.dialog.close(h.button.class('design-control')).children('Close')
+							),
+							input,
+							h.div
+								.attrs({'aria-label': 'Actions', id: RESULTS, role: 'listbox'})
+								.onMount(RevealOption({id: selected}))
+								.children(results),
+							Array.isReadonlyArrayEmpty(matches) && h.p.attr('role', 'status').children('No matching actions')
+						)
 					)
 				)
 			)
-			return palette.shortcuts(h.div.style({display: 'contents'})).children(portal)
 		}
 	})
 }
