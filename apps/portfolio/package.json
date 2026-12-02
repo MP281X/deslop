@@ -32,7 +32,8 @@
 	"scripts": {
 		"build": "vp run build:server && vp run build:iphone",
 		"build:iphone": "deslop-iphone",
-		"build:server": "vp build && vp pack",
+		"build:server": "vp run configure:web && vp build && vp pack",
+		"configure:web": "deslop-web",
 		"iphone:prepare": "deslop-iphone prepare",
 		"preview": "vp run build:server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js",
 		"test": "vp test --config ../../vite.config.ts"
@@ -62,13 +63,18 @@
 			"ios": {
 				"bundleIdentifier": "xyz.mp281x.portfolio",
 				"deploymentTarget": "26.0",
-				"icon": "./public/apple-touch-icon.png",
+				"icon": "./src/web/apple-touch-icon.png",
 				"supportsTablet": true
 			},
 			"name": "Portfolio",
 			"style": "dark"
 		},
-		"port": 5105
+		"port": 5105,
+		"web": {
+			"icon": "src/web/apple-touch-icon.png",
+			"title": "Portfolio",
+			"document": "profile"
+		}
 	},
 	"engines": {
 		"node": ">=26"

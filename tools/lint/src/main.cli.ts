@@ -49,28 +49,17 @@ const checkAppStyles = Effect.fnUntraced(function* () {
 	)
 })
 
-function nativePlacement(file: string) {
-	const [, name, relative] = pipe(
-		file,
-		String.match(/^(?:apps\/([^/]+)|tools\/create-app\/template)\/(.+)$/u),
-		Option.getOrElse(() => [])
-	)
-	if (relative === undefined) return undefined
+function nativePlacement(relative: string, name?: string) {
 	const module = `src/modules/${name ?? 'template-app'}-native/`
 	if (
-		Option.isSome(
-			String.match(
-				relative,
-				/^(?:app\.config\.[^/]+|metro\.config\.[^/]+|fingerprint\.config\.[^/]+|bin\/iphone\.ts)$/u
-			)
-		)
+		Option.isSome(String.match(relative, /^(?:app\.config\.[^/]+|metro\.config\.[^/]+|fingerprint\.config\.[^/]+)$/u))
 	) {
-		return 'Remove the checked-in Expo/Metro/fingerprint/entry file; tools/build generates it.'
+		return 'Remove the checked-in Expo/Metro/fingerprint file; tools/build generates it.'
 	}
 	if (
 		String.endsWith(relative, '.swift') &&
 		(!String.startsWith(relative, module) ||
-			Option.isNone(String.match(String.slice(relative, String.length(module)), /^(?:ios|activities|share)\//u)))
+			pipe(relative, String.slice(String.length(module)), String.match(/^(?:ios|activities|share)\//u), Option.isNone))
 	) {
 		return `Put Swift sources in ${module} under ios, activities or share according to which target compiles them.`
 	}
@@ -90,7 +79,28 @@ function nativePlacement(file: string) {
 	return undefined
 }
 
-const checkAppNative = Effect.gen(function* () {
+function appPlacement(file: string) {
+	const [, name, relative] = pipe(
+		file,
+		String.match(/^(?:apps\/([^/]+)|tools\/create-app\/template)\/(.+)$/u),
+		Option.getOrElse(() => [])
+	)
+	if (relative === undefined) return undefined
+	if (Option.isSome(String.match(relative, /^(?:index\.html|tsconfig\.json|vite\.config\.[^/]+|public\/)/u))) {
+		return 'Remove the checked-in web build file; tools/build reads package.json and src to generate it.'
+	}
+	if (String.startsWith(relative, 'bin/')) {
+		return 'Put tool binaries and notices in their feature folder under src; tools/build publishes bin/.'
+	}
+	const native = nativePlacement(relative, name)
+	if (native !== undefined) return native
+	if (!String.startsWith(relative, 'src/') && !Array.contains(['package.json', 'AGENTS.md', 'README.md'], relative)) {
+		return 'Keep the app root to package.json, src, AGENTS.md and README.md. Document local environment settings in AGENTS.md.'
+	}
+	return undefined
+}
+
+const checkAppFiles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 	const files = yield* spawner.string(
@@ -110,7 +120,7 @@ const checkAppNative = Effect.gen(function* () {
 		String.split('\0'),
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
-				const message = nativePlacement(file)
+				const message = appPlacement(file)
 				if (message === undefined || !(yield* fs.exists(file))) return Option.none()
 				return Option.some(`${file}: ${message}`)
 			}),
@@ -126,7 +136,7 @@ const command = pipe(
 	Command.withDescription('Lint tactics'),
 	Command.withSubcommands([
 		Command.make('app-styles', {}, checkAppStyles),
-		Command.make('app-native', {}, () => checkAppNative),
+		Command.make('app-files', {}, () => checkAppFiles),
 		Command.withDescription(
 			Command.make('tactics', {}, () => Console.log(TACTICS)),
 			'Print lint tactics for diagnostics autofix leaves'

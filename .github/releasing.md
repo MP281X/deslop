@@ -61,4 +61,4 @@ The other iPhone apps build the same way.
 
 ## Native tools
 
-To update Stash's FFmpeg, ffprobe or yt-dlp or Deploy's Caddy, take the upstream Linux x64 release, replace its license file (FFmpeg's names its version and build), then `zstd -19 --long=27 <tool> -o apps/<app>/bin/<tool>.zst`, below GitHub's 100 MB file limit.
+To update Stash's FFmpeg, ffprobe or yt-dlp or Deploy's Caddy, take the upstream Linux x64 release, replace its license file (FFmpeg's names its version and build), then compress the binary with `zstd -19 --long=27` into `apps/stash/src/media/` or `apps/deploy/src/proxies/`, below GitHub's 100 MB file limit.

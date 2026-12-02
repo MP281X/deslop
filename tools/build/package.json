@@ -2,7 +2,8 @@
 	"name": "@deslop/build",
 	"private": true,
 	"bin": {
-		"deslop-iphone": "./src/iphone.ts"
+		"deslop-iphone": "./src/iphone.ts",
+		"deslop-web": "./src/web.ts"
 	},
 	"type": "module",
 	"exports": {

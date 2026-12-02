@@ -40,7 +40,8 @@
 	"scripts": {
 		"build": "vp run build:server && vp run build:iphone",
 		"build:iphone": "deslop-iphone",
-		"build:server": "vp build && vp pack",
+		"build:server": "vp run configure:web && vp build && vp pack",
+		"configure:web": "deslop-web",
 		"iphone:prepare": "deslop-iphone prepare",
 		"preview": "vp run build:server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js",
 		"test": "vp test --config ../../vite.config.ts"
@@ -83,7 +84,19 @@
 			"name": "OPM",
 			"inlineModule": true
 		},
-		"port": 5104
+		"port": 5104,
+		"web": {
+			"icon": "src/iphone/app.icon/Assets/icon.png",
+			"title": "OPM",
+			"startup": {
+				"label": "Loading chapters",
+				"busy": true,
+				"detail": "chapter"
+			},
+			"styles": [
+				"book-reader"
+			]
+		}
 	},
 	"engines": {
 		"node": ">=26"

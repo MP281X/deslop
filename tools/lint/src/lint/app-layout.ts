@@ -11,7 +11,7 @@ const NATIVE_FILE =
 // Folders whose files are not source the layout governs.
 const OUTSIDE_SRC = /^(?:\.expo|bin|dist|ios|node_modules|public)\//u
 const APP_FILE = /^src\/(?:app|contracts|reads|server|view)(?:\.test)?\.ts$/u
-const HOST_ENTRY = /^src\/(?:iphone|web)\/main\.ts$/u
+const HOST_ENTRY = /^src\/(?:iphone\/main\.ts|web\/(?:main\.ts|icon\.svg|apple-touch-icon\.png))$/u
 const HOST_FOLDER = /^src\/(?:iphone|web)\//u
 const SRC_FILE = /^src\/[^/]+$/u
 const LAYER_FOLDER =

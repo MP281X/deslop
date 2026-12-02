@@ -2,9 +2,6 @@ import {Array, Record, String, pipe} from 'effect'
 
 import tailwindcss from '@tailwindcss/vite'
 import type {Plugin} from 'vite-plus'
-import {defineConfig} from 'vite-plus'
-
-import {appBuild} from '@deslop/build/vite'
 
 import {ProfileScreen} from '#profile/screen.ts'
 
@@ -72,7 +69,4 @@ const profileDocument = {
 	]
 } satisfies Plugin
 
-export default defineConfig({
-	...appBuild(512),
-	plugins: [...appBuild(512).plugins, tailwindcss({optimize: true}), profileDocument]
-})
+export const profilePlugins = [tailwindcss({optimize: true}), profileDocument]

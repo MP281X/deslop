@@ -10,6 +10,7 @@ import {IPHONE_EXPORT_DIRECTORY} from '@deslop/runtime/shared/iphone-export'
 
 import {writeIPhoneExport} from './iphone-export.ts'
 import {configureIPhone} from './iphone-files.ts'
+import {configureWeb} from './web-files.ts'
 
 class ExpoError extends Schema.TaggedError<ExpoError>()('ExpoError', {message: Schema.String}) {}
 
@@ -46,7 +47,8 @@ const build = Effect.gen(function* () {
 
 NodeRuntime.runMain(
 	pipe(
-		configureIPhone,
+		configureWeb,
+		Effect.andThen(configureIPhone),
 		Effect.andThen(
 			pipe(
 				Match.value(process.argv[2]),

@@ -5,7 +5,11 @@
 		"apps/*/src/targets/*/expo-target.config.js",
 		"apps/*/src/push/iphone-config.ts",
 		"apps/*/src/modules/*/plugins.ts",
-		"tools/build/src/metro.ts"
+		"tools/build/src/metro.ts",
+		"tools/build/src/vite.ts",
+		"apps/portfolio/src/profile/document.ts",
+		// The app manifests select these sheets for the generated first-load HTML.
+		"packages/components/src/web/{article,boarding-pass,book-reader,key-list,startup,waterfall}.css"
 	],
 	"includeEntryExports": true,
 	"publicPackages": ["@deslop/coding-standards"],
@@ -22,7 +26,8 @@
 					"apps/*/{app,metro,vite}.config.ts",
 					"apps/*/src/targets/*/expo-target.config.js",
 					"apps/*/src/push/iphone-config.ts",
-					"apps/*/src/modules/*/plugins.ts"
+					"apps/*/src/modules/*/plugins.ts",
+					"apps/portfolio/src/profile/document.ts"
 				]
 			},
 			// An app organised by feature: each feature folder holds its contract and shared logic, its screen and view, and its server.
@@ -102,7 +107,10 @@
 		{"file": "apps/*/src/targets/*/expo-target.config.js", "exports": ["*"]},
 		{"file": "apps/*/src/push/iphone-config.ts", "exports": ["iphoneVariant"]},
 		{"file": "apps/*/src/modules/*/plugins.ts", "exports": ["appleTargets"]},
-		{"file": "tools/build/src/metro.ts", "exports": ["iphoneMetro"]}
+		{"file": "tools/build/src/metro.ts", "exports": ["iphoneMetro"]},
+		// Generated Vite configs load the shared builder and Portfolio’s document plugin.
+		{"file": "tools/build/src/vite.ts", "exports": ["appBuild"]},
+		{"file": "apps/portfolio/src/profile/document.ts", "exports": ["profilePlugins"]}
 	],
 	"ignorePatterns": ["**/*.gen.ts", "tools/*/template/**", "!tools/build/**"],
 	"overrides": [

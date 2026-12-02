@@ -2,7 +2,7 @@
 
 Run the Deploy server on the Linux x64 machine it shows. Inventory and metrics read systemd, the journal, `ss`, `/proc`, cgroup v2 and `df`, plus Docker and Tailscale where available. An unavailable inventory source reports its error and keeps its last known rows until it can be read again; those rows do not authorize controls. Process labels come from executable names, not command lines.
 
-Reach uses Tailscale Serve for tailnet access and the [bundled Caddy](bin/caddy.md) for public access; it does not add authentication to the backend. A Deslop app must answer with a domain and is saved under its own name. An ambiguous or unreadable port cannot be published. Restart and Logs require a currently owned user app service, and Deploy and Auth cannot be stopped here. Logs show the recent journal for the selected service and follow it only while open.
+Reach uses Tailscale Serve for tailnet access and the [bundled Caddy](src/proxies/caddy.md) for public access; it does not add authentication to the backend. A Deslop app must answer with a domain and is saved under its own name. An ambiguous or unreadable port cannot be published. Restart and Logs require a currently owned user app service, and Deploy and Auth cannot be stopped here. Logs show the recent journal for the selected service and follow it only while open.
 
 After `vp install` at the workspace root, `vp run build` in the app puts the server, web client and iPhone update in `dist/`. Run `vp run preview deploy` at the root to serve the web client and server over the tailnet.
 

@@ -28,3 +28,12 @@ apps/*/ios/capacitor-cordova-ios-plugins/
 apps/*/app.config.ts
 apps/*/metro.config.ts
 apps/*/fingerprint.config.js
+
+# App build projections have no checked-in sources at the root.
+apps/*/index.html
+apps/*/tsconfig.json
+apps/*/vite.config.ts
+apps/*/public/
+apps/*/bin/
+apps/*/.expo/
+apps/*/ios/

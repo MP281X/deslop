@@ -6,7 +6,7 @@ function targetConfig(config) {
 		displayName: config.name,
 		entitlements: {'keychain-access-groups': [`99K7MQUK7F.group.${config.ios.bundleIdentifier}`]},
 		frameworks: ['SwiftUI', 'UIKit', 'UniformTypeIdentifiers', 'ImageIO', 'Security'],
-		icon: '../../../public/apple-touch-icon.png',
+		icon: '../../../src/iphone/app.icon/Assets/icon.png',
 		name: 'TripsShare',
 		type: 'share'
 	}
