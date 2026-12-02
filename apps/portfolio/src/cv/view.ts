@@ -125,7 +125,7 @@ export function WebCv(h: Html.H<'Print'>) {
 			'pb-safe-bottom min-h-0 flex-1 overflow-y-auto px-6 pt-20 select-text sm:pt-16 print:overflow-visible print:p-0'
 		)
 		.children(
-			h.header.class('portfolio-bar portfolio-cv-bar print:hidden').children(
+			h.header.class('portfolio-cv-bar print:hidden').children(
 				h.a.attr('href', CvScreen.homePath).children('← Portfolio'),
 				h.button
 					.class('portfolio-button cv-print')

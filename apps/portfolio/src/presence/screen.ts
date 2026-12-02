@@ -17,7 +17,7 @@ import {
 import {SecureRandom} from 'effect/crypto'
 import {KeyValueStore} from 'effect/persistence'
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
-import {Command, Subscription, UiSchema} from 'effect/ui'
+import {Subscription, UiSchema} from 'effect/ui'
 
 import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
@@ -138,15 +138,6 @@ const sceneAtom = Atom.keepAlive(
 	)
 )
 
-const recolorAtom = RpcClient.runtime.fn((_: void, get) => {
-	const current = get(ownColorAtom)
-	return pipe(
-		Random.choice(Array.filter(Color.literals, color => color !== current)),
-		Effect.flatMap(color => Effect.flatMap(RpcClient, client => client('presence.recolor', {color}))),
-		Effect.ignore({log: 'Debug', message: 'The cursor recolor did not reach the room'})
-	)
-})
-
 export type Viewport = typeof Viewport.Type
 const Viewport = Schema.Struct({height: Schema.Finite, width: Schema.Finite})
 const SceneRead = AsyncResult.Schema({
@@ -157,15 +148,12 @@ const SceneRead = AsyncResult.Schema({
 export type PresenceModel = typeof PresenceModel.Type
 export const PresenceModel = Schema.Struct({color: Color, cursor: MoveVisitor, scene: SceneRead, viewport: Viewport})
 
-export const presenceMessages = {
+export const PresenceMessage = UiSchema.TaggedEnum({
 	ColorChanged: {color: Color},
 	CursorMoved: {cursor: MoveVisitor},
-	Recolored: {},
 	Resized: {viewport: Viewport},
 	SceneChanged: {scene: SceneRead}
-}
-
-const Message = UiSchema.TaggedEnum(presenceMessages)
+})
 
 export type PresenceHost = {
 	readonly pointer: Stream.Stream<MoveVisitor>
@@ -177,35 +165,29 @@ export function initialPresence(host: PresenceHost): PresenceModel {
 	return {color: Color.literals[0], cursor: {x: 0.5, y: 0.5}, scene: AsyncResult.initial(), viewport: host.viewport()}
 }
 
-export class Recolor extends Command.Service<Recolor>()('Portfolio/Recolor', {args: {}, success: Schema.Void}) {
-	static readonly layer = this.toLayer(
-		Effect.map(AtomRegistry.AtomRegistry, registry => () => Effect.sync(() => registry.set(recolorAtom, undefined)))
-	)
-}
-
 export function presenceSubscriptions(host: PresenceHost) {
 	return [
 		Subscription.make(
 			'presence',
 			Stream.unwrap(
 				Effect.map(AtomRegistry.AtomRegistry, registry =>
-					Stream.mergeAll<typeof Message.Type, never, never>(
+					Stream.mergeAll<typeof PresenceMessage.Type, never, never>(
 						[
 							pipe(
 								registry,
 								AtomRegistry.toStream(sceneAtom),
-								Stream.map(scene => Message.SceneChanged({scene}))
+								Stream.map(scene => PresenceMessage.SceneChanged({scene}))
 							),
 							pipe(
 								registry,
 								AtomRegistry.toStream(ownColorAtom),
-								Stream.map(color => Message.ColorChanged({color}))
+								Stream.map(color => PresenceMessage.ColorChanged({color}))
 							),
 							pipe(
 								registry,
 								AtomRegistry.toStream(ownCursorAtom),
 								Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
-								Stream.map(cursor => Message.CursorMoved({cursor}))
+								Stream.map(cursor => PresenceMessage.CursorMoved({cursor}))
 							)
 						],
 						{concurrency: 'unbounded'}
@@ -227,7 +209,7 @@ export function presenceSubscriptions(host: PresenceHost) {
 		),
 		Subscription.make(
 			'resize',
-			Stream.map(host.resize, viewport => Message.Resized({viewport}))
+			Stream.map(host.resize, viewport => PresenceMessage.Resized({viewport}))
 		)
 	]
 }

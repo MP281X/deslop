@@ -1,6 +1,5 @@
 import {Array, Boolean, Function, Predicate, Record, Schema, String, pipe} from 'effect'
 
-import {Renderer} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
@@ -8,7 +7,7 @@ import {ReadStatus} from '@deslop/components/web'
 
 import {ProfileScreen, SectionName, webIconPaths} from './screen.ts'
 
-// The sections read in the same order on both platforms and from the web shortcuts.
+// The sections read in the same order on both platforms.
 export function profileSections<C>(draw: Readonly<Record<SectionName, () => C>>) {
 	return Array.map(SectionName.literals, name => draw[name]())
 }
@@ -22,15 +21,6 @@ export function Icon<M>(h: Html.H<M>, name: IconName, className: string) {
 		.children(h.el('path').attr('d', webIconPaths[name]))
 }
 
-export const sectionTargets = {
-	contact: Renderer.ref<HTMLElement>('contact'),
-	education: Renderer.ref<HTMLElement>('education'),
-	experience: Renderer.ref<HTMLElement>('experience'),
-	profile: Renderer.ref<HTMLElement>('profile'),
-	projects: Renderer.ref<HTMLElement>('projects'),
-	skills: Renderer.ref<HTMLElement>('skills')
-}
-
 // The page's content over the trail grid: one opaque column, rows split by hairlines; its words select like a document's.
 function WebPanel<M>(h: Html.H<M>, className: string, ...body: View.Input<M>[]) {
 	return h.div.class('panel-frosted border-border border select-text', className).children(...body)
@@ -38,7 +28,6 @@ function WebPanel<M>(h: Html.H<M>, className: string, ...body: View.Input<M>[]) 
 
 function Section<M>(h: Html.H<M>, name: SectionName, body: View.Input<M>, bottomPadding = 'pb-4 sm:pb-6') {
 	return h.section
-		.ref(sectionTargets[name])
 		.class(
 			'relative z-10 flex flex-col items-center overflow-hidden px-3 sm:px-6',
 			Boolean.match(name === 'skills', {onFalse: Function.constant('pt-4 sm:pt-6'), onTrue: Function.constant('pt-3')}),
