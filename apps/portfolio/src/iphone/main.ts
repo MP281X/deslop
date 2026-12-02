@@ -1,9 +1,9 @@
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
 import {Effect, Layer, Schema, pipe} from 'effect'
 
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
 import {systemDocument} from '@deslop/components/native/document'

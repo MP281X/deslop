@@ -51,10 +51,10 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 		})
 
 		const trackTranscript = Effect.fnUntraced(function* (work: string, file: string, authored: boolean) {
-			if (String.endsWith('.vtt')(file)) {
+			if (String.endsWith(file, '.vtt')) {
 				return captionTranscript({authored, vtt: yield* readCaption(path.join(work, file))})
 			}
-			if (!String.endsWith('.json')(file)) return ''
+			if (!String.endsWith(file, '.json')) return ''
 
 			return pipe(
 				(yield* Schema.decodeEffect(Schema.fromJsonString(CreatorCaptions))(yield* readCaption(path.join(work, file))))
@@ -139,7 +139,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 					Array.findFirst(
 						yield* fs.readDirectory(work),
 						file =>
-							String.startsWith('audio.')(file) && !String.endsWith('.part')(file) && !String.endsWith('.ytdl')(file)
+							String.startsWith(file, 'audio.') && !String.endsWith(file, '.part') && !String.endsWith(file, '.ytdl')
 					),
 					Effect.fromOption,
 					Effect.mapError(cause => MediaError.make({cause, message: 'yt-dlp downloaded no audio'}))

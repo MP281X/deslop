@@ -1,8 +1,8 @@
-import {Renderer} from '@effect/ui'
-import type {View} from '@effect/ui'
-import type {Html} from '@effect/ui/html'
-
 import {Array, Boolean, Function, Predicate, Record, Schema, String, pipe} from 'effect'
+
+import {Renderer} from 'effect/ui'
+import type {View} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
 
 import {ReadStatus} from '@deslop/components/web'
 
@@ -69,10 +69,14 @@ export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
 								.key(item.label)
 								.attrs({
 									href: item.href,
-									...Boolean.match(String.startsWith('/')(item.href), {
-										onFalse: () => ({rel: 'noopener noreferrer', target: '_blank'}),
-										onTrue: Function.constant({})
-									})
+									...pipe(
+										item.href,
+										String.startsWith('/'),
+										Boolean.match({
+											onFalse: () => ({rel: 'noopener noreferrer', target: '_blank'}),
+											onTrue: Function.constant({})
+										})
+									)
 								})
 								.class('hover:text-primary flex h-7 items-center gap-2 text-sm')
 								.children(

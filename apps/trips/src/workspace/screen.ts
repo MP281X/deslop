@@ -1,8 +1,7 @@
-import {Command, Component, Router, UiSchema} from '@effect/ui'
-
 import {Array, Boolean, Cause, DateTime, Function, Option, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {Command, Component, Router, UiSchema} from 'effect/ui'
 
 import {slide} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'

@@ -1,6 +1,3 @@
-import {Command, Component, Router, Subscription} from '@effect/ui'
-import type {Mount} from '@effect/ui'
-
 import {
 	Array,
 	Boolean,
@@ -17,6 +14,8 @@ import {
 } from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {Command, Component, Router, Subscription} from 'effect/ui'
+import type {Mount} from 'effect/ui'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 import {missingSelectionMotion, selectionMotion} from '@deslop/components/navigation'

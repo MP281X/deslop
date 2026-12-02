@@ -43,9 +43,9 @@ const TRACKING_PARAMETERS = [
 export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 
 function withoutTrailingPunctuation(link: string): string {
-	const trimmed = String.replace(/[.,;:!?\]]+$/u, '')(link)
-	if (String.endsWith(')')(trimmed) && String.split(trimmed, ')').length > String.split(trimmed, '(').length) {
-		return withoutTrailingPunctuation(String.slice(0, -1)(trimmed))
+	const trimmed = String.replace(link, /[.,;:!?\]]+$/u, '')
+	if (String.endsWith(trimmed, ')') && String.split(trimmed, ')').length > String.split(trimmed, '(').length) {
+		return withoutTrailingPunctuation(String.slice(trimmed, 0, -1))
 	}
 	return trimmed
 }
@@ -53,12 +53,12 @@ function withoutTrailingPunctuation(link: string): string {
 export function sourceOf(url: string) {
 	const host = new URL(url).hostname
 	if (Array.contains(X_HOSTS, host) || host === 't.co') return 'X'
-	if (host === 'tiktok.com' || String.endsWith('.tiktok.com')(host)) return 'TikTok'
+	if (host === 'tiktok.com' || String.endsWith(host, '.tiktok.com')) return 'TikTok'
 	return 'Website'
 }
 
 export function isWebLink(url: string) {
-	if (Option.isNone(String.match(/^https?:\/\//iu)(url))) return false
+	if (Option.isNone(String.match(url, /^https?:\/\//iu))) return false
 	return Option.exists(
 		Option.liftThrowable((value: string) => new URL(value))(url),
 		found => found.protocol === 'https:' || found.protocol === 'http:'
@@ -68,7 +68,7 @@ export function isWebLink(url: string) {
 export function captureTarget(text: string) {
 	const trimmed = String.trim(text)
 	return pipe(
-		String.match(URL_PATTERN)(trimmed),
+		String.match(trimmed, URL_PATTERN),
 		Option.flatMap(Array.head),
 		Option.map(link =>
 			Boolean.match(link === trimmed, {onFalse: () => withoutTrailingPunctuation(link), onTrue: () => link})
@@ -80,7 +80,7 @@ export function captureTarget(text: string) {
 
 export function captureUrl(text: string) {
 	return pipe(
-		String.match(URL_PATTERN)(text),
+		String.match(text, URL_PATTERN),
 		Option.flatMap(Array.head),
 		Option.map(withoutTrailingPunctuation),
 		Option.flatMap(
@@ -91,10 +91,10 @@ export function captureUrl(text: string) {
 					Match.value(url.hostname),
 					Match.when('youtu.be', () => pipe(url.pathname, String.split('/'), Array.findFirst(String.isNonEmpty))),
 					Match.when(
-						host => Option.isSome(String.match(/(?:^|\.)youtube\.com$/u)(host)),
+						host => Option.isSome(String.match(host, /(?:^|\.)youtube\.com$/u)),
 						() =>
 							Option.orElse(Option.fromNullishOr(url.searchParams.get('v')), () =>
-								Option.flatMap(String.match(/^\/(?:shorts|live|embed)\/([\w-]+)/u)(url.pathname), Array.get(1))
+								pipe(url.pathname, String.match(/^\/(?:shorts|live|embed)\/([\w-]+)/u), Option.flatMap(Array.get(1)))
 							)
 					),
 					Match.orElse(() => Option.none<string>()),
@@ -120,7 +120,7 @@ export function canonical(url: URL) {
 }
 
 export function isYouTube(url: string) {
-	return Option.isSome(String.match(/(?:^|\.)(?:youtube\.com|youtu\.be)$/u)(new URL(url).hostname))
+	return Option.isSome(String.match(new URL(url).hostname, /(?:^|\.)(?:youtube\.com|youtu\.be)$/u))
 }
 
 export const kinds = {
@@ -149,7 +149,7 @@ export function sourceLabelOf(note: NoteItem) {
 			pipe(
 				note.url,
 				Option.filter(() => kind === 'web'),
-				Option.map(url => String.replace(/^www\./u, '')(new URL(url).hostname))
+				Option.map(url => String.replace(new URL(url).hostname, /^www\./u, ''))
 			)
 		),
 		Option.getOrElse(() => kinds[kind])
@@ -275,7 +275,7 @@ export const copiedLink = Effect.fnUntraced(function* (copy: string) {
 	if (String.isEmpty(text)) return yield* NotesError.make({message: 'Copy a link or image first.'})
 	if (captureUrl(text) !== undefined) return text
 	if (
-		Option.isSome(String.match(/^[^\s/]+\.[^\s/]+(?:\/\S*)?$/u)(text)) &&
+		Option.isSome(String.match(text, /^[^\s/]+\.[^\s/]+(?:\/\S*)?$/u)) &&
 		captureUrl(`https://${text}`) !== undefined
 	) {
 		return `https://${text}`
@@ -318,7 +318,7 @@ export const CaptureAttempt = Schema.TaggedUnion({
 function captureId() {
 	const random = Random.Random.defaultValue()
 	function hex(width: number) {
-		return String.padStart(width, '0')(Math.floor(random.nextDoubleUnsafe() * 16 ** width).toString(16))
+		return String.padStart(Math.floor(random.nextDoubleUnsafe() * 16 ** width).toString(16), width, '0')
 	}
 	const variant = (8 + Math.floor(random.nextDoubleUnsafe() * 4)).toString(16)
 	return NoteId.make(`${hex(8)}-${hex(4)}-4${hex(3)}-${variant}${hex(3)}-${hex(8)}${hex(4)}`)

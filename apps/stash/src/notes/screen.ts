@@ -210,17 +210,22 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		Option.filter(() => isSavedRead(state.notes) && !denied(state.detail))
 	)
 	const body = Option.orElse(found?.body ?? Option.none(), () =>
-		Option.map(found?.savedText ?? Option.none(), (text: string) => {
-			// oxlint-disable effecttsgo/prefer-effect-string -- Escape each punctuation character as its literal Markdown entity.
-			// Use a literal Markdown paragraph, not instructions, links, or formatting from the captured words.
-			const literal = text.replaceAll(
-				// oxlint-disable-next-line eslint/no-control-regex -- A saved tab is text, not Markdown indentation.
-				/[\x09\x20-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/gu,
-				char => `&#${pipe(char, String.charCodeAt(0), Option.getOrElse(Function.constant(0)))};`
-			)
+		Option.map(
+			found?.savedText ?? Option.none(),
+			(text: string) =>
+				// oxlint-disable effecttsgo/prefer-effect-string -- Escape each punctuation character as its literal Markdown entity.
+				// Use a literal Markdown paragraph, not instructions, links, or formatting from the captured words.
+				`## Saved text\n\n${String.replaceAll(
+					text.replaceAll(
+						// oxlint-disable-next-line eslint/no-control-regex -- A saved tab is text, not Markdown indentation.
+						/[\x09\x20-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/gu,
+						char => `&#${pipe(char, String.charCodeAt(0), Option.getOrElse(Function.constant(0)))};`
+					),
+					/\r?\n/gu,
+					'  \n'
+				)}`
 			// oxlint-enable effecttsgo/prefer-effect-string
-			return `## Saved text\n\n${String.replaceAll(/\r?\n/gu, '  \n')(literal)}`
-		})
+		)
 	)
 	const detail = pipe(
 		Option.fromUndefinedOr(found?.item ?? Option.getOrUndefined(saved)),

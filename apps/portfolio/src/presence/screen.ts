@@ -1,5 +1,3 @@
-import {Command, Subscription, UiSchema} from '@effect/ui'
-
 import {
 	Array,
 	Deferred,
@@ -19,6 +17,7 @@ import {
 import {SecureRandom} from 'effect/crypto'
 import {KeyValueStore} from 'effect/persistence'
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {Command, Subscription, UiSchema} from 'effect/ui'
 
 import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
@@ -76,7 +75,7 @@ const identityAtom = Atom.keepAlive(
 	Atom.kvs({
 		defaultValue: () => ({
 			key: GuestKey.make(SecureRandom.uuidV4Unsafe()),
-			name: `Guest-${String.slice(0, 3)(SecureRandom.uuidV4Unsafe())}`
+			name: `Guest-${String.slice(SecureRandom.uuidV4Unsafe(), 0, 3)}`
 		}),
 		key: 'portfolio.guest',
 		mode: 'async',

@@ -1,7 +1,5 @@
 import 'react-native/Libraries/Core/setUpXHR'
 
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
 import {
@@ -21,6 +19,8 @@ import {
 } from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
 import {notificationAsync, NotificationFeedbackType} from 'expo-haptics'
 import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
@@ -74,7 +74,7 @@ const pictures = gallery(system, path =>
 const documentView = markdown(system, isWebLink)
 
 function sourceItem(item: ToolbarMenuItem) {
-	return String.startsWith('source-')(item.id)
+	return String.startsWith(item.id, 'source-')
 }
 
 const App = StashApp(Native.vocabulary, (host, view) =>

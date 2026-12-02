@@ -587,7 +587,7 @@ function leg(travellers: readonly Traveller[], number: string, from: string, to:
 		departs: DateTime.addDuration(DEPARTS, Duration.hours(hours)),
 		from: Schema.decodeSync(Place)({code: from, name: from, timeZone: 'UTC'}),
 		id: FlightId.make(
-			`${String.padStart(4, '0')(number)}${String.padStart(4, '0')(`${hours}`)}-0d0a-4a5e-9d8f-5b2a1c3d4e5f`
+			`${String.padStart(number, 4, '0')}${String.padStart(`${hours}`, 4, '0')}-0d0a-4a5e-9d8f-5b2a1c3d4e5f`
 		),
 		number,
 		to: Schema.decodeSync(Place)({code: to, name: to, timeZone: 'UTC'}),

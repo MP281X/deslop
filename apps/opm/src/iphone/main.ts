@@ -1,11 +1,11 @@
 import 'react-native/Libraries/Core/setUpXHR'
 
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
 import {Array, Effect, Layer} from 'effect'
 
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
 import {setImageAsync} from 'expo-clipboard'
 import {Directory, File, Paths} from 'expo-file-system'
 import Linking from 'react-native/Libraries/Linking/Linking'

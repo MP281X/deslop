@@ -1,7 +1,3 @@
-import {Mount, Router} from '@effect/ui'
-import type {View} from '@effect/ui'
-import {BrowserHost, Html} from '@effect/ui/html'
-
 import type {Cause} from 'effect'
 import {
 	Array,
@@ -21,6 +17,10 @@ import {
 	Boolean,
 	Layer
 } from 'effect'
+
+import {Mount, Router} from 'effect/ui'
+import type {View} from 'effect/ui'
+import {BrowserHost, Html} from 'effect/ui/html'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {

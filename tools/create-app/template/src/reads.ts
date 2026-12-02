@@ -1,9 +1,8 @@
-import {Route} from '@effect/ui'
-
 import {Context, Effect, Layer, Schema, Stream} from 'effect'
 
 import {AtomRpc} from 'effect/reactivity'
 import type {AsyncResult, Atom} from 'effect/reactivity'
+import {Route} from 'effect/ui'
 
 import {liveAtom} from '@deslop/runtime/client/live-stream'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'

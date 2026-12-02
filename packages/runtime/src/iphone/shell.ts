@@ -1,10 +1,9 @@
 import 'react-native/Libraries/Core/setUpXHR'
 
-import type {Router} from '@effect/ui'
-
 import {Boolean, Effect, Layer, Option, Predicate, Schema, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
+import type {Router} from 'effect/ui'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {openAuthSessionAsync} from 'expo-web-browser'
 import {fetch} from 'expo/fetch'

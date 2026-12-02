@@ -37,7 +37,7 @@ function rpcGroup(context: Context, call: ESTree.Node): boolean {
 export const featureRpc = defineRule({
 	create: context => {
 		const file = Option.getOrUndefined(appFile(context.filename, Array.filter(context.options, Predicate.isString)))
-		if (file === undefined || !String.startsWith('src/')(file)) return {}
+		if (file === undefined || !String.startsWith(file, 'src/')) return {}
 		const contract = matches(/^src\/[^/]+\/contract\.ts$/u)(file)
 		function report(node: ESTree.Class) {
 			if (

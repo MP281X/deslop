@@ -22,7 +22,7 @@ export type Journey = Array.NonEmptyReadonlyArray<Flight>
 export function spanLabel(span: Duration.Duration) {
 	const minutes = Number.max(0, Number.round(Duration.toMinutes(span), 0))
 	if (minutes < 60) return `${minutes} min`
-	return `${Math.floor(minutes / 60)}h ${String.padStart(2, '0')(`${Number.remainder(minutes, 60)}`)}m`
+	return `${Math.floor(minutes / 60)}h ${String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0')}m`
 }
 
 export function divertedOf(flight: Flight) {

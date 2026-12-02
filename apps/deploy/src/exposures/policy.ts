@@ -70,7 +70,7 @@ export function refusal(exposure: Omit<ExposeInput, 'publicAccess'>, listener: t
 							if (exposure.name !== name) {
 								return Option.some(`Port ${exposure.port} belongs to ${name}; publish it only under the name ${name}`)
 							}
-							const own = `${name}.${String.replace(/^https:\/\/auth\./u, '')(auth)}`
+							const own = `${name}.${String.replace(auth, /^https:\/\/auth\./u, '')}`
 							if (exposure.kind === 'public' && exposure.hostname !== own) {
 								return Option.some(`Publish ${name} only at ${own}`)
 							}
@@ -109,7 +109,7 @@ export function restoreRefusal(row: Exposure, listener: PortOwner) {
 		Option.filter(saved => saved !== listener.owner),
 		Option.map(saved => {
 			// A bare executable's ownership stamp is private, not a process label.
-			if (String.startsWith('process:')(saved) || String.startsWith('process:')(listener.owner)) {
+			if (String.startsWith(saved, 'process:') || String.startsWith(listener.owner, 'process:')) {
 				return `Port ${row.port} now has a different listener, so Deploy withdraws this site; it returns when its saved owner listens again`
 			}
 			return `Port ${row.port} now belongs to ${listener.owner}, not ${saved}, so Deploy withdraws this site; it returns when ${saved} listens again`

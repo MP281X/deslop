@@ -62,7 +62,7 @@ const STARTER = {
 	bundle: 'xyz.mp281x.trips' as const,
 	kind: 'start' as const,
 	phone: PhoneId.make('phone-a'),
-	token: Redacted.make(ApnsToken.make(String.repeat(32)('a')))
+	token: Redacted.make(ApnsToken.make(String.repeat('a', 32)))
 }
 const ACTIVITY = {
 	abandonedUpdate: Option.none<string>(),
@@ -88,7 +88,7 @@ function sentAlert(category: AlertCategory, value: string) {
 
 it('retries the other phone without resending an accepted alert, including an older delay step', () => {
 	const first = Device.make({...STARTER, kind: 'alert'})
-	const second = Device.make({...STARTER, kind: 'alert', token: Redacted.make(ApnsToken.make(String.repeat(32)('b')))})
+	const second = Device.make({...STARTER, kind: 'alert', token: Redacted.make(ApnsToken.make(String.repeat('b', 32)))})
 	const alert = {body: '', category: 'delay' as const, title: '', value: '15'}
 	const accepted = AlertDelivery.make({
 		category: 'delay',
@@ -395,7 +395,7 @@ it('reconciles a gate per phone but a delay once per flight', () => {
 	)
 	// Both phones had gate A; the gate moved to B, only phone 1 took it, and it went back to A.
 	const first = Device.make({...STARTER, kind: 'alert'})
-	const second = Device.make({...STARTER, kind: 'alert', token: Redacted.make(ApnsToken.make(String.repeat(32)('b')))})
+	const second = Device.make({...STARTER, kind: 'alert', token: Redacted.make(ApnsToken.make(String.repeat('b', 32)))})
 	assert.deepStrictEqual(
 		unannouncedDevices(
 			[first, second],
@@ -840,7 +840,7 @@ it("lets a running activity tell its flight's changes, not the plan, only to the
 		...STARTER,
 		kind: 'alert',
 		phone: PhoneId.make('phone-b'),
-		token: Redacted.make(ApnsToken.make(String.repeat(32)('b')))
+		token: Redacted.make(ApnsToken.make(String.repeat('b', 32)))
 	})
 	const activity = Activity.make(ACTIVITY)
 	const gate: Alert = {body: '', category: 'gate', title: '', value: 'A6'}

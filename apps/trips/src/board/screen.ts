@@ -1,5 +1,3 @@
-import {Router, Subscription} from '@effect/ui'
-
 import {
 	Array,
 	Boolean,
@@ -19,6 +17,7 @@ import {
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {Router, Subscription} from 'effect/ui'
 
 import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'

@@ -60,12 +60,12 @@ export const makeCatalogue = Effect.gen(function* () {
 	const namespaced = Effect.fnUntraced(function* (fullName: string) {
 		if (
 			fullName.length <= 64 &&
-			Option.isSome(String.match(/^[a-zA-Z0-9_-]+$/u)(fullName)) &&
-			!String.includes('__encoded_')(fullName)
+			Option.isSome(String.match(fullName, /^[a-zA-Z0-9_-]+$/u)) &&
+			!String.includes(fullName, '__encoded_')
 		) {
 			return fullName
 		}
-		return `${String.slice(0, 41)(String.replaceAll(/[^a-zA-Z0-9_-]/gu, '_')(fullName))}__encoded_${String.slice(0, 12)(Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(fullName))))}`
+		return `${pipe(fullName, String.replaceAll(/[^a-zA-Z0-9_-]/gu, '_'), String.slice(0, 41))}__encoded_${String.slice(Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(fullName))), 0, 12)}`
 	})
 	const visible = yield* Ref.make(HashSet.empty<string>())
 	const catalogues = yield* SubscriptionRef.make(HashMap.empty<ServerId, Catalogue>())

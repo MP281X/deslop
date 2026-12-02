@@ -208,13 +208,13 @@ importers:
         version: 0.74.1
       '@effect/vitest':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)(vitest@5.1.1)
+        version: 4.2.0(effect@4.2.0)(vitest@5.1.1)
       '@types/node':
         specifier: latest
         version: 26.6.11
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
       fallow:
         specifier: latest
         version: 3.52.0
@@ -241,19 +241,16 @@ importers:
         version: link:../../packages/runtime
       '@effect/platform-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
-      '@effect/ui':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       '@effect/ui-native':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.1.7)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
+        specifier: latest
+        version: 4.2.0(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.2.0)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
         specifier: ~58.0.30
         version: 58.0.30(@babel/core@7.29.13(supports-color@8.1.1))(expo@58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
       expo:
         specifier: latest
         version: 58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -298,19 +295,16 @@ importers:
         version: link:../../packages/runtime
       '@effect/platform-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
-      '@effect/ui':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       '@effect/ui-native':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.1.7)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
+        specifier: latest
+        version: 4.2.0(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.2.0)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
         specifier: ~58.0.30
         version: 58.0.30(@babel/core@7.29.13(supports-color@8.1.1))(expo@58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
       expo:
         specifier: latest
         version: 58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -355,13 +349,10 @@ importers:
         version: link:../../packages/runtime
       '@effect/platform-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
-      '@effect/ui':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       '@effect/ui-native':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.1.7)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
+        specifier: latest
+        version: 4.2.0(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.2.0)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
         specifier: ~58.0.30
         version: 58.0.30(@babel/core@7.29.13(supports-color@8.1.1))(expo@58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
@@ -370,7 +361,7 @@ importers:
         version: 2.4.0
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
       expo:
         specifier: latest
         version: 58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -415,19 +406,16 @@ importers:
         version: link:../../packages/runtime
       '@effect/platform-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
-      '@effect/ui':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       '@effect/ui-native':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.1.7)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
+        specifier: latest
+        version: 4.2.0(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.2.0)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
         specifier: ~58.0.30
         version: 58.0.30(@babel/core@7.29.13(supports-color@8.1.1))(expo@58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
       expo:
         specifier: latest
         version: 58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -476,12 +464,9 @@ importers:
       '@deslop/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@effect/ui':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)
       '@effect/ui-native':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.1.7)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
+        specifier: latest
+        version: 4.2.0(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.2.0)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@fontsource-variable/geist':
         specifier: latest
         version: 5.3.0
@@ -496,7 +481,7 @@ importers:
         version: 4.3.5(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
       expo:
         specifier: latest
         version: 58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -535,22 +520,19 @@ importers:
         version: link:../../packages/runtime
       '@effect/platform-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       '@effect/sql-sqlite-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)
-      '@effect/ui':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)
+        version: 4.2.0(effect@4.2.0)
       '@effect/ui-native':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.1.7)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
+        specifier: latest
+        version: 4.2.0(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.2.0)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
         specifier: ~58.0.30
         version: 58.0.30(@babel/core@7.29.13(supports-color@8.1.1))(expo@58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
       expo:
         specifier: latest
         version: 58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -595,16 +577,13 @@ importers:
         version: link:../../packages/runtime
       '@effect/platform-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       '@effect/sql-sqlite-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)
-      '@effect/ui':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)
+        version: 4.2.0(effect@4.2.0)
       '@effect/ui-native':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.1.7)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
+        specifier: latest
+        version: 4.2.0(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.2.0)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
         specifier: ~58.0.30
         version: 58.0.30(@babel/core@7.29.13(supports-color@8.1.1))(expo@58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
@@ -613,7 +592,7 @@ importers:
         version: 1.2.0
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
       expo:
         specifier: latest
         version: 58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -658,22 +637,16 @@ importers:
         version: link:../../packages/runtime
       '@effect/platform-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
-      '@effect/ui':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)
-      '@effect/ui-kit':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(effect@4.1.7)
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       '@effect/ui-native':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.1.7)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
+        specifier: latest
+        version: 4.2.0(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.2.0)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
         specifier: ~58.0.30
         version: 58.0.30(@babel/core@7.29.13(supports-color@8.1.1))(expo@58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
       expo:
         specifier: latest
         version: 58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -722,15 +695,9 @@ importers:
 
   packages/components:
     dependencies:
-      '@effect/ui':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)
-      '@effect/ui-kit':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(effect@4.1.7)
       '@effect/ui-native':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.1.7)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
+        specifier: latest
+        version: 4.2.0(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.2.0)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
         specifier: ~58.0.30
         version: 58.0.30(@babel/core@7.29.13(supports-color@8.1.1))(expo@58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
@@ -742,7 +709,7 @@ importers:
         version: 5.3.0
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
       react-native:
         specifier: '>=0.88.0'
         version: 0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -760,19 +727,16 @@ importers:
         version: link:../components
       '@effect/ai-anthropic':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)
+        version: 4.2.0(effect@4.2.0)
       '@effect/platform-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       '@effect/sql-sqlite-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)
-      '@effect/ui':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)
+        version: 4.2.0(effect@4.2.0)
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
       expo:
         specifier: '>=58.0.0'
         version: 58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -793,13 +757,13 @@ importers:
     dependencies:
       '@effect/platform-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       '@effect/tsgo':
         specifier: '>=0.70'
         version: 0.74.1
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
       oxlint-plugin-eslint:
         specifier: latest
         version: 1.96.0
@@ -814,19 +778,19 @@ importers:
         version: link:../create-package
       '@effect/platform-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
 
   tools/create-package:
     dependencies:
       '@effect/platform-node':
         specifier: latest
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       effect:
         specifier: latest
-        version: 4.1.7
+        version: 4.2.0
 
 packages:
 
@@ -1206,28 +1170,28 @@ packages:
   '@blazediff/core@1.10.0':
     resolution: {integrity: sha512-AOQff0zgR7cGsZL+4E7hVkmujoPUpm0J9xzWGWZj5wCjd3gmxESXAPfKyuzs93VdpQNFhHlBhfOjrcZ+XTERtQ==}
 
-  '@effect/ai-anthropic@4.1.7':
-    resolution: {integrity: sha512-odUQu7hztoh0vY0towxMI9nX9VroJUQf0nKtHVdXPMFatctr2k4mF2D0kyBhXKh3RoV0fpSDK2bwFUYJjFYVyQ==}
+  '@effect/ai-anthropic@4.2.0':
+    resolution: {integrity: sha512-iUWiEKqffmhwkDD6B4+7/8fRy6FeKxxLzgLOI6FR15UY/tiDTpflI5rze9idqDrrRN5/o43DoNXTZUwTrJRNtg==}
     peerDependencies:
-      effect: ^4.1.7
+      effect: ^4.2.0
 
-  '@effect/platform-node-shared@4.1.7':
-    resolution: {integrity: sha512-EDnlB5zL6EW0ahVAeQAUtpuMHc/0yruMLKBsX3nC4Zn3PuG4McWv2A6Rvdk2OUSFM/OFTCclt3sKWNCvk3pEUw==}
+  '@effect/platform-node-shared@4.2.0':
+    resolution: {integrity: sha512-jDUwIMXXv+K0cGVg/3P/rFeDNbmPZw1gMwLBXIl8YWo4tExNtE2BI6fSpiFG2ivF8vQ80ee9IZZ0D2YMoTXIEg==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: ^4.1.7
+      effect: ^4.2.0
 
-  '@effect/platform-node@4.1.7':
-    resolution: {integrity: sha512-+hWmfkd5QtfeDKdCnyf+Vs/XK6lnNCfwXWMXWb6YOAyhAQC6qBvHNR5Tx6Lkk8l33eL8xAalHexXF64jL8ABiQ==}
+  '@effect/platform-node@4.2.0':
+    resolution: {integrity: sha512-WkG7WrPHMqwt4qEZJ7areQD3jrCqErPsfcwpi/qqgC2aw5ylkIf5iabNxKxzVyyqkkrM6Dmp5BKwZZ+9SXQKHw==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: ^4.1.7
+      effect: ^4.2.0
       redis: '>=5.1.0 <7.0.0'
 
-  '@effect/sql-sqlite-node@4.1.7':
-    resolution: {integrity: sha512-xefsa1OXteTe4zJBFt0ze0B0lE7kHq6OYtyqqgACv8CzwEhuGw/0HDLrms3FbEr2ZDJn8t+HGtUQAjO5dvfcpA==}
+  '@effect/sql-sqlite-node@4.2.0':
+    resolution: {integrity: sha512-nfhXkslZZESO7jrLhMCxkZLcY1ebfzOsfUL/Jv0Us9Vctw/qmSGhHEuV2ZfZqJzogHpdDnACa2berUdblZdOMw==}
     peerDependencies:
-      effect: ^4.1.7
+      effect: ^4.2.0
 
   '@effect/tsgo-darwin-arm64@0.74.1':
     resolution: {integrity: sha512-t4+bXeD8Fzesm2achI/SX3N5K3bId6SFXpOc3fxdmXBASLu0pPAuZlOK6hsI3bsUvezrf3UmixU7Q718Tllveg==}
@@ -1268,35 +1232,29 @@ packages:
     resolution: {integrity: sha512-SGfx5zK3mMRDxe5Meli8saW07eQPJTwPhUgFsZ+8uNqWLuHoCHK7Xc2Mv0VWc2X0Z/0YDgwdvwx6bgAsxqxPtw==}
     hasBin: true
 
-  '@effect/ui-kit@https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@9eb76e60e47293cb0be63c12322a6bccd9e31add':
-    resolution: {integrity: sha512-eq6tso36brBY9QaZQgcNTvf7HJJRHdIY7cQF8CtnMFlJwnn34sqeKIBmaU0i0B9IvYrxoqp0rYYGQIFpFefihQ==, tarball: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@9eb76e60e47293cb0be63c12322a6bccd9e31add}
-    version: 0.0.0
+  '@effect/ui-native@4.2.0':
+    resolution: {integrity: sha512-wiOAtf3bZD/07VHk4cXv2t1CHg89urIlHypHp301iWYcOAQEcNOtp2iQK5pH1gNlQcYGI8StzMg/bvgWDPK8mw==}
     peerDependencies:
-      '@effect/ui': ^0.0.0
-      effect: ^4.1.6
-
-  '@effect/ui-native@https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add':
-    resolution: {integrity: sha512-PEGa+x83KREKW8eg/SB5PtmuNvJC+OJ+JDynPpDQunZM29zf/zpmwSn1iU+uNxyjtYGU+4iQhrOSEQNT4LDgLQ==, tarball: https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add}
-    version: 0.0.0
-    peerDependencies:
-      '@effect/ui': ^0.0.0
-      effect: ^4.1.4
-      react-native: '>=0.88.0'
+      effect: ^4.2.0
+      flow-remove-types: ^2.343.0
+      react-native: '>=0.83.0'
+      react-native-macos: '>=0.83.0'
+      sucrase: ^3.35.1
       vite: ^8.0.0
     peerDependenciesMeta:
+      flow-remove-types:
+        optional: true
+      react-native-macos:
+        optional: true
+      sucrase:
+        optional: true
       vite:
         optional: true
 
-  '@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add':
-    resolution: {integrity: sha512-b0RsW02XDOdvCfglyl3oGB1wfFpiLc/ANQa+zmKe8qS0z7Z1rTdxsa3fVZfTAlgkdxsyc0jtijYOHC1Mgh5JFQ==, tarball: https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add}
-    version: 0.0.0
+  '@effect/vitest@4.2.0':
+    resolution: {integrity: sha512-Aifs7PrGY+6tSYrUjHsnWsdA/DY3RmPiwom0kIbF4U7pf3KwVPe5OllrBhUTQabdFiS4+trc76rPbPEwQBWIfA==}
     peerDependencies:
-      effect: ^4.1.4
-
-  '@effect/vitest@4.1.7':
-    resolution: {integrity: sha512-4Rj7db3Zol7HtCkuQ2KZ26KrbIWIKAS2rpvH5s3drB1sMZh93nSaK6zXZ6EOtMtWl2CM/flz7tJ8ADaMCRHUWw==}
-    peerDependencies:
-      effect: ^4.1.7
+      effect: ^4.2.0
       vitest: '>=5.0.0 <6.0.0'
 
   '@expo/cli@58.1.22':
@@ -2859,8 +2817,8 @@ packages:
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
 
-  effect@4.1.7:
-    resolution: {integrity: sha512-8QUe2XO3auHF5r7+bfIDWxyXlLA0sso4Sia1QYP+vrYA7qb3sq1u2eJmhyXGmKc8yZ+TY2SNxPozeMdyKmWing==}
+  effect@4.2.0:
+    resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
 
   electron-to-chromium@1.5.495:
     resolution: {integrity: sha512-dZcmtNbDI5oeT9uP9Z+D7h/H5C1mvBewDTLgZgo9WgyPmqOXSt2cmoCK99evPygUOn9lyXZ4w0Eb8APrkBjqBA==}
@@ -4173,8 +4131,8 @@ packages:
     resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
     engines: {node: '>=20.18.1'}
 
-  undici@8.13.1:
-    resolution: {integrity: sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==}
+  undici@8.14.0:
+    resolution: {integrity: sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ==}
     engines: {node: '>=22.19.0'}
 
   unicode-canonical-property-names-ecmascript@2.0.1:
@@ -4333,6 +4291,18 @@ packages:
 
   ws@8.23.0:
     resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -4883,32 +4853,32 @@ snapshots:
 
   '@blazediff/core@1.10.0': {}
 
-  '@effect/ai-anthropic@4.1.7(effect@4.1.7)':
+  '@effect/ai-anthropic@4.2.0(effect@4.2.0)':
     dependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
-  '@effect/platform-node-shared@4.1.7(effect@4.1.7)':
+  '@effect/platform-node-shared@4.2.0(effect@4.2.0)':
     dependencies:
       '@types/ws': 8.18.2
-      effect: 4.1.7
-      ws: 8.23.0
+      effect: 4.2.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0)':
+  '@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0)':
     dependencies:
-      '@effect/platform-node-shared': 4.1.7(effect@4.1.7)
-      effect: 4.1.7
+      '@effect/platform-node-shared': 4.2.0(effect@4.2.0)
+      effect: 4.2.0
       redis: 6.4.0
-      undici: 8.13.1
+      undici: 8.14.0
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-sqlite-node@4.1.7(effect@4.1.7)':
+  '@effect/sql-sqlite-node@4.2.0(effect@4.2.0)':
     dependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@effect/tsgo-darwin-arm64@0.74.1':
     optional: true
@@ -4941,26 +4911,16 @@ snapshots:
       '@effect/tsgo-win32-arm64': 0.74.1
       '@effect/tsgo-win32-x64': 0.74.1
 
-  '@effect/ui-kit@https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(effect@4.1.7)':
+  '@effect/ui-native@4.2.0(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.2.0)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))':
     dependencies:
-      '@effect/ui': https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)
-      effect: 4.1.7
-
-  '@effect/ui-native@https://pkg.pr.new/Effect-TS/ui/@effect/ui-native@9eb76e60e47293cb0be63c12322a6bccd9e31add(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.1.7)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))':
-    dependencies:
-      '@effect/ui': https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)
-      effect: 4.1.7
+      effect: 4.2.0
       react-native: 0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
     optionalDependencies:
       vite: '@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)'
 
-  '@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9eb76e60e47293cb0be63c12322a6bccd9e31add(effect@4.1.7)':
+  '@effect/vitest@4.2.0(effect@4.2.0)(vitest@5.1.1)':
     dependencies:
-      effect: 4.1.7
-
-  '@effect/vitest@4.1.7(effect@4.1.7)(vitest@5.1.1)':
-    dependencies:
-      effect: 4.1.7
+      effect: 4.2.0
       vitest: 5.1.1(@types/node@26.6.11)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))
 
   '@expo/cli@58.1.22(741eff664ff486287903a2507aa05365)':
@@ -6462,7 +6422,7 @@ snapshots:
 
   ee-first@1.1.1: {}
 
-  effect@4.1.7: {}
+  effect@4.2.0: {}
 
   electron-to-chromium@1.5.495: {}
 
@@ -7960,7 +7920,7 @@ snapshots:
 
   undici@7.30.2: {}
 
-  undici@8.13.1: {}
+  undici@8.14.0: {}
 
   unicode-canonical-property-names-ecmascript@2.0.1: {}
 
@@ -8113,6 +8073,8 @@ snapshots:
   ws@7.5.14: {}
 
   ws@8.23.0: {}
+
+  ws@8.23.1: {}
 
   xcode@4.0.0:
     dependencies:

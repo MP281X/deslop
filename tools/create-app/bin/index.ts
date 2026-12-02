@@ -55,7 +55,7 @@ const create = Command.make(
 			from: [path.join(import.meta.dirname, '../template')],
 			rewrite: flow(
 				// Bundle identifier segments start with a letter.
-				String.replaceAll('templateBundleSlug', String.replaceAll('-', '.x')(input.name)),
+				String.replaceAll('templateBundleSlug', String.replaceAll(input.name, '-', '.x')),
 				String.replaceAll('template-app', input.name),
 				String.replaceAll('"port": 5100', `"port": ${port}`)
 			),

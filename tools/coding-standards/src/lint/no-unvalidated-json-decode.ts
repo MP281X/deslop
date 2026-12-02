@@ -95,7 +95,7 @@ function httpDecoder(context: Context, callee: ESTree.Node) {
 export const noUnvalidatedJsonDecode = defineRule({
 	create: context => {
 		// Every reported schema is Schema.Unknown, written in this file.
-		if (!String.includes('Unknown')(context.sourceCode.text)) return {}
+		if (!String.includes(context.sourceCode.text, 'Unknown')) return {}
 		return {
 			CallExpression: node => {
 				const schema = node.arguments[0]

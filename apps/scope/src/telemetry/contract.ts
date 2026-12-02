@@ -350,9 +350,9 @@ export const Side = Schema.Literals(['web', 'mobile', 'server', 'ci'])
 // The tool's side: the resource's runtime, else the suffix its service name already carries; unknown names omit it.
 export function sideOf(service: ServiceName | AppName, value: Runtime) {
 	if (Schema.is(Side)(value)) return Option.some(value)
-	if (String.endsWith('-server')(service)) return Option.some('server' as const)
-	if (String.endsWith('-client')(service)) return Option.some('web' as const)
-	if (String.endsWith('-ios')(service)) return Option.some('mobile' as const)
+	if (String.endsWith(service, '-server')) return Option.some('server' as const)
+	if (String.endsWith(service, '-client')) return Option.some('web' as const)
+	if (String.endsWith(service, '-ios')) return Option.some('mobile' as const)
 	return Option.none<Side>()
 }
 

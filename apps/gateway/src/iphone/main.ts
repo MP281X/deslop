@@ -1,12 +1,12 @@
 import 'react-native/Libraries/Core/setUpXHR'
 
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
 import {Array, Boolean, Effect, Function, Layer, Option, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
 import {WebBrowserResultType, openAuthSessionAsync} from 'expo-web-browser'
 import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
 

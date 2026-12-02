@@ -1,7 +1,6 @@
-import {Router} from '@effect/ui'
-
 import {Boolean, Effect, Function, Layer, Option, String, pipe} from 'effect'
 
+import {Router} from 'effect/ui'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
 // Where a link opens and what to do once it has: an app's own link can mean more than a path.
@@ -21,8 +20,8 @@ export function iphoneRouter(
 		const custom = options.link?.(url)
 		if (custom !== undefined && Option.isSome(custom)) return custom
 		for (const prefix of [`${scheme}://`, appOrigin]) {
-			if (String.startsWith(`${prefix}/`)(url)) {
-				return Option.some({followed: Effect.void, path: String.slice(prefix.length)(url)} satisfies IPhoneLink)
+			if (String.startsWith(url, `${prefix}/`)) {
+				return Option.some({followed: Effect.void, path: String.slice(url, prefix.length)} satisfies IPhoneLink)
 			}
 		}
 		return Option.none()

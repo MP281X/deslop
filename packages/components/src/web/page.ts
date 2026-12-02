@@ -1,7 +1,7 @@
-import type {Router} from '@effect/ui'
-import {BrowserRouter} from '@effect/ui/html'
-
 import {Effect, Layer, Predicate, pipe} from 'effect'
+
+import type {Router} from 'effect/ui'
+import {BrowserRouter} from 'effect/ui/html'
 
 export function mountPage(
 	routes: Router.Routes,

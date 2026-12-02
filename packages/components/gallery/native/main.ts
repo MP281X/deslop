@@ -1,9 +1,10 @@
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
 import {Layer} from 'effect'
+
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
 
 import {renderGallery} from '#gallery/list.ts'
 import type {GalleryMessage, dismissSheet, togglePending, closeReader} from '#gallery/selection.ts'

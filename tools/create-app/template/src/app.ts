@@ -1,8 +1,7 @@
-import {Component, Router, Subscription, UiSchema} from '@effect/ui'
-
 import {Array, Option, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {goBack, listBehind, openItem, readState, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'

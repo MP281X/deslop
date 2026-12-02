@@ -1,5 +1,3 @@
-# Effect UI, UI Kit, and UI Native are unpublished to npm; keep their pkg.pr.new pins on the same commit.
-
 packages:
   - apps/*
   - packages/*

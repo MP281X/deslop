@@ -50,7 +50,7 @@ export function singleUseModulePrimitive(context: Context, node: ESTree.Variable
 		node.init === null ||
 		!literal(node.init) ||
 		!primitive(node.init) ||
-		String.includes('\n')(context.sourceCode.getText(node))
+		String.includes(context.sourceCode.getText(node), '\n')
 	) {
 		return false
 	}

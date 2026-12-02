@@ -474,7 +474,7 @@ export function lengthTest(node: ESTree.BinaryExpression | ESTree.PrivateInExpre
 }
 
 export function matches(regExp: RegExp) {
-	return (text: string) => Option.isSome(String.match(regExp)(text))
+	return (text: string) => Option.isSome(String.match(text, regExp))
 }
 
 const isSchemaOperationName = matches(
@@ -856,7 +856,7 @@ function surface(node: ESTree.Node): boolean {
 
 // A value spanning several lines reads well inlined only as a whole slot near the surface of its statement (an argument, a JSX child, a returned value), and never when it waits on a step of its own.
 export function readable(input: {context: Context; init: ESTree.Node; read: ESTree.Node}) {
-	if (!String.includes('\n')(input.context.sourceCode.getText(input.init))) return true
+	if (!String.includes(input.context.sourceCode.getText(input.init), '\n')) return true
 	const slot = outermost(input.read)
 	if (Predicate.isNullish(slot.parent) || suspends(input.context, input.init)) return false
 	if (slot.parent.type === 'JSXExpressionContainer' || slot.parent.type === 'ReturnStatement') return true

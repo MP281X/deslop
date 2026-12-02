@@ -1,10 +1,9 @@
-import {UiSchema} from '@effect/ui'
-import type {Mount, View, Component} from '@effect/ui'
-import type {Html} from '@effect/ui/html'
-
 import {Array, Boolean, Function, HashSet, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {UiSchema} from 'effect/ui'
+import type {Mount, View, Component} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {Absent} from '@deslop/components/model'

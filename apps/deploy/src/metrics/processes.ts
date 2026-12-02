@@ -41,7 +41,7 @@ export type WatchRestarts = (input: AppRequest) => Stream.Stream<Result.Result<A
 function rowsOf(current: HistoryRows<ProcessTracks>, rows: readonly ProcessSample[]) {
 	return Array.reduce(rows, current, (map, row) => {
 		// Old keys and labels were derived from command arguments. Keep those rows on disk without publishing them.
-		const processes = Array.filter(row.processes, track => String.startsWith(EXECUTABLE_TRACK_PREFIX)(track.key))
+		const processes = Array.filter(row.processes, track => String.startsWith(track.key, EXECUTABLE_TRACK_PREFIX))
 		const key = DateTime.toEpochMillis(row.time)
 		if (Array.isArrayEmpty(processes)) return HashMap.remove(map, key)
 		if (pipe(map, HashMap.get(key), Option.exists(Equal.equals(processes)))) return map

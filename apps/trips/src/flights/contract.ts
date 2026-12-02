@@ -45,7 +45,7 @@ export const bareUrlMessage = 'Use booking text, an image or a PDF instead.'
 
 export function rejectBookingLink(text: string) {
 	// A link alone is not a ticket. Keep the text of a confirmation that includes one.
-	if (Option.isSome(String.match(/^https?:\/\/[^\s]+$/iu)(String.trim(text)))) {
+	if (Option.isSome(String.match(String.trim(text), /^https?:\/\/[^\s]+$/iu))) {
 		return Effect.fail(ImportError.make({message: bareUrlMessage, reason: 'bare-url'}))
 	}
 	return Effect.void

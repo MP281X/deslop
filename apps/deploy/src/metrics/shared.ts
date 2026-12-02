@@ -245,10 +245,11 @@ export function bandName(id: BandId, labels: Record<AppId, string>) {
 		labels,
 		Record.get(id),
 		Option.getOrElse(() =>
-			String.replaceAll(
-				/^service:[a-z]+:(?:deslop-)?|\.service$/gu,
-				''
-			)(String.replace(/^container:/u, 'container ')(id))
+			pipe(
+				id,
+				String.replace(/^container:/u, 'container '),
+				String.replaceAll(/^service:[a-z]+:(?:deslop-)?|\.service$/gu, '')
+			)
 		)
 	)
 }

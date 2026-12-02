@@ -212,11 +212,11 @@ function publicLink(link: string) {
 					url.protocol === 'https:' &&
 					url.hostname !== '' &&
 					url.hostname !== 'localhost' &&
-					!String.endsWith('.local')(url.hostname) &&
-					!String.endsWith('.localhost')(url.hostname) &&
-					!String.includes(':')(url.hostname) &&
+					!String.endsWith(url.hostname, '.local') &&
+					!String.endsWith(url.hostname, '.localhost') &&
+					!String.includes(url.hostname, ':') &&
 					!Result.isSuccess(NetAddress.ipFromString(url.hostname)) &&
-					Option.isNone(String.match(/^[\d.]+$/u)(url.hostname))
+					Option.isNone(String.match(url.hostname, /^[\d.]+$/u))
 			)
 		)
 	)
@@ -240,17 +240,21 @@ export function pagesFromReader(kind: Series) {
 	return (html: string) => {
 		if (kind === 'webcomic') {
 			// The Next.js page payload carries the ordered URLs, not the rendered HTML.
-			return Array.findFirst(String.matchAll(WEBCOMIC_CHUNK)(html), match =>
-				pipe(
-					Schema.decodeUnknownOption(JsonString)(match[1]),
-					Option.flatMap(String.match(/(?<="urls":)\[[^\]\r\n]+\]/u)),
-					Option.flatMap(pages => Schema.decodeOption(JsonPages)(pages[0])),
-					Option.flatMap(groupPages)
+			return pipe(
+				html,
+				String.matchAll(WEBCOMIC_CHUNK),
+				Array.findFirst(match =>
+					pipe(
+						Schema.decodeUnknownOption(JsonString)(match[1]),
+						Option.flatMap(String.match(/(?<="urls":)\[[^\]\r\n]+\]/u)),
+						Option.flatMap(pages => Schema.decodeOption(JsonPages)(pages[0])),
+						Option.flatMap(groupPages)
+					)
 				)
 			)
 		}
 		return pipe(
-			String.matchAll(MANGA_PAGE)(html),
+			String.matchAll(html, MANGA_PAGE),
 			Array.fromIterable,
 			Array.map(match => match.groups?.['link'] ?? ''),
 			groupPages
@@ -272,18 +276,19 @@ export function pagesOf(series: CubariSeries, chapter: string) {
 
 // The chapter's own name from "Chapter 225: New Blood 3"; a title of only the number or a scanlation note has none.
 export function nameOf(title: string) {
-	const name = String.trim(String.replace(/^.*?(?:Chapter|OPM(?:\s+WC)?)\s+[\d.]+\s*[:–—-]?\s*/iu, '')(title))
-	return Option.match(String.match(/^(?:translated|english(?:\s+translations?)?|translations?|raw)$/iu)(name), {
-		onNone: () => name,
-		onSome: Function.constant('')
-	})
+	const name = String.trim(String.replace(title, /^.*?(?:Chapter|OPM(?:\s+WC)?)\s+[\d.]+\s*[:–—-]?\s*/iu, ''))
+	return pipe(
+		name,
+		String.match(/^(?:translated|english(?:\s+translations?)?|translations?|raw)$/iu),
+		Option.match({onNone: () => name, onSome: Function.constant('')})
+	)
 }
 
 export function postsFromReader(kind: Series) {
 	return (html: string) => {
 		const manga = kind === 'manga'
 		return pipe(
-			String.matchAll(Boolean.match(manga, {onFalse: () => WEBCOMIC_RELEASE, onTrue: () => MANGA_RELEASE}))(html),
+			String.matchAll(html, Boolean.match(manga, {onFalse: () => WEBCOMIC_RELEASE, onTrue: () => MANGA_RELEASE})),
 			Array.fromIterable,
 			Array.map(match => {
 				const date = match.groups?.['date']

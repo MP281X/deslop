@@ -6,6 +6,7 @@ import {
 	Array,
 	Boolean,
 	Context,
+	Data,
 	DateTime,
 	Effect,
 	FileSystem,
@@ -26,6 +27,7 @@ import {
 import {HttpClient} from 'effect/http'
 import {isStandardCommand} from 'effect/process/ChildProcess'
 import {ChildProcessSpawner, ExitCode, ProcessId, make, makeHandle} from 'effect/process/ChildProcessSpawner'
+import type {ExitStatus} from 'effect/process/ChildProcessSpawner'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {UserId} from '@deslop/runtime/shared/auth'
@@ -44,9 +46,11 @@ const JOB = 'fixture-job.service'
 const LISTING = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(
 	Array.map([APP, HELPER, AUTH, FOREIGN, JOB], unit => ({active: 'active', description: unit, sub: 'exited', unit}))
 )
-const MALFORMED_LISTING = String.replace('"sub":"exited"', '"sub":7')(LISTING)
+const MALFORMED_LISTING = String.replace(LISTING, '"sub":"exited"', '"sub":7')
 const TIMERS = `[{"activates":"${JOB}","next":3000000},{"activates":48,"next":null},{"activates":"${JOB}","next":1000000},
 	{"activates":"${JOB}","next":18446744073709551615},{"activates":"${AUTH}","next":null}]`
+
+const Status = Data.taggedEnum<ExitStatus>()
 
 const snapshot = {items: [], sources: [], time: DateTime.makeUnsafe(0)}
 const admin = requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
@@ -129,6 +133,7 @@ const fixtureHost = Effect.fnUntraced(function* () {
 			return makeHandle({
 				all: Stream.empty,
 				exitCode: Effect.succeed(ExitCode(reply.code)),
+				exitStatus: Effect.succeed(Status.Exited({code: ExitCode(reply.code)})),
 				getInputFd: Function.constant(Sink.drain),
 				getOutputFd: Function.constant(Stream.empty),
 				isRunning: Effect.succeed(following),

@@ -1,9 +1,9 @@
-import type {View} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Match, Function, Option, Predicate, String, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
+import type {View} from 'effect/ui'
 
 import {box} from './box.ts'
 import {History, Sparkline, Stacked} from './chart.ts'

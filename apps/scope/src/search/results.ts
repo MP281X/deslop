@@ -69,11 +69,11 @@ export function attributesFlat(attributes: Attributes, name: string, failedSpan:
 					['service.name', 'rpc.system.name', 'url.scheme', 'server.port', 'url.path', 'url.query', 'server.address'],
 					key
 				) ||
-				String.startsWith('code.')(key)
+				String.startsWith(key, 'code.')
 			) {
 				return false
 			}
-			if (key === 'http.request.method' && String.startsWith(`${value}`)(name)) return false
+			if (key === 'http.request.method' && String.startsWith(name, `${value}`)) return false
 			if (key === 'client.address' && (value === '127.0.0.1' || value === '::1')) return false
 			if (key === 'rpc.method' && value === name) return false
 			if (key === 'user_agent.original' && !failedSpan) return false
@@ -85,7 +85,7 @@ export function attributesFlat(attributes: Attributes, name: string, failedSpan:
 
 // One phrase whose last word may be a prefix, so a word still being typed matches.
 export function phrase(text: string) {
-	return `"${String.replaceAll('"', '""')(text)}"*`
+	return `"${String.replaceAll(text, '"', '""')}"*`
 }
 
 // Failing traces above the rest, then the newest: the largest is an operation's newest failure when it has one.

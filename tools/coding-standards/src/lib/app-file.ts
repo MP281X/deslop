@@ -5,7 +5,9 @@ const APP = /^.*\/(?:apps\/([^/]+)|tools\/create-app\/template)\/(.*)$/u
 
 export function appFile(filename: string, unmigrated: readonly string[]) {
 	return pipe(
-		String.match(APP)(String.replaceAll('\\', '/')(filename)),
+		filename,
+		String.replaceAll('\\', '/'),
+		String.match(APP),
 		Option.filter(found =>
 			pipe(
 				found,

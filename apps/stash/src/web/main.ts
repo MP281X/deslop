@@ -1,7 +1,3 @@
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
-import {BrowserHost, Html, Markdown} from '@effect/ui/html'
-
 import {
 	Array,
 	Boolean,
@@ -21,6 +17,9 @@ import {
 
 import {Base64} from 'effect/encoding'
 import {FetchHttpClient, HttpBody, HttpClient} from 'effect/http'
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
+import {BrowserHost, Html, Markdown} from 'effect/ui/html'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {colors, hues} from '@deslop/components/styles'
@@ -234,7 +233,7 @@ function captureLink(input: string) {
 }
 
 const captureFile = Effect.fnUntraced(function* (file: Blob) {
-	if (String.startsWith('image/')(file.type)) return yield* readImage(file)
+	if (String.startsWith(file.type, 'image/')) return yield* readImage(file)
 	if (file.type !== PDF_TYPE) return yield* NotesError.make({message: 'Choose an image or PDF.'})
 	if (file.size === 0) return yield* NotesError.make({message: PDF_READ_MESSAGE})
 	if (file.size > PdfBytes) return yield* NotesError.make({message: 'The PDF is larger than 20 MB.'})

@@ -1,6 +1,3 @@
-import {Component, Subscription, UiSchema} from '@effect/ui'
-import type {Mount, View} from '@effect/ui'
-
 import {
 	Array,
 	Boolean,
@@ -15,6 +12,9 @@ import {
 	String,
 	SubscriptionRef
 } from 'effect'
+
+import {Component, Subscription, UiSchema} from 'effect/ui'
+import type {Mount, View} from 'effect/ui'
 
 import type {Hue} from '#src/shared/styles.ts'
 
@@ -580,14 +580,14 @@ export function splitToolbar(list: ToolbarOptions | Absent, detail: ToolbarOptio
 			detail.choose(
 				list.choose(el, event, payload => {
 					const id = identify(payload)
-					if (id === undefined || String.startsWith('detail:')(id)) return undefined
+					if (id === undefined || String.startsWith(id, 'detail:')) return undefined
 					return id
 				}),
 				event,
 				payload => {
 					const id = identify(payload)
-					if (id === undefined || !String.startsWith('detail:')(id)) return undefined
-					return String.slice('detail:'.length)(id)
+					if (id === undefined || !String.startsWith(id, 'detail:')) return undefined
+					return String.slice(id, 'detail:'.length)
 				}
 			)
 	} satisfies ToolbarOptions

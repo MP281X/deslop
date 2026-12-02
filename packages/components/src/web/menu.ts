@@ -1,8 +1,8 @@
-import type {View} from '@effect/ui'
-import {Button} from '@effect/ui-kit'
-import type {Html} from '@effect/ui/html'
-
 import {Array, Boolean, Function, Option, Predicate, String, pipe} from 'effect'
+
+import type {View} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
+import {Button} from 'effect/ui/kit'
 
 import {FIGURES, FONT, Icon, MONO, Menu, optionalChild, webStyle} from './design.ts'
 
@@ -124,7 +124,7 @@ export function Row<M, R>(
 											.class(
 												'design-row-text',
 												hue === colors.accent.deploy &&
-													Option.isSome(String.match(/^:\d+$/u)(row.line)) &&
+													Option.isSome(String.match(row.line, /^:\d+$/u)) &&
 													'design-port'
 											)
 											.style({

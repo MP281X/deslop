@@ -1,8 +1,7 @@
-import {Command, Subscription} from '@effect/ui'
-
 import {DateTime, Duration, Effect, Option, Schema, Stream, pipe} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
+import {Command, Subscription} from 'effect/ui'
 
 import {TrackingResult} from './contract.ts'
 

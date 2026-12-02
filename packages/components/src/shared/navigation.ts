@@ -1,5 +1,3 @@
-import {Mount, Router} from '@effect/ui'
-
 import {
 	Array,
 	Effect,
@@ -13,6 +11,8 @@ import {
 	SubscriptionRef,
 	pipe
 } from 'effect'
+
+import {Mount, Router} from 'effect/ui'
 
 import type {Absent} from '#src/shared/model.ts'
 

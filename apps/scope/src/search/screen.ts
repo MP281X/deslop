@@ -1,8 +1,7 @@
-import {Component, Subscription, UiSchema} from '@effect/ui'
-
 import {Array, Boolean, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {Component, Subscription, UiSchema} from 'effect/ui'
 
 import {observeRead} from '@deslop/runtime/client/shell'
 import {TimeFrame} from '@deslop/runtime/shared/time'

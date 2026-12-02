@@ -80,7 +80,7 @@ function operationSpan(index: number, name: string, failed: boolean = false) {
 		spanId: '1111111111111111',
 		startTimeUnixNano: '0',
 		status: {code: Boolean.match(failed, {onFalse: Function.constant(1), onTrue: Function.constant(2)})},
-		traceId: String.padStart(32, '0')(index.toString(16))
+		traceId: String.padStart(index.toString(16), 32, '0')
 	}
 }
 

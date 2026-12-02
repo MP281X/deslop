@@ -1,6 +1,6 @@
-import type {Html} from '@effect/ui/html'
-
 import {Array, Boolean, Function, Predicate, String} from 'effect'
+
+import type {Html} from 'effect/ui/html'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 import {webStyle, workbenchStyles} from '@deslop/components/web'
@@ -11,7 +11,7 @@ export function sourcePicker<M>(h: Html.H<M>, screen: StashScreen) {
 	return h.div.class('design-source-filter').children(
 		h.h2.children('Sources'),
 		Array.flatMap(screen.queueActions, action => {
-			const sources = Array.filter(action.menu ?? [], item => String.startsWith('source-')(item.id))
+			const sources = Array.filter(action.menu ?? [], item => String.startsWith(item.id, 'source-'))
 			if (Array.isReadonlyArrayEmpty(sources)) return []
 			return [
 				screen
@@ -58,7 +58,7 @@ export function queueToolbar(toolbar: ToolbarOptions) {
 		...toolbar,
 		actions: Array.flatMap(toolbar.actions, action => {
 			if (action.id !== 'queue-options') return [action]
-			const menu = Array.filter(action.menu ?? [], item => !String.startsWith('source-')(item.id))
+			const menu = Array.filter(action.menu ?? [], item => !String.startsWith(item.id, 'source-'))
 			if (Array.isReadonlyArrayEmpty(menu)) return []
 			return [{...action, menu}]
 		})

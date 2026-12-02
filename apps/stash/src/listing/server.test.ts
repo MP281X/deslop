@@ -82,7 +82,7 @@ it.layer(NodeServices.layer)(test =>
 				Effect.gen(function* () {
 					const listing = yield* Listing
 					const notes = yield* Notes
-					const captured = `${CAPTURE} ${String.repeat(SavedTextLimit)('a')}`
+					const captured = `${CAPTURE} ${String.repeat('a', SavedTextLimit)}`
 					yield* notes.capture(USER, {id: FIRST, text: captured})
 					const slowArt = yield* Effect.forkScoped(one(listing.gallery(FIRST, ARTICLE)))
 					const first = yield* view(listing.detail(FIRST))
@@ -91,7 +91,7 @@ it.layer(NodeServices.layer)(test =>
 					assert.deepStrictEqual(pending, yield* second.next)
 					assert.strictEqual(pending.item.status, 'organizing')
 					assert.deepStrictEqual(pending.body, Option.none())
-					assert.deepStrictEqual(pending.savedText, Option.some(String.slice(0, SavedTextLimit)(captured)))
+					assert.deepStrictEqual(pending.savedText, Option.some(String.slice(captured, 0, SavedTextLimit)))
 					yield* notes.capture(USER, {id: SECOND, text: 'Unrelated capture'})
 					yield* notes.organized(FIRST, ORGANIZATION, captured)
 					const ready = yield* Effect.flatMap(first.next, present)
@@ -149,14 +149,14 @@ it.layer(ordinary)(test =>
 			const listing = yield* Listing
 			const notes = yield* Notes
 			const text = `**Taken as written**
-${String.repeat(SavedTextLimit)('x')}`
+${String.repeat('x', SavedTextLimit)}`
 			yield* notes.capture(USER, {id: FIRST, text})
 			yield* notes.organized(FIRST, {...ORGANIZATION, body: ''}, text)
 			const detail = yield* Effect.flatMap(one(listing.detail(FIRST)), present)
 			assert.strictEqual(detail.item.status, 'ready')
 			assert.strictEqual(detail.item.summary, ORGANIZATION.summary)
 			assert.deepStrictEqual(detail.body, Option.none())
-			assert.deepStrictEqual(detail.savedText, Option.some(String.slice(0, SavedTextLimit)(text)))
+			assert.deepStrictEqual(detail.savedText, Option.some(String.slice(text, 0, SavedTextLimit)))
 		})
 	)
 )
@@ -280,7 +280,7 @@ it.layer(ordinary)(test => {
 function revisionOf(paths: readonly string[]) {
 	return pipe(
 		Array.last(paths),
-		Option.flatMap(path => String.match(/\/media\/([a-f0-9]+)\//u)(path)),
+		Option.flatMap(path => String.match(path, /\/media\/([a-f0-9]+)\//u)),
 		Option.flatMap(match => Array.get(match, 1)),
 		Effect.fromOption
 	)
@@ -364,7 +364,7 @@ it.layer(NodeServices.layer)(test =>
 					fixture,
 					Layer.mock(Sources, {
 						image: url => {
-							if (!String.endsWith('/replacement.png')(url)) {
+							if (!String.endsWith(url, '/replacement.png')) {
 								return Effect.fail(NotesError.make({message: 'Picture not found.'}))
 							}
 							return Effect.succeed({bytes: Uint8Array.of(2), type: 'image/png'} as const)

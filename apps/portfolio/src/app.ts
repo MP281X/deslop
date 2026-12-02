@@ -1,7 +1,7 @@
-import {Command, Component, Route, Router, UiSchema} from '@effect/ui'
-import type {View} from '@effect/ui'
-
 import {Schema} from 'effect'
+
+import {Command, Component, Route, Router, UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
 
 export type PortfolioRoute = typeof PortfolioRoute.Type
 export const PortfolioRoute = Route.union({Cv: Route.make('/cv'), Home: Route.make('/')})

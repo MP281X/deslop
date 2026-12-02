@@ -4,7 +4,7 @@ const URI = 'text/uri-list'
 const TEXT = 'text/plain'
 
 function isLink(text: string) {
-	return Option.isSome(String.match(/^https?:\/\/[^\s]+$/iu)(text))
+	return Option.isSome(String.match(text, /^https?:\/\/[^\s]+$/iu))
 }
 
 function transfer(event: DragEvent) {

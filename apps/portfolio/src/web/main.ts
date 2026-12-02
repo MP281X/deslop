@@ -1,9 +1,9 @@
 import './styles.css'
 
-import {Command, Head} from '@effect/ui'
-import {BrowserHost, Html} from '@effect/ui/html'
-
 import {Effect, Filter, Function, Layer, Number, Option, Predicate, Schema, Stream} from 'effect'
+
+import {Command, Head} from 'effect/ui'
+import {BrowserHost, Html} from 'effect/ui/html'
 
 import {enableOfflineShell} from '@deslop/runtime/web/client'
 

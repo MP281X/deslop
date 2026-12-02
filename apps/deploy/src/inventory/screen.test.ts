@@ -111,7 +111,7 @@ it('shows one port and reaches its proxyable HTTP socket', () => {
 	const action = pipe(
 		rowMenu(true, false, container, free),
 		Option.getOrThrow,
-		menu => Array.findFirst(menu.rest, item => String.startsWith('Reach: Tailnet')(item.label)),
+		menu => Array.findFirst(menu.rest, item => String.startsWith(item.label, 'Reach: Tailnet')),
 		Option.getOrThrow,
 		item => splitAction(item.id).action
 	)

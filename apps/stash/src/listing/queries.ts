@@ -22,7 +22,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 			...Array.map(
 				query.terms,
 				term => sql`notes.rowid IN (
-					SELECT rowid FROM note_search WHERE note_search MATCH ${`"${String.replaceAll('"', '""')(term)}"*`}
+					SELECT rowid FROM note_search WHERE note_search MATCH ${`"${String.replaceAll(term, '"', '""')}"*`}
 				)`
 			)
 		])

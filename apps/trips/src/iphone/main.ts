@@ -1,7 +1,5 @@
 import 'react-native/Libraries/Core/setUpXHR'
 
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
 import {
@@ -22,6 +20,8 @@ import {
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {Atom} from 'effect/reactivity'
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
 import {File, Paths} from 'expo-file-system'
 import {notificationAsync, NotificationFeedbackType} from 'expo-haptics'
 import {
@@ -345,11 +345,11 @@ const App = TripsApp(Native.vocabulary, (host, workspace) =>
 const layerShell = layerIPhoneShell({
 	link: (url: string) => {
 		const app = `${scheme}://`
-		if (!String.startsWith(app)(url)) return Option.none()
-		const path = String.slice(app.length)(url)
+		if (!String.startsWith(url, app)) return Option.none()
+		const path = String.slice(url, app.length)
 		return Option.some({
 			followed: Effect.void,
-			path: Boolean.match(String.startsWith('/')(path), {onFalse: () => `/${path}`, onTrue: () => path})
+			path: pipe(path, String.startsWith('/'), Boolean.match({onFalse: () => `/${path}`, onTrue: () => path}))
 		})
 	},
 	linkScheme: scheme,

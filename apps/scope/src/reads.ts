@@ -1,5 +1,3 @@
-import {Command, Route} from '@effect/ui'
-
 import {
 	Array,
 	Cause,
@@ -18,6 +16,7 @@ import {
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
+import {Command, Route} from 'effect/ui'
 
 import {liveAtom} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'

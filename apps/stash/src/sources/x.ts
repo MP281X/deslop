@@ -172,7 +172,7 @@ export function conversationPlan(conversation: FxConversation, status: FxPost, q
 			links,
 			Array.filterMap(link =>
 				pipe(
-					String.match(/(?:x|twitter)\.com\/[^/]+\/status\/(\d+)/u)(link),
+					String.match(link, /(?:x|twitter)\.com\/[^/]+\/status\/(\d+)/u),
 					Option.flatMap(match => Array.get(match, 1)),
 					Option.map(id => PostId.make(id)),
 					Result.fromOption(Function.constUndefined)

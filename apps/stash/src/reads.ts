@@ -1,5 +1,3 @@
-import {Command, Route} from '@effect/ui'
-
 import {
 	Array,
 	Boolean,
@@ -19,6 +17,7 @@ import {
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {Command, Route} from 'effect/ui'
 
 import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {backOrHome} from '@deslop/components/navigation'

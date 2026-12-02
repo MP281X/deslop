@@ -70,7 +70,7 @@ function kept(headers: Headers.Headers, names: HashSet.HashSet<string>, prefixes
 		Array.filter(
 			// oxlint-disable-next-line effecttsgo/prefer-effect-record -- Headers carries symbol-keyed members Record.keys does not accept; only its header names are read.
 			Object.keys(headers),
-			name => !HashSet.has(names, name) && !Array.some(prefixes, prefix => String.startsWith(prefix)(name))
+			name => !HashSet.has(names, name) && !Array.some(prefixes, prefix => String.startsWith(name, prefix))
 		)
 	)
 }
@@ -293,7 +293,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				yield* Effect.annotateCurrentSpan('userId', id)
 				return yield* pipe(
 					saveKey({
-						last4: String.slice(-4)(Redacted.value(input.secret)),
+						last4: String.slice(Redacted.value(input.secret), -4),
 						lastStatus: Option.none(),
 						owner: id,
 						provider: keyProvider(Redacted.value(input.secret)),

@@ -197,7 +197,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 	const existing = Effect.fnUntraced(function* (dir: D, prefix: string) {
 		const file = yield* fileDisk(() =>
 			Option.getOrUndefined(
-				Array.findFirst(savedFiles(dir), candidate => String.startsWith(prefix)(candidate.parentDirectory.name))
+				Array.findFirst(savedFiles(dir), candidate => String.startsWith(candidate.parentDirectory.name, prefix))
 			)
 		)
 		if (file === undefined) return Option.none<F>()

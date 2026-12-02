@@ -1,8 +1,9 @@
-import {Component, Mount, UiSchema} from '@effect/ui'
-import type {View} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
 import {Effect, Function, Schema} from 'effect'
+
+import {Component, Mount, UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
 
 import type {Absent} from '#src/shared/model.ts'
 

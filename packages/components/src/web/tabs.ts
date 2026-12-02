@@ -1,8 +1,8 @@
-import {Mount} from '@effect/ui'
-import {Button} from '@effect/ui-kit'
-import type {Html} from '@effect/ui/html'
-
 import {Array, Boolean, Function, Option} from 'effect'
+
+import {Mount} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
+import {Button} from 'effect/ui/kit'
 
 import type {TabsOptions} from './design.ts'
 import {focusedIndex, watch} from './layout.ts'
@@ -23,7 +23,7 @@ export function tabPanel(tabs: TabsOptions | Absent) {
 	return {
 		'aria-labelledby': Option.getOrUndefined(Option.map(activeTab(tabs), index => tabId(tabs, index))),
 		id: tabs.id,
-		role: 'tabpanel'
+		role: 'tabpanel' as const
 	}
 }
 

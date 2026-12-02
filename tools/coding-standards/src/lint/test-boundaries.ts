@@ -12,7 +12,7 @@ const RUNNER = /^(?:@effect\/vitest|vitest|@vitest\/[^/]+|vite-plus\/test)(?:\/|
 function outside(source: string, names: string[]) {
 	return (
 		matches(
-			/^(?:@effect\/ui(?:\/|$)|@testing-library\/|jsdom$|happy-dom$|@vitest\/|vitest(?:\/|$)|vite-plus\/test(?:\/|$)|(?:node:)?(?:fs|http|https|net|child_process|sqlite|dgram|dns|tls|http2|worker_threads|vm)(?:\/|$)|@modelcontextprotocol\/|@effect\/rpc|effect\/(?:rpc|ai\/Mcp|Tracer|unstable\/http|unstable\/rpc))/u
+			/^(?:effect\/ui(?:\/|$)|@testing-library\/|jsdom$|happy-dom$|@vitest\/|vitest(?:\/|$)|vite-plus\/test(?:\/|$)|(?:node:)?(?:fs|http|https|net|child_process|sqlite|dgram|dns|tls|http2|worker_threads|vm)(?:\/|$)|@modelcontextprotocol\/|@effect\/rpc|effect\/(?:rpc|ai\/Mcp|Tracer|unstable\/http|unstable\/rpc))/u
 		)(source) ||
 		matches(/(?:^|\/)(?:handlers|contracts|page|registry|view)\.[cm]?[jt]sx?$/u)(source) ||
 		(source === 'effect/http' && Array.some(names, name => name !== 'Headers')) ||
@@ -113,7 +113,7 @@ export const testBoundaries = defineRule({
 		},
 		Program: () => {
 			if (!isTestFile(context)) return
-			for (const pragma of String.matchAll(/@(?:vitest|jest)-environment\s+[\w-]+/gu)(context.sourceCode.text)) {
+			for (const pragma of String.matchAll(context.sourceCode.text, /@(?:vitest|jest)-environment\s+[\w-]+/gu)) {
 				context.report({loc: context.sourceCode.getLocFromIndex(pragma.index ?? 0), message: MESSAGE})
 			}
 		},

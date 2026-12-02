@@ -1,7 +1,8 @@
-import {Component, UiSchema} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
 import {Function, Match, Schema, pipe} from 'effect'
+
+import {Component, UiSchema} from 'effect/ui'
 
 import type {Press} from '@deslop/components/model'
 import {systemConfirmation, type ExpoUi} from '@deslop/components/native/expo-ui'

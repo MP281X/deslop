@@ -82,7 +82,7 @@ const xOEmbed = Effect.fnUntraced(function* (url: URL) {
 
 // A photo post has no oEmbed and yt-dlp cannot read it, but its page under /video/ holds every slide.
 const tikTokPhotos = Effect.fnUntraced(function* (url: URL) {
-	const html = yield* follow(new URL(String.replace('/photo/', '/video/')(url.href)), api, 0)
+	const html = yield* follow(new URL(String.replace(url.href, '/photo/', '/video/')), api, 0)
 	const item = (yield* Effect.mapError(
 		Schema.decodeEffect(Schema.fromJsonString(TikTokPage))(
 			load(html.body)('#__UNIVERSAL_DATA_FOR_REHYDRATION__').text()
@@ -93,7 +93,7 @@ const tikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 })
 
 function isTikTokPhoto(url: URL) {
-	return sourceOf(url.href) === 'TikTok' && String.includes('/photo/')(url.pathname)
+	return sourceOf(url.href) === 'TikTok' && String.includes(url.pathname, '/photo/')
 }
 
 // TikTok answers some exits with a login page instead of the post.
@@ -140,7 +140,7 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 				return error
 			}),
 		onSuccess: found => {
-			if (!String.includes('text/html')(String.toLowerCase(found.type))) return reader(found.url, captured)
+			if (!String.includes(String.toLowerCase(found.type), 'text/html')) return reader(found.url, captured)
 			return pipe(
 				pageText(found.body, found.url),
 				Option.liftPredicate(extraction => String.isNonEmpty(extraction.text)),
@@ -172,7 +172,7 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 
 const xPlan = Effect.fnUntraced(function* (url: URL) {
 	const id = yield* pipe(
-		String.match(/\/status\/(\d+)/u)(url.pathname),
+		String.match(url.pathname, /\/status\/(\d+)/u),
 		Option.flatMap(match => Array.get(match, 1)),
 		Effect.fromOption,
 		Effect.mapError(() => NotesError.make({message: 'The link names no post.'}))
@@ -208,7 +208,7 @@ const xThread = Effect.fnUntraced(function* (url: URL) {
 							onFalse: () => readPage(linkedUrl),
 							onTrue: () => Effect.catchTag(gitHub(linkedUrl), 'NotesError', () => readPage(linkedUrl))
 						}),
-						Effect.map(found => `### ${found.title}\n\n${found.url}\n\n${String.slice(0, 40_000)(found.text)}`),
+						Effect.map(found => `### ${found.title}\n\n${found.url}\n\n${String.slice(found.text, 0, 40_000)}`),
 						timeLimit('40 seconds', 'The linked page took too long.'),
 						Effect.tapError(error => Effect.logWarning('The linked page was not read', error)),
 						Effect.option

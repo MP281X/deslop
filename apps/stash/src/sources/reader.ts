@@ -17,11 +17,11 @@ function plain(url: URL) {
 		url.username === '' &&
 		url.password === '' &&
 		url.port === '' &&
-		Option.isNone(String.match(/[?#]/u)(url.href)) &&
-		Option.isSome(String.match(PUBLIC_PATH)(url.pathname)) &&
-		Option.isNone(String.match(PRIVATE_PATH)(url.pathname)) &&
-		Option.isNone(String.match(PRIVATE_HOST)(url.hostname)) &&
-		Option.isNone(String.match(OPAQUE_KEY)(url.pathname))
+		Option.isNone(String.match(url.href, /[?#]/u)) &&
+		Option.isSome(String.match(url.pathname, PUBLIC_PATH)) &&
+		Option.isNone(String.match(url.pathname, PRIVATE_PATH)) &&
+		Option.isNone(String.match(url.hostname, PRIVATE_HOST)) &&
+		Option.isNone(String.match(url.pathname, OPAQUE_KEY))
 	)
 }
 

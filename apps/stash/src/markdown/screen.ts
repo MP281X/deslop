@@ -1,7 +1,7 @@
-import {MarkdownParser} from '@effect/ui/html'
-import type {Markdown} from '@effect/ui/html'
-
 import {Array, Function, Match, Option, Order, Predicate, Result, String, pipe} from 'effect'
+
+import {MarkdownParser} from 'effect/ui/html'
+import type {Markdown} from 'effect/ui/html'
 
 import {webLinksOnly} from '#notes/shared.ts'
 
@@ -24,10 +24,22 @@ function inlineText(content: readonly Markdown.Inline[]): string {
 	)
 }
 
+// Keep task markers in the original note text on both hosts; the native list drawing has no checked state.
+function hasTask(block: Markdown.Block): boolean {
+	if (Predicate.isTagged(block, 'List')) {
+		return Array.some(block.items, item => Option.isSome(item.checked) || Array.some(item.blocks, hasTask))
+	}
+	return (
+		(Predicate.isTagged(block, 'Blockquote') || Predicate.isTagged(block, 'Island')) &&
+		Array.some(block.blocks, hasTask)
+	)
+}
+
 export function parseBody(body: string) {
-	return Result.map(
+	return pipe(
 		Result.try({catch: Function.identity, try: () => MarkdownParser.parseMarkdown(webLinksOnly(body))}),
-		document => {
+		Result.filterOrFail(document => !Array.some(document.blocks, hasTask), Function.constVoid),
+		Result.map(document => {
 			const index = Option.getOrUndefined(
 				Array.findFirstIndex(
 					document.blocks,
@@ -47,7 +59,7 @@ export function parseBody(body: string) {
 					Option.flatMap(Array.get(1)),
 					Option.getOrUndefined
 				)
-				if (year === undefined || Option.isNone(String.match(/^\d{4}$/u)(year))) return Result.failVoid
+				if (year === undefined || Option.isNone(String.match(year, /^\d{4}$/u))) return Result.failVoid
 				return Result.succeed({item, year})
 			})
 			if (!Array.isArrayNonEmpty(points) || points.length !== list.items.length) return {blocks: document.blocks}
@@ -68,6 +80,6 @@ export function parseBody(body: string) {
 					...Array.drop(document.blocks, index + 2)
 				] satisfies readonly Markdown.Block[]
 			}
-		}
+		})
 	)
 }

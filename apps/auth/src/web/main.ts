@@ -1,8 +1,8 @@
-import {Component, Router, UiSchema} from '@effect/ui'
-import type {View} from '@effect/ui'
-import {BrowserHost, Html} from '@effect/ui/html'
-
 import {Effect, Function, Layer, Option, Schema, Stream, pipe} from 'effect'
+
+import {Component, Router, UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
+import {BrowserHost, Html} from 'effect/ui/html'
 
 import {chipImageSize} from '@deslop/components/components'
 import type {ChipOptions} from '@deslop/components/components'

@@ -1,6 +1,6 @@
-import {Component, Mount, UiSchema} from '@effect/ui'
-
 import {Array, Effect, Equal, Option, Predicate, Schema, Stream, pipe} from 'effect'
+
+import {Component, Mount, UiSchema} from 'effect/ui'
 
 type QueryState = {
 	readonly __expo_shared_object_id__: number

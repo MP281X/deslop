@@ -101,7 +101,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			yield* pipe(
 				Effect.gen(function* () {
 					const current = yield* DateTime.now
-					const month = String.slice(0, 7)(DateTime.formatIso(current))
+					const month = String.slice(DateTime.formatIso(current), 0, 7)
 					const calls = Option.match(yield* findLookups(month), {
 						onNone: Function.constant(0),
 						onSome: row => row.calls

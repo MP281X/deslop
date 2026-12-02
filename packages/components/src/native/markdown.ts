@@ -1,7 +1,8 @@
 import type {Native} from '@effect/ui-native'
-import type {Markdown} from '@effect/ui/html'
 
 import {Array, Boolean, Function, Match, Option, String, pipe} from 'effect'
+
+import type {Markdown} from 'effect/ui/html'
 
 import type {ExpoUi} from './expo-ui.ts'
 import {systemText} from './recycled.ts'
@@ -22,7 +23,7 @@ export function markdown(system: ExpoUi, isWebLink: (url: string) => boolean) {
 					},
 					Strikethrough: node => `~~${inline(node.content)}~~`,
 					Strong: node => `**${inline(node.content)}**`,
-					Text: node => String.replaceAll(/[\\`*_~[\]]/gu, '\\$&')(node.value)
+					Text: node => String.replaceAll(node.value, /[\\`*_~[\]]/gu, '\\$&')
 				})
 			),
 			Array.join('')

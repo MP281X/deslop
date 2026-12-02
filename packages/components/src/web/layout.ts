@@ -1,7 +1,3 @@
-import {Component, Mount} from '@effect/ui'
-import type {View} from '@effect/ui'
-import type {Html} from '@effect/ui/html'
-
 import type {Cause} from 'effect'
 import {
 	Array,
@@ -18,6 +14,10 @@ import {
 	String,
 	pipe
 } from 'effect'
+
+import {Component, Mount} from 'effect/ui'
+import type {View} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
 
 import {WorkspaceFrame, paneChildren, paneMoved, resized} from '#src/shared/model.ts'
 import type {Absent, ListOptions, ListParts, PaneContent, PaneLeaf, PaneName} from '#src/shared/model.ts'

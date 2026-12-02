@@ -55,6 +55,10 @@ import {
 	variableFromScope
 } from '#lib/ast.ts'
 
+// Unlike Function.dual, these overloads dispatch on which argument is a string.
+const STRING_SUBJECT = ['padEnd', 'padStart', 'slice', 'substring']
+const STRING_SEARCH = ['endsWith', 'includes', 'indexOf', 'lastIndexOf', 'localeCompare', 'startsWith']
+
 const MODULES: Record.ReadonlyRecord<string, Record.ReadonlyRecord<string, unknown>> = {
 	Array,
 	AsyncResult,
@@ -104,6 +108,17 @@ const MODULES: Record.ReadonlyRecord<string, Record.ReadonlyRecord<string, unkno
 	Struct,
 	SubscriptionRef,
 	SynchronizedRef
+}
+
+function stringArgument(node: ESTree.Node) {
+	if (node.type !== 'MemberExpression' || node.object.type !== 'Identifier' || node.object.name !== 'String') {
+		return undefined
+	}
+	const method = Option.getOrUndefined(memberName(node))
+	if (method === undefined) return undefined
+	if (Array.contains(STRING_SUBJECT, method)) return 0
+	if (Array.contains(STRING_SEARCH, method)) return 1
+	return undefined
 }
 
 function moduleSource(name: string) {
@@ -191,7 +206,8 @@ function dual(context: LintContext, node: ESTree.Node) {
 				fn === Layer.withSpan ||
 				fn === Equal.equals ||
 				tagFirst(node) ||
-				matches(/return function \(self\)|return arity\(arguments\) \? body\.apply/u)(fn.toString())
+				stringArgument(node) !== undefined ||
+				matches(/return function \(self\)|return self => body\(self, \.\.\.args\)/u)(fn.toString())
 			DUALS.set(fn, result)
 			return result
 		})
@@ -220,12 +236,6 @@ function stableConstructor(context: LintContext, node: ESTree.CallExpression) {
 				'Effect.annotateLogsScoped',
 				'Ref.update',
 				'Queue.offer',
-				'String.includes',
-				'String.startsWith',
-				'String.endsWith',
-				'String.slice',
-				'String.match',
-				'String.replace',
 				'Effect.gen',
 				'Effect.fn',
 				'Effect.fnUntraced',
@@ -328,6 +338,13 @@ function dataFirst(context: LintContext, node: ESTree.Node): node is ESTree.Call
 		!(node.parent.type === 'CallExpression' && node.parent.callee === node) &&
 		!Array.some(node.arguments, argument => argument.type === 'SpreadElement') &&
 		Option.exists(dual(context, callee), fn => {
+			const index = stringArgument(callee)
+			if (index !== undefined) {
+				const argument = node.arguments[index]
+				return (
+					node.arguments.length >= fn.length || (argument !== undefined && argumentKind(context, argument) === 'string')
+				)
+			}
 			if (Number.isGreaterThan(fn.length, 0)) return node.arguments.length >= fn.length
 			return predicateDataFirst(context, callee, node.arguments)
 		})
@@ -354,48 +371,6 @@ function immutable(context: LintContext, node: ESTree.Node) {
 	)
 }
 
-function stable(context: LintContext, node: ESTree.Node): boolean {
-	return pipe(
-		Match.value(node),
-		Match.when({type: Match.is('TSAsExpression', 'TSSatisfiesExpression', 'TSInstantiationExpression')}, value =>
-			stable(context, value.expression)
-		),
-		Match.when({type: 'TemplateLiteral'}, value =>
-			Array.every(value.expressions, expression => stable(context, expression))
-		),
-		Match.when(
-			{type: Match.is('BinaryExpression', 'LogicalExpression')},
-			value => stable(context, value.left) && stable(context, value.right)
-		),
-		Match.when({type: 'UnaryExpression'}, value => value.operator !== 'delete' && stable(context, value.argument)),
-		Match.when(
-			{type: 'ConditionalExpression'},
-			value => stable(context, value.test) && stable(context, value.consequent) && stable(context, value.alternate)
-		),
-		Match.when(
-			{type: 'CallExpression'},
-			value =>
-				(stableConstructor(context, value) ||
-					(Option.isSome(dual(context, value.callee)) && !dataFirst(context, value))) &&
-				Array.every(value.arguments, arg => stable(context, arg))
-		),
-		Match.when({type: 'ArrayExpression'}, value =>
-			Array.every(value.elements, element => element === null || stable(context, element))
-		),
-		Match.when({type: 'ObjectExpression'}, value =>
-			Array.every(
-				value.properties,
-				property => property.type === 'Property' && !property.computed && stable(context, property.value)
-			)
-		),
-		Match.when(
-			{computed: false, type: 'MemberExpression'},
-			value => transaction(context, value) || stable(context, value.object)
-		),
-		Match.orElse(value => immutable(context, value))
-	)
-}
-
 export function effectModuleMember(context: LintContext, node: ESTree.Node) {
 	return (
 		node.type === 'MemberExpression' &&
@@ -409,6 +384,63 @@ export function effectModuleMember(context: LintContext, node: ESTree.Node) {
 			source: moduleSource(node.object.name)
 		})
 	)
+}
+
+function stable(context: LintContext, node: ESTree.Node, allowPropertyReads = false): boolean {
+	return pipe(
+		Match.value(node),
+		Match.when({type: Match.is('TSAsExpression', 'TSSatisfiesExpression', 'TSInstantiationExpression')}, value =>
+			stable(context, value.expression, allowPropertyReads)
+		),
+		Match.when({type: 'TemplateLiteral'}, value =>
+			Array.every(value.expressions, expression => stable(context, expression, allowPropertyReads))
+		),
+		Match.when(
+			{type: Match.is('BinaryExpression', 'LogicalExpression')},
+			value => stable(context, value.left, allowPropertyReads) && stable(context, value.right, allowPropertyReads)
+		),
+		Match.when(
+			{type: 'UnaryExpression'},
+			value => value.operator !== 'delete' && stable(context, value.argument, allowPropertyReads)
+		),
+		Match.when(
+			{type: 'ConditionalExpression'},
+			value =>
+				stable(context, value.test, allowPropertyReads) &&
+				stable(context, value.consequent, allowPropertyReads) &&
+				stable(context, value.alternate, allowPropertyReads)
+		),
+		Match.when(
+			{type: 'CallExpression'},
+			value =>
+				(stableConstructor(context, value) ||
+					(Option.isSome(dual(context, value.callee)) && !dataFirst(context, value))) &&
+				Array.every(value.arguments, arg => stable(context, arg, allowPropertyReads))
+		),
+		Match.when({type: 'ArrayExpression'}, value =>
+			Array.every(value.elements, element => element === null || stable(context, element, allowPropertyReads))
+		),
+		Match.when({type: 'ObjectExpression'}, value =>
+			Array.every(
+				value.properties,
+				property =>
+					property.type === 'Property' && !property.computed && stable(context, property.value, allowPropertyReads)
+			)
+		),
+		Match.when(
+			{computed: false, type: 'MemberExpression'},
+			value =>
+				transaction(context, value) ||
+				effectModuleMember(context, value) ||
+				(allowPropertyReads && stable(context, value.object, allowPropertyReads))
+		),
+		Match.orElse(value => immutable(context, value))
+	)
+}
+
+// A property read is a reportable operand, but its getter must not move across another operation in a fix.
+function reportable(context: LintContext, node: ESTree.Node) {
+	return stable(context, node, true)
 }
 
 // A direct call reads its callee before the subject and calls a member on its object, so only an immutable binding, an Effect module's export or a built step keeps the result.
@@ -490,7 +522,7 @@ function forwarding(context: LintContext, node: ESTree.Node) {
 }
 
 function plainForwarding(context: LintContext, node: ESTree.Node) {
-	return Option.filter(forwardedBody(context, node), body => stable(context, body.callee))
+	return Option.filter(forwardedBody(context, node), body => reportable(context, body.callee))
 }
 
 function forwardCall(context: LintContext, call: ESTree.CallExpression, subject: string) {
@@ -617,9 +649,10 @@ function normalizeBoundary(context: LintContext, node: ESTree.CallExpression) {
 		const before = Array.take(node.arguments, boundary.index + 1)
 		const inner = Array.drop(boundary.body.arguments, 1)
 		const after = Array.drop(node.arguments, boundary.index + 2)
-		if (!Array.every(after, argument => stable(context, argument))) return false
+		if (!Array.every(after, argument => reportable(context, argument))) return false
 		context.report({
 			fix: fixer => {
+				if (!Array.every(after, argument => stable(context, argument))) return []
 				if (Array.every(inner, argument => stable(context, argument))) {
 					return fixer.replaceText(node, `pipe(${argumentsText(context, [...before, ...inner, ...after])})`)
 				}
@@ -806,9 +839,12 @@ function normalizePipe(context: LintContext, node: ESTree.CallExpression) {
 	) {
 		const steps = Array.drop(node.arguments, 1)
 		// Flattening otherwise evaluates a step's arguments before the inner pipe has run.
-		if (!Array.every(steps, step => stable(context, step))) return
+		if (!Array.every(steps, step => reportable(context, step))) return
 		context.report({
-			fix: fixer => fixer.replaceText(node, `pipe(${argumentsText(context, [...first.arguments, ...steps])})`),
+			fix: fixer => {
+				if (!Array.every(steps, step => stable(context, step))) return []
+				return fixer.replaceText(node, `pipe(${argumentsText(context, [...first.arguments, ...steps])})`)
+			},
 			message: 'Keep consecutive steps in one standalone pipe.',
 			node
 		})
@@ -961,7 +997,7 @@ function generatorBody(context: LintContext, returned: ESTree.CallExpression) {
 		generator.id !== null ||
 		generator.body === null ||
 		Array.isArrayNonEmpty(generator.params) ||
-		Option.isSome(String.match(/\b(?:arguments|this)\b/u)(context.sourceCode.getText(generator.body)))
+		Option.isSome(String.match(context.sourceCode.getText(generator.body), /\b(?:arguments|this)\b/u))
 	) {
 		return Option.none<ESTree.FunctionBody>()
 	}

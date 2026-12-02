@@ -1,6 +1,3 @@
-import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
-import type {View} from '@effect/ui'
-
 import {
 	Array,
 	Boolean,
@@ -24,6 +21,8 @@ import {HttpClient} from 'effect/http'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {RpcClient, RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
+import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
 
 import type {Absent} from '@deslop/components/model'
 import {DetailPane, WorkspaceFrame} from '@deslop/components/model'

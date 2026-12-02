@@ -9,7 +9,7 @@ import type {Status, Whois} from './contract.ts'
 // Only Tailscale saying it knows no such peer refuses a caller; a stopped daemon or an unreadable answer is an outage.
 function unavailable(message: string) {
 	return Effect.mapError(cause => {
-		if (Schema.is(AppError)(cause) && String.includes('peer not found')(cause.message)) {
+		if (Schema.is(AppError)(cause) && String.includes(cause.message, 'peer not found')) {
 			return AuthError.make({cause, message: 'Sign in first'})
 		}
 		return AuthError.make({cause, error: 'temporarily_unavailable', message})

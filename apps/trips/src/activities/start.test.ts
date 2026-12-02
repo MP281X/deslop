@@ -18,7 +18,7 @@ function device(token: string, kind: Device['kind'] = 'start') {
 		bundle: 'xyz.mp281x.trips',
 		kind,
 		phone: PhoneId.make('phone-a'),
-		token: Redacted.make(ApnsToken.make(String.repeat(64)(token)))
+		token: Redacted.make(ApnsToken.make(String.repeat(token, 64)))
 	})
 }
 

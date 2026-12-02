@@ -26,7 +26,7 @@ import icon from '#web/icon.svg'
 const toolkit = Toolkit.merge(inventoryTools, metricsTools, exposuresTools)
 
 function isPage(response: HttpServerResponse.HttpServerResponse) {
-	return String.startsWith('text/html')(response.headers['content-type'] ?? '')
+	return String.startsWith(response.headers['content-type'] ?? '', 'text/html')
 }
 
 const signedInFraming = HttpRouter.middleware(

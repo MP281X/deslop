@@ -1,8 +1,7 @@
-import {Router} from '@effect/ui'
-
 import {Effect, Layer, Option, Queue, Redacted, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
+import {Router} from 'effect/ui'
 import {
 	addNotificationResponseReceivedListener,
 	addPushTokenListener,

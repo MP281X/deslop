@@ -19,7 +19,7 @@ const GENERIC_FILE = /^src\/[^/]+\/(?:common|constants|helpers|index|lib|types|u
 
 function problemWith(relative: string) {
 	if (matches(ROOT_FILE)(relative) || matches(OUTSIDE_SRC)(relative)) return undefined
-	if (!String.includes('/')(relative)) return "Keep the app's root to its configuration; code lives in src."
+	if (!String.includes(relative, '/')) return "Keep the app's root to its configuration; code lives in src."
 	if (matches(APP_FILE)(relative) || matches(HOST_ENTRY)(relative)) return undefined
 	if (matches(HOST_FOLDER)(relative)) {
 		return 'Keep only main.ts in src/web and src/iphone: the runtime shell supplies sign-in, origin, session and router, and each screen draws once in its feature view.'

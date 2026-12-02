@@ -141,9 +141,7 @@ it.layer(NodeServices.layer, {excludeTestServices: true})(test =>
 					gitHub(
 						yield* Ref.make(0),
 						Effect.succeed(
-							`${String.repeat(501)(
-								'2026-11-18T10:00:08.0000000Z ##[error]again\n'
-							)}2026-11-18T10:00:08.1000000Z ##[error]last batch\n`
+							`${String.repeat('2026-11-18T10:00:08.0000000Z ##[error]again\n', 501)}2026-11-18T10:00:08.1000000Z ##[error]last batch\n`
 						)
 					)
 				)

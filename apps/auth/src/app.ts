@@ -1,9 +1,8 @@
-import {Command, Component, Router, Subscription, UiSchema} from '@effect/ui'
-import type {View} from '@effect/ui'
-
 import {Array, Boolean, Function, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'

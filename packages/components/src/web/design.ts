@@ -2,12 +2,12 @@ import '@fontsource-variable/geist/wght.css'
 import '@fontsource-variable/geist-mono/wght.css'
 import './design.css'
 
-import {Component, Mount} from '@effect/ui'
-import type {View} from '@effect/ui'
-import {Button} from '@effect/ui-kit'
-import type {Html} from '@effect/ui/html'
-
 import {Array, Boolean, Effect, Function, MutableRef, Option, Predicate, Record, pipe} from 'effect'
+
+import {Component, Mount} from 'effect/ui'
+import type {View} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
+import {Button} from 'effect/ui/kit'
 
 import {watchDrops} from './drop.ts'
 import {
@@ -155,7 +155,7 @@ export function Menu<M>(
 						.attrs({
 							'aria-pressed': pipe(
 								Option.fromUndefinedOr(item.checked),
-								Option.map(checked => `${checked}`),
+								Option.map(checked => `${checked}` as const),
 								Option.getOrUndefined
 							)
 						})
@@ -221,7 +221,7 @@ export function Segmented<M>(
 						.key(item.id)
 						.attr(
 							'aria-pressed',
-							Option.getOrUndefined(Option.map(Option.fromUndefinedOr(item.checked), value => `${value}`))
+							Option.getOrUndefined(Option.map(Option.fromUndefinedOr(item.checked), value => `${value}` as const))
 						)
 						.children(item.label),
 					'click',
@@ -264,7 +264,9 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 										.key(item.id)
 										.attr(
 											'aria-pressed',
-											Option.getOrUndefined(Option.map(Option.fromUndefinedOr(item.checked), checked => `${checked}`))
+											Option.getOrUndefined(
+												Option.map(Option.fromUndefinedOr(item.checked), checked => `${checked}` as const)
+											)
 										)
 										.children(actionLabel(item.label)),
 									'click',

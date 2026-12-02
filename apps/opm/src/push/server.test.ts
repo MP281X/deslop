@@ -29,7 +29,7 @@ function chapter(number: number, title = '') {
 }
 
 function device(name: string, bundle = 'xyz.mp281x.opm') {
-	return {bundle, kind: 'start' as const, token: Redacted.make(ApnsToken.make(String.repeat(64)(name)))}
+	return {bundle, kind: 'start' as const, token: Redacted.make(ApnsToken.make(String.repeat(name, 64)))}
 }
 
 // Apple answers each device by the first character of its token, as a test sets, after the test lets it; each send is recorded.
@@ -49,7 +49,7 @@ function apple() {
 					enabled: true,
 					sendToDevice: (target, _type, payload) =>
 						Effect.gen(function* () {
-							const name = String.slice(0, 1)(Redacted.value(target.token))
+							const name = String.slice(Redacted.value(target.token), 0, 1)
 							MutableRef.update(sent, names => [...names, name])
 							MutableRef.update(payloads, values => [...values, payload])
 							const hold = MutableRef.get(held)[name]
@@ -140,7 +140,7 @@ it.layer(oversized.layer)(test => {
 		'sends one page-count announcement when the title does not fit in the encoded body',
 		Effect.fnUntraced(function* () {
 			const push = yield* Push
-			const long = chapter(261, String.repeat(1200)('💥'))
+			const long = chapter(261, String.repeat('💥', 1200))
 			yield* push.register(device('a', 'xyz.mp281x.opm.dev'))
 			yield* push.takeRecipients(long)
 			yield* push.register(device('b'))

@@ -101,7 +101,7 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 				if (ui.factStrip === undefined || action.menu === undefined) return [action]
 				return pipe(
 					action.menu,
-					Array.filter(item => !String.startsWith('Reach: ')(item.label)),
+					Array.filter(item => !String.startsWith(item.label, 'Reach: ')),
 					Array.match({onEmpty: Array.empty<ToolbarAction>, onNonEmpty: menu => [{...action, menu}]})
 				)
 			})

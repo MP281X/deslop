@@ -1,4 +1,3 @@
-import {Component, Mount} from '@effect/ui'
 import {Native} from '@effect/ui-native'
 import type {NativeHost} from '@effect/ui-native'
 import {Css, Pan} from '@effect/ui-native/kit'
@@ -19,6 +18,7 @@ import {
 	pipe
 } from 'effect'
 
+import {Component, Mount} from 'effect/ui'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import {Measured} from './design.ts'

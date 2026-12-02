@@ -70,10 +70,14 @@ function actionId(action: string, id: string) {
 }
 
 export function splitAction(id: string) {
-	return Option.match(String.indexOf(':')(id), {
-		onNone: () => ({action: id, id: ''}),
-		onSome: at => ({action: String.slice(0, at)(id), id: String.slice(at + 1)(id)})
-	})
+	return pipe(
+		id,
+		String.indexOf(':'),
+		Option.match({
+			onNone: () => ({action: id, id: ''}),
+			onSome: at => ({action: String.slice(id, 0, at), id: String.slice(id, at + 1)})
+		})
+	)
 }
 
 export type RowMenu = {
@@ -107,7 +111,7 @@ function reachActionName(kind: string, listener?: ItemId) {
 export function reachRequest(name: string, row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 	return pipe(
 		ExposeInput.fields.kind.literals,
-		Array.findFirst(kind => String.startsWith(`reach-${kind}.`)(name)),
+		Array.findFirst(kind => String.startsWith(name, `reach-${kind}.`)),
 		Option.flatMap(kind =>
 			pipe(
 				targetsOf(endpointsOf(row, free).ports),
@@ -232,7 +236,7 @@ export function appDetail(
 		candidate =>
 			item.kind === 'service' &&
 			Option.contains(candidate.item.scheduled, true) &&
-			candidate.item.name === String.replace(/\.service$/u, '-update.service')(item.name)
+			candidate.item.name === String.replace(item.name, /\.service$/u, '-update.service')
 	)
 	const endpoints = endpointsOf(row, context.free)
 	const facts = [

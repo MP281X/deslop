@@ -235,7 +235,7 @@ function singleUseFunction(input: {context: Context; node: ESTree.Function | EST
 	) {
 		return false
 	}
-	const oneLine = !String.includes('\n')(input.context.sourceCode.getText(body.returned))
+	const oneLine = !String.includes(input.context.sourceCode.getText(body.returned), '\n')
 	return pipe(
 		unexportedBindingName(input.node),
 		Option.flatMap(name => singleRead({context: input.context, name, node: input.node})),

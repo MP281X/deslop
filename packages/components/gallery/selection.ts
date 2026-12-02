@@ -1,7 +1,7 @@
-import {Command, Component, Route, Router, Subscription, UiSchema} from '@effect/ui'
-import type {View} from '@effect/ui'
-
 import {Array, Boolean, Effect, Function, Option, Schema, Stream, String, Struct} from 'effect'
+
+import {Command, Component, Route, Router, Subscription, UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
 
 import {rows} from '#gallery/data.ts'
 import {chooseToolbar} from '#src/shared/model.ts'

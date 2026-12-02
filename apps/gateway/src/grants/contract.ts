@@ -35,7 +35,7 @@ export function connectReturnUrl(result: ConnectReturn, native: boolean) {
 }
 
 export function readNativeConnectReturn(url: string) {
-	if (!String.startsWith('gateway://?')(url)) return Option.none<ConnectReturn>()
+	if (!String.startsWith(url, 'gateway://?')) return Option.none<ConnectReturn>()
 	return Schema.decodeUnknownOption(ConnectReturn)(Record.fromEntries(new URL(url).searchParams))
 }
 

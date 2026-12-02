@@ -37,11 +37,11 @@ function failureSchema(context: Context, propertyName: string, options?: ESTree.
 
 export const typedRpcReadFailure = defineRule({
 	create: context => {
-		const filename = String.replaceAll('\\', '/')(context.filename)
+		const filename = String.replaceAll(context.filename, '\\', '/')
 		const selected = pipe(
 			context.options,
 			Array.filter(Predicate.isString),
-			Array.some(file => filename === file || String.endsWith(`/${file}`)(filename))
+			Array.some(file => filename === file || String.endsWith(filename, `/${file}`))
 		)
 		if (!selected) return {}
 		return {
@@ -101,7 +101,7 @@ export const typedCommandFailure = defineRule({
 						importedName: 'Command',
 						node: node.callee.callee,
 						propertyName: 'Service',
-						source: '@effect/ui'
+						source: 'effect/ui'
 					})
 				) {
 					return
@@ -122,11 +122,11 @@ export const typedCommandFailure = defineRule({
 			examples: {
 				accepted: [
 					{
-						'apps/auth/src/reads.ts': `import {Command} from '@effect/ui'
+						'apps/auth/src/reads.ts': `import {Command} from 'effect/ui'
 import {Schema} from 'effect'
 class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {message: Schema.String}) {}
 export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, error: AuthError}) {}`,
-						'command.d.ts': `declare module '@effect/ui' {
+						'command.d.ts': `declare module 'effect/ui' {
 	export const Command: {
 		Service: <Self>() => (key: string, options: {args: object; error: object}) => new () => {readonly instance: (value: Self) => Self}
 	}

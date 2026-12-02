@@ -1,6 +1,6 @@
-import {UiSchema} from '@effect/ui'
-
 import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
+
+import {UiSchema} from 'effect/ui'
 
 import type {HistoryOptions} from '#src/shared/components.ts'
 import type {Absent} from '#src/shared/model.ts'

@@ -71,10 +71,14 @@ export class Proxies extends Context.Service<
 					fs.readDirectory(directory),
 					Effect.forEach(
 						name =>
-							Boolean.match(String.startsWith('Caddyfile.')(name), {
-								onFalse: () => Effect.void,
-								onTrue: () => fs.remove(path.join(directory, name), {force: true, recursive: true})
-							}),
+							pipe(
+								name,
+								String.startsWith('Caddyfile.'),
+								Boolean.match({
+									onFalse: () => Effect.void,
+									onTrue: () => fs.remove(path.join(directory, name), {force: true, recursive: true})
+								})
+							),
 						{discard: true}
 					)
 				)
@@ -172,7 +176,7 @@ export class Proxies extends Context.Service<
 									) {
 										return yield* DeployError.make({message: 'The local runtime probe did not get a definitive answer'})
 									}
-									if (response.status >= 400 || !String.includes('json')(response.headers['content-type'] ?? '')) {
+									if (response.status >= 400 || !String.includes(response.headers['content-type'] ?? '', 'json')) {
 										return Option.none<RuntimeConfig>()
 									}
 									return Option.some(yield* HttpClientResponse.schemaBodyJson(RuntimeConfig)(response))
@@ -197,7 +201,7 @@ export class Proxies extends Context.Service<
 					tailnetName: pipe(
 						run('tailscale', ['status', '--json']),
 						Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(TailnetStatus))),
-						Effect.map(status => Option.map(status.Self, self => String.replace(/\.$/u, '')(self.DNSName))),
+						Effect.map(status => Option.map(status.Self, self => String.replace(self.DNSName, /\.$/u, ''))),
 						asDeployError
 					),
 					unserve: Effect.fn('Proxies.unserve')(function* (port) {

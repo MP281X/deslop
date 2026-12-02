@@ -25,7 +25,7 @@ import {Apns} from './apns.ts'
 
 import {ApnsToken} from '#shared/apns.ts'
 
-const TARGET = {bundle: 'xyz.example.app.dev', token: Redacted.make(ApnsToken.make(String.repeat(64)('0')))}
+const TARGET = {bundle: 'xyz.example.app.dev', token: Redacted.make(ApnsToken.make(String.repeat('0', 64)))}
 const signing = Layer.provide(Signature.layerWebCrypto, SecureRandom.layerWebCrypto)
 
 it.effect(
@@ -70,7 +70,7 @@ it.layer(signing)(test =>
 			const config = ConfigProvider.layer(
 				ConfigProvider.fromUnknown({APNS_KEY: Redacted.value(pem), APNS_KEY_ID: 'KEY', APNS_TEAM_ID: 'TEAM'})
 			)
-			const alert = String.repeat(2038)('é')
+			const alert = String.repeat('é', 2038)
 			yield* TestClock.adjust(1234)
 			const apns = Context.get(
 				yield* Layer.build(Layer.provide(Apns.layer, [Layer.succeed(HttpClient.HttpClient, stub), config])),
@@ -82,8 +82,8 @@ it.layer(signing)(test =>
 			assert.lengthOf(sent, 1)
 			assert.strictEqual(sent[0]?.bytes, 4096)
 			const bearer = sent[0]?.bearer ?? ''
-			assert.isTrue(String.startsWith('bearer ')(bearer))
-			const token = yield* Jws.verify(String.slice(7)(bearer), publicKey)
+			assert.isTrue(String.startsWith(bearer, 'bearer '))
+			const token = yield* Jws.verify(String.slice(bearer, 7), publicKey)
 			assert.strictEqual(token.protectedHeader.alg, 'ES256')
 			assert.strictEqual(token.protectedHeader.kid, 'KEY')
 			assert.strictEqual(new TextDecoder().decode(token.payload), '{"iat":1,"iss":"TEAM"}')

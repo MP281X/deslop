@@ -40,7 +40,7 @@ function phone(id: string) {
 		bundle: 'xyz.mp281x.trips.dev',
 		kind: 'alert' as const,
 		phone: PhoneId.make(id),
-		token: Redacted.make(ApnsToken.make(String.repeat(64)(id)))
+		token: Redacted.make(ApnsToken.make(String.repeat(id, 64)))
 	}
 }
 

@@ -184,7 +184,7 @@ it.layer(layer)(test =>
 										name: 'run',
 										spanId: '1111111111111111',
 										startTimeUnixNano: `${index * 1_000_000}`,
-										traceId: String.padStart(32, '0')((index + 1).toString(16))
+										traceId: String.padStart((index + 1).toString(16), 32, '0')
 									}))
 								}
 							]
@@ -225,7 +225,7 @@ it.layer(layer)(test =>
 				spanId: '1111111111111111',
 				startTimeUnixNano: `${index * 1_000_000}`,
 				status: {code: Boolean.match(index >= 28, {onFalse: Function.constant(1), onTrue: Function.constant(2)})},
-				traceId: String.padStart(32, '0')((index + 1).toString(16))
+				traceId: String.padStart((index + 1).toString(16), 32, '0')
 			}))
 			yield* ingestion.ingestTraces(
 				yield* Schema.decodeEffect(TracesRequest)({

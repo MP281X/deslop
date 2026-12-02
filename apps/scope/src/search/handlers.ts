@@ -145,9 +145,10 @@ function sliceWhole(text: string, offset: number, limit: number) {
 		Option.exists(Number.between({maximum: 0xdb_ff, minimum: 0xd8_00}))
 	)
 	return String.slice(
+		text,
 		offset + Boolean.match(startsInside, {onFalse: Function.constant(0), onTrue: Function.constant(1)}),
 		offset + limit + Boolean.match(endsInside, {onFalse: Function.constant(0), onTrue: Function.constant(1)})
-	)(text)
+	)
 }
 
 // The leading rows whose text fits 64,000 characters, always at least one; past it, a page ends early and its continuation picks up the rest.

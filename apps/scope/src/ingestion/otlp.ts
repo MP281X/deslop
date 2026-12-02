@@ -123,7 +123,7 @@ export function senderOf(resource: Option.Option<Resource>) {
 // The sender an export may write as, or none: only GitHub's signed webhook writes under a repository's name, as the views name the app, and an anonymous `ci` runtime is not shown as CI.
 export function admittedSender(sender: ReturnType<typeof senderOf>, origin: Origin) {
 	if (origin === 'github') return Option.some(sender)
-	if (Option.isSome(String.match(REPOSITORY)(String.trim(appName(sender.service))))) return Option.none()
+	if (Option.isSome(String.match(String.trim(appName(sender.service)), REPOSITORY))) return Option.none()
 	if (origin === 'anonymous' && sender.runtime === 'ci') return Option.some({...sender, runtime: 'unknown' as const})
 	return Option.some(sender)
 }

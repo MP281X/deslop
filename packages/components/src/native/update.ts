@@ -1,8 +1,7 @@
-import {Component, Subscription, UiSchema} from '@effect/ui'
-
 import {Effect, Option, Schema, Stream} from 'effect'
 
 import {Atom, AtomRegistry} from 'effect/reactivity'
+import {Component, Subscription, UiSchema} from 'effect/ui'
 
 // The device's one registry for the newer version: the iPhone shell reports it, and the bar on every screen draws it.
 const registry = AtomRegistry.make()

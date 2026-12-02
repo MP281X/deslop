@@ -1,10 +1,9 @@
-import {Command, Component, UiSchema} from '@effect/ui'
-import type {View} from '@effect/ui'
-import {Html, HtmlCommand, HtmlSubscription} from '@effect/ui/html'
-
 import {Array, Boolean, Function, Layer, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
+import {Command, Component, UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
+import {Html, HtmlCommand, HtmlSubscription} from 'effect/ui/html'
 
 import {VisitorId} from './contract.ts'
 import {PresenceModel, Recolor, initialPresence, presenceMessages, presenceSubscriptions} from './screen.ts'

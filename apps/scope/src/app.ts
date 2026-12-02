@@ -1,6 +1,6 @@
-import type {Component, View} from '@effect/ui'
-
 import {Array, Boolean, Option, Predicate, Schema} from 'effect'
+
+import type {Component, View} from 'effect/ui'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/shell'

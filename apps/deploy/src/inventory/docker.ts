@@ -40,8 +40,10 @@ export function dockerSource(command: Command) {
 							[
 								...Array.map(
 									Array.fromIterable(
-										String.matchAll(/traefik\.http\.services\.[^=,]+\.loadbalancer\.server\.port=([0-9]+)/gu)(
-											Option.getOrElse(row.Labels, Function.constant(''))
+										pipe(
+											row.Labels,
+											Option.getOrElse(Function.constant('')),
+											String.matchAll(/traefik\.http\.services\.[^=,]+\.loadbalancer\.server\.port=([0-9]+)/gu)
 										)
 									),
 									match => ({
@@ -52,7 +54,7 @@ export function dockerSource(command: Command) {
 								),
 								...Array.map(
 									Array.fromIterable(
-										String.matchAll(/((?:[0-9.]+|\[[0-9a-f:]+\])):([0-9]+)->[0-9]+\/(tcp|udp)/giu)(row.Ports)
+										String.matchAll(row.Ports, /((?:[0-9.]+|\[[0-9a-f:]+\])):([0-9]+)->[0-9]+\/(tcp|udp)/giu)
 									),
 									match => ({
 										address: `${match[1]}:${match[2]}`,
@@ -69,7 +71,7 @@ export function dockerSource(command: Command) {
 					),
 					detail: row.Status,
 					health: Boolean.match(
-						String.includes('unhealthy')(row.Status) || Option.isSome(String.match(/Exited \([1-9]/u)(row.Status)),
+						String.includes(row.Status, 'unhealthy') || Option.isSome(String.match(row.Status, /Exited \([1-9]/u)),
 						{
 							onFalse: () =>
 								Boolean.match(row.State === 'restarting', {
@@ -85,17 +87,18 @@ export function dockerSource(command: Command) {
 						Array.dedupe(
 							Array.map(
 								Array.fromIterable(
-									String.matchAll(/Host\(`([^`]+)`\)/gu)(Option.getOrElse(row.Labels, Function.constant('')))
+									pipe(row.Labels, Option.getOrElse(Function.constant('')), String.matchAll(/Host\(`([^`]+)`\)/gu))
 								),
 								match => `https://${match[1]}`
 							)
 						)
 					),
 					name: row.Names,
-					state: Boolean.match(String.includes('unhealthy')(row.Status), {
-						onFalse: () => row.State,
-						onTrue: Function.constant('unhealthy')
-					}),
+					state: pipe(
+						row.Status,
+						String.includes('unhealthy'),
+						Boolean.match({onFalse: () => row.State, onTrue: Function.constant('unhealthy')})
+					),
 					url: Option.none()
 				})
 			)

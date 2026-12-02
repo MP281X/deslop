@@ -30,7 +30,7 @@ function markdown(
 	node: ReturnType<ReturnType<CheerioAPI['root']>['contents']>[number],
 	base: URL
 ): string {
-	if (node.nodeType === 3) return String.replaceAll(/\s+/gu, ' ')(node.data)
+	if (node.nodeType === 3) return String.replaceAll(node.data, /\s+/gu, ' ')
 	if (!Predicate.hasProperty(node, 'tagName')) return ''
 	const inner = pipe(
 		$(node).contents().toArray(),
@@ -39,7 +39,7 @@ function markdown(
 	)
 	return pipe(
 		Array.findFirstIndex(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], heading => heading === node.tagName),
-		Option.map(index => `\n\n${String.repeat(index + 1)('#')} ${String.trim(inner)}\n\n`),
+		Option.map(index => `\n\n${String.repeat('#', index + 1)} ${String.trim(inner)}\n\n`),
 		Option.getOrElse(() => {
 			const text = String.trim(inner)
 			return pipe(
@@ -49,7 +49,7 @@ function markdown(
 						onFalse: Function.constant('-'),
 						onTrue: () => `${$(node).index() + 1}.`
 					})
-					return `\n${String.repeat($(node).parents('ul, ol').length - 1)('  ')}${marker} ${text}`
+					return `\n${String.repeat('  ', $(node).parents('ul, ol').length - 1)}${marker} ${text}`
 				}),
 				Match.when('pre', () => `\n\n\`\`\`\n${$(node).text()}\n\`\`\`\n\n`),
 				Match.when('code', () => `\`${text}\``),
@@ -101,7 +101,7 @@ export function pageText(html: string, url: URL) {
 					pipe(
 						part,
 						String.split('\n'),
-						Array.map(line => String.replace(/^ (?=\S)/u, '')(String.trimEnd(line))),
+						Array.map(line => String.replace(String.trimEnd(line), /^ (?=\S)/u, '')),
 						Array.join('\n'),
 						String.replaceAll(/\n{3,}/gu, '\n\n')
 					),
@@ -130,8 +130,8 @@ export function pageText(html: string, url: URL) {
 					Array.filter(
 						link =>
 							link.attr('type') === 'image/png' ||
-							Option.isSome(String.match(/\.png(?:$|\?)/iu)(link.attr('href') ?? '')) ||
-							Option.isSome(String.match(/apple-touch-icon/iu)(link.attr('rel') ?? ''))
+							Option.isSome(String.match(link.attr('href') ?? '', /\.png(?:$|\?)/iu)) ||
+							Option.isSome(String.match(link.attr('rel') ?? '', /apple-touch-icon/iu))
 					),
 					Array.filterMap(link =>
 						pipe(
@@ -139,7 +139,7 @@ export function pageText(html: string, url: URL) {
 							Option.map(href => ({
 								href,
 								size: pipe(
-									String.match(/(\d+)x\d+/u)(link.attr('sizes') ?? ''),
+									String.match(link.attr('sizes') ?? '', /(\d+)x\d+/u),
 									Option.flatMap(Array.get(1)),
 									Option.flatMap(Number.parse),
 									Option.getOrElse(Function.constant(0))

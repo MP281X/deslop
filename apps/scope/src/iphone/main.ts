@@ -1,13 +1,13 @@
 import 'react-native/Libraries/Core/setUpXHR'
 
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 import {Pressable} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Effect, Function, Layer, Option, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
 import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 

@@ -1,7 +1,8 @@
-import {Component, UiSchema} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
 import {Function, Number, Schema} from 'effect'
+
+import {Component, UiSchema} from 'effect/ui'
 
 import type {ExpoUi} from './expo-ui.ts'
 
