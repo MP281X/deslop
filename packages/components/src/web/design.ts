@@ -2,7 +2,7 @@ import '@fontsource-variable/geist/wght.css'
 import '@fontsource-variable/geist-mono/wght.css'
 import './design.css'
 
-import {Array, Boolean, Effect, Function, MutableRef, Option, Predicate, Record, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Option, Predicate, Record, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -426,15 +426,12 @@ const AnnounceLoading = Mount.make('AnnounceDesignLoading', {}, (node: HTMLEleme
 					Option.fromNullishOr(node.parentElement),
 					() => new TypeError('The loading status needs a pane')
 				)
-				const visible = MutableRef.make(Array.empty<HTMLElement>())
-
 				function update() {
 					const text = Boolean.match(
-						Array.isArrayNonEmpty(
-							MutableRef.updateAndGet(
-								visible,
-								Array.filter(placeholder => pane.contains(placeholder) && placeholder.checkVisibility())
-							)
+						pipe(
+							pane.querySelectorAll('[data-design-pending] > .design-delayed'),
+							Array.fromIterable,
+							Array.some(placeholder => placeholder.checkVisibility({opacityProperty: true, visibilityProperty: true}))
 						),
 						{onFalse: Function.constant(''), onTrue: Function.constant('Loading…')}
 					)
@@ -442,23 +439,29 @@ const AnnounceLoading = Mount.make('AnnounceDesignLoading', {}, (node: HTMLEleme
 				}
 
 				function start(event: AnimationEvent) {
-					if (event.animationName !== 'design-fade-in' || !(event.target instanceof HTMLElement)) return
-					if (!event.target.matches('[data-design-pending] > .design-delayed')) return
-					MutableRef.update(visible, Array.append(event.target))
-					update()
+					if (event.animationName === 'design-fade-in') update()
 				}
 
-				// The animation starts after the existing delay. Removal or a hidden pane clears its announcement.
-				pane.addEventListener('animationstart', start)
+				// First load uses the shared deadline; later reads reveal after their own animation delay.
+				pane.addEventListener('animationend', start)
 				const observer = new MutationObserver(update)
-				observer.observe(pane, {attributeFilter: ['style'], childList: true, subtree: true})
+				observer.observe(pane, {
+					attributeFilter: ['data-design-first-pending', 'style'],
+					childList: true,
+					subtree: true
+				})
+				const page: HTMLElement = pane.ownerDocument.documentElement
+				if (page.hasAttribute('data-design-first-load')) {
+					observer.observe(page, {attributeFilter: ['data-design-first-load']})
+				}
+				update()
 				return {observer, pane, start}
 			}),
 			() => Effect.never,
 			listening =>
 				Effect.sync(() => {
 					listening.observer.disconnect()
-					listening.pane.removeEventListener('animationstart', listening.start)
+					listening.pane.removeEventListener('animationend', listening.start)
 				})
 		),
 		Component.noop

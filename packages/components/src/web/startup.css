@@ -9,6 +9,9 @@ html[data-design='house'] #root {
 	background: var(--design-canvas);
 	overflow: hidden;
 }
+html[data-design-first-load='waiting'] .design-startup {
+	visibility: hidden;
+}
 #root:not(:empty) + .design-startup {
 	display: none;
 }

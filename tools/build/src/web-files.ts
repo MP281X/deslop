@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, FileSystem, Function, Path, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
 
 const ICON_LINKS = [
 	'<link rel="icon" href="/src/web/icon.svg" />',
@@ -99,16 +99,26 @@ function startupMarkup(startup: Web['startup']) {
 	const list = `
 		<div class="design-startup" role="status" aria-label="${escaped(startup.label)}"${busy}>
 			<div class="design-start-list" aria-hidden="true"></div>`
-	if (startup.detail === undefined) {
-		return `${list}
-		</div>`
-	}
-	return `${list}
-			<div class="design-start-detail" aria-hidden="true"></div>
+	const detail = Option.match(Option.fromUndefinedOr(startup.detail), {
+		onNone: () => ({markup: '', route: ''}),
+		onSome: mode => ({
+			markup: `
+			<div class="design-start-detail" aria-hidden="true"></div>`,
+			route: `
+			const query = new URLSearchParams(location.search)
+			document.querySelector('.design-startup').toggleAttribute('data-detail', ${DETAILS[mode]})`
+		})
+	})
+	return `${list}${detail.markup}
 		</div>
 		<script>
-			const query = new URLSearchParams(location.search)
-			document.querySelector('.design-startup').toggleAttribute('data-detail', ${DETAILS[startup.detail]})
+			function revealFirstLoad() {
+				const page = document.documentElement
+				if (page.getAttribute('data-design-first-load') === 'waiting') {
+					page.setAttribute('data-design-first-load', 'shown')
+				}
+			}
+			setTimeout(revealFirstLoad, Math.max(0, Math.ceil(300 - performance.now())))${detail.route}
 		</script>`
 }
 
@@ -116,7 +126,10 @@ function documentSource(web: Web) {
 	const frame = Boolean.match(web.document === 'profile', {
 		onFalse: () => ({
 			head: houseHead(web),
-			html: '<html data-design="house" lang="en">',
+			html: Boolean.match(web.startup === undefined, {
+				onFalse: Function.constant('<html data-design="house" data-design-first-load="waiting" lang="en">'),
+				onTrue: Function.constant('<html data-design="house" lang="en">')
+			}),
 			root: '<div id="root"></div>'
 		}),
 		onTrue: () => ({
