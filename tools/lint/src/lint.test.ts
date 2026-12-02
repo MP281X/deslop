@@ -68,7 +68,7 @@ const lintSource = Effect.fnUntraced(function* (
 	if (presetOnly) {
 		yield* fs.writeFileString(
 			config,
-			`import {lint} from '${path.join(root, 'tools/coding-standards/src/lint.ts')}'\nexport default {lint}\n`
+			`import {lint} from '${path.join(root, 'tools/lint/src/lint.ts')}'\nexport default {lint}\n`
 		)
 		yield* fs.writeFileString(path.join(directory, 'package.json'), '{"type":"module"}')
 		yield* fs.writeFileString(
@@ -4145,7 +4145,7 @@ export type Unknown = 'ready' | unknown`
 					),
 					'support.ts':
 						"import {assert} from '@effect/vitest' // reported\nimport {it} from 'vitest' // reported\nimport {test} from 'vite-plus/test/extra' // reported\nexport {assert, it, test}",
-					'tools/coding-standards/src/lint.test.ts': Array.join(
+					'tools/lint/src/lint.test.ts': Array.join(
 						[
 							'declare const fs: {readFileString: (path: string) => string}',
 							"export const source = fs.readFileString('src/service.ts')",

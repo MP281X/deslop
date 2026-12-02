@@ -32,7 +32,7 @@ script -qefc "npm publish $PACK/deslop-<name>-0.1.0.tgz --auth-type=web" /dev/nu
 script -qefc 'npm trust github @deslop/<name> --file deploy.yaml --repo MP281X/deslop --allow-publish --yes' /dev/null
 ```
 
-A publishable tool uses `tools/coding-standards`' publish fields and `pack.deps`, starts at `0.1.0`, joins the Publish changed packages list as a tool, and packs with `vp -C tools/<name> pm pack` for its first publish. Generated libraries are bundled into their consumers, not published.
+A publishable tool uses `tools/lint`' publish fields and `pack.deps`, starts at `0.1.0`, joins the Publish changed packages list as a tool, and packs with `vp -C tools/<name> pm pack` for its first publish. Generated libraries are bundled into their consumers, not published.
 
 ## Follow a release
 
@@ -49,7 +49,7 @@ Public TestFlight and App Store release are separate outward actions.
 `simulator.yaml` builds only a stack's top branch: it skips a branch that an open PR targets. The app bundles the web build of the commit that built it. From that commit's worktree, export the repository variable `DESLOP_DOMAIN` (`.env.example`) and download the matching build:
 
 ```bash
-inputs=$(git rev-parse HEAD:apps/stash HEAD:packages HEAD:package.json HEAD:pnpm-lock.yaml HEAD:pnpm-workspace.yaml HEAD:vite.config.ts)
+inputs=$(git rev-parse HEAD:apps/stash HEAD:packages HEAD:tools/build HEAD:package.json HEAD:pnpm-lock.yaml HEAD:pnpm-workspace.yaml HEAD:vite.config.ts)
 fingerprint=$(printf '%s\n' "$inputs" "$DESLOP_DOMAIN" | sha256sum | cut -c1-64)
 recipe=$(git rev-parse HEAD:.github/workflows/simulator.yaml | sha256sum | cut -c1-12)
 run=$(gh api "repos/MP281X/deslop/actions/artifacts?name=stash-simulator-$fingerprint-$recipe" --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id] | first // empty')

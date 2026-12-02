@@ -4,7 +4,9 @@ import {Boolean, Effect, FileSystem, Function, Schema, pipe} from 'effect'
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
-import {IPHONE_EXPORT_DIRECTORY, writeIPhoneExport} from '#config/iphone-export.ts'
+import {IPHONE_EXPORT_DIRECTORY} from '@deslop/runtime/shared/iphone-export'
+
+import {writeIPhoneExport} from './iphone-export.ts'
 
 class ExpoError extends Schema.TaggedError<ExpoError>()('ExpoError', {message: Schema.String}) {}
 

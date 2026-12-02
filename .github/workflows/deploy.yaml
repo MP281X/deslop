@@ -90,7 +90,7 @@ jobs:
       - name: Publish changed packages
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          for package in tools/coding-standards apps/{auth,deploy,gateway,opm,portfolio,scope,stash,trips}; do
+          for package in tools/lint apps/{auth,deploy,gateway,opm,portfolio,scope,stash,trips}; do
             cd "$GITHUB_WORKSPACE/$package"
             if [[ $package == apps/* ]]; then npm pkg delete dependencies devDependencies scripts main; fi
             pack=$(mktemp -d)

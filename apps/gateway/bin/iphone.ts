@@ -1,3 +1,3 @@
-import {runIPhoneBuild} from '@deslop/runtime/tooling/iphone'
+import {runIPhoneBuild} from '@deslop/build/iphone'
 
 runIPhoneBuild()

@@ -6,8 +6,7 @@ import {Array, Option, Record, String, pipe} from 'effect'
 import type {UserConfig} from 'vite-plus'
 
 import {designVariables, palettes, Scheme} from '@deslop/components/styles'
-
-import {offlineWorker} from '#web/offline.ts'
+import {offlineWorker} from '@deslop/runtime/web/offline'
 
 const HOUSE = 'html[data-design="house"]'
 function preference(scheme: Scheme) {

@@ -7,7 +7,7 @@ import {defineConfig} from 'vite-plus'
 
 import components from './packages/components/package.json' with {type: 'json'}
 import runtime from './packages/runtime/package.json' with {type: 'json'}
-import {lint} from './tools/coding-standards/src/lint.ts'
+import {lint} from './tools/lint/src/lint.ts'
 
 // The apps not yet moved to Deploy's feature layout; every other app and the template must follow it, and each app's migration removes its name here.
 const UNMIGRATED: readonly string[] = []
@@ -133,7 +133,7 @@ export default defineConfig({
 				rules: {'eslint/max-lines': ['error', 400]}
 			},
 			{
-				files: ['**/tools/coding-standards/src/lint.test.ts'],
+				files: ['**/tools/lint/src/lint.test.ts'],
 				rules: {
 					'@deslop/coding-standards/test-boundaries': ['error', 'read-source-text', 'execute-program'],
 					'eslint-js/no-restricted-syntax': lint.rules['eslint-js/no-restricted-syntax']

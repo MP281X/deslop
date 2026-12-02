@@ -20,8 +20,7 @@
 		"./web/menu": "./src/web/menu.ts",
 		"./web/page": "./src/web/page.ts",
 		"./native": "./src/native/design.ts",
-		"./native/*": "./src/native/*.ts",
-		"./metro": "./src/tooling/metro.ts"
+		"./native/*": "./src/native/*.ts"
 	},
 	"scripts": {
 		"test": "vp test --config ../../vite.config.ts"

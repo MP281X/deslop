@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import type {Plugin} from 'vite-plus'
 import {defineConfig} from 'vite-plus'
 
-import {appBuild} from '@deslop/runtime/config/vite'
+import {appBuild} from '@deslop/build/vite'
 
 import {ProfileScreen} from '#profile/screen.ts'
 

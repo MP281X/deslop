@@ -35,6 +35,7 @@
 		"test": "vp test --config ../../vite.config.ts"
 	},
 	"devDependencies": {
+		"@deslop/build": "workspace:*",
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",
 		"@effect/ui-native": "latest",

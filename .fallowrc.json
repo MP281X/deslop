@@ -12,8 +12,6 @@
 				"name": "tooling",
 				"patterns": [
 					"tools/**",
-					"packages/{components,runtime}/src/tooling/**",
-					"packages/runtime/src/config/vite.ts",
 					"vite.config.ts",
 					"apps/*/{app,metro,vite}.config.ts",
 					"apps/*/fingerprint.config.js",
@@ -21,8 +19,8 @@
 					"apps/*/bin/iphone.ts"
 				]
 			},
-			// Build configuration the server also reads; it imports no zone, so it carries nothing across.
-			{"name": "config", "patterns": ["packages/runtime/src/config/**"]},
+			// Native update configuration is fingerprinted at its original path until the native layout moves.
+			{"name": "config", "patterns": ["packages/runtime/src/config/iphone.ts"]},
 			// An app organised by feature: each feature folder holds its contract and shared logic, its screen and view, and its server.
 			{
 				"name": "client",
@@ -97,14 +95,11 @@
 		// Each app names its own contract groups; the same name in two apps is two separate APIs.
 		{"file": "apps/*/src/contracts.ts", "exports": ["RpcContracts"]},
 		{"file": "apps/*/src/push/contract.ts", "exports": ["PushRpcs"]},
-		// The separately linted app template calls these when configuring and building its iPhone app.
-		{"file": "packages/runtime/src/config/iphone.ts", "exports": ["iphoneUpdates"]},
-		{"file": "packages/runtime/src/config/iphone-export.ts", "exports": ["writeIPhoneExport"]},
 		// Expo's fingerprint and apple-targets load these configurations by file name, not through an import.
 		{"file": "apps/*/fingerprint.config.js", "exports": ["*"]},
 		{"file": "apps/*/targets/*/expo-target.config.js", "exports": ["*"]}
 	],
-	"ignorePatterns": ["**/*.gen.ts", "tools/*/template/**"],
+	"ignorePatterns": ["**/*.gen.ts", "tools/*/template/**", "!tools/build/**"],
 	"overrides": [
 		{
 			// Schemas and their types are exported in pairs by policy

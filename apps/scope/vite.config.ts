@@ -1,3 +1,3 @@
-import {appBuild} from '@deslop/runtime/config/vite'
+import {appBuild} from '@deslop/build/vite'
 
 export default appBuild(2048)
