@@ -83,7 +83,7 @@ export default {
 }
 
 function iphoneFingerprint(native: readonly string[], tools: string, shareIcon?: string) {
-	// Hash the canonical sources, not the projection prebuild can populate with generated files.
+	// Both ios/ and the target projection are generated, even in a source archive without the root Git ignore.
 	const extraSources = [
 		...Array.map(native, filePath => ({filePath, reasons: ['nativeSource'], type: 'dir'})),
 		{filePath: tools, reasons: ['nativeGenerator'], type: 'file'},
@@ -93,7 +93,7 @@ function iphoneFingerprint(native: readonly string[], tools: string, shareIcon?:
 			Array.map(filePath => ({filePath, reasons: ['nativeTargetIcon'], type: 'file'}))
 		)
 	]
-	return `const options = ${encode({extraSources, ignorePaths: [`${TARGETS}/**`]})}\nexport {options as 'module.exports'}\n`
+	return `const options = ${encode({extraSources, ignorePaths: [`${TARGETS}/**`, 'ios/**']})}\nexport {options as 'module.exports'}\n`
 }
 
 const projectTargets = Effect.fnUntraced(function* (
