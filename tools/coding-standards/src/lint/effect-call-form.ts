@@ -386,46 +386,61 @@ export function effectModuleMember(context: LintContext, node: ESTree.Node) {
 	)
 }
 
-function stable(context: LintContext, node: ESTree.Node): boolean {
+function stable(context: LintContext, node: ESTree.Node, allowPropertyReads = false): boolean {
 	return pipe(
 		Match.value(node),
 		Match.when({type: Match.is('TSAsExpression', 'TSSatisfiesExpression', 'TSInstantiationExpression')}, value =>
-			stable(context, value.expression)
+			stable(context, value.expression, allowPropertyReads)
 		),
 		Match.when({type: 'TemplateLiteral'}, value =>
-			Array.every(value.expressions, expression => stable(context, expression))
+			Array.every(value.expressions, expression => stable(context, expression, allowPropertyReads))
 		),
 		Match.when(
 			{type: Match.is('BinaryExpression', 'LogicalExpression')},
-			value => stable(context, value.left) && stable(context, value.right)
+			value => stable(context, value.left, allowPropertyReads) && stable(context, value.right, allowPropertyReads)
 		),
-		Match.when({type: 'UnaryExpression'}, value => value.operator !== 'delete' && stable(context, value.argument)),
+		Match.when(
+			{type: 'UnaryExpression'},
+			value => value.operator !== 'delete' && stable(context, value.argument, allowPropertyReads)
+		),
 		Match.when(
 			{type: 'ConditionalExpression'},
-			value => stable(context, value.test) && stable(context, value.consequent) && stable(context, value.alternate)
+			value =>
+				stable(context, value.test, allowPropertyReads) &&
+				stable(context, value.consequent, allowPropertyReads) &&
+				stable(context, value.alternate, allowPropertyReads)
 		),
 		Match.when(
 			{type: 'CallExpression'},
 			value =>
 				(stableConstructor(context, value) ||
 					(Option.isSome(dual(context, value.callee)) && !dataFirst(context, value))) &&
-				Array.every(value.arguments, arg => stable(context, arg))
+				Array.every(value.arguments, arg => stable(context, arg, allowPropertyReads))
 		),
 		Match.when({type: 'ArrayExpression'}, value =>
-			Array.every(value.elements, element => element === null || stable(context, element))
+			Array.every(value.elements, element => element === null || stable(context, element, allowPropertyReads))
 		),
 		Match.when({type: 'ObjectExpression'}, value =>
 			Array.every(
 				value.properties,
-				property => property.type === 'Property' && !property.computed && stable(context, property.value)
+				property =>
+					property.type === 'Property' && !property.computed && stable(context, property.value, allowPropertyReads)
 			)
 		),
 		Match.when(
 			{computed: false, type: 'MemberExpression'},
-			value => transaction(context, value) || effectModuleMember(context, value)
+			value =>
+				transaction(context, value) ||
+				effectModuleMember(context, value) ||
+				(allowPropertyReads && stable(context, value.object, allowPropertyReads))
 		),
 		Match.orElse(value => immutable(context, value))
 	)
+}
+
+// A property read is a reportable operand, but its getter must not move across another operation in a fix.
+function reportable(context: LintContext, node: ESTree.Node) {
+	return stable(context, node, true)
 }
 
 // A direct call reads its callee before the subject and calls a member on its object, so only an immutable binding, an Effect module's export or a built step keeps the result.
@@ -507,7 +522,7 @@ function forwarding(context: LintContext, node: ESTree.Node) {
 }
 
 function plainForwarding(context: LintContext, node: ESTree.Node) {
-	return Option.filter(forwardedBody(context, node), body => stable(context, body.callee))
+	return Option.filter(forwardedBody(context, node), body => reportable(context, body.callee))
 }
 
 function forwardCall(context: LintContext, call: ESTree.CallExpression, subject: string) {
@@ -634,9 +649,10 @@ function normalizeBoundary(context: LintContext, node: ESTree.CallExpression) {
 		const before = Array.take(node.arguments, boundary.index + 1)
 		const inner = Array.drop(boundary.body.arguments, 1)
 		const after = Array.drop(node.arguments, boundary.index + 2)
-		if (!Array.every(after, argument => stable(context, argument))) return false
+		if (!Array.every(after, argument => reportable(context, argument))) return false
 		context.report({
 			fix: fixer => {
+				if (!Array.every(after, argument => stable(context, argument))) return []
 				if (Array.every(inner, argument => stable(context, argument))) {
 					return fixer.replaceText(node, `pipe(${argumentsText(context, [...before, ...inner, ...after])})`)
 				}
@@ -783,7 +799,7 @@ function normalizeSingleStep(context: LintContext, node: ESTree.CallExpression) 
 		),
 		onTrue: Function.constant('')
 	})
-	if (Option.isSome(forwardedBody(context, step))) {
+	if (Option.isSome(plainForwarding(context, step))) {
 		context.report({
 			fix: fixer => singleStepFixes(context, node, fixer),
 			message: `Call the operation directly instead of forwarding a pipeline subject.${unfixed}`,
@@ -823,9 +839,12 @@ function normalizePipe(context: LintContext, node: ESTree.CallExpression) {
 	) {
 		const steps = Array.drop(node.arguments, 1)
 		// Flattening otherwise evaluates a step's arguments before the inner pipe has run.
-		if (!Array.every(steps, step => stable(context, step))) return
+		if (!Array.every(steps, step => reportable(context, step))) return
 		context.report({
-			fix: fixer => fixer.replaceText(node, `pipe(${argumentsText(context, [...first.arguments, ...steps])})`),
+			fix: fixer => {
+				if (!Array.every(steps, step => stable(context, step))) return []
+				return fixer.replaceText(node, `pipe(${argumentsText(context, [...first.arguments, ...steps])})`)
+			},
 			message: 'Keep consecutive steps in one standalone pipe.',
 			node
 		})
