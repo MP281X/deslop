@@ -227,15 +227,7 @@ export function noteSplit<M, R = never>(
 									])
 									.children(
 										system.Slot<M>().prop('name', 'sidebar').children(sidebar),
-										system
-											.Slot<M>()
-											.prop('name', 'detail')
-											.children(
-												Boolean.match(pose.display === 'inner', {
-													onFalse: () => secondary,
-													onTrue: () => system.Navigation<M>().children(secondary)
-												})
-											)
+										system.Slot<M>().prop('name', 'detail').children(secondary)
 									),
 							onTrue: () =>
 								system
