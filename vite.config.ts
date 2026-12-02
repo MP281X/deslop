@@ -250,6 +250,7 @@ export default defineConfig({
 				cache: false,
 				command: ['coding-standards app-files', 'vp run --no-cache --filter "./apps/*" configure:web']
 			},
+			measure: {cache: false, command: 'node tools/proof/main.bench.ts'},
 			// `vp run preview [app]`; bash -c receives the app as $1.
 			preview: {cache: false, command: `bash -c '${PREVIEW}' preview`},
 			'preview:stop': {
