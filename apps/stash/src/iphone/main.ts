@@ -80,6 +80,7 @@ function sourceItem(item: ToolbarMenuItem) {
 const App = StashApp(Native.vocabulary, (host, view) =>
 	NativeTheme(host, scheme => {
 		const styles = nativeStyles(scheme)
+		const showNoteProgress = !view.hideInitialPlaceholder || view.interactiveNote
 		const components = nativeComponents<never>({hue: hues.stash, scheme, system})
 		const listToolbar = {
 			actions: Array.flatMap(view.queueActions, action => {
@@ -132,7 +133,7 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 						)
 					)
 			},
-			loadingNote: () => (!view.hideInitialPlaceholder || view.interactiveNote) && system.Progress<never>(),
+			loadingNote: () => showNoteProgress && system.Progress<never>(),
 			meta: (_h, note) =>
 				system
 					.Stack<never>()
@@ -221,9 +222,7 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 							.column()
 							.prop('modifiers', [{$type: 'textSelection', value: true}, ...handoff(stash)])
 							.children(
-								options.detail?.state.state === 'loading' &&
-									(!stash.hideInitialPlaceholder || stash.interactiveNote) &&
-									system.Progress<never>(),
+								options.detail?.state.state === 'loading' && showNoteProgress && system.Progress<never>(),
 								(options.detail?.state.state === 'failed' || options.detail?.state.state === 'stale') &&
 									unavailable(system, options.detail.state.text, 'Retry', options.detail.state.retry),
 								options.detail !== undefined && paneChildren(options.detail.content)
