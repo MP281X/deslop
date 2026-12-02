@@ -1,6 +1,7 @@
 import {Array, Boolean, Filter, Option, String, pipe} from 'effect'
 
 import {sectionRows} from '@deslop/components/components'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 import {scopePath} from '#reads'
@@ -10,25 +11,15 @@ import {ItemId} from '#inventory/contract.ts'
 import {load} from '#machine/view.ts'
 import type {Fact} from '#machine/view.ts'
 
-export function tracesLink<H, C, S>(
-	host: H,
-	screen: DeployScreen,
-	ui: DeployUi<H, C, S>,
-	app: NonNullable<DeployScreen['detail']>
-) {
-	return Option.map(scopePath(app.item, screen.range), path =>
-		ui.site(
-			host,
-			{
-				id: ItemId.make('traces'),
-				label: 'Traces',
-				line: undefined,
-				status: undefined,
-				url: `https://scope.mp281x.xyz${path}`
-			},
-			() => (element, event) => screen.openUrl(element, event, `scope://${path}`)
-		)
-	)
+export function tracesSite(app: NonNullable<DeployScreen['detail']>, range: TimeFrame) {
+	return Option.map(scopePath(app.item, range), path => ({
+		id: ItemId.make('traces'),
+		label: 'Traces',
+		line: undefined,
+		path,
+		status: undefined,
+		url: `https://scope.mp281x.xyz${path}`
+	}))
 }
 
 export function serviceFacts<H, C, S>(
@@ -69,8 +60,16 @@ export function serviceFacts<H, C, S>(
 			onFalse: () => [],
 			onTrue: () =>
 				Option.toArray(
-					Option.map(tracesLink(host, screen, ui, app), link =>
-						ui.row(host, {active: false, item: {id: 'scope', line: '', title: 'Scope'}, trailing: link})
+					Option.map(tracesSite(app, screen.range), site =>
+						ui.row(host, {
+							active: false,
+							item: {id: 'scope', line: '', title: 'Scope'},
+							trailing: ui.site(
+								host,
+								site,
+								() => (element, event) => screen.openUrl(element, event, `scope://${site.path}`)
+							)
+						})
 					)
 				)
 		}),
