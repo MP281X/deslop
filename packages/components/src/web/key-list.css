@@ -1,6 +1,5 @@
 #root {
 	display: flex;
-	height: 100dvh;
 }
 
 /* Match the shared detail width without moving the pane's scrollbar. */
@@ -10,7 +9,7 @@
 	max-inline-size: 1000px;
 }
 
-.gateway-field {
+.design-key-list-field {
 	box-sizing: border-box;
 	display: flex;
 	align-items: center;
@@ -22,18 +21,18 @@
 	color: var(--design-secondary);
 }
 
-.gateway-field:focus-within {
+.design-key-list-field:focus-within {
 	outline: 1px solid var(--design-outline);
 	outline-offset: -1px;
 }
 
-.gateway-field:has(.gateway-paste[aria-invalid='true']) {
+.design-key-list-field:has(.design-key-list-paste[aria-invalid='true']) {
 	outline: 1px solid var(--design-error);
 	outline-offset: -1px;
 }
 
-.gateway-paste,
-.gateway-input {
+.design-key-list-paste,
+.design-key-list-input {
 	box-sizing: border-box;
 	min-inline-size: 0;
 	min-block-size: 44px;
@@ -43,37 +42,37 @@
 	font-size: 16px;
 }
 
-.gateway-paste {
+.design-key-list-paste {
 	flex: 1;
 	background: none;
 	outline: none;
 }
 
-.gateway-input {
+.design-key-list-input {
 	inline-size: 100%;
 	border-radius: 8px;
 	padding-inline: 12px;
 	background: var(--design-raised);
 }
 
-.gateway-paste::placeholder,
-.gateway-input::placeholder {
+.design-key-list-paste::placeholder,
+.design-key-list-input::placeholder {
 	color: var(--design-secondary);
 }
 
-.gateway-input[aria-invalid='true'] {
+.design-key-list-input[aria-invalid='true'] {
 	outline: 1px solid var(--design-error);
 	outline-offset: -1px;
 }
 
-.gateway-alert {
+.design-key-list-alert {
 	font-size: 13px;
 	color: var(--design-secondary);
 	margin: 0;
 	padding: 6px 14px 0;
 }
 
-.gateway-figures {
+.design-key-list-figures {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -82,28 +81,28 @@
 	text-align: end;
 }
 
-.gateway-figures > span {
+.design-key-list-figures > span {
 	inline-size: 94px;
 	font-size: 15px;
 }
 
-.gateway-payer {
+.design-key-list-payer {
 	display: block;
 	color: var(--design-secondary);
 	font-size: 13px;
 }
 
-.gateway-trace {
+.design-key-list-trace {
 	width: 50px;
 	height: 16px;
 }
 
-.gateway-key-label {
+.design-key-list-key-label {
 	display: block;
 	margin-block-end: 8px;
 }
 
-.gateway-key-actions {
+.design-key-list-key-actions {
 	display: flex;
 	gap: 8px;
 }

@@ -46,66 +46,74 @@ export function boardingPassView<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen:
 	return ui.posture(
 		host,
 		[
-			ui.view(host, {style: {...styles.card, ...COLUMN, borderRadius: 26, gap: 16, padding: 20}}, [
-				ui.view(host, {style: {...ACROSS, gap: 10}}, [
-					ui.chip(host, {size: 30, text: pass.airlineCode}),
-					ui.view(host, {style: {flex: 1, minWidth: 0}}, [
-						ui.text(host, {...styles.title, fontWeight: '600'}, pass.airline)
-					]),
-					...present(pass.status, state =>
-						ui.view(host, {style: {...ACROSS, gap: 6}}, [
-							...present(state.problem, found => dot(host, ui, colors[found])),
-							ui.text(host, styles.line, state.text)
-						])
-					)
-				]),
-				ui.view(host, {style: {...ACROSS, alignItems: 'flex-start', gap: 12, justifyContent: 'space-between'}}, [
-					place(host, ui, pass.from, START),
-					ui.view(host, {style: {paddingTop: 8}}, [ui.chip(host, {size: 28, symbol: 'airplane'})]),
-					place(host, ui, pass.to, END)
-				]),
-				// The terminal, gate, seat and group under a dashed tear, when any is known.
-				...Array.match(pass.facts, {
-					onEmpty: Array.empty,
-					onNonEmpty: facts => [
-						ui.view(
-							host,
-							{
-								decorative: true,
-								style: {
-									borderBottomWidth: 0,
-									borderColor: colors.rule,
-									borderLeftWidth: 0,
-									borderRightWidth: 0,
-									borderStyle: 'dashed',
-									borderTopWidth: 1,
-									marginInline: -20
-								}
-							},
-							[]
-						),
-						ui.view(
-							host,
-							{style: {...ACROSS, alignItems: 'flex-start', gap: 8}},
-							Array.map(facts, fact =>
-								ui.view(host, {key: fact.label, style: {...COLUMN, flex: 1, gap: 2}}, [
-									ui.text(host, {...styles.line, fontSize: 12}, fact.label),
-									ui.text(host, styles.heading, fact.value)
+			Option.match(Option.fromUndefinedOr(ui.ticket), {
+				onNone: () =>
+					ui.view(host, {style: {...styles.card, ...COLUMN, borderRadius: 26, gap: 16, padding: 20}}, [
+						ui.view(host, {style: {...ACROSS, gap: 10}}, [
+							ui.chip(host, {size: 30, text: pass.airlineCode}),
+							ui.view(host, {style: {flex: 1, minWidth: 0}}, [
+								ui.text(host, {...styles.title, fontWeight: '600'}, `${pass.airline} · ${pass.flightNumber}`)
+							]),
+							...present(pass.status, state =>
+								ui.view(host, {style: {...ACROSS, gap: 6}}, [
+									...present(state.problem, found => dot(host, ui, colors[found])),
+									ui.text(host, styles.line, state.text)
 								])
 							)
-						)
-					]
-				})
-			]),
-			ui.section(
-				host,
-				'Steps',
-				ui.view(host, {}, [
-					figure(host, ui, pass.hero, {block: 14, inline: 16}, pass.note),
-					...notice(),
-					...rows(pass.steps)
-				])
-			),
+						]),
+						ui.view(host, {style: {...ACROSS, alignItems: 'flex-start', gap: 12, justifyContent: 'space-between'}}, [
+							place(host, ui, pass.from, START),
+							ui.view(host, {style: {paddingTop: 8}}, [ui.chip(host, {size: 28, symbol: 'airplane'})]),
+							place(host, ui, pass.to, END)
+						]),
+						// The terminal, gate, seat and group under a dashed tear, when any is known.
+						...Array.match(pass.facts, {
+							onEmpty: Array.empty,
+							onNonEmpty: facts => [
+								ui.view(
+									host,
+									{
+										decorative: true,
+										style: {
+											borderBottomWidth: 0,
+											borderColor: colors.rule,
+											borderLeftWidth: 0,
+											borderRightWidth: 0,
+											borderStyle: 'dashed',
+											borderTopWidth: 1,
+											marginInline: -20
+										}
+									},
+									[]
+								),
+								ui.view(
+									host,
+									{style: {...ACROSS, alignItems: 'flex-start', gap: 8}},
+									Array.map(facts, fact =>
+										ui.view(host, {key: fact.label, style: {...COLUMN, flex: 1, gap: 2}}, [
+											ui.text(host, {...styles.line, fontSize: 12}, fact.label),
+											ui.text(host, styles.heading, fact.value)
+										])
+									)
+								)
+							]
+						})
+					]),
+				onSome: draw => draw(host, pass)
+			}),
+			Option.match(Option.fromUndefinedOr(ui.timeline), {
+				onNone: () =>
+					ui.section(
+						host,
+						'Steps',
+						ui.view(host, {}, [
+							figure(host, ui, pass.hero, {block: 14, inline: 16}, pass.note),
+							...notice(),
+							...rows(pass.steps)
+						])
+					),
+				onSome: draw => draw(host, pass, notice())
+			}),
 			...present(pass.connection, found => section(host, ui, 'Then', rows([found]))),
 			...when(Array.isReadonlyArrayNonEmpty(pass.travellers), () =>
 				section(host, ui, 'Travellers', rows(pass.travellers))

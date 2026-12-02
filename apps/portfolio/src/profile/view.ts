@@ -4,6 +4,8 @@ import type {Html} from '@effect/ui/html'
 
 import {Array, Boolean, Function, Predicate, Record, Schema, String, pipe} from 'effect'
 
+import {ReadStatus} from '@deslop/components/web'
+
 import {ProfileScreen, SectionName, webIconPaths} from './screen.ts'
 
 // The sections read in the same order on both platforms and from the web shortcuts.
@@ -37,7 +39,11 @@ function WebPanel<M>(h: Html.H<M>, className: string, ...body: View.Input<M>[]) 
 function Section<M>(h: Html.H<M>, name: SectionName, body: View.Input<M>, bottomPadding = 'pb-4 sm:pb-6') {
 	return h.section
 		.ref(sectionTargets[name])
-		.class('relative z-10 flex flex-col items-center overflow-hidden px-3 pt-4 sm:px-6 sm:pt-6', bottomPadding)
+		.class(
+			'relative z-10 flex flex-col items-center overflow-hidden px-3 sm:px-6',
+			Boolean.match(name === 'skills', {onFalse: Function.constant('pt-4 sm:pt-6'), onTrue: Function.constant('pt-3')}),
+			bottomPadding
+		)
 		.children(body)
 }
 
@@ -48,7 +54,7 @@ function SectionBody<M>(h: Html.H<M>, title: string, body: View.Input<M>) {
 
 // The masthead is the first panel: role and place set the stage, the name is the one display statement.
 
-export function ReadingSections<M>(h: Html.H<M>) {
+export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
 	return h.div.class('contents').children(
 		profileSections({
 			contact: () =>
@@ -72,7 +78,7 @@ export function ReadingSections<M>(h: Html.H<M>) {
 								.children(
 									Icon(h, item.icon, 'text-primary size-4 shrink-0'),
 									h.span.class('text-muted-foreground').children(item.label),
-									h.span.class('ml-auto text-right font-mono text-xs break-all').children(item.value)
+									h.span.class('ml-auto text-right text-xs break-all').children(item.value)
 								)
 						)
 					),
@@ -96,7 +102,7 @@ export function ReadingSections<M>(h: Html.H<M>) {
 												.class('text-muted-foreground ml-2 font-normal')
 												.children(entry.degree, Predicate.isNotUndefined(entry.grade) && ` (${entry.grade})`)
 										),
-									h.span.class('text-muted-foreground font-mono text-xs').children(entry.period)
+									h.span.class('text-muted-foreground font-mono text-xs tabular-nums').children(entry.period)
 								)
 						),
 						h.div
@@ -108,7 +114,7 @@ export function ReadingSections<M>(h: Html.H<M>) {
 										.class('text-sm')
 										.children(
 											h.span.class('font-medium').children(lang.language),
-											h.span.class('text-muted-foreground ml-2 font-mono text-xs').children(lang.level)
+											h.span.class('text-muted-foreground ml-2 text-xs').children(lang.level)
 										)
 								)
 							)
@@ -135,13 +141,17 @@ export function ReadingSections<M>(h: Html.H<M>) {
 													job.company,
 													h.span
 														.class('text-muted-foreground ml-2 font-normal')
-														.children(job.role, Predicate.isNotUndefined(job.note) && ` · ${job.note}`)
+														.children(
+															pipe(
+																[job.role, job.note, job.location],
+																Array.filter(Predicate.isNotUndefined),
+																Array.join(' · ')
+															)
+														)
 												),
 											h.p
-												.class('text-muted-foreground font-mono text-xs sm:text-right')
-												.children(
-													pipe([job.period, job.location], Array.filter(Predicate.isNotUndefined), Array.join(' · '))
-												)
+												.class('text-muted-foreground font-mono text-xs tabular-nums sm:text-right')
+												.children(job.period)
 										),
 									h.ul
 										.class('flex flex-col gap-1')
@@ -168,14 +178,15 @@ export function ReadingSections<M>(h: Html.H<M>) {
 					'profile',
 					WebPanel(
 						h,
-						'mt-6 flex w-full max-w-3xl flex-col gap-3 px-4 py-6 sm:mt-14 sm:px-6',
+						'flex w-full max-w-3xl flex-col gap-3 px-4 py-6 sm:mt-3 sm:px-6',
 						h.h1
 							.class('text-foreground text-4xl font-semibold tracking-tight sm:text-5xl')
-							.children(ProfileScreen.name),
-						h.p.class('text-primary font-mono text-sm').children(ProfileScreen.profile.title),
+							.children(ProfileScreen.name, ReadStatus(h, {props: {stale}})),
+						h.p.class('text-primary text-sm').children(ProfileScreen.profile.title),
 						h.p.class('text-foreground/90 text-base').children(ProfileScreen.summary),
-						h.p.class('text-muted-foreground font-mono text-xs').children(ProfileScreen.profile.location)
-					)
+						h.p.class('text-muted-foreground text-xs').children(ProfileScreen.profile.location)
+					),
+					'pb-0'
 				),
 			projects: () =>
 				Section(
@@ -210,7 +221,7 @@ export function ReadingSections<M>(h: Html.H<M>) {
 											.children(Icon(h, 'arrowUpRight', 'size-4'))
 									),
 									h.p.class('text-foreground/90 text-sm').children(project.description),
-									h.p.class('text-muted-foreground font-mono text-xs').children(project.stack)
+									h.p.class('text-muted-foreground text-xs').children(project.stack)
 								)
 						)
 					)

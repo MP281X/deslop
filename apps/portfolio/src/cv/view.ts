@@ -152,16 +152,13 @@ function WebLink(h: Html.H<'Print'>, contact: {href: string; value: string}) {
 function WebSection(h: Html.H<'Print'>, title: string, body: View.Input<'Print'>) {
 	return h.section
 		.class('flex flex-col gap-1')
-		.children(
-			h.h2.class('text-foreground text-label tracking-label font-mono font-bold uppercase').children(title),
-			body
-		)
+		.children(h.h2.class('text-foreground text-label tracking-label font-bold uppercase').children(title), body)
 }
 
 // ATS parsers read the PDF's text, not its layout: the title and details share a heading split by visible dots, never by a gap alone; the aside is a separate, right-aligned span.
 function Entry(
 	h: Html.H<'Print'>,
-	input: {title: string; details: string[]; aside: string; body?: View.Input<'Print'>}
+	input: {title: string; details: string[]; aside: string; period?: boolean; body?: View.Input<'Print'>}
 ) {
 	return h.div
 		.key(input.title)
@@ -172,7 +169,9 @@ function Entry(
 					h.strong.class('font-semibold').children(input.title),
 					Array.map(input.details, detail => h.span.key(detail).class('text-foreground/70').children(` · ${detail}`))
 				),
-				h.span.class('text-foreground/70 text-label font-mono whitespace-nowrap').children(input.aside)
+				h.span
+					.class('text-foreground/70 text-label whitespace-nowrap', input.period === true && 'font-mono tabular-nums')
+					.children(input.aside)
 			),
 			input.body
 		)
@@ -186,18 +185,13 @@ export function WebCv(h: Html.H<'Print'>) {
 			'pb-safe-bottom min-h-0 flex-1 overflow-y-auto px-6 pt-20 select-text sm:pt-16 print:overflow-visible print:p-0'
 		)
 		.children(
-			h.a
-				.attr('href', CvScreen.homePath)
-				.class(
-					'text-muted-foreground hover:text-foreground mt-safe-top ml-safe-left fixed top-3 left-3 z-20 inline-flex h-11 items-center gap-1.5 font-mono text-xs sm:h-9 print:hidden'
-				)
-				.children(h.span.attr('aria-hidden', 'true').children('←'), 'Portfolio'),
-			h.div.class('mt-safe-top mr-safe-right fixed top-3 right-3 flex print:hidden').children(
+			h.header.class('portfolio-bar portfolio-cv-bar print:hidden').children(
+				h.a.attr('href', CvScreen.homePath).children('← Portfolio'),
 				h.button
-					.class('portfolio-button cv-print size-9')
+					.class('portfolio-button cv-print')
 					.attrs({'aria-label': 'Print or save as PDF', type: 'button'})
 					.on('click', 'Print')
-					.children(Icon(h, 'printer', 'size-4'))
+					.children(Icon(h, 'printer', 'size-4'), 'Print')
 			),
 			h.article
 				.attr('lang', 'en')
@@ -207,7 +201,7 @@ export function WebCv(h: Html.H<'Print'>) {
 				.children(
 					h.header
 						.class(
-							'border-foreground relative isolate flex h-65.5 flex-col justify-between border-b-2 pt-4 pb-3 font-mono sm:h-46'
+							'border-foreground relative isolate flex h-65.5 flex-col justify-between border-b-2 pt-4 pb-3 sm:h-46'
 						)
 						.children(
 							h
@@ -269,7 +263,7 @@ export function WebCv(h: Html.H<'Print'>) {
 										.class('text-foreground/70 text-label whitespace-nowrap not-italic sm:text-right')
 										.children(
 											`${CvScreen.profile.location} · `,
-											WebLink(h, CvScreen.contacts.phone),
+											h.span.class('font-mono tabular-nums').children(WebLink(h, CvScreen.contacts.phone)),
 											h.br,
 											WebLink(h, CvScreen.contacts.email),
 											' · ',
@@ -279,12 +273,13 @@ export function WebCv(h: Html.H<'Print'>) {
 											WebLink(h, CvScreen.contacts.pec),
 											h.br,
 											WebLink(h, CvScreen.website),
-											` · VAT ${CvScreen.profile.vat}`
+											' · VAT ',
+											h.span.class('font-mono tabular-nums').children(CvScreen.profile.vat)
 										)
 								)
 						),
 					cvSections<View.Content<'Print'>>({
-						education: entry => Entry(h, entry),
+						education: entry => Entry(h, {...entry, period: true}),
 						experience: job =>
 							Entry(h, {
 								...job,
@@ -302,7 +297,8 @@ export function WebCv(h: Html.H<'Print'>) {
 													h.span.children(item)
 												)
 										)
-									)
+									),
+								period: true
 							}),
 						languages: languages =>
 							h.p.children(h.strong.class('font-semibold').children('Languages:'), ' ', languages),

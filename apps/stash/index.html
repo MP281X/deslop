@@ -6,22 +6,22 @@
 		<link rel="icon" href="/src/web/icon.svg" />
 		<link rel="manifest" href="/manifest.webmanifest" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-		<link rel="stylesheet" href="/src/web/startup.css" />
+		<link rel="stylesheet" href="../../packages/components/src/web/startup.css" />
+		<link rel="stylesheet" href="../../packages/components/src/web/article.css" />
 		<title>Stash</title>
 	</head>
 	<body>
 		<div id="root"></div>
-		<div class="stash-startup" role="status" aria-label="Loading Stash">
-			<div class="stash-startup-queue" aria-hidden="true"></div>
-			<div class="stash-startup-note" aria-hidden="true"></div>
+		<div class="design-startup" role="status" aria-label="Loading Stash">
+			<div class="design-start-list" aria-hidden="true"></div>
+			<div class="design-start-detail" aria-hidden="true"></div>
 		</div>
 		<script>
 			const stashSearch = new URLSearchParams(location.search)
 			const stashPane = stashSearch.get('pane')
-			document.documentElement.toggleAttribute(
-				'data-stash-note',
-				stashPane === 'detail' || (stashPane === null && stashSearch.has('note'))
-			)
+			document
+				.querySelector('.design-startup')
+				.toggleAttribute('data-detail', stashPane === 'detail' || (stashPane === null && stashSearch.has('note')))
 		</script>
 		<script type="module" src="/src/web/main.ts"></script>
 	</body>

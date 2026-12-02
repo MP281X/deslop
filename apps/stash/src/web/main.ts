@@ -1,6 +1,4 @@
-import './stash.css'
-
-import {Router, UiSchema} from '@effect/ui'
+import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html, Markdown} from '@effect/ui/html'
 
@@ -16,7 +14,6 @@ import {
 	Predicate,
 	Queue,
 	Result,
-	Schema,
 	Stream,
 	String,
 	pipe
@@ -27,9 +24,10 @@ import {FetchHttpClient, HttpBody, HttpClient} from 'effect/http'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {colors, hues} from '@deslop/components/styles'
-import {ListDetail, dropTarget, styles, webStyle} from '@deslop/components/web'
-import {webComponents} from '@deslop/components/web/components'
+import {ListDetail, dropTarget, workbenchStyles, webStyle} from '@deslop/components/web'
+import {ArticleActions, ArticleReader, Picture, webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
+import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
@@ -60,42 +58,18 @@ function TagButton<M>(h: Html.H<M>, screen: StashScreen, tag: TagName, count?: n
 		.children(tag, count !== undefined && h.small.children(`${count}`))
 }
 
-const PictureMessage = UiSchema.TaggedEnum({Failed: {}, Retry: {}})
-
-// A note's picture, which offers a retry when it cannot load: the attempt keys the image, so a retry asks again.
-const Picture = Html.component({
-	message: PictureMessage,
-	model: Schema.Struct({attempt: Schema.Int, failed: Schema.Boolean}),
-	name: 'StashPicture',
-	props: Schema.Struct({label: Schema.String, path: Schema.String})
-}).make({
-	init: () => ({attempt: 0, failed: false}),
-	update: {Failed: $ => $.evolve({failed: true}), Retry: $ => $.evolve({attempt: $.model.attempt + 1, failed: false})},
-	view: (h, model) => {
-		if (model.failed) {
-			return h.button
-				.attr('type', 'button')
-				.style({...webStyle(styles.line), background: 'none', border: '0'})
-				.on('click', PictureMessage.Retry())
-				.children('Picture unavailable. Tap to retry.')
-		}
-		return h.img
-			.key(`${model.attempt}`)
-			.attrs({alt: h.props.label, loading: 'lazy', src: h.props.path})
-			.on('error', PictureMessage.Failed())
-	}
-})
-
 const logos = {
 	tiktok: new URL('./assets/tiktok.svg', import.meta.url).href,
+	x: new URL('./assets/x.svg', import.meta.url).href,
 	youtube: new URL('./assets/youtube.svg', import.meta.url).href
 }
 
 const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...components,
+	article: ArticleReader,
 	body: (h, _screen, raw) =>
 		Result.match(parseBody(raw), {
-			onFailure: () => h.p.class('stash-plaintext').children(raw),
+			onFailure: () => h.p.class('design-article-plaintext').children(raw),
 			onSuccess: document =>
 				Markdown.view(h, document, {
 					views: {
@@ -106,54 +80,81 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 							return node.a.attrs({href: link.url, rel: 'noreferrer', target: '_blank'}).children(content)
 						}
 					}
-				}).class('stash-prose')
+				}).class('design-article-prose')
 		}),
-	denied: h => h.p.style(webStyle(styles.line)).children('Access denied'),
+	denied: h => h.p.style(webStyle(workbenchStyles.line)).children('Access denied'),
 	header: (h, screen) =>
-		h.div.key('tags').children(
-			Array.isReadonlyArrayNonEmpty(screen.tags) &&
-				h.div
-					.class('stash-tags stash-queue-tags')
-					.attr('aria-label', 'Filter by tag')
-					.children(
-						screen
-							.filter(h.button, 'click', undefined)
-							.attr('type', 'button')
-							.attr('aria-pressed', `${screen.tag === undefined}`)
-							.children('All'),
-						Array.map(screen.tags, entry => TagButton(h, screen, entry.tag))
+		h.nav
+			.key('filters')
+			.class('design-filter-rail')
+			.attr('aria-label', 'Note filters')
+			.children(
+				h.div.class('design-source-filter').children(
+					h.h2.children('Sources'),
+					Array.flatMap(screen.queueActions, action =>
+						Array.flatMap(action.menu ?? [], item => {
+							if (!String.startsWith('source-')(item.id) && item.id !== 'sign-out') return []
+							return [
+								screen
+									.choose(h.button, 'click', () => item.id)
+									.key(item.id)
+									.disabled(item.disabled === true)
+									.attr('type', 'button')
+									.attr('aria-pressed', `${item.checked === true}`)
+									.children(item.label)
+							]
+						})
 					)
-		),
-	list: (h, _screen, rows, note) => h.div.key('notes').children(rows, note),
+				),
+				Array.isReadonlyArrayNonEmpty(screen.tags) && h.h2.class('design-filter-heading').children('Tags'),
+				Array.isReadonlyArrayNonEmpty(screen.tags) &&
+					h.div
+						.class('design-article-tags design-article-queue-tags')
+						.attr('aria-label', 'Filter by tag')
+						.children(
+							screen
+								.filter(h.button, 'click', undefined)
+								.attr('type', 'button')
+								.attr('aria-pressed', `${screen.tag === undefined}`)
+								.children('All'),
+							Array.map(screen.tags, entry => TagButton(h, screen, entry.tag, entry.count))
+						),
+				screen.list.chart !== undefined &&
+					h.div.class('design-filter-chart').children(components.stacked(h, screen.list.chart))
+			),
+	list: (h, screen, rows, note) =>
+		h.div.key('notes').class('design-filter-results').children(Array.takeRight(rows, screen.list.groups.length), note),
 	listBar: Function.constUndefined,
 	loadingNote: h =>
 		h.div
-			.class('stash-body-skeleton')
+			.class('design-article-body-skeleton')
 			.attrs({'aria-label': 'Loading note', role: 'status'})
 			.children(h.div, h.div, h.div, h.div),
 	meta: (h, note) =>
-		h.div.class('stash-meta').children(
-			h.span.style({minWidth: '0', overflowWrap: 'anywhere'}).children(
+		h.div.class('design-article-meta').children(
+			h.span.children(
 				pipe(
 					Match.value(note.kind),
-					Match.when('x', () => h.span.class('stash-source-logo stash-x-logo').attr('aria-hidden', 'true')),
+					Match.when('x', () =>
+						h.img.class('design-article-source-logo design-article-x-logo').attrs({alt: '', src: logos.x})
+					),
 					Match.when(Match.is('tiktok', 'youtube'), kind =>
-						h.img.class('stash-source-logo').attrs({alt: '', src: logos[kind]})
+						h.img.class('design-article-source-logo').attrs({alt: '', src: logos[kind]})
 					),
 					Match.orElse(Function.constUndefined)
 				),
 				note.source
 			),
-			h.time.style({flexShrink: '0', whiteSpace: 'nowrap'}).children(note.saved)
+			h.time.children(note.saved)
 		),
 	noteStatus: (h, text, failed) =>
 		h.p
-			.class('stash-status')
+			.class('design-article-status')
 			.attr('role', 'status')
-			.children(failed && h.span.class('stash-error-dot'), text),
+			.children(failed && h.span.class('design-article-error-dot'), text),
 	pictures: (h, note) =>
 		h.div
-			.class('stash-gallery')
+			.class('design-article-gallery')
 			.attr('aria-label', 'Note pictures')
 			.children(
 				Array.map(note.pictures, (path, index) =>
@@ -164,60 +165,62 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 			),
 	retry: (h, screen, text) =>
 		h.p
-			.class('stash-status')
-			.children(h.span.class('stash-error-dot'), text, components.button(h, {label: 'Retry', press: screen.retry})),
+			.class('design-article-status')
+			.children(
+				h.span.class('design-article-error-dot'),
+				text,
+				components.button(h, {label: 'Retry', press: screen.retry})
+			),
+	rowDates: true,
 	sheet: (h, screen) => ({
 		body: screen
 			.draftInput(h.textarea, 'input')
-			.class('stash-draft')
+			.class('design-article-draft')
 			.attrs({'aria-label': 'Write a note', autofocus: '', maxlength: '20000', placeholder: 'Write a note'})
 			.value(screen.draft)
 	}),
 	stage: (h, screen, options, notice) =>
-		h.div
-			.class('stash-workspace')
-			.style({display: 'grid', gridTemplateRows: 'minmax(0, 1fr) auto'})
-			.children(
-				ListDetail<never, never>(h, {
-					...options,
-					sheet: pipe(
-						Option.fromUndefinedOr(options.sheet),
-						Option.map(sheet => ({
-							...sheet,
-							actions: sheet.actions ?? [
-								components.button(h, {label: 'Cancel', press: screen.dismiss}),
-								components.button(h, {disabled: screen.saveDisabled, label: screen.saveLabel, press: screen.save})
-							]
-						})),
-						Option.getOrUndefined
-					)
-				}),
-				notice,
-				Boolean.match(screen.report === undefined, {
-					onFalse: () =>
-						h.div
-							.class('stash-report')
-							.attr('role', 'alert')
-							.style({
-								boxSizing: 'border-box',
-								marginBottom: '16px',
-								maxHeight: '40dvh',
-								overflowWrap: 'anywhere',
-								overflowY: 'auto',
-								position: 'static',
-								width: 'calc(100% - 32px)'
-							})
-							.children(h.p.children(screen.report), reportActions(h, screen, components)),
-					onTrue: Function.constUndefined
-				})
-			),
-	summary: (h, text) => h.p.class('stash-summary').children(text),
+		h.div.class('design-article-workspace').children(
+			ListDetail<never, never>(h, {
+				...options,
+				...(screen.detail !== undefined &&
+					!screen.detail.denied &&
+					options.detail?.heading !== undefined && {
+						detail: {...options.detail, heading: undefined, toolbar: undefined},
+						detailBarEnd: ArticleActions(h, screen.detailActions, screen.choose),
+						detailBarStart: drawing.meta(h, screen.detail)
+					}),
+				sheet: pipe(
+					Option.fromUndefinedOr(options.sheet),
+					Option.map(sheet => ({
+						...sheet,
+						actions: sheet.actions ?? [
+							components.button(h, {label: 'Cancel', press: screen.dismiss}),
+							components.button(h, {disabled: screen.saveDisabled, label: screen.saveLabel, press: screen.save})
+						]
+					})),
+					Option.getOrUndefined
+				),
+				stale: screen.savedQueue || screen.stale || screen.detail?.retry === SAVED_VIEW,
+				workspaceBar: true
+			}),
+			notice,
+			Boolean.match(screen.report === undefined, {
+				onFalse: () =>
+					h.div
+						.class('design-article-report')
+						.attr('role', 'alert')
+						.children(h.p.children(screen.report), reportActions(h, screen, components)),
+				onTrue: Function.constUndefined
+			})
+		),
+	summary: (h, text) => h.p.class('design-article-summary').children(text),
 	tags: (h, screen, tags) =>
 		h.div
-			.class('stash-tags')
+			.class('design-article-tags')
 			.attr('aria-label', 'Note tags')
 			.children(Array.map(tags, entry => TagButton(h, screen, entry.tag, entry.count))),
-	thumbnail: (h, path) => h.img.class('stash-thumb').attrs({alt: '', loading: 'lazy', src: path})
+	thumbnail: (h, path) => h.img.class('design-article-thumb').attrs({alt: '', loading: 'lazy', src: path})
 }
 
 const App = StashApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))

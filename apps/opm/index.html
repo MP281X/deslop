@@ -10,19 +10,19 @@
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<link rel="manifest" href="/manifest.webmanifest" />
 
-		<link rel="stylesheet" href="/src/web/skeleton.css" />
+		<link rel="stylesheet" href="../../packages/components/src/web/startup.css" />
+		<link rel="stylesheet" href="../../packages/components/src/web/book-reader.css" />
 		<title>OPM</title>
 	</head>
 	<body>
-		<div id="root" style="height: 100dvh"></div>
-		<div class="opm-startup" role="status" aria-label="Loading chapters" aria-busy="true">
-			<div class="opm-skeleton-list" aria-hidden="true"></div>
-			<div class="opm-skeleton-list" aria-hidden="true"></div>
-			<div class="opm-page-placeholder" aria-hidden="true"></div>
+		<div id="root"></div>
+		<div class="design-startup" role="status" aria-label="Loading chapters" aria-busy="true">
+			<div class="design-start-list" aria-hidden="true"></div>
+			<div class="design-start-detail" aria-hidden="true"></div>
 		</div>
 		<script>
 			document
-				.querySelector('.opm-startup')
+				.querySelector('.design-startup')
 				.toggleAttribute('data-detail', new URLSearchParams(location.search).has('chapter'))
 		</script>
 		<script type="module" src="/src/web/main.ts"></script>

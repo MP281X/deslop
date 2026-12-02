@@ -11,19 +11,19 @@
 		<link rel="manifest" href="/manifest.webmanifest" />
 
 		<link rel="preload" href="/api/account" as="fetch" crossorigin />
-		<link rel="stylesheet" href="/src/web/skeleton.css" />
+		<link rel="stylesheet" href="../../packages/components/src/web/startup.css" />
 		<title>Deploy</title>
 	</head>
 	<body>
-		<div id="root" style="height: 100dvh"></div>
-		<div class="deploy-startup" aria-label="Loading Deploy" role="status">
-			<div class="deploy-initial-list" aria-hidden="true"></div>
-			<div class="deploy-initial-detail" aria-hidden="true"></div>
+		<div id="root"></div>
+		<div class="design-startup" aria-label="Loading Deploy" role="status">
+			<div class="design-start-list" aria-hidden="true"></div>
+			<div class="design-start-detail" aria-hidden="true"></div>
 		</div>
 		<script>
 			const query = new URLSearchParams(location.search)
 			document
-				.querySelector('.deploy-startup')
+				.querySelector('.design-startup')
 				.toggleAttribute('data-detail', query.has('app') && query.get('pane') !== 'apps')
 		</script>
 		<script type="module" src="/src/web/main.ts"></script>

@@ -2,11 +2,10 @@ import {Mount} from '@effect/ui'
 import type {View} from '@effect/ui'
 import type {Html} from '@effect/ui/html'
 
-import {Boolean, Effect, Exit, Function, HashSet, Schema, Stream, pipe} from 'effect'
+import {Effect, Exit, HashSet, Schema, Stream, pipe} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {colors, hues} from '@deslop/components/styles'
-import {styles, webStyle} from '@deslop/components/web'
+import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
 
 import type {OpmScreen} from '#app'
@@ -73,8 +72,6 @@ const CoverShape = Mount.makeStream('Opm/CoverShape', {args: {}}, (node: unknown
 	)
 })
 
-const muted = webStyle({color: styles.line.color})
-
 function CoverImage<M>(h: Html.H<M>, screen: OpmScreen, row: ChapterRow) {
 	const src = row.cover
 	if (src === undefined || !HashSet.has(screen.loadCovers, row.data.id)) return undefined
@@ -91,33 +88,30 @@ export const chapterDrawing: ChapterDrawing<Html.H<never>, PaneLeaf<View.Input<n
 	...webComponents<never>({hue: hues.opm}),
 	cover: (h, screen, row) =>
 		h.span
-			.class('opm-cover')
+			.class('design-book-reader-cover')
 			.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
 			.children(CoverImage(h, screen, row)),
-	grid: (h, _screen, tiles) => h.div.class('opm-grid').children(tiles),
+	grid: (h, _screen, tiles) => h.div.class('design-book-reader-grid').children(tiles),
 	tile: (h, screen, row) =>
 		screen.selection
 			.select(h.button, 'click', row.data.id)
 			.key(row.data.id)
-			.class('opm-tile')
+			.class('design-book-reader-tile')
 			.attr('type', 'button')
 			.children(
 				h.span
-					.class('opm-poster')
+					.class('design-book-reader-poster')
 					.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
 					.children(
 						CoverImage(h, screen, row),
 						row.progress !== undefined &&
 							h.span
-								.class('opm-progress')
-								.children(h.span.style({backgroundColor: colors.accent.opm, width: `${row.progress.ratio * 100}%`}))
+								.class('design-book-reader-progress')
+								.children(h.span.style({'--progress': `${row.progress.ratio * 100}%`}))
 					),
-				h.span
-					.class('opm-tile-title')
-					.style(Boolean.match(row.muted, {onFalse: Function.constant({}), onTrue: Function.constant(muted)}))
-					.children(row.data.title),
-				h.span.class('opm-tile-line').children(row.note),
-				row.arc !== '' && h.span.class('opm-tile-line').children(row.arc)
+				h.span.class('design-book-reader-tile-title', row.muted && 'design-muted').children(row.data.title),
+				h.span.class('design-book-reader-tile-line').children(row.note),
+				row.arc !== '' && h.span.class('design-book-reader-tile-line').children(row.arc)
 			)
 }
 

@@ -1,0 +1,58 @@
+html[data-design='house'] #root {
+	height: 100dvh;
+}
+.design-startup {
+	position: fixed;
+	inset: 44px 0 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	background: var(--design-canvas);
+	overflow: hidden;
+}
+#root:not(:empty) + .design-startup {
+	display: none;
+}
+.design-start-list,
+.design-start-detail {
+	margin: 12px;
+}
+.design-start-list {
+	width: min(45%, 160px);
+	background: var(--design-control);
+	mask: repeating-linear-gradient(to bottom, transparent 0 8px, #000 8px 17px, transparent 17px 32px);
+}
+.design-start-detail {
+	display: none;
+	background:
+		linear-gradient(var(--design-control) 0 0) 0 0 / 48% 16px no-repeat,
+		linear-gradient(var(--design-control) 0 0) 0 36px / 64% 10px no-repeat;
+}
+@media (width >= 800px), (width >= 640px) and (height >= 600px) {
+	.design-startup:has(.design-start-detail) {
+		grid-template-columns: min(45%, 400px) minmax(0, 1fr);
+	}
+	.design-start-detail {
+		display: block;
+		border-inline-start: 1px solid var(--design-rule);
+	}
+}
+@media (width < 640px), (640px <= width < 800px) and (height < 600px) {
+	.design-startup[data-detail] .design-start-list {
+		display: none;
+	}
+	.design-startup[data-detail] .design-start-detail {
+		display: block;
+	}
+}
+
+@media (prefers-color-scheme: dark) {
+	:root[data-design='house'] {
+		--design-canvas: #0b0b0d;
+		--design-surface: #101013;
+		--design-control: #17171b;
+		--design-raised: #17171b;
+		--design-rule: #26262c;
+		--design-ink: #ededf0;
+		--design-secondary: #8e8e99;
+	}
+}

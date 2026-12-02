@@ -9,19 +9,20 @@
 		<link rel="manifest" href="/manifest.webmanifest" />
 		<link rel="icon" href="/src/web/icon.svg" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-		<link rel="stylesheet" href="/src/web/skeleton.css" />
+		<link rel="stylesheet" href="../../packages/components/src/web/startup.css" />
+		<link rel="stylesheet" href="../../packages/components/src/web/boarding-pass.css" />
 		<title>Trips</title>
 	</head>
 	<body>
 		<div id="root"></div>
-		<div class="trips-startup" aria-label="Loading Trips" role="status" aria-busy="true">
-			<div class="trips-skeleton-list" aria-hidden="true"></div>
-			<div class="trips-skeleton-board" aria-hidden="true"></div>
+		<div class="design-startup" aria-label="Loading Trips" role="status" aria-busy="true">
+			<div class="design-start-list" aria-hidden="true"></div>
+			<div class="design-start-detail" aria-hidden="true"></div>
 		</div>
 		<script>
 			const pane = new URLSearchParams(location.search).get('pane')
 			document
-				.querySelector('.trips-startup')
+				.querySelector('.design-startup')
 				.toggleAttribute(
 					'data-detail',
 					pane === 'detail' || (pane !== 'list' && /^\/(day|flight)\//.test(location.pathname))

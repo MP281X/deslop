@@ -97,7 +97,15 @@ const Screen = Component.define({
 			prompt: denialOf(model.people, model.denying)
 		}
 		// Auth draws its own refusals and its own missing page, so the shell has none to put in their place.
-		const answered = {reads: [], routeMissing: false} as const
+		const answered = {
+			reads: [],
+			routeMissing: false,
+			stale: Array.some(
+				[model.account, model.people, model.sessions],
+				(read: AsyncResult.AsyncResult<unknown, unknown>) =>
+					AsyncResult.isFailure(read) && Option.isSome(AsyncResult.value(read))
+			)
+		} as const
 		if (!isHome(model.route)) return {...answered, back: open.back, kind: 'not-found'} as const
 		if (AsyncResult.isInitial(model.account)) {
 			return {

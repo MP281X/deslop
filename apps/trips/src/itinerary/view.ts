@@ -12,6 +12,7 @@ import type {TripsScreen} from '#app'
 
 import type {FlightRow, Itinerary} from '#itinerary/screen.ts'
 import type {Hero} from '#itinerary/shared.ts'
+import type {BoardingPass} from '#pass/screen.ts'
 import {heroStatus} from '#pass/screen.ts'
 
 const CLIP = {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'} as const
@@ -30,6 +31,8 @@ export const ACROSS = {alignItems: 'center', display: 'flex', flexDirection: 'ro
 
 // The pieces the hosts draw differently: the sheet that takes a booking and, on the web, how the detail makes room for the next step on a half-folded screen.
 export type TripsUi<H, C, S> = Components<H, C, S> & {
+	timeline?: (host: H, pass: BoardingPass, notice: readonly PaneLeaf<C>[]) => PaneLeaf<C>
+	ticket?: (host: H, pass: BoardingPass) => PaneLeaf<C>
 	booking: (host: H, screen: TripsScreen) => SheetOptions<C>
 	measureRoute?: ReturnType<typeof routeMeasure>
 	// The boarding pass's parts, with the next step alone above the half fold when there is one.
@@ -124,7 +127,10 @@ export function flightRow<H, C, S>(
 	options: {wide: boolean; activeId?: string; canDelete?: boolean; fit?: Component.Headless.Parts<typeof RouteFit>}
 ) {
 	const target = row.target
-	const title = Boolean.match(options.wide, {onFalse: () => row.item.title, onTrue: () => row.short ?? row.item.title})
+	const title = Boolean.match(options.wide && ui.ticket === undefined, {
+		onFalse: () => row.item.title,
+		onTrue: () => row.short ?? row.item.title
+	})
 	return ui.row(host, {
 		...Boolean.match(options.fit?.clips === true, {
 			onFalse: () => ({

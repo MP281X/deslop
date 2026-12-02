@@ -13,7 +13,7 @@ export default {
 		infoPlist: {ITSAppUsesNonExemptEncryption: false},
 		supportsTablet: true
 	},
-	name: 'scope',
+	name: 'Scope',
 	orientation: 'default',
 	platforms: ['ios'],
 	scheme: origins.scheme,

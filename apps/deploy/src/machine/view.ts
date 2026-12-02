@@ -5,6 +5,7 @@ import {sectionRows} from '@deslop/components/components'
 import type {DeployScreen} from '#app'
 import type {DeployUi} from '#view'
 
+import {ownerOf} from '#inventory/screen.ts'
 import {cpuPercentOf} from '#metrics/screen.ts'
 import {historyChart, historyNotices, workloadCharts} from '#metrics/view.ts'
 
@@ -44,6 +45,14 @@ export function workerTiles<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi
 	])
 }
 
+export function machineCharts<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
+	if (screen.machine?.usage === undefined || screen.historyLoading) return []
+	return [
+		...workloadCharts(host, screen, ui, Option.getOrUndefined(ownerOf(screen.detail?.item))),
+		historyChart(host, screen, ui, screen.machine.diskReadings, [], 'Disk')
+	]
+}
+
 export function overview<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
 	if (screen.machine === undefined) return undefined
 	const diskReadings: NonNullable<DeployScreen['machine']>['diskReadings'] = screen.machine.diskReadings
@@ -62,11 +71,16 @@ export function overview<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H,
 		})
 	})
 	return [
-		...Option.toArray(Option.fromUndefinedOr(workerTiles(host, screen, ui))),
-		...workloadCharts(host, screen, ui),
-		...Boolean.match(screen.historyLoading || screen.machine.usage === undefined, {
-			onFalse: () => [historyChart(host, screen, ui, diskReadings, [], 'Disk')],
-			onTrue: () => []
+		...Boolean.match(ui.machineTable === undefined, {
+			onFalse: () => [],
+			onTrue: () => [
+				...Option.toArray(Option.fromUndefinedOr(workerTiles(host, screen, ui))),
+				...workloadCharts(host, screen, ui),
+				...Boolean.match(screen.historyLoading || screen.machine?.usage === undefined, {
+					onFalse: () => [historyChart(host, screen, ui, diskReadings, [], 'Disk')],
+					onTrue: () => []
+				})
+			]
 		}),
 		...historyNotices(host, screen, ui),
 		...sectionRows(host, ui, 'details', 'Details', [

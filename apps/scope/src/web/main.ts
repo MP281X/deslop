@@ -1,5 +1,3 @@
-import './styles.css'
-
 import {Mount, Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {BrowserHost, Html} from '@effect/ui/html'
@@ -7,7 +5,7 @@ import {BrowserHost, Html} from '@effect/ui/html'
 import {Array, Boolean, Effect, Function, Layer, MutableRef, Option, Schema, Stream} from 'effect'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {colors, hues} from '@deslop/components/styles'
+import {hues} from '@deslop/components/styles'
 import {Icon, WatchLayout, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
@@ -19,7 +17,7 @@ import {Workspace} from '#view'
 import type {ScopeUi} from '#view'
 
 import {TelemetryError, locatorOf, spanKey} from '#telemetry/contract.ts'
-import {BAR_FILL, LANE} from '#traces/screen.ts'
+import {LANE} from '#traces/screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from '#traces/shared.ts'
 
 const NavigateSpans = Mount.makeStream(
@@ -54,17 +52,17 @@ const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 	...webComponents<never>({hue: hues.scope}),
 	chart(h, screen, chart) {
 		return h.div
-			.class('scope-waterfall')
+			.class('design-waterfall')
 			.onMount(NavigateSpans({spans: chart.spans}))
 			.children(
 				h.div
-					.class('scope-axis')
+					.class('design-waterfall-axis')
 					.attr('aria-hidden', 'true')
 					.children(
 						Array.map(chart.ticks, tick =>
 							h.span
 								.key(`${tick.ratio}`)
-								.style({left: `${tick.ratio * 100}%`})
+								.style({'--left': `${tick.ratio * 100}%`})
 								.children(tick.label)
 						)
 					),
@@ -73,15 +71,15 @@ const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 						h.div,
 						Mount.map(WatchLayout({}), size => resized(size.width))
 					)
-					.class('scope-lanes')
+					.class('design-waterfall-lanes')
 					.attrs({'aria-label': 'Spans', role: 'group'})
-					.style({height: `${chart.height}px`})
+					.style({'--height': `${chart.height}px`})
 					.children(
 						Array.map(chart.bars, bar =>
 							screen
 								.selectSpan(h.button, 'click', locatorOf(bar.span))
 								.key(spanKey(bar.span))
-								.class('scope-mark')
+								.class('design-waterfall-mark')
 								.attrs({
 									'aria-current': Boolean.match(bar.selected, {
 										onFalse: Function.constUndefined,
@@ -92,28 +90,25 @@ const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 									title: bar.description,
 									type: 'button'
 								})
-								.style({left: `${bar.hit.left}px`, top: `${bar.lane * LANE}px`, width: `${bar.hit.width}px`})
+								.style({
+									'--left': `${bar.hit.left}px`,
+									'--top': `${bar.lane * LANE}px`,
+									'--width': `${bar.hit.width}px`
+								})
 								.children(
 									h.span
-										.class('scope-bar', bar.failed && 'scope-bar-failed')
+										.class('design-waterfall-bar', bar.failed && 'design-waterfall-bar-failed')
 										.attr('aria-hidden', 'true')
-										.style({
-											backgroundColor: Boolean.match(bar.failed, {
-												onFalse: Function.constant(`light-dark(${colors.accent.scope}, ${BAR_FILL})`),
-												onTrue: Function.constant(colors.error)
-											}),
-											left: `${bar.left - bar.hit.left}px`,
-											width: `${bar.bar}px`
-										})
+										.style({'--left': `${bar.left - bar.hit.left}px`, '--width': `${bar.bar}px`})
 										.children(bar.place === 'inside' && h.span.children(bar.label)),
 									bar.place !== 'inside' &&
 										h.span
-											.class('scope-after')
+											.class('design-waterfall-after')
 											.attr('aria-hidden', 'true')
 											.style(
 												Boolean.match(bar.place === 'before', {
-													onFalse: () => ({left: `${bar.left - bar.hit.left + bar.bar + 4}px`}),
-													onTrue: () => ({right: `${bar.hit.width - (bar.left - bar.hit.left) + 4}px`})
+													onFalse: () => ({'--left': `${bar.left - bar.hit.left + bar.bar + 4}px`}),
+													onTrue: () => ({'--right': `${bar.hit.width - (bar.left - bar.hit.left) + 4}px`})
 												})
 											)
 											.children(bar.label)
@@ -122,14 +117,11 @@ const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 					)
 			)
 	},
-	chevron: h => h.span.style({color: colors.secondary, display: 'flex'}).children(Icon(h, 'chevron.down', 14)),
+	chevron: h => h.span.class('design-disclosure').children(Icon(h, 'chevron.down', 14)),
 	code: {fontFamily: 'ui-monospace, "SF Mono", "Geist Mono Variable", monospace', overflowWrap: 'anywhere'},
 	entry: (h, id, title, row) => h.div.key(id).attr('title', title).children(row),
 	link: (h, _screen, field, style) =>
-		h.a
-			.attrs({href: field.url, rel: 'noreferrer', target: '_blank'})
-			.style({...webStyle(style), textDecoration: 'underline'})
-			.children(field.value),
+		h.a.attrs({href: field.url, rel: 'noreferrer', target: '_blank'}).style(webStyle(style)).children(field.value),
 	resizable: true
 }
 

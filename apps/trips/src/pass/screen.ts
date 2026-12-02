@@ -103,8 +103,9 @@ export function boardingPass(
 			]
 		})
 	)
+	const date = dateOf(flight)
 	return {
-		airline: `${flight.airline} · ${titleOf(flight)}`,
+		airline: flight.airline,
 		airlineCode: flight.airlineCode,
 		connection: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(day.next), to => {
@@ -120,6 +121,7 @@ export function boardingPass(
 				})
 			})
 		),
+		date,
 		facts: pipe(
 			facts,
 			Array.some(fact => Option.isSome(fact.value)),
@@ -129,6 +131,7 @@ export function boardingPass(
 					Array.map(facts, fact => ({label: fact.label, value: Option.getOrElse(fact.value, Function.constant('—'))}))
 			})
 		),
+		flightNumber: titleOf(flight),
 		from: {
 			city: cityOf(flight.from),
 			code: codeOf(flight.from),
@@ -136,7 +139,7 @@ export function boardingPass(
 			time: Option.getOrElse(times.value, Function.constant(''))
 		},
 		hero: day.hero,
-		line: `${dateOf(flight)} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
+		line: `${date} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
 		note: Option.getOrUndefined(
 			pipe(
 				drive,

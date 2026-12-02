@@ -198,6 +198,7 @@ export default defineConfig({
 				cache: {input: [{auto: true}, '!.fallow/**', '!**/dist/**']},
 				command: [
 					'vp fmt --list-different',
+					'coding-standards app-styles',
 					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/*/template/**"',
 					'vp lint tools/create-app/template tools/create-package/template --report-unused-disable-directives-severity=off',
 					'vp run fallow'
@@ -230,6 +231,7 @@ export default defineConfig({
 				command: [
 					// The tactics print first, so a step that fails below leaves them above its diagnostics, for the agent fixing it.
 					'coding-standards tactics',
+					'coding-standards app-styles',
 					// CI installs with a frozen lockfile, so a manifest edit must carry its lockfile.
 					'vp install',
 					// Before the lint too, so a lint error that stops the run still leaves every file formatted.

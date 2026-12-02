@@ -2,7 +2,7 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Console, Effect, FileSystem, Path, Schema, pipe} from 'effect'
+import {Array, Console, Effect, FileSystem, Option, Path, Schema, String, pipe} from 'effect'
 
 import {Command} from 'effect/cli'
 
@@ -15,10 +15,44 @@ const TACTICS = `Fix each diagnostic at the cause its message names:
 type Manifest = typeof Manifest.Type
 const Manifest = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
 
+const checkAppStyles = Effect.fnUntraced(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	yield* pipe(
+		yield* fs.readDirectory('apps'),
+		Array.filter(app => app !== 'portfolio'),
+		Effect.forEach(
+			app =>
+				Effect.gen(function* () {
+					const root = path.join('apps', app)
+					const html = yield* fs.readFileString(path.join(root, 'index.html'))
+					if (
+						Array.some(yield* fs.readDirectory(path.join(root, 'src'), {recursive: true}), String.endsWith('.css')) ||
+						Option.isSome(String.match(/<style\b|\sstyle\s*=/iu)(html)) ||
+						Array.some(
+							Array.fromIterable(String.matchAll(/<link\b[^>]*>/giu)(html)),
+							link =>
+								Option.isSome(String.match(/\brel\s*=\s*["']stylesheet["']/iu)(link[0])) &&
+								Option.isNone(
+									String.match(/\bhref=["']\.\.\/\.\.\/packages\/components\/src\/web\/[a-z-]+\.css["']/u)(link[0])
+								)
+						)
+					) {
+						return yield* Effect.fail(
+							`${root}: draw web styles in packages/components/src/web, not app stylesheets or inline HTML styles.`
+						)
+					}
+				}),
+			{concurrency: 1}
+		)
+	)
+})
+
 const command = pipe(
 	Command.make('coding-standards'),
 	Command.withDescription('Lint tactics'),
 	Command.withSubcommands([
+		Command.make('app-styles', {}, checkAppStyles),
 		Command.withDescription(
 			Command.make('tactics', {}, () => Console.log(TACTICS)),
 			'Print lint tactics for diagnostics autofix leaves'

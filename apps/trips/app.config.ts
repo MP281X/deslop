@@ -30,7 +30,7 @@ export default {
 		supportsTablet: false,
 		usesBroadcastPushNotifications: true
 	},
-	name: tripsVariant('trips', 'trips dev'),
+	name: tripsVariant('Trips', 'Trips Dev'),
 	orientation: 'default',
 	platforms: ['ios'],
 	plugins: ['expo-secure-store', 'expo-notifications', '@bacons/apple-targets'],

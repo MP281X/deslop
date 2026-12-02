@@ -204,3 +204,18 @@ export const styles = {
 	titleLine: {alignItems: 'center', display: 'flex', flexDirection: 'row', gap: 6, minWidth: 0},
 	workspaceTitle: {color: colors.ink, fontSize: 34, fontWeight: '700', lineHeight: 39}
 } as const satisfies Readonly<Record<string, Native.TextStyle>>
+
+const rule = {borderColor: colors.rule, borderRadius: 0, borderStyle: 'solid', borderWidth: 1} as const
+
+export const workbenchStyles = {
+	...styles,
+	card: {...styles.card, ...rule},
+	control: {...styles.control, ...rule, minHeight: 28},
+	field: {...styles.field, borderRadius: 0},
+	groupHeading: {...styles.groupHeading, fontSize: 12, paddingBottom: 5, paddingInline: 12, paddingTop: 5},
+	headline: {...styles.headline, fontSize: 22, lineHeight: 28},
+	row: {...styles.row, gap: 8, minHeight: 32, paddingInline: 12},
+	rowBody: {...styles.rowBody, paddingBlock: 4},
+	tile: {...styles.tile, ...rule, padding: 12},
+	title: {...styles.title, fontSize: 13, lineHeight: 18}
+} as const
