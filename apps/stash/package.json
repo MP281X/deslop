@@ -14,10 +14,12 @@
 		"bin"
 	],
 	"type": "module",
-	"sideEffects": false,
-	"main": "src/iphone/main.ts",
+	"sideEffects": [
+		"./src/iphone/main.ts"
+	],
+	"main": ".expo/entry.ts",
 	"imports": {
-		"#activity/*": "./src/activity/*",
+		"#activities/*": "./src/activities/*",
 		"#app": "./src/app.ts",
 		"#listing/*": "./src/listing/*",
 		"#markdown/*": "./src/markdown/*",
@@ -36,9 +38,9 @@
 	},
 	"scripts": {
 		"build": "vp run build:server && vp run build:iphone",
-		"build:iphone": "node bin/iphone.ts",
+		"build:iphone": "deslop-iphone",
 		"build:server": "vp build && vp pack",
-		"iphone:prepare": "node bin/iphone.ts prepare",
+		"iphone:prepare": "deslop-iphone prepare",
 		"preview": "vp run build:server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js",
 		"test": "vp test --config ../../vite.config.ts"
 	},
@@ -65,9 +67,47 @@
 		"vite": "catalog:"
 	},
 	"config": {
+		"iphone": {
+			"auth": true,
+			"ios": {
+				"appleTeamId": "99K7MQUK7F",
+				"bundleIdentifier": "xyz.mp281x.stash",
+				"deploymentTarget": "26.0",
+				"entitlements": {
+					"aps-environment": "production",
+					"com.apple.security.application-groups": [
+						"group.xyz.mp281x.stash"
+					],
+					"keychain-access-groups": [
+						"$(AppIdentifierPrefix)group.xyz.mp281x.stash"
+					]
+				},
+				"icon": "./src/iphone/app.icon",
+				"infoPlist": {
+					"DeslopKeychainGroup": "$(AppIdentifierPrefix)group.xyz.mp281x.stash",
+					"NSSupportsLiveActivities": true
+				},
+				"supportsTablet": true
+			},
+			"name": "Stash",
+			"serverPlist": true,
+			"sharedSwift": {
+				"activities": [
+					"SaveActivityAttributes.swift"
+				],
+				"share": [
+					"ShareStore.swift"
+				]
+			}
+		},
 		"port": 5108
 	},
 	"engines": {
 		"node": ">=26"
+	},
+	"expo": {
+		"autolinking": {
+			"nativeModulesDir": "./src/modules"
+		}
 	}
 }

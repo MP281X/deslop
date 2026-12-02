@@ -6,8 +6,10 @@ import {appFile} from '#lib/app-file.ts'
 import {matches} from '#lib/ast.ts'
 
 const ROOT_FILE = /^(?:app\.config\.ts|fingerprint\.config\.js|metro\.config\.ts|vite\.config\.ts)$/u
+const NATIVE_FILE =
+	/^src\/(?:modules\/[^/]+-native\/plugins\.ts|targets\/(?:activities|share)\/expo-target\.config\.js)$/u
 // Folders whose files are not source the layout governs.
-const OUTSIDE_SRC = /^(?:\.expo|bin|dist|ios|modules|node_modules|public|targets)\//u
+const OUTSIDE_SRC = /^(?:\.expo|bin|dist|ios|node_modules|public)\//u
 const APP_FILE = /^src\/(?:app|contracts|reads|server|view)(?:\.test)?\.ts$/u
 const HOST_ENTRY = /^src\/(?:iphone|web)\/main\.ts$/u
 const HOST_FOLDER = /^src\/(?:iphone|web)\//u
@@ -20,7 +22,7 @@ const GENERIC_FILE = /^src\/[^/]+\/(?:common|constants|helpers|index|lib|types|u
 function problemWith(relative: string) {
 	if (matches(ROOT_FILE)(relative) || matches(OUTSIDE_SRC)(relative)) return undefined
 	if (!String.includes(relative, '/')) return "Keep the app's root to its configuration; code lives in src."
-	if (matches(APP_FILE)(relative) || matches(HOST_ENTRY)(relative)) return undefined
+	if (matches(APP_FILE)(relative) || matches(HOST_ENTRY)(relative) || matches(NATIVE_FILE)(relative)) return undefined
 	if (matches(HOST_FOLDER)(relative)) {
 		return 'Keep only main.ts in src/web and src/iphone: the runtime shell supplies sign-in, origin, session and router, and each screen draws once in its feature view.'
 	}

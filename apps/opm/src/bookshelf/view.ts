@@ -21,10 +21,10 @@ import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 import type {OpmUi} from '#view'
 
+import {ReaderReady} from '#activities/view.ts'
 import {Series, SERIES_NAMES} from '#chapters/contract.ts'
 import type {CoverHalf} from '#chapters/screen.ts'
 import type {ChapterRow} from '#library/screen.ts'
-import {ReaderReady} from '#push/view.ts'
 import {system, image, Reader, readerTitle} from '#reader/view.ts'
 
 // OPM's pixel-art mark.

@@ -1,6 +1,12 @@
 {
 	"$schema": "./node_modules/fallow/schema.json",
-	"entry": ["**/main.*", "apps/*/fingerprint.config.js", "apps/*/targets/*/expo-target.config.js"],
+	"entry": [
+		"**/main.*",
+		"apps/*/src/targets/*/expo-target.config.js",
+		"apps/*/src/push/iphone-config.ts",
+		"apps/*/src/modules/*/plugins.ts",
+		"tools/build/src/metro.ts"
+	],
 	"includeEntryExports": true,
 	"publicPackages": ["@deslop/coding-standards"],
 	"failOnParseError": true,
@@ -14,13 +20,11 @@
 					"tools/**",
 					"vite.config.ts",
 					"apps/*/{app,metro,vite}.config.ts",
-					"apps/*/fingerprint.config.js",
-					"apps/*/targets/*/expo-target.config.js",
-					"apps/*/bin/iphone.ts"
+					"apps/*/src/targets/*/expo-target.config.js",
+					"apps/*/src/push/iphone-config.ts",
+					"apps/*/src/modules/*/plugins.ts"
 				]
 			},
-			// Native update configuration is fingerprinted at its original path until the native layout moves.
-			{"name": "config", "patterns": ["packages/runtime/src/config/iphone.ts"]},
 			// An app organised by feature: each feature folder holds its contract and shared logic, its screen and view, and its server.
 			{
 				"name": "client",
@@ -48,12 +52,11 @@
 			}
 		],
 		"rules": [
-			{"from": "config", "allow": ["config"]},
 			{"from": "client", "allow": ["client", "shared"]},
 			{"from": "shared", "allow": ["shared"]},
 			{"from": "entry", "allow": ["entry", "transport", "server", "shared"]},
 			{"from": "transport", "allow": ["transport", "server", "shared"]},
-			{"from": "server", "allow": ["server", "shared", "config"]}
+			{"from": "server", "allow": ["server", "shared"]}
 		],
 		// Configuration, files and stores are the server's; shared code also holds no client state.
 		"calls": {
@@ -95,9 +98,11 @@
 		// Each app names its own contract groups; the same name in two apps is two separate APIs.
 		{"file": "apps/*/src/contracts.ts", "exports": ["RpcContracts"]},
 		{"file": "apps/*/src/push/contract.ts", "exports": ["PushRpcs"]},
-		// Expo's fingerprint and apple-targets load these configurations by file name, not through an import.
-		{"file": "apps/*/fingerprint.config.js", "exports": ["*"]},
-		{"file": "apps/*/targets/*/expo-target.config.js", "exports": ["*"]}
+		// Expo and Metro load these entries through the generated app and target configs.
+		{"file": "apps/*/src/targets/*/expo-target.config.js", "exports": ["*"]},
+		{"file": "apps/*/src/push/iphone-config.ts", "exports": ["iphoneVariant"]},
+		{"file": "apps/*/src/modules/*/plugins.ts", "exports": ["appleTargets"]},
+		{"file": "tools/build/src/metro.ts", "exports": ["iphoneMetro"]}
 	],
 	"ignorePatterns": ["**/*.gen.ts", "tools/*/template/**", "!tools/build/**"],
 	"overrides": [

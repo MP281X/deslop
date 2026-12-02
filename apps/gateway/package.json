@@ -13,8 +13,10 @@
 		"dist"
 	],
 	"type": "module",
-	"sideEffects": false,
-	"main": "src/iphone/main.ts",
+	"sideEffects": [
+		"./src/iphone/main.ts"
+	],
+	"main": ".expo/entry.ts",
 	"imports": {
 		"#ai-metering/*": "./src/ai-metering/*",
 		"#ai-proxy/*": "./src/ai-proxy/*",
@@ -35,9 +37,9 @@
 	},
 	"scripts": {
 		"build": "vp run build:server && vp run build:iphone",
-		"build:iphone": "node bin/iphone.ts",
+		"build:iphone": "deslop-iphone",
 		"build:server": "vp build && vp pack",
-		"iphone:prepare": "node bin/iphone.ts prepare",
+		"iphone:prepare": "deslop-iphone prepare",
 		"preview": "vp run build:server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js",
 		"test": "vp test --config ../../vite.config.ts"
 	},
@@ -62,9 +64,24 @@
 		"vite": "catalog:"
 	},
 	"config": {
+		"iphone": {
+			"auth": true,
+			"icon": "./src/iphone/app.icon",
+			"ios": {
+				"bundleIdentifier": "xyz.mp281x.gateway",
+				"deploymentTarget": "26.0",
+				"supportsTablet": true
+			},
+			"name": "Gateway"
+		},
 		"port": 5103
 	},
 	"engines": {
 		"node": ">=26"
+	},
+	"expo": {
+		"autolinking": {
+			"nativeModulesDir": "./src/modules"
+		}
 	}
 }

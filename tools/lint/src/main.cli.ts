@@ -5,6 +5,7 @@ import {NodeRuntime, NodeServices} from '@effect/platform-node'
 import {Array, Console, Effect, FileSystem, Option, Path, Schema, String, pipe} from 'effect'
 
 import {Command} from 'effect/cli'
+import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 // Printed before formatting and lint, for the agent fixing the diagnostics.
 const TACTICS = `Fix each diagnostic at the cause its message names:
@@ -48,11 +49,84 @@ const checkAppStyles = Effect.fnUntraced(function* () {
 	)
 })
 
+function nativePlacement(file: string) {
+	const [, name, relative] = pipe(
+		file,
+		String.match(/^(?:apps\/([^/]+)|tools\/create-app\/template)\/(.+)$/u),
+		Option.getOrElse(() => [])
+	)
+	if (relative === undefined) return undefined
+	const module = `src/modules/${name ?? 'template-app'}-native/`
+	if (
+		Option.isSome(
+			String.match(
+				relative,
+				/^(?:app\.config\.[^/]+|metro\.config\.[^/]+|fingerprint\.config\.[^/]+|bin\/iphone\.ts)$/u
+			)
+		)
+	) {
+		return 'Remove the checked-in Expo/Metro/fingerprint/entry file; tools/build generates it.'
+	}
+	if (
+		String.endsWith(relative, '.swift') &&
+		(!String.startsWith(relative, module) ||
+			Option.isNone(String.match(String.slice(relative, String.length(module)), /^(?:ios|activities|share)\//u)))
+	) {
+		return `Put Swift sources in ${module} under ios, activities or share according to which target compiles them.`
+	}
+	if (
+		String.startsWith(relative, 'modules/') ||
+		(String.startsWith(relative, 'src/modules/') && !String.startsWith(relative, module))
+	) {
+		return `Put the native module in ${module}.`
+	}
+	if (
+		String.startsWith(relative, 'targets/') ||
+		(String.startsWith(relative, 'src/targets/') &&
+			Option.isNone(String.match(relative, /^src\/targets\/(?:activities|share)\//u)))
+	) {
+		return 'Put target descriptors and assets in src/targets/activities or src/targets/share.'
+	}
+	return undefined
+}
+
+const checkAppNative = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+	const files = yield* spawner.string(
+		ChildProcess.make('git', [
+			'ls-files',
+			'-z',
+			'--cached',
+			'--others',
+			'--exclude-standard',
+			'--',
+			'apps',
+			'tools/create-app/template'
+		])
+	)
+	const findings = yield* pipe(
+		files,
+		String.split('\0'),
+		Effect.forEach(
+			Effect.fnUntraced(function* (file) {
+				const message = nativePlacement(file)
+				if (message === undefined || !(yield* fs.exists(file))) return Option.none()
+				return Option.some(`${file}: ${message}`)
+			}),
+			{concurrency: 1}
+		),
+		Effect.map(Array.getSomes)
+	)
+	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
+})
+
 const command = pipe(
 	Command.make('coding-standards'),
 	Command.withDescription('Lint tactics'),
 	Command.withSubcommands([
 		Command.make('app-styles', {}, checkAppStyles),
+		Command.make('app-native', {}, () => checkAppNative),
 		Command.withDescription(
 			Command.make('tactics', {}, () => Console.log(TACTICS)),
 			'Print lint tactics for diagnostics autofix leaves'

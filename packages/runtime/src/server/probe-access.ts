@@ -1,6 +1,6 @@
 import {Array, Schema} from 'effect'
 
-import {IPHONE_UPDATE_PATH} from '#config/iphone.ts'
+import {IPHONE_UPDATE_PATH} from '#shared/iphone-update-path.ts'
 
 type Caller = typeof Caller.Type
 export const Caller = Schema.Literals(['anonymous', 'member'])

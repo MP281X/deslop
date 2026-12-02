@@ -1,9 +1,11 @@
 {
 	"name": "@deslop/build",
 	"private": true,
+	"bin": {
+		"deslop-iphone": "./src/iphone.ts"
+	},
 	"type": "module",
 	"exports": {
-		"./iphone": "./src/iphone.ts",
 		"./metro": "./src/metro.ts",
 		"./vite": "./src/vite.ts"
 	},

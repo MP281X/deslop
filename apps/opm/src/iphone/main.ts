@@ -22,11 +22,11 @@ import {OpmApp} from '#app'
 import {OpmReads, layerOpm, ChapterTokens} from '#reads'
 import {Workspace} from '#view'
 
+import {linkScheme, tokens} from '#activities/view.ts'
 import {drawingFor} from '#bookshelf/view.ts'
 import type {ChapterLeaf, ReaderNeeds} from '#bookshelf/view.ts'
 import {layerPageFiles} from '#downloads/screen.ts'
 import {OpmRoute, chapterLink, targetOf} from '#library/screen.ts'
-import {linkScheme, tokens} from '#push/view.ts'
 
 const App = OpmApp(Native.vocabulary, (h, screen) =>
 	NativeTheme(h, scheme =>

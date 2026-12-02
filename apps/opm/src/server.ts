@@ -6,10 +6,10 @@ import {layerRpc} from '@deslop/runtime/server/http'
 
 import {RpcContracts} from '#contracts'
 
+import {Push} from '#activities/server.ts'
 import {chaptersHandlers} from '#chapters/handlers.ts'
 import {Chapters} from '#chapters/server.ts'
 import {pushHandlers} from '#push/handlers.ts'
-import {Push} from '#push/server.ts'
 import icon from '#web/icon.svg'
 
 runApp({

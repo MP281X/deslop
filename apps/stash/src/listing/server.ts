@@ -26,7 +26,7 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import type {Query} from './queries.ts'
 import {listingQueries} from './queries.ts'
 
-import {saveState} from '#activity/contract.ts'
+import {saveState} from '#activities/contract.ts'
 import {queryWords} from '#notes/content.ts'
 import {NoteDestination, NoteDetail, NoteItem, NotesCursor, NotesError} from '#notes/contract.ts'
 import type {NotesEvent, NoteChangeVersion, NoteId} from '#notes/contract.ts'

@@ -2,11 +2,11 @@ import {Array, Effect, FileSystem, HashMap, Option, Path, Result, Schema, String
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {IPHONE_UPDATE_PATH} from '#config/iphone.ts'
 import type {Auth} from '#server/auth.ts'
 import {packageRoot} from '#server/package.ts'
 import {failureOptions} from '#shared/auth.ts'
 import {IPHONE_EXPORT_DIRECTORY, IPhoneExport} from '#shared/iphone-export.ts'
+import {IPHONE_UPDATE_PATH} from '#shared/iphone-update-path.ts'
 
 export const registerIPhoneUpdates = Effect.fnUntraced(function* (
 	router: HttpRouter.HttpRouter,
