@@ -4,7 +4,7 @@ import {Component, Mount, UiSchema} from 'effect/ui'
 import {Html, HtmlKeyboard} from 'effect/ui/html'
 import {Dialog, DialogEvents} from 'effect/ui/kit'
 
-import {focusedIndex, watch} from './layout.ts'
+import {focusedIndex, rememberPaletteOpener, watch} from './layout.ts'
 
 import type {Absent, PaletteAction, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
 
@@ -39,7 +39,7 @@ const Message = UiSchema.TaggedEnum({
 	Opened: {}
 })
 
-const OpenOnShortcut = Mount.makeStream('OpenActionPalette', {args: {}}, () =>
+const OpenOnShortcut = Mount.makeStream('OpenActionPalette', {args: {}}, (frame: HTMLDivElement) =>
 	watch<ReturnType<typeof Message.Opened>>(out => {
 		function open(event: KeyboardEvent) {
 			if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey) return
@@ -54,6 +54,7 @@ const OpenOnShortcut = Mount.makeStream('OpenActionPalette', {args: {}}, () =>
 			}
 			if (document.querySelector(OVERLAY) !== null) return
 			event.preventDefault()
+			rememberPaletteOpener(frame, document.activeElement)
 			Queue.offerUnsafe(out, Message.Opened())
 		}
 		document.addEventListener('keydown', open)
@@ -140,7 +141,7 @@ const Palette = Html.component({
 					{preventDefault: true}
 				)
 		)
-		const shortcuts = p.part(el => el.onMount(OpenOnShortcut({})))
+		const shortcuts = p.part('div', el => el.onMount(OpenOnShortcut({})))
 		return p.child(Dialog, {
 			onEmit: event => {
 				if (DialogEvents.isAnyOf(['RequestedClose'])(event)) return Message.Closed()
@@ -178,7 +179,7 @@ export function ActionPalette<M>(h: Html.H<M>, commands: readonly PaletteAction[
 	return Palette(h, {
 		key: 'action-palette',
 		view: palette => {
-			const frame = palette.shortcuts(h.div.style({display: 'contents'}))
+			const frame = palette.shortcuts(h.div.attr('data-design-action-palette', '').style({display: 'contents'}))
 			const portal = palette.dialog.portal(h.div)
 			if (portal === undefined) return frame
 

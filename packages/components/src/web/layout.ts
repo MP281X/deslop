@@ -527,6 +527,16 @@ export const NavigateMenu = Mount.makeStream(
 
 type FocusedField = {field: HTMLInputElement; form: HTMLFormElement}
 
+const paletteOpeners = new WeakMap<HTMLElement, HTMLElement>()
+
+export function rememberPaletteOpener(frame: HTMLElement, active: Element | null) {
+	if (active instanceof HTMLElement && active !== frame.ownerDocument.body) {
+		paletteOpeners.set(frame, active)
+	} else {
+		paletteOpeners.delete(frame)
+	}
+}
+
 // Capture the opener before the browser closes its popover and moves focus into the dialog.
 export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {args: {}}, (node: HTMLElement) =>
 	watch<never>(() => {
@@ -555,6 +565,13 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 					}
 				}
 				if (!(active instanceof HTMLElement) || active === document.body) return
+				// Actions is closing; its temporary focus target won't be there when the sheet closes.
+				const palette = active.closest<HTMLElement>('[data-design-action-palette]')
+				if (palette !== null && node.contains(palette)) {
+					const opener = paletteOpeners.get(palette)
+					if (opener !== undefined) openers.set(dialog, opener)
+					return
+				}
 				const opener = Option.match(Option.fromNullishOr(active.closest<HTMLElement>('.design-menu')), {
 					onNone: () => active,
 					onSome: menuReturn
