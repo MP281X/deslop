@@ -132,7 +132,7 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 						)
 					)
 			},
-			loadingNote: () => system.Progress<never>(),
+			loadingNote: () => (!view.hideInitialPlaceholder || view.interactiveNote) && system.Progress<never>(),
 			meta: (_h, note) =>
 				system
 					.Stack<never>()
@@ -201,7 +201,7 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 											h,
 											system,
 											entry.item,
-											stash.selection,
+											{...stash.selection, select: stash.openNativeNote},
 											entry.logo,
 											entry.picture !== undefined &&
 												pictures.Picture(h, {
@@ -221,7 +221,9 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 							.column()
 							.prop('modifiers', [{$type: 'textSelection', value: true}, ...handoff(stash)])
 							.children(
-								options.detail?.state.state === 'loading' && system.Progress<never>(),
+								options.detail?.state.state === 'loading' &&
+									(!stash.hideInitialPlaceholder || stash.interactiveNote) &&
+									system.Progress<never>(),
 								(options.detail?.state.state === 'failed' || options.detail?.state.state === 'stale') &&
 									unavailable(system, options.detail.state.text, 'Retry', options.detail.state.retry),
 								options.detail !== undefined && paneChildren(options.detail.content)

@@ -59,6 +59,7 @@ export const notesFields = {
 	draft: Schema.String,
 	gallery: ReadGallery,
 	generation: Schema.UndefinedOr(Schema.Int),
+	interactiveNote: Schema.optionalKey(NoteId),
 	kind: Schema.UndefinedOr(Kind),
 	notes: ReadNotes,
 	pending: Schema.Boolean,

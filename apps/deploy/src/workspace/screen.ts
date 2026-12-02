@@ -56,6 +56,7 @@ export const Model = Schema.Struct({
 	effectiveApp: Schema.Option(AppId),
 	executing: Schema.Boolean,
 	implicitDetailVisible: Schema.Boolean,
+	interactiveHistory: Schema.optionalKey(Schema.Literal(true)),
 	logPane: Schema.Boolean,
 	requested: Schema.Array(Acknowledgment),
 	route: DeployRoute,
@@ -79,8 +80,9 @@ export const Message = UiSchema.TaggedEnum({
 	Operation: {operation: Operation, requested: Requested},
 	OperationDone: {requested: Schema.Option(Requested)},
 	OperationFailed: {error: Schema.String},
-	Range: {range: TimeFrame},
-	Route: {motion: Schema.UndefinedOr(SelectionMotion), route: DeployRoute}
+	Range: {native: Schema.optionalKey(Schema.Literal(true)), range: TimeFrame},
+	Route: {motion: Schema.UndefinedOr(SelectionMotion), route: DeployRoute},
+	Select: {...inventoryMessages.Select, native: Schema.optionalKey(Schema.Literal(true))}
 })
 
 export function liveRequest(ack: Acknowledgment, now: DateTime.Utc) {
@@ -211,6 +213,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			Option.getOrUndefined
 		),
 		id,
+		interactiveHistory: model.interactiveHistory === true,
 		inventoryFailed: Option.contains(inventoryState, 'failed'),
 		list,
 		listStatus: Boolean.match(isSavedRead(model.inventory), {

@@ -24,6 +24,7 @@ export type AuthUi<H, C, S> = Components<H, C, S> & {
 		draw: () => PaneLeaf<C>
 	) => PaneLeaf<C>
 	avatar: (host: H, avatar: Avatar, size: number) => PaneLeaf<C>
+	hideColdPerson?: boolean
 	line: (host: H, text: string, role: LineRole) => PaneLeaf<C>
 	// The web's list header shows the app's pixel-art mark; the iPhone has none.
 	mark: string | Absent

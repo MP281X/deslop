@@ -114,11 +114,11 @@ const Screen = Component.define({
 		const screen = screenOf(model, p.props.now)
 		return {
 			...screen,
-			choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
+			choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2], native?: true) =>
 				el.on(event, value => {
 					const action = id(value)
 					if (action === undefined) return undefined
-					if (Schema.is(TimeFrame)(action)) return Message.Range({range: action})
+					if (Schema.is(TimeFrame)(action)) return Message.Range({...(native && {native}), range: action})
 					if (action === 'close') return Message.ClosedDialog()
 					if (action === 'tailnet' || action === 'public') return Message.ExposureKind({kind: action})
 					const target = splitAction(action)
@@ -155,6 +155,9 @@ const Screen = Component.define({
 				})
 			),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
+			selectNative: p.part((el, event: string, id: string) =>
+				el.on(event, Message.Select({id: ItemId.make(id), native: true}))
+			),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: appOf(model.route),
@@ -352,7 +355,7 @@ const Screen = Component.define({
 			$.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: message.error})), executing: false}),
 		Range: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || $.model.route.search.range === message.range) return $.model
-			return $.run(
+			return $.evolve({...(message.native && {interactiveHistory: true})}).run(
 				Command.asNoop(
 					Router.patchSearch(DeployRoute, $.model.route, {range: message.range}, {history: 'replace', scroll: false})
 				)
@@ -374,7 +377,7 @@ const Screen = Component.define({
 		},
 		Select: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
-			return $.run(
+			return $.evolve({...(message.native && {interactiveHistory: true})}).run(
 				navigation.issue(
 					'select',
 					$.model.route,

@@ -98,6 +98,7 @@ const App = AuthApp(Native.vocabulary, (h, screen) =>
 							system.Spacer<never>()
 						)
 					),
+			hideColdPerson: screen.hideInitialPlaceholder,
 			line: (host, text) => host.text.style(nativeStyles(scheme).line).children(text),
 			listDetail: (host, options) =>
 				ListDetail(host, options, scheme, system, {

@@ -53,7 +53,13 @@ import {resize, detailOf, traceMenu, traceRow} from '#traces/screen.ts'
 export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNavigation>) {
 	type Step = Component.Step<Model, Message, never>
 	function navigate($: Step, search: Search, intent: RouteIntent = 'change') {
-		return $.run(navigation.issue(intent, $.model.route, ScopeRoute.Home({search})))
+		const command = navigation.issue(intent, $.model.route, ScopeRoute.Home({search}))
+		if (!iphone) return $.run(command)
+		if (rangeOf(search) !== rangeOf($.model.route.search)) {
+			return $.evolve({interactiveRange: true, interactiveTrace: true}).run(command)
+		}
+		if (intent === 'select') return $.evolve({interactiveTrace: true}).run(command)
+		return $.run(command)
 	}
 	function back($: Step, dismissed = false) {
 		return navigate($, parentSearch($.model.route.search, iphone, dismissed), 'back')
@@ -152,6 +158,8 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
 				failure,
 				inspecting: Option.isSome(selected.pickedSpan),
+				interactiveRange: model.interactiveRange === true,
+				interactiveTrace: model.interactiveTrace === true,
 				loading: AsyncResult.isInitial(model.overview),
 				logPage: p.part((el, event: string, scope: LogScope, direction: LogDirection) =>
 					el.on(event, Message.LogPage({direction, scope}))

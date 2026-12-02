@@ -12,8 +12,7 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import type {ChapterKey} from '#chapters/contract.ts'
-import {keyOf} from '#chapters/contract.ts'
+import {ChapterKey, keyOf} from '#chapters/contract.ts'
 import type {CoverHalf} from '#chapters/screen.ts'
 import {Pointer, chaptersFields, chaptersMessages} from '#chapters/screen.ts'
 import {NativeArt, PageAction, PageLocation, nativeFile, pageAspect} from '#downloads/screen.ts'
@@ -32,6 +31,7 @@ export const Model = Schema.Struct({
 	generation: Schema.Natural,
 	hasListBehind: Schema.Boolean,
 	height: Schema.Finite,
+	interactiveChapter: Schema.optionalKey(ChapterKey),
 	listHidden: Schema.Boolean,
 	...NativeArt.fields,
 	offline: Schema.UndefinedOr(Schema.Boolean),
@@ -134,6 +134,7 @@ export function chapterParts(
 				)
 			})
 		),
+		interactiveChapter: target !== undefined && keyOf(target) === model.interactiveChapter,
 		pageAction: p.part(
 			(el, event: string, idOf: (payload: unknown) => string | Absent, index: number, src: string, uri: string) =>
 				el.on(event, payload => {

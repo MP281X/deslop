@@ -94,9 +94,11 @@ const Screen = Component.define({
 					})
 				)
 			),
+			interactiveNote: model.selectedId !== undefined && model.selectedId === model.interactiveNote,
 			openLink: p.part((el, event: string, url: string) =>
 				el.on(event, Message.Run({action: Action.cases.OpenLink.make({url})}))
 			),
+			openNativeNote: p.part((el, event: string, id: string) => el.on(event, Message.Open({id, native: true}))),
 			paste: p.part((el, event: string) => el.on(event, Message.Choose({id: 'paste'}))),
 			// A blocking refusal or outage on the account, or a refusal of the notes, is what the shell judges; a route that is not one comes first.
 			reads: Boolean.match(notFound, {onFalse: () => gatedReads(model), onTrue: () => []}),
@@ -311,7 +313,9 @@ const Screen = Component.define({
 				onFalse: () => Router.push(StashRoute, route),
 				onTrue: () => Router.replace(StashRoute, route)
 			})
-			return compose($, false).run(Command.asNoop(navigate))
+			const step = compose($, false)
+			if (input.native) return step.evolve({interactiveNote: input.id}).run(Command.asNoop(navigate))
+			return step.run(Command.asNoop(navigate))
 		},
 		Pasted: ($, input) => {
 			if (!$.model.pending || $.model.generation !== input.generation) return $.model
