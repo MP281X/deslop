@@ -25,7 +25,7 @@ import {
 	secondaryRegion,
 	splitBasis
 } from './layout.ts'
-import {ActionPalette, toolbarCommands} from './palette.ts'
+import {ActionPalette, rangeControlId, toolbarCommands, toolbarRange} from './palette.ts'
 import {Search} from './search.ts'
 import {ReadStatus, actionLabel} from './status.ts'
 import {Tabs, tabPanel} from './tabs.ts'
@@ -241,18 +241,16 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 		.children(
 			// A named action either dispatches its existing binding or opens its own scoped popover.
 			Array.map(toolbar.actions, action => {
-				if (
-					action.symbol === 'clock' &&
-					(action.id === 'range' || action.id === 'ranges') &&
-					action.menu !== undefined
-				) {
+				const range = toolbarRange(action)
+				if (range !== undefined) {
 					return Segmented(
 						h,
 						action.label,
-						Array.map(action.menu, item => ({...item, disabled: action.disabled === true || item.disabled === true})),
+						Array.map(range, item => ({...item, disabled: action.disabled === true || item.disabled === true})),
 						toolbar.choose
 					)
 						.key(action.id)
+						.id(rangeControlId(scope, action))
 						.class('design-segmented design-range')
 				}
 				if (scope === 'detail' && action.symbol === 'ellipsis' && action.menu !== undefined) {
@@ -564,6 +562,10 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 		return parts.listHidden || (!parts.wide && detailLayout.opened)
 	}
 
+	function hiddenShelf(parts: ListParts) {
+		return parts.listHidden && !persistentBar
+	}
+
 	function read(
 		state: ListOptions<View.Input<M, R>>['list']['state'],
 		content: () => ListOptions<View.Input<M, R>>['list']['empty'],
@@ -633,15 +635,19 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 			)
 	}
 
-	return ListModel(h, {
-		props: detailLayout.props,
-		view: parts => {
-			const paneDock = dock(parts, false)
-			const footerInDetail = options.keepListFooterVisible === true && listOffscreen(parts)
-			const footer = optionalChild(options.listFooter, content =>
-				h.div.key('list-footer').style({flexShrink: '0', minInlineSize: '0'}).children(content)
-			)
+	const listDrawing = {
+		actionDock(parts: ListParts) {
+			if (fullBar(parts) || !listOffscreen(parts)) return 'list'
+			if (hiddenShelf(parts) && parts.detailVisible) return 'hidden-list'
+			return undefined
+		},
 
+		pane(
+			parts: ListParts,
+			paneDock: ReturnType<typeof dock>,
+			footer: PaneLeaf<View.Input<M, R>> | Absent,
+			footerInDetail: boolean
+		) {
 			const withRail = showsRail(parts, rail)
 			const contents = [
 				h.div
@@ -729,7 +735,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 					onSome: bounds => splitBasis(bounds, initial, parts.paneWidths.list)
 				})
 			)
-			const listPane = h.section
+			return h.section
 				.class('design-dock-pane design-list-pane')
 				.onMount(WatchSelectionMotion({id: detailLayout.props.id}))
 				.attrs({
@@ -761,6 +767,19 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 					}),
 					!footerInDetail && footer
 				)
+		}
+	}
+
+	return ListModel(h, {
+		props: detailLayout.props,
+		view: parts => {
+			const paneDock = dock(parts, false)
+			const footerInDetail = options.keepListFooterVisible === true && listOffscreen(parts)
+			const footer = optionalChild(options.listFooter, content =>
+				h.div.key('list-footer').style({flexShrink: '0', minInlineSize: '0'}).children(content)
+			)
+
+			const list = listDrawing.pane(parts, paneDock, footer, footerInDetail)
 
 			const backInDetail = parts.bounded || !parts.wide
 			const phoneStatus = !parts.wide && ReadStatus(h, {props: {stale}})
@@ -790,12 +809,10 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 				onNone: Function.constant('detail'),
 				onSome: id => `detail:${id}`
 			})
-			const shelfToolbar = Option.getOrUndefined(
-				Option.liftPredicate(
-					shelf.toolbar,
-					() => fullBar(parts) || !listOffscreen(parts) || (parts.listHidden && parts.detailVisible)
-				)
-			)
+			const shelfCommands = Option.match(Option.fromUndefinedOr(listDrawing.actionDock(parts)), {
+				onNone: Array.empty,
+				onSome: scope => toolbarCommands(shelf.toolbar, 'list', scope)
+			})
 			const panelToolbar = Option.getOrUndefined(Option.liftPredicate(detailToolbarOptions, () => parts.detailVisible))
 			const listCommands = Option.getOrUndefined(
 				Option.liftPredicate(
@@ -815,13 +832,14 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 				onSome: panel => {
 					// The dock survives the detail body. Its actions must not outlive the item they act on.
 					const detailToolbar = toolbarView(h, detailToolbarOptions, 'detail', 'Detail actions')?.key(toolbarKey)
-					const hiddenShelf = parts.listHidden && !persistentBar
-					const listActions = hiddenShelf && toolbarView(h, shelf.toolbar, 'hidden-list', `${shelf.title} list actions`)
+					const shelfAtDetail = hiddenShelf(parts)
+					const listActions =
+						shelfAtDetail && toolbarView(h, shelf.toolbar, 'hidden-list', `${shelf.title} list actions`)
 					return h.div
 						.key('dock')
 						.class('design-dock')
 						.children(
-							hiddenShelf &&
+							shelfAtDetail &&
 								h.div.class('design-toolbar').children(paneTitle(h, shelf, true, stale), sidebarToggle(h, parts)),
 							heading(parts, panel.heading, true),
 							options.detailBarStart,
@@ -931,10 +949,10 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 						.attr('aria-hidden', 'true')
 						.style({overflow: 'hidden', position: 'relative'})
 						.children(h.span.class('design-seam-measure')),
-					paneGrid(h, parts, options.region !== undefined, withRail, detailLayout.props.id)
+					paneGrid(h, parts, options.region !== undefined, showsRail(parts, rail), detailLayout.props.id)
 						.attrs(tabPanel(options.tabs))
 						.children(
-							listPane,
+							list,
 							optionalChild(split, bounds =>
 								paneDivider(h, parts, bounds, {
 									active: canResize(parts),
@@ -948,9 +966,9 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 						),
 					optionalChild(options.sheet, value => Sheet<M, R>(h, value)),
 					ActionPalette(h, [
-						...toolbarCommands(shelfToolbar, 'list'),
+						...shelfCommands,
 						...(listCommands ?? []),
-						...toolbarCommands(panelToolbar, toolbarKey),
+						...toolbarCommands(panelToolbar, toolbarKey, 'detail'),
 						...(detailCommands ?? [])
 					]),
 					h.span

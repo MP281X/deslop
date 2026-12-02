@@ -6,61 +6,120 @@ import {Dialog, DialogEvents} from 'effect/ui/kit'
 
 import {focusedIndex, rememberPaletteOpener, watch} from './layout.ts'
 
-import type {Absent, PaletteAction, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
+import type {Absent, PaletteAction, ToolbarAction, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
 
 const EDITOR = 'input, textarea, select, [role="textbox"], [role="combobox"], [role="spinbutton"]'
 const OVERLAY =
 	'dialog[open], [role="dialog"][aria-modal="true"]:not([inert]), [role="alertdialog"][aria-modal="true"]:not([inert]), .design-menu:popover-open, [role="menu"]:popover-open, :popover-open [role="menu"]'
 const RESULTS = 'design-palette-results'
 
-export function toolbarCommands(toolbar: ToolbarOptions | Absent, scope: string) {
-	if (toolbar === undefined) return []
-	const items = Array.flatMap(toolbar.actions, action => {
-		if (action.disabled === true) return []
-		return action.menu ?? [action]
-	})
-	return Array.flatMap(items, (item: ToolbarMenuItem) => {
-		if (item.disabled === true || item.destructive === true || item.palette !== true) return []
-		if (Array.countBy(items, candidate => candidate.id === item.id) !== 1) return []
-		return [
-			{
-				id: `${scope}:${item.id}`,
-				label: item.label,
-				press: (el, event) => toolbar.choose(el, event, () => item.id)
-			} satisfies PaletteAction
-		]
-	})
+type RangeIds = typeof RangeIds.Type
+const RangeIds = Schema.Array(Schema.String)
+const sameRanges = Schema.toEquivalence(RangeIds)
+
+export type WebAction = PaletteAction & {range?: string | Absent}
+
+export function toolbarRange(action: ToolbarAction) {
+	if (action.symbol === 'clock' && (action.id === 'range' || action.id === 'ranges')) return action.menu
+	return undefined
+}
+
+export function rangeControlId(scope: string, action: ToolbarAction) {
+	return `design-range-${scope}-${action.id}`
 }
 
 const Message = UiSchema.TaggedEnum({
 	Closed: {},
 	Filtered: {query: Schema.String},
 	Highlighted: {id: Schema.String},
-	Opened: {}
+	Opened: {ranges: RangeIds},
+	RangesChanged: {ranges: RangeIds}
 })
 
-const OpenOnShortcut = Mount.makeStream('OpenActionPalette', {args: {}}, (frame: HTMLDivElement) =>
-	watch<ReturnType<typeof Message.Opened>>(out => {
-		function open(event: KeyboardEvent) {
-			if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey) return
-			if (event.key !== 'k' || event.metaKey === event.ctrlKey) return
-			if (
-				Array.some(
-					event.composedPath(),
-					target => target instanceof HTMLElement && (target.isContentEditable || target.matches(EDITOR))
-				)
-			) {
-				return
+type ShortcutControls = typeof ShortcutControls.Type
+const ShortcutControls = Schema.Struct({ids: RangeIds, open: Schema.Boolean, ordinary: Schema.Boolean})
+
+// The declared range points at its own drawn group; CSS is the source of visibility.
+const rangeControls = {
+	visible(doc: Document, id: string) {
+		return (doc.getElementById(id)?.getClientRects().length ?? 0) > 0
+	},
+	watch(frame: HTMLDivElement, controls: ShortcutControls) {
+		return watch<typeof Message.Type>(out => {
+			const doc = frame.ownerDocument
+			function ranges() {
+				return Array.filter(controls.ids, id => rangeControls.visible(doc, id))
 			}
-			if (document.querySelector(OVERLAY) !== null) return
-			event.preventDefault()
-			rememberPaletteOpener(frame, document.activeElement)
-			Queue.offerUnsafe(out, Message.Opened())
-		}
-		document.addEventListener('keydown', open)
-		return () => document.removeEventListener('keydown', open)
-	})
+			function open(event: KeyboardEvent) {
+				if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey) return
+				if (event.key !== 'k' || event.metaKey === event.ctrlKey) return
+				if (
+					Array.some(
+						event.composedPath(),
+						target => target instanceof HTMLElement && (target.isContentEditable || target.matches(EDITOR))
+					)
+				) {
+					return
+				}
+				if (doc.querySelector(OVERLAY) !== null) return
+				const visible = ranges()
+				if (!controls.ordinary && Array.isReadonlyArrayEmpty(visible)) return
+				event.preventDefault()
+				rememberPaletteOpener(frame, doc.activeElement)
+				Queue.offerUnsafe(out, Message.Opened({ranges: visible}))
+			}
+			const observer = new ResizeObserver(() => {
+				Queue.offerUnsafe(out, Message.RangesChanged({ranges: ranges()}))
+			})
+			if (controls.open) {
+				for (const id of controls.ids) {
+					const control = doc.getElementById(id)
+					if (control !== null) observer.observe(control)
+				}
+				Queue.offerUnsafe(out, Message.RangesChanged({ranges: ranges()}))
+			}
+			doc.addEventListener('keydown', open)
+			return () => {
+				doc.removeEventListener('keydown', open)
+				observer.disconnect()
+			}
+		})
+	}
+}
+
+const OpenOnShortcut = Mount.makeStream(
+	'OpenActionPalette',
+	{args: ShortcutControls.fields},
+	(frame: HTMLDivElement, _initial, changes) =>
+		Stream.switchMap(changes, controls => rangeControls.watch(frame, controls))
 )
+
+export function toolbarCommands(toolbar: ToolbarOptions | Absent, scope: string, dock = scope) {
+	if (toolbar === undefined) return []
+	const items = Array.flatMap(toolbar.actions, action => {
+		if (action.disabled === true) return []
+		const range = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(toolbarRange(action)), () => rangeControlId(dock, action))
+		)
+		return Array.map(action.menu ?? [action], (item: ToolbarMenuItem) => ({item, range}))
+	})
+	return Array.flatMap(items, entry => {
+		if (entry.item.disabled === true || entry.item.destructive === true || entry.item.palette !== true) return []
+		if (Array.countBy(items, candidate => candidate.item.id === entry.item.id) !== 1) return []
+		return [
+			{
+				id: `${scope}:${entry.item.id}`,
+				label: entry.item.label,
+				press: (el, event) =>
+					toolbar.choose(el, event, () => {
+						if (entry.range !== undefined && !rangeControls.visible(document, entry.range)) return undefined
+						return entry.item.id
+					}),
+				range: entry.range
+			} satisfies WebAction
+		]
+	})
+}
 
 const ActivateOption = Mount.makeStream('ActivatePaletteOption', {args: {}}, (node: HTMLInputElement) =>
 	watch<never>(() => {
@@ -110,11 +169,16 @@ const RevealOption = Mount.make(
 
 const Palette = Html.component({
 	message: Message,
-	model: Schema.Struct({active: Schema.optionalKey(Schema.String), open: Schema.Boolean, query: Schema.String}),
+	model: Schema.Struct({
+		active: Schema.optionalKey(Schema.String),
+		open: Schema.Boolean,
+		query: Schema.String,
+		ranges: RangeIds
+	}),
 	name: 'DesignActionPalette',
 	restore: false
 }).make({
-	init: () => ({open: false, query: ''}),
+	init: () => ({open: false, query: '', ranges: []}),
 	parts: (p, model) => {
 		const close = p.part('button', el => el.on('click', Message.Closed()))
 		const field = p.part('input', (el, previous: string | Absent, next: string | Absent) =>
@@ -141,7 +205,9 @@ const Palette = Html.component({
 					{preventDefault: true}
 				)
 		)
-		const shortcuts = p.part('div', el => el.onMount(OpenOnShortcut({})))
+		const shortcuts = p.part('div', (el, ids: RangeIds, ordinary: boolean) =>
+			el.onMount(OpenOnShortcut({ids, open: model.open, ordinary}))
+		)
 		return p.child(Dialog, {
 			onEmit: event => {
 				if (DialogEvents.isAnyOf(['RequestedClose'])(event)) return Message.Closed()
@@ -152,10 +218,14 @@ const Palette = Html.component({
 		})
 	},
 	update: {
-		Closed: () => ({open: false, query: ''}),
-		Filtered: ($, input) => ({open: $.model.open, query: input.query}),
+		Closed: () => ({open: false, query: '', ranges: []}),
+		Filtered: ($, input) => ({open: $.model.open, query: input.query, ranges: $.model.ranges}),
 		Highlighted: ($, item) => $.evolve({active: item.id}),
-		Opened: $ => $.evolve({open: true})
+		Opened: ($, action) => $.evolve({open: true, ranges: action.ranges}),
+		RangesChanged: ($, action) => {
+			if (!$.model.open || sameRanges($.model.ranges, action.ranges)) return $.model
+			return $.evolve({ranges: action.ranges})
+		}
 	}
 })
 
@@ -163,7 +233,7 @@ function optionId(index: number) {
 	return `design-palette-option-${index}`
 }
 
-export function ActionPalette<M>(h: Html.H<M>, commands: readonly PaletteAction[]) {
+export function ActionPalette<M>(h: Html.H<M>, commands: readonly WebAction[]) {
 	// A disabled copy still makes an ID ambiguous.
 	const byId = Array.groupBy(commands, action => action.id)
 	const enabled = Array.filter(
@@ -175,16 +245,32 @@ export function ActionPalette<M>(h: Html.H<M>, commands: readonly PaletteAction[
 			byId[action.id]?.length === 1
 	)
 	if (Array.isReadonlyArrayEmpty(enabled)) return undefined
+	const ranges = pipe(
+		enabled,
+		Array.map(action => Option.fromUndefinedOr(action.range)),
+		Array.getSomes,
+		Array.dedupe
+	)
+	const ordinary = Array.some(enabled, action => action.range === undefined)
 
 	return Palette(h, {
 		key: 'action-palette',
 		view: palette => {
-			const frame = palette.shortcuts(h.div.attr('data-design-action-palette', '').style({display: 'contents'}))
+			const frame = palette.shortcuts(
+				h.div.attr('data-design-action-palette', '').style({display: 'contents'}),
+				ranges,
+				ordinary
+			)
 			const portal = palette.dialog.portal(h.div)
 			if (portal === undefined) return frame
 
 			const query = String.toLowerCase(String.trim(palette.query))
-			const matches = Array.filter(enabled, action => String.includes(String.toLowerCase(action.label), query))
+			const matches = Array.filter(
+				enabled,
+				action =>
+					(action.range === undefined || Array.contains(palette.ranges, action.range)) &&
+					String.includes(String.toLowerCase(action.label), query)
+			)
 			const active = palette.active ?? Option.getOrUndefined(Array.head(matches))?.id
 			const index = pipe(
 				matches,
