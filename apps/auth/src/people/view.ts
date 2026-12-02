@@ -6,7 +6,7 @@ import {colors, styles} from '@deslop/components/styles'
 
 import type {AuthUi, Kind} from '#view'
 
-import {Mark, withoutColdPlaceholders} from './screen.ts'
+import {Mark, peopleCommands, withoutColdPlaceholders} from './screen.ts'
 import type {AuthRow, Detail, Entry, Group} from './screen.ts'
 
 import {browserMarks} from '#sessions/screen.ts'
@@ -329,6 +329,7 @@ export function directoryOptions<H, C, S>(
 		}),
 		list: {
 			...authTitle(host, ui),
+			...(ui.mark !== undefined && {commands: peopleCommands(groups, screen.selection.select)}),
 			rows: (active, wide) => [
 				...Array.map(groups, group =>
 					groupView(
