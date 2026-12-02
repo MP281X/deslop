@@ -103,9 +103,9 @@ export const chapterSnapshot = Effect.gen(function* () {
 					Stream.take(1),
 					Stream.runForEach(chapter => {
 						if (router.location() !== start || deviceRegistry.get(availableAtom) === undefined) return Effect.void
-						return router.replace(
-							OpmRoute.Library({params: {}, search: {chapter: chapter.number, series: chapter.series}})
-						)
+						const route = OpmRoute.Library({params: {}, search: {chapter: chapter.number, series: chapter.series}})
+						if (device === undefined) return router.replace(route)
+						return router.push(route)
 					})
 				)
 			}),

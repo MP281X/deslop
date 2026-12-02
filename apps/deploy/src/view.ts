@@ -31,6 +31,7 @@ export type SheetCommon<C> = {
 
 // The one piece the hosts draw differently: the web links out, the iPhone presses.
 export type DeployUi<H, C, S> = Components<H, C, S> & {
+	rangeControl?: (host: H) => PaneLeaf<C>
 	machineTable?: (
 		host: H,
 		charts: readonly PaneLeaf<C>[],
@@ -88,10 +89,14 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 		}),
 		onSome: app => appHeading(host, ui, app)
 	})
-	const detailRange = {...range, repeatsList: ui.machineTable === undefined}
+	const rangeActions = Boolean.match(ui.rangeControl === undefined, {
+		onFalse: Array.empty<ToolbarAction>,
+		onTrue: () => [range]
+	})
+	const detailRanges = Array.map(rangeActions, item => ({...item, repeatsList: ui.machineTable === undefined}))
 	const toolbar = {
 		actions: [
-			detailRange,
+			...detailRanges,
 			...Array.flatMap(screen.actions, action => {
 				if (ui.factStrip === undefined || action.menu === undefined) return [action]
 				return pipe(
@@ -126,7 +131,7 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 			}),
 			onTrue: () => {
 				if (screen.selection.id === undefined) return undefined
-				return {heading, state: read, toolbar: {...toolbar, actions: [detailRange]}}
+				return {heading, state: read, toolbar: {...toolbar, actions: detailRanges}}
 			}
 		}),
 		list: {
@@ -135,7 +140,7 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 			state: listRead(screen),
 			title: 'Deploy',
 			toolbar: Option.match(Option.fromUndefinedOr(screen.signOutAccount), {
-				onNone: () => ({actions: [range], choose: screen.choose}),
+				onNone: () => ({actions: rangeActions, choose: screen.choose}),
 				onSome: account => {
 					const signOut = screen.accountSignOut
 					return {
@@ -155,9 +160,12 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 										symbol: 'rectangle.portrait.and.arrow.right'
 									}
 								],
-								symbol: 'ellipsis'
+								symbol: Boolean.match(ui.rangeControl === undefined, {
+									onFalse: Function.constant('line.3.horizontal.decrease'),
+									onTrue: Function.constant('ellipsis')
+								})
 							},
-							range
+							...rangeActions
 						],
 						choose: (el, event, idOf) =>
 							signOut.press(screen.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')

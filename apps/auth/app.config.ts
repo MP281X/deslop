@@ -9,6 +9,7 @@ export default {
 	ios: {
 		associatedDomains: [`webcredentials:${new URL(origins.appOrigin).hostname}`],
 		bundleIdentifier: 'xyz.mp281x.auth',
+		deploymentTarget: '26.0',
 		icon: './src/iphone/app.icon',
 		infoPlist: {ITSAppUsesNonExemptEncryption: false},
 		supportsTablet: true

@@ -263,11 +263,12 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			list: pipe(listAll, Effect.map(Array.map(publicFlight)), asFlightsError, Effect.withSpan('Flights.list')),
 			remove: Effect.fn('Flights.remove')(function* (id: FlightId) {
 				yield* Effect.annotateCurrentSpan('flightId', id)
-				yield* pipe(
+				return yield* pipe(
 					Effect.gen(function* () {
-						if (Option.isNone(yield* find(id))) return
+						if (Option.isNone(yield* find(id))) return false
 						yield* flights.delete(id)
 						yield* publish
+						return true
 					}),
 					sql.withTransaction,
 					Effect.mapError(cause => FlightsError.make({cause, message: 'The flight was not deleted.'}))
@@ -327,7 +328,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					Effect.gen(function* () {
 						const saved = yield* saveTravel(row)
 						if (Option.isSome(saved)) yield* publish
-						return Option.getOrUndefined(saved) ?? row
+						return Option.isSome(saved)
 					}),
 					sql.withTransaction,
 					Effect.mapError(cause => FlightsError.make({cause, message: 'The travel time was not saved.'}))

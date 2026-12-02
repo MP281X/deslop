@@ -4,20 +4,21 @@ import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Effect, Layer, Option, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Layer, Option, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {WebBrowserResultType, openAuthSessionAsync} from 'expo-web-browser'
 import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
 
-import type {PaneLeaf} from '@deslop/components/model'
-import {ListDetail} from '@deslop/components/native'
+import {paneChildren, type PaneLeaf} from '@deslop/components/model'
+import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {expoUi} from '@deslop/components/native/expo-ui'
+import {expoUi, hosted} from '@deslop/components/native/expo-ui'
 import {NativeImage} from '@deslop/components/native/host'
+import {placedToolbar, systemSheet} from '@deslop/components/native/navigation'
 import {symbols} from '@deslop/components/native/symbols.gen'
 import {NativeTheme, nativeColor, nativeStyles} from '@deslop/components/native/theme'
-import {colors, hues} from '@deslop/components/styles'
+import {colors, hues, palettes} from '@deslop/components/styles'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
@@ -72,13 +73,52 @@ const App = GatewayApp(Native.vocabulary, (h, screen) =>
 					pending: current.busy
 				}
 			},
-			listDetail: (host, options) =>
-				ListDetail(host, options, scheme, system, {
-					avoidHinge: true,
-					duo: true,
-					scrollRows: true,
-					sheetKeyboardInsets: false
-				}),
+			listDetail: (host, options) => {
+				function tab(label: string, icon: string, rows: readonly Native.NoTextInput<never>[]) {
+					return system
+						.Tab<never>()
+						.prop('value', label)
+						.prop('label', label)
+						.prop('systemImage', icon)
+						.children(
+							system.Navigation<never>().children(
+								placedToolbar(
+									system,
+									system
+										.List<never>()
+										.prop('modifiers', [{$type: 'navigationTitle', title: label}])
+										.children(Array.map(rows, row => hosted(host, system, row))),
+									options.list.toolbar,
+									'topBarTrailing'
+								)
+							)
+						)
+				}
+				return host.view.style({flex: 1}).children(
+					system
+						.Host<never>()
+						.prop('seedColor', palettes[scheme].accent.gateway)
+						.style({flex: 1})
+						.children(
+							system
+								.Tabs<never>()
+								.prop('defaultSelection', 'Connections')
+								.children(
+									tab('Connections', 'link', [
+										...paneChildren(options.list.top),
+										...paneChildren(options.list.rows?.(undefined, false, false))
+									]),
+									tab('Spend', 'chart.bar', paneChildren(options.region))
+								),
+							options.sheet !== undefined &&
+								systemSheet(system, options.sheet, [
+									...Array.map(paneChildren(options.sheet.body), child => hosted(host, system, child)),
+									...Array.map(paneChildren(options.sheet.actions), child => hosted(host, system, child))
+								])
+						),
+					updateBar(host, system)
+				)
+			},
 			logos: marks(scheme),
 			mark: undefined,
 			pasteField: (host, current) => {
@@ -119,7 +159,43 @@ const App = GatewayApp(Native.vocabulary, (h, screen) =>
 							.prop('role', 'alert')
 							.children(current.fieldError)
 				)
-			}
+			},
+			spendPicker: (items, label, selected, segmented) =>
+				system
+					.Host<never>()
+					.prop('matchContentsVertical', true)
+					.children(
+						screen.aiUsage
+							.pick(
+								system
+									.Picker<never>()
+									.prop('label', label)
+									.prop('selection', selected)
+									.prop('modifiers', [
+										{
+											$type: 'pickerStyle',
+											style: Boolean.match(segmented, {
+												onFalse: Function.constant('menu'),
+												onTrue: Function.constant('segmented')
+											})
+										}
+									]),
+								'selectionChange'
+							)
+							.children(
+								system
+									.Slot<never>()
+									.prop('name', 'content')
+									.children(
+										Array.map(items, item =>
+											system
+												.Text<never>()
+												.prop('text', item)
+												.prop('modifiers', [{$type: 'tag', tag: item}])
+										)
+									)
+							)
+					)
 		}
 		return Workspace(h, screen, drawing)
 	})

@@ -1,5 +1,5 @@
-import {Mount, UiSchema} from '@effect/ui'
-import type {View, Component} from '@effect/ui'
+import {UiSchema} from '@effect/ui'
+import type {Mount, View, Component} from '@effect/ui'
 import type {Html} from '@effect/ui/html'
 
 import {Array, Boolean, Function, HashSet, Option, Schema, pipe} from 'effect'
@@ -15,8 +15,9 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import type {ChapterKey} from '#chapters/contract.ts'
 import {keyOf} from '#chapters/contract.ts'
+import type {CoverHalf} from '#chapters/screen.ts'
 import {Pointer, chaptersFields, chaptersMessages} from '#chapters/screen.ts'
-import {DownloadPage, NativeArt, PageAction, PageLocation, nativeFile, pageAspect} from '#downloads/screen.ts'
+import {NativeArt, PageAction, PageLocation, nativeFile, pageAspect} from '#downloads/screen.ts'
 import {OpmRoute, targetOf} from '#library/screen.ts'
 import {chaptersScreen} from '#reader/screen.ts'
 
@@ -57,12 +58,15 @@ export const Message = UiSchema.TaggedEnum({
 	Layout: {height: Schema.Finite, width: Schema.Finite},
 	PageAction: {...PageLocation, action: PageAction, uri: Schema.String},
 	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.UndefinedOr(Schema.String)},
+	ReaderLayout: {spread: Schema.Boolean},
 	Route: {route: OpmRoute},
 	Select: {id: Schema.String}
 })
 
 export type Message = typeof Message.Type
 
+type CoverRange = typeof CoverRange.Type
+const CoverRange = Schema.Struct({first: Schema.Int, last: Schema.Int, revision: Schema.Int})
 type Swipe = typeof Swipe.Type
 const Swipe = Schema.Struct({dx: Schema.Finite, dy: Schema.Finite})
 
@@ -102,6 +106,24 @@ export function chapterParts(
 		...chapters,
 		choose: p.part(chooseToolbar<Message>(Message.Chosen)),
 		clearSearch: p.part((el, event: string) => el.on(event, Message.SearchText({series: chapters.series, text: ''}))),
+		coverRange: p.part(
+			(el, id: string, rows: readonly (readonly ChapterKey[])[], half: CoverHalf | Absent, shelf?: ChapterKey) =>
+				el.on('windowChange', payload => {
+					if (!Schema.is(CoverRange)(payload) || payload.revision !== 0 || payload.first < 0) return undefined
+					const visible = pipe(
+						rows,
+						Array.drop(payload.first),
+						Array.take(payload.last - payload.first + 1),
+						Array.flatten
+					)
+					if (shelf === undefined) return Message.CoversVisible({...(half !== undefined && {half}), id, visible})
+					return Message.CoversVisible({
+						...(half !== undefined && {half}),
+						id,
+						visible: Array.dedupe([shelf, ...visible])
+					})
+				})
+		),
 		failed,
 		gesture: p.part((el, event: string) =>
 			el.on(event, payload => {
@@ -150,6 +172,12 @@ export function chapterParts(
 			)
 		),
 		readerGeneration: model.generation,
+		readerLayout: p.part((el, inner: boolean) =>
+			el.on('layout', payload => {
+				if (!Schema.is(Layout)(payload)) return undefined
+				return Message.ReaderLayout({spread: inner && payload.layout.width > payload.layout.height})
+			})
+		),
 		reads,
 		readyChapter: readyChapter(model),
 		renderer: model.renderer,
@@ -205,13 +233,6 @@ export function resized(size: {readonly height: number; readonly width: number})
 // A page's picture reports its shape once it loads, or none when it failed.
 export function imaged(index: number, src: string, aspect: number) {
 	return Message.Image({aspect, index, src})
-}
-
-export function downloadPage(page: {chapter: ChapterKey; index: number; page: number; src: string}, renderer: number) {
-	return Mount.map(
-		DownloadPage({chapter: page.chapter, index: page.index, page: page.page, renderer, src: page.src}),
-		Message.PageFile
-	)
 }
 
 export function visibleCovers(id: string, visible: readonly ChapterKey[]) {

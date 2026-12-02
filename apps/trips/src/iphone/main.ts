@@ -23,6 +23,7 @@ import {
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {Atom} from 'effect/reactivity'
 import {File, Paths} from 'expo-file-system'
+import {notificationAsync, NotificationFeedbackType} from 'expo-haptics'
 import {
 	addNotificationResponseReceivedListener,
 	addPushTokenListener,
@@ -39,11 +40,11 @@ import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {ListDetail, nativeControls} from '@deslop/components/native'
+import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
-import {hues} from '@deslop/components/styles'
+import {hues, palettes} from '@deslop/components/styles'
 import {SnapshotError} from '@deslop/runtime/client/snapshot'
 import type {SnapshotEntry, SnapshotStorage} from '@deslop/runtime/client/snapshot'
 import {secureSession} from '@deslop/runtime/iphone/session'
@@ -52,19 +53,20 @@ import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 import {layerOtlp} from '@deslop/runtime/shared/telemetry'
 
 import {TripsApp} from '#app'
-import {layerTrips} from '#reads'
 import {Workspace, bookingAction, bookingSheet} from '#view'
 
 import {Handset} from '#board/screen.ts'
 import type {Tap} from '#board/screen.ts'
 import {activity, nativeCall, decodeReply, modal, clipboard, chooseTicket} from '#capture/screen.ts'
+import {bookingText} from '#capture/view.ts'
 import {FlightId, Place, bookingInstructions} from '#flights/contract.ts'
 import type {TravelMinutes} from '#flights/contract.ts'
 import {importButton} from '#flights/screen.ts'
 import {directionsTo, rideTo, travelLabel} from '#flights/shared.ts'
 import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
 import {AirportPrompt} from '#itinerary/screen.ts'
-import type {TripsUi} from '#itinerary/view.ts'
+import {indexed, flightRail, type TripsUi} from '#itinerary/view.ts'
+import {flightTimeline} from '#pass/view.ts'
 import {PushPhone} from '#push/screen.ts'
 import {keychainGroup, scheme, sessionKey, sessionService} from '#push/shared.ts'
 
@@ -237,7 +239,6 @@ type Payload = typeof Payload.Type
 // Expo exposes the APNs userInfo.body dictionary as content.data.
 const Payload = Schema.Struct({flightId: FlightId, place: Schema.optionalKey(Place)})
 
-// A tapped notification opens its flight, and its action the way to the airport.
 function tapOf(response: NotificationResponse) {
 	return Option.map(Schema.decodeUnknownOption(Payload)(response.notification.request.content.data), item => {
 		clearLastNotificationResponse()
@@ -265,59 +266,54 @@ const notifications = Stream.callback<Tap>(
 		if (initial !== null) Option.map(tapOf(initial), tap => Queue.offerUnsafe(queue, tap))
 	})
 )
-
 const system = expoUi(expoUiPackage.version)
 
 const App = TripsApp(Native.vocabulary, (host, workspace) =>
 	NativeTheme(host, appearance => {
 		const styles = nativeStyles(appearance)
 		const components = nativeComponents<never>({hue: hues.trips, scheme: appearance})
-		const control = nativeControls({disabledOpacity: 0.55, scheme: appearance}).Button
 		return Workspace(host, workspace, {
 			...components,
-			booking: (h, screen) => {
-				const cancel = screen.cancel(screen.cancel(h.view, 'press'), 'accessibilityTap')
-				const submit = screen.submit(screen.submit(h.view, 'press'), 'accessibilityTap')
-				const choose = screen.choose(screen.choose(h.view, 'press'), 'accessibilityTap')
-
-				return {
-					...bookingSheet<Content>(
-						screen,
-						h.view.style({alignItems: 'stretch', gap: 12}).children(
-							h.text.style(styles.body).children(bookingInstructions),
-							screen
-								.text(h.input, 'input')
-								.style({
-									...styles.body,
-									backgroundColor: styles.frame.backgroundColor,
-									borderRadius: 8,
-									minHeight: 96,
-									padding: 10
-								})
-								.prop('value', screen.pastedText)
-								.prop('editable', !screen.pending)
-								.prop('multiline', true)
-								.prop('placeholderTextColor', styles.line.color)
-								.prop('accessibilityLabel', 'Paste booking text')
-								.prop('placeholder', 'Paste booking text'),
-							screen.error !== undefined &&
-								h.text.style(styles.body).prop('accessibilityRole', 'alert').children(screen.error),
-							control(h, choose, 'Choose an image or PDF', screen.pending)
-						),
-						[
-							control(h, cancel, 'Cancel', screen.pending),
-							control(h, submit, importButton(screen.retryImport, bookingAction(screen.pending)), screen.submitDisabled)
-						]
-					),
-					height: 0.6
+			booking: (h, screen) => ({
+				...bookingSheet<Content>(
+					screen,
+					[
+						bookingText(h, system, screen),
+						components.caption(h, bookingInstructions),
+						components.button(h, {disabled: screen.pending, label: 'Choose an image or PDF', press: screen.choose}),
+						...Array.fromOption(Option.map(Option.fromUndefinedOr(screen.error), text => components.notice(h, text)))
+					],
+					[components.button(h, {disabled: screen.pending, label: 'Cancel', press: screen.cancel})]
+				),
+				height: 0.6,
+				label: 'Add booking',
+				toolbar: {
+					actions: [
+						{
+							disabled: screen.submitDisabled,
+							id: 'import',
+							label: importButton(screen.retryImport, bookingAction(screen.pending)),
+							symbol: 'checkmark'
+						}
+					],
+					choose: (el, event) => screen.submit(el, event)
 				}
-			},
+			}),
 			posture: (_h, pass) => pass,
 			stage: (h, options, report, tracker) => {
 				const alert = report ?? tracker.notice
 				const message = alert ?? workspace.importNotice
 				return h.view.style({flex: 1}).children(
-					ListDetail<never, never>(h, options, appearance, system, {
+					ListDetail<never, never>(h, flightRail(options), appearance, system, {
+						accent: palettes[appearance].accent.trips,
+						...(options.sheet?.open !== true &&
+							workspace.board !== undefined &&
+							Schema.is(FlightId)(options.selection.id) && {
+								handoff: {
+									title: workspace.board.title,
+									url: origins.appOrigin + TripsRoute.print(flightRoute(options.selection.id))
+								}
+							}),
 						...(tracker.enabled && options.list.state.state !== 'loading' && {refresh: tracker}),
 						scrollRows: true
 					}),
@@ -341,7 +337,8 @@ const App = TripsApp(Native.vocabulary, (host, workspace) =>
 							)
 							.children(message)
 				)
-			}
+			},
+			timeline: (h, pass, notices) => flightTimeline(h, components, pass, notices)
 		} satisfies TripsUi<H, Content, View.Content<never>>)
 	})
 )
@@ -367,10 +364,13 @@ const layerShell = layerIPhoneShell({
 	})
 })
 
-// The iPhone registers its tokens and opens links in Safari or the apps.
 const layerActions = Layer.succeed(Handset, {
 	activation,
 	clipboard,
+	committed: Effect.ignore(
+		nativeCall(() => notificationAsync(NotificationFeedbackType.Success), 'Haptic unavailable'),
+		{log: 'Warn', message: 'iOS could not play the success cue'}
+	),
 	notifications,
 	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
 	paste: Stream.empty,
@@ -393,7 +393,7 @@ NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(TripsRoute)),
 		Layer.provideMerge(
-			layerTrips,
+			indexed,
 			Layer.provideMerge(layerActions, Layer.mergeAll(airportPrompt, layerShell, removeOldCopy))
 		)
 	)

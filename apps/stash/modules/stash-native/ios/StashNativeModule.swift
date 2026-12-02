@@ -104,7 +104,7 @@ private enum StashPhotos {
     return (data.base64EncodedString(), type)
   }
 
-  static func save(id: String, encoded: String) async throws {
+  static func save(id: String, encoded: String) async throws -> Bool {
     guard UUID(uuidString: id) != nil else { throw URLError(.badURL) }
     guard encoded.utf8.count <= ((maxBytes + 2) / 3) * 4 else {
       throw refusal("Stash takes pasted images up to 20 MB.", status: 413)
@@ -117,7 +117,7 @@ private enum StashPhotos {
     }
     let request = try StashServer(app: .main).request("api/files/\(id)", method: "POST", type: "image/jpeg")
     let (data, response) = try await StashServer.foreground.upload(for: request, from: bytes)
-    _ = try successful(data, response: response)
+    return try successful(data, response: response).statusCode == 201
   }
 
   // Rebuild the wire path from validated pieces; the web view cannot supply an origin, query or a different route.

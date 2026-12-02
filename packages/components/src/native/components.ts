@@ -1,25 +1,39 @@
 import type {View} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
-import {Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Match, Function, Number, Option, String, pipe} from 'effect'
+import {Array, Boolean, Match, Function, Option, Predicate, String, pipe} from 'effect'
 
+import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
+
+import {box} from './box.ts'
 import {History, Sparkline, Stacked} from './chart.ts'
-import {Card, DetailSkeleton, Layout, ListDetail, Measured, nativeControls} from './design.ts'
-import {systemRow} from './expo-ui.ts'
+import {Layout, ListDetail} from './design.ts'
+import {defaultSystem, hosted} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
-import {NativeImage} from './host.ts'
+import {systemText} from './recycled.ts'
+import {NativeField} from './search-binding.ts'
 import {Row} from './swipe.ts'
-import {symbols} from './symbols.gen.ts'
-import {nativeStyle, nativeStyles} from './theme.ts'
+import {nativeColor} from './theme.ts'
 
-import {chipImageSize, keyed, numberTileLine, withHue} from '#src/shared/components.ts'
-import type {Components, ImageOptions} from '#src/shared/components.ts'
-import type {ButtonOptions, PaneLeaf} from '#src/shared/model.ts'
+import {keyed, numberTileLine, withHue} from '#src/shared/components.ts'
+import type {Components} from '#src/shared/components.ts'
+import type {PaneLeaf} from '#src/shared/model.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Hue, Scheme} from '#src/shared/styles.ts'
 
-const FIGURES = ['tabular-nums'] as const
+const WEIGHTS: Readonly<Record<string, string>> = {
+	'100': 'ultraLight',
+	'200': 'thin',
+	'300': 'light',
+	'400': 'regular',
+	'500': 'medium',
+	'600': 'semibold',
+	'700': 'bold',
+	'800': 'heavy',
+	'900': 'black',
+	bold: 'bold',
+	normal: 'regular'
+}
 
 // The drawing for one app: its hue tints the glyph chips and the chart.
 export function nativeComponents<M>(appearance: {
@@ -28,307 +42,338 @@ export function nativeComponents<M>(appearance: {
 	system?: ExpoUi
 }): Components<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>> {
 	const scheme = appearance.scheme
-	const styles = nativeStyles(scheme)
 	const palette = palettes[scheme]
-	const controls = nativeControls({scheme})
-
-	function Button(h: Native.H<M>, options: ButtonOptions) {
-		const element = options.press(options.press(h.view, 'press'), 'accessibilityTap')
-
-		return keyed(
-			controls.Button(
-				h,
-				Option.match(Option.fromUndefinedOr(options.description), {
-					onNone: () => element,
-					onSome: description => element.prop('accessibilityLabel', description)
-				}),
-				options.label,
-				options.disabled,
-				options.destructive
-			),
-			options.key
-		)
-	}
-
-	function Caption(h: Native.H<M>, text: string) {
-		return h.text.style(styles.line).children(text)
-	}
-
-	function Image(_h: Native.H<M>, options: ImageOptions) {
-		return NativeImage<M>()
-			.style({height: options.size, width: options.size})
-			.prop('resizeMode', 'contain')
-			.prop('source', [{height: options.size, scale: 1, uri: options.source, width: options.size}])
-	}
-
-	function Bar(h: Native.H<M>, proportion: number) {
-		return h.view
-			.style({backgroundColor: palette.rule, borderRadius: 2, height: 4, width: 40})
-			.children(h.view.style({backgroundColor: styles.line.color, borderRadius: 2, height: 4, width: `${proportion}%`}))
+	const system = appearance.system ?? defaultSystem(expoUiPackage)
+	const accent = palette.accent[appearance.hue]
+	function mount(child: Native.NoTextInput<M>) {
+		return system.Host<M>().prop('matchContentsVertical', true).prop('seedColor', accent).children(child)
 	}
 
 	return withHue<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>>(
 		{
-			bar: Bar,
-			button: Button,
-			caption: Caption,
-			chip: (h, accent, options) => {
+			bar: (_h, proportion) =>
+				mount(
+					system
+						.Progress<M>()
+						.prop('value', proportion)
+						.prop('modifiers', [{$type: 'frame', width: 40}])
+				),
+			button: (_h, options) => {
+				const button = options
+					.press(system.Button<M>(), 'buttonPress')
+					.prop('label', options.label)
+					.prop(
+						'buttonRole',
+						Boolean.match(options.destructive === true, {
+							onFalse: Function.constUndefined,
+							onTrue: Function.constant('destructive')
+						})
+					)
+					.prop('modifiers', [
+						{$type: 'buttonStyle', style: 'glass'},
+						{$type: 'disabled', disabled: options.disabled === true},
+						{$type: 'accessibilityLabel', label: options.description ?? options.label}
+					])
+				return keyed(mount(button), options.key)
+			},
+			caption: (_h, text) => mount(systemText<M>(system, text, 'caption')),
+			chip: (_h, color, options) => {
 				const size = options.size ?? 36
-				const glyph = Boolean.match(options.problem === true, {onFalse: () => accent, onTrue: () => palette.error})
-				const background = Boolean.match(options.symbol === undefined, {
-					onFalse: () => `${glyph}38`,
-					onTrue: () => palette.raised
-				})
-				const foreground = Boolean.match(options.symbol === undefined, {
-					onFalse: () => glyph,
-					onTrue: () => palette.ink
-				})
-				return h.view
-					.style({
-						...styles.chip,
-						backgroundColor: background,
-						borderRadius: Number.round(size / 4, 0),
-						height: size,
-						width: size
-					})
+				return system
+					.Host<M>()
+					.style({height: size, width: size})
 					.children(
 						options.symbol !== undefined &&
-							Image(h, {pixel: false, size: Number.round(size / 2, 0), source: symbols[options.symbol]}).prop(
-								'tintColor',
-								foreground
-							),
+							system
+								.Image<M>()
+								.prop('systemName', options.symbol)
+								.prop('size', size / 2)
+								.prop(
+									'color',
+									Boolean.match(options.problem === true, {onFalse: () => color, onTrue: () => palette.error})
+								),
 						options.image !== undefined &&
-							Image(h, {
-								pixel: options.image.pixel,
-								size: chipImageSize(size, options.image.pixel),
-								source: options.image.source
-							}),
-						options.text !== undefined &&
-							h.text
-								.style({color: foreground, fontSize: Number.round(size * 0.4, 0), fontWeight: '700'})
-								.children(options.text)
+							system.sourceImage<M>(options.image.source, [{$type: 'aspectRatio', contentMode: 'fit'}]),
+						options.text !== undefined && systemText<M>(system, options.text, 'headline')
 					)
 			},
-			empty: (h, options) => {
-				const screen = h.view.style({alignItems: 'center', flex: 1, gap: 18, justifyContent: 'center', minHeight: 240})
-				const content = [
-					Image(h, {pixel: true, size: 96, source: options.mark}),
-					h.text.style(styles.emptyLine).children(options.line)
-				]
-				if (options.press === undefined) return screen.children(...content)
-				return Pressable(h, {element: options.press(options.press(screen, 'press'), 'accessibilityTap'), props: {}})
-					.prop('accessible', true)
-					.prop('accessibilityRole', 'button')
-					.prop('accessibilityLabel', options.line)
-					.children(...content)
+			empty: (_h, options) => {
+				const empty = system.Unavailable<M>().prop('title', options.line).prop('systemImage', 'tray')
+				if (options.press === undefined) return mount(empty)
+				return mount(
+					options.press(
+						empty.prop('modifiers', [{$type: 'contentShape', shape: 'rectangle'}, {$type: 'onTapGesture'}]),
+						'globalEvent'
+					)
+				)
 			},
-			facts: (h, options) => [
+			facts: (_h, options) => [
 				...Array.map(options.values, fact =>
-					h.view
-						.key(fact.label)
-						.style({alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'space-between'})
-						.children(
-							h.text.style(styles.line).children(fact.label),
-							h.text
-								.style({...styles.line, color: palette.ink, flexShrink: 1, fontVariant: FIGURES, textAlign: 'right'})
-								.children(fact.value)
-						)
-				),
-				...Option.match(Option.fromUndefinedOr(options.choices), {
-					onNone: Array.empty,
-					onSome: found => [
-						h.view
-							.style({alignItems: 'center', flexDirection: 'row', gap: 8})
+					mount(
+						system
+							.Labeled<M>()
+							.prop('label', fact.label)
 							.children(
-								h.text.style(styles.line).children(found.label),
-								h.view
-									.style({
-										alignItems: 'center',
-										flex: 1,
-										flexDirection: 'row',
-										flexWrap: 'wrap',
-										gap: 4,
-										justifyContent: 'flex-end'
-									})
-									.children(
-										Array.map(found.items, item =>
-											Option.match(Option.fromUndefinedOr(item.press), {
-												onNone: () => h.text.key(item.id).style(styles.body).children(item.label),
-												onSome: press =>
-													Button(h, {
-														description: item.description,
-														disabled: item.disabled,
-														key: item.id,
-														label: item.label,
-														press
-													})
-											})
-										)
-									)
+								system
+									.Slot<M>()
+									.prop('name', 'content')
+									.children(systemText<M>(system, fact.value, 'body'))
 							)
-					]
-				})
-			],
-			figures: (h, values) =>
-				h.view
-					.style({columnGap: 16, flexDirection: 'row', flexWrap: 'wrap', rowGap: 8})
-					.children(
-						Array.map(values, item =>
-							h.view
-								.key(item.label)
+					).key(fact.label)
+				),
+				...Array.fromOption(
+					Option.map(Option.fromUndefinedOr(options.choices), choices =>
+						mount(
+							system
+								.Labeled<M>()
+								.prop('label', choices.label)
 								.children(
-									h.text.style({...styles.heading, fontSize: 19, fontVariant: FIGURES}).children(item.value),
-									h.text.style(styles.line).children(item.label)
+									system
+										.Slot<M>()
+										.prop('name', 'content')
+										.children(
+											system.Stack<M>().children(
+												Array.map(choices.items, item =>
+													Option.match(Option.fromUndefinedOr(item.press), {
+														onNone: () => systemText<M>(system, item.label, 'body').key(item.id),
+														onSome: press =>
+															press(
+																system
+																	.Button<M>()
+																	.key(item.id)
+																	.prop('label', item.label)
+																	.prop('modifiers', [
+																		{$type: 'disabled', disabled: item.disabled === true},
+																		{$type: 'accessibilityLabel', label: item.description ?? item.label}
+																	]),
+																'buttonPress'
+															)
+													})
+												)
+											)
+										)
 								)
 						)
-					),
-			form: (h, _id, _submit, children) => h.view.style({gap: 8}).children(...children),
+					)
+				)
+			],
+			figures: (_h, values) =>
+				mount(
+					system.Stack<M>().children(
+						Array.map(values, item =>
+							system
+								.Column<M>()
+								.key(item.label)
+								.children(systemText<M>(system, item.value, 'headline'), systemText<M>(system, item.label, 'caption'))
+						)
+					)
+				),
+			form: (h, id, _submit, children) =>
+				mount(
+					system
+						.Column<M>()
+						.prop('alignment', 'leading')
+						.children(Array.map(children, child => hosted(h, system, child)))
+				).key(id),
 			headline: (h, options) =>
-				h.view.style({alignItems: 'center', flexDirection: 'row', gap: 14}).children(
-					options.lead,
-					h.view.style(styles.lead).children(
-						h.view.style(styles.titleLine).children(
-							options.dot !== undefined && h.view.style({...styles.dot, backgroundColor: palette[options.dot]}),
-							h.text
-								.style({...styles.headline, flexShrink: 1})
-								.prop('accessibilityRole', 'header')
-								.children(options.title)
-						),
-						options.line !== undefined && h.text.style(styles.figure).children(options.line)
+				mount(
+					system.Stack<M>().children(
+						options.lead !== undefined && hosted(h, system, options.lead),
+						options.dot !== undefined &&
+							system
+								.Image<M>()
+								.prop('systemName', 'circle.fill')
+								.prop('modifiers', [{$type: 'foregroundStyle', style: {color: palette[options.dot], type: 'color'}}]),
+						system
+							.Column<M>()
+							.prop('alignment', 'leading')
+							.children(
+								systemText<M>(system, options.title, 'title2'),
+								options.line !== undefined && systemText<M>(system, options.line, 'subheadline')
+							)
 					)
 				),
 			history: (h, hue, options) => History(h, hue, options, scheme),
-			image: Image,
-			layout: (h, options) => Layout(h, options, scheme),
-			listDetail: (h, options) => ListDetail(h, options, scheme),
-			logs: (h, text) =>
-				h.text.style({...styles.body, fontFamily: 'ui-monospace', fontSize: 12, lineHeight: 17}).children(text),
+			image: (_h, options) =>
+				system
+					.Host<M>()
+					.style({height: options.size, width: options.size})
+					.children(system.sourceImage<M>(options.source, [{$type: 'aspectRatio', contentMode: 'fit'}])),
+			layout: (h, options) => Layout(h, options, scheme, accent),
+			listDetail: (h, options) => ListDetail(h, options, scheme, undefined, {accent}),
+			logs: (_h, text) =>
+				mount(
+					systemText<M>(system, text, 'caption').prop('modifiers', [
+						{$type: 'font', design: 'monospaced', textStyle: 'caption'}
+					])
+				),
 			message: (h, text, actions) =>
-				h.view
-					.style({
-						alignItems: 'flex-start',
-						backgroundColor: palette.canvas,
-						flex: 1,
-						gap: 8,
-						justifyContent: 'center',
-						padding: 20
-					})
-					.children(h.text.style(styles.body).children(text), ...actions),
+				mount(
+					system
+						.Unavailable<M>()
+						.prop('title', text)
+						.prop('systemImage', 'exclamationmark.circle')
+						.children(
+							system
+								.Slot<M>()
+								.prop('name', 'actions')
+								.children(Array.map(actions, action => hosted(h, system, action)))
+						)
+				),
 			metric: (h, options) =>
-				h.view
-					.style({alignItems: 'center', flexDirection: 'row', gap: 8})
-					.children(
-						options.leading,
-						options.wide === true && options.trend !== undefined && Sparkline(h, options.trend, scheme),
-						h.text
-							.style(
-								Boolean.match(options.wide === true, {
-									onFalse: () => ({...styles.figure, fontVariant: FIGURES}),
-									onTrue: () => ({...styles.figure, fontVariant: FIGURES, minWidth: 92, textAlign: 'right' as const})
-								})
-							)
-							.children(`${options.value}${options.unit ?? ''}`)
-					),
-			notice: controls.Notice,
+				mount(
+					system
+						.Stack<M>()
+						.children(
+							options.leading !== undefined && hosted(h, system, options.leading),
+							options.wide === true &&
+								options.trend !== undefined &&
+								hosted(h, system, Sparkline(h, options.trend, scheme)),
+							systemText<M>(system, `${options.value}${options.unit ?? ''}`, 'body')
+						)
+				),
+			notice: (_h, text, retry) =>
+				mount(
+					system
+						.Column<M>()
+						.children(
+							systemText<M>(system, text, 'callout'),
+							retry?.(system.Button<M>().prop('label', 'Retry'), 'buttonPress')
+						)
+				),
 			numberTile: (h, options) => {
 				const line = numberTileLine(options)
-				return h.view
-					.style({...styles.tile, flexGrow: 1, flexShrink: 1})
-					.children(
-						h.text.style(styles.tileLabel).children(options.label),
-						h.text
-							.style({...styles.tileValue, fontVariant: FIGURES})
-							.children(
+				return mount(
+					system
+						.Column<M>()
+						.prop('alignment', 'leading')
+						.children(
+							systemText<M>(system, options.label, 'caption'),
+							systemText<M>(
+								system,
 								Boolean.match(options.value === undefined, {
 									onFalse: () => String.trim(`${options.value} ${options.unit ?? ''}`),
 									onTrue: Function.constant('—')
-								})
+								}),
+								'title2'
 							),
-						line !== undefined && Caption(h, line),
-						options.value !== undefined && options.progress !== undefined && Bar(h, options.progress),
-						options.value !== undefined && options.trend !== undefined && Sparkline(h, options.trend, scheme)
-					)
+							line !== undefined && systemText<M>(system, line, 'caption'),
+							options.value !== undefined &&
+								options.progress !== undefined &&
+								system.Progress<M>().prop('value', options.progress),
+							options.value !== undefined &&
+								options.trend !== undefined &&
+								hosted(h, system, Sparkline(h, options.trend, scheme))
+						)
+				)
 			},
-			paragraph: (h, text, alert) => {
-				const paragraph = h.text.style(styles.body).children(text)
-				if (alert === true) return paragraph.prop('accessibilityRole', 'alert')
-				return paragraph
-			},
+			paragraph: (_h, text) => mount(systemText<M>(system, text, 'body')),
 			regularSheetHeight: 0.58,
-			row: (h, hue, row) => {
-				const system = appearance.system
-				if (system === undefined || row.actions === undefined) return Row(h, row, hue, scheme)
-				if (row.actions.swipe !== undefined) return Row(h, row, hue, scheme, undefined, system)
-				// Give the menu its row's width without bounding the height of wrapped titles.
-				return Measured(h, {
-					key: row.item.id,
-					view: size =>
-						size
-							.measure(h.view, 'layout')
-							.children(
-								size.width > 0 && systemRow(h, system, Row(h, row, hue, scheme, 'menu'), row, false, size.width)
-							)
-				})
-			},
-			rowWithAction: (h, id, row, action) =>
-				h.view
-					.key(id)
-					.style({alignItems: 'center', flexDirection: 'row', gap: 4})
-					.children(h.view.style({flex: 1}).children(row), action),
-			section: (h, title, content) =>
-				h.view.children(
-					Boolean.match(title === '', {
-						onFalse: () => h.text.style(styles.groupHeading).prop('accessibilityRole', 'header').children(title),
-						onTrue: () => h.view.style({height: 10})
-					}),
-					Card(h, [content], scheme)
+			row: (h, hue, row) =>
+				Row(
+					h,
+					row,
+					hue,
+					scheme,
+					undefined,
+					Option.getOrUndefined(
+						Option.liftPredicate(
+							row.item.title,
+							() => appearance.hue === 'trips' || appearance.hue === 'stash' || appearance.hue === 'opm'
+						)
+					)
 				),
-			skeleton: h => DetailSkeleton(h, scheme),
+			rowWithAction: (h, id, row, action) =>
+				mount(
+					system.Stack<M>().children(hosted(h, system, row), action !== undefined && hosted(h, system, action))
+				).key(id),
+			section: (h, title, content) =>
+				mount(
+					system
+						.Column<M>()
+						.prop('alignment', 'leading')
+						.children(title !== '' && systemText<M>(system, title, 'headline'), hosted(h, system, content))
+				),
+			skeleton: () => mount(system.Progress<M>()),
 			sparkline: (h, options) => Sparkline(h, options, scheme),
 			stacked: (h, options) => Stacked(h, options, scheme),
-			status: (h, options) => {
+			status: (_h, options) => {
 				const color = pipe(
 					Match.value(options.tone),
 					Match.when('identity', () => palette.accent[options.hue ?? appearance.hue]),
 					Match.orElse(kind => palette[kind])
 				)
-				return h.view
-					.style({
-						alignItems: 'center',
-						flexDirection: 'row',
-						gap: 6,
-						...(options.presentation === 'pill' && styles.pill)
-					})
-					.children(
-						h.view.style({...styles.dot, backgroundColor: color}),
-						h.text.style({...styles.line, color}).children(options.label)
+				return mount(
+					system.Stack<M>().children(
+						system
+							.Image<M>()
+							.prop('systemName', 'circle.fill')
+							.prop('modifiers', [
+								{$type: 'font', size: 7},
+								{$type: 'foregroundStyle', style: {color, type: 'color'}}
+							]),
+						systemText<M>(system, options.label, 'caption')
 					)
+				)
 			},
-			text: (h, style, text) => h.text.style(nativeStyle(scheme, style)).children(text),
-			textField: (h, options) =>
-				h.view.children(
-					h.text.style(styles.body).children(options.label),
-					options
-						.input(h.input, 'input')
-						.style({...styles.body, ...styles.field, backgroundColor: palette.raised})
-						.prop('accessibilityLabel', options.label)
-						.prop('autoCapitalize', 'none')
-						.prop('autoCorrect', false)
-						.prop('editable', !options.disabled)
-						.prop('placeholderTextColor', palette.quiet)
-						.placeholder(options.placeholder)
-						.value(options.value)
+			text: (_h, style, text) =>
+				mount(
+					system
+						.Text<M>()
+						.prop('text', text)
+						.prop('modifiers', [
+							{
+								$type: 'font',
+								textStyle: pipe(
+									Match.value(style.fontSize ?? 16),
+									Match.when(size => size >= 32, Function.constant('largeTitle')),
+									Match.when(size => size >= 26, Function.constant('title')),
+									Match.when(size => size >= 20, Function.constant('title3')),
+									Match.when(size => size >= 15, Function.constant('body')),
+									Match.when(size => size >= 13, Function.constant('subheadline')),
+									Match.orElse(Function.constant('caption'))
+								),
+								weight: WEIGHTS[style.fontWeight ?? 'normal']
+							},
+							...pipe(
+								style.color,
+								Option.liftPredicate(Predicate.isString),
+								Option.map(color => ({
+									$type: 'foregroundStyle',
+									style: {color: nativeColor(scheme, color), type: 'color'}
+								})),
+								Array.fromOption
+							)
+						])
 				),
-			view: (h, options, children) => {
-				const view = Option.match(Option.fromUndefinedOr(options.key), {
-					onNone: () => h.view,
-					onSome: key => h.view.key(key)
-				})
-				return Option.match(Option.fromUndefinedOr(options.style), {
-					onNone: () => view.children(...children),
-					onSome: style => view.style(nativeStyle(scheme, style)).children(...children)
-				})
-			}
+			textField: (h, options) =>
+				NativeField(h, {
+					key: options.label,
+					view: field =>
+						mount(
+							system
+								.Column<M>()
+								.prop('alignment', 'leading')
+								.children(
+									systemText<M>(system, options.label, 'caption'),
+									field.bind(
+										options.input(
+											system
+												.Field<M>()
+												.prop('placeholder', options.placeholder)
+												.prop('text', field.id)
+												.prop('modifiers', [
+													{$type: 'disabled', disabled: options.disabled},
+													{$type: 'accessibilityLabel', label: options.label}
+												]),
+											'textChange'
+										),
+										options.value
+									)
+								)
+						)
+				}),
+			view: (h, options, children) => box(h, system, scheme, options, children)
 		},
 		palette.accent[appearance.hue]
 	)

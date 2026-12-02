@@ -19,6 +19,7 @@ export function serverRow<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 		select: (element, event) => screen.servers.toggle(element, event, row.id),
 		trailing: pipe(
 			Option.fromUndefinedOr(row.trend),
+			Option.filter(() => ui.mark !== undefined || row.action === undefined),
 			Option.map(readings => ui.sparkline(host, {now: CHART_NOW, readings})),
 			Option.getOrUndefined
 		)

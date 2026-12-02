@@ -1,4 +1,4 @@
-import {Command, Component, Mount} from '@effect/ui'
+import {Command, Component} from '@effect/ui'
 
 import {
 	Array,
@@ -19,7 +19,8 @@ import {
 import type {CompletedFileError, CompletedFiles} from '@deslop/runtime/iphone/completed-files'
 
 import {Manifest} from '#chapters/contract.ts'
-import {PageDevice, PageDeviceError, PageAddress} from '#chapters/shared.ts'
+import type {PageAddress} from '#chapters/shared.ts'
+import {PageDevice, PageDeviceError} from '#chapters/shared.ts'
 
 type PageAction = typeof PageAction.Type
 export const PageAction = Schema.Literals(['copy', 'share'])
@@ -55,30 +56,27 @@ const usePageFile = Effect.fnUntraced(function* (device: PageDevice['Service'], 
 
 export const PageLocation = {index: Schema.Natural, renderer: Schema.Natural, src: Schema.String}
 
-export const DownloadPage = Mount.makeStream(
-	'Opm/DownloadPage',
-	{args: {...PageAddress.fields, ...PageLocation}},
-	(_node, page) =>
-		Stream.unwrap(
-			Effect.flatMap(
-				Effect.serviceOption(PageDevice),
-				Option.match({
-					onNone: () => Effect.succeed(Stream.empty),
-					onSome: Effect.fnUntraced(function* (device) {
-						return Stream.concat(
-							Stream.make(
-								yield* Effect.match(downloadPageFile(device, page), {
-									onFailure: error => ({...page, network: error.network, uri: undefined}),
-									onSuccess: uri => ({...page, network: false, uri})
-								})
-							),
-							Stream.never
-						)
-					})
+export function downloadPage(page: PageAddress & {index: number; renderer: number}) {
+	return Stream.unwrap(
+		Effect.flatMap(
+			Effect.serviceOption(PageDevice),
+			Option.match({
+				onNone: () => Effect.succeed(Stream.empty),
+				onSome: Effect.fnUntraced(function* (device) {
+					return Stream.concat(
+						Stream.make(
+							yield* Effect.match(downloadPageFile(device, page), {
+								onFailure: error => ({...page, network: error.network, uri: undefined}),
+								onSuccess: uri => ({...page, network: false, uri})
+							})
+						),
+						Stream.never
+					)
 				})
-			)
+			})
 		)
-)
+	)
+}
 
 export const UsePage = Command.make('Opm/UsePage', {args: {action: PageAction, uri: Schema.String}}, request =>
 	pipe(

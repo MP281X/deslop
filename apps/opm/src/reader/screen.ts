@@ -10,12 +10,12 @@ import {SERIES_NAMES, Series, keyOf} from '#chapters/contract.ts'
 import type {Direction, CoverWindow, ChaptersModel} from '#chapters/screen.ts'
 import {emptyPositions, opened} from '#chapters/screen.ts'
 import {basedTurn, bookOf, readerAfterReset, turnPage, turnsOf} from '#chapters/shared.ts'
-import {seriesOf, targetOf, coverOf, findChapters, libraryRows} from '#library/screen.ts'
+import {seriesOf, targetOf, coverOf, continueChapter, findChapters, libraryRows} from '#library/screen.ts'
 
 const cachedStrips = new WeakMap<
 	readonly ReadingChapter[],
 	{
-		pages: readonly {chapter: ChapterKey; page: number; src: string}[]
+		pages: readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
 		turns: ReturnType<typeof turnsOf>
 		spread: boolean
 		wide: ChaptersModel['widePages']
@@ -27,7 +27,10 @@ function chapterView(model: ChaptersModel) {
 	const current = model.reader.page
 	const strip = model.reader.strip
 	const wide = model.widePages
-	const spread = bookOf(model) && model.listHidden
+	const spread = Boolean.match(model.native, {
+		onFalse: () => bookOf(model) && model.listHidden,
+		onTrue: () => model.spread
+	})
 	const cached = cachedStrips.get(strip)
 	const found = Boolean.match(cached?.spread === spread && cached.wide === wide, {
 		onFalse: () => {
@@ -35,7 +38,7 @@ function chapterView(model: ChaptersModel) {
 				pages:
 					cached?.pages ??
 					Array.flatMap(strip, chapter =>
-						Array.map(chapter.pages, (src, page) => ({chapter: keyOf(chapter), page, src}))
+						Array.map(chapter.pages, (src, page) => ({chapter: keyOf(chapter), count: chapter.pages.length, page, src}))
 					),
 				spread,
 				turns: turnsOf(strip, spread, wide),
@@ -58,6 +61,17 @@ function chapterView(model: ChaptersModel) {
 function stripesOf(reading: NonNullable<ReturnType<typeof chapterView>>) {
 	const start = Number.max(0, reading.turn - 1)
 	return pipe(reading.turns, Array.drop(start), Array.take(reading.turn + 3 - start), Array.flatten)
+}
+
+// Keep each local file leased to a page in the strip, not to the pane that the hinge can remount.
+export function readingWindow(model: ChaptersModel) {
+	const strip = chapterView(model)
+	if (!model.native || strip === undefined) return []
+	return Array.flatMap(stripesOf(strip), index => {
+		const page = strip.pages[index]
+		if (page === undefined || HashSet.has(model.failed, page.src)) return []
+		return [{...page, index}]
+	})
 }
 
 export function moved<Model extends ChaptersModel>(model: Model, direction: Direction): Model {
@@ -158,7 +172,9 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	const loadCovers = Option.match(Option.fromUndefinedOr(model.coverWindow), {
 		onNone: () => HashSet.empty<ChapterKey>(),
 		onSome: window => {
-			if (window.id !== id || (open && (!wide || model.listHidden))) return HashSet.empty<ChapterKey>()
+			if (window.id !== id || (open && !model.native && (!wide || model.listHidden))) {
+				return HashSet.empty<ChapterKey>()
+			}
 			const [settled, pending] = pipe(
 				window.visible,
 				Array.filter(key => Option.isSome(coverOf(model, key))),
@@ -184,6 +200,11 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	return {
 		bars: model.reader?.bars === true,
 		chapters: {empty: Array.isReadonlyArrayEmpty(rows), query, rows},
+		continueReading: Boolean.match(model.native && !open && query === '', {
+			onFalse: Function.constUndefined,
+			onTrue: () => continueChapter(rows, model.places, Option.getOrUndefined(progress)?.positions ?? emptyPositions)
+		}),
+		height: model.height,
 		listHidden: model.listHidden,
 		listWidth: Boolean.match(bookOf(model), {
 			onFalse: () =>

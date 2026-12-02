@@ -1,18 +1,30 @@
+import {View} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, Predicate, Schema} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, Schema, String} from 'effect'
 
 import type {DuoDisplayParts} from './duo.ts'
 import {native} from './host.ts'
+import {singleRow} from './row-action.ts'
+import {nativeEdit} from './search-binding.ts'
 
-import type {Press, RowOptions, SheetOptions, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
+import type {
+	Press,
+	RowOptions,
+	SheetOptions,
+	ToolbarAction,
+	ToolbarMenuItem,
+	ToolbarOptions
+} from '#src/shared/model.ts'
 
 const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
-const ROW_INSETS = {$type: 'listRowInsets', bottom: 0, leading: 0, top: 0, trailing: 0}
-const UNGROUPED_ROW = [ROW_INSETS, {$type: 'listRowBackground', color: 'transparent'}]
+
+type SearchEvent = typeof SearchEvent.Type
+const SearchEvent = Schema.Struct({searchable: Schema.Struct({text: Schema.String})})
 
 declare const expo: {
 	readonly __expo_app_identifier__?: string
+	readonly modules: {readonly DeslopComponents: unknown}
 	readonly getViewConfig: (module: string, view: string) => unknown
 }
 
@@ -22,38 +34,112 @@ class ExpoViewRegistrationError extends Schema.TaggedError<ExpoViewRegistrationE
 
 // Expo registers these descriptors in each app context. Mount the names it registered, without a React host.
 export function expoUi(version: string) {
+	if (!Predicate.isObject(expo.modules.DeslopComponents)) {
+		throw ExpoViewRegistrationError.make({message: 'DeslopComponents did not register its SwiftUI modifiers'})
+	}
 	const suffix = Option.match(Option.fromUndefinedOr(expo.__expo_app_identifier__), {
 		onNone: Function.constant(''),
 		onSome: identifier => `_${identifier}`
 	})
-	function view<Name extends string>(name: Name, props?: Native.ViewKind['props']) {
+	function view<Name extends string>(name: Name, props?: Native.ViewKind['props'], events?: Native.ViewKind['events']) {
 		if (!Predicate.isObject(expo.getViewConfig('ExpoUI', name))) {
 			throw ExpoViewRegistrationError.make({message: `Expo UI ${version} did not register ${name}`})
 		}
-		return native(name, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, props)
+		return native(`swiftUI:${name}`, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, props, events)
+	}
+	const image = view('ImageView')
+	const remoteImage = native('swiftUI:RemoteImageView', `ViewManagerAdapter_DeslopComponents_RemoteImageView${suffix}`)
+	const scrollEvents: Native.ViewKind['events'] = {
+		topGlobalEvent: (node, payload: unknown, host) => {
+			if (Schema.is(SearchEvent)(payload)) {
+				nativeEdit(node, payload.searchable.text)
+				host.fire(node, 'searchInput', {value: payload.searchable.text})
+			}
+			if (Predicate.hasProperty(payload, 'refreshable')) host.fire(node, 'refresh', payload)
+			host.fire(node, 'globalEvent', payload)
+		}
 	}
 	return {
 		Alert: view('AlertView'),
 		Arrangement: view('ArrangementViewView'),
 		// SwiftUI's role is not the RN view's accessibility role.
-		Button: view('Button', {buttonRole: (node, value, host) => host.set(node, 'role', value)}),
+		Button: view(
+			'Button',
+			{buttonRole: (node, value, host) => host.set(node, 'role', value)},
+			{
+				topButtonPress: (node, payload, host) => {
+					host.fire(node, 'press', payload)
+					host.fire(node, 'buttonPress', payload)
+				}
+			}
+		),
 		Column: view('VStackView'),
 		ContextMenu: view('ContextMenu'),
+		Data: view('DataListForEachView'),
+		Field: view('TextFieldView', undefined, {
+			topTextChange: (node, payload: unknown, host) => {
+				if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
+					nativeEdit(node, payload.value)
+				}
+				host.fire(node, 'textChange', payload)
+			}
+		}),
+		Form: view('FormView'),
+		Group: view('GroupView'),
 		Host: view('HostView'),
-		List: view('ListView'),
+		Image: image,
+		Item: view('DataListForEachItemView'),
+		Labeled: view('LabeledContentView'),
+		Layer: view('OverlayView'),
+		List: view('ListView', undefined, scrollEvents),
 		Menu: view('MenuView'),
+		Navigation: view('NavigationStackView'),
+		Overlay: view('ZStackView'),
+		Picker: view('PickerView', undefined, {
+			topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)
+		}),
+		Pool: view('DataListForEachPoolView'),
 		Popover: view('PopoverView'),
+		Progress: view('ProgressView'),
 		RNHost: view('RNHostView'),
-		Scroll: view('ScrollViewComponent'),
+		Scroll: view('ScrollViewComponent', undefined, scrollEvents),
 		Section: view('SectionView'),
+		Sheet: view('BottomSheetView'),
 		Slot: view('SlotView'),
+		Spacer: view('SpacerView'),
+		Split: view('NavigationSplitViewView', undefined, {
+			topPreferredCompactColumnChange: (node, payload, host) => {
+				if (Predicate.hasProperty(payload, 'column') && payload.column === 'sidebar') host.fire(node, 'back', {})
+			}
+		}),
 		Stack: view('HStackView'),
 		Swipe: view('SwipeActionsView'),
-		Text: view('TextView')
+		Tab: view('Tab'),
+		Tabs: view('TabView'),
+		Text: view('TextView'),
+		Toolbar: view('ToolbarView'),
+		Unavailable: view('ContentUnavailableView'),
+		Underlay: view('BackgroundView'),
+		sourceImage<M>(source: string, modifiers: readonly unknown[], template = false) {
+			if (Option.isNone(String.match(/^(?:data|file):/iu)(source))) {
+				return remoteImage<M>().prop('url', source).prop('template', template).prop('modifiers', modifiers)
+			}
+			return image<M>()
+				.prop('uiImage', source)
+				.prop('modifiers', [
+					...Boolean.match(template, {
+						onFalse: Array.empty,
+						onTrue: () => [{$type: 'renderingMode', mode: 'template'}]
+					}),
+					{$type: 'resizable'},
+					...modifiers
+				])
+		}
 	}
 }
 
 export type ExpoUi = ReturnType<typeof expoUi>
+export const defaultSystem = Function.memoize((source: {readonly version: string}) => expoUi(source.version))
 
 type ButtonPress = typeof ButtonPress.Type
 const ButtonPress = Schema.Struct({target: Schema.Finite, timeStamp: Schema.Finite})
@@ -95,7 +181,7 @@ function iconModifiers(label: string) {
 	]
 }
 
-function command<M>(ui: ExpoUi, item: ToolbarMenuItem, choose: ToolbarOptions['choose'], icon = false) {
+export function command<M>(ui: ExpoUi, item: ToolbarMenuItem, choose: ToolbarOptions['choose'], icon = false) {
 	return choose(
 		ui
 			.Button<M>()
@@ -126,6 +212,24 @@ function command<M>(ui: ExpoUi, item: ToolbarMenuItem, choose: ToolbarOptions['c
 
 // Size the hosted row from its Effect content, at the width SwiftUI gives it.
 export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInput<M, R>, width?: number) {
+	// A drawing already in SwiftUI needs no second hosting controller inside the pane.
+	if (View.isElementBuilder(child) && String.startsWith('swiftUI:')(child.tag)) {
+		const element = View.build<M, R, []>(child, [])
+		if (element.tag !== 'swiftUI:HostView') return ui.Group<M>().children(element)
+		const modifiers = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))(element.props['modifiers'])
+		return ui
+			.Group<M>()
+			.prop('modifiers', [
+				...Option.getOrElse(modifiers, Array.empty),
+				{$type: 'frame', height: element.props['height'], width: element.props['width']},
+				...Boolean.match(Predicate.isString(element.props['seedColor']), {
+					onFalse: Array.empty,
+					onTrue: () => [{$type: 'tint', tint: {color: element.props['seedColor'], type: 'color'}}]
+				})
+			])
+			.children(Array.filter(element.children, node => !Predicate.isTagged(node, 'Text')))
+	}
+
 	return ui
 		.RNHost<M>()
 		.prop('matchContentsVertical', true)
@@ -134,14 +238,28 @@ export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInp
 		.children(h.view.style({width}).prop('collapsable', false).children(child))
 }
 
-function contextMenu<M, R>(
+export function contextMenu<M, R>(
 	ui: ExpoUi,
 	content: Native.NoTextInput<M, R>,
 	items: readonly ToolbarMenuItem[],
-	choose: ToolbarOptions['choose']
+	choose: ToolbarOptions['choose'],
+	title?: string
 ) {
 	return ui.ContextMenu<M>().children(
 		ui.Slot<M>().prop('name', 'trigger').children(content),
+		title !== undefined &&
+			ui
+				.Slot<M>()
+				.prop('name', 'preview')
+				.children(
+					ui
+						.Text<M>()
+						.prop('text', title)
+						.prop('modifiers', [
+							{$type: 'font', textStyle: 'headline'},
+							{$type: 'padding', all: 16}
+						])
+				),
 		ui
 			.Slot<M>()
 			.prop('name', 'items')
@@ -164,78 +282,53 @@ export function hostedContextMenu<M, R>(
 export function systemRow<M, R>(
 	h: Native.H<M>,
 	ui: ExpoUi,
-	child: Native.NoTextInput<M, R>,
+	label: Native.NoTextInput<M, R>,
 	options: RowOptions<Native.NoTextInput<M, R>>,
 	inList: boolean,
-	width?: number
+	edge = 'trailing',
+	accent?: string,
+	preview?: string
 ) {
-	// SwiftUI arbitrates the tap with scrolling, swiping and the context menu. The hosted row keeps its accessibility actions.
-	const label = hosted(h, ui, child, width)
+	const row = ui
+		.Stack<M>()
+		.prop('modifiers', [
+			{$type: 'contentShape', shape: 'rectangle'},
+			{$type: 'tag', tag: options.item.id},
+			...Boolean.match(options.select !== undefined, {onFalse: Array.empty, onTrue: () => [{$type: 'onTapGesture'}]})
+		])
 	const content = Option.match(Option.fromUndefinedOr(options.select), {
-		onNone: () => label,
-		onSome: select =>
-			select(
-				ui.Stack<M>().prop('modifiers', [{$type: 'contentShape', shape: 'rectangle'}, {$type: 'onTapGesture'}]),
-				'globalEvent',
-				options.item.id
-			).children(label)
-	})
+		onNone: () => row,
+		onSome: select => select(row, 'globalEvent', options.item.id)
+	}).children(label)
 	const actions = options.actions
-	if (actions === undefined) return ui.Swipe<M>().prop('modifiers', [ROW_INSETS]).children(content)
-	const row = contextMenu(ui, content, actions.items, actions.choose)
-	if (!inList) {
-		return ui.Host<M>().prop('matchContentsVertical', true).children(row)
-	}
-	const swipe = Array.findFirst(actions.items, item => item.id === actions.swipe && item.disabled !== true)
-	return ui
+	const swipe = Array.findFirst(actions?.items ?? [], item => item.id === actions?.swipe && item.disabled !== true)
+	const decorated = ui
 		.Swipe<M>()
-		.prop('modifiers', [ROW_INSETS])
+		.prop('modifiers', [{$type: 'tag', tag: options.item.id}])
 		.children(
-			row,
-			Option.match(swipe, {
-				onNone: Function.constUndefined,
-				onSome: item =>
-					ui
-						.Slot<M>()
-						.prop('name', 'actions')
-						.prop('extraProps', {allowsFullSwipe: item.destructive !== true, edge: 'trailing'})
-						.children(command<M>(ui, item, actions.choose))
-			})
+			Option.match(Option.fromUndefinedOr(actions), {
+				onNone: () => content,
+				onSome: group => contextMenu(ui, content, group.items, group.choose, preview)
+			}),
+			actions !== undefined &&
+				Option.match(swipe, {
+					onNone: Function.constUndefined,
+					onSome: item =>
+						ui
+							.Slot<M>()
+							.prop('name', 'actions')
+							.prop('extraProps', {allowsFullSwipe: item.destructive !== true, edge})
+							.children(command<M>(ui, item, actions.choose))
+				})
 		)
-}
-
-export function systemList<M, R>(
-	h: Native.H<M>,
-	ui: ExpoUi,
-	top: Native.NoTextInput<M, R>,
-	rows: readonly Native.NoTextInput<M, R>[],
-	foot: number
-) {
+	if (inList) return decorated
 	return ui
 		.Host<M>()
-		.key('list')
-		.style({flex: 1})
+		.key(options.item.id)
+		.prop('seedColor', accent)
+		.prop('matchContentsVertical', true)
 		.children(
-			ui
-				.List<M>()
-				.prop('modifiers', [
-					{$type: 'listStyle', style: 'insetGrouped'},
-					{$type: 'scrollContentBackground', visible: 'hidden'}
-				])
-				.children(
-					ui
-						.Stack<M>()
-						.key('top')
-						.prop('modifiers', UNGROUPED_ROW)
-						.children(hosted(h, ui, top)),
-					...rows,
-					foot > 0 &&
-						ui
-							.Stack<M>()
-							.key('foot')
-							.prop('modifiers', UNGROUPED_ROW)
-							.children(hosted(h, ui, h.view.style({height: foot})))
-				)
+			Boolean.match(Option.isSome(swipe), {onFalse: () => decorated, onTrue: () => singleRow(h, ui, decorated)})
 		)
 }
 
@@ -265,6 +358,64 @@ export function glassUpdate<M>(ui: ExpoUi, restart: Press) {
 
 export type RetainedMenu = {id: string; state: DuoDisplayParts}
 
+export function toolbarControl<M>(
+	ui: ExpoUi,
+	action: ToolbarAction,
+	choose: ToolbarOptions['choose'],
+	menu?: RetainedMenu
+) {
+	if (action.menu === undefined) {
+		return command<M>(ui, action, choose, true)
+	}
+	if (menu?.id === action.id) {
+		const modifiers = [...iconModifiers(action.label), {$type: 'disabled', disabled: action.disabled === true}]
+		return menu.state
+			.dismiss(ui.Popover<M>().key(action.id).prop('isPresented', menu.state.chooserOpen), 'isPresentedChange')
+			.children(
+				ui
+					.Slot<M>()
+					.prop('name', 'trigger')
+					.children(
+						menu.state.present(
+							ui
+								.Button<M>()
+								.prop('label', action.label)
+								.prop('systemImage', action.symbol)
+								.prop('modifiers', modifiers),
+							'buttonPress',
+							!menu.state.chooserOpen
+						)
+					),
+				ui
+					.Slot<M>()
+					.prop('name', 'popover')
+					.children(
+						ui
+							.Scroll<M>()
+							.prop('modifiers', [{$type: 'frame', maxHeight: 360}])
+							.children(
+								ui
+									.Column<M>()
+									.prop('spacing', 8)
+									.prop('modifiers', [{$type: 'padding', all: 12}])
+									.children(
+										Array.map(action.menu ?? [], item =>
+											menu.state.present(command<M>(ui, item, choose), 'buttonPress', false)
+										)
+									)
+							)
+					)
+			)
+	}
+	return ui
+		.Menu<M>()
+		.key(action.id)
+		.prop('label', action.label)
+		.prop('systemImage', action.symbol)
+		.prop('modifiers', [...iconModifiers(action.label), {$type: 'disabled', disabled: action.disabled === true}])
+		.children(Array.map(action.menu, item => command<M>(ui, item, choose)))
+}
+
 export function glassToolbar<M>(
 	ui: ExpoUi,
 	toolbar?: ToolbarOptions,
@@ -272,87 +423,18 @@ export function glassToolbar<M>(
 	menu?: RetainedMenu
 ) {
 	return ui
-		.Host<M>()
-		.key('pane-toolbar')
-		.style({alignSelf: 'flex-end', marginHorizontal: 16, marginTop: 8})
-		.prop('matchContentsHorizontal', true)
-		.prop('matchContentsVertical', true)
+		.Stack<M>()
+		.prop('spacing', 0)
+		.prop('modifiers', [GLASS])
 		.children(
-			ui
-				.Stack<M>()
-				.prop('spacing', 0)
-				.prop('modifiers', [GLASS])
-				.children(
-					toggle?.press(
-						ui
-							.Button<M>()
-							.prop('label', toggle.label)
-							.prop('systemImage', 'sidebar.left')
-							.prop('modifiers', iconModifiers(toggle.label)),
-						'buttonPress'
-					),
-					toolbar !== undefined &&
-						Array.map(toolbar.actions, action => {
-							if (action.menu === undefined) {
-								return command<M>(ui, action, toolbar.choose, true)
-							}
-							if (menu?.id === action.id) {
-								const modifiers = [
-									...iconModifiers(action.label),
-									{$type: 'disabled', disabled: action.disabled === true}
-								]
-								return menu.state
-									.dismiss(
-										ui.Popover<M>().key(action.id).prop('isPresented', menu.state.chooserOpen),
-										'isPresentedChange'
-									)
-									.children(
-										ui
-											.Slot<M>()
-											.prop('name', 'trigger')
-											.children(
-												menu.state.present(
-													ui
-														.Button<M>()
-														.prop('label', action.label)
-														.prop('systemImage', action.symbol)
-														.prop('modifiers', modifiers),
-													'buttonPress',
-													!menu.state.chooserOpen
-												)
-											),
-										ui
-											.Slot<M>()
-											.prop('name', 'popover')
-											.children(
-												ui
-													.Scroll<M>()
-													.prop('modifiers', [{$type: 'frame', maxHeight: 360}])
-													.children(
-														ui
-															.Column<M>()
-															.prop('spacing', 8)
-															.prop('modifiers', [{$type: 'padding', all: 12}])
-															.children(
-																Array.map(action.menu ?? [], item =>
-																	menu.state.present(command<M>(ui, item, toolbar.choose), 'buttonPress', false)
-																)
-															)
-													)
-											)
-									)
-							}
-							return ui
-								.Menu<M>()
-								.key(action.id)
-								.prop('label', action.label)
-								.prop('systemImage', action.symbol)
-								.prop('modifiers', [
-									...iconModifiers(action.label),
-									{$type: 'disabled', disabled: action.disabled === true}
-								])
-								.children(Array.map(action.menu, item => command<M>(ui, item, toolbar.choose)))
-						})
-				)
+			toggle?.press(
+				ui
+					.Button<M>()
+					.prop('label', toggle.label)
+					.prop('systemImage', 'sidebar.left')
+					.prop('modifiers', iconModifiers(toggle.label)),
+				'buttonPress'
+			),
+			toolbar !== undefined && Array.map(toolbar.actions, action => toolbarControl<M>(ui, action, toolbar.choose, menu))
 		)
 }

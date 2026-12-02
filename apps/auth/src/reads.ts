@@ -1,6 +1,6 @@
 import {Command, Route} from '@effect/ui'
 
-import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -110,6 +110,12 @@ const makeReads = Effect.fnUntraced(function* () {
 				args
 			)
 		}),
+		endSession: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, id: string) {
+			yield* Context.get(yield* AtomRegistry.getResult(registry, Client.runtime, {suspendOnWaiting: true}), Client)(
+				'sessions.end',
+				{id}
+			)
+		}),
 		people: Atom.family((viewer: UserId) =>
 			saved.read(
 				peopleAtoms(viewer),
@@ -145,6 +151,19 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {
 	)
 }
 
+export class EndSession extends Command.Service<EndSession>()('Auth/EndSession', {
+	args: {id: Schema.String},
+	error: AuthReadFailure
+}) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const reads = yield* AuthReads
+			const registry = yield* AtomRegistry.AtomRegistry
+			return args => reads.endSession(registry, args.id)
+		})
+	)
+}
+
 // Auth's own sign-in: the page leaves for GitHub and the app opens the shell's browser sheet.
 export class StartSignIn extends Command.Service<StartSignIn>()('Auth/StartSignIn', {
 	args: {next: Schema.optional(Schema.String)},
@@ -155,4 +174,4 @@ export class StartSignIn extends Command.Service<StartSignIn>()('Auth/StartSignI
 export class ReturnTo extends Command.Service<ReturnTo>()('Auth/ReturnTo', {args: {next: Schema.String}}) {}
 
 // Auth's own part of what a host mounts on: its reads, and the commands that run on them.
-export const layerAuth = Layer.provideMerge(Admit.layer, AuthReads.layer)
+export const layerAuth = pipe(Admit.layer, Layer.merge(EndSession.layer), Layer.provideMerge(AuthReads.layer))

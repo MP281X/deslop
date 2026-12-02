@@ -48,5 +48,3 @@ export const UpdateModel = Component.define({
 		Settled: $ => $.evolve({restarting: false})
 	}
 })
-
-export type UpdateParts = Component.Headless.Parts<typeof UpdateModel>

@@ -10,6 +10,7 @@ export default {
 	ios: {
 		associatedDomains: [`webcredentials:${new URL(origins.authOrigin).hostname}`],
 		bundleIdentifier: 'xyz.mp281x.gateway',
+		deploymentTarget: '26.0',
 		infoPlist: {ITSAppUsesNonExemptEncryption: false},
 		supportsTablet: true
 	},

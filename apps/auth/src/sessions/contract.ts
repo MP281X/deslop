@@ -17,6 +17,7 @@ export class ListedSession extends Model.Class<ListedSession>('ListedSession')({
 }) {}
 
 export const SessionsRpcs = RpcGroup.make(
+	Rpc.make('sessions.end', {error: AuthError, payload: {id: Schema.String}, success: Schema.Void}),
 	Rpc.make('sessions.watch', {error: AuthError, stream: true, success: Schema.Array(ListedSession)})
 ).middleware(RpcAuth)
 

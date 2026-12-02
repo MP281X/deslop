@@ -232,8 +232,7 @@ export function openedPlace(chapter: ReadingChapter, places: Places, progress?: 
 	)
 }
 
-export type PageAddress = typeof PageAddress.Type
-export const PageAddress = Schema.Struct({chapter: ChapterKey, page: Schema.Natural, src: Schema.String})
+export type PageAddress = {readonly chapter: ChapterKey; readonly page: number; readonly src: string}
 
 export class PageDevice extends Context.Service<
 	PageDevice,

@@ -11,22 +11,26 @@ import {AuthReadFailure, readValue} from '#reads'
 import {ListedSession} from './contract.ts'
 import {browserOf, deviceOf} from './shared.ts'
 
-import {Mark, lineOf, loading, notice, problem, row} from '#people/screen.ts'
+import {Mark, empty, lineOf, loading, problem, row} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
 
 const SessionsRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(ListedSession)})
 export type SessionsRead = typeof SessionsRead.Type
 
 // The browser sessions of whoever is signed in, with the message that fills them.
-export const sessionsFields = {sessions: SessionsRead}
-export const sessionsMessages = {Sessions: {result: SessionsRead, viewer: UserId}}
+export const sessionsFields = {sessionError: Schema.optional(Schema.String), sessions: SessionsRead}
+export const sessionsMessages = {
+	EndSession: {id: Schema.String},
+	SessionEnded: {failed: Schema.Boolean, viewer: UserId},
+	Sessions: {result: SessionsRead, viewer: UserId}
+}
 
 export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc) {
 	const rows = Option.getOrUndefined(readValue(sessions))
 	if (rows === undefined && AsyncResult.isInitial(sessions)) return loading('sessions', 3)
 	const notices = problem(sessions, 'sessions')
 	if (rows === undefined) return notices
-	if (Array.isReadonlyArrayEmpty(rows)) return [notice('No browser sessions'), ...notices]
+	if (Array.isReadonlyArrayEmpty(rows)) return [empty('No browser sessions'), ...notices]
 	return [
 		...Array.map(rows, session => {
 			const address = Option.getOrUndefined(session.address)
@@ -54,7 +58,8 @@ export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc) {
 						Match.when('Windows', Function.constant('windows' as const)),
 						Match.orElse(Function.constant('apple' as const))
 					)
-				})
+				}),
+				session: {address: address ?? 'Unknown IP', device: device ?? 'Browser'}
 			} satisfies AuthRow)
 		}),
 		...notices

@@ -77,6 +77,7 @@ function rowOf(
 			title: `Chapter ${entry.number}`,
 			trailing: progress?.text ?? pages
 		},
+		date,
 		mark: Boolean.match(mark, {
 			onFalse: Function.constUndefined,
 			onTrue: () => {
@@ -87,11 +88,45 @@ function rowOf(
 		}),
 		muted: done,
 		note: pipe([date, progress?.text ?? pages], Array.filter(String.isNonEmpty), Array.join(' · ')),
-		progress
+		progress,
+		state: Boolean.match(done, {
+			onFalse: () =>
+				Option.match(Option.fromUndefinedOr(progress), {
+					onNone: () => `${entry.pageCount} pages`,
+					onSome: point => `Page ${String.replace('/', ' of ')(point.text)}`
+				}),
+			onTrue: Function.constant('Read')
+		})
 	}
 }
 
 export type ChapterRow = ReturnType<typeof rowOf>
+
+export function continueChapter(rows: readonly ChapterRow[], places: Places, positions: Progress['positions']) {
+	return pipe(
+		rows,
+		Array.reduce(Option.none<{row: ChapterRow; sequence: number; version: number}>(), (latest, row) => {
+			if (row.progress === undefined) return latest
+			const place = Option.getOrUndefined(HashMap.get(places, row.data.id))
+			const sequence = Boolean.match(place?.stale === true, {
+				onFalse: () => place?.sequence ?? -1,
+				onTrue: Function.constant(-1)
+			})
+			const version = Option.getOrUndefined(HashMap.get(positions, row.data.id))?.version ?? 0
+			if (
+				Option.exists(
+					latest,
+					saved => saved.sequence > sequence || (saved.sequence === sequence && saved.version >= version)
+				)
+			) {
+				return latest
+			}
+			return Option.some({row, sequence, version})
+		}),
+		Option.map(found => found.row),
+		Option.getOrUndefined
+	)
+}
 
 const foundChapters = new WeakMap<readonly ChapterRow[], {query: string; rows: readonly ChapterRow[]}>()
 

@@ -79,7 +79,11 @@ export const publicAccess: readonly Access[] = [
 		}),
 		surface: 'rpc people.account'
 	},
-	{app: 'auth', callers: ['member'], surface: 'rpc sessions.watch'},
+	...Array.map(['sessions.watch', 'sessions.end'], name => ({
+		app: 'auth',
+		callers: ['member'] as const,
+		surface: `rpc ${name}`
+	})),
 	...Array.map(['list_sessions', 'sign_out_session'], name => ({
 		app: 'auth',
 		callers: ['member'] as const,

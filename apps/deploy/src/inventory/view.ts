@@ -247,7 +247,14 @@ export function appRows<H, C, S>(
 		}
 	})
 	return [
-		...Boolean.match(ui.machineTable === undefined, {onFalse: Array.empty<PaneLeaf<C>>, onTrue: () => charts}),
+		...Boolean.match(ui.machineTable === undefined, {
+			onFalse: Array.empty<PaneLeaf<C>>,
+			onTrue: () =>
+				Array.flatMap(charts, chart => {
+					if (ui.rangeControl === undefined) return [chart]
+					return [chart, ui.rangeControl(host)]
+				})
+		}),
 		...Boolean.match(app.charted && !screen.historyLoading && ui.machineTable === undefined, {
 			onFalse: () => [],
 			onTrue: () => workloadCharts(host, screen, ui, itemOwner(app.item))

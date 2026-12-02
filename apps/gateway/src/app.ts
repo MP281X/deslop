@@ -1,7 +1,7 @@
 import {Router, Subscription} from '@effect/ui'
 import type {View, Component} from '@effect/ui'
 
-import {Array, Boolean, Function, Option, Redacted, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, Redacted, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -17,7 +17,7 @@ import {timeFrameMenu} from '@deslop/runtime/shared/time'
 import type {Entry} from './reads.ts'
 import {GatewayReads, GatewayRoute, openedServerOf, periodOf} from './reads.ts'
 
-import {payerRows, spendReport} from '#ai-metering/screen.ts'
+import {SpendGroup, SpendMetric, payerRows, spendReport} from '#ai-metering/screen.ts'
 import {AiKeySecret, KEY_MESSAGE, keyProvider} from '#ai-proxy/contract.ts'
 import {credentialAction, keyRows} from '#ai-proxy/screen.ts'
 import type {ServerId} from '#connections/contract.ts'
@@ -101,6 +101,14 @@ const Screen = definition.make({
 					el.on(event, Message.SpendMeasured({metric}))
 				),
 				metric: model.spendMetric,
+				pick: p.part((el, event: string) =>
+					el.on(event, change => {
+						if (!Predicate.hasProperty(change, 'selection')) return undefined
+						if (Schema.is(SpendMetric)(change.selection)) return Message.SpendMeasured({metric: change.selection})
+						if (Schema.is(SpendGroup)(change.selection)) return Message.SpendGrouped({group: change.selection})
+						return undefined
+					})
+				),
 				report: whenReady(aiUsage.value, value =>
 					spendReport(value, periodOf(model.route), model.spendMetric, model.spendGroup, model.spendFocus)
 				),

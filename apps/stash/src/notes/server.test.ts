@@ -224,7 +224,7 @@ it.layer(notesLayer)(test =>
 					id: FIRST,
 					type: 'application/pdf'
 				}),
-				FIRST
+				true
 			)
 		})
 	)
@@ -314,7 +314,7 @@ it.layer(joiningLayer)(test =>
 			yield* Deferred.await(watching)
 			yield* Deferred.succeed(yield* Gate, undefined)
 			yield* Fiber.join(joined)
-			assert.strictEqual(yield* notes.capture(user, {id: THIRD, text: SHORT}), FIRST)
+			assert.deepStrictEqual(yield* notes.capture(user, {id: THIRD, text: SHORT}), {changed: false, id: FIRST})
 			yield* notes.remove(FIRST)
 			assert.strictEqual((yield* Effect.flip(notes.capture(user, {id: FOURTH, text: SHORT}))).reason, 'Removed')
 			assert.strictEqual((yield* listing.list({cursor: Option.none(), limit: 10, query: ''})).total, 0)
@@ -378,7 +378,7 @@ it.layer(joiningLayer)(test =>
 				[retried.status, retried.requester, retried.text, retried.issue],
 				['failed', requester, `${FINAL}\nNew words`, Option.some('Offline')]
 			)
-			assert.strictEqual(yield* notes.capture(original, capture), FIRST)
+			assert.deepStrictEqual(yield* notes.capture(original, capture), {changed: false, id: FIRST})
 			const afterResend = yield* notes.get(FIRST)
 			assert.deepStrictEqual([afterResend.status, afterResend.requester], ['failed', requester])
 		})
@@ -1144,7 +1144,7 @@ it.layer(NodeServices.layer)(test => {
 			yield* Deferred.succeed(finish, undefined)
 			yield* Fiber.join(regenerating)
 			assert.isTrue(Option.isSome(saved))
-			assert.strictEqual(yield* Fiber.join(capture), SECOND)
+			assert.deepStrictEqual(yield* Fiber.join(capture), {changed: true, id: SECOND})
 		})
 	)
 })

@@ -75,7 +75,10 @@ export function overview<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H,
 			onFalse: () => [],
 			onTrue: () => [
 				...Option.toArray(Option.fromUndefinedOr(workerTiles(host, screen, ui))),
-				...workloadCharts(host, screen, ui),
+				...Array.flatMap(workloadCharts(host, screen, ui), (chart, index) => {
+					if (index !== 0 || ui.rangeControl === undefined) return [chart]
+					return [chart, ui.rangeControl(host)]
+				}),
 				...Boolean.match(screen.historyLoading || screen.machine?.usage === undefined, {
 					onFalse: () => [historyChart(host, screen, ui, diskReadings, [], 'Disk')],
 					onTrue: () => []

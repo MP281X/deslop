@@ -52,6 +52,7 @@ function empty() {
 		listHidden: false,
 		loaded: HashSet.empty(),
 		manifest: AsyncResult.initial(),
+		native: false,
 		nextManifest: AsyncResult.initial(),
 		places: HashMap.empty(),
 		progress: AsyncResult.initial(),
@@ -60,6 +61,7 @@ function empty() {
 		route,
 		searchText: '',
 		shapes: HashMap.empty(),
+		spread: false,
 		widePages: HashSet.empty(),
 		width: 669
 	} satisfies ChaptersModel

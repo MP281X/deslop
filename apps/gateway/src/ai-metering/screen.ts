@@ -42,7 +42,7 @@ const AiUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUs
 export type SpendMetric = typeof SpendMetric.Type
 export const SpendMetric = Schema.Literals(['Cost', 'Tokens'])
 export type SpendGroup = typeof SpendGroup.Type
-const SpendGroup = Schema.Literals(['OpenCode', 'Anthropic', 'OpenAI', 'Earlier'])
+export const SpendGroup = Schema.Literals(['OpenCode', 'Anthropic', 'OpenAI', 'Earlier'])
 export type SpendFocus = typeof SpendFocus.Type
 const SpendFocus = Schema.TaggedUnion({
 	App: {value: Schema.Option(AiApp)},

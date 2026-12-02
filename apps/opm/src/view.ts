@@ -19,28 +19,27 @@ export type ChapterDrawing<H, C, S> = Components<H, C, S> & {
 	tile: (host: H, screen: OpmScreen, row: ChapterRow) => PaneLeaf<C>
 }
 
-export type OpmUi<H, C, S> = ChapterDrawing<H, C, S> &
-	Components<H, C, S> & {
-		// A list that keeps its scroll position while a chapter is read.
-		chapters: (host: H, pane: ChapterPane) => PaneLeaf<C>
-		// OPM's pixel-art mark, for the web's list header and the empty view.
-		mark: string
-		reader: (host: H, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) => PaneLeaf<C>
-		stage: (
-			host: H,
-			screen: OpmScreen,
-			parts: {
-				// The chapters' page, drawn where it fits: alone, or under the reader pushed over it.
-				library: SearchableLibrary<C>
-				// The chapters beside the reader, while the page is wide and the list shown.
-				list: PaneLeaf<C> | Absent
-				notice: PaneLeaf<C> | Absent
-				readingNotice: {catalogue?: Stale; save?: string}
-				reader: PaneLeaf<C> | Absent
-				toolbar: ToolbarOptions
-			}
-		) => S
-	}
+export type OpmUi<H, C, S> = Components<H, C, S> & {
+	// A list that keeps its scroll position while a chapter is read.
+	chapters: (host: H, pane: ChapterPane) => PaneLeaf<C>
+	// OPM's pixel-art mark, for the web's list header and the empty view.
+	mark: string
+	reader: (host: H, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) => PaneLeaf<C>
+	stage: (
+		host: H,
+		screen: OpmScreen,
+		parts: {
+			// The chapters' page, drawn where it fits: alone, or under the reader pushed over it.
+			library: SearchableLibrary<C>
+			// The chapters beside the reader, while the page is wide and the list shown.
+			list: PaneLeaf<C> | Absent
+			notice: PaneLeaf<C> | Absent
+			readingNotice: {catalogue?: Stale; save?: string}
+			reader: PaneLeaf<C> | Absent
+			toolbar: ToolbarOptions
+		}
+	) => S
+}
 
 export type SearchableLibrary<C> = ListOptions<C> & {search: ReturnType<typeof chapterSearch>}
 

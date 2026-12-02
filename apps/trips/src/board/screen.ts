@@ -61,6 +61,7 @@ export type Tap = {readonly route: TripsRoute; readonly url: Option.Option<strin
 export class Handset extends Context.Service<
 	Handset,
 	{
+		readonly committed?: Effect.Effect<void>
 		readonly activation: Stream.Stream<void>
 		readonly reopenDefault: Effect.Effect<boolean>
 		readonly notifications: Stream.Stream<Tap>
@@ -331,7 +332,10 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					})
 				),
 			setTravel: (registry: AtomRegistry.AtomRegistry, row: TravelTime) =>
-				write(registry, Effect.asVoid(Effect.flatMap(Client, call => call('travel.set', row))))
+				write(
+					registry,
+					Effect.flatMap(Client, call => call('travel.set', row))
+				)
 		}
 	})
 }) {

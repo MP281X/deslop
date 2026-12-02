@@ -3,15 +3,15 @@ import 'react-native/Libraries/Core/setUpXHR'
 import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
-import {Pressable} from '@effect/ui-native/kit'
 
-import {Boolean, Effect, Function, Layer, Number, Option} from 'effect'
+import {Boolean, Effect, Layer, Number, Option} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
 import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {expoUi} from '@deslop/components/native/expo-ui'
+import {expoUi, hosted} from '@deslop/components/native/expo-ui'
+import {systemText} from '@deslop/components/native/recycled'
 import {NativeTheme, nativeStyle, nativeStyles} from '@deslop/components/native/theme'
 import {hues, palettes} from '@deslop/components/styles'
 import {Authenticate} from '@deslop/runtime/client/shell'
@@ -24,63 +24,119 @@ import type {AuthUi} from '#view'
 
 import {marks} from '#identity/view.ts'
 import {avatarStyle} from '#people/view.ts'
-
-const Image: <M>() => Native.ViewElement<M, never, Record<string, unknown>, 'authImage'> = Function.constant(
-	Native.defineView(() => new Native.ViewElement<never, never, Record<string, unknown>, 'authImage'>('authImage'), {
-		viewName: 'RCTImageView'
-	})
-)
-
-function MarkImage<M>(uri: string, size: number, avatar = false) {
-	return Image<M>()
-		.style({flexShrink: 0, height: size, width: size, ...(avatar && {left: 0, position: 'absolute', top: 0})})
-		.prop(
-			'resizeMode',
-			Boolean.match(avatar, {onFalse: Function.constant('contain'), onTrue: Function.constant('cover')})
-		)
-		.prop('source', [{height: size, scale: 1, uri, width: size}])
-}
+import {sessionDevice} from '#sessions/view.ts'
 
 const system = expoUi(expoUiPackage.version)
 
 const App = AuthApp(Native.vocabulary, (h, screen) =>
 	NativeTheme(h, scheme => {
+		const styles = nativeStyles(scheme)
+		const foreground = {$type: 'foregroundStyle', style: {color: styles.body.color, type: 'color'}}
 		const components = nativeComponents<never>({hue: hues.auth, scheme, system})
 		const drawing: AuthUi<Native.H<never>, ReturnType<typeof components.view>, View.Content<never>> = {
 			...components,
-			avatar: (host, avatar, size) => {
-				const styles = nativeStyles(scheme)
-				return host.view
-					.style(nativeStyle(scheme, avatarStyle(size)))
+			avatar: (_host, avatar, size) => {
+				const shape = nativeStyle(scheme, avatarStyle(size))
+				return system
+					.Host<never>()
+					.style(shape)
 					.children(
-						Option.match(Option.fromUndefinedOr(avatar.url), {
-							onNone: () =>
-								host.text
-									.style({...styles.title, fontSize: Number.round(size * 0.4, 0), fontWeight: '700'})
-									.children(avatar.initial),
-							onSome: url => MarkImage<never>(url, size, true)
-						})
+						system
+							.Group<never>()
+							.prop('modifiers', [
+								{$type: 'frame', height: size, width: size},
+								{$type: 'background', style: {color: shape.backgroundColor, type: 'color'}},
+								{$type: 'clipShape', shape: 'circle'}
+							])
+							.children(
+								Option.match(Option.fromUndefinedOr(avatar.url), {
+									onNone: () =>
+										system
+											.Text<never>()
+											.prop('text', avatar.initial)
+											.prop('modifiers', [
+												{$type: 'font', size: Number.round(size * 0.4, 0), weight: 'bold'},
+												foreground
+											]),
+									onSome: url => system.sourceImage<never>(url, [{$type: 'aspectRatio', contentMode: 'fill'}])
+								})
+							)
 					)
 			},
+			device: (host, id, address, device, current) =>
+				sessionDevice(
+					host,
+					system,
+					{
+						address,
+						color: Boolean.match(current, {
+							onFalse: () => palettes[scheme].secondary,
+							onTrue: () => palettes[scheme].accent.auth
+						}),
+						danger: palettes[scheme].error,
+						device,
+						id
+					},
+					(el, event) => screen.endSession(el, event, id)
+				),
+			headline: (host, options) =>
+				system
+					.Host<never>()
+					.prop('matchContentsVertical', true)
+					.children(
+						system.Stack<never>().children(
+							system.Spacer<never>(),
+							system
+								.Column<never>()
+								.prop('spacing', 5)
+								.children(
+									options.lead !== undefined && hosted(host, system, options.lead),
+									systemText<never>(system, options.title, 'title2'),
+									options.line !== undefined && systemText<never>(system, options.line, 'subheadline')
+								),
+							system.Spacer<never>()
+						)
+					),
 			line: (host, text) => host.text.style(nativeStyles(scheme).line).children(text),
-			listDetail: (host, options) => ListDetail(host, options, scheme, system, {scrollRows: true}),
+			listDetail: (host, options) =>
+				ListDetail(host, options, scheme, system, {accent: palettes[scheme].accent.auth, scrollRows: true}),
 			mark: undefined,
 			// The GitHub sign-in is a button that carries the GitHub mark.
-			signIn: (host, options) => {
-				const styles = nativeStyles(scheme)
-				const palette = palettes[scheme]
-				return Pressable(host, {
-					element: options.press(options.press(host.view, 'press'), 'accessibilityTap'),
-					props: {pressedStyle: {backgroundColor: palette.control}}
-				})
-					.style({...styles.control, flexDirection: 'row', gap: 8})
-					.prop('accessible', true)
-					.prop('accessibilityRole', 'button')
+			signIn: (_host, options) =>
+				system
+					.Host<never>()
+					.prop('matchContentsVertical', true)
 					.children(
-						MarkImage<never>(marks.github, 20).prop('tintColor', palette.ink),
-						host.text.style(styles.body).children(options.label)
+						options
+							.press(system.Button<never>(), 'buttonPress')
+							.prop('modifiers', [
+								{$type: 'buttonStyle', style: 'plain'},
+								{$type: 'accessibilityLabel', label: options.label}
+							])
+							.children(
+								system
+									.Stack<never>()
+									.prop('spacing', 8)
+									.prop('modifiers', [
+										foreground,
+										{$type: 'padding', leading: styles.control.paddingInline, trailing: styles.control.paddingInline},
+										{$type: 'frame', maxWidth: 10_000, minHeight: styles.control.minHeight},
+										{
+											$type: 'background',
+											cornerRadius: styles.control.borderRadius,
+											shape: 'roundedRectangle',
+											style: {color: styles.control.backgroundColor, type: 'color'}
+										}
+									])
+									.children(
+										system.sourceImage<never>(marks.github, [{$type: 'frame', height: 20, width: 20}], true),
+										system
+											.Text<never>()
+											.prop('text', options.label)
+											.prop('modifiers', [{$type: 'font', size: styles.body.fontSize}])
+									)
+							)
 					)
-			}
 		}
 		return Workspace(h, screen, drawing)
 	})

@@ -89,6 +89,7 @@ export function operationSection<H, C, S>(
 			})
 		)
 	)
+	if (ui.listSection !== undefined) return ui.listSection(host, 'operations', 'Operations', operations)
 	return ui.section(host, '', ui.view(host, {key: 'operations'}, operations))
 }
 
@@ -102,5 +103,6 @@ export function traceSection<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<
 			ui.row(host, {active: active && item.id === screen.activeTrace, item, select: screen.selection.select})
 		)
 	)
+	if (ui.listSection !== undefined) return ui.listSection(host, 'traces', 'Traces', traces)
 	return ui.section(host, 'Traces', ui.view(host, {key: 'traces'}, traces))
 }

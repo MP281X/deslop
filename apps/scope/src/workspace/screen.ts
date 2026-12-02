@@ -152,6 +152,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
 				explicitSource: Option.isSome(model.route.search.source),
 				failure,
+				inspecting: Option.isSome(selected.pickedSpan),
 				loading: AsyncResult.isInitial(model.overview),
 				logPage: p.part((el, event: string, scope: LogScope, direction: LogDirection) =>
 					el.on(event, Message.LogPage({direction, scope}))
@@ -172,12 +173,14 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				}),
 				resize: p.part((el, event: string) =>
 					el.on(event, payload => {
-						if (
-							Predicate.hasProperty(payload, 'layout') &&
-							Predicate.hasProperty(payload.layout, 'width') &&
-							Predicate.isNumber(payload.layout.width)
-						) {
-							return Message.Resize({width: payload.layout.width})
+						const key = Boolean.match(event === 'globalEvent', {
+							onFalse: Function.constant('layout' as const),
+							onTrue: Function.constant('onGeometryChange' as const)
+						})
+						if (!Predicate.hasProperty(payload, key)) return undefined
+						const measured = payload[key]
+						if (Predicate.hasProperty(measured, 'width') && Predicate.isNumber(measured.width)) {
+							return Message.Resize({width: measured.width})
 						}
 						return undefined
 					})

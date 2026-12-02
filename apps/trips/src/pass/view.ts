@@ -1,5 +1,7 @@
-import {Array, Boolean, Option, String} from 'effect'
+import {Array, Boolean, Filter, Option, String} from 'effect'
 
+import type {Components} from '@deslop/components/components'
+import type {PaneLeaf} from '@deslop/components/model'
 import {colors, styles} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
@@ -124,5 +126,46 @@ export function boardingPassView<H, C, S>(host: H, ui: TripsUi<H, C, S>, screen:
 				figure(host, ui, step.hero, {block: 12, inline: 0}, Option.getOrUndefined(step.line), notice())
 			)
 		)
+	)
+}
+
+export function flightTimeline<H, C, S>(
+	host: H,
+	ui: Components<H, C, S>,
+	pass: BoardingPass,
+	notices: readonly PaneLeaf<C>[]
+) {
+	const [airport, rest] = Array.partition(
+		pass.steps,
+		Filter.fromPredicate(step => step.item.id === 'airport-by')
+	)
+	const steps = [...airport, ...rest]
+	return ui.section(
+		host,
+		'Steps',
+		ui.view(host, {}, [
+			...notices,
+			...Array.map(steps, (step, index) =>
+				ui.view(host, {key: step.item.id, style: {...ACROSS, alignItems: 'flex-start', gap: 10}}, [
+					ui.view(host, {style: {width: 54}}, [
+						ui.text(host, styles.figure, step.item.trailing ?? ''),
+						...present(step.moved, moved =>
+							ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, moved.was)
+						)
+					]),
+					ui.view(host, {decorative: true, style: {alignItems: 'center', gap: 0, paddingTop: 6}}, [
+						ui.view(host, {style: {backgroundColor: colors.accent.trips, borderRadius: 4, height: 8, width: 8}}, []),
+						...when(index < steps.length - 1, () =>
+							ui.view(host, {style: {backgroundColor: colors.rule, height: 38, width: 1}}, [])
+						)
+					]),
+					ui.view(host, {style: {flex: 1, paddingBottom: 10}}, [
+						ui.text(host, styles.heading, step.item.title),
+						ui.text(host, styles.line, step.item.problem?.reason ?? step.item.line)
+					])
+				])
+			),
+			...present(pass.note, note => ui.caption(host, note))
+		])
 	)
 }

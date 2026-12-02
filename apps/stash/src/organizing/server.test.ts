@@ -206,7 +206,10 @@ it.layer(NodeServices.layer)(test =>
 				Stream.runHead
 			)
 			assert.deepStrictEqual(yield* services.notes.findNote(SECOND), Option.none())
-			assert.strictEqual(yield* services.notes.capture(USER, {id: SECOND, text: SHORT}), FIRST)
+			assert.deepStrictEqual(yield* services.notes.capture(USER, {id: SECOND, text: SHORT}), {
+				changed: false,
+				id: FIRST
+			})
 			assert.deepStrictEqual(yield* Ref.get(extracted), [FINAL])
 		})
 	)
@@ -222,11 +225,14 @@ it.layer(NodeServices.layer)(test => {
 			const lost = NotesError.make({message: 'Reply lost'})
 			assert.strictEqual(yield* Effect.flip(Effect.andThen(services.notes.capture(USER, attempt), lost)), lost)
 			yield* settled(services, attempt.id)
-			assert.strictEqual(yield* services.notes.capture(USER, composeAttempt(attempt.text, 1, attempt)), attempt.id)
+			assert.deepStrictEqual(yield* services.notes.capture(USER, composeAttempt(attempt.text, 1, attempt)), {
+				changed: false,
+				id: attempt.id
+			})
 			assert.deepStrictEqual(yield* Ref.get(seen), [attempt.text])
 			assert.strictEqual((yield* services.listing.list({cursor: Option.none(), limit: 10, query: ''})).total, 1)
 			assert.notStrictEqual(
-				yield* services.notes.capture(USER, composeAttempt('A different draft', 1, attempt)),
+				(yield* services.notes.capture(USER, composeAttempt('A different draft', 1, attempt))).id,
 				attempt.id
 			)
 		})

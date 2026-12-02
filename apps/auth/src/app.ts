@@ -13,25 +13,40 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {Admit, AuthReads, AuthRoute, ReturnTo, StartSignIn, isDetail, isHome, readValue, selectedOf} from './reads.ts'
+import {
+	Admit,
+	AuthReads,
+	AuthRoute,
+	EndSession,
+	ReturnTo,
+	StartSignIn,
+	isDetail,
+	isHome,
+	readValue,
+	selectedOf
+} from './reads.ts'
 
-import {identityFields, identityMessages, accessState, showSignOut, signed, withSignOut} from '#identity/screen.ts'
+import {
+	identityFields,
+	identityMessages,
+	accessState,
+	selectedDetail,
+	showSignOut,
+	signed,
+	withSignOut
+} from '#identity/screen.ts'
 import {
 	admissionOf,
 	denialOf,
 	filterAction,
-	group,
 	peopleFields,
 	peopleGroups,
 	peopleMessages,
-	personDetail,
-	personRow,
 	problem
 } from '#people/screen.ts'
-import {sessionEntries, sessionsFields, sessionsMessages} from '#sessions/screen.ts'
+import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 
-// The screen's model and messages: each feature's part, and the route's. The shell owns the clock.
-type Model = typeof Model.Type
+export type Model = typeof Model.Type
 const Model = Schema.Struct({
 	...identityFields,
 	...peopleFields,
@@ -98,6 +113,7 @@ const Screen = Component.define({
 		}
 		// Auth draws its own refusals and its own missing page, so the shell has none to put in their place.
 		const answered = {
+			endSession: p.part((el, event: string, id: string) => el.on(event, Message.EndSession({id}))),
 			reads: [],
 			routeMissing: false,
 			stale: Array.some(
@@ -140,33 +156,7 @@ const Screen = Component.define({
 			} as const
 		}
 		const account = problem(model.account, 'account')
-		const selectedPerson = pipe(
-			Option.fromUndefinedOr(selected),
-			Option.filter(id => id !== viewer.id && viewer.role === 'Admin'),
-			Option.match({
-				onNone: () => ({
-					actions: showSignOut(viewer),
-					detail: {
-						groups: Boolean.match(isSavedRead(model.account), {
-							onFalse: () => [group('Sessions', sessionEntries(model.sessions, now))],
-							onTrue: Array.empty
-						}),
-						notes: account,
-						person: personRow(viewer)
-					}
-				}),
-				onSome: id =>
-					personDetail(
-						model.people,
-						id,
-						{
-							account: Boolean.match(isSavedRead(model.account), {onFalse: () => account, onTrue: Array.empty}),
-							signOut: []
-						},
-						model.admission
-					)
-			})
-		)
+		const selectedPerson = selectedDetail(model, viewer, selected, now, account)
 		if (viewer.role !== 'Admin') {
 			return {
 				...answered,
@@ -251,7 +241,6 @@ const Screen = Component.define({
 		Account: ($, message) => {
 			const previous = signed($.model.account)
 			const next = signed(message.result)
-			// An account that signed in with somewhere to go goes there.
 			const returning = Boolean.match(isSavedRead(message.result), {
 				onFalse: () => {
 					if (
@@ -280,6 +269,7 @@ const Screen = Component.define({
 				admission: undefined,
 				denying: undefined,
 				people: AsyncResult.initial(),
+				sessionError: undefined,
 				sessions: Boolean.match(sameSessionOwner, {
 					onFalse: () => AsyncResult.initial(),
 					onTrue: () => $.model.sessions
@@ -328,6 +318,21 @@ const Screen = Component.define({
 				admit(viewer.id, {allow: false, id: $.model.denying.id})
 			)
 		},
+		EndSession: ($, message) => {
+			const viewer = signed($.model.account)
+			if (
+				viewer === undefined ||
+				!Option.exists(readValue($.model.sessions), rows => Array.some(rows, row => row.id === message.id))
+			) {
+				return $.model
+			}
+			return $.evolve({sessionError: undefined}).run(
+				Command.match(EndSession.make({id: message.id}), {
+					onFailure: () => Message.SessionEnded({failed: true, viewer: viewer.id}),
+					onSuccess: () => Message.SessionEnded({failed: false, viewer: viewer.id})
+				})
+			)
+		},
 		People: ($, message) => {
 			const account = signed($.model.account)
 			if (account?.id !== message.viewer || account.role !== 'Admin') return $.model
@@ -349,6 +354,10 @@ const Screen = Component.define({
 			return $.evolve({hasListBehind: listBehind($.model, isDetail)}).run(
 				openItem($.model.route, isDetail, {pane: 'detail', person: message.id})
 			)
+		},
+		SessionEnded: ($, message) => {
+			if (!message.failed || signed($.model.account)?.id !== message.viewer) return $.model
+			return $.evolve({sessionError: 'Couldn’t end session'})
 		},
 		Sessions: ($, message) => {
 			const account = signed($.model.account)

@@ -29,6 +29,7 @@ export function inputValue(payload: unknown) {
 export type GatewayUi<H, C, S> = Components<H, C, S> & {
 	keySheet: (host: H, screen: GatewayScreen, actions: {cancel: C; save: C}) => SheetOptions<C> | Absent
 	logos: Record<AiProvider, string>
+	spendPicker?: (items: readonly string[], label: string, selected: string, segmented: boolean) => PaneLeaf<C>
 	// The web's list header shows the app's pixel-art mark; the iPhone has none.
 	mark: string | Absent
 	pasteField: (host: H, screen: GatewayScreen) => PaneLeaf<C>
@@ -66,9 +67,18 @@ export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 		),
 		...sectionRows(host, ui, 'spend', 'AI spend', [
 			...noticeWhen(host, ui, screen.aiUsage.loading, 'Loading AI spend…'),
-			...noticeWhen(host, ui, screen.aiUsage.rows?.length === 0, 'No AI calls with a recorded payer')
+			...Boolean.match(screen.aiUsage.rows?.length === 0 && !web, {
+				onFalse: Array.empty,
+				onTrue: () => [ui.empty(host, {line: 'No AI calls with a recorded payer', mark: ''})]
+			}),
+			...noticeWhen(host, ui, web && screen.aiUsage.rows?.length === 0, 'No AI calls with a recorded payer')
 		])
 	]
+	const calls = pipe(
+		Option.fromUndefinedOr(screen.chart),
+		Option.toArray,
+		Array.map(chart => ui.history(host, chart))
+	)
 	return ui.listDetail(host, {
 		list: {
 			leading: Option.getOrUndefined(
@@ -77,8 +87,6 @@ export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 
 			// The keys and the servers, side by side once the pane is wide enough for two columns.
 			rows: (_active, wide) => {
-				const tail = Boolean.match(web, {onFalse: () => spend, onTrue: Array.empty})
-
 				const sections = [
 					...sectionRows(host, ui, 'keys', 'AI keys', [
 						...Array.map(screen.keys.rows ?? [], row => keyRow(host, ui, row)),
@@ -95,18 +103,25 @@ export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 					screen.servers.rows?.length === 0
 				) {
 					return [
-						ui.section(host, '', ui.view(host, {key: 'empty'}, [ui.notice(host, 'No AI keys or MCP servers yet')])),
-						...tail
+						ui.section(
+							host,
+							'',
+							ui.view(host, {key: 'empty'}, [
+								Boolean.match(web, {
+									onFalse: () => ui.empty(host, {line: 'No AI keys or MCP servers yet', mark: ''}),
+									onTrue: () => ui.notice(host, 'No AI keys or MCP servers yet')
+								})
+							])
+						)
 					]
 				}
-				if (!wide || sections.length < 2) return [...sections, ...tail]
+				if (!wide || sections.length < 2) return sections
 				return [
 					ui.view(
 						host,
 						{key: 'columns', style: COLUMNS},
 						Array.map(sections, (section, index) => ui.view(host, {key: `column-${index}`, style: COLUMN}, [section]))
-					),
-					...tail
+					)
 				]
 			},
 			state: {
@@ -126,19 +141,16 @@ export function Workspace<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 					),
 					Option.toArray
 				),
+				...Boolean.match(web, {onFalse: () => calls, onTrue: Array.empty}),
 				ui.pasteField(host, screen),
 				...noticeWhen(host, ui, screen.adding, 'Connecting…'),
 				...noticesOf(host, ui, screen.signOutProblem),
 				...noticesOf(host, ui, screen.mcpUsage.problem, retryWhen(screen, screen.mcpUsage.retry)),
 				...noticeWhen(host, ui, screen.mcpUsage.loading, 'Loading MCP usage…'),
-				...pipe(
-					Option.fromUndefinedOr(screen.chart),
-					Option.toArray,
-					Array.map(chart => ui.history(host, chart))
-				)
+				...Boolean.match(web, {onFalse: Array.empty, onTrue: () => calls})
 			])
 		},
-		region: Boolean.match(web, {onFalse: Function.constUndefined, onTrue: () => spend}),
+		region: spend,
 		selection: screen.selection,
 		sheet: keySheetOf(host, screen, ui)
 	})

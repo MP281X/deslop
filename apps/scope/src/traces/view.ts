@@ -102,7 +102,7 @@ export function waterfallView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi
 	]
 }
 
-export function fieldsView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
+export function fieldsView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>, inlineHeader: boolean) {
 	if (screen.detail.state !== 'ready') return undefined
 	return [
 		...Option.match(screen.detail.span, {
@@ -124,21 +124,26 @@ export function fieldsView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H,
 						)
 					]
 				}),
-				ui.section(
-					host,
-					'Span',
-					ui.row(host, {
-						active: false,
-						cover: ui.chip(host, {
-							problem: found.failed,
-							symbol: Boolean.match(found.failed, {
-								onFalse: Function.constant('square.stack' as const),
-								onTrue: Function.constant('exclamationmark.circle' as const)
+				...Boolean.match(inlineHeader, {
+					onFalse: Array.empty,
+					onTrue: () => [
+						ui.section(
+							host,
+							'Span',
+							ui.row(host, {
+								active: false,
+								cover: ui.chip(host, {
+									problem: found.failed,
+									symbol: Boolean.match(found.failed, {
+										onFalse: Function.constant('square.stack' as const),
+										onTrue: Function.constant('exclamationmark.circle' as const)
+									})
+								}),
+								item: found.row
 							})
-						}),
-						item: found.row
-					})
-				),
+						)
+					]
+				}),
 				...Boolean.match(Array.isReadonlyArrayNonEmpty(found.fields), {
 					onFalse: Array.empty,
 					onTrue: () => [

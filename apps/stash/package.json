@@ -54,6 +54,7 @@
 		"cheerio": "latest",
 		"effect": "latest",
 		"expo": "latest",
+		"expo-haptics": "latest",
 		"expo-system-ui": "latest",
 		"expo-updates": "latest",
 		"expo-web-browser": "latest",
