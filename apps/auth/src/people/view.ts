@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Boolean, Filter, Function, Option, pipe} from 'effect'
 
 import type {Selection, SheetOptions, ToolbarOptions} from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
@@ -57,9 +57,52 @@ export function entryView<H, C, S>(
 	listed?: Listed
 ) {
 	if (entry.kind === 'row') {
+		if (ui.device !== undefined && entry.row.session !== undefined) {
+			return ui.device(
+				host,
+				entry.row.item.id,
+				entry.row.session.address,
+				entry.row.session.device,
+				entry.row.current === true
+			)
+		}
+		if (listed !== undefined && ui.device !== undefined && entry.row.answers !== undefined) {
+			const row = ui.row(host, {
+				active: entry.row.item.id === listed.selection.id,
+				cover: cover(host, ui, entry.row.mark, 40),
+				item: {...entry.row.item, problem: undefined, title: `${entry.row.item.title} wants access`},
+				select: listed.selection.select
+			})
+			return ui.view(
+				host,
+				{key: entry.row.item.id, style: {backgroundColor: colors.raised, borderRadius: 16, gap: 8, padding: 12}},
+				[
+					row,
+					ui.view(
+						host,
+						{style: {display: 'flex', flexDirection: 'row', gap: 8}},
+						Array.map(entry.row.answers, item =>
+							ui.button(host, {
+								destructive: item.destructive,
+								disabled: item.disabled,
+								label: Boolean.match(item.destructive === true, {
+									onFalse: Function.constant('Approve'),
+									onTrue: Function.constant('Deny')
+								}),
+								press: (el, event) => listed.choose(el, event, () => item.id)
+							})
+						)
+					)
+				]
+			)
+		}
+		const mark = Boolean.match(entry.row.answers !== undefined, {
+			onFalse: () => entry.row.mark,
+			onTrue: () => Mark.cases.Glyph.make({symbol: 'clock'})
+		})
 		const row = ui.row(host, {
 			active: entry.row.item.id === listed?.selection.id,
-			cover: cover(host, ui, entry.row.mark, 36),
+			cover: cover(host, ui, mark, 36),
 			item: entry.row.item,
 			...(listed !== undefined &&
 				entry.row.answers !== undefined && {actions: {choose: listed.choose, items: entry.row.answers}}),
@@ -78,8 +121,11 @@ export function entryView<H, C, S>(
 					)
 				})
 		})
-		if (entry.row.current !== true) return row
-		return ui.view(host, {key: entry.row.item.id, style: {overflowWrap: 'anywhere'}}, [row])
+
+		return Boolean.match(entry.row.current === true, {
+			onFalse: () => row,
+			onTrue: () => ui.view(host, {key: entry.row.item.id, style: {overflowWrap: 'anywhere'}}, [row])
+		})
 	}
 	if (entry.kind === 'skeleton') {
 		function bar(width: number | `${number}%`, height: number, borderRadius = 4) {
@@ -95,6 +141,12 @@ export function entryView<H, C, S>(
 			bar(30, 8)
 		])
 	}
+	if (entry.kind === 'empty') {
+		return Boolean.match(ui.device !== undefined, {
+			onFalse: () => ui.notice(host, entry.text),
+			onTrue: () => ui.empty(host, {line: entry.text, mark: ''})
+		})
+	}
 	const target = entry.retry
 	if (target === undefined) return ui.notice(host, entry.text)
 	return ui.notice(host, entry.text, (element, event) => reload(element, event, target))
@@ -108,9 +160,13 @@ function groupView<H, C, S>(
 	reload: Kind<'directory'>['reload'],
 	listed?: Listed
 ) {
+	const title = Boolean.match(ui.device !== undefined && group.title === 'Sessions', {
+		onFalse: () => group.title,
+		onTrue: Function.constant('Devices')
+	})
 	return ui.section(
 		host,
-		group.title,
+		title,
 		ui.view(
 			host,
 			{key: group.title, style: {overflowWrap: 'anywhere'}},
@@ -132,7 +188,18 @@ export function detailView<H, C, S>(
 			ui.view(
 				host,
 				{key: 'headline', style: {paddingBottom: 4, paddingLeft: inset, paddingRight: inset, paddingTop: inset / 2}},
-				[ui.headline(host, {lead: cover(host, ui, person.mark, 56), line: person.item.line, title: person.item.title})]
+				[
+					ui.headline(host, {
+						lead: cover(
+							host,
+							ui,
+							person.mark,
+							Boolean.match(ui.device !== undefined, {onFalse: Function.constant(56), onTrue: Function.constant(92)})
+						),
+						line: person.item.line,
+						title: person.item.title
+					})
+				]
 			)
 		),
 		...Array.map(detail.groups, group => groupView(host, ui, group, reload)),
@@ -151,6 +218,16 @@ export function authTitle<H, C, S>(host: H, ui: AuthUi<H, C, S>) {
 
 // The people beside the person: an admin's whole screen.
 export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthUi<H, C, S>) {
+	const groups = Boolean.match(ui.device !== undefined, {
+		onFalse: () => screen.groups,
+		onTrue: () =>
+			Array.flatten(
+				Array.partition(
+					screen.groups,
+					Filter.fromPredicate(group => group.title === 'Waiting')
+				)
+			)
+	})
 	return workspace(host, ui, screen, {
 		detail: Option.match(Option.fromUndefinedOr(screen.detail), {
 			onNone: () => {
@@ -166,7 +243,7 @@ export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthU
 		list: {
 			...authTitle(host, ui),
 			rows: (active, wide) => [
-				...Array.map(screen.groups, group =>
+				...Array.map(groups, group =>
 					groupView(host, ui, group, screen.reload, {
 						choose: screen.chooseRow,
 						selection: {id: active, select: screen.selection.select}
@@ -196,6 +273,9 @@ export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthU
 								ui.button(host, {label: 'Cancel', press: deny.cancel}),
 								ui.button(host, {destructive: true, label: 'Deny', press: deny.confirm})
 							],
+							...(ui.device !== undefined && {
+								confirmation: {action: 'Deny', confirm: deny.confirm, message: 'Their request for access is declined.'}
+							}),
 							body: ui.view(host, {style: {display: 'flex', flexDirection: 'column', gap: 8}}, [
 								ui.paragraph(host, 'Their request for access is declined.')
 							]),

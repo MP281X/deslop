@@ -87,6 +87,7 @@ const images = {
 	'airplane.departure': new URL('./symbols/airplane.departure.png', import.meta.url).href,
 	'arrow.clockwise': new URL('./symbols/arrow.clockwise.png', import.meta.url).href,
 	'books.vertical': new URL('./symbols/books.vertical.png', import.meta.url).href,
+	car: new URL('./symbols/car.png', import.meta.url).href,
 	checkmark: new URL('./symbols/checkmark.png', import.meta.url).href,
 	'chevron.down': new URL('./symbols/chevron.down.png', import.meta.url).href,
 	'chevron.left': new URL('./symbols/chevron.left.png', import.meta.url).href,

@@ -30,7 +30,7 @@ export const notesHandlers = NotesRpcs.toLayer(
 		const listing = yield* Listing
 		return NotesRpcs.of({
 			'notes.capture': input =>
-				Effect.flatMap(CurrentUser, user => Effect.flatMap(notes.capture(user.id, input), listing.item)),
+				Effect.flatMap(CurrentUser, user => Effect.map(notes.capture(user.id, input), Struct.get('changed'))),
 			'notes.detail': input => listing.detail(input.id),
 			'notes.events': () => listing.events,
 			'notes.gallery': input => listing.gallery(input.id, input.source),
@@ -187,7 +187,7 @@ export const notesToolHandlers = notesTools.toLayer(
 				return row(
 					yield* Effect.flatMap(
 						notes.capture((yield* CurrentUser).id, {id: NoteId.make(yield* random.uuidV4()), text: input.text}),
-						listing.item
+						receipt => listing.item(receipt.id)
 					)
 				)
 			}),
@@ -240,7 +240,8 @@ export const notesHttp = HttpRouter.use(router =>
 				Effect.gen(function* () {
 					const user = (yield* CurrentUser).id
 					const input = yield* capture
-					const note = yield* Effect.flatMap(notes.capture(user, input), listing.item)
+					const receipt = yield* notes.capture(user, input)
+					const note = yield* listing.item(receipt.id)
 					if (input.activity !== undefined && Option.isSome(note.url)) {
 						yield* activities.start(user, input.id, saveState(note), input.activity, listing.saveActivity(input.id))
 					}
@@ -266,8 +267,16 @@ export const notesHttp = HttpRouter.use(router =>
 						'SchemaError',
 						Function.constant(Effect.fail(unsupportedUpload))
 					)
-					yield* notes.captureFile((yield* CurrentUser).id, {body: request.stream, id: (yield* noteIdParam).id, type})
-					return HttpServerResponse.empty({status: 204})
+					return HttpServerResponse.empty({
+						status: Boolean.match(
+							yield* notes.captureFile((yield* CurrentUser).id, {
+								body: request.stream,
+								id: (yield* noteIdParam).id,
+								type
+							}),
+							{onFalse: Function.constant(204), onTrue: Function.constant(201)}
+						)
+					})
 				}),
 				'NotesError',
 				refusal

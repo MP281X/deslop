@@ -57,7 +57,13 @@ export const Mark = Schema.TaggedUnion({
 // A row, its mark and, for a person waiting to join, the answers to their request.
 export type Avatar = typeof Mark.cases.Avatar.Type
 
-export type AuthRow = {item: RowData; mark: Mark; answers?: readonly AdmissionItem[]; current?: boolean}
+export type AuthRow = {
+	item: RowData
+	mark: Mark
+	session?: {address: string; device: string}
+	answers?: readonly AdmissionItem[]
+	current?: boolean
+}
 
 // A titled card of entries, or an untitled one.
 export type Group = {title: string; entries: readonly Entry[]}
@@ -69,7 +75,15 @@ export type RetryTarget = typeof RetryTarget.Type
 const RetryTarget = Schema.Union([Reader, Schema.Literal('sign-out')])
 
 export type Notice = {kind: 'notice'; text: string; retry?: RetryTarget}
-export type Entry = {kind: 'row'; row: AuthRow} | {kind: 'skeleton'; id: string} | Notice
+export type Entry =
+	| {kind: 'row'; row: AuthRow}
+	| {kind: 'skeleton'; id: string}
+	| {kind: 'empty'; text: string}
+	| Notice
+
+export function empty(text: string) {
+	return {kind: 'empty', text} satisfies Entry
+}
 
 export function notice(text: string, retry?: RetryTarget) {
 	return {kind: 'notice', text, ...(retry !== undefined && {retry})} satisfies Notice
@@ -197,7 +211,7 @@ export function peopleGroups(
 			if (Array.isReadonlyArrayEmpty(shown)) {
 				return [
 					group('', [
-						notice(
+						empty(
 							Boolean.match(waitingOnly, {
 								onFalse: Function.constant('No people'),
 								onTrue: Function.constant('No requests for approval')
@@ -218,11 +232,7 @@ export function peopleGroups(
 							now
 						)
 						if (!waiting) return [row(made)]
-						const entry = row({
-							...made,
-							answers: admissionItems(person, admission?.pending === true),
-							mark: Mark.cases.Glyph.make({symbol: 'clock'})
-						})
+						const entry = row({...made, answers: admissionItems(person, admission?.pending === true)})
 						const failure = admissionNotice(person.id, 'row', admission)
 						if (failure === undefined) return [entry]
 						return [entry, failure]

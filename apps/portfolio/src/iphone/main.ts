@@ -1,14 +1,12 @@
 import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
-import {Pressable} from '@effect/ui-native/kit'
 
 import {Effect, Layer, Schema, pipe} from 'effect'
 
 import Linking from 'react-native/Libraries/Linking/Linking'
 
-import {Layout, Measured} from '@deslop/components/native'
-import {NativeImage} from '@deslop/components/native/host'
+import {systemDocument} from '@deslop/components/native/document'
 import {iphoneRouter} from '@deslop/components/native/router'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
@@ -18,7 +16,6 @@ import {portfolioView} from '#view'
 
 import {NativeCv} from '#cv/view.ts'
 import {NativeProfile} from '#paper/view.ts'
-import type {NativeDrawing} from '#paper/view.ts'
 import {ProfileScreen} from '#profile/screen.ts'
 
 class OpenLinkError extends Schema.TaggedError<OpenLinkError>()('OpenLinkError', {cause: Schema.Unknown}) {}
@@ -26,7 +23,7 @@ class OpenLinkError extends Schema.TaggedError<OpenLinkError>()('OpenLinkError',
 const origins = iphoneOrigins('portfolio')
 const printUrl = `${origins.appOrigin}${ProfileScreen.cvPath}`
 
-const drawing = {image: NativeImage, layout: Layout, measured: Measured, pressable: Pressable} satisfies NativeDrawing
+const drawing = systemDocument<Message>()
 
 const App = PortfolioApp(Native.vocabulary, (h, route) =>
 	portfolioView<View.Content<Message>>(route, {

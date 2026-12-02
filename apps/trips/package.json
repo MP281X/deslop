@@ -59,6 +59,7 @@
 		"expo": "latest",
 		"expo-clipboard": "latest",
 		"expo-file-system": "latest",
+		"expo-haptics": "latest",
 		"expo-image-manipulator": "latest",
 		"expo-notifications": "latest",
 		"expo-secure-store": "latest",

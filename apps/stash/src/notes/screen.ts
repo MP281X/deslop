@@ -1,5 +1,4 @@
-import type {DateTime} from 'effect'
-import {Array, Boolean, Cause, Function, Match, Option, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Cause, DateTime, Function, Match, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -41,6 +40,12 @@ const ReadFailure = Schema.Union([
 const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
 const ReadDetail = AsyncResult.Schema({error: ReadFailure, success: NoteDetail})
 const ReadGallery = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(Schema.String)})
+
+// Keep one projection for each live queue read; typing a draft does not change its rows or chart.
+const queues = new WeakMap<
+	typeof ReadNotes.Type,
+	{at: number; pointKey: string; pending: boolean; notes: readonly NoteItem[]; dates: ReturnType<typeof queueDates>}
+>()
 
 // What the screen keeps of the notes: the reads, the note open and the filters on the queue, the draft and what the last action said.
 export const notesFields = {
@@ -262,18 +267,34 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 	const id = noteOf(state.route)
 	const queue = queueRead(state)
 	const searching = !String.isEmpty(searchQuery(state))
-	const notes = visibleNotes(state)
+	const pointKey = `${state.search.revision}:${state.kind ?? ''}:${state.tag ?? ''}`
+	const at = DateTime.toEpochMillis(now)
+	const projection = pipe(
+		Option.fromUndefinedOr(queues.get(queue)),
+		Option.filter(entry => entry.at === at && entry.pointKey === pointKey && entry.pending === state.pending),
+		Option.getOrElse(() => {
+			const shown = visibleNotes(state)
+			const entry = {
+				at,
+				dates: queueDates(shown, now, state.pending, pointKey),
+				notes: shown,
+				pending: state.pending,
+				pointKey
+			}
+			queues.set(queue, entry)
+			return entry
+		})
+	)
 	const queueNotice = Boolean.match(Option.isSome(blockingFailure(queue)), {
 		onFalse: () =>
 			Boolean.match(
 				AsyncResult.isSuccess(queue) &&
-					Array.isReadonlyArrayEmpty(notes) &&
+					Array.isReadonlyArrayEmpty(projection.notes) &&
 					(searching || state.kind !== undefined || state.tag !== undefined),
 				{onFalse: Function.constUndefined, onTrue: Function.constant('no-match')}
 			),
 		onTrue: Function.constant('failed')
 	})
-	const dates = queueDates(notes, now, state.pending, `${state.search.revision}:${state.kind ?? ''}:${state.tag ?? ''}`)
 	const detailActions = Array.flatMap(Array.fromNullishOr(selectedNote(state)), selected => {
 		if (denied(state.gallery)) return []
 		return [
@@ -322,7 +343,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		failed:
 			!isSavedRead(state.notes) &&
 			Option.exists(blockingFailure(state.account), cause => !isDeniedCause(cause) && !needsSignInCause(cause)),
-		list: {...dates, loading: AsyncResult.isInitial(queue)},
+		list: {...projection.dates, loading: AsyncResult.isInitial(queue)},
 		pending: state.pending,
 		queueActions: (signingOut: boolean) =>
 			[

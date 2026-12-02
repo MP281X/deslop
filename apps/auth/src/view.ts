@@ -16,6 +16,7 @@ export type Kind<K extends AuthScreen['kind']> = Extract<AuthScreen, {kind: K}>
 
 // The pieces the hosts draw differently: a person's round picture, the lines of a status screen and the sign-in button.
 export type AuthUi<H, C, S> = Components<H, C, S> & {
+	device?: (host: H, id: string, address: string, device: string, current: boolean) => PaneLeaf<C>
 	avatar: (host: H, avatar: Avatar, size: number) => PaneLeaf<C>
 	line: (host: H, text: string, role: LineRole) => PaneLeaf<C>
 	// The web's list header shows the app's pixel-art mark; the iPhone has none.

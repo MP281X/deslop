@@ -28,12 +28,12 @@ import {
 } from '#chapters/screen.ts'
 import type {Direction} from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
-import {DecodedPage, UsePage, nativeFile, newRenderer} from '#downloads/screen.ts'
+import {DecodedPage, UsePage, downloadPage, nativeFile, newRenderer} from '#downloads/screen.ts'
 import {OpmRoute, libraryOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
 import {Model, Message, readyChapter, chapterParts} from '#navigation/screen.ts'
 import {denied} from '#offline/screen.ts'
 import {registerChapters} from '#push/screen.ts'
-import {imageOf, mountedPage, moved, visibleSaves} from '#reader/screen.ts'
+import {imageOf, mountedPage, moved, readingWindow, visibleSaves} from '#reader/screen.ts'
 
 const SCROLL = {scroll: false} as const
 type Step = Component.Step<Model, Message, never, Save | RetryCatalogue>
@@ -100,6 +100,7 @@ const Screen = Component.define({
 		route: $.props.route,
 		searchText: '',
 		shapes: HashMap.empty(),
+		spread: false,
 		widePages: HashSet.empty(),
 		width: 0
 	}),
@@ -150,6 +151,11 @@ const Screen = Component.define({
 				)
 			),
 			next !== undefined && watchManifest(next, Message.Manifest),
+			...Array.map(readingWindow(state.model), page =>
+				Subscription.make(`page:${page.index}`, [state.model.renderer, page.src] as const, deps =>
+					Stream.map(downloadPage({...page, renderer: deps[0], src: deps[1]}), Message.PageFile)
+				)
+			),
 			Subscription.make('push-registration', registerChapters),
 			target !== undefined &&
 				state.model.reader !== undefined &&
@@ -166,6 +172,7 @@ const Screen = Component.define({
 				...$.model,
 				account: next.result,
 				generation: next.generation,
+				...(!$.model.native && next.native && $.model.reader !== undefined && {listHidden: true}),
 				native: next.native,
 				offline: next.offline
 			}
@@ -208,10 +215,24 @@ const Screen = Component.define({
 			return $.evolve({covers: HashMap.set($.model.covers, next.id, next.src)})
 		},
 		CoversVisible: ($, next) => {
-			if ($.model.coverWindow?.id === next.id && Equal.equals($.model.coverWindow.visible, next.visible)) return $.model
+			const previous = $.model.coverWindow
+			const current = Option.match(Option.fromUndefinedOr(next.half), {
+				onNone: () => ({id: next.id, visible: next.visible}),
+				onSome: half => {
+					const halves = {
+						...(Boolean.match(previous?.id === next.id, {
+							onFalse: Function.constUndefined,
+							onTrue: () => previous?.halves
+						}) ?? {primary: [], secondary: []}),
+						[half]: next.visible
+					}
+					return {halves, id: next.id, visible: Array.dedupe([...halves.primary, ...halves.secondary])}
+				}
+			})
+			if (Equal.equals(previous, current)) return $.model
 			return $.evolve({
-				coverWindow: {id: next.id, visible: next.visible},
-				covers: HashMap.filter($.model.covers, (_src, id) => Array.contains(next.visible, id))
+				coverWindow: current,
+				covers: HashMap.filter($.model.covers, (_src, id) => Array.contains(current.visible, id))
 			})
 		},
 		Expired: ($, next) => {
@@ -244,7 +265,7 @@ const Screen = Component.define({
 			const wide = isWide($.model) !== isWide(message)
 			const laidOut = {
 				...$.model,
-				...(wide && {coverWindow: undefined, covers: HashMap.empty()}),
+				...(wide && !$.model.native && {coverWindow: undefined, covers: HashMap.empty()}),
 				height: message.height,
 				width: message.width
 			}
@@ -298,6 +319,10 @@ const Screen = Component.define({
 			if (denied(next.progress)) return $.set(newRenderer(forgetChapters(model)))
 			return $.set(model)
 		},
+		ReaderLayout: ($, next) => {
+			if ($.model.spread === next.spread) return $.model
+			return recordPage($, {...$.model, spread: next.spread})
+		},
 		RetryCatalogue: $ => $.run(Command.asNoop(RetryCatalogue.make({}))),
 		RetryPage: ($, next) => $.evolve({failed: HashSet.remove($.model.failed, next.src)}),
 		Route: ($, next) => {
@@ -312,7 +337,7 @@ const Screen = Component.define({
 				coverWindow: undefined,
 				covers: HashMap.empty(),
 				hasListBehind: target !== undefined && (previous === undefined || $.model.hasListBehind),
-				listHidden: target !== undefined && $.model.listHidden,
+				listHidden: target !== undefined && ($.model.listHidden || (previous === undefined && $.model.native)),
 				loaded: HashSet.empty(),
 				manifest: AsyncResult.initial(),
 				nativeFiles: HashMap.empty(),

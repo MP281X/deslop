@@ -1,15 +1,22 @@
 import {Component, Mount, UiSchema} from '@effect/ui'
 import type {View} from '@effect/ui'
 
-import {Array, Boolean, Function, Number, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
+import {Array, Boolean, Filter, Function, Layer, Number, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {Absent, ListOptions, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
+import {spotlight} from '@deslop/components/native/spotlight'
 import {colors, styles} from '@deslop/components/styles'
+import {isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {Shell} from '@deslop/runtime/client/shell'
 
 import type {TripsScreen} from '#app'
+import {layerTrips} from '#reads'
 
+import {TripsReads} from '#board/screen.ts'
+import {routeOf} from '#flights/shared.ts'
+import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 import type {FlightRow, Itinerary} from '#itinerary/screen.ts'
 import type {Hero} from '#itinerary/shared.ts'
 import type {BoardingPass} from '#pass/screen.ts'
@@ -315,3 +322,73 @@ export function itineraryRows<H extends View.HelperBase<never, unknown>, C exten
 		)
 	]
 }
+
+export function flightRail<C>(options: ListOptions<C>): ListOptions<C> {
+	const list = {
+		...options.list,
+		leading: undefined,
+		toolbar: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(options.list.toolbar), toolbar => ({
+				...toolbar,
+				actions: Array.map(toolbar.actions, action => {
+					if (action.id === 'paste') return {...action, label: 'Add booking', symbol: 'plus' as const}
+					return action
+				})
+			}))
+		)
+	}
+	if (options.detail?.toolbar === undefined) return {...options, list}
+	const [links, travel] = pipe(
+		options.detail.toolbar.actions,
+		Array.flatMap(action =>
+			Boolean.match(action.id === 'airport', {onFalse: Array.empty, onTrue: () => action.menu ?? []})
+		),
+		Array.partition(Filter.fromPredicate(item => item.id === 'ride' || item.id === 'directions'))
+	)
+	const overflow = [
+		...travel,
+		...Array.flatMap(options.detail.toolbar.actions, action =>
+			Boolean.match(action.id === 'more', {onFalse: Array.empty, onTrue: () => action.menu ?? []})
+		)
+	]
+	return {
+		...options,
+		detail: {
+			...options.detail,
+			toolbar: {
+				...options.detail.toolbar,
+				actions: [
+					...Array.filter(options.detail.toolbar.actions, action => action.id !== 'airport' && action.id !== 'more'),
+					...Array.map(links, item => ({
+						...item,
+						symbol: Boolean.match(item.id === 'ride', {
+							onFalse: Function.constant('location' as const),
+							onTrue: Function.constant('car' as const)
+						})
+					})),
+					...Array.match(overflow, {
+						onEmpty: Array.empty,
+						onNonEmpty: menu => [{id: 'more', label: 'More', menu, symbol: 'ellipsis' as const}]
+					})
+				]
+			}
+		},
+		list
+	}
+}
+
+export const indexed = Layer.provideMerge(
+	spotlight(
+		TripsRoute,
+		Shell,
+		isDeniedCause,
+		TripsReads.useSync(reads => get => {
+			const owner = get(reads.owner)
+			if (owner === undefined) return undefined
+			return get(reads.boardAtoms(owner))
+		}),
+		board =>
+			Array.map(board.flights, flight => ({id: TripsRoute.print(flightRoute(flight.id)), title: routeOf(flight)}))
+	),
+	layerTrips
+)

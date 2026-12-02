@@ -2,14 +2,13 @@ import type {View} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 import type {Html} from '@effect/ui/html'
 
-import {Array, String} from 'effect'
+import {Array} from 'effect'
 
 import {Message} from '#app'
 
 import {CvActions, CvScreen} from './screen.ts'
 
-import {BulletList, Column, INK, MONO, MUTED, PaperGrid, nativeLink, paperStyles} from '#paper/view.ts'
-import type {Body, H, NativeChild, NativeDrawing} from '#paper/view.ts'
+import type {Body, NativeDrawing} from '#paper/view.ts'
 import {Icon} from '#profile/view.ts'
 
 type CvRows = typeof CvScreen
@@ -36,111 +35,51 @@ function cvSections<C>(draw: {
 	]
 }
 
-const styles = {
-	...paperStyles,
-	cvBody: {color: INK, fontSize: 14, lineHeight: 20},
-	cvHeading: {color: INK, fontFamily: MONO, fontSize: 13, fontWeight: '700', letterSpacing: 1.8}
-} as const satisfies Readonly<Record<string, Native.TextStyle>>
-
-function CvEntry(h: H, input: {aside: string; details: readonly string[]; title: string}, body?: Body) {
-	return h.view
-		.key(input.title)
-		.style({gap: 4, paddingBottom: 8})
-		.children(
-			h.text
-				.style(styles.cvBody)
-				.children(
-					h.text.style({fontWeight: '600'}).children(input.title),
-					h.text.style({color: MUTED}).children(` · ${Array.join(input.details, ' · ')}`)
-				),
-			h.text.style(styles.meta).children(input.aside),
-			body
-		)
-}
-
-export function NativeCv(h: H, ui: NativeDrawing, printUrl: string) {
-	function section(label: string, rows: readonly NativeChild[]) {
-		return h.view
-			.style({gap: 8})
-			.children(
-				h.text.prop('accessibilityRole', 'header').style(styles.cvHeading).children(String.toUpperCase(label)),
-				rows
-			)
+export function NativeCv(h: Native.H<Message>, ui: NativeDrawing, printUrl: string) {
+	function entry(input: {aside: string; details: readonly string[]; title: string}, ...body: Body[]) {
+		return ui.row(input.title, ui.text(Array.join(input.details, ' · ')), ui.text(input.aside, 'caption'), ...body)
 	}
 	return CvActions(h, {
 		onEmit: message => message,
 		props: {printUrl},
 		view: actions =>
-			ui.layout(
+			ui.page(
 				h,
-				{
-					content: Column(
-						h,
-						'cv',
-						false,
-						h.view.style({borderBottomColor: INK, borderBottomWidth: 2, gap: 12, paddingBottom: 12}).children(
-							PaperGrid(h, 31, 20, 0.07),
-							h.text
-								.prop('accessibilityRole', 'header')
-								.style({...styles.cvHeading, fontSize: 26, letterSpacing: 3, textTransform: 'uppercase'})
-								.children(CvScreen.profile.firstName),
-							h.text
-								.style({...styles.cvHeading, color: MUTED, fontSize: 20, textTransform: 'uppercase'})
-								.children(CvScreen.profile.lastName),
-							h.text.style({...styles.cvHeading, textTransform: 'uppercase'}).children(CvScreen.profile.title),
-							h.text.style(styles.cvBody).children(CvScreen.summary),
-							h.view.style({columnGap: 14, flexDirection: 'row', flexWrap: 'wrap'}).children(
-								h.text.style({...styles.meta, alignSelf: 'center'}).children(CvScreen.profile.location),
-								Array.map(
-									[
-										CvScreen.contacts.phone,
-										CvScreen.contacts.email,
-										CvScreen.contacts.github,
-										{...CvScreen.contacts.pec, value: `PEC ${CvScreen.contacts.pec.value}`},
-										CvScreen.website
-									],
-									link =>
-										h.view
-											.key(link.href)
-											.children(
-												nativeLink(
-													h,
-													ui,
-													link.value,
-													Message.OpenedLink({url: link.href}),
-													h.text.style(styles.meta).children(link.value)
-												)
-											)
-								),
-								h.text.style({...styles.meta, alignSelf: 'center'}).children(`VAT ${CvScreen.profile.vat}`)
-							)
+				CvScreen.title,
+				[
+					ui.row(CvScreen.profile.title, ui.text(CvScreen.summary), ui.text(CvScreen.profile.location, 'subheadline')),
+					ui.section('Contact', [
+						...Array.map(
+							[
+								CvScreen.contacts.phone,
+								CvScreen.contacts.email,
+								CvScreen.contacts.github,
+								{...CvScreen.contacts.pec, value: `PEC ${CvScreen.contacts.pec.value}`},
+								CvScreen.website
+							],
+							link => ui.link(link.value, Message.OpenedLink({url: link.href}))
 						),
-						...cvSections<NativeChild>({
-							education: entry => CvEntry(h, entry),
-							experience: job => CvEntry(h, job, BulletList(h, job.highlights)),
-							languages: languages => h.text.style(styles.cvBody).children(`Languages: ${languages}`),
-							project: project => CvEntry(h, project, h.text.style(styles.cvBody).children(project.description)),
-							projects: section,
-							skill: skill =>
-								h.text
-									.key(skill.area)
-									.style(styles.cvBody)
-									.children(h.text.style({fontWeight: '600'}).children(`${skill.area}: `), skill.items),
-							skills: section,
-							studies: section,
-							work: section
-						})
-					),
-					portfolio: true,
-					toolbar: {
-						actions: [
-							{id: 'home', label: 'Portfolio', symbol: 'chevron.left'},
-							{id: 'print', label: 'Open printable CV', symbol: 'doc.text'}
-						],
-						choose: actions.choose
-					}
-				},
-				'dark'
+						ui.text(`VAT ${CvScreen.profile.vat}`)
+					]),
+					...cvSections<Body>({
+						education: study => entry(study),
+						experience: job => entry(job, ...Array.map(job.highlights, line => ui.text(line))),
+						languages: languages => ui.row('Languages', ui.text(languages)),
+						project: project => entry(project, ui.text(project.description)),
+						projects: ui.section,
+						skill: skill => ui.row(skill.area, ui.text(skill.items)),
+						skills: ui.section,
+						studies: ui.section,
+						work: ui.section
+					})
+				],
+				{
+					actions: [
+						{id: 'home', label: 'Portfolio', symbol: 'chevron.left'},
+						{id: 'print', label: 'Open printable CV', symbol: 'doc.text'}
+					],
+					choose: actions.choose
+				}
 			)
 	})
 }

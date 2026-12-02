@@ -1,89 +1,37 @@
-import {Component, Mount, Subscription, UiSchema} from '@effect/ui'
-import type {NativeHost} from '@effect/ui-native'
+import {Component, UiSchema} from '@effect/ui'
 
-import {Effect, Predicate, Schema, Stream, pipe} from 'effect'
+import {Function, Option, Record, Schema, pipe} from 'effect'
 
-export const RestoreDetailScroll = Mount.make(
-	'RestoreDetailScroll',
-	{args: {frame: Schema.String, y: Schema.UndefinedOr(Schema.Finite)}},
-	(node: NativeHost.NativeNode, _initial, changes) =>
-		pipe(
-			changes,
-			// UIKit adjusts the inset even when a rotation leaves the same scroll view mounted.
-			Stream.changesWith((previous, next) => previous.frame === next.frame),
-			Stream.runForEach(offset =>
-				Effect.sync(() => {
-					if (offset.y !== undefined) node.host.command(node, 'scrollTo', [0, offset.y, false])
-				})
-			),
-			Effect.as(Component.noop)
-		)
-)
+type Sample = typeof Sample.Type
+const Sample = Schema.Struct({readingOffset: Schema.Struct({y: Schema.Finite})})
+const Message = UiSchema.TaggedEnum({Scrolled: {id: Schema.String, keepOthers: Schema.Boolean, y: Schema.Finite}})
 
-type ScrollEnd = typeof ScrollEnd.Type
-const ScrollEnd = Schema.Literals(['scrollEndDrag', 'momentumScrollEnd'])
-type ScrollLayout = typeof ScrollLayout.Type
-const ScrollLayout = Schema.Struct({layout: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
-const ScrollMessage = UiSchema.TaggedEnum({
-	Measured: {frame: Schema.String},
-	MomentumBegan: {id: Schema.String},
-	Scrolled: {event: ScrollEnd, id: Schema.String, y: Schema.Finite},
-	Selected: {}
-})
-
+// Keep the reader's place above the two SwiftUI navigation trees a hinge transition exchanges.
 export const DetailScroll = Component.define({
-	message: ScrollMessage,
-	model: Schema.Struct({
-		frame: Schema.String,
-		id: Schema.optionalKey(Schema.String),
-		momentum: Schema.Boolean,
-		y: Schema.Finite
-	}),
-	name: 'DesignDetailScroll',
-	props: Schema.Struct({id: Schema.UndefinedOr(Schema.String)}),
+	message: Message,
+	model: Schema.Record(Schema.String, Schema.Finite),
+	name: 'DetailScroll',
 	restore: false
 }).make({
-	init: () => ({frame: '', momentum: false, y: 0}),
-	parts: (p, model) => ({
-		frame: model.frame,
-		measure: p.part(el =>
-			el.on('layout', value => {
-				if (!Schema.is(ScrollLayout)(value)) return undefined
-				const frame = `${value.layout.width}×${value.layout.height}`
-				if (model.frame === frame) return undefined
-				return ScrollMessage.Measured({frame})
-			})
-		),
-		momentum: p.part((el, id: string) => el.on('momentumScrollBegin', ScrollMessage.MomentumBegan({id}))),
-		offset(id: string) {
-			if (model.id === id) return model.y
-			return undefined
+	init: () => ({}),
+	parts: (p, positions) => ({
+		modifiers(id: string) {
+			return [
+				{
+					$type: 'readingOffset',
+					remember: true,
+					y: pipe(positions, Record.get(id), Option.getOrElse(Function.constant(0)))
+				}
+			]
 		},
-		// The native restore itself sends momentumScrollEnd, but never starts momentum.
-		remember: p.part((el, event: ScrollEnd, id: string) =>
-			el.on(event, value => {
-				if (!Predicate.hasProperty(value, 'y') || !Predicate.isNumber(value.y)) return undefined
-				return ScrollMessage.Scrolled({event, id, y: value.y})
+		watch: p.part((el, id: string, keepOthers?: boolean) =>
+			el.on('globalEvent', event => {
+				if (Schema.is(Sample)(event)) {
+					return Message.Scrolled({id, keepOthers: keepOthers === true, y: event.readingOffset.y})
+				}
+				return undefined
 			})
 		)
 	}),
-	subscriptions: $ => [Subscription.make(`detail:${$.props.id ?? ''}`, Stream.make(ScrollMessage.Selected()))],
-	update: {
-		Measured: ($, size) => $.evolve({frame: size.frame}),
-		MomentumBegan: ($, sample) => {
-			if (sample.id !== $.props.id) return $.model
-			return $.evolve({momentum: true})
-		},
-		Scrolled: ($, sample) => {
-			if (sample.id !== $.props.id) return $.model
-			if (sample.event === 'momentumScrollEnd' && !$.model.momentum) return $.model
-			return $.evolve({id: sample.id, momentum: sample.event === 'scrollEndDrag' && $.model.momentum, y: sample.y})
-		},
-		Selected: $ => {
-			if ($.model.id === $.props.id) return $.model
-			return $.set({frame: '', momentum: false, y: 0})
-		}
-	}
+	update: {Scrolled: ($, sample) => $.set({...(sample.keepOthers && $.model), [sample.id]: sample.y})}
 })
-
-export type DetailScrollParts = Component.Headless.Parts<typeof DetailScroll>

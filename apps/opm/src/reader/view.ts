@@ -1,20 +1,18 @@
 import type {Native} from '@effect/ui-native'
 import {Pan, Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Function} from 'effect'
+import {Array, Boolean, Function, Option, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
-import type {nativeComponents} from '@deslop/components/native/components'
 import {expoUi, hostedContextMenu} from '@deslop/components/native/expo-ui'
 import {NativeImage} from '@deslop/components/native/host'
-import {nativeColor, nativeStyles} from '@deslop/components/native/theme'
-import {colors} from '@deslop/components/styles'
+import {unavailable} from '@deslop/components/native/navigation'
+import {systemText} from '@deslop/components/native/recycled'
+import {nativeStyles} from '@deslop/components/native/theme'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
-
-import {downloadPage} from '#navigation/screen.ts'
 
 const PAGE_EDGES = {
 	left: {alignItems: 'flex-end', left: 0, marginRight: 0.5, right: '50%'},
@@ -34,12 +32,39 @@ export function image(src: string) {
 		.prop('pointerEvents', 'none')
 }
 
+export function readerTitle(screen: OpmScreen) {
+	if (!screen.bars || screen.reader === undefined) return undefined
+	const pages = Array.filter(screen.pages, page => page.visible)
+	const range = pipe(
+		pages,
+		Array.map(page => `${page.page + 1}`),
+		Array.join('–')
+	)
+	return system
+		.Stack<never>()
+		.prop('modifiers', [{$type: 'padding', bottom: 4, leading: 20, top: 16, trailing: 20}])
+		.children(
+			system
+				.Column<never>()
+				.prop('alignment', 'leading')
+				.children(
+					systemText<never>(system, screen.reader.title, 'headline'),
+					pipe(
+						pages,
+						Array.head,
+						Option.map(page => systemText<never>(system, `${range} of ${page.count}`, 'caption')),
+						Option.getOrUndefined
+					)
+				),
+			system.Spacer<never>()
+		)
+}
+
 export function Reader(
 	h: Native.H<never>,
 	screen: OpmScreen,
 	reader: NonNullable<OpmScreen['reader']>,
-	scheme: Scheme,
-	button: ReturnType<typeof nativeComponents<never>>['button']
+	scheme: Scheme
 ) {
 	const styles = nativeStyles(scheme)
 
@@ -56,20 +81,16 @@ export function Reader(
 		.prop('accessibilityLabel', reader.title)
 		.children(
 			!reader.ready &&
-				Boolean.match(reader.waiting, {
-					onFalse: () => h.text.style(styles.line).children('Chapter unavailable'),
-					onTrue: () =>
-						h.view
-							.style({
-								aspectRatio: 0.71,
-								backgroundColor: nativeColor(scheme, colors.control),
-								height: '100%',
-								maxWidth: '100%'
-							})
-							.prop('accessible', true)
-							.prop('accessibilityState', {busy: true})
-							.prop('accessibilityLabel', 'Loading chapter')
-				}),
+				system
+					.Host<never>()
+					.style({height: '100%', width: '100%'})
+					.children(
+						Boolean.match(reader.waiting, {
+							onFalse: () => unavailable(system, 'Chapter unavailable'),
+							onTrue: () =>
+								system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading chapter'}])
+						})
+					),
 			Array.map(screen.pages, page => {
 				const wrapper = h.view
 					.key(`${screen.renderer}:${page.index}:${page.src}`)
@@ -89,18 +110,24 @@ export function Reader(
 				if (page.failed) {
 					return wrapper.children(
 						page.visible &&
-							button(h, {
-								label: Boolean.match(page.network, {
-									onFalse: Function.constant('Reload page'),
-									onTrue: Function.constant('This page needs the network. Retry')
-								}),
-								press: (el, event) => screen.retryPage(el, event, page.src)
-							})
+							system
+								.Host<never>()
+								.style({height: '100%', width: '100%'})
+								.children(
+									unavailable(
+										system,
+										Boolean.match(page.network, {
+											onFalse: Function.constant('Page unavailable'),
+											onTrue: Function.constant('This page needs the network')
+										}),
+										'Reload page',
+										(el, event) => screen.retryPage(el, event, page.src)
+									)
+								)
 					)
 				}
-				const mounted = screen.watch(wrapper, downloadPage(page, screen.renderer))
 				const uri = page.file
-				if (uri === undefined) return mounted
+				if (uri === undefined) return wrapper
 				const location = [page.index, page.src, screen.renderer, uri] as const
 
 				const menu = hostedContextMenu(
@@ -121,7 +148,7 @@ export function Reader(
 					onFalse: () => ({aspectRatio: page.aspect, height: '100%', maxWidth: '100%'}) as const,
 					onTrue: () => ({height: '100%', width: '100%'}) as const
 				})
-				return mounted.children(menu.style(size))
+				return wrapper.children(menu.style(size))
 			})
 		)
 }

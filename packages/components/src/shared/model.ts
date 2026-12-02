@@ -497,6 +497,7 @@ const SymbolName = Schema.Literals([
 	'airplane',
 	'arrow.clockwise',
 	'books.vertical',
+	'car',
 	'checkmark',
 	'chevron.down',
 	'chevron.left',

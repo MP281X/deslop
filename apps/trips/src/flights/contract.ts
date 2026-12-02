@@ -294,7 +294,7 @@ export const FlightsRpcs = RpcGroup.make(
 		payload: TicketSource,
 		success: BookingImport
 	}),
-	Rpc.make('flights.remove', {error: FlightsError, payload: Schema.Struct({id: FlightId})}),
+	Rpc.make('flights.remove', {error: FlightsError, payload: Schema.Struct({id: FlightId}), success: Schema.Boolean}),
 	// The trip from home to each airport, saved once per airport.
-	Rpc.make('travel.set', {error: FlightsError, payload: TravelTime, success: TravelTime})
+	Rpc.make('travel.set', {error: FlightsError, payload: TravelTime, success: Schema.Boolean})
 ).middleware(RpcAuth)

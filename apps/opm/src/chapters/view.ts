@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Number, Option} from 'effect'
+import {Array, Boolean, Function, Option} from 'effect'
 
 import type {ToolbarAction} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
@@ -50,12 +50,6 @@ export function toolbarOf(screen: OpmScreen): readonly ToolbarAction[] {
 		] satisfies readonly (ToolbarAction | boolean)[],
 		action => action !== false
 	)
-}
-
-// The grid of covers: as many columns as fit the width at 180 pt or more, and each tile's width.
-export function gridOf(width: number) {
-	const columns = Number.max(2, Math.floor((width - 32 + 14) / (180 + 14)))
-	return {columns, tile: Number.max(0, Math.floor((width - 32 - 14 * (columns - 1)) / columns))}
 }
 
 // The chapters as the rows of one section; the progress of a chapter in hand reads in the hue.

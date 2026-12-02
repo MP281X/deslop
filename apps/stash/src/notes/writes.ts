@@ -129,7 +129,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 	function storeChange(note: Note, update: NoteChange) {
 		return pipe(
 			Match.value(changeNote(note, update)),
-			Match.tag('Unchanged', () => Effect.void),
+			Match.tag('Unchanged', () => Effect.succeed(false)),
 			// The id stays retired, so a late resend of its capture cannot bring the note back.
 			Match.tag('Removed', () =>
 				pipe(
@@ -144,14 +144,16 @@ export const noteWrites = Effect.fnUntraced(function* (
 							)
 						})
 					),
-					Reactivity.mutation({...detailKeys(note.id), noteRetirements: []})
+					Reactivity.mutation({...detailKeys(note.id), noteRetirements: []}),
+					Effect.as(true)
 				)
 			),
 			Match.tag('Changed', changed =>
 				pipe(
 					notes.update(Struct.pick(changed.note, Struct.keys(Note.update.fields))),
 					Effect.andThen(reindex(note.id)),
-					Reactivity.mutation(detailKeys(note.id))
+					Reactivity.mutation(detailKeys(note.id)),
+					Effect.as(true)
 				)
 			),
 			Match.exhaustive
@@ -161,7 +163,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 	function changeIn(id: NoteId, update: NoteChange) {
 		return Effect.flatMap(
 			findNote(id),
-			Option.match({onNone: () => Effect.void, onSome: note => storeChange(note, update)})
+			Option.match({onNone: () => Effect.void, onSome: note => Effect.asVoid(storeChange(note, update))})
 		)
 	}
 
@@ -181,13 +183,15 @@ export const noteWrites = Effect.fnUntraced(function* (
 		requester: UserId,
 		location?: CaptureLocation
 	) {
-		if (saved.id === capture.id) return
-		yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))
+		if (saved.id === capture.id) return false
+		const changed = yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))
 		if (saved.status === 'failed' || runs.isUnrecorded(saved.id)) {
 			yield* changeIn(saved.id, NoteChange.cases.retry.make({requester}))
 			yield* sql.afterCommit(Effect.asVoid(runs.cancel(saved.id)))
 			yield* organizeLater(saved.id)
+			return true
 		}
+		return changed
 	})
 
 	const writeOrganization = Effect.fnUntraced(function* (

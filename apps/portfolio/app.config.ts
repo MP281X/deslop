@@ -8,6 +8,7 @@ const origins = iphoneOrigins('portfolio')
 export default {
 	ios: {
 		bundleIdentifier: 'xyz.mp281x.portfolio',
+		deploymentTarget: '26.0',
 		icon: './public/apple-touch-icon.png',
 		infoPlist: {ITSAppUsesNonExemptEncryption: false},
 		supportsTablet: true

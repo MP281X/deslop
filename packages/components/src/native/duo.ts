@@ -19,11 +19,15 @@ type Region = typeof Region.Type
 const Region = Schema.Struct({height: Schema.Finite, width: Schema.Finite, x: Schema.Finite, y: Schema.Finite})
 type RegionEvent = typeof RegionEvent.Type
 const RegionEvent = Schema.Struct({onGeometryChange: Region})
+type Visibility = typeof Visibility.Type
+const Visibility = Schema.Literals(['all', 'automatic', 'doubleColumn', 'detailOnly'])
 const DisplayMessage = UiSchema.TaggedEnum({
 	Changed: {display: Display, halfOpen: Schema.Boolean},
 	Chooser: {display: Display, open: Schema.Boolean},
+	Columns: {visibility: Visibility},
 	Measured: {region: Region},
-	PresentTransferredChooser: {}
+	PresentTransferredChooser: {},
+	Resized: {width: Schema.Finite}
 })
 
 export const DuoDisplay = Component.define({
@@ -32,15 +36,31 @@ export const DuoDisplay = Component.define({
 		chooser: Schema.Literals(['closed', 'open', 'transferring']),
 		display: Display,
 		halfOpen: Schema.Boolean,
-		region: Schema.optionalKey(Region)
+		region: Schema.optionalKey(Region),
+		visibility: Visibility,
+		width: Schema.Finite
 	}),
 	name: 'DesignDuoDisplay',
 	restore: false
 }).make({
-	init: () => ({chooser: 'closed' as const, display: 'ordinary' as const, halfOpen: false}),
+	init: () => ({
+		chooser: 'closed' as const,
+		display: 'ordinary' as const,
+		halfOpen: false,
+		visibility: 'all' as const,
+		width: 0
+	}),
 	parts: (p, state) => ({
 		...state,
 		chooserOpen: state.chooser === 'open',
+		columns: p.part(el =>
+			el.on('columnVisibilityChange', event => {
+				if (Predicate.hasProperty(event, 'visibility') && Schema.is(Visibility)(event.visibility)) {
+					return DisplayMessage.Columns({visibility: event.visibility})
+				}
+				return undefined
+			})
+		),
 		dismiss: p.part((el, event: string) =>
 			el.on(event, value => {
 				if (!Predicate.hasProperty(value, 'isPresented') || value.isPresented !== false) return undefined
@@ -55,6 +75,18 @@ export const DuoDisplay = Component.define({
 		),
 		present: p.part((el, event: string, open: boolean) =>
 			el.on(event, DisplayMessage.Chooser({display: state.display, open}))
+		),
+		size: p.part(el =>
+			el.on('layout', event => {
+				if (
+					Predicate.hasProperty(event, 'layout') &&
+					Predicate.hasProperty(event.layout, 'width') &&
+					Predicate.isNumber(event.layout.width)
+				) {
+					return DisplayMessage.Resized({width: event.layout.width})
+				}
+				return undefined
+			})
 		),
 		watch: p.part(el =>
 			el.on('globalEvent', event => {
@@ -101,6 +133,7 @@ export const DuoDisplay = Component.define({
 			if ($.model.chooser === chooser) return $.model
 			return $.evolve({chooser})
 		},
+		Columns: ($, event) => $.evolve({visibility: event.visibility}),
 		Measured: ($, event) => {
 			if (event.region.height <= 0 || event.region.width <= 0) return $.model
 			return $.evolve({region: event.region})
@@ -108,7 +141,8 @@ export const DuoDisplay = Component.define({
 		PresentTransferredChooser: $ => {
 			if ($.model.chooser !== 'transferring') return $.model
 			return $.evolve({chooser: 'open'})
-		}
+		},
+		Resized: ($, event) => $.evolve({width: event.width})
 	}
 })
 
@@ -125,32 +159,6 @@ export function Hinge<M>(system: ExpoUi, parts: DuoDisplayParts) {
 			parts
 				.watch(system.Stack<M>().prop('modifiers', [{$type: 'onHingeChange'}]))
 				.children(system.Text<M>().prop('text', ' '))
-		)
-}
-
-// The system sizes both hosts around its division, including the reserved frame while half-open.
-export function Arrangement<M, R>(
-	h: Native.H<M>,
-	system: ExpoUi,
-	options: {primary: Native.NoTextInput<M, R>; secondary: Native.NoTextInput<M, R>}
-) {
-	function pane(name: string, content: Native.NoTextInput<M, R>) {
-		return system
-			.Slot<M>()
-			.key(name)
-			.prop('name', name)
-			.children(system.RNHost<M>().children(h.view.style({flex: 1}).prop('collapsable', false).children(content)))
-	}
-	return system
-		.Host<M>()
-		.key('arrangement')
-		.style({flex: 1})
-		.prop('ignoreSafeArea', 'all')
-		.children(
-			system
-				.Arrangement<M>()
-				.prop('modifiers', [{$type: 'arrangementViewStyle', style: 'split'}])
-				.children(pane('primary', options.primary), pane('secondary', options.secondary))
 		)
 }
 

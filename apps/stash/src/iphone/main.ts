@@ -3,203 +3,322 @@ import 'react-native/Libraries/Core/setUpXHR'
 import {Router} from '@effect/ui'
 import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
-import {Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Effect, Function, Layer, Option, Queue, Result, Stream} from 'effect'
+import {
+	Array,
+	Boolean,
+	Effect,
+	Function,
+	Layer,
+	Option,
+	Predicate,
+	Queue,
+	Result,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
+import {notificationAsync, NotificationFeedbackType} from 'expo-haptics'
 import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 import Share from 'react-native/Libraries/Share/Share'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
-import {isWide} from '@deslop/components/model'
-import type {PaneLeaf} from '@deslop/components/model'
-import {ListDetail} from '@deslop/components/native'
+import {deleteItem} from '@deslop/components/components'
+import {isWide, paneChildren} from '@deslop/components/model'
+import type {PaneLeaf, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import {updateBar} from '@deslop/components/native'
 import {clipboardOffers, clipboardRevision} from '@deslop/components/native/clipboard'
 import {nativeComponents} from '@deslop/components/native/components'
-import {expoUi} from '@deslop/components/native/expo-ui'
+import {DetailScroll} from '@deslop/components/native/detail-scroll'
+import {command, expoUi, hosted, systemConfirmation} from '@deslop/components/native/expo-ui'
+import {gallery, pictureArticle} from '@deslop/components/native/gallery'
+import {markdown} from '@deslop/components/native/markdown'
+import {filterPills, noteRow, noteSplit, systemSheet, unavailable} from '@deslop/components/native/navigation'
+import {recycled, systemText} from '@deslop/components/native/recycled'
+import {NativeField} from '@deslop/components/native/search-binding'
 import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
-import type {Scheme} from '@deslop/components/styles'
 import {hues, palettes} from '@deslop/components/styles'
 import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {StashApp} from '#app'
-import type {StashScreen} from '#app'
-import {Device, StashRoute, layerStash, showsDetail} from '#reads'
+import {Device, StashRoute, showsDetail} from '#reads'
 import {Workspace} from '#view'
 import type {StashUi} from '#view'
 
 import {parseBody} from '#markdown/screen.ts'
-import {blocks} from '#markdown/view.ts'
-import type {H, Content} from '#markdown/view.ts'
-import {StashNative, Picture, Gallery} from '#media/view.ts'
-import type {TagName, NotesError} from '#notes/contract.ts'
-import {Clipboard, atDevice, copiedLink} from '#notes/shared.ts'
+import {StashNative, handoff, indexed} from '#media/view.ts'
+import {ImageType} from '#notes/contract.ts'
+import type {NotesError} from '#notes/contract.ts'
+import {Clipboard, atDevice, copiedLink, isWebLink} from '#notes/shared.ts'
 import {reportActions} from '#notes/view.ts'
 
-function TagChip(h: H, screen: StashScreen, scheme: Scheme, options: {count?: number; label: string; tag?: TagName}) {
-	const palette = palettes[scheme]
-	const selected = screen.tag === options.tag
-	const label = Boolean.match(options.count === undefined, {
-		onFalse: () => `${options.label}  ${options.count}`,
-		onTrue: Function.constant(options.label)
-	})
-	return Pressable(h, {
-		element: screen.filter(screen.filter(h.view, 'press', options.tag), 'accessibilityTap', options.tag),
-		props: {pressedStyle: {backgroundColor: palette.raised}}
-	})
-		.prop('accessible', true)
-		.prop('accessibilityLabel', label)
-		.prop('accessibilityRole', 'button')
-		.prop('accessibilityState', {selected})
-		.style({
-			alignItems: 'center',
-			backgroundColor: Boolean.match(selected, {
-				onFalse: Function.constant(palette.surface),
-				onTrue: Function.constant(palette.control)
-			}),
-			borderRadius: 17,
-			justifyContent: 'center',
-			minHeight: 34,
-			paddingHorizontal: 14
-		})
-		.children(
-			h.text
-				.style({
-					color: Boolean.match(selected, {
-						onFalse: Function.constant(palette.secondary),
-						onTrue: Function.constant(palette.ink)
-					}),
-					fontSize: 14,
-					lineHeight: 20
-				})
-				.children(label)
-		)
-}
-
-function problem(h: H, scheme: Scheme, text: string, failed: boolean, retry?: Content) {
-	const styles = nativeStyles(scheme)
-	return h.view
-		.style({alignItems: 'center', flexDirection: 'row', gap: 8})
-		.children(
-			failed && h.view.style({...styles.dot, backgroundColor: palettes[scheme].error}),
-			h.text.style({...styles.line, flexShrink: 1}).children(text),
-			retry
-		)
-}
-
 const system = expoUi(expoUiPackage.version)
+type H = Native.H<never>
+
+const pictures = gallery(system, path =>
+	pipe(
+		atDevice('Picture unavailable', () => StashNative.image(path)),
+		Effect.map(result => {
+			if (!Schema.is(ImageType)(result.type)) return ''
+			return `data:${result.type};base64,${result.data}`
+		}),
+		Effect.catchTag('NotesError', () => Effect.succeed(''))
+	)
+)
+const documentView = markdown(system, isWebLink)
+
+function sourceItem(item: ToolbarMenuItem) {
+	return String.startsWith('source-')(item.id)
+}
 
 const App = StashApp(Native.vocabulary, (host, view) =>
 	NativeTheme(host, scheme => {
 		const styles = nativeStyles(scheme)
 		const components = nativeComponents<never>({hue: hues.stash, scheme, system})
+		const listToolbar = {
+			actions: Array.flatMap(view.queueActions, action => {
+				if (action.id !== 'queue-options') return [action]
+				const menu = Array.filter(action.menu ?? [], Predicate.not(sourceItem))
+				if (Array.isReadonlyArrayEmpty(menu)) return []
+				return [{...action, label: 'More', menu, symbol: 'ellipsis'} satisfies ToolbarAction]
+			}),
+			choose: view.choose
+		}
 		const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
 			...components,
-			body: (h, screen, raw) =>
+			body: (_h, _screen, raw) =>
 				Result.match(parseBody(raw), {
-					onFailure: () => h.text.style(nativeStyles(scheme).body).prop('selectable', true).children(raw),
-					onSuccess: document => h.view.style({gap: 12}).children(blocks(h, screen, scheme, document.blocks))
+					onFailure: () => systemText<never>(system, raw, 'body'),
+					onSuccess: document => documentView.column().children(documentView.blocks(document.blocks))
 				}),
-			denied: h => h.text.style(styles.line).children('Access denied'),
+			button: (_h, options) => options.press(system.Button<never>().prop('label', options.label), 'buttonPress'),
+			denied: () => systemText<never>(system, 'Access denied', 'body'),
 			header: Function.constUndefined,
 			list: (h, _screen, rows, note) => h.view.children(rows, note),
-			// The tags in a capsule floating over the foot of the list, in thumb's reach: opaque, with a hairline, scrolling sideways through every tag.
-			listBar: (h, screen) => {
-				if (Array.isReadonlyArrayEmpty(screen.tags)) return undefined
-				const palette = palettes[scheme]
-				return h.view
-					.prop('accessibilityLabel', 'Filter by tag')
-					.style({
-						backgroundColor: palette.surface,
-						borderColor: palette.glassEdge,
-						borderRadius: 24,
-						borderWidth: 0.5,
-						overflow: 'hidden'
-					})
+			listBar: (_h, stash) => {
+				const sources = pipe(
+					stash.queueActions,
+					Array.flatMap(action => action.menu ?? []),
+					Array.filter(sourceItem)
+				)
+				return system
+					.Scroll<never>()
+					.prop('axes', 'horizontal')
 					.children(
-						h.scroll
-							.prop('horizontal', true)
-							.prop('showsHorizontalScrollIndicator', false)
-							.contentContainerStyle({alignItems: 'center', gap: 4, padding: 5})
-							.children(
-								TagChip(h, screen, scheme, {label: 'All'}),
-								Array.map(screen.tags, entry =>
-									TagChip(h, screen, scheme, {label: entry.tag, tag: entry.tag}).key(entry.tag)
+						system.Stack<never>().children(
+							system
+								.Menu<never>()
+								.prop('systemImage', 'chevron.down')
+								.prop('modifiers', [
+									{$type: 'buttonStyle', style: 'bordered'},
+									{$type: 'fixedSize', horizontal: true}
+								])
+								.prop(
+									'label',
+									pipe(
+										sources,
+										Array.findFirst(item => item.checked === true),
+										Option.match({onNone: Function.constant('All sources'), onSome: item => item.label})
+									)
 								)
-							)
+								.children(Array.map(sources, item => command<never>(system, item, stash.choose))),
+							filterPills(system, stash.tags, stash.tag, stash.filter)
+						)
 					)
 			},
-			loadingNote: h => components.skeleton(h),
-			meta: (h, note) =>
-				h.view
-					.style({flexDirection: 'row', gap: 10, justifyContent: 'space-between'})
+			loadingNote: () => system.Progress<never>(),
+			meta: (_h, note) =>
+				system
+					.Stack<never>()
 					.children(
-						h.text.style({...styles.line, flexShrink: 1}).children(note.source),
-						h.text.style({...styles.line, fontVariant: ['tabular-nums']}).children(note.saved)
+						systemText<never>(system, note.source, 'subheadline'),
+						systemText<never>(system, note.saved, 'caption')
 					),
-			noteStatus: (h, text, failed) => problem(h, scheme, text, failed),
-			pictures: (h, note) => Gallery(h, {key: note.id, props: {paths: note.pictures, scheme}}),
-			retry: (h, screen, text) =>
-				problem(h, scheme, text, true, components.button(h, {label: 'Retry', press: screen.retry})),
-			sheet: (h, screen) => ({
-				body: screen
-					.draftInput(h.input, 'input')
-					.style({...styles.body, minHeight: 140})
-					.prop('accessibilityLabel', 'Write a note')
-					.prop('autoFocus', true)
-					.prop('maxLength', 20_000)
-					.prop('multiline', true)
-					.prop('placeholderTextColor', styles.line.color)
-					.placeholder('Write a note')
-					.value(screen.draft),
-				height: 0.8,
-				toolbar: {actions: screen.composeActions, choose: screen.choose}
-			}),
-			stage: (h, screen, options, notice) =>
-				h.view.style(styles.frame).children(
-					ListDetail<never, never>(h, options, scheme, system, {scrollRows: true}),
-					notice,
-					Boolean.match(screen.report === undefined, {
-						onFalse: () =>
-							h.view
-								.prop('accessibilityRole', 'alert')
-								.style({
-									backgroundColor: palettes[scheme].surface,
-									borderRadius: 10,
-									bottom: 34,
-									gap: 8,
-									left: 12,
-									padding: 14,
-									position: 'absolute',
-									right: 80
-								})
-								.children(
-									h.text.style(nativeStyles(scheme).body).children(screen.report),
-									reportActions(h, screen, components)
-								),
-						onTrue: Function.constUndefined
-					})
-				),
-			summary: (h, text) =>
-				h.text
-					.style({...styles.body, color: styles.line.color})
-					.prop('selectable', true)
-					.children(text),
-			tags: (h, screen, tags) =>
-				h.view
-					.style({flexDirection: 'row', flexWrap: 'wrap', gap: 6})
-					.children(
-						Array.map(tags, entry =>
-							TagChip(h, screen, scheme, {count: entry.count, label: entry.tag, tag: entry.tag}).key(entry.tag)
+			noteStatus: (_h, text, failed) =>
+				Boolean.match(failed, {
+					onFalse: () => systemText<never>(system, text, 'callout'),
+					onTrue: () => unavailable(system, text)
+				}),
+			paragraph: (_h, text) => systemText<never>(system, text, 'body'),
+			pictures: (h, note) => pictures.Gallery(h, {key: note.id, props: {paths: note.pictures}}),
+			retry: (_h, stash, text) => unavailable(system, text, 'Retry', stash.retry),
+			section: (h, title, child) => hosted(h, system, components.section(h, title, child)),
+			sheet: (h, stash) => ({
+				body: NativeField(h, {
+					key: 'draft',
+					view: field =>
+						field.bind(
+							stash.draftInput(
+								system
+									.Field<never>()
+									.prop('axis', 'vertical')
+									.prop('autoFocus', true)
+									.prop('maxLength', 20_000)
+									.prop('placeholder', 'Write a note')
+									.prop('text', field.id),
+								'textChange'
+							),
+							stash.draft
 						)
-					),
+				}),
+				height: 0.8,
+				toolbar: {actions: stash.composeActions, choose: stash.choose}
+			}),
+			stage: (h, stash, options, notice) => {
+				const pane = NativeField(h, {
+					key: 'search-field',
+					view: field => {
+						const notes = field
+							.bind(
+								stash.searchInput(
+									system
+										.List<never>()
+										.prop('selection', Array.fromOption(Option.fromUndefinedOr(options.selection.id)))
+										.prop('modifiers', field.modifiers(options.list.title, 'Search saved words')),
+									'searchInput'
+								),
+								stash.searchText
+							)
+							.children(
+								options.list.bottom,
+								options.list.state.state === 'loading' && system.Progress<never>(),
+								(options.list.state.state === 'stale' || options.list.state.state === 'failed') &&
+									unavailable(system, options.list.state.text, 'Retry', options.list.state.retry),
+								!stash.stale &&
+									stash.queueNotice === 'no-match' &&
+									unavailable(system, 'No notes match', 'Clear filters', stash.clearFilters),
+								!stash.stale &&
+									stash.queueNotice === 'failed' &&
+									unavailable(system, 'Couldn’t load notes', 'Retry', stash.retry),
+								stash.list.chart !== undefined && hosted(h, system, components.stacked(h, stash.list.chart)),
+								recycled(
+									h,
+									system,
+									Array.flatMap(stash.list.groups, group => group.rows),
+									entry => entry.item.id,
+									entry => {
+										const remove = deleteItem(`delete:${entry.item.id}`, stash.pending)
+										return noteRow<never>(
+											h,
+											system,
+											entry.item,
+											stash.selection,
+											entry.logo,
+											entry.picture !== undefined &&
+												pictures.Picture(h, {
+													key: entry.picture,
+													props: {height: 52, label: '', path: entry.picture, thumbnail: true, width: 52}
+												}),
+											Boolean.match(stash.savedQueue, {
+												onFalse: () => ({choose: stash.choose, items: [...entry.actions, remove], swipe: remove.id}),
+												onTrue: Function.constUndefined
+											})
+										)
+									}
+								),
+								stash.queueEmpty && hosted(h, system, h.view.children(paneChildren(options.list.empty)))
+							)
+						const detail = documentView
+							.column()
+							.prop('modifiers', [{$type: 'textSelection', value: true}, ...handoff(stash)])
+							.children(
+								options.detail?.state.state === 'loading' && system.Progress<never>(),
+								(options.detail?.state.state === 'failed' || options.detail?.state.state === 'stale') &&
+									unavailable(system, options.detail.state.text, 'Retry', options.detail.state.retry),
+								options.detail !== undefined && paneChildren(options.detail.content)
+							)
+
+						const split = noteSplit(h, system, options.selection, notes, detail, {
+							accent: palettes[scheme].accent.stash,
+							detail: options.detail?.toolbar,
+							list: listToolbar
+						})
+						return h.view.style({flex: 1}).children(
+							split,
+							systemConfirmation(system, options.sheet),
+							options.sheet !== undefined &&
+								options.sheet.confirmation === undefined &&
+								system
+									.Host<never>()
+									.key('compose')
+									.prop('seedColor', palettes[scheme].accent[hues.stash])
+									.style({height: 1, width: 1})
+									.children(systemSheet(system, options.sheet, paneChildren(options.sheet.body)))
+						)
+					}
+				})
+				return h.view.style(styles.frame).children(
+					pane,
+					notice,
+					updateBar(h, system),
+					stash.report !== undefined &&
+						system
+							.Host<never>()
+							.style({bottom: 12, left: 12, position: 'absolute', right: 12})
+							.prop('matchContentsVertical', true)
+							.children(
+								system
+									.Column<never>()
+									.prop('modifiers', [
+										{$type: 'padding', all: 12},
+										{$type: 'background', style: {color: palettes[scheme].surface, type: 'color'}}
+									])
+									.children(
+										systemText<never>(system, stash.report, 'callout'),
+										system.Stack<never>().children(reportActions(h, stash, drawing))
+									)
+							)
+				)
+			},
+			summary: (_h, text) => systemText<never>(system, text, 'body'),
+			tags: (_h, stash, tags) =>
+				system.Stack<never>().children(
+					Array.map(tags, entry =>
+						stash.filter(
+							system
+								.Button<never>()
+								.prop('label', `${entry.tag}  ${entry.count}`)
+								.prop('modifiers', [{$type: 'buttonStyle', style: 'bordered'}]),
+							'buttonPress',
+							entry.tag
+						)
+					)
+				),
 			thumbnail: (h, path) =>
-				Picture(h, {key: path, props: {height: 52, label: '', path, scheme, thumbnail: true, width: 52}})
+				system
+					.Host<never>()
+					.style({height: 52, width: 52})
+					.children(pictures.Picture(h, {key: path, props: {height: 52, label: '', path, thumbnail: true, width: 52}}))
 		}
-		return Workspace(host, view, drawing)
+		return DetailScroll(host, {
+			key: 'reading-place',
+			view: memory =>
+				Workspace<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>>(host, view, {
+					...drawing,
+					article: (h, title, body, image, related) =>
+						view.detail !== undefined &&
+						pictureArticle(
+							h,
+							system,
+							view.detail.id,
+							memory,
+							image,
+							documentView
+								.column()
+								.prop('modifiers', [
+									{$type: 'padding', all: 16},
+									{$type: 'frame', maxWidth: 620},
+									{$type: 'fixedSize', horizontal: false, vertical: true}
+								])
+								.children(drawing.meta(h, view.detail), systemText<never>(system, title, 'title'), body, related)
+						)
+				})
+		})
 	})
 )
 
@@ -245,6 +364,10 @@ const layerDevice = Layer.succeed(Device, {
 			}),
 		revision: clipboardRevision(StashNative.clipboardMetadata)
 	}),
+	committed: Effect.ignore(
+		atDevice('Haptic unavailable', () => notificationAsync(NotificationFeedbackType.Success)),
+		{log: 'Warn', message: 'iOS could not play the success cue'}
+	),
 	narrow: () => !isWide(Dimensions.get('window')),
 	openLink: Effect.fnUntraced(function* (url: string) {
 		yield* atDevice('The link could not be opened.', () => Linking.openURL(url))
@@ -272,6 +395,6 @@ const layerShell = layerIPhoneShell({
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(StashRoute)),
-		Layer.provideMerge(layerStash, Layer.merge(layerDevice, layerShell))
+		Layer.provideMerge(indexed, Layer.merge(layerDevice, layerShell))
 	)
 )

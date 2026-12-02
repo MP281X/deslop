@@ -1,19 +1,23 @@
 import type {View} from '@effect/ui'
 
 import {Option, Schema, pipe, Array, Boolean, Function} from 'effect'
+import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import type {Absent, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
+import type {UserId} from '@deslop/runtime/shared/auth'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import type {ShellScreen} from '#app'
+import type {Model, ShellScreen} from '#app'
 import {AuthReadFailure, readValue} from '#reads'
 
 import {SignedAccount} from '#identity/contract.ts'
-import {notice} from '#people/screen.ts'
-import type {RetryTarget} from '#people/screen.ts'
+import {group, notice, personDetail, personRow} from '#people/screen.ts'
+import type {Notice, RetryTarget} from '#people/screen.ts'
+import {sessionEntries} from '#sessions/screen.ts'
 
 const SIGN_OUT_ACTION = {
 	id: 'sign-out',
@@ -108,4 +112,45 @@ export function withSignOut(screen: ShellScreen, retryUnconfirmedSignOut: boolea
 		reload: runs.reload,
 		toolbar
 	}
+}
+
+export function selectedDetail(
+	model: Model,
+	viewer: SignedAccount,
+	selected: UserId | Absent,
+	now: DateTime.Utc,
+	account: readonly Notice[]
+) {
+	return pipe(
+		Option.fromUndefinedOr(selected),
+		Option.filter(id => id !== viewer.id && viewer.role === 'Admin'),
+		Option.match({
+			onNone: () => ({
+				actions: showSignOut(viewer),
+				detail: {
+					groups: Boolean.match(isSavedRead(model.account), {
+						onFalse: () => [group('Sessions', sessionEntries(model.sessions, now))],
+						onTrue: Array.empty
+					}),
+					notes: [
+						...account,
+						...Array.fromOption(
+							Option.map(Option.fromUndefinedOr(model.sessionError), text => ({kind: 'notice' as const, text}))
+						)
+					],
+					person: personRow(viewer)
+				}
+			}),
+			onSome: id =>
+				personDetail(
+					model.people,
+					id,
+					{
+						account: Boolean.match(isSavedRead(model.account), {onFalse: () => account, onTrue: Array.empty}),
+						signOut: []
+					},
+					model.admission
+				)
+		})
+	)
 }

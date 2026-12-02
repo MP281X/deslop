@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Boolean, Function, Option, String} from 'effect'
 
 import type {Components, LayoutStyle, TextStyle} from '@deslop/components/components'
 import type {Absent, PaneLeaf, Selection} from '@deslop/components/model'
@@ -21,10 +21,11 @@ export type ScopeUi<H, C, S> = Components<H, C, S> & {
 	entry: (host: H, id: string, title: string | Absent, row: C) => PaneLeaf<C>
 	link: (host: H, screen: ScopeScreen, field: {url: string; value: string}, style: TextStyle) => PaneLeaf<C>
 	listDetail: (host: H, options: TabbedListOptions<C>) => S
+	listSection?: (host: H, key: string, title: string, rows: readonly PaneLeaf<C>[]) => PaneLeaf<C>
 	resizable?: true
 }
 
-export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
+export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>, filter = '') {
 	const problem = shellProblem(host, ui, screen)
 	if (problem !== undefined) return problem
 	if (Option.isSome(screen.failure)) {
@@ -39,27 +40,30 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 				onTrue: () => `No traces for ${source} in the ${range}`
 			})
 	})
-	const empty = ui.empty(host, {line, mark: scopeMark})
+	const empty = ui.empty(host, {
+		line: Boolean.match(String.trim(filter) === '', {
+			onFalse: Function.constant('No matching operations'),
+			onTrue: () => line
+		}),
+		mark: scopeMark
+	})
 	const web = ui.resizable === true
 	const waterfall = waterfallView(host, screen, ui)
-	const fields = fieldsView(host, screen, ui)
+	const fields = fieldsView(host, screen, ui, web)
 	return ui.listDetail(host, {
 		defaultId: screen.defaultId,
 		detail: {
-			content: Boolean.match(web, {onFalse: () => [...waterfall, ...(fields ?? [])], onTrue: () => waterfall}),
-			rail: Boolean.match(web, {
-				onFalse: Function.constUndefined,
-				onTrue: () => ({
-					at: 2560,
-					content: fields,
-					empty: Boolean.match(screen.detail.state === 'loading', {
-						onFalse: () => ui.notice(host, 'No span fields'),
-						onTrue: Function.constUndefined
-					}),
-					label: 'Span fields',
-					primaryLabel: 'Waterfall'
-				})
-			}),
+			content: waterfall,
+			rail: {
+				at: 2560,
+				content: fields,
+				empty: Boolean.match(screen.detail.state === 'loading', {
+					onFalse: () => ui.notice(host, 'No span fields'),
+					onTrue: Function.constUndefined
+				}),
+				label: 'Span fields',
+				primaryLabel: 'Waterfall'
+			},
 			state: {state: 'ready'},
 			toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
 		},

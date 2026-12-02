@@ -121,7 +121,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				Effect.gen(function* () {
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
 					if (Option.isSome(yield* writes.retired.retired(input.id))) return yield* removed
-					if (Option.isSome(yield* writes.findNote(input.id))) return
+					if (Option.isSome(yield* writes.findNote(input.id))) return false
 					const stored = path.join(
 						Boolean.match(input.type === 'image/jpeg', {onFalse: () => files, onTrue: () => images}),
 						input.id
@@ -139,6 +139,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 							)
 						)
 					)
+					return true
 				}),
 				sql.withTransaction,
 				Semaphore.withPermit(publication),
@@ -174,20 +175,20 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				return yield* pipe(
 					Effect.gen(function* () {
 						const replayed = Option.getOrUndefined(yield* replay(input.id))
-						if (replayed !== undefined) return replayed
+						if (replayed !== undefined) return {changed: false, id: replayed}
 						const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, url}))
 						if (found === undefined) {
 							yield* writes.insertNote(newNote(userId, capture, url, Option.none(), location))
-							return input.id
+							return {changed: true, id: input.id}
 						}
-						yield* writes.share(found, capture, userId, location)
+						const changed = yield* writes.share(found, capture, userId, location)
 						// Keep the joined id retired, so its resend after deletion is refused as deleted.
 						if (found.id !== input.id) {
 							yield* Reactivity.mutation(writes.retire({id: input.id, mergedInto: Option.some(found.id)}), {
 								noteDetail: [input.id]
 							})
 						}
-						return found.id
+						return {changed, id: found.id}
 					}),
 					sql.withTransaction,
 					runs.exclusive,
@@ -201,10 +202,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				// A resend of a kept upload answers with its note and a deleted one as deleted, without reading the body again.
 				return yield* Option.match(yield* asNotesError(replay(input.id)), {
 					onNone: Effect.fnUntraced(function* () {
-						if (Option.isNone(yield* writes.findNote(input.id))) yield* Effect.scoped(receive(userId, input))
-						return input.id
+						if (Option.isSome(yield* writes.findNote(input.id))) return false
+						return yield* Effect.scoped(receive(userId, input))
 					}),
-					onSome: Effect.succeed
+					onSome: () => Effect.succeed(false)
 				})
 			}, withReactivity),
 			change: writes.change,
@@ -242,7 +243,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			remove: Effect.fn('Notes.remove')(
 				function* (id: NoteId) {
 					// No claim starts the note again between its deletion and the end of its run.
-					yield* runs.exclusive(
+					return yield* runs.exclusive(
 						// An upload of this id publishes under the same permit, so its file lands before the removal or never.
 						Semaphore.withPermit(
 							yield* RcMap.get(publications, id),
@@ -263,6 +264,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 								// The run ends before its files go, so it cannot write a preview after them; its stores find no note.
 								yield* runs.stop(id)
 								yield* Option.match(note, {onNone: () => Effect.void, onSome: removeFiles})
+								return Option.isSome(note)
 							})
 						)
 					)

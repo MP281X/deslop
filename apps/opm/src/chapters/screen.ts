@@ -43,8 +43,15 @@ const ReadingState = Schema.Struct({
 	strip: Schema.Array(ReadingChapter)
 })
 
+export type CoverHalf = typeof CoverHalf.Type
+const CoverHalf = Schema.Literals(['primary', 'secondary'])
+
 export type CoverWindow = typeof CoverWindow.Type
-const CoverWindow = Schema.Struct({id: Schema.String, visible: Schema.Array(ChapterKey)})
+const CoverWindow = Schema.Struct({
+	halves: Schema.optionalKey(Schema.Struct({primary: Schema.Array(ChapterKey), secondary: Schema.Array(ChapterKey)})),
+	id: Schema.String,
+	visible: Schema.Array(ChapterKey)
+})
 
 export const chaptersFields = {
 	catalogue: CatalogueRead,
@@ -61,13 +68,14 @@ export const chaptersFields = {
 	readerVisit: Schema.Natural,
 	searchText: Schema.String,
 	shapes: Schema.HashMap(Schema.String, Schema.Finite),
+	spread: Schema.Boolean,
 	widePages: Schema.HashSet(Schema.String)
 }
 
 export const chaptersMessages = {
 	Catalogue: {catalogue: CatalogueRead},
 	CoverSettled: {id: ChapterKey, src: Schema.String},
-	CoversVisible: CoverWindow.fields,
+	CoversVisible: {half: Schema.optionalKey(CoverHalf), id: Schema.String, visible: Schema.Array(ChapterKey)},
 	Expired: {chapter: ChapterIdentity},
 	Gesture: {dx: Schema.Finite, dy: Schema.Finite},
 	Image: {aspect: Schema.Finite, index: Schema.Natural, src: Schema.String},
@@ -86,6 +94,7 @@ const ChaptersModel = Schema.Struct({
 	...chaptersFields,
 	height: Schema.Finite,
 	listHidden: Schema.Boolean,
+	native: Schema.Boolean,
 	route: OpmRoute,
 	width: Schema.Finite
 })

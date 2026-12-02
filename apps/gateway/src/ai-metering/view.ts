@@ -5,6 +5,7 @@ import type {Components} from '@deslop/components/components'
 import {styles} from '@deslop/components/styles'
 
 import type {GatewayScreen} from '#app'
+import type {GatewayUi} from '#view'
 
 import {SpendMetric} from './screen.ts'
 
@@ -46,46 +47,68 @@ function breakdown<H, C, S>(host: H, spend: Spend, ui: Components<H, C, S>, titl
 	)
 }
 
-export function spendReportView<H, C, S>(host: H, spend: GatewayScreen['aiUsage'], ui: Components<H, C, S>) {
+export function spendReportView<H, C, S>(host: H, spend: GatewayScreen['aiUsage'], ui: GatewayUi<H, C, S>) {
 	const report = spend.report
 	if (report === undefined || !report.hasUsage) return []
-	return [
-		...sectionRows(host, ui, 'spend-report', 'AI spend', [
-			ui.view(host, {key: 'spend-controls', style: REPORT}, [
-				choices(
-					host,
-					ui,
-					'provider',
-					report.groups,
-					report.group,
-					group => (el, event) => spend.grouped(el, event, group)
-				),
-				choices(
-					host,
-					ui,
-					'measure',
-					SpendMetric.literals,
-					spend.metric,
-					metric => (el, event) => spend.measure(el, event, metric)
-				),
-				ui.figures(host, report.figures),
-				...Option.toArray(
-					Option.map(Option.fromUndefinedOr(report.filter), filter =>
-						ui.view(host, {key: 'spend-filter', style: CONTROLS}, [
-							ui.button(host, {
-								description: `Clear filter: ${filter}`,
-								label: 'Clear',
-								press: (el, event) => spend.focus(el, event, undefined)
-							})
-						])
-					)
-				)
-			]),
-			Boolean.match(report.hasCalls, {
-				onFalse: () => ui.notice(host, 'No matching AI calls'),
-				onTrue: () => ui.history(host, report.chart)
+	const reset = Option.toArray(
+		Option.map(Option.fromUndefinedOr(report.filter), filter =>
+			ui.view(host, {key: 'spend-filter', style: CONTROLS}, [
+				ui.button(host, {
+					description: `Clear filter: ${filter}`,
+					label: 'Clear',
+					press: (el, event) => spend.focus(el, event, undefined)
+				})
+			])
+		)
+	)
+	const chart = Boolean.match(report.hasCalls, {
+		onFalse: () => ui.notice(host, 'No matching AI calls'),
+		onTrue: () =>
+			ui.history(host, {
+				...report.chart,
+				ruler: Boolean.match(ui.spendPicker === undefined, {
+					onFalse: () => [report.chart.ruler[0] ?? '', 'Now · partial'],
+					onTrue: () => report.chart.ruler
+				})
 			})
-		]),
+	})
+	return [
+		...Option.match(Option.fromUndefinedOr(ui.spendPicker), {
+			onNone: () =>
+				sectionRows(host, ui, 'spend-report', 'AI spend', [
+					ui.view(host, {key: 'spend-controls', style: REPORT}, [
+						choices(
+							host,
+							ui,
+							'provider',
+							report.groups,
+							report.group,
+							group => (el, event) => spend.grouped(el, event, group)
+						),
+						choices(
+							host,
+							ui,
+							'measure',
+							SpendMetric.literals,
+							spend.metric,
+							metric => (el, event) => spend.measure(el, event, metric)
+						),
+						ui.figures(host, report.figures),
+						...reset
+					]),
+					chart
+				]),
+			onSome: picker => [
+				picker(report.groups, 'Provider', report.group, false),
+				ui.view(host, {key: 'spend-total'}, [
+					ui.text(host, {...styles.figure, fontSize: 32, fontWeight: '700'}, report.figures[0]?.value ?? ''),
+					ui.caption(host, `${report.figures[1]?.value ?? 'Unknown'} tokens`),
+					...reset
+				]),
+				chart,
+				picker(SpendMetric.literals, 'Measure', spend.metric, true)
+			]
+		}),
 		...breakdown(host, spend, ui, 'By app', report.apps),
 		...breakdown(host, spend, ui, 'By model', report.models),
 		...breakdown(host, spend, ui, 'By time', report.buckets)

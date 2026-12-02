@@ -176,6 +176,8 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 		remove: entry =>
 			access(() => {
 				erase(entryFile(entry))
+				// Clearing the sign-out marker after a good account read keeps the saved pages; only a new copy or epoch drops them.
+				if (entry === 'signOut') return
 				MutableHashMap.clear(groups)
 				MutableHashMap.clear(active)
 				erase(files)

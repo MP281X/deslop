@@ -131,6 +131,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		credentials: shell.credentials,
 		detailAtoms,
 		galleryAtoms,
+		liveNotes: liveQueue,
 		notesAtom: saved.read(
 			liveQueue,
 			(notes: SavedQueue) =>
@@ -180,6 +181,7 @@ export class StashReads extends Context.Service<StashReads, Effect.Success<Retur
 export class Device extends Context.Service<
 	Device,
 	{
+		readonly committed?: Effect.Effect<void>
 		readonly activation: Stream.Stream<void>
 		readonly clipboard?: ClipboardOffers<Clipboard, NotesError>
 		readonly narrow: () => boolean
@@ -187,7 +189,7 @@ export class Device extends Context.Service<
 		readonly drop?: (available: boolean) => Stream.Stream<CaptureOffer>
 		readonly paste: Effect.Effect<Clipboard, NotesError>
 		readonly savePdf?: (id: NoteId, bytes: Uint8Array) => Effect.Effect<void, NotesError>
-		readonly savePhoto: (id: NoteId, jpeg: string) => Effect.Effect<void, NotesError>
+		readonly savePhoto: (id: NoteId, jpeg: string) => Effect.Effect<boolean | void, NotesError>
 		readonly readDraft: () => string
 		readonly settleShares: Effect.Effect<readonly string[], NotesError>
 		readonly share: (text: string) => Effect.Effect<void, NotesError>
@@ -228,9 +230,9 @@ const sendCapture = Effect.fnUntraced(
 			return yield* changedAccount
 		}
 		function text(value: string) {
-			return Effect.asVoid(use.reads.capture(use.registry, attempt.id, value, attempt.generation))
+			return use.reads.capture(use.registry, attempt.id, value, attempt.generation)
 		}
-		yield* CaptureAttempt.match(attempt, {
+		return yield* CaptureAttempt.match(attempt, {
 			Compose: input => text(input.text),
 			Paste: input =>
 				Clipboard.match(input.input, {
@@ -257,7 +259,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 		Effect.map(
 			services,
 			use => request =>
-				Effect.matchCause(
+				pipe(
 					Action.match(request.action, {
 						Capture: input => sendCapture(use, input.attempt),
 						Delete: input => use.reads.remove(use.registry, input.id, input.generation),
@@ -265,7 +267,11 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 						Regenerate: input => use.reads.regenerate(use.registry, input.id),
 						Share: input => use.device.share(input.text)
 					}),
-					{onFailure: problemText, onSuccess: Function.constUndefined}
+					Effect.tap(changed => {
+						if (changed === true) return use.device.committed ?? Effect.void
+						return Effect.void
+					}),
+					Effect.matchCause({onFailure: problemText, onSuccess: Function.constUndefined})
 				)
 		)
 	)

@@ -1,6 +1,6 @@
 import {Command} from '@effect/ui'
 
-import {Cause, Effect, Function, Layer, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Cause, Effect, Function, Layer, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -67,11 +67,12 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 		Effect.gen(function* () {
 			const reads = yield* TripsReads
 			const registry = yield* AtomRegistry.AtomRegistry
-			function write(run: Effect.Effect<void, WriteFailure>, signIn: string) {
+			const handset = yield* Handset
+			function write(run: Effect.Effect<boolean | void, WriteFailure>, signIn: string) {
 				return Effect.matchCause(
 					Effect.gen(function* () {
 						if (registry.get(reads.owner) === undefined) return yield* FlightsError.make({message: signIn})
-						yield* run
+						if ((yield* run) === true) yield* handset.committed ?? Effect.void
 					}),
 					{onFailure: error => ({error, saved: false}), onSuccess: () => ({error: undefined, saved: true})}
 				)
@@ -125,6 +126,12 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 											cause: new Cause.TimeoutError(),
 											message: 'Trips did not get an import reply. The booking may have been saved.'
 										})
+								}),
+								Effect.tap(booking => {
+									if (Array.isReadonlyArrayNonEmpty(booking.upserted) || booking.receipt.removed.count > 0) {
+										return device.committed ?? Effect.void
+									}
+									return Effect.void
 								}),
 								Effect.matchCause({
 									onFailure: error => ImportOutcome.cases.Failed.make({error, selection}),

@@ -132,7 +132,8 @@ function waterfall(trace: TraceTree, focus: Option.Option<string>, measured: num
 				onTrue: Function.constant('0')
 			}),
 			ratio
-		}))
+		})),
+		width
 	}
 }
 
