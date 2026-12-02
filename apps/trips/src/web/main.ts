@@ -176,11 +176,16 @@ const App = TripsApp(Html.vocabulary, (host, workspace) =>
 		stage: (h, options, report) => {
 			const message = report ?? workspace.importNotice
 			const flights = Array.flatMap(workspace.itinerary?.directory ?? [], group => group.rows)
-			const connection = workspace.board?.connection
-			const connectionCommand =
-				connection !== undefined && workspace.defaultId !== undefined && workspace.halfStep === undefined
-					? flightDestination(workspace.selection, connection, workspace.defaultId)
-					: undefined
+			const connectionCommand = pipe(
+				Option.all({
+					connection: Option.fromUndefinedOr(workspace.board?.connection),
+					from: Option.fromUndefinedOr(workspace.defaultId)
+				}),
+				Option.filter(() => workspace.halfStep === undefined),
+				Option.flatMap(value =>
+					Option.fromUndefinedOr(flightDestination(workspace.selection, value.connection, value.from))
+				)
+			)
 			return h.div.class('design-bookings').children(
 				ListDetail<never, never>(h, {
 					...options,
@@ -195,7 +200,7 @@ const App = TripsApp(Html.vocabulary, (host, workspace) =>
 					...(options.detail?.toolbar !== undefined && {
 						detail: {
 							...options.detail,
-							commands: Option.toArray(Option.fromUndefinedOr(connectionCommand)),
+							commands: Option.toArray(connectionCommand),
 							toolbar: {
 								...options.detail.toolbar,
 								actions: Array.flatMap(options.detail.toolbar.actions, action => {
