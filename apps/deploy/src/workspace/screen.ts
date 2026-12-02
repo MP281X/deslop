@@ -1,8 +1,7 @@
-import {UiSchema} from '@effect/ui'
-
 import {Array, Boolean, DateTime, Function, Option, String, pipe, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {UiSchema} from 'effect/ui'
 
 import type {ToolbarAction} from '@deslop/components/model'
 import {SelectionMotion} from '@deslop/components/navigation'

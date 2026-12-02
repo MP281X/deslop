@@ -1,5 +1,3 @@
-import {Router} from '@effect/ui'
-
 import {
 	Array,
 	Boolean,
@@ -22,6 +20,7 @@ import {
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
+import {Router} from 'effect/ui'
 
 import type {Absent} from '@deslop/components/model'
 

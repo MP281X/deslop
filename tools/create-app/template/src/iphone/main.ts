@@ -1,7 +1,8 @@
-import {Router} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
 import {Layer} from 'effect'
+
+import {Router} from 'effect/ui'
 
 import {nativeComponents} from '@deslop/components/native/components'
 import {NativeTheme} from '@deslop/components/native/theme'

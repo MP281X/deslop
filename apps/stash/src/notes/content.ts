@@ -45,13 +45,13 @@ export function queryWords(query: string) {
 		terms: pipe(
 			terms,
 			Array.map(searchable),
-			Array.filter(term => Option.isSome(String.match(/[\p{L}\p{N}]/u)(term)))
+			Array.filter(term => Option.isSome(String.match(term, /[\p{L}\p{N}]/u)))
 		)
 	}
 }
 
 function tokensOf(text: string) {
-	const other = String.length(text) - String.length(String.replaceAll(/[\u0080-\u{10ffff}]/gu, '')(text))
+	const other = String.length(text) - String.length(String.replaceAll(text, /[\u0080-\u{10ffff}]/gu, ''))
 	return (String.length(text) - other) / 4 + other
 }
 
@@ -94,7 +94,7 @@ export function fitPictures(images: readonly Picture[]) {
 }
 
 export function sticky(session: string) {
-	return (proxy: Redacted.Redacted) => Redacted.make(String.replaceAll('{session}', session)(Redacted.value(proxy)))
+	return (proxy: Redacted.Redacted) => Redacted.make(String.replaceAll(Redacted.value(proxy), '{session}', session))
 }
 
 // A source is read only from a named web host whose every IPv4 address is public; the media tools fetch only links that pass it too.

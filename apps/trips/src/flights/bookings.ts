@@ -12,10 +12,10 @@ const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u
 // A time with an offset or Z stands for itself; a wall time the place never shows, such as 30 February or 02:30 as summer time begins, reads as nothing rather than as another moment.
 export function instantOf(time: LocalTime, timeZone: Option.Option<string>) {
 	return pipe(
-		Boolean.match(Option.isSome(String.match(OFFSET)(time)), {
+		Boolean.match(Option.isSome(String.match(time, OFFSET)), {
 			onFalse: () =>
 				Option.flatMap(timeZone, zone => DateTime.makeZoned(time, {adjustForTimeZone: true, timeZone: zone})),
-			onTrue: () => DateTime.makeZonedFromString(String.replace(/Z$/u, '+00:00')(time))
+			onTrue: () => DateTime.makeZonedFromString(String.replace(time, /Z$/u, '+00:00'))
 		}),
 		Option.filter(at => {
 			const parts = DateTime.toParts(at)
@@ -24,7 +24,7 @@ export function instantOf(time: LocalTime, timeZone: Option.Option<string>) {
 					[parts.month, parts.day, parts.hour, parts.minute],
 					Array.map(part => String.padStart(2, '0')(`${part}`)),
 					Array.join('')
-				)}` === String.replaceAll(/\D/gu, '')(String.slice(0, 16)(time))
+				)}` === String.replaceAll(String.slice(0, 16)(time), /\D/gu, '')
 			)
 		}),
 		Option.map(DateTime.toUtc)

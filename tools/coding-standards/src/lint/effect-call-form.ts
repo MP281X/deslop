@@ -191,7 +191,7 @@ function dual(context: LintContext, node: ESTree.Node) {
 				fn === Layer.withSpan ||
 				fn === Equal.equals ||
 				tagFirst(node) ||
-				matches(/return function \(self\)|return arity\(arguments\) \? body\.apply/u)(fn.toString())
+				matches(/return function \(self\)|return self => body\(self, \.\.\.args\)/u)(fn.toString())
 			DUALS.set(fn, result)
 			return result
 		})
@@ -961,7 +961,7 @@ function generatorBody(context: LintContext, returned: ESTree.CallExpression) {
 		generator.id !== null ||
 		generator.body === null ||
 		Array.isArrayNonEmpty(generator.params) ||
-		Option.isSome(String.match(/\b(?:arguments|this)\b/u)(context.sourceCode.getText(generator.body)))
+		Option.isSome(String.match(context.sourceCode.getText(generator.body), /\b(?:arguments|this)\b/u))
 	) {
 		return Option.none<ESTree.FunctionBody>()
 	}

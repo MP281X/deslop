@@ -17,8 +17,13 @@ function label(tag: string) {
 
 // Keep Unicode words distinct. Strip an English-looking plural only from a plain ASCII word.
 function tagKey(tag: string) {
-	const key = pipe(tag, String.toLowerCase, String.normalize('NFC'), String.replaceAll(/[^\p{L}\p{M}\p{N}+#]/gu, ''))
-	return String.replace(/^([a-z]{2,}[a-rt-z])s$/u, '$1')(key)
+	return pipe(
+		tag,
+		String.toLowerCase,
+		String.normalize('NFC'),
+		String.replaceAll(/[^\p{L}\p{M}\p{N}+#]/gu, ''),
+		String.replace(/^([a-z]{2,}[a-rt-z])s$/u, '$1')
+	)
 }
 
 export type ProviderOrganization = typeof ProviderOrganization.Type

@@ -33,7 +33,7 @@ export function stoppableUnit(name: string) {
 
 // A listener 127.0.0.1 reaches: IPv4 loopback or any address, or a dual-stack wildcard (`*`), which a probe still has to answer. An IPv6-only or interface address is out of a loopback proxy's reach.
 export function ipv4Reachable(address: string) {
-	return Option.isSome(String.match(/^(?:127\.0\.0\.1|0\.0\.0\.0|\*):/u)(address))
+	return Option.isSome(String.match(address, /^(?:127\.0\.0\.1|0\.0\.0\.0|\*):/u))
 }
 
 // A loopback proxy can only reach these TCP listeners, not a tailnet-interface-only socket or UDP.
@@ -47,7 +47,7 @@ function appPort(item: InventoryItem) {
 		Option.isSome(item.process) &&
 		!Option.exists(item.port, port => Array.contains([5353, 5355], port)) &&
 		!Option.exists(item.process, process =>
-			Option.isSome(String.match(/^(?:ssh|cloudflared|tailscaled|caddy)$/u)(process))
+			Option.isSome(String.match(process, /^(?:ssh|cloudflared|tailscaled|caddy)$/u))
 		)
 	)
 }
@@ -60,12 +60,12 @@ export function important(item: InventoryItem) {
 	}
 	if (item.kind === 'port') return appPort(item)
 	if (item.kind !== 'service') return false
-	if (Option.isSome(String.match(/^(?:deslop-|preview-|t3code)/u)(item.name))) return true
+	if (Option.isSome(String.match(item.name, /^(?:deslop-|preview-|t3code)/u))) return true
 	return (
 		Option.contains(item.scope, 'user') &&
 		item.active &&
 		Option.isNone(
-			String.match(/^(?:dbus|dirmngr|gpg-|keyboxd|gcr-|gnome-|secret-service|ssh-agent|openvpn3-)/u)(item.name)
+			String.match(item.name, /^(?:dbus|dirmngr|gpg-|keyboxd|gcr-|gnome-|secret-service|ssh-agent|openvpn3-)/u)
 		)
 	)
 }
@@ -103,15 +103,19 @@ export function workloadName(item: InventoryItem) {
 		Match.value(item),
 		Match.when({kind: 'port'}, port => Option.getOrElse(port.process, () => port.name)),
 		Match.when({kind: 'container', name: String.startsWith('deslop-')}, container =>
-			String.replace(/-[0-9]+$/u, '')(String.slice(7)(container.name))
+			String.replace(String.slice(7)(container.name), /-[0-9]+$/u, '')
 		),
 		Match.when({name: String.startsWith('preview-')}, preview =>
-			Option.match(String.match(/@deslop\/([a-z0-9-]+)/u)(preview.detail), {
-				onNone: () => `Preview ${String.replace(/\.service$/u, '')(String.slice(8)(preview.name))}`,
-				onSome: app => `${app[1]} preview`
-			})
+			pipe(
+				preview.detail,
+				String.match(/@deslop\/([a-z0-9-]+)/u),
+				Option.match({
+					onNone: () => `Preview ${String.replace(String.slice(8)(preview.name), /\.service$/u, '')}`,
+					onSome: app => `${app[1]} preview`
+				})
+			)
 		),
-		Match.orElse(other => String.replaceAll(/^deslop-|\.service$/gu, '')(other.name)),
+		Match.orElse(other => String.replaceAll(other.name, /^deslop-|\.service$/gu, '')),
 		String.replaceAll(/\b([a-f0-9]{7})[a-f0-9]+\b/giu, '$1'),
 		String.replaceAll(/\b(?=[a-z0-9]{10,}\b)(?=[a-z0-9]*[0-9])([a-z0-9]{7})[a-z0-9]+\b/giu, '$1')
 	)

@@ -1,9 +1,8 @@
-import {Router} from '@effect/ui'
-
 import {Array, Effect, Layer, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
 import type {Cause} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
+import {Router} from 'effect/ui'
 
 class SpotlightError extends Schema.TaggedError<SpotlightError>()('SpotlightError', {cause: Schema.Defect()}) {}
 

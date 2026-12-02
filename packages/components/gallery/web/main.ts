@@ -1,9 +1,9 @@
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
-import {Button} from '@effect/ui-kit'
-import {BrowserHost, BrowserRouter, Html} from '@effect/ui/html'
-
 import {Effect, Layer, Predicate, pipe} from 'effect'
+
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
+import {BrowserHost, BrowserRouter, Html} from 'effect/ui/html'
+import {Button} from 'effect/ui/kit'
 
 import {renderGallery} from '#gallery/list.ts'
 import {GalleryRoute, makeGallery} from '#gallery/selection.ts'

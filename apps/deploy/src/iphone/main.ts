@@ -1,10 +1,10 @@
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
 import {Array, Boolean, Effect, Function, Layer, Option, Predicate, Queue, Schema, Stream, String} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
 import {
 	addNotificationResponseReceivedListener,
 	addPushTokenListener,

@@ -50,7 +50,7 @@ export function inventorySources(
 					Array.map(Option.toArray(status.Self), peer =>
 						InventoryItem.make({
 							detail: `${peer.OS} · ${Array.join(peer.TailscaleIPs, ', ')}`,
-							hostname: Option.some(String.replace(/\.$/u, '')(peer.DNSName)),
+							hostname: Option.some(String.replace(peer.DNSName, /\.$/u, '')),
 							id: ItemId.make(`peer:${peer.DNSName}`),
 							kind: 'peer',
 							name: peer.HostName,
@@ -99,7 +99,7 @@ export function inventorySources(
 								publicAccess: Option.some(allowed),
 								state: 'observed',
 								// A root handler's address is the site's own, as an owned exposure writes it, so a row shows the two as one.
-								url: Option.some(`https://${entry.site}${String.replace(/^\/$/u, '')(entry.handler[0])}`)
+								url: Option.some(`https://${entry.site}${String.replace(entry.handler[0], /^\/$/u, '')}`)
 							})
 						})
 					)

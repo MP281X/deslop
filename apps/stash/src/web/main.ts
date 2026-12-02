@@ -1,7 +1,3 @@
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
-import {BrowserHost, Html, Markdown} from '@effect/ui/html'
-
 import {
 	Array,
 	Boolean,
@@ -21,6 +17,9 @@ import {
 
 import {Base64} from 'effect/encoding'
 import {FetchHttpClient, HttpBody, HttpClient} from 'effect/http'
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
+import {BrowserHost, Html, Markdown} from 'effect/ui/html'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {colors, hues} from '@deslop/components/styles'

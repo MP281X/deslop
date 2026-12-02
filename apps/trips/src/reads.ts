@@ -1,9 +1,8 @@
-import {Command} from '@effect/ui'
-
 import {Array, Cause, Effect, Function, Layer, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
+import {Command} from 'effect/ui'
 
 import {backOrHome} from '@deslop/components/navigation'
 import {WriteError} from '@deslop/runtime/client/protocol'

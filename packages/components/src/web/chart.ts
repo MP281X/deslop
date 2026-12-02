@@ -1,6 +1,3 @@
-import {Component, Mount, UiSchema} from '@effect/ui'
-import type {Html} from '@effect/ui/html'
-
 import {
 	Array,
 	Boolean,
@@ -15,6 +12,9 @@ import {
 	String,
 	pipe
 } from 'effect'
+
+import {Component, Mount, UiSchema} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
 
 import {webStyle} from './design.ts'
 import {WatchLayout} from './layout.ts'

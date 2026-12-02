@@ -1,6 +1,6 @@
-import {Command, UiSchema} from '@effect/ui'
-
 import {Array, Match, Option, Schema, String, pipe} from 'effect'
+
+import {Command, UiSchema} from 'effect/ui'
 
 import type {Step} from '#app'
 import {Action, clipboardCaptureFields, ReadPaste, Run, StashRoute} from '#reads'
@@ -97,7 +97,7 @@ export function chosen($: Step, id: string) {
 
 	// A row's menu item names its note as `verb:id`; the open note's own buttons name only the verb.
 	const choice = pipe(
-		String.match(/^([a-z-]+):(.+)$/u)(id),
+		String.match(id, /^([a-z-]+):(.+)$/u),
 		Option.flatMap(found => Option.all({noteId: Array.get(found, 2), verb: Array.get(found, 1)})),
 		Option.flatMap(found =>
 			pipe(

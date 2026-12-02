@@ -1,8 +1,7 @@
-import {Subscription} from '@effect/ui'
-
 import {Context, Effect, Option, Stream, pipe} from 'effect'
 
 import {Atom} from 'effect/reactivity'
+import {Subscription} from 'effect/ui'
 
 import {observePushTokens} from '@deslop/runtime/client/push'
 

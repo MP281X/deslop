@@ -197,7 +197,7 @@ export class Proxies extends Context.Service<
 					tailnetName: pipe(
 						run('tailscale', ['status', '--json']),
 						Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(TailnetStatus))),
-						Effect.map(status => Option.map(status.Self, self => String.replace(/\.$/u, '')(self.DNSName))),
+						Effect.map(status => Option.map(status.Self, self => String.replace(self.DNSName, /\.$/u, ''))),
 						asDeployError
 					),
 					unserve: Effect.fn('Proxies.unserve')(function* (port) {

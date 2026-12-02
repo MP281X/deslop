@@ -109,7 +109,7 @@ export function agentStatus(name: string) {
 				output,
 				String.split('\n'),
 				Array.filter(line =>
-					Option.isSome(String.match(/^\s*(?:path|state|pid|last exit code|last terminating signal) =/u)(line))
+					Option.isSome(String.match(line, /^\s*(?:path|state|pid|last exit code|last terminating signal) =/u))
 				),
 				Array.map(String.trim),
 				Array.join('\n')

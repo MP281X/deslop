@@ -33,8 +33,10 @@ export function linuxDisks(text: string) {
 	return Array.map(
 		pipe(text, String.trim, String.split('\n'), Array.drop(1), Array.filter(String.isNonEmpty)),
 		line => {
-			const fields = Option.getOrThrowWith(String.match(/^\s*(.+?)\s+([0-9]+)\s+([0-9]+)\s*$/u)(line), () =>
-				DeployError.make({message: `df wrote a row without a size and use: ${line}`})
+			const fields = pipe(
+				line,
+				String.match(/^\s*(.+?)\s+([0-9]+)\s+([0-9]+)\s*$/u),
+				Option.getOrThrowWith(() => DeployError.make({message: `df wrote a row without a size and use: ${line}`}))
 			)
 			return {
 				mount: fields[1] ?? '',
@@ -122,16 +124,20 @@ export function sample(
 // A cgroup whose whole subtree is one app: a service other than a user manager, a Docker container's scope, or the slice a user manager names `app-<name>.slice` for what its sibling `<name>.service` starts, like T3 Code's agents; a template's instances share such a slice without that sibling, so it's walked into.
 export function appCgroup(path: string, siblings: readonly string[]) {
 	const name = Option.getOrElse(Array.last(String.split(path, '/')), Function.constant(''))
-	if (Option.isSome(String.match(/^docker-[a-f0-9]{12,64}\.scope$/u)(name))) return true
-	if (String.endsWith('.service')(name)) return Option.isNone(String.match(/^user@[0-9]+\.service$/u)(name))
-	return Option.exists(String.match(/\/user@[0-9]+\.service\/app\.slice\/app-([^/]+)\.slice$/u)(path), match =>
-		Array.contains(siblings, `${match[1]}.service`)
+	if (Option.isSome(String.match(name, /^docker-[a-f0-9]{12,64}\.scope$/u))) return true
+	if (String.endsWith('.service')(name)) return Option.isNone(String.match(name, /^user@[0-9]+\.service$/u))
+	return pipe(
+		path,
+		String.match(/\/user@[0-9]+\.service\/app\.slice\/app-([^/]+)\.slice$/u),
+		Option.exists(match => Array.contains(siblings, `${match[1]}.service`))
 	)
 }
 
 function statField(text: string, name: string) {
-	return Option.flatMap(String.match(new RegExp(`^${name} ([0-9]+)$`, 'mu'))(text), match =>
-		Number.parse(match[1] ?? '')
+	return pipe(
+		text,
+		String.match(new RegExp(`^${name} ([0-9]+)$`, 'mu')),
+		Option.flatMap(match => Number.parse(match[1] ?? ''))
 	)
 }
 

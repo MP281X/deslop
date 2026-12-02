@@ -96,7 +96,7 @@ it.effect(
 		assert.deepStrictEqual(
 			Array.map(
 				Array.fromIterable(
-					yield* Stream.runCollect(logLines(Stream.make('first\nsec', 'ond\n', String.repeat(70_000)('x'), 'y')))
+					yield* Stream.runCollect(logLines(Stream.make('first\nsec', 'ond\n', String.repeat('x', 70_000), 'y')))
 				),
 				line => line.length
 			),

@@ -277,7 +277,7 @@ export const processes = Effect.fnUntraced(function* (ownerOf: (cgroup: string) 
 	return {
 		records: yield* pipe(
 			yield* fs.readDirectory('/proc'),
-			Array.filter(name => Option.isSome(String.match(/^[0-9]+$/u)(name))),
+			Array.filter(name => Option.isSome(String.match(name, /^[0-9]+$/u))),
 			Effect.forEach(
 				Effect.fnUntraced(function* (pid: string) {
 					const owner = yield* Effect.fromOption(ownerOf(yield* fs.readFileString(`/proc/${pid}/cgroup`)))

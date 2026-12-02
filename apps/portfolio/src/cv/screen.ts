@@ -1,6 +1,6 @@
-import {Component} from '@effect/ui'
-
 import {Array, Function, Match, Predicate, Schema, String, pipe} from 'effect'
+
+import {Component} from 'effect/ui'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 
@@ -32,7 +32,7 @@ export const CvScreen = {
 	),
 	profile: ProfileScreen.profile,
 	projects: Array.map(ProfileScreen.projects, project => ({
-		aside: String.replace('https://', '')(project.href),
+		aside: String.replace(project.href, 'https://', ''),
 		description: project.description,
 		details: [project.role],
 		title: project.name

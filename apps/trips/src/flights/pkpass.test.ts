@@ -45,7 +45,7 @@ it.effect(
 		assert.deepStrictEqual(yield* passText(archive(text, 8)), {boardingPass: true, text})
 		assert.deepStrictEqual(yield* passText(archive('{"generic":{}}', 0)), {boardingPass: false, text: '{"generic":{}}'})
 		assert.match((yield* Effect.flip(passText(archive(text, 8, 'manifest.json')))).message, /no pass.json/u)
-		assert.match((yield* Effect.flip(passText(archive(String.repeat(240_001)('x'), 8)))).message, /too large/u)
+		assert.match((yield* Effect.flip(passText(archive(String.repeat('x', 240_001), 8)))).message, /too large/u)
 		yield* Effect.flip(passText(archive('not JSON', 8)))
 		assert.match((yield* Effect.flip(passText(Buffer.from('not a ZIP')))).message, /not a ZIP/u)
 		yield* Effect.flip(passText(archive(text, 8).subarray(0, 40)))

@@ -1,8 +1,8 @@
-import {Mount, Router} from '@effect/ui'
-import type {View} from '@effect/ui'
-import {BrowserHost, Html} from '@effect/ui/html'
-
 import {Array, Boolean, Effect, Function, Layer, MutableRef, Option, Schema, Stream} from 'effect'
+
+import {Mount, Router} from 'effect/ui'
+import type {View} from 'effect/ui'
+import {BrowserHost, Html} from 'effect/ui/html'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
@@ -84,7 +84,7 @@ const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 								.attrs({
 									'aria-current': Boolean.match(bar.selected, {
 										onFalse: Function.constUndefined,
-										onTrue: Function.constant('true')
+										onTrue: Function.constant('true' as const)
 									}),
 									'aria-label': bar.description,
 									'data-span-key': spanKey(bar.span),

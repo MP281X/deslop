@@ -34,7 +34,7 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 						Effect.map(names =>
 							pipe(
 								names,
-								Array.filter(name => Option.isSome(String.match(/\.(?:slice|scope|service)$/u)(name))),
+								Array.filter(name => Option.isSome(String.match(name, /\.(?:slice|scope|service)$/u))),
 								Array.map(name => ({
 									app: appCgroup(`${path}/${name}`, names),
 									path: CgroupPath.make(`${path}/${name}`)
@@ -50,7 +50,7 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 					pipe(
 						children,
 						Array.filter(
-							child => !child.app && Option.isSome(String.match(/(?:\.slice|\/user@[0-9]+\.service)$/u)(child.path))
+							child => !child.app && Option.isSome(String.match(child.path, /(?:\.slice|\/user@[0-9]+\.service)$/u))
 						),
 						Array.map(child => child.path)
 					),

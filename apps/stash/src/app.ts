@@ -1,9 +1,8 @@
-import {Command, Component, Router, Subscription} from '@effect/ui'
-import type {View} from '@effect/ui'
-
 import {Boolean, Effect, Function, Option, Predicate, Schema, Stream, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {Command, Component, Router, Subscription} from 'effect/ui'
+import type {View} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction} from '@deslop/components/model'

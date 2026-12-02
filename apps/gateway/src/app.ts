@@ -1,6 +1,3 @@
-import {Router, Subscription} from '@effect/ui'
-import type {View, Component} from '@effect/ui'
-
 import {
 	Array,
 	Boolean,
@@ -17,6 +14,8 @@ import {
 } from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {Router, Subscription} from 'effect/ui'
+import type {View, Component} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {Absent, ToolbarAction, ToolbarOptions} from '@deslop/components/model'

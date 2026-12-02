@@ -1,7 +1,8 @@
-import {View} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Function, Option, Predicate, Schema, String} from 'effect'
+
+import {View} from 'effect/ui'
 
 import type {DuoDisplayParts} from './duo.ts'
 import {native} from './host.ts'
@@ -121,7 +122,7 @@ export function expoUi(version: string) {
 		Unavailable: view('ContentUnavailableView'),
 		Underlay: view('BackgroundView'),
 		sourceImage<M>(source: string, modifiers: readonly unknown[], template = false) {
-			if (Option.isNone(String.match(/^(?:data|file):/iu)(source))) {
+			if (Option.isNone(String.match(source, /^(?:data|file):/iu))) {
 				return remoteImage<M>().prop('url', source).prop('template', template).prop('modifiers', modifiers)
 			}
 			return image<M>()

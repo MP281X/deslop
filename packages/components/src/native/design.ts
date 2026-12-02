@@ -1,11 +1,11 @@
 import 'react-native/Libraries/Core/setUpTimers'
 
-import {Component, UiSchema} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Function, Option, Predicate, Schema} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
+import {Component, UiSchema} from 'effect/ui'
 
 import {DetailScroll} from './detail-scroll.ts'
 import {DuoBoard, DuoDisplay, Hinge} from './duo.ts'

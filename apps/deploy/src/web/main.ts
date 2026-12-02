@@ -1,8 +1,8 @@
-import {Mount, Router} from '@effect/ui'
-import type {View} from '@effect/ui'
-import {BrowserHost, Html} from '@effect/ui/html'
-
 import {Effect, Layer, Option, Stream, pipe} from 'effect'
+
+import {Mount, Router} from 'effect/ui'
+import type {View} from 'effect/ui'
+import {BrowserHost, Html} from 'effect/ui/html'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {ListFilter} from '@deslop/components/native/list-filter'

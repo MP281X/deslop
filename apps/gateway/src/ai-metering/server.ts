@@ -88,7 +88,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					estimated: entry.estimated,
 					// Keep model identifiers, never free-form text or key-shaped values.
 					model: Option.filter(entry.model, model =>
-						Option.isSome(String.match(/^(?!(?:sk-|oc_sk_))[a-z0-9][a-z0-9._:/-]{0,255}$/u)(String.toLowerCase(model)))
+						Option.isSome(String.match(String.toLowerCase(model), /^(?!(?:sk-|oc_sk_))[a-z0-9][a-z0-9._:/-]{0,255}$/u))
 					),
 					owner: id,
 					provider: Option.some(provider),

@@ -55,7 +55,7 @@ const crossSiteGuard = HttpMiddleware.make(app =>
 			if (
 				!Option.exists(
 					Option.liftThrowable(() => new URL(`http://${host}`))(),
-					url => url.hostname === canonical || Option.isSome(String.match(LOOPBACK)(url.hostname))
+					url => url.hostname === canonical || Option.isSome(String.match(url.hostname, LOOPBACK))
 				)
 			) {
 				return HttpServerResponse.empty({status: 403})
@@ -120,7 +120,7 @@ export const layerRoutes = HttpRouter.use(router =>
 				const release = yield* metadata
 				return yield* HttpServerResponse.schemaJson(RuntimeConfig)({
 					auth: issuer,
-					name: String.replace('@deslop/', '')(release.name),
+					name: String.replace(release.name, '@deslop/', ''),
 					traces,
 					version: release.version
 				})

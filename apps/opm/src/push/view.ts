@@ -1,8 +1,7 @@
-import {Mount} from '@effect/ui'
-
 import {Effect, Option, Queue, Schema, Stream, pipe} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
+import {Mount} from 'effect/ui'
 import type {NativeModule} from 'expo'
 import {requireNativeModule} from 'expo'
 import AppState from 'react-native/Libraries/AppState/AppState'

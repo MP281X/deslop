@@ -1,9 +1,9 @@
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
-import {Button} from '@effect/ui-kit'
-import {BrowserHost, Html, HtmlFiles} from '@effect/ui/html'
-
 import {Array, Boolean, Effect, Function, Layer, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
+
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
+import {BrowserHost, Html, HtmlFiles} from 'effect/ui/html'
+import {Button} from 'effect/ui/kit'
 
 import type {PaneLeaf, ToolbarAction} from '@deslop/components/model'
 import {colors, hues} from '@deslop/components/styles'

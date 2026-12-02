@@ -77,7 +77,7 @@ function reaches(input: {context: Context; nodes: ESTree.Node[]; targets: Variab
 
 function selfMethodCall(input: {context: Context; node: FunctionNode}) {
 	if (input.node.parent.type !== 'MethodDefinition' || input.node.parent.key.type !== 'Identifier') return false
-	return matches(new RegExp(`\\bthis\\.${String.replaceAll('$', '\\$')(input.node.parent.key.name)}\\(`, 'u'))(
+	return matches(new RegExp(`\\bthis\\.${String.replaceAll(input.node.parent.key.name, '$', '\\$')}\\(`, 'u'))(
 		input.context.sourceCode.getText(input.node)
 	)
 }

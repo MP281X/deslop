@@ -36,7 +36,7 @@ export function jobRecords<E, R>(event: WorkflowJob, lines: Stream.Stream<string
 	const failed = failedConclusion(event.workflow_job.conclusion)
 	const own = pipe(
 		stepsOf(event.workflow_job),
-		Array.filter(step => Option.isNone(String.match(ACTION_STEP)(step.name))),
+		Array.filter(step => Option.isNone(String.match(step.name, ACTION_STEP))),
 		Array.map(step => stepSpanId(event.workflow_job.id, step.number))
 	)
 	return pipe(

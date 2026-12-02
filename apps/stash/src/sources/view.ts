@@ -1,6 +1,6 @@
-import type {Html} from '@effect/ui/html'
-
 import {Array, Boolean, Function, Predicate, String} from 'effect'
+
+import type {Html} from 'effect/ui/html'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 import {webStyle, workbenchStyles} from '@deslop/components/web'

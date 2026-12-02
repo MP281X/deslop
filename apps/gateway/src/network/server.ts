@@ -60,7 +60,7 @@ const layerPublicFetch = Layer.effect(
 					Match.orElse(String.String)
 				)
 			)
-			const hostname = String.replaceAll(/^\[|\]$/gu, '')(url.hostname)
+			const hostname = String.replaceAll(url.hostname, /^\[|\]$/gu, '')
 			if (
 				url.protocol !== 'https:' ||
 				url.username !== '' ||

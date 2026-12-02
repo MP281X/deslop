@@ -1,7 +1,5 @@
 import 'react-native/Libraries/Core/setUpXHR'
 
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
 import {Native, NativeApp} from '@effect/ui-native'
 
 import {
@@ -22,6 +20,8 @@ import {
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {Atom} from 'effect/reactivity'
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
 import {File, Paths} from 'expo-file-system'
 import {notificationAsync, NotificationFeedbackType} from 'expo-haptics'
 import {

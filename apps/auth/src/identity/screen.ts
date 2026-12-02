@@ -1,8 +1,7 @@
-import type {View} from '@effect/ui'
-
 import {Option, Schema, pipe, Array, Boolean, Function} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import type {View} from 'effect/ui'
 
 import type {Absent, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'

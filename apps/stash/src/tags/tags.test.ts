@@ -20,7 +20,7 @@ it.effect(
 		assert.deepStrictEqual(normalized.definitions, [
 			{definition: 'Pages about design.', tag: TagName.make('web-design')}
 		])
-		for (const tag of ['###', String.repeat(40)('İ')]) {
+		for (const tag of ['###', String.repeat('İ', 40)]) {
 			assert.isTrue(Exit.isFailure(yield* Effect.exit(normalizeOrganization({...ANSWER, tags: [tag]}))))
 		}
 	})

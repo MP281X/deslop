@@ -85,7 +85,7 @@ export function attributesFlat(attributes: Attributes, name: string, failedSpan:
 
 // One phrase whose last word may be a prefix, so a word still being typed matches.
 export function phrase(text: string) {
-	return `"${String.replaceAll('"', '""')(text)}"*`
+	return `"${String.replaceAll(text, '"', '""')}"*`
 }
 
 // Failing traces above the rest, then the newest: the largest is an operation's newest failure when it has one.

@@ -15,7 +15,7 @@ export const appStyles = defineRule({
 				context.sourceCode.ast.body,
 				node =>
 					node.type === 'ImportDeclaration' &&
-					node.source.value === '@effect/ui/html' &&
+					node.source.value === 'effect/ui/html' &&
 					Array.some(
 						node.specifiers,
 						spec =>

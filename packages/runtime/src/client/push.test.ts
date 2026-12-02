@@ -12,8 +12,8 @@ import {observePushTokens, observeVisibleActivityTargets} from './push.ts'
 import type {ApnsToken} from '#shared/apns.ts'
 import {AuthError} from '#shared/auth.ts'
 
-const A = String.repeat(64)('a')
-const B = String.repeat(64)('b')
+const A = String.repeat('a', 64)
+const B = String.repeat('b', 64)
 const dropped = RpcClientError.RpcClientError.make({
 	reason: Socket.SocketReadError.make({cause: 'The connection dropped'})
 })

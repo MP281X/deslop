@@ -1,8 +1,8 @@
-import {Renderer} from '@effect/ui'
-import type {View} from '@effect/ui'
-import type {Html} from '@effect/ui/html'
-
 import {Array, Boolean, Function, Predicate, Record, Schema, String, pipe} from 'effect'
+
+import {Renderer} from 'effect/ui'
+import type {View} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
 
 import {ReadStatus} from '@deslop/components/web'
 

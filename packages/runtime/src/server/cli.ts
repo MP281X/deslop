@@ -84,7 +84,7 @@ const configProvider = Effect.fnUntraced(function* (given: Record<string, string
 			pipe(
 				executeProcess('tailscale', ['status', '--json']),
 				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TailnetSelf))),
-				Effect.map(status => ({APP_URL: `https://${String.replace(/\.$/u, '')(status.Self.DNSName)}:${port}`})),
+				Effect.map(status => ({APP_URL: `https://${String.replace(status.Self.DNSName, /\.$/u, '')}:${port}`})),
 				Effect.timeout('5 seconds')
 			),
 		onSome: domain =>

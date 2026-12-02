@@ -1,7 +1,7 @@
-import {Route} from '@effect/ui'
-
 import {Effect, Array, Boolean, Function, HashMap, Number, Option, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
+
+import {Route} from 'effect/ui'
 
 import type {ToolbarMenuItem} from '@deslop/components/model'
 import {dayOf, isSameDay} from '@deslop/runtime/shared/format'
@@ -94,7 +94,7 @@ function rowOf(
 			onFalse: () =>
 				Option.match(Option.fromUndefinedOr(progress), {
 					onNone: () => `${entry.pageCount} pages`,
-					onSome: point => `Page ${String.replace('/', ' of ')(point.text)}`
+					onSome: point => `Page ${String.replace(point.text, '/', ' of ')}`
 				}),
 			onTrue: Function.constant('Read')
 		})

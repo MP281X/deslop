@@ -1,8 +1,8 @@
-import {Router} from '@effect/ui'
-import type {View} from '@effect/ui'
-import {BrowserHost, Html} from '@effect/ui/html'
-
 import {Array, Effect, Layer, Predicate} from 'effect'
+
+import {Router} from 'effect/ui'
+import type {View} from 'effect/ui'
+import {BrowserHost, Html} from 'effect/ui/html'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
@@ -27,7 +27,7 @@ import opencode from '#web/marks/opencode.svg'
 
 const LOGOS = {anthropic, openai, opencode}
 
-function attributeWhen(condition: boolean, value: string) {
+function attributeWhen<A extends string>(condition: boolean, value: A) {
 	if (condition) return value
 	return undefined
 }

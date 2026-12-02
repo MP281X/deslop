@@ -70,7 +70,7 @@ export function refusal(exposure: Omit<ExposeInput, 'publicAccess'>, listener: t
 							if (exposure.name !== name) {
 								return Option.some(`Port ${exposure.port} belongs to ${name}; publish it only under the name ${name}`)
 							}
-							const own = `${name}.${String.replace(/^https:\/\/auth\./u, '')(auth)}`
+							const own = `${name}.${String.replace(auth, /^https:\/\/auth\./u, '')}`
 							if (exposure.kind === 'public' && exposure.hostname !== own) {
 								return Option.some(`Publish ${name} only at ${own}`)
 							}

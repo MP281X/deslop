@@ -16,7 +16,7 @@ it('keeps at most two small icons a page can show', () => {
 			Option.some({
 				icons: [
 					{src: 'http://insecure.example.test/a.png'},
-					{src: `data:image/png;base64,${String.repeat(32_768)('A')}`},
+					{src: `data:image/png;base64,${String.repeat('A', 32_768)}`},
 					{src: 'https://example.test/a.png', theme: 'dark'},
 					{src: 'data:image/png;base64,AAAA'},
 					{src: 'https://example.test/c.png'}

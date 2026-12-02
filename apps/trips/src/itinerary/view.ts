@@ -1,7 +1,7 @@
-import {Component, Mount, UiSchema} from '@effect/ui'
-import type {View} from '@effect/ui'
-
 import {Array, Boolean, Filter, Function, Layer, Number, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
+
+import {Component, Mount, UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
 
 import {deleteItem} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
@@ -148,7 +148,13 @@ export function flightRow<H, C, S>(
 				const subtitle = row.item.problem?.reason ?? row.item.line
 				// A clipped route gets the row body to itself, with the clock and countdown underneath it.
 				const clockSuffix = / · (\d{2}:\d{2})$/u
-				const time = Option.getOrUndefined(Option.map(String.match(clockSuffix)(subtitle), found => found[1]))
+				const time = Option.getOrUndefined(
+					pipe(
+						subtitle,
+						String.match(clockSuffix),
+						Option.map(found => found[1])
+					)
+				)
 				const titleColor = Boolean.match(row.muted, {
 					onFalse: Function.constant(colors.ink),
 					onTrue: Function.constant(styles.line.color)
@@ -177,7 +183,7 @@ export function flightRow<H, C, S>(
 							ui.text(
 								host,
 								{...styles.line, ...CLIP, color: captionColor, textAlign: 'left'},
-								String.replace(clockSuffix, '')(subtitle)
+								String.replace(subtitle, clockSuffix, '')
 							)
 						]
 					)

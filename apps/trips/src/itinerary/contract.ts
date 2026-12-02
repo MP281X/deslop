@@ -1,6 +1,6 @@
-import {Command, Route, Router} from '@effect/ui'
-
 import {Array, Option, Schema, pipe} from 'effect'
+
+import {Command, Route, Router} from 'effect/ui'
 
 import {Board, Flight, FlightId, Traveller} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'

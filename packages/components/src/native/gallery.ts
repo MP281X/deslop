@@ -1,8 +1,8 @@
-import {Command, Component, UiSchema} from '@effect/ui'
 import {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Effect, Function, Number, Option, Record, Schema, pipe} from 'effect'
 
+import {Command, Component, UiSchema} from 'effect/ui'
 import {Dimensions} from 'react-native'
 
 import type {DetailScroll} from './detail-scroll.ts'

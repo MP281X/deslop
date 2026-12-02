@@ -1,7 +1,8 @@
-import {Component, Subscription, UiSchema} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
 import {Boolean, Effect, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
+
+import {Component, Subscription, UiSchema} from 'effect/ui'
 
 import type {ExpoUi} from './expo-ui.ts'
 

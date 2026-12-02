@@ -1,7 +1,7 @@
-import {Router} from '@effect/ui'
-import {BrowserHost, Html} from '@effect/ui/html'
-
 import {Layer} from 'effect'
+
+import {Router} from 'effect/ui'
+import {BrowserHost, Html} from 'effect/ui/html'
 
 import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'

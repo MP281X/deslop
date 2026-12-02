@@ -1,6 +1,6 @@
-import type {View} from '@effect/ui'
-
 import {Array, Boolean, Function, Option} from 'effect'
+
+import type {View} from 'effect/ui'
 
 import {destructiveConfirmation} from '@deslop/components/components'
 import type {ListOptions, Selection, SheetOptions} from '@deslop/components/model'

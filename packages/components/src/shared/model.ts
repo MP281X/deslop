@@ -1,6 +1,3 @@
-import {Component, Subscription, UiSchema} from '@effect/ui'
-import type {Mount, View} from '@effect/ui'
-
 import {
 	Array,
 	Boolean,
@@ -15,6 +12,9 @@ import {
 	String,
 	SubscriptionRef
 } from 'effect'
+
+import {Component, Subscription, UiSchema} from 'effect/ui'
+import type {Mount, View} from 'effect/ui'
 
 import type {Hue} from '#src/shared/styles.ts'
 

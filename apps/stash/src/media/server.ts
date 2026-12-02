@@ -315,7 +315,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						)
 						if (dump.exitCode !== 0) {
 							return yield* MediaError.make({
-								message: `yt-dlp cannot read the video: ${String.replaceAll(/https?:\/\/\S+/gu, '<link>')(dump.stderr)}`
+								message: `yt-dlp cannot read the video: ${String.replaceAll(dump.stderr, /https?:\/\/\S+/gu, '<link>')}`
 							})
 						}
 						const media = yield* Schema.decodeEffect(Schema.fromJsonString(MediaMetadata))(

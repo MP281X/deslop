@@ -1,9 +1,9 @@
-import type {View} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Function, HashSet, Match, Number, Option, Predicate, Schema, pipe} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
+import type {View} from 'effect/ui'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {updateBar} from '@deslop/components/native'

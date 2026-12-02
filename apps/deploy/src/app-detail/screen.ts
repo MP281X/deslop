@@ -232,7 +232,7 @@ export function appDetail(
 		candidate =>
 			item.kind === 'service' &&
 			Option.contains(candidate.item.scheduled, true) &&
-			candidate.item.name === String.replace(/\.service$/u, '-update.service')(item.name)
+			candidate.item.name === String.replace(item.name, /\.service$/u, '-update.service')
 	)
 	const endpoints = endpointsOf(row, context.free)
 	const facts = [

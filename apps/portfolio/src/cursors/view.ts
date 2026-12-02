@@ -1,8 +1,7 @@
-import type {Html} from '@effect/ui/html'
-
 import {Array, Boolean, Function, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import type {Html} from 'effect/ui/html'
 
 import type {Visitor} from '#presence/contract.ts'
 import type {PresenceModel, Viewport} from '#presence/screen.ts'

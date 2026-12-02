@@ -36,8 +36,8 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))(test =>
 				'Admin required'
 			)
 			const person = UserId.make('github:3')
-			const token = Redacted.make(ApnsToken.make(String.repeat(32)('01')))
-			const other = Redacted.make(ApnsToken.make(String.repeat(32)('02')))
+			const token = Redacted.make(ApnsToken.make(String.repeat('01', 32)))
+			const other = Redacted.make(ApnsToken.make(String.repeat('02', 32)))
 			const storage = layerDataStore(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())
 			const built = yield* Layer.build(
 				pipe(

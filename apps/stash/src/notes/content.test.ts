@@ -48,11 +48,11 @@ it('reads a query the way the index spells its words', () => {
 })
 
 it('fits the texts into one budget and leaves a short one whole', () => {
-	const fitted = fitText(String.repeat(500_000)('a'), 'short talk')
+	const fitted = fitText(String.repeat('a', 500_000), 'short talk')
 	assert.strictEqual(fitted.transcript, 'short talk')
 	assert.isAtMost(String.length(fitted.content), 400_020)
 	assert.isTrue(String.endsWith('[cut here]')(fitted.content))
-	assert.isAtMost(String.length(fitText('a', String.repeat(200_000)('字')).transcript), 100_020)
+	assert.isAtMost(String.length(fitText('a', String.repeat('字', 200_000)).transcript), 100_020)
 })
 
 function picture(label: string, bytes: number) {

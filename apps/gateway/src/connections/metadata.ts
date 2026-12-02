@@ -24,7 +24,7 @@ export function serverIcons(implementation: Option.Option<McpSchema.Implementati
 		Option.toArray,
 		Array.flatMap(server => server.icons ?? []),
 		Array.filter(
-			icon => Option.isSome(String.match(/^(?:https:|data:image\/)/u)(icon.src)) && icon.src.length <= 32_768
+			icon => Option.isSome(String.match(icon.src, /^(?:https:|data:image\/)/u)) && icon.src.length <= 32_768
 		),
 		Array.take(2),
 		Array.map(icon => ({src: icon.src, theme: Option.fromUndefinedOr(icon.theme)}))

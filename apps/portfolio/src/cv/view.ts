@@ -1,8 +1,9 @@
-import type {View} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
-import type {Html} from '@effect/ui/html'
 
 import {Array} from 'effect'
+
+import type {View} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
 
 import {Message} from '#app'
 

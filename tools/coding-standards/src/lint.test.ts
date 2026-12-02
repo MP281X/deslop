@@ -56,7 +56,7 @@ const lintSource = Effect.fnUntraced(function* (
 		entry => {
 			const file = path.join(directory, entry[0])
 			return Effect.flatMap(fs.makeDirectory(path.dirname(file), {recursive: true}), () =>
-				fs.writeFileString(file, String.replace(/^((?:import[^\n]*\n)+)(?!\n)/u, '$1\n')(entry[1]))
+				fs.writeFileString(file, String.replace(entry[1], /^((?:import[^\n]*\n)+)(?!\n)/u, '$1\n'))
 			)
 		},
 		{concurrency: 'unbounded'}
@@ -385,10 +385,10 @@ export const InventoryRead`
 			'keeps the typed failure on Auth/Admit and the text field on the error',
 			Effect.fnUntraced(function* () {
 				// Auth/Admit from #673, reduced to its Command declaration.
-				const source = `import {Command} from '@effect/ui'
+				const source = `import {Command} from 'effect/ui'
 import {Schema} from 'effect'
 export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, error: Schema.String}) {}`
-				const command = `declare module '@effect/ui' {
+				const command = `declare module 'effect/ui' {
 	export const Command: {
 		Service: <Self>() => (key: string, options: {args: object; error: object}) => new () => {readonly instance: (value: Self) => Self}
 	}
@@ -526,7 +526,7 @@ export class Admit`
 								Array.map(diagnostic => diagnostic.code),
 								Array.filter(code =>
 									Option.isSome(
-										String.match(/^(?:@deslop\/coding-standards|effecttsgo)\(|^typescript\(TS\d+\)$/u)(code)
+										String.match(code, /^(?:@deslop\/coding-standards|effecttsgo)\(|^typescript\(TS\d+\)$/u)
 									)
 								),
 								Array.dedupe
@@ -713,7 +713,7 @@ export class Admit`
 			'keeps every app in the feature layout and its sources under 600 lines',
 			Effect.fnUntraced(function* () {
 				const source = 'export const value = 1'
-				const long = `${source}\n${String.repeat(600)('// padding\n')}`
+				const long = `${source}\n${String.repeat('// padding\n', 600)}`
 				const inputs = {
 					'apps/deploy/app.config.ts': source,
 					'apps/deploy/helpers.ts': source,
@@ -4009,7 +4009,7 @@ export type Unknown = 'ready' | unknown`
 					'boundaries.test.ts': Array.join(
 						[
 							"import {assert, it} from '@effect/vitest'",
-							"import {View} from '@effect/ui' // reported",
+							"import {View} from 'effect/ui' // reported",
 							"import {HttpClient} from 'effect/http' // reported",
 							"import {RpcServer} from 'effect/rpc' // reported",
 							"import {SqlClient} from 'effect/sql' // reported",

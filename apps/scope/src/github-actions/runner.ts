@@ -85,12 +85,16 @@ export function lineReader(event: WorkflowJob) {
 				)
 
 				const rawMessage = match[2] ?? ''
-				const message = String.replaceAll(ANSI, '')(rawMessage)
+				const message = String.replaceAll(rawMessage, ANSI, '')
 				return Option.map(DateTime.make(match[1] ?? ''), date => ({
-					...Option.match(String.match(LOG_COMMAND)(message), {
-						onNone: () => ({command: '', message}),
-						onSome: command => ({command: command[1] ?? '', message: command[2] ?? ''})
-					}),
+					...pipe(
+						message,
+						String.match(LOG_COMMAND),
+						Option.match({
+							onNone: () => ({command: '', message}),
+							onSome: command => ({command: command[1] ?? '', message: command[2] ?? ''})
+						})
+					),
 					nanos: Duration.nanos(
 						BigInt(Math.floor(DateTime.toEpochMillis(date) / 1000)) * 1_000_000_000n + BigInt(fraction)
 					),
@@ -113,7 +117,7 @@ export function lineReader(event: WorkflowJob) {
 						Option.filter(
 							pending =>
 								(line.script && pending.title === `Run ${String.trim(line.message)}`) ||
-								(Option.isSome(String.match(ACTION_HEADER)(pending.title)) &&
+								(Option.isSome(String.match(pending.title, ACTION_HEADER)) &&
 									(line.message === 'with:' || line.message === 'env:' || line.command === 'endgroup'))
 						),
 						Option.map(pending => pending.step)

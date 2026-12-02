@@ -1,7 +1,7 @@
-import {Subscription} from '@effect/ui'
-import {Html} from '@effect/ui/html'
-
 import {Boolean, Function, Schema, Stream} from 'effect'
+
+import {Subscription} from 'effect/ui'
+import {Html} from 'effect/ui/html'
 
 import {palettes} from '#src/shared/styles.ts'
 

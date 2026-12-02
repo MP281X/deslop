@@ -1,6 +1,6 @@
-import {Component, UiSchema} from '@effect/ui'
-
 import {Function, Predicate, Schema, String} from 'effect'
+
+import {Component, UiSchema} from 'effect/ui'
 
 const Message = UiSchema.TaggedEnum({Changed: {value: Schema.String}})
 

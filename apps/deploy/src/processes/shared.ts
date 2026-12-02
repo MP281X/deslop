@@ -122,7 +122,7 @@ export function processOwner(cgroup: string) {
 	const segments = String.split(cgroup, /[/\n]/u)
 	const service = Array.findLastIndex(segments, String.endsWith('.service'))
 	const userService = Array.findFirstIndex(segments, segment =>
-		Option.isSome(String.match(/^user@[0-9]+\.service$/u)(segment))
+		Option.isSome(String.match(segment, /^user@[0-9]+\.service$/u))
 	)
 	return pipe(
 		userService,
@@ -131,7 +131,7 @@ export function processOwner(cgroup: string) {
 			pipe(
 				segments,
 				Array.drop(index + 1),
-				Array.findFirst(segment => String.match(/^app-(.+)\.slice$/u)(segment))
+				Array.findFirst(segment => String.match(segment, /^app-(.+)\.slice$/u))
 			)
 		),
 		Option.map(match => AppId.make(`service:user:${match[1]}.service`)),

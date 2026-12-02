@@ -1,8 +1,8 @@
-import {UiSchema} from '@effect/ui'
-import type {View} from '@effect/ui'
-import {Html} from '@effect/ui/html'
-
 import {Array, String, Schema, Boolean, Match, Function, Number, Option, Filter, pipe} from 'effect'
+
+import {UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
+import {Html} from 'effect/ui/html'
 
 import {History, Sparkline, Stacked} from './chart.ts'
 import {

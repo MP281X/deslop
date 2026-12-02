@@ -387,7 +387,7 @@ export function probeServer<A, E>(
 								yield* Layer.build(
 									pipe(
 										RpcClient.layerProtocolSocket(),
-										Layer.provide(NodeSocket.layerWebSocket(`${String.replace('http:', 'ws:')(origin)}/api/rpc`)),
+										Layer.provide(NodeSocket.layerWebSocket(`${String.replace(origin, 'http:', 'ws:')}/api/rpc`)),
 										Layer.provide(RpcSerialization.layerSchemaBinary())
 									)
 								)

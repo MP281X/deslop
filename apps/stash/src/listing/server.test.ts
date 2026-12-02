@@ -82,7 +82,7 @@ it.layer(NodeServices.layer)(test =>
 				Effect.gen(function* () {
 					const listing = yield* Listing
 					const notes = yield* Notes
-					const captured = `${CAPTURE} ${String.repeat(SavedTextLimit)('a')}`
+					const captured = `${CAPTURE} ${String.repeat('a', SavedTextLimit)}`
 					yield* notes.capture(USER, {id: FIRST, text: captured})
 					const slowArt = yield* Effect.forkScoped(one(listing.gallery(FIRST, ARTICLE)))
 					const first = yield* view(listing.detail(FIRST))
@@ -149,7 +149,7 @@ it.layer(ordinary)(test =>
 			const listing = yield* Listing
 			const notes = yield* Notes
 			const text = `**Taken as written**
-${String.repeat(SavedTextLimit)('x')}`
+${String.repeat('x', SavedTextLimit)}`
 			yield* notes.capture(USER, {id: FIRST, text})
 			yield* notes.organized(FIRST, {...ORGANIZATION, body: ''}, text)
 			const detail = yield* Effect.flatMap(one(listing.detail(FIRST)), present)
@@ -280,7 +280,7 @@ it.layer(ordinary)(test => {
 function revisionOf(paths: readonly string[]) {
 	return pipe(
 		Array.last(paths),
-		Option.flatMap(path => String.match(/\/media\/([a-f0-9]+)\//u)(path)),
+		Option.flatMap(path => String.match(path, /\/media\/([a-f0-9]+)\//u)),
 		Option.flatMap(match => Array.get(match, 1)),
 		Effect.fromOption
 	)

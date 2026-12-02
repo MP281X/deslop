@@ -28,13 +28,13 @@ const checkAppStyles = Effect.fnUntraced(function* () {
 					const html = yield* fs.readFileString(path.join(root, 'index.html'))
 					if (
 						Array.some(yield* fs.readDirectory(path.join(root, 'src'), {recursive: true}), String.endsWith('.css')) ||
-						Option.isSome(String.match(/<style\b|\sstyle\s*=/iu)(html)) ||
+						Option.isSome(String.match(html, /<style\b|\sstyle\s*=/iu)) ||
 						Array.some(
-							Array.fromIterable(String.matchAll(/<link\b[^>]*>/giu)(html)),
+							Array.fromIterable(String.matchAll(html, /<link\b[^>]*>/giu)),
 							link =>
-								Option.isSome(String.match(/\brel\s*=\s*["']stylesheet["']/iu)(link[0])) &&
+								Option.isSome(String.match(link[0], /\brel\s*=\s*["']stylesheet["']/iu)) &&
 								Option.isNone(
-									String.match(/\bhref=["']\.\.\/\.\.\/packages\/components\/src\/web\/[a-z-]+\.css["']/u)(link[0])
+									String.match(link[0], /\bhref=["']\.\.\/\.\.\/packages\/components\/src\/web\/[a-z-]+\.css["']/u)
 								)
 						)
 					) {

@@ -42,7 +42,7 @@ function starter(bundle: string, token: string) {
 		bundle,
 		kind: 'start' as const,
 		phone: PhoneId.make('phone-a'),
-		token: Redacted.make(ApnsToken.make(String.repeat(64)(token)))
+		token: Redacted.make(ApnsToken.make(String.repeat(token, 64)))
 	}
 }
 const STARTER = starter('xyz.mp281x.trips', 'a')
@@ -389,7 +389,7 @@ it.layer(NodeServices.layer)(test => {
 		'the check-in reminder and the plan a dead token never took reach the next phone registered',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const dead = {...STARTER, kind: 'alert' as const, token: Redacted.make(ApnsToken.make(String.repeat(64)('d')))}
+			const dead = {...STARTER, kind: 'alert' as const, token: Redacted.make(ApnsToken.make(String.repeat('d', 64)))}
 			const phone = {...STARTER, kind: 'alert' as const, phone: PhoneId.make('phone-b')}
 			const standIn = telling([Redacted.value(dead.token)])
 			yield* serve(folder, standIn.layer, bookedAtMidday, register(dead))
@@ -408,12 +408,12 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const standIn = telling()
-			const mine = {...STARTER, kind: 'alert' as const, token: Redacted.make(ApnsToken.make(String.repeat(64)('d')))}
+			const mine = {...STARTER, kind: 'alert' as const, token: Redacted.make(ApnsToken.make(String.repeat('d', 64)))}
 			const other = {
 				...STARTER,
 				kind: 'alert' as const,
 				phone: PhoneId.make('phone-b'),
-				token: Redacted.make(ApnsToken.make(String.repeat(64)('c')))
+				token: Redacted.make(ApnsToken.make(String.repeat('c', 64)))
 			}
 			// Both iPhones register, and the island starts on the first one.
 			yield* serve(

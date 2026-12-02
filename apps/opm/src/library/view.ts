@@ -1,8 +1,8 @@
-import {Mount} from '@effect/ui'
-import type {View} from '@effect/ui'
-import type {Html} from '@effect/ui/html'
-
 import {Effect, Exit, HashSet, Schema, Stream, pipe} from 'effect'
+
+import {Mount} from 'effect/ui'
+import type {View} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'

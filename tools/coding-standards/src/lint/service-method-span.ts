@@ -21,7 +21,7 @@ function effectCall(context: Context, node: ESTree.Node): boolean {
 	if (node.type !== 'MemberExpression' || !importedMember({context, importedName: 'Effect', node})) return false
 	return Option.exists(
 		memberName(node),
-		method => method !== 'withSpan' && Option.isNone(String.match(/^(?:is|run)(?:[A-Z]|$)/u)(method))
+		method => method !== 'withSpan' && Option.isNone(String.match(method, /^(?:is|run)(?:[A-Z]|$)/u))
 	)
 }
 

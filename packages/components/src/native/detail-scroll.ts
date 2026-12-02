@@ -1,6 +1,6 @@
-import {Component, UiSchema} from '@effect/ui'
-
 import {Function, Option, Record, Schema, pipe} from 'effect'
+
+import {Component, UiSchema} from 'effect/ui'
 
 type Sample = typeof Sample.Type
 const Sample = Schema.Struct({readingOffset: Schema.Struct({y: Schema.Finite})})

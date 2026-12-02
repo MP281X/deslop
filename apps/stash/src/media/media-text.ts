@@ -22,7 +22,7 @@ export function captionTracks(media: MediaMetadata) {
 	)
 	const base = Option.map(original, value => Array.headNonEmpty(String.split(value, '-')))
 	function preferred(language: string) {
-		const spoken = String.replace(/-orig$/u, '')(language)
+		const spoken = String.replace(language, /-orig$/u, '')
 		return (
 			String.endsWith('-orig')(language) ||
 			Option.exists(
@@ -66,7 +66,7 @@ export function captionTracks(media: MediaMetadata) {
 
 // yt-dlp's stderr when the residential exit is offline, flagged or throttled, so another exit may answer.
 export function isBlocked(stderr: string) {
-	return Option.isSome(String.match(BLOCKED)(stderr))
+	return Option.isSome(String.match(stderr, BLOCKED))
 }
 
 // A yt-dlp run reads its proxy from stdin, so no process's arguments hold the proxy's password; the ffmpeg yt-dlp starts gets it through its environment.
@@ -74,7 +74,7 @@ export function ytDlpRun(args: readonly string[], proxy: Option.Option<string>) 
 	return {
 		args: [...Option.match(proxy, {onNone: () => [], onSome: () => ['--config-locations', '-']}), ...args],
 		// The proxy is one quoted word, so no character of it ends the option or starts a comment.
-		stdin: Option.map(proxy, url => `--proxy '${String.replaceAll("'", `'"'"'`)(url)}'\n`)
+		stdin: Option.map(proxy, url => `--proxy '${String.replaceAll(url, "'", `'"'"'`)}'\n`)
 	}
 }
 
@@ -92,8 +92,8 @@ export function withoutProxy(stderr: string, proxy: string) {
 		Array.filter(String.isNonEmpty),
 		// The whole address goes first, so its parts do not split it.
 		Array.sort(Order.flip(Order.mapInput(Order.Number, String.length))),
-		Array.reduce(String.replace(/^Reading options from STDIN.*\n/u, '')(stderr), (text, secret) =>
-			String.replaceAll(secret, '<proxy>')(text)
+		Array.reduce(String.replace(stderr, /^Reading options from STDIN.*\n/u, ''), (text, secret) =>
+			String.replaceAll(text, secret, '<proxy>')
 		)
 	)
 }

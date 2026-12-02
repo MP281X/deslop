@@ -144,7 +144,7 @@ export function iphoneSession(
 		})
 	)
 
-	const socketUrl = `${String.replace(/^http/u, 'ws')(origins.appOrigin)}${RPC_PATH}`
+	const socketUrl = `${String.replace(origins.appOrigin, /^http/u, 'ws')}${RPC_PATH}`
 	const layerIPhoneSocket = Layer.effect(
 		Socket.Socket,
 		Socket.fromWebSocket(

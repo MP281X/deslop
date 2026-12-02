@@ -82,7 +82,7 @@ const xOEmbed = Effect.fnUntraced(function* (url: URL) {
 
 // A photo post has no oEmbed and yt-dlp cannot read it, but its page under /video/ holds every slide.
 const tikTokPhotos = Effect.fnUntraced(function* (url: URL) {
-	const html = yield* follow(new URL(String.replace('/photo/', '/video/')(url.href)), api, 0)
+	const html = yield* follow(new URL(String.replace(url.href, '/photo/', '/video/')), api, 0)
 	const item = (yield* Effect.mapError(
 		Schema.decodeEffect(Schema.fromJsonString(TikTokPage))(
 			load(html.body)('#__UNIVERSAL_DATA_FOR_REHYDRATION__').text()
@@ -172,7 +172,7 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 
 const xPlan = Effect.fnUntraced(function* (url: URL) {
 	const id = yield* pipe(
-		String.match(/\/status\/(\d+)/u)(url.pathname),
+		String.match(url.pathname, /\/status\/(\d+)/u),
 		Option.flatMap(match => Array.get(match, 1)),
 		Effect.fromOption,
 		Effect.mapError(() => NotesError.make({message: 'The link names no post.'}))

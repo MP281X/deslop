@@ -1,9 +1,8 @@
-import {Command, Component, Router, UiSchema} from '@effect/ui'
-
 import {Array, Boolean, Effect, Function, Option, Redacted, Result, Schema, String, Struct, pipe} from 'effect'
 
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
+import {Command, Component, Router, UiSchema} from 'effect/ui'
 
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -153,7 +152,7 @@ export const update = definition.update({
 		if ($.model.budget === undefined || $.model.busy) return $.model
 		const amount = Option.getOrUndefined(Schema.decodeOption(Schema.FiniteFromString)($.model.budget.amount))
 		// Up to twelve whole digits and cents, so the saved amount reopens as the same digits.
-		if (amount === undefined || Option.isNone(String.match(/^\d{1,12}(?:\.\d{1,2})?$/u)($.model.budget.amount))) {
+		if (amount === undefined || Option.isNone(String.match($.model.budget.amount, /^\d{1,12}(?:\.\d{1,2})?$/u))) {
 			return $.evolve({budget: {...$.model.budget, error: 'Enter a monthly amount in USD.'}})
 		}
 		return $.evolve({busy: true}).run(

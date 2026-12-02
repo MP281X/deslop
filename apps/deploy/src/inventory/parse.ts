@@ -33,7 +33,7 @@ const SIGNALS: Record<number, string> = {
 const [STARTED, , RESTART_SCHEDULED] = APP_LIFECYCLE_MESSAGES
 
 export function appUnitName(name: string) {
-	return !String.endsWith('-update.service')(name) && Option.isSome(String.match(APP_UNIT)(name))
+	return !String.endsWith('-update.service')(name) && Option.isSome(String.match(name, APP_UNIT))
 }
 
 // Exact service names only. A timer listing is not authority to expand a glob, template or option.
@@ -41,7 +41,7 @@ export function jobUnit(name: string) {
 	return (
 		stoppableUnit(name) &&
 		!String.endsWith('@.service')(name) &&
-		Option.isSome(String.match(/^(?:[\w:.@-]|\\x[0-9a-f]{2})+\.service$/u)(name))
+		Option.isSome(String.match(name, /^(?:[\w:.@-]|\\x[0-9a-f]{2})+\.service$/u))
 	)
 }
 
@@ -122,7 +122,7 @@ export function unitFailures(text: string) {
 				[
 					UnitId.make(id),
 					{
-						at: Option.map(Number.parse(String.replace(/^@/u, '')(fields['StateChangeTimestamp'] ?? '')), seconds =>
+						at: Option.map(Number.parse(String.replace(fields['StateChangeTimestamp'] ?? '', /^@/u, '')), seconds =>
 							DateTime.mapEpochMillis(DateTime.makeUnsafe(0), () => seconds * 1000)
 						),
 						// A unit whose start step failed never ran its main process, which leaves its code 0.
@@ -162,7 +162,7 @@ export function socketLine(line: string) {
 		port,
 		// A socket may be inherited or reused; every reported process must agree before it is ownership evidence.
 		processes: pipe(
-			Array.fromIterable(String.matchAll(/\("(.+?)",pid=([0-9]+)/gu)(line)),
+			Array.fromIterable(String.matchAll(line, /\("(.+?)",pid=([0-9]+)/gu)),
 			Array.map(match =>
 				Option.map(Schema.decodeOption(ProcessIdFromString)(match[2] ?? ''), pid => ({name: match[1] ?? '', pid}))
 			),
@@ -181,16 +181,16 @@ export function probeSocket(listener: Option.Option.Value<ReturnType<typeof sock
 		listener.protocol === 'tcp' &&
 		listener.port >= 1024 &&
 		ipv4Reachable(listener.address) &&
-		Option.isNone(String.match(/^(?:postgres|redis|ssh|cloudflared|tailscaled|caddy)$/u)(process))
+		Option.isNone(String.match(process, /^(?:postgres|redis|ssh|cloudflared|tailscaled|caddy)$/u))
 	)
 }
 
 // The service a cgroup path names, and whether a user manager runs it, so a user and a system unit of one name stay apart.
 export function socketUnit(cgroup: string) {
 	return Option.map(
-		Iterable.findLast(String.matchAll(/\/([^/]+\.service)(?=\/|\n|$)/gu)(cgroup), Function.constTrue),
+		Iterable.findLast(String.matchAll(cgroup, /\/([^/]+\.service)(?=\/|\n|$)/gu), Function.constTrue),
 		match => ({
-			scope: Boolean.match(Option.isSome(String.match(/\/user@[0-9]+\.service\/.*\.service(?:\/|\n|$)/u)(cgroup)), {
+			scope: Boolean.match(Option.isSome(String.match(cgroup, /\/user@[0-9]+\.service\/.*\.service(?:\/|\n|$)/u)), {
 				onFalse: Function.constant<ServiceScope>('system'),
 				onTrue: Function.constant<ServiceScope>('user')
 			}),

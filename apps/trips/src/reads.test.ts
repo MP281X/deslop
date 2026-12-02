@@ -53,8 +53,8 @@ it.effect(
 )
 
 const PHONE = {bundle: 'xyz.mp281x.trips.dev', phone: PhoneId.make('phone')} satisfies PushPhone
-const FIRST = String.repeat(64)('a')
-const NEXT = String.repeat(64)('b')
+const FIRST = String.repeat('a', 64)
+const NEXT = String.repeat('b', 64)
 const DROP = AuthError.make({error: 'temporarily_unavailable', message: 'The connection dropped'})
 const DENIAL = AuthError.make({error: 'access_denied', message: 'Refused'})
 

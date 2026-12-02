@@ -474,7 +474,7 @@ export function lengthTest(node: ESTree.BinaryExpression | ESTree.PrivateInExpre
 }
 
 export function matches(regExp: RegExp) {
-	return (text: string) => Option.isSome(String.match(regExp)(text))
+	return (text: string) => Option.isSome(String.match(text, regExp))
 }
 
 const isSchemaOperationName = matches(

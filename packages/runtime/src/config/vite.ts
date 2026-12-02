@@ -77,7 +77,7 @@ export function appBuild(heapMiB: number) {
 			{
 				name: 'house-appearance',
 				transformIndexHtml(html) {
-					if (Option.isNone(String.match(/<html\b[^>]*\bdata-design="house"(?=\s|>)/u)(html))) return []
+					if (Option.isNone(String.match(html, /<html\b[^>]*\bdata-design="house"(?=\s|>)/u))) return []
 					return [
 						{children: FIRST_PAINT, injectTo: 'head', tag: 'style'},
 						...Array.map(Scheme.literals, scheme => ({

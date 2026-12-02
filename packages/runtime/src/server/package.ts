@@ -18,4 +18,4 @@ export const packageMetadata = Effect.gen(function* () {
 	)
 })
 
-export const appName = Effect.map(packageMetadata, metadata => String.replace('@deslop/', '')(metadata.name))
+export const appName = Effect.map(packageMetadata, metadata => String.replace(metadata.name, '@deslop/', ''))

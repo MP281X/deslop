@@ -1,7 +1,7 @@
-import {MarkdownParser} from '@effect/ui/html'
-import type {Markdown} from '@effect/ui/html'
-
 import {Array, Function, Match, Option, Order, Predicate, Result, String, pipe} from 'effect'
+
+import {MarkdownParser} from 'effect/ui/html'
+import type {Markdown} from 'effect/ui/html'
 
 import {webLinksOnly} from '#notes/shared.ts'
 
@@ -47,7 +47,7 @@ export function parseBody(body: string) {
 					Option.flatMap(Array.get(1)),
 					Option.getOrUndefined
 				)
-				if (year === undefined || Option.isNone(String.match(/^\d{4}$/u)(year))) return Result.failVoid
+				if (year === undefined || Option.isNone(String.match(year, /^\d{4}$/u))) return Result.failVoid
 				return Result.succeed({item, year})
 			})
 			if (!Array.isArrayNonEmpty(points) || points.length !== list.items.length) return {blocks: document.blocks}

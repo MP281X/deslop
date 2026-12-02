@@ -1,7 +1,6 @@
-import {Router} from '@effect/ui'
-
 import {Boolean, Effect, Function, Layer, Option, String, pipe} from 'effect'
 
+import {Router} from 'effect/ui'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
 // Where a link opens and what to do once it has: an app's own link can mean more than a path.

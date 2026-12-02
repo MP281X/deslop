@@ -27,7 +27,7 @@ export const followLogs = Effect.fnUntraced(function* (
 	const since = DateTime.toEpochMillis(yield* DateTime.now) / 1000
 	const args = ['--quiet', '--no-pager', '--output=short-iso', `--user-unit=${unit}`]
 	const initial = yield* command('journalctl', [...args, `--lines=${LOG_LINES}`, '--show-cursor'])
-	const cursor = String.match(/(?:^|\n)-- cursor: ([^\n]+)\n?$/u)(initial)
+	const cursor = String.match(initial, /(?:^|\n)-- cursor: ([^\n]+)\n?$/u)
 	const entries = String.trimEnd(
 		Option.match(cursor, {onNone: () => initial, onSome: match => String.slice(0, match.index)(initial)})
 	)

@@ -1,5 +1,3 @@
-import {Command, Component} from '@effect/ui'
-
 import {
 	Array,
 	DateTime,
@@ -15,6 +13,8 @@ import {
 	Random,
 	Stream
 } from 'effect'
+
+import {Command, Component} from 'effect/ui'
 
 import type {CompletedFileError, CompletedFiles} from '@deslop/runtime/iphone/completed-files'
 
@@ -191,7 +191,7 @@ export function layerPageFiles(
 									String.split(new URL(page.src).pathname, '/'),
 									Array.last,
 									Option.filter(name =>
-										Option.isSome(String.match(/^[a-z0-9._-]{1,120}\.(?:avif|gif|heic|jpe?g|png|webp)$/iu)(name))
+										Option.isSome(String.match(name, /^[a-z0-9._-]{1,120}\.(?:avif|gif|heic|jpe?g|png|webp)$/iu))
 									),
 									Option.getOrElse(
 										() =>

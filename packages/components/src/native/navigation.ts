@@ -1,7 +1,8 @@
-import type {View} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Function, Number, Option} from 'effect'
+
+import type {View} from 'effect/ui'
 
 import {DuoDisplay, Hinge} from './duo.ts'
 import {glassToolbar, systemRow, toolbarControl} from './expo-ui.ts'

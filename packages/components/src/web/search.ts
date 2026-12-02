@@ -1,8 +1,8 @@
 import './search.css'
 
-import type {Html} from '@effect/ui/html'
-
 import {String} from 'effect'
+
+import type {Html} from 'effect/ui/html'
 
 import type {SearchOptions} from '#src/shared/search.ts'
 

@@ -1,9 +1,9 @@
-import {Component, Subscription, UiSchema} from '@effect/ui'
-import type {View} from '@effect/ui'
 import type {Native} from '@effect/ui-native'
 
 import {Effect, Option, Predicate, Queue, Record, Stream, pipe} from 'effect'
 
+import {Component, Subscription, UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
 import {addChangeListener, getColorScheme} from 'react-native/Libraries/Utilities/Appearance'
 
 import {designVariables, palettes, Scheme, styles} from '#src/shared/styles.ts'
