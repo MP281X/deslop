@@ -13,7 +13,7 @@ import {FetchHttpClient} from 'effect/http'
 import {parseSync, version} from 'vite'
 
 // oxlint-disable-next-line import/no-relative-parent-imports -- Decode the same OTA manifest the built server reads, without adding a workspace dependency.
-import {IPhoneExport} from '../../packages/runtime/src/config/iphone-export.ts'
+import {IPhoneExport} from '../../packages/runtime/src/shared/iphone-export.ts'
 
 import {measureScope} from './scope.fixture.ts'
 
