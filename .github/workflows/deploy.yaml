@@ -50,6 +50,10 @@ jobs:
         run: vp run check
       - name: Build
         run: vp run build
+      - name: Report build size and local RPC timing
+        timeout-minutes: 2
+        continue-on-error: true
+        run: vp run measure
       - name: Probe each built server's authorization
         run: |
           apps=(auth deploy gateway opm portfolio scope stash trips)

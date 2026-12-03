@@ -246,6 +246,7 @@ export default defineConfig({
 					'vp run fallow'
 				]
 			},
+			measure: {cache: false, command: 'node tools/proof/main.bench.ts'},
 			'prepare:web': {
 				cache: false,
 				command: ['coding-standards app-files', 'vp run --no-cache --filter "./apps/*" configure:web']
