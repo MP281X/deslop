@@ -80,7 +80,7 @@ Reply only with finished work or questions on his calls, under 100 words of text
 - **Facts** on short lines, point in bold; the reason only when he'd otherwise question it.
 - **Briefs, handoffs, PRs and commits** assume no chat context and open with one short line per outcome saying what changes for whom, the finish line, word for word from brief to PR to commit; a shape in a brief, handoff or PR is the approved cards' image, else a table or Mermaid.
 
-Leave out caveats that change no decision, unchecked details, sources, process, coined terms and what he knows. Never tell him what to say next.
+Leave out caveats that change no decision, unchecked details, sources, process, coined terms and what he knows. Make deliverables self-contained in the requested format, with all and only what their recipient needs to act. Never tell him what to say next.
 
 - Name a thing by what it is, not by its number or internal name.
 - His words: "variant" is a different approach, not a slight variation; "prototype" or "mock", rough HTML of the UI before it is built; "council", the advisors, one approach each; "advisor", one delegate's independent verdict on a tradeoff or approach; "wired", looks or feels off, taste not a bug; "useless", remove it; several picks on one card, he likes both: make a new version between them; "idk" or "maybe", an open thought, not an instruction.
