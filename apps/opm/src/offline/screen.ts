@@ -11,6 +11,7 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 
 import type {Manifest} from '#chapters/contract.ts'
 import {PageDevice, SavedChapters} from '#chapters/shared.ts'
+import type {SeriesResumes} from '#chapters/shared.ts'
 import {OpmRoute} from '#library/screen.ts'
 
 export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
@@ -18,6 +19,13 @@ export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 }
 
 const offlineRead = AuthError.make({error: 'temporarily_unavailable', message: SAVED_VIEW})
+
+function rememberedSeries(saved: SavedChapters) {
+	return {
+		...saved.seriesResumes,
+		...(saved.resume !== undefined && {[saved.resume.series]: saved.resume.number})
+	} satisfies SeriesResumes
+}
 
 export const chapterSnapshot = Effect.gen(function* () {
 	const shell = yield* Shell
@@ -71,8 +79,16 @@ export const chapterSnapshot = Effect.gen(function* () {
 					if (!current()) return
 					const before = MutableRef.get(remembered)
 					const same = before.generation === generation
-					const base = Boolean.match(same, {onFalse: () => ({manifests: []}), onTrue: () => before.value})
+					const base = Boolean.match(same, {
+						onFalse: () => SavedChapters.make({manifests: []}),
+						onTrue: () => before.value
+					})
 					const value = {...base, ...patch}
+					if (patch.resume !== undefined) {
+						value.seriesResumes = {...rememberedSeries(base), [patch.resume.series]: patch.resume.number}
+						// Only the iPhone reopens the root itself; the web keeps Back at the index.
+						if (device === undefined) delete value.resume
+					}
 					if (revision !== undefined) {
 						value.manifests = Array.take(
 							[revision, ...Array.filter(base.manifests, item => item.key !== revision.key)],
@@ -111,6 +127,18 @@ export const chapterSnapshot = Effect.gen(function* () {
 			AtomRegistry.AtomRegistry,
 			deviceRegistry
 		),
+		resumes(generation: number) {
+			const stored = MutableRef.get(remembered)
+			if (
+				stored.generation !== generation ||
+				deviceRegistry.get(shell.credentials) !== generation ||
+				deviceRegistry.get(shell.blocked) ||
+				Option.contains(deviceRegistry.get(refusedAtom), generation)
+			) {
+				return {}
+			}
+			return rememberedSeries(stored.value)
+		},
 		shell,
 		withCopy<A, E>(live: Atom.Atom<AsyncResult.AsyncResult<A, E>>, select: (saved: SavedChapters) => A | Absent) {
 			return Atom.readable(

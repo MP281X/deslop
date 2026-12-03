@@ -201,6 +201,7 @@ export function appRows<H, C, S>(
 	ui: DeployUi<H, C, S>
 ) {
 	const details = serviceFacts(host, screen, ui, app)
+	const compact = Boolean.match(app.charted, {onFalse: Function.constUndefined, onTrue: () => ui.processHistory})
 	const now = screen.now
 	const restarts = restartPositions(app.restarts, now).length
 	const marks = Boolean.match(restarts > 1, {
@@ -257,7 +258,20 @@ export function appRows<H, C, S>(
 		}
 	})
 	return [
-		...Boolean.match(ui.machineTable === undefined, {
+		...Option.toArray(
+			Option.map(Option.fromUndefinedOr(compact), draw =>
+				draw(host, {
+					app: app.item.id,
+					...(app.processHistory !== undefined && {history: app.processHistory}),
+					...(screen.machine?.history !== undefined && {machine: screen.machine.history}),
+					name: screen.machine?.name ?? 'Machine',
+					now,
+					range: screen.range,
+					rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track)
+				})
+			)
+		),
+		...Boolean.match(ui.machineTable === undefined && compact === undefined, {
 			onFalse: Array.empty<PaneLeaf<C>>,
 			onTrue: () =>
 				Array.flatMap(charts, chart => {
@@ -265,34 +279,41 @@ export function appRows<H, C, S>(
 					return [chart, ui.rangeControl(host)]
 				})
 		}),
-		...Boolean.match(app.charted && !screen.historyLoading && ui.machineTable === undefined, {
+		...Boolean.match(app.charted && !screen.historyLoading && ui.machineTable === undefined && compact === undefined, {
 			onFalse: () => [],
 			onTrue: () => workloadCharts(host, screen, ui, itemOwner(app.item))
 		}),
 		...historyNotices(host, screen, ui),
 		...details.before,
-		...Boolean.match(ui.machineTable === undefined, {onFalse: () => charts, onTrue: Array.empty<PaneLeaf<C>>}),
+		...Boolean.match(ui.machineTable === undefined || compact !== undefined, {
+			onFalse: () => charts,
+			onTrue: Array.empty<PaneLeaf<C>>
+		}),
 		...sectionRows(
 			host,
 			ui,
 			'processes',
 			'Processes · Last hour',
-			Option.match(Option.fromUndefinedOr(ui.processTable), {
-				onNone: () =>
-					Array.map(processes, process =>
-						ui.row(host, {
-							active: false,
-							depth: process.depth,
-							item: {id: process.id, line: process.line, title: process.title},
-							trailing: ui.view(host, {style: styles.titleLine}, [
-								ui.view(host, {style: {...PROCESS_FIGURE, width: 62}}, [ui.metric(host, {value: process.cpu})]),
-								ui.view(host, {style: {...PROCESS_FIGURE, width: 64}}, [ui.metric(host, {value: process.memory})]),
-								process.trend
-							])
-						})
-					),
-				onSome: table =>
-					Array.match(processes, {onEmpty: Array.empty<PaneLeaf<C>>, onNonEmpty: rows => [table(host, rows)]})
+			Boolean.match(compact !== undefined, {
+				onFalse: () =>
+					Option.match(Option.fromUndefinedOr(ui.processTable), {
+						onNone: () =>
+							Array.map(processes, process =>
+								ui.row(host, {
+									active: false,
+									depth: process.depth,
+									item: {id: process.id, line: process.line, title: process.title},
+									trailing: ui.view(host, {style: styles.titleLine}, [
+										ui.view(host, {style: {...PROCESS_FIGURE, width: 62}}, [ui.metric(host, {value: process.cpu})]),
+										ui.view(host, {style: {...PROCESS_FIGURE, width: 64}}, [ui.metric(host, {value: process.memory})]),
+										process.trend
+									])
+								})
+							),
+						onSome: table =>
+							Array.match(processes, {onEmpty: Array.empty<PaneLeaf<C>>, onNonEmpty: rows => [table(host, rows)]})
+					}),
+				onTrue: Array.empty<PaneLeaf<C>>
 			})
 		),
 		...details.after,

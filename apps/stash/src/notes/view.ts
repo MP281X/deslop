@@ -7,13 +7,7 @@ import type {Reader, StashScreen} from '#app'
 
 // The parts of a note the hosts draw differently.
 export type ReaderUi<H, C> = {
-	article?: (
-		host: H,
-		title: string,
-		body: readonly PaneLeaf<C>[],
-		pictures: PaneLeaf<C> | Absent,
-		related: PaneLeaf<C> | Absent
-	) => PaneLeaf<C>
+	article: (host: H, note: Reader, body: readonly PaneLeaf<C>[], pictures: PaneLeaf<C> | Absent) => PaneLeaf<C>
 	body: (host: H, screen: StashScreen, raw: string) => PaneLeaf<C>
 	denied: (host: H) => PaneLeaf<C>
 	loadingNote: (host: H) => PaneLeaf<C>
@@ -32,13 +26,12 @@ export function reportActions<H, C, S>(host: H, screen: StashScreen, ui: Pick<Co
 	]
 }
 
-// An open note: its source and time, takeaway, tags and body, then the notes that share a tag.
+// An open note: the original clipping, source and time, title, takeaway, body and tags.
 export function readerOf<H, C>(
 	host: H,
 	screen: StashScreen,
 	ui: ReaderUi<H, C>,
-	note: Reader,
-	related: PaneLeaf<C> | Absent
+	note: Reader
 ): PaneContent<PaneLeaf<C>> {
 	if (note.denied) return ui.denied(host)
 	const pictures = pipe(
@@ -52,12 +45,12 @@ export function readerOf<H, C>(
 		Option.liftPredicate(String.isNonEmpty),
 		Option.map(text => ui.summary(host, text))
 	)
+	const tags = pipe(
+		note,
+		Option.liftPredicate(item => Array.isReadonlyArrayNonEmpty(item.tags)),
+		Option.map(item => ui.tags(host, screen, item.tags))
+	)
 	const details = [
-		pipe(
-			note,
-			Option.liftPredicate(item => Array.isReadonlyArrayNonEmpty(item.tags)),
-			Option.map(item => ui.tags(host, screen, item.tags))
-		),
 		Option.map(Option.fromUndefinedOr(note.body), raw => ui.body(host, screen, raw)),
 		pipe(
 			note,
@@ -66,19 +59,5 @@ export function readerOf<H, C>(
 		),
 		Option.map(Option.fromUndefinedOr(note.retry), text => ui.retry(host, screen, text))
 	]
-	if (ui.article !== undefined) {
-		return ui.article(
-			host,
-			note.title,
-			Array.getSomes([status, summary, ...details]),
-			Option.getOrUndefined(pictures),
-			related
-		)
-	}
-	return Array.getSomes([
-		Option.some(ui.meta(host, note)),
-		...Option.match(summary, {onNone: () => [pictures, status], onSome: () => [status, summary, pictures]}),
-		...details,
-		Option.fromUndefinedOr(related)
-	])
+	return ui.article(host, note, Array.getSomes([status, summary, ...details, tags]), Option.getOrUndefined(pictures))
 }

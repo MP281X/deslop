@@ -31,6 +31,7 @@ export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 			onTrue: () => `${gibOf(used)} / ${gibOf(total)} GiB`
 		}),
 		diskReadings: diskReadings(total, history),
+		history,
 		memory: Option.match(Option.fromUndefinedOr(latest), {
 			onNone: Function.constant('—'),
 			onSome: sample => `${gibOf(sample.memoryUsed)} / ${gibOf(sample.memoryTotal)} GiB`

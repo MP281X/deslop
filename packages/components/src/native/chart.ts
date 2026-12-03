@@ -61,6 +61,42 @@ const PlotNode = Mount.make(
 		)
 )
 
+export function plotPointer<M>(
+	plot: Native.ViewElement<M, never, Native.ViewEvents, 'view'>,
+	leftInset = 0,
+	rightInset = 0
+) {
+	const node = MutableRef.make<NativeHost.NativeNode | Absent>(undefined)
+	return {
+		element: plot.onMount(
+			PlotNode({
+				capture: target => {
+					MutableRef.set(node, target)
+				}
+			})
+		),
+		point(gesture: Gesture) {
+			const target = MutableRef.get(node)
+			if (gesture.numberActiveTouches !== 1 || target?.shadow === undefined) return undefined
+			const rect = target.host.ui.getBoundingClientRect(target.shadow, true)
+			if (Predicate.isNullish(rect)) return undefined
+			const [x = 0, y = 0, width = 0, height = 0] = rect
+			const length = width - leftInset - rightInset
+			if (length <= 0) return undefined
+			const left = x + leftInset
+			const right = left + length
+			function outsideX(position: number) {
+				return position < left || position > right
+			}
+			return {
+				fraction: (gesture.moveX - x - leftInset) / length,
+				inside: !(outsideX(gesture.moveX) || gesture.moveY < y || gesture.moveY > y + height),
+				startedInsideX: !outsideX(gesture.x0)
+			}
+		}
+	}
+}
+
 const Scrub = Native.component({
 	message: PointMessage,
 	model: Schema.UndefinedOr(Schema.Finite),
@@ -71,40 +107,20 @@ const Scrub = Native.component({
 		at,
 		track: p.part('view', (plot, points: ReturnType<typeof historyPoints>) => {
 			if (Array.isArrayEmpty(points)) return plot
-			const node = MutableRef.make<NativeHost.NativeNode | Absent>(undefined)
-			const element = plot.onMount(
-				PlotNode({
-					capture: target => {
-						MutableRef.set(node, target)
-					}
-				})
-			)
+			const pointer = plotPointer(plot)
 			function picked(gesture: Gesture) {
-				const target = MutableRef.get(node)
-
-				if (gesture.numberActiveTouches !== 1 || target?.shadow === undefined) return undefined
-				const rect = target.host.ui.getBoundingClientRect(target.shadow, true)
-				if (Predicate.isNullish(rect)) return undefined
-				const [x = 0, y = 0, width = 0, height = 0] = rect
-				if (
-					width <= 0 ||
-					gesture.moveX < x ||
-					gesture.moveX > x + width ||
-					gesture.moveY < y ||
-					gesture.moveY > y + height
-				) {
-					return undefined
-				}
+				const position = pointer.point(gesture)
+				if (position === undefined || !position.inside) return undefined
 				return pipe(
-					pointNear(points, ((gesture.moveX - x) / width) * PERCENT),
+					pointNear(points, position.fraction * PERCENT),
 					Option.map(point => point.at),
 					Option.getOrUndefined
 				)
 			}
 			return Pan(
-				{view: element},
+				{view: pointer.element},
 				{
-					element,
+					element: pointer.element,
 					onCancel: () => PointMessage.Point({}),
 					onEnd: () => PointMessage.Point({}),
 					onMove: gesture => {

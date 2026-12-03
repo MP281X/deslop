@@ -1,11 +1,11 @@
-import {Schema, String} from 'effect'
+import {Schema, String, Struct} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {AuthError, RpcAuth, User} from '@deslop/runtime/shared/auth'
 
-export const KEY_MESSAGE = 'Enter an OpenCode (oc_sk_), Anthropic (sk-ant-), or OpenAI (sk-) key.'
+const KEY_MESSAGE = 'Enter an OpenCode (oc_sk_), Anthropic (sk-ant-), or OpenAI (sk-) key.'
 export type AiProvider = typeof AiProvider.Type
 export const AiProvider = Schema.Literals(['opencode', 'anthropic', 'openai'])
 export type AiKeySecret = typeof AiKeySecret.Type
@@ -36,6 +36,7 @@ export const AiProxyRpcs = RpcGroup.make(
 
 // One person's provider credential; the secret never returns to the page.
 export class AiKey extends Model.Class<AiKey>('AiKey')({
+	keyId: Schema.NonEmptyString,
 	last4: Schema.String,
 	lastStatus: Model.FieldOption(Schema.Int),
 	owner: Model.Sensitive(User.fields.id),
@@ -44,6 +45,9 @@ export class AiKey extends Model.Class<AiKey>('AiKey')({
 }) {
 	static readonly table = 'ai_keys'
 }
+
+export type AiKeyIdentity = typeof AiKeyIdentity.Type
+export const AiKeyIdentity = Schema.Struct(Struct.pick(AiKey.fields, ['keyId', 'owner', 'provider']))
 
 // A request Gateway answers itself, without reaching the provider.
 export class AiRefusalError extends Schema.TaggedError<AiRefusalError>()('AiRefusalError', {

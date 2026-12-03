@@ -48,22 +48,6 @@ function Button<M>(h: Html.H<M>, options: ButtonOptions) {
 	)
 }
 
-export function ArticleReader<M>(
-	h: Html.H<M>,
-	title: string,
-	body: readonly PaneLeaf<View.Input<M>>[],
-	pictures: PaneLeaf<View.Input<M>> | Absent,
-	related: PaneLeaf<View.Input<M>> | Absent
-) {
-	return h.div
-		.class('design-article-reader')
-		.children(
-			h.article.children(h.h1.class('design-detail-title').children(title), body),
-			pictures,
-			related !== undefined && h.aside.attr('aria-label', 'Related notes').children(related)
-		)
-}
-
 export function ArticleActions<M>(h: Html.H<M>, actions: readonly ToolbarAction[], choose: ToolbarOptions['choose']) {
 	const [ordinary, destructive] = pipe(
 		actions,
@@ -159,40 +143,6 @@ export function NamedActions<M>(h: Html.H<M>, items: readonly ToolbarMenuItem[],
 		.children(
 			Array.map(items, item =>
 				choose(ControlButton(h, item.disabled).key(item.id).children(item.label), 'click', () => item.id)
-			)
-		)
-}
-
-export function Timeline<M>(
-	h: Html.H<M>,
-	label: string,
-	steps: readonly {
-		title: string
-		time?: string | Absent
-		was?: string | Absent
-		line: string
-		problem: boolean
-		actions?: readonly ToolbarMenuItem[]
-	}[],
-	choose: ToolbarOptions['choose'],
-	notices: readonly PaneLeaf<View.Input<M>>[]
-) {
-	return h.section
-		.class('design-timeline')
-		.children(
-			h.h2.children(label),
-			notices,
-			h.ol.children(
-				Array.map(steps, (step, index) =>
-					h.li
-						.key(`${index}`)
-						.children(
-							h.time.children(step.was !== undefined && h.del.children(step.was), step.time),
-							h.i.attr('aria-hidden', 'true').class('design-step-dot', step.problem && 'design-step-alert'),
-							h.div.children(h.b.children(step.title), h.small.children(step.line)),
-							NamedActions(h, step.actions ?? [], choose)
-						)
-				)
 			)
 		)
 }

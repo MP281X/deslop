@@ -36,7 +36,17 @@ import {
 import {boardOf, flightIndex, openedFlight} from './connections/shared.ts'
 import {boardingPass} from './pass/screen.ts'
 import {ImportBooking, Run} from './reads.ts'
-import {Dialog, Message, ownerOf, offerAirport, definition, update} from './workspace/screen.ts'
+import {
+	Dialog,
+	Message,
+	ownerOf,
+	offerAirport,
+	definition,
+	update,
+	airportAction,
+	deleteAction,
+	toolbarButton
+} from './workspace/screen.ts'
 
 import type {FlightId, TravelTime} from '#flights/contract.ts'
 import {bookingFile, emptyBooking, hasDraft, shownBoard} from '#flights/screen.ts'
@@ -44,7 +54,7 @@ import type {TicketSelection} from '#flights/screen.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import type {TravelQuestion} from '#itinerary/screen.ts'
-import {airportAction, deleteAction, itinerary, toolbarButton, travelPrompts} from '#itinerary/screen.ts'
+import {itinerary, travelPrompts} from '#itinerary/screen.ts'
 import {nextBoardOf} from '#itinerary/shared.ts'
 import type {TrackerPull} from '#tracking/screen.ts'
 import {CheckTracker, gateCutover} from '#tracking/screen.ts'

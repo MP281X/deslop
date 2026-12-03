@@ -4,22 +4,21 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 import type {Mount} from 'effect/ui'
 
-import {chooseToolbar} from '@deslop/components/model'
-import type {ToolbarAction} from '@deslop/components/model'
+import {chooseToolbar, type ToolbarAction} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {OpenUrl, observeRead, readState, slide} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CopyTrace, ScopeReads, ScopeRoute, rangeOf, tracePath} from '#reads'
-import type {Search} from '#reads'
+import {CopyTrace, ScopeReads, ScopeRoute, rangeOf, tracePath, type Search} from '#reads'
 
 import {
 	logSearch,
 	activeOperationId,
 	appChoices,
 	controls,
+	directorySource,
 	operationRows,
 	parentSearch,
 	routeDepth,
@@ -31,15 +30,13 @@ import {
 	Model,
 	OVERVIEW_NOTICE,
 	diagnosticsFor,
-	openedSearch,
 	pickedTraceOf,
 	searchForRange,
 	selectionFor,
 	traceReadOf
 } from '#operations/screen.ts'
 import type {scopeNavigation} from '#operations/screen.ts'
-import type {SpanId, SpanLocator, TraceId} from '#telemetry/contract.ts'
-import {TraceRead} from '#telemetry/contract.ts'
+import {TraceRead, type SpanId, type SpanLocator, type TraceId} from '#telemetry/contract.ts'
 import type {LogDirection, LogScope} from '#telemetry/screen.ts'
 import {
 	changePage,
@@ -98,7 +95,8 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 		}),
 		parts: (p, model) => {
 			const selected = selectionFor(model)
-			const operations = operationRows(AsyncResult.value(model.overview), selected.source)
+			const directory = directorySource(model.route.search)
+			const operations = operationRows(AsyncResult.value(model.overview), directory)
 			const active = activeOperationId(selected.activeKey)
 			const trace = Option.map(selected.activeTrace, current => `trace:${current.id}`)
 			const depth = routeDepth(model.route, iphone)
@@ -126,7 +124,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 			const placeActionsInDetail = opened && Option.isNone(failure)
 			return {
 				activeTrace: Option.getOrUndefined(trace),
-				apps: appChoices(model.knownSources, source),
+				apps: appChoices(model.knownSources, directory),
 				closePicker: p.part((el, event: string) => el.on(event, () => Message.Picker({open: false}))),
 				copyFeedback: model.copyFeedback,
 				defaultId: Option.getOrUndefined(active),
@@ -156,6 +154,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 					})
 				],
 				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
+				directorySource: Option.getOrUndefined(directory),
 				failure,
 				inspecting: Option.isSome(selected.pickedSpan),
 				interactiveRange: model.interactiveRange === true,
@@ -219,7 +218,6 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 						})
 					)
 				},
-				showSourceTabs: !iphone,
 				signOutAccount:
 					Option.getOrUndefined(Option.filter(AsyncResult.value(model.account), viewer => viewer.signOut))?.name ??
 					(model.savedSignOut === true || undefined),
@@ -292,13 +290,16 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 					)
 				}
 				if (message.id === 'back' || message.id === 'dismissed') return back($, message.id === 'dismissed')
+				if (message.id === 'all-apps') {
+					return navigate($.evolve({picking: false}), sourceSearch($.model.route.search, Option.none()))
+				}
 				if (String.startsWith(message.id, 'app:')) {
 					return pipe(
 						[...$.model.knownSources, ...Option.toArray($.model.route.search.source)],
 						Array.findFirst(app => message.id === `app:${app}`),
 						Option.match({
 							onNone: () => $.model,
-							onSome: app => navigate($.evolve({picking: false}), sourceSearch(openedSearch($.model), app))
+							onSome: app => navigate($.evolve({picking: false}), sourceSearch($.model.route.search, Option.some(app)))
 						})
 					)
 				}
@@ -336,7 +337,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				if (page === undefined) return $.model
 				return $.evolve({diagnostics: {...$.model.diagnostics, [message.scope]: changePage(page, message.direction)}})
 			},
-			LogTarget: ($, message) => navigate($, logSearch(openedSearch($.model), message), 'select'),
+			LogTarget: ($, message) => navigate($, logSearch($.model.route.search, message), 'select'),
 			OpenLink: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 			Operation: ($, message) =>
 				navigate(

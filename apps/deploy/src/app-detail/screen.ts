@@ -297,6 +297,7 @@ export function appDetail(
 		jobs: Array.map(jobs, job => ({...listItem(job, now), menu: context.menu(job)})),
 		memory: shown(figures.memory, memoryOf),
 		name: workloadName(item),
+		processHistory: app,
 		processHistoryAvailable: app !== undefined && Option.isNone(app.processError),
 		processes: Boolean.match(charted, {onFalse: () => [], onTrue: () => processRows(item, now, app)}),
 		readings,

@@ -5,13 +5,14 @@ import {
 	ChapterEntry,
 	ChapterIdentity,
 	ChapterKey,
+	ChapterNumber,
 	Manifest,
 	ProgressPoint,
 	ProgressVersion,
 	ReadingTurn,
 	keyOf
 } from './contract.ts'
-import type {ChapterList, ChapterNumber, ProgressEvent, ReadingChapter} from './contract.ts'
+import type {ChapterList, ProgressEvent, ReadingChapter} from './contract.ts'
 
 // The chapters the reader shows, the chapter in view and those it finished. Once opened, the strip only grows at its end, so revisions and filled gaps cannot move existing pages.
 export function bookOf(size: {height: number; width: number}) {
@@ -101,12 +102,19 @@ export function savedPage(chapter?: ChapterList[number]) {
 export type Progress = typeof Progress.Type
 export const Progress = Schema.Struct({...ProgressVersion.fields, positions: Schema.HashMap(ChapterKey, ProgressPoint)})
 
+export type SeriesResumes = typeof SeriesResumes.Type
+export const SeriesResumes = Schema.Struct({
+	manga: Schema.optionalKey(ChapterNumber),
+	webcomic: Schema.optionalKey(ChapterNumber)
+})
+
 export type SavedChapters = typeof SavedChapters.Type
 export const SavedChapters = Schema.Struct({
 	catalogue: Schema.optionalKey(Schema.Array(ChapterEntry)),
 	manifests: Schema.Array(Manifest),
 	progress: Schema.optionalKey(Schema.toCodecJson(Progress)),
-	resume: Schema.optionalKey(ChapterIdentity)
+	resume: Schema.optionalKey(ChapterIdentity),
+	seriesResumes: Schema.optionalKey(SeriesResumes)
 })
 
 type Place = typeof Place.Type

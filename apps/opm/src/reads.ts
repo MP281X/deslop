@@ -181,6 +181,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			)
 		}),
 		reopen: snapshot.reopen,
+		resumes: snapshot.resumes.bind(snapshot),
 		signedInAtom,
 		writesAtom
 	}

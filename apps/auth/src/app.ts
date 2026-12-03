@@ -132,7 +132,8 @@ const Screen = Component.define({
 				kind: 'directory',
 				loading: true,
 				selection: open,
-				toolbar: {actions: [], choose}
+				toolbar: {actions: [], choose},
+				waitingOnly: false
 			} as const
 		}
 		if (viewer === undefined || viewer.role === 'Waiting') {
@@ -152,7 +153,7 @@ const Screen = Component.define({
 			} as const
 		}
 		const account = problem(model.account, 'account')
-		const selectedPerson = selectedDetail(model, viewer, selected, account)
+		const selectedPerson = selectedDetail(model, viewer, selected, account, now)
 		if (viewer.role !== 'Admin') {
 			return {
 				...answered,
@@ -185,7 +186,8 @@ const Screen = Component.define({
 			kind: 'directory',
 			loading: AsyncResult.isInitial(model.people),
 			selection: {...open, id: Boolean.match(hidden, {onFalse: () => open.id, onTrue: Function.constUndefined})},
-			toolbar: {actions: [filterAction(model.waitingOnly)], choose}
+			toolbar: {actions: [filterAction(model.waitingOnly)], choose},
+			waitingOnly: model.waitingOnly
 		} as const
 	},
 	subscriptions: $ => {

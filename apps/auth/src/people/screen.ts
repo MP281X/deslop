@@ -14,6 +14,8 @@ import {AuthReadFailure, Reader, readValue} from '#reads'
 import {PeopleReadError, Person} from './contract.ts'
 import type {Account} from './contract.ts'
 
+import type {SessionLabel} from '#sessions/screen.ts'
+
 const PeopleRead = AsyncResult.Schema({
 	error: Schema.Union([AuthReadFailure, PeopleReadError]),
 	success: Schema.Array(Person)
@@ -60,7 +62,7 @@ export type Avatar = typeof Mark.cases.Avatar.Type
 export type AuthRow = {
 	item: RowData
 	mark: Mark
-	session?: {address: string; device: string}
+	session?: SessionLabel
 	answers?: readonly AdmissionItem[]
 	current?: boolean
 }
@@ -70,6 +72,15 @@ export type Group = {title: string; entries: readonly Entry[]}
 
 // What a detail pane holds: the person's headline, its cards and the notices below them.
 export type Detail = {person?: AuthRow; groups: readonly Group[]; notes: readonly Entry[]}
+
+// Until the first read settles, a person not yet known shows no placeholder cards.
+export function withoutColdPlaceholders(detail: Detail, cold: boolean): Detail {
+	if (!cold || detail.person !== undefined) return detail
+	return {
+		...detail,
+		groups: Array.filter(detail.groups, card => Array.some(card.entries, entry => entry.kind !== 'skeleton'))
+	}
+}
 
 export type RetryTarget = typeof RetryTarget.Type
 const RetryTarget = Schema.Union([Reader, Schema.Literal('sign-out')])

@@ -20,10 +20,10 @@ import {
 	Semaphore,
 	Stream,
 	String,
-	Struct,
 	pipe
 } from 'effect'
 
+import {SecureRandom} from 'effect/crypto'
 import {
 	FetchHttpClient,
 	Headers,
@@ -42,7 +42,7 @@ import {AuthError, failureOptions} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {admit} from './admission.ts'
-import {AiKey, AiKeyItem, AiProvider, AiRefusalError, JsonBody, keyProvider} from './contract.ts'
+import {AiKey, AiKeyIdentity, AiKeyItem, AiProvider, AiRefusalError, JsonBody, keyProvider} from './contract.ts'
 import type {AiSetKey} from './contract.ts'
 import {prepareInference} from './inference.ts'
 import {migrations} from './migrations.ts'
@@ -132,6 +132,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 		const reactivity = yield* Reactivity.Reactivity
 		const withReactivity = Effect.provideService(Reactivity.Reactivity, reactivity)
 		const auth = yield* Auth
+		const random = yield* SecureRandom.SecureRandom
 		// Each exchange belongs to its request's scope, so a caller that leaves before reading the answer aborts it too; a redirect is never followed past the provider, and Gateway's trace ids stay here.
 		const client = pipe(
 			yield* HttpClient.HttpClient,
@@ -165,11 +166,11 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 		})
 		// Only a changed status writes, and only on the key that answered, never its replacement.
 		const markKey = SqlSchema.findOneOption({
-			Request: Schema.Struct(Struct.pick(AiKey.fields, ['lastStatus', 'owner', 'secret'])),
+			Request: Schema.Struct({...AiKeyIdentity.fields, lastStatus: AiKey.fields.lastStatus}),
 			Result: Schema.Struct({provider: AiProvider}),
 			execute: request => sql`
 				UPDATE ${sql(AiKey.table)} SET lastStatus = ${request.lastStatus}
-				WHERE owner = ${request.owner} AND secret = ${request.secret}
+				WHERE owner = ${request.owner} AND provider = ${request.provider} AND keyId = ${request.keyId}
 				AND lastStatus IS NOT ${request.lastStatus}
 				RETURNING provider
 			`
@@ -208,6 +209,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 							402
 						)
 					}
+					const key = AiKeyIdentity.make({keyId: foundKey.keyId, owner: foundKey.owner, provider: foundKey.provider})
 					yield* admit(admission)
 					const sent = yield* prepareInference(request, rest)
 					const forwarded = kept(request.headers, REQUEST_HEADERS, REQUEST_PREFIXES[provider])
@@ -236,7 +238,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					// Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
 					yield* Effect.ignore(
 						pipe(
-							markKey({lastStatus: Option.some(response.status), owner: person.success.id, secret: foundKey.secret}),
+							markKey({...key, lastStatus: Option.some(response.status)}),
 							Effect.tap(row => {
 								if (Option.isNone(row)) return Effect.void
 								return reactivity.invalidate({aiKeys: [person.success.id]})
@@ -246,8 +248,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						{log: 'Warn', message: 'AI key status could not be saved'}
 					)
 					const meter = yield* metering.observe(
-						foundKey.owner,
-						provider,
+						key,
 						{app: Schema.decodeUnknownOption(AiApp)(request.headers[AI_APP_HEADER]), at: now, model: sent.model},
 						{
 							accepted: response.status >= 200 && response.status < 300,
@@ -293,6 +294,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				yield* Effect.annotateCurrentSpan('userId', id)
 				return yield* pipe(
 					saveKey({
+						keyId: yield* random.uuidV4(),
 						last4: String.slice(Redacted.value(input.secret), -4),
 						lastStatus: Option.none(),
 						owner: id,

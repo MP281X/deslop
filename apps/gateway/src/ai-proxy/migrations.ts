@@ -141,5 +141,20 @@ export const migrations = {
 		CREATE TABLE monthly_budgets (owner TEXT NOT NULL, month TEXT NOT NULL, spendSource TEXT NOT NULL,
 			amount REAL NOT NULL CHECK (amount >= 0), PRIMARY KEY (owner, month, spendSource)) STRICT
 	`
-	)
+	),
+	'0011_ai_key_usage': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`CREATE TABLE ai_keys_new (
+			owner TEXT NOT NULL, provider TEXT NOT NULL CHECK (provider IN ('opencode', 'anthropic', 'openai')),
+			secret TEXT NOT NULL, last4 TEXT NOT NULL, lastStatus INTEGER,
+			keyId TEXT NOT NULL CHECK (length(keyId) > 0),
+			PRIMARY KEY (owner, provider)
+		) STRICT, WITHOUT ROWID`
+		yield* sql`INSERT INTO ai_keys_new (owner, provider, secret, last4, lastStatus, keyId)
+			SELECT owner, provider, secret, last4, lastStatus, lower(hex(randomblob(16))) FROM ai_keys`
+		yield* sql`DROP TABLE ai_keys`
+		yield* sql`ALTER TABLE ai_keys_new RENAME TO ai_keys`
+		// Earlier calls stay in provider totals but cannot be assigned to any key.
+		yield* sql`ALTER TABLE ai_calls ADD COLUMN keyId TEXT`
+	})
 }

@@ -8,7 +8,7 @@ import type {AppScreen} from '@deslop/runtime/client/shell'
 
 import {ScopeRoute} from '#reads'
 
-import {Message, scopeNavigation} from '#operations/screen.ts'
+import {scopeNavigation} from '#operations/screen.ts'
 import {screenFor} from '#workspace/screen.ts'
 
 export type ScopeScreen = Omit<AppScreen<Component.Headless.Parts<ReturnType<typeof screenFor>>>, 'toolbar'> & {
@@ -68,9 +68,4 @@ export function scopeApp(iphone: boolean) {
 			})
 		})
 	}
-}
-
-// The page measures the waterfall's width, which sizes its bars.
-export function resized(width: number) {
-	return Message.Resize({width})
 }

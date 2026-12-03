@@ -58,6 +58,7 @@ const RouteSpan = pipe(
 )
 
 const fields = {
+	all: Schema.optionalKey(Schema.Literal('1')),
 	operation: Schema.OptionFromOptionalKey(Schema.String),
 	pane: Schema.OptionFromOptionalKey(Schema.Literals(['Traces', 'Trace', 'Span'])),
 	range: Schema.OptionFromOptionalKey(TimeFrame),
@@ -148,11 +149,7 @@ export function openingApp(overview: ListOverview) {
 }
 
 type SavedScope = typeof SavedScope.Type
-const SavedScope = Schema.Struct({
-	overview: ListOverview,
-	range: TimeFrame,
-	source: Schema.OptionFromOptionalKey(AppName)
-})
+const SavedScope = Schema.Struct({overview: ListOverview, range: TimeFrame})
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
@@ -179,21 +176,12 @@ const makeReads = Effect.fnUntraced(function* () {
 						operations: Array.map(app.operations, Struct.assign({traces: []}))
 					}))
 				},
-				range,
-				source: openingApp(current)
+				range
 			}
 		},
 		{
-			route: (route, copy) =>
-				ScopeRoute.Home({
-					search: {
-						...route.search,
-						pane: Option.none(),
-						source: Option.orElse(route.search.source, () => copy.source),
-						span: Option.none(),
-						trace: Option.none()
-					}
-				})
+			route: route =>
+				ScopeRoute.Home({search: {...route.search, pane: Option.none(), span: Option.none(), trace: Option.none()}})
 		}
 	)
 	return {

@@ -23,17 +23,7 @@ import type {View} from 'effect/ui'
 import {BrowserHost, Html} from 'effect/ui/html'
 
 import type {PaneLeaf} from '@deslop/components/model'
-import {
-	Layout,
-	ListDetail,
-	Notice,
-	Search,
-	Toolbar,
-	WatchLayout,
-	ReadStatus,
-	workbenchStyles,
-	webStyle
-} from '@deslop/components/web'
+import {Layout, Notice, Search, Toolbar, WatchLayout} from '@deslop/components/web'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
@@ -44,9 +34,11 @@ import {Workspace} from '#view'
 import type {OpmUi} from '#view'
 
 import {ChapterKey} from '#chapters/contract.ts'
+import {PORTRAITS} from '#chapters/view.ts'
 import {OpmRoute} from '#library/screen.ts'
 import {Chapters, PageShape, chapterDrawing} from '#library/view.ts'
-import {imaged, resized} from '#navigation/screen.ts'
+import {imaged, readerSized, resized} from '#navigation/screen.ts'
+import {spreadFrame} from '#reader/screen.ts'
 
 // The list scrolls in the nearest ancestor that scrolls: the page's list pane, or the pane beside the reader.
 function scrollerOf(node: HTMLElement): Option.Option<HTMLElement> {
@@ -151,10 +143,10 @@ const observeCovers = Effect.fnUntraced(function* (
 
 const ListPosition = Mount.makeStream(
 	'Opm/ListPosition',
-	{args: {active: Schema.Boolean, id: Schema.String}},
+	{args: {id: Schema.String}},
 	(node: unknown, _initial, changes) =>
 		Stream.switchMap(changes, state => {
-			if (!(node instanceof HTMLElement) || !state.active) return Stream.empty
+			if (!(node instanceof HTMLElement)) return Stream.empty
 			return Stream.callback<readonly ChapterKey[]>(queue => observeCovers(node, state.id, queue))
 		})
 )
@@ -164,58 +156,75 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 	...chapterDrawing,
 	chapters: (h, library) => h.lazy(Chapters, library, ListPosition),
 	mark,
-	reader: <M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) =>
-		screen
-			.pointer(screen.pointer(screen.pointer(h.div, 'pointerdown'), 'pointerup'), 'pointercancel')
+	reader: <M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) => {
+		const tracks = Option.map(Option.fromUndefinedOr(spreadFrame(screen.pages, screen.readerSize)), frame => {
+			const width = frame.left.width + frame.right.width
+			const available = `min(calc(100% - var(--reader-seam)), ${width}px)`
+			return `calc(${available} * ${frame.left.width / width}) calc(${available} * ${frame.right.width / width})`
+		})
+		const pointer = screen.pointer(screen.pointer(screen.pointer(h.div, 'pointerdown'), 'pointerup'), 'pointercancel')
+		return screen
+			.watch(
+				screen.choose(pointer, 'keydown', event => {
+					if (!Predicate.hasProperty(event, 'key')) return undefined
+					if (event.key === 'ArrowLeft') return 'next-page'
+					if (event.key === 'ArrowRight') return 'previous-page'
+					return undefined
+				}),
+				Mount.map(WatchLayout({}), readerSized)
+			)
 			.key(reader.id)
 			.class('design-book-reader-reader design-detail')
+			.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight', 'aria-label': reader.title, tabindex: '0'})
 			.children(
 				!reader.ready &&
 					Boolean.match(reader.waiting, {
-						onFalse: () =>
-							h.p.style(webStyle(workbenchStyles.line)).attr('role', 'status').children('Chapter unavailable'),
+						onFalse: () => h.p.attr('role', 'status').children('Chapter unavailable'),
 						onTrue: () =>
 							h.div
 								.class('design-book-reader-page-placeholder')
 								.attrs({'aria-busy': 'true', 'aria-label': 'Loading chapter', role: 'status'})
 					}),
-				h.div.class('design-book-reader-paper').children(
-					Array.map(screen.pages, page =>
-						h.div
-							.key(`${page.index}`)
-							.class('design-book-reader-leaf')
-							.attrs({
-								'data-side': page.side,
-								hidden: Boolean.match(page.visible, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
-							})
-							.children(
-								Boolean.match(page.failed, {
-									onFalse: () =>
-										screen
-											.watch(
-												h.img,
-												Mount.map(PageShape({}), aspect => imaged(page.index, page.src, aspect))
-											)
-											.key(page.src)
-											.attrs({
-												alt: `Page ${page.index + 1}`,
-												draggable: 'false',
-												referrerpolicy: 'no-referrer',
-												src: page.src
-											}),
-									onTrue: () =>
-										screen
-											.retryPage(h.button, 'click', page.src)
-											.class('design-control design-book-reader-retry-page')
-											.attr('type', 'button')
-											.style(webStyle(workbenchStyles.control))
-											.on('pointerdown', Function.constUndefined)
-											.children('Retry')
+				h.div
+					.class('design-book-reader-paper')
+					.style({'--spread-columns': Option.getOrUndefined(tracks)})
+					.children(
+						Array.map(screen.pages, page =>
+							h.div
+								.key(`${page.index}`)
+								.class('design-book-reader-leaf')
+								.attrs({
+									'data-side': page.side,
+									hidden: Boolean.match(page.visible, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
 								})
-							)
+								.children(
+									Boolean.match(page.failed, {
+										onFalse: () =>
+											screen
+												.watch(
+													h.img,
+													Mount.map(PageShape({}), aspect => imaged(page.index, page.src, aspect))
+												)
+												.key(page.src)
+												.attrs({
+													alt: `Page ${page.index + 1}`,
+													draggable: 'false',
+													referrerpolicy: 'no-referrer',
+													src: page.src
+												}),
+										onTrue: () =>
+											screen
+												.retryPage(h.button, 'click', page.src)
+												.class('design-control design-book-reader-retry-page')
+												.attr('type', 'button')
+												.on('pointerdown', Function.constUndefined)
+												.children('Retry')
+									})
+								)
+						)
 					)
-				)
-			),
+			)
+	},
 	stage: (h, screen, parts) =>
 		screen
 			.watch(
@@ -224,65 +233,65 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 			)
 			.class('design-book-reader')
 			.children(
-				Option.match(Option.fromUndefinedOr(screen.reader), {
-					onNone: () => h.div.class('design-book-reader-library').children(ListDetail(h, parts.library)),
-					onSome: reader => {
-						const listToolbar = Boolean.match(parts.list === undefined, {
-							onFalse: () => parts.library.list.toolbar,
-							onTrue: Function.constUndefined
-						})
-						const readerToolbar = {
-							...parts.toolbar,
-							actions: Array.filter(
-								parts.toolbar.actions,
-								action => listToolbar === undefined || action.repeatsList !== true
-							)
-						}
-						function catalogueNotice() {
-							if (parts.readingNotice.catalogue === undefined) return undefined
-							return Notice(h, parts.readingNotice.catalogue.text, parts.readingNotice.catalogue.retry)
-						}
-						return Layout(h, {
-							content: h.div.class('design-book-reader-panes').children(
-								// Keep the reader reachable before the chapter rows in keyboard order.
+				Layout(h, {
+					content: [
+						h.header.class('design-book-reader-header design-book-reader-toolbar').children(
+							parts.list === undefined &&
+								parts.reader !== undefined &&
+								screen.selection
+									.back(h.button, 'click')
+									.class('design-control')
+									.attr('type', 'button')
+									.children('Chapters'),
+							h.h1.children(chapterDrawing.image(h, {pixel: true, size: 20, source: mark}), 'OPM'),
+							...Array.map(screen.seriesChoices, choice =>
+								screen
+									.choose(h.button, 'click', () => choice.series)
+									.key(choice.series)
+									.class('design-control design-book-reader-edition')
+									.attrs({
+										'aria-label': choice.title,
+										'aria-pressed': `${choice.checked}`,
+										title: choice.title,
+										type: 'button'
+									})
+									.children(h.img.attrs({alt: '', src: PORTRAITS[choice.series]}))
+							),
+							screen.signOut &&
+								Toolbar(h, {
+									...parts.toolbar,
+									actions: Array.filter(parts.toolbar.actions, action => action.id === 'sign-out')
+								})
+						),
+						h.div.class('design-book-reader-panes').children(
+							parts.reader !== undefined &&
 								h.section
 									.class('design-book-reader-reader-pane')
-									.attr('aria-label', reader.title)
+									.attr('aria-label', screen.reader?.title)
 									.children(
-										h.header
-											.class('design-book-reader-toolbar')
-											.children(
-												h.h1.children(reader.title),
-												ReadStatus(h, {props: {stale: screen.stale}}),
-												Toolbar(h, readerToolbar)
-											),
-										((parts.list === undefined && parts.readingNotice.catalogue !== undefined) ||
-											parts.readingNotice.save !== undefined) &&
-											h.div
-												.key('reading-notice')
-
-												.children(
-													parts.list === undefined && catalogueNotice(),
-													parts.readingNotice.save !== undefined && Notice(h, parts.readingNotice.save)
-												),
+										parts.readingNotice.catalogue !== undefined &&
+											parts.list === undefined &&
+											Notice(h, parts.readingNotice.catalogue.text, parts.readingNotice.catalogue.retry),
+										parts.readingNotice.save !== undefined && Notice(h, parts.readingNotice.save),
 										parts.reader
 									),
-								parts.list !== undefined &&
-									h.section
-										.key('beside')
-										.class('design-book-reader-list-pane')
-										.attr('aria-label', 'Chapters')
-										.style({'--list-width': `${screen.listWidth}px`})
-										.children(
-											listToolbar !== undefined &&
-												h.div.class('design-book-reader-toolbar').children(Toolbar(h, listToolbar)),
-											h.div
-												.class('design-book-reader-list')
-												.children(Search(h, parts.library.search), catalogueNotice(), parts.list)
-										)
-							)
-						})
-					}
+							parts.list !== undefined &&
+								h.section
+									.class('design-book-reader-list-pane', parts.reader === undefined && 'design-book-reader-list-alone')
+									.attr('aria-label', 'Chapters')
+									.style({'--list-width': `${screen.listWidth}px`})
+									.children(
+										h.div
+											.class('design-book-reader-list')
+											.children(
+												parts.readingNotice.catalogue !== undefined &&
+													Notice(h, parts.readingNotice.catalogue.text, parts.readingNotice.catalogue.retry),
+												parts.list
+											),
+										h.div.class('design-book-reader-search').children(Search(h, parts.search))
+									)
+						)
+					]
 				}),
 				parts.notice
 			)

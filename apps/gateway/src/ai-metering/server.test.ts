@@ -39,8 +39,7 @@ it.layer(layer)(test =>
 			const metering = yield* AiMetering
 			const record = Effect.fnUntraced(function* (owner: UserId, at: DateTime.Utc, body: string, provider: AiProvider) {
 				const metered = yield* metering.observe(
-					owner,
-					provider,
+					{keyId: 'earlier-key', owner, provider},
 					{app: Option.none(), at, model: Option.none()},
 					{accepted: true, sse: false}
 				)

@@ -1,5 +1,20 @@
 import type {DateTime} from 'effect'
-import {Predicate, Array, Boolean, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
+import {
+	Predicate,
+	Array,
+	Boolean,
+	Duration,
+	Function,
+	MutableHashMap,
+	MutableList,
+	Number,
+	Option,
+	Order,
+	Record,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -8,133 +23,17 @@ import {ageOf, clockOf, durationOf} from '@deslop/runtime/shared/format'
 
 import type {ScopeReadFailure} from '#reads'
 
-import {hitAreasOf, lanesOf} from './shared.ts'
-
 import {problemDot} from '#operations/screen.ts'
-import {DiagnosticRead, TraceRead, spanKey} from '#telemetry/contract.ts'
-import type {Attributes, OperationTrace, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
+import {DiagnosticRead, Side, TraceRead, TraceSpan, appName, sideOf, spanKey} from '#telemetry/contract.ts'
+import type {Attributes, OperationTrace, SpanLocator, TraceId} from '#telemetry/contract.ts'
 import type {DiagnosticSelection} from '#telemetry/screen.ts'
 import {logRows, spanOf, spanDetail} from '#telemetry/screen.ts'
+
+const SIDE = {ci: 'CI', mobile: 'iPhone', server: 'Server', web: 'Web'}
 
 // A trace's name in a row or heading: the source's own number when it has one, else the id's short form.
 function traceLabel(trace: OperationTrace) {
 	return Option.getOrElse(trace.label, () => String.slice(trace.id, 0, 8))
-}
-
-export const LANE = 24
-export const BAR = 22
-export const SCALE = 12
-// The advance of the monospaced labels at that size, a little over Menlo's 0.602 em so a label's width is never short.
-const ADVANCE = SCALE * 0.61
-// The app's hue over chip gray, darkened for contrast with the waterfall labels.
-export const BAR_FILL = '#427773'
-
-function waterfall(trace: TraceTree, focus: Option.Option<string>, measured: number) {
-	const width = Number.max(1, measured)
-	const total = Number.max(Duration.toMillis(trace.durationMs), 1)
-	function pixels(duration: Duration.Duration) {
-		return (Duration.toMillis(duration) / total) * width
-	}
-	const spans = Record.fromIterableBy(trace.spans, spanKey)
-
-	// A label is the span's name and duration, monospaced so its width is its length times the advance: inside its bar where it fits, else after the bar's end, else before its start, else cut with an ellipsis to the most room there is.
-	function geometry(span: TraceSpan) {
-		const bar = Number.clamp(pixels(span.durationMs), {maximum: width, minimum: Number.min(width, 2)})
-		const left = Number.clamp(pixels(span.offsetMs), {maximum: width - bar, minimum: 0})
-		const full = `${span.name} · ${durationOf(span.durationMs)}`
-		const options = Array.make(
-			{place: 'inside' as const, room: bar - 12},
-			{place: 'after' as const, room: width - left - bar - 8},
-			{place: 'before' as const, room: left - 8}
-		)
-		const choice = pipe(
-			options,
-			Array.findFirst(option => option.room >= full.length * ADVANCE),
-			Option.getOrElse(() =>
-				Array.max(
-					options,
-					Order.mapInput(Order.Number, option => option.room)
-				)
-			)
-		)
-		const characters = Number.clamp(Math.floor(choice.room / ADVANCE), {maximum: full.length, minimum: 1})
-		const label = Boolean.match(characters < full.length, {
-			onFalse: Function.constant(full),
-			onTrue: () => `${String.slice(full, 0, characters - 1)}…`
-		})
-		const labelWidth = label.length * ADVANCE
-		return {bar, full, label, labelWidth, left, place: choice.place, room: labelWidth + 8}
-	}
-
-	// Leave enough room for a label beside its bar; later bars pack into the rest of the lane.
-	const marks = Array.map(
-		lanesOf(
-			trace.spans,
-			Record.fromIterableWith(trace.spans, span => {
-				const box = geometry(span)
-				function reserve(place: typeof box.place) {
-					return Boolean.match(box.place === place, {
-						onFalse: Function.constant(Duration.zero),
-						onTrue: () => Duration.millis((box.room / width) * total)
-					})
-				}
-				return [spanKey(span), {after: reserve('after'), before: reserve('before')}] as const
-			})
-		),
-		entry => {
-			const box = geometry(entry.span)
-			const parent = Option.flatMap(entry.span.parent, locator => Record.get(spans, spanKey(locator)))
-			const failed = entry.span.status === 'failed'
-			const suffix = Boolean.match(failed, {onFalse: Function.constant(''), onTrue: Function.constant(', failed')})
-			return {
-				bar: box.bar,
-				description: `${Option.match(parent, {
-					onNone: () => box.full,
-					onSome: ancestor => `${ancestor.name} · ${box.full}`
-				})} at ${durationOf(entry.span.offsetMs)}${suffix}`,
-				failed,
-				label: box.label,
-				labelWidth: box.labelWidth,
-				lane: entry.lane,
-				left: box.left,
-				place: box.place,
-				reach: {
-					left:
-						box.left - Boolean.match(box.place === 'before', {onFalse: Function.constant(0), onTrue: () => box.room}),
-					right:
-						box.left +
-						box.bar +
-						Boolean.match(box.place === 'after', {onFalse: Function.constant(0), onTrue: () => box.room})
-				},
-				selected: Option.contains(focus, spanKey(entry.span)),
-				span: entry.span
-			}
-		}
-	)
-
-	return {
-		bars: pipe(
-			marks,
-			Array.zip(
-				hitAreasOf(
-					Array.map(marks, mark => ({lane: mark.lane, ...mark.reach})),
-					width,
-					16
-				)
-			),
-			Array.map(pair => ({...pair[0], hit: pair[1]}))
-		),
-		height: Array.reduce(marks, 0, (height, mark) => Number.max(height, mark.lane * LANE + BAR)),
-		spans: trace.spans,
-		ticks: Array.map([0, 0.25, 0.5, 0.75, 1], ratio => ({
-			label: Boolean.match(ratio === 0, {
-				onFalse: () => durationOf(Duration.millis(total * ratio)),
-				onTrue: Function.constant('0')
-			}),
-			ratio
-		})),
-		width
-	}
 }
 
 export function traceRow(trace: OperationTrace, now: DateTime.Utc) {
@@ -169,10 +68,7 @@ export function traceMenu(traces: readonly OperationTrace[], active: Option.Opti
 	]
 }
 
-export type Chart = ReturnType<typeof waterfall>
-
-// The shell's clock changes the age, never the geometry.
-const layouts = new WeakMap<TraceTree, {focus?: string; width: number; chart: Chart}>()
+export type Chart = {active?: string; duration: Duration.Duration; spans: readonly TraceSpan[]; width: number}
 
 // Paint the timeline while the independently keyed diagnostics catch up.
 export function detailOf(options: {
@@ -210,23 +106,14 @@ export function detailOf(options: {
 	const attributes = options.diagnostics.span?.attributes ?? Option.none<Attributes>()
 	const label = Option.match(active.summary, {onNone: () => String.slice(active.id, 0, 8), onSome: traceLabel})
 	const start = Option.match(active.summary, {onNone: () => trace.start, onSome: summary => summary.start})
-	const key = Option.map(focus, spanKey)
-	const id = Option.getOrUndefined(key)
 
 	return {
-		chart: pipe(
-			Option.fromUndefinedOr(layouts.get(trace)),
-			Option.filter(entry => entry.focus === id && entry.width === options.chartWidth),
-			Option.getOrElse(() => {
-				const entry = {
-					chart: waterfall(trace, key, options.chartWidth),
-					...Option.match(key, {onNone: () => ({}), onSome: value => ({focus: value})}),
-					width: options.chartWidth
-				}
-				layouts.set(trace, entry)
-				return entry
-			})
-		).chart,
+		chart: {
+			...pipe(focus, Option.map(spanKey), Option.match({onNone: () => ({}), onSome: current => ({active: current})})),
+			duration: trace.durationMs,
+			spans: trace.spans,
+			width: options.chartWidth
+		} satisfies Chart,
 		line: pipe(
 			[label, ageOf(start, options.now), durationOf(trace.durationMs)],
 			Array.filter(String.isNonEmpty),
@@ -258,4 +145,206 @@ export function resize(event: string, payload: unknown) {
 		return Option.some(measured.width)
 	}
 	return Option.none<number>()
+}
+
+type Range = {start: number; end: number}
+
+type Track = typeof Track.Type
+const Track = Schema.Struct({left: Schema.Finite, width: Schema.Finite})
+
+export type TimelineRow = typeof TimelineRow.Type
+export const TimelineRow = Schema.TaggedUnion({
+	Heading: {caption: Schema.optionalKey(Schema.String), id: Schema.String, label: Schema.String},
+	Scale: {end: Schema.Finite, id: Schema.String, start: Schema.Finite},
+	Track: {
+		app: Schema.String,
+		id: Schema.String,
+		label: Schema.String,
+		ms: Schema.Finite,
+		overview: Schema.Boolean,
+		side: Schema.UndefinedOr(Side),
+		span: Schema.UndefinedOr(TraceSpan),
+		tracks: Schema.Array(Track),
+		wide: Schema.Boolean
+	}
+})
+
+function trackOf(range: Range, window: Range) {
+	const length = window.end - window.start
+	if (length <= 0) return {left: 0, width: 0}
+	return {left: (range.start - window.start) / length, width: (range.end - range.start) / length} satisfies Track
+}
+
+function rangeOf(span: TraceSpan) {
+	const start = Duration.toMillis(span.offsetMs)
+	return {end: start + Duration.toMillis(span.durationMs), start}
+}
+
+export function milliseconds(ms: number) {
+	if (ms > 0 && ms < 0.1) return '<0.1'
+	return `${Number.round(ms, 1)}`
+}
+
+export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Duration, flat: boolean) {
+	const whole = {end: Duration.toMillis(duration), start: 0}
+	const sources = pipe(
+		spans,
+		Array.groupBy<TraceSpan, string>(
+			span => `${appName(span.service)}:${Option.getOrUndefined(sideOf(span.service, span.runtime)) ?? ''}`
+		),
+		Record.toEntries,
+		Array.map(entry => {
+			const group = entry[1]
+			const first = Array.headNonEmpty(group)
+			const app = appName(first.service)
+			const side = sideOf(first.service, first.runtime)
+			const name = String.capitalize(app)
+			// Show the union of kept work, without painting gaps or counting nested work twice.
+			const ranges = MutableList.make<Range>()
+			const trailing = pipe(
+				group,
+				Array.map(rangeOf),
+				Array.sortWith(item => item.start, Order.Number),
+				Array.reduce(Option.none<Range>(), (previous, interval) =>
+					Option.match(previous, {
+						onNone: () => Option.some(interval),
+						onSome: head => {
+							if (interval.start <= head.end) {
+								return Option.some({end: Number.max(head.end, interval.end), start: head.start})
+							}
+							MutableList.append(ranges, head)
+							return Option.some(interval)
+						}
+					})
+				)
+			)
+			const depths = MutableHashMap.empty<string, number>()
+			return {
+				app,
+				id: entry[0],
+				label: Option.match(side, {onNone: () => name, onSome: value => `${name} · ${SIDE[value]}`}),
+				name,
+				ranges: pipe(ranges, MutableList.takeAll, Array.appendAll(Option.toArray(trailing))),
+				rows: Array.map(group, span => {
+					// Indent only through a group's parents; a handoff starts at the group's margin.
+					const depth = Option.match(span.parent, {
+						onNone: Function.constant(0),
+						onSome: parent =>
+							pipe(depths, MutableHashMap.get(spanKey(parent)), Option.getOrElse(Function.constant(-1))) + 1
+					})
+					MutableHashMap.set(depths, spanKey(span), depth)
+					return {depth, range: rangeOf(span), span}
+				}),
+				server: Option.contains(side, 'server'),
+				side: Option.getOrUndefined(side)
+			}
+		})
+	)
+	const servers = Array.filter(sources, source => source.server)
+	const backend = pipe(
+		servers,
+		Array.flatMap(source => source.ranges),
+		Array.reduce({end: whole.start, start: whole.end}, (union, interval) => ({
+			end: Number.max(union.end, interval.end),
+			start: Number.min(union.start, interval.start)
+		}))
+	)
+	// Display and draw the very same window. Rounding outward keeps every backend span in it.
+	const zoom = {end: Math.ceil(backend.end), start: Math.floor(backend.start)}
+	const multi = sources.length > 1
+	const summary = Boolean.match(multi, {
+		onFalse: Array.empty<TimelineRow>,
+		onTrue: () =>
+			Array.map(sources, source => {
+				const span = Boolean.match(source.server || source.rows.length !== 1, {
+					onFalse: () => source.rows[0].span,
+					onTrue: Function.constUndefined
+				})
+				return TimelineRow.cases.Track.make({
+					app: source.app,
+					id: Option.match(Option.fromUndefinedOr(span), {onNone: () => source.id, onSome: spanKey}),
+					label: Boolean.match(flat, {onFalse: () => source.label, onTrue: () => source.name}),
+					ms: pipe(
+						source.ranges,
+						Array.map(range => range.end - range.start),
+						Number.sumAll
+					),
+					overview: true,
+					side: source.side,
+					span,
+					tracks: Array.map(source.ranges, range => trackOf(range, whole)),
+					wide: !flat
+				})
+			})
+	})
+	const details = Array.filter(sources, source => !multi || source.server || source.rows.length !== 1)
+	return [
+		...Boolean.match(flat, {
+			onFalse: () => [
+				TimelineRow.cases.Heading.make({
+					caption: `${spans.length} ${Boolean.match(spans.length === 1, {
+						onFalse: Function.constant('spans'),
+						onTrue: Function.constant('span')
+					})}`,
+					id: 'request',
+					label: 'Whole request'
+				}),
+				...summary,
+				TimelineRow.cases.Scale.make({...whole, id: 'scale'})
+			],
+			onTrue: () => [TimelineRow.cases.Scale.make({...whole, id: 'scale'}), ...summary]
+		}),
+		...Boolean.match(multi && Array.isReadonlyArrayNonEmpty(servers), {
+			onFalse: Array.empty<TimelineRow>,
+			onTrue: () => [
+				TimelineRow.cases.Heading.make({
+					...Boolean.match(flat, {onFalse: () => ({caption: `${zoom.start}–${zoom.end} ms`}), onTrue: () => ({})}),
+					id: 'server',
+					label: 'Server detail'
+				}),
+				...Boolean.match(flat, {
+					onFalse: Array.empty<TimelineRow>,
+					onTrue: () => [TimelineRow.cases.Scale.make({...zoom, id: 'server-scale'})]
+				})
+			]
+		}),
+		...pipe(
+			details,
+			Array.sortWith(source => source.server, Order.flip(Order.Boolean)),
+			Array.flatMap(source => {
+				const zoomed = multi && source.server
+				return [
+					...Boolean.match(flat, {
+						onFalse: () => [
+							TimelineRow.cases.Heading.make({
+								id: `heading:${source.id}`,
+								label: Boolean.match(zoomed, {onFalse: () => source.label, onTrue: () => source.name})
+							})
+						],
+						onTrue: () =>
+							Boolean.match(multi && !zoomed, {
+								onFalse: Array.empty<TimelineRow>,
+								onTrue: () => [TimelineRow.cases.Scale.make({...whole, id: `scale:${source.id}`})]
+							})
+					}),
+					...Array.map(source.rows, row =>
+						TimelineRow.cases.Track.make({
+							app: source.app,
+							id: spanKey(row.span),
+							label: Boolean.match(flat || row.depth === 0, {
+								onFalse: () => `${String.repeat(' ', Number.min(row.depth, 4))}└ ${row.span.name}`,
+								onTrue: () => row.span.name
+							}),
+							ms: Duration.toMillis(row.span.durationMs),
+							overview: false,
+							side: source.side,
+							span: row.span,
+							tracks: [trackOf(row.range, Boolean.match(zoomed, {onFalse: () => whole, onTrue: () => zoom}))],
+							wide: !flat && !multi
+						})
+					)
+				]
+			})
+		)
+	] satisfies readonly TimelineRow[]
 }

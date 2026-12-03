@@ -1,31 +1,17 @@
-import {
-	Array,
-	Boolean,
-	DateTime,
-	Duration,
-	Equal,
-	Function,
-	HashMap,
-	Number,
-	Option,
-	Order,
-	Record,
-	Schema,
-	String,
-	pipe
-} from 'effect'
+import {Array, Boolean, DateTime, Function, HashMap, Number, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {AiApp} from '@deslop/runtime/shared/ai'
+import {axisPosition, historyPoints, PERCENT, pointReadout} from '@deslop/components/chart'
 import {countOf, usdOf} from '@deslop/runtime/shared/format'
-import {DateTimeUtcFromFiniteMillis, TimeFrame, timeFrameLabel} from '@deslop/runtime/shared/time'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'
 
 import {AiUsageWindow, Month, SpendSource} from './contract.ts'
-import type {AiUsageBreakdown, AiUsageBucket} from './contract.ts'
+import type {AiKeyUsageWindow, AiUsageBreakdown, AiUsageBucket} from './contract.ts'
 
+import {providerName} from '#ai-proxy/screen.ts'
 import {bucketReadings, seriesOf, usageWindow} from '#usage/screen.ts'
 
 const PAYERS = {
@@ -39,17 +25,6 @@ const PAYERS = {
 
 const AiUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUsageWindow})
 
-export type SpendMetric = typeof SpendMetric.Type
-export const SpendMetric = Schema.Literals(['Cost', 'Tokens'])
-export type SpendGroup = typeof SpendGroup.Type
-export const SpendGroup = Schema.Literals(['OpenCode', 'Anthropic', 'OpenAI', 'Earlier'])
-export type SpendFocus = typeof SpendFocus.Type
-const SpendFocus = Schema.TaggedUnion({
-	App: {value: Schema.Option(AiApp)},
-	Bucket: {at: DateTimeUtcFromFiniteMillis},
-	Model: {value: Schema.Option(Schema.String)}
-})
-
 export const aiMeteringFields = {
 	aiUsage: AiUsageRead,
 	budget: Schema.UndefinedOr(
@@ -60,10 +35,7 @@ export const aiMeteringFields = {
 			spendSource: SpendSource
 		})
 	),
-	choosingBudget: Schema.Boolean,
-	spendFocus: Schema.UndefinedOr(SpendFocus),
-	spendGroup: Schema.UndefinedOr(SpendGroup),
-	spendMetric: SpendMetric
+	choosingBudget: Schema.Boolean
 }
 export const aiMeteringMessages = {
 	AiUsage: {period: TimeFrame, result: AiUsageRead},
@@ -71,10 +43,7 @@ export const aiMeteringMessages = {
 	BudgetChoosing: {},
 	BudgetEdited: {amount: Schema.String},
 	BudgetOpened: {spendSource: SpendSource},
-	BudgetSaved: {},
-	SpendFocused: {focus: Schema.UndefinedOr(SpendFocus)},
-	SpendGrouped: {group: SpendGroup},
-	SpendMeasured: {metric: SpendMetric}
+	BudgetSaved: {}
 }
 
 // `~` marks a figure that is estimated or missing a call's cost.
@@ -179,153 +148,125 @@ function tokenTotal(total: ReturnType<typeof amounts>) {
 	})
 }
 
-function bucketLabel(at: DateTime.Utc) {
-	return `${DateTime.formatUtc(at, {day: 'numeric', hour: '2-digit', hourCycle: 'h23', minute: '2-digit', month: 'short'})} UTC`
+export function providerTotals(window: AiUsageWindow) {
+	const grouped = Array.groupBy(window.report.series, row =>
+		Option.getOrElse(row.provider, Function.constant('earlier'))
+	)
+	return Array.getSomes(
+		Array.map(['openai', 'anthropic', 'opencode', 'earlier'] as const, id =>
+			Option.map(Option.fromUndefinedOr(grouped[id]), rows => {
+				const total = amounts(rows)
+				const title = pipe(
+					Option.liftPredicate(id, value => value !== 'earlier'),
+					Option.map(providerName),
+					Option.getOrElse(Function.constant('Earlier'))
+				)
+				return {cost: costOf(total.costUsd, total.costUncertain), id, title, tokens: tokenTotal(total)}
+			})
+		)
+	)
 }
 
-function focusLabel(focus: SpendFocus) {
-	return SpendFocus.match(focus, {
-		App: choice => pipe(choice.value, Option.map(String.capitalize), Option.getOrElse(Function.constant('Unknown'))),
-		Bucket: choice => bucketLabel(choice.at),
-		Model: choice => Option.getOrElse(choice.value, Function.constant('Unknown'))
-	})
-}
-
-function valueOf(total: ReturnType<typeof amounts>, metric: SpendMetric) {
-	if (metric === 'Cost') return Option.some(total.costUsd)
-	return total.tokens
-}
-
-function focusKey(focus: SpendFocus) {
-	const dimension = Option.match({onNone: Function.constant('?'), onSome: (value: string) => `=${value}`})
-	return SpendFocus.match(focus, {
-		App: choice => `app${dimension(choice.value)}`,
-		Bucket: choice => `bucket=${DateTime.toEpochMillis(choice.at)}`,
-		Model: choice => `model${dimension(choice.value)}`
-	})
-}
-
-function reportRows(
-	rows: readonly AiUsageBucket[],
-	metric: SpendMetric,
-	group: (row: AiUsageBucket) => SpendFocus,
-	focus?: SpendFocus
-) {
-	const selected = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(focus), focusKey))
-	return pipe(
-		Array.groupBy(rows, row => focusKey(group(row))),
-		Record.toEntries,
-		Array.map(entry => ({choice: group(Array.headNonEmpty(entry[1])), id: entry[0], total: amounts(entry[1])})),
-		// Buckets arrive oldest first; browsing the latest bucket should not require scrolling past the rest.
-		entries => {
-			if (Option.exists(Array.head(entries), entry => SpendFocus.isAnyOf(['Bucket'])(entry.choice))) {
-				return Array.reverse(entries)
-			}
-			return Array.sort(
-				entries,
-				Order.mapInput(Order.flip(Number.Order), (entry: {total: ReturnType<typeof amounts>}) =>
-					Option.getOrElse(valueOf(entry.total, metric), Function.constant(-1))
+function costPlot(options: Parameters<typeof historyPoints>[0], missing: readonly boolean[]) {
+	const peak = Array.reduce(options.readings, 0, (max, reading) =>
+		Number.max(max, Option.getOrElse(reading.value, Function.constant(0)))
+	)
+	const span = Boolean.match(peak > 0, {onFalse: Function.constant(1), onTrue: () => peak})
+	// Idle buckets are observed zero spend; an incomplete bucket breaks the line on both sides.
+	const positions = Array.map(options.readings, (reading, index) => {
+		const left = axisPosition(reading.from, options.now, options.duration)
+		const right = axisPosition(reading.time, options.now, options.duration)
+		return {
+			complete: missing[index] === false,
+			point: Option.getOrUndefined(
+				pipe(
+					reading.value,
+					Option.filter(() => right > left),
+					Option.map(value => ({x: (left + right) / 2, y: PERCENT * (1 - value / span)}))
 				)
 			)
-		},
-		Array.map(entry => ({
-			active: selected === entry.id,
-			focus: entry.choice,
-			item: {
-				id: entry.id,
-				line: '',
-				title: focusLabel(entry.choice),
-				trailing: Boolean.match(metric === 'Cost', {
-					onFalse: () => tokenTotal(entry.total),
-					onTrue: () => costOf(entry.total.costUsd, entry.total.costUncertain)
-				})
-			}
-		}))
-	)
-}
-
-export function spendReport(
-	window: AiUsageWindow,
-	period: TimeFrame,
-	metric: SpendMetric,
-	group?: SpendGroup,
-	focus?: SpendFocus
-) {
-	const byGroup = Array.groupBy(window.report.series, (row: AiUsageBucket) => {
-		if (Option.contains(row.provider, 'anthropic')) return 'Anthropic'
-		if (Option.contains(row.provider, 'openai')) return 'OpenAI'
-		if (Option.contains(row.provider, 'opencode')) return 'OpenCode'
-		return 'Earlier'
-	})
-	const selectedGroup = pipe(
-		Option.fromUndefinedOr(group),
-		Option.orElse(() => Array.findFirst(SpendGroup.literals, name => byGroup[name] !== undefined)),
-		Option.getOrElse(Function.constant<SpendGroup>('OpenCode'))
-	)
-	const source = byGroup[selectedGroup] ?? []
-	const picked = Array.filter(source, row => {
-		if (focus === undefined) return true
-		return SpendFocus.match(focus, {
-			App: choice => Equal.equals(choice.value, row.app),
-			Bucket: choice => Equal.equals(choice.at, row.at),
-			Model: choice => Equal.equals(choice.value, row.model)
-		})
-	})
-	function rowsFor(dimension: SpendFocus['_tag']) {
-		if (focus !== undefined && SpendFocus.isAnyOf([dimension])(focus)) return source
-		return picked
-	}
-	const byTime = Array.groupBy(picked, row => `${DateTime.toEpochMillis(row.at)}`)
-	const measured = seriesOf(window.range, at => {
-		const rows = byTime[`${DateTime.toEpochMillis(at)}`]
-		if (rows === undefined) return {approximate: false, value: Option.some(0)}
-		const total = amounts(rows)
-		return {
-			approximate: Boolean.match(metric === 'Cost', {
-				onFalse: () => total.tokensUncertain,
-				onTrue: () => total.costUncertain
-			}),
-			value: valueOf(total, metric)
 		}
 	})
-	const total = amounts(picked)
-	const filter = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(focus), focusLabel))
+	const lines = Array.flatMap(positions, (position, index) => {
+		const previous = positions[index - 1]
+		if (
+			!position.complete ||
+			position.point === undefined ||
+			previous?.complete !== true ||
+			previous.point === undefined
+		) {
+			return []
+		}
+		return [{from: previous.point, to: position.point}]
+	})
 	return {
-		apps: reportRows(rowsFor('App'), metric, row => SpendFocus.cases.App.make({value: row.app}), focus),
-		buckets: reportRows(rowsFor('Bucket'), metric, row => SpendFocus.cases.Bucket.make({at: row.at}), focus),
-		chart: {
-			...usageWindow(window.range),
-			empty: 'No measured totals',
-			pointKey: `${period}:${selectedGroup}:${metric}:${pipe(Option.fromUndefinedOr(focus), Option.map(focusKey), Option.getOrElse(Function.constant('')))}`,
-			pointLabel: metric,
-			pointPrefix: Boolean.match(metric === 'Cost', {onFalse: Function.constUndefined, onTrue: Function.constant('$')}),
-			readings: Option.match(valueOf(total, metric), {
-				onNone: Array.empty,
-				onSome: () =>
-					Array.zipWith(
-						bucketReadings(
-							window.range,
-							Array.map(measured, item => item.value)
-						),
-						measured,
-						(reading, item) => ({...reading, approximate: item.approximate})
-					)
-			}),
-			restarts: [],
-			ruler: [bucketLabel(window.range.from), 'Current bucket (partial)'],
-			summary: `${Duration.format(window.range.size)} buckets`,
-			title: `${metric} · ${timeFrameLabel(period)}`,
-			unit: ''
-		},
-		figures: [
-			{label: 'Cost', value: costOf(total.costUsd, total.costUncertain)},
-			{label: 'Tokens', value: tokenTotal(total)}
-		],
-		filter,
-		group: selectedGroup,
-		groups: Array.filter(SpendGroup.literals, name => name === selectedGroup || byGroup[name] !== undefined),
-		hasCalls: Array.isArrayNonEmpty(picked),
-		hasUsage: Array.isReadonlyArrayNonEmpty(window.report.series),
-		models: reportRows(rowsFor('Model'), metric, row => SpendFocus.cases.Model.make({value: row.model}), focus)
+		dots: Array.getSomes(
+			Array.map(positions, position =>
+				Option.filter(Option.fromUndefinedOr(position.point), value => value.y < PERCENT)
+			)
+		),
+		key: options.pointKey,
+		lines,
+		max: Boolean.match(peak > 0, {onFalse: Function.constant(''), onTrue: () => usdOf(peak)}),
+		points: Array.map(historyPoints(options), point => ({
+			...point,
+			left: Option.match(Option.fromUndefinedOr(point.span), {
+				onNone: () => point.left,
+				onSome: interval => (interval.left + interval.right) / 2
+			})
+		})),
+		ruler: options.ruler,
+		scale: span,
+		summary: options.summary,
+		zero: usdOf(0)
 	}
+}
+
+export function keyChart(window: AiKeyUsageWindow, period: TimeFrame) {
+	const total = amounts(window.report.series)
+	const hasMeasuredCost = Array.some(window.report.series, row => row.costUsd > 0 || row.unknownCostCalls === 0)
+	const byTime = Array.groupBy(window.report.series, row => `${DateTime.toEpochMillis(row.at)}`)
+	const buckets = seriesOf(window.range, at => {
+		const rows = byTime[`${DateTime.toEpochMillis(at)}`] ?? []
+		return {...amounts(rows), missingCost: Array.some(rows, row => row.unknownCostCalls > 0)}
+	})
+	const readings = bucketReadings(
+		window.range,
+		Array.map(buckets, bucket => Option.liftPredicate(bucket.costUsd, cost => cost > 0 || !bucket.missingCost))
+	)
+	return {
+		cost: costPlot(
+			{
+				...usageWindow(window.range),
+				empty: 'No measured cost',
+				pointKey: `key:${period}:cost`,
+				pointLabel: 'Cost',
+				pointPrefix: '$',
+				readings: Array.zipWith(readings, buckets, (reading, bucket) => ({
+					...reading,
+					approximate: bucket.costUncertain
+				})),
+				restarts: [],
+				ruler: [DateTime.formatUtc(window.range.from, {day: 'numeric', month: 'short'}), 'Now'],
+				summary: Boolean.match(hasMeasuredCost, {
+					onFalse: Function.constant('Unknown'),
+					onTrue: () => costOf(total.costUsd, total.costUncertain)
+				}),
+				title: 'Cost',
+				unit: ''
+			},
+			Array.map(buckets, bucket => bucket.missingCost)
+		),
+		hasCalls: Array.isReadonlyArrayNonEmpty(window.report.series),
+		hasMeasuredCost,
+		key: window.report.key,
+		tokens: {label: tokenTotal(total), values: Array.map(buckets, row => row.tokens)}
+	}
+}
+
+export type KeyCost = ReturnType<typeof costPlot>
+
+export function costReadout(point: Parameters<typeof pointReadout>[0], chart: KeyCost) {
+	const readout = pointReadout(point, chart.scale)
+	return `${readout.time} · ${Array.join(readout.values, ', ')}`
 }

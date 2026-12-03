@@ -407,11 +407,18 @@
 		height: 34px;
 	}
 }
-.design-article-workspace .design-dock:has(.design-article-actions) {
-	justify-content: space-between;
+.design-stash-workspace .design-workspace-bar .design-toolbar-symbol,
+.design-stash-workspace .design-workspace-bar .design-back {
+	background: transparent;
+	border: 0;
+	min-height: 34px;
+}
+.design-stash-workspace .design-row[aria-current='true'] {
+	--design-row-background: var(--design-control);
 }
 .design-article-actions {
-	margin-inline-start: auto;
+	border-block-start: 1px solid var(--design-rule);
+	padding-block-start: 12px;
 }
 .design-article-actions button {
 	display: inline-flex;
@@ -420,4 +427,102 @@
 }
 .design-article-reader article > .design-detail-title {
 	margin: 0;
+}
+
+.design-stash-workspace {
+	display: grid;
+	grid-template-rows: minmax(0, 1fr) auto;
+	height: 100%;
+}
+
+.design-article-column {
+	display: grid;
+	gap: 10px;
+	min-width: 0;
+}
+
+.design-article-column > textarea {
+	box-sizing: border-box;
+	font: inherit;
+	inline-size: 100%;
+	resize: vertical;
+}
+
+.design-article-gallery.design-article-clipping {
+	flex-direction: row;
+	gap: 0;
+	overflow-x: auto;
+}
+
+.design-article-clipping.design-article-gallery > div {
+	background: var(--design-raised);
+	border-radius: 4px;
+	flex: 0 0 100%;
+	justify-content: center;
+	height: clamp(110px, 24dvh, 156px);
+	overflow: hidden;
+}
+
+.design-article-clipping.design-article-gallery img {
+	max-height: 100%;
+	object-fit: contain;
+	width: 100%;
+}
+
+.design-directory-foot {
+	display: grid;
+	gap: 6px;
+	padding: 6px 8px 8px;
+}
+
+.design-directory-filters {
+	align-items: center;
+	display: grid;
+	gap: 6px;
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.design-directory-filters .design-article-queue-tags {
+	padding: 0;
+	scrollbar-width: thin;
+}
+
+.design-directory-filters :is(button, select),
+.design-reader-tags button {
+	border-radius: 999px;
+	font-size: 12px;
+	min-height: 28px;
+	padding-inline: 8px;
+}
+
+.design-directory-filters select {
+	background: var(--design-surface);
+	border: 1px solid var(--design-rule);
+	color: var(--design-ink);
+	font-family: inherit;
+	max-width: 112px;
+}
+
+.design-directory-empty {
+	align-items: center;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	justify-content: center;
+	padding: 12px;
+	text-align: center;
+}
+
+.design-note-thumb {
+	align-items: center;
+	color: var(--design-secondary);
+	display: flex;
+	justify-content: center;
+}
+
+.design-stash-workspace .design-list-pane .design-row-title {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	white-space: normal;
 }

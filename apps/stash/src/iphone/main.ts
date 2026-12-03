@@ -2,21 +2,7 @@ import 'react-native/Libraries/Core/setUpXHR'
 
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {
-	Array,
-	Boolean,
-	Effect,
-	Function,
-	Layer,
-	Option,
-	Predicate,
-	Queue,
-	Result,
-	Schema,
-	Stream,
-	String,
-	pipe
-} from 'effect'
+import {Array, Boolean, Effect, Function, Layer, Option, Predicate, Queue, Result, Schema, Stream, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {Router} from 'effect/ui'
@@ -27,18 +13,17 @@ import Linking from 'react-native/Libraries/Linking/Linking'
 import Share from 'react-native/Libraries/Share/Share'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
-import {deleteItem} from '@deslop/components/components'
 import {isWide, paneChildren} from '@deslop/components/model'
-import type {PaneLeaf, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import type {PaneLeaf, ToolbarAction} from '@deslop/components/model'
 import {updateBar} from '@deslop/components/native'
 import {clipboardOffers, clipboardRevision} from '@deslop/components/native/clipboard'
 import {nativeComponents} from '@deslop/components/native/components'
 import {DetailScroll} from '@deslop/components/native/detail-scroll'
-import {command, expoUi, hosted, systemConfirmation} from '@deslop/components/native/expo-ui'
-import {gallery, pictureArticle} from '@deslop/components/native/gallery'
+import {expoUi, hosted, neutralTint, systemConfirmation} from '@deslop/components/native/expo-ui'
+import {gallery} from '@deslop/components/native/gallery'
 import {markdown} from '@deslop/components/native/markdown'
-import {filterPills, noteRow, noteSplit, systemSheet, unavailable} from '@deslop/components/native/navigation'
-import {recycled, systemText} from '@deslop/components/native/recycled'
+import {noteSplit, unavailable} from '@deslop/components/native/navigation'
+import {systemText} from '@deslop/components/native/recycled'
 import {NativeField} from '@deslop/components/native/search-binding'
 import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
 import {writingField} from '@deslop/components/native/writing-field'
@@ -48,11 +33,13 @@ import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {StashApp} from '#app'
 import {Device, StashRoute, showsDetail} from '#reads'
-import {Workspace} from '#view'
+import {MARK, Workspace} from '#view'
 import type {StashUi} from '#view'
 
+import {sourceItem} from '#listing/screen.ts'
+import {directoryFilters, directoryRows, openDirectoryFilters} from '#listing/view.ts'
 import {parseBody} from '#markdown/screen.ts'
-import {StashNative, handoff, indexed} from '#media/view.ts'
+import {StashNative, handoff, indexed, readingPane, readingSkeleton, readingState} from '#media/view.ts'
 import {ImageType} from '#notes/contract.ts'
 import type {NotesError} from '#notes/contract.ts'
 import {Clipboard, atDevice, copiedLink, isWebLink} from '#notes/shared.ts'
@@ -73,10 +60,6 @@ const pictures = gallery(system, path =>
 )
 const documentView = markdown(system, isWebLink)
 
-function sourceItem(item: ToolbarMenuItem) {
-	return String.startsWith(item.id, 'source-')
-}
-
 const App = StashApp(Native.vocabulary, (host, view) =>
 	NativeTheme(host, scheme => {
 		const styles = nativeStyles(scheme)
@@ -91,7 +74,7 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 			}),
 			choose: view.choose
 		}
-		const drawing: StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>> = {
+		const drawing: Omit<StashUi<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>>, 'article'> = {
 			...components,
 			body: (_h, _screen, raw) =>
 				Result.match(parseBody(raw), {
@@ -99,48 +82,19 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 					onSuccess: document => documentView.column().children(documentView.blocks(document.blocks))
 				}),
 			button: (_h, options) => options.press(system.Button<never>().prop('label', options.label), 'buttonPress'),
-			denied: () => systemText<never>(system, 'Access denied', 'body'),
-			header: Function.constUndefined,
-			list: (h, _screen, rows, note) => h.view.children(rows, note),
-			listBar: (_h, stash) => {
-				const sources = pipe(
-					stash.queueActions,
-					Array.flatMap(action => action.menu ?? []),
-					Array.filter(sourceItem)
-				)
-				return system
-					.Scroll<never>()
-					.prop('axes', 'horizontal')
-					.children(
-						system.Stack<never>().children(
-							system
-								.Menu<never>()
-								.prop('systemImage', 'chevron.down')
-								.prop('modifiers', [
-									{$type: 'buttonStyle', style: 'bordered'},
-									{$type: 'fixedSize', horizontal: true}
-								])
-								.prop(
-									'label',
-									pipe(
-										sources,
-										Array.findFirst(item => item.checked === true),
-										Option.match({onNone: Function.constant('All sources'), onSome: item => item.label})
-									)
-								)
-								.children(Array.map(sources, item => command<never>(system, item, stash.choose))),
-							filterPills(system, stash.tags, stash.tag, stash.filter)
-						)
-					)
-			},
+			denied: () => readingState(system, 'doc.badge.exclamationmark', 'Access denied'),
+			listBar: Function.constUndefined,
 			loadingNote: () => showNoteProgress && system.Progress<never>(),
 			meta: (_h, note) =>
 				system
 					.Stack<never>()
+					.prop('spacing', 8)
+					.prop('modifiers', [{$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}])
 					.children(
-						systemText<never>(system, note.source, 'subheadline'),
+						systemText<never>(system, note.source, 'caption'),
 						systemText<never>(system, note.saved, 'caption')
 					),
+			noMatch: (_h, stash) => readingState(system, 'tray', 'No notes match', stash.clearFilters, 'Clear filter'),
 			noteStatus: (_h, text, failed) =>
 				Boolean.match(failed, {
 					onFalse: () => systemText<never>(system, text, 'callout'),
@@ -149,7 +103,6 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 			paragraph: (_h, text) => systemText<never>(system, text, 'body'),
 			pictures: (h, note) => pictures.Gallery(h, {key: note.id, props: {paths: note.pictures}}),
 			retry: (_h, stash, text) => unavailable(system, text, 'Retry', stash.retry),
-			section: (h, title, child) => hosted(h, system, components.section(h, title, child)),
 			sheet: (h, stash) => ({
 				body: writingField(h, system, {
 					autoFocus: true,
@@ -159,91 +112,114 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 					maxLength: 20_000,
 					value: stash.draft
 				}),
-				height: 0.8,
 				toolbar: {actions: stash.composeActions, choose: stash.choose}
 			}),
 			stage: (h, stash, options, notice) => {
+				const sheet = options.sheet
+				const editor = Option.getOrUndefined(
+					Option.filter(Option.fromUndefinedOr(sheet), request => request.open && request.confirmation === undefined)
+				)
 				const pane = NativeField(h, {
 					key: 'search-field',
 					view: field => {
-						const notes = field
-							.bind(
-								stash.searchInput(
-									system
-										.List<never>()
-										.prop('selection', Array.fromOption(Option.fromUndefinedOr(options.selection.id)))
-										.prop('modifiers', field.modifiers(options.list.title, 'Search saved words')),
-									'searchInput'
-								),
-								stash.searchText
-							)
-							.children(
-								options.list.bottom,
-								options.list.state.state === 'loading' &&
-									(stash.searching || !stash.hideInitialPlaceholder) &&
-									system.Progress<never>(),
-								(options.list.state.state === 'stale' || options.list.state.state === 'failed') &&
-									unavailable(system, options.list.state.text, 'Retry', options.list.state.retry),
-								!stash.stale &&
-									stash.queueNotice === 'no-match' &&
-									unavailable(system, 'No notes match', 'Clear filter', stash.clearFilters),
-								!stash.stale &&
-									stash.queueNotice === 'failed' &&
-									unavailable(system, 'Couldn’t load notes', 'Retry', stash.retry),
-								stash.list.chart !== undefined && hosted(h, system, components.stacked(h, stash.list.chart)),
-								recycled(
-									h,
-									system,
-									Array.flatMap(stash.list.groups, group => group.rows),
-									entry => entry.item.id,
-									entry => {
-										const remove = deleteItem(`delete:${entry.item.id}`, stash.pending)
-										return noteRow<never>(
-											h,
-											system,
-											entry.item,
-											{...stash.selection, select: stash.openNativeNote},
-											entry.logo,
-											entry.picture !== undefined &&
-												pictures.Picture(h, {
-													key: entry.picture,
-													props: {height: 52, label: '', path: entry.picture, thumbnail: true, width: 52}
-												}),
-											Boolean.match(stash.savedQueue, {
-												onFalse: () => ({choose: stash.choose, items: [...entry.actions, remove], swipe: remove.id}),
-												onTrue: Function.constUndefined
-											})
-										)
-									}
-								),
-								stash.queueEmpty && hosted(h, system, h.view.children(paneChildren(options.list.empty)))
-							)
-						const detail = documentView
-							.column()
-							.prop('modifiers', [{$type: 'textSelection', value: true}, ...handoff(stash)])
-							.children(
-								options.detail?.state.state === 'loading' && showNoteProgress && system.Progress<never>(),
-								(options.detail?.state.state === 'failed' || options.detail?.state.state === 'stale') &&
-									unavailable(system, options.detail.state.text, 'Retry', options.detail.state.retry),
-								options.detail !== undefined && paneChildren(options.detail.content)
-							)
-
-						const split = noteSplit(h, system, options.selection, notes, detail, {
-							accent: palettes[scheme].accent.stash,
-							detail: options.detail?.toolbar,
-							list: listToolbar
+						const prompt = options.search?.label ?? 'Search saved words'
+						const list = system
+							.List<never>()
+							.key('directory')
+							.prop('selection', Array.fromOption(Option.fromUndefinedOr(options.selection.id)))
+						const rows = [
+							options.list.state.state === 'loading' &&
+								(stash.searching || !stash.hideInitialPlaceholder) &&
+								system.Progress<never>(),
+							(options.list.state.state === 'stale' || options.list.state.state === 'failed') &&
+								unavailable(system, options.list.state.text, 'Retry', options.list.state.retry),
+							stash.queueEmpty && hosted(h, system, h.view.children(paneChildren(options.list.empty)))
+						]
+						const detail = Boolean.match(editor !== undefined, {
+							onFalse: () => {
+								if (options.detail?.state.state === 'loading') {
+									return showNoteProgress && readingSkeleton(system, palettes[scheme].control)
+								}
+								if (options.detail?.state.state === 'failed') {
+									return readingState(
+										system,
+										'doc.badge.exclamationmark',
+										options.detail.state.text,
+										options.detail.state.retry
+									)
+								}
+								if (options.detail === undefined) return readingState(system, 'doc.text', 'Select a note')
+								return documentView
+									.column()
+									.prop('modifiers', [{$type: 'textSelection', value: true}, ...handoff(stash)])
+									.children(paneChildren(options.detail.content))
+							},
+							onTrue: () =>
+								system
+									.Column<never>()
+									.prop('alignment', 'leading')
+									.prop('modifiers', [
+										{$type: 'padding', all: 16},
+										{$type: 'frame', alignment: 'topLeading', maxHeight: 10_000, maxWidth: 10_000}
+									])
+									.children(paneChildren(editor?.body))
 						})
 						return h.view.style({flex: 1}).children(
-							split,
-							systemConfirmation(system, options.sheet),
-							options.sheet !== undefined &&
-								options.sheet.confirmation === undefined &&
-								system
-									.Host<never>()
-									.key('compose')
-									.prop('seedColor', palettes[scheme].accent[hues.stash])
-									.style({height: 1, width: 1})
-									.children(systemSheet(system, options.sheet, paneChildren(options.sheet.body)))
+							noteSplit(
+								h,
+								system,
+								options.selection,
+								(openDirectory: boolean) =>
+									Boolean.match(openDirectory, {
+										onFalse: () =>
+											field
+												.bind(
+													stash.searchInput(
+														list.prop('modifiers', field.modifiers(options.list.title, prompt)),
+														'searchInput'
+													),
+													stash.searchText
+												)
+												.children(
+													directoryFilters(system, stash),
+													rows,
+													stash.queueNotice === 'no-match' &&
+														unavailable(system, 'No notes match', 'Clear filter', stash.clearFilters),
+													directoryRows(h, system, stash, openDirectory)
+												),
+										onTrue: () =>
+											stash
+												.searchInput(
+													system
+														.Column<never>()
+														.prop('spacing', 0)
+														.prop('modifiers', field.modifiers(options.list.title, prompt, true, stash.searchText)),
+													'searchInput'
+												)
+												.children(
+													Boolean.match(stash.queueNotice === 'no-match', {
+														onFalse: () =>
+															list
+																.prop('selection', Array.fromNullishOr(options.selection.id ?? stash.detail?.id))
+																.prop('modifiers', [
+																	{$type: 'listStyle', style: 'plain'},
+																	{$type: 'tint', tint: {color: palettes[scheme].secondary, type: 'color'}}
+																])
+																.children(rows, directoryRows(h, system, stash, openDirectory, drawing.thumbnail)),
+														onTrue: () => paneChildren(options.list.empty)
+													}),
+													openDirectoryFilters(system, stash)
+												)
+									}),
+								detail,
+								{
+									detail: editor?.toolbar ?? options.detail?.toolbar,
+									duoArtwork: MARK,
+									list: listToolbar,
+									showDetail: editor !== undefined
+								}
+							),
+							systemConfirmation(system, sheet)
 						)
 					}
 				})
@@ -272,46 +248,38 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 			},
 			summary: (_h, text) => systemText<never>(system, text, 'body'),
 			tags: (_h, stash, tags) =>
-				system.Stack<never>().children(
-					Array.map(tags, entry =>
-						stash.filter(
-							system
-								.Button<never>()
-								.prop('label', `${entry.tag}  ${entry.count}`)
-								.prop('modifiers', [{$type: 'buttonStyle', style: 'bordered'}]),
-							'buttonPress',
-							entry.tag
-						)
-					)
-				),
-			thumbnail: (h, path) =>
 				system
-					.Host<never>()
-					.style({height: 52, width: 52})
-					.children(pictures.Picture(h, {key: path, props: {height: 52, label: '', path, thumbnail: true, width: 52}}))
+					.Scroll<never>()
+					.prop('axes', 'horizontal')
+					.prop('modifiers', [
+						{$type: 'scrollIndicators', visibility: 'hidden'},
+						{$type: 'padding', top: 8}
+					])
+					.children(
+						system.Stack<never>().children(
+							Array.map(tags, entry =>
+								stash.filter(
+									system
+										.Button<never>()
+										.key(entry)
+										.prop('label', entry)
+										.prop('modifiers', [{$type: 'buttonStyle', style: 'glass'}, neutralTint]),
+									'buttonPress',
+									entry
+								)
+							)
+						)
+					),
+			thumbnail: (h, path) =>
+				path !== undefined &&
+				pictures.Picture(h, {key: path, props: {height: 32, label: '', path, thumbnail: true, width: 32}})
 		}
 		return DetailScroll(host, {
 			key: 'reading-place',
 			view: memory =>
 				Workspace<H, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>>(host, view, {
 					...drawing,
-					article: (h, title, body, image, related) =>
-						view.detail !== undefined &&
-						pictureArticle(
-							h,
-							system,
-							view.detail.id,
-							memory,
-							image,
-							documentView
-								.column()
-								.prop('modifiers', [
-									{$type: 'padding', all: 16},
-									{$type: 'frame', maxWidth: 620},
-									{$type: 'fixedSize', horizontal: false, vertical: true}
-								])
-								.children(drawing.meta(h, view.detail), systemText<never>(system, title, 'title'), body, related)
-						)
+					article: (h, note, body, image) => readingPane(system, note, memory, drawing.meta(h, note), body, image)
 				})
 		})
 	})

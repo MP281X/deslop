@@ -71,7 +71,13 @@ export const NativeField = Component.define({
 				})
 		),
 		id: state.id,
-		modifiers: (title: string, prompt: string) => {
+		modifiers: (title: string, prompt: string, openDirectory = false, query = '') => {
+			if (openDirectory) {
+				return [
+					{$type: 'listStyle', style: 'plain'},
+					{$type: 'directorySearch', prompt, query}
+				]
+			}
 			const heading = {$type: 'navigationTitle', title}
 			if (state.id === undefined) return [heading, {$type: 'listStyle', style: 'plain'}]
 			return [

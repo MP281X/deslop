@@ -2,7 +2,7 @@ import 'react-native/Libraries/Core/setUpXHR'
 
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Boolean, Effect, Layer, Number, Option} from 'effect'
+import {Boolean, Effect, Function, Layer, Number, Option} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {Router} from 'effect/ui'
@@ -10,7 +10,7 @@ import type {View} from 'effect/ui'
 
 import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {expoUi, hosted} from '@deslop/components/native/expo-ui'
+import {expoUi, hosted, neutralTint} from '@deslop/components/native/expo-ui'
 import {systemText} from '@deslop/components/native/recycled'
 import {NativeTheme, nativeStyle, nativeStyles} from '@deslop/components/native/theme'
 import {hues, palettes} from '@deslop/components/styles'
@@ -24,8 +24,8 @@ import type {AuthUi} from '#view'
 
 import {layerAlerts} from '#alerts/screen.ts'
 import {marks} from '#identity/view.ts'
-import {avatarStyle} from '#people/view.ts'
-import {sessionDevice} from '#sessions/view.ts'
+import {avatarStyle, directoryOptions} from '#people/view.ts'
+import {sessionDevice, sessionsHeading} from '#sessions/view.ts'
 
 const system = expoUi(expoUiPackage.version)
 
@@ -36,49 +36,67 @@ const App = AuthApp(Native.vocabulary, (h, screen) =>
 		const components = nativeComponents<never>({hue: hues.auth, scheme, system})
 		const drawing: AuthUi<Native.H<never>, ReturnType<typeof components.view>, View.Content<never>> = {
 			...components,
-			avatar: (_host, avatar, size) => {
+			avatar: (_host, avatar, size, waiting) => {
 				const shape = nativeStyle(scheme, avatarStyle(size))
+				const portrait = system
+					.Group<never>()
+					.prop('modifiers', [
+						{$type: 'frame', height: size, width: size},
+						{$type: 'background', style: {color: shape.backgroundColor, type: 'color'}},
+						{$type: 'clipShape', shape: 'circle'}
+					])
+					.children(
+						Option.match(Option.fromUndefinedOr(avatar.url), {
+							onNone: () =>
+								system
+									.Text<never>()
+									.prop('text', avatar.initial)
+									.prop('modifiers', [{$type: 'font', size: Number.round(size * 0.4, 0), weight: 'bold'}, foreground]),
+							onSome: url => system.sourceImage<never>(url, [{$type: 'aspectRatio', contentMode: 'fill'}])
+						})
+					)
 				return system
 					.Host<never>()
 					.style(shape)
 					.children(
-						system
-							.Group<never>()
-							.prop('modifiers', [
-								{$type: 'frame', height: size, width: size},
-								{$type: 'background', style: {color: shape.backgroundColor, type: 'color'}},
-								{$type: 'clipShape', shape: 'circle'}
-							])
-							.children(
-								Option.match(Option.fromUndefinedOr(avatar.url), {
-									onNone: () =>
+						Boolean.match(waiting === true, {
+							onFalse: () => portrait,
+							onTrue: () =>
+								system
+									.Overlay<never>()
+									.prop('alignment', 'bottomTrailing')
+									.children(
+										portrait,
 										system
-											.Text<never>()
-											.prop('text', avatar.initial)
+											.Image<never>()
+											.prop('systemName', 'circle.fill')
 											.prop('modifiers', [
-												{$type: 'font', size: Number.round(size * 0.4, 0), weight: 'bold'},
-												foreground
-											]),
-									onSome: url => system.sourceImage<never>(url, [{$type: 'aspectRatio', contentMode: 'fill'}])
-								})
-							)
+												{$type: 'font', size: 7},
+												{$type: 'foregroundStyle', style: {color: palettes[scheme].warning, type: 'color'}},
+												{$type: 'padding', bottom: 3, trailing: 3},
+												{$type: 'accessibilityHidden', hidden: true}
+											])
+									)
+						})
 					)
 			},
-			device: (host, id, session, current) =>
+			device: (host, id, session, current, draw, compact) =>
 				sessionDevice(
 					host,
 					system,
 					{
-						address: session.address,
+						...session,
 						color: Boolean.match(current, {
 							onFalse: () => palettes[scheme].secondary,
 							onTrue: () => palettes[scheme].accent.auth
 						}),
+						current,
 						danger: palettes[scheme].error,
-						device: session.device,
-						id
+						id,
+						secondary: palettes[scheme].secondary
 					},
-					(el, event) => screen.endSession(el, event, id)
+					(el, event) => screen.endSession(el, event, id),
+					Boolean.match(compact, {onFalse: Function.constUndefined, onTrue: () => draw})
 				),
 			headline: (host, options) =>
 				system
@@ -100,13 +118,88 @@ const App = AuthApp(Native.vocabulary, (h, screen) =>
 					),
 			hideColdPerson: screen.hideInitialPlaceholder,
 			line: (host, text) => host.text.style(nativeStyles(scheme).line).children(text),
-			listDetail: (host, options) =>
-				ListDetail(host, options, scheme, system, {
+			listDetail: (host, options) => {
+				const settings = {
 					accent: palettes[scheme].accent.auth,
 					hideInitialPlaceholder: screen.hideInitialPlaceholder,
 					scrollRows: true
-				}),
+				}
+				if (screen.kind !== 'directory' || screen.id === undefined) {
+					return ListDetail<never, never>(host, options, scheme, system, settings)
+				}
+				const entries = screen.groups[0]?.entries
+				const empty = entries?.[0]
+				const directory = directoryOptions(host, screen, drawing, true)
+				return ListDetail<never, never>(host, options, scheme, system, {
+					...settings,
+					duoArtwork: marks.auth,
+					duoListContent: {rows: directory.list.rows},
+					...(directory.detail?.content !== undefined && {duoDetailContent: directory.detail.content}),
+					duoToolbar: {
+						...screen.toolbar,
+						actions: [
+							{
+								id: Boolean.match(screen.waitingOnly, {
+									onFalse: Function.constant('waiting'),
+									onTrue: Function.constant('all')
+								}),
+								label: 'Waiting for approval',
+								selected: screen.waitingOnly,
+								symbol: 'line.3.horizontal.decrease'
+							}
+						]
+					},
+					...(screen.waitingOnly &&
+						!screen.loading &&
+						screen.groups.length === 1 &&
+						entries?.length === 1 &&
+						empty?.kind === 'empty' &&
+						empty.filtered === true && {
+							duoListEmpty: system
+								.Unavailable<never>()
+								.prop('title', empty.text)
+								.prop('systemImage', 'line.3.horizontal.decrease')
+								.children(
+									system
+										.Slot<never>()
+										.prop('name', 'actions')
+										.children(
+											screen.toolbar.choose(
+												system
+													.Button<never>()
+													.prop('label', 'Show all people')
+													.prop('modifiers', [{$type: 'buttonStyle', style: 'glass'}, neutralTint]),
+												'buttonPress',
+												Function.constant('all')
+											)
+										)
+								)
+						})
+				})
+			},
 			mark: undefined,
+			requestAction: (_host, action, press) =>
+				system
+					.Host<never>()
+					.prop('matchContentsHorizontal', true)
+					.prop('matchContentsVertical', true)
+					.children(
+						press(
+							system
+								.Button<never>()
+								.prop('label', action.label)
+								.prop('systemImage', action.symbol)
+								.prop('modifiers', [
+									{$type: 'buttonStyle', style: 'glass'},
+									{$type: 'labelStyle', style: 'iconOnly'},
+									{$type: 'accessibilityLabel', label: action.label},
+									{$type: 'disabled', disabled: action.disabled === true},
+									neutralTint
+								]),
+							'buttonPress'
+						)
+					),
+			sessionsHeading: () => sessionsHeading(system, palettes[scheme].secondary),
 			// The GitHub sign-in is a button that carries the GitHub mark.
 			signIn: (_host, options) =>
 				system

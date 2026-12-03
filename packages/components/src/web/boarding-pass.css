@@ -76,6 +76,16 @@
 	height: 100%;
 	overflow-wrap: anywhere;
 }
+
+.design-bookings .design-row .design-status {
+	color: var(--design-status-tone);
+	font-size: 12px;
+	line-height: 17px;
+}
+
+.design-bookings .design-row .design-status > [aria-hidden='true'] {
+	display: none;
+}
 .design-boarding-pass-report {
 	bottom: max(16px, env(safe-area-inset-bottom));
 	pointer-events: none;

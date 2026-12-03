@@ -8,6 +8,7 @@ import type {ToolbarAction} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
+import {dayOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
 
 import {StashRoute, noteOf} from '#reads'
@@ -20,8 +21,6 @@ import {
 	kindOf,
 	kinds,
 	coverPath,
-	rowOf,
-	savedOf,
 	sourceLabelOf,
 	subjectOf,
 	tagCounts
@@ -41,7 +40,7 @@ const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(
 const ReadDetail = AsyncResult.Schema({error: ReadFailure, success: NoteDetail})
 const ReadGallery = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(Schema.String)})
 
-// Keep one projection for each live queue read; typing a draft does not change its rows or chart.
+// Keep one projection for each live queue read; typing a draft does not change its rows.
 const queues = new WeakMap<
 	typeof ReadNotes.Type,
 	{at: number; pointKey: string; pending: boolean; notes: readonly NoteItem[]; dates: ReturnType<typeof queueDates>}
@@ -241,12 +240,6 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 				Option.getOrElse(Array.empty<string>),
 				Array.match({onEmpty: () => Array.fromNullishOr(coverPath(note)), onNonEmpty: Function.identity})
 			),
-			related: pipe(
-				all,
-				Array.filter(item => item.id !== note.id && Array.some(item.tags, tag => Array.contains(note.tags, tag))),
-				Array.take(4),
-				Array.map(item => rowOf(item, now, state.pending))
-			),
 			retry: Boolean.match(found === undefined, {
 				onFalse: () => {
 					if (AsyncResult.isFailure(state.detail)) return 'Couldn’t refresh the note'
@@ -255,7 +248,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 				},
 				onTrue: Function.constant(SAVED_VIEW)
 			}),
-			saved: savedOf(note, now),
+			saved: dayOf(note.createdAt, now),
 			source: sourceLabelOf(note),
 			status: pipe(
 				Match.value(note.status),
@@ -265,7 +258,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 			),
 			statusFailed: note.status === 'failed',
 			summary: note.summary,
-			tags: Array.map(note.tags, tag => ({count: Array.countBy(all, item => Array.contains(item.tags, tag)), tag})),
+			tags: note.tags,
 			title: note.title
 		})),
 		Option.getOrUndefined
@@ -280,13 +273,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		Option.filter(entry => entry.at === at && entry.pointKey === pointKey && entry.pending === state.pending),
 		Option.getOrElse(() => {
 			const shown = visibleNotes(state)
-			const entry = {
-				at,
-				dates: queueDates(shown, now, state.pending, pointKey),
-				notes: shown,
-				pending: state.pending,
-				pointKey
-			}
+			const entry = {at, dates: queueDates(shown, now, state.pending), notes: shown, pending: state.pending, pointKey}
 			queues.set(queue, entry)
 			return entry
 		})
@@ -349,7 +336,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		failed:
 			!isSavedRead(state.notes) &&
 			Option.exists(blockingFailure(state.account), cause => !isDeniedCause(cause) && !needsSignInCause(cause)),
-		list: {...projection.dates, loading: AsyncResult.isInitial(queue)},
+		list: {dates: projection.dates, loading: AsyncResult.isInitial(queue)},
 		pending: state.pending,
 		queueActions: (signingOut: boolean) =>
 			[

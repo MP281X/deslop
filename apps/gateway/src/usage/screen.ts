@@ -11,8 +11,6 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {UsageRange} from './contract.ts'
 
-export const CHART_NOW = DateTime.makeUnsafe(Duration.toMillis(HOUR))
-
 function unavailable(problem: string, retry: boolean) {
 	return {loading: false, problem, retry, value: undefined}
 }

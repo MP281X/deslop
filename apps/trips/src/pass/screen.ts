@@ -18,8 +18,8 @@ import {
 	travelTo,
 	travellersLine
 } from '#flights/shared.ts'
-import {movedOf, row, codeOf, airportByRow, dayAt} from '#itinerary/screen.ts'
-import {changeWords, departureTimes, movedFrom, troubleOf} from '#itinerary/shared.ts'
+import {airportByRow, codeOf, dayAt, movedOf, row} from '#itinerary/screen.ts'
+import {changeWords, departureTimes, inSpan, movedFrom, significantInboundDelay, troubleOf} from '#itinerary/shared.ts'
 import type {Hero} from '#itinerary/shared.ts'
 import {boardsAt, delayOf, spanLabel, stepOf} from '#journey/shared.ts'
 
@@ -64,14 +64,12 @@ export function boardingPass(
 	const terminal = Option.flatMap(flight.live, live => live.departureTerminal)
 	const seats = travellersLine(flight, traveller => traveller.seat)
 	const groups = travellersLine(flight, traveller => traveller.boardingGroup)
-	const boarded = Option.flatMap(flight.boardingAt, booked => movedFrom(booked, boardsAt(flight), flight.from.timeZone))
+	const boarding = boardsAt(flight)
+	const boardingTime = clockIn(boarding, flight.from.timeZone)
+	const aircraft = Option.flatMap(flight.live, live => live.aircraft)
+	const boarded = Option.flatMap(flight.boardingAt, booked => movedFrom(booked, boarding, flight.from.timeZone))
 	const drive = travelTo(flight, travel)
-	const late = pipe(
-		flight.live,
-		Option.flatMap(live => live.inboundDelay),
-		Option.map(Duration.toMinutes),
-		Option.filter(minutes => minutes >= 15 && day.toAirport)
-	)
+	const late = Option.filter(significantInboundDelay(flight), () => day.toAirport)
 	const problem = troubleOf(flight, now)
 	const times = departureTimes(flight)
 	const lands = movedFrom(flight.arrives, arrivalOf(flight), flight.to.timeZone)
@@ -115,8 +113,22 @@ export function boardingPass(
 	)
 	const date = dateOf(flight)
 	return {
+		aircraft: Option.getOrUndefined(aircraft),
 		airline: flight.airline,
 		airlineCode: flight.airlineCode,
+		boarding: {
+			estimated: !Option.contains(flight.boardingAt, boarding),
+			left: pipe(
+				DateTime.distance(now, boarding),
+				Option.liftPredicate(
+					() => DateTime.isGreaterThan(boarding, now) && !Option.exists(problem, issue => issue.status === 'error')
+				),
+				Option.map(inSpan),
+				Option.getOrUndefined
+			),
+			time: boardingTime,
+			was: Option.getOrUndefined(boarded)
+		},
 		connection: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(day.next), to => {
 				const change = changeWords(flight, to)
@@ -146,6 +158,7 @@ export function boardingPass(
 			city: cityOf(flight.from),
 			code: codeOf(flight.from),
 			moved: movedOf(times.was, Option.getOrUndefined(times.value)),
+			name: flight.from.name,
 			time: Option.getOrElse(times.value, Function.constant(''))
 		},
 		hero: day.hero,
@@ -196,17 +209,11 @@ export function boardingPass(
 			onSome: trouble => ({problem: trouble.status, text: trouble.reason})
 		}),
 		steps: [
-			row('boards', 'Boarding', '', clockIn(boardsAt(flight), flight.from.timeZone), {
-				glyph: 'ticket',
-				moved: movedOf(boarded, clockIn(boardsAt(flight), flight.from.timeZone))
+			row('boards', 'Boarding', '', boardingTime, {glyph: 'ticket', moved: movedOf(boarded, boardingTime)}),
+			row('departs', 'Departs', line([Option.some(flight.from.name), aircraft]), Option.getOrUndefined(times.value), {
+				glyph: 'airplane.departure',
+				moved: movedOf(times.was, Option.getOrUndefined(times.value))
 			}),
-			row(
-				'departs',
-				'Departs',
-				line([Option.some(flight.from.name), Option.flatMap(flight.live, live => live.aircraft)]),
-				Option.getOrUndefined(times.value),
-				{glyph: 'airplane.departure', moved: movedOf(times.was, Option.getOrUndefined(times.value))}
-			),
 			row('lands', 'Lands', flight.to.name, arrivalClockOf(flight), {
 				glyph: 'airplane.arrival',
 				moved: movedOf(lands, arrivalClockOf(flight))
@@ -229,6 +236,7 @@ export function boardingPass(
 			city: cityOf(flight.to),
 			code: codeOf(flight.to),
 			moved: movedOf(lands, arrivalClockOf(flight)),
+			name: flight.to.name,
 			time: arrivalClockOf(flight)
 		},
 		toAirport: day.toAirport,

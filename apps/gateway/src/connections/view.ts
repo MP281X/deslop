@@ -1,66 +1,59 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
-import {styles} from '@deslop/components/styles'
+import {countOf} from '@deslop/runtime/shared/format'
 
 import type {GatewayScreen} from '#app'
 import type {GatewayUi} from '#view'
 
+import type {ServerId} from './contract.ts'
+import {callsSeries} from './screen.ts'
 import type {ServerRow} from './screen.ts'
 
-import {CHART_NOW} from '#usage/screen.ts'
+import {DirectoryPane, paneId} from '#gateway/screen.ts'
+import {callsChart} from '#usage/screen.ts'
 
 export function serverRow<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>, row: ServerRow) {
-	const active = screen.servers.open === row.id
-	const drawn = ui.row(host, {
-		active,
-		chevron: Boolean.match(active, {
-			onFalse: Function.constant('right' as const),
-			onTrue: Function.constant('down' as const)
-		}),
-		cover: ui.chip(host, {problem: row.item.problem !== undefined, symbol: 'link'}),
+	const pane = DirectoryPane.cases.Server.make({id: row.id})
+	return ui.row(host, {
+		active: screen.directory.selection.id === paneId(pane),
+		cover: ui.chip(host, {problem: row.item.problem !== undefined, size: 18, symbol: 'link'}),
 		item: row.item,
-		select: (element, event) => screen.servers.toggle(element, event, row.id),
-		trailing: pipe(
-			Option.fromUndefinedOr(row.trend),
-			Option.filter(() => ui.mark !== undefined || row.action === undefined),
-			Option.map(readings => ui.sparkline(host, {now: CHART_NOW, readings})),
-			Option.getOrUndefined
-		)
+		select: (element, event) => screen.directory.open(element, event, pane)
 	})
-	const control = pipe(
-		Option.fromUndefinedOr(row.action),
-		Option.map(action =>
-			ui.button(host, {
-				description: `${action} ${row.item.title}`,
-				disabled: screen.busy,
-				label: action,
-				press: (element, event) => screen.connect(element, event, row.id)
-			})
-		),
-		Option.getOrUndefined
-	)
-	const line = Boolean.match(control === undefined, {
-		onFalse: () => ui.rowWithAction(host, row.id, drawn, control),
-		onTrue: Function.constant(drawn)
-	})
-	if (!active) return [line]
-	function expanded(content: C) {
-		return [line, ui.view(host, {key: `tools:${row.id}`}, [content])]
-	}
-	if (screen.servers.tools?.loading === true) return expanded(ui.notice(host, 'Loading tools…'))
-	if (screen.servers.tools?.problem !== undefined) {
-		return expanded(
-			ui.notice(
-				host,
-				screen.servers.tools.problem,
-				Boolean.match(screen.servers.tools.retry, {onFalse: Function.constUndefined, onTrue: () => screen.retry})
-			)
-		)
-	}
-	const names = Option.getOrUndefined(screen.servers.tools?.value ?? Option.none())
-	if (names === undefined) return expanded(ui.notice(host, 'Tools unavailable'))
-	if (Array.isReadonlyArrayEmpty(names)) return expanded(ui.notice(host, 'No tools'))
-	return expanded(
-		ui.view(host, {style: styles.rows}, [ui.caption(host, 'Tools'), ui.logs(host, Array.join(names, '\n'))])
+}
+
+export function serverDetail<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>, id: ServerId) {
+	return pipe(
+		screen.servers.rows ?? [],
+		Array.findFirst(item => item.id === id),
+		Option.match({
+			onNone: () => [ui.empty(host, {line: 'No longer connected', mark: ''})],
+			onSome: (row: ServerRow) => [
+				...pipe(
+					Option.fromUndefinedOr(screen.mcpUsage.value),
+					Option.map(window => {
+						const values = callsSeries({
+							...window,
+							report: Array.filter(window.report, report => report.id === id && report.generation === row.generation)
+						})
+						const chart = callsChart(screen.directory.period, window.range, values)
+						return ui.history(host, {
+							...chart,
+							pointKey: `server:${id}:${row.generation}:${chart.pointKey}`,
+							summary: countOf(Number.sumAll(values)),
+							title: 'Calls'
+						})
+					}),
+					Option.toArray
+				),
+				...pipe(
+					Option.fromUndefinedOr(row.action),
+					Option.map(label =>
+						ui.button(host, {disabled: screen.busy, label, press: (el, event) => screen.connect(el, event, id)})
+					),
+					Option.toArray
+				)
+			]
+		})
 	)
 }

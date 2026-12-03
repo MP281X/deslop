@@ -1,16 +1,21 @@
 import {Array, Boolean, Function, Option, String, pipe} from 'effect'
 
 import {sectionRows} from '@deslop/components/components'
+import type {PaneLeaf} from '@deslop/components/model'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 import type {DeployUi} from '#view'
 
 import {ownerOf} from '#inventory/screen.ts'
+import type {MachineHistory} from '#metrics/contract.ts'
 import {cpuPercentOf} from '#metrics/screen.ts'
 import {historyChart, historyNotices, workloadCharts} from '#metrics/view.ts'
 
 // A row of Details: a name, its value and, under the name, what the value covers.
 export type Fact = {label: string; line?: string; value: string}
+
+export type MachineHistoryOptions = {history: MachineHistory; name: string; range: TimeFrame}
 
 // The load averages as a fact, its windows on the line under the name so a narrow row keeps both.
 export function load(label: string, value?: string): readonly Fact[] {
@@ -54,11 +59,12 @@ export function machineCharts<H, C, S>(host: H, screen: DeployScreen, ui: Deploy
 }
 
 export function overview<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
-	if (screen.machine === undefined) return undefined
-	const diskReadings: NonNullable<DeployScreen['machine']>['diskReadings'] = screen.machine.diskReadings
+	const machine = screen.machine
+	if (machine === undefined) return undefined
+	const diskReadings = machine.diskReadings
 	const disk = ui.row(host, {
 		active: false,
-		item: {id: 'Disk', line: screen.machine.disk, title: 'Disk used'},
+		item: {id: 'Disk', line: machine.disk, title: 'Disk used'},
 		trailing: ui.metric(host, {
 			trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: diskReadings},
 			value: pipe(
@@ -71,20 +77,32 @@ export function overview<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H,
 		})
 	})
 	return [
-		...Boolean.match(ui.machineTable === undefined, {
-			onFalse: () => [],
-			onTrue: () => [
-				...Option.toArray(Option.fromUndefinedOr(workerTiles(host, screen, ui))),
-				...Array.flatMap(workloadCharts(host, screen, ui), (chart, index) => {
-					if (index !== 0 || ui.rangeControl === undefined) return [chart]
-					return [chart, ui.rangeControl(host)]
-				}),
-				...Boolean.match(screen.historyLoading || screen.machine?.usage === undefined, {
-					onFalse: () => [historyChart(host, screen, ui, diskReadings, [], 'Disk')],
-					onTrue: () => []
-				})
-			]
-		}),
+		...pipe(
+			ui.machineHistory,
+			Option.fromUndefinedOr,
+			Option.filter(() => screen.machineSelected),
+			Option.match({
+				onNone: () => {
+					if (ui.machineTable !== undefined) return []
+					return [
+						...Option.toArray(Option.fromUndefinedOr(workerTiles(host, screen, ui))),
+						...Array.flatMap(workloadCharts(host, screen, ui), (chart, index) => {
+							if (index !== 0 || ui.rangeControl === undefined) return [chart]
+							return [chart, ui.rangeControl(host)]
+						}),
+						...Boolean.match(screen.historyLoading || machine.usage === undefined, {
+							onFalse: () => [historyChart(host, screen, ui, diskReadings, [], 'Disk')],
+							onTrue: Array.empty<PaneLeaf<C>>
+						})
+					]
+				},
+				onSome: aligned => {
+					if (screen.historyLoading) return [ui.skeleton(host)]
+					if (machine.history === undefined) return []
+					return [aligned(host, {history: machine.history, name: machine.name, range: screen.range})]
+				}
+			})
+		),
 		...historyNotices(host, screen, ui),
 		...sectionRows(host, ui, 'details', 'Details', [
 			disk,

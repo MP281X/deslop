@@ -189,13 +189,6 @@ export function webLinksOnly(line: string) {
 	)
 }
 
-export function savedOf(note: NoteItem, now: DateTime.Utc) {
-	if (pipe(note.createdAt, DateTime.distance(now), Duration.isLessThan(Duration.days(1)))) {
-		return ageOf(note.createdAt, now)
-	}
-	return dayOf(note.createdAt, now)
-}
-
 // The live queue is newest first. A local calendar day may be 23 or 25 hours.
 export function savedDays(notes: readonly NoteItem[], zone: DateTime.TimeZone) {
 	return Array.match(notes, {
@@ -249,7 +242,13 @@ export function rowOf(note: NoteItem, now: DateTime.Utc, pending: boolean) {
 		item: {
 			id: note.id,
 			line: '',
-			overline: {text: sourceLabelOf(note), time: savedOf(note, now)},
+			overline: {
+				text: sourceLabelOf(note),
+				time: Boolean.match(pipe(note.createdAt, DateTime.distance(now), Duration.isLessThan(Duration.days(1))), {
+					onFalse: () => dayOf(note.createdAt, now),
+					onTrue: () => ageOf(note.createdAt, now)
+				})
+			},
 			...Boolean.match(note.status === 'failed', {
 				onFalse: () => ({}),
 				onTrue: () => ({problem: {reason: issueOf(note), status: 'error' as const}})

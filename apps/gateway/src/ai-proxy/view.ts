@@ -1,6 +1,6 @@
+import type {Selection} from '@deslop/components/model'
 import type {Scheme} from '@deslop/components/styles'
 
-import type {GatewayScreen} from '#app'
 import type {GatewayUi} from '#view'
 
 import type {KeyRow} from './screen.ts'
@@ -23,35 +23,23 @@ const LIGHT_MARKS = {
 		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAMAAABg3Am1AAAABlBMVEUAAAAXFxsz6EFAAAAAAXRSTlMAQObYZgAAALlJREFUSMftlEsOhEAIROH+l3YShanqBpp2YVzIZqJTj7+IfPZa059tyjcQk7Yp12gvEukb5djfoCsJyH92khfsCvvRXH4B/2cEo3pPwDNhD1F/HMBxrAEaQDYLc+jeNWhxCgz97AIYpAayRodFY8bKjsIQ0gdmQpcAIZR+CuCwFEcpIUBBsIZyN4Azbb7fnFnQ6LBNQptR3YHxw9TpZU5ovXgjQTdDZEFQlZ3bB8Tmhb1xwzfknz1sB7lgAXbWDSmJAAAAAElFTkSuQmCC'
 }
 
-export const KEY_LABEL = 'OpenCode, Anthropic or OpenAI key'
-export const KEY_FORM = 'gateway-key-form'
-
 export function marks(scheme: Scheme) {
 	if (scheme === 'light') return LIGHT_MARKS
 	return DARK_MARKS
 }
 
-export function keyRow<H, C, S>(host: H, ui: GatewayUi<H, C, S>, row: KeyRow) {
+export function keyRow<H, C, S>(
+	host: H,
+	ui: GatewayUi<H, C, S>,
+	row: KeyRow,
+	active = false,
+	select?: Selection['select']
+) {
 	return ui.row(host, {
-		active: false,
-		cover: ui.chip(host, {image: {pixel: false, source: ui.logos[row.provider]}}),
+		active,
+		cover: ui.image(host, {pixel: false, size: 18, source: ui.logos[row.provider]}),
 		item: row.item,
-		mono: true
+		mono: true,
+		...(select !== undefined && {select})
 	})
-}
-
-// The sheet that saves a key: the web submits its form from the sheet's own actions, the iPhone presses them inside it.
-export function keySheetOf<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
-	if (screen.dialog === undefined) return undefined
-	const sheet = ui.keySheet(host, screen, {
-		cancel: ui.button(host, {disabled: screen.busy, label: 'Cancel', press: screen.cancel}),
-		save: ui.button(host, {
-			disabled: screen.busy || !screen.dialog.valid,
-			form: KEY_FORM,
-			label: screen.dialog.action,
-			press: screen.save
-		})
-	})
-	if (sheet === undefined) return undefined
-	return {...sheet, label: screen.dialog.action}
 }

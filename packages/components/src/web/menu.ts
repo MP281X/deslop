@@ -130,7 +130,7 @@ export function Row<M, R>(
 											.style({
 												...line,
 												color: Boolean.match(row.status === 'error', {
-													onFalse: Function.constant(workbenchStyles.line.color),
+													onFalse: () => colors[options.lineTone ?? 'secondary'],
 													onTrue: Function.constant(colors.error)
 												})
 											})

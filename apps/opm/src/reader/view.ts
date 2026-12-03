@@ -1,24 +1,20 @@
 import type {Native} from '@effect/ui-native'
 import {Pan, Pressable} from '@effect/ui-native/kit'
 
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Boolean, Function} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
 import {expoUi, hostedContextMenu} from '@deslop/components/native/expo-ui'
 import {NativeImage} from '@deslop/components/native/host'
 import {unavailable} from '@deslop/components/native/navigation'
-import {systemText} from '@deslop/components/native/recycled'
 import {nativeStyles} from '@deslop/components/native/theme'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
 
-const PAGE_EDGES = {
-	left: {alignItems: 'flex-end', left: 0, marginRight: 0.5, right: '50%'},
-	right: {alignItems: 'flex-start', left: '50%', marginLeft: 0.5, right: 0},
-	single: {alignItems: 'center', left: 0, right: 0}
-} as const
+import {spreadFrame} from './screen.ts'
+
 const PAGE_ACTIONS = [
 	{id: 'copy', label: 'Copy', symbol: 'doc.on.clipboard'},
 	{id: 'share', label: 'Share', symbol: 'square.and.arrow.up'}
@@ -32,34 +28,6 @@ export function image(src: string) {
 		.prop('pointerEvents', 'none')
 }
 
-export function readerTitle(screen: OpmScreen) {
-	if (!screen.bars || screen.reader === undefined) return undefined
-	const pages = Array.filter(screen.pages, page => page.visible)
-	const range = pipe(
-		pages,
-		Array.map(page => `${page.page + 1}`),
-		Array.join('–')
-	)
-	return system
-		.Stack<never>()
-		.prop('modifiers', [{$type: 'padding', bottom: 4, leading: 20, top: 16, trailing: 20}])
-		.children(
-			system
-				.Column<never>()
-				.prop('alignment', 'leading')
-				.children(
-					systemText<never>(system, screen.reader.title, 'headline'),
-					pipe(
-						pages,
-						Array.head,
-						Option.map(page => systemText<never>(system, `${range} of ${page.count}`, 'caption')),
-						Option.getOrUndefined
-					)
-				),
-			system.Spacer<never>()
-		)
-}
-
 export function Reader(
 	h: Native.H<never>,
 	screen: OpmScreen,
@@ -67,6 +35,7 @@ export function Reader(
 	scheme: Scheme
 ) {
 	const styles = nativeStyles(scheme)
+	const spread = spreadFrame(screen.pages, screen.readerSize)
 
 	return screen.selection
 		.back(
@@ -93,15 +62,19 @@ export function Reader(
 						})
 					),
 			Array.map(screen.pages, page => {
+				const frame = {...spread, single: undefined}[page.side]
 				const wrapper = h.view
 					.key(`${screen.renderer}:${page.index}:${page.src}`)
 					.style({
-						...PAGE_EDGES[page.side],
+						alignItems: 'center',
 						bottom: 0,
 						justifyContent: 'center',
+						left: frame?.left ?? 0,
 						opacity: Boolean.match(page.visible, {onFalse: Function.constant(0), onTrue: Function.constant(1)}),
 						position: 'absolute',
-						top: 0
+						right: Boolean.match(frame === undefined, {onFalse: Function.constUndefined, onTrue: Function.constant(0)}),
+						top: 0,
+						width: frame?.width
 					})
 					.prop('accessibilityElementsHidden', !page.visible)
 					.prop(
@@ -145,11 +118,7 @@ export function Reader(
 					}),
 					(el, event, idOf) => screen.pageAction(el, event, idOf, page.index, page.src, uri)
 				)
-				const size = Boolean.match(page.side === 'single', {
-					onFalse: () => ({aspectRatio: page.aspect, height: '100%', maxWidth: '100%'}) as const,
-					onTrue: () => ({height: '100%', width: '100%'}) as const
-				})
-				return wrapper.children(menu.style(size))
+				return wrapper.children(menu.style({height: frame?.height ?? '100%', width: '100%'}))
 			})
 		)
 }

@@ -72,8 +72,7 @@ it.layer(layer)(test =>
 				yield* TestClock.setTime(daysAgo(age))
 				yield* connections.called(added.id, generation)
 				yield* (yield* metering.observe(
-					UserId.make('github:2'),
-					'anthropic',
+					{keyId: 'test-key', owner: UserId.make('github:2'), provider: 'anthropic'},
 					{app: Option.none(), at: yield* DateTime.now, model: Option.none()},
 					{accepted: true, sse: false}
 				)).save

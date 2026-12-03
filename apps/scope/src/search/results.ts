@@ -37,7 +37,7 @@ import type {
 	SpanLocator,
 	TraceTree
 } from '#telemetry/contract.ts'
-import {diagnosis} from '#telemetry/tree.ts'
+import {diagnosis} from '#telemetry/shared.ts'
 
 export const LEVELS = {debug: 5, error: 17, info: 9, warn: 13}
 

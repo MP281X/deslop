@@ -8,13 +8,10 @@ import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
 
-import type {OpmScreen} from '#app'
-import {chapterContents} from '#view'
 import type {ChapterDrawing, ChapterPane} from '#view'
 
-import type {ChapterRow} from './screen.ts'
-
 import type {ChapterKey} from '#chapters/contract.ts'
+import {chapterRows} from '#chapters/view.ts'
 import {pageAspect, pageImage} from '#downloads/screen.ts'
 import {coverSettled, visibleCovers} from '#navigation/screen.ts'
 
@@ -72,58 +69,35 @@ const CoverShape = Mount.makeStream('Opm/CoverShape', {args: {}}, (node: unknown
 	)
 })
 
-function CoverImage<M>(h: Html.H<M>, screen: OpmScreen, row: ChapterRow) {
-	const src = row.cover
-	if (src === undefined || !HashSet.has(screen.loadCovers, row.data.id)) return undefined
-	return screen
-		.watch(
-			h.img,
-			Mount.map(CoverShape({}), () => coverSettled(row.data.id, src))
-		)
-		.key(src)
-		.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src})
-}
-
 export const chapterDrawing: ChapterDrawing<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...webComponents<never>({hue: hues.opm}),
-	cover: (h, screen, row) =>
-		h.span
+	cover: (h, screen, row) => {
+		const placeholder = h.span
 			.class('design-book-reader-cover')
 			.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
-			.children(CoverImage(h, screen, row)),
-	grid: (h, _screen, tiles) => h.div.class('design-book-reader-grid').children(tiles),
-	tile: (h, screen, row) =>
-		screen.selection
-			.select(h.button, 'click', row.data.id)
-			.key(row.data.id)
-			.class('design-book-reader-tile')
-			.attr('type', 'button')
-			.children(
-				h.span
-					.class('design-book-reader-poster')
-					.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
-					.children(
-						CoverImage(h, screen, row),
-						row.progress !== undefined &&
-							h.span
-								.class('design-book-reader-progress')
-								.children(h.span.style({'--progress': `${row.progress.ratio * 100}%`}))
-					),
-				h.span.class('design-book-reader-tile-title', row.muted && 'design-muted').children(row.data.title),
-				h.span.class('design-book-reader-tile-line').children(row.note),
-				row.arc !== '' && h.span.class('design-book-reader-tile-line').children(row.arc)
-			)
+		const src = row.cover
+		if (src === undefined || !HashSet.has(screen.loadCovers, row.data.id)) return placeholder
+		return placeholder.children(
+			screen
+				.watch(
+					h.img,
+					Mount.map(CoverShape({}), () => coverSettled(row.data.id, src))
+				)
+				.key(src)
+				.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src})
+		)
+	}
 }
 
 export function Chapters(
 	h: Html.H<never>,
 	library: ChapterPane,
-	position: (args: {active: boolean; id: string}) => Mount.Issued<readonly ChapterKey[]>
+	position: (args: {id: string}) => Mount.Issued<readonly ChapterKey[]>
 ) {
 	return library.screen
 		.watch(
 			h.div,
-			Mount.map(position({active: library.active, id: library.id}), keys => visibleCovers(library.id, keys))
+			Mount.map(position({id: library.id}), keys => visibleCovers(library.id, keys))
 		)
-		.children(chapterContents(h, chapterDrawing, library))
+		.children(chapterRows(h, library.screen, chapterDrawing))
 }

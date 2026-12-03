@@ -40,7 +40,8 @@ import {
 import {diagnosticReads, UNAVAILABLE} from './diagnostics.ts'
 import {migrations} from './migrations.ts'
 import {effectiveRuntime} from './senders.ts'
-import {diagnosis, overviewOf} from './tree.ts'
+import {diagnosis} from './shared.ts'
+import {overviewOf} from './tree.ts'
 
 export const asTelemetryError = Effect.mapError(
 	(cause: SqlError.SqlError | Schema.SchemaError | Cause.NoSuchElementError | TelemetryError) =>

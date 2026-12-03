@@ -9,26 +9,18 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'
 
-import {McpUsageWindow, ServerId, ServerIdentity, ServerTools, WatchedConnection, failureMessage} from './contract.ts'
-import type {ConnectionItem, McpUsageServer} from './contract.ts'
+import {McpUsageWindow, ServerId, WatchedConnection, failureMessage} from './contract.ts'
+import type {ConnectionItem, McpUsageServer, ServerIdentity} from './contract.ts'
 
 import {callTrend, seriesOf} from '#usage/screen.ts'
 
 const ServersRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(WatchedConnection)})
 const McpUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: McpUsageWindow})
-const ToolsRead = AsyncResult.Schema({error: GatewayReadFailure, success: ServerTools})
-const openedToolsFields = {...ServerIdentity.fields, result: ToolsRead}
-
-export const connectionsFields = {
-	mcpUsage: McpUsageRead,
-	openedTools: Schema.UndefinedOr(Schema.Struct(openedToolsFields)),
-	servers: ServersRead
-}
+export const connectionsFields = {mcpUsage: McpUsageRead, servers: ServersRead}
 export const connectionsMessages = {
 	McpUsage: {period: TimeFrame, result: McpUsageRead},
 	Perform: {id: ServerId},
-	Servers: {result: ServersRead},
-	Tools: openedToolsFields
+	Servers: {result: ServersRead}
 }
 
 function countLabel(value: number, unit: string) {
@@ -58,6 +50,7 @@ export function callsSeries(window: McpUsageWindow) {
 
 export type ServerRow = {
 	readonly action?: string
+	readonly generation: ServerIdentity['generation']
 	readonly id: ServerId
 	readonly item: RowData
 	readonly trend?: ReturnType<typeof callTrend>
@@ -135,6 +128,7 @@ export function serverRows(
 						onTrue: Function.constant('Reconnect')
 					})
 				}),
+				generation: server.generation,
 				id: server.id,
 				item: {
 					id: server.id,

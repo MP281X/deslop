@@ -80,7 +80,7 @@ export function Workspace<H extends View.HelperBase<never, unknown>, C extends V
 				onSome: board =>
 					({
 						content: boardingPassView(host, ui, screen, board),
-						heading: {subtitle: board.line, title: board.title},
+						...(ui.compact !== true && {heading: {subtitle: board.line, title: board.title}}),
 						state: Boolean.match(screen.local, {
 							onFalse: () => ({state: 'ready'}),
 							onTrue: () => ({retry: screen.reload, state: 'stale', text: 'Last known flight · Not current'})
@@ -117,7 +117,9 @@ export function Workspace<H extends View.HelperBase<never, unknown>, C extends V
 						}),
 					onTrue: () => ({state: 'loading'})
 				}),
-				...(!screen.local && quiet === undefined && {top: ui.caption(host, 'Paste text or add an image or PDF.')}),
+				...(!screen.local &&
+					ui.compact !== true &&
+					quiet === undefined && {top: ui.caption(host, 'Paste text or add an image or PDF.')}),
 				title: 'Trips',
 				toolbar: screen.toolbar
 			},

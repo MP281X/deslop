@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, Struct, pipe} from 'effect'
 
 import {appName, locatorOf, spanKey} from './contract.ts'
 import type {
@@ -7,23 +7,12 @@ import type {
 	Overview,
 	RetainedService,
 	SpanMetadata,
-	SpanFailure,
 	SpanLink,
 	TraceId,
 	TraceTree
 } from './contract.ts'
 
 const byStart = Order.mapInput(DateTime.Order, (span: Pick<SpanMetadata, 'start'>) => span.start)
-
-// The diagnostic a failed span is remembered by: its exception's message or its status line, first line only, no stack trace.
-export function diagnosis(span: SpanFailure) {
-	return pipe(
-		span.exception,
-		Option.orElse(() => span.error),
-		Option.map(message => pipe(message, String.split('\n'), Array.headNonEmpty, String.trim, String.slice(0, 300))),
-		Option.filter(String.isNonEmpty)
-	)
-}
 
 // How long a span ran; an open one has run no time yet.
 function spanDuration(span: Pick<SpanMetadata, 'duration'>) {

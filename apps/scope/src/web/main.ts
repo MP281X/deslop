@@ -6,20 +6,21 @@ import {BrowserHost, Html} from 'effect/ui/html'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
-import {Icon, WatchLayout, webStyle} from '@deslop/components/web'
+import {Icon, ListDetail, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
-import {resized, scopeApp} from '#app'
+import {scopeApp} from '#app'
 import {CopyTrace, ScopeRoute, layerScope} from '#reads'
 import {Workspace} from '#view'
 import type {ScopeUi} from '#view'
 
+import {sourceFilters, sourceMark} from '#operations/view.ts'
 import {SourceBrowser} from '#search/screen.ts'
-import {TelemetryError, locatorOf, spanKey} from '#telemetry/contract.ts'
-import {LANE} from '#traces/screen.ts'
+import {TelemetryError, spanKey} from '#telemetry/contract.ts'
 import {SpanDirection, SpanNode, spanInDirection} from '#traces/shared.ts'
+import {webTimeline} from '#traces/view.ts'
 
 const NavigateSpans = Mount.makeStream(
 	'NavigateScopeSpans',
@@ -51,78 +52,20 @@ const NavigateSpans = Mount.makeStream(
 
 const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...webComponents<never>({hue: hues.scope}),
-	chart(h, screen, chart) {
-		return h.div
-			.class('design-waterfall')
+	chart: (h, screen, chart) =>
+		h.div
 			.onMount(NavigateSpans({spans: chart.spans}))
-			.children(
-				h.div
-					.class('design-waterfall-axis')
-					.attr('aria-hidden', 'true')
-					.children(
-						Array.map(chart.ticks, tick =>
-							h.span
-								.key(`${tick.ratio}`)
-								.style({'--left': `${tick.ratio * 100}%`})
-								.children(tick.label)
-						)
-					),
-				screen
-					.watch(
-						h.div,
-						Mount.map(WatchLayout({}), size => resized(size.width))
-					)
-					.class('design-waterfall-lanes')
-					.attrs({'aria-label': 'Spans', role: 'group'})
-					.style({'--height': `${chart.height}px`})
-					.children(
-						Array.map(chart.bars, bar =>
-							screen
-								.selectSpan(h.button, 'click', locatorOf(bar.span))
-								.key(spanKey(bar.span))
-								.class('design-waterfall-mark')
-								.attrs({
-									'aria-current': Boolean.match(bar.selected, {
-										onFalse: Function.constUndefined,
-										onTrue: Function.constant('true' as const)
-									}),
-									'aria-label': bar.description,
-									'data-span-key': spanKey(bar.span),
-									title: bar.description,
-									type: 'button'
-								})
-								.style({
-									'--left': `${bar.hit.left}px`,
-									'--top': `${bar.lane * LANE}px`,
-									'--width': `${bar.hit.width}px`
-								})
-								.children(
-									h.span
-										.class('design-waterfall-bar', bar.failed && 'design-waterfall-bar-failed')
-										.attr('aria-hidden', 'true')
-										.style({'--left': `${bar.left - bar.hit.left}px`, '--width': `${bar.bar}px`})
-										.children(bar.place === 'inside' && h.span.children(bar.label)),
-									bar.place !== 'inside' &&
-										h.span
-											.class('design-waterfall-after')
-											.attr('aria-hidden', 'true')
-											.style(
-												Boolean.match(bar.place === 'before', {
-													onFalse: () => ({'--left': `${bar.left - bar.hit.left + bar.bar + 4}px`}),
-													onTrue: () => ({'--right': `${bar.hit.width - (bar.left - bar.hit.left) + 4}px`})
-												})
-											)
-											.children(bar.label)
-								)
-						)
-					)
-			)
-	},
+			.class('design-time-waterfall')
+			.attrs({'aria-label': 'Spans', role: 'group'})
+			.children(webTimeline(h, screen, chart)),
 	chevron: h => h.span.class('design-disclosure').children(Icon(h, 'chevron.down', 14)),
 	code: {fontFamily: 'ui-monospace, "SF Mono", "Geist Mono Variable", monospace', overflowWrap: 'anywhere'},
 	entry: (h, id, title, row) => h.div.key(id).attr('title', title).children(row),
+	flat: true,
 	link: (h, _screen, field, style) =>
 		h.a.attrs({href: field.url, rel: 'noreferrer', target: '_blank'}).style(webStyle(style)).children(field.value),
+	listDetail: (h, options) =>
+		h.div.class('design-trace-workspace').children(ListDetail<never, never>(h, {...options, workspaceBar: 'always'})),
 	resizable: true
 }
 
@@ -130,7 +73,43 @@ const App = scopeApp(false)(Html.vocabulary, (h, screen) =>
 	SourceBrowser(h, {
 		key: `source:${screen.source ?? ''}:${screen.range}`,
 		props: {app: screen.source, range: screen.range},
-		view: filter => Workspace(h, screen, drawing, filter)
+		view: filter =>
+			Workspace<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>>(
+				h,
+				{...screen, detailToolbar: Array.filter(screen.detailToolbar, action => action.id !== 'ranges')},
+				{
+					...drawing,
+					footer: (host, current) =>
+						host.div
+							.attrs({'aria-label': 'Apps', role: 'group'})
+							.class('design-app-filter')
+							.children(
+								Array.map(sourceFilters(current), app => {
+									const mark = sourceMark(app.name)
+									return current
+										.pickApp(host.button, 'click', app.id)
+										.key(app.id)
+										.class('design-control')
+										.attrs({
+											'aria-label': app.name,
+											'aria-pressed': Boolean.match(app.active, {
+												onFalse: Function.constant('false' as const),
+												onTrue: Function.constant('true' as const)
+											}),
+											title: app.name,
+											type: 'button'
+										})
+										.children(
+											Boolean.match(mark === undefined, {
+												onFalse: () => host.img.attrs({alt: '', height: '18', src: mark, width: '18'}),
+												onTrue: () => app.name
+											})
+										)
+								})
+							)
+				},
+				filter
+			)
 	})
 )
 

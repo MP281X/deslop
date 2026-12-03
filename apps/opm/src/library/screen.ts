@@ -103,32 +103,6 @@ function rowOf(
 
 export type ChapterRow = ReturnType<typeof rowOf>
 
-export function continueChapter(rows: readonly ChapterRow[], places: Places, positions: Progress['positions']) {
-	return pipe(
-		rows,
-		Array.reduce(Option.none<{row: ChapterRow; sequence: number; version: number}>(), (latest, row) => {
-			if (row.progress === undefined) return latest
-			const place = Option.getOrUndefined(HashMap.get(places, row.data.id))
-			const sequence = Boolean.match(place?.stale === true, {
-				onFalse: () => place?.sequence ?? -1,
-				onTrue: Function.constant(-1)
-			})
-			const version = Option.getOrUndefined(HashMap.get(positions, row.data.id))?.version ?? 0
-			if (
-				Option.exists(
-					latest,
-					saved => saved.sequence > sequence || (saved.sequence === sequence && saved.version >= version)
-				)
-			) {
-				return latest
-			}
-			return Option.some({row, sequence, version})
-		}),
-		Option.map(found => found.row),
-		Option.getOrUndefined
-	)
-}
-
 const foundChapters = new WeakMap<readonly ChapterRow[], {query: string; rows: readonly ChapterRow[]}>()
 
 export function findChapters(chapters: readonly ChapterRow[], query: string) {

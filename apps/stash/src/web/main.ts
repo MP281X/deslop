@@ -4,7 +4,6 @@ import {
 	Effect,
 	Equal,
 	Function,
-	Match,
 	Layer,
 	Option,
 	Predicate,
@@ -17,28 +16,28 @@ import {
 
 import {Base64} from 'effect/encoding'
 import {FetchHttpClient, HttpBody, HttpClient} from 'effect/http'
-import {Router} from 'effect/ui'
+import {Component, Mount, Router} from 'effect/ui'
 import type {View} from 'effect/ui'
 import {BrowserHost, Html, Markdown} from 'effect/ui/html'
 
+import {paneChildren} from '@deslop/components/model'
 import type {PaneLeaf} from '@deslop/components/model'
 import {colors, hues} from '@deslop/components/styles'
-import {ListDetail, dropTarget, workbenchStyles, webStyle} from '@deslop/components/web'
-import {ArticleActions, ArticleReader, Picture, webComponents} from '@deslop/components/web/components'
+import {Icon, ListDetail, Search, dropTarget, workbenchStyles, webStyle} from '@deslop/components/web'
+import {ArticleActions, Picture, webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {StashApp} from '#app'
-import type {StashScreen} from '#app'
 import {Device, StashRoute, layerStash} from '#reads'
 import {Workspace} from '#view'
 import type {StashUi} from '#view'
 
 import {parseBody} from '#markdown/screen.ts'
 import {NotesError, PdfBytes} from '#notes/contract.ts'
-import type {FileType, NoteId, TagName} from '#notes/contract.ts'
+import type {FileType, NoteId} from '#notes/contract.ts'
 import {Clipboard, atDevice, copiedLink, isWebLink, offerCapture} from '#notes/shared.ts'
 import {reportActions} from '#notes/view.ts'
 import {sourcePicker, queueToolbar} from '#sources/view.ts'
@@ -49,24 +48,19 @@ const PDF_READ_MESSAGE = 'The PDF could not be read.'
 
 const components = webComponents<never>({hue: hues.stash})
 
-function TagButton<M>(h: Html.H<M>, screen: StashScreen, tag: TagName, count?: number) {
-	return screen
-		.filter(h.button, 'click', tag)
-		.key(tag)
-		.attr('type', 'button')
-		.attr('aria-pressed', `${screen.tag === tag}`)
-		.children(tag, count !== undefined && h.small.children(`${count}`))
-}
-
-const logos = {
-	tiktok: new URL('./assets/tiktok.svg', import.meta.url).href,
-	x: new URL('./assets/x.svg', import.meta.url).href,
-	youtube: new URL('./assets/youtube.svg', import.meta.url).href
-}
+const FocusDraft = Mount.make('FocusStashDraft', {}, (editor: HTMLTextAreaElement) =>
+	Effect.sync(() => {
+		editor.focus({preventScroll: true})
+		return Component.noop
+	})
+)
 
 const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...components,
-	article: ArticleReader,
+	article: (h, note, body, clipping) =>
+		h.article
+			.class('design-article-column')
+			.children(clipping, drawing.meta(h, note), h.h1.class('design-detail-title').children(note.title), body),
 	body: (h, _screen, raw) =>
 		Result.match(parseBody(raw), {
 			onFailure: () => h.p.class('design-article-plaintext').children(raw),
@@ -83,54 +77,21 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 				}).class('design-article-prose')
 		}),
 	denied: h => h.p.style(webStyle(workbenchStyles.line)).children('Access denied'),
-	header: (h, screen) =>
-		h.nav
-			.key('filters')
-			.class('design-filter-rail')
-			.attr('aria-label', 'Note filters')
-			.children(
-				sourcePicker(h, screen),
-				Array.isReadonlyArrayNonEmpty(screen.tags) && h.h2.class('design-filter-heading').children('Tags'),
-				Array.isReadonlyArrayNonEmpty(screen.tags) &&
-					h.div
-						.class('design-article-tags design-article-queue-tags')
-						.attr('aria-label', 'Filter by tag')
-						.children(
-							screen
-								.filter(h.button, 'click', undefined)
-								.attr('type', 'button')
-								.attr('aria-pressed', `${screen.tag === undefined}`)
-								.children('All'),
-							Array.map(screen.tags, entry => TagButton(h, screen, entry.tag, entry.count))
-						),
-				screen.list.chart !== undefined &&
-					h.div.class('design-filter-chart').children(components.stacked(h, screen.list.chart))
-			),
-	list: (h, screen, rows, note) =>
-		h.div.key('notes').class('design-filter-results').children(Array.takeRight(rows, screen.list.groups.length), note),
-	listBar: Function.constUndefined,
+	listBar: sourcePicker,
 	loadingNote: h =>
 		h.div
 			.class('design-article-body-skeleton')
 			.attrs({'aria-label': 'Loading note', role: 'status'})
 			.children(h.div, h.div, h.div, h.div),
 	meta: (h, note) =>
-		h.div.class('design-article-meta').children(
-			h.span.children(
-				pipe(
-					Match.value(note.kind),
-					Match.when('x', () =>
-						h.img.class('design-article-source-logo design-article-x-logo').attrs({alt: '', src: logos.x})
-					),
-					Match.when(Match.is('tiktok', 'youtube'), kind =>
-						h.img.class('design-article-source-logo').attrs({alt: '', src: logos[kind]})
-					),
-					Match.orElse(Function.constUndefined)
-				),
-				note.source
+		h.div.class('design-article-meta').children(h.span.children(note.source, h.time.children(note.saved))),
+	noMatch: (h, screen) =>
+		h.div
+			.class('design-directory-empty')
+			.children(
+				h.p.attr('role', 'status').children('No notes match'),
+				components.button(h, {label: 'Clear filter', press: screen.clearFilters})
 			),
-			h.time.children(note.saved)
-		),
 	noteStatus: (h, text, failed) =>
 		h.p
 			.class('design-article-status')
@@ -138,7 +99,7 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 			.children(failed && h.span.class('design-article-error-dot'), text),
 	pictures: (h, note) =>
 		h.div
-			.class('design-article-gallery')
+			.class('design-article-gallery design-article-clipping')
 			.attr('aria-label', 'Note pictures')
 			.children(
 				Array.map(note.pictures, (path, index) =>
@@ -155,38 +116,77 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 				text,
 				components.button(h, {label: 'Retry', press: screen.retry})
 			),
-	rowDates: true,
 	sheet: (h, screen) => ({
 		body: screen
-			.draftInput(h.textarea, 'input')
-			.attrs({'aria-label': 'Write a note', autofocus: '', maxlength: '20000', placeholder: 'Write a note'})
+			.draftInput(h.textarea.class('design-field'), 'input')
+			.attrs({'aria-label': 'Write a note', maxlength: '20000', placeholder: 'Write a note', rows: '8'})
+			.onMount(FocusDraft({}))
 			.value(screen.draft)
 	}),
-	stage: (h, screen, options, notice) =>
-		h.div.class('design-article-workspace').children(
+	stage: (h, screen, options, notice) => {
+		const editor = Option.getOrUndefined(
+			Option.filter(Option.fromUndefinedOr(options.sheet), sheet => sheet.open && sheet.confirmation === undefined)
+		)
+		return h.div.class('design-stash-workspace').children(
 			ListDetail<never, never>(h, {
-				...options,
-				list: {...options.list, toolbar: queueToolbar({actions: screen.queueActions, choose: screen.choose})},
-				...(screen.detail !== undefined &&
-					!screen.detail.denied &&
-					options.detail?.heading !== undefined && {
-						detail: {...options.detail, heading: undefined, toolbar: undefined},
-						detailBarEnd: ArticleActions(h, screen.detailActions, screen.choose),
-						detailBarStart: drawing.meta(h, screen.detail)
-					}),
-				sheet: pipe(
-					Option.fromUndefinedOr(options.sheet),
-					Option.map(sheet => ({
-						...sheet,
-						actions: sheet.actions ?? [
-							components.button(h, {label: 'Cancel', press: screen.dismiss}),
-							components.button(h, {disabled: screen.saveDisabled, label: screen.saveLabel, press: screen.save})
-						]
-					})),
-					Option.getOrUndefined
+				backInWorkspaceBar: Boolean.match(editor === undefined, {
+					onFalse: Function.constant('always'),
+					onTrue: Function.constant('compact')
+				}),
+				defaultId: options.defaultId,
+				detail: Boolean.match(editor !== undefined, {
+					onFalse: () =>
+						Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(options.detail), note => ({
+								...note,
+								heading: undefined,
+								toolbar: undefined
+							}))
+						),
+					onTrue: () => ({
+						content: h.section
+							.attr('aria-label', 'New note')
+							.class('design-article-column')
+							.children(
+								paneChildren(editor?.body),
+								h.div
+									.class('design-toolbar')
+									.children(
+										components.button(h, {disabled: screen.pending, label: 'Cancel', press: screen.dismiss}),
+										components.button(h, {disabled: screen.saveDisabled, label: screen.saveLabel, press: screen.save})
+									)
+							),
+						state: {state: 'ready'}
+					})
+				}),
+				detailFooter: Boolean.match(screen.composing || screen.detail === undefined || screen.detail.denied, {
+					onFalse: () => ArticleActions(h, screen.detailActions, screen.choose),
+					onTrue: Function.constUndefined
+				}),
+				list: {
+					...options.list,
+					bottom: undefined,
+					toolbar: queueToolbar({
+						actions: Array.filter(screen.queueActions, action => !screen.composing || action.id === 'queue-options'),
+						choose: screen.choose
+					})
+				},
+				listActionIcons: true,
+				listFooter: h.div
+					.class('design-directory-foot')
+					.children(
+						options.list.bottom,
+						Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options.search), search => Search(h, search)))
+					),
+				selection: {
+					...options.selection,
+					id: options.selection.id ?? Option.getOrUndefined(Option.liftPredicate('compose', () => editor !== undefined))
+				},
+				sheet: Option.getOrUndefined(
+					Option.filter(Option.fromUndefinedOr(options.sheet), sheet => sheet.confirmation !== undefined)
 				),
 				stale: screen.savedQueue || screen.stale || screen.detail?.retry === SAVED_VIEW,
-				workspaceBar: true
+				workspaceBar: 'always'
 			}),
 			notice,
 			Boolean.match(screen.report === undefined, {
@@ -197,14 +197,31 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 						.children(h.p.children(screen.report), reportActions(h, screen, components)),
 				onTrue: Function.constUndefined
 			})
-		),
+		)
+	},
 	summary: (h, text) => h.p.class('design-article-summary').children(text),
 	tags: (h, screen, tags) =>
 		h.div
-			.class('design-article-tags')
+			.class('design-article-tags design-reader-tags')
 			.attr('aria-label', 'Note tags')
-			.children(Array.map(tags, entry => TagButton(h, screen, entry.tag, entry.count))),
-	thumbnail: (h, path) => h.img.class('design-article-thumb').attrs({alt: '', loading: 'lazy', src: path})
+			.children(
+				Array.map(tags, tag =>
+					screen
+						.filter(h.button, 'click', tag)
+						.key(tag)
+						.attrs({'aria-pressed': `${screen.tag === tag}`, type: 'button'})
+						.children(tag)
+				)
+			),
+	thumbnail: (h, path) =>
+		Boolean.match(path === undefined, {
+			onFalse: () => h.img.class('design-article-thumb').attrs({alt: '', loading: 'lazy', src: path}),
+			onTrue: () =>
+				h.span
+					.class('design-article-thumb design-note-thumb')
+					.attr('aria-hidden', 'true')
+					.children(Icon(h, 'doc.text', 15))
+		})
 }
 
 const App = StashApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))

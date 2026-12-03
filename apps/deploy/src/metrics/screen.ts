@@ -27,7 +27,7 @@ import type {DeployRoute} from '#reads'
 
 import {AppHour, MachineHistory} from './contract.ts'
 import type {AppSample, BandId, Sample} from './contract.ts'
-import {chartWindow, roundedPercent} from './shared.ts'
+import {chartWindow, roundedPercent, sampleSpan} from './shared.ts'
 
 import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem, Snapshot} from '#inventory/contract.ts'
@@ -65,25 +65,6 @@ function appsOf(sample: Sample) {
 	)
 	sampleApps.set(sample, apps)
 	return apps
-}
-
-// Rollups don't locate their gaps; never paint the whole interval when only a fraction was measured.
-function sampleSpan(samples: readonly Sample[], sample: Sample, index: number, coverage: Duration.Duration) {
-	const start = DateTime.toEpochMillis(sample.since)
-	const before = pipe(
-		samples,
-		Array.get(index - 1),
-		Option.match({onNone: () => start - 1000, onSome: previous => DateTime.toEpochMillis(previous.time)})
-	)
-	const joined = Boolean.match(start - before < 1500, {onFalse: () => start - 1000, onTrue: Function.constant(before)})
-	const measured = DateTime.toEpochMillis(sample.time) - Duration.toMillis(coverage)
-
-	return {
-		from: DateTime.makeUnsafe(
-			Boolean.match(measured > joined + 500, {onFalse: Function.constant(joined), onTrue: Function.constant(measured)})
-		),
-		time: sample.time
-	}
 }
 
 type ChartReadings = {

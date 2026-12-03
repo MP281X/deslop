@@ -1,8 +1,8 @@
 # OPM intent
 
 - **Discovery.** Find chapters automatically; a pasted link is never a source. Prioritise the English manga over the webcomic. Find chapters the day they are posted. Follow communities, not a single translator.
-- **Chapters.** Open each chapter at its saved page. A Continue reading shelf leads the library. Keep a reader's place when chapters are found.
-- **Reader.** Pages turn right to left one at a time. Folded or upright, each page fits whole, never cropped or zoomed; unfolded like a book, two-page spreads stand the window's full height, the Dynamic Island over a page's corner; keep each spread within one chapter. The saved place is a page, and folding, unfolding or turning keeps it. Add the next chapter when the reader reaches it. A tap shows the system bars.
+- **Chapters.** Open each chapter at its saved page. The web and open Duo show one chapter index beside the page, with search below the list and a portrait for each series in the web header or on the Duo rail. Keep a reader's place when chapters are found.
+- **Reader.** Pages turn right to left one at a time. Folded or upright, each page fits whole, never cropped or zoomed; unfolded like a book, two-page spreads fit together at a shared scale, flush at the spine, the Dynamic Island over a page's corner; keep each spread within one chapter. The saved place is a page, and folding, unfolding or turning keeps it. Add the next chapter when the reader reaches it. A tap shows the system bars.
 - **Notifications.** The Live Activity is the chapter announcement; send no second alert. Announce new chapters once per device, with no backlog when a phone registers.
 
 Local settings go in this app’s untracked `.env`:

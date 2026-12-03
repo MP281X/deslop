@@ -11,7 +11,7 @@ import type {
 	ToolbarOptions
 } from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
-import {timeFrameMenu} from '@deslop/runtime/shared/time'
+import {TimeFrame, timeFrameMenu} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
@@ -19,6 +19,8 @@ import {exposeSheetOptions} from '#exposures/view.ts'
 import {artwork} from '#inventory/artwork.gen.ts'
 import {actionSheet, appHeading, appRows, listRows} from '#inventory/view.ts'
 import {machineCharts, overview, workerTiles} from '#machine/view.ts'
+import type {MachineHistoryOptions} from '#machine/view.ts'
+import type {ProcessHistoryOptions} from '#processes/screen.ts'
 
 export type SiteRow = NonNullable<DeployScreen['detail']>['exposures'][number]
 export type SheetCommon<C> = {
@@ -31,6 +33,8 @@ export type SheetCommon<C> = {
 
 // The one piece the hosts draw differently: the web links out, the iPhone presses.
 export type DeployUi<H, C, S> = Components<H, C, S> & {
+	machineHistory?: (host: H, options: MachineHistoryOptions) => PaneLeaf<C>
+	processHistory?: (host: H, options: ProcessHistoryOptions) => PaneLeaf<C>
 	rangeControl?: (host: H) => PaneLeaf<C>
 	machineTable?: (
 		host: H,
@@ -93,7 +97,19 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 		onFalse: Array.empty<ToolbarAction>,
 		onTrue: () => [range]
 	})
-	const detailRanges = Array.map(rangeActions, item => ({...item, repeatsList: ui.machineTable === undefined}))
+	const nativeMachine = screen.machineSelected && ui.machineHistory !== undefined
+	const processView = screen.detail?.charted === true && ui.processHistory !== undefined
+	const detailRanges = Boolean.match(nativeMachine || (processView && ui.rangeControl !== undefined), {
+		onFalse: () =>
+			Array.map(rangeActions, item => ({...item, repeatsList: processView || ui.machineTable === undefined})),
+		onTrue: () =>
+			Array.map(TimeFrame.literals, frame => ({
+				id: frame,
+				label: frame,
+				nativeText: frame,
+				selected: frame === screen.range
+			}))
+	})
 	const toolbar = {
 		actions: [
 			...detailRanges,
@@ -118,7 +134,10 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 					onNone: () => overview(host, screen, ui),
 					onSome: app => appRows(host, screen, app, ui)
 				}),
-				heading,
+				heading: Boolean.match(nativeMachine && screen.machine?.history !== undefined, {
+					onFalse: () => heading,
+					onTrue: Function.constUndefined
+				}),
 				state: pipe(
 					Option.fromUndefinedOr(screen.historyStatus),
 					Option.filter(status => status.retry),
@@ -174,8 +193,9 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 			}),
 			top: Option.match(Option.fromUndefinedOr(ui.machineTable), {
 				onNone: () => workerTiles(host, screen, ui),
-				onSome: table =>
-					table(
+				onSome: table => {
+					if (processView) return undefined
+					return table(
 						host,
 						machineCharts(host, screen, ui),
 						[
@@ -185,6 +205,7 @@ export function Workspace<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H
 						],
 						screen.range
 					)
+				}
 			})
 		},
 		resizeList: {detailMinimum: 320, label: 'Resize Deploy list', minimum: 248},

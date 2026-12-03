@@ -2,10 +2,9 @@ import {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Effect, Function, Number, Option, Record, Schema, pipe} from 'effect'
 
-import {Command, Component, UiSchema} from 'effect/ui'
+import {Command, UiSchema} from 'effect/ui'
 import {Dimensions} from 'react-native'
 
-import type {DetailScroll} from './detail-scroll.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {systemText} from './recycled.ts'
 
@@ -22,97 +21,6 @@ const GalleryMessage = UiSchema.TaggedEnum({
 })
 type Selection = typeof Selection.Type
 const Selection = Schema.Struct({selection: Schema.String})
-
-type Bounds = typeof Bounds.Type
-const Bounds = Schema.Struct({onGeometryChange: Schema.Struct({width: Schema.Finite})})
-const WidthMessage = UiSchema.TaggedEnum({Sized: {width: Schema.Finite}})
-
-const ArticleWidth = Component.define({
-	message: WidthMessage,
-	model: Schema.Finite,
-	name: 'ArticleWidth',
-	restore: false
-}).make({
-	init: Function.constant(0),
-	parts: (p, width) => ({
-		measure: p.part(el =>
-			el.on('globalEvent', event => {
-				if (!Schema.is(Bounds)(event)) return undefined
-				const next = Number.round(event.onGeometryChange.width, 0)
-				if (next <= 0 || width === next) return undefined
-				return WidthMessage.Sized({width: next})
-			})
-		),
-		width
-	}),
-	update: {Sized: ($, event) => $.set(event.width)}
-})
-
-// The detail column grows to the whole display when the system hides the sidebar.
-export function pictureArticle(
-	h: Native.H<never>,
-	ui: ExpoUi,
-	id: string,
-	memory: Component.Headless.Parts<typeof DetailScroll>,
-	picture: Native.NoTextInput<never>,
-	copy: Exclude<Native.NoTextInput<never>, readonly unknown[]>
-) {
-	return ArticleWidth(h, {
-		view: pane => {
-			const wide = pane.width >= 660 && picture !== undefined
-			const width = Boolean.match(wide, {onFalse: () => pane.width, onTrue: () => pane.width / 2})
-			const band = ui
-				.Column<never>()
-				.prop('modifiers', [
-					{$type: 'frame', width},
-					{
-						$type: 'containerRelativeFrame',
-						axes: 'vertical',
-						count: 5,
-						spacing: 0,
-						span: Boolean.match(wide, {onFalse: Function.constant(3), onTrue: Function.constant(5)})
-					}
-				])
-				.children(picture)
-			const text = ui
-				.Column<never>()
-				.prop('modifiers', [{$type: 'frame', width}])
-				.children(copy)
-			return ui.Layer<never>().children(
-				pane.measure(
-					ui
-						.Spacer<never>()
-						.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}, {$type: 'onGeometryChange'}])
-				),
-				ui
-					.Slot<never>()
-					.prop('name', 'content')
-					.children(
-						pane.width > 0 &&
-							memory
-								.watch(
-									ui
-										.Scroll<never>()
-										.key(id)
-										.prop('modifiers', [{$type: 'scrollClipDisabled', disabled: true}, ...memory.modifiers(id)]),
-									id,
-									true
-								)
-								.children(
-									Boolean.match(wide, {
-										onFalse: () =>
-											ui
-												.Column<never>()
-												.prop('spacing', 0)
-												.children(picture !== undefined && band, text),
-										onTrue: () => ui.Stack<never>().prop('alignment', 'top').prop('spacing', 0).children(band, text)
-									})
-								)
-					)
-			)
-		}
-	})
-}
 
 export function gallery(system: ExpoUi, image: (path: string) => Effect.Effect<string>) {
 	const load = Command.make('Native/LoadPicture', {args: {path: Schema.String}}, request =>
