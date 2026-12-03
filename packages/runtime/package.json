@@ -10,9 +10,7 @@
 		"./server/*": "./src/server/*.ts",
 		"./client/*": "./src/client/*.ts",
 		"./iphone/*": "./src/iphone/*.ts",
-		"./web/*": "./src/web/*.ts",
-		"./config/*": "./src/config/*.ts",
-		"./tooling/*": "./src/tooling/*.ts"
+		"./web/*": "./src/web/*.ts"
 	},
 	"scripts": {
 		"test": "vp test --config ../../vite.config.ts"

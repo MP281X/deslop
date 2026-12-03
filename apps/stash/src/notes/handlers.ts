@@ -20,8 +20,8 @@ import {
 import {Notes} from './server.ts'
 import {openTarget} from './shared.ts'
 
-import {ActivityTarget, saveState} from '#activity/contract.ts'
-import {SaveActivities} from '#activity/server.ts'
+import {ActivityTarget, saveState} from '#activities/contract.ts'
+import {SaveActivities} from '#activities/server.ts'
 import {Listing} from '#listing/server.ts'
 
 export const notesHandlers = NotesRpcs.toLayer(

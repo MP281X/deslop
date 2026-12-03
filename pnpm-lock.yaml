@@ -202,7 +202,7 @@ importers:
     devDependencies:
       '@deslop/coding-standards':
         specifier: workspace:*
-        version: link:tools/coding-standards
+        version: link:tools/lint
       '@effect/tsgo':
         specifier: latest
         version: 0.74.1
@@ -233,6 +233,9 @@ importers:
 
   apps/auth:
     devDependencies:
+      '@deslop/build':
+        specifier: workspace:*
+        version: link:../../tools/build
       '@deslop/components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -287,6 +290,9 @@ importers:
 
   apps/deploy:
     devDependencies:
+      '@deslop/build':
+        specifier: workspace:*
+        version: link:../../tools/build
       '@deslop/components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -341,6 +347,9 @@ importers:
 
   apps/gateway:
     devDependencies:
+      '@deslop/build':
+        specifier: workspace:*
+        version: link:../../tools/build
       '@deslop/components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -398,6 +407,9 @@ importers:
       '@bacons/apple-targets':
         specifier: latest
         version: 5.0.0(expo@58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(supports-color@8.1.1)
+      '@deslop/build':
+        specifier: workspace:*
+        version: link:../../tools/build
       '@deslop/components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -458,6 +470,9 @@ importers:
 
   apps/portfolio:
     devDependencies:
+      '@deslop/build':
+        specifier: workspace:*
+        version: link:../../tools/build
       '@deslop/components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -512,6 +527,9 @@ importers:
 
   apps/scope:
     devDependencies:
+      '@deslop/build':
+        specifier: workspace:*
+        version: link:../../tools/build
       '@deslop/components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -569,6 +587,9 @@ importers:
       '@bacons/apple-targets':
         specifier: latest
         version: 5.0.0(expo@58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(supports-color@8.1.1)
+      '@deslop/build':
+        specifier: workspace:*
+        version: link:../../tools/build
       '@deslop/components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -629,6 +650,9 @@ importers:
       '@bacons/apple-targets':
         specifier: latest
         version: 5.0.0(expo@58.1.0(@babel/core@7.29.13(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(supports-color@8.1.1)
+      '@deslop/build':
+        specifier: workspace:*
+        version: link:../../tools/build
       '@deslop/components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -753,7 +777,38 @@ importers:
         specifier: '>=0.88.0'
         version: 0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
-  tools/coding-standards:
+  tools/build:
+    dependencies:
+      '@deslop/components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@deslop/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@effect/platform-node':
+        specifier: latest
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
+      '@effect/ui-native':
+        specifier: latest
+        version: 4.2.0(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))(effect@4.2.0)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
+      effect:
+        specifier: latest
+        version: 4.2.0
+    devDependencies:
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@types/node@26.6.11)(@vitest/ui@5.1.1)(jiti@2.7.0)(terser@5.51.4)
+
+  tools/create:
+    dependencies:
+      '@effect/platform-node':
+        specifier: latest
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
+      effect:
+        specifier: latest
+        version: 4.2.0
+
+  tools/lint:
     dependencies:
       '@effect/platform-node':
         specifier: latest
@@ -770,27 +825,6 @@ importers:
       vite-plus:
         specifier: ^1.7
         version: 1.8.0(@types/node@26.6.11)(@vitest/ui@5.1.1)(jiti@2.7.0)(terser@5.51.4)
-
-  tools/create-app:
-    dependencies:
-      '@deslop/create-package':
-        specifier: workspace:*
-        version: link:../create-package
-      '@effect/platform-node':
-        specifier: latest
-        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
-      effect:
-        specifier: latest
-        version: 4.2.0
-
-  tools/create-package:
-    dependencies:
-      '@effect/platform-node':
-        specifier: latest
-        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
-      effect:
-        specifier: latest
-        version: 4.2.0
 
 packages:
 

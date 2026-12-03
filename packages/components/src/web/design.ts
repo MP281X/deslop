@@ -47,7 +47,7 @@ import type {
 } from '#src/shared/model.ts'
 import {WatchSelectionMotion} from '#src/shared/navigation.ts'
 import type {SearchableListOptions} from '#src/shared/search.ts'
-import {colors, styles, workbenchStyles} from '#src/shared/styles.ts'
+import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
 const FONT = '-apple-system, system-ui, "Geist Variable", sans-serif'
 
@@ -59,7 +59,7 @@ const ICON_SIZE = 18
 const LIST_PANE = 'design-list-pane'
 const FIGURES: Html.Style = {fontFamily: MONO, fontVariantNumeric: 'tabular-nums'}
 
-export {FIGURES, FONT, MONO, ReadStatus, Search, WatchLayout, styles, workbenchStyles}
+export {FIGURES, FONT, MONO, ReadStatus, Search, WatchLayout, workbenchStyles}
 
 export function optionalChild<A, B>(value: A | Absent, draw: (part: A) => B) {
 	if (value === undefined) return undefined

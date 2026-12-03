@@ -23,3 +23,17 @@ apps/*/ios/capacitor-cordova-ios-plugins/
 
 # tools
 .fallow
+
+# Expo and Metro read these files at the app root; the native build writes them.
+apps/*/app.config.ts
+apps/*/metro.config.ts
+apps/*/fingerprint.config.js
+
+# App build projections have no checked-in sources at the root.
+apps/*/index.html
+apps/*/tsconfig.json
+apps/*/vite.config.ts
+apps/*/public/
+apps/*/bin/
+apps/*/.expo/
+apps/*/ios/

@@ -6,7 +6,6 @@
 		"./src/native/design.ts"
 	],
 	"imports": {
-		"#gallery/*": "./gallery/*",
 		"#src/*": "./src/*"
 	},
 	"exports": {
@@ -21,12 +20,9 @@
 		"./web/menu": "./src/web/menu.ts",
 		"./web/page": "./src/web/page.ts",
 		"./native": "./src/native/design.ts",
-		"./native/*": "./src/native/*.ts",
-		"./metro": "./src/tooling/metro.ts"
+		"./native/*": "./src/native/*.ts"
 	},
 	"scripts": {
-		"build": "vp build gallery",
-		"preview": "vp dev gallery --host 127.0.0.1 --port 23446 --strictPort",
 		"test": "vp test --config ../../vite.config.ts"
 	},
 	"dependencies": {

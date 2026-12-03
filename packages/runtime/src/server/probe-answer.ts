@@ -21,8 +21,8 @@ import {RpcClientError} from 'effect/rpc'
 import {Fixture} from './probe-access.ts'
 import type {Access} from './probe-access.ts'
 
-import {IPHONE_UPDATE_PATH} from '#config/iphone.ts'
 import {AuthError} from '#shared/auth.ts'
+import {IPHONE_UPDATE_PATH} from '#shared/iphone-update-path.ts'
 import {ACCOUNT_PATH, Account, HttpUrl, MANIFEST_PATH, RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 
 export type Kind = typeof Kind.Type

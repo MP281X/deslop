@@ -6,7 +6,7 @@ For Live Activities, give Stash's server `APNS_KEY`, `APNS_KEY_ID` and `APNS_TEA
 
 On a Mac, run `vp run iphone:prepare`, then `pod install` in the generated `ios/` folder. Build the Release scheme in Xcode. The app and share extension use the same HTTPS Stash server, App Group, and Auth Keychain group. `EXPO_PUBLIC_APP_URL` defaults to `https://stash.mp281x.xyz`; use the separate scratch build below to prove shares.
 
-Stash ships FFmpeg and ffprobe from the same build (`n9.0.2-42-gd7643a0fe3-20261101`) and yt-dlp `2026.10.26` in `bin/`. Stage FFmpeg and ffprobe together with the matching licenses, update the version here and publish a new Stash package version. Unpack the staged tools and check their versions, then run FFmpeg and ffprobe on a short locally recorded audio file before publishing; do not use a production source for the smoke check.
+Stash ships FFmpeg and ffprobe from the same build (`n9.0.2-42-gd7643a0fe3-20261101`) and yt-dlp `2026.10.26` in `bin/` from `src/media/`. Stage FFmpeg and ffprobe together with the matching licenses, update the version here and publish a new Stash package version. Unpack the staged tools and check their versions, then run FFmpeg and ffprobe on a short locally recorded audio file before publishing; do not use a production source for the smoke check.
 
 ## Scratch proof
 

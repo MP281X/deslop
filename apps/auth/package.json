@@ -13,8 +13,10 @@
 		"dist"
 	],
 	"type": "module",
-	"sideEffects": false,
-	"main": "src/iphone/main.ts",
+	"sideEffects": [
+		"./src/iphone/main.ts"
+	],
+	"main": ".expo/entry.ts",
 	"imports": {
 		"#alerts/*": "./src/alerts/*",
 		"#app": "./src/app.ts",
@@ -34,13 +36,15 @@
 	},
 	"scripts": {
 		"build": "vp run build:server && vp run build:iphone",
-		"build:iphone": "node bin/iphone.ts",
-		"build:server": "vp build && vp pack",
-		"iphone:prepare": "node bin/iphone.ts prepare",
+		"build:iphone": "deslop-iphone",
+		"build:server": "vp run configure:web && vp build && vp pack",
+		"configure:web": "deslop-web",
+		"iphone:prepare": "deslop-iphone prepare",
 		"preview": "vp run build:server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js",
 		"test": "vp test --config ../../vite.config.ts"
 	},
 	"devDependencies": {
+		"@deslop/build": "workspace:*",
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",
 		"@effect/platform-node": "latest",
@@ -60,9 +64,36 @@
 		"vite": "catalog:"
 	},
 	"config": {
-		"port": 5101
+		"iphone": {
+			"auth": true,
+			"ios": {
+				"bundleIdentifier": "xyz.mp281x.auth",
+				"deploymentTarget": "26.0",
+				"icon": "./src/iphone/app.icon",
+				"supportsTablet": true
+			},
+			"name": "Auth",
+			"plugins": [
+				"expo-notifications"
+			]
+		},
+		"port": 5101,
+		"web": {
+			"icon": "src/web/apple-touch-icon.png",
+			"title": "Auth",
+			"startup": {
+				"label": "Loading Auth",
+				"busy": true,
+				"detail": "person"
+			}
+		}
 	},
 	"engines": {
 		"node": ">=26"
+	},
+	"expo": {
+		"autolinking": {
+			"nativeModulesDir": "./src/modules"
+		}
 	}
 }

@@ -20,8 +20,10 @@
 		"x64"
 	],
 	"type": "module",
-	"sideEffects": false,
-	"main": "src/iphone/main.ts",
+	"sideEffects": [
+		"./src/iphone/main.ts"
+	],
+	"main": ".expo/entry.ts",
 	"imports": {
 		"#app": "./src/app.ts",
 		"#app-detail/*": "./src/app-detail/*",
@@ -43,13 +45,15 @@
 	},
 	"scripts": {
 		"build": "vp run build:server && vp run build:iphone",
-		"build:iphone": "node bin/iphone.ts",
-		"build:server": "vp build && vp pack",
-		"iphone:prepare": "node bin/iphone.ts prepare",
+		"build:iphone": "deslop-iphone",
+		"build:server": "vp run configure:web && vp build && vp pack && deslop-web tools",
+		"configure:web": "deslop-web",
+		"iphone:prepare": "deslop-iphone prepare",
 		"preview": "vp run build:server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js",
 		"test": "vp test --config ../../vite.config.ts"
 	},
 	"devDependencies": {
+		"@deslop/build": "workspace:*",
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",
 		"@effect/platform-node": "latest",
@@ -69,9 +73,43 @@
 		"vite": "catalog:"
 	},
 	"config": {
-		"port": 5102
+		"iphone": {
+			"auth": true,
+			"ios": {
+				"bundleIdentifier": "xyz.mp281x.deploy",
+				"deploymentTarget": "26.0",
+				"icon": "./src/iphone/app.icon",
+				"supportsTablet": true
+			},
+			"name": "Deploy",
+			"plugins": [
+				"expo-notifications"
+			]
+		},
+		"port": 5102,
+		"web": {
+			"icon": "src/web/apple-touch-icon.png",
+			"title": "Deploy",
+			"startup": {
+				"label": "Loading Deploy",
+				"detail": "app"
+			},
+			"preload": [
+				"account"
+			],
+			"tools": [
+				"src/proxies/caddy-LICENSE",
+				"src/proxies/caddy.md",
+				"src/proxies/caddy.zst"
+			]
+		}
 	},
 	"engines": {
 		"node": ">=26"
+	},
+	"expo": {
+		"autolinking": {
+			"nativeModulesDir": "./src/modules"
+		}
 	}
 }

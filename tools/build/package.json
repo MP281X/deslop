@@ -1,0 +1,23 @@
+{
+	"name": "@deslop/build",
+	"private": true,
+	"bin": {
+		"deslop-iphone": "./src/iphone.ts",
+		"deslop-web": "./src/web.ts"
+	},
+	"type": "module",
+	"exports": {
+		"./metro": "./src/metro.ts",
+		"./vite": "./src/vite.ts"
+	},
+	"dependencies": {
+		"@deslop/components": "workspace:*",
+		"@deslop/runtime": "workspace:*",
+		"@effect/platform-node": "latest",
+		"@effect/ui-native": "latest",
+		"effect": "latest"
+	},
+	"devDependencies": {
+		"vite-plus": "catalog:"
+	}
+}

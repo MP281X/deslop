@@ -13,9 +13,12 @@
 		"dist"
 	],
 	"type": "module",
-	"sideEffects": false,
-	"main": "src/iphone/main.ts",
+	"sideEffects": [
+		"./src/iphone/main.ts"
+	],
+	"main": ".expo/entry.ts",
 	"imports": {
+		"#activities/*": "./src/activities/*",
 		"#app": "./src/app.ts",
 		"#bookshelf/*": "./src/bookshelf/*",
 		"#chapters/*": "./src/chapters/*",
@@ -36,14 +39,16 @@
 	},
 	"scripts": {
 		"build": "vp run build:server && vp run build:iphone",
-		"build:iphone": "node bin/iphone.ts",
-		"build:server": "vp build && vp pack",
-		"iphone:prepare": "node bin/iphone.ts prepare",
+		"build:iphone": "deslop-iphone",
+		"build:server": "vp run configure:web && vp build && vp pack",
+		"configure:web": "deslop-web",
+		"iphone:prepare": "deslop-iphone prepare",
 		"preview": "vp run build:server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js",
 		"test": "vp test --config ../../vite.config.ts"
 	},
 	"devDependencies": {
 		"@bacons/apple-targets": "latest",
+		"@deslop/build": "workspace:*",
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",
 		"@effect/platform-node": "latest",
@@ -65,9 +70,40 @@
 		"vite": "catalog:"
 	},
 	"config": {
-		"port": 5104
+		"iphone": {
+			"auth": true,
+			"ios": {
+				"appleTeamId": "99K7MQUK7F",
+				"deploymentTarget": "26.0",
+				"icon": "./src/iphone/app.icon",
+				"infoPlist": {
+					"NSSupportsLiveActivities": true
+				},
+				"supportsTablet": false
+			},
+			"name": "OPM",
+			"inlineModule": true
+		},
+		"port": 5104,
+		"web": {
+			"icon": "src/iphone/app.icon/Assets/icon.png",
+			"title": "OPM",
+			"startup": {
+				"label": "Loading chapters",
+				"busy": true,
+				"detail": "chapter"
+			},
+			"styles": [
+				"book-reader"
+			]
+		}
 	},
 	"engines": {
 		"node": ">=26"
+	},
+	"expo": {
+		"autolinking": {
+			"nativeModulesDir": "./src/modules"
+		}
 	}
 }

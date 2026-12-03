@@ -50,9 +50,9 @@ jobs:
           builds=()
           recipe=$(git rev-parse HEAD:.github/workflows/simulator.yaml | sha256sum | cut -c1-12)
           for app in auth deploy gateway opm portfolio scope stash trips; do
-            native=$(cd "apps/$app" && vp exec expo-updates runtimeversion:resolve --platform ios | jq -er .runtimeVersion)
+            native=$(cd "apps/$app" && vp exec deslop-iphone fingerprint | jq -er .runtimeVersion)
             # Simulator builds embed the branch's JavaScript as well as its native runtime.
-            bundle=$(git rev-parse "HEAD:apps/$app" HEAD:packages HEAD:package.json HEAD:pnpm-lock.yaml HEAD:pnpm-workspace.yaml HEAD:vite.config.ts)
+            bundle=$(git rev-parse "HEAD:apps/$app" HEAD:packages HEAD:tools/build HEAD:package.json HEAD:pnpm-lock.yaml HEAD:pnpm-workspace.yaml HEAD:vite.config.ts)
             fingerprint=$(printf '%s\n' "$native" "$bundle" | sha256sum | cut -c1-64)
             artifact="$app-simulator-$fingerprint-$recipe"
             held=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not)] | length')

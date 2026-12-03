@@ -1,0 +1,13 @@
+{
+	"name": "@deslop/create",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#package.*": "./package.*"
+	},
+	"dependencies": {
+		"@effect/platform-node": "latest",
+		"effect": "latest"
+	}
+}

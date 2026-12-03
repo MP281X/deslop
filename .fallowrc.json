@@ -1,6 +1,17 @@
 {
 	"$schema": "./node_modules/fallow/schema.json",
-	"entry": ["**/main.*", "apps/*/fingerprint.config.js", "apps/*/targets/*/expo-target.config.js"],
+	"entry": [
+		"**/main.*",
+		"apps/*/src/targets/*/expo-target.config.js",
+		"apps/*/src/push/iphone-config.ts",
+		"apps/*/src/modules/*/plugins.ts",
+		"tools/build/src/metro.ts",
+		"tools/build/src/vite.ts",
+		"tools/create/src/{app,package}.cli.ts",
+		"apps/portfolio/src/profile/document.ts",
+		// The app manifests select these sheets for the generated first-load HTML.
+		"packages/components/src/web/{article,boarding-pass,book-reader,key-list,startup,waterfall}.css"
+	],
 	"includeEntryExports": true,
 	"publicPackages": ["@deslop/coding-standards"],
 	"failOnParseError": true,
@@ -12,17 +23,14 @@
 				"name": "tooling",
 				"patterns": [
 					"tools/**",
-					"packages/{components,runtime}/src/tooling/**",
-					"packages/runtime/src/config/vite.ts",
 					"vite.config.ts",
 					"apps/*/{app,metro,vite}.config.ts",
-					"apps/*/fingerprint.config.js",
-					"apps/*/targets/*/expo-target.config.js",
-					"apps/*/bin/iphone.ts"
+					"apps/*/src/targets/*/expo-target.config.js",
+					"apps/*/src/push/iphone-config.ts",
+					"apps/*/src/modules/*/plugins.ts",
+					"apps/portfolio/src/profile/document.ts"
 				]
 			},
-			// Build configuration the server also reads; it imports no zone, so it carries nothing across.
-			{"name": "config", "patterns": ["packages/runtime/src/config/**"]},
 			// An app organised by feature: each feature folder holds its contract and shared logic, its screen and view, and its server.
 			{
 				"name": "client",
@@ -31,7 +39,6 @@
 					"apps/*/src/{iphone,screens,web}/**",
 					"apps/*/src/{app,reads,view}.ts",
 					"apps/*/src/*/{screen,view}.ts",
-					"packages/components/gallery/**",
 					"packages/components/src/native/**",
 					"packages/runtime/src/iphone/**",
 					"packages/*/src/{client,web}/**"
@@ -51,12 +58,11 @@
 			}
 		],
 		"rules": [
-			{"from": "config", "allow": ["config"]},
 			{"from": "client", "allow": ["client", "shared"]},
 			{"from": "shared", "allow": ["shared"]},
 			{"from": "entry", "allow": ["entry", "transport", "server", "shared"]},
 			{"from": "transport", "allow": ["transport", "server", "shared"]},
-			{"from": "server", "allow": ["server", "shared", "config"]}
+			{"from": "server", "allow": ["server", "shared"]}
 		],
 		// Configuration, files and stores are the server's; shared code also holds no client state.
 		"calls": {
@@ -98,14 +104,16 @@
 		// Each app names its own contract groups; the same name in two apps is two separate APIs.
 		{"file": "apps/*/src/contracts.ts", "exports": ["RpcContracts"]},
 		{"file": "apps/*/src/push/contract.ts", "exports": ["PushRpcs"]},
-		// The separately linted app template calls these when configuring and building its iPhone app.
-		{"file": "packages/runtime/src/config/iphone.ts", "exports": ["iphoneUpdates"]},
-		{"file": "packages/runtime/src/config/iphone-export.ts", "exports": ["writeIPhoneExport"]},
-		// Expo's fingerprint and apple-targets load these configurations by file name, not through an import.
-		{"file": "apps/*/fingerprint.config.js", "exports": ["*"]},
-		{"file": "apps/*/targets/*/expo-target.config.js", "exports": ["*"]}
+		// Expo and Metro load these entries through the generated app and target configs.
+		{"file": "apps/*/src/targets/*/expo-target.config.js", "exports": ["*"]},
+		{"file": "apps/*/src/push/iphone-config.ts", "exports": ["iphoneVariant"]},
+		{"file": "apps/*/src/modules/*/plugins.ts", "exports": ["appleTargets"]},
+		{"file": "tools/build/src/metro.ts", "exports": ["iphoneMetro"]},
+		// Generated Vite configs load the shared builder and Portfolio’s document plugin.
+		{"file": "tools/build/src/vite.ts", "exports": ["appBuild"]},
+		{"file": "apps/portfolio/src/profile/document.ts", "exports": ["profilePlugins"]}
 	],
-	"ignorePatterns": ["**/*.gen.ts", "tools/*/template/**"],
+	"ignorePatterns": ["**/*.gen.ts", "tools/create/*/template/**", "!tools/build/**"],
 	"overrides": [
 		{
 			// Schemas and their types are exported in pairs by policy

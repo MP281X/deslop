@@ -1,0 +1,43 @@
+{
+	"name": "@deslop/coding-standards",
+	"version": "0.1.0",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/MP281X/deslop.git",
+		"directory": "tools/lint"
+	},
+	"bin": {
+		"coding-standards": "src/main.cli.ts"
+	},
+	"files": [
+		"dist",
+		"tsconfig.json"
+	],
+	"type": "module",
+	"imports": {
+		"#*": "./src/*"
+	},
+	"exports": {
+		".": "./dist/lint.js",
+		"./tsconfig.json": "./tsconfig.json"
+	},
+	"publishConfig": {
+		"bin": {
+			"coding-standards": "dist/main.cli.js"
+		},
+		"access": "public"
+	},
+	"scripts": {
+		"build": "vp pack",
+		"test": "vp test --config ../../vite.config.ts"
+	},
+	"dependencies": {
+		"@effect/platform-node": "latest",
+		"effect": "latest",
+		"oxlint-plugin-eslint": "latest"
+	},
+	"peerDependencies": {
+		"@effect/tsgo": ">=0.70",
+		"vite-plus": "^1.7"
+	}
+}

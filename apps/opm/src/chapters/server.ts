@@ -9,9 +9,9 @@ import {Chapter, ChapterState, ChaptersError, Series, keyOf} from './contract.ts
 import {makeDiscovery} from './discovery.ts'
 import {migrations, readingMigrations} from './migrations.ts'
 
+import {Push} from '#activities/server.ts'
 import {numbersOf, missingRanges, rangeLabel} from '#chapters/sources.ts'
 import type {PushError} from '#push/contract.ts'
-import {Push} from '#push/server.ts'
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {

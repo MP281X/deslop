@@ -7,7 +7,7 @@ import {defineConfig} from 'vite-plus'
 
 import components from './packages/components/package.json' with {type: 'json'}
 import runtime from './packages/runtime/package.json' with {type: 'json'}
-import {lint} from './tools/coding-standards/src/lint.ts'
+import {lint} from './tools/lint/src/lint.ts'
 
 // The apps not yet moved to Deploy's feature layout; every other app and the template must follow it, and each app's migration removes its name here.
 const UNMIGRATED: readonly string[] = []
@@ -32,10 +32,11 @@ const PREVIEW = Array.join(
 	[
 		PREVIEW_UNIT,
 		'a=$1 t=${PREVIEW_DEADLINE:-300}',
+		'app() { [[ $1 =~ ^[a-z][a-z0-9-]*$ && -f apps/$1/package.json && -f apps/$1/src/server.ts && -f apps/$1/src/web/main.ts ]]; }',
 		// Without an app argument, the first app with a web page this branch changes, else Portfolio.
-		'[ -n "$a" ] || a=$({ git diff --name-only origin/main...HEAD; git status --porcelain --no-renames | cut -c4-; } 2>/dev/null | grep -oP "^apps/\\K[^/]+" | sort -u | while read -r x; do [ -f "apps/$x/index.html" ] && echo "$x"; done | awk NR==1)',
+		'[ -n "$a" ] || a=$({ git diff --name-only origin/main...HEAD; git status --porcelain --no-renames | cut -c4-; } 2>/dev/null | grep -oP "^apps/\\K[^/]+" | sort -u | while read -r x; do app "$x" && echo "$x"; done | awk NR==1)',
 		'a=${a:-portfolio}',
-		'[[ $a =~ ^[a-z][a-z0-9-]*$ && ( -f apps/$a/src/server/main.ts || -f apps/$a/src/server.ts ) && -f apps/$a/src/web/main.ts ]] || fail "Not an app: $a"',
+		'app "$a" || fail "Not an app: $a"',
 		// Tailscale's own listeners on the tailnet addresses carry the serve entry, not an app.
 		'listeners() { ss -Hltnp "sport = :$p" | grep -v %tailscale0; }',
 		'ours() { local l x; l=$(listeners) && while read -r x; do [[ $x =~ pid=([0-9]+) && $(cat /proc/${BASH_REMATCH[1]}/cgroup 2>/dev/null) == */$u.service ]] || return 1; done <<<"$l"; }',
@@ -68,8 +69,8 @@ const PREVIEW = Array.join(
 export default defineConfig({
 	create: {
 		templates: [
-			{description: 'Create a Deslop server with web and iPhone clients', name: 'app', template: './tools/create-app'},
-			{description: 'Create a standard Deslop package', name: 'package', template: './tools/create-package'}
+			{description: 'Create a Deslop server with web and iPhone clients', name: 'app', template: './tools/create/app'},
+			{description: 'Create a standard Deslop package', name: 'package', template: './tools/create/package'}
 		]
 	},
 	fmt: {
@@ -129,11 +130,11 @@ export default defineConfig({
 			{
 				// A source file stays small enough to read whole; a test may be longer.
 				excludeFiles: ['**/*.test.ts', ...Array.map(UNMIGRATED, name => `**/apps/${name}/**`)],
-				files: ['**/apps/*/**', '**/tools/create-app/template/**'],
+				files: ['**/apps/*/**', '**/tools/create/app/template/**'],
 				rules: {'eslint/max-lines': ['error', 400]}
 			},
 			{
-				files: ['**/tools/coding-standards/src/lint.test.ts'],
+				files: ['**/tools/lint/src/lint.test.ts'],
 				rules: {
 					'@deslop/coding-standards/test-boundaries': ['error', 'read-source-text', 'execute-program'],
 					'eslint-js/no-restricted-syntax': lint.rules['eslint-js/no-restricted-syntax']
@@ -199,10 +200,11 @@ export default defineConfig({
 				command: [
 					'vp fmt --list-different',
 					'coding-standards app-styles',
-					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/*/template/**"',
-					'vp lint tools/create-app/template tools/create-package/template --report-unused-disable-directives-severity=off',
+					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
+					'vp lint tools/create/app/template tools/create/package/template --report-unused-disable-directives-severity=off',
 					'vp run fallow'
-				]
+				],
+				dependsOn: ['prepare:web']
 			},
 			// Fallow judges exports and dependencies across packages, so it reads the whole workspace whichever package it reports on.
 			fallow: {
@@ -231,17 +233,22 @@ export default defineConfig({
 				command: [
 					// The tactics print first, so a step that fails below leaves them above its diagnostics, for the agent fixing it.
 					'coding-standards tactics',
-					'coding-standards app-styles',
 					// CI installs with a frozen lockfile, so a manifest edit must carry its lockfile.
 					'vp install',
+					'vp run prepare:web',
+					'coding-standards app-styles',
 					// Before the lint too, so a lint error that stops the run still leaves every file formatted.
 					'vp fmt',
-					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --fix --type-aware --type-check --ignore-pattern "tools/*/template/**"',
-					'vp lint tools/create-app/template tools/create-package/template --fix --report-unused-disable-directives-severity=off',
+					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --fix --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
+					'vp lint tools/create/app/template tools/create/package/template --fix --report-unused-disable-directives-severity=off',
 					// After the lint fixes, whose rewrites are unformatted.
 					'vp fmt',
 					'vp run fallow'
 				]
+			},
+			'prepare:web': {
+				cache: false,
+				command: ['coding-standards app-files', 'vp run --no-cache --filter "./apps/*" configure:web']
 			},
 			// `vp run preview [app]`; bash -c receives the app as $1.
 			preview: {cache: false, command: `bash -c '${PREVIEW}' preview`},
