@@ -253,7 +253,12 @@ const App = DeployApp(Native.vocabulary, (h, screen) =>
 							},
 							scheme,
 							system,
-							{accent: palettes[scheme].accent.deploy, duo: true, rememberDetailScroll: true}
+							{
+								accent: palettes[scheme].accent.deploy,
+								duo: true,
+								hideInitialPlaceholder: screen.hideInitialPlaceholder,
+								rememberDetailScroll: true
+							}
 						)
 				})
 			},
@@ -271,7 +276,8 @@ const App = DeployApp(Native.vocabulary, (h, screen) =>
 								return event.selection
 							}
 							return undefined
-						}
+						},
+						true
 					)
 					.children(
 						system
@@ -303,9 +309,10 @@ const App = DeployApp(Native.vocabulary, (h, screen) =>
 						}),
 						site.line !== undefined && host.text.style({...styles.line, flexShrink: 1}).children(site.line)
 					)
-			}
+			},
+			skeleton: host => (!screen.hideInitialPlaceholder || screen.interactiveHistory) && components.skeleton(host)
 		}
-		return Workspace(h, screen, drawing)
+		return Workspace(h, {...screen, selection: {...screen.selection, select: screen.selectNative}}, drawing)
 	})
 )
 

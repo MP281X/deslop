@@ -115,6 +115,7 @@ export function ListDetail<M, R>(
 		duo?: boolean
 		avoidHinge?: boolean
 		duoMenu?: string
+		hideInitialPlaceholder?: boolean
 		handoff?: {title: string; url: string}
 		rememberDetailScroll?: boolean
 		refresh?: {list: PullRefresh; detail: PullRefresh}
@@ -157,7 +158,7 @@ export function ListDetail<M, R>(
 													.prop('name', 'actions')
 													.children(stale.retry(ui.Button<M>().prop('label', 'Retry'), 'buttonPress'))
 											),
-									skeleton: () => ui.Progress<M>()
+									skeleton: () => settings?.hideInitialPlaceholder !== true && ui.Progress<M>()
 								}
 								const rows = readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
 									options.list.state,

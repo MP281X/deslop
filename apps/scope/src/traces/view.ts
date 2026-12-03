@@ -62,7 +62,10 @@ function logs<H, C, S>(
 // The chosen trace's headline and waterfall.
 export function waterfallView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
 	if (screen.detail.state === 'empty') return [ui.empty(host, {line: screen.detail.text, mark: scopeMark})]
-	if (screen.detail.state === 'loading') return [ui.skeleton(host)]
+	if (screen.detail.state === 'loading') {
+		if (ui.hideColdTrace === true) return []
+		return [ui.skeleton(host)]
+	}
 	// While the operations are out of date their notice holds the one Retry, which reads the trace again too.
 	if (screen.detail.state === 'problem') {
 		return [

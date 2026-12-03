@@ -19,6 +19,7 @@ export type ScopeUi<H, C, S> = Components<H, C, S> & {
 	chevron: (host: H) => PaneLeaf<C>
 	// Mono text that breaks anywhere, for attributes and logs.
 	code: LayoutStyle
+	hideColdTrace?: boolean
 	operationColumns?: (host: H, count: string, latency: string, heading?: string) => PaneLeaf<C>
 	entry: (host: H, id: string, title: string | Absent, row: C) => PaneLeaf<C>
 	link: (host: H, screen: ScopeScreen, field: {url: string; value: string}, style: TextStyle) => PaneLeaf<C>

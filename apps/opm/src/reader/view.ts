@@ -88,6 +88,7 @@ export function Reader(
 						Boolean.match(reader.waiting, {
 							onFalse: () => unavailable(system, 'Chapter unavailable'),
 							onTrue: () =>
+								(!screen.hideInitialPlaceholder || screen.interactiveChapter) &&
 								system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading chapter'}])
 						})
 					),

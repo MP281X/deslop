@@ -171,6 +171,7 @@ const App = scopeApp(true)(Native.vocabulary, (h, workspace) =>
 							.prop('tintColor', nativeColor(scheme, colors.secondary)),
 					code: {fontFamily: 'ui-monospace'},
 					entry: (_h, _id, _title, row) => row,
+					hideColdTrace: workspace.hideInitialPlaceholder && !workspace.interactiveTrace,
 					link: (host, screen, field, style) =>
 						Pressable(host, {
 							element: screen.openLink(screen.openLink(host.view, 'accessibilityTap', field.url), 'press', field.url),
@@ -291,6 +292,7 @@ const App = scopeApp(true)(Native.vocabulary, (h, workspace) =>
 												accent: ring,
 												duo: true,
 												duoMenu: 'traces',
+												hideInitialPlaceholder: workspace.hideInitialPlaceholder && !workspace.interactiveRange,
 												rememberDetailScroll: true,
 												reveal: Option.getOrUndefined(scroll),
 												scrollRows: true

@@ -124,6 +124,20 @@ function makeShell(
 
 export class Shell extends Context.Service<Shell, ReturnType<typeof makeShell>>()('@deslop/runtime/client/shell') {}
 
+// Only the iPhone host starts this clock; opening a pane or restoring its data never restarts it.
+export class NativeFirstRead extends Context.Service<NativeFirstRead, SubscriptionRef.SubscriptionRef<boolean>>()(
+	'@deslop/runtime/client/shell/NativeFirstRead'
+) {
+	static readonly layer = Layer.effect(
+		this,
+		Effect.gen(function* () {
+			const elapsed = yield* SubscriptionRef.make(false)
+			yield* pipe(Effect.sleep('300 millis'), Effect.andThen(SubscriptionRef.set(elapsed, true)), Effect.forkScoped)
+			return elapsed
+		})
+	)
+}
+
 export class Authenticate extends Command.Service<Authenticate>()('Shell/Authenticate', {
 	args: {},
 	error: AuthError,
@@ -266,6 +280,7 @@ const initialSession: SessionView = {
 
 const ShellMessage = UiSchema.TaggedEnum({
 	Clock: {now: DateTimeUtcFromFiniteMillis},
+	FirstReadElapsed: {},
 	Retry: {},
 	Session: {session: SessionView},
 	SignIn: {},
@@ -296,13 +311,20 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 		message: ShellMessage,
 		model: Schema.Struct({
 			authError: Schema.Option(Schema.String),
+			firstReadElapsed: Schema.Boolean,
 			now: DateTimeUtcFromFiniteMillis,
 			redirected: Schema.Boolean,
 			session: SessionView
 		}),
 		name: `${options.name}Shell`
 	}).make({
-		init: () => ({authError: Option.none(), now: DateTime.nowUnsafe(), redirected: false, session: initialSession}),
+		init: () => ({
+			authError: Option.none(),
+			firstReadElapsed: false,
+			now: DateTime.nowUnsafe(),
+			redirected: false,
+			session: initialSession
+		}),
 		parts: (p, model) => ({
 			accountGeneration: model.session.generation,
 			accountSignOut: {
@@ -314,6 +336,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				problem: model.session.problem
 			},
 			authenticate: p.part((el, event: string) => el.on(event, ShellMessage.SignIn())),
+			hideInitialPlaceholder: !model.firstReadElapsed && model.session.generation === 0,
 			now: model.now,
 			// The problem that replaces the screen: a sign-in the server asks for, or an account it refuses. `signInFailed` is whether the last sign-in failed, its reason then the text.
 			problem: (reads: readonly AsyncResult.AsyncResult<unknown, unknown>[]) => {
@@ -336,6 +359,24 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 			signingIn: p.isRunning(Authenticate)
 		}),
 		subscriptions: () => [
+			Subscription.make(
+				'first-read',
+				Stream.unwrap(
+					Effect.map(
+						Effect.serviceOption(NativeFirstRead),
+						Option.match({
+							onNone: () => Stream.empty,
+							onSome: elapsed =>
+								pipe(
+									SubscriptionRef.changes(elapsed),
+									Stream.filter(Function.identity),
+									Stream.take(1),
+									Stream.map(() => ShellMessage.FirstReadElapsed())
+								)
+						})
+					)
+				)
+			),
 			Subscription.make(
 				'clock',
 				observe(clockAtom(options.every), now => ShellMessage.Clock({now}))
@@ -375,9 +416,10 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 		],
 		update: {
 			Clock: ($, message) => $.evolve({now: message.now}),
-			Retry: $ => $.run(Command.asNoop(Refresh.make({}))),
+			FirstReadElapsed: $ => $.evolve({firstReadElapsed: true}),
+			Retry: $ => $.evolve({firstReadElapsed: true}).run(Command.asNoop(Refresh.make({}))),
 			Session: ($, message) => $.evolve({session: message.session}),
-			SignIn: $ => $.evolve({authError: Option.none()}).run(authenticate()),
+			SignIn: $ => $.evolve({authError: Option.none(), firstReadElapsed: true}).run(authenticate()),
 			SignInFailed: ($, message) => $.evolve({authError: Option.some(message.text)}),
 			SignInRequested: $ => {
 				if ($.model.redirected) return $.model

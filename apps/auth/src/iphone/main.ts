@@ -98,9 +98,14 @@ const App = AuthApp(Native.vocabulary, (h, screen) =>
 							system.Spacer<never>()
 						)
 					),
+			hideColdPerson: screen.hideInitialPlaceholder,
 			line: (host, text) => host.text.style(nativeStyles(scheme).line).children(text),
 			listDetail: (host, options) =>
-				ListDetail(host, options, scheme, system, {accent: palettes[scheme].accent.auth, scrollRows: true}),
+				ListDetail(host, options, scheme, system, {
+					accent: palettes[scheme].accent.auth,
+					hideInitialPlaceholder: screen.hideInitialPlaceholder,
+					scrollRows: true
+				}),
 			mark: undefined,
 			// The GitHub sign-in is a button that carries the GitHub mark.
 			signIn: (_host, options) =>

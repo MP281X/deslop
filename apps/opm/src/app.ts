@@ -362,7 +362,9 @@ const Screen = Component.define({
 				Option.match({
 					onNone: () => $.model,
 					onSome: chapter =>
-						$.run(openItem($.model.route, isChapter, {chapter: chapter.number, series: chapter.series}))
+						$.evolve({...($.model.native && {interactiveChapter: keyOf(chapter)})}).run(
+							openItem($.model.route, isChapter, {chapter: chapter.number, series: chapter.series})
+						)
 				})
 			)
 		}

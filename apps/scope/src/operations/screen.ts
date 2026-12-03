@@ -271,6 +271,8 @@ export const Model = Schema.Struct({
 	chartWidth: Schema.Finite,
 	copyFeedback: Schema.UndefinedOr(Schema.String),
 	diagnostics: DiagnosticStates,
+	interactiveRange: Schema.optionalKey(Schema.Literal(true)),
+	interactiveTrace: Schema.optionalKey(Schema.Literal(true)),
 	knownSources: Schema.Array(AppName),
 	opened: Schema.Option(AppName),
 	overview: OverviewRead,

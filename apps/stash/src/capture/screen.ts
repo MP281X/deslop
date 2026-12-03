@@ -29,7 +29,7 @@ export const Message = UiSchema.TaggedEnum({
 	FilterTag: {tag: Schema.UndefinedOr(TagName)},
 	Gallery: {result: notesFields.gallery, revision: Schema.Int, source: Schema.String},
 	Notes: {result: notesFields.notes},
-	Open: {id: Schema.String},
+	Open: {id: Schema.String, native: Schema.optionalKey(Schema.Literal(true))},
 	Pasted: {generation: Schema.Int, input: Schema.optional(Clipboard), problem: Schema.optional(Schema.String)},
 	Problem: {text: Schema.UndefinedOr(Schema.String)},
 	Restored: {text: Schema.String},

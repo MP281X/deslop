@@ -220,7 +220,20 @@ export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthU
 				return {state: {state: 'loading'}} as const
 			},
 			onSome: detail => ({
-				content: detailView(host, ui, detail, screen.reload),
+				content: detailView(
+					host,
+					ui,
+					Boolean.match(ui.hideColdPerson === true && screen.loading && detail.person === undefined, {
+						onFalse: () => detail,
+						onTrue: () => ({
+							...detail,
+							groups: Array.filter(detail.groups, group =>
+								Array.some(group.entries, entry => entry.kind !== 'skeleton')
+							)
+						})
+					}),
+					screen.reload
+				),
 				state: {state: 'ready'},
 				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
 			})

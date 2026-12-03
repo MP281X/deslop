@@ -80,6 +80,7 @@ function sourceItem(item: ToolbarMenuItem) {
 const App = StashApp(Native.vocabulary, (host, view) =>
 	NativeTheme(host, scheme => {
 		const styles = nativeStyles(scheme)
+		const showNoteProgress = !view.hideInitialPlaceholder || view.interactiveNote
 		const components = nativeComponents<never>({hue: hues.stash, scheme, system})
 		const listToolbar = {
 			actions: Array.flatMap(view.queueActions, action => {
@@ -132,7 +133,7 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 						)
 					)
 			},
-			loadingNote: () => system.Progress<never>(),
+			loadingNote: () => showNoteProgress && system.Progress<never>(),
 			meta: (_h, note) =>
 				system
 					.Stack<never>()
@@ -178,7 +179,9 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 							)
 							.children(
 								options.list.bottom,
-								options.list.state.state === 'loading' && system.Progress<never>(),
+								options.list.state.state === 'loading' &&
+									(stash.searching || !stash.hideInitialPlaceholder) &&
+									system.Progress<never>(),
 								(options.list.state.state === 'stale' || options.list.state.state === 'failed') &&
 									unavailable(system, options.list.state.text, 'Retry', options.list.state.retry),
 								!stash.stale &&
@@ -199,7 +202,7 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 											h,
 											system,
 											entry.item,
-											stash.selection,
+											{...stash.selection, select: stash.openNativeNote},
 											entry.logo,
 											entry.picture !== undefined &&
 												pictures.Picture(h, {
@@ -219,7 +222,7 @@ const App = StashApp(Native.vocabulary, (host, view) =>
 							.column()
 							.prop('modifiers', [{$type: 'textSelection', value: true}, ...handoff(stash)])
 							.children(
-								options.detail?.state.state === 'loading' && system.Progress<never>(),
+								options.detail?.state.state === 'loading' && showNoteProgress && system.Progress<never>(),
 								(options.detail?.state.state === 'failed' || options.detail?.state.state === 'stale') &&
 									unavailable(system, options.detail.state.text, 'Retry', options.detail.state.retry),
 								options.detail !== undefined && paneChildren(options.detail.content)

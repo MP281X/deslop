@@ -59,6 +59,14 @@
 	animation: 1ms linear 300ms backwards design-fade-in;
 }
 
+[data-design-first-pending] > .design-delayed {
+	animation: none;
+}
+
+html[data-design-first-load='waiting'] [data-design-first-pending] > .design-delayed {
+	visibility: hidden;
+}
+
 @keyframes design-fade-in {
 	from {
 		opacity: 0;
