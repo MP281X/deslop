@@ -4,7 +4,7 @@ import {Mount, Router} from 'effect/ui'
 import type {View} from 'effect/ui'
 import {BrowserHost, Html} from 'effect/ui/html'
 
-import type {PaneLeaf} from '@deslop/components/model'
+import type {PaneLeaf, ToolbarAction} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
 import {Icon, ListDetail, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
@@ -69,6 +69,13 @@ const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 	resizable: true
 }
 
+function keyboardToolbar(actions: readonly ToolbarAction[], menuId: string) {
+	return Array.map(actions, action => {
+		if (action.id !== menuId || action.menu === undefined) return action
+		return {...action, menu: Array.map(action.menu, item => ({...item, palette: true}))}
+	})
+}
+
 const App = scopeApp(false)(Html.vocabulary, (h, screen) =>
 	SourceBrowser(h, {
 		key: `source:${screen.source ?? ''}:${screen.range}`,
@@ -76,7 +83,14 @@ const App = scopeApp(false)(Html.vocabulary, (h, screen) =>
 		view: filter =>
 			Workspace<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>>(
 				h,
-				{...screen, detailToolbar: Array.filter(screen.detailToolbar, action => action.id !== 'ranges')},
+				{
+					...screen,
+					detailToolbar: keyboardToolbar(
+						Array.filter(screen.detailToolbar, action => action.id !== 'ranges'),
+						'traces'
+					),
+					toolbar: {...screen.toolbar, actions: keyboardToolbar(screen.toolbar.actions, 'ranges')}
+				},
 				{
 					...drawing,
 					footer: (host, current) =>
@@ -86,8 +100,8 @@ const App = scopeApp(false)(Html.vocabulary, (h, screen) =>
 							.children(
 								Array.map(sourceFilters(current), app => {
 									const mark = sourceMark(app.name)
-									return current
-										.pickApp(host.button, 'click', app.id)
+									return app
+										.press(host.button, 'click')
 										.key(app.id)
 										.class('design-control')
 										.attrs({

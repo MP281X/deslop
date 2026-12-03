@@ -1,7 +1,7 @@
 import {Array, Option, String, pipe} from 'effect'
 
 import type {Components} from '@deslop/components/components'
-import type {Absent, PaneContent, PaneLeaf} from '@deslop/components/model'
+import type {Absent, PaletteAction, PaneContent, PaneLeaf, ToolbarAction} from '@deslop/components/model'
 
 import type {Reader, StashScreen} from '#app'
 
@@ -24,6 +24,28 @@ export function reportActions<H, C, S>(host: H, screen: StashScreen, ui: Pick<Co
 		screen.canRetryPaste && ui.button(host, {label: 'Retry', press: screen.retryPaste}),
 		ui.button(host, {label: 'Dismiss', press: screen.dismissProblem})
 	]
+}
+
+export function noteCommands(screen: StashScreen): readonly PaletteAction[] {
+	const note = screen.detail
+	if (note === undefined || note.denied || screen.composing || screen.pending || screen.deletion !== undefined) {
+		return []
+	}
+	return pipe(
+		screen.detailActions,
+		Array.flatMap((action: ToolbarAction) => action.menu ?? [action]),
+		Array.flatMap(action => {
+			if (action.disabled === true || (action.id !== 'open-link' && action.id !== 'share')) return []
+			const id = `${action.id}:${note.id}`
+			return [
+				{
+					id,
+					label: action.label,
+					press: (element, event) => screen.choose(element, event, () => id)
+				} satisfies PaletteAction
+			]
+		})
+	)
 }
 
 // An open note: the original clipping, source and time, title, takeaway, body and tags.

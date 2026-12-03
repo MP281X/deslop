@@ -21,7 +21,7 @@ import {Handset} from '#board/screen.ts'
 import {FlightsError, bookingInstructions, readTicketFile} from '#flights/contract.ts'
 import {ImportIntent, bookingFile, importButton, offerTicket} from '#flights/screen.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
-import {ACROSS, COLUMN, START, END} from '#itinerary/view.ts'
+import {ACROSS, COLUMN, START, END, flightDestination} from '#itinerary/view.ts'
 import type {TripsUi} from '#itinerary/view.ts'
 
 type H = Html.H<never>
@@ -175,14 +175,32 @@ const App = TripsApp(Html.vocabulary, (host, workspace) =>
 		],
 		stage: (h, options, report) => {
 			const message = report ?? workspace.importNotice
+			const flights = Array.flatMap(workspace.itinerary?.directory ?? [], group => group.rows)
+			const connectionCommand = pipe(
+				Option.all({
+					connection: Option.fromUndefinedOr(workspace.board?.connection),
+					from: Option.fromUndefinedOr(workspace.defaultId)
+				}),
+				Option.filter(() => workspace.halfStep === undefined),
+				Option.flatMap(value =>
+					Option.fromUndefinedOr(flightDestination(workspace.selection, value.connection, value.from))
+				)
+			)
 			return h.div.class('design-bookings').children(
 				ListDetail<never, never>(h, {
 					...options,
 					headingInBar: true,
+					list: {
+						...options.list,
+						commands: Array.flatMap(flights, flight =>
+							Option.toArray(Option.fromUndefinedOr(flightDestination(workspace.selection, flight)))
+						)
+					},
 					workspaceBar: true,
 					...(options.detail?.toolbar !== undefined && {
 						detail: {
 							...options.detail,
+							commands: Option.toArray(connectionCommand),
 							toolbar: {
 								...options.detail.toolbar,
 								actions: Array.flatMap(options.detail.toolbar.actions, action => {

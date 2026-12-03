@@ -62,6 +62,7 @@ const Screen = Component.define({
 			choose: p.part(chooseToolbar<Message>(Message.Choose)),
 			clearFilters: p.part((el, event: string) => el.on(event, Message.ClearFilters())),
 			clearSearch: p.part((el, event: string) => el.on(event, Message.ClearSearch())),
+			clipboardReady: model.generation !== undefined && model.deletion === undefined,
 			confirmDelete: p.part((el, event: string) => el.on(event, Message.ConfirmDelete())),
 			deletion: model.deletion,
 			dismiss: p.part((el, event: string) =>

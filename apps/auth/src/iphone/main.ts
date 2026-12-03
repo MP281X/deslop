@@ -13,7 +13,7 @@ import {nativeComponents} from '@deslop/components/native/components'
 import {expoUi, hosted, neutralTint} from '@deslop/components/native/expo-ui'
 import {systemText} from '@deslop/components/native/recycled'
 import {NativeTheme, nativeStyle, nativeStyles} from '@deslop/components/native/theme'
-import {hues, palettes} from '@deslop/components/styles'
+import {colors, hues, palettes} from '@deslop/components/styles'
 import {Authenticate} from '@deslop/runtime/client/shell'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -24,7 +24,7 @@ import type {AuthUi} from '#view'
 
 import {layerAlerts} from '#alerts/screen.ts'
 import {marks} from '#identity/view.ts'
-import {avatarStyle, directoryOptions} from '#people/view.ts'
+import {directoryOptions} from '#people/view.ts'
 import {sessionDevice, sessionsHeading} from '#sessions/view.ts'
 
 const system = expoUi(expoUiPackage.version)
@@ -37,7 +37,19 @@ const App = AuthApp(Native.vocabulary, (h, screen) =>
 		const drawing: AuthUi<Native.H<never>, ReturnType<typeof components.view>, View.Content<never>> = {
 			...components,
 			avatar: (_host, avatar, size, waiting) => {
-				const shape = nativeStyle(scheme, avatarStyle(size))
+				// A person's picture is round, the shape of their GitHub avatar.
+				const shape = nativeStyle(scheme, {
+					alignItems: 'center',
+					backgroundColor: colors.control,
+					borderRadius: size / 2,
+					display: 'flex',
+					flexShrink: 0,
+					height: size,
+					justifyContent: 'center',
+					overflow: 'hidden',
+					position: 'relative',
+					width: size
+				} as const)
 				const portrait = system
 					.Group<never>()
 					.prop('modifiers', [

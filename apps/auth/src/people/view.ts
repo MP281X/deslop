@@ -6,7 +6,7 @@ import {colors, styles} from '@deslop/components/styles'
 
 import type {AuthUi, Kind} from '#view'
 
-import {Mark, withoutColdPlaceholders} from './screen.ts'
+import {Mark, peopleCommands, withoutColdPlaceholders} from './screen.ts'
 import type {AuthRow, Detail, Entry, Group} from './screen.ts'
 
 import {browserMarks} from '#sessions/screen.ts'
@@ -20,22 +20,6 @@ const DEVICES = {
 
 // The people list's row, with what each row opens or answers with.
 export type Listed = {choose: ToolbarOptions['choose']; selection: Omit<Selection, 'back'>}
-
-// A person's picture is round, the shape of their GitHub avatar.
-export function avatarStyle(size: number) {
-	return {
-		alignItems: 'center',
-		backgroundColor: colors.control,
-		borderRadius: size / 2,
-		display: 'flex',
-		flexShrink: 0,
-		height: size,
-		justifyContent: 'center',
-		overflow: 'hidden',
-		position: 'relative',
-		width: size
-	} as const
-}
 
 function cover<H, C, S>(host: H, ui: AuthUi<H, C, S>, mark: Mark, size: number, waiting = false) {
 	if (Mark.isAnyOf(['Glyph'])(mark)) return ui.chip(host, {size, symbol: mark.symbol})
@@ -329,6 +313,7 @@ export function directoryOptions<H, C, S>(
 		}),
 		list: {
 			...authTitle(host, ui),
+			...(ui.mark !== undefined && {commands: peopleCommands(groups, screen.selection.select)}),
 			rows: (active, wide) => [
 				...Array.map(groups, group =>
 					groupView(

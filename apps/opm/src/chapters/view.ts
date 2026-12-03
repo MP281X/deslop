@@ -1,10 +1,12 @@
 import {Array, Option} from 'effect'
 
-import type {ToolbarAction} from '@deslop/components/model'
+import type {PaletteAction, ToolbarAction} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
 import type {ChapterDrawing, OpmUi} from '#view'
+
+import type {ChapterRow} from '#library/screen.ts'
 
 // The approved rail-sized portraits, as original PNGs for the native toolbar.
 export const PORTRAITS = {
@@ -39,6 +41,10 @@ export function toolbarOf(screen: OpmScreen): readonly ToolbarAction[] {
 	)
 }
 
+export function chapterEntry(screen: OpmScreen, row: ChapterRow): PaletteAction {
+	return {id: row.data.id, label: row.data.title, press: (el, event) => screen.selection.select(el, event, row.data.id)}
+}
+
 // One chapter index: the cover, date and position, not a second shelf.
 export function chapterRows<H, C, S>(host: H, screen: OpmScreen, ui: ChapterDrawing<H, C, S>) {
 	return ui.section(
@@ -47,13 +53,14 @@ export function chapterRows<H, C, S>(host: H, screen: OpmScreen, ui: ChapterDraw
 		ui.view(
 			host,
 			{},
-			Array.map(screen.chapters.rows, row =>
-				ui.row(host, {
+			Array.map(screen.chapters.rows, row => {
+				const entry = chapterEntry(screen, row)
+				return ui.row(host, {
 					active: row.active,
 					cover: ui.cover(host, screen, row),
-					item: {id: row.data.id, line: row.date, title: row.data.title},
+					item: {id: entry.id, line: row.date, title: entry.label},
 					muted: row.muted,
-					select: screen.selection.select,
+					select: (el, event) => entry.press(el, event),
 					trailing:
 						Option.getOrUndefined(
 							Option.map(Option.fromUndefinedOr(row.progress), progress =>
@@ -61,7 +68,7 @@ export function chapterRows<H, C, S>(host: H, screen: OpmScreen, ui: ChapterDraw
 							)
 						) ?? Option.getOrUndefined(Option.liftPredicate(ui.caption(host, 'Read'), () => row.muted))
 				})
-			)
+			})
 		)
 	)
 }

@@ -3,7 +3,14 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {RowData, SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import type {
+	PaletteAction,
+	RowData,
+	Selection,
+	SymbolName,
+	ToolbarAction,
+	ToolbarMenuItem
+} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId} from '@deslop/runtime/shared/auth'
@@ -278,11 +285,21 @@ export function filterAction(waitingOnly: boolean) {
 		id: 'people',
 		label: 'People options',
 		menu: [
-			{checked: !waitingOnly, id: 'all', label: 'All people'},
-			{checked: waitingOnly, id: 'waiting', label: 'Waiting for approval'}
+			{checked: !waitingOnly, id: 'all', label: 'All people', palette: true},
+			{checked: waitingOnly, id: 'waiting', label: 'Waiting for approval', palette: true}
 		],
 		symbol: 'line.3.horizontal.decrease'
 	} satisfies ToolbarAction
+}
+
+export function peopleCommands(groups: readonly Group[], select: Selection['select']): readonly PaletteAction[] {
+	return Array.flatMap(groups, section =>
+		Array.flatMap(section.entries, entry => {
+			if (entry.kind !== 'row') return []
+			const item = entry.row.item
+			return [{id: `person:${item.id}`, label: item.title, press: (el, event) => select(el, event, item.id)}]
+		})
+	)
 }
 
 export type Found = {actions: readonly ToolbarAction[]; detail: Detail}

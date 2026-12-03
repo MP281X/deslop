@@ -527,6 +527,16 @@ export const NavigateMenu = Mount.makeStream(
 
 type FocusedField = {field: HTMLInputElement; form: HTMLFormElement}
 
+const paletteOpeners = new WeakMap<HTMLElement, HTMLElement>()
+
+export function rememberPaletteOpener(frame: HTMLElement, active: Element | null) {
+	if (active instanceof HTMLElement && active !== frame.ownerDocument.body) {
+		paletteOpeners.set(frame, active)
+	} else {
+		paletteOpeners.delete(frame)
+	}
+}
+
 // Capture the opener before the browser closes its popover and moves focus into the dialog.
 export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {args: {}}, (node: HTMLElement) =>
 	watch<never>(() => {
@@ -544,22 +554,26 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 			const dialog: Event['target'] = event.target
 			if (!(dialog instanceof HTMLDialogElement)) return
 			if (event.newState === 'open') {
-				const active: Document['activeElement'] = document.activeElement
-				const last = MutableRef.get(focusedField)
-
-				if (active === document.body && last !== undefined && !last.field.isConnected && last.form.isConnected) {
-					const replacement = last.form.elements.namedItem(last.field.name)
-					if (replacement instanceof HTMLElement) {
-						openers.set(dialog, replacement)
-						return
+				const active = node.ownerDocument.activeElement
+				const opener = Boolean.match(active === node.ownerDocument.body, {
+					onFalse: () => {
+						if (!(active instanceof HTMLElement)) return undefined
+						// Actions is closing; its temporary focus target won't be there when the sheet closes.
+						const palette = active.closest<HTMLElement>('[data-design-action-palette]')
+						if (palette !== null && node.contains(palette)) return paletteOpeners.get(palette)
+						return Option.match(Option.fromNullishOr(active.closest<HTMLElement>('.design-menu')), {
+							onNone: () => active,
+							onSome: menuReturn
+						})
+					},
+					onTrue: () => {
+						const last = MutableRef.get(focusedField)
+						if (last === undefined || last.field.isConnected || !last.form.isConnected) return undefined
+						const replacement = last.form.elements.namedItem(last.field.name)
+						if (replacement instanceof HTMLElement) return replacement
+						return undefined
 					}
-				}
-				if (!(active instanceof HTMLElement) || active === document.body) return
-				const opener = Option.match(Option.fromNullishOr(active.closest<HTMLElement>('.design-menu')), {
-					onNone: () => active,
-					onSome: menuReturn
 				})
-
 				if (opener !== undefined) openers.set(dialog, opener)
 				return
 			}

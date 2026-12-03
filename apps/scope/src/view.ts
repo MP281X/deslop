@@ -1,14 +1,14 @@
 import {Array, Boolean, Function, Option, String} from 'effect'
 
 import type {Components, LayoutStyle, TextStyle} from '@deslop/components/components'
-import type {Absent, PaneLeaf, Selection} from '@deslop/components/model'
+import type {Absent, PaletteAction, PaneLeaf, Selection} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import type {TabbedListOptions} from '@deslop/components/web'
 
 import type {ScopeScreen} from '#app'
 
 import {rangeLabel} from '#operations/screen.ts'
-import {operationSection, picker, pickerSheet, MARKS, traceSection} from '#operations/view.ts'
+import {operationSection, picker, pickerSheet, MARKS, sourceFilters, traceSection} from '#operations/view.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import {fieldsView, waterfallView} from '#telemetry/view.ts'
 import type {Chart} from '#traces/screen.ts'
@@ -87,6 +87,26 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 			onTrue: Function.constUndefined
 		}),
 		list: {
+			commands: Boolean.match(web, {
+				onFalse: Function.constUndefined,
+				onTrue: () =>
+					[
+						...Array.map(sourceFilters(screen), app => ({id: app.id, label: app.name, press: app.press})),
+						...Boolean.match(filter.logs, {
+							onFalse: () =>
+								Array.map(
+									operations,
+									row =>
+										({
+											id: row.item.id,
+											label: row.item.title,
+											press: (el, event) => screen.selection.select(el, event, row.item.id)
+										}) satisfies PaletteAction
+								),
+							onTrue: Array.empty
+						})
+					] satisfies readonly PaletteAction[]
+			}),
 			empty,
 			leading: ui.image(host, {pixel: true, size: 22, source: MARKS.scope}),
 			rail: Boolean.match(web && ui.flat !== true && !quiet && !filter.logs, {

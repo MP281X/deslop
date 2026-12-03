@@ -347,6 +347,9 @@ export type Selection = {
 // An event binding with its message arguments already given.
 export type Press = Selection['back']
 
+// An existing button or destination, using the same binding and availability as its visible control.
+export type PaletteAction = ButtonOptions & {id: string}
+
 export type Status = NonNullable<RowData['problem']>['status']
 export type StatusTone = typeof StatusTone.Type
 const StatusTone = Schema.Literals(['success', 'warning', 'error', 'info', 'identity'])
@@ -427,6 +430,7 @@ export type LayoutOptions<Content> = {
 	title?: string | Absent
 	toolbar?: ToolbarOptions | Absent
 	sheet?: SheetOptions<Content> | Absent
+	commands?: readonly PaletteAction[] | Absent
 }
 
 export type PaneContent<Leaf> = Leaf | readonly PaneContent<Leaf>[]
@@ -473,6 +477,7 @@ export type ListOptions<Content> = {
 		rows?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<PaneLeaf<Content>>) | Absent
 		toolbar?: ToolbarOptions | Absent
 		search?: SearchOptions | Absent
+		commands?: readonly PaletteAction[] | Absent
 	}
 	detail?:
 		| {
@@ -480,6 +485,7 @@ export type ListOptions<Content> = {
 				state: PaneRead
 				content?: PaneContent<PaneLeaf<Content>> | Absent
 				toolbar?: ToolbarOptions | Absent
+				commands?: readonly PaletteAction[] | Absent
 				motionKey?: string | Absent
 				rail?: PaneRail<Content> | Absent
 		  }
@@ -537,6 +543,8 @@ export type ToolbarMenuItem = {
 	checked?: boolean | Absent
 	destructive?: boolean | Absent
 	disabled?: boolean | Absent
+	// Opt in only at an executable leaf.
+	palette?: boolean | Absent
 	symbol?: SymbolName | Absent
 }
 
@@ -545,6 +553,7 @@ export type ToolbarAction = {
 	label: string
 	disabled?: boolean | Absent
 	menu?: readonly ToolbarMenuItem[] | Absent
+	palette?: ToolbarMenuItem['palette']
 	// Shown only while the list isn't beside the detail, as it repeats the list's rows.
 	repeatsList?: boolean | Absent
 	selected?: boolean | Absent

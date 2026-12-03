@@ -22,7 +22,7 @@ import {Mount, Router} from 'effect/ui'
 import type {View} from 'effect/ui'
 import {BrowserHost, Html} from 'effect/ui/html'
 
-import type {PaneLeaf} from '@deslop/components/model'
+import type {PaletteAction, PaneLeaf} from '@deslop/components/model'
 import {Layout, Notice, Search, Toolbar, WatchLayout} from '@deslop/components/web'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
@@ -34,7 +34,7 @@ import {Workspace} from '#view'
 import type {OpmUi} from '#view'
 
 import {ChapterKey} from '#chapters/contract.ts'
-import {PORTRAITS} from '#chapters/view.ts'
+import {PORTRAITS, chapterEntry} from '#chapters/view.ts'
 import {OpmRoute} from '#library/screen.ts'
 import {Chapters, PageShape, chapterDrawing} from '#library/view.ts'
 import {imaged, readerSized, resized} from '#navigation/screen.ts'
@@ -225,8 +225,28 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 					)
 			)
 	},
-	stage: (h, screen, parts) =>
-		screen
+	stage: (h, screen, parts) => {
+		const back = pipe(
+			Option.fromUndefinedOr(screen.reader),
+			Option.filter(() => parts.list === undefined),
+			Option.map(
+				reader =>
+					({id: `reader:${reader.id}:back`, label: 'Chapters', press: screen.selection.back}) satisfies PaletteAction
+			)
+		)
+		const editions = Array.map(screen.seriesChoices, choice => ({
+			action: {
+				id: choice.series,
+				label: choice.title,
+				press: (el, event) => screen.choose(el, event, () => choice.series)
+			} satisfies PaletteAction,
+			choice
+		}))
+		const chapters = Boolean.match(parts.list !== undefined && !screen.waiting, {
+			onFalse: Array.empty<PaletteAction>,
+			onTrue: () => Array.map(screen.chapters.rows, row => chapterEntry(screen, row))
+		})
+		return screen
 			.watch(
 				h.div,
 				Mount.map(WatchLayout({}), size => resized(size))
@@ -234,28 +254,27 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 			.class('design-book-reader')
 			.children(
 				Layout(h, {
+					commands: [...Array.map(editions, edition => edition.action), ...Option.toArray(back), ...chapters],
 					content: [
 						h.header.class('design-book-reader-header design-book-reader-toolbar').children(
-							parts.list === undefined &&
-								parts.reader !== undefined &&
-								screen.selection
-									.back(h.button, 'click')
-									.class('design-control')
-									.attr('type', 'button')
-									.children('Chapters'),
+							Option.getOrUndefined(
+								Option.map(back, action =>
+									action.press(h.button, 'click').class('design-control').attr('type', 'button').children(action.label)
+								)
+							),
 							h.h1.children(chapterDrawing.image(h, {pixel: true, size: 20, source: mark}), 'OPM'),
-							...Array.map(screen.seriesChoices, choice =>
-								screen
-									.choose(h.button, 'click', () => choice.series)
-									.key(choice.series)
+							...Array.map(editions, edition =>
+								edition.action
+									.press(h.button, 'click')
+									.key(edition.action.id)
 									.class('design-control design-book-reader-edition')
 									.attrs({
-										'aria-label': choice.title,
-										'aria-pressed': `${choice.checked}`,
-										title: choice.title,
+										'aria-label': edition.action.label,
+										'aria-pressed': `${edition.choice.checked}`,
+										title: edition.action.label,
 										type: 'button'
 									})
-									.children(h.img.attrs({alt: '', src: PORTRAITS[choice.series]}))
+									.children(h.img.attrs({alt: '', src: PORTRAITS[edition.choice.series]}))
 							),
 							screen.signOut &&
 								Toolbar(h, {
@@ -295,6 +314,7 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 				}),
 				parts.notice
 			)
+	}
 }
 
 const App = OpmApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))

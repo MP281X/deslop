@@ -4,7 +4,15 @@ import type {View} from 'effect/ui'
 
 import {deleteItem} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
-import type {Absent, ListOptions, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
+import type {
+	Absent,
+	ListOptions,
+	PaletteAction,
+	PaneLeaf,
+	RowOptions,
+	Selection,
+	SheetOptions
+} from '@deslop/components/model'
 import {spotlight} from '@deslop/components/native/spotlight'
 import {colors, styles} from '@deslop/components/styles'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -60,6 +68,22 @@ export function dot<H, C, S>(host: H, ui: TripsUi<H, C, S>, colour: string) {
 	return ui.view(host, {decorative: true, style: {...styles.dot, backgroundColor: colour}}, [])
 }
 
+export function flightDestination(selection: Selection, row: FlightRow, from?: string): PaletteAction | Absent {
+	return Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(row.target),
+			target =>
+				({
+					...Option.match(Option.fromUndefinedOr(from), {
+						onNone: () => ({id: `flight:${target}`, label: row.item.title}),
+						onSome: source => ({id: `connection:${source}:${target}`, label: `${row.item.title} · ${row.item.line}`})
+					}),
+					press: (el, event) => selection.select(el, event, target)
+				}) satisfies PaletteAction
+		)
+	)
+}
+
 // A flight remains selectable and deletable whichever way the directory draws it.
 export function flightRow<H, C, S>(
 	host: H,
@@ -68,7 +92,7 @@ export function flightRow<H, C, S>(
 	row: FlightRow & {inbound?: string | Absent},
 	options: {wide: boolean; activeId?: string; canDelete?: boolean}
 ) {
-	const target = row.target
+	const destination = flightDestination(screen.selection, row)
 	const title = Boolean.match(options.wide, {onFalse: () => row.item.title, onTrue: () => row.short ?? row.item.title})
 	return ui.row(host, {
 		item: {...row.item, title},
@@ -78,14 +102,14 @@ export function flightRow<H, C, S>(
 				ui.text(host, styles.line, row.moved.current)
 			])
 		}),
-		active: target !== undefined && target === options.activeId,
-		...(target !== undefined &&
+		active: row.target !== undefined && row.target === options.activeId,
+		...(row.target !== undefined &&
 			options.canDelete === true && {
 				actions: {
 					choose: screen.requestDelete,
-					items: [deleteItem(target, screen.pending)],
+					items: [deleteItem(row.target, screen.pending)],
 					label: title,
-					swipe: target
+					swipe: row.target
 				}
 			}),
 		muted: row.muted,
@@ -93,7 +117,7 @@ export function flightRow<H, C, S>(
 		...(row.glyph !== undefined && {
 			cover: ui.chip(host, {problem: row.item.problem?.status === 'error', symbol: row.glyph})
 		}),
-		...(target !== undefined && {select: (el, event) => screen.selection.select(el, event, target)})
+		...(destination !== undefined && {select: (el, event) => destination.press(el, event)})
 	} satisfies RowOptions<C>)
 }
 

@@ -48,6 +48,110 @@
 	background: rgb(0 0 0 / 40%);
 }
 
+.design-palette-backdrop,
+.design-palette-viewport {
+	inset: 0;
+	position: fixed;
+}
+
+.design-palette-backdrop {
+	background: rgb(0 0 0 / 40%);
+}
+
+.design-palette-viewport {
+	align-items: start;
+	display: grid;
+	grid-template-rows: minmax(0, 1fr);
+	justify-items: center;
+	padding: clamp(12px, 5dvh, 60px) 12px;
+	pointer-events: none;
+}
+
+.design-palette {
+	background: var(--design-canvas);
+	border: 1px solid var(--design-rule);
+	border-radius: 12px;
+	box-shadow: 0 12px 32px rgb(0 0 0 / 24%);
+	box-sizing: border-box;
+	color: var(--design-ink);
+	display: flex;
+	flex-direction: column;
+	font:
+		13px/1.35 -apple-system,
+		system-ui,
+		'Geist Variable',
+		sans-serif;
+	gap: 8px;
+	max-height: 100%;
+	min-height: 0;
+	padding: 12px;
+	pointer-events: auto;
+	width: min(100%, 480px);
+}
+
+.design-palette header {
+	align-items: center;
+	display: flex;
+	justify-content: space-between;
+}
+
+.design-palette h2 {
+	font-size: 15px;
+	margin: 0;
+}
+
+.design-palette input,
+.design-palette button {
+	border: 1px solid transparent;
+	border-radius: 6px;
+	color: inherit;
+	font: inherit;
+}
+
+.design-palette input {
+	background: var(--design-surface);
+	border-color: var(--design-rule);
+	font-size: 16px;
+	min-width: 0;
+	padding: 8px 10px;
+}
+
+.design-palette header button {
+	background: var(--design-control);
+	border-color: var(--design-rule);
+	padding: 4px 8px;
+}
+
+.design-palette [role='listbox'] {
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.design-palette [role='option'] {
+	background: transparent;
+	cursor: pointer;
+	display: block;
+	overflow-wrap: anywhere;
+	padding: 6px 10px;
+	text-align: start;
+	width: 100%;
+}
+
+.design-palette [role='option']:is([aria-selected='true'], :hover) {
+	background: var(--design-control);
+}
+
+.design-palette input::placeholder,
+.design-palette p {
+	color: var(--design-secondary);
+}
+
+.design-palette p {
+	margin: 0;
+	padding: 6px 10px;
+}
+
 @keyframes design-rise {
 	from {
 		transform: translateY(100%);

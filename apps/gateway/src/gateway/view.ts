@@ -1,7 +1,7 @@
 import {Array, Boolean, Function, Option, String, pipe} from 'effect'
 
 import {sectionRows} from '@deslop/components/components'
-import type {Absent, Selection, ToolbarAction} from '@deslop/components/model'
+import type {Absent, PaletteAction, ToolbarAction} from '@deslop/components/model'
 import {shellProblem} from '@deslop/components/shell'
 import type {Account} from '@deslop/runtime/shared/schema'
 import {TimeFrame, timeFrameLabel, timeFrameMenu} from '@deslop/runtime/shared/time'
@@ -36,6 +36,17 @@ export function Directory<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 	const problem = shellProblem(host, ui, {...screen, selection: screen.directory.selection})
 	if (problem !== undefined) return problem
 	const directory = screen.directory
+	function location(pane: DirectoryPane, label: string) {
+		return {id: paneId(pane), label, press: (el, event) => directory.open(el, event, pane)} satisfies PaletteAction
+	}
+	const keys = Array.map(screen.keys.rows ?? [], row => ({
+		entry: location(DirectoryPane.cases.Key.make({provider: row.provider}), row.item.title),
+		row
+	}))
+	const servers = Array.map(screen.servers.rows ?? [], row => ({
+		entry: location(DirectoryPane.cases.Server.make({id: row.id}), row.item.title),
+		row
+	}))
 	return ui.listDetail(host, {
 		detail: {
 			content: Option.match(Option.fromUndefinedOr(directory.pane), {
@@ -53,20 +64,21 @@ export function Directory<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi
 		},
 		list: {
 			bottom: ui.view(host, {key: 'add-entry', style: {padding: 8}}, [ui.pasteField(host, screen)]),
+			commands: [...Array.map(keys, item => item.entry), ...Array.map(servers, item => item.entry)],
 			leading: Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(ui.mark), source => ui.image(host, {pixel: true, size: 22, source}))
 			),
 			rows: () => [
 				...sectionRows(host, ui, 'keys', 'AI keys', [
-					...Array.map(screen.keys.rows ?? [], row => {
-						const pane = DirectoryPane.cases.Key.make({provider: row.provider})
-						return keyRow(host, ui, row, directory.selection.id === paneId(pane), ((el, event) =>
-							directory.open(el, event, pane)) satisfies Selection['select'])
-					}),
+					...Array.map(keys, item =>
+						keyRow(host, ui, item.row, directory.selection.id === item.entry.id, (el, event) =>
+							item.entry.press(el, event)
+						)
+					),
 					...readNotice(host, ui, screen, screen.keys)
 				]),
 				...sectionRows(host, ui, 'servers', 'MCP servers', [
-					...Array.map(screen.servers.rows ?? [], row => serverRow(host, screen, ui, row)),
+					...Array.map(servers, item => serverRow(host, screen, ui, item.row, item.entry)),
 					...readNotice(host, ui, screen, screen.servers)
 				])
 			],
@@ -111,11 +123,16 @@ export function toolbarActions(
 		{
 			id: 'options',
 			label: 'Gateway controls',
-			menu: [{id: 'ledger', label: 'Provider totals & budgets'}, ...items],
+			menu: [{id: 'ledger', label: 'Provider totals & budgets', palette: true}, ...items],
 			symbol: 'ellipsis'
 		},
-		{id: 'range', label: `Range: ${range}`, menu: timeFrameMenu(range, Function.identity), symbol: 'clock'},
-		{id: 'copy', label: 'Copy MCP URL', symbol: 'doc.on.clipboard'}
+		{
+			id: 'range',
+			label: `Range: ${range}`,
+			menu: Array.map(timeFrameMenu(range, Function.identity), item => ({...item, palette: true})),
+			symbol: 'clock'
+		},
+		{id: 'copy', label: 'Copy MCP URL', palette: true, symbol: 'doc.on.clipboard'}
 	]
 }
 

@@ -39,7 +39,7 @@ import {parseBody} from '#markdown/screen.ts'
 import {NotesError, PdfBytes} from '#notes/contract.ts'
 import type {FileType, NoteId} from '#notes/contract.ts'
 import {Clipboard, atDevice, copiedLink, isWebLink, offerCapture} from '#notes/shared.ts'
-import {reportActions} from '#notes/view.ts'
+import {noteCommands, reportActions} from '#notes/view.ts'
 import {sourcePicker, queueToolbar} from '#sources/view.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
@@ -139,6 +139,7 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 						Option.getOrUndefined(
 							Option.map(Option.fromUndefinedOr(options.detail), note => ({
 								...note,
+								commands: noteCommands(screen),
 								heading: undefined,
 								toolbar: undefined
 							}))
@@ -163,14 +164,7 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 					onFalse: () => ArticleActions(h, screen.detailActions, screen.choose),
 					onTrue: Function.constUndefined
 				}),
-				list: {
-					...options.list,
-					bottom: undefined,
-					toolbar: queueToolbar({
-						actions: Array.filter(screen.queueActions, action => !screen.composing || action.id === 'queue-options'),
-						choose: screen.choose
-					})
-				},
+				list: {...options.list, bottom: undefined, toolbar: queueToolbar(screen)},
 				listActionIcons: true,
 				listFooter: h.div
 					.class('design-directory-foot')

@@ -1,6 +1,6 @@
 import {Array, Boolean, Function, String, Option, Record} from 'effect'
 
-import type {Selection} from '@deslop/components/model'
+import type {Press, Selection} from '@deslop/components/model'
 import {workbenchStyles} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
@@ -34,7 +34,10 @@ function letterChip<H, C, S>(host: H, ui: ScopeUi<H, C, S>, name: string) {
 }
 
 export function sourceFilters(screen: ScopeScreen) {
-	return [{active: screen.directorySource === undefined, id: 'all-apps', name: 'All'}, ...screen.apps]
+	return Array.map(
+		[{active: screen.directorySource === undefined, id: 'all-apps', name: 'All'}, ...screen.apps],
+		app => ({...app, press: ((el, event) => screen.pickApp(el, event, app.id)) satisfies Press})
+	)
 }
 
 // The tile above the list: the chosen app and the time frame, opening the apps to choose from.
