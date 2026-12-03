@@ -21,22 +21,6 @@ const DEVICES = {
 // The people list's row, with what each row opens or answers with.
 export type Listed = {choose: ToolbarOptions['choose']; selection: Omit<Selection, 'back'>}
 
-// A person's picture is round, the shape of their GitHub avatar.
-export function avatarStyle(size: number) {
-	return {
-		alignItems: 'center',
-		backgroundColor: colors.control,
-		borderRadius: size / 2,
-		display: 'flex',
-		flexShrink: 0,
-		height: size,
-		justifyContent: 'center',
-		overflow: 'hidden',
-		position: 'relative',
-		width: size
-	} as const
-}
-
 function cover<H, C, S>(host: H, ui: AuthUi<H, C, S>, mark: Mark, size: number, waiting = false) {
 	if (Mark.isAnyOf(['Glyph'])(mark)) return ui.chip(host, {size, symbol: mark.symbol})
 	if (Mark.isAnyOf(['Device'])(mark)) return ui.chip(host, {image: {pixel: false, source: DEVICES[mark.device]}, size})
