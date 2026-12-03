@@ -99,11 +99,10 @@ export const publicAccess: readonly Access[] = [
 		callers: ['member'] as const,
 		surface: `tool ${name}`
 	})),
-	...Array.map(['ai-proxy.key', 'ai-proxy.setKey', 'ai-metering.usage', 'ai-metering.setBudget'], name => ({
-		app: 'gateway',
-		callers: ['member'] as const,
-		surface: `rpc ${name}`
-	})),
+	...Array.map(
+		['ai-proxy.key', 'ai-proxy.setKey', 'ai-metering.usage', 'ai-metering.keyUsage', 'ai-metering.setBudget'],
+		name => ({app: 'gateway', callers: ['member'] as const, surface: `rpc ${name}`})
+	),
 	...Array.map(['list_mcp_connections', 'remove_ai_key'], name => ({
 		app: 'gateway',
 		callers: ['member'] as const,

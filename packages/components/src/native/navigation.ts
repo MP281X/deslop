@@ -1,23 +1,16 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Number, Option} from 'effect'
+import {Array, Boolean, Function, Match, Number, Option, Predicate, Schema, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {DuoDisplay, Hinge} from './duo.ts'
-import {glassToolbar, systemRow, toolbarControl} from './expo-ui.ts'
+import type {DuoDisplayParts} from './duo.ts'
+import {glassToolbar, neutralTint, toolbarControl} from './expo-ui.ts'
 import type {ExpoUi, RetainedMenu} from './expo-ui.ts'
 
-import type {
-	Absent,
-	Press,
-	RowActions,
-	RowData,
-	RowOptions,
-	Selection,
-	SheetOptions,
-	ToolbarOptions
-} from '#src/shared/model.ts'
+import {splitToolbar} from '#src/shared/model.ts'
+import type {Absent, Press, Selection, SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
 
 export function unavailable<M = never>(system: ExpoUi, text: string, label?: string, press?: Press) {
 	return system
@@ -34,114 +27,104 @@ export function unavailable<M = never>(system: ExpoUi, text: string, label?: str
 		)
 }
 
+type ToolbarChoiceEvent = typeof ToolbarChoiceEvent.Type
+const ToolbarChoiceEvent = Schema.Struct({toolbarChoice: Schema.String})
+
 export function placedToolbar<M, R = never>(
 	ui: ExpoUi,
 	content: Native.NoTextInput<M, R>,
 	toolbar?: ToolbarOptions,
 	placement = 'bottomBar',
-	menu?: RetainedMenu
+	menu?: RetainedMenu,
+	directory?: {artwork: string; frequent: ToolbarOptions['actions']; sidebar?: DuoDisplayParts}
 ) {
-	if (toolbar === undefined) return content
+	const detail = Option.match(Option.fromUndefinedOr(directory), {
+		onNone: () => content,
+		onSome: options =>
+			ui
+				.Group<M>()
+				.prop('modifiers', [{$type: 'duoArtwork', source: options.artwork}])
+				.children(content)
+	})
+	const items = Array.flatMap(toolbar?.actions ?? [], action => {
+		if (action.nativeImage === undefined && action.nativeText === undefined) return []
+		return [
+			{
+				disabled: action.disabled ?? false,
+				id: action.id,
+				image: action.nativeImage,
+				label: action.label,
+				selected: action.selected ?? false,
+				text: action.nativeText
+			}
+		]
+	})
+	const base = pipe(
+		Option.fromUndefinedOr(toolbar),
+		Option.filter(() => !Array.isReadonlyArrayEmpty(items)),
+		Option.match({
+			onNone: () => detail,
+			onSome: controls =>
+				controls
+					.choose(ui.Group<M>().prop('modifiers', [{$type: 'toolbarChoices', items}]), 'globalEvent', payload => {
+						if (Schema.is(ToolbarChoiceEvent)(payload)) return payload.toolbarChoice
+						return undefined
+					})
+					.children(detail)
+		})
+	)
+	if (toolbar === undefined && directory === undefined) return base
+	const sidebar = directory?.sidebar
+	const sidebarLabel = Boolean.match(sidebar?.visibility === 'detailOnly', {
+		onFalse: Function.constant('Hide Sidebar'),
+		onTrue: Function.constant('Show Sidebar')
+	})
 	return ui.Toolbar<M>().children(
-		content,
+		base,
 		ui
 			.Slot<M>()
 			.prop('name', 'content')
 			.children(
-				Array.map(toolbar.actions, action =>
+				toolbar !== undefined &&
+					pipe(
+						toolbar.actions,
+						Array.filter(action => action.nativeImage === undefined && action.nativeText === undefined),
+						Array.map(action =>
+							ui
+								.Slot<M>()
+								.key(action.id)
+								.prop('name', 'item')
+								.prop('extraProps', {
+									placement,
+									visibilityPriority: pipe(
+										directory?.frequent ?? [],
+										Array.some(item => item.id === action.id),
+										Boolean.match({onFalse: Function.constUndefined, onTrue: Function.constant('high')})
+									)
+								})
+								.children(toolbarControl<M>(ui, action, toolbar.choose, menu, directory !== undefined))
+						)
+					),
+				sidebar !== undefined &&
 					ui
 						.Slot<M>()
-						.key(action.id)
+						.key('directory-sidebar')
 						.prop('name', 'item')
-						.prop('extraProps', {placement})
-						.children(toolbarControl<M>(ui, action, toolbar.choose, menu))
-				)
-			)
-	)
-}
-
-export function filterPills<M = never, Tag extends string = string>(
-	ui: ExpoUi,
-	tags: readonly {tag: Tag; count: number}[],
-	selected: Tag | Absent,
-	filter: View.Part<string, [event: string, tag?: Tag]>
-) {
-	return Array.map([undefined, ...tags], entry =>
-		filter(
-			ui
-				.Button<M>()
-				.prop(
-					'label',
-					Option.match(Option.fromUndefinedOr(entry), {
-						onNone: Function.constant('All'),
-						onSome: item => `${item.tag}  ${item.count}`
-					})
-				)
-				.prop('modifiers', [
-					{
-						$type: 'buttonStyle',
-						style: Boolean.match(selected === entry?.tag, {
-							onFalse: Function.constant('bordered'),
-							onTrue: Function.constant('borderedProminent')
-						})
-					}
-				]),
-			'buttonPress',
-			entry?.tag
-		)
-	)
-}
-
-export function noteRow<M>(
-	h: Native.H<M>,
-	ui: ExpoUi,
-	row: RowData,
-	selection: Selection,
-	logo: RowOptions<Native.NoTextInput<M>>['logo'],
-	image: Native.NoTextInput<M>,
-	actions?: RowActions
-) {
-	function label(text: string, textStyle: string) {
-		return ui
-			.Text<M>()
-			.prop('text', text)
-			.prop('modifiers', [
-				{$type: 'font', textStyle},
-				{$type: 'lineLimit', limit: 2}
-			])
-	}
-	const content = ui.Stack<M>().children(
-		ui
-			.Column<M>()
-			.prop('alignment', 'leading')
-			.children(
-				row.overline !== undefined &&
-					ui
-						.Stack<M>()
+						.prop('extraProps', {placement, visibilityPriority: 'high'})
 						.children(
-							Option.match(Option.fromUndefinedOr(logo), {
-								onNone: () => ui.Image<M>().prop('systemName', 'doc.text'),
-								onSome: uri => ui.sourceImage<M>(uri, [{$type: 'frame', height: 18, width: 18}], true)
-							}),
-							label(row.overline.text, 'subheadline'),
-							ui.Spacer<M>(),
-							row.overline.time !== undefined && label(row.overline.time, 'caption')
-						),
-				label(row.title, 'headline'),
-				(row.problem !== undefined || row.line !== '') && label(row.problem?.reason ?? row.line, 'subheadline'),
-				row.summary !== undefined && label(row.summary, 'body')
-			),
-		image
-	)
-	return systemRow(
-		h,
-		ui,
-		content,
-		{actions, active: selection.id === row.id, item: row, select: selection.select},
-		true,
-		undefined,
-		undefined,
-		row.title
+							sidebar.toggleSidebar(
+								ui
+									.Button<M>()
+									.prop('label', sidebarLabel)
+									.prop('systemImage', 'sidebar.left')
+									.prop('modifiers', [
+										{$type: 'labelStyle', style: 'iconOnly'},
+										{$type: 'accessibilityLabel', label: sidebarLabel},
+										neutralTint
+									])
+							)
+						)
+			)
 	)
 }
 
@@ -149,21 +132,26 @@ export function noteSplit<M, R = never>(
 	h: Native.H<M>,
 	system: ExpoUi,
 	selection: Selection,
-	list: Native.NoTextInput<M, R>,
-	detail: Native.NoTextInput<M, R>,
+	list: (openDirectory: boolean) => Native.NoTextInput<M, R>,
+	detail: Native.NoTextInput<M, R> | ((openDirectory: boolean) => Native.NoTextInput<M, NoInfer<R>>),
 	actions?: {
 		accent?: string | Absent
 		list?: ToolbarOptions | Absent
 		detail?: ToolbarOptions | Absent
 		chooser?: string | Absent
+		duoArtwork?: string | Absent
+		duoToolbar?: ToolbarOptions | Absent
+		listOnly?: boolean
+		showDetail?: boolean
+		wholeListEmpty?: Native.NoTextInput<M, NoInfer<R>> | Absent
 	}
-) {
+): View.Child<M, R> {
 	const split = selection.back(
 		system
 			.Split<M>()
 			.prop(
 				'preferredCompactColumn',
-				Boolean.match(selection.id === undefined, {
+				Boolean.match(selection.id === undefined && actions?.showDetail !== true, {
 					onFalse: Function.constant('detail'),
 					onTrue: Function.constant('sidebar')
 				})
@@ -174,15 +162,49 @@ export function noteSplit<M, R = never>(
 	return DuoDisplay(h, {
 		key: 'panes',
 		view: pose => {
+			const artwork = Option.filter(
+				Option.fromUndefinedOr(actions?.duoArtwork),
+				() => pose.display === 'inner' && !pose.halfOpen
+			)
+			const open = Option.isSome(artwork)
+			const wholeEmpty = Option.all({artwork, content: Option.fromUndefinedOr(actions?.wholeListEmpty)})
+			const listBody = list(open)
 			const chooser = Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(actions?.chooser), id => ({id, state: pose}))
 			)
-			const secondary = placedToolbar(system, detail, actions?.detail, 'bottomBar', chooser)
-			const sidebar = placedToolbar(
+			const listToolbar = Boolean.match(actions?.showDetail === true, {
+				onFalse: () => actions?.duoToolbar ?? actions?.list,
+				onTrue: Function.constUndefined
+			})
+			const frequent = Boolean.match(actions?.showDetail === true, {
+				onFalse: () => listToolbar?.actions ?? [],
+				onTrue: () => actions?.detail?.actions ?? []
+			})
+			const secondary = placedToolbar<M, R>(
+				system,
+				pipe(
+					Match.value(detail),
+					Match.when(
+						(draw: typeof detail): draw is (openDirectory: boolean) => Native.NoTextInput<M, R> =>
+							Predicate.isFunction(draw),
+						draw => draw(open)
+					),
+					Match.orElse(Function.identity<Native.NoTextInput<M, R>>)
+				),
+				Boolean.match(open, {
+					onFalse: () => actions?.detail,
+					onTrue: () => splitToolbar(listToolbar, actions?.detail, pose.visibility === 'detailOnly')
+				}),
+				'bottomBar',
+				chooser,
+				Option.getOrUndefined(Option.map(artwork, source => ({artwork: source, frequent, sidebar: pose})))
+			)
+			const sidebar = placedToolbar<M, R>(
 				system,
 				system
 					.Column<M>()
 					.prop('spacing', 0)
+					.prop('modifiers', [{$type: 'sidebarToggleHidden', hidden: open}])
 					.children(
 						system
 							.Stack<M>()
@@ -190,19 +212,23 @@ export function noteSplit<M, R = never>(
 							.prop('spacing', 0)
 							.children(
 								pose.display === 'inner' &&
+									!open &&
 									actions?.list !== undefined &&
 									system
 										.Stack<M>()
 										.prop('modifiers', [{$type: 'padding', top: 4, trailing: 12}])
 										.children(system.Spacer<M>(), glassToolbar<M>(system, actions.list, undefined, chooser))
 							),
-						list
+						listBody
 					),
-				Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(actions?.list), controls => ({
+				pipe(
+					Option.fromUndefinedOr(actions?.list),
+					Option.filter(() => !open),
+					Option.map(controls => ({
 						...controls,
 						actions: Boolean.match(pose.display === 'inner', {onFalse: () => controls.actions, onTrue: Array.empty})
-					}))
+					})),
+					Option.getOrUndefined
 				),
 				'topBarTrailing',
 				chooser
@@ -215,28 +241,55 @@ export function noteSplit<M, R = never>(
 					.prop('seedColor', actions?.accent)
 					.style({flex: 1})
 					.children(
-						Boolean.match(pose.halfOpen, {
+						Boolean.match((actions?.listOnly === true && !open) || Option.isSome(wholeEmpty), {
 							onFalse: () =>
-								pose
-									.columns(split)
-									.prop('columnVisibility', pose.visibility)
-									.prop('modifiers', [
-										{$type: 'listColumn', width: Number.max(270, Number.min(pose.width / 2, pose.width - 320))},
-										{$type: 'stackedColumns', stacked: pose.display === 'cover'},
-										{$type: 'navigationSplitViewStyle', style: 'balanced'}
-									])
-									.children(
-										system.Slot<M>().prop('name', 'sidebar').children(sidebar),
-										system.Slot<M>().prop('name', 'detail').children(secondary)
-									),
+								Boolean.match(pose.halfOpen, {
+									onFalse: () =>
+										pose
+											.columns(split)
+											.prop('columnVisibility', pose.visibility)
+											.prop('modifiers', [
+												{
+													$type: 'listColumn',
+													width: Boolean.match(open, {
+														onFalse: () => Number.max(270, Number.min(pose.width / 2, pose.width - 320)),
+														onTrue: () => Number.max(180, Number.min(252, pose.width * 0.28))
+													})
+												},
+												{$type: 'stackedColumns', stacked: pose.display === 'cover'},
+												{$type: 'navigationSplitViewStyle', style: 'balanced'}
+											])
+											.children(
+												system.Slot<M>().prop('name', 'sidebar').children(sidebar),
+												system.Slot<M>().prop('name', 'detail').children(secondary)
+											),
+									onTrue: () =>
+										system
+											.Arrangement<M>()
+											.prop('modifiers', [{$type: 'arrangementViewStyle', style: 'split'}])
+											.children(
+												system.Slot<M>().prop('name', 'primary').children(system.Navigation<M>().children(secondary)),
+												system.Slot<M>().prop('name', 'secondary').children(system.Navigation<M>().children(sidebar))
+											)
+								}),
 							onTrue: () =>
-								system
-									.Arrangement<M>()
-									.prop('modifiers', [{$type: 'arrangementViewStyle', style: 'split'}])
-									.children(
-										system.Slot<M>().prop('name', 'primary').children(system.Navigation<M>().children(secondary)),
-										system.Slot<M>().prop('name', 'secondary').children(system.Navigation<M>().children(sidebar))
-									)
+								system.Navigation<M>().children(
+									Option.match(wholeEmpty, {
+										onNone: () => placedToolbar<M, R>(system, listBody, actions?.list, 'topBarTrailing'),
+										onSome: empty =>
+											placedToolbar<M, R>(
+												system,
+												system
+													.Column<M>()
+													.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}])
+													.children(empty.content),
+												listToolbar,
+												'bottomBar',
+												chooser,
+												{artwork: empty.artwork, frequent}
+											)
+									})
+								)
 						})
 					)
 			)

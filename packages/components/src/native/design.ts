@@ -2,7 +2,7 @@ import 'react-native/Libraries/Core/setUpTimers'
 
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, Predicate, Schema} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, Schema, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {Component, UiSchema} from 'effect/ui'
@@ -19,7 +19,15 @@ import {NativeField} from './search-binding.ts'
 import {UpdateModel} from './update.ts'
 
 import {ListModel, detailState, paneChildren, readChildren, splitToolbar} from '#src/shared/model.ts'
-import type {Absent, LayoutOptions, PaneLeaf, SheetOptions, Stale} from '#src/shared/model.ts'
+import type {
+	Absent,
+	LayoutOptions,
+	ListOptions,
+	PaneLeaf,
+	SheetOptions,
+	Stale,
+	ToolbarOptions
+} from '#src/shared/model.ts'
 import type {SearchableListOptions} from '#src/shared/search.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
@@ -113,6 +121,16 @@ export function ListDetail<M, R>(
 	settings?: {
 		accent?: string
 		duo?: boolean
+		duoArtwork?: string
+		duoDetailContent?: NonNullable<ListOptions<Native.NoTextInput<M, R>>['detail']>['content']
+		duoListContent?: {
+			rows?: ListOptions<Native.NoTextInput<M, R>>['list']['rows']
+			top?: ListOptions<Native.NoTextInput<M, R>>['list']['top']
+		}
+		duoListEmpty?: Native.NoTextInput<M, R>
+		duoListFooter?: Native.NoTextInput<M, R>
+		duoToolbar?: ToolbarOptions
+		duoWholeListEmpty?: Native.NoTextInput<M, R>
 		avoidHinge?: boolean
 		duoMenu?: string
 		hideInitialPlaceholder?: boolean
@@ -160,109 +178,86 @@ export function ListDetail<M, R>(
 											),
 									skeleton: () => settings?.hideInitialPlaceholder !== true && ui.Progress<M>()
 								}
-								const rows = readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
-									options.list.state,
-									() => {
-										const content = options.list.rows?.(frame.activeId, frame.wide, frame.listRoomy)
-										if (content === undefined) return undefined
-										return Array.map(paneChildren(content), child =>
-											Boolean.match(raw, {onFalse: () => slot(child), onTrue: () => child})
-										)
-									},
-									read,
-									Array.map(paneChildren(options.list.empty), slot)
-								)
-
-								const sidebar = refreshing<M, R>(h, settings?.refresh?.list, bind => {
-									const modifiers = Boolean.match(search === undefined, {
-										onFalse: () => field.modifiers(options.list.title, prompt),
-										onTrue: () => [
-											{$type: 'navigationTitle', title: options.list.title},
-											{$type: 'listStyle', style: 'plain'}
-										]
+								function sidebar(openDirectory: boolean) {
+									if (openDirectory && options.list.state.state === 'ready' && settings?.duoListEmpty !== undefined) {
+										return settings.duoListEmpty
+									}
+									const drawing = Boolean.match(openDirectory, {
+										onFalse: () => options.list,
+										onTrue: () => settings?.duoListContent ?? options.list
 									})
-									const base = ui
-										.List<M>()
-										.prop('selection', Array.fromOption(Option.fromUndefinedOr(frame.activeId ?? selection.id)))
-										.prop('modifiers', [
-											...modifiers,
-											...Boolean.match(bind !== undefined, {
-												onFalse: Array.empty,
-												onTrue: () => [{$type: 'refreshable'}]
-											})
-										])
-									const searched = Option.match(Option.fromUndefinedOr(onSearch), {
-										onNone: () => base,
-										onSome: input => field.bind(input(base, 'searchInput'), search?.value ?? '')
+									const footer = Boolean.match(openDirectory, {
+										onFalse: Function.constUndefined,
+										onTrue: () => settings?.duoListFooter
 									})
-									return Option.match(Option.fromUndefinedOr(bind), {
-										onNone: () => searched,
-										onSome: part => part(searched)
-									}).children(
-										options.list.leading !== undefined && slot(options.list.leading),
-										options.list.top !== undefined && slot(options.list.top),
-										rows,
-										options.list.bottom !== undefined && slot(options.list.bottom)
+									const content = readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
+										options.list.state,
+										() => {
+											const children = drawing.rows?.(frame.activeId, frame.wide, frame.listRoomy)
+											if (children === undefined) return undefined
+											return Array.map(paneChildren(children), child =>
+												Boolean.match(raw, {onFalse: () => slot(child), onTrue: () => child})
+											)
+										},
+										read,
+										Array.map(paneChildren(options.list.empty), slot)
 									)
-								})
-
-								const secondary = refreshing<M, R>(h, settings?.refresh?.detail, bind => {
-									const id = props.id ?? props.defaultId ?? 'detail'
-									const scroll = ui
-										.Scroll<M>()
-										.key(settings?.reveal?.key ?? id)
-										.prop('modifiers', [
-											...Option.match(Option.fromUndefinedOr(settings?.reveal), {
-												onNone: () =>
-													Boolean.match(settings?.rememberDetailScroll === true, {
-														onFalse: Array.empty,
-														onTrue: () => memory.modifiers(id)
-													}),
-												onSome: target => [{$type: 'readingOffset', y: target.y}]
-											}),
-											...Boolean.match(bind !== undefined, {
-												onFalse: Array.empty,
-												onTrue: () => [{$type: 'refreshable'}]
-											})
-										])
-									const base = Boolean.match(settings?.rememberDetailScroll === true, {
-										onFalse: () => scroll,
-										onTrue: () => memory.watch(scroll, id)
+									return refreshing<M, R>(h, settings?.refresh?.list, bind => {
+										const modifiers = Boolean.match(search === undefined, {
+											onFalse: () => field.modifiers(options.list.title, prompt, openDirectory, search?.value),
+											onTrue: () => [
+												...Boolean.match(openDirectory, {
+													onFalse: () => [{$type: 'navigationTitle', title: options.list.title}],
+													onTrue: Array.empty
+												}),
+												{$type: 'listStyle', style: 'plain'}
+											]
+										})
+										const list = ui
+											.List<M>()
+											.prop('selection', Array.fromOption(Option.fromUndefinedOr(frame.activeId ?? selection.id)))
+											.prop('modifiers', [
+												...Boolean.match(footer === undefined, {onFalse: Array.empty, onTrue: () => modifiers}),
+												...Boolean.match(bind !== undefined, {
+													onFalse: Array.empty,
+													onTrue: () => [{$type: 'refreshable'}]
+												})
+											])
+										const base = Boolean.match(footer === undefined, {
+											onFalse: () => ui.Column<M>().prop('spacing', 0).prop('modifiers', modifiers),
+											onTrue: () => list
+										})
+										const searched = Option.match(Option.fromUndefinedOr(onSearch), {
+											onNone: () => base,
+											onSome: input => field.bind(input(base, 'searchInput'), search?.value ?? '')
+										})
+										function listRows(target: typeof base) {
+											return Option.match(Option.fromUndefinedOr(bind), {
+												onNone: () => target,
+												onSome: part => part(target)
+											}).children(
+												options.list.leading !== undefined && slot(options.list.leading),
+												drawing.top !== undefined && slot(drawing.top),
+												content,
+												options.list.bottom !== undefined && slot(options.list.bottom)
+											)
+										}
+										if (footer === undefined) return listRows(searched)
+										return searched.children(listRows(list), slot(footer))
 									})
-									const column = ui
-										.Column<M>()
-										.prop('alignment', 'leading')
-										.prop('spacing', 12)
-										.prop('modifiers', [
-											{$type: 'padding', all: 16},
-											...Array.map(Array.fromNullishOr(settings?.handoff), item => ({$type: 'handoffItem', ...item}))
-										])
-									return Option.match(Option.fromUndefinedOr(bind), {
-										onNone: () => base,
-										onSome: part => part(base)
-									}).children(
-										column.children(
-											panel?.heading?.leading !== undefined && slot(panel.heading.leading),
-											panel?.heading !== undefined && systemText<M>(ui, panel.heading.title, 'title'),
-											panel?.heading?.subtitle !== undefined &&
-												systemText<M>(ui, panel.heading.subtitle, 'subheadline'),
-											panel !== undefined &&
-												readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
-													panel.state,
-													() => Array.map(paneChildren(panel.content), slot),
-													read
-												)
-										)
-									)
-								})
-								if (!props.hasDetail && props.id === undefined) {
+								}
+
+								const listOnly = !props.hasDetail && props.id === undefined
+								if (listOnly && settings?.duoArtwork === undefined) {
 									const board = ui
 										.Host<M>()
 										.prop('colorScheme', scheme)
 										.prop('seedColor', settings?.accent)
 										.style({flex: 1})
 										.children(
-											ui.Navigation<M>().children(placedToolbar(ui, sidebar, options.list.toolbar, 'topBarTrailing'))
+											ui
+												.Navigation<M>()
+												.children(placedToolbar(ui, sidebar(false), options.list.toolbar, 'topBarTrailing'))
 										)
 									if (settings?.avoidHinge !== true) return board
 									return DuoDisplay(h, {
@@ -270,12 +265,94 @@ export function ListDetail<M, R>(
 										view: duo => h.view.style({flex: 1}).children(Hinge<M>(ui, duo), DuoBoard(h, ui, duo, board))
 									})
 								}
-								return noteSplit(h, ui, selection, sidebar, secondary, {
-									accent: settings?.accent,
-									chooser: settings?.duoMenu,
-									detail: splitToolbar(undefined, panel?.toolbar, !frame.showSidebar),
-									list: options.list.toolbar
-								})
+								const wholeListEmpty = pipe(
+									Option.fromUndefinedOr(settings?.duoWholeListEmpty),
+									Option.filter(
+										() =>
+											listOnly &&
+											props.defaultId === undefined &&
+											search === undefined &&
+											options.list.state.state === 'ready' &&
+											options.list.rows === undefined &&
+											settings?.duoListContent?.rows === undefined
+									),
+									Option.map(slot),
+									Option.getOrUndefined
+								)
+								return noteSplit<M, R>(
+									h,
+									ui,
+									selection,
+									sidebar,
+									(openDirectory: boolean) =>
+										refreshing<M, R>(h, settings?.refresh?.detail, bind => {
+											const id = props.id ?? props.defaultId ?? 'detail'
+											const scroll = ui
+												.Scroll<M>()
+												.key(settings?.reveal?.key ?? id)
+												.prop('modifiers', [
+													...Option.match(Option.fromUndefinedOr(settings?.reveal), {
+														onNone: () =>
+															Boolean.match(settings?.rememberDetailScroll === true, {
+																onFalse: Array.empty,
+																onTrue: () => memory.modifiers(id)
+															}),
+														onSome: target => [{$type: 'readingOffset', y: target.y}]
+													}),
+													...Boolean.match(bind !== undefined, {
+														onFalse: Array.empty,
+														onTrue: () => [{$type: 'refreshable'}]
+													})
+												])
+											const base = Boolean.match(settings?.rememberDetailScroll === true, {
+												onFalse: () => scroll,
+												onTrue: () => memory.watch(scroll, id)
+											})
+											const column = ui
+												.Column<M>()
+												.prop('alignment', 'leading')
+												.prop('spacing', 12)
+												.prop('modifiers', [
+													{$type: 'padding', all: 16},
+													...Array.map(Array.fromNullishOr(settings?.handoff), item => ({
+														$type: 'handoffItem',
+														...item
+													}))
+												])
+											return Option.match(Option.fromUndefinedOr(bind), {
+												onNone: () => base,
+												onSome: part => part(base)
+											}).children(
+												column.children(
+													panel?.heading?.leading !== undefined && slot(panel.heading.leading),
+													panel?.heading !== undefined && systemText<M>(ui, panel.heading.title, 'title'),
+													panel?.heading?.subtitle !== undefined &&
+														systemText<M>(ui, panel.heading.subtitle, 'subheadline'),
+													panel !== undefined &&
+														readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
+															panel.state,
+															() =>
+																Boolean.match(openDirectory, {
+																	onFalse: () => Array.map(paneChildren(panel.content), slot),
+																	onTrue: () =>
+																		Array.map(paneChildren(settings?.duoDetailContent ?? panel.content), slot)
+																}),
+															read
+														)
+												)
+											)
+										}),
+									{
+										accent: settings?.accent,
+										chooser: settings?.duoMenu,
+										detail: splitToolbar(undefined, panel?.toolbar, !frame.showSidebar),
+										duoArtwork: settings?.duoArtwork,
+										duoToolbar: settings?.duoToolbar,
+										list: options.list.toolbar,
+										listOnly,
+										wholeListEmpty
+									}
+								)
 							}
 						}),
 						overlay(h, ui, options.sheet, settings?.accent),

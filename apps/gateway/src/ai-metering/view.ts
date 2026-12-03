@@ -1,116 +1,177 @@
-import {Array, Boolean, Option} from 'effect'
+import {Array, Boolean, Function, Number, Option, pipe} from 'effect'
 
 import {sectionRows} from '@deslop/components/components'
-import type {Components} from '@deslop/components/components'
-import {styles} from '@deslop/components/styles'
+import {colors, styles} from '@deslop/components/styles'
+import {countOf} from '@deslop/runtime/shared/format'
 
 import type {GatewayScreen} from '#app'
 import type {GatewayUi} from '#view'
 
-import {SpendMetric} from './screen.ts'
+import {paneId} from '#gateway/screen.ts'
+import type {DirectoryPane} from '#gateway/screen.ts'
 
-const CONTROLS = {display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 4} as const
-const REPORT = {...styles.rows, display: 'flex', flexDirection: 'column', gap: 8} as const
+const GRAPHS = {display: 'flex', flexDirection: 'column', gap: 16} as const
+const HEADING = {alignItems: 'center', display: 'flex', flexDirection: 'row', justifyContent: 'space-between'} as const
+const LABEL = {alignItems: 'center', display: 'flex', flexDirection: 'row', gap: 6} as const
+const SCALE_STYLE = {display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 48} as const
+const PLOT = {
+	alignItems: 'flex-end',
+	borderBottomColor: colors.rule,
+	borderBottomStyle: 'solid',
+	borderBottomWidth: 1,
+	borderTopColor: colors.rule,
+	borderTopStyle: 'solid',
+	borderTopWidth: 1,
+	display: 'flex',
+	flex: 1,
+	flexDirection: 'row',
+	height: 96
+} as const
+const BAR = {backgroundColor: colors.info, opacity: 0.8, width: '75%'} as const
+const FIGURE = {...styles.body, fontWeight: '600'} as const
 
-type Spend = GatewayScreen['aiUsage']
-type Report = NonNullable<Spend['report']>
+function noticeWhen<H, C, S>(host: H, ui: GatewayUi<H, C, S>, show: boolean, text: string) {
+	return Boolean.match(show, {onFalse: Array.empty, onTrue: () => [ui.notice(host, text)]})
+}
 
-function choices<H, C, S, A extends string>(
+export function keyDetail<H, C, S>(
 	host: H,
-	ui: Components<H, C, S>,
-	key: string,
-	items: readonly A[],
-	selected: A,
-	press: (item: A) => Parameters<Components<H, C, S>['button']>[1]['press']
+	ui: GatewayUi<H, C, S>,
+	screen: GatewayScreen,
+	pane: typeof DirectoryPane.cases.Key.Type
 ) {
-	return ui.view(
-		host,
-		{key, style: CONTROLS},
-		Array.map(items, item => ui.button(host, {disabled: item === selected, key: item, label: item, press: press(item)}))
+	if (screen.directory.key.loading) return [ui.notice(host, 'Loading key usage…')]
+	const notices = pipe(
+		Option.fromUndefinedOr(screen.directory.key.problem),
+		Option.map(text =>
+			ui.notice(host, text, Option.getOrUndefined(Option.liftPredicate(screen.retry, () => screen.directory.key.retry)))
+		),
+		Option.toArray
 	)
-}
-
-function breakdown<H, C, S>(host: H, spend: Spend, ui: Components<H, C, S>, title: string, rows: Report['apps']) {
-	return sectionRows(
-		host,
-		ui,
-		title,
-		title,
-		Array.map(rows, row =>
-			ui.row(host, {
-				active: row.active,
-				item: row.item,
-				select: (el, event) =>
-					spend.focus(el, event, Option.getOrUndefined(Option.liftPredicate(row.focus, () => !row.active)))
-			})
-		)
+	if (screen.directory.key.report === undefined) return notices
+	if (Option.isNone(screen.directory.key.report.key)) {
+		return [...notices, ui.empty(host, {line: 'No key saved', mark: ''})]
+	}
+	if (!screen.directory.key.report.hasCalls) {
+		return [...notices, ui.empty(host, {line: 'No calls for this key in this range', mark: ''})]
+	}
+	const values = Array.map(screen.directory.key.report.tokens.values, value =>
+		Option.getOrElse(value, Function.constant(0))
 	)
-}
-
-export function spendReportView<H, C, S>(host: H, spend: GatewayScreen['aiUsage'], ui: GatewayUi<H, C, S>) {
-	const report = spend.report
-	if (report === undefined || !report.hasUsage) return []
-	const reset = Option.toArray(
-		Option.map(Option.fromUndefinedOr(report.filter), filter =>
-			ui.view(host, {key: 'spend-filter', style: CONTROLS}, [
-				ui.button(host, {
-					description: `Clear filter: ${filter}`,
-					label: 'Clear',
-					press: (el, event) => spend.focus(el, event, undefined)
-				})
-			])
-		)
-	)
-	const chart = Boolean.match(report.hasCalls, {
-		onFalse: () => ui.notice(host, 'No matching AI calls'),
-		onTrue: () =>
-			ui.history(host, {
-				...report.chart,
-				ruler: Boolean.match(ui.spendPicker === undefined, {
-					onFalse: () => [report.chart.ruler[0] ?? '', 'Now · partial'],
-					onTrue: () => report.chart.ruler
-				})
-			})
-	})
+	const peak = Array.reduce(values, 0, Number.max)
+	const cost = screen.directory.key.report.cost
 	return [
-		...Option.match(Option.fromUndefinedOr(ui.spendPicker), {
-			onNone: () =>
-				sectionRows(host, ui, 'spend-report', 'AI spend', [
-					ui.view(host, {key: 'spend-controls', style: REPORT}, [
-						choices(
+		ui.view(host, {key: paneId(pane), style: GRAPHS}, [
+			...notices,
+			ui.view(host, {style: HEADING}, [
+				ui.view(host, {style: LABEL}, [ui.tokenMark(host), ui.text(host, FIGURE, 'Tokens')]),
+				ui.text(host, FIGURE, screen.directory.key.report.tokens.label)
+			]),
+			ui.view(host, {style: {display: 'flex', flexDirection: 'row', gap: 8}}, [
+				ui.view(host, {style: SCALE_STYLE}, [
+					ui.caption(host, Boolean.match(peak > 0, {onFalse: Function.constant(''), onTrue: () => countOf(peak)})),
+					ui.caption(host, '0')
+				]),
+				ui.view(
+					host,
+					{decorative: true, style: PLOT},
+					Array.map(values, (value, index) =>
+						ui.view(
 							host,
-							ui,
-							'provider',
-							report.groups,
-							report.group,
-							group => (el, event) => spend.grouped(el, event, group)
-						),
-						choices(
-							host,
-							ui,
-							'measure',
-							SpendMetric.literals,
-							spend.metric,
-							metric => (el, event) => spend.measure(el, event, metric)
-						),
-						ui.figures(host, report.figures),
-						...reset
+							{key: `token:${index}`, style: {alignItems: 'center', display: 'flex', flex: 1, minWidth: 0}},
+							[ui.view(host, {style: {...BAR, height: (94 * value) / Number.max(1, peak)}}, [])]
+						)
+					)
+				)
+			]),
+			ui.view(host, {style: HEADING}, [
+				ui.view(host, {style: LABEL}, [
+					ui.view(host, {decorative: true}, [ui.text(host, styles.figure, '$')]),
+					ui.text(host, FIGURE, 'Cost')
+				]),
+				ui.text(host, FIGURE, cost.summary)
+			]),
+			...Boolean.match(screen.directory.key.report.hasMeasuredCost, {
+				onFalse: () => [ui.caption(host, 'No measured cost')],
+				onTrue: () => [
+					ui.view(host, {style: {display: 'flex', flexDirection: 'row', gap: 8}}, [
+						ui.view(host, {style: SCALE_STYLE}, [ui.caption(host, cost.max), ui.caption(host, cost.zero)]),
+						ui.costTrace(host, cost, `${paneId(pane)}:${cost.key}`)
 					]),
-					chart
+					ui.view(
+						host,
+						{style: {...HEADING, paddingLeft: 56}},
+						Array.map(cost.ruler, label => ui.caption(host, label))
+					)
+				]
+			})
+		])
+	]
+}
+
+export function ledgerBody<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>) {
+	return [
+		...Array.map(Option.toArray(Option.fromUndefinedOr(screen.aiUsage.budgets)), budgets =>
+			ui.view(host, {key: 'monthly-budgets', style: {display: 'flex', flexDirection: 'column', gap: 8}}, [
+				ui.view(host, {style: {...HEADING, gap: 12}}, [
+					ui.caption(host, `${screen.aiUsage.month} budgets`),
+					ui.button(host, {
+						disabled: screen.busy || screen.aiUsage.budgetReadOnly,
+						label: Boolean.match(screen.aiUsage.choosingBudget, {
+							onFalse: Function.constant('Edit'),
+							onTrue: Function.constant('Done')
+						}),
+						press: screen.aiUsage.chooseBudget
+					})
 				]),
-			onSome: picker => [
-				picker(report.groups, 'Provider', report.group, false),
-				ui.view(host, {key: 'spend-total'}, [
-					ui.text(host, {...styles.figure, fontSize: 32, fontWeight: '700'}, report.figures[0]?.value ?? ''),
-					ui.caption(host, `${report.figures[1]?.value ?? 'Unknown'} tokens`),
-					...reset
-				]),
-				chart,
-				picker(SpendMetric.literals, 'Measure', spend.metric, true)
-			]
-		}),
-		...breakdown(host, spend, ui, 'By app', report.apps),
-		...breakdown(host, spend, ui, 'By model', report.models),
-		...breakdown(host, spend, ui, 'By time', report.buckets)
+				...sectionRows(
+					host,
+					ui,
+					'payers-this-month',
+					'',
+					pipe(
+						budgets,
+						Array.filter(budget => budget.listed || screen.aiUsage.choosingBudget),
+						Array.map(budget =>
+							ui.row(host, {
+								active: false,
+								item: budget.item,
+								select: (el, event) => screen.aiUsage.openBudget(el, event, budget.payer)
+							})
+						)
+					)
+				)
+			])
+		),
+		...sectionRows(
+			host,
+			ui,
+			'provider-totals',
+			'Provider totals · selected range',
+			Array.map(screen.aiUsage.providers ?? [], row =>
+				ui.row(host, {
+					active: false,
+					item: {id: row.id, line: `${row.tokens} tokens`, title: row.title, trailing: row.cost}
+				})
+			)
+		),
+		...pipe(
+			Option.fromUndefinedOr(screen.aiUsage.problem),
+			Option.map(text =>
+				ui.notice(host, text, Option.getOrUndefined(Option.liftPredicate(screen.retry, () => screen.aiUsage.retry)))
+			),
+			Option.toArray
+		),
+		...sectionRows(
+			host,
+			ui,
+			'payers',
+			'Payer totals · entire range',
+			Array.map(screen.aiUsage.rows ?? [], row =>
+				ui.row(host, {active: false, item: row.item, trailing: ui.metric(host, {trend: row, value: row.item.trailing})})
+			)
+		),
+		...noticeWhen(host, ui, screen.aiUsage.loading, 'Loading AI spend…'),
+		...noticeWhen(host, ui, screen.aiUsage.rows?.length === 0, 'No AI calls with a recorded payer')
 	]
 }

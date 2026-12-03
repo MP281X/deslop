@@ -1,54 +1,54 @@
-import {Array, Boolean, Function, Predicate, String} from 'effect'
+import {Array, Boolean, Function} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
 import type {ToolbarOptions} from '@deslop/components/model'
-import {webStyle, workbenchStyles} from '@deslop/components/web'
 
 import type {StashScreen} from '#app'
 
+import {sourceItem, sourcePicks} from '#listing/screen.ts'
+
 export function sourcePicker<M>(h: Html.H<M>, screen: StashScreen) {
-	return h.div.class('design-source-filter').children(
-		h.h2.children('Sources'),
-		Array.flatMap(screen.queueActions, action => {
-			const sources = Array.filter(action.menu ?? [], item => String.startsWith(item.id, 'source-'))
-			if (Array.isReadonlyArrayEmpty(sources)) return []
-			return [
-				screen
-					.choose(h.select, 'change', event => {
-						if (Predicate.hasProperty(event, 'value') && Predicate.isString(event.value)) return event.value
-						return undefined
-					})
-					.attr('aria-label', 'Source')
-					.style(webStyle(workbenchStyles.control))
-					.children(
-						Array.map(sources, item =>
-							h.option
-								.key(item.id)
-								.attr('value', item.id)
-								.attr(
-									'selected',
-									Boolean.match(item.checked === true, {
-										onFalse: Function.constUndefined,
-										onTrue: Function.constant('')
-									})
-								)
-								.children(item.label)
-						)
+	return h.div.class('design-directory-filters').children(
+		h.div
+			.class('design-article-tags design-article-queue-tags')
+			.attr('aria-label', 'Filter by source')
+			.children(
+				Array.map(sourcePicks(screen), item =>
+					screen.choose(
+						h.button
+							.key(item.id)
+							.attrs({'aria-pressed': `${item.checked === true}`, type: 'button'})
+							.children(
+								Boolean.match(item.id === 'source-all', {onFalse: () => item.label, onTrue: Function.constant('All')})
+							),
+						'click',
+						() => item.id
 					)
-			]
-		}),
-		Array.flatMap(screen.queueActions, action =>
-			Array.flatMap(action.menu ?? [], item => {
-				if (item.id !== 'sign-out') return []
-				return [
-					screen
-						.choose(h.button, 'click', () => item.id)
-						.attr('type', 'button')
-						.disabled(item.disabled === true)
-						.children(item.label)
-				]
-			})
+				)
+			),
+		screen.filter(h.select.attr('aria-label', 'Tags'), 'change').children(
+			h.option
+				.attrs({
+					selected: Boolean.match(screen.tag === undefined, {
+						onFalse: Function.constUndefined,
+						onTrue: Function.constant('')
+					}),
+					value: ''
+				})
+				.children('Tags'),
+			Array.map(screen.tags, entry =>
+				h.option
+					.key(entry.tag)
+					.attrs({
+						selected: Boolean.match(screen.tag === entry.tag, {
+							onFalse: Function.constUndefined,
+							onTrue: Function.constant('')
+						}),
+						value: entry.tag
+					})
+					.children(entry.tag)
+			)
 		)
 	)
 }
@@ -58,7 +58,7 @@ export function queueToolbar(toolbar: ToolbarOptions) {
 		...toolbar,
 		actions: Array.flatMap(toolbar.actions, action => {
 			if (action.id !== 'queue-options') return [action]
-			const menu = Array.filter(action.menu ?? [], item => !String.startsWith(item.id, 'source-'))
+			const menu = Array.filter(action.menu ?? [], item => !sourceItem(item))
 			if (Array.isReadonlyArrayEmpty(menu)) return []
 			return [{...action, menu}]
 		})

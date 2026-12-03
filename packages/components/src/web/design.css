@@ -989,6 +989,39 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 		600 14px/20px 'Geist Mono Variable',
 		monospace;
 }
+.deploy-process-history .design-machine-charts header {
+	align-items: center;
+	flex-wrap: nowrap;
+}
+.deploy-process-history .design-machine-charts header strong {
+	margin-inline-start: auto;
+	white-space: nowrap;
+}
+.deploy-process-history :is(.design-machine-charts header b, .design-process-name) {
+	display: inline-flex;
+	align-items: center;
+	min-inline-size: 0;
+	gap: 5px;
+}
+.deploy-process-history .design-process-name {
+	padding-inline-start: var(--process-depth);
+	overflow-wrap: anywhere;
+}
+.deploy-process-history .design-process-mark {
+	flex: none;
+	inline-size: 12px;
+	block-size: 12px;
+	color: var(--design-secondary);
+	object-fit: contain;
+}
+@media (prefers-color-scheme: light) {
+	.deploy-process-history .design-process-pale-mark {
+		box-sizing: border-box;
+		padding: 1px;
+		border-radius: 2px;
+		background: var(--design-ink);
+	}
+}
 .design-machine-charts figure {
 	border: 0 !important;
 	margin: 0 !important;
@@ -1030,13 +1063,27 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 .design-metric-value > span {
 	display: block;
 }
-.design-log-workspace:has(.design-detail:not([hidden])) .design-list-dock .design-range,
+.design-log-workspace:not(.design-compact-workspace):has(.design-detail:not([hidden])) .design-list-dock .design-range,
 .design-log-workspace .design-detail .design-toolbar[aria-label$='list actions'] .design-range {
 	display: none;
 }
+.design-compact-workspace
+	.design-panes:has(> .design-list-pane:not([hidden]) [data-motion-key][aria-current='true'])
+	> .design-detail
+	.design-pane-title:has(.design-detail-title) {
+	& > .design-chip,
+	& .design-detail-title {
+		display: none;
+	}
+	&:not(:has(.design-caption, .design-detail-title + span)) {
+		display: none;
+	}
+}
 @media (width >= 1024px) {
-	.design-log-workspace {
+	.design-log-workspace:not(.design-compact-workspace) {
 		--design-initial-list: calc(100% - 440px);
+	}
+	.design-log-workspace {
 		--workload-grid: 22px minmax(0, 1.4fr) minmax(120px, 1fr) 126px 84px minmax(52px, 0.7fr);
 	}
 	.design-log-workspace .design-dock-pane {
@@ -1059,12 +1106,12 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	}
 }
 @media (width >= 1700px) {
-	.design-log-workspace {
+	.design-log-workspace:not(.design-compact-workspace) {
 		--design-initial-list: calc(100% - 520px);
 	}
 }
 @media (width >= 3000px) {
-	.design-log-workspace {
+	.design-log-workspace:not(.design-compact-workspace) {
 		--design-initial-list: 56.4vw;
 	}
 }
@@ -1272,7 +1319,7 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	.design-log-workspace .design-detail > .design-dock > .design-pane-title {
 		grid-area: 2 / 1;
 	}
-	.design-log-workspace .design-toolbar:has(> .design-range) {
+	.design-log-workspace .design-toolbar:has(> .design-range):not(.design-workspace-bar > .design-toolbar) {
 		display: contents;
 	}
 	.design-log-workspace .design-detail .design-toolbar > * {

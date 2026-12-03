@@ -8,14 +8,16 @@ import type {TabbedListOptions} from '@deslop/components/web'
 import type {ScopeScreen} from '#app'
 
 import {rangeLabel} from '#operations/screen.ts'
-import {operationSection, picker, pickerSheet, scopeMark, sourceTabs, traceSection} from '#operations/view.ts'
+import {operationSection, picker, pickerSheet, MARKS, traceSection} from '#operations/view.ts'
 import type {BrowserParts} from '#search/screen.ts'
+import {fieldsView, waterfallView} from '#telemetry/view.ts'
 import type {Chart} from '#traces/screen.ts'
-import {fieldsView, waterfallView} from '#traces/view.ts'
 
 // The pieces the hosts draw differently: the waterfall, a link, the picker's chevron and how a row's hover names it.
 export type ScopeUi<H, C, S> = Components<H, C, S> & {
 	chart: (host: H, screen: ScopeScreen, chart: Chart) => PaneLeaf<C>
+	flat?: boolean
+	footer?: (host: H, screen: ScopeScreen, filter: BrowserParts) => PaneLeaf<C>
 	chevron: (host: H) => PaneLeaf<C>
 	// Mono text that breaks anywhere, for attributes and logs.
 	code: LayoutStyle
@@ -43,7 +45,7 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 		screen.detail.state === 'empty' &&
 		Array.isReadonlyArrayEmpty(screen.operations)
 	const range = rangeLabel(screen.range)
-	const line = Option.match(Option.fromUndefinedOr(screen.source), {
+	const line = Option.match(Option.fromUndefinedOr(screen.directorySource), {
 		onNone: () => `No operations in the ${range}`,
 		onSome: source => `No traces for ${source} in the ${range}`
 	})
@@ -52,26 +54,33 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 			onFalse: Function.constant('No matching operations'),
 			onTrue: () => line
 		}),
-		mark: scopeMark
+		mark: MARKS.scope
 	})
 	const web = ui.resizable === true
 	const waterfall = waterfallView(host, screen, ui)
-	const fields = fieldsView(host, screen, ui, web)
+	const footer = ui.footer?.(host, screen, filter)
+	const fields = fieldsView(host, screen, ui, web && ui.flat !== true)
 	return ui.listDetail(host, {
 		defaultId: screen.defaultId,
 		detail: Boolean.match(quiet || (filter.logs && screen.selection.id === undefined), {
 			onFalse: () => ({
-				content: waterfall,
-				rail: {
-					at: 2560,
-					content: fields,
-					empty: Boolean.match(screen.detail.state === 'loading', {
-						onFalse: () => ui.notice(host, 'No span fields'),
-						onTrue: Function.constUndefined
+				content: Boolean.match(web && ui.flat === true && screen.inspecting, {
+					onFalse: () => waterfall,
+					onTrue: () => [...waterfall, ...(fields ?? [])]
+				}),
+				rail: Boolean.match(web && ui.flat === true, {
+					onFalse: () => ({
+						at: 2560,
+						content: fields,
+						empty: Boolean.match(screen.detail.state === 'loading', {
+							onFalse: () => ui.notice(host, 'No span fields'),
+							onTrue: Function.constUndefined
+						}),
+						label: 'Span fields',
+						primaryLabel: 'Waterfall'
 					}),
-					label: 'Span fields',
-					primaryLabel: 'Waterfall'
-				},
+					onTrue: Function.constUndefined
+				}),
 				state: {state: 'ready'} as const,
 				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
 			}),
@@ -79,8 +88,8 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 		}),
 		list: {
 			empty,
-			leading: ui.image(host, {pixel: true, size: 22, source: scopeMark}),
-			rail: Boolean.match(web && !quiet && !filter.logs, {
+			leading: ui.image(host, {pixel: true, size: 22, source: MARKS.scope}),
+			rail: Boolean.match(web && ui.flat !== true && !quiet && !filter.logs, {
 				onFalse: Function.constUndefined,
 				onTrue: () => ({
 					at: 1600,
@@ -122,7 +131,7 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 					}
 					if (Array.isReadonlyArrayEmpty(operations)) return empty
 					const section = operationSection(host, {...screen, operations}, ui, activeId)
-					if (web || !wide) return section
+					if (web || !wide || ui.flat === true) return section
 					const traces = traceSection(host, screen, ui, activeId !== undefined)
 					if (traces === undefined) return section
 					return [section, traces]
@@ -155,7 +164,8 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 				])
 			])
 		},
-		resizeList: Boolean.match(web, {
+		...(footer !== undefined && {listFooter: footer}),
+		resizeList: Boolean.match(web && ui.flat !== true, {
 			onFalse: Function.constUndefined,
 			onTrue: () => ({detailMinimum: 760, label: 'Resize Scope lists', minimum: 568})
 		}),
@@ -169,7 +179,6 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 				label: item.operation,
 				open: true
 			})
-		}),
-		tabs: sourceTabs(screen)
+		})
 	})
 }

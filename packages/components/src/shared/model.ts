@@ -16,7 +16,7 @@ import {
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View} from 'effect/ui'
 
-import type {Hue} from '#src/shared/styles.ts'
+import type {Hue, Tone} from '#src/shared/styles.ts'
 
 const PLACEHOLDER_BARS = [
 	{line: 70, title: 52},
@@ -393,6 +393,7 @@ const Disclosure = Schema.Literals(['right', 'down'])
 
 export type RowOptions<Content> = {
 	status?: StatusOptions | Absent
+	lineTone?: Tone | Absent
 	chevron?: boolean | Disclosure | Absent
 	depth?: number | Absent
 	motionKey?: string | Absent
@@ -542,11 +543,15 @@ export type ToolbarMenuItem = {
 export type ToolbarAction = {
 	id: string
 	label: string
-	symbol: SymbolName
 	disabled?: boolean | Absent
 	menu?: readonly ToolbarMenuItem[] | Absent
 	// Shown only while the list isn't beside the detail, as it repeats the list's rows.
 	repeatsList?: boolean | Absent
+	selected?: boolean | Absent
+	nativeImage?: string | Absent
+	nativeSymbol?: string | Absent
+	nativeText?: string | Absent
+	symbol?: SymbolName | Absent
 }
 
 export type ToolbarOptions = {

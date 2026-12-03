@@ -3,14 +3,12 @@ import {
 	Boolean,
 	Context,
 	DateTime,
-	Duration,
 	Effect,
 	Function,
 	HashSet,
 	MutableHashMap,
-	Number,
 	Option,
-	Predicate,
+	Record,
 	Schema,
 	Stream,
 	pipe
@@ -18,34 +16,37 @@ import {
 
 import {Subscription} from 'effect/ui'
 
-import {deleteItem} from '@deslop/components/components'
-import type {Absent, RowData, SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import type {Absent, RowData, SymbolName} from '@deslop/components/model'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
-import {changeHero, changeWords, departureTimes, heroOf, inSpan, nextHero, troubleOf} from './shared.ts'
+import {
+	changeHero,
+	changeWords,
+	departureTimes,
+	heroOf,
+	inSpan,
+	nextHero,
+	significantInboundDelay,
+	troubleOf
+} from './shared.ts'
 import type {Hero} from './shared.ts'
 
-import {flightIndex, journeyOf, pastOf, tripsOf} from '#connections/shared.ts'
+import {dateOf, flightIndex, journeyOf, pastOf, tripsOf} from '#connections/shared.ts'
 import {PlaceCode, TravelTime} from '#flights/contract.ts'
 import type {Board, Flight, FlightId, FlightList, TravelMinutes} from '#flights/contract.ts'
 import {
-	TRAVEL_CHOICES,
 	airborneReportExpired,
 	airportByOf,
 	arrivalClockOf,
 	arrivalOf,
-	bookedOf,
 	cancelledOf,
 	cityOf,
 	departureOf,
-	directionsTo,
 	gateAt,
 	labelled,
 	line,
-	rideTo,
 	routeOf,
 	titleOf,
-	travelLabel,
 	travelTo
 } from '#flights/shared.ts'
 import {spanLabel, stepOf} from '#journey/shared.ts'
@@ -151,6 +152,41 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 	)
 }
 
+function directoryFlight(flight: Flight, now: DateTime.Utc, isPast: boolean) {
+	const route = `${codeOf(flight.from)} → ${codeOf(flight.to)}`
+	const problem = Option.getOrUndefined(troubleOf(flight, now))
+	const delay = pipe(
+		significantInboundDelay(flight),
+		Option.filter(() => !isPast),
+		Option.map(minutes => `◷ Inbound +${Math.floor(minutes)}m`),
+		Option.getOrUndefined
+	)
+	const entry = row(flight.id, titleOf(flight), route, undefined, {
+		muted: isPast,
+		problem: pipe(
+			Option.fromUndefinedOr(problem),
+			Option.map(issue => ({...issue, reason: route})),
+			Option.getOrUndefined
+		),
+		target: flight.id
+	})
+	return {
+		...entry,
+		inbound: Boolean.match(problem?.status === 'error', {onFalse: () => delay, onTrue: Function.constUndefined}),
+		item: {
+			...entry.item,
+			summary: Boolean.match(problem?.status === 'error', {
+				onFalse: () =>
+					Boolean.match(isPast, {
+						onFalse: () => Option.getOrUndefined(Option.liftPredicate(problem?.reason, () => delay === undefined)),
+						onTrue: () => dateOf(flight)
+					}),
+				onTrue: () => problem?.reason
+			})
+		}
+	}
+}
+
 export function airportByRow(flight: Flight) {
 	return row(
 		'airport-by',
@@ -217,6 +253,30 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 			)
 		),
 		coming,
+		// The directory names services, not steps. Its heading uses the departure airport's date.
+		directory: [
+			...pipe(
+				trips,
+				Array.flatMap(trip => Array.map(trip.rows, leg => leg.flight)),
+				Array.groupBy(flight =>
+					DateTime.format(departureOf(flight), {
+						day: 'numeric',
+						locale: 'en-GB',
+						month: 'short',
+						timeZone: flight.from.timeZone,
+						weekday: 'short'
+					})
+				),
+				Record.toEntries,
+				Array.map(group => ({name: group[0], rows: Array.map(group[1], flight => directoryFlight(flight, now, false))}))
+			),
+			...Array.match(past, {
+				onEmpty: Array.empty,
+				onNonEmpty: pastFlights => [
+					{name: 'Past', rows: Array.map(pastFlights, flight => directoryFlight(flight, now, true))}
+				]
+			})
+		],
 		hero: next,
 		past: Array.map(past, flight => bookedRow(flight, now, {glyph: 'airplane', past: true})),
 		trips: Array.map(trips, trip => ({
@@ -314,75 +374,4 @@ export function travelPrompts<M>(
 			)
 		)
 	)
-}
-
-function airportMenu<M>(
-	flight: Flight,
-	travel: readonly TravelTime[],
-	pending: boolean,
-	press: {time: (row: TravelTime) => M; url: (value: string) => M}
-) {
-	const saved = Option.map(travelTo(flight, travel), Duration.toMinutes)
-	const times = pipe(
-		flight.from.code,
-		Option.map(airport =>
-			pipe(
-				Array.dedupe([...TRAVEL_CHOICES, ...Option.toArray(saved)]),
-				Array.sort(Number.Order),
-				Array.map(minutes => ({
-					checked: Option.contains(saved, minutes),
-					disabled: pending,
-					id: `airport-${minutes}`,
-					label: travelLabel(minutes),
-					onPress: press.time(TravelTime.make({airport, minutes}))
-				}))
-			)
-		),
-		Option.getOrElse(Array.empty<ToolbarMenuItem & {onPress: M}>)
-	)
-	if (!bookedOf(flight)) return times
-	return [
-		...times,
-		{id: 'directions', label: 'Directions', onPress: press.url(directionsTo(flight.from))},
-		...Option.toArray(Option.map(rideTo(flight.from), url => ({id: 'ride', label: 'Ride', onPress: press.url(url)})))
-	] satisfies readonly (ToolbarMenuItem & {onPress: M})[]
-}
-
-type ToolbarItem<M> = {action: ToolbarAction; messages: readonly {id: string; onPress: M}[]}
-
-export function toolbarButton<M>(action: ToolbarAction, onPress: M) {
-	return {action, messages: [{id: action.id, onPress}]} satisfies ToolbarItem<M>
-}
-
-export function airportAction<M>(
-	flight: Flight,
-	travel: readonly TravelTime[],
-	pending: boolean,
-	press: Parameters<typeof airportMenu<M>>[3]
-) {
-	const menu = airportMenu(flight, travel, pending, press)
-	if (Array.isReadonlyArrayEmpty(menu)) return []
-	return [
-		{
-			action: {
-				id: 'airport',
-				label: 'Airport travel',
-				menu: Array.map(menu, item => ({
-					...(Predicate.hasProperty(item, 'checked') && {checked: item.checked}),
-					...(Predicate.hasProperty(item, 'disabled') && {disabled: item.disabled}),
-					id: item.id,
-					label: item.label
-				})),
-				symbol: 'location'
-			},
-			messages: menu
-		} satisfies ToolbarItem<M>
-	]
-}
-
-export function deleteAction<M>(flight: Flight, pending: boolean, press: (id: FlightId) => M) {
-	return {
-		action: {disabled: pending, id: 'more', label: 'More', menu: [deleteItem('delete', pending)], symbol: 'ellipsis'},
-		messages: [{id: 'delete', onPress: press(flight.id)}]
-	} satisfies ToolbarItem<M>
 }

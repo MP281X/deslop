@@ -2,9 +2,21 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Option} from 'effect'
 
-import {deviceOf} from './shared.ts'
+import {browserOf, deviceOf} from './shared.ts'
 
 describe('session clients', () => {
+	it.each([
+		['iPhone Version/18.0 Mobile Safari/604.1', 'Safari'],
+		['iPhone CriOS/130.0.0.0 Mobile Safari/604.1', 'Chrome'],
+		['Macintosh Chrome/130.0 Safari/537.36 Edg/130.0', 'Edge'],
+		['Macintosh Chrome/130.0 Safari/537.36 OPR/130.0', 'Opera'],
+		['iPhone FxiOS/130.0 Mobile Safari/604.1', 'Firefox'],
+		['iPhone', 'Browser'],
+		['curl/8.5.0', 'Browser']
+	])('identifies only the reported browser in %s', (agent, browser) => {
+		assert.strictEqual(browserOf(agent), browser)
+	})
+
 	it.each([
 		[
 			'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',

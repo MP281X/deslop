@@ -7,7 +7,7 @@ import {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, RpcAuth, User} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AiProvider} from '#ai-proxy/contract.ts'
+import {AiKeyItem, AiProvider} from '#ai-proxy/contract.ts'
 import {UsageRange} from '#usage/contract.ts'
 
 export type SpendSource = typeof SpendSource.Type
@@ -60,7 +60,22 @@ export const AiUsageReport = Schema.Struct({
 export type AiUsageWindow = typeof AiUsageWindow.Type
 export const AiUsageWindow = Schema.Struct({range: UsageRange, report: AiUsageReport})
 
+export type AiKeyUsageRequest = typeof AiKeyUsageRequest.Type
+export const AiKeyUsageRequest = Schema.Struct({period: TimeFrame, provider: AiProvider})
+
+export type AiKeyUsageWindow = typeof AiKeyUsageWindow.Type
+export const AiKeyUsageWindow = Schema.Struct({
+	range: UsageRange,
+	report: Schema.Struct({key: Schema.OptionFromNullOr(AiKeyItem), series: Schema.Array(AiUsageBucket)})
+})
+
 export const AiMeteringRpcs = RpcGroup.make(
+	Rpc.make('ai-metering.keyUsage', {
+		error: AuthError,
+		payload: AiKeyUsageRequest,
+		stream: true,
+		success: AiKeyUsageWindow
+	}),
 	Rpc.make('ai-metering.setBudget', {error: AuthError, payload: SetBudget}),
 	Rpc.make('ai-metering.usage', {error: AuthError, payload: TimeFrame, stream: true, success: AiUsageWindow})
 ).middleware(RpcAuth)
@@ -72,6 +87,7 @@ export class AiCall extends Model.Class<AiCall>('AiCall')({
 	costKnown: Schema.BooleanFromBit,
 	costUsd: Schema.Finite,
 	estimated: Schema.BooleanFromBit,
+	keyId: Model.FieldOption(Schema.NonEmptyString),
 	model: Model.FieldOption(AiModelId),
 	owner: Model.Sensitive(User.fields.id),
 	provider: Model.FieldOption(AiProvider),
@@ -81,10 +97,6 @@ export class AiCall extends Model.Class<AiCall>('AiCall')({
 }) {
 	static readonly table = 'ai_calls'
 }
-
-export type AiUsageQuery = typeof AiUsageQuery.Type
-// What a period's report reads of a person's calls.
-export const AiUsageQuery = Schema.Struct({...UsageRange.fields, owner: AiCall.fields.owner})
 
 // A call being metered: what its response reported, read as it streams.
 export type AiUsageEntry = typeof AiUsageEntry.Type

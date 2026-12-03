@@ -1,42 +1,28 @@
-import {
-	Array,
-	Boolean,
-	DateTime,
-	Function,
-	Option,
-	Predicate,
-	Redacted,
-	Schema,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Boolean, DateTime, Function, Option, Predicate, Redacted, Schema, Stream, String, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {Absent, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import type {Absent, ToolbarOptions} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, selection, shellApp} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
-import {timeFrameMenu} from '@deslop/runtime/shared/time'
 
 import type {Entry} from './reads.ts'
-import {GatewayReads, GatewayRoute, openedServerOf, periodOf} from './reads.ts'
+import {GatewayReads, GatewayRoute, periodOf, selectedProvider} from './reads.ts'
 
-import {monthBudgets, payerName, SpendGroup, SpendMetric, payerRows, spendReport} from '#ai-metering/screen.ts'
-import {AiKeySecret, KEY_MESSAGE, keyProvider} from '#ai-proxy/contract.ts'
-import {credentialAction, keyRows} from '#ai-proxy/screen.ts'
+import {keyChart, monthBudgets, payerName, payerRows, providerTotals} from '#ai-metering/screen.ts'
+import {keyRows} from '#ai-proxy/screen.ts'
 import type {ServerId} from '#connections/contract.ts'
-import {callsSeries, serverRows} from '#connections/screen.ts'
-import {definition, Message, toolsTarget, sameServer, update} from '#gateway/screen.ts'
-import type {Model} from '#gateway/screen.ts'
-import {callsChart, listWaits, readPane} from '#usage/screen.ts'
+import {serverRows} from '#connections/screen.ts'
+import {connectionFeedback, definition, Message, paneId, paneOf, update} from '#gateway/screen.ts'
+import type {DirectoryPane, Model} from '#gateway/screen.ts'
+import {toolbarActions} from '#gateway/view.ts'
+import {listWaits, readPane} from '#usage/screen.ts'
 
 function readEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: Entry) => Message) {
 	return (payload: unknown) => {
@@ -61,17 +47,16 @@ const Screen = definition.make({
 		connectFeedback: undefined,
 		copyFeedback: undefined,
 		copyVersion: 0,
-		dialog: undefined,
+		entryDraft: undefined,
+		entryFocused: false,
 		fieldError: undefined,
 		fieldVersion: 0,
+		keyUsage: AsyncResult.initial(),
 		keys: AsyncResult.initial(),
+		ledgerOpen: false,
 		mcpUsage: AsyncResult.initial(),
-		openedTools: undefined,
 		route: initial.props.route,
-		servers: AsyncResult.initial(),
-		spendFocus: undefined,
-		spendGroup: undefined,
-		spendMetric: 'Cost'
+		servers: AsyncResult.initial()
 	}),
 	parts: (p, model) => {
 		const keys = readPane(model.keys, 'AI keys')
@@ -79,32 +64,20 @@ const Screen = definition.make({
 		const aiUsage = readPane(model.aiUsage, 'AI spend')
 		const mcpUsage = readPane(model.mcpUsage, 'MCP usage')
 		const waiting = listWaits(keys, servers)
-		const choose = p.part(chooseToolbar<Message>(Message.Chosen))
-		const target = toolsTarget(model.route, model.servers)
-		const connectNote = Option.getOrUndefined(
-			Option.flatMap(Option.fromUndefinedOr(model.connectFeedback), feedback => {
-				if (feedback.outcome !== 'connected') {
-					return Option.some({
-						id: feedback.id,
-						text: {cancelled: 'Connect cancelled', connecting: 'Connecting…', failed: 'Couldn’t connect'}[
-							feedback.outcome
-						]
-					})
+		const range = periodOf(model.route)
+		const keyUsage = readPane(model.keyUsage, 'key usage')
+		const choose = p.part(
+			chooseToolbar<Message>(request => {
+				if (request.id === 'submit-entry' && model.entryDraft !== undefined) {
+					return Message.SubmitField({entry: model.entryDraft})
 				}
-				if (!AsyncResult.isSuccess(model.servers) || model.servers.waiting) return Option.none()
-				if (
-					Array.some(
-						model.servers.value,
-						server => server.id === feedback.id && server.status === 'Connected' && Option.isNone(server.error)
-					)
-				) {
-					return Option.some({id: feedback.id, text: 'Connected'})
-				}
-				return Option.none()
+				return Message.Chosen(request)
 			})
 		)
+		const pane = paneOf(model.route)
+
 		return {
-			adding: model.busy && model.dialog === undefined && model.connectFeedback?.outcome !== 'connecting',
+			adding: model.busy && model.connectFeedback?.outcome !== 'connecting',
 			aiUsage: {
 				...aiUsage,
 				budgetReadOnly: isSavedRead(model.aiUsage),
@@ -124,159 +97,88 @@ const Screen = definition.make({
 					})
 				),
 				editor: whenReady(model.budget, budget => ({...budget, label: payerName(budget.spendSource)})),
-				focus: p.part((el, event: string, focus: Model['spendFocus']) => el.on(event, Message.SpendFocused({focus}))),
-				grouped: p.part((el, event: string, group: NonNullable<Model['spendGroup']>) =>
-					el.on(event, Message.SpendGrouped({group}))
-				),
-				measure: p.part((el, event: string, metric: Model['spendMetric']) =>
-					el.on(event, Message.SpendMeasured({metric}))
-				),
-				metric: model.spendMetric,
 				month: whenReady(aiUsage.value, value => DateTime.formatUtc(value.range.sampledAt, {month: 'long'})),
 				openBudget: p.part((el, event: string, spendSource: NonNullable<Model['budget']>['spendSource']) =>
 					el.on(event, Message.BudgetOpened({spendSource}))
 				),
-				pick: p.part((el, event: string) =>
-					el.on(event, change => {
-						if (!Predicate.hasProperty(change, 'selection')) return undefined
-						if (Schema.is(SpendMetric)(change.selection)) return Message.SpendMeasured({metric: change.selection})
-						if (Schema.is(SpendGroup)(change.selection)) return Message.SpendGrouped({group: change.selection})
-						return undefined
-					})
-				),
-				report: whenReady(aiUsage.value, value =>
-					spendReport(value, periodOf(model.route), model.spendMetric, model.spendGroup, model.spendFocus)
-				),
+				providers: whenReady(aiUsage.value, providerTotals),
 				rows: whenReady(aiUsage.value, payerRows),
 				saveBudget: p.part((el, event: string) => el.on(event, Message.BudgetSaved()))
 			},
 			back: p.part((el, event: string) => el.on(event, Message.Back())),
 			busy: model.busy,
-			cancel: p.part((el, event: string) => el.on(event, Message.CancelKey())),
-			chart: whenReady(mcpUsage.value, usage => callsChart(periodOf(model.route), usage.range, callsSeries(usage))),
-			clear: p.part((el, event: string) =>
-				el.on(event, () => {
-					if (model.fieldError !== undefined) return Message.ClearFieldError()
-					return undefined
-				})
-			),
 			connect: p.part((el, event: string, id: ServerId) => el.on(event, Message.Perform({id}))),
 			copyFeedback: model.copyFeedback,
-			// What the key sheet shows of what was typed: the button's words, the problem with it and whether it can be saved.
-			dialog: pipe(
-				Option.fromUndefinedOr(model.dialog),
-				Option.map(state => {
-					const secret = Redacted.value(state.secret)
-					const value = String.trim(secret)
-					const valid = Schema.is(AiKeySecret)(value)
-					const invalid = value !== '' && !valid
-					const saved = Option.getOrElse(AsyncResult.value(model.keys), Array.empty)
-					const provider = Boolean.match(valid, {onFalse: Function.constUndefined, onTrue: () => keyProvider(value)})
-					return {
-						action: Boolean.match(model.busy, {
-							onFalse: () => credentialAction(saved, provider),
-							onTrue: Function.constant('Saving…')
-						}),
-						error: Boolean.match(invalid, {onFalse: () => state.error, onTrue: Function.constant(KEY_MESSAGE)}),
-						invalid,
-						secret,
-						valid
-					}
+			directory: {
+				draft: whenReady(model.entryDraft, Redacted.value) ?? '',
+				edit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
+					el.on(
+						event,
+						readEntry(text, entry => Message.EntryEdited({entry}))
+					)
+				),
+				focus: p.part((el, event: string, focused: boolean) => el.on(event, Message.EntryFocused({focused}))),
+				focused: model.entryFocused,
+				key: {...keyUsage, report: whenReady(keyUsage.value, value => keyChart(value, range))},
+				open: p.part((el, event: string, item: DirectoryPane) => el.on(event, Message.DirectoryOpened({pane: item}))),
+				pane,
+				period: range,
+				selection: selection(p, {
+					back: Message.DirectoryBack(),
+					id: whenReady(pane, paneId),
+					open: pane !== undefined,
+					select: () => Message.DirectoryBack()
 				}),
-				Option.getOrUndefined
-			),
-			edit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
-				el.on(
-					event,
-					readEntry(text, secret => Message.EditedKey({secret}))
+				submit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
+					el.on(
+						event,
+						readEntry(text, entry => Message.SubmitField({entry}))
+					)
 				)
-			),
+			},
 			fieldError: model.fieldError,
 			fieldVersion: String.String(model.fieldVersion),
 			keys: {...keys, loading: waiting && keys.loading, rows: whenReady(keys.value, keyRows)},
+			ledger: {close: p.part((el, event: string) => el.on(event, Message.LedgerClosed())), open: model.ledgerOpen},
 			mcpUsage,
 			// A sign-in gates the whole page; an RPC's access denial belongs to its pane.
 			reads: [
 				model.account,
-				...Array.filter([model.keys, model.servers, model.aiUsage, model.mcpUsage], read =>
+				...Array.filter([model.keys, model.servers, model.aiUsage, model.mcpUsage, model.keyUsage], read =>
 					Option.exists(AsyncResult.cause<unknown, unknown>(read), needsSignInCause)
 				)
 			],
 			routeMissing: !GatewayRoute.isAnyOf(['Home'])(model.route),
-			save: p.part((el, event: string) => el.on(event, Message.SaveKey())),
-			// Tool disclosures stay in the directory rather than opening a separate pane.
-			selection: selection(p, {back: Message.Back(), id: undefined, open: false, select: () => Message.Back()}),
 			servers: {
 				...servers,
 				loading: waiting && servers.loading,
-				open: openedServerOf(model.route),
 				problem: Boolean.match(isSavedRead(model.servers), {
 					onFalse: () => servers.problem,
 					onTrue: Function.constant(SAVED_VIEW)
 				}),
 				rows: whenReady(servers.value, items =>
-					Array.map(serverRows(items, mcpUsage.value, connectNote), row => {
+					Array.map(serverRows(items, mcpUsage.value, connectionFeedback(model)), row => {
 						if (isSavedRead(model.servers)) return Struct.omit(row, ['action'])
 						return row
 					})
-				),
-				toggle: p.part((el, event: string, id: ServerId) => el.on(event, Message.ToggleServer({id}))),
-				tools: whenReady(target, server =>
-					readPane(
-						Boolean.match(sameServer(model.openedTools, server), {
-							onFalse: () => AsyncResult.initial(),
-							onTrue: () => model.openedTools?.result ?? AsyncResult.initial()
-						}),
-						'tools'
-					)
 				)
 			},
-			submit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
-				el.on(
-					event,
-					readEntry(text, entry => Message.SubmitField({entry}))
-				)
-			),
-			toolbar: (accountCaption: boolean, signingOut: boolean) => {
-				const range = periodOf(model.route)
-				const account = Option.getOrUndefined(AsyncResult.value(model.account))
-				// The caption only says whose session the sign out ends, so it never opens a menu alone.
-				const items = Boolean.match(account?.signOut === true || model.savedSignOut === true, {
-					onFalse: Array.empty,
-					onTrue: () => [
-						...Option.toArray(
-							pipe(
-								Option.fromUndefinedOr(account),
-								Option.filter(() => accountCaption),
-								Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
-							)
-						),
-						{
-							disabled: signingOut,
-							id: 'sign-out',
-							label: 'Sign out',
-							symbol: 'rectangle.portrait.and.arrow.right' as const
-						}
-					]
-				})
-				return {
-					actions: [
-						...Boolean.match(Array.isReadonlyArrayEmpty(items), {
-							onFalse: () => [{id: 'options', label: 'Gateway controls', menu: items, symbol: 'ellipsis' as const}],
-							onTrue: Array.empty
-						}),
-						{id: 'range', label: `Range: ${range}`, menu: timeFrameMenu(range, Function.identity), symbol: 'clock'},
-						{id: 'copy', label: 'Copy MCP URL', symbol: 'doc.on.clipboard'}
-					] satisfies readonly ToolbarAction[],
-					choose
-				}
-			}
+			toolbar: (accountCaption: boolean, signingOut: boolean) => ({
+				actions: toolbarActions(
+					range,
+					Option.getOrUndefined(AsyncResult.value(model.account)),
+					accountCaption,
+					model.savedSignOut === true,
+					signingOut
+				),
+				choose
+			})
 		}
 	},
 	subscriptions: state => {
 		const period = periodOf(state.model.route)
 		const home = GatewayRoute.isAnyOf(['Home'])(state.model.route)
-		const target = toolsTarget(state.model.route, state.model.servers)
+		const provider = selectedProvider(state.model.route)
 		return [
 			Router.subscription(GatewayRoute, state.model.route, route => Message.Route({route})),
 			home &&
@@ -298,13 +200,6 @@ const Screen = definition.make({
 					GatewayReads.useSync(reads => observe(reads.savedSignOut, value => Message.SavedSignOut({value})))
 				)
 			),
-			target !== undefined &&
-				Subscription.make('server-tools', [target.id, target.generation], key =>
-					observeRead(
-						GatewayReads.useSync(reads => reads.tools({generation: key[1], id: key[0]})),
-						result => Message.Tools({generation: key[1], id: key[0], result})
-					)
-				),
 			home &&
 				Subscription.make(
 					'keys',
@@ -319,6 +214,14 @@ const Screen = definition.make({
 					observeRead(
 						GatewayReads.useSync(reads => reads.servers),
 						result => Message.Servers({result})
+					)
+				),
+			home &&
+				provider !== undefined &&
+				Subscription.make('key-usage', [period, provider], key =>
+					observeRead(
+						GatewayReads.useSync(reads => reads.keyUsage({period: key[0], provider: key[1]})),
+						result => Message.KeyUsage({period: key[0], provider: key[1], result})
 					)
 				),
 			home &&

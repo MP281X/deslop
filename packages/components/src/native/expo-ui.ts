@@ -19,9 +19,12 @@ import type {
 } from '#src/shared/model.ts'
 
 const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
+export const neutralTint = {$type: 'tint', tint: {hierarchical: 'primary', type: 'hierarchical'}}
 
 type SearchEvent = typeof SearchEvent.Type
 const SearchEvent = Schema.Struct({searchable: Schema.Struct({text: Schema.String})})
+type DirectorySearchEvent = typeof DirectorySearchEvent.Type
+const DirectorySearchEvent = Schema.Struct({directorySearch: Schema.Struct({text: Schema.String})})
 
 declare const expo: {
 	readonly __expo_app_identifier__?: string
@@ -50,11 +53,14 @@ export function expoUi(version: string) {
 	}
 	const image = view('ImageView')
 	const remoteImage = native('swiftUI:RemoteImageView', `ViewManagerAdapter_DeslopComponents_RemoteImageView${suffix}`)
-	const scrollEvents: Native.ViewKind['events'] = {
+	const contentEvents: Native.ViewKind['events'] = {
 		topGlobalEvent: (node, payload: unknown, host) => {
 			if (Schema.is(SearchEvent)(payload)) {
 				nativeEdit(node, payload.searchable.text)
 				host.fire(node, 'searchInput', {value: payload.searchable.text})
+			}
+			if (Schema.is(DirectorySearchEvent)(payload)) {
+				host.fire(node, 'searchInput', {value: payload.directorySearch.text})
 			}
 			if (Predicate.hasProperty(payload, 'refreshable')) host.fire(node, 'refresh', payload)
 			host.fire(node, 'globalEvent', payload)
@@ -74,7 +80,7 @@ export function expoUi(version: string) {
 				}
 			}
 		),
-		Column: view('VStackView'),
+		Column: view('VStackView', undefined, contentEvents),
 		ContextMenu: view('ContextMenu'),
 		Data: view('DataListForEachView'),
 		Field: view('TextFieldView', undefined, {
@@ -86,13 +92,13 @@ export function expoUi(version: string) {
 			}
 		}),
 		Form: view('FormView'),
-		Group: view('GroupView'),
+		Group: view('GroupView', undefined, contentEvents),
 		Host: view('HostView'),
 		Image: image,
 		Item: view('DataListForEachItemView'),
 		Labeled: view('LabeledContentView'),
 		Layer: view('OverlayView'),
-		List: view('ListView', undefined, scrollEvents),
+		List: view('ListView', undefined, contentEvents),
 		Menu: view('MenuView'),
 		Navigation: view('NavigationStackView'),
 		Overlay: view('ZStackView'),
@@ -103,7 +109,7 @@ export function expoUi(version: string) {
 		Popover: view('PopoverView'),
 		Progress: view('ProgressView'),
 		RNHost: view('RNHostView'),
-		Scroll: view('ScrollViewComponent', undefined, scrollEvents),
+		Scroll: view('ScrollViewComponent', undefined, contentEvents),
 		Section: view('SectionView'),
 		Sheet: view('BottomSheetView'),
 		Slot: view('SlotView'),
@@ -182,7 +188,13 @@ function iconModifiers(label: string) {
 	]
 }
 
-export function command<M>(ui: ExpoUi, item: ToolbarMenuItem, choose: ToolbarOptions['choose'], icon = false) {
+export function command<M>(
+	ui: ExpoUi,
+	item: ToolbarMenuItem & {nativeSymbol?: ToolbarAction['nativeSymbol']; selected?: ToolbarAction['selected']},
+	choose: ToolbarOptions['choose'],
+	icon = false,
+	neutral = false
+) {
 	return choose(
 		ui
 			.Button<M>()
@@ -190,7 +202,10 @@ export function command<M>(ui: ExpoUi, item: ToolbarMenuItem, choose: ToolbarOpt
 			.prop('label', item.label)
 			.prop(
 				'systemImage',
-				Boolean.match(item.checked === true, {onFalse: () => item.symbol, onTrue: Function.constant('checkmark')})
+				Boolean.match(item.checked === true, {
+					onFalse: () => item.nativeSymbol ?? item.symbol,
+					onTrue: Function.constant('checkmark')
+				})
 			)
 			.prop(
 				'buttonRole',
@@ -201,6 +216,14 @@ export function command<M>(ui: ExpoUi, item: ToolbarMenuItem, choose: ToolbarOpt
 			)
 			.prop('modifiers', [
 				...Boolean.match(icon, {onFalse: Array.empty, onTrue: () => iconModifiers(item.label)}),
+				...Boolean.match(neutral, {onFalse: Array.empty, onTrue: () => [neutralTint]}),
+				...Boolean.match(icon && item.selected === true, {
+					onFalse: Array.empty,
+					onTrue: () => [
+						{$type: 'buttonStyle', style: 'glassProminent'},
+						{$type: 'accessibilityAddTraits', traits: ['isSelected']}
+					]
+				}),
 				{$type: 'disabled', disabled: item.disabled === true}
 			]),
 		'buttonPress',
@@ -363,13 +386,18 @@ export function toolbarControl<M>(
 	ui: ExpoUi,
 	action: ToolbarAction,
 	choose: ToolbarOptions['choose'],
-	menu?: RetainedMenu
+	menu?: RetainedMenu,
+	neutral = false
 ) {
 	if (action.menu === undefined) {
-		return command<M>(ui, action, choose, true)
+		return command<M>(ui, action, choose, true, neutral)
 	}
+	const modifiers = [
+		...iconModifiers(action.label),
+		...Boolean.match(neutral, {onFalse: Array.empty, onTrue: () => [neutralTint]}),
+		{$type: 'disabled', disabled: action.disabled === true}
+	]
 	if (menu?.id === action.id) {
-		const modifiers = [...iconModifiers(action.label), {$type: 'disabled', disabled: action.disabled === true}]
 		return menu.state
 			.dismiss(ui.Popover<M>().key(action.id).prop('isPresented', menu.state.chooserOpen), 'isPresentedChange')
 			.children(
@@ -381,7 +409,7 @@ export function toolbarControl<M>(
 							ui
 								.Button<M>()
 								.prop('label', action.label)
-								.prop('systemImage', action.symbol)
+								.prop('systemImage', action.nativeSymbol ?? action.symbol)
 								.prop('modifiers', modifiers),
 							'buttonPress',
 							!menu.state.chooserOpen
@@ -412,8 +440,8 @@ export function toolbarControl<M>(
 		.Menu<M>()
 		.key(action.id)
 		.prop('label', action.label)
-		.prop('systemImage', action.symbol)
-		.prop('modifiers', [...iconModifiers(action.label), {$type: 'disabled', disabled: action.disabled === true}])
+		.prop('systemImage', action.nativeSymbol ?? action.symbol)
+		.prop('modifiers', modifiers)
 		.children(Array.map(action.menu, item => command<M>(ui, item, choose)))
 }
 

@@ -1,4 +1,4 @@
-import {Array, Boolean, Filter, Function, Option, pipe} from 'effect'
+import {Array, Boolean, Filter, Function, Option, String, pipe} from 'effect'
 
 import type {Selection, SheetOptions, ToolbarOptions} from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
@@ -6,8 +6,10 @@ import {colors, styles} from '@deslop/components/styles'
 
 import type {AuthUi, Kind} from '#view'
 
-import {Mark} from './screen.ts'
-import type {Detail, Entry, Group} from './screen.ts'
+import {Mark, withoutColdPlaceholders} from './screen.ts'
+import type {AuthRow, Detail, Entry, Group} from './screen.ts'
+
+import {browserMarks} from '#sessions/screen.ts'
 
 const DEVICES = {
 	computer:
@@ -35,10 +37,138 @@ export function avatarStyle(size: number) {
 	} as const
 }
 
-function cover<H, C, S>(host: H, ui: AuthUi<H, C, S>, mark: Mark, size: number) {
+function cover<H, C, S>(host: H, ui: AuthUi<H, C, S>, mark: Mark, size: number, waiting = false) {
 	if (Mark.isAnyOf(['Glyph'])(mark)) return ui.chip(host, {size, symbol: mark.symbol})
 	if (Mark.isAnyOf(['Device'])(mark)) return ui.chip(host, {image: {pixel: false, source: DEVICES[mark.device]}, size})
-	return ui.avatar(host, mark, size)
+	return ui.avatar(host, mark, size, waiting)
+}
+
+const rows = {
+	session<H, C, S>(
+		host: H,
+		ui: AuthUi<H, C, S>,
+		row: AuthRow,
+		session: NonNullable<AuthRow['session']>,
+		compact: boolean
+	) {
+		const current = row.current === true
+		return ui.device(
+			host,
+			row.item.id,
+			session,
+			current,
+			() => {
+				const drawing = Boolean.match(compact, {
+					onFalse: () => ({cover: cover(host, ui, row.mark, 36), item: row.item}),
+					onTrue: () => ({
+						cover: pipe(
+							session.browser,
+							Option.liftPredicate(name => name === 'Chrome' || name === 'Safari'),
+							Option.match({
+								onNone: () => cover(host, ui, row.mark, 24),
+								onSome: name => ui.image(host, {pixel: false, size: 24, source: browserMarks[name]})
+							})
+						),
+						item: {
+							id: row.item.id,
+							line: Boolean.match(session.device === 'Browser', {
+								onFalse: () => session.device,
+								onTrue: Function.constant('')
+							}),
+							title: session.browser,
+							trailing: pipe(
+								[current && 'This browser', session.activity],
+								Array.filter(String.isString),
+								Array.join(' · ')
+							)
+						}
+					})
+				})
+				return ui.row(host, {active: false, ...drawing})
+			},
+			compact
+		)
+	},
+
+	person<H, C, S>(host: H, ui: AuthUi<H, C, S>, row: AuthRow, compact: boolean, listed?: Listed) {
+		const waiting = compact && listed !== undefined && row.answers !== undefined
+		function draw(leading: Mark, size: number, value: AuthRow['item'], menu = false) {
+			return ui.row(host, {
+				active: row.item.id === listed?.selection.id,
+				cover: cover(host, ui, leading, size, waiting),
+				item: value,
+				...(waiting && {lineTone: 'warning' as const}),
+				...(menu &&
+					listed !== undefined &&
+					row.answers !== undefined && {actions: {choose: listed.choose, items: row.answers}}),
+				...(listed !== undefined && {select: listed.selection.select})
+			})
+		}
+		if (compact && listed !== undefined) {
+			const person = draw(row.mark, 24, {
+				id: row.item.id,
+				line: Boolean.match(row.answers === undefined, {
+					onFalse: () => row.item.trailing ?? '',
+					onTrue: Function.constant('')
+				}),
+				title: row.item.title
+			})
+			if (row.answers === undefined) return person
+			return ui.rowWithAction(
+				host,
+				row.item.id,
+				person,
+				ui.view(
+					host,
+					{style: {alignItems: 'center', flexDirection: 'row', flexShrink: 0, gap: 5, paddingRight: 8}},
+					pipe(
+						row.answers,
+						Array.reverse,
+						Array.map(answer =>
+							ui.requestAction(
+								host,
+								{...answer, label: String.replace(answer.label, /^Deny /u, 'Discard ')},
+								(el, event) => listed.choose(el, event, () => answer.id)
+							)
+						)
+					)
+				)
+			)
+		}
+		if (listed !== undefined && ui.mark === undefined && row.answers !== undefined) {
+			return ui.view(
+				host,
+				{key: row.item.id, style: {backgroundColor: colors.raised, borderRadius: 16, gap: 8, padding: 12}},
+				[
+					draw(row.mark, 40, {...row.item, problem: undefined, title: `${row.item.title} wants access`}),
+					ui.view(
+						host,
+						{style: {display: 'flex', flexDirection: 'row', gap: 8}},
+						Array.map(row.answers, answer =>
+							ui.button(host, {
+								destructive: answer.destructive,
+								disabled: answer.disabled,
+								label: Boolean.match(answer.destructive === true, {
+									onFalse: Function.constant('Approve'),
+									onTrue: Function.constant('Deny')
+								}),
+								press: (el, event) => listed.choose(el, event, () => answer.id)
+							})
+						)
+					)
+				]
+			)
+		}
+		return draw(
+			Boolean.match(row.answers !== undefined, {
+				onFalse: () => row.mark,
+				onTrue: () => Mark.cases.Glyph.make({symbol: 'clock'})
+			}),
+			36,
+			row.item,
+			true
+		)
+	}
 }
 
 // A row, a row-shaped skeleton or a notice, in the list or the detail.
@@ -47,56 +177,12 @@ export function entryView<H, C, S>(
 	ui: AuthUi<H, C, S>,
 	entry: Entry,
 	reload: Kind<'directory'>['reload'],
-	listed?: Listed
+	listed?: Listed,
+	compact = false
 ) {
 	if (entry.kind === 'row') {
-		if (entry.row.session !== undefined) {
-			return ui.device(host, entry.row.item.id, entry.row.session, entry.row.current === true, () =>
-				ui.row(host, {active: false, cover: cover(host, ui, entry.row.mark, 36), item: entry.row.item})
-			)
-		}
-		if (listed !== undefined && ui.mark === undefined && entry.row.answers !== undefined) {
-			const row = ui.row(host, {
-				active: entry.row.item.id === listed.selection.id,
-				cover: cover(host, ui, entry.row.mark, 40),
-				item: {...entry.row.item, problem: undefined, title: `${entry.row.item.title} wants access`},
-				select: listed.selection.select
-			})
-			return ui.view(
-				host,
-				{key: entry.row.item.id, style: {backgroundColor: colors.raised, borderRadius: 16, gap: 8, padding: 12}},
-				[
-					row,
-					ui.view(
-						host,
-						{style: {display: 'flex', flexDirection: 'row', gap: 8}},
-						Array.map(entry.row.answers, item =>
-							ui.button(host, {
-								destructive: item.destructive,
-								disabled: item.disabled,
-								label: Boolean.match(item.destructive === true, {
-									onFalse: Function.constant('Approve'),
-									onTrue: Function.constant('Deny')
-								}),
-								press: (el, event) => listed.choose(el, event, () => item.id)
-							})
-						)
-					)
-				]
-			)
-		}
-		const mark = Boolean.match(entry.row.answers !== undefined, {
-			onFalse: () => entry.row.mark,
-			onTrue: () => Mark.cases.Glyph.make({symbol: 'clock'})
-		})
-		return ui.row(host, {
-			active: entry.row.item.id === listed?.selection.id,
-			cover: cover(host, ui, mark, 36),
-			item: entry.row.item,
-			...(listed !== undefined &&
-				entry.row.answers !== undefined && {actions: {choose: listed.choose, items: entry.row.answers}}),
-			...(listed !== undefined && {select: listed.selection.select})
-		})
+		if (entry.row.session !== undefined) return rows.session(host, ui, entry.row, entry.row.session, compact)
+		return rows.person(host, ui, entry.row, compact, listed)
 	}
 	if (entry.kind === 'skeleton') {
 		function bar(width: number | `${number}%`, height: number, borderRadius = 4) {
@@ -138,21 +224,19 @@ function groupView<H, C, S>(
 	ui: AuthUi<H, C, S>,
 	group: Group,
 	reload: Kind<'directory'>['reload'],
-	listed?: Listed
+	listed?: Listed,
+	compact = false
 ) {
-	const title = Boolean.match(ui.mark === undefined && group.title === 'Sessions', {
-		onFalse: () => group.title,
-		onTrue: Function.constant('Devices')
-	})
-	return ui.section(
+	const content = ui.view(
 		host,
-		title,
-		ui.view(
-			host,
-			{key: group.title, style: {overflowWrap: 'anywhere'}},
-			Array.map(group.entries, entry => entryView(host, ui, entry, reload, listed))
-		)
+		{key: group.title, style: {overflowWrap: 'anywhere'}},
+		Array.map(group.entries, entry => entryView(host, ui, entry, reload, listed, compact))
 	)
+	if (compact) return content
+	if (group.title === 'Sessions' && ui.sessionsHeading !== undefined) {
+		return ui.view(host, {key: group.title, style: {gap: 8}}, [ui.sessionsHeading(), content])
+	}
+	return ui.section(host, group.title, content)
 }
 
 // A person's headline, the cards under it and the notices below them; `inset` pads the headline where the pane has no padding of its own.
@@ -161,28 +245,36 @@ export function detailView<H, C, S>(
 	ui: AuthUi<H, C, S>,
 	detail: Detail,
 	reload: Kind<'directory'>['reload'],
-	inset = 0
+	options: {cold?: boolean; compact?: boolean; inset?: number; showPerson?: boolean} = {}
 ) {
+	const inset = options.inset ?? 0
+	const shown = withoutColdPlaceholders(detail, options.cold === true)
 	return [
-		...Array.map(Option.toArray(Option.fromUndefinedOr(detail.person)), person =>
-			ui.view(
-				host,
-				{key: 'headline', style: {paddingBottom: 4, paddingLeft: inset, paddingRight: inset, paddingTop: inset / 2}},
-				[
-					ui.headline(host, {
-						lead: cover(
-							host,
-							ui,
-							person.mark,
-							Boolean.match(ui.mark === undefined, {onFalse: Function.constant(56), onTrue: Function.constant(92)})
-						),
-						line: person.item.line,
-						title: person.item.title
-					})
-				]
+		...pipe(
+			detail.person,
+			Option.fromUndefinedOr,
+			Option.filter(Function.constant(options.showPerson !== false)),
+			Array.fromOption,
+			Array.map(person =>
+				ui.view(
+					host,
+					{key: 'headline', style: {paddingBottom: 4, paddingLeft: inset, paddingRight: inset, paddingTop: inset / 2}},
+					[
+						ui.headline(host, {
+							lead: cover(
+								host,
+								ui,
+								person.mark,
+								Boolean.match(ui.mark === undefined, {onFalse: Function.constant(56), onTrue: Function.constant(92)})
+							),
+							line: person.item.line,
+							title: person.item.title
+						})
+					]
+				)
 			)
 		),
-		...Array.map(detail.groups, group => groupView(host, ui, group, reload)),
+		...Array.map(shown.groups, group => groupView(host, ui, group, reload, undefined, options.compact)),
 		...Array.map(detail.notes, entry => entryView(host, ui, entry, reload))
 	]
 }
@@ -197,8 +289,13 @@ export function authTitle<H, C, S>(host: H, ui: AuthUi<H, C, S>) {
 }
 
 // The people beside the person: an admin's whole screen.
-export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthUi<H, C, S>) {
-	const groups: readonly Group[] = Boolean.match(ui.mark === undefined, {
+export function directoryOptions<H, C, S>(
+	host: H,
+	screen: Kind<'directory'>,
+	ui: AuthUi<H, C, S>,
+	compact: boolean
+): Parameters<typeof workspace<H, C, S>>[3] {
+	const groups: readonly Group[] = Boolean.match(compact || ui.mark === undefined, {
 		onFalse: () => screen.groups,
 		onTrue: () =>
 			Array.flatten(
@@ -211,29 +308,21 @@ export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthU
 	const request = pipe(
 		groups,
 		Array.findFirst(group => group.title === 'Waiting'),
-		Option.flatMap(group => Array.findFirst(group.entries, entry => entry.kind === 'row'))
+		Option.flatMap(group => Array.findFirst(group.entries, entry => entry.kind === 'row')),
+		Option.filter(() => !compact)
 	)
-	return workspace(host, ui, screen, {
+	return {
 		detail: Option.match(Option.fromUndefinedOr(screen.detail), {
 			onNone: () => {
 				if (!screen.loading || screen.selection.id === undefined) return undefined
 				return {state: {state: 'loading'}} as const
 			},
 			onSome: detail => ({
-				content: detailView(
-					host,
-					ui,
-					Boolean.match(ui.hideColdPerson === true && screen.loading && detail.person === undefined, {
-						onFalse: () => detail,
-						onTrue: () => ({
-							...detail,
-							groups: Array.filter(detail.groups, group =>
-								Array.some(group.entries, entry => entry.kind !== 'skeleton')
-							)
-						})
-					}),
-					screen.reload
-				),
+				content: detailView(host, ui, detail, screen.reload, {
+					cold: ui.hideColdPerson === true && screen.loading,
+					compact,
+					showPerson: !compact && (ui.mark !== undefined || detail.person?.item.id !== screen.id)
+				}),
 				state: {state: 'ready'},
 				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
 			})
@@ -242,10 +331,14 @@ export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthU
 			...authTitle(host, ui),
 			rows: (active, wide) => [
 				...Array.map(groups, group =>
-					groupView(host, ui, group, screen.reload, {
-						choose: screen.chooseRow,
-						selection: {id: active, select: screen.selection.select}
-					})
+					groupView(
+						host,
+						ui,
+						group,
+						screen.reload,
+						{choose: screen.chooseRow, selection: {id: active, select: screen.selection.select}},
+						compact
+					)
 				),
 				...pipe(
 					wide,
@@ -299,5 +392,9 @@ export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthU
 				)
 			)
 		)
-	})
+	}
+}
+
+export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthUi<H, C, S>, compact: boolean) {
+	return workspace(host, ui, screen, directoryOptions(host, screen, ui, compact))
 }

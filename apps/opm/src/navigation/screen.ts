@@ -1,26 +1,33 @@
-import {Array, Boolean, Function, HashSet, Option, Schema, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, HashSet, Option, Schema, Stream, pipe} from 'effect'
 
-import {AsyncResult} from 'effect/reactivity'
-import {UiSchema} from 'effect/ui'
+import {AsyncResult, AtomRegistry} from 'effect/reactivity'
+import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {Absent} from '@deslop/components/model'
-import {readState, selection} from '@deslop/runtime/client/shell'
+import {observe} from '@deslop/runtime/client/atom'
+import {observeRead, readState, selection} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
+import {OpmReads, watchManifest} from '#reads'
+
 import {ChapterKey, keyOf} from '#chapters/contract.ts'
-import type {CoverHalf} from '#chapters/screen.ts'
-import {Pointer, chaptersFields, chaptersMessages} from '#chapters/screen.ts'
-import {NativeArt, PageAction, PageLocation, nativeFile, pageAspect} from '#downloads/screen.ts'
+import {Pointer, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
+import {SeriesResumes, bookOf} from '#chapters/shared.ts'
+import {NativeArt, PageAction, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
 import {OpmRoute, targetOf} from '#library/screen.ts'
-import {chaptersScreen} from '#reader/screen.ts'
+import {registerChapters} from '#push/screen.ts'
+import {chaptersScreen, readingWindow} from '#reader/screen.ts'
 
 // A press keeps its pointer, so the swipe ends on the reader wherever it goes.
 const CAPTURE: Html.PointerDownOptions = {capturePointer: true}
+
+type Layout = typeof Layout.Type
+const Layout = Schema.Struct({layout: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 // The screen's model and messages: the chapters' part, and the page's own. The shell owns the clock and the sign-in.
@@ -31,10 +38,13 @@ export const Model = Schema.Struct({
 	generation: Schema.Natural,
 	hasListBehind: Schema.Boolean,
 	height: Schema.Finite,
+	innerReader: Schema.Boolean,
 	interactiveChapter: Schema.optionalKey(ChapterKey),
 	listHidden: Schema.Boolean,
 	...NativeArt.fields,
 	offline: Schema.UndefinedOr(Schema.Boolean),
+	readerSize: Layout.fields.layout,
+	resumes: SeriesResumes,
 	route: OpmRoute,
 	width: Schema.Finite
 })
@@ -45,7 +55,8 @@ export const Message = UiSchema.TaggedEnum({
 		generation: Schema.Natural,
 		native: Schema.Boolean,
 		offline: Schema.UndefinedOr(Schema.Boolean),
-		result: AccountRead
+		result: AccountRead,
+		resumes: SeriesResumes
 	},
 	Back: {},
 	Chosen: {id: Schema.String},
@@ -57,7 +68,7 @@ export const Message = UiSchema.TaggedEnum({
 	Layout: {height: Schema.Finite, width: Schema.Finite},
 	PageAction: {...PageLocation, action: PageAction, uri: Schema.String},
 	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.UndefinedOr(Schema.String)},
-	ReaderLayout: {spread: Schema.Boolean},
+	ReaderLayout: {innerReader: Schema.Boolean, size: Layout.fields.layout, spread: Schema.Boolean},
 	Route: {route: OpmRoute},
 	Select: {id: Schema.String}
 })
@@ -73,8 +84,6 @@ type Dimensions = typeof Dimensions.Type
 // What a native picture reports once it loads: the size of its source.
 const Dimensions = Schema.Struct({source: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
 
-type Layout = typeof Layout.Type
-const Layout = Schema.Struct({layout: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
 type SearchValue = typeof SearchValue.Type
 const SearchValue = Schema.Struct({value: Schema.String})
 
@@ -83,9 +92,74 @@ const SearchValue = Schema.Struct({value: Schema.String})
 export function readyChapter(model: Model) {
 	const target = targetOf(model.route)
 	const page = model.reader?.page
-	if (target === undefined || page === undefined || !HashSet.has(model.nativeLoaded, page)) return undefined
+	if (target === undefined || page === undefined) return undefined
+	if (!HashSet.has(model.loaded, page) || (model.native && !HashSet.has(model.nativeLoaded, page))) return undefined
 	// Only a manifest can put a chapter in the strip. Its prefetched art is not ready until that chapter is current.
 	return {number: Option.getOrElse(model.reader?.inView ?? Option.none(), () => target.number), series: target.series}
+}
+
+export function chapterSubscriptions(model: Model) {
+	const target = targetOf(model.route)
+	const next = nextTargetOf(model)
+	return [
+		Router.subscription(OpmRoute, model.route, route => Message.Route({route})),
+		Subscription.make(
+			'account',
+			Stream.unwrap(
+				Effect.gen(function* () {
+					const reads = yield* OpmReads
+					const registry = yield* AtomRegistry.AtomRegistry
+					return observeRead(reads.account, result => {
+						const generation = registry.get(reads.credentials)
+						return Message.Account({
+							generation,
+							native: reads.native,
+							offline: registry.get(reads.offline),
+							result,
+							resumes: reads.resumes(generation)
+						})
+					})
+				})
+			)
+		),
+		Subscription.make(
+			'reopen',
+			Stream.unwrap(Effect.map(OpmReads, reads => Stream.drain(Stream.fromEffect(reads.reopen))))
+		),
+		target !== undefined && watchManifest(target, Message.Manifest),
+		Subscription.make(
+			'catalogue',
+			observeRead(
+				OpmReads.useSync(reads => reads.chaptersAtom),
+				catalogue => Message.Catalogue({catalogue})
+			)
+		),
+		Subscription.make(
+			'progress',
+			Stream.unwrap(
+				Effect.map(OpmReads, reads =>
+					Stream.merge(
+						Stream.drain(observeRead(reads.progressAtom, Function.identity)),
+						observe(reads.progressViewAtom, Message.Progress)
+					)
+				)
+			)
+		),
+		next !== undefined && watchManifest(next, Message.Manifest),
+		...Array.map(readingWindow(model), page =>
+			Subscription.make(`page:${page.index}`, [model.renderer, page.src] as const, deps =>
+				Stream.map(downloadPage({...page, renderer: deps[0], src: deps[1]}), Message.PageFile)
+			)
+		),
+		Subscription.make('push-registration', registerChapters),
+		target !== undefined &&
+			model.reader !== undefined &&
+			model.reader.page === undefined &&
+			!model.reader.expired &&
+			Subscription.make('unknown-chapter', keyOf(target), () =>
+				Stream.fromEffect(Effect.as(Effect.sleep('10 seconds'), Message.Expired({chapter: target})))
+			)
+	]
 }
 
 // The choices in the series menu and the toolbar.
@@ -105,23 +179,14 @@ export function chapterParts(
 		...chapters,
 		choose: p.part(chooseToolbar<Message>(Message.Chosen)),
 		clearSearch: p.part((el, event: string) => el.on(event, Message.SearchText({series: chapters.series, text: ''}))),
-		coverRange: p.part(
-			(el, id: string, rows: readonly (readonly ChapterKey[])[], half: CoverHalf | Absent, shelf?: ChapterKey) =>
-				el.on('windowChange', payload => {
-					if (!Schema.is(CoverRange)(payload) || payload.revision !== 0 || payload.first < 0) return undefined
-					const visible = pipe(
-						rows,
-						Array.drop(payload.first),
-						Array.take(payload.last - payload.first + 1),
-						Array.flatten
-					)
-					if (shelf === undefined) return Message.CoversVisible({...(half !== undefined && {half}), id, visible})
-					return Message.CoversVisible({
-						...(half !== undefined && {half}),
-						id,
-						visible: Array.dedupe([shelf, ...visible])
-					})
+		coverRange: p.part((el, id: string, rows: readonly (readonly ChapterKey[])[]) =>
+			el.on('windowChange', payload => {
+				if (!Schema.is(CoverRange)(payload) || payload.first < 0) return undefined
+				return Message.CoversVisible({
+					id,
+					visible: pipe(rows, Array.drop(payload.first), Array.take(payload.last - payload.first + 1), Array.flatten)
 				})
+			})
 		),
 		failed,
 		gesture: p.part((el, event: string) =>
@@ -135,6 +200,7 @@ export function chapterParts(
 			})
 		),
 		interactiveChapter: target !== undefined && keyOf(target) === model.interactiveChapter,
+		native: model.native,
 		pageAction: p.part(
 			(el, event: string, idOf: (payload: unknown) => string | Absent, index: number, src: string, uri: string) =>
 				el.on(event, payload => {
@@ -175,9 +241,10 @@ export function chapterParts(
 		readerLayout: p.part((el, inner: boolean) =>
 			el.on('layout', payload => {
 				if (!Schema.is(Layout)(payload)) return undefined
-				return Message.ReaderLayout({spread: inner && payload.layout.width > payload.layout.height})
+				return Message.ReaderLayout({innerReader: inner, size: payload.layout, spread: inner && bookOf(model)})
 			})
 		),
+		readerSize: model.readerSize,
 		reads,
 		readyChapter: readyChapter(model),
 		renderer: model.renderer,
@@ -226,6 +293,10 @@ export function chapterParts(
 }
 
 // The page measures its own size, which decides how many panes it draws.
+export function readerSized(size: {readonly height: number; readonly width: number}) {
+	return Message.ReaderLayout({innerReader: false, size, spread: false})
+}
+
 export function resized(size: {readonly height: number; readonly width: number}) {
 	return Message.Layout(size)
 }

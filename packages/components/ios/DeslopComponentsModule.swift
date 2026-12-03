@@ -57,6 +57,19 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("searchFocused") { params, appContext, eventDispatcher in
         try SearchFocused(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
+      ViewModifierRegistry.register("directorySearch") { params, appContext, dispatch in
+        var field = try DirectorySearch(from: params, appContext: appContext)
+        field.dispatch = dispatch
+        return field
+      }
+      ViewModifierRegistry.register("duoArtwork") { params, appContext, _ in
+        try DuoArtwork(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register("toolbarChoices") { params, appContext, dispatch in
+        var toolbar = try ToolbarChoices(from: params, appContext: appContext)
+        toolbar.dispatch = dispatch
+        return toolbar
+      }
       ViewModifierRegistry.register("seeThrough") { params, appContext, _ in
         try SeeThrough(from: params, appContext: appContext)
       }

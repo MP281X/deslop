@@ -103,7 +103,7 @@ it('drops refused detail and keeps it hidden until a version actually answers', 
 	)
 })
 
-it('drops earlier query epochs and combines the current matches with source and tag', () => {
+it('drops earlier query epochs and keeps the source and tag matches newest first by date', () => {
 	const tag = TagName.make('topic')
 	const fields = {
 		author: Option.none(),
@@ -124,28 +124,33 @@ it('drops earlier query epochs and combines the current matches with source and 
 	const web = NoteItem.make(fields)
 	const other = NoteItem.make({...fields, id: NoteId.make('6293b164-09ba-46e8-9350-d2db6c531d42'), source: 'Note'})
 	const untagged = NoteItem.make({...fields, id: NoteId.make('5f248a59-ea32-4e84-b248-2438bf3717f1'), tags: []})
+	const earlier = NoteItem.make({
+		...fields,
+		coverRevision: Option.some('original'),
+		createdAt: DateTime.makeUnsafe('1969-12-29T00:00:00Z'),
+		id: NoteId.make('1c954962-b69c-4f3d-b65b-4ee03c1a8b80'),
+		image: Option.some('image/png' as const),
+		title: 'Earlier article'
+	})
 	const first = changeSearch({...MODEL, kind: 'web', tag}, 'word')
 	const latest = changeSearch(changeSearch(first, 'other'), 'word')
 	assert.strictEqual(searchRead(latest, first.search.revision, AsyncResult.success([other])), latest)
 	assert.isTrue(notesScreen(latest, NOW).list.loading)
 	assert.isUndefined(notesScreen(latest, NOW).queueNotice)
-	const matched = searchRead(latest, latest.search.revision, AsyncResult.success([other, untagged, web]))
+	const matched = searchRead(latest, latest.search.revision, AsyncResult.success([other, untagged, web, earlier]))
 	const queue = notesScreen(matched, NOW).list
 	assert.deepStrictEqual(
-		Array.flatMap(queue.groups, group => Array.map(group.rows, row => row.item.id)),
-		[web.id]
+		Array.map(queue.dates, day =>
+			Array.map(day.rows, row => [row.item.id, row.item.title, row.item.overline.text, row.picture])
+		),
+		[
+			[[web.id, 'Saved article', 'example.com', undefined]],
+			[[earlier.id, 'Earlier article', 'example.com', `/api/images/${earlier.id}/original`]]
+		]
 	)
-	assert.deepStrictEqual(
-		Array.map(queue.chart?.series ?? [], series => series.label),
-		['Web']
-	)
-	assert.deepStrictEqual(
-		Array.map(queue.chart?.bins ?? [], bin => bin.values),
-		[[1]]
-	)
-	assert.strictEqual(queue.chart?.title, '1 save')
-	assert.strictEqual(notesScreen({...matched, kind: 'x'}, NOW).queueNotice, 'no-match')
-	assert.isUndefined(notesScreen({...matched, kind: 'x'}, NOW).list.chart)
+	const unmatched = notesScreen({...matched, kind: 'x'}, NOW)
+	assert.strictEqual(unmatched.queueNotice, 'no-match')
+	assert.deepStrictEqual(unmatched.list.dates, [])
 	assert.strictEqual(changeSearch(matched, ' word ').search.revision, matched.search.revision)
 })
 

@@ -14,10 +14,10 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
+import type {AiKeyUsageRequest} from '#ai-metering/contract.ts'
 import {AiUsageWindow, SetBudget} from '#ai-metering/contract.ts'
-import {AiSetKey} from '#ai-proxy/contract.ts'
+import {AiProvider, AiSetKey} from '#ai-proxy/contract.ts'
 import {McpUsageWindow, ServerId, ServerUrl, WatchedConnection} from '#connections/contract.ts'
-import type {ServerIdentity} from '#connections/contract.ts'
 import {ConnectOutcome, ConnectReturn} from '#grants/contract.ts'
 
 type GatewayReadFailure = typeof GatewayReadFailure.Type
@@ -31,6 +31,7 @@ export const GatewayRoute = Route.union({
 	Home: Route.make('/', {
 		search: {
 			connection: Schema.optional(ServerId),
+			key: Schema.optional(AiProvider),
 			outcome: Schema.optional(ConnectOutcome),
 			period: Schema.optional(TimeFrame),
 			server: Schema.optional(ServerId)
@@ -46,8 +47,8 @@ export function periodOf(route: GatewayRoute): TimeFrame {
 	return '24h'
 }
 
-export function openedServerOf(route: GatewayRoute) {
-	if (GatewayRoute.isAnyOf(['Home'])(route)) return route.search.server
+export function selectedProvider(route: GatewayRoute) {
+	if (GatewayRoute.isAnyOf(['Home'])(route) && route.search.server === undefined) return route.search.key
 	return undefined
 }
 
@@ -98,7 +99,15 @@ const makeReads = Effect.fnUntraced(function* () {
 				servers: Array.map(items, server => ({...server, icons: []}))
 			}
 		},
-		{admin: true, route: route => GatewayRoute.Home({search: {period: periodOf(route), server: openedServerOf(route)}})}
+		{
+			admin: true,
+			route: route => {
+				if (!GatewayRoute.isAnyOf(['Home'])(route)) return GatewayRoute.Home({search: {}})
+				return GatewayRoute.Home({
+					search: {key: route.search.key, period: route.search.period, server: route.search.server}
+				})
+			}
+		}
 	)
 	return {
 		account: shell.account,
@@ -109,6 +118,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			})
 		),
 		client: Client,
+		keyUsage: Atom.family((request: AiKeyUsageRequest) => liveAtom(Client, 'ai-metering.keyUsage', request)),
 		keys: liveAtom(Client, 'ai-proxy.key'),
 		mcpUsage: Atom.family((period: TimeFrame) =>
 			saved.read(mcpUsageAtoms(period), copy => {
@@ -118,8 +128,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		),
 		runtime: Client.runtime,
 		savedSignOut: saved.signOut,
-		servers: saved.read(servers, copy => copy.servers),
-		tools: Atom.family((target: ServerIdentity) => liveAtom(Client, 'connections.tools', target))
+		servers: saved.read(servers, copy => copy.servers)
 	}
 })
 

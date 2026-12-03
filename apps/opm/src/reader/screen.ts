@@ -7,10 +7,10 @@ import {isWide} from '@deslop/components/model'
 
 import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
 import {SERIES_NAMES, Series, keyOf} from '#chapters/contract.ts'
-import type {Direction, CoverWindow, ChaptersModel} from '#chapters/screen.ts'
+import type {Direction, ChaptersModel} from '#chapters/screen.ts'
 import {emptyPositions, opened} from '#chapters/screen.ts'
 import {basedTurn, bookOf, readerAfterReset, turnPage, turnsOf} from '#chapters/shared.ts'
-import {seriesOf, targetOf, coverOf, continueChapter, findChapters, libraryRows} from '#library/screen.ts'
+import {seriesOf, targetOf, coverOf, findChapters, libraryRows} from '#library/screen.ts'
 
 const cachedStrips = new WeakMap<
 	readonly ReadingChapter[],
@@ -27,10 +27,7 @@ function chapterView(model: ChaptersModel) {
 	const current = model.reader.page
 	const strip = model.reader.strip
 	const wide = model.widePages
-	const spread = Boolean.match(model.native, {
-		onFalse: () => bookOf(model) && model.listHidden,
-		onTrue: () => model.spread
-	})
+	const spread = Boolean.match(model.native, {onFalse: () => bookOf(model), onTrue: () => model.spread})
 	const cached = cachedStrips.get(strip)
 	const found = Boolean.match(cached?.spread === spread && cached.wide === wide, {
 		onFalse: () => {
@@ -61,6 +58,22 @@ function chapterView(model: ChaptersModel) {
 function stripesOf(reading: NonNullable<ReturnType<typeof chapterView>>) {
 	const start = Number.max(0, reading.turn - 1)
 	return pipe(reading.turns, Array.drop(start), Array.take(reading.turn + 3 - start), Array.flatten)
+}
+
+// Two original scans share a scale; the whole spread fits even when its pages have different proportions.
+export function spreadFrame(
+	pages: readonly {aspect: number; visible: boolean}[],
+	size: {height: number; width: number}
+) {
+	const [right, left] = Array.filter(pages, page => page.visible)
+	if (left === undefined || right === undefined || size.width <= 0 || size.height <= 0) return undefined
+	const aspect = left.aspect + right.aspect
+	const height = Number.min(size.height, size.width / aspect)
+	const start = (size.width - height * aspect) / 2
+	return {
+		left: {height, left: start, width: height * left.aspect},
+		right: {height, left: start + height * left.aspect, width: height * right.aspect}
+	}
 }
 
 // Keep each local file leased to a page in the strip, not to the pane that the hinge can remount.
@@ -164,15 +177,11 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	const current = Option.getOrUndefined(model.reader?.inView ?? Option.none()) ?? target?.number
 	const wide = isWide(model)
 	const open = target !== undefined
-	const id: CoverWindow['id'] = Boolean.match(open, {
-		onFalse: () => `${series}:library`,
-		onTrue: () => `${series}:beside`
-	})
 
 	const loadCovers = Option.match(Option.fromUndefinedOr(model.coverWindow), {
 		onNone: () => HashSet.empty<ChapterKey>(),
 		onSome: window => {
-			if (window.id !== id || (open && !model.native && (!wide || model.listHidden))) {
+			if (window.id !== `${series}:library` || (open && !model.native && !wide)) {
 				return HashSet.empty<ChapterKey>()
 			}
 			const [settled, pending] = pipe(
@@ -189,7 +198,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	})
 	const progress = AsyncResult.value(model.progress)
 	const chapters = libraryRows(model.library, series, now, {
-		...(wide && !model.listHidden && current !== undefined && {current}),
+		...((wide || model.native) && !model.listHidden && current !== undefined && {current}),
 		canMark: viewer && AsyncResult.isSuccess(model.progress),
 		places: model.places,
 		positions: Option.getOrUndefined(progress)?.positions ?? emptyPositions
@@ -200,19 +209,9 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	return {
 		bars: model.reader?.bars === true,
 		chapters: {empty: Array.isReadonlyArrayEmpty(rows), query, rows},
-		continueReading: Boolean.match(!open && query === '', {
-			onFalse: Function.constUndefined,
-			onTrue: () => continueChapter(rows, model.places, Option.getOrUndefined(progress)?.positions ?? emptyPositions)
-		}),
-		height: model.height,
 		listHidden: model.listHidden,
-		listWidth: Boolean.match(bookOf(model), {
-			onFalse: () =>
-				Boolean.match(model.width >= 1000, {onFalse: Function.constant(270), onTrue: Function.constant(380)}),
-			onTrue: () => model.width / 2
-		}),
+		listWidth: Number.clamp(model.width / 4, {maximum: 318, minimum: 192}),
 		loadCovers,
-		next: turn >= 0 && turn < (reading?.turns.length ?? 0) - 1,
 		pages: Array.flatMap(Option.toArray(Option.fromUndefinedOr(reading)), strip => {
 			const active = strip.turns[strip.turn] ?? []
 			const visible = HashSet.fromIterable(active)
@@ -239,7 +238,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 				Array.getSomes
 			)
 		}),
-		previous: turn > 0,
 		reader: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(target), chapter => ({
 				id: keyOf(chapter),

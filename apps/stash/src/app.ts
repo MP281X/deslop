@@ -29,8 +29,7 @@ import {
 	showsDetail
 } from './reads.ts'
 
-import type {TagName} from '#notes/contract.ts'
-import {NoteDetail, NoteId} from '#notes/contract.ts'
+import {NoteDetail, NoteId, TagName} from '#notes/contract.ts'
 import {
 	NotesModel,
 	initialNotes,
@@ -87,12 +86,14 @@ const Screen = Component.define({
 				})
 			),
 			filter: p.part((el, event: string, tag?: TagName) =>
-				el.on(
-					event,
-					Message.FilterTag({
-						tag: Boolean.match(tag === model.tag, {onFalse: () => tag, onTrue: Function.constUndefined})
-					})
-				)
+				el.on(event, payload => {
+					if (event === 'change' && Predicate.hasProperty(payload, 'value')) {
+						if (Schema.is(TagName)(payload.value)) return Message.FilterTag({tag: payload.value})
+						return Message.FilterTag({tag: undefined})
+					}
+					if (tag === model.tag) return Message.FilterTag({tag: undefined})
+					return Message.FilterTag({tag})
+				})
 			),
 			interactiveNote: model.selectedId !== undefined && model.selectedId === model.interactiveNote,
 			openLink: p.part((el, event: string, url: string) =>
@@ -218,7 +219,12 @@ const Screen = Component.define({
 				selectedId: noteOf($.model.route)
 			})
 		},
-		Back: $ => $.run(Command.asNoop(BackToQueue.make({narrowOnly: false}))),
+		Back: $ => {
+			if ($.model.composing) {
+				return Boolean.match($.model.pending, {onFalse: () => compose($, false), onTrue: () => $.model})
+			}
+			return $.run(Command.asNoop(BackToQueue.make({narrowOnly: false})))
+		},
 		Choose: ($, input) => chosen($, input.id),
 		ClearFilters: $ => $.set(changeSearch({...$.model, kind: undefined, tag: undefined}, '')),
 		ClearSearch: $ => $.set(changeSearch($.model, '')),

@@ -1,14 +1,33 @@
-import {Array, Boolean, DateTime, Function, MutableHashMap, Option, Record, String, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	DateTime,
+	Duration,
+	Function,
+	HashSet,
+	MutableHashMap,
+	Number,
+	Option,
+	Order,
+	Record,
+	String,
+	pipe
+} from 'effect'
 
 import {axisPosition} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
+import {colors} from '@deslop/components/styles'
 import {clockOf} from '@deslop/runtime/shared/format'
+import {timeFrameDuration} from '@deslop/runtime/shared/time'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {processTree} from './shared.ts'
 import type {ProcessNode} from './shared.ts'
 
+import {artwork} from '#inventory/artwork.gen.ts'
 import type {InventoryItem, ProcessLabel} from '#inventory/contract.ts'
-import type {AppHour} from '#metrics/contract.ts'
+import {machineHistory} from '#machine/shared.ts'
+import type {AppHour, MachineHistory} from '#metrics/contract.ts'
 import {memoryOf, cpuPercentOf} from '#metrics/screen.ts'
 import {processKey, processTrackUsage} from '#metrics/shared.ts'
 
@@ -40,6 +59,33 @@ function processReadingsOf(samples: Samples) {
 
 type Role = {readonly cpu: Option.Option<number>; readonly label: ProcessLabel; readonly memory: number}
 
+const executableArtwork: Readonly<Record<string, string>> = {
+	bun: artwork.bun,
+	'bun.native': artwork.bun,
+	cloudflared: artwork.cloudflare,
+	docker: artwork.docker,
+	dockerd: artwork.docker,
+	esbuild: artwork.esbuild,
+	node: artwork.nodejs,
+	nodejs: artwork.nodejs,
+	postgres: artwork.postgresql,
+	postmaster: artwork.postgresql,
+	redis: artwork.redis,
+	'redis-server': artwork.redis,
+	t3code: artwork.t3Light,
+	turbo: artwork.turborepoIconDark,
+	vite: artwork.vite
+}
+
+function processMarkOf(executable: string) {
+	if (executable === 'Process' || String.isEmpty(executable)) return undefined
+	const source = Option.getOrUndefined(Record.get(executableArtwork, executable))
+	return {
+		artwork: source,
+		pale: source === artwork.nodejs || source === artwork.t3Light || source === artwork.turborepoIconDark
+	}
+}
+
 function rowOf(role: Role, key: string, depth: number, readings?: readonly Reading[], line = '') {
 	return {
 		cpu: Option.match(role.cpu, {onNone: Function.constant('—'), onSome: cpuPercentOf}),
@@ -47,8 +93,10 @@ function rowOf(role: Role, key: string, depth: number, readings?: readonly Readi
 		key,
 		label: pipe([role.label.name, role.label.detail], Array.filter(String.isNonEmpty), Array.join(' ')),
 		line,
+		mark: processMarkOf(role.label.name),
 		memory: memoryOf(role.memory),
-		readings
+		readings,
+		track: processKey(role.label)
 	}
 }
 
@@ -124,4 +172,207 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 			)
 		})
 	]
+}
+
+type ProcessReadings = AppHour['processes']
+type TimedUsage = Usage & {readonly at: number; readonly key: string}
+type Usage = {readonly cpu: Option.Option<number>; readonly memory: number}
+type Frame = {readonly at: number; readonly from: number; readonly roles: Readonly<Record<string, Usage>>}
+type Span = {readonly at: number; readonly from: number; readonly values: readonly number[]}
+export type ProcessMeter = {
+	readonly depth: number
+	readonly label: string
+	readonly mark: ReturnType<typeof processMarkOf>
+	readonly track: string
+}
+export type ProcessHistoryOptions = {
+	readonly app: string
+	readonly history?: AppHour
+	readonly machine?: MachineHistory
+	readonly name: string
+	readonly now: DateTime.Utc
+	readonly range: TimeFrame
+	readonly rows: readonly ProcessMeter[]
+}
+
+function stacks(frames: readonly Frame[], roles: readonly string[], measure: (usage: Usage) => Option.Option<number>) {
+	const named = HashSet.fromIterable(roles)
+	return Array.flatMap(frames, frame => {
+		const values = Array.map(roles, role => pipe(frame.roles, Record.get(role), Option.flatMap(measure)))
+		const rest = pipe(
+			frame.roles,
+			Record.toEntries,
+			Array.filter(entry => !HashSet.has(named, entry[0])),
+			Array.map(entry => measure(entry[1])),
+			Array.getSomes
+		)
+		if (Array.isArrayEmpty(rest) && Array.every(values, Option.isNone)) return []
+		return [
+			{
+				at: frame.at,
+				from: frame.from,
+				values: [...Array.map(values, value => Option.getOrElse(value, Function.constant(0))), Number.sumAll(rest)]
+			}
+		] satisfies readonly Span[]
+	})
+}
+
+function limits(spans: readonly Span[]) {
+	return Number.max(
+		1,
+		Array.reduce(spans, 0, (peak, span) => Number.max(peak, Number.sumAll(span.values)))
+	)
+}
+
+export function processPlot(options: ProcessHistoryOptions) {
+	const duration = Duration.toMillis(timeFrameDuration(options.range))
+	const end = DateTime.toEpochMillis(
+		DateTime.max(options.now, DateTime.max(options.history?.time ?? options.now, options.machine?.time ?? options.now))
+	)
+	const start = end - duration
+	const tracks = options.history?.processes ?? []
+	const earliest = Number.max(start, end - 3_600_000)
+	const entries = pipe(
+		tracks,
+		Array.flatMap(track =>
+			Array.map(track.samples, sample => ({...sample, at: DateTime.toEpochMillis(sample.time), key: track.key}))
+		),
+		Array.filter(point => point.at > earliest && point.at <= end),
+		Array.groupBy(point => String.String(point.at)),
+		Record.values,
+		Array.sort(Order.mapInput(Order.Number, (points: Array.NonEmptyReadonlyArray<TimedUsage>) => points[0].at))
+	)
+	const frames = Array.map(entries, (points, index) => {
+		const at = points[0].at
+		const previous = entries[index - 1]?.[0].at ?? earliest
+		return {
+			at,
+			from: Number.max(
+				earliest,
+				Boolean.match(at - previous <= 8000, {onFalse: () => at - 5000, onTrue: () => previous})
+			),
+			roles: Record.fromIterableBy(points, point => point.key)
+		} satisfies Frame
+	})
+	const focus = pipe(
+		tracks,
+		Array.sort(
+			Order.mapInput(Order.flip(Order.Number), (track: ProcessReadings[number]) =>
+				Array.reduce(track.samples, 0, (peak, sample) => Number.max(peak, sample.memory))
+			)
+		),
+		Array.take(3)
+	)
+	const roles = Array.map(focus, track => track.key)
+	const memory = stacks(frames, roles, usage => Option.some(usage.memory))
+	const cpu = stacks(frames, roles, usage => usage.cpu)
+	const disk: readonly Span[] = pipe(
+		options.machine,
+		Option.fromUndefinedOr,
+		Option.flatMap(history => Option.fromUndefinedOr(machineHistory(history, options.range).series[2])),
+		Option.match({
+			onNone: Array.empty<Span>,
+			onSome: track => Array.map(track.points, point => ({at: point.at, from: point.from, values: [point.value]}))
+		})
+	)
+	return {
+		columns: [
+			{label: 'Memory', max: limits(memory), spans: memory, symbol: 'memorychip' as const},
+			{label: 'CPU', max: limits(cpu), spans: cpu, symbol: 'cpu' as const},
+			{label: 'Disk', max: 100, spans: disk, symbol: 'internaldrive' as const}
+		],
+		end,
+		frames,
+		legend: [
+			...Array.map(focus, track => track.label.name),
+			...Boolean.match(tracks.length > focus.length, {onFalse: Array.empty<string>, onTrue: () => ['Other']})
+		],
+		restarts: Array.map(options.history?.restarts ?? [], DateTime.toEpochMillis),
+		start
+	}
+}
+
+export type ProcessPlot = ReturnType<typeof processPlot>
+
+export function processReadout(plot: ProcessPlot, fraction?: number) {
+	const at = Boolean.match(fraction === undefined, {
+		onFalse: () => plot.start + (plot.end - plot.start) * Number.clamp(fraction ?? 0, {maximum: 1, minimum: 0}),
+		onTrue: () => pipe(plot.frames, Array.last, Option.match({onNone: () => plot.end, onSome: frame => frame.at}))
+	})
+	const frame = Array.findFirst(plot.frames, row => row.from < at && at <= row.at)
+	const totals = pipe(
+		frame,
+		Option.map(value => Record.values(value.roles)),
+		Option.getOrElse(Array.empty<Usage>)
+	)
+	const cpu = Array.getSomes(Array.map(totals, usage => usage.cpu))
+	const values = [
+		Option.match(frame, {
+			onNone: Function.constant('—'),
+			onSome: () => memoryOf(Number.sumAll(Array.map(totals, usage => usage.memory)))
+		}),
+		Boolean.match(Array.isReadonlyArrayEmpty(cpu), {
+			onFalse: () => cpuPercentOf(Number.sumAll(cpu)),
+			onTrue: Function.constant('—')
+		}),
+		pipe(
+			plot.columns[2]?.spans ?? [],
+			Array.findFirst(span => span.from < at && at <= span.at),
+			Option.flatMap(span => Array.head(span.values)),
+			Option.match({onNone: Function.constant('—'), onSome: cpuPercentOf})
+		)
+	]
+	return {
+		at,
+		fraction: (at - plot.start) / (plot.end - plot.start),
+		roles: Option.map(frame, value => value.roles),
+		values
+	}
+}
+
+export function meterValues(
+	read: ReturnType<typeof processReadout>,
+	key: string,
+	maximum: {readonly cpu: number; readonly memory: number}
+) {
+	const usage = Option.flatMap(read.roles, Record.get(key))
+	return {
+		cpu: pipe(
+			usage,
+			Option.flatMap(value => value.cpu),
+			Option.match({
+				onNone: () => ({amount: 0, text: '—'}),
+				onSome: value => ({amount: Number.min(100, (value * 100) / maximum.cpu), text: cpuPercentOf(value)})
+			})
+		),
+		memory: Option.match(usage, {
+			onNone: () => ({amount: 0, text: '—'}),
+			onSome: value => ({amount: Number.min(100, (value.memory * 100) / maximum.memory), text: memoryOf(value.memory)})
+		})
+	}
+}
+
+export function stackGeometry(column: ProcessPlot['columns'][number], plot: ProcessPlot) {
+	return Array.flatMap(column.spans, span => {
+		const duration = plot.end - plot.start
+		const left = Number.clamp(((span.from - plot.start) * 100) / duration, {maximum: 100, minimum: 0})
+		const right = Number.clamp(((span.at - plot.start) * 100) / duration, {maximum: 100, minimum: 0})
+		if (right <= left) return []
+		return [{left, right, values: Array.map(span.values, value => (value * 100) / column.max)}]
+	})
+}
+export function bands(column: number, layer: number) {
+	if (column === 2 || layer === 3) return colors.quiet
+	return [colors.accent.deploy, colors.accent.scope, colors.outline][layer] ?? colors.quiet
+}
+
+export function processClock(range: TimeFrame) {
+	const long = range === '7d' || range === '30d'
+	const clock = new Intl.DateTimeFormat(undefined, {hour: '2-digit', hourCycle: 'h23', minute: '2-digit'})
+	const date = new Intl.DateTimeFormat(undefined, {day: 'numeric', month: 'short'})
+	return {
+		axis: (at: number) => Boolean.match(long, {onFalse: () => clock.format(at), onTrue: () => date.format(at)}),
+		cursor: (at: number) =>
+			Boolean.match(long, {onFalse: () => clock.format(at), onTrue: () => `${date.format(at)} · ${clock.format(at)}`})
+	}
 }

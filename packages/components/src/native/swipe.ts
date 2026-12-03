@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Boolean, Function, Option, Schema} from 'effect'
+import {Array, Boolean, Function, Option, Schema, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
@@ -68,7 +68,14 @@ export function Row<M, R>(
 									$type: 'font',
 									textStyle: 'subheadline',
 									...Boolean.match(options.mono === true, {onFalse: () => ({}), onTrue: () => ({design: 'monospaced'})})
-								}
+								},
+								...pipe(
+									options.lineTone,
+									Option.fromUndefinedOr,
+									Option.filter(() => item.problem === undefined),
+									Option.map(tone => ({$type: 'foregroundStyle', style: {color: palette[tone], type: 'color'}})),
+									Array.fromOption
+								)
 							]),
 					item.summary !== undefined && systemText<M>(ui, item.summary, 'body')
 				),

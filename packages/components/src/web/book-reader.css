@@ -2,11 +2,6 @@
 	height: 100%;
 }
 
-.design-book-reader-library {
-	height: 100%;
-	margin-inline: auto;
-}
-
 .design-book-reader-reader-pane {
 	position: relative;
 	display: flex;
@@ -18,22 +13,43 @@
 
 .design-book-reader-toolbar {
 	display: flex;
-	justify-content: flex-start;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 12px;
 	border-block-end: 1px solid var(--design-rule);
 	background: var(--design-canvas);
 }
 
-.design-book-reader-reader-pane > .design-book-reader-toolbar {
-	padding: 6px 12px;
-	order: -1;
+.design-book-reader-toolbar h1 {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 auto 0 0;
+	font-size: 15px;
 }
 
-.design-book-reader-list-pane > .design-book-reader-toolbar {
-	margin: 4px 8px 8px;
+.design-book-reader-edition {
+	display: grid;
+	place-items: center;
+	width: 36px;
+	min-height: 36px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	cursor: pointer;
 }
 
-.design-book-reader-toolbar button {
-	pointer-events: auto;
+.design-book-reader-edition img {
+	display: block;
+	width: 26px;
+	height: 26px;
+	object-fit: contain;
+}
+
+.design-book-reader-edition[aria-pressed='true'] {
+	background: var(--design-control);
 }
 
 .design-book-reader-panes {
@@ -53,11 +69,26 @@
 	border-inline-end: 1px solid var(--design-rule);
 }
 
+.design-book-reader-list-alone {
+	flex: 1;
+	border-inline-end: 0;
+}
+
 .design-book-reader-list {
 	flex: 1;
 	min-height: 0;
-	padding: 0 16px 8px;
 	overflow-y: auto;
+}
+
+.design-book-reader-list .design-row {
+	min-width: 0;
+}
+
+.design-book-reader-search {
+	flex: 0 0 auto;
+	padding: 4px 8px;
+	border-block-start: 1px solid var(--design-rule);
+	background: var(--design-canvas);
 }
 
 .design-book-reader-cover {
@@ -70,75 +101,11 @@
 	background: var(--design-control);
 }
 
-.design-book-reader-cover img,
-.design-book-reader-poster img {
+.design-book-reader-cover img {
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
 	object-position: center top;
-}
-
-.design-book-reader-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-	gap: 22px 14px;
-	padding-block: 10px;
-}
-
-.design-book-reader-tile {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: inherit;
-	font: inherit;
-	text-align: start;
-	cursor: pointer;
-}
-
-.design-book-reader-poster {
-	position: relative;
-	display: block;
-	margin-bottom: 6px;
-	aspect-ratio: 1 / 1.42;
-	border-radius: 12px;
-	overflow: hidden;
-	background: var(--design-control);
-}
-
-.design-book-reader-progress {
-	position: absolute;
-	inset: auto 8px 8px;
-	height: 4px;
-	border-radius: 2px;
-	background: var(--design-rule);
-	/* Keep the fill against the track, not the cover. */
-	box-shadow: 0 0 0 2px var(--design-rule);
-}
-
-.design-book-reader-progress > span {
-	background: var(--design-accent-opm);
-	width: var(--progress);
-	display: block;
-	height: 100%;
-	border-radius: inherit;
-}
-
-.design-book-reader-tile-title {
-	font-size: 15px;
-	font-weight: 600;
-	line-height: 20px;
-	overflow-wrap: anywhere;
-}
-
-.design-book-reader-tile-line {
-	color: var(--design-secondary);
-	font-size: 13px;
-	line-height: 18px;
-	overflow-wrap: anywhere;
 }
 
 .design-book-reader-reader {
@@ -146,8 +113,8 @@
 	display: grid;
 	flex: 1;
 	min-width: 0;
+	min-height: 0;
 	place-items: center;
-	height: 100%;
 	overflow: hidden;
 	touch-action: none;
 	user-select: none;
@@ -157,14 +124,17 @@
 	position: absolute;
 	inset: 0;
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	--reader-seam: 0px;
+	justify-content: center;
+	grid-template-columns: var(--spread-columns, minmax(0, 1fr) minmax(0, 1fr));
 	grid-template-rows: minmax(0, 1fr);
+	column-gap: var(--reader-seam);
 	pointer-events: none;
 }
 
 @media (horizontal-viewport-segments: 2) {
 	.design-book-reader-paper {
-		column-gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+		--reader-seam: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
 	}
 }
 
@@ -221,15 +191,4 @@
 
 .design-muted {
 	color: var(--design-secondary);
-}
-
-.design-book-reader-toolbar {
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px;
-}
-.design-book-reader-toolbar h1 {
-	font-size: 15px;
-	margin: 0 auto 0 0;
-	overflow-wrap: anywhere;
 }

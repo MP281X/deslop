@@ -4,13 +4,13 @@ import {AsyncResult} from 'effect/reactivity'
 
 import type {RowData} from '@deslop/components/model'
 
-import {Entry, GatewayReadFailure} from '#reads'
+import {GatewayReadFailure} from '#reads'
 
 import {AiKeyItem} from './contract.ts'
 import type {AiProvider} from './contract.ts'
 
 const REFUSED_STATUSES = [401, 403]
-const PROVIDER_ORDER: readonly AiProvider[] = ['opencode', 'anthropic', 'openai']
+const PROVIDER_ORDER: readonly AiProvider[] = ['openai', 'anthropic', 'opencode']
 const PROVIDERS = {
 	anthropic: {name: 'Anthropic', prefix: 'sk-ant-'},
 	openai: {name: 'OpenAI', prefix: 'sk-'},
@@ -19,24 +19,14 @@ const PROVIDERS = {
 
 const KeysRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(AiKeyItem)})
 
-// The keys, and the sheet that saves one.
-export const aiProxyFields = {
-	dialog: Schema.UndefinedOr(Schema.Struct({error: Schema.UndefinedOr(Schema.String), secret: Entry})),
-	keys: KeysRead
-}
-export const aiProxyMessages = {CancelKey: {}, EditedKey: {secret: Entry}, Keys: {result: KeysRead}, SaveKey: {}}
-
-export function credentialAction(keys: readonly AiKeyItem[], provider?: AiProvider) {
-	if (provider === undefined) return 'Save key'
-
-	return `${pipe(
-		keys,
-		Array.some(key => key.provider === provider),
-		Boolean.match({onFalse: Function.constant('Save'), onTrue: Function.constant('Replace')})
-	)} ${PROVIDERS[provider].name} key`
-}
+export const aiProxyFields = {keys: KeysRead}
+export const aiProxyMessages = {Keys: {result: KeysRead}}
 
 export type KeyRow = {readonly item: RowData; readonly provider: AiProvider}
+
+export function providerName(provider: AiProvider) {
+	return PROVIDERS[provider].name
+}
 
 export function keyRows(keys: readonly AiKeyItem[]): readonly KeyRow[] {
 	const byProvider = HashMap.fromIterable(Array.map(keys, key => [key.provider, key] as const))
@@ -46,18 +36,18 @@ export function keyRows(keys: readonly AiKeyItem[]): readonly KeyRow[] {
 			HashMap.get(provider),
 			Result.fromOption(Function.constVoid),
 			Result.map(key => {
-				const providerDetails = PROVIDERS[provider]
 				const refused = Option.exists(key.lastStatus, status => Array.contains(REFUSED_STATUSES, status))
-				const masked = `${providerDetails.prefix}…${key.last4}`
+				const masked = `${PROVIDERS[key.provider].prefix}…${key.last4}`
 				return {
 					item: {
 						id: `key:${provider}`,
-						line: masked,
+						line: '',
 						problem: Boolean.match(refused, {
 							onFalse: Function.constUndefined,
 							onTrue: () => ({reason: `Key refused · ${masked}`, status: 'error' as const})
 						}),
-						title: providerDetails.name
+						title: providerName(provider),
+						trailing: key.last4
 					},
 					provider
 				}

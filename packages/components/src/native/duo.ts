@@ -89,6 +89,17 @@ export const DuoDisplay = Component.define({
 				return undefined
 			})
 		),
+		toggleSidebar: p.part(el =>
+			el.on(
+				'buttonPress',
+				DisplayMessage.Columns({
+					visibility: Boolean.match(state.visibility === 'detailOnly', {
+						onFalse: Function.constant('detailOnly'),
+						onTrue: Function.constant('all')
+					})
+				})
+			)
+		),
 		watch: p.part(el =>
 			el.on('globalEvent', event => {
 				if (!Schema.is(HingeEvent)(event) || event.onHingeChange.newContext.hinge === null) return undefined

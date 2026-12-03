@@ -1,4 +1,4 @@
-import {Array, Boolean, Equal, Option, Schema, String, pipe, DateTime, Effect, Function} from 'effect'
+import {Array, Boolean, Equal, Option, Schema, String, pipe, DateTime, Effect, Function, Order} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
@@ -22,9 +22,18 @@ export type OperationKey = typeof OperationKey.Type
 const OperationKey = Schema.Struct({app: AppName, name: Operation.fields.name, runtime: Runtime})
 export type Selection = {operation: OperationKey; spanId: Search['span']; traceId: Search['trace']}
 
+export function directorySource(search: Search) {
+	if (search.all === '1') return Option.none<AppName>()
+	return search.source
+}
+
 // The URL a selection produces in the given pane; a pick keeps the pane it was made in and the page's time frame.
 export function select(search: Search, selection: Selection, pane: Option.Option.Value<Search['pane']>) {
 	return {
+		...Boolean.match(Option.isNone(directorySource(search)), {
+			onFalse: () => ({}),
+			onTrue: () => ({all: '1' as const})
+		}),
 		operation: Option.some(selection.operation.name),
 		pane: Option.some(pane),
 		range: search.range,
@@ -51,18 +60,19 @@ export function logSearch(search: Search, target: {trace: TraceId; span: Option.
 	}
 }
 
-// The bar chooses one app at a time and clears the selection it no longer contains.
-export function sourceSearch(search: Search, app: AppName) {
-	if (Option.contains(search.source, app)) return search
+// The filter knows which app the operation belongs to even when All is selected.
+export function sourceSearch(search: Search, source: Option.Option<AppName>) {
+	if (Equal.equals(directorySource(search), source)) return search
 	return {
-		...search,
+		...Option.match(source, {onNone: () => ({all: '1' as const}), onSome: () => ({})}),
 		operation: Option.none(),
 		pane: Option.none(),
+		range: search.range,
 		side: Option.none(),
-		source: Option.some(app),
+		source,
 		span: Option.none(),
 		trace: Option.none()
-	}
+	} satisfies Search
 }
 
 export function routeDepth(route: ScopeRoute, iphone = false) {
@@ -97,8 +107,9 @@ type ActiveOperation = {
 function operationsOf(overview: ListOverview, source: Option.Option<AppName>) {
 	return pipe(
 		overview.apps,
-		Array.filter((app: ListOverview['apps'][number]) => Option.contains(source, app.name)),
-		Array.flatMap((app: ListOverview['apps'][number]) => Array.map(app.operations, operation => ({app, operation})))
+		Array.filter((app: ListOverview['apps'][number]) => Option.isNone(source) || Option.contains(source, app.name)),
+		Array.flatMap((app: ListOverview['apps'][number]) => Array.map(app.operations, operation => ({app, operation}))),
+		Array.sortWith(row => row.operation.failures > 0, Order.flip(Order.Boolean))
 	)
 }
 
@@ -134,14 +145,14 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 				Option.map(operation => ({app: chosen, operation}))
 			)
 		}),
-		Option.filter(active => Option.contains(source, active.app.name)),
+		Option.filter(active => Option.isNone(directorySource(search)) || Option.contains(source, active.app.name)),
 		Option.orElse(() =>
 			Boolean.match(Option.isSome(requested), {
 				onFalse: () =>
 					pipe(
 						overview,
 						Option.filter(() => Option.isNone(search.operation)),
-						Option.flatMap(current => Array.head(operationsOf(current, source)))
+						Option.flatMap(current => Array.head(operationsOf(current, directorySource(search))))
 					),
 				onTrue: () => Option.none<ActiveOperation>()
 			})
@@ -325,14 +336,9 @@ export function diagnosticsFor(model: Model) {
 	return diagnosticReads(AsyncResult.value(traceReadOf(model)), selectionFor(model).pickedSpan, model.diagnostics)
 }
 
-export function openedSearch(model: Model) {
-	const source = selectionFor(model).source
-	return {...model.route.search, source: Option.orElse(model.route.search.source, () => source)}
-}
-
 export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc) {
 	const cutoff = rangeStart(range, now)
-	const current = openedSearch(model)
+	const current: Search = model.route.search
 	if (Option.isSome(current.trace)) return {...current, range: Option.some(range)}
 
 	if (
@@ -360,6 +366,7 @@ export function scopeNavigation(iphone: boolean) {
 		(previous, target) =>
 			routeDepth(previous, iphone) === routeDepth(target, iphone) &&
 			rangeOf(previous.search) === rangeOf(target.search) &&
+			previous.search.all === target.search.all &&
 			(Option.isNone(previous.search.source) || Equal.equals(previous.search.source, target.search.source)) &&
 			Equal.equals(previous.search.operation, target.search.operation) &&
 			Equal.equals(previous.search.side, target.search.side) &&

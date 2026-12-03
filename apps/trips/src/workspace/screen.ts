@@ -1,8 +1,10 @@
-import {Array, Boolean, Cause, DateTime, Function, Option, Schema} from 'effect'
+import {Array, Boolean, Cause, DateTime, Duration, Function, Number, Option, Predicate, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
+import {deleteItem} from '@deslop/components/components'
+import type {ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
 import {slide} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -23,6 +25,7 @@ import {
 
 import {applyBooking, olderBoard} from '#board/screen.ts'
 import {FlightId, PlaceCode, ReadBoard, TravelTime} from '#flights/contract.ts'
+import type {Flight} from '#flights/contract.ts'
 import {
 	BookingCapture,
 	BookingDraft,
@@ -33,7 +36,7 @@ import {
 	staleCopy,
 	startBooking
 } from '#flights/screen.ts'
-import {titleOf} from '#flights/shared.ts'
+import {TRAVEL_CHOICES, bookedOf, directionsTo, rideTo, titleOf, travelLabel, travelTo} from '#flights/shared.ts'
 import {
 	LocalBoard,
 	TripsRoute,
@@ -305,3 +308,74 @@ export const update = {
 		),
 	TripTime: ($, message) => $.evolve({error: undefined}).run(saveTravel(message.row))
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>
+
+function airportMenu<M>(
+	flight: Flight,
+	travel: readonly TravelTime[],
+	pending: boolean,
+	press: {time: (row: TravelTime) => M; url: (value: string) => M}
+) {
+	const saved = Option.map(travelTo(flight, travel), Duration.toMinutes)
+	const times = pipe(
+		flight.from.code,
+		Option.map(airport =>
+			pipe(
+				Array.dedupe([...TRAVEL_CHOICES, ...Option.toArray(saved)]),
+				Array.sort(Number.Order),
+				Array.map(minutes => ({
+					checked: Option.contains(saved, minutes),
+					disabled: pending,
+					id: `airport-${minutes}`,
+					label: travelLabel(minutes),
+					onPress: press.time(TravelTime.make({airport, minutes}))
+				}))
+			)
+		),
+		Option.getOrElse(Array.empty<ToolbarMenuItem & {onPress: M}>)
+	)
+	if (!bookedOf(flight)) return times
+	return [
+		...times,
+		{id: 'directions', label: 'Directions', onPress: press.url(directionsTo(flight.from))},
+		...Option.toArray(Option.map(rideTo(flight.from), url => ({id: 'ride', label: 'Ride', onPress: press.url(url)})))
+	] satisfies readonly (ToolbarMenuItem & {onPress: M})[]
+}
+
+type ToolbarItem<M> = {action: ToolbarAction; messages: readonly {id: string; onPress: M}[]}
+
+export function toolbarButton<M>(action: ToolbarAction, onPress: M) {
+	return {action, messages: [{id: action.id, onPress}]} satisfies ToolbarItem<M>
+}
+
+export function airportAction<M>(
+	flight: Flight,
+	travel: readonly TravelTime[],
+	pending: boolean,
+	press: Parameters<typeof airportMenu<M>>[3]
+) {
+	const menu = airportMenu(flight, travel, pending, press)
+	if (Array.isReadonlyArrayEmpty(menu)) return []
+	return [
+		{
+			action: {
+				id: 'airport',
+				label: 'Airport travel',
+				menu: Array.map(menu, item => ({
+					...(Predicate.hasProperty(item, 'checked') && {checked: item.checked}),
+					...(Predicate.hasProperty(item, 'disabled') && {disabled: item.disabled}),
+					id: item.id,
+					label: item.label
+				})),
+				symbol: 'location'
+			},
+			messages: menu
+		} satisfies ToolbarItem<M>
+	]
+}
+
+export function deleteAction<M>(flight: Flight, pending: boolean, press: (id: FlightId) => M) {
+	return {
+		action: {disabled: pending, id: 'more', label: 'More', menu: [deleteItem('delete', pending)], symbol: 'ellipsis'},
+		messages: [{id: 'delete', onPress: press(flight.id)}]
+	} satisfies ToolbarItem<M>
+}
