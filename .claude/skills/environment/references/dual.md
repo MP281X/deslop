@@ -51,6 +51,10 @@ Dual's own command for each step agents bypassed:
 
 The Dual project's `preview` script rewrites Dual's own preview stack to production builds without watchers, under the same stack and stage, so Dual's `stop` and `settle` still apply. When Dual changes a rewritten line, the script's check stops it: update the rewrite in the project script with `t3_project_update`, never Dual. His public preview starts with `DUAL_PREVIEW_ORIGIN=https://dual-preview.mp281x.xyz`, the origin sign-in accepts, and Deploy's `dual-preview` exposure points at the port it prints.
 
+## Access migrations
+
+On the same anonymized production data before and after migration, compare grants and walk the affected open, preview and run flows as ordinary members, including Use-only, in affected customer Organizations. Stub external calls; a matching access list does not prove that the linked resources still work.
+
 ## Tracing
 
 Add this to a development API or worker launch's environment to send it to Scope; production PostHog configuration stays:
