@@ -74,6 +74,17 @@
 	border-inline-end: 0;
 }
 
+/* A list alone on a wide screen keeps its rows and search in a readable column rather than a blank page. */
+@media (min-width: 800px), (640px <= width < 800px) and (height >= 600px) {
+	.design-book-reader-list-alone > .design-book-reader-list,
+	.design-book-reader-list-alone > .design-book-reader-search {
+		box-sizing: border-box;
+		inline-size: 100%;
+		margin-inline: auto;
+		max-inline-size: 720px;
+	}
+}
+
 .design-book-reader-list {
 	flex: 1;
 	min-height: 0;

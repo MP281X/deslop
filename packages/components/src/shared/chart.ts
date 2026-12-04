@@ -347,12 +347,19 @@ export type HistoryChartOptions = {
 	plot: number
 	readings: readonly Reading[]
 	restarts: readonly DateTime.Utc[]
+	// Written before each value the chart labels, such as "$".
+	prefix?: string | Absent
 	unit: string
 }
 
 // One scale, the peak rounded up to a step of four, drives the path, the gridlines, the peak and the end.
 export function historyChart(options: HistoryChartOptions) {
 	const segments = windowed(options.readings, options.now, options.duration ?? HOUR)
+	// A bare number, with neither prefix nor unit, is a count.
+	const count = options.unit === '' && options.prefix === undefined
+	function label(value: number) {
+		return `${options.prefix ?? ''}${labelled(value, options.unit)}`
+	}
 	const peak = Array.match(segments, {
 		onEmpty: () => Option.none<Segment>(),
 		onNonEmpty: entries =>
@@ -363,18 +370,21 @@ export function historyChart(options: HistoryChartOptions) {
 				)
 			)
 	})
-	// The smallest 1, 2, 2.5 or 5 times a power of ten that is at least `value`.
+	// The smallest 1, 2, 2.5 or 5 times a power of ten that is at least `value`; a count's steps stay whole.
 	const step = Option.match(Option.fromUndefinedOr(options.max), {
 		onNone: () => {
 			const value = Option.match(peak, {onNone: Function.constant(0), onSome: segment => segment.value / 4})
-			if (value <= 0) return 0.25
+			if (value <= 0) {
+				return Boolean.match(count, {onFalse: Function.constant(0.25), onTrue: Function.constant(1)})
+			}
 			const power = 10 ** Math.floor(Math.log10(value))
-			return pipe(
+			const found = pipe(
 				STEPS,
 				Array.findFirst(factor => factor * power >= value * (1 - 1e-9)),
 				Option.getOrElse(Function.constant(10)),
 				factor => factor * power
 			)
+			return Boolean.match(count, {onFalse: Function.constant(found), onTrue: () => Number.max(1, Math.ceil(found))})
 		},
 		onSome: max => max / 4
 	})
@@ -382,7 +392,7 @@ export function historyChart(options: HistoryChartOptions) {
 	const end = Option.map(Array.last(segments), segment => ({
 		left: segment.right,
 		top: level(segment.value, max),
-		value: labelled(segment.value, options.unit)
+		value: label(segment.value)
 	}))
 	return {
 		end: Option.getOrUndefined(end),
@@ -395,7 +405,7 @@ export function historyChart(options: HistoryChartOptions) {
 			const top = 25 * (index + 1)
 			return {
 				hidden: options.plot <= 0 || Option.exists(end, point => (Math.abs(point.top - top) * options.plot) / 100 < 12),
-				label: labelled(step * (3 - index), options.unit),
+				label: label(step * (3 - index)),
 				top
 			}
 		}),

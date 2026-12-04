@@ -264,6 +264,7 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 				max: options.max,
 				now: options.now,
 				plot: measured.height,
+				prefix: options.pointPrefix,
 				readings: options.readings,
 				restarts: options.restarts,
 				unit: options.unit

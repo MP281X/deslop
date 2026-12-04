@@ -309,6 +309,7 @@ export function History<M>(h: Native.H<M>, hue: string, options: HistoryOptions,
 				max: options.max,
 				now: options.now,
 				plot,
+				prefix: options.pointPrefix,
 				readings: options.readings,
 				restarts: options.restarts,
 				unit: options.unit

@@ -67,6 +67,8 @@ export function shellProblem<H, C, S>(
 		}
 		readonly authenticate: Press
 		readonly problem: {readonly back: boolean; readonly signIn: boolean; readonly text: string} | Absent
+		// The app's own way out, when closing a selection would not leave the page it is on.
+		readonly back?: Press
 		readonly selection: Pick<Selection, 'back'>
 		readonly signingIn: boolean
 	}
@@ -79,7 +81,7 @@ export function shellProblem<H, C, S>(
 		signOut: Option.getOrUndefined(Option.liftPredicate(screen.accountSignOut, () => endRefused)),
 		signOutProblem: Option.getOrUndefined(Option.liftPredicate(notice, text => text !== problem.text)),
 		text: problem.text,
-		...Boolean.match(problem.back, {onFalse: () => ({}), onTrue: () => ({back: screen.selection.back})}),
+		...Boolean.match(problem.back, {onFalse: () => ({}), onTrue: () => ({back: screen.back ?? screen.selection.back})}),
 		...Boolean.match(problem.signIn, {
 			onFalse: () => ({}),
 			onTrue: () => ({signIn: {press: screen.authenticate, running: screen.signingIn}})

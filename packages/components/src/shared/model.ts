@@ -221,6 +221,7 @@ export function paneState(
 	props: {readonly hasDetail: boolean; readonly id: string | Absent}
 ) {
 	const wide = layout.web?.seam !== undefined || isWide(layout)
+	// A wide screen keeps the detail's column only while the app has a detail to draw there, even an empty one.
 	const showSidebar = wide && props.hasDetail
 	return {detailVisible: showSidebar || (props.hasDetail && props.id !== undefined), showSidebar, wide}
 }
@@ -543,6 +544,8 @@ export type ToolbarMenuItem = {
 	checked?: boolean | Absent
 	destructive?: boolean | Absent
 	disabled?: boolean | Absent
+	// Drawn only in a toolbar's menu when the toolbar has folded its controls into it.
+	overflow?: boolean | Absent
 	// Opt in only at an executable leaf.
 	palette?: boolean | Absent
 	symbol?: SymbolName | Absent

@@ -4,7 +4,7 @@ import {Effect, Fiber, Function, Layer, Stream, SubscriptionRef, pipe} from 'eff
 
 import {DetailPane, paneState, reportDetailPane} from './model.ts'
 
-it('draws the default detail only with a split, and opens an explicit detail folded', () => {
+it('draws the default detail only with a split, and keeps a wide screen’s detail column while the app has one', () => {
 	const folded = {height: 678, width: 466}
 	const wide = {height: 982, width: 1512}
 	const board = {hasDetail: true, id: undefined}
