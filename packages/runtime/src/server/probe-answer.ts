@@ -208,6 +208,8 @@ const AppSiteAssociation = okJson(
 )
 // Probe exports contain no rejected records, so OTLP's success is the empty JSON object.
 const ExportAccepted = okJson(Schema.Record(Schema.String, Schema.Never))
+// Portfolio's CV is its own public HTML document.
+const Document = replyWith(200, Schema.String.check(Schema.isPattern(/^<!doctype html>/iu)))
 
 // A 2xx proves admission only if it answers this fixture with its declared status and body.
 const HTTP_SUCCESSES: Record<string, Schema.Codec<unknown, Reply, never, unknown>> = {
@@ -215,6 +217,7 @@ const HTTP_SUCCESSES: Record<string, Schema.Codec<unknown, Reply, never, unknown
 	[`GET ${MANIFEST_PATH}`]: Manifest,
 	[`GET ${RUNTIME_PATH}`]: okJson(RuntimeConfig),
 	'GET /.well-known/apple-app-site-association': AppSiteAssociation,
+	'GET /cv': Document,
 	'GET /favicon.ico': Icon,
 	'GET /icon': Icon,
 	'GET /oauth/client.json': ClientMetadata,
