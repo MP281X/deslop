@@ -30,6 +30,7 @@ import type {
 	Attributes,
 	CountedOperation,
 	DiagnosticLog,
+	LogLevel,
 	Operation,
 	OperationTrace,
 	Overview,
@@ -41,7 +42,7 @@ import {diagnosis} from '#telemetry/shared.ts'
 
 export const LEVELS = {debug: 5, error: 17, info: 9, warn: 13}
 
-export function levelOf(severity: number) {
+export function levelOf(severity: number): LogLevel {
 	if (severity >= 17) return 'error'
 	if (severity >= 13) return 'warn'
 	if (severity >= 9) return 'info'

@@ -1,10 +1,11 @@
-import {Array, Boolean, Context, Effect, Layer, Order, Schedule, Schema, Struct, pipe} from 'effect'
+import {Array, Boolean, Context, Effect, Layer, Order, Queue, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {makeCatalogue, manifestKey} from './catalogue.ts'
+import type {ChapterRepair} from './contract.ts'
 import {Chapter, ChapterState, ChaptersError, Series, keyOf} from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 import {migrations, readingMigrations} from './migrations.ts'
@@ -27,7 +28,8 @@ function asStorageChaptersError(cause: SqlError.SqlError | Schema.SchemaError | 
 export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/server/Chapters', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
-		const discover = yield* makeDiscovery
+		const discovery = yield* makeDiscovery
+		const repairs = yield* Queue.sliding<void>(1)
 		const push = yield* Push
 		const catalogueReads = yield* makeCatalogue
 
@@ -62,7 +64,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 		const states = Effect.mapError(listStates(), asStorageChaptersError)
 
 		const sync = Effect.gen(function* () {
-			const round = yield* discover(states)
+			const round = yield* discovery.round(states)
 			const inserts = [...round.fresh, ...round.backfilled]
 			const changed = Array.isReadonlyArrayNonEmpty(inserts) || Array.isReadonlyArrayNonEmpty(round.revisions)
 			const changes = Effect.gen(function* () {
@@ -149,23 +151,38 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			{log: 'Warn', message: 'The new chapters were not announced'}
 		)
 
-		// Alerts left by an earlier round or a restart go out before discovery's wait; what discovery finds is announced in the same round, then an hour passes before both communities are read again.
-		yield* pipe(
+		// A failed page names a chapter the next round must read again, and wakes that round now instead of at the hour.
+		const repair = Effect.fn('Chapters.repair')(function* (request: ChapterRepair) {
+			yield* discovery.report(request.chapter, request.src)
+			yield* Queue.offer(repairs, undefined)
+		})
+		const prune = Effect.ignore(
+			sql`DELETE FROM deliveries WHERE EXISTS (SELECT 1 FROM chapters WHERE chapters.series = deliveries.series AND chapters.number = deliveries.number AND notified = 1)`,
+			{log: 'Warn', message: 'Finished deliveries were not pruned'}
+		)
+		const cycle = pipe(
 			notify,
 			Effect.andThen(Effect.ignore(sync, {log: 'Warn', message: 'The chapter sync failed'})),
 			Effect.andThen(notify),
+			Effect.andThen(prune),
+			Effect.withSpan('Chapters.sync')
+		)
+
+		// Alerts left by an earlier round or a restart go out before discovery's wait; what discovery finds is announced in the same round, then an hour passes, or a reader reports a dead page, before both communities are read again.
+		yield* pipe(
+			cycle,
 			Effect.andThen(
-				Effect.ignore(
-					sql`DELETE FROM deliveries WHERE EXISTS (SELECT 1 FROM chapters WHERE chapters.series = deliveries.series AND chapters.number = deliveries.number AND notified = 1)`,
-					{log: 'Warn', message: 'Finished deliveries were not pruned'}
+				Effect.forever(
+					Effect.gen(function* () {
+						yield* Effect.timeoutOrElse(Queue.take(repairs), {duration: '1 hour', orElse: () => Effect.void})
+						yield* cycle
+					})
 				)
 			),
-			Effect.withSpan('Chapters.sync'),
-			Effect.repeat(Schedule.spaced('1 hour')),
 			Effect.forkScoped
 		)
 
-		return catalogueReads
+		return {...catalogueReads, repair}
 	})
 }) {
 	// The historical chapters ledger also creates devices and deliveries; the reading ledger runs after it.

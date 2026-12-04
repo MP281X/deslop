@@ -1,9 +1,9 @@
-import {Array, DateTime, Duration, Effect, Option, Ref, Result, Schema, pipe} from 'effect'
+import {Array, Boolean, DateTime, Duration, Effect, HashMap, HashSet, Option, Ref, Result, Schema, pipe} from 'effect'
 
 import {HttpClientError} from 'effect/http'
 
 import {DeadLink, keyOf} from './contract.ts'
-import type {ChapterState, ChaptersError} from './contract.ts'
+import type {ChapterIdentity, ChapterKey, ChapterState, ChaptersError} from './contract.ts'
 import {makeProviderRead, ProviderReadError} from './provider-read.ts'
 import {chapterSources} from './providers.ts'
 import {ARCHIVE_POSTS, revisionCandidates, roundChapters} from './sources.ts'
@@ -44,6 +44,7 @@ const fetchCandidate = Effect.fnUntraced(function* (
 const discoveryRound = Effect.fnUntraced(function* (
 	read: Effect.Success<typeof makeProviderRead>,
 	deadLinks: Ref.Ref<DeadLink[]>,
+	reported: Ref.Ref<HashMap.HashMap<ChapterKey, string>>,
 	states: Effect.Effect<readonly ChapterState[], ChaptersError>
 ) {
 	const fetched = yield* chapterSources(read)
@@ -59,7 +60,19 @@ const discoveryRound = Effect.fnUntraced(function* (
 			return false
 		})
 	)
-	const groups = revisionCandidates(posts, current, yield* Ref.get(deadLinks))
+	const dead = yield* Ref.get(deadLinks)
+	// A reported first page that still loads keeps its chapter; only a page its host says is gone is read again.
+	const gone = HashSet.fromIterable(
+		Array.filterMap(
+			yield* Effect.forEach(
+				HashMap.toEntries(yield* Ref.getAndSet(reported, HashMap.empty<ChapterKey, string>())),
+				entry => Effect.map(fetched.probe(entry[1]), isDead => ({dead: isDead, key: entry[0]})),
+				{concurrency: 4}
+			),
+			item => Boolean.match(item.dead, {onFalse: () => Result.failVoid, onTrue: () => Result.succeed(item.key)})
+		)
+	)
+	const groups = revisionCandidates(posts, current, dead, gone)
 	const found = yield* Effect.forEach(groups, group => fetchCandidate(group, fetched, now, deadLinks), {concurrency: 4})
 
 	return {
@@ -82,5 +95,11 @@ const discoveryRound = Effect.fnUntraced(function* (
 export const makeDiscovery = Effect.gen(function* () {
 	const read = yield* makeProviderRead
 	const deadLinks = yield* Ref.make(Array.empty<DeadLink>())
-	return (states: Effect.Effect<readonly ChapterState[], ChaptersError>) => discoveryRound(read, deadLinks, states)
+	const reported = yield* Ref.make(HashMap.empty<ChapterKey, string>())
+	return {
+		report: (chapter: ChapterIdentity, src: string) =>
+			Ref.update(reported, reports => HashMap.set(reports, keyOf(chapter), src)),
+		round: (states: Effect.Effect<readonly ChapterState[], ChaptersError>) =>
+			discoveryRound(read, deadLinks, reported, states)
+	}
 })

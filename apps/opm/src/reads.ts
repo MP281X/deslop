@@ -181,6 +181,17 @@ const makeReads = Effect.fnUntraced(function* () {
 			)
 		}),
 		reopen: snapshot.reopen,
+		repair: Effect.fnUntraced(function* (chapter: ChapterIdentity, src: string) {
+			const registry = yield* AtomRegistry.AtomRegistry
+			yield* Effect.ignore(
+				pipe(
+					Client,
+					Effect.flatMap(call => call('chapters.repair', {chapter, src})),
+					Effect.provideContext(yield* AtomRegistry.getResult(registry, Client.runtime))
+				),
+				{log: 'Warn', message: 'The dead page report was not sent'}
+			)
+		}),
 		resumes: snapshot.resumes.bind(snapshot),
 		signedInAtom,
 		writesAtom
@@ -230,6 +241,19 @@ export class Save extends Command.Service<Save>()('Opm/Save', {
 	)
 }
 
+// A cover that failed names its chapter for the next round to read from a live source.
+export class RepairChapter extends Command.Service<RepairChapter>()('Opm/RepairChapter', {
+	args: {chapter: ChapterIdentity, src: Schema.String}
+}) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const reads = yield* OpmReads
+			const registry = yield* AtomRegistry.AtomRegistry
+			return args => Effect.provideService(reads.repair(args.chapter, args.src), AtomRegistry.AtomRegistry, registry)
+		})
+	)
+}
+
 export class RetryCatalogue extends Command.Service<RetryCatalogue>()('Opm/RetryCatalogue', {args: {}}) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
@@ -256,4 +280,9 @@ export function saveProgress(
 }
 
 // OPM's own part of what a host mounts on: its reads, and the commands that run on them.
-export const layerOpm = pipe(Save.layer, Layer.merge(RetryCatalogue.layer), Layer.provideMerge(OpmReads.layer))
+export const layerOpm = pipe(
+	Save.layer,
+	Layer.merge(RepairChapter.layer),
+	Layer.merge(RetryCatalogue.layer),
+	Layer.provideMerge(OpmReads.layer)
+)

@@ -116,10 +116,14 @@ export const Manifest = Schema.TaggedUnion({
 	}
 })
 
+export type ChapterRepair = typeof ChapterRepair.Type
+export const ChapterRepair = Schema.Struct({chapter: ChapterIdentity, src: Schema.String})
+
 export const ChaptersRpcs = RpcGroup.make(
 	Rpc.make('chapters.events', {error: ChaptersError, stream: true, success: CatalogueEvent}),
 	Rpc.make('chapters.manifest', {error: ChaptersError, payload: ChapterIdentity, stream: true, success: Manifest}),
 	Rpc.make('chapters.progress', {error: ChaptersError, stream: true, success: ProgressEvent}),
+	Rpc.make('chapters.repair', {error: ChaptersError, payload: ChapterRepair}),
 	Rpc.make('chapters.write', {error: ReadingError, payload: ReadingTurn, success: ReadingWrite})
 )
 

@@ -79,7 +79,7 @@ it.layer(layer)(test =>
 					row.item.trailing
 				]),
 				[
-					['Zen balance', '$0.75'],
+					['OpenCode balance', '$0.75'],
 					['BYOK', '~$1.25'],
 					['OpenAI', '~$2.50'],
 					['Free', '$0.25'],
@@ -101,7 +101,7 @@ it.layer(layer)(test =>
 			)
 			assert.deepStrictEqual(
 				Array.map(payerRows(latest), row => row.item.line),
-				['1 estimated · 1 missing cost']
+				['1 estimated call · 1 call with missing cost']
 			)
 			assert.deepStrictEqual(
 				Array.map(latest.report.totals, total => total.costUsd),

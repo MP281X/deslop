@@ -8,6 +8,7 @@ export const chaptersHandlers = ChaptersRpcs.toLayer(
 		'chapters.events': () => chapters.events,
 		'chapters.manifest': chapters.manifest,
 		'chapters.progress': () => chapters.progress,
+		'chapters.repair': chapters.repair,
 		'chapters.write': chapters.write
 	}))
 )

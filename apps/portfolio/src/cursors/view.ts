@@ -24,7 +24,7 @@ export function Cursor<M>(h: Html.H<M>, cursor: Visitor, own: boolean, size: Vie
 	const y = `${cursor.y * size.height}px`
 	const position = Boolean.match(own, {
 		onFalse: () => ({className: 'z-5', transform: `translate3d(${x}, ${y}, 0)`}),
-		onTrue: () => ({className: 'z-20', transform: `translate3d(var(--pointer-x, ${x}), var(--pointer-y, ${y}), 0)`})
+		onTrue: () => ({className: 'z-60', transform: `translate3d(var(--pointer-x, ${x}), var(--pointer-y, ${y}), 0)`})
 	})
 	return h.div
 		.key(cursor.id)

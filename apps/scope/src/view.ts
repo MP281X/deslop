@@ -1,9 +1,10 @@
-import {Array, Boolean, Function, Option, String} from 'effect'
+import {Array, Boolean, Function, Option, String, pipe} from 'effect'
 
 import type {Components, LayoutStyle, TextStyle} from '@deslop/components/components'
 import type {Absent, PaletteAction, PaneLeaf, Selection} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import type {TabbedListOptions} from '@deslop/components/web'
+import {clockOf} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
@@ -27,6 +28,8 @@ export type ScopeUi<H, C, S> = Components<H, C, S> & {
 	link: (host: H, screen: ScopeScreen, field: {url: string; value: string}, style: TextStyle) => PaneLeaf<C>
 	listDetail: (host: H, options: TabbedListOptions<C>) => S
 	listSection?: (host: H, key: string, title: string, rows: readonly PaneLeaf<C>[]) => PaneLeaf<C>
+	// The Operations/Logs switch, which the web draws as one segmented control.
+	modes?: (host: H, filter: BrowserParts) => PaneLeaf<C>
 	resizable?: true
 }
 
@@ -64,7 +67,7 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 		defaultId: screen.defaultId,
 		detail: Boolean.match(quiet || (filter.logs && screen.selection.id === undefined), {
 			onFalse: () => ({
-				content: Boolean.match(web && ui.flat === true && screen.inspecting, {
+				content: Boolean.match(web && ui.flat === true, {
 					onFalse: () => waterfall,
 					onTrue: () => [...waterfall, ...(fields ?? [])]
 				}),
@@ -135,10 +138,18 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 								active: false,
 								item: {
 									id: `log:${row.id}`,
-									line: Option.match(row.spanName, {
-										onNone: () => row.operation,
-										onSome: name => `${name} · ${row.operation}`
-									}),
+									line: pipe(
+										[
+											clockOf(row.time, 'millisecond'),
+											row.level,
+											Option.match(row.spanName, {
+												onNone: () => row.operation,
+												onSome: name => `${name} · ${row.operation}`
+											})
+										],
+										Array.filter(String.isNonEmpty),
+										Array.join(' · ')
+									),
 									title: row.message
 								},
 								select: (el, event) =>
@@ -170,18 +181,23 @@ export function Workspace<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, 
 			toolbar: screen.toolbar,
 			top: ui.view(host, {}, [
 				...Option.toArray(Option.fromUndefinedOr(picker(host, screen, ui))),
-				ui.view(host, {style: {display: 'flex', flexDirection: 'row', gap: 8}}, [
-					ui.button(host, {
-						disabled: !filter.logs,
-						label: 'Operations',
-						press: (el, event) => filter.changeMode(el, event, false)
-					}),
-					ui.button(host, {
-						disabled: filter.logs,
-						label: 'Logs',
-						press: (el, event) => filter.changeMode(el, event, true)
-					})
-				])
+				...Option.match(Option.fromUndefinedOr(ui.modes), {
+					onNone: () => [
+						ui.view(host, {style: {display: 'flex', flexDirection: 'row', gap: 8}}, [
+							ui.button(host, {
+								disabled: !filter.logs,
+								label: 'Operations',
+								press: (el, event) => filter.changeMode(el, event, false)
+							}),
+							ui.button(host, {
+								disabled: filter.logs,
+								label: 'Logs',
+								press: (el, event) => filter.changeMode(el, event, true)
+							})
+						])
+					],
+					onSome: modes => [modes(host, filter)]
+				})
 			])
 		},
 		...(footer !== undefined && {listFooter: footer}),

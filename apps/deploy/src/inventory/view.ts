@@ -3,7 +3,7 @@ import {Match, Array, Boolean, DateTime, Function, Number, Option, Order, Predic
 import {axisPosition, restartPositions} from '@deslop/components/chart'
 import {destructiveConfirmation, sectionRows} from '@deslop/components/components'
 import type {PaneLeaf, Selection} from '@deslop/components/model'
-import {styles} from '@deslop/components/styles'
+import {styles, palettes} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
 import type {DeployUi, SheetCommon} from '#view'
@@ -30,16 +30,16 @@ const appMarks: Readonly<Record<string, string>> = {
 }
 
 const brands = [
-	{pattern: /\bt3code\b/u, source: artwork.t3Light},
-	{pattern: /\b(?:node|nodejs)(?:-MainThread)?\b/iu, source: artwork.nodejs},
-	{pattern: /\bbun(?:\.native)?\b/u, source: artwork.bun},
-	{pattern: /\b(?:postgres|postgresql|postmaster)\b/u, source: artwork.postgresql},
-	{pattern: /\bredis(?:-server)?\b/u, source: artwork.redis},
-	{pattern: /\b(?:docker|dockerd|containerd)\b/u, source: artwork.docker},
-	{pattern: /\b(?:vp|vite)\b/u, source: artwork.vite},
-	{pattern: /\bturbo\b/u, source: artwork.turborepoIconDark},
-	{pattern: /\besbuild\b/u, source: artwork.esbuild},
-	{pattern: /\bcloudflared\b/u, source: artwork.cloudflare}
+	{pale: true, pattern: /\bt3code\b/u, source: artwork.t3Light},
+	{pale: true, pattern: /\b(?:node|nodejs)(?:-MainThread)?\b/iu, source: artwork.nodejs},
+	{pale: false, pattern: /\bbun(?:\.native)?\b/u, source: artwork.bun},
+	{pale: false, pattern: /\b(?:postgres|postgresql|postmaster)\b/u, source: artwork.postgresql},
+	{pale: false, pattern: /\bredis(?:-server)?\b/u, source: artwork.redis},
+	{pale: false, pattern: /\b(?:docker|dockerd|containerd)\b/u, source: artwork.docker},
+	{pale: false, pattern: /\b(?:vp|vite)\b/u, source: artwork.vite},
+	{pale: true, pattern: /\bturbo\b/u, source: artwork.turborepoIconDark},
+	{pale: false, pattern: /\besbuild\b/u, source: artwork.esbuild},
+	{pale: false, pattern: /\bcloudflared\b/u, source: artwork.cloudflare}
 ]
 
 const PROCESS_FIGURE = {...styles.titleLine, justifyContent: 'flex-end' as const}
@@ -63,7 +63,16 @@ function cover<H, C, S>(host: H, ui: DeployUi<H, C, S>, item: InventoryItem, siz
 	const source = pipe(
 		brands,
 		Array.findFirst(candidate => candidate.pattern.test(`${name} ${process}`)),
-		Option.map(entry => entry.source),
+		// A white mark needs a dark backing on a light chip; the backing clears in dark mode.
+		Option.map(entry =>
+			Boolean.match(entry.pale, {
+				onFalse: () => entry.source,
+				onTrue: () =>
+					`data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+						`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><style>:root{color-scheme:light dark}rect{fill:light-dark(${palettes.light.ink},transparent)}</style><rect width="48" height="48" rx="10"/><image href="${entry.source}" width="48" height="48" preserveAspectRatio="xMidYMid meet"/></svg>`
+					)}`
+			})
+		),
 		Option.getOrUndefined
 	)
 
@@ -78,13 +87,14 @@ function cover<H, C, S>(host: H, ui: DeployUi<H, C, S>, item: InventoryItem, siz
 
 type ListApp = DeployScreen['list'][number]
 
-export function filteredInventory(screen: DeployScreen, matches: (text: string) => boolean) {
+export function filteredInventory(screen: DeployScreen, filter: {matches: (text: string) => boolean; value: string}) {
 	return {
 		...screen,
-		list: Array.filter(screen.list, app => matches(`${app.item.name} ${app.title} ${app.line}`)),
+		list: Array.filter(screen.list, app => filter.matches(`${app.item.name} ${app.title} ${app.line}`)),
 		machine: Option.getOrUndefined(
-			Option.filter(Option.fromUndefinedOr(screen.machine), machine => matches(machine.name))
-		)
+			Option.filter(Option.fromUndefinedOr(screen.machine), machine => filter.matches(machine.name))
+		),
+		searching: String.isNonEmpty(String.trim(filter.value))
 	}
 }
 
@@ -102,7 +112,7 @@ function rowActions(screen: DeployScreen, app: ListApp) {
 
 export function listRows<H, C, S>(
 	host: H,
-	screen: DeployScreen,
+	screen: DeployScreen & {readonly searching?: boolean},
 	active: Selection['id'],
 	roomy: boolean,
 	ui: DeployUi<H, C, S>
@@ -159,7 +169,19 @@ export function listRows<H, C, S>(
 		...sectionRows(host, ui, 'problems', '', Array.map(problems, row)),
 		...Array.flatMap(SECTIONS, title => sectionRows(host, ui, title, title, Array.map(sections[title] ?? [], row)))
 	]
-	if (Array.isReadonlyArrayEmpty(screen.list)) return [...rows, ui.notice(host, 'No apps')]
+	if (Array.isReadonlyArrayEmpty(screen.list)) {
+		if (screen.machine !== undefined) return rows
+		return [
+			...rows,
+			ui.notice(
+				host,
+				Boolean.match(screen.searching === true, {
+					onFalse: Function.constant('No apps'),
+					onTrue: Function.constant('No matches')
+				})
+			)
+		]
+	}
 	return rows
 }
 

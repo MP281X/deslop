@@ -297,7 +297,7 @@ function scopeSamples(base: string, cookie: string, operations: number, socketSt
 				return yield* MeasureError.make({message: 'The initial Scope projection did not contain the fixture'})
 			}
 			const read = client('telemetry.searchLogs', {
-				app: AppName.make('trips'),
+				app: Option.some(AppName.make('trips')),
 				range: '24h',
 				text: 'fixture reservation'
 			})

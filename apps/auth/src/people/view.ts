@@ -1,7 +1,7 @@
 import {Array, Boolean, Filter, Function, Option, String, pipe} from 'effect'
 
 import type {Selection, SheetOptions, ToolbarOptions} from '@deslop/components/model'
-import {workspace} from '@deslop/components/shell'
+import type {workspace} from '@deslop/components/shell'
 import {colors, styles} from '@deslop/components/styles'
 
 import type {AuthUi, Kind} from '#view'
@@ -55,11 +55,12 @@ const rows = {
 						),
 						item: {
 							id: row.item.id,
-							line: Boolean.match(session.device === 'Browser', {
-								onFalse: () => session.device,
-								onTrue: Function.constant('')
-							}),
-							title: session.browser,
+							line: pipe(
+								[session.browser, session.device !== 'Browser' && session.device],
+								Array.filter(String.isString),
+								Array.join(' · ')
+							),
+							title: session.address,
 							trailing: pipe(
 								[current && 'This browser', session.activity],
 								Array.filter(String.isString),
@@ -186,10 +187,13 @@ export function entryView<H, C, S>(
 		if (entry.filtered === true && listed !== undefined) {
 			return ui.view(host, {style: styles.rows}, [
 				ui.notice(host, entry.text),
-				ui.button(host, {
-					label: 'Clear filter',
-					press: (el, event) => listed.choose(el, event, Function.constant('all'))
-				})
+				// The notice insets its text 12px, so the button starts where that text does.
+				ui.view(host, {style: {paddingInlineStart: 12}}, [
+					ui.button(host, {
+						label: 'Clear filter',
+						press: (el, event) => listed.choose(el, event, Function.constant('all'))
+					})
+				])
 			])
 		}
 		return Boolean.match(ui.mark === undefined, {
@@ -216,10 +220,14 @@ function groupView<H, C, S>(
 		{key: group.title, style: {overflowWrap: 'anywhere'}},
 		Array.map(group.entries, entry => entryView(host, ui, entry, reload, listed, compact))
 	)
-	if (compact) return content
 	if (group.title === 'Sessions' && ui.sessionsHeading !== undefined) {
-		return ui.view(host, {key: group.title, style: {gap: 8}}, [ui.sessionsHeading(), content])
+		return ui.view(host, {key: group.title, style: {display: 'flex', flexDirection: 'column', gap: 8}}, [
+			ui.sessionsHeading(host),
+			content
+		])
 	}
+	if (compact) return content
+	if (group.title === 'Sessions') return ui.section(host, 'Browser sessions', content)
 	return ui.section(host, group.title, content)
 }
 
@@ -305,7 +313,7 @@ export function directoryOptions<H, C, S>(
 				content: detailView(host, ui, detail, screen.reload, {
 					cold: ui.hideColdPerson === true && screen.loading,
 					compact,
-					showPerson: !compact && (ui.mark !== undefined || detail.person?.item.id !== screen.id)
+					showPerson: ui.mark !== undefined || detail.person?.item.id !== screen.id
 				}),
 				state: {state: 'ready'},
 				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
@@ -378,8 +386,4 @@ export function directoryOptions<H, C, S>(
 			)
 		)
 	}
-}
-
-export function directory<H, C, S>(host: H, screen: Kind<'directory'>, ui: AuthUi<H, C, S>, compact: boolean) {
-	return workspace(host, ui, screen, directoryOptions(host, screen, ui, compact))
 }

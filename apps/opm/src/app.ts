@@ -9,7 +9,7 @@ import {goBack, openItem, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {RetryCatalogue, saveProgress} from '#reads'
+import {RepairChapter, RetryCatalogue, saveProgress} from '#reads'
 import type {Save} from '#reads'
 
 import {ChapterKey, Series, keyOf} from '#chapters/contract.ts'
@@ -32,7 +32,14 @@ import {denied} from '#offline/screen.ts'
 import {imageOf, mountedPage, moved, visibleSaves} from '#reader/screen.ts'
 
 const SCROLL = {scroll: false} as const
-type Step = Component.Step<Model, Message, never, Save | RetryCatalogue>
+type Step = Component.Step<Model, Message, never, RepairChapter | RetryCatalogue | Save>
+
+// A cover's load settles only while its row is visible and still shows that source.
+function coverShown(model: Model, cover: {readonly id: ChapterKey; readonly src: string}) {
+	return (
+		Array.contains(model.coverWindow?.visible ?? [], cover.id) && Option.contains(coverOf(model, cover.id), cover.src)
+	)
+}
 
 const HOME = OpmRoute.Library({params: {}, search: {}})
 
@@ -160,13 +167,20 @@ const Screen = Component.define({
 			if (next.id === 'previous-page') return movePage($, -1)
 			return $.model
 		},
+		CoverFailed: ($, next) => {
+			if (!coverShown($.model, next)) return $.model
+			const failed = $.evolve({
+				covers: HashMap.set($.model.covers, next.id, next.src),
+				failed: HashSet.add($.model.failed, next.src)
+			})
+			const entry = Option.getOrUndefined(HashMap.get($.model.library.entries, next.id))
+			if (entry === undefined) return failed
+			return failed.run(
+				Command.asNoop(RepairChapter.make({chapter: {number: entry.number, series: entry.series}, src: next.src}))
+			)
+		},
 		CoverSettled: ($, next) => {
-			if (
-				!Array.contains($.model.coverWindow?.visible ?? [], next.id) ||
-				!Option.contains(coverOf($.model, next.id), next.src)
-			) {
-				return $.model
-			}
+			if (!coverShown($.model, next)) return $.model
 			return $.evolve({covers: HashMap.set($.model.covers, next.id, next.src)})
 		},
 		CoversVisible: ($, next) => {

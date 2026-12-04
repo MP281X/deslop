@@ -61,7 +61,7 @@ export function NativeProcessHistory<M>(
 	system: ExpoUi
 ) {
 	const plot = processPlot(options)
-	const marks = processClock(options.range)
+	const marks = processClock()
 	const axes = [plot.start, (plot.start + plot.end) / 2, plot.end]
 	const palette = palettes[scheme]
 	const styles = nativeStyles(scheme)
@@ -185,9 +185,7 @@ export function NativeProcessHistory<M>(
 					),
 					h.text.style(styles.scale).children(`Disk · ${options.name} (machine-wide)`)
 				),
-				options.history !== undefined &&
-					Array.isArrayEmpty(plot.frames) &&
-					h.text.style(styles.line).children('No process readings in this range'),
+				Array.isArrayEmpty(plot.frames) && h.text.style(styles.line).children('No process readings'),
 				Array.map(options.rows, row => {
 					const usage = meterValues(read, row.track, maximum)
 					return h.view

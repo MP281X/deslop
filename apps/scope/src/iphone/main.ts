@@ -46,8 +46,8 @@ const App = scopeApp(true)(Native.vocabulary, (h, workspace) =>
 			key: 'inspector-pose',
 			view: pose =>
 				SourceBrowser(h, {
-					key: `source:${workspace.source ?? ''}:${workspace.range}`,
-					props: {app: workspace.source, range: workspace.range},
+					key: `source:${workspace.directorySource ?? ''}:${workspace.range}`,
+					props: {app: workspace.directorySource, range: workspace.range},
 					view: filter => {
 						const ring = nativeColor(scheme, colors.outline)
 						const chart = Boolean.match(workspace.detail.state === 'ready', {

@@ -359,15 +359,25 @@ export function sideOf(service: ServiceName | AppName, value: Runtime) {
 export type SpanFailure = typeof SpanFailure.Type
 export const SpanFailure = Schema.Struct(Struct.pick(Span.fields, ['error', 'exception']))
 
+export type LogLevel = typeof LogLevel.Type
+export const LogLevel = Schema.Literals(['debug', 'error', 'info', 'trace', 'warn'])
+
 export type SourceLogQuery = typeof SourceLogQuery.Type
-export const SourceLogQuery = Schema.Struct({app: AppName, range: TimeFrame, text: Schema.NonEmptyString})
+// None searches every app.
+export const SourceLogQuery = Schema.Struct({
+	app: Schema.OptionFromOptionalKey(AppName),
+	range: TimeFrame,
+	text: Schema.NonEmptyString
+})
 export type SourceLog = typeof SourceLog.Type
 export const SourceLog = Schema.Struct({
 	id: LogId,
+	level: LogLevel,
 	message: Schema.String,
 	operation: Schema.String,
 	span: Schema.OptionFromNullOr(SpanId),
 	spanName: Schema.OptionFromNullOr(Schema.String),
+	time: StoredLog.fields.time,
 	trace: Schema.OptionFromNullOr(TraceId)
 })
 

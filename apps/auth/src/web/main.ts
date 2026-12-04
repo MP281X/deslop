@@ -1,6 +1,6 @@
-import {Boolean, Effect, Function, Layer, Option, Schema, Stream, pipe} from 'effect'
+import {Boolean, Effect, Function, Layer, Option, Stream, pipe} from 'effect'
 
-import {Component, Router, UiSchema} from 'effect/ui'
+import {Router} from 'effect/ui'
 import type {View} from 'effect/ui'
 import {BrowserHost, Html} from 'effect/ui/html'
 
@@ -16,9 +16,8 @@ import {Shell} from '@deslop/runtime/client/shell'
 import {leaveForSignIn} from '@deslop/runtime/web/client'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
-import {AuthApp} from '#app'
 import {ReturnTo, StartSignIn, AuthRoute, layerAuth} from '#reads'
-import {Workspace} from '#view'
+import {AuthApp, Workspace} from '#view'
 import type {AuthUi, LineRole} from '#view'
 
 import {marks} from '#identity/view.ts'
@@ -95,22 +94,6 @@ const drawing: Omit<AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Cont
 	}
 }
 
-const SessionAction = UiSchema.TaggedEnum({Ask: {}, Cancel: {}})
-const Prompt = Component.define({
-	message: SessionAction,
-	model: Schema.Boolean,
-	name: 'EndWebSession',
-	restore: false
-}).make({
-	init: Function.constFalse,
-	parts: (p, asking) => ({
-		ask: p.part((el, event: string) => el.on(event, SessionAction.Ask())),
-		asking,
-		cancel: p.part((el, event: string) => el.on(event, SessionAction.Cancel()))
-	}),
-	update: {Ask: $ => $.set(true), Cancel: $ => $.set(false)}
-})
-
 const App = AuthApp(
 	Html.vocabulary,
 	(h, screen) =>
@@ -122,39 +105,27 @@ const App = AuthApp(
 				device: (host, id, session, current, draw) => {
 					const row = draw()
 					if (current) return row
-					return Prompt(host, {
-						key: id,
-						view: prompt =>
-							host.div.children(
-								components.rowWithAction(
-									host,
-									id,
-									row,
-									prompt
-										.ask(
-											host.button
-												.class('design-control design-icon-control')
-												.attrs({
-													'aria-label': `End session: ${sessionDescription(session, current)}`,
-													title: 'End session',
-													type: 'button'
-												}),
-											'click'
-										)
-										.children(Icon(host, 'xmark', 14))
-								),
-								prompt.asking &&
-									components.message(host, `End session? ${sessionDescription(session, current)}`, [
-										components.button(host, {label: 'Cancel', press: prompt.cancel}),
-										components.button(host, {
-											destructive: true,
-											label: 'End session',
-											press: (el, event) => screen.endSession(prompt.cancel(el, event), event, id)
-										})
-									])
+					return components.rowWithAction(
+						host,
+						id,
+						row,
+						screen
+							.endingAsk(
+								host.button
+									.class('design-control design-icon-control')
+									.attrs({
+										'aria-label': `End session: ${sessionDescription(session, current)}`,
+										title: 'End session',
+										type: 'button'
+									}),
+								'click',
+								id,
+								sessionDescription(session, current)
 							)
-					})
+							.children(Icon(host, 'xmark', 14))
+					)
 				},
+				sessionsHeading: host => components.text(host, workbenchStyles.groupHeading, 'Browser sessions'),
 				...readLayouts<never>(screen.stale),
 				listDetail: (host, options) =>
 					ListDetail(host, {

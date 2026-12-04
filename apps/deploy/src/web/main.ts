@@ -129,7 +129,7 @@ const App = DeployApp(Html.vocabulary, (h, screen) =>
 					ListFilter(host, {
 						key: 'inventory-filter',
 						view: filter => {
-							const inventory = filteredInventory(screen, filter.matches)
+							const inventory = filteredInventory(screen, filter)
 							const services = Array.filter(inventory.list, app => app.item.kind === 'service' && !app.job)
 							const selected = Option.getOrUndefined(Array.findFirst(services, app => app.id === screen.selection.id))
 							const traces = Option.flatMap(Option.fromUndefinedOr(screen.detail), app => tracesSite(app, screen.range))
@@ -158,6 +158,7 @@ const App = DeployApp(Html.vocabulary, (h, screen) =>
 								detail,
 								detailBarEnd: Option.getOrUndefined(Option.map(traces, site => Site(host, site))),
 								headingInBar: true,
+								keepListBodyVisible: screen.detail === undefined,
 								list: {
 									...options.list,
 									commands: Array.map(
@@ -185,7 +186,7 @@ const App = DeployApp(Html.vocabulary, (h, screen) =>
 				h.aside
 					.class('design-log-tail')
 					.attr('aria-label', screen.tail.label)
-					.children(h.h2.children('Logs'), h.pre.children(screen.tail.text))
+					.children(h.h2.children('Logs'), drawing.logs(h, screen.tail.text))
 		)
 )
 

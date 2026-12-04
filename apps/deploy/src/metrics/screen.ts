@@ -233,32 +233,21 @@ function peaks(distributions: readonly Option.Option<Distribution>[]) {
 }
 
 function sampledWorkloads(history: MachineHistory) {
+	// Each kind of reading covers its own measured time; the chart's point spans the time they share.
 	const spans = {
-		cpu: Array.map(history.samples, (sample, index) => sampleSpan(history.samples, sample, index, sample.cpuCoverage)),
+		cpu: Array.map(history.samples, (sample, index) =>
+			sampleSpan(history.samples, sample, index, Duration.min(sample.cpuCoverage, sample.appsCoverage))
+		),
 		memory: Array.map(history.samples, (sample, index) =>
-			sampleSpan(history.samples, sample, index, sample.memoryCoverage)
+			sampleSpan(history.samples, sample, index, Duration.min(sample.memoryCoverage, sample.appsCoverage))
 		)
 	}
 	const cpu = Array.map(history.samples, (sample: Sample) => {
-		if (
-			!Duration.isPositive(sample.cpuCoverage) ||
-			!Duration.equals(sample.cpuCoverage, sample.memoryCoverage) ||
-			!Duration.equals(sample.cpuCoverage, sample.appsCoverage)
-		) {
-			return Option.none()
-		}
+		if (!Duration.isPositive(sample.cpuCoverage) || !Duration.isPositive(sample.appsCoverage)) return Option.none()
 		const apps = Option.getOrUndefined(sample.apps)
 		const total = Option.getOrUndefined(sample.cpu)
 		if (apps === undefined || total === undefined) return Option.none()
-		const measured = Option.getOrUndefined(
-			Option.all(
-				Array.map(apps, app => {
-					if (!Option.containsWith(Duration.equals)(app.cpuCoverage, sample.cpuCoverage)) return Option.none()
-					return Option.map(app.cpu, value => [app.id, value] as const)
-				})
-			)
-		)
-		if (measured === undefined) return Option.none()
+		const measured = Array.getSomes(Array.map(apps, app => Option.map(app.cpu, value => [app.id, value] as const)))
 		const system = total - Number.sumAll(Array.map(measured, entry => entry[1]))
 		if (!(system >= -1e-9)) return Option.none()
 		return Option.some({apps: Record.fromEntries(measured), system: Number.max(0, system)} satisfies Distribution)
@@ -270,7 +259,7 @@ function sampledWorkloads(history: MachineHistory) {
 				() =>
 					sample.memoryTotal > 0 &&
 					Duration.isPositive(sample.memoryCoverage) &&
-					Duration.equals(sample.appsCoverage, sample.memoryCoverage)
+					Duration.isPositive(sample.appsCoverage)
 			),
 			Option.map(apps => {
 				const total = Number.clamp((sample.memoryUsed / sample.memoryTotal) * 100, {maximum: 100, minimum: 0})

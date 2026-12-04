@@ -265,7 +265,7 @@ it('keeps large workloads named, combines small ones and measures the remainder 
 	assert.deepStrictEqual(focused.bins[0]?.values, [15, 2, 1, 22])
 })
 
-it('leaves missing app, CPU and incompatible totals blank, without treating measured empty apps as unknown', () => {
+it('plots partial readings over the span they share, leaving unknown apps and incompatible totals blank', () => {
 	const usage = workloadUsage(
 		machineHistory([
 			sample(1000, [app(large, 180, 15)]),
@@ -280,11 +280,14 @@ it('leaves missing app, CPU and incompatible totals blank, without treating meas
 	assert.isDefined(usage)
 	assert.deepStrictEqual(workloadSeries(usage, 'cpu').bins, [
 		{at: 1000, from: 0, values: [15, 25]},
+		{at: 3000, from: 2000, values: [15, 25]},
+		{at: 4000, from: 3000, values: [0, 40]},
+		{at: 5000, from: 4000, values: [0, 40]},
 		{at: 9000, from: 8000, values: [0, 40]}
 	])
 	assert.deepStrictEqual(
 		Array.map(workloadSeries(usage, 'memory').bins, bin => bin.at),
-		[1000, 3000, 4000, 6000, 9000]
+		[1000, 3000, 4000, 5000, 6000, 9000]
 	)
 })
 

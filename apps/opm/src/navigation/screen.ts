@@ -179,6 +179,9 @@ export function chapterParts(
 		...chapters,
 		choose: p.part(chooseToolbar<Message>(Message.Chosen)),
 		clearSearch: p.part((el, event: string) => el.on(event, Message.SearchText({series: chapters.series, text: ''}))),
+		coverFailed: p.part((el, event: string, id: ChapterKey, src: string) =>
+			el.on(event, Message.CoverFailed({id, src}))
+		),
 		coverRange: p.part((el, id: string, rows: readonly (readonly ChapterKey[])[]) =>
 			el.on('windowChange', payload => {
 				if (!Schema.is(CoverRange)(payload) || payload.first < 0) return undefined
@@ -189,6 +192,8 @@ export function chapterParts(
 			})
 		),
 		failed,
+		// The art URLs that failed, for the index's covers and the reader's pages alike.
+		failedArt: model.failed,
 		gesture: p.part((el, event: string) =>
 			el.on(event, payload => {
 				if (event === 'press') return Message.Gesture({dx: 0, dy: 0})
@@ -308,6 +313,10 @@ export function imaged(index: number, src: string, aspect: number) {
 
 export function visibleCovers(id: string, visible: readonly ChapterKey[]) {
 	return Message.CoversVisible({id, visible})
+}
+
+export function coverFailed(id: ChapterKey, src: string) {
+	return Message.CoverFailed({id, src})
 }
 
 export function coverSettled(id: ChapterKey, src: string) {

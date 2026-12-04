@@ -2,7 +2,6 @@ import {Array, Boolean, DateTime, Function, HashMap, Number, Option, Schema, pip
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {axisPosition, historyPoints, PERCENT, pointReadout} from '@deslop/components/chart'
 import {countOf, usdOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -12,10 +11,10 @@ import {AiUsageWindow, Month, SpendSource} from './contract.ts'
 import type {AiKeyUsageWindow, AiUsageBreakdown, AiUsageBucket} from './contract.ts'
 
 import {providerName} from '#ai-proxy/screen.ts'
-import {bucketReadings, seriesOf, usageWindow} from '#usage/screen.ts'
+import {bucketReadings, chartRuler, seriesOf, usageWindow} from '#usage/screen.ts'
 
 const PAYERS = {
-	balance: 'Zen balance',
+	balance: 'OpenCode balance',
 	byok: 'BYOK',
 	free: 'Free',
 	go: 'Go',
@@ -61,16 +60,16 @@ function costOf(value: number, uncertain: boolean) {
 	return usdOf(value)
 }
 
-function costNote(count: number, label: string) {
+// A count of calls, whichever grammar the amount needs.
+function costNote(count: number, one: string, many: string) {
 	return pipe(
 		count,
 		Option.liftPredicate(value => value > 0),
-		Option.map(value => `${countOf(value)} ${label}`)
+		Option.map(value => `${countOf(value)} ${Boolean.match(value === 1, {onFalse: () => many, onTrue: () => one})}`)
 	)
 }
 
 export function payerName(payer: SpendSource) {
-	if (payer === 'balance') return 'OpenCode balance'
 	return PAYERS[payer]
 }
 
@@ -114,12 +113,12 @@ export function payerRows(window: AiUsageWindow) {
 				id: total.spendSource,
 				line: Array.join(
 					Array.getSomes([
-						costNote(total.estimatedCalls, 'estimated'),
-						costNote(total.unknownCostCalls, 'missing cost')
+						costNote(total.estimatedCalls, 'estimated call', 'estimated calls'),
+						costNote(total.unknownCostCalls, 'call with missing cost', 'calls with missing cost')
 					]),
 					' · '
 				),
-				title: PAYERS[total.spendSource],
+				title: payerName(total.spendSource),
 				trailing: costOf(total.costUsd, uncertainCost(total))
 			},
 			...usageWindow(window.range),
@@ -167,61 +166,6 @@ export function providerTotals(window: AiUsageWindow) {
 	)
 }
 
-function costPlot(options: Parameters<typeof historyPoints>[0], missing: readonly boolean[]) {
-	const peak = Array.reduce(options.readings, 0, (max, reading) =>
-		Number.max(max, Option.getOrElse(reading.value, Function.constant(0)))
-	)
-	const span = Boolean.match(peak > 0, {onFalse: Function.constant(1), onTrue: () => peak})
-	// Idle buckets are observed zero spend; an incomplete bucket breaks the line on both sides.
-	const positions = Array.map(options.readings, (reading, index) => {
-		const left = axisPosition(reading.from, options.now, options.duration)
-		const right = axisPosition(reading.time, options.now, options.duration)
-		return {
-			complete: missing[index] === false,
-			point: Option.getOrUndefined(
-				pipe(
-					reading.value,
-					Option.filter(() => right > left),
-					Option.map(value => ({x: (left + right) / 2, y: PERCENT * (1 - value / span)}))
-				)
-			)
-		}
-	})
-	const lines = Array.flatMap(positions, (position, index) => {
-		const previous = positions[index - 1]
-		if (
-			!position.complete ||
-			position.point === undefined ||
-			previous?.complete !== true ||
-			previous.point === undefined
-		) {
-			return []
-		}
-		return [{from: previous.point, to: position.point}]
-	})
-	return {
-		dots: Array.getSomes(
-			Array.map(positions, position =>
-				Option.filter(Option.fromUndefinedOr(position.point), value => value.y < PERCENT)
-			)
-		),
-		key: options.pointKey,
-		lines,
-		max: Boolean.match(peak > 0, {onFalse: Function.constant(''), onTrue: () => usdOf(peak)}),
-		points: Array.map(historyPoints(options), point => ({
-			...point,
-			left: Option.match(Option.fromUndefinedOr(point.span), {
-				onNone: () => point.left,
-				onSome: interval => (interval.left + interval.right) / 2
-			})
-		})),
-		ruler: options.ruler,
-		scale: span,
-		summary: options.summary,
-		zero: usdOf(0)
-	}
-}
-
 export function keyChart(window: AiKeyUsageWindow, period: TimeFrame) {
 	const total = amounts(window.report.series)
 	const hasMeasuredCost = Array.some(window.report.series, row => row.costUsd > 0 || row.unknownCostCalls === 0)
@@ -230,43 +174,56 @@ export function keyChart(window: AiKeyUsageWindow, period: TimeFrame) {
 		const rows = byTime[`${DateTime.toEpochMillis(at)}`] ?? []
 		return {...amounts(rows), missingCost: Array.some(rows, row => row.unknownCostCalls > 0)}
 	})
-	const readings = bucketReadings(
+	// Idle buckets are observed zero spend; an incomplete bucket breaks the line on both sides.
+	const costReadings = bucketReadings(
 		window.range,
 		Array.map(buckets, bucket => Option.liftPredicate(bucket.costUsd, cost => cost > 0 || !bucket.missingCost))
 	)
+	const peak = Array.reduce(costReadings, 0, (max, reading) =>
+		Number.max(max, Option.getOrElse(reading.value, Function.constant(0)))
+	)
+	const windowRange = usageWindow(window.range)
+	const ruler = chartRuler(period, window.range)
 	return {
-		cost: costPlot(
-			{
-				...usageWindow(window.range),
-				empty: 'No measured cost',
-				pointKey: `key:${period}:cost`,
-				pointLabel: 'Cost',
-				pointPrefix: '$',
-				readings: Array.zipWith(readings, buckets, (reading, bucket) => ({
-					...reading,
-					approximate: bucket.costUncertain
-				})),
-				restarts: [],
-				ruler: [DateTime.formatUtc(window.range.from, {day: 'numeric', month: 'short'}), 'Now'],
-				summary: Boolean.match(hasMeasuredCost, {
-					onFalse: Function.constant('Unknown'),
-					onTrue: () => costOf(total.costUsd, total.costUncertain)
-				}),
-				title: 'Cost',
-				unit: ''
-			},
-			Array.map(buckets, bucket => bucket.missingCost)
-		),
+		cost: {
+			...windowRange,
+			empty: 'No measured cost',
+			// Dollars keep their own peak; an all-zero series still reads in cents.
+			max: Number.max(peak, 0.04),
+			pointKey: `key:${period}:cost`,
+			pointLabel: 'Cost',
+			pointPrefix: '$',
+			// An unmeasured cost shows the empty chart, never a flat zero from empty buckets.
+			readings: Boolean.match(hasMeasuredCost, {
+				onFalse: Array.empty,
+				onTrue: () =>
+					Array.zipWith(costReadings, buckets, (reading, bucket) => ({...reading, approximate: bucket.costUncertain}))
+			}),
+			restarts: [],
+			ruler,
+			summary: Boolean.match(hasMeasuredCost, {
+				onFalse: Function.constant('Unknown'),
+				onTrue: () => costOf(total.costUsd, total.costUncertain)
+			}),
+			title: 'Cost',
+			unit: ''
+		},
 		hasCalls: Array.isReadonlyArrayNonEmpty(window.report.series),
-		hasMeasuredCost,
 		key: window.report.key,
-		tokens: {label: tokenTotal(total), values: Array.map(buckets, row => row.tokens)}
+		tokens: {
+			...windowRange,
+			empty: 'No tokens',
+			pointKey: `key:${period}:tokens`,
+			pointLabel: 'Tokens',
+			readings: bucketReadings(
+				window.range,
+				Array.map(buckets, bucket => bucket.tokens)
+			),
+			restarts: [],
+			ruler,
+			summary: tokenTotal(total),
+			title: 'Tokens',
+			unit: ''
+		}
 	}
-}
-
-export type KeyCost = ReturnType<typeof costPlot>
-
-export function costReadout(point: Parameters<typeof pointReadout>[0], chart: KeyCost) {
-	const readout = pointReadout(point, chart.scale)
-	return `${readout.time} · ${Array.join(readout.values, ', ')}`
 }

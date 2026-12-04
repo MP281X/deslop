@@ -9,7 +9,7 @@ import {Icon} from '@deslop/components/web'
 
 import type {ScopeScreen} from '#app'
 
-import {TimelineRow, milliseconds, timelineOf} from './screen.ts'
+import {TimelineRow, figureOf, milliseconds, timelineOf} from './screen.ts'
 
 import {sourceMark} from '#operations/view.ts'
 import {appName, locatorOf, spanKey} from '#telemetry/contract.ts'
@@ -124,7 +124,7 @@ export function webTimeline(host: Html.H<never>, screen: ScopeScreen, chart: Cha
 								.style({'--left': `${mark.left * 100}%`, '--width': `${mark.width * 100}%`})
 						)
 					),
-				host.span.class('design-time-figure').children(value),
+				host.span.class('design-time-figure').children(figureOf(row.ms)),
 				Option.getOrUndefined(Option.map(error, reason => host.span.class('design-time-error').children(reason)))
 			)
 	})

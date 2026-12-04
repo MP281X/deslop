@@ -143,7 +143,7 @@ export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
 														)
 												),
 											h.p
-												.class('text-muted-foreground font-mono text-xs tabular-nums sm:text-right')
+												.class('text-muted-foreground font-mono text-xs tabular-nums whitespace-nowrap sm:text-right')
 												.children(job.period)
 										),
 									h.ul

@@ -263,7 +263,6 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		})),
 		Option.getOrUndefined
 	)
-	const id = noteOf(state.route)
 	const queue = queueRead(state)
 	const searching = !String.isEmpty(searchQuery(state))
 	const pointKey = `${state.search.revision}:${state.kind ?? ''}:${state.tag ?? ''}`
@@ -331,7 +330,6 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 				onFalse: () => AsyncResult.isInitial(state.detail),
 				onTrue: () => AsyncResult.isInitial(queue)
 			}),
-		detailMissing: id !== undefined && Option.exists(AsyncResult.value(state.detail), NoteDetail.isAnyOf(['Missing'])),
 		draft: state.draft,
 		failed:
 			!isSavedRead(state.notes) &&

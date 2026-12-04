@@ -183,17 +183,22 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 		const sourceLogs = SqlSchema.findAll({
 			Request: Schema.Struct({
 				cutoff: LatencyQuery.fields.cutoff,
-				services: Schema.Array(Span.fields.service),
+				services: Schema.OptionFromNullOr(Schema.Array(Span.fields.service)),
 				text: Schema.String
 			}),
-			Result: SourceLog,
+			Result: Schema.Struct({...Struct.omit(SourceLog.fields, ['level']), severity: Schema.Int}),
 			execute: query => sql`
-				SELECT logs.id, logs.message, traces.name AS operation,
+				SELECT logs.id, logs.message, logs.severity, logs.time, traces.name AS operation,
 					nullif(lower(hex(traces.traceId)), '') AS trace, nullif(lower(hex(named.span)), '') AS span, named.name AS spanName
 				${telemetry.fragments.logFrom}
 				LEFT JOIN spans AS named ON named.trace = logs.trace AND named.span = logs.span
-				WHERE resources.service IN ${sql.in(query.services)} AND logs.time >= ${query.cutoff}
-					AND logs.id IN (SELECT rowid FROM log_search WHERE log_search MATCH ${`message : ${phrase(query.text)}`})
+				WHERE ${sql.and([
+					...Array.getSomes([
+						Option.map(Option.fromNullOr(query.services), services => sql`resources.service IN ${sql.in(services)}`)
+					]),
+					sql`logs.time >= ${query.cutoff}`,
+					sql`logs.id IN (SELECT rowid FROM log_search WHERE log_search MATCH ${`message : ${phrase(query.text)}`})`
+				])}
 				ORDER BY logs.time DESC, logs.id LIMIT 50
 			`
 		})
@@ -335,9 +340,12 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				} satisfies LogsAnswer
 			}, asTelemetryError),
 			sourceLogs: Effect.fn('Search.sourceLogs')(function* (input: SourceLogQuery) {
-				const services = Option.getOrElse(yield* servicesOf(Option.some(input.app)), Array.empty<ServiceName>)
-				if (Array.isReadonlyArrayEmpty(services)) return []
-				return yield* sourceLogs({cutoff: rangeStart(input.range, yield* DateTime.now), services, text: input.text})
+				const services = yield* servicesOf(input.app)
+				if (Option.exists(services, Array.isReadonlyArrayEmpty)) return []
+				return Array.map(
+					yield* sourceLogs({cutoff: rangeStart(input.range, yield* DateTime.now), services, text: input.text}),
+					row => ({...row, level: levelOf(row.severity)})
+				)
 			}, asTelemetryError)
 		}
 	})

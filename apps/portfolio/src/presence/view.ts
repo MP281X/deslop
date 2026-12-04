@@ -75,7 +75,7 @@ export function ProfilePage(host: PresenceHost, keepContactCvVisible: Mount.Issu
 							AsyncResult.isFailure(model.scene) && Option.isSome(AsyncResult.value(model.scene))
 						),
 						h.div
-							.class('sm:mouse:contents hidden print:hidden')
+							.class('mouse:contents hidden print:hidden')
 							.children(
 								Cursor(
 									h,

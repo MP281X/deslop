@@ -185,6 +185,12 @@ export function milliseconds(ms: number) {
 	return `${Number.round(ms, 1)}`
 }
 
+// A waterfall figure its column fits: milliseconds, or seconds past ten where four digits would truncate.
+export function figureOf(ms: number) {
+	if (ms > 10_000) return `${Number.round(ms / 1000, 1)} s`
+	return milliseconds(ms)
+}
+
 export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Duration, flat: boolean) {
 	const whole = {end: Duration.toMillis(duration), start: 0}
 	const sources = pipe(
