@@ -55,7 +55,7 @@ it('shows existing artwork only for exact executable names and no mark for an un
 	assert.strictEqual(rows[0]?.memory, '25 MiB')
 })
 
-it('joins meters and process stacks on measured time without filling earlier process history from machine rows', () => {
+it('joins meters and process stacks on one hour without filling earlier process history from machine rows', () => {
 	const now = DateTime.makeUnsafe(900_000_000)
 	const prior = DateTime.subtractDuration(now, Duration.days(2))
 	const at = DateTime.subtractDuration(now, Duration.seconds(5))
@@ -106,11 +106,12 @@ it('joins meters and process stacks on measured time without filling earlier pro
 		rows: []
 	})
 	const selected = processReadout(plot)
+	assert.strictEqual(plot.end - plot.start, Duration.toMillis(Duration.hours(1)))
 	assert.deepStrictEqual(selected.values, ['25 MiB', '—', '—'])
 	assert.strictEqual(selected.at, DateTime.toEpochMillis(at))
 	assert.strictEqual(meterValues(selected, 'fixture-worker', {cpu: 100, memory: 25 * 1024 ** 2}).cpu.text, '—')
 	const older = processReadout(plot, (DateTime.toEpochMillis(prior) - 500 - plot.start) / (plot.end - plot.start))
-	assert.deepStrictEqual(older.values, ['—', '—', '50%'])
+	assert.deepStrictEqual(older.values, ['—', '—', '—'])
 	assert.isEmpty(plot.columns[1]?.spans ?? [])
 	assert.isAbove(stackGeometry(pipe(plot.columns, Array.head, Option.getOrThrow), plot)[0]?.left ?? 0, 98)
 })

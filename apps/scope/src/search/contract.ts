@@ -7,6 +7,7 @@ import {
 	Log,
 	LogCursor,
 	LogId,
+	LogLevel,
 	LogPage,
 	Side,
 	Span,
@@ -46,9 +47,6 @@ export const ATTRIBUTE_VALUE = Schema.Union([Schema.String, Schema.Finite, Schem
 export type ToolAttributes = typeof ToolAttributes.Type
 // The tools' attributes: primitive values only, without what only repeats the row.
 export const ToolAttributes = Schema.Record(Schema.String, ATTRIBUTE_VALUE)
-
-export type LogLevel = typeof LogLevel.Type
-export const LogLevel = Schema.Literals(['debug', 'error', 'info', 'trace', 'warn'])
 
 export type CompactLog = typeof CompactLog.Type
 export const CompactLog = Schema.Struct({

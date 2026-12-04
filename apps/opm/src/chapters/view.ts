@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {Array, Boolean, Function, Option, String} from 'effect'
 
 import type {PaletteAction, ToolbarAction} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
@@ -58,7 +58,15 @@ export function chapterRows<H, C, S>(host: H, screen: OpmScreen, ui: ChapterDraw
 				return ui.row(host, {
 					active: row.active,
 					cover: ui.cover(host, screen, row),
-					item: {id: entry.id, line: row.date, title: entry.label},
+					// An undated row keeps the date line's height, so its title sits level with dated rows.
+					item: {
+						id: entry.id,
+						line: Boolean.match(String.isEmpty(row.date), {
+							onFalse: () => row.date,
+							onTrue: Function.constant('\u00a0')
+						}),
+						title: entry.label
+					},
 					muted: row.muted,
 					select: (el, event) => entry.press(el, event),
 					trailing:

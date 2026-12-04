@@ -6,7 +6,7 @@ import {BrowserHost, Html} from 'effect/ui/html'
 
 import type {PaneLeaf, ToolbarAction} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
-import {Icon, ListDetail, webStyle} from '@deslop/components/web'
+import {Icon, ListDetail, Segmented, webStyle} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
@@ -50,6 +50,23 @@ const NavigateSpans = Mount.makeStream(
 		)
 )
 
+// The app filter scrolls sideways: bring the chosen chip into view, including a deep link's once the apps arrive.
+function revealActiveApp(node: HTMLElement) {
+	node.querySelector('[aria-pressed="true"]')?.scrollIntoView({block: 'nearest', inline: 'nearest'})
+}
+
+const RevealActiveApp = Mount.makeStream(
+	'RevealScopeApp',
+	{args: {count: Schema.Int, id: Schema.optional(Schema.String)}},
+	(node: HTMLElement, _initial, changes) =>
+		Stream.drain(
+			Stream.concat(
+				Stream.fromEffect(Effect.sync(() => revealActiveApp(node))),
+				Stream.map(changes, () => revealActiveApp(node))
+			)
+		)
+)
+
 const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...webComponents<never>({hue: hues.scope}),
 	chart: (h, screen, chart) =>
@@ -66,6 +83,16 @@ const drawing: ScopeUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 		h.a.attrs({href: field.url, rel: 'noreferrer', target: '_blank'}).style(webStyle(style)).children(field.value),
 	listDetail: (h, options) =>
 		h.div.class('design-trace-workspace').children(ListDetail<never, never>(h, {...options, workspaceBar: 'always'})),
+	modes: (host, filter) =>
+		Segmented(
+			host,
+			'Scope mode',
+			[
+				{checked: !filter.logs, id: 'operations', label: 'Operations'},
+				{checked: filter.logs, id: 'logs', label: 'Logs'}
+			],
+			(el, event, idOf) => filter.changeMode(el, event, idOf(undefined) === 'logs')
+		),
 	resizable: true
 }
 
@@ -78,8 +105,8 @@ function keyboardToolbar(actions: readonly ToolbarAction[], menuId: string) {
 
 const App = scopeApp(false)(Html.vocabulary, (h, screen) =>
 	SourceBrowser(h, {
-		key: `source:${screen.source ?? ''}:${screen.range}`,
-		props: {app: screen.source, range: screen.range},
+		key: `source:${screen.directorySource ?? ''}:${screen.range}`,
+		props: {app: screen.directorySource, range: screen.range},
 		view: filter =>
 			Workspace<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>>(
 				h,
@@ -93,12 +120,14 @@ const App = scopeApp(false)(Html.vocabulary, (h, screen) =>
 				},
 				{
 					...drawing,
-					footer: (host, current) =>
-						host.div
+					footer: (host, current) => {
+						const filters = sourceFilters(current)
+						return host.div
 							.attrs({'aria-label': 'Apps', role: 'group'})
 							.class('design-app-filter')
+							.onMount(RevealActiveApp({count: filters.length, id: current.directorySource}))
 							.children(
-								Array.map(sourceFilters(current), app => {
+								Array.map(filters, app => {
 									const mark = sourceMark(app.name)
 									return app
 										.press(host.button, 'click')
@@ -121,6 +150,7 @@ const App = scopeApp(false)(Html.vocabulary, (h, screen) =>
 										)
 								})
 							)
+					}
 				},
 				filter
 			)

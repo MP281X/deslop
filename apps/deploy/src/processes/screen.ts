@@ -2,7 +2,6 @@ import {
 	Array,
 	Boolean,
 	DateTime,
-	Duration,
 	Function,
 	HashSet,
 	MutableHashMap,
@@ -18,7 +17,6 @@ import {axisPosition} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
 import {colors} from '@deslop/components/styles'
 import {clockOf} from '@deslop/runtime/shared/format'
-import {timeFrameDuration} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {processTree} from './shared.ts'
@@ -225,13 +223,13 @@ function limits(spans: readonly Span[]) {
 }
 
 export function processPlot(options: ProcessHistoryOptions) {
-	const duration = Duration.toMillis(timeFrameDuration(options.range))
+	// Process and restart history stay at one rolling hour, whatever range the page picked.
 	const end = DateTime.toEpochMillis(
 		DateTime.max(options.now, DateTime.max(options.history?.time ?? options.now, options.machine?.time ?? options.now))
 	)
-	const start = end - duration
+	const start = end - 3_600_000
 	const tracks = options.history?.processes ?? []
-	const earliest = Number.max(start, end - 3_600_000)
+	const earliest = start
 	const entries = pipe(
 		tracks,
 		Array.flatMap(track =>
@@ -269,7 +267,7 @@ export function processPlot(options: ProcessHistoryOptions) {
 	const disk: readonly Span[] = pipe(
 		options.machine,
 		Option.fromUndefinedOr,
-		Option.flatMap(history => Option.fromUndefinedOr(machineHistory(history, options.range).series[2])),
+		Option.flatMap(history => Option.fromUndefinedOr(machineHistory(history, '1h').series[2])),
 		Option.match({
 			onNone: Array.empty<Span>,
 			onSome: track => Array.map(track.points, point => ({at: point.at, from: point.from, values: [point.value]}))
@@ -366,13 +364,7 @@ export function bands(column: number, layer: number) {
 	return [colors.accent.deploy, colors.accent.scope, colors.outline][layer] ?? colors.quiet
 }
 
-export function processClock(range: TimeFrame) {
-	const long = range === '7d' || range === '30d'
+export function processClock() {
 	const clock = new Intl.DateTimeFormat(undefined, {hour: '2-digit', hourCycle: 'h23', minute: '2-digit'})
-	const date = new Intl.DateTimeFormat(undefined, {day: 'numeric', month: 'short'})
-	return {
-		axis: (at: number) => Boolean.match(long, {onFalse: () => clock.format(at), onTrue: () => date.format(at)}),
-		cursor: (at: number) =>
-			Boolean.match(long, {onFalse: () => clock.format(at), onTrue: () => `${date.format(at)} · ${clock.format(at)}`})
-	}
+	return {axis: (at: number) => clock.format(at), cursor: (at: number) => clock.format(at)}
 }

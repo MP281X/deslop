@@ -90,6 +90,7 @@ function rowOf(
 		muted: done,
 		note: pipe([date, progress?.text ?? pages], Array.filter(String.isNonEmpty), Array.join(' · ')),
 		progress,
+		series: entry.series,
 		state: Boolean.match(done, {
 			onFalse: () =>
 				Option.match(Option.fromUndefinedOr(progress), {
@@ -109,10 +110,11 @@ export function findChapters(chapters: readonly ChapterRow[], query: string) {
 	if (String.isEmpty(query)) return chapters
 	const previous = foundChapters.get(chapters)
 	if (previous?.query === query) return previous.rows
+	// Only what a row shows: its chapter number and its date, never the arc its title hides.
 	const rows = Array.filter(
 		chapters,
 		row =>
-			String.includes(String.toLowerCase(row.data.title), query) || String.includes(String.toLowerCase(row.arc), query)
+			String.includes(String.toLowerCase(row.data.title), query) || String.includes(String.toLowerCase(row.date), query)
 	)
 	foundChapters.set(chapters, {query, rows})
 	return rows

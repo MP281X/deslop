@@ -67,11 +67,12 @@ const JsonString = Schema.fromJsonString(Schema.String)
 type JsonPages = typeof JsonPages.Type
 const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
-// A new chapter tries the primary reader first, then the oldest fallback. A saved chapter takes the newest explicit revision that reads.
+// A new chapter tries the primary reader first, then the oldest fallback. A saved chapter takes the newest explicit revision that reads. A repair takes the newest other link, since its saved pages are gone.
 export function revisionCandidates(
 	posts: readonly Post[],
 	current: readonly ChapterState[],
-	deadLinks: readonly DeadLink[]
+	deadLinks: readonly DeadLink[],
+	repairing: HashSet.HashSet<ChapterKey> = HashSet.empty()
 ) {
 	const known = HashMap.fromIterable(Array.map(current, chapter => [keyOf(chapter), chapter] as const))
 	const dead = HashSet.fromIterable(Array.map(deadLinks, item => `${item.key}\u0000${item.link}`))
@@ -79,33 +80,44 @@ export function revisionCandidates(
 		DateTime.Order,
 		(candidate: {links: Post['links']; post: Post}) => candidate.post.postedAt
 	)
+	const newestOther = pipe(
+		Boolean.Order,
+		Order.mapInput((candidate: {links: Post['links']; post: Post}) => CUBARI.test(candidate.links[0])),
+		Order.combine(Order.flip(byPosted))
+	)
 	return pipe(
 		posts,
-		Array.filterMap(post =>
-			pipe(
+		Array.filterMap(post => {
+			const key = keyOf(post)
+			const saved = Option.getOrUndefined(HashMap.get(known, key))
+			const repairingKey = saved !== undefined && HashSet.has(repairing, key)
+			return pipe(
 				post.links,
 				Array.filter(
 					link =>
-						!HashSet.has(dead, `${keyOf(post)}\u0000${link}`) &&
-						pipe(
-							known,
-							HashMap.get(keyOf(post)),
-							Option.match({
-								onNone: Function.constTrue,
-								onSome: item =>
-									post.revised &&
-									pipe(
-										item.revisedAt,
-										Option.orElse(() => item.postedAt),
-										Option.match({onNone: Function.constTrue, onSome: at => DateTime.isGreaterThan(post.postedAt, at)})
-									) &&
-									link !== item.source
-							})
-						)
+						!HashSet.has(dead, `${key}\u0000${link}`) &&
+						Option.match(Option.fromUndefinedOr(saved), {
+							onNone: Function.constTrue,
+							onSome: item =>
+								Boolean.match(repairingKey, {
+									onFalse: () =>
+										post.revised &&
+										pipe(
+											item.revisedAt,
+											Option.orElse(() => item.postedAt),
+											Option.match({
+												onNone: Function.constTrue,
+												onSome: at => DateTime.isGreaterThan(post.postedAt, at)
+											})
+										) &&
+										link !== item.source,
+									onTrue: () => link !== item.source
+								})
+						})
 				),
 				Array.match({onEmpty: () => Result.failVoid, onNonEmpty: links => Result.succeed({links, post})})
 			)
-		),
+		}),
 		Array.groupBy(candidate => keyOf(candidate.post)),
 		Record.toEntries,
 		Array.map(
@@ -116,15 +128,18 @@ export function revisionCandidates(
 						group[1],
 						pipe(
 							known,
-							HashMap.has(group[0]),
-							Boolean.match({
-								onFalse: () =>
+							HashMap.get(group[0]),
+							Option.match({
+								onNone: () =>
 									pipe(
 										Boolean.Order,
 										Order.mapInput((candidate: {links: Post['links']; post: Post}) => CUBARI.test(candidate.links[0])),
 										Order.combine(byPosted)
 									),
-								onTrue: () => Order.flip(byPosted)
+								onSome: () => {
+									if (HashSet.has(repairing, group[0])) return newestOther
+									return Order.flip(byPosted)
+								}
 							})
 						)
 					)

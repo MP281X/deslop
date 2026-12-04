@@ -1,5 +1,6 @@
 import {Array, Boolean, Cause, Context, Effect, Function, Layer, Option, Redacted, Schema, pipe} from 'effect'
 
+import {AiError} from 'effect/ai'
 import type {HttpClient} from 'effect/http'
 
 import {AiGateway, AiUnavailableError, aiFailure} from '@deslop/runtime/server/ai'
@@ -10,6 +11,7 @@ import {ProviderOrganization, normalizeOrganization} from './tags.ts'
 import {fitText} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 import type {Note, Organization, Picture, TagEntry} from '#notes/contract.ts'
+import {unreadableOf} from '#notes/shared.ts'
 
 const INSTRUCTIONS = `You turn one saved entry into the note that replaces it. The owner is a developer who skims notes on a phone; AI agents also read the notes to answer questions that draw on many saved sources. Both must get what is worth knowing from the entry at a glance, without opening the source.
 
@@ -94,40 +96,53 @@ export class Organizer extends Context.Service<
 		Effect.gen(function* () {
 			const modelContext = yield* Effect.context<AiGateway | HttpClient.HttpClient>()
 			return Organizer.of({
-				organize: Effect.fn('Organizer.organize')(
-					function* (userId, input) {
-						// Organisation spend belongs to the person's Anthropic key, not their catalogue balance.
-						const model = yield* Effect.provideContext(
-							AiGateway.languageModel(userId, {maxTokens: 32_000}),
-							modelContext
+				organize: Effect.fn('Organizer.organize')(function* (userId, input) {
+					// A provider's own failure is not an instruction; the note says Stash could not read it and offers Regenerate. A setup problem keeps the gateway's instruction.
+					function failure(cause: unknown) {
+						if (Schema.is(NotesError)(cause)) return cause
+						const instruction = Boolean.match(
+							AiError.isAiError(cause) && Schema.is(AiError.InternalProviderError)(cause.reason),
+							{onFalse: () => aiFailure(cause), onTrue: () => Option.none<string>()}
 						)
+						return NotesError.make({
+							cause: Redacted.make(cause),
+							message: Option.getOrElse(instruction, () => unreadableOf(input.note))
+						})
+					}
+					// Organisation spend belongs to the person's Anthropic key, not their catalogue balance.
+					const model = yield* pipe(
+						AiGateway.languageModel(userId, {maxTokens: 32_000}),
+						Effect.provideContext(modelContext),
+						Effect.mapError(failure)
+					)
 
-						const text = fitText(input.note.content, Option.getOrElse(input.note.transcript, Function.constant('')))
-						const entry = Array.join(
-							[
-								`Source: ${input.note.source}`,
-								`Link: ${Option.getOrElse(input.note.url, Function.constant('none'))}`,
-								`Saved file: ${Option.getOrElse(input.note.file, Function.constant('none'))}`,
-								`Author: ${Option.getOrElse(input.note.author, Function.constant('none'))}`,
-								`Tags in use:\n${pipe(
-									Array.take(input.tags, 150),
-									Array.map(
-										tag =>
-											`- ${tag.name} (${tag.count}): ${Option.getOrElse(tag.definition, Function.constant('no definition yet'))}`
-									),
-									Array.match({onEmpty: Function.constant('none'), onNonEmpty: Array.join('\n')})
-								)}`,
-								`Link title: ${input.note.title}`,
-								`Saved text: ${input.note.text}`,
-								`Link content:\n${text.content}`,
-								`Video transcript:\n${Boolean.match(Option.isSome(input.note.transcript), {
-									onFalse: Function.constant('none'),
-									onTrue: () => text.transcript
-								})}`
-							],
-							'\n\n'
-						)
-						const response = yield* model.generateObject({
+					const text = fitText(input.note.content, Option.getOrElse(input.note.transcript, Function.constant('')))
+					const entry = Array.join(
+						[
+							`Source: ${input.note.source}`,
+							`Link: ${Option.getOrElse(input.note.url, Function.constant('none'))}`,
+							`Saved file: ${Option.getOrElse(input.note.file, Function.constant('none'))}`,
+							`Author: ${Option.getOrElse(input.note.author, Function.constant('none'))}`,
+							`Tags in use:\n${pipe(
+								Array.take(input.tags, 150),
+								Array.map(
+									tag =>
+										`- ${tag.name} (${tag.count}): ${Option.getOrElse(tag.definition, Function.constant('no definition yet'))}`
+								),
+								Array.match({onEmpty: Function.constant('none'), onNonEmpty: Array.join('\n')})
+							)}`,
+							`Link title: ${input.note.title}`,
+							`Saved text: ${input.note.text}`,
+							`Link content:\n${text.content}`,
+							`Video transcript:\n${Boolean.match(Option.isSome(input.note.transcript), {
+								onFalse: Function.constant('none'),
+								onTrue: () => text.transcript
+							})}`
+						],
+						'\n\n'
+					)
+					return yield* pipe(
+						model.generateObject({
 							prompt: [
 								{content: INSTRUCTIONS, role: 'system'},
 								{
@@ -147,27 +162,18 @@ export class Organizer extends Context.Service<
 								}
 							],
 							schema: ProviderOrganization
-						})
-						return yield* normalizeOrganization(response.value)
-					},
-					Effect.timeout('5 minutes'),
-					// An overloaded API or an answer outside the schema usually succeeds on the next try.
-					Effect.retry({
-						times: 1,
-						while: cause =>
-							!Cause.isTimeoutError(cause) && !Schema.is(NotesError)(cause) && !Schema.is(AiUnavailableError)(cause)
-					}),
-					Effect.mapError(cause => {
-						if (Schema.is(NotesError)(cause)) return cause
-						return NotesError.make({
-							cause: Redacted.make(cause),
-							message: Option.getOrElse(
-								aiFailure(cause),
-								Function.constant('AI tagging failed; the note is saved as it is.')
-							)
-						})
-					})
-				)
+						}),
+						Effect.flatMap(response => normalizeOrganization(response.value)),
+						Effect.timeout('5 minutes'),
+						// An overloaded API or an answer outside the schema usually succeeds on the next try.
+						Effect.retry({
+							times: 1,
+							while: cause =>
+								!Cause.isTimeoutError(cause) && !Schema.is(NotesError)(cause) && !Schema.is(AiUnavailableError)(cause)
+						}),
+						Effect.mapError(failure)
+					)
+				})
 			})
 		})
 	)

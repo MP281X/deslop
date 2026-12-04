@@ -1,27 +1,14 @@
 import {assert, it} from '@effect/vitest'
 
 // oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- In-memory tracer stands in for the exporter; no transport is exercised.
-import {
-	Array,
-	Cause,
-	DateTime,
-	Effect,
-	Fiber,
-	MutableRef,
-	Option,
-	Predicate,
-	Result,
-	Schema,
-	Tracer,
-	pipe
-} from 'effect'
+import {Array, Cause, DateTime, Effect, Fiber, MutableRef, Option, Predicate, Result, Schema, Tracer} from 'effect'
 
 // oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- This memory-only client supplies provider answers and never makes a request.
 import {HttpClient, HttpClientResponse} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
 import {ChapterKey, ChapterNumber, CubariSeries, Post, keyOf} from './contract.ts'
-import type {ChapterState, Series} from './contract.ts'
+import type {ChapterIdentity, ChapterState, Series} from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 
 import {missingRanges, revisionCandidates} from '#chapters/sources.ts'
@@ -101,8 +88,8 @@ it('tries the first post of a new chapter and the newest revision of a known one
 	)
 })
 
-function release(number: number, date = 'Nov 20, 2026') {
-	return `<a data-chapter-group="chapters" href="${PAGES}"><strong>Chapter ${number}</strong><span>80 views · ${date}</span></a>`
+function release(number: number, date = 'Nov 20, 2026', link = PAGES) {
+	return `<a data-chapter-group="chapters" href="${link}"><strong>Chapter ${number}</strong><span>80 views · ${date}</span></a>`
 }
 
 function response(body?: BodyInit, status = 200) {
@@ -126,15 +113,65 @@ function providers(replies: Readonly<Record<string, (signal: AbortSignal) => Res
 	)
 	return {
 		callsTo: (url: string) => Array.countBy(MutableRef.get(calls), called => called === url),
-		round: Effect.fnUntraced(function* (current: readonly ChapterState[] = []) {
-			return yield* pipe(
-				makeDiscovery,
-				Effect.provideService(HttpClient.HttpClient, client),
-				Effect.flatMap(discover => discover(Effect.succeed(current)))
-			)
+		round: Effect.fnUntraced(function* (
+			current: readonly ChapterState[] = [],
+			reported: readonly (readonly [ChapterIdentity, string])[] = []
+		) {
+			const discovery = yield* Effect.provideService(makeDiscovery, HttpClient.HttpClient, client)
+			for (const report of reported) yield* discovery.report(report[0], report[1])
+			return yield* discovery.round(Effect.succeed(current))
 		})
 	}
 }
+
+it.effect(
+	'reports a dead page so the next round reads the newest other source',
+	Effect.fnUntraced(function* () {
+		const older = 'https://mangaberri.com/read/one-punch-man/50001'
+		const gone = 'https://files.catbox.moe/gone.png'
+		const fixture = providers({
+			[MANGA]: () => response(`${release(213, 'Nov 20, 2026', older)}${release(213, 'Nov 21, 2026')}`),
+			[MANGA_INDEX]: () => response('{"chapters": {}}'),
+			[PAGES]: () => response('<img src="https://example.com/live.png" data-page-image>'),
+			[WEBCOMIC_INDEX]: () => response('{"chapters": {}}'),
+			[gone]: () => response(undefined, 404),
+			[older]: () => response('<img src="https://example.com/older.png" data-page-image>')
+		})
+		const reported = {number: ChapterNumber.make(213), series: 'manga'} as const
+		const round = yield* fixture.round([chapter('manga', 213)], [[reported, gone]])
+		assert.deepStrictEqual(
+			Array.map(round.revisions, found => ({key: keyOf(found), pages: found.pages, source: found.source})),
+			[{key: ChapterKey.make('manga:213'), pages: ['https://example.com/live.png'], source: PAGES}]
+		)
+		assert.strictEqual(fixture.callsTo(older), 0)
+	})
+)
+
+it.effect(
+	'keeps the saved pages when a reported cover still loads',
+	Effect.fnUntraced(function* () {
+		const older = 'https://mangaberri.com/read/one-punch-man/23290'
+		const saved = 'https://mangaberri.com/read/one-punch-man/23292'
+		const cover = 'https://mangaberri.com/media/source/page/606948'
+		const fixture = providers({
+			[MANGA]: () => response(`${release(243, 'Nov 20, 2026', older)}${release(243, 'Nov 21, 2026', saved)}`),
+			[MANGA_INDEX]: () => response('{"chapters": {}}'),
+			[WEBCOMIC_INDEX]: () => response('{"chapters": {}}'),
+			[cover]: () => response('still here')
+		})
+		const current = [
+			{
+				...chapter('manga', 243, Option.some(DateTime.makeUnsafe('2026-11-21T00:00:00Z'))),
+				source: saved
+			} satisfies ChapterState
+		]
+		const round = yield* fixture.round(current, [[{number: ChapterNumber.make(243), series: 'manga'}, cover]])
+		assert.deepStrictEqual(round.revisions, [])
+		assert.strictEqual(fixture.callsTo(cover), 1)
+		assert.strictEqual(fixture.callsTo(older), 0)
+		assert.strictEqual(fixture.callsTo(saved), 0)
+	})
+)
 
 it.effect(
 	'keeps dated English manga and ordered reader pages over the index, including a release found after midnight',

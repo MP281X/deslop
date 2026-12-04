@@ -110,7 +110,10 @@ function Entry(
 					Array.map(input.details, detail => h.span.key(detail).class('text-foreground/70').children(` · ${detail}`))
 				),
 				h.span
-					.class('text-foreground/70 text-label whitespace-nowrap', input.period === true && 'font-mono tabular-nums')
+					.class(
+						'text-foreground/70 text-label ml-auto whitespace-nowrap',
+						input.period === true && 'font-mono tabular-nums'
+					)
 					.children(input.aside)
 			),
 			input.body
@@ -121,8 +124,9 @@ function Entry(
 
 export function WebCv(h: Html.H<'Print'>) {
 	return h.main
+		.attrs({tabindex: '0'})
 		.class(
-			'pb-safe-bottom min-h-0 flex-1 overflow-y-auto px-6 pt-20 select-text sm:pt-16 print:overflow-visible print:p-0'
+			'focus-visible:ring-border focus-visible:ring-1 focus-visible:ring-inset pb-[calc(1.5rem_+_env(safe-area-inset-bottom))] min-h-0 flex-1 overflow-y-auto px-6 pt-20 select-text sm:pt-16 print:overflow-visible print:p-0'
 		)
 		.children(
 			h.header.class('portfolio-cv-bar print:hidden').children(
@@ -182,7 +186,7 @@ export function WebCv(h: Html.H<'Print'>) {
 								.children(
 									`${CvScreen.profile.firstName} `,
 									h.span
-										.class('text-foreground/55 tracking-label mt-0.5 block text-xl font-medium')
+										.class('text-foreground/60 tracking-label mt-0.5 block text-xl font-medium')
 										.children(CvScreen.profile.lastName)
 								),
 							h.div

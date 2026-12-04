@@ -19,7 +19,7 @@ import type {RowData, ToolbarMenuItem} from '@deslop/components/model'
 import {ageOf, dayOf} from '@deslop/runtime/shared/format'
 
 import {NoteId, NotesError} from './contract.ts'
-import type {Kind, NoteItem, TagName} from './contract.ts'
+import type {FileType, Kind, NoteItem, Source, TagName} from './contract.ts'
 import {logos} from './logos.gen.ts'
 
 const X_HOSTS = ['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com', 'mobile.x.com']
@@ -156,12 +156,17 @@ export function sourceLabelOf(note: NoteItem) {
 	)
 }
 
-export function subjectOf(note: NoteItem) {
+export function subjectOf(note: {readonly file: Option.Option<FileType>; readonly source: Source}) {
 	if (Option.contains(note.file, 'image/jpeg')) return 'photo'
 	if (Option.contains(note.file, 'application/pdf')) return 'PDF'
 	if (Option.isSome(note.file)) return 'video'
 	if (note.source === 'Note') return 'note'
 	return 'link'
+}
+
+// What a note that could not be read says when no instruction says what to do.
+export function unreadableOf(note: {readonly file: Option.Option<FileType>; readonly source: Source}) {
+	return `Couldn’t read this ${subjectOf(note)}`
 }
 
 export function tagCounts(notes: readonly Pick<NoteItem, 'tags'>[]) {
@@ -214,7 +219,7 @@ export function savedDays(notes: readonly NoteItem[], zone: DateTime.TimeZone) {
 }
 
 export function issueOf(note: NoteItem) {
-	return Option.getOrElse(note.issue, () => `Couldn’t read this ${subjectOf(note)}`)
+	return Option.getOrElse(note.issue, () => unreadableOf(note))
 }
 
 export function openTarget(note: {openUrl: Option.Option<string>; url: Option.Option<string>}) {

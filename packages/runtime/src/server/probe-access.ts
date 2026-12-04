@@ -111,9 +111,10 @@ export const publicAccess: readonly Access[] = [
 	{app: 'gateway', callers: Caller.literals, surface: 'http GET /oauth/client.json'},
 	{app: 'gateway', callers: ['member'], surface: 'http * /ai/*'},
 	...Array.map(
-		['chapters.events', 'chapters.manifest', 'chapters.progress', 'push.register', 'chapters.write'],
+		['chapters.events', 'chapters.manifest', 'chapters.progress', 'chapters.repair', 'push.register', 'chapters.write'],
 		name => ({app: 'opm', callers: ['member'] as const, surface: `rpc ${name}`})
 	),
+	{app: 'portfolio', callers: Caller.literals, surface: 'http GET /cv'},
 	...Array.map(['presence.join', 'presence.move', 'presence.recolor'], name => ({
 		app: 'portfolio',
 		callers: Caller.literals,

@@ -109,7 +109,7 @@ export function IPhoneWorkspace(
 								rows: (active, _wide, roomy) =>
 									listRows<Native.H<never>, PaneLeaf<Native.NoTextInput<never>>, View.Content<never>>(
 										host,
-										filteredInventory(screen, filter.matches),
+										filteredInventory(screen, filter),
 										active,
 										roomy,
 										{

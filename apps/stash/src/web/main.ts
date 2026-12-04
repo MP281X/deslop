@@ -5,10 +5,12 @@ import {
 	Equal,
 	Function,
 	Layer,
+	Number,
 	Option,
 	Predicate,
 	Queue,
 	Result,
+	Schema,
 	Stream,
 	String,
 	pipe
@@ -16,14 +18,13 @@ import {
 
 import {Base64} from 'effect/encoding'
 import {FetchHttpClient, HttpBody, HttpClient} from 'effect/http'
-import {Component, Mount, Router} from 'effect/ui'
+import {Component, Mount, Router, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 import {BrowserHost, Html, Markdown} from 'effect/ui/html'
 
-import {paneChildren} from '@deslop/components/model'
 import type {PaneLeaf} from '@deslop/components/model'
 import {colors, hues} from '@deslop/components/styles'
-import {Icon, ListDetail, Search, dropTarget, workbenchStyles, webStyle} from '@deslop/components/web'
+import {ControlButton, Icon, ListDetail, Search, dropTarget, workbenchStyles, webStyle} from '@deslop/components/web'
 import {ArticleActions, Picture, webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
@@ -39,7 +40,7 @@ import {parseBody} from '#markdown/screen.ts'
 import {NotesError, PdfBytes} from '#notes/contract.ts'
 import type {FileType, NoteId} from '#notes/contract.ts'
 import {Clipboard, atDevice, copiedLink, isWebLink, offerCapture} from '#notes/shared.ts'
-import {noteCommands, reportActions} from '#notes/view.ts'
+import {reportActions, noteCommands} from '#notes/view.ts'
 import {sourcePicker, queueToolbar} from '#sources/view.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
@@ -54,6 +55,49 @@ const FocusDraft = Mount.make('FocusStashDraft', {}, (editor: HTMLTextAreaElemen
 		return Component.noop
 	})
 )
+
+const GalleryMessage = UiSchema.TaggedEnum({Next: {}, Previous: {}})
+
+// A note's pictures, one at a time with their count and arrows; the picture opens at full size in its own tab.
+const Gallery = Html.component({
+	message: GalleryMessage,
+	model: Schema.Struct({index: Schema.Int}),
+	name: 'ArticleGallery',
+	props: Schema.Struct({paths: Schema.Array(Schema.String)})
+}).make({
+	init: () => ({index: 0}),
+	update: {
+		Next: $ => $.evolve({index: Number.min($.model.index + 1, $.props.paths.length - 1)}),
+		Previous: $ => $.evolve({index: Number.max($.model.index - 1, 0)})
+	},
+	view: (h, model) => {
+		const index = Number.min(model.index, h.props.paths.length - 1)
+		const path = h.props.paths[index]
+		const label = `Picture ${index + 1} of ${h.props.paths.length}`
+		return h.div.children(
+			h.props.paths.length > 1 &&
+				h.div.class('design-article-meta').children(
+					ControlButton(h, index === 0)
+						.attr('aria-label', 'Previous picture')
+						.on('click', GalleryMessage.Previous())
+						.children('‹'),
+					h.span.children(`${index + 1} / ${h.props.paths.length}`),
+					ControlButton(h, index === h.props.paths.length - 1)
+						.attr('aria-label', 'Next picture')
+						.on('click', GalleryMessage.Next())
+						.children('›')
+				),
+			path !== undefined &&
+				h.a
+					.attrs({'aria-label': `Open ${label}`, href: path, rel: 'noreferrer', target: '_blank'})
+					.children(
+						h.div
+							.class('design-article-gallery design-article-clipping')
+							.children(h.div.children(Picture(h, {key: path, props: {label, path}})))
+					)
+		)
+	}
+})
 
 const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
 	...components,
@@ -97,17 +141,7 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 			.class('design-article-status')
 			.attr('role', 'status')
 			.children(failed && h.span.class('design-article-error-dot'), text),
-	pictures: (h, note) =>
-		h.div
-			.class('design-article-gallery design-article-clipping')
-			.attr('aria-label', 'Note pictures')
-			.children(
-				Array.map(note.pictures, (path, index) =>
-					h.div
-						.key(path)
-						.children(Picture(h, {key: path, props: {label: `Picture ${index + 1} of ${note.pictures.length}`, path}}))
-				)
-			),
+	pictures: (h, note) => Gallery(h, {key: note.id, props: {paths: note.pictures}}),
 	retry: (h, screen, text) =>
 		h.p
 			.class('design-article-status')
@@ -121,45 +155,22 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 			.draftInput(h.textarea.class('design-field'), 'input')
 			.attrs({'aria-label': 'Write a note', maxlength: '20000', placeholder: 'Write a note', rows: '8'})
 			.onMount(FocusDraft({}))
-			.value(screen.draft)
+			.value(screen.draft),
+		toolbar: {actions: screen.composeActions, choose: screen.choose}
 	}),
-	stage: (h, screen, options, notice) => {
-		const editor = Option.getOrUndefined(
-			Option.filter(Option.fromUndefinedOr(options.sheet), sheet => sheet.open && sheet.confirmation === undefined)
-		)
-		return h.div.class('design-stash-workspace').children(
+	stage: (h, screen, options, notice) =>
+		h.div.class('design-stash-workspace').children(
 			ListDetail<never, never>(h, {
-				backInWorkspaceBar: Boolean.match(editor === undefined, {
-					onFalse: Function.constant('always'),
-					onTrue: Function.constant('compact')
-				}),
+				backInWorkspaceBar: 'compact',
 				defaultId: options.defaultId,
-				detail: Boolean.match(editor !== undefined, {
-					onFalse: () =>
-						Option.getOrUndefined(
-							Option.map(Option.fromUndefinedOr(options.detail), note => ({
-								...note,
-								commands: noteCommands(screen),
-								heading: undefined,
-								toolbar: undefined
-							}))
-						),
-					onTrue: () => ({
-						content: h.section
-							.attr('aria-label', 'New note')
-							.class('design-article-column')
-							.children(
-								paneChildren(editor?.body),
-								h.div
-									.class('design-toolbar')
-									.children(
-										components.button(h, {disabled: screen.pending, label: 'Cancel', press: screen.dismiss}),
-										components.button(h, {disabled: screen.saveDisabled, label: screen.saveLabel, press: screen.save})
-									)
-							),
-						state: {state: 'ready'}
-					})
-				}),
+				detail: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(options.detail), note => ({
+						...note,
+						commands: noteCommands(screen),
+						heading: undefined,
+						toolbar: undefined
+					}))
+				),
 				detailFooter: Boolean.match(screen.composing || screen.detail === undefined || screen.detail.denied, {
 					onFalse: () => ArticleActions(h, screen.detailActions, screen.choose),
 					onTrue: Function.constUndefined
@@ -172,13 +183,8 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 						options.list.bottom,
 						Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options.search), search => Search(h, search)))
 					),
-				selection: {
-					...options.selection,
-					id: options.selection.id ?? Option.getOrUndefined(Option.liftPredicate('compose', () => editor !== undefined))
-				},
-				sheet: Option.getOrUndefined(
-					Option.filter(Option.fromUndefinedOr(options.sheet), sheet => sheet.confirmation !== undefined)
-				),
+				selection: options.selection,
+				sheet: options.sheet,
 				stale: screen.savedQueue || screen.stale || screen.detail?.retry === SAVED_VIEW,
 				workspaceBar: 'always'
 			}),
@@ -191,8 +197,7 @@ const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<
 						.children(h.p.children(screen.report), reportActions(h, screen, components)),
 				onTrue: Function.constUndefined
 			})
-		)
-	},
+		),
 	summary: (h, text) => h.p.class('design-article-summary').children(text),
 	tags: (h, screen, tags) =>
 		h.div

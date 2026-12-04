@@ -315,7 +315,7 @@ it('uses a committed Unread for fresh turns without jumping the open reader', ()
 	])
 })
 
-it('finds chapter numbers or titles in the current series without moving the open page', () => {
+it('finds only what a row shows, never the title the row hides', () => {
 	const first = {...manga(253, ['253/1', '253/2', '253/3']), reading: Option.some({done: false, page: 1})}
 	const match = {...entry(manga(253.5, ['253.5/1'])), title: 'The Éclipse'}
 	const other = {...match, series: 'webcomic' as const}
@@ -324,25 +324,18 @@ it('finds chapter numbers or titles in the current series without moving the ope
 	function view(searchText: string) {
 		return chaptersScreen({...model, searchText}, now, true)
 	}
-	assert.deepStrictEqual(
-		Array.map(view('  ÉCLIPSE ').chapters.rows, row => row.data.id),
-		[keyOf(match)]
-	)
+	assert.isTrue(view('  ÉCLIPSE ').chapters.empty)
 	assert.deepStrictEqual(
 		Array.map(view('253.5').chapters.rows, row => row.data.id),
 		[keyOf(match)]
 	)
 	assert.isTrue(view('missing').chapters.empty)
 	assert.deepStrictEqual(view('missing').pages, view('').pages)
-	assert.deepStrictEqual(
-		Array.map(
-			chaptersScreen(
-				{...model, route: OpmRoute.Library({params: {}, search: {series: 'webcomic'}}), searchText: 'éclipse'},
-				now,
-				true
-			).chapters.rows,
-			row => row.data.id
-		),
-		[keyOf(other)]
+	assert.isTrue(
+		chaptersScreen(
+			{...model, route: OpmRoute.Library({params: {}, search: {series: 'webcomic'}}), searchText: 'éclipse'},
+			now,
+			true
+		).chapters.empty
 	)
 })

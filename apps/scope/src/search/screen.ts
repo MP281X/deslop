@@ -55,13 +55,14 @@ export const SourceBrowser = Component.define({
 		value: model.value
 	}),
 	subscriptions: $ => {
-		const app = $.props.app
 		const text = String.trim($.model.value)
-		if (!$.model.logs || app === undefined || !String.isNonEmpty(text)) return []
+		if (!$.model.logs || !String.isNonEmpty(text)) return []
 		return [
 			Subscription.make('Scope/SearchLogs', text, term =>
 				observeRead(
-					ScopeReads.useSync(reads => reads.sourceLogs({app, range: $.props.range, text: term})),
+					ScopeReads.useSync(reads =>
+						reads.sourceLogs({app: Option.fromUndefinedOr($.props.app), range: $.props.range, text: term})
+					),
 					result => Message.Read({result, text: term})
 				)
 			)

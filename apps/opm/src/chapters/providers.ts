@@ -22,11 +22,11 @@ class EmptyListingError extends Schema.TaggedError<EmptyListingError>()('EmptyLi
 
 class MissingPagesError extends Schema.TaggedError<MissingPagesError>()('MissingPagesError', {url: Schema.String}) {}
 
-export const chapterSources = Effect.fnUntraced(function* (read: Effect.Success<typeof makeProviderRead>) {
+export const chapterSources = Effect.fnUntraced(function* (provider: Effect.Success<typeof makeProviderRead>) {
 	const readerPages = yield* Cache.make({
 		capacity: 512,
 		lookup: (source: {readonly kind: Series; readonly url: string}) =>
-			read(
+			provider.read(
 				source.url,
 				READER_PROVIDER[source.kind],
 				'pages',
@@ -37,7 +37,7 @@ export const chapterSources = Effect.fnUntraced(function* (read: Effect.Success<
 	const cubari = yield* Cache.make({
 		capacity: 512,
 		lookup: (url: string) =>
-			read(url, 'cubari', 'series', HttpClientResponse.schemaBodyJson(CubariSeries), answer =>
+			provider.read(url, 'cubari', 'series', HttpClientResponse.schemaBodyJson(CubariSeries), answer =>
 				Record.isEmptyRecord(answer.chapters)
 			)
 	})
@@ -61,7 +61,7 @@ export const chapterSources = Effect.fnUntraced(function* (read: Effect.Success<
 					kind => {
 						const url = READERS[kind]
 						return pipe(
-							read(
+							provider.read(
 								url,
 								READER_PROVIDER[kind],
 								'releases',
@@ -119,6 +119,7 @@ export const chapterSources = Effect.fnUntraced(function* (read: Effect.Success<
 				source: link,
 				title: details.title
 			})
-		})
+		}),
+		probe: provider.probe
 	}
 })

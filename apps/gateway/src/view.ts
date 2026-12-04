@@ -5,7 +5,6 @@ import type {Absent, PaneLeaf, SheetOptions} from '@deslop/components/model'
 
 import type {GatewayScreen} from '#app'
 
-import type {KeyCost} from '#ai-metering/screen.ts'
 import {ledgerBody} from '#ai-metering/view.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
 
@@ -22,11 +21,9 @@ export function inputValue(payload: unknown) {
 
 // The hosts draw the cost trace, marks and field; the directory keeps their shared model and layout.
 export type GatewayUi<H, C, S> = Components<H, C, S> & {
-	costTrace: (host: H, chart: KeyCost, key: string) => PaneLeaf<C>
 	logos: Record<AiProvider, string>
 	mark: string | Absent
 	pasteField: (host: H, screen: GatewayScreen) => PaneLeaf<C>
-	tokenMark: (host: H) => PaneLeaf<C>
 }
 
 export function ledgerSheet<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>): SheetOptions<C> | Absent {

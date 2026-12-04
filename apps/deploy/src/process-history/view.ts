@@ -59,7 +59,7 @@ export function WebProcessHistory<M>(
 	pointer: Mount.Issued<typeof ProcessPoint.Type, never, unknown, typeof ProcessPoint.Type>
 ) {
 	const plot = processPlot(options)
-	const marks = processClock(options.range)
+	const marks = processClock()
 	const axes = [plot.start, (plot.start + plot.end) / 2, plot.end]
 	const columns = Array.map(plot.columns, column => {
 		const geometry = stackGeometry(column, plot)
@@ -182,9 +182,7 @@ export function WebProcessHistory<M>(
 						),
 						h.span.class('design-caption').children(`Disk · ${options.name} (machine-wide)`)
 					),
-					options.history !== undefined &&
-						Array.isArrayEmpty(plot.frames) &&
-						h.p.class('design-caption').children('No process readings in this range'),
+					Array.isArrayEmpty(plot.frames) && h.p.class('design-caption').children('No process readings'),
 					!Array.isReadonlyArrayEmpty(options.rows) &&
 						h.table
 							.class('design-process-table')

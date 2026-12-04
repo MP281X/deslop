@@ -76,7 +76,8 @@ function coverNodes(nodes: NodeList) {
 const observeCovers = Effect.fnUntraced(function* (
 	node: HTMLElement,
 	id: string,
-	queue: Queue.Queue<readonly ChapterKey[], Cause.Done>
+	queue: Queue.Queue<readonly ChapterKey[], Cause.Done>,
+	chapter?: string
 ) {
 	yield* nextFrame
 	const key = `opm:list:${id}`
@@ -91,6 +92,9 @@ const observeCovers = Effect.fnUntraced(function* (
 			Option.getOrElse(Function.constant(0))
 		)
 	})
+	if (chapter !== undefined) {
+		node.querySelector(`[data-opm-cover="${chapter}"]`)?.scrollIntoView({block: 'nearest', inline: 'nearest'})
+	}
 	scroller.addEventListener('scroll', save, {passive: true})
 	const visible = MutableRef.make(HashSet.empty<Element>())
 	function publish() {
@@ -143,11 +147,11 @@ const observeCovers = Effect.fnUntraced(function* (
 
 const ListPosition = Mount.makeStream(
 	'Opm/ListPosition',
-	{args: {id: Schema.String}},
+	{args: {chapter: Schema.optional(Schema.String), id: Schema.String}},
 	(node: unknown, _initial, changes) =>
 		Stream.switchMap(changes, state => {
 			if (!(node instanceof HTMLElement)) return Stream.empty
-			return Stream.callback<readonly ChapterKey[]>(queue => observeCovers(node, state.id, queue))
+			return Stream.callback<readonly ChapterKey[]>(queue => observeCovers(node, state.id, queue, state.chapter))
 		})
 )
 
@@ -183,7 +187,8 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 						onTrue: () =>
 							h.div
 								.class('design-book-reader-page-placeholder')
-								.attrs({'aria-busy': 'true', 'aria-label': 'Loading chapter', role: 'status'})
+								.attrs({'aria-busy': 'true', role: 'status'})
+								.children(h.p.class('design-muted').children('Loading chapter'))
 					}),
 				h.div
 					.class('design-book-reader-paper')
@@ -213,12 +218,15 @@ const drawing: OpmUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<ne
 													src: page.src
 												}),
 										onTrue: () =>
-											screen
-												.retryPage(h.button, 'click', page.src)
-												.class('design-control design-book-reader-retry-page')
-												.attr('type', 'button')
-												.on('pointerdown', Function.constUndefined)
-												.children('Retry')
+											h.div.children(
+												h.p.class('design-muted').children(`Page ${page.index + 1} unavailable`),
+												screen
+													.retryPage(h.button, 'click', page.src)
+													.class('design-control design-book-reader-retry-page')
+													.attr('type', 'button')
+													.on('pointerdown', Function.constUndefined)
+													.children('Retry')
+											)
 									})
 								)
 						)

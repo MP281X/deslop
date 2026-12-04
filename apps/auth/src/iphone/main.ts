@@ -17,9 +17,8 @@ import {colors, hues, palettes} from '@deslop/components/styles'
 import {Authenticate} from '@deslop/runtime/client/shell'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
-import {AuthApp} from '#app'
 import {AuthRoute, isHome, ReturnTo, StartSignIn, layerAuth} from '#reads'
-import {Workspace} from '#view'
+import {AuthApp, Workspace} from '#view'
 import type {AuthUi} from '#view'
 
 import {layerAlerts} from '#alerts/screen.ts'

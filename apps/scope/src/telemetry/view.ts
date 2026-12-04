@@ -90,17 +90,12 @@ export function waterfallView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi
 		...Option.toArray(
 			Option.map(Option.fromUndefinedOr(screen.traceOutOfDate), text => ui.notice(host, text, screen.retry))
 		),
-		...Boolean.match(ui.flat === true, {
-			onFalse: () => [
-				ui.entry(
-					host,
-					'trace-headline',
-					Option.getOrUndefined(detail.started),
-					ui.headline(host, {line: detail.line, title: detail.title})
-				)
-			],
-			onTrue: Array.empty
-		}),
+		ui.entry(
+			host,
+			'trace-headline',
+			Option.getOrUndefined(detail.started),
+			ui.headline(host, {line: detail.line, title: detail.title})
+		),
 		Option.getOrElse(
 			pipe(
 				detail.chart,

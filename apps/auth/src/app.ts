@@ -2,7 +2,6 @@ import {Array, Boolean, Function, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
-import type {View} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
@@ -32,7 +31,7 @@ import {
 	selectedDetail,
 	showSignOut,
 	signed,
-	withSignOut
+	type withSignOut
 } from '#identity/screen.ts'
 import {
 	admissionError,
@@ -110,6 +109,10 @@ const Screen = Component.define({
 		// Auth draws its own refusals and its own missing page, so the shell has none to put in their place.
 		const answered = {
 			endSession: p.part((el, event: string, id: string) => el.on(event, Message.EndSession({id}))),
+			endingAsk: p.part((el, event: string, id: string, description: string) =>
+				el.on(event, Message.AskEndSession({description, id}))
+			),
+			endingCancel: p.part((el, event: string) => el.on(event, Message.CancelEndSession())),
 			reads: [],
 			routeMissing: false,
 			stale: Array.some(
@@ -127,6 +130,7 @@ const Screen = Component.define({
 				deny: undefined,
 				detail: undefined,
 				detailToolbar: [],
+				ending: undefined,
 				groups: [],
 				id: undefined,
 				kind: 'directory',
@@ -158,6 +162,7 @@ const Screen = Component.define({
 			return {
 				...answered,
 				detail: selectedPerson.detail,
+				ending: model.ending,
 				kind: 'sessions',
 				selection: {...open, id: undefined},
 				toolbar: {actions: selectedPerson.actions, choose}
@@ -178,6 +183,7 @@ const Screen = Component.define({
 			deny,
 			detail: Boolean.match(hidden, {onFalse: () => selectedPerson.detail, onTrue: Function.constUndefined}),
 			detailToolbar: selectedPerson.actions,
+			ending: model.ending,
 			groups: Boolean.match(AsyncResult.isInitial(model.people), {
 				onFalse: () => peopleGroups(model.people, model.waitingOnly, viewer, now, peopleNotes, model.admission),
 				onTrue: () => []
@@ -267,6 +273,7 @@ const Screen = Component.define({
 				account: message.result,
 				admission: undefined,
 				denying: undefined,
+				ending: undefined,
 				people: AsyncResult.initial(),
 				sessionError: undefined,
 				sessions: Boolean.match(sameSessionOwner, {
@@ -282,8 +289,10 @@ const Screen = Component.define({
 			if (message.error === undefined) return $.evolve({admission: undefined})
 			return $.evolve({admission: {...$.model.admission, error: message.error, pending: false}})
 		},
+		AskEndSession: ($, message) => $.evolve({ending: {description: message.description, id: message.id}}),
 		Back: $ => $.run(goBack($.model, AuthRoute.Home({search: {}}), {pane: undefined, person: undefined})),
 		CancelDeny: $ => $.evolve({denying: undefined}),
+		CancelEndSession: $ => $.evolve({ending: undefined}),
 		Choose: ($, message) => {
 			const viewer = signed($.model.account)
 			if (viewer?.role !== 'Admin') return $.model
@@ -325,7 +334,7 @@ const Screen = Component.define({
 			) {
 				return $.model
 			}
-			return $.evolve({sessionError: undefined}).run(
+			return $.evolve({ending: undefined, sessionError: undefined}).run(
 				Command.match(EndSession.make({id: message.id}), {
 					onFailure: () => Message.SessionEnded({failed: true, viewer: viewer.id}),
 					onSuccess: () => Message.SessionEnded({failed: false, viewer: viewer.id})
@@ -382,18 +391,10 @@ const Screen = Component.define({
 export type ShellScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 export type AuthScreen = ReturnType<typeof withSignOut>
 
-const App = shellApp({
+export const App = shellApp({
 	every: '1 minute',
 	missing: 'Page not found',
 	name: 'Auth',
 	props: Schema.Struct({route: AuthRoute}),
 	screen: Screen
 })
-
-export function AuthApp<V extends View.Elements, R>(
-	elements: View.Vocabulary<V>,
-	view: (h: View.WithTags<never, unknown, V>, screen: AuthScreen) => View.Content<never, R>,
-	options: {readonly retryUnconfirmedSignOut?: boolean} = {}
-) {
-	return App(elements, (h, screen) => view(h, withSignOut(screen, options.retryUnconfirmedSignOut === true)))
-}

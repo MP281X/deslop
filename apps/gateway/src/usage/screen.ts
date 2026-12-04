@@ -87,12 +87,20 @@ export function callTrend(range: UsageRange, values: readonly number[]) {
 	)
 }
 
-const RULERS: Record<TimeFrame, readonly string[]> = {
+const RULERS = {
 	'1h': ruler,
-	'7d': ['−7d', '−5.25d', '−3.5d', '−1.75d', 'now'],
 	'10m': ['−10m', '−7.5m', '−5m', '−2.5m', 'now'],
-	'24h': ['−24h', '−18h', '−12h', '−6h', 'now'],
-	'30d': ['−30d', '−22.5d', '−15d', '−7.5d', 'now']
+	'24h': ['−24h', '−18h', '−12h', '−6h', 'now']
+}
+
+// Long ranges name their ticks by date; short ones count back from now.
+export function chartRuler(frame: TimeFrame, range: UsageRange) {
+	if (frame === '7d' || frame === '30d') {
+		return Array.makeBy(5, index =>
+			DateTime.formatUtc(startOf(range, (range.count * index) / 4), {day: 'numeric', month: 'short'})
+		)
+	}
+	return RULERS[frame]
 }
 
 export function callsChart(frame: TimeFrame, range: UsageRange, values: readonly number[]): HistoryOptions {
@@ -107,7 +115,7 @@ export function callsChart(frame: TimeFrame, range: UsageRange, values: readonly
 			onTrue: Array.empty
 		}),
 		restarts: [],
-		ruler: RULERS[frame],
+		ruler: chartRuler(frame, range),
 		summary: Boolean.match(peak === 0, {
 			onFalse: () => `Peak ${countOf(peak)} · ${Duration.format(range.size)} buckets · Current bucket (partial)`,
 			onTrue: Function.constant('')

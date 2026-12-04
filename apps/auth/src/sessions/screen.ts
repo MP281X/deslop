@@ -31,6 +31,10 @@ export type SessionLabel = {
 	activity: string | Absent
 }
 
+// The session a person is asked to end.
+export type Ending = typeof Ending.Type
+const Ending = Schema.Struct({description: Schema.String, id: Schema.String})
+
 export function sessionDescription(session: SessionLabel, current: boolean) {
 	return pipe(
 		[
@@ -45,9 +49,15 @@ export function sessionDescription(session: SessionLabel, current: boolean) {
 	)
 }
 
-// The browser sessions of whoever is signed in, with the message that fills them.
-export const sessionsFields = {sessionError: Schema.optional(Schema.String), sessions: SessionsRead}
+// The browser sessions of whoever is signed in, the one they are asked to end, with the messages that fill them.
+export const sessionsFields = {
+	ending: Schema.optional(Ending),
+	sessionError: Schema.optional(Schema.String),
+	sessions: SessionsRead
+}
 export const sessionsMessages = {
+	AskEndSession: {description: Schema.String, id: Schema.String},
+	CancelEndSession: {},
 	EndSession: {id: Schema.String},
 	SessionEnded: {failed: Schema.Boolean, viewer: UserId},
 	Sessions: {result: SessionsRead, viewer: UserId}

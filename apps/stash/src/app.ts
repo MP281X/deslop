@@ -56,9 +56,8 @@ const Screen = Component.define({
 	init: $ => $.set(initialNotes($.props.route)).run(Command.map(ReadDraft.make({}), text => Message.Restored({text}))),
 	parts: (p, model) => {
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
-		const notes = notesScreen(model, p.props.now)
 		return {
-			...notes,
+			...notesScreen(model, p.props.now),
 			choose: p.part(chooseToolbar<Message>(Message.Choose)),
 			clearFilters: p.part((el, event: string) => el.on(event, Message.ClearFilters())),
 			clearSearch: p.part((el, event: string) => el.on(event, Message.ClearSearch())),
@@ -105,7 +104,7 @@ const Screen = Component.define({
 			// A blocking refusal or outage on the account, or a refusal of the notes, is what the shell judges; a route that is not one comes first.
 			reads: Boolean.match(notFound, {onFalse: () => gatedReads(model), onTrue: () => []}),
 			retryPaste: p.part((el, event: string) => el.on(event, Message.Choose({id: 'paste-retry'}))),
-			routeMissing: notFound || notes.detailMissing,
+			routeMissing: notFound,
 			save: p.part((el, event: string) => el.on(event, Message.Choose({id: 'compose-save'}))),
 			savedQueue: isSavedRead(model.notes),
 			searchInput: p.part((el, event: string) =>
@@ -269,7 +268,7 @@ const Screen = Component.define({
 			return Option.match(
 				NoteDetail.match(input.result.value, {
 					Joined: found => Option.some(StashRoute.Home({search: {note: found.into, pane: 'detail'}})),
-					Missing: () => Option.none<StashRoute>(),
+					Missing: () => Option.some(StashRoute.Home({search: {}})),
 					Present: () => Option.none<StashRoute>(),
 					Removed: () => Option.some(StashRoute.Home({search: {}}))
 				}),

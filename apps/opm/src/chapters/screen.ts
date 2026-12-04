@@ -64,6 +64,7 @@ export const chaptersFields = {
 
 export const chaptersMessages = {
 	Catalogue: {catalogue: CatalogueRead},
+	CoverFailed: {id: ChapterKey, src: Schema.String},
 	CoverSettled: {id: ChapterKey, src: Schema.String},
 	CoversVisible: {id: Schema.String, visible: Schema.Array(ChapterKey)},
 	Expired: {chapter: ChapterIdentity},

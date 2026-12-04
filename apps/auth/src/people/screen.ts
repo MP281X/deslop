@@ -112,10 +112,16 @@ export function admissionError(error: unknown) {
 	return 'Couldn’t answer the access request'
 }
 
+// A request still waiting hides the person open beside it; a filter with nothing waiting hides no one.
 export function personHidden(people: PeopleRead, waitingOnly: boolean, id: UserId) {
 	return (
 		waitingOnly &&
-		!Option.exists(readValue(people), rows => Array.some(rows, person => person.id === id && person.role === 'Waiting'))
+		Option.exists(
+			readValue(people),
+			rows =>
+				Array.some(rows, person => person.role === 'Waiting') &&
+				!Array.some(rows, person => person.id === id && person.role === 'Waiting')
+		)
 	)
 }
 
