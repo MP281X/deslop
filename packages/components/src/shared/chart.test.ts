@@ -82,6 +82,24 @@ it('rounds a scale up to a step of four whose gridlines read plainly', () => {
 	)
 })
 
+it('steps a count chart in whole calls', () => {
+	const chart = historyChart({now, plot: 136, readings: [reading(0, 60, 1)], restarts: [], unit: ''})
+	assert.strictEqual(chart.max, 4)
+	assert.deepStrictEqual(
+		Array.map(chart.levels, item => item.label),
+		['3', '2', '1']
+	)
+})
+
+it('labels a prefixed chart with its prefix and keeps fractional steps', () => {
+	const chart = historyChart({now, plot: 136, prefix: '$', readings: [reading(0, 60, 1)], restarts: [], unit: ''})
+	assert.strictEqual(chart.max, 1)
+	assert.deepStrictEqual(
+		Array.map(chart.levels, item => item.label),
+		['$0.75', '$0.5', '$0.25']
+	)
+})
+
 it('drives the path, the gridlines, the peak and the end from one scale', () => {
 	const chart = historyChart({
 		now,

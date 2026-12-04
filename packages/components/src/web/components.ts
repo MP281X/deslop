@@ -1,6 +1,6 @@
-import {Array, String, Schema, Boolean, Match, Function, Number, Option, Filter, pipe} from 'effect'
+import {Array, String, Schema, Boolean, Effect, Match, Function, MutableRef, Number, Option, Filter, pipe} from 'effect'
 
-import {UiSchema} from 'effect/ui'
+import {Component, Mount, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 import {Html} from 'effect/ui/html'
 
@@ -225,6 +225,46 @@ function Status<M>(h: Html.H<M>, options: StatusOptions, hue: Hue) {
 		)
 }
 
+// A log's own box grows with its text; the nearest box that scrolls it is the one to keep at the end.
+function scrollerOf(box: HTMLElement): HTMLElement {
+	if (box.parentElement === null) return box
+	const overflow = getComputedStyle(box.parentElement).overflowY
+	if (overflow === 'auto' || overflow === 'scroll') return box.parentElement
+	return scrollerOf(box.parentElement)
+}
+
+// A log opens at its newest line and follows new ones until the reader scrolls away from the end.
+const FollowLogs = Mount.make('FollowDesignLogs', {}, (node: HTMLElement) =>
+	Effect.as(
+		Effect.acquireUseRelease(
+			Effect.sync(() => {
+				const element = node
+				const follow = MutableRef.make(true)
+				const scroller = scrollerOf(element)
+				function end() {
+					scroller.scrollTop = scroller.scrollHeight
+				}
+				function scrolled() {
+					MutableRef.set(follow, scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 8)
+				}
+				const observer = new MutationObserver(() => {
+					if (MutableRef.get(follow)) end()
+				})
+				observer.observe(element, {characterData: true, childList: true, subtree: true})
+				scroller.addEventListener('scroll', scrolled, {passive: true})
+				end()
+				return () => {
+					observer.disconnect()
+					scroller.removeEventListener('scroll', scrolled)
+				}
+			}),
+			() => Effect.never,
+			cleanup => Effect.sync(cleanup)
+		),
+		Component.noop
+	)
+)
+
 export function readLayouts<M>(
 	stale: boolean
 ): Pick<ReturnType<typeof webComponents<M>>, 'layout'> & Pick<ReturnType<typeof webComponents<M>>, 'listDetail'> {
@@ -295,13 +335,13 @@ export function webComponents<M>(appearance: {
 					width: '100%'
 				} as const
 				const content = [
-					Image(h, {pixel: true, size: 96, source: options.mark}),
+					options.mark !== '' && Image(h, {pixel: true, size: 96, source: options.mark}),
 					options.title !== undefined && h.strong.style(webStyle(workbenchStyles.heading)).children(options.title),
 					h.span.style(webStyle(workbenchStyles.emptyLine)).children(options.line)
 				]
 				if (options.press === undefined) return h.div.style(style).children(...content)
 				return options
-					.press(h.button.attr('type', 'button'), 'click')
+					.press(h.button.class('design-empty').attr('type', 'button'), 'click')
 					.style(style)
 					.children(...content)
 			},
@@ -366,7 +406,7 @@ export function webComponents<M>(appearance: {
 			history: History,
 			image: Image,
 			...readLayouts<M>(false),
-			logs: (h, text) => h.pre.class('design-logs').attr('tabindex', '0').children(text),
+			logs: (h, text) => h.pre.class('design-logs').attr('tabindex', '0').onMount(FollowLogs({})).children(text),
 			message: (h, text, actions) =>
 				h.div
 					.style({alignItems: 'flex-start', display: 'flex', flexDirection: 'column', gap: '8px', padding: '20px'})

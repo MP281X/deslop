@@ -69,8 +69,7 @@
 }
 
 .design-article-queue-tags {
-	flex-wrap: nowrap;
-	overflow-x: auto;
+	flex-wrap: wrap;
 	padding: 4px 16px 10px;
 }
 
@@ -455,18 +454,19 @@
 }
 
 .design-article-clipping.design-article-gallery > div {
-	background: var(--design-raised);
 	border-radius: 4px;
 	flex: 0 0 100%;
 	justify-content: center;
-	height: clamp(110px, 24dvh, 156px);
 	overflow: hidden;
 }
 
+/* A clipping keeps its whole frame: a portrait is capped by the reader's height, and only the picture itself is raised. */
 .design-article-clipping.design-article-gallery img {
-	max-height: 100%;
+	background: var(--design-raised);
+	border-radius: 4px;
+	height: auto;
+	max-height: min(70vh, 640px);
 	object-fit: contain;
-	width: 100%;
 }
 
 .design-directory-foot {
@@ -484,7 +484,6 @@
 
 .design-directory-filters .design-article-queue-tags {
 	padding: 0;
-	scrollbar-width: thin;
 }
 
 .design-directory-filters :is(button, select),
@@ -500,7 +499,7 @@
 	border: 1px solid var(--design-rule);
 	color: var(--design-ink);
 	font-family: inherit;
-	max-width: 112px;
+	max-width: 240px;
 }
 
 .design-directory-empty {

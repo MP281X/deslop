@@ -159,7 +159,8 @@ export function Menu<M>(
 								Option.fromUndefinedOr(item.checked),
 								Option.map(checked => `${checked}` as const),
 								Option.getOrUndefined
-							)
+							),
+							...(item.overflow === true && {'data-overflow': ''})
 						})
 						.style({
 							...control,
@@ -235,6 +236,31 @@ export function Segmented<M>(
 
 function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: string, label: string, icons = false) {
 	if (toolbar === undefined || Array.isReadonlyArrayEmpty(toolbar.actions)) return undefined
+	// A narrow screen folds a range and its neighbours into the toolbar's own popover menu.
+	const folds =
+		Array.some(toolbar.actions, action => toolbarRange(action) !== undefined) &&
+		Array.some(
+			toolbar.actions,
+			action => action.menu !== undefined && !(scope === 'detail' && action.symbol === 'ellipsis')
+		)
+	const overflow = Boolean.match(folds, {
+		onFalse: () => Array.empty<ToolbarMenuItem>(),
+		onTrue: () =>
+			Array.flatMap(toolbar.actions, action => {
+				const range = toolbarRange(action)
+				if (range !== undefined) return Array.map(range, item => ({...item, overflow: true as const}))
+				if (action.menu !== undefined) return Array.empty<ToolbarMenuItem>()
+				return [
+					{
+						disabled: action.disabled,
+						id: action.id,
+						label: action.label,
+						overflow: true as const,
+						symbol: action.symbol
+					}
+				]
+			})
+	})
 	return h.div
 		.class('design-toolbar')
 		.attrs({'aria-label': label, role: 'group'})
@@ -251,7 +277,7 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 					)
 						.key(action.id)
 						.id(rangeControlId(scope, action))
-						.class('design-segmented design-range')
+						.class('design-segmented design-range', folds && 'design-toolbar-folded')
 				}
 				if (scope === 'detail' && action.symbol === 'ellipsis' && action.menu !== undefined) {
 					return h.div
@@ -288,7 +314,7 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 						})
 					)
 				if (action.menu === undefined) {
-					return toolbar.choose(button.key(action.id), 'click', () =>
+					return toolbar.choose(button.class(folds && 'design-toolbar-folded').key(action.id), 'click', () =>
 						Boolean.match(
 							action.disabled === true || Array.countBy(toolbar.actions, other => other.id === action.id) !== 1,
 							{onFalse: () => action.id, onTrue: Function.constUndefined}
@@ -296,12 +322,19 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 					)
 				}
 				const id = `design-menu-${scope}-${encodeURIComponent(action.id)}`
+				const extra = Boolean.match(folds && action.symbol !== 'ellipsis', {
+					onFalse: Function.constant(overflow),
+					onTrue: () => Array.empty<ToolbarMenuItem>()
+				})
 				return h.div
 					.key(action.id)
 					.attr('data-action', action.id)
 					.children(
 						button.attrs({'aria-controls': id, popovertarget: id}),
-						Menu(h, {choose: toolbar.choose, id, items: action.menu, label: action.label}).attr('popover', 'auto')
+						Menu(h, {choose: toolbar.choose, id, items: [...action.menu, ...extra], label: action.label}).attr(
+							'popover',
+							'auto'
+						)
 					)
 			})
 		)
@@ -408,7 +441,11 @@ export function Layout<M, R>(
 	stale = false
 ) {
 	return frame(h).children(
-		options.title !== undefined && paneTitle<M, R>(h, {title: options.title}, true, stale),
+		// A title takes the workspace's own header bar, with its padding and rule, over the content.
+		options.title !== undefined &&
+			h.div
+				.class('design-dock design-list-dock design-workspace-bar')
+				.children(paneTitle<M, R>(h, {title: options.title}, true, stale)),
 		options.toolbar !== undefined && Toolbar(h, options.toolbar),
 		options.content,
 		options.sheet !== undefined && Sheet<M, R>(h, options.sheet),
@@ -519,6 +556,8 @@ export type TabbedListOptions<C> = SearchableListOptions<C> & {
 	headingInBar?: boolean
 	listFooter?: PaneLeaf<C>
 	keepListFooterVisible?: boolean
+	// A hidden list keeps its top and rows above the detail, for a page whose overview lives in the list.
+	keepListBodyVisible?: boolean
 	detailBarStart?: PaneLeaf<C>
 	detailBarEnd?: PaneLeaf<C>
 	detailFooter?: PaneLeaf<C>
@@ -622,7 +661,12 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 	function dock(parts: ListParts, bar: boolean) {
 		if (fullBar(parts) !== bar) return undefined
 		const toolbar = toolbarView(h, shelf.toolbar, 'list', `${shelf.title} list actions`, options.listActionIcons)
-		const toggle = parts.showSidebar && (persistentBar || !parts.listHidden) && sidebarToggle(h, parts)
+		// A wide screen keeps the detail's column even with no detail to draw; the toggle can wait for one.
+		const toggle =
+			options.detail !== undefined &&
+			parts.showSidebar &&
+			(persistentBar || !parts.listHidden) &&
+			sidebarToggle(h, parts)
 		return h.div
 			.key('dock')
 			.class('design-dock design-list-dock', fullBar(parts) && 'design-workspace-bar')
@@ -776,7 +820,11 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 			const paneDock = dock(parts, false)
 			const footerInDetail = options.keepListFooterVisible === true && listOffscreen(parts)
 			const footer = optionalChild(options.listFooter, content =>
-				h.div.key('list-footer').style({flexShrink: '0', minInlineSize: '0'}).children(content)
+				h.div
+					.key('list-footer')
+					.class('design-list-footer')
+					.style({flexShrink: '0', minInlineSize: '0'})
+					.children(content)
 			)
 
 			const list = listDrawing.pane(parts, paneDock, footer, footerInDetail)
@@ -860,7 +908,12 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 						options.detailFooter === undefined &&
 						panel.state.state !== 'loading'
 					const withFields = showsRail(parts, panel.rail)
+					const keptRows = Boolean.match(options.keepListBodyVisible === true && listOffscreen(parts), {
+						onFalse: () => [],
+						onTrue: () => paneChildren(primaryRows(parts, options))
+					})
 					const detailContents = [
+						Array.isReadonlyArrayNonEmpty(keptRows) && h.div.class('design-list-body').children(shelf.top, ...keptRows),
 						heading(parts, panel.heading, false),
 						listOffscreen(parts) && shelf.state.state === 'stale' && Notice(h, shelf.state.text, shelf.state.retry),
 						...read(
@@ -967,9 +1020,9 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 					optionalChild(options.sheet, value => Sheet<M, R>(h, value)),
 					ActionPalette(h, [
 						...shelfCommands,
-						...(listCommands ?? []),
 						...toolbarCommands(panelToolbar, toolbarKey, 'detail'),
-						...(detailCommands ?? [])
+						...(detailCommands ?? []),
+						...(listCommands ?? [])
 					]),
 					h.span
 						.attr('role', 'status')

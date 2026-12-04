@@ -418,7 +418,7 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 }
 .design-axis {
 	margin-top: 10px;
-	padding-inline-end: 52px;
+	padding-inline-end: 64px;
 }
 /* The plot is 200 tall, and in landscape never over 22% of the window's height. */
 .design-grid {
@@ -487,7 +487,7 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	width: 10px;
 }
 .design-level {
-	inset-inline-start: calc(100% + 8px);
+	inset-inline-start: calc(100% + 16px);
 }
 .design-level,
 .design-end-label {
@@ -505,7 +505,7 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 }
 .design-end-label {
 	color: var(--hue);
-	margin-inline-start: 10px;
+	margin-inline-start: 14px;
 	font-size: 12px;
 	font-weight: 600;
 }
@@ -658,6 +658,23 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	max-width: 1000px;
 	width: 100%;
 }
+/* A list footer that moves into the detail keeps the detail's own column. */
+.design-detail > .design-list-footer {
+	align-self: center;
+	box-sizing: border-box;
+	max-width: 1000px;
+	width: 100%;
+}
+/* A list that spans because it has no detail keeps its rows, search and empty state in a readable column. */
+@media (width >= 800px), (640px <= width < 800px) and (height >= 600px) {
+	.design-panes:not(.design-split) > .design-list-pane > .design-pane-scroll > .design-list-body,
+	.design-panes:not(.design-split) > .design-list-pane > .design-list-footer {
+		box-sizing: border-box;
+		inline-size: 100%;
+		margin-inline: auto;
+		max-inline-size: 720px;
+	}
+}
 .design-workspace-title,
 .design-detail-title,
 .design-sheet-heading h2 {
@@ -680,7 +697,11 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	display: flex;
 	align-items: center;
 	gap: 6px;
+	align-self: center;
+	box-sizing: border-box;
+	max-width: 1000px;
 	padding: 4px var(--design-pane-inset) 0;
+	width: 100%;
 }
 .design-back-folded:not(:focus-within) {
 	display: none;
@@ -725,12 +746,34 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 .design-list-dock > .design-pane-title {
 	margin-inline-end: auto;
 }
+/* A tight list header keeps its actions beside the title and drops the sidebar toggle below them. */
+.design-list-dock {
+	container-type: inline-size;
+	container-name: design-dock;
+}
+@container design-dock (width < 296px) {
+	.design-list-dock > .design-pane-title + .design-toolbar {
+		order: 1;
+	}
+}
 .design-toolbar {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
 	gap: 4px;
 	min-width: 0;
+}
+/* A narrow screen keeps the toolbar on its row and folds the range and its neighbours into the menu. */
+@media (width < 640px), (640px <= width < 800px) and (height < 600px) {
+	.design-toolbar .design-toolbar-folded {
+		display: none;
+	}
+}
+@media (width >= 800px), (640px <= width < 800px) and (height >= 600px) {
+	/* Menu items carry their own inline flex display; only the wide menu must hide the folded copies. */
+	.design-menu [data-overflow] {
+		display: none !important;
+	}
 }
 .design-toolbar .design-control,
 .design-row-menu-trigger {
@@ -782,6 +825,7 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 .design-sheet :is(input, button, textarea):focus-visible,
 .design-menu-item:focus-visible,
 .design-row:focus-visible,
+.design-empty:focus-visible,
 .design-control:focus-visible {
 	outline: 2px solid var(--design-ink);
 	outline-offset: -2px;
@@ -793,6 +837,7 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	border-radius: 0;
 	box-shadow: 0 6px 22px #0003;
 	inset: auto;
+	inline-size: max-content;
 	margin: 6px 0;
 	overscroll-behavior-y: contain;
 	box-sizing: border-box;
@@ -803,10 +848,10 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	min-inline-size: min(160px, 100dvw - 24px);
 	overflow-y: auto;
 	padding: 4px;
-	position-area: block-start span-inline-start;
+	position-area: block-end span-inline-start;
 	position-try-fallbacks:
-		flip-inline,
 		flip-block,
+		flip-inline,
 		flip-block flip-inline;
 }
 .design-action-row {
@@ -817,10 +862,24 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 .design-action-row > .design-row {
 	min-width: 0;
 }
+/* A touch row keeps the trigger in its flow beside the date; a hover row overlays it instead. */
 .design-action-row > .design-row-menu-trigger {
 	color: var(--design-secondary);
-	flex: none;
-	margin-inline-end: 4px;
+}
+@media (hover: hover) and (pointer: fine) {
+	/* The trigger lies over the row's trailing edge, so a hidden one leaves the row its whole width. */
+	.design-action-row > .design-row-menu-trigger {
+		inset-block-start: 50%;
+		inset-inline-end: 4px;
+		position: absolute;
+		transform: translateY(-50%);
+	}
+	/* While the trigger shows it replaces the date under it, so the two never paint over each other. */
+	.design-action-row:hover > .design-row .design-row-date,
+	.design-action-row:focus-within > .design-row .design-row-date,
+	.design-action-row:has([data-menu-open]) > .design-row .design-row-date {
+		visibility: hidden;
+	}
 }
 .design-action-row::before,
 .design-row:not(.design-action-row > .design-row)::before {
@@ -948,10 +1007,12 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	position-area: none;
 	position-try-fallbacks: none;
 }
+/* A dock's menu opens under its button, in the room the window leaves below the dock. */
 @media (orientation: landscape) and (height < 560px) {
 	.design-dock .design-menu {
-		position-area: inline-start span-block-end;
-		position-try-fallbacks: flip-block;
+		max-block-size: calc(100dvh - 80px);
+		position-area: block-end span-inline-start;
+		position-try-fallbacks: none;
 	}
 }
 
@@ -1171,18 +1232,6 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 .design-log-workspace .design-detail .design-toolbar[aria-label$='list actions'] .design-range {
 	display: none;
 }
-.design-compact-workspace
-	.design-panes:has(> .design-list-pane:not([hidden]) [data-motion-key][aria-current='true'])
-	> .design-detail
-	.design-pane-title:has(.design-detail-title) {
-	& > .design-chip,
-	& .design-detail-title {
-		display: none;
-	}
-	&:not(:has(.design-caption, .design-detail-title + span)) {
-		display: none;
-	}
-}
 @media (width >= 1024px) {
 	.design-log-workspace:not(.design-compact-workspace) {
 		--design-initial-list: calc(100% - 440px);
@@ -1358,10 +1407,15 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 .design-workspace-bar > .design-toolbar:last-child {
 	margin-inline-start: auto;
 }
+/* The search keeps room for its placeholder and text beside a crowded toolbar. */
 .design-workspace-bar > .design-search {
+	flex: 1 1 168px;
 	max-width: min(440px, 42vw);
+	min-width: min(168px, 100%);
 }
 .design-dock > .design-pane-title .design-chip {
+	font-size: 9px !important;
+	line-height: 1;
 	width: 22px !important;
 	height: 22px !important;
 }

@@ -33,7 +33,7 @@
 
 .design-boarding-pass-file-control:has(:focus-visible) {
 	outline: 2px solid;
-	outline-offset: 2px;
+	outline-offset: -2px;
 }
 
 .design-boarding-pass-report {
@@ -91,66 +91,6 @@
 	pointer-events: none;
 }
 
-.design-ticket {
-	border: 1px solid var(--design-rule);
-	padding: 14px;
-	min-width: 0;
-}
-.design-ticket header,
-.design-ticket-route {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-}
-.design-ticket header,
-.design-ticket dt,
-.design-ticket small {
-	font-size: 12px;
-	color: var(--design-secondary);
-}
-.design-ticket-route {
-	margin-block: 18px;
-	flex-wrap: nowrap;
-}
-.design-ticket-route > svg {
-	flex: none;
-}
-.design-ticket-airport {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 4px 8px;
-	flex: 1;
-	min-width: 0;
-}
-.design-ticket-airport:last-child {
-	justify-content: flex-end;
-	text-align: right;
-}
-.design-ticket-airport strong,
-.design-ticket dd,
-.design-ticket del {
-	font-family: 'SF Mono', 'Geist Mono Variable', monospace;
-	font-variant-numeric: tabular-nums;
-}
-.design-ticket-airport strong {
-	font-size: clamp(18px, 2.1vw, 30px);
-}
-.design-ticket-airport small {
-	flex: 0 0 100%;
-}
-.design-ticket dl {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
-	margin: 0;
-	padding-block-start: 8px;
-	border-block-start: 1px solid var(--design-rule);
-}
-.design-ticket dd {
-	margin: 2px 0;
-}
 @media (width >= 1200px) {
 	.design-bookings {
 		--design-initial-list: clamp(400px, 23vw, 520px);
@@ -158,56 +98,11 @@
 	.design-bookings .design-detail-body {
 		max-width: none;
 	}
-	.design-ticket-layout {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(280px, 400px);
-		align-items: start;
-		gap: 16px;
-	}
 }
 
-.design-ticket-journey,
-.design-ticket-following {
-	display: grid;
-	align-content: start;
-	gap: 12px;
-	min-width: 0;
-}
 .design-airport-code {
 	border: 1px solid var(--design-rule);
 	padding: 2px 6px;
-}
-.design-ticket-route::before,
-.design-ticket-route::after {
-	content: '';
-	flex: 0.3;
-	height: 1px;
-	background: var(--design-rule);
-}
-.design-ticket-route::before {
-	order: 1;
-}
-.design-ticket-route > svg {
-	order: 2;
-}
-.design-ticket-route::after {
-	order: 3;
-}
-.design-ticket-route > :last-child {
-	order: 4;
-}
-@media (width >= 1700px) {
-	.design-ticket-layout {
-		grid-template-columns: minmax(0, 1fr) 560px;
-	}
-}
-@media (width >= 3000px) {
-	.design-ticket-layout {
-		grid-template-columns: minmax(0, 960px) minmax(0, 780px) minmax(0, 1fr);
-	}
-	.design-ticket-journey {
-		display: contents;
-	}
 }
 .design-timeline h2 {
 	margin: 0 0 8px;
@@ -285,13 +180,6 @@
 	}
 	.design-bookings .design-detail-body {
 		padding: 16px;
-	}
-	.design-ticket dl {
-		gap: 0;
-	}
-	.design-ticket dl > div + div {
-		border-inline-start: 1px solid var(--design-rule);
-		padding-inline: 8px;
 	}
 }
 .design-timeline li {
