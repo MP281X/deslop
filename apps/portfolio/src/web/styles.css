@@ -254,4 +254,9 @@
 	.portfolio-cv-bar {
 		display: none;
 	}
+
+	/* Paper has no visitor bar to clear. */
+	.portfolio-column {
+		padding-bottom: var(--edge-gap);
+	}
 }
