@@ -66,15 +66,33 @@
 	padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
-/* Safari can leave the status bar's height unused when installed to the Home Screen. The shell already pads the top inset, so
-   the masthead drops its own top margin there, and the visitor footer clears the home indicator. */
+/* The cards sit in one column: 24px above the first, below the last and between them (16px on phones, 24px from 640px up), the
+   last one clearing the fixed visitor bar's 40px row and 1px border plus the home indicator by the same edge gap. */
+.portfolio-column {
+	--edge-gap: 1.5rem;
+	--visitor-bar: calc(2.5rem + 1px);
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	padding: var(--edge-gap) 0.75rem calc(var(--edge-gap) + var(--visitor-bar) + env(safe-area-inset-bottom));
+}
+
+@media (width >= 640px) {
+	.portfolio-column {
+		gap: 1.5rem;
+		padding-inline: 1.5rem;
+	}
+}
+
+/* Safari can leave the status bar's height unused when installed to the Home Screen. The shell already pads the top inset, and
+   the visitor footer, with the column's last card above it, clears the home indicator. */
 @media screen and (display-mode: standalone) {
 	.portfolio-shell:not(:empty) {
 		height: 100lvh;
 	}
 
-	.portfolio-page section:first-of-type > .panel-frosted {
-		margin-top: 0;
+	.portfolio-column {
+		padding-bottom: calc(var(--edge-gap) + var(--visitor-bar) + max(env(safe-area-inset-bottom), 1.25rem));
 	}
 
 	.portfolio-page > .fixed.bottom-0 {
@@ -212,9 +230,6 @@
 	}
 }
 
-.portfolio-room {
-	display: contents;
-}
 .portfolio-cv-bar {
 	position: fixed;
 	inset-inline: 0;
@@ -235,22 +250,8 @@
 	padding-inline: 10px;
 	border-color: var(--border);
 }
-@media (width < 640px) {
-	.portfolio-room {
-		contain: paint;
-		display: block;
-		height: 105px;
-		border-bottom: 1px solid var(--border);
-	}
-	#portfolio-page .panel-frosted {
-		background: var(--background);
-		-webkit-backdrop-filter: none;
-		backdrop-filter: none;
-	}
-}
 @media print {
-	.portfolio-cv-bar,
-	.portfolio-room {
+	.portfolio-cv-bar {
 		display: none;
 	}
 }
