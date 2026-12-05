@@ -211,24 +211,20 @@ export function logsSheet(
 	pending: boolean,
 	toolbar: readonly ToolbarAction[]
 ) {
-	return {
-		...dialog,
-		label: `${dialog.name} logs`,
-		pending,
-		text: Option.match(dialog.result, {
-			onNone: Function.constant('Loading logs…'),
-			onSome: result =>
-				Result.match(result, {
-					onFailure: Function.identity,
-					onSuccess: text =>
-						Boolean.match(String.isNonEmpty(String.trim(text)), {
-							onFalse: Function.constant('No logs'),
-							onTrue: Function.constant(text)
-						})
-				})
-		}),
-		toolbar
-	}
+	// The reading, an empty one and a failed one each have their own state, so a view draws them apart from the log itself.
+	const read = Option.match(dialog.result, {
+		onNone: () => ({state: 'loading' as const, text: 'Loading logs…'}),
+		onSome: result =>
+			Result.match(result, {
+				onFailure: text => ({state: 'failed' as const, text}),
+				onSuccess: text =>
+					Boolean.match(String.isNonEmpty(String.trim(text)), {
+						onFalse: () => ({state: 'empty' as const, text: 'No logs'}),
+						onTrue: () => ({state: 'ready' as const, text})
+					})
+			})
+	})
+	return {...dialog, label: `${dialog.name} logs`, pending, ...read, toolbar}
 }
 
 export function stopSheet(

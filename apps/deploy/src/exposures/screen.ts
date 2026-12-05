@@ -6,7 +6,7 @@ import type {ToolbarAction} from '@deslop/components/model'
 
 import {ReachInput} from './contract.ts'
 
-import {InventoryItem} from '#inventory/contract.ts'
+import {InventoryItem, ItemId} from '#inventory/contract.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
 import {machineHost} from '#machine/screen.ts'
 
@@ -20,7 +20,23 @@ export const exposuresMessages = {
 	OpenedUrl: {url: Schema.String}
 }
 
+export type Refused = typeof Refused.Type
+export const Refused = Schema.Struct({hostname: Schema.String, id: ItemId})
+
 export type ExposeDialog = {readonly _tag: 'Expose'} & Schema.Struct.Type<typeof exposuresDialogs.Expose>
+
+// The hostname a refused Expose was typed with, kept for the next try at the same port.
+export function refusal(dialog: ExposeDialog) {
+	return {hostname: dialog.hostname, id: dialog.port.id}
+}
+
+export function retried(refused: Option.Option<Refused>, port: InventoryItem) {
+	return pipe(
+		refused,
+		Option.filter(attempt => attempt.id === port.id),
+		Option.match({onNone: Function.constant(''), onSome: attempt => attempt.hostname})
+	)
+}
 
 // What the sheet would publish: the machine's tailnet name for a tailnet port, the typed hostname for a public one.
 export function exposureInput(inventory: InventoryRead, dialog: ExposeDialog) {

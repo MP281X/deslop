@@ -52,6 +52,16 @@ export function listWaits(
 	)
 }
 
+// The entries someone has to act on first, a refused key or a connection that is expired or failing, and the rest.
+export function attentionOf<Entry extends {readonly row: {readonly item: {readonly problem?: unknown}}}>(
+	items: readonly Entry[]
+) {
+	return {
+		needs: Array.filter(items, item => item.row.item.problem !== undefined),
+		quiet: Array.filter(items, item => item.row.item.problem === undefined)
+	}
+}
+
 function startOf(range: UsageRange, index: number) {
 	return DateTime.addDuration(range.from, Duration.times(range.size, index))
 }

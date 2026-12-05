@@ -35,8 +35,8 @@ import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keyRows} from '#ai-proxy/screen.ts'
 import type {ServerId} from '#connections/contract.ts'
 import {serverRows} from '#connections/screen.ts'
-import {connectionFeedback, definition, Message, paneId, paneOf, update} from '#gateway/screen.ts'
-import type {DirectoryPane, Model} from '#gateway/screen.ts'
+import {connectionFeedback, definition, DirectoryPane, Message, paneId, paneOf, update} from '#gateway/screen.ts'
+import type {Model} from '#gateway/screen.ts'
 import {listWaits, readPane} from '#usage/screen.ts'
 
 function readEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: Entry) => Message) {
@@ -134,6 +134,23 @@ const Screen = definition.make({
 				),
 				focus: p.part((el, event: string, focused: boolean) => el.on(event, Message.EntryFocused({focused}))),
 				focused: model.entryFocused,
+				// Where each key or server opens from here, for the web's links: the full list stays behind it when it is open.
+				href: (item: DirectoryPane) =>
+					GatewayRoute.print(
+						GatewayRoute.Home({
+							search: {
+								...DirectoryPane.match(item, {
+									Key: key => ({key: key.provider, period: range}),
+									Server: server => ({period: range, server: server.id})
+								}),
+								list: pipe(
+									Option.liftPredicate(model.route, GatewayRoute.isAnyOf(['Home'])),
+									Option.flatMap(route => Option.fromUndefinedOr(route.search.list)),
+									Option.getOrUndefined
+								)
+							}
+						})
+					),
 				key: {...keyUsage, report: whenReady(keyUsage.value, value => keyChart(value, range))},
 				open: p.part((el, event: string, item: DirectoryPane) => el.on(event, Message.DirectoryOpened({pane: item}))),
 				pane,
