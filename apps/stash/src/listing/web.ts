@@ -7,12 +7,12 @@ import type {PaletteAction, PaneRead, ToolbarAction} from '@deslop/components/mo
 import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 import {colors} from '@deslop/components/styles'
 import {ListDetail} from '@deslop/components/web'
-import {ArticleActions} from '@deslop/components/web/components'
 import {HardHeader} from '@deslop/components/web/header'
 import {LogoTile} from '@deslop/components/web/tile'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {StashScreen} from '#app'
+import {StashRoute} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 import {directoryItem, listRead, noteCommands, noteRead} from './screen.ts'
@@ -20,11 +20,22 @@ import {directoryItem, listRead, noteCommands, noteRead} from './screen.ts'
 import {ComposeSheet, NoteReader, NoteReport, components} from '#notes/web.ts'
 import type {WebHost, WebLeaf} from '#notes/web.ts'
 
-// The page: the problem the shell or an outage puts in its place, else the notes beside the open one under the hard header.
+// The logo opens every note.
+function StashMark(h: WebHost, screen: StashScreen) {
+	return screen
+		.choose(h.button.attr('type', 'button'), 'click', Function.constant('all-notes'))
+		.attr('aria-label', 'All notes')
+		.children(h.img.attrs({alt: '', src: artwork.stash}), h.span.children('Stash'))
+}
+
+// The page: the problem the shell or an outage puts in its place under the same hard header, else the notes beside the open one.
 export function StashPage(h: WebHost, screen: StashScreen) {
-	const problem = shellProblem(h, components, screen)
+	const header = HardHeader(h, {figures: [], leading: StashMark(h, screen)})
+	const problem = shellProblem(h, components, screen, header)
 	if (problem !== undefined) return problem
-	if (screen.failed) return problemScreen(h, components, {retry: screen.retry, text: 'Couldn’t connect to Stash'})
+	if (screen.failed) {
+		return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t connect to Stash'})
+	}
 	const entries = Boolean.match(screen.queueEmpty || screen.queueNotice === 'no-match', {
 		onFalse: () => Array.flatMap(screen.list.dates, day => day.rows),
 		onTrue: Function.constUndefined
@@ -55,6 +66,7 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 				confirm: screen.confirmDelete,
 				dismiss: screen.dismissDelete,
 				label: `Delete ${request.name}?`,
+				open: true,
 				pending: screen.pending,
 				pendingLabel: 'Deleting…'
 			})
@@ -99,10 +111,6 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 					),
 				onSome: state => ({state})
 			}),
-			detailFooter: Boolean.match(screen.composing || screen.detail === undefined || screen.detail.denied, {
-				onFalse: () => ArticleActions(h, screen.detailActions, screen.choose),
-				onTrue: Function.constUndefined
-			}),
 			header: cells =>
 				HardHeader(h, {
 					figures: [
@@ -138,10 +146,7 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 						)
 					),
 					// The logo opens every note, the glyphs narrow them to a source.
-					leading: screen
-						.choose(h.button.attr('type', 'button'), 'click', Function.constant('all-notes'))
-						.attr('aria-label', 'All notes')
-						.children(h.img.attrs({alt: '', src: artwork.stash}), h.span.children('Stash')),
+					leading: StashMark(h, screen),
 					range: {
 						choose: screen.choose,
 						items: Array.map(screen.sources, source => {
@@ -201,6 +206,7 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 												onSome: source => ({source})
 											})
 										}),
+										href: StashRoute.Home.href({search: {note: entry.item.id, pane: 'detail'}}),
 										select: screen.selection.select
 									})
 								)

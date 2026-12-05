@@ -8,7 +8,7 @@ import {isWide} from '@deslop/components/model'
 import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
 import {SERIES_NAMES, Series, keyOf} from '#chapters/contract.ts'
 import type {Direction, ChaptersModel} from '#chapters/screen.ts'
-import {emptyPositions, opened} from '#chapters/screen.ts'
+import {emptyPositions, nextTargetOf, opened} from '#chapters/screen.ts'
 import {basedTurn, bookOf, readerAfterReset, turnPage, turnsOf} from '#chapters/shared.ts'
 import {seriesOf, targetOf, coverOf, findChapters, libraryRows} from '#library/screen.ts'
 
@@ -61,11 +61,8 @@ function stripesOf(reading: NonNullable<ReturnType<typeof chapterView>>) {
 }
 
 // Two original scans share a scale; the whole spread fits even when its pages have different proportions.
-export function spreadFrame(
-	pages: readonly {aspect: number; visible: boolean}[],
-	size: {height: number; width: number}
-) {
-	const [right, left] = Array.filter(pages, page => page.visible)
+export function spreadFrame(pages: readonly {aspect: number}[], size: {height: number; width: number}) {
+	const [right, left] = pages
 	if (left === undefined || right === undefined || size.width <= 0 || size.height <= 0) return undefined
 	const aspect = left.aspect + right.aspect
 	const height = Number.min(size.height, size.width / aspect)
@@ -87,11 +84,11 @@ export function readingWindow(model: ChaptersModel) {
 	})
 }
 
-export function moved<Model extends ChaptersModel>(model: Model, direction: Direction): Model {
+function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 	const target = targetOf(model.route)
 	const reading = chapterView(model)
 	if (target === undefined || model.reader === undefined || reading === undefined) return model
-	const pages = reading.turns[reading.turn + direction]
+	const pages = reading.turns[index]
 	if (pages === undefined) return model
 	const progress = Option.getOrUndefined(AsyncResult.value(model.progress))
 	const reader = readerAfterReset(model.reader, model.places, progress)
@@ -102,8 +99,8 @@ export function moved<Model extends ChaptersModel>(model: Model, direction: Dire
 	const pending = pipe(
 		turned.saves,
 		Array.filter(
-			(save, index) =>
-				index === turned.saves.length - 1 ||
+			(save, at) =>
+				at === turned.saves.length - 1 ||
 				(save.position.done && Array.every(before, page => HashSet.has(model.loaded, page)))
 		),
 		Array.filter(
@@ -116,7 +113,42 @@ export function moved<Model extends ChaptersModel>(model: Model, direction: Dire
 		),
 		Array.map(save => basedTurn(save, progress))
 	)
-	return opened({...model, reader: {...reader, bars: false, inView: turned.next.inView, page: turned.index, pending}})
+	return opened({
+		...model,
+		reader: {...reader, bars: false, edge: false, inView: turned.next.inView, page: turned.index, pending}
+	})
+}
+
+// The pager came to rest on the turn that starts at this page, or on the place of the next chapter's first page.
+export function rested<Model extends ChaptersModel>(model: Model, page: number): Model {
+	const reading = chapterView(model)
+	if (model.reader === undefined || reading === undefined) return model
+	if (page === reading.pages.length) {
+		if (model.reader.edge || nextTargetOf(model) === undefined) return model
+		return {...model, reader: {...model.reader, edge: true}}
+	}
+	const index = pipe(
+		reading.turns,
+		Array.findFirstIndex(pair => Array.contains(pair, page)),
+		Option.getOrElse(Function.constant(-1))
+	)
+	if (index !== reading.turn) return turnTo(model, index)
+	if (!model.reader.edge) return model
+	return {...model, reader: {...model.reader, edge: false}}
+}
+
+export function moved<Model extends ChaptersModel>(model: Model, direction: Direction): Model {
+	const reading = chapterView(model)
+	if (reading === undefined) return model
+	// From the place of the next chapter, only back is a turn.
+	if (model.reader?.edge === true) {
+		if (direction > 0) return model
+		return rested(model, reading.turns[reading.turn]?.[0] ?? 0)
+	}
+	if (reading.turns[reading.turn + direction] !== undefined) return turnTo(model, reading.turn + direction)
+	// Past the last turn lies the next chapter, once there is one.
+	if (direction > 0) return rested(model, reading.pages.length)
+	return model
 }
 
 export function visibleSaves<Model extends ChaptersModel>(model: Model) {
@@ -176,13 +208,12 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	const reading = Boolean.match(viewer, {onFalse: Function.constUndefined, onTrue: () => chapterView(model)})
 	const current = Option.getOrUndefined(model.reader?.inView ?? Option.none()) ?? target?.number
 	const wide = isWide(model)
-	const open = target !== undefined
 
-	const loadCovers = Option.match(Option.fromUndefinedOr(model.coverWindow), {
-		onNone: () => HashSet.empty<ChapterKey>(),
+	const covers = Option.match(Option.fromUndefinedOr(model.coverWindow), {
+		onNone: () => ({loading: HashSet.empty<ChapterKey>(), settled: HashSet.empty<ChapterKey>()}),
 		onSome: window => {
-			if (!String.startsWith(window.id, `${series}:`) || (open && !model.native && !wide)) {
-				return HashSet.empty<ChapterKey>()
+			if (!String.startsWith(window.id, `${series}:`) || (target !== undefined && !model.native && !wide)) {
+				return {loading: HashSet.empty<ChapterKey>(), settled: HashSet.empty<ChapterKey>()}
 			}
 			const [settled, pending] = pipe(
 				window.visible,
@@ -193,7 +224,10 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 					)
 				)
 			)
-			return HashSet.fromIterable([...settled, ...Array.take(pending, 4)])
+			return {
+				loading: HashSet.fromIterable([...settled, ...Array.take(pending, 4)]),
+				settled: HashSet.fromIterable(settled)
+			}
 		}
 	})
 	const progress = AsyncResult.value(model.progress)
@@ -206,42 +240,37 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	const query = String.toLowerCase(String.trim(model.searchText))
 	const rows = findChapters(chapters, query)
 	const turn = reading?.turn ?? -1
+	// The chapter after the last one in the strip, while its pages have not come into it.
+	const edge = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(nextTargetOf(model)), chapter => ({
+			failed: AsyncResult.isFailure(model.nextManifest),
+			key: `${reading?.pages.length ?? 0}`,
+			number: chapter.number,
+			selected: model.reader?.edge === true
+		}))
+	)
+	const atEdge = edge?.selected === true
 	return {
 		bars: model.reader?.bars === true,
 		chapters: {empty: Array.isReadonlyArrayEmpty(rows), query, rows},
+		edge,
 		listHidden: model.listHidden,
 		listWidth: Number.clamp(model.width / 4, {maximum: 318, minimum: 192}),
-		loadCovers,
-		pages: Array.flatMap(Option.toArray(Option.fromUndefinedOr(reading)), strip => {
-			const active = strip.turns[strip.turn] ?? []
-			const visible = HashSet.fromIterable(active)
-
-			return pipe(
-				stripesOf(strip),
-				Array.map(index =>
-					Option.map(Option.fromUndefinedOr(strip.pages[index]), page => ({
-						...page,
-						aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(0.71))),
-						failed: HashSet.has(model.failed, page.src),
-						index,
-						side: Boolean.match(active.length < 2, {
-							onFalse: () =>
-								Boolean.match(index === active[1], {
-									onFalse: Function.constant('right' as const),
-									onTrue: Function.constant('left' as const)
-								}),
-							onTrue: Function.constant('single' as const)
-						}),
-						visible: HashSet.has(visible, index)
-					}))
-				),
-				Array.getSomes
-			)
-		}),
+		loadCovers: covers.loading,
 		reader: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(target), chapter => ({
 				id: keyOf(chapter),
+				// Whether a turn lies before or after the one shown, the place of the next chapter included.
+				paging: {
+					next: !atEdge && (turn < (reading?.turns.length ?? 0) - 1 || edge !== undefined),
+					previous: turn > 0 || atEdge
+				},
 				ready: turn >= 0,
+				// The place the pager rests on: the turn's first page, or the next chapter's.
+				selection: Boolean.match(atEdge, {
+					onFalse: () => `${reading?.turns[turn]?.[0] ?? 0}`,
+					onTrue: () => edge?.key ?? '0'
+				}),
 				title: `Chapter ${current ?? chapter.number}`,
 				waiting: turn < 0 && (!viewer || (!AsyncResult.isFailure(model.manifest) && model.reader?.expired === false))
 			}))
@@ -262,9 +291,39 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 			series: choice,
 			title: SERIES_NAMES[choice]
 		})),
+		settledCovers: covers.settled,
 		// Every chapter of the series, whatever the search says: the home of covers.
 		shelf: chapters,
 		stale: AsyncResult.isFailure(model.catalogue),
+		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.
+		turns: Array.map(reading?.turns ?? [], (indexes, at) => ({
+			current: at === turn,
+			key: `${indexes[0]}`,
+			pages: Boolean.match(at >= turn - 1 && at <= turn + 2, {
+				onFalse: Array.empty<never>,
+				onTrue: () =>
+					Array.getSomes(
+						Array.map(indexes, (index, place) =>
+							Option.map(Option.fromUndefinedOr(reading?.pages[index]), page => ({
+								...page,
+								aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(0.71))),
+								failed: HashSet.has(model.failed, page.src),
+								index,
+								loaded: HashSet.has(model.loaded, index),
+								side: Boolean.match(indexes.length < 2, {
+									onFalse: () =>
+										Boolean.match(place === 1, {
+											onFalse: Function.constant('right' as const),
+											onTrue: Function.constant('left' as const)
+										}),
+									onTrue: Function.constant('single' as const)
+								}),
+								visible: at === turn
+							}))
+						)
+					)
+			})
+		})),
 		waiting,
 		wide,
 		width: model.width

@@ -1,9 +1,8 @@
-import {Array, Boolean, Effect, Function, HashSet, Option, Schema, Stream, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, HashMap, HashSet, Number, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
-import type {Html} from 'effect/ui/html'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {Absent, ToolbarAction} from '@deslop/components/model'
@@ -16,15 +15,12 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {OpmReads, watchManifest} from '#reads'
 
 import {ChapterKey, keyOf} from '#chapters/contract.ts'
-import {Pointer, chaptersFields, chaptersMessages, emptyPositions, nextTargetOf} from '#chapters/screen.ts'
+import {chaptersFields, chaptersMessages, emptyPositions, nextTargetOf} from '#chapters/screen.ts'
 import {SeriesResumes, bookOf} from '#chapters/shared.ts'
 import {NativeArt, PageAction, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
-import {OpmRoute, listedOf, placeOf, targetOf} from '#library/screen.ts'
+import {OpmRoute, libraryOf, listedOf, placeOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chaptersScreen, readingWindow} from '#reader/screen.ts'
-
-// A press keeps its pointer, so the swipe ends on the reader wherever it goes.
-const CAPTURE: Html.PointerDownOptions = {capturePointer: true}
 
 type Layout = typeof Layout.Type
 const Layout = Schema.Struct({layout: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
@@ -77,17 +73,16 @@ export type Message = typeof Message.Type
 
 type CoverRange = typeof CoverRange.Type
 const CoverRange = Schema.Struct({first: Schema.Int, last: Schema.Int, revision: Schema.Int})
-type Swipe = typeof Swipe.Type
-const Swipe = Schema.Struct({dx: Schema.Finite, dy: Schema.Finite})
-
 type Dimensions = typeof Dimensions.Type
 // What a native picture reports once it loads: the size of its source.
 const Dimensions = Schema.Struct({source: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
 
+type PagerSelection = typeof PagerSelection.Type
+// What the native pager reports once it rests: the key of its slot.
+const PagerSelection = Schema.Struct({selection: Schema.String})
+
 type SearchValue = typeof SearchValue.Type
 const SearchValue = Schema.Struct({value: Schema.String})
-
-// A press the reader follows: where a pointer went down, came up or was lost, but only a main-button press starts one.
 
 export function readyChapter(model: Model) {
 	const target = targetOf(model.route)
@@ -217,16 +212,25 @@ export function chapterParts(
 		failed,
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
 		failedArt: model.failed,
-		gesture: p.part((el, event: string) =>
-			el.on(event, payload => {
-				if (event === 'press') return Message.Gesture({dx: 0, dy: 0})
-				return pipe(
-					Schema.decodeUnknownOption(Swipe)(payload),
-					Option.map(swipe => Message.Gesture(swipe)),
-					Option.getOrUndefined
-				)
-			})
-		),
+		// A chapter's link opens it in place on a plain click.
+		follow: p.part((el, event: string, id: string) => el.on(event, Message.Select({id}), {preventDefault: true})),
+		// Where a chapter's row opens, for the web's links.
+		href: (id: ChapterKey) =>
+			pipe(
+				model.library.entries,
+				HashMap.get(id),
+				Option.map(chapter =>
+					OpmRoute.print(
+						OpmRoute.Library({
+							params: {},
+							search: {...libraryOf(model.route).search, chapter: chapter.number, series: chapter.series}
+						})
+					)
+				),
+				Option.getOrUndefined
+			),
+		// The reader fills the open Duo, where the rail carries the series.
+		innerReader: model.innerReader,
 		interactiveChapter: target !== undefined && keyOf(target) === model.interactiveChapter,
 		listed: listedOf(model.route),
 		native: model.native,
@@ -240,32 +244,7 @@ export function chapterParts(
 					return undefined
 				})
 		),
-		pages: Array.map(chapters.pages, page => {
-			const file = nativeFile(model, page.index, page.src)
-			return {
-				...page,
-				file: file?.uri,
-				nativeLoaded: HashSet.has(model.nativeLoaded, page.index),
-				network: file?.network === true || model.offline !== undefined
-			}
-		}),
-		pointer: p.part((el, event: string) =>
-			el.on(
-				event,
-				payload =>
-					Option.match(Schema.decodeUnknownOption(Pointer)(payload), {
-						onNone: Function.constUndefined,
-						onSome: press => {
-							const place = {pointerId: press.pointerId, x: press.x, y: press.y}
-							if (event === 'pointercancel') return Message.PointerCancel({pointerId: press.pointerId})
-							if (event === 'pointerup') return Message.PointerUp(place)
-							if (press.button === 0) return Message.PointerDown(place)
-							return undefined
-						}
-					}),
-				Boolean.match(event === 'pointerdown', {onFalse: Function.constUndefined, onTrue: Function.constant(CAPTURE)})
-			)
-		),
+
 		readerGeneration: model.generation,
 		readerLayout: p.part((el, inner: boolean) =>
 			el.on('layout', payload => {
@@ -288,6 +267,7 @@ export function chapterParts(
 			)
 		),
 		retryCatalogue: p.part((el, event: string) => el.on(event, Message.RetryCatalogue())),
+		retryChapter: p.part((el, event: string, next: boolean) => el.on(event, Message.RetryChapter({next}))),
 		retryPage: p.part((el, event: string, src: string) => el.on(event, Message.RetryPage({src}))),
 		// A chapters read that failed is what the page shows, before a route it does not answer.
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
@@ -318,6 +298,31 @@ export function chapterParts(
 			})
 		),
 		signOut: model.offline ?? Option.exists(viewer, account => account.signOut),
+		tapped: p.part((el, event: string) => el.on(event, Message.Tapped())),
+		turned: p.part((el, event: string) =>
+			el.on(event, payload =>
+				pipe(
+					Schema.decodeUnknownOption(PagerSelection)(payload),
+					Option.flatMap(found => Number.parse(found.selection)),
+					Option.filter(Schema.is(Schema.Natural)),
+					Option.map(page => Message.Turned({page})),
+					Option.getOrUndefined
+				)
+			)
+		),
+		// Each slot of the pager, with the files its pages were downloaded to.
+		turns: Array.map(chapters.turns, turn => ({
+			...turn,
+			pages: Array.map(turn.pages, page => {
+				const file = nativeFile(model, page.index, page.src)
+				return {
+					...page,
+					file: file?.uri,
+					nativeLoaded: HashSet.has(model.nativeLoaded, page.index),
+					network: file?.network === true || model.offline !== undefined
+				}
+			})
+		})),
 		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 	}
 }
@@ -350,6 +355,11 @@ export function readerSized(size: {readonly height: number; readonly width: numb
 
 export function resized(size: {readonly height: number; readonly width: number}) {
 	return Message.Layout(size)
+}
+
+// The pager of the web page rests on the turn that starts at this page.
+export function turned(page: number) {
+	return Message.Turned({page})
 }
 
 // A page's picture reports its shape once it loads, or none when it failed.

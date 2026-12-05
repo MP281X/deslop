@@ -12,7 +12,7 @@ import {catalogued, manifested, markedChapter, readerFor, refreshArt, revisedArt
 import type {ChaptersModel} from './screen.ts'
 
 import {OpmRoute, emptyLibrary} from '#library/screen.ts'
-import {chaptersScreen, imageOf, moved, visibleSaves} from '#reader/screen.ts'
+import {chaptersScreen, imageOf, moved, rested, visibleSaves} from '#reader/screen.ts'
 
 const TARGET = {number: ChapterNumber.make(253), series: 'manga'} as const
 
@@ -107,6 +107,21 @@ it('extends an open strip when an adjacent manifest arrives but never fills a ga
 	const extended = manifested(atEnd, keyOf(later), answer(later))
 	assert.strictEqual(extended.reader?.page, 3)
 	assert.deepStrictEqual(artIn(extended), ['253/1', '253/2', '254/1', '254/2', '255/1'])
+})
+
+it('rests on the place of the next chapter past the last turn, and only back leaves it', () => {
+	const first = manga(253, ['253/1', '253/2'])
+	const next = manga(254, ['254/1'])
+	const model = catalogued(open(first), AsyncResult.success(Array.map([next, first], entry)))
+	const last = moved(model, 1)
+	assert.isFalse(last.reader?.edge)
+	const edge = moved(last, 1)
+	assert.isTrue(edge.reader?.edge)
+	assert.strictEqual(edge.reader.page, 1)
+	assert.strictEqual(moved(edge, 1), edge)
+	assert.isFalse(moved(edge, -1).reader?.edge)
+	assert.isFalse(rested(edge, 0).reader?.edge)
+	assert.isFalse(moved(open(first), 1).reader?.edge)
 })
 
 it('replaces revised native art without moving the open chapter or keeping its loaded flags', () => {
@@ -221,7 +236,8 @@ it('opens at the newer saved place when a delayed manifest was sampled before th
 	assert.deepStrictEqual(opened.reader?.strip[0]?.base, {epoch: 'server', version: 2})
 	assert.strictEqual(
 		pipe(
-			chaptersScreen(opened, DateTime.makeUnsafe(0), true).pages,
+			chaptersScreen(opened, DateTime.makeUnsafe(0), true).turns,
+			Array.flatMap(turn => turn.pages),
 			Array.findFirst(page => page.visible),
 			Option.map(page => page.src),
 			Option.getOrUndefined
@@ -244,7 +260,10 @@ it('bases the next turn on remote progress without rebasing a turn waiting for i
 	assert.deepStrictEqual(visibleSaves(imageOf({...turning, progress}, ready)).updates, [
 		{base: {epoch: 'server', version: 0}, position: {...TARGET, done: false, page: 1}}
 	])
-	assert.strictEqual(chaptersScreen({...model, progress}, DateTime.makeUnsafe(0), true).pages[0]?.src, '253/1')
+	assert.strictEqual(
+		chaptersScreen({...model, progress}, DateTime.makeUnsafe(0), true).turns[0]?.pages[0]?.src,
+		'253/1'
+	)
 	assert.deepStrictEqual(visibleSaves(imageOf(moved({...model, progress}, 1), ready)).updates, [
 		{base: {epoch: 'server', version: 2}, position: {...TARGET, done: true, page: 1}}
 	])
@@ -330,7 +349,7 @@ it('finds only what a row shows, never the title the row hides', () => {
 		[keyOf(match)]
 	)
 	assert.isTrue(view('missing').chapters.empty)
-	assert.deepStrictEqual(view('missing').pages, view('').pages)
+	assert.deepStrictEqual(view('missing').turns, view('').turns)
 	assert.isTrue(
 		chaptersScreen(
 			{...model, route: OpmRoute.Library({params: {}, search: {series: 'webcomic'}}), searchText: 'éclipse'},

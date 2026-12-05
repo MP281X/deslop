@@ -13,7 +13,7 @@ import type {AppScreen} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {Message, start, startCapture, paste, compose, chosen, narrowed} from './capture/screen.ts'
+import {Message, start, startCapture, paste, compose, chosen, narrowed, withDetail} from './capture/screen.ts'
 import {
 	Action,
 	BackToQueue,
@@ -257,7 +257,7 @@ const Screen = Component.define({
 		},
 		Detail: ($, input) => {
 			if ($.model.revision !== input.revision) return $.model
-			const updated = {...$.model, detail: detailRead($.model.detail, input.result)}
+			const updated = withDetail($.model, input.result)
 			const next = Boolean.match(gallerySource(updated) === gallerySource($.model), {
 				onFalse: () => ({...updated, gallery: AsyncResult.initial()}),
 				onTrue: () => updated

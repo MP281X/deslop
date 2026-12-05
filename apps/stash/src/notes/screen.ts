@@ -213,8 +213,8 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		Option.map(
 			found?.savedText ?? Option.none(),
 			(text: string) =>
-				// oxlint-disable effecttsgo/prefer-effect-string -- Escape each punctuation character as its literal Markdown entity.
 				// Use a literal Markdown paragraph, not instructions, links, or formatting from the captured words.
+				// oxlint-disable effecttsgo/prefer-effect-string -- Escape each punctuation character as its literal Markdown entity.
 				`## Saved text\n\n${String.replaceAll(
 					text.replaceAll(
 						// oxlint-disable-next-line eslint/no-control-regex -- A saved tab is text, not Markdown indentation.
@@ -234,6 +234,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 			denied: denied(state.gallery),
 			id: note.id,
 			kind: kindOf(note),
+			link: Option.getOrUndefined(openTarget(note)),
 			loading: false,
 			pictures: pipe(
 				AsyncResult.value(state.gallery),
@@ -303,10 +304,11 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 			{disabled: state.pending, id: 'share', label: 'Share', symbol: 'square.and.arrow.up'}
 		] satisfies readonly ToolbarAction[]
 	})
-	const saveLabel = Boolean.match(
-		Schema.is(CaptureAttempt.cases.Compose)(state.attempt) && state.save?.problem !== undefined,
-		{onFalse: Function.constant('Save'), onTrue: Function.constant('Retry')}
-	)
+	const saveLabel = Boolean.match(Schema.is(CaptureAttempt.cases.Compose)(state.attempt), {
+		onFalse: Function.constant('Save'),
+		onTrue: () =>
+			Boolean.match(state.pending, {onFalse: Function.constant('Retry'), onTrue: Function.constant('Saving…')})
+	})
 	return {
 		canRetryPaste: Option.isSome(retryPaste(state)),
 		composeActions: [
@@ -336,6 +338,15 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 			Option.exists(blockingFailure(state.account), cause => !isDeniedCause(cause) && !needsSignInCause(cause)),
 		list: {dates: projection.dates, loading: AsyncResult.isInitial(queue)},
 		pending: state.pending,
+		// What the screen says it is doing while an action is under way: Paste reads the clipboard, then sends it.
+		progress: Boolean.match(state.pending, {
+			onFalse: Function.constUndefined,
+			onTrue: () => {
+				if (state.deletion !== undefined) return 'Deleting…'
+				if (state.attempt !== undefined) return 'Saving…'
+				return 'Working…'
+			}
+		}),
 		queueActions: (signingOut: boolean) =>
 			[
 				{
@@ -358,7 +369,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 					],
 					symbol: 'line.3.horizontal.decrease'
 				},
-				{disabled: state.pending, id: 'paste', label: 'Paste link', symbol: 'doc.on.clipboard'},
+				{disabled: state.pending, id: 'paste', label: 'Paste', symbol: 'doc.on.clipboard'},
 				{id: 'compose', label: 'New note', symbol: 'square.and.pencil'}
 			] satisfies readonly ToolbarAction[],
 		// Nothing is saved yet, which the screen answers with its empty view rather than a line in the list.

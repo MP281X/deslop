@@ -9,7 +9,7 @@ import {goBack, openItem, shellApp, slide, workspaceNavigation} from '@deslop/ru
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {RepairChapter, RetryCatalogue, saveProgress} from '#reads'
+import {RepairChapter, RetryCatalogue, RetryManifest, saveProgress} from '#reads'
 import type {Save} from '#reads'
 
 import {ChapterKey, Series, keyOf} from '#chapters/contract.ts'
@@ -19,6 +19,7 @@ import {
 	isChapter,
 	manifested,
 	markedChapter,
+	nextTargetOf,
 	readerFor,
 	refreshArt,
 	revisedArt
@@ -29,10 +30,10 @@ import {DecodedPage, UsePage, nativeFile, newRenderer} from '#downloads/screen.t
 import {OpmRoute, libraryOf, listedOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
 import {Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {denied} from '#offline/screen.ts'
-import {imageOf, mountedPage, moved, visibleSaves} from '#reader/screen.ts'
+import {imageOf, mountedPage, moved, rested, visibleSaves} from '#reader/screen.ts'
 
 const SCROLL = {scroll: false} as const
-type Step = Component.Step<Model, Message, never, RepairChapter | RetryCatalogue | Save>
+type Step = Component.Step<Model, Message, never, RepairChapter | RetryCatalogue | RetryManifest | Save>
 
 // A cover's load settles only while its row is visible and still shows that source.
 function coverShown(model: Model, cover: {readonly id: ChapterKey; readonly src: string}) {
@@ -89,23 +90,6 @@ function movePage($: Step, direction: Direction) {
 	const next = moved($.model, direction)
 	if (next === $.model) return $
 	return recordPage($, next)
-}
-
-function gesture($: Step, dx: number, dy: number) {
-	if ($.model.reader === undefined) return $
-	if (Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy)) {
-		return movePage(
-			Boolean.match($.model.innerReader, {onFalse: () => $, onTrue: () => $.evolve({listHidden: true})}),
-			Boolean.match(dx > 0, {onFalse: Function.constant(-1), onTrue: Function.constant(1)})
-		)
-	}
-	if (Math.abs(dx) < 8 && Math.abs(dy) < 8) {
-		return $.evolve({
-			...($.model.innerReader && {listHidden: !$.model.listHidden}),
-			reader: {...$.model.reader, bars: !$.model.reader.bars}
-		})
-	}
-	return $
 }
 
 const Screen = Component.define({
@@ -169,7 +153,14 @@ const Screen = Component.define({
 		Back: closeChapter,
 		Catalogue: ($, next) => {
 			const model = catalogued($.model, next.catalogue)
-			return $.set(Boolean.match(denied(next.catalogue), {onFalse: () => model, onTrue: () => newRenderer(model)}))
+			const step = $.set(
+				Boolean.match(denied(next.catalogue), {onFalse: () => model, onTrue: () => newRenderer(model)})
+			)
+			// Chapters that arrive in a list already drawn slide in, on the web, as the browser does a layout change.
+			if ($.model.native || !Option.isSome(AsyncResult.value($.model.catalogue)) || model.library === $.model.library) {
+				return step
+			}
+			return step.viewTransition(['design-layout'])
 		},
 		Chosen: ($, next) => {
 			const mark = markedChapter($.model, next.id)
@@ -233,7 +224,6 @@ const Screen = Component.define({
 			}
 			return $.evolve({reader: {...$.model.reader, expired: true}})
 		},
-		Gesture: ($, next) => gesture($, next.dx, next.dy),
 		Image: ($, message) => {
 			if (
 				message.renderer !== undefined &&
@@ -273,6 +263,10 @@ const Screen = Component.define({
 			if ($.model.native && targetOf($.model.route) !== undefined && revisedArt($.model.manifest, model.manifest)) {
 				return $.set(newRenderer(refreshArt(model)))
 			}
+			// A pager waiting at the edge goes on into the chapter once its pages come.
+			if (model.reader?.edge === true && model.reader.strip.length > ($.model.reader?.strip.length ?? 0)) {
+				return recordPage($, moved(model, 1))
+			}
 			return $.set(model)
 		},
 		PageAction: ($, next) => {
@@ -292,20 +286,6 @@ const Screen = Component.define({
 			if (next.uri === undefined) return recordPage($, imageOf(model, {...next, aspect: 0}))
 			return $.set(model)
 		},
-		PointerCancel: ($, cancel) => {
-			if ($.model.reader?.press?.pointerId !== cancel.pointerId) return $.model
-			return $.evolve({reader: {...$.model.reader, press: undefined}})
-		},
-		PointerDown: ($, press) => {
-			if ($.model.reader === undefined || $.model.reader.press !== undefined) return $.model
-			return $.evolve({reader: {...$.model.reader, press: {pointerId: press.pointerId, x: press.x, y: press.y}}})
-		},
-		PointerUp: ($, release) => {
-			if ($.model.reader?.press?.pointerId !== release.pointerId) return $.model
-			const dx = release.x - $.model.reader.press.x
-			const dy = release.y - $.model.reader.press.y
-			return gesture($.evolve({reader: {...$.model.reader, press: undefined}}), dx, dy)
-		},
 		Progress: ($, next) => {
 			const model = {...$.model, places: next.places, progress: next.progress}
 			if (denied(next.progress)) return $.set(newRenderer(forgetChapters(model)))
@@ -318,7 +298,19 @@ const Screen = Component.define({
 			return $.set(model)
 		},
 		RetryCatalogue: $ => $.run(Command.asNoop(RetryCatalogue.make({}))),
-		RetryPage: ($, next) => $.evolve({failed: HashSet.remove($.model.failed, next.src)}),
+		RetryChapter: ($, next) => {
+			const chapter = Boolean.match(next.next, {
+				onFalse: () => targetOf($.model.route),
+				onTrue: () => nextTargetOf($.model)
+			})
+			if (chapter === undefined) return $.model
+			return $.run(Command.asNoop(RetryManifest.make({chapter})))
+		},
+		// A page that failed to download is asked for again by a new renderer, which restarts every page's download.
+		RetryPage: ($, next) => {
+			const model = {...$.model, failed: HashSet.remove($.model.failed, next.src)}
+			return $.set(Boolean.match($.model.native, {onFalse: () => model, onTrue: () => newRenderer(model)}))
+		},
 		Route: ($, next) => {
 			const previous = targetOf($.model.route)
 			const target = targetOf(next.route)
@@ -361,6 +353,19 @@ const Screen = Component.define({
 						)
 				})
 			)
+		},
+		// A tap shows or hides the bars, and the list beside the page.
+		Tapped: $ => {
+			if ($.model.reader === undefined) return $.model
+			return $.evolve({
+				...($.model.innerReader && {listHidden: !$.model.listHidden}),
+				reader: {...$.model.reader, bars: !$.model.reader.bars}
+			})
+		},
+		Turned: ($, next) => {
+			const model = rested($.model, next.page)
+			if (model === $.model) return $.model
+			return recordPage($, model)
 		}
 	}
 })

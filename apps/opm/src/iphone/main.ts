@@ -4,6 +4,7 @@ import {Native, NativeApp} from '@effect/ui-native'
 
 import {Array, Effect, Layer} from 'effect'
 
+import type {AtomRegistry} from 'effect/reactivity'
 import {Router} from 'effect/ui'
 import {setImageAsync} from 'expo-clipboard'
 import {Directory, File, Paths} from 'expo-file-system'
@@ -25,7 +26,9 @@ import {OpmDuo} from '#bookshelf/iphone.ts'
 import {layerPageFiles} from '#downloads/screen.ts'
 import {OpmRoute, chapterLink, targetOf} from '#library/screen.ts'
 
-const App = OpmApp(Native.vocabulary, (h, screen) => NativeTheme(h, scheme => OpmDuo(h, screen, scheme)))
+const App = OpmApp(Native.vocabulary, (h, screen) =>
+	NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, scheme => OpmDuo(h, screen, scheme))
+)
 
 const files = completedFiles(
 	{Directory, File, folder: 'pages', root: new Directory(Paths.cache, 'opm-offline')},

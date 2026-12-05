@@ -161,7 +161,9 @@ export const BackFocus = Mount.makeStream(
 					if (chapter === undefined || next.chapter !== undefined) return
 					if (!(node instanceof HTMLElement) || node.ownerDocument.activeElement !== node) return
 					yield* nextFrame
-					const row = node.ownerDocument.querySelector(`[data-opm-cover="${CSS.escape(chapter)}"]`)?.closest('button')
+					const row = node.ownerDocument
+						.querySelector(`[data-opm-cover="${CSS.escape(chapter)}"]`)
+						?.closest<HTMLElement>('a, button')
 					if (Predicate.isNotNullish(row) && node.ownerDocument.activeElement === node) {
 						row.focus({preventScroll: true})
 					}
@@ -219,31 +221,38 @@ function Chapters(
 			.key(src)
 			.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src})
 	}
+	// What a cover shows while its art is on the way, or when it will not come.
+	function state(row: ChapterRow) {
+		if (row.cover === undefined) return undefined
+		if (HashSet.has(pane.screen.failedArt, row.cover)) {
+			return h.span.attrs({'aria-label': 'Cover unavailable', 'data-opm-state': 'failed', role: 'img'}).children('!')
+		}
+		if (!HashSet.has(pane.screen.loadCovers, row.data.id)) return undefined
+		if (HashSet.has(pane.screen.settledCovers, row.data.id)) return undefined
+		return h.progress.attrs({'aria-label': 'Loading cover', 'data-opm-state': 'loading'})
+	}
 	return pane.screen
 		.watch(
-			Boolean.match(pane.home, {onFalse: () => h.div, onTrue: () => h.div.class('design-opm-covers')}),
+			Boolean.match(pane.home, {onFalse: () => h.div, onTrue: () => h.ul.class('design-opm-covers')}),
 			Mount.map(position(args), keys => visibleCovers(pane.id, keys))
 		)
 		.children(
 			Boolean.match(pane.home, {
 				onFalse: () =>
-					drawing.section(
-						h,
-						'',
-						drawing.view(
-							h,
-							{},
-							Array.map(pane.rows, row => {
-								const image = cover(row)
-								const thumbnail = h.span
-									.class('design-book-reader-cover')
-									.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
-								return drawing.row(h, {
+					h.ol.attr('data-opm-index', '').children(
+						Array.map(pane.rows, row => {
+							const image = cover(row)
+							const thumbnail = h.span
+								.class('design-book-reader-cover')
+								.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
+							return h.li.key(row.data.id).children(
+								drawing.row(h, {
 									active: row.active,
 									cover: Boolean.match(image === undefined, {
-										onFalse: () => thumbnail.children(image),
-										onTrue: () => thumbnail
+										onFalse: () => thumbnail.children(image, state(row)),
+										onTrue: () => thumbnail.children(state(row))
 									}),
+									href: pane.screen.href(row.data.id),
 									// An undated row keeps the date line's height, so its title sits level with dated rows.
 									item: {
 										id: row.data.id,
@@ -262,42 +271,45 @@ function Chapters(
 											drawing.text(h, {color: colors.accent.opm, fontSize: 13, lineHeight: 18}, progress.text)
 									})
 								})
-							})
-						)
+							)
+						})
 					),
 				onTrue: () =>
 					Array.map(pane.rows, row =>
-						pane.screen.selection
-							.select(h.button.key(row.data.id), 'click', row.data.id)
-							.class('design-opm-cover')
-							.attrs({
-								// The line along the cover's foot is drawn only; the name says how far in the reader is.
-								'aria-label': pipe(
-									[
-										row.data.title,
-										Boolean.match(row.fresh, {onFalse: Function.constant(''), onTrue: Function.constant('new')}),
-										Boolean.match(row.progress !== undefined || row.muted, {
-											onFalse: Function.constant(''),
-											onTrue: () => row.state
-										})
-									],
-									Array.filter(String.isNonEmpty),
-									Array.join(', ')
-								),
-								'data-opm-cover': row.data.id,
-								type: 'button'
-							})
-							.children(
-								cover(row),
-								h.span
-									.class('design-opm-number')
-									.attr('aria-hidden', 'true')
-									.children(row.number, row.fresh && h.i.class('design-opm-dot')),
-								h.span
-									.class('design-opm-line')
-									.attr('aria-hidden', 'true')
-									.style({'--ratio': `${row.ratio}`})
-							)
+						h.li.key(row.data.id).children(
+							pane.screen
+								.follow(h.a, 'click', row.data.id)
+								.class('design-opm-cover')
+								.attrs({
+									// The line along the cover's foot is drawn only; the name says how far in the reader is.
+									'aria-label': pipe(
+										[
+											row.data.title,
+											Boolean.match(row.fresh, {onFalse: Function.constant(''), onTrue: Function.constant('new')}),
+											Boolean.match(row.progress !== undefined || row.muted, {
+												onFalse: Function.constant(''),
+												onTrue: () => row.state
+											})
+										],
+										Array.filter(String.isNonEmpty),
+										Array.join(', ')
+									),
+									'data-opm-cover': row.data.id,
+									href: pane.screen.href(row.data.id)
+								})
+								.children(
+									cover(row),
+									state(row),
+									h.span
+										.class('design-opm-number')
+										.attr('aria-hidden', 'true')
+										.children(row.number, row.fresh && h.i.class('design-opm-dot')),
+									h.span
+										.class('design-opm-line')
+										.attr('aria-hidden', 'true')
+										.style({'--ratio': `${row.ratio}`})
+								)
+						)
 					)
 			})
 		)
