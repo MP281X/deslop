@@ -84,12 +84,29 @@ private struct UnknownShareOutcome: LocalizedError {
 
 private enum Theme {
   static let app = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent())
-  static let background = Color(red: 9 / 255, green: 9 / 255, blue: 11 / 255)
-  static let foreground = Color(red: 250 / 255, green: 250 / 255, blue: 250 / 255)
-  static let muted = Color(red: 159 / 255, green: 159 / 255, blue: 169 / 255)
-  static let primary = Color(red: 1, green: 160 / 255, blue: 102 / 255)
-  static let destructive = Color(red: 1, green: 100 / 255, blue: 103 / 255)
-  static let logo = UIImage(named: "icon")
+  static let background = Color.black
+  static let foreground = Color.white
+  static let muted = Color(white: 0.63)
+  static let tile = Color(white: 0.17)
+  static let destructive = Color(uiColor: .systemRed)
+  static let logo = UIImage(named: "TripsMark", in: .main, compatibleWith: nil)
+}
+
+// The Trips mark on the neutral tile every logo sits on.
+private struct MarkTile: View {
+  let size: CGFloat
+
+  var body: some View {
+    RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+      .fill(Theme.tile)
+      .frame(width: size, height: size)
+      .overlay {
+        if let logo = Theme.logo {
+          Image(uiImage: logo).resizable().interpolation(.none).padding(size * 0.1)
+        }
+      }
+      .accessibilityHidden(true)
+  }
 }
 
 private struct SaveView: View {
@@ -101,49 +118,23 @@ private struct SaveView: View {
   @State private var totals = Totals()
   @State private var pending: (Data, String)?
 
+  // iOS always presents the extension as a full-height sheet, so the status fills its center,
+  // under the app's name as its own screens show it.
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 8) {
-        if let logo = Theme.logo {
-          Image(uiImage: logo).resizable().interpolation(.none).frame(width: 18, height: 18)
-        }
-        Text("trips").font(.headline).foregroundStyle(Theme.foreground)
+      HStack(spacing: 10) {
+        MarkTile(size: 28)
+        Text("Trips").font(.headline).foregroundStyle(Theme.foreground)
       }
       .padding(.top, 20)
-      VStack(spacing: 12) {
-        switch phase {
-        case .sending:
-          Image(systemName: "tray.and.arrow.down").font(.system(size: 36, weight: .semibold))
-            .foregroundStyle(Theme.muted).frame(height: 44)
-          Text("Sending…").font(.headline).foregroundStyle(Theme.foreground)
-        case .finished(let result):
-          Image(systemName: "checkmark").font(.system(size: 36, weight: .semibold))
-            .foregroundStyle(Theme.primary).frame(height: 44)
-          Text(result).font(.headline).foregroundStyle(Theme.foreground)
-        case .failed(let message, let retry):
-          Image(systemName: "exclamationmark.triangle").font(.system(size: 34, weight: .semibold))
-            .foregroundStyle(Theme.destructive).frame(height: 44)
-          Text(message).font(.footnote).foregroundStyle(Theme.foreground)
-          if retry {
-            HStack(spacing: 20) {
-              Button("Close") { context.completeRequest(returningItems: nil) }.foregroundStyle(Theme.muted)
-              Button("Retry import") {
-                phase = .sending
-                attempt += 1
-              }.foregroundStyle(Theme.primary)
-            }
-            .font(.caption).padding(.top, 8)
-          } else {
-            Text("Tap to close").font(.caption).foregroundStyle(Theme.muted).padding(.top, 8)
-          }
-        }
-      }
-      .multilineTextAlignment(.center)
-      .padding(.horizontal, 32)
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      status
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .background(Theme.background)
-    .contentShape(Rectangle())
+    .environment(\.colorScheme, .dark)
+    .animation(.default, value: phase)
     .sensoryFeedback(trigger: phase) { _, next in
       switch next {
       case .finished: .success
@@ -151,13 +142,48 @@ private struct SaveView: View {
       default: nil
       }
     }
-    .onTapGesture {
-      if case .failed(_, false) = phase { context.completeRequest(returningItems: nil) }
-    }
     .task(id: attempt) {
       guard startedAttempt != attempt else { return }
       startedAttempt = attempt
       await save()
+    }
+  }
+
+  @ViewBuilder private var status: some View {
+    switch phase {
+    case .sending:
+      VStack(spacing: 12) {
+        ProgressView().controlSize(.large)
+        Text("Sending…").font(.headline).foregroundStyle(Theme.foreground)
+      }
+      .transition(.opacity)
+    case .finished(let result):
+      VStack(spacing: 12) {
+        Image(systemName: "checkmark").font(.system(size: 36, weight: .semibold)).foregroundStyle(Theme.foreground)
+          .frame(height: 44)
+        Text(result).font(.headline).foregroundStyle(Theme.foreground)
+      }
+      .transition(.opacity)
+    case .failed(let message, let retry):
+      ContentUnavailableView {
+        Label("Not added", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.destructive)
+      } description: {
+        Text(message)
+      } actions: {
+        HStack(spacing: 12) {
+          Button("Close") { context.completeRequest(returningItems: nil) }
+            .buttonStyle(.bordered)
+          if retry {
+            Button("Retry import") {
+              phase = .sending
+              attempt += 1
+            }
+            .buttonStyle(.borderedProminent)
+          }
+        }
+        .tint(Theme.foreground)
+      }
+      .transition(.opacity)
     }
   }
 

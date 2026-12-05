@@ -1,10 +1,10 @@
-import {Array, Boolean, Cause, DateTime, Duration, Function, Number, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Boolean, Cause, DateTime, Function, Option, Schema, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
 import {deleteItem} from '@deslop/components/components'
-import type {ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import type {ToolbarAction} from '@deslop/components/model'
 import {slide} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -17,6 +17,7 @@ import {
 	ImportBooking,
 	ImportOutcome,
 	OpenUrl,
+	ReadClipboard,
 	Reload,
 	Run,
 	WriteCause,
@@ -37,7 +38,7 @@ import {
 	staleCopy,
 	startBooking
 } from '#flights/screen.ts'
-import {TRAVEL_CHOICES, bookedOf, directionsTo, rideTo, titleOf, travelLabel, travelTo} from '#flights/shared.ts'
+import {titleOf} from '#flights/shared.ts'
 import {When} from '#home/screen.ts'
 import {
 	LocalBoard,
@@ -51,6 +52,7 @@ import {
 	targetOf
 } from '#itinerary/contract.ts'
 import {TravelQuestion, travelQuestion} from '#itinerary/screen.ts'
+import type {airportTime} from '#journey/shared.ts'
 import {TrackingResult} from '#tracking/contract.ts'
 import {CheckTracker, TrackerPull, trackerProblem} from '#tracking/screen.ts'
 
@@ -87,13 +89,14 @@ const Model = Schema.Struct({
 
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
-	AirportAnswer: {row: Schema.UndefinedOr(TravelTime)},
 	AirportOffer: {airport: PlaceCode},
 	Back: {},
 	Board: {result: BoardRead},
 	Chose: {when: When},
 	ClosedDialog: {},
 	ConfirmedDelete: {},
+	Connect: {id: Schema.String},
+	CopiedText: {},
 	Deleted: {error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean},
 	Flights: {},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
@@ -102,6 +105,8 @@ export const Message = UiSchema.TaggedEnum({
 	OpenUrl: {url: Schema.String},
 	Opened: {route: TripsRoute},
 	OpenedDelete: {id: Schema.String},
+	OpenedTime: {question: TravelQuestion},
+	PasteFailed: {text: Schema.String},
 	PasteText: {text: Schema.String},
 	PasteVisibility: {open: Schema.Boolean},
 	Reopened: {copy: Schema.UndefinedOr(LocalBoard)},
@@ -125,10 +130,6 @@ export function offerAirport(model: Model, now: DateTime.Utc) {
 	if (model.paste.open || TripsRoute.isAnyOf(['NotFound'])(model.route)) return undefined
 	if (!AsyncResult.isSuccess(model.board) || model.board.value.cut === undefined) return undefined
 	return travelQuestion(model.board.value, now, model.airportAsked)
-}
-
-function saveTravel(row: TravelTime) {
-	return Command.map(Run.make({action: Action.cases.TripTime.make({row})}), Message.Reported)
 }
 
 export const definition = Component.define({
@@ -163,12 +164,6 @@ export const update = {
 			trackerNotice: undefined
 		})
 	},
-	AirportAnswer: ($, message) => {
-		if ($.model.airportQuestion === undefined) return $.model
-		const step = $.evolve({airportQuestion: undefined})
-		if (message.row === undefined || message.row.airport !== $.model.airportQuestion.airport) return step
-		return step.evolve({error: undefined}).run(saveTravel(message.row))
-	},
 	AirportOffer: ($, message) => {
 		const question = offerAirport($.model, DateTime.nowUnsafe())
 		if (question?.airport !== message.airport) return $.model
@@ -199,7 +194,7 @@ export const update = {
 	Chose: ($, message) => $.evolve({when: message.when}),
 	ClosedDialog: $ => {
 		if ($.model.dialog?._tag === 'Delete' && $.model.dialog.pending) return $.model
-		return $.evolve({dialog: undefined})
+		return $.evolve({airportQuestion: undefined, dialog: undefined})
 	},
 	ConfirmedDelete: $ => {
 		const dialog = $.model.dialog
@@ -214,6 +209,21 @@ export const update = {
 			Command.map(Run.make({action: Action.cases.Delete.make({id: dialog.id})}), Message.Deleted)
 		)
 	},
+	Connect: ($, message) => {
+		if (!Schema.is(FlightId)(message.id)) return $.model
+		return $.run(Command.asNoop(Router.push(TripsRoute, flightRoute(message.id))))
+	},
+	CopiedText: $ =>
+		$.run(
+			Command.match(ReadClipboard.make({}), {
+				onFailure: error => Message.PasteFailed({text: error.message}),
+				onSuccess: text =>
+					Boolean.match(String.isEmpty(String.trim(text)), {
+						onFalse: () => Message.PasteText({text}),
+						onTrue: () => Message.PasteFailed({text: 'Nothing copied to paste.'})
+					})
+			})
+		),
 	Deleted: ($, message) => {
 		if ($.model.dialog?._tag !== 'Delete' || !$.model.dialog.pending) return $.model
 		if (message.error !== undefined) {
@@ -275,6 +285,11 @@ export const update = {
 		if (found === undefined) return $.model
 		return $.evolve({dialog: Dialog.cases.Delete.make({id: found.id, name: titleOf(found), pending: false})})
 	},
+	OpenedTime: ($, message) => {
+		if ($.model.airportQuestion !== undefined || $.model.dialog !== undefined || $.model.paste.open) return $.model
+		return $.evolve({airportQuestion: message.question})
+	},
+	PasteFailed: ($, message) => $.evolve({paste: {...$.model.paste, error: message.text}}),
 	PasteText: ($, message) => {
 		if (importing($.model.paste)) return $.model
 		return $.evolve({paste: {...$.model.paste, error: undefined, selection: undefined, text: message.text}})
@@ -319,40 +334,11 @@ export const update = {
 		$.evolve({trackerNotice: undefined}).run(
 			Command.map(CheckTracker.make({id: message.id, pane: message.pane}), result => Message.TrackerChecked({result}))
 		),
-	TripTime: ($, message) => $.evolve({error: undefined}).run(saveTravel(message.row))
+	TripTime: ($, message) =>
+		$.evolve({airportQuestion: undefined, error: undefined}).run(
+			Command.map(Run.make({action: Action.cases.TripTime.make({row: message.row})}), Message.Reported)
+		)
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>
-
-function airportMenu<M>(
-	flight: Flight,
-	travel: readonly TravelTime[],
-	pending: boolean,
-	press: {time: (row: TravelTime) => M; url: (value: string) => M}
-) {
-	const saved = Option.map(travelTo(flight, travel), Duration.toMinutes)
-	const times = pipe(
-		flight.from.code,
-		Option.map(airport =>
-			pipe(
-				Array.dedupe([...TRAVEL_CHOICES, ...Option.toArray(saved)]),
-				Array.sort(Number.Order),
-				Array.map(minutes => ({
-					checked: Option.contains(saved, minutes),
-					disabled: pending,
-					id: `airport-${minutes}`,
-					label: travelLabel(minutes),
-					onPress: press.time(TravelTime.make({airport, minutes}))
-				}))
-			)
-		),
-		Option.getOrElse(Array.empty<ToolbarMenuItem & {onPress: M}>)
-	)
-	if (!bookedOf(flight)) return times
-	return [
-		...times,
-		{id: 'directions', label: 'Directions', onPress: press.url(directionsTo(flight.from))},
-		...Option.toArray(Option.map(rideTo(flight.from), url => ({id: 'ride', label: 'Ride', onPress: press.url(url)})))
-	] satisfies readonly (ToolbarMenuItem & {onPress: M})[]
-}
 
 type ToolbarItem<M> = {action: ToolbarAction; messages: readonly {id: string; onPress: M}[]}
 
@@ -360,29 +346,27 @@ export function toolbarButton<M>(action: ToolbarAction, onPress: M) {
 	return {action, messages: [{id: action.id, onPress}]} satisfies ToolbarItem<M>
 }
 
-export function airportAction<M>(
-	flight: Flight,
-	travel: readonly TravelTime[],
+// The iPhone's toolbar: the time sheet, and the links to the airport.
+export function airportActions<M>(
+	time: NonNullable<ReturnType<typeof airportTime>>,
 	pending: boolean,
-	press: Parameters<typeof airportMenu<M>>[3]
+	press: {open: (question: TravelQuestion) => M; url: (value: string) => M}
 ) {
-	const menu = airportMenu(flight, travel, pending, press)
-	if (Array.isReadonlyArrayEmpty(menu)) return []
 	return [
-		{
-			action: {
-				id: 'airport',
-				label: 'Airport travel',
-				menu: Array.map(menu, item => ({
-					...(Predicate.hasProperty(item, 'checked') && {checked: item.checked}),
-					...(Predicate.hasProperty(item, 'disabled') && {disabled: item.disabled}),
-					id: item.id,
-					label: item.label
-				})),
-				symbol: 'location'
-			},
-			messages: menu
-		} satisfies ToolbarItem<M>
+		toolbarButton(
+			{disabled: pending, id: 'airport', label: 'Airport time', symbol: 'clock'},
+			press.open({airport: time.airport, city: time.city, minutes: time.minutes})
+		),
+		...Option.toArray(
+			Option.map(Option.fromUndefinedOr(time.directions), url =>
+				toolbarButton({id: 'directions', label: 'Directions', symbol: 'location'}, press.url(url))
+			)
+		),
+		...Option.toArray(
+			Option.map(Option.fromUndefinedOr(time.ride), url =>
+				toolbarButton({id: 'ride', label: 'Ride', symbol: 'car'}, press.url(url))
+			)
+		)
 	]
 }
 

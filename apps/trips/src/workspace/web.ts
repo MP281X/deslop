@@ -6,7 +6,7 @@ import {destructiveConfirmation} from '@deslop/components/components'
 import type {ListOptions, Selection, SheetOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {Layout, ListDetail} from '@deslop/components/web'
+import {ListDetail} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {HardFrame} from '@deslop/components/web/header'
 
@@ -27,15 +27,20 @@ const ui = webComponents<never>({hue: hues.trips})
 
 // The page: the home, or every flight beside the one open, under the same hard header.
 export function TripsPage(host: WebHost, screen: TripsScreen) {
-	const problem = shellProblem<WebHost, WebLeaf, View.Content<never>>(host, ui, screen)
+	const header = TripsHeader(host, screen, false)
+	const problem = shellProblem<WebHost, WebLeaf, View.Content<never>>(host, ui, screen, header)
 	if (problem !== undefined) return problem
 	if (screen.failure !== undefined) {
-		return problemScreen<WebHost, WebLeaf, View.Content<never>>(host, ui, {retry: screen.reload, text: screen.failure})
+		return problemScreen<WebHost, WebLeaf, View.Content<never>>(host, ui, {
+			header,
+			retry: screen.reload,
+			text: screen.failure
+		})
 	}
 	const report = Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined})
 	const message = report ?? screen.importNotice
 	const sheet = Option.match(Option.fromUndefinedOr(screen.dialog), {
-		onNone: () => bookingSheet(host, screen),
+		onNone: () => bookingSheet(host, ui, screen),
 		onSome: active =>
 			Dialog.match(active, {
 				Delete: dialog =>
@@ -44,6 +49,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 						confirm: screen.confirm,
 						dismiss: screen.dismiss,
 						label: `Delete ${dialog.name}?`,
+						open: true,
 						pending: dialog.pending,
 						pendingLabel: 'Deleting…'
 					}),
@@ -74,20 +80,24 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 				})
 		}
 	)
+	const allFlights = ui.button(host, {label: 'All flights', press: screen.selection.back})
 	const detail: ListOptions<WebLeaf>['detail'] = Option.match(Option.fromUndefinedOr(screen.board), {
 		onNone: () => {
 			if (screen.missing) {
 				if (screen.local) {
 					return {
-						content: ui.message(host, 'Flight not saved on this device', []),
+						content: ui.message(host, 'Flight not saved on this device', [allFlights]),
 						state: {retry: screen.reload, state: 'stale', text: 'Not current'}
 					} satisfies ListOptions<WebLeaf>['detail']
 				}
 				const text = Boolean.match(
 					screen.stale || screen.dialog !== undefined || screen.pasteOpen || screen.importNotice !== undefined,
-					{onFalse: Function.constant('Page not found'), onTrue: Function.constant('Flight not loaded')}
+					{onFalse: Function.constant('Flight not found'), onTrue: Function.constant('Flight not loaded')}
 				)
-				return {content: ui.message(host, text, []), state: {state: 'ready'}} satisfies ListOptions<WebLeaf>['detail']
+				return {
+					content: ui.message(host, text, [allFlights]),
+					state: {state: 'ready'}
+				} satisfies ListOptions<WebLeaf>['detail']
 			}
 			if (screen.loading && screen.selection.id !== undefined) {
 				return {state: {state: 'loading'}} satisfies ListOptions<WebLeaf>['detail']
@@ -101,7 +111,10 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 					onFalse: () => ({state: 'ready'}),
 					onTrue: () => ({retry: screen.reload, state: 'stale', text: 'Last known flight · Not current'})
 				}),
-				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
+				toolbar: {
+					actions: Array.filter(screen.detailToolbar, action => action.id === 'more'),
+					choose: screen.toolbar.choose
+				}
 			}) satisfies ListOptions<WebLeaf>['detail']
 	})
 	const connection = pipe(
@@ -120,26 +133,8 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 					TripsHeader(host, screen, false, screen.home?.next),
 					ListDetail<never, never>(host, {
 						defaultId: screen.defaultId,
-						detail: Option.match(
-							Option.all({panel: Option.fromUndefinedOr(detail), toolbar: Option.fromUndefinedOr(detail?.toolbar)}),
-							{
-								onNone: () => detail,
-								onSome: found => ({
-									...found.panel,
-									commands: Option.toArray(connection),
-									toolbar: {
-										...found.toolbar,
-										actions: Array.flatMap(found.toolbar.actions, action => {
-											if (action.id !== 'airport' || action.menu === undefined) return [action]
-											return pipe(
-												action.menu,
-												Array.filter(item => item.id !== 'directions' && item.id !== 'ride'),
-												Array.match({onEmpty: () => [], onNonEmpty: menu => [{...action, menu}]})
-											)
-										})
-									}
-								})
-							}
+						detail: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(detail), panel => ({...panel, commands: Option.toArray(connection)}))
 						),
 						headingInBar: true,
 						list: {
@@ -184,7 +179,12 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 						workspaceBar: true
 					})
 				),
-			onTrue: () => Layout<never, never>(host, {content: TripsHome(host, screen), sheet})
+			onTrue: () =>
+				ui.layout(host, {
+					content: TripsHome(host, ui, screen),
+					header: TripsHeader(host, screen, true, screen.home?.next),
+					sheet
+				})
 		}),
 		message !== undefined &&
 			host.p

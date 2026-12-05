@@ -8,28 +8,49 @@ export const PortfolioRoute = Route.union({Cv: Route.make('/cv'), Home: Route.ma
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
+	DismissedLink: {},
+	LinkFailed: {url: Schema.String},
 	OpenedLink: {url: Schema.String},
 	Routed: {route: PortfolioRoute},
 	ShowCv: {},
 	ShowProfile: {}
 })
-export class OpenLink extends Command.Service<OpenLink>()('Portfolio/OpenLink', {args: {url: Schema.String}}) {}
+
+export class OpenLinkError extends Schema.TaggedError<OpenLinkError>()('OpenLinkError', {
+	cause: Schema.Unknown,
+	url: Schema.String
+}) {}
+export class OpenLink extends Command.Service<OpenLink>()('Portfolio/OpenLink', {
+	args: {url: Schema.String},
+	error: OpenLinkError
+}) {}
+
+export type PortfolioModel = typeof PortfolioModel.Type
+const PortfolioModel = Schema.Struct({route: PortfolioRoute, unopened: Schema.UndefinedOr(Schema.String)})
 
 export function PortfolioApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,
-	view: (h: View.WithTags<Message, unknown, V>, route: PortfolioRoute) => View.Content<Message, R>
+	view: (h: View.WithTags<Message, unknown, V>, model: PortfolioModel) => View.Content<Message, R>
 ) {
 	return Component.withElements(elements)({
 		message: Message,
-		model: PortfolioRoute,
+		model: PortfolioModel,
 		name: 'Portfolio',
 		props: Schema.Struct({route: PortfolioRoute})
 	}).make({
-		init: $ => $.props.route,
-		subscriptions: $ => [Router.subscription(PortfolioRoute, $.model, route => Message.Routed({route}))],
+		init: $ => ({route: $.props.route, unopened: undefined}),
+		subscriptions: $ => [Router.subscription(PortfolioRoute, $.model.route, route => Message.Routed({route}))],
 		update: {
-			OpenedLink: ($, message) => $.run(Command.asNoop(OpenLink.make({url: message.url}))),
-			Routed: (_, message) => message.route,
+			DismissedLink: $ => $.evolve({unopened: undefined}),
+			LinkFailed: ($, message) => $.evolve({unopened: message.url}),
+			OpenedLink: ($, message) =>
+				$.run(
+					Command.match(OpenLink.make({url: message.url}), {
+						onFailure: error => Message.LinkFailed({url: error.url}),
+						onSuccess: () => Component.noop
+					})
+				),
+			Routed: ($, message) => $.evolve({route: message.route}),
 			ShowCv: $ => $.run(Command.asNoop(Router.replace(PortfolioRoute, PortfolioRoute.Cv()))),
 			ShowProfile: $ => $.run(Command.asNoop(Router.replace(PortfolioRoute, PortfolioRoute.Home())))
 		},

@@ -1,36 +1,22 @@
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Effect, Layer, Schema, pipe} from 'effect'
+import {Effect, Layer, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
-import type {View} from 'effect/ui'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
-import {systemDocument} from '@deslop/components/native/document'
 import {iphoneRouter} from '@deslop/components/native/router'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
-import {OpenLink, PortfolioApp, PortfolioRoute} from '#app'
-import type {Message} from '#app'
-import {portfolioView} from '#view'
+import {OpenLink, OpenLinkError, PortfolioApp, PortfolioRoute} from '#app'
 
-import {NativeCv} from '#cv/view.ts'
-import {NativeProfile} from '#paper/view.ts'
+import {NativePortfolio} from '#paper/view.ts'
 import {ProfileScreen} from '#profile/screen.ts'
-
-class OpenLinkError extends Schema.TaggedError<OpenLinkError>()('OpenLinkError', {cause: Schema.Unknown}) {}
 
 const origins = iphoneOrigins('portfolio')
 const printUrl = `${origins.appOrigin}${ProfileScreen.cvPath}`
 
-const drawing = systemDocument<Message>()
-
-const App = PortfolioApp(Native.vocabulary, (h, route) =>
-	portfolioView<View.Content<Message>>(route, {
-		cv: () => NativeCv(h, drawing, printUrl),
-		profile: () => NativeProfile(h, drawing)
-	})
-)
+const App = PortfolioApp(Native.vocabulary, (h, model) => NativePortfolio(h, model, printUrl))
 
 NativeApp.register(
 	pipe(
@@ -39,10 +25,10 @@ NativeApp.register(
 		Layer.provide(iphoneRouter(PortfolioRoute, origins.appOrigin, origins.scheme, {validateInitial: true})),
 		Layer.provide(
 			OpenLink.toLayer(input =>
-				Effect.ignore(
-					Effect.tryPromise({catch: cause => OpenLinkError.make({cause}), try: () => Linking.openURL(input.url)}),
-					{log: 'Warn', message: 'Could not open the link'}
-				)
+				Effect.tryPromise({
+					catch: cause => OpenLinkError.make({cause, url: input.url}),
+					try: () => Linking.openURL(input.url)
+				})
 			)
 		)
 	)

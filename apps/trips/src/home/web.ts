@@ -1,9 +1,11 @@
 import {Array, Boolean, Function, Option} from 'effect'
 
+import type {View} from 'effect/ui'
+
 import {systemTextColor} from '@deslop/components/system-colors'
 import {Notice} from '@deslop/components/web'
 import {FlightArc} from '@deslop/components/web/arc'
-import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
+import {BoardCells, BoardNote, BoardPanel} from '@deslop/components/web/board'
 import {HardHeader} from '@deslop/components/web/header'
 import {LogoTile} from '@deslop/components/web/tile'
 
@@ -12,22 +14,18 @@ import type {TripsScreen} from '#app'
 import {ACCENT, FLIGHTS, MARK, When} from './screen.ts'
 import type {Next} from './screen.ts'
 
-import type {WebHost} from '#itinerary/web.ts'
+import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
+import type {WebHost, WebUi} from '#itinerary/web.ts'
 
 const NONE = '—'
-// The arc's button shows only the arc.
-const PLAIN = {
-	background: 'transparent',
-	border: 'none',
-	color: 'inherit',
-	cursor: 'pointer',
-	display: 'block',
-	font: 'inherit',
-	padding: '0',
-	textAlign: 'inherit',
-	width: '100%'
-}
+// The arc's link shows only the arc.
+const PLAIN = {color: 'inherit', cursor: 'pointer', display: 'block', textDecoration: 'none', width: '100%'}
 const TINT = `light-dark(${systemTextColor('light', ACCENT)}, ${systemTextColor('dark', ACCENT)})`
+
+// The page's body under its header: the board's plane, scrolling.
+function Content(h: WebHost, children: View.Input<never>) {
+	return h.div.class('design-board').children(h.div.class('design-board-body').children(children))
+}
 
 // The one hard bar every screen carries: the logo opens every flight from the home or a flight, and returns to the home from the list, and the next flight's gate, seat and boarding sit beside the range, boarding giving way to the next step on the home.
 export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next?: Next) {
@@ -74,14 +72,20 @@ export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next
 	})
 }
 
-// The next flight with its route as an arc, then the flights after it or the past ones in a ruled grid.
-export function TripsHome(h: WebHost, screen: TripsScreen) {
+// The next flight with its route as an arc, then the flights after it or the past ones as full-width link rows; the header goes above it in the page's frame.
+export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 	const home = screen.home
 	if (home === undefined) {
-		return BoardPage(h, TripsHeader(h, screen, true), BoardNote(h, 'loading', 'Loading…'))
+		return Content(
+			h,
+			h.progress
+				.key('loading')
+				.attr('aria-label', 'Loading flights')
+				.style({accentColor: TINT, margin: '12px', width: 'calc(100% - 24px)'})
+		)
 	}
 	const shown = Boolean.match(screen.when === 'upcoming', {onFalse: () => home.past, onTrue: () => home.later})
-	return BoardPage(h, TripsHeader(h, screen, true, home.next), [
+	return Content(h, [
 		...Array.map(
 			Option.toArray(
 				Boolean.match(screen.local, {
@@ -101,9 +105,9 @@ export function TripsHome(h: WebHost, screen: TripsScreen) {
 			BoardPanel(
 				h,
 				'next',
-				screen.selection
-					.select(h.button.attr('type', 'button').style(PLAIN), 'click', home.next.id)
-					.attr('title', `${home.next.departure.code} → ${home.next.arrival.code}`)
+				screen
+					.follow(h.a.attr('href', TripsRoute.print(flightRoute(home.next.id))).style(PLAIN), 'click', home.next.id)
+					.attr('aria-label', `${home.next.departure.code} to ${home.next.arrival.code}, ${home.next.label}`)
 					.children(
 						FlightArc(h, {
 							arrival: home.next.arrival,
@@ -117,26 +121,30 @@ export function TripsHome(h: WebHost, screen: TripsScreen) {
 		screen.when === 'past' && Array.isReadonlyArrayEmpty(shown) && BoardNote(h, 'past', 'No past flights'),
 		BoardCells(h, [
 			...Array.map(shown, row =>
-				BoardCell(h, {
-					figures: [
-						h.b.key('left').style({'--tint': TINT}).children(row.left),
-						h.span.key('flight').children(`${row.when} · ${row.flight}`)
-					],
-					key: row.id,
-					name: screen.selection
-						.select(h.button.attr('type', 'button'), 'click', row.id)
-						.attr('title', row.route)
-						.children(row.route),
-					tile: LogoTile(h, {symbol: 'airplane', tint: TINT})
-				})
+				h.li
+					.key(row.id)
+					.children(
+						ui.row(h, {
+							active: false,
+							cover: LogoTile(h, {symbol: 'airplane', tint: TINT}),
+							href: TripsRoute.print(flightRoute(row.id)),
+							item: {id: row.id, line: `${row.when} · ${row.flight}`, title: row.route},
+							select: (el, event) => screen.selection.select(el, event, row.id),
+							trailing: h.span.style({color: TINT, fontWeight: '700'}).children(row.left)
+						})
+					)
 			),
 			!screen.local &&
-				BoardCell(h, {
-					figures: h.span.key('line').children('Paste text or add an image or PDF'),
-					key: 'add',
-					name: screen.paste(h.button.attr('type', 'button').disabled(screen.pending), 'click').children('Add booking'),
-					tile: LogoTile(h, {symbol: 'plus', tint: TINT})
-				})
+				h.li
+					.key('add')
+					.children(
+						ui.row(h, {
+							active: false,
+							cover: LogoTile(h, {symbol: 'plus', tint: TINT}),
+							item: {id: 'add', line: 'Paste text or add an image or PDF', title: 'Add booking'},
+							select: (el, event) => screen.paste(el, event)
+						})
+					)
 		])
 	])
 }

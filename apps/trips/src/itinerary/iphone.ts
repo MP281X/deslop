@@ -1,12 +1,13 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Filter, Function, Layer, Option, pipe} from 'effect'
+import {Array, Boolean, Function, Layer, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {deleteItem} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
-import type {Absent, ListOptions, PaneLeaf, RowOptions, Selection} from '@deslop/components/model'
+import type {Absent, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
+import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {spotlight} from '@deslop/components/native/spotlight'
 import {colors, styles} from '@deslop/components/styles'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -18,19 +19,15 @@ import {layerTrips} from '#reads'
 import {ACROSS, COLUMN, present, when} from './shared.ts'
 
 import {TripsReads} from '#board/screen.ts'
-import {routeOf} from '#flights/shared.ts'
+import {routeOf, travelOptions} from '#flights/shared.ts'
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
-import {flightDestination} from '#itinerary/screen.ts'
-import type {FlightRow, Itinerary} from '#itinerary/screen.ts'
+import {selectFlight} from '#itinerary/screen.ts'
+import type {FlightRow, Itinerary, TravelQuestion} from '#itinerary/screen.ts'
 import {heroStatus} from '#pass/screen.ts'
 
 export type PhoneHost = Native.H<never>
 export type PhoneLeaf = PaneLeaf<Native.NoTextInput<never>>
 export type PhoneUi = Components<PhoneHost, PhoneLeaf, View.Content<never>>
-
-export function dot(host: PhoneHost, ui: PhoneUi, colour: string) {
-	return ui.view(host, {decorative: true, style: {...styles.dot, backgroundColor: colour}}, [])
-}
 
 // A flight remains selectable and deletable whichever way the directory draws it.
 export function flightRow(
@@ -38,9 +35,8 @@ export function flightRow(
 	ui: PhoneUi,
 	screen: TripsScreen,
 	row: FlightRow & {inbound?: string | Absent},
-	options: {wide: boolean; activeId?: string; canDelete?: boolean}
+	options: {wide: boolean; activeId?: string; canDelete?: boolean; connection?: boolean}
 ) {
-	const destination = flightDestination(screen.selection, row)
 	const title = Boolean.match(options.wide, {onFalse: () => row.item.title, onTrue: () => row.short ?? row.item.title})
 	return ui.row(host, {
 		item: {...row.item, title},
@@ -65,8 +61,52 @@ export function flightRow(
 		...(row.glyph !== undefined && {
 			cover: ui.chip(host, {problem: row.item.problem?.status === 'error', symbol: row.glyph})
 		}),
-		...(destination !== undefined && {select: (el, event) => destination.press(el, event)})
+		...(row.target !== undefined && {select: selectFlight(screen, row.target, options.connection === true)})
 	} satisfies RowOptions<PhoneLeaf>)
+}
+
+// The sheet that asks how long the way to an airport takes: the times as one choice, the saved one marked, and the airport named.
+export function timeSheet(host: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: TripsScreen, question: TravelQuestion) {
+	return {
+		actions: [],
+		body: [
+			screen.chooseTime(
+				system
+					.Picker<never>()
+					.key('airport-time')
+					.prop('label', `Time to ${question.city} airport`)
+					.prop(
+						'selection',
+						Option.getOrUndefined(Option.map(Option.fromUndefinedOr(question.minutes), minutes => `${minutes}`))
+					)
+					.prop('modifiers', [{$type: 'pickerStyle', style: 'inline'}])
+					.children(
+						system
+							.Slot<never>()
+							.prop('name', 'content')
+							.children(
+								Array.map(travelOptions(question.minutes), option =>
+									system
+										.Text<never>()
+										.key(`${option.minutes}`)
+										.prop('text', option.label)
+										.prop('modifiers', [{$type: 'tag', tag: `${option.minutes}`}])
+								)
+							)
+					),
+				'selectionChange'
+			),
+			ui.caption(
+				host,
+				`Trips tells you when to leave for flights from ${question.airport}: an hour before departure at the airport, less this trip.`
+			)
+		],
+		dismiss: screen.dismiss,
+		height: 0.7,
+		label: `${question.city} airport`,
+		open: true,
+		toolbar: {actions: [{id: 'close', label: 'Not now', symbol: 'xmark'}], choose: screen.toolbar.choose}
+	} satisfies SheetOptions<PhoneLeaf>
 }
 
 export function section(host: PhoneHost, ui: PhoneUi, title: string, rows: readonly PhoneLeaf[]) {
@@ -104,7 +144,9 @@ export function itineraryRows(
 		...present(Boolean.match(options.wide, {onFalse: () => list.hero, onTrue: Function.constUndefined}), hero =>
 			ui.view(host, {style: {...COLUMN, gap: 4, paddingBlock: 12, paddingInline: 6}}, [
 				ui.view(host, {style: styles.titleLine}, [
-					...present(heroStatus(hero), found => dot(host, ui, colors[found])),
+					...present(heroStatus(hero), found =>
+						ui.view(host, {decorative: true, style: {...styles.dot, backgroundColor: colors[found]}}, [])
+					),
 					ui.text(host, styles.line, hero.label)
 				]),
 				ui.view(host, {style: {...ACROSS, alignItems: 'baseline', flexWrap: 'wrap', gap: 8}}, [
@@ -147,49 +189,6 @@ export function itineraryRows(
 			ui.view(host, {key: 'past'}, [section(host, ui, 'Past', rows(list.past))])
 		)
 	]
-}
-
-// The Duo's rail takes the flight's own actions: the airport links, and what the airport menu and More hold under one More.
-export function flightRail<C>(options: ListOptions<C>): ListOptions<C> {
-	const list = {...options.list, leading: undefined}
-	if (options.detail?.toolbar === undefined) return {...options, list}
-	const [links, travel] = pipe(
-		options.detail.toolbar.actions,
-		Array.flatMap(action =>
-			Boolean.match(action.id === 'airport', {onFalse: Array.empty, onTrue: () => action.menu ?? []})
-		),
-		Array.partition(Filter.fromPredicate(item => item.id === 'ride' || item.id === 'directions'))
-	)
-	const overflow = [
-		...travel,
-		...Array.flatMap(options.detail.toolbar.actions, action =>
-			Boolean.match(action.id === 'more', {onFalse: Array.empty, onTrue: () => action.menu ?? []})
-		)
-	]
-	return {
-		...options,
-		detail: {
-			...options.detail,
-			toolbar: {
-				...options.detail.toolbar,
-				actions: [
-					...Array.filter(options.detail.toolbar.actions, action => action.id !== 'airport' && action.id !== 'more'),
-					...Array.map(links, item => ({
-						...item,
-						symbol: Boolean.match(item.id === 'ride', {
-							onFalse: Function.constant('location' as const),
-							onTrue: Function.constant('car' as const)
-						})
-					})),
-					...Array.match(overflow, {
-						onEmpty: Array.empty,
-						onNonEmpty: menu => [{id: 'more', label: 'More', menu, symbol: 'ellipsis' as const}]
-					})
-				]
-			}
-		},
-		list
-	}
 }
 
 // Spotlight finds each flight by its route, and opens it.

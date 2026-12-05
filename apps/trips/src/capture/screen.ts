@@ -93,6 +93,8 @@ const bookingJpeg = Effect.fnUntraced(function* (uri: string) {
 	)
 })
 
+export const copiedText = nativeCall(getStringAsync, 'The copied booking text could not be read.')
+
 export const clipboard = clipboardOffers<TicketSource, FlightsError>({
 	confirm: 'Add',
 	modal,
@@ -111,7 +113,7 @@ export const clipboard = clipboardOffers<TicketSource, FlightsError>({
 				)
 			)
 		}
-		const text = String.trim(yield* nativeCall(getStringAsync, 'The copied booking text could not be read.'))
+		const text = String.trim(yield* copiedText)
 		if (String.isEmpty(text)) return Option.none()
 		yield* Effect.mapError(rejectBookingLink(text), cause =>
 			FlightsError.make({cause, message: 'Copy booking text, not a link.'})

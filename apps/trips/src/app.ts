@@ -43,12 +43,13 @@ import {
 	offerAirport,
 	definition,
 	update,
-	airportAction,
+	airportActions,
 	deleteAction,
 	toolbarButton
 } from './workspace/screen.ts'
 
-import type {FlightId, TravelTime} from '#flights/contract.ts'
+import {TravelTime} from '#flights/contract.ts'
+import type {FlightId} from '#flights/contract.ts'
 import {bookingFile, emptyBooking, hasDraft, shownBoard} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
@@ -57,14 +58,13 @@ import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import type {TravelQuestion} from '#itinerary/screen.ts'
 import {itinerary, travelPrompts} from '#itinerary/screen.ts'
 import {nextBoardOf} from '#itinerary/shared.ts'
+import {airportTime, chosenMinutes} from '#journey/shared.ts'
 import type {TrackerPull} from '#tracking/screen.ts'
 import {CheckTracker, gateCutover} from '#tracking/screen.ts'
 
-const travelPress = {time: (row: TravelTime) => Message.TripTime({row}), url: (url: string) => Message.OpenUrl({url})}
-
-const airportMessage = {
-	answer: (row?: TravelTime) => Message.AirportAnswer({row}),
-	offer: (question: TravelQuestion) => Message.AirportOffer({airport: question.airport})
+const travelPress = {
+	open: (question: TravelQuestion) => Message.OpenedTime({question}),
+	url: (url: string) => Message.OpenUrl({url})
 }
 
 const Screen = definition.make({
@@ -122,14 +122,19 @@ const Screen = definition.make({
 				Option.map(found => boardingPass(found.flight, found.flights, now, travel, !read.local))
 			)
 		)
+		const time = Option.getOrUndefined(
+			pipe(
+				Option.fromUndefinedOr(flight),
+				Option.filter(() => !read.local && board?.toAirport === true),
+				Option.flatMap(found => Option.fromUndefinedOr(airportTime(found, travel)))
+			)
+		)
 		const detailToolbar = [
-			...Array.flatMap(
-				Option.toArray(Option.filter(Option.fromUndefinedOr(flight), () => !read.local && board?.toAirport === true)),
-				found => airportAction<Message>(found, travel, pending, travelPress)
+			...Array.flatMap(Option.toArray(Option.fromUndefinedOr(time)), found =>
+				airportActions<Message>(found, pending, travelPress)
 			),
-			...Array.map(
-				Array.getSomes([Option.filter(Option.fromUndefinedOr(flight), () => loaded && !read.local)]),
-				found => deleteAction(found, pending, flightId => Message.OpenedDelete({id: flightId}))
+			...Array.map(Option.toArray(Option.filter(Option.fromUndefinedOr(flight), () => loaded && !read.local)), found =>
+				deleteAction(found, pending, row => Message.OpenedDelete({id: row}))
 			)
 		]
 		function refresh(pane: TrackerPull['pane'], at?: FlightId) {
@@ -140,6 +145,8 @@ const Screen = definition.make({
 		}
 
 		return {
+			airportQuestion: model.airportQuestion,
+			airportTime: time,
 			board,
 			canSignOut: loaded && (Option.exists(AsyncResult.value(model.account), user => user.signOut) || read.signOut),
 			cancel: p.part((el, event: string) =>
@@ -168,7 +175,22 @@ const Screen = definition.make({
 					return undefined
 				})
 			),
+			chooseTime: p.part((el, event: string) =>
+				el.on(event, value =>
+					Option.getOrUndefined(
+						Option.map(
+							Option.all({
+								airport: Option.fromUndefinedOr(model.airportQuestion?.airport ?? time?.airport),
+								minutes: chosenMinutes(value)
+							}),
+							found => Message.TripTime({row: TravelTime.make(found)})
+						)
+					)
+				)
+			),
 			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmedDelete())),
+			connect: p.part((el, event: string, flightId: string) => el.on(event, Message.Connect({id: flightId}))),
+			copy: p.part((el, event: string) => el.on(event, Message.CopiedText())),
 			defaultId: flight?.id,
 			detailToolbar: Array.map(detailToolbar, item => item.action),
 			dialog: model.dialog,
@@ -186,6 +208,9 @@ const Screen = definition.make({
 						return 'Couldn’t load flights'
 					})
 				)
+			),
+			follow: p.part((el, event: string, row: string) =>
+				el.on(event, Message.Select({id: row}), {preventDefault: true})
 			),
 			halfStep: Option.getOrUndefined(
 				pipe(
@@ -228,7 +253,7 @@ const Screen = definition.make({
 			}),
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
 			requestDelete: p.part(chooseToolbar<Message>(Message.OpenedDelete)),
-			retryImport: model.paste.error !== undefined,
+			retryImport: Boolean.every([model.paste.error !== undefined, hasDraft(model.paste)]),
 			routeMissing: notFound,
 			selection: selection(p, {
 				back: Message.Back(),
@@ -258,7 +283,11 @@ const Screen = definition.make({
 						const actionId = idOf(payload)
 						if (actionId === FLIGHTS) return Message.Flights()
 						if (Schema.is(When)(actionId)) return Message.Chose({when: actionId})
-						if (actionId === 'close' && model.dialog !== undefined && Dialog.isAnyOf(['Failure'])(model.dialog)) {
+						if (
+							actionId === 'close' &&
+							(model.airportQuestion !== undefined ||
+								(model.dialog !== undefined && Dialog.isAnyOf(['Failure'])(model.dialog)))
+						) {
 							return Message.ClosedDialog()
 						}
 						return pipe(
@@ -287,7 +316,7 @@ const Screen = definition.make({
 		const expires = Option.flatMap(AsyncResult.value($.model.board), board => nextGateExpiry(board.flights, now))
 		return [
 			reopenBoard(copy => Message.Reopened({copy})),
-			keepBoard($.model.route, $.model.copyReady),
+			keepBoard($.model.copyReady),
 			Router.subscription(TripsRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
 				'account',
@@ -304,7 +333,7 @@ const Screen = definition.make({
 					)
 				),
 			Subscription.make('push', registering),
-			travelPrompts<Message>(airportMessage, $.model.airportQuestion, offerAirport($.model, now)),
+			travelPrompts<Message>(question => Message.AirportOffer({airport: question.airport}), offerAirport($.model, now)),
 			gateCutover(expires, at => Message.GateExpired({now: at})),
 			Subscription.make(
 				'foreground',

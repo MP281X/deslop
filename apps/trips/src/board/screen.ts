@@ -17,7 +17,7 @@ import {
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
-import {Router, Subscription} from 'effect/ui'
+import {Subscription} from 'effect/ui'
 
 import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
@@ -45,8 +45,8 @@ import type {
 import type {BookingCapture, ImportIntent, TicketSelection} from '#flights/screen.ts'
 import {bookingPastes} from '#flights/screen.ts'
 import {byDeparture} from '#flights/shared.ts'
-import {SavedTrips, TripsRoute, hasFlight, restoreTrips, savedTrips, targetOf} from '#itinerary/contract.ts'
-import type {LocalBoard} from '#itinerary/contract.ts'
+import {SavedTrips, restoreTrips, savedTrips} from '#itinerary/contract.ts'
+import type {LocalBoard, TripsRoute} from '#itinerary/contract.ts'
 import type {Device} from '#push/contract.ts'
 import type {PushPhone} from '#push/screen.ts'
 import {registerPhone} from '#push/screen.ts'
@@ -62,11 +62,11 @@ export class Handset extends Context.Service<
 	{
 		readonly committed?: Effect.Effect<void>
 		readonly activation: Stream.Stream<void>
-		readonly reopenDefault: Effect.Effect<boolean>
 		readonly notifications: Stream.Stream<Tap>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<TicketSelection>
 		readonly clipboard?: ClipboardOffers<TicketSource, FlightsError>
+		readonly copiedText: Effect.Effect<string, FlightsError>
 		readonly drop?: (available: boolean) => Stream.Stream<ImportIntent>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 		readonly pick: Effect.Effect<Option.Option<TicketSelection>, FlightsError>
@@ -164,35 +164,13 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				)
 			})
 		)
+		// The saved board shows only in place of a read that failed; the app always opens on its home.
 		const reopen = Effect.gen(function* () {
 			const registry = yield* AtomRegistry.AtomRegistry
-			const router = yield* Router.Router
-			const start = router.location()
 			const generation = registry.get(shell.credentials)
 			const copy = yield* Effect.map(snapshot.load, Option.getOrUndefined)
 			if (copy === undefined || registry.get(shell.credentials) !== generation) return undefined
-			const restored = restoreTrips(copy.value)
-			if (
-				router.location() === start &&
-				start.url === '/' &&
-				(yield* device.reopenDefault) &&
-				router.location() === start &&
-				registry.get(shell.credentials) === generation
-			) {
-				const route = Option.getOrUndefined(restored.route)
-				if (route === undefined) return {board: restored.board, signOut: copy.signOut}
-				const target = targetOf(route)
-				const board = pipe(
-					registry.get(ownerAtom),
-					Option.fromUndefinedOr,
-					Option.flatMap(owner => AsyncResult.value(registry.get(boardAtoms(owner))))
-				)
-				if (target === undefined || !Option.exists(board, answer => !hasFlight(answer.flights, target.id))) {
-					yield* router.replace(route)
-				}
-			}
-			if (registry.get(shell.credentials) !== generation) return undefined
-			return {board: restored.board, signOut: copy.signOut}
+			return {board: restoreTrips(copy.value), signOut: copy.signOut}
 		})
 
 		const signedInAtom = Atom.readable(get => {
@@ -289,31 +267,28 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				if (account !== undefined) registry.refresh(boardAtoms(account))
 			},
 			register,
-			remember(route: TripsRoute) {
-				return Stream.unwrap(
-					Effect.gen(function* () {
-						const registry = yield* AtomRegistry.AtomRegistry
-						const router = yield* Router.Router
-						const generation = registry.get(shell.credentials)
-						return pipe(
-							Atom.toStream(ownerAtom),
-							Stream.changes,
-							Stream.switchMap(account => {
-								if (account === undefined) return Stream.empty
-								return Atom.toStream(boardAtoms(account))
-							}),
-							Stream.filter(AsyncResult.isSuccess),
-							Stream.tap(result => {
-								if (result.value.cut === undefined || router.location().url !== TripsRoute.print(route)) {
-									return Effect.void
-								}
-								return snapshot.save(generation, savedTrips(result.value, route))
-							}),
-							Stream.drain
-						)
-					})
-				)
-			},
+			// The generation is the sign-in a copy is saved under; a copy never outlives it.
+			remember: pipe(
+				AtomRegistry.AtomRegistry,
+				Effect.map(registry => registry.get(shell.credentials)),
+				Effect.map(generation =>
+					pipe(
+						Atom.toStream(ownerAtom),
+						Stream.changes,
+						Stream.switchMap(account => {
+							if (account === undefined) return Stream.empty
+							return Atom.toStream(boardAtoms(account))
+						}),
+						Stream.filter(AsyncResult.isSuccess),
+						Stream.tap(result => {
+							if (result.value.cut === undefined) return Effect.void
+							return snapshot.save(generation, savedTrips(result.value))
+						}),
+						Stream.drain
+					)
+				),
+				Stream.unwrap
+			),
 			remove: (registry: AtomRegistry.AtomRegistry, id: FlightId) =>
 				write(
 					registry,
@@ -353,11 +328,9 @@ export function reopenBoard<M>(show: (copy?: LocalBoard) => M) {
 	)
 }
 
-export function keepBoard(route: TripsRoute, ready: boolean) {
-	if (!ready || TripsRoute.isAnyOf(['NotFound'])(route)) return undefined
-	return Subscription.make('remember', TripsRoute.print(route), () =>
-		Stream.unwrap(TripsReads.useSync(reads => reads.remember(route)))
-	)
+export function keepBoard(ready: boolean) {
+	if (!ready) return undefined
+	return Subscription.make('remember', Stream.unwrap(TripsReads.useSync(reads => reads.remember)))
 }
 
 export const registering = Stream.unwrap(TripsReads.useSync(reads => Stream.drain(reads.register)))
