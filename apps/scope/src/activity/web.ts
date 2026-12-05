@@ -7,6 +7,7 @@ import type {Absent, ToolbarOptions} from '@deslop/components/model'
 import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
 import {HardHeader} from '@deslop/components/web/header'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {LogoTile} from '@deslop/components/web/tile'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -163,6 +164,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 						Array.map(rowsAt(board, index), row => {
 							const drawn = chart.rows[row.at]
 							const color = `light-dark(${appTextColor('light', row.app, board.apps)}, ${appTextColor('dark', row.app, board.apps)})`
+							const operation = {app: row.app, name: row.name, runtime: row.runtime}
 							return BoardCell(h, {
 								chart: MirrorChart(h, {
 									down: drawn?.down ?? [],
@@ -179,11 +181,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 								],
 								key: `${row.app}:${row.runtime}:${row.name}`,
 								name: screen
-									.openOperation(h.button.attr('type', 'button'), 'click', {
-										app: row.app,
-										name: row.name,
-										runtime: row.runtime
-									})
+									.openOperation(RowLink(h, screen.links.operation(operation)), ROW_OPEN, operation)
 									.attr('title', `${row.name} · ${row.app}`)
 									.children(row.name),
 								tile: LogoTile(h, {

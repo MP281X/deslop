@@ -335,19 +335,12 @@ export function listSearch(search: Search): Search {
 	}
 }
 
-// What the screen has read once the route changes: a new range drops the reads of the old one, and its activity stays as `held` until the new range's arrives.
+// What the screen has read once the route changes: a new range drops the reads of the old one, so nothing of it shows under the new range.
 export function readsOnRoute(model: Model, route: ScopeRoute) {
 	if (rangeOf(model.route.search) === rangeOf(route.search)) {
-		return {activity: model.activity, held: model.held, overview: model.overview}
+		return {activity: model.activity, overview: model.overview}
 	}
-	return {
-		activity: AsyncResult.initial(),
-		held: Option.match(AsyncResult.value(model.activity), {
-			onNone: () => model.held,
-			onSome: activity => ({activity, range: rangeOf(model.route.search)})
-		}),
-		overview: AsyncResult.initial()
-	}
+	return {activity: AsyncResult.initial(), overview: AsyncResult.initial()}
 }
 
 // What the screen reads: the account, the overview and the home's activity of the range, the picked trace and its diagnostics, and the route.

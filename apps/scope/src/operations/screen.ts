@@ -286,8 +286,6 @@ export const Model = Schema.Struct({
 	chartWidth: Schema.Finite,
 	copyFeedback: Schema.UndefinedOr(Schema.String),
 	diagnostics: DiagnosticStates,
-	// The activity of the range left, which the iPhone's board keeps drawing until the new range's arrives.
-	held: Schema.UndefinedOr(Schema.Struct({activity: Activity, range: TimeFrame})),
 	interactiveRange: Schema.optionalKey(Schema.Literal(true)),
 	interactiveTrace: Schema.optionalKey(Schema.Literal(true)),
 	knownSources: Schema.Array(AppName),

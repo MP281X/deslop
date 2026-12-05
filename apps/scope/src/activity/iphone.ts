@@ -130,19 +130,10 @@ function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], co
 }
 
 export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen: ScopeScreen; system: ExpoUi}) {
-	// The board draws the range's activity, or while a range just chosen loads the one of the range left.
-	const shown = pipe(
-		Option.fromUndefinedOr(options.screen.activity),
-		Option.map(activity => ({activity, range: options.screen.range})),
-		Option.orElse(() =>
-			Option.filter(Option.fromUndefinedOr(options.screen.held), () => options.screen.activityStatus === undefined)
-		),
-		Option.getOrUndefined
-	)
-	if (shown === undefined) {
+	if (options.screen.activity === undefined) {
 		const system = options.system
 		const status = options.screen.activityStatus
-		// A first read that failed says so and offers Retry; progress is only for one still on its way.
+		// A first read that failed says so and offers Retry; the figures of one still on its way, of a range just chosen too, are a dash.
 		return Frame(
 			h,
 			options,
@@ -163,15 +154,22 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 							options.screen.retry(system.Button<never>().prop('label', 'Retry'), 'buttonPress')
 						],
 						onTrue: () =>
-							system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading activity'}])
+							system
+								.Text<never>()
+								.prop('text', '—')
+								.prop('modifiers', [
+									{$type: 'font', textStyle: 'largeTitle'},
+									SECONDARY,
+									{$type: 'accessibilityLabel', label: 'Loading activity'}
+								])
 					})
 				),
 			0
 		)
 	}
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
-	const board = boards.get(shown.activity) ?? boardOf(shown.activity)
-	boards.set(shown.activity, board)
+	const board = boards.get(options.screen.activity) ?? boardOf(options.screen.activity)
+	boards.set(options.screen.activity, board)
 	function colorOf(app: string) {
 		return appColor(options.scheme, app, board.apps)
 	}
@@ -181,11 +179,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 		onTrue: () => saved?.value ?? barsOf(board, colorOf)
 	})
 	drawings.set(board, {key: options.scheme, value: chart})
-	const ticks = ticksOf(board, shown.range)
-	const readouts = Array.makeBy(board.moments.length, index => momentLabel(board, shown.range, index))
+	const ticks = ticksOf(board, options.screen.range)
+	const readouts = Array.makeBy(board.moments.length, index => momentLabel(board, options.screen.range, index))
 	const system = options.system
 	return BoardState(h, {
-		key: shown.range,
+		key: options.screen.range,
 		props: {first: board.first},
 		view: state => {
 			const index = pipe(
