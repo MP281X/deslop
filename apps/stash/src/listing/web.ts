@@ -43,10 +43,18 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 	const read = noteRead(screen)
 	const opened = screen.detail !== undefined && read === undefined && !screen.composing
 	// The note's original link is a link in the header, so it opens in a new tab and can be copied; the rest are commands.
-	const noteActions = Array.map(screen.detailActions, action => {
-		if (action.menu === undefined) return action
-		return {...action, menu: Array.filter(action.menu, item => item.id !== 'open-link')}
-	})
+	const noteActions = [
+		...Array.map(Option.toArray(Option.fromUndefinedOr(screen.detailLink)), href => ({
+			href,
+			id: 'open-link',
+			label: 'Open link',
+			symbol: 'link' as const
+		})),
+		...Array.map(screen.detailActions, action => {
+			if (action.menu === undefined) return action
+			return {...action, menu: Array.filter(action.menu, item => item.id !== 'open-link')}
+		})
+	]
 	const sheet = Option.match(Option.fromUndefinedOr(screen.deletion), {
 		onNone: () => {
 			const compose = ComposeSheet(h, screen)
@@ -149,15 +157,6 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 					),
 					// The logo opens every note, the glyphs narrow them to a source.
 					leading: StashMark(h, screen),
-					links: Boolean.match(opened, {
-						onFalse: Array.empty,
-						onTrue: () =>
-							Array.map(Option.toArray(Option.fromUndefinedOr(screen.detail?.link)), href => ({
-								href,
-								label: 'Open link',
-								symbol: 'link' as const
-							}))
-					}),
 					range: {
 						choose: screen.choose,
 						items: Array.map(screen.sources, source => {

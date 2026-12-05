@@ -304,6 +304,11 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 			{disabled: state.pending, id: 'share', label: 'Share', symbol: 'square.and.arrow.up'}
 		] satisfies readonly ToolbarAction[]
 	})
+	// The live note's own link, offered with the rest of its actions, never a saved note's placeholder.
+	const detailLink = Boolean.match(denied(state.gallery), {
+		onFalse: () => Option.getOrUndefined(Option.flatMap(Option.fromUndefinedOr(selectedNote(state)), openTarget)),
+		onTrue: Function.constUndefined
+	})
 	const saveLabel = Boolean.match(Schema.is(CaptureAttempt.cases.Compose)(state.attempt), {
 		onFalse: Function.constant('Save'),
 		onTrue: () =>
@@ -326,6 +331,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 					onTrue: () => blockingFailure(queue)
 				})
 			),
+		detailLink,
 		detailLoading:
 			detail === undefined &&
 			Boolean.match(state.selectedId === undefined, {
