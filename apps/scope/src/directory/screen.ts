@@ -7,9 +7,10 @@ import type {ScopeScreen} from '#app'
 import type {Search} from '#reads'
 import {ScopeRoute} from '#reads'
 
-import {SIDES, select} from '#operations/screen.ts'
+import {SIDES, logSearch, select} from '#operations/screen.ts'
 import type {ActiveOperation, OperationKey} from '#operations/screen.ts'
 import {TraceId} from '#telemetry/contract.ts'
+import type {SpanId} from '#telemetry/contract.ts'
 
 export function sourceFilters(screen: ScopeScreen) {
 	return Array.map(
@@ -32,9 +33,11 @@ export function operationHeading(active: Option.Option<ActiveOperation>) {
 	)
 }
 
-// The URLs the web's rows link to: an operation, and a run of the opened operation by its row's id.
+// The URLs the web's rows link to: an operation, a run of the opened operation by its row's id, and the trace or span a log was written in.
 export function linksOf(search: Search, active: Option.Option<OperationKey>) {
 	return {
+		log: (trace: TraceId, span: Option.Option<SpanId>) =>
+			ScopeRoute.print(ScopeRoute.Home({search: logSearch(search, {span, trace})})),
 		operation: (key: OperationKey) =>
 			ScopeRoute.print(
 				ScopeRoute.Home({

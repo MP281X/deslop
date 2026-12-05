@@ -21,6 +21,7 @@ import {
 	barsOf,
 	boardOf,
 	countLabel,
+	figureText,
 	figuresAt,
 	indexOf,
 	latencyLabel,
@@ -90,9 +91,9 @@ export function scopeFigures(screen: ScopeScreen) {
 			boards.set(activity, board)
 			const figures = figuresAt(board, board.peak)
 			return [
-				{label: 'Runs', value: figures.runs},
-				{label: 'Failed', value: figures.failed},
-				{label: 'Rate', value: figures.rate}
+				{label: 'Runs', value: figureText(screen.activityUnread, figures.runs)},
+				{label: 'Failed', value: figureText(screen.activityUnread, figures.failed)},
+				{label: 'Rate', value: figureText(screen.activityUnread, figures.rate)}
 			]
 		}
 	})
@@ -118,9 +119,10 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 		board,
 		app => `light-dark(${appColor('light', app, board.apps)}, ${appColor('dark', app, board.apps)})`
 	)
-	const ticks = ticksOf(board, screen.range)
+	const ticks = ticksOf(board, screen.activityRange)
+	const unread = screen.activityUnread
 	return BoardState(h, {
-		props: {first: board.first, range: screen.range},
+		props: {first: board.first, range: screen.activityRange},
 		view: state => {
 			const index = pipe(
 				Option.fromUndefinedOr(state.slot),
@@ -131,9 +133,9 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 			return BoardPage(
 				h,
 				ScopeHeader(h, screen, [
-					{label: 'Runs', value: figures.runs},
-					{label: 'Failed', value: figures.failed},
-					{label: 'Rate', value: figures.rate}
+					{label: 'Runs', value: figureText(unread, figures.runs)},
+					{label: 'Failed', value: figureText(unread, figures.failed)},
+					{label: 'Rate', value: figureText(unread, figures.rate)}
 				]),
 				[
 					screen.activityStatus !== undefined && Notice(h, screen.activityStatus, screen.retry),
@@ -143,14 +145,14 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 						MirrorChart(h, {
 							down: chart.total.down,
 							height: 'clamp(200px, 30dvh, 520px)',
-							label: `Runs and failures by app, last ${screen.range}`,
+							label: `Runs and failures by app, last ${screen.activityRange}`,
 							moment: {
 								index,
-								text: `${momentLabel(board, screen.range, index)}: Runs ${figures.runs}, Failed ${figures.failed}, Rate ${figures.rate}`
+								text: `${momentLabel(board, screen.activityRange, index)}: Runs ${figureText(unread, figures.runs)}, Failed ${figureText(unread, figures.failed)}, Rate ${figureText(unread, figures.rate)}`
 							},
 							scale: {
-								down: {name: 'FAILED', scale: countLabel(chart.failuresPeak)},
-								up: {name: 'RUNS', scale: countLabel(chart.runsPeak)}
+								down: {name: 'FAILED', scale: figureText(unread, countLabel(chart.failuresPeak))},
+								up: {name: 'RUNS', scale: figureText(unread, countLabel(chart.runsPeak))}
 							},
 							slots: board.moments.length,
 							ticks,
@@ -158,7 +160,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 							watch: state.watch
 						})
 					),
-					quiet(board) && BoardNote(h, 'quiet', `No runs in the last ${screen.range}`),
+					quiet(board) && BoardNote(h, 'quiet', `No runs in the last ${screen.activityRange}`),
 					BoardCells(
 						h,
 						Array.map(rowsAt(board, index), row => {
@@ -176,8 +178,11 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 									watch: state.watch
 								}),
 								figures: [
-									h.b.key('runs').style({'--tint': color}).children(countLabel(row.runs)),
-									h.span.key('latency').children(latencyLabel(row))
+									h.b
+										.key('runs')
+										.style({'--tint': color})
+										.children(figureText(unread, countLabel(row.runs))),
+									h.span.key('latency').children(figureText(unread, latencyLabel(row)))
 								],
 								key: `${row.app}:${row.runtime}:${row.name}`,
 								name: screen

@@ -10,7 +10,7 @@ import {observeRead} from '@deslop/runtime/client/shell'
 import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {ScopeReads, ScopeRoute, listedOf, rangeOf} from '#reads'
+import {ScopeReads, ScopeRoute, rangeOf} from '#reads'
 import type {Search} from '#reads'
 
 import {SLOTS} from './contract.ts'
@@ -335,12 +335,15 @@ export function listSearch(search: Search): Search {
 	}
 }
 
-// What the screen has read once the route changes: a new range drops the reads of the old one, so nothing of it shows under the new range.
+// What the screen has read once the route changes: a new range drops the overview of the old one, and the board stays with its figures unread until the new range answers.
 export function readsOnRoute(model: Model, route: ScopeRoute) {
-	if (rangeOf(model.route.search) === rangeOf(route.search)) {
-		return {activity: model.activity, overview: model.overview}
-	}
-	return {activity: AsyncResult.initial(), overview: AsyncResult.initial()}
+	if (rangeOf(model.route.search) === rangeOf(route.search)) return {overview: model.overview}
+	return {overview: AsyncResult.initial()}
+}
+
+// A figure of the board, unread while the board still shows another range.
+export function figureText(unread: boolean, text: string) {
+	return Boolean.match(unread, {onFalse: Function.constant(text), onTrue: Function.constant('—')})
 }
 
 // What the screen reads: the account, the overview and the home's activity of the range, the picked trace and its diagnostics, and the route.
@@ -363,8 +366,7 @@ export function subscriptionsOf(model: Model, iphone: boolean) {
 					result => Message.Overview({range, result})
 				)
 			),
-		routeDepth(model.route, iphone) === 0 &&
-			!listedOf(model.route.search) &&
+		routeDepth(model.route, iphone) !== undefined &&
 			Subscription.make('Scope/Activity', rangeOf(model.route.search), range =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.activity(range)),

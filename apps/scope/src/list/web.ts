@@ -77,8 +77,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 			detail: Boolean.match(quiet || (filter.logs && screen.selection.id === undefined), {
 				onFalse: () => ({
 					content: [...waterfallView(host, screen, ui), ...(fieldsView(host, screen, ui) ?? [])],
-					state: {state: 'ready'} as const,
-					toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
+					state: {state: 'ready'} as const
 				}),
 				onTrue: Function.constUndefined
 			}),
@@ -96,7 +95,12 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 						),
 						appFilter(host, screen)
 					],
-					...cells
+					...cells,
+					// The trace's actions are cells of the header too.
+					toolbar: {
+						actions: [...(cells.toolbar ?? screen.toolbar).actions, ...screen.detailToolbar],
+						choose: screen.toolbar.choose
+					}
 				}),
 			list: {
 				commands: [
@@ -132,6 +136,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 							return Array.map(filter.rows, row =>
 								ui.row(host, {
 									active: false,
+									href: Option.getOrUndefined(Option.map(row.trace, trace => screen.links.log(trace, row.span))),
 									item: {
 										id: `log:${row.id}`,
 										line: pipe(

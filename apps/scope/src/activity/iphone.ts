@@ -24,6 +24,7 @@ import {
 	barsOf,
 	boardOf,
 	countLabel,
+	figureText,
 	figuresAt,
 	groupsAt,
 	indexOf,
@@ -133,7 +134,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 	if (options.screen.activity === undefined) {
 		const system = options.system
 		const status = options.screen.activityStatus
-		// A first read that failed says so and offers Retry; the figures of one still on its way, of a range just chosen too, are a dash.
+		// A first read that failed says so and offers Retry; one still on its way shows a progress view.
 		return Frame(
 			h,
 			options,
@@ -154,14 +155,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 							options.screen.retry(system.Button<never>().prop('label', 'Retry'), 'buttonPress')
 						],
 						onTrue: () =>
-							system
-								.Text<never>()
-								.prop('text', '—')
-								.prop('modifiers', [
-									{$type: 'font', textStyle: 'largeTitle'},
-									SECONDARY,
-									{$type: 'accessibilityLabel', label: 'Loading activity'}
-								])
+							system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading activity'}])
 					})
 				),
 			0
@@ -179,11 +173,13 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 		onTrue: () => saved?.value ?? barsOf(board, colorOf)
 	})
 	drawings.set(board, {key: options.scheme, value: chart})
-	const ticks = ticksOf(board, options.screen.range)
-	const readouts = Array.makeBy(board.moments.length, index => momentLabel(board, options.screen.range, index))
+	const ticks = ticksOf(board, options.screen.activityRange)
+	const readouts = Array.makeBy(board.moments.length, index => momentLabel(board, options.screen.activityRange, index))
 	const system = options.system
+	// A range just chosen leaves the board of the last one in place, its figures unread until the new range answers.
+	const unread = options.screen.activityUnread
 	return BoardState(h, {
-		key: options.screen.range,
+		key: options.screen.activityRange,
 		props: {first: board.first},
 		view: state => {
 			const index = pipe(
@@ -219,11 +215,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						])
 						.children(
 							scaleText(system, 'RUNS', SECONDARY),
-							scaleText(system, countLabel(chart.runsPeak), TERTIARY),
+							scaleText(system, figureText(unread, countLabel(chart.runsPeak)), TERTIARY),
 							system.Spacer<never>(),
 							scaleText(system, 'FAILED', SECONDARY),
 							system.Spacer<never>(),
-							scaleText(system, countLabel(chart.failuresPeak), TERTIARY)
+							scaleText(system, figureText(unread, countLabel(chart.failuresPeak)), TERTIARY)
 						),
 					MirrorChart<never>(
 						{down: chart.total.down, readouts, slots: board.moments.length, ticks, up: chart.total.up},
@@ -249,11 +245,14 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 							.prop('text', group.app)
 							.prop('modifiers', [{$type: 'font', textStyle: 'headline'}, ONE_LINE]),
 						system.Spacer<never>(),
-						figure(system, `${countLabel(group.runs)} runs`, {$type: 'foregroundStyle', style: {color, type: 'color'}}),
+						figure(system, `${figureText(unread, countLabel(group.runs))} runs`, {
+							$type: 'foregroundStyle',
+							style: {color, type: 'color'}
+						}),
 						figure(
 							system,
-							`${countLabel(group.failures)} failed`,
-							Boolean.match(group.failures > 0, {
+							`${figureText(unread, countLabel(group.failures))} failed`,
+							Boolean.match(group.failures > 0 && !unread, {
 								onFalse: Function.constant(SECONDARY),
 								onTrue: () => ({$type: 'foregroundStyle', style: {color: error, type: 'color'}})
 							})
@@ -286,8 +285,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 									.children(
 										system.Text<never>().prop('text', row.name).prop('modifiers', [ONE_LINE]),
 										system.Spacer<never>(),
-										figure(system, countLabel(row.runs), {$type: 'foregroundStyle', style: {color, type: 'color'}}),
-										figure(system, latencyLabel(row), SECONDARY)
+										figure(system, figureText(unread, countLabel(row.runs)), {
+											$type: 'foregroundStyle',
+											style: {color, type: 'color'}
+										}),
+										figure(system, figureText(unread, latencyLabel(row)), SECONDARY)
 									),
 								MirrorChart<never>(
 									{
@@ -340,7 +342,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 												onTrue: () =>
 													system
 														.Text<never>()
-														.prop('text', `No runs in the last ${options.screen.range}`)
+														.prop('text', `No runs in the last ${options.screen.activityRange}`)
 														.prop('modifiers', [SECONDARY])
 											})
 										)
@@ -348,7 +350,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 							})
 						)
 				),
-				figures.ring
+				Boolean.match(unread, {onFalse: Function.constant(figures.ring), onTrue: Function.constant(0)})
 			)
 		}
 	})

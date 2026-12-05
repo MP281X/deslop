@@ -283,6 +283,8 @@ export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AccountRead,
 	activity: ActivityRead,
+	// The range the activity was read for, which stays on the board until the chosen range answers.
+	activityRange: TimeFrame,
 	chartWidth: Schema.Finite,
 	copyFeedback: Schema.UndefinedOr(Schema.String),
 	diagnostics: DiagnosticStates,

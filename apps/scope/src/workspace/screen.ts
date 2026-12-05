@@ -83,6 +83,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 		init: $ => ({
 			account: AsyncResult.initial(),
 			activity: AsyncResult.initial(),
+			activityRange: rangeOf($.props.route.search),
 			chartWidth: 0,
 			copyFeedback: undefined,
 			diagnostics: {},
@@ -128,7 +129,9 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				activeTrace: Option.getOrUndefined(trace),
 				activity: Option.getOrUndefined(AsyncResult.value(model.activity)),
 				activityLoading: AsyncResult.isInitial(model.activity),
+				activityRange: model.activityRange,
 				activityStatus: Option.getOrUndefined(Option.map(readState([model.activity]), state => ACTIVITY_NOTICE[state])),
+				activityUnread: model.activityRange !== rangeOf(model.route.search),
 				apps: appChoices(model.knownSources, directory),
 				closePicker: p.part((el, event: string) => el.on(event, () => Message.Picker({open: false}))),
 				copyFeedback: model.copyFeedback,
@@ -317,7 +320,9 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 			},
 			Activity: ($, message) => {
 				if (message.range !== rangeOf($.model.route.search)) return $.model
-				return $.evolve({activity: message.result})
+				// The range just chosen has nothing to show until it answers, so the board of the last one stays.
+				if (AsyncResult.isInitial(message.result) && Option.isSome(AsyncResult.value($.model.activity))) return $.model
+				return $.evolve({activity: message.result, activityRange: message.range})
 			},
 			Back: $ => back($),
 			CopyFeedback: ($, message) => {
