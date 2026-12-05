@@ -599,7 +599,12 @@ execFileSync('ffmpeg', [
 const coverage = `${base}-coverage.png`
 const f = after.scale
 const touched = after.steps
-	.map((step, index) => ({index, kind: step.kind ?? '', label: step.label, rect: (step.rect ?? []).map(v => Math.round(v * f))}))
+	.map((step, index) => ({
+		index,
+		kind: step.kind ?? '',
+		label: step.label,
+		rect: (step.rect ?? []).map(v => Math.round(v * f))
+	}))
 	.filter(touch => touch.rect.length === 4 && touch.kind in KINDS)
 const kinds = [...new Set(touched.map(touch => touch.kind))]
 const size = Math.round(13 * f)
