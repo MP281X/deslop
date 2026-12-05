@@ -1,16 +1,4 @@
 <!doctype html><html><head><meta charset="utf-8"><script>
-/* PROTOTYPE. DECISIONS, numbered from FIRST, each {name, w, pick, rows, versions, no}; pick is the version I'd pick, drawn amber; no keeps an earlier number.
-   Every question still open in the thread is a card on the page, carried over whole, never just its number.
-   versions  {a, b, c…, Today}: {label, crops: [html, …], note}, one crop per row; label carries the context; note only for what can't be drawn.
-             Today is a screenshot of what ships, an img tag with its absolute path, width and height, its fault marked; it shows last and faded.
-             {Today, After} for a change with no pick; After shows green. Neither has a letter; a label only says what a crop can't.
-   rows      a journey's screens, [{does}, …], does saying what leads to that screen ('' for the first, or {Today, a} when it differs). Omit for one screen.
-   crop      drawn w px wide with the app's real labels and data; two versions show side by side, shrunk to fit and at most 400 px tall (pinch to zoom).
-             Class ctx dims the unchanged screen around the change; add, chg, del mark what a version adds, changes and removes; tap marks a step's tap.
-             Code lines start with + or - for added and removed.
-   Kit       ic(name) · row(icon, label, end, cls) · btn(cls, icon, label) · code(lines) · flow(steps, {index: class})
-   He taps anywhere on a version to pick it, and the answer bar to copy; html_preview's console lists every rule the page breaks; ?v=12b,13a keeps only those versions beside Today, and only their decisions. */
-const FIRST = 1;
 const I = {
   Dots: `<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>`,
   Restart: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3"/></svg>`,
@@ -20,28 +8,6 @@ const row = (icon, label, end = '', cls = '') => `<div class="row ${cls}">${icon
 const btn = (cls, icon, label) => `<span class="btn ${cls}">${icon ? ic(icon) : ''}${label}</span>`;
 const code = lines => `<div class=code>${lines.map(l => `<div class="${{ '+': 'a', '-': 'd' }[l[0]] || ''}">${l.replace(/^[-+ ]/, '') || '&nbsp;'}</div>`).join('')}</div>`;
 const flow = (steps, marks = {}) => `<div class=flow>${steps.map((t, i) => `<div class="${marks[i] || ''}">${t}</div>`).join('<span>↓</span>')}</div>`;
-const dot = '<span class=dot></span>';
-const chart = `<div class=ctx style="display:flex;align-items:end;gap:2px;height:46px;padding:6px 12px">${[30,42,80,95,60,38,30,52,70,44,32,28,36,58].map((h,i)=>`<i style="flex:1;height:${h}%;background:${i%3?'var(--hue)':'#bf5af2'};opacity:.8;border-radius:1px"></i>`).join('')}</div>`;
-const apps = (end = '', cls = '') => `${chart}<div class=tb><b>Apps</b></div>${row(dot, 'stash <span class=m>Restarted 3 times</span>', end, cls)}${row('', 'auth <span class=m>:5101</span>')}${row('', 'scope <span class=m>:5106</span>')}`;
-const detail = (end, pop = '') => `<div class=tb><b class=lbl>stash</b>${end}</div>${pop}${row('', 'CPU', '<span class=m>7.2%</span>')}${row('', 'Memory', '<span class=m>212 MB</span>')}`;
-
-
-const DECISIONS = [{
-  name: 'Restart a failing app', w: 290,
-  rows: [{ does: '' }, { does: 'tap stash' }],
-  versions: {
-    a: { label: 'Restart on the row: one tap from the list', crops: [apps(btn('ghost tap', 'Restart', 'Restart'), 'chg'), detail(`<span class="btn ghost iconly">${ic('Dots')}</span>`)] },
-    b: { label: 'Restart beside the title in the detail', crops: [apps(), detail(btn('prim add tap', 'Restart', 'Restart'))] },
-    Today: { label: 'In the detail menu, two taps', crops: [apps(), detail(`<span class="btn ghost iconly">${ic('Dots')}</span>`, `<div class="pop tap">Restart</div>`)] },
-  },
-}, {
-  name: 'Stop restarting a crash loop', w: 340, pick: 'a',
-  versions: {
-    a: { label: 'Give up after 3; stays stopped until restarted by hand', crops: [code(['// deploy/handlers.ts', '-const restart = (app: App) => start(app)', '+const MAX_RESTARTS = 3', '+const restart = (app: App) =>', '+  app.restarts < MAX_RESTARTS ? start(app) : stop(app)'])] },
-    b: { label: 'Back off: never gives up, waits longer each time', crops: [code(['// deploy/handlers.ts', '-const restart = (app: App) => start(app)', '+const restart = (app: App) =>', '+  Effect.sleep(Duration.seconds(2 ** app.restarts)).pipe(Effect.zipRight(start(app)))'])] },
-  },
-}];
-
 // The look Deslop and Dual share: an app sets only its hue in --hue. Its tokens sit on .crop so crops keep it in either thread theme.
 const APP_CSS = `
 :where(:root){color-scheme:dark;--background:#0a0a0a;--foreground:#f4f4f4;--muted-foreground:#a6a6af;--border:#3c3c41;--primary:#f4f4f4;--primary-foreground:#000;--success:#5bd879;--warning:#ffd20a;--destructive:#ff817a;--radius:8px;--font-sans:system-ui,sans-serif;--font-mono:ui-monospace,monospace}
@@ -52,12 +18,10 @@ body{color:var(--foreground);font:13px/1.4 var(--font-sans)}
 .crop .tb{display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;white-space:nowrap}
 .crop .btn{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:7px;font-size:12.5px;font-weight:600;flex:none}.crop .iconly{width:28px;padding:0;justify-content:center}
 .crop .prim{background:var(--ink);color:#000}.crop .ghost{background:var(--control);color:var(--ink)}
-.crop .dot{width:7px;height:7px;border-radius:50%;background:#ff817a;flex:none}
 .crop .pop{margin:2px 12px 2px auto;width:120px;padding:6px 10px;border-radius:10px;background:var(--surface)}
 .crop .code{padding:8px 0;font:12px/1.6 var(--font-mono);white-space:pre-wrap}.crop .code>div{padding:0 12px}.crop .code .a{background:color-mix(in oklch,#5bd879 14%,transparent)}.crop .code .d{background:color-mix(in oklch,#ff817a 14%,transparent);text-decoration:line-through;color:var(--quiet)}
 .crop .flow{display:grid;gap:4px;padding:12px;justify-items:center}.crop .flow div{width:100%;border:1px solid var(--rule);border-radius:8px;padding:6px 10px;text-align:center}.crop .flow span{color:var(--quiet);line-height:1}`;
 </script>
-<!-- ENGINE -->
 <style>
 body{margin:0}*{box-sizing:border-box}[hidden]{display:none!important}
 .dec{margin-bottom:22px;--line:color-mix(in oklch,var(--foreground) 18%,var(--background))}
@@ -76,15 +40,17 @@ body{margin:0}*{box-sizing:border-box}[hidden]{display:none!important}
 .crop{align-self:start;position:relative;border-top:1px solid var(--k);overflow:hidden}.crop>div{min-width:var(--w);zoom:var(--s,1);pointer-events:none}
 .v[data-v=Today]{opacity:.5;border-style:dashed}.v[data-v=After]{--k:var(--success)}.v.sug{--k:var(--warning)}.crop .ctx{opacity:.38}
 .crop :is(.add,.chg,.del,.tap){outline:1px dashed;outline-offset:2px;border-radius:5px}.crop div:is(.add,.chg,.del){outline-offset:-2px}.crop .add{outline-color:color-mix(in oklch,var(--success) 60%,transparent)}.crop .chg{outline-color:color-mix(in oklch,var(--warning) 70%,transparent)}.crop .del{outline-color:color-mix(in oklch,var(--destructive) 60%,transparent);opacity:.55;text-decoration:line-through}.crop .tap{outline:1.5px dashed var(--primary)}
-.note{padding:6px 8px;font-size:13px;color:var(--muted-foreground);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.note:empty{display:none}
+.by{flex:none;width:20px;height:20px;border-radius:50%;color:#000;font:700 11px/20px var(--font-mono);text-align:center}
 .lg{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 4px 10px;font-size:13px;color:var(--muted-foreground)}.lg span{display:inline-flex;align-items:center;gap:6px}.lg i{width:16px;height:12px;border-radius:3px;border:2px solid;flex:none}.lg .m{border-width:1px;border-style:dashed;background:none}
 .ans{display:flex;gap:10px;align-items:center;cursor:pointer;border:2px solid var(--primary);border-radius:var(--radius);padding:8px 12px;background:color-mix(in oklch,var(--primary) 14%,transparent)}.ans code{flex:1;font:600 14px var(--font-mono);white-space:pre-wrap;min-width:0}.ans:not(.has){border-color:var(--line);background:none;cursor:default}.ans:not(.has) code{font-weight:400;color:var(--muted-foreground)}.ans svg{width:18px;height:18px;flex:none}.ans:not(.has) svg{display:none}
 </style></head><body><div id="out"></div><script>
+// Runs once the cards below are read.
+addEventListener('DOMContentLoaded', () => {
 document.head.insertAdjacentHTML('beforeend', `<style>${APP_CSS}</style>`);
 const P = {};
 // ?v=12b,13a keeps only those versions beside Today, and only their decisions.
 const PICK = new URLSearchParams(location.search).get('v')?.split(',');
-const SHOWN = DECISIONS.map((d, i) => { const no = d.no ?? FIRST + i; return { ...d, no, versions: Object.fromEntries(Object.entries(d.versions).filter(([k]) => !PICK || k == 'Today' || PICK.includes(no + k))) } })
+const SHOWN = DECISIONS.map((d, i) => { const no = d.no ?? FIRST + i; return { w: 300, ...d, no, versions: Object.fromEntries(Object.entries(d.versions).filter(([k]) => !PICK || k == 'Today' || PICK.includes(no + k)).map(([k, v]) => [k, { label: '', ...v, crops: [v.crops].flat() }])) } })
   .filter(d => !PICK || Object.keys(d.versions).some(k => k != 'Today'));
 const crop = (d, html) => `<div class=crop><div>${html}</div></div>`;
 const does = (r, k) => r.does ? `↓ ${typeof r.does == 'string' ? r.does : r.does[k]}` : '';
@@ -101,8 +67,8 @@ function card(d, no) {
     const chip = k => k == 'Today' || k == 'After' ? '' : `<b>${k}</b>`, cls = k => `v${on(k) ? ' on' : ''}${d.pick == k ? ' sug' : ''}`;
     const note = ([k, v], c, row) => `<div class="${cls(k)}"${select(k)} data-v="${k}" style="grid-area:${row}/${c + 1}/span 2"><div class=vh>${chip(k)}<span>${v.label}</span></div></div>`;
     const cell = ([k, v], c) => `<div class="${cls(k)}"${select(k)} data-v="${k}" style="grid-area:${at}/${c + 1}/span ${span}">
-      <div class=vh>${chip(k)}<span>${i == 0 ? v.label : ''}${!shared && r.does ? ` <i>${does(r, k)}</i>` : ''}</span></div>
-      ${crop(d, v.crops[i])}${last && v.note ? `<div class=note>${v.note}</div>` : ''}</div>`;
+      <div class=vh>${chip(k)}<span>${i == 0 ? v.label : ''}${!shared && r.does ? ` <i>${does(r, k)}</i>` : ''}</span>${i == 0 ? (v.by || []).map(m => `<span class=by style="background:${/^(Fable|Opus|Sonnet)/.test(m) ? '#d97757' : /^DeepSeek/.test(m) ? '#4d6bfe' : '#f4f4f4'}" title="${m}">${m[0]}</span>`).join('') : ''}</div>
+      ${crop(d, v.crops[i])}</div>`;
     return head + (same ? `<div class="v all" style="grid-row:${at}/span 2"><div class=vh><i>Same in every version</i></div>${crop(d, V[0][1].crops[i])}</div>`
       + (last ? V.map((e, c, _, row = g) => note(e, c, row)).join('') + (take(2), '') : '') : V.map(cell).join(''))
   }).join('') + '</div></section>';
@@ -116,7 +82,7 @@ function legend() { const has = q => SHOWN.some(d => Object.values(d.versions).s
     [has('.add'), '<i class=m style="border-color:var(--success)"></i>added'], [has('.chg'), '<i class=m style="border-color:var(--warning)"></i>changed'], [has('.del'), '<i class=m style="border-color:var(--destructive)"></i>removed'], [has('.tap'), '<i class=m style="border-color:var(--primary)"></i>tapped']];
   return `<div class=lg>${key.filter(([on]) => on).map(([, h]) => `<span>${h}</span>`).join('')}</div>` }
 // Rules the page can check itself show as warnings in html_preview's console.
-for (const d of DECISIONS) { const V = Object.entries(d.versions), w = m => console.warn(`${d.no ?? d.name}: ${m}`);
+for (const d of SHOWN) { const V = Object.entries(d.versions), w = m => console.warn(`${d.no}: ${m}`);
   if (V.filter(([k]) => k != 'Today').length > 3) w('more than three versions: drop the near-copies');
   if (!d.pick && !('After' in d.versions)) w('no pick: if he skips it, advisors decide');
   for (const [k, v] of V) { if (v.label?.length > 60) w(`${k}'s label is ${v.label.length} characters: draw it instead`);
@@ -154,4 +120,22 @@ function mark() { for (const c of document.querySelectorAll('[data-p]')) { const
 draw(); mark();
 // T3 sizes the frame to what it reports, so the page never scrolls inside the thread whatever fonts his screen wraps with.
 new ResizeObserver(() => parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height: Math.ceil(document.body.getBoundingClientRect().bottom + scrollY + 8) } }, '*')).observe(document.body);
+})
+</script>
+<!-- CARDS -->
+<script>
+/* CARDS. Each open question is a card, carried over whole. {name, versions, pick, w = 300, rows, no}: pick, my version, shows amber, and stands if he skips; no keeps an earlier number.
+   versions {a, b…, Today} or {After, Today}: {crops, label, by}. Today: a screenshot img of what ships, fault marked. label: only what crops can't show. by: advisors who picked it, ['Fable', 'Astra'].
+   crops    html, or one per row; drawn w px wide in the app's look with real data. Classes: ctx dims context; add, chg, del, tap mark the difference. Code lines start + or -.
+   rows     a journey: [{does: ''}, {does: 'tap stash'}]; does may be {Today, a} when it differs.
+   Kit      ic(name) · row(icon, label, end, cls) · btn(cls, icon, label) · code(lines) · flow(steps, {index: cls}). Classes: row tb btn prim ghost iconly pop m sp lbl.
+   html_preview's console lists each rule a card breaks; ?v=12b keeps only those versions. */
+const FIRST = 1;
+const DECISIONS = [{
+  name: 'Stop restarting a crash loop', w: 340, pick: 'a',
+  versions: {
+    a: { crops: code(['-const restart = (app: App) => start(app)', '+const restart = (app: App) => app.restarts < 3 ? start(app) : stop(app)']) },
+    b: { label: 'Never gives up', crops: code(['-const restart = (app: App) => start(app)', '+const restart = (app: App) => Effect.delay(start(app), 2 ** app.restarts)']) },
+  },
+}];
 </script></body></html>

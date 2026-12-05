@@ -2,7 +2,7 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Console, Effect, FileSystem, Option, Path, Schema, String, pipe} from 'effect'
+import {Array, Console, Effect, FileSystem, Option, Path, Record, Schema, String, pipe} from 'effect'
 
 import {Command} from 'effect/cli'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
@@ -131,12 +131,69 @@ const checkAppFiles = Effect.gen(function* () {
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })
 
+// An agent reads the repository's instructions together, so a sentence of eight or more words written twice is said once; each app's own AGENTS.md stands alone, so apps may repeat one another.
+const checkAgentText = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+	const files = yield* spawner.string(
+		ChildProcess.make('git', ['ls-files', '-z', '--', '.claude/*.md', '.codex/*.md', 'AGENTS.md', '*/AGENTS.md'])
+	)
+	const sentences = yield* pipe(
+		files,
+		String.split('\0'),
+		Array.filter(String.isNonEmpty),
+		Effect.forEach(
+			file =>
+				Effect.map(fs.readFileString(file), text =>
+					pipe(
+						text,
+						String.split('\n'),
+						Array.flatMap((line, index) =>
+							pipe(
+								String.split(line, /(?<=[.;:])\s+/u),
+								Array.map(sentence =>
+									pipe(
+										sentence,
+										String.toLowerCase,
+										String.replaceAll(/[^a-z0-9 ]/gu, ''),
+										String.split(' '),
+										Array.filter(String.isNonEmpty),
+										Array.join(' ')
+									)
+								),
+								Array.filter(sentence => Array.length(String.split(sentence, ' ')) >= 8),
+								Array.map(sentence => ({at: `${file}:${index + 1}`, sentence}))
+							)
+						)
+					)
+				),
+			{concurrency: 1}
+		),
+		Effect.map(Array.flatten)
+	)
+	const findings = pipe(
+		Array.groupBy(sentences, entry => entry.sentence),
+		Record.values,
+		Array.filter(group => group.length > 1 && !Array.every(group, entry => String.startsWith(entry.at, 'apps/'))),
+		Array.map(
+			group =>
+				`${pipe(
+					group,
+					Array.map(entry => entry.at),
+					Array.join(', ')
+				)}: say it once, in the file every reader loads.`
+		)
+	)
+	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
+})
+
 const command = pipe(
 	Command.make('coding-standards'),
 	Command.withDescription('Lint tactics'),
 	Command.withSubcommands([
 		Command.make('app-styles', {}, checkAppStyles),
 		Command.make('app-files', {}, () => checkAppFiles),
+		Command.make('agent-text', {}, () => checkAgentText),
 		Command.withDescription(
 			Command.make('tactics', {}, () => Console.log(TACTICS)),
 			'Print lint tactics for diagnostics autofix leaves'
