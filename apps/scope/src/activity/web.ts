@@ -126,6 +126,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 		view: state => {
 			const index = pipe(
 				Option.fromUndefinedOr(state.slot),
+				Option.filter(() => !unread),
 				Option.flatMap(slot => indexOf(board, slot)),
 				Option.getOrElse(() => board.peak)
 			)
@@ -145,11 +146,14 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 						MirrorChart(h, {
 							down: chart.total.down,
 							height: 'clamp(200px, 30dvh, 520px)',
+							held: unread,
 							label: `Runs and failures by app, last ${screen.activityRange}`,
-							moment: {
-								index,
-								text: `${momentLabel(board, screen.activityRange, index)}: Runs ${figureText(unread, figures.runs)}, Failed ${figureText(unread, figures.failed)}, Rate ${figureText(unread, figures.rate)}`
-							},
+							...(!unread && {
+								moment: {
+									index,
+									text: `${momentLabel(board, screen.activityRange, index)}: Runs ${figures.runs}, Failed ${figures.failed}, Rate ${figures.rate}`
+								}
+							}),
 							scale: {
 								down: {name: 'FAILED', scale: figureText(unread, countLabel(chart.failuresPeak))},
 								up: {name: 'RUNS', scale: figureText(unread, countLabel(chart.runsPeak))}
@@ -157,10 +161,10 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 							slots: board.moments.length,
 							ticks,
 							up: chart.total.up,
-							watch: state.watch
+							...(!unread && {watch: state.watch})
 						})
 					),
-					quiet(board) && BoardNote(h, 'quiet', `No runs in the last ${screen.activityRange}`),
+					quiet(board) && !unread && BoardNote(h, 'quiet', `No runs in the last ${screen.activityRange}`),
 					BoardCells(
 						h,
 						Array.map(rowsAt(board, index), row => {
@@ -171,6 +175,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 								chart: MirrorChart(h, {
 									down: drawn?.down ?? [],
 									height: '48px',
+									held: unread,
 									label: `${row.name} runs and failures`,
 									slots: board.moments.length,
 									ticks: [],

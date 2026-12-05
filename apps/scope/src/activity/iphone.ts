@@ -182,12 +182,15 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 	const system = options.system
 	// A range just chosen leaves the board of the last one in place, its figures unread until the new range answers.
 	const unread = options.screen.activityUnread
+	// A board held from another range, or past a failed read, is dimmed and answers no tap.
+	const dim = Boolean.match(unread, {onFalse: Array.empty, onTrue: () => [{$type: 'opacity', value: 0.4}]})
 	return BoardState(h, {
 		key: options.screen.activityRange,
 		props: {first: board.first},
 		view: state => {
 			const index = pipe(
 				Option.fromUndefinedOr(state.slot),
+				Option.filter(() => !unread),
 				Option.flatMap(slot => indexOf(board, slot)),
 				Option.getOrElse(() => board.peak)
 			)
@@ -207,7 +210,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 				.Stack<never>()
 				.key('activity')
 				.prop('spacing', 10)
-				.prop('modifiers', [{$type: 'frame', height: chartHeight}])
+				.prop('modifiers', [{$type: 'frame', height: chartHeight}, ...dim])
 				.children(
 					system
 						.Column<never>()
@@ -295,17 +298,22 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 										}),
 										figure(system, figureText(unread, latencyLabel(row)), SECONDARY)
 									),
-								MirrorChart<never>(
-									{
-										down: drawn?.down ?? [],
-										readouts,
-										scrubs: true,
-										slots: board.moments.length,
-										ticks: [],
-										up: drawn?.up ?? []
-									},
-									state.pick
-								)
+								system
+									.Stack<never>()
+									.prop('modifiers', dim)
+									.children(
+										MirrorChart<never>(
+											{
+												down: drawn?.down ?? [],
+												readouts,
+												scrubs: !unread,
+												slots: board.moments.length,
+												ticks: [],
+												up: drawn?.up ?? []
+											},
+											state.pick
+										)
+									)
 							),
 						'globalEvent',
 						key
@@ -343,7 +351,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 											// A range that failed to read leaves the board of the last one in place, the failure above it.
 											options.screen.activityStatus !== undefined && failure(options),
 											total,
-											Boolean.match(quiet(board), {
+											Boolean.match(quiet(board) && !unread, {
 												onFalse: () => sections,
 												onTrue: () =>
 													system
