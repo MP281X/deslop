@@ -6,12 +6,14 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {detailPaneReport} from '@deslop/components/model'
 
-import {selectHistory} from './app-detail/screen.ts'
+import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployRoute, scopePath} from './reads.ts'
-import {acknowledge} from './workspace/screen.ts'
+import {acknowledge, selectHistory} from './workspace/screen.ts'
 
 import {AppId, InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
+import {rowsOf} from '#inventory/screen.ts'
 import {DeployError} from '#machine/contract.ts'
+import {MACHINE} from '#machine/screen.ts'
 import {Sample} from '#metrics/contract.ts'
 import {appReadings, machineReadings} from '#metrics/screen.ts'
 
@@ -168,4 +170,25 @@ it('reuses chart projections until the history snapshot changes', () => {
 	const expired = {...snapshot, samples: []}
 	assert.isEmpty(appReadings(item, expired))
 	assert.isEmpty(machineReadings(expired))
+})
+
+it('a job opened from its service goes back to that service, a service back to the list, and the worker opens its own detail', () => {
+	const job = ItemId.make('user:deslop-first-update.service')
+	const rows = rowsOf(
+		AsyncResult.success({
+			items: [unitItem(first), {...unitItem(job), scheduled: Option.some(true)}],
+			sources: [],
+			time: now
+		})
+	)
+	const service = DeployRoute.Home({search: {app: first, pane: 'process', range: '1h'}})
+	const opened = selectRoute(service, job, rows)
+	assert.strictEqual(opened.search.from, first)
+	assert.strictEqual(routeDepth(opened), 2)
+	assert.strictEqual(listRoute(opened, false).search.app, first)
+	assert.strictEqual(listRoute(opened, false).search.pane, 'process')
+	assert.strictEqual(listRoute(opened, false).search.range, '1h')
+	assert.isUndefined(selectRoute(home, job, rows).search.from)
+	assert.strictEqual(routeDepth(selectRoute(service, MACHINE, rows)), 1)
+	assert.strictEqual(listRoute(service, false).search.pane, 'apps')
 })

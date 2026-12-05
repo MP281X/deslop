@@ -15,6 +15,7 @@ import {
 
 import {axisPosition, restartPositions} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
+import type {Absent} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
 import {clockOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -206,6 +207,8 @@ type Frame = {readonly at: number; readonly from: number; readonly roles: Readon
 type Span = {readonly at: number; readonly from: number; readonly values: readonly number[]}
 export type ProcessMeter = {
 	readonly depth: number
+	// Where the process's own history opens.
+	readonly href?: string | Absent
 	readonly label: string
 	readonly mark: ReturnType<typeof processMarkOf>
 	readonly track: string

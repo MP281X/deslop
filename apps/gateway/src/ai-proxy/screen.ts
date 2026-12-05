@@ -22,7 +22,13 @@ const KeysRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.
 export const aiProxyFields = {keys: KeysRead}
 export const aiProxyMessages = {Keys: {result: KeysRead}}
 
-export type KeyRow = {readonly item: RowData; readonly provider: AiProvider}
+export type KeyRow = {
+	readonly item: RowData
+	// The key as shown anywhere: its provider's prefix and last four characters.
+	readonly masked: string
+	readonly provider: AiProvider
+	readonly refused: boolean
+}
 
 export function providerName(provider: AiProvider) {
 	return PROVIDERS[provider].name
@@ -49,7 +55,9 @@ export function keyRows(keys: readonly AiKeyItem[]): readonly KeyRow[] {
 						title: providerName(provider),
 						trailing: key.last4
 					},
-					provider
+					masked,
+					provider,
+					refused
 				}
 			})
 		)

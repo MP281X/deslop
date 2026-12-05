@@ -8,6 +8,7 @@ import {cover, rowActions, webSection} from '#inventory/web.ts'
 import type {SiteRow, WebHost, WebLeaf, WebUi} from '#inventory/web.ts'
 import {load} from '#machine/screen.ts'
 import type {Fact} from '#machine/screen.ts'
+import type {ProcessMeter} from '#processes/screen.ts'
 
 // A site as a link out, with its state beside it.
 export function Site(h: WebHost, site: SiteRow) {
@@ -28,6 +29,9 @@ export function Site(h: WebHost, site: SiteRow) {
 
 // An app's name with what it is doing: a pill for its state when the app has one, else the state in words.
 export function appHeading(host: WebHost, ui: WebUi, app: NonNullable<DeployScreen['detail']>) {
+	if (app.focus !== undefined) {
+		return {leading: cover(host, ui, app.item, 56), subtitle: app.name, title: app.focus.label}
+	}
 	const pill = app.status !== undefined && !app.scheduled && String.isNonEmpty(app.state)
 	const subtitle = pipe(
 		[
@@ -53,9 +57,35 @@ export function appHeading(host: WebHost, ui: WebUi, app: NonNullable<DeployScre
 	}
 }
 
-// An app's detail pane: its last hour, facts and sites, processes and jobs.
+// An app's detail pane: its last hour, facts and sites, processes and jobs; a process opened from it shows that process alone.
 export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<DeployScreen['detail']>, ui: WebUi) {
 	const now = screen.now
+	function history(rows: readonly ProcessMeter[], only?: string) {
+		return ui.processHistory(host, {
+			app: `${app.item.id}:${only ?? ''}`,
+			...(app.processHistory !== undefined && {
+				history: {
+					...app.processHistory,
+					processes: Array.filter(app.processHistory.processes, track => only === undefined || track.key === only)
+				}
+			}),
+			...(screen.machine?.history !== undefined && {machine: screen.machine.history}),
+			name: screen.machine?.name ?? 'Machine',
+			now,
+			range: screen.range,
+			rows
+		})
+	}
+	if (app.focus !== undefined) {
+		return [
+			ui.row(host, {
+				active: false,
+				href: screen.href(app.item.id),
+				item: {id: 'processes', line: '', title: `All processes in ${app.name}`}
+			}),
+			history([app.focus], app.focus.track)
+		]
+	}
 	const processes = Array.map(app.processes, process => ({
 		cpu: process.cpu,
 		depth: process.depth,
@@ -98,15 +128,13 @@ export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<De
 		...Boolean.match(app.charted, {
 			onFalse: Array.empty<WebLeaf>,
 			onTrue: () => [
-				ui.processHistory(host, {
-					app: app.item.id,
-					...(app.processHistory !== undefined && {history: app.processHistory}),
-					...(screen.machine?.history !== undefined && {machine: screen.machine.history}),
-					name: screen.machine?.name ?? 'Machine',
-					now,
-					range: screen.range,
-					rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track)
-				})
+				history(
+					pipe(
+						app.processes,
+						Array.dedupeWith((left, right) => left.track === right.track),
+						Array.map(row => ({...row, href: screen.href(app.item.id, row.track)}))
+					)
+				)
 			]
 		}),
 		...pipe(
@@ -148,6 +176,7 @@ export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<De
 					actions: rowActions(screen, job),
 					active: false,
 					cover: cover(host, ui, job.item),
+					href: screen.href(job.id),
 					item: job,
 					select: screen.selection.select
 				})

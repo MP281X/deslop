@@ -1,19 +1,19 @@
-import {Array, Boolean, Function, Option, Predicate, String, pipe} from 'effect'
+import {Array, Boolean, Function, Match, Option, Predicate, String, pipe} from 'effect'
 
-import type {SparklineOptions} from '@deslop/components/components'
 import {destructiveConfirmation} from '@deslop/components/components'
-import type {Selection} from '@deslop/components/model'
-import {Sparkline} from '@deslop/components/native/chart'
-import {hosted, systemRow} from '@deslop/components/native/expo-ui'
+import type {Selection, SheetOptions} from '@deslop/components/model'
+import {systemRow} from '@deslop/components/native/expo-ui'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
+import {systemText} from '@deslop/components/native/recycled'
 import {Row} from '@deslop/components/native/swipe'
+import {LogoTile} from '@deslop/components/native/tile'
 import type {Scheme} from '@deslop/components/styles'
 import {palettes} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
 
 import type {InventoryItem} from './contract.ts'
-import {SECTIONS, markOf} from './screen.ts'
+import {SECTIONS, markOf, symbolOf} from './screen.ts'
 import {workloadName} from './shared.ts'
 
 import {menuItems} from '#app-detail/screen.ts'
@@ -21,40 +21,15 @@ import {MACHINE} from '#machine/screen.ts'
 import {phoneSection} from '#metrics/iphone.ts'
 import type {PhoneHost, PhoneLeaf, PhoneUi, SheetCommon} from '#metrics/iphone.ts'
 
-// A figure keeps one line, shrinking before it wraps in a narrow list column.
-function figure(system: ExpoUi, text: string, textStyle: string) {
-	return system
-		.Text<never>()
-		.prop('text', text)
-		.prop('modifiers', [
-			{$type: 'font', textStyle},
-			{$type: 'lineLimit', limit: 1, reservesSpace: false},
-			{$type: 'minimumScaleFactor', factor: 0.6}
-		])
-}
-
-// A row's logo chip: our own app's icon, else the brand of the program it runs; a white mark gets a dark backing on a light chip.
-export function cover(host: PhoneHost, ui: PhoneUi, item: InventoryItem, size?: number) {
-	const mark = markOf(workloadName(item), item)
-	if (mark?.pixel === true) return ui.chip(host, {image: {pixel: true, source: mark.source}, size})
-	const source = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(mark), entry =>
-			Boolean.match(entry.pale, {
-				onFalse: () => entry.source,
-				onTrue: () =>
-					`data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-						`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><style>:root{color-scheme:light dark}rect{fill:light-dark(${palettes.light.ink},transparent)}</style><rect width="48" height="48" rx="10"/><image href="${entry.source}" width="48" height="48" preserveAspectRatio="xMidYMid meet"/></svg>`
-					)}`
-			})
-		)
-	)
-
-	return ui.chip(host, {
-		...Option.match(Option.fromUndefinedOr(source), {
-			onNone: () => ({text: '›_'}),
-			onSome: image => ({image: {pixel: false, source: image}})
-		}),
-		size
+// A row's logo on the neutral tile: our own app's icon, else the brand of the program it runs, else a symbol.
+export function cover(system: ExpoUi, scheme: Scheme, item: InventoryItem) {
+	const name = workloadName(item)
+	const mark = markOf(name, item)
+	return LogoTile<never>(system, {
+		...(mark !== undefined && {pale: mark.pale, source: mark.source}),
+		scheme,
+		symbol: symbolOf(name),
+		tint: palettes[scheme].secondary
 	})
 }
 
@@ -68,97 +43,33 @@ export function rowActions(screen: DeployScreen, app: DeployScreen['list'][numbe
 	)
 }
 
-function trend(
-	host: PhoneHost,
-	system: ExpoUi,
-	options: SparklineOptions,
-	scheme: Scheme,
-	width: number,
-	height: number
-) {
-	return hosted(
-		host,
-		system,
-		Sparkline(host, {...options, hue: 'deploy'}, scheme).style({height, overflow: 'hidden', width}),
-		width
-	)
-}
-
-// The iPhone's inventory: the machine, the services with problems and the rest by section; a service's CPU is a pill beside its memory, the worker's its CPU and trend.
+// The iPhone's inventory: the machine, the services with problems and the rest by section; each on a logo tile with its memory and CPU on one line.
 export function inventoryRows(
 	host: PhoneHost,
 	screen: DeployScreen & {readonly searching?: boolean},
 	base: PhoneUi,
-	layout: {readonly active: Selection['id']; readonly roomy: boolean; readonly scheme: Scheme; readonly system: ExpoUi}
+	layout: {readonly active: Selection['id']; readonly scheme: Scheme; readonly system: ExpoUi}
 ) {
 	const active = layout.active
-	const roomy = layout.roomy
 	const scheme = layout.scheme
 	const system = layout.system
 	const ui: PhoneUi = {
 		...base,
-		metric: (nativeHost, value) => {
-			const [memory, cpu] = String.split(value.value, '\n')
-			if (cpu === undefined) return base.metric(nativeHost, value)
-			return system.Stack<never>().children(
-				value.wide === true && value.trend !== undefined && trend(nativeHost, system, value.trend, scheme, 54, 28),
-				system
-					.Column<never>()
-					.prop('alignment', 'trailing')
-					.children(
-						figure(system, memory, 'subheadline'),
-						system
-							.Text<never>()
-							.prop('text', cpu)
-							.prop('modifiers', [
-								{$type: 'font', textStyle: 'caption', weight: 'semibold'},
-								{$type: 'lineLimit', limit: 1, reservesSpace: false},
-								{$type: 'padding', horizontal: 6, vertical: 2},
-								{
-									$type: 'background',
-									shape: 'capsule',
-									style: {color: `${palettes[scheme].accent.deploy}22`, type: 'color'}
-								}
-							])
-					)
-			)
-		},
+		metric: (_nativeHost, value) =>
+			system
+				.Text<never>()
+				.prop('text', String.replace(value.value, '\n', ' · '))
+				.prop('modifiers', [
+					{$type: 'font', textStyle: 'subheadline'},
+					{$type: 'lineLimit', limit: 1, reservesSpace: false},
+					{$type: 'minimumScaleFactor', factor: 0.6}
+				]),
 		notice: (_nativeHost, text) => system.Unavailable<never>().prop('title', text).prop('systemImage', 'tray'),
 		row: (nativeHost, entry) =>
 			systemRow(
 				nativeHost,
 				system,
-				Boolean.match(entry.item.id === MACHINE && screen.machine !== undefined, {
-					onFalse: () => Row(nativeHost, entry, palettes[scheme].accent.deploy, scheme, 'list'),
-					onTrue: () =>
-						system.Stack<never>().children(
-							system
-								.Column<never>()
-								.prop('alignment', 'leading')
-								.children(
-									figure(system, entry.item.title, 'subheadline'),
-									system
-										.Stack<never>()
-										.prop('alignment', 'firstTextBaseline')
-										.prop('spacing', 4)
-										.children(
-											figure(system, entry.item.trailing ?? '—', 'largeTitle'),
-											figure(system, 'CPU', 'caption')
-										),
-									figure(system, entry.item.line, 'caption')
-								),
-							system.Spacer<never>(),
-							screen.machine !== undefined &&
-								trend(
-									nativeHost,
-									system,
-									{duration: screen.duration, hue: 'deploy', now: screen.now, readings: screen.machine.readings},
-									scheme,
-									Boolean.match(roomy, {onFalse: Function.constant(72), onTrue: Function.constant(138)}),
-									48
-								)
-						)
-				}),
+				Row(nativeHost, entry, palettes[scheme].accent.deploy, scheme, 'list'),
 				entry,
 				true
 			).key(entry.item.id),
@@ -174,7 +85,7 @@ export function inventoryRows(
 		return ui.row(host, {
 			actions: rowActions(screen, app),
 			active: app.id === active,
-			cover: cover(host, ui, app.item),
+			cover: cover(system, scheme, app.item),
 			item: app,
 			motionKey: app.id,
 			select: screen.selection.select,
@@ -183,13 +94,7 @@ export function inventoryRows(
 				onTrue: () => ({label: 'Running', presentation: 'led', tone: 'success'})
 			}),
 			...Boolean.match(app.job, {
-				onFalse: () => ({
-					trailing: ui.metric(host, {
-						trend: {duration: screen.duration, now: screen.now, readings: app.readings},
-						value: app.trailing,
-						wide: roomy
-					})
-				}),
+				onFalse: () => ({trailing: ui.metric(host, {value: app.trailing})}),
 				onTrue: () => ({})
 			})
 		})
@@ -207,15 +112,11 @@ export function inventoryRows(
 				phoneSection(host, ui, 'machine', '', [
 					ui.row(host, {
 						active: active === MACHINE,
-						cover: ui.chip(host, {symbol: 'cpu'}),
+						cover: LogoTile<never>(system, {scheme, symbol: 'cpu', tint: palettes[scheme].secondary}),
 						item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},
 						motionKey: MACHINE,
 						select: screen.selection.select,
-						trailing: ui.metric(host, {
-							trend: {duration: screen.duration, now: screen.now, readings: machine.readings},
-							value: machine.cpu,
-							wide: roomy
-						})
+						trailing: ui.metric(host, {value: machine.cpu})
 					})
 				])
 		}),
@@ -238,15 +139,16 @@ export function inventoryRows(
 	return rows
 }
 
-// The sheet that shows an app's logs or why an action failed.
+// The sheet that shows an app's logs or why an action failed; a confirmed Stop shows its progress, since the system alert has gone.
 export function actionSheet(
 	host: PhoneHost,
 	screen: DeployScreen,
 	ui: PhoneUi,
+	system: ExpoUi,
 	dialog: Exclude<NonNullable<DeployScreen['dialog']>, {readonly _tag: 'Expose'}>,
 	common: SheetCommon
-) {
-	if (Predicate.isTagged(dialog, 'Stop')) {
+): SheetOptions<PhoneLeaf> {
+	if (Predicate.isTagged(dialog, 'Stop') && !dialog.pending) {
 		return {
 			...common,
 			...destructiveConfirmation(host, ui, {
@@ -255,24 +157,58 @@ export function actionSheet(
 				dismiss: common.dismiss,
 				label: common.label,
 				message: dialog.text,
+				open: common.open,
 				pending: dialog.pending,
 				pendingLabel: 'Stopping…'
 			}),
 			height: ui.regularSheetHeight
 		}
 	}
+	if (Predicate.isTagged(dialog, 'Stop')) {
+		return {
+			...common,
+			actions: ui.view(host, {}, []),
+			body: system
+				.Column<never>()
+				.key('stopping')
+				.prop('spacing', 12)
+				.children(system.Progress<never>(), systemText<never>(system, `Stopping ${dialog.name}…`, 'headline')),
+			height: ui.regularSheetHeight,
+			label: `Stopping ${dialog.name}`
+		}
+	}
+	if (Predicate.isTagged(dialog, 'Logs')) {
+		return {
+			...common,
+			actions: ui.view(host, {}, []),
+			body: pipe(
+				Match.value(dialog.state),
+				Match.when('loading', () =>
+					system
+						.Column<never>()
+						.key('loading')
+						.prop('spacing', 12)
+						.children(system.Progress<never>(), systemText<never>(system, dialog.text, 'subheadline'))
+				),
+				Match.when('failed', () =>
+					system
+						.Unavailable<never>()
+						.prop('title', 'Couldn’t load logs')
+						.prop('description', dialog.text)
+						.prop('systemImage', 'exclamationmark.triangle')
+				),
+				Match.when('empty', () =>
+					system.Unavailable<never>().prop('title', dialog.text).prop('systemImage', 'doc.text')
+				),
+				Match.orElse(() => ui.logs(host, dialog.text))
+			),
+			height: 0.72
+		}
+	}
 	return {
 		...common,
 		actions: ui.view(host, {}, []),
-		body: pipe(
-			dialog,
-			Predicate.isTagged('Logs'),
-			Boolean.match({onFalse: () => ui.paragraph(host, dialog.text, true), onTrue: () => ui.logs(host, dialog.text)})
-		),
-		height: pipe(
-			dialog,
-			Predicate.isTagged('Logs'),
-			Boolean.match({onFalse: Function.constant(ui.regularSheetHeight), onTrue: Function.constant(0.72)})
-		)
+		body: ui.paragraph(host, dialog.text, true),
+		height: ui.regularSheetHeight
 	}
 }

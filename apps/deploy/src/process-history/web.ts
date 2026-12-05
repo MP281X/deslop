@@ -206,7 +206,10 @@ export function WebProcessHistory<M>(
 																		.class('design-process-mark', mark.pale && 'design-process-pale-mark')
 																		.attrs({alt: '', src})
 															}),
-														h.span.children(row.label)
+														Option.match(Option.fromUndefinedOr(row.href), {
+															onNone: () => h.span.children(row.label),
+															onSome: href => h.a.class('design-site-link').attr('href', href).children(row.label)
+														})
 													)
 											),
 											Array.map([usage.memory, usage.cpu], (meter, index) =>

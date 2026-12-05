@@ -27,14 +27,14 @@ function historyMark<M>(system: ExpoUi, symbol: string, scheme: Scheme, mark?: P
 		.prop('accessibilityElementsHidden', true)
 		.style({
 			flexShrink: 0,
-			height: 12,
-			width: 12,
+			height: 14,
+			width: 24,
 			...(backed && {backgroundColor: palettes.dark.surface, borderRadius: 2, padding: 1})
 		})
 		.children(
 			Option.match(Option.fromUndefinedOr(mark?.artwork), {
 				onNone: () =>
-					system.Image<M>().prop('color', palettes[scheme].secondary).prop('size', 11).prop('systemName', symbol),
+					system.Image<M>().prop('color', palettes[scheme].secondary).prop('size', 10).prop('systemName', symbol),
 				onSome: art =>
 					system.sourceImage<M>(art, [
 						{$type: 'aspectRatio', contentMode: 'fit'},
@@ -108,18 +108,16 @@ export function NativeProcessHistory<M>(
 							.key(column.label)
 							.style({flex: 1, gap: 3, minWidth: 0})
 							.children(
-								h.view.style(LINE).children(
-									h.view
-										.style(LEAD)
-										.children(
-											historyMark<M>(system, column.symbol, scheme),
-											h.text.style(styles.scale).prop('numberOfLines', 1).children(column.label)
-										),
-									h.text
-										.style({...styles.overline, flexShrink: 0, fontVariant: ['tabular-nums'], textAlign: 'right'})
-										.prop('numberOfLines', 1)
-										.children(read.values[index] ?? '—')
-								),
+								h.view
+									.style(LEAD)
+									.children(
+										historyMark<M>(system, column.symbol, scheme),
+										h.text.style(styles.scale).prop('numberOfLines', 1).children(column.label)
+									),
+								h.text
+									.style({...styles.overline, fontVariant: ['tabular-nums']})
+									.prop('numberOfLines', 1)
+									.children(read.values[index] ?? '—'),
 								system
 									.Host<M>()
 									.style({height: 78})

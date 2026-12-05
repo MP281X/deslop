@@ -1,79 +1,58 @@
-import {Array, Boolean, Function, Option, String, pipe} from 'effect'
-
-import {styles} from '@deslop/components/styles'
+import {Array, Boolean, Option, String, pipe} from 'effect'
 
 import type {DeployScreen} from '#app'
 
 import {tracesSite} from './screen.ts'
 
-import {cover, rowActions} from '#inventory/iphone.ts'
-import {itemOwner} from '#inventory/shared.ts'
+import type {InventoryItem} from '#inventory/contract.ts'
+import {rowActions} from '#inventory/iphone.ts'
 import {load} from '#machine/screen.ts'
 import type {Fact} from '#machine/screen.ts'
-import {historyChart, historyNotices, phoneSection, workloadCharts} from '#metrics/iphone.ts'
+import {historyNotices, phoneSection} from '#metrics/iphone.ts'
 import type {PhoneHost, PhoneLeaf, PhoneUi} from '#metrics/iphone.ts'
 
-const PROCESS_FIGURE = {...styles.titleLine, justifyContent: 'flex-end' as const}
-
-export function appHeading(host: PhoneHost, ui: PhoneUi, app: NonNullable<DeployScreen['detail']>) {
-	const pill = (app.status !== undefined || app.item.running) && !app.scheduled && String.isNonEmpty(app.state)
-	const subtitle = pipe(
-		[app.subtitle, Boolean.match(pill, {onFalse: () => app.state, onTrue: Function.constant('')}), app.request ?? ''],
-		Array.filter(String.isNonEmpty),
-		Array.join(' · ')
-	)
-
+// The service named in the title, with its state and last restart beneath.
+export function appHeading(app: NonNullable<DeployScreen['detail']>, tile: PhoneLeaf) {
 	return {
-		badge: Boolean.match(pill, {
-			onFalse: Function.constUndefined,
-			onTrue: () => ui.status(host, {label: app.state, presentation: 'pill', tone: app.status ?? 'success'})
-		}),
-		leading: cover(host, ui, app.item, 56),
-		subtitle: Option.getOrUndefined(Option.liftPredicate(subtitle, String.isNonEmpty)),
+		leading: tile,
+		subtitle: pipe(
+			[String.capitalize(app.state), app.lastRestart ?? '', app.subtitle, app.request ?? ''],
+			Array.filter(String.isNonEmpty),
+			Array.join(' · '),
+			Option.liftPredicate(String.isNonEmpty),
+			Option.getOrUndefined
+		),
 		title: app.name
 	}
 }
 
-// An app's detail pane: history, facts and sites, processes and jobs.
-export function appRows(host: PhoneHost, screen: DeployScreen, app: NonNullable<DeployScreen['detail']>, ui: PhoneUi) {
-	const compact = Boolean.match(app.charted, {onFalse: Function.constUndefined, onTrue: () => ui.processHistory})
-	const processes = Array.map(app.processes, process => ({
-		cpu: process.cpu,
-		depth: process.depth,
-		id: process.key,
-		line: process.line,
-		memory: process.memory,
-		title: process.label,
-		trend: ui.sparkline(host, {marks: process.trend, now: screen.now, readings: process.readings ?? []})
-	}))
+// An app's detail pane: its last hour, facts and sites, and jobs.
+export function appRows(
+	host: PhoneHost,
+	screen: DeployScreen,
+	app: NonNullable<DeployScreen['detail']>,
+	ui: PhoneUi,
+	tile: (item: InventoryItem) => PhoneLeaf
+) {
 	return [
-		...Option.toArray(
-			Option.map(Option.fromUndefinedOr(compact), draw =>
-				draw(host, {
-					app: app.item.id,
-					...(app.processHistory !== undefined && {history: app.processHistory}),
-					...(screen.machine?.history !== undefined && {machine: screen.machine.history}),
-					name: screen.machine?.name ?? 'Machine',
-					now: screen.now,
-					range: screen.range,
-					rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track)
-				})
-			)
-		),
-		...Boolean.match(compact === undefined, {
+		// The last hour's memory, CPU and processes, the one chart in every pose: a skeleton while its read loads, a note when it fails.
+		...Boolean.match(app.charted, {
 			onFalse: Array.empty<PhoneLeaf>,
-			onTrue: () =>
-				pipe(
-					app,
-					Option.liftPredicate(detail => detail.charted),
-					Option.map(detail => historyChart(host, screen, ui, detail.readings, detail.restarts)),
-					Option.toArray,
-					Array.flatMap(chart => [chart, ui.rangeControl(host)])
-				)
-		}),
-		...Boolean.match(app.charted && !screen.historyLoading && compact === undefined, {
-			onFalse: () => [],
-			onTrue: () => workloadCharts(host, screen, ui, itemOwner(app.item))
+			onTrue: () => {
+				if (screen.appLoading) return [ui.skeleton(host)]
+				if (screen.appFailed) return [ui.notice(host, 'Couldn’t load process history')]
+				return [
+					ui.processHistory(host, {
+						app: app.item.id,
+						...(app.processHistory !== undefined && {history: app.processHistory}),
+						...(screen.machine?.history !== undefined && {machine: screen.machine.history}),
+						name: screen.machine?.name ?? 'Machine',
+						now: screen.now,
+						range: screen.range,
+						rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track)
+					})
+				]
+			}
 		}),
 		...historyNotices(host, screen, ui),
 		...phoneSection(host, ui, 'details', 'Details', [
@@ -119,35 +98,13 @@ export function appRows(host: PhoneHost, screen: DeployScreen, app: NonNullable<
 		...phoneSection(
 			host,
 			ui,
-			'processes',
-			'Processes · Last hour',
-			Boolean.match(compact !== undefined, {
-				onFalse: () =>
-					Array.map(processes, process =>
-						ui.row(host, {
-							active: false,
-							depth: process.depth,
-							item: {id: process.id, line: process.line, title: process.title},
-							trailing: ui.view(host, {style: styles.titleLine}, [
-								ui.view(host, {style: {...PROCESS_FIGURE, width: 62}}, [ui.metric(host, {value: process.cpu})]),
-								ui.view(host, {style: {...PROCESS_FIGURE, width: 64}}, [ui.metric(host, {value: process.memory})]),
-								process.trend
-							])
-						})
-					),
-				onTrue: Array.empty<PhoneLeaf>
-			})
-		),
-		...phoneSection(
-			host,
-			ui,
 			'jobs',
 			'Jobs',
 			Array.map(app.jobs, job =>
 				ui.row(host, {
 					actions: rowActions(screen, job),
 					active: false,
-					cover: cover(host, ui, job.item),
+					cover: tile(job.item),
 					item: job,
 					select: screen.selection.select
 				})

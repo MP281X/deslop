@@ -11,6 +11,7 @@ import {AiUsageWindow, Month, SpendSource} from './contract.ts'
 import type {AiKeyUsageWindow, AiUsageBucket} from './contract.ts'
 import {uncertainCost} from './shared.ts'
 
+import type {AiProvider} from '#ai-proxy/contract.ts'
 import {providerName} from '#ai-proxy/screen.ts'
 import {bucketReadings, chartRuler, seriesOf, usageWindow} from '#usage/screen.ts'
 
@@ -77,7 +78,10 @@ export function monthBudgets(window: AiUsageWindow) {
 				title: payerName(payer),
 				trailing: Option.match(total?.amount ?? Option.none(), {
 					onNone: Function.constant('Set budget'),
-					onSome: limit => `${costOf(limit - spent, uncertain)} left`
+					onSome: limit => {
+						if (spent > limit) return `${costOf(spent - limit, uncertain)} over`
+						return `${costOf(limit - spent, uncertain)} left`
+					}
 				})
 			},
 			listed: total !== undefined,
@@ -146,12 +150,15 @@ export function providerTotals(window: AiUsageWindow) {
 		Array.map(['openai', 'anthropic', 'opencode', 'earlier'] as const, id =>
 			Option.map(Option.fromUndefinedOr(grouped[id]), rows => {
 				const total = amounts(rows)
-				const title = pipe(
-					Option.liftPredicate(id, value => value !== 'earlier'),
-					Option.map(providerName),
-					Option.getOrElse(Function.constant('Earlier'))
-				)
-				return {cost: costOf(total.costUsd, total.costUncertain), id, title, tokens: tokenTotal(total)}
+				const provider = Option.liftPredicate(id, (value): value is AiProvider => value !== 'earlier')
+				const title = pipe(provider, Option.map(providerName), Option.getOrElse(Function.constant('Earlier')))
+				return {
+					cost: costOf(total.costUsd, total.costUncertain),
+					id,
+					provider: Option.getOrUndefined(provider),
+					title,
+					tokens: tokenTotal(total)
+				}
 			})
 		)
 	)

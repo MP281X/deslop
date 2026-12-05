@@ -1,7 +1,9 @@
 import {Array, Boolean, Function, Number, Option, Record, pipe} from 'effect'
 
+import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import type {Absent, ToolbarOptions} from '@deslop/components/model'
 import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
@@ -42,18 +44,28 @@ const NONE = [
 	{label: 'Failed', value: '—'}
 ]
 
-// Where the home leads: the header's logo opens every key and server.
-function Header<M>(
+// Where the home leads: the header's logo opens every key and server. The list's cells (its sidebar toggle and actions) join it once the list is open, and then the logo returns home.
+export function GatewayHeader<M>(
 	h: Html.H<M>,
 	screen: GatewayScreen,
 	mark: string,
-	shown: readonly {label: string; value: string}[]
+	shown: readonly {label: string; value: string}[],
+	cells: {readonly toggle?: View.Input<M>; readonly toolbar?: ToolbarOptions | Absent} = {}
 ) {
 	const choose = screen.toolbar(false).choose
+	const listed = cells.toolbar !== undefined
 	return HardHeader(h, {
+		...cells,
 		figures: shown,
-		leading: choose(h.button.attr('type', 'button'), 'click', Function.constant('all'))
-			.attr('aria-label', 'All keys and servers')
+		leading: choose(
+			h.button.attr('type', 'button'),
+			'click',
+			Function.constant(Boolean.match(listed, {onFalse: Function.constant('all'), onTrue: Function.constant('board')}))
+		)
+			.attr(
+				'aria-label',
+				Boolean.match(listed, {onFalse: Function.constant('All keys and servers'), onTrue: Function.constant('Usage')})
+			)
 			.children(h.img.attrs({alt: '', src: mark}), h.span.children('Gateway')),
 		range: {
 			choose,
@@ -63,8 +75,21 @@ function Header<M>(
 				label: frame
 			})),
 			label: 'Range'
-		}
+		},
+		returnsHome: listed,
+		// The range is the header's glyph cells.
+		toolbar: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(cells.toolbar ?? screen.toolbar(true)), toolbar => ({
+				...toolbar,
+				actions: Array.filter(toolbar.actions, action => action.symbol !== 'clock')
+			}))
+		)
 	})
+}
+
+// The header a problem screen keeps.
+export function ProblemHeader<M>(h: Html.H<M>, screen: GatewayScreen, mark: string) {
+	return GatewayHeader(h, screen, mark, NONE)
 }
 
 // The keys and servers over the range: what the iPhone's home draws, in one page.
@@ -99,7 +124,7 @@ export function UsageHome<M>(
 	if (board === undefined) {
 		return BoardPage(
 			h,
-			Header(h, screen, marks.mark, NONE),
+			GatewayHeader(h, screen, marks.mark, NONE),
 			Boolean.match(Array.isReadonlyArrayEmpty(notices) && Array.some(reads, read => read.loading), {
 				onFalse: Function.constant(notices),
 				onTrue: () => BoardNote(h, 'loading', 'Loading…')
@@ -158,7 +183,7 @@ export function UsageHome<M>(
 					})
 				}
 			]
-			return BoardPage(h, Header(h, screen, marks.mark, shown), [
+			return BoardPage(h, GatewayHeader(h, screen, marks.mark, shown), [
 				...notices,
 				BoardPanel(
 					h,

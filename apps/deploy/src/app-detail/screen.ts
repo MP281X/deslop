@@ -1,35 +1,25 @@
 import {Array, Boolean, DateTime, Equal, Function, HashMap, Option, String, pipe} from 'effect'
 
-import {AsyncResult} from 'effect/reactivity'
-
-import type {ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
-import {clockOf, durationOf} from '@deslop/runtime/shared/format'
+import type {Absent, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import {ageOf, clockOf, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {DeployRoute, appOf, isDetail, scopePath, selectedRange} from '#reads'
+import {DeployRoute, isDetail, scopePath} from '#reads'
 
 import {ExposeInput} from '#exposures/contract.ts'
 import {ItemId} from '#inventory/contract.ts'
-import type {AppId, InventoryItem} from '#inventory/contract.ts'
-import type {InventoryRead} from '#inventory/screen.ts'
-import {
-	host,
-	shown,
-	reasonOf,
-	statusLine,
-	addressOf,
-	listItem,
-	ownerOf,
-	rowsOf,
-	absenceConfirmed
-} from '#inventory/screen.ts'
+import type {InventoryItem} from '#inventory/contract.ts'
+import {host, shown, reasonOf, statusLine, addressOf, listItem, ownerOf} from '#inventory/screen.ts'
 import {availablePorts, stoppableUnit, workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
-import {MACHINE} from '#machine/screen.ts'
 import type {AppHour, MachineHistory} from '#metrics/contract.ts'
 import {appFigures, appReadings, cpuPercentOf, memoryOf, restartReason} from '#metrics/screen.ts'
-import type {AppRead} from '#metrics/screen.ts'
 import {processRows, trendOf} from '#processes/screen.ts'
+
+// The job that updates a service: its unit with `-update` before the suffix.
+function jobName(item: InventoryItem) {
+	return String.replace(item.name, /\.service$/u, '-update.service')
+}
 
 function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 	const listeners = Array.filter(
@@ -212,7 +202,11 @@ export function actionsOf(menu: Option.Option<RowMenu>): readonly ToolbarAction[
 export function appDetail(
 	row: Row,
 	rows: readonly Row[],
-	context: {readonly free: HashMap.HashMap<ItemId, InventoryItem>; readonly menu: (row: Row) => Option.Option<RowMenu>},
+	context: {
+		readonly free: HashMap.HashMap<ItemId, InventoryItem>
+		readonly menu: (row: Row) => Option.Option<RowMenu>
+		readonly process?: string | Absent
+	},
 	now: DateTime.Utc,
 	history?: MachineHistory,
 	app?: AppHour
@@ -230,7 +224,7 @@ export function appDetail(
 		onTrue: Function.constant(item.state)
 	})
 	const subtitle = pipe(
-		[statusLine(row, now, restart) ?? '', addressOf(row) ?? ''],
+		[statusLine(row, now) ?? '', addressOf(row) ?? ''],
 		Array.filter(String.isNonEmpty),
 		Array.join(' · ')
 	)
@@ -239,9 +233,14 @@ export function appDetail(
 		candidate =>
 			item.kind === 'service' &&
 			Option.contains(candidate.item.scheduled, true) &&
-			candidate.item.name === String.replace(item.name, /\.service$/u, '-update.service')
+			candidate.item.name === jobName(item)
 	)
 	const endpoints = endpointsOf(row, context.free)
+	const processes = pipe(
+		charted,
+		Boolean.match({onFalse: () => [], onTrue: () => processRows(item, now, app)}),
+		Array.map(process => ({...process, trend: trendOf(now, app, process.readings)}))
+	)
 	const facts = [
 		...Boolean.match(Array.isReadonlyArrayNonEmpty(restarts), {
 			onFalse: () => [],
@@ -296,16 +295,25 @@ export function appDetail(
 		charted,
 		cpu: shown(figures.cpu, cpuPercentOf),
 		facts,
+		focus: Option.getOrUndefined(Array.findFirst(processes, process => process.track === context.process)),
 		item,
 		jobs: Array.map(jobs, job => ({...listItem(job, now), menu: context.menu(job)})),
+		lastRestart: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(app), () =>
+				Option.match(Array.last(restarts), {
+					onNone: Function.constant('No restart in the last hour'),
+					onSome: at => {
+						const age = ageOf(at, now)
+						if (age === 'now') return 'Restarted just now'
+						return `Restarted ${age} ago`
+					}
+				})
+			)
+		),
 		memory: shown(figures.memory, memoryOf),
 		name: workloadName(item),
 		processHistory: app,
-		processes: pipe(
-			charted,
-			Boolean.match({onFalse: () => [], onTrue: () => processRows(item, now, app)}),
-			Array.map(process => ({...process, trend: trendOf(now, app, process.readings)}))
-		),
+		processes,
 		readings,
 		restarts,
 		scheduled,
@@ -322,17 +330,27 @@ export function appDetail(
 	}
 }
 
+// Home is 0, a service or the worker 1, and what opens from one, a job or a process's history, 2.
 export function routeDepth(route: DeployRoute) {
 	if (!DeployRoute.isAnyOf(['Home'])(route)) return undefined
-	if (isDetail(route)) return 1
-	return 0
+	if (!isDetail(route)) return 0
+	if (route.search.from !== undefined || route.search.process !== undefined) return 2
+	return 1
 }
 
+// Back from a job is the service it was opened from, from a process the service, from a service the list.
 export function listRoute(route: DeployRoute, missing: boolean) {
-	const app = appOf(route)
-	const range = selectedRange(route)
-	if (app === undefined || !isDetail(route) || missing) return DeployRoute.Home({search: {range}})
-	return DeployRoute.Home({search: {app, pane: 'apps', range}})
+	if (!DeployRoute.isAnyOf(['Home'])(route)) return DeployRoute.Home({search: {}})
+	if (route.search.app === undefined || !isDetail(route) || missing) {
+		return DeployRoute.Home({search: {range: route.search.range}})
+	}
+	if (route.search.from !== undefined) {
+		return DeployRoute.Home({search: {app: route.search.from, pane: 'process', range: route.search.range}})
+	}
+	if (route.search.process !== undefined) {
+		return DeployRoute.Home({search: {app: route.search.app, pane: 'process', range: route.search.range}})
+	}
+	return DeployRoute.Home({search: {app: route.search.app, pane: 'apps', range: route.search.range}})
 }
 
 // The link to an app's traces in Scope, over the range on screen.
@@ -347,53 +365,24 @@ export function tracesSite(app: {readonly item: InventoryItem}, range: TimeFrame
 	}))
 }
 
-// Where a row leads: the machine's is the home, any other row's the app's detail.
-export function selectRoute(route: Extract<DeployRoute, {_tag: 'Home'}>, id: ItemId) {
-	if (id === MACHINE) return DeployRoute.Home({search: {range: route.search.range}})
-	return DeployRoute.Home({search: {...route.search, app: id, pane: 'process'}})
-}
-
-export function selectHistory(
-	current: {
-		readonly appHistory: AppRead
-		readonly defaultApp: Option.Option<ItemId>
-		readonly effectiveApp: Option.Option<AppId>
-	},
-	route: DeployRoute,
-	inventory: InventoryRead,
-	implicitDetailVisible: boolean
+// Where a row leads: its own detail, the worker's too; a job opened from its service's detail remembers the service for Back.
+export function selectRoute(
+	route: Extract<DeployRoute, {_tag: 'Home'}>,
+	id: ItemId,
+	rows: readonly Row[],
+	process?: string
 ) {
-	const rows = rowsOf(inventory)
-	const defaultApp = pipe(
-		current.defaultApp,
-		Option.filter(id => !absenceConfirmed(inventory, id)),
-		Option.orElse(() =>
-			pipe(
-				rows,
-				Array.findFirst(row => !Option.contains(row.item.scheduled, true)),
-				Option.map(row => row.item.id)
-			)
-		)
-	)
-	const target = appOf(route) ?? Option.getOrUndefined(defaultApp)
-	const effectiveApp = Boolean.match(routeDepth(route) !== undefined && (implicitDetailVisible || isDetail(route)), {
-		onFalse: Option.none,
-		onTrue: () =>
-			pipe(
-				rows,
-				Array.findFirst(row => row.item.id === target),
-				Option.flatMap(row => ownerOf(row.item))
-			)
-	})
-	return {
-		appHistory: pipe(
-			current.effectiveApp,
-			Equal.equals(effectiveApp),
-			Boolean.match({onFalse: () => AsyncResult.initial(), onTrue: () => current.appHistory})
+	const from = pipe(
+		Option.all([
+			Array.findFirst(rows, row => row.item.id === id),
+			Array.findFirst(rows, row => row.item.id === route.search.app)
+		]),
+		Option.filter(
+			found => Option.contains(found[0].item.scheduled, true) && found[0].item.name === jobName(found[1].item)
 		),
-		defaultApp,
-		effectiveApp,
-		implicitDetailVisible,
-		inventory
-	}
+		Option.flatMap(() => Option.fromUndefinedOr(route.search.app))
+	)
+	return DeployRoute.Home({
+		search: {app: id, from: Option.getOrUndefined(from), pane: 'process', process, range: route.search.range}
+	})
 }

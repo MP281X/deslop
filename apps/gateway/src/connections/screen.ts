@@ -128,10 +128,14 @@ export function callsChart(frame: TimeFrame, range: UsageRange, values: readonly
 
 export type ServerRow = {
 	readonly action?: string
+	// What the server's page says under its name: its tools and host.
+	readonly detail: string
 	readonly generation: ServerIdentity['generation']
 	readonly id: ServerId
 	readonly item: RowData
 	readonly mark?: ReturnType<typeof markOf>
+	// Its connection as the server's page leads with it, such as `Connected` or why it is not.
+	readonly state: string
 	readonly trend?: ReturnType<typeof callTrend>
 }
 
@@ -207,6 +211,11 @@ export function serverRows(
 						onTrue: Function.constant('Reconnect')
 					})
 				}),
+				detail: pipe(
+					[lastSeenTools(server, problem === undefined), server.host],
+					Array.filter(value => value !== undefined),
+					Array.join(' · ')
+				),
 				generation: server.generation,
 				id: server.id,
 				item: {
@@ -217,6 +226,7 @@ export function serverRows(
 					title: server.name
 				},
 				mark: markOf(server),
+				state: note ?? problem ?? server.status,
 				...(calls !== undefined && {trend: calls.trend})
 			}
 		})

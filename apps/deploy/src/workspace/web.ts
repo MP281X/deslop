@@ -19,7 +19,7 @@ import {Site, appHeading, appRows} from '#app-detail/web.ts'
 import {exposeSheetOptions} from '#exposures/web.ts'
 import {artwork} from '#inventory/artwork.gen.ts'
 import {filteredInventory} from '#inventory/screen.ts'
-import {actionSheet, listRows} from '#inventory/web.ts'
+import {actionSheet, listRows, logsBody} from '#inventory/web.ts'
 import type {SheetCommon, WebHost, WebUi} from '#inventory/web.ts'
 import {DeployHeader, DeployHome, accountToolbar, machineRows} from '#machine/web.ts'
 import {machineCharts} from '#metrics/web.ts'
@@ -262,20 +262,26 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 							const common = {
 								dismiss: screen.dismiss,
 								label: dialog.label,
-								open: true,
+								open: dialog.open,
 								pending: dialog.pending,
 								toolbar: {actions: dialog.toolbar, choose: screen.choose}
 							} satisfies SheetCommon
-							if (Predicate.isTagged(dialog, 'Expose')) return exposeSheetOptions(h, screen, drawing, dialog, common)
+							if (Predicate.isTagged(dialog, 'Expose')) {
+								return exposeSheetOptions(h, screen, drawing, dialog, {
+									...common,
+									toolbar: {...common.toolbar, actions: Array.filter(dialog.toolbar, action => action.id !== 'reach')}
+								})
+							}
 							return actionSheet(h, screen, drawing, dialog, common)
 						})
 					)
-				}
+				},
+				DeployHeader(h, screen, figures, false)
 			),
 			screen.tail !== undefined &&
 				h.aside
 					.class('design-log-tail')
 					.attr('aria-label', screen.tail.label)
-					.children(h.h2.children('Logs'), drawing.logs(h, screen.tail.text))
+					.children(h.h2.children('Logs'), logsBody(h, drawing, screen.tail))
 		)
 }
