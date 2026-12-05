@@ -1,15 +1,16 @@
-import {Array, Boolean, Effect, Function, Option, Schema, Stream, String} from 'effect'
+import {Array, Boolean, Effect, Function, Option, Schema, Stream} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import type {Selection} from '@deslop/components/model'
+import {LogoTile} from '@deslop/components/web/tile'
 
 import type {ScopeScreen} from '#app'
 
 import {sourceFilters} from './screen.ts'
 
-import {sourceMark} from '#activity/screen.ts'
+import {appTextColor, sourceMark} from '#activity/screen.ts'
 import type {WebUi} from '#list/web.ts'
 import {problemDot} from '#operations/screen.ts'
 
@@ -29,6 +30,12 @@ const RevealActiveApp = Mount.makeStream(
 			)
 		)
 )
+
+// An app's colour in both schemes, for its tile.
+function appTint(screen: ScopeScreen, name: string) {
+	const apps = Array.map(screen.apps, app => app.name)
+	return `light-dark(${appTextColor('light', name, apps)}, ${appTextColor('dark', name, apps)})`
+}
 
 // The apps below the list, each a chip with its mark.
 export function appFilter(host: Html.H<never>, screen: ScopeScreen) {
@@ -54,8 +61,13 @@ export function appFilter(host: Html.H<never>, screen: ScopeScreen) {
 						type: 'button'
 					})
 					.children(
-						Boolean.match(mark === undefined, {
-							onFalse: () => host.img.attrs({alt: '', height: '18', src: mark, width: '18'}),
+						Boolean.match(app.id === 'all-apps', {
+							onFalse: () =>
+								LogoTile(host, {
+									...Option.match(Option.fromUndefinedOr(mark), {onNone: () => ({}), onSome: source => ({source})}),
+									symbol: 'terminal',
+									tint: appTint(screen, app.name)
+								}),
 							onTrue: () => app.name
 						})
 					)
@@ -63,7 +75,7 @@ export function appFilter(host: Html.H<never>, screen: ScopeScreen) {
 		)
 }
 
-// One row per operation, a hover naming its failure.
+// One row per operation, a link, the failure it names in its line.
 export function operationList(
 	host: Html.H<never>,
 	ui: WebUi,
@@ -75,20 +87,43 @@ export function operationList(
 		host,
 		{key: 'operations'},
 		Array.map(operations, row =>
-			host.div
-				.key(row.item.id)
-				.attr('title', Boolean.match(row.failed, {onFalse: () => row.item.title, onTrue: () => row.hint}))
-				.children(
-					ui.row(host, {
-						active: row.item.id === activeId,
-						item: {...row.item, line: '', ...problemDot(row.failed, '')},
-						...Option.match(Option.fromUndefinedOr(sourceMark(row.key.app)), {
-							onNone: () => ({cover: ui.chip(host, {text: String.toUpperCase(String.slice(row.key.app, 0, 1))})}),
-							onSome: source => ({logo: source})
-						}),
-						select: screen.selection.select
-					})
-				)
+			ui.row(host, {
+				active: row.item.id === activeId,
+				cover: LogoTile(host, {
+					...Option.match(Option.fromUndefinedOr(sourceMark(row.key.app)), {
+						onNone: () => ({}),
+						onSome: source => ({source})
+					}),
+					symbol: 'terminal',
+					tint: appTint(screen, row.key.app)
+				}),
+				href: screen.links.operation(row.key),
+				item: {...row.item, ...problemDot(row.failed, row.hint)},
+				select: screen.selection.select
+			})
 		)
 	)
+}
+
+// The opened operation over its runs, each a link to its trace.
+export function runList(host: Html.H<never>, ui: WebUi, screen: ScopeScreen) {
+	if (screen.operationHeading === undefined) return undefined
+	return [
+		ui.headline(host, {
+			line: `${screen.operationHeading.app} · ${screen.operationHeading.side} · ${screen.operationHeading.runsLabel} · ${screen.operationHeading.failuresLabel}`,
+			title: screen.operationHeading.name
+		}),
+		ui.view(
+			host,
+			{key: 'runs'},
+			Array.map(screen.runs, item =>
+				ui.row(host, {
+					active: item.id === screen.activeTrace,
+					href: screen.links.run(item.id),
+					item,
+					select: screen.selection.select
+				})
+			)
+		)
+	]
 }
