@@ -7,6 +7,7 @@ import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ListedSession} from './contract.ts'
 import {Sessions} from './server.ts'
@@ -17,6 +18,12 @@ function daysAgo(days: number) {
 
 function order(rows: readonly ListedSession[]) {
 	return Array.map(rows, row => [row.browser, row.current])
+}
+
+function counts(sessions: typeof Sessions.Service, user: UserId, range: TimeFrame) {
+	return Effect.map(Stream.runHead(sessions.requests(user, range)), found =>
+		Array.map(Array.flatten(Option.toArray(found)), row => [row.allowed, row.denied])
+	)
 }
 
 const layer = pipe(
@@ -138,6 +145,81 @@ it.layer(layer)(test =>
 			assert.isTrue(Option.isNone(yield* sessions.current(first, 'use')))
 			assert.deepStrictEqual(yield* Queue.take(a), [])
 			assert.deepStrictEqual(yield* Queue.take(b), [])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'requests are counted per session and minute, summed into the slots of a range, and leave with their session',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const user = UserId.make('github:6')
+			const other = UserId.make('github:7')
+			yield* TestClock.setTime(daysAgo(10))
+			yield* sessions.create(user, Option.none(), 'Safari')
+			yield* sessions.create(other, Option.none(), 'Firefox')
+			const [mine] = yield* sessions.list(user)
+			const [theirs] = yield* sessions.list(other)
+			if (mine === undefined || theirs === undefined) return assert.fail('Expected a session each')
+			yield* sessions.count(mine.id, true)
+			yield* sessions.count(theirs.id, true)
+			yield* TestClock.setTime(daysAgo(2))
+			yield* sessions.count(mine.id, true)
+			yield* sessions.count(mine.id, false)
+			yield* TestClock.setTime(Duration.toMillis(Duration.hours(5)))
+			yield* sessions.count(mine.id, true)
+			const day = Array.flatten(Option.toArray(yield* Stream.runHead(sessions.requests(user, '24h'))))
+			const week = Array.flatten(Option.toArray(yield* Stream.runHead(sessions.requests(user, '7d'))))
+			const month = Array.flatten(Option.toArray(yield* Stream.runHead(sessions.requests(user, '30d'))))
+			assert.deepStrictEqual(
+				Array.map(day, row => [row.allowed, row.denied]),
+				[[1, 0]]
+			)
+			assert.deepStrictEqual(
+				Array.map(week, row => [row.allowed, row.denied]),
+				[
+					[1, 1],
+					[1, 0]
+				]
+			)
+			assert.deepStrictEqual(
+				Array.map(month, row => [row.allowed, row.denied]),
+				[
+					[1, 0],
+					[1, 1],
+					[1, 0]
+				]
+			)
+			yield* sessions.remove(mine.id, user)
+			assert.deepStrictEqual(Array.flatten(Option.toArray(yield* Stream.runHead(sessions.requests(user, '30d')))), [])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'minutes of an hour stay apart over the last hour and add up over the last day',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const user = UserId.make('github:8')
+			yield* TestClock.setTime(Duration.toMillis(Duration.hours(5)))
+			yield* sessions.create(user, Option.none(), 'Safari')
+			const [mine] = yield* sessions.list(user)
+			if (mine === undefined) return assert.fail('Expected a session')
+			yield* sessions.count(mine.id, true)
+			yield* TestClock.adjust('3 minutes')
+			yield* sessions.count(mine.id, true)
+			yield* sessions.count(mine.id, false)
+			assert.deepStrictEqual(yield* counts(sessions, user, '10m'), [
+				[1, 0],
+				[1, 1]
+			])
+			assert.deepStrictEqual(yield* counts(sessions, user, '1h'), [
+				[1, 0],
+				[1, 1]
+			])
+			assert.deepStrictEqual(yield* counts(sessions, user, '24h'), [[2, 1]])
 		})
 	)
 )

@@ -1,7 +1,7 @@
 import {Array, Boolean, Function, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
+import {Command, Component, Router, Subscription} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
@@ -16,21 +16,27 @@ import {
 	AuthReads,
 	AuthRoute,
 	EndSession,
-	ReturnTo,
 	StartSignIn,
+	homeStep,
+	navigation,
+	isBoard,
 	isDetail,
 	isHome,
+	rangeOf,
 	readValue,
 	selectedOf
 } from './reads.ts'
 
+import {homeOf} from '#home/screen.ts'
 import {
-	identityFields,
-	identityMessages,
+	Message,
 	accessState,
+	returnAfter,
+	sameSessionOwner,
 	selectedDetail,
 	showSignOut,
 	signed,
+	Model,
 	type withSignOut
 } from '#identity/screen.ts'
 import {
@@ -38,31 +44,10 @@ import {
 	admissionOf,
 	denialOf,
 	filterAction,
-	peopleFields,
 	peopleGroups,
-	peopleMessages,
 	personHidden,
 	problem
 } from '#people/screen.ts'
-import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
-
-export type Model = typeof Model.Type
-const Model = Schema.Struct({
-	...identityFields,
-	...peopleFields,
-	...sessionsFields,
-	hasListBehind: Schema.Boolean,
-	route: AuthRoute
-})
-
-type Message = typeof Message.Type
-const Message = UiSchema.TaggedEnum({
-	...identityMessages,
-	...peopleMessages,
-	...sessionsMessages,
-	Back: {},
-	Route: {route: AuthRoute}
-})
 
 function admit(viewer: UserId, answer: {allow: boolean; id: UserId}) {
 	return pipe(
@@ -85,6 +70,7 @@ const Screen = Component.define({
 		account: AsyncResult.initial(),
 		hasListBehind: false,
 		people: AsyncResult.initial(),
+		requests: AsyncResult.initial(),
 		route: $.props.route,
 		sessions: AsyncResult.initial(),
 		waitingOnly: false
@@ -132,6 +118,7 @@ const Screen = Component.define({
 				detailToolbar: [],
 				ending: undefined,
 				groups: [],
+				home: homeOf(model, now, viewer),
 				id: undefined,
 				kind: 'directory',
 				loading: true,
@@ -163,6 +150,7 @@ const Screen = Component.define({
 				...answered,
 				detail: selectedPerson.detail,
 				ending: model.ending,
+				home: homeOf(model, now, viewer),
 				kind: 'sessions',
 				selection: {...open, id: undefined},
 				toolbar: {actions: selectedPerson.actions, choose}
@@ -188,6 +176,7 @@ const Screen = Component.define({
 				onFalse: () => peopleGroups(model.people, model.waitingOnly, viewer, now, peopleNotes, model.admission),
 				onTrue: () => []
 			}),
+			home: homeOf(model, now, viewer),
 			id: viewer.id,
 			kind: 'directory',
 			loading: AsyncResult.isInitial(model.people),
@@ -230,6 +219,16 @@ const Screen = Component.define({
 						result => Message.People({result, viewer: id})
 					)
 				),
+			isBoard($.model.route) &&
+				viewer !== undefined &&
+				viewer.role !== 'Waiting' &&
+				!isSavedRead($.model.account) &&
+				Subscription.make('requests', [viewer.id, rangeOf($.model.route)] as const, deps =>
+					observeRead(
+						AuthReads.useSync(reads => reads.requests(deps[1])),
+						result => Message.Requests({range: deps[1], result, viewer: deps[0]})
+					)
+				),
 			home &&
 				viewer !== undefined &&
 				viewer.role !== 'Waiting' &&
@@ -246,37 +245,19 @@ const Screen = Component.define({
 		Account: ($, message) => {
 			const previous = signed($.model.account)
 			const next = signed(message.result)
-			const returning = Boolean.match(isSavedRead(message.result), {
-				onFalse: () => {
-					if (
-						!isHome($.model.route) ||
-						$.model.route.search.next === undefined ||
-						next === undefined ||
-						next.role === 'Waiting'
-					) {
-						return []
-					}
-					return [Command.asNoop(ReturnTo.make({next: $.model.route.search.next}))]
-				},
-				onTrue: Array.empty
-			})
+			const returning = returnAfter($.model.route, message.result)
 			if (previous?.id === next?.id && previous?.role === next?.role) {
 				return $.evolve({account: message.result}).run(...returning)
 			}
-			const sameSessionOwner =
-				previous !== undefined &&
-				next !== undefined &&
-				previous.id === next.id &&
-				previous.role !== 'Waiting' &&
-				next.role !== 'Waiting'
 			return $.evolve({
 				account: message.result,
 				admission: undefined,
 				denying: undefined,
 				ending: undefined,
 				people: AsyncResult.initial(),
+				requests: AsyncResult.initial(),
 				sessionError: undefined,
-				sessions: Boolean.match(sameSessionOwner, {
+				sessions: Boolean.match(sameSessionOwner(previous, next), {
 					onFalse: () => AsyncResult.initial(),
 					onTrue: () => $.model.sessions
 				}),
@@ -290,11 +271,13 @@ const Screen = Component.define({
 			return $.evolve({admission: {...$.model.admission, error: message.error, pending: false}})
 		},
 		AskEndSession: ($, message) => $.evolve({ending: {description: message.description, id: message.id}}),
-		Back: $ => $.run(goBack($.model, AuthRoute.Home({search: {}}), {pane: undefined, person: undefined})),
+		Back: $ => $.run(goBack($.model, AuthRoute.Home({search: {}}), {pane: 'list', person: undefined})),
 		CancelDeny: $ => $.evolve({denying: undefined}),
 		CancelEndSession: $ => $.evolve({ending: undefined}),
 		Choose: ($, message) => {
 			const viewer = signed($.model.account)
+			const home = homeStep($.model.route, message.id)
+			if (home !== undefined && viewer !== undefined && viewer.role !== 'Waiting') return $.run(home)
 			if (viewer?.role !== 'Admin') return $.model
 			if (message.id === 'all' || message.id === 'waiting') return $.evolve({waitingOnly: message.id === 'waiting'})
 			const answer = Option.getOrUndefined(admissionOf(message.id))
@@ -349,8 +332,21 @@ const Screen = Component.define({
 			}
 			return $.evolve({people: message.result})
 		},
+		Requests: ($, message) => {
+			const account = signed($.model.account)
+			if (account?.id !== message.viewer || account.role === 'Waiting' || message.range !== rangeOf($.model.route)) {
+				return $.model
+			}
+			return $.evolve({requests: message.result})
+		},
 		Route: ($, message) => {
-			const next = $.evolve({route: message.route})
+			const next = $.evolve({
+				requests: Boolean.match(rangeOf(message.route) === rangeOf($.model.route), {
+					onFalse: () => AsyncResult.initial(),
+					onTrue: () => $.model.requests
+				}),
+				route: message.route
+			})
 			if (isDetail($.model.route) !== isDetail(message.route)) {
 				return slide(next, isDetail, $.model.route, message.route)
 			}
@@ -396,5 +392,6 @@ export const App = shellApp({
 	missing: 'Page not found',
 	name: 'Auth',
 	props: Schema.Struct({route: AuthRoute}),
-	screen: Screen
+	screen: Screen,
+	workspace: navigation.layer
 })

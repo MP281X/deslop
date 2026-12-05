@@ -1,33 +1,28 @@
 import {Array, Number, Option, pipe} from 'effect'
 
+import type {Html} from 'effect/ui/html'
+
 import type {PaletteAction} from '@deslop/components/model'
 import {countOf} from '@deslop/runtime/shared/format'
 
 import type {GatewayScreen} from '#app'
-import type {GatewayUi} from '#view'
 
 import type {ServerId} from './contract.ts'
-import {callsSeries} from './screen.ts'
+import {callsChart, series} from './screen.ts'
 import type {ServerRow} from './screen.ts'
 
-import {callsChart} from '#usage/screen.ts'
+import type {WebUi} from '#ai-proxy/web.ts'
 
-export function serverRow<H, C, S>(
-	host: H,
-	screen: GatewayScreen,
-	ui: GatewayUi<H, C, S>,
-	row: ServerRow,
-	entry: PaletteAction
-) {
+export function serverRow(host: Html.H<never>, screen: GatewayScreen, ui: WebUi, row: ServerRow, entry: PaletteAction) {
 	return ui.row(host, {
 		active: screen.directory.selection.id === entry.id,
-		cover: ui.chip(host, {problem: row.item.problem !== undefined, size: 18, symbol: 'link'}),
+		cover: ui.chip(host, {image: row.mark, problem: row.item.problem !== undefined, size: 18, symbol: 'link'}),
 		item: row.item,
 		select: (el, event) => entry.press(el, event)
 	})
 }
 
-export function serverDetail<H, C, S>(host: H, screen: GatewayScreen, ui: GatewayUi<H, C, S>, id: ServerId) {
+export function serverDetail(host: Html.H<never>, screen: GatewayScreen, ui: WebUi, id: ServerId) {
 	return pipe(
 		screen.servers.rows ?? [],
 		Array.findFirst(item => item.id === id),
@@ -37,10 +32,11 @@ export function serverDetail<H, C, S>(host: H, screen: GatewayScreen, ui: Gatewa
 				...pipe(
 					Option.fromUndefinedOr(screen.mcpUsage.value),
 					Option.map(window => {
-						const values = callsSeries({
+						const scoped = {
 							...window,
 							report: Array.filter(window.report, report => report.id === id && report.generation === row.generation)
-						})
+						}
+						const values = series(scoped, scoped.report)
 						const chart = callsChart(screen.directory.period, window.range, values)
 						return ui.history(host, {
 							...chart,

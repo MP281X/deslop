@@ -1,11 +1,13 @@
 import {Dismiss} from '@effect/ui-native/kit/Keyboard'
 
-import {Array, Boolean, Effect, Function, Option, Redacted, Result, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Option, Predicate, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
 
+import type {Absent, PaletteAction} from '@deslop/components/model'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -19,6 +21,8 @@ import {
 	GatewayReadFailure,
 	GatewayRoute,
 	completeConnect,
+	homeRoute,
+	navigation,
 	periodOf,
 	selectedProvider
 } from '#reads'
@@ -32,6 +36,14 @@ import {connectionsFields, connectionsMessages} from '#connections/screen.ts'
 import {ConnectReturn} from '#grants/contract.ts'
 
 const ACTION_NAMES = ['AddServer', 'Connect', 'SaveBudget', 'SaveKey'] as const
+
+export const ADD_LABEL = 'MCP server URL or provider key'
+export const ADD_PLACEHOLDER = 'Key or server URL'
+
+export function inputValue(payload: unknown) {
+	if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) return payload.value
+	return undefined
+}
 
 export type DirectoryPane = typeof DirectoryPane.Type
 export const DirectoryPane = Schema.TaggedUnion({Key: {provider: AiProvider}, Server: {id: ServerId}})
@@ -56,6 +68,29 @@ const directoryMessages = {
 
 export function paneId(pane: DirectoryPane) {
 	return DirectoryPane.match(pane, {Key: item => `key:${item.provider}`, Server: item => `server:${item.id}`})
+}
+
+// The keys and servers as the places the directory opens, each with its row: the list's rows and its command palette are drawn from them.
+export function entriesOf<
+	Key extends {readonly item: {readonly title: string}; readonly provider: AiProvider},
+	Server extends {readonly id: ServerId; readonly item: {readonly title: string}}
+>(
+	rows: {readonly keys: readonly Key[] | Absent; readonly servers: readonly Server[] | Absent},
+	open: View.Part<string, [event: string, pane: DirectoryPane]>
+) {
+	function location(pane: DirectoryPane, label: string) {
+		return {id: paneId(pane), label, press: (el, event) => open(el, event, pane)} satisfies PaletteAction
+	}
+	return {
+		keys: Array.map(rows.keys ?? [], row => ({
+			entry: location(DirectoryPane.cases.Key.make({provider: row.provider}), row.item.title),
+			row
+		})),
+		servers: Array.map(rows.servers ?? [], row => ({
+			entry: location(DirectoryPane.cases.Server.make({id: row.id}), row.item.title),
+			row
+		}))
+	}
 }
 
 export function paneOf(route: GatewayRoute) {
@@ -224,6 +259,21 @@ export const update = definition.update({
 	},
 	Chosen: ($, message) => {
 		if (message.id === 'ledger') return $.evolve({ledgerOpen: true})
+		if (message.id === 'board' && GatewayRoute.isAnyOf(['Home'])($.model.route)) {
+			return $.run(navigation.issue('back', $.model.route, homeRoute($.model.route)))
+		}
+		if (message.id === 'all' && GatewayRoute.isAnyOf(['Home'])($.model.route)) {
+			return $.run(
+				Command.asNoop(
+					Router.patchSearch(
+						GatewayRoute,
+						$.model.route,
+						{key: undefined, list: 'all', server: undefined},
+						{history: 'push'}
+					)
+				)
+			)
+		}
 		if (message.id === 'dismiss-entry') return $.run(Command.asNoop(Dismiss.make()))
 		if (message.id === 'copy') {
 			return $.run(

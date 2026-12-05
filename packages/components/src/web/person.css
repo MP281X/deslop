@@ -1,0 +1,47 @@
+.design-person {
+	align-items: center;
+	border-bottom: 1px solid var(--design-outline);
+	display: flex;
+	gap: 14px;
+	min-width: 0;
+	padding: 14px 18px;
+}
+
+.design-person > img,
+.design-person > span {
+	align-items: center;
+	background: light-dark(#e5e5ea, #2c2c2e);
+	color: var(--design-ink);
+	display: flex;
+	flex: none;
+	font-weight: 700;
+	height: 36px;
+	justify-content: center;
+	object-fit: cover;
+	width: 36px;
+}
+
+.design-person > div {
+	display: grid;
+	min-width: 0;
+}
+
+.design-person b {
+	font-size: 15px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.design-person > div > span {
+	color: var(--design-secondary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+@media (width < 720px) {
+	.design-person {
+		padding: 12px;
+	}
+}

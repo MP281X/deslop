@@ -28,6 +28,7 @@ import {DiagnosticRead, Side, TraceRead, TraceSpan, appName, sideOf, spanKey} fr
 import type {Attributes, OperationTrace, SpanLocator, TraceId} from '#telemetry/contract.ts'
 import type {DiagnosticSelection} from '#telemetry/screen.ts'
 import {logRows, spanOf, spanDetail} from '#telemetry/screen.ts'
+import {diagnosis} from '#telemetry/shared.ts'
 
 const SIDE = {ci: 'CI', mobile: 'iPhone', server: 'Server', web: 'Web'}
 
@@ -134,6 +135,36 @@ export function detailOf(options: {
 	}
 }
 
+// The trace's title names the detail page, which draws its line beneath.
+export function detailHeading(detail: ReturnType<typeof detailOf>) {
+	if (detail.state !== 'ready') return {title: 'Trace'}
+	return {subtitle: detail.line, title: detail.title}
+}
+
+export const RUNTIME_LABELS = {ci: 'CI', mobile: 'iPhone', server: 'Server', web: 'Web'}
+export function inlineError(span?: TraceSpan) {
+	if (span?.status !== 'failed') return Option.none<string>()
+	return diagnosis(span)
+}
+
+export function milliseconds(ms: number) {
+	if (ms > 0 && ms < 0.1) return '<0.1'
+	return `${Number.round(ms, 1)}`
+}
+
+export function spanLabel(span: TraceSpan, value: string, error: Option.Option<string>, side?: Side) {
+	const runtime = Option.match(Option.fromUndefinedOr(side), {
+		onNone: Function.constant(''),
+		onSome: known => ` ${RUNTIME_LABELS[known]}`
+	})
+	const reason = Boolean.match(span.status === 'failed', {
+		onFalse: Function.constant(''),
+		onTrue: () =>
+			Option.match(error, {onNone: Function.constant(', failed'), onSome: message => `, failed: ${message}`})
+	})
+	return `${span.name}, ${appName(span.service)}${runtime}, ${value} ms at ${milliseconds(Duration.toMillis(span.offsetMs))} ms${reason}`
+}
+
 export function resize(event: string, payload: unknown) {
 	const key = Boolean.match(event === 'globalEvent', {
 		onFalse: Function.constant('layout' as const),
@@ -178,11 +209,6 @@ function trackOf(range: Range, window: Range) {
 function rangeOf(span: TraceSpan) {
 	const start = Duration.toMillis(span.offsetMs)
 	return {end: start + Duration.toMillis(span.durationMs), start}
-}
-
-export function milliseconds(ms: number) {
-	if (ms > 0 && ms < 0.1) return '<0.1'
-	return `${Number.round(ms, 1)}`
 }
 
 // A waterfall figure its column fits: milliseconds, or seconds past ten where four digits would truncate.

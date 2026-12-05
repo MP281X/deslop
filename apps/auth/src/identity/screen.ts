@@ -2,6 +2,7 @@ import {Option, Schema, pipe, Array, Boolean, Function} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {Command, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import type {Absent, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
@@ -10,13 +11,13 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import type {Model, ShellScreen} from '#app'
-import {AuthReadFailure, readValue} from '#reads'
+import type {AuthScreen, ShellScreen} from '#app'
+import {AuthReadFailure, AuthRoute, ReturnTo, isHome, readValue} from '#reads'
 
 import {SignedAccount} from '#identity/contract.ts'
-import {group, notice, personDetail, personRow} from '#people/screen.ts'
+import {group, notice, peopleFields, peopleMessages, personDetail, personRow} from '#people/screen.ts'
 import type {Notice, RetryTarget} from '#people/screen.ts'
-import {sessionEntries} from '#sessions/screen.ts'
+import {sessionEntries, sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 
 const SIGN_OUT_ACTION = {
 	id: 'sign-out',
@@ -28,11 +29,59 @@ const AccountRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.
 export type AccountRead = typeof AccountRead.Type
 
 // The signed-in account and Auth’s own sign-in, with the messages that fill them.
-export const identityFields = {account: AccountRead, signInError: Schema.optional(Schema.String)}
-export const identityMessages = {Account: {result: AccountRead}, SignIn: {}, SignInFailed: {error: AuthError}}
+const identityFields = {account: AccountRead, signInError: Schema.optional(Schema.String)}
+const identityMessages = {Account: {result: AccountRead}, SignIn: {}, SignInFailed: {error: AuthError}}
+
+export type Model = typeof Model.Type
+export const Model = Schema.Struct({
+	...identityFields,
+	...peopleFields,
+	...sessionsFields,
+	hasListBehind: Schema.Boolean,
+	route: AuthRoute
+})
+
+export type Message = typeof Message.Type
+export const Message = UiSchema.TaggedEnum({
+	...identityMessages,
+	...peopleMessages,
+	...sessionsMessages,
+	Back: {},
+	Route: {route: AuthRoute}
+})
+
+// The screens that list people, or one person's browser sessions to end.
+export type DirectoryScreen = Extract<AuthScreen, {kind: 'directory'}>
+export type ListedScreen = DirectoryScreen | Extract<AuthScreen, {kind: 'sessions'}>
 
 export function signed(result: AccountRead) {
 	return pipe(readValue(result), Option.flatten, Option.getOrUndefined)
+}
+
+// Once someone is in, the app that sent them to sign in gets them back.
+export function returnAfter(route: AuthRoute, result: AccountRead) {
+	const next = signed(result)
+	if (
+		isSavedRead(result) ||
+		!isHome(route) ||
+		route.search.next === undefined ||
+		next === undefined ||
+		next.role === 'Waiting'
+	) {
+		return []
+	}
+	return [Command.asNoop(ReturnTo.make({next: route.search.next}))]
+}
+
+// A person who is still themselves, and in, keeps what was read for their sessions.
+export function sameSessionOwner(previous?: SignedAccount, next?: SignedAccount) {
+	return (
+		previous !== undefined &&
+		next !== undefined &&
+		previous.id === next.id &&
+		previous.role !== 'Waiting' &&
+		next.role !== 'Waiting'
+	)
 }
 
 export function showSignOut(viewer?: SignedAccount) {

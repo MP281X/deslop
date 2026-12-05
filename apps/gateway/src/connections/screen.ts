@@ -1,18 +1,35 @@
-import {Array, Boolean, Function, HashMap, Number, Option, Order, Schema, pipe} from 'effect'
-import type {DateTime} from 'effect'
+import {
+	Array,
+	Boolean,
+	DateTime,
+	Duration,
+	Equal,
+	Function,
+	HashMap,
+	Number,
+	Option,
+	Order,
+	Record,
+	Schema,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {HOUR} from '@deslop/components/chart'
+import type {HistoryOptions} from '@deslop/components/components'
 import type {RowData} from '@deslop/components/model'
 import {countOf} from '@deslop/runtime/shared/format'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import {TimeFrame, timeFrameLabel} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'
 
+import {artwork} from './artwork.gen.ts'
 import {McpUsageWindow, ServerId, WatchedConnection, failureMessage} from './contract.ts'
 import type {ConnectionItem, McpUsageServer, ServerIdentity} from './contract.ts'
 
-import {callTrend, seriesOf} from '#usage/screen.ts'
+import type {UsageRange} from '#usage/contract.ts'
+import {bucketReadings, chartRuler, seriesOf, usageWindow} from '#usage/screen.ts'
 
 const ServersRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(WatchedConnection)})
 const McpUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: McpUsageWindow})
@@ -23,13 +40,32 @@ export const connectionsMessages = {
 	Servers: {result: ServersRead}
 }
 
+// What stands for each server by the host it really answers on: our own app's icon at its `<app>.mp281x.xyz`, else the official logo of the service at its own host. The icons are small pixel art.
+const MARKS: Readonly<Record<string, {readonly pixel: boolean; readonly source: string}>> = {
+	'api.mobbin.com': {pixel: false, source: artwork.mobbin},
+	'app.dualos.ai': {pixel: false, source: artwork.dual},
+	'auth.mp281x.xyz': {pixel: true, source: artwork.auth},
+	'deploy.mp281x.xyz': {pixel: true, source: artwork.deploy},
+	'gateway.mp281x.xyz': {pixel: true, source: artwork.gateway},
+	'opm.mp281x.xyz': {pixel: true, source: artwork.opm},
+	'scope.mp281x.xyz': {pixel: true, source: artwork.scope},
+	'stash.mp281x.xyz': {pixel: true, source: artwork.stash},
+	'trips.mp281x.xyz': {pixel: true, source: artwork.trips}
+}
+
+// A server's logo, or none for a server nobody has a logo for or one still unread.
+export function markOf(server?: {readonly host: string}) {
+	if (server === undefined) return undefined
+	return Option.getOrUndefined(Record.get(MARKS, server.host))
+}
+
 function countLabel(value: number, unit: string) {
 	if (value === 1) return `1 ${unit}`
 	return `${countOf(value)} ${unit}s`
 }
 
 // One value per source bucket, with the original duration.
-function series(window: McpUsageWindow, report: readonly McpUsageServer[]) {
+export function series(window: McpUsageWindow, report: readonly McpUsageServer[]) {
 	const calls = pipe(
 		report,
 		Array.flatMap(entry => entry.series),
@@ -44,8 +80,50 @@ function series(window: McpUsageWindow, report: readonly McpUsageServer[]) {
 	return seriesOf(window.range, at => pipe(calls, HashMap.get(at), Option.getOrElse(Function.constant(0))))
 }
 
-export function callsSeries(window: McpUsageWindow) {
-	return series(window, window.report)
+// Compare a row's buckets to its own peak. Adjacent equal buckets make one stroke.
+function callTrend(range: UsageRange, values: readonly number[]) {
+	const peak = Array.reduce(values, 1, Number.max)
+	const readings = bucketReadings(
+		range,
+		Array.map(values, value => Option.some(4 + (92 * value) / peak))
+	)
+	if (!Array.isArrayNonEmpty(readings)) return []
+	const start = DateTime.toEpochMillis(range.from)
+	const scale = Duration.toMillis(HOUR) / Duration.toMillis(usageWindow(range).duration)
+	function position(time: DateTime.Utc) {
+		return DateTime.makeUnsafe((DateTime.toEpochMillis(time) - start) * scale)
+	}
+	return pipe(
+		readings,
+		Array.groupWith((left, right) => Equal.equals(left.value, right.value)),
+		Array.map(group => ({
+			from: position(Array.headNonEmpty(group).from),
+			time: position(Array.lastNonEmpty(group).time),
+			value: Array.headNonEmpty(group).value
+		}))
+	)
+}
+
+export function callsChart(frame: TimeFrame, range: UsageRange, values: readonly number[]): HistoryOptions {
+	const peak = Array.reduce(values, 0, Number.max)
+	return {
+		...usageWindow(range),
+		empty: 'No calls',
+		pointKey: `calls:${frame}`,
+		pointLabel: 'Calls',
+		readings: Boolean.match(peak === 0, {
+			onFalse: () => bucketReadings(range, Array.map(values, Option.some)),
+			onTrue: Array.empty
+		}),
+		restarts: [],
+		ruler: chartRuler(frame, range),
+		summary: Boolean.match(peak === 0, {
+			onFalse: () => `Peak ${countOf(peak)} · ${Duration.format(range.size)} buckets · Current bucket (partial)`,
+			onTrue: Function.constant('')
+		}),
+		title: `Calls · ${timeFrameLabel(frame)}`,
+		unit: ''
+	}
 }
 
 export type ServerRow = {
@@ -53,6 +131,7 @@ export type ServerRow = {
 	readonly generation: ServerIdentity['generation']
 	readonly id: ServerId
 	readonly item: RowData
+	readonly mark?: ReturnType<typeof markOf>
 	readonly trend?: ReturnType<typeof callTrend>
 }
 
@@ -137,6 +216,7 @@ export function serverRows(
 					summary,
 					title: server.name
 				},
+				mark: markOf(server),
 				...(calls !== undefined && {trend: calls.trend})
 			}
 		})

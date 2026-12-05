@@ -1,135 +1,19 @@
-import {Array, Boolean, Duration, Function, Number, Option, Record, pipe} from 'effect'
-
-import type {Html} from 'effect/ui/html'
+import {Array, Boolean, Function, Number, Option, Record, pipe} from 'effect'
 
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {Icon} from '@deslop/components/web'
 
 import type {ScopeScreen} from '#app'
 
-import {TimelineRow, figureOf, milliseconds, timelineOf} from './screen.ts'
+import {RUNTIME_LABELS, TimelineRow, inlineError, milliseconds, spanLabel} from './screen.ts'
+import type {Chart} from './screen.ts'
 
-import {sourceMark} from '#operations/view.ts'
-import {appName, locatorOf, spanKey} from '#telemetry/contract.ts'
-import type {Side, SpanLocator, TraceSpan} from '#telemetry/contract.ts'
-import {diagnosis} from '#telemetry/shared.ts'
-import type {Chart} from '#traces/screen.ts'
+import {sourceMark} from '#activity/screen.ts'
+import {locatorOf, spanKey} from '#telemetry/contract.ts'
+import type {SpanLocator} from '#telemetry/contract.ts'
 
 const RUNTIME_GLYPHS = {ci: 'gearshape', mobile: 'iphone', server: 'server.rack', web: 'globe'}
-const RUNTIME_LABELS = {ci: 'CI', mobile: 'iPhone', server: 'Server', web: 'Web'}
-const RUNTIME_OUTLINES = {
-	mobile: 'M6 2h4a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 6 2ZM7 11.5h2',
-	server: 'M3 3h10v4H3z M3 9h10v4H3z M5 5h.5 M5 11h.5'
-}
-
-function inlineError(span?: TraceSpan) {
-	if (span?.status !== 'failed') return Option.none<string>()
-	return diagnosis(span)
-}
-
-function spanLabel(span: TraceSpan, value: string, error: Option.Option<string>, side?: Side) {
-	const runtime = Option.match(Option.fromUndefinedOr(side), {
-		onNone: Function.constant(''),
-		onSome: known => ` ${RUNTIME_LABELS[known]}`
-	})
-	const reason = Boolean.match(span.status === 'failed', {
-		onFalse: Function.constant(''),
-		onTrue: () =>
-			Option.match(error, {onNone: Function.constant(', failed'), onSome: message => `, failed: ${message}`})
-	})
-	return `${span.name}, ${appName(span.service)}${runtime}, ${value} ms at ${milliseconds(Duration.toMillis(span.offsetMs))} ms${reason}`
-}
-
-export function webTimeline(host: Html.H<never>, screen: ScopeScreen, chart: Chart) {
-	return Array.map(timelineOf(chart.spans, chart.duration, true), row => {
-		if (TimelineRow.isAnyOf(['Heading'])(row)) {
-			return host.div.key(row.id).class('design-time-heading').children(row.label)
-		}
-		if (TimelineRow.isAnyOf(['Scale'])(row)) {
-			return host.div
-				.key(row.id)
-				.class('design-time-scale')
-				.attr('aria-label', `${milliseconds(row.start)} to ${milliseconds(row.end)} ms`)
-				.children(
-					host.span,
-					host.span
-						.class('design-time-ticks')
-						.children(
-							host.span.children(milliseconds(row.start)),
-							host.span.children(milliseconds((row.start + row.end) / 2)),
-							host.span.children(milliseconds(row.end))
-						),
-					host.span.class('design-time-figure').children('ms')
-				)
-		}
-		const value = milliseconds(row.ms)
-		const error = inlineError(row.span)
-		const asset = sourceMark(row.app)
-		const failed = row.span?.status === 'failed'
-		const active = chart.active === row.id
-		const side = row.side
-		const glyph = row.overview && (side === 'mobile' || side === 'server')
-		return Option.match(Option.fromUndefinedOr(row.span), {
-			onNone: () => host.div,
-			onSome: span =>
-				screen
-					.selectSpan(host.button, 'click', locatorOf(span))
-					.attrs({
-						'aria-current': Boolean.match(active, {
-							onFalse: Function.constUndefined,
-							onTrue: Function.constant('true' as const)
-						}),
-						'aria-label': spanLabel(span, value, error, side),
-						'data-span-key': row.id,
-						type: 'button'
-					})
-		})
-			.key(row.id)
-			.class('design-time-row')
-			.attrs({
-				'data-app': row.app,
-				'data-inspected': Boolean.match(active && screen.inspecting, {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant('')
-				})
-			})
-			.children(
-				host.span
-					.class('design-time-label')
-					.children(
-						asset !== undefined && host.img.attrs({alt: '', height: '16', src: asset, width: '16'}),
-						failed && host.span.class('design-time-error-icon').children(Icon(host, 'exclamationmark.circle', 13)),
-						host.span
-							.attr('title', row.label)
-							.children(
-								row.label,
-								glyph &&
-									host.svg
-										.class('design-time-runtime-glyph')
-										.attrs({'aria-label': RUNTIME_LABELS[side], role: 'img', viewBox: '0 0 16 16'})
-										.children(host.path.attr('d', RUNTIME_OUTLINES[side]))
-							),
-						!glyph && side !== undefined && host.span.class('design-time-runtime').children(RUNTIME_LABELS[side])
-					),
-				host.span
-					.class('design-time-track')
-					.attr('aria-hidden', 'true')
-					.children(
-						Array.map(row.tracks, (mark, index) =>
-							host.span
-								.key(`track:${index}`)
-								.class('design-time-mark')
-								.style({'--left': `${mark.left * 100}%`, '--width': `${mark.width * 100}%`})
-						)
-					),
-				host.span.class('design-time-figure').children(figureOf(row.ms)),
-				Option.getOrUndefined(Option.map(error, reason => host.span.class('design-time-error').children(reason)))
-			)
-	})
-}
-
 function rowHeight(row: TimelineRow) {
 	if (TimelineRow.isAnyOf(['Heading'])(row)) {
 		if (row.caption === undefined) return 30

@@ -5,12 +5,14 @@ import {McpServer, Toolkit} from 'effect/ai'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
+import {RpcContracts} from '#contracts'
+
+import {activityHandlers} from '#activity/handlers.ts'
 import {githubActionsHttp} from '#github-actions/handlers.ts'
 import {ingestionHttp, ingestionToolHandlers, ingestionTools} from '#ingestion/handlers.ts'
 import {Ingestion} from '#ingestion/server.ts'
 import {searchToolHandlers, searchTools} from '#search/handlers.ts'
 import {Search} from '#search/server.ts'
-import {TelemetryRpcs} from '#telemetry/contract.ts'
 import {telemetryHandlers} from '#telemetry/handlers.ts'
 import {Telemetry} from '#telemetry/server.ts'
 import icon from '#web/icon.svg'
@@ -26,7 +28,7 @@ runApp({
 		Layer.mergeAll(
 			ingestionHttp,
 			githubActionsHttp,
-			layerRpc({group: TelemetryRpcs, handlers: telemetryHandlers}),
+			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(telemetryHandlers, activityHandlers)}),
 			layerMcp({
 				contracts: toolkit,
 				instructions:

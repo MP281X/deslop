@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Filter, Function, Option, Predicate, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -64,8 +64,6 @@ export const Mark = Schema.TaggedUnion({
 })
 
 // A row, its mark and, for a person waiting to join, the answers to their request.
-export type Avatar = typeof Mark.cases.Avatar.Type
-
 export type AuthRow = {
 	item: RowData
 	mark: Mark
@@ -286,6 +284,25 @@ export function peopleGroups(
 	})
 }
 
+// The groups with those waiting for approval last.
+export function waitingLast(groups: readonly Group[]): readonly Group[] {
+	return Array.flatten(
+		Array.partition(
+			groups,
+			Filter.fromPredicate(found => found.title === 'Waiting')
+		)
+	)
+}
+
+// The first request still waiting, as the row to open from the top of the list.
+export function firstRequest(groups: readonly Group[]) {
+	return pipe(
+		groups,
+		Array.findFirst(found => found.title === 'Waiting'),
+		Option.flatMap(found => Array.findFirst(found.entries, entry => entry.kind === 'row'))
+	)
+}
+
 export function filterAction(waitingOnly: boolean) {
 	return {
 		id: 'people',
@@ -298,6 +315,7 @@ export function filterAction(waitingOnly: boolean) {
 	} satisfies ToolbarAction
 }
 
+// Each person as a command, to open from the palette.
 export function peopleCommands(groups: readonly Group[], select: Selection['select']): readonly PaletteAction[] {
 	return Array.flatMap(groups, section =>
 		Array.flatMap(section.entries, entry => {

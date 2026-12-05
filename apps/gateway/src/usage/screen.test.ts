@@ -1,13 +1,17 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Duration, Function, Option} from 'effect'
+import {Cause, DateTime, Duration, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {historyPoints, pointReadout} from '@deslop/components/chart'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import {bucketReadings, callsChart, listWaits, readPane, seriesOf} from './screen.ts'
+import {boardOf, budgetAt, colorIndexes, indexOf, listWaits, readPane} from './screen.ts'
+
+import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
+import type {AiProvider} from '#ai-proxy/contract.ts'
+import {ConnectionGeneration, ServerId} from '#connections/contract.ts'
+import type {McpUsageWindow} from '#connections/contract.ts'
 
 const outage = Cause.fail(AuthError.make({error: 'temporarily_unavailable', message: 'Unavailable'}))
 const refusal = Cause.fail(AuthError.make({error: 'access_denied', message: 'Admin access required'}))
@@ -42,37 +46,82 @@ it('only the affected pane retains its stale sample, with Retry', () => {
 	assert.isFalse(listWaits(waiting, readPane(inventory, 'MCP servers')))
 })
 
-it('keeps real bucket heights, clips the current extent and shows empty only for proven zero calls', () => {
-	const size = Duration.minutes(15)
-	const to = DateTime.makeUnsafe('2026-03-16T00:00:00Z')
-	const range = {
-		count: 96,
-		from: DateTime.subtractDuration(to, Duration.hours(24)),
-		sampledAt: DateTime.subtractDuration(to, Duration.minutes(5)),
-		size,
-		to
+const dayEnd = DateTime.makeUnsafe('2026-12-04T12:00:00Z')
+const dayRange = {
+	count: 96,
+	from: DateTime.subtractDuration(dayEnd, Duration.hours(24)),
+	sampledAt: dayEnd,
+	size: Duration.minutes(15),
+	to: dayEnd
+}
+const scope = ServerId.make('scope')
+
+function bucket(minutesAgo: number, provider: AiProvider, tokens: number, costUsd: number) {
+	return {
+		app: Option.none(),
+		at: DateTime.subtractDuration(dayEnd, Duration.minutes(minutesAgo)),
+		costUsd,
+		estimatedCalls: 0,
+		model: Option.none(),
+		provider: Option.some(provider),
+		spendSource: 'balance',
+		tokens: Option.some(tokens),
+		unknownCostCalls: 0,
+		unknownTokenRows: 0
+	} satisfies AiUsageBucket
+}
+
+const ai = {
+	range: dayRange,
+	report: {
+		budgets: [{amount: Option.some(10), costUsd: 6, estimatedCalls: 0, spendSource: 'balance', unknownCostCalls: 0}],
+		month: '2026-12',
+		series: [bucket(30, 'anthropic', 100, 1), bucket(60, 'anthropic', 300, 2), bucket(75, 'openai', 50, 0.5)],
+		totals: []
 	}
-	const values = seriesOf(range, Function.constant(1))
-	assert.lengthOf(values, 96)
-	assert.isTrue(Array.every(values, value => value === 1))
-	const readings = bucketReadings(range, Array.map(values, Option.some))
-	const full = readings[0]
-	const partial = readings[95]
-	assert.isDefined(full)
-	assert.isDefined(partial)
-	assert.closeTo(
-		Duration.toMillis(DateTime.distance(partial.from, partial.time)) /
-			Duration.toMillis(DateTime.distance(full.from, full.time)),
-		2 / 3,
-		0.0001
-	)
-	const chart = callsChart('24h', range, values)
-	assert.strictEqual(chart.summary, 'Peak 1 · 15m buckets · Current bucket (partial)')
-	assert.deepStrictEqual(chart.ruler, ['−24h', '−18h', '−12h', '−6h', 'now'])
-	const point = Option.getOrThrow(Array.last(historyPoints(chart)))
-	assert.strictEqual(point.at, DateTime.toEpochMillis(partial.from))
-	assert.deepStrictEqual(pointReadout(point, 100).values, ['Calls 1'])
-	const empty = callsChart('24h', range, seriesOf(range, Function.constant(0)))
-	assert.strictEqual(empty.empty, 'No calls')
-	assert.deepEqual(empty.readings, [])
+} satisfies AiUsageWindow
+const mcp = {
+	range: dayRange,
+	report: [
+		{
+			generation: ConnectionGeneration.make('g1'),
+			id: scope,
+			series: [{at: DateTime.subtractDuration(dayEnd, Duration.minutes(60)), calls: 4}]
+		}
+	]
+} satisfies McpUsageWindow
+
+function dayBoard() {
+	const board = boardOf('24h', {ai, keys: undefined, mcp, servers: undefined})
+	if (board === undefined) throw new TypeError('A board')
+	return board
+}
+
+it('a day is 24 hourly slots that hold every bucket, with the busiest first shown', () => {
+	const board = dayBoard()
+	assert.strictEqual(board.length, 24)
+	assert.strictEqual(board.tokens, 400)
+	assert.strictEqual(board.calls, 4)
+	assert.deepEqual(board.keys, ['openai', 'anthropic'])
+	assert.deepEqual(board.servers, ['scope'])
+	assert.strictEqual(board.moments[board.peak]?.keys['anthropic']?.tokens, 400)
+})
+
+it('a slot keeps its number as the window slides, and a slot that left has no index', () => {
+	const board = dayBoard()
+	assert.isTrue(Option.isNone(indexOf(board, board.first - 1)))
+	assert.deepEqual(indexOf(board, board.first + 3), Option.some(3))
+	assert.isTrue(Option.isNone(indexOf(board, board.first + board.length)))
+})
+
+it('the budget follows the moment: spend after it is taken back out of the month', () => {
+	const board = dayBoard()
+	assert.deepEqual(budgetAt(board, ai, board.length - 1), {limit: 10, spent: 6})
+	// The hour before the last one ended before the calls of $2 and $1 that followed.
+	assert.strictEqual(budgetAt(board, ai, board.length - 2)?.spent, 3)
+	assert.isUndefined(budgetAt(board, undefined, 0))
+})
+
+it('the keys and servers take colours in order and leave Gateway’s own', () => {
+	assert.deepEqual(colorIndexes(dayBoard()), {anthropic: 2, openai: 0, scope: 3})
 })

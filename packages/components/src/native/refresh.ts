@@ -1,11 +1,14 @@
 import type {Native} from '@effect/ui-native'
 
-import {Effect, Function, Schema} from 'effect'
+import {Array, Boolean, Effect, Function, Option, Schema} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import type {Absent} from '#src/shared/model.ts'
+import type {ExpoUi} from './expo-ui.ts'
+import type {NativeField} from './search-binding.ts'
+
+import type {Absent, Press} from '#src/shared/model.ts'
 
 export type PullRefresh = {press: View.Part<string, [event: string]>; refreshing: boolean}
 
@@ -55,4 +58,35 @@ export function refreshing<M, R>(
 ) {
 	if (options === undefined) return draw()
 	return RefreshModel(h, {view: state => draw(el => state.watch(options.press(el, 'refresh'), options.refreshing))})
+}
+
+// A live list that a pull refreshes, searched by its field if it has one.
+export function pulledList<M>(
+	h: Native.H<M>,
+	ui: ExpoUi,
+	options: {
+		children: Native.NoTextInput<M>
+		key: string
+		modifiers: readonly object[]
+		press: PullRefresh['press']
+		pulling: boolean
+		search?: {field: Parameters<Parameters<typeof NativeField>[1]['view']>[0]; input: Press; value: string}
+		selection?: readonly string[]
+	}
+) {
+	return refreshing<M, never>(h, pulling(options.press, options.pulling).list, bind => {
+		const list = ui
+			.List<M>()
+			.key(options.key)
+			.prop('selection', options.selection)
+			.prop('modifiers', [
+				...options.modifiers,
+				...Boolean.match(bind === undefined, {onFalse: () => [{$type: 'refreshable'}], onTrue: Array.empty})
+			])
+		const searched = Option.match(Option.fromUndefinedOr(options.search), {
+			onNone: () => list,
+			onSome: search => search.field.bind(search.input(list, 'searchInput'), search.value)
+		})
+		return (bind?.(searched) ?? searched).children(options.children)
+	})
 }

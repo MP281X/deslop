@@ -6,7 +6,7 @@ import {Command, Route} from 'effect/ui'
 
 import {liveAtom} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
-import {Shell} from '@deslop/runtime/client/shell'
+import {Shell, workspaceNavigation} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
@@ -32,6 +32,8 @@ export const GatewayRoute = Route.union({
 		search: {
 			connection: Schema.optional(ServerId),
 			key: Schema.optional(AiProvider),
+			// Every key and server, which the home's icon opens.
+			list: Schema.optional(Schema.Literal('all')),
 			outcome: Schema.optional(ConnectOutcome),
 			period: Schema.optional(TimeFrame),
 			server: Schema.optional(ServerId)
@@ -46,6 +48,26 @@ export function periodOf(route: GatewayRoute): TimeFrame {
 	if (GatewayRoute.isAnyOf(['Home'])(route)) return route.search.period ?? '24h'
 	return '24h'
 }
+
+// The home is one level, the list of every key and server and a key's or server's page another.
+function routeDepth(route: GatewayRoute) {
+	if (!GatewayRoute.isAnyOf(['Home'])(route)) return undefined
+	if (route.search.key === undefined && route.search.list === undefined && route.search.server === undefined) return 0
+	return 1
+}
+
+// What returning from the list lands on: the home over the period on screen.
+export function homeRoute(route: GatewayRoute) {
+	if (!GatewayRoute.isAnyOf(['Home'])(route)) return GatewayRoute.Home({search: {}})
+	return GatewayRoute.Home({search: {period: route.search.period}})
+}
+
+// Returning from the list to the home goes back in history when the home is the page before it.
+export const navigation = workspaceNavigation(
+	GatewayRoute,
+	routeDepth,
+	(previous, target) => routeDepth(previous) === 0 && periodOf(previous) === periodOf(target)
+)
 
 export function selectedProvider(route: GatewayRoute) {
 	if (GatewayRoute.isAnyOf(['Home'])(route) && route.search.server === undefined) return route.search.key
@@ -104,7 +126,12 @@ const makeReads = Effect.fnUntraced(function* () {
 			route: route => {
 				if (!GatewayRoute.isAnyOf(['Home'])(route)) return GatewayRoute.Home({search: {}})
 				return GatewayRoute.Home({
-					search: {key: route.search.key, period: route.search.period, server: route.search.server}
+					search: {
+						key: route.search.key,
+						list: route.search.list,
+						period: route.search.period,
+						server: route.search.server
+					}
 				})
 			}
 		}

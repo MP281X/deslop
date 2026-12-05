@@ -1,18 +1,19 @@
-import {Array, Boolean, Function, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Command, Component, Router, Subscription} from 'effect/ui'
+import {Command, Component, Router} from 'effect/ui'
 import type {Mount} from 'effect/ui'
 
 import {chooseToolbar, type ToolbarAction} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {OpenUrl, observeRead, readState, slide} from '@deslop/runtime/client/shell'
+import {OpenUrl, readState, slide} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CopyTrace, ScopeReads, ScopeRoute, rangeOf, tracePath, type Search} from '#reads'
+import {CopyTrace, ScopeRoute, listedOf, rangeOf, tracePath, type Search} from '#reads'
 
+import {homeSearch, listSearch, subscriptionsOf} from '#activity/screen.ts'
 import {
 	logSearch,
 	activeOperationId,
@@ -24,27 +25,23 @@ import {
 	routeDepth,
 	select,
 	sourceSearch,
+	ACTIVITY_NOTICE,
 	COPY_MENU,
 	ExpireCopyFeedback,
 	Message,
 	Model,
 	OVERVIEW_NOTICE,
+	type OperationKey,
 	diagnosticsFor,
 	pickedTraceOf,
 	searchForRange,
 	selectionFor,
-	traceReadOf
+	traceReadOf,
+	type scopeNavigation
 } from '#operations/screen.ts'
-import type {scopeNavigation} from '#operations/screen.ts'
 import {TraceRead, type SpanId, type SpanLocator, type TraceId} from '#telemetry/contract.ts'
 import type {LogDirection, LogScope} from '#telemetry/screen.ts'
-import {
-	changePage,
-	diagnosticReads,
-	diagnosticSubscriptions,
-	recordDiagnostic,
-	traceReadState
-} from '#telemetry/screen.ts'
+import {changePage, diagnosticReads, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
 import {resize, detailOf, traceMenu, traceRow} from '#traces/screen.ts'
 
 export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNavigation>) {
@@ -84,6 +81,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 	}).make({
 		init: $ => ({
 			account: AsyncResult.initial(),
+			activity: AsyncResult.initial(),
 			chartWidth: 0,
 			copyFeedback: undefined,
 			diagnostics: {},
@@ -121,9 +119,14 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				state => state === 'failed' && Option.isNone(model.route.search.trace) && Option.isNone(timeline)
 			)
 			const notFound = depth === undefined
+			const listed = listedOf(model.route.search)
+			const home = depth === 0 && !listed
 			const placeActionsInDetail = opened && Option.isNone(failure)
 			return {
 				activeTrace: Option.getOrUndefined(trace),
+				activity: Option.getOrUndefined(AsyncResult.value(model.activity)),
+				activityLoading: AsyncResult.isInitial(model.activity),
+				activityStatus: Option.getOrUndefined(Option.map(readState([model.activity]), state => ACTIVITY_NOTICE[state])),
 				apps: appChoices(model.knownSources, directory),
 				closePicker: p.part((el, event: string) => el.on(event, () => Message.Picker({open: false}))),
 				copyFeedback: model.copyFeedback,
@@ -159,6 +162,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				inspecting: Option.isSome(selected.pickedSpan),
 				interactiveRange: model.interactiveRange === true,
 				interactiveTrace: model.interactiveTrace === true,
+				listed,
 				loading: AsyncResult.isInitial(model.overview),
 				logPage: p.part((el, event: string, scope: LogScope, direction: LogDirection) =>
 					el.on(event, Message.LogPage({direction, scope}))
@@ -167,6 +171,9 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 					el.on(event, Message.LogTarget({span, trace: id}))
 				),
 				openLink: p.part((el, event: string, url: string) => el.on(event, Message.OpenLink({url}))),
+				openOperation: p.part((el, event: string, key: OperationKey) =>
+					el.on(event, Message.Operation({operation: key}))
+				),
 				openPicker: p.part((el, event: string, _id: string) => el.on(event, () => Message.Picker({open: true}))),
 				operations,
 				outOfDate: Boolean.match(isSavedRead(model.overview), {
@@ -177,7 +184,12 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				picking: model.picking,
 				range: rangeOf(model.route.search),
 				reads: Boolean.match(notFound, {
-					onFalse: () => [model.account, model.overview, ...traceReads.signInReads],
+					onFalse: () => [
+						model.account,
+						model.overview,
+						...Boolean.match(home, {onFalse: Array.empty, onTrue: () => [model.activity]}),
+						...traceReads.signInReads
+					],
 					onTrue: () => []
 				}),
 				resize: p.part((el, event: string) =>
@@ -241,35 +253,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 			}
 		},
-		subscriptions: $ => {
-			const trace = Option.getOrUndefined(pickedTraceOf($.model))
-			return [
-				Subscription.make(
-					'Scope/Account',
-					Stream.unwrap(
-						ScopeReads.useSync(reads =>
-							observeRead(reads.account, result => Message.Account({result, savedSignOut: reads.savedSignOut()}))
-						)
-					)
-				),
-				...diagnosticSubscriptions(diagnosticsFor($.model), Message.Diagnostic),
-				routeDepth($.model.route, iphone) !== undefined &&
-					Subscription.make('Scope/Overview', rangeOf($.model.route.search), range =>
-						observeRead(
-							ScopeReads.useSync(reads => reads.overview(range)),
-							result => Message.Overview({range, result})
-						)
-					),
-				trace !== undefined &&
-					Subscription.make('Scope/Trace', trace, id =>
-						observeRead(
-							ScopeReads.useSync(reads => reads.trace(id)),
-							result => Message.TraceRead({id, result})
-						)
-					),
-				Router.subscription(ScopeRoute, $.model.route, route => Message.Route({route}))
-			]
-		},
+		subscriptions: $ => subscriptionsOf($.model, iphone),
 		update: {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: ($, message) => {
@@ -289,6 +273,13 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 						})
 					)
 				}
+				// The list opens over the home, so the overview goes back to the home as it was.
+				if (message.id === 'operations') {
+					return $.run(
+						Command.asNoop(Router.push(ScopeRoute, ScopeRoute.Home({search: listSearch($.model.route.search)})))
+					)
+				}
+				if (message.id === 'overview') return navigate($, homeSearch($.model.route.search), 'back')
 				if (message.id === 'back' || message.id === 'dismissed') return back($, message.id === 'dismissed')
 				if (message.id === 'all-apps') {
 					return navigate($.evolve({picking: false}), sourceSearch($.model.route.search, Option.none()))
@@ -320,6 +311,10 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 					),
 					Option.match({onNone: () => $.model, onSome: item => selectTrace($, item.id, Option.none())})
 				)
+			},
+			Activity: ($, message) => {
+				if (message.range !== rangeOf($.model.route.search)) return $.model
+				return $.evolve({activity: message.result})
 			},
 			Back: $ => back($),
 			CopyFeedback: ($, message) => {
@@ -375,6 +370,10 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 			Route: ($, message) =>
 				slide(
 					$.evolve({
+						activity: Boolean.match(rangeOf($.model.route.search) === rangeOf(message.route.search), {
+							onFalse: () => AsyncResult.initial(),
+							onTrue: () => $.model.activity
+						}),
 						overview: Boolean.match(rangeOf($.model.route.search) === rangeOf(message.route.search), {
 							onFalse: () => AsyncResult.initial(),
 							onTrue: () => $.model.overview

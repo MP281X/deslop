@@ -1,13 +1,16 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Boolean, Option, pipe} from 'effect'
+
+import type {Html} from 'effect/ui/html'
 
 import {colors, styles} from '@deslop/components/styles'
+import {webStyle} from '@deslop/components/web'
 
 import type {ScopeScreen} from '#app'
-import type {ScopeUi} from '#view'
 
-import type {LogScope, logRows} from './screen.ts'
-
-import {MARKS} from '#operations/view.ts'
+import {MARKS} from '#activity/screen.ts'
+import type {WebUi} from '#list/web.ts'
+import type {LogScope, logRows} from '#telemetry/screen.ts'
+import {spanChart} from '#traces/web.ts'
 
 const ROW = {
 	alignItems: 'flex-start',
@@ -18,10 +21,15 @@ const ROW = {
 	paddingInline: 16
 } as const
 
-function logs<H, C, S>(
-	host: H,
+const CODE = {
+	fontFamily: 'ui-monospace, "SF Mono", "Geist Mono Variable", monospace',
+	overflowWrap: 'anywhere'
+} as const
+
+function logs(
+	host: Html.H<never>,
 	screen: ScopeScreen,
-	ui: ScopeUi<H, C, S>,
+	ui: WebUi,
 	scope: LogScope,
 	title: string,
 	page: ReturnType<typeof logRows>
@@ -30,12 +38,12 @@ function logs<H, C, S>(
 	const content = ui.view(host, {key: title}, [
 		...Array.map(page.entries, log =>
 			ui.view(host, {key: log.id, style: ROW}, [
-				ui.text(host, {...ui.code, ...styles.line}, log.time),
+				ui.text(host, {...CODE, ...styles.line}, log.time),
 				ui.view(host, {style: {flex: 1, minWidth: 0}}, [
 					ui.text(
 						host,
 						{
-							...ui.code,
+							...CODE,
 							...styles.line,
 							color: Boolean.match(log.failed, {onFalse: () => colors.ink, onTrue: () => colors.error})
 						},
@@ -61,13 +69,10 @@ function logs<H, C, S>(
 }
 
 // The chosen trace's headline and waterfall.
-export function waterfallView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>) {
+export function waterfallView(host: Html.H<never>, screen: ScopeScreen, ui: WebUi) {
 	const detail: ScopeScreen['detail'] = screen.detail
 	if (detail.state === 'empty') return [ui.empty(host, {line: detail.text, mark: MARKS.scope})]
-	if (detail.state === 'loading') {
-		if (ui.hideColdTrace === true) return []
-		return [ui.skeleton(host)]
-	}
+	if (detail.state === 'loading') return [ui.skeleton(host)]
 	// While the operations are out of date their notice holds the one Retry, which reads the trace again too.
 	if (detail.state === 'problem') {
 		return [
@@ -90,29 +95,22 @@ export function waterfallView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi
 		...Option.toArray(
 			Option.map(Option.fromUndefinedOr(screen.traceOutOfDate), text => ui.notice(host, text, screen.retry))
 		),
-		ui.entry(
-			host,
-			'trace-headline',
-			Option.getOrUndefined(detail.started),
-			ui.headline(host, {line: detail.line, title: detail.title})
-		),
+		host.div
+			.key('trace-headline')
+			.attr('title', Option.getOrUndefined(detail.started))
+			.children(ui.headline(host, {line: detail.line, title: detail.title})),
 		Option.getOrElse(
 			pipe(
 				detail.chart,
 				Option.liftPredicate(chart => Array.isReadonlyArrayNonEmpty(chart.spans)),
-				Option.map(chart =>
-					Boolean.match(ui.flat === true, {
-						onFalse: () => ui.section(host, '', ui.chart(host, screen, chart)),
-						onTrue: () => ui.chart(host, screen, chart)
-					})
-				)
+				Option.map(chart => spanChart(host, screen, chart))
 			),
 			() => ui.notice(host, 'No spans')
 		)
 	]
 }
 
-export function fieldsView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H, C, S>, inlineHeader: boolean) {
+export function fieldsView(host: Html.H<never>, screen: ScopeScreen, ui: WebUi) {
 	if (screen.detail.state !== 'ready') return undefined
 	return [
 		...Option.match(screen.detail.span, {
@@ -128,29 +126,9 @@ export function fieldsView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H,
 								ui.chip(host, {problem: true, symbol: 'exclamationmark.circle'}),
 								ui.view(host, {style: {display: 'flex', flex: 1, flexDirection: 'column', gap: 3, minWidth: 0}}, [
 									ui.text(host, {...styles.title, fontWeight: '600'}, error.title),
-									ui.text(host, {...ui.code, ...styles.line, color: colors.error}, error.message)
+									ui.text(host, {...CODE, ...styles.line, color: colors.error}, error.message)
 								])
 							])
-						)
-					]
-				}),
-				...Boolean.match(inlineHeader, {
-					onFalse: Array.empty,
-					onTrue: () => [
-						ui.section(
-							host,
-							'Span',
-							ui.row(host, {
-								active: false,
-								cover: ui.chip(host, {
-									problem: found.failed,
-									symbol: Boolean.match(found.failed, {
-										onFalse: Function.constant('square.stack' as const),
-										onTrue: Function.constant('exclamationmark.circle' as const)
-									})
-								}),
-								item: found.row
-							})
 						)
 					]
 				}),
@@ -164,7 +142,7 @@ export function fieldsView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H,
 								host,
 								{key: 'attributes'},
 								Array.map(found.fields, (field, index) => {
-									const value = {...ui.code, ...styles.line, color: colors.secondary, textAlign: 'right'} as const
+									const value = {...CODE, ...styles.line, color: colors.secondary, textAlign: 'right'} as const
 									return ui.view(host, {key: field.id}, [
 										...Boolean.match(index === 0, {
 											onFalse: () => [
@@ -178,12 +156,16 @@ export function fieldsView<H, C, S>(host: H, screen: ScopeScreen, ui: ScopeUi<H,
 										}),
 										ui.view(host, {style: {...ROW, flexWrap: 'wrap', rowGap: 4}}, [
 											ui.view(host, {style: {flexBasis: 200, flexGrow: 1, flexShrink: 1, minWidth: 0}}, [
-												ui.text(host, {...ui.code, ...styles.line, color: colors.ink}, field.label)
+												ui.text(host, {...CODE, ...styles.line, color: colors.ink}, field.label)
 											]),
 											ui.view(host, {style: {flexBasis: 270, flexGrow: 1.35, flexShrink: 1, minWidth: 0}}, [
 												Option.match(Option.fromUndefinedOr(field.url), {
 													onNone: () => ui.text(host, value, field.value),
-													onSome: url => ui.link(host, screen, {url, value: field.value}, value)
+													onSome: url =>
+														host.a
+															.attrs({href: url, rel: 'noreferrer', target: '_blank'})
+															.style(webStyle(value))
+															.children(field.value)
 												})
 											])
 										])

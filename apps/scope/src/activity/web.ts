@@ -1,0 +1,163 @@
+import {Array, Boolean, Function, Option, pipe} from 'effect'
+
+import type {Html} from 'effect/ui/html'
+
+import {Notice} from '@deslop/components/web'
+import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
+import {HardHeader, HardRange} from '@deslop/components/web/header'
+import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
+import {LogoTile} from '@deslop/components/web/tile'
+import {TimeFrame} from '@deslop/runtime/shared/time'
+
+import type {ScopeScreen} from '#app'
+
+import type {Activity} from './contract.ts'
+import {
+	appColor,
+	appTextColor,
+	barsOf,
+	boardOf,
+	countLabel,
+	figuresAt,
+	indexOf,
+	latencyLabel,
+	momentLabel,
+	quiet,
+	rowsAt,
+	ticksOf
+} from './screen.ts'
+import type {Board} from './screen.ts'
+
+import {MARKS, sourceMark} from '#activity/screen.ts'
+
+const NONE = [
+	{label: 'Runs', value: '—'},
+	{label: 'Failed', value: '—'},
+	{label: 'Rate', value: '—'}
+]
+
+const boards = new WeakMap<Activity, Board>()
+
+// Where the home leads: the header's logo opens every operation.
+function Header<M>(h: Html.H<M>, screen: ScopeScreen, shown: readonly {label: string; value: string}[]) {
+	return HardHeader(h, {
+		figures: shown,
+		leading: screen.toolbar
+			.choose(h.button.attr('type', 'button'), 'click', Function.constant('operations'))
+			.attr('aria-label', 'All operations')
+			.children(h.img.attrs({alt: '', src: MARKS.scope}), h.span.children('Scope')),
+		trailing: HardRange(
+			h,
+			'Range',
+			Array.map(TimeFrame.literals, frame => ({checked: frame === screen.range, id: `range:${frame}`, label: frame})),
+			screen.toolbar.choose
+		)
+	})
+}
+
+// What the apps did in the range: the runs and failures of every app over time, then the busiest operations in a ruled grid.
+export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
+	if (screen.activity === undefined) {
+		return BoardPage(
+			h,
+			Header(h, screen, NONE),
+			Boolean.match(screen.activityLoading, {
+				onFalse: () => Notice(h, screen.activityStatus ?? 'No activity', screen.retry),
+				onTrue: () => BoardNote(h, 'loading', 'Loading…')
+			})
+		)
+	}
+	// A board's bars depend only on its readings, so a tap redraws the figures and leaves the charts as they were.
+	const board = boards.get(screen.activity) ?? boardOf(screen.activity)
+	boards.set(screen.activity, board)
+	// The bars are drawn in each app's system colour, the figures and logos in its accessible variant.
+	const chart = barsOf(
+		board,
+		app => `light-dark(${appColor('light', app, board.apps)}, ${appColor('dark', app, board.apps)})`
+	)
+	const ticks = ticksOf(board, screen.range)
+	return BoardState(h, {
+		props: {first: board.first, range: screen.range},
+		view: state => {
+			const index = pipe(
+				Option.fromUndefinedOr(state.slot),
+				Option.flatMap(slot => indexOf(board, slot)),
+				Option.getOrElse(() => board.peak)
+			)
+			const figures = figuresAt(board, index)
+			return BoardPage(
+				h,
+				Header(h, screen, [
+					{label: 'Runs', value: figures.runs},
+					{label: 'Failed', value: figures.failed},
+					{label: 'Rate', value: figures.rate}
+				]),
+				[
+					screen.activityStatus !== undefined && Notice(h, screen.activityStatus, screen.retry),
+					BoardPanel(
+						h,
+						'activity',
+						MirrorChart(h, {
+							down: chart.total.down,
+							height: 'clamp(200px, 30dvh, 520px)',
+							label: `Runs and failures by app, last ${screen.range}`,
+							moment: {
+								index,
+								text: `${momentLabel(board, screen.range, index)}: Runs ${figures.runs}, Failed ${figures.failed}, Rate ${figures.rate}`
+							},
+							scale: {
+								down: {name: 'FAILED', scale: countLabel(chart.failuresPeak)},
+								up: {name: 'RUNS', scale: countLabel(chart.runsPeak)}
+							},
+							slots: board.moments.length,
+							ticks,
+							up: chart.total.up,
+							watch: state.watch
+						})
+					),
+					quiet(board) && BoardNote(h, 'quiet', `No runs in the last ${screen.range}`),
+					BoardCells(
+						h,
+						Array.map(rowsAt(board, index), row => {
+							const drawn = chart.rows[row.at]
+							const color = `light-dark(${appTextColor('light', row.app, board.apps)}, ${appTextColor('dark', row.app, board.apps)})`
+							return BoardCell(h, {
+								chart: MirrorChart(h, {
+									down: drawn?.down ?? [],
+									height: '48px',
+									label: `${row.name} runs and failures`,
+									slots: board.moments.length,
+									ticks: [],
+									up: drawn?.up ?? [],
+									watch: state.watch
+								}),
+								figures: [
+									h.b.key('runs').style({'--tint': color}).children(countLabel(row.runs)),
+									h.span.key('latency').children(latencyLabel(row))
+								],
+								key: `${row.app}:${row.runtime}:${row.name}`,
+								name: screen
+									.openOperation(h.button.attr('type', 'button'), 'click', {
+										app: row.app,
+										name: row.name,
+										runtime: row.runtime
+									})
+									.attr('title', `${row.name} · ${row.app}`)
+									.children(row.name),
+								tile: LogoTile(h, {
+									...Option.match(Option.fromUndefinedOr(sourceMark(row.app)), {
+										onNone: () => ({}),
+										onSome: source => ({source})
+									}),
+									pixel: true,
+									symbol: 'terminal',
+									tint: color
+								})
+							})
+						})
+					)
+				]
+			)
+		}
+	})
+}

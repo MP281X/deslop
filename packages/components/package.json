@@ -24,6 +24,9 @@
 		"./web/menu": "./src/web/menu.ts",
 		"./web/mirror": "./src/web/mirror.ts",
 		"./web/page": "./src/web/page.ts",
+		"./web/palette": "./src/web/palette.ts",
+		"./web/person": "./src/web/person.ts",
+		"./web/roster": "./src/web/roster.ts",
 		"./web/tile": "./src/web/tile.ts",
 		"./native": "./src/native/design.ts",
 		"./native/*": "./src/native/*.ts"
