@@ -19,9 +19,7 @@ final class ShareViewController: UIViewController {
 }
 
 private enum Phase: Equatable {
-  case saving
-  case saved
-  case queued
+  case saving, saved, queued
   case failed(String)
 }
 
@@ -100,21 +98,18 @@ private struct SaveView: View {
         ProgressView().controlSize(.large)
         Text("Saving…").font(.headline).foregroundStyle(Theme.foreground)
       }
-      .transition(.opacity)
     case .saved:
       VStack(spacing: 12) {
         Image(systemName: "checkmark").font(.system(size: 36, weight: .semibold)).foregroundStyle(Theme.foreground)
           .frame(height: 44)
         Text("Saved").font(.headline).foregroundStyle(Theme.foreground)
       }
-      .transition(.opacity)
     case .queued:
       VStack(spacing: 12) {
         ProgressView().controlSize(.large)
         Text("Sending…").font(.headline).foregroundStyle(Theme.foreground)
         Text("It shows up once the upload finishes.").font(.footnote).foregroundStyle(Theme.muted)
       }
-      .transition(.opacity)
     case .failed(let message):
       ContentUnavailableView {
         Label("Not saved", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.destructive)
@@ -122,10 +117,8 @@ private struct SaveView: View {
         Text(message)
       } actions: {
         Button("Close") { context.completeRequest(returningItems: nil) }
-          .buttonStyle(.bordered)
-          .tint(Theme.foreground)
+          .buttonStyle(.bordered).tint(Theme.foreground)
       }
-      .transition(.opacity)
     }
   }
 
@@ -157,14 +150,8 @@ private struct SaveView: View {
   }
 
   private func finish(_ outcome: Outcome) async {
-    switch outcome {
-    case .saved:
-      phase = .saved
-      try? await Task.sleep(for: .milliseconds(700))
-    case .queued:
-      phase = .queued
-      try? await Task.sleep(for: .milliseconds(1_400))
-    }
+    phase = outcome == .saved ? .saved : .queued
+    try? await Task.sleep(for: .milliseconds(outcome == .saved ? 700 : 1_400))
     context.completeRequest(returningItems: nil)
   }
 }

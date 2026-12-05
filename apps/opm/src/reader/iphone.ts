@@ -36,6 +36,28 @@ export function image(src: string) {
 		.prop('pointerEvents', 'none')
 }
 
+type Pages = OpmScreen['turns'][number]['pages']
+
+// A page lies in the pane alone, or in its half of a spread.
+function placed(screen: OpmScreen, pages: Pages, side: Pages[number]['side']) {
+	return {...spreadFrame(pages, screen.readerSize), single: undefined}[side]
+}
+
+function wrapped(h: Native.H<never>, key: string, place: ReturnType<typeof placed>) {
+	return h.view
+		.key(key)
+		.style({
+			alignItems: 'center',
+			bottom: 0,
+			justifyContent: 'center',
+			left: place?.left ?? 0,
+			position: 'absolute',
+			right: Boolean.match(place === undefined, {onFalse: Function.constUndefined, onTrue: Function.constant(0)}),
+			top: 0,
+			width: place?.width
+		})
+}
+
 // The chapter's pages turned right to left by the system's own paging: the page follows the finger and settles or springs back.
 export function Reader(
 	h: Native.H<never>,
@@ -102,9 +124,8 @@ export function Reader(
 							)
 							.children(
 								// A slot for each turn: a page, or the two of a spread, with only the turns near the shown one holding art.
-								Array.map(screen.turns, turn => {
-									const frame = spreadFrame(turn.pages, screen.readerSize)
-									return system
+								Array.map(screen.turns, turn =>
+									system
 										.Tab<never>()
 										.key(turn.key)
 										.prop('value', turn.key)
@@ -122,24 +143,30 @@ export function Reader(
 																h.view
 																	.style({height: screen.readerSize.height, width: screen.readerSize.width})
 																	.children(
+																		// While the turn decodes, the last page drawn whole stays beneath it.
+																		Array.map(turn.held, page =>
+																			wrapped(h, `held:${page.index}`, placed(screen, turn.held, page.side))
+																				.prop('accessibilityElementsHidden', true)
+																				.children(
+																					Option.match(Option.fromUndefinedOr(page.file), {
+																						onNone: Function.constUndefined,
+																						onSome: file =>
+																							image(file)
+																								.prop('resizeMode', 'contain')
+																								.style({
+																									height: placed(screen, turn.held, page.side)?.height ?? '100%',
+																									width: '100%'
+																								})
+																					})
+																				)
+																		),
 																		Array.map(turn.pages, page => {
-																			const place = {...frame, single: undefined}[page.side]
-																			const wrapper = h.view
-																				.key(`${screen.renderer}:${page.index}:${page.src}`)
-																				.style({
-																					alignItems: 'center',
-																					bottom: 0,
-																					justifyContent: 'center',
-																					left: place?.left ?? 0,
-																					position: 'absolute',
-																					right: Boolean.match(place === undefined, {
-																						onFalse: Function.constUndefined,
-																						onTrue: Function.constant(0)
-																					}),
-																					top: 0,
-																					width: place?.width
-																				})
-																				.prop('accessibilityElementsHidden', !page.visible)
+																			const place = placed(screen, turn.pages, page.side)
+																			const wrapper = wrapped(
+																				h,
+																				`${screen.renderer}:${page.index}:${page.src}`,
+																				place
+																			).prop('accessibilityElementsHidden', !page.visible)
 																			if (page.failed) {
 																				return wrapper.children(
 																					system
@@ -185,6 +212,7 @@ export function Reader(
 																					}
 																				}),
 																				!page.nativeLoaded &&
+																					Array.isReadonlyArrayEmpty(turn.held) &&
 																					system
 																						.Host<never>()
 																						.key('progress')
@@ -208,7 +236,7 @@ export function Reader(
 															)
 												)
 										)
-								}),
+								),
 								// Until the next chapter's pages arrive, its place at the end of the strip says so, or offers to ask again.
 								screen.edge !== undefined &&
 									system

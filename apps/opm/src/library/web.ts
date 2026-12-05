@@ -23,6 +23,7 @@ import type {Html} from 'effect/ui/html'
 
 import {colors, hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 
 import type {OpmScreen} from '#app'
 
@@ -277,8 +278,8 @@ function Chapters(
 				onTrue: () =>
 					Array.map(pane.rows, row =>
 						h.li.key(row.data.id).children(
-							pane.screen
-								.follow(h.a, 'click', row.data.id)
+							pane.screen.selection
+								.select(RowLink(h, pane.screen.href(row.data.id)), ROW_OPEN, row.data.id)
 								.class('design-opm-cover')
 								.attrs({
 									// The line along the cover's foot is drawn only; the name says how far in the reader is.
@@ -294,8 +295,7 @@ function Chapters(
 										Array.filter(String.isNonEmpty),
 										Array.join(', ')
 									),
-									'data-opm-cover': row.data.id,
-									href: pane.screen.href(row.data.id)
+									'data-opm-cover': row.data.id
 								})
 								.children(
 									cover(row),

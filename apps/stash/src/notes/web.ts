@@ -1,12 +1,12 @@
-import {Array, Boolean, Function, Number, Option, Order, Result, Schema, Stream, String, pipe} from 'effect'
+import {Array, Boolean, Function, Number, Option, Result, Schema, Stream, String, pipe} from 'effect'
 
 import {Mount, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 import {Html, Markdown} from 'effect/ui/html'
 
-import type {PaneLeaf, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
-import {ControlButton, Icon, workbenchStyles, webStyle} from '@deslop/components/web'
+import {workbenchStyles, webStyle} from '@deslop/components/web'
 import {Picture, webComponents} from '@deslop/components/web/components'
 
 import type {Reader, StashScreen} from '#app'
@@ -16,8 +16,6 @@ import {isWebLink} from './shared.ts'
 import {parseBody} from '#markdown/screen.ts'
 
 const COMPOSE = 'stash-compose'
-// The glyph of an action that names none: the destructive one is a cross, the rest redo.
-const SYMBOLS = {false: 'arrow.clockwise', true: 'xmark'} as const
 
 export type WebHost = Html.H<never>
 export type WebLeaf = PaneLeaf<View.Input<never>>
@@ -120,40 +118,10 @@ const Gallery = Html.component({
 	}
 })
 
-// An open note: the original clipping, source and time, title, takeaway, body and tags.
+// An open note: the original clipping, source and time, title, takeaway, body and tags. Its actions are cells of the hard header.
 export function NoteReader(h: WebHost, screen: StashScreen, note: Reader): WebLeaf {
 	if (note.denied) return h.p.style(webStyle(workbenchStyles.line)).children('Access denied')
 	return h.article.class('design-article-column').children(
-		// What can be done with the note, at its top where it can be reached without scrolling: its original link is a link, the rest are buttons.
-		!screen.composing &&
-			h.div
-				.class('design-toolbar')
-				.attrs({'aria-label': 'Note actions', role: 'group'})
-				.children(
-					pipe(
-						screen.detailActions,
-						Array.flatMap((action: ToolbarAction) => action.menu ?? [action]),
-						Array.sort(Order.mapInput(Order.Boolean, (item: ToolbarMenuItem) => String.startsWith(item.id, 'delete:'))),
-						Array.map(item => {
-							const destructive = String.startsWith(item.id, 'delete:')
-							if (item.id === 'open-link' && note.link !== undefined) {
-								return h.a
-									.key(item.id)
-									.class('design-control design-button')
-									.attrs({href: note.link, rel: 'noreferrer', target: '_blank'})
-									.style(webStyle(workbenchStyles.control))
-									.children(Icon(h, 'link', 14), ' ', item.label)
-							}
-							return screen.choose(
-								ControlButton(h, item.disabled, destructive)
-									.key(item.id)
-									.children(Icon(h, item.symbol ?? SYMBOLS[`${destructive}`], 14), item.label),
-								'click',
-								() => item.id
-							)
-						})
-					)
-				),
 		Array.isReadonlyArrayNonEmpty(note.pictures) && Gallery(h, {key: note.id, props: {paths: note.pictures}}),
 		h.div.class('design-article-meta').children(h.span.children(note.source, h.time.children(note.saved))),
 		h.h1.class('design-detail-title').children(note.title),

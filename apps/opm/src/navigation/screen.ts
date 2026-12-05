@@ -157,6 +157,17 @@ export function chapterSubscriptions(model: Model) {
 	]
 }
 
+// A page with the file it was downloaded to.
+function filed<Page extends {index: number; src: string}>(model: Model, page: Page) {
+	const file = nativeFile(model, page.index, page.src)
+	return {
+		...page,
+		file: file?.uri,
+		nativeLoaded: HashSet.has(model.nativeLoaded, page.index),
+		network: file?.network === true || model.offline !== undefined
+	}
+}
+
 // The choices in the series menu and the toolbar.
 
 export function chapterParts(
@@ -212,8 +223,6 @@ export function chapterParts(
 		failed,
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
 		failedArt: model.failed,
-		// A chapter's link opens it in place on a plain click.
-		follow: p.part((el, event: string, id: string) => el.on(event, Message.Select({id}), {preventDefault: true})),
 		// Where a chapter's row opens, for the web's links.
 		href: (id: ChapterKey) =>
 			pipe(
@@ -315,15 +324,8 @@ export function chapterParts(
 		// Each slot of the pager, with the files its pages were downloaded to.
 		turns: Array.map(chapters.turns, turn => ({
 			...turn,
-			pages: Array.map(turn.pages, page => {
-				const file = nativeFile(model, page.index, page.src)
-				return {
-					...page,
-					file: file?.uri,
-					nativeLoaded: HashSet.has(model.nativeLoaded, page.index),
-					network: file?.network === true || model.offline !== undefined
-				}
-			})
+			held: Array.map(turn.held, page => filed(model, page)),
+			pages: Array.map(turn.pages, page => filed(model, page))
 		})),
 		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 	}

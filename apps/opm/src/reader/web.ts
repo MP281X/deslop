@@ -102,6 +102,19 @@ const Pager = Mount.makeStream('Opm/Pager', {args: {selection: Schema.String}}, 
 	})
 )
 
+// A turn's pages laid out as a spread, or alone.
+function paper<M>(h: Html.H<M>, screen: OpmScreen, pages: readonly {aspect: number}[]) {
+	return h.div.class('design-book-reader-paper').style({
+		'--spread-columns': Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(spreadFrame(pages, screen.readerSize)), found => {
+				const width = found.left.width + found.right.width
+				const available = `min(calc(100% - var(--reader-seam)), ${width}px)`
+				return `calc(${available} * ${found.left.width / width}) calc(${available} * ${found.right.width / width})`
+			})
+		)
+	})
+}
+
 // The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe, by the buttons at its edges and by the arrow keys.
 export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	function retry(next: boolean) {
@@ -160,18 +173,25 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 								.key(turn.key)
 								.attrs({'data-turn': turn.key})
 								.children(
-									Array.isReadonlyArrayNonEmpty(turn.pages) &&
-										h.div
-											.class('design-book-reader-paper')
-											.style({
-												'--spread-columns': Option.getOrUndefined(
-													Option.map(Option.fromUndefinedOr(spreadFrame(turn.pages, screen.readerSize)), found => {
-														const width = found.left.width + found.right.width
-														const available = `min(calc(100% - var(--reader-seam)), ${width}px)`
-														return `calc(${available} * ${found.left.width / width}) calc(${available} * ${found.right.width / width})`
-													})
+									// While the turn decodes, the last page drawn whole stays beneath it.
+									Array.isReadonlyArrayNonEmpty(turn.held) &&
+										paper(h, screen, turn.held)
+											.key('held')
+											.attr('aria-hidden', 'true')
+											.children(
+												Array.map(turn.held, page =>
+													h.div
+														.key(`${page.index}`)
+														.class('design-book-reader-leaf')
+														.attr('data-side', page.side)
+														.children(
+															h.img.attrs({alt: '', draggable: 'false', referrerpolicy: 'no-referrer', src: page.src})
+														)
 												)
-											})
+											),
+									Array.isReadonlyArrayNonEmpty(turn.pages) &&
+										paper(h, screen, turn.pages)
+											.key('paper')
 											.children(
 												Array.map(turn.pages, page =>
 													h.div
@@ -193,7 +213,9 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 																			referrerpolicy: 'no-referrer',
 																			src: page.src
 																		}),
-																	!page.loaded && h.progress.attr('aria-label', `Loading page ${page.index + 1}`)
+																	!page.loaded &&
+																		Array.isReadonlyArrayEmpty(turn.held) &&
+																		h.progress.attr('aria-label', `Loading page ${page.index + 1}`)
 																],
 																onTrue: () =>
 																	h.div.children(

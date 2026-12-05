@@ -95,7 +95,7 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 	const turned = Option.getOrUndefined(turnPage(reader, {opened: target.number, pages}))
 	if (turned === undefined) return model
 	// Crossing away from broken art must not mark that chapter's closing page read.
-	const before = reading.turns[reading.turn] ?? []
+	const before: readonly number[] = reading.turns[reading.turn] ?? []
 	const pending = pipe(
 		turned.saves,
 		Array.filter(
@@ -115,7 +115,19 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 	)
 	return opened({
 		...model,
-		reader: {...reader, bars: false, edge: false, inView: turned.next.inView, page: turned.index, pending}
+		reader: {
+			...reader,
+			bars: false,
+			edge: false,
+			held: pipe(
+				before,
+				Array.every(page => HashSet.has(model.loaded, page)),
+				Boolean.match({onFalse: () => reader.held, onTrue: () => before})
+			),
+			inView: turned.next.inView,
+			page: turned.index,
+			pending
+		}
 	})
 }
 
@@ -157,9 +169,14 @@ export function visibleSaves<Model extends ChaptersModel>(model: Model) {
 	const loaded = HashSet.intersection(model.loaded, HashSet.fromIterable(stripesOf(reading)))
 	const active = reading.turns[reading.turn] ?? []
 	const ready = !Array.isReadonlyArrayEmpty(active) && Array.every(active, index => HashSet.has(loaded, index))
+	// Once the turn is drawn, the page held for it has done its work.
+	const settled = Boolean.match(ready && !Array.isReadonlyArrayEmpty(model.reader.held), {
+		onFalse: () => model,
+		onTrue: () => ({...model, reader: {...model.reader, held: []}})
+	})
 	if (!ready || Array.isReadonlyArrayEmpty(model.reader.pending)) {
-		if (HashSet.size(loaded) === HashSet.size(model.loaded)) return {model, ready, updates: []}
-		return {model: {...model, loaded}, ready, updates: []}
+		if (HashSet.size(loaded) === HashSet.size(model.loaded)) return {model: settled, ready, updates: []}
+		return {model: {...settled, loaded}, ready, updates: []}
 	}
 	const finished = Array.reduce(model.reader.pending, model.reader.finished, (done, update) =>
 		Boolean.match(update.position.done, {
@@ -168,7 +185,7 @@ export function visibleSaves<Model extends ChaptersModel>(model: Model) {
 		})
 	)
 	return {
-		model: {...model, loaded, reader: {...model.reader, finished, pending: []}},
+		model: {...settled, loaded, reader: {...settled.reader, finished, pending: []}},
 		ready,
 		updates: model.reader.pending
 	}
@@ -199,6 +216,35 @@ export function imageOf<Model extends ChaptersModel>(
 			onTrue: () => HashSet.add(model.widePages, image.src)
 		})
 	}
+}
+
+// The pages of a turn, each with where it lies in a spread and whether it has decoded.
+function pagesOf(
+	model: ChaptersModel,
+	reading: ReturnType<typeof chapterView>,
+	indexes: readonly number[],
+	visible: boolean
+) {
+	return Array.getSomes(
+		Array.map(indexes, (index, place) =>
+			Option.map(Option.fromUndefinedOr(reading?.pages[index]), page => ({
+				...page,
+				aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(0.71))),
+				failed: HashSet.has(model.failed, page.src),
+				index,
+				loaded: HashSet.has(model.loaded, index),
+				side: Boolean.match(indexes.length < 2, {
+					onFalse: () =>
+						Boolean.match(place === 1, {
+							onFalse: Function.constant('right' as const),
+							onTrue: Function.constant('left' as const)
+						}),
+					onTrue: Function.constant('single' as const)
+				}),
+				visible
+			}))
+		)
+	)
 }
 
 export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: boolean) {
@@ -298,30 +344,17 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.
 		turns: Array.map(reading?.turns ?? [], (indexes, at) => ({
 			current: at === turn,
+			// While the shown turn decodes, the last page drawn whole stays under it.
+			held: Boolean.match(
+				at === turn &&
+					!Array.every(indexes, index => HashSet.has(model.loaded, index)) &&
+					!Array.some(indexes, index => HashSet.has(model.failed, reading?.pages[index]?.src ?? '')),
+				{onFalse: Array.empty<never>, onTrue: () => pagesOf(model, reading, model.reader?.held ?? [], false)}
+			),
 			key: `${indexes[0]}`,
 			pages: Boolean.match(at >= turn - 1 && at <= turn + 2, {
 				onFalse: Array.empty<never>,
-				onTrue: () =>
-					Array.getSomes(
-						Array.map(indexes, (index, place) =>
-							Option.map(Option.fromUndefinedOr(reading?.pages[index]), page => ({
-								...page,
-								aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(0.71))),
-								failed: HashSet.has(model.failed, page.src),
-								index,
-								loaded: HashSet.has(model.loaded, index),
-								side: Boolean.match(indexes.length < 2, {
-									onFalse: () =>
-										Boolean.match(place === 1, {
-											onFalse: Function.constant('right' as const),
-											onTrue: Function.constant('left' as const)
-										}),
-									onTrue: Function.constant('single' as const)
-								}),
-								visible: at === turn
-							}))
-						)
-					)
+				onTrue: () => pagesOf(model, reading, indexes, at === turn)
 			})
 		})),
 		waiting,

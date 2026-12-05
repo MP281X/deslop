@@ -9,6 +9,7 @@ import {recycled} from '@deslop/components/native/recycled'
 import {pulledList} from '@deslop/components/native/refresh'
 import {NO_SEPARATOR} from '@deslop/components/native/row-action'
 import type {Scheme} from '@deslop/components/styles'
+import {palettes} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
 
 import type {OpmScreen} from '#app'
@@ -252,7 +253,6 @@ export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Schem
 		if (screen.chapters.query === '') return unavailable(system, 'No chapters')
 		return unavailable(system, 'No chapters match', 'Clear filter', screen.clearSearch)
 	}
-	const yellow = systemColor(scheme, YELLOW)
 	const keys = Array.map(screen.chapters.rows, chapter => [chapter.data.id])
 	return recycled(
 		h,
@@ -314,15 +314,23 @@ export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Schem
 										{$type: 'lineLimit', limit: 1},
 										...Boolean.match(chapter.active, {
 											onFalse: Array.empty,
-											onTrue: () => [{$type: 'foregroundStyle', style: {color: yellow, type: 'color'}}]
+											onTrue: () => [
+												{$type: 'foregroundStyle', style: {color: palettes[scheme].accent.opm, type: 'color'}}
+											]
 										})
 									]),
+								chapter.arc !== '' &&
+									system
+										.Text<never>()
+										.prop('text', chapter.arc)
+										.prop('modifiers', [
+											{$type: 'font', textStyle: 'caption'},
+											{$type: 'lineLimit', limit: 1},
+											SECONDARY
+										]),
 								system
 									.Text<never>()
-									.prop(
-										'text',
-										Boolean.match(chapter.date === '', {onFalse: () => chapter.date, onTrue: () => chapter.state})
-									)
+									.prop('text', pipe([chapter.date, chapter.state], Array.filter(String.isNonEmpty), Array.join(' · ')))
 									.prop('modifiers', [{$type: 'font', textStyle: 'caption'}, {$type: 'lineLimit', limit: 1}, SECONDARY])
 							),
 						system

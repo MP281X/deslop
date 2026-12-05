@@ -32,6 +32,8 @@ const ReadingState = Schema.Struct({
 	edge: Schema.Boolean,
 	expired: Schema.Boolean,
 	finished: Schema.HashSet(ChapterNumber),
+	// The pages of the last turn that was drawn whole, kept on screen where a turn's pages have not decoded yet.
+	held: Schema.Array(Schema.Natural),
 	inView: Schema.Option(ChapterNumber),
 	page: Schema.UndefinedOr(Schema.Natural),
 	pending: Schema.Array(ReadingTurn),
@@ -106,6 +108,7 @@ const initialReader = ReadingState.make({
 	edge: false,
 	expired: false,
 	finished: HashSet.empty(),
+	held: [],
 	inView: Option.none(),
 	page: undefined,
 	pending: [],
@@ -231,6 +234,7 @@ export function refreshArt<Model extends ChaptersModel>(model: Model) {
 		...reset,
 		reader: {
 			...reader,
+			held: [],
 			page,
 			pending: Array.filter(reader.pending, turn => keyOf(turn.position) !== key),
 			strip: [chapter, ...Array.drop(reader.strip, 1)]

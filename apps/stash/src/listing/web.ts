@@ -158,7 +158,17 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 					},
 					search: cells.search,
 					toggle: cells.toggle,
-					toolbar: cells.toolbar
+					// The open note's actions are cells of the header too.
+					toolbar: {
+						actions: [
+							...(cells.toolbar?.actions ?? []),
+							...Boolean.match(screen.detail !== undefined && read === undefined && !screen.composing, {
+								onFalse: Array.empty,
+								onTrue: () => screen.detailActions
+							})
+						],
+						choose: screen.choose
+					}
 				}),
 			list: {
 				commands: Array.map(
