@@ -37,6 +37,9 @@ struct FlightArc: View {
       Text(label)
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(.secondary)
+        .lineLimit(1)
+        // Between the plane's widest reach at either foot, so a long label gives way rather than run under it.
+        .frame(maxWidth: width - 96)
         .position(x: width / 2, y: sky + 8)
     }
     .accessibilityElement(children: .ignore)

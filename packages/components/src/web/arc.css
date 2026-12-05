@@ -55,6 +55,9 @@
 	left: 50%;
 	position: absolute;
 	top: 56%;
+	max-width: calc(100% - 64px);
+	overflow: hidden;
+	text-overflow: ellipsis;
 	transform: translateX(-50%);
 	white-space: nowrap;
 }
