@@ -2,7 +2,7 @@ import 'react-native/Libraries/Core/setUpXHR'
 
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Array, Boolean, Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String, pipe} from 'effect'
+import {Boolean, Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String, pipe} from 'effect'
 
 import {Atom} from 'effect/reactivity'
 import {Router} from 'effect/ui'
@@ -19,7 +19,6 @@ import {
 } from 'expo-notifications'
 import type {NotificationResponse} from 'expo-notifications'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
-import {Alert} from 'react-native'
 import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
@@ -34,18 +33,15 @@ import {TripsApp} from '#app'
 
 import {Handset} from '#board/screen.ts'
 import type {Tap} from '#board/screen.ts'
-import {activity, nativeCall, decodeReply, modal, clipboard, chooseTicket} from '#capture/screen.ts'
+import {activity, nativeCall, decodeReply, modal, clipboard, chooseTicket, copiedText} from '#capture/screen.ts'
 import {FlightId, Place} from '#flights/contract.ts'
-import type {TravelMinutes} from '#flights/contract.ts'
-import {directionsTo, rideTo, travelLabel} from '#flights/shared.ts'
+import {directionsTo, rideTo} from '#flights/shared.ts'
 import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
 import {indexed} from '#itinerary/iphone.ts'
 import {AirportPrompt} from '#itinerary/screen.ts'
 import {PushPhone} from '#push/screen.ts'
 import {keychainGroup, scheme, sessionKey, sessionService} from '#push/shared.ts'
 import {nativeWorkspace} from '#workspace/iphone.ts'
-
-const PROMPT_MINUTES = [30, 45, 60, 90, 120, 150, 180]
 
 const origins = iphoneOrigins('trips')
 
@@ -119,36 +115,7 @@ const front = Effect.suspend(() => {
 	return Effect.asVoid(Stream.runHead(activation))
 })
 
-const airportPrompt = Layer.succeed(AirportPrompt, {
-	ask: question =>
-		modal.withPermit(
-			Effect.andThen(
-				front,
-				Effect.uninterruptible(
-					Effect.callback<Option.Option<TravelMinutes>>(resume => {
-						Alert.alert(
-							`How long does it take to get to ${question.city} airport?`,
-							`Trips tells you when to leave for flights from ${question.airport}: an hour before departure at the airport, less this trip.`,
-							[
-								...Array.map(PROMPT_MINUTES, minutes => ({
-									onPress: () => resume(Effect.succeedSome(minutes)),
-									text: travelLabel(minutes)
-								})),
-								{
-									onPress: () => {
-										resume(Effect.succeedNone)
-									},
-									style: 'cancel',
-									text: 'Not Now'
-								}
-							]
-						)
-					})
-				)
-			)
-		),
-	ready: modal.withPermit(front)
-})
+const airportPrompt = Layer.succeed(AirportPrompt, {ready: modal.withPermit(front)})
 
 const alerts = Stream.callback<{value: string}>(
 	Effect.fnUntraced(function* (queue) {
@@ -269,6 +236,7 @@ const layerActions = Layer.succeed(Handset, {
 		nativeCall(() => notificationAsync(NotificationFeedbackType.Success), 'Haptic unavailable'),
 		{log: 'Warn', message: 'iOS could not play the success cue'}
 	),
+	copiedText,
 	notifications,
 	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
 	paste: Stream.empty,
@@ -280,10 +248,6 @@ const layerActions = Layer.succeed(Handset, {
 			decodeReply(PushPhone, 'iOS did not name this iPhone.')
 		),
 		starts
-	}),
-	reopenDefault: Effect.gen(function* () {
-		if (getLastNotificationResponse() !== null) return false
-		return (yield* Effect.promise(() => Linking.getInitialURL())) === null
 	})
 })
 

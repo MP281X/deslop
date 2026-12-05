@@ -28,10 +28,13 @@ struct JourneyActivity: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     if let island {
                         VStack(alignment: .leading, spacing: 3) {
-                            Label(island.title, systemImage: "airplane")
-                                .font(.system(size: 14, weight: .bold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
+                            HStack(spacing: 6) {
+                                TripsMark(size: 20)
+                                Text(island.title)
+                                    .font(.system(size: 14, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
                             if let detail = island.detail {
                                 Text(detail).foregroundStyle(.secondary)
                             }
@@ -55,9 +58,7 @@ struct JourneyActivity: Widget {
                 }
             } compactLeading: {
                 if island != nil {
-                    Image(systemName: "airplane")
-                        .font(.system(size: 14, weight: .semibold))
-                        .accessibilityLabel("Trips")
+                    TripsMark(size: 22)
                 } else {
                     journey?.location
                 }
@@ -74,18 +75,35 @@ struct JourneyActivity: Widget {
                     journey?.ring
                 }
             } minimal: {
-                journey?.ring
+                if island != nil {
+                    TripsMark(size: 20)
+                } else {
+                    journey?.ring
+                }
             }
             .widgetURL(context.attributes.url.flatMap(URL.init(string:)))
         }
     }
 }
 
+// The Trips mark on the neutral tile every logo sits on.
+private struct TripsMark: View {
+    let size: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+            .fill(Color(white: 0.17))
+            .frame(width: size, height: size)
+            .overlay { Image("TripsMark").resizable().interpolation(.none).padding(size * 0.1) }
+            .accessibilityLabel("Trips")
+    }
+}
+
 private struct Journey {
-    static let warning = Color(red: 1, green: 158 / 255, blue: 59 / 255)
-    static let background = Color(red: 9 / 255, green: 9 / 255, blue: 11 / 255)
-    private let plain = Color(red: 250 / 255, green: 250 / 255, blue: 250 / 255)
-    private let gray = Color(red: 159 / 255, green: 159 / 255, blue: 169 / 255)
+    static let warning = Color(red: 1, green: 210 / 255, blue: 10 / 255)
+    static let background = Color.black
+    private let plain = Color(red: 244 / 255, green: 244 / 255, blue: 244 / 255)
+    private let gray = Color(red: 170 / 255, green: 170 / 255, blue: 177 / 255)
 
     private let props: Props
 
@@ -115,9 +133,12 @@ private struct Journey {
 
     func what(_ size: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            label(props.label)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                TripsMark(size: 18)
+                label(props.label)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(props.value)
                     .font(.system(size: size, weight: .bold))
@@ -253,7 +274,7 @@ private struct Journey {
 
     private func tint(_ tone: Tone) -> Color {
         switch tone {
-        case .bad: Color(red: 1, green: 100 / 255, blue: 103 / 255)
+        case .bad: Color(red: 1, green: 129 / 255, blue: 122 / 255)
         case .warn: Self.warning
         case .good, .info, .plain: plain
         }

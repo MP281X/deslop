@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Schema} from 'effect'
 
-import {SavedTrips, flightRoute, restoreTrips, savedTrips} from './contract.ts'
+import {SavedTrips, restoreTrips, savedTrips} from './contract.ts'
 import {travelQuestion} from './screen.ts'
 
 import {Board, FlightId, Flight, FlightTracking, Place, PlaceCode} from '#flights/contract.ts'
@@ -84,7 +84,11 @@ const EXPIRED = leg('103', NEWARK, ROME, '2026-11-22T21:00:00Z', '2026-11-22T23:
 
 it('offers the first upcoming journey’s departure airport, not a connection or an expired departure', () => {
 	const board = Schema.decodeSync(Board)({flights: [CONNECTION, EXPIRED, FIRST], travel: []})
-	assert.deepStrictEqual(travelQuestion(board, NOW, []), {airport: PlaceCode.make('FCO'), city: 'Rome'})
+	assert.deepStrictEqual(travelQuestion(board, NOW, []), {
+		airport: PlaceCode.make('FCO'),
+		city: 'Rome',
+		minutes: undefined
+	})
 	assert.isUndefined(travelQuestion(board, DateTime.makeUnsafe('2026-11-23T12:00:00Z'), []))
 })
 
@@ -116,8 +120,7 @@ it('keeps the flight and drops every passenger field from a saved copy', () => {
 		],
 		travel: []
 	})
-	const route = flightRoute(FlightId.make(FIRST.id))
-	const copy = savedTrips(board, route)
+	const copy = savedTrips(board)
 	assert.deepStrictEqual(Schema.encodeSync(SavedTrips)(copy).board.flights, [
 		{
 			airline: FIRST.airline,
@@ -132,16 +135,8 @@ it('keeps the flight and drops every passenger field from a saved copy', () => {
 		}
 	])
 	const restored = restoreTrips(copy)
-	assert.deepStrictEqual(restored.route, Option.some(route))
 
-	const pass = boardingPass(
-		Option.getOrThrow(Array.head(restored.board.flights)),
-		restored.board.flights,
-		NOW,
-		[],
-		false
-	)
+	const pass = boardingPass(Option.getOrThrow(Array.head(restored.flights)), restored.flights, NOW, [], false)
 	assert.deepStrictEqual(pass.travellers, [])
 	assert.strictEqual(pass.status?.text, 'Cancelled')
-	assert.strictEqual(savedTrips({flights: [], travel: []}, route).path, '/')
 })

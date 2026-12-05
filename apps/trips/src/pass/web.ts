@@ -1,64 +1,23 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Boolean} from 'effect'
 
-import {colors, styles} from '@deslop/components/styles'
-import {NamedActions} from '@deslop/components/web/components'
+import type {SheetOptions} from '@deslop/components/model'
+import {styles, workbenchStyles} from '@deslop/components/styles'
+import {webStyle} from '@deslop/components/web'
 
 import type {TripsScreen} from '#app'
 
-import {MARKS} from './screen.ts'
+import {dayFacts} from './screen.ts'
 import type {BoardingPass} from './screen.ts'
 
-import {ACROSS, COLUMN, END, START, present, when} from '#itinerary/shared.ts'
-import {dot, figure, flightRow, travelNotice} from '#itinerary/web.ts'
+import {travelOptions} from '#flights/shared.ts'
+import type {TravelQuestion} from '#itinerary/screen.ts'
+import {COLUMN, END, START, present, when} from '#itinerary/shared.ts'
+import {flightRow, section, travelNotice} from '#itinerary/web.ts'
 import type {WebHost, WebLeaf, WebUi} from '#itinerary/web.ts'
 
-// A line drawing as a template mask, in the secondary colour.
-function mark(host: WebHost, ui: WebUi, source: string, size: number) {
-	return ui.view(
-		host,
-		{
-			decorative: true,
-			style: {
-				backgroundColor: colors.secondary,
-				flexShrink: 0,
-				height: size,
-				mask: `url("${source}") center / contain no-repeat`,
-				width: size
-			}
-		},
-		[]
-	)
-}
-
-// Two sides of the pass, the first from the start and the second to the end, over one rule.
-function strip(
-	host: WebHost,
-	ui: WebUi,
-	parts: {centre?: WebLeaf; end: readonly WebLeaf[]; start: readonly WebLeaf[]}
-) {
-	return ui.view(
-		host,
-		{
-			style: {
-				...ACROSS,
-				borderBottomColor: colors.rule,
-				borderBottomStyle: 'solid',
-				borderBottomWidth: 1,
-				gap: 12,
-				justifyContent: 'space-between',
-				paddingBottom: 12
-			}
-		},
-		[
-			ui.view(host, {style: {...COLUMN, ...START, flex: 1, minWidth: 0}}, parts.start),
-			...Option.toArray(Option.fromUndefinedOr(parts.centre)),
-			ui.view(host, {style: {...COLUMN, ...END, flex: 1, minWidth: 0, textAlign: 'right'}}, parts.end)
-		]
-	)
-}
-
-function airport(host: WebHost, ui: WebUi, at: BoardingPass['from']) {
-	return [
+// An airport's code large with its time, city and name under it, lined up to the side the airport is on.
+function airport(host: WebHost, ui: WebUi, at: BoardingPass['from'], side: typeof END | typeof START) {
+	return ui.view(host, {style: {...COLUMN, ...side, flex: 1, minWidth: 0}}, [
 		ui.text(host, styles.heading, at.code),
 		ui.text(host, styles.title, at.time),
 		ui.text(
@@ -67,150 +26,75 @@ function airport(host: WebHost, ui: WebUi, at: BoardingPass['from']) {
 			Boolean.match(at.city === at.name, {onFalse: () => `${at.city} · ${at.name}`, onTrue: () => at.name})
 		),
 		...present(at.moved?.was, was => ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, was))
-	]
+	])
 }
 
-// The flight's pass: the gate and boarding, the route, who sits where and what is next.
-export function boardingPassView(host: WebHost, ui: WebUi, screen: TripsScreen, pass: BoardingPass) {
-	const links = pipe(
-		screen.detailToolbar,
-		Array.flatMap(action => action.menu),
-		Array.filter(item => item.id === 'directions' || item.id === 'ride')
-	)
-	const half = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(screen.halfStep), step =>
-			figure(
+// The sheet that asks how long the way to an airport takes: the times as one choice, the saved one marked, and the airport named.
+export function timeSheet(host: WebHost, ui: WebUi, screen: TripsScreen, question: TravelQuestion) {
+	return {
+		actions: [],
+		body: [
+			host.label.style({...webStyle(workbenchStyles.line), alignItems: 'center', display: 'flex', gap: '8px'}).children(
+				`Time to ${question.city} airport`,
+				screen
+					.chooseTime(host.select, 'change')
+					.class('design-field')
+					.style(webStyle(workbenchStyles.field))
+					.disabled(screen.pending)
+					.value(`${question.minutes ?? ''}`)
+					.children(
+						...when(question.minutes === undefined, () =>
+							host.option.key('none').attrs({disabled: '', hidden: '', value: ''}).children('Choose a time')
+						),
+						Array.map(travelOptions(question.minutes), option =>
+							host.option.key(`${option.minutes}`).attr('value', `${option.minutes}`).children(option.label)
+						)
+					)
+			),
+			ui.caption(
 				host,
-				ui,
-				step.hero,
-				{block: 12, inline: 0},
-				Option.getOrUndefined(step.line),
-				Boolean.match(pass.toAirport, {onFalse: Array.empty, onTrue: () => travelNotice(host, ui, screen)})
+				`Trips tells you when to leave for flights from ${question.airport}: an hour before departure at the airport, less this trip.`
 			)
-		)
-	)
-	const routeRule = ui.view(host, {decorative: true, style: {backgroundColor: colors.rule, height: 1, width: 40}}, [])
-	const facts = Array.filter(pass.facts, fact => fact.value !== '—')
-	const gate = Array.findFirst(facts, fact => fact.label === 'Gate')
-	const terminal = Array.findFirst(facts, fact => fact.label === 'Terminal')
-	const seats = Array.filter(facts, fact => fact.label === 'Seat' || fact.label === 'Group')
-	const boarding = pass.boarding
-	const detail = Boolean.match(boarding.estimated, {
-		onFalse: () =>
-			Option.match(Option.fromUndefinedOr(boarding.left), {
-				onNone: Function.constant('Boarding'),
-				onSome: left => `Boards ${left}`
-			}),
-		onTrue: Function.constant('Estimated boarding')
-	})
+		],
+		dismiss: screen.dismiss,
+		label: `${question.city} airport`,
+		open: true,
+		toolbar: {actions: [{id: 'close', label: 'Not now', symbol: 'xmark'}], choose: screen.toolbar.choose}
+	} satisfies SheetOptions<WebLeaf>
+}
+
+// The flight's pass: the airline and flight number as its one heading, how it stands, the route, the day's facts, then the onward leg and who sits where.
+export function boardingPassView(host: WebHost, ui: WebUi, screen: TripsScreen, pass: BoardingPass) {
+	const day = dayFacts(pass, pass.countdown)
 	return [
-		...Option.toArray(
-			Option.map(Option.fromUndefinedOr(half), step =>
-				host.div.class('design-boarding-pass-half').children(step, NamedActions(host, links, screen.toolbar.choose))
-			)
-		),
-		host.div
-			.class('design-ticket-layout')
-			.attr(
-				'data-half-step',
-				Boolean.match(half !== undefined, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
-			)
+		host.article
+			.attr('aria-label', `${pass.airline} ${pass.flightNumber}`)
+			.style({...COLUMN, gap: '16px', maxWidth: '960px', width: '100%'})
 			.children(
-				host.div.children(
-					[
-						ui.view(host, {style: {...COLUMN, gap: 12, maxWidth: 960, width: '100%'}}, [
-							strip(host, ui, {
-								end: [
-									ui.text(host, styles.heading, boarding.time),
-									ui.text(host, styles.line, detail),
-									...present(boarding.was, was =>
-										ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, was)
-									)
-								],
-								start: [
-									ui.text(host, styles.line, 'Gate'),
-									ui.view(host, {style: {...ACROSS, gap: 8}}, [
-										mark(host, ui, MARKS.gate, 18),
-										ui.text(
-											host,
-											styles.headline,
-											Option.match(gate, {onNone: Function.constant('—'), onSome: fact => fact.value})
-										)
-									]),
-									...present(Option.getOrUndefined(terminal), fact => ui.caption(host, `Terminal ${fact.value}`))
-								]
-							}),
-							strip(host, ui, {
-								centre: ui.view(host, {style: {...ACROSS, gap: 8}}, [
-									routeRule,
-									mark(host, ui, MARKS.plane, 16),
-									routeRule
-								]),
-								end: airport(host, ui, pass.to),
-								start: airport(host, ui, pass.from)
-							}),
-							...Array.map(pass.travellers, person =>
-								ui.view(host, {key: person.item.id, style: {...ACROSS, flexWrap: 'wrap', gap: 8}}, [
-									mark(host, ui, MARKS.seat, 16),
-									...present(person.item.trailing, seat => ui.text(host, styles.title, seat)),
-									ui.text(
-										host,
-										{
-											...styles.line,
-											color: Boolean.match(person.item.problem === undefined, {
-												onFalse: Function.constant(colors.error),
-												onTrue: Function.constant(colors.secondary)
-											})
-										},
-										pipe(
-											[person.item.title, person.item.problem?.reason ?? person.item.line],
-											Array.filter(text => text !== ''),
-											Array.join(' · ')
-										)
-									)
-								])
-							),
-							...when(Array.isReadonlyArrayEmpty(pass.travellers) && Array.isReadonlyArrayNonEmpty(seats), () =>
-								ui.view(host, {style: {...ACROSS, gap: 8}}, [
-									mark(host, ui, MARKS.seat, 16),
-									ui.text(
-										host,
-										styles.title,
-										pipe(
-											seats,
-											Array.map(fact => `${fact.label} ${fact.value}`),
-											Array.join(' · ')
-										)
-									)
-								])
-							),
-							...present(pass.connection, connection => flightRow(host, ui, screen, connection, {wide: false})),
-							...present(pass.status, status =>
-								ui.view(host, {style: {...ACROSS, gap: 6}}, [
-									...present(status.problem, problem => dot(host, ui, colors[problem])),
-									ui.text(host, styles.line, status.text)
-								])
-							),
-							...present(pass.aircraft, name => ui.caption(host, name)),
-							...present(pass.incoming, incoming => flightRow(host, ui, screen, incoming, {wide: false})),
-							...when(pass.toAirport, () =>
-								ui.view(host, {style: {...COLUMN, gap: 4}}, [
-									ui.text(host, styles.line, `${pass.hero.label} · ${pass.hero.value} · ${pass.hero.right}`),
-									...present(Option.getOrUndefined(pass.hero.was), was =>
-										ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, was)
-									),
-									...present(pass.note, note => ui.caption(host, note)),
-									...travelNotice(host, ui, screen)
-								])
-							),
-							...pipe(
-								pass.steps,
-								Array.filter(step => step.item.id === 'inbound'),
-								Array.map(step => flightRow(host, ui, screen, step, {wide: false}))
-							)
-						])
-					],
-					NamedActions(host, links, screen.toolbar.choose)
+				ui.headline(host, {line: pass.line, title: `${pass.airline} · ${pass.flightNumber}`}),
+				...present(pass.status, state =>
+					ui.status(host, {label: state.text, presentation: 'led', tone: state.problem ?? 'identity'})
+				),
+				ui.view(host, {style: {alignItems: 'flex-start', display: 'flex', gap: 12, justifyContent: 'space-between'}}, [
+					airport(host, ui, pass.from, START),
+					airport(host, ui, pass.to, END)
+				]),
+				...ui.facts(host, {values: day.facts}),
+				...Array.map(day.late, reason => ui.status(host, {label: reason, presentation: 'led', tone: 'warning'})),
+				...present(pass.aircraft, name => ui.caption(host, name)),
+				...present(pass.note, note => ui.caption(host, note)),
+				...Boolean.match(pass.toAirport, {onFalse: Array.empty, onTrue: () => travelNotice(host, ui, screen)}),
+				...present(pass.incoming, found => flightRow(host, ui, screen, found, {wide: false})),
+				...present(pass.connection, found =>
+					section(host, ui, 'Then', [flightRow(host, ui, screen, found, {connection: true, wide: false})])
+				),
+				...when(Array.isReadonlyArrayNonEmpty(pass.travellers), () =>
+					section(
+						host,
+						ui,
+						'Travellers',
+						Array.map(pass.travellers, item => flightRow(host, ui, screen, item, {wide: false}))
+					)
 				)
 			)
 	]

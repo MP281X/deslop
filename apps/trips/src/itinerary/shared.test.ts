@@ -11,6 +11,7 @@ import {boardOf, openedFlight, pastOf, tripsOf} from '#connections/shared.ts'
 import {FlightId, Flight, Place, PlaceCode, TravelTime} from '#flights/contract.ts'
 import type {FlightTracking} from '#flights/contract.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
+import {dayAt} from '#itinerary/screen.ts'
 import {boardingPass} from '#pass/screen.ts'
 import {alertsOf} from '#push/policy.ts'
 
@@ -222,12 +223,12 @@ it.effect(
 		const all = [gate, SECOND]
 		yield* TestClock.setTime(DateTime.toEpochMillis(at('08:26')))
 		const boundary = yield* DateTime.now
-		assert.strictEqual(boardingPass(gate, all, boundary, []).hero.value, 'E38')
+		assert.strictEqual(dayAt(gate, all, boundary, []).hero.value, 'E38')
 		assert.isTrue(Option.exists(nextBoardOf(all, boundary), board => board.hero.value === 'E38 · 09:30'))
 		assert.deepStrictEqual(nextGateExpiry(all, boundary), Option.some(DateTime.addDuration(boundary, '1 millis')))
 		yield* TestClock.adjust('1 millis')
 		const expired = yield* DateTime.now
-		assert.strictEqual(boardingPass(gate, all, expired, []).hero.value, 'Not yet')
+		assert.strictEqual(dayAt(gate, all, expired, []).hero.value, 'Not yet')
 		assert.isTrue(Option.exists(nextBoardOf(all, expired), board => board.hero.value === '09:30'))
 		assert.deepStrictEqual(nextGateExpiry(all, expired), Option.none())
 		assert.isFalse(Array.some(alertsOf(gate, expired, {flights: all, travel: []}), alert => alert.category === 'gate'))
@@ -272,10 +273,10 @@ it('gives the next flight the lead once an overdue airborne report expires, with
 	assert.strictEqual(Option.getOrUndefined(boardOf(connected, now))?.id, onward.id)
 	assert.strictEqual(Option.getOrUndefined(nextHero(connected, now, []))?.label, 'Gate for FR 207')
 	assert.strictEqual(openedFlight(connected, {day: true, id: overdue.id}, now), onward.id)
-	const pass = boardingPass(overdue, connected, now, [])
-	assert.strictEqual(pass.hero.label, 'Lands in London')
-	assert.strictEqual(pass.hero.right, 'estimate passed')
-	assert.strictEqual(pass.status?.text, 'Updated 01:44')
+	const day = dayAt(overdue, connected, now, [])
+	assert.strictEqual(day.hero.label, 'Lands in London')
+	assert.strictEqual(day.hero.right, 'estimate passed')
+	assert.strictEqual(boardingPass(overdue, connected, now, []).status?.text, 'Updated 01:44')
 	assert.deepStrictEqual(pastOf(connected, now), [])
 
 	const recent = {...overdue, live: tracking({checkedAt: at('04:16'), state: 'airborne'})}
@@ -294,7 +295,7 @@ it('keeps the onward flight but stops quoting a change time after the inbound di
 	const now = at('10:00')
 	assert.strictEqual(openedFlight(all, {day: true, id: SECOND.id}, now), diverted.id)
 	assert.strictEqual(boardingPass(diverted, all, now, []).connection?.item.title, 'Connection at risk')
-	assert.strictEqual(boardingPass(SECOND, all, now, []).hero.value, 'Unknown')
+	assert.strictEqual(dayAt(SECOND, all, now, []).hero.value, 'Unknown')
 	assert.isTrue(Option.exists(nextBoardOf(all, now), found => found.hero.value === 'Unknown'))
 	assert.isFalse(
 		Array.some(alertsOf(SECOND, now, {flights: all, travel: []}), alert => alert.category === 'connection')

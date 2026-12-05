@@ -56,7 +56,6 @@ export const CvActions = Component.define({
 			el.on(event, payload =>
 				pipe(
 					Match.value(identify(payload)),
-					Match.when('home', () => Message.ShowProfile()),
 					Match.when('print', () => Message.OpenedLink({url: p.props.printUrl})),
 					Match.orElse(Function.constUndefined)
 				)

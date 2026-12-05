@@ -15,6 +15,7 @@ import {
 } from 'effect'
 
 import {Subscription} from 'effect/ui'
+import type {View} from 'effect/ui'
 
 import type {Absent, PaletteAction, RowData, Selection, SymbolName} from '@deslop/components/model'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
@@ -32,8 +33,8 @@ import {
 import type {Hero} from './shared.ts'
 
 import {dateOf, flightIndex, journeyOf, pastOf, tripsOf} from '#connections/shared.ts'
-import {PlaceCode, TravelTime} from '#flights/contract.ts'
-import type {Board, Flight, FlightId, FlightList, TravelMinutes} from '#flights/contract.ts'
+import {PlaceCode, TravelMinutes} from '#flights/contract.ts'
+import type {Board, Flight, FlightId, FlightList, TravelTime} from '#flights/contract.ts'
 import {
 	airborneReportExpired,
 	airportByOf,
@@ -103,6 +104,16 @@ export function flightDestination(selection: Selection, flightRow: FlightRow, fr
 				}) satisfies PaletteAction
 		)
 	)
+}
+
+// Opens a flight in place of the one open, or, from a connection, over it so Back returns to it.
+export function selectFlight(
+	screen: {readonly connect: View.Part<string, [event: string, id: string]>; readonly selection: Selection},
+	id: FlightId,
+	connection: boolean
+): Selection['select'] {
+	if (connection) return (el, event) => screen.connect(el, event, id)
+	return (el, event) => screen.selection.select(el, event, id)
 }
 
 // An airport's code, or its city when the ticket names none.
@@ -207,16 +218,6 @@ function directoryFlight(flight: Flight, now: DateTime.Utc, isPast: boolean) {
 	}
 }
 
-export function airportByRow(flight: Flight) {
-	return row(
-		'airport-by',
-		'At the airport by',
-		'An hour before departure',
-		clockIn(airportByOf(flight), flight.from.timeZone),
-		{glyph: 'location'}
-	)
-}
-
 export function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
 	const journey = Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)
 	const index = pipe(
@@ -269,7 +270,15 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 				Array.head(trips),
 				Option.flatMap(trip => Array.head(trip.rows)),
 				Option.filter(found => dayAt(found.flight, flights, now, travel).toAirport),
-				Option.map(found => airportByRow(found.flight))
+				Option.map(found =>
+					row(
+						'airport-by',
+						'At the airport by',
+						'An hour before departure',
+						clockIn(airportByOf(found.flight), found.flight.from.timeZone),
+						{glyph: 'location'}
+					)
+				)
 			)
 		),
 		coming,
@@ -334,7 +343,12 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 
 export type TravelQuestion = typeof TravelQuestion.Type
 
-export const TravelQuestion = Schema.Struct({airport: PlaceCode, city: Schema.String})
+// The airport whose time to it is asked, and the time saved for it, if any.
+export const TravelQuestion = Schema.Struct({
+	airport: PlaceCode,
+	city: Schema.String,
+	minutes: Schema.UndefinedOr(TravelMinutes)
+})
 
 export function travelQuestion(board: Board, now: DateTime.Utc, asked: readonly PlaceCode[]) {
 	return pipe(
@@ -345,51 +359,27 @@ export function travelQuestion(board: Board, now: DateTime.Utc, asked: readonly 
 				Option.filter(airport => !Array.contains(asked, airport)),
 				Option.filter(() => !cancelledOf(journey[0]) && DateTime.isLessThan(now, airportByOf(journey[0]))),
 				Option.filter(() => Option.isNone(travelTo(journey[0], board.travel))),
-				Option.map(airport => ({airport, city: cityOf(journey[0].from)}))
+				Option.map(airport => ({airport, city: cityOf(journey[0].from), minutes: undefined}))
 			)
 		),
 		Option.getOrUndefined
 	)
 }
 
-export class AirportPrompt extends Context.Service<
-	AirportPrompt,
-	{
-		readonly ready: Effect.Effect<void>
-		readonly ask: (question: TravelQuestion) => Effect.Effect<Option.Option<TravelMinutes>>
-	}
->()('@deslop/trips/itinerary/screen/AirportPrompt') {}
+// The iPhone says when it can take a question: in front, and not under another prompt.
+export class AirportPrompt extends Context.Service<AirportPrompt, {readonly ready: Effect.Effect<void>}>()(
+	'@deslop/trips/itinerary/screen/AirportPrompt'
+) {}
 
-export function travelPrompts<M>(
-	message: {offer: (question: TravelQuestion) => M; answer: (row?: TravelTime) => M},
-	active?: TravelQuestion,
-	next?: TravelQuestion
-) {
-	const question = active ?? next
-	if (question === undefined) return undefined
-	// Keep the answering subscription even when the board changes under an open alert.
-	const stage = Boolean.match(active === undefined, {
-		onFalse: Function.constant('answer'),
-		onTrue: Function.constant('offer')
-	})
-	return Subscription.make('airport-travel', `${stage}:${question.airport}`, () =>
+export function travelPrompts<M>(offer: (question: TravelQuestion) => M, next?: TravelQuestion) {
+	if (next === undefined) return undefined
+	return Subscription.make('airport-travel', next.airport, () =>
 		Stream.unwrap(
 			Effect.map(
 				Effect.serviceOption(AirportPrompt),
 				Option.match({
 					onNone: () => Stream.empty,
-					onSome: host => {
-						if (active === undefined) return Stream.fromEffect(Effect.as(host.ready, message.offer(question)))
-						return Stream.fromEffect(
-							Effect.map(
-								host.ask(active),
-								Option.match({
-									onNone: () => message.answer(),
-									onSome: minutes => message.answer(TravelTime.make({airport: active.airport, minutes}))
-								})
-							)
-						)
-					}
+					onSome: host => Stream.fromEffect(Effect.as(host.ready, offer(next)))
 				})
 			)
 		)

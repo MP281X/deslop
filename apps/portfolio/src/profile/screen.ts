@@ -140,6 +140,7 @@ export const ProfileScreen = {
 	education: EDUCATION,
 	experience: EXPERIENCE,
 	languages: LANGUAGES,
+	legal: {full: `© 2026 ${name} · VAT ${PROFILE.vat}`, short: `© 2026 · VAT ${PROFILE.vat}`},
 	name,
 	profile: PROFILE,
 	projects: PROJECTS,
