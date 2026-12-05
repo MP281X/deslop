@@ -2,9 +2,14 @@
 // Pass this file's text plus `play([...steps])` to preview_evaluate while the tab records. Steps:
 // - 'Name' or {click: 'Name'} clicks the visible element with that accessible name, or a CSS selector (containing #, ., [, : or >).
 // - {type, into} types into a field, which must keep the text; {press} presses a key.
-// - {see} waits for text the step brings, never a timer. A click passes only if the address or a part of the page that was
-// still changes, a key also if focus moves; on a page that changes on its own, such as one with a clock, a step passes only
-// through a `see` in it: {click: 'Rename', see: 'New name', label: 'Open rename'}.
+// - {drag: 'Name', by: [dx, dy]} presses a mouse on the target, a range at its thumb, and lets go that many CSS pixels away;
+// {swipe: 'up', on: 'Name'} runs a finger across the middle of the target, or of the page without `on`, up, down, left or right;
+// {hold: 'Name', ms: 800} presses the target that long. None sends a click; a range follows the drag unless the app cancels the
+// press, and a swipe scrolls what the browser would, after a pointercancel, unless a touch-action forbids it.
+// - {see} waits for text the step brings, never a timer. A click or hold passes only if the address or a part of the page that
+// was still changes, a drag or hold also if the target's value or aria-valuenow changes, a swipe if what it crosses scrolls, a key if
+// focus moves; on a page that changes on its own, such as one with a clock, a step passes only through a `see` in it:
+// {click: 'Rename', see: 'New name', label: 'Open rename'}.
 // - Each step takes a `label` naming the action and field, never typed or private text.
 // - A step may take `add`, `chg` and `del`, each a CSS selector, a name or a list of them, for what it adds, changes or removes; a cut dashes them green, amber and red, `del` where it was before the tap.
 // A navigation ends the evaluation; the first failed step ends the run.
@@ -21,7 +26,7 @@ async function play(steps) {
 	document.documentElement.append(layer)
 	layer.showPopover()
 	const [cursor] = layer.children
-	/** @type {{parts: number[][], place: string, press: number, rect: number[]}[]} */
+	/** @type {{kind: string, parts: number[][], place: string, press: number, rect: number[]}[]} */
 	const taps = []
 	// The boxes of what the step removes, taken just before its tap.
 	/** @type {number[][]} */
@@ -129,56 +134,209 @@ async function play(steps) {
 		return `${within.getAttribute('role') || 'dialog'} ${ownLabel(within)}`.trim()
 	}
 	// The row around a target, so the cut doesn't slice through the text beside it.
-	/** @param {Element} element @param {DOMRect} rect */
-	function line(element, rect) {
+	/** @param {Element} element @param {number[]} box */
+	function line(element, box) {
 		const row = element.parentElement?.getBoundingClientRect()
 		// A `display: contents` parent has no box of its own.
-		if (!row || row.width === 0 || row.height > rect.height * 3) return []
+		if (!row || row.width === 0 || row.height > (box[3] - box[1]) * 3) return []
 		return [[row.left, row.top, row.right, row.bottom]]
 	}
-	/** @param {Element} element */
-	async function aim(element) {
+	/** @param {number[]} box */
+	function seen(box) {
+		return [Math.max(0, box[0]), Math.max(0, box[1]), Math.min(innerWidth, box[2]), Math.min(innerHeight, box[3])]
+	}
+	/** @param {number[]} box */
+	function spot(box) {
+		return {x: box[0] + Math.min((box[2] - box[0]) / 2, 80), y: box[1] + (box[3] - box[1]) * 0.6}
+	}
+	// Moves the cursor to `pointOf` the target's visible box and notes it as the step's tap of that kind.
+	/** @param {Element} element @param {string} kind @param {(box: number[]) => {x: number, y: number}} pointOf */
+	async function aim(element, kind, pointOf) {
 		element.scrollIntoView({block: 'nearest', inline: 'nearest'})
-		const rect = element.getBoundingClientRect()
-		const point = {x: rect.left + Math.min(rect.width / 2, 80), y: rect.top + rect.height * 0.6}
+		const box = seen(boxOf(element))
+		const point = pointOf(box)
 		layer.hidePopover()
 		layer.showPopover()
 		cursor.style.translate = `${point.x}px ${point.y}px`
 		await sleep(550)
-		const box = [rect.left, rect.top, rect.right, rect.bottom]
-		taps.push({parts: [box, ...line(element, rect)], place: placeOf(element), press: Date.now(), rect: box})
+		taps.push({kind, parts: [box, ...line(element, box)], place: placeOf(element), press: Date.now(), rect: box})
 		return point
 	}
 	function enabled(element) {
 		if (element.matches(':disabled, [aria-disabled="true"]')) throw new Error('target is disabled')
 	}
-	/** @param {Element} element @param {{x: number, y: number}} point */
-	function tap(element, point) {
-		// A synthetic click reaches any element, so what a real pointer would hit decides whether this one counts.
+	// A synthetic event reaches any element, so what a real pointer would hit decides whether this one counts, and it gets the events.
+	/** @param {Element} element @param {{x: number, y: number}} point @returns {Element} */
+	function struck(element, point) {
 		const hit = document.elementFromPoint(point.x, point.y)
 		if (!hit || !(element.contains(hit) || hit.contains(element))) {
 			throw new Error('target is covered or outside the visible area')
 		}
+		if (element.contains(hit)) return hit
+		return element
+	}
+	// Every event of a press goes to the element first pressed, as if it held the pointer, a mouse's with its compatibility event; returns whether the app let it proceed.
+	/** @param {Element} element @param {string} type @param {{x: number, y: number}} point @param {string} pointerType @param {boolean} mouse */
+	function send(element, type, point, pointerType, mouse) {
 		const init = {
 			bubbles: true,
-			button: 0,
+			button: -Number(type === 'move'),
+			buttons: Number(type === 'down' || type === 'move'),
 			cancelable: true,
 			clientX: point.x,
 			clientY: point.y,
 			composed: true,
 			isPrimary: true,
-			pointerType: 'mouse'
+			pointerId: 1,
+			pointerType
 		}
-		element.dispatchEvent(new PointerEvent('pointerdown', init))
-		element.dispatchEvent(new MouseEvent('mousedown', init))
-		element.dispatchEvent(new PointerEvent('pointerup', init))
-		element.dispatchEvent(new MouseEvent('mouseup', init))
+		const proceed = element.dispatchEvent(new PointerEvent(`pointer${type}`, init))
+		if (mouse && type !== 'cancel') element.dispatchEvent(new MouseEvent(`mouse${type}`, init))
+		return proceed
+	}
+	/** @param {Element} element @param {Element} target @param {{x: number, y: number}} point */
+	function tap(element, target, point) {
+		send(target, 'down', point, 'mouse', true)
+		send(target, 'up', point, 'mouse', true)
 		element.focus?.()
 		element.click()
 	}
 	async function click(element) {
 		enabled(element)
-		tap(element, await aim(element))
+		const point = await aim(element, 'type', spot)
+		tap(element, struck(element, point), point)
+	}
+	// The cursor and pointer go from `from` to `to` in twenty even moves over `ms`, `each` called at every one.
+	/** @param {{x: number, y: number}} from @param {{x: number, y: number}} to @param {number} ms @param {(point: {x: number, y: number}, n: number) => void} each @param {number} n */
+	async function glide(from, to, ms, each, n) {
+		if (n > 20) return
+		const point = {x: from.x + ((to.x - from.x) * n) / 20, y: from.y + ((to.y - from.y) * n) / 20}
+		cursor.style.transitionDuration = '0s'
+		cursor.style.translate = `${point.x}px ${point.y}px`
+		each(point, n)
+		await sleep(ms / 20)
+		cursor.style.transitionDuration = '.5s'
+		await glide(from, to, ms, each, n + 1)
+	}
+	/** @param {Element} element @returns {element is HTMLInputElement} */
+	function isRange(element) {
+		return element instanceof HTMLInputElement && element.type === 'range'
+	}
+	// The value at a point along a range, as the browser's own slider maps it.
+	/** @param {HTMLInputElement} element @param {number} x */
+	function valueAt(element, x) {
+		const rect = element.getBoundingClientRect()
+		const [min, max] = [Number(element.min || 0), Number(element.max || 100)]
+		return min + ((x - rect.left) / rect.width) * (max - min)
+	}
+	// A drag on a range starts at its thumb, so pressing doesn't jump it.
+	/** @param {Element} element @returns {(box: number[]) => {x: number, y: number}} */
+	function thumbOf(element) {
+		if (!isRange(element)) return spot
+		return box => {
+			const rect = element.getBoundingClientRect()
+			const unit = valueAt(element, rect.left + rect.width) - valueAt(element, rect.left)
+			return {
+				x: rect.left + ((element.valueAsNumber - valueAt(element, rect.left)) / unit) * rect.width,
+				y: (box[1] + box[3]) / 2
+			}
+		}
+	}
+	// Synthetic pointers run no browser default, so a range's value follows the drag here unless the app cancelled the press; the browser clamps and steps it.
+	/** @param {Element} element @param {{x: number, y: number}} from @param {{x: number, y: number}} to */
+	async function drag(element, from, to) {
+		const free = send(element, 'down', from, 'mouse', true)
+		const range = free && isRange(element)
+		// The values the range takes, its own first.
+		const values = [element.value]
+		await glide(
+			from,
+			to,
+			600,
+			point => {
+				send(element, 'move', point, 'mouse', free)
+				if (!range) return
+				Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(
+					element,
+					String(valueAt(element, point.x))
+				)
+				if (element.value === values.at(-1)) return
+				values.push(element.value)
+				element.dispatchEvent(new Event('input', {bubbles: true}))
+			},
+			1
+		)
+		send(element, 'up', to, 'mouse', free)
+		if (values.length > 1) element.dispatchEvent(new Event('change', {bubbles: true}))
+	}
+	/** @type {Record<string, number[]>} */
+	const DIRECTIONS = {down: [0, 1], left: [-1, 0], right: [1, 0], up: [0, -1]}
+	// A swipe crosses the middle three fifths of the target's visible box.
+	/** @param {number[]} box @param {string} direction */
+	function stroke(box, direction) {
+		const [dx, dy] = DIRECTIONS[direction].map((sign, axis) => sign * 0.6 * (box[axis + 2] - box[axis]))
+		const middle = {x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2}
+		return [
+			{x: middle.x - dx / 2, y: middle.y - dy / 2},
+			{x: middle.x + dx / 2, y: middle.y + dy / 2}
+		]
+	}
+	// What a finger moving the page by `delta` scrolls, as the browser picks it: the nearest element from `element` up with room that way, unless a touch-action on the way forbids panning that axis.
+	/** @param {Element | null} element @param {number[]} delta @returns {Element | undefined} */
+	function scrollerOf(element, delta) {
+		if (!element) return undefined
+		// 0 along x, 1 along y.
+		const axis = Number(delta[0] === 0)
+		const style = getComputedStyle(element)
+		if (!['auto', 'manipulation'].includes(style.touchAction) && !style.touchAction.includes(`pan-${'xy'[axis]}`)) {
+			return undefined
+		}
+		const position = [element.scrollLeft, element.scrollTop][axis]
+		const end = [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight][axis]
+		if (
+			(element === document.scrollingElement ||
+				/auto|scroll|overlay/u.test([style.overflowX, style.overflowY][axis])) &&
+			((delta[axis] > 0 && position < end - 1) || (delta[axis] < 0 && position > 0))
+		) {
+			return element
+		}
+		return scrollerOf(element.parentElement, delta)
+	}
+	// Where the scrolling boxes around a point stand, to tell whether a swipe moved one.
+	/** @param {{x: number, y: number}} point */
+	function scrolledAt(point) {
+		/** @param {Element | null} element @returns {string} */
+		function from(element) {
+			if (!element) return ''
+			return `${element.scrollLeft},${element.scrollTop} ${from(element.parentElement)}`
+		}
+		return from(document.elementFromPoint(point.x, point.y))
+	}
+	// Synthetic touches run no browser default, so the swipe scrolls here as a browser does: once the finger moves, the app's pointer gets a pointercancel and the scroller follows the finger.
+	/** @param {Element} element @param {{x: number, y: number}} from @param {{x: number, y: number}} to */
+	async function swipe(element, from, to) {
+		const delta = [from.x - to.x, from.y - to.y]
+		send(element, 'down', from, 'touch', false)
+		const scroller = scrollerOf(document.elementFromPoint(from.x, from.y), delta)
+		await glide(
+			from,
+			to,
+			300,
+			(point, n) => {
+				if (!scroller || n === 1) send(element, 'move', point, 'touch', false)
+				if (!scroller) return
+				if (n === 1) send(element, 'cancel', point, 'touch', false)
+				scroller.scrollBy({behavior: 'instant', left: delta[0] / 20, top: delta[1] / 20})
+			},
+			1
+		)
+		if (!scroller) send(element, 'up', to, 'touch', false)
+	}
+	/** @param {Element} element @param {{x: number, y: number}} point @param {number} ms */
+	async function hold(element, point, ms) {
+		const free = send(element, 'down', point, 'mouse', true)
+		await sleep(ms)
+		send(element, 'up', point, 'mouse', free)
 	}
 	// React tracks a field's value through the prototype's setter, so typing goes through it.
 	/** @param {number} end */
@@ -214,7 +372,8 @@ async function play(steps) {
 		if (step.label) return step.label
 		if (step.type !== undefined) return `Type into ${step.into}`
 		if (step.see !== undefined) return step.see
-		return step.say ?? step.press ?? step.click
+		if (step.swipe !== undefined) return `Swipe ${step.swipe}`
+		return step.say ?? step.press ?? step.click ?? step.drag ?? step.hold
 	}
 	/** @param {() => boolean} changed @param {number} waited */
 	async function waitForChange(changed, waited) {
@@ -224,7 +383,7 @@ async function play(steps) {
 		return waitForChange(changed, waited + 100)
 	}
 	// Runs the action and reports whether the page answered it within the wait: a new address, what `extra` sees, or, on a page that was still for the second before, a DOM change outside the overlay. A page that changes on its own cannot show which change is the answer, so `still` is false and the step must name what it shows; an update that happens to land in a still page's wait counts as its answer.
-	/** @template T @param {() => T | Promise<T>} prepare @param {(prepared: T) => void} action @param {(prepared: T) => boolean} extra */
+	/** @template T @param {() => T | Promise<T>} prepare @param {(prepared: T) => void | Promise<void>} action @param {(prepared: T) => boolean} extra */
 	async function responds(prepare, action, extra) {
 		const from = location.href
 		/** @type {MutationRecord[]} */
@@ -242,7 +401,7 @@ async function play(steps) {
 			records.push(...observer.takeRecords())
 			const still = !records.some(shows)
 			const before = records.length
-			action(prepared)
+			await action(prepared)
 			const changed = await waitForChange(
 				() => location.href !== from || extra(prepared) || (still && records.slice(before).some(shows)),
 				0
@@ -274,24 +433,41 @@ async function play(steps) {
 			}
 			removed.push(...boxes)
 		}
-		if (step.click !== undefined) {
-			const element = await find(step.click, targets, 0)
-			const checked = element.checked
-			// Only a text field counts focus as a response: any click focuses a button.
-			const focuses = element.matches('input,textarea,select') && document.activeElement !== element
+		// A tap, drag, swipe or hold passes when the page responds or `sample`, taken once aimed, changes.
+		/** @param {string} kind @param {Element} element @param {(box: number[]) => {x: number, y: number}} pointOf @param {(target: Element, point: {x: number, y: number}) => void | Promise<void>} perform @param {(point: {x: number, y: number}) => string} sample */
+		async function gesture(kind, element, pointOf, perform, sample) {
 			enabled(element)
 			const responded = await responds(
-				() => aim(element),
-				point => {
+				async () => {
+					const point = await aim(element, kind, pointOf)
+					return {point, was: sample(point)}
+				},
+				async prepared => {
 					unseen()
 					gone()
-					tap(element, point)
+					// The press is when the pointer goes down, after the wait for a still page.
+					taps.at(-1).press = Date.now()
+					await perform(struck(element, prepared.point), prepared.point)
 				},
-				() => element.checked !== checked || (focuses && document.activeElement === element)
+				prepared => sample(prepared.point) !== prepared.was
 			)
 			// A step that names what it should show is proven by that text instead.
-			if (!responded.changed && step.see === undefined) throw new Error(unanswered(responded.still, 'the click'))
+			if (!responded.changed && step.see === undefined) throw new Error(unanswered(responded.still, `the ${kind}`))
 			if (responded.changed) results.push('the page responded')
+		}
+		if (step.click !== undefined) {
+			const element = await find(step.click, targets, 0)
+			// Only a text field counts focus as a response: any click focuses a button.
+			const field = element.matches('input,textarea,select')
+			await gesture(
+				'tap',
+				element,
+				spot,
+				(target, point) => {
+					tap(element, target, point)
+				},
+				() => `${element.checked} ${field && document.activeElement === element}`
+			)
 		}
 		if (step.type !== undefined) {
 			const field = await find(step.into, 'input,textarea', 0)
@@ -314,6 +490,48 @@ async function play(steps) {
 			)
 			if (!responded.changed && step.see === undefined) throw new Error(unanswered(responded.still, step.press))
 			if (responded.changed) results.push('the page responded')
+		}
+		// A drag or hold also passes when the target's value moves, as a range's or a slider's does.
+		/** @param {Element} element */
+		function valueOf(element) {
+			return `${element.value} ${element.getAttribute('aria-valuenow')}`
+		}
+		if (step.drag !== undefined) {
+			if (!Array.isArray(step.by) || step.by.length !== 2) throw new Error('a drag needs `by: [dx, dy]`')
+			const element = await find(step.drag, targets, 0)
+			await gesture(
+				'drag',
+				element,
+				thumbOf(element),
+				async (target, point) => {
+					const to = {x: point.x + Number(step.by[0]), y: point.y + Number(step.by[1])}
+					await drag(target, point, to)
+					// The cut keeps where the drag ended in frame.
+					taps.at(-1).parts.push(seen(boxOf(element)), [to.x - 8, to.y - 8, to.x + 8, to.y + 8])
+				},
+				() => valueOf(element)
+			)
+		}
+		if (step.swipe !== undefined) {
+			if (!Array.isArray(DIRECTIONS[step.swipe])) throw new Error('a swipe goes up, down, left or right')
+			const element = (step.on !== undefined && (await find(step.on, targets, 0))) || document.documentElement
+			await gesture(
+				'swipe',
+				element,
+				box => stroke(box, step.swipe)[0],
+				(target, point) => swipe(target, point, stroke(seen(boxOf(element)), step.swipe)[1]),
+				scrolledAt
+			)
+		}
+		if (step.hold !== undefined) {
+			const element = await find(step.hold, targets, 0)
+			await gesture(
+				'hold',
+				element,
+				spot,
+				(target, point) => hold(target, point, step.ms ?? 800),
+				() => valueOf(element)
+			)
 		}
 		if (step.see !== undefined) {
 			await find(step.see, targets, 0)
@@ -363,6 +581,7 @@ async function play(steps) {
 			del: [...removed],
 			end: Date.now(),
 			key: `${label} @ ${pressed?.place ?? focused}`,
+			kind: pressed?.kind,
 			label,
 			parts: [...(pressed?.parts ?? []), ...open],
 			press: pressed?.press,

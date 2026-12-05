@@ -200,6 +200,7 @@ export default defineConfig({
 				command: [
 					'vp fmt --list-different',
 					'coding-standards app-styles',
+					'coding-standards agent-text',
 					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
 					'vp lint tools/create/app/template tools/create/package/template --report-unused-disable-directives-severity=off',
 					'vp run fallow'

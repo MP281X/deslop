@@ -1,7 +1,6 @@
-# Commands agents never run. Codex matches exact leading tokens, so these get through and only the prompts forbid them
-# (instructions.md, Always): `git -C <dir> push`, `git push origin <branch>:main`, more than two push flags,
-# an API call with the method after the endpoint, a GraphQL mutation, `gh stack submit --open` and `gh stack link --open`;
-# `aws` writes other than `s3 rm`, `rb` and `mv` are forbidden only by the environment skill's Dual reference.
+# Commands agents never run. Codex matches exact leading tokens, so `git -C <dir> push`, `git push origin <branch>:main`
+# and more than two push flags get through; the prompt forbids them (instructions.md, Defaults). Merges, API and cloud
+# writes run only after his one-word "allow" for that command (same section).
 # Codex checks each rule's examples when it loads the file.
 
 PROTECTED = [
@@ -11,7 +10,6 @@ PROTECTED = [
     "HEAD:refs/heads/main", "HEAD:refs/heads/master", "+HEAD:refs/heads/main", "+HEAD:refs/heads/master",
 ]
 PUSH_FLAGS = ["-f", "--force", "--force-with-lease", "--force-if-includes", "-u", "--set-upstream", "--no-verify", "--atomic", "--delete", "-d"]
-WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
 
 prefix_rule(
     pattern = ["sed", ["-i", "-i.bak", "--in-place", "--in-place=.bak"]],
@@ -72,53 +70,4 @@ prefix_rule(
     justification = "Never push to the default branch; open a draft pull request.",
     match = ["git push origin --delete main"],
     not_match = ["git push origin --delete t3/topic"],
-)
-prefix_rule(
-    pattern = ["gh", "pr", "merge"],
-    decision = "forbidden",
-    justification = "The user merges pull requests.",
-    match = ["gh pr merge 12 --squash"],
-    not_match = ["gh pr view 12", "gh pr create --draft"],
-)
-prefix_rule(
-    pattern = ["gh", "stack", "merge"],
-    decision = "forbidden",
-    justification = "The user merges pull requests.",
-    match = ["gh stack merge 12"],
-    not_match = ["gh stack sync --prune"],
-)
-prefix_rule(
-    pattern = ["gh", "pr", "review"],
-    decision = "forbidden",
-    justification = "The user reviews and approves pull requests; findings go in your result.",
-    match = ["gh pr review 12 --approve"],
-    not_match = ["gh pr comment 12 --body-file body.md"],
-)
-prefix_rule(
-    pattern = ["glab", "mr", ["merge", "approve"]],
-    decision = "forbidden",
-    justification = "The user approves and merges merge requests.",
-    match = ["glab mr merge 3", "glab mr approve 3"],
-    not_match = ["glab mr update 3 --description-file body.md"],
-)
-prefix_rule(
-    pattern = ["gh", "api", ["-X", "--method"], WRITE_METHODS],
-    decision = "forbidden",
-    justification = "Write through the gh commands pull-requests names.",
-    match = ["gh api -X PUT repos/owner/name/pulls/1/merge"],
-    not_match = ["gh api repos/owner/name/pulls/1"],
-)
-prefix_rule(
-    pattern = ["glab", "api", ["-X", "--method"], WRITE_METHODS],
-    decision = "forbidden",
-    justification = "Write through the glab commands pull-requests names.",
-    match = ["glab api --method PUT projects/1/merge_requests/3/merge"],
-    not_match = ["glab api projects/1/pipelines/2/jobs"],
-)
-prefix_rule(
-    pattern = ["aws", "s3", ["rm", "rb", "mv"]],
-    decision = "forbidden",
-    justification = "The AWS CLI is read-only (environment skill, Dual reference).",
-    match = ["aws s3 rm s3://bucket/key", "aws s3 rb s3://bucket --force"],
-    not_match = ["aws s3 ls s3://bucket"],
 )
