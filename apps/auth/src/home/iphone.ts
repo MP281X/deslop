@@ -7,14 +7,25 @@ import {Dimensions} from 'react-native'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {Rail} from '@deslop/components/native/rail'
+import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {compactCountOf, countOf} from '@deslop/runtime/shared/format'
 import {timeFrameLabel} from '@deslop/runtime/shared/time'
 
-import {DENIED_COLOR, RANGES, barsOf, bucketOf, indexOf, momentAt, shareOf, ticksOf, totalOf} from './screen.ts'
+import {
+	DENIED_COLOR,
+	RANGES,
+	barsOf,
+	bucketOf,
+	indexOf,
+	momentAt,
+	momentLabel,
+	shareOf,
+	ticksOf,
+	totalOf
+} from './screen.ts'
 import type {Board, HomeScreen} from './screen.ts'
 
 import {marks} from '#identity/shared.ts'
@@ -99,6 +110,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 	})
 	drawings.set(board, {key: options.scheme, value: chart})
 	const ticks = ticksOf(board, home.range)
+	const readouts = Array.makeBy(board.slots, index => momentLabel(board, home.range, index))
 	const bucket = bucketOf(home.range)
 	const profile = home.profile
 	const rail = pipe(
@@ -149,7 +161,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 							system.Spacer<never>(),
 							scaleText(system, compactCountOf(chart.all.downScale), TERTIARY)
 						),
-					MirrorChart<never>({down: chart.all.down, slots: board.slots, ticks, up: chart.all.up}, state.pick)
+					MirrorChart<never>({down: chart.all.down, readouts, slots: board.slots, ticks, up: chart.all.up}, state.pick)
 				)
 			const rows = Array.map(board.rows, row => {
 				const color = systemColor(options.scheme, row.color)
@@ -198,6 +210,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 								MirrorChart<never>(
 									{
 										down: chart.rows[row.id]?.down ?? [],
+										readouts,
 										slots: board.slots,
 										ticks: [],
 										up: chart.rows[row.id]?.up ?? []
@@ -221,7 +234,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 									icon: {id: 'list', label: 'People and sessions', source: marks.auth},
 									rings: [{fill: shareOf(moment), symbol: 'hand.raised'}],
 									selected: rail,
-									stops: RANGES
+									stops: Array.map(RANGES, range => ({glyph: RANGE_GLYPHS[range], label: range}))
 								},
 								state.measure(
 									system

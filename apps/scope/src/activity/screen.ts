@@ -1,5 +1,6 @@
 import {Array, Boolean, Duration, Function, Number, Option, Order, Record, Stream, pipe} from 'effect'
 
+import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 
 import {HEADROOM, bars, momentOf} from '@deslop/components/board'
@@ -314,6 +315,21 @@ export function listSearch(search: Search): Search {
 			onSome: source => ({source: Option.some(source)})
 		}),
 		pane: Option.some('Operations' as const)
+	}
+}
+
+// What the screen has read once the route changes: a new range drops the reads of the old one, and its activity stays as `held` until the new range's arrives.
+export function readsOnRoute(model: Model, route: ScopeRoute) {
+	if (rangeOf(model.route.search) === rangeOf(route.search)) {
+		return {activity: model.activity, held: model.held, overview: model.overview}
+	}
+	return {
+		activity: AsyncResult.initial(),
+		held: Option.match(AsyncResult.value(model.activity), {
+			onNone: () => model.held,
+			onSome: activity => ({activity, range: rangeOf(model.route.search)})
+		}),
+		overview: AsyncResult.initial()
 	}
 }
 

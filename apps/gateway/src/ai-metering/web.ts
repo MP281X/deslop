@@ -106,6 +106,7 @@ export function ledgerSheet(host: Html.H<never>, screen: GatewayScreen, ui: WebU
 			ui.textField(host, {
 				disabled: screen.busy,
 				input: screen.aiUsage.editBudget,
+				keyboard: 'decimal',
 				label: 'Monthly amount (USD)',
 				placeholder: '0.00',
 				value: screen.aiUsage.editor.amount

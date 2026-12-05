@@ -1,6 +1,6 @@
 import './search.css'
 
-import {String} from 'effect'
+import {Function, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -23,9 +23,12 @@ const KeepSearchFocus = Mount.makeStream('KeepDesignSearchFocus', {args: {}}, (n
 )
 
 export function Search<M>(h: Html.H<M>, options: SearchOptions) {
-	return h.div
+	// Searching happens as the user types, so pressing Enter submits nothing further.
+	return h.form
 		.key('search')
 		.class('design-search')
+		.attr('role', 'search')
+		.on('submit', Function.constUndefined, {preventDefault: 'always'})
 		.onMount(KeepSearchFocus({}))
 		.children(
 			h.span.class('design-search-icon').attr('aria-hidden', 'true'),

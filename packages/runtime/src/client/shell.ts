@@ -442,7 +442,17 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 			FirstReadElapsed: $ => $.evolve({firstReadElapsed: true}),
 			Pull: $ => $.evolve({firstReadElapsed: true}).run(Command.asNoop(Pull.make({}))),
 			Retry: $ => $.evolve({firstReadElapsed: true}).run(Command.asNoop(Refresh.make({}))),
-			Session: ($, message) => $.evolve({session: message.session}),
+			// Signing in or out swaps the whole page for the problem or back, so the page fades through it.
+			Session: ($, message) => {
+				const step = $.evolve({session: message.session})
+				if (
+					$.model.session.generation === message.session.generation &&
+					$.model.session.signOutGate === message.session.signOutGate
+				) {
+					return step
+				}
+				return step.viewTransition(['design-page'])
+			},
 			SignIn: $ => $.evolve({authError: Option.none(), firstReadElapsed: true}).run(authenticate()),
 			SignInFailed: ($, message) => $.evolve({authError: Option.some(message.text)}),
 			SignInRequested: $ => {

@@ -24,7 +24,7 @@ struct RailRing: View {
   }
 }
 
-// A slider like Control Center's, one stop per label, SF Symbol or logo (a glyph that is a data URL, drawn in the stop's colour), none lit when `selected` is -1: drag along it or tap a stop. The first stop sits at the top or the leading end.
+// A slider like Control Center's, one stop per glyph, an SF Symbol or a logo (a glyph that is a data URL, drawn in the stop's colour), none lit when `selected` is -1: drag along it or tap a stop. The stops are the picture only while a finger is down; the choice goes out once, when it lifts. The first stop sits at the top or the leading end.
 struct RailSlider: View {
   let stops: [String]
   let glyphs: [String]
@@ -32,7 +32,7 @@ struct RailSlider: View {
   let axis: Axis
   let choose: (Int) -> Void
   @State private var chosen = 0
-  @State private var dragging = false
+  @GestureState private var dragging = false
 
   private var vertical: Bool { axis == .vertical }
   private let stop = CGSize(width: 52, height: 34)
@@ -60,21 +60,20 @@ struct RailSlider: View {
     .contentShape(.capsule)
     .gesture(
       DragGesture(minimumDistance: 0)
+        .updating($dragging) { _, state, _ in state = true }
         .onChanged { drag in
-          dragging = true
           let along = vertical ? drag.location.y / stop.height : drag.location.x / stop.width
           let next = min(stops.count - 1, max(0, Int(along)))
-          if next != chosen {
-            withAnimation(.snappy) { chosen = next }
-            choose(next)
-          }
+          if next != chosen { withAnimation(.snappy) { chosen = next } }
         }
-        .onEnded { _ in dragging = false }
     )
     .sensoryFeedback(.selection, trigger: chosen)
     .onAppear { chosen = selected }
     .onChange(of: selected) { _, value in
       if !dragging { chosen = value }
+    }
+    .onChange(of: dragging) { _, active in
+      if !active && chosen != selected { choose(chosen) }
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(stops.indices.contains(index) ? stops[index] : "")
@@ -90,12 +89,10 @@ struct RailSlider: View {
   private func labels(_ index: Int) -> some View {
     ForEach(stops.indices, id: \.self) { i in
       Group {
-        if glyphs.indices.contains(i), let logo = decodeToolbarArtwork(glyphs[i]) {
+        if let logo = decodeToolbarArtwork(glyphs[i]) {
           Image(uiImage: logo).renderingMode(.template).resizable().aspectRatio(contentMode: .fit).frame(width: 17, height: 17)
-        } else if glyphs.indices.contains(i) {
-          Image(systemName: glyphs[i]).font(.system(size: 16, weight: .semibold))
         } else {
-          Text(stops[i]).font(.system(size: 13, weight: .semibold, design: .rounded))
+          Image(systemName: glyphs[i])
         }
       }
       .foregroundStyle(i == index ? Color(uiColor: .systemBackground) : Color.secondary)

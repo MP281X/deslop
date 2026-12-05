@@ -2,16 +2,15 @@ import 'react-native/Libraries/Core/setUpTimers'
 
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Boolean, Function, Option, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
-import {Component, UiSchema} from 'effect/ui'
 
 import {DetailScroll} from './detail-scroll.ts'
 import {DuoBoard, DuoDisplay, Hinge} from './duo.ts'
 import {defaultSystem, glassUpdate, hosted, systemConfirmation} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
-import {noteSplit, placedToolbar, systemSheet} from './navigation.ts'
+import {noteSplit, placedToolbar, signOutOf, systemSheet, withProfile, withoutAccount} from './navigation.ts'
 import {Rail} from './rail.ts'
 import type {RailOptions} from './rail.ts'
 import {systemText} from './recycled.ts'
@@ -32,24 +31,6 @@ import type {
 } from '#src/shared/model.ts'
 import type {SearchableListOptions} from '#src/shared/search.ts'
 import type {Scheme} from '#src/shared/styles.ts'
-
-const WidthMessage = UiSchema.TaggedEnum({Measured: {width: Schema.Finite}})
-
-// Knows its element's width from the layout event, so what it draws can fit the room it gets as the screen folds or turns.
-export const Measured = Component.define({message: WidthMessage, model: Schema.Finite, name: 'DesignMeasured'}).make({
-	init: Function.constant(0),
-	parts: (p, width) => ({
-		measure: p.part((el, event: string) =>
-			el.on(event, value => {
-				if (!Predicate.hasProperty(value, 'layout') || !Predicate.hasProperty(value.layout, 'width')) return undefined
-				if (!Predicate.isNumber(value.layout.width)) return undefined
-				return WidthMessage.Measured({width: value.layout.width})
-			})
-		),
-		width
-	}),
-	update: {Measured: ($, message) => $.set(message.width)}
-})
 
 // What an open sheet or confirmation presents over a screen that has no list beside it.
 export function overlay<M, R>(
@@ -111,8 +92,7 @@ export function Layout<M, R>(
 						placedToolbar(
 							ui,
 							ui.RNHost<M>().children(h.view.style({flex: 1}).prop('collapsable', false).children(options.content)),
-							options.toolbar,
-							'topBarTrailing'
+							options.toolbar
 						)
 					)
 			),
@@ -214,7 +194,7 @@ export function ListDetail<M, R>(
 									)
 									return refreshing<M, R>(h, settings?.refresh?.list, bind => {
 										const modifiers = Boolean.match(search === undefined, {
-											onFalse: () => field.modifiers(options.list.title, prompt, openDirectory, search?.value),
+											onFalse: () => field.modifiers(options.list.title, prompt, openDirectory),
 											onTrue: () => [
 												...Boolean.match(openDirectory, {
 													onFalse: () => [{$type: 'navigationTitle', title: options.list.title}],
@@ -259,30 +239,38 @@ export function ListDetail<M, R>(
 
 								const listOnly = !props.hasDetail && props.id === undefined
 								if (listOnly && settings?.duoArtwork === undefined) {
-									const board = ui
-										.Host<M>()
-										.prop('colorScheme', scheme)
-										.prop('seedColor', settings?.accent)
-										.style({flex: 1})
-										.children(
-											ui
-												.Navigation<M>()
-												.children(
-													placedToolbar(
-														ui,
-														Option.match(Option.fromUndefinedOr(settings?.duoRail), {
-															onNone: () => sidebar(false),
-															onSome: rail => Rail<M, R>(ui, rail, sidebar(false))
-														}),
-														options.list.toolbar,
-														'topBarTrailing'
+									function board(profile: Native.NoTextInput<M, R>) {
+										return ui
+											.Host<M>()
+											.prop('colorScheme', scheme)
+											.prop('seedColor', settings?.accent)
+											.style({flex: 1})
+											.children(
+												ui
+													.Navigation<M>()
+													.children(
+														placedToolbar(
+															ui,
+															Option.match(Option.fromUndefinedOr(settings?.duoRail), {
+																onNone: () => sidebar(false),
+																onSome: rail => Rail<M, R>(ui, rail, sidebar(false))
+															}),
+															withoutAccount(options.list.toolbar),
+															'bottomBar',
+															undefined,
+															undefined,
+															profile
+														)
 													)
-												)
-										)
-									if (settings?.avoidHinge !== true) return board
-									return DuoDisplay(h, {
-										key: 'board',
-										view: duo => h.view.style({flex: 1}).children(Hinge<M>(ui, duo), DuoBoard(h, ui, duo, board))
+											)
+									}
+									return withProfile<M, R>(h, ui, signOutOf(options.list.toolbar), profile => {
+										if (settings?.avoidHinge !== true) return board(profile)
+										return DuoDisplay(h, {
+											key: 'board',
+											view: duo =>
+												h.view.style({flex: 1}).children(Hinge<M>(ui, duo), DuoBoard(h, ui, duo, board(profile)))
+										})
 									})
 								}
 								const wholeListEmpty = pipe(

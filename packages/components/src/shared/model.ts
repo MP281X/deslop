@@ -447,6 +447,10 @@ export function paneChildren<Leaf>(content?: PaneContent<Leaf>): readonly Leaf[]
 // A refresh that failed while the old data stays shown: the notice's text and the press that tries again.
 export type Stale = {text: string; retry: Press}
 
+// The keyboard a field's text calls for: a decimal number's, or a web address's.
+export type Keyboard = typeof Keyboard.Type
+const Keyboard = Schema.Literals(['decimal', 'url'])
+
 export type ReadState = typeof ReadState.Type
 const ReadState = Schema.Literals(['ready', 'loading'])
 export type ReadProblem = typeof ReadProblem.Type

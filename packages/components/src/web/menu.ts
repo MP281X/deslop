@@ -172,9 +172,9 @@ export function Row<M, R>(
 				drawn,
 				row
 					.contextKey(row.contextMenu(row.openMenu(Button(h), 'click'), 'contextmenu'), 'keydown')
-					.class('design-control design-icon-control design-row-menu-trigger')
+					.class('design-row-menu-trigger')
 					.attrs({'aria-expanded': `${row.menuOpen}`, 'aria-label': `Actions for ${label}`})
-					.children('More'),
+					.children(Icon(h, 'ellipsis', 16)),
 				row.toggleMenu(
 					Menu(h, {choose: options.actions.choose, items: options.actions.items, label})
 						.class('design-menu design-context-menu')

@@ -13,7 +13,7 @@ import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/tim
 
 import {CopyTrace, ScopeRoute, listedOf, rangeOf, tracePath, type Search} from '#reads'
 
-import {homeSearch, listSearch, subscriptionsOf} from '#activity/screen.ts'
+import {homeSearch, listSearch, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {
 	logSearch,
 	activeOperationId,
@@ -85,6 +85,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 			chartWidth: 0,
 			copyFeedback: undefined,
 			diagnostics: {},
+			held: undefined,
 			knownSources: [],
 			opened: Option.none(),
 			overview: AsyncResult.initial(),
@@ -159,6 +160,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
 				directorySource: Option.getOrUndefined(directory),
 				failure,
+				held: model.held,
 				inspecting: Option.isSome(selected.pickedSpan),
 				interactiveRange: model.interactiveRange === true,
 				interactiveTrace: model.interactiveTrace === true,
@@ -369,17 +371,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 			},
 			Route: ($, message) =>
 				slide(
-					$.evolve({
-						activity: Boolean.match(rangeOf($.model.route.search) === rangeOf(message.route.search), {
-							onFalse: () => AsyncResult.initial(),
-							onTrue: () => $.model.activity
-						}),
-						overview: Boolean.match(rangeOf($.model.route.search) === rangeOf(message.route.search), {
-							onFalse: () => AsyncResult.initial(),
-							onTrue: () => $.model.overview
-						}),
-						route: message.route
-					}),
+					$.evolve({...readsOnRoute($.model, message.route), route: message.route}),
 					route => (routeDepth(route, iphone) ?? 0) > 0,
 					$.model.route,
 					message.route

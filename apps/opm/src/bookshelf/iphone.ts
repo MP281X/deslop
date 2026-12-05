@@ -55,7 +55,6 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 					system,
 					{
 						choose: screen.choose,
-						glyphs: Array.map(Series.literals, series => GLYPHS[series]),
 						icon: {
 							id: 'chapters',
 							label: Boolean.match(home, {
@@ -70,7 +69,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 							Array.findFirstIndex(series => series === screen.series),
 							Option.getOrElse(Function.constant(0))
 						),
-						stops: Series.literals
+						stops: Array.map(Series.literals, series => ({glyph: GLYPHS[series], label: series}))
 					},
 					content
 				)
@@ -104,7 +103,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 							ChapterRows(h, screen, scheme, open)
 						],
 						key: 'directory',
-						modifiers: field.modifiers('OPM', 'Search', open, screen.searchText),
+						modifiers: field.modifiers('OPM', 'Search', open),
 						press: screen.pull,
 						pulling: screen.pulling,
 						search: {field, input: screen.searchInput, value: screen.searchText}

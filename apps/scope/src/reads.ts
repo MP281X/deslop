@@ -174,30 +174,21 @@ const makeReads = Effect.fnUntraced(function* () {
 
 	const activityAtoms = Atom.family((range: TimeFrame) => liveAtom(Client, 'activity.watch', range))
 	const overviewAtoms = Atom.family((range: TimeFrame) => liveAtom(Client, 'telemetry.watch', range))
-	const saved = yield* deviceView(
-		shell,
-		SavedScope,
-		ScopeRoute,
-		(read, route) => {
-			if (!ScopeRoute.isAnyOf(['Home'])(route)) return undefined
-			const range = rangeOf(route.search)
-			const current = read(overviewAtoms(range))
-			if (current === undefined) return undefined
-			return {
-				overview: {
-					apps: Array.map(current.apps, app => ({
-						...app,
-						operations: Array.map(app.operations, Struct.assign({traces: []}))
-					}))
-				},
-				range
-			}
-		},
-		{
-			route: route =>
-				ScopeRoute.Home({search: {...route.search, pane: Option.none(), span: Option.none(), trace: Option.none()}})
+	const saved = yield* deviceView(shell, SavedScope, ScopeRoute, (read, route) => {
+		if (!ScopeRoute.isAnyOf(['Home'])(route)) return undefined
+		const range = rangeOf(route.search)
+		const current = read(overviewAtoms(range))
+		if (current === undefined) return undefined
+		return {
+			overview: {
+				apps: Array.map(current.apps, app => ({
+					...app,
+					operations: Array.map(app.operations, Struct.assign({traces: []}))
+				}))
+			},
+			range
 		}
-	)
+	})
 	return {
 		account: shell.account,
 		activity: activityAtoms,

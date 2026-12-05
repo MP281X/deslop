@@ -9,7 +9,7 @@ struct MirrorBar: Record {
   @Field var opacity: Double = 1
 
   var value: MirrorBarValue {
-    MirrorBarValue(x: x, y: y, color: color ?? .gray, opacity: opacity)
+    MirrorBarValue(x: Double(x), y: y, color: color ?? .gray, opacity: opacity)
   }
 }
 
@@ -27,6 +27,9 @@ final class MirrorChartProps: UIBaseViewProps {
   @Field var down: [MirrorBar] = []
   @Field var slots: Int = 60
   @Field var ticks: [MirrorTick] = []
+  @Field var readouts: [String] = []
+  @Field var restarts: [Int] = []
+  @Field var whole: Bool = false
   @Field var gap: Color?
   var onSelect = EventDispatcher()
 }
@@ -44,6 +47,9 @@ struct MirrorChartView: ExpoSwiftUI.View {
       down: props.down.map(\.value),
       slots: props.slots,
       ticks: props.ticks.map(\.value),
+      readouts: props.readouts,
+      restarts: props.restarts,
+      whole: props.whole,
       gap: props.gap ?? Color(uiColor: .systemBackground)
     ) { slot in
       props.onSelect(["slot": slot])

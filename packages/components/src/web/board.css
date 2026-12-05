@@ -23,8 +23,8 @@
 	overscroll-behavior: contain;
 }
 
+/* The board's panels and cells are planes, with no rules between them: only the header keeps its rules. */
 .design-board-panel {
-	border-bottom: 1px solid var(--design-outline);
 	padding: 18px 18px 4px;
 }
 
@@ -43,8 +43,6 @@
 }
 
 .design-board-cell {
-	border-block-end: 1px solid var(--design-outline);
-	border-inline-end: 1px solid var(--design-outline);
 	display: grid;
 	grid-template-areas:
 		'tile name figures'

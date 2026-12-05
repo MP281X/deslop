@@ -1,18 +1,18 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, String, pipe} from 'effect'
 
 import {
 	PERCENT,
 	axisPosition,
-	gapSpans,
 	historyChart,
 	historyPoints,
 	mirrorSpans,
 	pointNear,
 	pointReadout,
+	slotPlot,
+	slotTicks,
 	stackedChart,
-	stepPoint,
 	tracePaths
 } from '#src/shared/chart.ts'
 
@@ -133,19 +133,6 @@ it('hides a gridline label that would touch the end label', () => {
 	)
 })
 
-it('finds the blank stretches between traced intervals', () => {
-	assert.deepStrictEqual(
-		gapSpans([
-			{left: 10, right: 20},
-			{left: 20, right: 40}
-		]),
-		[
-			{left: 0, right: 10},
-			{left: 40, right: 100}
-		]
-	)
-})
-
 it('keeps neighbouring labels only when the painted plot separates them', () => {
 	const readings = [reading(0, 59, 1.4), reading(59, 60, 0.8)]
 	function labelsAt(plot: number) {
@@ -172,15 +159,6 @@ it('projects the same readings and recent restart into different rolling windows
 	const hourly = historyChart(options)
 	assert.deepStrictEqual(longer.restarts, [75])
 	assert.deepStrictEqual(hourly.restarts, [50])
-	assert.deepStrictEqual(gapSpans(hourly.segments), [
-		{left: 25, right: 50},
-		{left: 75, right: 100}
-	])
-	assert.deepStrictEqual(gapSpans(longer.segments), [
-		{left: 0, right: 25},
-		{left: 62.5, right: 75},
-		{left: 87.5, right: 100}
-	])
 	assert.strictEqual(longer.max, 100)
 	assert.strictEqual(hourly.max, 80)
 })
@@ -197,7 +175,7 @@ const pointHistory = {
 	unit: '%'
 } as const
 
-it('steps only through recorded sample instants and skips a missing reading', () => {
+it('reads only recorded sample instants and skips a missing reading', () => {
 	const points = historyPoints({
 		...pointHistory,
 		readings: [
@@ -211,9 +189,6 @@ it('steps only through recorded sample instants and skips a missing reading', ()
 	assert.strictEqual(left.at, DateTime.toEpochMillis(time(10)))
 	assert.strictEqual(right.left, 100)
 	assert.strictEqual(Option.getOrThrow(pointNear(points, 50)).at, left.at)
-	assert.strictEqual(Option.getOrThrow(stepPoint(points, left.at, false)).at, left.at)
-	assert.strictEqual(Option.getOrThrow(stepPoint(points, right.at, false)).at, left.at)
-	assert.strictEqual(Option.getOrThrow(stepPoint(points, right.at, true)).at, right.at)
 	assert.deepStrictEqual(pointReadout(left, 100).values, ['CPU ~2.41783%'])
 	assert.deepStrictEqual(pointReadout(right, 100).values, ['CPU 0%'])
 })
@@ -315,5 +290,39 @@ it('stacks a slot’s bars outward from the centre line and starts the next slot
 			[1, 0, 0.4],
 			[1, 0.4, 1]
 		]
+	)
+})
+
+it('draws a window as sixty slots, brightest where it was busiest, and starts the figure there', () => {
+	const plot = slotPlot(
+		[
+			{at: 30 * 60_000, from: 0, parts: [{color: 'blue', value: 10}], text: '10%'},
+			{at: 60 * 60_000, from: 30 * 60_000, parts: [{color: 'blue', value: 40}], text: '40%'}
+		],
+		0,
+		60 * 60_000,
+		50
+	)
+	assert.strictEqual(plot.bars.length, 60)
+	assert.deepStrictEqual([plot.bars[0]?.y, plot.bars[59]?.y], [0.2, 0.8])
+	assert.strictEqual(plot.bars[59]?.opacity, 1)
+	assert.isBelow(plot.bars[0]?.opacity ?? 1, 0.5)
+	assert.strictEqual(plot.peak, 59)
+	assert.deepStrictEqual([plot.figures[0], plot.figures[59]], ['10%', '40%'])
+	assert.strictEqual(String.endsWith(plot.readouts[59] ?? '', ' · 40%'), true)
+})
+
+it('leaves a slot nothing was read in empty and puts the figure on the last slot of an empty window', () => {
+	const plot = slotPlot([{at: 6 * 60_000, from: 0, parts: [{color: 'blue', value: 1}], text: '1'}], 0, 60 * 60_000, 1)
+	assert.deepStrictEqual(
+		Array.map(plot.bars, bar => bar.x),
+		[0, 1, 2, 3, 4, 5]
+	)
+	assert.strictEqual(plot.figures[30], '')
+	assert.strictEqual(plot.peak, 5)
+	assert.strictEqual(slotPlot([], 0, 60 * 60_000, 1).peak, 59)
+	assert.deepStrictEqual(
+		Array.map(slotTicks(['a', 'b', 'c']), tick => tick.x),
+		[0, 30, 59]
 	)
 })

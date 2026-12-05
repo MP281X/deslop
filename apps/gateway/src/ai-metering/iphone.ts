@@ -11,7 +11,6 @@ import type {GatewayScreen} from '#app'
 
 import type {PhoneLeaf, PhoneUi} from '#ai-proxy/iphone.ts'
 
-const COLUMN = {flex: 1, minWidth: 0} as const
 const HEADER = {display: 'flex', flexDirection: 'column', gap: 8} as const
 const HEADING = {alignItems: 'center', display: 'flex', flexDirection: 'row', justifyContent: 'space-between'} as const
 
@@ -106,11 +105,12 @@ export function ledgerSheet(
 			ui.button(host, {disabled: screen.busy, label: 'Cancel', press: screen.aiUsage.cancelBudget}),
 			ui.button(host, {disabled: screen.busy, label: 'Save', press: screen.aiUsage.saveBudget})
 		],
-		body: ui.view(host, {style: COLUMN}, [
+		body: ui.form(host, 'monthly-budget', screen.aiUsage.saveBudget, [
 			ui.caption(host, screen.aiUsage.editor.label),
 			ui.textField(host, {
 				disabled: screen.busy,
 				input: screen.aiUsage.editBudget,
+				keyboard: 'decimal',
 				label: 'Monthly amount (USD)',
 				placeholder: '0.00',
 				value: screen.aiUsage.editor.amount

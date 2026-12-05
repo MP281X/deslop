@@ -481,6 +481,7 @@ export function webComponents<M>(appearance: {
 							.attrs({
 								autocapitalize: 'none',
 								autocomplete: 'off',
+								inputmode: options.keyboard,
 								placeholder: options.placeholder,
 								spellcheck: 'false',
 								type: 'text'

@@ -14,7 +14,7 @@ import {gallery} from '@deslop/components/native/gallery'
 import {markdown} from '@deslop/components/native/markdown'
 import {unavailable} from '@deslop/components/native/navigation'
 import {systemText} from '@deslop/components/native/recycled'
-import {writingField} from '@deslop/components/native/writing-field'
+import {formField} from '@deslop/components/native/writing-field'
 import {hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -126,14 +126,21 @@ export function NoteReader(
 // The sheet that writes a note.
 export function ComposeSheet(h: PhoneHost, screen: StashScreen) {
 	return {
-		body: writingField(h, system, {
-			autoFocus: true,
-			input: screen.draftInput,
-			key: 'draft',
-			label: 'Write a note',
-			maxLength: 20_000,
-			value: screen.draft
-		}),
+		body: system
+			.Host<never>()
+			.prop('matchContentsVertical', true)
+			.children(
+				formField(h, system, {
+					autoFocus: true,
+					input: screen.draftInput,
+					key: 'draft',
+					label: 'Write a note',
+					lines: 4,
+					maxLength: 20_000,
+					placeholder: 'Write a note',
+					value: screen.draft
+				})
+			),
 		toolbar: {
 			actions: Array.map(screen.composeActions, action => {
 				if (action.id === 'compose-cancel') return {...action, label: 'Close'}

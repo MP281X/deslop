@@ -4,7 +4,7 @@ import {systemTextColor} from '@deslop/components/system-colors'
 import {Notice} from '@deslop/components/web'
 import {FlightArc} from '@deslop/components/web/arc'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
-import {HardHeader, HardRange} from '@deslop/components/web/header'
+import {HardHeader} from '@deslop/components/web/header'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {TripsScreen} from '#app'
@@ -54,13 +54,12 @@ export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next
 			)
 			.children(h.img.attrs({alt: '', src: MARK}), h.span.children('Trips')),
 		returnsHome: !home && screen.selection.id === undefined,
-		trailing: Boolean.match(home, {
-			onFalse: Function.constUndefined,
-			onTrue: () =>
-				HardRange(
-					h,
-					'Flights',
-					Array.map(When.literals, when => ({
+		...Boolean.match(home, {
+			onFalse: Function.constant({}),
+			onTrue: () => ({
+				range: {
+					choose: screen.toolbar.choose,
+					items: Array.map(When.literals, when => ({
 						checked: when === screen.when,
 						id: when,
 						label: Boolean.match(when === 'upcoming', {
@@ -68,8 +67,9 @@ export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next
 							onTrue: Function.constant('Upcoming')
 						})
 					})),
-					screen.toolbar.choose
-				)
+					label: 'Flights'
+				}
+			})
 		})
 	})
 }

@@ -117,7 +117,7 @@ export function IPhoneWorkspace(
 					)
 			})
 		},
-		machineHistory: (host, options) => MachineChart(host, options, scheme, system),
+		machineHistory: (host, options) => MachineChart(host, options, scheme),
 		...(fullyOpen && {processHistory: (host, options) => NativeProcessHistory(host, options, scheme, system)}),
 		rangeControl: () =>
 			screen

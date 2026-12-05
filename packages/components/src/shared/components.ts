@@ -9,6 +9,7 @@ import type {
 	ButtonOptions,
 	FactsOptions,
 	Figure,
+	Keyboard,
 	LayoutOptions,
 	ListOptions,
 	PaneLeaf,
@@ -105,7 +106,14 @@ export type HistoryOptions = {
 	unit: string
 }
 
-export type FieldOptions = {disabled: boolean; input: Press; label: string; placeholder: string; value: string}
+export type FieldOptions = {
+	disabled: boolean
+	input: Press
+	label: string
+	placeholder: string
+	value: string
+	keyboard?: Keyboard
+}
 
 // What a screen's view draws with, implemented once per host: `H` is the host's element builders and `C` its content.
 export type HueDrawing<H, C, S> = {

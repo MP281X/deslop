@@ -2,7 +2,7 @@ import {Array, Boolean, Function, Option} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
-import {writingField} from '@deslop/components/native/writing-field'
+import {formField} from '@deslop/components/native/writing-field'
 
 import type {TripsScreen} from '#app'
 
@@ -19,11 +19,13 @@ export function bookingSheet(h: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: 
 				.Host<never>()
 				.prop('matchContentsVertical', true)
 				.children(
-					writingField(h, system, {
+					formField(h, system, {
 						disabled: screen.pending,
 						input: screen.text,
 						key: 'booking-text',
 						label: 'Paste booking text',
+						lines: 4,
+						placeholder: 'Paste booking text',
 						value: screen.pastedText
 					})
 				),

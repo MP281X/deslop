@@ -2,59 +2,57 @@ import ExpoModulesCore
 import SwiftUI
 import UIKit
 
-// SwiftUI's searchable drawer lives at the top. On the unfolded Duo the field stays below the directory.
-struct DirectorySearch: ViewModifier, Record {
-  @Field var prompt: String = ""
-  @Field var query: String = ""
-  var dispatch: EventDispatcher?
-  @FocusState private var focused: Bool
-  @State private var text = ""
-  // Don't replace a newer keystroke with a prop that acknowledges an older one.
-  @State private var edits: [String] = []
+private func lowerKeyboard() {
+  UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
 
-  func body(content: Content) -> some View {
-    content
-      .safeAreaInset(edge: .bottom, spacing: 0) {
-        HStack(spacing: 8) {
-          Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-          TextField(prompt, text: Binding(get: { text }, set: edit))
-            .font(.subheadline)
-            .accessibilityAddTraits(.isSearchField)
-            .focused($focused)
-            .submitLabel(.search)
-            .onSubmit { focused = false }
-          if !text.isEmpty {
-            Button {
-              edit("")
-            } label: {
-              Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Clear search")
-          }
-        }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 44)
-        .glassEffect(.regular, in: .capsule)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-      }
-      .onChange(of: query, initial: true) { _, value in
-        if let entered = edits.firstIndex(of: value) {
-          edits.removeFirst(entered + 1)
-        } else {
-          edits.removeAll()
-          text = value
-        }
-      }
+// A search field gets no keyboard toolbar from SwiftUI, so the same glass button rides on the field's own keyboard.
+private final class LowerKeyboardBar: UIView {
+  init() {
+    super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 56))
+    autoresizingMask = .flexibleWidth
+    var configuration = UIButton.Configuration.glass()
+    configuration.image = UIImage(systemName: "keyboard.chevron.compact.down")
+    configuration.baseForegroundColor = .label
+    let button = UIButton(configuration: configuration, primaryAction: UIAction { _ in lowerKeyboard() })
+    button.accessibilityLabel = "Dismiss keyboard"
+    button.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(button)
+    NSLayoutConstraint.activate([
+      button.trailingAnchor.constraint(equalTo: layoutMarginsGuide.trailingAnchor),
+      button.centerYAnchor.constraint(equalTo: centerYAnchor)
+    ])
   }
 
-  private func edit(_ value: String) {
-    guard value != text else { return }
-    text = value
-    edits.append(value)
-    dispatch?(["directorySearch": ["text": value]])
+  required init?(coder: NSCoder) { nil }
+}
+
+private func searchField(in view: UIView) -> UISearchTextField? {
+  if let field = view as? UISearchTextField, field.isFirstResponder { return field }
+  return view.subviews.lazy.compactMap(searchField(in:)).first
+}
+
+// A button above the keyboard that lowers it, and a scroll that lowers it too: the field keeps its text. Always applied, so the list keeps its state when a field gains focus.
+struct KeyboardDismiss: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content
+      .scrollDismissesKeyboard(.interactively)
+      .toolbar {
+        ToolbarItemGroup(placement: .keyboard) {
+          Spacer()
+          Button(action: lowerKeyboard) {
+            Image(systemName: "keyboard.chevron.compact.down")
+          }
+          .tint(.primary)
+          .accessibilityLabel("Dismiss keyboard")
+        }
+      }
+      .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+        let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows }.joined()
+        guard let field = windows.lazy.compactMap(searchField(in:)).first, field.inputAccessoryView == nil else { return }
+        field.inputAccessoryView = LowerKeyboardBar()
+        field.reloadInputViews()
+      }
   }
 }
 

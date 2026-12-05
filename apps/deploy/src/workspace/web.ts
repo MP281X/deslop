@@ -8,7 +8,6 @@ import {workspace} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {ListDetail} from '@deslop/components/web'
 import {MachineTable, webComponents} from '@deslop/components/web/components'
-import {HardFrame} from '@deslop/components/web/header'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
@@ -22,7 +21,7 @@ import {artwork} from '#inventory/artwork.gen.ts'
 import {filteredInventory} from '#inventory/screen.ts'
 import {actionSheet, listRows} from '#inventory/web.ts'
 import type {SheetCommon, WebHost, WebUi} from '#inventory/web.ts'
-import {DeployHeader, DeployHome, machineRows} from '#machine/web.ts'
+import {DeployHeader, DeployHome, accountToolbar, machineRows} from '#machine/web.ts'
 import {machineCharts} from '#metrics/web.ts'
 import {ProcessPoint, WebProcessHistory} from '#process-history/web.ts'
 
@@ -178,39 +177,36 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 										}
 									})
 								)
-								return HardFrame(
-									host,
-									DeployHeader(host, screen, figures, false),
-									ListDetail<never, never>(host, {
-										...options,
-										detail,
-										detailBarEnd: Option.getOrUndefined(Option.map(traces, site => Site(host, site))),
-										headingInBar: true,
-										keepListBodyVisible: screen.detail === undefined,
-										list: {
-											...options.list,
-											commands: [
-												...Array.map(
-													services,
-													app =>
-														({
-															id: `service:${app.id}`,
-															label: app.title,
-															press: (element, event) => screen.selection.select(element, event, app.id)
-														}) satisfies PaletteAction
-												),
-												...ranges
-											],
-											rows: (active, _wide, roomy) => listRows(host, inventory, active, roomy, drawing),
-											toolbar: Option.match(Option.fromUndefinedOr(selected), {
-												onNone: () => options.list.toolbar,
-												onSome: app => keyboardToolbar(app.id, options.list.toolbar)
-											})
-										},
-										search: {...filter, label: 'Search inventory'},
-										workspaceBar: screen.detail?.charted === true
-									})
-								)
+								return ListDetail<never, never>(host, {
+									...options,
+									detail,
+									detailBarEnd: Option.getOrUndefined(Option.map(traces, site => Site(host, site))),
+									header: cells => DeployHeader(host, screen, figures, false, cells),
+									headingInBar: true,
+									keepListBodyVisible: screen.detail === undefined,
+									list: {
+										...options.list,
+										commands: [
+											...Array.map(
+												services,
+												app =>
+													({
+														id: `service:${app.id}`,
+														label: app.title,
+														press: (element, event) => screen.selection.select(element, event, app.id)
+													}) satisfies PaletteAction
+											),
+											...ranges
+										],
+										rows: (active, _wide, roomy) => listRows(host, inventory, active, roomy, drawing),
+										toolbar: Option.match(Option.fromUndefinedOr(selected), {
+											onNone: () => options.list.toolbar,
+											onSome: app => keyboardToolbar(app.id, options.list.toolbar)
+										})
+									},
+									search: {...filter, label: 'Search inventory'},
+									workspaceBar: screen.detail?.charted === true
+								})
 							}
 						})
 					}
@@ -244,35 +240,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						rows: Array.empty<never>,
 						state: read,
 						title: 'Deploy',
-						toolbar: Option.match(Option.fromUndefinedOr(screen.signOutAccount), {
-							onNone: () => ({actions: [], choose: screen.choose}),
-							onSome: account => {
-								const signOut = screen.accountSignOut
-								return {
-									actions: [
-										{
-											id: 'options',
-											label: 'Deploy controls',
-											menu: [
-												...Boolean.match(Predicate.isString(account), {
-													onFalse: () => [],
-													onTrue: () => [{disabled: true, id: 'account', label: `@${account}`}]
-												}),
-												{
-													disabled: signOut.pending,
-													id: 'sign-out',
-													label: 'Sign out',
-													symbol: 'rectangle.portrait.and.arrow.right'
-												}
-											],
-											symbol: 'ellipsis'
-										}
-									],
-									choose: (el, event, idOf) =>
-										signOut.press(screen.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
-								} satisfies ToolbarOptions
-							}
-						}),
+						toolbar: accountToolbar(screen),
 						top: Boolean.match(screen.detail?.charted === true, {
 							onFalse: () =>
 								MachineTable(

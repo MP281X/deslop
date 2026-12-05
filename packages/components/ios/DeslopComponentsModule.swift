@@ -59,10 +59,8 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("searchFocused") { params, appContext, eventDispatcher in
         try SearchFocused(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
-      ViewModifierRegistry.register("directorySearch") { params, appContext, dispatch in
-        var field = try DirectorySearch(from: params, appContext: appContext)
-        field.dispatch = dispatch
-        return field
+      ViewModifierRegistry.register("keyboardDismiss") { params, appContext, _ in
+        try KeyboardDismiss(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register("duoArtwork") { params, appContext, _ in
         try DuoArtwork(from: params, appContext: appContext)
@@ -77,9 +75,6 @@ public class DeslopComponentsModule: Module {
       }
       ViewModifierRegistry.register("backHidden") { params, appContext, _ in
         try BackHidden(from: params, appContext: appContext)
-      }
-      ViewModifierRegistry.register("sidebarToggleHidden") { params, appContext, _ in
-        try SidebarToggleHidden(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register("rail") { params, appContext, dispatch in
         var rail = try Rail(from: params, appContext: appContext)
@@ -230,15 +225,6 @@ struct BarNeverMinimizes: ViewModifier, Record {
 struct BackHidden: ViewModifier, Record {
   func body(content: Content) -> some View {
     content.navigationBarBackButtonHidden(true)
-  }
-}
-
-// A split view's sidebar button, removed while nothing could stand beside the list it would hide. Always applied, so the list keeps its state when `hidden` changes.
-struct SidebarToggleHidden: ViewModifier, Record {
-  @Field var hidden: Bool = false
-
-  func body(content: Content) -> some View {
-    content.toolbar(removing: hidden ? .sidebarToggle : nil)
   }
 }
 

@@ -24,8 +24,6 @@ export const neutralTint = {$type: 'tint', tint: {hierarchical: 'primary', type:
 
 type SearchEvent = typeof SearchEvent.Type
 const SearchEvent = Schema.Struct({searchable: Schema.Struct({text: Schema.String})})
-type DirectorySearchEvent = typeof DirectorySearchEvent.Type
-const DirectorySearchEvent = Schema.Struct({directorySearch: Schema.Struct({text: Schema.String})})
 
 declare const expo: {
 	readonly __expo_app_identifier__?: string
@@ -60,11 +58,25 @@ export function expoUi(version: string) {
 				nativeEdit(node, payload.searchable.text)
 				host.fire(node, 'searchInput', {value: payload.searchable.text})
 			}
-			if (Schema.is(DirectorySearchEvent)(payload)) {
-				host.fire(node, 'searchInput', {value: payload.directorySearch.text})
-			}
 			if (Predicate.hasProperty(payload, 'refreshable')) host.fire(node, 'refresh', payload)
 			host.fire(node, 'globalEvent', payload)
+		}
+	}
+	const textEvents: Native.ViewKind['events'] = {
+		topFocusChange: (node, payload: unknown, host) => {
+			if (!Predicate.hasProperty(payload, 'value')) return
+			host.fire(
+				node,
+				Boolean.match(payload.value === true, {onFalse: Function.constant('blur'), onTrue: Function.constant('focus')}),
+				payload
+			)
+		},
+		topGlobalEvent: (node, payload: unknown, host) => host.fire(node, 'globalEvent', payload),
+		topTextChange: (node, payload: unknown, host) => {
+			if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
+				nativeEdit(node, payload.value)
+			}
+			host.fire(node, 'textChange', payload)
 		}
 	}
 	return {
@@ -84,14 +96,7 @@ export function expoUi(version: string) {
 		Column: view('VStackView', undefined, contentEvents),
 		ContextMenu: view('ContextMenu'),
 		Data: view('DataListForEachView'),
-		Field: view('TextFieldView', undefined, {
-			topTextChange: (node, payload: unknown, host) => {
-				if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
-					nativeEdit(node, payload.value)
-				}
-				host.fire(node, 'textChange', payload)
-			}
-		}),
+		Field: view('TextFieldView', undefined, textEvents),
 		Form: view('FormView'),
 		Group: view('GroupView', undefined, contentEvents),
 		Host: view('HostView'),
@@ -112,6 +117,7 @@ export function expoUi(version: string) {
 		RNHost: view('RNHostView'),
 		Scroll: view('ScrollViewComponent', undefined, contentEvents),
 		Section: view('SectionView'),
+		Secure: view('SecureFieldView', undefined, textEvents),
 		Sheet: view('BottomSheetView'),
 		Slot: view('SlotView'),
 		Spacer: view('SpacerView'),
@@ -189,7 +195,7 @@ function iconModifiers(label: string) {
 	]
 }
 
-function command<M>(
+export function command<M>(
 	ui: ExpoUi,
 	item: ToolbarMenuItem & {nativeSymbol?: ToolbarAction['nativeSymbol']; selected?: ToolbarAction['selected']},
 	choose: ToolbarOptions['choose'],
@@ -454,25 +460,11 @@ export function toolbarControl<M>(
 		.children(Array.map(action.menu, item => command<M>(ui, item, choose)))
 }
 
-export function glassToolbar<M>(
-	ui: ExpoUi,
-	toolbar?: ToolbarOptions,
-	toggle?: {label: string; press: Press},
-	menu?: RetainedMenu
-) {
+// A split view's sidebar on the open Duo has no bottom bar of iOS's to hold the list's buttons, so they stand in a glass capsule at its foot.
+export function glassToolbar<M>(ui: ExpoUi, toolbar: ToolbarOptions, menu?: RetainedMenu) {
 	return ui
 		.Stack<M>()
 		.prop('spacing', 0)
 		.prop('modifiers', [GLASS])
-		.children(
-			toggle?.press(
-				ui
-					.Button<M>()
-					.prop('label', toggle.label)
-					.prop('systemImage', 'sidebar.left')
-					.prop('modifiers', iconModifiers(toggle.label)),
-				'buttonPress'
-			),
-			toolbar !== undefined && Array.map(toolbar.actions, action => toolbarControl<M>(ui, action, toolbar.choose, menu))
-		)
+		.children(Array.map(toolbar.actions, action => toolbarControl<M>(ui, action, toolbar.choose, menu, true)))
 }

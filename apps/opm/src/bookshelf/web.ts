@@ -6,9 +6,9 @@ import type {Html} from 'effect/ui/html'
 import type {PaletteAction} from '@deslop/components/model'
 import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {Layout, Notice, Search, Toolbar, WatchLayout} from '@deslop/components/web'
+import {Layout, Notice, Search, WatchLayout} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
-import {HardFrame, HardHeader, HardRange} from '@deslop/components/web/header'
+import {HardFrame, HardHeader} from '@deslop/components/web/header'
 
 import type {OpmScreen} from '#app'
 
@@ -116,24 +116,23 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 								})
 							)
 							.children(h.img.attrs({alt: '', 'data-pixel': '', src: mark}), h.span.children('OPM')),
-						trailing: [
-							HardRange(
-								h,
-								'Series',
-								Array.map(screen.seriesChoices, choice => ({
-									checked: choice.checked,
-									id: choice.series,
-									label: choice.title,
-									source: GLYPHS[choice.series]
-								})),
-								screen.choose
-							),
-							screen.signOut &&
-								Toolbar(h, {
-									actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'),
-									choose: screen.choose
-								})
-						]
+						range: {
+							choose: screen.choose,
+							items: Array.map(screen.seriesChoices, choice => ({
+								checked: choice.checked,
+								id: choice.series,
+								label: choice.title,
+								source: GLYPHS[choice.series]
+							})),
+							label: 'Series'
+						},
+						toolbar: {
+							actions: Boolean.match(screen.signOut, {
+								onFalse: Array.empty,
+								onTrue: () => Array.filter(toolbarOf(screen), action => action.id === 'sign-out')
+							}),
+							choose: screen.choose
+						}
 					}),
 					Boolean.match(home, {
 						onFalse: () =>

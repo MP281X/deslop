@@ -9,16 +9,24 @@ import type {ToolbarOptions} from '#src/shared/model.ts'
 export type RailOptions = {
 	// The choice binding: the rail reports the id of the stop picked.
 	readonly choose: ToolbarOptions['choose']
-	// An SF Symbol, or a logo as a data URL drawn in the stop's colour, for each stop, in place of its label, which stays what VoiceOver says.
-	readonly glyphs?: readonly string[]
 	// The app's icon, as a data URL, under the status glyphs, a button that reports `id`.
 	readonly icon?: {readonly id: string; readonly label: string; readonly source: string}
 	// What the app measures, each as a ring `fill` of 0...1 around an SF Symbol.
 	readonly rings?: readonly {readonly fill: number; readonly symbol: string}[]
 	// The slider's stops, the first on top, and the one chosen now, -1 when none of them is.
 	readonly selected?: number
-	readonly stops?: readonly string[]
+	// Each stop is drawn as its glyph, an SF Symbol or a logo as a data URL drawn in the stop's colour; its label is what VoiceOver says and what the choice reports.
+	readonly stops?: readonly {readonly glyph: string; readonly label: string}[]
 }
+
+// The glyph of each range a time-based screen offers.
+export const RANGE_GLYPHS = {
+	'1h': 'clock',
+	'7d': 'calendar',
+	'10m': 'timer',
+	'24h': 'sun.max',
+	'30d': 'calendar.badge.clock'
+} as const
 
 type RailStop = typeof RailStop.Type
 const RailStop = Schema.Struct({railStop: Schema.Int})
@@ -35,7 +43,6 @@ export function Rail<M, R = never>(ui: ExpoUi, options: RailOptions, content: Na
 				.prop('modifiers', [
 					{
 						$type: 'rail',
-						glyphs: options.glyphs,
 						icon: options.icon?.source,
 						iconLabel: options.icon?.label,
 						rings: options.rings,
@@ -45,7 +52,7 @@ export function Rail<M, R = never>(ui: ExpoUi, options: RailOptions, content: Na
 				]),
 			'globalEvent',
 			payload => {
-				if (Schema.is(RailStop)(payload)) return stops[payload.railStop]
+				if (Schema.is(RailStop)(payload)) return stops[payload.railStop]?.label
 				if (Schema.is(RailIcon)(payload)) return options.icon?.id
 				return undefined
 			}

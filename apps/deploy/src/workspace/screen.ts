@@ -151,7 +151,13 @@ export function tailApp(model: Model) {
 
 export function screenOf(model: Model, now: DateTime.Utc) {
 	const snapshot = Option.getOrUndefined(AsyncResult.value(model.inventory))
-	const history = Option.getOrUndefined(AsyncResult.value(model.metrics))
+	const read = Option.getOrUndefined(AsyncResult.value(model.metrics))
+	// While a range just chosen loads, the history of the range left stays on the board.
+	const held = Boolean.match(AsyncResult.isInitial(model.metrics), {
+		onFalse: Function.constUndefined,
+		onTrue: () => model.held
+	})
+	const history = read ?? held?.history
 	const app = Option.getOrUndefined(AsyncResult.value(model.appHistory))
 	const rows = rowsOf(model.inventory)
 	const range = rangeOf(model.route)
@@ -237,6 +243,10 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		),
 		duration: timeFrameDuration(range),
 		historyLoading,
+		historyRange: Boolean.match(read === undefined, {
+			onFalse: Function.constant(range),
+			onTrue: () => held?.range ?? range
+		}),
 		historyStatus: pipe(
 			snapshot,
 			Option.fromUndefinedOr,

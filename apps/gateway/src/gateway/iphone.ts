@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, String, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, String, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import type {View} from 'effect/ui'
@@ -11,18 +11,17 @@ import type {Absent, ToolbarAction} from '@deslop/components/model'
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {expoUi, hosted} from '@deslop/components/native/expo-ui'
-import {NativeImage} from '@deslop/components/native/host'
 import {noteSplit, systemSheet, unavailable} from '@deslop/components/native/navigation'
 import {pulledList} from '@deslop/components/native/refresh'
-import {symbols} from '@deslop/components/native/symbols.gen'
-import {NativeTheme, nativeColor, nativeStyles} from '@deslop/components/native/theme'
+import {NativeTheme} from '@deslop/components/native/theme'
+import {formField} from '@deslop/components/native/writing-field'
 import {shellProblem} from '@deslop/components/shell'
-import {colors, hues, palettes} from '@deslop/components/styles'
+import {hues, palettes} from '@deslop/components/styles'
 import {TimeFrame, timeFrameLabel, timeFrameMenu} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
 
-import {ADD_LABEL, ADD_PLACEHOLDER, DirectoryPane, entriesOf, inputValue} from './screen.ts'
+import {ADD_LABEL, DirectoryPane, entriesOf, inputValue} from './screen.ts'
 
 import {ledgerSheet} from '#ai-metering/iphone.ts'
 import {keyDetail, keyRow, marks} from '#ai-proxy/iphone.ts'
@@ -116,12 +115,6 @@ export function Directory(h: Native.H<never>, screen: GatewayScreen) {
 								})),
 								Option.toArray
 							),
-							...Boolean.match(directory.focused, {
-								onFalse: Array.empty,
-								onTrue: () => [
-									{id: 'dismiss-entry', label: 'Dismiss keyboard', nativeSymbol: 'keyboard.chevron.compact.down'}
-								]
-							}),
 							overflow
 						],
 						choose: toolbar.choose
@@ -165,19 +158,17 @@ export function Directory(h: Native.H<never>, screen: GatewayScreen) {
 								onFalse: () => [{$type: 'navigationTitle', title: options.list.title}],
 								onTrue: Array.empty
 							})
-							return system
-								.Column<never>()
-								.prop('spacing', 0)
-								.children(
-									pulledList(host, system, {
-										children: [!selected && status !== undefined && hosted(host, system, status), ...rows],
-										key: 'directory',
-										modifiers: [{$type: 'listStyle', style: 'plain'}, ...heading],
-										press: screen.pull,
-										pulling: screen.pulling
-									}),
-									options.list.bottom !== undefined && hosted(host, system, options.list.bottom)
-								)
+							return pulledList(host, system, {
+								children: [
+									!selected && status !== undefined && hosted(host, system, status),
+									...rows,
+									options.list.bottom
+								],
+								key: 'directory',
+								modifiers: [{$type: 'listStyle', style: 'plain'}, ...heading, {$type: 'keyboardDismiss'}],
+								press: screen.pull,
+								pulling: screen.pulling
+							})
 						},
 						detail,
 						{
@@ -219,57 +210,30 @@ export function Directory(h: Native.H<never>, screen: GatewayScreen) {
 			},
 			logos: marks(scheme),
 			mark: undefined,
-			pasteField: (host, current) => {
-				const styles = nativeStyles(scheme)
-				const secondary = nativeColor(scheme, colors.secondary)
-				const input = current.directory.submit(
-					current.directory.edit(
-						current.directory.focus(current.directory.focus(host.input, 'focus', true), 'blur', false),
-						'input',
-						inputValue
-					),
-					'submit',
-					inputValue
-				)
-				return host.view.style({padding: 10}).children(
-					host.view
-						.style({
-							alignItems: 'center',
-							backgroundColor: nativeColor(scheme, colors.surface),
-							borderRadius: 14,
-							flexDirection: 'row',
-							gap: 6,
-							minHeight: 44,
-							paddingHorizontal: 10
-						})
-						.children(
-							NativeImage<never>()
-								.style({height: 15, width: 15})
-								.prop('resizeMode', 'contain')
-								.prop('source', [{height: 15, scale: 1, uri: symbols.link, width: 15}])
-								.prop('tintColor', secondary),
-							input
-								.key(current.fieldVersion)
-								.style({...styles.body, flex: 1, fontSize: 14, minHeight: 44})
-								.prop('accessibilityLabel', ADD_LABEL)
-								.prop('autoCapitalize', 'none')
-								.prop('autoCorrect', false)
-								.prop('editable', !current.busy)
-								.prop('placeholderTextColor', secondary)
-								.prop('returnKeyType', 'go')
-								.prop('secureTextEntry', true)
-								.prop('submitBehavior', 'submit')
-								.placeholder(ADD_PLACEHOLDER)
-								.value(current.directory.draft)
+			pasteField: (host, current) =>
+				formField(host, system, {
+					disabled: current.busy,
+					events: field =>
+						current.directory.submit(
+							current.directory.focus(current.directory.focus(field, 'focus', true), 'blur', false),
+							'globalEvent',
+							payload => {
+								if (Predicate.hasProperty(payload, 'onSubmit')) return current.directory.draft
+								return undefined
+							}
 						),
-					current.fieldError !== undefined &&
-						host.text
-							.style({...styles.line, paddingTop: 6})
-							.prop('role', 'alert')
-							.children(current.fieldError),
-					current.adding && host.text.style(styles.line).children('Saving…')
-				)
-			}
+					footer:
+						current.fieldError ??
+						Boolean.match(current.adding, {onFalse: Function.constUndefined, onTrue: Function.constant('Saving…')}),
+					input: (el, event) => current.directory.edit(el, event, inputValue),
+					key: 'add-entry',
+					keyboard: 'url',
+					label: ADD_LABEL,
+					placeholder: ADD_LABEL,
+					secret: true,
+					submit: true,
+					value: current.directory.draft
+				})
 		}
 		const problem = shellProblem<Native.H<never>, PhoneLeaf, Out>(h, drawing, {
 			...screen,
@@ -295,7 +259,7 @@ export function Directory(h: Native.H<never>, screen: GatewayScreen) {
 				state: {state: 'ready'}
 			},
 			list: {
-				bottom: drawing.view(h, {key: 'add-entry', style: {padding: 8}}, [drawing.pasteField(h, screen)]),
+				bottom: drawing.pasteField(h, screen),
 				commands: [...Array.map(entries.keys, item => item.entry), ...Array.map(entries.servers, item => item.entry)],
 				leading: Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(drawing.mark), source => drawing.image(h, {pixel: true, size: 22, source}))

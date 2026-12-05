@@ -9,13 +9,12 @@ import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {ListDetail, Segmented} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
-import {HomeMark} from '@deslop/components/web/header'
 import {clockOf} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
 import {MARKS} from '#activity/screen.ts'
-import {ScopeHome} from '#activity/web.ts'
+import {ScopeHeader, ScopeHome, scopeFigures} from '#activity/web.ts'
 import {fieldsView, waterfallView} from '#detail/web.ts'
 import {sourceFilters} from '#directory/screen.ts'
 import {appFilter, operationList} from '#directory/web.ts'
@@ -85,6 +84,22 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 				}),
 				onTrue: Function.constUndefined
 			}),
+			header: cells =>
+				ScopeHeader(host, screen, scopeFigures(screen), {
+					filters: [
+						Segmented(
+							host,
+							'Scope mode',
+							[
+								{checked: !filter.logs, id: 'operations', label: 'Operations'},
+								{checked: filter.logs, id: 'logs', label: 'Logs'}
+							],
+							(el, event, idOf) => filter.changeMode(el, event, idOf(undefined) === 'logs')
+						),
+						appFilter(host, screen)
+					],
+					...cells
+				}),
 			list: {
 				commands: [
 					...Array.map(sourceFilters(screen), app => ({id: app.id, label: app.name, press: app.press})),
@@ -103,12 +118,6 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 					})
 				] satisfies readonly PaletteAction[],
 				empty,
-				// The mark opens the overview again, as it opened this list from it.
-				leading: HomeMark(
-					host,
-					{choose: screen.toolbar.choose, id: 'overview', label: 'Overview'},
-					ui.image(host, {pixel: true, size: 22, source: MARKS.scope})
-				),
 				// A failed refresh takes the place of the empty view.
 				rows: Boolean.match(Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined, {
 					onFalse: () => (activeId: Selection['id']) => {
@@ -158,20 +167,8 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 					onTrue: () => ({state: 'loading'})
 				}),
 				title: 'Scope',
-				toolbar: screen.toolbar,
-				top: ui.view(host, {}, [
-					Segmented(
-						host,
-						'Scope mode',
-						[
-							{checked: !filter.logs, id: 'operations', label: 'Operations'},
-							{checked: filter.logs, id: 'logs', label: 'Logs'}
-						],
-						(el, event, idOf) => filter.changeMode(el, event, idOf(undefined) === 'logs')
-					)
-				])
+				toolbar: screen.toolbar
 			},
-			listFooter: appFilter(host, screen),
 			search: filter,
 			selection: screen.selection,
 			sheet: Option.getOrUndefined(

@@ -3,7 +3,6 @@ import {
 	Boolean,
 	Cause,
 	Clock,
-	Context,
 	Effect,
 	Equal,
 	Function,
@@ -18,6 +17,7 @@ import {
 	String,
 	pipe
 } from 'effect'
+import type {Context} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {Router} from 'effect/ui'
@@ -143,11 +143,6 @@ export function deviceSnapshots(host: SnapshotHost) {
 	}
 }
 
-// A cold link to the default route is still a link, not permission to replace it with a saved route.
-export class SnapshotLaunch extends Context.Service<SnapshotLaunch, Effect.Effect<boolean>>()(
-	'@deslop/runtime/client/snapshot/SnapshotLaunch'
-) {}
-
 export const SAVED_VIEW = 'Saved view · not current'
 const savedRead = Cause.fail(AuthError.make({error: 'temporarily_unavailable', message: SAVED_VIEW}))
 
@@ -161,21 +156,19 @@ export function isSavedRead(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	)
 }
 
-// One typed, presentation-only copy per app. The RPC atoms are authoritative and only their successful values earn a write.
+// One typed, presentation-only copy per app, shown only in place of a read that failed. The RPC atoms are authoritative and only their successful values earn a write.
 export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _tag: string}>(
 	shell: Context.Service.Shape<typeof Shell>,
 	schema: Schema.Codec<A, unknown>,
-	routes: {readonly parse: (path: string) => Option.Option<R>; readonly print: (route: R) => string},
+	routes: {readonly parse: (path: string) => Option.Option<R>},
 	select: (read: <B>(atom: Atom.Atom<AsyncResult.AsyncResult<B, unknown>>) => B | Absent, route: R) => A | Absent,
-	options: {readonly admin?: true; readonly route?: (route: R, value: A) => R} = {}
+	options: {readonly admin?: true} = {}
 ) {
 	const router = yield* Router.Router
 	const registry = yield* AtomRegistry.AtomRegistry
 	const scope = yield* Scope.Scope
 	const tracked = MutableHashSet.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>()
-	const launch = yield* Effect.serviceOption(SnapshotLaunch)
-	const start = router.location()
-	const snapshot = shell.snapshot(Schema.Struct({path: Schema.String, value: schema}))
+	const snapshot = shell.snapshot(schema)
 	const copy = Option.getOrUndefined(yield* snapshot.load)
 	const refusedAtom = Atom.keepAlive(Atom.make(-1))
 	const availableAtom = Atom.readable(get => {
@@ -188,17 +181,6 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 		if (options.admin && AsyncResult.isSuccess(account) && !account.value.admin) return undefined
 		return copy
 	})
-
-	if (
-		start.url === '/' &&
-		copy !== undefined &&
-		(yield* Option.getOrElse(launch, () => Effect.succeed(true))) &&
-		router.location() === start &&
-		registry.get(availableAtom) !== undefined
-	) {
-		const route = Option.getOrUndefined(routes.parse(copy.value.path))
-		if (route !== undefined) yield* router.replace(route)
-	}
 
 	yield* pipe(
 		router.changes,
@@ -228,12 +210,7 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 					}, route)
 					if (MutableRef.get(denied)) return {atoms, denied: true, generation} as const
 					if (value === undefined || generation === get(refusedAtom)) return {atoms, denied: false, generation} as const
-					return {
-						atoms,
-						denied: false,
-						generation,
-						value: {path: routes.print(options.route?.(route, value) ?? route), value}
-					} as const
+					return {atoms, denied: false, generation, value} as const
 				},
 				Atom.readable,
 				Atom.toStream
@@ -284,8 +261,8 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 						return result
 					}
 					const found = get(availableAtom)
-					if (found === undefined) return result
-					const value = project(found.value.value, found.signOut)
+					if (found === undefined || !(AsyncResult.isFailure(result) || AsyncResult.isFailure(answer))) return result
+					const value = project(found.value, found.signOut)
 					if (value === undefined) return result
 					return AsyncResult.failureWithPrevious(savedRead, {previous: Option.some(AsyncResult.success(value))})
 				},
