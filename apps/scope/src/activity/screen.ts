@@ -6,6 +6,7 @@ import {Router, Subscription} from 'effect/ui'
 import {HEADROOM, bars, momentOf} from '@deslop/components/board'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
+import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -341,21 +342,18 @@ export function readsOnRoute(model: Model, route: ScopeRoute) {
 	return {overview: AsyncResult.initial()}
 }
 
-// What the model keeps of an activity read: the board of the last range stays, with its figures unread, while the chosen range is on its way or has failed.
+// What the model keeps of an activity read: the board held stays, with its figures unread, while the range just chosen is on its way, and under a failure that is not a refusal.
 export function activityRead(model: Model, message: {readonly range: TimeFrame; readonly result: Model['activity']}) {
 	const held = AsyncResult.value(model.activity)
-	if (Option.isNone(held) || Option.isSome(AsyncResult.value(message.result))) {
-		return {activity: message.result, activityRange: message.range}
-	}
+	const plain = {activity: message.result, activityRange: message.range}
+	if (Option.isNone(held) || Option.isSome(AsyncResult.value(message.result))) return plain
 	if (AsyncResult.isInitial(message.result)) return {}
-	if (AsyncResult.isFailure(message.result) && message.range !== model.activityRange) {
-		const previous = Option.map(held, AsyncResult.success)
-		return {activity: AsyncResult.failureWithPrevious(message.result.cause, {previous})}
-	}
-	return {activity: message.result, activityRange: message.range}
+	if (!AsyncResult.isFailure(message.result) || isDeniedCause(message.result.cause)) return plain
+	const previous = Option.map(held, AsyncResult.success)
+	return {activity: AsyncResult.failureWithPrevious(message.result.cause, {previous})}
 }
 
-// A figure of the board, unread while the board still shows another range.
+// A figure of the board, unread while the board shows another range or its read has failed.
 export function figureText(unread: boolean, text: string) {
 	return Boolean.match(unread, {onFalse: Function.constant(text), onTrue: Function.constant('—')})
 }

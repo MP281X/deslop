@@ -131,7 +131,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				activityLoading: AsyncResult.isInitial(model.activity),
 				activityRange: model.activityRange,
 				activityStatus: Option.getOrUndefined(Option.map(readState([model.activity]), state => ACTIVITY_NOTICE[state])),
-				activityUnread: model.activityRange !== rangeOf(model.route.search),
+				activityUnread: model.activityRange !== rangeOf(model.route.search) || !AsyncResult.isSuccess(model.activity),
 				apps: appChoices(model.knownSources, directory),
 				closePicker: p.part((el, event: string) => el.on(event, () => Message.Picker({open: false}))),
 				copyFeedback: model.copyFeedback,
