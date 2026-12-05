@@ -1,17 +1,4 @@
-import {
-	Array,
-	Boolean,
-	Cause,
-	DateTime,
-	Function,
-	Option,
-	Predicate,
-	Result,
-	Schema,
-	Stream,
-	String,
-	pipe
-} from 'effect'
+import {Array, Boolean, Cause, Function, Option, Predicate, Result, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -30,10 +17,18 @@ import {
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {freePorts, listRoute, reachRequest, routeDepth, selectHistory, splitAction} from './app-detail/screen.ts'
+import {
+	freePorts,
+	listRoute,
+	reachRequest,
+	routeDepth,
+	selectHistory,
+	selectRoute,
+	splitAction
+} from './app-detail/screen.ts'
 import {DeployReads, DeployRoute, Execute, Operation, appOf, isDetail, rangeOf, selectedRange} from './reads.ts'
-import type {Requested, Acknowledgment} from './workspace/screen.ts'
-import {Dialog, Model, Message, liveRequest, missingApp, screenOf, tailApp} from './workspace/screen.ts'
+import type {Requested} from './workspace/screen.ts'
+import {Dialog, Model, Message, acknowledge, missingApp, operationError, screenOf, tailApp} from './workspace/screen.ts'
 
 import {ReachInput} from '#exposures/contract.ts'
 import {exposureInput} from '#exposures/screen.ts'
@@ -54,11 +49,6 @@ function openLogs(model: Model) {
 	return Option.filter(model.dialog, Dialog.isAnyOf(['Logs']))
 }
 
-function operationError(error: unknown) {
-	if (Predicate.isError(error)) return error.message
-	return String.String(error)
-}
-
 function execute(operation: Operation, requested?: Requested) {
 	return pipe(
 		Execute.make({operation}),
@@ -67,14 +57,6 @@ function execute(operation: Operation, requested?: Requested) {
 			onSuccess: () => Message.OperationDone({requested: Option.fromUndefinedOr(requested)})
 		})
 	)
-}
-
-// fallow-ignore-next-line unused-export -- Own-logic tests exercise the acknowledgement's lifetime and target.
-export function acknowledge(previous: readonly Acknowledgment[], requested: Requested, now: DateTime.Utc) {
-	return [
-		...Array.filter(previous, ack => ack.id !== requested.id && liveRequest(ack, now)),
-		{...requested, until: DateTime.add(now, {seconds: 8})}
-	]
 }
 
 const Screen = Component.define({
@@ -120,6 +102,7 @@ const Screen = Component.define({
 					if (action === undefined) return undefined
 					if (Schema.is(TimeFrame)(action)) return Message.Range({...(native && {native}), range: action})
 					if (action === 'close') return Message.ClosedDialog()
+					if (action === 'services') return Message.Services()
 					if (action === 'tailnet' || action === 'public') return Message.ExposureKind({kind: action})
 					const target = splitAction(action)
 
@@ -378,11 +361,17 @@ const Screen = Component.define({
 		Select: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
 			return $.evolve({...(message.native && {interactiveHistory: true})}).run(
-				navigation.issue(
-					'select',
-					$.model.route,
-					DeployRoute.Home({search: {...$.model.route.search, app: message.id, pane: 'process'}})
-				)
+				navigation.issue('select', $.model.route, selectRoute($.model.route, message.id))
+			)
+		},
+		Services: $ => {
+			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
+			// The inventory opens over the home, so Back returns to the home as it was; asked again, it closes.
+			if ($.model.route.search.pane === 'apps') {
+				return $.run(navigation.issue('back', $.model.route, listRoute($.model.route, true)))
+			}
+			return $.run(
+				Command.asNoop(Router.patchSearch(DeployRoute, $.model.route, {pane: 'apps'}, {history: 'push', scroll: false}))
 			)
 		}
 	}

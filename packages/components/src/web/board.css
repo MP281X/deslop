@@ -1,0 +1,158 @@
+.design-board {
+	/* The room left of every chart's plot: the machine's scale and each service's logo share it, so their plots start and end at the same x. */
+	--board-gutter: 56px;
+	background: var(--design-canvas);
+	box-sizing: border-box;
+	color: var(--design-ink);
+	display: flex;
+	flex-direction: column;
+	font:
+		13px/18px 'SF Mono',
+		'Geist Mono Variable',
+		monospace;
+	height: 100%;
+	min-height: 0;
+	min-width: 0;
+	width: 100%;
+}
+
+.design-board-body {
+	flex: 1;
+	min-height: 0;
+	overflow: hidden auto;
+	overscroll-behavior: contain;
+}
+
+.design-board-panel {
+	border-bottom: 1px solid var(--design-outline);
+	padding: 18px 18px 4px;
+}
+
+.design-board-note {
+	color: var(--design-secondary);
+	margin: 0;
+	padding: 18px;
+}
+
+.design-board-cells {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, max(540px, 25%)), 1fr));
+	list-style: none;
+	margin: 0 -1px 0 0;
+	padding: 0;
+}
+
+.design-board-cell {
+	border-block-end: 1px solid var(--design-outline);
+	border-inline-end: 1px solid var(--design-outline);
+	display: grid;
+	grid-template-areas:
+		'tile name figures'
+		'. chart chart';
+	grid-template-columns: var(--board-gutter) minmax(0, 1fr) auto;
+	min-width: 0;
+	padding: 14px 18px 12px;
+	row-gap: 6px;
+}
+
+.design-board-cell:not(:has(.design-board-chart)) {
+	row-gap: 0;
+}
+
+.design-board-cell > .design-tile {
+	grid-area: tile;
+}
+
+.design-board-name {
+	align-self: center;
+	grid-area: name;
+	min-width: 0;
+	padding-inline-end: 10px;
+}
+
+.design-board-name > * {
+	background: transparent;
+	border: 0;
+	color: var(--design-ink);
+	cursor: default;
+	display: block;
+	font: inherit;
+	font-size: 15px;
+	font-weight: 700;
+	max-width: 100%;
+	overflow: hidden;
+	padding: 0;
+	text-align: start;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.design-board-name > button {
+	cursor: pointer;
+}
+
+.design-board-name > button:focus-visible {
+	outline: 2px solid var(--design-ink);
+	outline-offset: 2px;
+}
+
+@media (hover: hover) {
+	.design-board-name > button:hover {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+}
+
+.design-board-figures {
+	align-items: baseline;
+	align-self: center;
+	display: flex;
+	font-variant-numeric: tabular-nums;
+	gap: 10px;
+	grid-area: figures;
+	justify-content: flex-end;
+	white-space: nowrap;
+}
+
+.design-board-figures > b {
+	color: var(--tint);
+	font-size: 15px;
+}
+
+.design-board-figures > span {
+	color: var(--design-secondary);
+	min-width: 6ch;
+	text-align: end;
+}
+
+.design-board-chart {
+	grid-area: chart;
+	min-width: 0;
+}
+
+@media (width < 720px) {
+	.design-board-panel {
+		padding: 14px 12px 2px;
+	}
+
+	.design-board-cell {
+		padding: 12px;
+	}
+
+	/* Without a chart, the figures go under the name, so a long name keeps its room. */
+	.design-board-cell:not(:has(.design-board-chart)) {
+		grid-template-areas:
+			'tile name'
+			'tile figures';
+		grid-template-columns: var(--board-gutter) minmax(0, 1fr);
+	}
+
+	.design-board-cell:not(:has(.design-board-chart)) .design-board-figures {
+		flex-wrap: wrap;
+		justify-content: flex-start;
+	}
+
+	.design-board-cell:not(:has(.design-board-chart)) .design-board-figures > span {
+		text-align: start;
+	}
+}

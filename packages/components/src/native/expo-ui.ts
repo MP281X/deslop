@@ -3,10 +3,11 @@ import type {Native} from '@effect/ui-native'
 import {Array, Boolean, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {View} from 'effect/ui'
+import {PlatformColor} from 'react-native'
 
 import type {DuoDisplayParts} from './duo.ts'
 import {native} from './host.ts'
-import {singleRow} from './row-action.ts'
+import {NO_SEPARATOR, singleRow} from './row-action.ts'
 import {nativeEdit} from './search-binding.ts'
 
 import type {
@@ -193,7 +194,8 @@ export function command<M>(
 	item: ToolbarMenuItem & {nativeSymbol?: ToolbarAction['nativeSymbol']; selected?: ToolbarAction['selected']},
 	choose: ToolbarOptions['choose'],
 	icon = false,
-	neutral = false
+	neutral = false,
+	swiped = false
 ) {
 	return choose(
 		ui
@@ -207,9 +209,10 @@ export function command<M>(
 					onTrue: Function.constant('checkmark')
 				})
 			)
+			// A destructive role in a swipe lets UIKit take the row out at once, before the confirmation, so the later removal finds one row fewer than the list holds: the swipe takes the red tint alone.
 			.prop(
 				'buttonRole',
-				Boolean.match(item.destructive === true, {
+				Boolean.match(item.destructive === true && !swiped, {
 					onFalse: Function.constUndefined,
 					onTrue: Function.constant('destructive')
 				})
@@ -217,6 +220,10 @@ export function command<M>(
 			.prop('modifiers', [
 				...Boolean.match(icon, {onFalse: Array.empty, onTrue: () => iconModifiers(item.label)}),
 				...Boolean.match(neutral, {onFalse: Array.empty, onTrue: () => [neutralTint]}),
+				...Boolean.match(swiped && item.destructive === true, {
+					onFalse: Array.empty,
+					onTrue: () => [{$type: 'tint', tint: {color: PlatformColor('systemRed'), type: 'color'}}]
+				}),
 				...Boolean.match(icon && item.selected === true, {
 					onFalse: Array.empty,
 					onTrue: () => [
@@ -244,6 +251,7 @@ export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInp
 		return ui
 			.Group<M>()
 			.prop('modifiers', [
+				NO_SEPARATOR,
 				...Option.getOrElse(modifiers, Array.empty),
 				{$type: 'frame', height: element.props['height'], width: element.props['width']},
 				...Boolean.match(Predicate.isString(element.props['seedColor']), {
@@ -328,7 +336,7 @@ export function systemRow<M, R>(
 	const swipe = Array.findFirst(actions?.items ?? [], item => item.id === actions?.swipe && item.disabled !== true)
 	const decorated = ui
 		.Swipe<M>()
-		.prop('modifiers', [{$type: 'tag', tag: options.item.id}])
+		.prop('modifiers', [{$type: 'tag', tag: options.item.id}, NO_SEPARATOR])
 		.children(
 			Option.match(Option.fromUndefinedOr(actions), {
 				onNone: () => content,
@@ -342,7 +350,7 @@ export function systemRow<M, R>(
 							.Slot<M>()
 							.prop('name', 'actions')
 							.prop('extraProps', {allowsFullSwipe: item.destructive !== true, edge})
-							.children(command<M>(ui, item, actions.choose))
+							.children(command<M>(ui, item, actions.choose, false, false, true))
 				})
 		)
 	if (inList) return decorated
@@ -351,6 +359,7 @@ export function systemRow<M, R>(
 		.key(options.item.id)
 		.prop('seedColor', accent)
 		.prop('matchContentsVertical', true)
+		.prop('modifiers', [NO_SEPARATOR])
 		.children(
 			Boolean.match(Option.isSome(swipe), {onFalse: () => decorated, onTrue: () => singleRow(h, ui, decorated)})
 		)

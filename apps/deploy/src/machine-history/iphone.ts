@@ -12,8 +12,13 @@ import {nativeStyles} from '@deslop/components/native/theme'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
+import type {DeployScreen} from '#app'
+
+import {load} from '#machine/screen.ts'
+import type {MachineHistoryOptions} from '#machine/screen.ts'
 import {machineHistory, scrubTime} from '#machine/shared.ts'
-import type {MachineHistoryOptions} from '#machine/view.ts'
+import {historyChart, historyNotices, phoneSection, workloadCharts} from '#metrics/iphone.ts'
+import type {PhoneHost, PhoneLeaf, PhoneUi} from '#metrics/iphone.ts'
 import {cpuPercentOf} from '#metrics/screen.ts'
 
 const HEIGHT = 56
@@ -221,4 +226,83 @@ export function MachineChart<M>(h: Native.H<M>, options: MachineHistoryOptions, 
 			)
 		}
 	})
+}
+
+// The worker's tiles: its CPU and memory over the range's trend, where the machine has no chart of its own.
+export function workerTiles(host: PhoneHost, screen: DeployScreen, ui: PhoneUi) {
+	if (screen.machine === undefined) return undefined
+	return ui.view(host, {style: {display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 12}}, [
+		ui.numberTile(host, {
+			label: 'CPU',
+			trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: screen.machine.readings},
+			unit: '%',
+			value: Option.getOrUndefined(
+				pipe(
+					screen.machine.cpu,
+					Option.liftPredicate(value => value !== '—'),
+					Option.map(String.slice(0, -1))
+				)
+			)
+		}),
+		ui.numberTile(host, {
+			label: 'Memory',
+			line: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(screen.workerMemory), memory => `of ${memory.total} GiB`)
+			),
+			progress: screen.workerMemory?.progress,
+			unit: 'GiB',
+			value: screen.workerMemory?.used
+		})
+	])
+}
+
+// The machine's page: its history, the problems the sources report and its details.
+export function overview(host: PhoneHost, screen: DeployScreen, ui: PhoneUi) {
+	const machine = screen.machine
+	if (machine === undefined) return undefined
+	const diskReadings = machine.diskReadings
+	const disk = ui.row(host, {
+		active: false,
+		item: {id: 'Disk', line: machine.disk, title: 'Disk used'},
+		trailing: ui.metric(host, {
+			trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: diskReadings},
+			value: pipe(
+				diskReadings,
+				Array.last,
+				Option.flatMap(reading => reading.value),
+				Option.match({onNone: Function.constant('—'), onSome: cpuPercentOf})
+			),
+			wide: true
+		})
+	})
+	return [
+		...Boolean.match(screen.machineSelected, {
+			onFalse: () => [
+				...Option.toArray(Option.fromUndefinedOr(workerTiles(host, screen, ui))),
+				...Array.flatMap(workloadCharts(host, screen, ui), (chart, index) => {
+					if (index !== 0) return [chart]
+					return [chart, ui.rangeControl(host)]
+				}),
+				...Boolean.match(screen.historyLoading || machine.usage === undefined, {
+					onFalse: () => [historyChart(host, screen, ui, diskReadings, [], 'Disk')],
+					onTrue: Array.empty<PhoneLeaf>
+				})
+			],
+			onTrue: () => {
+				if (screen.historyLoading) return [ui.skeleton(host)]
+				if (machine.history === undefined) return []
+				return [ui.machineHistory(host, {history: machine.history, name: machine.name, range: screen.range})]
+			}
+		}),
+		...historyNotices(host, screen, ui),
+		...phoneSection(host, ui, 'details', 'Details', [
+			disk,
+			...Array.map(load('Load', screen.load), entry =>
+				ui.row(host, {
+					active: false,
+					item: {id: entry.label, line: entry.line ?? '', title: entry.label, trailing: entry.value}
+				})
+			)
+		])
+	]
 }

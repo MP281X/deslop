@@ -4,6 +4,7 @@ import {Array, Boolean, Function, Option, Predicate, pipe} from 'effect'
 
 import {hosted} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
+import {NO_SEPARATOR} from './row-action.ts'
 import {nativeColor} from './theme.ts'
 
 import {keyed} from '#src/shared/components.ts'
@@ -77,6 +78,7 @@ export function box<M>(
 		ui
 			.Host<M>()
 			.prop('matchContentsVertical', true)
+			.prop('modifiers', [NO_SEPARATOR])
 			.style({
 				alignSelf: style.alignSelf,
 				bottom: style.bottom,

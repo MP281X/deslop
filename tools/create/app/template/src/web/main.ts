@@ -10,7 +10,8 @@ import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {ItemsApp} from '#app'
 import {AppRoute, layerReads} from '#reads'
-import {Workspace} from '#view'
+
+import {Workspace} from '#items/web.ts'
 
 const drawing = webComponents<never>({hue: hues.deploy})
 

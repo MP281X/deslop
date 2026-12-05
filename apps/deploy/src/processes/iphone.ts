@@ -14,7 +14,7 @@ import type {Scheme} from '@deslop/components/styles'
 import {bands, meterValues, processClock, processPlot, processReadout, stackGeometry} from './screen.ts'
 import type {ProcessHistoryOptions, ProcessMeter} from './screen.ts'
 
-import {TimelineCursor} from '#machine-history/view.ts'
+import {TimelineCursor} from '#machine-history/iphone.ts'
 
 const LINE = {alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'space-between'} as const
 const LEAD = {alignItems: 'center', flexDirection: 'row', gap: 4, minWidth: 0} as const

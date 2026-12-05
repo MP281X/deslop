@@ -113,6 +113,22 @@ function makeShell(
 				Layer.fresh
 			)
 		},
+		// Reads every observed read again and finishes once each has answered with a new result, or after five seconds. A live read stays `waiting` for good, so only a new result tells.
+		pull: Effect.suspend(() => {
+			lifecycle.check()
+			const pending = Array.map(Array.fromIterable(MutableHashMap.keys(observers)), read => ({
+				before: registry.get(read),
+				read
+			}))
+			Array.forEach(pending, item => registry.refresh(item.read))
+			function answered(): Effect.Effect<void> {
+				return Effect.suspend(() => {
+					if (!Array.some(pending, item => registry.get(item.read) === item.before)) return Effect.void
+					return Effect.andThen(Effect.sleep('100 millis'), answered())
+				})
+			}
+			return Effect.timeoutOrElse(answered(), {duration: '5 seconds', orElse: () => Effect.void})
+		}),
 		retry: () => {
 			lifecycle.check()
 			reads.refresh()
@@ -151,6 +167,9 @@ class SignOut extends Command.Service<SignOut>()('Shell/SignOut', {
 	success: Schema.Boolean
 }) {}
 
+// Reads the live data again and keeps running until it has arrived.
+class Pull extends Command.Service<Pull>()('Shell/Pull', {args: {}}) {}
+
 export class OpenUrl extends Command.Service<OpenUrl>()('Shell/OpenUrl', {args: {url: Schema.String}}) {}
 
 // Reads the account again and retries the failed reads; the account lifecycle alone rotates credentials.
@@ -167,6 +186,7 @@ export function layerShell(
 	return pipe(
 		Layer.mergeAll(
 			Refresh.layer,
+			Pull.toLayer(Effect.map(Shell, shell => () => shell.pull)),
 			Authenticate.toLayer(Effect.map(Shell, shell => () => shell.authenticate)),
 			SignOut.toLayer(
 				Effect.map(
@@ -281,6 +301,7 @@ const initialSession: SessionView = {
 const ShellMessage = UiSchema.TaggedEnum({
 	Clock: {now: DateTimeUtcFromFiniteMillis},
 	FirstReadElapsed: {},
+	Pull: {},
 	Retry: {},
 	Session: {session: SessionView},
 	SignIn: {},
@@ -355,6 +376,8 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				}
 				return undefined
 			},
+			pull: p.part((el, event: string) => el.on(event, ShellMessage.Pull())),
+			pulling: p.isRunning(Pull),
 			retry: p.part((el, event: string) => el.on(event, ShellMessage.Retry())),
 			signingIn: p.isRunning(Authenticate)
 		}),
@@ -417,6 +440,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 		update: {
 			Clock: ($, message) => $.evolve({now: message.now}),
 			FirstReadElapsed: $ => $.evolve({firstReadElapsed: true}),
+			Pull: $ => $.evolve({firstReadElapsed: true}).run(Command.asNoop(Pull.make({}))),
 			Retry: $ => $.evolve({firstReadElapsed: true}).run(Command.asNoop(Refresh.make({}))),
 			Session: ($, message) => $.evolve({session: message.session}),
 			SignIn: $ => $.evolve({authError: Option.none(), firstReadElapsed: true}).run(authenticate()),

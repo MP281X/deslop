@@ -1,0 +1,30 @@
+.design-tile {
+	align-items: center;
+	background: light-dark(#e5e5ea, #2c2c2e);
+	color: var(--tile-tint);
+	display: inline-flex;
+	flex: none;
+	height: 28px;
+	justify-content: center;
+	width: 28px;
+}
+
+.design-tile[data-pale] {
+	background: light-dark(#1c1c1e, #2c2c2e);
+}
+
+.design-tile > img {
+	display: block;
+	height: 16px;
+	object-fit: contain;
+	width: 16px;
+}
+
+.design-tile > img[data-pixel] {
+	image-rendering: pixelated;
+}
+
+.design-tile > svg {
+	height: 16px;
+	width: 16px;
+}

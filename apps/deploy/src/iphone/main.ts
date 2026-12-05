@@ -23,9 +23,9 @@ import {DeployRoute, isDetail, layerDeploy} from '#reads'
 
 import {ItemId} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
-import {ProcessDuo} from '#processes/view.ts'
+import {ProcessDuo} from '#processes/iphone.ts'
 import {NotificationPhone} from '#push/screen.ts'
-import {IPhoneWorkspace} from '#workspace/view.ts'
+import {IPhoneWorkspace} from '#workspace/iphone.ts'
 
 type Token = typeof Token.Type
 const Token = Schema.Struct({data: Schema.String, type: Schema.Literal('ios')})

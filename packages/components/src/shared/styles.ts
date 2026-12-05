@@ -44,9 +44,9 @@ export const palettes = {
 			auth: '#93a6cc',
 			deploy: '#86a6ef',
 			gateway: '#ec87ae',
-			opm: '#e6c4a0',
+			opm: '#ffd60a',
 			scope: '#5cc9c0',
-			stash: '#f2c46b',
+			stash: '#bf5af2',
 			trips: '#f39a4b'
 		},
 		canvas: '#000000',
@@ -71,9 +71,9 @@ export const palettes = {
 			auth: '#415a89',
 			deploy: '#2c55a0',
 			gateway: '#8c315a',
-			opm: '#725333',
+			opm: '#b25000',
 			scope: '#126962',
-			stash: '#75520e',
+			stash: '#8944ab',
 			trips: '#8b4617'
 		},
 		canvas: '#f2f2f7',

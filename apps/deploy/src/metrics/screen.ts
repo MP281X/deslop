@@ -16,7 +16,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {axisPosition} from '@deslop/components/chart'
+import {axisPosition, ruler} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
 import {readState} from '@deslop/runtime/client/shell'
 import {countOf, fractionOf, percentOf} from '@deslop/runtime/shared/format'
@@ -295,6 +295,15 @@ export function workloadUsage(history?: MachineHistory) {
 	const usage = sampledWorkloads(history)
 	usages.set(history, usage)
 	return usage
+}
+
+// The labels along the time axis of a chart over each range.
+export const RULERS: Record<TimeFrame, readonly string[]> = {
+	'1h': ruler,
+	'7d': ['−7d', '−5.25d', '−3.5d', '−1.75d', 'now'],
+	'10m': ['−10m', '−7.5m', '−5m', '−2.5m', 'now'],
+	'24h': ['−24h', '−18h', '−12h', '−6h', 'now'],
+	'30d': ['−30d', '−22.5d', '−15d', '−7.5d', 'now']
 }
 
 type WorkloadMetric = typeof WorkloadMetric.Type

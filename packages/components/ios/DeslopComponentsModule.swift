@@ -11,6 +11,7 @@ public class DeslopComponentsModule: Module {
     Name("DeslopComponents")
 
     ExpoUIView(RemoteImageView.self)
+    ExpoUIView(MirrorChartView.self)
 
     Events("searchSelection")
     OnStartObserving("searchSelection") {
@@ -78,6 +79,11 @@ public class DeslopComponentsModule: Module {
       }
       ViewModifierRegistry.register("sidebarToggleHidden") { params, appContext, _ in
         try SidebarToggleHidden(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register("rail") { params, appContext, dispatch in
+        var rail = try Rail(from: params, appContext: appContext)
+        rail.dispatch = dispatch
+        return rail
       }
     }
   }

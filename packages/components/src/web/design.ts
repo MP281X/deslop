@@ -626,7 +626,10 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 	}
 
 	function search(parts: ListParts, bar: boolean) {
-		if (bar !== fullBar(parts) || (persistentBar && listOffscreen(parts))) return undefined
+		// A narrow persistent bar has no room for it beside the title and actions.
+		if (bar !== (fullBar(parts) && (parts.wide || !persistentBar)) || (persistentBar && listOffscreen(parts))) {
+			return undefined
+		}
 		return optionalChild(options.search, value => Search(h, value))
 	}
 

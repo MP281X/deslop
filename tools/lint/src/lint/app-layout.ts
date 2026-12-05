@@ -10,6 +10,7 @@ const NATIVE_FILE =
 	/^src\/(?:modules\/[^/]+-native\/plugins\.ts|targets\/(?:activities|share)\/expo-target\.config\.js)$/u
 // Folders whose files are not source the layout governs.
 const OUTSIDE_SRC = /^(?:\.expo|bin|dist|ios|node_modules|public)\//u
+// view.ts stays accepted until the existing apps move their screens to web.ts and iphone.ts.
 const APP_FILE = /^src\/(?:app|contracts|reads|server|view)(?:\.test)?\.ts$/u
 const HOST_ENTRY = /^src\/(?:iphone\/main\.ts|web\/(?:main\.ts|icon\.svg|apple-touch-icon\.png))$/u
 const HOST_FOLDER = /^src\/(?:iphone|web)\//u
@@ -24,11 +25,11 @@ function problemWith(relative: string) {
 	if (!String.includes(relative, '/')) return "Keep the app's root to its configuration; code lives in src."
 	if (matches(APP_FILE)(relative) || matches(HOST_ENTRY)(relative) || matches(NATIVE_FILE)(relative)) return undefined
 	if (matches(HOST_FOLDER)(relative)) {
-		return 'Keep only main.ts in src/web and src/iphone: the runtime shell supplies sign-in, origin, session and router, and each screen draws once in its feature view.'
+		return 'Keep only main.ts in src/web and src/iphone: the runtime shell supplies sign-in, origin, session and router, and each screen has one web view and one iPhone view in its feature folder.'
 	}
 	if (!matches(/^src\//u)(relative)) return 'Keep code in src.'
 	if (matches(SRC_FILE)(relative)) {
-		return 'Keep src to server.ts, app.ts, view.ts, reads.ts and contracts.ts, the host entries and feature folders.'
+		return "Keep src to server.ts, app.ts, reads.ts and contracts.ts, the host entries and feature folders; each screen's web.ts and iphone.ts sit in its feature folder."
 	}
 	if (matches(LAYER_FOLDER)(relative)) {
 		return 'Group by feature, not by layer: give each feature one folder directly under src.'
@@ -37,7 +38,7 @@ function problemWith(relative: string) {
 		return 'Keep a feature folder flat: its files sit directly in it, with no folders of their own.'
 	}
 	if (matches(GENERIC_FILE)(relative)) {
-		return 'Name this file for its topic; a feature holds contract, server, handlers, migrations, screen and view, and a few files named for what they do, each beside its test.'
+		return 'Name this file for its topic; a feature holds contract, server, handlers, migrations, screen, web and iphone, and a few files named for what they do, each beside its test.'
 	}
 	return undefined
 }

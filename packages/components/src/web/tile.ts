@@ -1,0 +1,89 @@
+import './tile.css'
+
+import {Array, Boolean, Function, Match, Option, pipe} from 'effect'
+
+import type {Html} from 'effect/ui/html'
+
+export type TileOptions = {
+	// A mark that needs a dark tile in light mode, such as a white logo.
+	readonly pale?: boolean
+	readonly pixel?: boolean
+	// The official logo or app icon, as a data URL.
+	readonly source?: string
+	// An SF Symbol's name, when there is no logo.
+	readonly symbol?: string
+	readonly tint: string
+}
+
+// A logo on the neutral square tile every service shares, or a glyph in its colour.
+export function LogoTile<M>(h: Html.H<M>, options: TileOptions) {
+	return h.span
+		.class('design-tile')
+		.attrs({
+			'aria-hidden': 'true',
+			'data-pale': Boolean.match(options.pale === true, {
+				onFalse: Function.constUndefined,
+				onTrue: Function.constant('')
+			})
+		})
+		.style({'--tile-tint': options.tint})
+		.children(
+			Option.match(Option.fromUndefinedOr(options.source), {
+				onNone: () =>
+					h
+						.el('svg')
+						.attrs({
+							fill: 'none',
+							focusable: 'false',
+							stroke: 'currentColor',
+							'stroke-linecap': 'round',
+							'stroke-linejoin': 'round',
+							'stroke-width': '1.2',
+							viewBox: '0 0 16 16'
+						})
+						.children(
+							Array.map(
+								pipe(
+									Match.value(options.symbol),
+									Match.when('cube.fill', () => [
+										'M8 1.5 14 4.75v6.5L8 14.5 2 11.25v-6.5z',
+										'M2 4.75 8 8l6-3.25 M8 8v6.5'
+									]),
+									Match.when('airplane', () => [
+										'M8 1.5c.8 0 1.2.8 1.2 1.8V6l5.3 3.4v1.4L9.2 9.2v3l1.8 1.3v1.1L8 13.7 5 14.6v-1.1l1.8-1.3v-3L1.5 10.8V9.4L6.8 6V3.3C6.8 2.3 7.2 1.5 8 1.5z'
+									]),
+									Match.when('plus', () => ['M8 3v10', 'M3 8h10']),
+									Match.when('globe', () => [
+										'M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z',
+										'M1.5 8h13',
+										'M8 1.5c-2 2-2.8 4-2.8 6.5s.8 4.5 2.8 6.5c2-2 2.8-4 2.8-6.5S10 3.5 8 1.5z'
+									]),
+									Match.when('note.text', () => ['M3.5 1.5h9v13h-9z', 'M5.5 5h5 M5.5 8h5 M5.5 11h3']),
+									Match.when('photo', () => ['M2 3h12v10H2z', 'M2 11.5l3.5-3.5 3 3 2-2 3.5 3.5']),
+									Match.when('rectangle.on.rectangle', () => ['M5.5 2.5h8v7h-8z', 'M2.5 5.5v8h8']),
+									Match.when('link', () => [
+										'M7 9a2.5 2.5 0 0 0 3.5 0l2-2a2.5 2.5 0 0 0-3.5-3.5l-.75.75',
+										'M9 7a2.5 2.5 0 0 0-3.5 0l-2 2a2.5 2.5 0 0 0 3.5 3.5l.75-.75'
+									]),
+									Match.when('iphone', () => [
+										'M5 1.5h6q.5 0 .5.5v12q0 .5-.5.5H5q-.5 0-.5-.5V2q0-.5.5-.5z',
+										'M7 12.25h2'
+									]),
+									Match.when('desktopcomputer', () => ['M2 2.5h12v8H2z', 'M5.5 13.5h5 M8 10.5v3']),
+									Match.orElse(() => ['M2 3.5h12v9H2z', 'M4.5 6l2 2-2 2', 'M8.5 10h3'])
+								),
+								d => h.el('path').key(d).attr('d', d)
+							)
+						),
+				onSome: source =>
+					h.img.attrs({
+						alt: '',
+						'data-pixel': Boolean.match(options.pixel === true, {
+							onFalse: Function.constUndefined,
+							onTrue: Function.constant('')
+						}),
+						src: source
+					})
+			})
+		)
+}
