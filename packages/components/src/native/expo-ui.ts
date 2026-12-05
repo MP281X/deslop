@@ -189,7 +189,7 @@ function iconModifiers(label: string) {
 	]
 }
 
-export function command<M>(
+function command<M>(
 	ui: ExpoUi,
 	item: ToolbarMenuItem & {nativeSymbol?: ToolbarAction['nativeSymbol']; selected?: ToolbarAction['selected']},
 	choose: ToolbarOptions['choose'],

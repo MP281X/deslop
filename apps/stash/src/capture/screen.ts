@@ -3,7 +3,7 @@ import {Array, Match, Option, Schema, String, pipe} from 'effect'
 import {Command, UiSchema} from 'effect/ui'
 
 import type {Step} from '#app'
-import {Action, clipboardCaptureFields, ReadPaste, Run, StashRoute} from '#reads'
+import {Action, BackToQueue, clipboardCaptureFields, ReadPaste, Run, StashRoute, showsDetail} from '#reads'
 
 import {Kind, TagName} from '#notes/contract.ts'
 import type {NotesModel} from '#notes/screen.ts'
@@ -76,6 +76,12 @@ export function paste($: Step, offer?: CaptureOffer) {
 
 export function compose($: Step, open: boolean) {
 	return $.evolve({composing: open})
+}
+
+// A narrowed queue closes the open note on a narrow screen, so the list shows.
+export function narrowed($: Step, next: Step) {
+	if (showsDetail($.model.route)) return next.run(Command.asNoop(BackToQueue.make({narrowOnly: true})))
+	return next
 }
 
 // What a toolbar or menu choice does, from the notes on screen.

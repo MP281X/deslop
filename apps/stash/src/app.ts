@@ -13,7 +13,7 @@ import type {AppScreen} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {Message, start, startCapture, paste, compose, chosen} from './capture/screen.ts'
+import {Message, start, startCapture, paste, compose, chosen, narrowed} from './capture/screen.ts'
 import {
 	Action,
 	BackToQueue,
@@ -225,7 +225,11 @@ const Screen = Component.define({
 			}
 			return $.run(Command.asNoop(BackToQueue.make({narrowOnly: false})))
 		},
-		Choose: ($, input) => chosen($, input.id),
+		Choose: ($, input) => {
+			if (input.id !== 'all-notes') return chosen($, input.id)
+			// The app's icon opens every note: no source, tag or search narrows them.
+			return narrowed($, $.set(changeSearch({...$.model, kind: undefined, tag: undefined}, '')))
+		},
 		ClearFilters: $ => $.set(changeSearch({...$.model, kind: undefined, tag: undefined}, '')),
 		ClearSearch: $ => $.set(changeSearch($.model, '')),
 		ClipboardAccepted: ($, input) => {
@@ -302,11 +306,7 @@ const Screen = Component.define({
 			return next.run(Command.asNoop(StoreDraft.make({text: input.text})))
 		},
 		Dropped: ($, input) => paste($, input.offer),
-		FilterTag: ($, input) => {
-			const next = $.set(select({...$.model, tag: input.tag}))
-			if (showsDetail($.model.route)) return next.run(Command.asNoop(BackToQueue.make({narrowOnly: true})))
-			return next
-		},
+		FilterTag: ($, input) => narrowed($, $.set(select({...$.model, tag: input.tag}))),
 		Gallery: ($, input) => {
 			if ($.model.revision !== input.revision || gallerySource($.model) !== input.source) return $.model
 			return $.evolve({gallery: detailRead($.model.gallery, input.result)})

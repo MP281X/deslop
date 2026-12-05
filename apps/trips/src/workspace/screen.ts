@@ -20,6 +20,7 @@ import {
 	Reload,
 	Run,
 	WriteCause,
+	navigation,
 	writeProblem
 } from '#reads'
 
@@ -37,6 +38,7 @@ import {
 	startBooking
 } from '#flights/screen.ts'
 import {TRAVEL_CHOICES, bookedOf, directionsTo, rideTo, titleOf, travelLabel, travelTo} from '#flights/shared.ts'
+import {When} from '#home/screen.ts'
 import {
 	LocalBoard,
 	TripsRoute,
@@ -78,6 +80,7 @@ const Model = Schema.Struct({
 	paste: BookingDraft,
 	route: TripsRoute,
 	trackerNotice: Schema.UndefinedOr(Schema.String),
+	when: When,
 	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
 	woke: Schema.UndefinedOr(DateTimeUtcFromFiniteMillis)
 })
@@ -88,9 +91,11 @@ export const Message = UiSchema.TaggedEnum({
 	AirportOffer: {airport: PlaceCode},
 	Back: {},
 	Board: {result: BoardRead},
+	Chose: {when: When},
 	ClosedDialog: {},
 	ConfirmedDelete: {},
 	Deleted: {error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean},
+	Flights: {},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	Import: BookingCapture.fields,
 	Imported: {outcome: ImportOutcome},
@@ -191,6 +196,7 @@ export const update = {
 		}
 		return next.run(Command.asNoop(Router.replace(TripsRoute, home)))
 	},
+	Chose: ($, message) => $.evolve({when: message.when}),
 	ClosedDialog: $ => {
 		if ($.model.dialog?._tag === 'Delete' && $.model.dialog.pending) return $.model
 		return $.evolve({dialog: undefined})
@@ -215,6 +221,13 @@ export const update = {
 		}
 		if (message.saved) return $.evolve({dialog: undefined})
 		return $.evolve({dialog: {...$.model.dialog, pending: false}})
+	},
+	// Every flight opens over the home, so Back returns to the home as it was; asked again, it closes. A flight's own page goes to the list.
+	Flights: $ => {
+		const list = TripsRoute.Home({search: {pane: 'list'}})
+		if (!TripsRoute.isAnyOf(['Home'])($.model.route)) return $.run(navigation.issue('change', $.model.route, list))
+		if ($.model.route.search.pane === 'list') return $.run(navigation.issue('back', $.model.route, home))
+		return $.run(Command.asNoop(Router.push(TripsRoute, list)))
 	},
 	GateExpired: ($, message) => $.evolve({woke: DateTime.max(message.now, $.model.woke ?? message.now)}),
 	Import: ($, message) => {

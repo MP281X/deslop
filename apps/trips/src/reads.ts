@@ -6,6 +6,7 @@ import {Command} from 'effect/ui'
 
 import {backOrHome} from '@deslop/components/navigation'
 import {WriteError} from '@deslop/runtime/client/protocol'
+import {workspaceNavigation} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {Handset, TripsReads} from './board/screen.ts'
@@ -20,7 +21,7 @@ import {
 	rejectBookingLink
 } from '#flights/contract.ts'
 import {ImportIntent, TicketSelection} from '#flights/screen.ts'
-import {home} from '#itinerary/contract.ts'
+import {TripsRoute, home} from '#itinerary/contract.ts'
 import {trackerLayer} from '#tracking/screen.ts'
 
 type Action = typeof Action.Type
@@ -208,6 +209,15 @@ export class OpenUrl extends Command.Service<OpenUrl>()('Trips/OpenUrl', {
 export class CloseFlight extends Command.Service<CloseFlight>()('Trips/CloseFlight', {args: {}}) {
 	static readonly layer = this.toLayer(backOrHome(home))
 }
+
+// The home is the top level, the list of every flight and a flight's page below it.
+function routeDepth(route: TripsRoute) {
+	if (TripsRoute.isAnyOf(['Home'])(route) && route.search.pane === undefined) return 0
+	return 1
+}
+
+// Returning from the list to the home goes back in history when the home is the page before it.
+export const navigation = workspaceNavigation(TripsRoute, routeDepth, previous => routeDepth(previous) === 0)
 
 export const layerTrips = pipe(
 	Layer.mergeAll(Run.layer, ImportBooking.layer, Reload.layer, OpenUrl.layer, CloseFlight.layer),

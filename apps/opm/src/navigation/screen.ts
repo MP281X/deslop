@@ -6,7 +6,7 @@ import type {Mount, View, Component} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {Absent} from '@deslop/components/model'
+import type {Absent, ToolbarAction} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState, selection} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -16,10 +16,10 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {OpmReads, watchManifest} from '#reads'
 
 import {ChapterKey, keyOf} from '#chapters/contract.ts'
-import {Pointer, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
+import {Pointer, chaptersFields, chaptersMessages, emptyPositions, nextTargetOf} from '#chapters/screen.ts'
 import {SeriesResumes, bookOf} from '#chapters/shared.ts'
 import {NativeArt, PageAction, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
-import {OpmRoute, targetOf} from '#library/screen.ts'
+import {OpmRoute, listedOf, placeOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chaptersScreen, readingWindow} from '#reader/screen.ts'
 
@@ -175,6 +175,29 @@ export function chapterParts(
 		(model.offline === undefined && Option.contains(readState([model.account]), 'failed')) ||
 		(target === undefined && Option.contains(readState([model.catalogue]), 'failed'))
 	const chapters = chaptersScreen(model, p.props.now, model.offline !== undefined || Option.isSome(viewer))
+	// The chapter open or, at the home, the one the reader is in, for the ring and the header.
+	const inChapter = Option.getOrUndefined(model.reader?.inView ?? Option.none()) ?? target?.number
+	// The saved page is unknown until the progress read arrives, not the first.
+	const reading = Option.getOrUndefined(
+		Option.map(
+			placeOf(
+				model.library,
+				chapters.series,
+				{
+					places: model.places,
+					positions: Option.getOrUndefined(AsyncResult.value(model.progress))?.positions ?? emptyPositions
+				},
+				inChapter ?? model.resumes[chapters.series]
+			),
+			found => ({
+				...found,
+				page: Boolean.match(AsyncResult.isSuccess(model.progress), {
+					onFalse: Function.constUndefined,
+					onTrue: () => found.page
+				})
+			})
+		)
+	)
 	return {
 		...chapters,
 		choose: p.part(chooseToolbar<Message>(Message.Chosen)),
@@ -205,6 +228,7 @@ export function chapterParts(
 			})
 		),
 		interactiveChapter: target !== undefined && keyOf(target) === model.interactiveChapter,
+		listed: listedOf(model.route),
 		native: model.native,
 		pageAction: p.part(
 			(el, event: string, idOf: (payload: unknown) => string | Absent, index: number, src: string, uri: string) =>
@@ -250,6 +274,7 @@ export function chapterParts(
 			})
 		),
 		readerSize: model.readerSize,
+		reading,
 		reads,
 		readyChapter: readyChapter(model),
 		renderer: model.renderer,
@@ -295,6 +320,27 @@ export function chapterParts(
 		signOut: model.offline ?? Option.exists(viewer, account => account.signOut),
 		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 	}
+}
+
+// Back where a chapter or the list of every chapter is open, and Sign out wherever it is available.
+export function toolbarOf(screen: {
+	readonly busy: boolean
+	readonly listed: boolean
+	readonly reader: unknown
+	readonly signOut: boolean
+}): readonly ToolbarAction[] {
+	return Array.filter(
+		[
+			(screen.reader !== undefined || screen.listed) && {id: 'back', label: 'Back', symbol: 'chevron.left'},
+			screen.signOut && {
+				disabled: screen.busy,
+				id: 'sign-out',
+				label: 'Sign out',
+				symbol: 'rectangle.portrait.and.arrow.right'
+			}
+		] satisfies readonly (ToolbarAction | boolean)[],
+		action => action !== false
+	)
 }
 
 // The page measures its own size, which decides how many panes it draws.

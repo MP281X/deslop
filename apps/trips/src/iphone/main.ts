@@ -39,11 +39,11 @@ import {FlightId, Place} from '#flights/contract.ts'
 import type {TravelMinutes} from '#flights/contract.ts'
 import {directionsTo, rideTo, travelLabel} from '#flights/shared.ts'
 import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
+import {indexed} from '#itinerary/iphone.ts'
 import {AirportPrompt} from '#itinerary/screen.ts'
-import {indexed} from '#itinerary/view.ts'
 import {PushPhone} from '#push/screen.ts'
 import {keychainGroup, scheme, sessionKey, sessionService} from '#push/shared.ts'
-import {nativeWorkspace} from '#workspace/view.ts'
+import {nativeWorkspace} from '#workspace/iphone.ts'
 
 const PROMPT_MINUTES = [30, 45, 60, 90, 120, 150, 180]
 

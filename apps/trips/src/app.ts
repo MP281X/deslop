@@ -35,7 +35,7 @@ import {
 } from './board/screen.ts'
 import {boardOf, flightIndex, openedFlight} from './connections/shared.ts'
 import {boardingPass} from './pass/screen.ts'
-import {ImportBooking, Run} from './reads.ts'
+import {ImportBooking, Run, navigation} from './reads.ts'
 import {
 	Dialog,
 	Message,
@@ -52,6 +52,7 @@ import type {FlightId, TravelTime} from '#flights/contract.ts'
 import {bookingFile, emptyBooking, hasDraft, shownBoard} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
+import {FLIGHTS, When, homeOf} from '#home/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import type {TravelQuestion} from '#itinerary/screen.ts'
 import {itinerary, travelPrompts} from '#itinerary/screen.ts'
@@ -80,6 +81,7 @@ const Screen = definition.make({
 		paste: emptyBooking,
 		route: $.props.route,
 		trackerNotice: undefined,
+		when: 'upcoming',
 		woke: undefined
 	}),
 	parts: (p, model) => {
@@ -158,6 +160,14 @@ const Screen = definition.make({
 					)
 				})
 			),
+			chooseBooking: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
+				el.on(event, payload => {
+					const action = idOf(payload)
+					if (action === 'close') return Message.PasteVisibility({open: false})
+					if (action === 'import') return Message.Import({})
+					return undefined
+				})
+			),
 			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmedDelete())),
 			defaultId: flight?.id,
 			detailToolbar: Array.map(detailToolbar, item => item.action),
@@ -184,6 +194,14 @@ const Screen = definition.make({
 					Option.flatMap(rows => nextBoardOf(rows, now))
 				)
 			),
+			home: Option.getOrUndefined(
+				pipe(
+					Option.fromUndefinedOr(flights),
+					Option.filter(() => loaded),
+					Option.map(rows => homeOf(rows, now, !read.local, travel))
+				)
+			),
+			homeShown: TripsRoute.isAnyOf(['Home'])(model.route) && model.route.search.pane === undefined,
 			importNotice: Boolean.match(model.paste.open, {
 				onFalse: () => model.importNotice,
 				onTrue: Function.constUndefined
@@ -238,6 +256,8 @@ const Screen = definition.make({
 				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(event, payload => {
 						const actionId = idOf(payload)
+						if (actionId === FLIGHTS) return Message.Flights()
+						if (Schema.is(When)(actionId)) return Message.Chose({when: actionId})
 						if (actionId === 'close' && model.dialog !== undefined && Dialog.isAnyOf(['Failure'])(model.dialog)) {
 							return Message.ClosedDialog()
 						}
@@ -257,7 +277,8 @@ const Screen = definition.make({
 				list: refresh('list', next?.id),
 				notice: model.trackerNotice
 			},
-			travelFailed: AsyncResult.isFailure(model.board)
+			travelFailed: AsyncResult.isFailure(model.board),
+			when: model.when
 		}
 	},
 	subscriptions: $ => {
@@ -314,7 +335,8 @@ const app = shellApp({
 	missing: 'Page not found',
 	name: 'Trips',
 	props: Schema.Struct({route: TripsRoute}),
-	screen: Screen
+	screen: Screen,
+	workspace: navigation.layer
 })
 
 export function TripsApp<V extends View.Elements, R>(

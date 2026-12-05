@@ -1,6 +1,7 @@
 import type {Record} from 'effect'
 import {Array, Boolean, DateTime, Duration, Function, HashSet, Number, Option, Schema, String, pipe} from 'effect'
 
+import type {Absent} from '@deslop/components/model'
 import {clockIn} from '@deslop/runtime/shared/format'
 
 import {flightWords} from '#activities/shared.ts'
@@ -278,4 +279,22 @@ export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
 				}) satisfies NextBoard
 		)
 	)
+}
+
+export const COLUMN = {display: 'flex', flexDirection: 'column'} as const
+
+export const START = {alignItems: 'flex-start', justifyContent: 'flex-start'} as const
+
+export const END = {alignItems: 'flex-end', justifyContent: 'flex-end'} as const
+
+export const ACROSS = {alignItems: 'center', display: 'flex', flexDirection: 'row'} as const
+
+// What a value that may be absent draws, as one element or none.
+export function present<A, B>(value: A | Absent, draw: (found: A) => B) {
+	return Option.toArray(Option.map(Option.fromUndefinedOr(value), draw))
+}
+
+// The elements when the condition holds, none when it does not.
+export function when<A>(condition: boolean, draw: () => A) {
+	return Boolean.match(condition, {onFalse: Array.empty<A>, onTrue: () => [draw()]})
 }

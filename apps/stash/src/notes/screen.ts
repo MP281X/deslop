@@ -26,7 +26,7 @@ import {
 	tagCounts
 } from './shared.ts'
 
-import {queueDates} from '#listing/screen.ts'
+import {MENU_KINDS, queueDates, sourcesOf} from '#listing/screen.ts'
 
 const ReadAccount = AsyncResult.Schema({error: AuthError, success: Account})
 type ReadFailure = typeof ReadFailure.Type
@@ -342,8 +342,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 					id: 'queue-options',
 					label: 'Queue options',
 					menu: [
-						{checked: state.kind === undefined, id: 'source-all', label: 'All sources'},
-						...Array.map(Kind.literals, kind => ({
+						...Array.map(MENU_KINDS, kind => ({
 							checked: state.kind === kind,
 							id: `source-${kind}`,
 							label: kinds[kind]
@@ -374,6 +373,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		saveProblem: state.save?.problem,
 		searchText: state.search.text,
 		searching,
+		sources: sourcesOf(state.kind),
 		tag: state.tag,
 		tags: tagCounts(allNotes(state))
 	}

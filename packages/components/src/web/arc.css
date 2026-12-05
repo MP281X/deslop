@@ -1,0 +1,139 @@
+.design-arc {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0 auto;
+	max-width: 960px;
+	min-width: 0;
+}
+
+.design-arc-sky {
+	aspect-ratio: 5 / 1;
+	position: relative;
+	width: 100%;
+}
+
+.design-arc-sky > svg {
+	height: 100%;
+	inset: 0;
+	overflow: visible;
+	position: absolute;
+	width: 100%;
+}
+
+.design-arc-sky > svg path {
+	fill: none;
+	stroke: var(--design-secondary);
+	stroke-dasharray: 3 4;
+	stroke-width: 1.5;
+	vector-effect: non-scaling-stroke;
+}
+
+.design-arc-plane {
+	align-items: center;
+	background: var(--design-canvas);
+	border: 1px solid var(--design-outline);
+	box-sizing: border-box;
+	color: var(--design-ink);
+	display: flex;
+	height: 30px;
+	justify-content: center;
+	margin: -15px 0 0 -15px;
+	position: absolute;
+	width: 30px;
+}
+
+.design-arc-plane svg {
+	fill: currentColor;
+	height: 16px;
+	transform: rotate(calc(var(--heading) + 90deg));
+	width: 16px;
+}
+
+/* Under the top, as wide as the stretch of arc the plane stays above; a longer label ends in an ellipsis. */
+.design-arc-label {
+	color: var(--design-secondary);
+	left: 50%;
+	position: absolute;
+	top: 56%;
+	max-width: 40%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	transform: translateX(-50%);
+	white-space: nowrap;
+}
+
+.design-arc-ends {
+	display: flex;
+	gap: 12px;
+	justify-content: space-between;
+}
+
+.design-arc-ends > div {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.design-arc-ends > div:last-child {
+	align-items: flex-end;
+	text-align: end;
+}
+
+.design-arc-ends b {
+	font-size: 34px;
+	font-weight: 800;
+	letter-spacing: 0.04em;
+	line-height: 40px;
+	white-space: nowrap;
+}
+
+/* The time stays whole; the city takes the cut. */
+.design-arc-ends > div > span {
+	color: var(--design-secondary);
+	display: flex;
+	max-width: 100%;
+	white-space: pre;
+}
+
+.design-arc-ends > div > span > span {
+	flex-shrink: 0;
+}
+
+.design-arc-ends > div:first-child > span > span:last-child,
+.design-arc-ends > div:last-child > span > span:first-child {
+	flex-shrink: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* Narrow or flat: the label sits under the arc's feet, where the plane never flies. */
+@media (width < 720px), (height < 520px) {
+	.design-arc-sky {
+		margin-bottom: 20px;
+	}
+
+	.design-arc-label {
+		max-width: calc(100% - 96px);
+		top: calc(100% + 2px);
+	}
+}
+
+@media (width < 720px) {
+	.design-arc-ends b {
+		font-size: 28px;
+		line-height: 32px;
+	}
+}
+
+/* Half-open Duo: a flatter sky leaves room for the rows, and the plane flies lower over the label's ends. */
+@media (height < 520px) {
+	.design-arc-sky {
+		aspect-ratio: 8 / 1;
+	}
+
+	.design-arc-label {
+		max-width: calc(100% - 128px);
+	}
+}
