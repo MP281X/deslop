@@ -106,7 +106,10 @@ export function expoUi(version: string) {
 		Layer: view('OverlayView'),
 		List: view('ListView', undefined, contentEvents),
 		Menu: view('MenuView'),
-		Navigation: view('NavigationStackView'),
+		// The screen binds `path` to its own state and hears each step the stack takes, such as a swipe back.
+		Navigation: view('NavigationStackView', undefined, {
+			topPathChange: (node, payload: unknown, host) => host.fire(node, 'pathChange', payload)
+		}),
 		Overlay: view('ZStackView'),
 		Picker: view('PickerView', undefined, {
 			topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)
@@ -402,10 +405,12 @@ export function toolbarControl<M>(
 	action: ToolbarAction,
 	choose: ToolbarOptions['choose'],
 	menu?: RetainedMenu,
-	neutral = false
+	neutral = false,
+	// Above the keyboard an action keeps its label beside its symbol, as a text button does.
+	labelled = false
 ) {
 	if (action.menu === undefined) {
-		return command<M>(ui, action, choose, true, neutral)
+		return command<M>(ui, action, choose, !labelled, neutral)
 	}
 	const modifiers = [
 		...iconModifiers(action.label),

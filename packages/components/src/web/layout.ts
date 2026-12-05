@@ -22,7 +22,6 @@ import type {Html} from 'effect/ui/html'
 import {WorkspaceFrame, paneChildren, paneMoved, resized} from '#src/shared/model.ts'
 import type {Absent, ListOptions, ListParts, PaneContent, PaneLeaf, PaneName} from '#src/shared/model.ts'
 
-const SHEET_FADE = {duration: 160, easing: 'ease-out', fill: 'forwards'} as const
 const DIVIDER = 8
 const COLUMN = {flex: '1', minHeight: '0', minWidth: '0'} as const
 
@@ -563,53 +562,6 @@ export const NavigateMenu = Mount.makeStream(
 				MutableRef.get(returnTo)?.removeAttribute('data-menu-origin')
 			}
 		})
-)
-
-// A closed sheet leaves a copy of itself and its backdrop that fades away, since the dialog is removed the moment its page says so.
-export const FadeOutSheet = Mount.make('FadeOutDesignSheet', {}, (dialog: HTMLElement) =>
-	Effect.as(
-		Effect.acquireUseRelease(
-			Effect.sync(() => {
-				const last = MutableRef.make(dialog.getBoundingClientRect())
-				const observer = new ResizeObserver(() => {
-					MutableRef.set(last, dialog.getBoundingClientRect())
-				})
-				observer.observe(dialog)
-				return {last, observer}
-			}),
-			() => Effect.never,
-			held =>
-				Effect.gen(function* () {
-					held.observer.disconnect()
-					const box = MutableRef.get(held.last)
-					const copy = dialog.cloneNode(true)
-					if (matchMedia('(prefers-reduced-motion: reduce)').matches || !(copy instanceof HTMLElement)) return
-					if (box.width === 0) return
-					copy.removeAttribute('id')
-					copy.setAttribute('inert', '')
-					copy.setAttribute('aria-hidden', 'true')
-					copy.setAttribute('open', '')
-					copy.classList.add('design-sheet-ghost')
-					copy.style.cssText += `;height:${box.height}px;inset:${box.top}px auto auto ${box.left}px;margin:0;width:${box.width}px`
-					const veil = dialog.ownerDocument.createElement('div')
-					veil.className = 'design-sheet-ghost'
-					veil.style.cssText = 'background:rgb(0 0 0 / 40%);inset:0'
-					dialog.ownerDocument.body.append(veil, copy)
-					veil.animate([{opacity: 1}, {opacity: 0}], SHEET_FADE)
-					copy.animate(
-						[
-							{opacity: 1, transform: 'none'},
-							{opacity: 0, transform: 'translateY(24px)'}
-						],
-						SHEET_FADE
-					)
-					yield* Effect.sleep(SHEET_FADE.duration)
-					copy.remove()
-					veil.remove()
-				})
-		),
-		Component.noop
-	)
 )
 
 type FocusedField = {field: HTMLInputElement; form: HTMLFormElement}

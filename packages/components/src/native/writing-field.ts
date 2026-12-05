@@ -25,6 +25,8 @@ export function formField<M>(
 		events?: (field: Native.ViewElement<M>) => Native.ViewElement<M>
 		footer?: string | Absent
 		keyboard?: Keyboard | Absent
+		// A field in a host of its own, beside the sheet's list, brings the keyboard's dismiss button itself.
+		keyboardDismiss?: boolean
 		lines?: number
 		maxLength?: number
 		secret?: boolean
@@ -49,6 +51,10 @@ export function formField<M>(
 						{$type: 'textInputAutocapitalization', autocapitalization: 'never'},
 						{$type: 'autocorrectionDisabled', disabled: true}
 					]
+				}),
+				...Boolean.match(options.keyboardDismiss === true, {
+					onFalse: Array.empty,
+					onTrue: () => [{$type: 'keyboardAccessory'}]
 				}),
 				...Boolean.match(options.lines === undefined, {
 					onFalse: () => [{$type: 'lineLimit', max: 12, min: options.lines}],

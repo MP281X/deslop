@@ -149,16 +149,20 @@
 }
 
 .design-article-report {
-	background: var(--design-surface);
-	border: 1px solid var(--design-rule);
 	box-sizing: border-box;
+	color: var(--design-ink);
+	font:
+		15px/22px -apple-system,
+		system-ui,
+		'Geist Variable',
+		sans-serif;
 	margin: 0 auto 16px;
 	max-height: 40dvh;
-	max-width: 32rem;
+	max-width: 68ch;
 	overflow-y: auto;
 	overflow-wrap: anywhere;
-	padding: 14px;
-	width: calc(100% - 32px);
+	padding-inline: 16px;
+	width: 100%;
 }
 
 .design-article-report p {

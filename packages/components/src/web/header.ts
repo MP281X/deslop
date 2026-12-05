@@ -218,17 +218,3 @@ export function HardHeader<M>(
 export function HardFrame<M>(h: Html.H<M>, header: View.Input<M>, body: View.Input<M>) {
 	return h.div.class('design-hard-frame').children(header, h.div.class('design-hard-frame-body').children(body))
 }
-
-// The mark in a list's title bar as a plain button that returns to the app's home, as the header's logo opens the list from it; the home's header takes focus for its logo.
-export function HomeMark<M>(
-	h: Html.H<M>,
-	options: {readonly choose: ToolbarOptions['choose']; readonly id: string; readonly label: string},
-	mark: View.Input<M>
-) {
-	return options
-		.choose(h.button.class('design-home-mark').attrs({'aria-label': options.label, type: 'button'}), 'click', () => {
-			keepFocus('')
-			return options.id
-		})
-		.children(mark)
-}

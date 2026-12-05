@@ -34,6 +34,11 @@
 	border-inline-end: 0;
 }
 
+.design-book-reader-list-pane:not(.design-book-reader-list-alone) {
+	margin-inline-end: 8px;
+	border-inline-end: 0;
+}
+
 /* A list alone on a wide screen keeps its rows and search in a readable column rather than a blank page. */
 @media (min-width: 800px), (640px <= width < 800px) and (height >= 600px) {
 	.design-book-reader-list-alone > .design-book-reader-list,
@@ -62,6 +67,7 @@
 }
 
 .design-book-reader-cover {
+	position: relative;
 	display: block;
 	flex: 0 0 32px;
 	width: 32px;
@@ -244,4 +250,87 @@
 	display: block;
 	height: 100%;
 	width: calc(var(--ratio, 0) * 100%);
+}
+
+/* The strip scrolls right to left and snaps, a slot to a page or spread. */
+[data-opm-strip] {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	overflow-x: auto;
+	direction: rtl;
+	overscroll-behavior-x: contain;
+	scroll-snap-type: x mandatory;
+	scrollbar-width: none;
+	touch-action: pan-x;
+}
+
+[data-opm-strip] > [data-turn] {
+	position: relative;
+	flex: 0 0 100%;
+	direction: ltr;
+	scroll-snap-align: start;
+	scroll-snap-stop: always;
+}
+
+[data-opm-strip] > [data-opm-status] {
+	display: grid;
+	gap: 12px;
+	align-content: center;
+	justify-items: center;
+}
+
+[data-opm-strip] progress {
+	position: absolute;
+}
+
+[data-opm-turn] {
+	position: absolute;
+	top: 50%;
+	z-index: 1;
+	translate: 0 -50%;
+	backdrop-filter: blur(14px);
+	background: color-mix(in srgb, var(--design-canvas) 55%, transparent);
+}
+
+[data-opm-turn='next-page'] {
+	left: 8px;
+}
+
+[data-opm-turn='previous-page'] {
+	right: 8px;
+}
+
+ol[data-opm-index] {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+ul.design-opm-covers {
+	margin: 0;
+	padding: 10px;
+	list-style: none;
+}
+
+a.design-opm-cover {
+	text-decoration: none;
+}
+
+[data-opm-state] {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	color: var(--design-ink);
+	pointer-events: none;
+}
+
+[data-opm-state='loading'] {
+	inset: auto;
+	top: 50%;
+	left: 50%;
+	width: 70%;
+	height: 6px;
+	translate: -50% -50%;
 }

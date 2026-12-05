@@ -6,19 +6,19 @@ struct RailRingValue {
   let fill: Double
 }
 
-// How full a resource is, as a ring with its symbol inside; no figure, the ring is the picture.
+// How full a resource is, as the system's circular gauge with its symbol inside; no figure, the ring is the picture.
 struct RailRing: View {
   let ring: RailRingValue
 
   var body: some View {
-    ZStack {
-      Circle().stroke(Color.primary.opacity(0.16), lineWidth: 3)
-      Circle()
-        .trim(from: 0, to: min(1, max(0, ring.fill)))
-        .stroke(Color.primary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-        .rotationEffect(.degrees(-90))
+    Gauge(value: min(1, max(0, ring.fill))) {
+      Text("")
+    } currentValueLabel: {
       Image(systemName: ring.symbol).font(.system(size: 12, weight: .semibold))
     }
+    .gaugeStyle(.accessoryCircularCapacity)
+    .tint(.primary)
+    .scaleEffect(32 / 57)
     .frame(width: 32, height: 32)
     .animation(.snappy, value: ring.fill)
   }
@@ -169,7 +169,7 @@ private struct VerticalRail: ViewModifier {
 
   func body(content: Content) -> some View {
     let axis: Axis = edge == nil ? .horizontal : .vertical
-    content.toolbar {
+    content.toolbarVerticalCompressionBehavior(.prefersToolbarItems).toolbar {
       if let icon {
         ToolbarItem(placement: .topBarTrailing) { RailIcon(image: icon, label: iconLabel, open: open) }
           .axisBehavior(.verticalPreferred)

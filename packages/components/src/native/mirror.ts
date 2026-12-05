@@ -14,6 +14,8 @@ export type MirrorOptions = {
 	readonly readouts: readonly string[]
 	// The slots a red line marks.
 	readonly restarts?: readonly number[]
+	// A chart in a row only scrubs: a tap passes through to the row.
+	readonly scrubs?: boolean
 	readonly slots: number
 	// Labels under chosen slots; none leaves the time axis out.
 	readonly ticks: readonly MirrorTick[]
@@ -39,6 +41,7 @@ export function MirrorChart<M>(options: MirrorOptions, pick: View.Part<string, [
 			.prop('ticks', options.ticks)
 			.prop('readouts', options.readouts)
 			.prop('restarts', options.restarts ?? [])
+			.prop('scrubs', options.scrubs === true)
 			.prop('whole', options.whole === true),
 		'select'
 	)

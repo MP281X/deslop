@@ -62,6 +62,9 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("keyboardDismiss") { params, appContext, _ in
         try KeyboardDismiss(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register("keyboardAccessory") { params, appContext, _ in
+        try KeyboardAccessory(from: params, appContext: appContext)
+      }
       ViewModifierRegistry.register("duoArtwork") { params, appContext, _ in
         try DuoArtwork(from: params, appContext: appContext)
       }

@@ -13,7 +13,7 @@ struct MirrorTickValue {
   let label: String
 }
 
-// Two stacked bar charts back to back: the upper half stacks up from the centre line, the lower half stacks down, with `gap` between them. Bars are 0...1 of their half's height, one slot apart; a tap names the slot. A finger dragging across moves a rule and the readout of its slot, here and not in JavaScript, so the bars stay as they were; `whole` lets a chart of one half fill the height.
+// Two stacked bar charts back to back: the upper half stacks up from the centre line, the lower half stacks down, with `gap` between them. Bars are 0...1 of their half's height, one slot apart; a tap names the slot. A finger dragging across moves a rule and the readout of its slot, here and not in JavaScript, so the bars stay as they were; `whole` lets a chart of one half fill the height; `scrubs` leaves a tap to the row around the chart.
 struct MirrorChart: View {
   let up: [MirrorBarValue]
   let down: [MirrorBarValue]
@@ -22,6 +22,7 @@ struct MirrorChart: View {
   let readouts: [String]
   let restarts: [Int]
   let whole: Bool
+  let scrubs: Bool
   let gap: Color
   let select: (Int) -> Void
   @State private var taps = 0
@@ -91,7 +92,7 @@ struct MirrorChart: View {
       GeometryReader { geo in
         Rectangle().fill(.clear).contentShape(Rectangle())
           .simultaneousGesture(
-            DragGesture(minimumDistance: 0)
+            DragGesture(minimumDistance: scrubs ? 6 : 0)
               .onChanged { drag in
                 if !dragged, abs(drag.translation.width) > 6, abs(drag.translation.width) > abs(drag.translation.height) {
                   dragged = true
@@ -99,7 +100,7 @@ struct MirrorChart: View {
                 if dragged { scrub = position(of: drag.location.x, proxy: proxy, geo: geo) }
               }
               .onEnded { drag in
-                if !dragged, abs(drag.translation.width) < 6, abs(drag.translation.height) < 6, let at = position(of: drag.location.x, proxy: proxy, geo: geo) {
+                if !scrubs, !dragged, abs(drag.translation.width) < 6, abs(drag.translation.height) < 6, let at = position(of: drag.location.x, proxy: proxy, geo: geo) {
                   taps += 1
                   select(min(slots - 1, max(0, Int(at.rounded()))))
                 }

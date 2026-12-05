@@ -12,7 +12,6 @@ import {Button} from 'effect/ui/kit'
 
 import {watchDrops} from './drop.ts'
 import {
-	FadeOutSheet,
 	FocusNode,
 	NavigateMenu,
 	RestoreSheetFocus,
@@ -349,15 +348,14 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 }
 
 function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>>) {
-	if (!options.open) return undefined
-	const dialog = h.dialog.modal(true).on('cancel', Function.constUndefined, {preventDefault: 'always'})
+	// A closed sheet stays drawn, so closing can ease out as opening rose in.
+	const dialog = h.dialog.modal(options.open).on('cancel', Function.constUndefined, {preventDefault: 'always'})
 
 	return Boolean.match(options.pending === true, {
 		onFalse: () => options.dismiss(dialog, 'cancel'),
 		onTrue: () => dialog
 	})
 		.class('design-sheet')
-		.onMount(FadeOutSheet({}))
 		.attr('aria-label', options.label)
 		.style({
 			...webStyle(workbenchStyles.sheet),
@@ -365,6 +363,7 @@ function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>>) {
 			borderRadius: '0',
 			boxSizing: 'border-box',
 			color: colors.ink,
+			display: undefined,
 			fontFamily: FONT,
 			height: pipe(
 				Option.fromUndefinedOr(options.height),

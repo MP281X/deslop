@@ -32,6 +32,29 @@ private func searchField(in view: UIView) -> UISearchTextField? {
   return view.subviews.lazy.compactMap(searchField(in:)).first
 }
 
+private func editedField(in view: UIView) -> UIView? {
+  if view.isFirstResponder, view is UITextField || view is UITextView { return view }
+  return view.subviews.lazy.compactMap(editedField(in:)).first
+}
+
+// A field in a host of its own beside the sheet's list is out of the list's toolbar: the same glass button rides on its keyboard.
+struct KeyboardAccessory: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    // After the keyboard shows, when the field that asked for it has become the first responder.
+    content.onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+      let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows }.joined()
+      guard let field = windows.lazy.compactMap(editedField(in:)).first else { return }
+      if let text = field as? UITextView, !(text.inputAccessoryView is LowerKeyboardBar) {
+        text.inputAccessoryView = LowerKeyboardBar()
+        text.reloadInputViews()
+      } else if let text = field as? UITextField, !(text.inputAccessoryView is LowerKeyboardBar) {
+        text.inputAccessoryView = LowerKeyboardBar()
+        text.reloadInputViews()
+      }
+    }
+  }
+}
+
 // A button above the keyboard that lowers it, and a scroll that lowers it too: the field keeps its text. Always applied, so the list keeps its state when a field gains focus.
 struct KeyboardDismiss: ViewModifier, Record {
   func body(content: Content) -> some View {

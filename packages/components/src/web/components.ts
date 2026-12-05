@@ -1,4 +1,4 @@
-import {Array, String, Schema, Boolean, Effect, Match, Function, MutableRef, Number, Option, Filter, pipe} from 'effect'
+import {Array, String, Schema, Boolean, Effect, Match, Function, MutableRef, Number, Option, pipe} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -17,6 +17,7 @@ import {
 	workbenchStyles,
 	webStyle
 } from './design.ts'
+import {HardFrame} from './header.ts'
 import {Row} from './menu.ts'
 import {actionLabel} from './status.ts'
 
@@ -27,7 +28,6 @@ import type {
 	ButtonOptions,
 	PaneLeaf,
 	StatusOptions,
-	ToolbarAction,
 	ToolbarMenuItem,
 	ToolbarOptions
 } from '#src/shared/model.ts'
@@ -46,48 +46,6 @@ function Button<M>(h: Html.H<M>, options: ButtonOptions) {
 			.children(actionLabel(options.label)),
 		options.key
 	)
-}
-
-export function ArticleActions<M>(h: Html.H<M>, actions: readonly ToolbarAction[], choose: ToolbarOptions['choose']) {
-	const [ordinary, destructive] = pipe(
-		actions,
-		Array.flatMap(action => action.menu ?? [{...action, destructive: false}]),
-		Array.partition(Filter.fromPredicate(item => item.destructive !== true))
-	)
-	return h.div
-		.class('design-toolbar design-article-actions')
-		.attrs({'aria-label': 'Note actions', role: 'group'})
-		.children(
-			Array.map([...ordinary, ...destructive], item =>
-				choose(
-					ControlButton(h, item.disabled, item.destructive)
-						.key(item.id)
-						.children(
-							pipe(
-								Match.value(item),
-								Match.when({destructive: true}, () =>
-									h
-										.el('svg')
-										.attrs({
-											'aria-hidden': 'true',
-											fill: 'none',
-											height: '14',
-											stroke: 'currentColor',
-											viewBox: '0 0 16 16',
-											width: '14'
-										})
-										.children(h.el('path').attr('d', 'M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10M7 6v6m2-6v6'))
-								),
-								Match.when({id: 'open-link'}, () => Icon(h, 'link', 14)),
-								Match.orElse(action => Icon(h, action.symbol ?? 'arrow.clockwise', 14))
-							),
-							item.label
-						),
-					'click',
-					() => item.id
-				)
-			)
-		)
 }
 
 export function ProcessTable<M>(
@@ -135,16 +93,6 @@ export function FactStrip<M>(
 		Array.isReadonlyArrayNonEmpty(reach) &&
 			h.div.children(h.dt.children('Reach'), h.dd.children(Segmented(h, 'Reach', reach, choose)))
 	)
-}
-
-export function NamedActions<M>(h: Html.H<M>, items: readonly ToolbarMenuItem[], choose: ToolbarOptions['choose']) {
-	return h.div
-		.class('design-step-actions')
-		.children(
-			Array.map(items, item =>
-				choose(ControlButton(h, item.disabled).key(item.id).children(item.label), 'click', () => item.id)
-			)
-		)
 }
 
 export function MachineTable<M>(
@@ -269,7 +217,22 @@ export function readLayouts<M>(
 	stale: boolean
 ): Pick<ReturnType<typeof webComponents<M>>, 'layout'> & Pick<ReturnType<typeof webComponents<M>>, 'listDetail'> {
 	return {
-		layout: (h, options) => Layout(h, {...options, title: options.title ?? document.title}, stale),
+		layout: (h, options) =>
+			Layout(
+				h,
+				{
+					...options,
+					content: Option.match(Option.fromUndefinedOr(options.header), {
+						onNone: Function.constant(options.content),
+						onSome: header => HardFrame(h, header, options.content)
+					}),
+					title: Option.match(Option.fromUndefinedOr(options.header), {
+						onNone: () => options.title ?? document.title,
+						onSome: Function.constUndefined
+					})
+				},
+				stale
+			),
 		listDetail: (h, options) => ListDetail(h, {...options, stale})
 	}
 }
@@ -407,10 +370,16 @@ export function webComponents<M>(appearance: {
 			image: Image,
 			...readLayouts<M>(false),
 			logs: (h, text) => h.pre.class('design-logs').attr('tabindex', '0').onMount(FollowLogs({})).children(text),
+			// A message with nothing to press is one the screen waits on, such as a sign-in.
 			message: (h, text, actions) =>
 				h.div
+					.class('design-message')
 					.style({alignItems: 'flex-start', display: 'flex', flexDirection: 'column', gap: '8px', padding: '20px'})
-					.children(h.p.attr('role', 'status').style({margin: '0'}).children(text), ...actions),
+					.children(
+						h.p.attr('role', 'status').style({margin: '0'}).children(text),
+						Array.isReadonlyArrayEmpty(actions) && h.progress.attr('aria-label', text),
+						...actions
+					),
 			metric: (h, options) => {
 				const trend = options.trend !== undefined && Sparkline(h, options.trend)
 				const figures = String.split(options.value, '\n')

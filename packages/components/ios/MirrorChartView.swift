@@ -30,6 +30,7 @@ final class MirrorChartProps: UIBaseViewProps {
   @Field var readouts: [String] = []
   @Field var restarts: [Int] = []
   @Field var whole: Bool = false
+  @Field var scrubs: Bool = false
   @Field var gap: Color?
   var onSelect = EventDispatcher()
 }
@@ -50,6 +51,7 @@ struct MirrorChartView: ExpoSwiftUI.View {
       readouts: props.readouts,
       restarts: props.restarts,
       whole: props.whole,
+      scrubs: props.scrubs,
       gap: props.gap ?? Color(uiColor: .systemBackground)
     ) { slot in
       props.onSelect(["slot": slot])

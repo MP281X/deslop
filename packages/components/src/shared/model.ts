@@ -405,6 +405,8 @@ export type RowOptions<Content> = {
 	active: boolean
 	actions?: RowActions | Absent
 	cover?: Content | Absent
+	// The web draws the row as a link to this URL: a click opens it in place through `select`, and a modified click or the browser's menu opens or copies it.
+	href?: string | Absent
 	// An image source drawn before the overline's text.
 	logo?: string | Absent
 	mono?: boolean | Absent
@@ -428,6 +430,8 @@ export type SheetOptions<Content> = {
 }
 
 export type LayoutOptions<Content> = {
+	// The web's hard header, which stays above the content.
+	header?: Content | Absent
 	title?: string | Absent
 	toolbar?: ToolbarOptions | Absent
 	sheet?: SheetOptions<Content> | Absent

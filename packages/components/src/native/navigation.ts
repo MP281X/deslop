@@ -29,7 +29,15 @@ export function unavailable<M = never>(system: ExpoUi, text: string, label?: str
 				system
 					.Slot<M>()
 					.prop('name', 'actions')
-					.children(press(system.Button<M>().prop('label', label), 'buttonPress'))
+					.children(
+						press(
+							system
+								.Button<M>()
+								.prop('label', label)
+								.prop('modifiers', [{$type: 'buttonStyle', style: 'bordered'}]),
+							'buttonPress'
+						)
+					)
 		)
 }
 
@@ -234,7 +242,7 @@ export function placedToolbar<M, R = never>(
 										Boolean.match({onFalse: Function.constant('low'), onTrue: Function.constant('high')})
 									)
 								})
-								.children(toolbarControl<M>(ui, action, toolbar.choose, menu, true))
+								.children(toolbarControl<M>(ui, action, toolbar.choose, menu, true, placement === 'keyboard'))
 						)
 					)
 			)

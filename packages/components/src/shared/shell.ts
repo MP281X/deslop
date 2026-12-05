@@ -10,6 +10,7 @@ export function problemScreen<H, C, S>(
 	ui: Components<H, C, S>,
 	problem: {
 		readonly back?: Press
+		readonly header?: C | Absent
 		readonly retry?: Press
 		readonly signIn?: {readonly press: Press; readonly running: boolean}
 		readonly signOut?: {readonly pending: boolean; readonly press: Press} | Absent
@@ -50,7 +51,8 @@ export function problemScreen<H, C, S>(
 					Option.toArray
 				)
 			]
-		)
+		),
+		header: problem.header
 	})
 }
 
@@ -71,13 +73,15 @@ export function shellProblem<H, C, S>(
 		readonly back?: Press
 		readonly selection: Pick<Selection, 'back'>
 		readonly signingIn: boolean
-	}
+	},
+	header?: C
 ) {
 	const problem = screen.problem
 	if (problem === undefined) return undefined
 	const endRefused = !problem.back && !problem.signIn && screen.accountSignOut?.canEndRefusedSession === true
 	const notice = screen.accountSignOut?.problem
 	return problemScreen(host, ui, {
+		header,
 		signOut: Option.getOrUndefined(Option.liftPredicate(screen.accountSignOut, () => endRefused)),
 		signOutProblem: Option.getOrUndefined(Option.liftPredicate(notice, text => text !== problem.text)),
 		text: problem.text,
@@ -118,9 +122,10 @@ export function workspace<H, C, S>(
 	options: Pick<ListOptions<C>, 'list'> &
 		Pick<ListOptions<C>, 'detail'> &
 		Pick<ListOptions<C>, 'sheet'> &
-		Pick<ListOptions<C>, 'resizeList'>
+		Pick<ListOptions<C>, 'resizeList'>,
+	header?: C
 ) {
-	const problem = shellProblem(host, ui, screen)
+	const problem = shellProblem(host, ui, screen, header)
 	if (problem !== undefined) return problem
 	return ui.listDetail(host, {
 		...options,

@@ -161,7 +161,7 @@ export function deleteItem(id: string, disabled: boolean) {
 	return {destructive: true, disabled, id, label: 'Delete'} satisfies ToolbarMenuItem
 }
 
-// The web keeps the confirmation open but inert during the write; iPhone presents the same choice as a system alert.
+// The web keeps the confirmation open but inert during the write, and drawn while closed so it can fade out; iPhone presents the same choice as a system alert.
 export function destructiveConfirmation<H, C>(
 	host: H,
 	ui: Pick<HueDrawing<H, C, never>, 'button'> & Pick<HueDrawing<H, C, never>, 'paragraph'>,
@@ -171,6 +171,7 @@ export function destructiveConfirmation<H, C>(
 		dismiss: Press
 		label: string
 		message?: string
+		open: boolean
 		pending: boolean
 		pendingLabel: string
 	}
@@ -192,7 +193,7 @@ export function destructiveConfirmation<H, C>(
 		confirmation: {action: options.action, confirm: options.confirm, message: options.message},
 		dismiss: options.dismiss,
 		label: options.label,
-		open: true,
+		open: options.open,
 		pending: options.pending
 	}
 }
