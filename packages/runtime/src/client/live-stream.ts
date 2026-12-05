@@ -133,10 +133,10 @@ export function isDropped(error: unknown) {
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
 }
 
-// Whether a failure holds the server not answering at all: a transport that dropped or never answered, not an answer of its own, however bad.
+// Whether a failure holds the origin not answering at all: an HTTP request that never connected or never got its answer, not an answer of its own, however bad, nor a socket that failed to open.
 export function isOutOfReach(error: unknown) {
-	if (!Schema.is(AuthError)(error)) return isDropped(error)
 	return (
+		Schema.is(AuthError)(error) &&
 		error.error === 'temporarily_unavailable' &&
 		(Cause.isTimeoutError(error.cause) ||
 			(HttpClientError.isHttpClientError(error.cause) && error.cause.reason instanceof HttpClientError.TransportError))

@@ -137,51 +137,67 @@ export function menuItems<M>(
 	h: Html.H<M>,
 	options: {choose: ToolbarOptions['choose']; items: readonly ToolbarMenuItem[]}
 ) {
-	return Array.flatMap(options.items, (item, index) => [
-		item.destructive === true &&
-			options.items[index - 1]?.destructive !== true &&
-			index > 0 &&
-			h.div
-				.key(`${item.id}-separator`)
-				.attr('role', 'separator')
-				.style({backgroundColor: colors.rule, height: '1px', margin: '4px 6px'}),
-		options.choose(
-			Button(h, {props: {disabled: item.disabled}})
-				.key(item.id)
-				.class('design-menu-item')
-				.attrs({
-					'aria-pressed': pipe(
-						Option.fromUndefinedOr(item.checked),
-						Option.map(checked => `${checked}` as const),
-						Option.getOrUndefined
+	return Array.flatMap(options.items, (item, index) => {
+		// A command and a link look alike: the symbol, then the label taking the row.
+		const look = {
+			...control,
+			backgroundColor: 'transparent',
+			gap: '8px',
+			justifyContent: 'flex-start',
+			textAlign: 'start',
+			width: '100%'
+		}
+		const content = [
+			item.symbol !== undefined && Icon(h, item.symbol, ICON_SIZE),
+			h.span.style({flex: '1', minWidth: '0', overflowWrap: 'anywhere'}).children(actionLabel(item.label))
+		]
+		return [
+			item.destructive === true &&
+				options.items[index - 1]?.destructive !== true &&
+				index > 0 &&
+				h.div
+					.key(`${item.id}-separator`)
+					.attr('role', 'separator')
+					.style({backgroundColor: colors.rule, height: '1px', margin: '4px 6px'}),
+			Option.match(Option.fromUndefinedOr(item.href), {
+				onNone: () =>
+					options.choose(
+						Button(h, {props: {disabled: item.disabled}})
+							.key(item.id)
+							.class('design-menu-item')
+							.attrs({
+								'aria-pressed': pipe(
+									Option.fromUndefinedOr(item.checked),
+									Option.map(checked => `${checked}` as const),
+									Option.getOrUndefined
+								),
+								...(item.overflow === true && {'data-overflow': ''})
+							})
+							.style({
+								...look,
+								color: Boolean.match(item.destructive === true, {
+									onFalse: Function.constant(colors.ink),
+									onTrue: Function.constant(colors.error)
+								})
+							})
+							.children(...content, item.checked === true && Icon(h, 'checkmark', ICON_SIZE)),
+						'click',
+						() =>
+							Boolean.match(
+								item.disabled === true || Array.countBy(options.items, other => other.id === item.id) !== 1,
+								{onFalse: () => item.id, onTrue: Function.constUndefined}
+							)
 					),
-					...(item.overflow === true && {'data-overflow': ''})
-				})
-				.style({
-					...control,
-					backgroundColor: 'transparent',
-					color: Boolean.match(item.destructive === true, {
-						onFalse: Function.constant(colors.ink),
-						onTrue: Function.constant(colors.error)
-					}),
-					gap: '8px',
-					justifyContent: 'flex-start',
-					textAlign: 'start',
-					width: '100%'
-				})
-				.children(
-					item.symbol !== undefined && Icon(h, item.symbol, ICON_SIZE),
-					h.span.style({flex: '1', minWidth: '0', overflowWrap: 'anywhere'}).children(actionLabel(item.label)),
-					item.checked === true && Icon(h, 'checkmark', ICON_SIZE)
-				),
-			'click',
-			() =>
-				Boolean.match(item.disabled === true || Array.countBy(options.items, other => other.id === item.id) !== 1, {
-					onFalse: () => item.id,
-					onTrue: Function.constUndefined
-				})
-		)
-	])
+				onSome: href =>
+					h.a
+						.key(item.id)
+						.class('design-menu-item')
+						.attrs({href, rel: 'noreferrer', target: '_blank'})
+						.style({...look, alignItems: 'center', boxSizing: 'border-box', display: 'flex', textDecoration: 'none'})
+						.children(content)
+			})
+		]
+	})
 }
 
 // The popover under a menu.
@@ -311,6 +327,23 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 				const symbol = Option.getOrUndefined(
 					Option.liftPredicate(action.symbol, () => icons && (action.menu === undefined || scope === 'header'))
 				)
+				if (action.href !== undefined && action.menu === undefined) {
+					return h.a
+						.key(action.id)
+						.class(
+							'design-control design-icon-control',
+							symbol !== undefined && 'design-toolbar-symbol',
+							folds && 'design-toolbar-folded'
+						)
+						.attrs({
+							'aria-label': actionLabel(action.label),
+							href: action.href,
+							rel: 'noreferrer',
+							target: '_blank',
+							title: actionLabel(action.label)
+						})
+						.children(optionalChild(symbol, name => Icon(h, name, ICON_SIZE)) ?? actionLabel(action.label))
+				}
 				const button = Button(h, {props: {disabled: action.disabled}})
 					.class('design-control design-icon-control', symbol !== undefined && 'design-toolbar-symbol')
 					.attrs({'aria-label': actionLabel(action.label), title: actionLabel(action.label)})

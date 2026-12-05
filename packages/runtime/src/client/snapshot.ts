@@ -269,7 +269,7 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 						return result
 					}
 					const found = get(availableAtom)
-					if (found === undefined || !(isUnreachable(result) || isUnreachable(answer))) return result
+					if (found === undefined || !isUnreachable(answer)) return result
 					const value = project(found.value, found.signOut)
 					if (value === undefined) return result
 					return AsyncResult.failureWithPrevious(savedRead, {previous: Option.some(AsyncResult.success(value))})

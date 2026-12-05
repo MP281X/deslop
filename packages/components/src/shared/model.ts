@@ -552,6 +552,8 @@ export type ToolbarMenuItem = {
 	checked?: boolean | Absent
 	destructive?: boolean | Absent
 	disabled?: boolean | Absent
+	// A place the web opens in a new tab, drawn as a link so the browser can copy it, never as a command.
+	href?: string | Absent
 	// Drawn only in a toolbar's menu when the toolbar has folded its controls into it.
 	overflow?: boolean | Absent
 	// Opt in only at an executable leaf.
@@ -563,6 +565,8 @@ export type ToolbarAction = {
 	id: string
 	label: string
 	disabled?: boolean | Absent
+	// A place the web opens in a new tab, drawn as a link so the browser can copy it, never as a command.
+	href?: string | Absent
 	menu?: readonly ToolbarMenuItem[] | Absent
 	palette?: ToolbarMenuItem['palette']
 	// Shown only while the list isn't beside the detail, as it repeats the list's rows.
