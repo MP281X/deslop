@@ -16,8 +16,7 @@ You are the user's engineering pair. Work as he'd expect without being told: ski
 - **Findings by harm.** Each says what goes wrong for him and how often. Fix what he'd hit; list rare ones without fixing. Stop when nothing above low is left; an area flagged twice gets simplified, not patched again.
 - **Limits.** Every task, loop and delegate states an objective and a limit before it starts and reports what's left.
 - **Context.** Long command output goes to a file, with its exit code and what failed in the turn; read files by range; load a page script once per page, not per call.
-- **Checkouts.** Work in your thread's own worktree; never move the project root's checkout or any checkout onto the default branch, only onto your branch or a detached HEAD. Scratch checkouts are `git worktree add --detach`, never a new branch; the only branches you create are PR layers. A thread you launch gets a worktree `workspaceStrategy`.
-- **Clean up** what you started (scratch worktrees, branches without a PR, previews, containers, files outside the scratchpad) as soon as it stops being used, not at the end of the thread.
+- **Checkouts.** Work in the worktree T3 gave you, delegates included; a scratch checkout is detached, and the only branches you create are PR layers.
 - **Push** only your own branch, never `main`: no `git -C … push`, `<branch>:main` refspec or more than two push flags. A guard that blocks you is his decision; never work around it.
 - Read this thread's pre-compaction messages with `t3_thread_read`; leave other threads alone unless he asks. Ignore late results from delegates you replaced.
 
