@@ -6,9 +6,10 @@ Personal apps with one user, who also develops them.
 - **Data.** Tables change only through a new numbered migration in their service, run on a copy of production with row counts compared. Data outside SQL is disposable.
 - **Access.** Only Auth identifies callers, by tailnet device or GitHub sign-in. Apps have no sign-in of their own.
 - **Dependencies.** New ones are the user's pick. Stay on `latest` except the pins in manifests. No patches or forks.
-- **Proof.** Build and prove UI in the browser at these sizes: 3440×1440, 1920×1080, 1512×982 and the iPhone Duo folded (466×678), open (669×951), both rotated, and half-open; its Safari is 382 px wide folded. Use the Duo Simulator only for iPhone-only views and native features: share extensions, push, Live Activities, the Dynamic Island and widgets. A blocked proof, such as a missing tool or a failing signed build, is a fault to fix, not a "Not proven" line.
+- **Proof.** Prove web views in the browser at these sizes: 3440×1440, 1920×1080, 1512×982 and the iPhone Duo folded (466×678), open (669×951), both rotated, and half-open; its Safari is 382 px wide folded. Prove iPhone views and native features (share extensions, push, Live Activities, the Dynamic Island, widgets) in the Duo Simulator, never the browser. A blocked proof, such as a missing tool or a failing signed build, is a fault to fix, not a "Not proven" line.
 - **Not wanted.** An AI wrapper package; a stdio bridge, container or OpenTelemetry Collector (apps send telemetry straight to Scope); MCP tools for apps agents don't need (Trips, OPM, Portfolio).
-- **Pull requests.** Once its review and re-checks pass and Verify passes on its head, rebased on the latest `main`, mark the PR ready.
+- **Pull requests.** Once its walk and the main thread's pass are done and Verify passes on its head, rebased on the latest `main`, mark the PR ready.
+- **Design.** The apps are mostly view-only: data arrives by share or paste, never typed. Lead with data over time with one-tap ranges; use the Duo's rail on iPhone; Portfolio looks as it does on the web. Mock in the dark theme; ship both.
 - **Tests.** Only our own logic, with Effect layer stand-ins. No UI, request or regression tests.
 
 ## Commands
@@ -24,5 +25,3 @@ Personal apps with one user, who also develops them.
 ## Agent instructions
 
 Write only what an agent would otherwise get wrong. Give agents the fewest steps and moving parts that do the job: each extra one can fail or break what he relies on, as a worktree per delegate kept a PR's changes out of his file tree. Replay a prompt or skill change on a real past message before merging.
-
-- **Repeated corrections.** A correction the user makes twice becomes, in the same PR, first a lint whose error names the fix, else a shared component, else an AGENTS.md rule, each proven to fail on the real past mistake.

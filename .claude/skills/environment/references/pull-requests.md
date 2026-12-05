@@ -23,8 +23,9 @@ glab stack infer --all --name <stack> origin/<default>..HEAD
 git add -A && glab stack save -m 'Draft: <title>'    # a new layer; `amend` folds into the checked-out one
 glab stack sync --skip-push --update-base            # before the push, and after a merge below
 glab stack sync                                      # push the stack, open missing MRs
-glab api "projects/:id/pipelines/<pipeline>/jobs?scope[]=failed" | jq -r '.[] | "\(.id) \(.name)"'; glab ci trace <job id>
 ```
+
+A failing check's log, on either host, comes from `ci_logs`.
 
 ## Bodies
 
