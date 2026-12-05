@@ -59,3 +59,5 @@ Add this to a development API or worker launch's environment to send it to Scope
 OTEL_RESOURCE_ATTRIBUTES="scope.runtime=server,scope.run.started_unix_nano=$(date +%s%N)" \
 POSTHOG_PROJECT_TOKEN=scope-dev POSTHOG_OTLP_BASE_URL=https://scope.mp281x.xyz
 ```
+
+For slowness or floods, verify the bottleneck and what started it separately. Compare the first affected window with a known-good one; a local replay can confirm a mechanism, not that it started the production incident. Say which is still unknown.
