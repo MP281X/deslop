@@ -48,11 +48,7 @@ export function Cursor<M>(h: Html.H<M>, cursor: Visitor, own: boolean, size: Vie
 
 // Before the first scene and through an outage, show the HUD, never a stale room.
 export function PresenceLayer<M>(draw: Html.H<M>, read: PresenceModel['scene'], viewport: Viewport) {
-	const room = Boolean.match(viewport.width < 640, {
-		onFalse: () => viewport,
-		onTrue: () => ({height: 104, width: viewport.width})
-	})
-	const stage = draw.div.class('portfolio-room print:hidden')
+	const stage = draw.div.class('contents print:hidden')
 	if (!AsyncResult.isSuccess(read)) return stage
 	const scene = read.value
 	return stage.children(
@@ -65,7 +61,7 @@ export function PresenceLayer<M>(draw: Html.H<M>, read: PresenceModel['scene'], 
 				'shape-rendering': 'crispEdges'
 			})
 			.children(
-				Array.map(trailCells(scene.trails, room), cell =>
+				Array.map(trailCells(scene.trails, viewport), cell =>
 					draw
 						.el('rect')
 						.key(cell.key)
@@ -85,7 +81,7 @@ export function PresenceLayer<M>(draw: Html.H<M>, read: PresenceModel['scene'], 
 					scene.visitors,
 					Array.appendAll(scene.bots),
 					Array.filter(cursor => cursor.id !== scene.own),
-					Array.map(cursor => Cursor(draw, cursor, false, room))
+					Array.map(cursor => Cursor(draw, cursor, false, viewport))
 				)
 			)
 		)

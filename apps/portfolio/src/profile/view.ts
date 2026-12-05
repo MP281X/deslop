@@ -26,14 +26,8 @@ function WebPanel<M>(h: Html.H<M>, className: string, ...body: View.Input<M>[]) 
 	return h.div.class('panel-frosted border-border border select-text', className).children(...body)
 }
 
-function Section<M>(h: Html.H<M>, name: SectionName, body: View.Input<M>, bottomPadding = 'pb-4 sm:pb-6') {
-	return h.section
-		.class(
-			'relative z-10 flex flex-col items-center overflow-hidden px-3 sm:px-6',
-			Boolean.match(name === 'skills', {onFalse: Function.constant('pt-4 sm:pt-6'), onTrue: Function.constant('pt-3')}),
-			bottomPadding
-		)
-		.children(body)
+function Section<M>(h: Html.H<M>, body: View.Input<M>) {
+	return h.section.class('flex flex-col items-center').children(body)
 }
 
 // A section of the column; its name stays for assistive technology, not on the card.
@@ -44,12 +38,11 @@ function SectionBody<M>(h: Html.H<M>, title: string, body: View.Input<M>) {
 // The masthead is the first panel: role and place set the stage, the name is the one display statement.
 
 export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
-	return h.div.class('contents').children(
+	return h.div.class('portfolio-column relative z-10').children(
 		profileSections({
 			contact: () =>
 				Section(
 					h,
-					'contact',
 					SectionBody(
 						h,
 						'contact',
@@ -74,13 +67,11 @@ export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
 									h.span.class('ml-auto text-right text-xs break-all').children(item.value)
 								)
 						)
-					),
-					'pb-20'
+					)
 				),
 			education: () =>
 				Section(
 					h,
-					'education',
 					SectionBody(h, 'education and languages', [
 						...Array.map(ProfileScreen.education, entry =>
 							h.div
@@ -116,7 +107,6 @@ export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
 			experience: () =>
 				Section(
 					h,
-					'experience',
 					SectionBody(
 						h,
 						'experience',
@@ -168,23 +158,20 @@ export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
 			profile: () =>
 				Section(
 					h,
-					'profile',
 					WebPanel(
 						h,
-						'flex w-full max-w-3xl flex-col gap-3 px-4 py-6 sm:mt-3 sm:px-6',
+						'flex w-full max-w-3xl flex-col gap-3 px-4 py-6 sm:px-6',
 						h.h1
 							.class('text-foreground text-4xl font-semibold tracking-tight sm:text-5xl')
 							.children(ProfileScreen.name, ReadStatus(h, {props: {stale}})),
 						h.p.class('text-primary text-sm').children(ProfileScreen.profile.title),
 						h.p.class('text-foreground/90 text-base').children(ProfileScreen.summary),
 						h.p.class('text-muted-foreground text-xs').children(ProfileScreen.profile.location)
-					),
-					'pb-0'
+					)
 				),
 			projects: () =>
 				Section(
 					h,
-					'projects',
 					SectionBody(
 						h,
 						'projects',
@@ -222,7 +209,6 @@ export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
 			skills: () =>
 				Section(
 					h,
-					'skills',
 					SectionBody(
 						h,
 						'skills',
