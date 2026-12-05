@@ -9,7 +9,7 @@
              Class ctx dims the unchanged screen around the change; add, chg, del mark what a version adds, changes and removes; tap marks a step's tap.
              Code lines start with + or - for added and removed.
    Kit       ic(name) · row(icon, label, end, cls) · btn(cls, icon, label) · code(lines) · flow(steps, {index: class})
-   He taps a version's header to pick it; ?v=12b,13a keeps only those versions beside Today, and only their decisions. */
+   He taps anywhere on a version to pick it, and the answer bar to copy; html_preview's console lists every rule the page breaks; ?v=12b,13a keeps only those versions beside Today, and only their decisions. */
 const FIRST = 1;
 const I = {
   Dots: `<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>`,
@@ -67,17 +67,18 @@ body{margin:0}*{box-sizing:border-box}[hidden]{display:none!important}
 .vs{display:grid;grid-template-columns:repeat(var(--n),calc(var(--w) * var(--s,1) + 2px));justify-content:start;gap:0 14px;padding:2px 4px 0;overflow-x:auto;}.vs.drag{}
 .sb{overflow-x:auto;height:12px;margin-bottom:2px}.sb>div{height:1px}.sb:not(.need){visibility:hidden}
 :is(.sb,.vs)::-webkit-scrollbar{height:8px}:is(.sb,.vs)::-webkit-scrollbar-thumb{background:color-mix(in oklch,var(--foreground) 35%,transparent);border-radius:4px}:is(.sb,.vs)::-webkit-scrollbar-track{background:color-mix(in oklch,var(--foreground) 8%,transparent);border-radius:4px}
-.v{min-width:0;display:grid;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);margin-bottom:10px;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.v[data-p] .vh{cursor:pointer}@media(hover:hover){.v[data-p]:has(.vh:hover){border-color:color-mix(in oklch,var(--foreground) 45%,var(--background))}}
-.v.on{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}.v.on .vh{background:color-mix(in oklch,var(--primary) 26%,transparent)}.v.on .vh b{background:var(--primary);color:var(--primary-foreground)}
-.v.all{grid-column:1/-1;cursor:default;border:0;overflow:visible;}.v.all>*{position:sticky;left:4px;width:calc(var(--w) * var(--s,1) + 2px)}.v.all .vh{background:none;padding-left:0}.v.all .crop{border:1px solid var(--line);border-radius:var(--radius)}
-.vh{display:flex;gap:7px;align-items:start;padding:6px 8px;font-size:13px;font-weight:600;line-height:20px;flex-wrap:wrap;background:color-mix(in oklch,var(--foreground) 8%,transparent)}.vh>span:first-of-type{flex:1 1 90px;min-width:0;overflow-wrap:anywhere}.vh b{flex:none}
+.v{--k:color-mix(in oklch,var(--foreground) 22%,var(--background));min-width:0;display:grid;cursor:pointer;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);margin-bottom:10px;border:2px solid var(--k);border-radius:var(--radius);overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+@media(hover:hover){.v[data-p]:hover{--k:color-mix(in oklch,var(--foreground) 50%,var(--background))}}
+.v.on{--k:var(--primary)!important;opacity:1}.v.on .vh{background:color-mix(in oklch,var(--primary) 34%,transparent)}.v.on .vh b{background:var(--primary);color:var(--primary-foreground)}.v.on .vh::before{content:'✓';font-weight:700;color:var(--primary)}
+.v.all{--k:var(--line);grid-column:1/-1;cursor:default;border:0;overflow:visible;}.v.all>*{position:sticky;left:4px;width:calc(var(--w) * var(--s,1) + 2px)}.v.all .vh{background:none;padding-left:0}.v.all .crop{border:1px solid var(--line);border-radius:var(--radius)}
+.vh{display:flex;gap:7px;align-items:start;padding:6px 8px;min-height:32px;font-size:13px;font-weight:600;line-height:20px;flex-wrap:wrap;background:color-mix(in oklch,var(--k) 22%,transparent)}.vh>span:first-of-type{flex:1 1 90px;min-width:0;overflow-wrap:anywhere}.vh b{flex:none}
 .vh b{font:600 13px/20px var(--font-mono);min-width:20px;text-align:center;border-radius:5px;padding:0 5px;background:color-mix(in oklch,var(--foreground) 18%,transparent)}.vh i{font-style:normal;font-weight:400;color:var(--muted-foreground)}
-.crop{align-self:start;position:relative;border-top:1px solid var(--line);overflow:hidden}.crop>div{min-width:var(--w);zoom:var(--s,1);pointer-events:none}
-.v[data-v=Today]{opacity:.55}.v[data-v=After]{border-color:color-mix(in oklch,var(--success) 55%,var(--background))}.v[data-v=After] .vh{background:color-mix(in oklch,var(--success) 16%,transparent)}.v.sug .vh b{background:var(--primary);color:var(--primary-foreground)}.crop .ctx{opacity:.38}
+.crop{align-self:start;position:relative;border-top:1px solid var(--k);overflow:hidden}.crop>div{min-width:var(--w);zoom:var(--s,1);pointer-events:none}
+.v[data-v=Today]{opacity:.5;border-style:dashed}.v[data-v=After]{--k:var(--success)}.v.sug .vh::after{content:'★';margin-left:auto;color:var(--warning)}.crop .ctx{opacity:.38}
 .crop :is(.add,.chg,.del,.tap){outline:1px dashed;outline-offset:2px;border-radius:5px}.crop div:is(.add,.chg,.del){outline-offset:-2px}.crop .add{outline-color:color-mix(in oklch,var(--success) 60%,transparent)}.crop .chg{outline-color:color-mix(in oklch,var(--warning) 70%,transparent)}.crop .del{outline-color:color-mix(in oklch,var(--destructive) 60%,transparent);opacity:.55;text-decoration:line-through}.crop .tap{outline:1.5px dashed var(--primary)}
 .note{padding:6px 8px;font-size:13px;color:var(--muted-foreground);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.note:empty{display:none}
-.ans{display:flex;gap:10px;align-items:center;font-size:13px;border:1px dashed var(--border);border-radius:var(--radius);padding:6px 10px}.ans code{font:600 14px var(--font-mono);white-space:pre-wrap;min-width:0}.ans .cp{margin-left:auto;cursor:pointer;border:1px solid var(--border);border-radius:6px;padding:2px 10px;font-size:13px}
+.lg{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 4px 10px;font-size:13px;color:var(--muted-foreground)}.lg span{display:inline-flex;align-items:center;gap:6px}.lg i{width:16px;height:12px;border-radius:3px;border:2px solid;flex:none}.lg .m{border-width:1px;border-style:dashed;background:none}
+.ans{display:flex;gap:10px;align-items:center;cursor:pointer;border:2px solid var(--primary);border-radius:var(--radius);padding:8px 12px;background:color-mix(in oklch,var(--primary) 14%,transparent)}.ans code{flex:1;font:600 14px var(--font-mono);white-space:pre-wrap;min-width:0}.ans:not(.has){border-color:var(--line);background:none;cursor:default}.ans:not(.has) code{font-weight:400;color:var(--muted-foreground)}.ans svg{width:18px;height:18px;flex:none}.ans:not(.has) svg{display:none}
 </style></head><body><div id="out"></div><script>
 document.head.insertAdjacentHTML('beforeend', `<style>${APP_CSS}</style>`);
 const P = {};
@@ -106,20 +107,33 @@ function card(d, no) {
       + (last ? V.map((e, c, _, row = g) => note(e, c, row)).join('') + (take(2), '') : '') : V.map(cell).join(''))
   }).join('') + '</div></section>';
 }
+const COPY = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>`;
+const DONE = `<svg viewBox="0 0 16 16" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round"><path d="M3 8.5l3.2 3L13 4.5"/></svg>`;
+// The key names only what the page uses.
+function legend() { const has = q => SHOWN.some(d => Object.values(d.versions).some(v => v.crops.some(c => new RegExp(`\\b${q.slice(1)}\\b`).test(c)))), V = k => SHOWN.some(d => k in d.versions);
+  const key = [[V('After'), '<i style="border-color:var(--success);background:color-mix(in oklch,var(--success) 22%,transparent)"></i>after'], [V('Today'), '<i style="border-style:dashed;opacity:.5"></i>today'],
+    [SHOWN.some(d => d.pick), '<b style="color:var(--warning)">★</b>my pick'], [!PICK, '<i style="border-color:var(--primary);background:color-mix(in oklch,var(--primary) 34%,transparent)"></i>your pick'],
+    [has('.add'), '<i class=m style="border-color:var(--success)"></i>added'], [has('.chg'), '<i class=m style="border-color:var(--warning)"></i>changed'], [has('.del'), '<i class=m style="border-color:var(--destructive)"></i>removed'], [has('.tap'), '<i class=m style="border-color:var(--primary)"></i>tapped']];
+  return `<div class=lg>${key.filter(([on]) => on).map(([, h]) => `<span>${h}</span>`).join('')}</div>` }
+// Rules the page can check itself show as warnings in html_preview's console.
+for (const d of DECISIONS) { const V = Object.entries(d.versions), w = m => console.warn(`${d.no ?? d.name}: ${m}`);
+  if (V.filter(([k]) => k != 'Today').length > 3) w('more than three versions: drop the near-copies');
+  for (const [k, v] of V) { if (v.label?.length > 60) w(`${k}'s label is ${v.label.length} characters: draw it instead`);
+    if (k != 'Today' && V.length > 1 && !v.crops.every(c => c.startsWith('<img')) && !v.crops.some(c => /\b(add|chg|del|tap)\b|<div class="[ad]">/.test(c))) w(`${k} marks no difference`) } }
 // Several picks ask for a new version between them.
 const $ans = () => Object.keys(P).map(n => `${n}. ${P[n].length > 1 ? `between ${P[n].slice(0, -1).join(', ')} and ${P[n].at(-1)}` : P[n][0]}`).join('\n');
 function draw() {
   out.innerHTML = SHOWN.map(d => card(d, d.no)).join('')
-    + `<div class=ans${PICK ? ' hidden' : ''}>Your answer <code></code><span class=cp data-c>Copy</span></div>`;
+    + legend() + `<div class=ans${PICK ? ' hidden' : ''}><code></code>${COPY}</div>`;
 }
 document.body.oncontextmenu = e => e.target.closest('[data-v]') && e.preventDefault();
 document.body.onclick = e => {
-  const v = e.target.closest('.vh')?.closest('[data-p]'); if (v) { const [n, k] = v.dataset.p.split(' '), p = P[n] || [];
+  const v = e.target.closest('[data-p]'); if (v) { const [n, k] = v.dataset.p.split(' '), p = P[n] || [];
     P[n] = p.includes(k) ? p.filter(x => x != k) : [...p, k].sort((a, b) => (a == 'Today' ? -1 : b == 'Today' ? 1 : a < b ? -1 : 1)); if (!P[n].length) delete P[n]; return mark() }
-  const c = e.target.closest('[data-c]'); if (c && $ans()) copy(c) };
+  const c = e.target.closest('.ans'); if (c && $ans()) copy(c) };
 // The thread's frame may refuse the Clipboard API, so fall back to a selected textarea, then to selecting the answer.
 async function copy(c) { try { await navigator.clipboard.writeText($ans()) } catch { const t = document.createElement('textarea'); t.value = $ans(); document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove();
-  if (!ok) { getSelection().selectAllChildren(document.querySelector('.ans code')); c.textContent = 'Selected'; return } } c.textContent = 'Copied' }
+  if (!ok) { getSelection().selectAllChildren(document.querySelector('.ans code')); return } } c.querySelector('svg').outerHTML = DONE }
 // The bar above each card follows it and scrolls it, so a card taller than the screen can be scrolled from its top and its bottom.
 function edges() { for (const r of document.querySelectorAll('.vs')) { const b = r.previousElementSibling; b.firstChild.style.width = r.scrollWidth + 'px'; b.classList.toggle('need', r.scrollWidth > r.clientWidth + 2); if (Math.abs(b.scrollLeft - r.scrollLeft) > 1) b.scrollLeft = r.scrollLeft } }
 // A card comes to rest with a version at its left edge, except while the bar above drags it.
@@ -135,6 +149,6 @@ function fit() { const W = out.clientWidth - 8, H = 400;
 new ResizeObserver(fit).observe(out); addEventListener('resize', fit);
 // Picking only flips classes and the answer, so nothing redraws or scrolls.
 function mark() { for (const c of document.querySelectorAll('[data-p]')) { const [n, k] = c.dataset.p.split(' '); c.classList.toggle('on', !!P[n]?.includes(k)) }
-  document.querySelector('.ans code').textContent = $ans() || 'pick versions above'; document.querySelector('.cp').textContent = 'Copy' }
+  const a = document.querySelector('.ans'); a.classList.toggle('has', !!$ans()); a.querySelector('code').textContent = $ans() || 'Tap a version to pick it'; a.querySelector('svg').outerHTML = COPY }
 draw(); mark();
 </script></body></html>
