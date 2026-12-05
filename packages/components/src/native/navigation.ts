@@ -3,11 +3,14 @@ import type {Native} from '@effect/ui-native'
 import {Array, Boolean, Function, Match, Number, Option, Predicate, Schema, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
+import {PlatformColor} from 'react-native'
 
 import {DuoDisplay, Hinge} from './duo.ts'
 import type {DuoDisplayParts} from './duo.ts'
 import {glassToolbar, neutralTint, toolbarControl} from './expo-ui.ts'
 import type {ExpoUi, RetainedMenu} from './expo-ui.ts'
+import {Rail} from './rail.ts'
+import type {RailOptions} from './rail.ts'
 
 import {splitToolbar} from '#src/shared/model.ts'
 import type {Absent, Press, Selection, SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
@@ -36,15 +39,24 @@ export function placedToolbar<M, R = never>(
 	toolbar?: ToolbarOptions,
 	placement = 'bottomBar',
 	menu?: RetainedMenu,
-	directory?: {artwork: string; frequent: ToolbarOptions['actions']; sidebar?: DuoDisplayParts}
+	directory?: {
+		artwork: string
+		frequent: ToolbarOptions['actions']
+		rail?: RailOptions | Absent
+		sidebar?: DuoDisplayParts
+	}
 ) {
 	const detail = Option.match(Option.fromUndefinedOr(directory), {
 		onNone: () => content,
 		onSome: options =>
-			ui
-				.Group<M>()
-				.prop('modifiers', [{$type: 'duoArtwork', source: options.artwork}])
-				.children(content)
+			Option.match(Option.fromUndefinedOr(options.rail), {
+				onNone: () =>
+					ui
+						.Group<M>()
+						.prop('modifiers', [{$type: 'duoArtwork', source: options.artwork}])
+						.children(content),
+				onSome: rail => Rail<M, R>(ui, rail, content)
+			})
 	})
 	const items = Array.flatMap(toolbar?.actions ?? [], action => {
 		if (action.nativeImage === undefined && action.nativeText === undefined) return []
@@ -141,6 +153,10 @@ export function noteSplit<M, R = never>(
 		chooser?: string | Absent
 		duoArtwork?: string | Absent
 		duoToolbar?: ToolbarOptions | Absent
+		// The app's rail, on the list's screen and, when the Duo is open, on the detail's, in place of the artwork.
+		rail?: RailOptions | Absent
+		// The selected item's name, in the detail's navigation bar.
+		detailTitle?: string | Absent
 		listOnly?: boolean
 		showDetail?: boolean
 		wholeListEmpty?: Native.NoTextInput<M, NoInfer<R>> | Absent
@@ -167,8 +183,15 @@ export function noteSplit<M, R = never>(
 				() => pose.display === 'inner' && !pose.halfOpen
 			)
 			const open = Option.isSome(artwork)
+			// With a rail, the open Duo's rail has room for the icon, slider and the note's actions only: the list's go in the sidebar, as when half open.
+			const railed = Boolean.and(open, Predicate.isNotUndefined(actions?.rail))
+			const upright = Boolean.and(railed, pose.width < 800)
 			const wholeEmpty = Option.all({artwork, content: Option.fromUndefinedOr(actions?.wholeListEmpty)})
-			const listBody = list(open)
+			const listBody = Option.match(Option.fromUndefinedOr(actions?.rail), {
+				onNone: () => list(open),
+				onSome: rail =>
+					Boolean.match(open, {onFalse: () => Rail<M, R>(system, rail, list(open)), onTrue: () => list(open)})
+			})
 			const chooser = Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(actions?.chooser), id => ({id, state: pose}))
 			)
@@ -176,35 +199,61 @@ export function noteSplit<M, R = never>(
 				onFalse: () => actions?.duoToolbar ?? actions?.list,
 				onTrue: Function.constUndefined
 			})
+			const openList = Boolean.match(railed, {onFalse: Function.constant(listToolbar), onTrue: Function.constUndefined})
+			// With a rail, the list's buttons yield to the icon and the slider in a short pose and fold into "More" first; the note's stay.
 			const frequent = Boolean.match(actions?.showDetail === true, {
-				onFalse: () => listToolbar?.actions ?? [],
+				onFalse: () =>
+					Boolean.match(Predicate.isNotUndefined(actions?.rail), {
+						onFalse: () => listToolbar?.actions ?? [],
+						onTrue: () => []
+					}),
 				onTrue: () => actions?.detail?.actions ?? []
 			})
+			const drawn = pipe(
+				Match.value(detail),
+				Match.when(
+					(draw: typeof detail): draw is (openDirectory: boolean) => Native.NoTextInput<M, R> =>
+						Predicate.isFunction(draw),
+					draw => draw(open)
+				),
+				Match.orElse(Function.identity<Native.NoTextInput<M, R>>)
+			)
 			const secondary = placedToolbar<M, R>(
 				system,
-				pipe(
-					Match.value(detail),
-					Match.when(
-						(draw: typeof detail): draw is (openDirectory: boolean) => Native.NoTextInput<M, R> =>
-							Predicate.isFunction(draw),
-						draw => draw(open)
-					),
-					Match.orElse(Function.identity<Native.NoTextInput<M, R>>)
-				),
+				Option.match(Option.fromUndefinedOr(actions?.detailTitle), {
+					onNone: () => drawn,
+					onSome: title =>
+						system
+							.Group<M>()
+							.prop('modifiers', [
+								{$type: 'navigationBarTitleDisplayMode', displayMode: 'inline'},
+								{$type: 'navigationTitle', title}
+							])
+							.children(drawn)
+				}),
 				Boolean.match(open, {
 					onFalse: () => actions?.detail,
-					onTrue: () => splitToolbar(listToolbar, actions?.detail, pose.visibility === 'detailOnly')
+					onTrue: () => splitToolbar(openList, actions?.detail, pose.visibility === 'detailOnly')
 				}),
-				'bottomBar',
+				// Upright, the detail column is too narrow for the slider beside the note's buttons, so those go to its top bar.
+				Boolean.match(upright, {onFalse: Function.constant('bottomBar'), onTrue: Function.constant('topBarTrailing')}),
 				chooser,
-				Option.getOrUndefined(Option.map(artwork, source => ({artwork: source, frequent, sidebar: pose})))
+				Option.getOrUndefined(
+					Option.map(artwork, source => ({artwork: source, frequent, rail: actions?.rail, sidebar: pose}))
+				)
 			)
 			const sidebar = placedToolbar<M, R>(
 				system,
 				system
 					.Column<M>()
 					.prop('spacing', 0)
-					.prop('modifiers', [{$type: 'sidebarToggleHidden', hidden: open}])
+					.prop('modifiers', [
+						{$type: 'sidebarToggleHidden', hidden: open},
+						...Boolean.match(open, {
+							onFalse: Array.empty,
+							onTrue: () => [{$type: 'background', style: {color: PlatformColor('systemBackground'), type: 'color'}}]
+						})
+					])
 					.children(
 						system
 							.Stack<M>()
@@ -212,7 +261,7 @@ export function noteSplit<M, R = never>(
 							.prop('spacing', 0)
 							.children(
 								pose.display === 'inner' &&
-									!open &&
+									Boolean.or(!open, railed) &&
 									actions?.list !== undefined &&
 									system
 										.Stack<M>()
@@ -253,7 +302,7 @@ export function noteSplit<M, R = never>(
 													$type: 'listColumn',
 													width: Boolean.match(open, {
 														onFalse: () => Number.max(270, Number.min(pose.width / 2, pose.width - 320)),
-														onTrue: () => Number.max(180, Number.min(252, pose.width * 0.28))
+														onTrue: Function.constant(252)
 													})
 												},
 												{$type: 'stackedColumns', stacked: pose.display === 'cover'},
@@ -286,7 +335,7 @@ export function noteSplit<M, R = never>(
 												listToolbar,
 												'bottomBar',
 												chooser,
-												{artwork: empty.artwork, frequent}
+												{artwork: empty.artwork, frequent, rail: actions?.rail}
 											)
 									})
 								)
@@ -314,8 +363,9 @@ export function systemSheet<M, R = never>(
 				placedToolbar(
 					ui,
 					ui
-						.Form<M>()
+						.List<M>()
 						.prop('modifiers', [
+							{$type: 'listStyle', style: 'plain'},
 							{$type: 'navigationBarTitleDisplayMode', displayMode: 'inline'},
 							{$type: 'navigationTitle', title: sheet.label}
 						])

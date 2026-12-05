@@ -38,7 +38,7 @@
 					"apps/*/index.html",
 					"apps/*/src/{iphone,screens,web}/**",
 					"apps/*/src/{app,reads,view}.ts",
-					"apps/*/src/*/{screen,view}.ts",
+					"apps/*/src/*/{iphone,screen,view,web}.ts",
 					"packages/components/src/native/**",
 					"packages/runtime/src/iphone/**",
 					"packages/*/src/{client,web}/**"
@@ -77,7 +77,8 @@
 	"duplicates": {
 		"minTokens": 48,
 		"minLines": 5,
-		"ignore": ["apps/*/src/server/*/migrations.ts", "apps/*/src/*/migrations.ts"]
+		// A screen's web and iPhone views draw the same model with the same drawings until a platform needs its own.
+		"ignore": ["apps/*/src/server/*/migrations.ts", "apps/*/src/*/migrations.ts", "apps/*/src/*/{iphone,web}.ts"]
 	},
 	"health": {
 		"maxCognitive": 14,

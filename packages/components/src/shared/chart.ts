@@ -418,3 +418,18 @@ export function historyChart(options: HistoryChartOptions) {
 		segments: traceSegments(options.readings, options.now, max, options.duration)
 	}
 }
+
+export type MirrorBar = {readonly color: string; readonly opacity: number; readonly x: number; readonly y: number}
+export type MirrorTick = {readonly label: string; readonly x: number}
+
+// One half of a mirrored chart as spans of its height, 0 at the centre line to 1: a slot's bars stack outward in the order given.
+export function mirrorSpans(bars: readonly MirrorBar[]) {
+	return Array.mapAccum(bars, {top: 0, x: -1}, (state, bar) => {
+		const from = Boolean.match(bar.x === state.x, {onFalse: Function.constant(0), onTrue: Function.constant(state.top)})
+		const to = Number.min(1, from + bar.y)
+		return [
+			{top: to, x: bar.x},
+			{color: bar.color, from, opacity: bar.opacity, to, x: bar.x}
+		] as const
+	})[1]
+}

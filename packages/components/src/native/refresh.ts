@@ -9,6 +9,12 @@ import type {Absent} from '#src/shared/model.ts'
 
 export type PullRefresh = {press: View.Part<string, [event: string]>; refreshing: boolean}
 
+// A pull on a live list asks the shell to read its data again; the system spinner holds until the shell has it.
+export function pulling(press: PullRefresh['press'], busy: boolean) {
+	const pull = {press, refreshing: busy}
+	return {detail: pull, list: pull}
+}
+
 declare const expo: {readonly modules: {readonly ExpoUI: {readonly completeRefresh: (id: string) => PromiseLike<void>}}}
 
 type Refresh = typeof Refresh.Type

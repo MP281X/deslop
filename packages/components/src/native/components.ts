@@ -11,6 +11,7 @@ import {Layout, ListDetail} from './design.ts'
 import {defaultSystem, hosted} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {systemText} from './recycled.ts'
+import {NO_SEPARATOR} from './row-action.ts'
 import {NativeField} from './search-binding.ts'
 import {Row} from './swipe.ts'
 import {nativeColor} from './theme.ts'
@@ -46,7 +47,12 @@ export function nativeComponents<M>(appearance: {
 	const system = appearance.system ?? defaultSystem(expoUiPackage)
 	const accent = palette.accent[appearance.hue]
 	function mount(child: Native.NoTextInput<M>) {
-		return system.Host<M>().prop('matchContentsVertical', true).prop('seedColor', accent).children(child)
+		return system
+			.Host<M>()
+			.prop('matchContentsVertical', true)
+			.prop('seedColor', accent)
+			.prop('modifiers', [NO_SEPARATOR])
+			.children(child)
 	}
 
 	return withHue<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>>(
@@ -275,7 +281,8 @@ export function nativeComponents<M>(appearance: {
 			row: (h, hue, row) =>
 				Row(
 					h,
-					row,
+					// A row that opens something says so, as the system's navigation rows do.
+					{...row, chevron: row.chevron ?? (row.select !== undefined && 'right')},
 					hue,
 					scheme,
 					undefined,
@@ -350,10 +357,10 @@ export function nativeComponents<M>(appearance: {
 						])
 				),
 			textField: (h, options) =>
-				NativeField(h, {
-					key: options.label,
-					view: field =>
-						mount(
+				mount(
+					NativeField(h, {
+						key: options.label,
+						view: field =>
 							system
 								.Column<M>()
 								.prop('alignment', 'leading')
@@ -366,6 +373,7 @@ export function nativeComponents<M>(appearance: {
 												.prop('placeholder', options.placeholder)
 												.prop('text', field.id)
 												.prop('modifiers', [
+													{$type: 'textFieldStyle', style: 'roundedBorder'},
 													{$type: 'disabled', disabled: options.disabled},
 													{$type: 'accessibilityLabel', label: options.label}
 												]),
@@ -374,8 +382,8 @@ export function nativeComponents<M>(appearance: {
 										options.value
 									)
 								)
-						)
-				}),
+					})
+				),
 			view: (h, options, children) => box(h, system, scheme, options, children)
 		},
 		palette.accent[appearance.hue]

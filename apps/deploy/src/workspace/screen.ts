@@ -1,9 +1,9 @@
-import {Array, Boolean, DateTime, Function, Option, String, pipe, Schema} from 'effect'
+import {Array, Boolean, DateTime, Function, Option, Predicate, String, pipe, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
-import type {ToolbarAction} from '@deslop/components/model'
+import type {Absent, PaneRead, Press, ToolbarAction} from '@deslop/components/model'
 import {SelectionMotion} from '@deslop/components/navigation'
 import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -82,11 +82,43 @@ export const Message = UiSchema.TaggedEnum({
 	OperationFailed: {error: Schema.String},
 	Range: {native: Schema.optionalKey(Schema.Literal(true)), range: TimeFrame},
 	Route: {motion: Schema.UndefinedOr(SelectionMotion), route: DeployRoute},
-	Select: {...inventoryMessages.Select, native: Schema.optionalKey(Schema.Literal(true))}
+	Select: {...inventoryMessages.Select, native: Schema.optionalKey(Schema.Literal(true))},
+	Services: {}
 })
 
-export function liveRequest(ack: Acknowledgment, now: DateTime.Utc) {
+function liveRequest(ack: Acknowledgment, now: DateTime.Utc) {
 	return DateTime.isLessThan(now, ack.until)
+}
+
+export function acknowledge(previous: readonly Acknowledgment[], requested: Requested, now: DateTime.Utc) {
+	return [
+		...Array.filter(previous, ack => ack.id !== requested.id && liveRequest(ack, now)),
+		{...requested, until: DateTime.add(now, {seconds: 8})}
+	]
+}
+
+// What the list says about its read: loading, stale or failed with the way to retry it.
+export function listRead(screen: {
+	readonly inventoryFailed: boolean
+	readonly listStatus: string | Absent
+	readonly loading: boolean
+	readonly retry: Press
+}) {
+	if (screen.loading) return {state: 'loading'} satisfies PaneRead
+	if (screen.listStatus === undefined) return {state: 'ready'} satisfies PaneRead
+	return {
+		retry: screen.retry,
+		state: Boolean.match(screen.inventoryFailed, {
+			onFalse: Function.constant('stale'),
+			onTrue: Function.constant('failed')
+		}),
+		text: screen.listStatus
+	} satisfies PaneRead
+}
+
+export function operationError(error: unknown) {
+	if (Predicate.isError(error)) return error.message
+	return String.String(error)
 }
 
 function withRequest(line: string, request?: string) {
@@ -220,6 +252,8 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			onFalse: () => Option.getOrUndefined(Option.map(inventoryState, state => LIST_STATUS[state])),
 			onTrue: Function.constant(SAVED_VIEW)
 		}),
+		// The full inventory list, which the iPhone's rail opens from the home.
+		listed: DeployRoute.isAnyOf(['Home'])(model.route) && model.route.search.pane === 'apps',
 		load: loadAverages(history),
 		loading,
 		machine,

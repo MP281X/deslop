@@ -12,6 +12,8 @@ import {DuoBoard, DuoDisplay, Hinge} from './duo.ts'
 import {defaultSystem, glassUpdate, hosted, systemConfirmation} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {noteSplit, placedToolbar, systemSheet} from './navigation.ts'
+import {Rail} from './rail.ts'
+import type {RailOptions} from './rail.ts'
 import {systemText} from './recycled.ts'
 import {refreshing} from './refresh.ts'
 import type {PullRefresh} from './refresh.ts'
@@ -49,6 +51,7 @@ export const Measured = Component.define({message: WidthMessage, model: Schema.F
 	update: {Measured: ($, message) => $.set(message.width)}
 })
 
+// What an open sheet or confirmation presents over a screen that has no list beside it.
 function overlay<M, R>(h: Native.H<M>, ui: ExpoUi, sheet?: SheetOptions<Native.NoTextInput<M, R>>, accent?: string) {
 	return h.view.style({height: 1, left: 0, position: 'absolute', top: 0, width: 1}).children(
 		systemConfirmation(ui, sheet),
@@ -129,6 +132,8 @@ export function ListDetail<M, R>(
 		}
 		duoListEmpty?: Native.NoTextInput<M, R>
 		duoListFooter?: Native.NoTextInput<M, R>
+		// The app's rail on the list and, when the Duo is open, beside the detail: its icon is the way back to the home.
+		duoRail?: RailOptions
 		duoToolbar?: ToolbarOptions
 		duoWholeListEmpty?: Native.NoTextInput<M, R>
 		avoidHinge?: boolean
@@ -257,7 +262,17 @@ export function ListDetail<M, R>(
 										.children(
 											ui
 												.Navigation<M>()
-												.children(placedToolbar(ui, sidebar(false), options.list.toolbar, 'topBarTrailing'))
+												.children(
+													placedToolbar(
+														ui,
+														Option.match(Option.fromUndefinedOr(settings?.duoRail), {
+															onNone: () => sidebar(false),
+															onSome: rail => Rail<M, R>(ui, rail, sidebar(false))
+														}),
+														options.list.toolbar,
+														'topBarTrailing'
+													)
+												)
 										)
 									if (settings?.avoidHinge !== true) return board
 									return DuoDisplay(h, {
@@ -346,10 +361,12 @@ export function ListDetail<M, R>(
 										accent: settings?.accent,
 										chooser: settings?.duoMenu,
 										detail: splitToolbar(undefined, panel?.toolbar, !frame.showSidebar),
+										detailTitle: panel?.heading?.title,
 										duoArtwork: settings?.duoArtwork,
 										duoToolbar: settings?.duoToolbar,
 										list: options.list.toolbar,
 										listOnly,
+										rail: settings?.duoRail,
 										wholeListEmpty
 									}
 								)

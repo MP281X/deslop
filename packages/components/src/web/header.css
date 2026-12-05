@@ -1,0 +1,215 @@
+.design-hard-header {
+	align-items: stretch;
+	border-bottom: 1px solid var(--design-outline);
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	font:
+		13px/16px 'SF Mono',
+		'Geist Mono Variable',
+		monospace;
+	min-width: 0;
+}
+
+.design-hard-header > button {
+	align-items: center;
+	background: transparent;
+	border: 0;
+	border-inline-end: 1px solid var(--design-outline);
+	color: var(--design-ink);
+	cursor: pointer;
+	display: flex;
+	font: inherit;
+	font-size: 14px;
+	font-weight: 700;
+	gap: 10px;
+	letter-spacing: 0.16em;
+	padding: 0 16px;
+	text-transform: uppercase;
+}
+
+.design-hard-header > button:focus-visible,
+.design-hard-range button:focus-visible {
+	outline: 2px solid var(--design-ink);
+	outline-offset: -2px;
+}
+
+.design-hard-header > button img {
+	display: block;
+	height: 22px;
+	image-rendering: pixelated;
+	width: 22px;
+}
+
+.design-hard-figures {
+	display: flex;
+	margin: 0;
+	min-width: 0;
+}
+
+.design-hard-figures > div {
+	align-items: baseline;
+	border-inline-end: 1px solid var(--design-outline);
+	display: flex;
+	gap: 10px;
+	padding: 14px 18px;
+}
+
+.design-hard-figures dt {
+	color: var(--design-secondary);
+	font-size: 11px;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+
+.design-hard-figures dd {
+	color: var(--design-ink);
+	font-size: 18px;
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+	margin: 0;
+	white-space: nowrap;
+}
+
+.design-hard-range {
+	display: flex;
+	margin-inline-start: auto;
+}
+
+.design-hard-range button {
+	background: transparent;
+	border: 0;
+	border-inline-start: 1px solid var(--design-outline);
+	color: var(--design-secondary);
+	cursor: pointer;
+	font: inherit;
+	letter-spacing: 0.08em;
+	min-width: 56px;
+	padding: 0 12px;
+	text-transform: uppercase;
+}
+
+.design-hard-logo {
+	background-color: currentColor;
+	display: inline-block;
+	height: 16px;
+	mask: var(--logo) center / contain no-repeat;
+	vertical-align: middle;
+	width: 16px;
+}
+
+.design-hard-range button[aria-pressed='true'] {
+	background: var(--design-ink);
+	color: var(--design-canvas);
+}
+
+@media (hover: hover) {
+	.design-hard-range button[aria-pressed='false']:hover {
+		color: var(--design-ink);
+	}
+}
+
+@media (width < 720px) {
+	.design-hard-header > button span {
+		display: none;
+	}
+
+	.design-hard-header > button {
+		padding: 0 12px;
+	}
+
+	.design-hard-figures {
+		flex: 1;
+	}
+
+	.design-hard-figures > div {
+		flex: 1;
+		flex-direction: column;
+		min-width: 0;
+		gap: 2px;
+		padding: 8px 10px;
+	}
+
+	.design-hard-figures dd {
+		font-size: 16px;
+		overflow-wrap: anywhere;
+		white-space: normal;
+	}
+
+	.design-hard-range {
+		border-top: 1px solid var(--design-outline);
+		flex: 1 1 100%;
+	}
+
+	.design-hard-range button {
+		flex: 1;
+		min-height: 36px;
+		min-width: 0;
+		padding: 0;
+	}
+
+	.design-hard-range button:first-child {
+		border-inline-start: 0;
+	}
+}
+
+.design-hard-frame {
+	background: var(--design-canvas);
+	color: var(--design-ink);
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+	min-width: 0;
+	width: 100%;
+}
+
+.design-hard-frame-body {
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+	position: relative;
+}
+
+/* Under the hard header the panes are black planes: sections are not cards and rows, bars, strips and tables carry no rules. The cards' own styles are inline, so only an important rule clears them. */
+.design-hard-frame {
+	--design-row-rule: transparent;
+}
+
+.design-hard-frame div[style*='border-style:solid'] {
+	background: transparent !important;
+	border: 0 !important;
+}
+
+.design-hard-frame :is(.design-dock, .design-workspace-bar, .design-fact-strip, .design-machine-charts) {
+	background: transparent;
+	border: 0;
+}
+
+.design-hard-frame
+	:is(
+		.design-fact-strip > div + div,
+		.design-process-table :is(th, td),
+		.deploy-process-history section,
+		.design-machine-charts section
+	) {
+	border: 0;
+}
+
+.design-hard-frame :is(.design-stacked, .design-history) {
+	background: transparent !important;
+	border: 0 !important;
+}
+
+.design-home-mark {
+	background: transparent;
+	border: 0;
+	cursor: pointer;
+	display: flex;
+	padding: 0;
+}
+
+.design-home-mark:focus-visible {
+	outline: 2px solid var(--design-ink);
+	outline-offset: 2px;
+}

@@ -1,14 +1,29 @@
-import {Match, Array, Boolean, DateTime, Function, Option, Order, Record, Result, Schema, String, pipe} from 'effect'
+import {
+	Match,
+	Array,
+	Boolean,
+	DateTime,
+	Function,
+	Number,
+	Option,
+	Order,
+	Record,
+	Result,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {ToolbarAction} from '@deslop/components/model'
+import type {Absent, ToolbarAction} from '@deslop/components/model'
 import {ageOf, clockOf} from '@deslop/runtime/shared/format'
 
 import {DeployReadFailure, Operation} from '#reads'
 
+import {artwork} from './artwork.gen.ts'
 import {AppId, ItemId, Snapshot} from './contract.ts'
-import type {InventoryItem} from './contract.ts'
+import type {InventoryItem, Process} from './contract.ts'
 import {healthRank, itemOwner, requestOf, rowUsageOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
@@ -222,4 +237,78 @@ export function stopSheet(
 	toolbar: readonly ToolbarAction[]
 ) {
 	return {...dialog, label: `Stop ${dialog.name}?`, pending, text: `${dialog.name} stops running.`, toolbar}
+}
+
+const appMarks: Readonly<Record<string, string>> = {
+	auth: artwork.auth,
+	deploy: artwork.deploy,
+	gateway: artwork.gateway,
+	opm: artwork.opm,
+	portfolio: artwork.portfolio,
+	scope: artwork.scope,
+	stash: artwork.stash,
+	trips: artwork.trips
+}
+
+const brands = [
+	{pale: true, pattern: /\bt3code\b/u, source: artwork.t3Light},
+	{pale: true, pattern: /\b(?:node|nodejs)(?:-MainThread)?\b/iu, source: artwork.nodejs},
+	{pale: false, pattern: /\bbun(?:\.native)?\b/u, source: artwork.bun},
+	{pale: false, pattern: /\b(?:postgres|postgresql|postmaster)\b/u, source: artwork.postgresql},
+	{pale: false, pattern: /\bredis(?:-server)?\b/u, source: artwork.redis},
+	{pale: false, pattern: /\b(?:docker|dockerd|containerd)\b/u, source: artwork.docker},
+	{pale: false, pattern: /\b(?:vp|vite)\b/u, source: artwork.vite},
+	{pale: true, pattern: /\bturbo\b/u, source: artwork.turborepoIconDark},
+	{pale: false, pattern: /\besbuild\b/u, source: artwork.esbuild},
+	{pale: false, pattern: /\bcloudflared\b/u, source: artwork.cloudflare}
+]
+
+// A workload's logo: our own app's icon, else the brand of the program it runs. A white `pale` mark needs a dark backing.
+export function markOf(name: string, item?: InventoryItem) {
+	const app = appMarks[Array.headNonEmpty(String.split(name, /[ -]/u))]
+	if (app !== undefined) return {pale: false, pixel: true, source: app}
+	const process = pipe(
+		item?.processes ?? Option.none(),
+		Option.getOrElse(Array.empty<Process>),
+		Array.match({
+			onEmpty: Function.constant(''),
+			onNonEmpty: entries =>
+				Array.max(
+					entries,
+					Order.mapInput(Number.Order, (entry: Process) => entry.memory)
+				).name
+		})
+	)
+	return pipe(
+		brands,
+		Array.findFirst(candidate => Option.isSome(String.match(`${name} ${process}`, candidate.pattern))),
+		Option.map(entry => ({pale: entry.pale, pixel: false, source: entry.source})),
+		Option.getOrUndefined
+	)
+}
+
+// What stands for a workload that has no logo.
+export function symbolOf(name: string) {
+	if (Option.isSome(String.match(name, /minecraft/iu))) return 'cube.fill'
+	if (Option.isSome(String.match(name, /preview/iu))) return 'rectangle.on.rectangle'
+	return 'terminal'
+}
+
+// The inventory a search leaves: the rows and the machine whose names match.
+export function filteredInventory<
+	S extends {
+		readonly list: readonly {readonly item: {readonly name: string}; readonly line: string; readonly title: string}[]
+		readonly machine?: {readonly name: string} | Absent
+	}
+>(screen: S, filter: {matches: (text: string) => boolean; value: string}) {
+	return {
+		...screen,
+		list: Array.filter<S['list'][number]>(screen.list, app =>
+			filter.matches(`${app.item.name} ${app.title} ${app.line}`)
+		),
+		machine: Option.getOrUndefined(
+			Option.filter(Option.fromUndefinedOr(screen.machine), machine => filter.matches(machine.name))
+		),
+		searching: String.isNonEmpty(String.trim(filter.value))
+	}
 }

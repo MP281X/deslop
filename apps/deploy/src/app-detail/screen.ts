@@ -4,11 +4,13 @@ import {AsyncResult} from 'effect/reactivity'
 
 import type {ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
 import {clockOf, durationOf} from '@deslop/runtime/shared/format'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {DeployRoute, appOf, isDetail, selectedRange} from '#reads'
+import {DeployRoute, appOf, isDetail, scopePath, selectedRange} from '#reads'
 
 import {ExposeInput} from '#exposures/contract.ts'
-import type {AppId, ItemId, InventoryItem} from '#inventory/contract.ts'
+import {ItemId} from '#inventory/contract.ts'
+import type {AppId, InventoryItem} from '#inventory/contract.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
 import {
 	host,
@@ -23,10 +25,11 @@ import {
 } from '#inventory/screen.ts'
 import {availablePorts, stoppableUnit, workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
+import {MACHINE} from '#machine/screen.ts'
 import type {AppHour, MachineHistory} from '#metrics/contract.ts'
 import {appFigures, appReadings, cpuPercentOf, memoryOf, restartReason} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
-import {processRows} from '#processes/screen.ts'
+import {processRows, trendOf} from '#processes/screen.ts'
 
 function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 	const listeners = Array.filter(
@@ -298,8 +301,11 @@ export function appDetail(
 		memory: shown(figures.memory, memoryOf),
 		name: workloadName(item),
 		processHistory: app,
-		processHistoryAvailable: app !== undefined && Option.isNone(app.processError),
-		processes: Boolean.match(charted, {onFalse: () => [], onTrue: () => processRows(item, now, app)}),
+		processes: pipe(
+			charted,
+			Boolean.match({onFalse: () => [], onTrue: () => processRows(item, now, app)}),
+			Array.map(process => ({...process, trend: trendOf(now, app, process.readings)}))
+		),
 		readings,
 		restarts,
 		scheduled,
@@ -327,6 +333,24 @@ export function listRoute(route: DeployRoute, missing: boolean) {
 	const range = selectedRange(route)
 	if (app === undefined || !isDetail(route) || missing) return DeployRoute.Home({search: {range}})
 	return DeployRoute.Home({search: {app, pane: 'apps', range}})
+}
+
+// The link to an app's traces in Scope, over the range on screen.
+export function tracesSite(app: {readonly item: InventoryItem}, range: TimeFrame) {
+	return Option.map(scopePath(app.item, range), path => ({
+		id: ItemId.make('traces'),
+		label: 'Traces',
+		line: undefined,
+		path,
+		status: undefined,
+		url: `https://scope.mp281x.xyz${path}`
+	}))
+}
+
+// Where a row leads: the machine's is the home, any other row's the app's detail.
+export function selectRoute(route: Extract<DeployRoute, {_tag: 'Home'}>, id: ItemId) {
+	if (id === MACHINE) return DeployRoute.Home({search: {range: route.search.range}})
+	return DeployRoute.Home({search: {...route.search, app: id, pane: 'process'}})
 }
 
 export function selectHistory(

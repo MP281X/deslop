@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option, pipe} from 'effect'
 
-import {meterValues, processPlot, processReadout, processRows, stackGeometry} from './screen.ts'
+import {meterValues, processPlot, processReadout, processRows, stackGeometry, trendOf} from './screen.ts'
 
 import {artwork} from '#inventory/artwork.gen.ts'
 import {InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
@@ -114,4 +114,32 @@ it('joins meters and process stacks on one hour without filling earlier process 
 	assert.deepStrictEqual(older.values, ['—', '—', '—'])
 	assert.isEmpty(plot.columns[1]?.spans ?? [])
 	assert.isAbove(stackGeometry(pipe(plot.columns, Array.head, Option.getOrThrow), plot)[0]?.left ?? 0, 98)
+})
+
+function reading(now: DateTime.Utc, minutesAgo: number, value: Option.Option<number>) {
+	const time = DateTime.subtractDuration(now, Duration.minutes(minutesAgo))
+	return {from: DateTime.subtractDuration(time, Duration.minutes(1)), time, value}
+}
+
+function hour(now: DateTime.Utc, processError: Option.Option<string>, restarts: readonly DateTime.Utc[]) {
+	return {processError, processes: [], restartError: Option.none<string>(), restarts, time: now}
+}
+
+it('says what the last hour of a process holds, or why it holds nothing, and counts the restarts', () => {
+	const now = DateTime.makeUnsafe(900_000_000)
+	const healthy = hour(now, Option.none(), [])
+	assert.strictEqual(trendOf(now, healthy).label, 'History grouped by executable')
+	assert.strictEqual(trendOf(now, healthy, [reading(now, 5, Option.some(2))]).label, 'CPU history · Last hour')
+	assert.strictEqual(trendOf(now, healthy, [reading(now, 5, Option.none())]).label, 'No CPU readings in the last hour')
+	assert.strictEqual(trendOf(now, hour(now, Option.some('unreadable'), []), []).label, 'CPU history unavailable')
+	const restarted = hour(now, Option.none(), [
+		reading(now, 10, Option.none()).time,
+		reading(now, 20, Option.none()).time
+	])
+	assert.strictEqual(
+		trendOf(now, restarted, [reading(now, 5, Option.some(2))]).label,
+		'CPU history · Last hour · 2 service restarts'
+	)
+	assert.strictEqual(trendOf(now, restarted).restarts.length, 0)
+	assert.strictEqual(trendOf(now, restarted, []).restarts.length, 2)
 })

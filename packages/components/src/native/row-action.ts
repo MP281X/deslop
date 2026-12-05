@@ -6,6 +6,9 @@ import {Component, UiSchema} from 'effect/ui'
 
 import type {ExpoUi} from './expo-ui.ts'
 
+// The approved look has plain rows: no system divider between them.
+export const NO_SEPARATOR = {$type: 'listRowSeparator', visibility: 'hidden'}
+
 type Geometry = typeof Geometry.Type
 const Geometry = Schema.Struct({onScrollGeometryChange: Schema.Struct({contentHeight: Schema.Finite})})
 const Measured = UiSchema.TaggedEnum({Sized: {height: Schema.Finite}})
@@ -49,7 +52,7 @@ export function singleRow<M, R>(h: Native.H<M>, ui: ExpoUi, row: Native.NoTextIn
 				.children(
 					ui
 						.Group<M>()
-						.prop('modifiers', [{$type: 'listRowInsets', bottom: 0, leading: 0, top: 0, trailing: 0}])
+						.prop('modifiers', [{$type: 'listRowInsets', bottom: 0, leading: 0, top: 0, trailing: 0}, NO_SEPARATOR])
 						.children(row)
 				)
 	})

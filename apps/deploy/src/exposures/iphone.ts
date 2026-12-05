@@ -3,16 +3,17 @@ import {Boolean, Function} from 'effect'
 import type {SheetOptions} from '@deslop/components/model'
 
 import type {DeployScreen} from '#app'
-import type {DeployUi, SheetCommon} from '#view'
+
+import type {PhoneHost, PhoneLeaf, PhoneUi, SheetCommon} from '#metrics/iphone.ts'
 
 const EXPOSURE = 'deploy-exposure'
 // The sheet that publishes a port: its form, its toolbar menu and the button that submits it.
-export function exposeSheetOptions<H, C, S>(
-	host: H,
+export function exposeSheetOptions(
+	host: PhoneHost,
 	screen: DeployScreen,
-	ui: DeployUi<H, C, S>,
+	ui: PhoneUi,
 	dialog: Extract<NonNullable<DeployScreen['dialog']>, {readonly _tag: 'Expose'}>,
-	common: SheetCommon<C>
+	common: SheetCommon
 ) {
 	return {
 		...common,
@@ -40,5 +41,5 @@ export function exposeSheetOptions<H, C, S>(
 			})
 		]),
 		height: ui.regularSheetHeight
-	} satisfies SheetOptions<C>
+	} satisfies SheetOptions<PhoneLeaf>
 }

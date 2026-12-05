@@ -11,7 +11,8 @@ import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {ItemsApp} from '#app'
 import {AppRoute, isDetail, layerReads} from '#reads'
-import {Workspace} from '#view'
+
+import {Workspace} from '#items/iphone.ts'
 
 const App = ItemsApp(Native.vocabulary, (h, screen) =>
 	NativeTheme(h, scheme => Workspace(h, screen, nativeComponents<never>({hue: hues.deploy, scheme})))

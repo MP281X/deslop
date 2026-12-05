@@ -205,27 +205,59 @@ const KeepPaneFocus = Mount.makeStream(
 	(node: HTMLElement, initial, changes) => {
 		const previous = MutableRef.make(initial)
 		const origin = MutableRef.make<HTMLElement | Absent>(undefined)
-		return Stream.drain(
-			Stream.tap(changes, next =>
-				Effect.sync(() => {
-					const prior = MutableRef.getAndSet(previous, next)
-					if (prior.item !== next.item) MutableRef.set(origin, undefined)
-					if (prior.item !== next.item || next.item === undefined || prior.wide === next.wide) return
-					const active: Element | null = node.ownerDocument.activeElement
-					const back = node.querySelector<HTMLElement>('.design-detail .design-back')
-					if (next.wide) {
-						const row = MutableRef.getAndSet(origin, undefined)
-						if (active === back && row?.matches('[aria-current="true"], [data-design-rail] *') === true) row.focus()
-					} else if (
-						active instanceof HTMLElement &&
-						active.closest('.design-list-pane')?.parentElement === node &&
-						(active.dataset['motionKey'] === next.item || active.closest('[data-design-rail]') !== null) &&
-						back !== null
-					) {
-						MutableRef.set(origin, active)
-						back.focus({preventScroll: true})
-					}
-				})
+		const opener = MutableRef.make<HTMLElement | Absent>(undefined)
+		return Stream.merge(
+			// The row last pressed opened the detail, even where a press leaves focus on the page.
+			Stream.drain(
+				Stream.tap(Stream.fromEventListener<Event>(node, 'click', {capture: true}), event =>
+					Effect.sync(() => {
+						if (!(event.target instanceof Element)) return
+						const row = event.target.closest<HTMLElement>('.design-list-pane .design-row') ?? undefined
+						if (row !== undefined) MutableRef.set(opener, row)
+					})
+				)
+			),
+			Stream.drain(
+				pipe(
+					changes,
+					Stream.map(next => ({next, prior: MutableRef.getAndSet(previous, next)})),
+					Stream.tap(change =>
+						Effect.sync(() => {
+							if (change.prior.item === undefined || change.next.item !== undefined) return
+							// Going back removes the button that held focus: the row that opened the detail takes it.
+							const row = MutableRef.getAndSet(opener, undefined)
+							if (row?.isConnected === true && node.ownerDocument.activeElement === node.ownerDocument.body) {
+								row.focus({preventScroll: true})
+							}
+						})
+					),
+					Stream.tap(change =>
+						Effect.sync(() => {
+							if (change.prior.item !== change.next.item) MutableRef.set(origin, undefined)
+							if (
+								change.prior.item !== change.next.item ||
+								change.next.item === undefined ||
+								change.prior.wide === change.next.wide
+							) {
+								return
+							}
+							const active: Element | null = node.ownerDocument.activeElement
+							const back = node.querySelector<HTMLElement>('.design-detail .design-back')
+							if (change.next.wide) {
+								const row = MutableRef.getAndSet(origin, undefined)
+								if (active === back && row?.matches('[aria-current="true"], [data-design-rail] *') === true) row.focus()
+							} else if (
+								active instanceof HTMLElement &&
+								active.closest('.design-list-pane')?.parentElement === node &&
+								(active.dataset['motionKey'] === change.next.item || active.closest('[data-design-rail]') !== null) &&
+								back !== null
+							) {
+								MutableRef.set(origin, active)
+								back.focus({preventScroll: true})
+							}
+						})
+					)
+				)
 			)
 		)
 	}
@@ -458,6 +490,13 @@ export const NavigateMenu = Mount.makeStream(
 		watch<never>(() => {
 			const returnTo = MutableRef.make<HTMLElement | Absent>(undefined)
 			function onKeyDown(event: KeyboardEvent) {
+				// Tab leaves the menu closed, continuing from its trigger.
+				if (event.key === 'Tab') {
+					const trigger = MutableRef.get(returnTo) ?? menuReturn(node)
+					node.hidePopover()
+					trigger?.focus({preventScroll: true})
+					return
+				}
 				const items = Array.fromIterable(node.querySelectorAll<HTMLElement>('.design-menu-item:not(:disabled)'))
 				const at = pipe(
 					items,

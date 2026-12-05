@@ -13,7 +13,7 @@ import {
 	pipe
 } from 'effect'
 
-import {axisPosition} from '@deslop/components/chart'
+import {axisPosition, restartPositions} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
 import {colors} from '@deslop/components/styles'
 import {clockOf} from '@deslop/runtime/shared/format'
@@ -95,6 +95,33 @@ function rowOf(role: Role, key: string, depth: number, readings?: readonly Readi
 		memory: memoryOf(role.memory),
 		readings,
 		track: processKey(role.label)
+	}
+}
+
+// What a process's last-hour trend says: that it has readings in the hour, or why it has none, with the app's restarts counted.
+export function trendOf(now: DateTime.Utc, history?: AppHour, readings?: readonly Reading[]) {
+	const restarts = history?.restarts ?? []
+	const count = restartPositions(restarts, now).length
+	const marks = {0: '', 1: ' · 1 service restart'}[count] ?? ` · ${count} service restarts`
+	const measured = Array.some(
+		readings ?? [],
+		reading =>
+			Option.isSome(reading.value) && axisPosition(reading.time, now) > 0 && DateTime.isLessThan(reading.from, now)
+	)
+	return {
+		label: pipe(
+			[
+				{if: readings === undefined, text: 'History grouped by executable'},
+				{if: measured, text: `CPU history · Last hour${marks}`},
+				{if: history === undefined || Option.isSome(history.processError), text: `CPU history unavailable${marks}`}
+			],
+			Array.findFirst(case_ => case_.if),
+			Option.match({onNone: () => `No CPU readings in the last hour${marks}`, onSome: found => found.text})
+		),
+		restarts: Boolean.match(readings === undefined, {
+			onFalse: Function.constant(restarts),
+			onTrue: Array.empty<DateTime.Utc>
+		})
 	}
 }
 

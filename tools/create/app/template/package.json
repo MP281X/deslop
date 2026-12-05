@@ -22,7 +22,6 @@
 		"#contracts": "./src/contracts.ts",
 		"#items/*": "./src/items/*",
 		"#reads": "./src/reads.ts",
-		"#view": "./src/view.ts",
 		"#web/*": "./src/web/*"
 	},
 	"publishConfig": {

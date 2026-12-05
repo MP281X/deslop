@@ -94,7 +94,7 @@ private struct VerticalArtwork: ViewModifier {
   }
 }
 
-private func decodeToolbarArtwork(_ source: String) -> UIImage? {
+func decodeToolbarArtwork(_ source: String) -> UIImage? {
   source.split(separator: ",", maxSplits: 1).last
     .flatMap { Data(base64Encoded: String($0)) }
     .flatMap { UIImage(data: $0) }

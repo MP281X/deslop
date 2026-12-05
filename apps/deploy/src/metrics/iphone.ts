@@ -1,31 +1,52 @@
-import {pipe, Match, Array, Boolean, Function, Number} from 'effect'
+import type {Native} from '@effect/ui-native'
+
+import {Match, Array, Boolean, Function, Number, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {PERCENT, ruler} from '@deslop/components/chart'
+import type {View} from 'effect/ui'
+
+import {PERCENT} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
+import {sectionRows} from '@deslop/components/components'
+import type {Components} from '@deslop/components/components'
+import type {PaneLeaf, Press, SheetOptions} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
 import {timeFrameLabel} from '@deslop/runtime/shared/time'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
-import type {DeployUi} from '#view'
 
 import type {AppId} from '#inventory/contract.ts'
-import {WorkloadMetric, summary, workloadSeries} from '#metrics/screen.ts'
+import type {MachineHistoryOptions} from '#machine/screen.ts'
+import {RULERS, WorkloadMetric, summary, workloadSeries} from '#metrics/screen.ts'
 import {bandName} from '#metrics/shared.ts'
+import type {ProcessHistoryOptions} from '#processes/screen.ts'
 
-const RULERS: Record<TimeFrame, readonly string[]> = {
-	'1h': ruler,
-	'7d': ['−7d', '−5.25d', '−3.5d', '−1.75d', 'now'],
-	'10m': ['−10m', '−7.5m', '−5m', '−2.5m', 'now'],
-	'24h': ['−24h', '−18h', '−12h', '−6h', 'now'],
-	'30d': ['−30d', '−22.5d', '−15d', '−7.5d', 'now']
+export type PhoneHost = Native.H<never>
+export type PhoneLeaf = PaneLeaf<Native.NoTextInput<never>>
+export type SiteRow = NonNullable<DeployScreen['detail']>['exposures'][number]
+export type SheetCommon = {
+	readonly dismiss: DeployScreen['dismiss']
+	readonly label: string
+	readonly open: true
+	readonly pending: boolean
+	readonly toolbar: SheetOptions<PhoneLeaf>['toolbar']
 }
 
-export function historyChart<H, C, S>(
-	host: H,
+// What the iPhone draws with: the shared drawings and the screens only it has.
+export type PhoneUi = Components<PhoneHost, PhoneLeaf, View.Content<never>> & {
+	machineHistory: (host: PhoneHost, options: MachineHistoryOptions) => PhoneLeaf
+	processHistory?: (host: PhoneHost, options: ProcessHistoryOptions) => PhoneLeaf
+	rangeControl: (host: PhoneHost) => PhoneLeaf
+	site: (host: PhoneHost, site: SiteRow, open: (url: string) => Press) => PhoneLeaf
+}
+
+// A titled group of rows, omitted when empty.
+export const phoneSection = sectionRows<PhoneHost, PhoneLeaf, View.Content<never>>
+
+export function historyChart(
+	host: PhoneHost,
 	screen: DeployScreen,
-	ui: DeployUi<H, C, S>,
+	ui: PhoneUi,
 	readings: readonly Reading[],
 	restarts: readonly DateTime.Utc[],
 	metric = 'CPU'
@@ -52,7 +73,7 @@ export function historyChart<H, C, S>(
 	})
 }
 
-export function workloadCharts<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>, selected?: AppId) {
+export function workloadCharts(host: PhoneHost, screen: DeployScreen, ui: PhoneUi, selected?: AppId) {
 	if (screen.historyLoading) return [ui.skeleton(host)]
 	const machine = screen.machine
 	if (machine?.usage === undefined) return []
@@ -105,7 +126,7 @@ export function workloadCharts<H, C, S>(host: H, screen: DeployScreen, ui: Deplo
 	})
 }
 
-export function historyNotices<H, C, S>(host: H, screen: DeployScreen, ui: DeployUi<H, C, S>) {
+export function historyNotices(host: PhoneHost, screen: DeployScreen, ui: PhoneUi) {
 	if (screen.historyStatus === undefined || screen.historyStatus.retry) return []
 	return [ui.notice(host, screen.historyStatus.text)]
 }

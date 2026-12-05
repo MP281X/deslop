@@ -38,7 +38,6 @@
 		"#proxies/*": "./src/proxies/*",
 		"#push/*": "./src/push/*",
 		"#reads": "./src/reads.ts",
-		"#view": "./src/view.ts",
 		"#web/*": "./src/web/*",
 		"#workspace/*": "./src/workspace/*"
 	},
