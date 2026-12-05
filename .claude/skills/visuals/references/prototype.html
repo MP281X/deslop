@@ -1,5 +1,5 @@
 <!doctype html><html><head><meta charset="utf-8"><script>
-/* PROTOTYPE. DECISIONS, numbered from FIRST, each {name, w, pick, rows, versions, no}; pick is the version I'd pick, its letter blue; no keeps an earlier number.
+/* PROTOTYPE. DECISIONS, numbered from FIRST, each {name, w, pick, rows, versions, no}; pick is the version I'd pick, drawn amber; no keeps an earlier number.
    Every question still open in the thread is a card on the page, carried over whole, never just its number.
    versions  {a, b, c…, Today}: {label, crops: [html, …], note}, one crop per row; label carries the context; note only for what can't be drawn.
              Today is a screenshot of what ships, an img tag with its absolute path, width and height, its fault marked; it shows last and faded.
@@ -69,12 +69,12 @@ body{margin:0}*{box-sizing:border-box}[hidden]{display:none!important}
 :is(.sb,.vs)::-webkit-scrollbar{height:8px}:is(.sb,.vs)::-webkit-scrollbar-thumb{background:color-mix(in oklch,var(--foreground) 35%,transparent);border-radius:4px}:is(.sb,.vs)::-webkit-scrollbar-track{background:color-mix(in oklch,var(--foreground) 8%,transparent);border-radius:4px}
 .v{--k:color-mix(in oklch,var(--foreground) 22%,var(--background));min-width:0;display:grid;cursor:pointer;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);margin-bottom:10px;border:2px solid var(--k);border-radius:var(--radius);overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 @media(hover:hover){.v[data-p]:hover{--k:color-mix(in oklch,var(--foreground) 50%,var(--background))}}
-.v.on{--k:var(--primary)!important;opacity:1}.v.on .vh{background:color-mix(in oklch,var(--primary) 34%,transparent)}.v.on .vh b{background:var(--primary);color:var(--primary-foreground)}.v.on .vh::before{content:'✓';font-weight:700;color:var(--primary)}
+.v.on{--k:var(--primary)!important;opacity:1}.v.on .vh{background:color-mix(in oklch,var(--primary) 34%,transparent)}.v.on .vh b{background:var(--primary);color:var(--primary-foreground)}
 .v.all{--k:var(--line);grid-column:1/-1;cursor:default;border:0;overflow:visible;}.v.all>*{position:sticky;left:4px;width:calc(var(--w) * var(--s,1) + 2px)}.v.all .vh{background:none;padding-left:0}.v.all .crop{border:1px solid var(--line);border-radius:var(--radius)}
 .vh{display:flex;gap:7px;align-items:start;padding:6px 8px;min-height:32px;font-size:13px;font-weight:600;line-height:20px;flex-wrap:wrap;background:color-mix(in oklch,var(--k) 22%,transparent)}.vh>span:first-of-type{flex:1 1 90px;min-width:0;overflow-wrap:anywhere}.vh b{flex:none}
 .vh b{font:600 13px/20px var(--font-mono);min-width:20px;text-align:center;border-radius:5px;padding:0 5px;background:color-mix(in oklch,var(--foreground) 18%,transparent)}.vh i{font-style:normal;font-weight:400;color:var(--muted-foreground)}
 .crop{align-self:start;position:relative;border-top:1px solid var(--k);overflow:hidden}.crop>div{min-width:var(--w);zoom:var(--s,1);pointer-events:none}
-.v[data-v=Today]{opacity:.5;border-style:dashed}.v[data-v=After]{--k:var(--success)}.v.sug .vh::after{content:'★';margin-left:auto;color:var(--warning)}.crop .ctx{opacity:.38}
+.v[data-v=Today]{opacity:.5;border-style:dashed}.v[data-v=After]{--k:var(--success)}.v.sug{--k:var(--warning)}.crop .ctx{opacity:.38}
 .crop :is(.add,.chg,.del,.tap){outline:1px dashed;outline-offset:2px;border-radius:5px}.crop div:is(.add,.chg,.del){outline-offset:-2px}.crop .add{outline-color:color-mix(in oklch,var(--success) 60%,transparent)}.crop .chg{outline-color:color-mix(in oklch,var(--warning) 70%,transparent)}.crop .del{outline-color:color-mix(in oklch,var(--destructive) 60%,transparent);opacity:.55;text-decoration:line-through}.crop .tap{outline:1.5px dashed var(--primary)}
 .note{padding:6px 8px;font-size:13px;color:var(--muted-foreground);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.note:empty{display:none}
 .lg{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 4px 10px;font-size:13px;color:var(--muted-foreground)}.lg span{display:inline-flex;align-items:center;gap:6px}.lg i{width:16px;height:12px;border-radius:3px;border:2px solid;flex:none}.lg .m{border-width:1px;border-style:dashed;background:none}
@@ -112,12 +112,13 @@ const DONE = `<svg viewBox="0 0 16 16" fill="none" stroke="var(--success)" strok
 // The key names only what the page uses.
 function legend() { const has = q => SHOWN.some(d => Object.values(d.versions).some(v => v.crops.some(c => new RegExp(`\\b${q.slice(1)}\\b`).test(c)))), V = k => SHOWN.some(d => k in d.versions);
   const key = [[V('After'), '<i style="border-color:var(--success);background:color-mix(in oklch,var(--success) 22%,transparent)"></i>after'], [V('Today'), '<i style="border-style:dashed;opacity:.5"></i>today'],
-    [SHOWN.some(d => d.pick), '<b style="color:var(--warning)">★</b>my pick'], [!PICK, '<i style="border-color:var(--primary);background:color-mix(in oklch,var(--primary) 34%,transparent)"></i>your pick'],
+    [SHOWN.some(d => d.pick), '<i style="border-color:var(--warning);background:color-mix(in oklch,var(--warning) 22%,transparent)"></i>my pick'], [!PICK, '<i style="border-color:var(--primary);background:color-mix(in oklch,var(--primary) 34%,transparent)"></i>your pick'],
     [has('.add'), '<i class=m style="border-color:var(--success)"></i>added'], [has('.chg'), '<i class=m style="border-color:var(--warning)"></i>changed'], [has('.del'), '<i class=m style="border-color:var(--destructive)"></i>removed'], [has('.tap'), '<i class=m style="border-color:var(--primary)"></i>tapped']];
   return `<div class=lg>${key.filter(([on]) => on).map(([, h]) => `<span>${h}</span>`).join('')}</div>` }
 // Rules the page can check itself show as warnings in html_preview's console.
 for (const d of DECISIONS) { const V = Object.entries(d.versions), w = m => console.warn(`${d.no ?? d.name}: ${m}`);
   if (V.filter(([k]) => k != 'Today').length > 3) w('more than three versions: drop the near-copies');
+  if (!d.pick && !('After' in d.versions)) w('no pick: if he skips it, advisors decide');
   for (const [k, v] of V) { if (v.label?.length > 60) w(`${k}'s label is ${v.label.length} characters: draw it instead`);
     if (k != 'Today' && V.length > 1 && !v.crops.every(c => c.startsWith('<img')) && !v.crops.some(c => /\b(add|chg|del|tap)\b|<div class="[ad]">/.test(c))) w(`${k} marks no difference`) } }
 // Several picks ask for a new version between them.
@@ -151,4 +152,6 @@ new ResizeObserver(fit).observe(out); addEventListener('resize', fit);
 function mark() { for (const c of document.querySelectorAll('[data-p]')) { const [n, k] = c.dataset.p.split(' '); c.classList.toggle('on', !!P[n]?.includes(k)) }
   const a = document.querySelector('.ans'); a.classList.toggle('has', !!$ans()); a.querySelector('code').textContent = $ans() || 'Tap a version to pick it'; a.querySelector('svg').outerHTML = COPY }
 draw(); mark();
+// T3 sizes the frame to what it reports, so the page never scrolls inside the thread whatever fonts his screen wraps with.
+new ResizeObserver(() => parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height: Math.ceil(document.body.getBoundingClientRect().bottom + scrollY + 8) } }, '*')).observe(document.body);
 </script></body></html>
