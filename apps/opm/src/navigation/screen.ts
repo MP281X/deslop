@@ -234,6 +234,8 @@ export function chapterParts(
 		interactiveChapter: target !== undefined && keyOf(target) === model.interactiveChapter,
 		listed: listedOf(model.route),
 		native: model.native,
+		// The chapters on screen are the copy saved on this device, as the account cannot be reached.
+		offline: model.offline !== undefined,
 		pageAction: p.part(
 			(el, event: string, idOf: (payload: unknown) => string | Absent, index: number, src: string, uri: string) =>
 				el.on(event, payload => {

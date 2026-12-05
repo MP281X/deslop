@@ -11,7 +11,7 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {dayOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {StashRoute, noteOf} from '#reads'
+import {StashRoute, kindOfRoute, noteOf} from '#reads'
 
 import {Kind, NoteDetail, NoteId, NoteItem, NotesError, TagName} from './contract.ts'
 import {
@@ -178,7 +178,7 @@ export function initialNotes(route: StashRoute): NotesModel {
 		draft: '',
 		gallery: AsyncResult.initial(),
 		generation: undefined,
-		kind: undefined,
+		kind: kindOfRoute(route),
 		notes: AsyncResult.initial(),
 		pending: false,
 		problem: undefined,
@@ -336,6 +336,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		failed:
 			!isSavedRead(state.notes) &&
 			Option.exists(blockingFailure(state.account), cause => !isDeniedCause(cause) && !needsSignInCause(cause)),
+		kind: state.kind,
 		list: {dates: projection.dates, loading: AsyncResult.isInitial(queue)},
 		pending: state.pending,
 		// What the screen says it is doing while an action is under way: Paste reads the clipboard, then sends it.

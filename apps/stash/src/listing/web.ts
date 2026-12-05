@@ -79,22 +79,18 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 			Array.filter(action => action.id === 'queue-options'),
 			Array.map(action => ({...action, palette: false}))
 		),
-		...Boolean.match(screen.composing, {
-			onFalse: () =>
-				pipe(
-					screen.queueActions,
-					Array.findFirst(action => action.id === 'compose'),
-					Option.map(action => ({
-						...action,
-						menu: [
-							{...action, palette: true},
-							...Option.toArray(Option.map(paste, item => ({...item, palette: screen.clipboardReady})))
-						]
-					})),
-					Option.toArray
-				),
-			onTrue: Array.empty
-		})
+		...pipe(
+			screen.queueActions,
+			Array.findFirst(action => action.id === 'compose'),
+			Option.map(action => ({
+				...action,
+				menu: [
+					{...action, palette: true},
+					...Option.toArray(Option.map(paste, item => ({...item, palette: screen.clipboardReady})))
+				]
+			})),
+			Option.toArray
+		)
 	] satisfies readonly ToolbarAction[]
 	return h.div.class('design-stash-workspace').children(
 		ListDetail<never, never>(h, {
@@ -206,7 +202,7 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 												onSome: source => ({source})
 											})
 										}),
-										href: StashRoute.Home.href({search: {note: entry.item.id, pane: 'detail'}}),
+										href: StashRoute.Home.href({search: {kind: screen.kind, note: entry.item.id, pane: 'detail'}}),
 										select: screen.selection.select
 									})
 								)

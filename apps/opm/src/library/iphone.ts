@@ -45,6 +45,11 @@ function coverState(screen: OpmScreen, chapter: ChapterRow) {
 	return system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading cover'}])
 }
 
+// A first read that failed keeps the screen and its rail, and says so in the pane with the way to read again.
+function FirstReadFailed(screen: OpmScreen) {
+	return unavailable(system, 'Couldn’t load chapters', 'Retry', screen.retry)
+}
+
 // A copy of the chapters from before is a line above the list, with the way to read them again.
 export function StaleNotice(screen: OpmScreen) {
 	return system
@@ -71,6 +76,7 @@ export function StaleNotice(screen: OpmScreen) {
 
 // The home: every chapter's cover, two to a row and two rows to the pane, newest first, under a pull that reads the chapters again. Each has its number on a glass label, a dot while it is new and a line along its foot for how far in you are.
 export function HomeCovers(h: Native.H<never>, screen: OpmScreen, scheme: Scheme, barBelow: boolean) {
+	if (screen.failed) return centered(FirstReadFailed(screen))
 	if (screen.waiting) {
 		return Boolean.match(screen.stale || !screen.hideInitialPlaceholder, {
 			onFalse: () => system.Column<never>(),
@@ -240,6 +246,7 @@ export function HomeCovers(h: Native.H<never>, screen: OpmScreen, scheme: Scheme
 
 // The index of every chapter, a row each: its small cover, its number and day, and one column on the right for read or how far in you are.
 export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
+	if (screen.failed) return FirstReadFailed(screen)
 	if (screen.waiting) return (screen.stale || !screen.hideInitialPlaceholder) && system.Progress<never>()
 	if (screen.chapters.empty) {
 		if (screen.chapters.query === '') return unavailable(system, 'No chapters')

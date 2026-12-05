@@ -29,7 +29,7 @@ import {deviceView} from '@deslop/runtime/client/snapshot'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
-import {NoteId, NoteItem, NotesError, NotesRpcs} from '#notes/contract.ts'
+import {Kind, NoteId, NoteItem, NotesError, NotesRpcs} from '#notes/contract.ts'
 import {CaptureAttempt, CaptureOffer, Clipboard, kindOf, sourceLabelOf} from '#notes/shared.ts'
 
 const QUEUE_KEYS = ['createdAt', 'file', 'id', 'source', 'tags', 'title'] as const
@@ -37,13 +37,22 @@ const QUEUE_KEYS = ['createdAt', 'file', 'id', 'source', 'tags', 'title'] as con
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
 	Home: Route.make('/', {
-		search: {note: Schema.optional(NoteId), pane: Schema.optional(Schema.Literals(['detail', 'list']))}
+		// The source the list was narrowed to, which a link opened elsewhere keeps.
+		search: {
+			kind: Schema.optional(Kind),
+			note: Schema.optional(NoteId),
+			pane: Schema.optional(Schema.Literals(['detail', 'list']))
+		}
 	}),
 	NotFound: Route.make('/*')
 })
 
 export function noteOf(route: StashRoute) {
 	return StashRoute.match(route, {Home: found => found.search.note, NotFound: Function.constUndefined})
+}
+
+export function kindOfRoute(route: StashRoute) {
+	return StashRoute.match(route, {Home: found => found.search.kind, NotFound: Function.constUndefined})
 }
 
 export function showsDetail(route: StashRoute) {

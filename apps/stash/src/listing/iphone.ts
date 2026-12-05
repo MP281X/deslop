@@ -11,7 +11,7 @@ import {pulledList} from '@deslop/components/native/refresh'
 import {NativeField} from '@deslop/components/native/search-binding'
 import {nativeStyles} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
+import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
@@ -39,9 +39,6 @@ export function StashPhone(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 			const palette = palettes[scheme]
 			const problem = shellProblem(h, ui, screen)
 			if (problem !== undefined) return problem
-			if (screen.failed) {
-				return problemScreen(h, ui, {retry: screen.retry, text: 'Couldn’t connect to Stash'})
-			}
 			const showNoteProgress = !screen.hideInitialPlaceholder || screen.interactiveNote
 			const read = noteRead(screen)
 			const list = listRead(screen)

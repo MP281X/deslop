@@ -11,10 +11,11 @@ import {noteSplit, unavailable} from '@deslop/components/native/navigation'
 import {systemText} from '@deslop/components/native/recycled'
 import {pulledList} from '@deslop/components/native/refresh'
 import {NativeField} from '@deslop/components/native/search-binding'
-import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
+import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
+import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
@@ -43,7 +44,6 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 	const ui = nativeComponents<never>({hue: hues.opm, scheme})
 	const problem = shellProblem(h, ui, screen)
 	if (problem !== undefined) return problem
-	if (screen.failed) return problemScreen(h, ui, {retry: screen.retry, text: 'Couldn’t load chapters'})
 	const showing = screen.reader !== undefined
 	const home = !showing && !screen.listed
 	const directory = NativeField(h, {
@@ -122,6 +122,11 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 							})) satisfies readonly ToolbarAction[],
 							choose: screen.choose
 						})
+					}),
+					// Read offline, the chapter is the copy saved on this device, which the reader's bar says.
+					detailTitle: Boolean.match(showing && screen.offline, {
+						onFalse: Function.constUndefined,
+						onTrue: Function.constant(SAVED_VIEW)
 					}),
 					duoArtwork: MARK,
 					list: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose},
