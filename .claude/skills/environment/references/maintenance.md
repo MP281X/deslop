@@ -3,7 +3,7 @@
 A pass runs Update, then Reconcile, then Check on `worker`, and the Mac's steps when it is on, then reports only what needs the user: faults, what it can't place and denied steps. It never reports listeners on all interfaces, a T3 update or deleted files waiting on the user's restart, or caches in use. Remove with `rm -r` or `sudo rm -r`, never `-f`: Codex rejects any forced `rm` without asking. A refusal or failure skips only its step.
 
 - **The user's.** `t3 update`, `t3 doctor --fix`, `t3 service restart` and reboots.
-- **Never touch** history (T3's databases and logs, `~/.claude/projects`, `~/.codex/sessions`), credentials, production data, Deploy's running jobs, or the worktrees and processes of running threads.
+- **Never touch** history (T3's databases and logs, `~/.claude/projects`, `~/.codex/sessions`), credentials, production data, running jobs or the worktrees of running threads. A settled thread's leftover processes are not jobs: stop them as in [Reconcile](#reconcile).
 
 ## State
 
@@ -39,7 +39,7 @@ A thread owns a worktree through `worktreePath` in `orchestration_v2_projection_
 - **T3 versions.** Skip while `service-state.json` shows an uncommitted update. Keep `activeVersion`, the launcher named in `~/.config/systemd/user/t3code.service`'s `ExecStart`, and newer versions under `~/.t3/runtime/versions`.
 - **Docker**, when no Docker or Compose build runs: `docker image prune -a -f`; unused networks with `docker network prune -f`; `docker builder prune -a -f`; never `docker system prune`.
 - **pnpm**, when no install runs: `pnpm store prune`.
-- **Previews.** Match the unit's working directory to its T3 worktree or thread scratchpad. Stop a finished thread's preview with its `tailscale serve` route, even if its worktree is already gone. Remove `tailscale serve` routes and Deploy exposures (`remove_exposure`) with no backing listener without reporting them.
+- **Previews.** Match the unit's working directory to its T3 worktree or thread scratchpad. Stop a finished thread's preview with its `tailscale serve` route, even if its worktree is already gone. Remove `tailscale serve` routes and Deploy exposures (`remove_exposure`) on a scratch port with no backing listener without reporting them.
 - **Preview containers.** Match Dual's Postgres and OpenSandbox containers to their stage, which is derived from the preview worktree's absolute path; confirm the origin from the sandbox's bind mount. When no running thread's worktree or scratchpad uses the stage, remove its containers and volumes. Remove leftover `testcontainers-ryuk-*` and finished test runs' unnamed Postgres containers.
 - **Branches.** In either repo, fetch and prune the remote, and identify its default branch from the remote's HEAD. Consider local and remote tips separately, never the default branch. For each tip, require a nonempty `git log <remote-default>..<tip> --format=%ae` with only the user's author email for that remote. Check the host for open PRs from the branch (GitLab's with `glab`), T3 for running threads and delegates using it, and Git for checkouts outside T3. A failed query keeps the branch. Unlink any merged or closed PR from its thread. Recheck before deleting. Delete with `git branch -D` locally or `git push <remote> --delete <branch>` remotely. This approved remote deletion is an exception to pushing only your own branch; a guard refusal still stops the step.
 
