@@ -119,8 +119,8 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 		choose: screen.choose
 	}
 	const cpu = screen.machine?.cpu ?? '—'
-	const memory = screen.machine?.memory ?? '—'
-	const disk = screen.machine?.disk ?? '—'
+	const memory = screen.machine?.usedMemory ?? '—'
+	const disk = screen.machine?.usedDisk ?? '—'
 	const figures = [
 		{label: 'CPU', value: cpu},
 		{label: 'RAM', value: memory},

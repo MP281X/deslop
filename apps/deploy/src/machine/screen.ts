@@ -28,6 +28,18 @@ export function machineHost(snapshot: Snapshot) {
 	)
 }
 
+export function memoryLabel(gib: number) {
+	if (gib >= 10) return `${gib.toFixed(0)} GB`
+	if (gib >= 1) return `${gib.toFixed(1)} GB`
+	return `${(gib * 1024).toFixed(0)} MB`
+}
+
+// What a total of storage reads as, in TB from a terabyte up.
+export function storageLabel(gib: number) {
+	if (gib >= 1024) return `${(gib / 1024).toFixed(2)} TB`
+	return memoryLabel(gib)
+}
+
 export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 	const latest = Option.getOrUndefined(Array.last(history?.samples ?? []))
 	const readings = machineReadings(history)
@@ -53,6 +65,12 @@ export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 		}),
 		readings,
 		usage: workloadUsage(history),
+		// What the hard header shows now, in the units the board's figures use.
+		usedDisk: Boolean.match(total > 0, {onFalse: Function.constant('—'), onTrue: () => storageLabel(used / GIB)}),
+		usedMemory: Option.match(Option.fromUndefinedOr(latest), {
+			onNone: Function.constant('—'),
+			onSome: sample => memoryLabel(sample.memoryUsed / GIB)
+		}),
 		workloadNames: ownerNames(snapshot)
 	}
 }
@@ -238,12 +256,6 @@ export function cpuLabel(percent: number) {
 	return '0%'
 }
 
-export function memoryLabel(gib: number) {
-	if (gib >= 10) return `${gib.toFixed(0)} GB`
-	if (gib >= 1) return `${gib.toFixed(1)} GB`
-	return `${(gib * 1024).toFixed(0)} MB`
-}
-
 // A total's named parts, scaled down if they claim more than the total, and the rest unnamed.
 function stacked(total: number, named: readonly BarPart[], rest: string) {
 	const claimed = Number.sumAll(Array.map(named, part => part.value))
@@ -334,12 +346,6 @@ export function barsOf(board: Board, colorOf: (id: AppId) => string, rest: strin
 			}
 		])
 	}
-}
-
-// What a total of storage reads as, in TB from a terabyte up.
-export function storageLabel(gib: number) {
-	if (gib >= 1024) return `${(gib / 1024).toFixed(2)} TB`
-	return memoryLabel(gib)
 }
 
 // The order the services take their colours in: those the inventory names first, the same on every host and range, then the ones only a range's history holds.
