@@ -17,11 +17,11 @@ struct ChapterActivity: Widget {
                         .padding(.horizontal, 12)
                 }
             } compactLeading: {
-                Text("OPM").font(.caption.bold())
+                OpmMark(size: 22)
             } compactTrailing: {
                 Text(context.state.number).font(.caption.bold().monospacedDigit())
             } minimal: {
-                Text("OPM").font(.caption2.bold())
+                OpmMark(size: 20)
             }
             .widgetURL(context.attributes.url)
         }
@@ -30,7 +30,7 @@ struct ChapterActivity: Widget {
     private func details(_ state: ChapterActivityAttributes.ContentState) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Text("OPM").font(.caption.bold())
+                OpmMark(size: 22)
                 Text("\(state.name) \(state.number)")
                     .font(.headline)
                     .monospacedDigit()
@@ -45,5 +45,18 @@ struct ChapterActivity: Widget {
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+// The OPM mark on the neutral tile every logo sits on.
+private struct OpmMark: View {
+    let size: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+            .fill(Color(white: 0.17))
+            .frame(width: size, height: size)
+            .overlay { Image("OpmMark").resizable().interpolation(.none).padding(size * 0.1) }
+            .accessibilityLabel("OPM")
     }
 }

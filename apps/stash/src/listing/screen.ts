@@ -43,8 +43,9 @@ export function sourcesOf(kind?: Kind) {
 	return Array.map(SOURCES, source => ({...source, checked: source.kind === kind}))
 }
 
-// What the list says of itself: loading, a read to retry, or ready.
+// What the list says of itself: loading, a read to retry, or ready; an account that cannot be reached is a read to retry too.
 export function listRead(screen: StashScreen) {
+	if (screen.failed) return {retry: screen.retry, state: 'failed', text: 'Couldn’t connect to Stash'} satisfies PaneRead
 	if (screen.list.loading) return {state: 'loading'} satisfies PaneRead
 	if (screen.queueNotice === 'failed') {
 		return {

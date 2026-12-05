@@ -30,9 +30,17 @@ const mark = new URL('../web/icon.svg', import.meta.url).href
 
 // The page: the covers of every chapter, or the list of them beside the chapter being read, under the hard bar: the logo opens every chapter from the home and goes back from anywhere else, the figures say how far into the chapter you are, the glyphs switch the series.
 export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
-	const problem = shellProblem(h, drawing, screen)
+	// A problem keeps the bar, with the logo that opens every chapter.
+	const header = HardHeader(h, {
+		figures: [],
+		leading: screen
+			.choose(h.button.attr('type', 'button'), 'click', Function.constant('chapters'))
+			.attr('aria-label', 'All chapters')
+			.children(h.img.attrs({alt: '', 'data-pixel': '', src: mark}), h.span.children('OPM'))
+	})
+	const problem = shellProblem(h, drawing, screen, header)
 	if (problem !== undefined) return problem
-	if (screen.failed) return problemScreen(h, drawing, {retry: screen.retry, text: 'Couldn’t load chapters'})
+	if (screen.failed) return problemScreen(h, drawing, {header, retry: screen.retry, text: 'Couldn’t load chapters'})
 	const home = screen.reader === undefined && !screen.listed
 	const listBeside = !home && (screen.wide || screen.reader === undefined)
 	const back = pipe(

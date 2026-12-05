@@ -11,7 +11,7 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {dayOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {StashRoute, noteOf} from '#reads'
+import {StashRoute, kindOfRoute, noteOf} from '#reads'
 
 import {Kind, NoteDetail, NoteId, NoteItem, NotesError, TagName} from './contract.ts'
 import {
@@ -178,7 +178,7 @@ export function initialNotes(route: StashRoute): NotesModel {
 		draft: '',
 		gallery: AsyncResult.initial(),
 		generation: undefined,
-		kind: undefined,
+		kind: kindOfRoute(route),
 		notes: AsyncResult.initial(),
 		pending: false,
 		problem: undefined,
@@ -213,8 +213,8 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		Option.map(
 			found?.savedText ?? Option.none(),
 			(text: string) =>
-				// oxlint-disable effecttsgo/prefer-effect-string -- Escape each punctuation character as its literal Markdown entity.
 				// Use a literal Markdown paragraph, not instructions, links, or formatting from the captured words.
+				// oxlint-disable effecttsgo/prefer-effect-string -- Escape each punctuation character as its literal Markdown entity.
 				`## Saved text\n\n${String.replaceAll(
 					text.replaceAll(
 						// oxlint-disable-next-line eslint/no-control-regex -- A saved tab is text, not Markdown indentation.
@@ -234,6 +234,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 			denied: denied(state.gallery),
 			id: note.id,
 			kind: kindOf(note),
+			link: Option.getOrUndefined(openTarget(note)),
 			loading: false,
 			pictures: pipe(
 				AsyncResult.value(state.gallery),
@@ -303,10 +304,16 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 			{disabled: state.pending, id: 'share', label: 'Share', symbol: 'square.and.arrow.up'}
 		] satisfies readonly ToolbarAction[]
 	})
-	const saveLabel = Boolean.match(
-		Schema.is(CaptureAttempt.cases.Compose)(state.attempt) && state.save?.problem !== undefined,
-		{onFalse: Function.constant('Save'), onTrue: Function.constant('Retry')}
-	)
+	// The live note's own link, offered with the rest of its actions, never a saved note's placeholder.
+	const detailLink = Boolean.match(denied(state.gallery), {
+		onFalse: () => Option.getOrUndefined(Option.flatMap(Option.fromUndefinedOr(selectedNote(state)), openTarget)),
+		onTrue: Function.constUndefined
+	})
+	const saveLabel = Boolean.match(Schema.is(CaptureAttempt.cases.Compose)(state.attempt), {
+		onFalse: Function.constant('Save'),
+		onTrue: () =>
+			Boolean.match(state.pending, {onFalse: Function.constant('Retry'), onTrue: Function.constant('Saving…')})
+	})
 	return {
 		canRetryPaste: Option.isSome(retryPaste(state)),
 		composeActions: [
@@ -324,6 +331,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 					onTrue: () => blockingFailure(queue)
 				})
 			),
+		detailLink,
 		detailLoading:
 			detail === undefined &&
 			Boolean.match(state.selectedId === undefined, {
@@ -334,8 +342,18 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 		failed:
 			!isSavedRead(state.notes) &&
 			Option.exists(blockingFailure(state.account), cause => !isDeniedCause(cause) && !needsSignInCause(cause)),
+		kind: state.kind,
 		list: {dates: projection.dates, loading: AsyncResult.isInitial(queue)},
 		pending: state.pending,
+		// What the screen says it is doing while an action is under way: Paste reads the clipboard, then sends it.
+		progress: Boolean.match(state.pending, {
+			onFalse: Function.constUndefined,
+			onTrue: () => {
+				if (state.deletion !== undefined) return 'Deleting…'
+				if (state.attempt !== undefined) return 'Saving…'
+				return 'Working…'
+			}
+		}),
 		queueActions: (signingOut: boolean) =>
 			[
 				{
@@ -358,7 +376,7 @@ export function notesScreen(state: NotesModel, now: DateTime.Utc) {
 					],
 					symbol: 'line.3.horizontal.decrease'
 				},
-				{disabled: state.pending, id: 'paste', label: 'Paste link', symbol: 'doc.on.clipboard'},
+				{disabled: state.pending, id: 'paste', label: 'Paste', symbol: 'doc.on.clipboard'},
 				{id: 'compose', label: 'New note', symbol: 'square.and.pencil'}
 			] satisfies readonly ToolbarAction[],
 		// Nothing is saved yet, which the screen answers with its empty view rather than a line in the list.

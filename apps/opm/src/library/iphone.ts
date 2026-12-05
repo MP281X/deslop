@@ -1,22 +1,22 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, HashSet, Number, Option, pipe} from 'effect'
+import {Array, Boolean, Function, HashSet, Number, Option, String, pipe} from 'effect'
 
-import {contextMenu} from '@deslop/components/native/expo-ui'
+import {contextMenu, neutralTint, systemRow} from '@deslop/components/native/expo-ui'
 import {BoardState} from '@deslop/components/native/mirror'
 import {unavailable} from '@deslop/components/native/navigation'
-import {recycled, systemText} from '@deslop/components/native/recycled'
+import {recycled} from '@deslop/components/native/recycled'
 import {pulledList} from '@deslop/components/native/refresh'
-import {singleRow} from '@deslop/components/native/row-action'
-import {palettes} from '@deslop/components/styles'
+import {NO_SEPARATOR} from '@deslop/components/native/row-action'
 import type {Scheme} from '@deslop/components/styles'
+import {palettes} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
 
 import type {OpmScreen} from '#app'
 
 import type {ChapterRow} from './screen.ts'
 
-import {system, image} from '#reader/iphone.ts'
+import {centered, system, image} from '#reader/iphone.ts'
 
 const GAP = 10
 
@@ -31,15 +31,60 @@ const BAR = 44
 
 const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
 
+const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
+
+// What a cover shows while its art is on the way, or when it will not come.
+function coverState(screen: OpmScreen, chapter: ChapterRow) {
+	if (chapter.cover === undefined) return undefined
+	if (HashSet.has(screen.failedArt, chapter.cover)) {
+		return system
+			.Image<never>()
+			.prop('systemName', 'photo.badge.exclamationmark')
+			.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Cover unavailable'}, SECONDARY])
+	}
+	if (HashSet.has(screen.settledCovers, chapter.data.id)) return undefined
+	return system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading cover'}])
+}
+
+// A first read that failed keeps the screen and its rail, and says so in the pane with the way to read again.
+function FirstReadFailed(screen: OpmScreen) {
+	return unavailable(system, 'Couldn’t load chapters', 'Retry', screen.retry)
+}
+
+// A copy of the chapters from before is a line above the list, with the way to read them again.
+export function StaleNotice(screen: OpmScreen) {
+	return system
+		.Stack<never>()
+		.key('stale')
+		.prop('spacing', 8)
+		.prop('modifiers', [NO_SEPARATOR])
+		.children(
+			system.Image<never>().prop('systemName', 'exclamationmark.triangle').prop('modifiers', [SECONDARY]),
+			system
+				.Text<never>()
+				.prop('text', 'Chapters may be out of date')
+				.prop('modifiers', [{$type: 'font', textStyle: 'footnote'}, {$type: 'lineLimit', limit: 1}, SECONDARY]),
+			system.Spacer<never>(),
+			screen.retryCatalogue(
+				system
+					.Button<never>()
+					.prop('label', 'Retry')
+					.prop('modifiers', [{$type: 'buttonStyle', style: 'borderless'}, neutralTint]),
+				'buttonPress'
+			)
+		)
+}
+
 // The home: every chapter's cover, two to a row and two rows to the pane, newest first, under a pull that reads the chapters again. Each has its number on a glass label, a dot while it is new and a line along its foot for how far in you are.
 export function HomeCovers(h: Native.H<never>, screen: OpmScreen, scheme: Scheme, barBelow: boolean) {
+	if (screen.failed) return centered(FirstReadFailed(screen))
 	if (screen.waiting) {
 		return Boolean.match(screen.stale || !screen.hideInitialPlaceholder, {
 			onFalse: () => system.Column<never>(),
-			onTrue: () => system.Progress<never>()
+			onTrue: () => centered(system.Progress<never>())
 		})
 	}
-	if (Array.isReadonlyArrayEmpty(screen.shelf)) return unavailable(system, 'No chapters')
+	if (Array.isReadonlyArrayEmpty(screen.shelf)) return centered(unavailable(system, 'No chapters'))
 	const yellow = systemColor(scheme, YELLOW)
 	const rows = Array.chunksOf(screen.shelf, 2)
 	const keys = Array.map(rows, row => Array.map(row, chapter => chapter.data.id))
@@ -59,9 +104,28 @@ export function HomeCovers(h: Native.H<never>, screen: OpmScreen, scheme: Scheme
 						)
 					)
 				),
-				h.view
-					.style({backgroundColor: 'rgba(0,0,0,.6)', bottom: 0, height: 4, left: 0, position: 'absolute', right: 0})
-					.children(h.view.style({backgroundColor: yellow, height: 4, width: `${chapter.ratio * 100}%`}))
+				system
+					.Host<never>()
+					.key('state')
+					.style({bottom: 0, left: 0, position: 'absolute', right: 0, top: 0})
+					.prop('pointerEvents', 'none')
+					.children(coverState(screen, chapter)),
+				chapter.ratio > 0 &&
+					system
+						.Host<never>()
+						.key('reading')
+						.style({bottom: 0, height: 6, left: 0, position: 'absolute', right: 0})
+						.prop('pointerEvents', 'none')
+						.children(
+							system
+								.Progress<never>()
+								.prop('value', chapter.ratio)
+								.prop('modifiers', [
+									{$type: 'progressViewStyle', style: 'linear'},
+									{$type: 'tint', tint: {color: yellow, type: 'color'}},
+									{$type: 'accessibilityLabel', label: chapter.state}
+								])
+						)
 			)
 		)
 		const label = system
@@ -97,10 +161,18 @@ export function HomeCovers(h: Native.H<never>, screen: OpmScreen, scheme: Scheme
 						{$type: 'buttonStyle', style: 'plain'},
 						{
 							$type: 'accessibilityLabel',
-							label: Boolean.match(chapter.fresh, {
-								onFalse: () => chapter.data.title,
-								onTrue: () => `${chapter.data.title}, new`
-							})
+							label: pipe(
+								[
+									chapter.data.title,
+									Boolean.match(chapter.fresh, {onFalse: Function.constant(''), onTrue: Function.constant('new')}),
+									Boolean.match(chapter.progress !== undefined || chapter.muted, {
+										onFalse: Function.constant(''),
+										onTrue: () => chapter.state
+									})
+								],
+								Array.filter(String.isNonEmpty),
+								Array.join(', ')
+							)
 						}
 					]),
 				'buttonPress',
@@ -131,7 +203,7 @@ export function HomeCovers(h: Native.H<never>, screen: OpmScreen, scheme: Scheme
 					.children(
 						pulledList(h, system, {
 							children: [
-								screen.stale && unavailable(system, 'Chapters may be out of date', 'Retry', screen.retryCatalogue),
+								screen.stale && StaleNotice(screen),
 								recycled(
 									h,
 									system,
@@ -173,43 +245,35 @@ export function HomeCovers(h: Native.H<never>, screen: OpmScreen, scheme: Scheme
 	})
 }
 
-// The index of every chapter: a grid of covers with their titles, or a column of small ones beside the reader.
-export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Scheme, compact: boolean) {
+// The index of every chapter, a row each: its small cover, its number and day, and one column on the right for read or how far in you are.
+export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
+	if (screen.failed) return FirstReadFailed(screen)
 	if (screen.waiting) return (screen.stale || !screen.hideInitialPlaceholder) && system.Progress<never>()
 	if (screen.chapters.empty) {
 		if (screen.chapters.query === '') return unavailable(system, 'No chapters')
 		return unavailable(system, 'No chapters match', 'Clear filter', screen.clearSearch)
 	}
-	const rows = Array.chunksOf(
-		screen.chapters.rows,
-		Boolean.match(compact, {onFalse: Function.constant(2), onTrue: Function.constant(1)})
-	)
-	const keys = Array.map(rows, row => Array.map(row, chapter => chapter.data.id))
+	const keys = Array.map(screen.chapters.rows, chapter => [chapter.data.id])
 	return recycled(
 		h,
 		system,
-		rows,
-		row => row[0].data.id,
-		row =>
-			system
-				.Stack<never>()
-				.prop('alignment', 'top')
-				.prop('spacing', 10)
-				.prop('modifiers', [{$type: 'listRowSeparator', visibility: 'hidden'}])
-				.children(
-					Array.map(row, (chapter: ChapterRow) => {
-						const cover = system
+		screen.chapters.rows,
+		chapter => chapter.data.id,
+		chapter =>
+			systemRow(
+				h,
+				system,
+				system
+					.Stack<never>()
+					.prop('spacing', 10)
+					.prop('modifiers', [NO_SEPARATOR])
+					.children(
+						system
 							.Group<never>()
-							.prop(
-								'modifiers',
-								Boolean.match(compact, {
-									onFalse: () => [{$type: 'aspectRatio', contentMode: 'fit', ratio: 1 / 1.42}],
-									onTrue: () => [{$type: 'frame', height: 46, width: 32}]
-								})
-							)
+							.prop('modifiers', [{$type: 'frame', height: 46, width: 32}])
 							.children(
 								system.RNHost<never>().children(
-									h.view.style({backgroundColor: '#77777733', borderRadius: 8, flex: 1, overflow: 'hidden'}).children(
+									h.view.style({backgroundColor: '#77777733', borderRadius: 6, flex: 1, overflow: 'hidden'}).children(
 										Option.getOrUndefined(
 											pipe(
 												Option.fromUndefinedOr(chapter.cover),
@@ -227,41 +291,27 @@ export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Schem
 												)
 											)
 										),
-										!compact &&
-											chapter.progress !== undefined &&
-											h.view
-												.style({
-													backgroundColor: 'rgba(0,0,0,.5)',
-													borderRadius: 2,
-													bottom: 6,
-													height: 4,
-													left: 6,
-													position: 'absolute',
-													right: 6
-												})
-												.children(
-													h.view.style({
-														backgroundColor: '#ffffff',
-														borderRadius: 2,
-														height: 4,
-														width: `${chapter.progress.ratio * 100}%`
-													})
-												)
+										system
+											.Host<never>()
+											.key('state')
+											.style({bottom: 0, left: 0, position: 'absolute', right: 0, top: 0})
+											.prop('pointerEvents', 'none')
+											.children(coverState(screen, chapter))
 									)
 								)
-							)
-						const label = system
+							),
+						system
 							.Column<never>()
 							.prop('alignment', 'leading')
-							.prop('spacing', 4)
+							.prop('spacing', 2)
 							.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000}])
 							.children(
-								!compact && cover,
 								system
 									.Text<never>()
 									.prop('text', chapter.data.title)
 									.prop('modifiers', [
 										{$type: 'font', textStyle: 'headline'},
+										{$type: 'lineLimit', limit: 1},
 										...Boolean.match(chapter.active, {
 											onFalse: Array.empty,
 											onTrue: () => [
@@ -269,61 +319,57 @@ export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Schem
 											]
 										})
 									]),
-								!compact &&
-									chapter.arc !== '' &&
+								chapter.arc !== '' &&
 									system
 										.Text<never>()
 										.prop('text', chapter.arc)
 										.prop('modifiers', [
 											{$type: 'font', textStyle: 'caption'},
-											{$type: 'lineLimit', limit: 1}
+											{$type: 'lineLimit', limit: 1},
+											SECONDARY
 										]),
-								systemText<never>(system, chapter.date, 'caption'),
-								!compact && systemText<never>(system, chapter.state, 'caption')
-							)
-						const button = screen.selection
-							.select(
 								system
-									.Button<never>()
-									.key(chapter.data.id)
-									.prop('modifiers', [{$type: 'buttonStyle', style: 'plain'}]),
-								'buttonPress',
-								chapter.data.id
-							)
+									.Text<never>()
+									.prop('text', pipe([chapter.date, chapter.state], Array.filter(String.isNonEmpty), Array.join(' · ')))
+									.prop('modifiers', [{$type: 'font', textStyle: 'caption'}, {$type: 'lineLimit', limit: 1}, SECONDARY])
+							),
+						system
+							.Stack<never>()
+							.prop('modifiers', [{$type: 'frame', alignment: 'trailing', width: 34}])
 							.children(
-								Boolean.match(compact, {
-									onFalse: () => label,
+								Boolean.match(chapter.muted, {
+									onFalse: () =>
+										chapter.progress !== undefined &&
+										system
+											.Text<never>()
+											.prop('text', chapter.progress.text)
+											.prop('modifiers', [
+												{$type: 'font', textStyle: 'caption'},
+												{$type: 'lineLimit', limit: 1},
+												SECONDARY
+											]),
 									onTrue: () =>
 										system
-											.Stack<never>()
-											.prop('spacing', 8)
-											.children(
-												cover,
-												label,
-												systemText<never>(system, chapter.progress?.text ?? '', 'caption'),
-												chapter.muted &&
-													system
-														.Image<never>()
-														.prop('systemName', 'checkmark')
-														.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Read'}])
-											)
+											.Image<never>()
+											.prop('systemName', 'checkmark')
+											.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Read'}, SECONDARY])
 								})
 							)
-						if (chapter.mark === undefined) return button
-						const menu = contextMenu(system, button, [chapter.mark], screen.choose, chapter.data.title)
-						if (compact) return menu
-						// SwiftUI's List otherwise treats both chapter menus as the same cell's first menu.
-						return singleRow(
-							h,
-							system,
-							system
-								.Group<never>()
-								.prop('modifiers', [{$type: 'listRowSeparator', visibility: 'hidden'}])
-								.children(menu)
-						)
+					),
+				{
+					actions: Boolean.match(chapter.mark === undefined, {
+						onFalse: () => ({choose: screen.choose, items: Array.fromNullishOr(chapter.mark), swipe: chapter.mark?.id}),
+						onTrue: Function.constUndefined
 					}),
-					!compact && row.length === 1 && system.Spacer<never>().prop('modifiers', [{$type: 'frame', maxWidth: 10_000}])
-				),
+					active: chapter.active,
+					item: {id: chapter.data.id, line: chapter.date, title: chapter.data.title},
+					select: screen.selection.select
+				},
+				true,
+				undefined,
+				undefined,
+				chapter.data.title
+			),
 		source => screen.coverRange(source, `${screen.series}:library`, keys)
 	)
 }

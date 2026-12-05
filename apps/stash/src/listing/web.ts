@@ -7,12 +7,12 @@ import type {PaletteAction, PaneRead, ToolbarAction} from '@deslop/components/mo
 import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 import {colors} from '@deslop/components/styles'
 import {ListDetail} from '@deslop/components/web'
-import {ArticleActions} from '@deslop/components/web/components'
 import {HardHeader} from '@deslop/components/web/header'
 import {LogoTile} from '@deslop/components/web/tile'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {StashScreen} from '#app'
+import {StashRoute} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 import {directoryItem, listRead, noteCommands, noteRead} from './screen.ts'
@@ -20,16 +20,41 @@ import {directoryItem, listRead, noteCommands, noteRead} from './screen.ts'
 import {ComposeSheet, NoteReader, NoteReport, components} from '#notes/web.ts'
 import type {WebHost, WebLeaf} from '#notes/web.ts'
 
-// The page: the problem the shell or an outage puts in its place, else the notes beside the open one under the hard header.
+// The logo opens every note.
+function StashMark(h: WebHost, screen: StashScreen) {
+	return screen
+		.choose(h.button.attr('type', 'button'), 'click', Function.constant('all-notes'))
+		.attr('aria-label', 'All notes')
+		.children(h.img.attrs({alt: '', src: artwork.stash}), h.span.children('Stash'))
+}
+
+// The page: the problem the shell or an outage puts in its place under the same hard header, else the notes beside the open one.
 export function StashPage(h: WebHost, screen: StashScreen) {
-	const problem = shellProblem(h, components, screen)
+	const header = HardHeader(h, {figures: [], leading: StashMark(h, screen)})
+	const problem = shellProblem(h, components, screen, header)
 	if (problem !== undefined) return problem
-	if (screen.failed) return problemScreen(h, components, {retry: screen.retry, text: 'Couldn’t connect to Stash'})
+	if (screen.failed) {
+		return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t connect to Stash'})
+	}
 	const entries = Boolean.match(screen.queueEmpty || screen.queueNotice === 'no-match', {
 		onFalse: () => Array.flatMap(screen.list.dates, day => day.rows),
 		onTrue: Function.constUndefined
 	})
 	const read = noteRead(screen)
+	const opened = screen.detail !== undefined && read === undefined && !screen.composing
+	// The note's original link is a link in the header, so it opens in a new tab and can be copied; the rest are commands.
+	const noteActions = [
+		...Array.map(Option.toArray(Option.fromUndefinedOr(screen.detailLink)), href => ({
+			href,
+			id: 'open-link',
+			label: 'Open link',
+			symbol: 'link' as const
+		})),
+		...Array.map(screen.detailActions, action => {
+			if (action.menu === undefined) return action
+			return {...action, menu: Array.filter(action.menu, item => item.id !== 'open-link')}
+		})
+	]
 	const sheet = Option.match(Option.fromUndefinedOr(screen.deletion), {
 		onNone: () => {
 			const compose = ComposeSheet(h, screen)
@@ -55,6 +80,7 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 				confirm: screen.confirmDelete,
 				dismiss: screen.dismissDelete,
 				label: `Delete ${request.name}?`,
+				open: true,
 				pending: screen.pending,
 				pendingLabel: 'Deleting…'
 			})
@@ -67,22 +93,18 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 			Array.filter(action => action.id === 'queue-options'),
 			Array.map(action => ({...action, palette: false}))
 		),
-		...Boolean.match(screen.composing, {
-			onFalse: () =>
-				pipe(
-					screen.queueActions,
-					Array.findFirst(action => action.id === 'compose'),
-					Option.map(action => ({
-						...action,
-						menu: [
-							{...action, palette: true},
-							...Option.toArray(Option.map(paste, item => ({...item, palette: screen.clipboardReady})))
-						]
-					})),
-					Option.toArray
-				),
-			onTrue: Array.empty
-		})
+		...pipe(
+			screen.queueActions,
+			Array.findFirst(action => action.id === 'compose'),
+			Option.map(action => ({
+				...action,
+				menu: [
+					{...action, palette: true},
+					...Option.toArray(Option.map(paste, item => ({...item, palette: screen.clipboardReady})))
+				]
+			})),
+			Option.toArray
+		)
 	] satisfies readonly ToolbarAction[]
 	return h.div.class('design-stash-workspace').children(
 		ListDetail<never, never>(h, {
@@ -98,10 +120,6 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 						}))
 					),
 				onSome: state => ({state})
-			}),
-			detailFooter: Boolean.match(screen.composing || screen.detail === undefined || screen.detail.denied, {
-				onFalse: () => ArticleActions(h, screen.detailActions, screen.choose),
-				onTrue: Function.constUndefined
 			}),
 			header: cells =>
 				HardHeader(h, {
@@ -138,10 +156,7 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 						)
 					),
 					// The logo opens every note, the glyphs narrow them to a source.
-					leading: screen
-						.choose(h.button.attr('type', 'button'), 'click', Function.constant('all-notes'))
-						.attr('aria-label', 'All notes')
-						.children(h.img.attrs({alt: '', src: artwork.stash}), h.span.children('Stash')),
+					leading: StashMark(h, screen),
 					range: {
 						choose: screen.choose,
 						items: Array.map(screen.sources, source => {
@@ -157,7 +172,14 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 					},
 					search: cells.search,
 					toggle: cells.toggle,
-					toolbar: cells.toolbar
+					// The open note's actions are cells of the header too.
+					toolbar: {
+						actions: [
+							...(cells.toolbar?.actions ?? []),
+							...Boolean.match(opened, {onFalse: Array.empty, onTrue: () => noteActions})
+						],
+						choose: screen.choose
+					}
 				}),
 			list: {
 				commands: Array.map(
@@ -201,6 +223,7 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 												onSome: source => ({source})
 											})
 										}),
+										href: StashRoute.Home.href({search: {kind: screen.kind, note: entry.item.id, pane: 'detail'}}),
 										select: screen.selection.select
 									})
 								)

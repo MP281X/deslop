@@ -50,8 +50,13 @@ export const chapterSnapshot = Effect.gen(function* () {
 	})
 	const offlineAtom = Atom.readable(get => {
 		const found = get(availableAtom)
-		if (found !== undefined && !AsyncResult.isSuccess(get(shell.account))) return found.signOut
+		if (found !== undefined && AsyncResult.isFailure(get(shell.account))) return found.signOut
 		return undefined
+	})
+	// The chapter read last, once the account read has failed and the saved copy stands in for it.
+	const resumeAtom = Atom.readable(get => {
+		if (get(offlineAtom) === undefined) return undefined
+		return get(availableAtom)?.value.resume
 	})
 	if (device !== undefined && copy !== undefined) {
 		yield* pipe(
@@ -113,11 +118,11 @@ export const chapterSnapshot = Effect.gen(function* () {
 				const start = router.location()
 				if (start.url !== '/' || (device !== undefined && !(yield* device.reopenDefault))) return
 				yield* pipe(
-					Atom.toStream(availableAtom),
-					Stream.filterMap(Filter.fromPredicateOption(value => Option.fromUndefinedOr(value?.value.resume))),
+					Atom.toStream(resumeAtom),
+					Stream.filterMap(Filter.fromPredicateOption(Option.fromUndefinedOr)),
 					Stream.take(1),
 					Stream.runForEach(chapter => {
-						if (router.location() !== start || deviceRegistry.get(availableAtom) === undefined) return Effect.void
+						if (router.location() !== start || deviceRegistry.get(resumeAtom) === undefined) return Effect.void
 						const route = OpmRoute.Library({params: {}, search: {chapter: chapter.number, series: chapter.series}})
 						if (device === undefined) return router.replace(route)
 						return router.push(route)
@@ -147,7 +152,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 					if (Option.isSome(AsyncResult.value(result))) return result
 					const generation = get(shell.credentials)
 					if (get(shell.blocked) || Option.contains(get(refusedAtom), generation)) return result
-					if (get(availableAtom) === undefined && !AsyncResult.isSuccess(get(shell.account))) return result
+					if (!AsyncResult.isFailure(get(shell.account)) && !AsyncResult.isFailure(result)) return result
 					if (AsyncResult.isFailure(result) && isDeniedCause(result.cause)) return result
 					const cached = MutableRef.get(remembered)
 					if (cached.generation !== generation) return result

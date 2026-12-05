@@ -19,9 +19,7 @@ final class ShareViewController: UIViewController {
 }
 
 private enum Phase: Equatable {
-  case saving
-  case saved
-  case queued
+  case saving, saved, queued
   case failed(String)
 }
 
@@ -36,8 +34,26 @@ private enum Theme {
   static let background = Color.black
   static let foreground = Color.white
   static let muted = Color(white: 0.63)
+  static let tile = Color(white: 0.17)
   static let destructive = Color(uiColor: .systemRed)
   static let logo = UIImage(named: "ShareLogo", in: .main, compatibleWith: nil)
+}
+
+// The Stash mark on the neutral tile every logo sits on.
+private struct MarkTile: View {
+  let size: CGFloat
+
+  var body: some View {
+    RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+      .fill(Theme.tile)
+      .frame(width: size, height: size)
+      .overlay {
+        if let logo = Theme.logo {
+          Image(uiImage: logo).resizable().interpolation(.none).padding(size * 0.1)
+        }
+      }
+      .accessibilityHidden(true)
+  }
 }
 
 private struct SaveView: View {
@@ -52,42 +68,19 @@ private struct SaveView: View {
   // so the status fills the sheet's center, under the app's name as its own screens show it.
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 8) {
-        if let logo = Theme.logo {
-          Image(uiImage: logo).resizable().interpolation(.none).frame(width: 18, height: 18)
-        }
+      HStack(spacing: 10) {
+        MarkTile(size: 28)
         Text("Stash").font(.headline).foregroundStyle(Theme.foreground)
       }
       .padding(.top, 20)
-      VStack(spacing: 12) {
-        switch phase {
-        case .saving:
-          Image(systemName: "tray.and.arrow.down").font(.system(size: 36, weight: .semibold))
-            .foregroundStyle(Theme.muted).frame(height: 44)
-          Text("Saving…").font(.headline).foregroundStyle(Theme.foreground)
-        case .saved:
-          Image(systemName: "checkmark").font(.system(size: 36, weight: .semibold)).foregroundStyle(Theme.foreground)
-            .frame(height: 44)
-          Text("Saved").font(.headline).foregroundStyle(Theme.foreground)
-        case .queued:
-          Image(systemName: "arrow.up").font(.system(size: 36, weight: .semibold)).foregroundStyle(Theme.foreground)
-            .frame(height: 44)
-          Text("Sending…").font(.headline).foregroundStyle(Theme.foreground)
-          Text("It shows up once the upload finishes.").font(.footnote).foregroundStyle(Theme.muted)
-        case .failed(let message):
-          Image(systemName: "exclamationmark.triangle").font(.system(size: 34, weight: .semibold))
-            .foregroundStyle(Theme.destructive).frame(height: 44)
-          Text("Not saved").font(.headline).foregroundStyle(Theme.foreground)
-          Text(message).font(.footnote).foregroundStyle(Theme.muted)
-          Text("Tap to close").font(.caption).foregroundStyle(Theme.muted).padding(.top, 8)
-        }
-      }
-      .multilineTextAlignment(.center)
-      .padding(.horizontal, 32)
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      status
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .background(Theme.background)
-    .contentShape(Rectangle())
+    .environment(\.colorScheme, .dark)
+    .animation(.default, value: phase)
     .sensoryFeedback(trigger: phase) { _, next in
       switch next {
       case .saved: .success
@@ -95,8 +88,38 @@ private struct SaveView: View {
       default: nil
       }
     }
-    .onTapGesture { if case .failed = phase { context.completeRequest(returningItems: nil) } }
     .task { await save() }
+  }
+
+  @ViewBuilder private var status: some View {
+    switch phase {
+    case .saving:
+      VStack(spacing: 12) {
+        ProgressView().controlSize(.large)
+        Text("Saving…").font(.headline).foregroundStyle(Theme.foreground)
+      }
+    case .saved:
+      VStack(spacing: 12) {
+        Image(systemName: "checkmark").font(.system(size: 36, weight: .semibold)).foregroundStyle(Theme.foreground)
+          .frame(height: 44)
+        Text("Saved").font(.headline).foregroundStyle(Theme.foreground)
+      }
+    case .queued:
+      VStack(spacing: 12) {
+        ProgressView().controlSize(.large)
+        Text("Sending…").font(.headline).foregroundStyle(Theme.foreground)
+        Text("It shows up once the upload finishes.").font(.footnote).foregroundStyle(Theme.muted)
+      }
+    case .failed(let message):
+      ContentUnavailableView {
+        Label("Not saved", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.destructive)
+      } description: {
+        Text(message)
+      } actions: {
+        Button("Close") { context.completeRequest(returningItems: nil) }
+          .buttonStyle(.bordered).tint(Theme.foreground)
+      }
+    }
   }
 
   private func save() async {
@@ -127,14 +150,8 @@ private struct SaveView: View {
   }
 
   private func finish(_ outcome: Outcome) async {
-    switch outcome {
-    case .saved:
-      phase = .saved
-      try? await Task.sleep(for: .milliseconds(700))
-    case .queued:
-      phase = .queued
-      try? await Task.sleep(for: .milliseconds(1_400))
-    }
+    phase = outcome == .saved ? .saved : .queued
+    try? await Task.sleep(for: .milliseconds(outcome == .saved ? 700 : 1_400))
     context.completeRequest(returningItems: nil)
   }
 }
