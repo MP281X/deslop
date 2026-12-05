@@ -50,12 +50,13 @@
 	width: 16px;
 }
 
+/* Under the top, as wide as the stretch of arc the plane stays above; a longer label ends in an ellipsis. */
 .design-arc-label {
 	color: var(--design-secondary);
 	left: 50%;
 	position: absolute;
 	top: 56%;
-	max-width: calc(100% - 64px);
+	max-width: 40%;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	transform: translateX(-50%);
@@ -107,25 +108,32 @@
 	text-overflow: ellipsis;
 }
 
-/* Narrow: the label sits under the arc's feet, where the plane never flies. */
-@media (width < 720px) {
+/* Narrow or flat: the label sits under the arc's feet, where the plane never flies. */
+@media (width < 720px), (height < 520px) {
 	.design-arc-sky {
 		margin-bottom: 20px;
 	}
 
 	.design-arc-label {
+		max-width: calc(100% - 96px);
 		top: calc(100% + 2px);
 	}
+}
 
+@media (width < 720px) {
 	.design-arc-ends b {
 		font-size: 28px;
 		line-height: 32px;
 	}
 }
 
-/* Half-open Duo: a flatter sky leaves room for the rows. */
+/* Half-open Duo: a flatter sky leaves room for the rows, and the plane flies lower over the label's ends. */
 @media (height < 520px) {
 	.design-arc-sky {
 		aspect-ratio: 8 / 1;
+	}
+
+	.design-arc-label {
+		max-width: calc(100% - 128px);
 	}
 }
