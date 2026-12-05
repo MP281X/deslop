@@ -80,6 +80,8 @@ const Model = Schema.Struct({
 	error: Schema.UndefinedOr(Schema.String),
 	importNotice: Schema.UndefinedOr(Schema.String),
 	paste: BookingDraft,
+	// Whether the latest attempt to reach the server got an answer.
+	reachable: Schema.Boolean,
 	route: TripsRoute,
 	trackerNotice: Schema.UndefinedOr(Schema.String),
 	when: When,
@@ -109,6 +111,7 @@ export const Message = UiSchema.TaggedEnum({
 	PasteFailed: {text: Schema.String},
 	PasteText: {text: Schema.String},
 	PasteVisibility: {open: Schema.Boolean},
+	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.UndefinedOr(LocalBoard)},
 	Reported: {error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean},
 	Reread: {foreground: Schema.Boolean},
@@ -145,6 +148,7 @@ export const definition = Component.define({
 			copyReady: false,
 			dialog: undefined,
 			paste: {...model.paste, selection: undefined, state: 'ready'},
+			reachable: true,
 			trackerNotice: undefined
 		}) satisfies Model
 })
@@ -298,6 +302,7 @@ export const update = {
 		if (message.open === $.model.paste.open || importing($.model.paste)) return $.model
 		return $.evolve({error: undefined, importNotice: undefined, paste: {...emptyBooking, open: message.open}})
 	},
+	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
 	Reopened: ($, message) => $.evolve({copy: message.copy, copyReady: true}),
 	Reported: ($, message) => {
 		if (message.error !== undefined) return $.evolve({error: writeProblem(message.error)})

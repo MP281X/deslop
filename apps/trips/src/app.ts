@@ -1,6 +1,6 @@
 import {Array, Boolean, DateTime, Function, HashMap, Match, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
-import {AsyncResult} from 'effect/reactivity'
+import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
@@ -9,7 +9,6 @@ import type {ToolbarOptions} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, selection, shellApp} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
-import {isUnreachable} from '@deslop/runtime/client/snapshot'
 
 import {
 	TripsReads,
@@ -67,6 +66,7 @@ const Screen = definition.make({
 		error: undefined,
 		importNotice: undefined,
 		paste: emptyBooking,
+		reachable: true,
 		route: $.props.route,
 		trackerNotice: undefined,
 		when: 'upcoming',
@@ -188,11 +188,10 @@ const Screen = definition.make({
 					Option.fromUndefinedOr(read.problem),
 					Option.filter(problem => !isDeniedCause(problem)),
 					Option.map(() => {
-						if (model.copyReady && model.copy === undefined && isUnreachable(model.account)) {
+						if (model.copyReady && model.copy === undefined && !model.reachable) {
 							return 'No saved board on this device'
 						}
-						if (Option.isSome(read.accountFailure)) return 'Couldn’t load Trips'
-						return 'Couldn’t load flights'
+						return 'Couldn’t load Trips'
 					})
 				)
 			),
@@ -316,6 +315,14 @@ const Screen = definition.make({
 						result => Message.Board({result})
 					)
 				),
+			Subscription.make(
+				'reachable',
+				Stream.unwrap(
+					TripsReads.useSync(reads =>
+						Stream.map(Atom.toStream(reads.reachable), reachable => Message.Reachable({reachable}))
+					)
+				)
+			),
 			Subscription.make('push', registering),
 			travelPrompts<Message>(question => Message.AirportOffer({airport: question.airport}), offerAirport($.model, now)),
 			gateCutover(expires, at => Message.GateExpired({now: at})),

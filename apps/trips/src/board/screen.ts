@@ -262,6 +262,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			exclusive,
 			generation: shell.credentials,
 			owner: ownerAtom,
+			reachable: shell.reachable,
 			refresh(registry: AtomRegistry.AtomRegistry) {
 				const account = registry.get(ownerAtom)
 				if (account !== undefined) registry.refresh(boardAtoms(account))
