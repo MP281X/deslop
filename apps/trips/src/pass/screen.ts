@@ -18,7 +18,7 @@ import {
 	travelTo,
 	travellersLine
 } from '#flights/shared.ts'
-import {airportByRow, codeOf, dayAt, movedOf, row} from '#itinerary/screen.ts'
+import {codeOf, dayAt, movedOf, row} from '#itinerary/screen.ts'
 import {changeWords, departureTimes, inSpan, movedFrom, significantInboundDelay, troubleOf} from '#itinerary/shared.ts'
 import type {Hero} from '#itinerary/shared.ts'
 import {boardsAt, delayOf, spanLabel, stepOf} from '#journey/shared.ts'
@@ -45,11 +45,7 @@ export type BoardingPass = ReturnType<typeof boardingPass>
 export function dayFacts(pass: BoardingPass) {
 	return {
 		facts: [
-			...pipe(
-				pass.steps,
-				Array.filter(step => step.item.id === 'airport-by'),
-				Array.map(step => ({label: step.item.title, value: step.item.trailing ?? '—'}))
-			),
+			...Option.toArray(Option.fromUndefinedOr(pass.airportBy)),
 			{
 				label: Boolean.match(pass.boarding.estimated, {
 					onFalse: Function.constant('Boarding'),
@@ -66,11 +62,7 @@ export function dayFacts(pass: BoardingPass) {
 			},
 			...pass.facts
 		],
-		late: pipe(
-			pass.steps,
-			Array.filter(step => step.item.id === 'inbound'),
-			Array.flatMap(step => Option.toArray(Option.fromUndefinedOr(step.item.problem?.reason)))
-		)
+		late: Option.toArray(Option.fromUndefinedOr(pass.late))
 	}
 }
 
@@ -144,11 +136,28 @@ export function boardingPass(
 			]
 		})
 	)
+	// The time to be at the airport by, how long is left, and the time it was before it moved.
+	const airportBy = pipe(
+		Option.liftPredicate(day.hero, () => day.toAirport),
+		Option.map(hero => ({
+			label: hero.label,
+			value: Array.join(
+				Array.getSomes([
+					Option.some(hero.value),
+					Option.map(hero.was, was => `was ${was}`),
+					Option.liftPredicate(hero.right, right => right !== '')
+				]),
+				' · '
+			)
+		})),
+		Option.getOrUndefined
+	)
 	const date = dateOf(flight)
 	return {
 		aircraft: Option.getOrUndefined(aircraft),
 		airline: flight.airline,
 		airlineCode: flight.airlineCode,
+		airportBy,
 		boarding: {
 			estimated: !Option.contains(flight.boardingAt, boarding),
 			left: pipe(
@@ -194,7 +203,6 @@ export function boardingPass(
 			name: flight.from.name,
 			time: Option.getOrElse(times.value, Function.constant(''))
 		},
-		hero: day.hero,
 		incoming: Option.getOrUndefined(
 			pipe(
 				flight.live,
@@ -220,6 +228,7 @@ export function boardingPass(
 				)
 			)
 		),
+		late: Option.getOrUndefined(Option.map(late, minutes => `Plane flying in ${minutes} min late`)),
 		line: `${date} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
 		note: Option.getOrUndefined(
 			pipe(
@@ -241,29 +250,6 @@ export function boardingPass(
 			},
 			onSome: trouble => ({problem: trouble.status, text: trouble.reason})
 		}),
-		steps: [
-			row('boards', 'Boarding', '', boardingTime, {glyph: 'ticket', moved: movedOf(boarded, boardingTime)}),
-			row('departs', 'Departs', line([Option.some(flight.from.name), aircraft]), Option.getOrUndefined(times.value), {
-				glyph: 'airplane.departure',
-				moved: movedOf(times.was, Option.getOrUndefined(times.value))
-			}),
-			row('lands', 'Lands', flight.to.name, arrivalClockOf(flight), {
-				glyph: 'airplane.arrival',
-				moved: movedOf(lands, arrivalClockOf(flight))
-			}),
-			...Array.getSomes([
-				Option.liftPredicate(airportByRow(flight), () => day.toAirport),
-				Option.map(problem, issue =>
-					row('flight-problem', titleOf(flight), '', undefined, {glyph: 'exclamationmark.circle', problem: issue})
-				),
-				Option.map(late, minutes =>
-					row('inbound', 'Inbound flight', '', undefined, {
-						glyph: 'exclamationmark.circle',
-						problem: {reason: `Plane flying in ${minutes} min late`, status: 'warning'}
-					})
-				)
-			])
-		],
 		title: routeOf(flight),
 		to: {
 			city: cityOf(flight.to),

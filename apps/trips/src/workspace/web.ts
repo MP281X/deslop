@@ -22,7 +22,7 @@ import {flightDestination} from '#itinerary/screen.ts'
 import {COLUMN} from '#itinerary/shared.ts'
 import {itineraryRows} from '#itinerary/web.ts'
 import type {WebHost, WebLeaf} from '#itinerary/web.ts'
-import {boardingPassView} from '#pass/web.ts'
+import {boardingPassView, timeSheet} from '#pass/web.ts'
 
 const ui = webComponents<never>({hue: hues.trips})
 
@@ -41,7 +41,11 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 	const report = Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined})
 	const message = report ?? screen.importNotice
 	const sheet = Option.match(Option.fromUndefinedOr(screen.dialog), {
-		onNone: () => bookingSheet(host, ui, screen),
+		onNone: () =>
+			Option.match(Option.fromUndefinedOr(screen.airportQuestion), {
+				onNone: () => bookingSheet(host, ui, screen),
+				onSome: question => timeSheet(host, ui, screen, question)
+			}),
 		onSome: active =>
 			Dialog.match(active, {
 				Delete: dialog =>
@@ -112,10 +116,8 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 					onFalse: () => ({state: 'ready'}),
 					onTrue: () => ({retry: screen.reload, state: 'stale', text: 'Last known flight · Not current'})
 				}),
-				toolbar: {
-					actions: Array.filter(screen.detailToolbar, action => action.id === 'more'),
-					choose: screen.toolbar.choose
-				}
+				// The flight's actions are in the header; an empty toolbar keeps the detail from drawing Back beside the list.
+				toolbar: {actions: [], choose: screen.toolbar.choose}
 			}) satisfies ListOptions<WebLeaf>['detail']
 	})
 	const connection = pipe(
@@ -131,7 +133,15 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 			onFalse: () =>
 				HardFrame(
 					host,
-					TripsHeader(host, screen, false, screen.home?.next),
+					TripsHeader(
+						host,
+						{
+							...screen,
+							toolbar: {actions: [...screen.detailToolbar, ...screen.toolbar.actions], choose: screen.toolbar.choose}
+						},
+						false,
+						screen.home?.next
+					),
 					ListDetail<never, never>(host, {
 						defaultId: screen.defaultId,
 						detail: Option.getOrUndefined(

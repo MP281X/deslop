@@ -7,6 +7,7 @@ import {Notice} from '@deslop/components/web'
 import {FlightArc} from '@deslop/components/web/arc'
 import {BoardCells, BoardNote, BoardPanel} from '@deslop/components/web/board'
 import {HardHeader} from '@deslop/components/web/header'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {TripsScreen} from '#app'
@@ -106,8 +107,8 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 			BoardPanel(
 				h,
 				'next',
-				screen
-					.follow(h.a.attr('href', TripsRoute.print(flightRoute(home.next.id))).style(PLAIN), 'click', home.next.id)
+				screen.selection
+					.select(RowLink(h, TripsRoute.print(flightRoute(home.next.id))).style(PLAIN), ROW_OPEN, home.next.id)
 					.attr('aria-label', `${home.next.departure.code} to ${home.next.arrival.code}, ${home.next.label}`)
 					.children(
 						FlightArc(h, {

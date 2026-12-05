@@ -104,7 +104,9 @@ export function arrivalClockOf(flight: Flight) {
 // Soonest first, live delays included.
 export const byDeparture = Order.mapInput(DateTime.Order, departureOf)
 
+// An imported number can already carry the airline's code: "BA178" stays, "178" becomes "BA 178".
 export function titleOf(flight: Flight) {
+	if (String.startsWith(flight.number, flight.airlineCode)) return flight.number
 	return `${flight.airlineCode} ${flight.number}`
 }
 

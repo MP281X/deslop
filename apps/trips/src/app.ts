@@ -146,7 +146,6 @@ const Screen = definition.make({
 
 		return {
 			airportQuestion: model.airportQuestion,
-			airportTime: time,
 			board,
 			canSignOut: loaded && (Option.exists(AsyncResult.value(model.account), user => user.signOut) || read.signOut),
 			cancel: p.part((el, event: string) =>
@@ -208,9 +207,6 @@ const Screen = definition.make({
 						return 'Couldn’t load flights'
 					})
 				)
-			),
-			follow: p.part((el, event: string, row: string) =>
-				el.on(event, Message.Select({id: row}), {preventDefault: true})
 			),
 			halfStep: Option.getOrUndefined(
 				pipe(

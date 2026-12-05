@@ -218,16 +218,6 @@ function directoryFlight(flight: Flight, now: DateTime.Utc, isPast: boolean) {
 	}
 }
 
-export function airportByRow(flight: Flight) {
-	return row(
-		'airport-by',
-		'At the airport by',
-		'An hour before departure',
-		clockIn(airportByOf(flight), flight.from.timeZone),
-		{glyph: 'location'}
-	)
-}
-
 export function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
 	const journey = Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)
 	const index = pipe(
@@ -280,7 +270,15 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 				Array.head(trips),
 				Option.flatMap(trip => Array.head(trip.rows)),
 				Option.filter(found => dayAt(found.flight, flights, now, travel).toAirport),
-				Option.map(found => airportByRow(found.flight))
+				Option.map(found =>
+					row(
+						'airport-by',
+						'At the airport by',
+						'An hour before departure',
+						clockIn(airportByOf(found.flight), found.flight.from.timeZone),
+						{glyph: 'location'}
+					)
+				)
 			)
 		),
 		coming,
