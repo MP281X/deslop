@@ -24,7 +24,7 @@ import {Router} from 'effect/ui'
 
 import type {Absent} from '@deslop/components/model'
 
-import {isDeniedCause, isDropped} from '#client/live-stream.ts'
+import {isDeniedCause, isOutOfReach} from '#client/live-stream.ts'
 import type {Shell} from '#client/shell.ts'
 import {AuthError, UserId} from '#shared/auth.ts'
 import type {Account} from '#shared/schema.ts'
@@ -157,10 +157,10 @@ export function isSavedRead(read: AsyncResult.AsyncResult<unknown, unknown>) {
 }
 
 // Whether a failure holds only the server being out of reach, as opposed to a read that failed while online.
-function isUnreachable(read: AsyncResult.AsyncResult<unknown, unknown>) {
+export function isUnreachable(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return (
 		AsyncResult.isFailure(read) &&
-		Array.some(read.cause.reasons, reason => Cause.isFailReason(reason) && isDropped(reason.error))
+		Array.some(read.cause.reasons, reason => Cause.isFailReason(reason) && isOutOfReach(reason.error))
 	)
 }
 

@@ -6,10 +6,11 @@ import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {HeaderActions, Icon, Menu, menuItems} from './design.ts'
+import {FONT, HeaderActions, Icon, Menu, menuItems, webStyle, workbenchStyles} from './design.ts'
 import {NavigateMenu} from './layout.ts'
 
-import type {Absent, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
+import type {Absent, SymbolName, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
+import {colors} from '#src/shared/styles.ts'
 
 // Who is signed in and how to sign out: these toolbar items are the avatar's menu, not cells of their own.
 const ACCOUNT = ['account', 'sign-out']
@@ -62,6 +63,9 @@ const RestoreFocus = Mount.make('RestoreHardHeaderFocus', {}, (header: HTMLEleme
 	)
 )
 
+// A place the header opens in a new tab, drawn as a link, so the browser can copy it and open it with a modified click.
+export type HeaderLink = {readonly href: string; readonly label: string; readonly symbol: SymbolName}
+
 export type RangeItem = ToolbarMenuItem & {readonly source?: string}
 
 export type HeaderRange = {
@@ -80,13 +84,14 @@ function HeaderMenu<M>(h: Html.H<M>, id: string, label: string, glyph: View.Inpu
 		)
 }
 
-// An app's one hard bar across the top, every control a cell: the list's toggle, what opens the overview, the figures that matter now, search and filters, the glyphs that set the range, the toolbar's actions and the account's menu. A narrow bar folds the cells that don't fit into its … cell. `returnsHome` says the logo takes the user to the app's home, which then gives the logo focus.
+// An app's one hard bar across the top, every control a cell: the list's toggle, what opens the overview, the figures that matter now, search and filters, the glyphs that set the range, the links and the toolbar's actions, and the account's menu. A narrow bar folds the cells that don't fit into its … cell. `returnsHome` says the logo takes the user to the app's home, which then gives the logo focus.
 export function HardHeader<M>(
 	h: Html.H<M>,
 	options: {
 		readonly figures: readonly Figure[]
 		readonly filters?: View.Input<M>
 		readonly leading: View.Input<M>
+		readonly links?: readonly HeaderLink[]
 		readonly range?: HeaderRange
 		readonly returnsHome?: boolean
 		readonly search?: View.Input<M>
@@ -95,6 +100,7 @@ export function HardHeader<M>(
 	}
 ) {
 	const actions = options.toolbar?.actions ?? []
+	const links = options.links ?? []
 	const account = Array.flatMap(actions, action =>
 		Array.filter(action.menu ?? [{...action, disabled: action.disabled}], item => Array.contains(ACCOUNT, item.id))
 	)
@@ -180,10 +186,32 @@ export function HardHeader<M>(
 							)
 						)
 			}),
+			!Array.isReadonlyArrayEmpty(links) &&
+				h.div
+					.class('design-toolbar')
+					.attrs({'aria-label': 'Links', 'data-fold': '', role: 'group'})
+					.children(
+						Array.map(links, link =>
+							h.a
+								.key(link.href)
+								.class('design-control design-icon-control design-toolbar-symbol')
+								.attrs({
+									'aria-label': link.label,
+									href: link.href,
+									rel: 'noreferrer',
+									target: '_blank',
+									title: link.label
+								})
+								.children(Icon(h, link.symbol, 18))
+						)
+					),
 			options.toolbar !== undefined &&
 				!Array.isReadonlyArrayEmpty(cells) &&
 				HeaderActions(h, {actions: cells, choose: options.toolbar.choose})?.attr('data-fold', ''),
-			(options.range !== undefined || options.filters !== undefined || !Array.isReadonlyArrayEmpty(overflow)) &&
+			(options.range !== undefined ||
+				options.filters !== undefined ||
+				!Array.isReadonlyArrayEmpty(links) ||
+				!Array.isReadonlyArrayEmpty(overflow)) &&
 				HeaderMenu(
 					h,
 					'design-hard-more',
@@ -196,6 +224,32 @@ export function HardHeader<M>(
 						.children(
 							options.filters !== undefined && h.div.class('design-hard-filters').children(options.filters),
 							options.range !== undefined && menuItems(h, {choose: options.range.choose, items: options.range.items}),
+							Array.map(links, link =>
+								h.a
+									.key(link.href)
+									.class('design-menu-item')
+									.attrs({href: link.href, rel: 'noreferrer', target: '_blank'})
+									.style({
+										...webStyle(workbenchStyles.control),
+										alignItems: 'center',
+										backgroundColor: 'transparent',
+										border: '0',
+										boxSizing: 'border-box',
+										color: colors.ink,
+										cursor: 'pointer',
+										display: 'flex',
+										fontFamily: FONT,
+										gap: '8px',
+										justifyContent: 'flex-start',
+										textAlign: 'start',
+										textDecoration: 'none',
+										width: '100%'
+									})
+									.children(
+										Icon(h, link.symbol, 18),
+										h.span.style({flex: '1', minWidth: '0', overflowWrap: 'anywhere'}).children(link.label)
+									)
+							),
 							options.toolbar !== undefined && menuItems(h, {choose: options.toolbar.choose, items: overflow})
 						)
 				),

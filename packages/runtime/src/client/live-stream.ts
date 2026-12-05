@@ -13,6 +13,7 @@ import {
 	pipe
 } from 'effect'
 
+import {HttpClientError} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
 import type {Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -130,6 +131,16 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 export function isDropped(error: unknown) {
 	if (Schema.is(AuthError)(error)) return error.error === 'temporarily_unavailable'
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
+}
+
+// Whether a failure holds the server not answering at all: a transport that dropped or never answered, not an answer of its own, however bad.
+export function isOutOfReach(error: unknown) {
+	if (!Schema.is(AuthError)(error)) return isDropped(error)
+	return (
+		error.error === 'temporarily_unavailable' &&
+		(Cause.isTimeoutError(error.cause) ||
+			(HttpClientError.isHttpClientError(error.cause) && error.cause.reason instanceof HttpClientError.TransportError))
+	)
 }
 
 // Reopens a stream each second after a dropped transport or an authorization outage.
