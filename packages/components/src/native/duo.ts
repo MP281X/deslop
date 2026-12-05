@@ -26,9 +26,11 @@ const DisplayMessage = UiSchema.TaggedEnum({
 	Changed: {display: Display, halfOpen: Schema.Boolean},
 	Chooser: {display: Display, open: Schema.Boolean},
 	Columns: {visibility: Visibility},
+	Kept: {},
 	Measured: {region: Region},
 	PresentTransferredChooser: {},
-	Resized: {width: Schema.Finite}
+	Resized: {width: Schema.Finite},
+	Settled: {}
 })
 
 export const DuoDisplay = Component.define({
@@ -37,7 +39,10 @@ export const DuoDisplay = Component.define({
 		chooser: Schema.Literals(['closed', 'open', 'transferring']),
 		display: Display,
 		halfOpen: Schema.Boolean,
+		hid: Schema.Boolean,
+		previous: Visibility,
 		region: Schema.optionalKey(Region),
+		settling: Schema.Boolean,
 		visibility: Visibility,
 		width: Schema.Finite
 	}),
@@ -48,6 +53,9 @@ export const DuoDisplay = Component.define({
 		chooser: 'closed' as const,
 		display: 'ordinary' as const,
 		halfOpen: false,
+		hid: false,
+		previous: 'all' as const,
+		settling: false,
 		visibility: 'all' as const,
 		width: 0
 	}),
@@ -89,17 +97,6 @@ export const DuoDisplay = Component.define({
 				return undefined
 			})
 		),
-		toggleSidebar: p.part(el =>
-			el.on(
-				'buttonPress',
-				DisplayMessage.Columns({
-					visibility: Boolean.match(state.visibility === 'detailOnly', {
-						onFalse: Function.constant('detailOnly'),
-						onTrue: Function.constant('all')
-					})
-				})
-			)
-		),
 		watch: p.part(el =>
 			el.on('globalEvent', event => {
 				if (!Schema.is(HingeEvent)(event) || event.onHingeChange.newContext.hinge === null) return undefined
@@ -113,8 +110,15 @@ export const DuoDisplay = Component.define({
 			})
 		)
 	}),
-	// UIKit can still be presenting the cover's popover when the inner pane mounts.
+	// UIKit can still be presenting the cover's popover when the inner pane mounts, and builds the columns anew and reports them shown, whatever the person had hidden. A rotation reports the sidebar hidden just before its new width.
 	subscriptions: $ => [
+		$.model.hid &&
+			Subscription.make('hid', Stream.fromEffect(Effect.as(Effect.sleep('500 millis'), DisplayMessage.Kept()))),
+		$.model.settling &&
+			Subscription.make(
+				`settling:${$.model.display}:${$.model.halfOpen}:${$.model.width}`,
+				Stream.fromEffect(Effect.as(Effect.sleep('1 second'), DisplayMessage.Settled()))
+			),
 		$.model.chooser === 'transferring' &&
 			Subscription.make(
 				`chooser:${$.model.halfOpen}`,
@@ -133,7 +137,8 @@ export const DuoDisplay = Component.define({
 					}
 				}),
 				display: event.display,
-				halfOpen: event.halfOpen
+				halfOpen: event.halfOpen,
+				settling: true
 			})
 		},
 		Chooser: ($, event) => {
@@ -145,7 +150,15 @@ export const DuoDisplay = Component.define({
 			if ($.model.chooser === chooser) return $.model
 			return $.evolve({chooser})
 		},
-		Columns: ($, event) => $.evolve({visibility: event.visibility}),
+		Columns: ($, event) => {
+			// A hide is always the person's; only the columns shown again are the rebuilt split view's own choice.
+			if ($.model.settling && $.model.visibility === 'detailOnly' && event.visibility !== 'detailOnly') return $.model
+			if ($.model.visibility !== 'detailOnly' && event.visibility === 'detailOnly') {
+				return $.evolve({hid: true, previous: $.model.visibility, visibility: event.visibility})
+			}
+			return $.evolve({visibility: event.visibility})
+		},
+		Kept: $ => $.evolve({hid: false}),
 		Measured: ($, event) => {
 			if (event.region.height <= 0 || event.region.width <= 0) return $.model
 			return $.evolve({region: event.region})
@@ -154,7 +167,12 @@ export const DuoDisplay = Component.define({
 			if ($.model.chooser !== 'transferring') return $.model
 			return $.evolve({chooser: 'open'})
 		},
-		Resized: ($, event) => $.evolve({width: event.width})
+		Resized: ($, event) => {
+			if ($.model.width === event.width) return $.model
+			if ($.model.hid) return $.evolve({hid: false, settling: true, visibility: $.model.previous, width: event.width})
+			return $.evolve({settling: true, width: event.width})
+		},
+		Settled: $ => $.evolve({settling: false})
 	}
 })
 

@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option} from 'effect'
 
-import {machineHistory, scrubTime} from './shared.ts'
+import {machineHistory} from './shared.ts'
 
 import {Sample} from '#metrics/contract.ts'
 import type {MachineHistory} from '#metrics/contract.ts'
@@ -89,10 +89,6 @@ it('shares recorded times without filling per-track gaps or a missing measuremen
 			]
 		]
 	)
-	assert.strictEqual(scrubTime(plot, 303_500), 304_000)
-	assert.strictEqual(scrubTime(plot, 304_000), 304_000)
-	assert.strictEqual(scrubTime(plot, 304_500), 305_000)
-	assert.strictEqual(scrubTime(plot, 400_000), 400_000)
 })
 
 it('does not turn unread capacity into a zero-percent line or invent a latest sample', () => {

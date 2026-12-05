@@ -6,13 +6,17 @@ struct RailRingField: Record {
   @Field var fill: Double = 0
 }
 
-// The rail's pieces, whichever the app gives: its icon (an image as a data URL) as a button, rings and a slider's stops, the first on top, each with an SF Symbol when the app gives them. Picking a stop reports its index.
+struct RailStopField: Record {
+  @Field var glyph: String = ""
+  @Field var label: String = ""
+}
+
+// The rail's pieces, whichever the app gives: its icon (an image as a data URL) as a button, rings and a slider's stops, the first on top, each drawn as its glyph. Lifting the finger on a stop reports its index.
 struct Rail: ViewModifier, Record {
   @Field var icon: String?
   @Field var iconLabel: String = ""
   @Field var rings: [RailRingField] = []
-  @Field var stops: [String] = []
-  @Field var glyphs: [String] = []
+  @Field var stops: [RailStopField] = []
   @Field var selected: Int = 0
   var dispatch: EventDispatcher?
 
@@ -23,8 +27,8 @@ struct Rail: ViewModifier, Record {
         iconLabel: iconLabel,
         open: { dispatch?(["railIcon": true]) },
         rings: rings.map { RailRingValue(symbol: $0.symbol, fill: $0.fill) },
-        stops: stops,
-        glyphs: glyphs,
+        stops: stops.map(\.label),
+        glyphs: stops.map(\.glyph),
         selected: selected,
         choose: { dispatch?(["railStop": $0]) }
       ))

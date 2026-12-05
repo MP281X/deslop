@@ -1,10 +1,12 @@
 import {Array, Boolean, Function, Option, pipe} from 'effect'
 
+import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import type {Absent, ToolbarOptions} from '@deslop/components/model'
 import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
-import {HardHeader, HardRange} from '@deslop/components/web/header'
+import {HardHeader} from '@deslop/components/web/header'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {LogoTile} from '@deslop/components/web/tile'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -38,20 +40,60 @@ const NONE = [
 
 const boards = new WeakMap<Activity, Board>()
 
-// Where the home leads: the header's logo opens every operation.
-function Header<M>(h: Html.H<M>, screen: ScopeScreen, shown: readonly {label: string; value: string}[]) {
+// The header every screen keeps: the logo opens every operation, the figures say what the busiest moment did, and the cells the screen holds come from its list.
+export function ScopeHeader<M>(
+	h: Html.H<M>,
+	screen: ScopeScreen,
+	figures: readonly {label: string; value: string}[],
+	cells: {
+		readonly filters?: View.Input<M>
+		readonly search?: View.Input<M>
+		readonly toggle?: View.Input<M>
+		readonly toolbar?: ToolbarOptions | Absent
+	} = {}
+) {
 	return HardHeader(h, {
-		figures: shown,
+		...cells,
+		figures,
 		leading: screen.toolbar
 			.choose(h.button.attr('type', 'button'), 'click', Function.constant('operations'))
 			.attr('aria-label', 'All operations')
 			.children(h.img.attrs({alt: '', src: MARKS.scope}), h.span.children('Scope')),
-		trailing: HardRange(
-			h,
-			'Range',
-			Array.map(TimeFrame.literals, frame => ({checked: frame === screen.range, id: `range:${frame}`, label: frame})),
-			screen.toolbar.choose
+		range: {
+			choose: screen.toolbar.choose,
+			items: Array.map(TimeFrame.literals, frame => ({
+				checked: frame === screen.range,
+				id: `range:${frame}`,
+				label: frame
+			})),
+			label: 'Range'
+		},
+		// The range is the header's glyph cells.
+		toolbar: pipe(
+			Option.fromUndefinedOr(cells.toolbar ?? screen.toolbar),
+			Option.map(toolbar => ({
+				...toolbar,
+				actions: Array.filter(toolbar.actions, action => action.symbol !== 'clock')
+			})),
+			Option.getOrUndefined
 		)
+	})
+}
+
+// The busiest moment's figures, as the home first shows them, for the screens that keep its header.
+export function scopeFigures(screen: ScopeScreen) {
+	return Option.match(Option.fromUndefinedOr(screen.activity), {
+		onNone: Function.constant(NONE),
+		onSome: activity => {
+			const board = boards.get(activity) ?? boardOf(activity)
+			boards.set(activity, board)
+			const figures = figuresAt(board, board.peak)
+			return [
+				{label: 'Runs', value: figures.runs},
+				{label: 'Failed', value: figures.failed},
+				{label: 'Rate', value: figures.rate}
+			]
+		}
 	})
 }
 
@@ -60,7 +102,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 	if (screen.activity === undefined) {
 		return BoardPage(
 			h,
-			Header(h, screen, NONE),
+			ScopeHeader(h, screen, NONE),
 			Boolean.match(screen.activityLoading, {
 				onFalse: () => Notice(h, screen.activityStatus ?? 'No activity', screen.retry),
 				onTrue: () => BoardNote(h, 'loading', 'Loading…')
@@ -87,7 +129,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 			const figures = figuresAt(board, index)
 			return BoardPage(
 				h,
-				Header(h, screen, [
+				ScopeHeader(h, screen, [
 					{label: 'Runs', value: figures.runs},
 					{label: 'Failed', value: figures.failed},
 					{label: 'Rate', value: figures.rate}

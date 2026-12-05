@@ -19,60 +19,38 @@ const LEVELS = 16
 // A chosen slot, and whether the keyboard chose it.
 export type MirrorTap = {readonly index: number; readonly keyed: boolean}
 
-// Where each key the chart answers to moves the shown slot of `slots` to.
-const KEYS: Readonly<Record<string, (index: number, slots: number) => number>> = {
-	ArrowLeft: index => index - 1,
-	ArrowRight: index => index + 1,
-	End: (_index, slots) => slots - 1,
-	Home: Function.constant(0)
-}
-
-// The slot a click on the chart lands in, or the arrow keys move to from the slot the chart shows.
+// The slot the chart's range lands on.
 const Tap = Mount.makeStream('DeslopMirrorTap', {args: {}}, (node: unknown) =>
 	watch<MirrorTap>(out => {
 		if (!(node instanceof HTMLElement)) throw new TypeError('The mirror chart needs an HTML element')
 		const plot = node
-		function tap(event: MouseEvent) {
-			const bounds = plot.getBoundingClientRect()
-			if (bounds.width <= 0) return
-			Option.map(Number.parse(plot.dataset['slots'] ?? ''), slots =>
-				Queue.offerUnsafe(out, {
-					index: Number.clamp(Math.floor(((event.clientX - bounds.left) / bounds.width) * slots), {
-						maximum: slots - 1,
-						minimum: 0
-					}),
-					keyed: false
+		// The range inside the plot moves by pointer or keys; the last press says which.
+		const keyed = {value: false}
+		function press(event: Event) {
+			keyed.value = event.type === 'keydown'
+		}
+		function change(event: Event) {
+			if (event.target instanceof HTMLInputElement) {
+				Option.map(Number.parse(event.target.value), index => {
+					Queue.offerUnsafe(out, {index, keyed: keyed.value})
 				})
-			)
+			}
 		}
-		function key(event: KeyboardEvent) {
-			if (event.altKey || event.ctrlKey || event.metaKey) return
-			Option.map(
-				Option.all({
-					index: Number.parse(plot.dataset['index'] ?? ''),
-					slots: Number.parse(plot.dataset['slots'] ?? ''),
-					target: Option.fromUndefinedOr(KEYS[event.key])
-				}),
-				found => {
-					event.preventDefault()
-					Queue.offerUnsafe(out, {
-						index: Number.clamp(found.target(found.index, found.slots), {maximum: found.slots - 1, minimum: 0}),
-						keyed: true
-					})
-				}
-			)
-		}
-		plot.addEventListener('click', tap)
-		plot.addEventListener('keydown', key)
+		plot.addEventListener('pointerdown', press)
+		plot.addEventListener('keydown', press)
+		plot.addEventListener('input', change)
 		return () => {
-			plot.removeEventListener('click', tap)
-			plot.removeEventListener('keydown', key)
+			plot.removeEventListener('pointerdown', press)
+			plot.removeEventListener('keydown', press)
+			plot.removeEventListener('input', change)
 		}
 	})
 )
 
 export type MirrorOptions = {
 	readonly down: readonly MirrorBar[]
+	// Data that is no longer current: the chart is dimmed and answers no tap or key.
+	readonly held?: boolean
 	// A CSS length: the height of both halves and the gap between them.
 	readonly height: string
 	readonly label: string
@@ -134,27 +112,38 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 	const plot = h.div
 		.class('design-mirror-plot')
 		.attrs({
-			'aria-label': options.label,
 			'data-slots': String.String(options.slots),
 			...Option.match(Option.fromUndefinedOr(options.moment), {
-				onNone: () => ({role: 'img'}),
-				onSome: moment => ({
-					'aria-valuemax': String.String(options.slots - 1),
-					'aria-valuemin': '0',
-					'aria-valuenow': String.String(moment.index),
-					'aria-valuetext': moment.text,
-					'data-index': String.String(moment.index),
-					role: 'slider',
-					tabindex: '0'
-				})
+				onNone: () => ({'aria-label': options.label, role: 'img'}),
+				onSome: moment => ({'data-index': String.String(moment.index)})
 			})
 		})
-		.children(half(h, options.up, options.slots, true), half(h, options.down, options.slots, false))
+		.children(
+			half(h, options.up, options.slots, true),
+			half(h, options.down, options.slots, false),
+			options.moment !== undefined &&
+				h.input
+					.key('scrub')
+					.class('design-scrub')
+					.attrs({
+						'aria-label': options.label,
+						'aria-valuetext': options.moment.text,
+						max: String.String(options.slots - 1),
+						min: '0',
+						step: '1',
+						type: 'range'
+					})
+					.value(String.String(options.moment.index))
+		)
 	return h.div
 		.class('design-mirror')
 		.attr(
 			'data-scale',
 			Boolean.match(options.scale === undefined, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
+		)
+		.attr(
+			'data-held',
+			Boolean.match(options.held === true, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
 		)
 		.style({'--mirror-height': options.height})
 		.children(

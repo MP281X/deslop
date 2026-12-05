@@ -1,4 +1,4 @@
-import {Array, Effect, Equal, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, Boolean, Effect, Equal, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 
@@ -71,22 +71,29 @@ export const NativeField = Component.define({
 				})
 		),
 		id: state.id,
-		modifiers: (title: string, prompt: string, openDirectory = false, query = '') => {
-			if (openDirectory) {
-				return [
-					{$type: 'listStyle', style: 'plain'},
-					{$type: 'directorySearch', prompt, query}
-				]
-			}
+		// The open Duo's split view has no bottom bar for its sidebar: the field is the drawer under the sidebar's title there.
+		modifiers: (title: string, prompt: string, sidebar: boolean) => {
 			const heading = {$type: 'navigationTitle', title}
 			if (state.id === undefined) return [heading, {$type: 'listStyle', style: 'plain'}]
 			return [
 				heading,
 				{$type: 'navigationBarTitleDisplayMode', displayMode: 'large'},
 				{$type: 'listStyle', style: 'plain'},
-				{$type: 'searchable', placement: 'navigationBarDrawer', prompt, text: state.id},
+				{
+					$type: 'searchable',
+					placement: Boolean.match(sidebar, {
+						onFalse: Function.constant('automatic'),
+						onTrue: Function.constant('toolbar')
+					}),
+					prompt,
+					text: state.id
+				},
 				{$type: 'searchFocused', focused: state.focused},
-				{$type: 'visibleSearchDrawer'}
+				...Boolean.match(sidebar, {
+					onFalse: () => [{$type: 'searchToolbarBehavior', behavior: 'minimize'}, {$type: 'bottomBarSearch'}],
+					onTrue: Array.empty
+				}),
+				{$type: 'keyboardDismiss'}
 			]
 		}
 	}),

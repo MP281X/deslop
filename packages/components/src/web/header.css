@@ -1,35 +1,50 @@
 .design-hard-header {
 	align-items: stretch;
 	border-bottom: 1px solid var(--design-outline);
+	container-type: inline-size;
 	display: flex;
 	flex: none;
-	flex-wrap: wrap;
 	font:
 		13px/16px 'SF Mono',
 		'Geist Mono Variable',
 		monospace;
+	min-height: 46px;
 	min-width: 0;
 }
 
-.design-hard-header > button {
+/* Every control is a cell with one rule after it; only the header keeps its rules. */
+.design-hard-header > button,
+.design-hard-menu > button,
+.design-hard-header > .design-toolbar > :is(button, a, div > button),
+.design-hard-range button {
 	align-items: center;
 	background: transparent;
 	border: 0;
 	border-inline-end: 1px solid var(--design-outline);
+	border-radius: 0;
+	box-sizing: border-box;
 	color: var(--design-ink);
 	cursor: pointer;
 	display: flex;
+	flex: none;
 	font: inherit;
+	gap: 10px;
+	justify-content: center;
+	min-height: 46px;
+	min-width: 46px;
+	padding: 0 14px;
+	text-decoration: none;
+}
+
+.design-hard-header > button:has(> img) {
 	font-size: 14px;
 	font-weight: 700;
-	gap: 10px;
 	letter-spacing: 0.16em;
-	padding: 0 16px;
+	padding-inline: 16px;
 	text-transform: uppercase;
 }
 
-.design-hard-header > button:focus-visible,
-.design-hard-range button:focus-visible {
+.design-hard-header :is(button, select, input):focus-visible {
 	outline: 2px solid var(--design-ink);
 	outline-offset: -2px;
 }
@@ -41,16 +56,39 @@
 	width: 22px;
 }
 
+.design-hard-header > .design-toolbar {
+	align-items: stretch;
+	flex: none;
+	flex-wrap: nowrap;
+	gap: 0;
+}
+
+.design-hard-header > .design-toolbar > div {
+	display: flex;
+}
+
+.design-hard-header > button[aria-pressed='true'] {
+	background: var(--design-control);
+}
+
+.design-hard-menu {
+	display: flex;
+}
+
 .design-hard-figures {
 	display: flex;
+	flex: 0 1 auto;
 	margin: 0;
 	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: none;
 }
 
 .design-hard-figures > div {
 	align-items: baseline;
 	border-inline-end: 1px solid var(--design-outline);
 	display: flex;
+	flex: none;
 	gap: 10px;
 	padding: 14px 18px;
 }
@@ -71,18 +109,133 @@
 	white-space: nowrap;
 }
 
+/* The search is one cell: its field grows, its placeholder reads as the cell's label, and it keeps room for the text being typed while the cells beside it scroll. */
+.design-hard-header .design-search {
+	align-items: center;
+	background: transparent;
+	border: 0;
+	border-inline-end: 1px solid var(--design-outline);
+	flex: 0 1 320px;
+	margin: 0;
+	min-height: 46px;
+	min-width: 144px;
+	padding-inline: 16px 0;
+}
+
+.design-hard-header .design-search:focus-within {
+	outline: 2px solid var(--design-ink);
+	outline-offset: -2px;
+}
+
+.design-hard-header .design-search input {
+	font-size: 13px;
+	letter-spacing: 0.04em;
+	min-width: 0;
+	text-overflow: ellipsis;
+}
+
+.design-hard-header .design-search input::placeholder {
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+
+.design-hard-header .design-search button {
+	min-height: 46px;
+}
+
+.design-hard-filters {
+	display: flex;
+	position: relative;
+}
+
+.design-hard-header > .design-hard-filters {
+	border-inline-end: 1px solid var(--design-outline);
+}
+
+.design-hard-filters:has(select)::after {
+	border-block-end: 1.5px solid currentColor;
+	border-inline-end: 1.5px solid currentColor;
+	content: '';
+	height: 5px;
+	inset-block-start: calc(50% - 4px);
+	inset-inline-end: 16px;
+	pointer-events: none;
+	position: absolute;
+	rotate: 45deg;
+	width: 5px;
+}
+
+.design-hard-filters select {
+	appearance: none;
+	field-sizing: content;
+	background: transparent;
+	border: 0;
+	border-radius: 0;
+	color: var(--design-ink);
+	cursor: pointer;
+	font: inherit;
+	letter-spacing: 0.12em;
+	min-height: 46px;
+	padding: 0 36px 0 16px;
+	text-transform: uppercase;
+	width: 100%;
+}
+
+/* A group of buttons in the filters is a run of cells, like the range's. */
+/* Many filters scroll inside their cell, so the cells after them keep their place. */
+.design-hard-header > .design-hard-filters {
+	flex: 0 1 auto;
+	min-width: 104px;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.design-hard-filters :is(.design-segmented, .design-app-filter) {
+	border: 0;
+	display: flex;
+	flex: none;
+	flex-wrap: nowrap;
+	gap: 0;
+	overflow: visible;
+	padding: 0;
+}
+
+.design-hard-filters :is(.design-segmented, .design-app-filter) button {
+	align-items: center;
+	background: transparent;
+	border: 0;
+	border-inline-end: 1px solid var(--design-outline);
+	border-radius: 0;
+	color: var(--design-secondary);
+	cursor: pointer;
+	display: flex;
+	font: inherit;
+	letter-spacing: 0.08em;
+	min-height: 46px;
+	min-width: 46px;
+	justify-content: center;
+	padding: 0 12px;
+	text-transform: uppercase;
+}
+
+.design-hard-filters :is(.design-segmented, .design-app-filter) button[aria-pressed='true'] {
+	background: var(--design-ink);
+	color: var(--design-canvas);
+}
+
+.design-hard-gap {
+	border-inline-end: 1px solid var(--design-outline);
+	flex: 1 1 0;
+	min-width: 0;
+}
+
 .design-hard-range {
 	display: flex;
-	margin-inline-start: auto;
+	flex: none;
 }
 
 .design-hard-range button {
-	background: transparent;
-	border: 0;
-	border-inline-start: 1px solid var(--design-outline);
 	color: var(--design-secondary);
-	cursor: pointer;
-	font: inherit;
 	letter-spacing: 0.08em;
 	min-width: 56px;
 	padding: 0 12px;
@@ -109,47 +262,101 @@
 	}
 }
 
-@media (width < 720px) {
-	.design-hard-header > button span {
+/* A person drawn from two shapes, so no account photo is needed. */
+.design-hard-avatar {
+	background: var(--design-secondary);
+	border-radius: 50%;
+	height: 26px;
+	overflow: hidden;
+	position: relative;
+	width: 26px;
+}
+
+.design-hard-avatar::before,
+.design-hard-avatar::after {
+	background: var(--design-canvas);
+	content: '';
+	inset-inline-start: 50%;
+	position: absolute;
+	translate: -50% 0;
+}
+
+.design-hard-avatar::before {
+	border-radius: 50%;
+	height: 9px;
+	inset-block-start: 5px;
+	width: 9px;
+}
+
+.design-hard-avatar::after {
+	border-radius: 50%;
+	height: 14px;
+	inset-block-start: 16px;
+	width: 18px;
+}
+
+.design-hard-menu:has(> #design-hard-more) {
+	display: none;
+}
+
+.design-hard-header .design-menu .design-hard-filters {
+	padding: 4px;
+}
+
+.design-hard-header .design-menu .design-hard-filters select {
+	border: 1px solid var(--design-outline);
+	min-height: 36px;
+	width: 100%;
+}
+
+.design-hard-header > .design-hard-menu:last-child > button {
+	border-inline-end: 0;
+}
+
+/* A header short of the full bar's width tightens its figures before anything is cut. */
+@container (width < 1024px) {
+	.design-hard-figures > div {
+		gap: 8px;
+		padding-inline: 12px;
+	}
+}
+
+/* A narrow header keeps the toggle, logo, figures and search, and folds the rest into its … cell. */
+@container (width < 720px) {
+	.design-hard-header > button:has(> img) > span {
 		display: none;
 	}
 
-	.design-hard-header > button {
-		padding: 0 12px;
+	.design-hard-header > button:has(> img) {
+		padding-inline: 12px;
 	}
 
-	.design-hard-figures {
-		flex: 1;
+	.design-hard-header [data-fold] {
+		display: none;
+	}
+
+	.design-hard-menu:has(> #design-hard-more) {
+		display: flex;
+	}
+
+	.design-hard-gap {
+		display: none;
 	}
 
 	.design-hard-figures > div {
-		flex: 1;
 		flex-direction: column;
-		min-width: 0;
 		gap: 2px;
 		padding: 8px 10px;
 	}
 
 	.design-hard-figures dd {
 		font-size: 16px;
-		overflow-wrap: anywhere;
-		white-space: normal;
 	}
 
-	.design-hard-range {
-		border-top: 1px solid var(--design-outline);
-		flex: 1 1 100%;
-	}
-
-	.design-hard-range button {
-		flex: 1;
-		min-height: 36px;
-		min-width: 0;
-		padding: 0;
-	}
-
-	.design-hard-range button:first-child {
-		border-inline-start: 0;
+	/* The search keeps its width and the figures scroll inside their cells, so the … cell stays on screen beside the back cell. */
+	.design-hard-header .design-search {
+		flex: 1 1 0;
+		padding-inline-start: 12px;
 	}
 }
 

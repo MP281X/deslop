@@ -35,7 +35,7 @@ import {exposureInput} from '#exposures/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
 import {ownerOf, runJob} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
-import {metricsOnRoute} from '#metrics/screen.ts'
+import {heldOnRoute, metricsOnRoute} from '#metrics/screen.ts'
 import {serviceNotifications} from '#push/screen.ts'
 
 const navigation = workspaceNavigation(
@@ -69,6 +69,7 @@ const Screen = Component.define({
 		...selectHistory(model, props.route, model.inventory, false),
 		dialog: Option.none(),
 		executing: false,
+		held: heldOnRoute(model, props.route),
 		logPane: false,
 		metrics: metricsOnRoute(model, props.route),
 		requested: [],
@@ -83,6 +84,7 @@ const Screen = Component.define({
 		dialog: Option.none(),
 		effectiveApp: Option.none(),
 		executing: false,
+		held: undefined,
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
 		logPane: false,
@@ -349,6 +351,7 @@ const Screen = Component.define({
 				...$.model,
 				...selectHistory($.model, message.route, $.model.inventory, $.model.implicitDetailVisible),
 				dialog: Option.none(),
+				held: heldOnRoute($.model, message.route),
 				metrics: metricsOnRoute($.model, message.route),
 				route: message.route
 			})

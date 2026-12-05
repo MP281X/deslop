@@ -33,6 +33,7 @@ export function exposeSheetOptions(
 					ui.textField(host, {
 						disabled: screen.pending,
 						input: screen.hostname,
+						keyboard: 'url',
 						label: 'Hostname',
 						placeholder: 'app.example.com',
 						value: dialog.hostname

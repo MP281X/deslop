@@ -8,6 +8,7 @@ import type {View} from 'effect/ui'
 import type {ExpoUi} from './expo-ui.ts'
 import type {NativeField} from './search-binding.ts'
 
+import {paneChildren} from '#src/shared/model.ts'
 import type {Absent, Press} from '#src/shared/model.ts'
 
 export type PullRefresh = {press: View.Part<string, [event: string]>; refreshing: boolean}
@@ -81,6 +82,8 @@ export function pulledList<M>(
 			.prop('selection', options.selection)
 			.prop('modifiers', [
 				...options.modifiers,
+				// Rows come and go with the system's animation.
+				{$type: 'animation', animatedValue: paneChildren(options.children).length, animation: {type: 'default'}},
 				...Boolean.match(bind === undefined, {onFalse: () => [{$type: 'refreshable'}], onTrue: Array.empty})
 			])
 		const searched = Option.match(Option.fromUndefinedOr(options.search), {

@@ -61,9 +61,10 @@ button.design-time-row[data-inspected] {
 .design-time-heading {
 	color: var(--design-secondary);
 	font:
-		12px/1.5 'SF Mono',
-		'Geist Mono Variable',
-		monospace;
+		12px/1.5 -apple-system,
+		system-ui,
+		'Geist Variable',
+		sans-serif;
 	font-variant-numeric: tabular-nums;
 }
 

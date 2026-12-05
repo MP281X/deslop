@@ -10,10 +10,18 @@ import type {MirrorBar, MirrorTick} from '#src/shared/chart.ts'
 export type MirrorOptions = {
 	// Each half's bars, one slot apart, every stack in the order drawn outward from the centre line; `y` is a fraction of the half's height.
 	readonly down: readonly MirrorBar[]
+	// What a finger dragging across names for each slot, such as its time; the chart itself moves the rule and shows it.
+	readonly readouts: readonly string[]
+	// The slots a red line marks.
+	readonly restarts?: readonly number[]
+	// A chart in a row only scrubs: a tap passes through to the row.
+	readonly scrubs?: boolean
 	readonly slots: number
 	// Labels under chosen slots; none leaves the time axis out.
 	readonly ticks: readonly MirrorTick[]
 	readonly up: readonly MirrorBar[]
+	// A chart of one half filling the whole height.
+	readonly whole?: boolean
 }
 
 type SlotEvent = typeof SlotEvent.Type
@@ -30,7 +38,11 @@ export function MirrorChart<M>(options: MirrorOptions, pick: View.Part<string, [
 			.prop('up', options.up)
 			.prop('down', options.down)
 			.prop('slots', options.slots)
-			.prop('ticks', options.ticks),
+			.prop('ticks', options.ticks)
+			.prop('readouts', options.readouts)
+			.prop('restarts', options.restarts ?? [])
+			.prop('scrubs', options.scrubs === true)
+			.prop('whole', options.whole === true),
 		'select'
 	)
 }

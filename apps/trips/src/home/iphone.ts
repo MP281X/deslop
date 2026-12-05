@@ -223,7 +223,6 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 						system,
 						{
 							choose: screen.toolbar.choose,
-							glyphs: Array.map(When.literals, when => GLYPHS[when]),
 							icon: {id: FLIGHTS, label: 'All flights', source: MARK},
 							rings: [{fill: home.next?.fill ?? 0, symbol: GLYPHS.upcoming}],
 							selected: pipe(
@@ -231,7 +230,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 								Array.findFirstIndex(when => when === screen.when),
 								Option.getOrElse(Function.constant(0))
 							),
-							stops: When.literals
+							stops: Array.map(When.literals, when => ({glyph: GLYPHS[when], label: when}))
 						},
 						refreshing<never, never>(
 							h,

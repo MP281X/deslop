@@ -7,7 +7,7 @@ import {Dimensions} from 'react-native'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {Rail} from '@deslop/components/native/rail'
+import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
 import type {Scheme} from '@deslop/components/styles'
@@ -25,6 +25,7 @@ import {
 	figuresAt,
 	indexOf,
 	latencyLabel,
+	momentLabel,
 	rowsAt,
 	ticksOf
 } from './screen.ts'
@@ -60,7 +61,16 @@ function scaleText(system: ExpoUi, text: string, style: object) {
 }
 
 export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen: ScopeScreen; system: ExpoUi}) {
-	if (options.screen.activity === undefined) {
+	// The board draws the range's activity, or while a range just chosen loads the one of the range left.
+	const shown = pipe(
+		Option.fromUndefinedOr(options.screen.activity),
+		Option.map(activity => ({activity, range: options.screen.range})),
+		Option.orElse(() =>
+			Option.filter(Option.fromUndefinedOr(options.screen.held), () => options.screen.activityStatus === undefined)
+		),
+		Option.getOrUndefined
+	)
+	if (shown === undefined) {
 		const system = options.system
 		const status = options.screen.activityStatus
 		// A first read that failed says so and offers Retry; progress is only for one still on its way.
@@ -92,8 +102,8 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 		)
 	}
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
-	const board = boards.get(options.screen.activity) ?? boardOf(options.screen.activity)
-	boards.set(options.screen.activity, board)
+	const board = boards.get(shown.activity) ?? boardOf(shown.activity)
+	boards.set(shown.activity, board)
 	function colorOf(app: string) {
 		return appColor(options.scheme, app, board.apps)
 	}
@@ -103,10 +113,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 		onTrue: () => saved?.value ?? barsOf(board, colorOf)
 	})
 	drawings.set(board, {key: options.scheme, value: chart})
-	const ticks = ticksOf(board, options.screen.range)
+	const ticks = ticksOf(board, shown.range)
+	const readouts = Array.makeBy(board.moments.length, index => momentLabel(board, shown.range, index))
 	const system = options.system
 	return BoardState(h, {
-		key: options.screen.range,
+		key: shown.range,
 		props: {first: board.first},
 		view: state => {
 			const index = pipe(
@@ -148,7 +159,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 							scaleText(system, countLabel(chart.failuresPeak), TERTIARY)
 						),
 					MirrorChart<never>(
-						{down: chart.total.down, slots: board.moments.length, ticks, up: chart.total.up},
+						{down: chart.total.down, readouts, slots: board.moments.length, ticks, up: chart.total.up},
 						state.pick
 					)
 				)
@@ -203,7 +214,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 												.prop('modifiers', [{$type: 'monospacedDigit'}, SECONDARY, NUMERIC])
 										),
 									MirrorChart<never>(
-										{down: drawn?.down ?? [], slots: board.moments.length, ticks: [], up: drawn?.up ?? []},
+										{down: drawn?.down ?? [], readouts, slots: board.moments.length, ticks: [], up: drawn?.up ?? []},
 										state.pick
 									)
 								)
@@ -236,7 +247,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 										Array.findFirstIndex(stop => stop === options.screen.range),
 										Option.getOrElse(Function.constant(0))
 									),
-									stops: STOPS
+									stops: Array.map(STOPS, range => ({glyph: RANGE_GLYPHS[range], label: range}))
 								},
 								state.measure(
 									system

@@ -5,7 +5,7 @@ import type {Html} from 'effect/ui/html'
 import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
-import {HardHeader, HardRange} from '@deslop/components/web/header'
+import {HardHeader} from '@deslop/components/web/header'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {LogoTile} from '@deslop/components/web/tile'
 import {compactCountOf, countOf} from '@deslop/runtime/shared/format'
@@ -55,12 +55,15 @@ function Header<M>(
 		leading: choose(h.button.attr('type', 'button'), 'click', Function.constant('all'))
 			.attr('aria-label', 'All keys and servers')
 			.children(h.img.attrs({alt: '', src: mark}), h.span.children('Gateway')),
-		trailing: HardRange(
-			h,
-			'Range',
-			Array.map(TimeFrame.literals, frame => ({checked: frame === screen.directory.period, id: frame, label: frame})),
-			choose
-		)
+		range: {
+			choose,
+			items: Array.map(TimeFrame.literals, frame => ({
+				checked: frame === screen.directory.period,
+				id: frame,
+				label: frame
+			})),
+			label: 'Range'
+		}
 	})
 }
 

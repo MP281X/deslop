@@ -41,12 +41,27 @@ export type MetricsRead = typeof MetricsRead.Type
 
 export type AppRead = typeof AppRead.Type
 
+export type Held = typeof metricsFields.held.Type
+
 // This part of the screen's model and the messages that fill it.
-export const metricsFields = {appHistory: AppRead, metrics: MetricsRead}
+export const metricsFields = {
+	appHistory: AppRead,
+	// The history of the range left, which the iPhone's board keeps drawing until the new range's arrives.
+	held: Schema.UndefinedOr(Schema.Struct({history: MachineHistory, range: TimeFrame})),
+	metrics: MetricsRead
+}
 
 export const metricsMessages = {
 	AppHistory: {id: AppId, result: AppRead},
 	Metrics: {range: TimeFrame, result: MetricsRead}
+}
+
+export function heldOnRoute(model: {held: Held; metrics: MetricsRead; route: DeployRoute}, route: DeployRoute) {
+	if (rangeOf(model.route) === rangeOf(route)) return model.held
+	return Option.match(AsyncResult.value(model.metrics), {
+		onNone: () => model.held,
+		onSome: history => ({history, range: rangeOf(model.route)})
+	})
 }
 
 export function metricsOnRoute(model: {metrics: MetricsRead; route: DeployRoute}, route: DeployRoute) {

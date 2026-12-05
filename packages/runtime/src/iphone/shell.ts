@@ -1,8 +1,9 @@
 import 'react-native/Libraries/Core/setUpXHR'
 
-import {Boolean, Effect, Layer, Option, Predicate, Schema, pipe} from 'effect'
+import {Boolean, Effect, Layer, Option, Schema, Stream, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
+import {AsyncResult} from 'effect/reactivity'
 import type {Router} from 'effect/ui'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {openAuthSessionAsync} from 'expo-web-browser'
@@ -12,13 +13,15 @@ import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 
+import {setProfile} from '@deslop/components/native/navigation'
 import {iphoneRouter} from '@deslop/components/native/router'
 import type {IPhoneLink} from '@deslop/components/native/router'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
+import {observe} from '#client/atom.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
 import {NativeFirstRead, OpenUrl, Shell, layerShell} from '#client/shell.ts'
-import {SnapshotError, SnapshotLaunch} from '#client/snapshot.ts'
+import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
@@ -147,19 +150,21 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						),
 						subscription => Effect.sync(() => subscription.remove())
 					)
+					// The sidebar's profile shows whoever the shell has admitted.
+					yield* pipe(
+						observe(account.account, result => {
+							if (!AsyncResult.isSuccess(result)) return setProfile(Option.none())
+							return setProfile(Option.some({id: result.value.id, name: result.value.name}))
+						}),
+						Stream.runDrain,
+						Effect.forkScoped
+					)
 				})
 			),
 			Layer.provideMerge(shell),
 			Layer.provide(FetchHttpClient.layer)
 		),
 		layerUpdates,
-		Layer.succeed(
-			SnapshotLaunch,
-			Effect.map(
-				Effect.promise(() => Linking.getInitialURL()),
-				Predicate.isNull
-			)
-		),
 		OpenUrl.toLayer(request =>
 			Effect.ignore(
 				Effect.tryPromise({

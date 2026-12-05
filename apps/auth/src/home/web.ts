@@ -5,7 +5,7 @@ import type {Html} from 'effect/ui/html'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
-import {HardHeader, HardRange} from '@deslop/components/web/header'
+import {HardHeader} from '@deslop/components/web/header'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {PersonBand} from '@deslop/components/web/person'
 import {compactCountOf, countOf} from '@deslop/runtime/shared/format'
@@ -49,12 +49,11 @@ function Header<M>(h: Html.H<M>, screen: HomeScreen, shown: readonly {label: str
 			.choose(h.button.attr('type', 'button'), 'click', Function.constant('list'))
 			.attr('aria-label', 'People and sessions')
 			.children(h.img.attrs({alt: '', 'data-pixel': '', src: marks.auth}), h.span.children('Auth')),
-		trailing: HardRange(
-			h,
-			'Range',
-			Array.map(RANGES, range => ({checked: range === screen.home.range, id: range, label: range})),
-			screen.toolbar.choose
-		)
+		range: {
+			choose: screen.toolbar.choose,
+			items: Array.map(RANGES, range => ({checked: range === screen.home.range, id: range, label: range})),
+			label: 'Range'
+		}
 	})
 }
 

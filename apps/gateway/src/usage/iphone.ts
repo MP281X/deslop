@@ -8,7 +8,7 @@ import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
-import {Rail} from '@deslop/components/native/rail'
+import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
 import type {Scheme} from '@deslop/components/styles'
@@ -29,6 +29,7 @@ import {
 	failing,
 	indexOf,
 	keyAt,
+	momentLabel,
 	spendLabel,
 	ticksOf,
 	tokensLabel
@@ -97,7 +98,7 @@ function Frame(h: Native.H<never>, options: Parameters<typeof UsageBoard>[1], co
 								Array.findFirstIndex(stop => stop === options.screen.directory.period),
 								Option.getOrElse(Function.constant(0))
 							),
-							stops: STOPS
+							stops: Array.map(STOPS, range => ({glyph: RANGE_GLYPHS[range], label: range}))
 						},
 						content
 					)
@@ -166,6 +167,7 @@ export function UsageBoard(
 	const named = Record.fromIterableWith(options.screen.servers.value ?? [], server => [server.id, server])
 	const chart = barsOf(board, name => systemColor(options.scheme, indexes[name] ?? 0), remainderColor[options.scheme])
 	const ticks = ticksOf(board, range)
+	const readouts = Array.makeBy(board.length, index => momentLabel(board, range, index))
 	// A half that has not been read is unknown, never zero.
 	const aiRead = options.screen.aiUsage.value !== undefined
 	const mcpRead = options.screen.mcpUsage.value !== undefined
@@ -220,7 +222,7 @@ export function UsageBoard(
 								TERTIARY
 							)
 						),
-					MirrorChart<never>({down: chart.down, slots: board.length, ticks, up: chart.up}, state.pick)
+					MirrorChart<never>({down: chart.down, readouts, slots: board.length, ticks, up: chart.up}, state.pick)
 				)
 			function row(
 				id: string,
@@ -257,7 +259,7 @@ export function UsageBoard(
 											options.system.Spacer<never>(),
 											figures
 										),
-									MirrorChart<never>({...bars, ticks: []}, state.pick)
+									MirrorChart<never>({...bars, readouts, ticks: []}, state.pick)
 								)
 						),
 					'globalEvent',

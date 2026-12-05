@@ -23,8 +23,8 @@
 	overscroll-behavior: contain;
 }
 
+/* The board's panels and cells are planes, with no rules between them: only the header keeps its rules. */
 .design-board-panel {
-	border-bottom: 1px solid var(--design-outline);
 	padding: 18px 18px 4px;
 }
 
@@ -43,8 +43,6 @@
 }
 
 .design-board-cell {
-	border-block-end: 1px solid var(--design-outline);
-	border-inline-end: 1px solid var(--design-outline);
 	display: grid;
 	grid-template-areas:
 		'tile name figures'
@@ -83,21 +81,22 @@
 	overflow: hidden;
 	padding: 0;
 	text-align: start;
+	text-decoration: none;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.design-board-name > button {
+.design-board-name > :is(button, a) {
 	cursor: pointer;
 }
 
-.design-board-name > button:focus-visible {
+.design-board-name > :is(button, a):focus-visible {
 	outline: 2px solid var(--design-ink);
 	outline-offset: 2px;
 }
 
 @media (hover: hover) {
-	.design-board-name > button:hover {
+	.design-board-name > :is(button, a):hover {
 		text-decoration: underline;
 		text-underline-offset: 3px;
 	}

@@ -9,6 +9,7 @@ import type {
 	ButtonOptions,
 	FactsOptions,
 	Figure,
+	Keyboard,
 	LayoutOptions,
 	ListOptions,
 	PaneLeaf,
@@ -105,7 +106,14 @@ export type HistoryOptions = {
 	unit: string
 }
 
-export type FieldOptions = {disabled: boolean; input: Press; label: string; placeholder: string; value: string}
+export type FieldOptions = {
+	disabled: boolean
+	input: Press
+	label: string
+	placeholder: string
+	value: string
+	keyboard?: Keyboard
+}
 
 // What a screen's view draws with, implemented once per host: `H` is the host's element builders and `C` its content.
 export type HueDrawing<H, C, S> = {
@@ -153,7 +161,7 @@ export function deleteItem(id: string, disabled: boolean) {
 	return {destructive: true, disabled, id, label: 'Delete'} satisfies ToolbarMenuItem
 }
 
-// The web keeps the confirmation open but inert during the write; iPhone presents the same choice as a system alert.
+// The web keeps the confirmation open but inert during the write, and drawn while closed so it can fade out; iPhone presents the same choice as a system alert.
 export function destructiveConfirmation<H, C>(
 	host: H,
 	ui: Pick<HueDrawing<H, C, never>, 'button'> & Pick<HueDrawing<H, C, never>, 'paragraph'>,
@@ -163,6 +171,7 @@ export function destructiveConfirmation<H, C>(
 		dismiss: Press
 		label: string
 		message?: string
+		open: boolean
 		pending: boolean
 		pendingLabel: string
 	}
@@ -184,7 +193,7 @@ export function destructiveConfirmation<H, C>(
 		confirmation: {action: options.action, confirm: options.confirm, message: options.message},
 		dismiss: options.dismiss,
 		label: options.label,
-		open: true,
+		open: options.open,
 		pending: options.pending
 	}
 }

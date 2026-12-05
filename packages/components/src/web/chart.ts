@@ -29,7 +29,6 @@ import {
 	stackedChart,
 	stackedColumn,
 	stackedStyles,
-	stepPoint,
 	tracePaths
 } from '#src/shared/chart.ts'
 import type {StackedOptions} from '#src/shared/chart.ts'
@@ -89,7 +88,6 @@ type PlotAction = typeof PlotAction.Type
 const PlotAction = UiSchema.TaggedEnum({
 	Cleared: {pointerOnly: Schema.Boolean},
 	Latest: {},
-	Moved: {forward: Schema.Boolean},
 	Positioned: {left: Schema.Finite}
 })
 
@@ -124,14 +122,7 @@ const WatchPoint = Mount.makeStream('WatchDesignChartPoint', {}, (node: unknown)
 					if (event.pointerType === 'touch') leave()
 				}
 				function focus() {
-					if (plot.matches(':focus-visible')) Queue.offerUnsafe(out, PlotAction.Latest())
-				}
-				function arrows(event: KeyboardEvent) {
-					if (event.target !== plot || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-					if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-					event.preventDefault()
-					event.stopPropagation()
-					Queue.offerUnsafe(out, PlotAction.Moved({forward: event.key === 'ArrowRight'}))
+					if (plot.querySelector(':focus-visible') !== null) Queue.offerUnsafe(out, PlotAction.Latest())
 				}
 				function escape(event: KeyboardEvent) {
 					if (event.key === 'Escape') clear()
@@ -141,9 +132,8 @@ const WatchPoint = Mount.makeStream('WatchDesignChartPoint', {}, (node: unknown)
 				plot.addEventListener('pointerleave', leave)
 				plot.addEventListener('pointercancel', leave)
 				plot.addEventListener('pointerup', release)
-				plot.addEventListener('blur', clear)
-				plot.addEventListener('focus', focus)
-				plot.addEventListener('keydown', arrows)
+				plot.addEventListener('focusout', clear)
+				plot.addEventListener('focusin', focus)
 				plot.ownerDocument.addEventListener('keydown', escape)
 				return () => {
 					plot.removeEventListener('pointermove', pointer)
@@ -151,9 +141,8 @@ const WatchPoint = Mount.makeStream('WatchDesignChartPoint', {}, (node: unknown)
 					plot.removeEventListener('pointerleave', leave)
 					plot.removeEventListener('pointercancel', leave)
 					plot.removeEventListener('pointerup', release)
-					plot.removeEventListener('blur', clear)
-					plot.removeEventListener('focus', focus)
-					plot.removeEventListener('keydown', arrows)
+					plot.removeEventListener('focusout', clear)
+					plot.removeEventListener('focusin', focus)
 					plot.ownerDocument.removeEventListener('keydown', escape)
 				}
 			}),
@@ -176,6 +165,21 @@ const Plot = Component.define({
 	parts: (p, model) => ({
 		at: model.at,
 		height: model.height,
+		// A range the plot carries: its native arrow keys and pointer move the chosen sample.
+		scrub: p.part((el, points: ReturnType<typeof historyPoints>) =>
+			el.on('input', input =>
+				PlotMessage.Point({
+					at: pipe(
+						Schema.decodeUnknownOption(Schema.Struct({value: Schema.FiniteFromString}))(input),
+						Option.map(read => read.value),
+						Option.flatMap(index => Array.get(points, index)),
+						Option.map(point => point.at),
+						Option.getOrUndefined
+					),
+					pointer: false
+				})
+			)
+		),
 		select: p.part((el, points: ReturnType<typeof historyPoints>) =>
 			el.onMount(
 				Mount.map(WatchPoint({}), action => {
@@ -185,7 +189,6 @@ const Plot = Component.define({
 						PlotAction.match(action, {
 							Cleared: () => Option.none(),
 							Latest: () => Array.last(points),
-							Moved: move => stepPoint(points, model.at, move.forward),
 							Positioned: position => pointNear(points, position.left)
 						}),
 						Option.map(point => point.at),
@@ -281,26 +284,32 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 			const target = Array.match(points, {
 				onEmpty: () => grid,
 				onNonEmpty: samples =>
+					measured.select(grid, samples).style({cursor: 'crosshair', touchAction: 'pan-y', userSelect: 'none'})
+			})
+			const scrub = Array.match(points, {
+				onEmpty: Function.constUndefined,
+				onNonEmpty: samples =>
 					measured
-						.select(grid, samples)
+						.scrub(h.input.key('scrub'), samples)
+						.class('design-scrub')
 						.attrs({
-							'aria-label': `${options.title}; use Left and Right to read samples, Escape to clear`,
-							'aria-valuemax': String.String(samples.length),
-							'aria-valuemin': '0',
-							'aria-valuenow': pipe(
-								Array.findFirstIndex(samples, sample => sample.at === measured.at),
-								Option.map(index => index + 1),
-								Option.getOrElse(Function.constant(0)),
-								String.String
-							),
+							'aria-label': `${options.title}; read a sample`,
 							'aria-valuetext': Option.match(Option.fromUndefinedOr(readout), {
 								onNone: Function.constant('No sample selected'),
 								onSome: point => Array.join([point.time, ...point.values], ', ')
 							}),
-							role: 'slider',
-							tabindex: '0'
+							max: String.String(samples.length - 1),
+							min: '0',
+							step: '1',
+							type: 'range'
 						})
-						.style({cursor: 'crosshair', touchAction: 'pan-y', userSelect: 'none'})
+						.value(
+							pipe(
+								Array.findFirstIndex(samples, sample => sample.at === measured.at),
+								Option.getOrElse(() => samples.length - 1),
+								String.String
+							)
+						)
 			})
 			return h.figure
 				.class('design-history')
@@ -375,7 +384,8 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 												.children(level.label)
 										)
 									),
-									readout !== undefined && PointReadout(h, readout)
+									readout !== undefined && PointReadout(h, readout),
+									scrub
 								),
 								h.div
 									.class('design-ruler')
@@ -427,18 +437,6 @@ export function Stacked<M>(h: Html.H<M>, options: StackedOptions) {
 				heading,
 				cursor
 					.select(h.div, chart.points)
-					.attrs({
-						'aria-label': `${options.label}; use Left and Right to read ${unit}s, Escape to clear`,
-						'aria-valuemax': String.String(chart.points.length),
-						'aria-valuemin': '0',
-						'aria-valuenow': String.String(Option.match(index, {onNone: Function.constant(0), onSome: i => i + 1})),
-						'aria-valuetext': Option.match(selected, {
-							onNone: () => `No ${unit} selected`,
-							onSome: point => Array.join([point.time, ...point.values], ', ')
-						}),
-						role: 'slider',
-						tabindex: '0'
-					})
 					.style({
 						...webStyle(stackedStyles.plot),
 						...(timed && {...webStyle(stackedStyles.rangePlot), borderTopStyle: 'solid'}),
@@ -465,7 +463,26 @@ export function Stacked<M>(h: Html.H<M>, options: StackedOptions) {
 									)
 								)
 						),
-						Array.flatMap(Array.fromOption(selected), point => PointReadout(h, point))
+						Array.flatMap(Array.fromOption(selected), point => PointReadout(h, point)),
+						Array.match(chart.points, {
+							onEmpty: Function.constUndefined,
+							onNonEmpty: points =>
+								cursor
+									.scrub(h.input.key('scrub'), points)
+									.class('design-scrub')
+									.attrs({
+										'aria-label': `${options.label}; read a ${unit}`,
+										'aria-valuetext': Option.match(selected, {
+											onNone: () => `No ${unit} selected`,
+											onSome: point => Array.join([point.time, ...point.values], ', ')
+										}),
+										max: String.String(points.length - 1),
+										min: '0',
+										step: '1',
+										type: 'range'
+									})
+									.value(String.String(Option.getOrElse(index, () => points.length - 1)))
+						})
 					),
 				h.div
 					.style(ruler)

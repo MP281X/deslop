@@ -136,7 +136,6 @@ export function StashPhone(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 				},
 				window => window.prop('estimatedItemSize', 52)
 			)
-			const noMatch = readingState(system, 'tray', 'No notes match', screen.clearFilters, 'Clear filter')
 			const pane = NativeField(h, {
 				key: 'search-field',
 				view: field => {
@@ -184,49 +183,32 @@ export function StashPhone(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 							system,
 							screen.selection,
 							(openDirectory: boolean) => {
-								if (!openDirectory) {
-									return pulledList(h, system, {
-										children: [
-											tagPills(scheme, screen),
-											...rows,
-											screen.queueNotice === 'no-match' &&
-												unavailable(system, 'No notes match', 'Clear filter', screen.clearFilters),
-											noteRows
-										],
-										key: 'directory',
-										modifiers: field.modifiers('Stash', prompt),
-										press: screen.pull,
-										pulling: screen.pulling,
-										search: {field, input: screen.searchInput, value: screen.searchText},
-										selection
+								const notes = pulledList(h, system, {
+									children: [
+										!openDirectory && tagPills(scheme, screen),
+										...rows,
+										screen.queueNotice === 'no-match' &&
+											unavailable(system, 'No notes match', 'Clear filter', screen.clearFilters),
+										noteRows
+									],
+									key: 'directory',
+									modifiers: [
+										...field.modifiers('Stash', prompt, openDirectory),
+										...Boolean.match(openDirectory, {
+											onFalse: Array.empty,
+											onTrue: () => [{$type: 'tint', tint: {color: palette.secondary, type: 'color'}}]
+										})
+									],
+									press: screen.pull,
+									pulling: screen.pulling,
+									search: {field, input: screen.searchInput, value: screen.searchText},
+									selection: Boolean.match(openDirectory, {
+										onFalse: () => selection,
+										onTrue: () => Array.fromNullishOr(screen.selection.id ?? screen.detail?.id)
 									})
-								}
-								return screen
-									.searchInput(
-										system
-											.Column<never>()
-											.prop('spacing', 0)
-											.prop('modifiers', field.modifiers('Stash', prompt, true, screen.searchText)),
-										'searchInput'
-									)
-									.children(
-										Boolean.match(screen.queueNotice === 'no-match', {
-											onFalse: () =>
-												pulledList(h, system, {
-													children: [...rows, noteRows],
-													key: 'directory',
-													modifiers: [
-														{$type: 'listStyle', style: 'plain'},
-														{$type: 'tint', tint: {color: palette.secondary, type: 'color'}}
-													],
-													press: screen.pull,
-													pulling: screen.pulling,
-													selection: Array.fromNullishOr(screen.selection.id ?? screen.detail?.id)
-												}),
-											onTrue: () => noMatch
-										}),
-										tagMenu(screen)
-									)
+								})
+								if (!openDirectory) return notes
+								return system.Column<never>().prop('spacing', 0).children(notes, tagMenu(screen))
 							},
 							detail,
 							{
@@ -263,17 +245,16 @@ export function StashPhone(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 												Option.match({onNone: Function.constant(stop), onSome: source => source.id})
 											)
 										}),
-									glyphs: Array.map(screen.sources, source => {
-										if (Predicate.hasProperty(source, 'logo')) return artwork[source.logo]
-										return SYMBOLS[source.id]
-									}),
 									icon: {id: 'all-notes', label: 'All notes', source: artwork.stash},
 									selected: pipe(
 										screen.sources,
 										Array.findFirstIndex(source => source.checked),
 										Option.getOrElse(Function.constant(-1))
 									),
-									stops: Array.map(screen.sources, source => source.label)
+									stops: Array.map(screen.sources, source => {
+										if (Predicate.hasProperty(source, 'logo')) return {glyph: artwork[source.logo], label: source.label}
+										return {glyph: SYMBOLS[source.id], label: source.label}
+									})
 								},
 								showDetail: editor !== undefined
 							}

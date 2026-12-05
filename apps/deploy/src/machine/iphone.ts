@@ -4,11 +4,11 @@ import {Array, Boolean, Function, Number, Option, pipe} from 'effect'
 
 import {Dimensions} from 'react-native'
 
-import {ticksOf} from '@deslop/components/board'
+import {momentLabel, ticksOf} from '@deslop/components/board'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {Rail} from '@deslop/components/native/rail'
+import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
 import type {Scheme} from '@deslop/components/styles'
@@ -107,7 +107,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 		)
 	}
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
-	const board = boards.get(history) ?? boardOf(history, options.screen.range)
+	const board = boards.get(history) ?? boardOf(history, options.screen.historyRange)
 	boards.set(history, board)
 	const labels = options.screen.machine?.workloadNames ?? {}
 	const known = colorOrder(labels, board)
@@ -128,10 +128,11 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 		onTrue: () => saved?.value ?? barsOf(board, colorOf, remainderColor[options.scheme])
 	})
 	drawings.set(board, {key: colorKey, value: chart})
-	const ticks = ticksOf(board, options.screen.range)
+	const ticks = ticksOf(board, options.screen.historyRange)
+	const readouts = Array.makeBy(board.moments.length, index => momentLabel(board, options.screen.historyRange, index))
 	const system = options.system
 	return BoardState(h, {
-		key: options.screen.range,
+		key: options.screen.historyRange,
 		props: {first: board.first},
 		view: state => {
 			const index = pipe(
@@ -180,7 +181,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 							scaleText(system, memoryLabel(chart.machine.memoryScale), TERTIARY)
 						),
 					MirrorChart<never>(
-						{down: chart.machine.down, slots: board.moments.length, ticks, up: chart.machine.up},
+						{down: chart.machine.down, readouts, slots: board.moments.length, ticks, up: chart.machine.up},
 						state.pick
 					)
 				)
@@ -246,6 +247,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 								MirrorChart<never>(
 									{
 										down: chart.rows[use.id]?.down ?? [],
+										readouts,
 										slots: board.moments.length,
 										ticks: [],
 										up: chart.rows[use.id]?.up ?? []
@@ -281,7 +283,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 										Array.findFirstIndex(stop => stop === options.screen.range),
 										Option.getOrElse(Function.constant(0))
 									),
-									stops: STOPS
+									stops: Array.map(STOPS, range => ({glyph: RANGE_GLYPHS[range], label: range}))
 								},
 								state.measure(
 									system

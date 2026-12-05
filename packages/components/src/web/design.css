@@ -40,41 +40,61 @@
 	filter: brightness(1.35);
 }
 
-.design-sheet:modal {
-	animation: 220ms ease-out both design-rise;
+.design-sheet[open] {
+	display: flex;
 }
 
 .design-sheet::backdrop {
 	background: rgb(0 0 0 / 40%);
 }
 
-.design-palette-backdrop,
-.design-palette-viewport {
-	inset: 0;
-	position: fixed;
-}
+/* A sheet rises as it opens and sinks as it closes: the dialog and its backdrop stay in the top layer and shown until the transition ends. */
+@media (prefers-reduced-motion: no-preference) {
+	.design-sheet {
+		transition:
+			display 220ms allow-discrete,
+			opacity 220ms ease-out,
+			overlay 220ms allow-discrete,
+			translate 220ms ease-out;
+	}
 
-.design-palette-backdrop {
-	background: rgb(0 0 0 / 40%);
-}
+	.design-sheet:not([open]) {
+		opacity: 0;
+		translate: 0 100%;
+	}
 
-.design-palette-viewport {
-	align-items: start;
-	display: grid;
-	grid-template-rows: minmax(0, 1fr);
-	justify-items: center;
-	padding: clamp(12px, 5dvh, 60px) 12px;
-	pointer-events: none;
+	@starting-style {
+		.design-sheet[open] {
+			opacity: 0;
+			translate: 0 100%;
+		}
+	}
+
+	.design-sheet::backdrop {
+		transition:
+			background-color 220ms,
+			display 220ms allow-discrete,
+			overlay 220ms allow-discrete;
+	}
+
+	.design-sheet:not([open])::backdrop {
+		background-color: transparent;
+	}
+
+	@starting-style {
+		.design-sheet[open]::backdrop {
+			background-color: transparent;
+		}
+	}
 }
 
 .design-palette {
 	background: var(--design-canvas);
 	border: 1px solid var(--design-rule);
-	border-radius: 12px;
+	border-radius: 0;
 	box-shadow: 0 12px 32px rgb(0 0 0 / 24%);
 	box-sizing: border-box;
 	color: var(--design-ink);
-	display: flex;
 	flex-direction: column;
 	font:
 		13px/1.35 -apple-system,
@@ -82,11 +102,40 @@
 		'Geist Variable',
 		sans-serif;
 	gap: 8px;
-	max-height: 100%;
+	inset: clamp(12px, 5dvh, 60px) 0 auto;
+	margin-inline: auto;
+	max-height: calc(100dvh - 2 * clamp(12px, 5dvh, 60px));
 	min-height: 0;
 	padding: 12px;
-	pointer-events: auto;
-	width: min(100%, 480px);
+	width: min(calc(100% - 24px), 480px);
+}
+
+.design-palette[open] {
+	display: flex;
+}
+
+.design-palette::backdrop {
+	background: rgb(0 0 0 / 40%);
+}
+
+/* The palette opens and closes inside a view transition, so its fade runs in both directions. */
+:active-view-transition-type(design-dialog) {
+	.design-palette {
+		view-transition-name: design-palette;
+	}
+	&::view-transition-group(design-palette) {
+		animation-duration: 160ms;
+	}
+	&::view-transition-old(design-palette),
+	&::view-transition-new(design-palette) {
+		animation-duration: 160ms;
+	}
+	&::view-transition-new(design-palette):only-child {
+		animation-name: design-fade-in;
+	}
+	&::view-transition-old(design-palette):only-child {
+		animation-name: design-fade-out;
+	}
 }
 
 .design-palette header {
@@ -103,7 +152,7 @@
 .design-palette input,
 .design-palette button {
 	border: 1px solid transparent;
-	border-radius: 6px;
+	border-radius: 0;
 	color: inherit;
 	font: inherit;
 }
@@ -152,9 +201,40 @@
 	padding: 6px 10px;
 }
 
-@keyframes design-rise {
-	from {
-		transform: translateY(100%);
+/* A page swapped for another, or for a problem, cross-fades quickly. */
+:active-view-transition-type(design-page) {
+	&::view-transition-group(root),
+	&::view-transition-old(root),
+	&::view-transition-new(root) {
+		animation-duration: 160ms;
+	}
+}
+
+/* Whatever view transition runs, each row moves, enters and leaves by its own element: new rows fade in, removed ones fade out. */
+:active-view-transition {
+	.design-action-row,
+	.design-row:not(.design-action-row > .design-row) {
+		view-transition-name: match-element;
+	}
+	&::view-transition-new(*):only-child {
+		animation: 160ms ease-out both design-fade-in;
+	}
+	&::view-transition-old(*):only-child {
+		animation: 160ms ease-out both design-fade-out;
+	}
+}
+
+/* A row inserted outside a transition still eases in. */
+@media (prefers-reduced-motion: no-preference) {
+	.design-action-row,
+	.design-row:not(.design-action-row > .design-row) {
+		transition:
+			opacity 160ms ease-out,
+			translate 160ms ease-out;
+		@starting-style {
+			opacity: 0;
+			translate: 0 -6px;
+		}
 	}
 }
 
@@ -271,9 +351,6 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.design-sheet:modal {
-		animation: 110ms ease both design-fade-in;
-	}
 	::view-transition-group(*) {
 		animation-duration: 110ms;
 	}
@@ -424,6 +501,24 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 .design-grid {
 	height: 200px;
 	position: relative;
+}
+/* A chart's scrubber is a native range laid over its plot: it takes the pointer and the arrow keys, and the plot draws the sample it holds. */
+.design-scrub {
+	appearance: none;
+	background: transparent;
+	block-size: 100%;
+	cursor: crosshair;
+	inline-size: 100%;
+	inset: 0;
+	margin: 0;
+	opacity: 0;
+	position: absolute;
+	touch-action: pan-y;
+	z-index: 2;
+}
+:is(.design-grid, .design-stacked > div, .design-mirror-plot):has(> .design-scrub:focus-visible) {
+	outline: 2px solid var(--design-ink);
+	outline-offset: 2px;
 }
 @media (orientation: landscape) {
 	.design-grid {
@@ -775,14 +870,31 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 		display: none !important;
 	}
 }
-.design-toolbar .design-control,
-.design-row-menu-trigger {
+.design-toolbar .design-control {
 	padding-inline: 8px;
 	border: 1px solid var(--design-rule);
 	border-radius: 0;
 	min-height: 28px;
 	background: var(--design-control);
 	font-size: 13px;
+}
+/* A row's menu is its … glyph, shown while the row is hovered or focused. */
+.design-row-menu-trigger {
+	align-items: center;
+	background: transparent;
+	border: 0;
+	border-radius: 0;
+	color: var(--design-secondary);
+	cursor: pointer;
+	display: inline-flex;
+	justify-content: center;
+	min-height: 44px;
+	min-width: 44px;
+	padding: 0;
+}
+.design-row-menu-trigger:focus-visible {
+	outline: 2px solid var(--design-ink);
+	outline-offset: -2px;
 }
 .design-metric-value,
 .design-plot-data strong,
@@ -874,10 +986,10 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 		position: absolute;
 		transform: translateY(-50%);
 	}
-	/* While the trigger shows it replaces the date under it, so the two never paint over each other. */
-	.design-action-row:hover > .design-row .design-row-date,
-	.design-action-row:focus-within > .design-row .design-row-date,
-	.design-action-row:has([data-menu-open]) > .design-row .design-row-date {
+	/* While the trigger shows it replaces the date or trailing text under it, so the two never paint over each other. */
+	.design-action-row:hover > .design-row :is(.design-row-date, .design-row-trailing),
+	.design-action-row:focus-within > .design-row :is(.design-row-date, .design-row-trailing),
+	.design-action-row:has([data-menu-open]) > .design-row :is(.design-row-date, .design-row-trailing) {
 		visibility: hidden;
 	}
 }
@@ -1197,8 +1309,7 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 .design-machine-charts .design-history-head {
 	display: none !important;
 }
-.design-machine-charts .design-grid,
-.design-machine-charts [role='slider'] {
+.design-machine-charts .design-grid {
 	height: 92px !important;
 }
 .design-machine-charts .design-axis {
@@ -1493,8 +1604,7 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 		box-sizing: border-box;
 		height: 210px;
 	}
-	.design-machine-charts .design-grid,
-	.design-machine-charts [role='slider'] {
+	.design-machine-charts .design-grid {
 		height: 120px !important;
 	}
 	.design-list-body [data-motion-key='machine'] .design-row-lead > .design-row-text {
@@ -1539,4 +1649,20 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	background: var(--design-control);
 	font-size: 13px;
 	text-decoration: none;
+}
+
+a.design-row {
+	color: inherit;
+	text-decoration: none;
+}
+
+/* A message's actions are plain text beside it, not boxed controls. */
+.design-message .design-button {
+	background: transparent !important;
+	border: 0 !important;
+	margin: 0 !important;
+	min-height: 0 !important;
+	padding: 0 !important;
+	text-decoration: underline;
+	text-underline-offset: 3px;
 }

@@ -48,18 +48,13 @@
 }
 
 .design-mirror-plot {
-	cursor: pointer;
 	display: flex;
 	flex-direction: column;
 	gap: 3px;
 	grid-column: -2;
 	grid-row: 1;
 	min-width: 0;
-}
-
-.design-mirror-plot:focus-visible {
-	outline: 2px solid var(--design-ink);
-	outline-offset: 2px;
+	position: relative;
 }
 
 .design-mirror-plot > svg {
@@ -102,4 +97,9 @@
 	.design-mirror-ticks > :nth-child(4) {
 		display: none;
 	}
+}
+
+.design-mirror[data-held] {
+	opacity: 0.4;
+	pointer-events: none;
 }
