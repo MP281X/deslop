@@ -1,17 +1,4 @@
-import {
-	Array,
-	Boolean,
-	Cause,
-	DateTime,
-	Function,
-	HashMap,
-	Match,
-	Option,
-	Predicate,
-	Schema,
-	Stream,
-	pipe
-} from 'effect'
+import {Array, Boolean, DateTime, Function, HashMap, Match, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -19,9 +6,10 @@ import type {View, Component} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
+import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, selection, shellApp} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
+import {isUnreachable} from '@deslop/runtime/client/snapshot'
 
 import {
 	TripsReads,
@@ -44,7 +32,6 @@ import {
 	definition,
 	update,
 	airportActions,
-	airportLinks,
 	deleteAction,
 	toolbarButton
 } from './workspace/screen.ts'
@@ -146,7 +133,6 @@ const Screen = definition.make({
 		}
 
 		return {
-			airportLinks: Array.flatMap(Option.toArray(Option.fromUndefinedOr(time)), airportLinks),
 			airportQuestion: model.airportQuestion,
 			board,
 			canSignOut: loaded && (Option.exists(AsyncResult.value(model.account), user => user.signOut) || read.signOut),
@@ -201,8 +187,8 @@ const Screen = definition.make({
 				pipe(
 					Option.fromUndefinedOr(read.problem),
 					Option.filter(problem => !isDeniedCause(problem)),
-					Option.map(problem => {
-						if (model.copyReady && Option.exists(Cause.findErrorOption(problem), isDropped)) {
+					Option.map(() => {
+						if (model.copyReady && model.copy === undefined && isUnreachable(model.account)) {
 							return 'No saved board on this device'
 						}
 						if (Option.isSome(read.accountFailure)) return 'Couldn’t load Trips'

@@ -163,8 +163,12 @@ export function shownBoard(model: {
 	const accountFailure = blockingFailure(model.account)
 	const problem = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
 	const live = Option.getOrUndefined(AsyncResult.value(model.board))
-	const unreachable = isUnreachable(model.account) || isUnreachable(model.board)
-	if (live === undefined && unreachable && model.copy !== undefined && !isDeniedCause(problem ?? Cause.empty)) {
+	if (
+		live === undefined &&
+		isUnreachable(model.account) &&
+		model.copy !== undefined &&
+		!isDeniedCause(problem ?? Cause.empty)
+	) {
 		return {accountFailure, local: true, problem: undefined, signOut: model.copy.signOut, snapshot: model.copy.board}
 	}
 	return {accountFailure, local: false, problem, signOut: false, snapshot: live}

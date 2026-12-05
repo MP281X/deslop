@@ -120,11 +120,6 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 				toolbar: {actions: [], choose: screen.toolbar.choose}
 			}) satisfies ListOptions<WebLeaf>['detail']
 	})
-	// The airport's links are links in the header, so they open in a new tab and can be copied; the rest are commands.
-	const detailActions = Array.filter(
-		screen.detailToolbar,
-		action => !Array.some(screen.airportLinks, link => link.id === action.id)
-	)
 	const connection = pipe(
 		Option.all({
 			connection: Option.fromUndefinedOr(screen.board?.connection),
@@ -142,7 +137,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 						host,
 						{
 							...screen,
-							toolbar: {actions: [...detailActions, ...screen.toolbar.actions], choose: screen.toolbar.choose}
+							toolbar: {actions: [...screen.detailToolbar, ...screen.toolbar.actions], choose: screen.toolbar.choose}
 						},
 						false,
 						screen.home?.next

@@ -346,23 +346,6 @@ export function toolbarButton<M>(action: ToolbarAction, onPress: M) {
 	return {action, messages: [{id: action.id, onPress}]} satisfies ToolbarItem<M>
 }
 
-// The way to an airport and a ride there, which the web header draws as links and the iPhone's toolbar as buttons.
-export function airportLinks(time: NonNullable<ReturnType<typeof airportTime>>) {
-	return [
-		...Option.toArray(
-			Option.map(Option.fromUndefinedOr(time.directions), href => ({
-				href,
-				id: 'directions',
-				label: 'Directions',
-				symbol: 'location' as const
-			}))
-		),
-		...Option.toArray(
-			Option.map(Option.fromUndefinedOr(time.ride), href => ({href, id: 'ride', label: 'Ride', symbol: 'car' as const}))
-		)
-	]
-}
-
 // The toolbar: the time sheet, and the links to the airport.
 export function airportActions<M>(
 	time: NonNullable<ReturnType<typeof airportTime>>,
@@ -374,8 +357,12 @@ export function airportActions<M>(
 			{disabled: pending, id: 'airport', label: 'Airport time', symbol: 'clock'},
 			press.open({airport: time.airport, city: time.city, minutes: time.minutes})
 		),
-		...Array.map(airportLinks(time), link =>
-			toolbarButton({id: link.id, label: link.label, symbol: link.symbol}, press.url(link.href))
+		// Links on the web, buttons in the iPhone's toolbar.
+		...Array.map(Option.toArray(Option.fromUndefinedOr(time.directions)), href =>
+			toolbarButton({href, id: 'directions', label: 'Directions', symbol: 'location'}, press.url(href))
+		),
+		...Array.map(Option.toArray(Option.fromUndefinedOr(time.ride)), href =>
+			toolbarButton({href, id: 'ride', label: 'Ride', symbol: 'car'}, press.url(href))
 		)
 	]
 }
