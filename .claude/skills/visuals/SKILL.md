@@ -8,7 +8,7 @@ description: 'Load before a preview or device tool call, an html_render, a proto
 ## Taste
 
 - **Once.** Each fact, logo and action appears once; no instructions, implied statements or table headers.
-- **Pictures over words.** A meaningful glyph, official logo ([svgl](https://svgl.app)) or real image replaces a label; one icon family, size and aligned column.
+- **Text is the fallback**, in apps and in what he reads: a chart, meaningful glyph, official logo ([svgl](https://svgl.app)), colour, position or real image replaces a word wherever it can; one icon family, size and aligned column.
 - **Colour** is identity or state, low chroma (row tints 8–18%); controls and marks stay ink. One louder accent, only on the action to tap.
 - **Canvas.** Rows sit on the canvas, split by space: no cards, containers or body dividers. Equal page gaps top and bottom, even gaps between blocks; nested corners concentric (inner radius = outer − border − padding).
 - **Dense.** Content fills the pane; bigger screens show more, not bigger. Everything he needs visible, what needs him first; one action inline, never a drawer, popup or "…"; infinite scroll.
