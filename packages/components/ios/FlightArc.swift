@@ -1,6 +1,6 @@
 import SwiftUI
 
-// A flight as a dashed arc from one airport to the other, a plane in glass sitting `progress` of the way along it and `label` under its top.
+// A flight as a dashed arc from one airport to the other, a plane in glass sitting `progress` of the way along it and `label` under its feet, where the plane never flies.
 struct FlightArc: View {
   let progress: Double
   let label: String
@@ -8,10 +8,11 @@ struct FlightArc: View {
   var body: some View {
     GeometryReader { geo in
       let width = geo.size.width
-      let height = geo.size.height
-      let start = CGPoint(x: 24, y: height - 6)
-      let end = CGPoint(x: width - 24, y: height - 6)
-      let peak = CGPoint(x: width / 2, y: -height * 0.55)
+      // The arc fills all but the label's line at the bottom.
+      let sky = geo.size.height - 20
+      let start = CGPoint(x: 24, y: sky - 6)
+      let end = CGPoint(x: width - 24, y: sky - 6)
+      let peak = CGPoint(x: width / 2, y: -sky * 0.55)
       // The quadratic Bézier's point and tangent at t, its weights typed once so Swift checks each sum quickly.
       let t = CGFloat(min(1, max(0, progress)))
       let u: CGFloat = 1 - t
@@ -36,7 +37,7 @@ struct FlightArc: View {
       Text(label)
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(.secondary)
-        .position(x: width / 2, y: height * 0.62)
+        .position(x: width / 2, y: sky + 8)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(label)

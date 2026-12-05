@@ -19,7 +19,7 @@ import type {PhoneHost, PhoneUi} from '#itinerary/iphone.ts'
 
 const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
 const ONE_LINE = {$type: 'lineLimit', limit: 1, reservesSpace: false}
-const ARC_HEIGHT = 84
+const ARC_HEIGHT = 104
 const TAP = [{$type: 'contentShape', shape: 'rectangle'}, {$type: 'onTapGesture'}]
 const TAPPABLE = [{$type: 'frame', height: 58}, ...TAP]
 
