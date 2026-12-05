@@ -210,7 +210,8 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 				.Stack<never>()
 				.key('activity')
 				.prop('spacing', 10)
-				.prop('modifiers', [{$type: 'frame', height: chartHeight}, ...dim])
+				// A held chart takes no drag, so old data never answers the finger.
+				.prop('modifiers', [{$type: 'frame', height: chartHeight}, ...dim, {$type: 'disabled', disabled: unread}])
 				.children(
 					system
 						.Column<never>()
