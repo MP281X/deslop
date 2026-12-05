@@ -130,10 +130,20 @@ function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], co
 	)
 }
 
+// What a read that failed says, with Retry.
+function failure(options: Parameters<typeof ScopeBoard>[1]) {
+	return [
+		options.system
+			.Text<never>()
+			.prop('text', options.screen.activityStatus ?? '')
+			.prop('modifiers', [{$type: 'font', textStyle: 'body'}]),
+		options.screen.retry(options.system.Button<never>().prop('label', 'Retry'), 'buttonPress')
+	]
+}
+
 export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen: ScopeScreen; system: ExpoUi}) {
 	if (options.screen.activity === undefined) {
 		const system = options.system
-		const status = options.screen.activityStatus
 		// A first read that failed says so and offers Retry; one still on its way shows a progress view.
 		return Frame(
 			h,
@@ -146,14 +156,8 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 					{$type: 'padding', all: 16}
 				])
 				.children(
-					Boolean.match(status === undefined, {
-						onFalse: () => [
-							system
-								.Text<never>()
-								.prop('text', status ?? '')
-								.prop('modifiers', [{$type: 'font', textStyle: 'body'}]),
-							options.screen.retry(system.Button<never>().prop('label', 'Retry'), 'buttonPress')
-						],
+					Boolean.match(options.screen.activityStatus === undefined, {
+						onFalse: () => failure(options),
 						onTrue: () =>
 							system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading activity'}])
 					})
@@ -336,6 +340,8 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 										.prop('spacing', 14)
 										.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
 										.children(
+											// A range that failed to read leaves the board of the last one in place, the failure above it.
+											options.screen.activityStatus !== undefined && failure(options),
 											total,
 											Boolean.match(quiet(board), {
 												onFalse: () => sections,

@@ -341,6 +341,20 @@ export function readsOnRoute(model: Model, route: ScopeRoute) {
 	return {overview: AsyncResult.initial()}
 }
 
+// What the model keeps of an activity read: the board of the last range stays, with its figures unread, while the chosen range is on its way or has failed.
+export function activityRead(model: Model, message: {readonly range: TimeFrame; readonly result: Model['activity']}) {
+	const held = AsyncResult.value(model.activity)
+	if (Option.isNone(held) || Option.isSome(AsyncResult.value(message.result))) {
+		return {activity: message.result, activityRange: message.range}
+	}
+	if (AsyncResult.isInitial(message.result)) return {}
+	if (AsyncResult.isFailure(message.result) && message.range !== model.activityRange) {
+		const previous = Option.map(held, AsyncResult.success)
+		return {activity: AsyncResult.failureWithPrevious(message.result.cause, {previous})}
+	}
+	return {activity: message.result, activityRange: message.range}
+}
+
 // A figure of the board, unread while the board still shows another range.
 export function figureText(unread: boolean, text: string) {
 	return Boolean.match(unread, {onFalse: Function.constant(text), onTrue: Function.constant('—')})

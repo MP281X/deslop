@@ -13,7 +13,7 @@ import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/tim
 
 import {CopyTrace, ScopeRoute, listedOf, rangeOf, tracePath, type Search} from '#reads'
 
-import {homeSearch, listSearch, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
+import {activityRead, homeSearch, listSearch, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {linksOf, operationHeading} from '#directory/screen.ts'
 import {
 	logSearch,
@@ -320,9 +320,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 			},
 			Activity: ($, message) => {
 				if (message.range !== rangeOf($.model.route.search)) return $.model
-				// The range just chosen has nothing to show until it answers, so the board of the last one stays.
-				if (AsyncResult.isInitial(message.result) && Option.isSome(AsyncResult.value($.model.activity))) return $.model
-				return $.evolve({activity: message.result, activityRange: message.range})
+				return $.evolve(activityRead($.model, message))
 			},
 			Back: $ => back($),
 			CopyFeedback: ($, message) => {
