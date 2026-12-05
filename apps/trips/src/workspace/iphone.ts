@@ -12,7 +12,7 @@ import {expoUi, hosted, systemRow} from '@deslop/components/native/expo-ui'
 import {unavailable} from '@deslop/components/native/navigation'
 import {Row} from '@deslop/components/native/swipe'
 import {NativeTheme} from '@deslop/components/native/theme'
-import {problemScreen, shellProblem} from '@deslop/components/shell'
+import {shellProblem} from '@deslop/components/shell'
 import {colors, hues, palettes, styles} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
@@ -71,15 +71,6 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 				const problem = shellProblem<PhoneHost, PhoneLeaf, View.Content<never>>(host, ui, screen)
 				if (problem !== undefined) {
 					return View.build(host.view.style({flex: 1}), [Hinge<never>(system, pose), problem])
-				}
-				if (screen.failure !== undefined) {
-					return View.build(host.view.style({flex: 1}), [
-						Hinge<never>(system, pose),
-						problemScreen<PhoneHost, PhoneLeaf, View.Content<never>>(host, ui, {
-							retry: screen.reload,
-							text: screen.failure
-						})
-					])
 				}
 
 				const alert =
@@ -205,18 +196,23 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 							onSome: found =>
 								Boolean.match(screen.local, {onFalse: Function.constUndefined, onTrue: () => () => found})
 						}),
+						// A first read that failed keeps the list and its rail, with the error and Retry inside.
 						state: Boolean.match(screen.loading, {
 							onFalse: () =>
-								Boolean.match(screen.stale || screen.local, {
-									onFalse: () => ({state: 'ready'}),
-									onTrue: () => ({
-										retry: screen.reload,
-										state: 'stale',
-										text: Boolean.match(screen.local, {
-											onFalse: Function.constant('Couldn’t refresh flights'),
-											onTrue: Function.constant('Last known board · Not current')
-										})
-									})
+								Option.match(Option.fromUndefinedOr(screen.failure), {
+									onNone: () =>
+										Boolean.match(screen.stale || screen.local, {
+											onFalse: () => ({state: 'ready'}),
+											onTrue: () => ({
+												retry: screen.reload,
+												state: 'stale',
+												text: Boolean.match(screen.local, {
+													onFalse: Function.constant('Couldn’t refresh flights'),
+													onTrue: Function.constant('Last known board · Not current')
+												})
+											})
+										}),
+									onSome: text => ({retry: screen.reload, state: 'failed', text})
 								}),
 							onTrue: () => ({state: 'loading'})
 						}),

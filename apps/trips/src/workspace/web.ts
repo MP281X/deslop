@@ -9,6 +9,7 @@ import {hues} from '@deslop/components/styles'
 import {ListDetail} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {HardFrame} from '@deslop/components/web/header'
+import {toolbarCommands} from '@deslop/components/web/palette'
 
 import type {TripsScreen} from '#app'
 
@@ -139,11 +140,14 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 						headingInBar: true,
 						list: {
 							...(quiet !== undefined && {empty: quiet}),
-							commands: Array.flatMap(screen.itinerary?.directory ?? [], group =>
-								Array.flatMap(group.rows, row =>
-									Option.toArray(Option.fromUndefinedOr(flightDestination(screen.selection, row)))
+							commands: [
+								...toolbarCommands(screen.toolbar, 'screen'),
+								...Array.flatMap(screen.itinerary?.directory ?? [], group =>
+									Array.flatMap(group.rows, row =>
+										Option.toArray(Option.fromUndefinedOr(flightDestination(screen.selection, row)))
+									)
 								)
-							),
+							],
 							leading: ui.image(host, {pixel: true, size: 22, source: MARK}),
 							rows: Option.match(Option.fromUndefinedOr(quiet), {
 								onNone: () =>
@@ -171,8 +175,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 									}),
 								onTrue: () => ({state: 'loading'})
 							}),
-							title: 'Trips',
-							toolbar: screen.toolbar
+							title: 'Trips'
 						},
 						selection: screen.selection,
 						sheet,
@@ -181,6 +184,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 				),
 			onTrue: () =>
 				ui.layout(host, {
+					commands: toolbarCommands(screen.toolbar, 'screen'),
 					content: TripsHome(host, ui, screen),
 					header: TripsHeader(host, screen, true, screen.home?.next),
 					sheet

@@ -52,6 +52,7 @@ export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next
 			)
 			.children(h.img.attrs({alt: '', src: MARK}), h.span.children('Trips')),
 		returnsHome: !home && screen.selection.id === undefined,
+		toolbar: screen.toolbar,
 		...Boolean.match(home, {
 			onFalse: Function.constant({}),
 			onTrue: () => ({
@@ -119,8 +120,9 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 			),
 		screen.when === 'upcoming' && home.next === undefined && BoardNote(h, 'upcoming', 'No upcoming flights'),
 		screen.when === 'past' && Array.isReadonlyArrayEmpty(shown) && BoardNote(h, 'past', 'No past flights'),
-		BoardCells(h, [
-			...Array.map(shown, row =>
+		BoardCells(
+			h,
+			Array.map(shown, row =>
 				h.li
 					.key(row.id)
 					.children(
@@ -133,18 +135,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 							trailing: h.span.style({color: TINT, fontWeight: '700'}).children(row.left)
 						})
 					)
-			),
-			!screen.local &&
-				h.li
-					.key('add')
-					.children(
-						ui.row(h, {
-							active: false,
-							cover: LogoTile(h, {symbol: 'plus', tint: TINT}),
-							item: {id: 'add', line: 'Paste text or add an image or PDF', title: 'Add booking'},
-							select: (el, event) => screen.paste(el, event)
-						})
-					)
-		])
+			)
+		)
 	])
 }

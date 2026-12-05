@@ -85,7 +85,11 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 					)
 				)
 		),
+		// A first read that failed keeps the rail and says so here, with Retry.
+		screen.failure !== undefined &&
+			unavailable(system, screen.failure, 'Retry', screen.reload).key('failed').prop('modifiers', [NO_SEPARATOR]),
 		home === undefined &&
+			screen.failure === undefined &&
 			system
 				.Progress<never>()
 				.key('loading')
