@@ -79,7 +79,7 @@ export const publicAccess: readonly Access[] = [
 		}),
 		surface: 'rpc people.account'
 	},
-	...Array.map(['sessions.watch', 'sessions.end'], name => ({
+	...Array.map(['sessions.watch', 'sessions.requests', 'sessions.end'], name => ({
 		app: 'auth',
 		callers: ['member'] as const,
 		surface: `rpc ${name}`
@@ -134,11 +134,10 @@ export const publicAccess: readonly Access[] = [
 		}),
 		surface: 'http POST /v1/github'
 	},
-	...Array.map(['telemetry.watch', 'telemetry.trace', 'telemetry.diagnostic', 'telemetry.searchLogs'], name => ({
-		app: 'scope',
-		callers: ['member'] as const,
-		surface: `rpc ${name}`
-	})),
+	...Array.map(
+		['telemetry.watch', 'telemetry.trace', 'telemetry.diagnostic', 'telemetry.searchLogs', 'activity.watch'],
+		name => ({app: 'scope', callers: ['member'] as const, surface: `rpc ${name}`})
+	),
 	...Array.map(
 		['list_operations', 'search_traces', 'read_trace', 'search_logs', 'measure_latency', 'check_ingestion'],
 		name => ({app: 'scope', callers: ['member'] as const, surface: `tool ${name}`})
