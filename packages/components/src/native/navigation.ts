@@ -319,12 +319,8 @@ export function noteSplit<M, R = never>(
 					onTrue: Function.constUndefined
 				})
 				// With a rail, the list's buttons yield to the icon and the slider in a short pose and fold into "More" first; the note's stay.
-				const frequent = Boolean.match(actions?.showDetail === true, {
-					onFalse: () =>
-						Boolean.match(Predicate.isNotUndefined(actions?.rail), {
-							onFalse: () => listToolbar?.actions ?? [],
-							onTrue: () => []
-						}),
+				const frequent = Boolean.match(actions?.showDetail === true || Predicate.isNotUndefined(actions?.rail), {
+					onFalse: () => listToolbar?.actions ?? [],
 					onTrue: () => toolbars.detail?.actions ?? []
 				})
 				const drawn = pipe(
