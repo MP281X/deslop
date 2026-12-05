@@ -55,6 +55,8 @@ struct KeyboardAccessory: ViewModifier, Record {
   }
 }
 
+private var keyboardWidth: CGFloat = 0
+
 // A button above the keyboard that lowers it, and a scroll that lowers it too: the field keeps its text. Always applied, so the list keeps its state when a field gains focus.
 struct KeyboardDismiss: ViewModifier, Record {
   func body(content: Content) -> some View {
@@ -75,6 +77,14 @@ struct KeyboardDismiss: ViewModifier, Record {
         guard let field = windows.lazy.compactMap(searchField(in:)).first, field.inputAccessoryView == nil else { return }
         field.inputAccessoryView = LowerKeyboardBar()
         field.reloadInputViews()
+      }
+      // A fold changes the keyboard's width under the button laid out for the old one: the keyboard builds its accessory again.
+      .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { note in
+        guard let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+        defer { keyboardWidth = frame.width }
+        guard keyboardWidth != 0, frame.width != keyboardWidth else { return }
+        let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows }.joined()
+        windows.lazy.compactMap(editedField(in:)).first?.reloadInputViews()
       }
   }
 }

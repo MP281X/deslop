@@ -399,6 +399,8 @@ export function noteSplit<M, R = never>(
 										onFalse: () =>
 											pose
 												.columns(split)
+												// The split is drawn anew when the Duo comes back from half open, so the columns it shows are kept here.
+												.prop('columnVisibility', pose.visibility)
 												.prop('modifiers', [
 													{
 														$type: 'listColumn',

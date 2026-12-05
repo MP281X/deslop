@@ -75,14 +75,18 @@
 
 .design-hard-figures {
 	display: flex;
-	flex: none;
+	flex: 0 1 auto;
 	margin: 0;
+	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: none;
 }
 
 .design-hard-figures > div {
 	align-items: baseline;
 	border-inline-end: 1px solid var(--design-outline);
 	display: flex;
+	flex: none;
 	gap: 10px;
 	padding: 14px 18px;
 }
@@ -103,7 +107,7 @@
 	white-space: nowrap;
 }
 
-/* The search is one cell: its field grows, its placeholder reads as the cell's label. */
+/* The search is one cell: its field grows, its placeholder reads as the cell's label, and it keeps room for the text being typed while the cells beside it scroll. */
 .design-hard-header .design-search {
 	align-items: center;
 	background: transparent;
@@ -112,7 +116,7 @@
 	flex: 0 1 320px;
 	margin: 0;
 	min-height: 46px;
-	min-width: 46px;
+	min-width: 144px;
 	padding-inline: 16px 0;
 }
 
@@ -307,6 +311,14 @@
 	border-inline-end: 0;
 }
 
+/* A header short of the full bar's width tightens its figures before anything is cut. */
+@container (width < 1024px) {
+	.design-hard-figures > div {
+		gap: 8px;
+		padding-inline: 12px;
+	}
+}
+
 /* A narrow header keeps the toggle, logo, figures and search, and folds the rest into its … cell. */
 @container (width < 720px) {
 	.design-hard-header > button:has(> img) > span {
@@ -339,18 +351,7 @@
 		font-size: 16px;
 	}
 
-	/* The figures scroll inside their cells and the search narrows, so the … cell stays on screen beside the back cell. */
-	.design-hard-figures {
-		flex: 0 1 auto;
-		min-width: 0;
-		overflow-x: auto;
-		scrollbar-width: none;
-	}
-
-	.design-hard-figures > div {
-		flex: none;
-	}
-
+	/* The search keeps its width and the figures scroll inside their cells, so the … cell stays on screen beside the back cell. */
 	.design-hard-header .design-search {
 		flex: 1 1 0;
 		padding-inline-start: 12px;

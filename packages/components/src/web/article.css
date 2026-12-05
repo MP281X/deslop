@@ -441,7 +441,12 @@
 .design-article-column {
 	display: grid;
 	gap: 10px;
+	grid-template-columns: minmax(0, 1fr);
 	min-width: 0;
+}
+
+.design-article-column > .design-detail-title {
+	overflow-wrap: anywhere;
 }
 
 .design-article-column > textarea {

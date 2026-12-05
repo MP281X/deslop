@@ -23,6 +23,8 @@ import {WorkspaceFrame, paneChildren, paneMoved, resized} from '#src/shared/mode
 import type {Absent, ListOptions, ListParts, PaneContent, PaneLeaf, PaneName} from '#src/shared/model.ts'
 
 const DIVIDER = 8
+// What the arrows walk: the menu's items and the filters a folded hard header carries into its … menu.
+const MENU_STOPS = '.design-menu-item:not(:disabled), .design-hard-filters :is(button, select):not(:disabled)'
 const COLUMN = {flex: '1', minHeight: '0', minWidth: '0'} as const
 
 export function watch<A>(install: (out: Queue.Queue<A, Cause.Done>) => () => void) {
@@ -497,7 +499,7 @@ export const NavigateMenu = Mount.makeStream(
 					trigger?.focus({preventScroll: true})
 					return
 				}
-				const items = Array.fromIterable(node.querySelectorAll<HTMLElement>('.design-menu-item:not(:disabled)'))
+				const items = Array.fromIterable(node.querySelectorAll<HTMLElement>(MENU_STOPS))
 				const at = pipe(
 					items,
 					Array.findFirstIndex(item => item === document.activeElement),
@@ -542,7 +544,7 @@ export const NavigateMenu = Mount.makeStream(
 			}
 			function onToggle(event: ToggleEvent) {
 				if (event.newState === 'open') {
-					node.querySelector<HTMLElement>('.design-menu-item:not(:disabled)')?.focus()
+					node.querySelector<HTMLElement>(MENU_STOPS)?.focus()
 					return
 				}
 				const anchor = MutableRef.get(returnTo)

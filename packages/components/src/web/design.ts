@@ -347,9 +347,13 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 		)
 }
 
-function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>>) {
-	// A closed sheet stays drawn, so closing can ease out as opening rose in.
-	const dialog = h.dialog.modal(options.open).on('cancel', Function.constUndefined, {preventDefault: 'always'})
+// A sheet over another is drawn inside the lower one's body, so the lower stays open under it.
+export function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>>) {
+	// A closed sheet stays drawn, so closing can ease out as opening rose in. A backdrop click asks to cancel, as Escape does.
+	const dialog = h.dialog
+		.modal(options.open)
+		.attr('closedby', 'any')
+		.on('cancel', Function.constUndefined, {preventDefault: 'always'})
 
 	return Boolean.match(options.pending === true, {
 		onFalse: () => options.dismiss(dialog, 'cancel'),

@@ -12,7 +12,7 @@ import type {RowOptions, StatusOptions} from '#src/shared/model.ts'
 import {ROW_DEPTH_STEP, RowModel} from '#src/shared/model.ts'
 import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
-const ROW_OPEN = 'design-open'
+export const ROW_OPEN = 'design-open'
 
 // A link row opens in place on a plain click, through its select; a modified or middle click and the browser's own menu keep the link's.
 const OpenRowLink = Mount.make('OpenDesignRowLink', {}, (link: HTMLElement) =>
@@ -34,6 +34,11 @@ const OpenRowLink = Mount.make('OpenDesignRowLink', {}, (link: HTMLElement) =>
 	)
 )
 
+// A link that opens its place through a select on a plain click.
+export function RowLink<M>(h: Html.H<M>, href?: string) {
+	return h.a.attr('href', href).onMount(OpenRowLink({}))
+}
+
 // A row, and for one with actions the menu a right click or key opens beside it.
 export function Row<M, R>(
 	h: Html.H<M>,
@@ -45,7 +50,7 @@ export function Row<M, R>(
 		onNone: () => h.div,
 		onSome: select =>
 			Boolean.match(options.href === undefined, {
-				onFalse: () => select(h.a.attr('href', options.href).onMount(OpenRowLink({})), ROW_OPEN, options.item.id),
+				onFalse: () => select(RowLink(h, options.href), ROW_OPEN, options.item.id),
 				onTrue: () => select(Button(h), 'click', options.item.id)
 			})
 	})
