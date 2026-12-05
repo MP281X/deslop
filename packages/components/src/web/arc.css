@@ -104,7 +104,16 @@
 	text-overflow: ellipsis;
 }
 
+/* Narrow: the label sits under the arc's feet, where the plane never flies. */
 @media (width < 720px) {
+	.design-arc-sky {
+		margin-bottom: 20px;
+	}
+
+	.design-arc-label {
+		top: calc(100% + 2px);
+	}
+
 	.design-arc-ends b {
 		font-size: 28px;
 		line-height: 32px;
