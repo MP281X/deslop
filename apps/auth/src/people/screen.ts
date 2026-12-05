@@ -70,6 +70,8 @@ export type AuthRow = {
 	session?: SessionLabel
 	answers?: readonly AdmissionItem[]
 	current?: boolean
+	// Its answer is on its way: the row shows progress and takes no more.
+	pending?: boolean
 }
 
 // A titled card of entries, or an untitled one.

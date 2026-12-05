@@ -190,18 +190,35 @@ export function indexOf(board: Board, slot: number) {
 	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < SLOTS)
 }
 
-// What the operations did at the index, the ones that failed first, then the ones with most runs.
+// The ones that failed first, then the ones with most runs.
+const busiest = pipe(
+	Order.flip(Order.Number),
+	Order.mapInput((use: Use) => use.failures),
+	Order.combine(Order.mapInput(Order.flip(Order.Number), (use: Use) => use.runs))
+)
+
+// What the operations did at the index, busiest first.
 export function rowsAt(board: Board, index: number) {
 	return pipe(
 		board.rows,
 		Array.map((row, at) => ({...row, ...(row.slots[index] ?? {...NONE, p50: Duration.zero}), at})),
-		Array.sort(
-			pipe(
-				Order.flip(Order.Number),
-				Order.mapInput((row: Use) => row.failures),
-				Order.combine(Order.mapInput(Order.flip(Order.Number), (row: Use) => row.runs))
-			)
-		)
+		Array.sort(busiest)
+	)
+}
+
+// The busiest operations of each app under that app's figures at the index; the apps stay in the order of the whole range's failures and runs, so scrubbing moves figures and never the groups.
+export function groupsAt(board: Board, index: number) {
+	const rows = Array.groupBy(rowsAt(board, index), row => row.app)
+	return pipe(
+		board.rows,
+		Array.groupBy(row => row.app),
+		Record.map(own => ({
+			failures: Number.sumAll(Array.flatMap(own, row => Array.map(row.slots, slot => slot.failures))),
+			runs: Number.sumAll(Array.flatMap(own, row => Array.map(row.slots, slot => slot.runs)))
+		})),
+		Record.toEntries,
+		Array.sortWith(entry => entry[1], busiest),
+		Array.map(entry => ({app: entry[0], rows: rows[entry[0]] ?? [], ...(board.moments[index]?.apps[entry[0]] ?? NONE)}))
 	)
 }
 

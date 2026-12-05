@@ -1,11 +1,11 @@
 import type {Native} from '@effect/ui-native'
-import {Pressable} from '@effect/ui-native/kit'
 
 import {Array, Boolean, Option, pipe} from 'effect'
 
-import {nativeStyle} from '@deslop/components/native/theme'
-import {colors, styles} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
+import type {ExpoUi} from '@deslop/components/native/expo-ui'
+import {neutralTint} from '@deslop/components/native/expo-ui'
+import {systemText} from '@deslop/components/native/recycled'
+import {palettes} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
 
@@ -14,60 +14,78 @@ import type {PhoneUi, Surface} from '#list/iphone.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {timelineView} from '#traces/iphone.ts'
 
-const ROW = {
-	alignItems: 'flex-start',
-	display: 'flex',
-	flexDirection: 'row',
-	gap: 12,
-	paddingBlock: 10,
-	paddingInline: 16
-} as const
+const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
 
-const CODE = {fontFamily: 'ui-monospace'} as const
-
-function logs(
-	host: Native.H<never>,
-	screen: ScopeScreen,
-	ui: PhoneUi,
-	scope: LogScope,
-	title: string,
-	page: ReturnType<typeof logRows>
-) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.previous) return []
-	const content = ui.view(host, {key: title}, [
-		...Array.map(page.entries, log =>
-			ui.view(host, {key: log.id, style: ROW}, [
-				ui.text(host, {...CODE, ...styles.line}, log.time),
-				ui.view(host, {style: {flex: 1, minWidth: 0}}, [
-					ui.text(
-						host,
-						{
-							...CODE,
-							...styles.line,
-							color: Boolean.match(log.failed, {onFalse: () => colors.ink, onTrue: () => colors.error})
-						},
-						log.text
+// A section of log entries, newest page first, which pages beneath it.
+function logs(screen: ScopeScreen, surface: Surface, scope: LogScope, title: string, page: ReturnType<typeof logRows>) {
+	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.previous && !page.loading) return []
+	const system: ExpoUi = surface.system
+	return [
+		system
+			.Column<never>()
+			.key(`logs:${scope}`)
+			.prop('alignment', 'leading')
+			.prop('spacing', 10)
+			.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000}])
+			.children(
+				systemText<never>(system, title, 'headline'),
+				Array.map(page.entries, log =>
+					system
+						.Column<never>()
+						.key(log.id)
+						.prop('alignment', 'leading')
+						.prop('spacing', 2)
+						.children(
+							system
+								.Text<never>()
+								.prop('text', log.time)
+								.prop('modifiers', [{$type: 'font', textStyle: 'caption'}, {$type: 'monospacedDigit'}, SECONDARY]),
+							system
+								.Text<never>()
+								.prop('text', log.text)
+								.prop('modifiers', [
+									{$type: 'font', textStyle: 'footnote'},
+									...Boolean.match(log.failed, {
+										onFalse: Array.empty,
+										onTrue: () => [
+											{$type: 'foregroundStyle', style: {color: palettes[surface.scheme].error, type: 'color'}}
+										]
+									})
+								])
+						)
+				),
+				page.loading &&
+					system
+						.Progress<never>()
+						.key('loading')
+						.prop('modifiers', [{$type: 'accessibilityLabel', label: `Loading ${title}`}]),
+				page.previous &&
+					screen.logPage(
+						system
+							.Button<never>()
+							.key('previous')
+							.prop('label', 'Previous logs')
+							.prop('modifiers', [{$type: 'buttonStyle', style: 'glass'}, neutralTint]),
+						'buttonPress',
+						scope,
+						'previous'
+					),
+				page.next &&
+					screen.logPage(
+						system
+							.Button<never>()
+							.key('next')
+							.prop('label', 'Next logs')
+							.prop('modifiers', [{$type: 'buttonStyle', style: 'glass'}, neutralTint]),
+						'buttonPress',
+						scope,
+						'next'
 					)
-				])
-			])
-		),
-		...Boolean.match(page.previous, {
-			onFalse: Array.empty,
-			onTrue: () => [
-				ui.button(host, {label: 'Previous logs', press: (el, event) => screen.logPage(el, event, scope, 'previous')})
-			]
-		}),
-		...Boolean.match(page.next, {
-			onFalse: Array.empty,
-			onTrue: () => [
-				ui.button(host, {label: 'Next logs', press: (el, event) => screen.logPage(el, event, scope, 'next')})
-			]
-		})
-	])
-	return [ui.section(host, title, content)]
+			)
+	]
 }
 
-// The chosen trace's waterfall; its headline is the pane's heading.
+// The chosen trace's waterfall with its logs beneath; its headline is the pane's heading.
 export function waterfallView(host: Native.H<never>, screen: ScopeScreen, ui: PhoneUi, surface: Surface) {
 	const detail: ScopeScreen['detail'] = screen.detail
 	if (detail.state === 'empty') return [ui.empty(host, {line: detail.text, mark: MARKS.scope})]
@@ -102,99 +120,117 @@ export function waterfallView(host: Native.H<never>, screen: ScopeScreen, ui: Ph
 				detail.chart,
 				Option.liftPredicate(chart => Array.isReadonlyArrayNonEmpty(chart.spans)),
 				Option.map(chart => {
-					const timeline = timelineView(surface.system, screen, surface.scheme, surface.timeline, chart, surface.flat)
+					const timeline = timelineView(screen, surface, chart)
 					if (surface.flat) return timeline
 					return ui.section(host, '', timeline)
 				})
 			),
 			() => ui.notice(host, 'No spans')
-		)
+		),
+		...logs(screen, surface, 'trace', 'Trace logs', detail.logs)
 	]
 }
 
-export function fieldsView(host: Native.H<never>, screen: ScopeScreen, ui: PhoneUi, scheme: Scheme) {
+// The chosen span's failure, attributes and logs, in the labelled rows of the system.
+export function fieldsView(screen: ScopeScreen, surface: Surface) {
 	if (screen.detail.state !== 'ready') return undefined
+	const system: ExpoUi = surface.system
+	const palette = palettes[surface.scheme]
+	const detail = screen.detail
 	return [
-		...Option.match(screen.detail.span, {
-			onNone: Array.empty,
+		...Option.match(detail.span, {
+			onNone: () =>
+				Boolean.match(detail.spanMissing || screen.diagnosticFailure, {
+					onFalse: () => [
+						system
+							.Progress<never>()
+							.key('span')
+							.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading span'}])
+					],
+					onTrue: Array.empty
+				}),
 			onSome: found => [
 				...Option.match(found.failure, {
 					onNone: Array.empty,
 					onSome: error => [
-						ui.section(
-							host,
-							'',
-							ui.view(host, {key: 'failure', style: ROW}, [
-								ui.chip(host, {problem: true, symbol: 'exclamationmark.circle'}),
-								ui.view(host, {style: {display: 'flex', flex: 1, flexDirection: 'column', gap: 3, minWidth: 0}}, [
-									ui.text(host, {...styles.title, fontWeight: '600'}, error.title),
-									ui.text(host, {...CODE, ...styles.line, color: colors.error}, error.message)
-								])
-							])
-						)
+						system
+							.Column<never>()
+							.key('failure')
+							.prop('alignment', 'leading')
+							.prop('spacing', 4)
+							.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000}])
+							.children(
+								system
+									.Stack<never>()
+									.prop('spacing', 6)
+									.children(
+										system
+											.Image<never>()
+											.prop('color', palette.error)
+											.prop('size', 15)
+											.prop('systemName', 'exclamationmark.circle'),
+										system
+											.Text<never>()
+											.prop('text', error.title)
+											.prop('modifiers', [
+												{$type: 'font', textStyle: 'headline'},
+												{$type: 'foregroundStyle', style: {color: palette.error, type: 'color'}}
+											])
+									),
+								systemText<never>(system, error.message, 'body')
+							)
 					]
 				}),
 				...Boolean.match(Array.isReadonlyArrayNonEmpty(found.fields), {
 					onFalse: Array.empty,
 					onTrue: () => [
-						ui.section(
-							host,
-							'Attributes',
-							ui.view(
-								host,
-								{key: 'attributes'},
-								Array.map(found.fields, (field, index) => {
-									const value = {...CODE, ...styles.line, color: colors.secondary, textAlign: 'right'} as const
-									return ui.view(host, {key: field.id}, [
-										...Boolean.match(index === 0, {
-											onFalse: () => [
-												ui.view(
-													host,
-													{decorative: true, style: {backgroundColor: colors.rule, height: 0.5, marginInline: 16}},
-													[]
-												)
-											],
-											onTrue: Array.empty
-										}),
-										ui.view(host, {style: {...ROW, flexWrap: 'wrap', rowGap: 4}}, [
-											ui.view(host, {style: {flexBasis: 200, flexGrow: 1, flexShrink: 1, minWidth: 0}}, [
-												ui.text(host, {...CODE, ...styles.line, color: colors.ink}, field.label)
-											]),
-											ui.view(host, {style: {flexBasis: 270, flexGrow: 1.35, flexShrink: 1, minWidth: 0}}, [
-												Option.match(Option.fromUndefinedOr(field.url), {
-													onNone: () => ui.text(host, value, field.value),
-													onSome: url =>
-														Pressable(host, {
-															element: screen.openLink(
-																screen.openLink(host.view, 'accessibilityTap', url),
-																'press',
+						system
+							.Column<never>()
+							.key('attributes')
+							.prop('alignment', 'leading')
+							.prop('spacing', 8)
+							.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000}])
+							.children(
+								systemText<never>(system, 'Attributes', 'headline'),
+								Array.map(found.fields, field =>
+									system
+										.Labeled<never>()
+										.key(field.id)
+										.prop('label', field.label)
+										.children(
+											system
+												.Slot<never>()
+												.prop('name', 'content')
+												.children(
+													Option.match(Option.fromUndefinedOr(field.url), {
+														onNone: () =>
+															system
+																.Text<never>()
+																.prop('text', field.value)
+																.prop('modifiers', [{$type: 'font', textStyle: 'body'}, SECONDARY]),
+														onSome: url =>
+															screen.openLink(
+																system
+																	.Button<never>()
+																	.prop('label', field.value)
+																	.prop('systemImage', 'arrow.up.right')
+																	.prop('modifiers', [{$type: 'buttonStyle', style: 'plain'}, neutralTint]),
+																'buttonPress',
 																url
-															),
-															props: {pressedStyle: {opacity: 0.68}}
-														})
-															.prop('accessible', true)
-															.prop('accessibilityRole', 'link')
-															.children(
-																host.text
-																	.style({...nativeStyle(scheme, value), textDecorationLine: 'underline'})
-																	.children(field.value)
 															)
-												})
-											])
-										])
-									])
-								})
+													})
+												)
+										)
+								)
 							)
-						)
 					]
 				})
 			]
 		}),
-		...Boolean.match(screen.detail.spanMissing, {
+		...Boolean.match(detail.spanMissing, {
 			onFalse: Array.empty,
-			onTrue: () => [ui.notice(host, 'No kept span has this locator')]
+			onTrue: () => [systemText<never>(system, 'No kept span has this locator', 'body')]
 		}),
-		...logs(host, screen, ui, 'span', 'Logs', screen.detail.spanLogs),
-		...logs(host, screen, ui, 'trace', 'Trace logs', screen.detail.logs)
+		...logs(screen, surface, 'span', 'Logs', detail.spanLogs)
 	]
 }

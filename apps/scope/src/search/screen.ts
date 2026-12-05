@@ -58,12 +58,13 @@ export const SourceBrowser = Component.define({
 		const text = String.trim($.model.value)
 		if (!$.model.logs || !String.isNonEmpty(text)) return []
 		return [
-			Subscription.make('Scope/SearchLogs', text, term =>
+			// A new app or time frame reads again, the text and the results kept until it answers.
+			Subscription.make('Scope/SearchLogs', `${$.props.range}:${$.props.app ?? ''}:${text}`, () =>
 				observeRead(
 					ScopeReads.useSync(reads =>
-						reads.sourceLogs({app: Option.fromUndefinedOr($.props.app), range: $.props.range, text: term})
+						reads.sourceLogs({app: Option.fromUndefinedOr($.props.app), range: $.props.range, text})
 					),
-					result => Message.Read({result, text: term})
+					result => Message.Read({result, text})
 				)
 			)
 		]

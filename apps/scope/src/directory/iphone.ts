@@ -1,37 +1,36 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, String} from 'effect'
+import {Array, Boolean, Function, Option, String, pipe} from 'effect'
 
-import type {Selection} from '@deslop/components/model'
+import type {Selection, SheetOptions} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
-import {hosted} from '@deslop/components/native/expo-ui'
+import {hosted, neutralTint} from '@deslop/components/native/expo-ui'
 import {systemText} from '@deslop/components/native/recycled'
+import {LogoTile} from '@deslop/components/native/tile'
+import {palettes} from '@deslop/components/styles'
+import type {Tone} from '@deslop/components/styles'
+import {clockOf} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
 import {sourceFilters} from './screen.ts'
 
-import {sourceMark} from '#activity/screen.ts'
+import {appTile} from '#activity/iphone.ts'
+import {appTextColor} from '#activity/screen.ts'
 import type {PhoneLeaf, PhoneUi, Surface} from '#list/iphone.ts'
 import {problemDot, rangeLabel} from '#operations/screen.ts'
+import type {SourceLog} from '#telemetry/contract.ts'
 
-function letterChip(host: Native.H<never>, ui: PhoneUi, name: string) {
-	return ui.chip(host, {text: String.toUpperCase(String.slice(name, 0, 1))})
-}
-
-// A section of rows the list draws natively.
-function listSection(system: ExpoUi, host: Native.H<never>, key: string, title: string, rows: readonly PhoneLeaf[]) {
-	return system
-		.Section<never>()
-		.key(key)
-		.prop('title', title)
-		.children(
-			system
-				.Slot<never>()
-				.prop('name', 'content')
-				.children(Array.map(rows, row => hosted(host, system, row)))
-		)
-}
+const GLYPHS = {
+	debug: 'ladybug',
+	error: 'exclamationmark.octagon.fill',
+	info: 'info.circle',
+	trace: 'text.alignleft',
+	warn: 'exclamationmark.triangle.fill'
+} satisfies Record<SourceLog['level'], string>
+// The severities that stand out from the rest, which are quiet.
+const TONES: Partial<Record<SourceLog['level'], Tone>> = {error: 'error', warn: 'warning'}
+const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
 
 // A figure column, or with a heading the header over the columns.
 function columns(system: ExpoUi, count: string, latency: string, heading?: string) {
@@ -56,49 +55,113 @@ function columns(system: ExpoUi, count: string, latency: string, heading?: strin
 		)
 }
 
-// The tile above the list: the chosen app and the time frame, opening the apps to choose from.
-export function picker(host: Native.H<never>, screen: ScopeScreen, ui: PhoneUi) {
-	const source = screen.directorySource ?? 'All apps'
-	return ui.section(
-		host,
-		'',
-		ui.row(host, {
-			active: false,
-			chevron: 'down',
-			cover: letterChip(host, ui, source),
-			item: {id: 'apps', line: rangeLabel(screen.range), title: source},
-			select: screen.openPicker
-		})
-	)
-}
-
-export function pickerSheet(host: Native.H<never>, screen: ScopeScreen, ui: PhoneUi) {
-	if (!screen.picking) return undefined
-	return {
-		body: [
-			ui.section(
-				host,
-				'',
-				ui.view(
-					host,
-					{key: 'apps'},
+// The directory's controls above its rows: the app to read, in the system's menu of the apps, and what to search.
+export function directoryTop(surface: Surface, screen: ScopeScreen) {
+	const system: ExpoUi = surface.system
+	const name: string = screen.directorySource ?? 'All apps'
+	return system
+		.Stack<never>()
+		.key('directory-top')
+		.prop('spacing', 8)
+		.children(
+			system
+				.Menu<never>()
+				.key('apps')
+				.prop('label', name)
+				.prop('modifiers', [{$type: 'accessibilityLabel', label: `App: ${name}`}, neutralTint])
+				.children(
+					system
+						.Slot<never>()
+						.prop('name', 'label')
+						.children(
+							system
+								.Stack<never>()
+								.prop('spacing', 10)
+								.children(
+									Option.match(Option.fromUndefinedOr(screen.directorySource), {
+										onNone: () =>
+											LogoTile<never>(system, {
+												scheme: surface.scheme,
+												symbol: 'square.grid.2x2',
+												tint: palettes[surface.scheme].ink
+											}),
+										onSome: app => appTile(system, surface.scheme, app, surface.apps)
+									}),
+									systemText<never>(system, name, 'headline'),
+									system
+										.Image<never>()
+										.prop('systemName', 'chevron.up.chevron.down')
+										.prop('modifiers', [{$type: 'font', textStyle: 'footnote', weight: 'semibold'}, SECONDARY])
+								)
+						),
 					Array.map(sourceFilters(screen), app =>
-						ui.row(host, {
-							active: app.active,
-							cover: letterChip(host, ui, app.name),
-							item: {id: app.id, line: '', title: app.name},
-							select: screen.pickApp
-						})
+						screen.pickApp(
+							system
+								.Button<never>()
+								.key(app.id)
+								.prop(
+									'label',
+									Boolean.match(app.id === 'all-apps', {onFalse: () => app.name, onTrue: Function.constant('All apps')})
+								)
+								.prop(
+									'systemImage',
+									Boolean.match(app.active, {onFalse: Function.constUndefined, onTrue: Function.constant('checkmark')})
+								),
+							'buttonPress',
+							app.id
+						)
+					)
+				),
+			system.Spacer<never>(),
+			system
+				.Menu<never>()
+				.key('mode')
+				.prop(
+					'label',
+					Boolean.match(surface.filter.logs, {
+						onFalse: Function.constant('Operations'),
+						onTrue: Function.constant('Logs')
+					})
+				)
+				.prop(
+					'systemImage',
+					Boolean.match(surface.filter.logs, {
+						onFalse: Function.constant('list.bullet'),
+						onTrue: Function.constant('text.alignleft')
+					})
+				)
+				.prop('modifiers', [neutralTint])
+				.children(
+					Array.map([false, true], logs =>
+						surface.filter.changeMode(
+							system
+								.Button<never>()
+								.key(Boolean.match(logs, {onFalse: Function.constant('operations'), onTrue: Function.constant('logs')}))
+								.prop(
+									'label',
+									Boolean.match(logs, {onFalse: Function.constant('Operations'), onTrue: Function.constant('Logs')})
+								)
+								.prop(
+									'systemImage',
+									Boolean.match(logs === surface.filter.logs, {
+										onFalse: Function.constUndefined,
+										onTrue: Function.constant('checkmark')
+									})
+								),
+							'buttonPress',
+							logs
+						)
 					)
 				)
-			),
-			ui.button(host, {label: 'Close', press: screen.closePicker})
-		],
-		dismiss: screen.closePicker,
-		height: 0.5,
-		label: 'Apps',
-		open: true
-	} as const
+		)
+}
+
+export function directoryEmptyLine(screen: ScopeScreen) {
+	const range = rangeLabel(screen.range)
+	return Option.match(Option.fromUndefinedOr(screen.directorySource), {
+		onNone: () => `No operations in the ${range}`,
+		onSome: name => `No traces for ${name} in the ${range}`
+	})
 }
 
 // The operations: with the Duo flat, plain rows; otherwise each row's figures beside it under a header.
@@ -113,6 +176,7 @@ export function operationSection(
 	const rows = Array.map(operations, row =>
 		ui.row(host, {
 			active: row.item.id === activeId,
+			cover: appTile(surface.system, surface.scheme, row.key.app, surface.apps),
 			item: {
 				...row.item,
 				...Boolean.match(surface.flat, {onFalse: () => ({}), onTrue: () => ({line: ''})}),
@@ -120,32 +184,170 @@ export function operationSection(
 			},
 			...Boolean.match(surface.flat, {
 				onFalse: () => ({trailing: columns(surface.system, row.count, row.latency)}),
-				onTrue: () =>
-					Option.match(Option.fromUndefinedOr(sourceMark(row.key.app)), {
-						onNone: () => ({cover: letterChip(host, ui, row.key.app)}),
-						onSome: source => ({logo: source})
-					})
+				onTrue: () => ({})
 			}),
 			select: screen.selection.select
 		})
 	)
 	if (surface.flat) return ui.view(host, {key: 'operations'}, rows)
-	return listSection(surface.system, host, 'operations', '', [
-		columns(surface.system, 'Failures / total', 'p50', 'Operations'),
-		...rows
-	])
+	return surface.system
+		.Section<never>()
+		.key('operations')
+		.prop('title', '')
+		.children(
+			surface.system
+				.Slot<never>()
+				.prop('name', 'content')
+				.children(
+					Array.map([columns(surface.system, 'Failures / total', 'p50', 'Operations'), ...rows], row =>
+						hosted(host, surface.system, row)
+					)
+				)
+		)
 }
 
-// The chosen operation's traces, below its operations.
-export function traceSection(host: Native.H<never>, system: ExpoUi, screen: ScopeScreen, ui: PhoneUi, active: boolean) {
-	if (!Array.isReadonlyArrayNonEmpty(screen.traces)) return undefined
-	return listSection(
-		system,
-		host,
-		'traces',
-		'Traces',
-		Array.map(screen.traces, item =>
-			ui.row(host, {active: active && item.id === screen.activeTrace, item, select: screen.selection.select})
+// The opened operation over its runs: its app's tile, its name and how it ran.
+export function runsHeading(surface: Surface, screen: ScopeScreen) {
+	if (screen.operationHeading === undefined) return undefined
+	const system: ExpoUi = surface.system
+	const palette = palettes[surface.scheme]
+	function figure(text: string, color: string) {
+		return system
+			.Text<never>()
+			.prop('text', text)
+			.prop('modifiers', [
+				{$type: 'monospacedDigit'},
+				{$type: 'font', textStyle: 'subheadline'},
+				{$type: 'foregroundStyle', style: {color, type: 'color'}}
+			])
+	}
+	return system
+		.Stack<never>()
+		.key('operation')
+		.prop('alignment', 'center')
+		.prop('spacing', 10)
+		.prop('modifiers', [{$type: 'accessibilityElement', children: 'combine'}])
+		.children(
+			appTile(system, surface.scheme, screen.operationHeading.app, surface.apps),
+			system
+				.Column<never>()
+				.prop('alignment', 'leading')
+				.prop('spacing', 2)
+				.children(
+					system
+						.Text<never>()
+						.prop('text', screen.operationHeading.name)
+						.prop('modifiers', [
+							{$type: 'font', textStyle: 'headline'},
+							{$type: 'lineLimit', limit: 2}
+						]),
+					system
+						.Text<never>()
+						.prop('text', `${screen.operationHeading.app} · ${screen.operationHeading.side}`)
+						.prop('modifiers', [{$type: 'font', textStyle: 'subheadline'}, SECONDARY, {$type: 'lineLimit', limit: 1}])
+				),
+			system.Spacer<never>(),
+			system
+				.Column<never>()
+				.prop('alignment', 'trailing')
+				.prop('spacing', 2)
+				.children(
+					figure(
+						screen.operationHeading.runsLabel,
+						appTextColor(surface.scheme, screen.operationHeading.app, surface.apps)
+					),
+					figure(
+						screen.operationHeading.failuresLabel,
+						Boolean.match(screen.operationHeading.failures > 0, {
+							onFalse: () => palette.secondary,
+							onTrue: () => palette.error
+						})
+					)
+				)
 		)
+}
+
+// The opened operation's runs in the overview's order, the chosen one marked beside the trace.
+export function runsSection(host: Native.H<never>, ui: PhoneUi, screen: ScopeScreen, activeId: Selection['id']) {
+	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return ui.notice(host, `No runs in the last ${screen.range}`)
+	return Array.map(screen.runs, item =>
+		ui.row(host, {active: item.id === activeId, item, select: screen.selection.select})
 	)
+}
+
+// What the log search found: a row for each entry, its severity first, which opens its trace or, with none, its context.
+export function logResults(host: Native.H<never>, ui: PhoneUi, surface: Surface, screen: ScopeScreen, query: string) {
+	if (query === '') return ui.notice(host, 'Search log text')
+	if (surface.filter.failed) return ui.notice(host, 'Couldn’t search logs', screen.retry)
+	if (surface.filter.loading) return ui.skeleton(host)
+	if (Array.isReadonlyArrayEmpty(surface.filter.rows)) return ui.notice(host, 'No matching logs')
+	return Array.map(surface.filter.rows, row =>
+		ui.row(host, {
+			active: false,
+			cover: surface.system
+				.Image<never>()
+				.prop('size', 18)
+				.prop('systemName', GLYPHS[row.level])
+				.prop('modifiers', [
+					{$type: 'accessibilityLabel', label: row.level},
+					{$type: 'frame', width: 30},
+					{
+						$type: 'foregroundStyle',
+						style: {
+							color: Option.match(Option.fromUndefinedOr(TONES[row.level]), {
+								onNone: () => palettes[surface.scheme].secondary,
+								onSome: tone => palettes[surface.scheme][tone]
+							}),
+							type: 'color'
+						}
+					}
+				]),
+			item: {
+				id: `log:${row.id}`,
+				line: pipe(
+					[
+						clockOf(row.time, 'millisecond'),
+						Option.match(row.spanName, {onNone: () => row.operation, onSome: name => `${name} · ${row.operation}`})
+					],
+					Array.filter(String.isNonEmpty),
+					Array.join(' · ')
+				),
+				title: row.message
+			},
+			select: (el, event) =>
+				Option.match(row.trace, {
+					onNone: () => surface.filter.inspect(el, event, row),
+					onSome: trace => screen.logTarget(el, event, trace, row.span)
+				})
+		})
+	)
+}
+
+// A log entry with its context, over the search.
+export function logSheet(
+	host: Native.H<never>,
+	ui: PhoneUi,
+	surface: Surface,
+	item: SourceLog
+): SheetOptions<PhoneLeaf> {
+	return {
+		body: [
+			ui.paragraph(host, item.message),
+			...ui.facts(host, {
+				values: [
+					{label: 'Time', value: clockOf(item.time, 'millisecond')},
+					{label: 'Level', value: String.capitalize(item.level)},
+					{label: 'Operation', value: item.operation},
+					...Option.toArray(Option.map(item.spanName, value => ({label: 'Span', value})))
+				]
+			})
+		],
+		dismiss: (el, event) => surface.filter.inspect(el, event),
+		label: item.operation,
+		open: true,
+		toolbar: {
+			actions: [{id: 'close', label: 'Close', symbol: 'xmark'}],
+			choose: (el, event) => surface.filter.inspect(el, event)
+		}
+	}
 }

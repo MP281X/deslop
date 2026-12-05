@@ -7,9 +7,11 @@ import {Dimensions} from 'react-native'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
+import {placedToolbar, signOutOf, withProfile} from '@deslop/components/native/navigation'
 import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
+import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -23,15 +25,16 @@ import {
 	boardOf,
 	countLabel,
 	figuresAt,
+	groupsAt,
 	indexOf,
 	latencyLabel,
+	MARKS,
 	momentLabel,
-	rowsAt,
+	quiet,
+	sourceMark,
 	ticksOf
 } from './screen.ts'
 import type {Board} from './screen.ts'
-
-import {MARKS, sourceMark} from '#activity/screen.ts'
 
 const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
 const TERTIARY = {$type: 'foregroundStyle', style: {hierarchical: 'tertiary', type: 'hierarchical'}}
@@ -60,6 +63,72 @@ function scaleText(system: ExpoUi, text: string, style: object) {
 		])
 }
 
+// An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
+export function appTile(system: ExpoUi, scheme: Scheme, app: string, apps: readonly string[]) {
+	return LogoTile<never>(system, {
+		...Option.match(Option.fromUndefinedOr(sourceMark(app)), {onNone: () => ({}), onSome: source => ({source})}),
+		scheme,
+		symbol: 'terminal',
+		tint: appTextColor(scheme, app, apps)
+	})
+}
+
+function figure(system: ExpoUi, text: string, style: object) {
+	return system
+		.Text<never>()
+		.prop('text', text)
+		.prop('modifiers', [{$type: 'monospacedDigit'}, style, NUMERIC])
+}
+
+type Content = Exclude<Native.NoTextInput<never>, readonly unknown[]>
+
+// The rail beside the content, which stays while the board loads or fails: the app's icon, a ring for the failures and the range.
+function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], content: Content, ring: number) {
+	return withProfile<never>(h, options.system, signOutOf(options.screen.toolbar), profile =>
+		h.view.style({flex: 1}).children(
+			options.system
+				.Host<never>()
+				.prop('colorScheme', options.scheme)
+				.style({flex: 1})
+				.children(
+					options.system.Navigation<never>().children(
+						placedToolbar<never>(
+							options.system,
+							Rail<never>(
+								options.system,
+								{
+									// The slider names a stop by its range; the toolbar's range choice carries it as `range:`.
+									choose: (el, event, idOf) =>
+										options.screen.toolbar.choose(el, event, payload => {
+											const id = idOf(payload)
+											if (Schema.is(TimeFrame)(id)) return `range:${id}`
+											return id
+										}),
+									icon: {id: 'operations', label: 'All operations', source: MARKS.scope},
+									rings: [{fill: ring, symbol: 'exclamationmark.triangle'}],
+									selected: pipe(
+										STOPS,
+										Array.findFirstIndex(stop => stop === options.screen.range),
+										Option.getOrElse(Function.constant(0))
+									),
+									stops: Array.map(STOPS, range => ({glyph: RANGE_GLYPHS[range], label: range}))
+								},
+								content
+							),
+							// The range is the rail's; only the account's menu stands in the bar.
+							{...options.screen.toolbar, actions: []},
+							'bottomBar',
+							undefined,
+							undefined,
+							profile
+						)
+					)
+				),
+			updateBar(h, options.system)
+		)
+	)
+}
+
 export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen: ScopeScreen; system: ExpoUi}) {
 	// The board draws the range's activity, or while a range just chosen loads the one of the range left.
 	const shown = pipe(
@@ -74,31 +143,30 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 		const system = options.system
 		const status = options.screen.activityStatus
 		// A first read that failed says so and offers Retry; progress is only for one still on its way.
-		return h.view.style({flex: 1}).children(
+		return Frame(
+			h,
+			options,
 			system
-				.Host<never>()
-				.prop('colorScheme', options.scheme)
-				.style({flex: 1})
+				.Column<never>()
+				.prop('spacing', 12)
+				.prop('modifiers', [
+					{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000},
+					{$type: 'padding', all: 16}
+				])
 				.children(
 					Boolean.match(status === undefined, {
-						onFalse: () =>
+						onFalse: () => [
 							system
-								.Column<never>()
-								.prop('spacing', 12)
-								.prop('modifiers', [
-									{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000},
-									{$type: 'padding', all: 16}
-								])
-								.children(
-									system
-										.Text<never>()
-										.prop('text', status ?? '')
-										.prop('modifiers', [{$type: 'font', size: 15}]),
-									options.screen.retry(system.Button<never>().prop('label', 'Retry'), 'buttonPress')
-								),
-						onTrue: () => system.Progress<never>()
+								.Text<never>()
+								.prop('text', status ?? '')
+								.prop('modifiers', [{$type: 'font', textStyle: 'body'}]),
+							options.screen.retry(system.Button<never>().prop('label', 'Retry'), 'buttonPress')
+						],
+						onTrue: () =>
+							system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading activity'}])
 					})
-				)
+				),
+			0
 		)
 	}
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
@@ -126,16 +194,17 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 				Option.getOrElse(() => board.peak)
 			)
 			const figures = figuresAt(board, index)
-			const operations = rowsAt(board, index)
+			const groups = groupsAt(board, index)
+			const count = Number.sumAll(Array.map(groups, group => group.rows.length))
 			const pane = Boolean.match(state.height > 0, {
 				onFalse: () => Dimensions.get('window').height * 0.85,
 				onTrue: Function.constant(state.height)
 			})
 			const chartHeight = pane * CHART_SHARE
-			const rowHeight = Number.clamp(
-				(pane - chartHeight - 22 - 14 * operations.length) / Number.max(operations.length, 1),
-				{maximum: 120, minimum: 64}
-			)
+			const rowHeight = Number.clamp((pane - chartHeight - 22 - 14 * count) / Number.max(count, 1), {
+				maximum: 96,
+				minimum: 56
+			})
 			const total = system
 				.Stack<never>()
 				.key('activity')
@@ -163,125 +232,125 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						state.pick
 					)
 				)
-			const rows = Array.map(operations, row => {
-				const color = appTextColor(options.scheme, row.app, board.apps)
-				const drawn = chart.rows[row.at]
-				const key = {app: row.app, name: row.name, runtime: row.runtime}
-				return options.screen.openOperation(
-					system
-						.Stack<never>()
-						.key(`${row.app}:${row.runtime}:${row.name}`)
-						.prop('alignment', 'center')
-						.prop('spacing', 10)
-						.prop('modifiers', [
-							{$type: 'frame', height: rowHeight},
-							{$type: 'contentShape', shape: 'rectangle'},
-							{$type: 'onTapGesture'}
-						])
-						.children(
-							LogoTile<never>(system, {
-								...Option.match(Option.fromUndefinedOr(sourceMark(row.app)), {
-									onNone: () => ({}),
-									onSome: source => ({source})
-								}),
-								scheme: options.scheme,
-								symbol: 'terminal',
-								tint: color
-							}),
-							system
-								.Column<never>()
-								.prop('alignment', 'leading')
-								.prop('spacing', 4)
-								.children(
-									system
-										.Stack<never>()
-										.prop('spacing', 6)
-										.prop('modifiers', [{$type: 'font', size: 14, weight: 'medium'}])
-										.children(
-											system.Text<never>().prop('text', row.name).prop('modifiers', [ONE_LINE]),
-											system.Spacer<never>(),
-											system
-												.Text<never>()
-												.prop('text', countLabel(row.runs))
-												.prop('modifiers', [
-													{$type: 'monospacedDigit'},
-													{$type: 'foregroundStyle', style: {color, type: 'color'}},
-													NUMERIC
-												]),
-											system
-												.Text<never>()
-												.prop('text', latencyLabel(row))
-												.prop('modifiers', [{$type: 'monospacedDigit'}, SECONDARY, NUMERIC])
-										),
-									MirrorChart<never>(
-										{down: drawn?.down ?? [], readouts, slots: board.moments.length, ticks: [], up: drawn?.up ?? []},
-										state.pick
-									)
-								)
-						),
-					'globalEvent',
-					key
-				)
-			})
-			return h.view.style({flex: 1}).children(
-				system
-					.Host<never>()
-					.prop('colorScheme', options.scheme)
-					.style({flex: 1})
+			const error = palettes[options.scheme].error
+			const sections = Array.map(groups, group => {
+				const color = appTextColor(options.scheme, group.app, board.apps)
+				const header = system
+					.Stack<never>()
+					.key(`app:${group.app}`)
+					.prop('alignment', 'center')
+					.prop('spacing', 10)
+					.prop('modifiers', [
+						{$type: 'padding', top: 6},
+						{$type: 'accessibilityElement', children: 'combine'}
+					])
 					.children(
-						system.Navigation<never>().children(
-							Rail<never>(
-								system,
-								{
-									// The slider names a stop by its range; the toolbar's range choice carries it as `range:`.
-									choose: (el, event, idOf) =>
-										options.screen.toolbar.choose(el, event, payload => {
-											const id = idOf(payload)
-											if (Schema.is(TimeFrame)(id)) return `range:${id}`
-											return id
-										}),
-									icon: {id: 'operations', label: 'All operations', source: MARKS.scope},
-									rings: [{fill: figures.ring, symbol: 'exclamationmark.triangle'}],
-									selected: pipe(
-										STOPS,
-										Array.findFirstIndex(stop => stop === options.screen.range),
-										Option.getOrElse(Function.constant(0))
+						appTile(system, options.scheme, group.app, board.apps),
+						system
+							.Text<never>()
+							.prop('text', group.app)
+							.prop('modifiers', [{$type: 'font', textStyle: 'headline'}, ONE_LINE]),
+						system.Spacer<never>(),
+						figure(system, `${countLabel(group.runs)} runs`, {$type: 'foregroundStyle', style: {color, type: 'color'}}),
+						figure(
+							system,
+							`${countLabel(group.failures)} failed`,
+							Boolean.match(group.failures > 0, {
+								onFalse: Function.constant(SECONDARY),
+								onTrue: () => ({$type: 'foregroundStyle', style: {color: error, type: 'color'}})
+							})
+						)
+					)
+				const rows = Array.map(group.rows, row => {
+					const drawn = chart.rows[row.at]
+					const key = {app: row.app, name: row.name, runtime: row.runtime}
+					// The row opens the operation, its chart too; a finger dragging across the chart only moves its rule.
+					return options.screen.openOperation(
+						system
+							.Column<never>()
+							.key(`${row.app}:${row.runtime}:${row.name}`)
+							.prop('alignment', 'leading')
+							.prop('spacing', 4)
+							.prop('modifiers', [
+								{$type: 'padding', leading: 40},
+								{$type: 'frame', height: rowHeight},
+								{$type: 'contentShape', shape: 'rectangle'},
+								{$type: 'onTapGesture'}
+							])
+							.children(
+								system
+									.Stack<never>()
+									.prop('spacing', 6)
+									.prop('modifiers', [
+										{$type: 'font', size: 14, weight: 'medium'},
+										{$type: 'frame', height: 24}
+									])
+									.children(
+										system.Text<never>().prop('text', row.name).prop('modifiers', [ONE_LINE]),
+										system.Spacer<never>(),
+										figure(system, countLabel(row.runs), {$type: 'foregroundStyle', style: {color, type: 'color'}}),
+										figure(system, latencyLabel(row), SECONDARY)
 									),
-									stops: Array.map(STOPS, range => ({glyph: RANGE_GLYPHS[range], label: range}))
-								},
-								state.measure(
+								MirrorChart<never>(
+									{
+										down: drawn?.down ?? [],
+										readouts,
+										scrubs: true,
+										slots: board.moments.length,
+										ticks: [],
+										up: drawn?.up ?? []
+									},
+									state.pick
+								)
+							),
+						'globalEvent',
+						key
+					)
+				})
+				return system
+					.Column<never>()
+					.key(group.app)
+					.prop('alignment', 'leading')
+					.prop('spacing', 6)
+					.children(header, rows)
+			})
+			return Frame(
+				h,
+				options,
+				state.measure(
+					system
+						.Column<never>()
+						.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}, {$type: 'onGeometryChange'}])
+						.children(
+							// A pull reads the activity again; the spinner holds until the read answers.
+							refreshing<never, never>(h, pulling(options.screen.pull, options.screen.pulling).list, bind => {
+								const scroll = system
+									.Scroll<never>()
+									.prop(
+										'modifiers',
+										Boolean.match(bind === undefined, {onFalse: () => [{$type: 'refreshable'}], onTrue: Array.empty})
+									)
+								return (bind?.(scroll) ?? scroll).children(
 									system
 										.Column<never>()
-										.prop('modifiers', [
-											{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000},
-											{$type: 'onGeometryChange'}
-										])
+										.prop('spacing', 14)
+										.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
 										.children(
-											// A pull reads the activity again; the spinner holds until the read answers.
-											refreshing<never, never>(h, pulling(options.screen.pull, options.screen.pulling).list, bind => {
-												const scroll = system
-													.Scroll<never>()
-													.prop(
-														'modifiers',
-														Boolean.match(bind === undefined, {
-															onFalse: () => [{$type: 'refreshable'}],
-															onTrue: Array.empty
-														})
-													)
-												return (bind?.(scroll) ?? scroll).children(
+											total,
+											Boolean.match(quiet(board), {
+												onFalse: () => sections,
+												onTrue: () =>
 													system
-														.Column<never>()
-														.prop('spacing', 14)
-														.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
-														.children(total, rows)
-												)
+														.Text<never>()
+														.prop('text', `No runs in the last ${options.screen.range}`)
+														.prop('modifiers', [SECONDARY])
 											})
 										)
 								)
-							)
+							})
 						)
-					),
-				updateBar(h, system)
+				),
+				figures.ring
 			)
 		}
 	})

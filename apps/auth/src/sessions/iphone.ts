@@ -1,41 +1,94 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, Schema, String, pipe} from 'effect'
+import {Boolean, Function, Option, pipe} from 'effect'
 
-import {Component, UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
 
-import type {Press} from '@deslop/components/model'
-import {systemConfirmation} from '@deslop/components/native/expo-ui'
+import {destructiveConfirmation} from '@deslop/components/components'
+import type {Components} from '@deslop/components/components'
+import type {PaneLeaf} from '@deslop/components/model'
+import {nativeComponents} from '@deslop/components/native/components'
+import {systemRow} from '@deslop/components/native/expo-ui'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
-import {systemText} from '@deslop/components/native/recycled'
-import {singleRow} from '@deslop/components/native/row-action'
+import {NO_SEPARATOR} from '@deslop/components/native/row-action'
+import {Row} from '@deslop/components/native/swipe'
 import {LogoTile} from '@deslop/components/native/tile'
-import {palettes} from '@deslop/components/styles'
+import {hues, palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
 import {sessionDescription} from './screen.ts'
 import type {SessionLabel} from './screen.ts'
 import {browserMarks} from './shared.ts'
 
-const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
-const ONE_LINE = {$type: 'lineLimit', limit: 1, reservesSpace: false}
+import type {ListedScreen} from '#identity/screen.ts'
+import type {AuthRow} from '#people/screen.ts'
 
-const Action = UiSchema.TaggedEnum({Ask: {}, Dismiss: {}})
-const Prompt = Component.define({message: Action, model: Schema.Boolean, name: 'SessionDevice', restore: false}).make({
-	init: Function.constFalse,
-	parts: (p, asking) => ({
-		ask: p.part((el, event: string) => el.on(event, Action.Ask())),
-		asking,
-		dismiss: p.part((el, event: string) => el.on(event, Action.Dismiss()))
-	}),
-	update: {Ask: $ => $.set(true), Dismiss: $ => $.set(false)}
-})
+export type PhoneHost = Native.H<never>
+export type PhoneLeaf = PaneLeaf<Native.NoTextInput<never>>
+export type PhoneUi = Components<PhoneHost, PhoneLeaf, View.Content<never>>
+// `ui` draws what a detail holds, each row its own list for the system's swipe; `list` draws the rows and sections of the list itself.
+export type Drawing = {
+	readonly h: PhoneHost
+	readonly list: PhoneUi
+	readonly scheme: Scheme
+	readonly system: ExpoUi
+	readonly ui: PhoneUi
+}
 
-function secondaryText(system: ExpoUi, text: string, size: number) {
-	return system
-		.Text<never>()
-		.prop('text', text)
-		.prop('modifiers', [{$type: 'font', size}, SECONDARY, ONE_LINE])
+// Auth's iPhone drawing, on the shared rows and messages; its list's rows and sections are the system's own.
+export function drawingOf(h: PhoneHost, scheme: Scheme, system: ExpoUi): Drawing {
+	const ui = nativeComponents<never>({hue: hues.auth, scheme, system})
+	const accent = palettes[scheme].accent.auth
+	return {
+		h,
+		list: {
+			...ui,
+			empty: (_host, options) => {
+				const empty = Option.match(Option.fromUndefinedOr(options.title), {
+					onNone: () => system.Unavailable<never>().prop('title', options.line),
+					onSome: title => system.Unavailable<never>().prop('title', title).prop('description', options.line)
+				}).prop('systemImage', 'tray')
+				if (options.press === undefined) return empty.prop('modifiers', [NO_SEPARATOR])
+				return options.press(
+					empty.prop('modifiers', [NO_SEPARATOR, {$type: 'contentShape', shape: 'rectangle'}, {$type: 'onTapGesture'}]),
+					'globalEvent'
+				)
+			},
+			notice: (_host, text, retry) =>
+				system
+					.Unavailable<never>()
+					.prop('title', text)
+					.prop('systemImage', 'exclamationmark.circle')
+					.children(
+						retry !== undefined &&
+							system
+								.Slot<never>()
+								.prop('name', 'actions')
+								.children(retry(system.Button<never>().prop('label', 'Retry'), 'buttonPress'))
+					),
+			row: (host, entry) =>
+				systemRow(
+					host,
+					system,
+					Row(host, entry, accent, scheme, 'list'),
+					entry,
+					true,
+					'trailing',
+					undefined,
+					entry.actions?.label
+				).key(entry.item.id),
+			section: (_host, title, content) => system.Section<never>().prop('title', title).children(content),
+			view: (_host, section, children) =>
+				system
+					.Slot<never>()
+					.key(section.key ?? 'section')
+					.prop('name', 'content')
+					.children(...children)
+		},
+		scheme,
+		system,
+		ui
+	}
 }
 
 // A session's logo on the neutral tile: the browser's own where it has one, else the kind of device it runs on.
@@ -64,115 +117,47 @@ export function SessionTile(
 	})
 }
 
-export function SessionsHeading(system: ExpoUi) {
-	return system
-		.Host<never>()
-		.prop('matchContentsVertical', true)
-		.children(
-			system
-				.Stack<never>()
-				.prop('alignment', 'firstTextBaseline')
-				.children(
-					systemText<never>(system, 'Browser sessions', 'title3'),
-					system.Spacer<never>(),
-					secondaryText(system, 'Last active', 12)
-				)
-		)
+// A session leads with its browser and device; swiping it or holding it offers to end it, and the one under way shows progress until it is gone.
+export function SessionRow(drawing: Drawing, ui: PhoneUi, screen: ListedScreen, row: AuthRow, session: SessionLabel) {
+	const current = row.current === true
+	const id = `end:${row.item.id}`
+	return ui.row(drawing.h, {
+		actions: Boolean.match(current || row.pending === true, {
+			onFalse: () => ({
+				choose: screen.chooseSession,
+				items: [{destructive: true, id, label: 'End session', symbol: 'xmark'}],
+				label: sessionDescription(session, current),
+				swipe: id
+			}),
+			onTrue: Function.constUndefined
+		}),
+		active: false,
+		cover: SessionTile(
+			drawing.system,
+			drawing.scheme,
+			session,
+			Boolean.match(current, {
+				onFalse: () => palettes[drawing.scheme].secondary,
+				onTrue: () => palettes[drawing.scheme].accent.auth
+			})
+		),
+		item: row.item,
+		...(row.pending === true && {trailing: drawing.system.Progress<never>()})
+	})
 }
 
-// One session: swipe to end it, after the system asks.
-export function SessionRow(
-	h: Native.H<never>,
-	system: ExpoUi,
-	options: {
-		readonly current: boolean
-		readonly end: Press
-		readonly id: string
-		readonly scheme: Scheme
-		readonly session: SessionLabel
-	}
-) {
-	const session = options.session
-	const palette = palettes[options.scheme]
-	return Prompt(h, {
-		key: options.id,
-		view: prompt => {
-			const swipe = system.Swipe<never>().children(
-				system
-					.Stack<never>()
-					.prop('spacing', 10)
-					.prop('modifiers', [{$type: 'padding', bottom: 6, top: 6}])
-					.children(
-						SessionTile(
-							system,
-							options.scheme,
-							session,
-							Boolean.match(options.current, {
-								onFalse: Function.constant(palette.secondary),
-								onTrue: Function.constant(palette.accent.auth)
-							})
-						),
-						system
-							.Column<never>()
-							.prop('alignment', 'leading')
-							.prop('spacing', 2)
-							.children(
-								systemText<never>(system, session.address, 'headline'),
-								secondaryText(
-									system,
-									pipe(
-										[session.browser, session.device !== 'Browser' && session.device],
-										Array.filter(String.isString),
-										Array.join(' · ')
-									),
-									12
-								)
-							),
-						system.Spacer<never>(),
-						(options.current || session.activity !== undefined) &&
-							system
-								.Column<never>()
-								.prop('alignment', 'trailing')
-								.prop('spacing', 2)
-								.children(
-									options.current && systemText<never>(system, 'This session', 'caption'),
-									session.activity !== undefined && secondaryText(system, session.activity, 12)
-								)
-					),
-				system
-					.Slot<never>()
-					.prop('name', 'actions')
-					.prop('extraProps', {allowsFullSwipe: false, edge: 'trailing'})
-					.children(
-						prompt.ask(
-							system
-								.Button<never>()
-								.prop('label', 'End session')
-								.prop('modifiers', [{$type: 'tint', tint: {color: palette.error, type: 'color'}}]),
-							'buttonPress'
-						)
-					)
-			)
-			return h.view.children(
-				system
-					.Host<never>()
-					.prop('matchContentsVertical', true)
-					.children(singleRow(h, system, swipe)),
-				systemConfirmation<never, never>(system, {
-					body: [],
-					confirmation: {
-						action: 'End session',
-						confirm: (el, event) => options.end(prompt.dismiss(el, event), event),
-						message: sessionDescription(session, options.current)
-					},
-					dismiss: prompt.dismiss,
-					label: Boolean.match(session.device === 'Browser', {
-						onFalse: () => `End ${session.device} session?`,
-						onTrue: Function.constant('End browser session?')
-					}),
-					open: prompt.asking
-				})
-			)
-		}
+// The question before a browser session ends, as the system's own alert.
+export function EndingSheet(drawing: Drawing, screen: ListedScreen) {
+	const asked = screen.ending
+	if (asked === undefined) return undefined
+	return destructiveConfirmation<PhoneHost, PhoneLeaf>(drawing.h, drawing.ui, {
+		action: 'End session',
+		confirm: (el, event) => screen.endSession(el, event, asked.id),
+		dismiss: screen.endingCancel,
+		label: 'End session?',
+		message: asked.description,
+		open: true,
+		pending: false,
+		pendingLabel: 'Ending…'
 	})
 }

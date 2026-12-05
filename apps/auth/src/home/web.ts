@@ -53,7 +53,9 @@ function Header<M>(h: Html.H<M>, screen: HomeScreen, shown: readonly {label: str
 			choose: screen.toolbar.choose,
 			items: Array.map(RANGES, range => ({checked: range === screen.home.range, id: range, label: range})),
 			label: 'Range'
-		}
+		},
+		// The home holds only the account's menu; the people filter belongs to the list.
+		toolbar: {...screen.toolbar, actions: Array.filter(screen.toolbar.actions, action => action.id === 'sign-out')}
 	})
 }
 
@@ -73,7 +75,9 @@ export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 	)
 	if (board === undefined) {
 		return BoardPage(h, Header(h, screen, NONE), [
-			home.loading && Array.isReadonlyArrayEmpty(notices) && BoardNote(h, 'loading', 'Loading…'),
+			home.loading &&
+				Array.isReadonlyArrayEmpty(notices) &&
+				h.progress.key('loading').attr('aria-label', 'Loading requests'),
 			...notices
 		])
 	}
@@ -126,6 +130,7 @@ export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 						watch: state.watch
 					})
 				),
+				!home.requested && h.progress.key('requests-loading').attr('aria-label', 'Loading requests'),
 				home.empty && BoardNote(h, 'empty', `No requests in the ${timeFrameLabel(home.range)}`),
 				Array.isReadonlyArrayEmpty(board.rows) && BoardNote(h, 'sessions', 'No browser sessions'),
 				BoardCells(

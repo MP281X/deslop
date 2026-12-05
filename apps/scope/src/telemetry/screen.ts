@@ -205,6 +205,8 @@ export function logRows(page?: ReturnType<typeof diagnosticOf>) {
 					}))
 			})
 		),
+		// A page is on its way: the first one, or one a click asked for.
+		loading: page !== undefined && AsyncResult.isInitial(page.result),
 		next: page !== undefined && Option.isSome(page.next),
 		previous: page !== undefined && Array.isReadonlyArrayNonEmpty(page.history)
 	}

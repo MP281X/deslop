@@ -10,13 +10,10 @@ import {Hinge} from '@deslop/components/native/duo'
 import {hosted, neutralTint} from '@deslop/components/native/expo-ui'
 import {systemText} from '@deslop/components/native/recycled'
 import {pulling} from '@deslop/components/native/refresh'
-import {nativeColor} from '@deslop/components/native/theme'
-import {colors} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
 
-import {MARKS, sourceMark} from '#activity/screen.ts'
-import {sourceFilters} from '#directory/screen.ts'
+import {MARKS} from '#activity/screen.ts'
 import type {PhoneList, Surface} from '#list/iphone.ts'
 import {spanKey} from '#telemetry/contract.ts'
 import {timelineOffset} from '#traces/iphone.ts'
@@ -24,7 +21,6 @@ import {detailHeading} from '#traces/screen.ts'
 
 // The Duo's list and detail: with a span chosen, beside the list or in a sheet over it, and the apps along the list's foot.
 export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: PhoneList, surface: Surface) {
-	const ring = nativeColor(surface.scheme, colors.outline)
 	const waterfall = paneChildren(options.detail?.content)
 	const body = Boolean.match(screen.detail.state === 'ready', {
 		onFalse: () => [
@@ -40,16 +36,8 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 		return [
 			surface.system
 				.Stack<never>()
-				.prop('modifiers', [
-					{$type: 'padding', all: 10},
-					{
-						$type: 'strokeBorder',
-						content: {color: ring, type: 'color'},
-						cornerRadius: 8,
-						shape: 'roundedRectangle',
-						style: {lineWidth: 3}
-					}
-				])
+				.key('span')
+				.prop('modifiers', [{$type: 'padding', all: 16}])
 				.children(
 					surface.system
 						.Column<never>()
@@ -78,7 +66,13 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 							'buttonPress'
 						)
 				),
-			...paneChildren(options.detail?.rail?.content)
+			surface.system
+				.Column<never>()
+				.key('fields')
+				.prop('alignment', 'leading')
+				.prop('spacing', 16)
+				.prop('modifiers', [{$type: 'padding', horizontal: 16}])
+				.children(paneChildren(options.detail?.rail?.content))
 		]
 	}
 	const inspected = inspect(true)
@@ -109,12 +103,12 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 					onFalse: () => ({
 						...options.list,
 						leading: undefined,
-						search: {
-							...surface.filter,
-							cancel: surface.filter.clear,
-							label: 'Search',
-							placeholder: surface.filter.label
-						}
+						...Option.match(Option.fromUndefinedOr(options.search), {
+							onNone: () => ({}),
+							onSome: filter => ({
+								search: {...filter, cancel: filter.clear, label: 'Search', placeholder: filter.label}
+							})
+						})
 					}),
 					onTrue: () => ({
 						...options.list,
@@ -145,69 +139,12 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 			{
 				duo: true,
 				duoArtwork: MARKS.scope,
-				duoListContent: {rows: Boolean.match(column, {onFalse: () => options.list.rows, onTrue: () => () => body})},
+				duoListContent: {
+					rows: Boolean.match(column, {onFalse: () => options.list.rows, onTrue: () => () => body}),
+					top: Boolean.match(column, {onFalse: () => options.list.top, onTrue: Function.constUndefined})
+				},
 				// The icon opens the overview again, as it opened this list from it.
 				duoRail: {choose: screen.toolbar.choose, icon: {id: 'overview', label: 'Overview', source: MARKS.scope}},
-				...(!column && {
-					duoListFooter: surface.system
-						.Scroll<never>()
-						.prop('axes', 'horizontal')
-						.prop('modifiers', [{$type: 'scrollIndicators', visibility: 'hidden'}])
-						.children(
-							surface.system
-								.Stack<never>()
-								.prop('spacing', 6)
-								.prop('modifiers', [{$type: 'padding', horizontal: 8, vertical: 4}, neutralTint])
-								.children(
-									Array.map(sourceFilters(screen), app => {
-										const mark = sourceMark(app.name)
-										return screen
-											.pickApp(surface.system.Button<never>(), 'buttonPress', app.id)
-											.key(app.id)
-											.prop('modifiers', [
-												{
-													$type: 'buttonStyle',
-													style: Boolean.match(app.active, {
-														onFalse: Function.constant('glass'),
-														onTrue: Function.constant('glassProminent')
-													})
-												},
-												{$type: 'accessibilityLabel', label: app.name},
-												...Boolean.match(app.active, {
-													onFalse: Array.empty,
-													onTrue: () => [{$type: 'accessibilityAddTraits', traits: ['isSelected']}]
-												}),
-												neutralTint
-											])
-											.children(
-												Boolean.match(mark === undefined, {
-													onFalse: () =>
-														surface.system.sourceImage<never>(mark ?? '', [
-															{$type: 'aspectRatio', contentMode: 'fit'},
-															{$type: 'frame', height: 19, width: 19}
-														]),
-													onTrue: () => systemText<never>(surface.system, app.name, 'caption')
-												})
-											)
-									}),
-									surface.filter.changeMode(
-										surface.system
-											.Button<never>()
-											.prop(
-												'label',
-												Boolean.match(surface.filter.logs, {
-													onFalse: Function.constant('Logs'),
-													onTrue: Function.constant('Operations')
-												})
-											)
-											.prop('modifiers', [{$type: 'buttonStyle', style: 'glass'}, neutralTint]),
-										'buttonPress',
-										!surface.filter.logs
-									)
-								)
-						)
-				}),
-				duoMenu: 'traces',
 				hideInitialPlaceholder: screen.hideInitialPlaceholder && !screen.interactiveRange,
 				refresh: pulling(screen.pull, screen.pulling),
 				rememberDetailScroll: true,
