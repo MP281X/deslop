@@ -43,7 +43,8 @@ function placed(screen: OpmScreen, pages: Pages, side: Pages[number]['side']) {
 	return {...spreadFrame(pages, screen.readerSize), single: undefined}[side]
 }
 
-function wrapped(h: Native.H<never>, key: string, place: ReturnType<typeof placed>) {
+// A hidden page still loads.
+function wrapped(h: Native.H<never>, key: string, place: ReturnType<typeof placed>, hidden = false) {
 	return h.view
 		.key(key)
 		.style({
@@ -51,6 +52,7 @@ function wrapped(h: Native.H<never>, key: string, place: ReturnType<typeof place
 			bottom: 0,
 			justifyContent: 'center',
 			left: place?.left ?? 0,
+			opacity: Boolean.match(hidden, {onFalse: Function.constant(1), onTrue: Function.constant(0)}),
 			position: 'absolute',
 			right: Boolean.match(place === undefined, {onFalse: Function.constUndefined, onTrue: Function.constant(0)}),
 			top: 0,
@@ -143,7 +145,7 @@ export function Reader(
 																h.view
 																	.style({height: screen.readerSize.height, width: screen.readerSize.width})
 																	.children(
-																		// While the turn decodes, the last page drawn whole stays beneath it.
+																		// While any page of the turn decodes, the last spread drawn whole stays, and the new pages wait unseen behind it.
 																		Array.map(turn.held, page =>
 																			wrapped(h, `held:${page.index}`, placed(screen, turn.held, page.side))
 																				.prop('accessibilityElementsHidden', true)
@@ -165,7 +167,8 @@ export function Reader(
 																			const wrapper = wrapped(
 																				h,
 																				`${screen.renderer}:${page.index}:${page.src}`,
-																				place
+																				place,
+																				Array.isReadonlyArrayNonEmpty(turn.held)
 																			).prop('accessibilityElementsHidden', !page.visible)
 																			if (page.failed) {
 																				return wrapper.children(

@@ -173,7 +173,7 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 								.key(turn.key)
 								.attrs({'data-turn': turn.key})
 								.children(
-									// While the turn decodes, the last page drawn whole stays beneath it.
+									// While any page of the turn decodes, the last spread drawn whole stays, and the new pages wait unseen behind it.
 									Array.isReadonlyArrayNonEmpty(turn.held) &&
 										paper(h, screen, turn.held)
 											.key('held')
@@ -197,6 +197,13 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 													h.div
 														.key(`${page.index}`)
 														.class('design-book-reader-leaf')
+														.attr(
+															'hidden',
+															Boolean.match(Array.isReadonlyArrayNonEmpty(turn.held), {
+																onFalse: Function.constUndefined,
+																onTrue: Function.constant('')
+															})
+														)
 														.attr('data-side', page.side)
 														.children(
 															Boolean.match(page.failed, {

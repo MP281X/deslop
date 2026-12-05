@@ -41,6 +41,12 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 		onTrue: Function.constUndefined
 	})
 	const read = noteRead(screen)
+	const opened = screen.detail !== undefined && read === undefined && !screen.composing
+	// The note's original link is a link in the header, so it opens in a new tab and can be copied; the rest are commands.
+	const noteActions = Array.map(screen.detailActions, action => {
+		if (action.menu === undefined) return action
+		return {...action, menu: Array.filter(action.menu, item => item.id !== 'open-link')}
+	})
 	const sheet = Option.match(Option.fromUndefinedOr(screen.deletion), {
 		onNone: () => {
 			const compose = ComposeSheet(h, screen)
@@ -143,6 +149,15 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 					),
 					// The logo opens every note, the glyphs narrow them to a source.
 					leading: StashMark(h, screen),
+					links: Boolean.match(opened, {
+						onFalse: Array.empty,
+						onTrue: () =>
+							Array.map(Option.toArray(Option.fromUndefinedOr(screen.detail?.link)), href => ({
+								href,
+								label: 'Open link',
+								symbol: 'link' as const
+							}))
+					}),
 					range: {
 						choose: screen.choose,
 						items: Array.map(screen.sources, source => {
@@ -162,10 +177,7 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 					toolbar: {
 						actions: [
 							...(cells.toolbar?.actions ?? []),
-							...Boolean.match(screen.detail !== undefined && read === undefined && !screen.composing, {
-								onFalse: Array.empty,
-								onTrue: () => screen.detailActions
-							})
+							...Boolean.match(opened, {onFalse: Array.empty, onTrue: () => noteActions})
 						],
 						choose: screen.choose
 					}
