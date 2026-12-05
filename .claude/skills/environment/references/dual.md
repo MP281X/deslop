@@ -8,7 +8,7 @@ Write as GitHub `MP281X` and GitLab `matteopaludgnach`. Saved preview tokens onl
 
 ## AWS
 
-The `aws` CLI reads Dual's resources and nothing else, whatever the role allows. An expired session of its [default profile](maintenance.md#aws-cli) needs `aws sso login --sso-session datapizza --use-device-code --no-browser`: give the user the autofill URL once and end the turn.
+The `aws` CLI reads Dual's resources; a write runs only after his "allow" for that command. An expired session of its [default profile](maintenance.md#aws-cli) needs `aws sso login --sso-session datapizza --use-device-code --no-browser`: give the user the autofill URL once and end the turn.
 
 ## Jira
 

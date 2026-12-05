@@ -9,7 +9,10 @@ Personal apps with one user, who also develops them.
 - **Proof.** Prove web views in the browser at these sizes: 3440×1440, 1920×1080, 1512×982 and the iPhone Duo folded (466×678), open (669×951), both rotated, and half-open; its Safari is 382 px wide folded. Prove iPhone views and native features (share extensions, push, Live Activities, the Dynamic Island, widgets) in the Duo Simulator, never the browser. A blocked proof, such as a missing tool or a failing signed build, is a fault to fix, not a "Not proven" line.
 - **Not wanted.** An AI wrapper package; a stdio bridge, container or OpenTelemetry Collector (apps send telemetry straight to Scope); MCP tools for apps agents don't need (Trips, OPM, Portfolio).
 - **Pull requests.** Once its walk and the main thread's pass are done and Verify passes on its head, rebased on the latest `main`, mark the PR ready.
-- **Design.** The apps are mostly view-only: data arrives by share or paste, never typed. Lead with data over time with one-tap ranges; use the Duo's rail on iPhone; Portfolio looks as it does on the web. Mock in the dark theme; ship both.
+- **Design.** The apps are mostly view-only: data arrives by share or paste, never typed. Lead with data over time, with the same one-tap ranges (10m, 1h, 24h, 7d, 30d) in every app. Mock in the dark theme; ship both.
+  - **iPhone:** the rail sits on the right, beside the Duo's own sidebar: app mark, ring gauges, a vertical range control, the profile at its foot; content has no title, header or footer. SwiftUI lists, sheets, forms and Swift Charts with white SF Symbols, search at the bottom, and a keyboard that always dismisses.
+  - **Web:** square cells split by 1 px rules, 32 px rows, mono labels; one header holds every control, the avatar last; no imitation of the Duo rail.
+  - **Portfolio** looks as it does on the web, without a rail.
 - **Tests.** Only our own logic, with Effect layer stand-ins. No UI, request or regression tests.
 
 ## Commands
