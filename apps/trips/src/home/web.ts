@@ -52,6 +52,7 @@ export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next
 				})
 			)
 			.children(h.img.attrs({alt: '', src: MARK}), h.span.children('Trips')),
+		links: Boolean.match(home, {onFalse: () => screen.airportLinks, onTrue: Function.constant([])}),
 		returnsHome: !home && screen.selection.id === undefined,
 		toolbar: screen.toolbar,
 		...Boolean.match(home, {

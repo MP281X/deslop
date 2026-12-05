@@ -6,6 +6,7 @@ import type {Absent} from '@deslop/components/model'
 import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
+import {isUnreachable} from '@deslop/runtime/client/snapshot'
 
 import type {FlightsError, ImportReceipt, ReadBoard, TicketSource} from './contract.ts'
 
@@ -153,7 +154,7 @@ export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, co
 	return copy
 }
 
-// The local board is readable through a dropped connection, but cannot offer any writes. It stands in only for a read that failed, never one still on its way.
+// The local board is readable through a dropped connection, but cannot offer any writes. It stands in only for a read that failed because the server can't be reached, never one still on its way or one that failed while it answers.
 export function shownBoard(model: {
 	account: AsyncResult.AsyncResult<unknown, unknown>
 	board: AsyncResult.AsyncResult<ReadBoard, unknown>
@@ -162,8 +163,8 @@ export function shownBoard(model: {
 	const accountFailure = blockingFailure(model.account)
 	const problem = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
 	const live = Option.getOrUndefined(AsyncResult.value(model.board))
-	const failed = AsyncResult.isFailure(model.account) || AsyncResult.isFailure(model.board)
-	if (live === undefined && failed && model.copy !== undefined && !isDeniedCause(problem ?? Cause.empty)) {
+	const unreachable = isUnreachable(model.account) || isUnreachable(model.board)
+	if (live === undefined && unreachable && model.copy !== undefined && !isDeniedCause(problem ?? Cause.empty)) {
 		return {accountFailure, local: true, problem: undefined, signOut: model.copy.signOut, snapshot: model.copy.board}
 	}
 	return {accountFailure, local: false, problem, signOut: false, snapshot: live}

@@ -5,6 +5,7 @@ import {clockIn} from '@deslop/runtime/shared/format'
 import {dateOf} from '#connections/shared.ts'
 import type {Flight, FlightList, FlightPhase, TrackingState, TravelTime} from '#flights/contract.ts'
 import {
+	airportByOf,
 	arrivalClockOf,
 	arrivalOf,
 	cityOf,
@@ -41,11 +42,11 @@ const PASS_PHASES: Partial<Record<FlightPhase, string>> = {
 
 export type BoardingPass = ReturnType<typeof boardingPass>
 
-// What the day asks of the traveller as plain facts: when to be at the airport, boarding, then the terminal, gate and seat; and a plane flying in late, which is not a fact but a warning.
-export function dayFacts(pass: BoardingPass) {
+// What the day asks of the traveller as plain facts: when to be at the airport (the one the screen shows), boarding, then the terminal, gate and seat; and a plane flying in late, which is not a fact but a warning.
+export function dayFacts(pass: BoardingPass, airport: BoardingPass['airportBy']) {
 	return {
 		facts: [
-			...Option.toArray(Option.fromUndefinedOr(pass.airportBy)),
+			...Option.toArray(Option.fromUndefinedOr(airport)),
 			{
 				label: Boolean.match(pass.boarding.estimated, {
 					onFalse: Function.constant('Boarding'),
@@ -136,8 +137,8 @@ export function boardingPass(
 			]
 		})
 	)
-	// The time to be at the airport by, how long is left, and the time it was before it moved.
-	const airportBy = pipe(
+	// The web's airport fact: the time to be at the airport by, how long is left, and the time it was before it moved.
+	const countdown = pipe(
 		Option.liftPredicate(day.hero, () => day.toAirport),
 		Option.map(hero => ({
 			label: hero.label,
@@ -150,6 +151,11 @@ export function boardingPass(
 				' · '
 			)
 		})),
+		Option.getOrUndefined
+	)
+	const airportBy = pipe(
+		{label: 'At the airport by', value: clockIn(airportByOf(flight), flight.from.timeZone)},
+		Option.liftPredicate(() => day.toAirport),
 		Option.getOrUndefined
 	)
 	const date = dateOf(flight)
@@ -185,6 +191,7 @@ export function boardingPass(
 				})
 			})
 		),
+		countdown,
 		date,
 		facts: pipe(
 			facts,

@@ -27,7 +27,7 @@ function place(host: PhoneHost, ui: PhoneUi, at: BoardingPass['from'], side: typ
 
 // The flight's pass, the same in every pose the Duo gives it: the airline and flight number as its one heading, how it stands, the route, the day's facts as plain rows, then the onward leg and who sits where.
 export function boardingPassView(host: PhoneHost, ui: PhoneUi, screen: TripsScreen, pass: BoardingPass) {
-	const day = dayFacts(pass)
+	const day = dayFacts(pass, pass.airportBy)
 	return [
 		ui.headline(host, {line: pass.line, title: `${pass.airline} · ${pass.flightNumber}`}),
 		...present(pass.status, state =>

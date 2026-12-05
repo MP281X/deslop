@@ -44,6 +44,7 @@ import {
 	definition,
 	update,
 	airportActions,
+	airportLinks,
 	deleteAction,
 	toolbarButton
 } from './workspace/screen.ts'
@@ -145,6 +146,7 @@ const Screen = definition.make({
 		}
 
 		return {
+			airportLinks: Array.flatMap(Option.toArray(Option.fromUndefinedOr(time)), airportLinks),
 			airportQuestion: model.airportQuestion,
 			board,
 			canSignOut: loaded && (Option.exists(AsyncResult.value(model.account), user => user.signOut) || read.signOut),

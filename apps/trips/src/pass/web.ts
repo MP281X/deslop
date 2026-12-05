@@ -65,7 +65,7 @@ export function timeSheet(host: WebHost, ui: WebUi, screen: TripsScreen, questio
 
 // The flight's pass: the airline and flight number as its one heading, how it stands, the route, the day's facts, then the onward leg and who sits where.
 export function boardingPassView(host: WebHost, ui: WebUi, screen: TripsScreen, pass: BoardingPass) {
-	const day = dayFacts(pass)
+	const day = dayFacts(pass, pass.countdown)
 	return [
 		host.article
 			.attr('aria-label', `${pass.airline} ${pass.flightNumber}`)
