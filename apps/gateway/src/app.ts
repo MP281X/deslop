@@ -134,14 +134,21 @@ const Screen = definition.make({
 				),
 				focus: p.part((el, event: string, focused: boolean) => el.on(event, Message.EntryFocused({focused}))),
 				focused: model.entryFocused,
-				// Where each key or server opens, for the web's links.
+				// Where each key or server opens from here, for the web's links: the full list stays behind it when it is open.
 				href: (item: DirectoryPane) =>
 					GatewayRoute.print(
 						GatewayRoute.Home({
-							search: DirectoryPane.match(item, {
-								Key: key => ({key: key.provider, period: range}),
-								Server: server => ({period: range, server: server.id})
-							})
+							search: {
+								...DirectoryPane.match(item, {
+									Key: key => ({key: key.provider, period: range}),
+									Server: server => ({period: range, server: server.id})
+								}),
+								list: pipe(
+									Option.liftPredicate(model.route, GatewayRoute.isAnyOf(['Home'])),
+									Option.flatMap(route => Option.fromUndefinedOr(route.search.list)),
+									Option.getOrUndefined
+								)
+							}
 						})
 					),
 				key: {...keyUsage, report: whenReady(keyUsage.value, value => keyChart(value, range))},

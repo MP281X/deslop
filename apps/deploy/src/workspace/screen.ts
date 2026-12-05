@@ -12,7 +12,7 @@ import {timeFrameDuration, DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop
 import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
 
 import {actionsOf, appDetail, freePorts, routeDepth, rowMenu, selectRoute} from '#app-detail/screen.ts'
-import {exposeSheet, reachAction, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
+import {Refused, exposeSheet, reachAction, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
 import {AppId, ItemId} from '#inventory/contract.ts'
 import {
 	absenceConfirmed,
@@ -61,6 +61,8 @@ export const Model = Schema.Struct({
 	implicitDetailVisible: Schema.Boolean,
 	interactiveHistory: Schema.optionalKey(Schema.Literal(true)),
 	logPane: Schema.Boolean,
+	// The hostname a refused Expose was typed with, for the next try at the same port.
+	refused: Schema.Option(Refused),
 	requested: Schema.Array(Acknowledgment),
 	route: DeployRoute,
 	signOutAccount: Schema.UndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)])),

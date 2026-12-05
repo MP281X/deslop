@@ -72,7 +72,8 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 	const ui = {
 		...base,
 		...readLayouts<never>(stale),
-		board: (host, current) => UsageHome(host, current, {logos, mark: icon}),
+		board: (host, current) =>
+			UsageHome(host, current, {logos, mark: icon, sheet: ledgerSheet(host, current, {...base, logos})}),
 		listDetail: (host, options) =>
 			ListDetail(host, {
 				...options,

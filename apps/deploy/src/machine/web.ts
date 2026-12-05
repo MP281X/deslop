@@ -9,6 +9,7 @@ import {remainderColor, systemColor, systemTextColor} from '@deslop/components/s
 import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
 import {HardHeader} from '@deslop/components/web/header'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {LogoTile} from '@deslop/components/web/tile'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -299,7 +300,7 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 										onNone: () => h.span.children(service.name),
 										onSome: item =>
 											screen.selection
-												.select(h.button.attr('type', 'button'), 'click', item.id)
+												.select(RowLink(h, screen.href(item.id)), ROW_OPEN, item.id)
 												.attr('title', service.name)
 												.children(service.name)
 									}),

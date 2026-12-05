@@ -34,7 +34,7 @@ import {
 } from './workspace/screen.ts'
 
 import {ReachInput} from '#exposures/contract.ts'
-import {exposureInput} from '#exposures/screen.ts'
+import {exposureInput, refusal, retried} from '#exposures/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
 import {ownerOf, rowsOf, runJob} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
@@ -79,6 +79,7 @@ const Screen = Component.define({
 		inventory: AsyncResult.initial(),
 		logPane: false,
 		metrics: AsyncResult.initial(),
+		refused: Option.none(),
 		requested: [],
 		route: $.props.route,
 		signOutAccount: undefined,
@@ -299,7 +300,13 @@ const Screen = Component.define({
 		OpenedExposure: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
 			return $.evolve({
-				dialog: Option.some(Dialog.cases.Expose.make({hostname: '', kind: message.kind, port: message.port}))
+				dialog: Option.some(
+					Dialog.cases.Expose.make({
+						hostname: retried($.model.refused, message.port),
+						kind: message.kind,
+						port: message.port
+					})
+				)
 			})
 		},
 		OpenedLogs: ($, message) => {
@@ -322,13 +329,18 @@ const Screen = Component.define({
 				closed: $.model.dialog,
 				dialog: Option.none(),
 				executing: false,
+				refused: Option.none(),
 				requested: Option.match(message.requested, {
 					onNone: () => $.model.requested,
 					onSome: request => acknowledge($.model.requested, request, $.props.now)
 				})
 			}),
 		OperationFailed: ($, message) =>
-			$.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: message.error})), executing: false}),
+			$.evolve({
+				dialog: Option.some(Dialog.cases.Failure.make({text: message.error})),
+				executing: false,
+				refused: pipe($.model.dialog, Option.filter(Dialog.isAnyOf(['Expose'])), Option.map(refusal))
+			}),
 		Range: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || $.model.route.search.range === message.range) return $.model
 			return $.evolve({...(message.native && {interactiveHistory: true})}).run(
