@@ -595,11 +595,11 @@ execFileSync('ffmpeg', [
 	strip
 ])
 
-// After's first frame, every element a step touched outlined in its kind's colour and numbered, the kinds named below.
+// After's first frame, every element a step touched outlined in its kind's colour and labelled with its step, the kinds named below.
 const coverage = `${base}-coverage.png`
 const f = after.scale
 const touched = after.steps
-	.map((step, index) => ({index, kind: step.kind ?? '', rect: (step.rect ?? []).map(v => Math.round(v * f))}))
+	.map((step, index) => ({index, kind: step.kind ?? '', label: step.label, rect: (step.rect ?? []).map(v => Math.round(v * f))}))
 	.filter(touch => touch.rect.length === 4 && touch.kind in KINDS)
 const kinds = [...new Set(touched.map(touch => touch.kind))]
 const size = Math.round(13 * f)
@@ -607,7 +607,7 @@ const band = Math.round(32 * f)
 const marked = [
 	...touched.flatMap(touch => [
 		`drawbox=x=${touch.rect[0]}:y=${touch.rect[1]}:w=${touch.rect[2] - touch.rect[0]}:h=${touch.rect[3] - touch.rect[1]}:color=${KINDS[touch.kind]}:t=${Math.round(2 * f)}`,
-		`drawtext=font=sans:fontsize=${size}:fontcolor=${FOREGROUND}:box=1:boxcolor=${KINDS[touch.kind]}:boxborderw=${Math.round(3 * f)}:x=${touch.rect[0] + Math.round(5 * f)}:y=${touch.rect[1] + Math.round(5 * f)}:textfile=${text(`n${touch.index}`, String(touch.index + 1))}`
+		`drawtext=font=sans:fontsize=${size}:fontcolor=${FOREGROUND}:box=1:boxcolor=${KINDS[touch.kind]}:boxborderw=${Math.round(3 * f)}:x=${touch.rect[0] + Math.round(5 * f)}:y=${touch.rect[1] + Math.round(5 * f)}:textfile=${text(`n${touch.index}`, `${touch.index + 1} ${touch.kind}: ${touch.label}`)}`
 	]),
 	`pad=iw:ih+${band}:0:0:${BACKGROUND}`,
 	...kinds.flatMap((kind, n) => {
