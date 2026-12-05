@@ -1,6 +1,7 @@
 import {
 	Array,
 	Boolean,
+	Cause,
 	Context,
 	DateTime,
 	Effect,
@@ -32,7 +33,7 @@ import {accountLifecycle, signOutPresentation, signOutProblem} from '#client/acc
 import type {AccountHost} from '#client/account.ts'
 import {observe, refreshFailed} from '#client/atom.ts'
 import {clockAtom} from '#client/clock.ts'
-import {blockingFailure, isDeniedCause, needsSignInCause} from '#client/live-stream.ts'
+import {blockingFailure, isDeniedCause, isDropped, needsSignInCause} from '#client/live-stream.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {AuthError} from '#shared/auth.ts'
 import {DateTimeUtcFromFiniteMillis} from '#shared/time.ts'
@@ -254,7 +255,10 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 				),
 				Stream.tap(value =>
 					Effect.sync(() => {
-						if (!AsyncResult.isFailure(value) || !isDeniedCause(value.cause)) return
+						if (!AsyncResult.isFailure(value)) return
+						// A socket that failed to open says nothing of the origin: ask it over HTTP again.
+						if (!account && Option.exists(Cause.findErrorOption(value.cause), isDropped)) shell.recheck()
+						if (!isDeniedCause(value.cause)) return
 						if (needsSignInCause(value.cause) && Option.isNone(registry.get(shell.outcome))) {
 							registry.set(shell.signInRequested, true)
 						}

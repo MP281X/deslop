@@ -19,6 +19,7 @@ import type {Headers} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
 import type {AtomRegistry} from 'effect/reactivity'
 
+import {isOutOfReach} from '#client/live-stream.ts'
 import {deviceSnapshots} from '#client/snapshot.ts'
 import type {SnapshotHost} from '#client/snapshot.ts'
 import {AuthError, isDenied, needsSignIn, outageUnlessRefused} from '#shared/auth.ts'
@@ -118,6 +119,8 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const sealedAtom = Atom.keepAlive(Atom.make(false))
 	const verifyingAtom = Atom.keepAlive(Atom.make(false))
 	const changingAtom = Atom.keepAlive(Atom.make(false))
+	// Whether the latest attempt to reach the origin got an answer, of whatever kind: only a request that never connected or never heard back is out of reach.
+	const reachableAtom = Atom.keepAlive(Atom.make(true))
 	const blockedAtom = Atom.readable(get => get(changingAtom) || get(sealedAtom) || get(verifyingAtom))
 	const commits = Semaphore.makeUnsafe(1)
 	const snapshots = Option.map(Option.fromUndefinedOr(host.snapshot), deviceSnapshots)
@@ -306,6 +309,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const start = yield* Clock.currentTimeNanos
 		const answer = yield* Effect.result(host.read)
 		const end = yield* Clock.currentTimeNanos
+		if (isCurrent(expected)) registry.set(reachableAtom, !(Result.isFailure(answer) && isOutOfReach(answer.failure)))
 		const saved = yield* Boolean.match(
 			Result.isFailure(answer) && isDenied(answer.failure) && !needsSignIn(answer.failure),
 			{onFalse: () => Effect.succeed(false), onTrue: () => refusedSession}
@@ -428,6 +432,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		commit,
 		credentials: credentialsAtom,
 		outcome: outcomeAtom,
+		reachable: reachableAtom,
 		recheck: () => {
 			if (!Option.contains(MutableRef.get(checking), generation())) check()
 		},

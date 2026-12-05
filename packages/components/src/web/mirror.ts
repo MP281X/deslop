@@ -49,6 +49,8 @@ const Tap = Mount.makeStream('DeslopMirrorTap', {args: {}}, (node: unknown) =>
 
 export type MirrorOptions = {
 	readonly down: readonly MirrorBar[]
+	// Data that is no longer current: the chart is dimmed and answers no tap or key.
+	readonly held?: boolean
 	// A CSS length: the height of both halves and the gap between them.
 	readonly height: string
 	readonly label: string
@@ -138,6 +140,10 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		.attr(
 			'data-scale',
 			Boolean.match(options.scale === undefined, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
+		)
+		.attr(
+			'data-held',
+			Boolean.match(options.held === true, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
 		)
 		.style({'--mirror-height': options.height})
 		.children(
