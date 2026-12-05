@@ -80,46 +80,58 @@ export class Identity extends Context.Service<
 
 			const resolve = Effect.fn('Identity.resolve')(function* (request: IdentifyRequest, waiting: boolean = false) {
 				if (local) return {...DEVELOPER, fullName: Option.none(), role: 'Admin' as const, signOut: false}
-				const identified = yield* Option.match(
-					yield* Option.match(request.session, {
-						onNone: () => Effect.succeedNone,
-						onSome: secret => sessions.current(secret, request.purpose)
+				const session = yield* Option.match(request.session, {
+					onNone: () => Effect.succeedNone,
+					onSome: secret => sessions.current(secret, request.purpose)
+				})
+				const identified = yield* Option.match(session, {
+					onNone: Effect.fnUntraced(function* () {
+						const address = Option.getOrUndefined(request.address)
+						if (address === undefined) return yield* AuthError.make({message: 'Sign in first'})
+						if (isMachine(address)) {
+							const caller = Option.getOrUndefined(request.onBehalfOf)
+							if (caller !== undefined) return {id: caller, signOut: false}
+							const found = yield* owners.status
+							yield* requireUntagged(found.Self.Tags?.length ?? 0)
+							const user = Option.getOrUndefined(Record.get(found.User, found.Self.UserID))
+							if (user === undefined) return yield* AuthError.make({message: 'Sign in first'})
+							return {id: (yield* tailnet(user)).id, signOut: false}
+						}
+						const ip = Option.getOrUndefined(Result.getSuccess(NetAddress.ipFromString(address)))
+						if (ip === undefined || (!IpNetwork.contains(V4, ip) && !IpNetwork.contains(V6, ip))) {
+							return yield* AuthError.make({message: 'Sign in first'})
+						}
+						const found = yield* owners.whois(address)
+						yield* requireUntagged(found.Node.Tags?.length ?? 0)
+						return {id: (yield* tailnet(found.UserProfile)).id, signOut: false}
 					}),
-					{
-						onNone: Effect.fnUntraced(function* () {
-							const address = Option.getOrUndefined(request.address)
-							if (address === undefined) return yield* AuthError.make({message: 'Sign in first'})
-							if (isMachine(address)) {
-								const caller = Option.getOrUndefined(request.onBehalfOf)
-								if (caller !== undefined) return {id: caller, signOut: false}
-								const found = yield* owners.status
-								yield* requireUntagged(found.Self.Tags?.length ?? 0)
-								const user = Option.getOrUndefined(Record.get(found.User, found.Self.UserID))
-								if (user === undefined) return yield* AuthError.make({message: 'Sign in first'})
-								return {id: (yield* tailnet(user)).id, signOut: false}
-							}
-							const ip = Option.getOrUndefined(Result.getSuccess(NetAddress.ipFromString(address)))
-							if (ip === undefined || (!IpNetwork.contains(V4, ip) && !IpNetwork.contains(V6, ip))) {
-								return yield* AuthError.make({message: 'Sign in first'})
-							}
-							const found = yield* owners.whois(address)
-							yield* requireUntagged(found.Node.Tags?.length ?? 0)
-							return {id: (yield* tailnet(found.UserProfile)).id, signOut: false}
-						}),
-						onSome: row => Effect.succeed({id: row.userId, signOut: true})
-					}
-				)
+					onSome: row => Effect.succeed({id: row.userId, signOut: true})
+				})
 				const row = yield* people.find(identified.id)
 				// Only a session is a browser; the tailnet and an app acting for someone bring no browser approval to check.
 				const role = roleOf(admins, identified.id, row, identified.signOut)
-				return {
-					...(yield* Option.match(row, {
+				const outcome = yield* Effect.result(
+					Option.match(row, {
 						onNone: () => authorizeMember(admins, identified.id, row, identified.signOut),
 						onSome: member => {
 							if (waiting && identified.signOut) return Effect.succeed({id: member.id, name: member.name})
 							return authorizeMember(admins, identified.id, row, identified.signOut)
 						}
-					})),
+					})
+				)
+				// What a session asks the apps for is counted, allowed or refused; a subscription the runtime opens again is not a request.
+				if (request.purpose === 'use') {
+					yield* Option.match(session, {
+						onNone: () => Effect.void,
+						onSome: found =>
+							Effect.ignore(sessions.count(found.id, Result.isSuccess(outcome)), {
+								log: 'Warn',
+								message: 'A request could not be counted'
+							})
+					})
+				}
+				return {
+					...(yield* Effect.fromResult(outcome)),
 					admin: role === 'Admin',
 					fullName: Option.flatMap(row, member => member.fullName),
 					role,

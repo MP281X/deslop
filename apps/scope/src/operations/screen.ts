@@ -13,6 +13,7 @@ import {timeFrameLabel, timeFrameMenu, TimeFrame} from '@deslop/runtime/shared/t
 import type {Search} from '#reads'
 import {ScopeRoute, levelOf, openingApp, rangeOf, ListOverview, ScopeReadFailure} from '#reads'
 
+import {Activity} from '#activity/contract.ts'
 import {AppName, Operation, Runtime, SpanId, TraceId, SpanLocator, TraceRead, rangeStart} from '#telemetry/contract.ts'
 import {DiagnosticStates, DiagnosticUpdate, LogDirection, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 
@@ -66,7 +67,7 @@ export function sourceSearch(search: Search, source: Option.Option<AppName>) {
 	return {
 		...Option.match(source, {onNone: () => ({all: '1' as const}), onSome: () => ({})}),
 		operation: Option.none(),
-		pane: Option.none(),
+		pane: Option.some('Operations' as const),
 		range: search.range,
 		side: Option.none(),
 		source,
@@ -91,7 +92,7 @@ export function parentSearch(search: Search, iphone: boolean, dismissed: boolean
 	return {
 		...search,
 		operation: Option.none(),
-		pane: Option.none(),
+		pane: Option.some('Operations' as const),
 		side: Option.none(),
 		span: Option.none(),
 		trace: Option.none()
@@ -271,14 +272,17 @@ export const COPY_MENU = {
 } satisfies ToolbarAction
 
 export const OVERVIEW_NOTICE = {failed: 'Couldn’t load operations', stale: 'Couldn’t refresh operations'}
+export const ACTIVITY_NOTICE = {failed: 'Couldn’t load activity', stale: 'Couldn’t refresh activity'}
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
+const ActivityRead = AsyncResult.Schema({error: ScopeReadFailure, success: Activity})
 const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: ListOverview})
 const TimelineResult = AsyncResult.Schema({error: ScopeReadFailure, success: TraceRead})
 
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AccountRead,
+	activity: ActivityRead,
 	chartWidth: Schema.Finite,
 	copyFeedback: Schema.UndefinedOr(Schema.String),
 	diagnostics: DiagnosticStates,
@@ -297,6 +301,7 @@ export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead, savedSignOut: Schema.Boolean},
 	Action: {id: Schema.String},
+	Activity: {range: TimeFrame, result: ActivityRead},
 	Back: {},
 	CopyFeedback: {text: Schema.optionalKey(Schema.String)},
 	Diagnostic: DiagnosticUpdate.fields,
@@ -351,7 +356,12 @@ export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc
 	}
 	return {
 		...current,
-		pane: Option.map(current.pane, Function.constant('Traces' as const)),
+		pane: Option.map(current.pane, pane =>
+			Boolean.match(pane === 'Operations', {
+				onFalse: Function.constant('Traces' as const),
+				onTrue: Function.constant(pane)
+			})
+		),
 		range: Option.some(range),
 		span: Option.none(),
 		trace: Option.none()

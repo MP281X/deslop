@@ -20,17 +20,22 @@ export function bars(x: number, parts: readonly BarPart[], scale: number, load: 
 	})
 }
 
-// The time a slot's index stands for: slots under a minute name their seconds, or neighbours would read alike; ranges of days name dates, the others the time of day.
+// Ranges of days name dates, the others the time of day.
+export function timeFormat(range: string) {
+	if (range === '7d' || range === '30d') return new Intl.DateTimeFormat(undefined, {day: 'numeric', month: 'short'})
+	return new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit'})
+}
+
+// A time as a slot of that length names it: slots under a minute name their seconds, or neighbours would read alike.
+export function momentOf(range: string, slot: number, time: number) {
+	if (slot >= 60_000) return timeFormat(range).format(time)
+	return new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit', second: '2-digit'}).format(time)
+}
+
+// The time a slot's index stands for.
 export function momentLabel(board: {readonly end: number; readonly length: number}, range: string, index: number) {
 	const spacing = board.length / (SLOTS - 1)
-	const time = board.end - board.length + spacing * index
-	if (spacing < 60_000) {
-		return new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit', second: '2-digit'}).format(time)
-	}
-	if (range === '7d' || range === '30d') {
-		return new Intl.DateTimeFormat(undefined, {day: 'numeric', month: 'short'}).format(time)
-	}
-	return new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit'}).format(time)
+	return momentOf(range, spacing, board.end - board.length + spacing * index)
 }
 
 // Labels along the time axis, the last one "now".

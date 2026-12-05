@@ -8,7 +8,8 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {GatewayReadFailure} from '#reads'
 
 import {AiUsageWindow, Month, SpendSource} from './contract.ts'
-import type {AiKeyUsageWindow, AiUsageBreakdown, AiUsageBucket} from './contract.ts'
+import type {AiKeyUsageWindow, AiUsageBucket} from './contract.ts'
+import {uncertainCost} from './shared.ts'
 
 import {providerName} from '#ai-proxy/screen.ts'
 import {bucketReadings, chartRuler, seriesOf, usageWindow} from '#usage/screen.ts'
@@ -43,16 +44,6 @@ export const aiMeteringMessages = {
 	BudgetEdited: {amount: Schema.String},
 	BudgetOpened: {spendSource: SpendSource},
 	BudgetSaved: {}
-}
-
-// `~` marks a figure that is estimated or missing a call's cost.
-function uncertainCost(total: AiUsageBreakdown) {
-	return (
-		total.spendSource === 'byok' ||
-		total.spendSource === 'openai' ||
-		total.estimatedCalls > 0 ||
-		total.unknownCostCalls > 0
-	)
 }
 
 function costOf(value: number, uncertain: boolean) {

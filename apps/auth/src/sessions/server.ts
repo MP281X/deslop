@@ -5,6 +5,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Function,
 	Layer,
 	Number,
 	Option,
@@ -23,11 +24,21 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {UserId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {AuthError, IdentifyPurpose} from '@deslop/runtime/shared/auth'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CookieSession, ListedSession} from './contract.ts'
+import {CookieSession, ListedSession, RequestCount, SlotRequests} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
+import {SLOTS, SLOT_MINUTES} from './shared.ts'
 
 const IDLE_DAYS = 30
+// Request counts older than the longest range are dropped.
+const KEPT_DAYS = 30
+// Charts read the counts again this often, as requests do not announce themselves.
+const REFRESH = Duration.minutes(1)
+
+function minuteOf(at: DateTime.Utc) {
+	return Math.floor(DateTime.toEpochMillis(at) / Duration.toMillis(Duration.minutes(1)))
+}
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -59,6 +70,9 @@ export class Sessions extends Context.Service<
 		) => Effect.Effect<Option.Option<CookieSession>, AuthError>
 		readonly active: (ids: readonly string[]) => Effect.Effect<readonly string[], AuthError>
 		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
+		// Counts one request a session sent: allowed, or denied when its person may not enter.
+		readonly count: (id: string, allowed: boolean) => Effect.Effect<void, AuthError>
+		readonly requests: (user: UserId, range: TimeFrame) => Stream.Stream<readonly SlotRequests[], AuthError>
 		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
 		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
 		readonly forget: (secret: string) => Effect.Effect<void, AuthError>
@@ -79,6 +93,7 @@ export class Sessions extends Context.Service<
 					return Effect.map(digest.digest(Digest.sha256, new TextEncoder().encode(secret)), Base64Url.encode)
 				}
 				const table = sql(CookieSession.table)
+				const counts = sql(RequestCount.table)
 				function changed(user: UserId, identity: boolean) {
 					const keys = Boolean.match(identity, {
 						onFalse: () => [sessionRows(user)],
@@ -90,10 +105,15 @@ export class Sessions extends Context.Service<
 					Request: CookieSession.insert,
 					execute: row => sql`INSERT INTO ${table} ${sql.insert(row)}`
 				})
-				// Expired sessions already disappear at their cutoff; the sweep only reclaims their rows.
+				// Expired sessions already disappear at their cutoff; the sweep only reclaims their rows, and the counts of sessions gone or older than any range.
 				yield* pipe(
 					DateTime.now,
-					Effect.flatMap(now => sql`DELETE FROM ${table} WHERE lastSeenAt <= ${cutoff(now)}`),
+					Effect.flatMap(now =>
+						Effect.andThen(
+							sql`DELETE FROM ${table} WHERE lastSeenAt <= ${cutoff(now)}`,
+							sql`DELETE FROM ${counts} WHERE minute < ${minuteOf(DateTime.subtract(now, {days: KEPT_DAYS}))} OR sessionId NOT IN (SELECT id FROM ${table})`
+						)
+					),
 					Effect.withSpan('Sessions.sweep'),
 					Effect.ignore({log: 'Warn', message: 'Expired sessions could not be deleted'}),
 					Effect.repeat(Schedule.spaced(Duration.hours(1))),
@@ -141,6 +161,22 @@ export class Sessions extends Context.Service<
 								ORDER BY lastActivityAt DESC, createdAt DESC`
 					})()
 				}, asAuthError('Cannot list sessions'))
+				// The minutes of the range's newest slots, summed into its slots, which are whole multiples of the slot length.
+				const counted = Effect.fn('Sessions.requests')(function* (user: UserId, range: TimeFrame) {
+					const now = yield* DateTime.now
+					const slot = SLOT_MINUTES[range]
+					const first = (Math.floor(minuteOf(now) / slot) - (SLOTS[range] - 1)) * slot
+					return yield* SqlSchema.findAll({
+						Request: Schema.Void,
+						Result: SlotRequests,
+						execute: () =>
+							sql`SELECT r.sessionId AS session, (r.minute / ${sql.literal(`${slot}`)}) * ${sql.literal(`${slot * 60_000}`)} AS at, SUM(r.allowed) AS allowed, SUM(r.denied) AS denied
+								FROM ${counts} r JOIN ${table} s ON s.id = r.sessionId
+								WHERE s.userId = ${user} AND s.lastSeenAt > ${cutoff(now)} AND r.minute >= ${first}
+								GROUP BY r.sessionId, r.minute / ${sql.literal(`${slot}`)}
+								ORDER BY at, r.sessionId`
+					})()
+				}, asAuthError('Cannot list requests'))
 				const liveRows = yield* RcMap.make({
 					lookup: (user: UserId) =>
 						pipe(
@@ -182,6 +218,12 @@ export class Sessions extends Context.Service<
 							row => row.id
 						)
 					}, asAuthError('Cannot read active sessions')),
+					count: Effect.fn('Sessions.count')(function* (id, allowed) {
+						const minute = minuteOf(yield* DateTime.now)
+						const accepted = Boolean.match(allowed, {onFalse: Function.constant(0), onTrue: Function.constant(1)})
+						yield* sql`INSERT INTO ${counts} (sessionId, minute, allowed, denied) VALUES (${id}, ${minute}, ${accepted}, ${1 - accepted})
+							ON CONFLICT (sessionId, minute) DO UPDATE SET allowed = allowed + excluded.allowed, denied = denied + excluded.denied`
+					}, asAuthError('Cannot count the request')),
 					create: Effect.fn('Sessions.create')(function* (user, address, browser) {
 						const secret = Base64Url.encode(yield* random.randomBytes(32))
 						const now = yield* DateTime.now
@@ -219,6 +261,13 @@ export class Sessions extends Context.Service<
 						yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user}`
 						yield* changed(user, true)
 					}, asAuthError('Cannot sign out the session; no changes committed')),
+					requests: (user, range) =>
+						pipe(
+							sql.reactive([sessionRows(user)], counted(user, range)),
+							Stream.merge(Stream.mapEffect(Stream.tick(REFRESH), () => counted(user, range))),
+							Stream.changesWith(Schema.toEquivalence(Schema.Array(SlotRequests))),
+							Stream.buffer({capacity: 1, strategy: 'sliding'})
+						),
 					watch: (user, secret) =>
 						Stream.unwrap(
 							Effect.gen(function* () {

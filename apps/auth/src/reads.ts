@@ -15,14 +15,15 @@ import {
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
-import {Command, Route} from 'effect/ui'
+import {Command, Route, Router} from 'effect/ui'
 
 import {blockingFailure, isDropped, keepValueThroughOutages, liveAtom} from '@deslop/runtime/client/live-stream'
-import {Shell} from '@deslop/runtime/client/shell'
+import {Shell, workspaceNavigation} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
@@ -37,7 +38,7 @@ export const AuthReadFailure = Schema.Union([
 ])
 
 export type Reader = typeof Reader.Type
-export const Reader = Schema.Literals(['account', 'people', 'sessions'])
+export const Reader = Schema.Literals(['account', 'people', 'requests', 'sessions'])
 
 export type AuthRoute = typeof AuthRoute.Type
 export const AuthRoute = Route.union({
@@ -46,13 +47,55 @@ export const AuthRoute = Route.union({
 			error: Schema.optional(Schema.String),
 			next: Schema.optional(Schema.String),
 			pane: Schema.optional(Schema.Literals(['list', 'detail'])),
-			person: Schema.optional(UserId)
+			person: Schema.optional(UserId),
+			range: Schema.optional(TimeFrame)
 		}
 	}),
 	NotFound: Route.make('/*')
 })
 
 export const isHome = AuthRoute.isAnyOf(['Home'])
+
+export function rangeOf(route: AuthRoute): TimeFrame {
+	if (!isHome(route)) return '24h'
+	return route.search.range ?? '24h'
+}
+
+// The home draws requests over time; the people and sessions list is `pane=list`, and a person opens as a detail.
+export function isBoard(route: AuthRoute) {
+	return isHome(route) && route.search.pane === undefined && route.search.person === undefined
+}
+
+// The home is one level, the people and sessions list and a person's page another.
+function routeDepth(route: AuthRoute) {
+	if (!isHome(route)) return undefined
+	if (isBoard(route)) return 0
+	return 1
+}
+
+// Returning from the list to the home goes back in history when the home is the page before it.
+export const navigation = workspaceNavigation(
+	AuthRoute,
+	routeDepth,
+	(previous, target) => routeDepth(previous) === 0 && rangeOf(previous) === rangeOf(target)
+)
+
+// What choosing a home control does to the route: a range changes in place, `list` opens the people and sessions list over the home, and `requests` goes back to the home.
+export function homeStep(route: AuthRoute, id: string) {
+	if (Schema.is(TimeFrame)(id)) {
+		return Command.asNoop(Router.PatchSearch.make({history: 'replace', patch: {range: id}, route, scroll: false}))
+	}
+	if (id === 'list') {
+		return Command.asNoop(
+			Router.PatchSearch.make({history: 'push', patch: {pane: 'list', person: undefined}, route, scroll: false})
+		)
+	}
+	if (id === 'requests') {
+		// The home over the range on screen.
+		return navigation.issue('back', route, AuthRoute.Home({search: {range: rangeOf(route)}}))
+	}
+	return undefined
+}
 
 export function selectedOf(route: AuthRoute) {
 	if (!isHome(route) || route.search.pane === 'list') return undefined
@@ -148,6 +191,7 @@ const makeReads = Effect.fnUntraced(function* () {
 				{token}
 			)
 		}),
+		requests: Atom.family((range: TimeFrame) => liveAtom(Client, 'sessions.requests', {range})),
 		sessions: Atom.family((_viewer: UserId) => liveAtom(Client, 'sessions.watch')),
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
 		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome)))

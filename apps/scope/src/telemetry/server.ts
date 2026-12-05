@@ -1,4 +1,4 @@
-import type {Cause} from 'effect'
+import type {Cause, Equivalence} from 'effect'
 import {
 	Array,
 	Boolean,
@@ -9,7 +9,9 @@ import {
 	Effect,
 	Function,
 	Layer,
+	Number,
 	Option,
+	Order,
 	Record,
 	Schema,
 	Scope,
@@ -42,6 +44,11 @@ import {migrations} from './migrations.ts'
 import {effectiveRuntime} from './senders.ts'
 import {diagnosis} from './shared.ts'
 import {overviewOf} from './tree.ts'
+
+import {Activity, Count, SLOTS} from '#activity/contract.ts'
+
+// The home shows this many operations, a failed run counting as this many runs.
+const BUSIEST = 30
 
 export const asTelemetryError = Effect.mapError(
 	(cause: SqlError.SqlError | Schema.SchemaError | Cause.NoSuchElementError | TelemetryError) =>
@@ -201,6 +208,83 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			})
 			return {last: selection.last, overview: overviewOf(operations, services)}
 		})
+		const ActivityQuery = Schema.Struct({...OperationQuery.fields, slot: Schema.Finite})
+		// The slot of a start: the range's slots are whole multiples of the slot length, counted from the epoch.
+		const listAppSlots = SqlSchema.findAll({
+			Request: ActivityQuery,
+			Result: Schema.Struct({app: AppName, ...Count.fields}),
+			execute: query => sql`
+				WITH ${sample(query)}
+				SELECT app, CAST(start / ${query.slot} AS INTEGER) AS at, count(*) AS runs, sum(failed) AS failures
+				FROM sample GROUP BY app, at
+			`
+		})
+		const OperationSlot = Schema.Struct({...OperationKey.fields, ...Count.fields, p50Ms: CountedOperation.fields.p50Ms})
+		const listOperationSlots = SqlSchema.findAll({
+			Request: ActivityQuery,
+			Result: OperationSlot,
+			execute: query => sql`
+				WITH ${sample(query)}
+				SELECT app, runtime, name, CAST(start / ${query.slot} AS INTEGER) AS at, count(*) AS runs,
+					sum(failed) AS failures, ${percentiles}
+				FROM sample GROUP BY app, runtime, name, at
+			`
+		})
+		// The range as 60 slots of every app and of the busiest operations: those with the most failures first, ties by runs.
+		const readActivity = Effect.fn('Telemetry.readActivity')(function* (range: TimeFrame) {
+			const now = yield* DateTime.now
+			const slot = Duration.toMillis(timeFrameDuration(range)) / SLOTS
+			const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (SLOTS - 1)
+			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
+			const query = {
+				apps: Record.fromIterableWith(yield* listRetainedServices({services: Option.none(), settledBefore}), row => [
+					row.service,
+					appName(row.service)
+				]),
+				cutoff: DateTime.makeUnsafe(first * slot),
+				name: Option.none<string>(),
+				settledBefore,
+				slot
+			}
+			function inRange(row: Count) {
+				return row.at >= first && row.at < first + SLOTS
+			}
+			// The rows keep the fields that name them; the schema leaves those off the wire.
+			return {
+				apps: pipe(
+					yield* listAppSlots(query),
+					Array.filter(inRange),
+					Array.groupBy(row => row.app),
+					Record.toEntries,
+					Array.map(entry => ({name: AppName.make(entry[0]), slots: entry[1]}))
+				),
+				end: now,
+				first,
+				operations: pipe(
+					yield* listOperationSlots(query),
+					Array.filter(inRange),
+					Array.groupBy(row => operationKey(row)),
+					Record.values,
+					Array.map(rows => ({
+						app: rows[0].app,
+						failures: Number.sumAll(Array.map(rows, Struct.get('failures'))),
+						name: rows[0].name,
+						runs: Number.sumAll(Array.map(rows, Struct.get('runs'))),
+						runtime: rows[0].runtime,
+						slots: rows
+					})),
+					Array.sort(
+						pipe(
+							Order.flip(Order.Number),
+							Order.mapInput((operation: {failures: number; runs: number}) => operation.failures),
+							Order.combine(Order.mapInput(Order.flip(Order.Number), operation => operation.runs))
+						)
+					),
+					Array.take(BUSIEST)
+				),
+				slot
+			} satisfies Activity
+		})
 		// When a quiet frame's overview next changes without a write: its oldest trace leaves the frame, or a trace without a root settles a minute after it started.
 		const listChanges = SqlSchema.findOne({
 			Request: Schema.Struct(Struct.pick(OverviewRange.fields, ['cutoff', 'settledBefore'])),
@@ -216,56 +300,90 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 
 		// Cache lookups may run in an RPC's scope; shared sources belong to this service instead.
 		const serviceScope = yield* Effect.scope
+		// What a range's watchers share: the read, run again on a write, when the oldest trace leaves the frame, or on a wake.
+		function sharedRead<A, E>(
+			range: TimeFrame,
+			span: string,
+			read: Effect.Effect<A, E>,
+			same: Equivalence.Equivalence<A>,
+			// Moments the read changes by itself, such as a slot of the range passing.
+			wakes: Stream.Stream<void> = Stream.empty
+		) {
+			return pipe(
+				// liveRead owns buffering and the cooldown; the shared stream replays its latest answer.
+				Stream.merge(
+					sql.reactive(['telemetry'], Effect.void),
+					pipe(
+						Effect.gen(function* () {
+							const now = yield* DateTime.now
+							const next = yield* listChanges({
+								cutoff: rangeStart(range, now),
+								settledBefore: DateTime.subtractDuration(now, Duration.minutes(1))
+							})
+							const deadlines = Array.getSomes([
+								Option.map(next.oldest, DateTime.addDuration(timeFrameDuration(range))),
+								Option.map(next.unsettled, DateTime.addDuration(Duration.minutes(1)))
+							])
+							if (!Array.isReadonlyArrayNonEmpty(deadlines)) {
+								yield* Effect.sleep(Duration.minutes(1))
+								return false
+							}
+							const at = Array.min(deadlines, DateTime.Order)
+							const wait = pipe(
+								DateTime.distance(now, at),
+								Duration.sum(Duration.millis(1)),
+								Duration.min(Duration.minutes(1))
+							)
+							yield* Effect.sleep(wait)
+							return DateTime.isLessThanOrEqualTo(at, DateTime.addDuration(now, wait))
+						}),
+						Stream.fromEffectRepeat,
+						Stream.filter(Function.identity)
+					)
+				),
+				Stream.merge(wakes),
+				liveRead(read),
+				Stream.changesWith(same),
+				Stream.mapError(cause => TelemetryError.make({cause, message: UNAVAILABLE})),
+				Stream.withSpan(span, {attributes: {range, 'rpc.stream': true}}),
+				Stream.share({capacity: 1, replay: 1, strategy: 'sliding'}),
+				Effect.provideService(Scope.Scope, serviceScope)
+			)
+		}
 		const overviews = yield* Cache.make({
 			capacity: TimeFrame.literals.length,
-			lookup: Effect.fnUntraced(function* (range: TimeFrame) {
-				return yield* pipe(
-					// liveRead owns buffering and the cooldown; the shared stream replays its latest answer.
-					Stream.merge(
-						sql.reactive(['telemetry'], Effect.void),
-						pipe(
-							Effect.gen(function* () {
-								const now = yield* DateTime.now
-								const next = yield* listChanges({
-									cutoff: rangeStart(range, now),
-									settledBefore: DateTime.subtractDuration(now, Duration.minutes(1))
-								})
-								const deadlines = Array.getSomes([
-									Option.map(next.oldest, DateTime.addDuration(timeFrameDuration(range))),
-									Option.map(next.unsettled, DateTime.addDuration(Duration.minutes(1)))
-								])
-								if (!Array.isReadonlyArrayNonEmpty(deadlines)) {
-									yield* Effect.sleep(Duration.minutes(1))
-									return false
-								}
-								const at = Array.min(deadlines, DateTime.Order)
-								const wait = pipe(
-									DateTime.distance(now, at),
-									Duration.sum(Duration.millis(1)),
-									Duration.min(Duration.minutes(1))
-								)
-								yield* Effect.sleep(wait)
-								return DateTime.isLessThanOrEqualTo(at, DateTime.addDuration(now, wait))
-							}),
-							Stream.fromEffectRepeat,
-							Stream.filter(Function.identity)
-						)
-					),
-					liveRead(Effect.map(readOverview(range), result => result.overview)),
-					Stream.changesWith(Schema.toEquivalence(Overview)),
-					Stream.mapError(cause => TelemetryError.make({cause, message: UNAVAILABLE})),
-					Stream.withSpan('Telemetry.watch', {attributes: {range, 'rpc.stream': true}}),
-					Stream.share({capacity: 1, replay: 1, strategy: 'sliding'}),
-					Effect.provideService(Scope.Scope, serviceScope)
+			lookup: (range: TimeFrame) =>
+				sharedRead(
+					range,
+					'Telemetry.watch',
+					Effect.map(readOverview(range), result => result.overview),
+					Schema.toEquivalence(Overview)
 				)
-			})
+		})
+		const activities = yield* Cache.make({
+			capacity: TimeFrame.literals.length,
+			lookup: (range: TimeFrame) =>
+				sharedRead(
+					range,
+					'Telemetry.watchActivity',
+					readActivity(range),
+					Schema.toEquivalence(Activity),
+					// The 60 slots move on as each one passes, though nothing was written.
+					Stream.fromEffectRepeat(
+						Effect.gen(function* () {
+							const slot = Duration.toMillis(timeFrameDuration(range)) / SLOTS
+							yield* Effect.sleep(Duration.millis(slot - (DateTime.toEpochMillis(yield* DateTime.now) % slot) + 1))
+						})
+					)
+				)
 		})
 		const diagnostics = yield* diagnosticReads(sql)
 		return {
 			...diagnostics,
 			fragments: {...diagnostics.fragments, percentiles, traceFrom},
 			readOverview,
-			watch: (range: TimeFrame) => Stream.unwrap(Cache.get(overviews, range))
+			watch: (range: TimeFrame) => Stream.unwrap(Cache.get(overviews, range)),
+			watchActivity: (range: TimeFrame) => Stream.unwrap(Cache.get(activities, range))
 		}
 	})
 }) {

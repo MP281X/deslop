@@ -18,6 +18,12 @@ export const sessionsMigrations = Layer.effectDiscard(
 			'0003_meaningful_session_activity': Effect.flatMap(
 				SqlClient.SqlClient,
 				sql => sql`ALTER TABLE cookie_sessions ADD COLUMN lastActivityAt INTEGER`
+			),
+			// Requests an app sent with a session, counted per session and clock minute (the minute number since the epoch); history starts the day this ships.
+			'0004_session_requests': Effect.flatMap(
+				SqlClient.SqlClient,
+				sql =>
+					sql`CREATE TABLE session_requests (sessionId TEXT NOT NULL, minute INTEGER NOT NULL, allowed INTEGER NOT NULL, denied INTEGER NOT NULL, PRIMARY KEY (sessionId, minute)) STRICT, WITHOUT ROWID`
 			)
 		}),
 		table: 'cookie_sessions_migrations'

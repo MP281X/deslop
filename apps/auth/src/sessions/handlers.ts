@@ -74,6 +74,8 @@ export const sessionsHandlers = SessionsRpcs.toLayer(
 		'sessions.end': Effect.fnUntraced(function* (input) {
 			yield* sessions.remove(input.id, (yield* CurrentUser).id)
 		}),
+		'sessions.requests': input =>
+			Stream.unwrap(Effect.map(CurrentUser, user => sessions.requests(user.id, input.range))),
 		'sessions.watch': (_, options) =>
 			Stream.unwrap(
 				Effect.map(CurrentUser, user => sessions.watch(user.id, identifyRequestOf(options.headers, 'verify').session))

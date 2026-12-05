@@ -274,3 +274,79 @@ it.layer(layer)(test =>
 		})
 	)
 )
+
+function run(index: number, name: string, status: number) {
+	return {
+		endTimeUnixNano: '3000000',
+		name,
+		spanId: '1111111111111111',
+		startTimeUnixNano: `${index * 1_000_000}`,
+		status: {code: status},
+		traceId: String.padStart((index + 1).toString(16), 32, '0')
+	}
+}
+
+it.layer(layer)(test =>
+	test.effect(
+		'counts the runs and failures of every app and of the operations that failed or ran most in the range’s slots',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const telemetry = yield* Telemetry
+			yield* ingestion.ingestTraces(
+				yield* Schema.decodeEffect(TracesRequest)({
+					resourceSpans: [
+						{
+							resource: {attributes: [{key: 'service.name', value: {stringValue: 'tally-server'}}]},
+							scopeSpans: [
+								{
+									spans: [
+										run(1, 'run', 0),
+										run(2, 'run', 0),
+										run(3, 'run', 2),
+										run(4, 'quiet', 0),
+										run(5, 'rare', 2),
+										...Array.makeBy(7, index => run(6 + index, 'busy', 0))
+									]
+								}
+							]
+						}
+					]
+				}),
+				'identified'
+			)
+			const activity = Option.getOrThrow(yield* Stream.runHead(telemetry.watchActivity('24h')))
+			assert.strictEqual(activity.slot, 1_440_000)
+			assert.deepStrictEqual(
+				Array.map(activity.apps, app => app.name),
+				['tally']
+			)
+			assert.deepStrictEqual(
+				pipe(
+					activity.apps,
+					Array.flatMap(app => app.slots),
+					Array.map(slot => [slot.at, slot.runs, slot.failures])
+				),
+				[[0, 12, 2]]
+			)
+			// The operations that failed come first however busy the healthy ones are.
+			assert.deepStrictEqual(
+				Array.map(activity.operations, operation => operation.name),
+				['run', 'rare', 'busy', 'quiet']
+			)
+			assert.deepStrictEqual(
+				pipe(
+					activity.operations,
+					Array.flatMap(operation => operation.slots),
+					Array.map(slot => [slot.at, slot.runs, slot.failures])
+				),
+				[
+					[0, 3, 1],
+					[0, 1, 1],
+					[0, 7, 0],
+					[0, 1, 0]
+				]
+			)
+			assert.strictEqual(activity.first, -59)
+		})
+	)
+)

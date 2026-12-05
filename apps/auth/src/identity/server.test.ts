@@ -45,7 +45,11 @@ const configuration = ConfigProvider.layer(
 
 // The account GitHub names for the person's login now, and how many times it was asked.
 function lookupsOf() {
-	return {account: MutableRef.make(GitHubId.make(3)), asked: MutableRef.make(0)}
+	return {
+		account: MutableRef.make(GitHubId.make(3)),
+		asked: MutableRef.make(0),
+		counted: MutableRef.make<readonly boolean[]>([])
+	}
 }
 
 function layer(tags: string[], status: Member['status'] = member.status, tailnet = false, lookups = lookupsOf()) {
@@ -69,6 +73,8 @@ function layer(tags: string[], status: Member['status'] = member.status, tailnet
 		),
 		Layer.provide(
 			Layer.mock(Sessions, {
+				count: (_id, allowed) =>
+					Effect.sync(() => MutableRef.update(lookups.counted, counted => [...counted, allowed])),
 				current: secret => {
 					if (secret !== 'valid') return Effect.succeedNone
 					return Effect.succeedSome(
@@ -206,9 +212,11 @@ it.layer(layer(['tag:server']))(test =>
 	)
 )
 
-it.layer(layer([], Option.some('Waiting')))(test =>
+const waitingLookups = lookupsOf()
+
+it.layer(layer([], Option.some('Waiting'), false, waitingLookups))(test =>
 	test.effect(
-		'waiting sessions can see Auth but cannot enter apps',
+		'waiting sessions can see Auth but cannot enter apps, and what they send is counted by its answer',
 		Effect.fnUntraced(function* () {
 			const identity = yield* Identity
 			const request = IdentifyRequest.make({
@@ -219,6 +227,9 @@ it.layer(layer([], Option.some('Waiting')))(test =>
 			})
 			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(request))))
 			assert.equal((yield* identity.resolve(request, true)).role, 'Waiting')
+			assert.deepStrictEqual(MutableRef.get(waitingLookups.counted), [false, true])
+			yield* Effect.result(identity.resolve({...request, purpose: 'verify'}))
+			assert.deepStrictEqual(MutableRef.get(waitingLookups.counted), [false, true])
 		})
 	)
 )

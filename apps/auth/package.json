@@ -22,13 +22,13 @@
 		"#app": "./src/app.ts",
 		"#contracts": "./src/contracts.ts",
 		"#github/*": "./src/github/*",
+		"#home/*": "./src/home/*",
 		"#identity/*": "./src/identity/*",
 		"#people/*": "./src/people/*",
 		"#reads": "./src/reads.ts",
 		"#sessions/*": "./src/sessions/*",
 		"#sign-ins/*": "./src/sign-ins/*",
 		"#tailnet/*": "./src/tailnet/*",
-		"#view": "./src/view.ts",
 		"#web/*": "./src/web/*"
 	},
 	"publishConfig": {

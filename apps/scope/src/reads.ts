@@ -25,6 +25,8 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
+import {RpcContracts} from '#contracts'
+
 import type {SourceLogQuery} from '#telemetry/contract.ts'
 import {
 	AppName,
@@ -36,7 +38,6 @@ import {
 	SpanId,
 	SpanLocator,
 	TelemetryError,
-	TelemetryRpcs,
 	TraceId
 } from '#telemetry/contract.ts'
 
@@ -60,7 +61,7 @@ const RouteSpan = pipe(
 const fields = {
 	all: Schema.optionalKey(Schema.Literal('1')),
 	operation: Schema.OptionFromOptionalKey(Schema.String),
-	pane: Schema.OptionFromOptionalKey(Schema.Literals(['Traces', 'Trace', 'Span'])),
+	pane: Schema.OptionFromOptionalKey(Schema.Literals(['Operations', 'Traces', 'Trace', 'Span'])),
 	range: Schema.OptionFromOptionalKey(TimeFrame),
 	side: Schema.OptionFromOptionalKey(Runtime),
 	source: Schema.OptionFromOptionalKey(AppName),
@@ -80,6 +81,12 @@ export function rangeOf(search: Search) {
 	return Option.getOrElse(search.range, Function.constant('24h' as const))
 }
 
+// Whether the URL asks for the list of operations, which the home's icon opens: the list pane, or only an app to list, as Deploy's Traces link names.
+export function listedOf(search: Search) {
+	if (Option.isSome(search.operation) || Option.isSome(search.trace)) return false
+	return Option.contains(search.pane, 'Operations') || (Option.isNone(search.pane) && Option.isSome(search.source))
+}
+
 // How deep the URL goes: the list, then an operation's traces, a trace and a span, of which the iPhone shows each on a page of its own.
 export function levelOf(search: Search, iphone = false) {
 	if (Option.isSome(search.span)) {
@@ -87,7 +94,13 @@ export function levelOf(search: Search, iphone = false) {
 		return 2
 	}
 	if (iphone && (Option.contains(search.pane, 'Trace') || Option.isSome(search.trace))) return 2
-	if (Option.isSome(search.pane) || Option.isSome(search.operation) || Option.isSome(search.trace)) return 1
+	if (
+		Option.exists(search.pane, pane => pane !== 'Operations') ||
+		Option.isSome(search.operation) ||
+		Option.isSome(search.trace)
+	) {
+		return 1
+	}
 	return 0
 }
 
@@ -155,10 +168,11 @@ const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
 	const registry = yield* AtomRegistry.AtomRegistry
 	class Client extends AtomRpc.Service<Client>()('Scope/Rpc', {
-		group: TelemetryRpcs.middleware(RpcStream),
+		group: RpcContracts.middleware(RpcStream),
 		protocol: shell.protocol
 	}) {}
 
+	const activityAtoms = Atom.family((range: TimeFrame) => liveAtom(Client, 'activity.watch', range))
 	const overviewAtoms = Atom.family((range: TimeFrame) => liveAtom(Client, 'telemetry.watch', range))
 	const saved = yield* deviceView(
 		shell,
@@ -186,6 +200,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	)
 	return {
 		account: shell.account,
+		activity: activityAtoms,
 		diagnostic: Atom.family((key: string) =>
 			liveAtom(Client, 'telemetry.diagnostic', Schema.decodeSync(Schema.fromJsonString(DiagnosticQuery))(key))
 		),

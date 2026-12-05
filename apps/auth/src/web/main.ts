@@ -1,146 +1,22 @@
-import {Boolean, Effect, Function, Layer, Option, Stream, pipe} from 'effect'
+import {Effect, Function, Layer, Option, Stream, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
-import type {View} from 'effect/ui'
 import {BrowserHost, Html} from 'effect/ui/html'
 
-import {chipImageSize} from '@deslop/components/components'
-import type {ChipOptions} from '@deslop/components/components'
-import type {PaneLeaf, Press} from '@deslop/components/model'
-import {colors, hues, styles} from '@deslop/components/styles'
-import {Icon, ListDetail, workbenchStyles, webStyle} from '@deslop/components/web'
-import {readLayouts, webComponents} from '@deslop/components/web/components'
 import {mountPage} from '@deslop/components/web/page'
 import {observe} from '@deslop/runtime/client/atom'
 import {Shell} from '@deslop/runtime/client/shell'
 import {leaveForSignIn} from '@deslop/runtime/web/client'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
+import {App as AuthShell} from '#app'
 import {ReturnTo, StartSignIn, AuthRoute, layerAuth} from '#reads'
-import {AuthApp, Workspace} from '#view'
-import type {AuthUi, LineRole} from '#view'
 
-import {marks} from '#identity/view.ts'
-import {sessionDescription} from '#sessions/screen.ts'
+import {withSignOut} from '#identity/screen.ts'
+import {Workspace} from '#identity/web.ts'
 import {returnTarget} from '#sign-ins/shared.ts'
-import icon from '#web/icon.svg'
 
-function mark<M>(h: Html.H<M>, source: string, size: number) {
-	return h.span
-		.class('design-mask')
-		.attr('aria-hidden', 'true')
-		.style({'--mark': `url("${source}")`, '--size': `${size}px`})
-}
-
-const components = webComponents<never>({hue: hues.auth})
-
-const drawing: Omit<AuthUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>>, 'device'> = {
-	...components,
-	avatar(h, avatar, size, waiting) {
-		return h.span
-			.attr('aria-hidden', 'true')
-			.class('design-avatar')
-			.style({'--size': `${size}px`})
-			.children(
-				Option.match(Option.fromUndefinedOr(avatar.url), {
-					onNone: () => avatar.initial,
-					onSome: url =>
-						h.img
-
-							.attrs({alt: '', referrerpolicy: 'no-referrer', src: url})
-				}),
-				waiting === true &&
-					components.text(
-						h,
-						{...styles.dot, backgroundColor: colors.warning, bottom: 3, position: 'absolute', right: 3},
-						''
-					)
-			)
-	},
-	chip(h: Html.H<never>, options: ChipOptions) {
-		if (options.image === undefined) return components.chip(h, options)
-		const size = options.size ?? 36
-		return h.span
-			.attr('aria-hidden', 'true')
-			.class('design-brand-chip')
-			.style({'--size': `${size}px`})
-			.children(mark(h, options.image.source, chipImageSize(size, options.image.pixel)))
-	},
-	line<M>(h: Html.H<M>, text: string, role: LineRole) {
-		return h.p.attr('role', role).style(webStyle(workbenchStyles.line)).children(text)
-	},
-	mark: icon,
-	requestAction(h, action, press) {
-		return press(
-			h.button
-				.key(action.id)
-				.class('design-control design-icon-control')
-				.attrs({'aria-label': action.label, title: action.label, type: 'button'})
-				.disabled(action.disabled === true),
-			'click'
-		).children(
-			h.span
-				.class('design-avatar')
-				.style({'--size': '24px'})
-				.children(Icon(h, action.symbol, 14))
-		)
-	},
-	// The GitHub sign-in is a button that carries the GitHub mark.
-	signIn<M>(h: Html.H<M>, options: {label: string; press: Press}) {
-		return options
-			.press(h.button.class('design-control design-button').attr('type', 'button'), 'click')
-			.style(webStyle(workbenchStyles.control))
-			.children(mark(h, marks.github, 20), options.label)
-	}
-}
-
-const App = AuthApp(
-	Html.vocabulary,
-	(h, screen) =>
-		Workspace<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>>(
-			h,
-			screen,
-			{
-				...drawing,
-				device: (host, id, session, current, draw) => {
-					const row = draw()
-					if (current) return row
-					return components.rowWithAction(
-						host,
-						id,
-						row,
-						screen
-							.endingAsk(
-								host.button
-									.class('design-control design-icon-control')
-									.attrs({
-										'aria-label': `End session: ${sessionDescription(session, current)}`,
-										title: 'End session',
-										type: 'button'
-									}),
-								'click',
-								id,
-								sessionDescription(session, current)
-							)
-							.children(Icon(host, 'xmark', 14))
-					)
-				},
-				sessionsHeading: host => components.text(host, workbenchStyles.groupHeading, 'Browser sessions'),
-				...readLayouts<never>(screen.stale),
-				listDetail: (host, options) =>
-					ListDetail(host, {
-						...options,
-						stale: screen.stale,
-						workspaceBar: Boolean.match(screen.kind === 'directory', {
-							onFalse: Function.constFalse,
-							onTrue: Function.constant('always' as const)
-						})
-					})
-			},
-			true
-		),
-	{retryUnconfirmedSignOut: true}
-)
+const App = AuthShell(Html.vocabulary, (h, screen) => Workspace(h, withSignOut(screen, true)))
 
 // Auth starts directly at GitHub for the app that sent it here.
 const layerActions = Layer.mergeAll(

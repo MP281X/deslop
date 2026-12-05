@@ -1,27 +1,42 @@
-import {Array, Boolean, DateTime, Function, Option, Predicate, Redacted, Schema, Stream, String, Struct} from 'effect'
+import {
+	Array,
+	Boolean,
+	DateTime,
+	Function,
+	Option,
+	Predicate,
+	Redacted,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
+import type {Components} from '@deslop/components/components'
 import {chooseToolbar} from '@deslop/components/model'
-import type {Absent, ToolbarOptions} from '@deslop/components/model'
+import type {Absent, PaneLeaf, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, selection, shellApp} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
+import {timeFrameMenu} from '@deslop/runtime/shared/time'
 
 import type {Entry} from './reads.ts'
-import {GatewayReads, GatewayRoute, periodOf, selectedProvider} from './reads.ts'
+import {GatewayReads, GatewayRoute, navigation, periodOf, selectedProvider} from './reads.ts'
 
 import {keyChart, monthBudgets, payerName, payerRows, providerTotals} from '#ai-metering/screen.ts'
+import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keyRows} from '#ai-proxy/screen.ts'
 import type {ServerId} from '#connections/contract.ts'
 import {serverRows} from '#connections/screen.ts'
 import {connectionFeedback, definition, Message, paneId, paneOf, update} from '#gateway/screen.ts'
 import type {DirectoryPane, Model} from '#gateway/screen.ts'
-import {toolbarActions} from '#gateway/view.ts'
 import {listWaits, readPane} from '#usage/screen.ts'
 
 function readEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: Entry) => Message) {
@@ -138,6 +153,10 @@ const Screen = definition.make({
 			},
 			fieldError: model.fieldError,
 			fieldVersion: String.String(model.fieldVersion),
+			// The home draws the keys and servers over time; a chosen key or server, or the full list, leaves it.
+			home: {
+				open: GatewayRoute.isAnyOf(['Home'])(model.route) && pane === undefined && model.route.search.list === undefined
+			},
 			keys: {...keys, loading: waiting && keys.loading, rows: whenReady(keys.value, keyRows)},
 			ledger: {close: p.part((el, event: string) => el.on(event, Message.LedgerClosed())), open: model.ledgerOpen},
 			mcpUsage,
@@ -164,13 +183,45 @@ const Screen = definition.make({
 				)
 			},
 			toolbar: (accountCaption: boolean, signingOut: boolean) => ({
-				actions: toolbarActions(
-					range,
-					Option.getOrUndefined(AsyncResult.value(model.account)),
-					accountCaption,
-					model.savedSignOut === true,
-					signingOut
-				),
+				actions: [
+					{
+						id: 'options',
+						label: 'Gateway controls',
+						menu: [
+							{id: 'ledger', label: 'Provider totals & budgets', palette: true},
+							...Boolean.match(
+								Option.exists(AsyncResult.value(model.account), viewer => viewer.signOut) ||
+									model.savedSignOut === true,
+								{
+									onFalse: Array.empty,
+									onTrue: () => [
+										...Option.toArray(
+											pipe(
+												AsyncResult.value(model.account),
+												Option.filter(() => accountCaption),
+												Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
+											)
+										),
+										{
+											disabled: signingOut,
+											id: 'sign-out',
+											label: 'Sign out',
+											symbol: 'rectangle.portrait.and.arrow.right' as const
+										}
+									]
+								}
+							)
+						],
+						symbol: 'ellipsis'
+					},
+					{
+						id: 'range',
+						label: `Range: ${range}`,
+						menu: Array.map(timeFrameMenu(range, Function.identity), item => ({...item, palette: true})),
+						symbol: 'clock'
+					},
+					{id: 'copy', label: 'Copy MCP URL', palette: true, symbol: 'doc.on.clipboard'}
+				] satisfies readonly ToolbarAction[],
 				choose
 			})
 		}
@@ -248,8 +299,18 @@ const app = shellApp({
 	missing: 'Page not found',
 	name: 'Gateway',
 	props: Schema.Struct({route: GatewayRoute}),
-	screen: Screen
+	screen: Screen,
+	workspace: navigation.layer
 })
+
+// The hosts draw the cost trace, marks and field; the directory keeps their shared model and layout.
+export type GatewayUi<H, C, S> = Components<H, C, S> & {
+	// The home: keys and servers over time.
+	board: (host: H, screen: GatewayScreen) => S
+	logos: Record<AiProvider, string>
+	mark: string | Absent
+	pasteField: (host: H, screen: GatewayScreen) => PaneLeaf<C>
+}
 
 export type GatewayScreen = Omit<AppScreen<Component.Headless.Parts<typeof Screen>>, 'toolbar'> & {
 	readonly signOutProblem: string | Absent

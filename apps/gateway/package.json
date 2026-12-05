@@ -29,7 +29,6 @@
 		"#reads": "./src/reads.ts",
 		"#upstreams/*": "./src/upstreams/*",
 		"#usage/*": "./src/usage/*",
-		"#view": "./src/view.ts",
 		"#web/*": "./src/web/*"
 	},
 	"publishConfig": {
