@@ -16,7 +16,7 @@ import {
 
 import {Subscription} from 'effect/ui'
 
-import type {Absent, RowData, SymbolName} from '@deslop/components/model'
+import type {Absent, PaletteAction, RowData, Selection, SymbolName} from '@deslop/components/model'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
 import {
@@ -83,6 +83,26 @@ export function row(
 		short: options?.short,
 		target: options?.target
 	}
+}
+
+// The palette's way to a flight, or to the connection after the one open.
+export function flightDestination(selection: Selection, flightRow: FlightRow, from?: string): PaletteAction | Absent {
+	return Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(flightRow.target),
+			target =>
+				({
+					...Option.match(Option.fromUndefinedOr(from), {
+						onNone: () => ({id: `flight:${target}`, label: flightRow.item.title}),
+						onSome: source => ({
+							id: `connection:${source}:${target}`,
+							label: `${flightRow.item.title} · ${flightRow.item.line}`
+						})
+					}),
+					press: (el, event) => selection.select(el, event, target)
+				}) satisfies PaletteAction
+		)
+	)
 }
 
 // An airport's code, or its city when the ticket names none.

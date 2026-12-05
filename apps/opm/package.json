@@ -31,7 +31,6 @@
 		"#push/*": "./src/push/*",
 		"#reader/*": "./src/reader/*",
 		"#reads": "./src/reads.ts",
-		"#view": "./src/view.ts",
 		"#web/*": "./src/web/*"
 	},
 	"publishConfig": {

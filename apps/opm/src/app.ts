@@ -5,7 +5,7 @@ import {Command, Component, Router} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import {isWide} from '@deslop/components/model'
-import {goBack, openItem, shellApp, slide} from '@deslop/runtime/client/shell'
+import {goBack, openItem, shellApp, slide, workspaceNavigation} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -26,7 +26,7 @@ import {
 import type {Direction} from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, UsePage, nativeFile, newRenderer} from '#downloads/screen.ts'
-import {OpmRoute, libraryOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
+import {OpmRoute, libraryOf, listedOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
 import {Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {denied} from '#offline/screen.ts'
 import {imageOf, mountedPage, moved, visibleSaves} from '#reader/screen.ts'
@@ -43,9 +43,31 @@ function coverShown(model: Model, cover: {readonly id: ChapterKey; readonly src:
 
 const HOME = OpmRoute.Library({params: {}, search: {}})
 
+// The home is the top level, the list of every chapter and a chapter below it.
+function routeDepth(route: OpmRoute) {
+	if (!OpmRoute.isAnyOf(['Library'])(route)) return undefined
+	if (route.search.pane === undefined && route.search.chapter === undefined) return 0
+	return 1
+}
+
+// Returning from the list or a chapter to the home goes back in history when the home is the page before it.
+const navigation = workspaceNavigation(
+	OpmRoute,
+	routeDepth,
+	(previous, target) => routeDepth(previous) === 0 && seriesOf(previous) === seriesOf(target)
+)
+
+// Back closes the chapter, then the list of every chapter.
 function closeChapter($: Step) {
 	return $.run(
-		goBack({...$.model, hasListBehind: !$.model.native && $.model.hasListBehind}, HOME, {chapter: undefined})
+		goBack(
+			{...$.model, hasListBehind: !$.model.native && $.model.hasListBehind},
+			HOME,
+			Boolean.match($.model.reader === undefined, {
+				onFalse: () => ({chapter: undefined}),
+				onTrue: () => ({chapter: undefined, pane: undefined})
+			})
+		)
 	)
 }
 
@@ -163,6 +185,19 @@ const Screen = Component.define({
 				return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter, series}, SCROLL)))
 			}
 			if (next.id === 'back') return closeChapter($)
+			// The logo or icon opens the list of every chapter from the home, and from there or from a chapter goes home.
+			if (next.id === 'chapters') {
+				if (listedOf($.model.route) || $.model.reader !== undefined) {
+					return $.run(
+						navigation.issue(
+							'back',
+							$.model.route,
+							OpmRoute.Library({params: {}, search: {series: libraryOf($.model.route).search.series}})
+						)
+					)
+				}
+				return $.run(openItem($.model.route, isChapter, {pane: 'chapters'}))
+			}
 			if (next.id === 'next-page') return movePage($, 1)
 			if (next.id === 'previous-page') return movePage($, -1)
 			return $.model
@@ -337,7 +372,8 @@ const app = shellApp({
 	missing: 'Page not found',
 	name: 'OPM',
 	props: Schema.Struct({route: OpmRoute}),
-	screen: Screen
+	screen: Screen,
+	workspace: navigation.layer
 })
 
 export function OpmApp<V extends View.Elements, R>(

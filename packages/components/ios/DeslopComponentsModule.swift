@@ -12,6 +12,7 @@ public class DeslopComponentsModule: Module {
 
     ExpoUIView(RemoteImageView.self)
     ExpoUIView(MirrorChartView.self)
+    ExpoUIView(FlightArcView.self)
 
     Events("searchSelection")
     OnStartObserving("searchSelection") {

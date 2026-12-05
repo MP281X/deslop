@@ -52,7 +52,12 @@ export const Measured = Component.define({message: WidthMessage, model: Schema.F
 })
 
 // What an open sheet or confirmation presents over a screen that has no list beside it.
-function overlay<M, R>(h: Native.H<M>, ui: ExpoUi, sheet?: SheetOptions<Native.NoTextInput<M, R>>, accent?: string) {
+export function overlay<M, R>(
+	h: Native.H<M>,
+	ui: ExpoUi,
+	sheet?: SheetOptions<Native.NoTextInput<M, R>>,
+	accent?: string
+) {
 	return h.view.style({height: 1, left: 0, position: 'absolute', top: 0, width: 1}).children(
 		systemConfirmation(ui, sheet),
 		sheet !== undefined &&

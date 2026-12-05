@@ -288,9 +288,14 @@ export function nextJourney(flights: FlightList, now: DateTime.Utc) {
 	return journeyOf(flights, coming[Option.getOrElse(currentLegIndexOf(coming, now), Function.constant(0))] ?? first)
 }
 
-// The flight under way or next, the one the board shows: the flight its day is at, so a landing hands the board to the connection.
+// The flight under way or next, the one the board shows: the flight its day is at, so a landing hands the board to the connection. A cancelled flight never leads it; the next one still going does.
 export function boardOf(flights: FlightList, now: DateTime.Utc) {
-	return Option.flatMap(nextJourney(flights, now), journey => Array.get(journey, legIndexOf(journey, now)))
+	return pipe(
+		nextJourney(flights, now),
+		Option.flatMap(journey => Array.get(journey, legIndexOf(journey, now))),
+		Option.filter(flight => !cancelledOf(flight)),
+		Option.orElse(() => Array.findFirst(upcomingOf(flights, now), flight => !cancelledOf(flight)))
+	)
 }
 
 // The flight a link opens: that one, or for the Live Activity's day link the flight the day is at.

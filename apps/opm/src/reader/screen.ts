@@ -181,7 +181,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	const loadCovers = Option.match(Option.fromUndefinedOr(model.coverWindow), {
 		onNone: () => HashSet.empty<ChapterKey>(),
 		onSome: window => {
-			if (window.id !== `${series}:library` || (open && !model.native && !wide)) {
+			if (!String.startsWith(window.id, `${series}:`) || (open && !model.native && !wide)) {
 				return HashSet.empty<ChapterKey>()
 			}
 			const [settled, pending] = pipe(
@@ -262,6 +262,8 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 			series: choice,
 			title: SERIES_NAMES[choice]
 		})),
+		// Every chapter of the series, whatever the search says: the home of covers.
+		shelf: chapters,
 		stale: AsyncResult.isFailure(model.catalogue),
 		waiting,
 		wide,

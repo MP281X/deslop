@@ -1,229 +1,29 @@
-import {
-	Array,
-	Boolean,
-	Effect,
-	Equal,
-	Function,
-	Layer,
-	Number,
-	Option,
-	Predicate,
-	Queue,
-	Result,
-	Schema,
-	Stream,
-	String,
-	pipe
-} from 'effect'
+import {Array, Boolean, Effect, Equal, Function, Layer, Option, Predicate, Queue, Stream, String, pipe} from 'effect'
 
 import {Base64} from 'effect/encoding'
 import {FetchHttpClient, HttpBody, HttpClient} from 'effect/http'
-import {Component, Mount, Router, UiSchema} from 'effect/ui'
-import type {View} from 'effect/ui'
-import {BrowserHost, Html, Markdown} from 'effect/ui/html'
+import {Router} from 'effect/ui'
+import {BrowserHost, Html} from 'effect/ui/html'
 
-import type {PaneLeaf} from '@deslop/components/model'
-import {colors, hues} from '@deslop/components/styles'
-import {ControlButton, Icon, ListDetail, Search, dropTarget, workbenchStyles, webStyle} from '@deslop/components/web'
-import {ArticleActions, Picture, webComponents} from '@deslop/components/web/components'
+import {colors} from '@deslop/components/styles'
+import {dropTarget} from '@deslop/components/web'
 import {mountPage} from '@deslop/components/web/page'
-import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {StashApp} from '#app'
 import {Device, StashRoute, layerStash} from '#reads'
-import {Workspace} from '#view'
-import type {StashUi} from '#view'
 
-import {parseBody} from '#markdown/screen.ts'
+import {StashPage} from '#listing/web.ts'
 import {NotesError, PdfBytes} from '#notes/contract.ts'
 import type {FileType, NoteId} from '#notes/contract.ts'
-import {Clipboard, atDevice, copiedLink, isWebLink, offerCapture} from '#notes/shared.ts'
-import {reportActions, noteCommands} from '#notes/view.ts'
-import {sourcePicker, queueToolbar} from '#sources/view.ts'
+import {Clipboard, atDevice, copiedLink, offerCapture} from '#notes/shared.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
 const PDF_TYPE = 'application/pdf'
 const PDF_READ_MESSAGE = 'The PDF could not be read.'
 
-const components = webComponents<never>({hue: hues.stash})
-
-const FocusDraft = Mount.make('FocusStashDraft', {}, (editor: HTMLTextAreaElement) =>
-	Effect.sync(() => {
-		editor.focus({preventScroll: true})
-		return Component.noop
-	})
-)
-
-const GalleryMessage = UiSchema.TaggedEnum({Next: {}, Previous: {}})
-
-// A note's pictures, one at a time with their count and arrows; the picture opens at full size in its own tab.
-const Gallery = Html.component({
-	message: GalleryMessage,
-	model: Schema.Struct({index: Schema.Int}),
-	name: 'ArticleGallery',
-	props: Schema.Struct({paths: Schema.Array(Schema.String)})
-}).make({
-	init: () => ({index: 0}),
-	update: {
-		Next: $ => $.evolve({index: Number.min($.model.index + 1, $.props.paths.length - 1)}),
-		Previous: $ => $.evolve({index: Number.max($.model.index - 1, 0)})
-	},
-	view: (h, model) => {
-		const index = Number.min(model.index, h.props.paths.length - 1)
-		const path = h.props.paths[index]
-		const label = `Picture ${index + 1} of ${h.props.paths.length}`
-		return h.div.children(
-			h.props.paths.length > 1 &&
-				h.div.class('design-article-meta').children(
-					ControlButton(h, index === 0)
-						.attr('aria-label', 'Previous picture')
-						.on('click', GalleryMessage.Previous())
-						.children('‹'),
-					h.span.children(`${index + 1} / ${h.props.paths.length}`),
-					ControlButton(h, index === h.props.paths.length - 1)
-						.attr('aria-label', 'Next picture')
-						.on('click', GalleryMessage.Next())
-						.children('›')
-				),
-			path !== undefined &&
-				h.a
-					.attrs({'aria-label': `Open ${label}`, href: path, rel: 'noreferrer', target: '_blank'})
-					.children(
-						h.div
-							.class('design-article-gallery design-article-clipping')
-							.children(h.div.children(Picture(h, {key: path, props: {label, path}})))
-					)
-		)
-	}
-})
-
-const drawing: StashUi<Html.H<never>, PaneLeaf<View.Input<never>>, View.Content<never>> = {
-	...components,
-	article: (h, note, body, clipping) =>
-		h.article
-			.class('design-article-column')
-			.children(clipping, drawing.meta(h, note), h.h1.class('design-detail-title').children(note.title), body),
-	body: (h, _screen, raw) =>
-		Result.match(parseBody(raw), {
-			onFailure: () => h.p.class('design-article-plaintext').children(raw),
-			onSuccess: document =>
-				Markdown.view(h, document, {
-					views: {
-						Heading: (node, _, content) => node.h2.children(content),
-						Image: (node, image) => node.span.children(image.alt),
-						Link: (node, link, content) => {
-							if (!isWebLink(link.url)) return node.span.children(content)
-							return node.a.attrs({href: link.url, rel: 'noreferrer', target: '_blank'}).children(content)
-						}
-					}
-				}).class('design-article-prose')
-		}),
-	denied: h => h.p.style(webStyle(workbenchStyles.line)).children('Access denied'),
-	listBar: sourcePicker,
-	loadingNote: h =>
-		h.div
-			.class('design-article-body-skeleton')
-			.attrs({'aria-label': 'Loading note', role: 'status'})
-			.children(h.div, h.div, h.div, h.div),
-	meta: (h, note) =>
-		h.div.class('design-article-meta').children(h.span.children(note.source, h.time.children(note.saved))),
-	noMatch: (h, screen) =>
-		h.div
-			.class('design-directory-empty')
-			.children(
-				h.p.attr('role', 'status').children('No notes match'),
-				components.button(h, {label: 'Clear filter', press: screen.clearFilters})
-			),
-	noteStatus: (h, text, failed) =>
-		h.p
-			.class('design-article-status')
-			.attr('role', 'status')
-			.children(failed && h.span.class('design-article-error-dot'), text),
-	pictures: (h, note) => Gallery(h, {key: note.id, props: {paths: note.pictures}}),
-	retry: (h, screen, text) =>
-		h.p
-			.class('design-article-status')
-			.children(
-				h.span.class('design-article-error-dot'),
-				text,
-				components.button(h, {label: 'Retry', press: screen.retry})
-			),
-	sheet: (h, screen) => ({
-		body: screen
-			.draftInput(h.textarea.class('design-field'), 'input')
-			.attrs({'aria-label': 'Write a note', maxlength: '20000', placeholder: 'Write a note', rows: '8'})
-			.onMount(FocusDraft({}))
-			.value(screen.draft),
-		toolbar: {actions: screen.composeActions, choose: screen.choose}
-	}),
-	stage: (h, screen, options, notice) =>
-		h.div.class('design-stash-workspace').children(
-			ListDetail<never, never>(h, {
-				backInWorkspaceBar: 'compact',
-				defaultId: options.defaultId,
-				detail: Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(options.detail), note => ({
-						...note,
-						commands: noteCommands(screen),
-						heading: undefined,
-						toolbar: undefined
-					}))
-				),
-				detailFooter: Boolean.match(screen.composing || screen.detail === undefined || screen.detail.denied, {
-					onFalse: () => ArticleActions(h, screen.detailActions, screen.choose),
-					onTrue: Function.constUndefined
-				}),
-				list: {...options.list, bottom: undefined, toolbar: queueToolbar(screen)},
-				listActionIcons: true,
-				listFooter: h.div
-					.class('design-directory-foot')
-					.children(
-						options.list.bottom,
-						Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options.search), search => Search(h, search)))
-					),
-				selection: options.selection,
-				sheet: options.sheet,
-				stale: screen.savedQueue || screen.stale || screen.detail?.retry === SAVED_VIEW,
-				workspaceBar: 'always'
-			}),
-			notice,
-			Boolean.match(screen.report === undefined, {
-				onFalse: () =>
-					h.div
-						.class('design-article-report')
-						.attr('role', 'alert')
-						.children(h.p.children(screen.report), reportActions(h, screen, components)),
-				onTrue: Function.constUndefined
-			})
-		),
-	summary: (h, text) => h.p.class('design-article-summary').children(text),
-	tags: (h, screen, tags) =>
-		h.div
-			.class('design-article-tags design-reader-tags')
-			.attr('aria-label', 'Note tags')
-			.children(
-				Array.map(tags, tag =>
-					screen
-						.filter(h.button, 'click', tag)
-						.key(tag)
-						.attrs({'aria-pressed': `${screen.tag === tag}`, type: 'button'})
-						.children(tag)
-				)
-			),
-	thumbnail: (h, path) =>
-		Boolean.match(path === undefined, {
-			onFalse: () => h.img.class('design-article-thumb').attrs({alt: '', loading: 'lazy', src: path}),
-			onTrue: () =>
-				h.span
-					.class('design-article-thumb design-note-thumb')
-					.attr('aria-hidden', 'true')
-					.children(Icon(h, 'doc.text', 15))
-		})
-}
-
-const App = StashApp(Html.vocabulary, (h, screen) => Workspace(h, screen, drawing))
+const App = StashApp(Html.vocabulary, StashPage)
 
 function imageReadError(cause?: unknown) {
 	return NotesError.make({cause, message: IMAGE_READ_MESSAGE})

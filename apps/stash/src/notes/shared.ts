@@ -22,6 +22,16 @@ import {NoteId, NotesError} from './contract.ts'
 import type {FileType, Kind, NoteItem, Source, TagName} from './contract.ts'
 import {logos} from './logos.gen.ts'
 
+// The symbol that stands for a kind of note where its source has no logo.
+const KIND_SYMBOLS = {
+	file: 'photo',
+	note: 'note.text',
+	tiktok: 'link',
+	web: 'globe',
+	x: 'link',
+	youtube: 'link'
+} as const satisfies Record<Kind, string>
+
 const X_HOSTS = ['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com', 'mobile.x.com']
 
 const TRACKING_PARAMETERS = [
@@ -268,8 +278,10 @@ export function rowOf(note: NoteItem, now: DateTime.Utc, pending: boolean) {
 			}),
 			title: note.title
 		} satisfies RowData,
+		kind: kindOf(note),
 		logo: logos[kindOf(note)],
-		picture: coverPath(note)
+		picture: coverPath(note),
+		symbol: KIND_SYMBOLS[kindOf(note)]
 	}
 }
 

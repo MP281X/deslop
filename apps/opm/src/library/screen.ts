@@ -1,4 +1,4 @@
-import {Effect, Array, Boolean, Function, HashMap, Number, Option, Schema, String, pipe} from 'effect'
+import {Effect, Array, Boolean, Function, HashMap, Number, Option, Order, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {Route} from 'effect/ui'
@@ -50,7 +50,8 @@ function rowOf(
 	now: DateTime.Utc,
 	reading: Option.Option<Position>,
 	active: boolean,
-	mark: boolean
+	mark: boolean,
+	fresh: boolean
 ) {
 	const done = Option.exists(reading, position => position.done)
 	const pages = `${entry.pageCount} p`
@@ -79,6 +80,8 @@ function rowOf(
 			trailing: progress?.text ?? pages
 		},
 		date,
+		// A chapter newer than any opened and not opened itself.
+		fresh,
 		mark: Boolean.match(mark, {
 			onFalse: Function.constUndefined,
 			onTrue: () => {
@@ -89,7 +92,10 @@ function rowOf(
 		}),
 		muted: done,
 		note: pipe([date, progress?.text ?? pages], Array.filter(String.isNonEmpty), Array.join(' · ')),
+		number: `${entry.number}`,
 		progress,
+		// How far into the chapter the saved page is: none before it was opened, all of it once read.
+		ratio: Boolean.match(done, {onFalse: () => progress?.ratio ?? 0, onTrue: Function.constant(1)}),
 		series: entry.series,
 		state: Boolean.match(done, {
 			onFalse: () =>
@@ -141,6 +147,19 @@ function positionOf(chapter: ChapterEntry, state: Selection) {
 				HashMap.get(key),
 				Option.map(point => point.position)
 			)
+	)
+}
+
+// The newest chapter the reader has opened; with none opened yet no chapter is newer than where they are.
+function newestOpened(entries: readonly ChapterEntry[], saved: Selection) {
+	return pipe(
+		entries,
+		Array.filter(chapter => Option.isSome(positionOf(chapter, saved))),
+		Array.map(chapter => chapter.number),
+		Array.match({
+			onEmpty: Option.none<ChapterNumber>,
+			onNonEmpty: numbers => Option.some(Array.max(numbers, Order.Number))
+		})
 	)
 }
 
@@ -198,29 +217,56 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	) {
 		return previous.rows
 	}
+	const latest = newestOpened(entries, saved)
 	const rows = Array.map(entries, (chapter, index) => {
 		const progress = positionOf(chapter, saved)
 		const active = chapter.number === saved.current
 		const cached = previous?.rows[index]
 		const mark = canMark(chapter, saved)
+		const fresh = Option.isNone(progress) && Option.exists(latest, number => chapter.number > number)
 		if (
 			cached !== undefined &&
 			previous?.now === now &&
 			cached.active === active &&
+			cached.fresh === fresh &&
 			(cached.mark !== undefined) === mark
 		) {
 			if (Option.getOrUndefined(positionOf(chapter, previous)) === Option.getOrUndefined(progress)) return cached
 		}
-		return rowOf(chapter, now, progress, active, mark)
+		return rowOf(chapter, now, progress, active, mark, fresh)
 	})
 	cachedRows.set(entries, {...saved, now, rows})
 	return rows
 }
 
+// How far into a chapter the saved place is, for the rail's ring and the header: the page and how much of the chapter is behind it. Without a chapter named it is the newest one opened.
+export function placeOf(library: Library, series: Series, saved: Selection, number?: ChapterNumber) {
+	return pipe(
+		Option.orElse(Option.fromUndefinedOr(number), () => newestOpened(library[series], saved)),
+		Option.flatMap(chosen => HashMap.get(library.entries, keyOf({number: chosen, series}))),
+		Option.filter(chapter => chapter.pageCount > 0),
+		Option.map(chapter => {
+			const position = Option.getOrUndefined(positionOf(chapter, saved))
+			if (position === undefined) return {count: chapter.pageCount, fill: 0, number: chapter.number, page: 0}
+			const page = Number.min(position.page + 1, chapter.pageCount)
+			return {
+				count: chapter.pageCount,
+				fill: Boolean.match(position.done, {onFalse: () => page / chapter.pageCount, onTrue: Function.constant(1)}),
+				number: chapter.number,
+				page
+			}
+		})
+	)
+}
+
 export type OpmRoute = typeof OpmRoute.Type
 export const OpmRoute = Route.union({
 	Library: Route.make('/', {
-		search: {chapter: Schema.optional(ChapterNumberFromString), series: Schema.optional(Series)}
+		search: {
+			chapter: Schema.optional(ChapterNumberFromString),
+			pane: Schema.optional(Schema.Literal('chapters')),
+			series: Schema.optional(Series)
+		}
 	}),
 	NotFound: Route.make('/*')
 })
@@ -228,6 +274,11 @@ export const OpmRoute = Route.union({
 export function libraryOf(route: OpmRoute) {
 	if (OpmRoute.isAnyOf(['Library'])(route)) return route
 	return OpmRoute.Library({params: {}, search: {}})
+}
+
+// Whether the list of every chapter was asked for, rather than the home of covers.
+export function listedOf(route: OpmRoute) {
+	return libraryOf(route).search.pane === 'chapters'
 }
 
 export function seriesOf(route: OpmRoute) {
