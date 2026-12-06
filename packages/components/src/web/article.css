@@ -241,10 +241,6 @@
 	white-space: nowrap;
 	font-family: 'SF Mono', 'Geist Mono Variable', monospace;
 }
-.design-picture-retry {
-	font-size: 13px;
-	background: transparent;
-}
 /* The chosen source stays in view at every width; its heading and sign-out join it only in the wide rail. */
 .design-filter-heading {
 	display: none;
