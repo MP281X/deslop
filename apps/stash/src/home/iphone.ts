@@ -174,7 +174,7 @@ export function StashPhone(
 					section('saved', `Saved · ${screen.home.range}`, [
 						BoardState(h, {
 							key: 'chart',
-							props: {first: 0},
+							props: {first: 0, span: screen.home.range},
 							view: board =>
 								system
 									.Column<never>()

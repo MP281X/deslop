@@ -32,7 +32,7 @@ struct MirrorTickValue {
   let label: String
 }
 
-// Two stacked bar charts back to back: the upper half stacks up from the centre line, the lower half stacks down, with `gap` between them. Bars are 0...1 of their half's height, one slot apart; a tap names the slot. A finger dragging across moves a rule and the readout of its slot, and names each slot it reaches and its lift, so figures beside the chart follow it; `whole` lets a chart of one half fill the height; `scrubs` leaves a tap to the row around the chart; a new `span`, such as another range, starts with no slot marked and names slot -1.
+// Two stacked bar charts back to back: the upper half stacks up from the centre line, the lower half stacks down, with `gap` between them. Bars are 0...1 of their half's height, one slot apart; a tap names the slot. A finger dragging across moves a rule and the readout of its slot, and names each slot it reaches and its lift, so figures beside the chart follow it; `whole` lets a chart of one half fill the height; `scrubs` leaves a tap to the row around the chart; a new `span`, such as another range, starts with no slot marked.
 struct MirrorChart: View {
   let up: [MirrorBarValue]
   let down: [MirrorBarValue]
@@ -177,8 +177,6 @@ struct MirrorChart: View {
     .sensoryFeedback(.selection, trigger: scrubbed)
     .onChange(of: scrubbed) { _, slot in scrubbing(slot) }
     .onChange(of: span) {
-      // The board beside the chart forgets the tapped slot with it.
-      if chosen != nil { select(-1) }
       chosen = nil
       scrub = nil
     }

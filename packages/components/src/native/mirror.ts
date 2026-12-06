@@ -61,25 +61,25 @@ type Bounds = typeof Bounds.Type
 const Bounds = Schema.Struct({onGeometryChange: Schema.Struct({height: Schema.Finite})})
 
 const BoardMessage = UiSchema.TaggedEnum({
-	Cleared: {},
-	Moment: {slot: Schema.Finite},
+	Moment: {slot: Schema.Finite, span: Schema.String},
 	Scrubbed: {slot: Schema.UndefinedOr(Schema.Finite)},
 	Sized: {height: Schema.Finite}
 })
 
-// The moment chosen by a tap, or the one a finger dragging across is on, as the calendar slot it lies in, and the pane's height; no moment chosen means the busiest.
+// The moment chosen by a tap, as the calendar slot it lies in and the span it was chosen in, or the one a finger dragging across is on, and the pane's height; no moment chosen in the span shown means the busiest. The span is part of the model, not a key, so a board kept across ranges redraws in place yet starts each range unmarked.
 export const BoardState = Component.define({
 	message: BoardMessage,
 	model: Schema.Struct({
 		height: Schema.Finite,
 		scrub: Schema.UndefinedOr(Schema.Finite),
-		slot: Schema.UndefinedOr(Schema.Finite)
+		slot: Schema.UndefinedOr(Schema.Finite),
+		span: Schema.String
 	}),
 	name: 'DeslopBoard',
-	props: Schema.Struct({first: Schema.Finite}),
+	props: Schema.Struct({first: Schema.Finite, span: Schema.optionalKey(Schema.String)}),
 	restore: false
 }).make({
-	init: () => ({height: 0, scrub: undefined, slot: undefined}),
+	init: () => ({height: 0, scrub: undefined, slot: undefined, span: ''}),
 	parts: (p, state) => ({
 		height: state.height,
 		measure: p.part(el =>
@@ -91,10 +91,9 @@ export const BoardState = Component.define({
 		pick: p.part((el, event: string) =>
 			el
 				.on(event, payload => {
-					// The slot a tap on the chart names, or none once a new span cleared it.
+					// The slot a tap on the chart names.
 					if (!Schema.is(SlotEvent)(payload)) return undefined
-					if (payload.slot < 0) return BoardMessage.Cleared()
-					return BoardMessage.Moment({slot: p.props.first + payload.slot})
+					return BoardMessage.Moment({slot: p.props.first + payload.slot, span: p.props.span ?? ''})
 				})
 				.on('scrub', payload => {
 					if (!Schema.is(ScrubEvent)(payload)) return undefined
@@ -106,17 +105,22 @@ export const BoardState = Component.define({
 					})
 				})
 		),
-		slot: state.scrub ?? state.slot
+		slot:
+			state.scrub ??
+			Boolean.match(state.span === (p.props.span ?? ''), {
+				onFalse: Function.constUndefined,
+				onTrue: Function.constant(state.slot)
+			})
 	}),
 	update: {
-		Cleared: $ => $.evolve({slot: Function.constUndefined}),
 		// A second tap on the moment chosen goes back to the busiest.
 		Moment: ($, message) =>
 			$.evolve({
-				slot: Boolean.match($.model.slot === message.slot, {
+				slot: Boolean.match($.model.slot === message.slot && $.model.span === message.span, {
 					onFalse: Function.constant(message.slot),
 					onTrue: Function.constUndefined
-				})
+				}),
+				span: Function.constant(message.span)
 			}),
 		Scrubbed: ($, message) => {
 			if (message.slot === $.model.scrub) return $.model
