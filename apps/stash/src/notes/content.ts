@@ -93,6 +93,7 @@ function jpegSide(bytes: Uint8Array, at: number): Option.Option<number> {
 }
 
 // The longer side of a JPEG, PNG, GIF or WebP picture, read from its header.
+// fallow-ignore-next-line unused-export -- Its test reads a header without building a request-sized picture.
 export function longestSide(bytes: Uint8Array): Option.Option<number> {
 	if (bytes[0] === 0xff && bytes[1] === 0xd8) return jpegSide(bytes, 2)
 	if (bytes[0] === 0x89 && bytes[1] === 0x50) {

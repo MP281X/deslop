@@ -40,6 +40,7 @@ export function replaceMatches(text: string, pattern: RegExp, swap: (groups: rea
 }
 
 // Each web picture of the Markdown becomes `picture:N`, numbered on from `first` in the order they appear, a repeat keeping its number; a picture placed already keeps its number, and one that is no web address keeps only its words.
+// fallow-ignore-next-line unused-export -- Its test numbers pictures without building a draft.
 export function placePictures(markdown: string, first: number) {
 	const urls = pipe(
 		Array.fromIterable(String.matchAll(markdown, IMAGE)),
@@ -90,6 +91,7 @@ function placed(still: StillMark) {
 }
 
 // A transcript with each still before the first line said at or after its time; stills after the last line close it.
+// fallow-ignore-next-line unused-export -- Its test weaves stills without the video fetch that reads transcripts.
 export function withStills(
 	transcript: string,
 	stills: readonly {readonly label: string; readonly position: number; readonly seconds: Duration.Duration}[]

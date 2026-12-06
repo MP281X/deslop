@@ -114,6 +114,7 @@ export function isYouTube(url: string) {
 	return Option.isSome(String.match(new URL(url).hostname, /(?:^|\.)(?:youtube\.com|youtu\.be)$/u))
 }
 
+// fallow-ignore-next-line unused-export -- Its test classifies sources without building whole notes.
 export function kindOf(note: {file: NoteItem['file']; source: NoteItem['source']; url: NoteItem['url']}): Kind {
 	if (Option.isSome(note.file)) return 'file'
 	if (note.source === 'TikTok') return 'tiktok'

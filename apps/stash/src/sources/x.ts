@@ -61,17 +61,24 @@ function photosOf(post: FxPost) {
 	]
 }
 
+// A post's text replaces what it shows with these addresses.
+function facetLinks(post: FxPost) {
+	return pipe(
+		post.raw_text,
+		Option.map(raw => raw.facets),
+		Option.getOrElse(Array.empty),
+		Array.map(facet => facet.replacement),
+		Array.getSomes
+	)
+}
+
 // A post's photos where the post shows them, and the links it names.
 function pictured(post: FxPost) {
 	return Array.join(
 		[
 			...Array.map(photosOf(post), (photo, index) => `![Photo ${index + 1} by @${post.author.screen_name}](${photo})`),
 			...pipe(
-				post.raw_text,
-				Option.map(raw => raw.facets),
-				Option.getOrElse(Array.empty),
-				Array.map(facet => facet.replacement),
-				Array.getSomes,
+				facetLinks(post),
 				// The links a post names, whole, since its text shows them shortened.
 				Array.filter(link => !X_LINK.test(link) || String.includes(link, '/status/')),
 				Array.map(link => `[${link}](${link})`)
@@ -171,18 +178,7 @@ export function conversationPlan(conversation: FxConversation, status: FxPost, q
 		followUpIds: HashSet.fromIterable(Array.map(followUps, post => post.id)),
 		followUps,
 		posts: pipe(
-			Array.dedupe(
-				Array.flatMap(context, post =>
-					Array.getSomes(
-						pipe(
-							post.raw_text,
-							Option.map(raw => raw.facets),
-							Option.getOrElse(Array.empty),
-							Array.map(facet => facet.replacement)
-						)
-					)
-				)
-			),
+			Array.dedupe(Array.flatMap(context, facetLinks)),
 			Array.filterMap(link =>
 				pipe(
 					String.match(link, /(?:x|twitter)\.com\/[^/]+\/status\/(\d+)/u),

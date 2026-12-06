@@ -16,6 +16,7 @@ import {
 	Note,
 	NoteChange,
 	NoteId,
+	NotePicture,
 	NoteTag,
 	NotesError,
 	RetiredNote,
@@ -125,17 +126,17 @@ export const noteWrites = Effect.fnUntraced(function* (
 	})
 	const deletePictures = SqlSchema.void({
 		Request: NoteId,
-		execute: id => sql`DELETE FROM note_pictures WHERE noteId = ${id}`
+		execute: id => sql`DELETE FROM ${sql(NotePicture.table)} WHERE noteId = ${id}`
 	})
 	const pictureType = SqlSchema.findOneOption({
 		Request: Schema.Struct({noteId: NoteId, position: Schema.Int}),
 		Result: Schema.Struct({type: ImageType}),
 		execute: request =>
-			sql`SELECT type FROM note_pictures WHERE noteId = ${request.noteId} AND position = ${request.position}`
+			sql`SELECT type FROM ${sql(NotePicture.table)} WHERE noteId = ${request.noteId} AND position = ${request.position}`
 	})
 	const insertPictures = SqlSchema.void({
 		Request: Schema.NonEmptyArray(Schema.Struct({noteId: NoteId, position: Schema.Int, type: ImageType})),
-		execute: rows => sql`INSERT INTO note_pictures ${sql.insert(rows)}`
+		execute: rows => sql`INSERT INTO ${sql(NotePicture.table)} ${sql.insert(rows)}`
 	})
 	const insertNoteTags = SqlSchema.void({
 		Request: Schema.NonEmptyArray(NoteTag.insert),

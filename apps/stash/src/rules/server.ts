@@ -24,7 +24,18 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {FOLD_GRACE_DAYS, FOLD_UNDER, SPLIT_ABOVE, pageMarkdown, ruleChanges, tagSpelling} from './shared.ts'
 
-import {Lesson, NoteId, NotesError, Page, Rule, RuleChange, RuleChangeKind, TagEntry, TagName} from '#notes/contract.ts'
+import {
+	Lesson,
+	NoteId,
+	NotesError,
+	Page,
+	PageRevision,
+	Rule,
+	RuleChange,
+	RuleChangeKind,
+	TagEntry,
+	TagName
+} from '#notes/contract.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
 import {Organizer} from '#tags/server.ts'
 
@@ -69,7 +80,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			Request: TagName,
 			Result: Revision,
 			execute: tag =>
-				sql`SELECT createdAt, revision, rules FROM page_revisions WHERE tag = ${tag} ORDER BY revision DESC LIMIT 1`
+				sql`SELECT createdAt, revision, rules FROM ${sql(PageRevision.table)} WHERE tag = ${tag} ORDER BY revision DESC LIMIT 1`
 		})
 		const lessonsSince = SqlSchema.findAll({
 			Request: Schema.Struct({since: Schema.Int, tag: TagName}),
@@ -156,7 +167,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			yield* pipe(
 				Effect.gen(function* () {
 					if (!Array.isReadonlyArrayEmpty(changes) || current === undefined) {
-						yield* sql`INSERT INTO page_revisions (tag, revision, createdAt, rules) VALUES (${tag.name}, ${revision}, ${createdAt}, ${encoded})`
+						yield* sql`INSERT INTO ${sql(PageRevision.table)} (tag, revision, createdAt, rules) VALUES (${tag.name}, ${revision}, ${createdAt}, ${encoded})`
 					}
 					yield* Effect.forEach(rows, insertChange, {concurrency: 1, discard: true})
 					yield* sql`UPDATE tags SET writtenAt = ${newest} WHERE name = ${tag.name}`

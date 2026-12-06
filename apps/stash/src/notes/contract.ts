@@ -190,7 +190,9 @@ export class NotePicture extends Model.Class<NotePicture>('NotePicture')({
 	noteId: NoteId,
 	position: Schema.Int,
 	type: ImageType
-}) {}
+}) {
+	static readonly table = 'note_pictures'
+}
 
 // A note's tag, at the place the AI gave it.
 export class NoteTag extends Model.Class<NoteTag>('NoteTag')({noteId: NoteId, position: Schema.Int, tag: TagName}) {
@@ -277,7 +279,9 @@ export class PageRevision extends Model.Class<PageRevision>('PageRevision')({
 	revision: Schema.Int,
 	rules: Schema.fromJsonString(Schema.Array(Rule)),
 	tag: TagName
-}) {}
+}) {
+	static readonly table = 'page_revisions'
+}
 
 // A tag's page as it stands: its rules, newest revision first kept in `page_revisions`.
 export type Page = typeof Page.Type
