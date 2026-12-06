@@ -1,6 +1,6 @@
-import {Boolean, Function, Schema} from 'effect'
+import {Boolean, Function, Schema, Stream} from 'effect'
 
-import {Component, UiSchema} from 'effect/ui'
+import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import {packageView} from './swift-view.ts'
@@ -61,12 +61,13 @@ type Bounds = typeof Bounds.Type
 const Bounds = Schema.Struct({onGeometryChange: Schema.Struct({height: Schema.Finite})})
 
 const BoardMessage = UiSchema.TaggedEnum({
-	Moment: {slot: Schema.Finite, span: Schema.String},
+	Moment: {slot: Schema.Finite},
 	Scrubbed: {slot: Schema.UndefinedOr(Schema.Finite)},
+	Shown: {span: Schema.String},
 	Sized: {height: Schema.Finite}
 })
 
-// The moment chosen by a tap, as the calendar slot it lies in and the span it was chosen in, or the one a finger dragging across is on, and the pane's height; no moment chosen in the span shown means the busiest. The span is part of the model, not a key, so a board kept across ranges redraws in place yet starts each range unmarked.
+// The moment chosen by a tap, or the one a finger dragging across is on, as the calendar slot it lies in, and the pane's height; no moment chosen means the busiest. Each span shown, such as a range, starts unmarked, even one shown before: the span is followed in the model, not a key, so a board kept across ranges redraws in place.
 export const BoardState = Component.define({
 	message: BoardMessage,
 	model: Schema.Struct({
@@ -93,7 +94,7 @@ export const BoardState = Component.define({
 				.on(event, payload => {
 					// The slot a tap on the chart names.
 					if (!Schema.is(SlotEvent)(payload)) return undefined
-					return BoardMessage.Moment({slot: p.props.first + payload.slot, span: p.props.span ?? ''})
+					return BoardMessage.Moment({slot: p.props.first + payload.slot})
 				})
 				.on('scrub', payload => {
 					if (!Schema.is(ScrubEvent)(payload)) return undefined
@@ -105,26 +106,29 @@ export const BoardState = Component.define({
 					})
 				})
 		),
-		slot:
-			state.scrub ??
-			Boolean.match(state.span === (p.props.span ?? ''), {
-				onFalse: Function.constUndefined,
-				onTrue: Function.constant(state.slot)
-			})
+		slot: state.scrub ?? state.slot
 	}),
+	subscriptions: $ => [Subscription.make('span', $.props.span ?? '', span => Stream.make(BoardMessage.Shown({span})))],
 	update: {
 		// A second tap on the moment chosen goes back to the busiest.
 		Moment: ($, message) =>
 			$.evolve({
-				slot: Boolean.match($.model.slot === message.slot && $.model.span === message.span, {
+				slot: Boolean.match($.model.slot === message.slot, {
 					onFalse: Function.constant(message.slot),
 					onTrue: Function.constUndefined
-				}),
-				span: Function.constant(message.span)
+				})
 			}),
 		Scrubbed: ($, message) => {
 			if (message.slot === $.model.scrub) return $.model
 			return $.evolve({scrub: Function.constant(message.slot)})
+		},
+		Shown: ($, message) => {
+			if (message.span === $.model.span) return $.model
+			return $.evolve({
+				scrub: Function.constUndefined,
+				slot: Function.constUndefined,
+				span: Function.constant(message.span)
+			})
 		},
 		Sized: ($, message) => {
 			if (message.height === $.model.height) return $.model
