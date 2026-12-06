@@ -5,12 +5,11 @@ import {Array, Boolean, Function, Option, Predicate, String, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {paneChildren} from '@deslop/components/model'
-import type {Absent, ToolbarAction} from '@deslop/components/model'
+import type {Absent} from '@deslop/components/model'
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {hosted} from '@deslop/components/native/expo-ui'
 import {noteSplit, unavailable} from '@deslop/components/native/navigation'
-import {systemText} from '@deslop/components/native/recycled'
 import {pulledList} from '@deslop/components/native/refresh'
 import {NO_SEPARATOR} from '@deslop/components/native/row-action'
 import {NativeTheme} from '@deslop/components/native/theme'
@@ -23,7 +22,6 @@ import type {GatewayScreen} from '#app'
 
 import {ADD_LABEL, DirectoryPane, entriesOf, inputValue} from './screen.ts'
 
-import {ledgerSheet} from '#ai-metering/iphone.ts'
 import {keyDetail, keyRow, listSection, marks, system} from '#ai-proxy/iphone.ts'
 import type {PhoneLeaf, PhoneUi} from '#ai-proxy/iphone.ts'
 import {serverDetail, serverRow} from '#connections/iphone.ts'
@@ -49,24 +47,6 @@ function readNotice(
 			ui.notice(host, text, Option.getOrUndefined(Option.liftPredicate(screen.retry, () => read.retry)))
 		)
 	)
-}
-
-// What stands in a section while its rows are unread, when they failed, or when there are none.
-function readState(
-	host: Native.H<never>,
-	ui: PhoneUi,
-	screen: GatewayScreen,
-	read: {problem: string | Absent; retry: boolean; rows: readonly unknown[] | Absent},
-	empty: string
-) {
-	if (read.problem !== undefined && read.rows === undefined) {
-		if (read.retry) return [unavailable(system, read.problem, 'Retry', screen.retry)]
-		return [unavailable(system, read.problem)]
-	}
-	if (read.problem !== undefined) return readNotice(host, ui, screen, read)
-	if (read.rows === undefined) return [system.Progress<never>()]
-	if (Array.isReadonlyArrayEmpty(read.rows)) return [systemText<never>(system, empty, 'subheadline')]
-	return []
 }
 
 // The directory of keys and servers drawn for the iPhone: the home's rail, then the list and detail.
@@ -95,18 +75,16 @@ export function Directory(h: Native.H<never>, screen: GatewayScreen) {
 				}),
 			listDetail: (host, options) => {
 				const directory = screen.directory
+				const destinations = entriesOf({keys: screen.keys.rows, servers: screen.servers.rows}, directory.open)
 				const toolbar = options.list.toolbar
 				function controls(edge: boolean) {
 					if (toolbar === undefined) return undefined
-					const menus = Array.filter(toolbar.actions, action => action.id !== 'range' && action.id !== 'copy')
-					const copy = Array.findFirst(toolbar.actions, action => action.id === 'copy')
-					const more = Array.findFirst(menus, action => action.id === 'options')
-					const overflow = {
-						id: 'native-more',
-						label: 'Gateway controls',
-						menu: [...Option.toArray(copy), ...(Option.getOrUndefined(more)?.menu ?? [])],
-						symbol: 'ellipsis'
-					} satisfies ToolbarAction
+
+					const overflow = pipe(
+						Array.findFirst(toolbar.actions, action => action.id === 'options'),
+						Option.flatMap(action => Option.fromUndefinedOr(action.menu)),
+						Option.map(menu => ({id: 'native-more', label: 'Gateway controls', menu, symbol: 'ellipsis' as const}))
+					)
 					return {
 						actions: [
 							...Boolean.match(edge, {
@@ -133,7 +111,7 @@ export function Directory(h: Native.H<never>, screen: GatewayScreen) {
 								label: 'Submit entry',
 								symbol: 'checkmark' as const
 							},
-							overflow
+							...Option.toArray(overflow)
 						],
 						choose: toolbar.choose
 					}
@@ -143,7 +121,6 @@ export function Directory(h: Native.H<never>, screen: GatewayScreen) {
 				// The status follows the open pane: a phone shows the detail instead of the list.
 				const selected = options.selection.id !== undefined
 				const status = options.list.top
-				const sheet = ledgerSheet(host, screen, drawing, scheme)
 				const detail = Boolean.match(options.detail === undefined, {
 					onFalse: () =>
 						system.Scroll<never>().children(
@@ -186,7 +163,13 @@ export function Directory(h: Native.H<never>, screen: GatewayScreen) {
 						{
 							accent: palettes[scheme].accent.gateway,
 							detailTitle: pipe(
-								Array.findFirst(options.list.commands ?? [], item => item.id === options.selection.id),
+								Array.findFirst(
+									[
+										...Array.map(destinations.keys, item => item.entry),
+										...Array.map(destinations.servers, item => item.entry)
+									],
+									item => item.id === options.selection.id
+								),
 								Option.map(item => item.label),
 								Option.getOrUndefined
 							),
@@ -197,8 +180,6 @@ export function Directory(h: Native.H<never>, screen: GatewayScreen) {
 							rail: {choose: screen.toolbar(false).choose, icon: {id: 'board', label: 'Usage', source: ARTWORK}}
 						}
 					),
-					sheet !== undefined &&
-						system.Host<never>().style({height: 1, position: 'absolute', width: 1}).children(sheet),
 					updateBar(host, system)
 				)
 			},
@@ -246,31 +227,27 @@ export function Directory(h: Native.H<never>, screen: GatewayScreen) {
 					onSome: pane =>
 						DirectoryPane.match(pane, {
 							Key: key => keyDetail(h, drawing, screen, scheme, key),
-							Server: server => [
-								...readNotice(h, drawing, screen, screen.mcpUsage),
-								...serverDetail(h, screen, drawing, scheme, server.id)
-							]
+							Server: server => serverDetail(h, screen, drawing, scheme, server.id)
 						})
 				}),
 				state: {state: 'ready'}
 			},
 			list: {
 				bottom: drawing.pasteField(h, screen),
-				commands: [...Array.map(entries.keys, item => item.entry), ...Array.map(entries.servers, item => item.entry)],
 				leading: Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(drawing.mark), source => drawing.image(h, {pixel: true, size: 22, source}))
 				),
 				rows: () => [
-					...Boolean.match(Array.isReadonlyArrayEmpty([...keys.needs, ...servers.needs]), {
+					...Boolean.match(Array.isReadonlyArrayEmpty([...keys, ...servers]), {
 						onFalse: () => [
 							listSection(
 								'attention',
 								'Needs attention',
 								[
-									...Array.map(keys.needs, item => keyRow(h, scheme, item.row, item.entry)),
-									...Array.map(servers.needs, item => serverRow(h, screen, scheme, item.row, item.entry))
+									...Array.map(keys, item => keyRow(h, scheme, item.row, item.entry)),
+									...Array.map(servers, item => serverRow(h, screen, scheme, item.row, item.entry))
 								],
-								Boolean.match(Array.isReadonlyArrayEmpty(keys.needs), {
+								Boolean.match(Array.isReadonlyArrayEmpty(keys), {
 									onFalse: Function.constant('Paste a new key below to replace a refused one.'),
 									onTrue: Function.constUndefined
 								})
@@ -278,29 +255,16 @@ export function Directory(h: Native.H<never>, screen: GatewayScreen) {
 						],
 						onTrue: Array.empty
 					}),
-					listSection('keys', 'AI keys', [
-						...Array.map(keys.quiet, item => keyRow(h, scheme, item.row, item.entry)),
-						...readState(h, drawing, screen, screen.keys, 'No keys yet')
-					]),
-					listSection('servers', 'MCP servers', [
-						...Array.map(servers.quiet, item => serverRow(h, screen, scheme, item.row, item.entry)),
-						...readState(h, drawing, screen, screen.servers, 'No MCP servers yet')
-					])
+					...readNotice(h, drawing, screen, screen.keys),
+					...readNotice(h, drawing, screen, screen.servers)
 				],
 				state: {state: 'ready'},
 				title: 'Gateway',
 				toolbar: screen.toolbar(drawing.mark !== undefined),
 				// A list row only while there is a status to show: an empty one leaves a blank band under the title.
 				top: pipe(
-					Array.getSomes([Option.fromUndefinedOr(screen.copyFeedback), Option.fromUndefinedOr(screen.signOutProblem)]),
-					Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-					Option.map(texts =>
-						drawing.view(
-							h,
-							{key: 'directory-status'},
-							Array.map(texts, text => drawing.notice(h, text))
-						)
-					),
+					Option.fromUndefinedOr(screen.signOutProblem),
+					Option.map(text => drawing.view(h, {key: 'directory-status'}, [drawing.notice(h, text)])),
 					Option.getOrUndefined
 				)
 			},

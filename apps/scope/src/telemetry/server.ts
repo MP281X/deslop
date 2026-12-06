@@ -151,7 +151,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			}),
 			Result: RetainedService,
 			execute: query => sql`
-				SELECT root.service, min(root.runtime = 'ci') AS ci, count(*) AS count, sum(traces.broken IS NOT NULL) AS failures
+				SELECT root.service, count(*) AS count, sum(traces.broken IS NOT NULL) AS failures
 				${traceFrom}
 				WHERE ${operationTrace} AND (traces.rooted OR traces.start < ${query.settledBefore})
 				${Option.match(Option.fromNullOr(query.services), {

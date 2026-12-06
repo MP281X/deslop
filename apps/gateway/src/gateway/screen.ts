@@ -1,21 +1,19 @@
 import {Dismiss} from '@effect/ui-native/kit/Keyboard'
 
-import {Array, Boolean, Effect, Function, Option, Predicate, Redacted, Result, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, Redacted, Result, Schema, String} from 'effect'
 
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import type {Absent, PaletteAction} from '@deslop/components/model'
-import {isSavedRead} from '@deslop/runtime/client/snapshot'
+import type {Absent, Destination} from '@deslop/components/model'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {
 	Action,
-	Copy,
 	Entry,
 	Execute,
 	GatewayReadFailure,
@@ -35,7 +33,7 @@ import {ServerId} from '#connections/contract.ts'
 import {connectionsFields, connectionsMessages} from '#connections/screen.ts'
 import {ConnectReturn} from '#grants/contract.ts'
 
-const ACTION_NAMES = ['AddServer', 'Connect', 'SaveBudget', 'SaveKey'] as const
+const ACTION_NAMES = ['AddServer', 'Connect', 'SaveKey'] as const
 
 export const ADD_LABEL = 'MCP server URL or provider key'
 export const ADD_PLACEHOLDER = 'Key or server URL'
@@ -50,27 +48,21 @@ export const DirectoryPane = Schema.TaggedUnion({Key: {provider: AiProvider}, Se
 
 const KeyUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiKeyUsageWindow})
 
-const directoryFields = {
-	entryDraft: Schema.UndefinedOr(Entry),
-	entryFocused: Schema.Boolean,
-	keyUsage: KeyUsageRead,
-	ledgerOpen: Schema.Boolean
-}
+const directoryFields = {entryDraft: Schema.UndefinedOr(Entry), entryFocused: Schema.Boolean, keyUsage: KeyUsageRead}
 
 const directoryMessages = {
 	DirectoryBack: {},
 	DirectoryOpened: {pane: DirectoryPane},
 	EntryEdited: {entry: Entry},
 	EntryFocused: {focused: Schema.Boolean},
-	KeyUsage: {...AiKeyUsageRequest.fields, result: KeyUsageRead},
-	LedgerClosed: {}
+	KeyUsage: {...AiKeyUsageRequest.fields, result: KeyUsageRead}
 }
 
 export function paneId(pane: DirectoryPane) {
 	return DirectoryPane.match(pane, {Key: item => `key:${item.provider}`, Server: item => `server:${item.id}`})
 }
 
-// The keys and servers as the places the directory opens, each with its row: the list's rows and its command palette are drawn from them.
+// The keys and servers as the places the directory opens, each with its row: the list's rows are drawn from them.
 export function entriesOf<
 	Key extends {readonly item: {readonly title: string}; readonly provider: AiProvider},
 	Server extends {readonly id: ServerId; readonly item: {readonly title: string}}
@@ -79,7 +71,7 @@ export function entriesOf<
 	open: View.Part<string, [event: string, pane: DirectoryPane]>
 ) {
 	function location(pane: DirectoryPane, label: string) {
-		return {id: paneId(pane), label, press: (el, event) => open(el, event, pane)} satisfies PaletteAction
+		return {id: paneId(pane), label, press: (el, event) => open(el, event, pane)} satisfies Destination
 	}
 	return {
 		keys: Array.map(rows.keys ?? [], row => ({
@@ -115,8 +107,6 @@ const Model = Schema.Struct({
 	connectFeedback: Schema.UndefinedOr(
 		Schema.Struct({id: ServerId, outcome: Schema.Literals(['cancelled', 'connected', 'connecting', 'failed'])})
 	),
-	copyFeedback: Schema.UndefinedOr(Schema.String),
-	copyVersion: Schema.Int,
 	fieldError: Schema.UndefinedOr(Schema.String),
 	fieldVersion: Schema.Int,
 	route: GatewayRoute,
@@ -134,8 +124,6 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Chosen: {id: Schema.String},
 	ConsumeConnectReturn: {},
-	CopyFeedback: {text: Schema.String},
-	CopyFeedbackExpired: {version: Schema.Int},
 	Route: {route: GatewayRoute},
 	SavedSignOut: {value: Schema.Boolean},
 	SubmitField: {entry: Entry}
@@ -154,6 +142,7 @@ export function connectionFeedback(model: Model) {
 		Option.flatMap(Option.fromUndefinedOr(model.connectFeedback), feedback => {
 			if (feedback.outcome !== 'connected') {
 				return Option.some({
+					failed: feedback.outcome === 'failed',
 					id: feedback.id,
 					text: {cancelled: 'Connect cancelled', connecting: 'Connecting…', failed: 'Couldn’t connect'}[
 						feedback.outcome
@@ -167,16 +156,12 @@ export function connectionFeedback(model: Model) {
 					server => server.id === feedback.id && server.status === 'Connected' && Option.isNone(server.error)
 				)
 			) {
-				return Option.some({id: feedback.id, text: 'Connected'})
+				return Option.some({failed: false, id: feedback.id, text: 'Connected'})
 			}
 			return Option.none()
 		})
 	)
 }
-
-const ExpireCopyFeedback = Command.make('Gateway/ExpireCopyFeedback', {args: {version: Schema.Int}}, request =>
-	Effect.as(Effect.sleep('3 seconds'), Message.CopyFeedbackExpired(request))
-)
 
 export const definition = Component.define({
 	message: Message,
@@ -187,16 +172,12 @@ export const definition = Component.define({
 export const update = definition.update({
 	Account: ($, message) => $.evolve({account: message.result}),
 	ActionFailed: ($, message) => {
-		if (message.action === 'SaveBudget' && $.model.budget !== undefined) {
-			return $.evolve({budget: {...$.model.budget, error: message.error}, busy: false})
-		}
 		if (message.action === 'Connect' && $.model.connectFeedback !== undefined) {
 			return $.evolve({busy: false, connectFeedback: {...$.model.connectFeedback, outcome: 'failed'}})
 		}
 		return $.evolve({busy: false, fieldError: message.error})
 	},
 	ActionFinished: ($, message) => {
-		if (message.action === 'SaveBudget') return $.evolve({budget: undefined, busy: false, choosingBudget: false})
 		if (message.action === 'SaveKey') {
 			return $.evolve({busy: false, entryDraft: undefined, entryFocused: false, fieldVersion: $.model.fieldVersion + 1})
 		}
@@ -221,46 +202,7 @@ export const update = definition.update({
 		return $.evolve({aiUsage: message.result})
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(GatewayRoute, GatewayRoute.Home({search: {}})))),
-	BudgetCancelled: $ => {
-		if ($.model.busy) return $.model
-		return $.evolve({budget: undefined})
-	},
-	BudgetChoosing: $ => $.evolve({choosingBudget: !$.model.choosingBudget}),
-	BudgetEdited: ($, msg) => {
-		if ($.model.budget === undefined || $.model.busy) return $.model
-		return $.evolve({budget: {...$.model.budget, amount: msg.amount, error: undefined}})
-	},
-	BudgetOpened: ($, msg) => {
-		const report = Option.getOrUndefined(AsyncResult.value($.model.aiUsage))?.report
-		if (report === undefined || $.model.busy || isSavedRead($.model.aiUsage)) return $.model
-		const amount = pipe(
-			report.budgets,
-			Array.findFirst(row => row.spendSource === msg.spendSource),
-			Option.flatMap(row => row.amount),
-			Option.map(value => `${value}`),
-			Option.getOrElse(Function.constant(''))
-		)
-		return $.evolve({budget: {amount, month: report.month, spendSource: msg.spendSource}})
-	},
-	BudgetSaved: $ => {
-		if ($.model.budget === undefined || $.model.busy) return $.model
-		// The decimal keypad's separator is the locale's: a comma where it has one.
-		const typed = String.replace($.model.budget.amount, ',', '.')
-		const amount = Option.getOrUndefined(Schema.decodeOption(Schema.FiniteFromString)(typed))
-		// Up to twelve whole digits and cents, so the saved amount reopens as the same digits.
-		if (amount === undefined || Option.isNone(String.match(typed, /^\d{1,12}(?:\.\d{1,2})?$/u))) {
-			return $.evolve({budget: {...$.model.budget, error: 'Enter a monthly amount in USD.'}})
-		}
-		return $.evolve({busy: true}).run(
-			runAction(
-				Action.cases.SaveBudget.make({
-					input: {amount, month: $.model.budget.month, spendSource: $.model.budget.spendSource}
-				})
-			)
-		)
-	},
 	Chosen: ($, message) => {
-		if (message.id === 'ledger') return $.evolve({ledgerOpen: true})
 		if (message.id === 'board' && GatewayRoute.isAnyOf(['Home'])($.model.route)) {
 			return $.run(navigation.issue('back', $.model.route, homeRoute($.model.route)))
 		}
@@ -277,14 +219,6 @@ export const update = definition.update({
 			)
 		}
 		if (message.id === 'dismiss-entry') return $.run(Command.asNoop(Dismiss.make()))
-		if (message.id === 'copy') {
-			return $.run(
-				Command.match(Copy.make({}), {
-					onFailure: () => Message.CopyFeedback({text: 'Couldn’t copy MCP URL'}),
-					onSuccess: () => Message.CopyFeedback({text: 'MCP URL copied'})
-				})
-			)
-		}
 		if (
 			!Schema.is(TimeFrame)(message.id) ||
 			!GatewayRoute.isAnyOf(['Home'])($.model.route) ||
@@ -309,17 +243,18 @@ export const update = definition.update({
 		) {
 			return $.run(clear)
 		}
-		return $.evolve({
-			connectFeedback: {id: $.model.route.search.connection, outcome: $.model.route.search.outcome}
-		}).run(clear)
-	},
-	CopyFeedback: ($, message) => {
-		const version = $.model.copyVersion + 1
-		return $.evolve({copyFeedback: message.text, copyVersion: version}).run(ExpireCopyFeedback.make({version}))
-	},
-	CopyFeedbackExpired: ($, message) => {
-		if (message.version !== $.model.copyVersion) return $.model
-		return $.evolve({copyFeedback: undefined})
+		const feedback = {id: $.model.route.search.connection, outcome: $.model.route.search.outcome}
+		// A failed connect stays on the server it was for, which says so.
+		if (feedback.outcome !== 'failed') return $.evolve({connectFeedback: feedback}).run(clear)
+		return $.evolve({connectFeedback: feedback}).run(
+			Command.asNoop(
+				Router.patchSearch(GatewayRoute, $.model.route, {
+					connection: undefined,
+					outcome: undefined,
+					server: feedback.id
+				})
+			)
+		)
 	},
 	DirectoryBack: $ =>
 		$.run(Command.asNoop(Router.patchSearch(GatewayRoute, $.model.route, {key: undefined, server: undefined}))),
@@ -349,7 +284,6 @@ export const update = definition.update({
 		return $.evolve({keyUsage: message.result})
 	},
 	Keys: ($, message) => $.evolve({keys: message.result}),
-	LedgerClosed: $ => $.evolve({budget: undefined, choosingBudget: false, ledgerOpen: false}),
 	McpUsage: ($, message) => {
 		if (message.period !== periodOf($.model.route)) return $.model
 		return $.evolve({mcpUsage: message.result})

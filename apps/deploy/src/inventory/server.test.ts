@@ -32,7 +32,7 @@ import type {ExitStatus} from 'effect/process/ChildProcessSpawner'
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {AppId, UnitId} from './contract.ts'
+import {AppId} from './contract.ts'
 import {Inventory} from './server.ts'
 
 import {scratchControlRefusal} from '#machine/controls.ts'
@@ -58,19 +58,15 @@ const host = Layer.mock(Inventory, {snapshot: Effect.succeed(snapshot)})
 
 it.layer(Layer.provide(Inventory.scratchControls, host))(test => {
 	test.effect(
-		'scratch inventory reads the host but refuses app lifecycle and job commands',
+		'scratch inventory reads the host but refuses Restart',
 		Effect.fnUntraced(function* () {
 			const capability = yield* admin
 			const inventory = yield* Inventory
 			const app = {id: AppId.make('service:user:deslop-example.service')}
-			const timer = UnitId.make('update.service')
 			const denied = yield* Effect.result(scratchControlRefusal)
 			assert.isTrue(Result.isFailure(denied))
 			assert.deepStrictEqual(yield* inventory.snapshot, snapshot)
 			assert.deepStrictEqual(yield* Effect.result(inventory.restart(app, capability)), denied)
-			assert.deepStrictEqual(yield* Effect.result(inventory.stop(app, capability)), denied)
-			assert.deepStrictEqual(yield* Effect.result(inventory.run({name: timer, scope: 'user'}, capability)), denied)
-			assert.deepStrictEqual(yield* Effect.result(inventory.run({name: timer, scope: 'system'}, capability)), denied)
 		})
 	)
 })
@@ -222,28 +218,16 @@ it.effect(
 )
 
 it.effect(
-	'rejects protected Stop, the helper, an unowned app and a job from another manager before launch',
+	'restarts only an owned app, never the helper or an unowned app',
 	Effect.fnUntraced(function* () {
 		const fixture = yield* fixtureHost()
 		const capability = yield* admin
-		assert.isTrue(yield* Effect.isFailure(fixture.inventory.stop(appRequest(AUTH), capability)))
-		assert.isTrue(yield* Effect.isFailure(fixture.inventory.stop(appRequest(HELPER), capability)))
 		assert.isTrue(yield* Effect.isFailure(fixture.inventory.restart(appRequest(HELPER), capability)))
 		assert.isTrue(yield* Effect.isFailure(fixture.inventory.restart(appRequest(FOREIGN), capability)))
-		assert.isTrue(yield* Effect.isFailure(fixture.inventory.run({name: UnitId.make(AUTH), scope: 'user'}, capability)))
-		assert.isTrue(yield* Effect.isFailure(fixture.inventory.run({name: UnitId.make(JOB), scope: 'system'}, capability)))
-		yield* fixture.inventory.run({name: UnitId.make(JOB), scope: 'user'}, capability)
 		yield* fixture.inventory.restart(appRequest(APP), capability)
-		yield* fixture.inventory.stop(appRequest(APP), capability)
 		assert.deepStrictEqual(
-			Array.filter(yield* Ref.get(fixture.commandLog), command =>
-				Array.some(command, arg => Array.contains(['restart', 'stop', 'start'], arg))
-			),
-			[
-				['systemctl', '--user', 'start', '--no-block', '--', JOB],
-				['systemctl', '--user', 'restart', '--no-block', '--', APP],
-				['systemctl', '--user', 'stop', '--no-block', '--', APP]
-			]
+			Array.filter(yield* Ref.get(fixture.commandLog), command => Array.contains(command, 'restart')),
+			[['systemctl', '--user', 'restart', '--no-block', '--', APP]]
 		)
 	}, Effect.scoped)
 )

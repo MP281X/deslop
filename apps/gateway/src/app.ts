@@ -1,17 +1,4 @@
-import {
-	Array,
-	Boolean,
-	DateTime,
-	Function,
-	Option,
-	Predicate,
-	Redacted,
-	Schema,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Boolean, Function, Option, Redacted, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -30,13 +17,12 @@ import {timeFrameMenu} from '@deslop/runtime/shared/time'
 import type {Entry} from './reads.ts'
 import {GatewayReads, GatewayRoute, navigation, periodOf, selectedProvider} from './reads.ts'
 
-import {keyChart, monthBudgets, payerName, payerRows, providerTotals} from '#ai-metering/screen.ts'
+import {keyChart, spendRows} from '#ai-metering/screen.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keyRows} from '#ai-proxy/screen.ts'
 import type {ServerId} from '#connections/contract.ts'
 import {serverRows} from '#connections/screen.ts'
 import {connectionFeedback, definition, DirectoryPane, Message, paneId, paneOf, update} from '#gateway/screen.ts'
-import type {Model} from '#gateway/screen.ts'
 import {listWaits, readPane} from '#usage/screen.ts'
 
 function readEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: Entry) => Message) {
@@ -56,19 +42,14 @@ const Screen = definition.make({
 	init: initial => ({
 		account: AsyncResult.initial(),
 		aiUsage: AsyncResult.initial(),
-		budget: undefined,
 		busy: false,
-		choosingBudget: false,
 		connectFeedback: undefined,
-		copyFeedback: undefined,
-		copyVersion: 0,
 		entryDraft: undefined,
 		entryFocused: false,
 		fieldError: undefined,
 		fieldVersion: 0,
 		keyUsage: AsyncResult.initial(),
 		keys: AsyncResult.initial(),
-		ledgerOpen: false,
 		mcpUsage: AsyncResult.initial(),
 		route: initial.props.route,
 		servers: AsyncResult.initial()
@@ -93,37 +74,10 @@ const Screen = definition.make({
 
 		return {
 			adding: model.busy && model.connectFeedback?.outcome !== 'connecting',
-			aiUsage: {
-				...aiUsage,
-				budgetReadOnly: isSavedRead(model.aiUsage),
-				budgets: whenReady(aiUsage.value, monthBudgets),
-				cancelBudget: p.part((el, event: string) => el.on(event, Message.BudgetCancelled())),
-				chooseBudget: p.part((el, event: string) => el.on(event, Message.BudgetChoosing())),
-				choosingBudget: model.choosingBudget,
-				editBudget: p.part((el, event: string) =>
-					el.on(event, (payload: unknown) => {
-						if (Predicate.hasProperty(payload, 'text') && Predicate.isString(payload.text)) {
-							return Message.BudgetEdited({amount: payload.text})
-						}
-						if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
-							return Message.BudgetEdited({amount: payload.value})
-						}
-						return undefined
-					})
-				),
-				editor: whenReady(model.budget, budget => ({...budget, label: payerName(budget.spendSource)})),
-				month: whenReady(aiUsage.value, value => DateTime.formatUtc(value.range.sampledAt, {month: 'long'})),
-				openBudget: p.part((el, event: string, spendSource: NonNullable<Model['budget']>['spendSource']) =>
-					el.on(event, Message.BudgetOpened({spendSource}))
-				),
-				providers: whenReady(aiUsage.value, providerTotals),
-				rows: whenReady(aiUsage.value, payerRows),
-				saveBudget: p.part((el, event: string) => el.on(event, Message.BudgetSaved()))
-			},
+			aiUsage: {...aiUsage, spend: whenReady(aiUsage.value, spendRows)},
 			back: p.part((el, event: string) => el.on(event, Message.Back())),
 			busy: model.busy,
 			connect: p.part((el, event: string, id: ServerId) => el.on(event, Message.Perform({id}))),
-			copyFeedback: model.copyFeedback,
 			directory: {
 				draft: whenReady(model.entryDraft, Redacted.value) ?? '',
 				edit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -175,7 +129,6 @@ const Screen = definition.make({
 				open: GatewayRoute.isAnyOf(['Home'])(model.route) && pane === undefined && model.route.search.list === undefined
 			},
 			keys: {...keys, loading: waiting && keys.loading, rows: whenReady(keys.value, keyRows)},
-			ledger: {close: p.part((el, event: string) => el.on(event, Message.LedgerClosed())), open: model.ledgerOpen},
 			mcpUsage,
 			// A sign-in gates the whole page; an RPC's access denial belongs to its pane.
 			reads: [
@@ -193,54 +146,45 @@ const Screen = definition.make({
 					onTrue: Function.constant(SAVED_VIEW)
 				}),
 				rows: whenReady(servers.value, items =>
-					Array.map(serverRows(items, mcpUsage.value, connectionFeedback(model)), row => {
+					Array.map(serverRows(items, connectionFeedback(model)), row => {
 						if (isSavedRead(model.servers)) return Struct.omit(row, ['action'])
 						return row
 					})
 				)
 			},
-			toolbar: (accountCaption: boolean, signingOut: boolean) => ({
-				actions: [
+			toolbar: (accountCaption: boolean, signingOut: boolean) => {
+				const account = Boolean.match(
+					Option.exists(AsyncResult.value(model.account), viewer => viewer.signOut) || model.savedSignOut === true,
 					{
-						id: 'options',
-						label: 'Gateway controls',
-						menu: [
-							{id: 'ledger', label: 'Provider totals & budgets', palette: true},
-							...Boolean.match(
-								Option.exists(AsyncResult.value(model.account), viewer => viewer.signOut) ||
-									model.savedSignOut === true,
-								{
-									onFalse: Array.empty,
-									onTrue: () => [
-										...Option.toArray(
-											pipe(
-												AsyncResult.value(model.account),
-												Option.filter(() => accountCaption),
-												Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
-											)
-										),
-										{
-											disabled: signingOut,
-											id: 'sign-out',
-											label: 'Sign out',
-											symbol: 'rectangle.portrait.and.arrow.right' as const
-										}
-									]
-								}
-							)
-						],
-						symbol: 'ellipsis'
-					},
-					{
-						id: 'range',
-						label: `Range: ${range}`,
-						menu: Array.map(timeFrameMenu(range, Function.identity), item => ({...item, palette: true})),
-						symbol: 'clock'
-					},
-					{id: 'copy', label: 'Copy MCP URL', palette: true, symbol: 'doc.on.clipboard'}
-				] satisfies readonly ToolbarAction[],
-				choose
-			})
+						onFalse: Array.empty,
+						onTrue: () => [
+							...Option.toArray(
+								pipe(
+									AsyncResult.value(model.account),
+									Option.filter(() => accountCaption),
+									Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
+								)
+							),
+							{
+								disabled: signingOut,
+								id: 'sign-out',
+								label: 'Sign out',
+								symbol: 'rectangle.portrait.and.arrow.right' as const
+							}
+						]
+					}
+				)
+				return {
+					actions: [
+						...Boolean.match(Array.isReadonlyArrayEmpty(account), {
+							onFalse: () => [{id: 'options', label: 'Gateway controls', menu: account, symbol: 'ellipsis' as const}],
+							onTrue: Array.empty<ToolbarAction>
+						}),
+						{id: 'range', label: `Range: ${range}`, menu: timeFrameMenu(range, Function.identity), symbol: 'clock'}
+					] satisfies readonly ToolbarAction[],
+					choose
+				}
+			}
 		}
 	},
 	subscriptions: state => {

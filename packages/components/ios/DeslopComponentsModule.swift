@@ -76,6 +76,9 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("seeThrough") { params, appContext, _ in
         try SeeThrough(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register("pagesIgnoreSafeArea") { params, appContext, _ in
+        try PagesIgnoreSafeArea(from: params, appContext: appContext)
+      }
       ViewModifierRegistry.register("backHidden") { params, appContext, _ in
         try BackHidden(from: params, appContext: appContext)
       }
@@ -221,6 +224,56 @@ struct BarNeverMinimizes: ViewModifier, Record {
     } else {
       content
     }
+  }
+}
+
+// A paging TabView laid out as if no safe area covered it. Ignoring the safe area reaches only SwiftUI: the UIKit scroll view that turns the pages still insets its ends for the area, so the first and last pages stand off by half of it, such as the Duo's 84-point sidebar beside a folded reader.
+struct PagesIgnoreSafeArea: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content.background(PagerInsets().accessibilityHidden(true))
+  }
+}
+
+private struct PagerInsets: UIViewRepresentable {
+  func makeUIView(context: Context) -> PagerInsetsView { PagerInsetsView() }
+  func updateUIView(_ view: PagerInsetsView, context: Context) { view.apply() }
+}
+
+final class PagerInsetsView: UIView {
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    apply()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    apply()
+  }
+
+  // The nearest paging scroll view among its ancestors' descendants, the one beside it, which SwiftUI may add after this.
+  func apply() {
+    let pager = sequence(first: self as UIView, next: { $0.superview }).lazy.compactMap(Self.pager(in:)).first
+    guard let pager, pager.contentInsetAdjustmentBehavior != .never else { return }
+    pager.contentInsetAdjustmentBehavior = .never
+    // The pager may already stand where the inset put it, between two pages; settle it on the nearer one.
+    let width = pager.bounds.width
+    if width > 0 {
+      pager.contentOffset.x = (pager.contentOffset.x / width).rounded() * width
+    }
+  }
+
+  private static func pager(in view: UIView) -> UIScrollView? {
+    if let scroll = view as? UIScrollView, scroll.isPagingEnabled { return scroll }
+    return view.subviews.lazy.compactMap(pager(in:)).first
   }
 }
 

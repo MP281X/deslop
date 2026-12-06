@@ -4,7 +4,7 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import type {Components} from '@deslop/components/components'
-import type {PaletteAction, PaneLeaf, Selection} from '@deslop/components/model'
+import type {PaneLeaf, Selection} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {ListDetail, Segmented} from '@deslop/components/web'
@@ -16,7 +16,6 @@ import type {ScopeScreen} from '#app'
 import {MARKS} from '#activity/screen.ts'
 import {ScopeHeader, ScopeHome, scopeFigures} from '#activity/web.ts'
 import {fieldsView, waterfallView} from '#detail/web.ts'
-import {sourceFilters} from '#directory/screen.ts'
 import {appFilter, operationList, runList} from '#directory/web.ts'
 import {rangeLabel} from '#operations/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
@@ -28,18 +27,7 @@ const ui: WebUi = webComponents<never>({hue: hues.scope})
 
 // The web's list and detail side by side, or with no operation chosen and the list not asked for the home.
 export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: BrowserParts) {
-	const screen = {
-		...source,
-		detailToolbar: Array.filter(source.detailToolbar, action => action.id !== 'ranges'),
-		toolbar: {
-			...source.toolbar,
-			// The range menu's items join the command palette, which the keyboard reaches.
-			actions: Array.map(source.toolbar.actions, action => {
-				if (action.id !== 'ranges' || action.menu === undefined) return action
-				return {...action, menu: Array.map(action.menu, item => ({...item, palette: true}))}
-			})
-		}
-	}
+	const screen = {...source, detailToolbar: Array.filter(source.detailToolbar, action => action.id !== 'ranges')}
 	const header = ScopeHeader(host, source, scopeFigures(source))
 	const problem = shellProblem<Html.H<never>, WebLeaf, View.Content<never>>(host, ui, screen, header)
 	if (problem !== undefined) return problem
@@ -103,22 +91,6 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 					}
 				}),
 			list: {
-				commands: [
-					...Array.map(sourceFilters(screen), app => ({id: app.id, label: app.name, press: app.press})),
-					...Boolean.match(filter.logs, {
-						onFalse: () =>
-							Array.map(
-								operations,
-								row =>
-									({
-										id: row.item.id,
-										label: row.item.title,
-										press: (el, event) => screen.selection.select(el, event, row.item.id)
-									}) satisfies PaletteAction
-							),
-						onTrue: Array.empty
-					})
-				] satisfies readonly PaletteAction[],
 				empty,
 				// A failed refresh takes the place of the empty view.
 				rows: Boolean.match(Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined, {

@@ -68,7 +68,7 @@ export function NativeProcessHistory<M>(
 			Array.map(column.spans, span => ({
 				at: span.at,
 				from: span.from,
-				parts: Array.map(span.values, (value, layer) => ({color: nativeColor(scheme, bands(index, layer)), value})),
+				parts: Array.map(span.values, (value, layer) => ({color: nativeColor(scheme, bands(layer)), value})),
 				text: processReadout(plot, (span.at - plot.start) / (plot.end - plot.start)).values[index] ?? '—'
 			})),
 			plot.start,
@@ -99,7 +99,7 @@ export function NativeProcessHistory<M>(
 				h.view
 					.style(LINE)
 					.children(
-						h.text.style(styles.scale).children('Process readings · last hour'),
+						h.text.style(styles.scale).children(`${plot.title} · last hour`),
 						h.text.style(styles.scale).prop('accessibilityLabel', `Selected sample time: ${time}`).children(time)
 					),
 				h.view.style({flexDirection: 'row', gap: 7}).children(
@@ -147,35 +147,43 @@ export function NativeProcessHistory<M>(
 					)
 				),
 				h.view.style({...LINE, flexWrap: 'wrap'}).children(
-					h.view.style({...LINE, flexWrap: 'wrap'}).children(
-						Array.map(plot.legend, (label, index) =>
-							h.view
-								.key(label)
-								.style(LINE)
-								.children(
-									h.view.style({
-										...styles.dot,
-										backgroundColor: nativeColor(scheme, bands(0, index)),
-										height: 5,
-										width: 5
-									}),
-									h.text.style(styles.scale).children(label)
-								)
-						)
-					),
-					h.text.style(styles.scale).children(`Disk · ${options.name} (machine-wide)`)
+					Array.map(plot.legend, (label, index) =>
+						h.view
+							.key(label)
+							.style(LINE)
+							.children(
+								h.view.style({...styles.dot, backgroundColor: nativeColor(scheme, bands(index)), height: 5, width: 5}),
+								h.text.style(styles.scale).children(label)
+							)
+					)
 				),
 				Array.isArrayEmpty(plot.frames) && h.text.style(styles.line).children('No process readings'),
 				Array.map(options.rows, row => {
 					const usage = meterValues(read, row.track, maximum)
-					return h.view
-						.key(row.track)
-						.style({...LINE, minHeight: 28, paddingStart: Number.min(32, row.depth * 8)})
+					const picked = row.track === options.focus
+					return options
+						.select(
+							h.view
+								.key(row.track)
+								.prop('accessibilityRole', 'button')
+								.prop('accessibilityState', {selected: picked})
+								.style({...LINE, minHeight: 28, paddingStart: Number.min(32, row.depth * 8)}),
+							'press',
+							row.track
+						)
 						.children(
 							h.view.style({...LEAD, flex: 1}).children(
 								row.mark !== undefined && historyMark<M>(system, 'terminal', scheme, row.mark),
 								h.text
-									.style({...styles.body, flex: 1, minWidth: 0})
+									.style({
+										...styles.body,
+										flex: 1,
+										fontWeight: Boolean.match(picked, {
+											onFalse: Function.constant('normal' as const),
+											onTrue: Function.constant('600' as const)
+										}),
+										minWidth: 0
+									})
 									.prop('numberOfLines', 1)
 									.children(row.label)
 							),
@@ -188,7 +196,7 @@ export function NativeProcessHistory<M>(
 											.style({backgroundColor: palette.rule, flex: 1, height: 4})
 											.children(
 												h.view.style({
-													backgroundColor: nativeColor(scheme, bands(index, 0)),
+													backgroundColor: nativeColor(scheme, bands(0)),
 													height: 4,
 													width: `${meter.amount}%`
 												})

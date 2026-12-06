@@ -1,14 +1,14 @@
 import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Stream, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Stream, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {monthBudgets, payerRows} from './screen.ts'
+import {spendRows} from './screen.ts'
 import {AiMetering} from './server.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -32,7 +32,7 @@ const layer = pipe(
 
 it.layer(layer)(test =>
 	test.effect(
-		'reports every recorded payer without a saved key, including historical and incomplete spend',
+		'reports every recorded payer without a saved key, including historical and incomplete spend, with no budgets',
 		Effect.fnUntraced(function* () {
 			yield* TestClock.setTime(14 * DAY + 90_000)
 			const now = yield* DateTime.now
@@ -74,42 +74,24 @@ it.layer(layer)(test =>
 				'opencode'
 			)
 			assert.deepStrictEqual(
-				Array.map(payerRows(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '7d')))), row => [
-					row.item.title,
-					row.item.trailing
-				]),
+				pipe(
+					spendRows(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '7d')))),
+					Array.filter(row => row.kind === 'payer'),
+					Array.map(row => [row.name, row.cost])
+				),
 				[
-					['OpenCode balance', '$0.75'],
-					['BYOK', '~$1.25'],
 					['OpenAI', '~$2.50'],
-					['Free', '$0.25'],
+					['BYOK', '~$1.25'],
+					['Go Plus', '$1.00'],
+					['OpenCode balance', '$0.75'],
 					['Go', '$0.50'],
-					['Go Plus', '$1.00']
+					['Free', '$0.25']
 				]
 			)
-			yield* metering.setBudget(OWNER, {amount: 50, month: '1970-01', spendSource: 'openai'})
-			yield* metering.setBudget(OWNER, {amount: 15, month: '1970-02', spendSource: 'openai'})
-			yield* metering.setBudget(UserId.make('github:other'), {amount: 2, month: '1970-01', spendSource: 'openai'})
 			const latest = Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '10m')))
 			assert.deepStrictEqual(
-				pipe(
-					monthBudgets(latest),
-					Array.findFirst(row => row.payer === 'openai'),
-					Option.map(row => row.item.trailing)
-				),
-				Option.some('~$47.50 left')
-			)
-			assert.deepStrictEqual(
-				Array.map(payerRows(latest), row => row.item.line),
-				['1 estimated call · 1 call with missing cost']
-			)
-			assert.deepStrictEqual(
-				Array.map(latest.report.totals, total => total.costUsd),
-				[2.5]
-			)
-			assert.deepStrictEqual(
-				Array.map(payerRows(latest), row => pipe(row.readings, Array.last, Option.flatMap(Struct.get('value')))),
-				[Option.some(2.5)]
+				Array.map(spendRows(latest), row => [row.id, row.cost]),
+				[['payer:openai', '~$2.50']]
 			)
 		})
 	)

@@ -39,7 +39,7 @@ import {
 	Model,
 	type withSignOut
 } from '#identity/screen.ts'
-import {admissionOf, denialOf, filterAction, peopleGroups, personHidden, problem} from '#people/screen.ts'
+import {admissionOf, denialOf, peopleGroups, problem} from '#people/screen.ts'
 import {endingOf} from '#sessions/screen.ts'
 
 const Screen = Component.define({
@@ -55,8 +55,7 @@ const Screen = Component.define({
 		people: AsyncResult.initial(),
 		requests: AsyncResult.initial(),
 		route: $.props.route,
-		sessions: AsyncResult.initial(),
-		waitingOnly: false
+		sessions: AsyncResult.initial()
 	}),
 	parts: (p, model) => {
 		const now = p.props.now
@@ -110,8 +109,7 @@ const Screen = Component.define({
 				kind: 'directory',
 				loading: true,
 				selection: open,
-				toolbar: {actions: [], choose},
-				waitingOnly: false
+				toolbar: {actions: [], choose}
 			} as const
 		}
 		if (viewer === undefined || viewer.role === 'Waiting') {
@@ -147,7 +145,6 @@ const Screen = Component.define({
 			onFalse: () => problem(model.people, 'people'),
 			onTrue: () => []
 		})
-		const hidden = personHidden(model.people, model.waitingOnly, selected ?? viewer.id)
 		return {
 			...answered,
 			accountNotes: Boolean.match(isSavedRead(model.account), {
@@ -156,20 +153,19 @@ const Screen = Component.define({
 			}),
 			chooseRow,
 			deny,
-			detail: Boolean.match(hidden, {onFalse: () => selectedPerson.detail, onTrue: Function.constUndefined}),
+			detail: selectedPerson.detail,
 			detailToolbar: selectedPerson.actions,
 			ending,
 			groups: Boolean.match(AsyncResult.isInitial(model.people), {
-				onFalse: () => peopleGroups(model.people, model.waitingOnly, viewer, now, peopleNotes, model.admission),
+				onFalse: () => peopleGroups(model.people, viewer, now, peopleNotes, model.admission),
 				onTrue: () => []
 			}),
 			home: homeOf(model, now, viewer),
 			id: viewer.id,
 			kind: 'directory',
 			loading: AsyncResult.isInitial(model.people),
-			selection: {...open, id: Boolean.match(hidden, {onFalse: () => open.id, onTrue: Function.constUndefined})},
-			toolbar: {actions: [filterAction(model.waitingOnly), ...showSignOut(viewer)], choose},
-			waitingOnly: model.waitingOnly
+			selection: open,
+			toolbar: {actions: showSignOut(viewer), choose}
 		} as const
 	},
 	subscriptions: $ => {
@@ -249,8 +245,7 @@ const Screen = Component.define({
 					onFalse: () => AsyncResult.initial(),
 					onTrue: () => $.model.sessions
 				}),
-				signInError: undefined,
-				waitingOnly: false
+				signInError: undefined
 			}).run(...returning)
 		},
 		Admission: ($, message) => {
@@ -267,7 +262,6 @@ const Screen = Component.define({
 			const home = homeStep($.model.route, message.id)
 			if (home !== undefined && viewer !== undefined && viewer.role !== 'Waiting') return $.run(home)
 			if (viewer?.role !== 'Admin') return $.model
-			if (message.id === 'all' || message.id === 'waiting') return $.evolve({waitingOnly: message.id === 'waiting'})
 			const answer = Option.getOrUndefined(admissionOf(message.id))
 			if (
 				answer === undefined ||

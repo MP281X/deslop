@@ -70,8 +70,8 @@ const TRACES = Array.map(
 	})
 )
 const RETAINED = [
-	{ci: false, count: 2, failures: 0, service: ServiceName.make('stash')},
-	{ci: false, count: 1, failures: 1, service: ServiceName.make('gateway')}
+	{count: 2, failures: 0, service: ServiceName.make('stash')},
+	{count: 1, failures: 1, service: ServiceName.make('gateway')}
 ]
 
 it('attaches a linked trace beneath the span that started it', () => {

@@ -30,7 +30,7 @@ import type {DiagnosticSelection} from '#telemetry/screen.ts'
 import {logRows, spanOf, spanDetail} from '#telemetry/screen.ts'
 import {diagnosis} from '#telemetry/shared.ts'
 
-const SIDE = {ci: 'CI', mobile: 'iPhone', server: 'Server', web: 'Web'}
+const SIDE = {mobile: 'iPhone', server: 'Server', web: 'Web'}
 
 // A trace's name in a row or heading: the source's own number when it has one, else the id's short form.
 function traceLabel(trace: OperationTrace) {
@@ -122,7 +122,7 @@ export function detailHeading(detail: ReturnType<typeof detailOf>) {
 	return {subtitle: detail.line, title: detail.title}
 }
 
-export const RUNTIME_LABELS = {ci: 'CI', mobile: 'iPhone', server: 'Server', web: 'Web'}
+export const RUNTIME_LABELS = {mobile: 'iPhone', server: 'Server', web: 'Web'}
 export function inlineError(span?: TraceSpan) {
 	if (span?.status !== 'failed') return Option.none<string>()
 	return diagnosis(span)

@@ -7,7 +7,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {InventoryItem, ItemId, UnitId} from './contract.ts'
 import {absenceConfirmed} from './screen.ts'
 
-import {appDetail, freePorts, menuItems, reachRequest, rowMenu, splitAction} from '#app-detail/screen.ts'
+import {actionsOf, appDetail, freePorts, menuItems, reachRequest, rowMenu, splitAction} from '#app-detail/screen.ts'
 
 const SERVICE = InventoryItem.make({
 	active: true,
@@ -121,30 +121,29 @@ it('shows one port and reaches its proxyable HTTP socket', () => {
 	)
 })
 
-function stoppable(name: string) {
-	const item = InventoryItem.make({
-		active: true,
-		detail: '',
-		id: ItemId.make(`user:${name}`),
-		kind: 'service',
-		name: UnitId.make(name),
-		owned: Option.some(true),
-		scope: Option.some('user'),
-		state: 'running',
-		url: Option.none()
-	})
-	return Option.exists(rowMenu(true, false, {exposures: [], item, listeners: []}, HashMap.empty()), menu =>
-		Array.some(menuItems(menu), action => action.id === `stop:user:${name}`)
+it('offers Restart only in the detail, never in a row’s own menu', () => {
+	const owned = {exposures: [], item: {...SERVICE, owned: Option.some(true)}, listeners: []}
+	const menu = rowMenu(true, false, owned, HashMap.empty())
+	assert.isTrue(Array.some(actionsOf(menu), action => splitAction(action.id).action === 'restart'))
+	assert.isFalse(
+		Option.exists(menu, found => Array.some(menuItems(found), action => splitAction(action.id).action === 'restart'))
 	)
-}
-
-it('never offers Stop on Deploy or Auth, which would end the way back to start them', () => {
-	assert.isFalse(stoppable('deslop-deploy.service'))
-	assert.isFalse(stoppable('deslop-auth.service'))
 })
 
-it('offers Stop on another owned service, even one named like Auth', () => {
-	assert.isTrue(stoppable('auth.service'))
+function reachLabels(port: InventoryItem) {
+	const original = row(port)
+	return Option.match(rowMenu(true, false, original, freePorts([original])), {
+		onNone: Array.empty<string>,
+		onSome: menu => Array.map(menu.rest, item => item.label)
+	})
+}
+
+it('offers Public only for a listener whose app has Auth', () => {
+	assert.deepStrictEqual(reachLabels(FIRST), ['Reach: Tailnet'])
+	assert.deepStrictEqual(reachLabels({...FIRST, publicHost: Option.some('app.example.com')}), [
+		'Reach: Tailnet',
+		'Reach: Public'
+	])
 })
 
 it('only confirms a missing or filtered row after its collector succeeds', () => {

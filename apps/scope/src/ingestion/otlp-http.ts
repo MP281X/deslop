@@ -73,22 +73,12 @@ export function reply<A, I>(
 					TelemetryError: cause => OtlpError.make({cause, reason: 'storage'})
 				}
 			)
-			const count = rejected.malformed + rejected.reserved
-			if (count === 0) return HttpServerResponse.jsonUnsafe({})
+			if (rejected.malformed === 0) return HttpServerResponse.jsonUnsafe({})
 
 			return HttpServerResponse.jsonUnsafe({
 				partialSuccess: {
-					errorMessage: Array.join(
-						Array.getSomes([
-							Option.liftPredicate('Malformed OTLP records were rejected', () => rejected.malformed > 0),
-							Option.liftPredicate(
-								'GitHub repository names are written only by the GitHub webhook',
-								() => rejected.reserved > 0
-							)
-						]),
-						'; '
-					),
-					[REJECTED[route]]: `${count}`
+					errorMessage: 'Malformed OTLP records were rejected',
+					[REJECTED[route]]: `${rejected.malformed}`
 				}
 			})
 		}),

@@ -46,10 +46,7 @@ export class Usage extends Context.Service<Usage>()('@deslop/gateway/usage/serve
 			Effect.flatMap(now => {
 				const before = DateTime.subtractDuration(now, Duration.days(30))
 				return Effect.all(
-					{
-						aiCalls: expire(deleteAiCalls, DateTime.min(before, DateTime.startOf(now, 'month'))),
-						mcpCalls: expire(deleteMcpCalls, before)
-					},
+					{aiCalls: expire(deleteAiCalls, before), mcpCalls: expire(deleteMcpCalls, before)},
 					{concurrency: 1}
 				)
 			}),

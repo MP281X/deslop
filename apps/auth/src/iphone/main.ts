@@ -13,7 +13,6 @@ import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {App as AuthShell} from '#app'
 import {AuthRoute, isHome, ReturnTo, StartSignIn, layerAuth} from '#reads'
 
-import {layerAlerts} from '#alerts/screen.ts'
 import {Workspace} from '#identity/iphone.ts'
 import {withSignOut} from '#identity/screen.ts'
 
@@ -24,7 +23,6 @@ const App = AuthShell(Native.vocabulary, (h, screen) =>
 // Auth keeps its own sign-in button; the shell owns the iPhone session.
 const layerActions = Layer.provideMerge(
 	Layer.mergeAll(
-		layerAlerts,
 		StartSignIn.toLayer(Effect.map(Authenticate, authenticate => () => Effect.asVoid(authenticate({})))),
 		ReturnTo.toLayer(() => Effect.void)
 	),

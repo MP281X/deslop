@@ -18,7 +18,6 @@ import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {returnTarget} from './shared.ts'
 
-import {Alerts} from '#alerts/server.ts'
 import {AppSignIn, CallbackParams, GitHubOAuthState} from '#github/contract.ts'
 import {GitHub} from '#github/server.ts'
 import {Identity} from '#identity/server.ts'
@@ -58,8 +57,6 @@ export class SignIns extends Context.Service<
 	static readonly layer = Layer.effect(
 		SignIns,
 		Effect.gen(function* () {
-			const scope = yield* Effect.scope
-			const alerts = yield* Alerts
 			const github = yield* GitHub
 			const people = yield* People
 			const sessions = yield* Sessions
@@ -110,24 +107,17 @@ export class SignIns extends Context.Service<
 						Effect.flatMap(
 							Effect.fnUntraced(function* (profile) {
 								const person = UserId.make(`github:${profile.id}`)
-								const waiting = Option.contains(
-									Option.getOrUndefined(yield* people.find(person))?.status ?? Option.none(),
-									'Waiting'
-								)
 								const secret = yield* sessions.create(
 									(yield* people.register({id: person, name: profile.login}, profile.name, false)).id,
 									Option.fromNullishOr(headers[CLIENT_HEADER]),
 									headers['user-agent'] ?? 'Browser'
 								)
-								return {person, role: (yield* accountFor(secret, 'use')).role, secret, waiting}
+								return {role: (yield* accountFor(secret, 'use')).role, secret}
 							}, sql.withTransaction)
 						),
 						asAuthError('Cannot finish the sign-in'),
 						Effect.flatMap(
 							Effect.fnUntraced(function* (signed) {
-								if (signed.role === 'Waiting' && !signed.waiting) {
-									yield* Effect.forkIn(alerts.pending(signed.person), scope)
-								}
 								const app = Option.getOrUndefined(pending.app)?.app
 								if (app === undefined) {
 									return {

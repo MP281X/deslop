@@ -10,7 +10,6 @@ import {nativeComponents} from '@deslop/components/native/components'
 import {noteSplit, unavailable} from '@deslop/components/native/navigation'
 import {systemText} from '@deslop/components/native/recycled'
 import {pulledList} from '@deslop/components/native/refresh'
-import {NativeField} from '@deslop/components/native/search-binding'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -46,120 +45,109 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 	if (problem !== undefined) return problem
 	const showing = screen.reader !== undefined
 	const home = !showing && !screen.listed
-	const directory = NativeField(h, {
-		key: 'search',
-		view: field =>
-			noteSplit<never, AtomRegistry.AtomRegistry | OpmReads>(
-				h,
-				system,
-				screen.selection,
-				open =>
-					Boolean.match(home, {
-						onFalse: () =>
-							pulledList(h, system, {
-								children: [screen.stale && StaleNotice(screen), ChapterRows(h, screen, scheme)],
-								key: 'directory',
-								modifiers: [
-									...field.modifiers('OPM', 'Search', open),
-									{$type: 'scrollIndicators', visibility: 'hidden'}
-								],
-								press: screen.pull,
-								pulling: screen.pulling,
-								search: {field, input: screen.searchInput, value: screen.searchText},
-								selection: Array.fromNullishOr(screen.selection.id)
-							}),
-						onTrue: () => HomeCovers(h, screen, scheme, open && screen.width < RAIL_BESIDE)
+	const directory = noteSplit<never, AtomRegistry.AtomRegistry | OpmReads>(
+		h,
+		system,
+		screen.selection,
+		open =>
+			Boolean.match(home, {
+				onFalse: () =>
+					pulledList(h, system, {
+						children: [screen.stale && StaleNotice(screen), ChapterRows(h, screen, scheme)],
+						key: 'directory',
+						modifiers: [{$type: 'scrollIndicators', visibility: 'hidden'}],
+						press: screen.pull,
+						pulling: screen.pulling,
+						selection: Array.fromNullishOr(screen.selection.id)
 					}),
-				open => {
-					const chrome = open || !showing || screen.bars
-					return system
-						.Column<never>()
-						.key('reader')
-						.prop('spacing', 0)
-						.prop('modifiers', [
-							{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000},
-							...Boolean.match(chrome, {
-								onFalse: () => [{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'}],
-								onTrue: Array.empty
-							}),
-							{$type: 'readerChrome', hidden: !chrome}
-						])
-						.children(
-							screen.saveProblem !== undefined && systemText<never>(system, screen.saveProblem, 'footnote'),
-							Boolean.match(showing, {
-								onFalse: () => unavailable(system, 'Select a chapter'),
-								onTrue: () =>
-									system.RNHost<never>().children(
-										screen
-											.readerLayout(
-												h.view.key(
-													Boolean.match(open, {onFalse: Function.constant('folded'), onTrue: Function.constant('open')})
-												),
-												open
-											)
-											.onMount(ReaderReady({chapter: screen.readyChapter, generation: screen.readerGeneration}))
-											.style({flex: 1})
-											.children(
-												Option.getOrUndefined(
-													Option.map(Option.fromUndefinedOr(screen.reader), reader => Reader(h, screen, reader, scheme))
-												)
-											)
+				onTrue: () => HomeCovers(h, screen, scheme, open && screen.width < RAIL_BESIDE)
+			}),
+		open => {
+			const chrome = open || !showing || screen.bars
+			return system
+				.Column<never>()
+				.key('reader')
+				.prop('spacing', 0)
+				.prop('modifiers', [
+					{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000},
+					...Boolean.match(chrome, {
+						onFalse: () => [{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'}],
+						onTrue: Array.empty
+					}),
+					{$type: 'readerChrome', hidden: !chrome}
+				])
+				.children(
+					screen.saveProblem !== undefined && systemText<never>(system, screen.saveProblem, 'footnote'),
+					Boolean.match(showing, {
+						onFalse: () => unavailable(system, 'Select a chapter'),
+						onTrue: () =>
+							system.RNHost<never>().children(
+								screen
+									.readerLayout(
+										h.view.key(
+											Boolean.match(open, {onFalse: Function.constant('folded'), onTrue: Function.constant('open')})
+										),
+										open
 									)
-							})
-						)
-				},
-				{
-					accent: systemColor(scheme, 10),
-					// Reading folded or half open, the bar keeps the series choices; open, the rail has them.
-					detail: Boolean.match(showing && screen.bars && !screen.innerReader, {
-						onFalse: Function.constUndefined,
-						onTrue: () => ({
-							actions: Array.map(screen.seriesChoices, choice => ({
-								id: choice.series,
-								label: choice.title,
-								nativeText: SHORT[choice.series],
-								selected: choice.checked
-							})) satisfies readonly ToolbarAction[],
-							choose: screen.choose
-						})
-					}),
-					// Read offline, the chapter is the copy saved on this device, which the reader's bar says.
-					detailTitle: Boolean.match(showing && screen.offline, {
-						onFalse: Function.constUndefined,
-						onTrue: Function.constant(SAVED_VIEW)
-					}),
-					duoArtwork: MARK,
-					list: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose},
-					listOnly: home,
-					// The icon opens every chapter, the ring shows how far into the chapter you are, the slider switches the series.
-					rail: {
-						choose: screen.choose,
-						icon: {
-							id: 'chapters',
-							label: Boolean.match(home, {
-								onFalse: Function.constant('Home'),
-								onTrue: Function.constant('All chapters')
-							}),
-							source: MARK
-						},
-						rings: Boolean.match(screen.reading?.page === undefined, {
-							onFalse: () => [{fill: screen.reading?.fill ?? 0, symbol: 'book.fill'}],
-							onTrue: Array.empty
-						}),
-						selected: pipe(
-							Series.literals,
-							Array.findFirstIndex(series => series === screen.series),
-							Option.getOrElse(Function.constant(0))
-						),
-						stops: Array.map(Series.literals, series => ({glyph: GLYPHS[series], label: series}))
-					},
-					wholeListEmpty: Boolean.match(home, {
-						onFalse: Function.constUndefined,
-						onTrue: () => HomeCovers(h, screen, scheme, screen.width < RAIL_BESIDE)
+									.onMount(ReaderReady({chapter: screen.readyChapter, generation: screen.readerGeneration}))
+									.style({flex: 1})
+									.children(
+										Option.getOrUndefined(
+											Option.map(Option.fromUndefinedOr(screen.reader), reader => Reader(h, screen, reader, scheme))
+										)
+									)
+							)
 					})
-				}
-			)
-	})
+				)
+		},
+		{
+			accent: systemColor(scheme, 10),
+			// Reading folded or half open, the bar keeps the series choices; open, the rail has them.
+			detail: Boolean.match(showing && screen.bars && !screen.innerReader, {
+				onFalse: Function.constUndefined,
+				onTrue: () => ({
+					actions: Array.map(screen.seriesChoices, choice => ({
+						id: choice.series,
+						label: choice.title,
+						nativeText: SHORT[choice.series],
+						selected: choice.checked
+					})) satisfies readonly ToolbarAction[],
+					choose: screen.choose
+				})
+			}),
+			// Read offline, the chapter is the copy saved on this device, which the reader's bar says.
+			detailTitle: Boolean.match(showing && screen.offline, {
+				onFalse: Function.constUndefined,
+				onTrue: Function.constant(SAVED_VIEW)
+			}),
+			duoArtwork: MARK,
+			list: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose},
+			listOnly: home,
+			// The icon opens every chapter, the ring shows how far into the chapter you are, the slider switches the series.
+			rail: {
+				choose: screen.choose,
+				icon: {
+					id: 'chapters',
+					label: Boolean.match(home, {onFalse: Function.constant('Home'), onTrue: Function.constant('All chapters')}),
+					source: MARK
+				},
+				rings: Boolean.match(screen.reading?.page === undefined, {
+					onFalse: () => [{fill: screen.reading?.fill ?? 0, symbol: 'book.fill'}],
+					onTrue: Array.empty
+				}),
+				selected: pipe(
+					Series.literals,
+					Array.findFirstIndex(series => series === screen.series),
+					Option.getOrElse(Function.constant(0))
+				),
+				stops: Array.map(Series.literals, series => ({glyph: GLYPHS[series], label: series}))
+			},
+			wholeListEmpty: Boolean.match(home, {
+				onFalse: Function.constUndefined,
+				onTrue: () => HomeCovers(h, screen, scheme, screen.width < RAIL_BESIDE)
+			})
+		}
+	)
 	return screen
 		.resize(h.view, 'layout')
 		.style({flex: 1})

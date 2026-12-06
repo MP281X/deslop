@@ -308,18 +308,6 @@ export function contextMenu<M, R>(
 	)
 }
 
-export function hostedContextMenu<M, R>(
-	ui: ExpoUi,
-	content: Native.NoTextInput<M, R>,
-	items: readonly ToolbarMenuItem[],
-	choose: ToolbarOptions['choose']
-) {
-	return ui
-		.Host<M>()
-		.prop('ignoreSafeArea', 'all')
-		.children(contextMenu(ui, ui.RNHost<M>().children(content), items, choose))
-}
-
 export function systemRow<M, R>(
 	h: Native.H<M>,
 	ui: ExpoUi,

@@ -11,7 +11,6 @@ export const aiMeteringHandlers = AiMeteringRpcs.toLayer(
 		return AiMeteringRpcs.of({
 			'ai-metering.keyUsage': input =>
 				Stream.unwrap(Effect.map(CurrentUser, user => metering.keyUsage(user.id, input))),
-			'ai-metering.setBudget': input => Effect.flatMap(CurrentUser, user => metering.setBudget(user.id, input)),
 			'ai-metering.usage': period => Stream.unwrap(Effect.map(CurrentUser, user => metering.usage(user.id, period)))
 		})
 	})

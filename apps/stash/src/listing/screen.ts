@@ -1,7 +1,7 @@
 import {Array, Boolean, DateTime, Function, Match, pipe} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
-import type {PaletteAction, PaneRead, Selection, ToolbarAction} from '@deslop/components/model'
+import type {PaneRead, Selection} from '@deslop/components/model'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import {dayOf} from '@deslop/runtime/shared/format'
 
@@ -103,27 +103,4 @@ export function directoryItem(
 		},
 		select: screen.openNativeNote
 	}
-}
-
-// What the palette offers on the open note: open its link or share it.
-export function noteCommands(screen: StashScreen): readonly PaletteAction[] {
-	const note = screen.detail
-	if (note === undefined || note.denied || screen.composing || screen.pending || screen.deletion !== undefined) {
-		return []
-	}
-	return pipe(
-		screen.detailActions,
-		Array.flatMap((action: ToolbarAction) => action.menu ?? [action]),
-		Array.flatMap(action => {
-			if (action.disabled === true || (action.id !== 'open-link' && action.id !== 'share')) return []
-			const id = `${action.id}:${note.id}`
-			return [
-				{
-					id,
-					label: action.label,
-					press: (element, event) => screen.choose(element, event, () => id)
-				} satisfies PaletteAction
-			]
-		})
-	)
 }

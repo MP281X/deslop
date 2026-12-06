@@ -15,7 +15,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {RpcContracts} from '#contracts'
 
 import type {AiKeyUsageRequest} from '#ai-metering/contract.ts'
-import {AiUsageWindow, SetBudget} from '#ai-metering/contract.ts'
+import {AiUsageWindow} from '#ai-metering/contract.ts'
 import {AiProvider, AiSetKey} from '#ai-proxy/contract.ts'
 import {McpUsageWindow, ServerId, ServerUrl, WatchedConnection} from '#connections/contract.ts'
 import {ConnectOutcome, ConnectReturn} from '#grants/contract.ts'
@@ -156,7 +156,6 @@ export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
 	AddServer: {period: TimeFrame, url: Entry},
 	Connect: {id: ServerId, period: TimeFrame},
-	SaveBudget: {input: SetBudget},
 	SaveKey: {input: AiSetKey}
 })
 
@@ -166,9 +165,6 @@ export class Open extends Command.Service<Open>()('Gateway/Open', {
 	error: AuthError,
 	success: Schema.UndefinedOr(ConnectReturn)
 }) {}
-
-// Puts the gateway's MCP URL on the clipboard.
-export class Copy extends Command.Service<Copy>()('Gateway/Copy', {args: {}, error: AuthError}) {}
 
 export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 	args: {action: Action},
@@ -184,10 +180,6 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 			const actionAtom = reads.runtime.fn(
 				Effect.fnUntraced(function* (request: Action) {
 					if (Action.isAnyOf(['Connect'])(request)) return Option.some({id: request.id, period: request.period})
-					if (Action.isAnyOf(['SaveBudget'])(request)) {
-						yield* writeOutcome((yield* reads.client)('ai-metering.setBudget', request.input))
-						return Option.none<{id: ServerId; period: TimeFrame}>()
-					}
 					if (Action.isAnyOf(['SaveKey'])(request)) {
 						yield* writeOutcome((yield* reads.client)('ai-proxy.setKey', request.input))
 						return Option.none<{id: ServerId; period: TimeFrame}>()

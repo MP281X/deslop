@@ -9,29 +9,43 @@ import {executableLabel} from './labels.ts'
 import {probeSocket, socketLine, socketUnit} from './parse.ts'
 import type {Command} from './sources.ts'
 
+import {publicHost} from '#exposures/policy.ts'
 import {DeployError} from '#machine/contract.ts'
+import {readRuntime} from '#proxies/server.ts'
 
-type Probe = (port: number, identity: string) => Effect.Effect<Option.Option<{http: boolean; ui: boolean}>>
+type Probe = (
+	port: number,
+	identity: string
+) => Effect.Effect<Option.Option<{http: boolean; publicHost: Option.Option<string>; ui: boolean}>>
 
-// Whether a listener answers HTTP and serves a page.
+// Whether a listener answers HTTP and serves a page, and where Public would serve it.
 const makeProbe = Effect.fnUntraced(function* (http: HttpClient.HttpClient) {
 	// A refused or timed-out HEAD is a negative protocol probe, not a replacement for a required collector read.
 	function head(port: number) {
-		return Effect.useSpan('Deploy.probe', {root: true, sampled: false}, span =>
-			pipe(
-				http.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}),
-				Effect.map(value => ({
-					http: true,
-					ui:
-						value.status >= 200 &&
-						value.status < 400 &&
-						String.includes(value.headers['content-type'] ?? '', 'text/html')
-				})),
-				Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-				Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
-				Effect.timeout(Duration.millis(700)),
-				Effect.option
-			)
+		return Effect.flatMap(
+			Effect.useSpan('Deploy.probe', {root: true, sampled: false}, span =>
+				pipe(
+					http.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}),
+					Effect.map(value => ({
+						http: true,
+						ui:
+							value.status >= 200 &&
+							value.status < 400 &&
+							String.includes(value.headers['content-type'] ?? '', 'text/html')
+					})),
+					Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+					Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
+					Effect.timeout(Duration.millis(700)),
+					Effect.option
+				)
+			),
+			Option.match({
+				onNone: () => Effect.succeedNone,
+				onSome: answer =>
+					Effect.map(Effect.option(readRuntime(http, port)), runtime =>
+						Option.some({...answer, publicHost: Option.flatMap(Option.flatten(runtime), publicHost)})
+					)
+			})
 		)
 	}
 	// A process that keeps its PID can still change what it serves, so an answer is asked again after ten minutes.
@@ -184,6 +198,7 @@ export function makeListeners(command: Command, fs: FileSystem.FileSystem, http:
 							port: Option.some(socket.port),
 							process,
 							protocol: Option.some(socket.protocol),
+							publicHost: Option.flatMap(response, value => value.publicHost),
 							scope: Option.map(origin.unit, found => found.scope),
 							state: socket.state,
 							ui: Option.some(Option.exists(response, value => value.ui)),

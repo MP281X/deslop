@@ -13,7 +13,6 @@ import type {GatewayScreen} from '#app'
 
 import {ADD_LABEL, ADD_PLACEHOLDER, DirectoryPane, entriesOf, inputValue} from './screen.ts'
 
-import {ledgerSheet} from '#ai-metering/web.ts'
 import {keyDetail, keyRow, logos, webSection} from '#ai-proxy/web.ts'
 import type {WebLeaf, WebUi} from '#ai-proxy/web.ts'
 import {serverDetail, serverRow} from '#connections/web.ts'
@@ -43,37 +42,17 @@ function readNotice(
 	)
 }
 
-// What stands in a section until its rows are read, or when it has none.
-function sectionState(
-	host: Html.H<never>,
-	ui: WebUi,
-	read: {problem: string | Absent; rows: readonly unknown[] | Absent},
-	empty: string
-) {
-	if (read.rows === undefined) {
-		return Boolean.match(read.problem === undefined, {
-			onFalse: Array.empty<WebLeaf>,
-			onTrue: () => [ui.message(host, 'Loading…', [])]
-		})
-	}
-	return Boolean.match(Array.isReadonlyArrayEmpty(read.rows), {
-		onFalse: Array.empty<WebLeaf>,
-		onTrue: () => [ui.paragraph(host, empty)]
-	})
-}
-
 // The directory of keys and servers drawn for the web: the home's hard header over the list and detail.
 export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 	const stale = Array.some(
-		[screen.servers, screen.keys, screen.mcpUsage, screen.aiUsage, screen.directory.key],
+		[screen.servers, screen.keys, screen.directory.key],
 		read => read.value !== undefined && read.problem !== undefined
 	)
 	const base = webComponents<never>({hue: hues.gateway})
 	const ui = {
 		...base,
 		...readLayouts<never>(stale),
-		board: (host, current) =>
-			UsageHome(host, current, {logos, mark: icon, sheet: ledgerSheet(host, current, {...base, logos})}),
+		board: (host, current) => UsageHome(host, current, {logos, mark: icon}),
 		listDetail: (host, options) =>
 			ListDetail(host, {
 				...options,
@@ -146,18 +125,6 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 	const entries = entriesOf({keys: screen.keys.rows, servers: screen.servers.rows}, directory.open)
 	const keys = attentionOf(entries.keys)
 	const servers = attentionOf(entries.servers)
-	function keyEntries(items: typeof entries.keys) {
-		return Array.map(items, item =>
-			keyRow(h, ui, item.row, {
-				active: directory.selection.id === item.entry.id,
-				href: directory.href(DirectoryPane.cases.Key.make({provider: item.row.provider})),
-				select: (el, event) => item.entry.press(el, event)
-			})
-		)
-	}
-	function serverEntries(items: typeof entries.servers) {
-		return Array.map(items, item => serverRow(h, screen, ui, item.row, item.entry))
-	}
 	return ui.listDetail(h, {
 		detail: {
 			content: Option.match(Option.fromUndefinedOr(directory.pane), {
@@ -165,33 +132,30 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 				onSome: pane =>
 					DirectoryPane.match(pane, {
 						Key: key => keyDetail(h, ui, screen, key),
-						Server: server => [...readNotice(h, ui, screen, screen.mcpUsage), ...serverDetail(h, screen, ui, server.id)]
+						Server: server => serverDetail(h, screen, ui, server.id)
 					})
 			}),
 			state: {state: 'ready'}
 		},
 		list: {
 			bottom: ui.view(h, {key: 'add-entry'}, [ui.pasteField(h, screen)]),
-			commands: [...Array.map(entries.keys, item => item.entry), ...Array.map(entries.servers, item => item.entry)],
 			rows: () => [
 				...webSection(h, ui, 'attention', 'Needs attention', [
-					...keyEntries(keys.needs),
-					...serverEntries(servers.needs),
-					...Boolean.match(Array.isReadonlyArrayEmpty(keys.needs), {
+					...Array.map(keys, item =>
+						keyRow(h, ui, item.row, {
+							active: directory.selection.id === item.entry.id,
+							href: directory.href(DirectoryPane.cases.Key.make({provider: item.row.provider})),
+							select: (el, event) => item.entry.press(el, event)
+						})
+					),
+					...Array.map(servers, item => serverRow(h, screen, ui, item.row, item.entry)),
+					...Boolean.match(Array.isReadonlyArrayEmpty(keys), {
 						onFalse: () => [ui.paragraph(h, 'Paste a new key below to replace a refused one.')],
 						onTrue: Array.empty<WebLeaf>
 					})
 				]),
-				...webSection(h, ui, 'keys', 'AI keys', [
-					...keyEntries(keys.quiet),
-					...readNotice(h, ui, screen, screen.keys),
-					...sectionState(h, ui, screen.keys, 'No keys yet. Paste one below.')
-				]),
-				...webSection(h, ui, 'servers', 'MCP servers', [
-					...serverEntries(servers.quiet),
-					...readNotice(h, ui, screen, screen.servers),
-					...sectionState(h, ui, screen.servers, 'No MCP servers yet. Paste a URL below.')
-				])
+				...readNotice(h, ui, screen, screen.keys),
+				...readNotice(h, ui, screen, screen.servers)
 			],
 			state: {state: 'ready'},
 			title: 'Gateway',
@@ -199,13 +163,9 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 			top: ui.view(
 				h,
 				{key: 'directory-status'},
-				Array.map(
-					Array.getSomes([Option.fromUndefinedOr(screen.copyFeedback), Option.fromUndefinedOr(screen.signOutProblem)]),
-					text => ui.notice(h, text)
-				)
+				Array.map(Option.toArray(Option.fromUndefinedOr(screen.signOutProblem)), text => ui.notice(h, text))
 			)
 		},
-		selection: directory.selection,
-		sheet: ledgerSheet(h, screen, ui)
+		selection: directory.selection
 	})
 }

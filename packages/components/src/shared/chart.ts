@@ -7,7 +7,7 @@ import {colors, styles} from '#src/shared/styles.ts'
 
 const STEPS = [1, 2, 2.5, 5, 10]
 
-export const HOUR = Duration.hours(1)
+const HOUR = Duration.hours(1)
 
 export const PERCENT = 100
 

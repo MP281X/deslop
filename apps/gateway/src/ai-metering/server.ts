@@ -1,4 +1,5 @@
-import {Context, DateTime, Effect, Function, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
+import {Context, Effect, Function, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
@@ -9,10 +10,9 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AiCall, AiUsageBucket, Month, MonthlyBudget, PayerBudget} from './contract.ts'
-import type {AiKeyUsageRequest, AiUsageEntry, SpendSource, SetBudget} from './contract.ts'
+import {AiCall, AiUsageBucket} from './contract.ts'
+import type {AiKeyUsageRequest, AiUsageEntry, SpendSource} from './contract.ts'
 import {observation} from './observation.ts'
-import {totalsOf} from './response.ts'
 
 import {AiKey, AiKeyItem, AiProvider} from '#ai-proxy/contract.ts'
 import type {AiKeyIdentity} from '#ai-proxy/contract.ts'
@@ -63,28 +63,6 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				GROUP BY 1, spendSource, provider, app, model ORDER BY 1, spendSource, provider, app, model
 			`
 		})
-		const budgets = SqlSchema.findAll({
-			Request: Schema.Struct({
-				from: Schema.DateTimeUtcFromMillis,
-				month: Month,
-				owner: AiCall.fields.owner,
-				to: Schema.DateTimeUtcFromMillis
-			}),
-			Result: PayerBudget,
-			execute: q => sql`
-				WITH spend AS (
-					SELECT spendSource, total(costUsd) costUsd, sum(estimated) estimatedCalls, sum(1-costKnown) unknownCostCalls
-					FROM ai_calls WHERE owner = ${q.owner} AND at >= ${q.from} AND at < ${q.to} GROUP BY spendSource
-				), limits AS (SELECT spendSource, amount FROM ${sql(MonthlyBudget.table)} WHERE owner = ${q.owner} AND month = ${q.month})
-				SELECT spendSource, amount, coalesce(costUsd,0) costUsd, coalesce(estimatedCalls,0) estimatedCalls,
-					coalesce(unknownCostCalls,0) unknownCostCalls FROM spend FULL JOIN limits USING (spendSource) ORDER BY spendSource
-			`
-		})
-		const saveBudget = SqlSchema.void({
-			Request: MonthlyBudget.insert,
-			execute: q => sql`INSERT INTO ${sql(MonthlyBudget.table)} ${sql.insert(q)}
-				ON CONFLICT (owner, month, spendSource) DO UPDATE SET amount = excluded.amount`
-		})
 		const saveUsage = Effect.fnUntraced(function* (
 			key: AiKeyIdentity,
 			entry: AiUsageEntry,
@@ -121,21 +99,9 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 		const asUsageError = Effect.mapError((cause: Schema.SchemaError | SqlError.SqlError) =>
 			AuthError.make({cause, error: 'temporarily_unavailable', message: 'AI usage storage failed'})
 		)
-		const report = Effect.fnUntraced(
-			function* (owner: UserId, range: UsageRange) {
-				const from = DateTime.startOf(range.sampledAt, 'month')
-				const month = String.slice(DateTime.formatIso(from), 0, 7)
-				const series = yield* listBuckets({...range, owner})
-				return {
-					budgets: yield* budgets({from, month, owner, to: DateTime.add(from, {months: 1})}),
-					month,
-					series,
-					totals: totalsOf(series)
-				}
-			},
-			sql.withTransaction,
-			asUsageError
-		)
+		const report = Effect.fnUntraced(function* (owner: UserId, range: UsageRange) {
+			return {series: yield* listBuckets({...range, owner})}
+		}, asUsageError)
 		const keyReport = Effect.fnUntraced(
 			function* (owner: UserId, provider: AiProvider, range: UsageRange) {
 				return yield* Option.match(yield* currentKey({owner, provider}), {
@@ -173,14 +139,6 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					saveUsage(key, entry, payer, final)
 				)
 			}),
-			setBudget: Effect.fn('AiMetering.setBudget')((owner: UserId, input: SetBudget) =>
-				pipe(
-					saveBudget({...input, owner}),
-					Reactivity.mutation({aiUsage: [owner]}),
-					withReactivity,
-					Effect.mapError(cause => AuthError.make({cause, message: 'Could not save monthly budget'}))
-				)
-			),
 			usage: (id: UserId, period: TimeFrame) =>
 				Stream.withSpan(reports({id, period}), 'AiMetering.usage', {
 					attributes: {period, 'rpc.stream': true, userId: id}

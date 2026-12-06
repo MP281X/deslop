@@ -17,10 +17,26 @@
 }
 
 .design-board-body {
+	display: flex;
 	flex: 1;
+	flex-direction: column;
 	min-height: 0;
 	overflow: hidden auto;
 	overscroll-behavior: contain;
+}
+
+/* A body holding only notes and notices, such as a failed or empty read, centres them in the pane. */
+.design-board-body:not(:has(> :not(.design-board-note, .design-notice, :empty))) {
+	align-items: center;
+	justify-content: safe center;
+	text-align: center;
+}
+
+.design-board-body:not(:has(> :not(.design-board-note, .design-notice, :empty))) > .design-notice {
+	align-items: center;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
 }
 
 /* The board's panels and cells are planes, with no rules between them: only the header keeps its rules. */

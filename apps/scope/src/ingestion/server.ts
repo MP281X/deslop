@@ -71,21 +71,18 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		const ingestLogGroups = Effect.fn('Ingestion.ingestLogGroups')(
 			function* (groups: readonly LogGroup[], origin: Origin) {
 				const receivedAt = yield* DateTime.now
-				const batch = yield* logBatch(groups, origin, receivedAt, digest, utf8)
+				const batch = yield* logBatch(groups, receivedAt, digest, utf8)
 				yield* sql.withTransaction(
 					Effect.gen(function* () {
 						yield* publish(yield* store.saveLogs({identified: origin !== 'anonymous', logs: batch.logs}))
 						yield* boundSize
 					})
 				)
-				// The records its origin may not write, which OTLP answers as rejected.
-				return batch.rejected
 			},
 			asTelemetryError,
 			withReactivity
 		)
 
-		// Both senders commit the same rows and wake the same readers.
 		const ingestSpans = Effect.fn('Ingestion.ingestSpans')(
 			function* (
 				rows: {readonly links: readonly SpanLink[]; readonly spans: readonly Span[]},
@@ -137,13 +134,14 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				if (batch.malformed > 0 && Array.every(batch.groups, group => Array.isReadonlyArrayEmpty(group.records))) {
 					return yield* MalformedExportError.make({})
 				}
-				return {malformed: batch.malformed, reserved: yield* ingestLogGroups(batch.groups, origin)}
+				yield* ingestLogGroups(batch.groups, origin)
+				return {malformed: batch.malformed}
 			}),
 			ingestSpans,
 			ingestTraces: Effect.fn('Ingestion.ingestTraces')(function* (payload: TracesRequest, origin: Origin) {
 				const receivedAt = yield* DateTime.now
-				const rows = spansOf(payload, origin, receivedAt)
-				if (rows.rejected.malformed > 0 && rows.rejected.reserved === 0 && Array.isReadonlyArrayEmpty(rows.spans)) {
+				const rows = spansOf(payload, receivedAt)
+				if (rows.rejected.malformed > 0 && Array.isReadonlyArrayEmpty(rows.spans)) {
 					return yield* MalformedExportError.make({})
 				}
 				yield* ingestSpans(rows, origin, receivedAt)

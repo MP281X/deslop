@@ -4,7 +4,7 @@ import {Array, Boolean, Function, Option} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
-import {expoUi, hostedContextMenu} from '@deslop/components/native/expo-ui'
+import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeImage} from '@deslop/components/native/host'
 import {unavailable} from '@deslop/components/native/navigation'
 import {systemText} from '@deslop/components/native/recycled'
@@ -14,11 +14,6 @@ import type {Scheme} from '@deslop/components/styles'
 import type {OpmScreen} from '#app'
 
 import {spreadFrame} from './screen.ts'
-
-const PAGE_ACTIONS = [
-	{id: 'copy', label: 'Copy', symbol: 'doc.on.clipboard'},
-	{id: 'share', label: 'Share', symbol: 'square.and.arrow.up'}
-] as const
 
 export const system = expoUi(expoUiPackage.version)
 
@@ -108,7 +103,7 @@ export function Reader(
 				screen.readerSize.width > 0 &&
 				system
 					.Host<never>()
-					.key('pager')
+					.key(`pager:${reader.placed}`)
 					.style({height: '100%', width: '100%'})
 					.prop('ignoreSafeArea', 'all')
 					.prop('layoutDirection', 'rightToLeft')
@@ -120,7 +115,8 @@ export function Reader(
 									.prop('selection', reader.selection)
 									.prop('modifiers', [
 										{$type: 'tabViewStyle', indexDisplayMode: 'never', type: 'page'},
-										{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'}
+										{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'},
+										{$type: 'pagesIgnoreSafeArea'}
 									]),
 								'selectionChange'
 							)
@@ -193,25 +189,16 @@ export function Reader(
 																					onNone: Function.constUndefined,
 																					onSome: file => {
 																						const location = [page.index, page.src, screen.renderer, file] as const
-																						return hostedContextMenu(
-																							system,
-																							screen
-																								.shape(
-																									screen.shape(image(file), 'error', ...location),
-																									'load',
-																									...location
-																								)
-																								.prop('accessible', page.visible)
-																								.prop('accessibilityLabel', `Page ${page.index + 1}`)
-																								.prop('resizeMode', 'contain')
-																								.style({height: '100%', width: '100%'}),
-																							Boolean.match(page.nativeLoaded && page.visible, {
-																								onFalse: Array.empty,
-																								onTrue: Function.constant(PAGE_ACTIONS)
-																							}),
-																							(el, event, idOf) =>
-																								screen.pageAction(el, event, idOf, page.index, page.src, file)
-																						).style({height: place?.height ?? '100%', width: '100%'})
+																						return screen
+																							.shape(
+																								screen.shape(image(file), 'error', ...location),
+																								'load',
+																								...location
+																							)
+																							.prop('accessible', page.visible)
+																							.prop('accessibilityLabel', `Page ${page.index + 1}`)
+																							.prop('resizeMode', 'contain')
+																							.style({height: place?.height ?? '100%', width: '100%'})
 																					}
 																				}),
 																				!page.nativeLoaded &&

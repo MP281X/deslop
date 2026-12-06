@@ -14,7 +14,6 @@ import {
 	Predicate,
 	Record,
 	Schedule,
-	Schema,
 	Stream,
 	String,
 	SubscriptionRef,
@@ -26,10 +25,10 @@ import {SecureRandom} from 'effect/crypto'
 import {hasMeaningfulMove} from './shared.ts'
 
 import {Color, PresenceError, Visitor, VisitorId} from '#presence/contract.ts'
-import type {GuestKey, JoinVisitor, MoveVisitor, RecolorVisitor, Scene, Visitors} from '#presence/contract.ts'
+import type {GuestKey, JoinVisitor, MoveVisitor, Scene, Visitors} from '#presence/contract.ts'
 
-// The least time between two of a socket's commands: a cursor moves 20 times a second; a colour, picked by key press, changes 4.
-const SPACING = {move: 50, recolor: 250}
+// The least time between two of a socket's moves: a cursor moves 20 times a second.
+const MOVE_SPACING = 50
 
 const SERVER_BOTS = [
 	{
@@ -52,9 +51,6 @@ const SERVER_BOTS = [
 	}
 ] as const
 
-type Command = typeof Command.Type
-const Command = Schema.Literals(['move', 'recolor'])
-
 function visitorWithId(id: VisitorId) {
 	return (visitor: Visitor) => visitor.id === id
 }
@@ -64,7 +60,6 @@ export class Presence extends Context.Service<
 	{
 		readonly join: (payload: JoinVisitor, connection: number) => Stream.Stream<Scene, PresenceError>
 		readonly move: (payload: MoveVisitor, connection: number) => Effect.Effect<void, PresenceError>
-		readonly recolor: (payload: RecolorVisitor, connection: number) => Effect.Effect<void, PresenceError>
 	}
 >()('@deslop/portfolio/presence/server/Presence') {
 	static readonly layer = Layer.effect(
@@ -73,8 +68,8 @@ export class Presence extends Context.Service<
 		Effect.gen(function* () {
 			const start = yield* DateTime.now
 			const random = yield* SecureRandom.SecureRandom
-			// At most 128 visitors and 256 joined sockets; each socket owns one cursor identity and its own command budget.
-			const connections = MutableHashMap.empty<number, {id: VisitorId; last: Record<Command, number>}>()
+			// At most 128 visitors and 256 joined sockets; each socket owns one cursor identity and its own move budget.
+			const connections = MutableHashMap.empty<number, {id: VisitorId; last: number}>()
 			// One cursor per guest key; a visitor remains until its last tab closes.
 			const room = yield* SubscriptionRef.make<{
 				bots: Visitors
@@ -128,31 +123,17 @@ export class Presence extends Context.Service<
 				Effect.forkScoped
 			)
 
-			// The joined socket's cursor, once its budget for this command allows another.
-			const admit = Effect.fnUntraced(function* (connection: number, command: Command) {
+			// The joined socket's cursor, once its budget allows another move.
+			const admit = Effect.fnUntraced(function* (connection: number) {
 				const joined = Option.getOrUndefined(MutableHashMap.get(connections, connection))
 				if (joined === undefined) return yield* PresenceError.make({message: 'Join the room first'})
 				const now = yield* Clock.currentTimeMillis
-				if (now - joined.last[command] < SPACING[command]) {
+				if (now - joined.last < MOVE_SPACING) {
 					return yield* PresenceError.make({message: 'Cursor changes are arriving too fast'})
 				}
-				joined.last[command] = now
+				joined.last = now
 				return joined.id
 			})
-
-			function revise(id: VisitorId, change: (visitor: Visitor) => Option.Option<Visitor>) {
-				return SubscriptionRef.updateSome(room, scene => {
-					const index = Option.getOrUndefined(Array.findFirstIndex(scene.visitors, visitorWithId(id)))
-					if (index === undefined) return Option.none()
-					const visitor = Option.getOrUndefined(pipe(scene.visitors, Array.get(index), Option.flatMap(change)))
-					if (visitor === undefined) return Option.none()
-					return pipe(
-						scene.visitors,
-						Array.replace(index, visitor),
-						Option.map(visitors => ({...scene, visitors}))
-					)
-				})
-			}
 
 			return Presence.of({
 				join: (payload, connection) =>
@@ -177,7 +158,7 @@ export class Presence extends Context.Service<
 												return [Option.none(), scene]
 											}
 											const id = Option.match(guest, {onNone: () => fresh, onSome: present => present.id})
-											MutableHashMap.set(connections, connection, {id, last: {move: -Infinity, recolor: -Infinity}})
+											MutableHashMap.set(connections, connection, {id, last: -Infinity})
 											return [
 												Option.some(id),
 												{
@@ -246,16 +227,17 @@ export class Presence extends Context.Service<
 					),
 				// oxlint-disable-next-line @deslop/coding-standards/service-method-span -- Anyone may send 20 moves a second per socket, and a span each would flood Scope as RPC spans did before #255; the join's span records the visit.
 				move: Effect.fnUntraced(function* (payload, connection) {
-					yield* revise(yield* admit(connection, 'move'), visitor => {
-						if (hasMeaningfulMove(visitor, payload)) return Option.some({...visitor, x: payload.x, y: payload.y})
-						return Option.none()
-					})
-				}),
-				// oxlint-disable-next-line @deslop/coding-standards/service-method-span -- A public command beside move, kept out of Scope for the same reason.
-				recolor: Effect.fnUntraced(function* (payload, connection) {
-					yield* revise(yield* admit(connection, 'recolor'), visitor => {
-						if (visitor.color !== payload.color) return Option.some({...visitor, color: payload.color})
-						return Option.none()
+					const id = yield* admit(connection)
+					yield* SubscriptionRef.updateSome(room, scene => {
+						const index = Option.getOrUndefined(Array.findFirstIndex(scene.visitors, visitorWithId(id)))
+						if (index === undefined) return Option.none()
+						const visitor = Option.getOrUndefined(Array.get(scene.visitors, index))
+						if (visitor === undefined || !hasMeaningfulMove(visitor, payload)) return Option.none()
+						const visitors = Option.getOrUndefined(
+							Array.replace(scene.visitors, index, {...visitor, x: payload.x, y: payload.y})
+						)
+						if (visitors === undefined) return Option.none()
+						return Option.some({...scene, visitors})
 					})
 				})
 			})

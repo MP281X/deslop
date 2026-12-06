@@ -16,7 +16,7 @@ import {TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
 import {RpcContracts} from '#contracts'
 
 import {ReachInput} from '#exposures/contract.ts'
-import {AppId, ItemId, RunRequest, Snapshot} from '#inventory/contract.ts'
+import {AppId, ItemId, Snapshot} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 import {MachineHistory} from '#metrics/contract.ts'
@@ -31,12 +31,7 @@ export const DeployReadFailure = Schema.Union([
 ])
 
 export type Operation = typeof Operation.Type
-export const Operation = Schema.TaggedUnion({
-	Expose: {input: ReachInput},
-	Restart: {id: AppId},
-	Run: {request: RunRequest},
-	Stop: {id: AppId}
-})
+export const Operation = Schema.TaggedUnion({Expose: {input: ReachInput}, Restart: {id: AppId}})
 
 export const DeployRoute = Route.union({
 	Home: Route.make('/', {
@@ -45,8 +40,6 @@ export const DeployRoute = Route.union({
 			// The service a job was opened from: Back returns to it.
 			from: Schema.optional(ItemId),
 			pane: Schema.optional(Schema.Literals(['apps', 'process'])),
-			// One executable of the service, whose own history the detail shows.
-			process: Schema.optional(Schema.String),
 			range: Schema.optional(TimeFrame)
 		}
 	}),
@@ -100,9 +93,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		Effect.flatMap(Client, call =>
 			Operation.match(request, {
 				Expose: input => Effect.asVoid(writeOutcome(call('exposures.expose', input.input))),
-				Restart: input => writeOutcome(call('inventory.restart', {id: input.id})),
-				Run: input => writeOutcome(call('inventory.run', input.request)),
-				Stop: input => writeOutcome(call('inventory.stop', {id: input.id}))
+				Restart: input => writeOutcome(call('inventory.restart', {id: input.id}))
 			})
 		)
 	)

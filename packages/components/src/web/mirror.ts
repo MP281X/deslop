@@ -24,25 +24,36 @@ const Tap = Mount.makeStream('DeslopMirrorTap', {args: {}}, (node: unknown) =>
 	watch<MirrorTap>(out => {
 		if (!(node instanceof HTMLElement)) throw new TypeError('The mirror chart needs an HTML element')
 		const plot = node
-		// The range inside the plot moves by pointer or keys; the last press says which.
-		const keyed = {value: false}
-		function press(event: Event) {
-			keyed.value = event.type === 'keydown'
-		}
-		function change(event: Event) {
+		// The range inside the plot moves by pointer or keys; the last press says which, and whether it moved the range.
+		const press = {keyed: false, moved: false}
+		function offer(event: Event) {
 			if (event.target instanceof HTMLInputElement) {
 				Option.map(Number.parse(event.target.value), index => {
-					Queue.offerUnsafe(out, {index, keyed: keyed.value})
+					Queue.offerUnsafe(out, {index, keyed: press.keyed})
 				})
 			}
 		}
-		plot.addEventListener('pointerdown', press)
-		plot.addEventListener('keydown', press)
+		function down(event: Event) {
+			press.keyed = event.type === 'keydown'
+			press.moved = false
+		}
+		function change(event: Event) {
+			press.moved = true
+			offer(event)
+		}
+		// A tap on the moment already chosen leaves the range where it is, so only its click can name it again.
+		function click(event: Event) {
+			if (!press.moved) offer(event)
+		}
+		plot.addEventListener('pointerdown', down)
+		plot.addEventListener('keydown', down)
 		plot.addEventListener('input', change)
+		plot.addEventListener('click', click)
 		return () => {
-			plot.removeEventListener('pointerdown', press)
-			plot.removeEventListener('keydown', press)
+			plot.removeEventListener('pointerdown', down)
+			plot.removeEventListener('keydown', down)
 			plot.removeEventListener('input', change)
+			plot.removeEventListener('click', click)
 		}
 	})
 )

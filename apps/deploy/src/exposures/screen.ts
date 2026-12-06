@@ -6,52 +6,28 @@ import type {ToolbarAction} from '@deslop/components/model'
 
 import {ReachInput} from './contract.ts'
 
-import {InventoryItem, ItemId} from '#inventory/contract.ts'
+import {InventoryItem} from '#inventory/contract.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
 import {machineHost} from '#machine/screen.ts'
 
 // The sheet that publishes a port, and the messages that fill it.
-export const exposuresDialogs = {Expose: {hostname: Schema.String, kind: ReachInput.fields.kind, port: InventoryItem}}
+export const exposuresDialogs = {Expose: {kind: ReachInput.fields.kind, port: InventoryItem}}
 export const exposuresMessages = {
 	Expose: {},
 	ExposureKind: {kind: ReachInput.fields.kind},
-	Hostname: {value: Schema.String},
 	OpenedExposure: {kind: ReachInput.fields.kind, port: InventoryItem},
 	OpenedUrl: {url: Schema.String}
 }
 
-export type Refused = typeof Refused.Type
-export const Refused = Schema.Struct({hostname: Schema.String, id: ItemId})
-
 export type ExposeDialog = {readonly _tag: 'Expose'} & Schema.Struct.Type<typeof exposuresDialogs.Expose>
 
-// The hostname a refused Expose was typed with, kept for the next try at the same port.
-export function refusal(dialog: ExposeDialog) {
-	return {hostname: dialog.hostname, id: dialog.port.id}
+// Who can reach a port: Public only for an app with Auth.
+export function reachKinds(port: InventoryItem) {
+	return Array.filter(ReachInput.fields.kind.literals, kind => kind === 'tailnet' || Option.isSome(port.publicHost))
 }
 
-export function retried(refused: Option.Option<Refused>, port: InventoryItem) {
-	return pipe(
-		refused,
-		Option.filter(attempt => attempt.id === port.id),
-		Option.match({onNone: Function.constant(''), onSome: attempt => attempt.hostname})
-	)
-}
-
-// What the sheet would publish: the machine's tailnet name for a tailnet port, the typed hostname for a public one.
-export function exposureInput(inventory: InventoryRead, dialog: ExposeDialog) {
-	const snapshot = AsyncResult.value(inventory)
-	const publicAccess = dialog.kind === 'public'
-
-	return {
-		hostname: Boolean.match(publicAccess, {
-			onFalse: () => pipe(snapshot, Option.flatMap(machineHost), Option.getOrElse(Function.constant(''))),
-			onTrue: () => pipe(dialog.hostname, String.trim, String.toLowerCase)
-		}),
-		kind: dialog.kind,
-		port: Option.getOrElse(dialog.port.port, Function.constant(0)),
-		publicAccess
-	}
+export function exposureInput(dialog: ExposeDialog) {
+	return {kind: dialog.kind, port: Option.getOrElse(dialog.port.port, Function.constant(0))}
 }
 
 // The menu that picks who can reach the port.
@@ -60,7 +36,7 @@ export function reachAction(dialog: ExposeDialog, pending: boolean) {
 		disabled: pending,
 		id: 'reach',
 		label: 'Who can reach the port',
-		menu: Array.map(ReachInput.fields.kind.literals, kind => ({
+		menu: Array.map(reachKinds(dialog.port), kind => ({
 			checked: dialog.kind === kind,
 			id: kind,
 			label: String.capitalize(kind)
@@ -75,18 +51,25 @@ export function exposeSheet(
 	pending: boolean,
 	toolbar: readonly ToolbarAction[]
 ) {
-	const input = exposureInput(inventory, dialog)
+	const input = exposureInput(dialog)
+	// Where the sheet would publish the port: the machine's tailnet name and the port, or the app's own name on its Auth domain.
+	const address = Boolean.match(dialog.kind === 'public', {
+		onFalse: () =>
+			pipe(
+				AsyncResult.value(inventory),
+				Option.flatMap(machineHost),
+				Option.map(host => `https://${host}:${input.port}`)
+			),
+		onTrue: () => Option.map(dialog.port.publicHost, host => `https://${host}`)
+	})
 	return {
 		...dialog,
-		disabled: pending || !Schema.is(ReachInput)(input),
-		hostname: dialog.hostname,
+		disabled: pending || Option.isNone(address) || !Schema.is(ReachInput)(input),
+		kinds: reachKinds(dialog.port),
 		label: `Expose ${Option.getOrElse(dialog.port.process, () => dialog.port.name)}`,
 		pending,
 		subtitle: `Port ${input.port} · ${String.capitalize(dialog.kind)}`,
-		text: Boolean.match(input.hostname === '', {
-			onFalse: () => `https://${input.hostname}:${input.port}`,
-			onTrue: Function.constant('No tailnet address')
-		}),
+		text: Option.getOrElse(address, Function.constant('No tailnet address')),
 		toolbar
 	}
 }

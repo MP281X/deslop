@@ -30,32 +30,22 @@ export function Cover(h: WebHost, mark: Mark, size: number) {
 }
 
 // What is not a row: a notice to retry, a line that says there is nothing, or a read still arriving.
-function Line(
-	h: WebHost,
-	screen: ListedScreen,
-	entry: Exclude<Entry, {kind: 'row'}>,
-	clear?: DirectoryScreen['chooseRow']
-) {
+function Line(h: WebHost, screen: ListedScreen, entry: Exclude<Entry, {kind: 'row'}>) {
 	if (entry.kind === 'skeleton') return ui.skeleton(h)
 	if (entry.kind === 'empty') {
-		return ui.empty(h, {
-			line: entry.text,
-			mark: marks.auth,
-			...(clear !== undefined &&
-				entry.filtered === true && {press: (el, event) => clear(el, event, Function.constant('all'))})
-		})
+		return ui.empty(h, {line: entry.text, mark: marks.auth})
 	}
 	const target = entry.retry
 	if (target === undefined) return ui.notice(h, entry.text)
 	return ui.notice(h, entry.text, (el, event) => screen.reload(el, event, target))
 }
 
-// The people an admin lists: those in, then those waiting for approval, each a section. Each person opens as a link; those waiting answer in their row's menu.
+// The people an admin lists, those waiting for approval first. Each person opens as a link; those waiting answer in their row's menu.
 export function PeopleRows(h: WebHost, screen: DirectoryScreen) {
 	return [
-		...Array.flatMap(screen.groups, group => {
-			const rows = Array.map(group.entries, entry => {
-				if (entry.kind !== 'row') return Line(h, screen, entry, screen.chooseRow)
+		...Array.flatMap(screen.groups, group =>
+			Array.map(group.entries, entry => {
+				if (entry.kind !== 'row') return Line(h, screen, entry)
 				const person = entry.row
 				return ui.row(h, {
 					actions: Option.getOrUndefined(
@@ -80,9 +70,7 @@ export function PeopleRows(h: WebHost, screen: DirectoryScreen) {
 					select: screen.selection.select
 				})
 			})
-			if (group.title === '') return rows
-			return sectionRows<WebHost, WebLeaf, View.Content<never>>(h, ui, group.title, group.title, rows)
-		}),
+		),
 		...Array.map(screen.accountNotes, note => Line(h, screen, note))
 	]
 }

@@ -109,6 +109,8 @@ const InventoryFields = Schema.Struct({
 		Schema.withConstructorDefault(Effect.succeedNone)
 	),
 	publicAccess: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
+	// Where Public would serve a listener: its Deslop app's own name on the Auth domain, only for an app with Auth.
+	publicHost: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
 	running: pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false))),
 	scheduled: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
 	scope: pipe(Schema.OptionFromOptionalKey(ServiceScope), Schema.withConstructorDefault(Effect.succeedNone)),
@@ -177,9 +179,6 @@ export const Snapshot = Schema.Struct({
 	time: DateTimeUtcFromFiniteMillis
 })
 
-export type RunRequest = typeof RunRequest.Type
-export const RunRequest = Schema.Struct({name: UnitId, scope: ServiceScope})
-
 export type AppRequest = typeof AppRequest.Type
 export const AppRequest = Schema.Struct({id: AppId})
 
@@ -193,18 +192,11 @@ export const InventoryRpcs = RpcGroup.make(
 	}).middleware(RpcAdmin),
 	Rpc.make('inventory.restart', {error: Schema.Union([AuthError, DeployError]), payload: AppRequest}).middleware(
 		RpcAdmin
-	),
-	Rpc.make('inventory.stop', {error: Schema.Union([AuthError, DeployError]), payload: AppRequest}).middleware(RpcAdmin),
-	Rpc.make('inventory.run', {error: Schema.Union([AuthError, DeployError]), payload: RunRequest}).middleware(RpcAdmin)
+	)
 )
 
 export type JobName = typeof JobName.Type
 export const JobName = Schema.brand('DeployJobName')(Schema.String)
-
-export type RunJobInput = typeof RunJobInput.Type
-export const RunJobInput = Schema.Struct({
-	id: ItemId.annotate({description: 'A scheduled job’s id as list_apps shows it.'})
-})
 
 export type InventoryCursor = typeof InventoryCursor.Type
 // Where a list_apps page ended: its section and row, as JSON so no name can collide with a separator. The inventory is live, so rows can come and go between pages.

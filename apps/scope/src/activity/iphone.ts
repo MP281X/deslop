@@ -202,7 +202,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 				onTrue: Function.constant(state.height)
 			})
 			const chartHeight = pane * CHART_SHARE
-			const rowHeight = Number.clamp((pane - chartHeight - 22 - 14 * count) / Number.max(count, 1), {
+			const rowHeight = Number.clamp((pane - chartHeight - 52 - 14 * count) / Number.max(count, 1), {
 				maximum: 96,
 				minimum: 56
 			})
@@ -234,6 +234,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						state.pick
 					)
 				)
+			// The figures below read this moment.
+			const moment = system
+				.Text<never>()
+				.prop('text', figureText(unread, momentLabel(board, options.screen.activityRange, index)))
+				.prop('modifiers', [{$type: 'font', size: 12, weight: 'semibold'}, {$type: 'monospacedDigit'}, SECONDARY])
 			const error = palettes[options.scheme].error
 			const sections = Array.map(groups, group => {
 				const color = appTextColor(options.scheme, group.app, board.apps)
@@ -352,6 +357,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 											// A range that failed to read leaves the board of the last one in place, the failure above it.
 											options.screen.activityStatus !== undefined && failure(options),
 											total,
+											moment,
 											Boolean.match(quiet(board) && !unread, {
 												onFalse: () => sections,
 												onTrue: () =>

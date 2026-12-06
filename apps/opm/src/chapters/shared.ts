@@ -251,9 +251,6 @@ export class PageDevice extends Context.Service<
 		}
 		readonly decoded: (uri: string, success: boolean) => Effect.Effect<void, PageDeviceError>
 		readonly manifest: (manifest: Manifest) => Effect.Effect<void, PageDeviceError>
-		readonly read: (uri: string) => PromiseLike<string>
-		readonly copy: (base64: string) => PromiseLike<void>
-		readonly share: (uri: string) => PromiseLike<unknown>
 		readonly reopenDefault: Effect.Effect<boolean>
 	}
 >()('@deslop/opm/chapters/shared/PageDevice') {}

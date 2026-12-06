@@ -50,7 +50,6 @@ import {Account, MCP_PATH} from '#shared/schema.ts'
 // These fixtures need realistic inputs rather than small arbitrary strings, cursor values, or text filters.
 const TRACE_ID = '1234567890abcdef1234567890abcdef'
 const FIXED_INPUTS: Record<string, unknown> = {
-	'auth alerts.register': {token: '00000000000000000000000000000000'},
 	'deploy push.register': {bundle: 'xyz.mp281x.deploy', token: '00000000000000000000000000000000'},
 	'gateway connections.add': {url: 'https://example.com/mcp'},
 	'gateway list_mcp_connections': {},
@@ -276,7 +275,6 @@ export function probeServer<A, E>(
 							GITHUB_ADMINS: '1',
 							GITHUB_CLIENT_ID: 'probe',
 							GITHUB_CLIENT_SECRET: 'probe',
-							GITHUB_WEBHOOK_SECRET: 'probe',
 							HOME: probe.directory,
 							HOST: '127.0.0.1'
 						})

@@ -1,13 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Option, Order, Schema, pipe} from 'effect'
+import {Array, Option, Order, Schema, pipe} from 'effect'
 
 import {ExposureName, InventoryItem, ItemId, Process, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
-import {jobRequest} from './server.ts'
 import {availablePorts, workloads} from './shared.ts'
 
-import {DeployError} from '#machine/contract.ts'
 import {processTrackUsage} from '#metrics/shared.ts'
 import {processOwner, processTree} from '#processes/shared.ts'
 import type {ProcessNode} from '#processes/shared.ts'
@@ -233,28 +231,6 @@ it('lists an owned exposure on its own when the service it reaches is hidden', (
 		[EXPOSURE.id]
 	)
 })
-
-it.effect(
-	'starts the one job its id names when a user and a system timer share a name',
-	Effect.fnUntraced(function* () {
-		const snapshot = {
-			items: Array.map(['user', 'system'] as const, scope => ({
-				...service('deslop-cleanup.service', scope),
-				scheduled: Option.some(true)
-			})),
-			sources: [],
-			time: DateTime.makeUnsafe(0)
-		}
-		assert.deepStrictEqual(yield* jobRequest(snapshot, {id: ItemId.make('system:deslop-cleanup.service')}), {
-			name: UnitId.make('deslop-cleanup.service'),
-			scope: 'system'
-		})
-		assert.instanceOf(
-			yield* Effect.flip(jobRequest(snapshot, {id: ItemId.make('deslop-cleanup.service')})),
-			DeployError
-		)
-	})
-)
 
 it('nests children heaviest first and keeps every process exactly once', () => {
 	const tree = processTree(

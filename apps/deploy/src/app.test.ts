@@ -129,7 +129,7 @@ it('replaces an implicit target only after its source confirms absence', () => {
 
 it('acknowledges each exact target without replacing another request, and prunes expiry', () => {
 	const restart = {id: first, text: 'Restart requested'} as const
-	const run = {id: second, text: 'Run requested'} as const
+	const run = {id: second, text: 'Restart requested'} as const
 	const next = acknowledge(acknowledge([], restart, now), run, DateTime.add(now, {seconds: 1}))
 	assert.deepStrictEqual(
 		Array.map(next, ack => ack.id),

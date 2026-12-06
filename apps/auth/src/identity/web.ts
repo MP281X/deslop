@@ -14,7 +14,6 @@ import {accessProblem} from './screen.ts'
 import {marks} from './shared.ts'
 
 import {AuthHome} from '#home/web.ts'
-import {peopleCommands} from '#people/screen.ts'
 import {Cover, DenySheet, PeopleRows, PersonContent, PersonHeading} from '#people/web.ts'
 import {EndingSheet, ui} from '#sessions/web.ts'
 import type {WebHost, WebLeaf} from '#sessions/web.ts'
@@ -84,7 +83,6 @@ export function Workspace(h: WebHost, screen: AuthScreen) {
 		),
 		header: cells => Header(h, screen.toolbar, cells),
 		list: {
-			commands: peopleCommands(screen.groups, screen.selection.select),
 			rows: () => PeopleRows(h, screen),
 			state: Boolean.match(screen.loading, {
 				onFalse: () => ({state: 'ready'}) as const,

@@ -3,7 +3,6 @@ import {userInfo} from 'node:os'
 import type {Record} from 'effect'
 import {
 	Array,
-	Boolean,
 	Context,
 	DateTime,
 	Duration,
@@ -11,7 +10,6 @@ import {
 	Fiber,
 	FileSystem,
 	Function,
-	HashMap,
 	HashSet,
 	Layer,
 	Option,
@@ -29,15 +27,13 @@ import type {Admin} from '@deslop/runtime/shared/auth'
 
 import {inventorySources} from './collection.ts'
 import {APP_LIFECYCLE_MESSAGES} from './contract.ts'
-import type {AppId, AppRequest, Process, RunJobInput, RunRequest, Snapshot, InventoryItem} from './contract.ts'
+import type {AppId, AppRequest, Process, Snapshot, InventoryItem} from './contract.ts'
 import {dockerSource} from './docker.ts'
 import {followLogs} from './journal.ts'
 import {makeListeners} from './listeners.ts'
 import type {PortSources} from './ownership.ts'
-import {appUnit, jobUnit, ownedProcess, restartTimes} from './parse.ts'
-import type {AppAction} from './parse.ts'
-import {requestOf, stoppableUnit, workloads} from './shared.ts'
-import {processReadings, processes, appDetails, commandRunner, scheduledUnits} from './sources.ts'
+import {appUnit, ownedProcess, restartTimes} from './parse.ts'
+import {processReadings, processes, appDetails, commandRunner} from './sources.ts'
 
 import {DeployError} from '#machine/contract.ts'
 import {scratchControlRefusal} from '#machine/controls.ts'
@@ -57,21 +53,12 @@ export class Inventory extends Context.Service<
 		readonly portOwnership: Effect.Effect<PortSources, DeployError>
 		readonly restart: (input: AppRequest, admin: Admin) => Effect.Effect<void, DeployError>
 		readonly restarts: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<readonly DateTime.Utc[], DeployError>
-		readonly run: (input: RunRequest, admin: Admin) => Effect.Effect<void, DeployError>
 		readonly snapshot: Effect.Effect<Snapshot>
-		readonly stop: (input: AppRequest, admin: Admin) => Effect.Effect<void, DeployError>
 	}
 >()('@deslop/deploy/inventory/server/Inventory') {
 	static readonly scratchControls = Layer.effect(
 		this,
-		Effect.map(this, inventory =>
-			Inventory.of({
-				...inventory,
-				restart: Function.constant(scratchControlRefusal),
-				run: Function.constant(scratchControlRefusal),
-				stop: Function.constant(scratchControlRefusal)
-			})
-		)
+		Effect.map(this, inventory => Inventory.of({...inventory, restart: Function.constant(scratchControlRefusal)}))
 	)
 
 	static readonly layer = Layer.effect(
@@ -135,27 +122,6 @@ export class Inventory extends Context.Service<
 			)
 			const settled = yield* Ref.make<Readonly<Record<string, InventoryItem[]>>>({})
 			const machineSources = inventorySources(command, listeners.withProbes, settled)
-			// Start only the service a timer in this manager actually activates.
-			const start = Effect.fn('Inventory.run')(function* (input: RunRequest) {
-				yield* Effect.annotateCurrentSpan({job: input.name, scope: input.scope})
-				const denied = DeployError.make({message: `${input.name} is not started by a timer`})
-				if (!jobUnit(input.name)) return yield* denied
-
-				if (
-					!HashMap.has(
-						yield* Effect.mapError(scheduledUnits(command, input.scope), cause =>
-							DeployError.make({cause, message: 'Cannot read scheduled jobs'})
-						),
-						input.name
-					)
-				) {
-					return yield* denied
-				}
-				yield* Boolean.match(input.scope === 'system', {
-					onFalse: () => command('systemctl', ['--user', 'start', '--no-block', '--', input.name]),
-					onTrue: () => command('sudo', ['-n', 'systemctl', 'start', '--no-block', '--', input.name])
-				})
-			})
 			const measuredProcesses = pipe(
 				processTable,
 				Effect.flatMap(current =>
@@ -205,13 +171,6 @@ export class Inventory extends Context.Service<
 				Duration.seconds(5)
 			)
 			const refresh = Effect.andThen(invalidate, ensureFresh)
-			const changeApp = Effect.fnUntraced(function* (action: AppAction, input: AppRequest) {
-				const name = yield* requireOwnedUnit(input)
-				if (action === 'stop' && !stoppableUnit(name)) {
-					return yield* DeployError.make({message: `${name} must remain reachable`})
-				}
-				yield* command('systemctl', ['--user', action, '--no-block', '--', name])
-			})
 			return {
 				appProcesses,
 				changes: SubscriptionRef.changes(snapshot),
@@ -227,7 +186,9 @@ export class Inventory extends Context.Service<
 
 				portOwnership,
 				refresh,
-				restart: Effect.fn('Inventory.restart')(input => changeApp('restart', input)),
+				restart: Effect.fn('Inventory.restart')(function* (input) {
+					yield* command('systemctl', ['--user', 'restart', '--no-block', '--', yield* requireOwnedUnit(input)])
+				}),
 				restarts: Effect.fn('Inventory.restarts')(function* (input, time) {
 					return yield* Option.match(appUnit(input.id), {
 						onNone: () => Effect.succeed(Array.empty<DateTime.Utc>()),
@@ -247,27 +208,11 @@ export class Inventory extends Context.Service<
 						})
 					})
 				}),
-				// Acceptance is not a transition; the next watched read observes actual state.
-				run: start,
-				snapshot: SubscriptionRef.get(snapshot),
-				stop: Effect.fn('Inventory.stop')(input => changeApp('stop', input))
+				snapshot: SubscriptionRef.get(snapshot)
 			}
 		})
 	)
 }
-
-// The run request for a scheduled job the page shows, by its id: names repeat across scopes and units.
-export const jobRequest = Effect.fnUntraced(function* (snapshot: Snapshot, input: RunJobInput) {
-	return yield* pipe(
-		workloads(snapshot.items),
-		Array.findFirst(row => Option.contains(row.item.scheduled, true) && row.item.id === input.id),
-		Option.match({
-			onNone: () =>
-				Effect.fail(DeployError.make({message: `No scheduled job has the id ${input.id}; list_apps shows the jobs.`})),
-			onSome: row => Effect.succeed(requestOf(row.item))
-		})
-	)
-})
 
 export function watchInventory(
 	view: (snapshot: Snapshot) => Effect.Effect<Snapshot>,

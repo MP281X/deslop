@@ -5,7 +5,7 @@ import {Array, Boolean, Option, pipe} from 'effect'
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import type {View} from 'effect/ui'
 
-import type {Absent, PaletteAction, PaneLeaf, RowOptions} from '@deslop/components/model'
+import type {Absent, Destination, PaneLeaf, RowOptions} from '@deslop/components/model'
 import {defaultSystem, hosted, systemRow} from '@deslop/components/native/expo-ui'
 import {systemText} from '@deslop/components/native/recycled'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -150,7 +150,7 @@ export function listRow(
 }
 
 // A provider's logo on the neutral tile.
-export function keyTile(scheme: Scheme, provider: AiProvider) {
+function keyTile(scheme: Scheme, provider: AiProvider) {
 	return LogoTile<never>(system, {scheme, source: marks(scheme)[provider], tint: palettes[scheme].secondary})
 }
 
@@ -167,7 +167,7 @@ export function listSection(key: string, title: string, rows: readonly Leaf[], f
 		)
 }
 
-export function keyRow(host: Native.H<never>, scheme: Scheme, row: KeyRow, entry: PaletteAction) {
+export function keyRow(host: Native.H<never>, scheme: Scheme, row: KeyRow, entry: Destination) {
 	return listRow(host, scheme, {
 		active: false,
 		cover: keyTile(scheme, row.provider),

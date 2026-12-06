@@ -35,6 +35,7 @@ import type {Board} from './screen.ts'
 import {MARKS, sourceMark} from '#activity/screen.ts'
 
 const NONE = [
+	{label: 'At', value: '—'},
 	{label: 'Runs', value: '—'},
 	{label: 'Failed', value: '—'},
 	{label: 'Rate', value: '—'}
@@ -42,7 +43,7 @@ const NONE = [
 
 const boards = new WeakMap<Activity, Board>()
 
-// The header every screen keeps: the logo opens every operation, the figures say what the busiest moment did, and the cells the screen holds come from its list.
+// The header every screen keeps: the logo opens every operation, the figures name the moment they read, the busiest at first, and the cells the screen holds come from its list.
 export function ScopeHeader<M>(
 	h: Html.H<M>,
 	screen: ScopeScreen,
@@ -91,6 +92,7 @@ export function scopeFigures(screen: ScopeScreen) {
 			boards.set(activity, board)
 			const figures = figuresAt(board, board.peak)
 			return [
+				{label: 'At', value: figureText(screen.activityUnread, momentLabel(board, screen.activityRange, board.peak))},
 				{label: 'Runs', value: figureText(screen.activityUnread, figures.runs)},
 				{label: 'Failed', value: figureText(screen.activityUnread, figures.failed)},
 				{label: 'Rate', value: figureText(screen.activityUnread, figures.rate)}
@@ -134,6 +136,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 			return BoardPage(
 				h,
 				ScopeHeader(h, screen, [
+					{label: 'At', value: figureText(unread, momentLabel(board, screen.activityRange, index))},
 					{label: 'Runs', value: figureText(unread, figures.runs)},
 					{label: 'Failed', value: figureText(unread, figures.failed)},
 					{label: 'Rate', value: figureText(unread, figures.rate)}

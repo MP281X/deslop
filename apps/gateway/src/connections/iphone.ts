@@ -1,17 +1,15 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Number, Option, pipe} from 'effect'
+import {Array, Boolean, Option, pipe} from 'effect'
 
-import type {PaletteAction} from '@deslop/components/model'
+import type {Destination} from '@deslop/components/model'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {countOf} from '@deslop/runtime/shared/format'
 
 import type {GatewayScreen} from '#app'
 
 import type {ServerId} from './contract.ts'
-import {callsChart, series} from './screen.ts'
 import type {ServerRow} from './screen.ts'
 
 import {detailHeading, listRow, system} from '#ai-proxy/iphone.ts'
@@ -33,7 +31,7 @@ export function serverRow(
 	screen: GatewayScreen,
 	scheme: Scheme,
 	row: ServerRow,
-	entry: PaletteAction
+	entry: Destination
 ) {
 	return listRow(
 		host,
@@ -63,7 +61,7 @@ export function serverRow(
 	)
 }
 
-// A server's page: its name and how it is connected, the action that mends it, then its calls once read. Until the directory is read nothing claims the server is gone.
+// A server's page: its name, how it is connected, its host and the action that mends it. Until the directory is read nothing claims the server is gone.
 export function serverDetail(host: Native.H<never>, screen: GatewayScreen, ui: PhoneUi, scheme: Scheme, id: ServerId) {
 	return pipe(
 		screen.servers.rows ?? [],
@@ -88,33 +86,15 @@ export function serverDetail(host: Native.H<never>, screen: GatewayScreen, ui: P
 				...pipe(
 					Option.fromUndefinedOr(row.action),
 					Option.map(label =>
-						ui.button(host, {disabled: screen.busy, label, press: (el, event) => screen.connect(el, event, id)})
+						Option.match(Option.fromUndefinedOr(row.failure), {
+							onNone: () =>
+								ui.button(host, {disabled: screen.busy, label, press: (el, event) => screen.connect(el, event, id)}),
+							// A failed connect says so in place, with Retry for the action.
+							onSome: text => ui.notice(host, text, (el, event) => screen.connect(el, event, id))
+						})
 					),
 					Option.toArray
-				),
-				...Option.match(Option.fromUndefinedOr(screen.mcpUsage.value), {
-					onNone: () =>
-						Boolean.match(screen.mcpUsage.problem === undefined, {
-							onFalse: Array.empty,
-							onTrue: () => [system.Progress<never>()]
-						}),
-					onSome: window => {
-						const scoped = {
-							...window,
-							report: Array.filter(window.report, report => report.id === id && report.generation === row.generation)
-						}
-						const values = series(scoped, scoped.report)
-						const chart = callsChart(screen.directory.period, window.range, values)
-						return [
-							ui.history(host, {
-								...chart,
-								pointKey: `server:${id}:${row.generation}:${chart.pointKey}`,
-								summary: countOf(Number.sumAll(values)),
-								title: 'Calls'
-							})
-						]
-					}
-				})
+				)
 			]
 		})
 	)

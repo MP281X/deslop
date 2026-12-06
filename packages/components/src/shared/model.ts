@@ -349,7 +349,7 @@ export type Selection = {
 export type Press = Selection['back']
 
 // An existing button or destination, using the same binding and availability as its visible control.
-export type PaletteAction = ButtonOptions & {id: string}
+export type Destination = ButtonOptions & {id: string}
 
 export type Status = NonNullable<RowData['problem']>['status']
 export type StatusTone = typeof StatusTone.Type
@@ -435,7 +435,6 @@ export type LayoutOptions<Content> = {
 	title?: string | Absent
 	toolbar?: ToolbarOptions | Absent
 	sheet?: SheetOptions<Content> | Absent
-	commands?: readonly PaletteAction[] | Absent
 }
 
 export type PaneContent<Leaf> = Leaf | readonly PaneContent<Leaf>[]
@@ -486,7 +485,6 @@ export type ListOptions<Content> = {
 		rows?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<PaneLeaf<Content>>) | Absent
 		toolbar?: ToolbarOptions | Absent
 		search?: SearchOptions | Absent
-		commands?: readonly PaletteAction[] | Absent
 	}
 	detail?:
 		| {
@@ -494,7 +492,6 @@ export type ListOptions<Content> = {
 				state: PaneRead
 				content?: PaneContent<PaneLeaf<Content>> | Absent
 				toolbar?: ToolbarOptions | Absent
-				commands?: readonly PaletteAction[] | Absent
 				motionKey?: string | Absent
 				rail?: PaneRail<Content> | Absent
 		  }
@@ -556,8 +553,6 @@ export type ToolbarMenuItem = {
 	href?: string | Absent
 	// Drawn only in a toolbar's menu when the toolbar has folded its controls into it.
 	overflow?: boolean | Absent
-	// Opt in only at an executable leaf.
-	palette?: boolean | Absent
 	symbol?: SymbolName | Absent
 }
 
@@ -568,7 +563,6 @@ export type ToolbarAction = {
 	// A place the web opens in a new tab, drawn as a link so the browser can copy it, never as a command.
 	href?: string | Absent
 	menu?: readonly ToolbarMenuItem[] | Absent
-	palette?: ToolbarMenuItem['palette']
 	// Shown only while the list isn't beside the detail, as it repeats the list's rows.
 	repeatsList?: boolean | Absent
 	selected?: boolean | Absent

@@ -1,6 +1,6 @@
 import './header.css'
 
-import {Array, Boolean, Effect, Function, MutableRef, Option, Result} from 'effect'
+import {Array, Boolean, Effect, Function, MutableRef, Number, Option, Result, String, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -54,6 +54,52 @@ const RestoreFocus = Mount.make('RestoreHardHeaderFocus', {}, (header: HTMLEleme
 				}
 				header.addEventListener('click', leave, true)
 				return () => header.removeEventListener('click', leave, true)
+			}),
+			() => Effect.never,
+			cleanup => Effect.sync(cleanup)
+		),
+		Component.noop
+	)
+)
+
+function width(element: Element) {
+	return element.getBoundingClientRect().width
+}
+
+// Figures that cannot all stand whole beside the header's cells take a row of their own under them; the cells' room is what they leave when every one has shrunk to its least.
+const DropFigures = Mount.make('DropHardHeaderFigures', {}, (figures: HTMLElement) =>
+	Effect.as(
+		Effect.acquireUseRelease(
+			Effect.sync(() => {
+				const header = figures.parentElement
+				if (header === null) throw new TypeError('The header figures need their header')
+				function measure() {
+					// A cell that cannot shrink, or shrinks only to its content, keeps the width it has.
+					const least = pipe(
+						Array.fromIterable(header?.children ?? []),
+						Array.filter(child => child !== figures),
+						Array.map(cell => {
+							const style = getComputedStyle(cell)
+							if (style.display === 'none') return 0
+							if (style.flexShrink === '0') return width(cell)
+							return Option.getOrUndefined(Number.parse(String.replace(style.minWidth, 'px', ''))) ?? width(cell)
+						}),
+						Number.sumAll
+					)
+					const room = width(header ?? figures) - least
+					const needed = Number.sumAll(Array.map(Array.fromIterable(figures.children), width))
+					header?.toggleAttribute('data-figures-drop', needed > room + 0.5)
+				}
+				const sizes = new ResizeObserver(measure)
+				sizes.observe(header)
+				// A figure's value can widen it while the header keeps its width.
+				const values = new MutationObserver(measure)
+				values.observe(figures, {characterData: true, childList: true, subtree: true})
+				measure()
+				return () => {
+					sizes.disconnect()
+					values.disconnect()
+				}
 			}),
 			() => Effect.never,
 			cleanup => Effect.sync(cleanup)
@@ -126,6 +172,7 @@ export function HardHeader<M>(
 			options.leading,
 			h.dl
 				.class('design-hard-figures')
+				.onMount(DropFigures({}))
 				.children(
 					Array.map(options.figures, figure =>
 						h.div.key(figure.label).children(h.dt.children(figure.label), h.dd.children(figure.value))

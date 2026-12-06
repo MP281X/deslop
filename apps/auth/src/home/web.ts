@@ -54,8 +54,7 @@ function Header<M>(h: Html.H<M>, screen: HomeScreen, shown: readonly {label: str
 			items: Array.map(RANGES, range => ({checked: range === screen.home.range, id: range, label: range})),
 			label: 'Range'
 		},
-		// The home holds only the account's menu; the people filter belongs to the list.
-		toolbar: {...screen.toolbar, actions: Array.filter(screen.toolbar.actions, action => action.id === 'sign-out')}
+		toolbar: screen.toolbar
 	})
 }
 

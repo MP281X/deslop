@@ -238,12 +238,12 @@ export function IPhoneWorkspace(
 						toolbar: {actions: dialog.toolbar, choose: phone.choose}
 					} satisfies SheetCommon
 					if (Predicate.isTagged(dialog, 'Expose')) {
-						return exposeSheetOptions(h, phone, system, dialog, {
+						return exposeSheetOptions(phone, system, dialog, {
 							...common,
 							toolbar: {...common.toolbar, actions: Array.filter(dialog.toolbar, action => action.id !== 'reach')}
 						})
 					}
-					return actionSheet(h, phone, drawing, system, dialog, common)
+					return actionSheet(h, drawing, system, dialog, common)
 				})
 			)
 		)

@@ -5,7 +5,7 @@ import {Tool, Toolkit} from 'effect/ai'
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {AuthError, CurrentAdmin, CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {ConnectionsRpcs, ConnectionStatus, FailureReason, ServerId, ServerTools, canShowTools} from './contract.ts'
+import {ConnectionsRpcs, ConnectionStatus, FailureReason, ServerId} from './contract.ts'
 import {Connections} from './server.ts'
 
 import {Gateway} from '#gateway/server.ts'
@@ -109,23 +109,6 @@ export const connectionsHandlers = ConnectionsRpcs.toLayer(
 				}
 				return Struct.omit(added, ['generation'])
 			}),
-			'connections.tools': (target, options) =>
-				Stream.unwrap(
-					Effect.map(CurrentAdmin, admin =>
-						pipe(
-							connections.watch(admin),
-							Stream.zipLatestWith(gateway.tools(target, options.headers), (servers, names) => {
-								for (const server of servers) {
-									if (server.id === target.id && server.generation === target.generation && canShowTools(server)) {
-										return names
-									}
-								}
-								return Option.none()
-							}),
-							Stream.changesWith(Schema.toEquivalence(ServerTools))
-						)
-					)
-				),
 			'connections.usage': period => Stream.unwrap(Effect.map(CurrentAdmin, admin => connections.usage(period, admin))),
 			'connections.watch': () => Stream.unwrap(Effect.map(CurrentAdmin, connections.watch))
 		})

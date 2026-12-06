@@ -106,3 +106,6 @@ export function layerDataStore(directory: string) {
 		})
 	)
 }
+
+// An app that keeps no data still receives the database services, backed by memory: no file, no migrations and no hourly maintenance.
+export const layerMemoryStore = Layer.provideMerge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)

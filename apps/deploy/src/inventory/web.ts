@@ -1,9 +1,9 @@
-import {Array, Boolean, Function, Option, Predicate, pipe} from 'effect'
+import {Array, Boolean, Function, Match, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {destructiveConfirmation, sectionRows} from '@deslop/components/components'
+import {sectionRows} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {PaneLeaf, Press, Selection, SheetOptions} from '@deslop/components/model'
 import {palettes} from '@deslop/components/styles'
@@ -64,13 +64,7 @@ export function cover(host: WebHost, ui: WebUi, item: InventoryItem, size?: numb
 }
 
 export function rowActions(screen: DeployScreen, app: DeployScreen['list'][number]) {
-	return Option.getOrUndefined(
-		Option.map(app.menu, menu => ({
-			choose: screen.choose,
-			items: menuItems(menu),
-			swipe: Option.getOrUndefined(menu.swipe)
-		}))
-	)
+	return Option.getOrUndefined(Option.map(app.menu, menu => ({choose: screen.choose, items: menuItems(menu)})))
 }
 
 // The inventory's rows: the machine, the services with problems and the rest by section.
@@ -151,40 +145,23 @@ export function listRows(
 	return rows
 }
 
-// What a logs reading shows: a progress while it loads, notes for none and for a failed read, else the log itself.
-export function logsBody(host: WebHost, ui: WebUi, logs: {readonly state: string; readonly text: string}) {
-	if (logs.state === 'loading') return host.progress.attr('aria-label', logs.text)
-	if (logs.state === 'failed') return host.p.attr('role', 'alert').children(logs.text)
-	if (logs.state === 'empty') return ui.notice(host, logs.text)
-	return ui.logs(host, logs.text)
-}
-
 // The sheet that shows an app's logs or why an action failed.
 export function actionSheet(
 	host: WebHost,
-	screen: DeployScreen,
 	ui: WebUi,
 	dialog: Exclude<NonNullable<DeployScreen['dialog']>, {readonly _tag: 'Expose'}>,
 	common: SheetCommon
 ) {
-	if (Predicate.isTagged(dialog, 'Stop')) {
-		return {
-			...common,
-			...destructiveConfirmation(host, ui, {
-				action: 'Stop',
-				confirm: screen.confirm,
-				dismiss: common.dismiss,
-				label: common.label,
-				message: dialog.text,
-				open: common.open,
-				pending: dialog.pending,
-				pendingLabel: 'Stopping…'
-			}),
-			height: ui.regularSheetHeight
-		}
-	}
 	if (Predicate.isTagged(dialog, 'Logs')) {
-		return {...common, actions: ui.view(host, {}, []), body: logsBody(host, ui, dialog), height: 0.72}
+		// A progress while it loads, notes for none and for a failed read, else the log itself.
+		const body = pipe(
+			Match.value(dialog.state),
+			Match.when('loading', () => host.progress.attr('aria-label', dialog.text)),
+			Match.when('failed', () => host.p.attr('role', 'alert').children(dialog.text)),
+			Match.when('empty', () => ui.notice(host, dialog.text)),
+			Match.orElse(() => ui.logs(host, dialog.text))
+		)
+		return {...common, actions: ui.view(host, {}, []), body, height: 0.72}
 	}
 	return {
 		...common,

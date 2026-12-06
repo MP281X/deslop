@@ -1,17 +1,4 @@
-import {
-	Array,
-	Cause,
-	Context,
-	Effect,
-	Layer,
-	Option,
-	type Redacted,
-	Schedule,
-	Schema,
-	Stream,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -20,7 +7,6 @@ import {Command, Route, Router} from 'effect/ui'
 import {blockingFailure, isDropped, keepValueThroughOutages, liveAtom} from '@deslop/runtime/client/live-stream'
 import {Shell, workspaceNavigation} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
-import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -175,15 +161,6 @@ const makeReads = Effect.fnUntraced(function* () {
 				true
 			)
 		),
-		registerAlerts: Effect.fnUntraced(function* (
-			registry: AtomRegistry.AtomRegistry,
-			token: Redacted.Redacted<ApnsToken>
-		) {
-			yield* Context.get(yield* AtomRegistry.getResult(registry, Client.runtime, {suspendOnWaiting: true}), Client)(
-				'alerts.register',
-				{token}
-			)
-		}),
 		requests: Atom.family((range: TimeFrame) => liveAtom(Client, 'sessions.requests', {range})),
 		sessions: Atom.family((_viewer: UserId) => liveAtom(Client, 'sessions.watch')),
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.

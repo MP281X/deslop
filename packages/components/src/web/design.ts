@@ -25,7 +25,6 @@ import {
 	secondaryRegion,
 	splitBasis
 } from './layout.ts'
-import {ActionPalette, rangeControlId, toolbarCommands, toolbarRange} from './palette.ts'
 import {Search} from './search.ts'
 import {ReadStatus, actionLabel} from './status.ts'
 import {Tabs, tabPanel} from './tabs.ts'
@@ -44,6 +43,7 @@ import type {
 	Selection,
 	SheetOptions,
 	SymbolName,
+	ToolbarAction,
 	ToolbarMenuItem,
 	ToolbarOptions
 } from '#src/shared/model.ts'
@@ -61,7 +61,7 @@ const ICON_SIZE = 18
 const LIST_PANE = 'design-list-pane'
 const FIGURES: Html.Style = {fontFamily: MONO, fontVariantNumeric: 'tabular-nums'}
 
-export {FIGURES, FONT, MONO, ReadStatus, Search, WatchLayout, workbenchStyles}
+export {FIGURES, FONT, MONO, ReadStatus, WatchLayout, workbenchStyles}
 
 export function optionalChild<A, B>(value: A | Absent, draw: (part: A) => B) {
 	if (value === undefined) return undefined
@@ -221,13 +221,16 @@ export function ControlButton<M>(h: Html.H<M>, disabled: boolean | Absent, destr
 }
 
 export function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
-	return h.div.style({padding: '8px 12px'}).children(
-		h.p
-			.attr('role', 'status')
-			.style({...webStyle(workbenchStyles.line), margin: '0'})
-			.children(text),
-		retry?.(ControlButton(h, false), 'click').children('Retry')
-	)
+	return h.div
+		.class('design-notice')
+		.style({padding: '8px 12px'})
+		.children(
+			h.p
+				.attr('role', 'status')
+				.style({...webStyle(workbenchStyles.line), margin: '0'})
+				.children(text),
+			retry?.(ControlButton(h, false), 'click').children('Retry')
+		)
 }
 
 export function Segmented<M>(
@@ -254,6 +257,11 @@ export function Segmented<M>(
 				)
 			)
 		)
+}
+
+function toolbarRange(action: ToolbarAction) {
+	if (action.symbol === 'clock' && (action.id === 'range' || action.id === 'ranges')) return action.menu
+	return undefined
 }
 
 function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: string, label: string, icons = false) {
@@ -298,7 +306,7 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 						toolbar.choose
 					)
 						.key(action.id)
-						.id(rangeControlId(scope, action))
+						.id(`design-range-${scope}-${action.id}`)
 						.class('design-segmented design-range', folds && 'design-toolbar-folded')
 				}
 				if (scope === 'detail' && action.symbol === 'ellipsis' && action.menu !== undefined) {
@@ -497,8 +505,7 @@ export function Layout<M, R>(
 				.children(paneTitle<M, R>(h, {title: options.title}, true, stale)),
 		options.toolbar !== undefined && (toolbarView(h, options.toolbar, 'screen', 'Actions') ?? h.div.attr('hidden', '')),
 		options.content,
-		options.sheet !== undefined && Sheet<M, R>(h, options.sheet),
-		ActionPalette(h, [...toolbarCommands(options.toolbar, 'screen'), ...(options.commands ?? [])])
+		options.sheet !== undefined && Sheet<M, R>(h, options.sheet)
 	)
 }
 
@@ -655,10 +662,6 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 		return parts.listHidden || (!parts.wide && detailLayout.opened)
 	}
 
-	function hiddenShelf(parts: ListParts) {
-		return parts.listHidden && !persistentBar
-	}
-
 	function read(
 		state: ListOptions<View.Input<M, R>>['list']['state'],
 		content: () => ListOptions<View.Input<M, R>>['list']['empty'],
@@ -742,13 +745,6 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 	}
 
 	const listDrawing = {
-		actionDock(parts: ListParts) {
-			if (hard) return 'header'
-			if (fullBar(parts) || !listOffscreen(parts)) return 'list'
-			if (hiddenShelf(parts) && parts.detailVisible) return 'hidden-list'
-			return undefined
-		},
-
 		pane(
 			parts: ListParts,
 			paneDock: ReturnType<typeof dock>,
@@ -920,30 +916,12 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 				onNone: Function.constant('detail'),
 				onSome: id => `detail:${id}`
 			})
-			const shelfCommands = Option.match(Option.fromUndefinedOr(listDrawing.actionDock(parts)), {
-				onNone: Array.empty,
-				onSome: scope => toolbarCommands(shelf.toolbar, 'list', scope)
-			})
-			const panelToolbar = Option.getOrUndefined(Option.liftPredicate(detailToolbarOptions, () => parts.detailVisible))
-			const listCommands = Option.getOrUndefined(
-				Option.liftPredicate(
-					shelf.commands,
-					() => !listOffscreen(parts) && (shelf.state.state === 'ready' || shelf.state.state === 'stale')
-				)
-			)
-			const detailCommands = Option.getOrUndefined(
-				Option.liftPredicate(
-					options.detail?.commands,
-					() =>
-						parts.detailVisible && (options.detail?.state.state === 'ready' || options.detail?.state.state === 'stale')
-				)
-			)
 			const detailDock = Option.match(visibleDetail, {
 				onNone: Function.constUndefined,
 				onSome: panel => {
 					// The dock survives the detail body. Its actions must not outlive the item they act on.
 					const detailToolbar = toolbarView(h, detailToolbarOptions, 'detail', 'Detail actions')?.key(toolbarKey)
-					const shelfAtDetail = hiddenShelf(parts) && !hard
+					const shelfAtDetail = parts.listHidden && !persistentBar && !hard
 					const listActions =
 						shelfAtDetail && toolbarView(h, shelf.toolbar, 'hidden-list', `${shelf.title} list actions`)
 					return h.div
@@ -1103,12 +1081,6 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 							optionalChild(options.region, region => parts.seam !== undefined && secondaryRegion(h, region))
 						),
 					optionalChild(options.sheet, value => Sheet<M, R>(h, value)),
-					ActionPalette(h, [
-						...shelfCommands,
-						...toolbarCommands(panelToolbar, toolbarKey, 'detail'),
-						...(detailCommands ?? []),
-						...(listCommands ?? [])
-					]),
 					h.span
 						.attr('role', 'status')
 						.style({clipPath: 'inset(50%)', height: '1px', overflow: 'hidden', position: 'absolute', width: '1px'})

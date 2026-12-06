@@ -7,7 +7,7 @@ import type {View} from 'effect/ui'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 import {ListDetail, updateBar} from '@deslop/components/native'
-import {expoUi, neutralTint} from '@deslop/components/native/expo-ui'
+import {expoUi} from '@deslop/components/native/expo-ui'
 import {placedToolbar, signOutOf, withProfile, withoutAccount} from '@deslop/components/native/navigation'
 import {pulling} from '@deslop/components/native/refresh'
 import {problemScreen} from '@deslop/components/shell'
@@ -160,52 +160,10 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 		})
 	} as const
 	if (screen.id === undefined) return ListDetail<never, never>(h, options, scheme, system, settings)
-	const entries = screen.groups[0]?.entries
-	const empty = entries?.[0]
 	return ListDetail<never, never>(h, options, scheme, system, {
 		...settings,
 		duoArtwork: marks.auth,
 		duoListContent: {rows: options.list.rows},
-		...(content !== undefined && {duoDetailContent: content}),
-		duoToolbar: {
-			...screen.toolbar,
-			actions: [
-				{
-					id: Boolean.match(screen.waitingOnly, {
-						onFalse: Function.constant('waiting'),
-						onTrue: Function.constant('all')
-					}),
-					label: 'Waiting for approval',
-					selected: screen.waitingOnly,
-					symbol: 'line.3.horizontal.decrease'
-				}
-			]
-		},
-		...(screen.waitingOnly &&
-			!screen.loading &&
-			screen.groups.length === 1 &&
-			entries?.length === 1 &&
-			empty?.kind === 'empty' &&
-			empty.filtered === true && {
-				duoListEmpty: system
-					.Unavailable<never>()
-					.prop('title', empty.text)
-					.prop('systemImage', 'line.3.horizontal.decrease')
-					.children(
-						system
-							.Slot<never>()
-							.prop('name', 'actions')
-							.children(
-								screen.toolbar.choose(
-									system
-										.Button<never>()
-										.prop('label', 'Show all people')
-										.prop('modifiers', [{$type: 'buttonStyle', style: 'glass'}, neutralTint]),
-									'buttonPress',
-									Function.constant('all')
-								)
-							)
-					)
-			})
+		...(content !== undefined && {duoDetailContent: content})
 	})
 }

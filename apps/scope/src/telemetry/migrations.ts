@@ -340,5 +340,24 @@ export const migrations = {
 	}),
 	'0008_trace_span_log_pages': Effect.gen(function* () {
 		yield* (yield* SqlClient.SqlClient)`CREATE INDEX logs_by_trace_span_time ON logs (trace, span, time, id)`
+	}),
+	// GitHub Actions ingestion is gone: its log queue and migration record, and every row its webhook wrote.
+	'0009_drop_ci': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DROP TABLE IF EXISTS ci_log_fetches`
+		yield* sql`DROP TABLE IF EXISTS github_actions_migrations`
+		yield* sql`
+				DELETE FROM span_links WHERE (trace, span) IN (
+					SELECT trace, span FROM spans WHERE resource IN (SELECT id FROM resources WHERE runtime = 'ci')
+				)
+			`
+		yield* sql`DELETE FROM logs WHERE resource IN (SELECT id FROM resources WHERE runtime = 'ci')`
+		yield* sql`DELETE FROM spans WHERE resource IN (SELECT id FROM resources WHERE runtime = 'ci')`
+		yield* sql`
+				DELETE FROM traces WHERE resource IN (SELECT id FROM resources WHERE runtime = 'ci')
+				AND NOT EXISTS (SELECT 1 FROM spans WHERE spans.trace = traces.id)
+				AND NOT EXISTS (SELECT 1 FROM logs WHERE logs.trace = traces.id)
+			`
+		yield* sql`DELETE FROM resources WHERE runtime = 'ci'`
 	})
 }

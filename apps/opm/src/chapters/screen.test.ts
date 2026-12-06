@@ -59,7 +59,6 @@ function empty() {
 		reader: readerFor(route),
 		readerVisit: 0,
 		route,
-		searchText: '',
 		shapes: HashMap.empty(),
 		spread: false,
 		widePages: HashSet.empty(),
@@ -122,6 +121,26 @@ it('rests on the place of the next chapter past the last turn, and only back lea
 	assert.isFalse(moved(edge, -1).reader?.edge)
 	assert.isFalse(rested(edge, 0).reader?.edge)
 	assert.isFalse(moved(open(first), 1).reader?.edge)
+})
+
+it('takes a rest more than one turn away, or on the next chapter from the middle of this one, for the pager losing its place', () => {
+	const first = manga(253, ['253/1', '253/2', '253/3', '253/4'])
+	const next = manga(254, ['254/1', '254/2'])
+	const model = manifested(
+		catalogued(open(first), AsyncResult.success(Array.map([next, first], entry))),
+		keyOf(next),
+		answer(next)
+	)
+	for (const page of [3, 4, 5]) {
+		const lost = rested(model, page)
+		assert.strictEqual(lost.reader?.page, 0)
+		assert.strictEqual(lost.reader?.placed, 1)
+		assert.isEmpty(lost.reader?.pending)
+		assert.isTrue(HashSet.isEmpty(lost.reader?.finished ?? HashSet.empty()))
+	}
+	const turned = rested(model, 1)
+	assert.strictEqual(turned.reader?.page, 1)
+	assert.strictEqual(turned.reader?.placed, 0)
 })
 
 it('replaces revised native art without moving the open chapter or keeping its loaded flags', () => {
@@ -332,29 +351,4 @@ it('uses a committed Unread for fresh turns without jumping the open reader', ()
 	assert.deepStrictEqual(visibleSaves(imageOf(moved(model, -1), {aspect: 0.7, index: 1, src: '253/2'})).updates, [
 		{base: {epoch: 'server', version: 2}, position: {...position, page: 1}}
 	])
-})
-
-it('finds only what a row shows, never the title the row hides', () => {
-	const first = {...manga(253, ['253/1', '253/2', '253/3']), reading: Option.some({done: false, page: 1})}
-	const match = {...entry(manga(253.5, ['253.5/1'])), title: 'The Éclipse'}
-	const other = {...match, series: 'webcomic' as const}
-	const now = DateTime.makeUnsafe(0)
-	const model = catalogued(open(first), AsyncResult.success([entry(first), match, other]))
-	function view(searchText: string) {
-		return chaptersScreen({...model, searchText}, now, true)
-	}
-	assert.isTrue(view('  ÉCLIPSE ').chapters.empty)
-	assert.deepStrictEqual(
-		Array.map(view('253.5').chapters.rows, row => row.data.id),
-		[keyOf(match)]
-	)
-	assert.isTrue(view('missing').chapters.empty)
-	assert.deepStrictEqual(view('missing').turns, view('').turns)
-	assert.isTrue(
-		chaptersScreen(
-			{...model, route: OpmRoute.Library({params: {}, search: {series: 'webcomic'}}), searchText: 'éclipse'},
-			now,
-			true
-		).chapters.empty
-	)
 })

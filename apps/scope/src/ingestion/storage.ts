@@ -130,7 +130,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						WHERE NOT spans.identified
 					)
 				`
-				// Replace retried spans except a late CI start after completion, and an identified span by an anonymous export; strip the listed attributes and intern SQL statements.
+				// Replace retried spans except an identified span by an anonymous export; strip the listed attributes and intern SQL statements.
 				const changed = yield* decodeChanges(
 					yield* sql`
 					INSERT INTO spans (trace, span, parent, resource, name, kind, start, duration, status, error, exception, statement, attributes, identified)
@@ -155,9 +155,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						start = excluded.start, duration = excluded.duration, status = excluded.status, error = excluded.error,
 						exception = excluded.exception, statement = excluded.statement, attributes = excluded.attributes,
 						identified = excluded.identified
-					WHERE NOT (excluded.duration IS NULL AND spans.duration IS NOT NULL
-						AND (SELECT runtime FROM resources WHERE id = excluded.resource) = 'ci')
-					AND (excluded.identified OR NOT spans.identified)
+					WHERE (excluded.identified OR NOT spans.identified)
 					-- A retry that changes nothing leaves the row and its search entry alone.
 					AND (spans.parent, spans.resource, spans.name, spans.start, spans.duration, spans.status,
 						spans.error, spans.exception, spans.statement, spans.attributes, spans.identified)
@@ -214,13 +212,6 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						WHERE spans.id = derived.id AND spans.kind != derived.kind
 					`
 				}
-				// A late CI start leaves the completed span as it was, so its links stay too.
-				const kept = sql`(
-					SELECT traces.id, unhex(late.value ->> 'spanId') FROM json_each(${batch}, '$.spans') AS late
-					JOIN traces ON traces.traceId = unhex(late.value ->> 'traceId')
-					JOIN spans ON spans.trace = traces.id AND spans.span = unhex(late.value ->> 'spanId')
-					WHERE late.value ->> 'duration' IS NULL AND late.value ->> 'runtime' = 'ci' AND spans.duration IS NOT NULL
-				)`
 				// Replace only the differences between the accepted span's old and incoming links.
 				const removed = yield* decodeEndpoints(
 					yield* sql`
@@ -229,7 +220,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						JOIN traces ON traces.traceId = unhex(arriving.value ->> 'traceId')
 						JOIN spans ON spans.trace = traces.id AND spans.span = unhex(arriving.value ->> 'spanId')
 						WHERE ${batch} ->> 'identified' OR NOT spans.identified
-					) AND (trace, span) NOT IN ${kept}
+					)
 					AND NOT EXISTS (
 						SELECT 1 FROM json_each(${batch}, '$.links') AS arriving
 						JOIN traces ON traces.traceId = unhex(arriving.value ->> 'traceId')
@@ -250,7 +241,6 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					JOIN traces ON traces.traceId = unhex(arriving.value ->> 'traceId')
 					JOIN spans ON spans.trace = traces.id AND spans.span = unhex(arriving.value ->> 'spanId')
 					WHERE (${batch} ->> 'identified' OR NOT spans.identified)
-						AND (traces.id, unhex(arriving.value ->> 'spanId')) NOT IN ${kept}
 					ON CONFLICT DO NOTHING
 					RETURNING trace, lower(hex(linkedTrace)) AS endpoint
 				`

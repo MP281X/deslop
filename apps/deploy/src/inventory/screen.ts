@@ -19,12 +19,12 @@ import {AsyncResult} from 'effect/reactivity'
 import type {Absent, ToolbarAction} from '@deslop/components/model'
 import {ageOf, clockOf} from '@deslop/runtime/shared/format'
 
-import {DeployReadFailure, Operation} from '#reads'
+import {DeployReadFailure} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 import {AppId, ItemId, Snapshot} from './contract.ts'
 import type {InventoryItem, Process} from './contract.ts'
-import {healthRank, itemOwner, requestOf, rowUsageOrder, workloadName, workloads} from './shared.ts'
+import {healthRank, itemOwner, rowUsageOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
 import type {MachineHistory, Sample} from '#metrics/contract.ts'
@@ -48,17 +48,14 @@ export type InventoryRead = typeof InventoryRead.Type
 export const inventoryFields = {inventory: InventoryRead}
 
 export const inventoryMessages = {
-	ConfirmedStop: {},
 	Inventory: {result: InventoryRead},
 	OpenedLogs: {id: AppId, name: Schema.String},
-	OpenedStop: {id: AppId, name: Schema.String},
 	Select: {id: ItemId}
 }
 
 export const inventoryDialogs = {
 	Failure: {text: Schema.String},
-	Logs: {id: AppId, name: Schema.String, result: Schema.Option(Schema.Result(Schema.String, Schema.String))},
-	Stop: {id: AppId, name: Schema.String}
+	Logs: {id: AppId, name: Schema.String, result: Schema.Option(Schema.Result(Schema.String, Schema.String))}
 }
 
 // Problems first, then the apps by memory, then the jobs a timer starts.
@@ -160,10 +157,6 @@ export function listItem(row: Row, now: DateTime.Utc, restart?: string, history?
 	}
 }
 
-export function runJob(item: InventoryItem) {
-	return Operation.cases.Run.make({request: requestOf(item)})
-}
-
 export function ownerOf(item?: InventoryItem) {
 	if (item?.kind !== 'service' || !Option.contains(item.owned, true)) return Option.none()
 	return Option.some(itemOwner(item))
@@ -225,14 +218,6 @@ export function logsSheet(
 			})
 	})
 	return {...dialog, label: `${dialog.name} logs`, pending, ...read, toolbar}
-}
-
-export function stopSheet(
-	dialog: {readonly _tag: 'Stop'} & Schema.Struct.Type<typeof inventoryDialogs.Stop>,
-	pending: boolean,
-	toolbar: readonly ToolbarAction[]
-) {
-	return {...dialog, label: `Stop ${dialog.name}?`, pending, text: `${dialog.name} stops running.`, toolbar}
 }
 
 const appMarks: Readonly<Record<string, string>> = {

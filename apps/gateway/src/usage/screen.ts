@@ -52,14 +52,11 @@ export function listWaits(
 	)
 }
 
-// The entries someone has to act on first, a refused key or a connection that is expired or failing, and the rest.
+// The entries someone has to act on: a refused key or a connection that is expired or failing.
 export function attentionOf<Entry extends {readonly row: {readonly item: {readonly problem?: unknown}}}>(
 	items: readonly Entry[]
 ) {
-	return {
-		needs: Array.filter(items, item => item.row.item.problem !== undefined),
-		quiet: Array.filter(items, item => item.row.item.problem === undefined)
-	}
+	return Array.filter(items, item => item.row.item.problem !== undefined)
 }
 
 function startOf(range: UsageRange, index: number) {
@@ -353,35 +350,4 @@ export function failing(server: WatchedConnection) {
 export function failedFill(servers: readonly WatchedConnection[] | Absent) {
 	if (servers === undefined || Array.isReadonlyArrayEmpty(servers)) return 0
 	return Array.countBy(servers, failing) / servers.length
-}
-
-// The month's spend against the budgets set, as of the end of a slot: the month's spend so far less the calls after it.
-export function budgetAt(board: Board, window: AiUsageWindow | Absent, at: number) {
-	if (window === undefined) return undefined
-	const limits = Array.getSomes(
-		Array.map(window.report.budgets, budget => Option.map(budget.amount, amount => ({amount, budget})))
-	)
-	if (Array.isReadonlyArrayEmpty(limits)) return undefined
-	const since = pipe(
-		(board.first + at + 1) * board.slotMillis,
-		Number.min(board.end),
-		Number.max(Date.parse(`${window.report.month}-01T00:00:00Z`))
-	)
-	const after = pipe(
-		window.report.series,
-		Array.filter(bucket => DateTime.toEpochMillis(bucket.at) >= since),
-		Array.groupBy(bucket => bucket.spendSource)
-	)
-	return {
-		limit: Number.sumAll(Array.map(limits, limit => limit.amount)),
-		spent: Number.sumAll(
-			Array.map(limits, limit =>
-				Number.max(
-					0,
-					limit.budget.costUsd -
-						Number.sumAll(Array.map(after[limit.budget.spendSource] ?? [], bucket => bucket.costUsd))
-				)
-			)
-		)
-	}
 }

@@ -5,7 +5,7 @@ import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {Absent, ToolbarAction} from '@deslop/components/model'
+import type {ToolbarAction} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState, selection} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -17,7 +17,7 @@ import {OpmReads, watchManifest} from '#reads'
 import {ChapterKey, keyOf} from '#chapters/contract.ts'
 import {chaptersFields, chaptersMessages, emptyPositions, nextTargetOf} from '#chapters/screen.ts'
 import {SeriesResumes, bookOf} from '#chapters/shared.ts'
-import {NativeArt, PageAction, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
+import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
 import {OpmRoute, libraryOf, listedOf, placeOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chaptersScreen, readingWindow} from '#reader/screen.ts'
@@ -62,7 +62,6 @@ export const Message = UiSchema.TaggedEnum({
 		uri: Schema.optionalKey(Schema.String)
 	},
 	Layout: {height: Schema.Finite, width: Schema.Finite},
-	PageAction: {...PageLocation, action: PageAction, uri: Schema.String},
 	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.UndefinedOr(Schema.String)},
 	ReaderLayout: {innerReader: Schema.Boolean, size: Layout.fields.layout, spread: Schema.Boolean},
 	Route: {route: OpmRoute},
@@ -80,9 +79,6 @@ const Dimensions = Schema.Struct({source: Schema.Struct({height: Schema.Finite, 
 type PagerSelection = typeof PagerSelection.Type
 // What the native pager reports once it rests: the key of its slot.
 const PagerSelection = Schema.Struct({selection: Schema.String})
-
-type SearchValue = typeof SearchValue.Type
-const SearchValue = Schema.Struct({value: Schema.String})
 
 export function readyChapter(model: Model) {
 	const target = targetOf(model.route)
@@ -207,7 +203,6 @@ export function chapterParts(
 	return {
 		...chapters,
 		choose: p.part(chooseToolbar<Message>(Message.Chosen)),
-		clearSearch: p.part((el, event: string) => el.on(event, Message.SearchText({series: chapters.series, text: ''}))),
 		coverFailed: p.part((el, event: string, id: ChapterKey, src: string) =>
 			el.on(event, Message.CoverFailed({id, src}))
 		),
@@ -245,17 +240,6 @@ export function chapterParts(
 		native: model.native,
 		// The chapters on screen are the copy saved on this device, as the account cannot be reached.
 		offline: model.offline !== undefined,
-		pageAction: p.part(
-			(el, event: string, idOf: (payload: unknown) => string | Absent, index: number, src: string, uri: string) =>
-				el.on(event, payload => {
-					const action = idOf(payload)
-					if (Schema.is(PageAction)(action)) {
-						return Message.PageAction({action, index, renderer: model.renderer, src, uri})
-					}
-					return undefined
-				})
-		),
-
 		readerGeneration: model.generation,
 		readerLayout: p.part((el, inner: boolean) =>
 			el.on('layout', payload => {
@@ -282,13 +266,6 @@ export function chapterParts(
 		retryPage: p.part((el, event: string, src: string) => el.on(event, Message.RetryPage({src}))),
 		// A chapters read that failed is what the page shows, before a route it does not answer.
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
-		searchInput: p.part((el, event: string) =>
-			el.on(event, payload => {
-				if (Schema.is(SearchValue)(payload)) return Message.SearchText({series: chapters.series, text: payload.value})
-				return undefined
-			})
-		),
-		searchText: model.searchText,
 		selection: selection(p, {
 			back: Message.Back(),
 			id: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(target), keyOf)),

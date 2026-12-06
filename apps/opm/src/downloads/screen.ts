@@ -22,9 +22,6 @@ import {Manifest} from '#chapters/contract.ts'
 import type {PageAddress} from '#chapters/shared.ts'
 import {PageDevice, PageDeviceError} from '#chapters/shared.ts'
 
-type PageAction = typeof PageAction.Type
-export const PageAction = Schema.Literals(['copy', 'share'])
-
 function pageError(cause: unknown) {
 	if (Schema.is(PageDeviceError)(cause)) return cause
 	return PageDeviceError.make({cause, network: false})
@@ -43,15 +40,6 @@ const downloadPageFile = Effect.fnUntraced(function* (device: PageDevice['Servic
 			orElse: () => Effect.fail(PageDeviceError.make({cause: 'The page timed out.', network: true}))
 		}
 	)
-})
-
-const usePageFile = Effect.fnUntraced(function* (device: PageDevice['Service'], action: PageAction, uri: string) {
-	if (action === 'copy') {
-		const image = yield* Effect.tryPromise({catch: pageError, try: () => device.read(uri)})
-		yield* Effect.tryPromise({catch: pageError, try: () => device.copy(image)})
-	} else {
-		yield* Effect.tryPromise({catch: pageError, try: () => device.share(uri)})
-	}
 })
 
 export const PageLocation = {index: Schema.Natural, renderer: Schema.Natural, src: Schema.String}
@@ -77,19 +65,6 @@ export function downloadPage(page: PageAddress & {index: number; renderer: numbe
 		)
 	)
 }
-
-export const UsePage = Command.make('Opm/UsePage', {args: {action: PageAction, uri: Schema.String}}, request =>
-	pipe(
-		Effect.serviceOption(PageDevice),
-		Effect.flatMap(device =>
-			Option.match(device, {
-				onNone: () => Effect.void,
-				onSome: found => Effect.ignore(usePageFile(found, request.action, request.uri), {log: 'Warn'})
-			})
-		),
-		Effect.as(Component.noop)
-	)
-)
 
 export const DecodedPage = Command.make(
 	'Opm/DecodedPage',
@@ -159,11 +134,7 @@ const asPageFileError = Effect.mapError((error: CompletedFileError) =>
 
 export function layerPageFiles(
 	files: CompletedFiles,
-	actions: {
-		copy: PageDevice['Service']['copy']
-		reopenDefault: PageDevice['Service']['reopenDefault']
-		share: PageDevice['Service']['share']
-	}
+	actions: {reopenDefault: PageDevice['Service']['reopenDefault']}
 ) {
 	const device: PageDevice['Service'] = {
 		...actions,
@@ -178,7 +149,6 @@ export function layerPageFiles(
 				files.revise(manifest.key, {accepts: (slot, src) => manifest.chapter.pages[slot] === src, stamp})
 			)
 		}),
-		read: files.read,
 		stage: id => {
 			const stage = files.stage(id)
 			return {
