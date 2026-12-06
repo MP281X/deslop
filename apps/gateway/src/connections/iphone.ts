@@ -39,7 +39,6 @@ export function serverRow(
 	row: ServerRow,
 	options: {
 		readonly chevron: boolean
-		readonly color: string
 		readonly id: string
 		// What follows the server's own line.
 		readonly more: string
@@ -49,7 +48,6 @@ export function serverRow(
 	return entryRow(h, scheme, {
 		action: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(row.action), label => mend(screen, label, row.id))),
 		chevron: options.chevron,
-		color: options.color,
 		id: options.id,
 		line: row.item.problem?.reason ?? `${row.item.summary ?? row.item.line} · ${options.more}`,
 		problem: row.item.problem !== undefined,

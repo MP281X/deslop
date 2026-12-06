@@ -68,8 +68,8 @@ export function entryRow(
 		readonly action?: Leaf | Absent
 		// A pushed page shows its chevron; the open Duo's sidebar has no room for one.
 		readonly chevron: boolean
-		// The colour its chart draws it in, as a dot before its name.
-		readonly color: string
+		// The colour its chart draws it in, as a dot before its name; a server has none.
+		readonly color?: string | Absent
 		readonly id: string
 		readonly line: string
 		readonly mono?: boolean
@@ -98,10 +98,11 @@ export function entryRow(
 							.Stack<never>()
 							.prop('spacing', 6)
 							.children(
-								system
-									.Image<never>()
-									.prop('systemName', 'circle.fill')
-									.prop('modifiers', [font({size: 8}), foregroundStyle(options.color)]),
+								options.color !== undefined &&
+									system
+										.Image<never>()
+										.prop('systemName', 'circle.fill')
+										.prop('modifiers', [font({size: 8}), foregroundStyle(options.color)]),
 								text(options.title, [font({textStyle: 'body'}), lineLimit(1)])
 							),
 						options.line !== '' &&

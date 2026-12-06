@@ -43,6 +43,14 @@ import {DirectoryPane, paneId} from '#gateway/screen.ts'
 // The chart over the keys and servers, of the whole range.
 const CHART_HEIGHT = 150
 
+// The Servers section's place among the home's sections, under the range, the rings, the usage and the keys when there are any.
+export function serversSection(screen: GatewayScreen) {
+	return Boolean.match(Array.isReadonlyArrayEmpty(screen.keys.rows ?? []), {
+		onFalse: Function.constant(4),
+		onTrue: Function.constant(3)
+	})
+}
+
 // The home's sections: the range under the title, what stands, the keys and servers over time, then what the range cost. A pending range keeps the keys and servers and waits only in the chart.
 export function usageSections(
 	h: PhoneHost,
@@ -93,7 +101,6 @@ export function usageSections(
 		const calls = Option.map(shown, found => callsOver(found.board, spanOf(found.board, scrubbed), row.id))
 		return serverRow(h, options.screen, options.scheme, row, {
 			chevron: !options.open,
-			color: systemTextColor(options.scheme, options.indexes[row.id] ?? 0),
 			id: paneId(target),
 			more: `${Option.match(calls, {onNone: Function.constant('—'), onSome: callsLabel})} · ${pipe(
 				Option.fromNullishOr(named[row.id]),

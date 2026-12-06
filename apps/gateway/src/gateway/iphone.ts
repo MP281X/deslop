@@ -5,7 +5,7 @@ import {gaugeStyle, tint} from '@expo/ui/swift-ui/modifiers'
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {KEPT_ROW, systemRow} from '@deslop/components/native/expo-ui'
-import {section, system, text, titled} from '@deslop/components/native/grouped'
+import {RevealState, section, system, text, titled} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {failed, loading, noteSplit, unavailable, withState} from '@deslop/components/native/navigation'
@@ -24,7 +24,7 @@ import {ADD_LABEL, ADD_PLACEHOLDER, DirectoryPane, inputValue} from './screen.ts
 import {chevron, keyDetail} from '#ai-proxy/iphone.ts'
 import {providerName} from '#ai-proxy/screen.ts'
 import {serverDetail} from '#connections/iphone.ts'
-import {keySummary, usageSections} from '#usage/iphone.ts'
+import {keySummary, serversSection, usageSections} from '#usage/iphone.ts'
 import {boardOf, colorIndexes, failedFill, failing} from '#usage/screen.ts'
 
 // Gateway's icon, rasterized for the open Duo's split view.
@@ -96,7 +96,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 				),
 			onTrue: Function.constUndefined
 		})
-		// What stands and what does not: the connected servers and the accepted keys, each as a ring; one that has a failure opens it.
+		// What stands and what does not: the connected servers and the accepted keys, each as a ring; one that has a failure opens it, and several failing servers scroll the home to its Servers section.
 		const down = Array.filter(screen.servers.value ?? [], failing)
 		const refused = Array.filter(screen.keys.rows ?? [], row => row.refused)
 		const rings = [
@@ -116,6 +116,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 							onTrue: () => `All ${servers.length} connected`
 						}),
 						open: screen.directory.open,
+						reveals: down.length > 1,
 						target: Option.flatMap(Array.head(down), server =>
 							Option.some<DirectoryPane>(DirectoryPane.cases.Server.make({id: server.id}))
 						),
@@ -139,6 +140,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 							onTrue: () => `All ${keys.length} accepted`
 						}),
 						open: screen.directory.open,
+						reveals: false,
 						target: Option.flatMap(Array.head(refused), row =>
 							Option.some<DirectoryPane>(DirectoryPane.cases.Key.make({provider: row.provider}))
 						),
@@ -179,81 +181,90 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 				system,
 				screen.directory.selection,
 				openDirectory =>
-					BoardState(h, {
-						key: 'board',
-						props: {first: board?.first ?? 0, span: screen.directory.usagePeriod},
-						view: boardState =>
-							NativeField(h, {
-								key: 'heading',
-								view: field =>
-									withState(
-										system,
-										pulledList(h, system, {
-											children: Boolean.match(state === undefined, {
-												onFalse: Array.empty,
-												onTrue: () => [
-													...usageSections(h, {
-														board,
-														health: pipe(
-															rings,
-															Array.map(option => {
-																const content = system
-																	.Stack<never>()
-																	.key(option.key)
-																	.prop('spacing', 16)
-																	.children(
-																		system
-																			.Gauge<never>()
-																			.prop('value', option.fill)
-																			.prop('modifiers', [gaugeStyle('circularCapacity'), tint(option.color)])
+					RevealState(h, {
+						key: 'reveal',
+						view: reveal =>
+							BoardState(h, {
+								key: 'board',
+								props: {first: board?.first ?? 0, span: screen.directory.usagePeriod},
+								view: boardState =>
+									NativeField(h, {
+										key: 'heading',
+										view: field =>
+											withState(
+												system,
+												pulledList(h, system, {
+													children: Boolean.match(state === undefined, {
+														onFalse: Array.empty,
+														onTrue: () => [
+															...usageSections(h, {
+																board,
+																health: pipe(
+																	rings,
+																	Array.map(option => {
+																		const content = system
+																			.Stack<never>()
+																			.key(option.key)
+																			.prop('spacing', 16)
 																			.children(
 																				system
-																					.Slot<never>()
-																					.prop('name', 'currentValue')
-																					.children(text(`${option.count}`))
-																			),
-																		titled(option.title, option.line),
-																		Option.isSome(option.target) && !openDirectory && chevron()
-																	)
-																// What is wrong opens on a tap.
-																return Option.match(option.target, {
-																	onNone: () => content.prop('modifiers', [KEPT_ROW]),
-																	onSome: target =>
-																		systemRow(
-																			h,
-																			system,
-																			content,
-																			{
-																				active: false,
-																				item: {id: option.key, line: option.line, title: option.title},
-																				select: (el, event) => option.open(el, event, target)
-																			},
-																			true
-																		)
-																})
+																					.Gauge<never>()
+																					.prop('value', option.fill)
+																					.prop('modifiers', [gaugeStyle('circularCapacity'), tint(option.color)])
+																					.children(
+																						system
+																							.Slot<never>()
+																							.prop('name', 'currentValue')
+																							.children(text(`${option.count}`))
+																					),
+																				titled(option.title, option.line),
+																				Option.isSome(option.target) && !openDirectory && chevron()
+																			)
+																		// What is wrong opens on a tap.
+																		return Option.match(option.target, {
+																			onNone: () => content.prop('modifiers', [KEPT_ROW]),
+																			onSome: target =>
+																				systemRow(
+																					h,
+																					system,
+																					content,
+																					{
+																						active: false,
+																						item: {id: option.key, line: option.line, title: option.title},
+																						select: (el, event) =>
+																							Boolean.match(option.reveals, {
+																								onFalse: () => option.open(el, event, target),
+																								onTrue: () => reveal.press(el, event)
+																							})
+																					},
+																					true
+																				)
+																		})
+																	}),
+																	Array.match({
+																		onEmpty: Function.constUndefined,
+																		onNonEmpty: items => section('health', '', items)
+																	})
+																),
+																indexes,
+																open: openDirectory,
+																scheme,
+																screen,
+																state: boardState
 															}),
-															Array.match({
-																onEmpty: Function.constUndefined,
-																onNonEmpty: items => section('health', '', items)
-															})
-														),
-														indexes,
-														open: openDirectory,
-														scheme,
-														screen,
-														state: boardState
+															add
+														]
 													}),
-													add
-												]
-											}),
-											key: 'directory',
-											modifiers: field.modifiers('Gateway', '', openDirectory),
-											press: screen.pull,
-											pulling: screen.pulling,
-											selection: Array.fromNullishOr(screen.directory.selection.id)
-										}),
-										state
-									)
+													key: 'directory',
+													modifiers: field.modifiers('Gateway', '', openDirectory),
+													press: screen.pull,
+													pulling: screen.pulling,
+													reveal: {request: reveal.request, section: serversSection(screen)},
+													selection: Array.fromNullishOr(screen.directory.selection.id)
+												}),
+												state
+											)
+									})
 							})
 					}),
 				// The Duo's second pane shows the newest key or server until one is chosen; folded, it is never seen unchosen. Until they are read it waits or fails as the list does.

@@ -1,7 +1,10 @@
 import type {Native} from '@effect/ui-native'
 
+import {Function, Schema} from 'effect'
+
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {buttonStyle, font, foregroundStyle, frame, lineLimit, listStyle} from '@expo/ui/swift-ui/modifiers'
+import {Component, UiSchema} from 'effect/ui'
 
 import {KEPT_ROW, defaultSystem, neutralTint} from './expo-ui.ts'
 
@@ -26,10 +29,35 @@ export function section(key: string, title: string, rows: Native.NoTextInput<nev
 		)
 }
 
-// A list's place, kept under its key when a fold or a rotation draws it anew, and the row it opens at, by its section's and its own place in the list.
-export function keptScroll(key: string, at?: {readonly item: number; readonly section: number}) {
-	return {$type: 'keptScroll', item: at?.item ?? -1, key, section: at?.section ?? -1}
+// A list's place, kept under its key when a fold or a rotation draws it anew, and the row it opens at, by its section's and its own place in the list; each new `reveal.request` scrolls the section `reveal.section` to the top.
+export function keptScroll(
+	key: string,
+	at?: {readonly item: number; readonly section: number},
+	reveal?: {readonly request: number; readonly section: number}
+) {
+	return {
+		$type: 'keptScroll',
+		item: at?.item ?? -1,
+		key,
+		reveal: reveal?.request ?? 0,
+		revealSection: reveal?.section ?? -1,
+		section: at?.section ?? -1
+	}
 }
+
+const RevealMessage = UiSchema.TaggedEnum({Revealed: {}})
+
+// How many times a tap has asked the list to scroll to a section of its own, for `keptScroll`'s reveal.
+export const RevealState = Component.define({
+	message: RevealMessage,
+	model: Schema.Int,
+	name: 'DeslopReveal',
+	restore: false
+}).make({
+	init: Function.constant(0),
+	parts: (p, request) => ({press: p.part((el, event: string) => el.on(event, RevealMessage.Revealed())), request}),
+	update: {Revealed: $ => $.set($.model + 1)}
+})
 
 // A page's own list: its sections, in the grouped style of Settings, opened at the row `at` when given.
 export function page(

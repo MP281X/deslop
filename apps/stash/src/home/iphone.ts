@@ -139,7 +139,7 @@ export function StashPhone(
 								})
 							)
 					),
-					// The share of notes read whole, as a ring with its number beside what it counts.
+					// The share of notes read whole, as a ring with an empty centre beside its number and what it counts, as Fitness draws its rings.
 					section(
 						'reading',
 						'',
@@ -152,8 +152,7 @@ export function StashPhone(
 								system
 									.Gauge<never>()
 									.prop('value', screen.home.read)
-									.prop('modifiers', [gaugeStyle('circularCapacity')])
-									.children(system.Slot<never>().prop('name', 'currentValue').children(text(read))),
+									.prop('modifiers', [gaugeStyle('circularCapacity')]),
 								titled(
 									`Read ${read}`,
 									Array.join(

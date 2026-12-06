@@ -6,7 +6,7 @@ private func lowerKeyboard() {
   UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
-// A search field gets no keyboard toolbar from SwiftUI, so the same glass button rides on the field's own keyboard.
+// A field outside the list's toolbar gets the list's glass button on its own keyboard.
 private final class LowerKeyboardBar: UIView {
   init() {
     super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 56))
@@ -27,11 +27,6 @@ private final class LowerKeyboardBar: UIView {
   }
 
   required init?(coder: NSCoder) { nil }
-}
-
-private func searchField(in view: UIView) -> UISearchTextField? {
-  if let field = view as? UISearchTextField, field.isFirstResponder { return field }
-  return view.subviews.lazy.compactMap(searchField(in:)).first
 }
 
 private func editedField(in view: UIView) -> UIView? {
@@ -97,7 +92,7 @@ private struct TapAwayInstaller: UIViewRepresentable {
 
 private var keyboardWidth: CGFloat = 0
 
-// A button above the keyboard that lowers it, and a scroll or a tap anywhere but a field that lowers it too: the field keeps its text, and a tapped row still opens. Always applied, so the list keeps its state when a field gains focus.
+// A button above a writing field's keyboard that lowers it, and a scroll or a tap anywhere but a field that lowers it too: the field keeps its text, and a tapped row still opens. A search field has no button, as in Apple's apps: SwiftUI gives it no keyboard toolbar, so the bottom field sits right on the keyboard. Always applied, so the list keeps its state when a field gains focus.
 struct KeyboardDismiss: ViewModifier, Record {
   func body(content: Content) -> some View {
     content
@@ -112,12 +107,6 @@ struct KeyboardDismiss: ViewModifier, Record {
           .tint(.primary)
           .accessibilityLabel("Dismiss keyboard")
         }
-      }
-      .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-        let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows }.joined()
-        guard let field = windows.lazy.compactMap(searchField(in:)).first, field.inputAccessoryView == nil else { return }
-        field.inputAccessoryView = LowerKeyboardBar()
-        field.reloadInputViews()
       }
       // A fold changes the keyboard's width under the button laid out for the old one: the keyboard builds its accessory again.
       .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { note in

@@ -462,14 +462,22 @@ private enum ReaderStatusBar {
   }
 }
 
-// A list's place: the row at its top and how far down it the edge stands, kept under `key` while a fold, an unfold, a half-open or a rotation draws the list anew or at a new width, and the row `section`/`item`, when given, at the top when the list first shows. SwiftUI's own scroll position never reports nor moves a List's row, so the list's rows find the collection view they lie in, and the place is read and put back there.
+// A list's place: the row at its top and how far down it the edge stands, kept under `key` while a fold, an unfold, a half-open or a rotation draws the list anew or at a new width, and the row `section`/`item`, when given, at the top when the list first shows. Each new `reveal` scrolls the row `revealSection`/`revealItem` to the top. SwiftUI's own scroll position never reports nor moves a List's row, so the list's rows find the collection view they lie in, and the place is read and put back there.
 struct KeptScroll: ViewModifier, Record {
   @Field var key: String = ""
   @Field var section: Int = -1
   @Field var item: Int = -1
+  @Field var reveal: Int = 0
+  @Field var revealSection: Int = -1
+  @Field var revealItem: Int = 0
 
   func body(content: Content) -> some View {
-    content.modifier(KeptPlace(key: key, at: section >= 0 && item >= 0 ? ScrollPlace(row: IndexPath(item: item, section: section), share: 0) : nil))
+    content.modifier(KeptPlace(
+      key: key,
+      at: section >= 0 && item >= 0 ? ScrollPlace(row: IndexPath(item: item, section: section), share: 0) : nil,
+      reveal: reveal,
+      revealed: revealSection >= 0 ? ScrollPlace(row: IndexPath(item: revealItem, section: revealSection), share: 0) : nil
+    ))
   }
 }
 
@@ -511,11 +519,11 @@ final class ListCopy {
     Self.places[key] = ScrollPlace(row: row, share: max(0, (top - frame.minY) / frame.height))
   }
 
-  // Twice, since rows size themselves once shown.
-  func bring() {
+  // Twice, since rows size themselves once shown; a tap's scroll glides there the second time.
+  func bring(animated: Bool = false) {
     guard let list, let place = pending, list.bounds.height > 0, !list.isTracking else { return }
     guard place.row.section < list.numberOfSections, place.row.item < list.numberOfItems(inSection: place.row.section) else { return }
-    for _ in 0..<2 {
+    for pass in 0..<2 {
       list.layoutIfNeeded()
       guard var frame = list.layoutAttributesForItem(at: place.row)?.frame else { return }
       // A section's first row shows under its heading.
@@ -527,7 +535,8 @@ final class ListCopy {
       let inset = list.adjustedContentInset
       let lowest = max(-inset.top, list.contentSize.height + inset.bottom - list.bounds.height)
       let y = max(-inset.top, min(lowest, frame.minY + place.share * frame.height - inset.top))
-      list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: false)
+      if animated, pass == 0 { continue }
+      list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: animated)
     }
   }
 }
@@ -585,6 +594,8 @@ final class ListFinderView: UIView {
 private struct KeptPlace: ViewModifier {
   let key: String
   let at: ScrollPlace?
+  let reveal: Int
+  let revealed: ScrollPlace?
   @State private var copy = ListCopy()
   // Shown before: back from under a pushed page, where it kept its own place.
   @State private var shown = false
@@ -609,6 +620,10 @@ private struct KeptPlace: ViewModifier {
         copy.pending = at
         copy.bring()
       }
+      .onChange(of: reveal) {
+        copy.pending = revealed
+        copy.bring(animated: true)
+      }
       // A new width, such as a rotation, lays the rows out anew; rows sizing themselves or arriving later move the kept one.
       .onScrollGeometryChange(for: CGSize.self, of: { CGSize(width: $0.containerSize.width, height: $0.contentSize.height) }) { old, new in
         if old.width != new.width, copy.pending == nil { copy.pending = ListCopy.places[key] }
@@ -616,6 +631,8 @@ private struct KeptPlace: ViewModifier {
       }
       .onScrollPhaseChange { old, phase in
         if phase == .interacting { copy.pending = nil }
+        // A tap's scroll that has arrived is the person's place.
+        if phase == .idle, old == .animating { copy.pending = nil }
         if phase == .idle, old != .idle, copy.pending == nil { copy.record(key) }
       }
   }
