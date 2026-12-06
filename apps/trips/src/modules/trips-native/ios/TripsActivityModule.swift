@@ -10,9 +10,15 @@ public final class TripsActivityModule: Module {
         Name("TripsActivity")
         Events("activityToken")
 
+        // The Simulator registers on Apple's sandbox, which the server tells by the `.dev` after the app's bundle id.
         AsyncFunction("device") { () in
-            [
-                "bundle": Bundle.main.bundleIdentifier,
+            #if targetEnvironment(simulator)
+            let bundle = Bundle.main.bundleIdentifier.map { "\($0).dev" }
+            #else
+            let bundle = Bundle.main.bundleIdentifier
+            #endif
+            return [
+                "bundle": bundle,
                 "phone": UIDevice.current.identifierForVendor?.uuidString,
             ]
         }.runOnQueue(.main)

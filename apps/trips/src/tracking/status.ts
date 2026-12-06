@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, Result, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Equal, Function, Option, Order, Result, String, pipe} from 'effect'
 
 import type {FaFlight, FaFlights} from './contract.ts'
 
@@ -58,6 +58,7 @@ function matchesAirport(booked: Option.Option<PlaceCode>, airport: FaFlight['ori
 }
 
 // A known operation can divert; a new match must prove both ends of the booked route.
+// fallow-ignore-next-line unused-export -- Its tests read one answer's match; a round reads it through reportOf.
 export function pickFlight(flights: FaFlights['flights'], flight: Flight) {
 	return Option.orElse(
 		nearest(
@@ -107,27 +108,36 @@ export function trackingIdentity(flight: Flight) {
 	)
 }
 
-function flightState(answer: FaFlight) {
-	if (answer.cancelled) return 'cancelled'
-	if (answer.diverted) return 'diverted'
-	if (Option.isSome(answer.actual_in)) return 'arrived'
-	if (Option.isSome(answer.actual_on)) return 'landed'
-	if (Option.isSome(answer.actual_off)) return 'airborne'
-	if (Option.isSome(answer.actual_out)) return 'departed'
-	return 'scheduled'
+// The stored row of a checked flight, while it is still the flight as it was checked, with nothing written since, and due for a check.
+export function unchangedAt(at: DateTime.Utc) {
+	return (flight: Flight, row: Option.Option<Flight>) =>
+		Option.filter(
+			row,
+			found =>
+				trackingIdentity(found) === trackingIdentity(flight) &&
+				Equal.equals(found.live, flight.live) &&
+				Option.isSome(checkEvery(found, at))
+		)
 }
 
-export function inboundOf(answer: FaFlight) {
-	return Option.filter(answer.inbound_fa_flight_id, () => flightState(answer) === 'scheduled')
+// The provider's report a stored flight takes from one answer, beside the flight.
+export function reportOf(answers: FaFlights['flights']) {
+	return (item: Flight) => Option.map(pickFlight(answers, item), found => ({found, item}))
 }
 
-export function flightTracking(
-	answer: FaFlight,
-	checkedAt: DateTime.Utc,
-	last: Option.Option<FlightTracking>,
-	inbound: Option.Option<FaFlight> = Option.none()
-) {
-	const state = flightState(answer)
+export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: Option.Option<FlightTracking>) {
+	const state = pipe(
+		[
+			['cancelled', answer.cancelled],
+			['diverted', answer.diverted],
+			['arrived', Option.isSome(answer.actual_in)],
+			['landed', Option.isSome(answer.actual_on)],
+			['airborne', Option.isSome(answer.actual_off)],
+			['departed', Option.isSome(answer.actual_out)]
+		] as const,
+		Array.findFirst(entry => entry[1]),
+		Option.match({onNone: Function.constant('scheduled' as const), onSome: entry => entry[0]})
+	)
 	const prior = Option.getOrUndefined(last)
 	if (prior !== undefined && DateTime.isGreaterThanOrEqualTo(prior.checkedAt, checkedAt)) return prior
 	const same = Option.filter(last, previous => Option.contains(previous.providerId, answer.fa_flight_id))
@@ -143,29 +153,6 @@ export function flightTracking(
 		departureEstimated: answer.estimated_out,
 		departureGate: gate,
 		departureTerminal: text(answer.terminal_origin),
-		...Option.getOrUndefined(
-			Option.flatMap(inbound, flight =>
-				Option.map(
-					Option.all({
-						from: Option.flatMap(flight.origin, place => place.code_iata),
-						to: Option.flatMap(flight.destination, place => place.code_iata)
-					}),
-					route => ({
-						inbound: {
-							...route,
-							arrival: Option.orElse(flight.actual_in, () => flight.estimated_in),
-							state: flightState(flight)
-						}
-					})
-				)
-			)
-		),
-		inboundDelay: Option.flatMap(inbound, flight =>
-			Option.map(
-				Option.all({lands: Option.orElse(flight.actual_in, () => flight.estimated_in), scheduled: flight.scheduled_in}),
-				times => Duration.minutes(Number.round(Duration.toMinutes(DateTime.distance(times.scheduled, times.lands)), 0))
-			)
-		),
 		previousGate: Option.flatMap(gate, current =>
 			pipe(
 				Option.flatMap(last, previous => previous.departureGate),

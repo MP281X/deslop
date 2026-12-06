@@ -82,7 +82,15 @@ const next = MutableRef.make<Effect.Effect<ExtractedFlights>>(Effect.succeed([])
 // The test sets what the next shared ticket reads as; each test gets its own scratch database.
 const flightsLayer = pipe(
 	Flights.layer,
-	Layer.provide(Layer.mock(Extractor, {read: () => Effect.suspend(() => MutableRef.get(next))})),
+	Layer.provide(
+		Layer.mock(Extractor, {
+			read: () =>
+				Effect.map(
+					Effect.suspend(() => MutableRef.get(next)),
+					flights => ({codeOnly: false, flights, trains: []})
+				)
+		})
+	),
 	Layer.provide(
 		Layer.mock(Places, {
 			airport: Effect.fnUntraced(function* (code: string) {
@@ -548,8 +556,7 @@ it.layer(flightsLayer)(test =>
 						yield* Deferred.succeed(asked, undefined)
 						return {flights: [answer]}
 					})
-				),
-				operation: Option.none()
+				)
 			})
 			yield* Layer.build(Layer.provide(Tracking.layer, provider))
 			const watched = yield* Queue.unbounded<BoardEvent>()

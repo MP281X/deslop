@@ -32,7 +32,7 @@ import {Push} from './server.ts'
 
 import {FlightId} from '#flights/contract.ts'
 
-const ALERT = {body: 'Boarding soon', category: 'closing', title: 'Check in for BA 553'} satisfies Alert
+const ALERT = {body: 'Gate B12', category: 'boarding', title: 'BA 553 boards at 10:00'} satisfies Alert
 const ID = FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d')
 
 function phone(id: string) {
@@ -175,7 +175,7 @@ it.layer(NodeServices.layer)(test => {
 					yield* TestClock.adjust('30 seconds')
 					yield* announce(push)
 					assert.lengthOf(MutableRef.get(standIn.calls), 1)
-					yield* announce(push, {...ALERT, body: 'Check in'})
+					yield* announce(push, {...ALERT, body: 'Check the gate'})
 					assert.lengthOf(MutableRef.get(standIn.calls), 2)
 					const receipts = yield* push.receipts(ID)
 					assert.deepStrictEqual(Array.map(receipts.delivered, Struct.get('disposition')), ['accepted'])
@@ -234,7 +234,7 @@ it.layer(NodeServices.layer)(test => {
 					yield* announce(push)
 					assert.lengthOf(MutableRef.get(healthy.calls), 0)
 					assert.lengthOf(yield* push.devices, 1)
-					yield* announce(push, {...ALERT, body: 'Check in'})
+					yield* announce(push, {...ALERT, body: 'Check the gate'})
 					assert.lengthOf(MutableRef.get(healthy.calls), 1)
 					assert.lengthOf((yield* push.receipts(ID)).delivered, 1)
 				})

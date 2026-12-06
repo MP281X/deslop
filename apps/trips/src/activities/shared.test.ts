@@ -35,6 +35,7 @@ function flight(booked: Booked, extra: Partial<Flight> = {}) {
 			airlineCode: 'FR',
 			boardingAt: Option.none(),
 			live: Option.none(),
+			mode: 'flight',
 			travellers: [],
 			...booked,
 			...extra
@@ -92,7 +93,7 @@ function fresh(now: DateTime.Utc, fields: Partial<typeof FlightTracking.Encoded>
 	return live({...fields, checkedAt: DateTime.toEpochMillis(DateTime.subtractDuration(now, Duration.minutes(1)))})
 }
 
-const LATE = {departureEstimated: DateTime.toEpochMillis(at('10:20')), inboundDelay: 50}
+const LATE = {departureEstimated: DateTime.toEpochMillis(at('10:20'))}
 const LANDS = {arrivalEstimated: DateTime.toEpochMillis(at('12:25'))}
 
 function shown(journey: Journey, now: DateTime.Utc) {
@@ -110,8 +111,8 @@ function shown(journey: Journey, now: DateTime.Utc) {
 it('groups flights that leave from where the one before lands into one day', () => {
 	const later = Flight.make({
 		...SECOND,
-		arrives: DateTime.addDuration(at('23:59'), Duration.hours(1)),
-		departs: at('23:59'),
+		arrives: DateTime.addDuration(at('23:59'), Duration.hours(3)),
+		departs: DateTime.addDuration(at('23:59'), Duration.hours(2)),
 		id: FlightId.make('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
 	})
 	assert.deepStrictEqual(
@@ -279,7 +280,7 @@ it('names the cause of a delay on the way to the airport, and a tight change onc
 	assert.deepStrictEqual(
 		[told(day(fresh(at('07:35'), LATE)), at('07:35')), told(day(airborne), at('11:40'))],
 		[
-			[Option.some('50 min late: the plane flying in is 50 min late'), 'warn', Option.some('10:30')],
+			[Option.some('50 min late'), 'warn', Option.some('10:30')],
 			[Option.some('1h 15m to change in London'), 'warn', Option.none()]
 		]
 	)
@@ -309,40 +310,40 @@ it('keeps the day on one activity across the landing, cut only while in the air 
 		[
 			Option.none(),
 			Option.some(['departure', '2026-11-23T06:15:00.000Z', '2026-11-23T11:05:00.000Z']),
-			Option.some(['arrival', '2026-11-23T11:07:00.000Z', '2026-11-23T15:45:00.000Z']),
-			Option.some(['arrival', '2026-11-23T11:07:00.000Z', '2026-11-23T15:45:00.000Z'])
+			Option.some(['arrival', '2026-11-23T11:07:00.000Z', '2026-11-23T15:15:00.000Z']),
+			Option.some(['arrival', '2026-11-23T11:07:00.000Z', '2026-11-23T15:15:00.000Z'])
 		]
 	)
-	// A single flight's day fits one activity: from a quarter of an hour before leaving to three quarters of an hour after landing.
+	// A single flight's day fits one activity: from a quarter of an hour before leaving to a quarter of an hour after landing.
 	assert.deepStrictEqual(
 		Option.map(activeWindow([FIRST], at('09:00'), TRAVEL), window => [
 			window.leg,
 			DateTime.formatIso(window.start),
 			DateTime.formatIso(window.end)
 		]),
-		Option.some(['departure', '2026-11-23T06:15:00.000Z', '2026-11-23T12:20:00.000Z'])
+		Option.some(['departure', '2026-11-23T06:15:00.000Z', '2026-11-23T11:50:00.000Z'])
 	)
 })
 
 it('keeps an activity on screen through a long connection, handing over at a moment both activities cover', () => {
-	// 09:00–11:00 to Stansted, then 18:00–20:00 to Dublin: the day runs 06:00–20:45, longer than one activity.
+	// 09:00–11:00 to Stansted, then 18:00–20:00 to Dublin: the day runs 06:00–20:15, longer than one activity.
 	const long = Array.make(
 		Flight.make({...FIRST, arrives: at('11:00'), boardingAt: Option.none(), departs: at('09:00')}),
 		Flight.make({...SECOND, arrives: at('20:00'), departs: at('18:00')})
 	)
-	const windows = Array.map(['06:00', '09:45', '11:00', '13:15', '13:22', '13:23', '20:44'], time =>
+	const windows = Array.map(['06:00', '09:45', '11:00', '13:00', '13:07', '13:08', '20:14'], time =>
 		Option.map(activeWindow(long, at(time), []), window => [
 			window.leg,
 			DateTime.formatIso(window.start),
 			DateTime.formatIso(window.end)
 		])
 	)
-	const first = Option.some(['departure', '2026-11-23T06:00:00.000Z', '2026-11-23T13:22:30.000Z'])
-	const second = Option.some(['arrival', '2026-11-23T13:22:30.000Z', '2026-11-23T20:45:00.000Z'])
+	const first = Option.some(['departure', '2026-11-23T06:00:00.000Z', '2026-11-23T13:07:30.000Z'])
+	const second = Option.some(['arrival', '2026-11-23T13:07:30.000Z', '2026-11-23T20:15:00.000Z'])
 	assert.deepStrictEqual(windows, [first, first, first, first, first, second, second])
 	// Every minute of the day has an activity.
 	assert.isTrue(
-		Array.every(Array.range(0, 14 * 60 + 44), minute =>
+		Array.every(Array.range(0, 14 * 60 + 14), minute =>
 			Option.isSome(activeWindow(long, DateTime.addDuration(at('06:00'), Duration.minutes(minute)), []))
 		)
 	)

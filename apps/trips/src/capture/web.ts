@@ -98,14 +98,6 @@ export function bookingSheet(h: WebHost, ui: WebUi, screen: TripsScreen): SheetO
 		],
 		body: ui.form(h, BOOKING, screen.submit, [
 			h.p.style(webStyle(workbenchStyles.body)).children(bookingInstructions),
-			screen
-				.text(h.textarea, 'input')
-				.attrs({
-					'aria-label': 'Paste booking text',
-					disabled: present(screen.pending),
-					placeholder: 'Paste booking text'
-				})
-				.value(screen.pastedText),
 			screen.error !== undefined && h.p.attr('role', 'alert').children(screen.error),
 			screen.pasteRefused &&
 				h.p

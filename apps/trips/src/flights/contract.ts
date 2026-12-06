@@ -36,7 +36,7 @@ export class ImportError extends Schema.TaggedError<ImportError>()('ImportError'
 	cause: Schema.optional(Schema.Defect()),
 	issues: Schema.optionalKey(Schema.Array(SegmentIssue)),
 	message: Schema.String,
-	reason: Schema.Literals(['bare-url', 'no-flight', 'invalid-segments', 'preparation-timeout'])
+	reason: Schema.Literals(['bare-url', 'no-flight', 'code-only', 'invalid-segments', 'preparation-timeout'])
 }) {}
 
 export const bookingInstructions =
@@ -113,6 +113,10 @@ const TrackingState = Schema.Literals([
 	'diverted'
 ])
 
+// A call of a train on its way, at the time it is expected there.
+export type Stop = typeof Stop.Type
+export const Stop = Schema.Struct({at: DateTimeUtcFromFiniteMillis, name: Schema.String})
+
 // What the flight provider reports; every field is absent until the provider knows it, and each check replaces the whole record.
 export type FlightTracking = typeof FlightTracking.Type
 export const FlightTracking = Schema.Struct({
@@ -124,22 +128,15 @@ export const FlightTracking = Schema.Struct({
 	departureEstimated: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
 	departureGate: Schema.OptionFromOptionalKey(Schema.String),
 	departureTerminal: Schema.OptionFromOptionalKey(Schema.String),
-	inbound: Schema.optionalKey(
-		Schema.Struct({
-			arrival: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-			from: Schema.String,
-			state: TrackingState,
-			to: Schema.String
-		})
-	),
-	inboundDelay: Schema.OptionFromOptionalKey(DurationFromMinutes),
 	previousGate: Schema.OptionFromOptionalKey(Schema.String),
 	providerId: Schema.OptionFromOptionalKey(ProviderFlightId),
 	state: TrackingState,
+	// A train's calls between its boarding and alighting stations, as the operator reports them.
+	stops: Schema.optionalKey(Schema.Array(Stop)),
 	takeoffActual: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis)
 })
 
-// One person on a flight under their own reservation, with its code, whether it stands and whether a boarding pass for them was read; a ticket that names nobody, or a flight saved before Trips read names, holds its reservation under no name. The e-ticket number, when a ticket prints it, tells two people of one name apart.
+// One person on a flight or train under their own reservation, a train's seat after its coach, as "7 9A"; with its code, whether it stands and whether a boarding pass for them was read; a ticket that names nobody, or a flight saved before Trips read names, holds its reservation under no name. The e-ticket number, when a ticket prints it, tells two people of one name apart.
 export type Traveller = typeof Traveller.Type
 export const Traveller = Schema.Struct({
 	boardingGroup: Schema.OptionFromOptionalKey(Schema.String),
@@ -151,7 +148,11 @@ export const Traveller = Schema.Struct({
 	ticket: Schema.OptionFromOptionalKey(Schema.String)
 })
 
-// One row of `flights`: one service, a flight number on a day, with everyone on it; places, travellers and the provider's latest report are values of the flight, kept as JSON. Absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
+// A leg flies or goes by train; a train leg's operator stands where a flight's airline does and its stations where the airports do.
+export type Mode = typeof Mode.Type
+export const Mode = Schema.Literals(['flight', 'train'])
+
+// One row of `flights`: one service, a flight or train number on a day, with everyone on it; places, travellers and the provider's latest report are values of the flight, kept as JSON. Absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
 export class Flight extends Model.Class<Flight>('Flight')({
 	airline: Schema.String,
 	airlineCode: Schema.String,
@@ -161,6 +162,7 @@ export class Flight extends Model.Class<Flight>('Flight')({
 	from: Model.JsonFromString(Place),
 	id: FlightId,
 	live: Model.FieldOption(Model.JsonFromString(FlightTracking)),
+	mode: Mode,
 	number: Schema.String,
 	to: Model.JsonFromString(Place),
 	travellers: Model.JsonFromString(Schema.Array(Traveller))
@@ -280,8 +282,40 @@ export const ExtractedFlight = Schema.Struct({
 export type ExtractedFlights = typeof ExtractedFlights.Type
 export const ExtractedFlights = Schema.Array(ExtractedFlight)
 
+type Station = typeof Station.Type
+const Station = Schema.Struct({
+	city: Name,
+	code: Short.annotate({description: "The station's Italian province code, such as MI, BO, RM, FI or NA"}),
+	name: Name.annotate({description: 'The station as printed, such as Milano Centrale or Roma Termini'})
+})
+
+export type ExtractedTrain = typeof ExtractedTrain.Type
+export const ExtractedTrain = Schema.Struct({
+	arrival: LocalTime,
+	category: Short.annotate({description: 'FR, FA, FB, IC, ICN, RV or R for Trenitalia, Italo for Italo'}),
+	confirmation: Schema.OptionFromOptionalKey(Short),
+	departure: LocalTime,
+	from: Station,
+	operator: Schema.Literals(['Trenitalia', 'Italo']),
+	status: ReservationStatus,
+	to: Station,
+	trainNumber: TripNumber.annotate({description: 'Digits only, such as 9611'}),
+	travellers: Schema.Array(
+		Schema.Struct({
+			coach: Schema.OptionFromOptionalKey(Short),
+			name: Name.annotate({description: 'Given names then family name, without titles'}),
+			seat: Schema.OptionFromOptionalKey(Short)
+		})
+	)
+})
+
 export type FlightExtraction = typeof FlightExtraction.Type
-export const FlightExtraction = Schema.Struct({flights: ExtractedFlights})
+export const FlightExtraction = Schema.Struct({
+	// A train booking that prints no leg it can be tracked by, such as a reminder with only its booking code.
+	codeOnly: Schema.Boolean,
+	flights: ExtractedFlights,
+	trains: Schema.Array(ExtractedTrain)
+})
 
 // What migration 0005 reads of a flight saved when each ticket was a row of its own.
 export type LegacyFlight = typeof LegacyFlight.Type

@@ -17,7 +17,6 @@ import {
 	bookedOf,
 	cityOf,
 	directionsTo,
-	rideTo,
 	travelOptions,
 	travelTo
 } from '#flights/shared.ts'
@@ -60,8 +59,9 @@ export function landingDelayOf(flight: Flight) {
 	return Math.floor(Duration.toMinutes(DateTime.distance(flight.arrives, arrivalOf(flight))))
 }
 
-// Boarding as the pass prints it, moved by the delay and never earlier; half an hour before departure without a pass.
+// Boarding as the pass prints it, moved by the delay and never earlier; half an hour before departure without a pass. A train is boarded as it departs.
 export function boardsAt(flight: Flight) {
+	if (flight.mode === 'train') return departureOf(flight)
 	return Option.match(flight.boardingAt, {
 		onNone: () => DateTime.subtractDuration(departureOf(flight), Duration.minutes(30)),
 		onSome: at => DateTime.addDuration(at, Duration.minutes(Number.max(0, delayOf(flight))))
@@ -240,22 +240,20 @@ export function chosenMinutes(value: unknown) {
 	)
 }
 
-// How long the way to the airport takes, the times to choose from and the links that lead there.
+// How long the way to the airport or station takes, named as the sheet asks it ("Bergamo airport", "Milano Centrale"), the times to choose from and the links that lead there.
 export function airportTime(flight: Flight, travel: readonly TravelTime[]) {
 	return Option.getOrUndefined(
 		Option.map(flight.from.code, airport => {
 			const saved = Option.getOrUndefined(Option.map(travelTo(flight, travel), Duration.toMinutes))
 			const booked = bookedOf(flight)
+			const train = flight.mode === 'train'
 			return {
 				airport,
-				city: cityOf(flight.from),
 				directions: Boolean.match(booked, {onFalse: Function.constUndefined, onTrue: () => directionsTo(flight.from)}),
 				minutes: saved,
 				options: travelOptions(saved),
-				ride: Boolean.match(booked, {
-					onFalse: Function.constUndefined,
-					onTrue: () => Option.getOrUndefined(rideTo(flight.from))
-				})
+				place: Boolean.match(train, {onFalse: () => `${cityOf(flight.from)} airport`, onTrue: () => flight.from.name}),
+				train
 			}
 		})
 	)

@@ -34,16 +34,6 @@ const ProblemStatus = Schema.Literals(['error', 'warning'])
 
 export type ListProblem = {reason: string; status: ProblemStatus}
 
-// A plane flying in at least fifteen minutes late is worth calling out.
-export function significantInboundDelay(flight: Flight) {
-	return pipe(
-		flight.live,
-		Option.flatMap(live => live.inboundDelay),
-		Option.map(Duration.toMinutes),
-		Option.filter(minutes => minutes >= 15)
-	)
-}
-
 // "in 25 min", "in 1h 15m", or "in 3 days" from a day out.
 export function inSpan(span: Duration.Duration) {
 	const hours = Duration.toHours(span)
@@ -157,6 +147,11 @@ export function troubleOf(flight: Flight, now: DateTime.Utc) {
 	})
 }
 
+// The elements when the condition holds, none when it does not.
+export function when<A>(condition: boolean, draw: () => A) {
+	return Boolean.match(condition, {onFalse: Array.empty<A>, onTrue: () => [draw()]})
+}
+
 // A step of the day: what happens and when. At the gate its `gate` and `brief` lead above a laptop's fold.
 type TripStep = {
 	at: DateTime.Utc
@@ -212,8 +207,10 @@ export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
 				Option.flatMap(found.live, live => live.departureTerminal)
 			)
 		}))
+		const train = flight.mode === 'train'
 		return [
-			{
+			// A train is boarded as it departs.
+			...when(!train, () => ({
 				at: boardsAt(flight),
 				brief: pipe(line([terminal, seat, group]), String.capitalize, Option.liftPredicate(String.isNonEmpty)),
 				gate,
@@ -221,18 +218,12 @@ export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
 				time: clockIn(boardsAt(flight), flight.from.timeZone),
 				title: `${titleOf(flight)} boards`,
 				was: Option.flatMap(flight.boardingAt, booked => movedFrom(booked, boardsAt(flight), flight.from.timeZone))
-			},
+			})),
 			{
 				at: departureOf(flight),
 				brief: Option.none<string>(),
 				gate: Option.none<string>(),
-				problem: Option.orElse(troubleOf(flight, now), () =>
-					pipe(
-						significantInboundDelay(flight),
-						Option.filter(() => DateTime.isLessThan(now, boardsAt(flight))),
-						Option.map(late => ({reason: `Plane flying in ${late} min late`, status: 'warning'}) satisfies ListProblem)
-					)
-				),
+				problem: troubleOf(flight, now),
 				time: clockIn(departureOf(flight), flight.from.timeZone),
 				title: `${titleOf(flight)} departs ${cityOf(flight.from)}`,
 				was: movedFrom(flight.departs, departureOf(flight), flight.from.timeZone)
@@ -248,7 +239,7 @@ export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
 					)
 				),
 				time: arrivalClockOf(flight),
-				title: `Lands in ${cityOf(flight.to)}`,
+				title: `${Boolean.match(train, {onFalse: Function.constant('Lands'), onTrue: Function.constant('Arrives')})} in ${cityOf(flight.to)}`,
 				was: movedFrom(flight.arrives, arrivalOf(flight), flight.to.timeZone)
 			}
 		] satisfies TripStep[]
@@ -292,9 +283,4 @@ export const ACROSS = {alignItems: 'center', display: 'flex', flexDirection: 'ro
 // What a value that may be absent draws, as one element or none.
 export function present<A, B>(value: A | Absent, draw: (found: A) => B) {
 	return Option.toArray(Option.map(Option.fromUndefinedOr(value), draw))
-}
-
-// The elements when the condition holds, none when it does not.
-export function when<A>(condition: boolean, draw: () => A) {
-	return Boolean.match(condition, {onFalse: Array.empty<A>, onTrue: () => [draw()]})
 }

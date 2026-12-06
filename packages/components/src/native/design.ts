@@ -124,7 +124,6 @@ export function ListDetail<M, R>(
 		avoidHinge?: boolean
 		duoMenu?: string
 		hideInitialPlaceholder?: boolean
-		handoff?: {title: string; url: string}
 		rememberDetailScroll?: boolean
 		refresh?: {list: PullRefresh; detail: PullRefresh}
 		reveal?: {key: string; y: number} | Absent
@@ -320,13 +319,7 @@ export function ListDetail<M, R>(
 												.Column<M>()
 												.prop('alignment', 'leading')
 												.prop('spacing', 12)
-												.prop('modifiers', [
-													{$type: 'padding', all: 16},
-													...Array.map(Array.fromNullishOr(settings?.handoff), item => ({
-														$type: 'handoffItem',
-														...item
-													}))
-												])
+												.prop('modifiers', [{$type: 'padding', all: 16}])
 											return Option.match(Option.fromUndefinedOr(bind), {
 												onNone: () => base,
 												onSome: part => part(base)

@@ -26,11 +26,12 @@ import {
 } from '#reads'
 
 import {applyBooking, olderBoard} from '#board/screen.ts'
-import {FlightId, PlaceCode, ReadBoard, TravelTime} from '#flights/contract.ts'
+import {FlightId, ReadBoard, TravelTime} from '#flights/contract.ts'
 import type {Flight} from '#flights/contract.ts'
 import {
 	BookingCapture,
 	BookingDraft,
+	ImportIntent,
 	emptyBooking,
 	importSummary,
 	importing,
@@ -51,10 +52,8 @@ import {
 	navigateTo,
 	targetOf
 } from '#itinerary/contract.ts'
-import {TravelQuestion, travelQuestion} from '#itinerary/screen.ts'
+import {TravelQuestion} from '#itinerary/screen.ts'
 import type {airportTime} from '#journey/shared.ts'
-import {TrackingResult} from '#tracking/contract.ts'
-import {CheckTracker, TrackerPull, trackerProblem} from '#tracking/screen.ts'
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
@@ -71,7 +70,6 @@ export type Model = typeof Model.Type
 
 const Model = Schema.Struct({
 	account: AccountRead,
-	airportAsked: Schema.Array(PlaceCode),
 	airportQuestion: Schema.UndefinedOr(TravelQuestion),
 	board: BoardRead,
 	copy: Schema.UndefinedOr(LocalBoard),
@@ -83,7 +81,6 @@ const Model = Schema.Struct({
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
 	route: TripsRoute,
-	trackerNotice: Schema.UndefinedOr(Schema.String),
 	when: When,
 	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
 	woke: Schema.UndefinedOr(DateTimeUtcFromFiniteMillis)
@@ -91,7 +88,6 @@ const Model = Schema.Struct({
 
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
-	AirportOffer: {airport: PlaceCode},
 	Back: {},
 	Board: {result: BoardRead},
 	Chose: {when: When},
@@ -109,7 +105,6 @@ export const Message = UiSchema.TaggedEnum({
 	OpenedDelete: {id: Schema.String},
 	OpenedTime: {question: TravelQuestion},
 	PasteFailed: {text: Schema.String},
-	PasteText: {text: Schema.String},
 	PasteVisibility: {open: Schema.Boolean},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.UndefinedOr(LocalBoard)},
@@ -117,8 +112,6 @@ export const Message = UiSchema.TaggedEnum({
 	Reread: {foreground: Schema.Boolean},
 	Route: {route: TripsRoute},
 	Select: {id: Schema.String},
-	TrackerChecked: {result: TrackingResult},
-	TrackerPulled: TrackerPull.fields,
 	TripTime: {row: TravelTime}
 })
 
@@ -126,13 +119,6 @@ export type Message = typeof Message.Type
 
 export function ownerOf(account: Model['account']) {
 	return Option.getOrUndefined(Option.map(AsyncResult.value(account), user => user.id))
-}
-
-export function offerAirport(model: Model, now: DateTime.Utc) {
-	if (model.airportQuestion !== undefined || model.dialog !== undefined) return undefined
-	if (model.paste.open || TripsRoute.isAnyOf(['NotFound'])(model.route)) return undefined
-	if (!AsyncResult.isSuccess(model.board) || model.board.value.cut === undefined) return undefined
-	return travelQuestion(model.board.value, now, model.airportAsked)
 }
 
 export const definition = Component.define({
@@ -148,8 +134,7 @@ export const definition = Component.define({
 			copyReady: false,
 			dialog: undefined,
 			paste: {...model.paste, selection: undefined, state: 'ready'},
-			reachable: true,
-			trackerNotice: undefined
+			reachable: true
 		}) satisfies Model
 })
 
@@ -164,14 +149,8 @@ export const update = {
 			board: AsyncResult.initial(),
 			dialog: undefined,
 			importNotice: undefined,
-			paste: emptyBooking,
-			trackerNotice: undefined
+			paste: emptyBooking
 		})
-	},
-	AirportOffer: ($, message) => {
-		const question = offerAirport($.model, DateTime.nowUnsafe())
-		if (question?.airport !== message.airport) return $.model
-		return $.evolve({airportAsked: [...$.model.airportAsked, question.airport], airportQuestion: question})
 	},
 	Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
 	Board: ($, message) => {
@@ -223,7 +202,7 @@ export const update = {
 				onFailure: error => Message.PasteFailed({text: error.message}),
 				onSuccess: text =>
 					Boolean.match(String.isEmpty(String.trim(text)), {
-						onFalse: () => Message.PasteText({text}),
+						onFalse: () => Message.Import({input: ImportIntent.cases.Text.make({text})}),
 						onTrue: () => Message.PasteFailed({text: 'Nothing copied to paste.'})
 					})
 			})
@@ -294,10 +273,6 @@ export const update = {
 		return $.evolve({airportQuestion: message.question})
 	},
 	PasteFailed: ($, message) => $.evolve({paste: {...$.model.paste, error: message.text}}),
-	PasteText: ($, message) => {
-		if (importing($.model.paste)) return $.model
-		return $.evolve({paste: {...$.model.paste, error: undefined, selection: undefined, text: message.text}})
-	},
 	PasteVisibility: ($, message) => {
 		if (message.open === $.model.paste.open || importing($.model.paste)) return $.model
 		return $.evolve({error: undefined, importNotice: undefined, paste: {...emptyBooking, open: message.open}})
@@ -319,8 +294,7 @@ export const update = {
 			$.evolve({
 				...($.model.dialog?._tag === 'Failure' && {dialog: undefined}),
 				importNotice: undefined,
-				route: message.route,
-				trackerNotice: undefined
+				route: message.route
 			}),
 			isOpen,
 			$.model.route,
@@ -330,15 +304,6 @@ export const update = {
 		if (!Schema.is(FlightId)(message.id)) return $.model
 		return $.run(navigateTo($.model.route, flightRoute(message.id)))
 	},
-	TrackerChecked: ($, message) => {
-		const trackerNotice = trackerProblem(message.result)
-		if (trackerNotice === undefined) return $.model
-		return $.evolve({trackerNotice})
-	},
-	TrackerPulled: ($, message) =>
-		$.evolve({trackerNotice: undefined}).run(
-			Command.map(CheckTracker.make({id: message.id, pane: message.pane}), result => Message.TrackerChecked({result}))
-		),
 	TripTime: ($, message) =>
 		$.evolve({airportQuestion: undefined, error: undefined}).run(
 			Command.map(Run.make({action: Action.cases.TripTime.make({row: message.row})}), Message.Reported)
@@ -351,7 +316,7 @@ export function toolbarButton<M>(action: ToolbarAction, onPress: M) {
 	return {action, messages: [{id: action.id, onPress}]} satisfies ToolbarItem<M>
 }
 
-// The toolbar: the time sheet, and the links to the airport.
+// The toolbar: the time sheet, and the way to the airport.
 export function airportActions<M>(
 	time: NonNullable<ReturnType<typeof airportTime>>,
 	pending: boolean,
@@ -359,15 +324,20 @@ export function airportActions<M>(
 ) {
 	return [
 		toolbarButton(
-			{disabled: pending, id: 'airport', label: 'Airport time', symbol: 'clock'},
-			press.open({airport: time.airport, city: time.city, minutes: time.minutes})
+			{
+				disabled: pending,
+				id: 'airport',
+				label: Boolean.match(time.train, {
+					onFalse: Function.constant('Airport time'),
+					onTrue: Function.constant('Station time')
+				}),
+				symbol: 'clock'
+			},
+			press.open({airport: time.airport, minutes: time.minutes, place: time.place, train: time.train})
 		),
 		// Links on the web, buttons in the iPhone's toolbar.
 		...Array.map(Option.toArray(Option.fromUndefinedOr(time.directions)), href =>
 			toolbarButton({href, id: 'directions', label: 'Directions', symbol: 'location'}, press.url(href))
-		),
-		...Array.map(Option.toArray(Option.fromUndefinedOr(time.ride)), href =>
-			toolbarButton({href, id: 'ride', label: 'Ride', symbol: 'car'}, press.url(href))
 		)
 	]
 }

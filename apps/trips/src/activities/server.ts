@@ -4,6 +4,7 @@ import {
 	Boolean,
 	Context,
 	DateTime,
+	Duration,
 	Effect,
 	Function,
 	HashSet,
@@ -12,6 +13,7 @@ import {
 	Ref,
 	Result,
 	Schema,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -26,12 +28,12 @@ import type {Leg} from './contract.ts'
 import {activityPhones, holds, ridesActivity, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
 import type {Span} from './policy.ts'
 import {ACTIVITY_NAME, UNSTARTED, retirements} from './retirements.ts'
-import {islandOf, flightWords} from './shared.ts'
 import {startAnswers} from './start.ts'
 
+import {dayDoneOf, dayLineOf, dayStepsOf} from '#day/shared.ts'
 import type {Flight, FlightId, TravelTime} from '#flights/contract.ts'
 import {line} from '#flights/shared.ts'
-import {stepOf} from '#journey/shared.ts'
+import {delayOf, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 import type {Device} from '#push/contract.ts'
 import {PushError} from '#push/contract.ts'
@@ -326,15 +328,21 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				context: {alerts: Record.ReadonlyRecord<string, readonly Alert[]>; travel: readonly TravelTime[]}
 			) {
 				const current = stepOf(journey, now, context.travel)
-				const step = ActivityProps.make(flightWords(journey, current, context.travel))
+				const steps = dayStepsOf(journey, now, context.travel)
 				const showing = {
 					flight: current.flight,
 					journey,
 					leg: window.leg,
 					now,
-					props: Option.match(Option.fromUndefinedOr(islandOf(current.flight, step, context.travel)), {
-						onNone: () => step,
-						onSome: words => ({...step, island: words})
+					props: ActivityProps.make({
+						delay: Duration.minutes(delayOf(current.flight)),
+						done: dayDoneOf(journey),
+						gate: current.gate.current,
+						line: dayLineOf(journey, steps),
+						phase: current.phase,
+						steps: Array.map(steps, step =>
+							Struct.pick(step, ['at', 'corner', 'cornerWarn', 'glyph', 'problem', 'side', 'verb'])
+						)
 					}),
 					window
 				} satisfies Showing

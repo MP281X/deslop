@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Layer, Option} from 'effect'
+import {Array, Boolean, Function, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -8,20 +8,14 @@ import {deleteItem} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {Absent, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
-import {spotlight} from '@deslop/components/native/spotlight'
 import {colors, styles} from '@deslop/components/styles'
-import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {Shell} from '@deslop/runtime/client/shell'
 
 import type {TripsScreen} from '#app'
-import {layerTrips} from '#reads'
 
 import {ACROSS, COLUMN, present, when} from './shared.ts'
 
-import {TripsReads} from '#board/screen.ts'
-import {routeOf, travelOptions} from '#flights/shared.ts'
-import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
-import {selectFlight} from '#itinerary/screen.ts'
+import {travelOptions} from '#flights/shared.ts'
+import {selectFlight, travelCaption} from '#itinerary/screen.ts'
 import type {FlightRow, Itinerary, TravelQuestion} from '#itinerary/screen.ts'
 import {heroStatus} from '#pass/screen.ts'
 
@@ -74,7 +68,7 @@ export function timeSheet(host: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: 
 				system
 					.Picker<never>()
 					.key('airport-time')
-					.prop('label', `Time to ${question.city} airport`)
+					.prop('label', `Time to ${question.place}`)
 					.prop(
 						'selection',
 						Option.getOrUndefined(Option.map(Option.fromUndefinedOr(question.minutes), minutes => `${minutes}`))
@@ -96,14 +90,11 @@ export function timeSheet(host: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: 
 					),
 				'selectionChange'
 			),
-			ui.caption(
-				host,
-				`Trips tells you when to leave for flights from ${question.airport}: an hour before departure at the airport, less this trip.`
-			)
+			ui.caption(host, travelCaption(question))
 		],
 		dismiss: screen.dismiss,
 		height: 0.7,
-		label: `${question.city} airport`,
+		label: question.place,
 		open: true,
 		toolbar: {actions: [{id: 'close', label: 'Not now', symbol: 'xmark'}], choose: screen.toolbar.choose}
 	} satisfies SheetOptions<PhoneLeaf>
@@ -190,20 +181,3 @@ export function itineraryRows(
 		)
 	]
 }
-
-// Spotlight finds each flight by its route, and opens it.
-export const indexed = Layer.provideMerge(
-	spotlight(
-		TripsRoute,
-		Shell,
-		isDeniedCause,
-		TripsReads.useSync(reads => get => {
-			const owner = get(reads.owner)
-			if (owner === undefined) return undefined
-			return get(reads.boardAtoms(owner))
-		}),
-		board =>
-			Array.map(board.flights, flight => ({id: TripsRoute.print(flightRoute(flight.id)), title: routeOf(flight)}))
-	),
-	layerTrips
-)

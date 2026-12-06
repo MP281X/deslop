@@ -370,11 +370,22 @@ export function webComponents<M>(appearance: {
 			image: Image,
 			...readLayouts<M>(false),
 			logs: (h, text) => h.pre.class('design-logs').attr('tabindex', '0').onMount(FollowLogs({})).children(text),
-			// A message with nothing to press is one the screen waits on, such as a sign-in.
+			// A message with nothing to press is one the screen waits on, such as a sign-in; failed and empty states sit centred in their pane.
 			message: (h, text, actions) =>
 				h.div
 					.class('design-message')
-					.style({alignItems: 'flex-start', display: 'flex', flexDirection: 'column', gap: '8px', padding: '20px'})
+					.style({
+						alignItems: 'center',
+						boxSizing: 'border-box',
+						display: 'flex',
+						flex: '1',
+						flexDirection: 'column',
+						gap: '8px',
+						justifyContent: 'center',
+						minHeight: '100%',
+						padding: '20px',
+						textAlign: 'center'
+					})
 					.children(
 						h.p.attr('role', 'status').style({margin: '0'}).children(text),
 						Array.isReadonlyArrayEmpty(actions) && h.progress.attr('aria-label', text),

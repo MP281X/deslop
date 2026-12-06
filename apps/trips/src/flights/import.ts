@@ -1,11 +1,22 @@
-import {Array, DateTime, Effect, Function, Option, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Option, String, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 
 import {instantOf} from './bookings.ts'
-import {FlightId, ImportError, TicketSource, rejectBookingLink} from './contract.ts'
-import type {ExtractedFlight, ExtractedFlights, FlightsError, LocalTime, Place, SegmentIssue} from './contract.ts'
+import {FlightId, ImportError, PlaceCode, TicketSource, rejectBookingLink} from './contract.ts'
+import type {
+	ExtractedFlight,
+	ExtractedTrain,
+	FlightExtraction,
+	FlightsError,
+	LocalTime,
+	Place,
+	SegmentIssue
+} from './contract.ts'
 import {SavedFlight} from './saved.ts'
+
+// Italian trains run on Rome's clock.
+const ROME = 'Europe/Rome'
 
 export type BookingSource = {readonly source: TicketSource; readonly walletPass?: boolean}
 
@@ -51,6 +62,7 @@ const resolve = Effect.fnUntraced(function* (
 		from,
 		id: FlightId.make(yield* SecureRandom.SecureRandom.use(random => random.uuidV4())),
 		live: Option.none(),
+		mode: 'flight',
 		number: item.flightNumber,
 		to,
 		travellers: Array.match(item.travellers, {
@@ -79,26 +91,97 @@ const resolve = Effect.fnUntraced(function* (
 	})
 })
 
+// A station is told by its name, its city and its province code.
+function stationOf(station: ExtractedTrain['from']) {
+	return {
+		city: Option.some(station.city),
+		code: Option.some(PlaceCode.make(String.toUpperCase(station.code))),
+		latitude: Option.none(),
+		longitude: Option.none(),
+		name: station.name,
+		timeZone: ROME
+	} satisfies Place
+}
+
+function trainAt(field: SegmentIssue['field'], time: LocalTime, segment: number) {
+	return pipe(
+		instantOf(time, Option.some(ROME)),
+		Effect.fromOption,
+		Effect.mapError(() => ({detail: `The ${field} time could not be read.`, field, segment}) satisfies SegmentIssue)
+	)
+}
+
+const resolveTrain = Effect.fnUntraced(function* (item: ExtractedTrain, segment: number) {
+	const departs = yield* trainAt('departure', item.departure, segment)
+	const arrives = yield* trainAt('arrival', item.arrival, segment)
+	if (!DateTime.isLessThan(departs, arrives)) {
+		return yield* Effect.fail<SegmentIssue>({detail: 'Arrival must be after departure.', field: 'arrival', segment})
+	}
+	const held = {
+		boardingGroup: Option.none(),
+		boardingPass: false,
+		confirmation: item.confirmation,
+		status: item.status,
+		ticket: Option.none()
+	}
+	return SavedFlight.make({
+		airline: item.operator,
+		airlineCode: item.category,
+		arrives,
+		boardingAt: Option.none(),
+		departs,
+		from: stationOf(item.from),
+		id: FlightId.make(yield* SecureRandom.SecureRandom.use(random => random.uuidV4())),
+		live: Option.none(),
+		mode: 'train',
+		number: item.trainNumber,
+		to: stationOf(item.to),
+		travellers: Array.match(item.travellers, {
+			onEmpty: () => [{...held, name: Option.none(), seat: Option.none()}],
+			onNonEmpty: travellers =>
+				Array.map(travellers, traveller => ({
+					...held,
+					name: Option.some(traveller.name),
+					seat: pipe(
+						Array.getSomes([traveller.coach, traveller.seat]),
+						Array.join(' '),
+						Option.liftPredicate(String.isNonEmpty)
+					)
+				}))
+		})
+	})
+})
+
 export function prepare<E, R>(
 	input: Effect.Effect<BookingSource, E, R>,
-	read: (input: BookingSource) => Effect.Effect<ExtractedFlights, FlightsError>,
+	read: (input: BookingSource) => Effect.Effect<FlightExtraction, FlightsError>,
 	airport: (code: string) => Effect.Effect<Place, FlightsError>
 ) {
 	return Effect.gen(function* () {
 		const booking = yield* input
 		if (TicketSource.isAnyOf(['text'])(booking.source)) yield* rejectBookingLink(booking.source.text)
-		const items = yield* read(booking)
-		if (Array.isReadonlyArrayEmpty(items)) {
+		const extraction = yield* read(booking)
+		const items = extraction.flights
+		if (Array.isReadonlyArrayEmpty(items) && Array.isReadonlyArrayEmpty(extraction.trains)) {
+			if (extraction.codeOnly) {
+				return yield* ImportError.make({
+					message: 'This message has only the booking code, with no train, date or stations. Share the ticket PDF.',
+					reason: 'code-only'
+				})
+			}
 			return yield* ImportError.make({
-				message: 'No flight found. Copy a confirmation or boarding pass and try again.',
+				message: 'No flight or train found. Copy a confirmation, ticket or boarding pass and try again.',
 				reason: 'no-flight'
 			})
 		}
 		// A parsed boarding-pass archive can identify its sole traveller and segment without the model inferring evidence.
 		const wallet = booking.walletPass === true && items.length === 1
 		return yield* pipe(
-			items,
-			Effect.validate((item, index) => resolve(airport, item, index + 1, wallet)),
+			[
+				...Array.map(items, (item, index) => resolve(airport, item, index + 1, wallet)),
+				...Array.map(extraction.trains, (item, index) => resolveTrain(item, items.length + index + 1))
+			],
+			Effect.validate(Function.identity),
 			Effect.mapError((issues: readonly SegmentIssue[]) => {
 				const details = pipe(
 					issues,

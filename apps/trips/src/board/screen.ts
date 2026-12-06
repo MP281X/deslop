@@ -53,8 +53,8 @@ import {registerPhone} from '#push/screen.ts'
 
 const EMPTY: ReadBoard = {flights: [], travel: []}
 
-// A flight a notification opens, and the link its action leads to.
-export type Tap = {readonly route: TripsRoute; readonly url: Option.Option<string>}
+// A flight a notification opens.
+export type Tap = {readonly route: TripsRoute}
 
 // What each host does on its own: the iPhone keeps the board and registers for push, the web reads pasted files.
 export class Handset extends Context.Service<
@@ -253,12 +253,6 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		return {
 			account: shell.account,
 			boardAtoms,
-			check(registry: AtomRegistry.AtomRegistry, id: FlightId) {
-				return write(
-					registry,
-					Effect.flatMap(Client, call => call('tracking.refresh', {id}))
-				)
-			},
 			exclusive,
 			generation: shell.credentials,
 			owner: ownerAtom,

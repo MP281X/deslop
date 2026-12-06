@@ -30,6 +30,7 @@ function flightAt(departs: DateTime.Utc, live: Flight['live'] = Option.none()) {
 		from: Schema.decodeSync(Place)({city: 'Rome', code: 'FCO', name: 'Fiumicino', timeZone: 'Europe/Rome'}),
 		id: FlightId.make('7f0c8f8e-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 		live,
+		mode: 'flight',
 		number: '553',
 		to: Schema.decodeSync(Place)({city: 'London', code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}),
 		travellers: []
@@ -204,6 +205,7 @@ it('keeps the flight it identified before while it is still near the booked time
 				Option.none()
 			)
 		),
+		mode: 'flight',
 		number: '553',
 		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}),
 		travellers: []

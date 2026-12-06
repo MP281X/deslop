@@ -14,8 +14,7 @@ import {
 	clearLastNotificationResponse,
 	getDevicePushTokenAsync,
 	getLastNotificationResponse,
-	requestPermissionsAsync,
-	setNotificationCategoryAsync
+	requestPermissionsAsync
 } from 'expo-notifications'
 import type {NotificationResponse} from 'expo-notifications'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
@@ -30,15 +29,13 @@ import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 import {layerOtlp} from '@deslop/runtime/shared/telemetry'
 
 import {TripsApp} from '#app'
+import {layerTrips} from '#reads'
 
 import {Handset} from '#board/screen.ts'
 import type {Tap} from '#board/screen.ts'
 import {activity, nativeCall, decodeReply, modal, clipboard, chooseTicket, copiedText} from '#capture/screen.ts'
-import {FlightId, Place} from '#flights/contract.ts'
-import {directionsTo, rideTo} from '#flights/shared.ts'
+import {FlightId} from '#flights/contract.ts'
 import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
-import {indexed} from '#itinerary/iphone.ts'
-import {AirportPrompt} from '#itinerary/screen.ts'
 import {PushPhone} from '#push/screen.ts'
 import {keychainGroup, scheme, sessionKey, sessionService} from '#push/shared.ts'
 import {nativeWorkspace} from '#workspace/iphone.ts'
@@ -110,13 +107,6 @@ const activation = Stream.callback<void>(queue =>
 	)
 )
 
-const front = Effect.suspend(() => {
-	if (AppState.currentState === 'active') return Effect.void
-	return Effect.asVoid(Stream.runHead(activation))
-})
-
-const airportPrompt = Layer.succeed(AirportPrompt, {ready: modal.withPermit(front)})
-
 const alerts = Stream.callback<{value: string}>(
 	Effect.fnUntraced(function* (queue) {
 		const updates = MutableRef.make(0)
@@ -139,14 +129,6 @@ const alerts = Stream.callback<{value: string}>(
 			)
 			MutableRef.set(allowed, permission.granted)
 			if (!permission.granted) return
-			yield* nativeCall(
-				() =>
-					setNotificationCategoryAsync('leave', [
-						{buttonTitle: 'Directions', identifier: 'directions', options: {opensAppToForeground: true}},
-						{buttonTitle: 'Uber', identifier: 'uber', options: {opensAppToForeground: true}}
-					]),
-				'The Leave now actions could not be set up.'
-			)
 			const observed = MutableRef.get(updates)
 			const token = yield* nativeCall(() => getDevicePushTokenAsync(), 'The iPhone could not register for push.')
 			if (observed !== MutableRef.get(updates)) return
@@ -176,20 +158,13 @@ const starts = Stream.filterMap(
 
 type Payload = typeof Payload.Type
 // Expo exposes the APNs userInfo.body dictionary as content.data.
-const Payload = Schema.Struct({flightId: FlightId, place: Schema.optionalKey(Place)})
+const Payload = Schema.Struct({flightId: FlightId})
 
 function tapOf(response: NotificationResponse) {
 	return Option.map(Schema.decodeUnknownOption(Payload)(response.notification.request.content.data), item => {
 		clearLastNotificationResponse()
 
-		return {
-			route: flightRoute(item.flightId),
-			url: Option.flatMap(Option.fromUndefinedOr(item.place), place => {
-				if (response.actionIdentifier === 'directions') return Option.some(directionsTo(place))
-				if (response.actionIdentifier === 'uber') return rideTo(place)
-				return Option.none<string>()
-			})
-		} satisfies Tap
+		return {route: flightRoute(item.flightId)} satisfies Tap
 	})
 }
 
@@ -206,7 +181,7 @@ const notifications = Stream.callback<Tap>(
 	})
 )
 
-const App = TripsApp(Native.vocabulary, (host, workspace) => nativeWorkspace(host, workspace, origins.appOrigin))
+const App = TripsApp(Native.vocabulary, nativeWorkspace)
 
 const layerShell = layerIPhoneShell({
 	link: (url: string) => {
@@ -254,9 +229,6 @@ const layerActions = Layer.succeed(Handset, {
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(TripsRoute)),
-		Layer.provideMerge(
-			indexed,
-			Layer.provideMerge(layerActions, Layer.mergeAll(airportPrompt, layerShell, removeOldCopy))
-		)
+		Layer.provideMerge(layerTrips, Layer.provideMerge(layerActions, Layer.mergeAll(layerShell, removeOldCopy)))
 	)
 )

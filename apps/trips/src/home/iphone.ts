@@ -1,30 +1,40 @@
 import {Array, Boolean, Function, Option, pipe} from 'effect'
 
 import {updateBar} from '@deslop/components/native'
-import {FlightArc} from '@deslop/components/native/arc'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {hosted} from '@deslop/components/native/expo-ui'
 import {unavailable} from '@deslop/components/native/navigation'
 import {Rail} from '@deslop/components/native/rail'
-import {refreshing} from '@deslop/components/native/refresh'
+import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {NO_SEPARATOR} from '@deslop/components/native/row-action'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {systemColor} from '@deslop/components/system-colors'
 
 import type {TripsScreen} from '#app'
 
-import {ACCENT, FLIGHTS, GLYPHS, MARK, When} from './screen.ts'
+import {FLIGHTS, GLYPHS, MARK, When} from './screen.ts'
+import type {Home} from './screen.ts'
 
 import type {PhoneHost, PhoneUi} from '#itinerary/iphone.ts'
 
 const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
 const ONE_LINE = {$type: 'lineLimit', limit: 1, reservesSpace: false}
-const ARC_HEIGHT = 104
 const PLAIN = {$type: 'buttonStyle', style: 'plain'}
 // The whole row answers a tap, not only its text.
 const HIT = {$type: 'contentShape', shape: 'rectangle'}
+// A day row's height, which its stretch of the day's line fills edge to edge so the line runs unbroken from row to row.
+const STEP_HEIGHT = 44
+const GLYPH_HEIGHT = 22
+const STRETCH = {
+	$type: 'frame',
+	alignment: 'top',
+	idealHeight: (STEP_HEIGHT - GLYPH_HEIGHT) / 2,
+	maxHeight: 10_000,
+	minHeight: 0
+}
+
+type DayRow = NonNullable<Home['day']>[number]
 
 function rounded(size: number, weight: string) {
 	return {$type: 'font', design: 'rounded', size, weight}
@@ -37,35 +47,61 @@ function text(system: ExpoUi, value: string, modifiers: readonly object[]) {
 		.prop('modifiers', [ONE_LINE, ...modifiers])
 }
 
-// An airport's code large with its time and city under it, lined up to the side the airport is on.
-function end(system: ExpoUi, alignment: string, code: string, line: string) {
+function bar(system: ExpoUi, color: string, width: number, height: object) {
 	return system
-		.Column<never>()
-		.key(code)
-		.prop('alignment', alignment)
-		.prop('spacing', 0)
-		.children(text(system, code, [rounded(30, 'heavy')]), text(system, line, [{$type: 'font', size: 13}, SECONDARY]))
+		.Stack<never>()
+		.prop('modifiers', [{$type: 'frame', width}, height, {$type: 'background', style: {color, type: 'color'}}])
+}
+
+// Half the day's line between a step's mark and the row's edge, stretching to it however tall the row grows: dashed on the ground, solid while moving, with now a dot on it.
+function segment(system: ExpoUi, kind: DayRow['above'], colors: {dot: string; line: string}, dot: boolean) {
+	const line = Boolean.match(kind === 'moving', {
+		onFalse: () =>
+			system
+				.Column<never>()
+				.prop('spacing', 2.5)
+				.prop('modifiers', [{$type: 'frame', width: 1.5}, STRETCH, {$type: 'clipShape', shape: 'rectangle'}])
+				.children(
+					...Boolean.match(kind === 'ground', {
+						onFalse: Array.empty,
+						onTrue: () =>
+							Array.makeBy(12, index => bar(system, colors.line, 1.5, {$type: 'frame', height: 2}).key(`${index}`))
+					})
+				),
+		onTrue: () => bar(system, colors.line, 2, STRETCH)
+	})
+	if (!dot) return line
+	return system.Overlay<never>().children(
+		line,
+		system.Stack<never>().prop('modifiers', [
+			{$type: 'frame', height: 7, width: 7},
+			{$type: 'background', style: {color: colors.dot, type: 'color'}},
+			{$type: 'clipShape', shape: 'circle'}
+		])
+	)
 }
 
 // A list row that is a system button, its label drawn by the children and named for VoiceOver by `name`.
-function button(system: ExpoUi, key: string, name: string) {
+function button(system: ExpoUi, key: string, name: string, modifiers: readonly object[] = []) {
 	return system
 		.Button<never>()
 		.key(key)
-		.prop('modifiers', [PLAIN, NO_SEPARATOR, {$type: 'accessibilityLabel', label: name}])
+		.prop('modifiers', [PLAIN, NO_SEPARATOR, {$type: 'accessibilityLabel', label: name}, ...modifiers])
 }
 
-// What the iPhone opens on: the next flight's route as an arc, the later flights below it as list rows, and the Duo's rail with the way to every flight, a ring that fills as it nears departure and the range between upcoming and past.
+// What is done fades.
+function faded(done: boolean) {
+	return {$type: 'opacity', value: Boolean.match(done, {onFalse: Function.constant(1), onTrue: Function.constant(0.4)})}
+}
+
+// What the iPhone opens on: the day as a list of its steps, the later legs below it, and the Duo's rail with the way to every leg, a ring that fills as the day's first departure nears and the range between upcoming and past.
 export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen: TripsScreen, components: PhoneUi) {
 	const home = screen.home
 	const upcoming = screen.when === 'upcoming'
 	const shown = Boolean.match(upcoming, {onFalse: () => home?.past ?? [], onTrue: () => home?.later ?? []})
 	const secondary = palettes[scheme].secondary
-	const empty = Boolean.match(upcoming, {
-		onFalse: () => Array.isReadonlyArrayEmpty(shown),
-		onTrue: () => home?.next === undefined
-	})
-	const next = home?.next
+	const ink = palettes[scheme].ink
+	const empty = Array.isReadonlyArrayEmpty(shown) && (!upcoming || home?.day === undefined)
 	const children = [
 		...Array.map(
 			Option.toArray(
@@ -94,76 +130,72 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 				.Progress<never>()
 				.key('loading')
 				.prop('modifiers', [NO_SEPARATOR, {$type: 'frame', alignment: 'center', maxWidth: 10_000}])
-				.children(text(system, 'Loading flights', [{$type: 'font', size: 13}, SECONDARY])),
-		upcoming &&
-			next !== undefined &&
-			screen.selection
-				.select(
-					button(
-						system,
-						'next',
-						`${next.departure.code} to ${next.arrival.code}, ${next.label}, gate ${next.gate ?? 'unknown'}, seat ${next.seat ?? 'unknown'}, ${next.step.label} ${next.step.value}`
-					),
-					'buttonPress',
-					next.id
-				)
-				.children(
-					system
-						.Column<never>()
-						.prop('alignment', 'leading')
-						.prop('spacing', 2)
-						.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000}, HIT])
-						.children(
-							system
-								.Column<never>()
-								.prop('modifiers', [{$type: 'frame', height: ARC_HEIGHT, maxWidth: 10_000}])
-								.children(FlightArc<never>({label: next.label, progress: next.progress})),
-							system
-								.Stack<never>()
-								.prop('alignment', 'firstTextBaseline')
-								.children(
-									end(system, 'leading', next.departure.code, `${next.departure.clock} · ${next.departure.city}`),
-									system.Spacer<never>(),
-									end(system, 'trailing', next.arrival.code, `${next.arrival.city} · ${next.arrival.clock}`)
-								),
-							system
-								.Stack<never>()
-								.prop('modifiers', [{$type: 'padding', bottom: 12, top: 16}])
-								.children(
-									Array.flatMap(
-										[
-											{label: undefined, symbol: 'door.left.hand.open', value: next.gate},
-											{label: undefined, symbol: 'carseat.right.fill', value: next.seat},
-											{label: next.step.label, symbol: next.step.symbol, value: next.step.value}
-										],
-										(fact, index) => [
-											index > 0 && system.Spacer<never>(),
-											system
-												.Stack<never>()
-												.key(fact.symbol)
-												.prop('spacing', 5)
-												.children(
-													system
-														.Image<never>()
-														.prop('systemName', fact.symbol)
-														.prop('size', 13)
-														.prop('modifiers', [SECONDARY]),
-													fact.label !== undefined &&
-														text(system, fact.label, [{$type: 'font', size: 13}, SECONDARY]).key('label'),
-													text(system, fact.value ?? '—', [rounded(17, 'bold')])
-												)
-										]
-									)
-								)
-						)
-				),
+				.children(text(system, 'Loading trips', [{$type: 'font', size: 13}, SECONDARY])),
+		// The day, one step a row on one line through them all: its time, its symbol on the line and what happens, the steps done faded and the next one bold, now a dot on the line.
+		...pipe(
+			home?.day ?? [],
+			Array.filter(() => upcoming),
+			Array.map(row =>
+				screen.selection
+					.select(
+						button(system, row.key, `${row.time}, ${row.text}`, [
+							{$type: 'listRowInsets', bottom: 0, leading: 16, top: 0, trailing: 16}
+						]),
+						'buttonPress',
+						row.id
+					)
+					.children(
+						system
+							.Stack<never>()
+							.prop('alignment', 'center')
+							.prop('spacing', 8)
+							.prop('modifiers', [
+								{$type: 'frame', idealHeight: STEP_HEIGHT, maxHeight: 10_000, minHeight: STEP_HEIGHT},
+								HIT
+							])
+							.children(
+								text(system, row.time, [
+									{$type: 'font', size: 13},
+									SECONDARY,
+									{$type: 'frame', alignment: 'leading', width: 44},
+									faded(row.done)
+								]),
+								system
+									.Column<never>()
+									.prop('spacing', 0)
+									.children(
+										// Now sits in the half of the row on its side of the step.
+										segment(system, row.above, {dot: ink, line: secondary}, row.now !== undefined && row.now < 0.5),
+										system
+											.Image<never>()
+											.prop('systemName', row.glyph)
+											.prop('size', 15)
+											.prop('modifiers', [{$type: 'frame', height: GLYPH_HEIGHT, width: 22}, faded(row.done)]),
+										segment(system, row.below, {dot: ink, line: secondary}, row.now !== undefined && row.now >= 0.5)
+									),
+								text(system, row.text, [
+									{
+										$type: 'font',
+										size: 15,
+										weight: Boolean.match(row.current, {
+											onFalse: Function.constant('regular'),
+											onTrue: Function.constant('bold')
+										})
+									},
+									faded(row.done)
+								]),
+								system.Spacer<never>()
+							)
+					)
+			)
+		),
 		home !== undefined &&
 			empty &&
 			unavailable(
 				system,
 				Boolean.match(upcoming, {
-					onFalse: Function.constant('No past flights'),
-					onTrue: Function.constant('No upcoming flights')
+					onFalse: Function.constant('No past trips'),
+					onTrue: Function.constant('No upcoming trips')
 				}),
 				Boolean.match(screen.local, {onFalse: Function.constant('Add booking'), onTrue: Function.constUndefined}),
 				Boolean.match(screen.local, {onFalse: () => screen.paste, onTrue: Function.constUndefined})
@@ -172,15 +204,21 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 				.prop('modifiers', [NO_SEPARATOR]),
 		...Array.map(shown, row =>
 			screen.selection
-				.select(button(system, row.id, `${row.route}, ${row.flight}, ${row.when}, ${row.left}`), 'buttonPress', row.id)
+				.select(button(system, row.id, `${row.route}, ${row.line}, ${row.date} ${row.clock}`), 'buttonPress', row.id)
 				.children(
 					system
 						.Stack<never>()
 						.prop('alignment', 'center')
 						.prop('spacing', 12)
-						.prop('modifiers', [HIT])
+						.prop('modifiers', [
+							HIT,
+							{
+								$type: 'opacity',
+								value: Boolean.match(upcoming, {onFalse: Function.constant(0.6), onTrue: Function.constant(1)})
+							}
+						])
 						.children(
-							LogoTile<never>(system, {scheme, symbol: 'airplane', tint: secondary}),
+							LogoTile<never>(system, {scheme, symbol: row.symbol, tint: secondary}),
 							system
 								.Column<never>()
 								.prop('alignment', 'leading')
@@ -191,17 +229,14 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 										.children(
 											text(system, row.route, [rounded(16, 'semibold')]),
 											system.Spacer<never>(),
-											text(system, row.left, [
-												rounded(15, 'semibold'),
-												{$type: 'foregroundStyle', style: {color: systemColor(scheme, ACCENT), type: 'color'}}
-											])
+											text(system, row.clock, [{$type: 'font', size: 15}, SECONDARY])
 										),
 									system
 										.Stack<never>()
 										.children(
-											text(system, row.when, [{$type: 'font', size: 13}, SECONDARY]),
+											text(system, row.line, [{$type: 'font', size: 13}, SECONDARY]),
 											system.Spacer<never>(),
-											text(system, row.flight, [{$type: 'font', size: 13}, SECONDARY])
+											text(system, row.date, [{$type: 'font', size: 13}, SECONDARY])
 										)
 								)
 						)
@@ -241,7 +276,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 						{
 							choose: screen.toolbar.choose,
 							icon: {id: FLIGHTS, label: 'All flights', source: MARK},
-							rings: [{fill: next?.fill ?? 0, symbol: GLYPHS.upcoming}],
+							rings: [{fill: home?.fill ?? 0, symbol: GLYPHS.upcoming}],
 							selected: pipe(
 								When.literals,
 								Array.findFirstIndex(when => when === screen.when),
@@ -251,10 +286,9 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 						},
 						refreshing<never, never>(
 							h,
-							Boolean.match(screen.tracker.enabled, {
-								onFalse: Function.constUndefined,
-								onTrue: () => screen.tracker.list
-							}),
+							Option.getOrUndefined(
+								Option.liftPredicate(pulling(screen.pull, screen.pulling).list, () => !screen.local)
+							),
 							bind => {
 								const list = system
 									.List<never>()

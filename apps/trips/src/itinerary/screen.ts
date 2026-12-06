@@ -1,54 +1,29 @@
-import {
-	Array,
-	Boolean,
-	Context,
-	DateTime,
-	Effect,
-	Function,
-	HashSet,
-	MutableHashMap,
-	Option,
-	Record,
-	Schema,
-	Stream,
-	pipe
-} from 'effect'
+import {Array, Boolean, DateTime, Function, HashSet, MutableHashMap, Option, Record, Schema, pipe} from 'effect'
 
-import {Subscription} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import type {Absent, RowData, Selection, SymbolName} from '@deslop/components/model'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
-import {
-	changeHero,
-	changeWords,
-	departureTimes,
-	heroOf,
-	inSpan,
-	nextHero,
-	significantInboundDelay,
-	troubleOf
-} from './shared.ts'
+import {changeHero, changeWords, departureTimes, heroOf, inSpan, nextHero, troubleOf} from './shared.ts'
 import type {Hero} from './shared.ts'
 
 import {dateOf, flightIndex, journeyOf, pastOf, tripsOf} from '#connections/shared.ts'
 import {PlaceCode, TravelMinutes} from '#flights/contract.ts'
-import type {Board, Flight, FlightId, FlightList, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightId, FlightList, TravelTime} from '#flights/contract.ts'
 import {
 	airborneReportExpired,
 	airportByOf,
 	arrivalClockOf,
 	arrivalOf,
-	cancelledOf,
 	cityOf,
 	departureOf,
 	gateAt,
 	labelled,
 	line,
 	routeOf,
-	titleOf,
-	travelTo
+	shortRouteOf,
+	titleOf
 } from '#flights/shared.ts'
 import {spanLabel, stepOf} from '#journey/shared.ts'
 
@@ -94,11 +69,6 @@ export function selectFlight(
 ): Selection['select'] {
 	if (connection) return (el, event) => screen.connect(el, event, id)
 	return (el, event) => screen.selection.select(el, event, id)
-}
-
-// An airport's code, or its city when the ticket names none.
-export function codeOf(place: Flight['from']) {
-	return Option.getOrElse(place.code, () => cityOf(place))
 }
 
 // A flight as a row: its route and, muted, the flight, the date and the time; at the trailing edge how long until it leaves, for the next one, or how long it flies.
@@ -157,21 +127,15 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 			}),
 			muted: options.past === true,
 			problem: Option.getOrUndefined(troubleOf(flight, now)),
-			short: `${codeOf(flight.from)} → ${codeOf(flight.to)}`,
+			short: shortRouteOf(flight),
 			target: flight.id
 		}
 	)
 }
 
 function directoryFlight(flight: Flight, now: DateTime.Utc, isPast: boolean) {
-	const route = `${codeOf(flight.from)} → ${codeOf(flight.to)}`
+	const route = shortRouteOf(flight)
 	const problem = Option.getOrUndefined(troubleOf(flight, now))
-	const delay = pipe(
-		significantInboundDelay(flight),
-		Option.filter(() => !isPast),
-		Option.map(minutes => `◷ Inbound +${Math.floor(minutes)}m`),
-		Option.getOrUndefined
-	)
 	const entry = row(flight.id, titleOf(flight), route, undefined, {
 		muted: isPast,
 		problem: pipe(
@@ -183,15 +147,10 @@ function directoryFlight(flight: Flight, now: DateTime.Utc, isPast: boolean) {
 	})
 	return {
 		...entry,
-		inbound: Boolean.match(problem?.status === 'error', {onFalse: () => delay, onTrue: Function.constUndefined}),
 		item: {
 			...entry.item,
 			summary: Boolean.match(problem?.status === 'error', {
-				onFalse: () =>
-					Boolean.match(isPast, {
-						onFalse: () => Option.getOrUndefined(Option.liftPredicate(problem?.reason, () => delay === undefined)),
-						onTrue: () => dateOf(flight)
-					}),
+				onFalse: () => Boolean.match(isPast, {onFalse: () => problem?.reason, onTrue: () => dateOf(flight)}),
 				onTrue: () => problem?.reason
 			})
 		}
@@ -253,8 +212,14 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 				Option.map(found =>
 					row(
 						'airport-by',
-						'At the airport by',
-						'An hour before departure',
+						Boolean.match(found.flight.mode === 'train', {
+							onFalse: Function.constant('At the airport by'),
+							onTrue: () => `At ${found.flight.from.name} by`
+						}),
+						Boolean.match(found.flight.mode === 'train', {
+							onFalse: Function.constant('An hour before departure'),
+							onTrue: Function.constant('A quarter of an hour before departure')
+						}),
 						clockIn(airportByOf(found.flight), found.flight.from.timeZone),
 						{glyph: 'location'}
 					)
@@ -323,45 +288,18 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 
 export type TravelQuestion = typeof TravelQuestion.Type
 
-// The airport whose time to it is asked, and the time saved for it, if any.
+// The airport or station whose time to it is asked, by its code and as named, and the time saved for it, if any.
 export const TravelQuestion = Schema.Struct({
 	airport: PlaceCode,
-	city: Schema.String,
-	minutes: Schema.UndefinedOr(TravelMinutes)
+	minutes: Schema.UndefinedOr(TravelMinutes),
+	place: Schema.String,
+	train: Schema.Boolean
 })
 
-export function travelQuestion(board: Board, now: DateTime.Utc, asked: readonly PlaceCode[]) {
-	return pipe(
-		flightIndex(board.flights).journeys,
-		Array.findFirst(journey =>
-			pipe(
-				journey[0].from.code,
-				Option.filter(airport => !Array.contains(asked, airport)),
-				Option.filter(() => !cancelledOf(journey[0]) && DateTime.isLessThan(now, airportByOf(journey[0]))),
-				Option.filter(() => Option.isNone(travelTo(journey[0], board.travel))),
-				Option.map(airport => ({airport, city: cityOf(journey[0].from), minutes: undefined}))
-			)
-		),
-		Option.getOrUndefined
-	)
-}
-
-// The iPhone says when it can take a question: in front, and not under another prompt.
-export class AirportPrompt extends Context.Service<AirportPrompt, {readonly ready: Effect.Effect<void>}>()(
-	'@deslop/trips/itinerary/screen/AirportPrompt'
-) {}
-
-export function travelPrompts<M>(offer: (question: TravelQuestion) => M, next?: TravelQuestion) {
-	if (next === undefined) return undefined
-	return Subscription.make('airport-travel', next.airport, () =>
-		Stream.unwrap(
-			Effect.map(
-				Effect.serviceOption(AirportPrompt),
-				Option.match({
-					onNone: () => Stream.empty,
-					onSome: host => Stream.fromEffect(Effect.as(host.ready, offer(next)))
-				})
-			)
-		)
-	)
+// What the saved time sets, under the picker.
+export function travelCaption(question: TravelQuestion) {
+	if (question.train) {
+		return `Trips tells you when to leave for trains from ${question.place}: a quarter of an hour before departure at the station, less this trip.`
+	}
+	return `Trips tells you when to leave for flights from ${question.airport}: an hour before departure at the airport, less this trip.`
 }

@@ -188,5 +188,9 @@ export const migrations = {
 				)
 			)
 		`
+	}),
+	// Trains come back as legs beside flights; every row saved until now flies.
+	'0008_modes': Effect.gen(function* () {
+		yield* (yield* SqlClient.SqlClient)`ALTER TABLE flights ADD COLUMN mode TEXT NOT NULL DEFAULT 'flight'`
 	})
 }
