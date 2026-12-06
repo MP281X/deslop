@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Function, Option, pipe} from 'effect'
+import {Array, Boolean, DateTime, Duration, Function, Option, String, pipe} from 'effect'
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
@@ -217,6 +217,11 @@ export function boardingPass(
 			name: flight.from.name,
 			time: Option.getOrElse(times.value, Function.constant(''))
 		},
+		// Italo's number already names it: "Italo 8111", never "Italo · Italo 8111".
+		headline: Boolean.match(String.startsWith(titleOf(flight), flight.airline), {
+			onFalse: () => `${flight.airline} · ${titleOf(flight)}`,
+			onTrue: () => titleOf(flight)
+		}),
 		line: `${date} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
 		note: Option.getOrUndefined(
 			pipe(

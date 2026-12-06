@@ -46,7 +46,7 @@ function place(
 export function boardingPassView(host: PhoneHost, ui: PhoneUi, screen: TripsScreen, pass: BoardingPass) {
 	const day = dayFacts(pass, pass.airportBy)
 	return [
-		ui.headline(host, {line: pass.line, title: `${pass.airline} · ${pass.flightNumber}`}),
+		ui.headline(host, {line: pass.line, title: pass.headline}),
 		...present(pass.status, state =>
 			ui.status(host, {label: state.text, presentation: 'led', tone: state.problem ?? 'identity'})
 		),

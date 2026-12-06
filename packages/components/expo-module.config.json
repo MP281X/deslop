@@ -1,4 +1,1 @@
-{
-	"platforms": ["apple"],
-	"apple": {"appDelegateSubscribers": ["SpotlightSubscriber"], "modules": ["DeslopComponentsModule"]}
-}
+{"platforms": ["apple"], "apple": {"modules": ["DeslopComponentsModule"]}}

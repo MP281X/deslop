@@ -83,7 +83,7 @@ export function boardingPassView(host: WebHost, ui: WebUi, screen: TripsScreen, 
 			.attr('aria-label', `${pass.airline} ${pass.flightNumber}`)
 			.style({...COLUMN, gap: '16px', maxWidth: '960px', width: '100%'})
 			.children(
-				ui.headline(host, {line: pass.line, title: `${pass.airline} · ${pass.flightNumber}`}),
+				ui.headline(host, {line: pass.line, title: pass.headline}),
 				...present(pass.status, state =>
 					ui.status(host, {label: state.text, presentation: 'led', tone: state.problem ?? 'identity'})
 				),

@@ -5,34 +5,14 @@ import SwiftUI
 import UIKit
 
 public class DeslopComponentsModule: Module {
-  private let spotlight = Spotlight()
-
   public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
 
     ExpoUIView(RemoteImageView.self)
     ExpoUIView(MirrorChartView.self)
-    ExpoUIView(FlightArcView.self)
-
-    Events("searchSelection")
-    OnStartObserving("searchSelection") {
-      Task { @MainActor in
-        SearchSelection.shared.observe { [weak self] path in self?.sendEvent("searchSelection", ["path": path]) }
-      }
-    }
-    OnStopObserving("searchSelection") {
-      Task { @MainActor in SearchSelection.shared.observe(nil) }
-    }
-
-    AsyncFunction("indexItems") { (entries: [SearchEntry]) in
-      try await self.spotlight.replace(entries)
-    }
 
     // Never unregistered: after an update reload the old module is destroyed after the new one registered, and would remove it.
     OnCreate {
-      ViewModifierRegistry.register("handoffItem") { params, appContext, _ in
-        try HandoffItem(from: params, appContext: appContext)
-      }
       ViewModifierRegistry.register("readingOffset") { params, appContext, dispatch in
         var offset = try ReadingOffset(from: params, appContext: appContext)
         offset.dispatch = dispatch
