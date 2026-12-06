@@ -150,7 +150,7 @@ export function listRow(
 }
 
 // A provider's logo on the neutral tile.
-export function keyTile(scheme: Scheme, provider: AiProvider) {
+function keyTile(scheme: Scheme, provider: AiProvider) {
 	return LogoTile<never>(system, {scheme, source: marks(scheme)[provider], tint: palettes[scheme].secondary})
 }
 

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Boolean, Function, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -9,7 +9,6 @@ import {hues} from '@deslop/components/styles'
 import {ListDetail} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {HardFrame} from '@deslop/components/web/header'
-import {toolbarCommands} from '@deslop/components/web/palette'
 
 import type {TripsScreen} from '#app'
 
@@ -18,7 +17,6 @@ import {Dialog} from './screen.ts'
 import {bookingSheet} from '#capture/web.ts'
 import {MARK} from '#home/screen.ts'
 import {TripsHeader, TripsHome} from '#home/web.ts'
-import {flightDestination} from '#itinerary/screen.ts'
 import {COLUMN} from '#itinerary/shared.ts'
 import {itineraryRows} from '#itinerary/web.ts'
 import type {WebHost, WebLeaf} from '#itinerary/web.ts'
@@ -120,14 +118,6 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 				toolbar: {actions: [], choose: screen.toolbar.choose}
 			}) satisfies ListOptions<WebLeaf>['detail']
 	})
-	const connection = pipe(
-		Option.all({
-			connection: Option.fromUndefinedOr(screen.board?.connection),
-			from: Option.fromUndefinedOr(screen.defaultId)
-		}),
-		Option.filter(() => screen.halfStep === undefined),
-		Option.flatMap(value => Option.fromUndefinedOr(flightDestination(screen.selection, value.connection, value.from)))
-	)
 	return host.div.class('design-bookings').children(
 		Boolean.match(screen.homeShown, {
 			onFalse: () =>
@@ -144,20 +134,10 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 					),
 					ListDetail<never, never>(host, {
 						defaultId: screen.defaultId,
-						detail: Option.getOrUndefined(
-							Option.map(Option.fromUndefinedOr(detail), panel => ({...panel, commands: Option.toArray(connection)}))
-						),
+						detail,
 						headingInBar: true,
 						list: {
 							...(quiet !== undefined && {empty: quiet}),
-							commands: [
-								...toolbarCommands(screen.toolbar, 'screen'),
-								...Array.flatMap(screen.itinerary?.directory ?? [], group =>
-									Array.flatMap(group.rows, row =>
-										Option.toArray(Option.fromUndefinedOr(flightDestination(screen.selection, row)))
-									)
-								)
-							],
 							leading: ui.image(host, {pixel: true, size: 22, source: MARK}),
 							rows: Option.match(Option.fromUndefinedOr(quiet), {
 								onNone: () =>
@@ -194,7 +174,6 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 				),
 			onTrue: () =>
 				ui.layout(host, {
-					commands: toolbarCommands(screen.toolbar, 'screen'),
 					content: TripsHome(host, ui, screen),
 					header: TripsHeader(host, screen, true, screen.home?.next),
 					sheet

@@ -3,7 +3,7 @@ import {Array, Boolean, Function, Number, Option, Predicate, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {destructiveConfirmation, sectionRows} from '@deslop/components/components'
-import type {PaletteAction, PaneRead, ToolbarAction} from '@deslop/components/model'
+import type {PaneRead, ToolbarAction} from '@deslop/components/model'
 import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 import {colors} from '@deslop/components/styles'
 import {ListDetail} from '@deslop/components/web'
@@ -15,7 +15,7 @@ import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
-import {directoryItem, listRead, noteCommands, noteRead} from './screen.ts'
+import {directoryItem, listRead, noteRead} from './screen.ts'
 
 import {ComposeSheet, NoteReader, NoteReport, components} from '#notes/web.ts'
 import type {WebHost, WebLeaf} from '#notes/web.ts'
@@ -88,21 +88,11 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 	const paste = Array.findFirst(screen.queueActions, action => action.id === 'paste')
 	// The sources the header has no glyph for, and compose with Paste in its menu.
 	const actions = [
-		...pipe(
-			screen.queueActions,
-			Array.filter(action => action.id === 'queue-options'),
-			Array.map(action => ({...action, palette: false}))
-		),
+		...Array.filter(screen.queueActions, action => action.id === 'queue-options'),
 		...pipe(
 			screen.queueActions,
 			Array.findFirst(action => action.id === 'compose'),
-			Option.map(action => ({
-				...action,
-				menu: [
-					{...action, palette: true},
-					...Option.toArray(Option.map(paste, item => ({...item, palette: screen.clipboardReady})))
-				]
-			})),
+			Option.map(action => ({...action, menu: [action, ...Option.toArray(paste)]})),
 			Option.toArray
 		)
 	] satisfies readonly ToolbarAction[]
@@ -114,7 +104,6 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 				onNone: () =>
 					Option.getOrUndefined(
 						Option.map(Option.fromUndefinedOr(screen.detail), note => ({
-							commands: noteCommands(screen),
 							content: NoteReader(h, screen, note),
 							state: {state: 'ready'} satisfies PaneRead
 						}))
@@ -182,15 +171,6 @@ export function StashPage(h: WebHost, screen: StashScreen) {
 					}
 				}),
 			list: {
-				commands: Array.map(
-					entries ?? [],
-					entry =>
-						({
-							id: `note:${entry.item.id}`,
-							label: entry.item.title,
-							press: (element, event) => screen.selection.select(element, event, entry.item.id)
-						}) satisfies PaletteAction
-				),
 				empty: Boolean.match(screen.queueNotice === 'no-match', {
 					onFalse: () => components.empty(h, {line: 'Tap to paste a link', mark: artwork.stash, press: screen.paste}),
 					onTrue: () =>

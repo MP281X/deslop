@@ -32,10 +32,6 @@ function costOf(value: number, uncertain: boolean) {
 	return usdOf(value)
 }
 
-export function payerName(payer: SpendSource) {
-	return PAYERS[payer]
-}
-
 function amounts(rows: readonly AiUsageBucket[]) {
 	const tokens = Array.getSomes(Array.map(rows, row => row.tokens))
 	return {
@@ -87,7 +83,7 @@ export function spendRows(window: AiUsageWindow) {
 	return Array.sort(
 		[
 			...groupedBy('payer', window.report.series, row =>
-				Option.some({id: row.spendSource, name: payerName(row.spendSource)})
+				Option.some({id: row.spendSource, name: PAYERS[row.spendSource]})
 			),
 			...groupedBy('app', window.report.series, row => Option.map(row.app, app => ({id: app, name: app}))),
 			...groupedBy('model', window.report.series, row => Option.map(row.model, model => ({id: model, name: model})))

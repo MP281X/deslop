@@ -26,7 +26,6 @@ import {FLIGHTS, MARK} from '#home/screen.ts'
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 import {itineraryRows, timeSheet} from '#itinerary/iphone.ts'
 import type {PhoneHost, PhoneLeaf, PhoneUi} from '#itinerary/iphone.ts'
-import {flightDestination} from '#itinerary/screen.ts'
 import {boardingPassView} from '#pass/iphone.ts'
 
 const system = expoUi(expoUiPackage.version)
@@ -179,11 +178,6 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 					detail,
 					list: {
 						...(quiet !== undefined && {empty: quiet}),
-						commands: Array.flatMap(screen.itinerary?.directory ?? [], group =>
-							Array.flatMap(group.rows, row =>
-								Option.toArray(Option.fromUndefinedOr(flightDestination(screen.selection, row)))
-							)
-						),
 						rows: Option.match(Option.fromUndefinedOr(quiet), {
 							onNone: () =>
 								Option.getOrUndefined(

@@ -71,16 +71,6 @@ function shifted(time: Duration.Duration, skew: Duration.Duration) {
 	return pipe(time, Duration.subtract(skew), Duration.max(Duration.zero))
 }
 
-// Subtract before rounding the start so short spans at modern epochs retain their duration.
-export function spanTiming(start: Duration.Duration, end: Option.Option<Duration.Duration>, skew: Duration.Duration) {
-	return {
-		duration: Option.map(end, time =>
-			pipe(Duration.subtract(time, start), Duration.max(Duration.zero), Duration.toMillis, Duration.millis)
-		),
-		start: instantOf(shifted(start, skew))
-	}
-}
-
 // Who sent a record: its service, the side it runs on, the run its process started and the release it built.
 export function senderOf(resource: Option.Option<Resource>) {
 	const attributes = pipe(
@@ -195,7 +185,15 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 					span: {
 						...group.sender,
 						attributes,
-						...spanTiming(span.startTimeUnixNano, span.endTimeUnixNano, group.skew),
+						// Subtract before rounding the start so short spans at modern epochs retain their duration.
+						duration: Option.map(span.endTimeUnixNano, time =>
+							pipe(
+								Duration.subtract(time, span.startTimeUnixNano),
+								Duration.max(Duration.zero),
+								Duration.toMillis,
+								Duration.millis
+							)
+						),
 						error: pipe(
 							span.status,
 							Option.flatMap(status => status.message),
@@ -230,6 +228,7 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 						),
 						parentSpanId: Option.map(span.parentSpanId, id => SpanId.make(String.toLowerCase(id))),
 						spanId,
+						start: instantOf(shifted(span.startTimeUnixNano, group.skew)),
 						// A span is denied when every exception event is an AuthError, or its HTTP response is 401 or 403.
 						status: Boolean.match(failed, {
 							onFalse: Function.constant('ok' as const),
