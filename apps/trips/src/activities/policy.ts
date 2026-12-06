@@ -2,8 +2,9 @@ import {Array, DateTime, Duration, Function, HashSet, Number, Option, Redacted, 
 
 import {ShowAction} from '#activities/contract.ts'
 import type {Activity, ActivityProps, Leg} from '#activities/contract.ts'
+import {dayEndOf} from '#day/shared.ts'
 import type {Flight, TravelTime} from '#flights/contract.ts'
-import {arrivalOf, cancelledOf, departureOf, gateAt, HOUR, labelled, line, routeOf, titleOf} from '#flights/shared.ts'
+import {cancelledOf, departureOf, gateAt, HOUR, labelled, line, postOf, routeOf, titleOf} from '#flights/shared.ts'
 import {autoStartOf, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 import type {AlertCategory, AlertDelivery, Device, SentAlert} from '#push/contract.ts'
@@ -104,14 +105,14 @@ export function ridingAlerts(
 
 type ActivityWindow = {end: DateTime.Utc; leg: Leg; start: DateTime.Utc}
 
-// The day's activity, from its start to three quarters of an hour after the last landing, or an hour after a cancellation was read. A day longer than ActivityKit's eight hours hands over to a second activity at a moment both can cover: the last takeoff then, or else midway, so neither runs out on a late start. Only a day longer than two activities leaves a time with neither.
+// The day's activity, from its start to a quarter of an hour after the last landing, or an hour after a cancellation was read. A day longer than ActivityKit's eight hours hands over to a second activity at a moment both can cover: the last takeoff then, or else midway, so neither runs out on a late start. Only a day longer than two activities leaves a time with neither.
 
 export function activeWindow(journey: Journey, now: DateTime.Utc, travel: readonly TravelTime[]) {
 	function covers(window: ActivityWindow) {
 		return DateTime.isLessThanOrEqualTo(window.start, now) && DateTime.isLessThan(now, window.end)
 	}
 	const start = autoStartOf(journey, travel)
-	const landed = DateTime.addDuration(arrivalOf(Array.lastNonEmpty(journey)), Duration.minutes(45))
+	const landed = dayEndOf(journey)
 	const end = pipe(
 		stepOf(journey, now, travel).flight.live,
 		Option.filter(live => live.state === 'cancelled'),
@@ -209,12 +210,12 @@ export function expiredActivities(
 // The notification that comes with an activity the server starts; iOS shows none without one.
 export function startAlert(flight: Flight, now: DateTime.Utc) {
 	return {
-		body: line([Option.some(routeOf(flight)), labelled('Gate', gateAt(flight, now).current)]),
+		body: line([Option.some(routeOf(flight)), labelled(postOf(flight), gateAt(flight, now).current)]),
 		title: titleOf(flight)
 	}
 }
 
-// A new phase, flight, gate or five more minutes of delay comes at once; anything else may wait for the phone.
+// A new phase, gate, problem or five more minutes of delay comes at once; anything else may wait for the phone.
 export function urgencyOf(props: ActivityProps) {
-	return `${props.phase}|${props.label}|${Option.getOrElse(props.gate, Function.constant(''))}|${Number.round(Duration.toMinutes(props.delay) / 5, 0)}`
+	return `${props.phase}|${Option.getOrElse(props.gate, Function.constant(''))}|${Number.round(Duration.toMinutes(props.delay) / 5, 0)}|${Array.join(Array.getSomes(Array.map(props.steps, step => step.problem)), '|')}`
 }

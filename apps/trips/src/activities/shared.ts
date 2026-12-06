@@ -2,13 +2,11 @@ import {Array, Boolean, DateTime, Duration, Function, Option, String, pipe} from
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
-import type {ActivityProps} from './contract.ts'
-
 import type {Flight, TravelTime} from '#flights/contract.ts'
 import {
 	airportByOf,
-	arrivalOf,
 	arrivalClockOf,
+	arrivalOf,
 	cancelledOf,
 	cityOf,
 	departureOf,
@@ -16,9 +14,9 @@ import {
 	labelled,
 	leaveByOf,
 	line,
+	postOf,
 	routeOf,
 	titleOf,
-	travelTo,
 	travellersLine
 } from '#flights/shared.ts'
 import {boardsAt, changeOf, delayOf, spanLabel} from '#journey/shared.ts'
@@ -77,19 +75,12 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 		{
 			onFalse: () => {
 				// A delay of a quarter of an hour or more, with its cause when the plane flying in is as late.
-				const delay = Option.filter(
-					pipe(
-						current.flight.live,
-						Option.flatMap(live => live.inboundDelay),
-						Option.map(Duration.toMinutes),
-						Option.filter(late => late >= 15),
-						Option.match({
-							onNone: () => `${delayOf(current.flight)} min late`,
-							onSome: late => `${delayOf(current.flight)} min late: the plane flying in is ${late} min late`
-						}),
-						Option.liftPredicate(() => delayOf(current.flight) >= 15 && Option.isSome(current.flight.live))
-					),
-					() => current.phase === 'leave' || current.phase === 'airport'
+				const delay = Option.liftPredicate(
+					`${delayOf(current.flight)} min late`,
+					() =>
+						delayOf(current.flight) >= 15 &&
+						Option.isSome(current.flight.live) &&
+						(current.phase === 'leave' || current.phase === 'airport')
 				)
 				return pipe(
 					current.gate.checkedAt,
@@ -169,8 +160,8 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 			...departsNote(flight),
 			gate: current.gate.current,
 			label: Boolean.match(connection, {
-				onFalse: Function.constant('Gate'),
-				onTrue: () => `Gate for ${titleOf(flight)}`
+				onFalse: () => postOf(flight),
+				onTrue: () => `${postOf(flight)} for ${titleOf(flight)}`
 			}),
 			pending: Option.isNone(current.gate.current),
 			small: line([
@@ -190,7 +181,7 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 			gate: current.gate.current,
 			label: Option.match(current.gate.current, {
 				onNone: Function.constant('Boarding'),
-				onSome: Function.constant('Boarding at gate')
+				onSome: () => `Boarding at ${String.toLowerCase(postOf(current.flight))}`
 			}),
 			note: `Lands ${arrivalClockOf(current.flight)}`,
 			noteTone: 'plain' as const,
@@ -280,44 +271,5 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 			}),
 			value: Boolean.match(cancelled, {onFalse: Function.constant('Diverted'), onTrue: Function.constant('Cancelled')})
 		}
-	}
-}
-
-export function islandOf(flight: Flight, props: ActivityProps, travel: readonly TravelTime[]) {
-	const boards = clockIn(boardsAt(flight), flight.from.timeZone)
-	if (props.phase === 'leave' || props.phase === 'airport') {
-		const airport = Option.getOrElse(flight.from.code, () => flight.from.name)
-		const heading = Boolean.match(props.phase === 'leave', {
-			onFalse: () => `${airport} by`,
-			onTrue: () => `Leave for ${airport} by`
-		})
-		return {
-			...Option.match(travelTo(flight, travel), {
-				onNone: () => ({}),
-				onSome: time => ({detail: `${spanLabel(time)} by car`})
-			}),
-			footer: `${titleOf(flight)} · boards ${boards}`,
-			title: `${heading} ${props.value}`,
-			value: props.value,
-			warning: false
-		}
-	}
-	if (props.phase !== 'gate' && props.phase !== 'boarding') return undefined
-
-	const changed = Option.filter(props.gate, () => Option.isSome(props.was))
-	const route = Option.all({from: flight.from.code, to: flight.to.code})
-	const seats = labelled(
-		'seat',
-		travellersLine(flight, traveller => traveller.seat)
-	)
-	return {
-		detail: `Boards ${boards}`,
-		footer: line([Option.filter(labelled('Gate', props.gate), () => Option.isNone(changed)), seats]),
-		title: Option.match(changed, {
-			onNone: () => line([Option.some(titleOf(flight)), Option.map(route, place => `${place.from} → ${place.to}`)]),
-			onSome: moved => `Gate changed to ${moved}`
-		}),
-		value: Option.getOrElse(props.gate, () => boards),
-		warning: Option.isSome(changed)
 	}
 }

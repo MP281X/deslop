@@ -1,54 +1,28 @@
-import {
-	Array,
-	Boolean,
-	Context,
-	DateTime,
-	Effect,
-	Function,
-	HashSet,
-	MutableHashMap,
-	Option,
-	Record,
-	Schema,
-	Stream,
-	pipe
-} from 'effect'
+import {Array, Boolean, DateTime, Function, HashSet, MutableHashMap, Option, Record, Schema, pipe} from 'effect'
 
-import {Subscription} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import type {Absent, RowData, Selection, SymbolName} from '@deslop/components/model'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
-import {
-	changeHero,
-	changeWords,
-	departureTimes,
-	heroOf,
-	inSpan,
-	nextHero,
-	significantInboundDelay,
-	troubleOf
-} from './shared.ts'
+import {changeHero, changeWords, departureTimes, heroOf, inSpan, nextHero, troubleOf} from './shared.ts'
 import type {Hero} from './shared.ts'
 
 import {dateOf, flightIndex, journeyOf, pastOf, tripsOf} from '#connections/shared.ts'
 import {PlaceCode, TravelMinutes} from '#flights/contract.ts'
-import type {Board, Flight, FlightId, FlightList, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightId, FlightList, TravelTime} from '#flights/contract.ts'
 import {
 	airborneReportExpired,
 	airportByOf,
 	arrivalClockOf,
 	arrivalOf,
-	cancelledOf,
 	cityOf,
 	departureOf,
 	gateAt,
 	labelled,
 	line,
 	routeOf,
-	titleOf,
-	travelTo
+	titleOf
 } from '#flights/shared.ts'
 import {spanLabel, stepOf} from '#journey/shared.ts'
 
@@ -166,12 +140,6 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 function directoryFlight(flight: Flight, now: DateTime.Utc, isPast: boolean) {
 	const route = `${codeOf(flight.from)} → ${codeOf(flight.to)}`
 	const problem = Option.getOrUndefined(troubleOf(flight, now))
-	const delay = pipe(
-		significantInboundDelay(flight),
-		Option.filter(() => !isPast),
-		Option.map(minutes => `◷ Inbound +${Math.floor(minutes)}m`),
-		Option.getOrUndefined
-	)
 	const entry = row(flight.id, titleOf(flight), route, undefined, {
 		muted: isPast,
 		problem: pipe(
@@ -183,15 +151,10 @@ function directoryFlight(flight: Flight, now: DateTime.Utc, isPast: boolean) {
 	})
 	return {
 		...entry,
-		inbound: Boolean.match(problem?.status === 'error', {onFalse: () => delay, onTrue: Function.constUndefined}),
 		item: {
 			...entry.item,
 			summary: Boolean.match(problem?.status === 'error', {
-				onFalse: () =>
-					Boolean.match(isPast, {
-						onFalse: () => Option.getOrUndefined(Option.liftPredicate(problem?.reason, () => delay === undefined)),
-						onTrue: () => dateOf(flight)
-					}),
+				onFalse: () => Boolean.match(isPast, {onFalse: () => problem?.reason, onTrue: () => dateOf(flight)}),
 				onTrue: () => problem?.reason
 			})
 		}
@@ -329,39 +292,3 @@ export const TravelQuestion = Schema.Struct({
 	city: Schema.String,
 	minutes: Schema.UndefinedOr(TravelMinutes)
 })
-
-export function travelQuestion(board: Board, now: DateTime.Utc, asked: readonly PlaceCode[]) {
-	return pipe(
-		flightIndex(board.flights).journeys,
-		Array.findFirst(journey =>
-			pipe(
-				journey[0].from.code,
-				Option.filter(airport => !Array.contains(asked, airport)),
-				Option.filter(() => !cancelledOf(journey[0]) && DateTime.isLessThan(now, airportByOf(journey[0]))),
-				Option.filter(() => Option.isNone(travelTo(journey[0], board.travel))),
-				Option.map(airport => ({airport, city: cityOf(journey[0].from), minutes: undefined}))
-			)
-		),
-		Option.getOrUndefined
-	)
-}
-
-// The iPhone says when it can take a question: in front, and not under another prompt.
-export class AirportPrompt extends Context.Service<AirportPrompt, {readonly ready: Effect.Effect<void>}>()(
-	'@deslop/trips/itinerary/screen/AirportPrompt'
-) {}
-
-export function travelPrompts<M>(offer: (question: TravelQuestion) => M, next?: TravelQuestion) {
-	if (next === undefined) return undefined
-	return Subscription.make('airport-travel', next.airport, () =>
-		Stream.unwrap(
-			Effect.map(
-				Effect.serviceOption(AirportPrompt),
-				Option.match({
-					onNone: () => Stream.empty,
-					onSome: host => Stream.fromEffect(Effect.as(host.ready, offer(next)))
-				})
-			)
-		)
-	)
-}

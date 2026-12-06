@@ -49,23 +49,18 @@ const STARTER = starter('xyz.mp281x.trips', 'a')
 const DEV_STARTER = starter('xyz.mp281x.trips.dev', 'b')
 const ANSWER = {channel: Option.none(), reason: Option.none(), status: 503}
 
-// A flight two hours out unless told otherwise, inside the three hours its Live Activity shows.
-function flightAt(
-	now: DateTime.Utc,
-	id: FlightId,
-	seat: Option.Option<string>,
-	timeZone = 'Europe/Rome',
-	departsIn = Duration.hours(2)
-) {
+// A flight two hours out, inside the three hours its Live Activity shows.
+function flightAt(now: DateTime.Utc, id: FlightId, seat: Option.Option<string>) {
 	return Flight.make({
 		airline: 'British Airways',
 		airlineCode: 'BA',
-		arrives: DateTime.addDuration(now, Duration.sum(departsIn, Duration.hours(1))),
+		arrives: DateTime.addDuration(now, Duration.hours(3)),
 		boardingAt: Option.none(),
-		departs: DateTime.addDuration(now, departsIn),
-		from: Schema.decodeSync(Place)({code: 'FCO', name: 'Fiumicino', timeZone}),
+		departs: DateTime.addDuration(now, Duration.hours(2)),
+		from: Schema.decodeSync(Place)({code: 'FCO', name: 'Fiumicino', timeZone: 'Europe/Rome'}),
 		id,
 		live: Option.none(),
+		mode: 'flight',
 		number: '553',
 		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}),
 		travellers: [
@@ -82,10 +77,6 @@ function flightAt(
 	})
 }
 const booked = Effect.map(DateTime.now, now => [flightAt(now, ID, Option.none())])
-// Four hours out, before its Live Activity shows, with its plan due at Rome's midday.
-const bookedAtMidday = Effect.map(DateTime.now, now => [
-	flightAt(now, ID, Option.none(), 'Europe/Rome', Duration.hours(4))
-])
 // The same flight with its gate posted just now.
 const gated = Effect.map(DateTime.now, now => [
 	Flight.make({
@@ -368,37 +359,37 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'the check-in reminder and the plan due while no phone is registered reach the first phone registered after them',
+		'a gate posted while no phone is registered reaches the first phone registered after it',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const standIn = telling()
-			const phone = {...STARTER, kind: 'alert' as const}
-			// The iPhone registers its Live Activity token first, and the round after it has no phone to tell.
-			yield* serve(folder, standIn.layer, bookedAtMidday, registered)
+			const phone = {...STARTER, kind: 'alert' as const, phone: PhoneId.make('phone-b')}
+			// The round sees the gate with no phone to tell.
+			yield* serve(folder, standIn.layer, gated, Effect.void)
 			assert.deepStrictEqual(MutableRef.get(standIn.sent), [])
 			// Notifications turned on later, the round after the registration tells what is still owed.
-			yield* serve(folder, standIn.layer, bookedAtMidday, register(phone))
-			assert.deepStrictEqual(MutableRef.get(standIn.sent), [
-				[Redacted.value(phone.token), 'Check in for BA 553'],
-				[Redacted.value(phone.token), 'BA 553 · Fiumicino → Heathrow']
-			])
+			yield* serve(folder, standIn.layer, gated, register(phone))
+			assert.deepStrictEqual(MutableRef.get(standIn.sent), [[Redacted.value(phone.token), 'BA 553 · Gate B12']])
 		})
 	)
 
 	test.effect(
-		'the check-in reminder and the plan a dead token never took reach the next phone registered',
+		'a gate a dead token never took reaches the next phone registered',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const dead = {...STARTER, kind: 'alert' as const, token: Redacted.make(ApnsToken.make(String.repeat('d', 64)))}
+			const dead = {
+				...STARTER,
+				kind: 'alert' as const,
+				phone: PhoneId.make('phone-c'),
+				token: Redacted.make(ApnsToken.make(String.repeat('d', 64)))
+			}
 			const phone = {...STARTER, kind: 'alert' as const, phone: PhoneId.make('phone-b')}
 			const standIn = telling([Redacted.value(dead.token)])
-			yield* serve(folder, standIn.layer, bookedAtMidday, register(dead))
-			yield* serve(folder, standIn.layer, bookedAtMidday, register(phone))
-			// The dead token is forgotten with the first alert it was sent, so the plan goes to no phone in the first run.
+			yield* serve(folder, standIn.layer, gated, register(dead))
+			yield* serve(folder, standIn.layer, gated, register(phone))
 			assert.deepStrictEqual(MutableRef.get(standIn.sent), [
-				[Redacted.value(dead.token), 'Check in for BA 553'],
-				[Redacted.value(phone.token), 'Check in for BA 553'],
-				[Redacted.value(phone.token), 'BA 553 · Fiumicino → Heathrow']
+				[Redacted.value(dead.token), 'BA 553 · Gate B12'],
+				[Redacted.value(phone.token), 'BA 553 · Gate B12']
 			])
 		})
 	)

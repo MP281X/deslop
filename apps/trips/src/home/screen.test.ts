@@ -1,7 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Number, Option, Schema, String} from 'effect'
-import type {Order} from 'effect'
+import {Array, DateTime, Option, Schema, String} from 'effect'
 
 import {homeOf} from './screen.ts'
 
@@ -34,6 +33,7 @@ function flight(id: string, route: {from: Place; to: Place}, departs: DateTime.U
 		from: route.from,
 		id: FlightId.make(id),
 		live: Option.none(),
+		mode: 'flight',
 		number: '1726',
 		to: route.to,
 		travellers
@@ -43,80 +43,70 @@ function flight(id: string, route: {from: Place; to: Place}, departs: DateTime.U
 const NOW = at(4, '15:33')
 const NEXT = flight('11111111-0d0a-4a5e-9d8f-5b2a1c3d4e5f', {from: ZURICH, to: ROME}, at(4, '17:20'), [SEATED])
 const LATER = flight('22222222-0d0a-4a5e-9d8f-5b2a1c3d4e5f', {from: ROME, to: ZURICH}, at(7, '08:05'), [])
-const CANCELLED = flight('44444444-0d0a-4a5e-9d8f-5b2a1c3d4e5f', {from: ZURICH, to: ROME}, at(4, '16:10'), [
+const CANCELLED = flight('44444444-0d0a-4a5e-9d8f-5b2a1c3d4e5f', {from: ZURICH, to: ROME}, at(6, '16:10'), [
 	Traveller.make({...SEATED, status: 'cancelled'})
 ])
 const GONE = flight('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f', {from: ZURICH, to: ROME}, at(1, '08:05'), [])
+const TRAVEL = [TravelTime.make({airport: PlaceCode.make('ZRH'), minutes: 40})]
 
 function nextAt(minutesBefore: number) {
-	return homeOf([NEXT], DateTime.add(NEXT.departs, {minutes: -minutesBefore}), true, []).next
+	return homeOf([NEXT], DateTime.add(NEXT.departs, {minutes: -minutesBefore}), true, [])
 }
 
-function rises(values: readonly number[], order: Order.Order<number>) {
-	return Array.every(values, (value, index) => index === 0 || order(values[index - 1] ?? 0, value) <= 0)
-}
-
-it('puts the next flight first and the flights after it, soonest first, as days to go', () => {
-	const home = homeOf([GONE, LATER, NEXT], NOW, true, [])
+it('lists the coming day step by step, the next one current, then the legs after it and those of the last thirty days', () => {
+	const home = homeOf([GONE, LATER, NEXT], NOW, true, TRAVEL)
 	assert.deepStrictEqual(
-		[home.next?.departure.code, home.next?.arrival.code, home.next?.label, home.next?.seat, home.next?.gate],
-		['ZRH', 'FCO', '1h 35m · LX 1726', '14A', undefined]
+		Array.map(home.day ?? [], row => [row.time, row.glyph, row.text, row.current]),
+		[
+			['16:40', 'car.fill', 'Leave · 40 min drive', true],
+			['17:20', 'checkmark.shield.fill', 'At Zurich', false],
+			['17:50', 'door.left.hand.open', 'Boards · 14A', false],
+			['18:20', 'airplane.departure', 'LX 1726 to Rome', false],
+			['19:55', 'airplane.arrival', 'Fiumicino', false]
+		]
 	)
 	assert.deepStrictEqual(
-		Array.map(home.later, row => [row.route, row.when, row.flight, row.left]),
-		[['FCO → ZRH', 'Mon 7 Dec · 09:05', 'LX 1726', '3 days']]
+		Array.map(home.later, row => [row.route, row.date, row.clock, row.line]),
+		[['FCO → ZRH', '7 Dec', '09:05', 'LX 1726']]
 	)
 	assert.deepStrictEqual(
-		Array.map(home.past, row => [row.route, row.left]),
-		[['ZRH → FCO', '3 days ago']]
+		Array.map(home.past, row => [row.route, row.date]),
+		[['ZRH → FCO', '1 Dec']]
 	)
 })
 
-it('shows the next flight still going and keeps a cancelled one listed as cancelled', () => {
+it('keeps a cancelled leg listed as cancelled', () => {
 	const home = homeOf([CANCELLED, NEXT, LATER], NOW, true, [])
 	assert.strictEqual(home.next?.id, NEXT.id)
 	assert.deepStrictEqual(
-		Array.map(home.later, row => [row.id, row.left]),
+		Array.map(home.later, row => [row.id, row.date]),
 		[
 			[CANCELLED.id, 'Cancelled'],
-			[LATER.id, '3 days']
+			[LATER.id, '7 Dec']
 		]
 	)
 })
 
-it('keeps hidden details off the next flight, and an empty board empty', () => {
+it('keeps hidden details off the next leg, and an empty board empty', () => {
 	assert.strictEqual(homeOf([NEXT], NOW, false, []).next?.seat, undefined)
-	assert.deepStrictEqual(homeOf([], NOW, true, []), {later: [], next: undefined, past: []})
+	assert.deepStrictEqual(homeOf([], NOW, true, []), {day: undefined, fill: 0, later: [], next: undefined, past: []})
 })
 
 function stepAt(now: string, saved: readonly TravelTime[]) {
-	const fact = homeOf([NEXT], at(4, now), true, saved).next?.step
-	return [fact?.label, fact?.symbol, fact?.value]
+	const step = homeOf([NEXT], at(4, now), true, saved).next?.step
+	return [step?.label, step?.value]
 }
 
-it('shows the way to the airport as the third fact until he is there, then the walk to boarding', () => {
-	const travel = [TravelTime.make({airport: PlaceCode.make('ZRH'), minutes: 40})]
-	assert.deepStrictEqual(stepAt('15:33', travel), ['Leave by', 'car.fill', '16:40'])
-	assert.deepStrictEqual(stepAt('15:33', []), ['Airport by', 'car.fill', '17:20'])
-	assert.deepStrictEqual(stepAt('15:50', travel), ['Airport by', 'car.fill', '17:20'])
-	assert.deepStrictEqual(stepAt('16:30', travel), ['Boards', 'figure.walk.departure', '17:50'])
-	assert.strictEqual(homeOf([NEXT], at(4, '15:33'), true, travel).next?.boarding, '17:50')
+it('heads the web with the way to the airport until he is there, then boarding', () => {
+	assert.deepStrictEqual(stepAt('15:33', TRAVEL), ['Leave · 40 min drive', '16:40'])
+	assert.deepStrictEqual(stepAt('15:33', []), ['At Zurich', '17:20'])
+	assert.deepStrictEqual(stepAt('15:50', TRAVEL), ['At Zurich', '17:20'])
+	assert.deepStrictEqual(stepAt('16:30', TRAVEL), ['Boards', '17:50'])
 })
 
-it('fills the ring as takeoff nears and moves the plane along the arc', () => {
-	assert.isTrue(
-		rises(
-			Array.map([3000, 600, 5, 0, -30], minutes => nextAt(minutes)?.fill ?? 0),
-			Number.Order
-		)
-	)
-	assert.strictEqual(nextAt(-60)?.fill, 1)
-	assert.strictEqual(nextAt(60 * 24 * 9)?.fill, 0)
-	assert.isTrue(
-		rises(
-			Array.map([3000, 5, -30, -90], minutes => nextAt(minutes)?.progress ?? 0),
-			Number.Order
-		)
-	)
-	assert.isAtMost(nextAt(-100)?.progress ?? 1, 0.92)
+it('fills the ring as the first departure nears', () => {
+	const fills = Array.map([3000, 600, 5, 0], minutes => nextAt(minutes).fill)
+	assert.isTrue(Array.every(fills, (fill, index) => index === 0 || (fills[index - 1] ?? 0) <= fill))
+	assert.strictEqual(nextAt(0).fill, 1)
+	assert.strictEqual(nextAt(60 * 24 * 9).fill, 0)
 })

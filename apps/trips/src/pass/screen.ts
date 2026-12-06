@@ -3,7 +3,7 @@ import {Array, Boolean, DateTime, Duration, Function, Option, pipe} from 'effect
 import {clockIn} from '@deslop/runtime/shared/format'
 
 import {dateOf} from '#connections/shared.ts'
-import type {Flight, FlightList, FlightPhase, TrackingState, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightList, FlightPhase, TravelTime} from '#flights/contract.ts'
 import {
 	airportByOf,
 	arrivalClockOf,
@@ -13,26 +13,17 @@ import {
 	gateAt,
 	labelled,
 	line,
+	postOf,
 	routeOf,
 	titleOf,
 	travelLabel,
-	travelTo,
-	travellersLine
+	travellersLine,
+	travelTo
 } from '#flights/shared.ts'
 import {codeOf, dayAt, movedOf, row} from '#itinerary/screen.ts'
-import {changeWords, departureTimes, inSpan, movedFrom, significantInboundDelay, troubleOf} from '#itinerary/shared.ts'
+import {changeWords, departureTimes, inSpan, movedFrom, troubleOf} from '#itinerary/shared.ts'
 import type {Hero} from '#itinerary/shared.ts'
 import {boardsAt, delayOf, spanLabel, stepOf} from '#journey/shared.ts'
-
-const INBOUND_STATES: Record<TrackingState, string> = {
-	airborne: 'In flight',
-	arrived: 'Arrived',
-	cancelled: 'Cancelled',
-	departed: 'Taxiing',
-	diverted: 'Diverted',
-	landed: 'Landed',
-	scheduled: 'Scheduled'
-}
 
 const PASS_PHASES: Partial<Record<FlightPhase, string>> = {
 	airborne: 'In the air',
@@ -42,7 +33,7 @@ const PASS_PHASES: Partial<Record<FlightPhase, string>> = {
 
 export type BoardingPass = ReturnType<typeof boardingPass>
 
-// What the day asks of the traveller as plain facts: when to be at the airport (the one the screen shows), boarding, then the terminal, gate and seat; and a plane flying in late, which is not a fact but a warning.
+// What the day asks of the traveller as plain facts: when to be at the airport (the one the screen shows), boarding, then the terminal, gate and seat.
 export function dayFacts(pass: BoardingPass, airport: BoardingPass['airportBy']) {
 	return {
 		facts: [
@@ -62,8 +53,7 @@ export function dayFacts(pass: BoardingPass, airport: BoardingPass['airportBy'])
 				)
 			},
 			...pass.facts
-		],
-		late: Option.toArray(Option.fromUndefinedOr(pass.late))
+		]
 	}
 }
 
@@ -95,13 +85,12 @@ export function boardingPass(
 	const aircraft = Option.flatMap(flight.live, live => live.aircraft)
 	const boarded = Option.flatMap(flight.boardingAt, booked => movedFrom(booked, boarding, flight.from.timeZone))
 	const drive = travelTo(flight, travel)
-	const late = Option.filter(significantInboundDelay(flight), () => day.toAirport)
 	const problem = troubleOf(flight, now)
 	const times = departureTimes(flight)
 	const lands = movedFrom(flight.arrives, arrivalOf(flight), flight.to.timeZone)
 	const facts = [
 		{label: 'Terminal', value: terminal},
-		{label: 'Gate', value: gate},
+		{label: postOf(flight), value: gate},
 		...Option.toArray(Option.liftPredicate({label: 'Seat', value: seats}, () => privateDetails)),
 		...Option.toArray(Option.liftPredicate({label: 'Group', value: groups}, () => privateDetails))
 	]
@@ -210,32 +199,6 @@ export function boardingPass(
 			name: flight.from.name,
 			time: Option.getOrElse(times.value, Function.constant(''))
 		},
-		incoming: Option.getOrUndefined(
-			pipe(
-				flight.live,
-				Option.flatMap(live => Option.fromUndefinedOr(live.inbound)),
-				Option.map(incoming =>
-					row(
-						'incoming-aircraft',
-						'Incoming aircraft',
-						`${incoming.from} → ${incoming.to} · ${INBOUND_STATES[incoming.state]}`,
-						pipe(
-							incoming.arrival,
-							Option.filter(() => Option.contains(flight.from.code, incoming.to)),
-							Option.map(at =>
-								Boolean.match(incoming.state === 'arrived', {
-									onFalse: () => `ETA ${clockIn(at, flight.from.timeZone)}`,
-									onTrue: () => clockIn(at, flight.from.timeZone)
-								})
-							),
-							Option.getOrUndefined
-						),
-						{glyph: 'airplane.arrival'}
-					)
-				)
-			)
-		),
-		late: Option.getOrUndefined(Option.map(late, minutes => `Plane flying in ${minutes} min late`)),
 		line: `${date} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
 		note: Option.getOrUndefined(
 			pipe(

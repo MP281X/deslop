@@ -22,7 +22,6 @@ import {
 } from '#flights/contract.ts'
 import {ImportIntent, TicketSelection} from '#flights/screen.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
-import {trackerLayer} from '#tracking/screen.ts'
 
 type Action = typeof Action.Type
 
@@ -228,8 +227,7 @@ function routeDepth(route: TripsRoute) {
 // Returning from the list to the home goes back in history when the home is the page before it.
 export const navigation = workspaceNavigation(TripsRoute, routeDepth, previous => routeDepth(previous) === 0)
 
-export const layerTrips = pipe(
+export const layerTrips = Layer.provideMerge(
 	Layer.mergeAll(Run.layer, ImportBooking.layer, ReadClipboard.layer, Reload.layer, OpenUrl.layer, CloseFlight.layer),
-	Layer.merge(trackerLayer(TripsReads)),
-	Layer.provideMerge(TripsReads.layer)
+	TripsReads.layer
 )

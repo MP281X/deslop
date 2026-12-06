@@ -34,16 +34,6 @@ const ProblemStatus = Schema.Literals(['error', 'warning'])
 
 export type ListProblem = {reason: string; status: ProblemStatus}
 
-// A plane flying in at least fifteen minutes late is worth calling out.
-export function significantInboundDelay(flight: Flight) {
-	return pipe(
-		flight.live,
-		Option.flatMap(live => live.inboundDelay),
-		Option.map(Duration.toMinutes),
-		Option.filter(minutes => minutes >= 15)
-	)
-}
-
 // "in 25 min", "in 1h 15m", or "in 3 days" from a day out.
 export function inSpan(span: Duration.Duration) {
 	const hours = Duration.toHours(span)
@@ -226,13 +216,7 @@ export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
 				at: departureOf(flight),
 				brief: Option.none<string>(),
 				gate: Option.none<string>(),
-				problem: Option.orElse(troubleOf(flight, now), () =>
-					pipe(
-						significantInboundDelay(flight),
-						Option.filter(() => DateTime.isLessThan(now, boardsAt(flight))),
-						Option.map(late => ({reason: `Plane flying in ${late} min late`, status: 'warning'}) satisfies ListProblem)
-					)
-				),
+				problem: troubleOf(flight, now),
 				time: clockIn(departureOf(flight), flight.from.timeZone),
 				title: `${titleOf(flight)} departs ${cityOf(flight.from)}`,
 				was: movedFrom(flight.departs, departureOf(flight), flight.from.timeZone)

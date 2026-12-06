@@ -18,7 +18,7 @@ import {pushSessions} from './sessions.ts'
 
 import {announced, perDevice, unannouncedDevices} from '#activities/policy.ts'
 import type {FlightsError} from '#flights/contract.ts'
-import {FlightId, Place} from '#flights/contract.ts'
+import {FlightId} from '#flights/contract.ts'
 
 export function asPushError(message: string) {
 	return Effect.mapError(
@@ -144,18 +144,9 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 		const alertDevices = Effect.map(devices, rows => Array.filter(rows, device => device.kind === 'alert'))
 
 		const notify = Effect.fnUntraced(function* (device: Device, alert: Alert, row: Omit<DeviceReceipt, 'token'>) {
-			const directions = yield* Effect.transposeOption(
-				Option.map(Option.fromUndefinedOr(alert.directions), Schema.encodeEffect(Place))
-			)
 			const body = {
-				aps: {
-					alert: {body: alert.body, title: alert.title},
-					sound: 'default',
-					'thread-id': row.flightId,
-					// The iPhone's Directions and Uber actions use the place beside the notification.
-					...Option.match(directions, {onNone: () => ({}), onSome: () => ({category: 'leave'})})
-				},
-				body: {flightId: row.flightId, ...Option.match(directions, {onNone: () => ({}), onSome: place => ({place})})}
+				aps: {alert: {body: alert.body, title: alert.title}, sound: 'default', 'thread-id': row.flightId},
+				body: {flightId: row.flightId}
 			}
 			const receipt = {...row, token: device.token}
 			const rejected = {

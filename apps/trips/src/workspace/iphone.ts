@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Schema} from 'effect'
+import {Array, Boolean, Function, Option} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {View} from 'effect/ui'
@@ -10,6 +10,7 @@ import {nativeComponents} from '@deslop/components/native/components'
 import {DuoDisplay, Hinge} from '@deslop/components/native/duo'
 import {expoUi, hosted, systemRow} from '@deslop/components/native/expo-ui'
 import {unavailable} from '@deslop/components/native/navigation'
+import {pulling} from '@deslop/components/native/refresh'
 import {Row} from '@deslop/components/native/swipe'
 import {NativeTheme} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
@@ -20,10 +21,8 @@ import type {TripsScreen} from '#app'
 import {Dialog} from './screen.ts'
 
 import {bookingSheet} from '#capture/iphone.ts'
-import {FlightId} from '#flights/contract.ts'
 import {TripsBoard} from '#home/iphone.ts'
 import {FLIGHTS, MARK} from '#home/screen.ts'
-import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 import {itineraryRows, timeSheet} from '#itinerary/iphone.ts'
 import type {PhoneHost, PhoneLeaf, PhoneUi} from '#itinerary/iphone.ts'
 import {boardingPassView} from '#pass/iphone.ts'
@@ -31,7 +30,7 @@ import {boardingPassView} from '#pass/iphone.ts'
 const system = expoUi(expoUiPackage.version)
 
 // The page for the screen the Duo gives it: the home, or every flight beside the one open.
-export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin: string) {
+export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 	return NativeTheme(host, scheme => {
 		const accent = palettes[scheme].accent.trips
 		const components = nativeComponents<never>({hue: hues.trips, scheme})
@@ -72,9 +71,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 					return View.build(host.view.style({flex: 1}), [Hinge<never>(system, pose), problem])
 				}
 
-				const alert =
-					Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined}) ??
-					screen.tracker.notice
+				const alert = Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined})
 				const message = alert ?? screen.importNotice
 				const sheet = Option.match(Option.fromUndefinedOr(screen.dialog), {
 					onNone: () =>
@@ -246,15 +243,9 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 											'ticket'
 										)
 									}),
-								...(!options.sheet.open &&
-									screen.board !== undefined &&
-									Schema.is(FlightId)(options.selection.id) && {
-										handoff: {
-											title: screen.board.title,
-											url: appOrigin + TripsRoute.print(flightRoute(options.selection.id))
-										}
-									}),
-								...(screen.tracker.enabled && options.list.state.state !== 'loading' && {refresh: screen.tracker}),
+								// A pull reads the board again, nothing more.
+								...(!screen.local &&
+									options.list.state.state !== 'loading' && {refresh: pulling(screen.pull, screen.pulling)}),
 								scrollRows: true
 							}),
 						onTrue: () =>

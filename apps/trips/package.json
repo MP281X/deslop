@@ -24,6 +24,7 @@
 		"#capture/*": "./src/capture/*",
 		"#connections/*": "./src/connections/*",
 		"#contracts": "./src/contracts.ts",
+		"#day/*": "./src/day/*",
 		"#flights/*": "./src/flights/*",
 		"#home/*": "./src/home/*",
 		"#itinerary/*": "./src/itinerary/*",

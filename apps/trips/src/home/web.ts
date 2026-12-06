@@ -4,11 +4,8 @@ import type {View} from 'effect/ui'
 
 import {systemTextColor} from '@deslop/components/system-colors'
 import {Notice} from '@deslop/components/web'
-import {FlightArc} from '@deslop/components/web/arc'
 import {BoardCells, BoardNote, BoardPanel} from '@deslop/components/web/board'
 import {HardHeader} from '@deslop/components/web/header'
-import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
-import {LogoTile} from '@deslop/components/web/tile'
 
 import type {TripsScreen} from '#app'
 
@@ -19,8 +16,6 @@ import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 import type {WebHost, WebUi} from '#itinerary/web.ts'
 
 const NONE = '—'
-// The arc's link shows only the arc.
-const PLAIN = {color: 'inherit', cursor: 'pointer', display: 'block', textDecoration: 'none', width: '100%'}
 const TINT = `light-dark(${systemTextColor('light', ACCENT)}, ${systemTextColor('dark', ACCENT)})`
 
 // The page's body under its header: the board's plane, scrolling.
@@ -38,7 +33,7 @@ export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next
 	})
 	return HardHeader(h, {
 		figures: [
-			{label: 'Gate', value: next?.gate ?? NONE},
+			{label: next?.gateLabel ?? 'Gate', value: next?.gate ?? NONE},
 			{label: 'Seat', value: next?.seat ?? NONE},
 			{label: fact.label, value: fact.value ?? NONE}
 		],
@@ -74,7 +69,7 @@ export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next
 	})
 }
 
-// The next flight with its route as an arc, then the flights after it or the past ones as full-width link rows; the header goes above it in the page's frame.
+// The day as one row a step, what is done faded and the next one marked, then the legs after it or the past ones as full-width link rows; the header goes above it in the page's frame.
 export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 	const home = screen.home
 	if (home === undefined) {
@@ -82,16 +77,17 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 			h,
 			h.progress
 				.key('loading')
-				.attr('aria-label', 'Loading flights')
+				.attr('aria-label', 'Loading trips')
 				.style({accentColor: TINT, margin: '12px', width: 'calc(100% - 24px)'})
 		)
 	}
-	const shown = Boolean.match(screen.when === 'upcoming', {onFalse: () => home.past, onTrue: () => home.later})
+	const upcoming = screen.when === 'upcoming'
+	const shown = Boolean.match(upcoming, {onFalse: () => home.past, onTrue: () => home.later})
 	return Content(h, [
 		...Array.map(
 			Option.toArray(
 				Boolean.match(screen.local, {
-					onFalse: () => Option.liftPredicate('Couldn’t refresh flights', () => screen.stale),
+					onFalse: () => Option.liftPredicate('Couldn’t refresh trips', () => screen.stale),
 					onTrue: Function.constant(Option.some('Last known board · Not current'))
 				})
 			),
@@ -102,25 +98,31 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 					Boolean.match(screen.local || screen.stale, {onFalse: Function.constUndefined, onTrue: () => screen.reload})
 				)
 		),
-		screen.when === 'upcoming' &&
-			home.next !== undefined &&
+		upcoming &&
+			home.day !== undefined &&
 			BoardPanel(
 				h,
-				'next',
-				screen.selection
-					.select(RowLink(h, TripsRoute.print(flightRoute(home.next.id))).style(PLAIN), ROW_OPEN, home.next.id)
-					.attr('aria-label', `${home.next.departure.code} to ${home.next.arrival.code}, ${home.next.label}`)
-					.children(
-						FlightArc(h, {
-							arrival: home.next.arrival,
-							departure: home.next.departure,
-							label: home.next.label,
-							progress: home.next.progress
-						})
+				'day',
+				h.ol.class('trips-day').children(
+					Array.map(home.day, row =>
+						h.li
+							.key(row.key)
+							.style({
+								opacity: Boolean.match(row.done, {onFalse: Function.constant('1'), onTrue: Function.constant('0.4')})
+							})
+							.children(
+								ui.row(h, {
+									active: row.current,
+									href: TripsRoute.print(flightRoute(row.id)),
+									item: {id: row.key, line: row.time, title: row.text},
+									select: (el, event) => screen.selection.select(el, event, row.id)
+								})
+							)
 					)
+				)
 			),
-		screen.when === 'upcoming' && home.next === undefined && BoardNote(h, 'upcoming', 'No upcoming flights'),
-		screen.when === 'past' && Array.isReadonlyArrayEmpty(shown) && BoardNote(h, 'past', 'No past flights'),
+		upcoming && home.day === undefined && BoardNote(h, 'upcoming', 'No upcoming trips'),
+		!upcoming && Array.isReadonlyArrayEmpty(shown) && BoardNote(h, 'past', 'No past trips'),
 		BoardCells(
 			h,
 			Array.map(shown, row =>
@@ -129,11 +131,9 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 					.children(
 						ui.row(h, {
 							active: false,
-							cover: LogoTile(h, {symbol: 'airplane', tint: TINT}),
 							href: TripsRoute.print(flightRoute(row.id)),
-							item: {id: row.id, line: `${row.when} · ${row.flight}`, title: row.route},
-							select: (el, event) => screen.selection.select(el, event, row.id),
-							trailing: h.span.style({color: TINT, fontWeight: '700'}).children(row.left)
+							item: {id: row.id, line: `${row.line} · ${row.date}`, title: `${row.route} · ${row.clock}`},
+							select: (el, event) => screen.selection.select(el, event, row.id)
 						})
 					)
 			)

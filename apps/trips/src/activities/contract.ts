@@ -4,58 +4,58 @@ import {Model} from 'effect/schema'
 
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {DurationFromMinutes, FlightId, FlightPhase, Segment} from '#flights/contract.ts'
+import {DurationFromMinutes, FlightId, FlightPhase} from '#flights/contract.ts'
 import {Device, PhoneId} from '#push/contract.ts'
 
-export type Tone = typeof Tone.Type
-export const Tone = Schema.Literals(['good', 'warn', 'bad', 'info', 'plain'])
+// The symbols a step is drawn with, white on the Live Activity and in the day's list.
+export type Glyph = typeof Glyph.Type
+export const Glyph = Schema.Literals([
+	'airplane',
+	'airplane.arrival',
+	'airplane.departure',
+	'car.fill',
+	'checkmark.shield.fill',
+	'door.left.hand.open',
+	'exclamationmark.triangle.fill',
+	'figure.walk',
+	'train.side.front.car'
+])
 
-// What the day's one Live Activity shows, already worded: the widget runtime renders it without logic of its own, and ActivityKit allows 4 KB per update. Two fields never move, what to do on the left and the time left on the right, over the bar and one line of small print.
+// What the day's one Live Activity shows: every step of the day with its moment, and the day as one line. The phone picks the step whose moment is next and counts down to it, so the countdown and the line keep running offline; an update only changes times, gates, platforms and problems. ActivityKit allows 4 KB per update.
 export type ActivityProps = typeof ActivityProps.Type
 export const ActivityProps = Schema.Struct({
-	// The deadline the ring and the time left count down to, from `since`; none once nothing is left to wait for.
-	deadline: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
 	delay: DurationFromMinutes,
-	// The island's leading slot: the gate, or a symbol while there is none.
+	// Once every step passed: where the day ended and when the activity ends.
+	done: Schema.Struct({
+		big: Schema.String,
+		corner: Schema.String,
+		glyph: Glyph,
+		side: Schema.String,
+		verb: Schema.String
+	}),
 	gate: Schema.OptionFromOptionalKey(Schema.String),
-	// The compact and expanded island share these words on the ground.
-	island: Schema.optionalKey(
-		Schema.Struct({
-			detail: Schema.optionalKey(Schema.String),
-			footer: Schema.String,
-			title: Schema.String,
-			value: Schema.String,
-			warning: Schema.Boolean
-		})
-	),
-	label: Schema.String,
-	note: Schema.String,
-	noteTone: Tone,
-	noteWas: Schema.OptionFromOptionalKey(Schema.String),
-	// A placeholder value, such as a gate not yet posted, drawn faint.
-	pending: Schema.Boolean,
+	line: Schema.Struct({
+		end: DateTimeUtcFromFiniteMillis,
+		marks: Schema.Array(Schema.Struct({at: DateTimeUtcFromFiniteMillis, label: Schema.String})),
+		parts: Schema.Array(
+			Schema.Struct({from: DateTimeUtcFromFiniteMillis, moving: Schema.Boolean, to: DateTimeUtcFromFiniteMillis})
+		),
+		start: DateTimeUtcFromFiniteMillis,
+		ticks: Schema.Array(DateTimeUtcFromFiniteMillis)
+	}),
+	// Where the day stood when the server last looked, which makes a change urgent.
 	phase: FlightPhase,
-	problem: Schema.OptionFromOptionalKey(Schema.String),
-	segment: Segment,
-	// The bar's current part fills from `segmentSince` to `segmentUntil`.
-	segmentSince: DateTimeUtcFromFiniteMillis,
-	segmentUntil: DateTimeUtcFromFiniteMillis,
-	since: DateTimeUtcFromFiniteMillis,
-	small: Schema.String,
-	symbol: Schema.Literals([
-		'airplane',
-		'airplane.arrival',
-		'airplane.departure',
-		'car.fill',
-		'exclamationmark.triangle.fill'
-	]),
-	// The ring turns the warning colour while the small print names a problem.
-	tone: Tone,
-	until: Schema.String,
-	// What `until` shows in place of a countdown once there is no deadline.
-	untilValue: Schema.String,
-	value: Schema.String,
-	was: Schema.OptionFromOptionalKey(Schema.String)
+	steps: Schema.Array(
+		Schema.Struct({
+			at: DateTimeUtcFromFiniteMillis,
+			corner: Schema.String,
+			cornerWarn: Schema.Boolean,
+			glyph: Glyph,
+			problem: Schema.OptionFromOptionalKey(Schema.String),
+			side: Schema.String,
+			verb: Schema.String
+		})
+	)
 })
 
 // A day longer than a Live Activity may live gets one activity for its start and another for the rest.

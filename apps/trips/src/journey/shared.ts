@@ -17,7 +17,6 @@ import {
 	bookedOf,
 	cityOf,
 	directionsTo,
-	rideTo,
 	travelOptions,
 	travelTo
 } from '#flights/shared.ts'
@@ -251,11 +250,7 @@ export function airportTime(flight: Flight, travel: readonly TravelTime[]) {
 				city: cityOf(flight.from),
 				directions: Boolean.match(booked, {onFalse: Function.constUndefined, onTrue: () => directionsTo(flight.from)}),
 				minutes: saved,
-				options: travelOptions(saved),
-				ride: Boolean.match(booked, {
-					onFalse: Function.constUndefined,
-					onTrue: () => Option.getOrUndefined(rideTo(flight.from))
-				})
+				options: travelOptions(saved)
 			}
 		})
 	)

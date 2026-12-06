@@ -80,11 +80,9 @@ export function boardingPassView(host: WebHost, ui: WebUi, screen: TripsScreen, 
 					airport(host, ui, pass.to, END)
 				]),
 				...ui.facts(host, {values: day.facts}),
-				...Array.map(day.late, reason => ui.status(host, {label: reason, presentation: 'led', tone: 'warning'})),
 				...present(pass.aircraft, name => ui.caption(host, name)),
 				...present(pass.note, note => ui.caption(host, note)),
 				...Boolean.match(pass.toAirport, {onFalse: Array.empty, onTrue: () => travelNotice(host, ui, screen)}),
-				...present(pass.incoming, found => flightRow(host, ui, screen, found, {wide: false})),
 				...present(pass.connection, found =>
 					section(host, ui, 'Then', [flightRow(host, ui, screen, found, {connection: true, wide: false})])
 				),

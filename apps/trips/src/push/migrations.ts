@@ -1,8 +1,6 @@
-import {DateTime, Duration, Effect, Option, Schema} from 'effect'
+import {DateTime, Effect} from 'effect'
 
 import {SqlClient} from 'effect/sql'
-
-import {ActivityProps, ActivityPropsJson} from '#activities/contract.ts'
 
 // One statement per SQL call, since SQLite runs only the first statement of a string.
 export const migrations = {
@@ -130,39 +128,14 @@ export const migrations = {
 			) STRICT
 		`
 	}),
-	// One activity follows the whole day, and the props of a flight's activity no longer decode: each running one, and each whose end is still owed, ends on the phone with a last frame in the new shape, and the day's activity starts afresh.
+	// One activity follows the whole day, and the props of a flight's activity no longer decode: each running one and each whose end is still owed has its channel deleted, and the day's activity starts afresh.
 	'0011_day_activities': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const now = yield* DateTime.now
-		const ended = yield* Schema.encodeEffect(ActivityPropsJson)(
-			ActivityProps.make({
-				deadline: Option.none(),
-				delay: Duration.zero,
-				gate: Option.none(),
-				label: 'Live Activity',
-				note: '',
-				noteTone: 'plain',
-				noteWas: Option.none(),
-				pending: false,
-				phase: 'landed',
-				problem: Option.none(),
-				segment: 3,
-				segmentSince: now,
-				segmentUntil: now,
-				since: now,
-				small: '',
-				symbol: 'airplane',
-				tone: 'plain',
-				until: '',
-				untilValue: '',
-				value: 'Ended',
-				was: Option.none()
-			})
-		)
-		yield* sql`UPDATE retirements SET props = ${ended} WHERE props IS NOT NULL`
+		yield* sql`UPDATE retirements SET props = NULL`
 		yield* sql`
 			INSERT INTO retirements (channel, bundle, props, retiredAt)
-			SELECT channel, bundle, ${ended}, ${DateTime.toEpochMillis(now)} FROM activities WHERE endedAt IS NULL
+			SELECT channel, bundle, NULL, ${DateTime.toEpochMillis(now)} FROM activities WHERE endedAt IS NULL
 			ON CONFLICT (channel) DO NOTHING
 		`
 		yield* sql`DELETE FROM activities`
@@ -197,5 +170,22 @@ export const migrations = {
 			ON CONFLICT (channel) DO NOTHING
 		`
 		yield* sql`DELETE FROM activities WHERE endedAt IS NULL`
+	}),
+	// The activity carries the whole day as steps and a line, so no saved frame decodes: each channel is deleted and the day starts afresh. Check-in, plan and leave-now notifications are no longer sent, so their records go.
+	'0014_day_line': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		const now = DateTime.toEpochMillis(yield* DateTime.now)
+		yield* sql`UPDATE retirements SET props = NULL`
+		yield* sql`
+			INSERT INTO retirements (bundle, channel, props, retiredAt)
+			SELECT bundle, channel, NULL, ${now} FROM activities WHERE endedAt IS NULL
+			ON CONFLICT (channel) DO NOTHING
+		`
+		yield* sql`DELETE FROM activities`
+		yield* Effect.forEach(
+			['sent_alerts', 'deliveries', 'abandoned_alerts'],
+			table => sql`DELETE FROM ${sql(table)} WHERE category IN ('checkin', 'closing', 'plan', 'leave')`,
+			{concurrency: 1, discard: true}
+		)
 	})
 }

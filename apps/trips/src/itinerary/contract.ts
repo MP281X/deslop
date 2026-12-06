@@ -57,6 +57,7 @@ const KeptFlight = Flight.json.mapFields(fields => ({
 	from: fields.from,
 	id: fields.id,
 	live: fields.live,
+	mode: fields.mode,
 	number: fields.number,
 	to: fields.to
 }))
@@ -85,6 +86,7 @@ export function savedTrips(board: Board): SavedTrips {
 				from: flight.from,
 				id: flight.id,
 				live: Option.map(flight.live, live => ({...live, providerId: Option.none()})),
+				mode: flight.mode,
 				number: flight.number,
 				to: flight.to
 			})),

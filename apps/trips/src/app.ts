@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, HashMap, Match, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, Boolean, DateTime, Function, HashMap, Match, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -27,7 +27,6 @@ import {
 	Dialog,
 	Message,
 	ownerOf,
-	offerAirport,
 	definition,
 	update,
 	airportActions,
@@ -36,18 +35,16 @@ import {
 } from './workspace/screen.ts'
 
 import {TravelTime} from '#flights/contract.ts'
-import type {FlightId} from '#flights/contract.ts'
 import {bookingFile, emptyBooking, hasDraft, shownBoard} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
 import {FLIGHTS, When, homeOf} from '#home/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import type {TravelQuestion} from '#itinerary/screen.ts'
-import {itinerary, travelPrompts} from '#itinerary/screen.ts'
+import {itinerary} from '#itinerary/screen.ts'
 import {nextBoardOf} from '#itinerary/shared.ts'
 import {airportTime, chosenMinutes} from '#journey/shared.ts'
-import type {TrackerPull} from '#tracking/screen.ts'
-import {CheckTracker, gateCutover} from '#tracking/screen.ts'
+import {gateCutover} from '#tracking/screen.ts'
 
 const travelPress = {
 	open: (question: TravelQuestion) => Message.OpenedTime({question}),
@@ -57,7 +54,6 @@ const travelPress = {
 const Screen = definition.make({
 	init: $ => ({
 		account: AsyncResult.initial(),
-		airportAsked: [],
 		airportQuestion: undefined,
 		board: AsyncResult.initial(),
 		copy: undefined,
@@ -68,7 +64,6 @@ const Screen = definition.make({
 		paste: emptyBooking,
 		reachable: true,
 		route: $.props.route,
-		trackerNotice: undefined,
 		when: 'upcoming',
 		woke: undefined
 	}),
@@ -125,12 +120,6 @@ const Screen = definition.make({
 				deleteAction(found, pending, row => Message.OpenedDelete({id: row}))
 			)
 		]
-		function refresh(pane: TrackerPull['pane'], at?: FlightId) {
-			return {
-				press: p.part((el, event: string) => el.on(event, Message.TrackerPulled({id: at, pane}))),
-				refreshing: p.isRunning(CheckTracker, {pane})
-			}
-		}
 
 		return {
 			airportQuestion: model.airportQuestion,
@@ -227,7 +216,6 @@ const Screen = definition.make({
 			paste: p.part((el, event: string) => el.on(event, Message.PasteVisibility({open: true}))),
 			pasteOpen: model.paste.open,
 			pasteRefused: model.paste.state === 'refused' || model.paste.state === 'retry',
-			pastedText: model.paste.text,
 			pending,
 			// A route the page does not answer comes before whatever failed to load.
 			reads: Boolean.match(notFound, {
@@ -253,12 +241,6 @@ const Screen = definition.make({
 			stale: loaded && AsyncResult.isFailure(model.board),
 			submit: p.part((el, event: string) => el.on(event, Message.Import({}), {preventDefault: true})),
 			submitDisabled: pending || !hasDraft(model.paste),
-			text: p.part((el, event: string) =>
-				el.on(event, value => {
-					if (!Predicate.hasProperty(value, 'value') || !Predicate.isString(value.value)) return undefined
-					return Message.PasteText({text: value.value})
-				})
-			),
 			toolbar: {
 				actions: Array.map(toolbar, item => item.action),
 				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -282,12 +264,6 @@ const Screen = definition.make({
 						)
 					})
 				)
-			},
-			tracker: {
-				detail: refresh('detail', flight?.id),
-				enabled: !read.local,
-				list: refresh('list', next?.id),
-				notice: model.trackerNotice
 			},
 			travelFailed: AsyncResult.isFailure(model.board),
 			when: model.when
@@ -324,7 +300,6 @@ const Screen = definition.make({
 				)
 			),
 			Subscription.make('push', registering),
-			travelPrompts<Message>(question => Message.AirportOffer({airport: question.airport}), offerAirport($.model, now)),
 			gateCutover(expires, at => Message.GateExpired({now: at})),
 			Subscription.make(
 				'foreground',
@@ -332,12 +307,7 @@ const Screen = definition.make({
 			),
 			Subscription.make(
 				'notifications',
-				Stream.flatMap(tapped, tap =>
-					Stream.make(
-						Message.Opened({route: tap.route}),
-						...Option.toArray(Option.map(tap.url, url => Message.OpenUrl({url})))
-					)
-				)
+				Stream.map(tapped, tap => Message.Opened({route: tap.route}))
 			),
 			Subscription.make('drop', ownerOf($.model.account) !== undefined, available =>
 				Stream.map(bookingDrops(available), Message.Import)

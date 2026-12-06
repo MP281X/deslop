@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, Function, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Option, Schema, Struct, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -36,13 +36,12 @@ function flight(id: string, number: string, from: Place, to: Place, departs: Dat
 			airlineCode: 'FR',
 			arrives,
 			boardingAt: Option.none(),
-			confirmation: Option.none(),
 			departs,
 			from,
 			id: FlightId.make(`${id}-0d0a-4a5e-9d8f-5b2a1c3d4e5f`),
 			live: Option.none(),
+			mode: 'flight',
 			number,
-			status: 'confirmed',
 			to,
 			travellers: []
 		}),
@@ -138,7 +137,6 @@ function tracking(fields: Partial<FlightTracking>) {
 		departureEstimated: Option.none(),
 		departureGate: Option.none(),
 		departureTerminal: Option.none(),
-		inboundDelay: Option.none(),
 		previousGate: Option.none(),
 		providerId: Option.none(),
 		state: 'scheduled',
@@ -157,7 +155,7 @@ const PASSENGER = {
 	ticket: Option.none<string>()
 }
 
-// The day with what the gates, seats and aircraft say, and the second flight's plane flying in late.
+// The day with what the gates, seats and aircraft say.
 const FIRST_AT_GATE = {
 	...FIRST,
 	boardingAt: Option.some(at('08:30')),
@@ -169,10 +167,7 @@ const FIRST_AT_GATE = {
 	travellers: [PASSENGER]
 }
 
-const TRIP = [
-	FIRST_AT_GATE,
-	{...SECOND, live: tracking({departureTerminal: Option.some('5'), inboundDelay: Option.some(Duration.minutes(20))})}
-]
+const TRIP = [FIRST_AT_GATE, {...SECOND, live: tracking({departureTerminal: Option.some('5')})}]
 
 it('leads a laptop with the next step of a trip with a change to come, the gate beside its time', () => {
 	assert.deepStrictEqual(
@@ -192,7 +187,7 @@ it('leads a laptop with the next step of a trip with a change to come, the gate 
 	assert.isTrue(Option.isNone(nextBoardOf(TRIP, at('11:05'))))
 })
 
-it('gives an interleaved connection one feeder on the list, pass, day and home alerts', () => {
+it('gives an interleaved connection one feeder on the list, pass and day', () => {
 	const all = [
 		flight('44444444', '207', STANSTED, BERGAMO, at('19:00'), at('22:00')),
 		SECOND,
@@ -213,7 +208,6 @@ it('gives an interleaved connection one feeder on the list, pass, day and home a
 	assert.strictEqual(openedFlight(all, {day: true, id: FIRST.id}, afterLanding), SECOND.id)
 	assert.strictEqual(boardingPass(FIRST, all, afterLanding, travel).connection?.target, SECOND.id)
 	assert.isFalse(boardingPass(SECOND, all, afterLanding, travel).toAirport)
-	assert.isFalse(Array.some(alertsOf(SECOND, at('15:55'), {flights: all, travel}), alert => alert.category === 'leave'))
 })
 
 it.effect(

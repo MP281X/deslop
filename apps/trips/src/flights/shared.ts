@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Number, Option, Order, Record, Result, Schema, String, pipe} from 'effect'
+import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, Record, Result, String, pipe} from 'effect'
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
@@ -54,9 +54,12 @@ export function departureOf(flight: Flight) {
 	)
 }
 
-// At the airport an hour before the booked departure; a delay never moves it, since an estimate can come back.
+// At the airport an hour before the booked departure, at the station a quarter of an hour before; a delay never moves it, since an estimate can come back.
 export function airportByOf(flight: Flight) {
-	return DateTime.subtractDuration(flight.departs, HOUR)
+	return DateTime.subtractDuration(
+		flight.departs,
+		Boolean.match(flight.mode === 'train', {onFalse: Function.constant(HOUR), onTrue: () => Duration.minutes(15)})
+	)
 }
 
 // The trip from home to the airport the flight leaves from, as saved for that airport.
@@ -103,6 +106,14 @@ export function arrivalClockOf(flight: Flight) {
 
 // Soonest first, live delays included.
 export const byDeparture = Order.mapInput(DateTime.Order, departureOf)
+
+// Where a leg is boarded once posted: a flight's gate, a train's platform.
+export function postOf(flight: Flight) {
+	return Boolean.match(flight.mode === 'train', {
+		onFalse: Function.constant('Gate'),
+		onTrue: Function.constant('Platform')
+	})
+}
 
 // An imported number can already carry the airline's code: "BA178" stays, "178" becomes "BA 178".
 export function titleOf(flight: Flight) {
@@ -327,21 +338,6 @@ export function directionsTo(place: Place) {
 		onSome: coordinates => `${coordinates.latitude},${coordinates.longitude}`
 	})
 	return `https://maps.apple.com/?${new URLSearchParams({daddr: destination})}`
-}
-
-type Drop = typeof Drop.Type
-
-const Drop = Schema.fromJsonString(
-	Schema.Struct({addressLine1: Schema.String, latitude: Schema.Finite, longitude: Schema.Finite})
-)
-
-// Uber’s web ride link avoids the App Store on phones without the app.
-export function rideTo(place: Place) {
-	return Option.map(
-		Option.all({latitude: place.latitude, longitude: place.longitude}),
-		coordinates =>
-			`https://m.uber.com/looking?${new URLSearchParams({'drop[0]': Schema.encodeSync(Drop)({addressLine1: place.name, ...coordinates})})}`
-	)
 }
 
 export function travelLabel(minutes: number) {
