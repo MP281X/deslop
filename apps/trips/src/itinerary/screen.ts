@@ -22,6 +22,7 @@ import {
 	labelled,
 	line,
 	routeOf,
+	shortRouteOf,
 	titleOf
 } from '#flights/shared.ts'
 import {spanLabel, stepOf} from '#journey/shared.ts'
@@ -68,11 +69,6 @@ export function selectFlight(
 ): Selection['select'] {
 	if (connection) return (el, event) => screen.connect(el, event, id)
 	return (el, event) => screen.selection.select(el, event, id)
-}
-
-// An airport's code, or its city when the ticket names none.
-export function codeOf(place: Flight['from']) {
-	return Option.getOrElse(place.code, () => cityOf(place))
 }
 
 // A flight as a row: its route and, muted, the flight, the date and the time; at the trailing edge how long until it leaves, for the next one, or how long it flies.
@@ -131,14 +127,14 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 			}),
 			muted: options.past === true,
 			problem: Option.getOrUndefined(troubleOf(flight, now)),
-			short: `${codeOf(flight.from)} → ${codeOf(flight.to)}`,
+			short: shortRouteOf(flight),
 			target: flight.id
 		}
 	)
 }
 
 function directoryFlight(flight: Flight, now: DateTime.Utc, isPast: boolean) {
-	const route = `${codeOf(flight.from)} → ${codeOf(flight.to)}`
+	const route = shortRouteOf(flight)
 	const problem = Option.getOrUndefined(troubleOf(flight, now))
 	const entry = row(flight.id, titleOf(flight), route, undefined, {
 		muted: isPast,

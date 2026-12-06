@@ -12,10 +12,10 @@ import {
 	departureOf,
 	gateAt,
 	postOf,
+	shortRouteOf,
 	titleOf,
 	travellersLine
 } from '#flights/shared.ts'
-import {codeOf} from '#itinerary/screen.ts'
 import {boardsAt, stepOf} from '#journey/shared.ts'
 
 // Trips' pixel-art mark, the luggage on the icon, as the PNG both hosts draw.
@@ -66,11 +66,33 @@ function laterOf(flight: Flight, now: DateTime.Utc, privateDetails: boolean) {
 			],
 			' · '
 		),
-		route: `${codeOf(flight.from)} → ${codeOf(flight.to)}`,
+		route: shortRouteOf(flight),
 		symbol: Boolean.match(flight.mode === 'train', {
 			onFalse: Function.constant('airplane'),
 			onTrue: Function.constant('train.side.front.car')
 		})
+	}
+}
+
+// The header's facts of one leg: its gate or platform, its seats, and when a flight boards or a train departs.
+export function factsOf(flight: Flight, now: DateTime.Utc, privateDetails: boolean) {
+	return {
+		boarding: {
+			label: Boolean.match(flight.mode === 'train', {
+				onFalse: Function.constant('Boards'),
+				onTrue: Function.constant('Departs')
+			}),
+			value: clockIn(boardsAt(flight), flight.from.timeZone)
+		},
+		gate: Option.getOrUndefined(gateAt(flight, now).current),
+		gateLabel: postOf(flight),
+		id: flight.id,
+		seat: Option.getOrUndefined(
+			Option.filter(
+				travellersLine(flight, traveller => traveller.seat),
+				() => privateDetails
+			)
+		)
 	}
 }
 
@@ -123,24 +145,13 @@ export function homeOf(flights: FlightList, now: DateTime.Utc, privateDetails: b
 						found => found.flight.id === flight.id && (found.phase === 'leave' || found.phase === 'airport')
 					)
 				)
+				const facts = factsOf(flight, now, privateDetails)
 				return {
-					boarding: clockIn(boardsAt(flight), flight.from.timeZone),
-					gate: Option.getOrUndefined(gateAt(flight, now).current),
-					gateLabel: postOf(flight),
-					id: flight.id,
-					seat: Option.getOrUndefined(
-						Option.filter(
-							travellersLine(flight, traveller => traveller.seat),
-							() => privateDetails
-						)
-					),
+					...facts,
 					step: pipe(
 						step,
 						Option.flatMap(() => nextRow),
-						Option.match({
-							onNone: () => ({label: 'Boards', value: clockIn(boardsAt(flight), flight.from.timeZone)}),
-							onSome: row => ({label: row.text, value: row.time})
-						})
+						Option.match({onNone: () => facts.boarding, onSome: row => ({label: row.text, value: row.time})})
 					)
 				}
 			})
@@ -151,3 +162,4 @@ export function homeOf(flights: FlightList, now: DateTime.Utc, privateDetails: b
 
 export type Home = ReturnType<typeof homeOf>
 export type Next = NonNullable<Home['next']>
+export type Facts = ReturnType<typeof factsOf>

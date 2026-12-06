@@ -10,6 +10,7 @@ import {
 	cancelledOf,
 	cityOf,
 	departureOf,
+	endsOf,
 	gateAt,
 	isBooked,
 	leaveByOf,
@@ -56,10 +57,6 @@ function clock(at: DateTime.Utc, place: Place) {
 // "London Stansted" for London Stansted Airport.
 function placeName(place: Place) {
 	return String.replace(place.name, / (?:International )?Airport$/u, '')
-}
-
-function codeOf(place: Place) {
-	return Option.getOrElse(place.code, () => String.toUpperCase(String.slice(place.name, 0, 2)))
 }
 
 function lines(parts: readonly string[]) {
@@ -140,21 +137,35 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc, travel: readonly
 					verb: 'Leave in'
 				}) satisfies DayStep
 		)
+		// A leg that leaves from somewhere other than where the one before it arrived is reached over the ground.
+		const crossed = pipe(
+			journey,
+			Array.get(index - 1),
+			Option.exists(before => !Option.exists(before.to.code, code => Option.contains(flight.from.code, code)))
+		)
+		// The day's first airport by its city, a station or the end of a transfer by its own name.
+		const reached = Boolean.match(first && !train, {
+			onFalse: () => placeName(flight.from),
+			onTrue: () => cityOf(flight.from)
+		})
 		const airport = {
 			...base,
 			at: airportByOf(flight),
 			corner: clock(airportByOf(flight), flight.from),
 			cornerWarn: false,
 			glyph: 'car.fill',
-			listGlyph: 'checkmark.shield.fill',
-			listText: `At ${cityOf(flight.from)}`,
+			listGlyph: Boolean.match(train, {
+				onFalse: Function.constant('checkmark.shield.fill'),
+				onTrue: Function.constant('figure.walk')
+			}),
+			listText: `At ${reached}`,
 			problem: late,
 			side: '',
-			verb: `At ${cityOf(flight.from)} in`
+			verb: `At ${reached} in`
 		} satisfies DayStep
 		const home = Boolean.match(first, {
-			onFalse: () => Array.empty<DayStep>(),
-			onTrue: () => [...Option.toArray(leave), ...Option.toArray(Option.liftPredicate(airport, () => !train))]
+			onFalse: () => Option.toArray(Option.liftPredicate(airport, () => crossed)),
+			onTrue: () => [...Option.toArray(leave), airport]
 		})
 		const boards = {
 			...base,
@@ -197,7 +208,7 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc, travel: readonly
 			cornerWarn: Option.isSome(where),
 			glyph: TRAIN_GLYPH,
 			listGlyph: TRAIN_GLYPH,
-			listText: joined([`${title} to ${cityOf(flight.to)}`, seats]),
+			listText: joined([`${title} to ${cityOf(flight.to)}`, Option.getOrElse(where, Function.constant('')), seats]),
 			problem: Option.firstSomeOf([
 				trouble,
 				moved,
@@ -299,16 +310,17 @@ export function dayLineOf(journey: Journey, steps: readonly DayStep[]) {
 	])
 	const marks = Array.flatMap(journey, (flight, index) => {
 		// A connection's airport is named once, where the day reaches it.
+		const ends = endsOf(flight)
 		const named = pipe(
 			journey,
 			Array.get(index - 1),
-			Option.exists(before => codeOf(before.to) === codeOf(flight.from))
+			Option.exists(before => endsOf(before).to === ends.from)
 		)
 		const stops = Option.match(flight.live, {onNone: () => Array.empty<Stop>(), onSome: live => live.stops ?? []})
 		return [
-			...Option.toArray(Option.liftPredicate({at: departureOf(flight), label: codeOf(flight.from)}, () => !named)),
+			...Option.toArray(Option.liftPredicate({at: departureOf(flight), label: ends.from}, () => !named)),
 			...Array.map(stops, stop => ({at: stop.at, label: String.toUpperCase(String.slice(stop.name, 0, 2))})),
-			{at: arrivalOf(flight), label: codeOf(flight.to)}
+			{at: arrivalOf(flight), label: ends.to}
 		]
 	})
 	const marked = Array.map(marks, mark => DateTime.toEpochMillis(mark.at))

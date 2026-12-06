@@ -111,8 +111,8 @@ function shown(journey: Journey, now: DateTime.Utc) {
 it('groups flights that leave from where the one before lands into one day', () => {
 	const later = Flight.make({
 		...SECOND,
-		arrives: DateTime.addDuration(at('23:59'), Duration.hours(1)),
-		departs: at('23:59'),
+		arrives: DateTime.addDuration(at('23:59'), Duration.hours(3)),
+		departs: DateTime.addDuration(at('23:59'), Duration.hours(2)),
 		id: FlightId.make('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
 	})
 	assert.deepStrictEqual(

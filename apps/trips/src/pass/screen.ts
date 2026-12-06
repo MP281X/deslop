@@ -10,6 +10,7 @@ import {
 	arrivalOf,
 	cityOf,
 	departureOf,
+	endsOf,
 	gateAt,
 	labelled,
 	line,
@@ -20,8 +21,8 @@ import {
 	travellersLine,
 	travelTo
 } from '#flights/shared.ts'
-import {codeOf, dayAt, movedOf, row} from '#itinerary/screen.ts'
-import {changeWords, departureTimes, inSpan, movedFrom, troubleOf} from '#itinerary/shared.ts'
+import {dayAt, movedOf, row} from '#itinerary/screen.ts'
+import {changeWords, departureTimes, inSpan, movedFrom, present, troubleOf} from '#itinerary/shared.ts'
 import type {Hero} from '#itinerary/shared.ts'
 import {boardsAt, delayOf, spanLabel, stepOf} from '#journey/shared.ts'
 
@@ -31,27 +32,30 @@ const PASS_PHASES: Partial<Record<FlightPhase, string>> = {
 	taxiing: 'Taxiing'
 }
 
+// A train has no boarding or taxiing: it waits at its platform, then the traveller is on it.
+const TRAIN_PHASES: Partial<Record<FlightPhase, string>> = {airborne: 'On the train'}
+
 export type BoardingPass = ReturnType<typeof boardingPass>
 
-// What the day asks of the traveller as plain facts: when to be at the airport (the one the screen shows), boarding, then the terminal, gate and seat.
+// What the day asks of the traveller as plain facts: when to be at the airport or station (the one the screen shows), a flight's boarding, then the terminal, gate or platform and seat.
 export function dayFacts(pass: BoardingPass, airport: BoardingPass['airportBy']) {
 	return {
 		facts: [
 			...Option.toArray(Option.fromUndefinedOr(airport)),
-			{
-				label: Boolean.match(pass.boarding.estimated, {
+			...present(pass.boarding, boarding => ({
+				label: Boolean.match(boarding.estimated, {
 					onFalse: Function.constant('Boarding'),
 					onTrue: Function.constant('Estimated boarding')
 				}),
 				value: Array.join(
 					Array.getSomes([
-						Option.some(pass.boarding.time),
-						Option.map(Option.fromUndefinedOr(pass.boarding.was), was => `was ${was}`),
-						Option.fromUndefinedOr(pass.boarding.left)
+						Option.some(boarding.time),
+						Option.map(Option.fromUndefinedOr(boarding.was), was => `was ${was}`),
+						Option.fromUndefinedOr(boarding.left)
 					]),
 					' · '
 				)
-			},
+			})),
 			...pass.facts
 		]
 	}
@@ -76,6 +80,8 @@ export function boardingPass(
 	privateDetails = true
 ) {
 	const day = dayAt(flight, flights, now, travel)
+	const train = flight.mode === 'train'
+	const ends = endsOf(flight)
 	const gate = gateAt(flight, now).current
 	const terminal = Option.flatMap(flight.live, live => live.departureTerminal)
 	const seats = travellersLine(flight, traveller => traveller.seat)
@@ -89,10 +95,10 @@ export function boardingPass(
 	const times = departureTimes(flight)
 	const lands = movedFrom(flight.arrives, arrivalOf(flight), flight.to.timeZone)
 	const facts = [
-		{label: 'Terminal', value: terminal},
+		...Option.toArray(Option.liftPredicate({label: 'Terminal', value: terminal}, () => !train)),
 		{label: postOf(flight), value: gate},
 		...Option.toArray(Option.liftPredicate({label: 'Seat', value: seats}, () => privateDetails)),
-		...Option.toArray(Option.liftPredicate({label: 'Group', value: groups}, () => privateDetails))
+		...Option.toArray(Option.liftPredicate({label: 'Group', value: groups}, () => privateDetails && !train))
 	]
 	const travellers = pipe(
 		privateDetails,
@@ -143,7 +149,13 @@ export function boardingPass(
 		Option.getOrUndefined
 	)
 	const airportBy = pipe(
-		{label: 'At the airport by', value: clockIn(airportByOf(flight), flight.from.timeZone)},
+		{
+			label: Boolean.match(train, {
+				onFalse: Function.constant('At the airport by'),
+				onTrue: Function.constant('At the station by')
+			}),
+			value: clockIn(airportByOf(flight), flight.from.timeZone)
+		},
 		Option.liftPredicate(() => day.toAirport),
 		Option.getOrUndefined
 	)
@@ -153,19 +165,25 @@ export function boardingPass(
 		airline: flight.airline,
 		airlineCode: flight.airlineCode,
 		airportBy,
-		boarding: {
-			estimated: !Option.contains(flight.boardingAt, boarding),
-			left: pipe(
-				DateTime.distance(now, boarding),
-				Option.liftPredicate(
-					() => DateTime.isGreaterThan(boarding, now) && !Option.exists(problem, issue => issue.status === 'error')
-				),
-				Option.map(inSpan),
-				Option.getOrUndefined
-			),
-			time: boardingTime,
-			was: Option.getOrUndefined(boarded)
-		},
+		// A train is boarded at its departure: it has no boarding time of its own.
+		boarding: Option.getOrUndefined(
+			Option.liftPredicate(
+				{
+					estimated: !Option.contains(flight.boardingAt, boarding),
+					left: pipe(
+						DateTime.distance(now, boarding),
+						Option.liftPredicate(
+							() => DateTime.isGreaterThan(boarding, now) && !Option.exists(problem, issue => issue.status === 'error')
+						),
+						Option.map(inSpan),
+						Option.getOrUndefined
+					),
+					time: boardingTime,
+					was: Option.getOrUndefined(boarded)
+				},
+				() => !train
+			)
+		),
 		connection: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(day.next), to => {
 				const change = changeWords(flight, to)
@@ -194,7 +212,7 @@ export function boardingPass(
 		flightNumber: titleOf(flight),
 		from: {
 			city: cityOf(flight.from),
-			code: codeOf(flight.from),
+			code: ends.from,
 			moved: movedOf(times.was, Option.getOrUndefined(times.value)),
 			name: flight.from.name,
 			time: Option.getOrElse(times.value, Function.constant(''))
@@ -212,23 +230,36 @@ export function boardingPass(
 			onNone: () => {
 				if (Option.isNone(flight.live)) return undefined
 				const phase = stepOf([flight], now, []).phase
-				if (phase === 'landed') return {problem: undefined, text: 'Landed'}
-				const text = PASS_PHASES[phase]
+				if (phase === 'landed') {
+					return {
+						problem: undefined,
+						text: Boolean.match(train, {onFalse: Function.constant('Landed'), onTrue: Function.constant('Arrived')})
+					}
+				}
+				const text = Boolean.match(train, {onFalse: () => PASS_PHASES, onTrue: () => TRAIN_PHASES})[phase]
 				const minutes = delayOf(flight)
 				if (minutes >= 5) return {problem: 'warning' as const, text: `${text ?? 'Scheduled'} · Delayed ${minutes} min`}
 				return {problem: undefined, text: text ?? 'On time'}
 			},
 			onSome: trouble => ({problem: trouble.status, text: trouble.reason})
 		}),
+		// A train's calls between its stations once the operator reports them.
+		stops: pipe(
+			flight.live,
+			Option.flatMap(live => Option.fromUndefinedOr(live.stops)),
+			Option.getOrElse(Array.empty),
+			Array.map((stop, index) => row(`stop-${index}`, stop.name, '', clockIn(stop.at, flight.from.timeZone)))
+		),
 		title: routeOf(flight),
 		to: {
 			city: cityOf(flight.to),
-			code: codeOf(flight.to),
+			code: ends.to,
 			moved: movedOf(lands, arrivalClockOf(flight)),
 			name: flight.to.name,
 			time: arrivalClockOf(flight)
 		},
 		toAirport: day.toAirport,
+		train,
 		travellers
 	}
 }

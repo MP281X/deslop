@@ -121,8 +121,32 @@ export function titleOf(flight: Flight) {
 	return `${flight.airlineCode} ${flight.number}`
 }
 
+export function cityOf(place: Place) {
+	return Option.getOrElse(place.city, () => place.name)
+}
+
+// "Rome → London", or the stations' names when both ends are in one city: "Milano Rogoredo → Milano Centrale".
 export function routeOf(flight: Flight) {
-	return `${Option.getOrElse(flight.from.city, () => flight.from.name)} → ${Option.getOrElse(flight.to.city, () => flight.to.name)}`
+	if (cityOf(flight.from) === cityOf(flight.to)) return `${flight.from.name} → ${flight.to.name}`
+	return `${cityOf(flight.from)} → ${cityOf(flight.to)}`
+}
+
+// The two ends in short: a flight's airport codes, else its cities; a train's province codes while they tell its stations apart, else the stations' names.
+export function endsOf(flight: Flight) {
+	const codes = Option.all({from: flight.from.code, to: flight.to.code})
+	if (flight.mode === 'train' && !Option.exists(codes, found => found.from !== found.to)) {
+		return {from: flight.from.name, to: flight.to.name}
+	}
+	return {
+		from: Option.getOrElse(flight.from.code, () => cityOf(flight.from)),
+		to: Option.getOrElse(flight.to.code, () => cityOf(flight.to))
+	}
+}
+
+// "MI → RM", "Milano Rogoredo → Milano Centrale".
+export function shortRouteOf(flight: Flight) {
+	const ends = endsOf(flight)
+	return `${ends.from} → ${ends.to}`
 }
 
 // A field the newer ticket leaves out keeps what the older one printed.
@@ -326,10 +350,6 @@ export function afterArrival(flight: Flight, now: DateTime.Utc, grace: Duration.
 		DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(flight), grace)) &&
 		(arrived(flight, now) || cancelledOf(flight) || Option.exists(flight.live, live => live.state === 'diverted'))
 	)
-}
-
-export function cityOf(place: Place) {
-	return Option.getOrElse(place.city, () => place.name)
 }
 
 export function directionsTo(place: Place) {

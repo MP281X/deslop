@@ -10,7 +10,7 @@ import {HardHeader} from '@deslop/components/web/header'
 import type {TripsScreen} from '#app'
 
 import {ACCENT, FLIGHTS, MARK, When} from './screen.ts'
-import type {Next} from './screen.ts'
+import type {Facts, Next} from './screen.ts'
 
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 import type {WebHost, WebUi} from '#itinerary/web.ts'
@@ -23,19 +23,16 @@ function Content(h: WebHost, children: View.Input<never>) {
 	return h.div.class('design-board').children(h.div.class('design-board-body').children(children))
 }
 
-// The one hard bar every screen carries: the logo opens every flight from the home or a flight, and returns to the home from the list, and the next flight's gate, seat and boarding sit beside the range, boarding giving way to the next step on the home.
-export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next?: Next) {
+// The one hard bar every screen carries: the logo opens every flight from the home or a flight, and returns to the home from the list, and the gate, seat and boarding of the leg on show, else the next one, sit beside the range, boarding giving way to the next step on the home.
+export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next?: Facts & {step?: Next['step']}) {
 	const logo = h.button.attr('type', 'button')
-	// Only the home names the next step; every other screen keeps boarding.
-	const fact = Boolean.match(home, {
-		onFalse: () => ({label: 'Boards', value: next?.boarding}),
-		onTrue: () => ({label: next?.step.label ?? 'Boards', value: next?.step.value})
-	})
+	// Only the home names the next step; every other screen keeps the leg's boarding, or a train's departure.
+	const fact = Boolean.match(home, {onFalse: () => next?.boarding, onTrue: () => next?.step ?? next?.boarding})
 	return HardHeader(h, {
 		figures: [
 			{label: next?.gateLabel ?? 'Gate', value: next?.gate ?? NONE},
 			{label: 'Seat', value: next?.seat ?? NONE},
-			{label: fact.label, value: fact.value ?? NONE}
+			{label: fact?.label ?? 'Boards', value: fact?.value ?? NONE}
 		],
 		leading: screen.toolbar
 			.choose(logo, 'click', Function.constant(FLIGHTS))

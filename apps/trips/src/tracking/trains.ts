@@ -58,13 +58,13 @@ export const Italo = Schema.Struct({
 	)
 })
 
-// "Firenze S.M.N." and "FIRENZE S. M. N." are one station.
-function stationKey(name: string) {
-	return String.replaceAll(String.toUpperCase(name), /[^A-Z]/gu, '')
-}
-
 function at(millis: number | null) {
 	return Option.map(Option.fromNullishOr(millis), DateTime.makeUnsafe)
+}
+
+// A call is the booked station when the operator's own timetable has the train there at the booked minute: no two calls of one run share a minute, and a ticket's spelling, "Bologna Centrale" for "BOLOGNA C.LE/AV", is never compared.
+function atMinute(found: Option.Option<DateTime.Utc>, booked: DateTime.Utc) {
+	return Option.exists(found, time => Math.abs(DateTime.toEpochMillis(time) - DateTime.toEpochMillis(booked)) < 60_000)
 }
 
 function minutes(span: number) {
@@ -83,21 +83,15 @@ function delayed(millis: number | null, late: Duration.Duration) {
 	return Option.map(at(millis), time => DateTime.addDuration(time, late))
 }
 
-// The booked leg in one dated run, when the run holds both of its stations in order at the booked departure: the boarding and alighting calls and those between.
+// The booked leg in one dated run, when the run calls at the booked departure and later at the booked arrival: the boarding and alighting calls and those between.
 export function trenitaliaTracking(run: Run, train: Flight, key: string, now: DateTime.Utc) {
 	const late = minutes(run.ritardo ?? 0)
 	return pipe(
-		Array.findFirstIndex(
-			run.fermate,
-			call =>
-				stationKey(call.stazione) === stationKey(train.from.name) &&
-				call.partenza_teorica !== null &&
-				Math.abs(call.partenza_teorica - DateTime.toEpochMillis(train.departs)) < 60_000
-		),
+		Array.findFirstIndex(run.fermate, call => atMinute(at(call.partenza_teorica), train.departs)),
 		Option.flatMap(from =>
 			pipe(
 				run.fermate,
-				Array.findFirstIndex((call, index) => index > from && stationKey(call.stazione) === stationKey(train.to.name)),
+				Array.findFirstIndex((call, index) => index > from && atMinute(at(call.arrivo_teorico), train.arrives)),
 				Option.map(to => ({from, to}))
 			)
 		),
@@ -174,7 +168,7 @@ function italoAt(clock: string | null, train: Flight) {
 	)
 }
 
-// Italo's train running now applied to the booked leg, on its stops that match the booked times; no information, or information not updated, says nothing about the train, least of all that it is cancelled.
+// Italo's train running now applied to the booked leg, at its calls at the booked times; no information, or information not updated, says nothing about the train, least of all that it is cancelled.
 export function italoTracking(answer: Italo, train: Flight, now: DateTime.Utc) {
 	return pipe(
 		Option.fromNullishOr(answer.TrainSchedule),
@@ -182,20 +176,9 @@ export function italoTracking(answer: Italo, train: Flight, now: DateTime.Utc) {
 		Option.flatMap(schedule => {
 			const passed = [schedule.StazionePartenza, ...schedule.StazioniFerme]
 			const calls = [...passed, ...schedule.StazioniNonFerme]
-			const board = pipe(
-				calls,
-				Array.findFirst(call => stationKey(call.LocationDescription) === stationKey(train.from.name)),
-				Option.filter(call =>
-					Option.exists(italoAt(call.EstimatedDepartureTime, train), time => DateTime.Equivalence(time, train.departs))
-				)
-			)
-			const off = pipe(
-				calls,
-				Array.findFirst(call => stationKey(call.LocationDescription) === stationKey(train.to.name)),
-				Option.filter(call =>
-					Option.exists(italoAt(call.EstimatedArrivalTime, train), time => DateTime.Equivalence(time, train.arrives))
-				)
-			)
+			// Italo's "Estimated" clocks are its timetable's.
+			const board = Array.findFirst(calls, call => atMinute(italoAt(call.EstimatedDepartureTime, train), train.departs))
+			const off = Array.findFirst(calls, call => atMinute(italoAt(call.EstimatedArrivalTime, train), train.arrives))
 			if (Option.isNone(board) && Option.isNone(off)) return Option.none<FlightTracking>()
 			const late = minutes(schedule.Distruption.DelayAmount)
 			const departed = Option.flatMap(board, call => italoAt(call.ActualDepartureTime, train))

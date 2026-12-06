@@ -59,8 +59,9 @@ export function landingDelayOf(flight: Flight) {
 	return Math.floor(Duration.toMinutes(DateTime.distance(flight.arrives, arrivalOf(flight))))
 }
 
-// Boarding as the pass prints it, moved by the delay and never earlier; half an hour before departure without a pass.
+// Boarding as the pass prints it, moved by the delay and never earlier; half an hour before departure without a pass. A train is boarded as it departs.
 export function boardsAt(flight: Flight) {
+	if (flight.mode === 'train') return departureOf(flight)
 	return Option.match(flight.boardingAt, {
 		onNone: () => DateTime.subtractDuration(departureOf(flight), Duration.minutes(30)),
 		onSome: at => DateTime.addDuration(at, Duration.minutes(Number.max(0, delayOf(flight))))

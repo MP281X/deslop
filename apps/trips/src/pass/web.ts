@@ -1,4 +1,4 @@
-import {Array, Boolean} from 'effect'
+import {Array, Boolean, Function, pipe} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
 import {styles, workbenchStyles} from '@deslop/components/styles'
@@ -15,15 +15,27 @@ import {COLUMN, END, START, present, when} from '#itinerary/shared.ts'
 import {flightRow, section, travelNotice} from '#itinerary/web.ts'
 import type {WebHost, WebLeaf, WebUi} from '#itinerary/web.ts'
 
-// An airport's code large with its time, city and name under it, lined up to the side the airport is on.
+// An airport's code large, or a station's, with its time and the names it does not already show under it, lined up to the side it is on.
 function airport(host: WebHost, ui: WebUi, at: BoardingPass['from'], side: typeof END | typeof START) {
 	return ui.view(host, {style: {...COLUMN, ...side, flex: 1, minWidth: 0}}, [
-		ui.text(host, styles.heading, at.code),
+		ui.text(
+			host,
+			{
+				...styles.heading,
+				textAlign: Boolean.match(side === END, {onFalse: Function.constant('left'), onTrue: Function.constant('right')})
+			},
+			at.code
+		),
 		ui.text(host, styles.title, at.time),
 		ui.text(
 			host,
 			styles.line,
-			Boolean.match(at.city === at.name, {onFalse: () => `${at.city} · ${at.name}`, onTrue: () => at.name})
+			pipe(
+				[at.city, at.name],
+				Array.dedupe,
+				Array.filter(name => name !== at.code),
+				Array.join(' · ')
+			)
 		),
 		...present(at.moved?.was, was => ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, was))
 	])
@@ -63,7 +75,7 @@ export function timeSheet(host: WebHost, ui: WebUi, screen: TripsScreen, questio
 	} satisfies SheetOptions<WebLeaf>
 }
 
-// The flight's pass: the airline and flight number as its one heading, how it stands, the route, the day's facts, then the onward leg and who sits where.
+// The leg's pass: the airline or operator and number as its one heading, how it stands, the route, the day's facts, a train's stops, then the onward leg and who sits where.
 export function boardingPassView(host: WebHost, ui: WebUi, screen: TripsScreen, pass: BoardingPass) {
 	const day = dayFacts(pass, pass.countdown)
 	return [
@@ -83,6 +95,14 @@ export function boardingPassView(host: WebHost, ui: WebUi, screen: TripsScreen, 
 				...present(pass.aircraft, name => ui.caption(host, name)),
 				...present(pass.note, note => ui.caption(host, note)),
 				...Boolean.match(pass.toAirport, {onFalse: Array.empty, onTrue: () => travelNotice(host, ui, screen)}),
+				...when(Array.isReadonlyArrayNonEmpty(pass.stops), () =>
+					section(
+						host,
+						ui,
+						'Stops',
+						Array.map(pass.stops, item => flightRow(host, ui, screen, item, {wide: false}))
+					)
+				),
 				...present(pass.connection, found =>
 					section(host, ui, 'Then', [flightRow(host, ui, screen, found, {connection: true, wide: false})])
 				),

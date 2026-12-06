@@ -38,7 +38,7 @@ import {TravelTime} from '#flights/contract.ts'
 import {bookingFile, emptyBooking, hasDraft, shownBoard} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
-import {FLIGHTS, When, homeOf} from '#home/screen.ts'
+import {FLIGHTS, When, factsOf, homeOf} from '#home/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import type {TravelQuestion} from '#itinerary/screen.ts'
 import {itinerary} from '#itinerary/screen.ts'
@@ -172,6 +172,14 @@ const Screen = definition.make({
 			dialog: model.dialog,
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			error: Boolean.match(model.paste.open, {onFalse: () => model.error, onTrue: () => model.paste.error}),
+			// The header's facts of the leg on show, or of the next one where none is.
+			facts: Option.getOrUndefined(
+				pipe(
+					Option.fromUndefinedOr(flight),
+					Option.filter(() => loaded),
+					Option.map(found => factsOf(found, now, !read.local))
+				)
+			),
 			failure: Option.getOrUndefined(
 				pipe(
 					Option.fromUndefinedOr(read.problem),

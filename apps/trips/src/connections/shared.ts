@@ -14,7 +14,7 @@ import {
 	pipe
 } from 'effect'
 
-import type {Flight, FlightId, FlightList, Place, PlaceCode} from '#flights/contract.ts'
+import type {Flight, FlightId, FlightList, Place} from '#flights/contract.ts'
 import {
 	afterArrival,
 	airborneReportExpired,
@@ -24,6 +24,7 @@ import {
 	cityOf,
 	departureOf,
 	HOUR,
+	daysBetween,
 	localDate
 } from '#flights/shared.ts'
 import {currentLegIndexOf, legIndexOf} from '#journey/shared.ts'
@@ -39,8 +40,6 @@ const BY_EVENT = Order.combineAll<AirportEvent>([
 	Order.mapInput(String.Order, event => event.flight.id)
 ])
 
-type Arrival = {flight: Flight; before: Option.Option<Arrival>}
-
 type AirportEvent = {at: DateTime.Utc; flight: Flight; landing: boolean}
 
 type Connection = {feeder: Flight; onward: Flight}
@@ -51,7 +50,7 @@ const BY_FLIGHT = Order.combine(
 )
 
 function indexFlights(flights: FlightList) {
-	// At each booked departure, the airport's latest prior, unclaimed arrival is its feeder.
+	// At each booked departure the feeder is the latest unclaimed arrival before it at its own airport or station within twelve hours, else the latest arrival elsewhere earlier that local day with no departure since, the ground between them crossed on the way.
 	const links = pipe(
 		flights,
 		Array.flatMap(flight => {
@@ -60,39 +59,38 @@ function indexFlights(flights: FlightList) {
 			return [takesOff, {at: flight.arrives, flight, landing: true} satisfies AirportEvent]
 		}),
 		Array.sort(BY_EVENT),
-		Array.mapAccum(HashMap.empty<PlaceCode, Arrival>(), (waiting, event) => {
+		Array.mapAccum({fresh: Array.empty<Flight>(), waiting: Array.empty<Flight>()}, (held, event) => {
 			if (event.landing) {
 				return [
-					Option.match(event.flight.to.code, {
-						onNone: () => waiting,
-						onSome: airport =>
-							HashMap.set(waiting, airport, {before: HashMap.get(waiting, airport), flight: event.flight})
-					}),
+					{fresh: Array.append(held.fresh, event.flight), waiting: Array.append(held.waiting, event.flight)},
 					Option.none<Connection>()
 				] as const
 			}
-			return Option.match(event.flight.from.code, {
-				onNone: () => [waiting, Option.none<Connection>()] as const,
-				onSome: airport =>
-					pipe(
-						waiting,
-						HashMap.get(airport),
-						Option.filter(last =>
-							pipe(last.flight.arrives, DateTime.distance(event.at), Duration.isLessThanOrEqualTo(CONNECTION_LIMIT))
-						),
-						Option.match({
-							onNone: () => [waiting, Option.none<Connection>()] as const,
-							onSome: last =>
-								[
-									Option.match(last.before, {
-										onNone: () => HashMap.remove(waiting, airport),
-										onSome: earlier => HashMap.set(waiting, airport, earlier)
-									}),
-									Option.some({feeder: last.flight, onward: event.flight})
-								] as const
-						})
+			const at = event.at
+			function near(last: Flight) {
+				return pipe(last.arrives, DateTime.distance(at), Duration.isLessThanOrEqualTo(CONNECTION_LIMIT))
+			}
+			// Any departure ends the ground after the arrivals before it.
+			return pipe(
+				Array.findLast(
+					held.waiting,
+					last => near(last) && Option.exists(last.to.code, code => Option.contains(event.flight.from.code, code))
+				),
+				Option.orElse(() =>
+					Array.findLast(
+						held.fresh,
+						last => near(last) && daysBetween(last.arrives, last.to.timeZone, at, event.flight.from.timeZone) === 0
 					)
-			})
+				),
+				Option.match({
+					onNone: () => [{fresh: [], waiting: held.waiting}, Option.none<Connection>()] as const,
+					onSome: last =>
+						[
+							{fresh: [], waiting: Array.filter(held.waiting, found => found.id !== last.id)},
+							Option.some({feeder: last, onward: event.flight})
+						] as const
+				})
+			)
 		}),
 		sweep => Array.getSomes(sweep[1])
 	)

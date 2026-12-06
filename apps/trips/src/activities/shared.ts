@@ -136,7 +136,14 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 			...QUIET,
 			...common,
 			...departsNote(current.flight),
-			label: Boolean.match(leave, {onFalse: Function.constant('Airport by'), onTrue: Function.constant('Leave by')}),
+			label: Boolean.match(leave, {
+				onFalse: () =>
+					Boolean.match(current.flight.mode === 'train', {
+						onFalse: Function.constant('Airport by'),
+						onTrue: Function.constant('Station by')
+					}),
+				onTrue: Function.constant('Leave by')
+			}),
 			small: `${titleOf(current.flight)} · ${routeOf(current.flight)}`,
 			symbol: 'car.fill' as const,
 			until: 'Time left',
@@ -169,7 +176,7 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 				seats
 			]),
 			symbol: 'airplane.departure' as const,
-			until: `Boards ${clockIn(boardsAt(flight), flight.from.timeZone)}`,
+			until: `${Boolean.match(flight.mode === 'train', {onFalse: Function.constant('Boards'), onTrue: Function.constant('Departs')})} ${clockIn(boardsAt(flight), flight.from.timeZone)}`,
 			value: Option.getOrElse(current.gate.current, Function.constant('Not yet')),
 			was: current.gate.previous
 		}
@@ -214,7 +221,7 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 		return {
 			...QUIET,
 			...common,
-			label: `Lands in ${cityOf(flight.to)}`,
+			label: `${Boolean.match(flight.mode === 'train', {onFalse: Function.constant('Lands'), onTrue: Function.constant('Arrives')})} in ${cityOf(flight.to)}`,
 			note: Option.match(next, {
 				onNone: () => `Departed ${clockIn(departureOf(flight), flight.from.timeZone)}`,
 				onSome: found => `${titleOf(found)} at ${clockIn(departureOf(found), found.from.timeZone)}`
@@ -240,7 +247,10 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 		return {
 			...QUIET,
 			...common,
-			label: 'Landed in',
+			label: Boolean.match(current.flight.mode === 'train', {
+				onFalse: Function.constant('Landed in'),
+				onTrue: Function.constant('Arrived in')
+			}),
 			note: '',
 			noteTone: 'plain' as const,
 			small: `${titleOf(current.flight)} · ${routeOf(current.flight)}`,

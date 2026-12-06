@@ -130,7 +130,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 							toolbar: {actions: [...screen.detailToolbar, ...screen.toolbar.actions], choose: screen.toolbar.choose}
 						},
 						false,
-						screen.home?.next
+						screen.facts
 					),
 					ListDetail<never, never>(host, {
 						defaultId: screen.defaultId,
