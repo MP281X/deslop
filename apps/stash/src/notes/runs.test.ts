@@ -34,6 +34,7 @@ it.layer(Runs.layer)(test => {
 			assert.deepStrictEqual(yield* startAll(runs), [NEWER.id, OLDER.id])
 		})
 	)
+
 	test.effect(
 		'leaves a note whose outcome was not recorded until a request asks again',
 		Effect.fnUntraced(function* () {

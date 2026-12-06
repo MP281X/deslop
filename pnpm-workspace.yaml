@@ -5,11 +5,13 @@ packages:
 
 catalog:
   # Update Vite+, its Vite core, and Vitest together so the workspace uses the bundled toolchain.
-  vite-plus: 1.8.0
-  # Vite+ 1.8 bundles tsrs4 and @effect/tsgo 0.74.1 cannot patch tsrs6. Upgrade when Vite+ bundles a newer tsrs that @effect/tsgo can patch.
-  tsrs: 7.1.0-beta.tsrs4
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vitest: 5.1.1
+  vite-plus: 1.9.0
+  # Match the tsrs Vite+ bundles, so @effect/tsgo patches the same compiler the toolchain runs.
+  tsrs: 7.1.0-beta.tsrs7
+  # npm's latest tag points back at 0.74.2, which cannot patch Vite+ 1.9's oxlint 1.96. Return to latest when the tag passes 0.76.0.
+  '@effect/tsgo': 0.76.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vitest: 5.1.2
 
 overrides:
   # Use Vite+'s core for plugins and peers as well as direct imports.

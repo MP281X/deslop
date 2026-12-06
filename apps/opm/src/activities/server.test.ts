@@ -79,6 +79,7 @@ function apple() {
 }
 
 const recipients = apple()
+
 it.layer(recipients.layer)(test => {
 	test.effect(
 		'announces a chapter only to the devices registered when it was saved',
@@ -105,6 +106,7 @@ it.layer(recipients.layer)(test => {
 })
 
 const kept = apple()
+
 it.layer(kept.layer)(test => {
 	test.effect(
 		'keeps a device whose alert was too large, and one registered again while Apple called its token dead',
@@ -135,6 +137,7 @@ it.layer(kept.layer)(test => {
 })
 
 const oversized = apple()
+
 it.layer(oversized.layer)(test => {
 	test.effect(
 		'sends one page-count announcement when the title does not fit in the encoded body',

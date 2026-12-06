@@ -512,13 +512,11 @@ export const NavigateMenu = Mount.makeStream(
 				items[next]?.focus()
 			}
 			function onClick(event: MouseEvent) {
-				if (
-					!(
-						event.target instanceof Element &&
-						node.contains(event.target) &&
-						event.target.closest('.design-menu-item:not(:disabled)') !== null
-					)
-				) {
+				if (!(
+					event.target instanceof Element &&
+					node.contains(event.target) &&
+					event.target.closest('.design-menu-item:not(:disabled)') !== null
+				)) {
 					return
 				}
 				const trigger = MutableRef.get(returnTo) ?? menuReturn(node)

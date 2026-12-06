@@ -139,17 +139,15 @@ export function readUsage(text: string, entry: AiUsageEntry, provider: AiProvide
 	}
 	if (provider === 'openai') {
 		const rates = Option.flatMap(current.model, model => Record.get(OPENAI_RATES, model))
-		if (
-			!(
-				Option.exists(
-					usage,
-					value =>
-						(Option.isSome(value.input_tokens) || Option.isSome(value.prompt_tokens)) &&
-						(Option.isSome(value.output_tokens) || Option.isSome(value.completion_tokens))
-				) ||
-				Option.exists(responseUsage, value => Option.isSome(value.input_tokens) && Option.isSome(value.output_tokens))
-			)
-		) {
+		if (!(
+			Option.exists(
+				usage,
+				value =>
+					(Option.isSome(value.input_tokens) || Option.isSome(value.prompt_tokens)) &&
+					(Option.isSome(value.output_tokens) || Option.isSome(value.completion_tokens))
+			) ||
+			Option.exists(responseUsage, value => Option.isSome(value.input_tokens) && Option.isSome(value.output_tokens))
+		)) {
 			return Result.succeed({entry: current, finalUsage})
 		}
 		const estimatedCost = Option.map(rates, rate => {

@@ -769,12 +769,10 @@ function maximum(context: Context, node: ESTree.Node) {
 			) {
 				return []
 			}
-			if (
-				!(
-					(body.callee.object.type === 'Identifier' && body.callee.object.name === 'Math') ||
-					importedMember({context, importedName: 'Number', node: body.callee})
-				)
-			) {
+			if (!(
+				(body.callee.object.type === 'Identifier' && body.callee.object.name === 'Math') ||
+				importedMember({context, importedName: 'Number', node: body.callee})
+			)) {
 				return []
 			}
 			if (

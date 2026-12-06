@@ -52,7 +52,7 @@
 		"@effect/platform-node": "latest",
 		"@effect/sql-sqlite-node": "latest",
 		"@effect/ui-native": "latest",
-		"@expo/ui": "~58.0.30",
+		"@expo/ui": "~58.1.0",
 		"cheerio": "latest",
 		"effect": "latest",
 		"expo": "latest",
