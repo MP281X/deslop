@@ -123,6 +123,26 @@ it('rests on the place of the next chapter past the last turn, and only back lea
 	assert.isFalse(moved(open(first), 1).reader?.edge)
 })
 
+it('takes a rest more than one turn away, or on the next chapter from the middle of this one, for the pager losing its place', () => {
+	const first = manga(253, ['253/1', '253/2', '253/3', '253/4'])
+	const next = manga(254, ['254/1', '254/2'])
+	const model = manifested(
+		catalogued(open(first), AsyncResult.success(Array.map([next, first], entry))),
+		keyOf(next),
+		answer(next)
+	)
+	for (const page of [3, 4, 5]) {
+		const lost = rested(model, page)
+		assert.strictEqual(lost.reader?.page, 0)
+		assert.strictEqual(lost.reader?.placed, 1)
+		assert.isEmpty(lost.reader?.pending)
+		assert.isTrue(HashSet.isEmpty(lost.reader?.finished ?? HashSet.empty()))
+	}
+	const turned = rested(model, 1)
+	assert.strictEqual(turned.reader?.page, 1)
+	assert.strictEqual(turned.reader?.placed, 0)
+})
+
 it('replaces revised native art without moving the open chapter or keeping its loaded flags', () => {
 	const first = manga(253, ['253/1', '253/2'])
 	const next = manga(254, ['254/1', '254/2'])

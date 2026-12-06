@@ -30,7 +30,7 @@ import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
 import {OpmRoute, libraryOf, listedOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
 import {Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {denied} from '#offline/screen.ts'
-import {imageOf, mountedPage, moved, rested, visibleSaves} from '#reader/screen.ts'
+import {imageOf, mountedPage, moved, replaced, rested, visibleSaves} from '#reader/screen.ts'
 
 const SCROLL = {scroll: false} as const
 type Step = Component.Step<Model, Message, never, RepairChapter | RetryCatalogue | RetryManifest | Save>
@@ -281,9 +281,10 @@ const Screen = Component.define({
 		},
 		ReaderLayout: ($, next) => {
 			const model = {...$.model, innerReader: next.innerReader, readerSize: next.size, spread: next.spread}
-			if ($.model.spread !== next.spread) return recordPage($, model)
+			if ($.model.spread !== next.spread) return recordPage($, replaced(model))
 			if ($.model.innerReader === next.innerReader && Equal.equals($.model.readerSize, next.size)) return $.model
-			return $.set(model)
+			// The turns reflow with the pane, so the pager comes back to the turn shown.
+			return $.set(replaced(model))
 		},
 		RetryCatalogue: $ => $.run(Command.asNoop(RetryCatalogue.make({}))),
 		RetryChapter: ($, next) => {

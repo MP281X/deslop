@@ -184,7 +184,7 @@ export function UsageBoard(
 			})
 			const count = board.keys.length + board.servers.length
 			const chartHeight = pane * CHART_SHARE
-			const rowHeight = Number.clamp((pane - chartHeight - 22 - 14 * count) / Number.max(count, 1), {
+			const rowHeight = Number.clamp((pane - chartHeight - 52 - 14 * count) / Number.max(count, 1), {
 				maximum: 120,
 				minimum: 64
 			})
@@ -262,6 +262,11 @@ export function UsageBoard(
 					target
 				)
 			}
+			// The figures below read this moment.
+			const moment = options.system
+				.Text<never>()
+				.prop('text', momentLabel(board, range, at))
+				.prop('modifiers', [{$type: 'font', size: 12, weight: 'semibold'}, {$type: 'monospacedDigit'}, SECONDARY])
 			const keys = Array.map(board.keys, provider => {
 				const use = keyAt(board, at, provider)
 				return row(
@@ -374,6 +379,7 @@ export function UsageBoard(
 														.prop('text', `No usage in the last ${range}`)
 														.prop('modifiers', [SECONDARY])
 											}),
+											!empty && moment,
 											keys,
 											servers,
 											spend

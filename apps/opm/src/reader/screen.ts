@@ -131,12 +131,19 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 	})
 }
 
-// The pager came to rest on the turn that starts at this page, or on the place of the next chapter's first page.
+// The pager is told to come back to the turn shown, where a reflow or a stray rest moved it.
+export function replaced<Model extends ChaptersModel>(model: Model): Model {
+	if (model.reader === undefined) return model
+	return {...model, reader: {...model.reader, placed: model.reader.placed + 1}}
+}
+
+// The pager came to rest on the turn that starts at this page, or on the place of the next chapter's first page. A page turns one turn at a time, so a rest further away is the pager losing its place, never a turn.
 export function rested<Model extends ChaptersModel>(model: Model, page: number): Model {
 	const reading = chapterView(model)
 	if (model.reader === undefined || reading === undefined) return model
 	if (page === reading.pages.length) {
 		if (model.reader.edge || nextTargetOf(model) === undefined) return model
+		if (reading.turn !== reading.turns.length - 1) return replaced(model)
 		return {...model, reader: {...model.reader, edge: true}}
 	}
 	const index = pipe(
@@ -144,7 +151,10 @@ export function rested<Model extends ChaptersModel>(model: Model, page: number):
 		Array.findFirstIndex(pair => Array.contains(pair, page)),
 		Option.getOrElse(Function.constant(-1))
 	)
-	if (index !== reading.turn) return turnTo(model, index)
+	if (index !== reading.turn) {
+		if (Math.abs(index - reading.turn) > 1) return replaced(model)
+		return turnTo(model, index)
+	}
 	if (!model.reader.edge) return model
 	return {...model, reader: {...model.reader, edge: false}}
 }
@@ -309,6 +319,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 					next: !atEdge && (turn < (reading?.turns.length ?? 0) - 1 || edge !== undefined),
 					previous: turn > 0 || atEdge
 				},
+				placed: model.reader?.placed ?? 0,
 				ready: turn >= 0,
 				// The place the pager rests on: the turn's first page, or the next chapter's.
 				selection: Boolean.match(atEdge, {

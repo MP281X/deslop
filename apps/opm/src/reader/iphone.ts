@@ -103,7 +103,7 @@ export function Reader(
 				screen.readerSize.width > 0 &&
 				system
 					.Host<never>()
-					.key('pager')
+					.key(`pager:${reader.placed}`)
 					.style({height: '100%', width: '100%'})
 					.prop('ignoreSafeArea', 'all')
 					.prop('layoutDirection', 'rightToLeft')

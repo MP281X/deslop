@@ -28,6 +28,8 @@ const ReadingState = Schema.Struct({
 	inView: Schema.Option(ChapterNumber),
 	page: Schema.UndefinedOr(Schema.Natural),
 	pending: Schema.Array(ReadingTurn),
+	// How often the pager was told to come back to the turn shown: a reflow or a rest that was no turn.
+	placed: Schema.Natural,
 	strip: Schema.Array(ReadingChapter)
 })
 
@@ -101,6 +103,7 @@ const initialReader = ReadingState.make({
 	inView: Option.none(),
 	page: undefined,
 	pending: [],
+	placed: 0,
 	strip: []
 })
 

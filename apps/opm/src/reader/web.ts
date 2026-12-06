@@ -60,46 +60,53 @@ const nextFrame = Effect.callback<void>(resume => {
 	return Effect.sync(() => cancelAnimationFrame(frame))
 })
 
-// The browser scrolls and snaps the strip; the slot it rests on is the turn. A turn made by a button or a key scrolls the strip to its slot.
-const Pager = Mount.makeStream('Opm/Pager', {args: {selection: Schema.String}}, (node: unknown, _initial, changes) =>
-	Stream.switchMap(changes, state => {
-		if (!(node instanceof HTMLElement)) return Stream.empty
-		return Stream.concat(
-			Stream.drain(
-				Stream.fromEffect(
-					Effect.andThen(
-						nextFrame,
-						Effect.sync(() =>
-							node
-								.querySelector(`[data-turn="${CSS.escape(state.selection)}"]`)
-								?.scrollIntoView({
-									behavior: Boolean.match(matchMedia('(prefers-reduced-motion: reduce)').matches, {
-										onFalse: Function.constant('smooth'),
-										onTrue: Function.constant('instant')
+// The browser scrolls and snaps the strip; the slot it rests on is the turn. A turn made by a button or a key scrolls the strip to its slot, and a reflow of the turns puts it back on the turn shown, never on the slot the old scroll offset names.
+const Pager = Mount.makeStream(
+	'Opm/Pager',
+	{args: {placed: Schema.Natural, selection: Schema.String}},
+	(node: unknown, _initial, changes) =>
+		Stream.switchMap(changes, state => {
+			if (!(node instanceof HTMLElement)) return Stream.empty
+			return Stream.concat(
+				Stream.drain(
+					Stream.fromEffect(
+						Effect.andThen(
+							nextFrame,
+							Effect.sync(() => {
+								const slot = node.querySelector(`[data-turn="${CSS.escape(state.selection)}"]`)
+								if (slot === null) return
+								// Only a turn next to the slot in view glides; a reflow or a jump lands at once.
+								const near =
+									Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) <=
+									node.clientWidth * 1.01
+								slot.scrollIntoView({
+									behavior: Boolean.match(near && !matchMedia('(prefers-reduced-motion: reduce)').matches, {
+										onFalse: Function.constant('instant'),
+										onTrue: Function.constant('smooth')
 									}),
 									block: 'nearest',
 									inline: 'start'
 								})
+							})
+						)
+					)
+				),
+				pipe(
+					Stream.fromEventListener(node, 'scroll', {passive: true}),
+					Stream.debounce('120 millis'),
+					// The slots are as wide as the strip, so the scroll position says which one rests in view.
+					Stream.map(() =>
+						Option.fromNullishOr(node.children.item(Number.round(Math.abs(node.scrollLeft) / node.clientWidth, 0)))
+					),
+					Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
+					Stream.filterMap(
+						Filter.fromPredicateOption(slot =>
+							Option.filter(Number.parse(slot.getAttribute('data-turn') ?? ''), Schema.is(Schema.Natural))
 						)
 					)
 				)
-			),
-			pipe(
-				Stream.fromEventListener(node, 'scroll', {passive: true}),
-				Stream.debounce('120 millis'),
-				// The slots are as wide as the strip, so the scroll position says which one rests in view.
-				Stream.map(() =>
-					Option.fromNullishOr(node.children.item(Number.round(Math.abs(node.scrollLeft) / node.clientWidth, 0)))
-				),
-				Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
-				Stream.filterMap(
-					Filter.fromPredicateOption(slot =>
-						Option.filter(Number.parse(slot.getAttribute('data-turn') ?? ''), Schema.is(Schema.Natural))
-					)
-				)
 			)
-		)
-	})
+		})
 )
 
 // A turn's pages laid out as a spread, or alone.
@@ -165,7 +172,7 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 				}),
 			reader.ready &&
 				screen
-					.watch(h.div, Mount.map(Pager({selection: reader.selection}), turned))
+					.watch(h.div, Mount.map(Pager({placed: reader.placed, selection: reader.selection}), turned))
 					.attrs({'aria-label': 'Pages', 'data-opm-strip': ''})
 					.children(
 						Array.map(screen.turns, turn =>

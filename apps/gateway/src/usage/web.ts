@@ -39,6 +39,7 @@ import {markOf} from '#connections/screen.ts'
 import {DirectoryPane} from '#gateway/screen.ts'
 
 const NONE = [
+	{label: 'At', value: '—'},
 	{label: 'Tokens', value: '—'},
 	{label: 'Calls', value: '—'},
 	{label: 'Failed', value: '—'}
@@ -159,6 +160,7 @@ export function UsageHome<M>(
 			)
 			const totals = totalsAt(board, at)
 			const shown = [
+				{label: 'At', value: momentLabel(board, range, at)},
 				{
 					label: 'Tokens',
 					value: Boolean.match(aiRead, {onFalse: Function.constant('—'), onTrue: () => compactCountOf(totals.tokens)})
@@ -188,6 +190,7 @@ export function UsageHome<M>(
 							index: at,
 							text: `${momentLabel(board, range, at)}: ${pipe(
 								shown,
+								Array.drop(1),
 								Array.map(figure => `${figure.label} ${figure.value}`),
 								Array.join(', ')
 							)}`
