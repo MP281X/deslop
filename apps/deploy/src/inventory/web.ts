@@ -16,7 +16,7 @@ import {workloadName} from './shared.ts'
 
 import {menuItems} from '#app-detail/screen.ts'
 import {MACHINE} from '#machine/screen.ts'
-import type {WebProcessHistoryOptions} from '#process-history/web.ts'
+import type {ProcessHistoryOptions} from '#processes/screen.ts'
 
 export type WebHost = Html.H<never>
 export type WebLeaf = PaneLeaf<View.Input<never>>
@@ -31,7 +31,7 @@ export type SheetCommon = {
 
 // What the web draws with: the shared drawings and the ones only it has.
 export type WebUi = Components<WebHost, WebLeaf, View.Content<never>> & {
-	processHistory: (host: WebHost, options: WebProcessHistoryOptions) => WebLeaf
+	processHistory: (host: WebHost, options: ProcessHistoryOptions) => WebLeaf
 	site: (host: WebHost, site: SiteRow, open: (url: string) => Press) => WebLeaf
 }
 

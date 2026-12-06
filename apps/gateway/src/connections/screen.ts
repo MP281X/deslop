@@ -44,6 +44,8 @@ export type ServerRow = {
 	readonly action?: string
 	// What the server's page says under its name: its host.
 	readonly detail: string
+	// Why the last connect failed, for the server's page to say beside Retry.
+	readonly failure?: string
 	readonly id: ServerId
 	readonly item: RowData
 	readonly mark?: ReturnType<typeof markOf>
@@ -63,7 +65,7 @@ function lastSeenTools(server: WatchedConnection, available: boolean) {
 
 export function serverRows(
 	servers: readonly WatchedConnection[],
-	feedback?: {id: ServerId; text: string}
+	feedback?: {failed: boolean; id: ServerId; text: string}
 ): readonly ServerRow[] {
 	return pipe(
 		servers,
@@ -86,12 +88,10 @@ export function serverRows(
 					),
 				onTrue: Function.constant('Authorization expired')
 			})
-			const note = pipe(
-				Option.fromUndefinedOr(feedback),
-				Option.filter(entry => entry.id === server.id),
-				Option.map(entry => entry.text),
-				Option.getOrUndefined
+			const entry = Option.getOrUndefined(
+				Option.filter(Option.fromUndefinedOr(feedback), found => found.id === server.id)
 			)
+			const note = entry?.text
 			const summary = pipe(
 				Boolean.match(problem === undefined, {
 					onFalse: () => [lastSeenTools(server, false), server.host, note],
@@ -108,6 +108,7 @@ export function serverRows(
 					})
 				}),
 				detail: server.host,
+				...(entry?.failed === true && {failure: entry.text}),
 				id: server.id,
 				item: {
 					id: server.id,
@@ -117,7 +118,11 @@ export function serverRows(
 					title: server.name
 				},
 				mark: markOf(server),
-				state: note ?? problem ?? server.status
+				// A failed connect is the page's notice, so the line keeps the server's own state.
+				state: Boolean.match(entry?.failed === true, {
+					onFalse: () => note ?? problem ?? server.status,
+					onTrue: () => problem ?? server.status
+				})
 			}
 		})
 	)

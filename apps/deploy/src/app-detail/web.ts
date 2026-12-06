@@ -100,7 +100,6 @@ export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<De
 					app: app.item.id,
 					focus: app.focus?.track,
 					...(app.processHistory !== undefined && {history: app.processHistory}),
-					href: screen.href(app.item.id),
 					now,
 					range: screen.range,
 					rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track),

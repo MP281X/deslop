@@ -142,6 +142,7 @@ export function connectionFeedback(model: Model) {
 		Option.flatMap(Option.fromUndefinedOr(model.connectFeedback), feedback => {
 			if (feedback.outcome !== 'connected') {
 				return Option.some({
+					failed: feedback.outcome === 'failed',
 					id: feedback.id,
 					text: {cancelled: 'Connect cancelled', connecting: 'Connecting…', failed: 'Couldn’t connect'}[
 						feedback.outcome
@@ -155,7 +156,7 @@ export function connectionFeedback(model: Model) {
 					server => server.id === feedback.id && server.status === 'Connected' && Option.isNone(server.error)
 				)
 			) {
-				return Option.some({id: feedback.id, text: 'Connected'})
+				return Option.some({failed: false, id: feedback.id, text: 'Connected'})
 			}
 			return Option.none()
 		})
@@ -242,9 +243,18 @@ export const update = definition.update({
 		) {
 			return $.run(clear)
 		}
-		return $.evolve({
-			connectFeedback: {id: $.model.route.search.connection, outcome: $.model.route.search.outcome}
-		}).run(clear)
+		const feedback = {id: $.model.route.search.connection, outcome: $.model.route.search.outcome}
+		// A failed connect stays on the server it was for, which says so.
+		if (feedback.outcome !== 'failed') return $.evolve({connectFeedback: feedback}).run(clear)
+		return $.evolve({connectFeedback: feedback}).run(
+			Command.asNoop(
+				Router.patchSearch(GatewayRoute, $.model.route, {
+					connection: undefined,
+					outcome: undefined,
+					server: feedback.id
+				})
+			)
+		)
 	},
 	DirectoryBack: $ =>
 		$.run(Command.asNoop(Router.patchSearch(GatewayRoute, $.model.route, {key: undefined, server: undefined}))),

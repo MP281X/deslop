@@ -1,10 +1,9 @@
-import {Array, Boolean, Function, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Schema, String, pipe} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {stackedStyles} from '@deslop/components/chart'
-import type {Absent} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
 import {Icon, webStyle} from '@deslop/components/web'
 
@@ -53,12 +52,10 @@ function Glyph<M>(h: Html.H<M>, symbol: GlyphSymbol) {
 		.children(h.el('path').attr('d', GLYPHS[symbol]))
 }
 
-// The web's process history, whose tree names link to the service's own detail.
-export type WebProcessHistoryOptions = ProcessHistoryOptions & {readonly href?: string | Absent}
-
+// The web's process history, whose tree rows toggle the process the charts show.
 export function WebProcessHistory<M>(
 	h: Html.H<M>,
-	options: WebProcessHistoryOptions,
+	options: ProcessHistoryOptions,
 	pointer: Mount.Issued<typeof ProcessPoint.Type, never, unknown, typeof ProcessPoint.Type>
 ) {
 	const plot = processPlot(options)
@@ -194,65 +191,57 @@ export function WebProcessHistory<M>(
 									Array.map(options.rows, row => {
 										const usage = meterValues(read, row.track, maximum)
 										const mark = row.mark
-										return h.tr.key(row.track).children(
-											h.th.attr('scope', 'row').children(
-												h.span
-													.class('design-process-name')
-													.style({'--process-depth': `${Number.min(36, row.depth * 8)}px`})
-													.children(
-														mark !== undefined &&
-															Option.match(Option.fromUndefinedOr(mark.artwork), {
-																onNone: () => Glyph(h, 'terminal'),
-																onSome: src =>
-																	h.img
-																		.class('design-process-mark', mark.pale && 'design-process-pale-mark')
-																		.attrs({alt: '', src})
-															}),
-														Option.match(Option.fromUndefinedOr(options.href), {
-															onNone: () => h.span.children(row.label),
-															// The service's own link, so a click picks the process in place.
-															onSome: href =>
-																options
-																	.select(
-																		h.a
-																			.class('design-site-link')
-																			.attrs({
-																				'aria-current': Boolean.match(row.track === options.focus, {
-																					onFalse: Function.constUndefined,
-																					onTrue: Function.constant('true' as const)
-																				}),
-																				href
-																			}),
-																		'click',
-																		row.track
-																	)
-																	.children(row.label)
-														})
-													)
-											),
-											Array.map([usage.memory, usage.cpu], (meter, index) =>
-												h.td
-													.key(String.String(index))
-													.attr('aria-label', `${columns[index]?.label}: ${meter.text}`)
-													.children(
-														h
-															.el('svg')
-															.attrs({
-																'aria-hidden': 'true',
-																height: '5',
-																preserveAspectRatio: 'none',
-																viewBox: '0 0 100 5',
-																width: '25'
-															})
-															.children(
-																h.el('rect').attrs({fill: colors.rule, height: '5', width: '100'}),
-																h.el('rect').attrs({fill: bands(0), height: '5', width: String.String(meter.amount)})
-															),
-														' ',
-														meter.text
-													)
+										return h.tr
+											.key(row.track)
+											.class('design-process-row')
+											.children(
+												h.th.attr('scope', 'row').children(
+													h.span
+														.class('design-process-name')
+														.style({'--process-depth': `${Number.min(36, row.depth * 8)}px`})
+														.children(
+															mark !== undefined &&
+																Option.match(Option.fromUndefinedOr(mark.artwork), {
+																	onNone: () => Glyph(h, 'terminal'),
+																	onSome: src =>
+																		h.img
+																			.class('design-process-mark', mark.pale && 'design-process-pale-mark')
+																			.attrs({alt: '', src})
+																}),
+															options
+																.select(
+																	h.button
+																		.class('design-process-pick')
+																		.attrs({'aria-pressed': `${row.track === options.focus}`, type: 'button'}),
+																	'click',
+																	row.track
+																)
+																.children(row.label)
+														)
+												),
+												Array.map([usage.memory, usage.cpu], (meter, index) =>
+													h.td
+														.key(String.String(index))
+														.attr('aria-label', `${columns[index]?.label}: ${meter.text}`)
+														.children(
+															h
+																.el('svg')
+																.attrs({
+																	'aria-hidden': 'true',
+																	height: '5',
+																	preserveAspectRatio: 'none',
+																	viewBox: '0 0 100 5',
+																	width: '25'
+																})
+																.children(
+																	h.el('rect').attrs({fill: colors.rule, height: '5', width: '100'}),
+																	h.el('rect').attrs({fill: bands(0), height: '5', width: String.String(meter.amount)})
+																),
+															' ',
+															meter.text
+														)
+												)
 											)
-										)
 									})
 								)
 							)

@@ -60,7 +60,12 @@ export function serverDetail(host: Html.H<never>, screen: GatewayScreen, ui: Web
 				...pipe(
 					Option.fromUndefinedOr(row.action),
 					Option.map(label =>
-						ui.button(host, {disabled: screen.busy, label, press: (el, event) => screen.connect(el, event, id)})
+						Option.match(Option.fromUndefinedOr(row.failure), {
+							onNone: () =>
+								ui.button(host, {disabled: screen.busy, label, press: (el, event) => screen.connect(el, event, id)}),
+							// A failed connect says so in place, with Retry for the action.
+							onSome: text => ui.notice(host, text, (el, event) => screen.connect(el, event, id))
+						})
 					),
 					Option.toArray
 				)

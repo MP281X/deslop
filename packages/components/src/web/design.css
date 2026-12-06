@@ -1148,6 +1148,34 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	padding-inline-start: var(--process-depth);
 	overflow-wrap: anywhere;
 }
+.deploy-process-history .design-process-row {
+	position: relative;
+}
+.deploy-process-history .design-process-pick {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+	text-decoration: underline;
+}
+.deploy-process-history .design-process-pick::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+}
+.deploy-process-history .design-process-pick:focus-visible {
+	outline: none;
+}
+.deploy-process-history .design-process-row:has(.design-process-pick:focus-visible) {
+	outline: 2px solid var(--design-ink);
+	outline-offset: -2px;
+}
+.deploy-process-history .design-process-row:has(.design-process-pick[aria-pressed='true']) {
+	background: var(--design-control);
+}
 .deploy-process-history .design-process-mark {
 	flex: none;
 	inline-size: 12px;
