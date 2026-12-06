@@ -1,6 +1,6 @@
 import 'react-native/Libraries/Core/setUpXHR'
 
-import {Boolean, Effect, Layer, Option, Schema, Stream, pipe} from 'effect'
+import {Boolean, Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -11,6 +11,8 @@ import {fetch} from 'expo/fetch'
 import {Settings} from 'react-native'
 import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
+import NativeSourceCode from 'react-native/Libraries/NativeModules/specs/NativeSourceCode'
+import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 
 import {setProfile} from '@deslop/components/native/navigation'
@@ -25,6 +27,7 @@ import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
+import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
 import {layerUpdates} from '#iphone/updates.ts'
 import {Account} from '#shared/schema.ts'
 
@@ -174,14 +177,35 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				{log: 'Warn', message: 'Could not open the URL'}
 			)
 		),
-		iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
-			...Option.match(Option.fromUndefinedOr(options.link), {onNone: () => ({}), onSome: link => ({link})}),
-			...Option.match(Option.fromUndefinedOr(options.replace), {
-				onNone: () => ({}),
-				onSome: replace => ({
-					replace: (location: Router.Location) => Option.exists(options.route.parse(location.url), replace)
+		pipe(
+			layerIPhoneTelemetry({
+				app: options.name,
+				appOrigin: origins.appOrigin,
+				device: {
+					active: () => AppState.currentState === 'active',
+					// One frame starts after the commit reaches the main thread, the next shows it.
+					frame: callback => {
+						requestAnimationFrame(() => {
+							requestAnimationFrame(callback)
+						})
+					},
+					// The Simulator runs the app from a folder of its own.
+					simulator: String.includes(NativeSourceCode.getConstants().scriptURL ?? '', 'CoreSimulator'),
+					window: () => Dimensions.get('window')
+				}
+			}),
+			Layer.provide(FetchHttpClient.layer),
+			Layer.provideMerge(
+				iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
+					...Option.match(Option.fromUndefinedOr(options.link), {onNone: () => ({}), onSome: link => ({link})}),
+					...Option.match(Option.fromUndefinedOr(options.replace), {
+						onNone: () => ({}),
+						onSome: replace => ({
+							replace: (location: Router.Location) => Option.exists(options.route.parse(location.url), replace)
+						})
+					})
 				})
-			})
-		})
+			)
+		)
 	)
 }
