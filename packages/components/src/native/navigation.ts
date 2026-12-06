@@ -332,10 +332,16 @@ export function noteSplit<M, R = never>(
 					),
 					Match.orElse(Function.identity<Native.NoTextInput<M, R>>)
 				)
+				// Folded, the detail covers the list, so it carries the rail as the list does.
+				const railedDetail = pipe(
+					Option.fromUndefinedOr(actions?.rail),
+					Option.filter(() => pose.display !== 'inner'),
+					Option.match({onNone: () => drawn, onSome: rail => Rail<M, R>(system, rail, drawn)})
+				)
 				const secondary = placedToolbar<M, R>(
 					system,
 					Option.match(Option.fromUndefinedOr(actions?.detailTitle), {
-						onNone: () => drawn,
+						onNone: () => railedDetail,
 						onSome: title =>
 							system
 								.Group<M>()
@@ -343,7 +349,7 @@ export function noteSplit<M, R = never>(
 									{$type: 'navigationBarTitleDisplayMode', displayMode: 'inline'},
 									{$type: 'navigationTitle', title}
 								])
-								.children(drawn)
+								.children(railedDetail)
 					}),
 					Boolean.match(open, {
 						onFalse: () => toolbars.detail,

@@ -25,12 +25,17 @@ export function tikTokExtraction(
 	return Extraction.make({
 		author: Option.some(item.author.nickname),
 		image: Array.head(images),
-		slides: Option.some(Array.drop(images, 1)),
-		text: pipe(
-			[...Option.toArray(item.imagePost.title), item.desc],
-			Array.map(plainText),
-			Array.filter(String.isNonEmpty),
-			Array.join('\n')
+		// Every slide at full size, in order, so the words on them are read where they stand.
+		text: Array.join(
+			[
+				...pipe(
+					[...Option.toArray(item.imagePost.title), item.desc],
+					Array.map(plainText),
+					Array.filter(String.isNonEmpty)
+				),
+				...Array.map(images, (image, index) => `![Slide ${index + 1} of ${images.length}](${image})`)
+			],
+			'\n\n'
 		),
 		title: `${item.author.nickname} on TikTok`,
 		url: canonical(url),
@@ -38,11 +43,57 @@ export function tikTokExtraction(
 	})
 }
 
+function photosOf(post: FxPost) {
+	return [
+		...pipe(
+			Array.flatten(Option.toArray(Option.flatMap(post.media, media => media.all))),
+			Array.filter(item => item.type === 'photo'),
+			Array.map(item => item.url)
+		),
+		...Array.getSomes(
+			pipe(
+				post.article,
+				Option.flatMap(article => article.media_entities),
+				Option.getOrElse(Array.empty),
+				Array.map(entity => entity.media_info.original_img_url)
+			)
+		)
+	]
+}
+
+// A post's text replaces what it shows with these addresses.
+function facetLinks(post: FxPost) {
+	return pipe(
+		post.raw_text,
+		Option.map(raw => raw.facets),
+		Option.getOrElse(Array.empty),
+		Array.map(facet => facet.replacement),
+		Array.getSomes
+	)
+}
+
+// A post's photos where the post shows them, and the links it names.
+function pictured(post: FxPost) {
+	return Array.join(
+		[
+			...Array.map(photosOf(post), (photo, index) => `![Photo ${index + 1} by @${post.author.screen_name}](${photo})`),
+			...pipe(
+				facetLinks(post),
+				// The links a post names, whole, since its text shows them shortened.
+				Array.filter(link => !X_LINK.test(link) || String.includes(link, '/status/')),
+				Array.map(link => `[${link}](${link})`)
+			)
+		],
+		'\n'
+	)
+}
+
 // A block's entity ranges name entityMap entries by their key; links and code blocks live there.
 function said(post: FxPost) {
 	return pipe(
 		[
 			`**${post.author.name} (@${post.author.screen_name})**: ${plainText(post.text)}`,
+			pictured(post),
 			Option.match(post.article, {
 				onNone: Function.constant(''),
 				onSome: (article: FxArticle) => {
@@ -86,29 +137,6 @@ function section(title: string, entries: string[]) {
 	return `## ${title}\n\n${Array.join(entries, '\n\n')}`
 }
 
-function photosOf(post: FxPost) {
-	return [
-		...pipe(
-			Array.flatten(Option.toArray(Option.flatMap(post.media, media => media.all))),
-			Array.filter(item => item.type === 'photo'),
-			Array.map(item => item.url)
-		),
-		...Array.getSomes(
-			pipe(
-				post.article,
-				Option.flatMap(article => article.media_entities),
-				Option.getOrElse(Array.empty),
-				Array.map(entity => entity.media_info.original_img_url)
-			)
-		)
-	]
-}
-
-// Every picture of the saved post, its thread and the posts it links.
-export function conversationPhotos(plan: ReturnType<typeof conversationPlan>, linked: readonly FxPost[]) {
-	return pipe([...plan.context, ...linked], Array.flatMap(photosOf), Array.dedupe, Array.take(30))
-}
-
 export function conversationPlan(conversation: FxConversation, status: FxPost, quote: Option.Option<FxPost>) {
 	const replies: readonly FxPost[] = Option.getOrElse(conversation.replies, () => [])
 	const byId = HashMap.fromIterable(Array.map(Array.reverse(replies), post => [post.id, post] as const))
@@ -143,33 +171,14 @@ export function conversationPlan(conversation: FxConversation, status: FxPost, q
 	// The posts above the saved one come after it, so its own links and photos lead.
 	const context = [...shown, ...earlier]
 	const contextIds = HashSet.fromIterable(Array.map(context, post => post.id))
-	const followUpIds = HashSet.fromIterable(Array.map(followUps, post => post.id))
-	const links = Array.dedupe(
-		Array.flatMap(context, post =>
-			Array.getSomes(
-				pipe(
-					post.raw_text,
-					Option.map(raw => raw.facets),
-					Option.getOrElse(Array.empty),
-					Array.map(facet => facet.replacement)
-				)
-			)
-		)
-	)
 	return {
 		byId,
 		context,
 		earlier,
-		followUpIds,
+		followUpIds: HashSet.fromIterable(Array.map(followUps, post => post.id)),
 		followUps,
-		pages: pipe(
-			links,
-			Array.filter(link => !X_LINK.test(link)),
-			Array.filterMap(link => Result.fromOption(Option.liftThrowable(() => new URL(link))(), Function.constUndefined)),
-			Array.take(3)
-		),
 		posts: pipe(
-			links,
+			Array.dedupe(Array.flatMap(context, facetLinks)),
 			Array.filterMap(link =>
 				pipe(
 					String.match(link, /(?:x|twitter)\.com\/[^/]+\/status\/(\d+)/u),
@@ -192,9 +201,9 @@ export function conversationPlan(conversation: FxConversation, status: FxPost, q
 export function conversationExtraction(
 	url: URL,
 	plan: ReturnType<typeof conversationPlan>,
-	linked: {pages: Option.Option<string>[]; posts: Option.Option<FxPost>[]}
+	linked: readonly Option.Option<FxPost>[]
 ) {
-	const posts = Array.getSomes(linked.posts)
+	const posts = Array.getSomes(linked)
 	const media = Array.flatMap(plan.shown, post =>
 		pipe(
 			post.media,
@@ -208,15 +217,15 @@ export function conversationExtraction(
 		image: Option.orElse(Array.head(photos), () =>
 			Option.map(Array.head(media), item => Option.getOrElse(item.thumbnail_url, () => item.url))
 		),
-		slides: Option.some(pipe(photos, Array.drop(1), Array.take(30))),
 		text: pipe(
 			[
 				section('Earlier in the conversation', Array.map(plan.earlier, said)),
 				said(plan.status),
-				...Array.map(plan.followUps, post => plainText(post.text)),
+				...Array.map(plan.followUps, post =>
+					pipe([plainText(post.text), pictured(post)], Array.filter(String.isNonEmpty), Array.join('\n\n'))
+				),
 				Option.match(plan.quote, {onNone: Function.constant(''), onSome: post => `Quoting ${said(post)}`}),
 				section('Linked posts', Array.map(posts, said)),
-				section('Linked pages', Array.getSomes(linked.pages)),
 				section(
 					"The author's answers to readers",
 					pipe(
@@ -244,14 +253,19 @@ export function conversationExtraction(
 						plan.replies,
 						Array.filter(post => post.author.id !== plan.status.author.id),
 						Array.sort(byLikes),
-						Array.take(40),
-						// Likes tell the AI which replies readers agreed with.
-						Array.map(
-							post =>
-								`**${post.author.name} (@${post.author.screen_name})**${Option.match(post.likes, {
-									onNone: Function.constant(''),
-									onSome: likes => `, ${likes} likes`
-								})}: ${plainText(post.text)}`
+						// Likes tell which replies readers agreed with.
+						Array.map(post =>
+							pipe(
+								[
+									`**${post.author.name} (@${post.author.screen_name})**${Option.match(post.likes, {
+										onNone: Function.constant(''),
+										onSome: likes => `, ${likes} likes`
+									})}: ${plainText(post.text)}`,
+									pictured(post)
+								],
+								Array.filter(String.isNonEmpty),
+								Array.join('\n')
+							)
 						)
 					)
 				)

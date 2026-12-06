@@ -3,15 +3,18 @@ import {Array, Schema, String, Struct} from 'effect'
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {Note, NoteChangeVersion, NoteId, NoteItem, NotesCursor, SavedTextLimit} from '#notes/contract.ts'
+import {NoteChangeVersion, NoteId, NoteItem, NotesCursor} from '#notes/contract.ts'
 
 // What the person reads of the notes: the list and its changes, a note's text, and the pictures its post shows.
 export type Query = typeof Query.Type
 const Query = Schema.Struct({tags: Schema.Array(Schema.String), terms: Schema.Array(Schema.String)})
 export function listingQueries(sql: SqlClient.SqlClient) {
 	// The list's columns, named by the model, and the note's tags in the order the AI gave them as one JSON array.
-	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['status'])))},
-			CASE WHEN status = 'refreshing' THEN 'organizing' ELSE status END AS status, (
+	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['picture', 'read', 'status'])))},
+			CASE WHEN status = 'refreshing' THEN 'organizing' ELSE status END AS status,
+			document IS NOT NULL AS read,
+			CASE WHEN EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 0)
+				THEN '/api/notes/' || id || '/pictures/0' END AS picture, (
 			SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE noteId = notes.id ORDER BY position)
 		) AS tags`
 
@@ -46,25 +49,6 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		Request: NoteId,
 		Result: NoteItem,
 		execute: id => sql`SELECT ${itemColumns} FROM notes WHERE id = ${id}`
-	})
-	const findDetail = SqlSchema.findOneOption({
-		Request: NoteId,
-		Result: Schema.Struct({
-			...NoteItem.fields,
-			body: Note.fields.body,
-			savedText: Schema.OptionFromNullOr(Schema.String)
-		}),
-		execute: id => sql`
-				SELECT ${itemColumns}, nullif(body, '') AS body,
-					CASE WHEN nullif(body, '') IS NULL
-						THEN nullif(substr(text, 1, ${SavedTextLimit}), '') END AS savedText
-				FROM notes WHERE id = ${id}
-			`
-	})
-	const findMedia = SqlSchema.findOneOption({
-		Request: NoteId,
-		Result: Schema.Struct(Struct.pick(Note.fields, ['coverRevision', 'url'])),
-		execute: id => sql`SELECT coverRevision, url FROM notes WHERE id = ${id}`
 	})
 	const latestVersion = SqlSchema.findOne({
 		Request: Schema.Void,
@@ -111,9 +95,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 			Result: Schema.Struct({count: Schema.Int}),
 			execute: query => sql`SELECT count(*) AS count FROM notes WHERE ${matching(query)}`
 		}),
-		findDetail,
 		findItem,
-		findMedia,
 		latestVersion,
 		listChanges,
 		listItems,

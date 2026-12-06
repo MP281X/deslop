@@ -1,8 +1,8 @@
-import {Array, String, Schema, Boolean, Effect, Match, Function, MutableRef, Number, Option, pipe} from 'effect'
+import {Array, String, Boolean, Effect, Match, Function, MutableRef, Number, Option, pipe} from 'effect'
 
-import {Component, Mount, UiSchema} from 'effect/ui'
+import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
-import {Html} from 'effect/ui/html'
+import type {Html} from 'effect/ui/html'
 
 import {History, Sparkline, Stacked} from './chart.ts'
 import {
@@ -478,30 +478,3 @@ export function webComponents<M>(appearance: {
 		colors.accent[appearance.hue]
 	)
 }
-
-const PictureMessage = UiSchema.TaggedEnum({Failed: {}, Retry: {}})
-
-// A note's picture, which offers a retry when it cannot load: the attempt keys the image, so a retry asks again.
-export const Picture = Html.component({
-	message: PictureMessage,
-	model: Schema.Struct({attempt: Schema.Int, failed: Schema.Boolean}),
-	name: 'ArticlePicture',
-	props: Schema.Struct({label: Schema.String, path: Schema.String})
-}).make({
-	init: () => ({attempt: 0, failed: false}),
-	update: {Failed: $ => $.evolve({failed: true}), Retry: $ => $.evolve({attempt: $.model.attempt + 1, failed: false})},
-	view: (h, model) => {
-		if (model.failed) {
-			return h.button
-				.attr('type', 'button')
-				.class('design-button design-picture-retry')
-				.on('click', PictureMessage.Retry())
-				.attr('aria-label', 'Retry picture')
-				.children('Retry')
-		}
-		return h.img
-			.key(`${model.attempt}`)
-			.attrs({alt: h.props.label, loading: 'lazy', src: h.props.path})
-			.on('error', PictureMessage.Failed())
-	}
-})

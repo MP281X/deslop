@@ -9,7 +9,7 @@ import type {FxPost} from './contract.ts'
 import {gitHub} from './github.ts'
 import {imageBytes, Exit, timeLimit, page, api, attempt, follow, decode} from './http.ts'
 import {readPublicArticle} from './reader.ts'
-import {conversationExtraction, conversationPhotos, conversationPlan, tikTokExtraction} from './x.ts'
+import {conversationExtraction, conversationPlan, tikTokExtraction} from './x.ts'
 
 import {sourceProxy} from '#media/server.ts'
 import {plainText} from '#notes/content.ts'
@@ -55,7 +55,6 @@ const fetchOEmbed = Effect.fnUntraced(function* (endpoint: string, url: URL, tit
 	return Extraction.make({
 		author: embed.author_name,
 		image: embed.thumbnail_url,
-		slides: Option.none(),
 		text: plainText(Option.getOrElse(embed.title, Function.constant(''))),
 		title: title(embed),
 		url: canonical(url),
@@ -71,7 +70,6 @@ const xOEmbed = Effect.fnUntraced(function* (url: URL) {
 	return Extraction.make({
 		author: embed.author_name,
 		image: Option.none(),
-		slides: Option.none(),
 		text: plainText(load(Option.getOrElse(embed.html, Function.constant('')))('blockquote p').text()),
 		title: `${Option.getOrElse(embed.author_name, Function.constant('A post'))} on X`,
 		url: canonical(url),
@@ -92,10 +90,6 @@ const tikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 	return tikTokExtraction(item, url)
 })
 
-function isTikTokPhoto(url: URL) {
-	return sourceOf(url.href) === 'TikTok' && String.includes(url.pathname, '/photo/')
-}
-
 // TikTok answers some exits with a login page instead of the post.
 const retriedTikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 	return yield* Effect.retry(tikTokPhotos(url), {
@@ -114,7 +108,6 @@ const reader = Effect.fnUntraced(function* (url: URL, captured: URL) {
 	return Extraction.make({
 		author: Option.some(url.hostname),
 		image: Option.none(),
-		slides: Option.none(),
 		text: answer.data.content,
 		title: plainText(answer.data.title),
 		url: canonical(url),
@@ -182,50 +175,22 @@ const xPlan = Effect.fnUntraced(function* (url: URL) {
 	return conversationPlan(conversation, status, yield* Effect.transposeOption(Option.map(status.quote, whole)))
 })
 
-function linkedPosts(plan: Effect.Success<ReturnType<typeof xPlan>>) {
-	return Effect.forEach(
-		plan.posts,
-		linkedId =>
-			pipe(
-				Effect.map(fx(FxStatus, `status/${linkedId}`), found => found.status),
-				Effect.tapError(error => Effect.logWarning('The linked post was not read', error)),
-				Effect.option
-			),
-		{concurrency: 'unbounded'}
-	)
-}
-
 const xThread = Effect.fnUntraced(function* (url: URL) {
 	const plan = yield* xPlan(url)
-	const linked = yield* Effect.all(
-		{
-			pages: Effect.forEach(
-				plan.pages,
-				// A linked article or repository often holds what the post only points at.
-				(linkedUrl: URL) =>
-					pipe(
-						Boolean.match(linkedUrl.hostname === 'github.com', {
-							onFalse: () => readPage(linkedUrl),
-							onTrue: () => Effect.catchTag(gitHub(linkedUrl), 'NotesError', () => readPage(linkedUrl))
-						}),
-						Effect.map(found => `### ${found.title}\n\n${found.url}\n\n${String.slice(found.text, 0, 40_000)}`),
-						timeLimit('40 seconds', 'The linked page took too long.'),
-						Effect.tapError(error => Effect.logWarning('The linked page was not read', error)),
-						Effect.option
-					),
-				{concurrency: 'unbounded'}
-			),
-			posts: linkedPosts(plan)
-		},
-		{concurrency: 'unbounded'}
+	return conversationExtraction(
+		url,
+		plan,
+		yield* Effect.forEach(
+			plan.posts,
+			linkedId =>
+				pipe(
+					Effect.map(fx(FxStatus, `status/${linkedId}`), found => found.status),
+					Effect.tapError(error => Effect.logWarning('The linked post was not read', error)),
+					Effect.option
+				),
+			{concurrency: 'unbounded'}
+		)
 	)
-	return conversationExtraction(url, plan, linked)
-})
-
-// The pictures of the post and what the thread around it shows, without reading the pages it links.
-const xPhotos = Effect.fnUntraced(function* (url: URL) {
-	const plan = yield* xPlan(url)
-	return conversationPhotos(plan, Array.getSomes(yield* linkedPosts(plan)))
 })
 
 export class Sources extends Context.Service<
@@ -233,7 +198,6 @@ export class Sources extends Context.Service<
 	{
 		readonly extract: (url: string, captured?: string) => Effect.Effect<Extraction, NotesError>
 		readonly image: (url: string) => Effect.Effect<Image, NotesError>
-		readonly photos: (url: string) => Effect.Effect<string[], NotesError>
 		readonly resolve: (url: string) => Effect.Effect<string, NotesError>
 	}
 >()('@deslop/stash/sources/server/Sources') {
@@ -250,7 +214,9 @@ export class Sources extends Context.Service<
 					function* (link, captured = link) {
 						const url = yield* resolve(new URL(link), 0)
 						const source = sourceOf(url.href)
-						if (isTikTokPhoto(url)) return yield* retriedTikTokPhotos(url)
+						if (sourceOf(url.href) === 'TikTok' && String.includes(url.pathname, '/photo/')) {
+							return yield* retriedTikTokPhotos(url)
+						}
 						if (source === 'TikTok') {
 							return yield* fetchOEmbed(
 								'https://www.tiktok.com/oembed?url=',
@@ -279,7 +245,7 @@ export class Sources extends Context.Service<
 					function* (link) {
 						const image = yield* follow(
 							yield* Effect.try({
-								catch: cause => NotesError.make({cause, message: 'The preview image link is invalid.'}),
+								catch: cause => NotesError.make({cause, message: 'The picture link is invalid.'}),
 								try: () => new URL(link)
 							}),
 							imageBytes,
@@ -292,24 +258,11 @@ export class Sources extends Context.Service<
 							Option.map(String.trim),
 							Option.filter(Schema.is(ImageType)),
 							Effect.fromOption,
-							Effect.mapError(() => NotesError.make({message: 'The preview is not a JPEG, PNG, WebP or GIF image.'}))
+							Effect.mapError(() => NotesError.make({message: 'The picture is not a JPEG, PNG, WebP or GIF image.'}))
 						)
 						return {bytes: image.body, type}
 					},
-					timeLimit('15 seconds', 'Loading the preview image took too long.'),
-					through
-				),
-				photos: Effect.fn('Sources.photos')(
-					function* (link) {
-						const url = yield* resolve(new URL(link), 0)
-						if (isTikTokPhoto(url)) {
-							const photos = yield* retriedTikTokPhotos(url)
-							return [...Option.toArray(photos.image), ...Option.getOrElse(photos.slides, Array.empty<string>)]
-						}
-						if (sourceOf(url.href) === 'X') return yield* xPhotos(url)
-						return Array.empty<string>()
-					},
-					timeLimit('1 minute', 'Reading the post took too long.'),
+					timeLimit('1 minute', 'Loading the picture took too long.'),
 					through
 				),
 				resolve: Effect.fn('Sources.resolve')(

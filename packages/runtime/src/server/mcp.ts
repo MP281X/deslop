@@ -1,6 +1,6 @@
-import {Effect, Layer, Option, Predicate, Schema, Struct} from 'effect'
+import {Array, Effect, Layer, Option, Predicate, Schema, Struct} from 'effect'
 
-import {McpServer} from 'effect/ai'
+import {McpSchema, McpServer} from 'effect/ai'
 import {HttpRouter, HttpServerRequest} from 'effect/http'
 
 // Mark the HTTP owner, not just the protocol child: its lifetime includes the open subscription.
@@ -36,8 +36,9 @@ export const layerStructuredTools = Layer.effect(
 					...options,
 					handle: input =>
 						Effect.map(options.handle(input), result => {
+							// The text repeats the structured result; pictures and other media reach the agent only as their own blocks.
 							if (Predicate.hasProperty(result, 'content') && result.isError !== true) {
-								return Struct.evolve(result, {content: () => []})
+								return Struct.evolve(result, {content: Array.filter(Predicate.not(Schema.is(McpSchema.TextContent)))})
 							}
 							return result
 						})

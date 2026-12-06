@@ -2,28 +2,27 @@ import {
 	Array,
 	Boolean,
 	Cause,
-	DateTime,
-	Duration,
 	Effect,
 	Exit,
 	Fiber,
 	FileSystem,
+	Function,
 	HashSet,
 	Layer,
+	MutableHashMap,
 	Option,
+	Result,
 	Path,
-	Predicate,
 	Schema,
 	Stream,
 	String,
 	Struct,
 	pipe
 } from 'effect'
-import type {Tracer} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {noteReader} from './read.ts'
+import {Reader} from './read.ts'
 
 import {Note, NoteChange, visibleStatus} from '#notes/contract.ts'
 import type {NoteId} from '#notes/contract.ts'
@@ -31,6 +30,7 @@ import {coverName} from '#notes/cover.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {asNotesError} from '#notes/writes.ts'
+import {Pages} from '#rules/server.ts'
 
 export const layerOrganizing = Layer.effectDiscard(
 	Effect.gen(function* () {
@@ -40,12 +40,13 @@ export const layerOrganizing = Layer.effectDiscard(
 		const notes = yield* Notes
 		const runs = yield* Runs
 
-		const organizeNote = yield* noteReader()
-		// The files each kept note owns: a preview or photo in images, an uploaded video or PDF in files.
+		const reader = yield* Reader
+		const pages = yield* Pages
+		// The files each kept note owns: a preview or photo in images, the pictures of its document in pictures.
 		const listOwners = SqlSchema.findAll({
 			Request: Schema.Void,
 			Result: Schema.Struct(Struct.pick(Note.fields, ['coverRevision', 'file', 'id'])),
-			execute: () => sql`SELECT id, file, coverRevision FROM notes WHERE file IS NOT NULL OR coverRevision IS NOT NULL`
+			execute: () => sql`SELECT id, file, coverRevision FROM notes`
 		})
 		// A crash can leave an upload half received, a published file whose row never committed, a preview without its row's mark, or a deleted note's files; at start only files a kept note owns stay.
 		const owners = yield* asNotesError(listOwners())
@@ -65,19 +66,13 @@ export const layerOrganizing = Layer.effectDiscard(
 				...Array.fromOption(Option.liftPredicate(owner.id, () => Option.contains(owner.file, 'image/jpeg')))
 			])
 		)
-		const files = HashSet.fromIterable(
-			pipe(
-				owners,
-				Array.filter(owner => Option.exists(owner.file, type => type !== 'image/jpeg')),
-				Array.map(owner => owner.id)
-			)
-		)
+		const kept = HashSet.fromIterable(Array.map(owners, owner => owner.id))
 		yield* asNotesError(
 			Effect.all(
 				[
 					sweep(notes.directories.images, name => HashSet.has(previews, name)),
-					sweep(notes.directories.files, name => HashSet.has(files, name)),
-					sweep(notes.directories.root, name => !String.startsWith(name, 'upload-'))
+					sweep(notes.directories.pictures, name => HashSet.has(kept, name)),
+					sweep(notes.directories.root, name => !String.startsWith(name, 'upload-') && name !== 'files')
 				],
 				{concurrency: 'unbounded'}
 			)
@@ -106,13 +101,6 @@ export const layerOrganizing = Layer.effectDiscard(
 				runs.start(
 					Effect.fnUntraced(function* (id: NoteId) {
 						const request = yield* runs.takeRequest(id)
-						// Runs receives the transaction span from the capture's after-commit signal.
-						const capture = pipe(
-							request,
-							Option.flatMap(span => span.parent),
-							Option.filter((span): span is Tracer.Span => Predicate.isTagged(span, 'Span')),
-							Option.filter(span => span.name === 'Notes.capture' || span.name === 'Notes.captureFile')
-						)
 						return yield* pipe(
 							notes.findNote(id),
 							Effect.flatMap(
@@ -122,13 +110,12 @@ export const layerOrganizing = Layer.effectDiscard(
 										Boolean.match(visibleStatus(note.status) === 'organizing', {
 											onFalse: () => Effect.void,
 											onTrue: () =>
-												organizeNote(
-													note,
-													Option.exists(
-														capture,
-														span =>
-															DateTime.toEpochMillis(note.createdAt) >=
-															Math.floor(Duration.toMillis(Duration.nanos(span.status.startTime)))
+												pipe(
+													reader.readWhole(note),
+													Effect.andThen(pages.touched),
+													// The reader's message is safe to show, and some, such as a missing key, say what to do.
+													Effect.catchTag('NotesError', error =>
+														notes.persist(id, NoteChange.cases.fail.make({issue: error.message}))
 													)
 												)
 										})
@@ -163,5 +150,41 @@ export const layerOrganizing = Layer.effectDiscard(
 			concurrency: 1,
 			discard: true
 		})
+
+		// Every note saved before documents is read again once, oldest first, one at a time beside new saves; each committed read is where a restart continues. A post that cannot be read keeps what the note had; the AI failing three times in a row on one note says so on it too, and any failure of the AI waits an hour before the next try.
+		const listUnread = SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Note,
+			execute: () =>
+				sql`SELECT * FROM notes WHERE document IS NULL AND rereadIssue IS NULL AND status = 'ready' ORDER BY createdAt, id LIMIT 1`
+		})
+		const tries = MutableHashMap.empty<NoteId, number>()
+		yield* pipe(
+			Effect.gen(function* () {
+				const note = Option.getOrUndefined(Array.head(yield* asNotesError(listUnread())))
+				if (note === undefined) return yield* Effect.sleep('10 minutes')
+				const outcome = yield* Effect.result(
+					Effect.withSpan(reader.readWhole(note), 'Notes.reread', {attributes: {'note.id': note.id}, root: true})
+				)
+				if (Result.isSuccess(outcome)) {
+					MutableHashMap.remove(tries, note.id)
+					return yield* pages.touched
+				}
+				const count = pipe(tries, MutableHashMap.get(note.id), Option.getOrElse(Function.constant(0))) + 1
+				MutableHashMap.set(tries, note.id, count)
+				if (outcome.failure.reason !== 'Model' || count >= 3) {
+					yield* notes.persist(note.id, NoteChange.cases.reread.make({issue: outcome.failure.message}))
+				}
+				if (outcome.failure.reason === 'Model') {
+					yield* Effect.logWarning('Reading saved notes again waits for the AI', outcome.failure)
+					yield* Effect.sleep('1 hour')
+				}
+			}),
+			Effect.catch(error =>
+				Effect.andThen(Effect.logWarning('A saved note was not read again', error), Effect.sleep('1 minute'))
+			),
+			Effect.forever,
+			Effect.forkScoped
+		)
 	})
 )

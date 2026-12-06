@@ -55,11 +55,10 @@ function readText(bytes: number) {
 export function imageBytes(response: HttpClientResponse.HttpClientResponse) {
 	return pipe(
 		response.stream,
-		Stream.mapError(cause =>
-			NotesError.make({cause: Redacted.make(cause), message: 'The preview image could not be read.'})
-		),
-		Stream.limitBytes(ByteSize.mebibytes(3), () =>
-			Stream.fail(NotesError.make({message: 'The preview image is too large.'}))
+		Stream.mapError(cause => NotesError.make({cause: Redacted.make(cause), message: 'The picture could not be read.'})),
+		// Pictures are kept at full size; only one larger than any photo is refused.
+		Stream.limitBytes(ByteSize.mebibytes(40), () =>
+			Stream.fail(NotesError.make({message: 'The picture is too large.'}))
 		),
 		Stream.mkUint8Array
 	)

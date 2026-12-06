@@ -1,5 +1,5 @@
 import type {Cause, SchemaIssue} from 'effect'
-import {Array, Duration, Effect, Function, Match, Option, Schedule, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Function, Match, Option, Schedule, Schema, Struct, pipe} from 'effect'
 
 import type {PlatformError} from 'effect/PlatformError'
 import {Reactivity} from 'effect/reactivity'
@@ -10,7 +10,19 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 
 import type {newNote} from './changes.ts'
 import {changeNote} from './changes.ts'
-import {Note, NoteChange, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry} from './contract.ts'
+import {
+	ImageType,
+	NamedTag,
+	Note,
+	NoteChange,
+	NoteId,
+	NotePicture,
+	NoteTag,
+	NotesError,
+	RetiredNote,
+	Tag,
+	TagEntry
+} from './contract.ts'
 import type {Capture, CaptureLocation, Organization} from './contract.ts'
 import {indexNotes} from './migrations.ts'
 import {retirement} from './retirement.ts'
@@ -104,13 +116,27 @@ export const noteWrites = Effect.fnUntraced(function* (
 				ORDER BY count DESC, tags.name
 			`
 	})
-	// A tag keeps the definition it was first given; one first used without a definition takes the next it is given.
+	// A tag keeps the definition it was first given; one first used without a definition takes the next it is given. A new tag is born now, which its grace before folding counts from.
 	const defineTags = SqlSchema.void({
-		Request: Schema.NonEmptyArray(Tag.insert),
-		execute: rows => sql`
-				INSERT INTO ${sql(Tag.table)} ${sql.insert(rows)}
+		Request: Schema.Struct({createdAt: Schema.Int, tags: Schema.NonEmptyArray(NamedTag)}),
+		execute: request => sql`
+				INSERT INTO ${sql(Tag.table)} ${sql.insert(Array.map(request.tags, tag => ({...tag, createdAt: request.createdAt})))}
 				ON CONFLICT (name) DO UPDATE SET definition = coalesce(definition, excluded.definition)
 			`
+	})
+	const deletePictures = SqlSchema.void({
+		Request: NoteId,
+		execute: id => sql`DELETE FROM ${sql(NotePicture.table)} WHERE noteId = ${id}`
+	})
+	const pictureType = SqlSchema.findOneOption({
+		Request: Schema.Struct({noteId: NoteId, position: Schema.Int}),
+		Result: Schema.Struct({type: ImageType}),
+		execute: request =>
+			sql`SELECT type FROM ${sql(NotePicture.table)} WHERE noteId = ${request.noteId} AND position = ${request.position}`
+	})
+	const insertPictures = SqlSchema.void({
+		Request: Schema.NonEmptyArray(Schema.Struct({noteId: NoteId, position: Schema.Int, type: ImageType})),
+		execute: rows => sql`INSERT INTO ${sql(NotePicture.table)} ${sql.insert(rows)}`
 	})
 	const insertNoteTags = SqlSchema.void({
 		Request: Schema.NonEmptyArray(NoteTag.insert),
@@ -194,21 +220,46 @@ export const noteWrites = Effect.fnUntraced(function* (
 		return changed
 	})
 
-	const writeOrganization = Effect.fnUntraced(function* (
-		note: Note,
-		found: ReturnType<typeof reconcileOrganization>,
-		read: string
+	// The note read whole: its document, pictures, tags and their definitions land together, after which its old pictures go.
+	const writeRead = Effect.fnUntraced(function* (
+		id: NoteId,
+		input: {
+			author: Option.Option<string>
+			document: string
+			organization: Organization
+			pictures: readonly ImageType[]
+			readAt: DateTime.Utc
+		}
 	) {
-		yield* deleteNoteTags(note.id)
+		const note = Option.getOrUndefined(yield* findNote(id))
+		if (note === undefined) return false
+		const found = reconcileOrganization(input.organization, Array.map(yield* listTagEntries(), Struct.get('name')))
+		yield* deleteNoteTags(id)
 		yield* Array.match(found.tags, {
 			onEmpty: () => Effect.void,
 			onNonEmpty: tags =>
 				Effect.andThen(
-					defineTags(tags),
-					insertNoteTags(Array.map(tags, (entry, position) => ({noteId: note.id, position, tag: entry.name})))
+					defineTags({createdAt: DateTime.toEpochMillis(input.readAt), tags}),
+					insertNoteTags(Array.map(tags, (entry, position) => ({noteId: id, position, tag: entry.name})))
 				)
 		})
-		yield* storeChange(note, NoteChange.cases.organize.make({organization: found.organization, read}))
+		yield* deletePictures(id)
+		yield* Array.match(input.pictures, {
+			onEmpty: () => Effect.void,
+			onNonEmpty: types => insertPictures(Array.map(types, (type, position) => ({noteId: id, position, type})))
+		})
+		yield* storeChange(
+			note,
+			NoteChange.cases.read.make({
+				author: input.author,
+				document: input.document,
+				lessons: input.organization.lessons,
+				readAt: input.readAt,
+				summary: input.organization.summary,
+				title: input.organization.title
+			})
+		)
+		return true
 	})
 
 	return {
@@ -231,29 +282,6 @@ export const noteWrites = Effect.fnUntraced(function* (
 		}),
 		listTagEntries,
 		organizeLater,
-		// The organized note, its tags and their definitions land together or not at all, and watchers hear of it once it commits; a note removed meanwhile stays removed, and words shared after `read` stay visible.
-		organized: Effect.fnUntraced(function* (id: NoteId, organization: Organization, read: string) {
-			return yield* pipe(
-				Effect.flatMap(
-					findNote(id),
-					Option.match({
-						onNone: () => Effect.void,
-						onSome: note =>
-							Effect.flatMap(listTagEntries(), entries =>
-								writeOrganization(
-									note,
-									reconcileOrganization(organization, Array.map(entries, Struct.get('name'))),
-									read
-								)
-							)
-					})
-				),
-				sql.withTransaction,
-				runs.exclusive,
-				untilStored,
-				asNotesError
-			)
-		}),
 		// A change that stores a provider's answer or settles the run; each try takes the permit on its own, so the pause before the next does not hold it.
 		persist: Effect.fnUntraced(function* (id: NoteId, update: NoteChange) {
 			return yield* pipe(
@@ -269,6 +297,11 @@ export const noteWrites = Effect.fnUntraced(function* (
 				asNotesError
 			)
 		}),
+		pictureType: (key: {noteId: NoteId; position: number}) =>
+			Effect.map(pictureType(key), Option.map(Struct.get('type'))),
+		// The note read whole lands together or not at all, and watchers hear of it once it commits; a note removed meanwhile stays removed.
+		read: (id: NoteId, input: Parameters<typeof writeRead>[1]) =>
+			pipe(writeRead(id, input), sql.withTransaction, runs.exclusive, untilStored, asNotesError),
 		retire,
 		retired,
 		share,

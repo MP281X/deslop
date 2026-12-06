@@ -1,0 +1,29 @@
+import {assert, it} from '@effect/vitest'
+
+import {Duration} from 'effect'
+
+import {placePictures, withStills} from './document.ts'
+
+it('numbers each web picture once in order after the ones placed already, and keeps only the words of any other', () => {
+	assert.deepStrictEqual(
+		placePictures(
+			'![A](https://example.com/a.png) ![B](picture:0) ![A again](https://example.com/a.png) ![C](data:x) ![D](https://example.com/d.png)',
+			2
+		),
+		{
+			markdown: '![A](picture:2) ![B](picture:0) ![A again](picture:2) C ![D](picture:3)',
+			urls: ['https://example.com/a.png', 'https://example.com/d.png']
+		}
+	)
+})
+
+it('puts each still before the first line said at or after its time, and the late ones last', () => {
+	assert.strictEqual(
+		withStills('[00:00] Hello\n[01:05] Later\n', [
+			{label: 'End', position: 2, seconds: Duration.seconds(200)},
+			{label: 'Middle', position: 1, seconds: Duration.seconds(30)},
+			{label: 'Start', position: 0, seconds: Duration.seconds(0)}
+		]),
+		'![Start](picture:0)\n[00:00] Hello\n![Middle](picture:1)\n[01:05] Later\n![End](picture:2)'
+	)
+})

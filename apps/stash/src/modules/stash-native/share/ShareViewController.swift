@@ -1,159 +1,45 @@
 import ImageIO
-import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+// Tapping Stash closes the sheet at once: the share goes to the App Group as a file the background session sends,
+// and Stash keeps whatever the server refuses for Retry.
 final class ShareViewController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
-    guard let context = extensionContext else { return }
     view.backgroundColor = .clear
-    let host = UIHostingController(rootView: SaveView(context: context))
-    host.view.backgroundColor = .clear
-    host.view.frame = view.bounds
-    host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    addChild(host)
-    view.addSubview(host.view)
-    host.didMove(toParent: self)
-  }
-}
-
-private enum Phase: Equatable {
-  case saving, saved, queued
-  case failed(String)
-}
-
-// Saved means the server accepted the note; queued means the background session will send it after the sheet closes.
-private enum Outcome {
-  case saved
-  case queued
-}
-
-private enum Theme {
-  static let app = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent())
-  static let background = Color.black
-  static let foreground = Color.white
-  static let muted = Color(white: 0.63)
-  static let tile = Color(white: 0.17)
-  static let destructive = Color(uiColor: .systemRed)
-  static let logo = UIImage(named: "ShareLogo", in: .main, compatibleWith: nil)
-}
-
-// The Stash mark on the neutral tile every logo sits on.
-private struct MarkTile: View {
-  let size: CGFloat
-
-  var body: some View {
-    RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
-      .fill(Theme.tile)
-      .frame(width: size, height: size)
-      .overlay {
-        if let logo = Theme.logo {
-          Image(uiImage: logo).resizable().interpolation(.none).padding(size * 0.1)
-        }
-      }
-      .accessibilityHidden(true)
-  }
-}
-
-private struct SaveView: View {
-  let context: NSExtensionContext
-  @State private var phase = Phase.saving
-
-  init(context: NSExtensionContext) {
-    self.context = context
-  }
-
-  // iOS always presents the extension as a full-height sheet, ignoring overFullScreen and custom detents,
-  // so the status fills the sheet's center, under the app's name as its own screens show it.
-  var body: some View {
-    VStack(spacing: 0) {
-      HStack(spacing: 10) {
-        MarkTile(size: 28)
-        Text("Stash").font(.headline).foregroundStyle(Theme.foreground)
-      }
-      .padding(.top, 20)
-      status
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-    .background(Theme.background)
-    .environment(\.colorScheme, .dark)
-    .animation(.default, value: phase)
-    .sensoryFeedback(trigger: phase) { _, next in
-      switch next {
-      case .saved: .success
-      case .failed: .error
-      default: nil
-      }
-    }
-    .task { await save() }
-  }
-
-  @ViewBuilder private var status: some View {
-    switch phase {
-    case .saving:
-      VStack(spacing: 12) {
-        ProgressView().controlSize(.large)
-        Text("Saving…").font(.headline).foregroundStyle(Theme.foreground)
-      }
-    case .saved:
-      VStack(spacing: 12) {
-        Image(systemName: "checkmark").font(.system(size: 36, weight: .semibold)).foregroundStyle(Theme.foreground)
-          .frame(height: 44)
-        Text("Saved").font(.headline).foregroundStyle(Theme.foreground)
-      }
-    case .queued:
-      VStack(spacing: 12) {
-        ProgressView().controlSize(.large)
-        Text("Sending…").font(.headline).foregroundStyle(Theme.foreground)
-        Text("It shows up once the upload finishes.").font(.footnote).foregroundStyle(Theme.muted)
-      }
-    case .failed(let message):
-      ContentUnavailableView {
-        Label("Not saved", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.destructive)
-      } description: {
-        Text(message)
-      } actions: {
-        Button("Close") { context.completeRequest(returningItems: nil) }
-          .buttonStyle(.bordered).tint(Theme.foreground)
-      }
+    guard let context = extensionContext else { return }
+    Task { @MainActor in
+      let queued = await Self.queue(context)
+      UINotificationFeedbackGenerator().notificationOccurred(queued ? .success : .error)
+      context.completeRequest(returningItems: nil)
     }
   }
 
-  private func save() async {
+  private static func queue(_ context: NSExtensionContext) async -> Bool {
     do {
       let upload = try Upload()
       var providers = ShareProviders(context)
       let shared = try await SharedText.read(from: context, providers: &providers)
-      try Task.checkCancellation()
+      let id = UUID().uuidString.lowercased()
       // A shared web page keeps its link even when it also offers an image.
-      if !shared.hasLink, let outcome = try await SharedFile.send(from: &providers, with: upload) {
-        await finish(outcome)
-        return
+      if !shared.hasLink, let jpeg = try await SharedPhoto.jpeg(from: &providers) {
+        try upload.queue(jpeg, named: "\(id).jpg", to: "api/files/\(id)", type: "image/jpeg", id: id)
+        return true
       }
-      if shared.text.isEmpty {
-        if providers.timedOut { throw ProviderFailure.timedOut }
-        phase = .failed("Share a link, text, a photo or a video.")
-        return
-      }
-      // The server accepts at most 20,000 UTF-16 units, as JavaScript counts them.
-      if shared.text.utf16.count > 20_000 {
-        phase = .failed("A note holds at most 20,000 characters.")
-        return
-      }
-      await finish(try await upload.text(shared.text, activity: shared.hasLink))
+      guard !shared.text.isEmpty else { return false }
+      let payload = try JSONEncoder().encode(Capture(id: id, text: shared.text))
+      try upload.queue(payload, named: "\(id).json", to: "api/capture", type: "application/json", id: id)
+      return true
     } catch {
-      phase = .failed(error.localizedDescription)
+      return false
     }
   }
+}
 
-  private func finish(_ outcome: Outcome) async {
-    phase = outcome == .saved ? .saved : .queued
-    try? await Task.sleep(for: .milliseconds(outcome == .saved ? 700 : 1_400))
-    context.completeRequest(returningItems: nil)
-  }
+private struct Capture: Encodable {
+  let id: String
+  let text: String
 }
 
 // A background session sends the body after the sheet closes, and it uploads only from a file in the App Group.
@@ -162,73 +48,18 @@ private struct Upload {
 
   init() throws {
     // The extension runs from the app's PlugIns/ folder, so the containing app's bundle is two levels up.
-    guard let app = Theme.app else { throw CocoaError(.featureUnsupported) }
+    guard let app = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()) else {
+      throw CocoaError(.featureUnsupported)
+    }
     store = try ShareStore(app: app)
     try FileManager.default.createDirectory(at: store.folder, withIntermediateDirectories: true)
   }
 
-  func file(named name: String) -> URL {
-    store.folder.appendingPathComponent(name)
-  }
-
-  private struct Capture: Encodable {
-    struct Activity: Encodable {
-      let bundle: String
-      let token: String
-    }
-
-    let id: String
-    let text: String
-    let activity: Activity?
-  }
-
-  func text(_ text: String, activity: Bool) async throws -> Outcome {
-    let id = UUID().uuidString.lowercased()
-    let target: Capture.Activity?
-    if activity, let bundle = Theme.app?.bundleIdentifier, let token = store.pushToStartToken {
-      target = Capture.Activity(bundle: bundle, token: token)
-    } else {
-      target = nil
-    }
-    let payload = try JSONEncoder().encode(Capture(id: id, text: text, activity: target))
-    return try await deliver(payload, named: "\(id).json", to: "api/capture", type: "application/json", id: id)
-  }
-
-  // Sent while the sheet is open, the note exists before the app opens. Offline, a timeout or a server error
-  // queues it on the background session, and the server keys each save by its id, so a resend is not a duplicate.
-  func deliver(_ payload: Data, named name: String, to path: String, type: String, id: String) async throws -> Outcome {
-    if let answer = try? await sendNow(payload, to: path, type: type) {
-      if (200..<300).contains(answer.status) { return .saved }
-      if (400..<500).contains(answer.status) { throw rejection(answer.status, answer.message) }
-    }
-    try Task.checkCancellation()
-    let body = file(named: name)
+  // The task carries the body's name, so whichever process hears the answer records it beside the body; the server
+  // keys each save by its id, so a resend is not a duplicate.
+  func queue(_ payload: Data, named name: String, to path: String, type: String, id: String) throws {
+    let body = store.folder.appendingPathComponent(name)
     try payload.write(to: body, options: .atomic)
-    send(body, to: path, type: type, id: id)
-    return .queued
-  }
-
-  // The server says why it refused a share it can never take, such as an empty text or an oversized file.
-  private func rejection(_ status: Int, _ answer: String) -> NSError {
-    let message: String
-    switch status {
-    case 401: message = "Open Stash and sign in, then share again."
-    case 403: message = "This account cannot use Stash."
-    case 413: message = answer.isEmpty ? "This is too large for Stash." : answer
-    default: message = answer.isEmpty ? "Stash refused this share (HTTP \(status))." : answer
-    }
-    return NSError(domain: "Stash", code: status, userInfo: [NSLocalizedDescriptionKey: message])
-  }
-
-  private func sendNow(_ payload: Data, to path: String, type: String) async throws -> ShareAnswer {
-    var request = store.request(path, type: type)
-    request.timeoutInterval = 10
-    let (body, response) = try await StashServer.foreground.upload(for: request, from: payload)
-    return ShareAnswer(data: body, response: response)
-  }
-
-  // The task carries the body's name, so whichever process hears the answer records it beside the body.
-  func send(_ body: URL, to path: String, type: String, id: String) {
     let configuration = store.backgroundConfiguration("\(store.group).share.\(id)")
     let session = URLSession(
       configuration: configuration, delegate: ShareUploadRecorder(folder: store.folder), delegateQueue: nil)
@@ -297,59 +128,14 @@ private enum SharedText {
   }
 }
 
-private enum SharedFile {
-  // The server takes at most 1 GiB; a larger video is refused before it is copied.
-  static let maxVideoBytes = 1 << 30
-
-  // A video goes as it is, because the server reads MP4 and QuickTime; a photo goes as a JPEG.
-  static func send(from providers: inout ShareProviders, with upload: Upload) async throws -> Outcome? {
-    let items = providers.items
-    let id = UUID().uuidString.lowercased()
-    if let provider = items.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.movie.identifier) }) {
-      let mp4 = provider.hasItemConformingToTypeIdentifier(UTType.mpeg4Movie.identifier)
-      let target = upload.file(named: "\(id).\(mp4 ? "mp4" : "mov")")
-      // The system deletes the loaded file when the handler returns, so the size check and the copy happen inside it.
-      let staged: URL = try await loaded(until: providers.deadline(for: provider), discard: removeStaged) { done in
-        provider.loadFileRepresentation(forTypeIdentifier: mp4 ? UTType.mpeg4Movie.identifier : UTType.movie.identifier) {
-          url, error in
-          guard let url else { return done(nil, error) }
-          let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-          do {
-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            if size > maxVideoBytes {
-              return done(
-                nil,
-                NSError(
-                  domain: "Stash", code: 413,
-                  userInfo: [NSLocalizedDescriptionKey: "Stash takes videos up to 1 GB."]))
-            }
-            try FileManager.default.copyItem(at: url, to: staging)
-            done(staging, nil)
-          } catch {
-            removeStaged(staging)
-            done(nil, error)
-          }
-        }
-      }
-      defer { removeStaged(staged) }
-      try Task.checkCancellation()
-      try FileManager.default.moveItem(at: staged, to: target)
-      // A video can take minutes to upload, longer than the sheet stays open.
-      upload.send(target, to: "api/files/\(id)", type: mp4 ? "video/mp4" : "video/quicktime", id: id)
-      return .queued
+private enum SharedPhoto {
+  static func jpeg(from providers: inout ShareProviders) async throws -> Data? {
+    guard let provider = providers.items.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) })
+    else { return nil }
+    guard let jpeg = try await jpeg(from: provider, until: providers.deadline(for: provider)) else {
+      throw CocoaError(.fileReadCorruptFile)
     }
-    if let provider = items.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
-      guard let jpeg = try await jpeg(from: provider, until: providers.deadline(for: provider)) else {
-        throw CocoaError(.fileReadCorruptFile)
-      }
-      try Task.checkCancellation()
-      return try await upload.deliver(jpeg, named: "\(id).jpg", to: "api/files/\(id)", type: "image/jpeg", id: id)
-    }
-    return nil
-  }
-
-  private static func removeStaged(_ file: URL) {
-    try? FileManager.default.removeItem(at: file)
+    return jpeg
   }
 
   // A full-size photo decoded at once can pass the extension's memory limit, so every photo is downsampled to 4096

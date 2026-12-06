@@ -350,7 +350,8 @@
 		display: flex;
 	}
 
-	.design-hard-gap {
+	/* The search takes the gap's room; without one the gap still keeps the account last. */
+	.design-hard-header:has(.design-search) > .design-hard-gap {
 		display: none;
 	}
 
@@ -364,9 +365,10 @@
 		font-size: 16px;
 	}
 
-	/* The search keeps its width and the figures scroll inside their cells, so the … cell stays on screen beside the back cell. */
+	/* The search takes what the figures leave, down to its glyph, so every figure stays on screen beside the … cell. */
 	.design-hard-header .design-search {
 		flex: 1 1 0;
+		min-width: 48px;
 		padding-inline-start: 12px;
 	}
 }

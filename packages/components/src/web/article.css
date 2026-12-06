@@ -241,10 +241,6 @@
 	white-space: nowrap;
 	font-family: 'SF Mono', 'Geist Mono Variable', monospace;
 }
-.design-picture-retry {
-	font-size: 13px;
-	background: transparent;
-}
 /* The chosen source stays in view at every width; its heading and sign-out join it only in the wide rail. */
 .design-filter-heading {
 	display: none;
@@ -532,5 +528,12 @@
 	display: -webkit-box;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 2;
+	white-space: normal;
+}
+
+/* A tag's rules are its content: each shows whole, wrapping, at every width. */
+.design-stash-rules .design-row-title {
+	display: block;
+	overflow: visible;
 	white-space: normal;
 }

@@ -26,7 +26,7 @@ const conversation = Schema.decodeSync(FxConversation)({
 
 it('keeps the author’s follow-ups with the post, answers beside the question, and replies by likes', () => {
 	const plan = conversationPlan(conversation, conversation.status, Option.none())
-	const extraction = conversationExtraction(new URL('https://x.com/usera/status/1'), plan, {pages: [], posts: []})
+	const extraction = conversationExtraction(new URL('https://x.com/usera/status/1'), plan, [])
 	assert.strictEqual(extraction.title, 'Name a on X')
 	assert.strictEqual(
 		extraction.text,
