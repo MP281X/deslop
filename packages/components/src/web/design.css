@@ -1544,14 +1544,3 @@ a.design-row {
 	color: inherit;
 	text-decoration: none;
 }
-
-/* A message's actions are plain text beside it, not boxed controls. */
-.design-message .design-button {
-	background: transparent !important;
-	border: 0 !important;
-	margin: 0 !important;
-	min-height: 0 !important;
-	padding: 0 !important;
-	text-decoration: underline;
-	text-underline-offset: 3px;
-}

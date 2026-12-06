@@ -115,7 +115,8 @@ export function Reader(
 									.prop('selection', reader.selection)
 									.prop('modifiers', [
 										{$type: 'tabViewStyle', indexDisplayMode: 'never', type: 'page'},
-										{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'}
+										{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'},
+										{$type: 'pagesIgnoreSafeArea'}
 									]),
 								'selectionChange'
 							)
