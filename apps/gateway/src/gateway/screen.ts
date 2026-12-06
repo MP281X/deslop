@@ -110,7 +110,9 @@ const Model = Schema.Struct({
 	fieldError: Schema.UndefinedOr(Schema.String),
 	fieldVersion: Schema.Int,
 	route: GatewayRoute,
-	savedSignOut: Schema.optionalKey(Schema.Boolean)
+	savedSignOut: Schema.optionalKey(Schema.Boolean),
+	// The range the usage held was read for: a new range keeps the last one's until its first read arrives.
+	usagePeriod: TimeFrame
 })
 
 export const Message = UiSchema.TaggedEnum({
@@ -163,6 +165,17 @@ export function connectionFeedback(model: Model) {
 	)
 }
 
+// A read of the range shown replaces its usage. Until a new range's first answer, the last range's usage stays drawn; that answer replaces both reads, the other waiting for its own.
+function usageArrives(
+	model: Model,
+	message: {readonly period: TimeFrame; readonly result: AsyncResult.AsyncResult<unknown, unknown>}
+) {
+	return (
+		message.period === periodOf(model.route) &&
+		(model.usagePeriod === message.period || !AsyncResult.isInitial(message.result))
+	)
+}
+
 export const definition = Component.define({
 	message: Message,
 	model: Model,
@@ -198,8 +211,9 @@ export const update = definition.update({
 		return done.run(Command.asNoop(Router.replace(GatewayRoute, completion.route)))
 	},
 	AiUsage: ($, message) => {
-		if (message.period !== periodOf($.model.route)) return $.model
-		return $.evolve({aiUsage: message.result})
+		if (!usageArrives($.model, message)) return $.model
+		if ($.model.usagePeriod === message.period) return $.evolve({aiUsage: message.result})
+		return $.evolve({aiUsage: message.result, mcpUsage: AsyncResult.initial(), usagePeriod: message.period})
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(GatewayRoute, GatewayRoute.Home({search: {}})))),
 	Chosen: ($, message) => {
@@ -285,8 +299,9 @@ export const update = definition.update({
 	},
 	Keys: ($, message) => $.evolve({keys: message.result}),
 	McpUsage: ($, message) => {
-		if (message.period !== periodOf($.model.route)) return $.model
-		return $.evolve({mcpUsage: message.result})
+		if (!usageArrives($.model, message)) return $.model
+		if ($.model.usagePeriod === message.period) return $.evolve({mcpUsage: message.result})
+		return $.evolve({aiUsage: AsyncResult.initial(), mcpUsage: message.result, usagePeriod: message.period})
 	},
 	Perform: ($, message) => {
 		if ($.model.busy) return $.model
@@ -297,7 +312,10 @@ export const update = definition.update({
 	Route: ($, message) => {
 		const periodChanged = periodOf(message.route) !== periodOf($.model.route)
 		return $.evolve({
-			...(periodChanged && {aiUsage: AsyncResult.initial(), mcpUsage: AsyncResult.initial()}),
+			...(periodChanged && {
+				aiUsage: AsyncResult.waiting($.model.aiUsage),
+				mcpUsage: AsyncResult.waiting($.model.mcpUsage)
+			}),
 			...((periodChanged || selectedProvider(message.route) !== selectedProvider($.model.route)) && {
 				keyUsage: AsyncResult.initial()
 			}),

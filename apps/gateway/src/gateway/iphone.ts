@@ -76,7 +76,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 		const ui = nativeComponents<never>({hue: hues.gateway, scheme, system})
 		const problem = shellProblem(h, ui, {...screen, selection: screen.directory.selection})
 		if (problem !== undefined) return problem
-		const board = boardOf(screen.directory.period, {
+		const board = boardOf(screen.directory.usagePeriod, {
 			ai: screen.aiUsage.value,
 			keys: screen.keys.value,
 			mcp: screen.mcpUsage.value,

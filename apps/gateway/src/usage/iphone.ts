@@ -66,7 +66,7 @@ export function usageSections(
 			remainderColor[options.scheme]
 		),
 		board,
-		readouts: Array.makeBy(board.length, index => momentLabel(board, options.screen.directory.period, index))
+		readouts: Array.makeBy(board.length, index => momentLabel(board, options.screen.directory.usagePeriod, index))
 	}))
 	// The slot the finger chose, else the whole range: every figure says the range's total until the chart is scrubbed.
 	const scrubbed = Option.flatMap(shown, found =>
@@ -123,8 +123,8 @@ export function usageSections(
 		),
 		options.health,
 		section(
-			`usage:${options.screen.directory.period}`,
-			`Usage · ${options.screen.directory.period}`,
+			'usage',
+			`Usage · ${options.screen.directory.usagePeriod}`,
 			Option.match(shown, {
 				onNone: () =>
 					system
@@ -132,7 +132,9 @@ export function usageSections(
 						.key('pending')
 						.children(system.Spacer<never>(), system.Progress<never>(), system.Spacer<never>()),
 				onSome: found => {
-					if (empty) return text(`No usage in the last ${options.screen.directory.period}`, [SECONDARY]).key('none')
+					if (empty) {
+						return text(`No usage in the last ${options.screen.directory.usagePeriod}`, [SECONDARY]).key('none')
+					}
 					const moment = totalsOver(found.board, spanOf(found.board, scrubbed))
 					return [
 						system
@@ -146,7 +148,7 @@ export function usageSections(
 										readouts: found.readouts,
 										slots: found.board.length,
 										ticks: Array.filter(
-											ticksOf(found.board, options.screen.directory.period),
+											ticksOf(found.board, options.screen.directory.usagePeriod),
 											(_tick, index) => index % 2 === 0
 										),
 										up: found.bars.up
@@ -162,8 +164,8 @@ export function usageSections(
 								titled(
 									Boolean.match(aiRead, {onFalse: Function.constant('—'), onTrue: () => compactCountOf(moment.tokens)}),
 									`Tokens · ${Option.match(scrubbed, {
-										onNone: () => options.screen.directory.period,
-										onSome: at => momentLabel(found.board, options.screen.directory.period, at)
+										onNone: () => options.screen.directory.usagePeriod,
+										onSome: at => momentLabel(found.board, options.screen.directory.usagePeriod, at)
 									})}`
 								),
 								titled(
@@ -181,8 +183,8 @@ export function usageSections(
 			onEmpty: Array.empty,
 			onNonEmpty: spend => [
 				section(
-					`spend:${options.screen.directory.period}`,
-					`Spend · ${options.screen.directory.period}`,
+					'spend',
+					`Spend · ${options.screen.directory.usagePeriod}`,
 					Array.map(spend, item =>
 						system
 							.Stack<never>()
