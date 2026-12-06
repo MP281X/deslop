@@ -35,7 +35,7 @@
 	},
 	"dependencies": {
 		"@effect/ui-native": "latest",
-		"@expo/ui": "~58.0.30",
+		"@expo/ui": "~58.1.0",
 		"@fontsource-variable/geist": "latest",
 		"@fontsource-variable/geist-mono": "latest",
 		"effect": "latest"

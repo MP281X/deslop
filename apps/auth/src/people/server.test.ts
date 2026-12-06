@@ -59,6 +59,7 @@ it.layer(layer())(test =>
 )
 
 const forgotten = MutableRef.make(Array.empty<UserId>())
+
 it.layer(layer(forgotten))(test =>
 	test.effect(
 		'a tailnet sighting is a member there but asks nothing for the browser, and leaves its answer alone',

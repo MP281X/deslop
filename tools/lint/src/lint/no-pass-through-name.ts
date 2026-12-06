@@ -319,12 +319,10 @@ function privateConstReads(input: {context: Context; node: ESTree.VariableDeclar
 
 function singleUseLiteral(input: {context: Context; node: ESTree.VariableDeclarator}) {
 	if (input.node.parent.parent?.type === 'Program') return singleUseModulePrimitive(input.context, input.node)
-	if (
-		!(
-			(input.node.init?.type === 'Literal' && !Predicate.hasProperty(input.node.init, 'regex')) ||
-			(input.node.init?.type === 'TemplateLiteral' && Array.isArrayEmpty(input.node.init.expressions))
-		)
-	) {
+	if (!(
+		(input.node.init?.type === 'Literal' && !Predicate.hasProperty(input.node.init, 'regex')) ||
+		(input.node.init?.type === 'TemplateLiteral' && Array.isArrayEmpty(input.node.init.expressions))
+	)) {
 		return false
 	}
 	return Option.exists(
