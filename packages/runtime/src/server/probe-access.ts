@@ -111,7 +111,7 @@ export const publicAccess: readonly Access[] = [
 		name => ({app: 'opm', callers: ['member'] as const, surface: `rpc ${name}`})
 	),
 	{app: 'portfolio', callers: Caller.literals, surface: 'http GET /cv'},
-	...Array.map(['presence.join', 'presence.move', 'presence.recolor'], name => ({
+	...Array.map(['presence.join', 'presence.move'], name => ({
 		app: 'portfolio',
 		callers: Caller.literals,
 		surface: `rpc ${name}`
