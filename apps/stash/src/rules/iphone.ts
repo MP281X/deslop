@@ -13,7 +13,7 @@ import type {StashScreen} from '#app'
 
 import {noteRows} from '#home/iphone.ts'
 
-// A tag's living page, titled by the tag: its rules under their headings, each with how many notes it cites, then the notes it was distilled from; one spinner until the page is read. A row of the feed opens it at the rule it names.
+// A tag's living page, titled by the tag alone, as the open Duo's narrow item bar has room for: its rules under their headings, each with how many notes it cites, then the notes it was distilled from, headed by their count; one spinner until the page is read. A row of the feed opens it at the rule it names.
 export function TagDetail(
 	h: PhoneHost,
 	screen: StashScreen,
@@ -73,7 +73,7 @@ export function TagDetail(
 					])
 				)
 			),
-			section('notes', 'Notes', noteRows(h, screen, scheme, detail.notes))
+			section('notes', detail.counted, noteRows(h, screen, scheme, detail.notes))
 		],
 		at
 	)

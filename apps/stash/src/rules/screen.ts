@@ -17,7 +17,9 @@ export function tagPage(
 ) {
 	const tagged = Array.filter(notes, note => Array.contains(note.tags, tag))
 	const byId = Record.fromIterableBy(notes, note => note.id)
+	const counted = `${countOf(tagged.length)} notes`
 	return {
+		counted,
 		headings: pipe(
 			Option.match(page, {onNone: Array.empty<Page['rules'][number]>, onSome: found => found.rules}),
 			Array.groupBy(rule => rule.heading),
@@ -49,7 +51,7 @@ export function tagPage(
 		),
 		notes: Array.map(tagged, note => noteRow(note, now)),
 		tag,
-		title: `${tag} · ${countOf(tagged.length)} notes`,
+		title: `${tag} · ${counted}`,
 		written: Option.isSome(page)
 	}
 }

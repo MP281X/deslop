@@ -134,11 +134,15 @@ private struct KeptSearchField: UIViewControllerRepresentable {
       let search = sequence(first: self as UIViewController, next: \.parent).lazy.compactMap(\.navigationItem.searchController).first
         ?? navigationController?.topViewController?.navigationItem.searchController
       guard let search, !query.isEmpty, search.searchBar.text != query || (shrinks && !search.isActive) else { return }
-      let field = search.searchBar.searchTextField
-      // Typing the query is what reaches the field's binding; the focus is what keeps it open.
-      field.becomeFirstResponder()
-      field.text = ""
-      field.insertText(query)
+      // Presented first, so the bar lays the field out where an active one stands, above the keyboard, rather than over the bar it shrank into.
+      search.isActive = true
+      DispatchQueue.main.async { [query] in
+        let field = search.searchBar.searchTextField
+        // Typing the query is what reaches the field's binding; the focus is what keeps it open.
+        field.becomeFirstResponder()
+        field.text = ""
+        field.insertText(query)
+      }
     }
   }
 }

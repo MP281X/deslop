@@ -354,7 +354,7 @@ export function StashPhone(
 					},
 					onSome: detail
 				}),
-				{accent: systemColor(scheme, 3), detailTitle: screen.detail?.title, duoArtwork: mark, list: screen.toolbar}
+				{accent: systemColor(scheme, 3), detailTitle: screen.detail?.tag, duoArtwork: mark, list: screen.toolbar}
 			)
 	})
 	return h.view
