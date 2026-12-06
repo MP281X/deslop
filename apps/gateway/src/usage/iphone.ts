@@ -3,6 +3,8 @@ import {Array, Boolean, Function, Option, Record, pipe} from 'effect'
 import {font, frame, listRowBackground, listRowInsets} from '@expo/ui/swift-ui/modifiers'
 
 import type {Absent} from '@deslop/components/model'
+import {SECONDARY, bordered, page, section, system, text, titled, waitingRow} from '@deslop/components/native/grouped'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 import {rangePicker} from '@deslop/components/native/navigation'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -30,20 +32,8 @@ import {
 import type {Board} from './screen.ts'
 
 import {SPEND_SYMBOLS} from '#ai-metering/screen.ts'
-import {
-	SECONDARY,
-	bordered,
-	figure,
-	heading,
-	keyRow,
-	keyTile,
-	page,
-	section,
-	system,
-	text,
-	titled
-} from '#ai-proxy/iphone.ts'
-import type {Leaf, PhoneHost} from '#ai-proxy/iphone.ts'
+import {figure, heading, keyRow, keyTile} from '#ai-proxy/iphone.ts'
+import type {Leaf} from '#ai-proxy/iphone.ts'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import {serverRow} from '#connections/iphone.ts'
 import {DirectoryPane, paneId} from '#gateway/screen.ts'
@@ -224,17 +214,15 @@ export function usageSections(
 					section(
 						'stale',
 						'',
-						system
-							.Stack<never>()
-							.key('stale')
-							.prop('spacing', 12)
-							.children(
-								titled(read.problem ?? '', ''),
-								Boolean.match(read.retry, {
-									onFalse: Function.constUndefined,
-									onTrue: () => options.screen.retry(bordered('Retry'), 'buttonPress')
-								})
-							)
+						waitingRow(
+							'stale',
+							read.problem ?? '',
+							'',
+							Boolean.match(read.retry, {
+								onFalse: Function.constUndefined,
+								onTrue: () => options.screen.retry(bordered('Retry'), 'buttonPress')
+							})
+						)
 					)
 				]
 			})

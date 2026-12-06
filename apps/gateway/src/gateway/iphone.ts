@@ -4,6 +4,8 @@ import {gaugeStyle, tint} from '@expo/ui/swift-ui/modifiers'
 
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {section, system, text, titled} from '@deslop/components/native/grouped'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {failed, loading, noteSplit, unavailable, withState} from '@deslop/components/native/navigation'
 import {pulledList} from '@deslop/components/native/refresh'
@@ -18,8 +20,7 @@ import type {GatewayScreen} from '#app'
 
 import {ADD_LABEL, ADD_PLACEHOLDER, DirectoryPane, inputValue} from './screen.ts'
 
-import {keyDetail, section, system, text, titled} from '#ai-proxy/iphone.ts'
-import type {PhoneHost} from '#ai-proxy/iphone.ts'
+import {keyDetail} from '#ai-proxy/iphone.ts'
 import {providerName} from '#ai-proxy/screen.ts'
 import {serverDetail} from '#connections/iphone.ts'
 import {keySummary, usageSections} from '#usage/iphone.ts'

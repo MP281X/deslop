@@ -2,21 +2,13 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, DateTime, Function, Number, Option, Order, pipe} from 'effect'
 
-import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
-import {
-	buttonStyle,
-	font,
-	foregroundStyle,
-	frame,
-	lineLimit,
-	listStyle,
-	minimumScaleFactor,
-	monospacedDigit
-} from '@expo/ui/swift-ui/modifiers'
+import {font, foregroundStyle, frame, lineLimit, monospacedDigit} from '@expo/ui/swift-ui/modifiers'
 
 import {bars, timeFormat} from '@deslop/components/board'
 import type {Absent, RowOptions} from '@deslop/components/model'
-import {defaultSystem, neutralTint, systemRow} from '@deslop/components/native/expo-ui'
+import {systemRow} from '@deslop/components/native/expo-ui'
+import {SECONDARY, page, section, system, text, titled} from '@deslop/components/native/grouped'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 import {failed, loading, unavailable} from '@deslop/components/native/navigation'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -50,50 +42,10 @@ const LIGHT_MARKS = {
 // A chart's height in a section.
 const CHART_HEIGHT = 150
 
-export const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
 const TERTIARY = foregroundStyle({style: 'tertiary', type: 'hierarchical'})
 
-export const system = defaultSystem(expoUiPackage)
-export type PhoneHost = Native.H<never>
 // One element of a native list's rows, never a list of them.
 export type Leaf = Exclude<Native.NoTextInput<never>, readonly unknown[]>
-
-export function text(value: string, modifiers: readonly object[] = []) {
-	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
-}
-
-// A titled section of the grouped list; its rows go in the section's content slot.
-export function section(key: string, title: string, rows: Native.NoTextInput<never>, footer?: string) {
-	return system
-		.Section<never>()
-		.key(key)
-		.prop('title', title)
-		.children(
-			system.Slot<never>().prop('name', 'content').children(rows),
-			footer !== undefined && system.Slot<never>().prop('name', 'footer').children(text(footer))
-		)
-}
-
-// A title over its secondary line, leading in the row.
-export function titled(title: string, line: string, lines = 2) {
-	return system
-		.Column<never>()
-		.prop('alignment', 'leading')
-		.prop('spacing', 2)
-		.prop('modifiers', [frame({alignment: 'leading', maxWidth: Infinity})])
-		.children(
-			text(title, [font({textStyle: 'body'}), lineLimit(lines), minimumScaleFactor(0.7)]),
-			line !== '' && text(line, [font({textStyle: 'footnote'}), SECONDARY, lineLimit(1)])
-		)
-}
-
-// The system's bordered button, in the neutral tint.
-export function bordered(label: string) {
-	return system
-		.Button<never>()
-		.prop('label', label)
-		.prop('modifiers', [buttonStyle('bordered'), neutralTint])
-}
 
 // A figure beside a name: monospaced digits, in the colour it is given.
 export function figure(value: string, style: object) {
@@ -211,15 +163,6 @@ export function heading(
 						])
 				)
 		)
-}
-
-// A page's own list: its sections, in the grouped style of Settings.
-export function page(key: string, sections: Native.NoTextInput<never>) {
-	return system
-		.List<never>()
-		.key(key)
-		.prop('modifiers', [listStyle('insetGrouped')])
-		.children(sections)
 }
 
 type History = {

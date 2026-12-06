@@ -2,9 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Number, Option, pipe} from 'effect'
 
-import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {
-	buttonStyle,
 	font,
 	foregroundStyle,
 	frame,
@@ -16,7 +14,9 @@ import {
 
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {expoUi, neutralTint, systemRow} from '@deslop/components/native/expo-ui'
+import {systemRow} from '@deslop/components/native/expo-ui'
+import {SECONDARY, bordered, section, system, text, titled, waitingRow} from '@deslop/components/native/grouped'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 import {failed, loading, noteSplit, rangePicker, unavailable, withState} from '@deslop/components/native/navigation'
 import {pulledList} from '@deslop/components/native/refresh'
@@ -42,49 +42,6 @@ const CHART_HEIGHT = 150
 const LEGEND_ROW = 3
 // How the feed marks a rule a page added and one it rewrote.
 const KIND_SYMBOLS = {added: 'plus.circle.fill', changed: 'pencil.circle.fill', removed: 'minus.circle.fill'} as const
-
-export const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
-
-export const system = expoUi(expoUiPackage.version)
-export type PhoneHost = Native.H<never>
-
-// A titled section of the grouped list; its rows go in the section's content slot.
-export function section(key: string, title: string, rows: Native.NoTextInput<never>) {
-	return system
-		.Section<never>()
-		.key(key)
-		.prop('title', title)
-		.children(system.Slot<never>().prop('name', 'content').children(rows))
-}
-
-export function text(value: string, modifiers: readonly object[] = []) {
-	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
-}
-
-// A title over its secondary line, leading in the row.
-function titled(title: string, line: string, lines = 2) {
-	return system
-		.Column<never>()
-		.prop('alignment', 'leading')
-		.prop('spacing', 2)
-		.prop('modifiers', [frame({alignment: 'leading', maxWidth: Infinity})])
-		.children(
-			text(title, [font({textStyle: 'body'}), lineLimit(lines)]),
-			line !== '' && text(line, [font({textStyle: 'footnote'}), SECONDARY, lineLimit(1)])
-		)
-}
-
-function retryButton() {
-	return system
-		.Button<never>()
-		.prop('label', 'Retry')
-		.prop('modifiers', [buttonStyle('bordered'), neutralTint])
-}
-
-// A save that waits for the person, with its Retry.
-function waitingRow(key: string, title: string, line: string, retry: ReturnType<typeof retryButton>) {
-	return system.Stack<never>().key(key).prop('spacing', 12).children(titled(title, line), retry)
-}
 
 // A note's row: its picture, title, and where and when it was saved; a tap opens the original post.
 export function noteRows(
@@ -278,20 +235,25 @@ export function StashPhone(
 						section(
 							'stale',
 							'',
-							waitingRow('stale', 'Couldn’t refresh Stash', '', screen.retry(retryButton(), 'buttonPress'))
+							waitingRow('stale', 'Couldn’t refresh Stash', '', screen.retry(bordered('Retry'), 'buttonPress'))
 						),
 					// Shares Stash refused were never saved; saved links whose read failed are saved and unread.
 					...pipe(
 						screen.home.refused,
 						Array.map(share =>
-							waitingRow(share.id, share.text, share.message, screen.retryShare(retryButton(), 'buttonPress', share.id))
+							waitingRow(
+								share.id,
+								share.text,
+								share.message,
+								screen.retryShare(bordered('Retry'), 'buttonPress', share.id)
+							)
 						),
 						Array.match({onEmpty: Array.empty, onNonEmpty: waiting => [section('refused', 'Not saved', waiting)]})
 					),
 					...pipe(
 						screen.home.failed,
 						Array.map(note =>
-							waitingRow(note.id, note.title, note.line, screen.retryNote(retryButton(), 'buttonPress', note.id))
+							waitingRow(note.id, note.title, note.line, screen.retryNote(bordered('Retry'), 'buttonPress', note.id))
 						),
 						Array.match({onEmpty: Array.empty, onNonEmpty: waiting => [section('failed', 'Not read', waiting)]})
 					),

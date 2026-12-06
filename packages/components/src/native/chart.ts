@@ -3,6 +3,15 @@ import type {Native} from '@effect/ui-native'
 import {Array, Boolean, Function, Number, Option, String, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
+import {
+	contentTransition,
+	font,
+	foregroundStyle,
+	frame,
+	lineLimit,
+	monospacedDigit,
+	opacity
+} from '@expo/ui/swift-ui/modifiers'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
 import {defaultSystem} from './expo-ui.ts'
@@ -18,9 +27,9 @@ import {palettes} from '#src/shared/styles.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
 const POSITION = 'absolute'
-const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
-const NUMERIC = {$type: 'contentTransition', transitionType: 'numericText'}
-const ONE_LINE = {$type: 'lineLimit', limit: 1, reservesSpace: false}
+const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
+const NUMERIC = contentTransition('numericText')
+const ONE_LINE = lineLimit(1, {reservesSpace: false})
 // The legend's items to a line.
 const LEGEND_ROW = 3
 
@@ -137,24 +146,24 @@ export function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
 									system
 										.Text<M>()
 										.prop('text', options.title)
-										.prop('modifiers', [{$type: 'font', size: 15, weight: 'semibold'}, ONE_LINE]),
+										.prop('modifiers', [font({size: 15, weight: 'semibold'}), ONE_LINE]),
 									system.Spacer<M>(),
 									!empty &&
 										system
 											.Text<M>()
 											.prop('text', options.plot.figures[slot] ?? '')
-											.prop('modifiers', [{$type: 'monospacedDigit'}, ONE_LINE, SECONDARY, NUMERIC])
+											.prop('modifiers', [monospacedDigit(), ONE_LINE, SECONDARY, NUMERIC])
 								),
 							options.caption !== undefined &&
 								system
 									.Text<M>()
 									.prop('text', options.caption)
-									.prop('modifiers', [{$type: 'font', textStyle: 'caption'}, SECONDARY, ONE_LINE]),
+									.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, ONE_LINE]),
 							Boolean.match(empty, {
 								onFalse: () =>
 									system
 										.Stack<M>()
-										.prop('modifiers', [{$type: 'frame', height}])
+										.prop('modifiers', [frame({height})])
 										.children(
 											MirrorChart<M>(
 												{
@@ -173,7 +182,7 @@ export function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
 									system
 										.Text<M>()
 										.prop('text', options.empty ?? '')
-										.prop('modifiers', [{$type: 'font', textStyle: 'subheadline'}, SECONDARY])
+										.prop('modifiers', [font({textStyle: 'subheadline'}), SECONDARY])
 							}),
 							pipe(
 								options.legend ?? [],
@@ -200,14 +209,14 @@ export function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
 															.Image<M>()
 															.prop('systemName', 'circle.fill')
 															.prop('modifiers', [
-																{$type: 'font', size: 7},
-																{$type: 'foregroundStyle', style: {color: item.color, type: 'color'}},
-																{$type: 'opacity', opacity: item.opacity ?? 1}
+																font({size: 7}),
+																foregroundStyle({color: item.color, type: 'color'}),
+																opacity(item.opacity ?? 1)
 															]),
 														system
 															.Text<M>()
 															.prop('text', item.label)
-															.prop('modifiers', [{$type: 'font', textStyle: 'caption'}, SECONDARY, ONE_LINE])
+															.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, ONE_LINE])
 													)
 											)
 										)

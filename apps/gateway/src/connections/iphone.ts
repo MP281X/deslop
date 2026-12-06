@@ -1,8 +1,9 @@
 import {Array, Boolean, Function, Option, pipe} from 'effect'
 
-import {buttonStyle, disabled} from '@expo/ui/swift-ui/modifiers'
+import {disabled} from '@expo/ui/swift-ui/modifiers'
 
-import {neutralTint} from '@deslop/components/native/expo-ui'
+import {bordered, page, section, system, titled} from '@deslop/components/native/grouped'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {failed, loading, unavailable} from '@deslop/components/native/navigation'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
@@ -13,8 +14,7 @@ import type {GatewayScreen} from '#app'
 import type {ServerId} from './contract.ts'
 import type {ServerRow} from './screen.ts'
 
-import {entryRow, heading, page, section, system, titled} from '#ai-proxy/iphone.ts'
-import type {PhoneHost} from '#ai-proxy/iphone.ts'
+import {entryRow, heading} from '#ai-proxy/iphone.ts'
 
 function serverTile(scheme: Scheme, row: ServerRow) {
 	const palette = palettes[scheme]
@@ -28,14 +28,7 @@ function serverTile(scheme: Scheme, row: ServerRow) {
 
 // The action that mends a server, as the system's bordered button.
 function mend(screen: GatewayScreen, label: string, id: ServerId) {
-	return screen.connect(
-		system
-			.Button<never>()
-			.prop('label', label)
-			.prop('modifiers', [buttonStyle('bordered'), neutralTint, disabled(screen.busy)]),
-		'buttonPress',
-		id
-	)
+	return screen.connect(bordered(label, [disabled(screen.busy)]), 'buttonPress', id)
 }
 
 // A server's row: its logo, name and state, with the action that fixes it below when it needs one.
