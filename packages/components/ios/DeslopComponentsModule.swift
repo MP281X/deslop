@@ -39,11 +39,11 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("searchFocused") { params, appContext, eventDispatcher in
         try SearchFocused(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
+      ViewModifierRegistry.register("keptSearch") { params, appContext, _ in
+        try KeptSearch(from: params, appContext: appContext)
+      }
       ViewModifierRegistry.register("keyboardDismiss") { params, appContext, _ in
         try KeyboardDismiss(from: params, appContext: appContext)
-      }
-      ViewModifierRegistry.register("lowersKeyboard") { params, appContext, _ in
-        try LowersKeyboard(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register("keyboardAccessory") { params, appContext, _ in
         try KeyboardAccessory(from: params, appContext: appContext)
@@ -101,6 +101,45 @@ struct BottomBarSearch: ViewModifier, Record {
         DefaultToolbarItem(kind: .search, placement: .bottomBar)
         ToolbarSpacer(.fixed, placement: .bottomBar)
       }
+  }
+}
+
+// What the list is filtered by, which the field must show: a fold or a rotation draws the field anew, empty, and in the bottom bar shrunk to a button, so it takes the query again and opens as it was left.
+struct KeptSearch: ViewModifier, Record {
+  @Field var query: String = ""
+  // Whether an inactive field shrinks to a button, as the bottom bar's does.
+  @Field var shrinks: Bool = false
+
+  func body(content: Content) -> some View {
+    content.background(KeptSearchField(query: query, shrinks: shrinks).accessibilityHidden(true))
+  }
+}
+
+private struct KeptSearchField: UIViewControllerRepresentable {
+  let query: String
+  let shrinks: Bool
+
+  func makeUIViewController(context: Context) -> Controller { Controller() }
+  func updateUIViewController(_ controller: Controller, context: Context) {
+    controller.query = query
+    controller.shrinks = shrinks
+  }
+
+  final class Controller: UIViewController {
+    var query = ""
+    var shrinks = false
+
+    override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
+      let search = sequence(first: self as UIViewController, next: \.parent).lazy.compactMap(\.navigationItem.searchController).first
+        ?? navigationController?.topViewController?.navigationItem.searchController
+      guard let search, !query.isEmpty, search.searchBar.text != query || (shrinks && !search.isActive) else { return }
+      let field = search.searchBar.searchTextField
+      // Typing the query is what reaches the field's binding; the focus is what keeps it open.
+      field.becomeFirstResponder()
+      field.text = ""
+      field.insertText(query)
+    }
   }
 }
 
@@ -452,8 +491,10 @@ final class ScrollKeeperView: UIView {
   private weak var list: UICollectionView?
   private var observations: [NSKeyValueObservation] = []
   private var pending: ScrollPlace?
+  private var pendingSince = Date.distantPast
   private var width: CGFloat = 0
   private var counted = false
+  private var looks = 0
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -470,7 +511,10 @@ final class ScrollKeeperView: UIView {
     }
     if target != self.target {
       self.target = target
-      if let target { pending = ScrollPlace(row: target, share: 0) }
+      if let target {
+        pending = ScrollPlace(row: target, share: 0)
+        pendingSince = Date()
+      }
     }
     attach()
     settle()
@@ -478,6 +522,7 @@ final class ScrollKeeperView: UIView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    looks = 0
     if window == nil { leave() } else { attach(); settle() }
   }
 
@@ -497,7 +542,18 @@ final class ScrollKeeperView: UIView {
 
   private func attach() {
     guard window != nil, !key.isEmpty, list == nil else { return }
-    guard let found = sequence(first: self as UIView, next: { $0.superview }).lazy.compactMap(Self.list(in:)).first else { return }
+    guard let found = ownList() else {
+      // Its own list may still be sliding in: look again while it may.
+      guard looks < 30 else { return }
+      looks += 1
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+        guard let self, self.list == nil else { return }
+        self.attach()
+        self.settle()
+      }
+      return
+    }
+    looks = 0
     list = found
     width = found.bounds.width
     // The same list drawn anew while its old copy still shows, or just after it went, is a fold: it goes back to the old place, not to the row it opened at.
@@ -525,9 +581,15 @@ final class ScrollKeeperView: UIView {
     ]
   }
 
-  private static func list(in view: UIView) -> UICollectionView? {
-    if let list = view as? UICollectionView { return list }
-    return view.subviews.lazy.compactMap(list(in:)).first
+  // The list this keeper lies behind, the one shown at its middle: another list beside it, or under the page pushed over it, is not its own.
+  private func ownList() -> UICollectionView? {
+    guard let window, !bounds.isEmpty else { return nil }
+    var view = window.hitTest(convert(CGPoint(x: bounds.midX, y: bounds.midY), to: window), with: nil)
+    while let current = view, !(current is UICollectionView) { view = current.superview }
+    guard let found = view as? UICollectionView else { return nil }
+    // The list reaches under the bars, its keeper only to their edges; mid-push the middle can still show the list underneath, which it does not lie within.
+    guard found.convert(found.bounds, to: window).insetBy(dx: -1, dy: -1).contains(convert(bounds, to: window)) else { return nil }
+    return found
   }
 
   private func record() {
@@ -543,6 +605,7 @@ final class ScrollKeeperView: UIView {
   private func settle() {
     guard let list, let place = pending, list.bounds.height > 0, !list.isTracking else { return }
     guard place.row.section < list.numberOfSections, place.row.item < list.numberOfItems(inSection: place.row.section) else { return }
+    var short = false
     for _ in 0..<2 {
       list.layoutIfNeeded()
       guard var frame = list.layoutAttributesForItem(at: place.row)?.frame else { return }
@@ -553,9 +616,13 @@ final class ScrollKeeperView: UIView {
         frame.origin.y = heading.minY
       }
       let lowest = max(-list.adjustedContentInset.top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
-      let y = max(-list.adjustedContentInset.top, min(lowest, frame.minY + place.share * frame.height - list.adjustedContentInset.top))
+      let wanted = frame.minY + place.share * frame.height - list.adjustedContentInset.top
+      let y = max(-list.adjustedContentInset.top, min(lowest, wanted))
+      short = wanted > lowest
       list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: false)
     }
+    // The rows below a row opened at may still be arriving: until they have for a moment, a list too short to bring it to the top keeps the place to settle again.
+    if short, Date().timeIntervalSince(pendingSince) < 1.5 { return }
     pending = nil
     KeptPlaces.places[key] = place
   }

@@ -62,20 +62,9 @@ export function withState<M, R>(
 	pane: Native.NoTextInput<M, R>,
 	state: Native.NoTextInput<M, R> | Absent
 ) {
-	return system.Layer<M>().children(
-		pane,
-		state !== undefined &&
-			system
-				.Slot<M>()
-				.prop('name', 'content')
-				// A tap on the state lowers the keyboard, as one on the list's rows would.
-				.children(
-					system
-						.Group<M>()
-						.prop('modifiers', [{$type: 'lowersKeyboard'}])
-						.children(state)
-				)
-	)
+	return system
+		.Layer<M>()
+		.children(pane, state !== undefined && system.Slot<M>().prop('name', 'content').children(state))
 }
 
 // The time ranges as Apple's labelled segmented control, under the screen's title.

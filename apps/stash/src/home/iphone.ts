@@ -337,7 +337,7 @@ export function StashPhone(
 						pulledList(h, system, {
 							children: rows,
 							key: 'home',
-							modifiers: field.modifiers('Stash', 'Search notes', openDirectory),
+							modifiers: field.modifiers('Stash', 'Search notes', openDirectory, screen.searchText),
 							press: screen.pull,
 							pulling: screen.pulling,
 							search: {field, input: screen.searchInput, value: screen.searchText},

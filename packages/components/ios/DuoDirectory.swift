@@ -18,6 +18,8 @@ private final class LowerKeyboardBar: UIView {
     button.accessibilityLabel = "Dismiss keyboard"
     button.translatesAutoresizingMaskIntoConstraints = false
     addSubview(button)
+    // The bar is clear over the content beside its button: a tap there is a tap away, as on the content.
+    addGestureRecognizer(UITapGestureRecognizer(target: TapAway.shared, action: #selector(TapAway.tapped)))
     NSLayoutConstraint.activate([
       button.trailingAnchor.constraint(equalTo: layoutMarginsGuide.trailingAnchor),
       button.centerYAnchor.constraint(equalTo: centerYAnchor)
@@ -55,14 +57,52 @@ struct KeyboardAccessory: ViewModifier, Record {
   }
 }
 
+// A tap on the window lowers the keyboard wherever it lands, beside the list, on a state drawn over it or on a row, and still reaches what it landed on; one on a field keeps the keyboard.
+private final class TapAway: NSObject, UIGestureRecognizerDelegate {
+  static let shared = TapAway()
+
+  @objc func tapped() { lowerKeyboard() }
+
+  func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    var view = touch.view
+    while let current = view {
+      if current is UITextField || current is UITextView { return false }
+      view = current.superview
+    }
+    return true
+  }
+
+  func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+    true
+  }
+}
+
+private struct TapAwayInstaller: UIViewRepresentable {
+  func makeUIView(context: Context) -> Installer { Installer() }
+  func updateUIView(_ view: Installer, context: Context) {}
+
+  final class Installer: UIView {
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      isUserInteractionEnabled = false
+      guard let window, !(window.gestureRecognizers ?? []).contains(where: { $0.delegate === TapAway.shared }) else { return }
+      let tap = UITapGestureRecognizer(target: TapAway.shared, action: #selector(TapAway.tapped))
+      tap.cancelsTouchesInView = false
+      tap.delaysTouchesEnded = false
+      tap.delegate = TapAway.shared
+      window.addGestureRecognizer(tap)
+    }
+  }
+}
+
 private var keyboardWidth: CGFloat = 0
 
-// A button above the keyboard that lowers it, and a scroll or a tap on the content that lowers it too: the field keeps its text, and a tapped row still opens. Always applied, so the list keeps its state when a field gains focus.
+// A button above the keyboard that lowers it, and a scroll or a tap anywhere but a field that lowers it too: the field keeps its text, and a tapped row still opens. Always applied, so the list keeps its state when a field gains focus.
 struct KeyboardDismiss: ViewModifier, Record {
   func body(content: Content) -> some View {
     content
       .scrollDismissesKeyboard(.interactively)
-      .simultaneousGesture(TapGesture().onEnded(lowerKeyboard))
+      .background(TapAwayInstaller().accessibilityHidden(true))
       .toolbar {
         ToolbarItemGroup(placement: .keyboard) {
           Spacer()
@@ -87,15 +127,6 @@ struct KeyboardDismiss: ViewModifier, Record {
         let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows }.joined()
         windows.lazy.compactMap(editedField(in:)).first?.reloadInputViews()
       }
-  }
-}
-
-// A state drawn over a list, such as "No notes match", takes the taps the list would: a tap anywhere on it lowers the keyboard too, and its own buttons still answer.
-struct LowersKeyboard: ViewModifier, Record {
-  func body(content: Content) -> some View {
-    content
-      .contentShape(Rectangle())
-      .simultaneousGesture(TapGesture().onEnded(lowerKeyboard))
   }
 }
 

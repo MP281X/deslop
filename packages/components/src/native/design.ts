@@ -196,7 +196,7 @@ export function ListDetail<M, R>(
 									)
 									return refreshing<M, R>(h, settings?.refresh?.list, bind => {
 										const modifiers = Boolean.match(search === undefined, {
-											onFalse: () => field.modifiers(options.list.title, prompt, openDirectory),
+											onFalse: () => field.modifiers(options.list.title, prompt, openDirectory, search?.value),
 											onTrue: () => [
 												...Boolean.match(openDirectory, {
 													onFalse: () => [{$type: 'navigationTitle', title: options.list.title}],
