@@ -221,13 +221,16 @@ export function ControlButton<M>(h: Html.H<M>, disabled: boolean | Absent, destr
 }
 
 export function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
-	return h.div.style({padding: '8px 12px'}).children(
-		h.p
-			.attr('role', 'status')
-			.style({...webStyle(workbenchStyles.line), margin: '0'})
-			.children(text),
-		retry?.(ControlButton(h, false), 'click').children('Retry')
-	)
+	return h.div
+		.class('design-notice')
+		.style({padding: '8px 12px'})
+		.children(
+			h.p
+				.attr('role', 'status')
+				.style({...webStyle(workbenchStyles.line), margin: '0'})
+				.children(text),
+			retry?.(ControlButton(h, false), 'click').children('Retry')
+		)
 }
 
 export function Segmented<M>(

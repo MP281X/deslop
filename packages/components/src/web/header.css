@@ -84,6 +84,17 @@
 	scrollbar-width: none;
 }
 
+/* Figures that would be cut beside the cells take the full row under them, each still whole. */
+.design-hard-header[data-figures-drop] {
+	flex-wrap: wrap;
+}
+
+.design-hard-header[data-figures-drop] > .design-hard-figures {
+	border-block-start: 1px solid var(--design-outline);
+	flex: 1 0 100%;
+	order: 1;
+}
+
 .design-hard-figures > div {
 	align-items: baseline;
 	border-inline-end: 1px solid var(--design-outline);
