@@ -14,7 +14,7 @@ import {
 
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {systemRow} from '@deslop/components/native/expo-ui'
+import {KEPT_ROW, systemRow} from '@deslop/components/native/expo-ui'
 import {SECONDARY, bordered, section, system, text, titled, waitingRow} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
@@ -128,7 +128,8 @@ export function StashPhone(
 							.Group<never>()
 							.prop('modifiers', [
 								listRowBackground('#00000000'),
-								listRowInsets({bottom: 0, leading: 0, top: 0, trailing: 0})
+								listRowInsets({bottom: 0, leading: 0, top: 0, trailing: 0}),
+								KEPT_ROW
 							])
 							.children(
 								rangePicker<never>(system, {
@@ -146,6 +147,7 @@ export function StashPhone(
 							.Stack<never>()
 							.key('read')
 							.prop('spacing', 16)
+							.prop('modifiers', [KEPT_ROW])
 							.children(
 								system
 									.Gauge<never>()
@@ -176,7 +178,7 @@ export function StashPhone(
 							view: board =>
 								system
 									.Column<never>()
-									.prop('modifiers', [frame({height: CHART_HEIGHT})])
+									.prop('modifiers', [frame({height: CHART_HEIGHT}), KEPT_ROW])
 									.children(
 										MirrorChart<never>(
 											{
@@ -184,6 +186,7 @@ export function StashPhone(
 												empty: `Nothing saved in the last ${screen.home.range}`,
 												readouts: chart.readouts,
 												slots: chart.slots,
+												span: screen.home.range,
 												ticks: chart.ticks,
 												up: chart.up,
 												whole: true
@@ -198,6 +201,7 @@ export function StashPhone(
 								.Column<never>()
 								.key('legend')
 								.prop('alignment', 'leading')
+								.prop('modifiers', [KEPT_ROW])
 								.prop('spacing', 4)
 								.children(
 									pipe(
@@ -261,7 +265,11 @@ export function StashPhone(
 					),
 					...Array.match(screen.home.feed, {
 						onEmpty: () => [
-							section('quiet', 'Rules', text(`No new rules in the last ${screen.home.range}`, [SECONDARY]).key('quiet'))
+							section(
+								'quiet',
+								'Rules',
+								text(`No new rules in the last ${screen.home.range}`, [SECONDARY, KEPT_ROW]).key('quiet')
+							)
 						],
 						onNonEmpty: days =>
 							Array.map(days, day =>

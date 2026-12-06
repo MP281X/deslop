@@ -3,7 +3,7 @@ import type {Native} from '@effect/ui-native'
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {buttonStyle, font, foregroundStyle, frame, lineLimit, listStyle} from '@expo/ui/swift-ui/modifiers'
 
-import {defaultSystem, neutralTint} from './expo-ui.ts'
+import {KEPT_ROW, defaultSystem, neutralTint} from './expo-ui.ts'
 
 export const system = defaultSystem(expoUiPackage)
 export type PhoneHost = Native.H<never>
@@ -67,5 +67,10 @@ export function bordered(label: string, modifiers: readonly object[] = []) {
 
 // A title and its line beside the action that mends it, when it has one.
 export function waitingRow(key: string, title: string, line: string, action?: Native.NoTextInput<never>) {
-	return system.Stack<never>().key(key).prop('spacing', 12).children(titled(title, line), action)
+	return system
+		.Stack<never>()
+		.key(key)
+		.prop('spacing', 12)
+		.prop('modifiers', [KEPT_ROW])
+		.children(titled(title, line), action)
 }

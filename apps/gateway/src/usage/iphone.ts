@@ -3,6 +3,7 @@ import {Array, Boolean, Function, Option, Record, pipe} from 'effect'
 import {font, frame, listRowBackground, listRowInsets} from '@expo/ui/swift-ui/modifiers'
 
 import type {Absent} from '@deslop/components/model'
+import {KEPT_ROW} from '@deslop/components/native/expo-ui'
 import {SECONDARY, bordered, page, section, system, text, titled, waitingRow} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
@@ -111,7 +112,8 @@ export function usageSections(
 				.Group<never>()
 				.prop('modifiers', [
 					listRowBackground('#00000000'),
-					listRowInsets({bottom: 0, leading: 0, top: 0, trailing: 0})
+					listRowInsets({bottom: 0, leading: 0, top: 0, trailing: 0}),
+					KEPT_ROW
 				])
 				.children(
 					rangePicker<never>(system, {
@@ -130,23 +132,27 @@ export function usageSections(
 					system
 						.Stack<never>()
 						.key('pending')
+						.prop('modifiers', [KEPT_ROW])
 						.children(system.Spacer<never>(), system.Progress<never>(), system.Spacer<never>()),
 				onSome: found => {
 					if (empty) {
-						return text(`No usage in the last ${options.screen.directory.usagePeriod}`, [SECONDARY]).key('none')
+						return text(`No usage in the last ${options.screen.directory.usagePeriod}`, [SECONDARY, KEPT_ROW]).key(
+							'none'
+						)
 					}
 					const moment = totalsOver(found.board, spanOf(found.board, scrubbed))
 					return [
 						system
 							.Column<never>()
 							.key('chart')
-							.prop('modifiers', [frame({height: CHART_HEIGHT})])
+							.prop('modifiers', [frame({height: CHART_HEIGHT}), KEPT_ROW])
 							.children(
 								MirrorChart<never>(
 									{
 										down: found.bars.down,
 										readouts: found.readouts,
 										slots: found.board.length,
+										span: options.screen.directory.usagePeriod,
 										ticks: Array.filter(
 											ticksOf(found.board, options.screen.directory.usagePeriod),
 											(_tick, index) => index % 2 === 0
@@ -160,6 +166,7 @@ export function usageSections(
 							.Stack<never>()
 							.key('moment')
 							.prop('spacing', 24)
+							.prop('modifiers', [KEPT_ROW])
 							.children(
 								titled(
 									Boolean.match(aiRead, {onFalse: Function.constant('—'), onTrue: () => compactCountOf(moment.tokens)}),
@@ -190,6 +197,7 @@ export function usageSections(
 							.Stack<never>()
 							.key(item.id)
 							.prop('spacing', 12)
+							.prop('modifiers', [KEPT_ROW])
 							.children(
 								LogoTile<never>(system, {
 									scheme: options.scheme,

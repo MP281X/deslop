@@ -68,6 +68,9 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("keptScroll") { params, appContext, _ in
         try KeptScroll(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register("keptRow") { params, appContext, _ in
+        try KeptRow(from: params, appContext: appContext)
+      }
       ViewModifierRegistry.register("rail") { params, appContext, dispatch in
         var rail = try Rail(from: params, appContext: appContext)
         rail.dispatch = dispatch
@@ -83,8 +86,8 @@ struct BottomBarSearch: ViewModifier, Record {
 
   func body(content: Content) -> some View {
     content
-      .safeAreaPadding(.bottom, shortfall)
-      .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.bottom }) { bottom in
+      // Read under the padding, less the padding: a reading that moved with it would set it again each layout, without end, as a fold can lay the bar out.
+      .onGeometryChange(for: CGFloat.self, of: { [shortfall] in $0.safeAreaInsets.bottom - shortfall }) { bottom in
         guard let window = UIApplication.shared.connectedScenes.lazy.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else {
           return
         }
@@ -96,6 +99,7 @@ struct BottomBarSearch: ViewModifier, Record {
         default: 48 + 8
         }
       }
+      .safeAreaPadding(.bottom, shortfall)
       .toolbar {
         ToolbarSpacer(.fixed, placement: .bottomBar)
         DefaultToolbarItem(kind: .search, placement: .bottomBar)
@@ -458,158 +462,59 @@ private enum ReaderStatusBar {
   }
 }
 
-// A list's place, kept under `key` while a fold, an unfold, a half-open or a rotation draws the list anew or at a new width; and the row `section`/`item`, when given, scrolled to the top when the list first shows it. SwiftUI rebuilds the list's collection view when the split view moves its columns, which starts it at the top.
+// A list's place: the row at its top and how far down it the edge stands, kept under `key` while a fold, an unfold, a half-open or a rotation draws the list anew or at a new width, and the row `section`/`item`, when given, at the top when the list first shows. SwiftUI's own scroll position never reports nor moves a List's row, so the list's rows find the collection view they lie in, and the place is read and put back there.
 struct KeptScroll: ViewModifier, Record {
   @Field var key: String = ""
   @Field var section: Int = -1
   @Field var item: Int = -1
 
   func body(content: Content) -> some View {
-    content.background(ScrollKeeper(key: key, target: section >= 0 && item >= 0 ? IndexPath(item: item, section: section) : nil).accessibilityHidden(true))
+    content.modifier(KeptPlace(key: key, at: section >= 0 && item >= 0 ? ScrollPlace(row: IndexPath(item: item, section: section), share: 0) : nil))
   }
 }
 
-private struct ScrollKeeper: UIViewRepresentable {
-  let key: String
-  let target: IndexPath?
-  func makeUIView(context: Context) -> ScrollKeeperView { ScrollKeeperView() }
-  func updateUIView(_ view: ScrollKeeperView, context: Context) { view.update(key: key, target: target) }
+// A row of a kept list: the cell it is drawn in tells the list which collection view it is.
+struct KeptRow: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content.modifier(ListRow())
+  }
 }
 
-// The row at the top of the visible area and how far down it the edge stands, as a share of its height, so a list at another width shows the same place.
-private struct ScrollPlace {
+struct ScrollPlace: Equatable {
   var row: IndexPath
   var share: CGFloat
 }
 
+// One copy of a list on screen; a fold shows the new copy beside the old one for a moment.
 @MainActor
-private enum KeptPlaces {
+final class ListCopy {
   static var places: [String: ScrollPlace] = [:]
   static var live: [String: Int] = [:]
   static var left: [String: Date] = [:]
-}
 
-final class ScrollKeeperView: UIView {
-  private var key = ""
-  private var target: IndexPath?
-  private weak var list: UICollectionView?
-  private var observations: [NSKeyValueObservation] = []
-  private var pending: ScrollPlace?
-  private var pendingSince = Date.distantPast
-  private var width: CGFloat = 0
-  private var counted = false
-  private var looks = 0
+  weak var list: UICollectionView?
+  // The place to bring to the top until the person scrolls.
+  var pending: ScrollPlace?
 
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    isUserInteractionEnabled = false
+  func found(_ list: UICollectionView) {
+    guard self.list !== list else { return }
+    self.list = list
+    bring()
   }
 
-  required init?(coder: NSCoder) { nil }
-
-  func update(key: String, target: IndexPath?) {
-    if key != self.key {
-      leave()
-      self.key = key
-      self.target = nil
-    }
-    if target != self.target {
-      self.target = target
-      if let target {
-        pending = ScrollPlace(row: target, share: 0)
-        pendingSince = Date()
-      }
-    }
-    attach()
-    settle()
-  }
-
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    looks = 0
-    if window == nil { leave() } else { attach(); settle() }
-  }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    if list == nil { attach(); settle() }
-  }
-
-  private func leave() {
-    guard counted else { return }
-    counted = false
-    KeptPlaces.live[key, default: 1] -= 1
-    KeptPlaces.left[key] = Date()
-    list = nil
-    observations = []
-  }
-
-  private func attach() {
-    guard window != nil, !key.isEmpty, list == nil else { return }
-    guard let found = ownList() else {
-      // Its own list may still be sliding in: look again while it may.
-      guard looks < 30 else { return }
-      looks += 1
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-        guard let self, self.list == nil else { return }
-        self.attach()
-        self.settle()
-      }
-      return
-    }
-    looks = 0
-    list = found
-    width = found.bounds.width
-    // The same list drawn anew while its old copy still shows, or just after it went, is a fold: it goes back to the old place, not to the row it opened at.
-    let recent = (KeptPlaces.live[key] ?? 0) > 0 || KeptPlaces.left[key].map { Date().timeIntervalSince($0) < 3 } == true
-    if recent, let place = KeptPlaces.places[key] { pending = place }
-    counted = true
-    KeptPlaces.live[key, default: 0] += 1
-    observations = [
-      found.observe(\.contentOffset) { [weak self] list, _ in
-        MainActor.assumeIsolated {
-          guard let self, list.isTracking || list.isDragging || list.isDecelerating else { return }
-          self.pending = nil
-          self.record()
-        }
-      },
-      found.observe(\.contentSize) { [weak self] _, _ in MainActor.assumeIsolated { self?.settle() } },
-      found.observe(\.bounds) { [weak self] list, _ in
-        MainActor.assumeIsolated {
-          guard let self, list.bounds.width != self.width else { return }
-          self.width = list.bounds.width
-          if self.pending == nil { self.pending = KeptPlaces.places[self.key] }
-          self.settle()
-        }
-      }
-    ]
-  }
-
-  // The list this keeper lies behind, the one shown at its middle: another list beside it, or under the page pushed over it, is not its own.
-  private func ownList() -> UICollectionView? {
-    guard let window, !bounds.isEmpty else { return nil }
-    var view = window.hitTest(convert(CGPoint(x: bounds.midX, y: bounds.midY), to: window), with: nil)
-    while let current = view, !(current is UICollectionView) { view = current.superview }
-    guard let found = view as? UICollectionView else { return nil }
-    // The list reaches under the bars, its keeper only to their edges; mid-push the middle can still show the list underneath, which it does not lie within.
-    guard found.convert(found.bounds, to: window).insetBy(dx: -1, dy: -1).contains(convert(bounds, to: window)) else { return nil }
-    return found
-  }
-
-  private func record() {
+  func record(_ key: String) {
     guard let list else { return }
     let top = list.contentOffset.y + list.adjustedContentInset.top
     let rows = list.indexPathsForVisibleItems.sorted()
     guard let row = rows.first(where: { (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > top }),
       let frame = list.layoutAttributesForItem(at: row)?.frame, frame.height > 0 else { return }
-    KeptPlaces.places[key] = ScrollPlace(row: row, share: max(0, (top - frame.minY) / frame.height))
+    Self.places[key] = ScrollPlace(row: row, share: max(0, (top - frame.minY) / frame.height))
   }
 
-  // Puts the pending place at the top once the list holds its row; twice, since rows size themselves once shown.
-  private func settle() {
+  // Twice, since rows size themselves once shown.
+  func bring() {
     guard let list, let place = pending, list.bounds.height > 0, !list.isTracking else { return }
     guard place.row.section < list.numberOfSections, place.row.item < list.numberOfItems(inSection: place.row.section) else { return }
-    var short = false
     for _ in 0..<2 {
       list.layoutIfNeeded()
       guard var frame = list.layoutAttributesForItem(at: place.row)?.frame else { return }
@@ -619,16 +524,100 @@ final class ScrollKeeperView: UIView {
         heading.height > 0 {
         frame.origin.y = heading.minY
       }
-      let lowest = max(-list.adjustedContentInset.top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
-      let wanted = frame.minY + place.share * frame.height - list.adjustedContentInset.top
-      let y = max(-list.adjustedContentInset.top, min(lowest, wanted))
-      short = wanted > lowest
+      let inset = list.adjustedContentInset
+      let lowest = max(-inset.top, list.contentSize.height + inset.bottom - list.bounds.height)
+      let y = max(-inset.top, min(lowest, frame.minY + place.share * frame.height - inset.top))
       list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: false)
     }
-    // The rows below a row opened at may still be arriving: until they have for a moment, a list too short to bring it to the top keeps the place to settle again.
-    if short, Date().timeIntervalSince(pendingSince) < 1.5 { return }
-    pending = nil
-    KeptPlaces.places[key] = place
+  }
+}
+
+private struct ListCopyKey: EnvironmentKey {
+  static let defaultValue: ListCopy? = nil
+}
+
+extension EnvironmentValues {
+  var listCopy: ListCopy? {
+    get { self[ListCopyKey.self] }
+    set { self[ListCopyKey.self] = newValue }
+  }
+}
+
+private struct ListRow: ViewModifier {
+  @Environment(\.listCopy) private var copy
+
+  func body(content: Content) -> some View {
+    content.background(ListFinder(copy: copy).accessibilityHidden(true))
+  }
+}
+
+private struct ListFinder: UIViewRepresentable {
+  let copy: ListCopy?
+  func makeUIView(context: Context) -> ListFinderView { ListFinderView() }
+  func updateUIView(_ view: ListFinderView, context: Context) {
+    view.copy = copy
+    view.find()
+  }
+}
+
+final class ListFinderView: UIView {
+  weak var copy: ListCopy?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    find()
+  }
+
+  // The collection view whose cell this row is drawn in.
+  func find() {
+    guard window != nil, let copy, let list = sequence(first: self as UIView, next: { $0.superview }).lazy.compactMap({ $0 as? UICollectionView }).first else { return }
+    copy.found(list)
+  }
+}
+
+private struct KeptPlace: ViewModifier {
+  let key: String
+  let at: ScrollPlace?
+  @State private var copy = ListCopy()
+  // Shown before: back from under a pushed page, where it kept its own place.
+  @State private var shown = false
+
+  func body(content: Content) -> some View {
+    content
+      .environment(\.listCopy, copy)
+      .onAppear {
+        ListCopy.live[key, default: 0] += 1
+        guard !shown else { return }
+        shown = true
+        // The same list drawn anew while its old copy still shows, or just after it went, is a fold: it goes back to the old place, not to the row it opened at.
+        let fold = ListCopy.live[key, default: 0] > 1 || ListCopy.left[key].map { Date().timeIntervalSince($0) < 3 } == true
+        copy.pending = fold ? ListCopy.places[key] ?? at : at
+        copy.bring()
+      }
+      .onDisappear {
+        ListCopy.live[key, default: 1] -= 1
+        ListCopy.left[key] = Date()
+      }
+      .onChange(of: at) { _, at in
+        copy.pending = at
+        copy.bring()
+      }
+      // A new width, such as a rotation, lays the rows out anew; rows sizing themselves or arriving later move the kept one.
+      .onScrollGeometryChange(for: CGSize.self, of: { CGSize(width: $0.containerSize.width, height: $0.contentSize.height) }) { old, new in
+        if old.width != new.width, copy.pending == nil { copy.pending = ListCopy.places[key] }
+        copy.bring()
+      }
+      .onScrollPhaseChange { old, phase in
+        if phase == .interacting { copy.pending = nil }
+        if phase == .idle, old != .idle, copy.pending == nil { copy.record(key) }
+      }
   }
 }
 

@@ -4,7 +4,7 @@ import {gaugeStyle, tint} from '@expo/ui/swift-ui/modifiers'
 
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {systemRow} from '@deslop/components/native/expo-ui'
+import {KEPT_ROW, systemRow} from '@deslop/components/native/expo-ui'
 import {section, system, text, titled} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
@@ -217,7 +217,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 																	)
 																// What is wrong opens on a tap.
 																return Option.match(option.target, {
-																	onNone: () => content,
+																	onNone: () => content.prop('modifiers', [KEPT_ROW]),
 																	onSome: target =>
 																		systemRow(
 																			h,

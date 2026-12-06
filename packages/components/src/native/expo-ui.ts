@@ -316,6 +316,9 @@ export function contextMenu<M, R>(
 	)
 }
 
+// A row of a list that keeps its place: the list reads and puts back its place through its rows' cells.
+export const KEPT_ROW = {$type: 'keptRow'}
+
 export function systemRow<M, R>(
 	h: Native.H<M>,
 	ui: ExpoUi,
@@ -341,9 +344,10 @@ export function systemRow<M, R>(
 	const swipe = Array.findFirst(actions?.items ?? [], item => item.id === actions?.swipe && item.disabled !== true)
 	const decorated = ui
 		.Swipe<M>()
-		// In a list, rows keep the system's separators, as in Settings.
+		// In a list, rows keep the system's separators, as in Settings; the id is the list's place when the row is at its top.
 		.prop('modifiers', [
 			{$type: 'tag', tag: options.item.id},
+			KEPT_ROW,
 			...Boolean.match(inList, {onFalse: () => [NO_SEPARATOR], onTrue: Array.empty})
 		])
 		.children(
