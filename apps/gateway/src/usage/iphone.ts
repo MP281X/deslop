@@ -18,16 +18,17 @@ import type {GatewayScreen} from '#app'
 
 import {
 	barsOf,
-	callsAt,
 	callsLabel,
+	callsOver,
 	failing,
 	indexOf,
-	keyAt,
+	keyOver,
 	momentLabel,
+	spanOf,
 	spendLabel,
 	ticksOf,
 	tokensLabel,
-	totalsAt
+	totalsOver
 } from './screen.ts'
 import type {Board} from './screen.ts'
 
@@ -67,22 +68,14 @@ export function usageSections(
 		board,
 		readouts: Array.makeBy(board.length, index => momentLabel(board, options.screen.directory.period, index))
 	}))
-	// The slot the finger chose, else the busiest.
-	const at = pipe(
-		shown,
-		Option.map(found =>
-			pipe(
-				Option.fromUndefinedOr(options.state.slot),
-				Option.flatMap(slot => indexOf(found.board, slot)),
-				Option.getOrElse(() => found.board.peak)
-			)
-		),
-		Option.getOrElse(Function.constant(0))
+	// The slot the finger chose, else the whole range: every figure says the range's total until the chart is scrubbed.
+	const scrubbed = Option.flatMap(shown, found =>
+		Option.flatMap(Option.fromUndefinedOr(options.state.slot), slot => indexOf(found.board, slot))
 	)
 	const named = Record.fromIterableWith(options.screen.servers.value ?? [], server => [server.id, server])
 	const keyRows = Array.map(options.screen.keys.rows ?? [], row => {
 		const target = DirectoryPane.cases.Key.make({provider: row.provider})
-		const use = Option.map(shown, found => keyAt(found.board, at, row.provider))
+		const use = Option.map(shown, found => keyOver(found.board, spanOf(found.board, scrubbed), row.provider))
 		return keyRow(h, options.scheme, row, {
 			chevron: !options.open,
 			color: systemTextColor(options.scheme, options.indexes[row.provider] ?? 0),
@@ -96,7 +89,7 @@ export function usageSections(
 	})
 	const serverRows = Array.map(options.screen.servers.rows ?? [], row => {
 		const target = DirectoryPane.cases.Server.make({id: row.id})
-		const calls = Option.map(shown, found => callsAt(found.board, at, row.id))
+		const calls = Option.map(shown, found => callsOver(found.board, spanOf(found.board, scrubbed), row.id))
 		return serverRow(h, options.screen, options.scheme, row, {
 			chevron: !options.open,
 			color: systemTextColor(options.scheme, options.indexes[row.id] ?? 0),
@@ -140,7 +133,7 @@ export function usageSections(
 						.children(system.Spacer<never>(), system.Progress<never>(), system.Spacer<never>()),
 				onSome: found => {
 					if (empty) return text(`No usage in the last ${options.screen.directory.period}`, [SECONDARY]).key('none')
-					const moment = totalsAt(found.board, at)
+					const moment = totalsOver(found.board, spanOf(found.board, scrubbed))
 					return [
 						system
 							.Column<never>()
@@ -168,7 +161,10 @@ export function usageSections(
 							.children(
 								titled(
 									Boolean.match(aiRead, {onFalse: Function.constant('—'), onTrue: () => compactCountOf(moment.tokens)}),
-									`Tokens · ${momentLabel(found.board, options.screen.directory.period, at)}`
+									`Tokens · ${Option.match(scrubbed, {
+										onNone: () => options.screen.directory.period,
+										onSome: at => momentLabel(found.board, options.screen.directory.period, at)
+									})}`
 								),
 								titled(
 									Boolean.match(mcpRead, {onFalse: Function.constant('—'), onTrue: () => callsLabel(moment.calls)}),
@@ -246,16 +242,7 @@ export function keySummary(
 		name => systemColor(options.scheme, options.indexes[name] ?? 0),
 		remainderColor[options.scheme]
 	)
-	const total = pipe(
-		options.board.length,
-		Array.makeBy(index => keyAt(options.board, index, options.row.provider)),
-		Array.reduce({cost: 0, costUncertain: false, tokens: 0, tokensUncertain: false}, (sum, use) => ({
-			cost: sum.cost + use.cost,
-			costUncertain: sum.costUncertain || use.costUncertain,
-			tokens: sum.tokens + use.tokens,
-			tokensUncertain: sum.tokensUncertain || use.tokensUncertain
-		}))
-	)
+	const total = keyOver(options.board, spanOf(options.board, Option.none()), options.row.provider)
 	return page(`key:${options.row.provider}`, [
 		section(
 			'heading',

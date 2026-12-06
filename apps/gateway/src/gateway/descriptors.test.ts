@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {HashMap, Option} from 'effect'
+import {DateTime, HashMap, Option} from 'effect'
 
 import type {RemoteTool} from './contract.ts'
 import {compact, prunedTools} from './descriptors.ts'
@@ -10,6 +10,7 @@ import type {ConnectionState} from '#connections/contract.ts'
 
 function state(id: string, generation: string, status: ConnectionState['status']) {
 	return {
+		addedAt: DateTime.makeUnsafe(0),
 		error: Option.none(),
 		generation: ConnectionGeneration.make(generation),
 		icons: [],

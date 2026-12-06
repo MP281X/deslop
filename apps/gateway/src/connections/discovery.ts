@@ -51,7 +51,7 @@ export const makeDiscovery = Effect.gen(function* () {
 			),
 			scope: Option.none(),
 			tools: Array.length(found.tools)
-		} satisfies typeof Connection.insert.Type
+		} satisfies Omit<typeof Connection.insert.Type, 'addedAt'>
 	})
 	return Effect.fnUntraced(function* (initial: ConnectionTarget, headers: Headers.Headers, parent: string) {
 		const target = new URL(initial.url)
@@ -111,6 +111,6 @@ export const makeDiscovery = Effect.gen(function* () {
 					)
 			),
 			tools: 0
-		} satisfies typeof Connection.insert.Type
+		} satisfies Omit<typeof Connection.insert.Type, 'addedAt'>
 	})
 })

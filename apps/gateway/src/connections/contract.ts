@@ -89,7 +89,12 @@ export const ConnectionItem = Schema.Struct({
 })
 
 export type WatchedConnection = typeof WatchedConnection.Type
-export const WatchedConnection = Schema.Struct({...ConnectionItem.fields, generation: ConnectionGeneration})
+// A server as the page watches it; when it was added lets the open Duo's second pane open the newest.
+export const WatchedConnection = Schema.Struct({
+	...ConnectionItem.fields,
+	addedAt: DateTimeUtcFromFiniteMillis,
+	generation: ConnectionGeneration
+})
 
 type McpUsageBucket = typeof McpUsageBucket.Type
 const McpUsageBucket = Schema.Struct({at: DateTimeUtcFromFiniteMillis, calls: Schema.Int})
@@ -125,6 +130,7 @@ export class UpstreamExchangeError extends Schema.TaggedError<UpstreamExchangeEr
 
 // One MCP server everyone with access shares, as its last discovery found it.
 export class Connection extends Model.Class<Connection>('Connection')({
+	addedAt: Model.DateTimeInsertFromNumber,
 	error: Model.FieldOption(Model.JsonFromString(FailureReason)),
 	// Made when the server is added: work begun for a server that was removed and added again never lands on the new one.
 	generation: ConnectionGeneration,

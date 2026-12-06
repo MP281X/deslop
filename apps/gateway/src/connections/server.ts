@@ -20,6 +20,7 @@ import {SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
 import type {Headers} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
+import {Model} from 'effect/schema'
 import {Migrator, SqlClient} from 'effect/sql'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -136,7 +137,7 @@ export class Connections extends Context.Service<
 		)
 		const list = Effect.map(
 			definitions,
-			Array.map(row => ({...connectionItem(row), generation: row.generation}))
+			Array.map(row => ({...connectionItem(row), addedAt: row.addedAt, generation: row.generation}))
 		)
 
 		return Connections.of({
@@ -172,8 +173,9 @@ export class Connections extends Context.Service<
 							Effect.fnUntraced(
 								function* (connection) {
 									if (Array.isReadonlyArrayNonEmpty(yield* storage.findTaken({id, url}))) return yield* added
-									yield* storage.connections.insertVoid(connection)
-									return connection
+									const saved = {...connection, addedAt: Model.Override(yield* DateTime.now)}
+									yield* storage.connections.insertVoid(saved)
+									return saved
 								},
 								Reactivity.mutation(['connections', 'connectionCalls']),
 								sql.withTransaction,

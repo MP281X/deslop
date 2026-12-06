@@ -1,12 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option} from 'effect'
+import {DateTime, Option} from 'effect'
 
 import {ConnectionGeneration, FailureReason, ServerHost, ServerId} from './contract.ts'
 import type {WatchedConnection} from './contract.ts'
 import {markOf, serverRows} from './screen.ts'
 
 const connected: WatchedConnection = {
+	addedAt: DateTime.makeUnsafe(0),
 	error: Option.none(),
 	generation: ConnectionGeneration.make('current'),
 	host: ServerHost.make('other.fixture.invalid'),

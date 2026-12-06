@@ -6,6 +6,7 @@ import {
 	Boolean,
 	ConfigProvider,
 	Context,
+	DateTime,
 	Deferred,
 	Effect,
 	Fiber,
@@ -40,6 +41,7 @@ const headers = Headers.empty
 
 function connection(id: string, generation: string) {
 	return {
+		addedAt: DateTime.makeUnsafe(0),
 		error: Option.none(),
 		generation: ConnectionGeneration.make(generation),
 		icons: [],

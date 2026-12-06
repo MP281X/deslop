@@ -52,6 +52,14 @@ export function figure(value: string, style: object) {
 	return text(value, [font({textStyle: 'subheadline'}), monospacedDigit(), style, lineLimit(1)])
 }
 
+// The mark of a row that opens a page.
+export function chevron() {
+	return system
+		.Image<never>()
+		.prop('systemName', 'chevron.right')
+		.prop('modifiers', [font({textStyle: 'footnote', weight: 'semibold'}), TERTIARY])
+}
+
 // What a row of the list says: its logo, the name with its figures, how it stands; a tap opens its page.
 export function entryRow(
 	h: PhoneHost,
@@ -112,11 +120,7 @@ export function entryRow(
 							]),
 						options.action
 					),
-				options.chevron &&
-					system
-						.Image<never>()
-						.prop('systemName', 'chevron.right')
-						.prop('modifiers', [font({textStyle: 'footnote', weight: 'semibold'}), TERTIARY])
+				options.chevron && chevron()
 			),
 		{active: false, item: {id: options.id, line: options.line, title: options.title}, select: options.select},
 		true
