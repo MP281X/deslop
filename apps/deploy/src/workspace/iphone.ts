@@ -2,20 +2,19 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Function, Option, Predicate, Schema, pipe} from 'effect'
 
-import {paneChildren} from '@deslop/components/model'
-import type {PaneRead, PaneTitle, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import type {PaneRead, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {hosted, systemRow} from '@deslop/components/native/expo-ui'
+import {systemRow} from '@deslop/components/native/expo-ui'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {ListFilter} from '@deslop/components/native/list-filter'
 import {systemText} from '@deslop/components/native/recycled'
 import {pulling} from '@deslop/components/native/refresh'
 import {Row} from '@deslop/components/native/swipe'
-import {nativeColor, nativeStyles} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
 import {workspace} from '@deslop/components/shell'
 import type {Scheme} from '@deslop/components/styles'
-import {colors, hues, palettes} from '@deslop/components/styles'
+import {hues, palettes} from '@deslop/components/styles'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
@@ -23,32 +22,14 @@ import type {DeployScreen} from '#app'
 import {appHeading, appRows} from '#app-detail/iphone.ts'
 import {exposeSheetOptions} from '#exposures/iphone.ts'
 import {artwork} from '#inventory/artwork.gen.ts'
-import {actionSheet, inventoryRows} from '#inventory/iphone.ts'
+import type {InventoryItem} from '#inventory/contract.ts'
+import {actionSheet, cover, inventoryRows} from '#inventory/iphone.ts'
 import {filteredInventory} from '#inventory/screen.ts'
 import {MachineChart, overview, workerTiles} from '#machine-history/iphone.ts'
 import {DeployBoard} from '#machine/iphone.ts'
-import type {PhoneHost, PhoneLeaf, PhoneUi, SheetCommon} from '#metrics/iphone.ts'
+import type {PhoneLeaf, PhoneUi, SheetCommon} from '#metrics/iphone.ts'
 import {NativeProcessHistory} from '#processes/iphone.ts'
 import {listRead} from '#workspace/screen.ts'
-
-function detailHeading(host: PhoneHost, system: ExpoUi, heading: PaneTitle<PhoneLeaf>, showTitle: boolean) {
-	if (!showTitle && heading.subtitle === undefined && heading.badge === undefined) return undefined
-	return system
-		.Stack<never>()
-		.prop('spacing', 12)
-		.children(
-			showTitle && heading.leading !== undefined && hosted(host, system, heading.leading, 44),
-			system
-				.Column<never>()
-				.prop('alignment', 'leading')
-				.children(
-					showTitle && systemText<never>(system, heading.title, 'title2'),
-					heading.subtitle !== undefined && systemText<never>(system, heading.subtitle, 'subheadline')
-				),
-			system.Spacer<never>(),
-			heading.badge !== undefined && hosted(host, system, heading.badge)
-		)
-}
 
 export function IPhoneWorkspace(
 	h: Native.H<never>,
@@ -63,19 +44,6 @@ export function IPhoneWorkspace(
 		listDetail: (host, options) => {
 			// Without an app chosen or the list asked for, the home is the machine and the services busy in the range.
 			if (screen.selection.id === undefined && !screen.listed) return DeployBoard(host, {scheme, screen, system})
-			const panel = options.detail
-			const detail = Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(panel), value => {
-					if (value.heading === undefined || value.state.state === 'failed' || value.state.state === 'loading') {
-						return value
-					}
-					return {
-						...value,
-						content: [detailHeading(host, system, value.heading, true), ...paneChildren(value.content)],
-						heading: undefined
-					}
-				})
-			)
 			return ListFilter(host, {
 				key: 'inventory-filter',
 				view: filter =>
@@ -83,12 +51,11 @@ export function IPhoneWorkspace(
 						host,
 						{
 							...options,
-							detail,
 							list: {
 								...options.list,
 								leading: undefined,
-								rows: (active, _wide, roomy) =>
-									inventoryRows(host, filteredInventory(screen, filter), drawing, {active, roomy, scheme, system}),
+								rows: active =>
+									inventoryRows(host, filteredInventory(screen, filter), drawing, {active, scheme, system}),
 								top: undefined
 							},
 							search: {...filter, label: 'Search'}
@@ -105,11 +72,6 @@ export function IPhoneWorkspace(
 							...((screen.machineSelected || (fullyOpen && screen.detail?.charted === true)) && {
 								duoArtwork: artwork.deploy
 							}),
-							...(fullyOpen &&
-								screen.detail?.charted === true &&
-								panel?.heading !== undefined && {
-									duoDetailContent: [detailHeading(host, system, panel.heading, false), ...paneChildren(panel.content)]
-								}),
 							hideInitialPlaceholder: screen.hideInitialPlaceholder,
 							refresh: pulling(screen.pull, screen.pulling),
 							rememberDetailScroll: true
@@ -117,8 +79,8 @@ export function IPhoneWorkspace(
 					)
 			})
 		},
-		machineHistory: (host, options) => MachineChart(host, options, scheme, system),
-		...(fullyOpen && {processHistory: (host, options) => NativeProcessHistory(host, options, scheme, system)}),
+		machineHistory: (host, options) => MachineChart(host, options, scheme),
+		processHistory: (host, options) => NativeProcessHistory(host, options, scheme, system),
 		rangeControl: () =>
 			screen
 				.choose(
@@ -152,35 +114,42 @@ export function IPhoneWorkspace(
 				row.item.id
 			)
 		},
-		site: (host, site, open) => {
-			const styles = nativeStyles(scheme)
-			return host.view
+		site: (host, site, open) =>
+			system
+				.Stack<never>()
 				.key(site.id)
-				.style(styles.titleLine)
+				.prop('spacing', 6)
 				.children(
 					site.status !== undefined &&
-						host.view.style({...styles.dot, backgroundColor: nativeColor(scheme, colors[site.status])}),
+						system
+							.Image<never>()
+							.prop('systemName', 'circle.fill')
+							.prop('modifiers', [
+								{$type: 'font', size: 7},
+								{$type: 'foregroundStyle', style: {color: palettes[scheme][site.status], type: 'color'}}
+							]),
 					Option.match(Option.fromUndefinedOr(site.url), {
-						onNone: () => host.text.style(styles.body).children(site.label),
+						onNone: () => systemText<never>(system, site.label, 'subheadline'),
 						onSome: url => components.button(host, {label: site.label, press: open(url)})
 					}),
-					site.line !== undefined && host.text.style({...styles.line, flexShrink: 1}).children(site.line)
-				)
-		},
+					site.line !== undefined && systemText<never>(system, site.line, 'caption')
+				),
 		skeleton: host => (!screen.hideInitialPlaceholder || screen.interactiveHistory) && components.skeleton(host)
 	}
 	const phone = {...screen, selection: {...screen.selection, select: screen.selectNative}}
+	function tile(item: InventoryItem) {
+		return cover(system, scheme, item)
+	}
 	const heading = Option.match(Option.fromUndefinedOr(phone.detail), {
 		onNone: () => ({
-			leading: drawing.chip(h, {size: 56, symbol: 'cpu'}),
+			leading: LogoTile<never>(system, {scheme, symbol: 'cpu', tint: palettes[scheme].secondary}),
 			title:
 				phone.machine?.name ??
 				Boolean.match(phone.machineSelected, {onFalse: Function.constant('App'), onTrue: Function.constant('Machine')})
 		}),
-		onSome: app => appHeading(h, drawing, app)
+		onSome: app => appHeading(app, tile(app.item))
 	})
-	const processView = phone.detail?.charted === true && fullyOpen
-	const detailRanges = Boolean.match(phone.machineSelected || processView, {
+	const detailRanges = Boolean.match(phone.machineSelected, {
 		onFalse: Array.empty<ToolbarAction>,
 		onTrue: () =>
 			Array.map(TimeFrame.literals, frame => ({
@@ -198,7 +167,7 @@ export function IPhoneWorkspace(
 			onFalse: () => ({
 				content: Option.match(Option.fromUndefinedOr(phone.detail), {
 					onNone: () => overview(h, phone, drawing),
-					onSome: app => appRows(h, phone, app, drawing)
+					onSome: app => appRows(h, phone, app, drawing, tile)
 				}),
 				heading: Boolean.match(phone.machineSelected && phone.machine?.history !== undefined, {
 					onFalse: () => heading,
@@ -257,17 +226,26 @@ export function IPhoneWorkspace(
 		},
 		resizeList: {detailMinimum: 320, label: 'Resize Deploy list', minimum: 248},
 		sheet: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(phone.dialog), dialog => {
-				const common = {
-					dismiss: phone.dismiss,
-					label: dialog.label,
-					open: true,
-					pending: dialog.pending,
-					toolbar: {actions: dialog.toolbar, choose: phone.choose}
-				} satisfies SheetCommon
-				if (Predicate.isTagged(dialog, 'Expose')) return exposeSheetOptions(h, phone, drawing, dialog, common)
-				return actionSheet(h, phone, drawing, dialog, common)
-			})
+			pipe(
+				Option.fromUndefinedOr(phone.dialog),
+				Option.filter(dialog => dialog.open),
+				Option.map(dialog => {
+					const common = {
+						dismiss: phone.dismiss,
+						label: dialog.label,
+						open: true,
+						pending: dialog.pending,
+						toolbar: {actions: dialog.toolbar, choose: phone.choose}
+					} satisfies SheetCommon
+					if (Predicate.isTagged(dialog, 'Expose')) {
+						return exposeSheetOptions(h, phone, system, dialog, {
+							...common,
+							toolbar: {...common.toolbar, actions: Array.filter(dialog.toolbar, action => action.id !== 'reach')}
+						})
+					}
+					return actionSheet(h, phone, drawing, system, dialog, common)
+				})
+			)
 		)
 	})
 }

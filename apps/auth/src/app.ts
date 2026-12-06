@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Schema, Stream, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -12,7 +12,6 @@ import {UserId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
-	Admit,
 	AuthReads,
 	AuthRoute,
 	EndSession,
@@ -31,6 +30,7 @@ import {homeOf} from '#home/screen.ts'
 import {
 	Message,
 	accessState,
+	admit,
 	returnAfter,
 	sameSessionOwner,
 	selectedDetail,
@@ -39,25 +39,8 @@ import {
 	Model,
 	type withSignOut
 } from '#identity/screen.ts'
-import {
-	admissionError,
-	admissionOf,
-	denialOf,
-	filterAction,
-	peopleGroups,
-	personHidden,
-	problem
-} from '#people/screen.ts'
-
-function admit(viewer: UserId, answer: {allow: boolean; id: UserId}) {
-	return pipe(
-		Admit.make(answer),
-		Command.match({
-			onFailure: error => Message.Admission({error: admissionError(error), id: answer.id, viewer}),
-			onSuccess: () => Message.Admission({id: answer.id, viewer})
-		})
-	)
-}
+import {admissionOf, denialOf, filterAction, peopleGroups, personHidden, problem} from '#people/screen.ts'
+import {endingOf} from '#sessions/screen.ts'
 
 const Screen = Component.define({
 	message: Message,
@@ -87,6 +70,11 @@ const Screen = Component.define({
 		})
 		const choose = p.part(chooseToolbar<Message>(choice => Message.Choose({id: choice.id, source: 'detail'})))
 		const chooseRow = p.part(chooseToolbar<Message>(chosen => Message.Choose({id: chosen.id, source: 'row'})))
+		// A session row's menu and swipe name the session to end.
+		const chooseSession = p.part(
+			chooseToolbar<Message>(chosen => Message.AskEndSession({id: String.slice(chosen.id, 'end:'.length)}))
+		)
+		const ending = endingOf(model.ending, model.sessions, now)
 		const deny = {
 			cancel: p.part((el, event: string) => el.on(event, Message.CancelDeny())),
 			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmDeny())),
@@ -94,10 +82,9 @@ const Screen = Component.define({
 		}
 		// Auth draws its own refusals and its own missing page, so the shell has none to put in their place.
 		const answered = {
+			chooseSession,
 			endSession: p.part((el, event: string, id: string) => el.on(event, Message.EndSession({id}))),
-			endingAsk: p.part((el, event: string, id: string, description: string) =>
-				el.on(event, Message.AskEndSession({description, id}))
-			),
+			endingAsk: p.part((el, event: string, id: string) => el.on(event, Message.AskEndSession({id}))),
 			endingCancel: p.part((el, event: string) => el.on(event, Message.CancelEndSession())),
 			reads: [],
 			routeMissing: false,
@@ -149,11 +136,11 @@ const Screen = Component.define({
 			return {
 				...answered,
 				detail: selectedPerson.detail,
-				ending: model.ending,
+				ending,
 				home: homeOf(model, now, viewer),
 				kind: 'sessions',
 				selection: {...open, id: undefined},
-				toolbar: {actions: selectedPerson.actions, choose}
+				toolbar: {actions: showSignOut(viewer), choose}
 			} as const
 		}
 		const peopleNotes = Boolean.match(selected !== undefined && selected !== viewer.id, {
@@ -171,7 +158,7 @@ const Screen = Component.define({
 			deny,
 			detail: Boolean.match(hidden, {onFalse: () => selectedPerson.detail, onTrue: Function.constUndefined}),
 			detailToolbar: selectedPerson.actions,
-			ending: model.ending,
+			ending,
 			groups: Boolean.match(AsyncResult.isInitial(model.people), {
 				onFalse: () => peopleGroups(model.people, model.waitingOnly, viewer, now, peopleNotes, model.admission),
 				onTrue: () => []
@@ -181,7 +168,7 @@ const Screen = Component.define({
 			kind: 'directory',
 			loading: AsyncResult.isInitial(model.people),
 			selection: {...open, id: Boolean.match(hidden, {onFalse: () => open.id, onTrue: Function.constUndefined})},
-			toolbar: {actions: [filterAction(model.waitingOnly)], choose},
+			toolbar: {actions: [filterAction(model.waitingOnly), ...showSignOut(viewer)], choose},
 			waitingOnly: model.waitingOnly
 		} as const
 	},
@@ -253,6 +240,7 @@ const Screen = Component.define({
 				account: message.result,
 				admission: undefined,
 				denying: undefined,
+				ended: undefined,
 				ending: undefined,
 				people: AsyncResult.initial(),
 				requests: AsyncResult.initial(),
@@ -270,7 +258,7 @@ const Screen = Component.define({
 			if (message.error === undefined) return $.evolve({admission: undefined})
 			return $.evolve({admission: {...$.model.admission, error: message.error, pending: false}})
 		},
-		AskEndSession: ($, message) => $.evolve({ending: {description: message.description, id: message.id}}),
+		AskEndSession: ($, message) => $.evolve({ending: {id: message.id}}),
 		Back: $ => $.run(goBack($.model, AuthRoute.Home({search: {}}), {pane: 'list', person: undefined})),
 		CancelDeny: $ => $.evolve({denying: undefined}),
 		CancelEndSession: $ => $.evolve({ending: undefined}),
@@ -317,7 +305,7 @@ const Screen = Component.define({
 			) {
 				return $.model
 			}
-			return $.evolve({ending: undefined, sessionError: undefined}).run(
+			return $.evolve({ended: message.id, ending: undefined, sessionError: undefined}).run(
 				Command.match(EndSession.make({id: message.id}), {
 					onFailure: () => Message.SessionEnded({failed: true, viewer: viewer.id}),
 					onSuccess: () => Message.SessionEnded({failed: false, viewer: viewer.id})
@@ -361,12 +349,17 @@ const Screen = Component.define({
 		},
 		SessionEnded: ($, message) => {
 			if (!message.failed || signed($.model.account)?.id !== message.viewer) return $.model
-			return $.evolve({sessionError: 'Couldn’t end session'})
+			return $.evolve({ended: undefined, sessionError: 'Couldn’t end session'})
 		},
 		Sessions: ($, message) => {
 			const account = signed($.model.account)
 			if (account?.id !== message.viewer || account.role === 'Waiting') return $.model
-			return $.evolve({sessions: message.result})
+			// The session whose end is under way stays on its row until a read no longer lists it.
+			const listed = Option.exists(readValue(message.result), rows => Array.some(rows, row => row.id === $.model.ended))
+			return $.evolve({
+				ended: Boolean.match(listed, {onFalse: Function.constUndefined, onTrue: () => $.model.ended}),
+				sessions: message.result
+			})
 		},
 		SignIn: $ => {
 			if (!isHome($.model.route)) return $.model

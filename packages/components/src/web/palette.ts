@@ -2,9 +2,8 @@ import {Array, Effect, Function, Option, Queue, Schema, Stream, String, pipe} fr
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 import {Html, HtmlKeyboard} from 'effect/ui/html'
-import {Dialog, DialogEvents} from 'effect/ui/kit'
 
-import {focusedIndex, rememberPaletteOpener, watch} from './layout.ts'
+import {focusedIndex, rememberPaletteOpener, restorePaletteOpener, watch} from './layout.ts'
 
 import type {Absent, PaletteAction, ToolbarAction, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
 
@@ -167,6 +166,21 @@ const RevealOption = Mount.make(
 		)
 )
 
+// The shortcut's opener takes focus back once the dialog is gone, unless the action pressed moved it somewhere else.
+const RestoreOpener = Mount.make('RestorePaletteOpener', {}, (dialog: HTMLElement) =>
+	Effect.as(
+		Effect.acquireUseRelease(
+			Effect.sync(() => dialog.closest<HTMLElement>('[data-design-action-palette]')),
+			() => Effect.never,
+			frame =>
+				Effect.sync(() => {
+					if (frame !== null) restorePaletteOpener(frame)
+				})
+		),
+		Component.noop
+	)
+)
+
 const Palette = Html.component({
 	message: Message,
 	model: Schema.Struct({
@@ -208,20 +222,15 @@ const Palette = Html.component({
 		const shortcuts = p.part('div', (el, ids: RangeIds, ordinary: boolean) =>
 			el.onMount(OpenOnShortcut({ids, open: model.open, ordinary}))
 		)
-		return p.child(Dialog, {
-			onEmit: event => {
-				if (DialogEvents.isAnyOf(['RequestedClose'])(event)) return Message.Closed()
-				return undefined
-			},
-			parts: dialog => ({...model, close, dialog, field, shortcuts}),
-			props: {open: model.open, openMethod: 'keyboard'}
-		})
+		// Escape and a press outside the dialog ask it to close; the model then removes it.
+		const dialog = p.part('dialog', el => el.on('cancel', Message.Closed(), {preventDefault: 'always'}))
+		return {...model, close, dialog, field, shortcuts}
 	},
 	update: {
-		Closed: () => ({open: false, query: '', ranges: []}),
+		Closed: $ => $.set({open: false, query: '', ranges: []}).viewTransition(['design-dialog']),
 		Filtered: ($, input) => ({open: $.model.open, query: input.query, ranges: $.model.ranges}),
 		Highlighted: ($, item) => $.evolve({active: item.id}),
-		Opened: ($, action) => $.evolve({open: true, ranges: action.ranges}),
+		Opened: ($, action) => $.evolve({open: true, ranges: action.ranges}).viewTransition(['design-dialog']),
 		RangesChanged: ($, action) => {
 			if (!$.model.open || sameRanges($.model.ranges, action.ranges)) return $.model
 			return $.evolve({ranges: action.ranges})
@@ -261,8 +270,7 @@ export function ActionPalette<M>(h: Html.H<M>, commands: readonly WebAction[]) {
 				ranges,
 				ordinary
 			)
-			const portal = palette.dialog.portal(h.div)
-			if (portal === undefined) return frame
+			if (!palette.open) return frame
 
 			const query = String.toLowerCase(String.trim(palette.query))
 			const matches = Array.filter(
@@ -283,8 +291,8 @@ export function ActionPalette<M>(h: Html.H<M>, commands: readonly WebAction[]) {
 				if (at === undefined) return undefined
 				return matches[at]?.id
 			}
-			const input = palette.dialog
-				.initialFocus(palette.field(h.input, adjacent('ArrowUp'), adjacent('ArrowDown')))
+			const input = palette
+				.field(h.input, adjacent('ArrowUp'), adjacent('ArrowDown'))
 				.attrs({
 					'aria-activedescendant': selected,
 					'aria-autocomplete': 'list',
@@ -292,6 +300,7 @@ export function ActionPalette<M>(h: Html.H<M>, commands: readonly WebAction[]) {
 					'aria-expanded': 'true',
 					'aria-label': 'Search actions',
 					autocomplete: 'off',
+					autofocus: '',
 					placeholder: 'Search actions',
 					role: 'combobox',
 					spellcheck: 'false',
@@ -310,23 +319,23 @@ export function ActionPalette<M>(h: Html.H<M>, commands: readonly WebAction[]) {
 				)
 			)
 			return frame.children(
-				portal.children(
-					palette.dialog.backdrop(h.div.class('design-palette-backdrop')),
-					palette.dialog.viewport(h.div.class('design-palette-viewport')).children(
-						palette.dialog.popup(h.div.class('design-palette')).children(
-							h.header.children(
-								palette.dialog.title(h.h2).children('Actions'),
-								palette.dialog.close(h.button.class('design-control')).children('Close')
-							),
-							input,
-							h.div
-								.attrs({'aria-label': 'Actions', id: RESULTS, role: 'listbox'})
-								.onMount(RevealOption({id: selected}))
-								.children(results),
-							Array.isReadonlyArrayEmpty(matches) && h.p.attr('role', 'status').children('No matching actions')
-						)
+				palette
+					.dialog(h.dialog.modal(true))
+					.class('design-palette')
+					.attrs({'aria-label': 'Actions', closedby: 'any'})
+					.onMount(RestoreOpener({}))
+					.children(
+						h.header.children(
+							h.h2.children('Actions'),
+							palette.close(h.button.class('design-control')).children('Close')
+						),
+						input,
+						h.div
+							.attrs({'aria-label': 'Actions', id: RESULTS, role: 'listbox'})
+							.onMount(RevealOption({id: selected}))
+							.children(results),
+						Array.isReadonlyArrayEmpty(matches) && h.p.attr('role', 'status').children('No matching actions')
 					)
-				)
 			)
 		}
 	})

@@ -1,12 +1,12 @@
-import {Array, Effect, Number, Option, Result, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Function, Number, Option, Result, Schema, Stream, String, pipe} from 'effect'
 
-import {Component, Mount, UiSchema} from 'effect/ui'
+import {Mount, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 import {Html, Markdown} from 'effect/ui/html'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {hues} from '@deslop/components/styles'
-import {ControlButton, workbenchStyles, webStyle} from '@deslop/components/web'
+import {workbenchStyles, webStyle} from '@deslop/components/web'
 import {Picture, webComponents} from '@deslop/components/web/components'
 
 import type {Reader, StashScreen} from '#app'
@@ -15,78 +15,110 @@ import {isWebLink} from './shared.ts'
 
 import {parseBody} from '#markdown/screen.ts'
 
+const COMPOSE = 'stash-compose'
+
 export type WebHost = Html.H<never>
 export type WebLeaf = PaneLeaf<View.Input<never>>
 
 export const components = webComponents<never>({hue: hues.stash})
 
-// The draft takes focus when the sheet opens; New note, whose button the list drew again while the sheet was open, takes it back when the sheet closes.
-const FocusDraft = Mount.make('FocusStashDraft', {}, (editor: HTMLTextAreaElement) =>
-	Effect.as(
-		Effect.acquireUseRelease(
-			Effect.sync(() => {
-				editor.focus({preventScroll: true})
-				return editor.ownerDocument
-			}),
-			() => Effect.never,
-			page =>
-				Effect.andThen(
-					Effect.sleep('16 millis'),
-					Effect.sync(() => {
-						if (page.activeElement === page.body) {
-							page.querySelector<HTMLElement>('button[aria-label="New note"]')?.focus({preventScroll: true})
-						}
-					})
+const GalleryMessage = UiSchema.TaggedEnum({Scrolled: {index: Schema.Int}, Step: {by: Schema.Int}})
+
+// Follows the pictures' scroll as their index, and scrolls them to where a step asks: a scroll the reader makes is not scrolled again.
+const FollowPictures = Mount.makeStream(
+	'FollowArticlePictures',
+	{args: {steps: Schema.Int, target: Schema.Int}},
+	(row: HTMLElement, _args, changes) =>
+		pipe(
+			Stream.fromEventListener(row, 'scroll', {passive: true}),
+			Stream.map(() => Number.round(row.scrollLeft / Number.max(row.clientWidth, 1), 0)),
+			Stream.merge(
+				pipe(
+					changes,
+					Stream.drop(1),
+					Stream.map(args => {
+						row.scrollTo({
+							behavior: Boolean.match(matchMedia('(prefers-reduced-motion: reduce)').matches, {
+								onFalse: Function.constant('smooth' as const),
+								onTrue: Function.constant('auto' as const)
+							}),
+							left: args.target * row.clientWidth
+						})
+					}),
+					Stream.drain
 				)
-		),
-		Component.noop
-	)
+			)
+		)
 )
 
-const GalleryMessage = UiSchema.TaggedEnum({Next: {}, Previous: {}})
-
-// A note's pictures, one at a time with their count and arrows; the picture opens at full size in its own tab.
+// A note's pictures side by side, each as wide as the reader and snapped to on scroll, with their count and the buttons that step between them; a picture opens at full size in its own tab.
 const Gallery = Html.component({
 	message: GalleryMessage,
-	model: Schema.Struct({index: Schema.Int}),
+	model: Schema.Struct({index: Schema.Int, steps: Schema.Int, target: Schema.Int}),
 	name: 'ArticleGallery',
 	props: Schema.Struct({paths: Schema.Array(Schema.String)})
 }).make({
-	init: () => ({index: 0}),
+	init: () => ({index: 0, steps: 0, target: 0}),
 	update: {
-		Next: $ => $.evolve({index: Number.min($.model.index + 1, $.props.paths.length - 1)}),
-		Previous: $ => $.evolve({index: Number.max($.model.index - 1, 0)})
+		Scrolled: ($, event) => $.evolve({index: event.index}),
+		Step: ($, event) =>
+			$.evolve({
+				steps: $.model.steps + 1,
+				target: Number.clamp($.model.index + event.by, {maximum: $.props.paths.length - 1, minimum: 0})
+			})
 	},
 	view: (h, model) => {
-		const index = Number.min(model.index, h.props.paths.length - 1)
-		const path = h.props.paths[index]
-		const label = `Picture ${index + 1} of ${h.props.paths.length}`
+		const index = Number.clamp(model.index, {maximum: h.props.paths.length - 1, minimum: 0})
 		return h.div.children(
 			h.props.paths.length > 1 &&
 				h.div.class('design-article-meta').children(
-					ControlButton(h, index === 0)
-						.attr('aria-label', 'Previous picture')
-						.on('click', GalleryMessage.Previous())
+					h.button
+						.class('design-icon-control')
+						.attrs({'aria-label': 'Previous picture', type: 'button'})
+						.disabled(index === 0)
+						.on('click', GalleryMessage.Step({by: -1}))
 						.children('‹'),
-					h.span.children(`${index + 1} / ${h.props.paths.length}`),
-					ControlButton(h, index === h.props.paths.length - 1)
-						.attr('aria-label', 'Next picture')
-						.on('click', GalleryMessage.Next())
+					h.span.attr('aria-live', 'polite').children(`${index + 1} / ${h.props.paths.length}`),
+					h.button
+						.class('design-icon-control')
+						.attrs({'aria-label': 'Next picture', type: 'button'})
+						.disabled(index === h.props.paths.length - 1)
+						.on('click', GalleryMessage.Step({by: 1}))
 						.children('›')
 				),
-			path !== undefined &&
-				h.a
-					.attrs({'aria-label': `Open ${label}`, href: path, rel: 'noreferrer', target: '_blank'})
-					.children(
-						h.div
-							.class('design-article-gallery design-article-clipping')
-							.children(h.div.children(Picture(h, {key: path, props: {label, path}})))
+			h.div
+				.class('design-article-gallery design-article-clipping')
+				.attrs({'aria-label': 'Pictures', role: 'group'})
+				.onMount(
+					pipe(
+						FollowPictures({steps: model.steps, target: model.target}),
+						Mount.map(position => GalleryMessage.Scrolled({index: position}))
 					)
+				)
+				.children(
+					Array.map(h.props.paths, (path, position) =>
+						h.div
+							.key(path)
+							.attrs({'aria-label': `Picture ${position + 1} of ${h.props.paths.length}`, role: 'group'})
+							.children(
+								h.a
+									.attrs({
+										'aria-label': `Open picture ${position + 1} of ${h.props.paths.length}`,
+										href: path,
+										rel: 'noreferrer',
+										target: '_blank'
+									})
+									.children(
+										Picture(h, {key: path, props: {label: `Picture ${position + 1} of ${h.props.paths.length}`, path}})
+									)
+							)
+					)
+				)
 		)
 	}
 })
 
-// An open note: the original clipping, source and time, title, takeaway, body and tags.
+// An open note: the original clipping, source and time, title, takeaway, body and tags. Its actions are cells of the hard header.
 export function NoteReader(h: WebHost, screen: StashScreen, note: Reader): WebLeaf {
 	if (note.denied) return h.p.style(webStyle(workbenchStyles.line)).children('Access denied')
 	return h.article.class('design-article-column').children(
@@ -163,14 +195,32 @@ export function NoteReport(h: WebHost, screen: StashScreen) {
 		)
 }
 
-// The sheet that writes a note.
+// The sheet that writes a note: the draft in a form, Cancel in the sheet's bar and Save as the form's submit at the bottom edge.
 export function ComposeSheet(h: WebHost, screen: StashScreen) {
 	return {
-		body: screen
-			.draftInput(h.textarea.class('design-field'), 'input')
-			.attrs({'aria-label': 'Write a note', maxlength: '20000', placeholder: 'Write a note', rows: '8'})
-			.onMount(FocusDraft({}))
-			.value(screen.draft),
-		toolbar: {actions: screen.composeActions, choose: screen.choose}
+		actions: pipe(
+			screen.composeActions,
+			Array.findFirst(action => action.id === 'compose-save'),
+			Option.map(action =>
+				components.button(h, {disabled: action.disabled, form: COMPOSE, label: action.label, press: screen.save})
+			),
+			Option.getOrUndefined
+		),
+		body: components.form(h, COMPOSE, screen.save, [
+			screen
+				.draftInput(h.textarea.class('design-field'), 'input')
+				.attrs({
+					'aria-label': 'Write a note',
+					autofocus: '',
+					maxlength: '20000',
+					placeholder: 'Write a note',
+					rows: '8'
+				})
+				.value(screen.draft)
+		]),
+		toolbar: {
+			actions: Array.filter(screen.composeActions, action => action.id !== 'compose-save'),
+			choose: screen.choose
+		}
 	}
 }

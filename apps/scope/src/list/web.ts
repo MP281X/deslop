@@ -4,21 +4,20 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import type {Components} from '@deslop/components/components'
-import type {PaletteAction, PaneLeaf, Selection, ToolbarAction} from '@deslop/components/model'
+import type {PaletteAction, PaneLeaf, Selection} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {ListDetail, Segmented} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
-import {HomeMark} from '@deslop/components/web/header'
 import {clockOf} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
 import {MARKS} from '#activity/screen.ts'
-import {ScopeHome} from '#activity/web.ts'
+import {ScopeHeader, ScopeHome, scopeFigures} from '#activity/web.ts'
 import {fieldsView, waterfallView} from '#detail/web.ts'
 import {sourceFilters} from '#directory/screen.ts'
-import {appFilter, operationList} from '#directory/web.ts'
+import {appFilter, operationList, runList} from '#directory/web.ts'
 import {rangeLabel} from '#operations/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 
@@ -27,28 +26,26 @@ export type WebUi = Components<Html.H<never>, WebLeaf, View.Content<never>>
 
 const ui: WebUi = webComponents<never>({hue: hues.scope})
 
-// A menu of actions the keyboard reaches: its items join the command palette.
-function keyboardToolbar(actions: readonly ToolbarAction[], menuId: string) {
-	return Array.map(actions, action => {
-		if (action.id !== menuId || action.menu === undefined) return action
-		return {...action, menu: Array.map(action.menu, item => ({...item, palette: true}))}
-	})
-}
-
 // The web's list and detail side by side, or with no operation chosen and the list not asked for the home.
 export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: BrowserParts) {
 	const screen = {
 		...source,
-		detailToolbar: keyboardToolbar(
-			Array.filter(source.detailToolbar, action => action.id !== 'ranges'),
-			'traces'
-		),
-		toolbar: {...source.toolbar, actions: keyboardToolbar(source.toolbar.actions, 'ranges')}
+		detailToolbar: Array.filter(source.detailToolbar, action => action.id !== 'ranges'),
+		toolbar: {
+			...source.toolbar,
+			// The range menu's items join the command palette, which the keyboard reaches.
+			actions: Array.map(source.toolbar.actions, action => {
+				if (action.id !== 'ranges' || action.menu === undefined) return action
+				return {...action, menu: Array.map(action.menu, item => ({...item, palette: true}))}
+			})
+		}
 	}
-	const problem = shellProblem<Html.H<never>, WebLeaf, View.Content<never>>(host, ui, screen)
+	const header = ScopeHeader(host, source, scopeFigures(source))
+	const problem = shellProblem<Html.H<never>, WebLeaf, View.Content<never>>(host, ui, screen, header)
 	if (problem !== undefined) return problem
 	if (Option.isSome(screen.failure)) {
 		return problemScreen<Html.H<never>, WebLeaf, View.Content<never>>(host, ui, {
+			header,
 			retry: screen.retry,
 			text: 'Couldn’t load operations'
 		})
@@ -80,11 +77,31 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 			detail: Boolean.match(quiet || (filter.logs && screen.selection.id === undefined), {
 				onFalse: () => ({
 					content: [...waterfallView(host, screen, ui), ...(fieldsView(host, screen, ui) ?? [])],
-					state: {state: 'ready'} as const,
-					toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
+					state: {state: 'ready'} as const
 				}),
 				onTrue: Function.constUndefined
 			}),
+			header: cells =>
+				ScopeHeader(host, screen, scopeFigures(screen), {
+					filters: [
+						Segmented(
+							host,
+							'Scope mode',
+							[
+								{checked: !filter.logs, id: 'operations', label: 'Operations'},
+								{checked: filter.logs, id: 'logs', label: 'Logs'}
+							],
+							(el, event, idOf) => filter.changeMode(el, event, idOf(undefined) === 'logs')
+						),
+						appFilter(host, screen)
+					],
+					...cells,
+					// The trace's actions are cells of the header too.
+					toolbar: {
+						actions: [...(cells.toolbar ?? screen.toolbar).actions, ...screen.detailToolbar],
+						choose: screen.toolbar.choose
+					}
+				}),
 			list: {
 				commands: [
 					...Array.map(sourceFilters(screen), app => ({id: app.id, label: app.name, press: app.press})),
@@ -103,15 +120,14 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 					})
 				] satisfies readonly PaletteAction[],
 				empty,
-				// The mark opens the overview again, as it opened this list from it.
-				leading: HomeMark(
-					host,
-					{choose: screen.toolbar.choose, id: 'overview', label: 'Overview'},
-					ui.image(host, {pixel: true, size: 22, source: MARKS.scope})
-				),
 				// A failed refresh takes the place of the empty view.
 				rows: Boolean.match(Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined, {
 					onFalse: () => (activeId: Selection['id']) => {
+						const runs = Boolean.match(screen.depth > 0, {
+							onFalse: Function.constUndefined,
+							onTrue: () => runList(host, ui, screen)
+						})
+						if (runs !== undefined) return runs
 						if (filter.logs) {
 							if (query === '') return ui.notice(host, 'Search log text')
 							if (filter.failed) return ui.notice(host, 'Couldn’t search logs', screen.retry)
@@ -120,6 +136,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 							return Array.map(filter.rows, row =>
 								ui.row(host, {
 									active: false,
+									href: Option.getOrUndefined(Option.map(row.trace, trace => screen.links.log(trace, row.span))),
 									item: {
 										id: `log:${row.id}`,
 										line: pipe(
@@ -158,25 +175,24 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 					onTrue: () => ({state: 'loading'})
 				}),
 				title: 'Scope',
-				toolbar: screen.toolbar,
-				top: ui.view(host, {}, [
-					Segmented(
-						host,
-						'Scope mode',
-						[
-							{checked: !filter.logs, id: 'operations', label: 'Operations'},
-							{checked: filter.logs, id: 'logs', label: 'Logs'}
-						],
-						(el, event, idOf) => filter.changeMode(el, event, idOf(undefined) === 'logs')
-					)
-				])
+				toolbar: screen.toolbar
 			},
-			listFooter: appFilter(host, screen),
 			search: filter,
 			selection: screen.selection,
 			sheet: Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(filter.inspected), item => ({
-					body: [ui.paragraph(host, item.message)],
+					actions: ui.button(host, {label: 'Close', press: (el, event) => filter.inspect(el, event)}),
+					body: [
+						ui.paragraph(host, item.message),
+						...ui.facts(host, {
+							values: [
+								{label: 'Time', value: clockOf(item.time, 'millisecond')},
+								{label: 'Level', value: String.capitalize(item.level)},
+								{label: 'Operation', value: item.operation},
+								...Option.toArray(Option.map(item.spanName, value => ({label: 'Span', value})))
+							]
+						})
+					],
 					dismiss: (el, event) => filter.inspect(el, event),
 					label: item.operation,
 					open: true

@@ -17,47 +17,36 @@ import {
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
+import {freePorts, listRoute, reachRequest, routeDepth, selectRoute, splitAction} from './app-detail/screen.ts'
+import {DeployReads, DeployRoute, Operation, appOf, isDetail, rangeOf, selectedRange} from './reads.ts'
 import {
-	freePorts,
-	listRoute,
-	reachRequest,
-	routeDepth,
+	Dialog,
+	Model,
+	Message,
+	acknowledge,
+	execute,
+	missingApp,
+	openLogs,
+	operationError,
+	screenOf,
 	selectHistory,
-	selectRoute,
-	splitAction
-} from './app-detail/screen.ts'
-import {DeployReads, DeployRoute, Execute, Operation, appOf, isDetail, rangeOf, selectedRange} from './reads.ts'
-import type {Requested} from './workspace/screen.ts'
-import {Dialog, Model, Message, acknowledge, missingApp, operationError, screenOf, tailApp} from './workspace/screen.ts'
+	tailApp
+} from './workspace/screen.ts'
 
 import {ReachInput} from '#exposures/contract.ts'
-import {exposureInput} from '#exposures/screen.ts'
+import {exposureInput, refusal, retried} from '#exposures/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
-import {ownerOf, runJob} from '#inventory/screen.ts'
+import {ownerOf, rowsOf, runJob} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
-import {metricsOnRoute} from '#metrics/screen.ts'
+import {heldOnRoute, metricsOnRoute} from '#metrics/screen.ts'
 import {serviceNotifications} from '#push/screen.ts'
 
-const navigation = workspaceNavigation(
-	DeployRoute,
-	routeDepth,
-	(previous, target) => routeDepth(previous) === 0 && selectedRange(previous) === selectedRange(target)
-)
-
-function openLogs(model: Model) {
-	if (!model.admin) return Option.none()
-	return Option.filter(model.dialog, Dialog.isAnyOf(['Logs']))
-}
-
-function execute(operation: Operation, requested?: Requested) {
-	return pipe(
-		Execute.make({operation}),
-		Command.match({
-			onFailure: error => Message.OperationFailed({error: operationError(error)}),
-			onSuccess: () => Message.OperationDone({requested: Option.fromUndefinedOr(requested)})
-		})
-	)
-}
+// A job or a process's history returns to the service it opened from, anything else to the list.
+const navigation = workspaceNavigation(DeployRoute, routeDepth, (previous, target) => {
+	if (selectedRange(previous) !== selectedRange(target)) return false
+	if (!isDetail(target)) return routeDepth(previous) === 0
+	return routeDepth(previous) === 1 && appOf(previous) === appOf(target)
+})
 
 const Screen = Component.define({
 	message: Message,
@@ -69,6 +58,7 @@ const Screen = Component.define({
 		...selectHistory(model, props.route, model.inventory, false),
 		dialog: Option.none(),
 		executing: false,
+		held: heldOnRoute(model, props.route),
 		logPane: false,
 		metrics: metricsOnRoute(model, props.route),
 		requested: [],
@@ -79,14 +69,17 @@ const Screen = Component.define({
 	init: $ => ({
 		admin: false,
 		appHistory: AsyncResult.initial(),
+		closed: Option.none(),
 		defaultApp: Option.none(),
 		dialog: Option.none(),
 		effectiveApp: Option.none(),
 		executing: false,
+		held: undefined,
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
 		logPane: false,
 		metrics: AsyncResult.initial(),
+		refused: Option.none(),
 		requested: [],
 		route: $.props.route,
 		signOutAccount: undefined,
@@ -257,7 +250,7 @@ const Screen = Component.define({
 		ClosedDialog: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
 			if (dialog === undefined || ($.model.executing && Dialog.isAnyOf(['Expose', 'Stop'])(dialog))) return $.model
-			return $.evolve({dialog: Option.none()})
+			return $.evolve({closed: $.model.dialog, dialog: Option.none()})
 		},
 		ConfirmedStop: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
@@ -307,7 +300,13 @@ const Screen = Component.define({
 		OpenedExposure: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
 			return $.evolve({
-				dialog: Option.some(Dialog.cases.Expose.make({hostname: '', kind: message.kind, port: message.port}))
+				dialog: Option.some(
+					Dialog.cases.Expose.make({
+						hostname: retried($.model.refused, message.port),
+						kind: message.kind,
+						port: message.port
+					})
+				)
 			})
 		},
 		OpenedLogs: ($, message) => {
@@ -327,15 +326,21 @@ const Screen = Component.define({
 		},
 		OperationDone: ($, message) =>
 			$.evolve({
+				closed: $.model.dialog,
 				dialog: Option.none(),
 				executing: false,
+				refused: Option.none(),
 				requested: Option.match(message.requested, {
 					onNone: () => $.model.requested,
 					onSome: request => acknowledge($.model.requested, request, $.props.now)
 				})
 			}),
 		OperationFailed: ($, message) =>
-			$.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: message.error})), executing: false}),
+			$.evolve({
+				dialog: Option.some(Dialog.cases.Failure.make({text: message.error})),
+				executing: false,
+				refused: pipe($.model.dialog, Option.filter(Dialog.isAnyOf(['Expose'])), Option.map(refusal))
+			}),
 		Range: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || $.model.route.search.range === message.range) return $.model
 			return $.evolve({...(message.native && {interactiveHistory: true})}).run(
@@ -349,6 +354,7 @@ const Screen = Component.define({
 				...$.model,
 				...selectHistory($.model, message.route, $.model.inventory, $.model.implicitDetailVisible),
 				dialog: Option.none(),
+				held: heldOnRoute($.model, message.route),
 				metrics: metricsOnRoute($.model, message.route),
 				route: message.route
 			})
@@ -361,7 +367,7 @@ const Screen = Component.define({
 		Select: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
 			return $.evolve({...(message.native && {interactiveHistory: true})}).run(
-				navigation.issue('select', $.model.route, selectRoute($.model.route, message.id))
+				navigation.issue('select', $.model.route, selectRoute($.model.route, message.id, rowsOf($.model.inventory)))
 			)
 		},
 		Services: $ => {

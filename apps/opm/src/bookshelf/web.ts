@@ -6,9 +6,9 @@ import type {Html} from 'effect/ui/html'
 import type {PaletteAction} from '@deslop/components/model'
 import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {Layout, Notice, Search, Toolbar, WatchLayout} from '@deslop/components/web'
+import {Layout, Notice, Search, WatchLayout} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
-import {HardFrame, HardHeader, HardRange} from '@deslop/components/web/header'
+import {HardFrame, HardHeader} from '@deslop/components/web/header'
 
 import type {OpmScreen} from '#app'
 
@@ -30,9 +30,17 @@ const mark = new URL('../web/icon.svg', import.meta.url).href
 
 // The page: the covers of every chapter, or the list of them beside the chapter being read, under the hard bar: the logo opens every chapter from the home and goes back from anywhere else, the figures say how far into the chapter you are, the glyphs switch the series.
 export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
-	const problem = shellProblem(h, drawing, screen)
+	// A problem keeps the bar, with the logo that opens every chapter.
+	const header = HardHeader(h, {
+		figures: [],
+		leading: screen
+			.choose(h.button.attr('type', 'button'), 'click', Function.constant('chapters'))
+			.attr('aria-label', 'All chapters')
+			.children(h.img.attrs({alt: '', 'data-pixel': '', src: mark}), h.span.children('OPM'))
+	})
+	const problem = shellProblem(h, drawing, screen, header)
 	if (problem !== undefined) return problem
-	if (screen.failed) return problemScreen(h, drawing, {retry: screen.retry, text: 'Couldn’t load chapters'})
+	if (screen.failed) return problemScreen(h, drawing, {header, retry: screen.retry, text: 'Couldn’t load chapters'})
 	const home = screen.reader === undefined && !screen.listed
 	const listBeside = !home && (screen.wide || screen.reader === undefined)
 	const back = pipe(
@@ -116,24 +124,23 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 								})
 							)
 							.children(h.img.attrs({alt: '', 'data-pixel': '', src: mark}), h.span.children('OPM')),
-						trailing: [
-							HardRange(
-								h,
-								'Series',
-								Array.map(screen.seriesChoices, choice => ({
-									checked: choice.checked,
-									id: choice.series,
-									label: choice.title,
-									source: GLYPHS[choice.series]
-								})),
-								screen.choose
-							),
-							screen.signOut &&
-								Toolbar(h, {
-									actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'),
-									choose: screen.choose
-								})
-						]
+						range: {
+							choose: screen.choose,
+							items: Array.map(screen.seriesChoices, choice => ({
+								checked: choice.checked,
+								id: choice.series,
+								label: choice.title,
+								source: GLYPHS[choice.series]
+							})),
+							label: 'Series'
+						},
+						toolbar: {
+							actions: Boolean.match(screen.signOut, {
+								onFalse: Array.empty,
+								onTrue: () => Array.filter(toolbarOf(screen), action => action.id === 'sign-out')
+							}),
+							choose: screen.choose
+						}
 					}),
 					Boolean.match(home, {
 						onFalse: () =>

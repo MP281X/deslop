@@ -81,21 +81,3 @@ export function machineHistory(history: MachineHistory, range: TimeFrame) {
 		start
 	}
 }
-
-export type HistoryPlot = ReturnType<typeof machineHistory>
-
-// Snap only within measured time. Every track then reads the same recorded instant, or has no value there.
-export function scrubTime(plot: HistoryPlot, time: number) {
-	const at = pipe(time, Number.clamp({maximum: plot.end, minimum: plot.start}), Number.round(0))
-	return pipe(
-		plot.series,
-		Array.findFirst(track =>
-			pipe(
-				track.points,
-				Array.findFirst(point => point.from < at && at <= point.at),
-				Option.map(point => point.at)
-			)
-		),
-		Option.getOrElse(() => at)
-	)
-}

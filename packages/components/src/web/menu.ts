@@ -1,5 +1,6 @@
-import {Array, Boolean, Function, Option, Predicate, String, pipe} from 'effect'
+import {Array, Boolean, Effect, Function, Option, Predicate, String, pipe} from 'effect'
 
+import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
@@ -11,6 +12,33 @@ import type {RowOptions, StatusOptions} from '#src/shared/model.ts'
 import {ROW_DEPTH_STEP, RowModel} from '#src/shared/model.ts'
 import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
+export const ROW_OPEN = 'design-open'
+
+// A link row opens in place on a plain click, through its select; a modified or middle click and the browser's own menu keep the link's.
+const OpenRowLink = Mount.make('OpenDesignRowLink', {}, (link: HTMLElement) =>
+	Effect.as(
+		Effect.acquireUseRelease(
+			Effect.sync(() => {
+				function open(event: MouseEvent) {
+					if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+					event.preventDefault()
+					link.dispatchEvent(new CustomEvent(ROW_OPEN))
+				}
+				link.addEventListener('click', open)
+				return () => link.removeEventListener('click', open)
+			}),
+			() => Effect.never,
+			cleanup => Effect.sync(cleanup)
+		),
+		Component.noop
+	)
+)
+
+// A link that opens its place through a select on a plain click.
+export function RowLink<M>(h: Html.H<M>, href?: string) {
+	return h.a.attr('href', href).onMount(OpenRowLink({}))
+}
+
 // A row, and for one with actions the menu a right click or key opens beside it.
 export function Row<M, R>(
 	h: Html.H<M>,
@@ -20,7 +48,11 @@ export function Row<M, R>(
 ) {
 	const element = Option.match(Option.fromUndefinedOr(options.select), {
 		onNone: () => h.div,
-		onSome: select => select(Button(h), 'click', options.item.id)
+		onSome: select =>
+			Boolean.match(options.href === undefined, {
+				onFalse: () => select(RowLink(h, options.href), ROW_OPEN, options.item.id),
+				onTrue: () => select(Button(h), 'click', options.item.id)
+			})
 	})
 	const indent = options.depth !== undefined && {
 		paddingInlineStart: `${workbenchStyles.row.paddingInline + options.depth * ROW_DEPTH_STEP}px`
@@ -59,10 +91,10 @@ export function Row<M, R>(
 		key: options.item.id,
 		props: options.item,
 		view: row => {
-			const drawn = Boolean.match(options.actions === undefined || options.select === undefined, {
-				onFalse: () => row.contextMenu(row.contextKey(element, 'keydown'), 'contextmenu'),
-				onTrue: () => element
-			})
+			const drawn = Boolean.match(
+				options.actions === undefined || options.select === undefined || options.href !== undefined,
+				{onFalse: () => row.contextMenu(row.contextKey(element, 'keydown'), 'contextmenu'), onTrue: () => element}
+			)
 				.attr(
 					'aria-current',
 					Boolean.match(options.active, {onFalse: Function.constUndefined, onTrue: Function.constant('true')})
@@ -172,9 +204,9 @@ export function Row<M, R>(
 				drawn,
 				row
 					.contextKey(row.contextMenu(row.openMenu(Button(h), 'click'), 'contextmenu'), 'keydown')
-					.class('design-control design-icon-control design-row-menu-trigger')
+					.class('design-row-menu-trigger')
 					.attrs({'aria-expanded': `${row.menuOpen}`, 'aria-label': `Actions for ${label}`})
-					.children('More'),
+					.children(Icon(h, 'ellipsis', 16)),
 				row.toggleMenu(
 					Menu(h, {choose: options.actions.choose, items: options.actions.items, label})
 						.class('design-menu design-context-menu')

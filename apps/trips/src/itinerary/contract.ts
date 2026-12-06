@@ -1,4 +1,4 @@
-import {Array, Option, Schema, pipe} from 'effect'
+import {Array, Option, Schema} from 'effect'
 
 import {Command, Route, Router} from 'effect/ui'
 
@@ -46,12 +46,6 @@ export function flightDisappeared(after: FlightList, before?: FlightList, id?: F
 	return id !== undefined && before !== undefined && hasFlight(before, id) && !hasFlight(after, id)
 }
 
-function rememberedRoute(route: TripsRoute, flights: FlightList) {
-	const target = targetOf(route)
-	if (target !== undefined && !hasFlight(flights, target.id)) return home
-	return route
-}
-
 // Only the operating flight and its travel time are kept, never the passengers, bookings or boarding passes.
 const KeptFlight = Flight.json.mapFields(fields => ({
 	airline: fields.airline,
@@ -75,11 +69,10 @@ export const SavedTrips = Schema.Struct({
 	board: Schema.Struct({
 		flights: Schema.Array(KeptFlight).check(Schema.isMaxLength(1000)),
 		travel: Board.fields.travel.check(Schema.isMaxLength(256))
-	}),
-	path: Schema.String.check(Schema.isMaxLength(256))
+	})
 })
 
-export function savedTrips(board: Board, route: TripsRoute): SavedTrips {
+export function savedTrips(board: Board): SavedTrips {
 	return {
 		board: {
 			flights: Array.map(board.flights, flight => ({
@@ -96,38 +89,32 @@ export function savedTrips(board: Board, route: TripsRoute): SavedTrips {
 				to: flight.to
 			})),
 			travel: board.travel
-		},
-		path: TripsRoute.print(rememberedRoute(route, board.flights))
+		}
 	}
 }
 
 export function restoreTrips(saved: SavedTrips) {
-	const flights = Array.map(saved.board.flights, flight =>
-		Flight.make({
-			...flight,
-			travellers: Array.getSomes([
-				// A cancelled reservation can outlive a provider report; carry only its effect on the board.
-				Option.liftPredicate(
-					Traveller.make({
-						boardingGroup: Option.none(),
-						boardingPass: false,
-						confirmation: Option.none(),
-						name: Option.none(),
-						seat: Option.none(),
-						status: 'cancelled',
-						ticket: Option.none()
-					}),
-					() => flight.cancelled
-				)
-			])
-		})
-	)
 	return {
-		board: {flights, travel: saved.board.travel} satisfies Board,
-		route: pipe(
-			TripsRoute.parse(saved.path),
-			Option.filter(route => !TripsRoute.isAnyOf(['NotFound'])(route)),
-			Option.map(route => rememberedRoute(route, flights))
-		)
-	}
+		flights: Array.map(saved.board.flights, flight =>
+			Flight.make({
+				...flight,
+				travellers: Array.getSomes([
+					// A cancelled reservation can outlive a provider report; carry only its effect on the board.
+					Option.liftPredicate(
+						Traveller.make({
+							boardingGroup: Option.none(),
+							boardingPass: false,
+							confirmation: Option.none(),
+							name: Option.none(),
+							seat: Option.none(),
+							status: 'cancelled',
+							ticket: Option.none()
+						}),
+						() => flight.cancelled
+					)
+				])
+			})
+		),
+		travel: saved.board.travel
+	} satisfies Board
 }

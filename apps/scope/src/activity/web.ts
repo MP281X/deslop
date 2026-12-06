@@ -1,10 +1,13 @@
 import {Array, Boolean, Function, Option, pipe} from 'effect'
 
+import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import type {Absent, ToolbarOptions} from '@deslop/components/model'
 import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
-import {HardHeader, HardRange} from '@deslop/components/web/header'
+import {HardHeader} from '@deslop/components/web/header'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {LogoTile} from '@deslop/components/web/tile'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -18,6 +21,7 @@ import {
 	barsOf,
 	boardOf,
 	countLabel,
+	figureText,
 	figuresAt,
 	indexOf,
 	latencyLabel,
@@ -38,20 +42,60 @@ const NONE = [
 
 const boards = new WeakMap<Activity, Board>()
 
-// Where the home leads: the header's logo opens every operation.
-function Header<M>(h: Html.H<M>, screen: ScopeScreen, shown: readonly {label: string; value: string}[]) {
+// The header every screen keeps: the logo opens every operation, the figures say what the busiest moment did, and the cells the screen holds come from its list.
+export function ScopeHeader<M>(
+	h: Html.H<M>,
+	screen: ScopeScreen,
+	figures: readonly {label: string; value: string}[],
+	cells: {
+		readonly filters?: View.Input<M>
+		readonly search?: View.Input<M>
+		readonly toggle?: View.Input<M>
+		readonly toolbar?: ToolbarOptions | Absent
+	} = {}
+) {
 	return HardHeader(h, {
-		figures: shown,
+		...cells,
+		figures,
 		leading: screen.toolbar
 			.choose(h.button.attr('type', 'button'), 'click', Function.constant('operations'))
 			.attr('aria-label', 'All operations')
 			.children(h.img.attrs({alt: '', src: MARKS.scope}), h.span.children('Scope')),
-		trailing: HardRange(
-			h,
-			'Range',
-			Array.map(TimeFrame.literals, frame => ({checked: frame === screen.range, id: `range:${frame}`, label: frame})),
-			screen.toolbar.choose
+		range: {
+			choose: screen.toolbar.choose,
+			items: Array.map(TimeFrame.literals, frame => ({
+				checked: frame === screen.range,
+				id: `range:${frame}`,
+				label: frame
+			})),
+			label: 'Range'
+		},
+		// The range is the header's glyph cells.
+		toolbar: pipe(
+			Option.fromUndefinedOr(cells.toolbar ?? screen.toolbar),
+			Option.map(toolbar => ({
+				...toolbar,
+				actions: Array.filter(toolbar.actions, action => action.symbol !== 'clock')
+			})),
+			Option.getOrUndefined
 		)
+	})
+}
+
+// The busiest moment's figures, as the home first shows them, for the screens that keep its header.
+export function scopeFigures(screen: ScopeScreen) {
+	return Option.match(Option.fromUndefinedOr(screen.activity), {
+		onNone: Function.constant(NONE),
+		onSome: activity => {
+			const board = boards.get(activity) ?? boardOf(activity)
+			boards.set(activity, board)
+			const figures = figuresAt(board, board.peak)
+			return [
+				{label: 'Runs', value: figureText(screen.activityUnread, figures.runs)},
+				{label: 'Failed', value: figureText(screen.activityUnread, figures.failed)},
+				{label: 'Rate', value: figureText(screen.activityUnread, figures.rate)}
+			]
+		}
 	})
 }
 
@@ -60,7 +104,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 	if (screen.activity === undefined) {
 		return BoardPage(
 			h,
-			Header(h, screen, NONE),
+			ScopeHeader(h, screen, NONE),
 			Boolean.match(screen.activityLoading, {
 				onFalse: () => Notice(h, screen.activityStatus ?? 'No activity', screen.retry),
 				onTrue: () => BoardNote(h, 'loading', 'Loading…')
@@ -75,22 +119,24 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 		board,
 		app => `light-dark(${appColor('light', app, board.apps)}, ${appColor('dark', app, board.apps)})`
 	)
-	const ticks = ticksOf(board, screen.range)
+	const ticks = ticksOf(board, screen.activityRange)
+	const unread = screen.activityUnread
 	return BoardState(h, {
-		props: {first: board.first, range: screen.range},
+		props: {first: board.first, range: screen.activityRange},
 		view: state => {
 			const index = pipe(
 				Option.fromUndefinedOr(state.slot),
+				Option.filter(() => !unread),
 				Option.flatMap(slot => indexOf(board, slot)),
 				Option.getOrElse(() => board.peak)
 			)
 			const figures = figuresAt(board, index)
 			return BoardPage(
 				h,
-				Header(h, screen, [
-					{label: 'Runs', value: figures.runs},
-					{label: 'Failed', value: figures.failed},
-					{label: 'Rate', value: figures.rate}
+				ScopeHeader(h, screen, [
+					{label: 'Runs', value: figureText(unread, figures.runs)},
+					{label: 'Failed', value: figureText(unread, figures.failed)},
+					{label: 'Rate', value: figureText(unread, figures.rate)}
 				]),
 				[
 					screen.activityStatus !== undefined && Notice(h, screen.activityStatus, screen.retry),
@@ -100,31 +146,36 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 						MirrorChart(h, {
 							down: chart.total.down,
 							height: 'clamp(200px, 30dvh, 520px)',
-							label: `Runs and failures by app, last ${screen.range}`,
-							moment: {
-								index,
-								text: `${momentLabel(board, screen.range, index)}: Runs ${figures.runs}, Failed ${figures.failed}, Rate ${figures.rate}`
-							},
+							held: unread,
+							label: `Runs and failures by app, last ${screen.activityRange}`,
+							...(!unread && {
+								moment: {
+									index,
+									text: `${momentLabel(board, screen.activityRange, index)}: Runs ${figures.runs}, Failed ${figures.failed}, Rate ${figures.rate}`
+								}
+							}),
 							scale: {
-								down: {name: 'FAILED', scale: countLabel(chart.failuresPeak)},
-								up: {name: 'RUNS', scale: countLabel(chart.runsPeak)}
+								down: {name: 'FAILED', scale: figureText(unread, countLabel(chart.failuresPeak))},
+								up: {name: 'RUNS', scale: figureText(unread, countLabel(chart.runsPeak))}
 							},
 							slots: board.moments.length,
 							ticks,
 							up: chart.total.up,
-							watch: state.watch
+							...(!unread && {watch: state.watch})
 						})
 					),
-					quiet(board) && BoardNote(h, 'quiet', `No runs in the last ${screen.range}`),
+					quiet(board) && !unread && BoardNote(h, 'quiet', `No runs in the last ${screen.activityRange}`),
 					BoardCells(
 						h,
 						Array.map(rowsAt(board, index), row => {
 							const drawn = chart.rows[row.at]
 							const color = `light-dark(${appTextColor('light', row.app, board.apps)}, ${appTextColor('dark', row.app, board.apps)})`
+							const operation = {app: row.app, name: row.name, runtime: row.runtime}
 							return BoardCell(h, {
 								chart: MirrorChart(h, {
 									down: drawn?.down ?? [],
 									height: '48px',
+									held: unread,
 									label: `${row.name} runs and failures`,
 									slots: board.moments.length,
 									ticks: [],
@@ -132,16 +183,15 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 									watch: state.watch
 								}),
 								figures: [
-									h.b.key('runs').style({'--tint': color}).children(countLabel(row.runs)),
-									h.span.key('latency').children(latencyLabel(row))
+									h.b
+										.key('runs')
+										.style({'--tint': color})
+										.children(figureText(unread, countLabel(row.runs))),
+									h.span.key('latency').children(figureText(unread, latencyLabel(row)))
 								],
 								key: `${row.app}:${row.runtime}:${row.name}`,
 								name: screen
-									.openOperation(h.button.attr('type', 'button'), 'click', {
-										app: row.app,
-										name: row.name,
-										runtime: row.runtime
-									})
+									.openOperation(RowLink(h, screen.links.operation(operation)), ROW_OPEN, operation)
 									.attr('title', `${row.name} · ${row.app}`)
 									.children(row.name),
 								tile: LogoTile(h, {

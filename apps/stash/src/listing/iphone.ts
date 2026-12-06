@@ -1,18 +1,17 @@
-import {Array, Boolean, Function, Option, Predicate, pipe} from 'effect'
+import {Array, Boolean, Function, Match, Option, Predicate, pipe} from 'effect'
 
 import {destructiveConfirmation} from '@deslop/components/components'
-import {paneChildren} from '@deslop/components/model'
-import type {SheetOptions, ToolbarAction} from '@deslop/components/model'
-import {updateBar} from '@deslop/components/native'
+import type {ToolbarAction} from '@deslop/components/model'
+import {overlay, updateBar} from '@deslop/components/native'
 import {DetailScroll} from '@deslop/components/native/detail-scroll'
-import {hosted, systemConfirmation, systemRow} from '@deslop/components/native/expo-ui'
+import {neutralTint, systemRow} from '@deslop/components/native/expo-ui'
 import {noteSplit, unavailable} from '@deslop/components/native/navigation'
 import {recycled} from '@deslop/components/native/recycled'
 import {pulledList} from '@deslop/components/native/refresh'
 import {NativeField} from '@deslop/components/native/search-binding'
 import {nativeStyles} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
+import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
@@ -22,10 +21,10 @@ import type {StashScreen} from '#app'
 import {artwork} from './artwork.gen.ts'
 import {directoryItem, listRead, noteRead} from './screen.ts'
 
-import {handoff, readingSkeleton, readingState} from '#media/iphone.ts'
-import {ComposeSheet, NoteReader, NoteReport, components, documentView, system} from '#notes/iphone.ts'
-import type {PhoneHost, PhoneLeaf} from '#notes/iphone.ts'
-import {tagMenu, tagPills} from '#tags/iphone.ts'
+import {handoff, readingProgress, readingState} from '#media/iphone.ts'
+import {ComposeSheet, NoteReader, NoteReport, components, system} from '#notes/iphone.ts'
+import type {PhoneHost} from '#notes/iphone.ts'
+import {tagMenu} from '#tags/iphone.ts'
 
 const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
 // The slider's glyph for the sources that have no logo.
@@ -40,44 +39,21 @@ export function StashPhone(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 			const palette = palettes[scheme]
 			const problem = shellProblem(h, ui, screen)
 			if (problem !== undefined) return problem
-			if (screen.failed) {
-				return problemScreen(h, ui, {retry: screen.retry, text: 'Couldn’t connect to Stash'})
-			}
 			const showNoteProgress = !screen.hideInitialPlaceholder || screen.interactiveNote
 			const read = noteRead(screen)
 			const list = listRead(screen)
-			const sheet: SheetOptions<PhoneLeaf> = Option.match(Option.fromUndefinedOr(screen.deletion), {
-				onNone: () => {
-					const compose = ComposeSheet(h, screen)
-					return {
-						...compose,
-						body: Option.match(Option.fromUndefinedOr(screen.saveProblem), {
-							onNone: () => [compose.body],
-							onSome: report => [
-								compose.body,
-								ui.paragraph(h, report, true),
-								ui.button(h, {label: 'Dismiss', press: screen.dismissSaveProblem})
-							]
-						}),
-						dismiss: screen.dismiss,
-						label: 'New note',
-						open: screen.composing,
-						pending: screen.pending
-					}
-				},
+			const sheet = Option.match(Option.fromUndefinedOr(screen.deletion), {
+				onNone: () => ComposeSheet(h, screen),
 				onSome: request =>
 					destructiveConfirmation(h, ui, {
 						action: 'Delete',
 						confirm: screen.confirmDelete,
 						dismiss: screen.dismissDelete,
 						label: `Delete ${request.name}?`,
+						open: true,
 						pending: screen.pending,
 						pendingLabel: 'Deleting…'
 					})
-			})
-			const editor = Boolean.match(sheet.open && sheet.confirmation === undefined, {
-				onFalse: Function.constUndefined,
-				onTrue: () => sheet
 			})
 			// The notes by day, each a source's logo on the neutral tile and the note's title.
 			const noteRows = recycled(
@@ -136,7 +112,6 @@ export function StashPhone(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 				},
 				window => window.prop('estimatedItemSize', 52)
 			)
-			const noMatch = readingState(system, 'tray', 'No notes match', screen.clearFilters, 'Clear filter')
 			const pane = NativeField(h, {
 				key: 'search-field',
 				view: field => {
@@ -146,103 +121,98 @@ export function StashPhone(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 						list.state === 'loading' &&
 							(screen.searching || !screen.hideInitialPlaceholder) &&
 							system.Progress<never>(),
-						(list.state === 'stale' || list.state === 'failed') && unavailable(system, list.text, 'Retry', list.retry),
-						screen.queueEmpty &&
-							hosted(
-								h,
-								system,
-								h.view.children(
-									paneChildren(ui.empty(h, {line: 'Tap to paste a link', mark: artwork.stash, press: screen.paste}))
-								)
-							)
-					]
-					const detail = Boolean.match(editor !== undefined, {
-						onFalse: () => {
-							if (read?.state === 'loading') return showNoteProgress && readingSkeleton(system, palette.control)
-							if (read?.state === 'failed') {
-								return readingState(system, 'doc.badge.exclamationmark', read.text, read.retry)
-							}
-							if (screen.detail === undefined) return readingState(system, 'doc.text', 'Select a note')
-							return documentView
-								.column()
-								.prop('modifiers', [{$type: 'textSelection', value: true}, ...handoff(screen)])
-								.children(NoteReader(h, screen, memory, screen.detail, showNoteProgress))
-						},
-						onTrue: () =>
+						list.state === 'failed' && unavailable(system, list.text, 'Retry', list.retry),
+						// The notes on screen are an earlier copy: a line in the list with the way to refresh, not a screen of its own.
+						list.state === 'stale' &&
 							system
-								.Column<never>()
-								.prop('alignment', 'leading')
-								.prop('modifiers', [
-									{$type: 'padding', all: 16},
-									{$type: 'frame', alignment: 'topLeading', maxHeight: 10_000, maxWidth: 10_000}
-								])
-								.children(paneChildren(editor?.body))
-					})
+								.Stack<never>()
+								.prop('spacing', 8)
+								.children(
+									system.Image<never>().prop('systemName', 'exclamationmark.triangle').prop('modifiers', [SECONDARY]),
+									system
+										.Text<never>()
+										.prop('text', list.text)
+										.prop('modifiers', [{$type: 'font', textStyle: 'footnote'}, SECONDARY]),
+									system.Spacer<never>(),
+									list.retry(
+										system
+											.Button<never>()
+											.prop('label', 'Retry')
+											.prop('modifiers', [{$type: 'buttonStyle', style: 'borderless'}, neutralTint]),
+										'buttonPress'
+									)
+								),
+						// What the screen is doing for the person while Paste reads and sends.
+						screen.progress !== undefined &&
+							!screen.composing &&
+							system
+								.Stack<never>()
+								.prop('spacing', 8)
+								.children(
+									system.Progress<never>(),
+									system
+										.Text<never>()
+										.prop('text', screen.progress)
+										.prop('modifiers', [{$type: 'font', textStyle: 'footnote'}, SECONDARY])
+								),
+						screen.queueEmpty && unavailable(system, 'Nothing saved yet', 'Paste', screen.paste)
+					]
+					const detail = pipe(
+						Match.value(read),
+						Match.when({state: 'loading'}, () => showNoteProgress && readingProgress(system)),
+						Match.when({state: 'failed'}, failed =>
+							readingState(system, 'doc.badge.exclamationmark', failed.text, failed.retry)
+						),
+						Match.orElse(() =>
+							Option.match(Option.fromUndefinedOr(screen.detail), {
+								onNone: () => readingState(system, 'doc.text', 'Select a note'),
+								onSome: note =>
+									system
+										.Column<never>()
+										.prop('alignment', 'leading')
+										.prop('modifiers', [{$type: 'textSelection', value: true}, ...handoff(screen)])
+										.children(NoteReader(h, screen, memory, note, showNoteProgress))
+							})
+						)
+					)
 					return h.view.style({flex: 1}).children(
 						noteSplit(
 							h,
 							system,
 							screen.selection,
 							(openDirectory: boolean) => {
-								if (!openDirectory) {
-									return pulledList(h, system, {
-										children: [
-											tagPills(scheme, screen),
-											...rows,
-											screen.queueNotice === 'no-match' &&
-												unavailable(system, 'No notes match', 'Clear filter', screen.clearFilters),
-											noteRows
-										],
-										key: 'directory',
-										modifiers: field.modifiers('Stash', prompt),
-										press: screen.pull,
-										pulling: screen.pulling,
-										search: {field, input: screen.searchInput, value: screen.searchText},
-										selection
+								const notes = pulledList(h, system, {
+									children: [
+										...rows,
+										screen.queueNotice === 'no-match' &&
+											unavailable(system, 'No notes match', 'Clear filter', screen.clearFilters),
+										noteRows
+									],
+									key: 'directory',
+									modifiers: [
+										...field.modifiers('Stash', prompt, openDirectory),
+										...Boolean.match(openDirectory, {
+											onFalse: Array.empty,
+											onTrue: () => [{$type: 'tint', tint: {color: palette.secondary, type: 'color'}}]
+										})
+									],
+									press: screen.pull,
+									pulling: screen.pulling,
+									search: {field, input: screen.searchInput, value: screen.searchText},
+									selection: Boolean.match(openDirectory, {
+										onFalse: () => selection,
+										onTrue: () => Array.fromNullishOr(screen.selection.id ?? screen.detail?.id)
 									})
-								}
-								return screen
-									.searchInput(
-										system
-											.Column<never>()
-											.prop('spacing', 0)
-											.prop('modifiers', field.modifiers('Stash', prompt, true, screen.searchText)),
-										'searchInput'
-									)
-									.children(
-										Boolean.match(screen.queueNotice === 'no-match', {
-											onFalse: () =>
-												pulledList(h, system, {
-													children: [...rows, noteRows],
-													key: 'directory',
-													modifiers: [
-														{$type: 'listStyle', style: 'plain'},
-														{$type: 'tint', tint: {color: palette.secondary, type: 'color'}}
-													],
-													press: screen.pull,
-													pulling: screen.pulling,
-													selection: Array.fromNullishOr(screen.selection.id ?? screen.detail?.id)
-												}),
-											onTrue: () => noMatch
-										}),
-										tagMenu(screen)
-									)
+								})
+								return system.Column<never>().prop('spacing', 0).children(notes, tagMenu(screen))
 							},
 							detail,
 							{
 								accent: systemColor(scheme, 3),
-								detail:
-									editor?.toolbar ??
-									Boolean.match(screen.detail !== undefined && read === undefined, {
-										onFalse: Function.constUndefined,
-										onTrue: () => ({actions: screen.detailActions, choose: screen.choose})
-									}),
-								detailTitle:
-									editor?.label ??
-									Boolean.match(screen.detail !== undefined && !screen.detail.denied, {
-										onFalse: Function.constUndefined,
-										onTrue: () => screen.detail?.title
-									}),
+								detail: Boolean.match(screen.detail !== undefined && read === undefined, {
+									onFalse: Function.constUndefined,
+									onTrue: () => ({actions: screen.detailActions, choose: screen.choose})
+								}),
 								duoArtwork: artwork.stash,
 								list: {
 									actions: Array.map(screen.queueActions, action => {
@@ -263,22 +233,19 @@ export function StashPhone(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 												Option.match({onNone: Function.constant(stop), onSome: source => source.id})
 											)
 										}),
-									glyphs: Array.map(screen.sources, source => {
-										if (Predicate.hasProperty(source, 'logo')) return artwork[source.logo]
-										return SYMBOLS[source.id]
-									}),
 									icon: {id: 'all-notes', label: 'All notes', source: artwork.stash},
 									selected: pipe(
 										screen.sources,
 										Array.findFirstIndex(source => source.checked),
 										Option.getOrElse(Function.constant(-1))
 									),
-									stops: Array.map(screen.sources, source => source.label)
-								},
-								showDetail: editor !== undefined
+									stops: Array.map(screen.sources, source => {
+										if (Predicate.hasProperty(source, 'logo')) return {glyph: artwork[source.logo], label: source.label}
+										return {glyph: SYMBOLS[source.id], label: source.label}
+									})
+								}
 							}
-						),
-						systemConfirmation(system, sheet)
+						)
 					)
 				}
 			})
@@ -288,7 +255,8 @@ export function StashPhone(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 					pane,
 					accountNotice(h, ui, screen.accountSignOut.problem),
 					updateBar(h, system),
-					NoteReport(h, screen, ui, palette.surface)
+					overlay(h, system, sheet, systemColor(scheme, 3)),
+					NoteReport(screen)
 				)
 		}
 	})

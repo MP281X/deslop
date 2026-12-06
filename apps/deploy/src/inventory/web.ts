@@ -24,7 +24,7 @@ export type SiteRow = NonNullable<DeployScreen['detail']>['exposures'][number]
 export type SheetCommon = {
 	readonly dismiss: DeployScreen['dismiss']
 	readonly label: string
-	readonly open: true
+	readonly open: boolean
 	readonly pending: boolean
 	readonly toolbar: SheetOptions<WebLeaf>['toolbar']
 }
@@ -86,6 +86,7 @@ export function listRows(
 			actions: rowActions(screen, app),
 			active: app.id === active,
 			cover: cover(host, ui, app.item),
+			href: screen.href(app.id),
 			item: app,
 			motionKey: app.id,
 			select: screen.selection.select,
@@ -119,6 +120,7 @@ export function listRows(
 					ui.row(host, {
 						active: active === MACHINE,
 						cover: ui.chip(host, {symbol: 'cpu'}),
+						href: screen.href(MACHINE),
 						item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},
 						motionKey: MACHINE,
 						select: screen.selection.select,
@@ -149,6 +151,14 @@ export function listRows(
 	return rows
 }
 
+// What a logs reading shows: a progress while it loads, notes for none and for a failed read, else the log itself.
+export function logsBody(host: WebHost, ui: WebUi, logs: {readonly state: string; readonly text: string}) {
+	if (logs.state === 'loading') return host.progress.attr('aria-label', logs.text)
+	if (logs.state === 'failed') return host.p.attr('role', 'alert').children(logs.text)
+	if (logs.state === 'empty') return ui.notice(host, logs.text)
+	return ui.logs(host, logs.text)
+}
+
 // The sheet that shows an app's logs or why an action failed.
 export function actionSheet(
 	host: WebHost,
@@ -166,24 +176,20 @@ export function actionSheet(
 				dismiss: common.dismiss,
 				label: common.label,
 				message: dialog.text,
+				open: common.open,
 				pending: dialog.pending,
 				pendingLabel: 'Stopping…'
 			}),
 			height: ui.regularSheetHeight
 		}
 	}
+	if (Predicate.isTagged(dialog, 'Logs')) {
+		return {...common, actions: ui.view(host, {}, []), body: logsBody(host, ui, dialog), height: 0.72}
+	}
 	return {
 		...common,
 		actions: ui.view(host, {}, []),
-		body: pipe(
-			dialog,
-			Predicate.isTagged('Logs'),
-			Boolean.match({onFalse: () => ui.paragraph(host, dialog.text, true), onTrue: () => ui.logs(host, dialog.text)})
-		),
-		height: pipe(
-			dialog,
-			Predicate.isTagged('Logs'),
-			Boolean.match({onFalse: Function.constant(ui.regularSheetHeight), onTrue: Function.constant(0.72)})
-		)
+		body: ui.paragraph(host, dialog.text, true),
+		height: ui.regularSheetHeight
 	}
 }

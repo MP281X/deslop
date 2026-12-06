@@ -76,7 +76,7 @@ export default {
 	runtimeVersion: { policy: 'fingerprint' },
 	scheme: variant.scheme ?? origins.scheme,
 	slug: ${encode(slug)},
-	updates: { checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 0, url: new URL(IPHONE_UPDATE_PATH, origins.appOrigin).href },
+	updates: { checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 3000, url: new URL(IPHONE_UPDATE_PATH, origins.appOrigin).href },
 	userInterfaceStyle: '${options.style ?? 'automatic'}'
 } satisfies ExpoConfig
 `

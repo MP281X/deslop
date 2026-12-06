@@ -12,9 +12,9 @@ import {defaultSystem, hosted} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {systemText} from './recycled.ts'
 import {NO_SEPARATOR} from './row-action.ts'
-import {NativeField} from './search-binding.ts'
 import {Row} from './swipe.ts'
 import {nativeColor} from './theme.ts'
+import {formField} from './writing-field.ts'
 
 import {keyed, numberTileLine, withHue} from '#src/shared/components.ts'
 import type {Components} from '#src/shared/components.ts'
@@ -178,12 +178,7 @@ export function nativeComponents<M>(appearance: {
 					)
 				),
 			form: (h, id, _submit, children) =>
-				mount(
-					system
-						.Column<M>()
-						.prop('alignment', 'leading')
-						.children(Array.map(children, child => hosted(h, system, child)))
-				).key(id),
+				mount(system.Group<M>().children(Array.map(children, child => hosted(h, system, child)))).key(id),
 			headline: (h, options) =>
 				mount(
 					system.Stack<M>().children(
@@ -202,7 +197,7 @@ export function nativeComponents<M>(appearance: {
 							)
 					)
 				),
-			history: (h, hue, options) => History(h, hue, options, scheme),
+			history: (h, hue, options) => History(h, hue, options),
 			image: (_h, options) =>
 				system
 					.Host<M>()
@@ -226,7 +221,13 @@ export function nativeComponents<M>(appearance: {
 							system
 								.Slot<M>()
 								.prop('name', 'actions')
-								.children(Array.map(actions, action => hosted(h, system, action)))
+								// A message with nothing to press is one the screen waits on, such as a sign-in.
+								.children(
+									Boolean.match(Array.isReadonlyArrayEmpty(actions), {
+										onFalse: () => Array.map(actions, action => hosted(h, system, action)),
+										onTrue: () => system.Progress<M>()
+									})
+								)
 						)
 				),
 			metric: (h, options) =>
@@ -358,30 +359,15 @@ export function nativeComponents<M>(appearance: {
 				),
 			textField: (h, options) =>
 				mount(
-					NativeField(h, {
+					formField(h, system, {
+						disabled: options.disabled,
+						input: options.input,
 						key: options.label,
-						view: field =>
-							system
-								.Column<M>()
-								.prop('alignment', 'leading')
-								.children(
-									systemText<M>(system, options.label, 'caption'),
-									field.bind(
-										options.input(
-											system
-												.Field<M>()
-												.prop('placeholder', options.placeholder)
-												.prop('text', field.id)
-												.prop('modifiers', [
-													{$type: 'textFieldStyle', style: 'roundedBorder'},
-													{$type: 'disabled', disabled: options.disabled},
-													{$type: 'accessibilityLabel', label: options.label}
-												]),
-											'textChange'
-										),
-										options.value
-									)
-								)
+						keyboard: options.keyboard,
+						label: options.label,
+						placeholder: options.placeholder,
+						title: options.label,
+						value: options.value
 					})
 				),
 			view: (h, options, children) => box(h, system, scheme, options, children)

@@ -65,7 +65,13 @@ export function recycled<M, T>(
 			return window
 				.watch(
 					bind(
-						ui.Data<M>().prop('itemKeys', window.keys).prop('revision', window.revision).prop('estimatedItemSize', 72)
+						ui
+							.Data<M>()
+							.prop('itemKeys', window.keys)
+							.prop('revision', window.revision)
+							.prop('estimatedItemSize', 72)
+							// Rows come and go with the system's animation; sliding the window over the same rows is not a change.
+							.prop('modifiers', [{$type: 'animation', animatedValue: window.revision, animation: {type: 'default'}}])
 					)
 				)
 				.children(

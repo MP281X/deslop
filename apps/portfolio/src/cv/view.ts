@@ -1,20 +1,15 @@
-import type {Native} from '@effect/ui-native'
-
 import {Array} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Message} from '#app'
+import {CvScreen} from './screen.ts'
 
-import {CvActions, CvScreen} from './screen.ts'
-
-import type {Body, NativeDrawing} from '#paper/view.ts'
 import {Icon} from '#profile/view.ts'
 
-type CvRows = typeof CvScreen
+export type CvRows = typeof CvScreen
 
-function cvSections<C>(draw: {
+export function cvSections<C>(draw: {
 	skill: (row: CvRows['skills'][number]) => C
 	experience: (row: CvRows['experience'][number]) => C
 	project: (row: CvRows['projects'][number]) => C
@@ -34,55 +29,6 @@ function cvSections<C>(draw: {
 			draw.languages(CvScreen.languages)
 		])
 	]
-}
-
-export function NativeCv(h: Native.H<Message>, ui: NativeDrawing, printUrl: string) {
-	function entry(input: {aside: string; details: readonly string[]; title: string}, ...body: Body[]) {
-		return ui.row(input.title, ui.text(Array.join(input.details, ' · ')), ui.text(input.aside, 'caption'), ...body)
-	}
-	return CvActions(h, {
-		onEmit: message => message,
-		props: {printUrl},
-		view: actions =>
-			ui.page(
-				h,
-				CvScreen.title,
-				[
-					ui.row(CvScreen.profile.title, ui.text(CvScreen.summary), ui.text(CvScreen.profile.location, 'subheadline')),
-					ui.section('Contact', [
-						...Array.map(
-							[
-								CvScreen.contacts.phone,
-								CvScreen.contacts.email,
-								CvScreen.contacts.github,
-								{...CvScreen.contacts.pec, value: `PEC ${CvScreen.contacts.pec.value}`},
-								CvScreen.website
-							],
-							link => ui.link(link.value, Message.OpenedLink({url: link.href}))
-						),
-						ui.text(`VAT ${CvScreen.profile.vat}`)
-					]),
-					...cvSections<Body>({
-						education: study => entry(study),
-						experience: job => entry(job, ...Array.map(job.highlights, line => ui.text(line))),
-						languages: languages => ui.row('Languages', ui.text(languages)),
-						project: project => entry(project, ui.text(project.description)),
-						projects: ui.section,
-						skill: skill => ui.row(skill.area, ui.text(skill.items)),
-						skills: ui.section,
-						studies: ui.section,
-						work: ui.section
-					})
-				],
-				{
-					actions: [
-						{id: 'home', label: 'Portfolio', symbol: 'chevron.left'},
-						{id: 'print', label: 'Open printable CV', symbol: 'doc.text'}
-					],
-					choose: actions.choose
-				}
-			)
-	})
 }
 
 function WebLink(h: Html.H<'Print'>, contact: {href: string; value: string}) {

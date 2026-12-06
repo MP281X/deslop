@@ -121,20 +121,7 @@ const makeReads = Effect.fnUntraced(function* () {
 				servers: Array.map(items, server => ({...server, icons: []}))
 			}
 		},
-		{
-			admin: true,
-			route: route => {
-				if (!GatewayRoute.isAnyOf(['Home'])(route)) return GatewayRoute.Home({search: {}})
-				return GatewayRoute.Home({
-					search: {
-						key: route.search.key,
-						list: route.search.list,
-						period: route.search.period,
-						server: route.search.server
-					}
-				})
-			}
-		}
+		{admin: true}
 	)
 	return {
 		account: shell.account,

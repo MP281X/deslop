@@ -196,7 +196,7 @@ export const update = definition.update({
 		return $.evolve({busy: false, fieldError: message.error})
 	},
 	ActionFinished: ($, message) => {
-		if (message.action === 'SaveBudget') return $.evolve({budget: undefined, busy: false})
+		if (message.action === 'SaveBudget') return $.evolve({budget: undefined, busy: false, choosingBudget: false})
 		if (message.action === 'SaveKey') {
 			return $.evolve({busy: false, entryDraft: undefined, entryFocused: false, fieldVersion: $.model.fieldVersion + 1})
 		}
@@ -240,13 +240,15 @@ export const update = definition.update({
 			Option.map(value => `${value}`),
 			Option.getOrElse(Function.constant(''))
 		)
-		return $.evolve({budget: {amount, month: report.month, spendSource: msg.spendSource}, choosingBudget: false})
+		return $.evolve({budget: {amount, month: report.month, spendSource: msg.spendSource}})
 	},
 	BudgetSaved: $ => {
 		if ($.model.budget === undefined || $.model.busy) return $.model
-		const amount = Option.getOrUndefined(Schema.decodeOption(Schema.FiniteFromString)($.model.budget.amount))
+		// The decimal keypad's separator is the locale's: a comma where it has one.
+		const typed = String.replace($.model.budget.amount, ',', '.')
+		const amount = Option.getOrUndefined(Schema.decodeOption(Schema.FiniteFromString)(typed))
 		// Up to twelve whole digits and cents, so the saved amount reopens as the same digits.
-		if (amount === undefined || Option.isNone(String.match($.model.budget.amount, /^\d{1,12}(?:\.\d{1,2})?$/u))) {
+		if (amount === undefined || Option.isNone(String.match(typed, /^\d{1,12}(?:\.\d{1,2})?$/u))) {
 			return $.evolve({budget: {...$.model.budget, error: 'Enter a monthly amount in USD.'}})
 		}
 		return $.evolve({busy: true}).run(

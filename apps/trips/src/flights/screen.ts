@@ -153,16 +153,17 @@ export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, co
 	return copy
 }
 
-// The local board is readable through a dropped connection, but cannot offer any writes.
+// The local board is readable through a dropped connection, but cannot offer any writes. It stands in only for a read that failed because the server can't be reached, never one still on its way or one that failed while it answers.
 export function shownBoard(model: {
 	account: AsyncResult.AsyncResult<unknown, unknown>
 	board: AsyncResult.AsyncResult<ReadBoard, unknown>
 	copy?: LocalBoard | Absent
+	reachable: boolean
 }) {
 	const accountFailure = blockingFailure(model.account)
 	const problem = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
 	const live = Option.getOrUndefined(AsyncResult.value(model.board))
-	if (live === undefined && model.copy !== undefined && !isDeniedCause(problem ?? Cause.empty)) {
+	if (live === undefined && !model.reachable && model.copy !== undefined && !isDeniedCause(problem ?? Cause.empty)) {
 		return {accountFailure, local: true, problem: undefined, signOut: model.copy.signOut, snapshot: model.copy.board}
 	}
 	return {accountFailure, local: false, problem, signOut: false, snapshot: live}

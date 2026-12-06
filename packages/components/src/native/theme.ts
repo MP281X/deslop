@@ -20,21 +20,17 @@ export function nativeColor(scheme: Scheme, color: string) {
 	)
 }
 
-export function nativeStyle<S extends Record.ReadonlyRecord<string, unknown>>(scheme: Scheme, style: S) {
-	return {
-		...style,
-		...Record.map(style, value => {
+const DRAWINGS = Record.map(palettes, (_palette, scheme) => {
+	const resolved = {...styles}
+	// The resolver changes only color strings, never their type or other properties.
+	const entries: Record<string, Record.ReadonlyRecord<string, unknown>> = resolved
+	for (const key of Record.keys(styles)) {
+		const style: Record.ReadonlyRecord<string, unknown> = styles[key]
+		entries[key] = Record.map(style, value => {
 			if (Predicate.isString(value)) return nativeColor(scheme, value)
 			return value
 		})
 	}
-}
-
-const DRAWINGS = Record.map(palettes, (_palette, scheme) => {
-	const resolved = {...styles}
-	// The resolver changes only color strings, never their type or other properties.
-	const entries: Record<string, Native.TextStyle> = resolved
-	for (const key of Record.keys(styles)) entries[key] = nativeStyle(scheme, styles[key])
 	return resolved
 })
 

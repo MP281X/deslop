@@ -17,7 +17,7 @@ import {Activity} from '#activity/contract.ts'
 import {AppName, Operation, Runtime, SpanId, TraceId, SpanLocator, TraceRead, rangeStart} from '#telemetry/contract.ts'
 import {DiagnosticStates, DiagnosticUpdate, LogDirection, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 
-const SIDES: Record<Runtime, string> = {ci: 'CI', mobile: 'iOS', server: 'Server', unknown: '', web: 'Web'}
+export const SIDES: Record<Runtime, string> = {ci: 'CI', mobile: 'iOS', server: 'Server', unknown: '', web: 'Web'}
 
 export type OperationKey = typeof OperationKey.Type
 const OperationKey = Schema.Struct({app: AppName, name: Operation.fields.name, runtime: Runtime})
@@ -99,7 +99,7 @@ export function parentSearch(search: Search, iphone: boolean, dismissed: boolean
 	}
 }
 
-type ActiveOperation = {
+export type ActiveOperation = {
 	app: ListOverview['apps'][number]
 	operation: ListOverview['apps'][number]['operations'][number]
 }
@@ -283,6 +283,8 @@ export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AccountRead,
 	activity: ActivityRead,
+	// The range the activity was read for, which stays on the board until the chosen range answers.
+	activityRange: TimeFrame,
 	chartWidth: Schema.Finite,
 	copyFeedback: Schema.UndefinedOr(Schema.String),
 	diagnostics: DiagnosticStates,

@@ -19,13 +19,13 @@ const App = TripsApp(Html.vocabulary, TripsPage)
 // The page opens a link by leaving for it and reads the pasted file itself.
 const layerActions = Layer.succeed(Handset, {
 	activation: Stream.empty,
+	copiedText: Effect.succeed(''),
 	drop: droppedBookings,
 	notifications: Stream.empty,
 	openUrl: url => Effect.sync(() => location.assign(url)),
 	paste: pastedFiles,
 	pick: Effect.succeedNone,
-	push: Option.none(),
-	reopenDefault: Effect.succeed(true)
+	push: Option.none()
 })
 
 mountPage(TripsRoute, root =>

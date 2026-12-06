@@ -18,7 +18,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {RowData, ToolbarAction} from '@deslop/components/model'
+import type {RowData} from '@deslop/components/model'
 import {ageOf, clockOf, durationOf} from '@deslop/runtime/shared/format'
 
 import type {ScopeReadFailure} from '#reads'
@@ -37,36 +37,17 @@ function traceLabel(trace: OperationTrace) {
 	return Option.getOrElse(trace.label, () => String.slice(trace.id, 0, 8))
 }
 
-export function traceRow(trace: OperationTrace, now: DateTime.Utc) {
+// A run's row: its age leads, the duration closes the line and a failed run names its failing span beneath.
+export function runRow(trace: OperationTrace, now: DateTime.Utc) {
+	const age = ageOf(trace.start, now)
 	const reason = Option.map(trace.failure, failure => `Failed in ${failure.span}`)
 	return {
 		id: `trace:${trace.id}`,
-		line: clockOf(trace.start, 'second'),
+		line: Option.getOrElse(reason, () => `${traceLabel(trace)} · ${clockOf(trace.start, 'second')}`),
 		...problemDot(Option.isSome(reason), Option.getOrElse(reason, Function.constant(''))),
-		title: traceLabel(trace),
-		trailing: `${ageOf(trace.start, now)} · ${durationOf(trace.duration)}`
+		title: Boolean.match(age === 'now', {onFalse: () => `${age} ago`, onTrue: Function.constant('Just now')}),
+		trailing: durationOf(trace.duration)
 	} satisfies RowData
-}
-
-// The traces menu of the detail's bar: each kept trace of the operation, with its age and where it failed.
-export function traceMenu(traces: readonly OperationTrace[], active: Option.Option<string>, now: DateTime.Utc) {
-	if (!Array.isReadonlyArrayNonEmpty(traces)) return []
-	return [
-		{
-			id: 'traces',
-			label: 'Traces',
-			menu: Array.map(traces, item => ({
-				checked: Option.contains(active, `trace:${item.id}`),
-				id: `trace:${item.id}`,
-				label: `${traceLabel(item)} · ${ageOf(item.start, now)} · ${durationOf(item.duration)}${Option.match(
-					item.failure,
-					{onNone: Function.constant(''), onSome: failure => ` · Failed in ${failure.span}`}
-				)}`
-			})),
-			repeatsList: true,
-			symbol: 'chevron.down'
-		} satisfies ToolbarAction
-	]
 }
 
 export type Chart = {active?: string; duration: Duration.Duration; spans: readonly TraceSpan[]; width: number}
@@ -185,7 +166,12 @@ const Track = Schema.Struct({left: Schema.Finite, width: Schema.Finite})
 
 export type TimelineRow = typeof TimelineRow.Type
 export const TimelineRow = Schema.TaggedUnion({
-	Heading: {caption: Schema.optionalKey(Schema.String), id: Schema.String, label: Schema.String},
+	Heading: {
+		app: Schema.optionalKey(Schema.String),
+		caption: Schema.optionalKey(Schema.String),
+		id: Schema.String,
+		label: Schema.String
+	},
 	Scale: {end: Schema.Finite, id: Schema.String, start: Schema.Finite},
 	Track: {
 		app: Schema.String,
@@ -211,10 +197,14 @@ function rangeOf(span: TraceSpan) {
 	return {end: start + Duration.toMillis(span.durationMs), start}
 }
 
-// A waterfall figure its column fits: milliseconds, or seconds past ten where four digits would truncate.
-export function figureOf(ms: number) {
-	if (ms > 10_000) return `${Number.round(ms / 1000, 1)} s`
-	return milliseconds(ms)
+// The one unit a waterfall's ruler and rows read in: seconds once it runs past ten, else milliseconds.
+export function unitOf(duration: Duration.Duration) {
+	const seconds = Duration.toMillis(duration) > 10_000
+	return {
+		label: Boolean.match(seconds, {onFalse: Function.constant('ms'), onTrue: Function.constant('s')}),
+		show: (ms: number) =>
+			Boolean.match(seconds, {onFalse: () => milliseconds(ms), onTrue: () => `${Number.round(ms / 1000, 1)}`})
+	}
 }
 
 export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Duration, flat: boolean) {
@@ -349,6 +339,7 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 					...Boolean.match(flat, {
 						onFalse: () => [
 							TimelineRow.cases.Heading.make({
+								app: source.app,
 								id: `heading:${source.id}`,
 								label: Boolean.match(zoomed, {onFalse: () => source.label, onTrue: () => source.name})
 							})

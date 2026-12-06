@@ -1,13 +1,23 @@
-import {Array, Match, Option, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Function, Match, Option, Schema, String, pipe} from 'effect'
 
+import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
 import type {Step} from '#app'
 import {Action, BackToQueue, clipboardCaptureFields, ReadPaste, Run, StashRoute, showsDetail} from '#reads'
 
-import {Kind, TagName} from '#notes/contract.ts'
+import {Kind, NoteDetail, TagName} from '#notes/contract.ts'
 import type {NotesModel} from '#notes/screen.ts'
-import {allNotes, notesFields, queueNotes, retryPaste, saveDisabled, select, selectedNote} from '#notes/screen.ts'
+import {
+	allNotes,
+	detailRead,
+	notesFields,
+	queueNotes,
+	retryPaste,
+	saveDisabled,
+	select,
+	selectedNote
+} from '#notes/screen.ts'
 import {CaptureAttempt, CaptureOffer, Clipboard, composeAttempt, openTarget} from '#notes/shared.ts'
 
 export const Message = UiSchema.TaggedEnum({
@@ -145,4 +155,16 @@ export function chosen($: Step, id: string) {
 		),
 		Match.orElse(() => $.model)
 	)
+}
+
+// The note's reply in the model; a link to a note that isn't saved says so, in place of a silent fallback to the notes.
+export function withDetail(model: NotesModel, result: NotesModel['detail']): NotesModel {
+	return {
+		...model,
+		detail: detailRead(model.detail, result),
+		problem: Boolean.match(AsyncResult.isSuccess(result) && NoteDetail.isAnyOf(['Missing'])(result.value), {
+			onFalse: () => model.problem,
+			onTrue: Function.constant('That note isn’t saved in Stash.')
+		})
+	}
 }

@@ -1,22 +1,22 @@
-import {Array, Boolean, Function, Number, Option, Record, pipe} from 'effect'
+import {Array, Boolean, Function, Number, Option, pipe} from 'effect'
 
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {palettes} from '@deslop/components/styles'
-import type {Scheme} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
 
-import {RUNTIME_LABELS, TimelineRow, inlineError, milliseconds, spanLabel} from './screen.ts'
+import {TimelineRow, inlineError, milliseconds, spanLabel, unitOf} from './screen.ts'
 import type {Chart} from './screen.ts'
 
-import {sourceMark} from '#activity/screen.ts'
+import {appTile} from '#activity/iphone.ts'
+import {appColor} from '#activity/screen.ts'
+import type {Surface} from '#list/iphone.ts'
 import {locatorOf, spanKey} from '#telemetry/contract.ts'
 import type {SpanLocator} from '#telemetry/contract.ts'
 
-const RUNTIME_GLYPHS = {ci: 'gearshape', mobile: 'iphone', server: 'server.rack', web: 'globe'}
 function rowHeight(row: TimelineRow) {
 	if (TimelineRow.isAnyOf(['Heading'])(row)) {
-		if (row.caption === undefined) return 30
+		if (row.caption === undefined) return 36
 		return 46
 	}
 	if (TimelineRow.isAnyOf(['Scale'])(row)) return 22
@@ -42,16 +42,11 @@ export function timelineOffset(rows: readonly TimelineRow[], span: SpanLocator) 
 	)
 }
 
-export function timelineView(
-	system: ExpoUi,
-	screen: ScopeScreen,
-	scheme: Scheme,
-	rows: readonly TimelineRow[],
-	layout: Chart,
-	flat: boolean
-) {
-	const palette = palettes[scheme]
-	const accents: Record<string, string> = palette.accent
+export function timelineView(screen: ScopeScreen, surface: Surface, layout: Chart) {
+	const system: ExpoUi = surface.system
+	const flat: boolean = surface.flat && !surface.narrow
+	const unit = unitOf(layout.duration)
+	const palette = palettes[surface.scheme]
 	const detailWidth = Number.max(1, (layout.width - 72) * 0.53)
 	const selectedId = Option.liftPredicate(layout.active, () => screen.inspecting)
 
@@ -60,14 +55,8 @@ export function timelineView(
 			.Text<never>()
 			.prop('text', label)
 			.prop('modifiers', [
-				{
-					$type: 'font',
-					design: Boolean.match(figures, {
-						onFalse: Function.constant('default'),
-						onTrue: Function.constant('monospaced')
-					}),
-					size
-				},
+				{$type: 'font', size},
+				...Boolean.match(figures, {onFalse: Array.empty, onTrue: () => [{$type: 'monospacedDigit'}]}),
 				{$type: 'lineLimit', limit: 1},
 				...Boolean.match(numberWidth !== undefined, {
 					onFalse: Array.empty,
@@ -98,7 +87,7 @@ export function timelineView(
 		)
 		.children(
 			Array.map(
-				rows,
+				surface.timeline,
 				TimelineRow.match({
 					Heading: row =>
 						system
@@ -111,7 +100,9 @@ export function timelineView(
 								(row.caption !== undefined || row.id === 'server') && rule(undefined, 0.5, palette.rule),
 								system
 									.Stack<never>()
+									.prop('spacing', 8)
 									.children(
+										row.app !== undefined && appTile(system, surface.scheme, row.app, surface.apps),
 										text(row.label, 15, palette.ink),
 										system.Spacer<never>(),
 										row.caption !== undefined && text(row.caption, 12, palette.secondary, true)
@@ -123,11 +114,11 @@ export function timelineView(
 								.Stack<never>()
 								.prop('spacing', 0)
 								.children(
-									text(milliseconds(row.start), 11, palette.secondary, true),
+									text(unit.show(row.start), 11, palette.secondary, true),
 									system.Spacer<never>().prop('minLength', 0),
-									text(milliseconds(row.end), 11, palette.secondary, true)
+									text(unit.show(row.end), 11, palette.secondary, true)
 								),
-							flat && text(milliseconds((row.start + row.end) / 2), 11, palette.secondary, true)
+							flat && text(unit.show((row.start + row.end) / 2), 11, palette.secondary, true)
 						)
 						return system
 							.Stack<never>()
@@ -142,15 +133,11 @@ export function timelineView(
 										onTrue: () => ({$type: 'frame', width: detailWidth})
 									})
 								]),
-								text('ms', 11, palette.secondary, true, 64)
+								text(unit.label, 11, palette.secondary, true, 64)
 							)
 					},
 					Track: row => {
-						const fill = pipe(
-							accents,
-							Record.get(row.app),
-							Option.getOrElse(() => palette.outline)
-						)
+						const fill = appColor(surface.scheme, row.app, surface.apps)
 						const length = Boolean.match(row.wide, {onFalse: () => detailWidth, onTrue: () => layout.width})
 						const track = system
 							.Layer<never>()
@@ -185,7 +172,6 @@ export function timelineView(
 						const value = milliseconds(row.ms)
 						const failed = row.span?.status === 'failed'
 						const message = inlineError(row.span)
-						const mark = sourceMark(row.app)
 						const active = row.span !== undefined && Option.contains(selectedId, spanKey(row.span))
 						const content = system
 							.Column<never>()
@@ -211,13 +197,7 @@ export function timelineView(
 									.Stack<never>()
 									.prop('spacing', 6)
 									.children(
-										flat &&
-											mark !== undefined &&
-											system.sourceImage<never>(mark, [
-												{$type: 'aspectRatio', contentMode: 'fit'},
-												{$type: 'frame', height: 15, width: 15},
-												{$type: 'accessibilityHidden', hidden: true}
-											]),
+										(flat || row.overview) && appTile(system, surface.scheme, row.app, surface.apps),
 										failed &&
 											system
 												.Image<never>()
@@ -226,27 +206,12 @@ export function timelineView(
 												.prop('systemName', 'exclamationmark.circle'),
 										text(
 											row.label,
-											Boolean.match(row.wide, {onFalse: Function.constant(12), onTrue: Function.constant(15)}),
-											palette.ink,
-											!row.wide
+											Boolean.match(row.wide, {onFalse: Function.constant(13), onTrue: Function.constant(15)}),
+											palette.ink
 										),
-										flat &&
-											row.side !== undefined &&
-											system
-												.Image<never>()
-												.prop('systemName', RUNTIME_GLYPHS[row.side])
-												.prop('size', 11)
-												.prop('color', palette.secondary)
-												.prop('modifiers', [{$type: 'accessibilityLabel', label: RUNTIME_LABELS[row.side]}]),
 										system.Spacer<never>().prop('minLength', 0),
 										!row.wide && track,
-										text(
-											Boolean.match(row.wide, {onFalse: () => value, onTrue: () => `${value} ms`}),
-											12,
-											palette.secondary,
-											true,
-											64
-										)
+										text(unit.show(row.ms), 12, palette.secondary, true, 64)
 									),
 								row.wide && track,
 								Option.getOrUndefined(

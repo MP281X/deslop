@@ -20,12 +20,6 @@ import {Places, openedPlace, savedPage} from './shared.ts'
 import {OpmRoute, targetOf, Library, emptyLibrary, indexLibrary, markTurn} from '#library/screen.ts'
 import {denied} from '#offline/screen.ts'
 
-const Press = {pointerId: Schema.Int, x: Schema.Finite, y: Schema.Finite}
-
-// A native or web pointer reports its button, position and identity.
-type Pointer = typeof Pointer.Type
-export const Pointer = Schema.Struct({...Press, button: Schema.optional(Schema.Finite)})
-
 export const emptyPositions = HashMap.empty<ChapterKey, ProgressPoint>()
 
 export type Direction = typeof Direction.Type
@@ -34,12 +28,15 @@ const Direction = Schema.Literals([-1, 1])
 type ReadingState = typeof ReadingState.Type
 const ReadingState = Schema.Struct({
 	bars: Schema.Boolean,
+	// The pager rests on the place of a next chapter whose pages have not arrived.
+	edge: Schema.Boolean,
 	expired: Schema.Boolean,
 	finished: Schema.HashSet(ChapterNumber),
+	// The pages of the last turn that was drawn whole, kept on screen where a turn's pages have not decoded yet.
+	held: Schema.Array(Schema.Natural),
 	inView: Schema.Option(ChapterNumber),
 	page: Schema.UndefinedOr(Schema.Natural),
 	pending: Schema.Array(ReadingTurn),
-	press: Schema.UndefinedOr(Schema.Struct(Press)),
 	strip: Schema.Array(ReadingChapter)
 })
 
@@ -68,16 +65,15 @@ export const chaptersMessages = {
 	CoverSettled: {id: ChapterKey, src: Schema.String},
 	CoversVisible: {id: Schema.String, visible: Schema.Array(ChapterKey)},
 	Expired: {chapter: ChapterIdentity},
-	Gesture: {dx: Schema.Finite, dy: Schema.Finite},
 	Image: {aspect: Schema.Finite, index: Schema.Natural, src: Schema.String},
 	Manifest: {key: ChapterKey, result: ManifestRead},
-	PointerCancel: {pointerId: Press.pointerId},
-	PointerDown: Press,
-	PointerUp: Press,
 	Progress: {places: Places, progress: ProgressRead},
 	RetryCatalogue: {},
+	RetryChapter: {next: Schema.Boolean},
 	RetryPage: {src: Schema.String},
-	SearchText: {series: Series, text: Schema.String}
+	SearchText: {series: Series, text: Schema.String},
+	Tapped: {},
+	Turned: {page: Schema.Natural}
 }
 
 export type ChaptersModel = typeof ChaptersModel.Type
@@ -109,12 +105,13 @@ export function markedChapter<Model extends ChaptersModel>(model: Model, id: str
 
 const initialReader = ReadingState.make({
 	bars: false,
+	edge: false,
 	expired: false,
 	finished: HashSet.empty(),
+	held: [],
 	inView: Option.none(),
 	page: undefined,
 	pending: [],
-	press: undefined,
 	strip: []
 })
 
@@ -237,6 +234,7 @@ export function refreshArt<Model extends ChaptersModel>(model: Model) {
 		...reset,
 		reader: {
 			...reader,
+			held: [],
 			page,
 			pending: Array.filter(reader.pending, turn => keyOf(turn.position) !== key),
 			strip: [chapter, ...Array.drop(reader.strip, 1)]

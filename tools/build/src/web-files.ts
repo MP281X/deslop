@@ -51,9 +51,7 @@ const Web = Schema.Struct({
 			label: Schema.String
 		})
 	),
-	styles: Schema.optional(
-		Schema.Array(Schema.Literals(['article', 'boarding-pass', 'book-reader', 'key-list', 'waterfall']))
-	),
+	styles: Schema.optional(Schema.Array(Schema.Literals(['article', 'boarding-pass', 'book-reader', 'waterfall']))),
 	title: Schema.String,
 	tools: Schema.optional(Schema.Array(Schema.String)),
 	viewport: Schema.optional(Schema.Literal('stash'))

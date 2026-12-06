@@ -1,7 +1,6 @@
 import {Array, Boolean, Effect, Function, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
 
 import {HtmlFiles} from 'effect/ui/html'
-import {Button} from 'effect/ui/kit'
 
 import type {SheetOptions} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
@@ -12,15 +11,11 @@ import type {TripsScreen} from '#app'
 
 import {FlightsError, bookingInstructions, readTicketFile} from '#flights/contract.ts'
 import {ImportIntent, bookingFile, importButton, offerTicket} from '#flights/screen.ts'
-import type {WebHost, WebLeaf} from '#itinerary/web.ts'
+import type {WebHost, WebLeaf, WebUi} from '#itinerary/web.ts'
+
+const BOOKING = 'trips-booking'
 
 const present = Boolean.match({onFalse: Function.constUndefined, onTrue: Function.constant('')})
-
-function control(h: WebHost, disabled: boolean) {
-	return Button(h, {props: {disabled}})
-		.class('design-control design-boarding-pass-control')
-		.style(webStyle(workbenchStyles.control))
-}
 
 function imageReadError(cause?: unknown) {
 	return FlightsError.make({cause, message: 'The booking image could not be read.'})
@@ -76,8 +71,8 @@ export function droppedBookings(available: boolean) {
 	})
 }
 
-// The sheet that takes a booking: pasted text, or an image or PDF chosen.
-export function bookingSheet(h: WebHost, screen: TripsScreen): SheetOptions<WebLeaf> {
+// The sheet that takes a booking as a form: pasted text, or an image or PDF chosen, then Add booking submits it.
+export function bookingSheet(h: WebHost, ui: WebUi, screen: TripsScreen): SheetOptions<WebLeaf> {
 	const choose = screen.choose(h.input, 'change', (payload: unknown) =>
 		pipe(
 			Schema.decodeUnknownOption(FileSelection)(payload),
@@ -87,21 +82,21 @@ export function bookingSheet(h: WebHost, screen: TripsScreen): SheetOptions<WebL
 	)
 	return {
 		actions: [
-			screen.cancel(control(h, screen.pending), 'click').attr('type', 'button').children('Cancel'),
-			screen
-				.submit(control(h, screen.submitDisabled), 'click')
-				.attr('type', 'button')
-				.children(
-					importButton(
-						screen.retryImport,
-						Boolean.match(screen.pending, {
-							onFalse: Function.constant('Add booking'),
-							onTrue: Function.constant('Adding…')
-						})
-					)
-				)
+			ui.button(h, {disabled: screen.pending, label: 'Cancel', press: screen.cancel}),
+			ui.button(h, {
+				disabled: screen.submitDisabled,
+				form: BOOKING,
+				label: importButton(
+					screen.retryImport,
+					Boolean.match(screen.pending, {
+						onFalse: Function.constant('Add booking'),
+						onTrue: Function.constant('Adding…')
+					})
+				),
+				press: screen.submit
+			})
 		],
-		body: [
+		body: ui.form(h, BOOKING, screen.submit, [
 			h.p.style(webStyle(workbenchStyles.body)).children(bookingInstructions),
 			screen
 				.text(h.textarea, 'input')
@@ -116,6 +111,7 @@ export function bookingSheet(h: WebHost, screen: TripsScreen): SheetOptions<WebL
 				h.p
 					.attr('role', 'alert')
 					.children('A booking was already being added. Paste this file again once it finishes.'),
+			screen.pending && h.progress.attr('aria-label', 'Adding booking'),
 			h.label
 				.class('design-boarding-pass-file-control')
 				.style(webStyle(workbenchStyles.control))
@@ -130,7 +126,7 @@ export function bookingSheet(h: WebHost, screen: TripsScreen): SheetOptions<WebL
 						})
 						.value('')
 				)
-		],
+		]),
 		dismiss: screen.cancel,
 		label: 'Add booking',
 		open: screen.pasteOpen,

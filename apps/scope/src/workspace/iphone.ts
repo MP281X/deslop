@@ -19,7 +19,7 @@ export const ScopeIPhoneApp = scopeApp(true)(Native.vocabulary, (h, screen) =>
 			key: 'inspector-pose',
 			view: pose =>
 				SourceBrowser(h, {
-					key: `source:${screen.directorySource ?? ''}:${screen.range}`,
+					key: 'source',
 					props: {app: screen.directorySource, range: screen.range},
 					view: filter => NativeWorkspace(h, screen, filter, pose, scheme, system)
 				})

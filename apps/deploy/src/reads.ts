@@ -42,7 +42,11 @@ export const DeployRoute = Route.union({
 	Home: Route.make('/', {
 		search: {
 			app: Schema.optional(ItemId),
+			// The service a job was opened from: Back returns to it.
+			from: Schema.optional(ItemId),
 			pane: Schema.optional(Schema.Literals(['apps', 'process'])),
+			// One executable of the service, whose own history the detail shows.
+			process: Schema.optional(Schema.String),
 			range: Schema.optional(TimeFrame)
 		}
 	}),

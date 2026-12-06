@@ -5,17 +5,17 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import type {Absent, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import type {Absent, Press, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import type {AuthScreen, ShellScreen} from '#app'
-import {AuthReadFailure, AuthRoute, ReturnTo, isHome, readValue} from '#reads'
+import {Admit, AuthReadFailure, AuthRoute, ReturnTo, isHome, readValue} from '#reads'
 
 import {SignedAccount} from '#identity/contract.ts'
-import {group, notice, peopleFields, peopleMessages, personDetail, personRow} from '#people/screen.ts'
+import {admissionError, group, notice, peopleFields, peopleMessages, personDetail, personRow} from '#people/screen.ts'
 import type {Notice, RetryTarget} from '#people/screen.ts'
 import {sessionEntries, sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 
@@ -53,6 +53,7 @@ export const Message = UiSchema.TaggedEnum({
 // The screens that list people, or one person's browser sessions to end.
 export type DirectoryScreen = Extract<AuthScreen, {kind: 'directory'}>
 export type ListedScreen = DirectoryScreen | Extract<AuthScreen, {kind: 'sessions'}>
+export type AccessScreen = Extract<AuthScreen, {kind: 'access'}>
 
 export function signed(result: AccountRead) {
 	return pipe(readValue(result), Option.flatten, Option.getOrUndefined)
@@ -81,6 +82,16 @@ export function sameSessionOwner(previous?: SignedAccount, next?: SignedAccount)
 		previous.id === next.id &&
 		previous.role !== 'Waiting' &&
 		next.role !== 'Waiting'
+	)
+}
+
+export function admit(viewer: UserId, answer: {allow: boolean; id: UserId}) {
+	return pipe(
+		Admit.make(answer),
+		Command.match({
+			onFailure: error => Message.Admission({error: admissionError(error), id: answer.id, viewer}),
+			onSuccess: () => Message.Admission({id: answer.id, viewer})
+		})
 	)
 }
 
@@ -174,10 +185,11 @@ export function selectedDetail(
 		Option.filter(id => id !== viewer.id && viewer.role === 'Admin'),
 		Option.match({
 			onNone: () => ({
-				actions: showSignOut(viewer),
+				// Signing out is the account menu's, never an answer to a request.
+				actions: [],
 				detail: {
 					groups: Boolean.match(isSavedRead(model.account), {
-						onFalse: () => [group('Sessions', sessionEntries(model.sessions, now))],
+						onFalse: () => [group('Sessions', sessionEntries(model.sessions, now, model.ended))],
 						onTrue: Array.empty
 					}),
 					notes: [
@@ -201,4 +213,35 @@ export function selectedDetail(
 				)
 		})
 	)
+}
+
+// What the screen for someone not in yet says and offers, the same on both hosts: sign in, wait for an admin, or read why they were refused.
+export function accessProblem(screen: AccessScreen) {
+	const [first, second] = screen.entries
+	const stopped = screen.state === 'refused'
+	return {
+		text: Boolean.match(screen.state === 'waiting', {
+			onFalse: () =>
+				Boolean.match(stopped, {
+					onFalse: Function.constant('Sign in with GitHub'),
+					onTrue: () => first?.text ?? 'Access denied'
+				}),
+			onTrue: Function.constant('Waiting for an admin')
+		}),
+		...pipe(
+			screen.entries,
+			Array.findFirst(entry => entry.retry !== undefined),
+			Option.match({
+				onNone: Function.constant({}),
+				onSome: entry => ({retry: (el, event) => screen.reload(el, event, entry.retry ?? 'account')})
+			})
+		),
+		...(screen.state === 'sign-in' && {signIn: {press: screen.signIn, running: screen.startingSignIn}}),
+		...Option.match(
+			Option.fromUndefinedOr(
+				screen.error ?? Boolean.match(stopped, {onFalse: () => first?.text, onTrue: () => second?.text})
+			),
+			{onNone: Function.constant({}), onSome: signOutProblem => ({signOutProblem})}
+		)
+	} satisfies {retry?: Press; signIn?: {press: Press; running: boolean}; signOutProblem?: string; text: string}
 }

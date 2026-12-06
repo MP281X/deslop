@@ -5,7 +5,7 @@ import type {Html} from 'effect/ui/html'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
-import {HardHeader, HardRange} from '@deslop/components/web/header'
+import {HardHeader} from '@deslop/components/web/header'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {PersonBand} from '@deslop/components/web/person'
 import {compactCountOf, countOf} from '@deslop/runtime/shared/format'
@@ -49,12 +49,13 @@ function Header<M>(h: Html.H<M>, screen: HomeScreen, shown: readonly {label: str
 			.choose(h.button.attr('type', 'button'), 'click', Function.constant('list'))
 			.attr('aria-label', 'People and sessions')
 			.children(h.img.attrs({alt: '', 'data-pixel': '', src: marks.auth}), h.span.children('Auth')),
-		trailing: HardRange(
-			h,
-			'Range',
-			Array.map(RANGES, range => ({checked: range === screen.home.range, id: range, label: range})),
-			screen.toolbar.choose
-		)
+		range: {
+			choose: screen.toolbar.choose,
+			items: Array.map(RANGES, range => ({checked: range === screen.home.range, id: range, label: range})),
+			label: 'Range'
+		},
+		// The home holds only the account's menu; the people filter belongs to the list.
+		toolbar: {...screen.toolbar, actions: Array.filter(screen.toolbar.actions, action => action.id === 'sign-out')}
 	})
 }
 
@@ -74,7 +75,9 @@ export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 	)
 	if (board === undefined) {
 		return BoardPage(h, Header(h, screen, NONE), [
-			home.loading && Array.isReadonlyArrayEmpty(notices) && BoardNote(h, 'loading', 'Loading…'),
+			home.loading &&
+				Array.isReadonlyArrayEmpty(notices) &&
+				h.progress.key('loading').attr('aria-label', 'Loading requests'),
 			...notices
 		])
 	}
@@ -127,6 +130,7 @@ export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 						watch: state.watch
 					})
 				),
+				!home.requested && h.progress.key('requests-loading').attr('aria-label', 'Loading requests'),
 				home.empty && BoardNote(h, 'empty', `No requests in the ${timeFrameLabel(home.range)}`),
 				Array.isReadonlyArrayEmpty(board.rows) && BoardNote(h, 'sessions', 'No browser sessions'),
 				BoardCells(

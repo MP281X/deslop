@@ -1,5 +1,6 @@
-import {Array, DateTime, Duration, Number, Option, String, pipe} from 'effect'
+import {Array, Boolean, DateTime, Duration, Function, Number, Option, Schema, String, pipe} from 'effect'
 
+import {TravelMinutes} from '#flights/contract.ts'
 import type {Flight, FlightList, FlightPhase, Segment, TravelTime} from '#flights/contract.ts'
 import {
 	HOUR,
@@ -12,7 +13,13 @@ import {
 	airborneReportExpired,
 	reported,
 	gateAt,
-	arrived
+	arrived,
+	bookedOf,
+	cityOf,
+	directionsTo,
+	rideTo,
+	travelOptions,
+	travelTo
 } from '#flights/shared.ts'
 
 // A day of flying: each flight leaves from where the one before it lands. One Live Activity follows it, handed from flight to flight at each landing.
@@ -212,6 +219,44 @@ export function stepOf(journey: Journey, now: DateTime.Utc, travel: readonly Tra
 				gate,
 				...step({flight, index, phase: 'gate', segment: 1}, arrivalOf(feeder), Option.some(boardsAt(flight)))
 			})
+		})
+	)
+}
+
+type TimeChoice = typeof TimeChoice.Type
+
+// The iPhone's picker names its choice `selection`, the page's select `value`.
+const TimeChoice = Schema.Struct({
+	selection: Schema.optionalKey(Schema.FiniteFromString),
+	value: Schema.optionalKey(Schema.FiniteFromString)
+})
+
+// The minutes a picker or select reports, when they are a time to an airport.
+export function chosenMinutes(value: unknown) {
+	return pipe(
+		Schema.decodeUnknownOption(TimeChoice)(value),
+		Option.flatMap(choice => Option.fromUndefinedOr(choice.selection ?? choice.value)),
+		Option.flatMap(Schema.decodeUnknownOption(TravelMinutes))
+	)
+}
+
+// How long the way to the airport takes, the times to choose from and the links that lead there.
+export function airportTime(flight: Flight, travel: readonly TravelTime[]) {
+	return Option.getOrUndefined(
+		Option.map(flight.from.code, airport => {
+			const saved = Option.getOrUndefined(Option.map(travelTo(flight, travel), Duration.toMinutes))
+			const booked = bookedOf(flight)
+			return {
+				airport,
+				city: cityOf(flight.from),
+				directions: Boolean.match(booked, {onFalse: Function.constUndefined, onTrue: () => directionsTo(flight.from)}),
+				minutes: saved,
+				options: travelOptions(saved),
+				ride: Boolean.match(booked, {
+					onFalse: Function.constUndefined,
+					onTrue: () => Option.getOrUndefined(rideTo(flight.from))
+				})
+			}
 		})
 	)
 }

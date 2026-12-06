@@ -9,9 +9,10 @@ import {Layout, ListDetail, overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {DuoDisplay, Hinge} from '@deslop/components/native/duo'
 import {expoUi, hosted, systemRow} from '@deslop/components/native/expo-ui'
+import {unavailable} from '@deslop/components/native/navigation'
 import {Row} from '@deslop/components/native/swipe'
-import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
-import {problemScreen, shellProblem} from '@deslop/components/shell'
+import {NativeTheme} from '@deslop/components/native/theme'
+import {shellProblem} from '@deslop/components/shell'
 import {colors, hues, palettes, styles} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
@@ -23,10 +24,9 @@ import {FlightId} from '#flights/contract.ts'
 import {TripsBoard} from '#home/iphone.ts'
 import {FLIGHTS, MARK} from '#home/screen.ts'
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
-import {flightRail, itineraryRows} from '#itinerary/iphone.ts'
+import {itineraryRows, timeSheet} from '#itinerary/iphone.ts'
 import type {PhoneHost, PhoneLeaf, PhoneUi} from '#itinerary/iphone.ts'
 import {flightDestination} from '#itinerary/screen.ts'
-import {COLUMN} from '#itinerary/shared.ts'
 import {boardingPassView} from '#pass/iphone.ts'
 
 const system = expoUi(expoUiPackage.version)
@@ -34,7 +34,6 @@ const system = expoUi(expoUiPackage.version)
 // The page for the screen the Duo gives it: the home, or every flight beside the one open.
 export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin: string) {
 	return NativeTheme(host, scheme => {
-		const themed = nativeStyles(scheme)
 		const accent = palettes[scheme].accent.trips
 		const components = nativeComponents<never>({hue: hues.trips, scheme})
 		const ui = {
@@ -73,41 +72,52 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 				if (problem !== undefined) {
 					return View.build(host.view.style({flex: 1}), [Hinge<never>(system, pose), problem])
 				}
-				if (screen.failure !== undefined) {
-					return View.build(host.view.style({flex: 1}), [
-						Hinge<never>(system, pose),
-						problemScreen<PhoneHost, PhoneLeaf, View.Content<never>>(host, ui, {
-							retry: screen.reload,
-							text: screen.failure
-						})
-					])
-				}
 
 				const alert =
 					Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined}) ??
 					screen.tracker.notice
 				const message = alert ?? screen.importNotice
 				const sheet = Option.match(Option.fromUndefinedOr(screen.dialog), {
-					onNone: () => bookingSheet(host, ui, system, screen),
+					onNone: () =>
+						Option.match(Option.fromUndefinedOr(screen.airportQuestion), {
+							onNone: () => bookingSheet(host, ui, system, screen),
+							onSome: question => timeSheet(host, ui, system, screen, question)
+						}),
 					onSome: active =>
 						Dialog.match(active, {
-							Delete: dialog =>
-								destructiveConfirmation<PhoneHost, PhoneLeaf>(host, ui, {
-									action: 'Delete',
-									confirm: screen.confirm,
+							Delete: dialog => {
+								if (!dialog.pending) {
+									return destructiveConfirmation<PhoneHost, PhoneLeaf>(host, ui, {
+										action: 'Delete',
+										confirm: screen.confirm,
+										dismiss: screen.dismiss,
+										label: `Delete ${dialog.name}?`,
+										open: true,
+										pending: false,
+										pendingLabel: 'Deleting…'
+									})
+								}
+								return {
+									body: [
+										system.Progress<never>().key('deleting').children(system.Text<never>().prop('text', 'Deleting…'))
+									],
 									dismiss: screen.dismiss,
-									label: `Delete ${dialog.name}?`,
-									pending: dialog.pending,
-									pendingLabel: 'Deleting…'
-								}),
+									height: 0.2,
+									label: dialog.name,
+									open: true,
+									pending: true
+								} satisfies SheetOptions<PhoneLeaf>
+							},
 							Failure: dialog =>
 								({
-									body: ui.view(host, {style: {...COLUMN, gap: 8}}, [ui.paragraph(host, dialog.text, true)]),
+									body: [
+										ui.paragraph(host, dialog.text, true),
+										ui.button(host, {label: 'Close', press: screen.dismiss})
+									],
 									dismiss: screen.dismiss,
 									height: ui.regularSheetHeight,
 									label: 'Couldn’t complete the action',
-									open: true,
-									toolbar: {actions: [{id: 'close', label: 'Close', symbol: 'xmark'}], choose: screen.toolbar.choose}
+									open: true
 								}) satisfies SheetOptions<PhoneLeaf>
 						})
 				})
@@ -130,21 +140,22 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 							})
 					}
 				)
+				const allFlights = ui.button(host, {label: 'All flights', press: screen.selection.back})
 				const detail = Option.match(Option.fromUndefinedOr(screen.board), {
 					onNone: () => {
 						if (screen.missing) {
 							if (screen.local) {
 								return {
-									content: ui.message(host, 'Flight not saved on this device', []),
+									content: ui.message(host, 'Flight not saved on this device', [allFlights]),
 									state: {retry: screen.reload, state: 'stale', text: 'Not current'}
 								} satisfies ListOptions<PhoneLeaf>['detail']
 							}
 							const text = Boolean.match(
 								screen.stale || screen.dialog !== undefined || screen.pasteOpen || screen.importNotice !== undefined,
-								{onFalse: Function.constant('Page not found'), onTrue: Function.constant('Flight not loaded')}
+								{onFalse: Function.constant('Flight not found'), onTrue: Function.constant('Flight not loaded')}
 							)
 							return {
-								content: ui.message(host, text, []),
+								content: ui.message(host, text, [allFlights]),
 								state: {state: 'ready'}
 							} satisfies ListOptions<PhoneLeaf>['detail']
 						}
@@ -155,8 +166,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 					},
 					onSome: board =>
 						({
-							content: boardingPassView(host, ui, screen, board, {compact, scheme, system}),
-							...(!compact && {heading: {subtitle: board.line, title: board.title}}),
+							content: boardingPassView(host, ui, screen, board),
 							state: Boolean.match(screen.local, {
 								onFalse: () => ({state: 'ready'}),
 								onTrue: () => ({retry: screen.reload, state: 'stale', text: 'Last known flight · Not current'})
@@ -164,7 +174,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 							toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
 						}) satisfies ListOptions<PhoneLeaf>['detail']
 				})
-				const options = flightRail({
+				const options = {
 					defaultId: screen.defaultId,
 					detail,
 					list: {
@@ -186,18 +196,23 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 							onSome: found =>
 								Boolean.match(screen.local, {onFalse: Function.constUndefined, onTrue: () => () => found})
 						}),
+						// A first read that failed keeps the list and its rail, with the error and Retry inside.
 						state: Boolean.match(screen.loading, {
 							onFalse: () =>
-								Boolean.match(screen.stale || screen.local, {
-									onFalse: () => ({state: 'ready'}),
-									onTrue: () => ({
-										retry: screen.reload,
-										state: 'stale',
-										text: Boolean.match(screen.local, {
-											onFalse: Function.constant('Couldn’t refresh flights'),
-											onTrue: Function.constant('Last known board · Not current')
-										})
-									})
+								Option.match(Option.fromUndefinedOr(screen.failure), {
+									onNone: () =>
+										Boolean.match(screen.stale || screen.local, {
+											onFalse: () => ({state: 'ready'}),
+											onTrue: () => ({
+												retry: screen.reload,
+												state: 'stale',
+												text: Boolean.match(screen.local, {
+													onFalse: Function.constant('Couldn’t refresh flights'),
+													onTrue: Function.constant('Last known board · Not current')
+												})
+											})
+										}),
+									onSome: text => ({retry: screen.reload, state: 'failed', text})
 								}),
 							onTrue: () => ({state: 'loading'})
 						}),
@@ -209,7 +224,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 					},
 					selection: screen.selection,
 					sheet
-				} satisfies ListOptions<PhoneLeaf>)
+				} satisfies ListOptions<PhoneLeaf>
 				return host.view.style({flex: 1}).children(
 					Hinge<never>(system, pose),
 					Boolean.match(screen.homeShown, {
@@ -232,16 +247,12 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 								hideInitialPlaceholder: screen.hideInitialPlaceholder,
 								...(options.list.empty !== undefined &&
 									options.list.state.state === 'ready' && {
-										duoWholeListEmpty: screen.paste(
-											system
-												.Unavailable<never>()
-												.prop('title', 'No bookings yet')
-												.prop('systemImage', 'ticket')
-												.prop('modifiers', [{$type: 'contentShape', shape: 'rectangle'}, {$type: 'onTapGesture'}]),
-											'globalEvent'
+										duoWholeListEmpty: unavailable(system, 'No bookings yet', 'Add booking', screen.paste).prop(
+											'systemImage',
+											'ticket'
 										)
 									}),
-								...(options.sheet?.open !== true &&
+								...(!options.sheet.open &&
 									screen.board !== undefined &&
 									Schema.is(FlightId)(options.selection.id) && {
 										handoff: {
@@ -258,16 +269,9 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 								.children(TripsBoard(host, system, scheme, screen, ui), overlay(host, system, sheet, accent))
 					}),
 					message !== undefined &&
-						host.text
-							.style({
-								...themed.body,
-								backgroundColor: themed.control.backgroundColor,
-								bottom: 16,
-								left: 16,
-								...(screen.tracker.notice !== undefined && {maxWidth: '90%'}),
-								padding: 10,
-								position: 'absolute'
-							})
+						host.view
+							.style({bottom: 12, left: 16, position: 'absolute', right: 16})
+							.prop('pointerEvents', 'box-none')
 							.prop(
 								'accessibilityRole',
 								Boolean.match(alert === undefined, {
@@ -275,7 +279,22 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen, appOrigin:
 									onTrue: Function.constant('text')
 								})
 							)
-							.children(message)
+							.children(
+								system
+									.Host<never>()
+									.style({alignSelf: 'center'})
+									.prop('matchContentsHorizontal', true)
+									.prop('matchContentsVertical', true)
+									.children(
+										system
+											.Text<never>()
+											.prop('text', message)
+											.prop('modifiers', [
+												{$type: 'padding', all: 12},
+												{$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
+											])
+									)
+							)
 				)
 			}
 		})

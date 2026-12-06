@@ -1,15 +1,17 @@
 import {Array, Boolean, Duration, Function, Number, Option, Order, Record, Stream, pipe} from 'effect'
 
+import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 
 import {HEADROOM, bars, momentOf} from '@deslop/components/board'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
+import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {ScopeReads, ScopeRoute, listedOf, rangeOf} from '#reads'
+import {ScopeReads, ScopeRoute, rangeOf} from '#reads'
 import type {Search} from '#reads'
 
 import {SLOTS} from './contract.ts'
@@ -189,18 +191,35 @@ export function indexOf(board: Board, slot: number) {
 	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < SLOTS)
 }
 
-// What the operations did at the index, the ones that failed first, then the ones with most runs.
+// The ones that failed first, then the ones with most runs.
+const busiest = pipe(
+	Order.flip(Order.Number),
+	Order.mapInput((use: Use) => use.failures),
+	Order.combine(Order.mapInput(Order.flip(Order.Number), (use: Use) => use.runs))
+)
+
+// What the operations did at the index, busiest first.
 export function rowsAt(board: Board, index: number) {
 	return pipe(
 		board.rows,
 		Array.map((row, at) => ({...row, ...(row.slots[index] ?? {...NONE, p50: Duration.zero}), at})),
-		Array.sort(
-			pipe(
-				Order.flip(Order.Number),
-				Order.mapInput((row: Use) => row.failures),
-				Order.combine(Order.mapInput(Order.flip(Order.Number), (row: Use) => row.runs))
-			)
-		)
+		Array.sort(busiest)
+	)
+}
+
+// The busiest operations of each app under that app's figures at the index; the apps stay in the order of the whole range's failures and runs, so scrubbing moves figures and never the groups.
+export function groupsAt(board: Board, index: number) {
+	const rows = Array.groupBy(rowsAt(board, index), row => row.app)
+	return pipe(
+		board.rows,
+		Array.groupBy(row => row.app),
+		Record.map(own => ({
+			failures: Number.sumAll(Array.flatMap(own, row => Array.map(row.slots, slot => slot.failures))),
+			runs: Number.sumAll(Array.flatMap(own, row => Array.map(row.slots, slot => slot.runs)))
+		})),
+		Record.toEntries,
+		Array.sortWith(entry => entry[1], busiest),
+		Array.map(entry => ({app: entry[0], rows: rows[entry[0]] ?? [], ...(board.moments[index]?.apps[entry[0]] ?? NONE)}))
 	)
 }
 
@@ -317,6 +336,28 @@ export function listSearch(search: Search): Search {
 	}
 }
 
+// What the screen has read once the route changes: a new range drops the overview of the old one, and the board stays with its figures unread until the new range answers.
+export function readsOnRoute(model: Model, route: ScopeRoute) {
+	if (rangeOf(model.route.search) === rangeOf(route.search)) return {overview: model.overview}
+	return {overview: AsyncResult.initial()}
+}
+
+// What the model keeps of an activity read: the board held stays, with its figures unread, while the range just chosen is on its way, and under a failure that is not a refusal.
+export function activityRead(model: Model, message: {readonly range: TimeFrame; readonly result: Model['activity']}) {
+	const held = AsyncResult.value(model.activity)
+	const plain = {activity: message.result, activityRange: message.range}
+	if (Option.isNone(held) || Option.isSome(AsyncResult.value(message.result))) return plain
+	if (AsyncResult.isInitial(message.result)) return {}
+	if (!AsyncResult.isFailure(message.result) || isDeniedCause(message.result.cause)) return plain
+	const previous = Option.map(held, AsyncResult.success)
+	return {activity: AsyncResult.failureWithPrevious(message.result.cause, {previous})}
+}
+
+// A figure of the board, unread while the board shows another range or its read has failed.
+export function figureText(unread: boolean, text: string) {
+	return Boolean.match(unread, {onFalse: Function.constant(text), onTrue: Function.constant('—')})
+}
+
 // What the screen reads: the account, the overview and the home's activity of the range, the picked trace and its diagnostics, and the route.
 export function subscriptionsOf(model: Model, iphone: boolean) {
 	const trace = Option.getOrUndefined(pickedTraceOf(model))
@@ -337,8 +378,7 @@ export function subscriptionsOf(model: Model, iphone: boolean) {
 					result => Message.Overview({range, result})
 				)
 			),
-		routeDepth(model.route, iphone) === 0 &&
-			!listedOf(model.route.search) &&
+		routeDepth(model.route, iphone) !== undefined &&
 			Subscription.make('Scope/Activity', rangeOf(model.route.search), range =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.activity(range)),

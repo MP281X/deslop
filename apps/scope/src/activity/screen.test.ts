@@ -11,6 +11,7 @@ import {
 	barsOf,
 	boardOf,
 	figuresAt,
+	groupsAt,
 	indexOf,
 	latencyLabel,
 	listSearch,
@@ -158,4 +159,22 @@ it('reads every app’s text colour at 4.5:1, indigo included', () => {
 	assert.strictEqual(appTextColor('dark', 'auth', []), '#7d7aff')
 	assert.strictEqual(appTextColor('light', 'auth', []), '#3634a3')
 	assert.strictEqual(appTextColor('dark', 'portfolio', []), '#66d4cf')
+})
+
+it('groups the busiest operations under each app, the apps in the order of the range', () => {
+	const groups = groupsAt(board, 30)
+	assert.deepStrictEqual(
+		Array.map(groups, group => group.app),
+		[stash, gateway]
+	)
+	assert.deepStrictEqual(
+		Array.map(groups, group => Array.map(group.rows, row => row.name)),
+		[['read'], ['discover']]
+	)
+	assert.strictEqual(groups[0]?.runs, 40)
+	assert.strictEqual(groupsAt(board, 0)[0]?.runs, 0)
+	assert.deepStrictEqual(
+		Array.map(groupsAt(board, 0), group => group.app),
+		[stash, gateway]
+	)
 })

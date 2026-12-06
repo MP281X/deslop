@@ -1,12 +1,15 @@
-import {Array, Boolean, Function, Number, Option, pipe} from 'effect'
+import {Array, Boolean, Function, Number, Option, Predicate, pipe} from 'effect'
 
+import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
+import type {Absent, ToolbarOptions} from '@deslop/components/model'
 import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
-import {HardHeader, HardRange} from '@deslop/components/web/header'
+import {HardHeader} from '@deslop/components/web/header'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {LogoTile} from '@deslop/components/web/tile'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -45,17 +48,56 @@ const GIB = 1024 ** 3
 
 const boards = new WeakMap<MachineHistory, {board: Board; range: TimeFrame}>()
 
+// The signed-in account's menu: who it is and how to sign out, the avatar's items in the hard bar.
+export function accountToolbar(screen: DeployScreen) {
+	return Option.match(Option.fromUndefinedOr(screen.signOutAccount), {
+		onNone: () => ({actions: [], choose: screen.choose}),
+		onSome: account => {
+			const signOut = screen.accountSignOut
+			return {
+				actions: [
+					{
+						id: 'options',
+						label: 'Deploy controls',
+						menu: [
+							...Boolean.match(Predicate.isString(account), {
+								onFalse: () => [],
+								onTrue: () => [{disabled: true, id: 'account', label: `@${account}`}]
+							}),
+							{
+								disabled: signOut.pending,
+								id: 'sign-out',
+								label: 'Sign out',
+								symbol: 'rectangle.portrait.and.arrow.right'
+							}
+						],
+						symbol: 'ellipsis'
+					}
+				],
+				choose: (el, event, idOf) =>
+					signOut.press(screen.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
+			} satisfies ToolbarOptions
+		}
+	})
+}
+
 // The one hard bar every screen carries: the logo on the home and on a service opens every service, the list's goes back to the home.
 export function DeployHeader<M>(
 	h: Html.H<M>,
 	screen: DeployScreen,
 	shown: readonly {label: string; value: string}[],
-	home: boolean
+	home: boolean,
+	cells: {
+		readonly search?: View.Input<M>
+		readonly toggle?: View.Input<M>
+		readonly toolbar?: ToolbarOptions | Absent
+	} = {}
 ) {
 	const logo = h.button.attr('type', 'button')
 	const toList = home || screen.selection.id !== undefined
 	return HardHeader(h, {
 		figures: shown,
+		...cells,
 		leading: Boolean.match(toList, {
 			onFalse: () => screen.selection.back(logo, 'click'),
 			onTrue: () => screen.choose(logo, 'click', Function.constant('services'))
@@ -65,13 +107,12 @@ export function DeployHeader<M>(
 				Boolean.match(toList, {onFalse: Function.constant('Overview'), onTrue: Function.constant('All services')})
 			)
 			.children(h.img.attrs({alt: '', src: artwork.deploy}), h.span.children('Deploy')),
-		returnsHome: !toList,
-		trailing: HardRange(
-			h,
-			'Range',
-			Array.map(TimeFrame.literals, frame => ({checked: frame === screen.range, id: frame, label: frame})),
-			screen.choose
-		)
+		range: {
+			choose: screen.choose,
+			items: Array.map(TimeFrame.literals, frame => ({checked: frame === screen.range, id: frame, label: frame})),
+			label: 'Range'
+		},
+		returnsHome: !toList
 	})
 }
 
@@ -259,7 +300,7 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 										onNone: () => h.span.children(service.name),
 										onSome: item =>
 											screen.selection
-												.select(h.button.attr('type', 'button'), 'click', item.id)
+												.select(RowLink(h, screen.href(item.id)), ROW_OPEN, item.id)
 												.attr('title', service.name)
 												.children(service.name)
 									}),

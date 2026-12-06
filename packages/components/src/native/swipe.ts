@@ -57,7 +57,14 @@ export function Row<M, R>(
 									{$type: 'font', size: 7},
 									{$type: 'foregroundStyle', style: {color: palette[item.problem.status], type: 'color'}}
 								]),
-						systemText<M>(ui, item.title, 'headline')
+						// A long name keeps to two lines; the detail shows it whole.
+						ui
+							.Text<M>()
+							.prop('text', item.title)
+							.prop('modifiers', [
+								{$type: 'font', textStyle: 'headline'},
+								{$type: 'lineLimit', limit: 2}
+							])
 					),
 					(item.problem !== undefined || item.line !== '') &&
 						ui

@@ -44,9 +44,9 @@ it('keeps earlier and direct charges separate, while payer totals and each bucke
 		report: {budgets: [], month: '2026-03', series, totals: totalsOf(series)}
 	}
 	assert.deepStrictEqual(providerTotals(window), [
-		{cost: '~$0.25', id: 'anthropic', title: 'Anthropic', tokens: '100'},
-		{cost: '~$1.75', id: 'opencode', title: 'OpenCode', tokens: '~110'},
-		{cost: '$0.25', id: 'earlier', title: 'Earlier', tokens: 'Unknown'}
+		{cost: '~$0.25', id: 'anthropic', provider: 'anthropic', title: 'Anthropic', tokens: '100'},
+		{cost: '~$1.75', id: 'opencode', provider: 'opencode', title: 'OpenCode', tokens: '~110'},
+		{cost: '$0.25', id: 'earlier', provider: undefined, title: 'Earlier', tokens: 'Unknown'}
 	])
 	const current = keyChart(
 		{

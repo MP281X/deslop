@@ -1,112 +1,83 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option} from 'effect'
+import {Boolean, Function, Option} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import type {View} from 'effect/ui'
 
-import {ListDetail} from '@deslop/components/native'
-import {nativeComponents} from '@deslop/components/native/components'
+import type {ToolbarOptions} from '@deslop/components/model'
+import {ListDetail, updateBar} from '@deslop/components/native'
 import {expoUi, neutralTint} from '@deslop/components/native/expo-ui'
+import {placedToolbar, signOutOf, withProfile, withoutAccount} from '@deslop/components/native/navigation'
 import {pulling} from '@deslop/components/native/refresh'
-import {nativeStyles} from '@deslop/components/native/theme'
 import {problemScreen} from '@deslop/components/shell'
-import {hues, palettes, styles} from '@deslop/components/styles'
+import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {AuthScreen} from '#app'
 
+import {accessProblem} from './screen.ts'
 import {marks} from './shared.ts'
 
 import {AuthBoard} from '#home/iphone.ts'
-import {DenySheet, DetailRows, Leading, Line, PeopleRows, Request} from '#people/iphone.ts'
-import type {Drawing} from '#people/iphone.ts'
+import {DenySheet, Leading, PeopleRows, PersonContent, PersonHeadline, Request} from '#people/iphone.ts'
 import {withoutColdPlaceholders} from '#people/screen.ts'
-
-// What fills the screen when there is no list to show: one centred column.
-const CENTERED = {
-	...styles.frame,
-	alignItems: 'center',
-	flexDirection: 'column',
-	gap: 8,
-	justifyContent: 'center',
-	padding: 20
-} as const
+import {EndingSheet, drawingOf} from '#sessions/iphone.ts'
+import type {Drawing, PhoneHost, PhoneLeaf, PhoneUi} from '#sessions/iphone.ts'
 
 const system = expoUi(expoUiPackage.version)
 
-export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme): View.Content<never> {
-	const ui = nativeComponents<never>({hue: hues.auth, scheme, system})
-	const drawing = {h, scheme, system} satisfies Drawing
-	if (screen.kind === 'not-found') return problemScreen(h, ui, {back: screen.back, text: 'Page not found'})
-	// Where someone who is not in yet starts: sign in, wait for an admin, or read why they were refused.
-	if (screen.kind === 'access') {
-		const line = nativeStyles(scheme).line
-		return ui.layout(h, {
-			content: ui.view(h, {style: CENTERED}, [
-				...Boolean.match(screen.state === 'waiting', {
-					onFalse: Array.empty,
-					onTrue: () => [h.text.style(line).children('Waiting for an admin')]
-				}),
-				...Boolean.match(screen.state === 'sign-in' && screen.startingSignIn, {
-					onFalse: Array.empty,
-					onTrue: () => [h.text.style(line).children('Signing in…')]
-				}),
-				...Boolean.match(screen.state === 'sign-in' && !screen.startingSignIn, {
-					onFalse: Array.empty,
-					// The GitHub sign-in is a button that carries the GitHub mark.
-					onTrue: () => [
-						system
-							.Host<never>()
-							.prop('matchContentsVertical', true)
-							.children(
-								screen
-									.signIn(system.Button<never>(), 'buttonPress')
-									.prop('modifiers', [
-										{$type: 'buttonStyle', style: 'plain'},
-										{$type: 'accessibilityLabel', label: 'Continue with GitHub'}
-									])
-									.children(
-										system
-											.Stack<never>()
-											.prop('spacing', 8)
-											.prop('modifiers', [
-												{$type: 'foregroundStyle', style: {color: nativeStyles(scheme).body.color, type: 'color'}},
-												{
-													$type: 'padding',
-													leading: styles.control.paddingInline,
-													trailing: styles.control.paddingInline
-												},
-												{$type: 'frame', maxWidth: 10_000, minHeight: styles.control.minHeight},
-												{
-													$type: 'background',
-													cornerRadius: styles.control.borderRadius,
-													shape: 'roundedRectangle',
-													style: {color: styles.control.backgroundColor, type: 'color'}
-												}
-											])
-											.children(
-												system.sourceImage<never>(marks.github, [{$type: 'frame', height: 20, width: 20}], true),
-												system
-													.Text<never>()
-													.prop('text', 'Continue with GitHub')
-													.prop('modifiers', [{$type: 'font', size: styles.body.fontSize}])
-											)
+// The screens that hold no list keep the app's chrome: the bottom bar with the account's menu, Sign out among it where it is allowed.
+function framed(drawing: Drawing, toolbar?: ToolbarOptions) {
+	const accent = palettes[drawing.scheme].accent.auth
+	return {
+		...drawing.ui,
+		layout: (host, options) =>
+			withProfile<never>(host, drawing.system, signOutOf(toolbar), profile =>
+				host.view.style({flex: 1}).children(
+					drawing.system
+						.Host<never>()
+						.prop('colorScheme', drawing.scheme)
+						.prop('seedColor', accent)
+						.style({flex: 1})
+						.children(
+							drawing.system
+								.Navigation<never>()
+								.children(
+									placedToolbar(
+										drawing.system,
+										drawing.system
+											.RNHost<never>()
+											.children(host.view.style({flex: 1}).prop('collapsable', false).children(options.content)),
+										withoutAccount(toolbar),
+										'bottomBar',
+										undefined,
+										undefined,
+										profile
 									)
-							)
-					]
-				}),
-				...Array.fromOption(
-					Option.map(Option.fromUndefinedOr(screen.error), text => h.text.style(line).children(text))
-				),
-				...Array.map(screen.entries, entry => Line(drawing, screen.reload, entry))
-			]),
-			// A toolbar with nothing to press takes no room.
-			toolbar: Boolean.match(Array.isReadonlyArrayNonEmpty(screen.toolbar.actions), {
-				onFalse: Function.constUndefined,
-				onTrue: () => screen.toolbar
-			})
+								)
+						),
+					updateBar(host, drawing.system)
+				)
+			)
+	} satisfies PhoneUi
+}
+
+export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme): View.Content<never> {
+	const drawing = drawingOf(h, scheme, system)
+	if (screen.kind === 'not-found') {
+		return problemScreen<PhoneHost, PhoneLeaf, View.Content<never>>(h, framed(drawing), {
+			back: screen.back,
+			text: 'Page not found'
 		})
+	}
+	// Where someone who is not in yet starts: sign in, wait for an admin, or read why they were refused. The chrome stays, and the wait shows progress.
+	if (screen.kind === 'access') {
+		return problemScreen<PhoneHost, PhoneLeaf, View.Content<never>>(
+			h,
+			framed(drawing, screen.toolbar),
+			accessProblem(screen)
+		)
 	}
 	// The home is a person's requests over time; the people and sessions list is behind the rail's icon.
 	if (screen.home.shown) return AuthBoard(h, {scheme, screen, system})
@@ -115,8 +86,7 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 		// The icon opens the home again, as it opened this list from it.
 		duoRail: {choose: screen.toolbar.choose, icon: {id: 'requests', label: 'Requests', source: marks.auth}},
 		hideInitialPlaceholder: screen.hideInitialPlaceholder,
-		refresh: pulling(screen.pull, screen.pulling),
-		scrollRows: true
+		refresh: pulling(screen.pull, screen.pulling)
 	}
 	// A member's whole screen is their own browser sessions.
 	if (screen.kind === 'sessions') {
@@ -124,12 +94,14 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 			h,
 			{
 				list: {
-					rows: () => DetailRows(drawing, screen, screen.detail, true),
+					rows: () => PersonContent(drawing, drawing.list, screen, screen.detail),
 					state: {state: 'ready'},
 					title: 'Auth',
-					toolbar: screen.toolbar
+					toolbar: screen.toolbar,
+					top: PersonHeadline(drawing, screen.detail.person)
 				},
-				selection: screen.selection
+				selection: screen.selection,
+				sheet: EndingSheet(drawing, screen)
 			},
 			scheme,
 			system,
@@ -140,11 +112,11 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 	const detail = Option.fromUndefinedOr(screen.detail)
 	const content = Option.getOrUndefined(
 		Option.map(detail, found =>
-			DetailRows(
+			PersonContent(
 				drawing,
+				drawing.ui,
 				screen,
-				withoutColdPlaceholders(found, screen.hideInitialPlaceholder && screen.loading),
-				false
+				withoutColdPlaceholders(found, screen.hideInitialPlaceholder && screen.loading)
 			)
 		)
 	)
@@ -170,7 +142,7 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 			})
 		}),
 		list: {
-			rows: (_active: unknown, _wide: unknown, roomy: boolean) => PeopleRows(drawing, screen, roomy),
+			rows: () => PeopleRows(drawing, screen),
 			state: {
 				state: Boolean.match(screen.loading, {
 					onFalse: Function.constant('ready' as const),
@@ -182,7 +154,10 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 			top: Request(drawing, screen)
 		},
 		selection: screen.selection,
-		sheet: DenySheet(drawing, screen)
+		sheet: Boolean.match(screen.deny?.prompt !== undefined, {
+			onFalse: () => EndingSheet(drawing, screen),
+			onTrue: () => DenySheet(drawing, screen)
+		})
 	} as const
 	if (screen.id === undefined) return ListDetail<never, never>(h, options, scheme, system, settings)
 	const entries = screen.groups[0]?.entries

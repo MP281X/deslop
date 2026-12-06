@@ -1,23 +1,19 @@
-import {Array, Boolean, Effect, Function, MutableRef, Number, Option, Schema, Stream} from 'effect'
+import {Array, Boolean, Effect, Function, MutableRef, Option, Schema, Stream} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {Icon} from '@deslop/components/web'
+import {LogoTile} from '@deslop/components/web/tile'
 
 import type {ScopeScreen} from '#app'
 
-import {RUNTIME_LABELS, TimelineRow, figureOf, inlineError, milliseconds, spanLabel, timelineOf} from './screen.ts'
+import {RUNTIME_LABELS, TimelineRow, inlineError, milliseconds, spanLabel, timelineOf, unitOf} from './screen.ts'
 import type {Chart} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
-import {sourceMark} from '#activity/screen.ts'
+import {appColor, appTextColor, sourceMark} from '#activity/screen.ts'
 import {locatorOf, spanKey} from '#telemetry/contract.ts'
-
-const RUNTIME_OUTLINES = {
-	mobile: 'M6 2h4a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 6 2ZM7 11.5h2',
-	server: 'M3 3h10v4H3z M3 9h10v4H3z M5 5h.5 M5 11h.5'
-}
 
 const NavigateSpans = Mount.makeStream(
 	'NavigateScopeSpans',
@@ -47,14 +43,10 @@ const NavigateSpans = Mount.makeStream(
 		)
 )
 
-// A scale's tick, in seconds once a thousand milliseconds would not fit between its neighbours.
-function tickOf(ms: number) {
-	if (ms >= 1000) return `${Number.round(ms / 1000, 1)} s`
-	return milliseconds(ms)
-}
-
 // The chosen trace's waterfall, its spans reachable by the arrow keys.
 export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart) {
+	const unit = unitOf(chart.duration)
+	const apps = Array.map(screen.apps, app => app.name)
 	return host.div
 		.onMount(NavigateSpans({spans: chart.spans}))
 		.class('design-time-waterfall')
@@ -68,26 +60,25 @@ export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart
 					return host.div
 						.key(row.id)
 						.class('design-time-scale')
-						.attr('aria-label', `${milliseconds(row.start)} to ${milliseconds(row.end)} ms`)
+						.attr('aria-label', `${unit.show(row.start)} to ${unit.show(row.end)} ${unit.label}`)
 						.children(
 							host.span,
 							host.span
 								.class('design-time-ticks')
 								.children(
-									host.span.children(tickOf(row.start)),
-									host.span.children(tickOf((row.start + row.end) / 2)),
-									host.span.children(tickOf(row.end))
+									host.span.children(unit.show(row.start)),
+									host.span.children(unit.show((row.start + row.end) / 2)),
+									host.span.children(unit.show(row.end))
 								),
-							host.span.class('design-time-figure').children('ms')
+							host.span.class('design-time-figure').children(unit.label)
 						)
 				}
 				const value = milliseconds(row.ms)
 				const error = inlineError(row.span)
-				const asset = sourceMark(row.app)
+				const logo = sourceMark(row.app)
 				const failed = row.span?.status === 'failed'
 				const active = chart.active === row.id
 				const side = row.side
-				const glyph = row.overview && (side === 'mobile' || side === 'server')
 				return Option.match(Option.fromUndefinedOr(row.span), {
 					onNone: () => host.div,
 					onSome: span =>
@@ -105,6 +96,9 @@ export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart
 				})
 					.key(row.id)
 					.class('design-time-row')
+					.style({
+						'--design-time-app': `light-dark(${appColor('light', row.app, apps)}, ${appColor('dark', row.app, apps)})`
+					})
 					.attrs({
 						'data-app': row.app,
 						'data-inspected': Boolean.match(active && screen.inspecting, {
@@ -116,19 +110,14 @@ export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart
 						host.span
 							.class('design-time-label')
 							.children(
-								asset !== undefined && host.img.attrs({alt: '', height: '16', src: asset, width: '16'}),
+								LogoTile(host, {
+									...Option.match(Option.fromUndefinedOr(logo), {onNone: () => ({}), onSome: source => ({source})}),
+									symbol: 'terminal',
+									tint: `light-dark(${appTextColor('light', row.app, apps)}, ${appTextColor('dark', row.app, apps)})`
+								}),
 								failed && host.span.class('design-time-error-icon').children(Icon(host, 'exclamationmark.circle', 13)),
-								host.span
-									.attr('title', row.label)
-									.children(
-										row.label,
-										glyph &&
-											host.svg
-												.class('design-time-runtime-glyph')
-												.attrs({'aria-label': RUNTIME_LABELS[side], role: 'img', viewBox: '0 0 16 16'})
-												.children(host.path.attr('d', RUNTIME_OUTLINES[side]))
-									),
-								!glyph && side !== undefined && host.span.class('design-time-runtime').children(RUNTIME_LABELS[side])
+								host.span.attr('title', row.label).children(row.label),
+								side !== undefined && host.span.class('design-time-runtime').children(RUNTIME_LABELS[side])
 							),
 						host.span
 							.class('design-time-track')
@@ -141,7 +130,7 @@ export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart
 										.style({'--left': `${mark.left * 100}%`, '--width': `${mark.width * 100}%`})
 								)
 							),
-						host.span.class('design-time-figure').children(figureOf(row.ms)),
+						host.span.class('design-time-figure').children(unit.show(row.ms)),
 						Option.getOrUndefined(Option.map(error, reason => host.span.class('design-time-error').children(reason)))
 					)
 			})

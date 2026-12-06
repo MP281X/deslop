@@ -66,8 +66,7 @@
 				"icon": "./src/web/apple-touch-icon.png",
 				"supportsTablet": true
 			},
-			"name": "Portfolio",
-			"style": "dark"
+			"name": "Portfolio"
 		},
 		"port": 5105,
 		"web": {

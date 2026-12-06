@@ -7,7 +7,7 @@ import {SourceBrowser} from '#search/screen.ts'
 
 export const ScopeWebApp = scopeApp(false)(Html.vocabulary, (h, screen) =>
 	SourceBrowser(h, {
-		key: `source:${screen.directorySource ?? ''}:${screen.range}`,
+		key: 'source',
 		props: {app: screen.directorySource, range: screen.range},
 		view: filter => WebWorkspace(h, screen, filter)
 	})

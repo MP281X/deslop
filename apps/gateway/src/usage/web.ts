@@ -1,11 +1,14 @@
 import {Array, Boolean, Function, Number, Option, Record, pipe} from 'effect'
 
+import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import type {Absent, SheetOptions, ToolbarOptions} from '@deslop/components/model'
 import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
-import {HardHeader, HardRange} from '@deslop/components/web/header'
+import {HardHeader} from '@deslop/components/web/header'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {LogoTile} from '@deslop/components/web/tile'
 import {compactCountOf, countOf} from '@deslop/runtime/shared/format'
@@ -42,34 +45,64 @@ const NONE = [
 	{label: 'Failed', value: '—'}
 ]
 
-// Where the home leads: the header's logo opens every key and server.
-function Header<M>(
+// Where the home leads: the header's logo opens every key and server. The list's cells (its sidebar toggle and actions) join it once the list is open, and then the logo returns home.
+export function GatewayHeader<M>(
 	h: Html.H<M>,
 	screen: GatewayScreen,
 	mark: string,
-	shown: readonly {label: string; value: string}[]
+	shown: readonly {label: string; value: string}[],
+	cells: {readonly toggle?: View.Input<M>; readonly toolbar?: ToolbarOptions | Absent} = {}
 ) {
 	const choose = screen.toolbar(false).choose
+	const listed = cells.toolbar !== undefined
 	return HardHeader(h, {
+		...cells,
 		figures: shown,
-		leading: choose(h.button.attr('type', 'button'), 'click', Function.constant('all'))
-			.attr('aria-label', 'All keys and servers')
+		leading: choose(
+			h.button.attr('type', 'button'),
+			'click',
+			Function.constant(Boolean.match(listed, {onFalse: Function.constant('all'), onTrue: Function.constant('board')}))
+		)
+			.attr(
+				'aria-label',
+				Boolean.match(listed, {onFalse: Function.constant('All keys and servers'), onTrue: Function.constant('Usage')})
+			)
 			.children(h.img.attrs({alt: '', src: mark}), h.span.children('Gateway')),
-		trailing: HardRange(
-			h,
-			'Range',
-			Array.map(TimeFrame.literals, frame => ({checked: frame === screen.directory.period, id: frame, label: frame})),
-			choose
+		range: {
+			choose,
+			items: Array.map(TimeFrame.literals, frame => ({
+				checked: frame === screen.directory.period,
+				id: frame,
+				label: frame
+			})),
+			label: 'Range'
+		},
+		returnsHome: listed,
+		// The range is the header's glyph cells.
+		toolbar: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(cells.toolbar ?? screen.toolbar(true)), toolbar => ({
+				...toolbar,
+				actions: Array.filter(toolbar.actions, action => action.symbol !== 'clock')
+			}))
 		)
 	})
+}
+
+// The header a problem screen keeps.
+export function ProblemHeader<M>(h: Html.H<M>, screen: GatewayScreen, mark: string) {
+	return GatewayHeader(h, screen, mark, NONE)
 }
 
 // The keys and servers over the range: what the iPhone's home draws, in one page.
 export function UsageHome<M>(
 	h: Html.H<M>,
 	screen: GatewayScreen,
-	// The provider marks and Gateway's own, as image sources.
-	marks: {readonly logos: Readonly<Record<AiProvider, string>>; readonly mark: string}
+	// The provider marks and Gateway's own, as image sources, and the sheet the header's totals and budgets open.
+	marks: {
+		readonly logos: Readonly<Record<AiProvider, string>>
+		readonly mark: string
+		readonly sheet: SheetOptions<View.Input<M>>
+	}
 ) {
 	const range = screen.directory.period
 	const board = boardOf(range, {
@@ -96,11 +129,12 @@ export function UsageHome<M>(
 	if (board === undefined) {
 		return BoardPage(
 			h,
-			Header(h, screen, marks.mark, NONE),
+			GatewayHeader(h, screen, marks.mark, NONE),
 			Boolean.match(Array.isReadonlyArrayEmpty(notices) && Array.some(reads, read => read.loading), {
 				onFalse: Function.constant(notices),
 				onTrue: () => BoardNote(h, 'loading', 'Loading…')
-			})
+			}),
+			marks.sheet
 		)
 	}
 	const indexes = colorIndexes(board)
@@ -155,118 +189,128 @@ export function UsageHome<M>(
 					})
 				}
 			]
-			return BoardPage(h, Header(h, screen, marks.mark, shown), [
-				...notices,
-				BoardPanel(
-					h,
-					'chart',
-					MirrorChart(h, {
-						down: chart.down,
-						height: 'clamp(200px, 30dvh, 520px)',
-						label: `AI tokens and MCP calls, last ${range}`,
-						moment: {
-							index: at,
-							text: `${momentLabel(board, range, at)}: ${pipe(
-								shown,
-								Array.map(figure => `${figure.label} ${figure.value}`),
-								Array.join(', ')
-							)}`
-						},
-						scale: {
-							down: {
-								name: 'MCP',
-								scale: Boolean.match(mcpRead, {onFalse: Function.constant('—'), onTrue: () => callsLabel(board.calls)})
+			return BoardPage(
+				h,
+				GatewayHeader(h, screen, marks.mark, shown),
+				[
+					...notices,
+					BoardPanel(
+						h,
+						'chart',
+						MirrorChart(h, {
+							down: chart.down,
+							height: 'clamp(200px, 30dvh, 520px)',
+							label: `AI tokens and MCP calls, last ${range}`,
+							moment: {
+								index: at,
+								text: `${momentLabel(board, range, at)}: ${pipe(
+									shown,
+									Array.map(figure => `${figure.label} ${figure.value}`),
+									Array.join(', ')
+								)}`
 							},
-							up: {
-								name: 'TOKENS',
-								scale: Boolean.match(aiRead, {
-									onFalse: Function.constant('—'),
-									onTrue: () => compactCountOf(board.tokens)
-								})
-							}
-						},
-						slots: board.length,
-						ticks,
-						up: chart.up,
-						watch: state.watch
-					})
-				),
-				empty && BoardNote(h, 'empty', `No usage in the last ${range}`),
-				BoardCells(h, [
-					...Array.map(board.keys, provider => {
-						const use = keyAt(board, at, provider)
-						const color = textOf(provider)
-						return BoardCell(h, {
-							chart: MirrorChart(h, {
-								down: [],
-								height: '48px',
-								label: `${providerName(provider)} tokens`,
-								slots: board.length,
-								ticks: [],
-								up: chart.keys[provider] ?? [],
-								watch: state.watch
-							}),
-							figures: [
-								h.b
-									.key('spend')
-									.style({'--tint': color})
-									.children(Boolean.match(aiRead, {onFalse: Function.constant('—'), onTrue: () => spendLabel(use)})),
-								h.span
-									.key('tokens')
-									.children(Boolean.match(aiRead, {onFalse: Function.constant('—'), onTrue: () => tokensLabel(use)}))
-							],
-							key: `key:${provider}`,
-							name: screen.directory
-								.open(h.button.attr('type', 'button'), 'click', DirectoryPane.cases.Key.make({provider}))
-								.attr('title', providerName(provider))
-								.children(providerName(provider)),
-							tile: LogoTile(h, {source: marks.logos[provider], tint: color})
+							scale: {
+								down: {
+									name: 'MCP',
+									scale: Boolean.match(mcpRead, {
+										onFalse: Function.constant('—'),
+										onTrue: () => callsLabel(board.calls)
+									})
+								},
+								up: {
+									name: 'TOKENS',
+									scale: Boolean.match(aiRead, {
+										onFalse: Function.constant('—'),
+										onTrue: () => compactCountOf(board.tokens)
+									})
+								}
+							},
+							slots: board.length,
+							ticks,
+							up: chart.up,
+							watch: state.watch
 						})
-					}),
-					...Array.map(board.servers, id => {
-						const server = Option.fromNullishOr(named[id])
-						const name = Option.match(server, {onNone: Function.constant<string>(id), onSome: found => found.name})
-						const color = textOf(id)
-						return BoardCell(h, {
-							chart: MirrorChart(h, {
-								down: chart.servers[id] ?? [],
-								height: '48px',
-								label: `${name} calls`,
-								slots: board.length,
-								ticks: [],
-								up: [],
-								watch: state.watch
-							}),
-							figures: [
-								h.b
-									.key('calls')
-									.style({'--tint': color})
-									.children(
-										Boolean.match(mcpRead, {
-											onFalse: Function.constant('—'),
-											onTrue: () => callsLabel(callsAt(board, at, id))
-										})
-									),
-								h.span
-									.key('failed')
-									.children(
-										pipe(
-											server,
-											Option.exists(failing),
-											Boolean.match({onFalse: Function.constant('0 failed'), onTrue: Function.constant('failed')})
+					),
+					empty && BoardNote(h, 'empty', `No usage in the last ${range}`),
+					BoardCells(h, [
+						...Array.map(board.keys, provider => {
+							const use = keyAt(board, at, provider)
+							const color = textOf(provider)
+							const opened = DirectoryPane.cases.Key.make({provider})
+							return BoardCell(h, {
+								chart: MirrorChart(h, {
+									down: [],
+									height: '48px',
+									label: `${providerName(provider)} tokens`,
+									slots: board.length,
+									ticks: [],
+									up: chart.keys[provider] ?? [],
+									watch: state.watch
+								}),
+								figures: [
+									h.b
+										.key('spend')
+										.style({'--tint': color})
+										.children(Boolean.match(aiRead, {onFalse: Function.constant('—'), onTrue: () => spendLabel(use)})),
+									h.span
+										.key('tokens')
+										.children(Boolean.match(aiRead, {onFalse: Function.constant('—'), onTrue: () => tokensLabel(use)}))
+								],
+								key: `key:${provider}`,
+								name: screen.directory
+									.open(RowLink(h, screen.directory.href(opened)), ROW_OPEN, opened)
+									.attr('title', providerName(provider))
+									.children(providerName(provider)),
+								tile: LogoTile(h, {source: marks.logos[provider], tint: color})
+							})
+						}),
+						...Array.map(board.servers, id => {
+							const server = Option.fromNullishOr(named[id])
+							const name = Option.match(server, {onNone: Function.constant<string>(id), onSome: found => found.name})
+							const color = textOf(id)
+							const opened = DirectoryPane.cases.Server.make({id})
+							return BoardCell(h, {
+								chart: MirrorChart(h, {
+									down: chart.servers[id] ?? [],
+									height: '48px',
+									label: `${name} calls`,
+									slots: board.length,
+									ticks: [],
+									up: [],
+									watch: state.watch
+								}),
+								figures: [
+									h.b
+										.key('calls')
+										.style({'--tint': color})
+										.children(
+											Boolean.match(mcpRead, {
+												onFalse: Function.constant('—'),
+												onTrue: () => callsLabel(callsAt(board, at, id))
+											})
+										),
+									h.span
+										.key('failed')
+										.children(
+											pipe(
+												server,
+												Option.exists(failing),
+												Boolean.match({onFalse: Function.constant('0 failed'), onTrue: Function.constant('failed')})
+											)
 										)
-									)
-							],
-							key: `server:${id}`,
-							name: screen.directory
-								.open(h.button.attr('type', 'button'), 'click', DirectoryPane.cases.Server.make({id}))
-								.attr('title', name)
-								.children(name),
-							tile: LogoTile(h, {...markOf(Option.getOrUndefined(server)), symbol: 'link', tint: color})
+								],
+								key: `server:${id}`,
+								name: screen.directory
+									.open(RowLink(h, screen.directory.href(opened)), ROW_OPEN, opened)
+									.attr('title', name)
+									.children(name),
+								tile: LogoTile(h, {...markOf(Option.getOrUndefined(server)), symbol: 'link', tint: color})
+							})
 						})
-					})
-				])
-			])
+					])
+				],
+				marks.sheet
+			)
 		}
 	})
 }

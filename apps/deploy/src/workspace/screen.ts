@@ -1,7 +1,7 @@
-import {Array, Boolean, DateTime, Function, Option, Predicate, String, pipe, Schema} from 'effect'
+import {Array, Boolean, DateTime, Equal, Function, Option, Predicate, String, pipe, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {UiSchema} from 'effect/ui'
+import {Command, UiSchema} from 'effect/ui'
 
 import type {Absent, PaneRead, Press, ToolbarAction} from '@deslop/components/model'
 import {SelectionMotion} from '@deslop/components/navigation'
@@ -9,10 +9,10 @@ import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {timeFrameDuration, DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {DeployRoute, appOf, rangeOf, Operation} from '#reads'
+import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
 
-import {actionsOf, appDetail, freePorts, rowMenu} from '#app-detail/screen.ts'
-import {exposeSheet, reachAction, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
+import {actionsOf, appDetail, freePorts, routeDepth, rowMenu, selectRoute} from '#app-detail/screen.ts'
+import {Refused, exposeSheet, reachAction, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
 import {AppId, ItemId} from '#inventory/contract.ts'
 import {
 	absenceConfirmed,
@@ -30,6 +30,7 @@ import type {InventoryRead} from '#inventory/screen.ts'
 import type {Row} from '#inventory/shared.ts'
 import {MACHINE, loadAverages, machineDetail} from '#machine/screen.ts'
 import {gibOf, historyStatus, restartReason, metricsFields, metricsMessages} from '#metrics/screen.ts'
+import type {AppRead} from '#metrics/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Apps may be out of date'} as const
 
@@ -51,6 +52,8 @@ export const Model = Schema.Struct({
 	...inventoryFields,
 	...metricsFields,
 	admin: Schema.Boolean,
+	// The sheet just closed, kept for the web to draw it out.
+	closed: Schema.Option(Dialog),
 	defaultApp: Schema.Option(ItemId),
 	dialog: Schema.Option(Dialog),
 	effectiveApp: Schema.Option(AppId),
@@ -58,6 +61,8 @@ export const Model = Schema.Struct({
 	implicitDetailVisible: Schema.Boolean,
 	interactiveHistory: Schema.optionalKey(Schema.Literal(true)),
 	logPane: Schema.Boolean,
+	// The hostname a refused Expose was typed with, for the next try at the same port.
+	refused: Schema.Option(Refused),
 	requested: Schema.Array(Acknowledgment),
 	route: DeployRoute,
 	signOutAccount: Schema.UndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)])),
@@ -121,6 +126,16 @@ export function operationError(error: unknown) {
 	return String.String(error)
 }
 
+export function execute(operation: Operation, requested?: Requested) {
+	return pipe(
+		Execute.make({operation}),
+		Command.match({
+			onFailure: error => Message.OperationFailed({error: operationError(error)}),
+			onSuccess: () => Message.OperationDone({requested: Option.fromUndefinedOr(requested)})
+		})
+	)
+}
+
 function withRequest(line: string, request?: string) {
 	if (request === undefined) return line
 	return pipe([line, request], Array.filter(String.isNonEmpty), Array.join(' · '))
@@ -129,6 +144,11 @@ function withRequest(line: string, request?: string) {
 export function missingApp(route: DeployRoute, inventory: InventoryRead) {
 	const id = appOf(route)
 	return id !== undefined && id !== MACHINE && absenceConfirmed(inventory, id)
+}
+
+export function openLogs(model: Model) {
+	if (!model.admin) return Option.none()
+	return Option.filter(model.dialog, Dialog.isAnyOf(['Logs']))
 }
 
 export function tailApp(model: Model) {
@@ -149,9 +169,60 @@ export function tailApp(model: Model) {
 	)
 }
 
+export function selectHistory(
+	current: {
+		readonly appHistory: AppRead
+		readonly defaultApp: Option.Option<ItemId>
+		readonly effectiveApp: Option.Option<AppId>
+	},
+	route: DeployRoute,
+	inventory: InventoryRead,
+	implicitDetailVisible: boolean
+) {
+	const rows = rowsOf(inventory)
+	const defaultApp = pipe(
+		current.defaultApp,
+		Option.filter(id => !absenceConfirmed(inventory, id)),
+		Option.orElse(() =>
+			pipe(
+				rows,
+				Array.findFirst(row => !Option.contains(row.item.scheduled, true)),
+				Option.map(row => row.item.id)
+			)
+		)
+	)
+	const target = appOf(route) ?? Option.getOrUndefined(defaultApp)
+	const effectiveApp = Boolean.match(routeDepth(route) !== undefined && (implicitDetailVisible || isDetail(route)), {
+		onFalse: Option.none,
+		onTrue: () =>
+			pipe(
+				rows,
+				Array.findFirst(row => row.item.id === target),
+				Option.flatMap(row => ownerOf(row.item))
+			)
+	})
+	return {
+		appHistory: pipe(
+			current.effectiveApp,
+			Equal.equals(effectiveApp),
+			Boolean.match({onFalse: () => AsyncResult.initial(), onTrue: () => current.appHistory})
+		),
+		defaultApp,
+		effectiveApp,
+		implicitDetailVisible,
+		inventory
+	}
+}
+
 export function screenOf(model: Model, now: DateTime.Utc) {
 	const snapshot = Option.getOrUndefined(AsyncResult.value(model.inventory))
-	const history = Option.getOrUndefined(AsyncResult.value(model.metrics))
+	const read = Option.getOrUndefined(AsyncResult.value(model.metrics))
+	// While a range just chosen loads, the history of the range left stays on the board.
+	const held = Boolean.match(AsyncResult.isInitial(model.metrics), {
+		onFalse: Function.constUndefined,
+		onTrue: () => model.held
+	})
+	const history = read ?? held?.history
 	const app = Option.getOrUndefined(AsyncResult.value(model.appHistory))
 	const rows = rowsOf(model.inventory)
 	const range = rangeOf(model.route)
@@ -165,6 +236,8 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const historyLoading = AsyncResult.isInitial(model.metrics)
 	const restart = restartReason(app?.restarts ?? [], now)
 	const free = freePorts(rows)
+	const home = Option.liftPredicate(model.route, DeployRoute.isAnyOf(['Home']))
+	const process = Option.getOrUndefined(Option.flatMap(home, route => Option.fromUndefinedOr(route.search.process)))
 	function requested(item: Row['item']) {
 		return pipe(
 			model.requested,
@@ -206,7 +279,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	}))
 	const detail = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(row), value => {
-			const panel = appDetail(value, rows, {free, menu}, now, history, app)
+			const panel = appDetail(value, rows, {free, menu, process}, now, history, app)
 			return {...panel, jobs: Array.map(panel.jobs, annotate), request: requested(value.item)}
 		})
 	)
@@ -214,9 +287,13 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	return {
 		actions: actionsOf(Option.flatMap(Option.fromUndefinedOr(row), menu)),
 		admin: model.admin,
+		appFailed: AsyncResult.isFailure(model.appHistory),
+		appLoading: Option.isSome(model.effectiveApp) && AsyncResult.isInitial(model.appHistory),
 		detail,
-		dialog: Option.getOrUndefined(
-			Option.map(model.dialog, (dialog: Dialog) => {
+		dialog: pipe(
+			model.dialog,
+			Option.orElse(() => model.closed),
+			Option.map((dialog: Dialog) => {
 				const pending = model.executing && Dialog.isAnyOf(['Expose', 'Stop'])(dialog)
 				const actions: readonly ToolbarAction[] = [
 					{disabled: pending, id: 'close', label: 'Close', symbol: 'xmark'},
@@ -227,16 +304,24 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 						Option.toArray
 					)
 				]
-				return Dialog.match(dialog, {
-					Expose: expose => exposeSheet(model.inventory, expose, pending, actions),
-					Failure: failure => failureSheet(failure, pending, actions),
-					Logs: logs => logsSheet(logs, pending, actions),
-					Stop: stop => stopSheet(stop, pending, actions)
-				})
-			})
+				return {
+					...Dialog.match(dialog, {
+						Expose: expose => exposeSheet(model.inventory, expose, pending, actions),
+						Failure: failure => failureSheet(failure, pending, actions),
+						Logs: logs => logsSheet(logs, pending, actions),
+						Stop: stop => stopSheet(stop, pending, actions)
+					}),
+					open: Option.isSome(model.dialog)
+				}
+			}),
+			Option.getOrUndefined
 		),
 		duration: timeFrameDuration(range),
 		historyLoading,
+		historyRange: Boolean.match(read === undefined, {
+			onFalse: Function.constant(range),
+			onTrue: () => held?.range ?? range
+		}),
 		historyStatus: pipe(
 			snapshot,
 			Option.fromUndefinedOr,
@@ -244,6 +329,11 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			Option.flatMap(value => Option.fromUndefinedOr(historyStatus(model, value))),
 			Option.getOrUndefined
 		),
+		// The link a row or process opens: the route Select goes to.
+		href: (target: ItemId, track?: string) =>
+			Option.getOrUndefined(
+				Option.map(home, route => DeployRoute.Home.href({search: selectRoute(route, target, rows, track).search}))
+			),
 		id,
 		interactiveHistory: model.interactiveHistory === true,
 		inventoryFailed: Option.contains(inventoryState, 'failed'),

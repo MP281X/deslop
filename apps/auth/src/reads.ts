@@ -148,14 +148,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			if (rows === undefined) return undefined
 			return {people: Array.filter(rows, person => person.role !== 'Waiting'), viewer: Struct.omit(viewer, ['signOut'])}
 		},
-		{
-			admin: true,
-			route: (route, copy) => {
-				const person = selectedOf(route)
-				if (!isHome(route) || !Array.some(copy.people, row => row.id === person)) return AuthRoute.Home({search: {}})
-				return AuthRoute.Home({search: {pane: route.search.pane, person}})
-			}
-		}
+		{admin: true}
 	)
 	return {
 		account: saved.read(account, (copy, signOut) => ({...copy.viewer, signOut})),

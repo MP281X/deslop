@@ -17,11 +17,11 @@ struct SaveActivity: Widget {
           progress.details.padding(.horizontal, 8)
         }
       } compactLeading: {
-        Text("S").font(.headline)
+        StashMark(size: 22)
       } compactTrailing: {
         progress.trailing
       } minimal: {
-        Text("S").font(.headline)
+        StashMark(size: 20)
       }
       .widgetURL(noteURL(context.state.noteId))
     }
@@ -32,13 +32,26 @@ struct SaveActivity: Widget {
   }
 }
 
+// The Stash mark on the neutral tile every logo sits on.
+private struct StashMark: View {
+  let size: CGFloat
+
+  var body: some View {
+    RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+      .fill(Color(white: 0.17))
+      .frame(width: size, height: size)
+      .overlay { Image("StashMark").resizable().interpolation(.none).padding(size * 0.1) }
+      .accessibilityLabel("Stash")
+  }
+}
+
 private struct SaveProgress {
   let state: SaveActivityAttributes.ContentState
 
   var details: some View {
     VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 6) {
-        Text("S").fontWeight(.bold)
+        StashMark(size: 22)
         Text(heading).fontWeight(.semibold).lineLimit(1)
       }
       .font(.subheadline)
@@ -49,10 +62,14 @@ private struct SaveProgress {
       if !action.isEmpty {
         Text(action).font(.footnote).lineLimit(1)
       }
-      if state.status == .organizing, let elapsed = state.elapsed, let total = state.total, total > 0 {
-        ProgressView(value: min(elapsed, total), total: total)
-          .tint(.white)
-          .accessibilityLabel("Transcription progress")
+      if state.status == .organizing {
+        if let elapsed = state.elapsed, let total = state.total, total > 0 {
+          ProgressView(value: min(elapsed, total), total: total)
+            .tint(.white)
+            .accessibilityLabel("Transcription progress")
+        } else {
+          ProgressView().progressViewStyle(.linear).tint(.white).accessibilityLabel("Saving")
+        }
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)

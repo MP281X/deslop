@@ -24,22 +24,10 @@ function inlineText(content: readonly Markdown.Inline[]): string {
 	)
 }
 
-// Keep task markers in the original note text on both hosts; the native list drawing has no checked state.
-function hasTask(block: Markdown.Block): boolean {
-	if (Predicate.isTagged(block, 'List')) {
-		return Array.some(block.items, item => Option.isSome(item.checked) || Array.some(item.blocks, hasTask))
-	}
-	return (
-		(Predicate.isTagged(block, 'Blockquote') || Predicate.isTagged(block, 'Island')) &&
-		Array.some(block.blocks, hasTask)
-	)
-}
-
 export function parseBody(body: string) {
-	return pipe(
+	return Result.map(
 		Result.try({catch: Function.identity, try: () => MarkdownParser.parseMarkdown(webLinksOnly(body))}),
-		Result.filterOrFail(document => !Array.some(document.blocks, hasTask), Function.constVoid),
-		Result.map(document => {
+		document => {
 			const index = Option.getOrUndefined(
 				Array.findFirstIndex(
 					document.blocks,
@@ -80,6 +68,6 @@ export function parseBody(body: string) {
 					...Array.drop(document.blocks, index + 2)
 				] satisfies readonly Markdown.Block[]
 			}
-		})
+		}
 	)
 }

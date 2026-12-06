@@ -405,6 +405,8 @@ export type RowOptions<Content> = {
 	active: boolean
 	actions?: RowActions | Absent
 	cover?: Content | Absent
+	// The web draws the row as a link to this URL: a click opens it in place through `select`, and a modified click or the browser's menu opens or copies it.
+	href?: string | Absent
 	// An image source drawn before the overline's text.
 	logo?: string | Absent
 	mono?: boolean | Absent
@@ -428,6 +430,8 @@ export type SheetOptions<Content> = {
 }
 
 export type LayoutOptions<Content> = {
+	// The web's hard header, which stays above the content.
+	header?: Content | Absent
 	title?: string | Absent
 	toolbar?: ToolbarOptions | Absent
 	sheet?: SheetOptions<Content> | Absent
@@ -446,6 +450,10 @@ export function paneChildren<Leaf>(content?: PaneContent<Leaf>): readonly Leaf[]
 
 // A refresh that failed while the old data stays shown: the notice's text and the press that tries again.
 export type Stale = {text: string; retry: Press}
+
+// The keyboard a field's text calls for: a decimal number's, or a web address's.
+export type Keyboard = typeof Keyboard.Type
+const Keyboard = Schema.Literals(['decimal', 'url'])
 
 export type ReadState = typeof ReadState.Type
 const ReadState = Schema.Literals(['ready', 'loading'])
@@ -544,6 +552,8 @@ export type ToolbarMenuItem = {
 	checked?: boolean | Absent
 	destructive?: boolean | Absent
 	disabled?: boolean | Absent
+	// A place the web opens in a new tab, drawn as a link so the browser can copy it, never as a command.
+	href?: string | Absent
 	// Drawn only in a toolbar's menu when the toolbar has folded its controls into it.
 	overflow?: boolean | Absent
 	// Opt in only at an executable leaf.
@@ -555,6 +565,8 @@ export type ToolbarAction = {
 	id: string
 	label: string
 	disabled?: boolean | Absent
+	// A place the web opens in a new tab, drawn as a link so the browser can copy it, never as a command.
+	href?: string | Absent
 	menu?: readonly ToolbarMenuItem[] | Absent
 	palette?: ToolbarMenuItem['palette']
 	// Shown only while the list isn't beside the detail, as it repeats the list's rows.

@@ -4,6 +4,9 @@ import {clockIn} from '@deslop/runtime/shared/format'
 
 import type {Flight, FlightList, FlightTracking, Place, Traveller, TravelTime} from './contract.ts'
 
+// The trips offered for the way to an airport, in minutes.
+const TRAVEL_CHOICES = [30, 35, 45, 60, 90, 120, 150, 180]
+
 export const HOUR = Duration.hours(1)
 
 export function isBooked(traveller: Traveller) {
@@ -101,7 +104,9 @@ export function arrivalClockOf(flight: Flight) {
 // Soonest first, live delays included.
 export const byDeparture = Order.mapInput(DateTime.Order, departureOf)
 
+// An imported number can already carry the airline's code: "BA178" stays, "178" becomes "BA 178".
 export function titleOf(flight: Flight) {
+	if (String.startsWith(flight.number, flight.airlineCode)) return flight.number
 	return `${flight.airlineCode} ${flight.number}`
 }
 
@@ -339,13 +344,19 @@ export function rideTo(place: Place) {
 	)
 }
 
-// The trips offered for the way to an airport, in minutes.
-export const TRAVEL_CHOICES = [30, 35, 45, 60, 90, 120, 150, 180]
-
 export function travelLabel(minutes: number) {
 	const hours = Math.floor(minutes / 60)
 	const rest = Number.remainder(minutes, 60)
 	if (hours === 0) return `${rest} min`
 	if (rest === 0) return `${hours} h`
 	return `${hours} h ${rest} min`
+}
+
+// The times to choose from, the saved one among them whatever it is.
+export function travelOptions(saved?: number) {
+	return pipe(
+		Array.dedupe([...TRAVEL_CHOICES, ...Option.toArray(Option.fromUndefinedOr(saved))]),
+		Array.sort(Number.Order),
+		Array.map(minutes => ({checked: minutes === saved, label: travelLabel(minutes), minutes}))
+	)
 }

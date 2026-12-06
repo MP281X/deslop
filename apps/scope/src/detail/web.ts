@@ -3,7 +3,6 @@ import {Array, Boolean, Option, pipe} from 'effect'
 import type {Html} from 'effect/ui/html'
 
 import {colors, styles} from '@deslop/components/styles'
-import {webStyle} from '@deslop/components/web'
 
 import type {ScopeScreen} from '#app'
 
@@ -34,7 +33,7 @@ function logs(
 	title: string,
 	page: ReturnType<typeof logRows>
 ) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.previous) return []
+	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.previous && !page.loading) return []
 	const content = ui.view(host, {key: title}, [
 		...Array.map(page.entries, log =>
 			ui.view(host, {key: log.id, style: ROW}, [
@@ -52,6 +51,10 @@ function logs(
 				])
 			])
 		),
+		...Boolean.match(page.loading, {
+			onFalse: Array.empty,
+			onTrue: () => [host.progress.key('loading').attr('aria-label', `Loading ${title}`)]
+		}),
 		...Boolean.match(page.previous, {
 			onFalse: Array.empty,
 			onTrue: () => [
@@ -112,9 +115,14 @@ export function waterfallView(host: Html.H<never>, screen: ScopeScreen, ui: WebU
 
 export function fieldsView(host: Html.H<never>, screen: ScopeScreen, ui: WebUi) {
 	if (screen.detail.state !== 'ready') return undefined
+	const detail = screen.detail
 	return [
-		...Option.match(screen.detail.span, {
-			onNone: Array.empty,
+		...Option.match(detail.span, {
+			onNone: () =>
+				Boolean.match(screen.inspecting && !detail.spanMissing && !screen.diagnosticFailure, {
+					onFalse: Array.empty,
+					onTrue: () => [host.progress.key('span').attr('aria-label', 'Loading span')]
+				}),
 			onSome: found => [
 				...Option.match(found.failure, {
 					onNone: Array.empty,
@@ -138,50 +146,35 @@ export function fieldsView(host: Html.H<never>, screen: ScopeScreen, ui: WebUi) 
 						ui.section(
 							host,
 							'Attributes',
-							ui.view(
-								host,
-								{key: 'attributes'},
-								Array.map(found.fields, (field, index) => {
-									const value = {...CODE, ...styles.line, color: colors.secondary, textAlign: 'right'} as const
-									return ui.view(host, {key: field.id}, [
-										...Boolean.match(index === 0, {
-											onFalse: () => [
-												ui.view(
-													host,
-													{decorative: true, style: {backgroundColor: colors.rule, height: 0.5, marginInline: 16}},
-													[]
+							host.dl
+								.key('attributes')
+								.class('design-facts')
+								.children(
+									Array.map(found.fields, field =>
+										host.div
+											.key(field.id)
+											.children(
+												host.dt.class('design-caption').children(field.label),
+												host.dd.children(
+													Option.match(Option.fromUndefinedOr(field.url), {
+														onNone: () => field.value,
+														onSome: url =>
+															host.a.attrs({href: url, rel: 'noreferrer', target: '_blank'}).children(field.value)
+													})
 												)
-											],
-											onTrue: Array.empty
-										}),
-										ui.view(host, {style: {...ROW, flexWrap: 'wrap', rowGap: 4}}, [
-											ui.view(host, {style: {flexBasis: 200, flexGrow: 1, flexShrink: 1, minWidth: 0}}, [
-												ui.text(host, {...CODE, ...styles.line, color: colors.ink}, field.label)
-											]),
-											ui.view(host, {style: {flexBasis: 270, flexGrow: 1.35, flexShrink: 1, minWidth: 0}}, [
-												Option.match(Option.fromUndefinedOr(field.url), {
-													onNone: () => ui.text(host, value, field.value),
-													onSome: url =>
-														host.a
-															.attrs({href: url, rel: 'noreferrer', target: '_blank'})
-															.style(webStyle(value))
-															.children(field.value)
-												})
-											])
-										])
-									])
-								})
-							)
+											)
+									)
+								)
 						)
 					]
 				})
 			]
 		}),
-		...Boolean.match(screen.detail.spanMissing, {
+		...Boolean.match(detail.spanMissing, {
 			onFalse: Array.empty,
 			onTrue: () => [ui.notice(host, 'No kept span has this locator')]
 		}),
-		...logs(host, screen, ui, 'span', 'Logs', screen.detail.spanLogs),
-		...logs(host, screen, ui, 'trace', 'Trace logs', screen.detail.logs)
+		...logs(host, screen, ui, 'span', 'Logs', detail.spanLogs),
+		...logs(host, screen, ui, 'trace', 'Trace logs', detail.logs)
 	]
 }

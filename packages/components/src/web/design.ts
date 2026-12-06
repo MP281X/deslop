@@ -132,7 +132,75 @@ export function Icon<M>(h: Html.H<M>, name: SymbolName, size: number) {
 		})
 }
 
-// The popover under a menu: each item is its symbol and label, destructive ones in red after a separator.
+// A menu's items: each is its symbol and label, destructive ones in red after a separator.
+export function menuItems<M>(
+	h: Html.H<M>,
+	options: {choose: ToolbarOptions['choose']; items: readonly ToolbarMenuItem[]}
+) {
+	return Array.flatMap(options.items, (item, index) => {
+		// A command and a link look alike: the symbol, then the label taking the row.
+		const look = {
+			...control,
+			backgroundColor: 'transparent',
+			gap: '8px',
+			justifyContent: 'flex-start',
+			textAlign: 'start',
+			width: '100%'
+		}
+		const content = [
+			item.symbol !== undefined && Icon(h, item.symbol, ICON_SIZE),
+			h.span.style({flex: '1', minWidth: '0', overflowWrap: 'anywhere'}).children(actionLabel(item.label))
+		]
+		return [
+			item.destructive === true &&
+				options.items[index - 1]?.destructive !== true &&
+				index > 0 &&
+				h.div
+					.key(`${item.id}-separator`)
+					.attr('role', 'separator')
+					.style({backgroundColor: colors.rule, height: '1px', margin: '4px 6px'}),
+			Option.match(Option.fromUndefinedOr(item.href), {
+				onNone: () =>
+					options.choose(
+						Button(h, {props: {disabled: item.disabled}})
+							.key(item.id)
+							.class('design-menu-item')
+							.attrs({
+								'aria-pressed': pipe(
+									Option.fromUndefinedOr(item.checked),
+									Option.map(checked => `${checked}` as const),
+									Option.getOrUndefined
+								),
+								...(item.overflow === true && {'data-overflow': ''})
+							})
+							.style({
+								...look,
+								color: Boolean.match(item.destructive === true, {
+									onFalse: Function.constant(colors.ink),
+									onTrue: Function.constant(colors.error)
+								})
+							})
+							.children(...content, item.checked === true && Icon(h, 'checkmark', ICON_SIZE)),
+						'click',
+						() =>
+							Boolean.match(
+								item.disabled === true || Array.countBy(options.items, other => other.id === item.id) !== 1,
+								{onFalse: () => item.id, onTrue: Function.constUndefined}
+							)
+					),
+				onSome: href =>
+					h.a
+						.key(item.id)
+						.class('design-menu-item')
+						.attrs({href, rel: 'noreferrer', target: '_blank'})
+						.style({...look, alignItems: 'center', boxSizing: 'border-box', display: 'flex', textDecoration: 'none'})
+						.children(content)
+			})
+		]
+	})
+}
+
+// The popover under a menu.
 export function Menu<M>(
 	h: Html.H<M>,
 	options: {choose: ToolbarOptions['choose']; id?: string; items: readonly ToolbarMenuItem[]; label: string}
@@ -141,53 +209,7 @@ export function Menu<M>(
 		.class('design-menu')
 		.attrs({'aria-label': options.label, id: options.id, role: 'group'})
 		.onMount(NavigateMenu({}))
-		.children(
-			Array.flatMap(options.items, (item, index) => [
-				item.destructive === true &&
-					options.items[index - 1]?.destructive !== true &&
-					index > 0 &&
-					h.div
-						.key(`${item.id}-separator`)
-						.attr('role', 'separator')
-						.style({backgroundColor: colors.rule, height: '1px', margin: '4px 6px'}),
-				options.choose(
-					Button(h, {props: {disabled: item.disabled}})
-						.key(item.id)
-						.class('design-menu-item')
-						.attrs({
-							'aria-pressed': pipe(
-								Option.fromUndefinedOr(item.checked),
-								Option.map(checked => `${checked}` as const),
-								Option.getOrUndefined
-							),
-							...(item.overflow === true && {'data-overflow': ''})
-						})
-						.style({
-							...control,
-							backgroundColor: 'transparent',
-							color: Boolean.match(item.destructive === true, {
-								onFalse: Function.constant(colors.ink),
-								onTrue: Function.constant(colors.error)
-							}),
-							gap: '8px',
-							justifyContent: 'flex-start',
-							textAlign: 'start',
-							width: '100%'
-						})
-						.children(
-							item.symbol !== undefined && Icon(h, item.symbol, ICON_SIZE),
-							h.span.style({flex: '1', minWidth: '0', overflowWrap: 'anywhere'}).children(actionLabel(item.label)),
-							item.checked === true && Icon(h, 'checkmark', ICON_SIZE)
-						),
-					'click',
-					() =>
-						Boolean.match(item.disabled === true || Array.countBy(options.items, other => other.id === item.id) !== 1, {
-							onFalse: () => item.id,
-							onTrue: Function.constUndefined
-						})
-				)
-			])
-		)
+		.children(menuItems(h, options))
 }
 
 export function ControlButton<M>(h: Html.H<M>, disabled: boolean | Absent, destructive?: boolean) {
@@ -301,9 +323,27 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 							)
 						)
 				}
+				// The header draws every action as its glyph, a menu's too.
 				const symbol = Option.getOrUndefined(
-					Option.liftPredicate(action.symbol, () => icons && action.menu === undefined)
+					Option.liftPredicate(action.symbol, () => icons && (action.menu === undefined || scope === 'header'))
 				)
+				if (action.href !== undefined && action.menu === undefined) {
+					return h.a
+						.key(action.id)
+						.class(
+							'design-control design-icon-control',
+							symbol !== undefined && 'design-toolbar-symbol',
+							folds && 'design-toolbar-folded'
+						)
+						.attrs({
+							'aria-label': actionLabel(action.label),
+							href: action.href,
+							rel: 'noreferrer',
+							target: '_blank',
+							title: actionLabel(action.label)
+						})
+						.children(optionalChild(symbol, name => Icon(h, name, ICON_SIZE)) ?? actionLabel(action.label))
+				}
 				const button = Button(h, {props: {disabled: action.disabled}})
 					.class('design-control design-icon-control', symbol !== undefined && 'design-toolbar-symbol')
 					.attrs({'aria-label': actionLabel(action.label), title: actionLabel(action.label)})
@@ -340,9 +380,13 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 		)
 }
 
-function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>>) {
-	if (!options.open) return undefined
-	const dialog = h.dialog.modal(true).on('cancel', Function.constUndefined, {preventDefault: 'always'})
+// A sheet over another is drawn inside the lower one's body, so the lower stays open under it.
+export function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>>) {
+	// A closed sheet stays drawn, so closing can ease out as opening rose in. A backdrop click asks to cancel, as Escape does.
+	const dialog = h.dialog
+		.modal(options.open)
+		.attr('closedby', 'any')
+		.on('cancel', Function.constUndefined, {preventDefault: 'always'})
 
 	return Boolean.match(options.pending === true, {
 		onFalse: () => options.dismiss(dialog, 'cancel'),
@@ -356,6 +400,7 @@ function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>>) {
 			borderRadius: '0',
 			boxSizing: 'border-box',
 			color: colors.ink,
+			display: undefined,
 			fontFamily: FONT,
 			height: pipe(
 				Option.fromUndefinedOr(options.height),
@@ -378,16 +423,20 @@ function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>>) {
 		)
 }
 
-export function Toolbar<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
-	return toolbarView(h, toolbar, 'screen', 'Actions') ?? h.div.attr('hidden', '')
+// The actions as cells of the hard header.
+export function HeaderActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
+	return toolbarView(h, toolbar, 'header', 'Actions', true)
 }
 
-function sidebarToggle<M>(h: Html.H<M>, parts: ListParts) {
+function sidebarToggle<M>(h: Html.H<M>, parts: ListParts, glyph = false) {
 	const toggle = parts
 		.toggleList(Button(h), 'click')
 		.class('design-control design-icon-control')
 		.attrs({'aria-label': parts.listAction, 'aria-pressed': `${!parts.listHidden}`, title: parts.listAction})
-		.children(Icon(h, 'sidebar.left', ICON_SIZE), parts.listAction)
+		.children(
+			Icon(h, 'sidebar.left', ICON_SIZE),
+			Boolean.match(glyph, {onFalse: Function.constant(parts.listAction), onTrue: Function.constUndefined})
+		)
 	// Pressing it moves it between the pane docks, so the new one takes focus.
 	if (!parts.focusToggle) return toggle
 	return toggle.onMount(FocusNode({}))
@@ -446,7 +495,7 @@ export function Layout<M, R>(
 			h.div
 				.class('design-dock design-list-dock design-workspace-bar')
 				.children(paneTitle<M, R>(h, {title: options.title}, true, stale)),
-		options.toolbar !== undefined && Toolbar(h, options.toolbar),
+		options.toolbar !== undefined && (toolbarView(h, options.toolbar, 'screen', 'Actions') ?? h.div.attr('hidden', '')),
 		options.content,
 		options.sheet !== undefined && Sheet<M, R>(h, options.sheet),
 		ActionPalette(h, [...toolbarCommands(options.toolbar, 'screen'), ...(options.commands ?? [])])
@@ -561,7 +610,11 @@ export type TabbedListOptions<C> = SearchableListOptions<C> & {
 	detailBarStart?: PaneLeaf<C>
 	detailBarEnd?: PaneLeaf<C>
 	detailFooter?: PaneLeaf<C>
+	// The app's hard header, which holds the list's sidebar toggle (its back button once a detail fills the screen), search and actions as cells, so the list below holds only rows.
+	header?: (cells: HeaderCells<C>) => PaneLeaf<C>
 }
+
+export type HeaderCells<C> = {search: C | Absent; toggle: C | Absent; toolbar: ToolbarOptions | Absent}
 
 function railChildren<C>(rail: PaneRail<C>, active: boolean) {
 	return paneChildren(rail.content ?? Option.getOrUndefined(Option.liftPredicate(rail.empty, () => active)))
@@ -570,6 +623,7 @@ function railChildren<C>(rail: PaneRail<C>, active: boolean) {
 export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.Input<M, R>>) {
 	const detailLayout = detailState(options)
 	const shelf = options.list
+	const hard = options.header !== undefined
 	const persistentBar = options.workspaceBar === 'always'
 	const rail = shelf.rail
 	const listResize = options.resizeList
@@ -626,6 +680,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 	}
 
 	function search(parts: ListParts, bar: boolean) {
+		if (hard) return undefined
 		// A narrow persistent bar has no room for it beside the title and actions.
 		if (bar !== (fullBar(parts) && (parts.wide || !persistentBar)) || (persistentBar && listOffscreen(parts))) {
 			return undefined
@@ -644,25 +699,29 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 
 	function backInBar(parts: ListParts) {
 		return (
+			!hard &&
 			detailLayout.opened &&
 			parts.detailVisible &&
 			(options.backInWorkspaceBar === 'always' || (options.backInWorkspaceBar === 'compact' && !parts.wide))
 		)
 	}
 
-	function backButton() {
+	function backButton(glyph = false) {
 		return options.selection
 			.back(Button(h), 'click')
 			.class('design-control design-back')
 			.attr('aria-label', 'Back')
 			.children(
 				Icon(h, 'chevron.left', ICON_SIZE),
-				Boolean.match(persistentBar, {onFalse: () => shelf.title, onTrue: Function.constant('Back')})
+				Boolean.match(glyph, {
+					onFalse: () => Boolean.match(persistentBar, {onFalse: () => shelf.title, onTrue: Function.constant('Back')}),
+					onTrue: Function.constUndefined
+				})
 			)
 	}
 
 	function dock(parts: ListParts, bar: boolean) {
-		if (fullBar(parts) !== bar) return undefined
+		if (hard || fullBar(parts) !== bar) return undefined
 		const toolbar = toolbarView(h, shelf.toolbar, 'list', `${shelf.title} list actions`, options.listActionIcons)
 		// A wide screen keeps the detail's column even with no detail to draw; the toggle can wait for one.
 		const toggle =
@@ -684,6 +743,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 
 	const listDrawing = {
 		actionDock(parts: ListParts) {
+			if (hard) return 'header'
 			if (fullBar(parts) || !listOffscreen(parts)) return 'list'
 			if (hiddenShelf(parts) && parts.detailVisible) return 'hidden-list'
 			return undefined
@@ -883,7 +943,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 				onSome: panel => {
 					// The dock survives the detail body. Its actions must not outlive the item they act on.
 					const detailToolbar = toolbarView(h, detailToolbarOptions, 'detail', 'Detail actions')?.key(toolbarKey)
-					const shelfAtDetail = hiddenShelf(parts)
+					const shelfAtDetail = hiddenShelf(parts) && !hard
 					const listActions =
 						shelfAtDetail && toolbarView(h, shelf.toolbar, 'hidden-list', `${shelf.title} list actions`)
 					return h.div
@@ -910,6 +970,11 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 						options.detailBarEnd === undefined &&
 						options.detailFooter === undefined &&
 						panel.state.state !== 'loading'
+					// The header holds Back wherever the detail fills the screen.
+					const backBar = Boolean.match(hard, {
+						onFalse: () => backInDetail || bareDetail,
+						onTrue: () => bareDetail && !backInDetail
+					})
 					const withFields = showsRail(parts, panel.rail)
 					const keptRows = Boolean.match(options.keepListBodyVisible === true && listOffscreen(parts), {
 						onFalse: () => [],
@@ -939,7 +1004,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 						.children(
 							detailLayout.opened &&
 								!backInBar(parts) &&
-								(backInDetail || bareDetail) &&
+								backBar &&
 								h.div
 									.key('back')
 									.class('design-back-bar', parts.wide && !bareDetail && 'design-back-folded')
@@ -995,11 +1060,28 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 			})
 			return parts
 				.watch(
-					frame(h).class('design-workspace-frame', options.region !== undefined && 'design-regions'),
+					frame(h).class(
+						'design-workspace-frame',
+						options.region !== undefined && 'design-regions',
+						hard && 'design-hard-frame'
+					),
 					WatchWorkspace({})
 				)
 				.children(
 					dock(parts, true),
+					options.header?.({
+						search: optionalChild(options.search, value => Search(h, value)),
+						// A detail that fills the screen is left by Back, else the list's pane is shown or hidden.
+						toggle: Boolean.match(detailLayout.opened && backInDetail, {
+							onFalse: () =>
+								Boolean.match(options.detail !== undefined && parts.showSidebar, {
+									onFalse: Function.constUndefined,
+									onTrue: () => sidebarToggle(h, parts, true)
+								}),
+							onTrue: () => backButton(true)
+						}),
+						toolbar: shelf.toolbar
+					}),
 					optionalChild(options.tabs, value => Tabs(h, value)),
 					h.div
 						.attr('aria-hidden', 'true')
