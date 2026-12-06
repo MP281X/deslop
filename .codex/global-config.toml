@@ -30,11 +30,6 @@ apps = false
 plugins = false
 goals = false
 
-# Threads run without approval prompts, so an MCP tool that asks for approval is rejected.
-[mcp_servers.gateway]
-url = "https://gateway.mp281x.xyz/mcp"
-default_tools_approval_mode = "approve"
-
 [[hooks.SessionStart]]
 [[hooks.SessionStart.hooks]]
 type = "command"
