@@ -284,6 +284,8 @@ struct SplitColumnSet: ViewModifier {
           sizeClass = .compact
         }
       }
+      // Unseen until then, so the first frame shown has its columns side by side, and its title and bars stay where they are.
+      .opacity(configured ? 1 : 0)
       .background(SplitColumn(width: width, onConfigured: { configured = true }).accessibilityHidden(true))
   }
 }

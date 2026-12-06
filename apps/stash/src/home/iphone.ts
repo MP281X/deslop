@@ -36,7 +36,6 @@ import {chartOf, mark} from './screen.ts'
 import type {noteRow} from './screen.ts'
 
 import {Thumbnail} from '#media/iphone.ts'
-import type {TagPage} from '#rules/screen.ts'
 
 const CHART_HEIGHT = 150
 // The legend's tags to a line.
@@ -132,7 +131,7 @@ export function StashPhone(
 	h: PhoneHost,
 	screen: StashScreen,
 	scheme: Scheme,
-	detail: (page: TagPage) => Native.NoTextInput<never>
+	detail: (page: NonNullable<StashScreen['detail']>) => Native.NoTextInput<never>
 ) {
 	const ui = nativeComponents<never>({hue: hues.stash, scheme, system})
 	const problem = shellProblem(h, ui, screen)
@@ -382,11 +381,16 @@ export function StashPhone(
 						}),
 						state
 					),
-				Option.match(Option.fromUndefinedOr(screen.tag), {
-					onNone: () => unavailable(system, 'Choose a rule to open its tag', undefined, undefined, 'text.book.closed'),
+				// Until the feed or the notes name a tag, the open Duo's second pane waits on them.
+				Option.match(Option.fromUndefinedOr(screen.detail), {
+					onNone: () => {
+						if (screen.failed) return failed(system, 'Couldn’t load rules', screen.retry)
+						if (screen.home.feedLoading || screen.home.loading) return loading(system)
+						return unavailable(system, 'No rules yet', undefined, undefined, 'text.book.closed')
+					},
 					onSome: detail
 				}),
-				{accent: systemColor(scheme, 3), detailTitle: screen.tag?.title, duoArtwork: mark, list: screen.toolbar}
+				{accent: systemColor(scheme, 3), detailTitle: screen.detail?.title, duoArtwork: mark, list: screen.toolbar}
 			)
 	})
 	return h.view

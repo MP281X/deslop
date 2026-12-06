@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Boolean, DateTime, Function, Option, Order, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -48,6 +48,33 @@ type Step = Component.Step<Model, Message, never>
 
 const isTag = StashRoute.isAnyOf(['Tag'])
 
+// The tag whose page the detail pane shows: the one chosen, else the one the feed changed last, else the newest note's, so the open Duo's second screen is never empty.
+function shownTag(model: Model) {
+	return (
+		tagOf(model.route) ??
+		Array.match(valueOf(model.feed), {
+			onEmpty: () =>
+				pipe(
+					valueOf(model.notes),
+					Array.findFirst(note => Array.isReadonlyArrayNonEmpty(note.tags)),
+					Option.flatMap(note => Array.head(note.tags)),
+					Option.getOrUndefined
+				),
+			onNonEmpty: changes =>
+				Array.max(
+					changes,
+					Order.mapInput(DateTime.Order, change => change.createdAt)
+				).tag
+		})
+	)
+}
+
+// A different tag's page starts unread, with no citation open.
+function showing(model: Model, next: Model) {
+	if (shownTag(next) === shownTag(model)) return next
+	return {...next, citing: undefined, page: AsyncResult.initial()} satisfies Model
+}
+
 function start($: Step, action: Action) {
 	if ($.model.pending) return $.model
 	return $.evolve({pending: true, problem: undefined}).run(
@@ -72,6 +99,7 @@ const Screen = Component.define({
 		const notes = valueOf(model.notes)
 		const query = String.trim(model.search.text)
 		const tag = tagOf(model.route)
+		const shown = shownTag(model)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
 		const loading = AsyncResult.isInitial(model.notes)
 		// A read the page stands on that failed with nothing to show: the notes, and the feed on the home or the rules on a tag's page.
@@ -86,10 +114,18 @@ const Screen = Component.define({
 			// A rule's citation lists the notes it cites, or hides them again.
 			cite: p.part((el, event: string, key: string) => el.on(event, Message.Cite({key}))),
 			clearSearch: p.part((el, event: string) => el.on(event, Message.ClearSearch())),
+			// The page the detail pane shows, the chosen tag's or the newest, and whether its reads failed with nothing to show.
+			detail: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(shown), found => ({
+					...tagPage(AsyncResult.value(model.page), notes, found, now, model.citing),
+					failed: Option.contains(readState([model.notes, model.page]), 'failed')
+				}))
+			),
 			failed,
 			home: {
 				failed: Array.map(failedOf(notes), note => noteRow(note, now)),
 				feed: feedOf(valueOf(model.feed), range, now),
+				feedLoading: AsyncResult.isInitial(model.feed),
 				loading,
 				notes,
 				range,
@@ -166,7 +202,7 @@ const Screen = Component.define({
 			Option.isSome(AsyncResult.value($.model.account)) &&
 			!(AsyncResult.isFailure($.model.account) && isDeniedCause($.model.account.cause))
 		const query = String.trim($.model.search.text)
-		const tag = tagOf($.model.route)
+		const tag = shownTag($.model)
 		return [
 			Router.subscription(StashRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
@@ -251,8 +287,8 @@ const Screen = Component.define({
 		ClipboardAccepted: ($, input) =>
 			start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: input.input})),
 		Dropped: ($, input) => $.run(Command.map(ReadPaste.make({offer: input.offer}), Message.Pasted)),
-		Feed: ($, input) => $.evolve({feed: input.result}),
-		Notes: ($, input) => $.evolve({notes: input.result}),
+		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),
+		Notes: ($, input) => $.set(showing($.model, {...$.model, notes: input.result})),
 		Open: ($, input) => {
 			if (!Schema.is(TagName)(input.id) || tagOf($.model.route) === input.id) return $.model
 			const route = StashRoute.Tag({params: {tag: input.id}, search: {range: rangeOf($.model.route)}})
@@ -266,7 +302,7 @@ const Screen = Component.define({
 			)
 		},
 		Page: ($, input) => {
-			if (tagOf($.model.route) !== input.tag) return $.model
+			if (shownTag($.model) !== input.tag) return $.model
 			return $.evolve({page: input.result})
 		},
 		Paste: $ => $.run(Command.map(ReadPaste.make({}), Message.Pasted)),
@@ -276,12 +312,7 @@ const Screen = Component.define({
 		},
 		Refused: ($, input) => $.evolve({refused: input.refused}),
 		Route: ($, input) => {
-			const same = tagOf(input.route) === tagOf($.model.route)
-			const next = $.evolve({
-				citing: Boolean.match(same, {onFalse: Function.constUndefined, onTrue: () => $.model.citing}),
-				page: Boolean.match(same, {onFalse: () => AsyncResult.initial(), onTrue: () => $.model.page}),
-				route: input.route
-			})
+			const next = $.set(showing($.model, {...$.model, route: input.route}))
 			return slide(next, isTag, $.model.route, input.route)
 		},
 		Run: ($, input) => start($, input.action),

@@ -1,5 +1,6 @@
 import Charts
 import SwiftUI
+import UIKit
 
 struct MirrorBarValue {
   let x: Double
@@ -27,7 +28,6 @@ struct MirrorChart: View {
   let select: (Int) -> Void
   @State private var taps = 0
   @State private var scrub: Double?
-  @State private var dragged = false
 
   private var slot: Int? {
     scrub.map { min(slots - 1, max(0, Int($0.rounded()))) }
@@ -91,26 +91,54 @@ struct MirrorChart: View {
     .chartOverlay { proxy in
       GeometryReader { geo in
         Rectangle().fill(.clear).contentShape(Rectangle())
+          .gesture(
+            AcrossPan(
+              moved: { x in scrub = position(of: x, proxy: proxy, geo: geo) },
+              ended: { scrub = nil }
+            )
+          )
           .simultaneousGesture(
-            DragGesture(minimumDistance: scrubs ? 6 : 0)
-              .onChanged { drag in
-                if !dragged, abs(drag.translation.width) > 6, abs(drag.translation.width) > abs(drag.translation.height) {
-                  dragged = true
-                }
-                if dragged { scrub = position(of: drag.location.x, proxy: proxy, geo: geo) }
-              }
-              .onEnded { drag in
-                if !scrubs, !dragged, abs(drag.translation.width) < 6, abs(drag.translation.height) < 6, let at = position(of: drag.location.x, proxy: proxy, geo: geo) {
-                  taps += 1
-                  select(min(slots - 1, max(0, Int(at.rounded()))))
-                }
-                dragged = false
-                scrub = nil
-              }
+            SpatialTapGesture().onEnded { tap in
+              guard let at = position(of: tap.location.x, proxy: proxy, geo: geo) else { return }
+              taps += 1
+              select(min(slots - 1, max(0, Int(at.rounded()))))
+            },
+            including: scrubs ? .none : .all
           )
       }
     }
     .sensoryFeedback(.selection, trigger: taps)
     .sensoryFeedback(.selection, trigger: slot)
+  }
+}
+
+// A pan that starts only when the finger first moves across, so one that starts up or down is the list's scroll around the chart. SwiftUI's own drag inside a list holds the scroll whichever way it moves.
+private struct AcrossPan: UIGestureRecognizerRepresentable {
+  let moved: (CGFloat) -> Void
+  let ended: () -> Void
+
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+    Coordinator()
+  }
+
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let pan = UIPanGestureRecognizer()
+    pan.delegate = context.coordinator
+    return pan
+  }
+
+  func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+    switch recognizer.state {
+    case .began, .changed: moved(context.converter.localLocation.x)
+    default: ended()
+    }
+  }
+
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+      guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+      let velocity = pan.velocity(in: pan.view)
+      return abs(velocity.x) > abs(velocity.y)
+    }
   }
 }

@@ -2,7 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Function, Match, Number, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
-import {buttonStyle, frame, labelsHidden, padding, pickerStyle, tag} from '@expo/ui/swift-ui/modifiers'
+import {buttonStyle, clipShape, frame, labelsHidden, padding, pickerStyle, tag} from '@expo/ui/swift-ui/modifiers'
 import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -180,41 +180,42 @@ export function withProfile<M, R = never>(
 					profile => `https://avatars.githubusercontent.com/u/${String.slice(profile.id, 'github:'.length)}?s=96`
 				)
 			)
+			// Only once the account is known, so the button is placed once with its final picture: a label that changes under a toolbar item sends it to the bottom bar for a moment.
 			return view(
-				ui
-					.Menu<M>()
-					.key('profile')
-					.prop('label', Option.getOrElse(name, Function.constant('Account')))
-					.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Account'}, neutralTint])
-					.children(
-						ui
-							.Slot<M>()
-							.prop('name', 'label')
-							.children(
-								Option.match(source, {
-									onNone: () =>
-										ui
-											.Image<M>()
-											.prop('systemName', 'person.crop.circle')
-											.prop('modifiers', [{$type: 'font', size: 26}]),
-									onSome: url =>
-										ui.sourceImage<M>(url, [
-											{$type: 'frame', height: 28, width: 28},
-											{$type: 'clipShape', shape: 'circle'}
-										])
-								})
+				Option.isSome(account.profile) &&
+					ui
+						.Menu<M>()
+						.key('profile')
+						.prop('label', Option.getOrElse(name, Function.constant('Account')))
+						.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Account'}, neutralTint])
+						.children(
+							ui
+								.Slot<M>()
+								.prop('name', 'label')
+								.children(
+									Option.match(source, {
+										onNone: () =>
+											ui
+												.Image<M>()
+												.prop('systemName', 'person.crop.circle')
+												.prop('modifiers', [{$type: 'font', size: 26}]),
+										onSome: url =>
+											ui
+												.sourceImage<M>(url, [frame({height: 28, width: 28}), clipShape('circle')])
+												.prop('placeholder', 'person.crop.circle')
+									})
+								),
+							Option.getOrUndefined(
+								Option.map(name, label =>
+									ui
+										.Button<M>()
+										.key('account')
+										.prop('label', label)
+										.prop('modifiers', [{$type: 'disabled', disabled: true}])
+								)
 							),
-						Option.getOrUndefined(
-							Option.map(name, label =>
-								ui
-									.Button<M>()
-									.key('account')
-									.prop('label', label)
-									.prop('modifiers', [{$type: 'disabled', disabled: true}])
-							)
-						),
-						signOut !== undefined && command<M>(ui, signOut.item, signOut.choose)
-					)
+							signOut !== undefined && command<M>(ui, signOut.item, signOut.choose)
+						)
 			)
 		}
 	})

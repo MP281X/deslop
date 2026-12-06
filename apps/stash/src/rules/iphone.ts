@@ -4,25 +4,25 @@ import {font, frame, listStyle, monospacedDigit} from '@expo/ui/swift-ui/modifie
 
 import type {RowOptions} from '@deslop/components/model'
 import {systemRow} from '@deslop/components/native/expo-ui'
-import {failed} from '@deslop/components/native/navigation'
+import {failed, loading} from '@deslop/components/native/navigation'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {StashScreen} from '#app'
 
-import type {TagPage} from './screen.ts'
-
 import {SECONDARY, noteRows, section, system, text} from '#home/iphone.ts'
 import type {PhoneHost} from '#home/iphone.ts'
 
-// A tag's living page, titled by the tag: its rules under their headings, each with how many notes it cites, then the notes it was distilled from.
-export function TagDetail(h: PhoneHost, screen: StashScreen, scheme: Scheme, page: TagPage) {
-	if (screen.failed) return failed(system, 'Couldn’t load rules', screen.retry)
+// A tag's living page, titled by the tag: its rules under their headings, each with how many notes it cites, then the notes it was distilled from; one spinner until the page is read.
+export function TagDetail(h: PhoneHost, screen: StashScreen, scheme: Scheme, page: NonNullable<StashScreen['detail']>) {
+	if (page.failed) return failed(system, 'Couldn’t load rules', screen.retry)
+	if (!page.written) return loading(system)
 	return system
 		.List<never>()
 		.key(`tag:${page.tag}`)
 		.prop('modifiers', [listStyle('insetGrouped')])
 		.children(
-			!page.written && section('unwritten', '', text('No rules yet', [SECONDARY]).key('unwritten')),
+			Array.isReadonlyArrayEmpty(page.headings) &&
+				section('unwritten', '', text('No rules yet', [SECONDARY]).key('unwritten')),
 			Array.map(page.headings, heading =>
 				section(
 					`heading:${heading.heading}`,
