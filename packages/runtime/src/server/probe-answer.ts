@@ -25,6 +25,13 @@ import {AuthError} from '#shared/auth.ts'
 import {IPHONE_UPDATE_PATH} from '#shared/iphone-update-path.ts'
 import {ACCOUNT_PATH, Account, HttpUrl, MANIFEST_PATH, RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 
+// The declared error each tool gives the probe's placeholder input.
+const TOOL_DOMAINS: Record<string, string> = {
+	read_note: 'No note has this id; find its id with search_notes.',
+	read_page: 'No tag has this name; search_notes lists the tags notes carry.',
+	read_url: 'The link is not a web address.'
+}
+
 export type Kind = typeof Kind.Type
 const Kind = Schema.Literals(['domain answer', 'auth rejection', 'transport error', 'invalid response'])
 
@@ -160,9 +167,8 @@ const HTTP_DOMAINS: Record<string, number> = {
 	'PUT /mcp': 405,
 	'gateway * /ai/*': 402,
 	'stash GET /api/images/:id/:revision': 400,
-	'stash GET /api/notes/:id/media/:revision/:index': 400,
+	'stash GET /api/notes/:id/pictures/:position': 400,
 	'stash POST /api/capture': 422,
-	'stash POST /api/capture/:id/activity': 422,
 	'stash POST /api/files/:id': 422,
 	'trips POST /share': 415,
 	[`GET ${IPHONE_UPDATE_PATH}/assets/:hash`]: 404,
@@ -318,7 +324,7 @@ export function toolOutcome<E, R>(name: string, success: Schema.Top, request: Ef
 					if (String.startsWith(content.text, 'Only an admin')) {
 						return {kind: 'auth rejection', observed: content.text} satisfies Answer
 					}
-					if (name === 'read_note' && content.text === 'No note has this id; find its id with search_notes.') {
+					if (TOOL_DOMAINS[name] === content.text) {
 						return {kind: 'domain answer', observed: content.text} satisfies Answer
 					}
 				}
