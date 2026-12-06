@@ -60,7 +60,7 @@ const nextFrame = Effect.callback<void>(resume => {
 	return Effect.sync(() => cancelAnimationFrame(frame))
 })
 
-// The browser scrolls and snaps the strip; the slot it rests on is the turn. A turn made by a button or a key scrolls the strip to its slot, and a reflow of the turns puts it back on the turn shown, never on the slot the old scroll offset names.
+// The browser scrolls and snaps the strip; the slot it rests on is the turn. A turn made by a key scrolls the strip to its slot, and a reflow of the turns puts it back on the turn shown, never on the slot the old scroll offset names.
 const Pager = Mount.makeStream(
 	'Opm/Pager',
 	{args: {placed: Schema.Natural, selection: Schema.String}},
@@ -122,7 +122,7 @@ function paper<M>(h: Html.H<M>, screen: OpmScreen, pages: readonly {aspect: numb
 	})
 }
 
-// The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe, by the buttons at its edges and by the arrow keys.
+// The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe and by the arrow keys.
 export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	function retry(next: boolean) {
 		return screen
@@ -130,19 +130,6 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 			.class('design-control design-book-reader-retry-page')
 			.attr('type', 'button')
 			.children('Retry')
-	}
-	// The pages run right to left: the next page lies to the left.
-	function turner(id: string, label: string, glyph: string, enabled: boolean) {
-		return screen
-			.choose(h.button.key(id), 'click', Function.constant(id))
-			.class('design-control design-icon-control')
-			.attrs({
-				'aria-label': label,
-				'data-opm-turn': id,
-				disabled: Boolean.match(enabled, {onFalse: Function.constant(''), onTrue: Function.constUndefined}),
-				type: 'button'
-			})
-			.children(glyph)
 	}
 	return screen
 		.watch(
@@ -260,8 +247,6 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 										onTrue: () => [h.p.children(`Chapter ${screen.edge?.number} unavailable`), retry(true)]
 									})
 								)
-					),
-			reader.ready && turner('next-page', 'Next page', '‹', reader.paging.next),
-			reader.ready && turner('previous-page', 'Previous page', '›', reader.paging.previous)
+					)
 		)
 }

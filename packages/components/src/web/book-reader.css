@@ -72,8 +72,7 @@
 .design-book-reader-cover img {
 	width: 100%;
 	height: 100%;
-	object-fit: cover;
-	object-position: center top;
+	object-fit: contain;
 }
 
 .design-book-reader-reader {
@@ -277,23 +276,6 @@
 	position: absolute;
 }
 
-[data-opm-turn] {
-	position: absolute;
-	top: 50%;
-	z-index: 1;
-	translate: 0 -50%;
-	backdrop-filter: blur(14px);
-	background: color-mix(in srgb, var(--design-canvas) 55%, transparent);
-}
-
-[data-opm-turn='next-page'] {
-	left: 8px;
-}
-
-[data-opm-turn='previous-page'] {
-	right: 8px;
-}
-
 ol[data-opm-index] {
 	margin: 0;
 	padding: 0;
@@ -317,13 +299,4 @@ a.design-opm-cover {
 	place-items: center;
 	color: var(--design-ink);
 	pointer-events: none;
-}
-
-[data-opm-state='loading'] {
-	inset: auto;
-	top: 50%;
-	left: 50%;
-	width: 70%;
-	height: 6px;
-	translate: -50% -50%;
 }
