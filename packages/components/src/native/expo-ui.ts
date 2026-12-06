@@ -2,6 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Function, Option, Predicate, Schema, String} from 'effect'
 
+import {aspectRatio, resizable} from '@expo/ui/swift-ui/modifiers'
 import {View} from 'effect/ui'
 import {PlatformColor} from 'react-native'
 
@@ -98,6 +99,7 @@ export function expoUi(version: string) {
 		Data: view('DataListForEachView'),
 		Field: view('TextFieldView', undefined, textEvents),
 		Form: view('FormView'),
+		Gauge: view('GaugeView'),
 		Group: view('GroupView', undefined, contentEvents),
 		Host: view('HostView'),
 		Image: image,
@@ -148,7 +150,9 @@ export function expoUi(version: string) {
 						onFalse: Array.empty,
 						onTrue: () => [{$type: 'renderingMode', mode: 'template'}]
 					}),
-					{$type: 'resizable'},
+					// A picture keeps its own proportions inside whatever frame it is given.
+					resizable(),
+					aspectRatio({contentMode: 'fit'}),
 					...modifiers
 				])
 		}
@@ -250,10 +254,14 @@ export function command<M>(
 	)
 }
 
+// A drawing already in SwiftUI, which needs no second hosting controller inside a pane.
+export function isSwiftUI<M, R>(child: Native.NoTextInput<M, R>) {
+	return View.isElementBuilder(child) && String.startsWith(child.tag, 'swiftUI:')
+}
+
 // Size the hosted row from its Effect content, at the width SwiftUI gives it.
 export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInput<M, R>, width?: number) {
-	// A drawing already in SwiftUI needs no second hosting controller inside the pane.
-	if (View.isElementBuilder(child) && String.startsWith(child.tag, 'swiftUI:')) {
+	if (View.isElementBuilder(child) && isSwiftUI(child)) {
 		const element = View.build<M, R, []>(child, [])
 		if (element.tag !== 'swiftUI:HostView') return ui.Group<M>().children(element)
 		const modifiers = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))(element.props['modifiers'])
@@ -308,6 +316,9 @@ export function contextMenu<M, R>(
 	)
 }
 
+// A row of a list that keeps its place: the list reads and puts back its place through its rows' cells.
+export const KEPT_ROW = {$type: 'keptRow'}
+
 export function systemRow<M, R>(
 	h: Native.H<M>,
 	ui: ExpoUi,
@@ -333,7 +344,12 @@ export function systemRow<M, R>(
 	const swipe = Array.findFirst(actions?.items ?? [], item => item.id === actions?.swipe && item.disabled !== true)
 	const decorated = ui
 		.Swipe<M>()
-		.prop('modifiers', [{$type: 'tag', tag: options.item.id}, NO_SEPARATOR])
+		// In a list, rows keep the system's separators, as in Settings; the id is the list's place when the row is at its top.
+		.prop('modifiers', [
+			{$type: 'tag', tag: options.item.id},
+			KEPT_ROW,
+			...Boolean.match(inList, {onFalse: () => [NO_SEPARATOR], onTrue: Array.empty})
+		])
 		.children(
 			Option.match(Option.fromUndefinedOr(actions), {
 				onNone: () => content,

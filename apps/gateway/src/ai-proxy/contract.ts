@@ -4,6 +4,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {AuthError, RpcAuth, User} from '@deslop/runtime/shared/auth'
+import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 const KEY_MESSAGE = 'Enter an OpenCode (oc_sk_), Anthropic (sk-ant-), or OpenAI (sk-) key.'
 export type AiProvider = typeof AiProvider.Type
@@ -29,13 +30,18 @@ export const AiKeyItem = Schema.Struct({
 	provider: AiProvider
 })
 
+// A key as the keys page lists it, with when it was saved, so the open Duo's second pane opens the newest.
+export type AiKeyEntry = typeof AiKeyEntry.Type
+export const AiKeyEntry = Schema.Struct({...AiKeyItem.fields, addedAt: DateTimeUtcFromFiniteMillis})
+
 export const AiProxyRpcs = RpcGroup.make(
-	Rpc.make('ai-proxy.key', {error: AuthError, stream: true, success: Schema.Array(AiKeyItem)}),
+	Rpc.make('ai-proxy.key', {error: AuthError, stream: true, success: Schema.Array(AiKeyEntry)}),
 	Rpc.make('ai-proxy.setKey', {error: AuthError, payload: AiSetKey})
 ).middleware(RpcAuth)
 
 // One person's provider credential; the secret never returns to the page.
 export class AiKey extends Model.Class<AiKey>('AiKey')({
+	addedAt: Model.DateTimeInsertFromNumber,
 	keyId: Schema.NonEmptyString,
 	last4: Schema.String,
 	lastStatus: Model.FieldOption(Schema.Int),

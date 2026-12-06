@@ -157,5 +157,9 @@ export const migrations = {
 		// Earlier calls stay in provider totals but cannot be assigned to any key.
 		yield* sql`ALTER TABLE ai_calls ADD COLUMN keyId TEXT`
 	}),
-	'0012_drop_monthly_budgets': Effect.flatMap(SqlClient.SqlClient, sql => sql`DROP TABLE monthly_budgets`)
+	'0012_drop_monthly_budgets': Effect.flatMap(SqlClient.SqlClient, sql => sql`DROP TABLE monthly_budgets`),
+	'0013_key_added': Effect.flatMap(
+		SqlClient.SqlClient,
+		sql => sql`ALTER TABLE ai_keys ADD COLUMN addedAt INTEGER NOT NULL DEFAULT 0`
+	)
 }

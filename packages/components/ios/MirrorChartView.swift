@@ -7,9 +7,10 @@ struct MirrorBar: Record {
   @Field var y: Double = 0
   @Field var color: Color?
   @Field var opacity: Double = 1
+  @Field var value: Double?
 
-  var value: MirrorBarValue {
-    MirrorBarValue(x: Double(x), y: y, color: color ?? .gray, opacity: opacity)
+  var bar: MirrorBarValue {
+    MirrorBarValue(x: Double(x), y: y, color: color ?? .gray, opacity: opacity, value: value)
   }
 }
 
@@ -31,8 +32,11 @@ final class MirrorChartProps: UIBaseViewProps {
   @Field var restarts: [Int] = []
   @Field var whole: Bool = false
   @Field var scrubs: Bool = false
+  @Field var span: String = ""
+  @Field var empty: String = ""
   @Field var gap: Color?
   var onSelect = EventDispatcher()
+  var onScrub = EventDispatcher()
 }
 
 struct MirrorChartView: ExpoSwiftUI.View {
@@ -44,17 +48,19 @@ struct MirrorChartView: ExpoSwiftUI.View {
 
   var body: some View {
     MirrorChart(
-      up: props.up.map(\.value),
-      down: props.down.map(\.value),
+      up: props.up.map(\.bar),
+      down: props.down.map(\.bar),
       slots: props.slots,
       ticks: props.ticks.map(\.value),
       readouts: props.readouts,
       restarts: props.restarts,
       whole: props.whole,
       scrubs: props.scrubs,
-      gap: props.gap ?? Color(uiColor: .systemBackground)
-    ) { slot in
-      props.onSelect(["slot": slot])
-    }
+      span: props.span,
+      empty: props.empty,
+      gap: props.gap ?? Color(uiColor: .systemBackground),
+      select: { slot in props.onSelect(["slot": slot]) },
+      scrubbing: { slot in props.onScrub(["scrub": slot ?? -1]) }
+    )
   }
 }

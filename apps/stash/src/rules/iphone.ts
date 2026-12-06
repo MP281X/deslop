@@ -1,46 +1,46 @@
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Boolean, Function, Option, pipe} from 'effect'
+
+import {font, frame, monospacedDigit} from '@expo/ui/swift-ui/modifiers'
 
 import type {RowOptions} from '@deslop/components/model'
 import {systemRow} from '@deslop/components/native/expo-ui'
-import {unavailable} from '@deslop/components/native/navigation'
+import {SECONDARY, page, section, system, text} from '@deslop/components/native/grouped'
+import type {PhoneHost} from '@deslop/components/native/grouped'
+import {failed, loading} from '@deslop/components/native/navigation'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {StashScreen} from '#app'
 
-import type {TagPage} from './screen.ts'
+import {noteRows} from '#home/iphone.ts'
 
-import {noteRows, section, system} from '#home/iphone.ts'
-import type {PhoneHost} from '#home/iphone.ts'
-
-const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
-
-// A tag's living page: its rules under their headings, each with how many notes it cites, then the notes it was distilled from.
-export function TagDetail(h: PhoneHost, screen: StashScreen, scheme: Scheme, page: TagPage) {
-	if (screen.failed) return unavailable(system, 'Couldn’t load rules', 'Retry', screen.retry)
-	return system
-		.List<never>()
-		.key(`tag:${page.tag}`)
-		.prop('modifiers', [{$type: 'listStyle', style: 'plain'}])
-		.children(
-			system
-				.Text<never>()
-				.key('title')
-				.prop('text', page.title)
-				.prop('modifiers', [
-					{$type: 'font', textStyle: 'headline'},
-					{$type: 'accessibilityAddTraits', traits: ['isHeader']},
-					{$type: 'listRowSeparator', visibility: 'hidden'}
-				]),
-			Boolean.match(page.written, {
-				onFalse: () =>
-					system
-						.Text<never>()
-						.key('unwritten')
-						.prop('text', 'No rules yet')
-						.prop('modifiers', [{$type: 'font', size: 13}, SECONDARY]),
-				onTrue: Function.constUndefined
-			}),
-			Array.map(page.headings, heading =>
+// A tag's living page, titled by the tag alone, as the open Duo's narrow item bar has room for: its rules under their headings, each with how many notes it cites, then the notes it was distilled from, headed by their count; one spinner until the page is read. A row of the feed opens it at the rule it names.
+export function TagDetail(
+	h: PhoneHost,
+	screen: StashScreen,
+	scheme: Scheme,
+	detail: NonNullable<StashScreen['detail']>
+) {
+	if (detail.failed) return failed(system, 'Couldn’t load rules', screen.retry)
+	if (!detail.written) return loading(system)
+	// Where the rule a row of the feed opened the page at stands: its heading's section, and its row among the rules and the notes listed under them.
+	const at = pipe(
+		detail.headings,
+		Array.flatMap(
+			(heading, place) =>
+				Array.mapAccum(heading.rules, 0, (item, rule) => [
+					item + 1 + Boolean.match(rule.open, {onFalse: Function.constant(0), onTrue: () => rule.cited.length}),
+					{focused: rule.focused, item, section: place}
+				])[1]
+		),
+		Array.findFirst(row => row.focused),
+		Option.getOrUndefined
+	)
+	return page(
+		`tag:${detail.tag}`,
+		[
+			Array.isReadonlyArrayEmpty(detail.headings) &&
+				section('unwritten', '', text('No rules yet', [SECONDARY]).key('unwritten')),
+			...Array.map(detail.headings, heading =>
 				section(
 					`heading:${heading.heading}`,
 					heading.heading,
@@ -54,17 +54,8 @@ export function TagDetail(h: PhoneHost, screen: StashScreen, scheme: Scheme, pag
 								.prop('alignment', 'firstTextBaseline')
 								.prop('spacing', 8)
 								.children(
-									system
-										.Text<never>()
-										.prop('text', rule.rule)
-										.prop('modifiers', [
-											{$type: 'font', size: 15},
-											{$type: 'frame', alignment: 'leading', maxWidth: 10_000}
-										]),
-									system
-										.Text<never>()
-										.prop('text', `[${rule.cited.length}]`)
-										.prop('modifiers', [{$type: 'font', size: 12}, {$type: 'monospacedDigit'}, SECONDARY])
+									text(rule.rule, [font({textStyle: 'body'}), frame({alignment: 'leading', maxWidth: Infinity})]),
+									text(`${rule.cited.length}`, [font({textStyle: 'footnote'}), monospacedDigit(), SECONDARY])
 								),
 							{
 								active: false,
@@ -82,6 +73,8 @@ export function TagDetail(h: PhoneHost, screen: StashScreen, scheme: Scheme, pag
 					])
 				)
 			),
-			section('notes', 'Notes', noteRows(h, screen, scheme, page.notes))
-		)
+			section('notes', detail.counted, noteRows(h, screen, scheme, detail.notes))
+		],
+		at
+	)
 }

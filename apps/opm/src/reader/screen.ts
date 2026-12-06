@@ -314,11 +314,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 		reader: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(target), chapter => ({
 				id: keyOf(chapter),
-				// Whether a turn lies before or after the one shown, the place of the next chapter included.
-				paging: {
-					next: !atEdge && (turn < (reading?.turns.length ?? 0) - 1 || edge !== undefined),
-					previous: turn > 0 || atEdge
-				},
 				placed: model.reader?.placed ?? 0,
 				ready: turn >= 0,
 				// The place the pager rests on: the turn's first page, or the next chapter's.

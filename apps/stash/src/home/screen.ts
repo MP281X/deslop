@@ -54,12 +54,17 @@ const ReadFailure = Schema.Union([
 ])
 const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
 
-// What the screen keeps: the reads, the search typed, the rule whose cited notes are listed, the saves the share extension could not hand over, and what the last action said.
+type Focus = typeof Focus.Type
+// The rule a row of the feed opened its tag's page at.
+const Focus = Schema.Struct({heading: Schema.String, rule: Schema.String})
+
+// What the screen keeps: the reads, the search typed, the rule whose cited notes are listed, the rule the page opened at, the saves the share extension could not hand over, and what the last action said.
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
 	citing: Schema.UndefinedOr(Schema.String),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
+	focus: Schema.UndefinedOr(Focus),
 	hasListBehind: Schema.Boolean,
 	notes: ReadNotes,
 	page: AsyncResult.Schema({error: ReadFailure, success: Page}),
@@ -81,7 +86,7 @@ export const Message = UiSchema.TaggedEnum({
 	Dropped: {offer: CaptureOffer},
 	Feed: {result: Model.fields.feed},
 	Notes: {result: Model.fields.notes},
-	Open: {id: Schema.String},
+	Open: {focus: Schema.optional(Focus), id: Schema.String},
 	Page: {result: Model.fields.page, tag: Schema.String},
 	Paste: {},
 	Pasted: {input: Schema.optional(Clipboard), problem: Schema.optional(Schema.String)},
@@ -99,6 +104,7 @@ export function initialModel(route: StashRoute): Model {
 		account: AsyncResult.initial(),
 		citing: undefined,
 		feed: AsyncResult.initial(),
+		focus: undefined,
 		hasListBehind: false,
 		notes: AsyncResult.initial(),
 		page: AsyncResult.initial(),
@@ -216,6 +222,7 @@ export function chartOf(
 }
 
 type FeedRow = {
+	readonly focus: Focus
 	readonly key: string
 	readonly kind: (typeof RuleChange.json.Type)['kind']
 	readonly rule: string
@@ -240,6 +247,7 @@ export function feedOf(changes: readonly (typeof RuleChange.json.Type)[], range:
 				entry[1],
 				change =>
 					({
+						focus: {heading: change.heading, rule: change.rule},
 						key: `${change.tag}:${change.revision}:${change.position}`,
 						kind: change.kind,
 						rule: `${change.heading}: ${change.rule}`,

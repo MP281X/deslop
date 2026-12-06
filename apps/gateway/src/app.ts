@@ -52,7 +52,8 @@ const Screen = definition.make({
 		keys: AsyncResult.initial(),
 		mcpUsage: AsyncResult.initial(),
 		route: initial.props.route,
-		servers: AsyncResult.initial()
+		servers: AsyncResult.initial(),
+		usagePeriod: periodOf(initial.props.route)
 	}),
 	parts: (p, model) => {
 		const keys = readPane(model.keys, 'AI keys')
@@ -120,7 +121,9 @@ const Screen = definition.make({
 						event,
 						readEntry(text, entry => Message.SubmitField({entry}))
 					)
-				)
+				),
+				// The range the usage drawn was read for, the last one until a new range's first read arrives.
+				usagePeriod: model.usagePeriod
 			},
 			fieldError: model.fieldError,
 			fieldVersion: String.String(model.fieldVersion),

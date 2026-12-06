@@ -39,6 +39,9 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("searchFocused") { params, appContext, eventDispatcher in
         try SearchFocused(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
+      ViewModifierRegistry.register("keptSearch") { params, appContext, _ in
+        try KeptSearch(from: params, appContext: appContext)
+      }
       ViewModifierRegistry.register("keyboardDismiss") { params, appContext, _ in
         try KeyboardDismiss(from: params, appContext: appContext)
       }
@@ -62,6 +65,12 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("backHidden") { params, appContext, _ in
         try BackHidden(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register("keptScroll") { params, appContext, _ in
+        try KeptScroll(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register("keptRow") { params, appContext, _ in
+        try KeptRow(from: params, appContext: appContext)
+      }
       ViewModifierRegistry.register("rail") { params, appContext, dispatch in
         var rail = try Rail(from: params, appContext: appContext)
         rail.dispatch = dispatch
@@ -77,8 +86,8 @@ struct BottomBarSearch: ViewModifier, Record {
 
   func body(content: Content) -> some View {
     content
-      .safeAreaPadding(.bottom, shortfall)
-      .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.bottom }) { bottom in
+      // Read under the padding, less the padding: a reading that moved with it would set it again each layout, without end, as a fold can lay the bar out.
+      .onGeometryChange(for: CGFloat.self, of: { [shortfall] in $0.safeAreaInsets.bottom - shortfall }) { bottom in
         guard let window = UIApplication.shared.connectedScenes.lazy.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else {
           return
         }
@@ -90,11 +99,55 @@ struct BottomBarSearch: ViewModifier, Record {
         default: 48 + 8
         }
       }
+      .safeAreaPadding(.bottom, shortfall)
       .toolbar {
         ToolbarSpacer(.fixed, placement: .bottomBar)
         DefaultToolbarItem(kind: .search, placement: .bottomBar)
         ToolbarSpacer(.fixed, placement: .bottomBar)
       }
+  }
+}
+
+// What the list is filtered by, which the field must show: a fold or a rotation draws the field anew, empty, and in the bottom bar shrunk to a button, so it takes the query again and opens as it was left.
+struct KeptSearch: ViewModifier, Record {
+  @Field var query: String = ""
+  // Whether an inactive field shrinks to a button, as the bottom bar's does.
+  @Field var shrinks: Bool = false
+
+  func body(content: Content) -> some View {
+    content.background(KeptSearchField(query: query, shrinks: shrinks).accessibilityHidden(true))
+  }
+}
+
+private struct KeptSearchField: UIViewControllerRepresentable {
+  let query: String
+  let shrinks: Bool
+
+  func makeUIViewController(context: Context) -> Controller { Controller() }
+  func updateUIViewController(_ controller: Controller, context: Context) {
+    controller.query = query
+    controller.shrinks = shrinks
+  }
+
+  final class Controller: UIViewController {
+    var query = ""
+    var shrinks = false
+
+    override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
+      let search = sequence(first: self as UIViewController, next: \.parent).lazy.compactMap(\.navigationItem.searchController).first
+        ?? navigationController?.topViewController?.navigationItem.searchController
+      guard let search, !query.isEmpty, search.searchBar.text != query || (shrinks && !search.isActive) else { return }
+      // Presented first, so the bar lays the field out where an active one stands, above the keyboard, rather than over the bar it shrank into.
+      search.isActive = true
+      DispatchQueue.main.async { [query] in
+        let field = search.searchBar.searchTextField
+        // Typing the query is what reaches the field's binding; the focus is what keeps it open.
+        field.becomeFirstResponder()
+        field.text = ""
+        field.insertText(query)
+      }
+    }
   }
 }
 
@@ -284,6 +337,8 @@ struct SplitColumnSet: ViewModifier {
           sizeClass = .compact
         }
       }
+      // Unseen until then, so the first frame shown has its columns side by side, and its title and bars stay where they are.
+      .opacity(configured ? 1 : 0)
       .background(SplitColumn(width: width, onConfigured: { configured = true }).accessibilityHidden(true))
   }
 }
@@ -404,6 +459,182 @@ private enum ReaderStatusBar {
       guard hiddenBy.remove(claim) != nil, hiddenBy.isEmpty else { return }
     }
     RCTStatusBarAppearance.setHidden(hidden, with: .none)
+  }
+}
+
+// A list's place: the row at its top and how far down it the edge stands, kept under `key` while a fold, an unfold, a half-open or a rotation draws the list anew or at a new width, and the row `section`/`item`, when given, at the top when the list first shows. Each new `reveal` scrolls the row `revealSection`/`revealItem` to the top. SwiftUI's own scroll position never reports nor moves a List's row, so the list's rows find the collection view they lie in, and the place is read and put back there.
+struct KeptScroll: ViewModifier, Record {
+  @Field var key: String = ""
+  @Field var section: Int = -1
+  @Field var item: Int = -1
+  @Field var reveal: Int = 0
+  @Field var revealSection: Int = -1
+  @Field var revealItem: Int = 0
+
+  func body(content: Content) -> some View {
+    content.modifier(KeptPlace(
+      key: key,
+      at: section >= 0 && item >= 0 ? ScrollPlace(row: IndexPath(item: item, section: section), share: 0) : nil,
+      reveal: reveal,
+      revealed: revealSection >= 0 ? ScrollPlace(row: IndexPath(item: revealItem, section: revealSection), share: 0) : nil
+    ))
+  }
+}
+
+// A row of a kept list: the cell it is drawn in tells the list which collection view it is.
+struct KeptRow: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content.modifier(ListRow())
+  }
+}
+
+struct ScrollPlace: Equatable {
+  var row: IndexPath
+  var share: CGFloat
+}
+
+// One copy of a list on screen; a fold shows the new copy beside the old one for a moment.
+@MainActor
+final class ListCopy {
+  static var places: [String: ScrollPlace] = [:]
+  static var live: [String: Int] = [:]
+  static var left: [String: Date] = [:]
+
+  weak var list: UICollectionView?
+  // The place to bring to the top until the person scrolls.
+  var pending: ScrollPlace?
+
+  func found(_ list: UICollectionView) {
+    guard self.list !== list else { return }
+    self.list = list
+    bring()
+  }
+
+  func record(_ key: String) {
+    guard let list else { return }
+    let top = list.contentOffset.y + list.adjustedContentInset.top
+    let rows = list.indexPathsForVisibleItems.sorted()
+    guard let row = rows.first(where: { (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > top }),
+      let frame = list.layoutAttributesForItem(at: row)?.frame, frame.height > 0 else { return }
+    Self.places[key] = ScrollPlace(row: row, share: max(0, (top - frame.minY) / frame.height))
+  }
+
+  // Twice, since rows size themselves once shown; a tap's scroll glides there the second time.
+  func bring(animated: Bool = false) {
+    guard let list, let place = pending, list.bounds.height > 0, !list.isTracking else { return }
+    guard place.row.section < list.numberOfSections, place.row.item < list.numberOfItems(inSection: place.row.section) else { return }
+    for pass in 0..<2 {
+      list.layoutIfNeeded()
+      guard var frame = list.layoutAttributesForItem(at: place.row)?.frame else { return }
+      // A section's first row shows under its heading.
+      if place.share == 0, place.row.item == 0,
+        let heading = list.layoutAttributesForSupplementaryElement(ofKind: UICollectionView.elementKindSectionHeader, at: place.row)?.frame,
+        heading.height > 0 {
+        frame.origin.y = heading.minY
+      }
+      let inset = list.adjustedContentInset
+      let lowest = max(-inset.top, list.contentSize.height + inset.bottom - list.bounds.height)
+      let y = max(-inset.top, min(lowest, frame.minY + place.share * frame.height - inset.top))
+      if animated, pass == 0 { continue }
+      list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: animated)
+    }
+  }
+}
+
+private struct ListCopyKey: EnvironmentKey {
+  static let defaultValue: ListCopy? = nil
+}
+
+extension EnvironmentValues {
+  var listCopy: ListCopy? {
+    get { self[ListCopyKey.self] }
+    set { self[ListCopyKey.self] = newValue }
+  }
+}
+
+private struct ListRow: ViewModifier {
+  @Environment(\.listCopy) private var copy
+
+  func body(content: Content) -> some View {
+    content.background(ListFinder(copy: copy).accessibilityHidden(true))
+  }
+}
+
+private struct ListFinder: UIViewRepresentable {
+  let copy: ListCopy?
+  func makeUIView(context: Context) -> ListFinderView { ListFinderView() }
+  func updateUIView(_ view: ListFinderView, context: Context) {
+    view.copy = copy
+    view.find()
+  }
+}
+
+final class ListFinderView: UIView {
+  weak var copy: ListCopy?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    find()
+  }
+
+  // The collection view whose cell this row is drawn in.
+  func find() {
+    guard window != nil, let copy, let list = sequence(first: self as UIView, next: { $0.superview }).lazy.compactMap({ $0 as? UICollectionView }).first else { return }
+    copy.found(list)
+  }
+}
+
+private struct KeptPlace: ViewModifier {
+  let key: String
+  let at: ScrollPlace?
+  let reveal: Int
+  let revealed: ScrollPlace?
+  @State private var copy = ListCopy()
+  // Shown before: back from under a pushed page, where it kept its own place.
+  @State private var shown = false
+
+  func body(content: Content) -> some View {
+    content
+      .environment(\.listCopy, copy)
+      .onAppear {
+        ListCopy.live[key, default: 0] += 1
+        guard !shown else { return }
+        shown = true
+        // The same list drawn anew while its old copy still shows, or just after it went, is a fold: it goes back to the old place, not to the row it opened at.
+        let fold = ListCopy.live[key, default: 0] > 1 || ListCopy.left[key].map { Date().timeIntervalSince($0) < 3 } == true
+        copy.pending = fold ? ListCopy.places[key] ?? at : at
+        copy.bring()
+      }
+      .onDisappear {
+        ListCopy.live[key, default: 1] -= 1
+        ListCopy.left[key] = Date()
+      }
+      .onChange(of: at) { _, at in
+        copy.pending = at
+        copy.bring()
+      }
+      .onChange(of: reveal) {
+        copy.pending = revealed
+        copy.bring(animated: true)
+      }
+      // A new width, such as a rotation, lays the rows out anew; rows sizing themselves or arriving later move the kept one.
+      .onScrollGeometryChange(for: CGSize.self, of: { CGSize(width: $0.containerSize.width, height: $0.contentSize.height) }) { old, new in
+        if old.width != new.width, copy.pending == nil { copy.pending = ListCopy.places[key] }
+        copy.bring()
+      }
+      .onScrollPhaseChange { old, phase in
+        if phase == .interacting { copy.pending = nil }
+        // A tap's scroll that has arrived is the person's place.
+        if phase == .idle, old == .animating { copy.pending = nil }
+        if phase == .idle, old != .idle, copy.pending == nil { copy.record(key) }
+      }
   }
 }
 

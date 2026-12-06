@@ -1,8 +1,9 @@
 import type {Native} from '@effect/ui-native'
 
-import {Boolean, Effect, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Boolean, Effect, Function, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
+import {Dimensions} from 'react-native'
 
 import type {ExpoUi} from './expo-ui.ts'
 
@@ -49,16 +50,23 @@ export const DuoDisplay = Component.define({
 	name: 'DesignDuoDisplay',
 	restore: false
 }).make({
-	init: () => ({
-		chooser: 'closed' as const,
-		display: 'ordinary' as const,
-		halfOpen: false,
-		hid: false,
-		previous: 'all' as const,
-		settling: false,
-		visibility: 'all' as const,
-		width: 0
-	}),
+	// The first frame already has the window's size and pose, so nothing moves when the hinge first reports: only the open Duo is 600 points or more across both ways.
+	init: () => {
+		const window = Dimensions.get('window')
+		return {
+			chooser: 'closed' as const,
+			display: Boolean.match(Number.min(window.width, window.height) >= 600, {
+				onFalse: Function.constant('cover' as const),
+				onTrue: Function.constant('inner' as const)
+			}),
+			halfOpen: false,
+			hid: false,
+			previous: 'all' as const,
+			settling: false,
+			visibility: 'all' as const,
+			width: window.width
+		}
+	},
 	parts: (p, state) => ({
 		...state,
 		chooserOpen: state.chooser === 'open',

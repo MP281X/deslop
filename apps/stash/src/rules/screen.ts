@@ -12,11 +12,14 @@ export function tagPage(
 	notes: readonly NoteItem[],
 	tag: TagName,
 	now: DateTime.Utc,
-	citing?: string
+	citing?: string,
+	focus?: {readonly heading: string; readonly rule: string}
 ) {
 	const tagged = Array.filter(notes, note => Array.contains(note.tags, tag))
 	const byId = Record.fromIterableBy(notes, note => note.id)
+	const counted = `${countOf(tagged.length)} notes`
 	return {
+		counted,
 		headings: pipe(
 			Option.match(page, {onNone: Array.empty<Page['rules'][number]>, onSome: found => found.rules}),
 			Array.groupBy(rule => rule.heading),
@@ -32,6 +35,8 @@ export function tagPage(
 					)
 					return {
 						cited,
+						// The rule a row of the feed opened the page at.
+						focused: focus?.heading === entry[0] && focus.rule === rule.rule,
 						key,
 						open: citing === key,
 						post: pipe(
@@ -46,7 +51,7 @@ export function tagPage(
 		),
 		notes: Array.map(tagged, note => noteRow(note, now)),
 		tag,
-		title: `${tag} · ${countOf(tagged.length)} notes`,
+		title: `${tag} · ${counted}`,
 		written: Option.isSome(page)
 	}
 }

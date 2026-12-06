@@ -21,7 +21,7 @@ const MERGED: Readonly<Record<TimeFrame, number>> = {'1h': 1, '7d': 3, '10m': 1,
 // Gateway's own colour is the second of the system colours, so no key or server takes it.
 const OWN_COLOR = 1
 const PROVIDERS: readonly AiProvider[] = ['openai', 'anthropic', 'opencode']
-const NONE = {cost: 0, costUncertain: false, tokens: 0, tokensUncertain: false} satisfies KeyUse
+const NONE: KeyUse = {cost: 0, costUncertain: false, tokens: 0, tokensUncertain: false}
 
 function unavailable(problem: string, retry: boolean) {
 	return {loading: false, problem, retry, value: undefined}
@@ -234,18 +234,42 @@ export function indexOf(board: Board, slot: number) {
 	return Option.liftPredicate(slot - board.first, at => at >= 0 && at < board.length)
 }
 
+// The slots a figure spans: the one the finger chose, else the whole range.
+export function spanOf(board: Board, at: Option.Option<number>) {
+	return Option.match(at, {onNone: () => Array.makeBy(board.length, Function.identity), onSome: Array.of})
+}
+
+export function keyOver(board: Board, span: readonly number[], provider: AiProvider) {
+	return Array.reduce(span, NONE, (sum, at) => {
+		const use = board.moments[at]?.keys[provider] ?? NONE
+		return {
+			cost: sum.cost + use.cost,
+			costUncertain: sum.costUncertain || use.costUncertain,
+			tokens: sum.tokens + use.tokens,
+			tokensUncertain: sum.tokensUncertain || use.tokensUncertain
+		} satisfies KeyUse
+	})
+}
+
+export function callsOver(board: Board, span: readonly number[], id: ServerId) {
+	return Number.sumAll(Array.map(span, at => board.moments[at]?.calls[id] ?? 0))
+}
+
+export function totalsOver(board: Board, span: readonly number[]) {
+	const moments = Array.getSomes(Array.map(span, at => Option.fromUndefinedOr(board.moments[at])))
+	return {calls: Number.sumAll(Array.map(moments, callsIn)), tokens: Number.sumAll(Array.map(moments, tokensIn))}
+}
+
 export function keyAt(board: Board, at: number, provider: AiProvider) {
-	return board.moments[at]?.keys[provider] ?? NONE
+	return keyOver(board, [at], provider)
 }
 
 export function callsAt(board: Board, at: number, id: ServerId) {
-	return board.moments[at]?.calls[id] ?? 0
+	return callsOver(board, [at], id)
 }
 
 export function totalsAt(board: Board, at: number) {
-	const moment = board.moments[at]
-	if (moment === undefined) return {calls: 0, tokens: 0}
-	return {calls: callsIn(moment), tokens: tokensIn(moment)}
+	return totalsOver(board, [at])
 }
 
 // The order the keys and servers take their colours in: keys first, then servers by id, whatever the range.

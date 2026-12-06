@@ -1,3 +1,4 @@
+import type {DateTime} from 'effect'
 import {Array, Boolean, Function, Option, Order, Record, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -41,6 +42,7 @@ export function markOf(server?: {readonly host: string}) {
 }
 
 export type ServerRow = {
+	readonly addedAt: DateTime.Utc
 	readonly action?: string
 	// What the server's page says under its name: its host.
 	readonly detail: string
@@ -101,6 +103,7 @@ export function serverRows(
 				Array.join(' · ')
 			)
 			return {
+				addedAt: server.addedAt,
 				...(problem !== undefined && {
 					action: Boolean.match(server.status === 'Connected', {
 						onFalse: Function.constant('Connect'),

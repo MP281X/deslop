@@ -43,3 +43,8 @@ declare module 'react-native/Libraries/Utilities/Dimensions' {
 	const Dimensions: typeof ReactNative.Dimensions
 	export default Dimensions
 }
+
+declare module 'react-native/Libraries/NativeModules/specs/NativeSourceCode' {
+	const NativeSourceCode: {readonly getConstants: () => {readonly scriptURL: string | null}}
+	export default NativeSourceCode
+}

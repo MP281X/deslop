@@ -58,5 +58,9 @@ export const migrations = {
 	}),
 	'0003_failure_reasons': Effect.gen(function* () {
 		yield* (yield* SqlClient.SqlClient)`UPDATE connections SET error = NULL`
-	})
+	}),
+	'0004_added': Effect.flatMap(
+		SqlClient.SqlClient,
+		sql => sql`ALTER TABLE connections ADD COLUMN addedAt INTEGER NOT NULL DEFAULT 0`
+	)
 }

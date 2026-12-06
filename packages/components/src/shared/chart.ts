@@ -390,7 +390,14 @@ export function historyChart(options: HistoryChartOptions) {
 	}
 }
 
-export type MirrorBar = {readonly color: string; readonly opacity: number; readonly x: number; readonly y: number}
+export type MirrorBar = {
+	readonly color: string
+	readonly opacity: number
+	readonly x: number
+	readonly y: number
+	// The count the bar stands for, which the iPhone's count scale reads.
+	readonly value?: number
+}
 export type MirrorTick = {readonly label: string; readonly x: number}
 
 // One half of a mirrored chart as spans of its height, 0 at the centre line to 1: a slot's bars stack outward in the order given.

@@ -33,6 +33,7 @@ import {
 	HttpServerResponse
 } from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
+import {Model} from 'effect/schema'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
@@ -42,7 +43,7 @@ import {AuthError, failureOptions} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {admit} from './admission.ts'
-import {AiKey, AiKeyIdentity, AiKeyItem, AiProvider, AiRefusalError, JsonBody, keyProvider} from './contract.ts'
+import {AiKey, AiKeyEntry, AiKeyIdentity, AiProvider, AiRefusalError, JsonBody, keyProvider} from './contract.ts'
 import type {AiSetKey} from './contract.ts'
 import {prepareInference} from './inference.ts'
 import {migrations} from './migrations.ts'
@@ -145,9 +146,9 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 		const admission = yield* Semaphore.make(32)
 		const listKeys = SqlSchema.findAll({
 			Request: AiKey.fields.owner,
-			Result: AiKeyItem,
+			Result: AiKeyEntry,
 			execute: owner =>
-				sql`SELECT provider, last4, lastStatus FROM ${sql(AiKey.table)} WHERE owner = ${owner} ORDER BY provider`
+				sql`SELECT addedAt, provider, last4, lastStatus FROM ${sql(AiKey.table)} WHERE owner = ${owner} ORDER BY provider`
 		})
 		const findKey = SqlSchema.findOneOption({
 			Request: Schema.Struct({owner: AiKey.fields.owner, provider: AiProvider}),
@@ -294,6 +295,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				yield* Effect.annotateCurrentSpan('userId', id)
 				return yield* pipe(
 					saveKey({
+						addedAt: Model.Override(yield* DateTime.now),
 						keyId: yield* random.uuidV4(),
 						last4: String.slice(Redacted.value(input.secret), -4),
 						lastStatus: Option.none(),

@@ -222,15 +222,10 @@ function Chapters(
 			.key(src)
 			.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src})
 	}
-	// What a cover shows while its art is on the way, or when it will not come.
+	// A cover that will not come says so; while it is on the way, the tile's grey block, shaped like the cover, stands in.
 	function state(row: ChapterRow) {
-		if (row.cover === undefined) return undefined
-		if (HashSet.has(pane.screen.failedArt, row.cover)) {
-			return h.span.attrs({'aria-label': 'Cover unavailable', 'data-opm-state': 'failed', role: 'img'}).children('!')
-		}
-		if (!HashSet.has(pane.screen.loadCovers, row.data.id)) return undefined
-		if (HashSet.has(pane.screen.settledCovers, row.data.id)) return undefined
-		return h.progress.attrs({'aria-label': 'Loading cover', 'data-opm-state': 'loading'})
+		if (row.cover === undefined || !HashSet.has(pane.screen.failedArt, row.cover)) return undefined
+		return h.span.attrs({'aria-label': 'Cover unavailable', 'data-opm-state': 'failed', role: 'img'}).children('!')
 	}
 	return pane.screen
 		.watch(

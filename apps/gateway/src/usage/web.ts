@@ -100,7 +100,7 @@ export function UsageHome<M>(
 	// The provider marks and Gateway's own, as image sources.
 	marks: {readonly logos: Readonly<Record<AiProvider, string>>; readonly mark: string}
 ) {
-	const range = screen.directory.period
+	const range = screen.directory.usagePeriod
 	const board = boardOf(range, {
 		ai: screen.aiUsage.value,
 		keys: screen.keys.value,
