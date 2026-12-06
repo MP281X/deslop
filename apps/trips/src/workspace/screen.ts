@@ -324,8 +324,16 @@ export function airportActions<M>(
 ) {
 	return [
 		toolbarButton(
-			{disabled: pending, id: 'airport', label: 'Airport time', symbol: 'clock'},
-			press.open({airport: time.airport, city: time.city, minutes: time.minutes})
+			{
+				disabled: pending,
+				id: 'airport',
+				label: Boolean.match(time.train, {
+					onFalse: Function.constant('Airport time'),
+					onTrue: Function.constant('Station time')
+				}),
+				symbol: 'clock'
+			},
+			press.open({airport: time.airport, minutes: time.minutes, place: time.place, train: time.train})
 		),
 		// Links on the web, buttons in the iPhone's toolbar.
 		...Array.map(Option.toArray(Option.fromUndefinedOr(time.directions)), href =>

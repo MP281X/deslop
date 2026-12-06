@@ -16,6 +16,7 @@ import {
 	leaveByOf,
 	postOf,
 	titleOf,
+	travellersLine,
 	travelTo
 } from '#flights/shared.ts'
 import {boardsAt, changeOf, delayOf, divertedOf, landingDelayOf, spanLabel} from '#journey/shared.ts'
@@ -50,6 +51,40 @@ type DayLine = {
 	ticks: readonly DateTime.Utc[]
 }
 
+// The seats still booked, a train's told apart from the coaches they are saved after: "7 9A" and "7 9B" are coach 7, seats 9A and 9B.
+function seatingOf(flight: Flight) {
+	const parts = pipe(
+		flight.travellers,
+		Array.filter(isBooked),
+		Array.flatMap(traveller => Option.toArray(traveller.seat)),
+		Array.dedupe,
+		Array.map(seat =>
+			Boolean.match(flight.mode === 'train', {onFalse: () => [seat], onTrue: () => String.split(seat, ' ')})
+		)
+	)
+	return {
+		coaches: pipe(
+			parts,
+			Array.map(part => pipe(part, Array.dropRight(1), Array.join(' '))),
+			Array.filter(String.isNonEmpty),
+			Array.dedupe
+		),
+		seats: Array.flatMap(parts, part => Array.takeRight(part, 1))
+	}
+}
+
+// Every seat on one line: a flight's "14C, 14D", a train's "7 · 9A 9B".
+export function seatLine(flight: Flight) {
+	if (flight.mode !== 'train') return travellersLine(flight, traveller => traveller.seat)
+	const seating = seatingOf(flight)
+	return pipe(
+		[Array.join(seating.coaches, ', '), Array.join(seating.seats, ' ')],
+		Array.filter(String.isNonEmpty),
+		Array.join(' · '),
+		Option.liftPredicate(String.isNonEmpty)
+	)
+}
+
 function clock(at: DateTime.Utc, place: Place) {
 	return clockIn(at, place.timeZone)
 }
@@ -74,26 +109,10 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc, travel: readonly
 		const train = flight.mode === 'train'
 		const first = index === 0
 		const title = titleOf(flight)
-		const booked = pipe(
-			flight.travellers,
-			Array.filter(isBooked),
-			Array.flatMap(traveller => Option.toArray(traveller.seat)),
-			Array.dedupe
-		)
-		// A train's seats are saved after their coach, "7 9A": the coach and the seats are told apart.
-		const parts = Array.map(booked, seat => String.split(seat, ' '))
-		const coaches = pipe(
-			parts,
-			Array.map(part => Option.filter(Array.head(part), () => part.length > 1)),
-			Array.getSomes,
-			Array.dedupe
-		)
-		const seats = Boolean.match(train, {
-			onFalse: () => Array.join(booked, ' '),
-			onTrue: () => pipe(parts, Array.map(Array.last), Array.getSomes, Array.join(' '))
-		})
-		const coach = Option.liftPredicate(`Coach ${Array.join(coaches, ', ')}`, () =>
-			Array.isReadonlyArrayNonEmpty(coaches)
+		const seating = seatingOf(flight)
+		const seats = Array.join(seating.seats, ' ')
+		const coach = Option.liftPredicate(`Coach ${Array.join(seating.coaches, ', ')}`, () =>
+			Array.isReadonlyArrayNonEmpty(seating.coaches)
 		)
 		const posts = postOf(flight)
 		const gate = gateAt(flight, now)

@@ -2,21 +2,25 @@ import {Array, Boolean, Function, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
+import {colors} from '@deslop/components/styles'
 import {systemTextColor} from '@deslop/components/system-colors'
-import {Notice} from '@deslop/components/web'
+import {FIGURES, Notice} from '@deslop/components/web'
 import {BoardCells, BoardNote, BoardPanel} from '@deslop/components/web/board'
 import {HardHeader} from '@deslop/components/web/header'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 
 import type {TripsScreen} from '#app'
 
 import {ACCENT, FLIGHTS, MARK, When} from './screen.ts'
-import type {Facts, Next} from './screen.ts'
+import type {Facts, Home, Next} from './screen.ts'
 
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 import type {WebHost, WebUi} from '#itinerary/web.ts'
 
 const NONE = '—'
 const TINT = `light-dark(${systemTextColor('light', ACCENT)}, ${systemTextColor('dark', ACCENT)})`
+
+type DayRow = NonNullable<Home['day']>[number]
 
 // The page's body under its header: the board's plane, scrolling.
 function Content(h: WebHost, children: View.Input<never>) {
@@ -66,7 +70,23 @@ export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next
 	})
 }
 
-// The day as one row a step, what is done faded and the next one marked, then the legs after it or the past ones as full-width link rows; the header goes above it in the page's frame.
+// Half of the day's line inside a step's row, dashed on the ground and solid while moving.
+function Segment(h: WebHost, kind: DayRow['above'], top: string) {
+	if (kind === undefined) return undefined
+	return h.span.style({
+		background: Boolean.match(kind === 'moving', {
+			onFalse: () => `repeating-linear-gradient(${colors.secondary} 0 3px, transparent 3px 6px)`,
+			onTrue: Function.constant(colors.secondary)
+		}),
+		height: '50%',
+		insetBlockStart: top,
+		insetInlineStart: '7px',
+		position: 'absolute',
+		width: Boolean.match(kind === 'moving', {onFalse: Function.constant('1.5px'), onTrue: Function.constant('2px')})
+	})
+}
+
+// The day as one row a step on its line, then the legs after it or the past ones as full-width link rows; the header goes above it in the page's frame.
 export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 	const home = screen.home
 	if (home === undefined) {
@@ -100,23 +120,86 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 			BoardPanel(
 				h,
 				'day',
-				h.ol.class('trips-day').children(
-					Array.map(home.day, row =>
-						h.li
-							.key(row.key)
-							.style({
-								opacity: Boolean.match(row.done, {onFalse: Function.constant('1'), onTrue: Function.constant('0.4')})
-							})
-							.children(
-								ui.row(h, {
-									active: row.current,
-									href: TripsRoute.print(flightRoute(row.id)),
-									item: {id: row.key, line: row.time, title: row.text},
-									select: (el, event) => screen.selection.select(el, event, row.id)
-								})
+				h.ol
+					.style({listStyle: 'none', margin: '0', padding: '8px 0'})
+					// One step a row: its time, its place on the day's line and what happens, the steps done faded and the next one bold, now a dot on the line.
+					.children(
+						Array.map(home.day, row =>
+							h.li.key(row.key).children(
+								screen.selection
+									.select(RowLink(h, TripsRoute.print(flightRoute(row.id))), ROW_OPEN, row.id)
+									.style({
+										alignItems: 'center',
+										color: colors.ink,
+										columnGap: '12px',
+										display: 'grid',
+										fontSize: '13px',
+										gridTemplateColumns: '44px 16px minmax(0, 1fr)',
+										height: '32px',
+										paddingInline: '12px',
+										textDecoration: 'none'
+									})
+									.children(
+										h.span
+											.style({
+												...FIGURES,
+												color: colors.secondary,
+												opacity: Boolean.match(row.done, {
+													onFalse: Function.constant('1'),
+													onTrue: Function.constant('0.4')
+												})
+											})
+											.children(row.time),
+										h.span
+											.attr('aria-hidden', 'true')
+											.style({alignSelf: 'stretch', position: 'relative'})
+											.children(
+												Segment(h, row.above, '0'),
+												Segment(h, row.below, '50%'),
+												h.span.style({
+													backgroundColor: Boolean.match(row.done, {
+														onFalse: Function.constant(colors.canvas),
+														onTrue: Function.constant(colors.secondary)
+													}),
+													border: `1.5px solid ${colors.secondary}`,
+													borderRadius: '50%',
+													boxSizing: 'border-box',
+													height: '8px',
+													insetBlockStart: 'calc(50% - 4px)',
+													insetInlineStart: '4px',
+													position: 'absolute',
+													width: '8px'
+												}),
+												row.now !== undefined &&
+													h.span.style({
+														backgroundColor: colors.ink,
+														borderRadius: '50%',
+														height: '8px',
+														insetBlockStart: `calc(${row.now * 100}% - 4px)`,
+														insetInlineStart: '4px',
+														position: 'absolute',
+														width: '8px'
+													})
+											),
+										h.span
+											.style({
+												fontWeight: Boolean.match(row.current, {
+													onFalse: Function.constant('400'),
+													onTrue: Function.constant('700')
+												}),
+												opacity: Boolean.match(row.done, {
+													onFalse: Function.constant('1'),
+													onTrue: Function.constant('0.4')
+												}),
+												overflow: 'hidden',
+												textOverflow: 'ellipsis',
+												whiteSpace: 'nowrap'
+											})
+											.children(row.text)
+									)
 							)
+						)
 					)
-				)
 			),
 		upcoming && home.day === undefined && BoardNote(h, 'upcoming', 'No upcoming trips'),
 		!upcoming && Array.isReadonlyArrayEmpty(shown) && BoardNote(h, 'past', 'No past trips'),

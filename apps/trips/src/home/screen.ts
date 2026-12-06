@@ -3,19 +3,10 @@ import {Array, Boolean, DateTime, Duration, Function, HashSet, Number, Option, S
 import {clockIn} from '@deslop/runtime/shared/format'
 
 import {boardOf, nextJourney, pastOf, upcomingOf} from '#connections/shared.ts'
-import {dayStepsOf} from '#day/shared.ts'
+import {dayLineOf, dayStepsOf, seatLine} from '#day/shared.ts'
+import type {DayStep} from '#day/shared.ts'
 import type {Flight, FlightList, TravelTime} from '#flights/contract.ts'
-import {
-	HORIZON,
-	cancelledOf,
-	daysBetween,
-	departureOf,
-	gateAt,
-	postOf,
-	shortRouteOf,
-	titleOf,
-	travellersLine
-} from '#flights/shared.ts'
+import {HORIZON, cancelledOf, daysBetween, departureOf, gateAt, postOf, shortRouteOf, titleOf} from '#flights/shared.ts'
 import {boardsAt, stepOf} from '#journey/shared.ts'
 
 // Trips' pixel-art mark, the luggage on the icon, as the PNG both hosts draw.
@@ -34,7 +25,7 @@ export const GLYPHS = {past: 'clock.arrow.circlepath', upcoming: 'airplane.depar
 export type When = typeof When.Type
 export const When = Schema.Literals(['upcoming', 'past'])
 
-// A leg after the day on show: "MI → RM" at 08:00, "FR 9611 · 7 9A" on 7 Dec.
+// A leg after the day on show: "RM → NA" at 08:05, "FR 9503 · 7 · 9A 9B" on 7 Dec.
 function laterOf(flight: Flight, now: DateTime.Utc, privateDetails: boolean) {
 	const today = daysBetween(now, flight.from.timeZone, departureOf(flight), flight.from.timeZone) === 0
 	return {
@@ -55,15 +46,7 @@ function laterOf(flight: Flight, now: DateTime.Utc, privateDetails: boolean) {
 		}),
 		id: flight.id,
 		line: Array.join(
-			[
-				titleOf(flight),
-				...Option.toArray(
-					Option.filter(
-						travellersLine(flight, traveller => traveller.seat),
-						() => privateDetails
-					)
-				)
-			],
+			[titleOf(flight), ...Option.toArray(Option.filter(seatLine(flight), () => privateDetails))],
 			' · '
 		),
 		route: shortRouteOf(flight),
@@ -87,28 +70,70 @@ export function factsOf(flight: Flight, now: DateTime.Utc, privateDetails: boole
 		gate: Option.getOrUndefined(gateAt(flight, now).current),
 		gateLabel: postOf(flight),
 		id: flight.id,
-		seat: Option.getOrUndefined(
-			Option.filter(
-				travellersLine(flight, traveller => traveller.seat),
-				() => privateDetails
-			)
-		)
+		seat: Option.getOrUndefined(Option.filter(seatLine(flight), () => privateDetails))
 	}
 }
 
-// The coming day as a list of its steps, what is done faded and the next one bold, then the legs after it and those of the last thirty days.
+// The day's line from a step to the next: moving while a leg runs through its middle, else on the ground; none past either end.
+function stretchOf(steps: readonly DayStep[], parts: ReturnType<typeof dayLineOf>['parts'], index: number) {
+	return pipe(
+		Option.all({from: Array.get(steps, index), to: Array.get(steps, index + 1)}),
+		Option.map(pair => {
+			const middle = DateTime.makeUnsafe(
+				(DateTime.toEpochMillis(pair.from.at) + DateTime.toEpochMillis(pair.to.at)) / 2
+			)
+			if (
+				Array.some(
+					parts,
+					part =>
+						part.moving && DateTime.isGreaterThanOrEqualTo(middle, part.from) && DateTime.isLessThan(middle, part.to)
+				)
+			) {
+				return 'moving' as const
+			}
+			return 'ground' as const
+		}),
+		Option.getOrUndefined
+	)
+}
+
+// The coming day as a list of its steps on one line, what is done faded, the next one bold and now a dot between them, then the legs after it and those of the last thirty days.
 export function homeOf(flights: FlightList, now: DateTime.Utc, privateDetails: boolean, travel: readonly TravelTime[]) {
 	const next = Option.getOrUndefined(boardOf(flights, now))
 	const journey = nextJourney(flights, now)
 	const day = Option.map(journey, legs => {
 		const steps = dayStepsOf(legs, now, travel)
 		const current = Array.findFirstIndex(steps, step => DateTime.isGreaterThan(step.at, now))
+		const parts = dayLineOf(legs, steps).parts
+		// Where now sits on the line, as the row and a share of its height from the top: in the gap between the last step passed and the coming one, never behind a step's mark.
+		const dot = Option.map(current, coming =>
+			Option.match(Option.all({after: Array.get(steps, coming), before: Array.get(steps, coming - 1)}), {
+				onNone: () => ({index: coming, share: 0}),
+				onSome: pair => {
+					const from = DateTime.toEpochMillis(pair.before.at)
+					const gone = Number.clamp(
+						(DateTime.toEpochMillis(now) - from) / Number.max(1, DateTime.toEpochMillis(pair.after.at) - from),
+						{maximum: 1, minimum: 0}
+					)
+					if (gone < 0.5) return {index: coming - 1, share: 0.75 + gone / 2}
+					return {index: coming, share: (gone - 0.5) / 2}
+				}
+			})
+		)
 		return Array.map(steps, (step, index) => ({
+			above: stretchOf(steps, parts, index - 1),
+			below: stretchOf(steps, parts, index),
 			current: Option.contains(current, index),
 			done: DateTime.isLessThanOrEqualTo(step.at, now),
 			glyph: step.listGlyph,
 			id: step.flight.id,
 			key: `${step.flight.id}:${index}`,
+			now: pipe(
+				dot,
+				Option.filter(found => found.index === index),
+				Option.map(found => found.share),
+				Option.getOrUndefined
+			),
 			text: step.listText,
 			time: clockIn(step.at, step.timeZone)
 		}))

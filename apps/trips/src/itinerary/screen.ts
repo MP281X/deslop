@@ -212,8 +212,14 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 				Option.map(found =>
 					row(
 						'airport-by',
-						'At the airport by',
-						'An hour before departure',
+						Boolean.match(found.flight.mode === 'train', {
+							onFalse: Function.constant('At the airport by'),
+							onTrue: () => `At ${found.flight.from.name} by`
+						}),
+						Boolean.match(found.flight.mode === 'train', {
+							onFalse: Function.constant('An hour before departure'),
+							onTrue: Function.constant('A quarter of an hour before departure')
+						}),
 						clockIn(airportByOf(found.flight), found.flight.from.timeZone),
 						{glyph: 'location'}
 					)
@@ -282,9 +288,18 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 
 export type TravelQuestion = typeof TravelQuestion.Type
 
-// The airport whose time to it is asked, and the time saved for it, if any.
+// The airport or station whose time to it is asked, by its code and as named, and the time saved for it, if any.
 export const TravelQuestion = Schema.Struct({
 	airport: PlaceCode,
-	city: Schema.String,
-	minutes: Schema.UndefinedOr(TravelMinutes)
+	minutes: Schema.UndefinedOr(TravelMinutes),
+	place: Schema.String,
+	train: Schema.Boolean
 })
+
+// What the saved time sets, under the picker.
+export function travelCaption(question: TravelQuestion) {
+	if (question.train) {
+		return `Trips tells you when to leave for trains from ${question.place}: a quarter of an hour before departure at the station, less this trip.`
+	}
+	return `Trips tells you when to leave for flights from ${question.airport}: an hour before departure at the airport, less this trip.`
+}

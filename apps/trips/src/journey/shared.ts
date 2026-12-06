@@ -240,18 +240,20 @@ export function chosenMinutes(value: unknown) {
 	)
 }
 
-// How long the way to the airport takes, the times to choose from and the links that lead there.
+// How long the way to the airport or station takes, named as the sheet asks it ("Bergamo airport", "Milano Centrale"), the times to choose from and the links that lead there.
 export function airportTime(flight: Flight, travel: readonly TravelTime[]) {
 	return Option.getOrUndefined(
 		Option.map(flight.from.code, airport => {
 			const saved = Option.getOrUndefined(Option.map(travelTo(flight, travel), Duration.toMinutes))
 			const booked = bookedOf(flight)
+			const train = flight.mode === 'train'
 			return {
 				airport,
-				city: cityOf(flight.from),
 				directions: Boolean.match(booked, {onFalse: Function.constUndefined, onTrue: () => directionsTo(flight.from)}),
 				minutes: saved,
-				options: travelOptions(saved)
+				options: travelOptions(saved),
+				place: Boolean.match(train, {onFalse: () => `${cityOf(flight.from)} airport`, onTrue: () => flight.from.name}),
+				train
 			}
 		})
 	)

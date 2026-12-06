@@ -10,6 +10,7 @@ import {dayFacts} from './screen.ts'
 import type {BoardingPass} from './screen.ts'
 
 import {travelOptions} from '#flights/shared.ts'
+import {travelCaption} from '#itinerary/screen.ts'
 import type {TravelQuestion} from '#itinerary/screen.ts'
 import {COLUMN, END, START, present, when} from '#itinerary/shared.ts'
 import {flightRow, section, travelNotice} from '#itinerary/web.ts'
@@ -47,7 +48,7 @@ export function timeSheet(host: WebHost, ui: WebUi, screen: TripsScreen, questio
 		actions: [],
 		body: [
 			host.label.style({...webStyle(workbenchStyles.line), alignItems: 'center', display: 'flex', gap: '8px'}).children(
-				`Time to ${question.city} airport`,
+				`Time to ${question.place}`,
 				screen
 					.chooseTime(host.select, 'change')
 					.class('design-field')
@@ -63,13 +64,10 @@ export function timeSheet(host: WebHost, ui: WebUi, screen: TripsScreen, questio
 						)
 					)
 			),
-			ui.caption(
-				host,
-				`Trips tells you when to leave for flights from ${question.airport}: an hour before departure at the airport, less this trip.`
-			)
+			ui.caption(host, travelCaption(question))
 		],
 		dismiss: screen.dismiss,
-		label: `${question.city} airport`,
+		label: question.place,
 		open: true,
 		toolbar: {actions: [{id: 'close', label: 'Not now', symbol: 'xmark'}], choose: screen.toolbar.choose}
 	} satisfies SheetOptions<WebLeaf>

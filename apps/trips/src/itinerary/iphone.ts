@@ -15,7 +15,7 @@ import type {TripsScreen} from '#app'
 import {ACROSS, COLUMN, present, when} from './shared.ts'
 
 import {travelOptions} from '#flights/shared.ts'
-import {selectFlight} from '#itinerary/screen.ts'
+import {selectFlight, travelCaption} from '#itinerary/screen.ts'
 import type {FlightRow, Itinerary, TravelQuestion} from '#itinerary/screen.ts'
 import {heroStatus} from '#pass/screen.ts'
 
@@ -68,7 +68,7 @@ export function timeSheet(host: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: 
 				system
 					.Picker<never>()
 					.key('airport-time')
-					.prop('label', `Time to ${question.city} airport`)
+					.prop('label', `Time to ${question.place}`)
 					.prop(
 						'selection',
 						Option.getOrUndefined(Option.map(Option.fromUndefinedOr(question.minutes), minutes => `${minutes}`))
@@ -90,14 +90,11 @@ export function timeSheet(host: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: 
 					),
 				'selectionChange'
 			),
-			ui.caption(
-				host,
-				`Trips tells you when to leave for flights from ${question.airport}: an hour before departure at the airport, less this trip.`
-			)
+			ui.caption(host, travelCaption(question))
 		],
 		dismiss: screen.dismiss,
 		height: 0.7,
-		label: `${question.city} airport`,
+		label: question.place,
 		open: true,
 		toolbar: {actions: [{id: 'close', label: 'Not now', symbol: 'xmark'}], choose: screen.toolbar.choose}
 	} satisfies SheetOptions<PhoneLeaf>
