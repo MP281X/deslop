@@ -1,5 +1,6 @@
 import {Array, Boolean, Function} from 'effect'
 
+import {unavailable} from '@deslop/components/native/navigation'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {StashScreen} from '#app'
@@ -13,6 +14,7 @@ const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', 
 
 // A tag's living page: its rules under their headings, each with how many notes it cites, then the notes it was distilled from.
 export function TagDetail(h: PhoneHost, screen: StashScreen, scheme: Scheme, page: TagPage) {
+	if (screen.failed) return unavailable(system, 'Couldn’t load rules', 'Retry', screen.retry)
 	return system
 		.List<never>()
 		.key(`tag:${page.tag}`)

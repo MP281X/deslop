@@ -99,6 +99,31 @@
 	}
 }
 
+.design-mirror-legend {
+	column-gap: 12px;
+	display: flex;
+	flex-wrap: wrap;
+	grid-column: -2;
+	list-style: none;
+	margin: 0;
+	padding: 2px 0 0;
+	row-gap: 2px;
+}
+
+.design-mirror-legend > li {
+	align-items: center;
+	display: inline-flex;
+	gap: 5px;
+}
+
+.design-mirror-legend > li::before {
+	background: var(--legend-color);
+	border-radius: 50%;
+	content: '';
+	height: 7px;
+	width: 7px;
+}
+
 .design-mirror[data-held] {
 	opacity: 0.4;
 	pointer-events: none;

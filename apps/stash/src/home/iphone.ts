@@ -8,7 +8,7 @@ import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {expoUi, neutralTint, systemRow} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {noteSplit} from '@deslop/components/native/navigation'
+import {noteSplit, unavailable} from '@deslop/components/native/navigation'
 import {RANGE_GLYPHS} from '@deslop/components/native/rail'
 import {pulledList} from '@deslop/components/native/refresh'
 import {NativeField} from '@deslop/components/native/search-binding'
@@ -30,6 +30,8 @@ import type {TagPage} from '#rules/screen.ts'
 
 const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
 const CHART_HEIGHT = 150
+// The legend's tags to a line.
+const LEGEND_ROW = 3
 // How the feed marks a rule a page added and one it rewrote.
 const KIND_MARKS = {added: '+', changed: '~', removed: '−'} as const
 // The rail's slider runs from the longest range at the top to the shortest.
@@ -162,21 +164,26 @@ export function StashPhone(
 	)
 	const home = Option.match(Option.fromUndefinedOr(screen.home.results), {
 		onNone: () => {
+			if (screen.failed) return [unavailable(system, 'Couldn’t load Stash', 'Retry', screen.retry).key('failed')]
 			if (screen.home.loading && Array.isReadonlyArrayEmpty(screen.home.notes)) {
 				return [system.Progress<never>().key('loading')]
 			}
 			return [
 				...notices,
-				...Array.match(
-					[
-						...Array.map(screen.home.refused, share =>
-							waitingRow(share.id, share.text, share.message, screen.retryShare(retryButton(), 'buttonPress', share.id))
-						),
-						...Array.map(screen.home.failed, note =>
-							waitingRow(note.id, note.title, note.line, screen.retryNote(retryButton(), 'buttonPress', note.id))
-						)
-					],
-					{onEmpty: Array.empty, onNonEmpty: rows => [section('waiting', 'Not saved', rows)]}
+				// Shares Stash refused were never saved; saved links whose read failed are saved and unread.
+				...pipe(
+					screen.home.refused,
+					Array.map(share =>
+						waitingRow(share.id, share.text, share.message, screen.retryShare(retryButton(), 'buttonPress', share.id))
+					),
+					Array.match({onEmpty: Array.empty, onNonEmpty: rows => [section('refused', 'Not saved', rows)]})
+				),
+				...pipe(
+					screen.home.failed,
+					Array.map(note =>
+						waitingRow(note.id, note.title, note.line, screen.retryNote(retryButton(), 'buttonPress', note.id))
+					),
+					Array.match({onEmpty: Array.empty, onNonEmpty: rows => [section('failed', 'Not read', rows)]})
 				),
 				BoardState(h, {
 					key: `chart:${screen.home.range}`,
@@ -202,6 +209,57 @@ export function StashPhone(
 								)
 							)
 				}),
+				// The colours, named from the busiest tag down.
+				!Array.isReadonlyArrayEmpty(chart.legend) &&
+					system
+						.Column<never>()
+						.key('legend')
+						.prop('alignment', 'leading')
+						.prop('spacing', 2)
+						.prop('modifiers', [{$type: 'listRowSeparator', visibility: 'hidden'}])
+						.children(
+							pipe(
+								chart.legend,
+								Array.chunksOf(LEGEND_ROW),
+								Array.map(row =>
+									system
+										.Stack<never>()
+										.key(
+											pipe(
+												row,
+												Array.map(entry => entry.key),
+												Array.join('|')
+											)
+										)
+										.prop('spacing', 10)
+										.children(
+											Array.map(row, entry =>
+												system
+													.Stack<never>()
+													.key(entry.key)
+													.prop('spacing', 4)
+													.children(
+														system
+															.Image<never>()
+															.prop('systemName', 'circle.fill')
+															.prop('modifiers', [
+																{$type: 'font', size: 7},
+																{$type: 'foregroundStyle', style: {color: entry.color, type: 'color'}}
+															]),
+														system
+															.Text<never>()
+															.prop('text', entry.tag)
+															.prop('modifiers', [
+																{$type: 'font', textStyle: 'caption'},
+																SECONDARY,
+																{$type: 'lineLimit', limit: 1}
+															])
+													)
+											)
+										)
+								)
+							)
+						),
 				Array.isReadonlyArrayEmpty(screen.home.feed) &&
 					text(`No new rules in the last ${screen.home.range}`, [{$type: 'font', size: 13}, SECONDARY]).key('quiet'),
 				...Array.map(screen.home.feed, day =>
@@ -227,8 +285,10 @@ export function StashPhone(
 		},
 		onSome: results => [
 			...notices,
+			results.failed && unavailable(system, 'Couldn’t search notes', 'Retry', screen.retry).key('failed'),
 			results.loading && system.Progress<never>().key('searching'),
 			!results.loading &&
+				!results.failed &&
 				Array.isReadonlyArrayEmpty(results.rows) &&
 				text('No notes match', [{$type: 'font', size: 13}, SECONDARY]).key('none'),
 			...noteRows(h, screen, scheme, results.rows)

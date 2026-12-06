@@ -41,8 +41,8 @@ const SLOTS: Record<TimeFrame, {readonly count: number; readonly days: boolean}>
 	'30d': {count: 30, days: true}
 }
 
-// The system colours the busiest tags of a range are drawn in; the rest share the neutral.
-const TAG_COLORS = [0, 3, 7, 2]
+// The system colours tags are drawn in, in the order tags take them, neighbours far apart.
+const TAG_COLORS = [0, 3, 7, 2, 1, 10, 4, 6, 9, 5, 11, 8]
 
 type ReadFailure = typeof ReadFailure.Type
 const ReadFailure = Schema.Union([
@@ -119,7 +119,7 @@ export function valueOf<A>(read: AsyncResult.AsyncResult<readonly A[], unknown>)
 export const mark =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0AAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAtUExURQAAAAAAAAAAAAAAAH9hOvbXovj16ubDhP/tz7iSW9Csc8C9rZxUc9J+mQAAAKSL/r8AAAAEdFJOUwAtfWBUJdXKAAAAAWJLR0QAiAUdSAAAAAlwSFlzAAABIAAAASAAqP9mJQAAAAd0SU1FB+oLHQwdOHDcAfEAAAJMSURBVHja7Ze7UcNAFEUJXACacQMIOhAFMLAk5MvgBtyCKUHkEHggdIJjCBi34BbcC6uv9dkn7WpXK6/nnpDgnnevZXm4uAAAAAAAAAAAAAAAbWaMMQg60x855+M5PBfk6RljODwX1NLHcHgukKTbdXguINNtOTwX9KSbOzwXKKWbODwXaKQPc3gu6E1/Xi6XJg7vBQrpGUMdvgtmbPUax3Fv+mDH2Qhkjmb6MIcQCF7PQtByyAW6jkwgLeGjoO7QECSOux6BRonTFqis1Ap/ieO39TvrFSiVkF1/aoLuleTpAjVBTwny/OkEwVwqoFYi03UEZImu89dr4nswriAQzNl2u1JbiU7/3P3pCaifIFrwI/8ARhUEKeGNEGyVVqLTBaTgOorY03ZIiVMRhGGYCjRXqqcLfjn1FIkSt0y7RFPA+ZQC8SDprVSmf+33+0KwEO+i4NJOiaYg/ePEAo2VaumFYJG9rpMo4xJNQX6+eJuyiQWKK5VP5+FQCBb57wFj4VVgXIIQiHT2EEVTC/pXqnx7C0G5D7sP6YlUSzQFx/MZi7rS3Qm6V6q+n1PBcZ+uR0i5BK+/PnXOdyqgV0oE+UC76vdLbR+FEqVg0PlOBcRKFcGwffpKZAKD850KZCsVApN9Okskgg/D850KWiulAvN96BKlwOx8p4L6Sjz/f9V8H6IEr6Sbne9UUFmJ29xHVoLbPN+poFzp2+4+7RIbu+c7FWQrbazv0yxh/XyngmSlMfapOoKR0s9CUDrGSj8LAQAAAAAAAAAAIOcf4kv7OJPW1IkAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjlUMTI6Mjk6NTYrMDA6MDC3teQdAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI5VDEyOjI5OjU2KzAwOjAwxuhcoQAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yOVQxMjoyOTo1NiswMDowMJH9fX4AAAAASUVORK5CYII='
 
-// The saves of a range as bars stacked by tag, the busiest tags in their own colours and the rest in the neutral, and the axis under them. The day ranges split into whole local days, the others into equal spans ending now.
+// The saves of a range as bars stacked by tag, each tag in its own colour and untagged saves in the neutral, the legend naming the colours from the busiest tag down, and the axis under them. The day ranges split into whole local days, the others into equal spans ending now.
 export function chartOf(
 	notes: readonly NoteItem[],
 	range: TimeFrame,
@@ -149,37 +149,46 @@ export function chartOf(
 			Result.fromOption(Function.constVoid)
 		)
 	)
-	const busiest = pipe(
+	// Each tag's system colour, by its name's place among every tag the notes carry, so a tag keeps its colour in every range.
+	const tags = pipe(
+		notes,
+		Array.flatMap(note => note.tags),
+		Array.dedupe,
+		Array.sort(Order.String)
+	)
+	const legend = pipe(
 		placed,
-		Array.filter(entry => String.isNonEmpty(entry.tag)),
 		Array.groupBy(entry => entry.tag),
 		Record.toEntries,
 		Array.sort(
-			Order.flip(Order.mapInput(Order.Number, (entry: readonly [string, readonly unknown[]]) => entry[1].length))
+			Order.combine(
+				Order.flip(Order.mapInput(Order.Number, (entry: readonly [string, readonly unknown[]]) => entry[1].length)),
+				Order.mapInput(Order.String, (entry: readonly [string, readonly unknown[]]) => entry[0])
+			)
 		),
-		Array.take(TAG_COLORS.length),
-		Array.map((entry, index) => ({color: color(TAG_COLORS[index] ?? 0), tag: entry[0]}))
+		Array.map(entry => ({
+			color: pipe(
+				tags,
+				Array.findFirstIndex(tag => tag === entry[0]),
+				Option.match({onNone: () => neutral, onSome: index => color(TAG_COLORS[index % TAG_COLORS.length] ?? 0)})
+			),
+			key: entry[0],
+			tag: Boolean.match(String.isEmpty(entry[0]), {onFalse: () => entry[0], onTrue: Function.constant('untagged')})
+		}))
 	)
-	const colors = Record.fromIterableWith(busiest, entry => [entry.tag, entry.color])
 	const bySlot = Array.groupBy(placed, entry => `${entry.slot}`)
 	const counts = Array.makeBy(shape.count, index =>
 		pipe(
 			bySlot,
 			Record.get(`${index}`),
-			Option.match({
-				onNone: () => ({}),
-				onSome: entries =>
-					Array.groupBy(entries, entry =>
-						pipe(colors, Record.get(entry.tag), Option.getOrElse(Function.constant(neutral)))
-					)
-			})
+			Option.match({onNone: () => ({}), onSome: entries => Array.groupBy(entries, entry => entry.tag)})
 		)
 	)
 	const totals = Array.map(counts, slot => Number.sumAll(Array.map(Record.values(slot), Array.length)))
 	const most = Array.reduce(totals, 1, Number.max)
 	const format = timeFormat(range)
 	return {
-		legend: busiest,
+		legend,
 		// What a finger on the iPhone's chart reads for each slot.
 		readouts: Array.map(totals, (total, x) => `${format.format(start + length * x)} · ${countOf(total)} saved`),
 		saved: placed.length,
@@ -191,9 +200,9 @@ export function chartOf(
 		up: Array.flatMap(counts, (slot, x) =>
 			bars(
 				x,
-				Array.map([...Array.map(busiest, entry => entry.color), neutral], shade => ({
-					color: shade,
-					value: pipe(Record.get(slot, shade), Option.map(Array.length), Option.getOrElse(Function.constant(0)))
+				Array.map(legend, entry => ({
+					color: entry.color,
+					value: pipe(Record.get(slot, entry.key), Option.map(Array.length), Option.getOrElse(Function.constant(0)))
 				})),
 				most * HEADROOM,
 				(totals[x] ?? 0) / most

@@ -534,3 +534,10 @@
 	-webkit-line-clamp: 2;
 	white-space: normal;
 }
+
+/* A tag's rules are its content: each shows whole, wrapping, at every width. */
+.design-stash-rules .design-row-title {
+	display: block;
+	overflow: visible;
+	white-space: normal;
+}

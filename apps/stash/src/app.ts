@@ -7,7 +7,7 @@ import type {View} from 'effect/ui'
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {observeRead, selection, shellApp, slide} from '@deslop/runtime/client/shell'
+import {observeRead, readState, selection, shellApp, slide} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -72,19 +72,31 @@ const Screen = Component.define({
 		const query = String.trim(model.search.text)
 		const tag = tagOf(model.route)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
+		const loading = AsyncResult.isInitial(model.notes)
+		// A read the page stands on that failed with nothing to show: the notes, and the feed on the home or the rules on a tag's page.
+		const failed = Option.contains(
+			readState([
+				model.notes,
+				...Boolean.match(tag === undefined, {onFalse: () => [model.page], onTrue: () => [model.feed]})
+			]),
+			'failed'
+		)
 		return {
 			clearSearch: p.part((el, event: string) => el.on(event, Message.ClearSearch())),
+			failed,
 			home: {
 				failed: Array.map(failedOf(notes), note => noteRow(note, now)),
 				feed: feedOf(valueOf(model.feed), range, now),
-				loading: AsyncResult.isInitial(model.notes),
+				loading,
 				notes,
 				range,
-				read: readShare(notes),
+				// Unknown while the notes are read or failed to be, so the ring stays empty rather than claiming all of them.
+				read: Boolean.match(loading || failed, {onFalse: () => readShare(notes), onTrue: Function.constant(0)}),
 				reading: readingCount(notes),
 				refused: model.refused,
 				results: Boolean.match(String.isEmpty(query), {
 					onFalse: () => ({
+						failed: Option.contains(readState([model.search.result]), 'failed'),
 						loading: AsyncResult.isInitial(model.search.result),
 						rows: Array.map(valueOf(model.search.result), note => noteRow(note, now))
 					}),

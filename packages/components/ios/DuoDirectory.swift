@@ -57,11 +57,12 @@ struct KeyboardAccessory: ViewModifier, Record {
 
 private var keyboardWidth: CGFloat = 0
 
-// A button above the keyboard that lowers it, and a scroll that lowers it too: the field keeps its text. Always applied, so the list keeps its state when a field gains focus.
+// A button above the keyboard that lowers it, and a scroll or a tap on the content that lowers it too: the field keeps its text, and a tapped row still opens. Always applied, so the list keeps its state when a field gains focus.
 struct KeyboardDismiss: ViewModifier, Record {
   func body(content: Content) -> some View {
     content
       .scrollDismissesKeyboard(.interactively)
+      .simultaneousGesture(TapGesture().onEnded(lowerKeyboard))
       .toolbar {
         ToolbarItemGroup(placement: .keyboard) {
           Spacer()

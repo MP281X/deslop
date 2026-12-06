@@ -3,7 +3,7 @@ import {Array, Boolean, Function} from 'effect'
 import type {View} from 'effect/ui'
 
 import {sectionRows} from '@deslop/components/components'
-import {shellProblem} from '@deslop/components/shell'
+import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {BoardNote, BoardPage} from '@deslop/components/web/board'
 import {countOf} from '@deslop/runtime/shared/format'
 
@@ -25,6 +25,7 @@ export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
 	})
 	const problem = shellProblem(h, components, screen, header)
 	if (problem !== undefined) return problem
+	if (screen.failed) return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load rules'})
 	return BoardPage(h, header, [
 		Boolean.match(page.written, {
 			onFalse: () =>
@@ -38,20 +39,26 @@ export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
 				),
 			onTrue: Function.constUndefined
 		}),
-		...Array.flatMap(page.headings, heading =>
-			sectionRows<WebHost, WebLeaf, View.Content<never>>(
-				h,
-				components,
-				`heading:${heading.heading}`,
-				heading.heading,
-				Array.map(heading.rules, (rule, index) =>
-					components.row(h, {
-						active: false,
-						item: {id: `${heading.heading}:${index}`, line: '', title: rule.rule, trailing: `[${rule.cited}]`}
-					})
+		// A tag's rules are its content: each shows whole at every width, where a row's title would be cut.
+		h.div
+			.key('rules')
+			.class('design-stash-rules')
+			.children(
+				Array.flatMap(page.headings, heading =>
+					sectionRows<WebHost, WebLeaf, View.Content<never>>(
+						h,
+						components,
+						`heading:${heading.heading}`,
+						heading.heading,
+						Array.map(heading.rules, (rule, index) =>
+							components.row(h, {
+								active: false,
+								item: {id: `${heading.heading}:${index}`, line: '', title: rule.rule, trailing: `[${rule.cited}]`}
+							})
+						)
+					)
 				)
-			)
-		),
+			),
 		...sectionRows<WebHost, WebLeaf, View.Content<never>>(
 			h,
 			components,

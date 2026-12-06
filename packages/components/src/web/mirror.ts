@@ -65,6 +65,8 @@ export type MirrorOptions = {
 	// A CSS length: the height of both halves and the gap between them.
 	readonly height: string
 	readonly label: string
+	// What each colour stands for, under the axis; none leaves it out.
+	readonly legend?: readonly {readonly color: string; readonly label: string}[]
 	// The moment the chart shows: its slot and what it reads there. Given, the chart is one slider the arrow keys move; none leaves it a picture.
 	readonly moment?: {readonly index: number; readonly text: string}
 	// What the gutter beside the plot names: each half and its scale; none leaves the gutter out.
@@ -199,7 +201,18 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 								.children(tick.label)
 						)
 					)
-			]
+			],
+			options.legend !== undefined &&
+				!Array.isReadonlyArrayEmpty(options.legend) &&
+				h.ul
+					.key('legend')
+					.class('design-mirror-legend')
+					.attr('aria-hidden', 'true')
+					.children(
+						Array.map(options.legend, entry =>
+							h.li.key(entry.label).style({'--legend-color': entry.color}).children(entry.label)
+						)
+					)
 		)
 }
 

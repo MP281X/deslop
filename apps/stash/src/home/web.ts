@@ -5,7 +5,7 @@ import type {Html} from 'effect/ui/html'
 
 import {sectionRows} from '@deslop/components/components'
 import type {PaneLeaf} from '@deslop/components/model'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
+import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 import {colors, hues} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
 import {Notice, Search} from '@deslop/components/web'
@@ -89,18 +89,32 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 		index => `light-dark(${systemColor('light', index)}, ${systemColor('dark', index)})`,
 		NEUTRAL
 	)
+	// Figures wait for the notes: none read yet, or a failed read, is not zero saved.
+	const known = !screen.home.loading && !screen.failed
 	const header = Header(h, screen, {
 		figures: [
 			{
 				label: 'Saved',
-				value: Boolean.match(screen.home.loading, {onFalse: () => countOf(chart.saved), onTrue: Function.constant('—')})
+				value: Boolean.match(known, {onFalse: Function.constant('—'), onTrue: () => countOf(chart.saved)})
 			},
-			{label: 'Read', value: `${Number.round(screen.home.read * 100, 0)}%`}
+			{
+				label: 'Read',
+				value: Boolean.match(known, {
+					onFalse: Function.constant('—'),
+					onTrue: () => `${Number.round(screen.home.read * 100, 0)}%`
+				})
+			}
 		],
 		home: true
 	})
 	const problem = shellProblem(h, components, screen, header)
 	if (problem !== undefined) return problem
+	if (screen.home.results?.failed === true) {
+		return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t search notes'})
+	}
+	if (screen.failed && screen.home.results === undefined) {
+		return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load Stash'})
+	}
 	const notices = [
 		screen.problem !== undefined && Notice(h, screen.problem),
 		screen.stale && Notice(h, 'Couldn’t refresh Stash', screen.retry)
@@ -166,6 +180,7 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 					Array.map(entry => entry.tag),
 					Array.join(', ')
 				)}`,
+				legend: Array.map(chart.legend, entry => ({color: entry.color, label: entry.tag})),
 				slots: chart.slots,
 				ticks: chart.ticks,
 				up: chart.up,
