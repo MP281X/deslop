@@ -8,7 +8,7 @@ import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
 import {DetailScroll} from './detail-scroll.ts'
 import {DuoBoard, DuoDisplay, Hinge} from './duo.ts'
-import {defaultSystem, glassUpdate, hosted, systemConfirmation} from './expo-ui.ts'
+import {defaultSystem, glassUpdate, hosted, isSwiftUI, systemConfirmation} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {noteSplit, placedToolbar, signOutOf, systemSheet, withProfile, withoutAccount} from './navigation.ts'
 import {Rail} from './rail.ts'
@@ -86,15 +86,18 @@ export function Layout<M, R>(
 				Boolean.match(options.portfolio === true, {onFalse: () => scheme, onTrue: Function.constant('dark')})
 			)
 			.children(
-				ui
-					.Navigation<M>()
-					.children(
-						placedToolbar(
-							ui,
-							ui.RNHost<M>().children(h.view.style({flex: 1}).prop('collapsable', false).children(options.content)),
-							options.toolbar
-						)
+				ui.Navigation<M>().children(
+					placedToolbar(
+						ui,
+						// A SwiftUI message, such as a sign-in or a failure, fills the screen and centres itself.
+						Boolean.match(isSwiftUI(options.content), {
+							onFalse: () =>
+								ui.RNHost<M>().children(h.view.style({flex: 1}).prop('collapsable', false).children(options.content)),
+							onTrue: () => hosted(h, ui, options.content)
+						}),
+						options.toolbar
 					)
+				)
 			),
 		overlay(h, ui, options.sheet, accent),
 		updateBar(h, ui)

@@ -1,45 +1,28 @@
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Boolean, Option} from 'effect'
+
+import {font, frame, listStyle, monospacedDigit} from '@expo/ui/swift-ui/modifiers'
 
 import type {RowOptions} from '@deslop/components/model'
 import {systemRow} from '@deslop/components/native/expo-ui'
-import {unavailable} from '@deslop/components/native/navigation'
+import {failed} from '@deslop/components/native/navigation'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {StashScreen} from '#app'
 
 import type {TagPage} from './screen.ts'
 
-import {noteRows, section, system} from '#home/iphone.ts'
+import {SECONDARY, noteRows, section, system, text} from '#home/iphone.ts'
 import type {PhoneHost} from '#home/iphone.ts'
 
-const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
-
-// A tag's living page: its rules under their headings, each with how many notes it cites, then the notes it was distilled from.
+// A tag's living page, titled by the tag: its rules under their headings, each with how many notes it cites, then the notes it was distilled from.
 export function TagDetail(h: PhoneHost, screen: StashScreen, scheme: Scheme, page: TagPage) {
-	if (screen.failed) return unavailable(system, 'Couldn’t load rules', 'Retry', screen.retry)
+	if (screen.failed) return failed(system, 'Couldn’t load rules', screen.retry)
 	return system
 		.List<never>()
 		.key(`tag:${page.tag}`)
-		.prop('modifiers', [{$type: 'listStyle', style: 'plain'}])
+		.prop('modifiers', [listStyle('insetGrouped')])
 		.children(
-			system
-				.Text<never>()
-				.key('title')
-				.prop('text', page.title)
-				.prop('modifiers', [
-					{$type: 'font', textStyle: 'headline'},
-					{$type: 'accessibilityAddTraits', traits: ['isHeader']},
-					{$type: 'listRowSeparator', visibility: 'hidden'}
-				]),
-			Boolean.match(page.written, {
-				onFalse: () =>
-					system
-						.Text<never>()
-						.key('unwritten')
-						.prop('text', 'No rules yet')
-						.prop('modifiers', [{$type: 'font', size: 13}, SECONDARY]),
-				onTrue: Function.constUndefined
-			}),
+			!page.written && section('unwritten', '', text('No rules yet', [SECONDARY]).key('unwritten')),
 			Array.map(page.headings, heading =>
 				section(
 					`heading:${heading.heading}`,
@@ -54,17 +37,8 @@ export function TagDetail(h: PhoneHost, screen: StashScreen, scheme: Scheme, pag
 								.prop('alignment', 'firstTextBaseline')
 								.prop('spacing', 8)
 								.children(
-									system
-										.Text<never>()
-										.prop('text', rule.rule)
-										.prop('modifiers', [
-											{$type: 'font', size: 15},
-											{$type: 'frame', alignment: 'leading', maxWidth: 10_000}
-										]),
-									system
-										.Text<never>()
-										.prop('text', `[${rule.cited.length}]`)
-										.prop('modifiers', [{$type: 'font', size: 12}, {$type: 'monospacedDigit'}, SECONDARY])
+									text(rule.rule, [font({textStyle: 'body'}), frame({alignment: 'leading', maxWidth: Infinity})]),
+									text(`${rule.cited.length}`, [font({textStyle: 'footnote'}), monospacedDigit(), SECONDARY])
 								),
 							{
 								active: false,

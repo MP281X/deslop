@@ -16,7 +16,8 @@ struct RemoteImageView: ExpoSwiftUI.View {
 
   var body: some View {
     AsyncImage(url: props.url) { image in
-      image.renderingMode(props.template ? .template : .original).resizable()
+      // A picture keeps its own proportions inside whatever frame it is given.
+      image.renderingMode(props.template ? .template : .original).resizable().aspectRatio(contentMode: .fit)
     } placeholder: {
       Color.clear
     }

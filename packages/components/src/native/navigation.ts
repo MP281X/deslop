@@ -2,6 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Boolean, Function, Match, Number, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
+import {buttonStyle, frame, labelsHidden, padding, pickerStyle, tag} from '@expo/ui/swift-ui/modifiers'
 import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -18,11 +19,15 @@ import type {Absent, Press, Selection, SheetOptions, ToolbarOptions} from '#src/
 
 const SIGN_OUT = 'sign-out'
 
-export function unavailable<M = never>(system: ExpoUi, text: string, label?: string, press?: Press) {
+const FILL = frame({maxHeight: Infinity, maxWidth: Infinity})
+
+// Apple's empty-state view, centred in whatever holds it: an icon, the sentence, and the way out, such as Retry.
+export function unavailable<M = never>(system: ExpoUi, text: string, label?: string, press?: Press, symbol = 'tray') {
 	return system
 		.Unavailable<M>()
 		.prop('title', text)
-		.prop('systemImage', 'tray')
+		.prop('systemImage', symbol)
+		.prop('modifiers', [FILL])
 		.children(
 			press !== undefined &&
 				label !== undefined &&
@@ -34,10 +39,66 @@ export function unavailable<M = never>(system: ExpoUi, text: string, label?: str
 							system
 								.Button<M>()
 								.prop('label', label)
-								.prop('modifiers', [{$type: 'buttonStyle', style: 'bordered'}]),
+								.prop('modifiers', [buttonStyle('bordered')]),
 							'buttonPress'
 						)
 					)
+		)
+}
+
+// The one failure a pane shows, centred: what could not be read, and Retry.
+export function failed<M = never>(system: ExpoUi, text: string, retry: Press) {
+	return unavailable<M>(system, text, 'Retry', retry, 'exclamationmark.triangle')
+}
+
+// The one spinner a pane shows, centred, while its first read runs.
+export function loading<M = never>(system: ExpoUi) {
+	return system.Progress<M>().prop('modifiers', [FILL])
+}
+
+// A pane's state over its list instead of rows, such as `loading` or `unavailable`: the list keeps its title and search whatever it shows, so nothing moves when the rows arrive.
+export function withState<M, R>(
+	system: ExpoUi,
+	pane: Native.NoTextInput<M, R>,
+	state: Native.NoTextInput<M, R> | Absent
+) {
+	return system
+		.Layer<M>()
+		.children(pane, state !== undefined && system.Slot<M>().prop('name', 'content').children(state))
+}
+
+// The time ranges as Apple's labelled segmented control, under the screen's title.
+export function rangePicker<M>(
+	system: ExpoUi,
+	options: {readonly choose: ToolbarOptions['choose']; readonly ranges: readonly string[]; readonly selected: string}
+) {
+	return options
+		.choose(
+			system
+				.Picker<M>()
+				.key('range')
+				.prop('label', 'Range')
+				.prop('selection', options.selected)
+				.prop('modifiers', [pickerStyle('segmented'), labelsHidden()]),
+			'selectionChange',
+			event => {
+				if (Predicate.hasProperty(event, 'selection') && Predicate.isString(event.selection)) return event.selection
+				return undefined
+			}
+		)
+		.children(
+			system
+				.Slot<M>()
+				.prop('name', 'content')
+				.children(
+					Array.map(options.ranges, range =>
+						system
+							.Text<M>()
+							.key(range)
+							.prop('text', range)
+							.prop('modifiers', [tag(range)])
+					)
+				)
 		)
 }
 
@@ -223,7 +284,7 @@ export function placedToolbar<M, R = never>(
 						.Slot<M>()
 						.key('profile')
 						.prop('name', 'item')
-						.prop('extraProps', {placement: 'bottomBar', visibilityPriority: 'high'})
+						.prop('extraProps', {placement: 'topBarTrailing', visibilityPriority: 'high'})
 						.children(profile),
 				toolbar !== undefined &&
 					pipe(
@@ -357,7 +418,9 @@ export function noteSplit<M, R = never>(
 					}),
 					'bottomBar',
 					chooser,
-					Option.getOrUndefined(Option.map(artwork, source => ({artwork: source, frequent, rail: actions?.rail})))
+					Option.getOrUndefined(Option.map(artwork, source => ({artwork: source, frequent, rail: actions?.rail}))),
+					// Open, the account sits at the top right of the whole screen, as in the App Store.
+					Option.getOrUndefined(Option.liftPredicate(profile, () => open))
 				)
 				const sidebarList = system
 					.Column<M>()
@@ -371,16 +434,13 @@ export function noteSplit<M, R = never>(
 					)
 					.children(
 						listBody,
-						open &&
+						railed &&
+							toolbars.list !== undefined &&
 							system
 								.Stack<M>()
 								.key('sidebar-foot')
-								.prop('modifiers', [{$type: 'padding', all: 12}])
-								.children(
-									profile,
-									system.Spacer<M>(),
-									railed && toolbars.list !== undefined && glassToolbar<M>(system, toolbars.list, chooser)
-								)
+								.prop('modifiers', [padding({all: 12})])
+								.children(system.Spacer<M>(), glassToolbar<M>(system, toolbars.list, chooser))
 					)
 				const sidebar = Boolean.match(open, {
 					onFalse: () =>

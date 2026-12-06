@@ -1,5 +1,6 @@
 import {Array, Boolean, Effect, Equal, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
+import {listStyle, navigationBarTitleDisplayMode, navigationTitle} from '@expo/ui/swift-ui/modifiers'
 import {Component, Mount, UiSchema} from 'effect/ui'
 
 type QueryState = {
@@ -73,12 +74,16 @@ export const NativeField = Component.define({
 		id: state.id,
 		// The open Duo's split view has no bottom bar for its sidebar: the field is the drawer under the sidebar's title there.
 		modifiers: (title: string, prompt: string, sidebar: boolean) => {
-			const heading = {$type: 'navigationTitle', title}
-			if (state.id === undefined) return [heading, {$type: 'listStyle', style: 'plain'}]
+			// The title and grouped sections of Apple's standard layout, drawn before the field attaches so only the field arrives later.
+			const heading = [
+				navigationTitle(title),
+				navigationBarTitleDisplayMode('large'),
+				listStyle('insetGrouped'),
+				{$type: 'keyboardDismiss'}
+			]
+			if (state.id === undefined) return heading
 			return [
-				heading,
-				{$type: 'navigationBarTitleDisplayMode', displayMode: 'large'},
-				{$type: 'listStyle', style: 'plain'},
+				...heading,
 				{
 					$type: 'searchable',
 					placement: Boolean.match(sidebar, {
@@ -92,8 +97,7 @@ export const NativeField = Component.define({
 				...Boolean.match(sidebar, {
 					onFalse: () => [{$type: 'searchToolbarBehavior', behavior: 'minimize'}, {$type: 'bottomBarSearch'}],
 					onTrue: Array.empty
-				}),
-				{$type: 'keyboardDismiss'}
+				})
 			]
 		}
 	}),
