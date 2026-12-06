@@ -1,6 +1,6 @@
 import {Array, Boolean, Effect, Exit, Filter, Function, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
-import {Mount} from 'effect/ui'
+import {Component, Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {WatchLayout} from '@deslop/components/web'
@@ -109,6 +109,15 @@ const Pager = Mount.makeStream(
 		})
 )
 
+// The reader takes focus as it opens, so the arrow keys turn pages without a click; a field being typed in keeps it.
+const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
+	Effect.sync(() => {
+		if (!(node instanceof HTMLElement)) return Component.noop
+		if (node.ownerDocument.activeElement?.matches('input, textarea, select') !== true) node.focus({preventScroll: true})
+		return Component.noop
+	})
+)
+
 // A turn's pages laid out as a spread, or alone.
 function paper<M>(h: Html.H<M>, screen: OpmScreen, pages: readonly {aspect: number}[]) {
 	return h.div.class('design-book-reader-paper').style({
@@ -141,6 +150,7 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 			}),
 			Mount.map(WatchLayout({}), readerSized)
 		)
+		.onMount(ReaderFocus({}))
 		.key(reader.id)
 		.class('design-book-reader-reader design-detail')
 		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight', 'aria-label': reader.title, tabindex: '0'})
