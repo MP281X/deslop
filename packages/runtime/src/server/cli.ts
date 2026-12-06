@@ -43,7 +43,7 @@ import {appName, packageMetadata, packageRoot} from '#server/package.ts'
 import {layerProbeRouter, probeServer} from '#server/probe.ts'
 import {executeProcess} from '#server/process.ts'
 import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
-import {dataDirectory, layerDataStore} from '#server/store.ts'
+import {dataDirectory, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {
 	activateRelease,
 	confirmRelease,
@@ -151,6 +151,8 @@ export type App<A, E> = {
 		app: Effect.Effect<HttpServerResponse.HttpServerResponse, A, R>
 	) => Effect.Effect<HttpServerResponse.HttpServerResponse, A, R>
 	readonly settings?: Record<string, Setting>
+	// An app that keeps no data gets its database services from memory, with no file.
+	readonly store?: false
 	// Scope receives telemetry, so it never exports its own.
 	readonly telemetry?: false
 }
@@ -172,7 +174,12 @@ function server<A, E>(app: App<A, E>, listener = layerNodeHttpServer) {
 			pipe(
 				Option.fromUndefinedOr(app.auth),
 				Option.match({onNone: () => Layer.provide(routes, Auth.layer), onSome: auth => Layer.provide(routes, auth)}),
-				Layer.provide(Layer.unwrap(Effect.map(dataDirectory, layerDataStore)))
+				Layer.provide(
+					Boolean.match(app.store === false, {
+						onFalse: () => Layer.unwrap(Effect.map(dataDirectory, layerDataStore)),
+						onTrue: () => layerMemoryStore
+					})
+				)
 			),
 			{disableLogger: true, middleware: serverMiddleware}
 		),

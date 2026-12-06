@@ -55,7 +55,8 @@ export const peopleMigrations = Layer.effectDiscard(
 				SqlClient.SqlClient,
 				sql =>
 					sql`CREATE TABLE request_devices (token TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL, session TEXT) STRICT`
-			)
+			),
+			'0008_drop_request_devices': Effect.flatMap(SqlClient.SqlClient, sql => sql`DROP TABLE request_devices`)
 		}),
 		table: 'members_migrations'
 	})

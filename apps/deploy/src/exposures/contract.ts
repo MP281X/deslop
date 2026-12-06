@@ -8,16 +8,11 @@ import {AuthError, RpcAdmin} from '@deslop/runtime/shared/auth'
 import {ExposureName} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
-// Public exposure needs explicit consent, which is checked and not kept.
+// Who can reach a port: Deploy picks the address, the machine's tailnet name or a public app's own name on its Auth domain.
 export type ReachInput = typeof ReachInput.Type
 export const ReachInput = Schema.Struct({
-	hostname: Schema.String.check(
-		Schema.isMaxLength(253),
-		Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u)
-	),
 	kind: Schema.Literals(['tailnet', 'public']),
-	port: Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024})),
-	publicAccess: Schema.Boolean
+	port: Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024}))
 })
 
 // MCP callers still choose the exact ownership name; the page uses the listener's identity.
@@ -37,7 +32,10 @@ export const ExposuresRpcs = RpcGroup.make(
 
 // An HTTPS mapping Deploy owns on this machine: a tailnet port, or a public hostname in front of a local port.
 export class Exposure extends Model.Class<Exposure>('Exposure')({
-	hostname: ExposeInput.fields.hostname,
+	hostname: Schema.String.check(
+		Schema.isMaxLength(253),
+		Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u)
+	),
 	kind: ExposeInput.fields.kind,
 	name: ExposeInput.fields.name,
 	// Who listened on the port when it was published; Deploy withdraws the site from a new owner of the port and publishes it again when this owner listens again.

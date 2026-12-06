@@ -8,7 +8,6 @@ import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 import {RpcContracts} from '#contracts'
 
 import {activityHandlers} from '#activity/handlers.ts'
-import {githubActionsHttp} from '#github-actions/handlers.ts'
 import {ingestionHttp, ingestionToolHandlers, ingestionTools} from '#ingestion/handlers.ts'
 import {Ingestion} from '#ingestion/server.ts'
 import {searchToolHandlers, searchTools} from '#search/handlers.ts'
@@ -27,7 +26,6 @@ runApp({
 	routes: Layer.provide(
 		Layer.mergeAll(
 			ingestionHttp,
-			githubActionsHttp,
 			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(telemetryHandlers, activityHandlers)}),
 			layerMcp({
 				contracts: toolkit,

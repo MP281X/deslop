@@ -39,10 +39,9 @@
 	border-inline-end: 0;
 }
 
-/* A list alone on a wide screen keeps its rows and search in a readable column rather than a blank page. */
+/* A list alone on a wide screen keeps its rows in a readable column rather than a blank page. */
 @media (min-width: 800px), (640px <= width < 800px) and (height >= 600px) {
-	.design-book-reader-list-alone > .design-book-reader-list,
-	.design-book-reader-list-alone > .design-book-reader-search {
+	.design-book-reader-list-alone > .design-book-reader-list {
 		box-sizing: border-box;
 		inline-size: 100%;
 		margin-inline: auto;
@@ -58,12 +57,6 @@
 
 .design-book-reader-list .design-row {
 	min-width: 0;
-}
-
-.design-book-reader-search {
-	flex: 0 0 auto;
-	padding: 4px 8px;
-	background: var(--design-canvas);
 }
 
 .design-book-reader-cover {

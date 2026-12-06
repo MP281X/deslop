@@ -14,10 +14,8 @@ import {
 	Ref,
 	Result,
 	Semaphore,
-	Stream,
 	String,
 	Struct,
-	SubscriptionRef,
 	pipe
 } from 'effect'
 
@@ -26,10 +24,9 @@ import {Headers} from 'effect/http'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {makeCatalogue} from './catalogue.ts'
-import {catalogueNames} from './descriptors.ts'
 
-import {Discovery, canShowTools, failureMessage} from '#connections/contract.ts'
-import type {ConnectionAccess, ServerIdentity, ServerTools} from '#connections/contract.ts'
+import {Discovery, failureMessage} from '#connections/contract.ts'
+import type {ConnectionAccess, ServerIdentity} from '#connections/contract.ts'
 import {connectionFailure, describe} from '#connections/failure.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
 
@@ -57,7 +54,6 @@ export class Gateway extends Context.Service<
 		readonly refresh: (headers: Headers.Headers) => Effect.Effect<void>
 		// A removed connection's tools leave the registry, and clients hear that their list changed.
 		readonly removed: Effect.Effect<void, AuthError>
-		readonly tools: (target: ServerIdentity, headers: Headers.Headers) => Stream.Stream<ServerTools, AuthError>
 	}
 >()('@deslop/gateway/gateway/server/Gateway') {
 	static readonly layer = Layer.effect(
@@ -279,17 +275,7 @@ export class Gateway extends Context.Service<
 							onSome: owner => resolveOwner(name, owner, headers, authorize)
 						})
 					)
-				}),
-				tools: (target, headers) =>
-					Stream.unwrap(
-						Effect.gen(function* () {
-							if (Option.isNone(catalogueNames(yield* SubscriptionRef.get(catalogue.catalogues), target))) {
-								const server = yield* connections.get(target.id)
-								if (server.generation === target.generation && canShowTools(server)) yield* readServer(target, headers)
-							}
-							return Stream.map(SubscriptionRef.changes(catalogue.catalogues), all => catalogueNames(all, target))
-						})
-					)
+				})
 			})
 		})
 	)

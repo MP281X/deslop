@@ -1,8 +1,7 @@
-import {Array, Boolean, Cause, Function, Option, Predicate, Result, Schema, Stream, pipe} from 'effect'
+import {Array, Boolean, Cause, Function, Option, Result, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
-import type {Mount} from 'effect/ui'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 import {missingSelectionMotion, selectionMotion} from '@deslop/components/navigation'
@@ -29,19 +28,18 @@ import {
 	openLogs,
 	operationError,
 	screenOf,
-	selectHistory,
-	tailApp
+	selectHistory
 } from './workspace/screen.ts'
 
 import {ReachInput} from '#exposures/contract.ts'
-import {exposureInput, refusal, retried} from '#exposures/screen.ts'
+import {exposureInput} from '#exposures/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
-import {ownerOf, rowsOf, runJob} from '#inventory/screen.ts'
+import {ownerOf, rowsOf} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
 import {heldOnRoute, metricsOnRoute} from '#metrics/screen.ts'
 import {serviceNotifications} from '#push/screen.ts'
 
-// A job or a process's history returns to the service it opened from, anything else to the list.
+// A job returns to the service it opened from, anything else to the list.
 const navigation = workspaceNavigation(DeployRoute, routeDepth, (previous, target) => {
 	if (selectedRange(previous) !== selectedRange(target)) return false
 	if (!isDetail(target)) return routeDepth(previous) === 0
@@ -59,11 +57,10 @@ const Screen = Component.define({
 		dialog: Option.none(),
 		executing: false,
 		held: heldOnRoute(model, props.route),
-		logPane: false,
 		metrics: metricsOnRoute(model, props.route),
+		process: Option.none(),
 		requested: [],
-		route: props.route,
-		tail: Option.none()
+		route: props.route
 	})
 }).make({
 	init: $ => ({
@@ -77,13 +74,11 @@ const Screen = Component.define({
 		held: undefined,
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
-		logPane: false,
 		metrics: AsyncResult.initial(),
-		refused: Option.none(),
+		process: Option.none(),
 		requested: [],
 		route: $.props.route,
-		signOutAccount: undefined,
-		tail: Option.none()
+		signOutAccount: undefined
 	}),
 	parts: (p, model) => {
 		const screen = screenOf(model, p.props.now)
@@ -102,9 +97,6 @@ const Screen = Component.define({
 					const row = Option.getOrUndefined(Array.findFirst(screen.rows, candidate => candidate.item.id === target.id))
 					if (row === undefined) return undefined
 
-					if (target.action === 'run') {
-						return Message.Operation({operation: runJob(row.item), requested: {id: row.item.id, text: 'Run requested'}})
-					}
 					const request = Option.getOrUndefined(reachRequest(target.action, row, freePorts(screen.rows)))
 					if (request !== undefined) return Message.OpenedExposure(request)
 					const app = Option.getOrUndefined(ownerOf(row.item))
@@ -116,19 +108,20 @@ const Screen = Component.define({
 							requested: {id: row.item.id, text: 'Restart requested'}
 						})
 					}
-					if (target.action === 'stop') return Message.OpenedStop({id: app, name: workloadName(row.item)})
 					return undefined
 				})
 			),
-			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmedStop())),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
-			hostname: p.part((el, event: string) =>
-				el.on(event, value => {
-					if (Predicate.hasProperty(value, 'value') && Predicate.isString(value.value)) {
-						return Message.Hostname({value: value.value})
-					}
-					return undefined
-				})
+			// Picks a process in the service's tree for the charts; picked again, the charts return to the whole service.
+			focusProcess: p.part((el, event: string, track: string) =>
+				el.on(
+					event,
+					Message.Process({track}),
+					Boolean.match(event === 'click', {
+						onFalse: Function.constUndefined,
+						onTrue: () => ({preventDefault: 'always' as const})
+					})
+				)
 			),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 			selectNative: p.part((el, event: string, id: string) =>
@@ -150,8 +143,7 @@ const Screen = Component.define({
 						onTrue: () => ({preventDefault: 'always' as const})
 					})
 				)
-			),
-			watchLogPane: p.part((el, mount: Mount.Issued<typeof Message.Type, never, unknown, never>) => el.onMount(mount))
+			)
 		}
 	},
 	subscriptions: $ => [
@@ -212,7 +204,6 @@ const Screen = Component.define({
 			pipe(
 				openLogs($.model),
 				Option.map(dialog => dialog.id),
-				Option.orElse(() => tailApp($.model)),
 				Option.map(id =>
 					Subscription.make('logs', id, target =>
 						observeRead(
@@ -237,7 +228,7 @@ const Screen = Component.define({
 			$.evolve({
 				admin: message.admin,
 				signOutAccount: message.signOutAccount,
-				...(!message.admin && {dialog: Option.none(), requested: [], tail: Option.none()})
+				...(!message.admin && {dialog: Option.none(), requested: []})
 			}),
 		AppHistory: ($, message) => {
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
@@ -249,22 +240,15 @@ const Screen = Component.define({
 			),
 		ClosedDialog: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
-			if (dialog === undefined || ($.model.executing && Dialog.isAnyOf(['Expose', 'Stop'])(dialog))) return $.model
+			if (dialog === undefined || ($.model.executing && Dialog.isAnyOf(['Expose'])(dialog))) return $.model
 			return $.evolve({closed: $.model.dialog, dialog: Option.none()})
-		},
-		ConfirmedStop: $ => {
-			const dialog = Option.getOrUndefined($.model.dialog)
-			if (!$.model.admin || $.model.executing || dialog === undefined || !Dialog.isAnyOf(['Stop'])(dialog)) {
-				return $.model
-			}
-			return $.evolve({executing: true}).run(execute(Operation.cases.Stop.make({id: dialog.id})))
 		},
 		Expose: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
 			if (!$.model.admin || $.model.executing || dialog === undefined || !Dialog.isAnyOf(['Expose'])(dialog)) {
 				return $.model
 			}
-			const input = exposureInput($.model.inventory, dialog)
+			const input = exposureInput(dialog)
 			if (!Schema.is(ReachInput)(input)) return $.model
 			return $.evolve({executing: true}).run(execute(Operation.cases.Expose.make({input})))
 		},
@@ -275,23 +259,14 @@ const Screen = Component.define({
 					return dialog
 				})
 			}),
-		Hostname: ($, message) =>
-			$.evolve({
-				dialog: Option.map($.model.dialog, dialog => {
-					if (Dialog.isAnyOf(['Expose'])(dialog)) return {...dialog, hostname: message.value}
-					return dialog
-				})
-			}),
 		ImplicitDetailVisibility: ($, message) =>
 			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, message.visible)),
 		Inventory: ($, message) =>
 			$.evolve(selectHistory($.model, $.model.route, message.result, $.model.implicitDetailVisible)),
-		LogPane: ($, message) => $.evolve({logPane: message.visible, ...(!message.visible && {tail: Option.none()})}),
 		Logs: ($, message) => {
 			const dialog = Option.getOrUndefined(openLogs($.model))
-			if (dialog?.id === message.id) return $.evolve({dialog: Option.some({...dialog, result: message.result})})
-			if (!Option.contains(tailApp($.model), message.id)) return $.model
-			return $.evolve({tail: Option.some({id: message.id, result: message.result})})
+			if (dialog?.id !== message.id) return $.model
+			return $.evolve({dialog: Option.some({...dialog, result: message.result})})
 		},
 		Metrics: ($, message) => {
 			if (message.range !== rangeOf($.model.route)) return $.model
@@ -299,25 +274,13 @@ const Screen = Component.define({
 		},
 		OpenedExposure: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
-			return $.evolve({
-				dialog: Option.some(
-					Dialog.cases.Expose.make({
-						hostname: retried($.model.refused, message.port),
-						kind: message.kind,
-						port: message.port
-					})
-				)
-			})
+			return $.evolve({dialog: Option.some(Dialog.cases.Expose.make({kind: message.kind, port: message.port}))})
 		},
 		OpenedLogs: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
 			return $.evolve({
 				dialog: Option.some(Dialog.cases.Logs.make({id: message.id, name: message.name, result: Option.none()}))
 			})
-		},
-		OpenedStop: ($, message) => {
-			if (!$.model.admin || $.model.executing) return $.model
-			return $.evolve({dialog: Option.some(Dialog.cases.Stop.make({id: message.id, name: message.name}))})
 		},
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 		Operation: ($, message) => {
@@ -329,18 +292,15 @@ const Screen = Component.define({
 				closed: $.model.dialog,
 				dialog: Option.none(),
 				executing: false,
-				refused: Option.none(),
 				requested: Option.match(message.requested, {
 					onNone: () => $.model.requested,
 					onSome: request => acknowledge($.model.requested, request, $.props.now)
 				})
 			}),
 		OperationFailed: ($, message) =>
-			$.evolve({
-				dialog: Option.some(Dialog.cases.Failure.make({text: message.error})),
-				executing: false,
-				refused: pipe($.model.dialog, Option.filter(Dialog.isAnyOf(['Expose'])), Option.map(refusal))
-			}),
+			$.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: message.error})), executing: false}),
+		Process: ($, message) =>
+			$.evolve({process: Option.filter(Option.some(message.track), track => !Option.contains($.model.process, track))}),
 		Range: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || $.model.route.search.range === message.range) return $.model
 			return $.evolve({...(message.native && {interactiveHistory: true})}).run(
@@ -356,6 +316,7 @@ const Screen = Component.define({
 				dialog: Option.none(),
 				held: heldOnRoute($.model, message.route),
 				metrics: metricsOnRoute($.model, message.route),
+				process: Option.filter($.model.process, () => appOf(message.route) === appOf($.model.route)),
 				route: message.route
 			})
 			if (message.motion !== undefined) return next.viewTransition([message.motion])
@@ -366,7 +327,8 @@ const Screen = Component.define({
 		},
 		Select: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
-			return $.evolve({...(message.native && {interactiveHistory: true})}).run(
+			// Picking the service again returns its charts from a picked process to the whole service.
+			return $.evolve({...(message.native && {interactiveHistory: true}), process: Option.none()}).run(
 				navigation.issue('select', $.model.route, selectRoute($.model.route, message.id, rowsOf($.model.inventory)))
 			)
 		},

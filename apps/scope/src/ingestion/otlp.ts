@@ -4,7 +4,6 @@ import {
 	DateTime,
 	Duration,
 	Function,
-	HashMap,
 	Match,
 	Number,
 	Option,
@@ -16,13 +15,10 @@ import {
 } from 'effect'
 
 import {Nano} from './contract.ts'
-import type {Attribute, ExportedLog, LogsRequest, Origin, Resource, TracesRequest} from './contract.ts'
+import type {Attribute, ExportedLog, LogsRequest, Resource, TracesRequest} from './contract.ts'
 
-import {ReleaseVersion, Runtime, ServiceName, SpanId, TraceId, appName} from '#telemetry/contract.ts'
+import {ReleaseVersion, Runtime, ServiceName, SpanId, TraceId} from '#telemetry/contract.ts'
 import type {Attributes, Log, LogId, Span} from '#telemetry/contract.ts'
-
-// A GitHub repository's full name, as GitHub Actions runs are stored under.
-const REPOSITORY = /^[A-Za-z\d][A-Za-z\d-]{0,38}\/[\w.-]{1,100}$/u
 
 // OTLP's attribute list as one object, each primitive unwrapped; an array or map keeps the shape OTLP sent.
 function attributesOf(attributes: readonly Attribute[]) {
@@ -120,14 +116,6 @@ export function senderOf(resource: Option.Option<Resource>) {
 	}
 }
 
-// The sender an export may write as, or none: only GitHub's signed webhook writes under a repository's name, as the views name the app, and an anonymous `ci` runtime is not shown as CI.
-export function admittedSender(sender: ReturnType<typeof senderOf>, origin: Origin) {
-	if (origin === 'github') return Option.some(sender)
-	if (Option.isSome(String.match(String.trim(appName(sender.service)), REPOSITORY))) return Option.none()
-	if (origin === 'anonymous' && sender.runtime === 'ci') return Option.some({...sender, runtime: 'unknown' as const})
-	return Option.some(sender)
-}
-
 // Primitive leaf values of an OTLP body, without object keys: Effect logs send an array of arguments.
 function leaves(value: Schema.Json): string[] {
 	if (Array.isArray<Schema.Json>(value)) return Array.flatMap(value, leaves)
@@ -136,24 +124,19 @@ function leaves(value: Schema.Json): string[] {
 	return Array.flatMap(Record.values(value), leaves)
 }
 
-// One span of one trace, however often an export names it.
-function spanKey(item: {readonly span: Span}) {
-	return `${item.span.traceId}:${item.span.spanId}`
-}
-
 function readRecords<A>(candidates: readonly Option.Option<A>[]) {
 	const records = Array.getSomes(candidates)
 	return {malformed: candidates.length - records.length, records}
 }
 
-// The rows an OTLP traces export stores: one per span its origin may write, and one per link into another trace; the spans it may not write are counted.
-export function spansOf(payload: TracesRequest, origin: Origin, receivedAt: DateTime.Utc) {
+// The rows an OTLP traces export stores: one per span, and one per link into another trace.
+export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 	const groups = pipe(
 		payload.resourceSpans,
 		Option.getOrElse(Array.empty),
 		Array.map(group => ({
 			// All spans in the group share one sender, regardless of instrumentation scope.
-			sender: admittedSender(senderOf(group.resource), origin),
+			sender: senderOf(group.resource),
 			...pipe(
 				group.scopeSpans,
 				Option.getOrElse(Array.empty),
@@ -170,13 +153,11 @@ export function spansOf(payload: TracesRequest, origin: Origin, receivedAt: Date
 		}))
 	)
 
-	// Whether the record standing for each span so far is a completion.
-	const [, kept] = pipe(
+	// One record for each span of one trace, however often an export names it: the last sent.
+	const latest = pipe(
 		groups,
-		Array.flatMap(group => {
-			const sender = Option.getOrUndefined(group.sender)
-			if (sender === undefined) return []
-			return Array.map(group.records, span => {
+		Array.flatMap(group =>
+			Array.map(group.records, span => {
 				const attributes = attributesOf(Option.getOrElse(span.attributes, Array.empty))
 				const name = Option.getOrElse(span.name, Function.constant(''))
 				const method = textOf(attributes, 'http.request.method')
@@ -212,7 +193,7 @@ export function spansOf(payload: TracesRequest, origin: Origin, receivedAt: Date
 						)
 					),
 					span: {
-						...sender,
+						...group.sender,
 						attributes,
 						...spanTiming(span.startTimeUnixNano, span.endTimeUnixNano, group.skew),
 						error: pipe(
@@ -267,31 +248,12 @@ export function spansOf(payload: TracesRequest, origin: Origin, receivedAt: Date
 					} satisfies Span
 				}
 			})
-		}),
-		// The record of each span that stands for one export, read in order: the last send of a span, except that a CI start never replaces that span's completion sent earlier in it. A span id sent by an app and by CI at once belongs to no sender, and such an export is not promised to end as its records sent one by one would.
-		Array.mapAccum(HashMap.empty<string, boolean>(), (completed, item) => {
-			if (
-				item.span.runtime === 'ci' &&
-				Option.isNone(item.span.duration) &&
-				pipe(completed, HashMap.get(spanKey(item)), Option.contains(true))
-			) {
-				return [completed, Option.none<typeof item>()]
-			}
-			return [HashMap.set(completed, spanKey(item), Option.isSome(item.span.duration)), Option.some(item)]
-		})
+		),
+		items => Record.values(Record.fromIterableBy(items, item => `${item.span.traceId}:${item.span.spanId}`))
 	)
-	const latest = Record.values(Record.fromIterableBy(Array.getSomes(kept), spanKey))
 	return {
 		links: Array.flatMap(latest, item => item.links),
-		rejected: {
-			malformed: Number.sumAll(Array.map(groups, group => group.malformed)),
-			reserved: pipe(
-				groups,
-				Array.filter(group => Option.isNone(group.sender)),
-				Array.map(group => group.records.length),
-				Number.sumAll
-			)
-		},
+		rejected: {malformed: Number.sumAll(Array.map(groups, group => group.malformed))},
 		spans: Array.map(latest, item => item.span)
 	}
 }

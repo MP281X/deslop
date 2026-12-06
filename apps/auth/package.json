@@ -18,7 +18,6 @@
 	],
 	"main": ".expo/entry.ts",
 	"imports": {
-		"#alerts/*": "./src/alerts/*",
 		"#app": "./src/app.ts",
 		"#contracts": "./src/contracts.ts",
 		"#github/*": "./src/github/*",
@@ -52,7 +51,6 @@
 		"@expo/ui": "~58.0.30",
 		"effect": "latest",
 		"expo": "latest",
-		"expo-notifications": "latest",
 		"expo-secure-store": "latest",
 		"expo-system-ui": "latest",
 		"expo-updates": "latest",
@@ -72,10 +70,7 @@
 				"icon": "./src/iphone/app.icon",
 				"supportsTablet": true
 			},
-			"name": "Auth",
-			"plugins": [
-				"expo-notifications"
-			]
+			"name": "Auth"
 		},
 		"port": 5101,
 		"web": {

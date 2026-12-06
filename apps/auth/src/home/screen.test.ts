@@ -58,8 +58,7 @@ function modelOf(
 		people: AsyncResult.initial(),
 		requests,
 		route: AuthRoute.Home({search: {range}}),
-		sessions: AsyncResult.success(sessions),
-		waitingOnly: false
+		sessions: AsyncResult.success(sessions)
 	}
 }
 

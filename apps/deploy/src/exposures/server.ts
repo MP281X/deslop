@@ -13,7 +13,6 @@ import {
 	Semaphore,
 	Stream,
 	String,
-	Struct,
 	SubscriptionRef,
 	pipe
 } from 'effect'
@@ -31,6 +30,7 @@ import {
 	exposureUrl,
 	ownedConflict,
 	ownsMapping,
+	publicHost,
 	reachExposure,
 	refusal,
 	reservedPort,
@@ -251,9 +251,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const publish = Effect.fn('Exposures.publish')(
 			function* (reach: ReachInput, name: Option.Option<ExposureName>) {
 				yield* Effect.annotateCurrentSpan({kind: reach.kind, port: reach.port})
-				if (reach.kind === 'public' && !reach.publicAccess) {
-					return yield* DeployError.make({message: 'Explicitly confirm public access before publishing a port'})
-				}
 				yield* Option.match(reservedPort(reach.port), {
 					onNone: () => Effect.void,
 					onSome: message => DeployError.make({message})
@@ -268,19 +265,33 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 						message: `Nothing listens on 127.0.0.1:${reach.port}; start it before publishing it`
 					})
 				}
+				// The tailnet address is this machine's Tailscale name; the public one the app's own name on its Auth domain.
+				const tailnet = reach.kind === 'tailnet'
+				const hostname = yield* Option.match(
+					yield* Boolean.match(tailnet, {
+						onFalse: () => Effect.succeed(Option.flatMap(found.runtime, publicHost)),
+						onTrue: () => proxies.tailnetName
+					}),
+					{
+						onNone: () =>
+							DeployError.make({
+								message: Boolean.match(tailnet, {
+									onFalse: Function.constant('Only an app with Auth can be public, at its own name on the Auth domain'),
+									onTrue: Function.constant('This machine has no Tailscale DNS name')
+								})
+							}),
+						onSome: Effect.succeed
+					}
+				)
 				const input = yield* Option.match(name, {
 					onNone: () => reachExposure(reach, found),
 					onSome: chosen => Effect.succeed({...reach, name: chosen})
 				})
 				yield* Effect.annotateCurrentSpan({exposure: input.name})
-				yield* Option.match(refusal(input, found), {
+				const exposure = Exposure.make({...input, hostname, owner: Option.some(found.owner), state: 'active'})
+				yield* Option.match(refusal(exposure, found), {
 					onNone: () => Effect.void,
 					onSome: message => DeployError.make({message})
-				})
-				const exposure = Exposure.make({
-					...Struct.omit(input, ['publicAccess']),
-					owner: Option.some(found.owner),
-					state: 'active'
 				})
 				const current = yield* owned
 				yield* Option.match(ownedConflict(current, exposure), {
@@ -298,11 +309,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					) {
 						return yield* DeployError.make({
 							message: 'This Tailscale port or Funnel permission already exists and is not owned by Deploy'
-						})
-					}
-					if (!Option.contains(yield* proxies.tailnetName, exposure.hostname)) {
-						return yield* DeployError.make({
-							message: 'Use this machine’s Tailscale DNS name; Deploy never publishes another machine’s hostname'
 						})
 					}
 				} else {

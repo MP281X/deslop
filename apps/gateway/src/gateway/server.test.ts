@@ -16,7 +16,6 @@ import {
 	Option,
 	Ref,
 	Schema,
-	Stream,
 	Struct,
 	Tuple,
 	pipe
@@ -137,29 +136,6 @@ const setup = Effect.fnUntraced(function* (
 		targets
 	}
 })
-
-it.effect(
-	'discovers only the opened server, reads its published names from memory and never lends them to its replacement',
-	Effect.fnUntraced(function* () {
-		const selected = connection('selected', 'one')
-		const service = yield* setup([selected, connection('peer', 'one')], () =>
-			Effect.succeed(peer(Effect.succeed([descriptor('read')])))
-		)
-		assert.deepStrictEqual(
-			yield* Stream.runHead(service.gateway.tools(selected, headers)),
-			Option.some(Option.some(['selected__read']))
-		)
-		assert.deepStrictEqual(
-			yield* Stream.runHead(service.gateway.tools(selected, headers)),
-			Option.some(Option.some(['selected__read']))
-		)
-		assert.deepStrictEqual(yield* Ref.get(service.reads), [selected.url])
-		const replacement = connection('selected', 'two')
-		yield* Ref.update(service.rows, HashMap.set<ServerId, ConnectionState>(replacement.id, replacement))
-		yield* service.gateway.removed
-		assert.deepStrictEqual(yield* Stream.runHead(service.gateway.tools(selected, headers)), Option.some(Option.none()))
-	})
-)
 
 it.effect(
 	'keeps the registered owner on a colliding prefix and does not rescan for its known name',

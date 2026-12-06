@@ -26,7 +26,7 @@ import {
 } from '#chapters/screen.ts'
 import type {Direction} from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
-import {DecodedPage, UsePage, nativeFile, newRenderer} from '#downloads/screen.ts'
+import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
 import {OpmRoute, libraryOf, listedOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
 import {Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {denied} from '#offline/screen.ts'
@@ -126,7 +126,6 @@ const Screen = Component.define({
 		renderer: 0,
 		resumes: {},
 		route: $.props.route,
-		searchText: '',
 		shapes: HashMap.empty(),
 		spread: false,
 		widePages: HashSet.empty(),
@@ -269,17 +268,6 @@ const Screen = Component.define({
 			}
 			return $.set(model)
 		},
-		PageAction: ($, next) => {
-			if (
-				next.renderer !== $.model.renderer ||
-				!mountedPage($.model, next.index, next.src, true) ||
-				!HashSet.has($.model.nativeLoaded, next.index) ||
-				nativeFile($.model, next.index, next.src)?.uri !== next.uri
-			) {
-				return $.model
-			}
-			return $.run(UsePage.make({action: next.action, uri: next.uri}))
-		},
 		PageFile: ($, next) => {
 			if (next.renderer !== $.model.renderer || !mountedPage($.model, next.index, next.src)) return $.model
 			const model = {...$.model, nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)}
@@ -315,9 +303,8 @@ const Screen = Component.define({
 			const previous = targetOf($.model.route)
 			const target = targetOf(next.route)
 			const changedSeries = seriesOf($.model.route) !== seriesOf(next.route)
-			const route = {route: next.route, ...(changedSeries && {searchText: ''})}
 			if (previous?.number === target?.number && previous?.series === target?.series) {
-				return $.evolve({...(changedSeries && {coverWindow: undefined, covers: HashMap.empty()}), ...route})
+				return $.evolve({...(changedSeries && {coverWindow: undefined, covers: HashMap.empty()}), route: next.route})
 			}
 			const result = $.evolve({
 				...(changedSeries && {coverWindow: undefined, covers: HashMap.empty()}),
@@ -331,14 +318,10 @@ const Screen = Component.define({
 				reader: readerFor(next.route),
 				readerVisit: $.model.readerVisit + 1,
 				renderer: $.model.renderer + 1,
-				...route
+				route: next.route
 			})
 			if (previous !== undefined && target !== undefined) return result.viewTransition(['design-layout'])
 			return slide(result, isChapter, $.model.route, next.route)
-		},
-		SearchText: ($, next) => {
-			if (next.series !== seriesOf($.model.route) || next.text === $.model.searchText) return $.model
-			return $.evolve({...($.model.native && {coverWindow: undefined, covers: HashMap.empty()}), searchText: next.text})
 		},
 		Select: ($, next) => {
 			if (!OpmRoute.isAnyOf(['Library'])($.model.route)) return $.model

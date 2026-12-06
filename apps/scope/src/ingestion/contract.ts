@@ -108,7 +108,7 @@ function record<A, I>(schema: Schema.Codec<A, I>) {
 
 export class MalformedExportError extends Schema.TaggedError<MalformedExportError>()('MalformedExportError', {}) {}
 
-export type RejectedRecords = {readonly malformed: number; readonly reserved: number}
+export type RejectedRecords = {readonly malformed: number}
 
 export type TracesRequest = typeof TracesRequest.Type
 export const TracesRequest = Schema.Struct({
@@ -152,9 +152,9 @@ export const LogsRequest = Schema.Struct({
 	)
 })
 
-// Who wrote an export: GitHub's signed webhook, a caller Auth identified by tailnet device or sign-in, or an anonymous OTLP exporter.
+// Who wrote an export: a caller Auth identified by tailnet device or sign-in, or an anonymous OTLP exporter.
 export type Origin = typeof Origin.Type
-export const Origin = Schema.Literals(['github', 'identified', 'anonymous'])
+export const Origin = Schema.Literals(['identified', 'anonymous'])
 
 export type ServiceRun = typeof ServiceRun.Type
 // Each service's latest run, the one with the newest stored span start or log time: how much it sent, when it last did, and what it said it was.

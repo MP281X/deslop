@@ -64,7 +64,7 @@ export const searchTools = Toolkit.make(
 		.annotate(Tool.Strict, true),
 	Tool.make('search_traces', {
 		description:
-			'Find requests, actions or jobs by app, operation, span or word-prefix text, newest or slowest first; rows include MCP server/tool identity when recorded. Continue with nextCursor and the same filters, or read_trace(id) for a selected trace.',
+			'Find requests or actions by app, operation, span or word-prefix text, newest or slowest first; rows include MCP server/tool identity when recorded. Continue with nextCursor and the same filters, or read_trace(id) for a selected trace.',
 		failure: TelemetryError,
 		parameters: FindTracesParams,
 		success: TracesAnswer
@@ -73,7 +73,7 @@ export const searchTools = Toolkit.make(
 		.annotate(Tool.Strict, true),
 	Tool.make('read_trace', {
 		description:
-			'Read a trace’s spans (at=offset ms, ms=duration), longest first selection in tree order, plus failing ancestors; each span and parent has a trace+span locator. Pass nextOffset to continue. Select section=logs (one time order, each line naming its span: the cause of a failed step may sit on its job) or attributes and a span locator for bounded details. For logs, pass nextLogCursor to continue; nextTextOffset/nextAttribute continue truncated fields.',
+			'Read a trace’s spans (at=offset ms, ms=duration), longest first selection in tree order, plus failing ancestors; each span and parent has a trace+span locator. Pass nextOffset to continue. Select section=logs (one time order, each line naming its span) or attributes and a span locator for bounded details. For logs, pass nextLogCursor to continue; nextTextOffset/nextAttribute continue truncated fields.',
 		failure: TelemetryError,
 		parameters: Schema.Struct({
 			...ReadTraceParams.fields,

@@ -15,7 +15,7 @@ export const exposuresTools = Toolkit.make(
 	Tool.make('create_exposure', {
 		dependencies: [CurrentUser],
 		description:
-			'Give a listening local port the requested HTTPS hostname and ownership name; public exposure requires explicit publicAccess=true consent. Caddy’s admin port is refused, and a Deslop app’s port is published only under the app’s own name and only when it runs with a domain. Returns the URL, adds no authentication and starts no application; list_apps shows owned exposures.',
+			'Give a listening local port an HTTPS address under the ownership name: tailnet serves it at this machine’s Tailscale name and the port; public serves a Deslop app with Auth at its own name on the Auth domain, and nothing else. Caddy’s admin port is refused, and a Deslop app’s port is published only under the app’s own name and only when it runs with a domain. Returns the URL, adds no authentication and starts no application; list_apps shows owned exposures.',
 		failure: Schema.Union([AuthError, DeployError]),
 		parameters: ExposeInput,
 		success: Schema.Struct({url: Schema.String})

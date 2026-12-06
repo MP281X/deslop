@@ -108,7 +108,7 @@ Only T3, Xcode and Vite+, whose Node T3's device tools need; no agents or apps. 
 
 ### Keyring and MCP
 
-Gateway needs no login: Auth names this machine's tailnet owner.
+MCP is set once, in T3 (`t3_mcp_server_update`): one `gateway` server at `https://gateway.mp281x.xyz/mcp`, which every agent gets; no harness config holds its own. Gateway needs no login: Auth names this machine's tailnet owner.
 
 ```bash
 mkdir -p ~/.config/systemd/user ~/.local/share/dbus-1/services
@@ -120,7 +120,6 @@ for f in /usr/share/dbus-1/services/*.secrets.service; do
   sed 's|^Exec=.*|Exec=/bin/false\nSystemdService=secret-service.service|' "$f" > ~/.local/share/dbus-1/services/"${f##*/}"
 done
 systemctl --user reload dbus.service && systemctl --user daemon-reload && systemctl --user enable --now secret-service.service
-claude mcp add --transport http --scope user gateway https://gateway.mp281x.xyz/mcp
 ```
 
 ### AWS CLI

@@ -156,5 +156,6 @@ export const migrations = {
 		yield* sql`ALTER TABLE ai_keys_new RENAME TO ai_keys`
 		// Earlier calls stay in provider totals but cannot be assigned to any key.
 		yield* sql`ALTER TABLE ai_calls ADD COLUMN keyId TEXT`
-	})
+	}),
+	'0012_drop_monthly_budgets': Effect.flatMap(SqlClient.SqlClient, sql => sql`DROP TABLE monthly_budgets`)
 }

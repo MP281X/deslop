@@ -88,13 +88,8 @@ it.effect(
 		)
 
 		yield* presence.move({x: 0.2, y: 0.3}, 1)
-		yield* presence.recolor({color: '#4385be'}, 1)
 		yield* publish
-		yield* observer.until(
-			next =>
-				at(first.own, 0.2, 0.3)(next) &&
-				Array.some(next.visitors, visitor => visitor.id === first.own && visitor.color === '#4385be')
-		)
+		yield* observer.until(at(first.own, 0.2, 0.3))
 
 		// A reloaded tab rejoins with its own random colour and no pointer yet: the shared cursor stays where and as it was.
 		const second = yield* tab(presence, GUEST, 2)
@@ -102,7 +97,7 @@ it.effect(
 		yield* publish
 		assert.deepStrictEqual(
 			Array.findFirst((yield* observer.latest).visitors, visitor => visitor.id === first.own),
-			Option.some({color: '#4385be', id: first.own, name: 'tab-1', x: 0.2, y: 0.3})
+			Option.some({color: '#da702c', id: first.own, name: 'tab-1', x: 0.2, y: 0.3})
 		)
 		yield* Fiber.interrupt(first.fiber)
 		yield* presence.move({x: 0.7, y: 0.7}, 2)
@@ -122,7 +117,7 @@ it.effect(
 )
 
 it.effect(
-	'gives each socket its own budget per command',
+	'gives each socket its own move budget',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		yield* tab(presence, GUEST, 1)
@@ -130,12 +125,8 @@ it.effect(
 
 		yield* presence.move({x: 0.2, y: 0.2}, 1)
 		assert.instanceOf(yield* Effect.flip(presence.move({x: 0.3, y: 0.3}, 1)), PresenceError)
-		yield* presence.recolor({color: '#4385be'}, 1)
 		yield* TestClock.adjust('50 millis')
 		yield* presence.move({x: 0.3, y: 0.3}, 1)
-		assert.instanceOf(yield* Effect.flip(presence.recolor({color: '#8b7ec8'}, 1)), PresenceError)
-		yield* TestClock.adjust('200 millis')
-		yield* presence.recolor({color: '#8b7ec8'}, 1)
 	})
 )
 

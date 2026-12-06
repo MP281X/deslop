@@ -64,7 +64,7 @@ export function rangeStart(range: TimeFrame, now: DateTime.Utc) {
 }
 
 export type Runtime = typeof Runtime.Type
-export const Runtime = Schema.Literals(['web', 'mobile', 'server', 'ci', 'unknown'])
+export const Runtime = Schema.Literals(['web', 'mobile', 'server', 'unknown'])
 
 // An attribute's one value: a string, number or boolean as OTLP wrapped it, unwrapped; anything else stays as sent.
 export type Attributes = typeof Attributes.Type
@@ -167,7 +167,7 @@ export type Span = typeof Span.Type
 export const Span = Schema.Struct({
 	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
 	attributes: Schema.fromJsonString(Attributes),
-	// None while the span is still open, as a running CI workflow is.
+	// None while the span is still open.
 	duration: StoredSpan.fields.duration,
 	// The status message of a failed or denied span.
 	error: StoredSpan.fields.error,
@@ -225,13 +225,7 @@ export const Operation = Schema.Struct({
 
 export type Overview = typeof Overview.Type
 export const Overview = Schema.Struct({
-	apps: Schema.Array(
-		Schema.Struct({
-			ci: Schema.OptionFromOptionalKey(Schema.Boolean),
-			name: AppName,
-			operations: Schema.Array(Operation)
-		})
-	)
+	apps: Schema.Array(Schema.Struct({name: AppName, operations: Schema.Array(Operation)}))
 })
 
 // Waterfall geometry and failure messages, without attributes or log bodies.
@@ -320,12 +314,7 @@ export const Trace = Schema.Struct({
 
 // AppFilter tabs count every retained settled trace, independently of the operations' time frame.
 export type RetainedService = typeof RetainedService.Type
-export const RetainedService = Schema.Struct({
-	ci: Schema.BooleanFromBit,
-	count: Schema.Int,
-	failures: Schema.Int,
-	service: Span.fields.service
-})
+export const RetainedService = Schema.Struct({count: Schema.Int, failures: Schema.Int, service: Span.fields.service})
 
 export type TraceDetail = typeof TraceDetail.Type
 // What a trace's row shows beyond its numbers: its label, and the name and messages of the span where it broke.
@@ -345,7 +334,7 @@ export const CountedOperation = Schema.Struct({
 
 // The side the tools name instead of a package suffix; a resource without one falls back to its service name.
 export type Side = typeof Side.Type
-export const Side = Schema.Literals(['web', 'mobile', 'server', 'ci'])
+export const Side = Schema.Literals(['web', 'mobile', 'server'])
 
 // The tool's side: the resource's runtime, else the suffix its service name already carries; unknown names omit it.
 export function sideOf(service: ServiceName | AppName, value: Runtime) {

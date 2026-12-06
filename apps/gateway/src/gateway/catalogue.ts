@@ -13,7 +13,6 @@ import {
 	Schema,
 	String,
 	Struct,
-	SubscriptionRef,
 	pipe
 } from 'effect'
 
@@ -27,7 +26,6 @@ import {AuthError, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
 
 import {RemoteTool, RemoteTools, ToolArguments} from './contract.ts'
 import {compact, prunedTools} from './descriptors.ts'
-import type {Catalogue} from './descriptors.ts'
 
 import {Discovery} from '#connections/contract.ts'
 import type {ConnectionAccess, ServerId, ServerIdentity} from '#connections/contract.ts'
@@ -68,7 +66,6 @@ export const makeCatalogue = Effect.gen(function* () {
 		return `${pipe(fullName, String.replaceAll(/[^a-zA-Z0-9_-]/gu, '_'), String.slice(0, 41))}__encoded_${String.slice(Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(fullName))), 0, 12)}`
 	})
 	const visible = yield* Ref.make(HashSet.empty<string>())
-	const catalogues = yield* SubscriptionRef.make(HashMap.empty<ServerId, Catalogue>())
 	// Each registered name's owner: lists, pruning and calls go by it, never by a name's prefix.
 	const installed = yield* Ref.make<HashMap.HashMap<string, ServerIdentity & {fingerprint: string}>>(HashMap.empty())
 
@@ -114,16 +111,6 @@ export const makeCatalogue = Effect.gen(function* () {
 	const prune = Effect.gen(function* () {
 		const definitions = yield* connections.definitions
 		const names = prunedTools(definitions, yield* Ref.get(installed))
-		const generations = pipe(
-			definitions,
-			Array.filter(server => server.status !== 'Not connected'),
-			Array.map(server => [server.id, server.generation] as const),
-			HashMap.fromIterable
-		)
-		yield* SubscriptionRef.update(
-			catalogues,
-			HashMap.filter((catalogue, id) => pipe(generations, HashMap.get(id), Option.contains(catalogue.generation)))
-		)
 		yield* Effect.forEach(names, remove, {concurrency: 1, discard: true})
 		if (Array.isArrayNonEmpty(names)) yield* registry.notifications['notifications/tools/list_changed']({})
 	})
@@ -242,7 +229,6 @@ export const makeCatalogue = Effect.gen(function* () {
 	}
 
 	return {
-		catalogues,
 		installed,
 		prune,
 		publishCatalogue: Effect.fnUntraced(function* (
@@ -258,49 +244,43 @@ export const makeCatalogue = Effect.gen(function* () {
 			}
 			const reference = Struct.pick(server, ['id', 'generation', 'name', 'mode', 'url'])
 
-			const published = pipe(
-				yield* Effect.forEach(
-					found.tools,
-					Effect.fnUntraced(function* (tool) {
-						const name = yield* namespaced(`${server.id}__${tool.name}`)
-						const fingerprint = yield* Schema.encodeEffect(Schema.fromJsonString(RemoteTool))(tool)
-						const existing = Option.getOrUndefined(HashMap.get(yield* Ref.get(installed), name))
-						// A name another server already owns stays with it: registering it again would send that server's calls here.
-						if (existing !== undefined && existing.id !== server.id) {
-							yield* Effect.logWarning(`${server.name} lists a tool whose name another server owns`, {name})
-							return Option.none<string>()
-						}
-						if (existing?.fingerprint !== `${server.generation}:${fingerprint}`) {
-							yield* Ref.update(
-								installed,
-								HashMap.set(name, {
-									fingerprint: `${server.generation}:${fingerprint}`,
-									generation: server.generation,
-									id: server.id
+			yield* updateVisible(
+				server,
+				pipe(
+					yield* Effect.forEach(
+						found.tools,
+						Effect.fnUntraced(function* (tool) {
+							const name = yield* namespaced(`${server.id}__${tool.name}`)
+							const fingerprint = yield* Schema.encodeEffect(Schema.fromJsonString(RemoteTool))(tool)
+							const existing = Option.getOrUndefined(HashMap.get(yield* Ref.get(installed), name))
+							// A name another server already owns stays with it: registering it again would send that server's calls here.
+							if (existing !== undefined && existing.id !== server.id) {
+								yield* Effect.logWarning(`${server.name} lists a tool whose name another server owns`, {name})
+								return Option.none<string>()
+							}
+							if (existing?.fingerprint !== `${server.generation}:${fingerprint}`) {
+								yield* Ref.update(
+									installed,
+									HashMap.set(name, {
+										fingerprint: `${server.generation}:${fingerprint}`,
+										generation: server.generation,
+										id: server.id
+									})
+								)
+								yield* registry.addTool({
+									annotations: Context.empty(),
+									handle: (input: unknown) => call(reference, compact(tool), input),
+									services,
+									tool: McpSchema.Tool.make({...compact(tool), name})
 								})
-							)
-							yield* registry.addTool({
-								annotations: Context.empty(),
-								handle: (input: unknown) => call(reference, compact(tool), input),
-								services,
-								tool: McpSchema.Tool.make({...compact(tool), name})
-							})
-						}
-						return Option.some(name)
-					}),
-					{concurrency: 1}
-				),
-				Array.getSomes,
-				HashSet.fromIterable
-			)
-
-			yield* updateVisible(server, published)
-			yield* SubscriptionRef.update(
-				catalogues,
-				HashMap.set<ServerId, Catalogue>(server.id, {
-					generation: server.generation,
-					names: Array.sort(Array.fromIterable(published), String.Order)
-				})
+							}
+							return Option.some(name)
+						}),
+						{concurrency: 1}
+					),
+					Array.getSomes,
+					HashSet.fromIterable
+				)
 			)
 			yield* connections.report(
 				server.id,

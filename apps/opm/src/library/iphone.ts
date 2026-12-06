@@ -249,10 +249,7 @@ export function HomeCovers(h: Native.H<never>, screen: OpmScreen, scheme: Scheme
 export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 	if (screen.failed) return FirstReadFailed(screen)
 	if (screen.waiting) return (screen.stale || !screen.hideInitialPlaceholder) && system.Progress<never>()
-	if (screen.chapters.empty) {
-		if (screen.chapters.query === '') return unavailable(system, 'No chapters')
-		return unavailable(system, 'No chapters match', 'Clear filter', screen.clearSearch)
-	}
+	if (screen.chapters.empty) return unavailable(system, 'No chapters')
 	const keys = Array.map(screen.chapters.rows, chapter => [chapter.data.id])
 	return recycled(
 		h,

@@ -1,6 +1,5 @@
 import {Array, Boolean, Function, Match, Option, Predicate, String, pipe} from 'effect'
 
-import {destructiveConfirmation} from '@deslop/components/components'
 import type {Selection, SheetOptions} from '@deslop/components/model'
 import {systemRow} from '@deslop/components/native/expo-ui'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
@@ -34,13 +33,7 @@ export function cover(system: ExpoUi, scheme: Scheme, item: InventoryItem) {
 }
 
 export function rowActions(screen: DeployScreen, app: DeployScreen['list'][number]) {
-	return Option.getOrUndefined(
-		Option.map(app.menu, menu => ({
-			choose: screen.choose,
-			items: menuItems(menu),
-			swipe: Option.getOrUndefined(menu.swipe)
-		}))
-	)
+	return Option.getOrUndefined(Option.map(app.menu, menu => ({choose: screen.choose, items: menuItems(menu)})))
 }
 
 // The iPhone's inventory: the machine, the services with problems and the rest by section; each on a logo tile with its memory and CPU on one line.
@@ -139,44 +132,14 @@ export function inventoryRows(
 	return rows
 }
 
-// The sheet that shows an app's logs or why an action failed; a confirmed Stop shows its progress, since the system alert has gone.
+// The sheet that shows an app's logs or why an action failed.
 export function actionSheet(
 	host: PhoneHost,
-	screen: DeployScreen,
 	ui: PhoneUi,
 	system: ExpoUi,
 	dialog: Exclude<NonNullable<DeployScreen['dialog']>, {readonly _tag: 'Expose'}>,
 	common: SheetCommon
 ): SheetOptions<PhoneLeaf> {
-	if (Predicate.isTagged(dialog, 'Stop') && !dialog.pending) {
-		return {
-			...common,
-			...destructiveConfirmation(host, ui, {
-				action: 'Stop',
-				confirm: screen.confirm,
-				dismiss: common.dismiss,
-				label: common.label,
-				message: dialog.text,
-				open: common.open,
-				pending: dialog.pending,
-				pendingLabel: 'Stopping…'
-			}),
-			height: ui.regularSheetHeight
-		}
-	}
-	if (Predicate.isTagged(dialog, 'Stop')) {
-		return {
-			...common,
-			actions: ui.view(host, {}, []),
-			body: system
-				.Column<never>()
-				.key('stopping')
-				.prop('spacing', 12)
-				.children(system.Progress<never>(), systemText<never>(system, `Stopping ${dialog.name}…`, 'headline')),
-			height: ui.regularSheetHeight,
-			label: `Stopping ${dialog.name}`
-		}
-	}
 	if (Predicate.isTagged(dialog, 'Logs')) {
 		return {
 			...common,

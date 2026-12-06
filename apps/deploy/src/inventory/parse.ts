@@ -17,7 +17,7 @@ import {
 
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, ProcessIdFromString, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
-import {CADDY_UNIT, ipv4Reachable, stoppableUnit} from './shared.ts'
+import {CADDY_UNIT, ipv4Reachable} from './shared.ts'
 
 const APP_UNIT = /^deslop-[a-z0-9-]+\.service$/u
 
@@ -39,9 +39,7 @@ export function appUnitName(name: string) {
 // Exact service names only. A timer listing is not authority to expand a glob, template or option.
 export function jobUnit(name: string) {
 	return (
-		stoppableUnit(name) &&
-		!String.endsWith(name, '@.service') &&
-		Option.isSome(String.match(name, /^(?:[\w:.@-]|\\x[0-9a-f]{2})+\.service$/u))
+		!String.endsWith(name, '@.service') && Option.isSome(String.match(name, /^(?:[\w:.@-]|\\x[0-9a-f]{2})+\.service$/u))
 	)
 }
 
@@ -199,10 +197,6 @@ export function socketUnit(cgroup: string) {
 		})
 	)
 }
-
-export type AppAction = typeof AppAction.Type
-
-const AppAction = Schema.Literals(['restart', 'stop'])
 
 export function appUnit(id: AppId) {
 	return pipe(

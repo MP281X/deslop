@@ -10,7 +10,7 @@ import {SERIES_NAMES, Series, keyOf} from '#chapters/contract.ts'
 import type {Direction, ChaptersModel} from '#chapters/screen.ts'
 import {emptyPositions, nextTargetOf, opened} from '#chapters/screen.ts'
 import {basedTurn, bookOf, readerAfterReset, turnPage, turnsOf} from '#chapters/shared.ts'
-import {seriesOf, targetOf, coverOf, findChapters, libraryRows} from '#library/screen.ts'
+import {seriesOf, targetOf, coverOf, libraryRows} from '#library/screen.ts'
 
 const cachedStrips = new WeakMap<
 	readonly ReadingChapter[],
@@ -283,8 +283,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 		places: model.places,
 		positions: Option.getOrUndefined(progress)?.positions ?? emptyPositions
 	})
-	const query = String.toLowerCase(String.trim(model.searchText))
-	const rows = findChapters(chapters, query)
 	const turn = reading?.turn ?? -1
 	// The chapter after the last one in the strip, while its pages have not come into it.
 	const edge = Option.getOrUndefined(
@@ -298,7 +296,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	const atEdge = edge?.selected === true
 	return {
 		bars: model.reader?.bars === true,
-		chapters: {empty: Array.isReadonlyArrayEmpty(rows), query, rows},
+		chapters: {empty: Array.isReadonlyArrayEmpty(chapters), rows: chapters},
 		edge,
 		listHidden: model.listHidden,
 		listWidth: Number.clamp(model.width / 4, {maximum: 318, minimum: 192}),
@@ -338,7 +336,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 			title: SERIES_NAMES[choice]
 		})),
 		settledCovers: covers.settled,
-		// Every chapter of the series, whatever the search says: the home of covers.
+		// Every chapter of the series: the home of covers.
 		shelf: chapters,
 		stale: AsyncResult.isFailure(model.catalogue),
 		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.

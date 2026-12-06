@@ -191,7 +191,6 @@ export function overviewOf(
 		apps: pipe(
 			Record.values(Array.groupBy(services, item => appName(item.service))),
 			Array.map(group => ({
-				ci: Option.some(Array.every(group, item => item.ci)),
 				count: Number.sumAll(Array.map(group, item => item.count)),
 				failures: Number.sumAll(Array.map(group, item => item.failures)),
 				name: appName(Array.headNonEmpty(group).service)
@@ -204,7 +203,6 @@ export function overviewOf(
 				)
 			),
 			Array.map(app => ({
-				ci: app.ci,
 				name: app.name,
 				operations: pipe(
 					operations,

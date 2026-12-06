@@ -5,13 +5,12 @@ import {Array, DateTime, Duration, Option} from 'effect'
 import {AiModelId} from '@deslop/runtime/shared/ai'
 
 import type {AiUsageBucket, AiUsageWindow} from './contract.ts'
-import {totalsOf} from './response.ts'
-import {keyChart, payerRows, providerTotals} from './screen.ts'
+import {keyChart, spendRows} from './screen.ts'
 
 const START = DateTime.makeUnsafe(0)
 const NEXT = DateTime.makeUnsafe(60_000)
 
-it('keeps earlier and direct charges separate, while payer totals and each bucket agree with the ledger', () => {
+it('shows what the range cost by payer, app and model, the largest first, and keeps the key’s own chart apart', () => {
 	const known: AiUsageBucket = {
 		app: Option.some('scope'),
 		at: START,
@@ -41,13 +40,17 @@ it('keeps earlier and direct charges separate, while payer totals and each bucke
 	] satisfies AiUsageBucket[]
 	const window: AiUsageWindow = {
 		range: {count: 2, from: START, sampledAt: NEXT, size: Duration.minutes(1), to: DateTime.makeUnsafe(120_000)},
-		report: {budgets: [], month: '2026-03', series, totals: totalsOf(series)}
+		report: {series}
 	}
-	assert.deepStrictEqual(providerTotals(window), [
-		{cost: '~$0.25', id: 'anthropic', provider: 'anthropic', title: 'Anthropic', tokens: '100'},
-		{cost: '~$1.75', id: 'opencode', provider: 'opencode', title: 'OpenCode', tokens: '~110'},
-		{cost: '$0.25', id: 'earlier', provider: undefined, title: 'Earlier', tokens: 'Unknown'}
-	])
+	assert.deepStrictEqual(
+		Array.map(spendRows(window), row => [row.id, row.name, row.cost]),
+		[
+			['payer:balance', 'OpenCode balance', '~$2.00'],
+			['app:scope', 'scope', '~$1.75'],
+			['model:model-1', 'model-1', '~$1.75'],
+			['payer:byok', 'BYOK', '~$0.25']
+		]
+	)
 	const current = keyChart(
 		{
 			range: window.range,
@@ -67,9 +70,6 @@ it('keeps earlier and direct charges separate, while payer totals and each bucke
 		Array.map(current.tokens.readings, reading => reading.value),
 		[Option.some(100), Option.some(10)]
 	)
-	const payer = Option.getOrThrow(Array.head(payerRows(window)))
-	assert.strictEqual(payer.item.trailing, '~$2.00')
-	assert.deepStrictEqual(Option.getOrThrow(Array.head(payer.readings)).value, Option.some(2))
 })
 
 it('keeps exact bucket values and measured zero, without drawing through unknown cost', () => {

@@ -10,7 +10,7 @@ import {AppName} from '#telemetry/contract.ts'
 
 const source = AppName.make('stash')
 const other = AppName.make('stash-mirror')
-const overview = Option.some({apps: [{ci: Option.none(), name: other, operations: []}]})
+const overview = Option.some({apps: [{name: other, operations: []}]})
 
 it('keeps the explicit source before loading and when only another source is present', () => {
 	const search = Option.getOrThrow(ScopeRoute.parse('/?source=stash&range=1h')).search
@@ -37,7 +37,6 @@ it('keeps All independent of the selected operation source and still filters one
 	const directory = Option.some({
 		apps: [
 			{
-				ci: Option.none(),
 				name: source,
 				operations: [
 					{
@@ -52,7 +51,6 @@ it('keeps All independent of the selected operation source and still filters one
 				]
 			},
 			{
-				ci: Option.none(),
 				name: other,
 				operations: [
 					{

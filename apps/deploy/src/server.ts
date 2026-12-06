@@ -92,7 +92,7 @@ runApp({
 			layerMcp({
 				contracts: toolkit,
 				instructions:
-					'Use list_apps for the machine’s inventory and read_resource_history for resource comparisons. create_exposure and remove_exposure manage owned HTTPS mappings; run_job starts scheduled jobs.',
+					'Use list_apps for the machine’s inventory and read_resource_history for resource comparisons. create_exposure and remove_exposure manage owned HTTPS mappings.',
 				registrations: Layer.provide(
 					McpServer.toolkit(toolkit),
 					Layer.mergeAll(inventoryToolHandlers, metricsToolHandlers, exposuresToolHandlers)

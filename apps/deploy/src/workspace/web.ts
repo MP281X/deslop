@@ -2,41 +2,27 @@ import {Array, Boolean, Effect, Function, Number, Option, Predicate, Queue, Stre
 
 import {Mount} from 'effect/ui'
 
-import type {PaletteAction, PaneRead, ToolbarOptions} from '@deslop/components/model'
+import type {PaneRead} from '@deslop/components/model'
 import {ListFilter} from '@deslop/components/native/list-filter'
 import {workspace} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {ListDetail} from '@deslop/components/web'
 import {MachineTable, webComponents} from '@deslop/components/web/components'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
-import {Message, listRead} from './screen.ts'
+import {listRead} from './screen.ts'
 
-import {splitAction, tracesSite} from '#app-detail/screen.ts'
+import {tracesSite} from '#app-detail/screen.ts'
 import {Site, appHeading, appRows} from '#app-detail/web.ts'
 import {exposeSheetOptions} from '#exposures/web.ts'
 import {artwork} from '#inventory/artwork.gen.ts'
 import {filteredInventory} from '#inventory/screen.ts'
-import {actionSheet, listRows, logsBody} from '#inventory/web.ts'
+import {actionSheet, listRows} from '#inventory/web.ts'
 import type {SheetCommon, WebHost, WebUi} from '#inventory/web.ts'
 import {DeployHeader, DeployHome, accountToolbar, machineRows} from '#machine/web.ts'
 import {machineCharts} from '#metrics/web.ts'
 import {ProcessPoint, WebProcessHistory} from '#process-history/web.ts'
-
-const WatchLogPane = Mount.makeStream('DeployLogPane', {args: {}}, () => {
-	const wide = matchMedia('(min-width: 3000px)')
-	function visibility() {
-		return Message.LogPane({visible: wide.matches && !document.hidden})
-	}
-	return pipe(
-		Stream.fromEventListener(wide, 'change'),
-		Stream.merge(Stream.fromEventListener(document, 'visibilitychange')),
-		Stream.map(visibility),
-		changes => Stream.concat(Stream.fromEffect(Effect.sync(visibility)), changes)
-	)
-})
 
 const Pointer = Mount.makeStream('DeployProcessPointer', {}, (node: unknown) =>
 	Stream.callback<typeof ProcessPoint.Type>(out =>
@@ -76,18 +62,6 @@ const Pointer = Mount.makeStream('DeployProcessPointer', {}, (node: unknown) =>
 	)
 )
 
-function keyboardToolbar(service: string, toolbar?: ToolbarOptions) {
-	if (toolbar === undefined) return undefined
-	return {
-		...toolbar,
-		actions: Array.map(toolbar.actions, action => {
-			const target = splitAction(action.id)
-			if (target.action !== 'logs' || target.id !== service) return action
-			return {...action, palette: true}
-		})
-	}
-}
-
 const drawing: WebUi = {
 	...webComponents<never>({hue: hues.deploy}),
 	processHistory: (h, options) => WebProcessHistory(h, options, Pointer({})),
@@ -125,163 +99,103 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 		{label: 'RAM', value: memory},
 		{label: 'Disk', value: disk}
 	]
-	const ranges = Array.map(
-		TimeFrame.literals,
-		frame =>
-			({
-				id: `range:${frame}`,
-				label: `Range: ${frame}`,
-				press: (element, event) => screen.choose(element, event, Function.constant(frame))
-			}) satisfies PaletteAction
-	)
 
-	return screen
-		.watchLogPane(
-			h.div.class('design-log-workspace', screen.detail?.charted === true && 'design-compact-workspace'),
-			WatchLogPane({})
-		)
-		.children(
-			workspace(
-				h,
-				{
-					...drawing,
-					listDetail: (host, options) => {
-						// Without an app chosen or the list asked for, the home is the machine and the services busy in the range.
-						if (screen.selection.id === undefined && !screen.listed) return DeployHome(host, screen)
-						return ListFilter(host, {
-							key: 'inventory-filter',
-							view: filter => {
-								const inventory = filteredInventory(screen, filter)
-								const services = Array.filter(inventory.list, app => app.item.kind === 'service' && !app.job)
-								const selected = Option.getOrUndefined(Array.findFirst(services, app => app.id === screen.selection.id))
-								const traces = Option.flatMap(Option.fromUndefinedOr(screen.detail), app =>
-									tracesSite(app, screen.range)
-								)
-								const detail = Option.getOrUndefined(
-									Option.map(Option.fromUndefinedOr(options.detail), panel => {
-										if (selected === undefined) return panel
-										return {
-											...panel,
-											commands: Option.toArray(
-												Option.map(
-													traces,
-													site =>
-														({
-															id: `traces:${selected.id}`,
-															label: site.label,
-															press: (element, event) => screen.openUrl(element, event, site.url)
-														}) satisfies PaletteAction
-												)
-											),
-											toolbar: keyboardToolbar(selected.id, panel.toolbar)
-										}
-									})
-								)
-								return ListDetail<never, never>(host, {
-									...options,
-									detail,
-									detailBarEnd: Option.getOrUndefined(Option.map(traces, site => Site(host, site))),
-									header: cells => DeployHeader(host, screen, figures, false, cells),
-									headingInBar: true,
-									keepListBodyVisible: screen.detail === undefined,
-									list: {
-										...options.list,
-										commands: [
-											...Array.map(
-												services,
-												app =>
-													({
-														id: `service:${app.id}`,
-														label: app.title,
-														press: (element, event) => screen.selection.select(element, event, app.id)
-													}) satisfies PaletteAction
-											),
-											...ranges
-										],
-										rows: (active, _wide, roomy) => listRows(host, inventory, active, roomy, drawing),
-										toolbar: Option.match(Option.fromUndefinedOr(selected), {
-											onNone: () => options.list.toolbar,
-											onSome: app => keyboardToolbar(app.id, options.list.toolbar)
-										})
-									},
-									search: {...filter, label: 'Search inventory'},
-									workspaceBar: screen.detail?.charted === true
-								})
-							}
-						})
-					}
-				},
-				screen,
-				{
-					detail: Boolean.match(read.state === 'loading' || read.state === 'failed', {
-						onFalse: () => ({
-							content: Option.match(Option.fromUndefinedOr(screen.detail), {
-								onNone: () => machineRows(h, screen, drawing),
-								onSome: app => appRows(h, screen, app, drawing)
-							}),
-							heading,
-							state: pipe(
-								Option.fromUndefinedOr(screen.historyStatus),
-								Option.filter(status => status.retry),
-								Option.match({
-									onNone: () => ({state: 'ready'}) satisfies PaneRead,
-									onSome: status => ({retry: screen.retry, state: 'stale', text: status.text}) satisfies PaneRead
-								})
-							),
-							toolbar
-						}),
-						onTrue: () => {
-							if (screen.selection.id === undefined) return undefined
-							return {heading, state: read, toolbar: {...toolbar, actions: []}}
+	return h.div.class('design-log-workspace', screen.detail?.charted === true && 'design-compact-workspace').children(
+		workspace(
+			h,
+			{
+				...drawing,
+				listDetail: (host, options) => {
+					// Without an app chosen or the list asked for, the home is the machine and the services busy in the range.
+					if (screen.selection.id === undefined && !screen.listed) return DeployHome(host, screen)
+					return ListFilter(host, {
+						key: 'inventory-filter',
+						view: filter => {
+							const inventory = filteredInventory(screen, filter)
+							const traces = Option.flatMap(Option.fromUndefinedOr(screen.detail), app => tracesSite(app, screen.range))
+							return ListDetail<never, never>(host, {
+								...options,
+								detailBarEnd: Option.getOrUndefined(Option.map(traces, site => Site(host, site))),
+								header: cells => DeployHeader(host, screen, figures, false, cells),
+								headingInBar: true,
+								keepListBodyVisible: screen.detail === undefined,
+								list: {
+									...options.list,
+									rows: (active, _wide, roomy) => listRows(host, inventory, active, roomy, drawing)
+								},
+								search: {...filter, label: 'Search inventory'},
+								workspaceBar: screen.detail?.charted === true
+							})
 						}
+					})
+				}
+			},
+			screen,
+			{
+				detail: Boolean.match(read.state === 'loading' || read.state === 'failed', {
+					onFalse: () => ({
+						content: Option.match(Option.fromUndefinedOr(screen.detail), {
+							onNone: () => machineRows(h, screen, drawing),
+							onSome: app => appRows(h, screen, app, drawing)
+						}),
+						heading,
+						state: pipe(
+							Option.fromUndefinedOr(screen.historyStatus),
+							Option.filter(status => status.retry),
+							Option.match({
+								onNone: () => ({state: 'ready'}) satisfies PaneRead,
+								onSome: status => ({retry: screen.retry, state: 'stale', text: status.text}) satisfies PaneRead
+							})
+						),
+						toolbar
 					}),
-					list: {
-						leading: drawing.image(h, {pixel: true, size: 28, source: artwork.deploy}),
-						rows: Array.empty<never>,
-						state: read,
-						title: 'Deploy',
-						toolbar: accountToolbar(screen),
-						top: Boolean.match(screen.detail?.charted === true, {
-							onFalse: () =>
-								MachineTable(
-									h,
-									machineCharts(h, screen, drawing),
-									[
-										{label: 'CPU', value: cpu},
-										{label: 'Memory', value: memory},
-										{label: 'Disk', value: disk}
-									],
-									screen.range
-								),
-							onTrue: Function.constUndefined
-						})
-					},
-					resizeList: {detailMinimum: 320, label: 'Resize Deploy list', minimum: 248},
-					sheet: Option.getOrUndefined(
-						Option.map(Option.fromUndefinedOr(screen.dialog), dialog => {
-							const common = {
-								dismiss: screen.dismiss,
-								label: dialog.label,
-								open: dialog.open,
-								pending: dialog.pending,
-								toolbar: {actions: dialog.toolbar, choose: screen.choose}
-							} satisfies SheetCommon
-							if (Predicate.isTagged(dialog, 'Expose')) {
-								return exposeSheetOptions(h, screen, drawing, dialog, {
-									...common,
-									toolbar: {...common.toolbar, actions: Array.filter(dialog.toolbar, action => action.id !== 'reach')}
-								})
-							}
-							return actionSheet(h, screen, drawing, dialog, common)
-						})
-					)
+					onTrue: () => {
+						if (screen.selection.id === undefined) return undefined
+						return {heading, state: read, toolbar: {...toolbar, actions: []}}
+					}
+				}),
+				list: {
+					leading: drawing.image(h, {pixel: true, size: 28, source: artwork.deploy}),
+					rows: Array.empty<never>,
+					state: read,
+					title: 'Deploy',
+					toolbar: accountToolbar(screen),
+					top: Boolean.match(screen.detail?.charted === true, {
+						onFalse: () =>
+							MachineTable(
+								h,
+								machineCharts(h, screen, drawing),
+								[
+									{label: 'CPU', value: cpu},
+									{label: 'Memory', value: memory},
+									{label: 'Disk', value: disk}
+								],
+								screen.range
+							),
+						onTrue: Function.constUndefined
+					})
 				},
-				DeployHeader(h, screen, figures, false)
-			),
-			screen.tail !== undefined &&
-				h.aside
-					.class('design-log-tail')
-					.attr('aria-label', screen.tail.label)
-					.children(h.h2.children('Logs'), logsBody(h, drawing, screen.tail))
+				resizeList: {detailMinimum: 320, label: 'Resize Deploy list', minimum: 248},
+				sheet: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(screen.dialog), dialog => {
+						const common = {
+							dismiss: screen.dismiss,
+							label: dialog.label,
+							open: dialog.open,
+							pending: dialog.pending,
+							toolbar: {actions: dialog.toolbar, choose: screen.choose}
+						} satisfies SheetCommon
+						if (Predicate.isTagged(dialog, 'Expose')) {
+							return exposeSheetOptions(h, screen, drawing, dialog, {
+								...common,
+								toolbar: {...common.toolbar, actions: Array.filter(dialog.toolbar, action => action.id !== 'reach')}
+							})
+						}
+						return actionSheet(h, drawing, dialog, common)
+					})
+				)
+			},
+			DeployHeader(h, screen, figures, false)
 		)
+	)
 }

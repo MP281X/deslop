@@ -23,7 +23,7 @@ import {ChildProcessSpawner} from 'effect/process'
 import {executeProcess} from '@deslop/runtime/server/process'
 
 import {InventoryItem, ItemId, Process, ProcessIdFromString, Timer, UnitId} from './contract.ts'
-import type {AppId, ServiceScope} from './contract.ts'
+import type {AppId} from './contract.ts'
 import {executableLabel} from './labels.ts'
 import {statFields} from './listeners.ts'
 import {appUnitName, jobUnit, ownedUnits, unitFailures} from './parse.ts'
@@ -69,62 +69,12 @@ type TimerMicros = typeof TimerMicros.Type
 
 const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: 2 ** 53 - 1, minimum: 1}))
 
-function managerFlags(scope: ServiceScope) {
-	if (scope === 'system') return []
-	return ['--user']
-}
-
-// Both inventory and Run now use the same manager's timer evidence. Only a known next start participates in ordering.
-export function scheduledUnits(command: Command, scope: ServiceScope) {
-	return pipe(
-		command('systemctl', [...managerFlags(scope), 'list-timers', '--all', '--output=json', '--no-pager']),
-		Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
-		// A malformed timer cannot authorize a job or hide a different timer's valid target.
-		Effect.map(rows =>
-			pipe(
-				rows,
-				Array.map(item => Schema.decodeUnknownOption(Timer)(item)),
-				Array.getSomes
-			)
-		),
-		Effect.map(
-			Array.reduce(HashMap.empty<UnitId, Option.Option<DateTime.Utc>>(), (scheduled, timer: Timer) =>
-				pipe(
-					timer.activates,
-					Option.filter(jobUnit),
-					Option.match({
-						onNone: () => scheduled,
-						onSome: unit =>
-							HashMap.set(
-								scheduled,
-								unit,
-								pipe(
-									[
-										Option.flatten(HashMap.get(scheduled, unit)),
-										Option.map(Schema.decodeUnknownOption(TimerMicros)(timer.next), micros =>
-											DateTime.makeUnsafe(Math.floor(micros / 1000))
-										)
-									],
-									Array.getSomes,
-									Array.match({
-										onEmpty: Option.none,
-										onNonEmpty: values => Option.some(Array.min(values, DateTime.Order))
-									})
-								)
-							)
-					})
-				)
-			)
-		)
-	)
-}
-
 export const units = Effect.fnUntraced(function* (command: Command, system: boolean) {
 	const scope = Boolean.match(system, {
 		onFalse: Function.constant('user' as const),
 		onTrue: Function.constant('system' as const)
 	})
-	const scopeFlags = managerFlags(scope)
+	const scopeFlags = Boolean.match(system, {onFalse: () => ['--user'], onTrue: Array.empty<string>})
 	// Each systemctl call costs a few hundred milliseconds, so the timers and units are read side by side.
 	const listed = yield* Effect.all(
 		{
@@ -132,7 +82,47 @@ export const units = Effect.fnUntraced(function* (command: Command, system: bool
 				command('systemctl', [...scopeFlags, 'list-units', '--all', '--type=service', '--output=json', '--no-pager']),
 				Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Unit)))
 			),
-			scheduled: scheduledUnits(command, scope)
+			// Only a known next start participates in ordering; a malformed timer cannot hide a different timer's valid target.
+			scheduled: pipe(
+				command('systemctl', [...scopeFlags, 'list-timers', '--all', '--output=json', '--no-pager']),
+				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
+				Effect.map(rows =>
+					pipe(
+						rows,
+						Array.map(item => Schema.decodeUnknownOption(Timer)(item)),
+						Array.getSomes
+					)
+				),
+				Effect.map(
+					Array.reduce(HashMap.empty<UnitId, Option.Option<DateTime.Utc>>(), (scheduled, timer: Timer) =>
+						pipe(
+							timer.activates,
+							Option.filter(jobUnit),
+							Option.match({
+								onNone: () => scheduled,
+								onSome: unit =>
+									HashMap.set(
+										scheduled,
+										unit,
+										pipe(
+											[
+												Option.flatten(HashMap.get(scheduled, unit)),
+												Option.map(Schema.decodeUnknownOption(TimerMicros)(timer.next), micros =>
+													DateTime.makeUnsafe(Math.floor(micros / 1000))
+												)
+											],
+											Array.getSomes,
+											Array.match({
+												onEmpty: Option.none,
+												onNonEmpty: values => Option.some(Array.min(values, DateTime.Order))
+											})
+										)
+									)
+							})
+						)
+					)
+				)
+			)
 		},
 		{concurrency: 'unbounded'}
 	)

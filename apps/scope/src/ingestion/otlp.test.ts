@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Duration, Effect, Option, Schema} from 'effect'
 
 import {ExportedSpan, LogsRequest, Nano, TracesRequest} from './contract.ts'
-import {admittedSender, logGroups, senderOf, spansOf} from './otlp.ts'
+import {logGroups, spansOf} from './otlp.ts'
 
 import {TelemetryError} from '#telemetry/contract.ts'
 
@@ -34,7 +34,6 @@ it('names an HTTP server span by its route, and an unrouted one apart from every
 			span({attributes: [...attributes, {key: 'http.route', value: {stringValue: '/api/notes'}}], name: 'GET'}),
 			span({attributes, kind: 2, name: 'GET', spanId: '2222222222222222'})
 		]),
-		'identified',
 		RECEIVED
 	)
 	assert.deepStrictEqual(
@@ -70,24 +69,11 @@ it('calls a failed span denied when every exception is an AuthError or the respo
 				]
 			})
 		]),
-		'identified',
 		RECEIVED
 	)
 	assert.deepStrictEqual(
 		Array.map(rows.spans, row => row.status),
 		['denied', 'denied', 'failed']
-	)
-})
-
-it('admits a repository name only from GitHub, and shows an anonymous ci runtime as unknown', () => {
-	const repository = senderOf(
-		Option.some({attributes: Option.some([{key: 'service.name', value: {stringValue: 'MP281X/deslop'}}])})
-	)
-	assert.isTrue(Option.isNone(admittedSender(repository, 'identified')))
-	assert.isTrue(Option.isSome(admittedSender(repository, 'github')))
-	assert.deepStrictEqual(
-		Option.map(admittedSender({...senderOf(Option.none()), runtime: 'ci'}, 'anonymous'), sender => sender.runtime),
-		Option.some('unknown')
 	)
 })
 
@@ -128,10 +114,9 @@ it.effect(
 it('decodes span siblings independently and only keeps valid records for projection', () => {
 	const rows = spansOf(
 		exported('scope-server', [span({name: 'kept'}), span({spanId: 'bad'}), span({startTimeUnixNano: -1})]),
-		'identified',
 		RECEIVED
 	)
-	assert.deepStrictEqual(rows.rejected, {malformed: 2, reserved: 0})
+	assert.deepStrictEqual(rows.rejected, {malformed: 2})
 	assert.deepStrictEqual(
 		Array.map(rows.spans, item => item.name),
 		['kept']

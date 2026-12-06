@@ -59,7 +59,6 @@ function empty() {
 		reader: readerFor(route),
 		readerVisit: 0,
 		route,
-		searchText: '',
 		shapes: HashMap.empty(),
 		spread: false,
 		widePages: HashSet.empty(),
@@ -332,29 +331,4 @@ it('uses a committed Unread for fresh turns without jumping the open reader', ()
 	assert.deepStrictEqual(visibleSaves(imageOf(moved(model, -1), {aspect: 0.7, index: 1, src: '253/2'})).updates, [
 		{base: {epoch: 'server', version: 2}, position: {...position, page: 1}}
 	])
-})
-
-it('finds only what a row shows, never the title the row hides', () => {
-	const first = {...manga(253, ['253/1', '253/2', '253/3']), reading: Option.some({done: false, page: 1})}
-	const match = {...entry(manga(253.5, ['253.5/1'])), title: 'The Éclipse'}
-	const other = {...match, series: 'webcomic' as const}
-	const now = DateTime.makeUnsafe(0)
-	const model = catalogued(open(first), AsyncResult.success([entry(first), match, other]))
-	function view(searchText: string) {
-		return chaptersScreen({...model, searchText}, now, true)
-	}
-	assert.isTrue(view('  ÉCLIPSE ').chapters.empty)
-	assert.deepStrictEqual(
-		Array.map(view('253.5').chapters.rows, row => row.data.id),
-		[keyOf(match)]
-	)
-	assert.isTrue(view('missing').chapters.empty)
-	assert.deepStrictEqual(view('missing').turns, view('').turns)
-	assert.isTrue(
-		chaptersScreen(
-			{...model, route: OpmRoute.Library({params: {}, search: {series: 'webcomic'}}), searchText: 'éclipse'},
-			now,
-			true
-		).chapters.empty
-	)
 })

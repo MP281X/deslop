@@ -12,7 +12,7 @@ import {timeFrameDuration, DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop
 import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
 
 import {actionsOf, appDetail, freePorts, routeDepth, rowMenu, selectRoute} from '#app-detail/screen.ts'
-import {Refused, exposeSheet, reachAction, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
+import {exposeSheet, reachAction, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
 import {AppId, ItemId} from '#inventory/contract.ts'
 import {
 	absenceConfirmed,
@@ -21,7 +21,6 @@ import {
 	logsSheet,
 	ownerOf,
 	rowsOf,
-	stopSheet,
 	inventoryDialogs,
 	inventoryFields,
 	inventoryMessages
@@ -40,7 +39,7 @@ export const Dialog = Schema.TaggedUnion({...exposuresDialogs, ...inventoryDialo
 
 export type Requested = typeof Requested.Type
 
-const Requested = Schema.Struct({id: ItemId, text: Schema.Literals(['Run requested', 'Restart requested'])})
+const Requested = Schema.Struct({id: ItemId, text: Schema.Literal('Restart requested')})
 
 export type Acknowledgment = typeof Acknowledgment.Type
 
@@ -60,13 +59,11 @@ export const Model = Schema.Struct({
 	executing: Schema.Boolean,
 	implicitDetailVisible: Schema.Boolean,
 	interactiveHistory: Schema.optionalKey(Schema.Literal(true)),
-	logPane: Schema.Boolean,
-	// The hostname a refused Expose was typed with, for the next try at the same port.
-	refused: Schema.Option(Refused),
+	// The process picked in the service's tree, whose readings the charts show instead of the whole service's.
+	process: Schema.Option(Schema.String),
 	requested: Schema.Array(Acknowledgment),
 	route: DeployRoute,
-	signOutAccount: Schema.UndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)])),
-	tail: Schema.Option(Schema.Struct({id: AppId, result: inventoryDialogs.Logs.result}))
+	signOutAccount: Schema.UndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
 })
 
 export const Message = UiSchema.TaggedEnum({
@@ -80,11 +77,11 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	ClosedDialog: {},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
-	LogPane: {visible: Schema.Boolean},
 	Logs: {id: AppId, result: inventoryDialogs.Logs.result},
 	Operation: {operation: Operation, requested: Requested},
 	OperationDone: {requested: Schema.Option(Requested)},
 	OperationFailed: {error: Schema.String},
+	Process: {track: Schema.String},
 	Range: {native: Schema.optionalKey(Schema.Literal(true)), range: TimeFrame},
 	Route: {motion: Schema.UndefinedOr(SelectionMotion), route: DeployRoute},
 	Select: {...inventoryMessages.Select, native: Schema.optionalKey(Schema.Literal(true))},
@@ -149,24 +146,6 @@ export function missingApp(route: DeployRoute, inventory: InventoryRead) {
 export function openLogs(model: Model) {
 	if (!model.admin) return Option.none()
 	return Option.filter(model.dialog, Dialog.isAnyOf(['Logs']))
-}
-
-export function tailApp(model: Model) {
-	if (
-		!DeployRoute.isAnyOf(['Home'])(model.route) ||
-		!model.logPane ||
-		!model.admin ||
-		Option.isSome(model.dialog) ||
-		isSavedRead(model.inventory)
-	) {
-		return Option.none()
-	}
-	const selected = appOf(model.route) ?? Option.getOrUndefined(model.defaultApp)
-	return pipe(
-		rowsOf(model.inventory),
-		Array.findFirst(row => row.item.id === selected && !Option.contains(row.item.scheduled, true)),
-		Option.flatMap(row => ownerOf(row.item))
-	)
 }
 
 export function selectHistory(
@@ -237,7 +216,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const restart = restartReason(app?.restarts ?? [], now)
 	const free = freePorts(rows)
 	const home = Option.liftPredicate(model.route, DeployRoute.isAnyOf(['Home']))
-	const process = Option.getOrUndefined(Option.flatMap(home, route => Option.fromUndefinedOr(route.search.process)))
+	const process = Option.getOrUndefined(model.process)
 	function requested(item: Row['item']) {
 		return pipe(
 			model.requested,
@@ -294,7 +273,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			model.dialog,
 			Option.orElse(() => model.closed),
 			Option.map((dialog: Dialog) => {
-				const pending = model.executing && Dialog.isAnyOf(['Expose', 'Stop'])(dialog)
+				const pending = model.executing && Dialog.isAnyOf(['Expose'])(dialog)
 				const actions: readonly ToolbarAction[] = [
 					{disabled: pending, id: 'close', label: 'Close', symbol: 'xmark'},
 					...pipe(
@@ -308,8 +287,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 					...Dialog.match(dialog, {
 						Expose: expose => exposeSheet(model.inventory, expose, pending, actions),
 						Failure: failure => failureSheet(failure, pending, actions),
-						Logs: logs => logsSheet(logs, pending, actions),
-						Stop: stop => stopSheet(stop, pending, actions)
+						Logs: logs => logsSheet(logs, pending, actions)
 					}),
 					open: Option.isSome(model.dialog)
 				}
@@ -329,10 +307,10 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			Option.flatMap(value => Option.fromUndefinedOr(historyStatus(model, value))),
 			Option.getOrUndefined
 		),
-		// The link a row or process opens: the route Select goes to.
-		href: (target: ItemId, track?: string) =>
+		// The link a row opens: the route Select goes to.
+		href: (target: ItemId) =>
 			Option.getOrUndefined(
-				Option.map(home, route => DeployRoute.Home.href({search: selectRoute(route, target, rows, track).search}))
+				Option.map(home, route => DeployRoute.Home.href({search: selectRoute(route, target, rows).search}))
 			),
 		id,
 		interactiveHistory: model.interactiveHistory === true,
@@ -355,16 +333,6 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		row,
 		rows,
-		tail: Option.getOrUndefined(
-			Option.map(tailApp(model), target => {
-				const stored = Option.getOrUndefined(Option.filter(model.tail, logs => logs.id === target))
-				return logsSheet(
-					Dialog.cases.Logs.make({id: target, name: row?.item.name ?? target, result: stored?.result ?? Option.none()}),
-					false,
-					[]
-				)
-			})
-		),
 		workerMemory: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(latest), sample => ({
 				progress: Boolean.match(sample.memoryTotal > 0, {

@@ -35,5 +35,6 @@ runApp({
 		layerRpc({disableTracing: true, group: PresenceRpcs, handlers: PresenceHandlers}),
 		Layer.provide(Presence.layer),
 		Layer.merge(cvPage)
-	)
+	),
+	store: false
 })

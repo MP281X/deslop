@@ -1,7 +1,7 @@
-import {Array, Boolean, Function, Number, Option, Record, Result, Schema, String, pipe} from 'effect'
+import {Boolean, Function, Number, Option, Record, Result, Schema, String, pipe} from 'effect'
 
-import {SpendSource, Usage} from './contract.ts'
-import type {AiUsageBreakdown, AiUsageEntry} from './contract.ts'
+import {Usage} from './contract.ts'
+import type {AiUsageEntry} from './contract.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
 
@@ -209,19 +209,4 @@ export function readUsage(text: string, entry: AiUsageEntry, provider: AiProvide
 		},
 		finalUsage
 	})
-}
-
-// A report's totals per payer, summed from its buckets.
-export function totalsOf(series: readonly AiUsageBreakdown[]) {
-	const payers = Array.groupBy(series, bucket => bucket.spendSource)
-	return Array.getSomes(
-		Array.map(SpendSource.literals, spendSource =>
-			Option.map(Option.fromUndefinedOr(payers[spendSource]), buckets => ({
-				costUsd: Number.sumAll(Array.map(buckets, bucket => bucket.costUsd)),
-				estimatedCalls: Number.sumAll(Array.map(buckets, bucket => bucket.estimatedCalls)),
-				spendSource,
-				unknownCostCalls: Number.sumAll(Array.map(buckets, bucket => bucket.unknownCostCalls))
-			}))
-		)
-	)
 }

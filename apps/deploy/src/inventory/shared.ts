@@ -16,7 +16,7 @@ import {
 } from 'effect'
 
 import {AppId, ExposureName, ItemId, UnitId} from './contract.ts'
-import type {InventoryItem, RunRequest, ServiceScope, Snapshot} from './contract.ts'
+import type {InventoryItem, ServiceScope, Snapshot} from './contract.ts'
 
 export const CADDY_UNIT = 'deslop-deploy-caddy.service'
 
@@ -24,11 +24,6 @@ type SocketAddress = {
 	readonly address: InventoryItem['address']
 	readonly port: InventoryItem['port']
 	readonly protocol: InventoryItem['protocol']
-}
-
-// Deploy and Auth must remain reachable; only their Stop action is protected.
-export function stoppableUnit(name: string) {
-	return !Array.contains(['deslop-deploy.service', 'deslop-auth.service', CADDY_UNIT], name)
 }
 
 // A listener 127.0.0.1 reaches: IPv4 loopback or any address, or a dual-stack wildcard (`*`), which a probe still has to answer. An IPv6-only or interface address is out of a loopback proxy's reach.
@@ -324,13 +319,6 @@ export const rowUsageOrder = Order.mapInput(Order.flip(Order.Number), (row: Row)
 		Number.sumAll
 	)
 )
-
-export function requestOf(item: InventoryItem) {
-	return {
-		name: UnitId.make(item.name),
-		scope: Option.getOrElse(item.scope, Function.constant('system' as const))
-	} satisfies RunRequest
-}
 
 export function availablePorts(rows: readonly Row[]) {
 	return httpPorts(

@@ -1,16 +1,9 @@
-import {Array, Boolean, Filter, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Function, Option, Predicate, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {
-	PaletteAction,
-	RowData,
-	Selection,
-	SymbolName,
-	ToolbarAction,
-	ToolbarMenuItem
-} from '@deslop/components/model'
+import type {RowData, SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId} from '@deslop/runtime/shared/auth'
@@ -40,12 +33,11 @@ const Admission = Schema.Struct({
 	pending: Schema.Boolean
 })
 
-// The people an admin sees, the filter on them, the answer to a request for access and the person they are asked to confirm denying, with the messages that fill them.
+// The people an admin sees, the answer to a request for access and the person they are asked to confirm denying, with the messages that fill them.
 export const peopleFields = {
 	admission: Schema.optional(Admission),
 	denying: Schema.optional(AdmissionTarget),
-	people: PeopleRead,
-	waitingOnly: Schema.Boolean
+	people: PeopleRead
 }
 export const peopleMessages = {
 	Admission: {error: Schema.optionalKey(Schema.String), id: UserId, viewer: UserId},
@@ -96,7 +88,7 @@ export type Notice = {kind: 'notice'; text: string; retry?: RetryTarget}
 export type Entry =
 	| {kind: 'row'; row: AuthRow}
 	| {kind: 'skeleton'; id: string}
-	| {kind: 'empty'; text: string; filtered?: boolean}
+	| {kind: 'empty'; text: string}
 	| Notice
 
 export function empty(text: string) {
@@ -110,19 +102,6 @@ export function notice(text: string, retry?: RetryTarget) {
 export function admissionError(error: unknown) {
 	if (Predicate.hasProperty(error, 'message') && String.isString(error.message)) return error.message
 	return 'Couldn’t answer the access request'
-}
-
-// A request still waiting hides the person open beside it; a filter with nothing waiting hides no one.
-export function personHidden(people: PeopleRead, waitingOnly: boolean, id: UserId) {
-	return (
-		waitingOnly &&
-		Option.exists(
-			readValue(people),
-			rows =>
-				Array.some(rows, person => person.role === 'Waiting') &&
-				!Array.some(rows, person => person.id === id && person.role === 'Waiting')
-		)
-	)
 }
 
 function admissionNotice(id: UserId, source: AdmissionSource, admission?: Admission) {
@@ -232,10 +211,9 @@ export function denialOf(people: PeopleRead, target?: AdmissionTarget) {
 	)
 }
 
-// The people an admin lists, the viewer in their own account's words: those in, then those waiting for approval.
+// The people an admin lists, the viewer in their own account's words, as one list with those waiting for approval first.
 export function peopleGroups(
 	people: PeopleRead,
-	waitingOnly: boolean,
 	viewer: Account,
 	now: DateTime.Utc,
 	notices: readonly Entry[],
@@ -245,86 +223,38 @@ export function peopleGroups(
 		onNone: () =>
 			Boolean.match(Array.isReadonlyArrayEmpty(notices), {onFalse: () => [group('', notices)], onTrue: () => []}),
 		onSome: rows => {
-			const shown = Boolean.match(waitingOnly, {
-				onFalse: () => rows,
-				onTrue: () => Array.filter(rows, person => person.role === 'Waiting')
-			})
-			if (Array.isReadonlyArrayEmpty(shown)) {
-				return [
-					group('', [
-						Boolean.match(waitingOnly, {
-							onFalse: () => empty('No people'),
-							onTrue: () => ({...empty('No requests for approval'), filtered: true})
-						}),
-						...notices
-					])
-				]
-			}
-			function entriesOf(waiting: boolean) {
-				return pipe(
-					shown,
-					Array.filter(person => (person.role === 'Waiting') === waiting),
-					Array.flatMap(person => {
+			if (Array.isReadonlyArrayEmpty(rows)) return [group('', [empty('No people'), ...notices])]
+			return [
+				group('', [
+					...Array.flatMap(rows, person => {
 						const made = personRow(
 							Boolean.match(person.id === viewer.id, {onFalse: () => person, onTrue: () => viewer}),
 							person,
 							now
 						)
-						if (!waiting) return [row(made)]
+						if (person.role !== 'Waiting') return [row(made)]
 						const entry = row({...made, answers: admissionItems(person, admission?.pending === true)})
 						const failure = admissionNotice(person.id, 'row', admission)
 						if (failure === undefined) return [entry]
 						return [entry, failure]
-					})
-				)
-			}
-			return Array.filter(
-				[group('People', entriesOf(false)), group('Waiting', entriesOf(true)), group('', notices)],
-				found => Array.isReadonlyArrayNonEmpty(found.entries)
-			)
+					}),
+					...notices
+				])
+			]
 		}
 	})
-}
-
-// The groups with those waiting for approval last.
-export function waitingLast(groups: readonly Group[]): readonly Group[] {
-	return Array.flatten(
-		Array.partition(
-			groups,
-			Filter.fromPredicate(found => found.title === 'Waiting')
-		)
-	)
 }
 
 // The first request still waiting, as the row to open from the top of the list.
 export function firstRequest(groups: readonly Group[]) {
 	return pipe(
 		groups,
-		Array.findFirst(found => found.title === 'Waiting'),
-		Option.flatMap(found => Array.findFirst(found.entries, entry => entry.kind === 'row'))
-	)
-}
-
-export function filterAction(waitingOnly: boolean) {
-	return {
-		id: 'people',
-		label: 'People options',
-		menu: [
-			{checked: !waitingOnly, id: 'all', label: 'All people', palette: true},
-			{checked: waitingOnly, id: 'waiting', label: 'Waiting for approval', palette: true}
-		],
-		symbol: 'line.3.horizontal.decrease'
-	} satisfies ToolbarAction
-}
-
-// Each person as a command, to open from the palette.
-export function peopleCommands(groups: readonly Group[], select: Selection['select']): readonly PaletteAction[] {
-	return Array.flatMap(groups, section =>
-		Array.flatMap(section.entries, entry => {
-			if (entry.kind !== 'row') return []
-			const item = entry.row.item
-			return [{id: `person:${item.id}`, label: item.title, press: (el, event) => select(el, event, item.id)}]
-		})
+		Array.flatMap(found => found.entries),
+		Array.flatMap(entry => {
+			if (entry.kind !== 'row' || entry.row.answers === undefined) return []
+			return [entry.row]
+		}),
+		Array.head
 	)
 }
 

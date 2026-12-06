@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, HashMap, Number, Option, Schema, pipe} from 'effect'
+import {Array, Boolean, DateTime, Function, Number, Option, Order, Record, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -7,12 +7,10 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'
 
-import {AiUsageWindow, Month, SpendSource} from './contract.ts'
-import type {AiKeyUsageWindow, AiUsageBucket} from './contract.ts'
+import {AiUsageWindow} from './contract.ts'
+import type {SpendSource, AiKeyUsageWindow, AiUsageBucket} from './contract.ts'
 import {uncertainCost} from './shared.ts'
 
-import type {AiProvider} from '#ai-proxy/contract.ts'
-import {providerName} from '#ai-proxy/screen.ts'
 import {bucketReadings, chartRuler, seriesOf, usageWindow} from '#usage/screen.ts'
 
 const PAYERS = {
@@ -26,100 +24,16 @@ const PAYERS = {
 
 const AiUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUsageWindow})
 
-export const aiMeteringFields = {
-	aiUsage: AiUsageRead,
-	budget: Schema.UndefinedOr(
-		Schema.Struct({
-			amount: Schema.String,
-			error: Schema.optional(Schema.String),
-			month: Month,
-			spendSource: SpendSource
-		})
-	),
-	choosingBudget: Schema.Boolean
-}
-export const aiMeteringMessages = {
-	AiUsage: {period: TimeFrame, result: AiUsageRead},
-	BudgetCancelled: {},
-	BudgetChoosing: {},
-	BudgetEdited: {amount: Schema.String},
-	BudgetOpened: {spendSource: SpendSource},
-	BudgetSaved: {}
-}
+export const aiMeteringFields = {aiUsage: AiUsageRead}
+export const aiMeteringMessages = {AiUsage: {period: TimeFrame, result: AiUsageRead}}
 
 function costOf(value: number, uncertain: boolean) {
 	if (uncertain) return `~${usdOf(value)}`
 	return usdOf(value)
 }
 
-// A count of calls, whichever grammar the amount needs.
-function costNote(count: number, one: string, many: string) {
-	return pipe(
-		count,
-		Option.liftPredicate(value => value > 0),
-		Option.map(value => `${countOf(value)} ${Boolean.match(value === 1, {onFalse: () => many, onTrue: () => one})}`)
-	)
-}
-
 export function payerName(payer: SpendSource) {
 	return PAYERS[payer]
-}
-
-export function monthBudgets(window: AiUsageWindow) {
-	return Array.map(SpendSource.literals, payer => {
-		const total = Option.getOrUndefined(Array.findFirst(window.report.budgets, row => row.spendSource === payer))
-		const amount = Option.getOrUndefined(total?.amount ?? Option.none())
-		const spent = total?.costUsd ?? 0
-		const uncertain = total !== undefined && uncertainCost(total)
-		return {
-			item: {
-				id: payer,
-				line: `${costOf(spent, uncertain)} spent${Boolean.match(amount === undefined, {onFalse: () => ` of ${usdOf(amount ?? 0)}`, onTrue: Function.constant('')})}`,
-				title: payerName(payer),
-				trailing: Option.match(total?.amount ?? Option.none(), {
-					onNone: Function.constant('Set budget'),
-					onSome: limit => {
-						if (spent > limit) return `${costOf(spent - limit, uncertain)} over`
-						return `${costOf(limit - spent, uncertain)} left`
-					}
-				})
-			},
-			listed: total !== undefined,
-			payer
-		}
-	})
-}
-
-export function payerRows(window: AiUsageWindow) {
-	const costs = Array.reduce(
-		window.report.series,
-		HashMap.empty<readonly [SpendSource, DateTime.Utc], number>(),
-		(map, bucket) =>
-			HashMap.modifyAt(map, [bucket.spendSource, bucket.at], previous =>
-				Option.some(Option.getOrElse(previous, Function.constant(0)) + bucket.costUsd)
-			)
-	)
-	return Array.map(window.report.totals, total => {
-		const values = seriesOf(window.range, at =>
-			Option.some(pipe(costs, HashMap.get([total.spendSource, at]), Option.getOrElse(Function.constant(0))))
-		)
-		return {
-			item: {
-				id: total.spendSource,
-				line: Array.join(
-					Array.getSomes([
-						costNote(total.estimatedCalls, 'estimated call', 'estimated calls'),
-						costNote(total.unknownCostCalls, 'call with missing cost', 'calls with missing cost')
-					]),
-					' · '
-				),
-				title: payerName(total.spendSource),
-				trailing: costOf(total.costUsd, uncertainCost(total))
-			},
-			...usageWindow(window.range),
-			readings: bucketReadings(window.range, values)
-		}
-	})
 }
 
 function amounts(rows: readonly AiUsageBucket[]) {
@@ -132,35 +46,53 @@ function amounts(rows: readonly AiUsageBucket[]) {
 	}
 }
 
-function tokenTotal(total: ReturnType<typeof amounts>) {
-	return Option.match(total.tokens, {
-		onNone: Function.constant('Unknown'),
-		onSome: value => {
-			if (total.tokensUncertain) return `~${countOf(value)}`
-			return countOf(value)
+export type SpendKind = typeof SpendKind.Type
+const SpendKind = Schema.Literals(['app', 'model', 'payer'])
+
+// The symbol each kind of spend row wears in place of a logo.
+export const SPEND_SYMBOLS = {
+	app: 'desktopcomputer',
+	model: 'cube.fill',
+	payer: 'rectangle.on.rectangle'
+} satisfies Record<SpendKind, string>
+
+// The buckets of one kind that name a value, grouped by it.
+function groupedBy(
+	kind: SpendKind,
+	series: readonly AiUsageBucket[],
+	keyOf: (row: AiUsageBucket) => Option.Option<{readonly id: string; readonly name: string}>
+) {
+	return Array.map(
+		Record.values(
+			Array.groupBy(
+				Array.getSomes(Array.map(series, row => Option.map(keyOf(row), key => ({key, row})))),
+				entry => entry.key.id
+			)
+		),
+		entries => {
+			const total = amounts(Array.map(entries, entry => entry.row))
+			return {
+				cost: costOf(total.costUsd, total.costUncertain),
+				costUsd: total.costUsd,
+				id: `${kind}:${Array.headNonEmpty(entries).key.id}`,
+				kind,
+				name: Array.headNonEmpty(entries).key.name
+			}
 		}
-	})
+	)
 }
 
-export function providerTotals(window: AiUsageWindow) {
-	const grouped = Array.groupBy(window.report.series, row =>
-		Option.getOrElse(row.provider, Function.constant('earlier'))
-	)
-	return Array.getSomes(
-		Array.map(['openai', 'anthropic', 'opencode', 'earlier'] as const, id =>
-			Option.map(Option.fromUndefinedOr(grouped[id]), rows => {
-				const total = amounts(rows)
-				const provider = Option.liftPredicate(id, (value): value is AiProvider => value !== 'earlier')
-				const title = pipe(provider, Option.map(providerName), Option.getOrElse(Function.constant('Earlier')))
-				return {
-					cost: costOf(total.costUsd, total.costUncertain),
-					id,
-					provider: Option.getOrUndefined(provider),
-					title,
-					tokens: tokenTotal(total)
-				}
-			})
-		)
+// What the range cost by payer, by app and by model, the largest first, from the same buckets the board draws.
+export function spendRows(window: AiUsageWindow) {
+	return Array.sort(
+		[
+			...groupedBy('payer', window.report.series, row =>
+				Option.some({id: row.spendSource, name: payerName(row.spendSource)})
+			),
+			...groupedBy('app', window.report.series, row => Option.map(row.app, app => ({id: app, name: app}))),
+			...groupedBy('model', window.report.series, row => Option.map(row.model, model => ({id: model, name: model})))
+		],
+		Order.flip(Order.mapInput(Order.Number, (row: {readonly costUsd: number}) => row.costUsd))
 	)
 }
 
@@ -219,7 +151,13 @@ export function keyChart(window: AiKeyUsageWindow, period: TimeFrame) {
 			),
 			restarts: [],
 			ruler,
-			summary: tokenTotal(total),
+			summary: Option.match(total.tokens, {
+				onNone: Function.constant('Unknown'),
+				onSome: value => {
+					if (total.tokensUncertain) return `~${countOf(value)}`
+					return countOf(value)
+				}
+			}),
 			title: 'Tokens',
 			unit: ''
 		}

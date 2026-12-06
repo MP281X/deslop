@@ -6,7 +6,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import {boardOf, budgetAt, colorIndexes, indexOf, listWaits, readPane} from './screen.ts'
+import {boardOf, colorIndexes, indexOf, listWaits, readPane} from './screen.ts'
 
 import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -73,12 +73,7 @@ function bucket(minutesAgo: number, provider: AiProvider, tokens: number, costUs
 
 const ai = {
 	range: dayRange,
-	report: {
-		budgets: [{amount: Option.some(10), costUsd: 6, estimatedCalls: 0, spendSource: 'balance', unknownCostCalls: 0}],
-		month: '2026-12',
-		series: [bucket(30, 'anthropic', 100, 1), bucket(60, 'anthropic', 300, 2), bucket(75, 'openai', 50, 0.5)],
-		totals: []
-	}
+	report: {series: [bucket(30, 'anthropic', 100, 1), bucket(60, 'anthropic', 300, 2), bucket(75, 'openai', 50, 0.5)]}
 } satisfies AiUsageWindow
 const mcp = {
 	range: dayRange,
@@ -112,14 +107,6 @@ it('a slot keeps its number as the window slides, and a slot that left has no in
 	assert.isTrue(Option.isNone(indexOf(board, board.first - 1)))
 	assert.deepEqual(indexOf(board, board.first + 3), Option.some(3))
 	assert.isTrue(Option.isNone(indexOf(board, board.first + board.length)))
-})
-
-it('the budget follows the moment: spend after it is taken back out of the month', () => {
-	const board = dayBoard()
-	assert.deepEqual(budgetAt(board, ai, board.length - 1), {limit: 10, spent: 6})
-	// The hour before the last one ended before the calls of $2 and $1 that followed.
-	assert.strictEqual(budgetAt(board, ai, board.length - 2)?.spent, 3)
-	assert.isUndefined(budgetAt(board, undefined, 0))
 })
 
 it('the keys and servers take colours in order and leave Gateway’s own', () => {

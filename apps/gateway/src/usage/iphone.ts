@@ -11,6 +11,7 @@ import type {MirrorOptions} from '@deslop/components/native/mirror'
 import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
+import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {compactCountOf} from '@deslop/runtime/shared/format'
@@ -21,7 +22,6 @@ import type {GatewayScreen} from '#app'
 import {
 	barsOf,
 	boardOf,
-	budgetAt,
 	callsAt,
 	callsLabel,
 	colorIndexes,
@@ -35,6 +35,7 @@ import {
 	tokensLabel
 } from './screen.ts'
 
+import {SPEND_SYMBOLS} from '#ai-metering/screen.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
 import {providerName} from '#ai-proxy/screen.ts'
 import {markOf} from '#connections/screen.ts'
@@ -75,8 +76,8 @@ function figure(system: ExpoUi, text: string, style: object) {
 
 type Content = Exclude<Native.NoTextInput<never>, readonly unknown[]>
 
-// The rail beside the content: the app's icon, a ring each for the budget and the failing servers, and the range.
-function Frame(h: Native.H<never>, options: Parameters<typeof UsageBoard>[1], content: Content, budget: number) {
+// The rail beside the content: the app's icon, a ring for the failing servers, and the range.
+function Frame(h: Native.H<never>, options: Parameters<typeof UsageBoard>[1], content: Content) {
 	return h.view.style({flex: 1}).children(
 		options.system
 			.Host<never>()
@@ -89,10 +90,7 @@ function Frame(h: Native.H<never>, options: Parameters<typeof UsageBoard>[1], co
 						{
 							choose: options.screen.toolbar(false).choose,
 							icon: {id: 'all', label: 'All keys and servers', source: options.icon},
-							rings: [
-								{fill: budget, symbol: 'creditcard'},
-								{fill: failedFill(options.screen.servers.value), symbol: 'exclamationmark.triangle'}
-							],
+							rings: [{fill: failedFill(options.screen.servers.value), symbol: 'exclamationmark.triangle'}],
 							selected: pipe(
 								STOPS,
 								Array.findFirstIndex(stop => stop === options.screen.directory.period),
@@ -155,8 +153,7 @@ export function UsageBoard(
 					Array.some(reads, read => read.loading) &&
 						Array.isReadonlyArrayEmpty(problems) &&
 						options.system.Progress<never>()
-				),
-			0
+				)
 		)
 	}
 	const indexes = colorIndexes(board)
@@ -181,7 +178,6 @@ export function UsageBoard(
 				Option.flatMap(slot => indexOf(board, slot)),
 				Option.getOrElse(() => board.peak)
 			)
-			const budget = budgetAt(board, options.screen.aiUsage.value, at)
 			const pane = Boolean.match(state.height > 0, {
 				onFalse: () => Dimensions.get('window').height * 0.85,
 				onTrue: Function.constant(state.height)
@@ -326,6 +322,27 @@ export function UsageBoard(
 					{down: chart.servers[id] ?? [], slots: board.length, up: []}
 				)
 			})
+			const spend = Array.map(options.screen.aiUsage.spend ?? [], item =>
+				options.system
+					.Stack<never>()
+					.key(item.id)
+					.prop('alignment', 'center')
+					.prop('spacing', 10)
+					.children(
+						LogoTile<never>(options.system, {
+							scheme: options.scheme,
+							symbol: SPEND_SYMBOLS[item.kind],
+							tint: palettes[options.scheme].secondary
+						}),
+						options.system
+							.Text<never>()
+							.prop('text', item.name)
+							.prop('modifiers', [{$type: 'font', size: 14, weight: 'medium'}, ONE_LINE]),
+						options.system.Spacer<never>(),
+						figure(options.system, item.cost, {$type: 'font', size: 14, weight: 'medium'}),
+						figure(options.system, item.kind, SECONDARY)
+					)
+			)
 			return Frame(
 				h,
 				options,
@@ -358,16 +375,13 @@ export function UsageBoard(
 														.prop('modifiers', [SECONDARY])
 											}),
 											keys,
-											servers
+											servers,
+											spend
 										)
 								)
 							})
 						)
-				),
-				Boolean.match(budget === undefined || budget.limit <= 0, {
-					onFalse: () => Number.clamp((budget?.spent ?? 0) / (budget?.limit ?? 1), {maximum: 1, minimum: 0}),
-					onTrue: Function.constant(0)
-				})
+				)
 			)
 		}
 	})

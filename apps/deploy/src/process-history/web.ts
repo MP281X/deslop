@@ -1,9 +1,10 @@
-import {Array, Function, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Function, Number, Option, Schema, String, pipe} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {stackedStyles} from '@deslop/components/chart'
+import type {Absent} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
 import {Icon, webStyle} from '@deslop/components/web'
 
@@ -11,12 +12,11 @@ import {bands, meterValues, processClock, processPlot, processReadout, stackGeom
 import type {ProcessHistoryOptions} from '#processes/screen.ts'
 
 const GLYPHS = {
-	internaldrive: 'M4 3h8l2 6v3.5H2V9z M2 9h12 M10.5 10.75h1',
 	memorychip: 'M2 5h12v5H2z M4 10v2 M6.5 10v2 M9.5 10v2 M12 10v2 M5 7.5h2 M9 7.5h2',
 	terminal: 'M2 3.5h12v9H2z M4.5 6l2 2-2 2 M8.5 10h3'
 }
 type GlyphSymbol = typeof GlyphSymbol.Type
-const GlyphSymbol = Schema.Literals(['cpu', 'internaldrive', 'memorychip', 'terminal'])
+const GlyphSymbol = Schema.Literals(['cpu', 'memorychip', 'terminal'])
 
 export const ProcessPoint = UiSchema.TaggedEnum({Point: {fraction: Schema.Finite}})
 const Clock = Component.define({
@@ -53,9 +53,12 @@ function Glyph<M>(h: Html.H<M>, symbol: GlyphSymbol) {
 		.children(h.el('path').attr('d', GLYPHS[symbol]))
 }
 
+// The web's process history, whose tree names link to the service's own detail.
+export type WebProcessHistoryOptions = ProcessHistoryOptions & {readonly href?: string | Absent}
+
 export function WebProcessHistory<M>(
 	h: Html.H<M>,
-	options: ProcessHistoryOptions,
+	options: WebProcessHistoryOptions,
 	pointer: Mount.Issued<typeof ProcessPoint.Type, never, unknown, typeof ProcessPoint.Type>
 ) {
 	const plot = processPlot(options)
@@ -90,7 +93,7 @@ export function WebProcessHistory<M>(
 					h.div
 						.class('design-history-head')
 						.children(
-							h.span.class('design-caption').children('Process readings · last hour'),
+							h.span.class('design-caption').children(`${plot.title} · last hour`),
 							h.time.attr('aria-label', 'Selected sample time').class('design-caption').children(time)
 						),
 					h.div.class('design-machine-charts').children(
@@ -130,7 +133,7 @@ export function WebProcessHistory<M>(
 													h
 														.el('path')
 														.key(String.String(layer))
-														.attrs({d: path, fill: bands(index, layer)})
+														.attrs({d: path, fill: bands(layer)})
 												),
 												h
 													.el('path')
@@ -174,13 +177,12 @@ export function WebProcessHistory<M>(
 										h
 											.el('svg')
 											.attrs({'aria-hidden': 'true', height: '6', viewBox: '0 0 6 6', width: '6'})
-											.children(h.el('circle').attrs({cx: '3', cy: '3', fill: bands(0, index), r: '3'})),
+											.children(h.el('circle').attrs({cx: '3', cy: '3', fill: bands(index), r: '3'})),
 										' ',
 										label
 									)
 							)
-						),
-						h.span.class('design-caption').children(`Disk · ${options.name} (machine-wide)`)
+						)
 					),
 					Array.isArrayEmpty(plot.frames) && h.p.class('design-caption').children('No process readings'),
 					!Array.isReadonlyArrayEmpty(options.rows) &&
@@ -206,9 +208,25 @@ export function WebProcessHistory<M>(
 																		.class('design-process-mark', mark.pale && 'design-process-pale-mark')
 																		.attrs({alt: '', src})
 															}),
-														Option.match(Option.fromUndefinedOr(row.href), {
+														Option.match(Option.fromUndefinedOr(options.href), {
 															onNone: () => h.span.children(row.label),
-															onSome: href => h.a.class('design-site-link').attr('href', href).children(row.label)
+															// The service's own link, so a click picks the process in place.
+															onSome: href =>
+																options
+																	.select(
+																		h.a
+																			.class('design-site-link')
+																			.attrs({
+																				'aria-current': Boolean.match(row.track === options.focus, {
+																					onFalse: Function.constUndefined,
+																					onTrue: Function.constant('true' as const)
+																				}),
+																				href
+																			}),
+																		'click',
+																		row.track
+																	)
+																	.children(row.label)
 														})
 													)
 											),
@@ -228,9 +246,7 @@ export function WebProcessHistory<M>(
 															})
 															.children(
 																h.el('rect').attrs({fill: colors.rule, height: '5', width: '100'}),
-																h
-																	.el('rect')
-																	.attrs({fill: bands(index, 0), height: '5', width: String.String(meter.amount)})
+																h.el('rect').attrs({fill: bands(0), height: '5', width: String.String(meter.amount)})
 															),
 														' ',
 														meter.text

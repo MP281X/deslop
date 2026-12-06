@@ -84,11 +84,6 @@ export const publicAccess: readonly Access[] = [
 		callers: ['member'] as const,
 		surface: `rpc ${name}`
 	})),
-	...Array.map(['list_sessions', 'sign_out_session'], name => ({
-		app: 'auth',
-		callers: ['member'] as const,
-		surface: `tool ${name}`
-	})),
 	...Array.map(['metrics.watch', 'metrics.app', 'inventory.watch', 'push.register'], name => ({
 		app: 'deploy',
 		callers: ['member'] as const,
@@ -99,10 +94,11 @@ export const publicAccess: readonly Access[] = [
 		callers: ['member'] as const,
 		surface: `tool ${name}`
 	})),
-	...Array.map(
-		['ai-proxy.key', 'ai-proxy.setKey', 'ai-metering.usage', 'ai-metering.keyUsage', 'ai-metering.setBudget'],
-		name => ({app: 'gateway', callers: ['member'] as const, surface: `rpc ${name}`})
-	),
+	...Array.map(['ai-proxy.key', 'ai-proxy.setKey', 'ai-metering.usage', 'ai-metering.keyUsage'], name => ({
+		app: 'gateway',
+		callers: ['member'] as const,
+		surface: `rpc ${name}`
+	})),
 	...Array.map(['list_mcp_connections', 'remove_ai_key'], name => ({
 		app: 'gateway',
 		callers: ['member'] as const,
@@ -125,15 +121,6 @@ export const publicAccess: readonly Access[] = [
 		callers: Caller.literals,
 		surface: `http ${surface}`
 	})),
-	{
-		app: 'scope',
-		callers: Caller.literals,
-		fixture: Fixture.cases.Refusal.make({
-			observed: 'HTTP 401',
-			reason: "GitHub's webhook needs the shared secret's signature"
-		}),
-		surface: 'http POST /v1/github'
-	},
 	...Array.map(
 		['telemetry.watch', 'telemetry.trace', 'telemetry.diagnostic', 'telemetry.searchLogs', 'activity.watch'],
 		name => ({app: 'scope', callers: ['member'] as const, surface: `rpc ${name}`})

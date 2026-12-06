@@ -6,7 +6,7 @@ import {AppVersion} from '@deslop/runtime/shared/schema'
 import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
 
 import {Exposure} from './contract.ts'
-import {Listener, ownedConflict, refusal, restoreRefusal} from './policy.ts'
+import {Listener, ownedConflict, publicHost, refusal, restoreRefusal} from './policy.ts'
 
 import {ExposureName} from '#inventory/contract.ts'
 
@@ -69,9 +69,19 @@ it('refuses another app’s port, and an app that runs without a domain', () => 
 	)
 })
 
-it('refuses a Deslop unit that does not say how it runs, and publishes any other listener', () => {
+it('refuses a Deslop unit that does not say how it runs, and makes only an app with Auth public', () => {
+	const grafana = exposure('grafana', 'grafana.example.com')
 	assert.isTrue(Option.isSome(refusal(exposure('stash', 'stash.example.com'), found('user:deslop-stash.service'))))
-	assert.isTrue(Option.isNone(refusal(exposure('grafana', 'grafana.example.com'), found('container:grafana'))))
+	assert.isTrue(Option.isSome(refusal(grafana, found('container:grafana'))))
+	assert.isTrue(Option.isNone(refusal({...grafana, kind: 'tailnet'}, found('container:grafana'))))
+})
+
+it('serves a public app at its own name on its Auth domain, and an app without Auth nowhere', () => {
+	assert.deepStrictEqual(
+		publicHost(Option.getOrThrow(app('stash', Option.some('example.com')))),
+		Option.some('stash.example.com')
+	)
+	assert.deepStrictEqual(publicHost(Option.getOrThrow(app('stash', Option.none()))), Option.none())
 })
 
 it('does not restore a row whose port is empty or now belongs to another owner, and checks a row saved without one only by policy', () => {

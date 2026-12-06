@@ -13,7 +13,7 @@ import {Ingestion} from './server.ts'
 
 import {FindTracesParams, SearchLogsParams} from '#search/contract.ts'
 import {Search} from '#search/server.ts'
-import {SpanId, TelemetryError, TraceId} from '#telemetry/contract.ts'
+import {SpanId, TraceId} from '#telemetry/contract.ts'
 import {Telemetry} from '#telemetry/server.ts'
 
 // Receipt is the test clock's first hour; a day ahead is a clock far past the ten minutes allowed.
@@ -65,25 +65,9 @@ function serverExport(service: string, spans: readonly unknown[]) {
 	})
 }
 
-function ciExport(spans: readonly unknown[]) {
-	return Schema.decodeUnknownEffect(TracesRequest)({
-		resourceSpans: [
-			{
-				resource: {
-					attributes: [
-						{key: 'service.name', value: {stringValue: 'read-proof'}},
-						{key: 'scope.runtime', value: {stringValue: 'ci'}}
-					]
-				},
-				scopeSpans: [{spans}]
-			}
-		]
-	})
-}
-
 it.layer(layer)(test =>
 	test.effect(
-		'keeps trace facts current through late roots, replacements, retries and late CI starts',
+		'keeps trace facts current through late roots, replacements and retries',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const telemetry = yield* Telemetry
@@ -106,24 +90,11 @@ it.layer(layer)(test =>
 				status: {code: 2},
 				traceId: id
 			}
-			const elsewhere = TraceId.make('fffffffffffffffffffffffffffffff0')
 			yield* ingestion.ingestTraces(TRACES, 'identified')
+			yield* ingestion.ingestTraces(yield* serverExport('read-proof', [child]), 'identified')
 			yield* ingestion.ingestTraces(
-				yield* serverExport('late-server', [
-					{
-						endTimeUnixNano: '10000000',
-						name: 'elsewhere',
-						spanId: '1111111111111111',
-						startTimeUnixNano: '0',
-						traceId: elsewhere
-					}
-				]),
+				yield* serverExport('read-proof', [{...root, links: [{spanId: '1111111111111111', traceId: ID}]}]),
 				'identified'
-			)
-			yield* ingestion.ingestTraces(yield* ciExport([child]), 'github')
-			yield* ingestion.ingestTraces(
-				yield* ciExport([{...root, links: [{spanId: '1111111111111111', traceId: ID}]}]),
-				'github'
 			)
 			assert.deepStrictEqual(
 				Array.map(
@@ -133,15 +104,8 @@ it.layer(layer)(test =>
 				[['root', 2, 100, Option.some('child')]]
 			)
 			const replacement = {...child, endTimeUnixNano: '170000000', status: {code: 1}}
-			yield* ingestion.ingestTraces(yield* ciExport([replacement]), 'github')
-			yield* ingestion.ingestTraces(yield* ciExport([replacement]), 'github')
-			const late = {
-				...Struct.omit(root, ['endTimeUnixNano']),
-				links: [{spanId: '1111111111111111', traceId: elsewhere}],
-				name: 'late start',
-				status: {code: 1}
-			}
-			yield* ingestion.ingestTraces(yield* ciExport([late]), 'github')
+			yield* ingestion.ingestTraces(yield* serverExport('read-proof', [replacement]), 'identified')
+			yield* ingestion.ingestTraces(yield* serverExport('read-proof', [replacement]), 'identified')
 			assert.deepStrictEqual(
 				Array.map(
 					(yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({app: 'read-proof'}))).traces,
@@ -150,56 +114,9 @@ it.layer(layer)(test =>
 				[['root', 2, 170, Option.some('root')]]
 			)
 			assert.strictEqual(Duration.toMillis((yield* readTree(telemetry, id)).durationMs), 170)
-			// The late start named another link, but the completed span it left alone still links to the first trace and not to the late one.
 			assert.deepStrictEqual(
 				Array.map((yield* readTree(telemetry, id)).spans, span => span.traceId),
 				[ID, id, id]
-			)
-			// In one export too, a start beside the span's completion leaves the completion and its link.
-			const both = TraceId.make('fffffffffffffffffffffffffffffff2')
-			yield* ingestion.ingestTraces(
-				yield* ciExport([
-					{...root, links: [{spanId: '1111111111111111', traceId: ID}], traceId: both},
-					{...late, traceId: both}
-				]),
-				'github'
-			)
-			// The trace read follows the shared link, so the first CI trace's spans come along and are left out here.
-			assert.deepStrictEqual(
-				pipe(
-					(yield* readTree(telemetry, both)).spans,
-					Array.filter(span => span.traceId !== id),
-					Array.map(span => [span.traceId, span.name, Option.map(span.duration, Duration.toMillis)])
-				),
-				[
-					[ID, 'Notes.capture', Option.some(10)],
-					[both, 'root', Option.some(100)]
-				]
-			)
-			// An app's start between the two replaces the completion, so the CI start after it stands, as it would across three exports.
-			const mixed = TraceId.make('fffffffffffffffffffffffffffffff3')
-			yield* ingestion.ingestTraces(
-				{
-					resourceSpans: Option.some(
-						Array.flatMap(
-							[
-								yield* ciExport([{...root, traceId: mixed}]),
-								yield* serverExport('late-server', [{...Struct.omit(root, ['endTimeUnixNano']), traceId: mixed}]),
-								yield* ciExport([{...late, traceId: mixed}])
-							],
-							request => Option.getOrElse(request.resourceSpans, Array.empty)
-						)
-					)
-				},
-				'github'
-			)
-			assert.deepStrictEqual(
-				pipe(
-					(yield* readTree(telemetry, mixed)).spans,
-					Array.filter(span => span.traceId === mixed),
-					Array.map(span => [span.name, span.duration])
-				),
-				[['late start', Option.none()]]
 			)
 		})
 	)
@@ -437,105 +354,6 @@ it.layer(layer)(test =>
 			yield* ingestion.ingestLogs(logs, 'identified')
 			yield* TestClock.adjust('2 days')
 			assert.lengthOf((yield* search.searchLogs(yield* Schema.decodeEffect(SearchLogsParams)({since: '30d'}))).logs, 1)
-		})
-	)
-)
-
-function repositoryExport(runtime: string) {
-	return Schema.decodeEffect(TracesRequest)({
-		resourceSpans: [
-			{
-				resource: {
-					attributes: [
-						{key: 'service.name', value: {stringValue: 'MP281X/deslop'}},
-						{key: 'scope.runtime', value: {stringValue: runtime}}
-					]
-				},
-				scopeSpans: [
-					{
-						spans: [
-							{
-								endTimeUnixNano: '10000000',
-								name: 'Verify',
-								spanId: '1111111111111111',
-								startTimeUnixNano: '0',
-								traceId: 'fffffffffffffffffffffffffffffff7'
-							}
-						]
-					}
-				]
-			}
-		]
-	})
-}
-
-it.layer(layer)(test =>
-	test.effect(
-		'refuses every service name that shows as a repository name',
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			for (const service of [' MP281X/deslop ', '@deslop/MP281X/deslop', 'MP281X/deslop-server']) {
-				assert.deepStrictEqual(
-					yield* ingestion.ingestTraces(
-						yield* serverExport(service, [
-							{
-								endTimeUnixNano: '10000000',
-								spanId: '1111111111111111',
-								startTimeUnixNano: '0',
-								traceId: 'fffffffffffffffffffffffffffffffb'
-							}
-						]),
-						'identified'
-					),
-					{malformed: 0, reserved: 1}
-				)
-			}
-		})
-	)
-)
-
-it.layer(layer)(test =>
-	test.effect(
-		'writes a repository name only from the GitHub webhook and never shows an anonymous ci runtime as CI',
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			const telemetry = yield* Telemetry
-			assert.deepStrictEqual(yield* ingestion.ingestTraces(yield* repositoryExport('ci'), 'anonymous'), {
-				malformed: 0,
-				reserved: 1
-			})
-			assert.deepStrictEqual(yield* ingestion.ingestTraces(yield* repositoryExport('server'), 'identified'), {
-				malformed: 0,
-				reserved: 1
-			})
-			assert.instanceOf(
-				yield* Effect.flip(readTree(telemetry, TraceId.make('fffffffffffffffffffffffffffffff7'))),
-				TelemetryError
-			)
-			assert.deepStrictEqual(yield* ingestion.ingestTraces(yield* repositoryExport('ci'), 'github'), {
-				malformed: 0,
-				reserved: 0
-			})
-			assert.lengthOf((yield* readTree(telemetry, TraceId.make('fffffffffffffffffffffffffffffff7'))).spans, 1)
-			yield* ingestion.ingestTraces(
-				yield* ciExport([
-					{
-						endTimeUnixNano: '10000000',
-						name: 'pretend',
-						spanId: '2222222222222222',
-						startTimeUnixNano: '0',
-						traceId: 'fffffffffffffffffffffffffffffff8'
-					}
-				]),
-				'anonymous'
-			)
-			assert.deepStrictEqual(
-				Array.map(
-					(yield* readTree(telemetry, TraceId.make('fffffffffffffffffffffffffffffff8'))).spans,
-					span => span.runtime
-				),
-				['unknown']
-			)
 		})
 	)
 )

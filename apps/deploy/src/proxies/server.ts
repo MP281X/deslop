@@ -39,6 +39,28 @@ function asDeployError<A, E, R>(effect: Effect.Effect<A, E, R>) {
 	)
 }
 
+// The Deslop runtime a port's server reports, if it answers as one. A local server need not speak Deslop, but a redirect cannot attest to the local origin.
+export const readRuntime = Effect.fnUntraced(function* (http: HttpClient.HttpClient, port: number) {
+	return yield* pipe(
+		http.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`),
+		Effect.flatMap(
+			Effect.fnUntraced(function* (response) {
+				if (response.status < 200 || (response.status >= 300 && response.status < 400) || response.status >= 500) {
+					return yield* DeployError.make({message: 'The local runtime probe did not get a definitive answer'})
+				}
+				if (response.status >= 400 || !String.includes(response.headers['content-type'] ?? '', 'json')) {
+					return Option.none<RuntimeConfig>()
+				}
+				return Option.some(yield* HttpClientResponse.schemaBodyJson(RuntimeConfig)(response))
+			})
+		),
+		Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+		Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
+		Effect.timeout(Duration.seconds(2)),
+		Effect.mapError(cause => DeployError.make({cause, message: 'Could not verify what answers on the local port'}))
+	)
+})
+
 // This worker's HTTPS front: Caddy for public hostnames, Tailscale Serve for tailnet ports, and what a port's server says it is.
 export class Proxies extends Context.Service<
 	Proxies,
@@ -163,33 +185,7 @@ export class Proxies extends Context.Service<
 							DeployError.make({cause, message: 'Caddy did not load the owned public exposures'})
 						)
 					),
-					// A local server need not speak Deslop, but a redirect cannot attest to the local origin.
-					runtime: Effect.fn('Proxies.runtime')(function* (port) {
-						return yield* pipe(
-							http.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`),
-							Effect.flatMap(
-								Effect.fnUntraced(function* (response) {
-									if (
-										response.status < 200 ||
-										(response.status >= 300 && response.status < 400) ||
-										response.status >= 500
-									) {
-										return yield* DeployError.make({message: 'The local runtime probe did not get a definitive answer'})
-									}
-									if (response.status >= 400 || !String.includes(response.headers['content-type'] ?? '', 'json')) {
-										return Option.none<RuntimeConfig>()
-									}
-									return Option.some(yield* HttpClientResponse.schemaBodyJson(RuntimeConfig)(response))
-								})
-							),
-							Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-							Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
-							Effect.timeout(Duration.seconds(2)),
-							Effect.mapError(cause =>
-								DeployError.make({cause, message: 'Could not verify what answers on the local port'})
-							)
-						)
-					}),
+					runtime: Effect.fn('Proxies.runtime')(port => readRuntime(http, port)),
 					serve: Effect.fn('Proxies.serve')(function* (port) {
 						yield* asDeployError(run('tailscale', ['serve', '--bg', `--https=${port}`, `http://127.0.0.1:${port}`]))
 					}),

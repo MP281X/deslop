@@ -5,16 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {CatalogueRead, ManifestRead, ProgressRead} from '#reads'
 
 import type {ProgressPoint} from './contract.ts'
-import {
-	ChapterIdentity,
-	ChapterKey,
-	ChapterNumber,
-	Manifest,
-	ReadingChapter,
-	ReadingTurn,
-	Series,
-	keyOf
-} from './contract.ts'
+import {ChapterIdentity, ChapterKey, ChapterNumber, Manifest, ReadingChapter, ReadingTurn, keyOf} from './contract.ts'
 import {Places, openedPlace, savedPage} from './shared.ts'
 
 import {OpmRoute, targetOf, Library, emptyLibrary, indexLibrary, markTurn} from '#library/screen.ts'
@@ -53,7 +44,6 @@ export const chaptersFields = {
 	progress: ProgressRead,
 	reader: Schema.UndefinedOr(ReadingState),
 	readerVisit: Schema.Natural,
-	searchText: Schema.String,
 	shapes: Schema.HashMap(Schema.String, Schema.Finite),
 	spread: Schema.Boolean,
 	widePages: Schema.HashSet(Schema.String)
@@ -71,7 +61,6 @@ export const chaptersMessages = {
 	RetryCatalogue: {},
 	RetryChapter: {next: Schema.Boolean},
 	RetryPage: {src: Schema.String},
-	SearchText: {series: Series, text: Schema.String},
 	Tapped: {},
 	Turned: {page: Schema.Natural}
 }
@@ -180,7 +169,6 @@ export function forgetChapters<Model extends ChaptersModel>(model: Model): Model
 			onFalse: Function.constant(initialReader),
 			onTrue: Function.constUndefined
 		}),
-		searchText: '',
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty()
 	}

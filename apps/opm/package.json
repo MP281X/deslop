@@ -55,7 +55,6 @@
 		"@expo/ui": "~58.0.30",
 		"effect": "latest",
 		"expo": "latest",
-		"expo-clipboard": "latest",
 		"expo-file-system": "latest",
 		"expo-notifications": "latest",
 		"expo-secure-store": "latest",

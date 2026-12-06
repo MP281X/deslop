@@ -6,7 +6,6 @@ import {tracesSite} from './screen.ts'
 
 import type {InventoryItem} from '#inventory/contract.ts'
 import {rowActions} from '#inventory/iphone.ts'
-import {load} from '#machine/screen.ts'
 import type {Fact} from '#machine/screen.ts'
 import {historyNotices, phoneSection} from '#metrics/iphone.ts'
 import type {PhoneHost, PhoneLeaf, PhoneUi} from '#metrics/iphone.ts'
@@ -26,7 +25,7 @@ export function appHeading(app: NonNullable<DeployScreen['detail']>, tile: Phone
 	}
 }
 
-// An app's detail pane: its last hour, facts and sites, and jobs.
+// An app's detail pane: its last hour, facts and sites, and jobs; a process picked in its tree is charted alone.
 export function appRows(
 	host: PhoneHost,
 	screen: DeployScreen,
@@ -44,12 +43,12 @@ export function appRows(
 				return [
 					ui.processHistory(host, {
 						app: app.item.id,
+						focus: app.focus?.track,
 						...(app.processHistory !== undefined && {history: app.processHistory}),
-						...(screen.machine?.history !== undefined && {machine: screen.machine.history}),
-						name: screen.machine?.name ?? 'Machine',
 						now: screen.now,
 						range: screen.range,
-						rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track)
+						rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track),
+						select: screen.focusProcess
 					})
 				]
 			}
@@ -78,8 +77,7 @@ export function appRows(
 						],
 						onTrue: () => []
 					}),
-					...app.facts,
-					...load(`${screen.machine?.name ?? 'Machine'} load`, screen.load)
+					...app.facts
 				] satisfies readonly Fact[],
 				(entry: Fact) =>
 					ui.row(host, {

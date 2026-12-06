@@ -23,7 +23,6 @@
 		"#contracts": "./src/contracts.ts",
 		"#detail/*": "./src/detail/*",
 		"#directory/*": "./src/directory/*",
-		"#github-actions/*": "./src/github-actions/*",
 		"#ingestion/*": "./src/ingestion/*",
 		"#inspector/*": "./src/inspector/*",
 		"#list/*": "./src/list/*",

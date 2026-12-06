@@ -8,8 +8,7 @@ export const PresenceHandlers = PresenceRpcs.toLayer(
 		const presence = yield* Presence
 		return PresenceRpcs.of({
 			'presence.join': (payload, options) => presence.join(payload, options.client.id),
-			'presence.move': (payload, options) => presence.move(payload, options.client.id),
-			'presence.recolor': (payload, options) => presence.recolor(payload, options.client.id)
+			'presence.move': (payload, options) => presence.move(payload, options.client.id)
 		})
 	})
 )

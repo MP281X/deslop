@@ -40,12 +40,11 @@ import {scratchControlRefusal} from '#machine/controls.ts'
 import type {Serve} from '#proxies/contract.ts'
 import {Proxies} from '#proxies/server.ts'
 
-const WEB = {
-	hostname: 'web.example.com',
-	kind: 'public' as const,
-	name: ExposureName.make('web'),
-	port: 5173,
-	publicAccess: true
+const WEB = {kind: 'public' as const, name: ExposureName.make('web'), port: 5173}
+
+// A Deslop app with Auth on example.com, which Public serves at `<name>.example.com`.
+function app(name: string, auth = Option.some('https://auth.example.com')) {
+	return {auth, name, traces: Option.none(), version: AppVersion.make('0.1.1')} satisfies RuntimeConfig
 }
 
 function listening(unit: string, port = 5173) {
@@ -73,7 +72,7 @@ const worker = Effect.fnUntraced(function* () {
 	const container = MutableRef.make(Option.none<string>())
 	const ownershipReads = MutableRef.make(0)
 	const ownershipUnavailable = MutableRef.make(false)
-	const runtime = MutableRef.make(Option.none<RuntimeConfig>())
+	const runtime = MutableRef.make<Readonly<Record<string, RuntimeConfig>>>({5173: app('web'), 5174: app('second')})
 	const unreadableRuntime = MutableRef.make(Option.none<number>())
 	const portOwnership = Effect.fnUntraced(function* () {
 		MutableRef.increment(ownershipReads)
@@ -134,7 +133,7 @@ const worker = Effect.fnUntraced(function* () {
 					if (Option.contains(MutableRef.get(unreadableRuntime), port)) {
 						return yield* DeployError.make({message: 'Runtime probe is unreadable'})
 					}
-					return MutableRef.get(runtime)
+					return Record.get(MutableRef.get(runtime), `${port}`)
 				}),
 				serve: port =>
 					Effect.sync(() => {
@@ -199,7 +198,7 @@ function start(folder: string, standIns: Layer.Layer<Proxies | Inventory>) {
 const admin = requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
 
 function tailnet(name: string, port: number) {
-	return {hostname: 'web.ts.net', kind: 'tailnet' as const, name: ExposureName.make(name), port, publicAccess: false}
+	return {kind: 'tailnet' as const, name: ExposureName.make(name), port}
 }
 
 function states(items: Effect.Success<typeof Exposures.Service.items>) {
@@ -208,43 +207,30 @@ function states(items: Effect.Success<typeof Exposures.Service.items>) {
 
 it.layer(NodeServices.layer)(test => {
 	test.effect(
-		'Reach saves a fixture app under its own name, preserves a plain hostname and refuses before changing a proxy',
+		'Reach saves a fixture app under its own name at its Auth-domain address, and makes public only an app with Auth',
 		Effect.fnUntraced(function* () {
 			const host = yield* worker()
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
 			const capability = yield* admin
 			MutableRef.set(host.owner, Option.some('deslop-fixture.service'))
-			MutableRef.set(
-				host.runtime,
-				Option.some({
-					auth: Option.some('https://auth.example.com'),
-					name: 'fixture',
-					traces: Option.none(),
-					version: AppVersion.make('0.1.1')
-				})
-			)
-			const request = {...Struct.omit(WEB, ['name']), hostname: 'fixture.example.com'}
-			assert.isTrue(yield* Effect.isFailure(exposures.reach({...request, publicAccess: false}, capability)))
-			assert.strictEqual(yield* Queue.size(host.probed), 0)
-			assert.isTrue(
-				yield* Effect.isFailure(exposures.reach({...request, hostname: 'not-fixture.example.com'}, capability))
-			)
+			MutableRef.update(host.runtime, Record.set('5173', app('fixture', Option.none())))
+			assert.isTrue(yield* Effect.isFailure(exposures.reach({kind: 'public', port: 5173}, capability)))
 			assert.strictEqual(yield* Queue.size(host.asked), 0)
-			assert.strictEqual(yield* exposures.reach(request, capability), 'https://fixture.example.com')
+			MutableRef.update(host.runtime, Record.set('5173', app('fixture')))
+			assert.strictEqual(
+				yield* exposures.reach({kind: 'public', port: 5173}, capability),
+				'https://fixture.example.com'
+			)
 			assert.deepStrictEqual(yield* Queue.take(host.asked), ['fixture'])
 			yield* exposures.hide(ExposureName.make('fixture'), capability)
-			yield* exposures.reach(Struct.omit(tailnet('ignored', 5173), ['name']), capability)
+			assert.strictEqual(yield* exposures.reach({kind: 'tailnet', port: 5173}, capability), 'https://web.ts.net:5173')
 			assert.deepStrictEqual(states(yield* exposures.items), [['fixture', 'configured; check backend', 'quiet']])
 			yield* exposures.hide(ExposureName.make('fixture'), capability)
 			MutableRef.set(host.owner, Option.some('web.service'))
-			MutableRef.set(host.runtime, Option.none())
-			assert.strictEqual(
-				yield* exposures.reach({...request, hostname: 'other.example.com'}, capability),
-				'https://other.example.com'
-			)
-			assert.deepStrictEqual(states(yield* exposures.items), [
-				['public:other.example.com', 'configured; check backend', 'quiet']
-			])
+			MutableRef.update(host.runtime, Record.remove('5173'))
+			assert.isTrue(yield* Effect.isFailure(exposures.reach({kind: 'public', port: 5173}, capability)))
+			yield* exposures.reach({kind: 'tailnet', port: 5173}, capability)
+			assert.deepStrictEqual(states(yield* exposures.items), [['tailnet:5173', 'configured; check backend', 'quiet']])
 		}, Effect.scoped)
 	)
 
@@ -294,12 +280,10 @@ it.layer(NodeServices.layer)(test => {
 			const host = yield* worker()
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
 			const capability = yield* admin
+			MutableRef.update(host.runtime, Record.set('5174', app('other')))
 			yield* exposures.expose(WEB, capability)
 			MutableRef.set(host.unreadableRuntime, Option.some(5173))
-			yield* exposures.expose(
-				{...WEB, hostname: 'other.example.com', name: ExposureName.make('other'), port: 5174},
-				capability
-			)
+			yield* exposures.expose({...WEB, name: ExposureName.make('other'), port: 5174}, capability)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], ['other', 'web']])
 			assert.deepStrictEqual(states(yield* exposures.items), [
 				['other', 'configured; check backend', 'quiet'],
@@ -320,7 +304,7 @@ it.layer(NodeServices.layer)(test => {
 				SqlClient.SqlClient,
 				Effect.flatMap(
 					sql => sql`INSERT INTO exposures (hostname, kind, name, port, state)
-					VALUES (${WEB.hostname}, ${WEB.kind}, ${WEB.name}, ${WEB.port}, 'active')`
+					VALUES ('web.example.com', ${WEB.kind}, ${WEB.name}, ${WEB.port}, 'active')`
 				),
 				Effect.provideContext(database)
 			)
@@ -409,7 +393,7 @@ it.layer(NodeServices.layer)(test => {
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
 			yield* exposures.expose(WEB, yield* admin)
 			MutableRef.set(host.caddyUp, false)
-			const second = {...WEB, hostname: 'second.example.com', name: ExposureName.make('second'), port: 5174}
+			const second = {...WEB, name: ExposureName.make('second'), port: 5174}
 			assert.instanceOf(yield* Effect.flip(exposures.expose(second, yield* admin)), DeployError)
 			MutableRef.set(host.caddyUp, true)
 			yield* exposures.hide(second.name, yield* admin)
@@ -494,12 +478,7 @@ it.layer(NodeServices.layer)(test => {
 			MutableRef.set(host.owner, Option.some('other.service'))
 			MutableRef.set(host.caddyUp, false)
 			assert.instanceOf(
-				yield* Effect.flip(
-					exposures.expose(
-						{...WEB, hostname: 'second.example.com', name: ExposureName.make('second'), port: 5174},
-						yield* admin
-					)
-				),
+				yield* Effect.flip(exposures.expose({...WEB, name: ExposureName.make('second'), port: 5174}, yield* admin)),
 				DeployError
 			)
 			const reason = pipe(
@@ -584,6 +563,7 @@ it.layer(NodeServices.layer)(test => {
 		'a tailnet mapping changed after the pass began is left alone when a later row’s removal would drop it',
 		Effect.fnUntraced(function* () {
 			const host = yield* worker()
+			MutableRef.update(host.runtime, Record.set('5173', app('first')))
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
 			yield* exposures.expose(tailnet('first', 5173), yield* admin)
 			yield* exposures.expose(tailnet('second', 5174), yield* admin)
@@ -613,6 +593,7 @@ it.layer(NodeServices.layer)(test => {
 		'a tailnet removal is saved while Tailscale Serve cannot be read, and finishes once it can',
 		Effect.fnUntraced(function* () {
 			const host = yield* worker()
+			MutableRef.update(host.runtime, Record.set('5173', app('first')))
 			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
 			yield* exposures.expose(tailnet('first', 5173), yield* admin)
 			MutableRef.set(host.statusUnreadable, true)

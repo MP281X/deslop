@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Function, Option, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, Function, Option, Record, Schema, String, pipe} from 'effect'
 
 import {RuntimeConfig} from '@deslop/runtime/shared/schema'
 
@@ -26,23 +26,30 @@ export const Listener = Schema.TaggedUnion({
 	Unavailable: PortOwner.cases.Unavailable.fields
 })
 
+// Where a public app is served: its own name on its Auth domain; none for an app without Auth.
+export function publicHost(runtime: RuntimeConfig) {
+	return pipe(
+		runtime.auth,
+		Option.flatMap(String.match(/^https:\/\/auth\.([^/]+)\/?$/u)),
+		Option.flatMap(match => Option.fromUndefinedOr(match[1])),
+		Option.map(domain => `${runtime.name}.${domain}`)
+	)
+}
+
+// A Deslop app is saved under its own name, any other listener under its tailnet port; only a Deslop app can be public.
 export const reachExposure = Effect.fnUntraced(function* (
 	input: ReachInput,
 	listener: Extract<Listener, {readonly _tag: 'Found'}>
 ) {
-	const name = Option.match(listener.runtime, {
-		onNone: () =>
-			Boolean.match(input.kind === 'public', {
-				onFalse: () => `tailnet:${input.port}`,
-				onTrue: () => `public:${input.hostname}`
-			}),
-		onSome: runtime => runtime.name
-	})
+	const name = Option.match(listener.runtime, {onNone: () => `tailnet:${input.port}`, onSome: runtime => runtime.name})
 	return {...input, name: yield* Schema.decodeEffect(ExposeInput.fields.name)(ExposureName.make(name))}
 })
 
 // Why `exposure` may not be published over what now listens on its port; none when it may.
-export function refusal(exposure: Omit<ExposeInput, 'publicAccess'>, listener: typeof Listener.cases.Found.Type) {
+export function refusal(
+	exposure: ExposeInput & Pick<Exposure, 'hostname'>,
+	listener: typeof Listener.cases.Found.Type
+) {
 	const reserved = reservedPort(exposure.port)
 	if (Option.isSome(reserved)) return reserved
 	// A managed unit and its runtime must name the same app; the runtime alone can name a preview.
@@ -53,6 +60,10 @@ export function refusal(exposure: Omit<ExposeInput, 'publicAccess'>, listener: t
 	)
 	if (Option.exists(listener.runtime, runtime => Option.exists(owner, unit => runtime.name !== unit))) {
 		return Option.some(`The runtime on port ${exposure.port} does not match its service`)
+	}
+	const own = Option.flatMap(listener.runtime, publicHost)
+	if (exposure.kind === 'public' && Option.isNone(own)) {
+		return Option.some('Only an app with Auth can be public, at its own name on the Auth domain')
 	}
 
 	return pipe(
@@ -66,13 +77,12 @@ export function refusal(exposure: Omit<ExposeInput, 'publicAccess'>, listener: t
 					Option.match(runtime.auth, {
 						// Without a domain the app treats every caller as its developer.
 						onNone: () => Option.some(`${name} runs without a domain, so Deploy never publishes it`),
-						onSome: auth => {
+						onSome: () => {
 							if (exposure.name !== name) {
 								return Option.some(`Port ${exposure.port} belongs to ${name}; publish it only under the name ${name}`)
 							}
-							const own = `${name}.${String.replace(auth, /^https:\/\/auth\./u, '')}`
-							if (exposure.kind === 'public' && exposure.hostname !== own) {
-								return Option.some(`Publish ${name} only at ${own}`)
+							if (exposure.kind === 'public' && !Option.contains(own, exposure.hostname)) {
+								return Option.some(`Publish ${name} only at ${Option.getOrElse(own, Function.constant(''))}`)
 							}
 							return Option.none()
 						}

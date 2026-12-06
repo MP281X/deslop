@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, Option, Result, Schema, pipe} from 'effect'
 
 import {AiUsageEntry} from './contract.ts'
-import {readUsage, totalsOf} from './response.ts'
+import {readUsage} from './response.ts'
 
 function usageEntry(...args: Parameters<typeof readUsage>) {
 	return Result.map(readUsage(...args), value => value.entry)
@@ -140,15 +140,4 @@ it('settles Anthropic usage only at message_stop, so a stream that breaks off or
 		'anthropic'
 	)
 	assert.isTrue(Result.getOrThrow(whole).finalUsage)
-})
-
-it("sums a report's totals per payer from the same buckets its sparkline draws", () => {
-	const bucket = {costUsd: 0.5, estimatedCalls: 1, spendSource: 'openai', unknownCostCalls: 0} as const
-	assert.deepStrictEqual(
-		totalsOf([bucket, {...bucket, costUsd: 0.25, unknownCostCalls: 1}, {...bucket, spendSource: 'balance'}]),
-		[
-			{costUsd: 0.5, estimatedCalls: 1, spendSource: 'balance', unknownCostCalls: 0},
-			{costUsd: 0.75, estimatedCalls: 2, spendSource: 'openai', unknownCostCalls: 1}
-		]
-	)
 })

@@ -106,19 +106,8 @@ export const McpUsageWindow = Schema.Struct({range: UsageRange, report: McpUsage
 
 export type ServerIdentity = typeof ServerIdentity.Type
 export const ServerIdentity = Schema.Struct(Struct.pick(WatchedConnection.fields, ['id', 'generation']))
-export type ServerTools = typeof ServerTools.Type
-export const ServerTools = Schema.OptionFromNullOr(Schema.Array(Schema.String))
-
-export function canShowTools(server: {
-	readonly status: ConnectionStatus
-	readonly error: Option.Option<FailureReason>
-}) {
-	return server.status === 'Connected' && Option.isNone(server.error)
-}
-
 export const ConnectionsRpcs = RpcGroup.make(
 	Rpc.make('connections.add', {error: AuthError, payload: Schema.Struct({url: ServerUrl}), success: ConnectionItem}),
-	Rpc.make('connections.tools', {error: AuthError, payload: ServerIdentity, stream: true, success: ServerTools}),
 	Rpc.make('connections.usage', {error: AuthError, payload: TimeFrame, stream: true, success: McpUsageWindow}),
 	Rpc.make('connections.watch', {error: AuthError, stream: true, success: Schema.Array(WatchedConnection)})
 )

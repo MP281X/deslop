@@ -7,7 +7,6 @@ import {meterValues, processPlot, processReadout, processRows, stackGeometry, tr
 import {artwork} from '#inventory/artwork.gen.ts'
 import {InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
 import {executableLabel} from '#inventory/labels.ts'
-import {Sample} from '#metrics/contract.ts'
 import {processKey} from '#metrics/shared.ts'
 
 it('shows existing artwork only for exact executable names and no mark for an unidentified process', () => {
@@ -60,7 +59,6 @@ it('joins meters and process stacks on one hour without filling earlier process 
 	const prior = DateTime.subtractDuration(now, Duration.days(2))
 	const at = DateTime.subtractDuration(now, Duration.seconds(5))
 	const plot = processPlot({
-		app: 'fixture',
 		history: {
 			processError: Option.none(),
 			processes: [
@@ -77,43 +75,45 @@ it('joins meters and process stacks on one hour without filling earlier process 
 			restarts: [],
 			time: now
 		},
-		machine: {
-			disks: [{mount: '/', total: 1024, used: 512}],
-			error: Option.none(),
-			load: [],
-			samples: [
-				Sample.make({
-					apps: Option.none(),
-					appsCoverage: Duration.zero,
-					cpu: Option.none(),
-					cpuCoverage: Duration.zero,
-					memoryCoverage: Duration.zero,
-					memoryTotal: 0,
-					memoryUsed: 0,
-					since: prior,
-					step: Duration.seconds(1),
-					storageCoverage: Duration.seconds(1),
-					storageUsed: Option.some(512),
-					time: prior
-				})
-			],
-			stale: false,
-			time: now
-		},
-		name: 'worker',
-		now,
-		range: '7d',
-		rows: []
+		now
 	})
 	const selected = processReadout(plot)
 	assert.strictEqual(plot.end - plot.start, Duration.toMillis(Duration.hours(1)))
-	assert.deepStrictEqual(selected.values, ['25 MiB', '—', '—'])
+	assert.deepStrictEqual(selected.values, ['25 MiB', '—'])
 	assert.strictEqual(selected.at, DateTime.toEpochMillis(at))
 	assert.strictEqual(meterValues(selected, 'fixture-worker', {cpu: 100, memory: 25 * 1024 ** 2}).cpu.text, '—')
 	const older = processReadout(plot, (DateTime.toEpochMillis(prior) - 500 - plot.start) / (plot.end - plot.start))
-	assert.deepStrictEqual(older.values, ['—', '—', '—'])
+	assert.deepStrictEqual(older.values, ['—', '—'])
 	assert.isEmpty(plot.columns[1]?.spans ?? [])
 	assert.isAbove(stackGeometry(pipe(plot.columns, Array.head, Option.getOrThrow), plot)[0]?.left ?? 0, 98)
+})
+
+it('charts only the process picked in the tree, while every row keeps its own reading', () => {
+	const now = DateTime.makeUnsafe(900_000_000)
+	const at = DateTime.subtractDuration(now, Duration.seconds(5))
+	function track(name: string, memory: number) {
+		return {
+			key: name,
+			label: {detail: '', name},
+			samples: [{cpu: Option.some(memory), memory: memory * 1024 ** 2, time: at}]
+		}
+	}
+	const history = {
+		processError: Option.none(),
+		processes: [track('server', 40), track('worker', 10)],
+		restartError: Option.none(),
+		restarts: [],
+		time: now
+	}
+	const whole = processPlot({history, now})
+	assert.deepStrictEqual(processReadout(whole).values, ['50 MiB', '50%'])
+	assert.strictEqual(whole.title, 'Process readings')
+	const picked = processPlot({focus: 'worker', history, now})
+	const read = processReadout(picked)
+	assert.deepStrictEqual(read.values, ['10 MiB', '10%'])
+	assert.deepStrictEqual(picked.legend, ['worker'])
+	assert.strictEqual(picked.title, 'worker')
+	assert.strictEqual(meterValues(read, 'server', {cpu: 100, memory: 40 * 1024 ** 2}).memory.text, '40 MiB')
 })
 
 function reading(now: DateTime.Utc, minutesAgo: number, value: Option.Option<number>) {

@@ -8,7 +8,7 @@ import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {systemText} from '@deslop/components/native/recycled'
 import type {Scheme} from '@deslop/components/styles'
 
-import {Mark, firstRequest, waitingLast} from './screen.ts'
+import {Mark, firstRequest} from './screen.ts'
 import type {AuthRow, Detail, Entry} from './screen.ts'
 
 import type {DirectoryScreen, ListedScreen} from '#identity/screen.ts'
@@ -77,33 +77,22 @@ export function Leading(drawing: Drawing, mark: Mark, size: number) {
 }
 
 // What is not a row: a notice to retry, a line that says there is nothing, or a read still arriving.
-function Line(
-	drawing: Drawing,
-	ui: PhoneUi,
-	screen: ListedScreen,
-	entry: Exclude<Entry, {kind: 'row'}>,
-	clear?: DirectoryScreen['chooseRow']
-) {
+function Line(drawing: Drawing, ui: PhoneUi, screen: ListedScreen, entry: Exclude<Entry, {kind: 'row'}>) {
 	if (entry.kind === 'skeleton') return ui.skeleton(drawing.h)
 	if (entry.kind === 'empty') {
-		return ui.empty(drawing.h, {
-			line: entry.text,
-			mark: marks.auth,
-			...(clear !== undefined &&
-				entry.filtered === true && {press: (el, event) => clear(el, event, Function.constant('all'))})
-		})
+		return ui.empty(drawing.h, {line: entry.text, mark: marks.auth})
 	}
 	const target = entry.retry
 	if (target === undefined) return ui.notice(drawing.h, entry.text)
 	return ui.notice(drawing.h, entry.text, (el, event) => screen.reload(el, event, target))
 }
 
-// The people an admin lists: those in, then those waiting for approval, each a section whose rows open the person, swipe to turn a request away and hold to answer it.
+// The people an admin lists, those waiting for approval first: rows open the person, swipe to turn a request away and hold to answer it.
 export function PeopleRows(drawing: Drawing, screen: DirectoryScreen) {
 	return [
-		...Array.flatMap(waitingLast(screen.groups), group => {
-			const rows = Array.map(group.entries, entry => {
-				if (entry.kind !== 'row') return Line(drawing, drawing.list, screen, entry, screen.chooseRow)
+		...Array.flatMap(screen.groups, group =>
+			Array.map(group.entries, entry => {
+				if (entry.kind !== 'row') return Line(drawing, drawing.list, screen, entry)
 				const person = entry.row
 				return drawing.list.row(drawing.h, {
 					actions: Option.getOrUndefined(
@@ -128,15 +117,7 @@ export function PeopleRows(drawing: Drawing, screen: DirectoryScreen) {
 					select: screen.selection.select
 				})
 			})
-			if (group.title === '') return rows
-			return sectionRows<PhoneHost, PhoneLeaf, View.Content<never>>(
-				drawing.h,
-				drawing.list,
-				group.title,
-				group.title,
-				rows
-			)
-		}),
+		),
 		...Array.map(screen.accountNotes, note => Line(drawing, drawing.list, screen, note))
 	]
 }
@@ -198,7 +179,7 @@ export function DenySheet(drawing: Drawing, screen: DirectoryScreen) {
 export function Request(drawing: Drawing, screen: DirectoryScreen) {
 	return pipe(
 		firstRequest(screen.groups),
-		Option.map(entry =>
+		Option.map(request =>
 			drawing.system
 				.Host<never>()
 				.key('access-request')
@@ -211,7 +192,7 @@ export function Request(drawing: Drawing, screen: DirectoryScreen) {
 								.prop('spacing', 10)
 								.prop('modifiers', [{$type: 'contentShape', shape: 'rectangle'}, {$type: 'onTapGesture'}]),
 							'globalEvent',
-							entry.row.item.id
+							request.item.id
 						)
 						.children(
 							drawing.system

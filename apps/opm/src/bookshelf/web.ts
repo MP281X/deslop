@@ -3,10 +3,9 @@ import {Array, Boolean, Function, Option, pipe} from 'effect'
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import type {PaletteAction} from '@deslop/components/model'
 import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {Layout, Notice, Search, WatchLayout} from '@deslop/components/web'
+import {Layout, Notice, WatchLayout} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {HardFrame, HardHeader} from '@deslop/components/web/header'
 
@@ -43,32 +42,7 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 	if (screen.failed) return problemScreen(h, drawing, {header, retry: screen.retry, text: 'Couldn’t load chapters'})
 	const home = screen.reader === undefined && !screen.listed
 	const listBeside = !home && (screen.wide || screen.reader === undefined)
-	const back = pipe(
-		Option.fromUndefinedOr(screen.reader),
-		Option.filter(() => !listBeside),
-		Option.map(
-			reader =>
-				({id: `reader:${reader.id}:back`, label: 'Chapters', press: screen.selection.back}) satisfies PaletteAction
-		)
-	)
-	const editions = Array.map(screen.seriesChoices, choice => ({
-		id: choice.series,
-		label: choice.title,
-		press: (el, event) => screen.choose(el, event, () => choice.series)
-	})) satisfies readonly PaletteAction[]
-	const chapters = Boolean.match(listBeside && !screen.waiting, {
-		onFalse: Array.empty<PaletteAction>,
-		onTrue: () =>
-			Array.map(
-				screen.chapters.rows,
-				row =>
-					({
-						id: row.data.id,
-						label: row.data.title,
-						press: (el, event) => screen.selection.select(el, event, row.data.id)
-					}) satisfies PaletteAction
-			)
-	})
+	const back = Option.filter(Option.fromUndefinedOr(screen.reader), () => !listBeside)
 	const logo = h.button.attr('type', 'button')
 	const notice = screen.stale && Notice(h, 'Chapters may be out of date', screen.retryCatalogue)
 	return screen
@@ -79,7 +53,6 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 		.class('design-book-reader')
 		.children(
 			Layout(h, {
-				commands: [...editions, ...Option.toArray(back), ...chapters],
 				content: HardFrame(
 					h,
 					HardHeader(h, {
@@ -168,24 +141,11 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 												Boolean.match(screen.waiting, {
 													onFalse: () => {
 														if (!screen.chapters.empty) return ChapterList(h, screen, screen.chapters.rows, false)
-														if (screen.chapters.query === '') return drawing.empty(h, {line: 'No chapters', mark})
-														return drawing.message(h, 'No chapters match', [
-															drawing.button(h, {label: 'Clear filter', press: screen.clearSearch})
-														])
+														return drawing.empty(h, {line: 'No chapters', mark})
 													},
 													onTrue: () => drawing.skeleton(h)
 												})
-											),
-											h.div
-												.class('design-book-reader-search')
-												.children(
-													Search(h, {
-														clear: screen.clearSearch,
-														input: screen.searchInput,
-														label: 'Search',
-														value: screen.searchText
-													})
-												)
+											)
 										)
 							),
 						onTrue: () =>
