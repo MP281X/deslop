@@ -62,9 +62,20 @@ export function withState<M, R>(
 	pane: Native.NoTextInput<M, R>,
 	state: Native.NoTextInput<M, R> | Absent
 ) {
-	return system
-		.Layer<M>()
-		.children(pane, state !== undefined && system.Slot<M>().prop('name', 'content').children(state))
+	return system.Layer<M>().children(
+		pane,
+		state !== undefined &&
+			system
+				.Slot<M>()
+				.prop('name', 'content')
+				// A tap on the state lowers the keyboard, as one on the list's rows would.
+				.children(
+					system
+						.Group<M>()
+						.prop('modifiers', [{$type: 'lowersKeyboard'}])
+						.children(state)
+				)
+	)
 }
 
 // The time ranges as Apple's labelled segmented control, under the screen's title.
@@ -469,7 +480,8 @@ export function noteSplit<M, R = never>(
 														$type: 'listColumn',
 														width: Boolean.match(open, {
 															onFalse: () => Number.max(270, Number.min(pose.width / 2, pose.width - 320)),
-															onTrue: Function.constant(252)
+															// Room for a row's title and figures, as an iPad's sidebar has, while the item keeps a folded phone's width.
+															onTrue: () => Number.min(pose.width - 320, Number.max(320, pose.width * 0.4))
 														})
 													},
 													{$type: 'stackedColumns', stacked: pose.display === 'cover'},

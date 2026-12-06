@@ -90,6 +90,15 @@ struct KeyboardDismiss: ViewModifier, Record {
   }
 }
 
+// A state drawn over a list, such as "No notes match", takes the taps the list would: a tap anywhere on it lowers the keyboard too, and its own buttons still answer.
+struct LowersKeyboard: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content
+      .contentShape(Rectangle())
+      .simultaneousGesture(TapGesture().onEnded(lowerKeyboard))
+  }
+}
+
 struct DuoArtwork: ViewModifier, Record {
   @Field var source: String = ""
 

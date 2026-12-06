@@ -10,6 +10,8 @@ import type {MirrorBar, MirrorTick} from '#src/shared/chart.ts'
 export type MirrorOptions = {
 	// Each half's bars, one slot apart, every stack in the order drawn outward from the centre line; `y` is a fraction of the half's height.
 	readonly down: readonly MirrorBar[]
+	// What the chart says when the range drew no bar.
+	readonly empty?: string
 	// What a finger dragging across names for each slot, such as its time; the chart itself moves the rule and shows it.
 	readonly readouts: readonly string[]
 	// The slots a red line marks.
@@ -42,7 +44,8 @@ export function MirrorChart<M>(options: MirrorOptions, pick: View.Part<string, [
 			.prop('readouts', options.readouts)
 			.prop('restarts', options.restarts ?? [])
 			.prop('scrubs', options.scrubs === true)
-			.prop('whole', options.whole === true),
+			.prop('whole', options.whole === true)
+			.prop('empty', options.empty ?? 'Nothing in this range'),
 		'select'
 	)
 }

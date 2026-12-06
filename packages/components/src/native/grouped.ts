@@ -26,12 +26,21 @@ export function section(key: string, title: string, rows: Native.NoTextInput<nev
 		)
 }
 
-// A page's own list: its sections, in the grouped style of Settings.
-export function page(key: string, sections: Native.NoTextInput<never>) {
+// A list's place, kept under its key when a fold or a rotation draws it anew, and the row it opens at, by its section's and its own place in the list.
+export function keptScroll(key: string, at?: {readonly item: number; readonly section: number}) {
+	return {$type: 'keptScroll', item: at?.item ?? -1, key, section: at?.section ?? -1}
+}
+
+// A page's own list: its sections, in the grouped style of Settings, opened at the row `at` when given.
+export function page(
+	key: string,
+	sections: Native.NoTextInput<never>,
+	at?: {readonly item: number; readonly section: number}
+) {
 	return system
 		.List<never>()
 		.key(key)
-		.prop('modifiers', [listStyle('insetGrouped')])
+		.prop('modifiers', [listStyle('insetGrouped'), keptScroll(key, at)])
 		.children(sections)
 }
 

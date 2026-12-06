@@ -7,6 +7,24 @@ struct MirrorBarValue {
   let y: Double
   let color: Color
   let opacity: Double
+  // What the bar counts, when known; the count scale is read from it.
+  let value: Double?
+}
+
+// Up to three round counts under `scale`, the count the full height stands for, as heights 0...1.
+private func scaleMarks(_ scale: Double, whole: Bool) -> [(y: Double, count: Double)] {
+  guard scale > 0, scale.isFinite else { return [] }
+  let rough = scale / 3
+  let power = pow(10, floor(log10(rough)))
+  let round = [1.0, 2, 2.5, 5, 10].map { $0 * power }.first { $0 >= rough } ?? 10 * power
+  // Whole things counted step by whole numbers.
+  let step = whole ? max(1, round.rounded(.up)) : round
+  return stride(from: step, through: scale, by: step).map { (y: $0 / scale, count: $0) }
+}
+
+// The count the full height of a half stands for, from any bar that knows its count and was not cut off at the top.
+private func scaleOf(_ bars: [MirrorBarValue]) -> Double? {
+  bars.lazy.compactMap { bar in bar.value.flatMap { bar.y > 0 && bar.y < 1 ? $0 / bar.y : nil } }.first
 }
 
 struct MirrorTickValue {
@@ -24,13 +42,42 @@ struct MirrorChart: View {
   let restarts: [Int]
   let whole: Bool
   let scrubs: Bool
+  // What the chart says when no bar has a height.
+  let empty: String
   let gap: Color
   let select: (Int) -> Void
   @State private var taps = 0
   @State private var scrub: Double?
 
-  private var slot: Int? {
+  // The slot a tap chose, which the figures beside the chart read until a second tap on it; the app's board keeps the same choice.
+  @State private var chosen: Int?
+
+  private var scrubbed: Int? {
     scrub.map { min(slots - 1, max(0, Int($0.rounded()))) }
+  }
+
+  // The slot the finger is on, else the one tapped.
+  private var slot: Int? {
+    scrubbed ?? chosen
+  }
+
+  private var marks: [(y: Double, label: String)] {
+    let counted = (up + down).allSatisfy { $0.value.map { $0 == $0.rounded() } ?? true }
+    let up = scaleOf(up).map { scaleMarks($0, whole: counted) } ?? []
+    let down = scaleOf(down).map { scaleMarks($0, whole: counted) } ?? []
+    let label = { (count: Double) in count.formatted(.number.notation(.compactName).precision(.significantDigits(1...2))) }
+    return up.map { (y: $0.y, label: label($0.count)) }
+      + down.map { (y: -$0.y, label: label($0.count)) }
+  }
+
+  private var isEmpty: Bool {
+    !(up + down).contains { $0.y > 0 }
+  }
+
+  // While a finger scrubs, the bars of every other slot fade, so the one it reads stands out.
+  private func shade(_ bar: MirrorBarValue) -> Double {
+    guard let slot, Int(bar.x) != slot else { return bar.opacity }
+    return bar.opacity * 0.3
   }
 
   private var domain: ClosedRange<Double> {
@@ -47,11 +94,11 @@ struct MirrorChart: View {
     Chart {
       ForEach(Array(up.enumerated()), id: \.offset) { _, bar in
         BarMark(x: .value("Time", bar.x), y: .value("Up", bar.y), width: .fixed(4), stacking: .standard)
-          .foregroundStyle(bar.color.opacity(bar.opacity))
+          .foregroundStyle(bar.color.opacity(shade(bar)))
       }
       ForEach(Array(down.enumerated()), id: \.offset) { _, bar in
         BarMark(x: .value("Time", bar.x), y: .value("Down", -bar.y), width: .fixed(4), stacking: .standard)
-          .foregroundStyle(bar.color.opacity(bar.opacity))
+          .foregroundStyle(bar.color.opacity(shade(bar)))
       }
       if !whole {
         RuleMark(y: .value("Centre", 0)).foregroundStyle(gap).lineStyle(StrokeStyle(lineWidth: 3))
@@ -76,8 +123,22 @@ struct MirrorChart: View {
     }
     .chartYScale(domain: domain)
     .chartXScale(domain: -0.5...(Double(slots) - 0.5))
-    .chartYAxis(.hidden)
+    .chartYAxis {
+      AxisMarks(position: .trailing, values: marks.map(\.y)) { value in
+        let y = value.as(Double.self) ?? 0
+        AxisGridLine().foregroundStyle(.quaternary)
+        AxisValueLabel {
+          Text(marks.first { abs($0.y - y) < 0.0001 }?.label ?? "").foregroundStyle(Color.secondary)
+        }
+        .font(.caption2)
+      }
+    }
     .chartLegend(.hidden)
+    .overlay {
+      if isEmpty {
+        Text(empty).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+      }
+    }
     .chartXAxis {
       AxisMarks(values: ticks.map(\.x)) { value in
         let i = value.as(Int.self) ?? 0
@@ -101,14 +162,16 @@ struct MirrorChart: View {
             SpatialTapGesture().onEnded { tap in
               guard let at = position(of: tap.location.x, proxy: proxy, geo: geo) else { return }
               taps += 1
-              select(min(slots - 1, max(0, Int(at.rounded()))))
+              let tapped = min(slots - 1, max(0, Int(at.rounded())))
+              chosen = chosen == tapped ? nil : tapped
+              select(tapped)
             },
             including: scrubs ? .none : .all
           )
       }
     }
     .sensoryFeedback(.selection, trigger: taps)
-    .sensoryFeedback(.selection, trigger: slot)
+    .sensoryFeedback(.selection, trigger: scrubbed)
   }
 }
 

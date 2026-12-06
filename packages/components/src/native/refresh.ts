@@ -6,6 +6,7 @@ import {Component, Mount, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import type {ExpoUi} from './expo-ui.ts'
+import {keptScroll} from './grouped.ts'
 import type {NativeField} from './search-binding.ts'
 
 import {paneChildren} from '#src/shared/model.ts'
@@ -82,6 +83,7 @@ export function pulledList<M>(
 			.prop('selection', options.selection)
 			.prop('modifiers', [
 				...options.modifiers,
+				keptScroll(options.key),
 				// Rows come and go with the system's animation.
 				{$type: 'animation', animatedValue: paneChildren(options.children).length, animation: {type: 'default'}},
 				...Boolean.match(bind === undefined, {onFalse: () => [{$type: 'refreshable'}], onTrue: Array.empty})

@@ -42,6 +42,9 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("keyboardDismiss") { params, appContext, _ in
         try KeyboardDismiss(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register("lowersKeyboard") { params, appContext, _ in
+        try LowersKeyboard(from: params, appContext: appContext)
+      }
       ViewModifierRegistry.register("keyboardAccessory") { params, appContext, _ in
         try KeyboardAccessory(from: params, appContext: appContext)
       }
@@ -61,6 +64,9 @@ public class DeslopComponentsModule: Module {
       }
       ViewModifierRegistry.register("backHidden") { params, appContext, _ in
         try BackHidden(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register("keptScroll") { params, appContext, _ in
+        try KeptScroll(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register("rail") { params, appContext, dispatch in
         var rail = try Rail(from: params, appContext: appContext)
@@ -406,6 +412,152 @@ private enum ReaderStatusBar {
       guard hiddenBy.remove(claim) != nil, hiddenBy.isEmpty else { return }
     }
     RCTStatusBarAppearance.setHidden(hidden, with: .none)
+  }
+}
+
+// A list's place, kept under `key` while a fold, an unfold, a half-open or a rotation draws the list anew or at a new width; and the row `section`/`item`, when given, scrolled to the top when the list first shows it. SwiftUI rebuilds the list's collection view when the split view moves its columns, which starts it at the top.
+struct KeptScroll: ViewModifier, Record {
+  @Field var key: String = ""
+  @Field var section: Int = -1
+  @Field var item: Int = -1
+
+  func body(content: Content) -> some View {
+    content.background(ScrollKeeper(key: key, target: section >= 0 && item >= 0 ? IndexPath(item: item, section: section) : nil).accessibilityHidden(true))
+  }
+}
+
+private struct ScrollKeeper: UIViewRepresentable {
+  let key: String
+  let target: IndexPath?
+  func makeUIView(context: Context) -> ScrollKeeperView { ScrollKeeperView() }
+  func updateUIView(_ view: ScrollKeeperView, context: Context) { view.update(key: key, target: target) }
+}
+
+// The row at the top of the visible area and how far down it the edge stands, as a share of its height, so a list at another width shows the same place.
+private struct ScrollPlace {
+  var row: IndexPath
+  var share: CGFloat
+}
+
+@MainActor
+private enum KeptPlaces {
+  static var places: [String: ScrollPlace] = [:]
+  static var live: [String: Int] = [:]
+  static var left: [String: Date] = [:]
+}
+
+final class ScrollKeeperView: UIView {
+  private var key = ""
+  private var target: IndexPath?
+  private weak var list: UICollectionView?
+  private var observations: [NSKeyValueObservation] = []
+  private var pending: ScrollPlace?
+  private var width: CGFloat = 0
+  private var counted = false
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  func update(key: String, target: IndexPath?) {
+    if key != self.key {
+      leave()
+      self.key = key
+      self.target = nil
+    }
+    if target != self.target {
+      self.target = target
+      if let target { pending = ScrollPlace(row: target, share: 0) }
+    }
+    attach()
+    settle()
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window == nil { leave() } else { attach(); settle() }
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    if list == nil { attach(); settle() }
+  }
+
+  private func leave() {
+    guard counted else { return }
+    counted = false
+    KeptPlaces.live[key, default: 1] -= 1
+    KeptPlaces.left[key] = Date()
+    list = nil
+    observations = []
+  }
+
+  private func attach() {
+    guard window != nil, !key.isEmpty, list == nil else { return }
+    guard let found = sequence(first: self as UIView, next: { $0.superview }).lazy.compactMap(Self.list(in:)).first else { return }
+    list = found
+    width = found.bounds.width
+    // The same list drawn anew while its old copy still shows, or just after it went, is a fold: it goes back to the old place, not to the row it opened at.
+    let recent = (KeptPlaces.live[key] ?? 0) > 0 || KeptPlaces.left[key].map { Date().timeIntervalSince($0) < 3 } == true
+    if recent, let place = KeptPlaces.places[key] { pending = place }
+    counted = true
+    KeptPlaces.live[key, default: 0] += 1
+    observations = [
+      found.observe(\.contentOffset) { [weak self] list, _ in
+        MainActor.assumeIsolated {
+          guard let self, list.isTracking || list.isDragging || list.isDecelerating else { return }
+          self.pending = nil
+          self.record()
+        }
+      },
+      found.observe(\.contentSize) { [weak self] _, _ in MainActor.assumeIsolated { self?.settle() } },
+      found.observe(\.bounds) { [weak self] list, _ in
+        MainActor.assumeIsolated {
+          guard let self, list.bounds.width != self.width else { return }
+          self.width = list.bounds.width
+          if self.pending == nil { self.pending = KeptPlaces.places[self.key] }
+          self.settle()
+        }
+      }
+    ]
+  }
+
+  private static func list(in view: UIView) -> UICollectionView? {
+    if let list = view as? UICollectionView { return list }
+    return view.subviews.lazy.compactMap(list(in:)).first
+  }
+
+  private func record() {
+    guard let list else { return }
+    let top = list.contentOffset.y + list.adjustedContentInset.top
+    let rows = list.indexPathsForVisibleItems.sorted()
+    guard let row = rows.first(where: { (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > top }),
+      let frame = list.layoutAttributesForItem(at: row)?.frame, frame.height > 0 else { return }
+    KeptPlaces.places[key] = ScrollPlace(row: row, share: max(0, (top - frame.minY) / frame.height))
+  }
+
+  // Puts the pending place at the top once the list holds its row; twice, since rows size themselves once shown.
+  private func settle() {
+    guard let list, let place = pending, list.bounds.height > 0, !list.isTracking else { return }
+    guard place.row.section < list.numberOfSections, place.row.item < list.numberOfItems(inSection: place.row.section) else { return }
+    for _ in 0..<2 {
+      list.layoutIfNeeded()
+      guard var frame = list.layoutAttributesForItem(at: place.row)?.frame else { return }
+      // A section's first row shows under its heading.
+      if place.share == 0, place.row.item == 0,
+        let heading = list.layoutAttributesForSupplementaryElement(ofKind: UICollectionView.elementKindSectionHeader, at: place.row)?.frame,
+        heading.height > 0 {
+        frame.origin.y = heading.minY
+      }
+      let lowest = max(-list.adjustedContentInset.top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
+      let y = max(-list.adjustedContentInset.top, min(lowest, frame.minY + place.share * frame.height - list.adjustedContentInset.top))
+      list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: false)
+    }
+    pending = nil
+    KeptPlaces.places[key] = place
   }
 }
 

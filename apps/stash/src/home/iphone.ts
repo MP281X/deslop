@@ -168,9 +168,10 @@ export function StashPhone(
 								)
 							)
 					),
-					section(`saved:${screen.home.range}`, `Saved · ${screen.home.range}`, [
+					// Kept across ranges, so a new range redraws the bars in place.
+					section('saved', `Saved · ${screen.home.range}`, [
 						BoardState(h, {
-							key: `chart:${screen.home.range}`,
+							key: 'chart',
 							props: {first: 0},
 							view: board =>
 								system
@@ -180,6 +181,7 @@ export function StashPhone(
 										MirrorChart<never>(
 											{
 												down: [],
+												empty: `Nothing saved in the last ${screen.home.range}`,
 												readouts: chart.readouts,
 												slots: chart.slots,
 												ticks: chart.ticks,
@@ -283,7 +285,7 @@ export function StashPhone(
 											{
 												active: false,
 												item: {id: row.key, line: row.tag, title: row.text},
-												select: (el, event) => screen.openTag(el, event, row.tag)
+												select: (el, event) => screen.openTag(el, event, row.tag, row.focus)
 											},
 											true
 										)

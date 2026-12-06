@@ -12,7 +12,8 @@ export function tagPage(
 	notes: readonly NoteItem[],
 	tag: TagName,
 	now: DateTime.Utc,
-	citing?: string
+	citing?: string,
+	focus?: {readonly heading: string; readonly rule: string}
 ) {
 	const tagged = Array.filter(notes, note => Array.contains(note.tags, tag))
 	const byId = Record.fromIterableBy(notes, note => note.id)
@@ -32,6 +33,8 @@ export function tagPage(
 					)
 					return {
 						cited,
+						// The rule a row of the feed opened the page at.
+						focused: focus?.heading === entry[0] && focus.rule === rule.rule,
 						key,
 						open: citing === key,
 						post: pipe(

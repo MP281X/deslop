@@ -117,7 +117,7 @@ const Screen = Component.define({
 			// The page the detail pane shows, the chosen tag's or the newest, and whether its reads failed with nothing to show.
 			detail: Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(shown), found => ({
-					...tagPage(AsyncResult.value(model.page), notes, found, now, model.citing),
+					...tagPage(AsyncResult.value(model.page), notes, found, now, model.citing, model.focus),
 					failed: Option.contains(readState([model.notes, model.page]), 'failed')
 				}))
 			),
@@ -156,7 +156,10 @@ const Screen = Component.define({
 					)
 				)
 			),
-			openTag: p.part((el, event: string, id: string) => el.on(event, Message.Open({id}))),
+			// A tag opens its page, at the rule `focus` when a row of the feed names one.
+			openTag: p.part((el, event: string, id: string, focus?: {readonly heading: string; readonly rule: string}) =>
+				el.on(event, Message.Open({focus, id}))
+			),
 			paste: p.part((el, event: string) => el.on(event, Message.Paste())),
 			pending: model.pending,
 			problem: model.problem,
@@ -188,7 +191,7 @@ const Screen = Component.define({
 				isSavedRead(model.notes) || (AsyncResult.isFailure(model.notes) && Option.isNone(blockingFailure(model.notes))),
 			tag: Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(tag), found =>
-					tagPage(AsyncResult.value(model.page), notes, found, now, model.citing)
+					tagPage(AsyncResult.value(model.page), notes, found, now, model.citing, model.focus)
 				)
 			),
 			toolbar: {
@@ -290,9 +293,10 @@ const Screen = Component.define({
 		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),
 		Notes: ($, input) => $.set(showing($.model, {...$.model, notes: input.result})),
 		Open: ($, input) => {
-			if (!Schema.is(TagName)(input.id) || tagOf($.model.route) === input.id) return $.model
+			if (!Schema.is(TagName)(input.id)) return $.model
+			if (tagOf($.model.route) === input.id) return $.evolve({focus: input.focus})
 			const route = StashRoute.Tag({params: {tag: input.id}, search: {range: rangeOf($.model.route)}})
-			return $.evolve({hasListBehind: $.model.hasListBehind || !isTag($.model.route)}).run(
+			return $.evolve({focus: input.focus, hasListBehind: $.model.hasListBehind || !isTag($.model.route)}).run(
 				Command.asNoop(
 					Boolean.match(isTag($.model.route), {
 						onFalse: () => Router.push(StashRoute, route),
