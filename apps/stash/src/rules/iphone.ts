@@ -1,5 +1,7 @@
-import {Array, Boolean, Function} from 'effect'
+import {Array, Boolean, Function, Option} from 'effect'
 
+import type {RowOptions} from '@deslop/components/model'
+import {systemRow} from '@deslop/components/native/expo-ui'
 import {unavailable} from '@deslop/components/native/navigation'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -42,26 +44,42 @@ export function TagDetail(h: PhoneHost, screen: StashScreen, scheme: Scheme, pag
 				section(
 					`heading:${heading.heading}`,
 					heading.heading,
-					Array.map(heading.rules, (rule, index) =>
-						system
-							.Stack<never>()
-							.key(`${index}`)
-							.prop('alignment', 'firstTextBaseline')
-							.prop('spacing', 8)
-							.children(
-								system
-									.Text<never>()
-									.prop('text', rule.rule)
-									.prop('modifiers', [
-										{$type: 'font', size: 15},
-										{$type: 'frame', alignment: 'leading', maxWidth: 10_000}
-									]),
-								system
-									.Text<never>()
-									.prop('text', `[${rule.cited}]`)
-									.prop('modifiers', [{$type: 'font', size: 12}, {$type: 'monospacedDigit'}, SECONDARY])
-							)
-					)
+					Array.flatMap(heading.rules, rule => [
+						// A citation of one note opens its original post; of several, it lists them under the rule.
+						systemRow(
+							h,
+							system,
+							system
+								.Stack<never>()
+								.prop('alignment', 'firstTextBaseline')
+								.prop('spacing', 8)
+								.children(
+									system
+										.Text<never>()
+										.prop('text', rule.rule)
+										.prop('modifiers', [
+											{$type: 'font', size: 15},
+											{$type: 'frame', alignment: 'leading', maxWidth: 10_000}
+										]),
+									system
+										.Text<never>()
+										.prop('text', `[${rule.cited.length}]`)
+										.prop('modifiers', [{$type: 'font', size: 12}, {$type: 'monospacedDigit'}, SECONDARY])
+								),
+							{
+								active: false,
+								item: {id: rule.key, line: '', title: rule.rule},
+								...Option.match(rule.post, {
+									onNone: () =>
+										Boolean.match(rule.cited.length > 1, {onFalse: () => ({}), onTrue: () => ({select: screen.cite})}),
+									onSome: post =>
+										({select: (el, event) => screen.openNote(el, event, post.id)}) satisfies Partial<RowOptions<never>>
+								})
+							},
+							true
+						),
+						...Boolean.match(rule.open, {onFalse: Array.empty, onTrue: () => noteRows(h, screen, scheme, rule.cited)})
+					])
 				)
 			),
 			section('notes', 'Notes', noteRows(h, screen, scheme, page.notes))

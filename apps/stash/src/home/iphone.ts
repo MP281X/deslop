@@ -285,11 +285,39 @@ export function StashPhone(
 		},
 		onSome: results => [
 			...notices,
+			// The pages of the tags the search names come before the notes it finds.
+			...Array.map(results.tags, match =>
+				systemRow(
+					h,
+					system,
+					system
+						.Stack<never>()
+						.prop('spacing', 12)
+						.children(
+							LogoTile<never>(system, {scheme, symbol: 'note.text', tint: palettes[scheme].secondary}),
+							system
+								.Column<never>()
+								.prop('alignment', 'leading')
+								.prop('spacing', 2)
+								.children(
+									text(`#${match.tag}`, [{$type: 'font', size: 15}]),
+									text(match.line, [{$type: 'font', size: 12}, SECONDARY])
+								)
+						),
+					{
+						active: false,
+						item: {id: `tag:${match.tag}`, line: match.line, title: match.tag},
+						select: (el, event) => screen.openTag(el, event, match.tag)
+					},
+					true
+				)
+			),
 			results.failed && unavailable(system, 'Couldn’t search notes', 'Retry', screen.retry).key('failed'),
 			results.loading && system.Progress<never>().key('searching'),
 			!results.loading &&
 				!results.failed &&
 				Array.isReadonlyArrayEmpty(results.rows) &&
+				Array.isReadonlyArrayEmpty(results.tags) &&
 				text('No notes match', [{$type: 'font', size: 13}, SECONDARY]).key('none'),
 			...noteRows(h, screen, scheme, results.rows)
 		]

@@ -65,8 +65,8 @@ export function Header(h: WebHost, screen: StashScreen, options: {figures: reado
 	})
 }
 
-// A note's row: its picture, title, and where and when it was saved; it opens the original post in a new tab.
-export function noteRows(h: WebHost, screen: StashScreen, rows: readonly ReturnType<typeof noteRow>[]) {
+// A note's row, under its parent at a depth: its picture, title, and where and when it was saved; it opens the original post in a new tab.
+export function noteRows(h: WebHost, screen: StashScreen, rows: readonly ReturnType<typeof noteRow>[], depth?: number) {
 	return Array.map(rows, row =>
 		components.row(h, {
 			active: false,
@@ -74,6 +74,7 @@ export function noteRows(h: WebHost, screen: StashScreen, rows: readonly ReturnT
 				tint: colors.secondary,
 				...Option.match(row.picture, {onNone: () => ({symbol: 'globe'}), onSome: source => ({source})})
 			}),
+			depth,
 			item: {id: row.id, line: row.line, title: row.title},
 			...Option.match(row.link, {onNone: () => ({}), onSome: link => ({href: link, select: screen.openNote})})
 		})
@@ -122,11 +123,24 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 	if (screen.home.results !== undefined) {
 		return BoardPage(h, header, [
 			...notices,
+			// The pages of the tags the search names come before the notes it finds, in one list.
+			...sectionRows<WebHost, WebLeaf, View.Content<never>>(h, components, 'results', '', [
+				...Array.map(screen.home.results.tags, match =>
+					components.row(h, {
+						active: false,
+						cover: LogoTile(h, {symbol: 'note.text', tint: colors.secondary}),
+						href: StashRoute.Tag.href({params: {tag: match.tag}, search: {range: screen.home.range}}),
+						item: {id: `tag:${match.tag}`, line: match.line, title: `#${match.tag}`},
+						select: (el, event) => screen.openTag(el, event, match.tag)
+					})
+				),
+				...noteRows(h, screen, screen.home.results.rows)
+			]),
 			screen.home.results.loading && h.progress.key('searching').attr('aria-label', 'Searching notes'),
 			!screen.home.results.loading &&
 				Array.isReadonlyArrayEmpty(screen.home.results.rows) &&
-				BoardNote(h, 'none', 'No notes match'),
-			...noteRows(h, screen, screen.home.results.rows)
+				Array.isReadonlyArrayEmpty(screen.home.results.tags) &&
+				BoardNote(h, 'none', 'No notes match')
 		])
 	}
 	if (screen.home.loading && Array.isReadonlyArrayEmpty(screen.home.notes)) {

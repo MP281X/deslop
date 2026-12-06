@@ -37,6 +37,7 @@ import {
 	noteRow,
 	readShare,
 	readingCount,
+	tagMatches,
 	valueOf
 } from '#home/screen.ts'
 import {NoteId, TagName} from '#notes/contract.ts'
@@ -82,6 +83,8 @@ const Screen = Component.define({
 			'failed'
 		)
 		return {
+			// A rule's citation lists the notes it cites, or hides them again.
+			cite: p.part((el, event: string, key: string) => el.on(event, Message.Cite({key}))),
 			clearSearch: p.part((el, event: string) => el.on(event, Message.ClearSearch())),
 			failed,
 			home: {
@@ -98,7 +101,8 @@ const Screen = Component.define({
 					onFalse: () => ({
 						failed: Option.contains(readState([model.search.result]), 'failed'),
 						loading: AsyncResult.isInitial(model.search.result),
-						rows: Array.map(valueOf(model.search.result), note => noteRow(note, now))
+						rows: Array.map(valueOf(model.search.result), note => noteRow(note, now)),
+						tags: tagMatches(notes, query)
 					}),
 					onTrue: Function.constUndefined
 				})
@@ -147,7 +151,9 @@ const Screen = Component.define({
 			stale:
 				isSavedRead(model.notes) || (AsyncResult.isFailure(model.notes) && Option.isNone(blockingFailure(model.notes))),
 			tag: Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(tag), found => tagPage(AsyncResult.value(model.page), notes, found, now))
+				Option.map(Option.fromUndefinedOr(tag), found =>
+					tagPage(AsyncResult.value(model.page), notes, found, now, model.citing)
+				)
 			),
 			toolbar: {
 				actions: [{disabled: model.pending, id: 'sign-out', label: 'Sign out'}] satisfies readonly ToolbarAction[],
@@ -234,6 +240,13 @@ const Screen = Component.define({
 				)
 			)
 		},
+		Cite: ($, input) =>
+			$.evolve({
+				citing: Boolean.match($.model.citing === input.key, {
+					onFalse: Function.constant(input.key),
+					onTrue: Function.constUndefined
+				})
+			}),
 		ClearSearch: $ => $.set(changeSearch($.model, '')),
 		ClipboardAccepted: ($, input) =>
 			start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: input.input})),
@@ -263,11 +276,10 @@ const Screen = Component.define({
 		},
 		Refused: ($, input) => $.evolve({refused: input.refused}),
 		Route: ($, input) => {
+			const same = tagOf(input.route) === tagOf($.model.route)
 			const next = $.evolve({
-				page: Boolean.match(tagOf(input.route) === tagOf($.model.route), {
-					onFalse: () => AsyncResult.initial(),
-					onTrue: () => $.model.page
-				}),
+				citing: Boolean.match(same, {onFalse: Function.constUndefined, onTrue: () => $.model.citing}),
+				page: Boolean.match(same, {onFalse: () => AsyncResult.initial(), onTrue: () => $.model.page}),
 				route: input.route
 			})
 			return slide(next, isTag, $.model.route, input.route)

@@ -153,7 +153,8 @@ private enum StashPhotos {
 private actor PendingShares {
   private var settling = false
 
-  // No answer means iOS may still be sending. Accepted shares are let go; refused ones stay, with why, for Retry.
+  // No answer means iOS may still be sending. Accepted shares are let go; a refusal stays, with why, for Retry, and any
+  // other failure is sent again and stays for Retry while it still fails.
   func settle() async throws -> [[String: String]] {
     guard !settling else { return [] }
     settling = true
@@ -174,13 +175,17 @@ private actor PendingShares {
       } else {
         let queued = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
         if recorded == nil, now.timeIntervalSince(queued) < 86_400 { continue }
-        guard let sent = try? await Self.send(body, route: route, store: store) else { continue }
-        answer = sent
+        do {
+          answer = try await Self.send(body, route: route, store: store)
+        } catch {
+          refused.append(Self.waiting(body, message: ShareAnswer.unreachable))
+          continue
+        }
       }
       if answer.accepted {
         Self.remove(body)
-      } else if answer.final {
-        refused.append(Self.refusal(body, answer))
+      } else {
+        refused.append(Self.waiting(body, message: answer.reason))
       }
     }
     return refused
@@ -194,15 +199,17 @@ private actor PendingShares {
         .first(where: { FileManager.default.fileExists(atPath: $0.path) }),
       let route = Self.route(for: body)
     else { return }
-    let answer = try await Self.send(body, route: route, store: store)
+    let answer: ShareAnswer
+    do {
+      answer = try await Self.send(body, route: route, store: store)
+    } catch {
+      throw NSError(domain: "Stash", code: 0, userInfo: [NSLocalizedDescriptionKey: ShareAnswer.unreachable])
+    }
     if answer.accepted {
       Self.remove(body)
       return
     }
-    let message = answer.message.trimmingCharacters(in: .whitespacesAndNewlines)
-    throw NSError(domain: "Stash", code: answer.status, userInfo: [
-      NSLocalizedDescriptionKey: message.isEmpty ? "Stash refused the share (HTTP \(answer.status))." : message
-    ])
+    throw NSError(domain: "Stash", code: answer.status, userInfo: [NSLocalizedDescriptionKey: answer.reason])
   }
 
   private static func send(_ body: URL, route: (path: String, type: String), store: ShareStore) async throws
@@ -226,16 +233,11 @@ private actor PendingShares {
     let text: String
   }
 
-  private static func refusal(_ body: URL, _ answer: ShareAnswer) -> [String: String] {
-    let message = answer.message.trimmingCharacters(in: .whitespacesAndNewlines)
+  private static func waiting(_ body: URL, message: String) -> [String: String] {
     let text =
       body.pathExtension == "json"
       ? ((try? JSONDecoder().decode(Queued.self, from: Data(contentsOf: body)))?.text ?? "Shared text") : "Photo"
-    return [
-      "id": body.deletingPathExtension().lastPathComponent,
-      "message": message.isEmpty ? "Stash refused the share (HTTP \(answer.status))." : message,
-      "text": text,
-    ]
+    return ["id": body.deletingPathExtension().lastPathComponent, "message": message, "text": text]
   }
 
   private static func route(for body: URL) -> (path: String, type: String)? {

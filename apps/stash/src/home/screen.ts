@@ -31,6 +31,7 @@ import {Action, Refused, StashRoute} from '#reads'
 import {NoteItem, NotesError, Page, RuleChange} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import {CaptureOffer, Clipboard, coverPath, openTarget, sourceLabelOf} from '#notes/shared.ts'
+import {tagSpelling} from '#rules/shared.ts'
 
 // How many bars each range draws: a slot per minute, five minutes, hour or day.
 const SLOTS: Record<TimeFrame, {readonly count: number; readonly days: boolean}> = {
@@ -53,10 +54,11 @@ const ReadFailure = Schema.Union([
 ])
 const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
 
-// What the screen keeps: the reads, the search typed, the saves the share extension could not hand over, and what the last action said.
+// What the screen keeps: the reads, the search typed, the rule whose cited notes are listed, the saves the share extension could not hand over, and what the last action said.
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
+	citing: Schema.UndefinedOr(Schema.String),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
 	hasListBehind: Schema.Boolean,
 	notes: ReadNotes,
@@ -73,6 +75,7 @@ export const Message = UiSchema.TaggedEnum({
 	Account: {result: Model.fields.account},
 	Back: {},
 	Choose: {id: Schema.String},
+	Cite: {key: Schema.String},
 	ClearSearch: {},
 	ClipboardAccepted: {input: Clipboard},
 	Dropped: {offer: CaptureOffer},
@@ -94,6 +97,7 @@ export const Message = UiSchema.TaggedEnum({
 export function initialModel(route: StashRoute): Model {
 	return {
 		account: AsyncResult.initial(),
+		citing: undefined,
 		feed: AsyncResult.initial(),
 		hasListBehind: false,
 		notes: AsyncResult.initial(),
@@ -258,6 +262,31 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		status: note.status,
 		title: note.title
 	}
+}
+
+// The tags a search names, whose pages lead its results: `#engineering` and `engineering` both find engineering's page, the tag spelled as typed first, then the busiest.
+export function tagMatches(notes: readonly NoteItem[], query: string) {
+	const spelled = tagSpelling(query)
+	if (String.isEmpty(spelled)) return []
+	return pipe(
+		notes,
+		Array.flatMap(note => note.tags),
+		Array.filter(String.includes(spelled)),
+		Array.groupBy(Function.identity),
+		Record.values,
+		Array.map(found => ({count: found.length, tag: Array.headNonEmpty(found)})),
+		Array.sort(
+			pipe(
+				Order.Boolean,
+				Order.mapInput((match: {readonly count: number; readonly tag: TagName}) => match.tag === spelled),
+				Order.combine(
+					Order.mapInput(Order.Number, (match: {readonly count: number; readonly tag: TagName}) => match.count)
+				),
+				Order.flip
+			)
+		),
+		Array.map(match => ({line: `${countOf(match.count)} notes`, tag: match.tag}))
+	)
 }
 
 // The share of notes read whole, which the rail's ring shows while the old notes are read again.

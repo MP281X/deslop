@@ -55,7 +55,7 @@ export function tagOf(route: StashRoute) {
 	})
 }
 
-// A save the share extension sent that Stash refused, waiting for Retry.
+// A save the share extension sent that Stash refused or couldn’t take, waiting for Retry.
 export type Refused = typeof Refused.Type
 export const Refused = Schema.Struct({id: Schema.String, message: Schema.String, text: Schema.String})
 
@@ -129,7 +129,7 @@ export class Device extends Context.Service<
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
 		readonly paste: Effect.Effect<Clipboard, NotesError>
 		readonly savePhoto: (id: NoteId, jpeg: string) => Effect.Effect<boolean | void, NotesError>
-		// The saves Stash refused, after the ones it took are let go.
+		// The saves Stash refused or couldn’t take, after the ones it took are let go.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
 		readonly retryShare: (id: string) => Effect.Effect<void, NotesError>
 		readonly saved: Effect.Effect<void>
@@ -211,7 +211,7 @@ export class ReadPaste extends Command.Service<ReadPaste>()('Stash/ReadPaste', {
 	)
 }
 
-// The saves the share extension queued, once the account answers: the refused ones stay for Retry.
+// The saves the share extension queued, once the account answers: the failed ones stay for Retry.
 export class Settle extends Command.Service<Settle>()('Stash/Settle', {args: {}, success: Schema.Array(Refused)}) {
 	static readonly layer = this.toLayer(
 		Effect.map(services, use =>

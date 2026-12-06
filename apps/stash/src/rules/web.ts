@@ -1,8 +1,9 @@
-import {Array, Boolean, Function} from 'effect'
+import {Array, Boolean, Function, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {sectionRows} from '@deslop/components/components'
+import type {RowOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {BoardNote, BoardPage} from '@deslop/components/web/board'
 import {countOf} from '@deslop/runtime/shared/format'
@@ -50,12 +51,22 @@ export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
 						components,
 						`heading:${heading.heading}`,
 						heading.heading,
-						Array.map(heading.rules, (rule, index) =>
+						Array.flatMap(heading.rules, rule => [
+							// A citation of one note opens its original post in a new tab; of several, it lists them under the rule.
 							components.row(h, {
 								active: false,
-								item: {id: `${heading.heading}:${index}`, line: '', title: rule.rule, trailing: `[${rule.cited}]`}
-							})
-						)
+								item: {id: rule.key, line: '', title: rule.rule, trailing: `[${rule.cited.length}]`},
+								...Option.match(rule.post, {
+									onNone: () =>
+										Boolean.match(rule.cited.length > 1, {onFalse: () => ({}), onTrue: () => ({select: screen.cite})}),
+									onSome: post =>
+										({href: post.link, select: (el, event) => screen.openNote(el, event, post.id)}) satisfies Partial<
+											RowOptions<never>
+										>
+								})
+							}),
+							...Boolean.match(rule.open, {onFalse: Array.empty, onTrue: () => noteRows(h, screen, rule.cited, 1)})
+						])
 					)
 				)
 			),
