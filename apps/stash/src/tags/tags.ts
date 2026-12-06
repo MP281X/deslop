@@ -1,8 +1,8 @@
-import {Array, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, HashSet, Option, Record, Result, Schema, String, Struct, pipe} from 'effect'
 
 import {plainText} from '#notes/content.ts'
 import {Organization} from '#notes/contract.ts'
-import type {TagName} from '#notes/contract.ts'
+import type {NoteId, TagName} from '#notes/contract.ts'
 
 function label(tag: string) {
 	return pipe(
@@ -30,6 +30,7 @@ export type ProviderOrganization = typeof ProviderOrganization.Type
 export const ProviderOrganization = Schema.Struct({
 	...Organization.fields,
 	definitions: Schema.Array(Schema.Struct({definition: Schema.String, tag: Schema.String})),
+	lessons: Schema.Array(Schema.Struct({heading: Schema.String, rule: Schema.String})),
 	tags: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(3))
 })
 
@@ -41,6 +42,7 @@ export function normalizeOrganization(found: ProviderOrganization) {
 			Array.map(item => ({definition: plainText(item.definition), tag: label(item.tag)})),
 			Array.filter(item => String.isNonEmpty(tagKey(item.tag)))
 		),
+		lessons: Array.take(found.lessons, 6),
 		tags: pipe(
 			found.tags,
 			Array.map(label),
@@ -75,4 +77,16 @@ export function reconcileOrganization(organization: Organization, inUse: readonl
 			name
 		}))
 	}
+}
+
+// The rules a page answer gave, each citing only the notes the page knows, in their order; a rule left citing none is dropped.
+export function cited<R extends {readonly notes: readonly string[]}>(rules: readonly R[], ids: readonly NoteId[]) {
+	return Array.filterMap(rules, rule => {
+		const named = HashSet.fromIterable(rule.notes)
+		return pipe(
+			ids,
+			Array.filter(id => HashSet.has(named, id)),
+			Array.match({onEmpty: () => Result.failVoid, onNonEmpty: notes => Result.succeed({...rule, notes})})
+		)
+	})
 }

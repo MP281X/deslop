@@ -1,6 +1,7 @@
 import {Array, Effect, Option, Schema, String, pipe} from 'effect'
 
 import {GitHubComment, GitHubIssue, GitHubReadme, GitHubRepo} from './contract.ts'
+import {replaceMatches} from './document.ts'
 import {timeLimit, api, attempt, follow, decode} from './http.ts'
 
 import {Extraction, NotesError} from '#notes/contract.ts'
@@ -24,7 +25,6 @@ const issue = Effect.fnUntraced(function* (url: URL, repository: string, number:
 	return Extraction.make({
 		author: Option.some(found.user.login),
 		image: Option.some(`https://opengraph.githubassets.com/1/${repository}/issues/${number}`),
-		slides: Option.none(),
 		text: pipe(
 			[found, ...comments],
 			Array.map(post => Option.map(post.body, body => `**${post.user.login}**: ${body}`)),
@@ -48,14 +48,21 @@ const repositoryReadme = Effect.fnUntraced(function* (name: string) {
 		Effect.mapError(() => NotesError.make({message: `The README answered with status ${readmeResponse.status}.`}))
 	)
 
+	const source = (yield* Effect.mapError(Schema.decodeEffect(Schema.fromJsonString(GitHubReadme))(body), cause =>
+		NotesError.make({cause, message: 'The README metadata could not be read.'})
+	)).download_url
+	// Its pictures and links name files beside it in the repository.
 	return Option.some(
-		(yield* follow(
-			(yield* Effect.mapError(Schema.decodeEffect(Schema.fromJsonString(GitHubReadme))(body), cause =>
-				NotesError.make({cause, message: 'The README metadata could not be read.'})
-			)).download_url,
-			api,
-			0
-		)).body
+		replaceMatches((yield* follow(source, api, 0)).body, /(!?\[[^\]]*\]\()([^)\s]+)/gu, groups =>
+			pipe(
+				Option.liftThrowable(() => new URL(groups[2] ?? '', source))(),
+				Option.filter(() => !String.startsWith(groups[2] ?? '', '#')),
+				Option.match({
+					onNone: () => `${groups[1] ?? ''}${groups[2] ?? ''}`,
+					onSome: link => `${groups[1] ?? ''}${link.href}`
+				})
+			)
+		)
 	)
 })
 
@@ -71,7 +78,6 @@ const repository = Effect.fnUntraced(function* (url: URL, name: string) {
 	return Extraction.make({
 		author: Option.some(found.owner.login),
 		image: Option.some(`https://opengraph.githubassets.com/1/${name}`),
-		slides: Option.none(),
 		text: pipe(
 			[
 				found.description,

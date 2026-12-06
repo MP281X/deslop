@@ -1,39 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, Schema} from 'effect'
+import {Option} from 'effect'
 
-import {TagName} from './contract.ts'
-import {
-	Clipboard,
-	captureTarget,
-	captureUrl,
-	composeAttempt,
-	openTarget,
-	pasteAttempt,
-	tagCounts,
-	webLinksOnly
-} from './shared.ts'
-
-it('orders tags by how many notes use them, then by name', () => {
-	assert.deepStrictEqual(
-		tagCounts([
-			{tags: Array.map(['cooking', 'quick meals'], tag => TagName.make(tag))},
-			{tags: Array.map(['cooking', 'history'], tag => TagName.make(tag))}
-		]),
-		[
-			{count: 2, tag: 'cooking'},
-			{count: 1, tag: 'history'},
-			{count: 1, tag: 'quick meals'}
-		]
-	)
-})
-
-it('keeps web links and turns any other destination into its text', () => {
-	assert.strictEqual(
-		webLinksOnly('- [Docs](https://example.com/a) and [call](tel:123), [app](shortcuts://run) <sms:1> <https://x.com>'),
-		'- [Docs](https://example.com/a) and call, app sms:1 <https://x.com>'
-	)
-})
+import {captureTarget, captureUrl, kindOf, openTarget} from './shared.ts'
 
 it('opens the exact saved target independently of the link used to join notes', () => {
 	const first = 'https://youtu.be/USeyDcWyVCc?t=90'
@@ -51,18 +20,14 @@ it('opens the exact saved target independently of the link used to join notes', 
 	assert.deepStrictEqual(openTarget({openUrl: Option.some('file:///etc/passwd'), url: Option.none()}), Option.none())
 })
 
-it('keeps an unchanged draft and id on retry but gives edited or re-authorized drafts a new id', () => {
-	const first = composeAttempt('A draft\n', 1)
-	assert.isTrue(Schema.is(Schema.String.check(Schema.isUUID(4)))(first.id))
-	assert.strictEqual(composeAttempt('A draft\n', 1, first), first)
-	assert.notStrictEqual(composeAttempt('A draft', 1, first).id, first.id)
-	assert.notStrictEqual(composeAttempt('A draft\n', 2, first).id, first.id)
-})
-
-it('binds one paste capture to the original photo and assigns another paste its own id', () => {
-	const jpeg = Clipboard.cases.Photo.make({jpeg: '/9j/'})
-	const first = pasteAttempt(jpeg, 1)
-	assert.isTrue(Schema.is(Schema.String.check(Schema.isUUID(4)))(first.id))
-	assert.deepStrictEqual(first.input, jpeg)
-	assert.notStrictEqual(pasteAttempt(jpeg, 1).id, first.id)
+it('tells a saved photo, each source and a YouTube link apart', () => {
+	assert.deepStrictEqual(
+		[
+			kindOf({file: Option.some('image/jpeg'), source: 'Note', url: Option.none()}),
+			kindOf({file: Option.none(), source: 'TikTok', url: Option.some('https://www.tiktok.com/@a/video/1')}),
+			kindOf({file: Option.none(), source: 'Website', url: Option.some('https://youtu.be/USeyDcWyVCc')}),
+			kindOf({file: Option.none(), source: 'Website', url: Option.some('https://example.com')})
+		],
+		['file', 'tiktok', 'youtube', 'web']
+	)
 })

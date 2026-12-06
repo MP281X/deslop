@@ -25,6 +25,15 @@ const BLOCK_TAGS = [
 
 const BY_SIZE = Order.mapInput(Order.Number, (icon: {href: string; size: number}) => icon.size)
 
+// An icon or tracking pixel names its size in a few pixels.
+function tiny(size?: string) {
+	return pipe(
+		Option.fromUndefinedOr(size),
+		Option.flatMap(Number.parse),
+		Option.exists(pixels => pixels < 48)
+	)
+}
+
 function markdown(
 	$: CheerioAPI,
 	node: ReturnType<ReturnType<CheerioAPI['root']>['contents']>[number],
@@ -54,6 +63,24 @@ function markdown(
 				Match.when('pre', () => `\n\n\`\`\`\n${$(node).text()}\n\`\`\`\n\n`),
 				Match.when('code', () => `\`${text}\``),
 				Match.when('br', Function.constant('\n')),
+				Match.when('img', () =>
+					pipe(
+						Option.fromNullishOr($(node).attr('src') ?? $(node).attr('data-src')),
+						Option.flatMap(Option.liftThrowable(src => new URL(src, base))),
+						Option.filter(
+							link =>
+								(link.protocol === 'https:' || link.protocol === 'http:') &&
+								!String.endsWith(link.pathname, '.svg') &&
+								!tiny($(node).attr('width')) &&
+								!tiny($(node).attr('height'))
+						),
+						Option.match({
+							onNone: Function.constant(''),
+							onSome: link =>
+								`\n\n![${plainText(String.replaceAll($(node).attr('alt') ?? '', /[[\]]/gu, ''))}](${link.href})\n\n`
+						})
+					)
+				),
 				Match.when('tr', () => `\n${text}`),
 				Match.when(
 					name => name === 'td' || name === 'th',
@@ -77,10 +104,18 @@ function markdown(
 	)
 }
 
-// Markdown, so the AI keeps headings, lists and link targets.
+// Markdown with its pictures where the page shows them, so the AI keeps headings, lists, link targets and images.
 export function pageText(html: string, url: URL) {
 	const $ = load(html)
 	$('script, style, noscript, iframe, svg, nav, header, footer, form, aside, button, dialog, template').remove()
+	$('ul, ol, div, section, p, table').each((_, element) => {
+		// A site's menus are short lists of links and little else, wherever the markup puts them.
+		const node = $(element)
+		const links = node.find('a').toArray()
+		const text = String.length(plainText(node.text()))
+		const linked = Number.sumAll(Array.map(links, link => String.length(plainText($(link).text()))))
+		if (links.length >= 4 && text > 0 && linked / text > 0.7 && text / links.length < 40) node.remove()
+	})
 	const description =
 		$('meta[property="og:description"]').attr('content') ?? $('meta[name="description"]').attr('content')
 
@@ -156,7 +191,6 @@ export function pageText(html: string, url: URL) {
 			Option.flatMap(Option.liftThrowable(image => new URL(image, url).href)),
 			Option.orElseSome(() => `https://www.google.com/s2/favicons?domain=${url.hostname}&sz=128`)
 		),
-		slides: Option.none(),
 		text: pipe(
 			[
 				pipe(

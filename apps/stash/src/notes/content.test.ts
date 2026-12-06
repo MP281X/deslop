@@ -1,10 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, Effect, Result, String, pipe} from 'effect'
+import {Array, Boolean, Effect, Option, Result, String, pipe} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
-import {fitPictures, fitText, publicAddress, queryWords} from './content.ts'
+import {fitPictures, fitText, longestSide, publicAddress, queryWords} from './content.ts'
 import {captureUrl} from './shared.ts'
 
 it('maps every share of the same post to one canonical link', () => {
@@ -55,15 +55,21 @@ it('fits the texts into one budget and leaves a short one whole', () => {
 	assert.isAtMost(String.length(fitText('a', String.repeat('字', 200_000)).transcript), 100_020)
 })
 
-function picture(label: string, bytes: number) {
-	return {bytes: new Uint8Array(bytes), label, type: 'image/jpeg' as const}
+// A PNG of the given size whose header names its sides.
+function picture(label: string, bytes: number, side = 1000) {
+	const png = new Uint8Array(bytes)
+	png.set([0x89, 0x50])
+	new DataView(png.buffer).setUint32(16, side)
+	new DataView(png.buffer).setUint32(20, side)
+	return {bytes: png, label, type: 'image/png' as const}
 }
 
-it('keeps pictures in order until they fill the request', () => {
+it('keeps pictures in order until they fill the request, skipping any over 2000 px', () => {
 	assert.deepStrictEqual(
 		Array.map(
 			fitPictures([
 				picture('preview', 1_000_000),
+				picture('wide', 1000, 2400),
 				picture('huge', 5_500_000),
 				picture('slide', 4_000_000),
 				picture('still', 2_000_000)
@@ -71,6 +77,16 @@ it('keeps pictures in order until they fill the request', () => {
 			image => image.label
 		),
 		['preview', 'slide']
+	)
+})
+
+it('reads the longer side of a GIF from its header, and none of a file that is no picture', () => {
+	assert.deepStrictEqual(
+		[
+			longestSide(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x20, 0x03, 0x58, 0x02])),
+			longestSide(new Uint8Array(16))
+		],
+		[Option.some(800), Option.none()]
 	)
 })
 

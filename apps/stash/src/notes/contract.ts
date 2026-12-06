@@ -10,7 +10,7 @@ export class NotesError extends Schema.TaggedError<NotesError>()('NotesError', {
 	message: Schema.String,
 	// Invalid, TooLarge and Removed are final answers to a capture, so a sender never queues it again.
 	reason: Schema.optional(
-		Schema.Literals(['Unreachable', 'UnreadablePhoto', 'Invalid', 'TooLarge', 'Removed', 'ReaderPrivate'])
+		Schema.Literals(['Unreachable', 'UnreadablePhoto', 'Invalid', 'TooLarge', 'Removed', 'ReaderPrivate', 'Model'])
 	)
 }) {}
 
@@ -37,15 +37,15 @@ export const ImageType = Schema.Literals(['image/jpeg', 'image/png', 'image/webp
 export type CoverRevision = typeof CoverRevision.Type
 export const CoverRevision = Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{64})$/u))
 
+// Only a photo arrives as a file; links, videos among them, arrive as text.
 export type FileType = typeof FileType.Type
-export const FileType = Schema.Literals(['application/pdf', 'image/jpeg', 'video/mp4', 'video/quicktime'])
+export const FileType = Schema.Literals(['image/jpeg'])
 
-export const PdfBytes = 20_000_000
+export const unsupportedUpload = NotesError.make({message: 'Share a link, text or a JPEG photo.', reason: 'Invalid'})
 
-export const unsupportedUpload = NotesError.make({
-	message: 'Share a PDF, JPEG photo, or MP4 or QuickTime video.',
-	reason: 'Invalid'
-})
+// A rule a note teaches, under the short heading a page groups it by.
+export type Lesson = typeof Lesson.Type
+export const Lesson = Schema.Struct({heading: Schema.String, rule: Schema.String})
 
 type NoteStatus = typeof NoteStatus.Type
 const NoteStatus = Schema.Literals(['organizing', 'ready', 'failed'])
@@ -57,16 +57,24 @@ export class Note extends Model.Class<Note>('Note')({
 	content: Schema.String,
 	coverRevision: Model.FieldOption(CoverRevision),
 	createdAt: Model.DateTimeInsertFromNumber,
+	// The whole post as Markdown, its pictures inline as `picture:N`, and the pages it led to; absent until read the new way.
+	document: Model.FieldOption(Schema.String),
 	file: Model.FieldOption(FileType),
 	// A capture brings the id its device made, so a retried upload saves one note.
 	id: NoteId,
 	image: Model.FieldOption(ImageType),
 	issue: Model.FieldOption(Schema.String),
+	// The rules the note teaches, which its tags' pages are distilled from.
+	lessons: Model.FieldOption(Schema.fromJsonString(Schema.Array(Lesson))),
 	openUrl: Model.FieldOption(Schema.String),
 	// Receipt time in milliseconds and the id that brought this URL, even if its note joined another.
 	openUrlOrder: Model.FieldOption(Model.Sensitive(Schema.fromJsonString(CaptureOrder))),
+	// When the document was last read whole; the pages take every note read since their last revision.
+	readAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	// Whose AI keys organize the note, so a restart resumes it on their behalf; it never leaves the server.
 	requester: Model.Sensitive(User.fields.id),
+	// Why reading a note saved before documents again found nothing, such as a post that is gone; it keeps what it had.
+	rereadIssue: Model.FieldOption(Schema.String),
 	screenText: Model.FieldOption(Schema.String),
 	source: Source,
 	// A retry can ask for fresh speech without removing the currently saved transcript.
@@ -91,14 +99,22 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	...Struct.omit(Model.fields(Note), [
 		'body',
 		'content',
+		'document',
+		'lessons',
 		'openUrlOrder',
+		'readAt',
 		'requester',
+		'rereadIssue',
 		'screenText',
 		'status',
 		'text',
 		'topics',
 		'transcript'
 	]),
+	// The first picture of the document, the cover of a note not read whole yet.
+	picture: Model.FieldOption(Schema.String),
+	// Whether the note was read whole, so its document and pictures exist.
+	read: Model.BooleanSqlite,
 	status: NoteStatus,
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}
@@ -106,18 +122,6 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 const retirement = {Joined: {into: NoteId}, Missing: {}, Removed: {}}
 export type NoteDestination = typeof NoteDestination.Type
 export const NoteDestination = Schema.TaggedUnion(retirement)
-
-export const SavedTextLimit = 8000
-
-export type NoteDetail = typeof NoteDetail.Type
-export const NoteDetail = Schema.TaggedUnion({
-	Present: {
-		body: Note.json.fields.body,
-		item: NoteItem.json,
-		savedText: Schema.OptionFromOptionalKey(Schema.String.check(Schema.isMaxLength(SavedTextLimit * 2)))
-	},
-	...retirement
-})
 
 export type NotesEvent = typeof NotesEvent.Type
 const NotesEvent = Schema.Struct({
@@ -167,10 +171,27 @@ export const NoteChangeResult = Schema.TaggedUnion({
 
 // A tag and what belongs under it, so the AI reuses tags by meaning; the definition is the first one the tag was given.
 export class Tag extends Model.Class<Tag>('Tag')({
+	// When the tag was made, which its grace before folding counts from.
+	createdAt: Schema.Int,
 	definition: Model.FieldOption(TagDefinition.fields.definition),
-	name: TagName
+	name: TagName,
+	// The read time of the newest note its page has taken.
+	writtenAt: Model.FieldOption(Schema.Int)
 }) {
 	static readonly table = 'tags'
+}
+
+export type NamedTag = typeof NamedTag.Type
+// A tag as the organizer names and defines it.
+export const NamedTag = Schema.Struct(Struct.pick(Tag.fields, ['definition', 'name']))
+
+// A picture of a note's document, by its place there.
+export class NotePicture extends Model.Class<NotePicture>('NotePicture')({
+	noteId: NoteId,
+	position: Schema.Int,
+	type: ImageType
+}) {
+	static readonly table = 'note_pictures'
 }
 
 // A note's tag, at the place the AI gave it.
@@ -183,10 +204,11 @@ export type NotesCursor = typeof NotesCursor.Type
 export const NotesCursor = Schema.Struct(Struct.pick(Note.json.fields, ['createdAt', 'id']))
 
 export type Extraction = typeof Extraction.Type
+// What a link holds, as Markdown with its pictures inline at their web addresses.
 export const Extraction = Schema.Struct({
 	author: Schema.Option(Schema.String),
+	// The picture that stands for the post where its Markdown holds none.
 	image: Schema.Option(Schema.String),
-	slides: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
 	text: Schema.String,
 	title: Schema.String,
 	url: Schema.String,
@@ -195,41 +217,80 @@ export const Extraction = Schema.Struct({
 
 // A tag in use and how many notes carry it, so the AI reuses tags by meaning instead of by name.
 export type TagEntry = typeof TagEntry.Type
-export const TagEntry = Schema.Struct({...Tag.fields, count: Schema.Int})
+export const TagEntry = Schema.Struct({...NamedTag.fields, count: Schema.Int})
 
 export type Organization = typeof Organization.Type
 export const Organization = Schema.Struct({
-	body: Schema.String.check(Schema.isMaxLength(40_000)),
 	definitions: Schema.Array(TagDefinition),
-	screenText: Schema.String,
+	lessons: Schema.Array(Lesson).check(Schema.isMaxLength(6)),
 	summary: Schema.String.check(Schema.isMaxLength(400)),
 	tags: Schema.Array(TagName).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
-	title: Schema.NonEmptyString.check(Schema.isMaxLength(90)),
-	topics: Schema.String.check(Schema.isMaxLength(1000))
+	title: Schema.NonEmptyString.check(Schema.isMaxLength(90))
 })
 
 export type NoteChange = typeof NoteChange.Type
 export const NoteChange = Schema.TaggedUnion({
 	empty: {},
-	extract: {extraction: Schema.Result(Extraction, NotesError)},
 	fail: {issue: Schema.String},
 	image: {image: ImageType, revision: CoverRevision},
 	issue: {issue: Schema.String},
-	// `read` is the saved text the organization was written from.
-	organize: {
-		organization: Schema.Struct(Struct.pick(Organization.fields, ['body', 'screenText', 'summary', 'title', 'topics'])),
-		read: Schema.String
+	// The note read whole: its document replaces what an older read left, which it keeps until then.
+	read: {
+		author: Schema.Option(Schema.String),
+		document: Schema.String,
+		lessons: Schema.Array(Lesson),
+		readAt: Schema.DateTimeUtc,
+		summary: Schema.String,
+		title: Schema.String
 	},
 	remove: {into: Schema.Option(NoteId)},
+	// A note saved before documents whose post could not be read again.
+	reread: {issue: Schema.String},
 	resolve: {url: Schema.String},
 	// Organizing again on behalf of whoever asked, whose keys pay for it.
 	retry: {requester: UserId},
 	share: {capture: Capture, location: Schema.optional(CaptureLocation)},
-	stop: {},
-	video: {
-		content: Schema.Option(Schema.String),
-		transcript: Schema.Option(Schema.Struct({complete: Schema.Boolean, text: Schema.Option(Schema.String)}))
-	}
+	stop: {}
+})
+
+// One rule of a tag's page, and the notes it was distilled from.
+export type Rule = typeof Rule.Type
+export const Rule = Schema.Struct({heading: Schema.String, notes: Schema.Array(NoteId), rule: Schema.String})
+
+export type RuleChangeKind = typeof RuleChangeKind.Type
+export const RuleChangeKind = Schema.Literals(['added', 'changed', 'removed'])
+
+// One change a page revision made to a rule, as the feed lists it.
+export class RuleChange extends Model.Class<RuleChange>('RuleChange')({
+	createdAt: Schema.DateTimeUtcFromMillis,
+	heading: Schema.String,
+	kind: RuleChangeKind,
+	position: Schema.Int,
+	revision: Schema.Int,
+	rule: Schema.String,
+	tag: TagName
+}) {
+	static readonly table = 'rule_changes'
+}
+
+// Every revision of a tag's page stays.
+export class PageRevision extends Model.Class<PageRevision>('PageRevision')({
+	createdAt: Schema.Int,
+	revision: Schema.Int,
+	rules: Schema.fromJsonString(Schema.Array(Rule)),
+	tag: TagName
+}) {
+	static readonly table = 'page_revisions'
+}
+
+// A tag's page as it stands: its rules, newest revision first kept in `page_revisions`.
+export type Page = typeof Page.Type
+export const Page = Schema.Struct({
+	definition: Schema.Option(Schema.String),
+	revision: Schema.Int,
+	rules: Schema.Array(Rule),
+	tag: TagName,
+	updatedAt: Schema.Option(Schema.DateTimeUtcFromMillis)
 })
 
 export const NotesRpcs = RpcGroup.make(
@@ -240,19 +301,9 @@ export const NotesRpcs = RpcGroup.make(
 		stream: true,
 		success: NotesEvent
 	}),
-	Rpc.make('notes.detail', {
-		error: NotesError,
-		payload: Schema.Struct({id: NoteId}),
-		stream: true,
-		success: NoteDetail
-	}),
-	Rpc.make('notes.gallery', {
-		error: NotesError,
-		payload: Schema.Struct({id: NoteId, source: Schema.String}),
-		stream: true,
-		success: Schema.Array(Schema.String)
-	}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: Schema.Boolean}),
-	Rpc.make('notes.regenerate', {error: NotesError, payload: Schema.Struct({id: NoteId})}),
-	Rpc.make('notes.remove', {error: NotesError, payload: Schema.Struct({id: NoteId}), success: Schema.Boolean})
+	Rpc.make('notes.retry', {error: NotesError, payload: Schema.Struct({id: NoteId})}),
+	// The rule changes of the last 30 days, newest first.
+	Rpc.make('pages.feed', {error: NotesError, stream: true, success: Schema.Array(RuleChange.json)}),
+	Rpc.make('pages.page', {error: NotesError, payload: Schema.Struct({tag: TagName}), stream: true, success: Page})
 ).middleware(RpcAuth)

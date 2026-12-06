@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {DateTime, Effect, Layer, Option, pipe} from 'effect'
+import {Effect, Layer, pipe} from 'effect'
 
 // oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The gateway stand-in fails before a provider client is built, so the fetch client only fills the layer's type.
 import {FetchHttpClient} from 'effect/http'
@@ -9,9 +9,6 @@ import {AiGateway, AiUnavailableError} from '@deslop/runtime/server/ai'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {Organizer} from './server.ts'
-
-import {newNote} from '#notes/changes.ts'
-import {Note, NoteId} from '#notes/contract.ts'
 
 const USER = UserId.make('github:1')
 
@@ -22,20 +19,7 @@ it.effect(
 		assert.deepStrictEqual(
 			yield* pipe(
 				Effect.flatMap(Organizer, organizer =>
-					organizer.organize(USER, {
-						document: Option.none(),
-						images: [],
-						note: Note.make({
-							...newNote(
-								USER,
-								{id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02'), text: 'Saved words'},
-								Option.none(),
-								Option.none()
-							),
-							createdAt: DateTime.makeUnsafe(0)
-						}),
-						tags: []
-					})
+					organizer.organize(USER, {document: '# Saved words', pictures: [], tags: []})
 				),
 				// oxlint-disable-next-line effecttsgo/strict-effect-provide -- A test-specific stand-in answers the gateway; the provider client is never built.
 				Effect.provide(

@@ -78,6 +78,8 @@ export type MirrorOptions = {
 	readonly up: readonly MirrorBar[]
 	// The chart's tap, from a component's part.
 	readonly watch?: View.Part<string, [mount: Mount.Issued<MirrorTap, never, unknown, MirrorTap>]>
+	// A chart of one half filling the whole height.
+	readonly whole?: boolean
 }
 
 function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, up: boolean) {
@@ -131,7 +133,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		})
 		.children(
 			half(h, options.up, options.slots, true),
-			half(h, options.down, options.slots, false),
+			options.whole !== true && half(h, options.down, options.slots, false),
 			options.moment !== undefined &&
 				h.input
 					.key('scrub')

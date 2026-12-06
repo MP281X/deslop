@@ -61,7 +61,7 @@ const ICON_SIZE = 18
 const LIST_PANE = 'design-list-pane'
 const FIGURES: Html.Style = {fontFamily: MONO, fontVariantNumeric: 'tabular-nums'}
 
-export {FIGURES, FONT, MONO, ReadStatus, WatchLayout, workbenchStyles}
+export {FIGURES, FONT, MONO, ReadStatus, Search, WatchLayout, workbenchStyles}
 
 export function optionalChild<A, B>(value: A | Absent, draw: (part: A) => B) {
 	if (value === undefined) return undefined

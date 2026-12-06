@@ -1,295 +1,328 @@
 import {
 	Array,
-	Boolean,
+	Context,
 	DateTime,
 	Effect,
+	FileSystem,
 	Function,
-	Number,
+	HashSet,
+	Layer,
 	Option,
 	Path,
-	Ref,
 	Result,
-	Schedule,
-	Struct,
 	Schema,
 	String,
 	pipe
 } from 'effect'
 
-import {Reactivity} from 'effect/reactivity'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
 
-import type {Readable} from './tag.ts'
-import {noteTagger} from './tag.ts'
-
-import type {MediaError, Still} from '#media/contract.ts'
-import {clock} from '#media/media-text.ts'
+import type {Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
-import {commentOf, hasVideo, isVideo, plainText} from '#notes/content.ts'
-import {NoteChange} from '#notes/contract.ts'
-import type {Extraction, FileType, NoteId, Picture, Note} from '#notes/contract.ts'
-import {Runs} from '#notes/runs.ts'
+import {fitPictures, hasVideo} from '#notes/content.ts'
+import {NoteId, NotesError, TagName} from '#notes/contract.ts'
+import type {Image, Note, Organization} from '#notes/contract.ts'
+import {coverName} from '#notes/cover.ts'
 import {Notes} from '#notes/server.ts'
-import {captureTarget, sourceOf} from '#notes/shared.ts'
+import {canonical, captureTarget, sourceOf} from '#notes/shared.ts'
+import {asNotesError} from '#notes/writes.ts'
+import {PictureSource, appended, canonicalOf, linksOf, renumberPictures, section} from '#sources/document.ts'
+import type {Draft, Found, Linked} from '#sources/document.ts'
+import {timeLimit} from '#sources/http.ts'
 import {Sources} from '#sources/server.ts'
+import {Organizer, dollarsOf, nothingSpent, spentBoth} from '#tags/server.ts'
+import type {Spent} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 
-function still(frame: Still) {
-	return {bytes: frame.bytes, label: `Video still at [${clock(frame.seconds)}]`, type: 'image/jpeg'} satisfies Picture
+// A note reads at most this many pages: its own and the ones it leads to.
+const READS = 30
+// Pictures past this many in one note are left as their words.
+const PICTURES = 400
+
+// Where following a note's links stands: its document so far, the pages read last, and what it read and spent.
+type Following = {
+	readonly draft: Draft
+	readonly last: string
+	readonly reads: number
+	readonly seen: HashSet.HashSet<string>
+	readonly spent: Spent
 }
 
-// A restart reuses the saved speech unless the note is still waiting for a replacement.
-function needsTranscript(note: Note) {
-	return note.status === 'refreshing' || Option.isNone(note.transcript)
-}
-
-type TextSource = typeof TextSource.Type
-const TextSource = Schema.Literals(['original', 'extract', 'transcript', 'organized'])
-
-export function* noteReader() {
+function* makeReader() {
+	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const sources = yield* Sources
 	const media = yield* Media
 	const transcripts = yield* Transcripts
 	const notes = yield* Notes
-	const reactivity = yield* Reactivity.Reactivity
-	const runs = yield* Runs
-	const tag = yield* noteTagger
-	// TikTok's preview image links expire within days, so the server keeps the image; a regenerated note keeps its own.
-	const keepPreview = Effect.fnUntraced(function* (note: Note, preview: Extraction['image']) {
-		if (Option.isSome(note.image)) return
-		for (const image of Option.toArray(preview)) yield* notes.storeImage(note.id, yield* sources.image(image))
+	const organizer = yield* Organizer
+	const sql = yield* SqlClient.SqlClient
+	const filedUnder = SqlSchema.findAll({
+		Request: NoteId,
+		Result: Schema.Struct({tag: TagName}),
+		execute: id => sql`SELECT tag FROM note_tags WHERE noteId = ${id} ORDER BY position`
 	})
 
-	// A media failure is logged; one Gateway refused, whose message says what to do, or one that spent the note's budget also leaves its message on the note, so a note that ends with nothing to read says why.
-	function explained(id: NoteId, error: MediaError) {
-		if (error.reason === undefined) return Effect.void
-		return notes.persist(id, NoteChange.cases.issue.make({issue: error.message}))
-	}
-
-	function untranscribed(id: NoteId) {
-		return (error: MediaError) => Effect.andThen(Effect.logWarning('No transcript', error), explained(id, error))
-	}
-
-	function framesOf(id: NoteId, frames: Effect.Effect<Still[], MediaError>) {
-		return Effect.catch(frames, error =>
-			pipe(
-				Effect.logWarning('No video frames', error),
-				Effect.andThen(explained(id, error)),
-				Effect.as(Array.empty<Still>())
-			)
-		)
-	}
-
-	// Read video details and frames, then tag the note; details replace content for non-X links, and for X only when useInfo says the post itself could not be read.
-	const watch = Effect.fnUntraced(function* (
-		userId: UserId,
-		note: Note,
-		input: {slides: Picture[]; url: string; useInfo: boolean; video: string},
-		readable: Readable
-	) {
-		// The transcript and the frames each run yt-dlp, so they run concurrently under the note's one media budget; the transcript is stored as soon as it arrives, and tagging waits for both.
+	// What a video says, with timestamps, and stills to see it by. A video Stash cannot hear fails the read, so a note read again keeps the transcript it had; missing stills leave the rest.
+	const watch = Effect.fnUntraced(function* (userId: UserId, url: string, video: string) {
 		const budget = yield* media.budget
-		const read = pipe(
-			transcripts.read(budget, userId, input.url, Option.some(input.video)),
-			Effect.tapError(error =>
-				Effect.andThen(Effect.logWarning('The video could not be read', error), explained(note.id, error))
-			),
-			Effect.option
-		)
-		const [, frames] = yield* Effect.all(
+		const [details, stills] = yield* Effect.all(
 			[
-				Effect.gen(function* () {
-					const details = Option.getOrUndefined(yield* read)
-					if (details === undefined) {
-						yield* notes.persist(
-							note.id,
-							NoteChange.cases.video.make({content: Option.none(), transcript: Option.none()})
+				pipe(
+					transcripts.read(budget, userId, url, Option.some(video)),
+					Effect.flatMap(found =>
+						Effect.map(
+							found.transcript(() => Effect.void),
+							answer => ({info: found.info, transcript: Option.getOrElse(answer.text, Function.constant(''))})
 						)
-					} else {
-						const content = Option.liftPredicate(
-							details.info,
-							Function.constant(sourceOf(input.url) !== 'X' || input.useInfo)
-						)
-						const title = String.slice(details.title, 0, 120)
-						const transcript = yield* pipe(
-							details.transcript((elapsed, total) =>
-								Effect.andThen(runs.track(note.id, {elapsed, title, total}), reactivity.invalidate(['stashProgress']))
-							),
-							Effect.tapError(untranscribed(note.id)),
-							Effect.option,
-							Effect.when(Effect.succeed(needsTranscript(note))),
-							Effect.map(Option.flatten)
-						)
-						yield* notes.persist(note.id, NoteChange.cases.video.make({content, transcript}))
-					}
-					yield* readable
-				}),
-				framesOf(note.id, media.frames(budget, input.video))
+					),
+					Effect.mapError(cause =>
+						NotesError.make({cause, message: 'Stash could not hear the video.', reason: 'Unreachable'})
+					)
+				),
+				pipe(
+					media.frames(budget, video),
+					Effect.tapError(error => Effect.logWarning('No video stills', error)),
+					Effect.orElseSucceed(Array.empty<Still>)
+				)
 			],
 			{concurrency: 2}
 		)
-		yield* tag(userId, note.id, [...input.slides, ...Array.map(frames, still)], readable)
+		return {...details, stills}
 	}, Effect.scoped)
 
-	const organizeLink = Effect.fnUntraced(function* (userId: UserId, note: Note, link: string, readable: Readable) {
-		const extraction = yield* pipe(
-			sources.extract(
-				link,
-				Option.getOrElse(note.openUrl, () => captureTarget(note.text) ?? link)
-			),
-			Effect.tapError(error => Effect.logWarning('The saved link could not be extracted', error)),
-			Effect.result
-		)
-		yield* notes.change(note.id, NoteChange.cases.extract.make({extraction}))
-		yield* readable
-		for (const page of Option.toArray(Result.getSuccess(extraction))) {
-			yield* Effect.ignore(keepPreview(note, page.image), {log: 'Warn', message: 'The preview image was not kept'})
-		}
-		const slides = yield* pipe(
-			Result.getSuccess(extraction),
-			Option.flatMap(Struct.get('slides')),
-			Option.toArray,
-			Array.flatten,
-			Effect.forEach(
-				Effect.fnUntraced(function* (image, index) {
-					const found = yield* Effect.result(sources.image(image))
-					if (Result.isFailure(found)) {
-						yield* Effect.logWarning('A slide was not read', found.failure)
-						return Option.none()
-					}
-					return Option.some({...found.success, label: `Image ${index + 2}`})
-				}),
-				{concurrency: 4}
-			),
-			Effect.map(Array.getSomes)
-		)
-		// A video site can refuse the page reader and still answer yt-dlp; a read X post names its video or has none.
-		return yield* pipe(
-			extraction,
-			Result.match({
+	// One link through its extractor; a video is watched only for the note's own link, which is worth its time.
+	const readLink = Effect.fnUntraced(function* (userId: UserId, link: string, captured: string, watching: boolean) {
+		const extraction = yield* Effect.result(sources.extract(link, captured))
+		const watched = yield* pipe(
+			Result.match(extraction, {
 				onFailure: () => Option.liftPredicate(link, hasVideo),
 				onSuccess: page =>
 					Option.orElse(page.video, () =>
-						Option.liftPredicate(page.url, Function.constant(hasVideo(page.url) && sourceOf(page.url) !== 'X'))
+						Option.liftPredicate(page.url, () => hasVideo(page.url) && sourceOf(page.url) !== 'X')
 					)
 			}),
+			Option.filter(() => watching),
 			Option.match({
-				onNone: () => tag(userId, note.id, slides, readable),
-				onSome: video =>
-					watch(
-						userId,
-						note,
-						{
-							slides,
-							url: Result.match(extraction, {onFailure: () => link, onSuccess: page => page.url}),
-							useInfo: Result.isFailure(extraction),
-							video
-						},
-						readable
+				onNone: () => Effect.succeedNone,
+				onSome: found =>
+					Effect.asSome(
+						watch(userId, Result.match(extraction, {onFailure: () => link, onSuccess: page => page.url}), found)
 					)
 			})
 		)
-	})
-
-	const resolveLink = Effect.fnUntraced(function* (userId: UserId, id: NoteId, original: string, readable: Readable) {
-		const link = yield* pipe(
-			sources.resolve(original),
-			Effect.retry({
-				schedule: Schedule.recurs(1),
-				// Timeout and a missing redirect may have no reason code.
-				while: error => error.reason === undefined || error.reason === 'Unreachable'
-			}),
-			// Extraction has more time to follow redirects than the resolver.
-			Effect.catch(error => Effect.as(Effect.logWarning('The short link was not resolved', error), original))
-		)
-		return yield* Effect.flatMap(
-			notes.resolved(id, link),
-			Option.match({
-				// A deleted or merged note has nothing left to organize.
-				onNone: () => Effect.void,
-				onSome: note => organizeLink(userId, note, link, readable)
-			})
-		)
-	})
-
-	const organizeFile = Effect.fnUntraced(function* (userId: UserId, note: Note, type: FileType, readable: Readable) {
-		if (!isVideo(type)) return yield* tag(userId, note.id, [], readable)
-		const stored = path.join(notes.directories.files, note.id)
-		const budget = yield* media.budget
-		const [stills] = yield* Effect.all(
-			[
-				Effect.gen(function* () {
-					const frames = yield* framesOf(note.id, media.fileFrames(budget, stored))
-					yield* pipe(
-						Array.head(frames),
-						Option.match({
-							onNone: () => Effect.void,
-							onSome: frame => notes.storeImage(note.id, {bytes: frame.bytes, type: 'image/jpeg'})
-						}),
-						Effect.ignore({log: 'Warn', message: 'The video preview was not kept'})
-					)
-					return frames
+		return yield* Result.match(extraction, {
+			onFailure: error =>
+				Option.match(watched, {
+					onNone: () => Effect.fail(error),
+					onSome: seen =>
+						Effect.succeed<Found>({
+							extraction: {
+								author: Option.none(),
+								image: Option.none(),
+								text: '',
+								title: link,
+								url: canonical(new URL(link)),
+								video: Option.none()
+							},
+							video: Option.some(seen)
+						})
 				}),
-				Boolean.match(needsTranscript(note), {
-					onFalse: () => Effect.void,
-					onTrue: () =>
-						pipe(
-							transcripts.fileTranscript(budget, userId, stored),
-							Effect.tapError(untranscribed(note.id)),
-							Effect.option,
-							Effect.flatMap(transcript =>
-								notes.persist(note.id, NoteChange.cases.video.make({content: Option.none(), transcript}))
-							),
-							Effect.andThen(readable)
+			onSuccess: page => Effect.succeed<Found>({extraction: page, video: watched})
+		})
+	})
+
+	// One round of following: the organizer picks which of the links the last pages name are worth reading, within what is left of the note's reads.
+	const round = Effect.fnUntraced(function* (userId: UserId, title: string, state: Following) {
+		const links = pipe(
+			linksOf(state.last),
+			Array.filter(link => !HashSet.has(state.seen, canonicalOf(link.url))),
+			Array.take(150)
+		)
+		const asked = yield* organizer.choose(userId, {budget: READS - state.reads, links, title})
+		const read = Array.getSomes(
+			yield* Effect.forEach(
+				asked.chosen,
+				(link: Linked) =>
+					pipe(
+						readLink(userId, link.url, link.url, false),
+						timeLimit('1 minute', 'The linked page took too long.'),
+						Effect.tapError(error => Effect.logWarning('A linked page was not read', error)),
+						Effect.option
+					),
+				{concurrency: 6}
+			)
+		)
+		return {
+			draft: Array.reduce(read, state.draft, (current, page) => section(current, page, false)),
+			last: pipe(
+				read,
+				Array.map(page => page.extraction.text),
+				Array.join('\n\n')
+			),
+			reads: state.reads + asked.chosen.length,
+			seen: Array.reduce(asked.chosen, state.seen, (known, link) => HashSet.add(known, canonicalOf(link.url))),
+			spent: spentBoth(state.spent, asked.spent)
+		} satisfies Following
+	})
+
+	// Every picture fetched at full size; one that fails is left as its words.
+	const fetchPictures = Effect.fnUntraced(function* (draft: Draft) {
+		const fetched = yield* pipe(
+			draft.sources,
+			Array.take(PICTURES),
+			Effect.forEach(
+				Effect.fnUntraced(function* (picture: PictureSource) {
+					if (PictureSource.isAnyOf(['Made'])(picture)) {
+						return Option.some<Image>({bytes: picture.bytes, type: picture.type})
+					}
+					return yield* pipe(
+						sources.image(picture.url),
+						Effect.retry({times: 1, while: error => error.reason === 'Unreachable'}),
+						Effect.tapError(error => Effect.logWarning('A picture was not kept', error)),
+						Effect.option
+					)
+				}),
+				{concurrency: 8}
+			)
+		)
+		const numbers = Array.reduce(fetched, {next: 0, out: Array.empty<Option.Option<number>>()}, (state, image) =>
+			Option.match(image, {
+				onNone: () => ({next: state.next, out: [...state.out, Option.none<number>()]}),
+				onSome: () => ({next: state.next + 1, out: [...state.out, Option.some(state.next)]})
+			})
+		).out
+		return {markdown: renumberPictures(draft.markdown, numbers), pictures: Array.getSomes(fetched)}
+	})
+
+	// The note's own words and saved photo, or its link read whole with the pages it leads to.
+	const documentOf = Effect.fnUntraced(function* (note: Note) {
+		const comment = String.trim(note.text)
+		if (Option.isSome(note.file)) {
+			const photo = yield* Effect.mapError(
+				fs.readFile(path.join(notes.directories.images, coverName(note.id, 'original'))),
+				cause => NotesError.make({cause, message: 'The saved photo could not be read.', reason: 'UnreadablePhoto'})
+			)
+			return {
+				author: Option.none<string>(),
+				draft: {
+					markdown: pipe(
+						[comment, '![The saved photo](picture:0)'],
+						Array.filter(String.isNonEmpty),
+						Array.join('\n\n')
+					),
+					sources: [PictureSource.cases.Made.make({bytes: photo, type: 'image/jpeg'})]
+				},
+				spent: nothingSpent
+			}
+		}
+		const link = Option.getOrUndefined(note.url)
+		if (link === undefined) {
+			return {author: Option.none<string>(), draft: appended({markdown: '', sources: []}, comment), spent: nothingSpent}
+		}
+		const main = yield* readLink(
+			note.requester,
+			link,
+			Option.getOrElse(note.openUrl, () => captureTarget(note.text) ?? link),
+			true
+		)
+		const start = section(
+			appended(
+				{markdown: '', sources: []},
+				pipe(
+					Option.liftPredicate(String.trim(String.replaceAll(comment, link, '')), String.isNonEmpty),
+					Option.map(words => `> ${words}`),
+					Option.getOrElse(Function.constant(''))
+				)
+			),
+			main,
+			true
+		)
+		// Two rounds: the links of the post, then the links of the pages it led to.
+		const first = yield* round(note.requester, main.extraction.title, {
+			draft: start,
+			last: start.markdown,
+			reads: 1,
+			seen: HashSet.fromIterable([canonicalOf(link), canonicalOf(main.extraction.url)]),
+			spent: nothingSpent
+		})
+		const followed = yield* round(note.requester, main.extraction.title, first)
+		return {author: main.extraction.author, draft: followed.draft, spent: followed.spent}
+	})
+
+	return {
+		// A link read through the same extractors as a note, its pictures fetched, nothing saved.
+		readUrl: Effect.fn('Notes.readUrl')(function* (userId: UserId, link: string) {
+			const url = yield* Effect.try({
+				catch: cause => NotesError.make({cause, message: 'The link is not a web address.', reason: 'Invalid'}),
+				try: () => new URL(link)
+			})
+			return yield* fetchPictures(
+				section({markdown: '', sources: []}, yield* readLink(userId, url.href, url.href, true), true)
+			)
+		}),
+		// Reads a note whole and files it; nothing of the note changes until every part has succeeded.
+		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note) {
+			const found = yield* documentOf(note)
+			const document = yield* fetchPictures(found.draft)
+			const tags = yield* Effect.mapError(notes.tagEntries(), cause =>
+				NotesError.make({cause, message: 'The tags in use could not be read.'})
+			)
+			const organized: {organization: Organization; spent: Spent} = yield* organizer.organize(note.requester, {
+				document: document.markdown,
+				pictures: fitPictures(
+					Array.map(document.pictures, (picture, position) => ({
+						...picture,
+						label: pipe(
+							Array.fromIterable(String.matchAll(document.markdown, /!\[([^\]]*)\]\(picture:(\d+)\)/gu)),
+							Array.findFirst(match => match[2] === `${position}`),
+							Option.flatMap(match => Option.fromUndefinedOr(match[1])),
+							Option.filter(String.isNonEmpty),
+							Option.getOrElse(() => `Picture ${position + 1}`)
 						)
-				})
-			],
-			{concurrency: 2}
-		)
-		yield* tag(userId, note.id, pipe(stills, Array.drop(1), Array.map(still)), readable)
-	}, Effect.scoped)
-
-	return Effect.fnUntraced(function* (note: Note, fresh: boolean) {
-		const seen = yield* Ref.make(false)
-		const accepted = DateTime.toEpochMillis(note.createdAt)
-		const mark = Effect.fnUntraced(function* (source: TextSource) {
-			if (yield* Ref.getAndSet(seen, true)) return
-			const now = yield* DateTime.now
-			yield* Effect.withSpan(Effect.void, 'Notes.firstReadable', {
-				attributes: {
-					elapsed_ms: Boolean.match(source === 'original', {
-						onFalse: () => Number.max(0, DateTime.toEpochMillis(now) - accepted),
-						onTrue: Function.constant(0)
-					}),
-					source
-				}
+					}))
+				),
+				tags
+			})
+			const spent = spentBoth(found.spent, organized.spent)
+			yield* notes.read(note.id, {
+				author: found.author,
+				document: document.markdown,
+				// A note read again keeps the tags it was filed under; only a new save is filed by the organizer.
+				organization: pipe(
+					yield* asNotesError(filedUnder(note.id)),
+					Array.map(row => row.tag),
+					Array.match({
+						onEmpty: () => organized.organization,
+						onNonEmpty: kept => ({...organized.organization, definitions: [], tags: kept})
+					})
+				),
+				pictures: document.pictures,
+				readAt: yield* DateTime.now
+			})
+			yield* Effect.annotateCurrentSpan({
+				dollars: dollarsOf(spent),
+				inputTokens: spent.input,
+				outputTokens: spent.output,
+				pictures: document.pictures.length
+			})
+			yield* Effect.annotateLogs(Effect.logInfo('Note read whole'), {
+				dollars: dollarsOf(spent).toFixed(4),
+				inputTokens: spent.input,
+				note: note.id,
+				outputTokens: spent.output,
+				pictures: document.pictures.length
 			})
 		})
-		if (fresh && String.isNonEmpty(commentOf(note.text))) yield* mark('original')
-		// Check the committed row, not the provider answer: a removed or empty note is not readable.
-		const readable = Effect.ignore(
-			Effect.gen(function* () {
-				if (!fresh || (yield* Ref.get(seen))) return
-				const saved = Option.getOrUndefined(yield* notes.findNote(note.id))
-				if (saved === undefined) return
-				if (String.isNonEmpty(commentOf(saved.text))) return yield* mark('original')
-				if (String.isNonEmpty(plainText(Option.getOrElse(saved.transcript, Function.constant(''))))) {
-					return yield* mark('transcript')
-				}
-				if (String.isNonEmpty(plainText(saved.content))) return yield* mark('extract')
-				if (String.isNonEmpty(plainText(Option.getOrElse(saved.body, Function.constant(''))))) yield* mark('organized')
-			}),
-			{log: 'Warn', message: 'First readable text could not be measured'}
-		)
-		yield* Option.match(note.file, {
-			onNone: () =>
-				Option.match(note.url, {
-					onNone: () => tag(note.requester, note.id, [], readable),
-					onSome: link => resolveLink(note.requester, note.id, link, readable)
-				}),
-			onSome: type => organizeFile(note.requester, note, type, readable)
-		})
-	})
+	}
+}
+
+// Reads notes whole and links for agents, through the same extractors.
+export class Reader extends Context.Service<
+	Reader,
+	ReturnType<typeof makeReader> extends Generator<unknown, infer Made> ? Made : never
+>()('@deslop/stash/organizing/read/Reader') {
+	static readonly layer = Layer.effect(this, Effect.gen(makeReader))
 }

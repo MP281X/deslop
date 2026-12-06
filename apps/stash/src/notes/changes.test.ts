@@ -37,7 +37,7 @@ it('merges new words from another share while a retried capture stays unchanged'
 	assert.strictEqual(changeNote(NOTE, NoteChange.cases.share.make({capture: CAPTURE}))._tag, 'Unchanged')
 })
 
-it('starts a failed note over for whoever asked and publishes the completed organization', () => {
+it('starts a failed note over for whoever asked and publishes the note read whole', () => {
 	const failed = changeNote(NOTE, NoteChange.cases.fail.make({issue: 'Offline'}))
 	if (!NoteChangeResult.isAnyOf(['Changed'])(failed)) return assert.fail('Expected a failed note')
 	const other = UserId.make('github:2')
@@ -48,74 +48,24 @@ it('starts a failed note over for whoever asked and publishes the completed orga
 	if (!NoteChangeResult.isAnyOf(['Changed'])(retried)) return assert.fail('Expected a retry')
 	assert.deepStrictEqual(
 		[retried.note.status, retried.note.issue, retried.note.requester, retried.note.transcript],
-		['refreshing', Option.none(), other, Option.some('Recovered words.')]
+		['organizing', Option.none(), other, Option.some('Recovered words.')]
 	)
 	const ready = changeNote(
 		Note.make(retried.note),
-		NoteChange.cases.organize.make({
-			organization: {body: 'Recipe', screenText: '', summary: 'Lentil soup', title: 'Soup', topics: 'cooking'},
-			read: 'lentils cumin'
+		NoteChange.cases.read.make({
+			author: Option.none(),
+			document: '# Soup',
+			lessons: [],
+			readAt: DateTime.makeUnsafe(1),
+			summary: 'Lentil soup',
+			title: 'Soup'
 		})
 	)
-	if (!NoteChangeResult.isAnyOf(['Changed'])(ready)) return assert.fail('Expected an organized note')
+	if (!NoteChangeResult.isAnyOf(['Changed'])(ready)) return assert.fail('Expected a read note')
 	assert.deepStrictEqual(
-		[ready.note.status, ready.note.title, ready.note.summary, ready.note.body],
-		['ready', 'Soup', 'Lentil soup', Option.some('Recipe')]
+		[ready.note.status, ready.note.title, ready.note.summary, ready.note.document, ready.note.transcript],
+		['ready', 'Soup', 'Lentil soup', Option.some('# Soup'), Option.none()]
 	)
-})
-
-it('clears saved speech only when the replacement confirms silence', () => {
-	const note = Note.make({
-		...newNote(USER, CAPTURE, Option.none(), Option.some('video/mp4')),
-		createdAt: DateTime.makeUnsafe(0),
-		status: 'refreshing',
-		transcript: Option.some('Previously saved speech.')
-	})
-	const unheard = changeNote(
-		note,
-		NoteChange.cases.video.make({
-			content: Option.none(),
-			transcript: Option.some({complete: false, text: Option.none()})
-		})
-	)
-	const silent = changeNote(
-		note,
-		NoteChange.cases.video.make({
-			content: Option.none(),
-			transcript: Option.some({complete: true, text: Option.none()})
-		})
-	)
-	if (!NoteChangeResult.isAnyOf(['Changed'])(unheard) || !NoteChangeResult.isAnyOf(['Changed'])(silent)) {
-		return assert.fail('Expected both reads to settle the refresh')
-	}
-	assert.deepStrictEqual([unheard.note.transcript, silent.note.transcript], [note.transcript, Option.none()])
-})
-
-it('keeps words shared after the organization read the note under its body', () => {
-	const shared = changeNote(
-		NOTE,
-		NoteChange.cases.share.make({
-			capture: {id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02'), text: 'add the appendix'}
-		})
-	)
-	if (!NoteChangeResult.isAnyOf(['Changed'])(shared)) return assert.fail('Expected a shared note')
-	const ready = changeNote(
-		Note.make(shared.note),
-		NoteChange.cases.organize.make({
-			organization: {body: 'Recipe', screenText: '', summary: 'Lentil soup', title: 'Soup', topics: 'cooking'},
-			read: NOTE.text
-		})
-	)
-	if (!NoteChangeResult.isAnyOf(['Changed'])(ready)) return assert.fail('Expected an organized note')
-	assert.deepStrictEqual(ready.note.body, Option.some('Recipe\n> add the appendix'))
-	const later = changeNote(
-		Note.make(ready.note),
-		NoteChange.cases.share.make({
-			capture: {id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c03'), text: 'served cold'}
-		})
-	)
-	if (!NoteChangeResult.isAnyOf(['Changed'])(later)) return assert.fail('Expected a shared note')
-	assert.deepStrictEqual(later.note.body, Option.some('Recipe\n> add the appendix\n> served cold'))
 })
 
 function emptied(note: Note) {
@@ -126,19 +76,19 @@ function emptied(note: Note) {
 
 it('says a note with a file has nothing to read in the file, a link nothing at the link, and keeps a cause already found', () => {
 	const created = {createdAt: DateTime.makeUnsafe(0)}
-	const file = Note.make({...newNote(USER, CAPTURE, Option.none(), Option.some('video/mp4')), ...created})
+	const file = Note.make({...newNote(USER, CAPTURE, Option.none(), Option.some('image/jpeg')), ...created})
 	const link = Note.make({
 		...newNote(USER, CAPTURE, Option.some('https://example.com/article'), Option.none()),
 		...created
 	})
-	const explained = changeNote(file, NoteChange.cases.issue.make({issue: 'ffprobe exceeded its time limit'}))
+	const explained = changeNote(file, NoteChange.cases.issue.make({issue: 'The photo could not be decoded'}))
 	if (!NoteChangeResult.isAnyOf(['Changed'])(explained)) return assert.fail('Expected an explained note')
 	assert.deepStrictEqual(
 		[emptied(file).issue, emptied(link).issue, emptied(Note.make(explained.note)).issue],
 		[
 			Option.some('Nothing to read in this file.'),
 			Option.some('Nothing to read at this link.'),
-			Option.some('ffprobe exceeded its time limit')
+			Option.some('The photo could not be decoded')
 		]
 	)
 })

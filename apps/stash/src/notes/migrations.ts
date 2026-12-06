@@ -1,4 +1,4 @@
-import {Effect, Layer, Schema} from 'effect'
+import {Clock, Effect, Layer, Record, Schema} from 'effect'
 
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import type {Statement} from 'effect/sql'
@@ -6,6 +6,66 @@ import type {Statement} from 'effect/sql'
 import {searchable} from './content.ts'
 
 const NOTE_UPDATE = {event: 'UPDATE', note: 'new.id', table: 'notes', trigger: 'notes_update'}
+
+// The tags every note starts from, each with what belongs under it.
+const SEEDED = {
+	'ai-coding': 'Coding with AI assistants and agents: workflows, tools, MCP, reviews and automation around them.',
+	'ai-models': 'AI models and the apps and APIs that serve them: releases, comparisons, costs and limits.',
+	color: 'Colour palettes, contrast and how to pick and pair colours in interfaces.',
+	'design-trends': 'Visual styles in fashion, such as liquid glass, bento grids and big type, and examples of them.',
+	'design-workflow': 'How designers work: tools, handoff, mockups and process.',
+	engineering:
+		'Building software without AI at its centre: languages, testing, databases, performance, security and hosting.',
+	'generative-art': 'Art made with code or AI image tools, and the styles and prompts behind it.',
+	growth: 'Getting users and income: marketing, SEO, social media, e-commerce, careers and behaviour design.',
+	interface: 'Interface and web design: layout, components, spacing, pricing pages, accessibility and patterns.',
+	prompting: 'Writing prompts and instructions for AI models.',
+	typography: 'Typefaces, pairing and setting type.'
+} as const
+
+// Where each tag of the first organizer goes among the seeded tags.
+const FOLDED = {
+	'access-control': 'engineering',
+	accessibility: 'interface',
+	'ai-agents': 'ai-coding',
+	'ai-assistant-apps': 'ai-models',
+	'ai-coding': 'ai-coding',
+	'ai-models': 'ai-models',
+	'ai-observability': 'ai-coding',
+	'anime-manga': 'generative-art',
+	'behavioral-design': 'growth',
+	'cloud-hosting': 'engineering',
+	'code-review': 'ai-coding',
+	'color-palettes': 'color',
+	databases: 'engineering',
+	'design-trends': 'design-trends',
+	'design-workflow': 'design-workflow',
+	'distributed-systems': 'engineering',
+	ecommerce: 'growth',
+	'email-marketing': 'growth',
+	'formal-verification': 'engineering',
+	'game-development': 'engineering',
+	'generative-art': 'generative-art',
+	'job-search': 'growth',
+	'llm-apis': 'ai-models',
+	'macos-apps': 'interface',
+	mcp: 'ai-coding',
+	performance: 'engineering',
+	'programming-techniques': 'engineering',
+	'prompt-writing': 'prompting',
+	security: 'engineering',
+	seo: 'growth',
+	'social-media': 'growth',
+	'startup-growth': 'growth',
+	testing: 'engineering',
+	travel: 'growth',
+	typescript: 'engineering',
+	typography: 'typography',
+	'ui-design': 'interface',
+	'voice-input': 'ai-models',
+	'web-design': 'interface',
+	'workflow-automation': 'ai-coding'
+}
 
 // The search row of each note the condition selects, from its texts and tags as `searchable` spells them, so the index and a query fold text alike.
 export const indexNotes = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, condition: Statement.Fragment) {
@@ -15,7 +75,7 @@ export const indexNotes = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 			Result: Schema.Struct({rowid: Schema.Int, tags: Schema.String, text: Schema.String}),
 			execute: () => sql`
 			SELECT rowid,
-				concat_ws(' ', title, summary, author, text, content, topics, body, screenText, transcript, url) AS text,
+				concat_ws(' ', title, summary, author, text, content, topics, body, screenText, transcript, url, document) AS text,
 				coalesce((SELECT group_concat(tag, ' ') FROM note_tags WHERE noteId = notes.id), '') AS tags
 			FROM notes WHERE ${condition}
 		`
@@ -134,8 +194,8 @@ export const migrations = Layer.effectDiscard(
 					change => Effect.andThen(sql`DROP TRIGGER ${sql(change.trigger)}`, recordChange(sql, change)),
 					{concurrency: 1, discard: true}
 				)
+				// 0008 writes every search row again once the later columns exist.
 				yield* sql`DELETE FROM note_search`
-				yield* indexNotes(sql, sql`1 = 1`)
 			}),
 			'0005_cover_revision': Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient
@@ -149,6 +209,75 @@ export const migrations = Layer.effectDiscard(
 				const sql = yield* SqlClient.SqlClient
 				yield* sql`ALTER TABLE notes ADD COLUMN openUrl TEXT`
 				yield* sql`ALTER TABLE notes ADD COLUMN openUrlOrder TEXT`
+			}),
+			// Each note becomes one document with its pictures, and each tag a page of rules whose revisions stay.
+			'0007_documents_pages': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`ALTER TABLE notes ADD COLUMN document TEXT`
+				yield* sql`ALTER TABLE notes ADD COLUMN lessons TEXT`
+				yield* sql`ALTER TABLE notes ADD COLUMN readAt INTEGER`
+				yield* sql`ALTER TABLE notes ADD COLUMN rereadIssue TEXT`
+				yield* sql`
+					CREATE TABLE note_pictures (
+						noteId TEXT NOT NULL REFERENCES notes (id) ON DELETE CASCADE,
+						position INTEGER NOT NULL,
+						type TEXT NOT NULL,
+						PRIMARY KEY (noteId, position)
+					) STRICT, WITHOUT ROWID
+				`
+				yield* sql`ALTER TABLE tags ADD COLUMN createdAt INTEGER NOT NULL DEFAULT 0`
+				yield* sql`ALTER TABLE tags ADD COLUMN writtenAt INTEGER`
+				yield* sql`
+					CREATE TABLE page_revisions (
+						tag TEXT NOT NULL,
+						revision INTEGER NOT NULL,
+						createdAt INTEGER NOT NULL,
+						rules TEXT NOT NULL,
+						PRIMARY KEY (tag, revision)
+					) STRICT, WITHOUT ROWID
+				`
+				yield* sql`
+					CREATE TABLE rule_changes (
+						tag TEXT NOT NULL,
+						revision INTEGER NOT NULL,
+						position INTEGER NOT NULL,
+						createdAt INTEGER NOT NULL,
+						kind TEXT NOT NULL,
+						heading TEXT NOT NULL,
+						rule TEXT NOT NULL,
+						PRIMARY KEY (tag, revision, position)
+					) STRICT, WITHOUT ROWID
+				`
+				yield* sql`CREATE INDEX rule_changes_by_time ON rule_changes (createdAt)`
+			}),
+			// The organizer's 40 tags fold into one set of mid-sized ones; a note keeps the first place its old tags gave each.
+			'0008_seeded_tags': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				const now = yield* Clock.currentTimeMillis
+				yield* sql`CREATE TEMP TABLE folded (old TEXT PRIMARY KEY, tag TEXT NOT NULL)`
+				yield* Effect.forEach(
+					Record.toEntries(FOLDED),
+					entry => sql`INSERT INTO folded (old, tag) VALUES (${entry[0]}, ${entry[1]})`,
+					{concurrency: 1, discard: true}
+				)
+				yield* Effect.forEach(
+					Record.toEntries(SEEDED),
+					entry =>
+						sql`INSERT INTO tags (name, definition, createdAt) VALUES (${entry[0]}, ${entry[1]}, ${now})
+							ON CONFLICT (name) DO UPDATE SET definition = excluded.definition, createdAt = excluded.createdAt`,
+					{concurrency: 1, discard: true}
+				)
+				yield* sql`CREATE TEMP TABLE kept AS
+					SELECT noteId, coalesce(folded.tag, note_tags.tag) AS tag, min(position) AS position
+					FROM note_tags LEFT JOIN folded ON folded.old = note_tags.tag
+					GROUP BY noteId, coalesce(folded.tag, note_tags.tag)`
+				yield* sql`DELETE FROM note_tags`
+				yield* sql`INSERT INTO note_tags (noteId, tag, position) SELECT noteId, tag, position FROM kept`
+				yield* sql`DELETE FROM tags WHERE name NOT IN (SELECT tag FROM note_tags) AND name NOT IN (SELECT tag FROM folded)`
+				yield* sql`DELETE FROM tags WHERE name IN (SELECT old FROM folded WHERE old != tag)`
+				yield* sql`DROP TABLE folded`
+				yield* sql`DROP TABLE kept`
+				yield* indexNotes(sql, sql`1 = 1`)
 			})
 		}),
 		table: 'notes_migrations'

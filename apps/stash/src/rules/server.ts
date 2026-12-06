@@ -1,0 +1,327 @@
+import {
+	Array,
+	Clock,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Layer,
+	Number,
+	Option,
+	Queue,
+	Record,
+	Schema,
+	Stream,
+	Struct,
+	pipe
+} from 'effect'
+
+import {Reactivity} from 'effect/reactivity'
+import {SqlClient, SqlSchema} from 'effect/sql'
+
+import {UserId} from '@deslop/runtime/shared/auth'
+
+import {FOLD_GRACE_DAYS, FOLD_UNDER, SPLIT_ABOVE, pageMarkdown, ruleChanges, tagSpelling} from './shared.ts'
+
+import {Lesson, NoteId, NotesError, Page, Rule, RuleChange, RuleChangeKind, TagEntry, TagName} from '#notes/contract.ts'
+import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
+import {Organizer} from '#tags/server.ts'
+
+declare module 'effect/reactivity/Reactivity' {
+	interface Keys {
+		readonly pages: never
+	}
+}
+
+type Revision = typeof Revision.Type
+const Revision = Schema.Struct({
+	createdAt: Schema.DateTimeUtcFromMillis,
+	revision: Schema.Int,
+	rules: Schema.fromJsonString(Schema.Array(Rule))
+})
+
+type TagRow = typeof TagRow.Type
+const TagRow = Schema.Struct({
+	...TagEntry.fields,
+	createdAt: Schema.Int,
+	newest: Schema.NullOr(Schema.Int),
+	writtenAt: Schema.NullOr(Schema.Int)
+})
+
+// The pages of rules each tag keeps, rewritten from the lessons of the notes read since their last revision; every revision stays, and the feed is what each one changed.
+export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/Pages', {
+	make: Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		const organizer = yield* Organizer
+		const signals = yield* Queue.sliding<void>(1)
+
+		const listTags = SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: TagRow,
+			execute: () => sql`
+				SELECT tags.name, tags.definition, tags.createdAt, tags.writtenAt, count(*) AS count, max(notes.readAt) AS newest
+				FROM tags JOIN note_tags ON note_tags.tag = tags.name JOIN notes ON notes.id = note_tags.noteId
+				GROUP BY tags.name ORDER BY count DESC, tags.name
+			`
+		})
+		const latest = SqlSchema.findOneOption({
+			Request: TagName,
+			Result: Revision,
+			execute: tag =>
+				sql`SELECT createdAt, revision, rules FROM page_revisions WHERE tag = ${tag} ORDER BY revision DESC LIMIT 1`
+		})
+		const lessonsSince = SqlSchema.findAll({
+			Request: Schema.Struct({since: Schema.Int, tag: TagName}),
+			Result: Schema.Struct({
+				id: NoteId,
+				lessons: Schema.fromJsonString(Schema.Array(Lesson)),
+				readAt: Schema.Int,
+				title: Schema.String
+			}),
+			execute: request => sql`
+				SELECT notes.id, notes.lessons, notes.readAt, notes.title FROM notes JOIN note_tags ON note_tags.noteId = notes.id
+				WHERE note_tags.tag = ${request.tag} AND notes.readAt > ${request.since} AND notes.lessons IS NOT NULL
+				ORDER BY notes.readAt
+			`
+		})
+		const tagNotes = SqlSchema.findAll({
+			Request: TagName,
+			Result: Schema.Struct({
+				id: NoteId,
+				readAt: Schema.NullOr(Schema.Int),
+				summary: Schema.String,
+				title: Schema.String
+			}),
+			execute: tag => sql`
+				SELECT notes.id, notes.readAt, notes.summary, notes.title FROM notes JOIN note_tags ON note_tags.noteId = notes.id
+				WHERE note_tags.tag = ${tag} ORDER BY notes.createdAt DESC
+			`
+		})
+		const payer = SqlSchema.findOneOption({
+			Request: Schema.Void,
+			Result: Schema.Struct({requester: UserId}),
+			execute: () => sql`SELECT requester FROM notes ORDER BY createdAt DESC LIMIT 1`
+		})
+		const insertChange = SqlSchema.void({
+			Request: Schema.Struct({
+				createdAt: Schema.Int,
+				heading: Schema.String,
+				kind: RuleChangeKind,
+				position: Schema.Int,
+				revision: Schema.Int,
+				rule: Schema.String,
+				tag: TagName
+			}),
+			execute: row => sql`INSERT INTO rule_changes ${sql.insert(row)}`
+		})
+		const unread = SqlSchema.findOne({
+			Request: Schema.Void,
+			Result: Schema.Struct({count: Schema.Int}),
+			execute: () =>
+				sql`SELECT count(*) AS count FROM notes WHERE document IS NULL AND rereadIssue IS NULL AND status = 'ready'`
+		})
+		const titlesOf = SqlSchema.findAll({
+			Request: Schema.Array(NoteId),
+			Result: Schema.Struct({id: NoteId, title: Schema.String}),
+			execute: ids => sql`SELECT id, title FROM notes WHERE id IN ${sql.in(ids)}`
+		})
+
+		const tags = asNotesError(listTags())
+
+		// One page rewritten from the lessons read since its last revision, kept with what it changed.
+		const write = Effect.fnUntraced(function* (userId: UserId, tag: TagRow) {
+			const since = tag.writtenAt ?? -1
+			const lessons = yield* asNotesError(lessonsSince({since, tag: tag.name}))
+			const newest = Array.reduce(lessons, since, (most, note) => Number.max(most, note.readAt))
+			const current = Option.getOrUndefined(yield* asNotesError(latest(tag.name)))
+			const before = current?.rules ?? []
+			const rules = yield* Array.match(lessons, {
+				onEmpty: () => Effect.succeed(before),
+				onNonEmpty: found =>
+					organizer.page(userId, {
+						lessons: Array.map(found, note => Struct.pick(note, ['id', 'lessons', 'title'])),
+						rules: before,
+						tag
+					})
+			})
+			const changes = ruleChanges(before, rules)
+			const createdAt = yield* Clock.currentTimeMillis
+			const revision = (current?.revision ?? 0) + 1
+			const encoded = yield* Effect.mapError(
+				Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Rule)))(rules),
+				cause => NotesError.make({cause, message: 'The page could not be stored.'})
+			)
+			const rows = Array.map(changes, (change, position) => ({...change, createdAt, position, revision, tag: tag.name}))
+			yield* pipe(
+				Effect.gen(function* () {
+					if (!Array.isReadonlyArrayEmpty(changes) || current === undefined) {
+						yield* sql`INSERT INTO page_revisions (tag, revision, createdAt, rules) VALUES (${tag.name}, ${revision}, ${createdAt}, ${encoded})`
+					}
+					yield* Effect.forEach(rows, insertChange, {concurrency: 1, discard: true})
+					yield* sql`UPDATE tags SET writtenAt = ${newest} WHERE name = ${tag.name}`
+				}),
+				sql.withTransaction,
+				asNotesError,
+				Reactivity.mutation(['pages'])
+			)
+		}, Effect.withSpan('Pages.write'))
+
+		// A tag past its size splits in two.
+		const split = Effect.fnUntraced(function* (userId: UserId, tag: TagRow, found: readonly TagRow[], now: number) {
+			const notes = yield* asNotesError(tagNotes(tag.name))
+			const named = Array.map((yield* organizer.split(userId, {notes, tag, tags: found})).tags, half => ({
+				...half,
+				name: tagSpelling(half.name)
+			}))
+			if (named.length !== 2 || Array.some(named, half => !Schema.is(TagName)(half.name) || half.name === tag.name)) {
+				return yield* Effect.logWarning('The organizer did not split the tag in two', {tag: tag.name})
+			}
+			const known = Array.map(notes, note => note.id)
+			const halves = Array.map(named, half => ({...half, notes: Array.intersection(half.notes, known)}))
+			// An answer that leaves notes out or puts almost all in one half is no split.
+			if (
+				Array.some(halves, half => half.notes.length < FOLD_UNDER) ||
+				Number.sumAll(Array.map(halves, half => half.notes.length)) < notes.length * 0.9
+			) {
+				return yield* Effect.logWarning('The organizer split the tag unevenly', {tag: tag.name})
+			}
+			yield* pipe(
+				Effect.forEach(
+					halves,
+					Effect.fnUntraced(function* (half) {
+						yield* sql`INSERT INTO tags (name, definition, createdAt) VALUES (${half.name}, ${half.definition}, ${now})
+							ON CONFLICT (name) DO UPDATE SET writtenAt = NULL`
+						if (Array.isReadonlyArrayNonEmpty(half.notes)) {
+							yield* sql`UPDATE OR IGNORE note_tags SET tag = ${half.name} WHERE tag = ${tag.name} AND noteId IN ${sql.in(half.notes)}`
+						}
+					}),
+					{concurrency: 1, discard: true}
+				),
+				// A note the answer left out, one in ten at most, goes with the first half.
+				Effect.andThen(
+					Option.match(Array.head(halves), {
+						onNone: () => Effect.void,
+						onSome: half => sql`UPDATE OR IGNORE note_tags SET tag = ${half.name} WHERE tag = ${tag.name}`
+					})
+				),
+				Effect.andThen(sql`DELETE FROM note_tags WHERE tag = ${tag.name}`),
+				Effect.andThen(sql`DELETE FROM tags WHERE name = ${tag.name}`),
+				sql.withTransaction,
+				asNotesError,
+				Reactivity.mutation(['pages', 'notes'])
+			)
+		})
+
+		// A tag too small for a page of its own, once it had time to grow, folds into its nearest.
+		const fold = Effect.fnUntraced(function* (userId: UserId, tag: TagRow, found: readonly TagRow[], now: number) {
+			const notes = yield* asNotesError(tagNotes(tag.name))
+			const into = yield* organizer.fold(userId, {tag, tags: found, titles: Array.map(notes, note => note.title)})
+			const earliest = Array.reduce(notes, now, (least, note) => Number.min(least, note.readAt ?? now))
+			yield* pipe(
+				sql`INSERT OR IGNORE INTO note_tags (noteId, tag, position) SELECT noteId, ${into}, position FROM note_tags WHERE tag = ${tag.name}`,
+				Effect.andThen(sql`DELETE FROM note_tags WHERE tag = ${tag.name}`),
+				Effect.andThen(sql`DELETE FROM tags WHERE name = ${tag.name}`),
+				// The notes it brings are lessons its new page has not taken yet.
+				Effect.andThen(
+					sql`UPDATE tags SET writtenAt = min(coalesce(writtenAt, ${earliest - 1}), ${earliest - 1}) WHERE name = ${into}`
+				),
+				sql.withTransaction,
+				asNotesError,
+				Reactivity.mutation(['pages', 'notes'])
+			)
+		})
+
+		// Tags are balanced once every saved note was read again, so a split weighs what the notes now say.
+		const rebalance = Effect.fnUntraced(function* (userId: UserId) {
+			if ((yield* asNotesError(unread())).count > 0) return
+			const now = yield* Clock.currentTimeMillis
+			const found = yield* tags
+			yield* Effect.forEach(
+				found,
+				tag => {
+					if (tag.count > SPLIT_ABOVE) return split(userId, tag, found, now)
+					if (tag.count < FOLD_UNDER && now - tag.createdAt > Duration.toMillis(Duration.days(FOLD_GRACE_DAYS))) {
+						return fold(userId, tag, found, now)
+					}
+					return Effect.void
+				},
+				{concurrency: 1, discard: true}
+			)
+		}, Effect.withSpan('Pages.rebalance'))
+
+		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass.
+		const pass = Effect.gen(function* () {
+			const userId = Option.getOrUndefined(yield* asNotesError(payer()))?.requester
+			if (userId === undefined) return
+			yield* rebalance(userId)
+			for (const tag of yield* tags) {
+				if (tag.newest !== null && tag.newest > (tag.writtenAt ?? -1)) yield* write(userId, tag)
+			}
+		})
+
+		yield* pipe(
+			Stream.merge(Stream.tick('30 minutes'), Stream.fromQueue(signals)),
+			Stream.debounce('30 seconds'),
+			Stream.runForEach(() => Effect.catch(pass, error => Effect.logWarning('The pages were not rewritten', error))),
+			Effect.forkScoped
+		)
+
+		const pageOf = Effect.fnUntraced(function* (tag: TagName) {
+			const row = Array.findFirst(yield* tags, found => found.name === tag)
+			const revision = yield* asNotesError(latest(tag))
+			return Page.make({
+				definition: Option.flatMap(row, found => found.definition),
+				revision: Option.match(revision, {onNone: Function.constant(0), onSome: found => found.revision}),
+				rules: Option.match(revision, {onNone: () => [], onSome: found => found.rules}),
+				tag,
+				updatedAt: Option.map(revision, found => found.createdAt)
+			})
+		})
+
+		return {
+			feed: pipe(
+				sql.reactive(
+					['pages'],
+					Effect.flatMap(DateTime.now, now =>
+						SqlSchema.findAll({
+							Request: Schema.Int,
+							Result: RuleChange,
+							execute: since =>
+								sql`SELECT * FROM rule_changes WHERE createdAt > ${since} ORDER BY createdAt DESC, tag, position`
+						})(DateTime.toEpochMillis(DateTime.subtract(now, {days: 30})))
+					)
+				),
+				Stream.mapError(asStorageNotesError),
+				Stream.withSpan('Pages.feed', {attributes: {'rpc.stream': true}})
+			),
+			// The page as an agent reads it.
+			markdown: Effect.fn('Pages.markdown')(function* (tag: TagName) {
+				const page = yield* pageOf(tag)
+				if (page.revision === 0 && Option.isNone(page.definition)) {
+					return yield* NotesError.make({message: 'No tag has this name; search_notes lists the tags notes carry.'})
+				}
+				const titles = yield* Array.match(Array.dedupe(Array.flatMap(page.rules, rule => rule.notes)), {
+					onEmpty: () => Effect.succeed([]),
+					onNonEmpty: found => asNotesError(titlesOf(found))
+				})
+				return pageMarkdown(
+					page,
+					Record.fromIterableWith(titles, row => [row.id, row.title])
+				)
+			}),
+			page: (tag: TagName) =>
+				pipe(
+					sql.reactive(['pages'], pageOf(tag)),
+					Stream.changesWith(Schema.toEquivalence(Page)),
+					Stream.mapError(asStorageNotesError),
+					Stream.withSpan('Pages.page', {attributes: {'rpc.stream': true}})
+				),
+			tags,
+			// A note was read whole, so its tags' pages have lessons to take.
+			touched: Effect.asVoid(Queue.offer(signals, undefined))
+		}
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
+}

@@ -17,16 +17,12 @@ public final class StashNativeModule: Module {
       try StashServer(app: .main).writeSecret(secret)
     }
 
-    Function("readDraft") {
-      UserDefaults.standard.string(forKey: "stash.draft") ?? ""
-    }
-
-    Function("writeDraft") { (text: String) in
-      UserDefaults.standard.set(text, forKey: "stash.draft")
-    }
-
     AsyncFunction("settleShares") { [pending] in
       try await pending.settle()
+    }
+
+    AsyncFunction("retryShare") { [pending] (id: String) in
+      try await pending.retry(id)
     }
 
     AsyncFunction("image") { (path: String) in
@@ -123,16 +119,14 @@ private enum StashPhotos {
   // Rebuild the wire path from validated pieces; the web view cannot supply an origin, query or a different route.
   private static func imageRoute(_ path: String) -> String? {
     let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-    guard parts.count == 5 || parts.count == 7, parts[0].isEmpty, parts[1] == "api",
+    guard parts.count == 5 || parts.count == 6, parts[0].isEmpty, parts[1] == "api",
       UUID(uuidString: String(parts[3])) != nil
     else { return nil }
     if parts.count == 5, parts[2] == "images", parts[4] == "original" || isRevision(parts[4]) {
       return "api/images/\(parts[3])/\(parts[4])"
     }
-    if parts.count == 7, parts[2] == "notes", parts[4] == "media",
-      isRevision(parts[5]), let index = Int(parts[6]), index >= 0
-    {
-      return "api/notes/\(parts[3])/media/\(parts[5])/\(index)"
+    if parts.count == 6, parts[2] == "notes", parts[4] == "pictures", let index = Int(parts[5]), index >= 0 {
+      return "api/notes/\(parts[3])/pictures/\(index)"
     }
     return nil
   }
@@ -159,8 +153,8 @@ private enum StashPhotos {
 private actor PendingShares {
   private var settling = false
 
-  // No answer means iOS may still be sending. Once it answers, keep only shares the app can send again.
-  func settle() async throws -> [String] {
+  // No answer means iOS may still be sending. Accepted shares are let go; refused ones stay, with why, for Retry.
+  func settle() async throws -> [[String: String]] {
     guard !settling else { return [] }
     settling = true
     defer { settling = false }
@@ -170,42 +164,86 @@ private actor PendingShares {
     guard manager.fileExists(atPath: store.folder.path) else { return [] }
     let now = Date()
     let bodies = try manager.contentsOfDirectory(at: store.folder, includingPropertiesForKeys: [.contentModificationDateKey])
-    var rejections: [String] = []
+    var refused: [[String: String]] = []
     for body in bodies {
-      let outcome = ShareAnswer.file(for: body)
-      guard let route = route(for: body) else { continue }
-      let recorded = try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: outcome))
+      guard let route = Self.route(for: body) else { continue }
+      let recorded = try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: ShareAnswer.file(for: body)))
       let answer: ShareAnswer
       if let recorded, recorded.accepted || recorded.final {
         answer = recorded
       } else {
         let queued = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
         if recorded == nil, now.timeIntervalSince(queued) < 86_400 { continue }
-        guard let (data, response) = try? await StashServer.foreground.upload(
-          for: store.request(route.path, type: route.type), fromFile: body)
-        else { continue }
-        answer = ShareAnswer(data: data, response: response)
+        guard let sent = try? await Self.send(body, route: route, store: store) else { continue }
+        answer = sent
       }
-      if answer.final {
-        let message = answer.message.trimmingCharacters(in: .whitespacesAndNewlines)
-        rejections.append(message.isEmpty ? "Stash refused a share." : message)
-      }
-      if answer.accepted || answer.final {
-        try? manager.removeItem(at: body)
-        try? manager.removeItem(at: outcome)
+      if answer.accepted {
+        Self.remove(body)
+      } else if answer.final {
+        refused.append(Self.refusal(body, answer))
       }
     }
-    return rejections
+    return refused
   }
 
-  private func route(for body: URL) -> (path: String, type: String)? {
+  // Sends a refused share again; a second refusal keeps it and says why.
+  func retry(_ id: String) async throws {
+    let store = try ShareStore(app: .main)
+    guard UUID(uuidString: id) != nil,
+      let body = ["json", "jpg"].map({ store.folder.appendingPathComponent("\(id).\($0)") })
+        .first(where: { FileManager.default.fileExists(atPath: $0.path) }),
+      let route = Self.route(for: body)
+    else { return }
+    let answer = try await Self.send(body, route: route, store: store)
+    if answer.accepted {
+      Self.remove(body)
+      return
+    }
+    let message = answer.message.trimmingCharacters(in: .whitespacesAndNewlines)
+    throw NSError(domain: "Stash", code: answer.status, userInfo: [
+      NSLocalizedDescriptionKey: message.isEmpty ? "Stash refused the share (HTTP \(answer.status))." : message
+    ])
+  }
+
+  private static func send(_ body: URL, route: (path: String, type: String), store: ShareStore) async throws
+    -> ShareAnswer
+  {
+    let (data, response) = try await StashServer.foreground.upload(
+      for: store.request(route.path, type: route.type), fromFile: body)
+    let answer = ShareAnswer(data: data, response: response)
+    if let encoded = try? JSONEncoder().encode(answer) {
+      try? encoded.write(to: ShareAnswer.file(for: body), options: .atomic)
+    }
+    return answer
+  }
+
+  private static func remove(_ body: URL) {
+    try? FileManager.default.removeItem(at: body)
+    try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
+  }
+
+  private struct Queued: Decodable {
+    let text: String
+  }
+
+  private static func refusal(_ body: URL, _ answer: ShareAnswer) -> [String: String] {
+    let message = answer.message.trimmingCharacters(in: .whitespacesAndNewlines)
+    let text =
+      body.pathExtension == "json"
+      ? ((try? JSONDecoder().decode(Queued.self, from: Data(contentsOf: body)))?.text ?? "Shared text") : "Photo"
+    return [
+      "id": body.deletingPathExtension().lastPathComponent,
+      "message": message.isEmpty ? "Stash refused the share (HTTP \(answer.status))." : message,
+      "text": text,
+    ]
+  }
+
+  private static func route(for body: URL) -> (path: String, type: String)? {
     let id = body.deletingPathExtension().lastPathComponent
     guard UUID(uuidString: id) != nil else { return nil }
     switch body.pathExtension {
     case "json": return ("api/capture", "application/json")
     case "jpg": return ("api/files/\(id)", "image/jpeg")
-    case "mp4": return ("api/files/\(id)", "video/mp4")
-    case "mov": return ("api/files/\(id)", "video/quicktime")
     default: return nil
     }
   }
