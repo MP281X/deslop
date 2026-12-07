@@ -10,7 +10,7 @@ import type {Flight, FlightList, Mode, TravelTime} from '#flights/contract.ts'
 import {HORIZON, cancelledOf, daysBetween, departureOf, gateAt, postOf, shortRouteOf, titleOf} from '#flights/shared.ts'
 import {boardsAt, stepOf} from '#journey/shared.ts'
 
-const MODE_SYMBOLS = {flight: 'airplane', train: 'train.side.front.car'} satisfies Record<Mode, SFSymbol>
+export const MODE_SYMBOLS = {flight: 'airplane', train: 'train.side.front.car'} satisfies Record<Mode, SFSymbol>
 
 // Trips' pixel-art mark, the luggage on the icon, as the PNG both hosts draw.
 export const MARK =
@@ -21,8 +21,6 @@ export const ACCENT = 8
 
 // The id the rail's and the header's icon report when pressed: it opens every flight.
 export const FLIGHTS = 'flights'
-
-export const GLYPHS = {past: 'clock.arrow.circlepath', upcoming: 'airplane.departure'} as const
 
 export type When = typeof When.Type
 export const When = Schema.Literals(['upcoming', 'past'])

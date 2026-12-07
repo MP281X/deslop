@@ -2,7 +2,7 @@ import {Array, DateTime, Function, HashSet, MutableHashMap, Option, Record, Sche
 
 import type {View} from 'effect/ui'
 
-import type {Selection, SymbolName} from '@deslop/components/model'
+import type {SFSymbol, Selection, SymbolName} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
@@ -26,6 +26,7 @@ import {
 	shortRouteOf,
 	titleOf
 } from '#flights/shared.ts'
+import {MODE_SYMBOLS} from '#home/screen.ts'
 import {spanLabel, stepOf} from '#journey/shared.ts'
 
 const rowDates = MutableHashMap.empty<string, Intl.DateTimeFormat>()
@@ -39,6 +40,8 @@ export function movedOf(was: Option.Option<string>, current: Option.Option<strin
 
 export type RowOptions = {
 	readonly glyph?: SymbolName
+	// A leg as the iPhone's list names it: its cities, the way it travels and when it leaves.
+	readonly leg?: {readonly clock: string; readonly name: string; readonly symbol: SFSymbol}
 	readonly moved?: Option.Option<{current: string; was: string}>
 	readonly muted?: boolean
 	readonly problem?: RowData['problem']
@@ -58,6 +61,7 @@ export function row(id: string, title: string, muted: string, value: Option.Opti
 			title,
 			trailing: value
 		} satisfies RowData,
+		leg: Option.fromUndefinedOr(options.leg),
 		moved: options.moved ?? Option.none(),
 		muted: options.muted === true,
 		short: Option.fromUndefinedOr(options.short),
@@ -129,6 +133,11 @@ function directoryFlight(flight: Flight, now: DateTime.Utc, options: {readonly i
 	const route = shortRouteOf(flight)
 	const problem = troubleOf(flight, now)
 	const entry = row(flight.id, titleOf(flight), route, Option.none(), {
+		leg: {
+			clock: clockIn(departureOf(flight), flight.from.timeZone),
+			name: routeOf(flight),
+			symbol: MODE_SYMBOLS[flight.mode]
+		},
 		muted: options.isPast,
 		problem: Option.map(problem, issue => ({...issue, reason: route})),
 		target: flight.id

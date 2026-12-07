@@ -4,7 +4,7 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
-import {chooseToolbar} from '@deslop/components/model'
+import {chooseToolbar, listSelection} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -139,20 +139,20 @@ const Screen = definition.make({
 					)
 				)
 			),
-			chooseBooking: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
-				el.on(event, payload => {
-					const action = idOf(payload)
-					if (Option.contains(action, 'close')) return Message.PasteVisibility({open: false})
-					if (Option.contains(action, 'import')) return Message.Import({dropped: false, input: Option.none()})
-					return undefined
-				})
-			),
 			chooseTime: p.part((el, event: string) =>
 				el.on(event, value =>
 					pipe(
 						Option.all({airport: askedAirport, minutes: chosenMinutes(value)}),
 						Option.map(found => Message.TripTime({row: TravelTime.make(found)})),
 						Option.getOrUndefined
+					)
+				)
+			),
+			// The row a native list's selection opens, or none after Back.
+			chosen: p.part((el, event: string) =>
+				el.on(event, payload =>
+					Option.getOrUndefined(
+						Option.map(listSelection(payload), row => (row === '' ? Message.Back() : Message.Select({id: row})))
 					)
 				)
 			),
