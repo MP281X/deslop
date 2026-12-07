@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, Record, Result, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Order, Record, Result, String, pipe} from 'effect'
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
@@ -13,14 +13,9 @@ export function isBooked(traveller: Traveller) {
 	return traveller.status === 'confirmed'
 }
 
-// Whether any reservation on the flight still stands, whatever the provider reports.
-export function bookedOf(flight: Flight) {
-	return Array.some(flight.travellers, isBooked)
-}
-
 // Every reservation on the flight was cancelled, or the provider says the service will not run; alerts, the island and the phone all read this one answer.
 export function cancelledOf(flight: Flight) {
-	if (Array.isReadonlyArrayNonEmpty(flight.travellers) && !bookedOf(flight)) return true
+	if (Array.isReadonlyArrayNonEmpty(flight.travellers) && !Array.some(flight.travellers, isBooked)) return true
 	return Option.exists<FlightTracking>(flight.live, live => live.state === 'cancelled')
 }
 
@@ -56,10 +51,7 @@ export function departureOf(flight: Flight) {
 
 // At the airport an hour before the booked departure, at the station a quarter of an hour before; a delay never moves it, since an estimate can come back.
 export function airportByOf(flight: Flight) {
-	return DateTime.subtractDuration(
-		flight.departs,
-		Boolean.match(flight.mode === 'train', {onFalse: Function.constant(HOUR), onTrue: () => Duration.minutes(15)})
-	)
+	return DateTime.subtractDuration(flight.departs, flight.mode === 'train' ? Duration.minutes(15) : HOUR)
 }
 
 // The trip from home to the airport the flight leaves from, as saved for that airport.
@@ -109,10 +101,7 @@ export const byDeparture = Order.mapInput(DateTime.Order, departureOf)
 
 // Where a leg is boarded once posted: a flight's gate, a train's platform.
 export function postOf(flight: Flight) {
-	return Boolean.match(flight.mode === 'train', {
-		onFalse: Function.constant('Gate'),
-		onTrue: Function.constant('Platform')
-	})
+	return flight.mode === 'train' ? 'Platform' : 'Gate'
 }
 
 // An imported number can already carry the airline's code: "BA178" stays, "178" becomes "BA 178".

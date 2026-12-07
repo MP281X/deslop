@@ -7,13 +7,14 @@ import {buttonStyle, font, foregroundStyle, frame, lineLimit, listStyle} from '@
 import {Component, UiSchema} from 'effect/ui'
 
 import {KEPT_ROW, defaultSystem, neutralTint} from './expo-ui.ts'
+import type {Modifier} from './host.ts'
 
 export const system = defaultSystem(expoUiPackage)
 export type PhoneHost = Native.H<never>
 
 export const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
 
-export function text(value: string, modifiers: readonly object[] = []) {
+export function text(value: string, modifiers: readonly Modifier[] = []) {
 	return system.Text<never>().prop('text', value).prop('modifiers', modifiers)
 }
 
@@ -86,7 +87,7 @@ export function titled(title: string, line: string, lines = 2) {
 }
 
 // The system's bordered button, in the neutral tint.
-export function bordered(label: string, modifiers: readonly object[] = []) {
+export function bordered(label: string, modifiers: readonly Modifier[] = []) {
 	return system
 		.Button<never>()
 		.prop('label', label)

@@ -36,7 +36,7 @@ function status(time: string, state: FlightTracking['state'], departure: string)
 		state
 	})
 	const flight = Flight.make({...BOOKED, live: Option.some(live)})
-	return boardingPass(flight, [flight], now, []).status
+	return boardingPass(flight, [flight], now, [], {privateDetails: true}).status
 }
 
 it('shows the phase and puts a departure delay beside it until landing', () => {
@@ -112,7 +112,9 @@ it('keeps the flight and drops every passenger field from a saved copy', () => {
 	])
 	const restored = restoreTrips(copy)
 
-	const pass = boardingPass(Option.getOrThrow(Array.head(restored.flights)), restored.flights, NOW, [], false)
+	const pass = boardingPass(Option.getOrThrow(Array.head(restored.flights)), restored.flights, NOW, [], {
+		privateDetails: false
+	})
 	assert.deepStrictEqual(pass.travellers, [])
 	assert.strictEqual(pass.status?.text, 'Cancelled')
 })

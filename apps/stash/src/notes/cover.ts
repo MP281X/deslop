@@ -10,7 +10,7 @@ export function coverName(id: NoteId, revision: CoverRevision) {
 	return `${id}.${revision}`
 }
 
-export const coverFiles = Effect.fnUntraced(function* (directory: string) {
+export const coverFiles = Effect.fn('Cover.coverFiles')(function* (directory: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const digest = yield* Digest.Digest
@@ -44,8 +44,7 @@ export const coverFiles = Effect.fnUntraced(function* (directory: string) {
 			if (Option.contains(note.coverRevision, revision)) return
 			const partial = path.join(yield* fs.makeTempDirectoryScoped({directory, prefix: 'cover-'}), 'image')
 			yield* fs.writeFile(partial, image.bytes, {mode: 0o600})
-			yield* pipe(
-				fs.rename(partial, locate(note.id, revision)),
+			yield* fs.rename(partial, locate(note.id, revision)).pipe(
 				Effect.andThen(Effect.onError(publish(revision), () => discard(note.id, revision))),
 				Effect.andThen(
 					pipe(

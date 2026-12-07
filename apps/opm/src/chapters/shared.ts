@@ -1,5 +1,5 @@
 import type {Effect} from 'effect'
-import {Context, Array, Boolean, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Context, Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {
 	ChapterEntry,
@@ -42,7 +42,7 @@ export function turnPage(
 			const chapter = pair[0]
 			// The left page of a spread counts as read when it is the chapter's last page.
 			const atEnd = last === pair[1] + chapter.pages.length - 1
-			const index = Boolean.match(atEnd, {onFalse: () => first, onTrue: () => last})
+			const index = atEnd ? last : first
 			const page = index - pair[1]
 			const previous = Option.getOrElse(state.inView, () => turn.opened)
 			const before = Array.findFirst(state.strip, item => item.number === previous && item.number < chapter.number)
@@ -51,10 +51,8 @@ export function turnPage(
 				onSome: item => HashSet.add(state.finished, item.number)
 			})
 			// A finished chapter stays finished while it is read again; only "Unread" in the list starts it over.
-			const finished = Boolean.match(atEnd || Option.exists(chapter.reading, reading => reading.done), {
-				onFalse: () => passed,
-				onTrue: () => HashSet.add(passed, chapter.number)
-			})
+			const finished =
+				atEnd || Option.exists(chapter.reading, reading => reading.done) ? HashSet.add(passed, chapter.number) : passed
 			const saves: ReadingTurn[] = [
 				...Option.toArray(
 					Option.map(before, item => ({
@@ -73,13 +71,13 @@ export function turnPage(
 }
 
 // A cover or a wide page stands alone. Every other turn pairs the right page with the following left page.
-export function turnsOf(chapters: ChapterList, spread: boolean, wide: HashSet.HashSet<string>) {
+export function turnsOf(chapters: ChapterList, options: {readonly spread: boolean}, wide: HashSet.HashSet<string>) {
 	const [, groups] = Array.mapAccum(chapters, 0, (offset, chapter) => {
 		const [, turns] = Array.mapAccum(chapter.pages, false, (paired, right, page) => {
 			const index = offset + page
 			if (paired) return [false, Array.empty<number>()]
 			const left = chapter.pages[page + 1]
-			if (spread && page > 0 && left !== undefined && !HashSet.has(wide, right) && !HashSet.has(wide, left)) {
+			if (options.spread && page > 0 && left !== undefined && !HashSet.has(wide, right) && !HashSet.has(wide, left)) {
 				return [true, [index, index + 1]]
 			}
 			return [false, [index]]
@@ -95,7 +93,7 @@ export function savedPage(chapter?: ChapterList[number]) {
 		chapter.reading,
 		Option.map(position => position.page),
 		Option.getOrElse(Function.constant(0)),
-		Number.min(Number.max(0, chapter.pages.length - 1))
+		Number.clamp({maximum: Number.max(0, chapter.pages.length - 1), minimum: 0})
 	)
 }
 
@@ -132,10 +130,8 @@ export const Places = Schema.HashMap(ChapterKey, Place)
 export function progressWith(previous: Progress, event: ProgressEvent): Progress {
 	return {
 		epoch: event.epoch,
-		positions: Array.reduce(
-			event.upserted,
-			Boolean.match(event.reset, {onFalse: () => previous.positions, onTrue: () => HashMap.empty()}),
-			(positions, point) => HashMap.set(positions, keyOf(point.position), point)
+		positions: Array.reduce(event.upserted, event.reset ? HashMap.empty() : previous.positions, (positions, point) =>
+			HashMap.set(positions, keyOf(point.position), point)
 		),
 		version: event.version
 	}
@@ -155,12 +151,18 @@ export function pendingPlaces(places: Places, progress?: Progress) {
 	})
 }
 
-export function amendPlace(places: Places, key: ChapterKey, sequence: number, problem: string, stale = false) {
+export function amendPlace(
+	places: Places,
+	key: ChapterKey,
+	sequence: number,
+	problem: string,
+	options: {readonly stale: boolean}
+) {
 	return HashMap.modifyAt(places, key, current =>
 		Option.flatMap(current, place => {
 			if (place.sequence !== sequence) return current
 			if (place.mark === true) return Option.none()
-			return Option.some({...place, problem, stale})
+			return Option.some({...place, problem, stale: options.stale})
 		})
 	)
 }
@@ -213,16 +215,10 @@ export function openedPlace(chapter: ReadingChapter, places: Places, progress?: 
 	const key = keyOf(chapter)
 	const epoch = chapter.base.epoch
 	const canonical = Option.getOrUndefined(HashMap.get(progress?.positions ?? HashMap.empty(), key))
-	const shown = Boolean.match(
-		progress?.epoch === epoch && canonical !== undefined && canonical.version > chapter.base.version,
-		{
-			onFalse: Function.constant(chapter),
-			onTrue: () => {
-				if (canonical === undefined) return chapter
-				return {...chapter, base: {epoch, version: canonical.version}, reading: Option.some(canonical.position)}
-			}
-		}
-	)
+	const shown =
+		progress?.epoch === epoch && canonical !== undefined && canonical.version > chapter.base.version
+			? {...chapter, base: {epoch, version: canonical.version}, reading: Option.some(canonical.position)}
+			: chapter
 
 	return pipe(
 		HashMap.get(places, key),
@@ -245,13 +241,13 @@ export type PageAddress = {readonly chapter: ChapterKey; readonly page: number; 
 export class PageDevice extends Context.Service<
 	PageDevice,
 	{
+		readonly decoded: (uri: string, options: {readonly success: boolean}) => Effect.Effect<void, PageDeviceError>
+		readonly manifest: (manifest: Manifest) => Effect.Effect<void, PageDeviceError>
+		readonly reopenDefault: Effect.Effect<boolean>
 		readonly stage: (id: number) => {
 			readonly open: (page: PageAddress) => Effect.Effect<string, PageDeviceError>
 			readonly remove: () => void
 		}
-		readonly decoded: (uri: string, success: boolean) => Effect.Effect<void, PageDeviceError>
-		readonly manifest: (manifest: Manifest) => Effect.Effect<void, PageDeviceError>
-		readonly reopenDefault: Effect.Effect<boolean>
 	}
 >()('@deslop/opm/chapters/shared/PageDevice') {}
 

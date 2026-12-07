@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Boolean, Function, Option, pipe} from 'effect'
+import {Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -67,16 +67,10 @@ export function drawingOf(h: PhoneHost, scheme: Scheme, system: ExpoUi): Drawing
 								.children(retry(system.Button<never>().prop('label', 'Retry'), 'buttonPress'))
 					),
 			row: (host, entry) =>
-				systemRow(
-					host,
-					system,
-					Row(host, entry, accent, scheme, 'list'),
-					entry,
-					true,
-					'trailing',
-					undefined,
-					entry.actions?.label
-				).key(entry.item.id),
+				systemRow(host, system, Row(host, entry, accent, scheme, 'list'), entry, {
+					inList: true,
+					preview: entry.actions?.label
+				}).key(entry.item.id),
 			section: (_host, title, content) => system.Section<never>().prop('title', title).children(content),
 			view: (_host, section, children) =>
 				system
@@ -106,10 +100,10 @@ export function SessionTile(
 			Option.liftPredicate(name => name === 'Chrome' || name === 'Safari'),
 			Option.match({
 				onNone: () => ({
-					symbol: Boolean.match(
-						session.device === 'iPhone' || session.device === 'iPad' || session.device === 'Android',
-						{onFalse: Function.constant('desktopcomputer'), onTrue: Function.constant('iphone')}
-					)
+					symbol:
+						session.device === 'iPhone' || session.device === 'iPad' || session.device === 'Android'
+							? 'iphone'
+							: 'desktopcomputer'
 				}),
 				onSome: name => ({source: browserMarks[name]})
 			})
@@ -122,24 +116,21 @@ export function SessionRow(drawing: Drawing, ui: PhoneUi, screen: ListedScreen, 
 	const current = row.current === true
 	const id = `end:${row.item.id}`
 	return ui.row(drawing.h, {
-		actions: Boolean.match(current || row.pending === true, {
-			onFalse: () => ({
-				choose: screen.chooseSession,
-				items: [{destructive: true, id, label: 'End session', symbol: 'xmark'}],
-				label: sessionDescription(session, current),
-				swipe: id
-			}),
-			onTrue: Function.constUndefined
-		}),
+		actions:
+			current || row.pending === true
+				? undefined
+				: {
+						choose: screen.chooseSession,
+						items: [{destructive: true, id, label: 'End session', symbol: 'xmark'}],
+						label: sessionDescription(session, {current}),
+						swipe: id
+					},
 		active: false,
 		cover: SessionTile(
 			drawing.system,
 			drawing.scheme,
 			session,
-			Boolean.match(current, {
-				onFalse: () => palettes[drawing.scheme].secondary,
-				onTrue: () => palettes[drawing.scheme].accent.auth
-			})
+			current ? palettes[drawing.scheme].accent.auth : palettes[drawing.scheme].secondary
 		),
 		item: row.item,
 		...(row.pending === true && {trailing: drawing.system.Progress<never>()})

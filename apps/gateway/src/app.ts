@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Redacted, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, Function, Option, Redacted, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -7,11 +7,13 @@ import type {View, Component} from 'effect/ui'
 import type {Components} from '@deslop/components/components'
 import {chooseToolbar} from '@deslop/components/model'
 import type {Absent, PaneLeaf, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
 import {needsSignInCause} from '@deslop/runtime/client/live-stream'
-import {observeRead, selection, shellApp} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {observeRead} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
+import {selection} from '@deslop/runtime/client/workspace'
 import {timeFrameMenu} from '@deslop/runtime/shared/time'
 
 import type {Entry} from './reads.ts'
@@ -144,10 +146,7 @@ const Screen = definition.make({
 			servers: {
 				...servers,
 				loading: waiting && servers.loading,
-				problem: Boolean.match(isSavedRead(model.servers), {
-					onFalse: () => servers.problem,
-					onTrue: Function.constant(SAVED_VIEW)
-				}),
+				problem: isSavedRead(model.servers) ? SAVED_VIEW : servers.problem,
 				rows: whenReady(servers.value, items =>
 					Array.map(serverRows(items, connectionFeedback(model)), row => {
 						if (isSavedRead(model.servers)) return Struct.omit(row, ['action'])
@@ -156,33 +155,29 @@ const Screen = definition.make({
 				)
 			},
 			toolbar: (accountCaption: boolean, signingOut: boolean) => {
-				const account = Boolean.match(
-					Option.exists(AsyncResult.value(model.account), viewer => viewer.signOut) || model.savedSignOut === true,
-					{
-						onFalse: Array.empty,
-						onTrue: () => [
-							...Option.toArray(
-								pipe(
-									AsyncResult.value(model.account),
-									Option.filter(() => accountCaption),
-									Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
-								)
-							),
-							{
-								disabled: signingOut,
-								id: 'sign-out',
-								label: 'Sign out',
-								symbol: 'rectangle.portrait.and.arrow.right' as const
-							}
-						]
-					}
-				)
+				const account =
+					Option.exists(AsyncResult.value(model.account), viewer => viewer.signOut) || model.savedSignOut === true
+						? [
+								...Option.toArray(
+									pipe(
+										AsyncResult.value(model.account),
+										Option.filter(() => accountCaption),
+										Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
+									)
+								),
+								{
+									disabled: signingOut,
+									id: 'sign-out',
+									label: 'Sign out',
+									symbol: 'rectangle.portrait.and.arrow.right' as const
+								}
+							]
+						: Array.empty()
 				return {
 					actions: [
-						...Boolean.match(Array.isReadonlyArrayEmpty(account), {
-							onFalse: () => [{id: 'options', label: 'Gateway controls', menu: account, symbol: 'ellipsis' as const}],
-							onTrue: Array.empty<ToolbarAction>
-						}),
+						...(Array.isReadonlyArrayEmpty(account)
+							? Array.empty<ToolbarAction>()
+							: [{id: 'options', label: 'Gateway controls', menu: account, symbol: 'ellipsis' as const}]),
 						{id: 'range', label: `Range: ${range}`, menu: timeFrameMenu(range, Function.identity), symbol: 'clock'}
 					] satisfies readonly ToolbarAction[],
 					choose

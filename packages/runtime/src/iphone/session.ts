@@ -1,24 +1,11 @@
 import type {Context, Record} from 'effect'
-import {
-	Array,
-	Effect,
-	Equal,
-	Function,
-	Layer,
-	MutableHashSet,
-	MutableRef,
-	Option,
-	Result,
-	Schema,
-	String,
-	pipe
-} from 'effect'
+import {Array, Effect, Equal, Function, Layer, MutableHashSet, MutableRef, Option, Result, Schema, String} from 'effect'
 
 import {FetchHttpClient, Headers, HttpClient} from 'effect/http'
 import {Socket} from 'effect/socket'
 
 import {readAccount} from '#client/account.ts'
-import type {SignOutOutcome} from '#client/account.ts'
+import type {SignOutOutcome} from '#client/sign-out.ts'
 import {AuthError, SESSION_COOKIE, isSignOutConfirmed} from '#shared/auth.ts'
 import {RPC_PATH} from '#shared/schema.ts'
 
@@ -68,9 +55,9 @@ function signInFailure(cause: unknown) {
 
 export function secureSession(
 	store: {
+		deleteItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<void>
 		getItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<string | null>
 		setItemAsync: (key: string, secret: string, options: SecureSessionOptions) => PromiseLike<void>
-		deleteItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<void>
 	},
 	keychainAccessible: number,
 	key = 'auth.session',
@@ -150,7 +137,6 @@ export function iphoneSession(
 		Socket.fromWebSocket(
 			Effect.acquireRelease(
 				Effect.mapBoth(sessionHeaders, {
-					// oxlint-disable-next-line @deslop/coding-standards/recover-named-failures -- SocketError carries the original cause inside its typed reason.
 					onFailure: (cause: unknown) =>
 						Socket.SocketError.make({reason: Socket.SocketOpenError.make({cause, kind: 'Unknown'})}),
 					onSuccess: headers => {
@@ -195,8 +181,7 @@ export function iphoneSession(
 		hasSession,
 		layerIPhoneSocket,
 		readIPhoneAccount: Effect.fnUntraced(function* (fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) {
-			return yield* pipe(
-				sessionHeaders,
+			return yield* sessionHeaders.pipe(
 				Effect.flatMap(headers => readAccount(origins.appOrigin, headers)),
 				Effect.provideService(FetchHttpClient.Fetch, fetch),
 				Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'error'})
@@ -209,8 +194,7 @@ export function iphoneSession(
 					MutableRef.incrementAndGet(revision)
 					yield* closeSockets
 					const credential = yield* Effect.result(storedSession)
-					const local = yield* pipe(
-						store.clear,
+					const local = yield* store.clear.pipe(
 						Effect.tapError(cause => Effect.logWarning('Could not clear the session', cause)),
 						Effect.match({
 							onFailure: Function.constant('sealed' as const),
@@ -224,16 +208,15 @@ export function iphoneSession(
 					}
 
 					if (
-						yield* pipe(
-							HttpClient.post(`${origins.authOrigin}/sign-out`, {
-								headers: Headers.set(headersFor(origins.authOrigin, credential.success), 'origin', origins.authOrigin)
-							}),
+						yield* HttpClient.post(`${origins.authOrigin}/sign-out`, {
+							headers: Headers.set(headersFor(origins.authOrigin, credential.success), 'origin', origins.authOrigin)
+						}).pipe(
 							Effect.provideService(FetchHttpClient.Fetch, fetch),
 							Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'manual'}),
 							Effect.timeout('10 seconds'),
 							Effect.interruptible,
 							Effect.map(response => isSignOutConfirmed(response.status)),
-							Effect.catch(cause => Effect.as(Effect.logWarning('Auth did not confirm sign-out', cause), false))
+							Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false))
 						)
 					) {
 						return {local, remote: 'confirmed'} satisfies SignOutOutcome

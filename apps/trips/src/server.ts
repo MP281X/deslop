@@ -1,4 +1,4 @@
-import {ByteSize, Layer, Schema, pipe} from 'effect'
+import {ByteSize, Layer, Schema} from 'effect'
 
 import {AiGateway} from '@deslop/runtime/server/ai'
 import {Apns, layerApnsClient} from '@deslop/runtime/server/apns'
@@ -23,11 +23,10 @@ runApp({
 	icon,
 	// A pasted ticket travels in one frame: up to 4 MB of image, plus framing.
 	maxFrameSize: ByteSize.mebibytes(5),
-	routes: pipe(
-		Layer.mergeAll(
-			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(flightsHandlers, pushHandlers)}),
-			Layer.provide(flightsHttp, HttpAuth.layer)
-		),
+	routes: Layer.mergeAll(
+		layerRpc({group: RpcContracts, handlers: Layer.mergeAll(flightsHandlers, pushHandlers)}),
+		Layer.provide(flightsHttp, HttpAuth.layer)
+	).pipe(
 		Layer.provide(
 			Layer.mergeAll(
 				Layer.provideMerge(Rounds.layer, Layer.provideMerge(Activities.layer, Push.layer)),

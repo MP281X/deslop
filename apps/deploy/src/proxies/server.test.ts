@@ -1,10 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Context, Effect, FileSystem, Function, Layer, Option, Path, pipe} from 'effect'
+import {Context, Effect, FileSystem, Function, Layer, Option, Path} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- A local service stand-in exercises the evidence decision without a network request.
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
-import {ChildProcessSpawner} from 'effect/process/ChildProcessSpawner'
+import {ChildProcessSpawner} from 'effect/process'
 
 import {ToolPath} from '@deslop/runtime/server/process'
 
@@ -12,8 +11,7 @@ import {Proxies} from './server.ts'
 
 const probe = Effect.fnUntraced(function* (status: number, body: string, type: string) {
 	return yield* Context.get(
-		yield* pipe(
-			Proxies.layer('/fixture'),
+		yield* Proxies.layer('/fixture').pipe(
 			Layer.provide(
 				Layer.mergeAll(
 					Layer.succeed(
@@ -38,7 +36,9 @@ const probe = Effect.fnUntraced(function* (status: number, body: string, type: s
 							})
 						)
 					),
-					Layer.mock(ChildProcessSpawner, {spawn: Function.constant(Effect.die('No child expected'))}),
+					Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {
+						spawn: Function.constant(Effect.die('No child expected'))
+					}),
 					Layer.succeed(
 						FileSystem.FileSystem,
 						FileSystem.makeNoop({makeDirectory: () => Effect.void, readDirectory: () => Effect.succeed([])})

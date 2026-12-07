@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Predicate, String} from 'effect'
+import {Array, Predicate, String} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
@@ -67,13 +67,7 @@ export function exposeSheetOptions(
 				screen.submit(
 					system
 						.Button<never>()
-						.prop(
-							'label',
-							Boolean.match(screen.pending, {
-								onFalse: Function.constant('Expose'),
-								onTrue: Function.constant('Exposing…')
-							})
-						)
+						.prop('label', screen.pending ? 'Exposing…' : 'Expose')
 						.prop('modifiers', [
 							{$type: 'buttonStyle', style: 'borderedProminent'},
 							{$type: 'disabled', disabled: dialog.disabled}

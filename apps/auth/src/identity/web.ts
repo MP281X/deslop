@@ -1,12 +1,12 @@
-import {Boolean, Function, Option} from 'effect'
+import {Function, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
-import {ListDetail} from '@deslop/components/web'
-import type {HeaderCells} from '@deslop/components/web'
 import {HardHeader} from '@deslop/components/web/header'
+import {ListDetail} from '@deslop/components/web/list-detail'
+import type {HeaderCells} from '@deslop/components/web/workspace'
 
 import type {AuthScreen} from '#app'
 
@@ -84,17 +84,11 @@ export function Workspace(h: WebHost, screen: AuthScreen) {
 		header: cells => Header(h, screen.toolbar, cells),
 		list: {
 			rows: () => PeopleRows(h, screen),
-			state: Boolean.match(screen.loading, {
-				onFalse: () => ({state: 'ready'}) as const,
-				onTrue: () => ({state: 'loading'}) as const
-			}),
+			state: screen.loading ? ({state: 'loading'} as const) : ({state: 'ready'} as const),
 			title: 'Auth',
 			toolbar: screen.toolbar
 		},
 		selection: screen.selection,
-		sheet: Boolean.match(screen.deny?.prompt !== undefined, {
-			onFalse: () => EndingSheet(h, screen),
-			onTrue: () => DenySheet(h, screen)
-		})
+		sheet: screen.deny?.prompt === undefined ? EndingSheet(h, screen) : DenySheet(h, screen)
 	})
 }

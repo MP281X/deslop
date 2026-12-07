@@ -1,4 +1,3 @@
-// fallow-ignore-file duplicate-export -- Each app owns its folder-named Push service; their context identities and notification policies are distinct.
 import {Schema} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'

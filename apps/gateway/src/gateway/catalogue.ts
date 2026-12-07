@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Duration,
 	Context,
 	Effect,
@@ -84,8 +83,7 @@ export const makeCatalogue = Effect.gen(function* () {
 					return admitted.status === 'Connected'
 				}
 				return Option.exists(
-					yield* pipe(
-						connections.target(owner.id),
+					yield* connections.target(owner.id).pipe(
 						Effect.tapError(error => Effect.logWarning('Tool visibility could not read its connection', error)),
 						Effect.option
 					),
@@ -145,10 +143,9 @@ export const makeCatalogue = Effect.gen(function* () {
 			return yield* AuthError.make({message: `${server.name} is not connected; connect it on ${url}`})
 		}
 		return {
-			headers: yield* Boolean.match(current.mode === 'deslop', {
-				onFalse: () => Effect.succeed(Headers.empty),
-				onTrue: () => Effect.map(auth.user(headers), user => Headers.fromInput({[ON_BEHALF_HEADER]: user.id}))
-			}),
+			headers: yield* current.mode === 'deslop'
+				? Effect.map(auth.user(headers), user => Headers.fromInput({[ON_BEHALF_HEADER]: user.id}))
+				: Effect.succeed(Headers.empty),
 			token: Option.none<string>(),
 			url: current.url
 		}
@@ -173,7 +170,7 @@ export const makeCatalogue = Effect.gen(function* () {
 			connectionFailure(server.name)
 		)
 	})
-	const call = Effect.fn('Gateway.call')(
+	const call = Effect.fnUntraced(
 		function* (server: ToolTarget, tool: McpSchema.Tool, input: unknown) {
 			yield* Effect.annotateCurrentSpan({'mcp.server': server.id, 'mcp.tool': tool.name})
 			const request = yield* Effect.flatMap(
@@ -197,15 +194,14 @@ export const makeCatalogue = Effect.gen(function* () {
 		},
 		// The agent reads the failure as a tool result; the trace keeps its cause.
 		(effect, server) =>
-			pipe(
-				effect,
+			effect.pipe(
 				Effect.tapCause(cause => Effect.logWarning(`${server.name} call failed`, cause)),
-				Effect.catch(cause =>
+				Effect.catch(error =>
 					Effect.succeed(
 						McpSchema.CallToolResult.make({
 							content: [
 								{
-									text: `${connectionFailure(server.name)(cause).message}. The action may already have committed; inspect its current state before retrying. Use list_mcp_connections for connection failures.`,
+									text: `${connectionFailure(server.name)(error).message}. The action may already have committed; inspect its current state before retrying. Use list_mcp_connections for connection failures.`,
 									type: 'text'
 								}
 							],
@@ -218,8 +214,7 @@ export const makeCatalogue = Effect.gen(function* () {
 	function readCatalogue(server: ConnectionAccess, headers: Headers.Headers) {
 		return Effect.timeout(
 			withClient(server, headers, client =>
-				pipe(
-					client.listTools(),
+				client.listTools().pipe(
 					Effect.flatMap(Schema.decodeUnknownEffect(RemoteTools)),
 					Effect.map(tools => ({icons: serverIcons(client.serverInfo), instructions: client.instructions, tools}))
 				)

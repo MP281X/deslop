@@ -4,7 +4,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	Boolean,
 	Deferred,
 	Effect,
 	FileSystem,
@@ -23,6 +22,7 @@ import {
 
 import {Reactivity} from 'effect/reactivity'
 import type {Migrator, SqlError} from 'effect/sql'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- this test reads every app's tables, which no service answer shows.
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {layerDataStore} from './store.ts'
@@ -38,11 +38,14 @@ type ColumnInfo = typeof ColumnInfo.Type
 const ColumnInfo = Schema.Struct({name: Schema.String, notnull: Schema.BooleanFromBit, type: Schema.String})
 
 // Every service whose class carries its `migrations`, and every model that names its `table`, by app: one app is one database.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- this test finds every app's server, whose migrations it runs.
 const servers = import.meta.glob(['../../../../apps/*/src/server/main.ts', '../../../../apps/*/src/server.ts'])
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- this test finds every app's services, which carry their migrations.
 const services = import.meta.glob<Record<string, unknown>>(
 	['../../../../apps/*/src/server/*/service.ts', '../../../../apps/*/src/*/server.ts'],
 	{eager: true}
 )
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- this test finds every app's models, which name their tables.
 const schemas = import.meta.glob<Record<string, unknown>>(
 	[
 		'../../../../apps/*/src/contracts.ts',
@@ -100,27 +103,18 @@ function columnOf(ast: SchemaAST.AST): {readonly nullable: boolean; readonly typ
 	}
 	if (SchemaAST.isString(ast) || SchemaAST.isTemplateLiteral(ast)) return {nullable: false, types: ['TEXT']}
 	if (SchemaAST.isLiteral(ast)) {
-		return {
-			nullable: false,
-			types: [
-				Boolean.match(Predicate.isString(ast.literal), {
-					onFalse: Function.constant('INTEGER'),
-					onTrue: Function.constant('TEXT')
-				})
-			]
-		}
+		return {nullable: false, types: [Predicate.isString(ast.literal) ? 'TEXT' : 'INTEGER']}
 	}
 	if (SchemaAST.isNumber(ast)) {
 		return {
 			nullable: false,
 			types: [
-				pipe(
+				Array.some(
 					ast.checks ?? Array.empty<SchemaAST.Check<unknown>>(),
-					Array.some(
-						(check: SchemaAST.Check<unknown>) => check.annotations?.representation?.id === 'effect/schema/isInt'
-					),
-					Boolean.match({onFalse: Function.constant('REAL'), onTrue: Function.constant('INTEGER')})
+					(check: SchemaAST.Check<unknown>) => check.annotations?.representation?.id === 'effect/schema/isInt'
 				)
+					? 'INTEGER'
+					: 'REAL'
 			]
 		}
 	}
@@ -147,19 +141,11 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 		execute: table => sql`SELECT name, type, "notnull" FROM pragma_table_xinfo(${table}) ORDER BY name`
 	})
 	// The runtime's shared Device model describes the table of every app whose push migration creates one, unless the app models it itself.
-	const models = pipe(
-		tables,
-		Array.some(table => table.name === Device.table),
-		Boolean.match({
-			onFalse: () => owned,
-			onTrue: () =>
-				pipe(
-					owned,
-					Array.some(model => model.table === Device.table),
-					Boolean.match({onFalse: () => [...owned, Device], onTrue: () => owned})
-				)
-		})
-	)
+	const models =
+		Array.some(tables, table => table.name === Device.table) &&
+		!Array.some(owned, model => model.table === Device.table)
+			? [...owned, Device]
+			: owned
 	assert.deepStrictEqual(
 		Array.map(tables, table => table.name),
 		pipe(

@@ -1,9 +1,7 @@
 import {
-	Boolean,
 	Cache,
 	Duration,
 	Context,
-	Function,
 	Effect,
 	Equal,
 	HashMap,
@@ -34,6 +32,7 @@ import {makeTokens} from './tokens.ts'
 import type {ConnectionGeneration, ConnectionState, ServerId, ServerIdentity} from '#connections/contract.ts'
 import {failureMessage} from '#connections/contract.ts'
 import {connectionFailure, describe} from '#connections/failure.ts'
+import type {ConnectionFailure} from '#connections/failure.ts'
 import {clientMetadata} from '#connections/metadata.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
 
@@ -46,7 +45,7 @@ type Pending = CallbackFlow &
 type Commit = (publish: Effect.Effect<void, AuthError>) => Effect.Effect<boolean, AuthError>
 type Discover = (target: ServerIdentity, commit: Commit) => Effect.Effect<boolean, AuthError>
 
-export const authorizeConnect = Effect.fnUntraced(function* <E, R>(
+export const authorizeConnect = Effect.fn('Grants.authorizeConnect')(function* <E, R>(
 	identify: Effect.Effect<User, AuthError>,
 	read: Effect.Effect<ConnectParams, E, R>
 ) {
@@ -182,31 +181,37 @@ export class Grants extends Context.Service<
 		const signIns = yield* Grants.makeSignIns
 
 		function commitFor(connection: ConnectionState, state: ConnectionOAuthState) {
-			const current = pipe(
-				connections.get(connection.id),
-				Effect.option,
-				Effect.map(
-					Option.exists(
-						latest =>
-							latest.generation === connection.generation &&
-							latest.mode === connection.mode &&
-							Equal.equals(latest.issuer, connection.issuer) &&
-							Equal.equals(latest.scope, connection.scope)
+			const current = connections
+				.get(connection.id)
+				.pipe(
+					Effect.option,
+					Effect.map(
+						Option.exists(
+							latest =>
+								latest.generation === connection.generation &&
+								latest.mode === connection.mode &&
+								Equal.equals(latest.issuer, connection.issuer) &&
+								Equal.equals(latest.scope, connection.scope)
+						)
 					)
 				)
-			)
 			return (publish: Parameters<Commit>[0]) => signIns.commit(connection.id, state, publish, current)
 		}
 
 		// Only the fixed reason reaches the connection or the log.
-		const failAttempt = Effect.fnUntraced(function* (connection: ServerIdentity, commit: Commit, cause: unknown) {
+		const failAttempt = Effect.fnUntraced(function* (
+			connection: ServerIdentity,
+			commit: Commit,
+			cause: ConnectionFailure
+		) {
 			const reason = describe(cause)
 			yield* Effect.logWarning(`The MCP connection could not be completed: ${failureMessage(reason)}`)
 
-			return Boolean.match(
-				yield* commit(connections.change(connection.id, connection.generation, () => ({error: Option.some(reason)}))),
-				{onFalse: Function.constant('superseded' as const), onTrue: Function.constant('failed' as const)}
-			)
+			return (yield* commit(
+				connections.change(connection.id, connection.generation, () => ({error: Option.some(reason)}))
+			))
+				? ('failed' as const)
+				: ('superseded' as const)
 		})
 
 		const discoverOutcome = Effect.fnUntraced(function* (target: ServerIdentity, commit: Commit, discover: Discover) {
@@ -230,42 +235,38 @@ export class Grants extends Context.Service<
 						return {flow: Option.none(), url: destination(back, outcome)}
 					}
 
-					const started = yield* pipe(
-						Effect.gen(function* () {
-							const metadata = yield* currentMetadata(fetch, oauth.issuer)
-							// Each connection registers anew and keeps its grant until the new client has tokens.
-							const client = yield* registration(metadata, http, clientInfo, `${callback}/${params.id}`)
-							const authorization = yield* startFlow(metadata, {
-								clientId: clientIdOf(client),
-								redirectUrl: Match.valueTags(client, {
-									Document: () => callback,
-									Registered: () => `${callback}/${params.id}`
-								}),
-								resource: connection.url,
-								scope: oauth.scope,
-								state: signed.state
-							})
+					const started = yield* Effect.gen(function* () {
+						const metadata = yield* currentMetadata(fetch, oauth.issuer)
+						// Each connection registers anew and keeps its grant until the new client has tokens.
+						const client = yield* registration(metadata, http, clientInfo, `${callback}/${params.id}`)
+						const authorization = yield* startFlow(metadata, {
+							clientId: clientIdOf(client),
+							redirectUrl: Match.valueTags(client, {
+								Document: () => callback,
+								Registered: () => `${callback}/${params.id}`
+							}),
+							resource: connection.url,
+							scope: oauth.scope,
+							state: signed.state
+						})
 
-							if (
-								!(yield* commit(
-									Cache.set(pending, signed.state, {
-										...back,
-										...oauth,
-										client,
-										generation: connection.generation,
-										metadata,
-										userId: user.id,
-										verifier: authorization.codeVerifier
-									})
-								))
-							) {
-								return {flow: Option.none(), url: destination(back, 'superseded')}
-							}
-							return {flow: Option.some(signed), url: authorization.authorizationUrl.href}
-						}),
-						Effect.timeout(Duration.seconds(20)),
-						Effect.result
-					)
+						if (
+							!(yield* commit(
+								Cache.set(pending, signed.state, {
+									...back,
+									...oauth,
+									client,
+									generation: connection.generation,
+									metadata,
+									userId: user.id,
+									verifier: authorization.codeVerifier
+								})
+							))
+						) {
+							return {flow: Option.none(), url: destination(back, 'superseded')}
+						}
+						return {flow: Option.some(signed), url: authorization.authorizationUrl.href}
+					}).pipe(Effect.timeout(Duration.seconds(20)), Effect.result)
 					if (Result.isSuccess(started)) return started.success
 					return {flow: Option.none(), url: destination(back, yield* failAttempt(connection, commit, started.failure))}
 				},
@@ -276,17 +277,13 @@ export class Grants extends Context.Service<
 					const target = Option.getOrUndefined(yield* browser.verify(params.state, cookie, user.id, route))
 					if (target === undefined) return yield* expired
 					// Only the owner can take the flow, once, whatever the provider answered.
-					const flow = yield* pipe(
-						Effect.gen(function* () {
-							const found = Option.getOrUndefined(yield* Cache.getOption(pending, params.state))
-							if (found === undefined) return undefined
-							if (found.userId !== user.id) return yield* expired
-							yield* Cache.invalidate(pending, params.state)
-							return found
-						}),
-						Effect.uninterruptible,
-						Semaphore.withPermit(callbacks)
-					)
+					const flow = yield* Effect.gen(function* () {
+						const found = Option.getOrUndefined(yield* Cache.getOption(pending, params.state))
+						if (found === undefined) return undefined
+						if (found.userId !== user.id) return yield* expired
+						yield* Cache.invalidate(pending, params.state)
+						return found
+					}).pipe(Effect.uninterruptible, Semaphore.withPermit(callbacks))
 					if (flow === undefined) {
 						// The browser's return never reconstructs an authorization exchange.
 						if (yield* signIns.isSuperseded(target.id, params.state)) return destination(target, 'superseded')
@@ -305,35 +302,31 @@ export class Grants extends Context.Service<
 					}
 					const commit = commitFor(connection, params.state)
 					const grant = yield* Effect.result(
-						pipe(
-							Grants.finishCallback(
-								params,
-								route,
-								flow,
-								Effect.fnUntraced(function* (code) {
-									const renewed = yield* tokens.exchange(
-										connection,
-										{clientId: clientIdOf(flow.client), tokenEndpoint: flow.metadata.token_endpoint},
-										{
-											code,
-											code_verifier: flow.verifier,
-											grant_type: 'authorization_code',
-											redirect_uri: Match.valueTags(flow.client, {
-												Document: () => callback,
-												Registered: () => `${callback}/${connection.id}`
-											})
-										}
-									)
-									// A refresh already in flight cannot land after these new tokens.
-									return yield* Semaphore.withPermit(
-										yield* RcMap.get(tokens.locks, connection.id),
-										commit(connections.authorize(connection.generation, renewed, true))
-									)
-								})
-							),
-							Effect.scoped,
-							Effect.timeout(Duration.seconds(30))
-						)
+						Grants.finishCallback(
+							params,
+							route,
+							flow,
+							Effect.fnUntraced(function* (code) {
+								const renewed = yield* tokens.exchange(
+									connection,
+									{clientId: clientIdOf(flow.client), tokenEndpoint: flow.metadata.token_endpoint},
+									{
+										code,
+										code_verifier: flow.verifier,
+										grant_type: 'authorization_code',
+										redirect_uri: Match.valueTags(flow.client, {
+											Document: () => callback,
+											Registered: () => `${callback}/${connection.id}`
+										})
+									}
+								)
+								// A refresh already in flight cannot land after these new tokens.
+								return yield* Semaphore.withPermit(
+									yield* RcMap.get(tokens.locks, connection.id),
+									commit(connections.authorize(connection.generation, renewed, {awaitingDiscovery: true}))
+								)
+							})
+						).pipe(Effect.scoped, Effect.timeout(Duration.seconds(30)))
 					)
 					if (Result.isFailure(grant)) {
 						return destination(flow, yield* failAttempt(connection, commit, grant.failure))

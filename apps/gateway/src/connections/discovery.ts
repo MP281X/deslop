@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Effect, Option, Schema, String, pipe} from 'effect'
 
 import {McpSchema} from 'effect/ai'
 import {FetchHttpClient, Headers, HttpClient, HttpClientRequest} from 'effect/http'
@@ -24,7 +24,11 @@ export const makeDiscovery = Effect.gen(function* () {
 		HttpClient.transformResponse(Effect.provideService(HttpClient.TracerPropagationEnabled, false))
 	)
 
-	const available = Effect.fnUntraced(function* (initial: ConnectionTarget, access: Headers.Headers, own: boolean) {
+	const available = Effect.fnUntraced(function* (
+		initial: ConnectionTarget,
+		access: Headers.Headers,
+		options: {readonly own: boolean}
+	) {
 		const found = yield* upstreams.use(
 			Effect.succeed({headers: access, url: initial.url}),
 			Effect.fnUntraced(function* (client) {
@@ -39,10 +43,7 @@ export const makeDiscovery = Effect.gen(function* () {
 			icons: serverIcons(found.info),
 			instructions: found.instructions,
 			issuer: Option.none(),
-			mode: Boolean.match(own, {
-				onFalse: Function.constant('public' as const),
-				onTrue: Function.constant('deslop' as const)
-			}),
+			mode: options.own ? ('deslop' as const) : ('public' as const),
 			name: pipe(
 				Option.map(found.info, server => server.name),
 				Option.map(String.trim),
@@ -57,12 +58,11 @@ export const makeDiscovery = Effect.gen(function* () {
 		const target = new URL(initial.url)
 		const own =
 			target.protocol === 'https:' && String.isNonEmpty(parent) && String.endsWith(target.hostname, `.${parent}`)
-		const access = yield* Boolean.match(own, {
-			onFalse: () => Effect.succeed(Headers.empty),
-			onTrue: () => Effect.map(auth.user(headers), user => Headers.fromInput({[ON_BEHALF_HEADER]: user.id}))
-		})
+		const access = yield* own
+			? Effect.map(auth.user(headers), user => Headers.fromInput({[ON_BEHALF_HEADER]: user.id}))
+			: Effect.succeed(Headers.empty)
 
-		if (own) return yield* available(initial, access, own)
+		if (own) return yield* available(initial, access, {own})
 		const advertised = yield* pipe(
 			HttpClientRequest.post(initial.url, {
 				headers: {accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18'}
@@ -84,7 +84,7 @@ export const makeDiscovery = Effect.gen(function* () {
 		if (Option.exists(resourceMetadata, metadata => metadata.resource !== initial.url)) {
 			return yield* AuthError.make({message: 'The MCP metadata names a different resource URL.'})
 		}
-		if (discovery.authorizationServerMetadata === undefined) return yield* available(initial, access, own)
+		if (discovery.authorizationServerMetadata === undefined) return yield* available(initial, access, {own})
 		const metadata = yield* Schema.decodeUnknownEffect(ServerMetadata)(discovery.authorizationServerMetadata)
 		yield* connectable(metadata)
 		return {

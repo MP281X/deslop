@@ -1,21 +1,7 @@
 import {NodeHttpClient} from '@effect/platform-node'
 
 import type {Duration} from 'effect'
-import {
-	Array,
-	Boolean,
-	ByteSize,
-	Context,
-	Effect,
-	Function,
-	Layer,
-	Option,
-	Random,
-	Redacted,
-	Schema,
-	Stream,
-	pipe
-} from 'effect'
+import {Array, ByteSize, Context, Effect, Function, Option, Random, Redacted, Schema, Stream, pipe} from 'effect'
 
 import {HttpClient} from 'effect/http'
 import type {HttpClientResponse} from 'effect/http'
@@ -39,8 +25,7 @@ export function timeLimit(duration: Duration.Input, message: string, reason?: No
 
 function readText(bytes: number) {
 	return (response: HttpClientResponse.HttpClientResponse) =>
-		pipe(
-			response.stream,
+		response.stream.pipe(
 			Stream.mapError(cause =>
 				NotesError.make({cause: Redacted.make(cause), message: 'The source could not be read.'})
 			),
@@ -53,8 +38,7 @@ function readText(bytes: number) {
 }
 
 export function imageBytes(response: HttpClientResponse.HttpClientResponse) {
-	return pipe(
-		response.stream,
+	return response.stream.pipe(
 		Stream.mapError(cause => NotesError.make({cause: Redacted.make(cause), message: 'The picture could not be read.'})),
 		// Pictures are kept at full size; only one larger than any photo is refused.
 		Stream.limitBytes(ByteSize.mebibytes(40), () =>
@@ -74,17 +58,15 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 	const address = NetAddress.formatIp(yield* publicAddress(url))
 	const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
 	const proxy = Option.map(yield* Exit, sticky(session))
-	return yield* pipe(
-		HttpClient.get(url, {
-			headers: {
-				accept: 'text/html,application/json,image/*',
-				'accept-language': 'en-US,en;q=0.9',
-				'user-agent': 'Mozilla/5.0 (compatible; DeslopNotes/1.0)'
-			}
-		}),
+	return yield* HttpClient.get(url, {
+		headers: {
+			accept: 'text/html,application/json,image/*',
+			'accept-language': 'en-US,en;q=0.9',
+			'user-agent': 'Mozilla/5.0 (compatible; DeslopNotes/1.0)'
+		}
+	}).pipe(
 		Effect.flatMap(response =>
-			pipe(
-				read(response),
+			read(response).pipe(
 				Effect.when(Effect.succeed(response.status === 200)),
 				Effect.map(body => ({
 					body,
@@ -94,24 +76,25 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 				}))
 			)
 		),
-		Effect.scoped,
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Each request owns an agent pinned to its checked address or its proxy.
-		Effect.provide(
-			Layer.provide(
-				NodeHttpClient.layerNodeHttpNoAgent,
-				Option.match(proxy, {
-					onNone: () =>
-						NodeHttpClient.layerAgentOptions({
+		// Each request owns an agent pinned to its checked address or its proxy.
+		Effect.provideServiceEffect(
+			HttpClient.HttpClient,
+			Effect.provideServiceEffect(
+				NodeHttpClient.makeNodeHttp,
+				NodeHttpClient.HttpAgent,
+				NodeHttpClient.makeAgent(
+					Option.match(proxy, {
+						onNone: () => ({
 							autoSelectFamily: false,
-							// oxlint-disable-next-line unicorn/no-null -- Node's lookup callback takes null on success.
+							// oxlint-disable-next-line unicorn/no-null -- Node's lookup callback takes null as its success.
 							lookup: (_hostname, _options, callback) => callback(null, address, 4)
 						}),
-					// Expo's types make NODE_ENV required in every environment object.
-					onSome: exit =>
-						NodeHttpClient.layerAgentOptions({
+						// Expo's types make NODE_ENV required in every environment object.
+						onSome: exit => ({
 							proxyEnv: {HTTP_PROXY: Redacted.value(exit), HTTPS_PROXY: Redacted.value(exit), NODE_ENV: 'production'}
 						})
-				})
+					})
+				)
 			)
 		),
 		Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
@@ -125,20 +108,19 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 			)
 		)
 	)
-})
+}, Effect.scoped)
 
 export function attempt<A, E>(
 	url: URL,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>
 ) {
-	return pipe(
-		readSource(url, read),
+	return readSource(url, read).pipe(
 		Effect.tap(found => Effect.annotateCurrentSpan('status', found.status)),
 		Effect.withSpan('Sources.fetch', {attributes: sourceSpanAttributes(url)})
 	)
 }
 
-export const follow = Effect.fnUntraced(function* <A, E>(
+export const follow = Effect.fn('Http.follow')(function* <A, E>(
 	url: URL,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
 	hops: number,
@@ -146,18 +128,14 @@ export const follow = Effect.fnUntraced(function* <A, E>(
 ): Effect.fn.Return<{body: A; type: string; url: URL}, NotesError, Dns.Dns> {
 	yield* visit(url)
 	const proxied = Option.isSome(yield* Exit)
-	const answer = yield* pipe(
-		attempt(url, read),
+	const answer = yield* attempt(url, read).pipe(
 		Effect.filterOrFail(
 			// A residential exit can be offline or flagged; each new try gets another exit address.
 			found => !proxied || !Array.contains([403, 429, 500, 502, 503], found.status),
 			() => NotesError.make({message: UNREACHABLE, reason: 'Unreachable'})
 		),
 		timeLimit('15 seconds', UNREACHABLE, 'Unreachable'),
-		Effect.retry({
-			times: Boolean.match(proxied, {onFalse: Function.constant(0), onTrue: Function.constant(2)}),
-			while: error => error.reason === 'Unreachable'
-		})
+		Effect.retry({times: proxied ? 2 : 0, while: error => error.reason === 'Unreachable'})
 	)
 	if (answer.status >= 300 && answer.status < 400 && answer.location !== undefined) {
 		if (hops === 5) return yield* NotesError.make({message: 'The link redirects too often.'})
@@ -169,7 +147,7 @@ export const follow = Effect.fnUntraced(function* <A, E>(
 	})
 })
 
-export const decode = Effect.fnUntraced(function* <S extends Schema.Constraint>(schema: S, url: URL) {
+export const decode = Effect.fn('Http.decode')(function* <S extends Schema.Constraint>(schema: S, url: URL) {
 	return yield* Effect.mapError(
 		Schema.decodeEffect(Schema.fromJsonString(schema))((yield* follow(url, api, 0)).body),
 		cause => NotesError.make({cause, message: 'The source answered in an unknown format.'})

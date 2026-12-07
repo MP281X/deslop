@@ -1,4 +1,4 @@
-import {Clock, Effect, Layer, Record, Schema} from 'effect'
+import {DateTime, Effect, Layer, Record, Schema} from 'effect'
 
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import type {Statement} from 'effect/sql'
@@ -68,7 +68,10 @@ const FOLDED = {
 }
 
 // The search row of each note the condition selects, from its texts and tags as `searchable` spells them, so the index and a query fold text alike.
-export const indexNotes = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, condition: Statement.Fragment) {
+export const indexNotes = Effect.fn('Notes.indexNotes')(function* (
+	sql: SqlClient.SqlClient,
+	condition: Statement.Fragment
+) {
 	yield* Effect.forEach(
 		yield* SqlSchema.findAll({
 			Request: Schema.Void,
@@ -253,7 +256,7 @@ export const migrations = Layer.effectDiscard(
 			// The organizer's 40 tags fold into one set of mid-sized ones; a note keeps the first place its old tags gave each.
 			'0008_seeded_tags': Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient
-				const now = yield* Clock.currentTimeMillis
+				const now = DateTime.toEpochMillis(yield* DateTime.now)
 				yield* sql`CREATE TEMP TABLE folded (old TEXT PRIMARY KEY, tag TEXT NOT NULL)`
 				yield* Effect.forEach(
 					Record.toEntries(FOLDED),

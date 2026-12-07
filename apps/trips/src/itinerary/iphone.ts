@@ -1,20 +1,21 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {deleteItem} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
-import type {Absent, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
+import type {Absent, PaneLeaf, PaneRead, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {colors, styles} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
 
-import {ACROSS, COLUMN, present, when} from './shared.ts'
+import {ACROSS, COLUMN, present} from './shared.ts'
 
 import {travelOptions} from '#flights/shared.ts'
+import {MARK} from '#home/screen.ts'
 import {selectFlight, travelCaption} from '#itinerary/screen.ts'
 import type {FlightRow, Itinerary, TravelQuestion} from '#itinerary/screen.ts'
 import {heroStatus} from '#pass/screen.ts'
@@ -29,9 +30,9 @@ export function flightRow(
 	ui: PhoneUi,
 	screen: TripsScreen,
 	row: FlightRow & {inbound?: string | Absent},
-	options: {wide: boolean; activeId?: string; canDelete?: boolean; connection?: boolean}
+	options: {activeId?: string; canDelete?: boolean; connection?: boolean; wide: boolean}
 ) {
-	const title = Boolean.match(options.wide, {onFalse: () => row.item.title, onTrue: () => row.short ?? row.item.title})
+	const title = options.wide ? (row.short ?? row.item.title) : row.item.title
 	return ui.row(host, {
 		item: {...row.item, title},
 		...(row.moved !== undefined && {
@@ -45,7 +46,7 @@ export function flightRow(
 			options.canDelete === true && {
 				actions: {
 					choose: screen.requestDelete,
-					items: [deleteItem(row.target, screen.pending)],
+					items: [deleteItem(row.target, {disabled: screen.pending})],
 					label: title,
 					swipe: row.target
 				}
@@ -55,7 +56,9 @@ export function flightRow(
 		...(row.glyph !== undefined && {
 			cover: ui.chip(host, {problem: row.item.problem?.status === 'error', symbol: row.glyph})
 		}),
-		...(row.target !== undefined && {select: selectFlight(screen, row.target, options.connection === true)})
+		...(row.target !== undefined && {
+			select: selectFlight(screen, row.target, {connection: options.connection === true})
+		})
 	} satisfies RowOptions<PhoneLeaf>)
 }
 
@@ -105,7 +108,7 @@ export function section(host: PhoneHost, ui: PhoneUi, title: string, rows: reado
 }
 
 export function travelNotice(host: PhoneHost, ui: PhoneUi, screen: TripsScreen) {
-	return when(screen.travelFailed, () => ui.notice(host, 'Couldn’t refresh travel times', screen.reload))
+	return screen.travelFailed ? [ui.notice(host, 'Couldn’t refresh travel times', screen.reload)] : []
 }
 
 // What the list shows: the next step large on a narrow list, a section for each trip and for the past, and the way to the airport; on the open Duo a section for each day.
@@ -132,7 +135,7 @@ export function itineraryRows(
 	}
 	return [
 		// A step said large: its label, its value with what it was struck through, and how long is left.
-		...present(Boolean.match(options.wide, {onFalse: () => list.hero, onTrue: Function.constUndefined}), hero =>
+		...present(options.wide ? undefined : list.hero, hero =>
 			ui.view(host, {style: {...COLUMN, gap: 4, paddingBlock: 12, paddingInline: 6}}, [
 				ui.view(host, {style: styles.titleLine}, [
 					...present(heroStatus(hero), found =>
@@ -143,13 +146,7 @@ export function itineraryRows(
 				ui.view(host, {style: {...ACROSS, alignItems: 'baseline', flexWrap: 'wrap', gap: 8}}, [
 					ui.text(
 						host,
-						{
-							color: colors.ink,
-							fontSize: 34,
-							fontWeight: '700',
-							lineHeight: 40,
-							opacity: Boolean.match(hero.pending, {onFalse: Function.constant(1), onTrue: Function.constant(0.55)})
-						},
+						{color: colors.ink, fontSize: 34, fontWeight: '700', lineHeight: 40, opacity: hero.pending ? 0.55 : 1},
 						hero.value
 					),
 					...present(Option.getOrUndefined(hero.was), was =>
@@ -167,17 +164,39 @@ export function itineraryRows(
 		...present(list.airport, found =>
 			section(host, ui, '', [
 				...rows([found]),
-				...Boolean.match(options.activeId !== undefined && screen.board?.toAirport === true, {
-					onFalse: () => travelNotice(host, ui, screen),
-					onTrue: Array.empty
-				})
+				...(options.activeId !== undefined && screen.board?.toAirport === true
+					? Array.empty()
+					: travelNotice(host, ui, screen))
 			])
 		),
-		...when(!list.coming, () =>
-			ui.view(host, {style: {paddingBlock: 12, paddingInline: 6}}, [ui.caption(host, 'No upcoming flights')])
-		),
-		...when(Array.isReadonlyArrayNonEmpty(list.past), () =>
-			ui.view(host, {key: 'past'}, [section(host, ui, 'Past', rows(list.past))])
-		)
+		...(list.coming
+			? []
+			: [ui.view(host, {style: {paddingBlock: 12, paddingInline: 6}}, [ui.caption(host, 'No upcoming flights')])]),
+		...(Array.isReadonlyArrayNonEmpty(list.past)
+			? [ui.view(host, {key: 'past'}, [section(host, ui, 'Past', rows(list.past))])]
+			: [])
 	]
+}
+
+// What the list says when it holds no flight: how to add one, or that the saved board has none.
+export function quietOf(host: PhoneHost, ui: PhoneUi, screen: TripsScreen) {
+	if (screen.itinerary === undefined || screen.itinerary.coming || !Array.isReadonlyArrayEmpty(screen.itinerary.past)) {
+		return undefined
+	}
+	if (screen.local) return ui.message(host, 'No flights in the saved board', [])
+	return ui.empty(host, {
+		line: 'Paste text or add an image or PDF.',
+		mark: MARK,
+		press: screen.paste,
+		title: 'Add booking'
+	})
+}
+
+// A first read that failed keeps the list and its rail, with the error and Retry inside.
+export function listStateOf(screen: TripsScreen): PaneRead {
+	if (screen.loading) return {state: 'loading'}
+	if (screen.failure !== undefined) return {retry: screen.reload, state: 'failed', text: screen.failure}
+	if (screen.local) return {retry: screen.reload, state: 'stale', text: 'Last known board · Not current'}
+	if (screen.stale) return {retry: screen.reload, state: 'stale', text: 'Couldn’t refresh flights'}
+	return {state: 'ready'}
 }

@@ -6,7 +6,7 @@ import {Router} from 'effect/ui'
 import {BrowserHost, Html} from 'effect/ui/html'
 
 import {colors} from '@deslop/components/styles'
-import {dropTarget} from '@deslop/components/web'
+import {dropTarget} from '@deslop/components/web/drop'
 import {mountPage} from '@deslop/components/web/page'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
@@ -17,7 +17,7 @@ import {Device, StashRoute, layerStash} from '#reads'
 import {HomePage} from '#home/web.ts'
 import {NotesError} from '#notes/contract.ts'
 import type {NoteId} from '#notes/contract.ts'
-import {Clipboard, atDevice, copiedLink, offerCapture} from '#notes/shared.ts'
+import {CaptureInput, Clipboard, atDevice, copiedLink} from '#notes/shared.ts'
 import {TagScreen} from '#rules/web.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
@@ -86,9 +86,9 @@ const layerDevice = Layer.provide(
 		Effect.map(HttpClient.HttpClient, client => ({
 			activation: Stream.never,
 			drop: (available: boolean) =>
-				Stream.map(dropTarget('Drop a link or image to save', colors.accent.stash, available), input => {
-					if (Predicate.isString(input)) return offerCapture(captureLink(input))
-					return offerCapture(readImage(input))
+				Stream.map(dropTarget('Drop a link or image to save', colors.accent.stash, {available}), input => {
+					if (Predicate.isString(input)) return new CaptureInput(captureLink(input))
+					return new CaptureInput(readImage(input))
 				}),
 			openLink: (url: string) =>
 				Effect.sync(() => {
@@ -110,7 +110,7 @@ mountPage(StashRoute, root =>
 		BrowserHost.mount(App, Router.props(StashRoute), root),
 		Layer.provideMerge(
 			layerStash,
-			Layer.merge(layerDevice, layerWebShell('stash', {autoSignIn: false, snapshots: ['/']}))
+			Layer.merge(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/']}))
 		)
 	)
 )

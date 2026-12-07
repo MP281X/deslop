@@ -1,25 +1,11 @@
-import {
-	Array,
-	Boolean,
-	DateTime,
-	Duration,
-	Filter,
-	Function,
-	MutableHashMap,
-	Number,
-	Option,
-	Order,
-	Record,
-	Schema,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Filter, MutableHashMap, Number, Option, Order, Record, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {axisPosition, ruler} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
 import {readState} from '@deslop/runtime/client/shell'
-import {countOf, fractionOf, percentOf} from '@deslop/runtime/shared/format'
+import {countFormat, fractionFormat, percentOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployReadFailure, rangeOf} from '#reads'
@@ -83,8 +69,8 @@ function appsOf(sample: Sample) {
 }
 
 type ChartReadings = {
-	readonly machine: readonly Reading[]
 	readonly apps: MutableHashMap.MutableHashMap<AppId, readonly Reading[]>
+	readonly machine: readonly Reading[]
 }
 
 const charts = new WeakMap<MachineHistory, ChartReadings>()
@@ -149,36 +135,36 @@ export function appFigures(item: InventoryItem, latest?: Sample) {
 	)
 	const cpu = Array.flatMap(processes, process => Option.toArray(process.cpu))
 	return {
-		cpu: Boolean.match(Array.isArrayNonEmpty(cpu) && cpu.length === processes.length, {
-			onFalse: () => Option.flatMap(reading, app => app.cpu),
-			onTrue: () => Option.some(Number.sumAll(cpu))
-		}),
-		memory: Boolean.match(Array.isReadonlyArrayNonEmpty(processes), {
-			onFalse: () => Option.map(reading, app => app.memory),
-			onTrue: () =>
-				pipe(
+		cpu:
+			Array.isArrayNonEmpty(cpu) && cpu.length === processes.length
+				? Option.some(Number.sumAll(cpu))
+				: Option.flatMap(reading, app => app.cpu),
+		memory: Array.isReadonlyArrayNonEmpty(processes)
+			? pipe(
 					processes,
 					Array.map(process => process.memory),
 					Number.sumAll,
 					Option.some
 				)
-		})
+			: Option.map(reading, app => app.memory)
 	}
 }
 
 export function gibOf(bytes: number) {
-	return fractionOf(bytes / 1024 ** 3)
+	return fractionFormat.format(bytes / 1024 ** 3)
 }
 
 // A gigabyte or more reads in GiB, so a row's figure leaves its name the room.
 export function memoryOf(bytes: number) {
-	if (bytes < 1024 ** 3) return `${countOf(bytes / 1024 ** 2)} MiB`
+	if (bytes < 1024 ** 3) return `${countFormat.format(bytes / 1024 ** 2)} MiB`
 	return `${gibOf(bytes)} GiB`
 }
 
 // Restarts in the last ten minutes of the chart.
 export function restartReason(restarts: readonly DateTime.Utc[], now: DateTime.Utc) {
-	const recent = Array.filter(restarts, at => axisPosition(at, now) >= 100 - 100 / 6 && axisPosition(at, now) <= 100)
+	const recent = Array.filter(restarts, at =>
+		Number.between(axisPosition(at, now), {maximum: 100, minimum: 100 - 100 / 6})
+	)
 	if (Array.isArrayEmpty(recent)) return undefined
 	if (recent.length === 1) return 'Restarted once in 10 min'
 	return `Restarted ${recent.length} times in 10 min`
@@ -281,7 +267,7 @@ function sampledWorkloads(history: MachineHistory) {
 				const measured = Record.fromIterableWith(apps, app => [app.id, (app.memory / sample.memoryTotal) * 100])
 				const used = Number.sumAll(Record.values(measured))
 				// Cgroup memory and machine memory are sampled separately. Fit the bands inside reported use.
-				const fit = Boolean.match(used > total, {onFalse: Function.constant(1), onTrue: () => total / used})
+				const fit = used > total ? total / used : 1
 				return {apps: Record.map(measured, value => value * fit), system: Number.max(0, total - used)}
 			})
 		)
@@ -332,7 +318,7 @@ export function workloadSeries(usage: ReturnType<typeof sampledWorkloads>, metri
 	)
 	const bands: readonly BandId[] = [
 		...Array.map(named, app => app.id),
-		...Boolean.match(Array.isArrayNonEmpty(low), {onFalse: Array.empty<'other'>, onTrue: () => ['other' as const]}),
+		...(Array.isArrayNonEmpty(low) ? ['other' as const] : Array.empty<'other'>()),
 		'system'
 	]
 

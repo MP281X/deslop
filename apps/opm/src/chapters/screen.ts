@@ -1,4 +1,4 @@
-import {Array, Boolean, Equal, Function, HashMap, HashSet, Number, Option, Schema} from 'effect'
+import {Array, Equal, HashMap, HashSet, Number, Option, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -159,7 +159,7 @@ export function isChapter(route: OpmRoute) {
 }
 
 export function readerFor(route: OpmRoute) {
-	return Boolean.match(isChapter(route), {onFalse: Function.constUndefined, onTrue: Function.constant(initialReader)})
+	return isChapter(route) ? initialReader : undefined
 }
 
 export function forgetChapters<Model extends ChaptersModel>(model: Model): Model {
@@ -168,10 +168,7 @@ export function forgetChapters<Model extends ChaptersModel>(model: Model): Model
 		covers: HashMap.empty(),
 		failed: HashSet.empty(),
 		loaded: HashSet.empty(),
-		reader: Boolean.match(model.reader === undefined, {
-			onFalse: Function.constant(initialReader),
-			onTrue: Function.constUndefined
-		}),
+		reader: model.reader === undefined ? undefined : initialReader,
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty()
 	}
@@ -203,9 +200,8 @@ export function revisedArt(before: ChaptersModel['manifest'], after: ChaptersMod
 }
 
 export function refreshArt<Model extends ChaptersModel>(model: Model) {
-	const reader = model.reader
-	const first = reader?.strip[0]
-	if (reader?.page === undefined || first === undefined) return model
+	const first = model.reader?.strip[0]
+	if (model.reader?.page === undefined || first === undefined) return model
 	const key = keyOf(first)
 	const chapter = Option.getOrUndefined(selected(model.manifest, key))
 	const reset = {
@@ -215,20 +211,20 @@ export function refreshArt<Model extends ChaptersModel>(model: Model) {
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty()
 	}
-	if (chapter === undefined) return {...reset, reader: {...initialReader, bars: reader.bars}}
+	if (chapter === undefined) return {...reset, reader: {...initialReader, bars: model.reader.bars}}
 	// Preserve the page within its chapter, even when the chapter before it changed length.
-	const page = Boolean.match(reader.page < first.pages.length, {
-		onFalse: () => (reader.page ?? 0) + chapter.pages.length - first.pages.length,
-		onTrue: () => Number.min(reader.page ?? 0, chapter.pages.length - 1)
-	})
+	const page =
+		model.reader.page < first.pages.length
+			? Number.min(model.reader.page, chapter.pages.length - 1)
+			: model.reader.page + chapter.pages.length - first.pages.length
 	return {
 		...reset,
 		reader: {
-			...reader,
+			...model.reader,
 			held: [],
 			page,
-			pending: Array.filter(reader.pending, turn => keyOf(turn.position) !== key),
-			strip: [chapter, ...Array.drop(reader.strip, 1)]
+			pending: Array.filter(model.reader.pending, turn => keyOf(turn.position) !== key),
+			strip: [chapter, ...Array.drop(model.reader.strip, 1)]
 		}
 	}
 }

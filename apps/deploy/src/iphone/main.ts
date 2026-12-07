@@ -84,7 +84,7 @@ const notificationPhone = Layer.succeed(NotificationPhone, {
 const system = expoUi(expoUiPackage.version)
 
 const App = DeployApp(Native.vocabulary, (h, screen) =>
-	NativeTheme(h, scheme => ProcessDuo(h, system, fullyOpen => IPhoneWorkspace(h, screen, scheme, system, fullyOpen)))
+	NativeTheme(h, scheme => ProcessDuo(h, system, fullyOpen => IPhoneWorkspace(h, screen, scheme, system, {fullyOpen})))
 )
 
 NativeApp.register(

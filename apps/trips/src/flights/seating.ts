@@ -1,4 +1,4 @@
-import {Array, Boolean, Equal, Function, HashSet, Option, Order, Result, String, pipe} from 'effect'
+import {Array, Equal, HashSet, Option, Order, Result, String, pipe} from 'effect'
 
 import type {Traveller} from './contract.ts'
 import type {SavedTraveller} from './saved.ts'
@@ -8,12 +8,8 @@ import {isBooked} from './shared.ts'
 const TITLES = ['MR', 'MRS', 'MS', 'MISS', 'MSTR', 'DR']
 
 // A field as printed, so "abc123 " and "ABC123" are the same code.
-function printed(value: Option.Option<string>) {
+export function printed(value: Option.Option<string>) {
 	return pipe(value, Option.map(String.trim), Option.map(String.toUpperCase), Option.filter(String.isNonEmpty))
-}
-
-export function codeOf(traveller: Traveller) {
-	return printed(traveller.confirmation)
 }
 
 // An e-ticket number as its digits, so "125-2345678901" and "1252345678901" are one ticket.
@@ -67,7 +63,7 @@ const bySurety = Order.combineAll([
 
 function evidenceBetween(held: Traveller, incoming: Traveller) {
 	return {
-		code: agree(codeOf(held), codeOf(incoming)),
+		code: agree(printed(held.confirmation), printed(incoming.confirmation)),
 		name: agree(nameOf(held), nameOf(incoming)),
 		ticket: agree(ticketOf(held), ticketOf(incoming))
 	} satisfies Evidence
@@ -126,9 +122,7 @@ function seatedMatches(seating: Seating, incoming: SavedTraveller, matches: Arra
 	)
 	const indices = HashSet.fromIterable(Array.map(matches, match => match.index))
 	return {
-		matchedCancellations:
-			seating.matchedCancellations +
-			Boolean.match(isBooked(incoming), {onFalse: Function.constant(1), onTrue: Function.constant(0)}),
+		matchedCancellations: seating.matchedCancellations + (isBooked(incoming) ? 0 : 1),
 		travellers: Array.filterMap(seating.travellers, (traveller, index) => {
 			if (index === first.index) return Result.succeed(updated(held, incoming))
 			if (HashSet.has(indices, index)) return Result.failVoid
@@ -146,20 +140,21 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 			// A ticket that names nobody and prints no seat speaks for its whole reservation, such as the booking's cancellation, but only for the travellers holding its code whose reservation still stands, so a cancelled one is reinstated only by a ticket naming them. With no code, or one nobody holds, a reservation that stands joins a flight nobody is on yet, or with its code any flight, and otherwise it changes nobody.
 			if (wholeBooking(incoming)) {
 				function holds(held: Traveller) {
-					return agree(codeOf(held), codeOf(incoming))
+					return agree(printed(held.confirmation), printed(incoming.confirmation))
 				}
 				if (Array.some(seating.travellers, holds)) {
 					return {
 						...seating,
-						matchedCancellations:
-							seating.matchedCancellations +
-							Boolean.match(isBooked(incoming), {onFalse: Function.constant(1), onTrue: Function.constant(0)}),
+						matchedCancellations: seating.matchedCancellations + (isBooked(incoming) ? 0 : 1),
 						travellers: Array.map(seating.travellers, held =>
-							Boolean.match(holds(held) && isBooked(held), {onFalse: () => held, onTrue: () => updated(held, incoming)})
+							holds(held) && isBooked(held) ? updated(held, incoming) : held
 						)
 					}
 				}
-				if (isBooked(incoming) && (Array.isReadonlyArrayEmpty(seating.travellers) || Option.isSome(codeOf(incoming)))) {
+				if (
+					isBooked(incoming) &&
+					(Array.isReadonlyArrayEmpty(seating.travellers) || Option.isSome(printed(incoming.confirmation)))
+				) {
 					return {...seating, travellers: [...seating.travellers, incoming]}
 				}
 				return seating
@@ -189,7 +184,7 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 				match =>
 					match.evidence.ticket ||
 					((match.evidence.code || match.evidence.name) &&
-						!differ(codeOf(match.traveller), codeOf(incoming)) &&
+						!differ(printed(match.traveller.confirmation), printed(incoming.confirmation)) &&
 						!differ(ticketOf(match.traveller), ticketOf(incoming)) &&
 						!differ(nameOf(match.traveller), nameOf(incoming)))
 			)
@@ -214,9 +209,13 @@ export function leaversOf(travellers: readonly Traveller[], movers: readonly Tra
 				if (!isBooked(held) || among(taken)(index)) return Result.failVoid
 				return Result.succeed({evidence: evidenceBetween(held, mover), held, index})
 			})
-			const found = Boolean.match(wholeBooking(mover), {
-				onFalse: () =>
-					pipe(
+			const found = wholeBooking(mover)
+				? pipe(
+						available,
+						Array.filter(match => match.evidence.code),
+						Array.map(match => ({identified: false, index: match.index, mover: at}))
+					)
+				: pipe(
 						available,
 						Array.filter(
 							match =>
@@ -226,14 +225,7 @@ export function leaversOf(travellers: readonly Traveller[], movers: readonly Tra
 						chosen,
 						Option.map(match => ({identified: match.evidence.ticket, index: match.index, mover: at})),
 						Option.toArray
-					),
-				onTrue: () =>
-					pipe(
-						available,
-						Array.filter(match => match.evidence.code),
-						Array.map(match => ({identified: false, index: match.index, mover: at}))
 					)
-			})
 			return [Array.appendAll(taken, found), found]
 		})[1]
 	)

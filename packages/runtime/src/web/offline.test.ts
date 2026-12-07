@@ -1,91 +1,15 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, Cause, Effect, MutableRef, pipe} from 'effect'
+import {Array} from 'effect'
 
-import {keptAsset, networkFirst, nextActivation} from './offline.ts'
-
-function browserAnswer<A, E>(value: Effect.Effect<A, E>) {
-	// oxlint-disable-next-line eslint/no-restricted-properties -- Stand in for a browser promise using an Effect test answer.
-	return Effect.runPromise(value)
-}
-
-it.effect(
-	'a server response is shown even if the cached shell is available',
-	Effect.fnUntraced(function* () {
-		const uses = MutableRef.make(0)
-		const result = yield* Effect.promise(() =>
-			networkFirst(browserAnswer(Effect.succeed(503)), () => {
-				MutableRef.incrementAndGet(uses)
-				return browserAnswer(Effect.succeed(MutableRef.get(uses)))
-			})
-		)
-		assert.strictEqual(result, 503)
-		assert.strictEqual(MutableRef.get(uses), 0)
-	})
-)
-
-it.effect(
-	'a failed navigation fetch uses the cached shell',
-	Effect.fnUntraced(function* () {
-		assert.strictEqual(
-			yield* Effect.promise(() =>
-				networkFirst(browserAnswer(Effect.fail(new Cause.TimeoutError())), () =>
-					browserAnswer(Effect.succeed('saved shell'))
-				)
-			),
-			'saved shell'
-		)
-	})
-)
-
-it.effect(
-	'uses the active cache first without looking at the retained caches',
-	Effect.fnUntraced(function* () {
-		const checked = MutableRef.make(false)
-		assert.strictEqual(
-			yield* Effect.promise(() =>
-				keptAsset(
-					'A',
-					() => {
-						MutableRef.set(checked, true)
-						return browserAnswer(Effect.succeed(['B']))
-					},
-					release => browserAnswer(Effect.succeed(release))
-				)
-			),
-			'A'
-		)
-		assert.isFalse(MutableRef.get(checked))
-	})
-)
-
-it.effect(
-	'looks in a kept cache created after the active one on rollback',
-	Effect.fnUntraced(function* () {
-		assert.strictEqual(
-			yield* Effect.promise(() =>
-				keptAsset(
-					'A',
-					() => browserAnswer(Effect.succeed(['B'])),
-					release => {
-						if (release === 'B') return browserAnswer(Effect.succeed('B font'))
-						return browserAnswer(Effect.undefined)
-					}
-				)
-			),
-			'B font'
-		)
-	})
-)
+import {nextActivation} from './offline.ts'
 
 function keptDuring(deployments: readonly string[]) {
 	const [, kept] = Array.mapAccum(deployments, Array.empty<{name: string; sequence: number}>(), (releases, current) => {
 		// CacheStorage keeps creation order even when an existing cache becomes active again.
-		const installed = pipe(
-			releases,
-			Array.some(release => release.name === current),
-			Boolean.match({onFalse: () => Array.append(releases, {name: current, sequence: 0}), onTrue: () => releases})
-		)
+		const installed = Array.some(releases, release => release.name === current)
+			? releases
+			: Array.append(releases, {name: current, sequence: 0})
 		const next = nextActivation(current, installed)
 		const retained = Array.flatMap(installed, release => {
 			if (release.name === current) return [{name: current, sequence: next.sequence}]

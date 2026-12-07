@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, DateTime, Function, Number, Option, Order, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Order, pipe} from 'effect'
 
 import {font, foregroundStyle, frame, lineLimit, monospacedDigit} from '@expo/ui/swift-ui/modifiers'
 
@@ -9,12 +9,13 @@ import type {Absent, RowOptions} from '@deslop/components/model'
 import {systemRow} from '@deslop/components/native/expo-ui'
 import {SECONDARY, page, section, system, text, titled} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import type {Modifier} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {failed, loading, unavailable} from '@deslop/components/native/navigation'
+import {loading, unavailable} from '@deslop/components/native/navigation'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {compactCountOf, usdOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat, usdOf} from '@deslop/runtime/shared/format'
 
 import type {GatewayScreen} from '#app'
 
@@ -48,7 +49,7 @@ const TERTIARY = foregroundStyle({style: 'tertiary', type: 'hierarchical'})
 export type Leaf = Exclude<Native.NoTextInput<never>, readonly unknown[]>
 
 // A figure beside a name: monospaced digits, in the colour it is given.
-export function figure(value: string, style: object) {
+export function figure(value: string, style: Modifier) {
 	return text(value, [font({textStyle: 'subheadline'}), monospacedDigit(), style, lineLimit(1)])
 }
 
@@ -107,16 +108,8 @@ export function entryRow(
 							),
 						options.line !== '' &&
 							text(options.line, [
-								font({
-									design: Boolean.match(options.mono === true, {
-										onFalse: Function.constant('default'),
-										onTrue: Function.constant('monospaced')
-									}),
-									textStyle: 'footnote'
-								}),
-								foregroundStyle(
-									Boolean.match(options.problem, {onFalse: () => palette.secondary, onTrue: () => palette.error})
-								),
+								font({design: options.mono === true ? 'monospaced' : 'default', textStyle: 'footnote'}),
+								foregroundStyle(options.problem ? palette.error : palette.secondary),
 								lineLimit(2)
 							]),
 						options.action
@@ -124,7 +117,7 @@ export function entryRow(
 				options.chevron && chevron()
 			),
 		{active: false, item: {id: options.id, line: options.line, title: options.title}, select: options.select},
-		true
+		{inList: true}
 	)
 }
 
@@ -132,10 +125,7 @@ export function entryRow(
 export function keyTile(scheme: Scheme, provider: AiProvider) {
 	return LogoTile<never>(system, {
 		scheme,
-		source: Boolean.match(scheme === 'light', {
-			onFalse: () => DARK_MARKS[provider],
-			onTrue: () => LIGHT_MARKS[provider]
-		}),
+		source: scheme === 'light' ? LIGHT_MARKS[provider] : DARK_MARKS[provider],
 		tint: palettes[scheme].secondary
 	})
 }
@@ -161,9 +151,7 @@ export function heading(
 					options.line !== undefined &&
 						text(options.line, [
 							font({textStyle: 'body'}),
-							foregroundStyle(
-								Boolean.match(options.problem, {onFalse: () => palette.secondary, onTrue: () => palette.error})
-							),
+							foregroundStyle(options.problem ? palette.error : palette.secondary),
 							lineLimit(2)
 						])
 				)
@@ -244,19 +232,16 @@ export function keyDetail(
 		heading(scheme, {
 			cover: keyTile(scheme, pane.provider),
 			line: Option.getOrUndefined(
-				Option.map(row, found =>
-					Boolean.match(found.refused, {
-						onFalse: () => found.masked,
-						onTrue: () => found.item.problem?.reason ?? found.masked
-					})
-				)
+				Option.map(row, found => (found.refused ? (found.item.problem?.reason ?? found.masked) : found.masked))
 			),
 			problem: Option.exists(row, found => found.refused)
 		})
 	)
 	if (screen.directory.key.report === undefined) {
 		if (screen.directory.key.problem !== undefined) {
-			if (screen.directory.key.retry) return failed(system, screen.directory.key.problem, screen.retry)
+			if (screen.directory.key.retry) {
+				return unavailable(system, screen.directory.key.problem, 'Retry', screen.retry, 'exclamationmark.triangle')
+			}
 			return unavailable(system, screen.directory.key.problem, undefined, undefined, 'exclamationmark.triangle')
 		}
 		return loading(system)
@@ -276,7 +261,7 @@ export function keyDetail(
 				`Tokens · ${screen.directory.key.report.tokens.summary}`,
 				history(h, {
 					color: pane.color,
-					format: compactCountOf,
+					format: value => compactCountFormat.format(value),
 					history: screen.directory.key.report.tokens,
 					key: `${pane.provider}:tokens:${screen.directory.period}`,
 					range: screen.directory.period

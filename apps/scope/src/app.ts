@@ -1,10 +1,10 @@
-import {Array, Boolean, Option, Predicate, Schema} from 'effect'
+import {Array, Option, Predicate, Schema} from 'effect'
 
 import type {Component, View} from 'effect/ui'
 
 import type {ToolbarOptions} from '@deslop/components/model'
-import {shellApp} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
 
 import {ScopeRoute} from '#reads'
 
@@ -15,14 +15,14 @@ export type ScopeScreen = Omit<AppScreen<Component.Headless.Parts<ReturnType<typ
 	readonly toolbar: ToolbarOptions
 }
 
-export function scopeApp(iphone: boolean) {
-	const navigation = scopeNavigation(iphone)
+export function scopeApp(options: {readonly iphone: boolean}) {
+	const navigation = scopeNavigation(options)
 	const app = shellApp({
 		every: '30 seconds',
 		missing: 'Page not found',
 		name: 'Scope',
 		props: Schema.Struct({route: ScopeRoute}),
-		screen: screenFor(iphone, navigation),
+		screen: screenFor(options, navigation),
 		workspace: navigation.layer
 	})
 	return function App<V extends View.Elements, R>(
@@ -41,10 +41,9 @@ export function scopeApp(iphone: boolean) {
 							id: 'options',
 							label: 'Scope controls',
 							menu: [
-								...Boolean.match(Predicate.isString(screen.signOutAccount), {
-									onFalse: Array.empty,
-									onTrue: () => [{disabled: true, id: 'account', label: `@${screen.signOutAccount}`}]
-								}),
+								...(Predicate.isString(screen.signOutAccount)
+									? [{disabled: true, id: 'account', label: `@${screen.signOutAccount}`}]
+									: Array.empty()),
 								{
 									disabled: signOut.pending,
 									id: 'sign-out',

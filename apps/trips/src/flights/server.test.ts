@@ -15,13 +15,12 @@ import {
 	Schema,
 	Stream,
 	String,
-	Struct,
-	pipe
+	Struct
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Roll back the service's own writes in its scratch database.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- the test rolls back a transaction that spans two service calls.
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
@@ -38,7 +37,7 @@ import {
 	TravelTime,
 	bareUrlMessage
 } from './contract.ts'
-import type {BoardEvent, ExtractedFlight, ExtractedFlights, ImportChannel} from './contract.ts'
+import type {BoardEvent, ExtractedFlight, ExtractedFlights, FlightsError, ImportChannel} from './contract.ts'
 import {Extractor} from './extractor.ts'
 import {Flights, Places} from './server.ts'
 
@@ -80,8 +79,7 @@ function pass(confirmation: string, name: string, seat: string) {
 const next = MutableRef.make<Effect.Effect<ExtractedFlights>>(Effect.succeed([]))
 
 // The test sets what the next shared ticket reads as; each test gets its own scratch database.
-const flightsLayer = pipe(
-	Flights.layer,
+const flightsLayer = Flights.layer.pipe(
 	Layer.provide(
 		Layer.mock(Extractor, {
 			read: () =>
@@ -129,7 +127,7 @@ function share(document: ExtractedFlights) {
 	)
 }
 
-function timeError(error: unknown) {
+function timeError(error: FlightsError | ImportError) {
 	assert.isTrue(Schema.is(ImportError)(error))
 	return Schema.decodeUnknownSync(ImportError)(error)
 }
@@ -152,8 +150,7 @@ it.layer(flightsLayer)(test =>
 			const read = yield* Deferred.make<void>()
 			MutableRef.set(
 				next,
-				pipe(
-					Effect.sleep('150 seconds'),
+				Effect.sleep('150 seconds').pipe(
 					Effect.andThen(Deferred.succeed(read, undefined)),
 					Effect.as([flight('553', 'FCO', 'SLOW', '2026-11-23T15:40', 'BOARD')])
 				)
@@ -470,14 +467,12 @@ it.layer(flightsLayer)(test =>
 
 			const a = yield* Queue.unbounded<BoardEvent>()
 			const b = yield* Queue.unbounded<BoardEvent>()
-			yield* pipe(
-				flights.events,
+			yield* flights.events.pipe(
 				Stream.runForEach(event => Queue.offer(a, event)),
 				Effect.forkScoped
 			)
 			const first = yield* Queue.take(a)
-			yield* pipe(
-				flights.events,
+			yield* flights.events.pipe(
 				Stream.runForEach(event => Queue.offer(b, event)),
 				Effect.forkScoped
 			)
@@ -498,13 +493,14 @@ it.layer(flightsLayer)(test =>
 					yield* Schema.decodeEffect(FlightTracking)({checkedAt: 1, departureGate: 'B12', state: 'scheduled'})
 				)
 			})
-			yield* pipe(
-				flights.setTravel(nextTime),
-				Effect.andThen(flights.replace(saved, reported)),
-				Effect.andThen(Effect.fail('roll back both changes')),
-				sql.withTransaction,
-				Effect.flip
-			)
+			yield* flights
+				.setTravel(nextTime)
+				.pipe(
+					Effect.andThen(flights.replace(saved, reported)),
+					Effect.andThen(Effect.fail('roll back both changes')),
+					sql.withTransaction,
+					Effect.flip
+				)
 			yield* flights.setTravel(old)
 			yield* share(ticket)
 			assert.strictEqual(MutableRef.get(refreshes), 0)
@@ -560,8 +556,7 @@ it.layer(flightsLayer)(test =>
 			})
 			yield* Layer.build(Layer.provide(Tracking.layer, provider))
 			const watched = yield* Queue.unbounded<BoardEvent>()
-			yield* pipe(
-				flights.events,
+			yield* flights.events.pipe(
 				Stream.runForEach(event => Queue.offer(watched, event)),
 				Effect.forkScoped
 			)
@@ -569,7 +564,7 @@ it.layer(flightsLayer)(test =>
 
 			const ada = trackingTicket('Ada Lane', '14C', 'TRACK')
 			const ali = trackingTicket('Ali Hart', '14D', 'NEXT')
-			yield* pipe(share(ada), Effect.andThen(Effect.fail('roll back the booking')), sql.withTransaction, Effect.flip)
+			yield* share(ada).pipe(Effect.andThen(Effect.fail('roll back the booking')), sql.withTransaction, Effect.flip)
 			yield* TestClock.adjust('1 minute')
 			assert.strictEqual(MutableRef.get(calls), 0)
 

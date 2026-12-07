@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Predicate, pipe} from 'effect'
+import {Effect, Layer, Option, Predicate} from 'effect'
 
 import {FetchHttpClient, HttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
@@ -7,8 +7,9 @@ import {Socket} from 'effect/socket'
 import {layerWebTelemetry} from './telemetry.ts'
 
 import {readAccount} from '#client/account.ts'
-import type {SignOutOutcome} from '#client/account.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
+import type {SignInMode} from '#client/shell.ts'
+import type {SignOutOutcome} from '#client/sign-out.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {signInUrl} from '#shared/auth.ts'
@@ -17,13 +18,12 @@ import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 // Without an issuer the account is the developer, who cannot sign out.
 export const readPageAccount = readAccount('')
 
-export const endPageSession = pipe(
-	HttpClient.post(SIGN_OUT_PATH, {headers: {accept: 'application/json'}}),
+export const endPageSession = HttpClient.post(SIGN_OUT_PATH, {headers: {accept: 'application/json'}}).pipe(
 	Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'same-origin', redirect: 'error'}),
 	Effect.timeout('10 seconds'),
 	Effect.interruptible,
 	Effect.map(response => response.status === 204),
-	Effect.catch(cause => Effect.as(Effect.logWarning('Auth did not confirm sign-out', cause), false)),
+	Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false)),
 	Effect.map(confirmed => {
 		if (confirmed) return {local: 'ended', remote: 'confirmed'} satisfies SignOutOutcome
 		return {local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOutcome
@@ -43,8 +43,8 @@ export function addPageTelemetry(applicationName: string) {
 }
 
 // A sign-in that leaves the page by `leave`, and stays running until the page is gone; a page the browser brings back from its cache ends it unsigned, so the button returns.
-export function leaveForSignIn(leave: () => void) {
-	return Effect.callback<boolean>(resume => {
+export const leaveForSignIn = Effect.fn('Client.leaveForSignIn')((leave: () => void) =>
+	Effect.callback<boolean>(resume => {
 		function shown(event: PageTransitionEvent) {
 			if (event.persisted) resume(Effect.succeed(false))
 		}
@@ -52,15 +52,15 @@ export function leaveForSignIn(leave: () => void) {
 		leave()
 		return Effect.sync(() => removeEventListener('pageshow', shown))
 	})
-}
+)
 
 // A manual sign-in leaves the app in Back history; an automatic redirect must not bring the caller back into it.
 export function pageSignIn(
 	page: {readonly assign: (url: string) => void; readonly href: string; readonly replace: (url: string) => void},
-	autoSignIn: boolean
+	signIn: SignInMode
 ) {
 	const target = signInUrl(page.href)
-	if (autoSignIn) {
+	if (signIn === 'automatic') {
 		page.replace(target)
 		return
 	}
@@ -87,7 +87,7 @@ export function pageSnapshots(name: string) {
 	return {app: name, origin: location.origin, storage}
 }
 
-export const enableOfflineShell = Effect.fnUntraced(function* (routes: readonly string[]) {
+export const enableOfflineShell = Effect.fn('Client.enableOfflineShell')(function* (routes: readonly string[]) {
 	if (!Predicate.hasProperty(navigator, 'serviceWorker')) return
 	const query = new URLSearchParams()
 	for (const route of routes) query.append('route', route)

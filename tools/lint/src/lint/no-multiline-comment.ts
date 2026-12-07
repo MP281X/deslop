@@ -15,7 +15,7 @@ export const noMultilineComment = defineRule({
 			const comments = Array.filter(
 				context.sourceCode.getAllComments(),
 				comment =>
-					!matches(/^\s*(?:eslint|oxlint|fallow-ignore|@effect-diagnostics|@ts-|\/\s*<reference|#region|#endregion)/u)(
+					!matches(/^\s*(?:eslint|oxlint|fallow-|@effect-diagnostics|@ts-|\/\s*<reference|#region|#endregion)/u)(
 						comment.value
 					)
 			)
@@ -45,6 +45,13 @@ export const noMultilineComment = defineRule({
 // The provider counts its reserved slots against the same limit.
 return limit - used
 }`
+					}
+				],
+				rejected: [
+					{
+						'sample.ts': `/* The provider counts its reserved slots
+   against the same limit. */
+export function remaining(limit: number, used: number) { return limit - used }`
 					}
 				]
 			}

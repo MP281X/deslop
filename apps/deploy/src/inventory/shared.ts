@@ -1,7 +1,6 @@
 import {
 	Match,
 	Array,
-	Boolean,
 	Equal,
 	Function,
 	HashMap,
@@ -103,27 +102,22 @@ export function workloadName(item: InventoryItem) {
 		Match.when({name: String.startsWith('preview-')}, preview =>
 			pipe(
 				preview.detail,
-				String.match(/@deslop\/([a-z0-9-]+)/u),
+				String.match(/@deslop\/(?<app>[a-z0-9-]+)/u),
 				Option.match({
 					onNone: () => `Preview ${String.replace(String.slice(preview.name, 8), /\.service$/u, '')}`,
-					onSome: app => `${app[1]} preview`
+					onSome: match => `${match.groups?.['app']} preview`
 				})
 			)
 		),
 		Match.orElse(other => String.replaceAll(other.name, /^deslop-|\.service$/gu, '')),
-		String.replaceAll(/\b([a-f0-9]{7})[a-f0-9]+\b/giu, '$1'),
-		String.replaceAll(/\b(?=[a-z0-9]{10,}\b)(?=[a-z0-9]*[0-9])([a-z0-9]{7})[a-z0-9]+\b/giu, '$1')
+		String.replaceAll(/\b(?<short>[a-f0-9]{7})[a-f0-9]+\b/giu, '$<short>'),
+		String.replaceAll(/\b(?=[a-z0-9]{10,}\b)(?=[a-z0-9]*[0-9])(?<short>[a-z0-9]{7})[a-z0-9]+\b/giu, '$<short>')
 	)
 }
 
 function socket(binding: SocketAddress) {
 	const loopback = Option.exists(binding.address, ipv4Reachable)
-	return Tuple.make(
-		binding.protocol,
-		binding.port,
-		loopback,
-		Boolean.match(loopback, {onFalse: () => binding.address, onTrue: () => Option.some('')})
-	)
+	return Tuple.make(binding.protocol, binding.port, loopback, loopback ? Option.some('') : binding.address)
 }
 
 // A service's unit under its manager: a user and a system unit may share a name.

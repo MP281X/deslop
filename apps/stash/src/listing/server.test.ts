@@ -23,8 +23,7 @@ const THIRD = NoteId.make('33333333-3333-4333-8333-333333333333')
 const fixture = Layer.provide(
 	Layer.unwrap(
 		Effect.gen(function* () {
-			return pipe(
-				Listing.layer,
+			return Listing.layer.pipe(
 				Layer.provideMerge(Notes.layer(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())),
 				Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
 				Layer.provide(Runs.layer)
@@ -37,8 +36,7 @@ const fixture = Layer.provide(
 // The events of a stream up to the first that carries the note, once the stream has said what it starts from.
 const until = Effect.fnUntraced(function* (stream: Stream.Stream<NotesEvent, NotesError>, id: NoteId) {
 	const watching = yield* Deferred.make<void>()
-	const seen = yield* pipe(
-		stream,
+	const seen = yield* stream.pipe(
 		Stream.tap(() => Deferred.succeed(watching, undefined)),
 		Stream.takeUntil(event => Array.some(event.upserted, item => item.id === id)),
 		Stream.runCollect,

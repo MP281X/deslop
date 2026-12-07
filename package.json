@@ -6,7 +6,7 @@
 		"prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint"
 	},
 	"devDependencies": {
-		"@deslop/coding-standards": "workspace:*",
+		"@deslop/lint": "workspace:*",
 		"@effect/tsgo": "catalog:",
 		"@effect/vitest": "latest",
 		"@types/node": "latest",

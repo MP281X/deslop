@@ -1,8 +1,7 @@
 import {assert, it} from '@effect/vitest'
 
-import {Context, Data, Deferred, Effect, Fiber, Layer, Predicate, Queue, Schema, pipe} from 'effect'
+import {Context, Data, Deferred, Effect, Fiber, Layer, Predicate, Queue, Schema} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The transport and its failures are supplied by the in-memory stand-in.
 import {RpcClient, RpcClientError} from 'effect/rpc'
 import type {RpcMessage} from 'effect/rpc'
 import {Socket} from 'effect/socket'
@@ -54,7 +53,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const opening = yield* Deferred.make<void>()
 		const protocol = yield* open(Deferred.await(opening))
-		const writing = yield* pipe(protocol.send(request(1)), Effect.flip, Effect.forkChild({startImmediately: true}))
+		const writing = yield* protocol.send(request(1)).pipe(Effect.flip, Effect.forkChild({startImmediately: true}))
 
 		yield* TestClock.adjust('1 minute')
 		yield* Deferred.succeed(opening, undefined)
@@ -69,7 +68,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const protocol = yield* open(Effect.void, Effect.never)
 		const frame = request(1)
-		const writing = yield* pipe(protocol.send(frame), Effect.flip, Effect.forkChild({startImmediately: true}))
+		const writing = yield* protocol.send(frame).pipe(Effect.flip, Effect.forkChild({startImmediately: true}))
 		assert.deepStrictEqual(yield* Queue.take(protocol.sent), frame)
 
 		yield* TestClock.adjust('1 minute')

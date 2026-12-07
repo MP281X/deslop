@@ -1,11 +1,9 @@
 import {
 	Array,
-	Boolean,
 	Context,
 	DateTime,
 	Duration,
 	Effect,
-	Function,
 	Layer,
 	Number,
 	Option,
@@ -63,20 +61,20 @@ function sessionRows(user: UserId) {
 export class Sessions extends Context.Service<
 	Sessions,
 	{
+		readonly active: (ids: readonly string[]) => Effect.Effect<readonly string[], AuthError>
+		// Counts one request a session sent: allowed, or denied when its person may not enter.
+		readonly count: (id: string, allowed: boolean) => Effect.Effect<void, AuthError>
 		readonly create: (user: UserId, address: Option.Option<string>, browser: string) => Effect.Effect<string, AuthError>
 		readonly current: (
 			secret: string,
 			purpose: IdentifyPurpose
 		) => Effect.Effect<Option.Option<CookieSession>, AuthError>
-		readonly active: (ids: readonly string[]) => Effect.Effect<readonly string[], AuthError>
-		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
-		// Counts one request a session sent: allowed, or denied when its person may not enter.
-		readonly count: (id: string, allowed: boolean) => Effect.Effect<void, AuthError>
-		readonly requests: (user: UserId, range: TimeFrame) => Stream.Stream<readonly SlotRequests[], AuthError>
-		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
-		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
 		readonly forget: (secret: string) => Effect.Effect<void, AuthError>
 		readonly forgetPerson: (user: UserId) => Effect.Effect<void, AuthError>
+		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
+		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
+		readonly requests: (user: UserId, range: TimeFrame) => Stream.Stream<readonly SlotRequests[], AuthError>
+		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
 	}
 >()('@deslop/auth/sessions/server/Sessions') {
 	static readonly migrations = sessionsMigrations
@@ -94,11 +92,8 @@ export class Sessions extends Context.Service<
 				}
 				const table = sql(CookieSession.table)
 				const counts = sql(RequestCount.table)
-				function changed(user: UserId, identity: boolean) {
-					const keys = Boolean.match(identity, {
-						onFalse: () => [sessionRows(user)],
-						onTrue: () => ['sessions', sessionRows(user)]
-					})
+				function changed(user: UserId, options: {readonly identity: boolean}) {
+					const keys = options.identity ? ['sessions', sessionRows(user)] : [sessionRows(user)]
 					return sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(keys)))
 				}
 				const insert = SqlSchema.void({
@@ -106,8 +101,7 @@ export class Sessions extends Context.Service<
 					execute: row => sql`INSERT INTO ${table} ${sql.insert(row)}`
 				})
 				// Expired sessions already disappear at their cutoff; the sweep only reclaims their rows, and the counts of sessions gone or older than any range.
-				yield* pipe(
-					DateTime.now,
+				yield* DateTime.now.pipe(
 					Effect.flatMap(now =>
 						Effect.andThen(
 							sql`DELETE FROM ${table} WHERE lastSeenAt <= ${cutoff(now)}`,
@@ -145,7 +139,7 @@ export class Sessions extends Context.Service<
 									Result: CookieSession,
 									execute: () => sql`SELECT * FROM ${table} WHERE id = ${id} AND lastSeenAt > ${since}`
 								})(),
-							onSome: row => Effect.as(changed(row.userId, false), touched)
+							onSome: row => Effect.as(changed(row.userId, {identity: false}), touched)
 						})
 					},
 					sql.withTransaction,
@@ -162,7 +156,7 @@ export class Sessions extends Context.Service<
 					})()
 				}, asAuthError('Cannot list sessions'))
 				// The minutes of the range's newest slots, summed into its slots, which are whole multiples of the slot length.
-				const counted = Effect.fn('Sessions.requests')(function* (user: UserId, range: TimeFrame) {
+				const counted = Effect.fnUntraced(function* (user: UserId, range: TimeFrame) {
 					const now = yield* DateTime.now
 					const slot = SLOT_MINUTES[range]
 					const first = (Math.floor(minuteOf(now) / slot) - (SLOTS[range] - 1)) * slot
@@ -179,8 +173,7 @@ export class Sessions extends Context.Service<
 				}, asAuthError('Cannot list requests'))
 				const liveRows = yield* RcMap.make({
 					lookup: (user: UserId) =>
-						pipe(
-							sql.reactive([sessionRows(user)], list(user)),
+						sql.reactive([sessionRows(user)], list(user)).pipe(
 							Stream.switchMap(rows =>
 								Stream.concat(
 									Stream.succeed(rows),
@@ -220,7 +213,7 @@ export class Sessions extends Context.Service<
 					}, asAuthError('Cannot read active sessions')),
 					count: Effect.fn('Sessions.count')(function* (id, allowed) {
 						const minute = minuteOf(yield* DateTime.now)
-						const accepted = Boolean.match(allowed, {onFalse: Function.constant(0), onTrue: Function.constant(1)})
+						const accepted = allowed ? 1 : 0
 						yield* sql`INSERT INTO ${counts} (sessionId, minute, allowed, denied) VALUES (${id}, ${minute}, ${accepted}, ${1 - accepted})
 							ON CONFLICT (sessionId, minute) DO UPDATE SET allowed = allowed + excluded.allowed, denied = denied + excluded.denied`
 					}, asAuthError('Cannot count the request')),
@@ -236,7 +229,7 @@ export class Sessions extends Context.Service<
 							lastSeenAt: now,
 							userId: user
 						})
-						yield* changed(user, true)
+						yield* changed(user, {identity: true})
 						return secret
 					}, asAuthError('Cannot create the session')),
 					current,
@@ -249,25 +242,26 @@ export class Sessions extends Context.Service<
 								Result: Schema.Struct({userId: UserId}),
 								execute: () => sql`DELETE FROM ${table} WHERE id = ${id} RETURNING userId`
 							})(),
-							{onNone: () => Effect.void, onSome: row => changed(row.userId, true)}
+							{onNone: () => Effect.void, onSome: row => changed(row.userId, {identity: true})}
 						)
 					}, asAuthError('Cannot sign out; no changes committed')),
 					forgetPerson: Effect.fn('Sessions.forgetPerson')(function* (user) {
 						yield* sql`DELETE FROM ${table} WHERE userId = ${user}`
-						yield* changed(user, true)
+						yield* changed(user, {identity: true})
 					}, asAuthError('Cannot sign out the person; no changes committed')),
 					list,
 					remove: Effect.fn('Sessions.remove')(function* (id: string, user: UserId) {
 						yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user}`
-						yield* changed(user, true)
+						yield* changed(user, {identity: true})
 					}, asAuthError('Cannot sign out the session; no changes committed')),
 					requests: (user, range) =>
-						pipe(
-							sql.reactive([sessionRows(user)], counted(user, range)),
-							Stream.merge(Stream.mapEffect(Stream.tick(REFRESH), () => counted(user, range))),
-							Stream.changesWith(Schema.toEquivalence(Schema.Array(SlotRequests))),
-							Stream.buffer({capacity: 1, strategy: 'sliding'})
-						),
+						sql
+							.reactive([sessionRows(user)], counted(user, range))
+							.pipe(
+								Stream.merge(Stream.mapEffect(Stream.tick(REFRESH), () => counted(user, range))),
+								Stream.changesWith(Schema.toEquivalence(Schema.Array(SlotRequests))),
+								Stream.buffer({capacity: 1, strategy: 'sliding'})
+							),
 					watch: (user, secret) =>
 						Stream.unwrap(
 							Effect.gen(function* () {
@@ -275,8 +269,7 @@ export class Sessions extends Context.Service<
 									onNone: () => Effect.succeedNone,
 									onSome: value => Effect.asSome(hash(value))
 								})
-								return pipe(
-									yield* RcMap.get(liveRows, user),
+								return (yield* RcMap.get(liveRows, user)).pipe(
 									Stream.map(
 										Array.map(row =>
 											ListedSession.make({

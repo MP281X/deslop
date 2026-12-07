@@ -1,13 +1,15 @@
-import {Array, Boolean, Function, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Function, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
-import {goBack, listBehind, observeRead, openItem, selection, shellApp, slide} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {observeRead} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
+import {goBack, listBehind, openItem, selection, slide} from '@deslop/runtime/client/workspace'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -58,7 +60,6 @@ const Screen = Component.define({
 		sessions: AsyncResult.initial()
 	}),
 	parts: (p, model) => {
-		const now = p.props.now
 		const viewer = signed(model.account)
 		const selected = selectedOf(model.route)
 		const open = selection(p, {
@@ -73,7 +74,7 @@ const Screen = Component.define({
 		const chooseSession = p.part(
 			chooseToolbar<Message>(chosen => Message.AskEndSession({id: String.slice(chosen.id, 'end:'.length)}))
 		)
-		const ending = endingOf(model.ending, model.sessions, now)
+		const ending = endingOf(model.ending, model.sessions, p.props.now)
 		const deny = {
 			cancel: p.part((el, event: string) => el.on(event, Message.CancelDeny())),
 			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmDeny())),
@@ -104,7 +105,7 @@ const Screen = Component.define({
 				detailToolbar: [],
 				ending: undefined,
 				groups: [],
-				home: homeOf(model, now, viewer),
+				home: homeOf(model, p.props.now, viewer),
 				id: undefined,
 				kind: 'directory',
 				loading: true,
@@ -116,10 +117,7 @@ const Screen = Component.define({
 			const state = accessState(model.account, viewer)
 			return {
 				...answered,
-				entries: Boolean.match(state === 'sign-in', {
-					onFalse: () => problem(model.account, 'account'),
-					onTrue: () => []
-				}),
+				entries: state === 'sign-in' ? [] : problem(model.account, 'account'),
 				error: model.signInError ?? model.route.search.error,
 				kind: 'access',
 				signIn: p.part((el, event: string) => el.on(event, Message.SignIn())),
@@ -129,38 +127,31 @@ const Screen = Component.define({
 			} as const
 		}
 		const account = problem(model.account, 'account')
-		const selectedPerson = selectedDetail(model, viewer, selected, account, now)
+		const selectedPerson = selectedDetail(model, viewer, selected, account, p.props.now)
 		if (viewer.role !== 'Admin') {
 			return {
 				...answered,
 				detail: selectedPerson.detail,
 				ending,
-				home: homeOf(model, now, viewer),
+				home: homeOf(model, p.props.now, viewer),
 				kind: 'sessions',
 				selection: {...open, id: undefined},
 				toolbar: {actions: showSignOut(viewer), choose}
 			} as const
 		}
-		const peopleNotes = Boolean.match(selected !== undefined && selected !== viewer.id, {
-			onFalse: () => problem(model.people, 'people'),
-			onTrue: () => []
-		})
+		const peopleNotes = selected !== undefined && selected !== viewer.id ? [] : problem(model.people, 'people')
 		return {
 			...answered,
-			accountNotes: Boolean.match(isSavedRead(model.account), {
-				onFalse: () => problem(model.account, 'account'),
-				onTrue: Array.empty
-			}),
+			accountNotes: isSavedRead(model.account) ? Array.empty() : problem(model.account, 'account'),
 			chooseRow,
 			deny,
 			detail: selectedPerson.detail,
 			detailToolbar: selectedPerson.actions,
 			ending,
-			groups: Boolean.match(AsyncResult.isInitial(model.people), {
-				onFalse: () => peopleGroups(model.people, viewer, now, peopleNotes, model.admission),
-				onTrue: () => []
-			}),
-			home: homeOf(model, now, viewer),
+			groups: AsyncResult.isInitial(model.people)
+				? []
+				: peopleGroups(model.people, viewer, p.props.now, peopleNotes, model.admission),
+			home: homeOf(model, p.props.now, viewer),
 			id: viewer.id,
 			kind: 'directory',
 			loading: AsyncResult.isInitial(model.people),
@@ -186,8 +177,7 @@ const Screen = Component.define({
 					'sealed-sign-out',
 					Stream.unwrap(
 						AuthReads.useSync(reads =>
-							pipe(
-								observe(reads.signedOut, Function.identity),
+							observe(reads.signedOut, Function.identity).pipe(
 								Stream.filter(Function.identity),
 								Stream.map(() => Message.Account({result: AsyncResult.success(Option.none())}))
 							)
@@ -241,10 +231,7 @@ const Screen = Component.define({
 				people: AsyncResult.initial(),
 				requests: AsyncResult.initial(),
 				sessionError: undefined,
-				sessions: Boolean.match(sameSessionOwner(previous, next), {
-					onFalse: () => AsyncResult.initial(),
-					onTrue: () => $.model.sessions
-				}),
+				sessions: sameSessionOwner(previous, next) ? $.model.sessions : AsyncResult.initial(),
 				signInError: undefined
 			}).run(...returning)
 		},
@@ -323,10 +310,7 @@ const Screen = Component.define({
 		},
 		Route: ($, message) => {
 			const next = $.evolve({
-				requests: Boolean.match(rangeOf(message.route) === rangeOf($.model.route), {
-					onFalse: () => AsyncResult.initial(),
-					onTrue: () => $.model.requests
-				}),
+				requests: rangeOf(message.route) === rangeOf($.model.route) ? $.model.requests : AsyncResult.initial(),
 				route: message.route
 			})
 			if (isDetail($.model.route) !== isDetail(message.route)) {
@@ -350,10 +334,7 @@ const Screen = Component.define({
 			if (account?.id !== message.viewer || account.role === 'Waiting') return $.model
 			// The session whose end is under way stays on its row until a read no longer lists it.
 			const listed = Option.exists(readValue(message.result), rows => Array.some(rows, row => row.id === $.model.ended))
-			return $.evolve({
-				ended: Boolean.match(listed, {onFalse: Function.constUndefined, onTrue: () => $.model.ended}),
-				sessions: message.result
-			})
+			return $.evolve({ended: listed ? $.model.ended : undefined, sessions: message.result})
 		},
 		SignIn: $ => {
 			if (!isHome($.model.route)) return $.model

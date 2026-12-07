@@ -1,0 +1,181 @@
+import {Array, Option, String} from 'effect'
+
+import {defineRule} from 'vite-plus/lint/plugins'
+import type {Context, ESTree} from 'vite-plus/lint/plugins'
+
+import {containsNode, memberName, readsOf} from '#lib/ast.ts'
+import {importedMember} from '#lib/imports.ts'
+
+const MESSAGE =
+	'Type this parameter with what callers pass; only a decoder takes unknown, checking it with Schema.decodeUnknown*, Schema.is, a guard such as Predicate.hasProperty or instanceof, or returning `value is T`.'
+const CLASSIFIER =
+	'A function that sorts failures takes the union of failures its callers pass, so a field whose type changes stops compiling instead of silently not matching: type this parameter with that union.'
+
+type Callable = ESTree.Function | ESTree.ArrowFunctionExpression
+
+function unknownParameters(parameters: readonly ESTree.Node[]) {
+	return Array.filter(parameters, parameter => {
+		const binding = parameter.type === 'AssignmentPattern' ? parameter.left : parameter
+		return binding.type === 'Identifier' && binding.typeAnnotation?.typeAnnotation.type === 'TSUnknownKeyword'
+	})
+}
+
+// Our own function: declared, bound to a name, or the body Effect.fn traces; a callback a library's call or object types is its parameter types' owner.
+function owned(context: Context, node: Callable) {
+	// An overloaded function's implementation is never called by its own signature; its overloads type the calls.
+	if (node.type === 'FunctionDeclaration') {
+		return !Array.some(context.sourceCode.ast.body, statement => {
+			const declared = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+			return declared?.type === 'TSDeclareFunction' && declared.id?.name === node.id?.name
+		})
+	}
+	if (node.parent.type === 'VariableDeclarator') return node.parent.init === node
+	return (
+		node.parent.type === 'CallExpression' &&
+		node.parent.callee.type === 'CallExpression' &&
+		node.parent.callee.callee.type === 'MemberExpression' &&
+		Option.exists(memberName(node.parent.callee.callee), name => Array.contains(['fn', 'fnUntraced'], name))
+	)
+}
+
+// A guard such as Predicate.isString, Predicate.hasProperty or HttpClientError.isHttpClientError narrows what it is given.
+function guard(callee: ESTree.Expression | ESTree.Super) {
+	return (
+		callee.type === 'MemberExpression' &&
+		Option.exists(memberName(callee), member => Option.isSome(String.match(member, /^(?:is|has)[A-Z]/u)))
+	)
+}
+
+function namesFailure(node: ESTree.Node) {
+	if (node.type === 'Identifier') return String.endsWith(node.name, 'Error')
+	return node.type === 'MemberExpression' && Option.exists(memberName(node), String.endsWith('Error'))
+}
+
+// Schema.is, Schema.decodeUnknown* or Schema.asserts over a schema.
+function schemaCheck(context: Context, callee: ESTree.Expression | ESTree.Super) {
+	return (
+		callee.type === 'CallExpression' &&
+		callee.callee.type === 'MemberExpression' &&
+		importedMember({context, importedName: 'Schema', node: callee.callee}) &&
+		Option.exists(memberName(callee.callee), member =>
+			Array.some(['decodeUnknown', 'is', 'asserts'], prefix => String.startsWith(member, prefix))
+		)
+	)
+}
+
+// A check of a failure: instanceof or Schema.is of an …Error class, a guard such as isHttpClientError, Predicate.isTagged or Predicate.isError.
+function failureCheck(context: Context, child: ESTree.Node, name: string) {
+	if (child.type === 'BinaryExpression') {
+		return (
+			child.operator === 'instanceof' &&
+			child.left.type === 'Identifier' &&
+			child.left.name === name &&
+			namesFailure(child.right)
+		)
+	}
+	return (
+		child.type === 'CallExpression' &&
+		Array.some(child.arguments, argument => argument.type === 'Identifier' && argument.name === name) &&
+		((child.callee.type === 'MemberExpression' &&
+			Option.exists(memberName(child.callee), member =>
+				Option.isSome(String.match(member, /^is\w*Error$|^isTagged$/u))
+			)) ||
+			(schemaCheck(context, child.callee) &&
+				child.callee.type === 'CallExpression' &&
+				Array.some(child.callee.arguments, namesFailure)))
+	)
+}
+
+// A decoder checks its input: a type predicate, a class or typeof check, a guard, or a Schema decode over the parameter. A thrown value only ever becomes a typed failure's `cause`. A function that sorts failures is no decoder: it names them `error`, `cause` or `failure`, or checks for one.
+function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
+	if (node.returnType?.typeAnnotation.type === 'TSTypePredicate') return Option.none()
+	if (parameter.type !== 'Identifier' || node.body === null) return Option.some(MESSAGE)
+	const name = parameter.name
+	const onlyCause = Option.exists(
+		readsOf({context, name, node: node.body}),
+		reads =>
+			Array.isArrayNonEmpty(reads) &&
+			Array.every(
+				reads,
+				reference =>
+					reference.identifier.parent.type === 'Property' &&
+					reference.identifier.parent.value === reference.identifier &&
+					reference.identifier.parent.key.type === 'Identifier' &&
+					reference.identifier.parent.key.name === 'cause'
+			)
+	)
+	if (onlyCause) return Option.none()
+	if (
+		Array.contains(['cause', 'error', 'failure'], name) ||
+		containsNode({
+			context,
+			matches: child => failureCheck(context, child, name),
+			node: node.body,
+			throughFunctions: true
+		})
+	) {
+		return Option.some(CLASSIFIER)
+	}
+	const checked = containsNode({
+		context,
+		matches: child =>
+			(child.type === 'BinaryExpression' &&
+				child.operator === 'instanceof' &&
+				child.left.type === 'Identifier' &&
+				child.left.name === name) ||
+			(child.type === 'UnaryExpression' &&
+				child.operator === 'typeof' &&
+				child.argument.type === 'Identifier' &&
+				child.argument.name === name) ||
+			(child.type === 'CallExpression' &&
+				Array.some(child.arguments, argument => argument.type === 'Identifier' && argument.name === name) &&
+				(guard(child.callee) || schemaCheck(context, child.callee))),
+		node: node.body,
+		throughFunctions: true
+	})
+	return checked ? Option.none() : Option.some(MESSAGE)
+}
+
+function check(context: Context, node: Callable) {
+	if (!owned(context, node)) return
+	for (const parameter of unknownParameters(node.params)) {
+		const message = Option.getOrUndefined(decodes(context, node, parameter))
+		if (message !== undefined) context.report({message, node: parameter})
+	}
+}
+
+export const noUnknownParameter = defineRule({
+	create: context => ({
+		ArrowFunctionExpression: node => check(context, node),
+		FunctionDeclaration: node => check(context, node),
+		FunctionExpression: node => check(context, node)
+	}),
+	meta: {
+		docs: {
+			examples: {
+				accepted: [
+					{
+						'sample.ts': `import {Schema} from 'effect'
+type Port = typeof Port.Type
+const Port = Schema.Int
+export function readPort(input: unknown) { return Schema.decodeUnknownSync(Port)(input) }`
+					},
+					{
+						'sample.ts': `import {Schema} from 'effect'
+export class MissingError extends Schema.TaggedError<MissingError>()('MissingError', {status: Schema.Int}) {}
+export function isMissing(failure: MissingError) { return failure.status === 404 }`
+					}
+				],
+				rejected: [
+					{'sample.ts': `export function isMissing(status: unknown) { return status === 404 }`},
+					{
+						'sample.ts': `import {Schema} from 'effect'
+export class MissingError extends Schema.TaggedError<MissingError>()('MissingError', {status: Schema.Int}) {}
+export function isMissing(failure: unknown) { return Schema.is(MissingError)(failure) && failure.status === 404 }`
+					}
+				]
+			}
+		},
+		type: 'problem'
+	}
+})

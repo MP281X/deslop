@@ -1,15 +1,16 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import type {Absent, ToolbarOptions} from '@deslop/components/model'
-import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
+import {Notice} from '@deslop/components/web/controls'
 import {HardHeader} from '@deslop/components/web/header'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {LogoTile} from '@deslop/components/web/tile'
+import {compactCountFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
@@ -20,7 +21,6 @@ import {
 	appTextColor,
 	barsOf,
 	boardOf,
-	countLabel,
 	figureText,
 	figuresAt,
 	indexOf,
@@ -92,10 +92,13 @@ export function scopeFigures(screen: ScopeScreen) {
 			boards.set(activity, board)
 			const figures = figuresAt(board, board.peak)
 			return [
-				{label: 'At', value: figureText(screen.activityUnread, momentLabel(board, screen.activityRange, board.peak))},
-				{label: 'Runs', value: figureText(screen.activityUnread, figures.runs)},
-				{label: 'Failed', value: figureText(screen.activityUnread, figures.failed)},
-				{label: 'Rate', value: figureText(screen.activityUnread, figures.rate)}
+				{
+					label: 'At',
+					value: figureText(momentLabel(board, screen.activityRange, board.peak), {unread: screen.activityUnread})
+				},
+				{label: 'Runs', value: figureText(figures.runs, {unread: screen.activityUnread})},
+				{label: 'Failed', value: figureText(figures.failed, {unread: screen.activityUnread})},
+				{label: 'Rate', value: figureText(figures.rate, {unread: screen.activityUnread})}
 			]
 		}
 	})
@@ -107,10 +110,9 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 		return BoardPage(
 			h,
 			ScopeHeader(h, screen, NONE),
-			Boolean.match(screen.activityLoading, {
-				onFalse: () => Notice(h, screen.activityStatus ?? 'No activity', screen.retry),
-				onTrue: () => BoardNote(h, 'loading', 'Loading…')
-			})
+			screen.activityLoading
+				? BoardNote(h, 'loading', 'Loading…')
+				: Notice(h, screen.activityStatus ?? 'No activity', screen.retry)
 		)
 	}
 	// A board's bars depend only on its readings, so a tap redraws the figures and leaves the charts as they were.
@@ -136,10 +138,10 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 			return BoardPage(
 				h,
 				ScopeHeader(h, screen, [
-					{label: 'At', value: figureText(unread, momentLabel(board, screen.activityRange, index))},
-					{label: 'Runs', value: figureText(unread, figures.runs)},
-					{label: 'Failed', value: figureText(unread, figures.failed)},
-					{label: 'Rate', value: figureText(unread, figures.rate)}
+					{label: 'At', value: figureText(momentLabel(board, screen.activityRange, index), {unread})},
+					{label: 'Runs', value: figureText(figures.runs, {unread})},
+					{label: 'Failed', value: figureText(figures.failed, {unread})},
+					{label: 'Rate', value: figureText(figures.rate, {unread})}
 				]),
 				[
 					screen.activityStatus !== undefined && Notice(h, screen.activityStatus, screen.retry),
@@ -158,8 +160,8 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 								}
 							}),
 							scale: {
-								down: {name: 'FAILED', scale: figureText(unread, countLabel(chart.failuresPeak))},
-								up: {name: 'RUNS', scale: figureText(unread, countLabel(chart.runsPeak))}
+								down: {name: 'FAILED', scale: figureText(compactCountFormat.format(chart.failuresPeak), {unread})},
+								up: {name: 'RUNS', scale: figureText(compactCountFormat.format(chart.runsPeak), {unread})}
 							},
 							slots: board.moments.length,
 							ticks,
@@ -189,8 +191,8 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 									h.b
 										.key('runs')
 										.style({'--tint': color})
-										.children(figureText(unread, countLabel(row.runs))),
-									h.span.key('latency').children(figureText(unread, latencyLabel(row)))
+										.children(figureText(compactCountFormat.format(row.runs), {unread})),
+									h.span.key('latency').children(figureText(latencyLabel(row), {unread}))
 								],
 								key: `${row.app}:${row.runtime}:${row.name}`,
 								name: screen

@@ -1,7 +1,7 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Queue, Stream, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Queue, Stream} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -26,8 +26,7 @@ function counts(sessions: typeof Sessions.Service, user: UserId, range: TimeFram
 	)
 }
 
-const layer = pipe(
-	Sessions.layer,
+const layer = Sessions.layer.pipe(
 	Layer.provideMerge(
 		Layer.unwrap(
 			Effect.gen(function* () {
@@ -86,17 +85,15 @@ it.layer(layer)(test =>
 			const sessions = yield* Sessions
 			const user = UserId.make('github:4')
 			const first = yield* sessions.create(user, Option.none(), 'Firefox')
-			yield* TestClock.adjust(1)
+			yield* TestClock.adjust(Duration.millis(1))
 			const second = yield* sessions.create(user, Option.none(), 'Safari')
 			const a = yield* Queue.unbounded<readonly ListedSession[]>()
 			const b = yield* Queue.unbounded<readonly ListedSession[]>()
-			yield* pipe(
-				sessions.watch(user, Option.some(first)),
+			yield* sessions.watch(user, Option.some(first)).pipe(
 				Stream.runForEach(rows => Queue.offer(a, rows)),
 				Effect.forkScoped
 			)
-			yield* pipe(
-				sessions.watch(user, Option.some(second)),
+			yield* sessions.watch(user, Option.some(second)).pipe(
 				Stream.runForEach(rows => Queue.offer(b, rows)),
 				Effect.forkScoped
 			)
@@ -141,7 +138,7 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(order(yield* Queue.take(b)), [['Firefox', false]])
 			yield* TestClock.setTime(DateTime.toEpochMillis(active.expiresAt) - 1)
 			assert.lengthOf(yield* sessions.list(user), 1)
-			yield* TestClock.adjust(1)
+			yield* TestClock.adjust(Duration.millis(1))
 			assert.isTrue(Option.isNone(yield* sessions.current(first, 'use')))
 			assert.deepStrictEqual(yield* Queue.take(a), [])
 			assert.deepStrictEqual(yield* Queue.take(b), [])

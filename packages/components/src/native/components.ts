@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Match, Function, Option, Predicate, String, pipe} from 'effect'
+import {Array, Match, Function, Option, Predicate, String, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import type {View} from 'effect/ui'
@@ -68,13 +68,7 @@ export function nativeComponents<M>(appearance: {
 				const button = options
 					.press(system.Button<M>(), 'buttonPress')
 					.prop('label', options.label)
-					.prop(
-						'buttonRole',
-						Boolean.match(options.destructive === true, {
-							onFalse: Function.constUndefined,
-							onTrue: Function.constant('destructive')
-						})
-					)
+					.prop('buttonRole', options.destructive === true ? 'destructive' : undefined)
 					.prop('modifiers', [
 						{$type: 'buttonStyle', style: 'glass'},
 						{$type: 'disabled', disabled: options.disabled === true},
@@ -94,10 +88,7 @@ export function nativeComponents<M>(appearance: {
 								.Image<M>()
 								.prop('systemName', options.symbol)
 								.prop('size', size / 2)
-								.prop(
-									'color',
-									Boolean.match(options.problem === true, {onFalse: () => color, onTrue: () => palette.error})
-								),
+								.prop('color', options.problem === true ? palette.error : color),
 						options.image !== undefined &&
 							system.sourceImage<M>(options.image.source, [{$type: 'aspectRatio', contentMode: 'fit'}]),
 						options.text !== undefined && systemText<M>(system, options.text, 'headline')
@@ -223,10 +214,9 @@ export function nativeComponents<M>(appearance: {
 								.prop('name', 'actions')
 								// A message with nothing to press is one the screen waits on, such as a sign-in.
 								.children(
-									Boolean.match(Array.isReadonlyArrayEmpty(actions), {
-										onFalse: () => Array.map(actions, action => hosted(h, system, action)),
-										onTrue: () => system.Progress<M>()
-									})
+									Array.isReadonlyArrayEmpty(actions)
+										? system.Progress<M>()
+										: Array.map(actions, action => hosted(h, system, action))
 								)
 						)
 				),
@@ -261,10 +251,7 @@ export function nativeComponents<M>(appearance: {
 							systemText<M>(system, options.label, 'caption'),
 							systemText<M>(
 								system,
-								Boolean.match(options.value === undefined, {
-									onFalse: () => String.trim(`${options.value} ${options.unit ?? ''}`),
-									onTrue: Function.constant('—')
-								}),
+								options.value === undefined ? '—' : String.trim(`${options.value} ${options.unit ?? ''}`),
 								'title2'
 							),
 							line !== undefined && systemText<M>(system, line, 'caption'),

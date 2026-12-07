@@ -1,9 +1,9 @@
-import {Array, Boolean, Function, Predicate, Record, Schema, String, pipe} from 'effect'
+import {Array, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {ReadStatus} from '@deslop/components/web'
+import {ReadStatus} from '@deslop/components/web/status'
 
 import {ProfileScreen, SectionName, webIconPaths} from './screen.ts'
 
@@ -37,7 +37,11 @@ function SectionBody<M>(h: Html.H<M>, title: string, body: View.Input<M>) {
 
 // The masthead is the first panel: role and place set the stage, the name is the one display statement.
 
-export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
+// Whether the page shows what it last read after a failed refresh.
+export type ReadState = typeof ReadState.Type
+const ReadState = Schema.Literals(['current', 'stale'])
+
+export function ReadingSections<M>(h: Html.H<M>, read: ReadState) {
 	return h.div.class('portfolio-column relative z-10').children(
 		profileSections({
 			contact: () =>
@@ -51,14 +55,7 @@ export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
 								.key(item.label)
 								.attrs({
 									href: item.href,
-									...pipe(
-										item.href,
-										String.startsWith('/'),
-										Boolean.match({
-											onFalse: () => ({rel: 'noopener noreferrer', target: '_blank'}),
-											onTrue: Function.constant({})
-										})
-									)
+									...(String.startsWith(item.href, '/') ? {} : {rel: 'noopener noreferrer', target: '_blank'})
 								})
 								.class('hover:text-primary flex h-7 items-center gap-2 text-sm')
 								.children(
@@ -163,7 +160,7 @@ export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
 						'flex w-full max-w-3xl flex-col gap-3 px-4 py-6 sm:px-6',
 						h.h1
 							.class('text-foreground text-4xl font-semibold tracking-tight sm:text-5xl')
-							.children(ProfileScreen.name, ReadStatus(h, {props: {stale}})),
+							.children(ProfileScreen.name, ReadStatus(h, {props: {stale: read === 'stale'}})),
 						h.p.class('text-primary text-sm').children(ProfileScreen.profile.title),
 						h.p.class('text-foreground/90 text-base').children(ProfileScreen.summary),
 						h.p.class('text-muted-foreground text-xs').children(ProfileScreen.profile.location)

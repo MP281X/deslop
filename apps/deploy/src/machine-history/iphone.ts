@@ -1,10 +1,10 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, String, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
-import {slotPlot, slotTicks} from '@deslop/components/chart'
 import {Timeline} from '@deslop/components/native/chart'
-import {nativeStyles} from '@deslop/components/native/theme'
+import {NATIVE_STYLES} from '@deslop/components/native/theme'
+import {slotPlot, slotTicks} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -14,12 +14,12 @@ import {load} from '#machine/screen.ts'
 import type {MachineHistoryOptions} from '#machine/screen.ts'
 import {machineHistory} from '#machine/shared.ts'
 import {historyChart, historyNotices, phoneSection, workloadCharts} from '#metrics/iphone.ts'
-import type {PhoneHost, PhoneLeaf, PhoneUi} from '#metrics/iphone.ts'
+import type {PhoneHost, PhoneUi} from '#metrics/iphone.ts'
 import {RULERS, cpuPercentOf} from '#metrics/screen.ts'
 
 export function MachineChart<M>(h: Native.H<M>, options: MachineHistoryOptions, scheme: Scheme) {
 	const plot = machineHistory(options.history, options.range)
-	const styles = nativeStyles(scheme)
+	const styles = NATIVE_STYLES[scheme]
 	if (plot.latest === undefined) {
 		return h.view.style({gap: 10}).children(
 			h.text
@@ -87,18 +87,40 @@ export function workerTiles(host: PhoneHost, screen: DeployScreen, ui: PhoneUi) 
 	])
 }
 
+// The machine's charts: its own history when it is picked, else its workloads' charts and the disk's.
+function overviewCharts(
+	host: PhoneHost,
+	screen: DeployScreen,
+	ui: PhoneUi,
+	machine: NonNullable<DeployScreen['machine']>
+) {
+	if (screen.machineSelected) {
+		if (screen.historyLoading) return [ui.skeleton(host)]
+		if (machine.history === undefined) return []
+		return [ui.machineHistory(host, {history: machine.history, name: machine.name, range: screen.range})]
+	}
+	return [
+		...Option.toArray(Option.fromUndefinedOr(workerTiles(host, screen, ui))),
+		...Array.flatMap(workloadCharts(host, screen, ui), (chart, index) => {
+			if (index !== 0) return [chart]
+			return [chart, ui.rangeControl(host)]
+		}),
+		...(screen.historyLoading || machine.usage === undefined
+			? []
+			: [historyChart(host, screen, ui, machine.diskReadings, [], 'Disk')])
+	]
+}
+
 // The machine's page: its history, the problems the sources report and its details.
 export function overview(host: PhoneHost, screen: DeployScreen, ui: PhoneUi) {
-	const machine = screen.machine
-	if (machine === undefined) return undefined
-	const diskReadings = machine.diskReadings
+	if (screen.machine === undefined) return undefined
 	const disk = ui.row(host, {
 		active: false,
-		item: {id: 'Disk', line: machine.disk, title: 'Disk used'},
+		item: {id: 'Disk', line: screen.machine.disk, title: 'Disk used'},
 		trailing: ui.metric(host, {
-			trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: diskReadings},
+			trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: screen.machine.diskReadings},
 			value: pipe(
-				diskReadings,
+				screen.machine.diskReadings,
 				Array.last,
 				Option.flatMap(reading => reading.value),
 				Option.match({onNone: Function.constant('—'), onSome: cpuPercentOf})
@@ -107,24 +129,7 @@ export function overview(host: PhoneHost, screen: DeployScreen, ui: PhoneUi) {
 		})
 	})
 	return [
-		...Boolean.match(screen.machineSelected, {
-			onFalse: () => [
-				...Option.toArray(Option.fromUndefinedOr(workerTiles(host, screen, ui))),
-				...Array.flatMap(workloadCharts(host, screen, ui), (chart, index) => {
-					if (index !== 0) return [chart]
-					return [chart, ui.rangeControl(host)]
-				}),
-				...Boolean.match(screen.historyLoading || machine.usage === undefined, {
-					onFalse: () => [historyChart(host, screen, ui, diskReadings, [], 'Disk')],
-					onTrue: Array.empty<PhoneLeaf>
-				})
-			],
-			onTrue: () => {
-				if (screen.historyLoading) return [ui.skeleton(host)]
-				if (machine.history === undefined) return []
-				return [ui.machineHistory(host, {history: machine.history, name: machine.name, range: screen.range})]
-			}
-		}),
+		...overviewCharts(host, screen, ui, screen.machine),
 		...historyNotices(host, screen, ui),
 		...phoneSection(host, ui, 'details', 'Details', [
 			disk,

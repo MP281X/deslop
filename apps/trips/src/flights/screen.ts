@@ -1,4 +1,4 @@
-import {Array, Boolean, Cause, Effect, Fiber, Filter, Function, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Cause, Effect, Fiber, Filter, Function, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
@@ -12,7 +12,7 @@ import type {FlightsError, ImportReceipt, ReadBoard, TicketSource} from './contr
 import type {LocalBoard} from '#itinerary/contract.ts'
 
 // Hold the host's read of the picked original, not another stored copy.
-class PickedBooking {
+export class PickedBooking {
 	readonly read: Effect.Effect<TicketSource, FlightsError>
 	readonly generation?: number
 	constructor(read: Effect.Effect<TicketSource, FlightsError>, generation?: number) {
@@ -23,10 +23,6 @@ class PickedBooking {
 
 export type TicketSelection = typeof TicketSelection.Type
 export const TicketSelection = Schema.instanceOf(PickedBooking)
-
-export function offerTicket(read: Effect.Effect<TicketSource, FlightsError>) {
-	return new PickedBooking(read)
-}
 
 export type BookingDraft = typeof BookingDraft.Type
 export const BookingDraft = Schema.Struct({
@@ -65,8 +61,8 @@ export const BookingCapture = Schema.Struct({
 
 export function bookingPastes(
 	device: {
-		readonly paste: Stream.Stream<TicketSelection>
 		readonly clipboard?: ClipboardOffers<TicketSource, FlightsError>
+		readonly paste: Stream.Stream<TicketSelection>
 	},
 	state: readonly [boolean, boolean]
 ) {
@@ -82,13 +78,11 @@ export function bookingPastes(
 				if (get(shell.blocked) || !AsyncResult.isSuccess(get(shell.account))) return undefined
 				return get(shell.credentials)
 			})
-			return pipe(
-				Atom.toStream(signedInAtom),
+			return Atom.toStream(signedInAtom).pipe(
 				Stream.changes,
 				Stream.switchMap(generation => {
 					if (generation === undefined) return Stream.empty
-					return pipe(
-						readClipboard(generation, () => registry.get(signedInAtom) === generation),
+					return readClipboard(generation, () => registry.get(signedInAtom) === generation).pipe(
 						Stream.mapEffect(answer =>
 							Effect.match(answer, {
 								onFailure: error => Option.some(bookingFile(new PickedBooking(Effect.fail(error), generation))),
@@ -144,8 +138,8 @@ export function importSummary(receipt: ImportReceipt) {
 	return 'No changes'
 }
 
-export function importButton(retry: boolean, otherwise: string) {
-	return Boolean.match(retry, {onFalse: Function.constant(otherwise), onTrue: Function.constant('Retry import')})
+export function importButton(options: {retry: boolean}, otherwise: string) {
+	return options.retry ? 'Retry import' : otherwise
 }
 
 export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, copy?: LocalBoard) {

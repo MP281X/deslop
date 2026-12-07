@@ -1,6 +1,7 @@
 import {AnthropicClient, AnthropicLanguageModel} from '@effect/ai-anthropic'
 
-import {Config, Context, Effect, Layer, Option, Schema, pipe} from 'effect'
+import type {Cause} from 'effect'
+import {Config, Context, Effect, Layer, Option, Predicate, Schema, pipe} from 'effect'
 
 import {AiError} from 'effect/ai'
 import {HttpClient, HttpClientRequest} from 'effect/http'
@@ -19,9 +20,9 @@ type Refusal = typeof Refusal.Type
 const Refusal = Schema.fromJsonString(Schema.Struct({error: Schema.Struct({message: Schema.String})}))
 
 // Gateway's instruction reaches the person even when a provider client keeps it in an unknown error's body.
-export function aiFailure(cause: unknown) {
-	if (Schema.is(AiUnavailableError)(cause)) return Option.some(cause.message)
-	if (!AiError.isAiError(cause)) return Option.none()
+export function aiFailure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError) {
+	if (Predicate.isTagged(cause, 'AiUnavailableError')) return Option.some(cause.message)
+	if (Predicate.isTagged(cause, 'TimeoutError')) return Option.none()
 	if (Schema.is(AiError.NetworkError)(cause.reason)) {
 		return Option.some(cause.reason.description ?? cause.reason.message)
 	}

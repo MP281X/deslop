@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, FileSystem, Function, Layer, Option, Ref, Stream, String, Struct, pipe} from 'effect'
+import {Array, Context, Effect, FileSystem, Function, Layer, Number, Option, Ref, Stream, String, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -37,8 +37,7 @@ const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Re
 	const reads = yield* Ref.make(Array.empty<string>())
 	const budgets = yield* Ref.make(Array.empty<number>())
 	const context = yield* Layer.build(
-		pipe(
-			layerOrganizing,
+		layerOrganizing.pipe(
 			Layer.provideMerge(Layer.mergeAll(Listing.layer, Reader.layer, Pages.layer)),
 			Layer.provideMerge(Notes.layer(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())),
 			Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
@@ -49,7 +48,7 @@ const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Re
 						Effect.gen(function* () {
 							yield* Ref.update(reads, Array.append(link))
 							if (String.includes(link, 'docs')) return page(DOCS, 'Docs page', 'Docs words')
-							if ((yield* Ref.getAndUpdate(failing, left => left - 1)) > 0) return yield* GONE
+							if ((yield* Ref.getAndUpdate(failing, Number.decrement)) > 0) return yield* GONE
 							return page(
 								POST,
 								'An article',
@@ -89,8 +88,7 @@ const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Re
 		reader: Context.get(context, Reader),
 		reads,
 		// The note once no worker is reading it, looked at again after each commit.
-		settled: pipe(
-			listing.events,
+		settled: listing.events.pipe(
 			Stream.mapEffect(() => notes.get(FIRST)),
 			Stream.filter(note => note.status !== 'organizing'),
 			Stream.runHead,

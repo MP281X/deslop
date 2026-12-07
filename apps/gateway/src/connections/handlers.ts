@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Function, Option, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, Option, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -72,10 +72,7 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 						Array.filter(server => id === undefined || server.id === id),
 						Array.map(server => ({
 							error: server.error,
-							instructions: Boolean.match(id === server.id, {
-								onFalse: Option.none<string>,
-								onTrue: Function.constant(server.instructions)
-							}),
+							instructions: id === server.id ? server.instructions : Option.none<string>(),
 							...Struct.pick(server, ['id', 'status', 'tools'])
 						}))
 					)

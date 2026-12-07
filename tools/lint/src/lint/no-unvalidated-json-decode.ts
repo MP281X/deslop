@@ -3,7 +3,9 @@ import {Array, Option, String, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {importedMember, isImportBinding, memberName, resolveBinding} from '#lib/ast.ts'
+import {memberName, resolveBinding} from '#lib/ast.ts'
+import {importedMember, isImportBinding} from '#lib/imports.ts'
+import {laterSteps} from '#lib/pipeline.ts'
 
 function unknownSchema(context: Context, node: ESTree.Node) {
 	const schema = resolveBinding(context, node)
@@ -43,29 +45,7 @@ function protocolDecoder(context: Context, node: ESTree.Node) {
 	)
 }
 
-// Preserve an immediately composed validation step, not arbitrary later uses of an unvalidated value.
-function validatesResult(context: Context, node: ESTree.CallExpression) {
-	const applied = pipe(
-		Option.fromNullishOr(node.parent),
-		Option.filter(parent => parent.type === 'CallExpression' && parent.callee === node),
-		Option.getOrElse(() => node)
-	)
-	if (applied.parent?.type !== 'CallExpression') return false
-	if (applied.parent.callee.type === 'CallExpression' && applied.parent.arguments[0] === applied) {
-		return protocolDecoder(context, applied.parent.callee)
-	}
-	if (applied.parent.callee.type === 'Super' || applied.parent.arguments[0] !== applied) return false
-	if (importedMember({context, importedName: 'Effect', node: applied.parent.callee, propertyName: 'flatMap'})) {
-		return applied.parent.arguments[1] !== undefined && protocolDecoder(context, applied.parent.arguments[1])
-	}
-	if (
-		applied.parent.callee.type !== 'Identifier' ||
-		!isImportBinding({context, importedName: 'pipe', node: applied.parent.callee, source: 'effect'})
-	) {
-		return false
-	}
-	const next = applied.parent.arguments[1]
-	if (next === undefined) return false
+function composedValidation(context: Context, next: ESTree.Node) {
 	if (protocolDecoder(context, next)) return true
 	return (
 		next.type === 'CallExpression' &&
@@ -73,6 +53,27 @@ function validatesResult(context: Context, node: ESTree.CallExpression) {
 		importedMember({context, importedName: 'Effect', node: next.callee, propertyName: 'flatMap'}) &&
 		next.arguments[0] !== undefined &&
 		protocolDecoder(context, next.arguments[0])
+	)
+}
+
+// Preserve an immediately composed validation step, not arbitrary later uses of an unvalidated value.
+function validatesResult(context: Context, node: ESTree.CallExpression) {
+	const applied = pipe(
+		Option.fromNullishOr(node.parent),
+		Option.filter(parent => parent.type === 'CallExpression' && parent.callee === node),
+		Option.getOrElse(() => node)
+	)
+	const next = Option.getOrUndefined(Array.head(laterSteps(context, applied)))
+	if (next !== undefined) return composedValidation(context, next)
+	if (applied.parent?.type !== 'CallExpression') return false
+	if (applied.parent.callee.type === 'CallExpression' && applied.parent.arguments[0] === applied) {
+		return protocolDecoder(context, applied.parent.callee)
+	}
+	if (applied.parent.callee.type === 'Super' || applied.parent.arguments[0] !== applied) return false
+	return (
+		importedMember({context, importedName: 'Effect', node: applied.parent.callee, propertyName: 'flatMap'}) &&
+		applied.parent.arguments[1] !== undefined &&
+		protocolDecoder(context, applied.parent.arguments[1])
 	)
 }
 
@@ -118,6 +119,12 @@ export const noUnvalidatedJsonDecode = defineRule({
 export type Settings = typeof Settings.Type
 export const Settings = Schema.fromJsonString(Schema.Struct({port: Schema.Int}))
 export function readSettings(input: unknown) { return Schema.decodeUnknownSync(Settings)(input) }`
+					}
+				],
+				rejected: [
+					{
+						'sample.ts': `import {Schema} from 'effect'
+export function readSettings(input: string) { return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(input) }`
 					}
 				]
 			}

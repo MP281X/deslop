@@ -1,12 +1,12 @@
-import {Array, Boolean, Effect, Equal, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Equal, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {listStyle, navigationBarTitleDisplayMode, navigationTitle} from '@expo/ui/swift-ui/modifiers'
 import {Component, Mount, UiSchema} from 'effect/ui'
 
 type QueryState = {
 	readonly __expo_shared_object_id__: number
-	readonly release: () => void
 	readonly getValue: () => unknown
+	readonly release: () => void
 	readonly setValue: (input: {value: string}) => void
 }
 
@@ -29,8 +29,7 @@ const Attach = Mount.makeStream('NativeSearch', {args: {value: Schema.String}}, 
 				Effect.sync(() => new expo.modules.ExpoUI.ObservableState(initial)),
 				shared => Effect.sync(shared.release.bind(shared))
 			)
-			const updated = pipe(
-				changes,
+			const updated = changes.pipe(
 				Stream.drop(1),
 				Stream.map(next => {
 					if (Predicate.isObject(node)) {
@@ -84,21 +83,12 @@ export const NativeField = Component.define({
 			if (state.id === undefined) return heading
 			return [
 				...heading,
-				{
-					$type: 'searchable',
-					placement: Boolean.match(sidebar, {
-						onFalse: Function.constant('automatic'),
-						onTrue: Function.constant('toolbar')
-					}),
-					prompt,
-					text: state.id
-				},
+				{$type: 'searchable', placement: sidebar ? 'toolbar' : 'automatic', prompt, text: state.id},
 				{$type: 'searchFocused', focused: state.focused},
 				{$type: 'keptSearch', query, shrinks: !sidebar},
-				...Boolean.match(sidebar, {
-					onFalse: () => [{$type: 'searchToolbarBehavior', behavior: 'minimize'}, {$type: 'bottomBarSearch'}],
-					onTrue: Array.empty
-				})
+				...(sidebar
+					? Array.empty()
+					: [{$type: 'searchToolbarBehavior', behavior: 'minimize'}, {$type: 'bottomBarSearch'}])
 			]
 		}
 	}),

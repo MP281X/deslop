@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, DateTime, Deferred, Duration, Effect, Function, Number, Option, Ref, Stream, pipe} from 'effect'
+import {Array, DateTime, Deferred, Duration, Effect, Function, Number, Option, Ref, Stream} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -49,8 +49,7 @@ it.layer(Reactivity.layer)(test => {
 			yield* Effect.scoped(
 				Effect.gen(function* () {
 					const ready = yield* Deferred.make<void>()
-					yield* pipe(
-						usage({owner: 'one', period: '24h'}),
+					yield* usage({owner: 'one', period: '24h'}).pipe(
 						Stream.runForEach(Function.constant(Deferred.succeed(ready, undefined))),
 						Effect.forkScoped
 					)
@@ -74,26 +73,16 @@ it.layer(Reactivity.layer)(test => {
 			const updated = yield* Deferred.make<void>()
 			const rolled = yield* Deferred.make<void>()
 			// The first call occupies the soon-to-expire oldest bucket. The second arrives on invalidation.
-			yield* pipe(
-				usageWindow(
-					'24h',
-					TEST_USAGE,
-					Effect.fnUntraced(function* (range) {
-						return pipe(
-							yield* Ref.get(changed),
-							Boolean.match({
-								onFalse: Function.constant([atMinute(15 - 24 * 60)]),
-								onTrue: Function.constant([atMinute(15 - 24 * 60), atMinute(12)])
-							}),
-							Array.countBy(
-								Number.between({
-									maximum: DateTime.toEpochMillis(range.to) - 1,
-									minimum: DateTime.toEpochMillis(range.from)
-								})
-							)
-						)
-					})
-				),
+			yield* usageWindow(
+				'24h',
+				TEST_USAGE,
+				Effect.fnUntraced(function* (range) {
+					return Array.countBy(
+						(yield* Ref.get(changed)) ? [atMinute(15 - 24 * 60), atMinute(12)] : [atMinute(15 - 24 * 60)],
+						Number.between({maximum: DateTime.toEpochMillis(range.to) - 1, minimum: DateTime.toEpochMillis(range.from)})
+					)
+				})
+			).pipe(
 				Stream.runForEach(
 					Effect.fnUntraced(function* (snapshot) {
 						const values = yield* Ref.updateAndGet(counts, Array.append(snapshot.report))

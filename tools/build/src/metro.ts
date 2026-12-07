@@ -1,7 +1,5 @@
 import {NativeMetro} from '@effect/ui-native/node'
 
-import {Boolean} from 'effect'
-
 const ORIGIN = '#iphone/origin.ts'
 
 export function iphoneMetro(config: NativeMetro.MetroConfig) {
@@ -20,10 +18,7 @@ export function iphoneMetro(config: NativeMetro.MetroConfig) {
 				) =>
 					(resolve ?? context.resolveRequest)(
 						context,
-						Boolean.match(name === ORIGIN, {
-							onFalse: () => name,
-							onTrue: () => `${config.projectRoot}/src/iphone/origin.ts`
-						}),
+						name === ORIGIN ? `${config.projectRoot}/src/iphone/origin.ts` : name,
 						platform
 					)
 			}

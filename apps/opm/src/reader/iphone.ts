@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
@@ -8,7 +8,7 @@ import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeImage} from '@deslop/components/native/host'
 import {unavailable} from '@deslop/components/native/navigation'
 import {systemText} from '@deslop/components/native/recycled'
-import {nativeStyles} from '@deslop/components/native/theme'
+import {NATIVE_STYLES} from '@deslop/components/native/theme'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
@@ -39,7 +39,12 @@ function placed(screen: OpmScreen, pages: Pages, side: Pages[number]['side']) {
 }
 
 // A hidden page still loads.
-function wrapped(h: Native.H<never>, key: string, place: ReturnType<typeof placed>, hidden = false) {
+function wrapped(
+	h: Native.H<never>,
+	key: string,
+	place: ReturnType<typeof placed>,
+	options: {readonly hidden: boolean}
+) {
 	return h.view
 		.key(key)
 		.style({
@@ -47,9 +52,9 @@ function wrapped(h: Native.H<never>, key: string, place: ReturnType<typeof place
 			bottom: 0,
 			justifyContent: 'center',
 			left: place?.left ?? 0,
-			opacity: Boolean.match(hidden, {onFalse: Function.constant(1), onTrue: Function.constant(0)}),
+			opacity: options.hidden ? 0 : 1,
 			position: 'absolute',
-			right: Boolean.match(place === undefined, {onFalse: Function.constUndefined, onTrue: Function.constant(0)}),
+			right: place === undefined ? 0 : undefined,
 			top: 0,
 			width: place?.width
 		})
@@ -62,7 +67,7 @@ export function Reader(
 	reader: NonNullable<OpmScreen['reader']>,
 	scheme: Scheme
 ) {
-	const styles = nativeStyles(scheme)
+	const styles = NATIVE_STYLES[scheme]
 
 	return screen.selection
 		.back(h.view, 'accessibilityEscape')
@@ -84,19 +89,16 @@ export function Reader(
 								'globalEvent'
 							)
 							.children(
-								Boolean.match(reader.waiting, {
-									onFalse: () =>
-										unavailable(system, 'Chapter unavailable', 'Retry', (el, event) =>
+								reader.waiting
+									? (!screen.hideInitialPlaceholder || screen.interactiveChapter) &&
+											centered(
+												system
+													.Progress<never>()
+													.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading chapter'}])
+											)
+									: unavailable(system, 'Chapter unavailable', 'Retry', (el, event) =>
 											screen.retryChapter(el, event, false)
-										),
-									onTrue: () =>
-										(!screen.hideInitialPlaceholder || screen.interactiveChapter) &&
-										centered(
-											system
-												.Progress<never>()
-												.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading chapter'}])
 										)
-								})
 							)
 					),
 			reader.ready &&
@@ -143,7 +145,9 @@ export function Reader(
 																	.children(
 																		// While any page of the turn decodes, the last spread drawn whole stays, and the new pages wait unseen behind it.
 																		Array.map(turn.held, page =>
-																			wrapped(h, `held:${page.index}`, placed(screen, turn.held, page.side))
+																			wrapped(h, `held:${page.index}`, placed(screen, turn.held, page.side), {
+																				hidden: false
+																			})
 																				.prop('accessibilityElementsHidden', true)
 																				.children(
 																					Option.match(Option.fromUndefinedOr(page.file), {
@@ -164,7 +168,7 @@ export function Reader(
 																				h,
 																				`${screen.renderer}:${page.index}:${page.src}`,
 																				place,
-																				Array.isReadonlyArrayNonEmpty(turn.held)
+																				{hidden: Array.isReadonlyArrayNonEmpty(turn.held)}
 																			).prop('accessibilityElementsHidden', !page.visible)
 																			if (page.failed) {
 																				return wrapper.children(
@@ -174,10 +178,7 @@ export function Reader(
 																						.children(
 																							unavailable(
 																								system,
-																								Boolean.match(page.network, {
-																									onFalse: Function.constant('Page unavailable'),
-																									onTrue: Function.constant('This page needs the network')
-																								}),
+																								page.network ? 'This page needs the network' : 'Page unavailable',
 																								'Reload page',
 																								(el, event) => screen.retryPage(el, event, page.src)
 																							)
@@ -237,20 +238,17 @@ export function Reader(
 											screen
 												.tapped(system.Group<never>().prop('modifiers', [{$type: 'onTapGesture'}]), 'globalEvent')
 												.children(
-													Boolean.match(screen.edge.failed, {
-														onFalse: () =>
-															system
+													screen.edge.failed
+														? unavailable(system, `Chapter ${screen.edge.number} unavailable`, 'Retry', (el, event) =>
+																screen.retryChapter(el, event, true)
+															)
+														: system
 																.Column<never>()
 																.prop('spacing', 12)
 																.children(
 																	system.Progress<never>(),
-																	systemText<never>(system, `Chapter ${screen.edge?.number}`, 'headline')
-																),
-														onTrue: () =>
-															unavailable(system, `Chapter ${screen.edge?.number} unavailable`, 'Retry', (el, event) =>
-																screen.retryChapter(el, event, true)
-															)
-													})
+																	systemText<never>(system, `Chapter ${screen.edge.number}`, 'headline')
+																)
 												)
 										)
 							)

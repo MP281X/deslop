@@ -1,0 +1,5 @@
+/* The sheets every web drawing sits on, ahead of any component's own: the fonts, the design sheet and the search field's. */
+@import '@fontsource-variable/geist/wght.css';
+@import '@fontsource-variable/geist-mono/wght.css';
+@import './design.css';
+@import './search.css';

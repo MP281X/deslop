@@ -1,8 +1,9 @@
-import {Array, Boolean, DateTime, Function, Number, Option, Order, Record, Schema} from 'effect'
+import {Array, DateTime, Function, Number, Option, Order, Record, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {countOf, usdOf} from '@deslop/runtime/shared/format'
+import type {SFSymbol} from '@deslop/components/model'
+import {countFormat, usdOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'
@@ -27,8 +28,8 @@ const AiUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUs
 export const aiMeteringFields = {aiUsage: AiUsageRead}
 export const aiMeteringMessages = {AiUsage: {period: TimeFrame, result: AiUsageRead}}
 
-function costOf(value: number, uncertain: boolean) {
-	if (uncertain) return `~${usdOf(value)}`
+function costOf(value: number, options: {readonly uncertain: boolean}) {
+	if (options.uncertain) return `~${usdOf(value)}`
 	return usdOf(value)
 }
 
@@ -50,7 +51,7 @@ export const SPEND_SYMBOLS = {
 	app: 'desktopcomputer',
 	model: 'cube.fill',
 	payer: 'rectangle.on.rectangle'
-} satisfies Record<SpendKind, string>
+} satisfies Record<SpendKind, SFSymbol>
 
 // The buckets of one kind that name a value, grouped by it.
 function groupedBy(
@@ -68,7 +69,7 @@ function groupedBy(
 		entries => {
 			const total = amounts(Array.map(entries, entry => entry.row))
 			return {
-				cost: costOf(total.costUsd, total.costUncertain),
+				cost: costOf(total.costUsd, {uncertain: total.costUncertain}),
 				costUsd: total.costUsd,
 				id: `${kind}:${Array.headNonEmpty(entries).key.id}`,
 				kind,
@@ -120,17 +121,12 @@ export function keyChart(window: AiKeyUsageWindow, period: TimeFrame) {
 			pointLabel: 'Cost',
 			pointPrefix: '$',
 			// An unmeasured cost shows the empty chart, never a flat zero from empty buckets.
-			readings: Boolean.match(hasMeasuredCost, {
-				onFalse: Array.empty,
-				onTrue: () =>
-					Array.zipWith(costReadings, buckets, (reading, bucket) => ({...reading, approximate: bucket.costUncertain}))
-			}),
+			readings: hasMeasuredCost
+				? Array.zipWith(costReadings, buckets, (reading, bucket) => ({...reading, approximate: bucket.costUncertain}))
+				: Array.empty(),
 			restarts: [],
 			ruler,
-			summary: Boolean.match(hasMeasuredCost, {
-				onFalse: Function.constant('Unknown'),
-				onTrue: () => costOf(total.costUsd, total.costUncertain)
-			}),
+			summary: hasMeasuredCost ? costOf(total.costUsd, {uncertain: total.costUncertain}) : 'Unknown',
 			title: 'Cost',
 			unit: ''
 		},
@@ -150,8 +146,8 @@ export function keyChart(window: AiKeyUsageWindow, period: TimeFrame) {
 			summary: Option.match(total.tokens, {
 				onNone: Function.constant('Unknown'),
 				onSome: value => {
-					if (total.tokensUncertain) return `~${countOf(value)}`
-					return countOf(value)
+					if (total.tokensUncertain) return `~${countFormat.format(value)}`
+					return countFormat.format(value)
 				}
 			}),
 			title: 'Tokens',

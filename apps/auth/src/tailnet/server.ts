@@ -1,4 +1,4 @@
-import {Cache, Context, Effect, Exit, Function, Layer, Schema, String, pipe} from 'effect'
+import {Cache, Context, Effect, Exit, Function, Layer, Schema, String} from 'effect'
 
 import {AppError, executeProcess} from '@deslop/runtime/server/process'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -29,8 +29,7 @@ export class Tailnet extends Context.Service<
 			// An answer is kept a minute; a failure is asked again on the next request.
 			const status = yield* Cache.makeWith(
 				() =>
-					pipe(
-						executeProcess('tailscale', ['status', '--json'], {timeout: '10 seconds'}),
+					executeProcess('tailscale', ['status', '--json'], {timeout: '10 seconds'}).pipe(
 						Effect.flatMap(text => Effect.withSpan(Schema.decodeEffect(StatusJson)(text), 'Tailnet.decodeStatus')),
 						unavailable('Cannot read the tailnet owner'),
 						Effect.withSpan('Tailnet.status')
@@ -42,8 +41,7 @@ export class Tailnet extends Context.Service<
 			)
 			const whois = yield* Cache.makeWith(
 				(address: string) =>
-					pipe(
-						executeProcess('tailscale', ['whois', '--json', address], {timeout: '10 seconds'}),
+					executeProcess('tailscale', ['whois', '--json', address], {timeout: '10 seconds'}).pipe(
 						Effect.flatMap(text => Effect.withSpan(Schema.decodeEffect(WhoisJson)(text), 'Tailnet.decodeWhois')),
 						unavailable('Cannot identify the tailnet caller'),
 						Effect.withSpan('Tailnet.whois')

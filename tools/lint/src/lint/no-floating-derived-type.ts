@@ -45,6 +45,13 @@ export const noFloatingDerivedType = defineRule({
 						'sample.ts': `export type Budget = ReturnType<typeof remaining>
 export function remaining(limit: number, used: number) { return limit - used }`
 					}
+				],
+				rejected: [
+					{
+						'sample.ts': `type Budget = ReturnType<typeof remaining>
+function remaining(limit: number, used: number) { return limit - used }
+export const budget: Budget = remaining(4, 1)`
+					}
 				]
 			}
 		},

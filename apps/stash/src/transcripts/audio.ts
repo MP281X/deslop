@@ -68,8 +68,7 @@ const transcriptOf = Effect.fnUntraced(function* (
 
 // Gateway's refusal carries its instruction, such as to save a key, which the person needs to see.
 function refused(response: HttpClientResponse.HttpClientResponse) {
-	return pipe(
-		response.text,
+	return response.text.pipe(
 		Effect.flatMap(Schema.decodeEffect(Refusal)),
 		Effect.map(refusal => refusal.error.message),
 		Effect.result,
@@ -97,7 +96,7 @@ export function audioReader(
 	return Effect.fnUntraced(function* (
 		budget: MediaBudget,
 		userId: UserId,
-		input: {file: string; seconds: Option.Option<Duration.Duration>; progress?: TranscriptionProgress}
+		input: {file: string; progress?: TranscriptionProgress; seconds: Option.Option<Duration.Duration>}
 	) {
 		const media = yield* tools.probe(budget, input.file)
 		for (const track of Array.filter(media.streams, stream => stream.codec_type === 'subtitle')) {

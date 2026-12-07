@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, Option, Order, Schema, Stream, String, pipe} from 'effect'
+import {Array, DateTime, Layer, Option, Order, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -6,10 +6,12 @@ import type {View} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction} from '@deslop/components/model'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {observeRead, readState, selection, shellApp, slide} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {observeRead, readState} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
+import {selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {
@@ -94,7 +96,6 @@ const Screen = Component.define({
 }).make({
 	init: $ => $.set(initialModel($.props.route)),
 	parts: (p, model) => {
-		const now = p.props.now
 		const range = rangeOf(model.route)
 		const notes = valueOf(model.notes)
 		const query = String.trim(model.search.text)
@@ -104,10 +105,7 @@ const Screen = Component.define({
 		const loading = AsyncResult.isInitial(model.notes)
 		// A read the page stands on that failed with nothing to show: the notes, and the feed on the home or the rules on a tag's page.
 		const failed = Option.contains(
-			readState([
-				model.notes,
-				...Boolean.match(tag === undefined, {onFalse: () => [model.page], onTrue: () => [model.feed]})
-			]),
+			readState([model.notes, ...(tag === undefined ? [model.feed] : [model.page])]),
 			'failed'
 		)
 		return {
@@ -117,33 +115,32 @@ const Screen = Component.define({
 			// The page the detail pane shows, the chosen tag's or the newest, and whether its reads failed with nothing to show.
 			detail: Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(shown), found => ({
-					...tagPage(AsyncResult.value(model.page), notes, found, now, model.citing, model.focus),
+					...tagPage(AsyncResult.value(model.page), notes, found, p.props.now, model.citing, model.focus),
 					failed: Option.contains(readState([model.notes, model.page]), 'failed')
 				}))
 			),
 			failed,
 			home: {
-				failed: Array.map(failedOf(notes), note => noteRow(note, now)),
-				feed: feedOf(valueOf(model.feed), range, now),
+				failed: Array.map(failedOf(notes), note => noteRow(note, p.props.now)),
+				feed: feedOf(valueOf(model.feed), range, p.props.now),
 				feedLoading: AsyncResult.isInitial(model.feed),
 				loading,
 				notes,
 				range,
 				// Unknown while the notes are read or failed to be, so the ring stays empty rather than claiming all of them.
-				read: Boolean.match(loading || failed, {onFalse: () => readShare(notes), onTrue: Function.constant(0)}),
+				read: loading || failed ? 0 : readShare(notes),
 				reading: readingCount(notes),
 				refused: model.refused,
-				results: Boolean.match(String.isEmpty(query), {
-					onFalse: () => ({
-						failed: Option.contains(readState([model.search.result]), 'failed'),
-						loading: AsyncResult.isInitial(model.search.result),
-						rows: Array.map(valueOf(model.search.result), note => noteRow(note, now)),
-						tags: tagMatches(notes, query)
-					}),
-					onTrue: Function.constUndefined
-				})
+				results: String.isEmpty(query)
+					? undefined
+					: {
+							failed: Option.contains(readState([model.search.result]), 'failed'),
+							loading: AsyncResult.isInitial(model.search.result),
+							rows: Array.map(valueOf(model.search.result), note => noteRow(note, p.props.now)),
+							tags: tagMatches(notes, query)
+						}
 			},
-			now,
+			now: p.props.now,
 			// A note opens its original post.
 			openNote: p.part((el, event: string, id: string) =>
 				el.on(event, () =>
@@ -164,7 +161,7 @@ const Screen = Component.define({
 			pending: model.pending,
 			problem: model.problem,
 			// A refusal or outage on the account or the notes is what the shell judges; a route that is not one comes first.
-			reads: Boolean.match(notFound, {onFalse: () => [model.account, model.notes], onTrue: Array.empty}),
+			reads: notFound ? Array.empty() : [model.account, model.notes],
 			retryNote: p.part((el, event: string, id: NoteId) =>
 				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
 			),
@@ -191,7 +188,7 @@ const Screen = Component.define({
 				isSavedRead(model.notes) || (AsyncResult.isFailure(model.notes) && Option.isNone(blockingFailure(model.notes))),
 			tag: Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(tag), found =>
-					tagPage(AsyncResult.value(model.page), notes, found, now, model.citing, model.focus)
+					tagPage(AsyncResult.value(model.page), notes, found, p.props.now, model.citing, model.focus)
 				)
 			),
 			toolbar: {
@@ -253,7 +250,7 @@ const Screen = Component.define({
 					Stream.map(clipboardCaptures, input => Message.ClipboardAccepted({input}))
 				),
 			Subscription.make('drop', admitted, available =>
-				Stream.map(dropped(available), offer => Message.Dropped({offer}))
+				Stream.map(dropped({available}), offer => Message.Dropped({offer}))
 			),
 			Subscription.make(
 				'activation',
@@ -265,10 +262,7 @@ const Screen = Component.define({
 		Account: ($, input) => $.evolve({account: input.result}),
 		Back: $ =>
 			$.evolve({hasListBehind: false}).run(
-				Boolean.match($.model.hasListBehind, {
-					onFalse: () => homeOf($.model.route),
-					onTrue: () => Command.asNoop(Router.Back.make({}))
-				})
+				$.model.hasListBehind ? Command.asNoop(Router.Back.make({})) : homeOf($.model.route)
 			),
 		Choose: ($, input) => {
 			if (input.id === 'home') return $.evolve({hasListBehind: false}).run(homeOf($.model.route))
@@ -279,13 +273,7 @@ const Screen = Component.define({
 				)
 			)
 		},
-		Cite: ($, input) =>
-			$.evolve({
-				citing: Boolean.match($.model.citing === input.key, {
-					onFalse: Function.constant(input.key),
-					onTrue: Function.constUndefined
-				})
-			}),
+		Cite: ($, input) => $.evolve({citing: $.model.citing === input.key ? undefined : input.key}),
 		ClearSearch: $ => $.set(changeSearch($.model, '')),
 		ClipboardAccepted: ($, input) =>
 			start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: input.input})),
@@ -297,12 +285,7 @@ const Screen = Component.define({
 			if (tagOf($.model.route) === input.id) return $.evolve({focus: input.focus})
 			const route = StashRoute.Tag({params: {tag: input.id}, search: {range: rangeOf($.model.route)}})
 			return $.evolve({focus: input.focus, hasListBehind: $.model.hasListBehind || !isTag($.model.route)}).run(
-				Command.asNoop(
-					Boolean.match(isTag($.model.route), {
-						onFalse: () => Router.push(StashRoute, route),
-						onTrue: () => Router.replace(StashRoute, route)
-					})
-				)
+				Command.asNoop(isTag($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
 			)
 		},
 		Page: ($, input) => {
@@ -341,7 +324,8 @@ const app = shellApp({
 	missing: 'Page not found',
 	name: 'Stash',
 	props: Schema.Struct({route: StashRoute}),
-	screen: Screen
+	screen: Screen,
+	workspace: Layer.empty
 })
 
 // Sign out is the shell's: the toolbar's choice of it signs out rather than reaching the screen.

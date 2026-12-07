@@ -25,7 +25,7 @@ const resolve = Effect.fnUntraced(function* (
 	airport: (code: string) => Effect.Effect<Place, FlightsError>,
 	item: ExtractedFlight,
 	segment: number,
-	wallet: boolean
+	options: {readonly wallet: boolean}
 ) {
 	function issue(field: SegmentIssue['field'], detail: string) {
 		return {detail, field, segment} satisfies SegmentIssue
@@ -78,7 +78,7 @@ const resolve = Effect.fnUntraced(function* (
 			],
 			onNonEmpty: travellers =>
 				Array.map(travellers, traveller => {
-					const boardingPass = traveller.boardingPass || (wallet && travellers.length === 1)
+					const boardingPass = traveller.boardingPass || (options.wallet && travellers.length === 1)
 					return {
 						...traveller,
 						...reservation,
@@ -152,55 +152,53 @@ const resolveTrain = Effect.fnUntraced(function* (item: ExtractedTrain, segment:
 	})
 })
 
-export function prepare<E, R>(
+export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 	input: Effect.Effect<BookingSource, E, R>,
 	read: (input: BookingSource) => Effect.Effect<FlightExtraction, FlightsError>,
 	airport: (code: string) => Effect.Effect<Place, FlightsError>
 ) {
-	return Effect.gen(function* () {
-		const booking = yield* input
-		if (TicketSource.isAnyOf(['text'])(booking.source)) yield* rejectBookingLink(booking.source.text)
-		const extraction = yield* read(booking)
-		const items = extraction.flights
-		if (Array.isReadonlyArrayEmpty(items) && Array.isReadonlyArrayEmpty(extraction.trains)) {
-			if (extraction.codeOnly) {
-				return yield* ImportError.make({
-					message: 'This message has only the booking code, with no train, date or stations. Share the ticket PDF.',
-					reason: 'code-only'
-				})
-			}
+	const booking = yield* input
+	if (TicketSource.isAnyOf(['text'])(booking.source)) yield* rejectBookingLink(booking.source.text)
+	const extraction = yield* read(booking)
+	const items = extraction.flights
+	if (Array.isReadonlyArrayEmpty(items) && Array.isReadonlyArrayEmpty(extraction.trains)) {
+		if (extraction.codeOnly) {
 			return yield* ImportError.make({
-				message: 'No flight or train found. Copy a confirmation, ticket or boarding pass and try again.',
-				reason: 'no-flight'
+				message: 'This message has only the booking code, with no train, date or stations. Share the ticket PDF.',
+				reason: 'code-only'
 			})
 		}
-		// A parsed boarding-pass archive can identify its sole traveller and segment without the model inferring evidence.
-		const wallet = booking.walletPass === true && items.length === 1
-		return yield* pipe(
-			[
-				...Array.map(items, (item, index) => resolve(airport, item, index + 1, wallet)),
-				...Array.map(extraction.trains, (item, index) => resolveTrain(item, items.length + index + 1))
-			],
-			Effect.validate(Function.identity),
-			Effect.mapError((issues: readonly SegmentIssue[]) => {
-				const details = pipe(
-					issues,
-					Array.take(3),
-					Array.map(issue => `Segment ${issue.segment}: ${issue.detail}`),
-					Array.join(' ')
-				)
-				const more = pipe(
-					` (${issues.length} segments need attention.)`,
-					Option.liftPredicate(() => issues.length > 3),
-					Option.getOrElse(Function.constant(''))
-				)
-				return ImportError.make({
-					cause: issues,
-					issues,
-					message: `${details}${more} No segments were saved.`,
-					reason: 'invalid-segments'
-				})
+		return yield* ImportError.make({
+			message: 'No flight or train found. Copy a confirmation, ticket or boarding pass and try again.',
+			reason: 'no-flight'
+		})
+	}
+	// A parsed boarding-pass archive can identify its sole traveller and segment without the model inferring evidence.
+	const wallet = booking.walletPass === true && items.length === 1
+	return yield* pipe(
+		[
+			...Array.map(items, (item, index) => resolve(airport, item, index + 1, {wallet})),
+			...Array.map(extraction.trains, (item, index) => resolveTrain(item, items.length + index + 1))
+		],
+		Effect.validate(Function.identity),
+		Effect.mapError((issues: readonly SegmentIssue[]) => {
+			const details = pipe(
+				issues,
+				Array.take(3),
+				Array.map(issue => `Segment ${issue.segment}: ${issue.detail}`),
+				Array.join(' ')
+			)
+			const more = pipe(
+				` (${issues.length} segments need attention.)`,
+				Option.liftPredicate(() => issues.length > 3),
+				Option.getOrElse(Function.constant(''))
+			)
+			return ImportError.make({
+				cause: issues,
+				issues,
+				message: `${details}${more} No segments were saved.`,
+				reason: 'invalid-segments'
 			})
-		)
-	})
-}
+		})
+	)
+})

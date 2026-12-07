@@ -1,4 +1,4 @@
-import {Boolean, Effect, Function, Number, Option, Schema, Semaphore, String, pipe} from 'effect'
+import {Effect, Number, Option, Schema, Semaphore, String} from 'effect'
 
 import {requireNativeModule} from 'expo'
 import {getImageAsync, getStringAsync} from 'expo-clipboard'
@@ -9,22 +9,18 @@ import type {ImageRef} from 'expo-image-manipulator'
 import {clipboardOffers, clipboardRevision} from '@deslop/components/native/clipboard'
 
 import {FlightsError, TicketSource, readTicketFile, rejectBookingLink} from '#flights/contract.ts'
-import {finishBookingImage, offerTicket} from '#flights/screen.ts'
+import {PickedBooking, finishBookingImage} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
 
 export type ActivityModule = {
+	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
 	clipboardMetadata: (classify: boolean, answered?: string) => PromiseLike<unknown>
 	device: () => PromiseLike<unknown>
-	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
 }
 
-export function activity() {
-	return requireNativeModule<ActivityModule>('TripsActivity')
-}
-
-export function nativeCall<A>(read: () => PromiseLike<A>, message: string) {
-	return Effect.tryPromise({catch: cause => FlightsError.make({cause, message}), try: read})
-}
+export const nativeCall = Effect.fn('Capture.nativeCall')(<A>(read: () => PromiseLike<A>, message: string) =>
+	Effect.tryPromise({catch: cause => FlightsError.make({cause, message}), try: read})
+)
 
 export function decodeReply<S extends Schema.ConstraintDecoder<unknown>>(schema: S, message: string) {
 	return (reply: unknown) =>
@@ -64,10 +60,7 @@ const FileDetails = Schema.Struct({size: Schema.Finite, type: Schema.String, uri
 const fitted = Effect.fnUntraced(function* (source: ImageRef) {
 	const dimensions = yield* decodeReply(ImageSize, 'The booking image could not be read.')(source)
 	if (Number.max(dimensions.width, dimensions.height) <= 1800) return source
-	const size = Boolean.match(dimensions.width >= dimensions.height, {
-		onFalse: () => ({height: 1800}),
-		onTrue: () => ({width: 1800})
-	})
+	const size = dimensions.width >= dimensions.height ? {width: 1800} : {height: 1800}
 	return yield* readImage(() => ImageManipulator.manipulate(source).resize(size).renderAsync())
 })
 
@@ -75,8 +68,7 @@ const bookingJpeg = Effect.fnUntraced(function* (uri: string) {
 	const image = yield* fitted(yield* readImage(() => ImageManipulator.manipulate(uri).renderAsync()))
 	return yield* finishBookingImage(
 		Effect.acquireUseRelease(
-			pipe(
-				readImage(() => image.saveAsync({compress: 0.88, format: SaveFormat.JPEG})),
+			readImage(() => image.saveAsync({compress: 0.88, format: SaveFormat.JPEG})).pipe(
 				Effect.flatMap(decodeReply(FileLocation, 'The booking image could not be read.')),
 				Effect.map(saved => new File(saved.uri))
 			),
@@ -98,11 +90,7 @@ export const copiedText = nativeCall(getStringAsync, 'The copied booking text co
 export const clipboard = clipboardOffers<TicketSource, FlightsError>({
 	confirm: 'Add',
 	modal,
-	question: kind =>
-		Boolean.match(kind === 'image', {
-			onFalse: Function.constant('Add copied booking text?'),
-			onTrue: Function.constant('Add copied booking screenshot?')
-		}),
+	question: kind => (kind === 'image' ? 'Add copied booking screenshot?' : 'Add copied booking text?'),
 	read: Effect.fnUntraced(function* (kind) {
 		if (kind === 'image') {
 			const image = yield* nativeCall(() => getImageAsync({format: 'png'}), 'The copied screenshot could not be read.')
@@ -124,7 +112,9 @@ export const clipboard = clipboardOffers<TicketSource, FlightsError>({
 			)
 		)
 	}),
-	revision: clipboardRevision((classify, answered) => activity().clipboardMetadata(classify, answered))
+	revision: clipboardRevision((classify, answered) =>
+		requireNativeModule<ActivityModule>('TripsActivity').clipboardMetadata(classify, answered)
+	)
 })
 
 export const chooseTicket = Effect.gen(function* () {
@@ -136,7 +126,7 @@ export const chooseTicket = Effect.gen(function* () {
 	if (picked.canceled) return Option.none<TicketSelection>()
 	const file = picked.result
 	return Option.some(
-		offerTicket(
+		new PickedBooking(
 			Effect.flatMap(decodeReply(FileDetails, message)(file), details =>
 				readTicketFile(details, {
 					image: bookingJpeg(details.uri),

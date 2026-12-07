@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Option, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {neutralTint} from '@deslop/components/native/expo-ui'
@@ -45,12 +45,9 @@ function logs(screen: ScopeScreen, surface: Surface, scope: LogScope, title: str
 								.prop('text', log.text)
 								.prop('modifiers', [
 									{$type: 'font', textStyle: 'footnote'},
-									...Boolean.match(log.failed, {
-										onFalse: Array.empty,
-										onTrue: () => [
-											{$type: 'foregroundStyle', style: {color: palettes[surface.scheme].error, type: 'color'}}
-										]
-									})
+									...(log.failed
+										? [{$type: 'foregroundStyle', style: {color: palettes[surface.scheme].error, type: 'color'}}]
+										: Array.empty())
 								])
 						)
 				),
@@ -99,19 +96,15 @@ export function waterfallView(host: Native.H<never>, screen: ScopeScreen, ui: Ph
 			ui.message(
 				host,
 				'Couldn’t load',
-				Boolean.match(screen.outOfDate === undefined, {
-					onFalse: Array.empty,
-					onTrue: () => [ui.button(host, {label: 'Retry', press: screen.retry})]
-				})
+				screen.outOfDate === undefined ? [ui.button(host, {label: 'Retry', press: screen.retry})] : Array.empty()
 			)
 		]
 	}
 	return [
 		...Option.toArray(Option.map(Option.fromUndefinedOr(screen.copyFeedback), text => ui.notice(host, text))),
-		...Boolean.match(
-			screen.diagnosticFailure && screen.outOfDate === undefined && screen.traceOutOfDate === undefined,
-			{onFalse: Array.empty, onTrue: () => [ui.notice(host, 'Couldn’t load the diagnostic', screen.retry)]}
-		),
+		...(screen.diagnosticFailure && screen.outOfDate === undefined && screen.traceOutOfDate === undefined
+			? [ui.notice(host, 'Couldn’t load the diagnostic', screen.retry)]
+			: Array.empty()),
 		...Option.toArray(
 			Option.map(Option.fromUndefinedOr(screen.traceOutOfDate), text => ui.notice(host, text, screen.retry))
 		),
@@ -140,15 +133,14 @@ export function fieldsView(screen: ScopeScreen, surface: Surface) {
 	return [
 		...Option.match(detail.span, {
 			onNone: () =>
-				Boolean.match(detail.spanMissing || screen.diagnosticFailure, {
-					onFalse: () => [
-						system
-							.Progress<never>()
-							.key('span')
-							.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading span'}])
-					],
-					onTrue: Array.empty
-				}),
+				detail.spanMissing || screen.diagnosticFailure
+					? Array.empty()
+					: [
+							system
+								.Progress<never>()
+								.key('span')
+								.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading span'}])
+						],
 			onSome: found => [
 				...Option.match(found.failure, {
 					onNone: Array.empty,
@@ -181,56 +173,52 @@ export function fieldsView(screen: ScopeScreen, surface: Surface) {
 							)
 					]
 				}),
-				...Boolean.match(Array.isReadonlyArrayNonEmpty(found.fields), {
-					onFalse: Array.empty,
-					onTrue: () => [
-						system
-							.Column<never>()
-							.key('attributes')
-							.prop('alignment', 'leading')
-							.prop('spacing', 8)
-							.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000}])
-							.children(
-								systemText<never>(system, 'Attributes', 'headline'),
-								Array.map(found.fields, field =>
-									system
-										.Labeled<never>()
-										.key(field.id)
-										.prop('label', field.label)
-										.children(
-											system
-												.Slot<never>()
-												.prop('name', 'content')
-												.children(
-													Option.match(Option.fromUndefinedOr(field.url), {
-														onNone: () =>
-															system
-																.Text<never>()
-																.prop('text', field.value)
-																.prop('modifiers', [{$type: 'font', textStyle: 'body'}, SECONDARY]),
-														onSome: url =>
-															screen.openLink(
+				...(Array.isReadonlyArrayNonEmpty(found.fields)
+					? [
+							system
+								.Column<never>()
+								.key('attributes')
+								.prop('alignment', 'leading')
+								.prop('spacing', 8)
+								.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000}])
+								.children(
+									systemText<never>(system, 'Attributes', 'headline'),
+									Array.map(found.fields, field =>
+										system
+											.Labeled<never>()
+											.key(field.id)
+											.prop('label', field.label)
+											.children(
+												system
+													.Slot<never>()
+													.prop('name', 'content')
+													.children(
+														Option.match(Option.fromUndefinedOr(field.url), {
+															onNone: () =>
 																system
-																	.Button<never>()
-																	.prop('label', field.value)
-																	.prop('systemImage', 'arrow.up.right')
-																	.prop('modifiers', [{$type: 'buttonStyle', style: 'plain'}, neutralTint]),
-																'buttonPress',
-																url
-															)
-													})
-												)
-										)
+																	.Text<never>()
+																	.prop('text', field.value)
+																	.prop('modifiers', [{$type: 'font', textStyle: 'body'}, SECONDARY]),
+															onSome: url =>
+																screen.openLink(
+																	system
+																		.Button<never>()
+																		.prop('label', field.value)
+																		.prop('systemImage', 'arrow.up.right')
+																		.prop('modifiers', [{$type: 'buttonStyle', style: 'plain'}, neutralTint]),
+																	'buttonPress',
+																	url
+																)
+														})
+													)
+											)
+									)
 								)
-							)
-					]
-				})
+						]
+					: Array.empty())
 			]
 		}),
-		...Boolean.match(detail.spanMissing, {
-			onFalse: Array.empty,
-			onTrue: () => [systemText<never>(system, 'No kept span has this locator', 'body')]
-		}),
+		...(detail.spanMissing ? [systemText<never>(system, 'No kept span has this locator', 'body')] : Array.empty()),
 		...logs(screen, surface, 'span', 'Logs', detail.spanLogs)
 	]
 }

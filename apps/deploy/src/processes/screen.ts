@@ -1,23 +1,10 @@
-import {
-	Array,
-	Boolean,
-	DateTime,
-	Function,
-	HashSet,
-	MutableHashMap,
-	Number,
-	Option,
-	Order,
-	Record,
-	String,
-	pipe
-} from 'effect'
+import {Array, DateTime, Function, HashSet, MutableHashMap, Number, Option, Order, Record, String, pipe} from 'effect'
 
 import {axisPosition, restartPositions} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
 import type {Absent, Selection} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
-import {clockOf} from '@deslop/runtime/shared/format'
+import {inZone} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {processTree} from './shared.ts'
@@ -43,13 +30,7 @@ function processReadingsOf(samples: Samples) {
 			Array.get(index - 1),
 			Option.match({onNone: () => at - 5000, onSome: previous => DateTime.toEpochMillis(previous.time)})
 		)
-		return {
-			from: DateTime.makeUnsafe(
-				Boolean.match(at - since <= 8000, {onFalse: () => at - 5000, onTrue: Function.constant(since)})
-			),
-			time: sample.time,
-			value: sample.cpu
-		}
+		return {from: DateTime.makeUnsafe(at - since <= 8000 ? since : at - 5000), time: sample.time, value: sample.cpu}
 	})
 	traces.set(samples, readings)
 	return readings
@@ -122,10 +103,7 @@ export function trendOf(now: DateTime.Utc, history?: AppHour, readings?: readonl
 			Array.findFirst(case_ => case_.if),
 			Option.match({onNone: () => `No CPU readings in the last hour${marks}`, onSome: found => found.text})
 		),
-		restarts: Boolean.match(readings === undefined, {
-			onFalse: Function.constant(restarts),
-			onTrue: Array.empty<DateTime.Utc>
-		})
+		restarts: readings === undefined ? Array.empty<DateTime.Utc>() : restarts
 	}
 }
 
@@ -146,10 +124,9 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 					node,
 					`live:${key}:${index}`,
 					depth,
-					Boolean.match(groups[key]?.length === 1 && Array.isReadonlyArrayEmpty(past[key]?.samples ?? []), {
-						onFalse: Function.constUndefined,
-						onTrue: Array.empty<Reading>
-					})
+					groups[key]?.length === 1 && Array.isReadonlyArrayEmpty(past[key]?.samples ?? [])
+						? Array.empty<Reading>()
+						: undefined
 				),
 				...visit(node.children, depth + 1)
 			]
@@ -167,34 +144,20 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 				Option.match({onNone: Array.empty<Reading>, onSome: track => processReadingsOf(track.samples)})
 			)
 			if (count <= 1 && Array.isReadonlyArrayEmpty(trace)) return []
-			return [
-				rowOf(
-					role,
-					role.key,
-					0,
-					trace,
-					Boolean.match(count > 1, {
-						onFalse: Function.constant('All instances over time'),
-						onTrue: () => `All ${count} live instances`
-					})
-				)
-			]
+			return [rowOf(role, role.key, 0, trace, count > 1 ? `All ${count} live instances` : 'All instances over time')]
 		}),
 		...Array.flatMap(history?.processes ?? [], track => {
 			if (Record.has(groups, track.key)) return []
 			return pipe(
 				track.samples,
-				Array.findLast(sample => {
-					const at = axisPosition(sample.time, now)
-					return at >= 0 && at <= 100
-				}),
+				Array.findLast(sample => Number.between(axisPosition(sample.time, now), {maximum: 100, minimum: 0})),
 				Option.map(sample =>
 					rowOf(
 						{...sample, label: track.label},
 						track.key,
 						0,
 						processReadingsOf(track.samples),
-						`Last measured at ${clockOf(sample.time)}`
+						`Last measured at ${inZone(sample.time, 'minute')}`
 					)
 				),
 				Option.toArray
@@ -225,14 +188,19 @@ export type ProcessHistoryOptions = PlotOptions & {
 }
 
 // Each frame's named roles, and the rest summed when the others are shown too.
-function stacks(frames: readonly Frame[], roles: readonly string[], others: boolean, measure: Measure) {
+function stacks(
+	frames: readonly Frame[],
+	roles: readonly string[],
+	shown: {readonly others: boolean},
+	measure: Measure
+) {
 	const named = HashSet.fromIterable(roles)
 	return Array.flatMap(frames, frame => {
 		const values = Array.map(roles, role => pipe(frame.roles, Record.get(role), Option.flatMap(measure)))
 		const rest = pipe(
 			frame.roles,
 			Record.toEntries,
-			Array.filter(entry => others && !HashSet.has(named, entry[0])),
+			Array.filter(entry => shown.others && !HashSet.has(named, entry[0])),
 			Array.map(entry => measure(entry[1])),
 			Array.getSomes
 		)
@@ -271,7 +239,7 @@ export function processPlot(options: PlotOptions) {
 		const previous = entries[index - 1]?.[0].at ?? start
 		return {
 			at,
-			from: Number.max(start, Boolean.match(at - previous <= 8000, {onFalse: () => at - 5000, onTrue: () => previous})),
+			from: Number.max(start, at - previous <= 8000 ? previous : at - 5000),
 			roles: Record.fromIterableBy(points, point => point.key)
 		} satisfies Frame
 	})
@@ -292,8 +260,8 @@ export function processPlot(options: PlotOptions) {
 	})
 	const roles = Array.map(named, track => track.key)
 	const others = Option.isNone(focus)
-	const memory = stacks(frames, roles, others, usage => Option.some(usage.memory))
-	const cpu = stacks(frames, roles, others, usage => usage.cpu)
+	const memory = stacks(frames, roles, {others}, usage => Option.some(usage.memory))
+	const cpu = stacks(frames, roles, {others}, usage => usage.cpu)
 	return {
 		columns: [
 			{label: 'Memory', max: limits(memory), spans: memory, symbol: 'memorychip' as const},
@@ -304,7 +272,7 @@ export function processPlot(options: PlotOptions) {
 		frames,
 		legend: [
 			...Array.map(named, track => track.label.name),
-			...Boolean.match(others && tracks.length > named.length, {onFalse: Array.empty<string>, onTrue: () => ['Other']})
+			...(others && tracks.length > named.length ? ['Other'] : Array.empty<string>())
 		],
 		restarts: Array.map(options.history?.restarts ?? [], DateTime.toEpochMillis),
 		start,
@@ -320,10 +288,10 @@ export function processPlot(options: PlotOptions) {
 export type ProcessPlot = ReturnType<typeof processPlot>
 
 export function processReadout(plot: ProcessPlot, fraction?: number) {
-	const at = Boolean.match(fraction === undefined, {
-		onFalse: () => plot.start + (plot.end - plot.start) * Number.clamp(fraction ?? 0, {maximum: 1, minimum: 0}),
-		onTrue: () => pipe(plot.frames, Array.last, Option.match({onNone: () => plot.end, onSome: frame => frame.at}))
-	})
+	const at =
+		fraction === undefined
+			? pipe(plot.frames, Array.last, Option.match({onNone: () => plot.end, onSome: frame => frame.at}))
+			: plot.start + (plot.end - plot.start) * Number.clamp(fraction, {maximum: 1, minimum: 0})
 	const frame = Array.findFirst(plot.frames, row => row.from < at && at <= row.at)
 	// The charts' readings: the picked process's, else the whole service's.
 	const totals = pipe(
@@ -342,10 +310,7 @@ export function processReadout(plot: ProcessPlot, fraction?: number) {
 			onNone: Function.constant('—'),
 			onSome: () => memoryOf(Number.sumAll(Array.map(totals, usage => usage.memory)))
 		}),
-		Boolean.match(Array.isReadonlyArrayEmpty(cpu), {
-			onFalse: () => cpuPercentOf(Number.sumAll(cpu)),
-			onTrue: Function.constant('—')
-		})
+		Array.isReadonlyArrayEmpty(cpu) ? '—' : cpuPercentOf(Number.sumAll(cpu))
 	]
 	return {
 		at,

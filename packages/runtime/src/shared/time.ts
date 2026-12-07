@@ -1,6 +1,7 @@
 import {Array, DateTime, Duration, Schema, SchemaGetter, pipe} from 'effect'
 
-const TIME_FRAME_LABELS: Record<TimeFrame, string> = {
+// What a screen calls the window: "last 24 hours".
+export const TIME_FRAME_LABELS: Record<TimeFrame, string> = {
 	'1h': 'last hour',
 	'7d': 'last 7 days',
 	'10m': 'last 10 minutes',
@@ -11,21 +12,12 @@ const TIME_FRAME_LABELS: Record<TimeFrame, string> = {
 export type TimeFrame = typeof TimeFrame.Type
 export const TimeFrame = Schema.Literals(['10m', '1h', '24h', '7d', '30d'])
 
-const TIME_FRAME_DURATIONS: Record<TimeFrame, Duration.Duration> = {
+export const TIME_FRAME_DURATIONS: Record<TimeFrame, Duration.Duration> = {
 	'1h': Duration.hours(1),
 	'7d': Duration.days(7),
 	'10m': Duration.minutes(10),
 	'24h': Duration.days(1),
 	'30d': Duration.days(30)
-}
-
-export function timeFrameDuration(frame: TimeFrame) {
-	return TIME_FRAME_DURATIONS[frame]
-}
-
-// What a screen calls the window: "last 24 hours".
-export function timeFrameLabel(frame: TimeFrame) {
-	return TIME_FRAME_LABELS[frame]
 }
 
 // The clock button's menu: every time frame, the chosen one checked.

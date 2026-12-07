@@ -1,10 +1,10 @@
 import type {DateTime} from 'effect'
-import {Array, Boolean, Function, Option, Order, Record, Schema, pipe} from 'effect'
+import {Array, Option, Order, Record, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {RowData} from '@deslop/components/model'
-import {countOf} from '@deslop/runtime/shared/format'
+import type {RowData} from '@deslop/components/row'
+import {countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'
@@ -42,8 +42,8 @@ export function markOf(server?: {readonly host: string}) {
 }
 
 export type ServerRow = {
-	readonly addedAt: DateTime.Utc
 	readonly action?: string
+	readonly addedAt: DateTime.Utc
 	// What the server's page says under its name: its host.
 	readonly detail: string
 	// Why the last connect failed, for the server's page to say beside Retry.
@@ -55,12 +55,9 @@ export type ServerRow = {
 	readonly state: string
 }
 
-function lastSeenTools(server: WatchedConnection, available: boolean) {
-	const tools = Boolean.match(server.tools === 1, {
-		onFalse: () => `${countOf(server.tools)} tools`,
-		onTrue: Function.constant('1 tool')
-	})
-	if (available) return tools
+function lastSeenTools(server: WatchedConnection, options: {readonly available: boolean}) {
+	const tools = server.tools === 1 ? '1 tool' : `${countFormat.format(server.tools)} tools`
+	if (options.available) return tools
 	if (server.tools > 0) return `${tools} last seen`
 	return undefined
 }
@@ -79,37 +76,30 @@ export function serverRows(
 			})
 		),
 		Array.map(server => {
-			const problem = Boolean.match(server.status === 'Expired', {
-				onFalse: () =>
-					Option.getOrUndefined(
-						pipe(
-							server.error,
-							Option.map(failureMessage),
-							Option.orElse(() => Option.liftPredicate(server.status, status => status === 'Not connected'))
+			const problem =
+				server.status === 'Expired'
+					? 'Authorization expired'
+					: Option.getOrUndefined(
+							pipe(
+								server.error,
+								Option.map(failureMessage),
+								Option.orElse(() => Option.liftPredicate(server.status, status => status === 'Not connected'))
+							)
 						)
-					),
-				onTrue: Function.constant('Authorization expired')
-			})
 			const entry = Option.getOrUndefined(
 				Option.filter(Option.fromUndefinedOr(feedback), found => found.id === server.id)
 			)
 			const note = entry?.text
 			const summary = pipe(
-				Boolean.match(problem === undefined, {
-					onFalse: () => [lastSeenTools(server, false), server.host, note],
-					onTrue: () => [note ?? server.status, lastSeenTools(server, true)]
-				}),
+				problem === undefined
+					? [note ?? server.status, lastSeenTools(server, {available: true})]
+					: [lastSeenTools(server, {available: false}), server.host, note],
 				Array.filter(value => value !== undefined),
 				Array.join(' · ')
 			)
 			return {
 				addedAt: server.addedAt,
-				...(problem !== undefined && {
-					action: Boolean.match(server.status === 'Connected', {
-						onFalse: Function.constant('Connect'),
-						onTrue: Function.constant('Reconnect')
-					})
-				}),
+				...(problem !== undefined && {action: server.status === 'Connected' ? 'Reconnect' : 'Connect'}),
 				detail: server.host,
 				...(entry?.failed === true && {failure: entry.text}),
 				id: server.id,
@@ -122,10 +112,7 @@ export function serverRows(
 				},
 				mark: markOf(server),
 				// A failed connect is the page's notice, so the line keeps the server's own state.
-				state: Boolean.match(entry?.failed === true, {
-					onFalse: () => note ?? problem ?? server.status,
-					onTrue: () => problem ?? server.status
-				})
+				state: entry?.failed === true ? (problem ?? server.status) : (note ?? problem ?? server.status)
 			}
 		})
 	)

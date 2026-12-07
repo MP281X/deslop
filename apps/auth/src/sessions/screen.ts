@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -21,10 +21,10 @@ export type SessionsRead = typeof SessionsRead.Type
 const RequestsRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(SlotRequests)})
 type RequestsRead = typeof RequestsRead.Type
 export type SessionLabel = {
+	activity: string | Absent
 	address: string
 	browser: ReturnType<typeof browserOf>
 	device: string
-	activity: string | Absent
 }
 
 export type Ending = typeof Ending.Type
@@ -34,16 +34,16 @@ const Ending = Schema.Struct({id: Schema.String})
 // How long ago a session did something a person would notice.
 export function activityOf(at: DateTime.Utc, now: DateTime.Utc) {
 	const age = ageOf(at, now)
-	return Boolean.match(age === 'now', {onFalse: () => `${age} ago`, onTrue: Function.constant('Just now')})
+	return age === 'now' ? 'Just now' : `${age} ago`
 }
 
-export function sessionDescription(session: SessionLabel, current: boolean) {
+export function sessionDescription(session: SessionLabel, options: {readonly current: boolean}) {
 	return pipe(
 		[
 			session.browser,
 			session.device !== 'Browser' && session.device,
 			session.address,
-			current && 'This browser',
+			options.current && 'This browser',
 			session.activity !== undefined && `Last active: ${session.activity}`
 		],
 		Array.filter(String.isString),
@@ -85,7 +85,10 @@ export function endingOf(ending: Ending | Absent, sessions: SessionsRead, now: D
 		Option.flatMap(asked =>
 			Option.flatMap(readValue(sessions), rows => Array.findFirst(rows, session => session.id === asked.id))
 		),
-		Option.map(session => ({description: sessionDescription(labelOf(session, now), session.current), id: session.id})),
+		Option.map(session => ({
+			description: sessionDescription(labelOf(session, now), {current: session.current}),
+			id: session.id
+		})),
 		Option.getOrUndefined
 	)
 }
@@ -100,10 +103,7 @@ export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc, ended?
 	return [
 		...Array.map(rows, session => {
 			const label = labelOf(session, now)
-			const seen = Boolean.match(session.current, {
-				onFalse: () => label.activity,
-				onTrue: Function.constant('This browser')
-			})
+			const seen = session.current ? 'This browser' : label.activity
 			return row({
 				current: session.current,
 				item: {
@@ -118,10 +118,8 @@ export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc, ended?
 					...(seen !== undefined && {trailing: seen})
 				},
 				mark: Mark.cases.Device.make({
-					device: Boolean.match(label.device === 'iPhone' || label.device === 'iPad' || label.device === 'Android', {
-						onFalse: Function.constant('computer'),
-						onTrue: Function.constant('phone')
-					})
+					device:
+						label.device === 'iPhone' || label.device === 'iPad' || label.device === 'Android' ? 'phone' : 'computer'
 				}),
 				pending: session.id === ended,
 				session: label

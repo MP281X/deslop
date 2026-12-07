@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Context,
 	DateTime,
 	Duration,
@@ -119,8 +118,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 					Effect.fail(FlightsError.make({cause, message: 'The lookup count could not be saved.'}))
 				)
 			)
-			return yield* pipe(
-				found,
+			return yield* found.pipe(
 				Effect.timeout('20 seconds'),
 				Effect.ensuring(Effect.sleep('6 seconds')),
 				Effect.tapError(
@@ -151,10 +149,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		const admissions = yield* Semaphore.make(1)
 		const running = yield* Ref.make(Record.empty<string, DateTime.Utc>())
 
-		const check = Effect.fn('Tracking.check')(function* (
-			group: Array.NonEmptyReadonlyArray<Flight>,
-			now: DateTime.Utc
-		) {
+		const check = Effect.fnUntraced(function* (group: Array.NonEmptyReadonlyArray<Flight>, now: DateTime.Utc) {
 			const first = Array.headNonEmpty(group)
 			yield* Effect.annotateCurrentSpan('flightId', first.id)
 			const key = lookupKey(first)
@@ -206,47 +201,45 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		})
 
 		const checks = yield* FiberSet.make()
-		const round = pipe(
-			Effect.gen(function* () {
-				const latest = yield* latestBoard(flights.watch)
-				if (latest === undefined) return
-				const now = yield* DateTime.now
+		const round = Effect.gen(function* () {
+			const latest = yield* latestBoard(flights.watch)
+			if (latest === undefined) return
+			const now = yield* DateTime.now
 
-				const flown = Array.filter(latest.flights, flight => flight.mode === 'flight')
-				const current = HashSet.fromIterable(Array.map(flown, trackingIdentity))
-				yield* Semaphore.withPermit(
-					admissions,
-					Ref.update(
-						attempts,
-						Record.filter<string, DateTime.Utc>((_, key) => HashSet.has(current, key))
-					)
+			const flown = Array.filter(latest.flights, flight => flight.mode === 'flight')
+			const current = HashSet.fromIterable(Array.map(flown, trackingIdentity))
+			yield* Semaphore.withPermit(
+				admissions,
+				Ref.update(
+					attempts,
+					Record.filter<string, DateTime.Utc>((_, key) => HashSet.has(current, key))
 				)
-				if (yield* flightsPaused(now)) return
-				const attempted = yield* Ref.get(attempts)
+			)
+			if (yield* flightsPaused(now)) return
+			const attempted = yield* Ref.get(attempts)
 
-				// Every group uses the same pinned query window; a queued group never stalls the cadence of the others.
-				yield* pipe(
-					flown,
-					Array.filter(flight => Option.isSome(checkEvery(flight, now))),
-					Array.groupBy(lookupKey),
-					Record.values,
-					Array.filter(group => due(group, now, attempted)),
-					Effect.forEach(
-						group =>
-							FiberSet.run(
-								checks,
-								Effect.ignore(check(group, now), {log: 'Warn', message: 'A flight report could not be read'})
-							),
-						{concurrency: 1, discard: true}
-					)
+			// Every group uses the same pinned query window; a queued group never stalls the cadence of the others.
+			yield* pipe(
+				flown,
+				Array.filter(flight => Option.isSome(checkEvery(flight, now))),
+				Array.groupBy(lookupKey),
+				Record.values,
+				Array.filter(group => due(group, now, attempted)),
+				Effect.forEach(
+					group =>
+						FiberSet.run(
+							checks,
+							Effect.ignore(check(group, now), {log: 'Warn', message: 'A flight report could not be read'})
+						),
+					{concurrency: 1, discard: true}
 				)
-			}),
+			)
+		}).pipe(
 			Effect.withSpan('Tracking.round'),
 			Effect.ignore({log: 'Warn', message: 'The flights to track were not read'})
 		)
 
-		yield* pipe(
-			flights.watch,
+		yield* flights.watch.pipe(
 			Stream.map(board => pipe(board.flights, Array.map(trackingIdentity), Array.sort(String.Order))),
 			Stream.changesWith(Equal.equals),
 			retryBoard,
@@ -276,7 +269,7 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 			HttpClientRequest.setHeader('user-agent', BROWSER)
 		)
 		function get(url: string) {
-			return pipe(client.get(url), Effect.flatMap(HttpClientResponse.filterStatusOk), Effect.timeout('20 seconds'))
+			return client.get(url).pipe(Effect.flatMap(HttpClientResponse.filterStatusOk), Effect.timeout('20 seconds'))
 		}
 		// Each line names a dated run, "9611 - TORINO PORTA NUOVA - 06/12/26|9611-S00219-1796511600000": its origin and its day; one run must hold the booked leg, and none or several say nothing.
 		const trenitalia = Effect.fnUntraced(function* (train: Flight, now: DateTime.Utc) {
@@ -309,38 +302,34 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 			)
 			return Option.filter(Array.head(found), () => found.length === 1)
 		})
-		const check = Effect.fn('Trains.check')(function* (train: Flight, now: DateTime.Utc) {
+		const check = Effect.fnUntraced(function* (train: Flight, now: DateTime.Utc) {
 			yield* Effect.annotateCurrentSpan('flightId', train.id)
-			const live = yield* Boolean.match(train.airline === 'Italo', {
-				onFalse: () => trenitalia(train, now),
-				onTrue: () =>
-					pipe(
-						get(`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`),
+			const live = yield* train.airline === 'Italo'
+				? get(`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`).pipe(
 						Effect.flatMap(HttpClientResponse.schemaBodyJson(Italo)),
 						Effect.map(answer => italoTracking(answer, train, now))
 					)
-			})
+				: trenitalia(train, now)
 			if (Option.isNone(live)) return
 			yield* flights.replace(train, Flight.make({...Struct.pick(train, Struct.keys(Flight.fields)), live}))
 		})
-		const round = pipe(
-			Effect.gen(function* () {
-				const latest = yield* latestBoard(flights.watch)
-				if (latest === undefined) return
-				const now = yield* DateTime.now
-				yield* pipe(
-					latest.flights,
-					Array.filter(train => followed(train, now)),
-					Effect.forEach(
-						train => Effect.ignore(check(train, now), {log: 'Warn', message: 'A train report could not be read'}),
-						{concurrency: 1, discard: true}
-					)
+		const round = Effect.gen(function* () {
+			const latest = yield* latestBoard(flights.watch)
+			if (latest === undefined) return
+			const now = yield* DateTime.now
+			yield* pipe(
+				latest.flights,
+				Array.filter(train => followed(train, now)),
+				Effect.forEach(
+					train => Effect.ignore(check(train, now), {log: 'Warn', message: 'A train report could not be read'}),
+					{concurrency: 1, discard: true}
 				)
-			}),
+			)
+		}).pipe(
 			Effect.withSpan('Trains.round'),
 			Effect.ignore({log: 'Warn', message: 'The trains to follow were not read'})
 		)
-		yield* pipe(Stream.tick('2 minutes'), Stream.runForEach(Function.constant(round)), Effect.forkScoped)
+		yield* Stream.tick('2 minutes').pipe(Stream.runForEach(Function.constant(round)), Effect.forkScoped)
 	})
 }) {
 	static readonly layer = Layer.effectDiscard(Effect.asVoid(this.make))

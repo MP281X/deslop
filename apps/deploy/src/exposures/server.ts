@@ -1,10 +1,10 @@
 import {
 	Array,
-	Boolean,
 	Context,
 	Effect,
 	Function,
 	Layer,
+	Number,
 	Option,
 	Record,
 	Ref,
@@ -81,20 +81,14 @@ function exposureItems(current: readonly Exposure[], failing: Readonly<Record<Ex
 		return InventoryItem.make({
 			detail: `${row.kind} → 127.0.0.1:${row.port}`,
 			failure: Option.map(problem, reason => ({at: Option.none(), reason})),
-			health: Boolean.match(Option.isSome(problem), {
-				onFalse: Function.constant('quiet' as const),
-				onTrue: Function.constant('warning' as const)
-			}),
+			health: Option.isSome(problem) ? ('warning' as const) : ('quiet' as const),
 			id: ItemId.make(`exposure:${row.name}`),
 			kind: 'exposure',
 			name: row.name,
 			owned: Option.some(true),
 			port: Option.some(row.port),
 			publicAccess: Option.some(row.kind === 'public'),
-			state: Boolean.match(row.state === 'removing', {
-				onFalse: Function.constant('configured; check backend'),
-				onTrue: Function.constant('removing')
-			}),
+			state: row.state === 'removing' ? 'removing' : 'configured; check backend',
 			url: Option.some(exposureUrl(row))
 		})
 	})
@@ -132,7 +126,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const problems = yield* Ref.make<Record<ExposureName, string>>({})
 
 		const revision = yield* SubscriptionRef.make(0)
-		const changed = SubscriptionRef.update(revision, value => value + 1)
+		const changed = SubscriptionRef.update(revision, Number.increment)
 		function deleting(name: ExposureName) {
 			return pipe(deleteRemoved(name), asStorageDeployError, Effect.andThen(changed))
 		}
@@ -152,22 +146,18 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					Effect.gen(function* () {
 						const rows = yield* owned
 						// Read after the rows, so a row saved just before this pass is judged on what listens once it was saved.
-						const sources = yield* pipe(
-							rows,
-							Array.some(row => row.state === 'active' && Option.isNone(reservedPort(row.port))),
-							Boolean.match({
-								onFalse: () => Effect.succeed({containers: [], listeners: []} satisfies PortSources),
-								onTrue: () => inventory.portOwnership
-							}),
-							Effect.result
+						const sources = yield* Effect.result(
+							Array.some(rows, row => row.state === 'active' && Option.isNone(reservedPort(row.port)))
+								? inventory.portOwnership
+								: Effect.succeed({containers: [], listeners: []} satisfies PortSources)
 						)
 						const decided = yield* Effect.forEach(
 							rows,
 							Effect.fnUntraced(function* (row) {
-								if (row.state === 'removing') return decision(row, Option.none())
+								if (row.state === 'removing') return decision(row, Option.none(), {unreadable: false})
 								// A reserved port is held before any lookup, since the lookup connects to it.
 								const reserved = reservedPort(row.port)
-								if (Option.isSome(reserved)) return decision(row, reserved)
+								if (Option.isSome(reserved)) return decision(row, reserved, {unreadable: false})
 								const owner = portEvidence(sources, row.port)
 								// Legacy rows record the first owner they find, even if publication is refused.
 								if (PortOwner.isAnyOf(['Found'])(owner) && Option.isNone(row.owner)) {
@@ -175,12 +165,12 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 								}
 								const ownershipHold = restoreRefusal(row, owner)
 								if (Option.isSome(ownershipHold)) {
-									return decision(row, ownershipHold, PortOwner.isAnyOf(['Unavailable'])(owner))
+									return decision(row, ownershipHold, {unreadable: PortOwner.isAnyOf(['Unavailable'])(owner)})
 								}
 								return Listener.match(yield* listener(owner, row.port), {
-									Absent: found => decision(row, restoreRefusal(row, found)),
-									Found: found => decision(row, refusal(row, found)),
-									Unavailable: found => decision(row, Option.some(found.reason), true)
+									Absent: found => decision(row, restoreRefusal(row, found), {unreadable: false}),
+									Found: found => decision(row, refusal(row, found), {unreadable: false}),
+									Unavailable: found => decision(row, Option.some(found.reason), {unreadable: true})
 								})
 							}),
 							{concurrency: 'unbounded'}
@@ -248,7 +238,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			)
 		})
 
-		const publish = Effect.fn('Exposures.publish')(
+		const publish = Effect.fnUntraced(
 			function* (reach: ReachInput, name: Option.Option<ExposureName>) {
 				yield* Effect.annotateCurrentSpan({kind: reach.kind, port: reach.port})
 				yield* Option.match(reservedPort(reach.port), {
@@ -268,17 +258,13 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				// The tailnet address is this machine's Tailscale name; the public one the app's own name on its Auth domain.
 				const tailnet = reach.kind === 'tailnet'
 				const hostname = yield* Option.match(
-					yield* Boolean.match(tailnet, {
-						onFalse: () => Effect.succeed(Option.flatMap(found.runtime, publicHost)),
-						onTrue: () => proxies.tailnetName
-					}),
+					yield* tailnet ? proxies.tailnetName : Effect.succeed(Option.flatMap(found.runtime, publicHost)),
 					{
 						onNone: () =>
 							DeployError.make({
-								message: Boolean.match(tailnet, {
-									onFalse: Function.constant('Only an app with Auth can be public, at its own name on the Auth domain'),
-									onTrue: Function.constant('This machine has no Tailscale DNS name')
-								})
+								message: tailnet
+									? 'This machine has no Tailscale DNS name'
+									: 'Only an app with Auth can be public, at its own name on the Auth domain'
 							}),
 						onSome: Effect.succeed
 					}
@@ -362,8 +348,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				Semaphore.withPermit(lock),
 				asExposureError
 			),
-			items: pipe(
-				Effect.all({current: owned, failing: Ref.get(problems)}, {concurrency: 'unbounded'}),
+			items: Effect.all({current: owned, failing: Ref.get(problems)}, {concurrency: 'unbounded'}).pipe(
 				Effect.map(read => exposureItems(read.current, read.failing)),
 				Effect.withSpan('Exposures.items')
 			),
@@ -377,7 +362,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 	)
 
 	static readonly layer = (directory: string) =>
-		pipe(Layer.effect(this, this.make), Layer.provide(Proxies.layer(directory)), Layer.provide(this.migrations))
+		Layer.effect(this, this.make).pipe(Layer.provide(Proxies.layer(directory)), Layer.provide(this.migrations))
 
 	// Scratch reads saved rows without loading a proxy layer or starting the reconciler.
 	static readonly scratch = Layer.provide(

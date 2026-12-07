@@ -1,7 +1,8 @@
-import {Boolean, Option} from 'effect'
+import {Option} from 'effect'
 
 import type {ExpoUi} from './expo-ui.ts'
 
+import type {SFSymbol} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
 const SIZE = 30
@@ -15,7 +16,7 @@ export type LogoOptions = {
 	// The official logo or app icon, as a data URL.
 	readonly source?: string
 	// An SF Symbol, when there is no logo.
-	readonly symbol?: string
+	readonly symbol?: SFSymbol
 	readonly tint: string
 }
 
@@ -30,10 +31,7 @@ export function LogoTile<M>(ui: ExpoUi, options: LogoOptions) {
 				$type: 'background',
 				cornerRadius: 7,
 				shape: 'roundedRectangle',
-				style: {
-					color: Boolean.match(backed, {onFalse: () => TILES[options.scheme], onTrue: () => BACKED}),
-					type: 'color'
-				}
+				style: {color: backed ? BACKED : TILES[options.scheme], type: 'color'}
 			}
 		])
 		.children(

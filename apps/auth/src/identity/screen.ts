@@ -1,4 +1,4 @@
-import {Option, Schema, pipe, Array, Boolean, Function} from 'effect'
+import {Option, Schema, pipe, Array, Function} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -15,7 +15,7 @@ import type {AuthScreen, ShellScreen} from '#app'
 import {Admit, AuthReadFailure, AuthRoute, ReturnTo, isHome, readValue} from '#reads'
 
 import {SignedAccount} from '#identity/contract.ts'
-import {admissionError, group, notice, peopleFields, peopleMessages, personDetail, personRow} from '#people/screen.ts'
+import {group, notice, peopleFields, peopleMessages, personDetail, personRow} from '#people/screen.ts'
 import type {Notice, RetryTarget} from '#people/screen.ts'
 import {sessionEntries, sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 
@@ -89,7 +89,7 @@ export function admit(viewer: UserId, answer: {allow: boolean; id: UserId}) {
 	return pipe(
 		Admit.make(answer),
 		Command.match({
-			onFailure: error => Message.Admission({error: admissionError(error), id: answer.id, viewer}),
+			onFailure: error => Message.Admission({error: error.message, id: answer.id, viewer}),
 			onSuccess: () => Message.Admission({id: answer.id, viewer})
 		})
 	)
@@ -108,7 +108,7 @@ export function accessState(account: AccountRead, viewer?: SignedAccount) {
 	return 'refused'
 }
 
-export function withSignOut(screen: ShellScreen, retryUnconfirmedSignOut: boolean) {
+export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfirmedSignOut: boolean}) {
 	if (screen.kind === 'not-found') return screen
 	const signOut = screen.accountSignOut
 	const baseToolbar = screen.toolbar
@@ -138,20 +138,14 @@ export function withSignOut(screen: ShellScreen, retryUnconfirmedSignOut: boolea
 	const notices = Option.toArray(
 		// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice.
 		Option.map(Option.fromUndefinedOr(signOut.problem ?? screen.problem?.text), text =>
-			notice(
-				text,
-				Boolean.match(retryUnconfirmedSignOut, {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant('sign-out')
-				})
-			)
+			notice(text, options.retryUnconfirmedSignOut ? 'sign-out' : undefined)
 		)
 	)
 	if (screen.kind === 'access') {
-		const accessToolbar = Boolean.match(signOut.canEndRefusedSession && Array.isReadonlyArrayEmpty(toolbar.actions), {
-			onFalse: () => toolbar,
-			onTrue: () => ({actions: actions([SIGN_OUT_ACTION]), choose: runs.choose})
-		})
+		const accessToolbar =
+			signOut.canEndRefusedSession && Array.isReadonlyArrayEmpty(toolbar.actions)
+				? {actions: actions([SIGN_OUT_ACTION]), choose: runs.choose}
+				: toolbar
 		return {...screen, entries: [...notices, ...screen.entries], reload: runs.reload, toolbar: accessToolbar}
 	}
 	if (screen.kind === 'sessions') {
@@ -188,10 +182,9 @@ export function selectedDetail(
 				// Signing out is the account menu's, never an answer to a request.
 				actions: [],
 				detail: {
-					groups: Boolean.match(isSavedRead(model.account), {
-						onFalse: () => [group('Sessions', sessionEntries(model.sessions, now, model.ended))],
-						onTrue: Array.empty
-					}),
+					groups: isSavedRead(model.account)
+						? Array.empty()
+						: [group('Sessions', sessionEntries(model.sessions, now, model.ended))],
 					notes: [
 						...account,
 						...Array.fromOption(
@@ -205,10 +198,7 @@ export function selectedDetail(
 				personDetail(
 					model.people,
 					id,
-					{
-						account: Boolean.match(isSavedRead(model.account), {onFalse: () => account, onTrue: Array.empty}),
-						signOut: []
-					},
+					{account: isSavedRead(model.account) ? Array.empty() : account, signOut: []},
 					model.admission
 				)
 		})
@@ -219,15 +209,9 @@ export function selectedDetail(
 export function accessProblem(screen: AccessScreen) {
 	const [first, second] = screen.entries
 	const stopped = screen.state === 'refused'
+	const unwaiting = stopped ? (first?.text ?? 'Access denied') : 'Sign in with GitHub'
 	return {
-		text: Boolean.match(screen.state === 'waiting', {
-			onFalse: () =>
-				Boolean.match(stopped, {
-					onFalse: Function.constant('Sign in with GitHub'),
-					onTrue: () => first?.text ?? 'Access denied'
-				}),
-			onTrue: Function.constant('Waiting for an admin')
-		}),
+		text: screen.state === 'waiting' ? 'Waiting for an admin' : unwaiting,
 		...pipe(
 			screen.entries,
 			Array.findFirst(entry => entry.retry !== undefined),
@@ -237,11 +221,9 @@ export function accessProblem(screen: AccessScreen) {
 			})
 		),
 		...(screen.state === 'sign-in' && {signIn: {press: screen.signIn, running: screen.startingSignIn}}),
-		...Option.match(
-			Option.fromUndefinedOr(
-				screen.error ?? Boolean.match(stopped, {onFalse: () => first?.text, onTrue: () => second?.text})
-			),
-			{onNone: Function.constant({}), onSome: signOutProblem => ({signOutProblem})}
-		)
+		...Option.match(Option.fromUndefinedOr(screen.error ?? (stopped ? second?.text : first?.text)), {
+			onNone: Function.constant({}),
+			onSome: signOutProblem => ({signOutProblem})
+		})
 	} satisfies {retry?: Press; signIn?: {press: Press; running: boolean}; signOutProblem?: string; text: string}
 }

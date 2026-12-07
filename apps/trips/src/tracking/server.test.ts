@@ -14,8 +14,7 @@ import {
 	Queue,
 	Schema,
 	Stream,
-	Struct,
-	pipe
+	Struct
 } from 'effect'
 
 import {TestClock} from 'effect/testing'
@@ -82,8 +81,7 @@ it.layer(NodeServices.layer)(test =>
 			const replaced = yield* Queue.unbounded<Flight>()
 			// The round that starts with the service finds both tickets due.
 			yield* Layer.build(
-				pipe(
-					Tracking.layer,
+				Tracking.layer.pipe(
 					Layer.provide(
 						Layer.mock(Flights, {
 							find: id => Effect.succeed(Array.findFirst(tickets, flight => flight.id === id)),

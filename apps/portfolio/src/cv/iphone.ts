@@ -1,4 +1,4 @@
-import {Array, Boolean, Function} from 'effect'
+import {Array} from 'effect'
 
 import {documentSystem} from '@deslop/components/native/document'
 
@@ -39,15 +39,7 @@ function entry(
 				...Array.map(input.details, detail => [` · ${detail}`, 'document', 'soft'] as const)
 			),
 			documentSystem.Spacer<Message>(),
-			run(
-				kit,
-				input.aside,
-				Boolean.match(input.period === true, {
-					onFalse: Function.constant('document'),
-					onTrue: Function.constant('documentDate')
-				}),
-				'soft'
-			)
+			run(kit, input.aside, input.period === true ? 'documentDate' : 'document', 'soft')
 		),
 		...body
 	)

@@ -1,10 +1,10 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import {disabled} from '@expo/ui/swift-ui/modifiers'
 
 import {bordered, page, section, system, titled} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {failed, loading, unavailable} from '@deslop/components/native/navigation'
+import {loading, unavailable} from '@deslop/components/native/navigation'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -22,7 +22,7 @@ function serverTile(scheme: Scheme, row: ServerRow) {
 		...row.mark,
 		scheme,
 		symbol: 'link',
-		tint: Boolean.match(row.item.problem === undefined, {onFalse: () => palette.error, onTrue: () => palette.secondary})
+		tint: row.item.problem === undefined ? palette.secondary : palette.error
 	})
 }
 
@@ -68,7 +68,9 @@ export function serverDetail(screen: GatewayScreen, scheme: Scheme, id: ServerId
 					return unavailable(system, 'No longer connected', undefined, undefined, 'link')
 				}
 				if (screen.servers.problem === undefined) return loading(system)
-				if (screen.servers.retry) return failed(system, screen.servers.problem, screen.retry)
+				if (screen.servers.retry) {
+					return unavailable(system, screen.servers.problem, 'Retry', screen.retry, 'exclamationmark.triangle')
+				}
 				return unavailable(system, screen.servers.problem, undefined, undefined, 'exclamationmark.triangle')
 			},
 			onSome: (row: ServerRow) =>
@@ -94,14 +96,7 @@ export function serverDetail(screen: GatewayScreen, scheme: Scheme, id: ServerId
 								.children(
 									row.failure !== undefined && titled(row.failure, ''),
 									system.Spacer<never>(),
-									mend(
-										screen,
-										Boolean.match(row.failure === undefined, {
-											onFalse: Function.constant('Retry'),
-											onTrue: Function.constant(row.action)
-										}),
-										id
-									)
+									mend(screen, row.failure === undefined ? row.action : 'Retry', id)
 								)
 						)
 				])

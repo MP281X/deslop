@@ -1,8 +1,8 @@
-import {Deferred, Effect, Filter, Function, Option, Schema, Stream, pipe} from 'effect'
+import {Deferred, Effect, Filter, Function, Option, Schema, Stream} from 'effect'
 
 import {observePushTokens} from '@deslop/runtime/client/push'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
-import {isDenied} from '@deslop/runtime/shared/auth'
+import {AuthError, isDenied} from '@deslop/runtime/shared/auth'
 
 import type {FlightsError} from '#flights/contract.ts'
 import {PhoneId, PushBundle} from '#push/contract.ts'
@@ -23,8 +23,7 @@ export function registerPhone<E, R, R2>(
 	recovered: Stream.Stream<void, never, R2>,
 	register: (phone: PushPhone, generation: number, kind: Device['kind'], token: ApnsToken) => Effect.Effect<void, E, R>
 ) {
-	return pipe(
-		signedIn,
+	return signedIn.pipe(
 		Stream.changes,
 		Stream.switchMap(
 			Option.match({
@@ -35,12 +34,11 @@ export function registerPhone<E, R, R2>(
 							const refused = yield* Deferred.make<void>()
 							function registerKind(phone: PushPhone, kind: Device['kind'], token: ApnsToken) {
 								return Effect.tapError(register(phone, generation, kind, token), error => {
-									if (!isDenied(error)) return Effect.void
+									if (!Schema.is(AuthError)(error) || !isDenied(error)) return Effect.void
 									return Deferred.succeed(refused, undefined)
 								})
 							}
-							return pipe(
-								Stream.concat(Stream.make(undefined), recovered),
+							return Stream.concat(Stream.make(undefined), recovered).pipe(
 								Stream.mapEffect(() => Effect.option(source.device)),
 								Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
 								Stream.take(1),

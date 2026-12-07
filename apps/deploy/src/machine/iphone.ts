@@ -1,12 +1,13 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {Dimensions} from 'react-native'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
+import type {Modifier} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
@@ -40,7 +41,7 @@ const STOPS = Array.reverse(TimeFrame.literals)
 const boards = new WeakMap<MachineHistory, Board>()
 const drawings = new WeakMap<Board, {key: string; value: ReturnType<typeof barsOf>}>()
 
-function scaleText(system: ExpoUi, text: string, style: object) {
+function scaleText(system: ExpoUi, text: string, style: Modifier) {
 	return system
 		.Text<never>()
 		.prop('text', text)
@@ -69,9 +70,9 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 				.prop('colorScheme', options.scheme)
 				.style({flex: 1})
 				.children(
-					Boolean.match(screen.loading || screen.historyLoading, {
-						onFalse: () =>
-							system
+					screen.loading || screen.historyLoading
+						? system.Progress<never>()
+						: system
 								.Column<never>()
 								.prop('alignment', 'leading')
 								.prop('spacing', 12)
@@ -100,9 +101,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 											.Text<never>()
 											.prop('text', 'No readings')
 											.prop('modifiers', [{$type: 'font', size: 13}, SECONDARY])
-								),
-						onTrue: () => system.Progress<never>()
-					})
+								)
 				)
 		)
 	}
@@ -123,10 +122,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 		return systemColor(options.scheme, colorIndex(id))
 	}
 	const saved = drawings.get(board)
-	const chart = Boolean.match(saved?.key === colorKey, {
-		onFalse: () => barsOf(board, colorOf, remainderColor[options.scheme]),
-		onTrue: () => saved?.value ?? barsOf(board, colorOf, remainderColor[options.scheme])
-	})
+	const chart = saved?.key === colorKey ? saved.value : barsOf(board, colorOf, remainderColor[options.scheme])
 	drawings.set(board, {key: colorKey, value: chart})
 	const ticks = ticksOf(board, options.screen.historyRange)
 	const readouts = Array.makeBy(board.moments.length, index => momentLabel(board, options.screen.historyRange, index))
@@ -149,10 +145,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 				})
 			})
 			const services = servicesAt(board, index)
-			const pane = Boolean.match(state.height > 0, {
-				onFalse: () => Dimensions.get('window').height * 0.85,
-				onTrue: Function.constant(state.height)
-			})
+			const pane = state.height > 0 ? state.height : Dimensions.get('window').height * 0.85
 			const machineHeight = pane * MACHINE_SHARE
 			const rowHeight = Number.clamp(
 				(pane - machineHeight - 22 - 14 * services.length) / Number.max(services.length, 1),
@@ -206,7 +199,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 					.prop('modifiers', [
 						{$type: 'frame', height: rowHeight},
 						{$type: 'contentShape', shape: 'rectangle'},
-						...Boolean.match(Option.isSome(item), {onFalse: Array.empty, onTrue: () => [{$type: 'onTapGesture'}]})
+						...(Option.isSome(item) ? [{$type: 'onTapGesture'}] : Array.empty())
 					])
 					.children(
 						LogoTile<never>(system, {...mark, scheme: options.scheme, symbol: symbolOf(name), tint: color}),
@@ -224,10 +217,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 										system.Spacer<never>(),
 										system
 											.Text<never>()
-											.prop(
-												'text',
-												Boolean.match(use.cpuRead, {onFalse: Function.constant('—'), onTrue: () => cpuLabel(use.cpu)})
-											)
+											.prop('text', use.cpuRead ? cpuLabel(use.cpu) : '—')
 											.prop('modifiers', [
 												{$type: 'monospacedDigit'},
 												{$type: 'foregroundStyle', style: {color: textColor, type: 'color'}},
@@ -235,13 +225,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 											]),
 										system
 											.Text<never>()
-											.prop(
-												'text',
-												Boolean.match(use.read, {
-													onFalse: Function.constant('—'),
-													onTrue: () => memoryLabel(use.memory)
-												})
-											)
+											.prop('text', use.read ? memoryLabel(use.memory) : '—')
 											.prop('modifiers', [{$type: 'monospacedDigit'}, SECONDARY, NUMERIC])
 									),
 								MirrorChart<never>(
@@ -294,16 +278,10 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 										])
 										.children(
 											// A pull reads the machine and its services again; the spinner holds until the read answers.
-											refreshing<never, never>(h, pulling(options.screen.pull, options.screen.pulling).list, bind => {
+											refreshing(h, pulling(options.screen.pull, {busy: options.screen.pulling}).list, bind => {
 												const scroll = system
 													.Scroll<never>()
-													.prop(
-														'modifiers',
-														Boolean.match(bind === undefined, {
-															onFalse: () => [{$type: 'refreshable'}],
-															onTrue: Array.empty
-														})
-													)
+													.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
 												return (bind?.(scroll) ?? scroll).children(
 													system
 														.Column<never>()

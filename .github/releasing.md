@@ -60,16 +60,8 @@ tar -xzf /tmp/stash-sim/simulator.tar.gz -C /tmp/stash-sim
 
 The other iPhone apps build the same way.
 
-For RPCs not yet in production, run `vp install` and `vp run preview <app>` in a uniquely named detached worktree of the build's commit, with a copy of `.deslop/<app>`. Use the printed tailnet HTTPS origin, never Funnel; the preview admits the simulator as the local developer without Auth sign-in. From `apps/<app>` in that worktree, run `vp exec deslop-iphone configure`, then `EXPO_PUBLIC_APP_URL=<origin> vp exec expo export:embed --platform ios --entry-file "$PWD/.expo/entry.ts" --dev false --bytecode --bundle-output /tmp/main.jsbundle`. Replace `main.jsbundle` in a copy of the downloaded `.app`. On the Mac, run `plutil -replace EXUpdatesEnabled -bool NO <app>.app/Expo.plist` so Expo can't load a production update, then `codesign --force --sign - <app>.app` before installing it on the simulator. Afterwards run `vp run preview:stop` and remove the scratch worktree.
+For RPCs not yet in production, run `vp install` and the T3 project's `preview` script with `APP=<app>` in a uniquely named detached worktree of the build's commit, with a copy of `.deslop/<app>`, and give its port a tailnet address with Deploy's `create_exposure`, never Funnel; the preview admits the simulator as the local developer without Auth sign-in. From `apps/<app>` in that worktree, run `vp exec deslop-iphone configure`, then `EXPO_PUBLIC_APP_URL=<origin> vp exec expo export:embed --platform ios --entry-file "$PWD/.expo/entry.ts" --dev false --bytecode --bundle-output /tmp/main.jsbundle`. Replace `main.jsbundle` in a copy of the downloaded `.app`. On the Mac, run `plutil -replace EXUpdatesEnabled -bool NO <app>.app/Expo.plist` so Expo can't load a production update, then `codesign --force --sign - <app>.app` before installing it on the simulator. Afterwards run the project's `stop` script, `remove_exposure`, and remove the scratch worktree.
 
 ## Native tools
 
 To update Stash's FFmpeg, ffprobe or yt-dlp or Deploy's Caddy, take the upstream Linux x64 release, replace its license file (FFmpeg's names its version and build), then compress the binary with `zstd -19 --long=27` into `apps/stash/src/media/` or `apps/deploy/src/proxies/`, below GitHub's 100 MB file limit.
-
-## Build measurements
-
-After `vp run build`, run `vp run measure`. It prints the same report Verify writes to its job summary. The numbers are informational; the measurement step has a two-minute limit and a failure does not fail Verify. A nonmatching size reference is shown as a dash.
-
-Web bytes sum the separately gzipped files in the static JS/CSS entry graph (including preloads, not lazy routes, fonts, or install assets). iPhone OTA bytes are the actual launch bundle and other assets named by the update manifest, not an IPA or network transfer. Compare like build toolchains and OTA origins; even a repeat export can differ slightly.
-
-Scope timing samples run serially against a migrated temporary database and a loopback Auth fixture. A cold sample starts a new server and socket without flushing OS caches; its first-frame clock starts before connecting and stops when the first projection is decoded, before subscription cleanup. The warm typed log read runs on that socket after three warm-ups. `vp run measure -- --large` doubles the synthetic fixture from 240 to 480 traces and logs. Neither command measures meaningful browser paint or native launch; measure those in T3 and on the device.

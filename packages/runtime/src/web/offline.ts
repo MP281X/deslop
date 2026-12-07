@@ -1,36 +1,9 @@
 import {Schema} from 'effect'
 
-import type {Absent} from '@deslop/components/model'
-
 type AssetList = typeof AssetList.Type
 const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
 
-// A returned HTTP response is authoritative; only a failed fetch can use the offline shell.
-// fallow-ignore-next-line unused-export -- The unit tests exercise the standalone navigation policy without a service worker.
-export function networkFirst<A>(network: PromiseLike<A>, offline: () => PromiseLike<A>) {
-	// oxlint-disable-next-line @deslop/coding-standards/no-native-method-call -- The generated service worker has no Effect runtime; this is its native fetch promise.
-	return network.then(undefined, offline)
-}
-
-// oxlint-disable effecttsgo/async-function -- Serialized into the generated service worker without the Effect runtime.
-// fallow-ignore-next-line unused-export -- Unit tests exercise the asset order without a service worker.
-export async function keptAsset<A>(
-	current: string,
-	previous: () => PromiseLike<readonly string[]>,
-	match: (release: string) => PromiseLike<A | Absent>
-) {
-	const active = await match(current)
-	if (active !== undefined) return active
-	for (const release of await previous()) {
-		// oxlint-disable-next-line eslint/no-await-in-loop -- Later caches are read only if the earlier ones miss.
-		const found = await match(release)
-		if (found !== undefined) return found
-	}
-	return undefined
-}
-// oxlint-enable effecttsgo/async-function
-
-// fallow-ignore-next-line unused-export -- Unit tests replay activation sequences without a service worker.
+// The service worker runs this as plain JavaScript, without the Effect runtime.
 export function nextActivation(
 	current: string,
 	releases: readonly {readonly name: string; readonly sequence: number}[]
@@ -51,8 +24,6 @@ const version = prefix + '${version}'
 const activationMarker = '/.deslop-activation'
 const assets = new Set(${Schema.encodeSync(AssetList)(assets)})
 const routes = new URL(self.location.href).searchParams.getAll('route')
-const networkFirst = (${networkFirst.toString()})
-const keptAsset = (${keptAsset.toString()})
 const nextActivation = (${nextActivation.toString()})
 const otherReleases = () => caches.keys().then(
 	keys => keys.filter(key => key.startsWith(prefix) && key !== version)
@@ -63,6 +34,16 @@ self.addEventListener('install', event => {
 		Array.from(assets, path => new Request(path, {cache: 'reload', credentials: 'omit', redirect: 'error'}))
 	)).then(() => self.skipWaiting()))
 })
+// A cache miss is the Cache API's own undefined; older releases are read only if the active one misses.
+async function keptAsset(path) {
+	const active = await cached(version, path)
+	if (active !== undefined) return active
+	for (const release of await otherReleases()) {
+		const found = await cached(release, path)
+		if (found !== undefined) return found
+	}
+	return undefined
+}
 async function activate() {
 	const names = [...await otherReleases(), version]
 	const activations = await Promise.all(names.map(async name => {
@@ -86,13 +67,14 @@ self.addEventListener('fetch', event => {
 	if (request.mode === 'navigate') {
 		if (url.pathname !== '/index.html' && !routes.some(path => url.pathname === path ||
 			(path !== '/' && path.endsWith('/') && url.pathname.startsWith(path)))) return
-		event.respondWith(networkFirst(fetch(request), () => cached(version, '/index.html').then(
+		// A returned HTTP response is authoritative; only a failed fetch can use the offline shell.
+		event.respondWith(fetch(request).then(undefined, () => cached(version, '/index.html').then(
 			response => response || Response.error()
 		)))
 		return
 	}
 	if (url.search !== '' || !url.pathname.startsWith('/assets/')) return
-	event.respondWith(keptAsset(version, otherReleases, release => cached(release, url.pathname)).then(
+	event.respondWith(keptAsset(url.pathname).then(
 		response => response || fetch(request)
 	))
 })

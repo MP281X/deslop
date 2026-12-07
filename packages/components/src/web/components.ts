@@ -1,41 +1,26 @@
-import {Array, String, Boolean, Effect, Match, Function, MutableRef, Number, Option, pipe} from 'effect'
+import {Array, String, Effect, Match, Function, MutableRef, Number, Option, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {History, Sparkline, Stacked} from './chart.ts'
-import {
-	Card,
-	ControlButton,
-	DetailSkeleton,
-	Icon,
-	Layout,
-	ListDetail,
-	Notice,
-	Segmented,
-	workbenchStyles,
-	webStyle
-} from './design.ts'
+import {ControlButton, Notice} from './controls.ts'
 import {HardFrame} from './header.ts'
+import {ListDetail} from './list-detail.ts'
 import {Row} from './menu.ts'
+import {Card, DetailSkeleton, Layout} from './pane.ts'
 import {actionLabel} from './status.ts'
+import {Icon, webStyle} from './style.ts'
 
 import {chipImageSize, keyed, numberTileLine, withHue} from '#src/shared/components.ts'
 import type {Components, ImageOptions} from '#src/shared/components.ts'
-import type {
-	Absent,
-	ButtonOptions,
-	PaneLeaf,
-	StatusOptions,
-	ToolbarMenuItem,
-	ToolbarOptions
-} from '#src/shared/model.ts'
-import {colors} from '#src/shared/styles.ts'
+import type {ButtonOptions, PaneLeaf, StatusOptions} from '#src/shared/model.ts'
+import {colors, workbenchStyles} from '#src/shared/styles.ts'
 import type {Hue} from '#src/shared/styles.ts'
 
 function Button<M>(h: Html.H<M>, options: ButtonOptions) {
-	const control = ControlButton(h, options.disabled, options.destructive)
+	const control = ControlButton(h, {destructive: options.destructive, disabled: options.disabled})
 
 	return keyed(
 		Option.match(Option.fromUndefinedOr(options.form), {
@@ -45,80 +30,6 @@ function Button<M>(h: Html.H<M>, options: ButtonOptions) {
 			.attr('aria-label', options.description)
 			.children(actionLabel(options.label)),
 		options.key
-	)
-}
-
-export function ProcessTable<M>(
-	h: Html.H<M>,
-	rows: readonly {
-		id: string
-		depth?: number | Absent
-		title: string
-		line: string
-		memory: string
-		cpu: string
-		trend: PaneLeaf<View.Input<M>>
-	}[]
-) {
-	return h.table.class('design-process-table').children(
-		h.thead.children(
-			h.tr.children(
-				Array.map(['Process', 'Memory', 'CPU', 'Trend'], label => h.th.key(label).attr('scope', 'col').children(label))
-			)
-		),
-		h.tbody.children(
-			Array.map(rows, row =>
-				h.tr.key(row.id).children(
-					h.th
-						.attr('scope', 'row')
-						.style({paddingInlineStart: `${8 + (row.depth ?? 0) * 8}px`})
-						.children(row.title, h.small.children(row.line)),
-					h.td.children(row.memory),
-					h.td.children(row.cpu),
-					h.td.children(row.trend)
-				)
-			)
-		)
-	)
-}
-
-export function FactStrip<M>(
-	h: Html.H<M>,
-	facts: readonly {label: string; value: string}[],
-	reach: readonly ToolbarMenuItem[],
-	choose: ToolbarOptions['choose']
-) {
-	return h.dl.class('design-fact-strip').children(
-		Array.map(facts, fact => h.div.key(fact.label).children(h.dt.children(fact.label), h.dd.children(fact.value))),
-		Array.isReadonlyArrayNonEmpty(reach) &&
-			h.div.children(h.dt.children('Reach'), h.dd.children(Segmented(h, 'Reach', reach, choose)))
-	)
-}
-
-export function MachineTable<M>(
-	h: Html.H<M>,
-	charts: readonly PaneLeaf<View.Input<M>>[],
-	figures: readonly {label: string; value: string}[],
-	range: string
-) {
-	return h.div.class('design-machine').children(
-		h.div
-			.class('design-machine-charts')
-			.children(
-				Array.map(figures, (figure, index) =>
-					h.section
-						.key(figure.label)
-						.children(h.header.children(h.b.children(figure.label), h.strong.children(figure.value)), charts[index])
-				)
-			),
-		h.div
-			.class('design-workload-columns')
-			.attr('aria-hidden', 'true')
-			.children(
-				Array.map(['Workload', 'Port or site', 'Memory', 'CPU', `CPU · ${range}`], title =>
-					h.span.key(title).children(title)
-				)
-			)
 	)
 }
 
@@ -136,10 +47,7 @@ function Image<M>(h: Html.H<M>, options: ImageOptions) {
 		.style({
 			display: 'block',
 			height: `${options.size}px`,
-			imageRendering: Boolean.match(options.pixel, {
-				onFalse: Function.constUndefined,
-				onTrue: Function.constant('pixelated')
-			}),
+			imageRendering: options.pixel ? 'pixelated' : undefined,
 			objectFit: 'contain',
 			width: `${options.size}px`
 		})
@@ -159,12 +67,7 @@ function Status<M>(h: Html.H<M>, options: StatusOptions, hue: Hue) {
 		Match.orElse(kind => colors[kind])
 	)
 	return h.span
-		.class(
-			Boolean.match(options.presentation === 'pill', {
-				onFalse: Function.constant('design-status'),
-				onTrue: Function.constant('design-status design-status-pill')
-			})
-		)
+		.class(options.presentation === 'pill' ? 'design-status design-status-pill' : 'design-status')
 		.style({'--design-status-tone': tone})
 		.children(
 			(options.tone === 'warning' || options.tone === 'error') &&
@@ -213,27 +116,24 @@ const FollowLogs = Mount.make('FollowDesignLogs', {}, (node: HTMLElement) =>
 	)
 )
 
-export function readLayouts<M>(
+export function readLayouts<M>(view: {
 	stale: boolean
-): Pick<ReturnType<typeof webComponents<M>>, 'layout'> & Pick<ReturnType<typeof webComponents<M>>, 'listDetail'> {
+}): Pick<ReturnType<typeof webComponents<M>>, 'layout'> & Pick<ReturnType<typeof webComponents<M>>, 'listDetail'> {
 	return {
 		layout: (h, options) =>
-			Layout(
-				h,
-				{
-					...options,
-					content: Option.match(Option.fromUndefinedOr(options.header), {
-						onNone: Function.constant(options.content),
-						onSome: header => HardFrame(h, header, options.content)
-					}),
-					title: Option.match(Option.fromUndefinedOr(options.header), {
-						onNone: () => options.title ?? document.title,
-						onSome: Function.constUndefined
-					})
-				},
-				stale
-			),
-		listDetail: (h, options) => ListDetail(h, {...options, stale})
+			Layout(h, {
+				...options,
+				content: Option.match(Option.fromUndefinedOr(options.header), {
+					onNone: Function.constant(options.content),
+					onSome: header => HardFrame(h, header, options.content)
+				}),
+				stale: view.stale,
+				title: Option.match(Option.fromUndefinedOr(options.header), {
+					onNone: () => options.title ?? document.title,
+					onSome: Function.constUndefined
+				})
+			}),
+		listDetail: (h, options) => ListDetail(h, {...options, stale: view.stale})
 	}
 }
 
@@ -248,12 +148,10 @@ export function webComponents<M>(appearance: {
 			caption: Caption,
 			chip: (h, hue, options) => {
 				const size = options.size ?? 36
-				const glyph = Boolean.match(options.problem === true, {onFalse: () => hue, onTrue: () => colors.error})
-				const background = Boolean.match(options.symbol === undefined, {
-					onFalse: () => `color-mix(in srgb, ${glyph} 22%, transparent)`,
-					onTrue: () => colors.raised
-				})
-				const foreground = Boolean.match(options.symbol === undefined, {onFalse: () => glyph, onTrue: () => colors.ink})
+				const glyph = options.problem === true ? colors.error : hue
+				const background =
+					options.symbol === undefined ? colors.raised : `color-mix(in srgb, ${glyph} 22%, transparent)`
+				const foreground = options.symbol === undefined ? colors.ink : glyph
 				return h.span
 					.class('design-chip')
 					.attr('aria-hidden', 'true')
@@ -273,7 +171,7 @@ export function webComponents<M>(appearance: {
 						options.image !== undefined &&
 							Image(h, {
 								pixel: options.image.pixel,
-								size: chipImageSize(size, options.image.pixel),
+								size: chipImageSize(size, {pixel: options.image.pixel}),
 								source: options.image.source
 							}),
 						options.text
@@ -368,7 +266,7 @@ export function webComponents<M>(appearance: {
 					),
 			history: History,
 			image: Image,
-			...readLayouts<M>(false),
+			...readLayouts<M>({stale: false}),
 			logs: (h, text) => h.pre.class('design-logs').attr('tabindex', '0').onMount(FollowLogs({})).children(text),
 			// A message with nothing to press is one the screen waits on, such as a sign-in; failed and empty states sit centred in their pane.
 			message: (h, text, actions) =>
@@ -427,21 +325,14 @@ export function webComponents<M>(appearance: {
 						options.value !== undefined && options.progress !== undefined && Bar(h, options.progress)
 					)
 			},
-			paragraph: (h, text, alert) =>
-				h.p
-					.attr(
-						'role',
-						Boolean.match(alert === true, {onFalse: Function.constUndefined, onTrue: Function.constant('alert')})
-					)
-					.children(text),
+			paragraph: (h, text, alert) => h.p.attr('role', alert === true ? 'alert' : undefined).children(text),
 			row: (h, hue, row) => Row(h, row, hue, (host, status) => Status(host, status, appearance.hue)),
 			rowWithAction: (h, id, row, action) => h.div.key(id).class('design-row-action').children(row, action),
 			section: (h, title, content) =>
 				h.div.children(
-					Boolean.match(title === '', {
-						onFalse: () => h.h2.style({...webStyle(workbenchStyles.groupHeading), margin: '0'}).children(title),
-						onTrue: () => h.div.style({height: '10px'})
-					}),
+					title === ''
+						? h.div.style({height: '10px'})
+						: h.h2.style({...webStyle(workbenchStyles.groupHeading), margin: '0'}).children(title),
 					Card(h, content)
 				),
 			skeleton: DetailSkeleton,
@@ -473,13 +364,7 @@ export function webComponents<M>(appearance: {
 				const element = Option.match(Option.fromUndefinedOr(options.key), {
 					onNone: () => h.div,
 					onSome: key => h.div.key(key)
-				}).attr(
-					'aria-hidden',
-					Boolean.match(options.decorative === true, {
-						onFalse: Function.constUndefined,
-						onTrue: Function.constant('true')
-					})
-				)
+				}).attr('aria-hidden', options.decorative === true ? 'true' : undefined)
 				return Option.match(Option.fromUndefinedOr(options.style), {
 					onNone: () => element.children(...children),
 					onSome: style => element.style(webStyle(style)).children(...children)

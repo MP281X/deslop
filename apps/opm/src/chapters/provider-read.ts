@@ -1,4 +1,4 @@
-import {Boolean, Cause, Effect, Exit, Function, Option, Schedule, Schema, pipe} from 'effect'
+import {Cause, Effect, Exit, Function, Option, Schedule, Schema, pipe} from 'effect'
 
 import type {HttpClientResponse} from 'effect/http'
 import {HttpClient, HttpClientError, HttpClientRequest} from 'effect/http'
@@ -31,18 +31,12 @@ export const makeProviderRead = Effect.gen(function* () {
 	return {
 		// A saved first page is dead only when its host says the file is gone; any other answer, error or timeout keeps it.
 		probe: Effect.fnUntraced(function* (url: string) {
-			return yield* pipe(
-				probeClient.get(url),
+			return yield* probeClient.get(url).pipe(
 				Effect.flatMap(response => Effect.as(response.text, response.status === 404 || response.status === 410)),
 				Effect.timeout('10 seconds'),
 				Effect.option,
 				Effect.map(Option.getOrElse(Function.constFalse)),
-				Effect.tap(dead =>
-					Effect.annotateCurrentSpan(
-						'outcome',
-						Boolean.match(dead, {onFalse: Function.constant('alive'), onTrue: Function.constant('dead')})
-					)
-				),
+				Effect.tap(dead => Effect.annotateCurrentSpan('outcome', dead ? 'dead' : 'alive')),
 				Effect.withSpan('Chapters.pageProbe')
 			)
 		}),
@@ -55,8 +49,7 @@ export const makeProviderRead = Effect.gen(function* () {
 			) => Effect.Effect<A, HttpClientError.HttpClientError | Schema.SchemaError>,
 			empty: (answer: A) => boolean
 		) {
-			return yield* pipe(
-				client.get(url),
+			return yield* client.get(url).pipe(
 				Effect.flatMap(decode),
 				Effect.scoped,
 				Effect.timeout('20 seconds'),

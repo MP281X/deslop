@@ -3,7 +3,8 @@ import {Array, Option, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {importedMember, memberName} from '#lib/ast.ts'
+import {memberName} from '#lib/ast.ts'
+import {importedMember} from '#lib/imports.ts'
 
 const shipped = [
 	{base: 'String', check: 'isMinLength', only: 1, schema: 'NonEmptyString'},
@@ -98,6 +99,13 @@ export const noReinventedSchema = defineRule({
 						'sample.ts': `import {Schema} from 'effect'
 export type Title = typeof Title.Type
 export const Title = Schema.NonEmptyString`
+					}
+				],
+				rejected: [
+					{
+						'sample.ts': `import {Schema} from 'effect'
+export type Title = typeof Title.Type
+export const Title = Schema.String.check(Schema.isMinLength(1))`
 					}
 				]
 			}

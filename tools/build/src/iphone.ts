@@ -4,6 +4,7 @@ import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
 import {Console, Effect, FileSystem, Match, Schema, pipe} from 'effect'
 
+import {Digest, SecureRandom} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {IPHONE_EXPORT_DIRECTORY} from '@deslop/runtime/shared/iphone-export'
@@ -46,8 +47,7 @@ const build = Effect.gen(function* () {
 })
 
 NodeRuntime.runMain(
-	pipe(
-		configureWeb,
+	configureWeb.pipe(
 		Effect.andThen(configureIPhone),
 		Effect.andThen(
 			pipe(
@@ -59,6 +59,6 @@ NodeRuntime.runMain(
 				Match.orElse(command => ExpoError.make({message: `Unknown iPhone build command: ${command}`}))
 			)
 		),
-		Effect.provide(NodeServices.layer)
+		Effect.provide([NodeServices.layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto])
 	)
 )

@@ -1,23 +1,9 @@
-import {
-	Match,
-	Array,
-	Boolean,
-	DateTime,
-	Function,
-	Number,
-	Option,
-	Order,
-	Record,
-	Result,
-	Schema,
-	String,
-	pipe
-} from 'effect'
+import {Match, Array, DateTime, Function, Number, Option, Order, Record, Result, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import type {Absent, ToolbarAction} from '@deslop/components/model'
-import {ageOf, clockOf} from '@deslop/runtime/shared/format'
+import {ageOf, inZone} from '@deslop/runtime/shared/format'
 
 import {DeployReadFailure} from '#reads'
 
@@ -119,28 +105,20 @@ export function listItem(row: Row, now: DateTime.Utc, restart?: string, history?
 	const charted = !job && (row.item.kind === 'service' || row.item.kind === 'container')
 	const figures = appFigures(row.item, latest)
 	const reason = statusLine(row, now, restart)
-	const status = Boolean.match(row.item.health === 'warning' && restart === undefined, {
-		onFalse: Function.constant('error' as const),
-		onTrue: Function.constant('warning' as const)
-	})
+	const status = row.item.health === 'warning' && restart === undefined ? ('warning' as const) : ('error' as const)
 	const address = addressOf(row) ?? ''
-	const line = Boolean.match(row.item.kind === 'container', {
-		onFalse: Function.constant(address),
-		onTrue: () => pipe([address, 'Container'], Array.filter(String.isNonEmpty), Array.join(' · '))
-	})
+	const line =
+		row.item.kind === 'container'
+			? pipe([address, 'Container'], Array.filter(String.isNonEmpty), Array.join(' · '))
+			: address
+	const jobLine = row.item.running ? 'Job · running' : 'Job · next run'
 	return {
 		id: row.item.id,
 		item: row.item,
 		job,
-		line: Boolean.match(job, {
-			onFalse: Function.constant(line),
-			onTrue: () => {
-				if (row.item.running) return 'Job · running'
-				return 'Job · next run'
-			}
-		}),
+		line: job ? jobLine : line,
 		...(reason !== undefined && {problem: {reason, status}}),
-		readings: Boolean.match(charted, {onFalse: () => [], onTrue: () => appReadings(row.item, history)}),
+		readings: charted ? appReadings(row.item, history) : [],
 		section: pipe(
 			Match.value(row.item),
 			Match.when(() => job, Function.constant('Jobs')),
@@ -150,10 +128,9 @@ export function listItem(row: Row, now: DateTime.Utc, restart?: string, history?
 			Match.orElse(Function.constant('Services'))
 		),
 		title: workloadName(row.item),
-		trailing: Boolean.match(job, {
-			onFalse: () => `${shown(figures.memory, memoryOf)}\n${shown(figures.cpu, cpuPercentOf)}`,
-			onTrue: () => shown(row.item.next, at => clockOf(at))
-		})
+		trailing: job
+			? shown(row.item.next, at => inZone(at, 'minute'))
+			: `${shown(figures.memory, memoryOf)}\n${shown(figures.cpu, cpuPercentOf)}`
 	}
 }
 
@@ -193,15 +170,15 @@ export function absenceConfirmed(inventory: InventoryRead, id: ItemId) {
 
 export function failureSheet(
 	dialog: {readonly _tag: 'Failure'} & Schema.Struct.Type<typeof inventoryDialogs.Failure>,
-	pending: boolean,
+	state: {readonly pending: boolean},
 	toolbar: readonly ToolbarAction[]
 ) {
-	return {...dialog, label: 'Couldn’t complete the action', pending, toolbar}
+	return {...dialog, label: 'Couldn’t complete the action', pending: state.pending, toolbar}
 }
 
 export function logsSheet(
 	dialog: {readonly _tag: 'Logs'} & Schema.Struct.Type<typeof inventoryDialogs.Logs>,
-	pending: boolean,
+	state: {readonly pending: boolean},
 	toolbar: readonly ToolbarAction[]
 ) {
 	// The reading, an empty one and a failed one each have their own state, so a view draws them apart from the log itself.
@@ -211,13 +188,12 @@ export function logsSheet(
 			Result.match(result, {
 				onFailure: text => ({state: 'failed' as const, text}),
 				onSuccess: text =>
-					Boolean.match(String.isNonEmpty(String.trim(text)), {
-						onFalse: () => ({state: 'empty' as const, text: 'No logs'}),
-						onTrue: () => ({state: 'ready' as const, text})
-					})
+					String.isNonEmpty(String.trim(text))
+						? {state: 'ready' as const, text}
+						: {state: 'empty' as const, text: 'No logs'}
 			})
 	})
-	return {...dialog, label: `${dialog.name} logs`, pending, ...read, toolbar}
+	return {...dialog, label: `${dialog.name} logs`, pending: state.pending, ...read, toolbar}
 }
 
 const appMarks: Readonly<Record<string, string>> = {

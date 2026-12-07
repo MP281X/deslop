@@ -1,24 +1,23 @@
-import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
 
-import {SLOTS, bars, momentOf} from '#src/shared/board.ts'
 import type {HistoryOptions} from '#src/shared/components.ts'
 import type {Absent} from '#src/shared/model.ts'
 import {colors, styles} from '#src/shared/styles.ts'
 
 const STEPS = [1, 2, 2.5, 5, 10]
 
-const HOUR = Duration.hours(1)
+export const HOUR = Duration.hours(1)
 
 export const PERCENT = 100
 
 export type Reading = {
+	approximate?: boolean | Absent
+	// A reading can name its recorded time separately from the end of its drawn interval.
+	at?: DateTime.Utc | Absent
+	bucket?: boolean | Absent
 	from: DateTime.Utc
 	time: DateTime.Utc
 	value: Option.Option<number>
-	// A reading can name its recorded time separately from the end of its drawn interval.
-	at?: DateTime.Utc | Absent
-	approximate?: boolean | Absent
-	bucket?: boolean | Absent
 }
 type Segment = {left: number; right: number; value: number}
 
@@ -31,7 +30,7 @@ export function restartPositions(restarts: readonly DateTime.Utc[], now: DateTim
 	return pipe(
 		restarts,
 		Array.map(at => axisPosition(at, now, duration)),
-		Array.filter(x => x >= 0 && x <= 100)
+		Array.filter(Number.between({maximum: 100, minimum: 0}))
 	)
 }
 
@@ -49,7 +48,7 @@ type PointSeries = {label: string; prefix?: string | Absent; readings: readonly 
 export type SamplePoint = {
 	at: number
 	left: number
-	span?: {left: number; right: number; openEnd?: true}
+	span?: {left: number; openEnd?: true; right: number}
 	time?: string
 	values: readonly {label: string; text: string; value?: number}[]
 }
@@ -66,7 +65,6 @@ export function historyPoints(options: HistoryOptions): SamplePoint[] {
 	const series: readonly PointSeries[] = [
 		{label: options.pointLabel, prefix: options.pointPrefix, readings: options.readings, unit: options.unit}
 	]
-	const now = options.now
 	const duration = options.duration ?? HOUR
 
 	return pipe(
@@ -76,20 +74,23 @@ export function historyPoints(options: HistoryOptions): SamplePoint[] {
 				line.readings,
 				Array.map(reading => {
 					const instant = reading.at ?? reading.time
-					const span = Boolean.match(reading.bucket === true, {
-						onFalse: Function.constUndefined,
-						onTrue: () => ({...readingSpan(reading, now, duration), openEnd: true as const})
-					})
-					const left = span?.left ?? axisPosition(instant, now, duration)
+					const span =
+						reading.bucket === true
+							? {...readingSpan(reading, options.now, duration), openEnd: true as const}
+							: undefined
+					const left = span?.left ?? axisPosition(instant, options.now, duration)
 					return pipe(
 						reading.value,
-						Option.filter(() => left >= 0 && left <= PERCENT && (span === undefined || span.right > span.left)),
+						Option.filter(
+							() =>
+								Number.between(left, {maximum: PERCENT, minimum: 0}) && (span === undefined || span.right > span.left)
+						),
 						Option.map(value => ({
 							at: DateTime.toEpochMillis(instant),
 							index,
 							left,
 							span,
-							text: `${Boolean.match(reading.approximate === true, {onFalse: Function.constant(''), onTrue: Function.constant('~')})}${line.prefix ?? ''}${value}${line.unit}`,
+							text: `${reading.approximate === true ? '~' : ''}${line.prefix ?? ''}${value}${line.unit}`,
 							value
 						}))
 					)
@@ -124,14 +125,14 @@ export function historyPoints(options: HistoryOptions): SamplePoint[] {
 
 export function pointNear(points: readonly SamplePoint[], left: number) {
 	return Array.reduce(points, Option.none<SamplePoint>(), (nearest, point) => {
-		if (point.span !== undefined && (left < point.span.left || left > point.span.right)) return nearest
+		if (point.span !== undefined && !Number.between(left, {maximum: point.span.right, minimum: point.span.left})) {
+			return nearest
+		}
 		// Buckets end at the next bucket's start, except at the visible right edge.
 		if (point.span?.openEnd === true && left === point.span.right && left < PERCENT) return nearest
-		return pipe(
-			nearest,
-			Option.exists(previous => Math.abs(previous.left - left) <= Math.abs(point.left - left)),
-			Boolean.match({onFalse: () => Option.some(point), onTrue: () => nearest})
-		)
+		return Option.exists(nearest, previous => Math.abs(previous.left - left) <= Math.abs(point.left - left))
+			? nearest
+			: Option.some(point)
 	})
 }
 
@@ -156,14 +157,8 @@ export function pointReadout(point: SamplePoint, max: number) {
 }
 
 // Two significant figures at most, so a label stays short.
-function labelled(value: number, unit: string) {
-	return `${Number.round(
-		value,
-		Boolean.match(value === 0, {
-			onFalse: () => Number.max(0, 1 - Math.floor(Math.log10(Math.abs(value)))),
-			onTrue: Function.constant(0)
-		})
-	)}${unit}`
+export function labelled(value: number, unit: string) {
+	return `${Number.round(value, value === 0 ? 0 : Number.max(0, 1 - Math.floor(Math.log10(Math.abs(value)))))}${unit}`
 }
 
 export type StackedOptions = {
@@ -179,10 +174,10 @@ export type StackedOptions = {
 // Counts have equal-width groups; percentages follow the measured intervals on a continuous 0–100% scale.
 export function stackedChart(options: StackedOptions) {
 	const window = options.window
-	const max = Boolean.match(window === undefined, {
-		onFalse: Function.constant(PERCENT),
-		onTrue: () => Array.reduce(options.bins, 1, (size, bin) => Number.max(size, Number.sumAll(bin.values)))
-	})
+	const max =
+		window === undefined
+			? Array.reduce(options.bins, 1, (size, bin) => Number.max(size, Number.sumAll(bin.values)))
+			: PERCENT
 	const columns = Array.flatMap(options.bins, (bin, index) => {
 		const span = Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(window), range => ({
@@ -203,10 +198,7 @@ export function stackedChart(options: StackedOptions) {
 			...(bin.title !== undefined && {time: bin.title}),
 			values: Array.map(values, segment => ({
 				label: segment.label,
-				text: Boolean.match(window === undefined, {
-					onFalse: () => labelled(segment.count, '%'),
-					onTrue: () => String.String(segment.count)
-				})
+				text: window === undefined ? String.String(segment.count) : labelled(segment.count, '%')
 			}))
 		}
 		return [{label: bin.label ?? '', point, stack: Array.filter(values, segment => segment.count > 0)}]
@@ -316,10 +308,10 @@ export type HistoryChartOptions = {
 	now: DateTime.Utc
 	// The plot's height in pixels; labels near the end label are hidden by it.
 	plot: number
-	readings: readonly Reading[]
-	restarts: readonly DateTime.Utc[]
 	// Written before each value the chart labels, such as "$".
 	prefix?: string | Absent
+	readings: readonly Reading[]
+	restarts: readonly DateTime.Utc[]
 	unit: string
 }
 
@@ -346,7 +338,7 @@ export function historyChart(options: HistoryChartOptions) {
 		onNone: () => {
 			const value = Option.match(peak, {onNone: Function.constant(0), onSome: segment => segment.value / 4})
 			if (value <= 0) {
-				return Boolean.match(count, {onFalse: Function.constant(0.25), onTrue: Function.constant(1)})
+				return count ? 1 : 0.25
 			}
 			const power = 10 ** Math.floor(Math.log10(value))
 			const found = pipe(
@@ -355,7 +347,7 @@ export function historyChart(options: HistoryChartOptions) {
 				Option.getOrElse(Function.constant(10)),
 				factor => factor * power
 			)
-			return Boolean.match(count, {onFalse: Function.constant(found), onTrue: () => Number.max(1, Math.ceil(found))})
+			return count ? Number.max(1, Math.ceil(found)) : found
 		},
 		onSome: max => max / 4
 	})
@@ -389,184 +381,3 @@ export function historyChart(options: HistoryChartOptions) {
 		segments: traceSegments(options.readings, options.now, max, options.duration)
 	}
 }
-
-export type MirrorBar = {
-	readonly color: string
-	readonly opacity: number
-	readonly x: number
-	readonly y: number
-	// The count the bar stands for, which the iPhone's count scale reads.
-	readonly value?: number
-}
-export type MirrorTick = {readonly label: string; readonly x: number}
-
-// One half of a mirrored chart as spans of its height, 0 at the centre line to 1: a slot's bars stack outward in the order given.
-export function mirrorSpans(slots: readonly MirrorBar[]) {
-	return Array.mapAccum(slots, {top: 0, x: -1}, (state, bar) => {
-		const from = Boolean.match(bar.x === state.x, {onFalse: Function.constant(0), onTrue: Function.constant(state.top)})
-		const to = Number.min(1, from + bar.y)
-		return [
-			{top: to, x: bar.x},
-			{color: bar.color, from, opacity: bar.opacity, to, x: bar.x}
-		] as const
-	})[1]
-}
-
-// One stretch of a window with what was read in it: `parts` stack outward from the centre line, `text` is what the figure and the readout say.
-export type SlotSpan = {
-	readonly at: number
-	readonly from: number
-	readonly parts: readonly {readonly color: string; readonly opacity?: number; readonly value: number}[]
-	readonly text: string
-}
-
-// A window's spans as one bar stack per slot of `SLOTS`: a slot shows the span that covers its middle, as bright as it was busy against the busiest slot, with `scale` the full height.
-export function slotPlot(spans: readonly SlotSpan[], start: number, end: number, scale: number) {
-	const width = (end - start) / SLOTS
-	const range = Boolean.match(end - start > 2 * 86_400_000, {
-		onFalse: Function.constant('24h'),
-		onTrue: Function.constant('7d')
-	})
-	const found = Array.makeBy(SLOTS, index => {
-		const middle = start + width * (index + 0.5)
-		return {index, middle, span: Array.findLast(spans, span => span.from < middle && middle <= span.at)}
-	})
-	const totals = Array.map(found, entry =>
-		Option.match(entry.span, {
-			onNone: Function.constant(0),
-			onSome: span => Number.sumAll(Array.map(span.parts, part => part.value))
-		})
-	)
-	const busiest = Array.reduce(totals, 0, Number.max)
-	return {
-		bars: Array.flatMap(found, entry =>
-			Option.match(entry.span, {
-				onNone: Array.empty<MirrorBar>,
-				onSome: span =>
-					Array.flatMap(span.parts, part =>
-						Array.map(
-							bars(
-								entry.index,
-								[part],
-								scale,
-								Boolean.match(busiest > 0, {
-									onFalse: Function.constant(0),
-									onTrue: () => (totals[entry.index] ?? 0) / busiest
-								})
-							),
-							bar => ({...bar, opacity: bar.opacity * (part.opacity ?? 1), y: Number.min(1, bar.y)})
-						)
-					)
-			})
-		),
-		figures: Array.map(found, entry =>
-			Option.match(entry.span, {onNone: Function.constant(''), onSome: span => span.text})
-		),
-		// How full each slot is, 0...1 of the scale.
-		loads: Array.map(totals, total => total / scale),
-		// The latest of the busiest slots, or the last when none was read.
-		peak: Array.reduce(totals, SLOTS - 1, (peak, total, index) =>
-			Boolean.match(total > 0 && total >= (totals[peak] ?? 0), {
-				onFalse: Function.constant(peak),
-				onTrue: Function.constant(index)
-			})
-		),
-		readouts: Array.map(found, entry => {
-			const time = momentOf(range, width, entry.middle)
-			return Option.match(entry.span, {onNone: Function.constant(time), onSome: span => `${time} · ${span.text}`})
-		})
-	}
-}
-
-// The slot a time falls in.
-export function slotAt(time: number, start: number, end: number) {
-	return Number.clamp(Math.floor(((time - start) / (end - start)) * SLOTS), {maximum: SLOTS - 1, minimum: 0})
-}
-
-// Labels along a chart's time axis, spread over its slots.
-export function slotTicks(labels: readonly string[]) {
-	return Array.map(labels, (label, index) => ({
-		label,
-		x: Number.round((index * (SLOTS - 1)) / Number.max(1, labels.length - 1), 0)
-	}))
-}
-
-// A history's readings as slots, scaled to its own gridlines.
-export function historySlots(options: HistoryOptions, color: string) {
-	const duration = options.duration ?? HOUR
-	const end = DateTime.toEpochMillis(options.now)
-	const max = historyChart({
-		duration,
-		max: options.max,
-		now: options.now,
-		plot: 0,
-		prefix: options.pointPrefix,
-		readings: options.readings,
-		restarts: [],
-		unit: options.unit
-	}).max
-	return {
-		...slotPlot(
-			Array.flatMap(options.readings, reading =>
-				Option.match(reading.value, {
-					onNone: Array.empty<SlotSpan>,
-					onSome: value => [
-						{
-							at: DateTime.toEpochMillis(reading.time),
-							from: DateTime.toEpochMillis(reading.from),
-							parts: [{color, value}],
-							text: `${Boolean.match(reading.approximate === true, {onFalse: Function.constant(''), onTrue: Function.constant('~')})}${options.pointPrefix ?? ''}${labelled(value, options.unit)}`
-						}
-					]
-				})
-			),
-			end - Duration.toMillis(duration),
-			end,
-			max
-		),
-		// The slots the window's restarts fall in, where a chart draws its restart lines.
-		restarts: Array.map(restartPositions(options.restarts, options.now, duration), position =>
-			slotAt(position, 0, PERCENT)
-		),
-		ticks: slotTicks(options.ruler)
-	}
-}
-
-// Stacked groups over their window as slots; an iPhone chart is always given a window, as the web's equal-width groups have none.
-export function stackedSlots(options: StackedOptions, window: NonNullable<StackedOptions['window']>) {
-	const chart = stackedChart(options)
-	const end = DateTime.toEpochMillis(window.now)
-	return {
-		...slotPlot(
-			Array.map(options.bins, bin => ({
-				at: bin.at,
-				from: bin.from ?? bin.at,
-				parts: Array.flatMap(options.series, (series, index) => {
-					const value = bin.values[index] ?? 0
-					if (value <= 0) return []
-					return [{color: series.color, ...(series.opacity !== undefined && {opacity: series.opacity}), value}]
-				}),
-				text: pipe(
-					chart.columns,
-					Array.findFirst(column => column.point.at === bin.at),
-					Option.match({
-						onNone: Function.constant(''),
-						onSome: column =>
-							pipe(
-								column.point.values,
-								Array.map(value => `${value.label} ${value.text}`),
-								Array.join(' · ')
-							)
-					})
-				)
-			})),
-			end - Duration.toMillis(window.duration),
-			end,
-			chart.max
-		),
-		restarts: Array.empty<number>(),
-		ticks: slotTicks(window.ruler)
-	}
-}
-
-export type SlotChart = ReturnType<typeof historySlots>

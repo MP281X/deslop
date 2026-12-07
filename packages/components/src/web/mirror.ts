@@ -1,6 +1,6 @@
 import './mirror.css'
 
-import {Array, Boolean, Function, Match, Number, Option, Queue, Record, Schema, String, pipe} from 'effect'
+import {Array, Function, Match, Number, Option, Queue, Record, Schema, String, pipe} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -8,8 +8,8 @@ import type {Html} from 'effect/ui/html'
 
 import {watch} from './layout.ts'
 
-import {mirrorSpans} from '#src/shared/chart.ts'
-import type {MirrorBar, MirrorTick} from '#src/shared/chart.ts'
+import {mirrorSpans} from '#src/shared/slots.ts'
+import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 
 // A bar fills this much of its slot, leaving the rest as the gap to the next.
 const BAR = 0.62
@@ -60,10 +60,10 @@ const Tap = Mount.makeStream('DeslopMirrorTap', {args: {}}, (node: unknown) =>
 
 export type MirrorOptions = {
 	readonly down: readonly MirrorBar[]
-	// Data that is no longer current: the chart is dimmed and answers no tap or key.
-	readonly held?: boolean
 	// A CSS length: the height of both halves and the gap between them.
 	readonly height: string
+	// Data that is no longer current: the chart is dimmed and answers no tap or key.
+	readonly held?: boolean
 	readonly label: string
 	// What each colour stands for, under the axis; none leaves it out.
 	readonly legend?: readonly {readonly color: string; readonly label: string}[]
@@ -84,7 +84,7 @@ export type MirrorOptions = {
 	readonly whole?: boolean
 }
 
-function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, up: boolean) {
+function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, options: {readonly up: boolean}) {
 	const groups = pipe(
 		mirrorSpans(bars),
 		Array.map(span => ({...span, level: Number.round(span.opacity * LEVELS, 0)})),
@@ -94,10 +94,7 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, up: bo
 		.el('svg')
 		.attrs({
 			'aria-hidden': 'true',
-			class: Boolean.match(up, {
-				onFalse: Function.constant('design-mirror-down'),
-				onTrue: Function.constant('design-mirror-up')
-			}),
+			class: options.up ? 'design-mirror-up' : 'design-mirror-down',
 			preserveAspectRatio: 'none',
 			viewBox: `0 0 ${slots} 100`
 		})
@@ -111,7 +108,7 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, up: bo
 						d: pipe(
 							entry[1],
 							Array.map(span => {
-								const top = Boolean.match(up, {onFalse: () => span.from * 100, onTrue: () => (1 - span.to) * 100})
+								const top = options.up ? (1 - span.to) * 100 : span.from * 100
 								return `M${(span.x + (1 - BAR) / 2).toFixed(2)} ${top.toFixed(2)}h${BAR}v${((span.to - span.from) * 100).toFixed(2)}h-${BAR}z`
 							}),
 							Array.join('')
@@ -134,8 +131,8 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 			})
 		})
 		.children(
-			half(h, options.up, options.slots, true),
-			options.whole !== true && half(h, options.down, options.slots, false),
+			half(h, options.up, options.slots, {up: true}),
+			options.whole !== true && half(h, options.down, options.slots, {up: false}),
 			options.moment !== undefined &&
 				h.input
 					.key('scrub')
@@ -152,14 +149,8 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		)
 	return h.div
 		.class('design-mirror')
-		.attr(
-			'data-scale',
-			Boolean.match(options.scale === undefined, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
-		)
-		.attr(
-			'data-held',
-			Boolean.match(options.held === true, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
-		)
+		.attr('data-scale', options.scale === undefined ? undefined : '')
+		.attr('data-held', options.held === true ? '' : undefined)
 		.style({'--mirror-height': options.height})
 		.children(
 			options.scale !== undefined && [

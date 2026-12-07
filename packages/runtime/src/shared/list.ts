@@ -8,8 +8,7 @@ export type ListEvent<A, K extends string> = {
 }
 
 export function listEvents<A, K extends string, E, R>(lists: Stream.Stream<readonly A[], E, R>, keyOf: (item: A) => K) {
-	return pipe(
-		lists,
+	return lists.pipe(
 		// A slow subscriber holds only the newest pending list; the diff from the last one it got still says everything.
 		Stream.buffer({capacity: 1, strategy: 'sliding'}),
 		Stream.mapAccum(

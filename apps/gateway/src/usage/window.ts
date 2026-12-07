@@ -3,7 +3,7 @@ import {DateTime, Duration, Effect, Option, RcMap, Stream, pipe} from 'effect'
 import {Reactivity} from 'effect/reactivity'
 
 import {liveRead} from '@deslop/runtime/shared/live-read'
-import {type TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
+import {type TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import type {UsageRange} from './contract.ts'
 
@@ -32,7 +32,7 @@ export function usageWindow<A, E, R>(
 				})
 				const now = yield* DateTime.now
 
-				const duration = timeFrameDuration(frame)
+				const duration = TIME_FRAME_DURATIONS[frame]
 				const size = BUCKETS[frame]
 				const millis = Duration.toMillis(size)
 				const to = DateTime.mapEpochMillis(now, value => Math.floor(value / millis) * millis + millis)
@@ -61,7 +61,9 @@ export function usageWindow<A, E, R>(
 }
 
 // Share only complete snapshots among current observers. A new group after disconnect starts with a new read.
-export const shareUsageWindows = Effect.fnUntraced(function* <K, A, E, R>(read: (key: K) => Stream.Stream<A, E, R>) {
+export const shareUsageWindows = Effect.fn('Window.shareUsageWindows')(function* <K, A, E, R>(
+	read: (key: K) => Stream.Stream<A, E, R>
+) {
 	const streams = yield* RcMap.make({
 		lookup: (key: K) => Stream.share(read(key), {capacity: 1, replay: 1, strategy: 'sliding'})
 	})

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, Effect, Function, Option, Ref, Result, pipe} from 'effect'
+import {Array, Effect, Option, Ref, Result} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
@@ -15,14 +15,7 @@ it.effect(
 		const dns = Dns.make({
 			lookup: host =>
 				Effect.succeed([
-					Result.getOrThrow(
-						NetAddress.ipFromString(
-							Boolean.match(host === 'lan.example', {
-								onFalse: Function.constant('93.184.216.34'),
-								onTrue: Function.constant('192.168.0.4')
-							})
-						)
-					)
+					Result.getOrThrow(NetAddress.ipFromString(host === 'lan.example' ? '192.168.0.4' : '93.184.216.34'))
 				])
 		})
 		const cases = [
@@ -40,10 +33,9 @@ it.effect(
 		const seen = yield* Effect.forEach(
 			cases,
 			candidate =>
-				pipe(
-					readPublicArticle(new URL(candidate[0]), new URL(candidate[1]), url =>
-						Ref.update(requests, Array.append(url.href))
-					),
+				readPublicArticle(new URL(candidate[0]), new URL(candidate[1]), url =>
+					Ref.update(requests, Array.append(url.href))
+				).pipe(
 					Effect.provideService(Dns.Dns, dns),
 					Effect.result,
 					Effect.map(Result.getFailure),

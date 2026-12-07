@@ -1,4 +1,4 @@
-import {Effect, Array, Boolean, Function, HashMap, Number, Option, Order, Schema, String, pipe} from 'effect'
+import {Effect, Array, Function, HashMap, Number, Option, Order, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {Route} from 'effect/ui'
@@ -49,9 +49,7 @@ function rowOf(
 	entry: ChapterEntry,
 	now: DateTime.Utc,
 	reading: Option.Option<Position>,
-	active: boolean,
-	mark: boolean,
-	fresh: boolean
+	options: {readonly active: boolean; readonly fresh: boolean; readonly mark: boolean}
 ) {
 	const done = Option.exists(reading, position => position.done)
 	const pages = `${entry.pageCount} p`
@@ -66,10 +64,13 @@ function rowOf(
 	)
 	const date = Option.match(entry.postedAt, {
 		onNone: Function.constant(''),
-		onSome: at => Boolean.match(isSameDay(at, now), {onFalse: () => dayOf(at, now), onTrue: Function.constant('Today')})
+		onSome: at => (isSameDay(at, now) ? 'Today' : dayOf(at, now))
 	})
+	const toggle = done
+		? ({id: `unread:${keyOf(entry)}`, label: 'Unread', symbol: 'xmark'} satisfies ToolbarMenuItem)
+		: ({id: `read:${keyOf(entry)}`, label: 'Read', symbol: 'checkmark'} satisfies ToolbarMenuItem)
 	return {
-		active,
+		active: options.active,
 		arc: entry.title,
 		cover: Option.getOrUndefined(entry.cover),
 		data: {
@@ -81,38 +82,29 @@ function rowOf(
 		},
 		date,
 		// A chapter newer than any opened and not opened itself.
-		fresh,
-		mark: Boolean.match(mark, {
-			onFalse: Function.constUndefined,
-			onTrue: () => {
-				const key = keyOf(entry)
-				if (!done) return {id: `read:${key}`, label: 'Read', symbol: 'checkmark'} satisfies ToolbarMenuItem
-				return {id: `unread:${key}`, label: 'Unread', symbol: 'xmark'} satisfies ToolbarMenuItem
-			}
-		}),
+		fresh: options.fresh,
+		mark: options.mark ? toggle : undefined,
 		muted: done,
 		note: pipe([date, progress?.text ?? pages], Array.filter(String.isNonEmpty), Array.join(' · ')),
 		number: `${entry.number}`,
 		progress,
 		// How far into the chapter the saved page is: none before it was opened, all of it once read.
-		ratio: Boolean.match(done, {onFalse: () => progress?.ratio ?? 0, onTrue: Function.constant(1)}),
+		ratio: done ? 1 : (progress?.ratio ?? 0),
 		series: entry.series,
-		state: Boolean.match(done, {
-			onFalse: () =>
-				Option.match(Option.fromUndefinedOr(progress), {
+		state: done
+			? 'Read'
+			: Option.match(Option.fromUndefinedOr(progress), {
 					onNone: () => `${entry.pageCount} pages`,
 					onSome: point => `Page ${String.replace(point.text, '/', ' of ')}`
-				}),
-			onTrue: Function.constant('Read')
-		})
+				})
 	}
 }
 
 export type ChapterRow = ReturnType<typeof rowOf>
 
 export type Selection = {
-	readonly current?: ChapterNumber
 	readonly canMark?: boolean
+	readonly current?: ChapterNumber
 	readonly places: Places
 	readonly positions: Progress['positions']
 }
@@ -160,11 +152,7 @@ function canMark(chapter: ChapterEntry, state: Selection) {
 }
 
 export function markTurn(library: Library, places: Places, progress: Progress, id: string) {
-	const prefix = pipe(
-		id,
-		String.startsWith('unread:'),
-		Boolean.match({onFalse: Function.constant('read:'), onTrue: Function.constant('unread:')})
-	)
+	const prefix = String.startsWith(id, 'unread:') ? 'unread:' : 'read:'
 	if (!String.startsWith(id, prefix)) return undefined
 	const key = ChapterKey.make(String.slice(id, prefix.length))
 	const chapter = Option.getOrUndefined(HashMap.get(library.entries, key))
@@ -176,12 +164,7 @@ export function markTurn(library: Library, places: Places, progress: Progress, i
 	return {
 		base: {epoch: progress.epoch, version: point?.version ?? 0},
 		mark: true,
-		position: {
-			done,
-			number: chapter.number,
-			page: Boolean.match(done, {onFalse: Function.constant(0), onTrue: () => chapter.pageCount - 1}),
-			series: chapter.series
-		}
+		position: {done, number: chapter.number, page: done ? chapter.pageCount - 1 : 0, series: chapter.series}
 	} satisfies ReadingTurn
 }
 
@@ -217,7 +200,7 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 		) {
 			if (Option.getOrUndefined(positionOf(chapter, previous)) === Option.getOrUndefined(progress)) return cached
 		}
-		return rowOf(chapter, now, progress, active, mark, fresh)
+		return rowOf(chapter, now, progress, {active, fresh, mark})
 	})
 	cachedRows.set(entries, {...saved, now, rows})
 	return rows
@@ -235,7 +218,7 @@ export function placeOf(library: Library, series: Series, saved: Selection, numb
 			const page = Number.min(position.page + 1, chapter.pageCount)
 			return {
 				count: chapter.pageCount,
-				fill: Boolean.match(position.done, {onFalse: () => page / chapter.pageCount, onTrue: Function.constant(1)}),
+				fill: position.done ? 1 : page / chapter.pageCount,
 				number: chapter.number,
 				page
 			}

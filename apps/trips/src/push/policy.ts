@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Number, Option, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, String, pipe} from 'effect'
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
@@ -22,7 +22,7 @@ import {
 } from '#flights/shared.ts'
 import {boardsAt, changeOf, delayOf, landingDelayOf} from '#journey/shared.ts'
 
-export type Alert = {body: string; title: string; category: AlertCategory; value?: string}
+export type Alert = {body: string; category: AlertCategory; title: string; value?: string}
 
 export type AlertContext = {flights: FlightList; travel: readonly TravelTime[]}
 
@@ -51,7 +51,7 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 	const fresh = Option.filter(flight.live, () => !stale)
 	const left = Option.exists(flight.live, report => report.state !== 'scheduled')
 	// Once it left, the departure's delay is history. The landing's steps are told apart from the departure's.
-	const delay = Boolean.match(left, {onFalse: () => delayOf(flight), onTrue: () => landingDelayOf(flight)})
+	const delay = left ? landingDelayOf(flight) : delayOf(flight)
 	const delayBand = delayStep(delay)
 	const train = flight.mode === 'train'
 
@@ -88,16 +88,12 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 				Option.map(
 					() =>
 						({
-							body: Boolean.match(left, {
-								onFalse: () => `Now departs ${clockIn(departureOf(flight), flight.from.timeZone)}`,
-								onTrue: () => `Now arrives ${arrivalClockOf(flight)}`
-							}),
+							body: left
+								? `Now arrives ${arrivalClockOf(flight)}`
+								: `Now departs ${clockIn(departureOf(flight), flight.from.timeZone)}`,
 							category: 'delay',
-							title: Boolean.match(left, {
-								onFalse: () => `${title} is ${delay} min late`,
-								onTrue: () => `${title} arrives ${delay} min late`
-							}),
-							value: Boolean.match(left, {onFalse: () => `${delayBand}`, onTrue: () => `lands ${delayBand}`})
+							title: left ? `${title} arrives ${delay} min late` : `${title} is ${delay} min late`,
+							value: left ? `lands ${delayBand}` : `${delayBand}`
 						}) satisfies Alert
 				)
 			),
@@ -157,10 +153,10 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 									labelled(postOf(flight), gateAt(flight, now).current)
 								]),
 								category: 'connection',
-								title: Boolean.match(change > 0, {
-									onFalse: () => `${titleOf(flight)} may leave before ${titleOf(feeder)} lands`,
-									onTrue: () => `${change} min to change for ${titleOf(flight)}`
-								}),
+								title:
+									change > 0
+										? `${change} min to change for ${titleOf(flight)}`
+										: `${titleOf(flight)} may leave before ${titleOf(feeder)} lands`,
 								value: `${Math.floor(change / 15) * 15}`
 							},
 							() => change < 60 || change <= booked - 15

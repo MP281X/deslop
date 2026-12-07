@@ -39,8 +39,7 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 	yield* Effect.annotateCurrentSpan({command, 'command.arguments': args.length})
 	const process = yield* ChildProcess.make(command, args, {stderr: 'pipe', stdout: 'pipe'})
 	function text(stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, name: string) {
-		return pipe(
-			stream,
+		return stream.pipe(
 			Stream.limitBytes<PlatformError.PlatformError | AppError, never>(ByteSize.mebibytes(4), () =>
 				Stream.fail(AppError.make({message: `${command} wrote more than 4 MiB of ${name}`}))
 			),
@@ -62,7 +61,7 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 }, Effect.scoped)
 
 // The app's native tools ship zstd-compressed in its `bin/`; the first use of a release unpacks one into the data directory.
-const tool = Effect.fn('ToolPath.resolve')(function* (name: string) {
+const tool = Effect.fnUntraced(function* (name: string) {
 	yield* Effect.annotateCurrentSpan('tool', name)
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path

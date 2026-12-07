@@ -1,7 +1,5 @@
 import {
 	Array,
-	Boolean,
-	Clock,
 	Context,
 	DateTime,
 	Duration,
@@ -28,7 +26,7 @@ import {Color, PresenceError, Visitor, VisitorId} from '#presence/contract.ts'
 import type {GuestKey, JoinVisitor, MoveVisitor, Scene, Visitors} from '#presence/contract.ts'
 
 // The least time between two of a socket's moves: a cursor moves 20 times a second.
-const MOVE_SPACING = 50
+const MOVE_SPACING = Duration.millis(50)
 
 const SERVER_BOTS = [
 	{
@@ -69,7 +67,7 @@ export class Presence extends Context.Service<
 			const start = yield* DateTime.now
 			const random = yield* SecureRandom.SecureRandom
 			// At most 128 visitors and 256 joined sockets; each socket owns one cursor identity and its own move budget.
-			const connections = MutableHashMap.empty<number, {id: VisitorId; last: number}>()
+			const connections = MutableHashMap.empty<number, {id: VisitorId; last: Option.Option<DateTime.Utc>}>()
 			// One cursor per guest key; a visitor remains until its last tab closes.
 			const room = yield* SubscriptionRef.make<{
 				bots: Visitors
@@ -99,11 +97,10 @@ export class Presence extends Context.Service<
 				Schedule.spaced('55 millis')
 			)
 			// One untraced timer for the room, interrupted as soon as the last tab leaves.
-			yield* pipe(
-				SubscriptionRef.changes(room),
+			yield* SubscriptionRef.changes(room).pipe(
 				Stream.map(scene => !Array.isReadonlyArrayEmpty(scene.visitors)),
 				Stream.changes,
-				Stream.switchMap(occupied => Boolean.match(occupied, {onFalse: () => Stream.empty, onTrue: () => wander})),
+				Stream.switchMap(occupied => (occupied ? wander : Stream.empty)),
 				Stream.runForEach(bots =>
 					SubscriptionRef.updateSome(room, scene => {
 						if (Array.isReadonlyArrayEmpty(scene.visitors)) return Option.none()
@@ -112,8 +109,7 @@ export class Presence extends Context.Service<
 				),
 				Effect.forkScoped
 			)
-			yield* pipe(
-				SubscriptionRef.changes(room),
+			yield* SubscriptionRef.changes(room).pipe(
 				Stream.map(scene => ({bots: scene.bots, visitors: scene.visitors})),
 				// A second tab of a present guest changes no cursor.
 				Stream.changesWith((previous, next) => previous.bots === next.bots && previous.visitors === next.visitors),
@@ -127,11 +123,11 @@ export class Presence extends Context.Service<
 			const admit = Effect.fnUntraced(function* (connection: number) {
 				const joined = Option.getOrUndefined(MutableHashMap.get(connections, connection))
 				if (joined === undefined) return yield* PresenceError.make({message: 'Join the room first'})
-				const now = yield* Clock.currentTimeMillis
-				if (now - joined.last < MOVE_SPACING) {
+				const now = yield* DateTime.now
+				if (Option.exists(joined.last, last => pipe(last, DateTime.distance(now), Duration.isLessThan(MOVE_SPACING)))) {
 					return yield* PresenceError.make({message: 'Cursor changes are arriving too fast'})
 				}
-				joined.last = now
+				joined.last = Option.some(now)
 				return joined.id
 			})
 
@@ -158,7 +154,7 @@ export class Presence extends Context.Service<
 												return [Option.none(), scene]
 											}
 											const id = Option.match(guest, {onNone: () => fresh, onSome: present => present.id})
-											MutableHashMap.set(connections, connection, {id, last: -Infinity})
+											MutableHashMap.set(connections, connection, {id, last: Option.none()})
 											return [
 												Option.some(id),
 												{
@@ -173,14 +169,12 @@ export class Presence extends Context.Service<
 															})
 														}
 													},
-													visitors: Boolean.match(Option.isNone(guest), {
-														onFalse: () => scene.visitors,
-														onTrue: () =>
-															Array.append(
+													visitors: Option.isNone(guest)
+														? Array.append(
 																scene.visitors,
 																Visitor.make({color: payload.color, id, name: payload.name, x: 0.5, y: 0.5})
 															)
-													})
+														: scene.visitors
 												}
 											]
 										}),
@@ -196,10 +190,7 @@ export class Presence extends Context.Service<
 													}
 													const visitors = Array.filter(scene.visitors, Predicate.not(visitorWithId(id)))
 													return {
-														bots: Boolean.match(Array.isReadonlyArrayEmpty(visitors), {
-															onFalse: () => scene.bots,
-															onTrue: () => []
-														}),
+														bots: Array.isReadonlyArrayEmpty(visitors) ? [] : scene.bots,
 														guests: Record.remove(scene.guests, payload.key),
 														visitors
 													}
@@ -212,8 +203,7 @@ export class Presence extends Context.Service<
 										onSome: id =>
 											Effect.as(
 												Effect.annotateCurrentSpan('visitorId', id),
-												pipe(
-													SubscriptionRef.changes(published),
+												SubscriptionRef.changes(published).pipe(
 													Stream.map(scene => ({...scene, own: id})),
 													Stream.buffer({capacity: 1, strategy: 'sliding'})
 												)
@@ -225,8 +215,8 @@ export class Presence extends Context.Service<
 						'Presence.join',
 						{attributes: {'rpc.stream': true}}
 					),
-				// oxlint-disable-next-line @deslop/coding-standards/service-method-span -- Anyone may send 20 moves a second per socket, and a span each would flood Scope as RPC spans did before #255; the join's span records the visit.
-				move: Effect.fnUntraced(function* (payload, connection) {
+				// Anyone may send 20 moves a second per socket, so the span stays unsampled and never reaches Scope; the join's span records the visit.
+				move: Effect.fn('Presence.move', {sampled: false})(function* (payload, connection) {
 					const id = yield* admit(connection)
 					yield* SubscriptionRef.updateSome(room, scene => {
 						const index = Option.getOrUndefined(Array.findFirstIndex(scene.visitors, visitorWithId(id)))

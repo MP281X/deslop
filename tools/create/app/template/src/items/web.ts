@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -8,17 +8,7 @@ import type {webComponents} from '@deslop/components/web/components'
 
 import type {ItemsScreen} from '#app'
 
-import {
-	Shown,
-	addSheet,
-	addToolbar,
-	itemHeading,
-	paneRead,
-	problemsOf,
-	rowsShown,
-	shownDetail,
-	titleField
-} from './screen.ts'
+import {Shown, addSheet, addToolbar, itemHeading, paneRead, problemsOf, shownDetail, titleField} from './screen.ts'
 
 // The items screen drawn for the web: its sheet keeps Cancel and Add as buttons.
 export function Workspace(host: Html.H<never>, screen: ItemsScreen, ui: ReturnType<typeof webComponents<never>>) {
@@ -36,12 +26,14 @@ export function Workspace(host: Html.H<never>, screen: ItemsScreen, ui: ReturnTy
 		}),
 		list: {
 			empty: ui.notice(host, 'No items'),
-			rows: Option.getOrUndefined(
+			rows: pipe(
+				screen.list,
+				Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 				Option.map(
-					rowsShown(screen.list),
 					items => (active: Selection['id']) =>
 						Array.map(items, item => ui.row(host, {active: item.id === active, item, select: screen.selection.select}))
-				)
+				),
+				Option.getOrUndefined
 			),
 			state: read,
 			title: 'Items',

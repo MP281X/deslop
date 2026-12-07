@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Boolean, Function, Option} from 'effect'
+import {Option} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import type {View} from 'effect/ui'
@@ -49,11 +49,7 @@ function framed(drawing: Drawing, toolbar?: ToolbarOptions) {
 										drawing.system
 											.RNHost<never>()
 											.children(host.view.style({flex: 1}).prop('collapsable', false).children(options.content)),
-										withoutAccount(toolbar),
-										'bottomBar',
-										undefined,
-										undefined,
-										profile
+										{profile, toolbar: withoutAccount(toolbar)}
 									)
 								)
 						),
@@ -86,7 +82,7 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 		// The icon opens the home again, as it opened this list from it.
 		duoRail: {choose: screen.toolbar.choose, icon: {id: 'requests', label: 'Requests', source: marks.auth}},
 		hideInitialPlaceholder: screen.hideInitialPlaceholder,
-		refresh: pulling(screen.pull, screen.pulling)
+		refresh: pulling(screen.pull, {busy: screen.pulling})
 	}
 	// A member's whole screen is their own browser sessions.
 	if (screen.kind === 'sessions') {
@@ -116,12 +112,12 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 				drawing,
 				drawing.ui,
 				screen,
-				withoutColdPlaceholders(found, screen.hideInitialPlaceholder && screen.loading)
+				withoutColdPlaceholders(found, {cold: screen.hideInitialPlaceholder && screen.loading})
 			)
 		)
 	)
 	const options = {
-		defaultId: Boolean.match(Option.isNone(detail), {onFalse: Function.constUndefined, onTrue: () => screen.id}),
+		defaultId: Option.isNone(detail) ? screen.id : undefined,
 		detail: Option.match(detail, {
 			onNone: () => {
 				if (!screen.loading || screen.selection.id === undefined) return undefined
@@ -143,21 +139,13 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 		}),
 		list: {
 			rows: () => PeopleRows(drawing, screen),
-			state: {
-				state: Boolean.match(screen.loading, {
-					onFalse: Function.constant('ready' as const),
-					onTrue: Function.constant('loading' as const)
-				})
-			},
+			state: {state: screen.loading ? ('loading' as const) : ('ready' as const)},
 			title: 'Auth',
 			toolbar: screen.toolbar,
 			top: Request(drawing, screen)
 		},
 		selection: screen.selection,
-		sheet: Boolean.match(screen.deny?.prompt !== undefined, {
-			onFalse: () => EndingSheet(drawing, screen),
-			onTrue: () => DenySheet(drawing, screen)
-		})
+		sheet: screen.deny?.prompt === undefined ? EndingSheet(drawing, screen) : DenySheet(drawing, screen)
 	} as const
 	if (screen.id === undefined) return ListDetail<never, never>(h, options, scheme, system, settings)
 	return ListDetail<never, never>(h, options, scheme, system, {

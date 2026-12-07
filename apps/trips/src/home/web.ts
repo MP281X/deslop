@@ -1,11 +1,12 @@
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {colors} from '@deslop/components/styles'
 import {systemTextColor} from '@deslop/components/system-colors'
-import {FIGURES, Notice} from '@deslop/components/web'
+import {FIGURES} from '@deslop/components/web'
 import {BoardCells, BoardNote, BoardPanel} from '@deslop/components/web/board'
+import {Notice} from '@deslop/components/web/controls'
 import {HardHeader} from '@deslop/components/web/header'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 
@@ -28,10 +29,15 @@ function Content(h: WebHost, children: View.Input<never>) {
 }
 
 // The one hard bar every screen carries: the logo opens every flight from the home or a flight, and returns to the home from the list, and the gate, seat and boarding of the leg on show, else the next one, sit beside the range, boarding giving way to the next step on the home.
-export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next?: Facts & {step?: Next['step']}) {
+export function TripsHeader(
+	h: WebHost,
+	screen: TripsScreen,
+	options: {home: boolean},
+	next?: Facts & {step?: Next['step']}
+) {
 	const logo = h.button.attr('type', 'button')
 	// Only the home names the next step; every other screen keeps the leg's boarding, or a train's departure.
-	const fact = Boolean.match(home, {onFalse: () => next?.boarding, onTrue: () => next?.step ?? next?.boarding})
+	const fact = options.home ? (next?.step ?? next?.boarding) : next?.boarding
 	return HardHeader(h, {
 		figures: [
 			{label: next?.gateLabel ?? 'Gate', value: next?.gate ?? NONE},
@@ -40,33 +46,23 @@ export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next
 		],
 		leading: screen.toolbar
 			.choose(logo, 'click', Function.constant(FLIGHTS))
-			.attr(
-				'aria-label',
-				Boolean.match(home || screen.selection.id !== undefined, {
-					onFalse: Function.constant('Overview'),
-					onTrue: Function.constant('All flights')
-				})
-			)
+			.attr('aria-label', options.home || screen.selection.id !== undefined ? 'All flights' : 'Overview')
 			.children(h.img.attrs({alt: '', src: MARK}), h.span.children('Trips')),
-		returnsHome: !home && screen.selection.id === undefined,
+		returnsHome: !options.home && screen.selection.id === undefined,
 		toolbar: screen.toolbar,
-		...Boolean.match(home, {
-			onFalse: Function.constant({}),
-			onTrue: () => ({
-				range: {
-					choose: screen.toolbar.choose,
-					items: Array.map(When.literals, when => ({
-						checked: when === screen.when,
-						id: when,
-						label: Boolean.match(when === 'upcoming', {
-							onFalse: Function.constant('Past'),
-							onTrue: Function.constant('Upcoming')
-						})
-					})),
-					label: 'Flights'
+		...(options.home
+			? {
+					range: {
+						choose: screen.toolbar.choose,
+						items: Array.map(When.literals, when => ({
+							checked: when === screen.when,
+							id: when,
+							label: when === 'upcoming' ? 'Upcoming' : 'Past'
+						})),
+						label: 'Flights'
+					}
 				}
-			})
-		})
+			: {})
 	})
 }
 
@@ -74,22 +70,21 @@ export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next
 function Segment(h: WebHost, kind: DayRow['above'], top: string) {
 	if (kind === undefined) return undefined
 	return h.span.style({
-		background: Boolean.match(kind === 'moving', {
-			onFalse: () => `repeating-linear-gradient(${colors.secondary} 0 3px, transparent 3px 6px)`,
-			onTrue: Function.constant(colors.secondary)
-		}),
+		background:
+			kind === 'moving'
+				? colors.secondary
+				: `repeating-linear-gradient(${colors.secondary} 0 3px, transparent 3px 6px)`,
 		height: '50%',
 		insetBlockStart: top,
 		insetInlineStart: '7px',
 		position: 'absolute',
-		width: Boolean.match(kind === 'moving', {onFalse: Function.constant('1.5px'), onTrue: Function.constant('2px')})
+		width: kind === 'moving' ? '2px' : '1.5px'
 	})
 }
 
 // The day as one row a step on its line, then the legs after it or the past ones as full-width link rows; the header goes above it in the page's frame.
 export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
-	const home = screen.home
-	if (home === undefined) {
+	if (screen.home === undefined) {
 		return Content(
 			h,
 			h.progress
@@ -99,24 +94,18 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 		)
 	}
 	const upcoming = screen.when === 'upcoming'
-	const shown = Boolean.match(upcoming, {onFalse: () => home.past, onTrue: () => home.later})
+	const shown = upcoming ? screen.home.later : screen.home.past
 	return Content(h, [
 		...Array.map(
 			Option.toArray(
-				Boolean.match(screen.local, {
-					onFalse: () => Option.liftPredicate('Couldn’t refresh trips', () => screen.stale),
-					onTrue: Function.constant(Option.some('Last known board · Not current'))
-				})
+				screen.local
+					? Option.some('Last known board · Not current')
+					: Option.liftPredicate('Couldn’t refresh trips', () => screen.stale)
 			),
-			text =>
-				Notice(
-					h,
-					text,
-					Boolean.match(screen.local || screen.stale, {onFalse: Function.constUndefined, onTrue: () => screen.reload})
-				)
+			text => Notice(h, text, screen.local || screen.stale ? screen.reload : undefined)
 		),
 		upcoming &&
-			home.day !== undefined &&
+			screen.home.day !== undefined &&
 			BoardPanel(
 				h,
 				'day',
@@ -124,7 +113,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 					.style({listStyle: 'none', margin: '0', padding: '8px 0'})
 					// One step a row: its time, its place on the day's line and what happens, the steps done faded and the next one bold, now a dot on the line.
 					.children(
-						Array.map(home.day, row =>
+						Array.map(screen.home.day, row =>
 							h.li.key(row.key).children(
 								screen.selection
 									.select(RowLink(h, TripsRoute.print(flightRoute(row.id))), ROW_OPEN, row.id)
@@ -141,14 +130,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 									})
 									.children(
 										h.span
-											.style({
-												...FIGURES,
-												color: colors.secondary,
-												opacity: Boolean.match(row.done, {
-													onFalse: Function.constant('1'),
-													onTrue: Function.constant('0.4')
-												})
-											})
+											.style({...FIGURES, color: colors.secondary, opacity: row.done ? '0.4' : '1'})
 											.children(row.time),
 										h.span
 											.attr('aria-hidden', 'true')
@@ -157,10 +139,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 												Segment(h, row.above, '0'),
 												Segment(h, row.below, '50%'),
 												h.span.style({
-													backgroundColor: Boolean.match(row.done, {
-														onFalse: Function.constant(colors.canvas),
-														onTrue: Function.constant(colors.secondary)
-													}),
+													backgroundColor: row.done ? colors.secondary : colors.canvas,
 													border: `1.5px solid ${colors.secondary}`,
 													borderRadius: '50%',
 													boxSizing: 'border-box',
@@ -183,14 +162,8 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 											),
 										h.span
 											.style({
-												fontWeight: Boolean.match(row.current, {
-													onFalse: Function.constant('400'),
-													onTrue: Function.constant('700')
-												}),
-												opacity: Boolean.match(row.done, {
-													onFalse: Function.constant('1'),
-													onTrue: Function.constant('0.4')
-												}),
+												fontWeight: row.current ? '700' : '400',
+												opacity: row.done ? '0.4' : '1',
 												overflow: 'hidden',
 												textOverflow: 'ellipsis',
 												whiteSpace: 'nowrap'
@@ -201,7 +174,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 						)
 					)
 			),
-		upcoming && home.day === undefined && BoardNote(h, 'upcoming', 'No upcoming trips'),
+		upcoming && screen.home.day === undefined && BoardNote(h, 'upcoming', 'No upcoming trips'),
 		!upcoming && Array.isReadonlyArrayEmpty(shown) && BoardNote(h, 'past', 'No past trips'),
 		BoardCells(
 			h,

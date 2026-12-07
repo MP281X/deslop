@@ -1,4 +1,4 @@
-import {Effect, Filter, Function, MutableRef, Option, Queue, Schema, Semaphore, Stream, pipe} from 'effect'
+import {Effect, Filter, Function, MutableRef, Option, Queue, Schema, Semaphore, Stream} from 'effect'
 
 import {Alert, AppState} from 'react-native'
 
@@ -75,18 +75,19 @@ export function clipboardOffers<A, E>(
 		}
 	}
 	return (generation, active) =>
-		pipe(
-			foreground,
+		foreground.pipe(
 			Stream.mapEffect(() =>
 				Effect.catch(
 					modal.withPermit(
 						Effect.gen(function* () {
 							if (AppState.currentState !== 'active' || !active()) return Option.none()
-							const checked = yield* inspectClipboard(offer, active, MutableRef.get(previous) !== generation)
+							const checked = yield* inspectClipboard(offer, active, {
+								accountChanged: MutableRef.get(previous) !== generation
+							})
 							if (active()) MutableRef.set(previous, generation)
 							// Check once more on this wake if the user replaced the offered copy.
 							if (checked.changed) {
-								return Option.fromUndefinedOr((yield* inspectClipboard(offer, active, false)).result)
+								return Option.fromUndefinedOr((yield* inspectClipboard(offer, active, {accountChanged: false})).result)
 							}
 							return Option.fromUndefinedOr(checked.result)
 						})

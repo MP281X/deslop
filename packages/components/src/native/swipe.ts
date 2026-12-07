@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, Schema, pipe} from 'effect'
+import {Array, Option, Schema, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
@@ -38,16 +38,19 @@ export function Row<M, R>(
 				.prop('alignment', 'leading')
 				.prop('spacing', 3)
 				.children(
-					item.overline !== undefined &&
-						ui
-							.Stack<M>()
-							.children(
-								options.logo !== undefined &&
-									ui.sourceImage<M>(options.logo, [{$type: 'frame', height: 14, width: 14}]),
-								systemText<M>(ui, item.overline.text, 'caption'),
-								ui.Spacer<M>(),
-								item.overline.time !== undefined && systemText<M>(ui, item.overline.time, 'caption')
-							),
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(item.overline), overline =>
+							ui
+								.Stack<M>()
+								.children(
+									options.logo !== undefined &&
+										ui.sourceImage<M>(options.logo, [{$type: 'frame', height: 14, width: 14}]),
+									systemText<M>(ui, overline.text, 'caption'),
+									ui.Spacer<M>(),
+									overline.time !== undefined && systemText<M>(ui, overline.time, 'caption')
+								)
+						)
+					),
 					ui.Stack<M>().children(
 						item.problem !== undefined &&
 							ui
@@ -71,11 +74,7 @@ export function Row<M, R>(
 							.Text<M>()
 							.prop('text', item.problem?.reason ?? item.line)
 							.prop('modifiers', [
-								{
-									$type: 'font',
-									textStyle: 'subheadline',
-									...Boolean.match(options.mono === true, {onFalse: () => ({}), onTrue: () => ({design: 'monospaced'})})
-								},
+								{$type: 'font', textStyle: 'subheadline', ...(options.mono === true ? {design: 'monospaced'} : {})},
 								...pipe(
 									options.lineTone,
 									Option.fromUndefinedOr,
@@ -101,17 +100,10 @@ export function Row<M, R>(
 					])
 		)
 	if (placement === 'list' || placement === 'menu') return label
-	return systemRow(
-		h,
-		ui,
-		label,
-		options,
-		false,
-		Boolean.match(placement === 'leading', {
-			onFalse: Function.constant('trailing'),
-			onTrue: Function.constant('leading')
-		}),
-		hue,
+	return systemRow(h, ui, label, options, {
+		accent: hue,
+		edge: placement === 'leading' ? 'leading' : 'trailing',
+		inList: false,
 		preview
-	)
+	})
 }

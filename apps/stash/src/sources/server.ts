@@ -1,4 +1,4 @@
-import {Array, Boolean, Context, Effect, Function, Layer, Option, Ref, Result, Schema, String, flow, pipe} from 'effect'
+import {Array, Context, Effect, Function, Layer, Option, Ref, Result, Schema, String, flow, pipe} from 'effect'
 
 import {load} from 'cheerio'
 import {Dns} from 'effect/net'
@@ -34,8 +34,7 @@ function whole<A extends FxPost>(post: A) {
 	) {
 		return Effect.succeed(post)
 	}
-	return pipe(
-		fx(FxStatus, `status/${post.id}`),
+	return fx(FxStatus, `status/${post.id}`).pipe(
 		Effect.map(found => ({...post, ...found.status})),
 		Effect.catch(error => Effect.as(Effect.logWarning('The article body was not read', error), post))
 	)
@@ -93,7 +92,7 @@ const tikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 // TikTok answers some exits with a login page instead of the post.
 const retriedTikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 	return yield* Effect.retry(tikTokPhotos(url), {
-		times: Boolean.match(Option.isSome(yield* Exit), {onFalse: Function.constant(0), onTrue: Function.constant(2)}),
+		times: Option.isSome(yield* Exit) ? 2 : 0,
 		while: error => error.reason === 'UnreadablePhoto'
 	})
 })
@@ -117,8 +116,7 @@ const reader = Effect.fnUntraced(function* (url: URL, captured: URL) {
 
 const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 	const last = yield* Ref.make(url)
-	const loaded = yield* pipe(
-		follow(url, page, 0, target => Ref.set(last, target)),
+	const loaded = yield* follow(url, page, 0, target => Ref.set(last, target)).pipe(
 		Effect.filterOrFail(
 			found => !CHALLENGE.test(found.body),
 			() => NotesError.make({message: 'The site answered with a bot check.'})
@@ -140,11 +138,8 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 				Option.match({
 					onNone: () => reader(found.url, captured),
 					onSome: extraction =>
-						Boolean.match(String.length(extraction.text) * 40 < String.length(found.body), {
-							onFalse: () => Effect.succeed(extraction),
-							onTrue: () =>
-								pipe(
-									reader(found.url, captured),
+						String.length(extraction.text) * 40 < String.length(found.body)
+							? reader(found.url, captured).pipe(
 									Effect.tapError(error =>
 										Effect.logWarning('The rendered article could not be read; keeping its extracted text', error)
 									),
@@ -156,7 +151,7 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 										})
 									)
 								)
-						})
+							: Effect.succeed(extraction)
 				})
 			)
 		}
@@ -165,8 +160,8 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 
 const xPlan = Effect.fnUntraced(function* (url: URL) {
 	const id = yield* pipe(
-		String.match(url.pathname, /\/status\/(\d+)/u),
-		Option.flatMap(match => Array.get(match, 1)),
+		String.match(url.pathname, /\/status\/(?<id>\d+)/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['id'])),
 		Effect.fromOption,
 		Effect.mapError(() => NotesError.make({message: 'The link names no post.'}))
 	)
@@ -183,8 +178,7 @@ const xThread = Effect.fnUntraced(function* (url: URL) {
 		yield* Effect.forEach(
 			plan.posts,
 			linkedId =>
-				pipe(
-					Effect.map(fx(FxStatus, `status/${linkedId}`), found => found.status),
+				Effect.map(fx(FxStatus, `status/${linkedId}`), found => found.status).pipe(
 					Effect.tapError(error => Effect.logWarning('The linked post was not read', error)),
 					Effect.option
 				),
@@ -232,7 +226,7 @@ export class Sources extends Context.Service<
 							)
 						}
 						const chosen = new URL(captured)
-						const target = Boolean.match(url.origin === chosen.origin, {onFalse: () => url, onTrue: () => chosen})
+						const target = url.origin === chosen.origin ? chosen : url
 						if (url.hostname === 'github.com') {
 							return yield* Effect.catchTag(gitHub(url), 'NotesError', () => readPage(target, chosen))
 						}

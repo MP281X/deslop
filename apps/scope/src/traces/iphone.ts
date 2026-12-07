@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Number, Option, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {palettes} from '@deslop/components/styles'
@@ -50,18 +50,22 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 	const detailWidth = Number.max(1, (layout.width - 72) * 0.53)
 	const selectedId = Option.liftPredicate(layout.active, () => screen.inspecting)
 
-	function text(label: string, size: number, color: string, figures = false, numberWidth?: number) {
+	function text(
+		label: string,
+		size: number,
+		color: string,
+		options: {readonly figures: boolean; readonly width?: number}
+	) {
 		return system
 			.Text<never>()
 			.prop('text', label)
 			.prop('modifiers', [
 				{$type: 'font', size},
-				...Boolean.match(figures, {onFalse: Array.empty, onTrue: () => [{$type: 'monospacedDigit'}]}),
+				...(options.figures ? [{$type: 'monospacedDigit'}] : Array.empty()),
 				{$type: 'lineLimit', limit: 1},
-				...Boolean.match(numberWidth !== undefined, {
-					onFalse: Array.empty,
-					onTrue: () => [{$type: 'frame', alignment: 'trailing', width: numberWidth}]
-				}),
+				...(options.width === undefined
+					? Array.empty()
+					: [{$type: 'frame', alignment: 'trailing', width: options.width}]),
 				{$type: 'foregroundStyle', style: {color, type: 'color'}}
 			])
 	}
@@ -103,9 +107,9 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 									.prop('spacing', 8)
 									.children(
 										row.app !== undefined && appTile(system, surface.scheme, row.app, surface.apps),
-										text(row.label, 15, palette.ink),
+										text(row.label, 15, palette.ink, {figures: false}),
 										system.Spacer<never>(),
-										row.caption !== undefined && text(row.caption, 12, palette.secondary, true)
+										row.caption !== undefined && text(row.caption, 12, palette.secondary, {figures: true})
 									)
 							),
 					Scale: row => {
@@ -114,11 +118,11 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 								.Stack<never>()
 								.prop('spacing', 0)
 								.children(
-									text(unit.show(row.start), 11, palette.secondary, true),
+									text(unit.show(row.start), 11, palette.secondary, {figures: true}),
 									system.Spacer<never>().prop('minLength', 0),
-									text(unit.show(row.end), 11, palette.secondary, true)
+									text(unit.show(row.end), 11, palette.secondary, {figures: true})
 								),
-							flat && text(unit.show((row.start + row.end) / 2), 11, palette.secondary, true)
+							flat && text(unit.show((row.start + row.end) / 2), 11, palette.secondary, {figures: true})
 						)
 						return system
 							.Stack<never>()
@@ -128,28 +132,20 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 							.children(
 								flat && system.Spacer<never>().prop('minLength', 0),
 								ticks.prop('modifiers', [
-									Boolean.match(flat, {
-										onFalse: () => ({$type: 'frame', maxWidth: 10_000, minWidth: 0}),
-										onTrue: () => ({$type: 'frame', width: detailWidth})
-									})
+									flat ? {$type: 'frame', width: detailWidth} : {$type: 'frame', maxWidth: 10_000, minWidth: 0}
 								]),
-								text(unit.label, 11, palette.secondary, true, 64)
+								text(unit.label, 11, palette.secondary, {figures: true, width: 64})
 							)
 					},
 					Track: row => {
 						const fill = appColor(surface.scheme, row.app, surface.apps)
-						const length = Boolean.match(row.wide, {onFalse: () => detailWidth, onTrue: () => layout.width})
+						const length = row.wide ? layout.width : detailWidth
 						const track = system
 							.Layer<never>()
 							.prop('alignment', 'leading')
 							.prop('modifiers', [{$type: 'accessibilityHidden', hidden: true}])
 							.children(
-								rule(
-									Boolean.match(row.wide, {onFalse: () => length, onTrue: Function.constUndefined}),
-									5,
-									palette.raised,
-									2.5
-								),
+								rule(row.wide ? undefined : length, 5, palette.raised, 2.5),
 								system
 									.Slot<never>()
 									.prop('name', 'content')
@@ -180,17 +176,16 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 							.prop('modifiers', [
 								...rowFrame(row),
 								{$type: 'contentShape', shape: 'rectangle'},
-								...Boolean.match(active, {
-									onFalse: Array.empty,
-									onTrue: () => [
-										{
-											$type: 'background',
-											cornerRadius: 6,
-											shape: 'roundedRectangle',
-											style: {color: palette.raised, type: 'color'}
-										}
-									]
-								})
+								...(active
+									? [
+											{
+												$type: 'background',
+												cornerRadius: 6,
+												shape: 'roundedRectangle',
+												style: {color: palette.raised, type: 'color'}
+											}
+										]
+									: Array.empty())
 							])
 							.children(
 								system
@@ -204,14 +199,10 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 												.prop('color', palette.error)
 												.prop('size', 12)
 												.prop('systemName', 'exclamationmark.circle'),
-										text(
-											row.label,
-											Boolean.match(row.wide, {onFalse: Function.constant(13), onTrue: Function.constant(15)}),
-											palette.ink
-										),
+										text(row.label, row.wide ? 15 : 13, palette.ink, {figures: false}),
 										system.Spacer<never>().prop('minLength', 0),
 										!row.wide && track,
-										text(unit.show(row.ms), 12, palette.secondary, true, 64)
+										text(unit.show(row.ms), 12, palette.secondary, {figures: true, width: 64})
 									),
 								row.wide && track,
 								Option.getOrUndefined(
@@ -234,10 +225,7 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 							.prop('modifiers', [
 								{$type: 'buttonStyle', style: 'plain'},
 								{$type: 'accessibilityLabel', label: spanLabel(row.span, value, message, row.side)},
-								...Boolean.match(active, {
-									onFalse: Array.empty,
-									onTrue: () => [{$type: 'accessibilityAddTraits', traits: ['isSelected']}]
-								})
+								...(active ? [{$type: 'accessibilityAddTraits', traits: ['isSelected']}] : Array.empty())
 							])
 							.children(content)
 					}

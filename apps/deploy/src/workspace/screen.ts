@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Equal, Function, Option, Predicate, String, pipe, Schema} from 'effect'
+import {Array, DateTime, Equal, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
@@ -7,7 +7,7 @@ import type {Absent, PaneRead, Press, ToolbarAction} from '@deslop/components/mo
 import {SelectionMotion} from '@deslop/components/navigation'
 import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
-import {timeFrameDuration, DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_DURATIONS, DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
 
@@ -88,13 +88,9 @@ export const Message = UiSchema.TaggedEnum({
 	Services: {}
 })
 
-function liveRequest(ack: Acknowledgment, now: DateTime.Utc) {
-	return DateTime.isLessThan(now, ack.until)
-}
-
 export function acknowledge(previous: readonly Acknowledgment[], requested: Requested, now: DateTime.Utc) {
 	return [
-		...Array.filter(previous, ack => ack.id !== requested.id && liveRequest(ack, now)),
+		...Array.filter(previous, ack => ack.id !== requested.id && DateTime.isLessThan(now, ack.until)),
 		{...requested, until: DateTime.add(now, {seconds: 8})}
 	]
 }
@@ -110,24 +106,16 @@ export function listRead(screen: {
 	if (screen.listStatus === undefined) return {state: 'ready'} satisfies PaneRead
 	return {
 		retry: screen.retry,
-		state: Boolean.match(screen.inventoryFailed, {
-			onFalse: Function.constant('stale'),
-			onTrue: Function.constant('failed')
-		}),
+		state: screen.inventoryFailed ? 'failed' : 'stale',
 		text: screen.listStatus
 	} satisfies PaneRead
-}
-
-export function operationError(error: unknown) {
-	if (Predicate.isError(error)) return error.message
-	return String.String(error)
 }
 
 export function execute(operation: Operation, requested?: Requested) {
 	return pipe(
 		Execute.make({operation}),
 		Command.match({
-			onFailure: error => Message.OperationFailed({error: operationError(error)}),
+			onFailure: error => Message.OperationFailed({error: error.message}),
 			onSuccess: () => Message.OperationDone({requested: Option.fromUndefinedOr(requested)})
 		})
 	)
@@ -156,7 +144,7 @@ export function selectHistory(
 	},
 	route: DeployRoute,
 	inventory: InventoryRead,
-	implicitDetailVisible: boolean
+	layout: {readonly implicitDetailVisible: boolean}
 ) {
 	const rows = rowsOf(inventory)
 	const defaultApp = pipe(
@@ -171,24 +159,19 @@ export function selectHistory(
 		)
 	)
 	const target = appOf(route) ?? Option.getOrUndefined(defaultApp)
-	const effectiveApp = Boolean.match(routeDepth(route) !== undefined && (implicitDetailVisible || isDetail(route)), {
-		onFalse: Option.none,
-		onTrue: () =>
-			pipe(
-				rows,
-				Array.findFirst(row => row.item.id === target),
-				Option.flatMap(row => ownerOf(row.item))
-			)
-	})
+	const effectiveApp =
+		routeDepth(route) !== undefined && (layout.implicitDetailVisible || isDetail(route))
+			? pipe(
+					rows,
+					Array.findFirst(row => row.item.id === target),
+					Option.flatMap(row => ownerOf(row.item))
+				)
+			: Option.none()
 	return {
-		appHistory: pipe(
-			current.effectiveApp,
-			Equal.equals(effectiveApp),
-			Boolean.match({onFalse: () => AsyncResult.initial(), onTrue: () => current.appHistory})
-		),
+		appHistory: Equal.equals(current.effectiveApp, effectiveApp) ? current.appHistory : AsyncResult.initial(),
 		defaultApp,
 		effectiveApp,
-		implicitDetailVisible,
+		implicitDetailVisible: layout.implicitDetailVisible,
 		inventory
 	}
 }
@@ -197,10 +180,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const snapshot = Option.getOrUndefined(AsyncResult.value(model.inventory))
 	const read = Option.getOrUndefined(AsyncResult.value(model.metrics))
 	// While a range just chosen loads, the history of the range left stays on the board.
-	const held = Boolean.match(AsyncResult.isInitial(model.metrics), {
-		onFalse: Function.constUndefined,
-		onTrue: () => model.held
-	})
+	const held = AsyncResult.isInitial(model.metrics) ? model.held : undefined
 	const history = read ?? held?.history
 	const app = Option.getOrUndefined(AsyncResult.value(model.appHistory))
 	const rows = rowsOf(model.inventory)
@@ -220,7 +200,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	function requested(item: Row['item']) {
 		return pipe(
 			model.requested,
-			Array.findFirst(ack => model.admin && ack.id === item.id && liveRequest(ack, now)),
+			Array.findFirst(ack => model.admin && ack.id === item.id && DateTime.isLessThan(now, ack.until)),
 			Option.map(ack => ack.text),
 			Option.getOrUndefined
 		)
@@ -239,21 +219,10 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		}
 	}
 	function menu(entry: Row) {
-		return rowMenu(model.admin && !isSavedRead(model.inventory), model.executing, entry, free)
+		return rowMenu({admin: model.admin && !isSavedRead(model.inventory), pending: model.executing}, entry, free)
 	}
 	const list = Array.map(rows, entry => ({
-		...annotate(
-			listItem(
-				entry,
-				now,
-				Boolean.match(entry.item.id === row?.item.id, {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant(restart)
-				}),
-				history,
-				latest
-			)
-		),
+		...annotate(listItem(entry, now, entry.item.id === row?.item.id ? restart : undefined, history, latest)),
 		menu: menu(entry)
 	}))
 	const detail = Option.getOrUndefined(
@@ -279,27 +248,24 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 					...pipe(
 						dialog,
 						Option.liftPredicate(Dialog.isAnyOf(['Expose'])),
-						Option.map(expose => reachAction(expose, pending)),
+						Option.map(expose => reachAction(expose, {pending})),
 						Option.toArray
 					)
 				]
 				return {
 					...Dialog.match(dialog, {
-						Expose: expose => exposeSheet(model.inventory, expose, pending, actions),
-						Failure: failure => failureSheet(failure, pending, actions),
-						Logs: logs => logsSheet(logs, pending, actions)
+						Expose: expose => exposeSheet(model.inventory, expose, {pending}, actions),
+						Failure: failure => failureSheet(failure, {pending}, actions),
+						Logs: logs => logsSheet(logs, {pending}, actions)
 					}),
 					open: Option.isSome(model.dialog)
 				}
 			}),
 			Option.getOrUndefined
 		),
-		duration: timeFrameDuration(range),
+		duration: TIME_FRAME_DURATIONS[range],
 		historyLoading,
-		historyRange: Boolean.match(read === undefined, {
-			onFalse: Function.constant(range),
-			onTrue: () => held?.range ?? range
-		}),
+		historyRange: read === undefined ? (held?.range ?? range) : range,
 		historyStatus: pipe(
 			snapshot,
 			Option.fromUndefinedOr,
@@ -316,10 +282,9 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		interactiveHistory: model.interactiveHistory === true,
 		inventoryFailed: Option.contains(inventoryState, 'failed'),
 		list,
-		listStatus: Boolean.match(isSavedRead(model.inventory), {
-			onFalse: () => Option.getOrUndefined(Option.map(inventoryState, state => LIST_STATUS[state])),
-			onTrue: Function.constant(SAVED_VIEW)
-		}),
+		listStatus: isSavedRead(model.inventory)
+			? SAVED_VIEW
+			: Option.getOrUndefined(Option.map(inventoryState, state => LIST_STATUS[state])),
 		// The full inventory list, which the iPhone's rail opens from the home.
 		listed: DeployRoute.isAnyOf(['Home'])(model.route) && model.route.search.pane === 'apps',
 		load: loadAverages(history),
@@ -335,10 +300,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		rows,
 		workerMemory: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(latest), sample => ({
-				progress: Boolean.match(sample.memoryTotal > 0, {
-					onFalse: Function.constUndefined,
-					onTrue: () => (sample.memoryUsed * 100) / sample.memoryTotal
-				}),
+				progress: sample.memoryTotal > 0 ? (sample.memoryUsed * 100) / sample.memoryTotal : undefined,
 				total: gibOf(sample.memoryTotal),
 				used: gibOf(sample.memoryUsed)
 			}))

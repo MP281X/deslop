@@ -1,4 +1,17 @@
-import {Cause, Context, Effect, HashMap, MutableRef, Layer, Option, Order, Redacted, Schema, Stream, pipe} from 'effect'
+import {
+	Cause,
+	Context,
+	Effect,
+	HashMap,
+	MutableRef,
+	Layer,
+	Option,
+	Order,
+	Predicate,
+	Redacted,
+	Schema,
+	Stream
+} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -76,8 +89,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			if (snapshot.device !== undefined && Option.isNone(get(signedInAtom))) return Stream.never
 			return keepValueThroughOutages(
 				get,
-				pipe(
-					source,
+				source.pipe(
 					Stream.tap(value => remember(generation, value)),
 					Stream.tapCause(cause => {
 						if (generation !== get.once(snapshot.shell.credentials) || !isDeniedCause(cause)) return Effect.void
@@ -97,8 +109,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		(generation, catalogue) => snapshot.remember(generation, {catalogue})
 	)
 	const progressAtom = liveRead(
-		pipe(
-			Stream.unwrap(Effect.map(Client, call => call('chapters.progress', undefined))),
+		Stream.unwrap(Effect.map(Client, call => call('chapters.progress', undefined))).pipe(
 			Stream.scan(() => ({epoch: '', positions: HashMap.empty(), version: 0}) satisfies Progress, progressWith),
 			Stream.drop(1)
 		),
@@ -141,8 +152,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		progressAtom,
 		Effect.fnUntraced(function* (get, update) {
 			const context = yield* get.result(Client.runtime)
-			return yield* pipe(
-				Client,
+			return yield* Client.pipe(
 				Effect.flatMap(call => call('chapters.write', update)),
 				Effect.provideContext(context)
 			)
@@ -170,12 +180,13 @@ const makeReads = Effect.fnUntraced(function* () {
 			if (!isSignedIn(registry, generation)) {
 				return yield* AuthError.make({error: 'access_denied', message: 'The account changed'})
 			}
-			yield* pipe(
-				Client,
+			yield* Client.pipe(
 				Effect.flatMap(call => call('push.register', {bundle, kind: 'start', token: Redacted.make(token)})),
 				Effect.provideContext(context),
 				Effect.tapError(error => {
-					if (isDenied(error) && isSignedIn(registry, generation)) snapshot.shell.recheck()
+					if (Predicate.isTagged(error, 'AuthError') && isDenied(error) && isSignedIn(registry, generation)) {
+						snapshot.shell.recheck()
+					}
 					return Effect.void
 				})
 			)
@@ -184,8 +195,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		repair: Effect.fnUntraced(function* (chapter: ChapterIdentity, src: string) {
 			const registry = yield* AtomRegistry.AtomRegistry
 			yield* Effect.ignore(
-				pipe(
-					Client,
+				Client.pipe(
 					Effect.flatMap(call => call('chapters.repair', {chapter, src})),
 					Effect.provideContext(yield* AtomRegistry.getResult(registry, Client.runtime))
 				),
@@ -293,8 +303,7 @@ export function saveProgress(
 }
 
 // OPM's own part of what a host mounts on: its reads, and the commands that run on them.
-export const layerOpm = pipe(
-	Save.layer,
+export const layerOpm = Save.layer.pipe(
 	Layer.merge(RepairChapter.layer),
 	Layer.merge(RetryCatalogue.layer),
 	Layer.merge(RetryManifest.layer),

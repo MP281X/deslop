@@ -1,7 +1,9 @@
-# Coding standards
+# Lint
 
+- Each rule is its strictest useful form. A real edge case gets a next-line disable naming its one rule and why, `// oxlint-disable-next-line <rule> -- <why>`, never a weaker rule, an accepted form carved out for it or a config override. A rule that would need more than a handful of disables is wrong, not the code.
+- One way everywhere, chosen by its worst case. Standardize the idiom written out in full, never a shared helper. Rules are syntactic (oxlint's JS plugins get no type information), and every lint message names the single fix. When two ways each fit half the cases, one wins anyway. Prefer the form a rule can autofix: when two forms are close in readability and safety, the one the linter can rewrite mechanically wins; never pick a worse form only because it is fixable.
 - Each policy lives once, in the first tool that covers it: the compiler and Effect rules, then native lint rules, then a custom rule only for coverage or safe fixes they lack. Competing compiler rewrites stay off.
+- Every rule of every enabled plugin, and every Effect compiler rule, is listed on or off; an off rule carries its reason in `declined.ts`. The inventory test fails on a rule an upgrade adds until it is listed.
 - A custom rule accepts the intended forms; its accepted examples and fixes pass the whole preset, and repeated fixes reach a fixed point. Prove a replacement with the old rule's failing cases.
-- Test only custom rules. Upgrades opt into no new rules, and declined rules stay out.
-- Lint checks stay syntax-only, since Oxlint's JS plugin API exposes no TypeScript program; codebase-wide judgement is review's. Typecheck through the shared `check`, never per-package scripts.
+- Test only custom rules and the inventory. Typecheck through the shared `check`, never per-package scripts.
 - Checks ship in the preset, so consuming codebases get them too.

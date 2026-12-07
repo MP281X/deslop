@@ -10,15 +10,15 @@ import {Icon} from '#profile/view.ts'
 export type CvRows = typeof CvScreen
 
 export function cvSections<C>(draw: {
-	skill: (row: CvRows['skills'][number]) => C
-	experience: (row: CvRows['experience'][number]) => C
-	project: (row: CvRows['projects'][number]) => C
 	education: (row: CvRows['education'][number]) => C
+	experience: (row: CvRows['experience'][number]) => C
 	languages: (text: string) => C
-	skills: (label: string, rows: readonly C[]) => C
-	work: (label: string, rows: readonly C[]) => C
+	project: (row: CvRows['projects'][number]) => C
 	projects: (label: string, rows: readonly C[]) => C
+	skill: (row: CvRows['skills'][number]) => C
+	skills: (label: string, rows: readonly C[]) => C
 	studies: (label: string, rows: readonly C[]) => C
+	work: (label: string, rows: readonly C[]) => C
 }) {
 	return [
 		draw.skills('Technical Skills', Array.map(CvScreen.skills, draw.skill)),
@@ -44,7 +44,7 @@ function WebSection(h: Html.H<'Print'>, title: string, body: View.Input<'Print'>
 // ATS parsers read the PDF's text, not its layout: the title and details share a heading split by visible dots, never by a gap alone; the aside is a separate, right-aligned span.
 function Entry(
 	h: Html.H<'Print'>,
-	input: {title: string; details: string[]; aside: string; period?: boolean; body?: View.Input<'Print'>}
+	input: {aside: string; body?: View.Input<'Print'>; details: string[]; period?: boolean; title: string}
 ) {
 	return h.div
 		.key(input.title)

@@ -2,7 +2,6 @@ import type {DateTime} from 'effect'
 import {
 	Predicate,
 	Array,
-	Boolean,
 	Duration,
 	Function,
 	MutableHashMap,
@@ -18,8 +17,8 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {RowData} from '@deslop/components/model'
-import {ageOf, clockOf, durationOf} from '@deslop/runtime/shared/format'
+import type {RowData} from '@deslop/components/row'
+import {ageOf, durationOf, inZone} from '@deslop/runtime/shared/format'
 
 import type {ScopeReadFailure} from '#reads'
 
@@ -43,9 +42,9 @@ export function runRow(trace: OperationTrace, now: DateTime.Utc) {
 	const reason = Option.map(trace.failure, failure => `Failed in ${failure.span}`)
 	return {
 		id: `trace:${trace.id}`,
-		line: Option.getOrElse(reason, () => `${traceLabel(trace)} · ${clockOf(trace.start, 'second')}`),
-		...problemDot(Option.isSome(reason), Option.getOrElse(reason, Function.constant(''))),
-		title: Boolean.match(age === 'now', {onFalse: () => `${age} ago`, onTrue: Function.constant('Just now')}),
+		line: Option.getOrElse(reason, () => `${traceLabel(trace)} · ${inZone(trace.start, 'second')}`),
+		...problemDot(Option.getOrElse(reason, Function.constant('')), {failed: Option.isSome(reason)}),
+		title: age === 'now' ? 'Just now' : `${age} ago`,
 		trailing: durationOf(trace.duration)
 	} satisfies RowData
 }
@@ -56,13 +55,13 @@ export type Chart = {active?: string; duration: Duration.Duration; spans: readon
 export function detailOf(options: {
 	activeTrace: Option.Option<{id: TraceId; summary: Option.Option<OperationTrace>}>
 	chartWidth: number
+	diagnostics: DiagnosticSelection
 	failed: boolean
 	loading: boolean
 	now: DateTime.Utc
 	operation: Option.Option<string>
 	pickedSpan: Option.Option<SpanLocator>
 	read: AsyncResult.AsyncResult<TraceRead, ScopeReadFailure>
-	diagnostics: DiagnosticSelection
 }) {
 	const active = Option.getOrUndefined(options.activeTrace)
 	if (active === undefined) {
@@ -106,7 +105,7 @@ export function detailOf(options: {
 		spanLogs: logRows(options.diagnostics.span),
 		spanMissing:
 			spanRead !== undefined && Option.exists(AsyncResult.value(spanRead), DiagnosticRead.isAnyOf(['Missing'])),
-		started: Option.some(clockOf(start, 'second')),
+		started: Option.some(inZone(start, 'second')),
 		state: 'ready' as const,
 		title: pipe(
 			options.operation,
@@ -138,19 +137,15 @@ export function spanLabel(span: TraceSpan, value: string, error: Option.Option<s
 		onNone: Function.constant(''),
 		onSome: known => ` ${RUNTIME_LABELS[known]}`
 	})
-	const reason = Boolean.match(span.status === 'failed', {
-		onFalse: Function.constant(''),
-		onTrue: () =>
-			Option.match(error, {onNone: Function.constant(', failed'), onSome: message => `, failed: ${message}`})
-	})
+	const reason =
+		span.status === 'failed'
+			? Option.match(error, {onNone: Function.constant(', failed'), onSome: message => `, failed: ${message}`})
+			: ''
 	return `${span.name}, ${appName(span.service)}${runtime}, ${value} ms at ${milliseconds(Duration.toMillis(span.offsetMs))} ms${reason}`
 }
 
 export function resize(event: string, payload: unknown) {
-	const key = Boolean.match(event === 'globalEvent', {
-		onFalse: Function.constant('layout' as const),
-		onTrue: Function.constant('onGeometryChange' as const)
-	})
+	const key = event === 'globalEvent' ? ('onGeometryChange' as const) : ('layout' as const)
 	if (!Predicate.hasProperty(payload, key)) return Option.none<number>()
 	const measured = payload[key]
 	if (Predicate.hasProperty(measured, 'width') && Predicate.isNumber(measured.width)) {
@@ -159,7 +154,7 @@ export function resize(event: string, payload: unknown) {
 	return Option.none<number>()
 }
 
-type Range = {start: number; end: number}
+type Range = {end: number; start: number}
 
 type Track = typeof Track.Type
 const Track = Schema.Struct({left: Schema.Finite, width: Schema.Finite})
@@ -201,13 +196,16 @@ function rangeOf(span: TraceSpan) {
 export function unitOf(duration: Duration.Duration) {
 	const seconds = Duration.toMillis(duration) > 10_000
 	return {
-		label: Boolean.match(seconds, {onFalse: Function.constant('ms'), onTrue: Function.constant('s')}),
-		show: (ms: number) =>
-			Boolean.match(seconds, {onFalse: () => milliseconds(ms), onTrue: () => `${Number.round(ms / 1000, 1)}`})
+		label: seconds ? 's' : 'ms',
+		show: (ms: number) => (seconds ? `${Number.round(ms / 1000, 1)}` : milliseconds(ms))
 	}
 }
 
-export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Duration, flat: boolean) {
+export function timelineOf(
+	spans: readonly TraceSpan[],
+	duration: Duration.Duration,
+	options: {readonly flat: boolean}
+) {
 	const whole = {end: Duration.toMillis(duration), start: 0}
 	const sources = pipe(
 		spans,
@@ -274,18 +272,13 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 	// Display and draw the very same window. Rounding outward keeps every backend span in it.
 	const zoom = {end: Math.ceil(backend.end), start: Math.floor(backend.start)}
 	const multi = sources.length > 1
-	const summary = Boolean.match(multi, {
-		onFalse: Array.empty<TimelineRow>,
-		onTrue: () =>
-			Array.map(sources, source => {
-				const span = Boolean.match(source.server || source.rows.length !== 1, {
-					onFalse: () => source.rows[0].span,
-					onTrue: Function.constUndefined
-				})
+	const summary = multi
+		? Array.map(sources, source => {
+				const span = source.server || source.rows.length !== 1 ? undefined : source.rows[0].span
 				return TimelineRow.cases.Track.make({
 					app: source.app,
 					id: Option.match(Option.fromUndefinedOr(span), {onNone: () => source.id, onSome: spanKey}),
-					label: Boolean.match(flat, {onFalse: () => source.label, onTrue: () => source.name}),
+					label: options.flat ? source.name : source.label,
 					ms: pipe(
 						source.ranges,
 						Array.map(range => range.end - range.start),
@@ -295,75 +288,57 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 					side: source.side,
 					span,
 					tracks: Array.map(source.ranges, range => trackOf(range, whole)),
-					wide: !flat
+					wide: !options.flat
 				})
 			})
-	})
+		: Array.empty<TimelineRow>()
 	const details = Array.filter(sources, source => !multi || source.server || source.rows.length !== 1)
-	return [
-		...Boolean.match(flat, {
-			onFalse: () => [
-				TimelineRow.cases.Heading.make({
-					caption: `${spans.length} ${Boolean.match(spans.length === 1, {
-						onFalse: Function.constant('spans'),
-						onTrue: Function.constant('span')
-					})}`,
-					id: 'request',
-					label: 'Whole request'
-				}),
+	const spanWord = spans.length === 1 ? 'span' : 'spans'
+	const overview = options.flat
+		? [TimelineRow.cases.Scale.make({...whole, id: 'scale'}), ...summary]
+		: [
+				TimelineRow.cases.Heading.make({caption: `${spans.length} ${spanWord}`, id: 'request', label: 'Whole request'}),
 				...summary,
 				TimelineRow.cases.Scale.make({...whole, id: 'scale'})
-			],
-			onTrue: () => [TimelineRow.cases.Scale.make({...whole, id: 'scale'}), ...summary]
-		}),
-		...Boolean.match(multi && Array.isReadonlyArrayNonEmpty(servers), {
-			onFalse: Array.empty<TimelineRow>,
-			onTrue: () => [
-				TimelineRow.cases.Heading.make({
-					...Boolean.match(flat, {onFalse: () => ({caption: `${zoom.start}–${zoom.end} ms`}), onTrue: () => ({})}),
-					id: 'server',
-					label: 'Server detail'
-				}),
-				...Boolean.match(flat, {
-					onFalse: Array.empty<TimelineRow>,
-					onTrue: () => [TimelineRow.cases.Scale.make({...zoom, id: 'server-scale'})]
-				})
 			]
-		}),
+	const serverCaption = options.flat ? {} : {caption: `${zoom.start}–${zoom.end} ms`}
+	const serverScale = options.flat
+		? [TimelineRow.cases.Scale.make({...zoom, id: 'server-scale'})]
+		: Array.empty<TimelineRow>()
+	const serverDetail =
+		multi && Array.isReadonlyArrayNonEmpty(servers)
+			? [TimelineRow.cases.Heading.make({...serverCaption, id: 'server', label: 'Server detail'}), ...serverScale]
+			: Array.empty<TimelineRow>()
+	return [
+		...overview,
+		...serverDetail,
 		...pipe(
 			details,
 			Array.sortWith(source => source.server, Order.flip(Order.Boolean)),
 			Array.flatMap(source => {
 				const zoomed = multi && source.server
+				const scale = multi && !zoomed ? [TimelineRow.cases.Scale.make({...whole, id: `scale:${source.id}`})] : []
+				const heading = TimelineRow.cases.Heading.make({
+					app: source.app,
+					id: `heading:${source.id}`,
+					label: zoomed ? source.name : source.label
+				})
 				return [
-					...Boolean.match(flat, {
-						onFalse: () => [
-							TimelineRow.cases.Heading.make({
-								app: source.app,
-								id: `heading:${source.id}`,
-								label: Boolean.match(zoomed, {onFalse: () => source.label, onTrue: () => source.name})
-							})
-						],
-						onTrue: () =>
-							Boolean.match(multi && !zoomed, {
-								onFalse: Array.empty<TimelineRow>,
-								onTrue: () => [TimelineRow.cases.Scale.make({...whole, id: `scale:${source.id}`})]
-							})
-					}),
+					...(options.flat ? scale : [heading]),
 					...Array.map(source.rows, row =>
 						TimelineRow.cases.Track.make({
 							app: source.app,
 							id: spanKey(row.span),
-							label: Boolean.match(flat || row.depth === 0, {
-								onFalse: () => `${String.repeat(' ', Number.min(row.depth, 4))}└ ${row.span.name}`,
-								onTrue: () => row.span.name
-							}),
+							label:
+								options.flat || row.depth === 0
+									? row.span.name
+									: `${String.repeat(' ', Number.min(row.depth, 4))}└ ${row.span.name}`,
 							ms: Duration.toMillis(row.span.durationMs),
 							overview: false,
 							side: source.side,
 							span: row.span,
-							tracks: [trackOf(row.range, Boolean.match(zoomed, {onFalse: () => whole, onTrue: () => zoom}))],
-							wide: !flat && !multi
+							tracks: [trackOf(row.range, zoomed ? zoom : whole)],
+							wide: !options.flat && !multi
 						})
 					)
 				]

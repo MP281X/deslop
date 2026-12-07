@@ -4,7 +4,8 @@ import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {appFile} from '#lib/app-file.ts'
-import {importedMember, matches, memberName, resolveBinding} from '#lib/ast.ts'
+import {matches, memberName, resolveBinding} from '#lib/ast.ts'
+import {importedMember} from '#lib/imports.ts'
 
 const GROUP_OPERATIONS = [
 	'add',
@@ -72,6 +73,13 @@ export const featureRpc = defineRule({
 					{
 						'apps/scope/src/telemetry/contract.ts': `import {Rpc, RpcGroup} from 'effect/rpc'
 export const TelemetryRpcs = RpcGroup.make(Rpc.make('telemetry.watch'))`
+					}
+				],
+				rejected: [
+					{
+						'apps/scope/src/telemetry/contract.ts': `import {Rpc, RpcGroup, RpcMiddleware} from 'effect/rpc'
+class RpcAuth extends RpcMiddleware.Service<RpcAuth>()('RpcAuth') {}
+export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).middleware(RpcAuth) {}`
 					}
 				]
 			}

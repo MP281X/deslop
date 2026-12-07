@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, pipe} from 'effect'
+import {Array, pipe} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
 import {styles, workbenchStyles} from '@deslop/components/styles'
@@ -12,21 +12,14 @@ import type {BoardingPass} from './screen.ts'
 import {travelOptions} from '#flights/shared.ts'
 import {travelCaption} from '#itinerary/screen.ts'
 import type {TravelQuestion} from '#itinerary/screen.ts'
-import {COLUMN, END, START, present, when} from '#itinerary/shared.ts'
+import {COLUMN, END, START, present} from '#itinerary/shared.ts'
 import {flightRow, section, travelNotice} from '#itinerary/web.ts'
 import type {WebHost, WebLeaf, WebUi} from '#itinerary/web.ts'
 
 // An airport's code large, or a station's, with its time and the names it does not already show under it, lined up to the side it is on.
 function airport(host: WebHost, ui: WebUi, at: BoardingPass['from'], side: typeof END | typeof START) {
 	return ui.view(host, {style: {...COLUMN, ...side, flex: 1, minWidth: 0}}, [
-		ui.text(
-			host,
-			{
-				...styles.heading,
-				textAlign: Boolean.match(side === END, {onFalse: Function.constant('left'), onTrue: Function.constant('right')})
-			},
-			at.code
-		),
+		ui.text(host, {...styles.heading, textAlign: side === END ? 'right' : 'left'}, at.code),
 		ui.text(host, styles.title, at.time),
 		ui.text(
 			host,
@@ -56,9 +49,9 @@ export function timeSheet(host: WebHost, ui: WebUi, screen: TripsScreen, questio
 					.disabled(screen.pending)
 					.value(`${question.minutes ?? ''}`)
 					.children(
-						...when(question.minutes === undefined, () =>
-							host.option.key('none').attrs({disabled: '', hidden: '', value: ''}).children('Choose a time')
-						),
+						...(question.minutes === undefined
+							? [host.option.key('none').attrs({disabled: '', hidden: '', value: ''}).children('Choose a time')]
+							: []),
 						Array.map(travelOptions(question.minutes), option =>
 							host.option.key(`${option.minutes}`).attr('value', `${option.minutes}`).children(option.label)
 						)
@@ -92,26 +85,30 @@ export function boardingPassView(host: WebHost, ui: WebUi, screen: TripsScreen, 
 				...ui.facts(host, {values: day.facts}),
 				...present(pass.aircraft, name => ui.caption(host, name)),
 				...present(pass.note, note => ui.caption(host, note)),
-				...Boolean.match(pass.toAirport, {onFalse: Array.empty, onTrue: () => travelNotice(host, ui, screen)}),
-				...when(Array.isReadonlyArrayNonEmpty(pass.stops), () =>
-					section(
-						host,
-						ui,
-						'Stops',
-						Array.map(pass.stops, item => flightRow(host, ui, screen, item, {wide: false}))
-					)
-				),
+				...(pass.toAirport ? travelNotice(host, ui, screen) : Array.empty()),
+				...(Array.isReadonlyArrayNonEmpty(pass.stops)
+					? [
+							section(
+								host,
+								ui,
+								'Stops',
+								Array.map(pass.stops, item => flightRow(host, ui, screen, item, {wide: false}))
+							)
+						]
+					: []),
 				...present(pass.connection, found =>
 					section(host, ui, 'Then', [flightRow(host, ui, screen, found, {connection: true, wide: false})])
 				),
-				...when(Array.isReadonlyArrayNonEmpty(pass.travellers), () =>
-					section(
-						host,
-						ui,
-						'Travellers',
-						Array.map(pass.travellers, item => flightRow(host, ui, screen, item, {wide: false}))
-					)
-				)
+				...(Array.isReadonlyArrayNonEmpty(pass.travellers)
+					? [
+							section(
+								host,
+								ui,
+								'Travellers',
+								Array.map(pass.travellers, item => flightRow(host, ui, screen, item, {wide: false}))
+							)
+						]
+					: [])
 			)
 	]
 }

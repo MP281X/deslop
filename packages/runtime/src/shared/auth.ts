@@ -82,12 +82,12 @@ export function signInUrl(next: string) {
 	return `${new URL(next).origin}/auth/sign-in?${new URLSearchParams({next})}`
 }
 
-export function needsSignIn(error: unknown) {
-	return Schema.is(AuthError)(error) && error.error === undefined
+export function needsSignIn(error: AuthError) {
+	return error.error === undefined
 }
 
-export function isDenied(error: unknown) {
-	return Schema.is(AuthError)(error) && error.error !== 'temporarily_unavailable'
+export function isDenied(error: AuthError) {
+	return error.error !== 'temporarily_unavailable'
 }
 
 export function asAuthError(message: string) {
@@ -103,8 +103,7 @@ export function asAuthError(message: string) {
 // Only an AuthError refuses a caller; a slow, failing or unreadable answer is an outage, which clients keep retrying.
 export function outageUnlessRefused(message: string) {
 	return <A, E, R>(answer: Effect.Effect<A, E, R>) =>
-		pipe(
-			answer,
+		answer.pipe(
 			Effect.timeout('10 seconds'),
 			Effect.mapError(cause => {
 				if (Schema.is(AuthError)(cause)) return cause
@@ -114,11 +113,9 @@ export function outageUnlessRefused(message: string) {
 }
 
 // An outage keeps clients retrying instead of looking like a permanent refusal.
-export function failureOptions(error: unknown, status: number) {
-	if (Schema.is(AuthError)(error) && error.error === 'temporarily_unavailable') {
-		return {headers: {'retry-after': '5'}, status: 503}
-	}
-	if (Schema.is(AuthError)(error) && error.error === 'access_denied') return {status: 403}
+export function failureOptions(error: AuthError, status: number) {
+	if (error.error === 'temporarily_unavailable') return {headers: {'retry-after': '5'}, status: 503}
+	if (error.error === 'access_denied') return {status: 403}
 	return {status}
 }
 
@@ -127,8 +124,7 @@ const IDENTITY_LEASE = Duration.minutes(15)
 
 // Fails once Auth refuses the caller or names someone else, or stays unreachable until its last answer is fifteen minutes old, counting the time an unanswered check is in flight.
 export function recheckUser(current: Effect.Effect<User, AuthError>, found: User) {
-	return pipe(
-		current,
+	return current.pipe(
 		Effect.retry({
 			schedule: Schedule.upTo(Schedule.spaced('5 seconds'), {duration: IDENTITY_LEASE}),
 			while: error => error.error === 'temporarily_unavailable'

@@ -70,8 +70,7 @@ function* makeReader() {
 		const budget = yield* media.budget
 		const [details, stills] = yield* Effect.all(
 			[
-				pipe(
-					transcripts.read(budget, userId, url, Option.some(video)),
+				transcripts.read(budget, userId, url, Option.some(video)).pipe(
 					Effect.flatMap(found =>
 						Effect.map(
 							found.transcript(() => Effect.void),
@@ -82,8 +81,7 @@ function* makeReader() {
 						NotesError.make({cause, message: 'Stash could not hear the video.', reason: 'Unreachable'})
 					)
 				),
-				pipe(
-					media.frames(budget, video),
+				media.frames(budget, video).pipe(
 					Effect.tapError(error => Effect.logWarning('No video stills', error)),
 					Effect.orElseSucceed(Array.empty<Still>)
 				)
@@ -94,7 +92,12 @@ function* makeReader() {
 	}, Effect.scoped)
 
 	// One link through its extractor; a video is watched only for the note's own link, which is worth its time.
-	const readLink = Effect.fnUntraced(function* (userId: UserId, link: string, captured: string, watching: boolean) {
+	const readLink = Effect.fnUntraced(function* (
+		userId: UserId,
+		link: string,
+		captured: string,
+		options: {readonly watching: boolean}
+	) {
 		const extraction = yield* Effect.result(sources.extract(link, captured))
 		const watched = yield* pipe(
 			Result.match(extraction, {
@@ -104,7 +107,7 @@ function* makeReader() {
 						Option.liftPredicate(page.url, () => hasVideo(page.url) && sourceOf(page.url) !== 'X')
 					)
 			}),
-			Option.filter(() => watching),
+			Option.filter(() => options.watching),
 			Option.match({
 				onNone: () => Effect.succeedNone,
 				onSome: found =>
@@ -147,7 +150,7 @@ function* makeReader() {
 				asked.chosen,
 				(link: Linked) =>
 					pipe(
-						readLink(userId, link.url, link.url, false),
+						readLink(userId, link.url, link.url, {watching: false}),
 						timeLimit('1 minute', 'The linked page took too long.'),
 						Effect.tapError(error => Effect.logWarning('A linked page was not read', error)),
 						Effect.option
@@ -156,7 +159,7 @@ function* makeReader() {
 			)
 		)
 		return {
-			draft: Array.reduce(read, state.draft, (current, page) => section(current, page, false)),
+			draft: Array.reduce(read, state.draft, (current, page) => section(current, page, {top: false})),
 			last: pipe(
 				read,
 				Array.map(page => page.extraction.text),
@@ -178,8 +181,7 @@ function* makeReader() {
 					if (PictureSource.isAnyOf(['Made'])(picture)) {
 						return Option.some<Image>({bytes: picture.bytes, type: picture.type})
 					}
-					return yield* pipe(
-						sources.image(picture.url),
+					return yield* sources.image(picture.url).pipe(
 						Effect.retry({times: 1, while: error => error.reason === 'Unreachable'}),
 						Effect.tapError(error => Effect.logWarning('A picture was not kept', error)),
 						Effect.option
@@ -226,7 +228,7 @@ function* makeReader() {
 			note.requester,
 			link,
 			Option.getOrElse(note.openUrl, () => captureTarget(note.text) ?? link),
-			true
+			{watching: true}
 		)
 		const start = section(
 			appended(
@@ -238,7 +240,7 @@ function* makeReader() {
 				)
 			),
 			main,
-			true
+			{top: true}
 		)
 		// Two rounds: the links of the post, then the links of the pages it led to.
 		const first = yield* round(note.requester, main.extraction.title, {
@@ -260,7 +262,7 @@ function* makeReader() {
 				try: () => new URL(link)
 			})
 			return yield* fetchPictures(
-				section({markdown: '', sources: []}, yield* readLink(userId, url.href, url.href, true), true)
+				section({markdown: '', sources: []}, yield* readLink(userId, url.href, url.href, {watching: true}), {top: true})
 			)
 		}),
 		// Reads a note whole and files it; nothing of the note changes until every part has succeeded.
@@ -276,9 +278,11 @@ function* makeReader() {
 					Array.map(document.pictures, (picture, position) => ({
 						...picture,
 						label: pipe(
-							Array.fromIterable(String.matchAll(document.markdown, /!\[([^\]]*)\]\(picture:(\d+)\)/gu)),
-							Array.findFirst(match => match[2] === `${position}`),
-							Option.flatMap(match => Option.fromUndefinedOr(match[1])),
+							Array.fromIterable(
+								String.matchAll(document.markdown, /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu)
+							),
+							Array.findFirst(match => match.groups?.['position'] === `${position}`),
+							Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['label'])),
 							Option.filter(String.isNonEmpty),
 							Option.getOrElse(() => `Picture ${position + 1}`)
 						)

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, Number, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -8,15 +8,16 @@ import type {PaneLeaf} from '@deslop/components/model'
 import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 import {colors, hues} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
-import {Notice, Search} from '@deslop/components/web'
 import {BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
 import {webComponents} from '@deslop/components/web/components'
+import {Notice} from '@deslop/components/web/controls'
 import {HardHeader} from '@deslop/components/web/header'
 import type {Figure} from '@deslop/components/web/header'
 import {MirrorChart} from '@deslop/components/web/mirror'
+import {Search} from '@deslop/components/web/search'
 import {LogoTile} from '@deslop/components/web/tile'
-import {countOf} from '@deslop/runtime/shared/format'
-import {TimeFrame, timeFrameLabel} from '@deslop/runtime/shared/time'
+import {countFormat} from '@deslop/runtime/shared/format'
+import {TimeFrame, TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
@@ -94,17 +95,8 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 	const known = !screen.home.loading && !screen.failed
 	const header = Header(h, screen, {
 		figures: [
-			{
-				label: 'Saved',
-				value: Boolean.match(known, {onFalse: Function.constant('—'), onTrue: () => countOf(chart.saved)})
-			},
-			{
-				label: 'Read',
-				value: Boolean.match(known, {
-					onFalse: Function.constant('—'),
-					onTrue: () => `${Number.round(screen.home.read * 100, 0)}%`
-				})
-			}
+			{label: 'Saved', value: known ? countFormat.format(chart.saved) : '—'},
+			{label: 'Read', value: known ? `${Number.round(screen.home.read * 100, 0)}%` : '—'}
 		],
 		home: true
 	})
@@ -117,7 +109,7 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 		return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load Stash'})
 	}
 	const notices = [
-		screen.problem !== undefined && Notice(h, screen.problem),
+		...Option.toArray(Option.map(Option.fromUndefinedOr(screen.problem), text => Notice(h, text))),
 		screen.stale && Notice(h, 'Couldn’t refresh Stash', screen.retry)
 	]
 	if (screen.home.results !== undefined) {
@@ -189,7 +181,7 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 			MirrorChart(h, {
 				down: [],
 				height: 'clamp(140px, 24dvh, 360px)',
-				label: `Notes saved per slot, ${timeFrameLabel(screen.home.range)}, by tag: ${pipe(
+				label: `Notes saved per slot, ${TIME_FRAME_LABELS[screen.home.range]}, by tag: ${pipe(
 					chart.legend,
 					Array.map(entry => entry.tag),
 					Array.join(', ')
@@ -202,7 +194,7 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 			})
 		),
 		Array.isReadonlyArrayEmpty(screen.home.feed) &&
-			BoardNote(h, 'quiet', `No new rules in the ${timeFrameLabel(screen.home.range)}`),
+			BoardNote(h, 'quiet', `No new rules in the ${TIME_FRAME_LABELS[screen.home.range]}`),
 		...Array.flatMap(screen.home.feed, day =>
 			sectionRows<WebHost, WebLeaf, View.Content<never>>(
 				h,

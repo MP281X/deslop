@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, Order, String, pipe} from 'effect'
+import {Array, Option, Order, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -56,31 +56,20 @@ export type Surface = {
 // The list options the Duo's list and detail draw from.
 export type PhoneList = ListOptions<PhoneLeaf> & {readonly search?: BrowserParts | Absent}
 
-// The iPhone's list and detail on the Duo, or with no operation chosen and the list not asked for the home.
-export function NativeWorkspace(
-	host: Native.H<never>,
-	source: ScopeScreen,
-	filter: BrowserParts,
-	pose: DuoDisplayParts,
-	scheme: Scheme,
-	system: ExpoUi
-) {
-	const chart = Boolean.match(source.detail.state === 'ready', {
-		onFalse: Function.constUndefined,
-		onTrue: () => source.detail.chart
-	})
+// The surface of one pose, with the timeline of the chosen trace.
+function surfaceOf(source: ScopeScreen, filter: BrowserParts, pose: DuoDisplayParts, scheme: Scheme, system: ExpoUi) {
+	const chart = source.detail.state === 'ready' ? source.detail.chart : undefined
 	const flat = pose.display === 'inner' && !pose.halfOpen
-	const selected = Boolean.match(source.inspecting, {
-		onFalse: Option.none<TraceSpan>,
-		onTrue: () => Array.findFirst(chart?.spans ?? [], span => spanKey(span) === chart?.active)
-	})
+	const selected = source.inspecting
+		? Array.findFirst(chart?.spans ?? [], span => spanKey(span) === chart?.active)
+		: Option.none<TraceSpan>()
 	// With a span chosen on the open Duo the waterfall narrows into the list's column.
 	const narrow = Option.isSome(selected) && pose.display === 'inner'
 	const timeline = Option.match(Option.fromUndefinedOr(chart), {
 		onNone: Array.empty,
-		onSome: value => timelineOf(value.spans, value.duration, flat && !narrow)
+		onSome: value => timelineOf(value.spans, value.duration, {flat: flat && !narrow})
 	})
-	const surface = {
+	return {
 		apps: pipe(
 			source.apps,
 			Array.map(app => app.name),
@@ -96,55 +85,111 @@ export function NativeWorkspace(
 		system,
 		timeline
 	} satisfies Surface
+}
+
+// The screen as the Duo shows it: with a run list the sidebar is the screen of an operation, the waterfall only a page beyond it.
+function screenOf(source: ScopeScreen, surface: Surface, options: {readonly runs: boolean}) {
 	const ranges = Array.filter(source.detailToolbar, action => action.id === 'ranges')
-	// With a run list the sidebar is the screen of an operation, the waterfall only a page beyond it.
-	const runs = source.operationHeading !== undefined && source.depth > 0
-	const compact = pose.display === 'cover'
-	const screen = {
+
+	const traceId =
+		surface.pose.display === 'cover' && source.depth === 1 ? undefined : (source.activeTrace ?? source.selection.id)
+	return {
 		...source,
-		defaultId: Boolean.match(runs, {onFalse: () => source.defaultId, onTrue: () => source.activeTrace}),
-		detailToolbar: Boolean.match(flat, {
-			onFalse: () =>
-				Array.map(source.detailToolbar, action => {
+		defaultId: options.runs ? source.activeTrace : source.defaultId,
+		detailToolbar: surface.flat
+			? Array.filter(source.detailToolbar, action => action.id !== 'ranges')
+			: Array.map(source.detailToolbar, action => {
 					if (action.id === 'ranges') return {...action, repeatsList: true}
 					return action
 				}),
-			onTrue: () => Array.filter(source.detailToolbar, action => action.id !== 'ranges')
-		}),
-		selection: {
-			...source.selection,
-			id: Boolean.match(runs, {
-				onFalse: () => source.selection.id,
-				onTrue: () =>
-					Boolean.match(compact && source.depth === 1, {
-						onFalse: () => source.activeTrace ?? source.selection.id,
-						onTrue: Function.constUndefined
-					})
-			})
-		},
+		selection: {...source.selection, id: options.runs ? traceId : source.selection.id},
 		toolbar: {...source.toolbar, actions: [...source.toolbar.actions, ...ranges]}
 	}
-	const ui: PhoneUi = {
+}
+
+// The waterfall and its span fields, which stay out while the list stands alone.
+function detailPane(host: Native.H<never>, screen: ReturnType<typeof screenOf>, ui: PhoneUi, surface: Surface) {
+	return {
+		content: waterfallView(host, screen, ui, surface),
+		rail: {
+			at: 2560,
+			content: fieldsView(screen, surface),
+			empty: screen.detail.state === 'loading' ? undefined : ui.notice(host, 'No span fields'),
+			label: 'Span fields',
+			primaryLabel: 'Waterfall'
+		},
+		state: {state: 'ready'} as const,
+		toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
+	}
+}
+
+// The rows of the list: an operation's runs, the log results, or the operations that match.
+function listRows(
+	host: Native.H<never>,
+	ui: PhoneUi,
+	surface: Surface,
+	screen: ReturnType<typeof screenOf>,
+	list: {
+		readonly empty: ReturnType<PhoneUi['empty']>
+		readonly operations: ScopeScreen['operations']
+		readonly query: string
+		readonly runs: boolean
+	}
+) {
+	// A failed refresh takes the place of the empty view.
+	if (Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined) return undefined
+	return (activeId: Selection['id']) => {
+		if (list.runs) return runsSection(host, ui, screen, activeId)
+		if (surface.filter.logs) return logResults(host, ui, surface, screen, list.query)
+		if (Array.isReadonlyArrayEmpty(list.operations)) return list.empty
+		return operationSection(host, ui, surface, screen, list.operations, activeId)
+	}
+}
+
+// Nothing to show: no logs searched, no read on its way or failed, and no operation or detail.
+function quietOf(screen: ReturnType<typeof screenOf>, filter: BrowserParts) {
+	return (
+		!filter.logs &&
+		!screen.loading &&
+		screen.outOfDate === undefined &&
+		screen.detail.state === 'empty' &&
+		Array.isReadonlyArrayEmpty(screen.operations)
+	)
+}
+
+function listState(screen: ReturnType<typeof screenOf>) {
+	if (screen.loading) return {state: 'loading'} as const
+	if (screen.outOfDate === undefined) return {state: 'ready'} as const
+	return {retry: screen.retry, state: 'stale', text: screen.outOfDate} as const
+}
+
+// The iPhone's list and detail on the Duo, or with no operation chosen and the list not asked for the home.
+export function NativeWorkspace(
+	host: Native.H<never>,
+	source: ScopeScreen,
+	filter: BrowserParts,
+	pose: DuoDisplayParts,
+	scheme: Scheme,
+	system: ExpoUi
+) {
+	const surface = surfaceOf(source, filter, pose, scheme, system)
+	const runs = source.operationHeading !== undefined && source.depth > 0
+	const screen = screenOf(source, surface, {runs})
+	const ui = {
 		...nativeComponents<never>({hue: hues.scope, scheme}),
 		button: (_host, options) =>
 			options
 				.press(system.Button<never>(), 'buttonPress')
 				.key(options.key ?? options.label)
 				.prop('label', options.label)
-				.prop(
-					'buttonRole',
-					Boolean.match(options.destructive === true, {
-						onFalse: Function.constUndefined,
-						onTrue: Function.constant('destructive')
-					})
-				)
+				.prop('buttonRole', options.destructive === true ? 'destructive' : undefined)
 				.prop('modifiers', [
 					{$type: 'buttonStyle', style: 'glass'},
 					{$type: 'disabled', disabled: options.disabled === true},
 					{$type: 'accessibilityLabel', label: options.description ?? options.label},
 					neutralTint
 				])
-	}
+	} satisfies PhoneUi
 	const problem = shellProblem<Native.H<never>, PhoneLeaf, View.Content<never>>(host, ui, screen)
 	if (problem !== undefined) return problem
 	if (Option.isSome(screen.failure)) {
@@ -156,68 +201,25 @@ export function NativeWorkspace(
 	if (source.selection.id === undefined && !source.listed) return ScopeBoard(host, {scheme, screen: source, system})
 	const query = String.toLowerCase(String.trim(filter.value))
 	const operations = Array.filter(screen.operations, row => String.includes(String.toLowerCase(row.item.title), query))
-	const quiet =
-		!filter.logs &&
-		!screen.loading &&
-		screen.outOfDate === undefined &&
-		screen.detail.state === 'empty' &&
-		Array.isReadonlyArrayEmpty(screen.operations)
+	const quiet = quietOf(screen, filter)
 	const empty = ui.empty(host, {
-		line: Boolean.match(quiet || query === '', {
-			onFalse: Function.constant('No matching operations'),
-			onTrue: () => directoryEmptyLine(screen)
-		}),
+		line: quiet || query === '' ? directoryEmptyLine(screen) : 'No matching operations',
 		mark: MARKS.scope
 	})
 	const options: PhoneList = {
 		defaultId: screen.defaultId,
-		detail: Boolean.match(quiet || (filter.logs && source.selection.id === undefined), {
-			onFalse: () => ({
-				content: waterfallView(host, screen, ui, surface),
-				rail: {
-					at: 2560,
-					content: fieldsView(screen, surface),
-					empty: Boolean.match(screen.detail.state === 'loading', {
-						onFalse: () => ui.notice(host, 'No span fields'),
-						onTrue: Function.constUndefined
-					}),
-					label: 'Span fields',
-					primaryLabel: 'Waterfall'
-				},
-				state: {state: 'ready'} as const,
-				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
-			}),
-			onTrue: Function.constUndefined
-		}),
+		detail:
+			quiet || (filter.logs && source.selection.id === undefined) ? undefined : detailPane(host, screen, ui, surface),
 		list: {
 			empty,
 			leading: ui.image(host, {pixel: true, size: 22, source: MARKS.scope}),
-			// A failed refresh takes the place of the empty view.
-			rows: Boolean.match(Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined, {
-				onFalse: () => (activeId: Selection['id']) => {
-					if (runs) return runsSection(host, ui, screen, activeId)
-					if (filter.logs) return logResults(host, ui, surface, screen, query)
-					if (Array.isReadonlyArrayEmpty(operations)) return empty
-					return operationSection(host, ui, surface, screen, operations, activeId)
-				},
-				onTrue: Function.constUndefined
-			}),
-			state: Boolean.match(screen.loading, {
-				onFalse: () =>
-					Option.match(Option.fromUndefinedOr(screen.outOfDate), {
-						onNone: () => ({state: 'ready'}),
-						onSome: text => ({retry: screen.retry, state: 'stale', text})
-					}),
-				onTrue: () => ({state: 'loading'})
-			}),
-			title: Boolean.match(runs, {onFalse: Function.constant('Scope'), onTrue: Function.constant('')}),
+			rows: listRows(host, ui, surface, screen, {empty, operations, query, runs}),
+			state: listState(screen),
+			title: runs ? '' : 'Scope',
 			toolbar: screen.toolbar,
-			top: Boolean.match(runs, {
-				onFalse: () => directoryTop(surface, screen),
-				onTrue: () => runsHeading(surface, screen)
-			})
+			top: runs ? runsHeading(surface, screen) : directoryTop(surface, screen)
 		},
-		search: Boolean.match(runs, {onFalse: () => filter, onTrue: Function.constUndefined}),
+		search: runs ? undefined : filter,
 		selection: screen.selection,
 		sheet: pipe(
 			Option.fromUndefinedOr(filter.inspected),

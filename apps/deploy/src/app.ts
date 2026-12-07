@@ -1,19 +1,14 @@
-import {Array, Boolean, Cause, Function, Option, Result, Schema, Stream, pipe} from 'effect'
+import {Array, Cause, Function, Option, Result, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 import {missingSelectionMotion, selectionMotion} from '@deslop/components/navigation'
-import {
-	OpenUrl,
-	observeDetailPane,
-	observeRead,
-	selection,
-	shellApp,
-	workspaceNavigation
-} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
+import {OpenUrl, observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
+import {selection, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {freePorts, listRoute, reachRequest, routeDepth, selectRoute, splitAction} from './app-detail/screen.ts'
@@ -26,7 +21,6 @@ import {
 	execute,
 	missingApp,
 	openLogs,
-	operationError,
 	screenOf,
 	selectHistory
 } from './workspace/screen.ts'
@@ -53,7 +47,7 @@ const Screen = Component.define({
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: DeployRoute}),
 	restore: (model, props) => ({
 		...model,
-		...selectHistory(model, props.route, model.inventory, false),
+		...selectHistory(model, props.route, model.inventory, {implicitDetailVisible: false}),
 		dialog: Option.none(),
 		executing: false,
 		held: heldOnRoute(model, props.route),
@@ -114,14 +108,7 @@ const Screen = Component.define({
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			// Picks a process in the service's tree for the charts; picked again, the charts return to the whole service.
 			focusProcess: p.part((el, event: string, track: string) =>
-				el.on(
-					event,
-					Message.Process({track}),
-					Boolean.match(event === 'click', {
-						onFalse: Function.constUndefined,
-						onTrue: () => ({preventDefault: 'always' as const})
-					})
-				)
+				el.on(event, Message.Process({track}), event === 'click' ? {preventDefault: 'always' as const} : undefined)
 			),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 			selectNative: p.part((el, event: string, id: string) =>
@@ -135,14 +122,7 @@ const Screen = Component.define({
 			}),
 			signOutAccount: model.signOutAccount,
 			submit: p.part((el, event: string) =>
-				el.on(
-					event,
-					Message.Expose(),
-					Boolean.match(event === 'submit', {
-						onFalse: Function.constUndefined,
-						onTrue: () => ({preventDefault: 'always' as const})
-					})
-				)
+				el.on(event, Message.Expose(), event === 'submit' ? {preventDefault: 'always' as const} : undefined)
 			)
 		}
 	},
@@ -212,7 +192,14 @@ const Screen = Component.define({
 								if (AsyncResult.isFailure(result)) {
 									return Message.Logs({
 										id: target,
-										result: Option.some(Result.fail(operationError(Cause.squash(result.cause))))
+										result: Option.some(
+											Result.fail(
+												Option.match(Array.head(Cause.prettyErrors(result.cause)), {
+													onNone: Function.constant('The logs could not be read'),
+													onSome: error => error.message
+												})
+											)
+										)
 									})
 								}
 								return Message.Logs({id: target, result: Option.map(AsyncResult.value(result), Result.succeed)})
@@ -236,7 +223,11 @@ const Screen = Component.define({
 		},
 		Back: $ =>
 			$.run(
-				navigation.issue('back', $.model.route, listRoute($.model.route, missingApp($.model.route, $.model.inventory)))
+				navigation.issue(
+					'back',
+					$.model.route,
+					listRoute($.model.route, {missing: missingApp($.model.route, $.model.inventory)})
+				)
 			),
 		ClosedDialog: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
@@ -260,9 +251,11 @@ const Screen = Component.define({
 				})
 			}),
 		ImplicitDetailVisibility: ($, message) =>
-			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, message.visible)),
+			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, {implicitDetailVisible: message.visible})),
 		Inventory: ($, message) =>
-			$.evolve(selectHistory($.model, $.model.route, message.result, $.model.implicitDetailVisible)),
+			$.evolve(
+				selectHistory($.model, $.model.route, message.result, {implicitDetailVisible: $.model.implicitDetailVisible})
+			),
 		Logs: ($, message) => {
 			const dialog = Option.getOrUndefined(openLogs($.model))
 			if (dialog?.id !== message.id) return $.model
@@ -312,7 +305,9 @@ const Screen = Component.define({
 		Route: ($, message) => {
 			const next = $.set({
 				...$.model,
-				...selectHistory($.model, message.route, $.model.inventory, $.model.implicitDetailVisible),
+				...selectHistory($.model, message.route, $.model.inventory, {
+					implicitDetailVisible: $.model.implicitDetailVisible
+				}),
 				dialog: Option.none(),
 				held: heldOnRoute($.model, message.route),
 				metrics: metricsOnRoute($.model, message.route),
@@ -336,7 +331,7 @@ const Screen = Component.define({
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
 			// The inventory opens over the home, so Back returns to the home as it was; asked again, it closes.
 			if ($.model.route.search.pane === 'apps') {
-				return $.run(navigation.issue('back', $.model.route, listRoute($.model.route, true)))
+				return $.run(navigation.issue('back', $.model.route, listRoute($.model.route, {missing: true})))
 			}
 			return $.run(
 				Command.asNoop(Router.patchSearch(DeployRoute, $.model.route, {pane: 'apps'}, {history: 'push', scroll: false}))

@@ -16,11 +16,11 @@ import {
 	pipe
 } from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The registry drives the lifecycle's account state, with no UI or transport.
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 
-import {accountLifecycle, signOutPresentation, signOutProblem} from '#client/account.ts'
+import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
+import {signOutPresentation, signOutProblem} from '#client/sign-out.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {AuthError, UserId, needsSignIn} from '#shared/auth.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
@@ -89,8 +89,7 @@ it.effect(
 
 		app.lifecycle.check()
 		yield* Queue.offer(replies, Effect.succeed({...github, name: 'Updated'}))
-		yield* pipe(
-			AtomRegistry.toStream(app.registry, app.lifecycle.account),
+		yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
 			Stream.filter(result => Option.exists(AsyncResult.value(result), found => found.name === 'Updated')),
 			Stream.runHead
 		)
@@ -239,8 +238,7 @@ it.effect(
 		app.lifecycle.check()
 		yield* Queue.offer(replies, Deferred.await(checked))
 		yield* Deferred.succeed(checked, github)
-		const approved = yield* pipe(
-			AtomRegistry.toStream(app.registry, app.lifecycle.account),
+		const approved = yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
 			Stream.filter(AsyncResult.isSuccess),
 			Stream.runHead
 		)
@@ -276,8 +274,7 @@ it.effect(
 
 		app.lifecycle.check()
 		yield* Queue.offer(replies, Effect.succeed(tailnet))
-		const admitted = yield* pipe(
-			AtomRegistry.toStream(app.registry, app.lifecycle.account),
+		const admitted = yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
 			Stream.filter(AsyncResult.isSuccess),
 			Stream.runHead
 		)
@@ -384,8 +381,7 @@ it.effect(
 		const ended = yield* Deferred.make<void>()
 		const host = {
 			acceptSignIn: Effect.succeedNone,
-			endSession: pipe(
-				Deferred.succeed(started, undefined),
+			endSession: Deferred.succeed(started, undefined).pipe(
 				Effect.andThen(Effect.interruptible(Deferred.await(ended))),
 				Effect.as({local: 'unconfirmed', remote: 'unconfirmed'} as const)
 			),

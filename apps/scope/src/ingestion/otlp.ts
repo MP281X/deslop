@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	DateTime,
 	Duration,
 	Function,
@@ -162,6 +161,14 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 						)
 				})
 				const failed = Option.exists(span.status, status => Option.contains(status.code, 2))
+				// A span is denied when every exception event is an AuthError, or its HTTP response is 401 or 403.
+				const failure =
+					attributes['http.response.status_code'] === 401 ||
+					attributes['http.response.status_code'] === 403 ||
+					(Array.isReadonlyArrayNonEmpty(exceptions) &&
+						Array.every(exceptions, exception => Option.contains(textOf(exception, 'exception.type'), 'AuthError')))
+						? ('denied' as const)
+						: ('failed' as const)
 				const traceId = TraceId.make(String.toLowerCase(span.traceId))
 				const spanId = SpanId.make(String.toLowerCase(span.spanId))
 				return {
@@ -169,17 +176,16 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 						span.links,
 						Option.getOrElse(() => []),
 						Array.flatMap(link =>
-							Boolean.match(String.toLowerCase(link.traceId) === traceId, {
-								onFalse: () => [
-									{
-										linkedSpanId: SpanId.make(String.toLowerCase(link.spanId)),
-										linkedTraceId: TraceId.make(String.toLowerCase(link.traceId)),
-										spanId,
-										traceId
-									}
-								],
-								onTrue: () => []
-							})
+							String.toLowerCase(link.traceId) === traceId
+								? []
+								: [
+										{
+											linkedSpanId: SpanId.make(String.toLowerCase(link.spanId)),
+											linkedTraceId: TraceId.make(String.toLowerCase(link.traceId)),
+											spanId,
+											traceId
+										}
+									]
 						)
 					),
 					span: {
@@ -229,20 +235,7 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 						parentSpanId: Option.map(span.parentSpanId, id => SpanId.make(String.toLowerCase(id))),
 						spanId,
 						start: instantOf(shifted(span.startTimeUnixNano, group.skew)),
-						// A span is denied when every exception event is an AuthError, or its HTTP response is 401 or 403.
-						status: Boolean.match(failed, {
-							onFalse: Function.constant('ok' as const),
-							onTrue: () =>
-								Boolean.match(
-									attributes['http.response.status_code'] === 401 ||
-										attributes['http.response.status_code'] === 403 ||
-										(Array.isReadonlyArrayNonEmpty(exceptions) &&
-											Array.every(exceptions, exception =>
-												Option.contains(textOf(exception, 'exception.type'), 'AuthError')
-											)),
-									{onFalse: Function.constant('failed' as const), onTrue: Function.constant('denied' as const)}
-								)
-						}),
+						status: failed ? failure : ('ok' as const),
 						traceId
 					} satisfies Span
 				}
@@ -257,7 +250,7 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 	}
 }
 
-export type LogGroup = {readonly resource: Option.Option<Resource>; readonly records: readonly ExportedLog[]}
+export type LogGroup = {readonly records: readonly ExportedLog[]; readonly resource: Option.Option<Resource>}
 
 export function logGroups(payload: LogsRequest) {
 	const groups = pipe(

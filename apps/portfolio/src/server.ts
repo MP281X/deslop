@@ -1,6 +1,6 @@
 import {fileURLToPath} from 'node:url'
 
-import {ByteSize, Effect, FileSystem, Layer, pipe} from 'effect'
+import {ByteSize, Effect, FileSystem, Layer} from 'effect'
 
 import {HttpRouter, HttpServerResponse} from 'effect/http'
 
@@ -31,8 +31,7 @@ runApp({
 	icon,
 	// Anyone may open the room's socket, and its largest frame, a join, is a few hundred bytes.
 	maxFrameSize: ByteSize.kibibytes(4),
-	routes: pipe(
-		layerRpc({disableTracing: true, group: PresenceRpcs, handlers: PresenceHandlers}),
+	routes: layerRpc({disableTracing: true, group: PresenceRpcs, handlers: PresenceHandlers}).pipe(
 		Layer.provide(Presence.layer),
 		Layer.merge(cvPage)
 	),

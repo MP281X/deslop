@@ -1,15 +1,15 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
-import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
+import {Notice} from '@deslop/components/web/controls'
 import {HardHeader} from '@deslop/components/web/header'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {PersonBand} from '@deslop/components/web/person'
-import {compactCountOf, countOf} from '@deslop/runtime/shared/format'
-import {timeFrameLabel} from '@deslop/runtime/shared/time'
+import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
+import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import {
 	DENIED_COLOR,
@@ -93,14 +93,13 @@ export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 				Option.getOrElse(() => board.peak)
 			)
 			const moment = momentAt(board, index)
-			const shown = Boolean.match(home.requested, {
-				onFalse: Function.constant(NONE),
-				onTrue: () => [
-					{label: 'Requests', value: figureOf(totalOf(moment))},
-					{label: 'Denied', value: figureOf(moment.denied)},
-					{label: 'Share', value: shareLabel(moment)}
-				]
-			})
+			const shown = home.requested
+				? [
+						{label: 'Requests', value: figureOf(totalOf(moment))},
+						{label: 'Denied', value: figureOf(moment.denied)},
+						{label: 'Share', value: shareLabel(moment)}
+					]
+				: NONE
 			return BoardPage(h, Header(h, screen, shown), [
 				profile !== undefined && PersonBand(h, profile),
 				...notices,
@@ -120,8 +119,8 @@ export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 							)}`
 						},
 						scale: {
-							down: {name: `Denied / ${bucket.short}`, scale: compactCountOf(chart.all.downScale)},
-							up: {name: `Allowed / ${bucket.short}`, scale: compactCountOf(chart.all.upScale)}
+							down: {name: `Denied / ${bucket.short}`, scale: compactCountFormat.format(chart.all.downScale)},
+							up: {name: `Allowed / ${bucket.short}`, scale: compactCountFormat.format(chart.all.upScale)}
 						},
 						slots: board.slots,
 						ticks,
@@ -130,7 +129,7 @@ export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 					})
 				),
 				!home.requested && h.progress.key('requests-loading').attr('aria-label', 'Loading requests'),
-				home.empty && BoardNote(h, 'empty', `No requests in the ${timeFrameLabel(home.range)}`),
+				home.empty && BoardNote(h, 'empty', `No requests in the ${TIME_FRAME_LABELS[home.range]}`),
 				Array.isReadonlyArrayEmpty(board.rows) && BoardNote(h, 'sessions', 'No browser sessions'),
 				BoardCells(
 					h,
@@ -153,12 +152,7 @@ export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 									.style({
 										'--tint': `light-dark(${systemTextColor('light', row.color)}, ${systemTextColor('dark', row.color)})`
 									})
-									.children(
-										Boolean.match(home.requested, {
-											onFalse: Function.constant('—'),
-											onTrue: () => countOf(totalOf(count))
-										})
-									),
+									.children(home.requested ? countFormat.format(totalOf(count)) : '—'),
 								h.span.key('seen').children(row.seen ?? '—')
 							],
 							key: row.id,

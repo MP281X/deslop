@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Record, String, pipe} from 'effect'
+import {Array, Function, HashMap, Option, Predicate, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -6,34 +6,35 @@ import type {Context, ESTree} from 'vite-plus/lint/plugins'
 import {matches, memberName, memberRoot, resolveBinding, variableOf} from '#lib/ast.ts'
 import {collectingLoop} from '#lint/no-collecting-loop.ts'
 
-// The compiler's preferEffectArray and preferEffectString own string methods and mapped array methods such as map; this rule keeps the array methods they skip and Promise chains.
-const REPLACEMENTS: Record.ReadonlyRecord<string, string> = {
-	at: 'Array.get or String.at',
-	catch: 'Effect.tryPromise and Effect.catchTag',
-	concat: 'Array.appendAll or String.concat',
-	entries: 'Array.map(items, (item, index) => [index, item]), Record.toEntries or HashMap.entries',
-	fill: 'Array.replicate or Array.makeBy',
-	finally: 'Effect.ensuring',
-	flat: 'Array.flatten',
-	includes:
-		'Array.contains for structural equality, Array.containsWith(Equivalence.strictEqual()) for identity, or String.includes',
-	indexOf: 'Array.findFirstIndex or String.indexOf',
-	keys: 'Record.keys or HashMap.keys',
-	lastIndexOf: 'Array.findLastIndex or String.lastIndexOf',
-	pop: 'Array.last and Array.dropRight',
-	push: 'Array.append, or MutableList.append for a local append-only collector consumed at the end',
-	reverse: 'Array.reverse',
-	shift: 'Array.head and Array.drop',
-	slice: 'Array.take, Array.drop or String.slice',
-	sort: 'Array.sort(items, Order.mapInput(...))',
-	splice: 'Array.remove or Array.insertAt',
-	// oxlint-disable-next-line unicorn/no-thenable -- a lookup key naming Promise#then, never awaited.
-	then: 'Effect.tryPromise and Effect.map',
-	toSpliced: 'Array.remove or Array.insertAt',
-	unshift: 'Array.prepend',
-	values: 'Record.values or HashMap.values',
-	with: 'Array.replace'
-}
+// The compiler's preferEffectArray and preferEffectString own string methods and mapped array methods such as map; this rule keeps the array methods they skip and Promise chains, in a HashMap since an object keyed `then` is thenable.
+const REPLACEMENTS = HashMap.make(
+	['at', 'Array.get or String.at'],
+	['catch', 'Effect.tryPromise and Effect.catchTag'],
+	['concat', 'Array.appendAll or String.concat'],
+	['entries', 'Array.map(items, (item, index) => [index, item]), Record.toEntries or HashMap.entries'],
+	['fill', 'Array.replicate or Array.makeBy'],
+	['finally', 'Effect.ensuring'],
+	['flat', 'Array.flatten'],
+	[
+		'includes',
+		'Array.contains for structural equality, Array.containsWith(Equivalence.strictEqual()) for identity, or String.includes'
+	],
+	['indexOf', 'Array.findFirstIndex or String.indexOf'],
+	['keys', 'Record.keys or HashMap.keys'],
+	['lastIndexOf', 'Array.findLastIndex or String.lastIndexOf'],
+	['pop', 'Array.last and Array.dropRight'],
+	['push', 'Array.append, or MutableList.append for a local append-only collector consumed at the end'],
+	['reverse', 'Array.reverse'],
+	['shift', 'Array.head and Array.drop'],
+	['slice', 'Array.take, Array.drop or String.slice'],
+	['sort', 'Array.sort(items, Order.mapInput(...))'],
+	['splice', 'Array.remove or Array.insertAt'],
+	['then', 'Effect.tryPromise and Effect.map'],
+	['toSpliced', 'Array.remove or Array.insertAt'],
+	['unshift', 'Array.prepend'],
+	['values', 'Record.values or HashMap.values'],
+	['with', 'Array.replace']
+)
 
 // Inner None means the flags are unknown.
 function freshRegExpFlags(input: {context: Context; node: ESTree.Expression}) {
@@ -177,7 +178,7 @@ export const noNativeMethodCall = defineRule({
 				node.callee.type !== 'MemberExpression' ||
 				!Option.exists(
 					memberName(node.callee),
-					name => Record.has(REPLACEMENTS, name) || name === 'test' || name === 'exec'
+					name => HashMap.has(REPLACEMENTS, name) || name === 'test' || name === 'exec'
 				) ||
 				ownsMethod({
 					context,
@@ -214,7 +215,7 @@ export const noNativeMethodCall = defineRule({
 				Option.flatMap(name =>
 					pipe(
 						REPLACEMENTS,
-						Record.get(name),
+						HashMap.get(name),
 						Option.map(replacement => ({name, replacement}))
 					)
 				),
@@ -232,10 +233,11 @@ export const noNativeMethodCall = defineRule({
 			examples: {
 				accepted: [
 					{
-						'sample.ts': `import {Array} from 'effect'
-export function latestIds(ids: readonly string[]) { return Array.reverse(ids) }`
+						'sample.ts': `import {Array, pipe} from 'effect'
+export function latestIds(ids: readonly string[]) { return pipe(ids, Array.dedupe, Array.reverse) }`
 					}
-				]
+				],
+				rejected: [{'sample.ts': `export function hasAdmin(ids: readonly string[]) { return ids.includes('admin') }`}]
 			}
 		},
 		type: 'problem'

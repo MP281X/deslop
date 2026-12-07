@@ -1,11 +1,11 @@
-import {Boolean, Function, Schema, Stream} from 'effect'
+import {Function, Schema, Stream} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import {packageView} from './swift-view.ts'
 
-import type {MirrorBar, MirrorTick} from '#src/shared/chart.ts'
+import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 
 export type MirrorOptions = {
 	// Each half's bars, one slot apart, every stack in the order drawn outward from the centre line; `y` is a fraction of the half's height.
@@ -34,7 +34,7 @@ const SlotEvent = Schema.Struct({slot: Schema.Int})
 type ScrubEvent = typeof ScrubEvent.Type
 const ScrubEvent = Schema.Struct({scrub: Schema.Int})
 
-const chart = packageView('MirrorChartView', {
+const chart = packageView<Required<MirrorOptions>>('MirrorChartView', {
 	topScrub: (node, payload: unknown, host) => host.fire(node, 'scrub', payload),
 	topSelect: (node, payload: unknown, host) => host.fire(node, 'select', payload)
 })
@@ -98,12 +98,7 @@ export const BoardState = Component.define({
 				})
 				.on('scrub', payload => {
 					if (!Schema.is(ScrubEvent)(payload)) return undefined
-					return BoardMessage.Scrubbed({
-						slot: Boolean.match(payload.scrub < 0, {
-							onFalse: () => p.props.first + payload.scrub,
-							onTrue: Function.constUndefined
-						})
-					})
+					return BoardMessage.Scrubbed({slot: payload.scrub < 0 ? undefined : p.props.first + payload.scrub})
 				})
 		),
 		slot: state.scrub ?? state.slot
@@ -111,13 +106,7 @@ export const BoardState = Component.define({
 	subscriptions: $ => [Subscription.make('span', $.props.span ?? '', span => Stream.make(BoardMessage.Shown({span})))],
 	update: {
 		// A second tap on the moment chosen goes back to the busiest.
-		Moment: ($, message) =>
-			$.evolve({
-				slot: Boolean.match($.model.slot === message.slot, {
-					onFalse: Function.constant(message.slot),
-					onTrue: Function.constUndefined
-				})
-			}),
+		Moment: ($, message) => $.evolve({slot: $.model.slot === message.slot ? undefined : message.slot}),
 		Scrubbed: ($, message) => {
 			if (message.slot === $.model.scrub) return $.model
 			return $.evolve({scrub: Function.constant(message.slot)})

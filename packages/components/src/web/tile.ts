@@ -1,6 +1,6 @@
 import './tile.css'
 
-import {Array, Boolean, Function, Match, Option, pipe} from 'effect'
+import {Array, Match, Option, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -19,13 +19,7 @@ export type TileOptions = {
 export function LogoTile<M>(h: Html.H<M>, options: TileOptions) {
 	return h.span
 		.class('design-tile')
-		.attrs({
-			'aria-hidden': 'true',
-			'data-pale': Boolean.match(options.pale === true, {
-				onFalse: Function.constUndefined,
-				onTrue: Function.constant('')
-			})
-		})
+		.attrs({'aria-hidden': 'true', 'data-pale': options.pale === true ? '' : undefined})
 		.style({'--tile-tint': options.tint})
 		.children(
 			Option.match(Option.fromUndefinedOr(options.source), {
@@ -75,15 +69,7 @@ export function LogoTile<M>(h: Html.H<M>, options: TileOptions) {
 								d => h.el('path').key(d).attr('d', d)
 							)
 						),
-				onSome: source =>
-					h.img.attrs({
-						alt: '',
-						'data-pixel': Boolean.match(options.pixel === true, {
-							onFalse: Function.constUndefined,
-							onTrue: Function.constant('')
-						}),
-						src: source
-					})
+				onSome: source => h.img.attrs({alt: '', 'data-pixel': options.pixel === true ? '' : undefined, src: source})
 			})
 		)
 }

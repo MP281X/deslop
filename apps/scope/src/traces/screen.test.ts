@@ -35,7 +35,7 @@ it('keeps quiet gaps and unscaled backend spans on the overview, with one backen
 	const nested = span(3, '@deslop/stash-server', 403, 2, server)
 	const separate = span(4, '@deslop/stash-server', 408, 6, phone)
 	const auth = span(5, '@deslop/auth-server', 405, 10, nested)
-	const rows = timelineOf([phone, server, nested, auth, separate], phone.durationMs, true)
+	const rows = timelineOf([phone, server, nested, auth, separate], phone.durationMs, {flat: true})
 	const tracks = Array.filter(rows, TimelineRow.isAnyOf(['Track']))
 	const headers = Array.filter(rows, TimelineRow.isAnyOf(['Heading']))
 	assert.deepEqual(
@@ -90,7 +90,7 @@ it('keeps quiet gaps and unscaled backend spans on the overview, with one backen
 it('keeps a single app and instant spans on the whole request clock', () => {
 	const root = span(1, 'stash-ios', 0, 200)
 	const event = span(2, 'stash-ios', 120, 0, root)
-	const tracks = Array.filter(timelineOf([root, event], root.durationMs, false), TimelineRow.isAnyOf(['Track']))
+	const tracks = Array.filter(timelineOf([root, event], root.durationMs, {flat: false}), TimelineRow.isAnyOf(['Track']))
 	assert.deepEqual(
 		Array.map(tracks, row => [row.span?.spanId, row.tracks]),
 		[

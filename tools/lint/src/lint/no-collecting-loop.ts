@@ -3,7 +3,8 @@ import {Array, Option, Predicate, Record, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {importedMember, isFunction, isImportBinding, memberName, variableFromScope, variableOf} from '#lib/ast.ts'
+import {isFunction, memberName, variableFromScope, variableOf} from '#lib/ast.ts'
+import {importedMember, isImportBinding} from '#lib/imports.ts'
 
 const BUILDERS: Record.ReadonlyRecord<string, string[]> = {
 	MutableHashMap: ['set'],
@@ -210,6 +211,15 @@ export const noCollectingLoop = defineRule({
 					{
 						'sample.ts': `import {Array} from 'effect'
 export function noteIds(notes: readonly {id: string}[]) { return Array.map(notes, note => note.id) }`
+					}
+				],
+				rejected: [
+					{
+						'sample.ts': `export function noteIds(notes: readonly {id: string}[]) {
+const ids: string[] = []
+for (const note of notes) ids.push(note.id)
+return ids
+}`
 					}
 				]
 			}

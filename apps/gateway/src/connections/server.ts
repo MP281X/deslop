@@ -1,12 +1,10 @@
 import {
 	Array,
-	Boolean,
 	Config,
 	Context,
 	DateTime,
 	Duration,
 	Effect,
-	Function,
 	Layer,
 	Match,
 	Option,
@@ -41,6 +39,7 @@ import type {
 } from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 import {connectionFailure} from './failure.ts'
+import type {ConnectionFailure} from './failure.ts'
 import {serverName} from './metadata.ts'
 import {migrations} from './migrations.ts'
 import {connectionStorage, removedServer} from './storage.ts'
@@ -51,8 +50,8 @@ import type {UsageRange} from '#usage/contract.ts'
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
-		readonly connections: never
 		readonly connectionCalls: never
+		readonly connections: never
 	}
 }
 
@@ -61,7 +60,7 @@ export const gatewayUrl = Config.String('APP_URL')
 const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
 
 // A server removed since it was listed answers as removed, not as missing storage.
-function existing<A, E>(found: Effect.Effect<Option.Option<A>, E>) {
+function existing<A, E extends ConnectionFailure>(found: Effect.Effect<Option.Option<A>, E>) {
 	return pipe(
 		found,
 		asStorageAuthError,
@@ -69,7 +68,6 @@ function existing<A, E>(found: Effect.Effect<Option.Option<A>, E>) {
 	)
 }
 
-// fallow-ignore-next-line unused-export -- The projection test checks no connector URL reaches clients without a database.
 export function connectionItem(row: ConnectionState): ConnectionItem {
 	return {
 		...Struct.pick(row, ['error', 'icons', 'id', 'name', 'status', 'tools']),
@@ -89,7 +87,7 @@ export class Connections extends Context.Service<
 		readonly authorize: (
 			generation: ConnectionGeneration,
 			grant: typeof ConnectionGrant.insert.Type,
-			awaitingDiscovery: boolean
+			options: {awaitingDiscovery: boolean}
 		) => Effect.Effect<void, AuthError>
 		// Counted only while the server is the one the call began with.
 		readonly called: (id: ServerId, generation: ConnectionGeneration) => Effect.Effect<void>
@@ -130,8 +128,7 @@ export class Connections extends Context.Service<
 		const get = Effect.fn('Connections.get')(function* (id: ServerId) {
 			return yield* existing(storage.findState({id, now: yield* DateTime.now}))
 		})
-		const definitions = pipe(
-			DateTime.now,
+		const definitions = DateTime.now.pipe(
 			Effect.flatMap(now => asStorageAuthError(storage.listStates(now))),
 			Effect.withSpan('Connections.definitions')
 		)
@@ -157,17 +154,12 @@ export class Connections extends Context.Service<
 						String.replaceAll(/[^a-z0-9]/gu, ''),
 						String.slice(0, 6)
 					)
-					const id = pipe(
-						taken,
-						Array.some(row => row.id === base),
-						Boolean.match({onFalse: () => base, onTrue: () => ServerId.make(`${base}-${suffix}`)})
-					)
-					const row = yield* pipe(
-						discover(
-							{generation: ConnectionGeneration.make(yield* nonce), id, name: String.capitalize(base), url},
-							headers,
-							parent
-						),
+					const id = Array.some(taken, row => row.id === base) ? ServerId.make(`${base}-${suffix}`) : base
+					const row = yield* discover(
+						{generation: ConnectionGeneration.make(yield* nonce), id, name: String.capitalize(base), url},
+						headers,
+						parent
+					).pipe(
 						// Discovery takes seconds, so the URL and id are checked again where the server is saved.
 						Effect.flatMap(
 							Effect.fnUntraced(
@@ -188,10 +180,7 @@ export class Connections extends Context.Service<
 					return {
 						...connectionItem({
 							...row,
-							status: Boolean.match(row.mode === 'oauth', {
-								onFalse: Function.constant('Connected' as const),
-								onTrue: Function.constant('Not connected' as const)
-							})
+							status: row.mode === 'oauth' ? ('Not connected' as const) : ('Connected' as const)
 						}),
 						generation: row.generation
 					}
@@ -254,11 +243,9 @@ export class Connections extends Context.Service<
 				Stream.withSpan(storage.reports(period), 'Connections.usage', {attributes: {period, 'rpc.stream': true}}),
 			// The list is read again after each change and once a minute, so an expired provider shows as expired.
 			watch: user =>
-				pipe(
-					sql.reactive(['connections'], list),
+				sql.reactive(['connections'], list).pipe(
 					Stream.merge(
-						pipe(
-							Stream.tick(Duration.minutes(1)),
+						Stream.tick(Duration.minutes(1)).pipe(
 							Stream.drop(1),
 							Stream.mapEffect(() => list)
 						)

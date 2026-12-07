@@ -1,6 +1,5 @@
 import {
 	Array,
-	Clock,
 	Context,
 	DateTime,
 	Duration,
@@ -55,9 +54,9 @@ const Revision = Schema.Struct({
 type TagRow = typeof TagRow.Type
 const TagRow = Schema.Struct({
 	...TagEntry.fields,
-	createdAt: Schema.Int,
-	newest: Schema.NullOr(Schema.Int),
-	writtenAt: Schema.NullOr(Schema.Int)
+	createdAt: Schema.DateTimeUtcFromMillis,
+	newest: Schema.NullOr(Schema.DateTimeUtcFromMillis),
+	writtenAt: Schema.NullOr(Schema.DateTimeUtcFromMillis)
 })
 
 // The pages of rules each tag keeps, rewritten from the lessons of the notes read since their last revision; every revision stays, and the feed is what each one changed.
@@ -83,16 +82,16 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				sql`SELECT createdAt, revision, rules FROM ${sql(PageRevision.table)} WHERE tag = ${tag} ORDER BY revision DESC LIMIT 1`
 		})
 		const lessonsSince = SqlSchema.findAll({
-			Request: Schema.Struct({since: Schema.Int, tag: TagName}),
+			Request: Schema.Struct({since: Schema.NullOr(Schema.DateTimeUtcFromMillis), tag: TagName}),
 			Result: Schema.Struct({
 				id: NoteId,
 				lessons: Schema.fromJsonString(Schema.Array(Lesson)),
-				readAt: Schema.Int,
+				readAt: Schema.DateTimeUtcFromMillis,
 				title: Schema.String
 			}),
 			execute: request => sql`
 				SELECT notes.id, notes.lessons, notes.readAt, notes.title FROM notes JOIN note_tags ON note_tags.noteId = notes.id
-				WHERE note_tags.tag = ${request.tag} AND notes.readAt > ${request.since} AND notes.lessons IS NOT NULL
+				WHERE note_tags.tag = ${request.tag} AND (${request.since} IS NULL OR notes.readAt > ${request.since}) AND notes.lessons IS NOT NULL
 				ORDER BY notes.readAt
 			`
 		})
@@ -100,7 +99,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			Request: TagName,
 			Result: Schema.Struct({
 				id: NoteId,
-				readAt: Schema.NullOr(Schema.Int),
+				readAt: Schema.NullOr(Schema.DateTimeUtcFromMillis),
 				summary: Schema.String,
 				title: Schema.String
 			}),
@@ -116,7 +115,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		})
 		const insertChange = SqlSchema.void({
 			Request: Schema.Struct({
-				createdAt: Schema.Int,
+				createdAt: Schema.DateTimeUtcFromMillis,
 				heading: Schema.String,
 				kind: RuleChangeKind,
 				position: Schema.Int,
@@ -125,6 +124,10 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				tag: TagName
 			}),
 			execute: row => sql`INSERT INTO rule_changes ${sql.insert(row)}`
+		})
+		const markWritten = SqlSchema.void({
+			Request: Schema.Struct({name: TagName, writtenAt: Schema.NullOr(Schema.DateTimeUtcFromMillis)}),
+			execute: request => sql`UPDATE tags SET writtenAt = ${request.writtenAt} WHERE name = ${request.name}`
 		})
 		const unread = SqlSchema.findOne({
 			Request: Schema.Void,
@@ -142,9 +145,10 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 
 		// One page rewritten from the lessons read since its last revision, kept with what it changed.
 		const write = Effect.fnUntraced(function* (userId: UserId, tag: TagRow) {
-			const since = tag.writtenAt ?? -1
-			const lessons = yield* asNotesError(lessonsSince({since, tag: tag.name}))
-			const newest = Array.reduce(lessons, since, (most, note) => Number.max(most, note.readAt))
+			const lessons = yield* asNotesError(lessonsSince({since: tag.writtenAt, tag: tag.name}))
+			const newest = Array.reduce(lessons, tag.writtenAt, (most, note) =>
+				most === null ? note.readAt : DateTime.max(most, note.readAt)
+			)
 			const current = Option.getOrUndefined(yield* asNotesError(latest(tag.name)))
 			const before = current?.rules ?? []
 			const rules = yield* Array.match(lessons, {
@@ -157,7 +161,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 					})
 			})
 			const changes = ruleChanges(before, rules)
-			const createdAt = yield* Clock.currentTimeMillis
+			const createdAt = yield* DateTime.now
 			const revision = (current?.revision ?? 0) + 1
 			const encoded = yield* Effect.mapError(
 				Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Rule)))(rules),
@@ -167,10 +171,10 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			yield* pipe(
 				Effect.gen(function* () {
 					if (!Array.isReadonlyArrayEmpty(changes) || current === undefined) {
-						yield* sql`INSERT INTO ${sql(PageRevision.table)} (tag, revision, createdAt, rules) VALUES (${tag.name}, ${revision}, ${createdAt}, ${encoded})`
+						yield* sql`INSERT INTO ${sql(PageRevision.table)} (tag, revision, createdAt, rules) VALUES (${tag.name}, ${revision}, ${DateTime.toEpochMillis(createdAt)}, ${encoded})`
 					}
 					yield* Effect.forEach(rows, insertChange, {concurrency: 1, discard: true})
-					yield* sql`UPDATE tags SET writtenAt = ${newest} WHERE name = ${tag.name}`
+					yield* markWritten({name: tag.name, writtenAt: newest})
 				}),
 				sql.withTransaction,
 				asNotesError,
@@ -179,7 +183,12 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		}, Effect.withSpan('Pages.write'))
 
 		// A tag past its size splits in two.
-		const split = Effect.fnUntraced(function* (userId: UserId, tag: TagRow, found: readonly TagRow[], now: number) {
+		const split = Effect.fnUntraced(function* (
+			userId: UserId,
+			tag: TagRow,
+			found: readonly TagRow[],
+			now: DateTime.Utc
+		) {
 			const notes = yield* asNotesError(tagNotes(tag.name))
 			const named = Array.map((yield* organizer.split(userId, {notes, tag, tags: found})).tags, half => ({
 				...half,
@@ -197,18 +206,17 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			) {
 				return yield* Effect.logWarning('The organizer split the tag unevenly', {tag: tag.name})
 			}
-			yield* pipe(
-				Effect.forEach(
-					halves,
-					Effect.fnUntraced(function* (half) {
-						yield* sql`INSERT INTO tags (name, definition, createdAt) VALUES (${half.name}, ${half.definition}, ${now})
+			yield* Effect.forEach(
+				halves,
+				Effect.fnUntraced(function* (half) {
+					yield* sql`INSERT INTO tags (name, definition, createdAt) VALUES (${half.name}, ${half.definition}, ${DateTime.toEpochMillis(now)})
 							ON CONFLICT (name) DO UPDATE SET writtenAt = NULL`
-						if (Array.isReadonlyArrayNonEmpty(half.notes)) {
-							yield* sql`UPDATE OR IGNORE note_tags SET tag = ${half.name} WHERE tag = ${tag.name} AND noteId IN ${sql.in(half.notes)}`
-						}
-					}),
-					{concurrency: 1, discard: true}
-				),
+					if (Array.isReadonlyArrayNonEmpty(half.notes)) {
+						yield* sql`UPDATE OR IGNORE note_tags SET tag = ${half.name} WHERE tag = ${tag.name} AND noteId IN ${sql.in(half.notes)}`
+					}
+				}),
+				{concurrency: 1, discard: true}
+			).pipe(
 				// A note the answer left out, one in ten at most, goes with the first half.
 				Effect.andThen(
 					Option.match(Array.head(halves), {
@@ -225,17 +233,26 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		})
 
 		// A tag too small for a page of its own, once it had time to grow, folds into its nearest.
-		const fold = Effect.fnUntraced(function* (userId: UserId, tag: TagRow, found: readonly TagRow[], now: number) {
+		const fold = Effect.fnUntraced(function* (
+			userId: UserId,
+			tag: TagRow,
+			found: readonly TagRow[],
+			now: DateTime.Utc
+		) {
 			const notes = yield* asNotesError(tagNotes(tag.name))
 			const into = yield* organizer.fold(userId, {tag, tags: found, titles: Array.map(notes, note => note.title)})
-			const earliest = Array.reduce(notes, now, (least, note) => Number.min(least, note.readAt ?? now))
-			yield* pipe(
-				sql`INSERT OR IGNORE INTO note_tags (noteId, tag, position) SELECT noteId, ${into}, position FROM note_tags WHERE tag = ${tag.name}`,
+			// Just before the earliest note it brings, so its new page takes them all.
+			const before = pipe(
+				notes,
+				Array.reduce(now, (least, note) => DateTime.min(least, note.readAt ?? now)),
+				DateTime.subtractDuration(Duration.millis(1))
+			)
+			yield* sql`INSERT OR IGNORE INTO note_tags (noteId, tag, position) SELECT noteId, ${into}, position FROM note_tags WHERE tag = ${tag.name}`.pipe(
 				Effect.andThen(sql`DELETE FROM note_tags WHERE tag = ${tag.name}`),
 				Effect.andThen(sql`DELETE FROM tags WHERE name = ${tag.name}`),
 				// The notes it brings are lessons its new page has not taken yet.
 				Effect.andThen(
-					sql`UPDATE tags SET writtenAt = min(coalesce(writtenAt, ${earliest - 1}), ${earliest - 1}) WHERE name = ${into}`
+					sql`UPDATE tags SET writtenAt = min(coalesce(writtenAt, ${DateTime.toEpochMillis(before)}), ${DateTime.toEpochMillis(before)}) WHERE name = ${into}`
 				),
 				sql.withTransaction,
 				asNotesError,
@@ -246,13 +263,16 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		// Tags are balanced once every saved note was read again, so a split weighs what the notes now say.
 		const rebalance = Effect.fnUntraced(function* (userId: UserId) {
 			if ((yield* asNotesError(unread())).count > 0) return
-			const now = yield* Clock.currentTimeMillis
+			const now = yield* DateTime.now
 			const found = yield* tags
 			yield* Effect.forEach(
 				found,
 				tag => {
 					if (tag.count > SPLIT_ABOVE) return split(userId, tag, found, now)
-					if (tag.count < FOLD_UNDER && now - tag.createdAt > Duration.toMillis(Duration.days(FOLD_GRACE_DAYS))) {
+					if (
+						tag.count < FOLD_UNDER &&
+						pipe(tag.createdAt, DateTime.distance(now), Duration.isGreaterThan(Duration.days(FOLD_GRACE_DAYS)))
+					) {
 						return fold(userId, tag, found, now)
 					}
 					return Effect.void
@@ -267,12 +287,13 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			if (userId === undefined) return
 			yield* rebalance(userId)
 			for (const tag of yield* tags) {
-				if (tag.newest !== null && tag.newest > (tag.writtenAt ?? -1)) yield* write(userId, tag)
+				if (tag.newest !== null && (tag.writtenAt === null || DateTime.isGreaterThan(tag.newest, tag.writtenAt))) {
+					yield* write(userId, tag)
+				}
 			}
 		})
 
-		yield* pipe(
-			Stream.merge(Stream.tick('30 minutes'), Stream.fromQueue(signals)),
+		yield* Stream.merge(Stream.tick('30 minutes'), Stream.fromQueue(signals)).pipe(
 			Stream.debounce('30 seconds'),
 			Stream.runForEach(() => Effect.catch(pass, error => Effect.logWarning('The pages were not rewritten', error))),
 			Effect.forkScoped
@@ -291,8 +312,8 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		})
 
 		return {
-			feed: pipe(
-				sql.reactive(
+			feed: sql
+				.reactive(
 					['pages'],
 					Effect.flatMap(DateTime.now, now =>
 						SqlSchema.findAll({
@@ -302,10 +323,8 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 								sql`SELECT * FROM rule_changes WHERE createdAt > ${since} ORDER BY createdAt DESC, tag, position`
 						})(DateTime.toEpochMillis(DateTime.subtract(now, {days: 30})))
 					)
-				),
-				Stream.mapError(asStorageNotesError),
-				Stream.withSpan('Pages.feed', {attributes: {'rpc.stream': true}})
-			),
+				)
+				.pipe(Stream.mapError(asStorageNotesError), Stream.withSpan('Pages.feed', {attributes: {'rpc.stream': true}})),
 			// The page as an agent reads it.
 			markdown: Effect.fn('Pages.markdown')(function* (tag: TagName) {
 				const page = yield* pageOf(tag)
@@ -322,12 +341,13 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				)
 			}),
 			page: (tag: TagName) =>
-				pipe(
-					sql.reactive(['pages'], pageOf(tag)),
-					Stream.changesWith(Schema.toEquivalence(Page)),
-					Stream.mapError(asStorageNotesError),
-					Stream.withSpan('Pages.page', {attributes: {'rpc.stream': true}})
-				),
+				sql
+					.reactive(['pages'], pageOf(tag))
+					.pipe(
+						Stream.changesWith(Schema.toEquivalence(Page)),
+						Stream.mapError(asStorageNotesError),
+						Stream.withSpan('Pages.page', {attributes: {'rpc.stream': true}})
+					),
 			tags,
 			// A note was read whole, so its tags' pages have lessons to take.
 			touched: Effect.asVoid(Queue.offer(signals, undefined))

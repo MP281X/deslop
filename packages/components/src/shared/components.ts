@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Number, Option} from 'effect'
+import {Array, Number, Option} from 'effect'
 import type {DateTime, Duration, Record} from 'effect'
 
 import type {Reading, StackedOptions} from '#src/shared/chart.ts'
@@ -49,36 +49,36 @@ export type ChipOptions = {
 export type EmptyOptions = {line: string; mark: string; press?: Press | Absent; title?: string | Absent}
 
 export type HeadlineOptions<Content> = {
-	title: string
 	dot?: Extract<Tone, Status> | Absent
 	lead?: Content | Absent
 	line?: string | Absent
+	title: string
 }
 
 export type Trend = {
 	duration?: Duration.Duration | Absent
-	readings: readonly Reading[]
-	now: DateTime.Utc
 	hue?: Hue | Absent
+	now: DateTime.Utc
+	readings: readonly Reading[]
 }
 
 export type SparklineOptions = Trend & {marks?: {label: string; restarts: readonly DateTime.Utc[]} | Absent}
 
 export type MetricOptions<Content> = {
-	value: string
-	unit?: string | Absent
 	leading?: Content | Absent
 	trend?: Trend | Absent
+	unit?: string | Absent
+	value: string
 	wide?: boolean | Absent
 }
 
 export type NumberTileOptions = {
 	label: string
-	value?: string | Absent
-	unit?: string | Absent
 	line?: string | Absent
 	progress?: number | Absent
 	trend?: Trend | Absent
+	unit?: string | Absent
+	value?: string | Absent
 }
 
 export function numberTileLine(options: NumberTileOptions) {
@@ -109,10 +109,10 @@ export type HistoryOptions = {
 export type FieldOptions = {
 	disabled: boolean
 	input: Press
+	keyboard?: Keyboard
 	label: string
 	placeholder: string
 	value: string
-	keyboard?: Keyboard
 }
 
 // What a screen's view draws with, implemented once per host: `H` is the host's element builders and `C` its content.
@@ -131,8 +131,8 @@ export type HueDrawing<H, C, S> = {
 	logs: (host: H, text: string) => PaneLeaf<C>
 	message: (host: H, text: string, actions: readonly C[]) => PaneLeaf<C>
 	metric: (host: H, options: MetricOptions<C>) => PaneLeaf<C>
-	numberTile: (host: H, options: NumberTileOptions) => PaneLeaf<C>
 	notice: (host: H, text: string, retry?: Press) => PaneLeaf<C>
+	numberTile: (host: H, options: NumberTileOptions) => PaneLeaf<C>
 	paragraph: (host: H, text: string, alert?: boolean) => PaneLeaf<C>
 	// The iPhone's regular sheet detent; the web sizes the sheet to its content.
 	regularSheetHeight?: number | Absent
@@ -157,8 +157,8 @@ export type Components<H, C, S> = HueDrawing<H, C, S> & {
 	row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
 }
 
-export function deleteItem(id: string, disabled: boolean) {
-	return {destructive: true, disabled, id, label: 'Delete'} satisfies ToolbarMenuItem
+export function deleteItem(id: string, options: {disabled: boolean}) {
+	return {destructive: true, disabled: options.disabled, id, label: 'Delete'} satisfies ToolbarMenuItem
 }
 
 // The web keeps the confirmation open but inert during the write, and drawn while closed so it can fade out; iPhone presents the same choice as a system alert.
@@ -182,10 +182,7 @@ export function destructiveConfirmation<H, C>(
 			ui.button(host, {
 				destructive: true,
 				disabled: options.pending,
-				label: Boolean.match(options.pending, {
-					onFalse: Function.constant(options.action),
-					onTrue: Function.constant(options.pendingLabel)
-				}),
+				label: options.pending ? options.pendingLabel : options.action,
 				press: options.confirm
 			})
 		],
@@ -232,8 +229,8 @@ export function withHue<H, C, S>(
 }
 
 // A chip's image: a pixel-art app mark nearly fills it, a brand logo keeps clear of the rounded corners.
-export function chipImageSize(size: number, pixel: boolean) {
-	return Number.round(size * Boolean.match(pixel, {onFalse: Function.constant(0.6), onTrue: Function.constant(0.8)}), 0)
+export function chipImageSize(size: number, options: {pixel: boolean}) {
+	return Number.round(size * (options.pixel ? 0.8 : 0.6), 0)
 }
 
 // The height of the logo before a row's overline, about its text.

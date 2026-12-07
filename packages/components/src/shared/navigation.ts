@@ -18,10 +18,9 @@ import type {Absent} from '#src/shared/model.ts'
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 
-type AppHistory = {readonly entries: readonly string[]; readonly index: number; readonly seq: number}
-type AppLocation = {readonly action: Router.Action; readonly seq: number; readonly url: string}
+export type AppHistory = {readonly entries: readonly string[]; readonly index: number; readonly seq: number}
+export type AppLocation = {readonly action: Router.Action; readonly seq: number; readonly url: string}
 
-// fallow-ignore-next-line unused-export private-type-leak -- Navigation uses this fold here; the export allows tests to exercise it with plain values.
 export function move(history: AppHistory, location: AppLocation) {
 	if (location.seq <= history.seq) return history
 	if (location.action === 'push') {
@@ -60,8 +59,7 @@ export const trackHistory = Effect.gen(function* () {
 	const router = yield* Router.Router
 	const initial = router.location()
 	const history = yield* SubscriptionRef.make<AppHistory>({entries: [initial.url], index: 0, seq: initial.seq})
-	yield* pipe(
-		router.changes,
+	yield* router.changes.pipe(
 		Stream.runForEach(location => SubscriptionRef.update(history, state => move(state, location))),
 		Effect.forkScoped({startImmediately: true})
 	)
@@ -141,9 +139,6 @@ export const WatchSelectionMotion = Mount.makeStream(
 					const reduced = matchMedia(REDUCED_MOTION)
 					const committed = MutableRef.make(initial.id)
 					const pending = MutableRef.make(false)
-					function cancel() {
-						host.activeViewTransition?.skipTransition()
-					}
 					function clearRow() {
 						pane.querySelector('[data-motion-anchor]')?.removeAttribute('data-motion-anchor')
 					}
@@ -153,7 +148,7 @@ export const WatchSelectionMotion = Mount.makeStream(
 							MutableRef.set(pending, false)
 							pane.removeAttribute('data-motion-return')
 							clearRow()
-							cancel()
+							host.activeViewTransition?.skipTransition()
 							return undefined
 						}
 						if (reduced.matches || target === id) return undefined
@@ -175,19 +170,17 @@ export const WatchSelectionMotion = Mount.makeStream(
 						return 'design-selection-change' as const
 					}
 					yield* Effect.acquireRelease(
-						Effect.sync(() => {
-							selectionHosts.set(host, prepare)
-							addEventListener('resize', cancel)
-							reduced.addEventListener('change', cancel)
-						}),
+						Effect.sync(() => selectionHosts.set(host, prepare)),
 						Function.constant(
 							Effect.sync(() => {
 								if (selectionHosts.get(host) === prepare) selectionHosts.delete(host)
-								removeEventListener('resize', cancel)
-								reduced.removeEventListener('change', cancel)
 							})
 						)
 					)
+					// A resize or a change of the motion preference skips the running transition, until the pane unmounts.
+					const signal = yield* Effect.abortSignal
+					addEventListener('resize', () => host.activeViewTransition?.skipTransition(), {signal})
+					reduced.addEventListener('change', () => host.activeViewTransition?.skipTransition(), {signal})
 					return Stream.drain(
 						Stream.map(changes, next => {
 							MutableRef.set(committed, next.id)
@@ -228,14 +221,12 @@ export function routeDecision<Route>(
 	return 'replace'
 }
 
-export function backOrHome(home: Router.Location['route']) {
-	return Effect.gen(function* () {
-		const router = yield* Router.Router
-		const history = yield* trackHistory
-		return () =>
-			Stream.runForEachWhile(history, state => {
-				if (state.index === 0) return Effect.as(router.replace(home), false)
-				return Effect.as(router.back, false)
-			})
-	})
-}
+export const backOrHome = Effect.fn('Navigation.backOrHome')(function* (home: Router.Location['route']) {
+	const router = yield* Router.Router
+	const history = yield* trackHistory
+	return () =>
+		Stream.runForEachWhile(history, state => {
+			if (state.index === 0) return Effect.as(router.replace(home), false)
+			return Effect.as(router.back, false)
+		})
+})

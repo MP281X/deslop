@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -6,8 +6,8 @@ import type {Html} from 'effect/ui/html'
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import type {Absent, ToolbarOptions} from '@deslop/components/model'
 import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
-import {Notice} from '@deslop/components/web'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
+import {Notice} from '@deslop/components/web/controls'
 import {HardHeader} from '@deslop/components/web/header'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
@@ -60,10 +60,7 @@ export function accountToolbar(screen: DeployScreen) {
 						id: 'options',
 						label: 'Deploy controls',
 						menu: [
-							...Boolean.match(Predicate.isString(account), {
-								onFalse: () => [],
-								onTrue: () => [{disabled: true, id: 'account', label: `@${account}`}]
-							}),
+							...(Predicate.isString(account) ? [{disabled: true, id: 'account', label: `@${account}`}] : []),
 							{
 								disabled: signOut.pending,
 								id: 'sign-out',
@@ -86,7 +83,7 @@ export function DeployHeader<M>(
 	h: Html.H<M>,
 	screen: DeployScreen,
 	shown: readonly {label: string; value: string}[],
-	home: boolean,
+	page: {readonly home: boolean},
 	cells: {
 		readonly search?: View.Input<M>
 		readonly toggle?: View.Input<M>
@@ -94,18 +91,15 @@ export function DeployHeader<M>(
 	} = {}
 ) {
 	const logo = h.button.attr('type', 'button')
-	const toList = home || screen.selection.id !== undefined
+	const toList = page.home || screen.selection.id !== undefined
 	return HardHeader(h, {
 		figures: shown,
 		...cells,
-		leading: Boolean.match(toList, {
-			onFalse: () => screen.selection.back(logo, 'click'),
-			onTrue: () => screen.choose(logo, 'click', Function.constant('services'))
-		})
-			.attr(
-				'aria-label',
-				Boolean.match(toList, {onFalse: Function.constant('Overview'), onTrue: Function.constant('All services')})
-			)
+		leading: (toList
+			? screen.choose(logo, 'click', Function.constant('services'))
+			: screen.selection.back(logo, 'click')
+		)
+			.attr('aria-label', toList ? 'All services' : 'Overview')
 			.children(h.img.attrs({alt: '', src: artwork.deploy}), h.span.children('Deploy')),
 		range: {
 			choose: screen.choose,
@@ -119,24 +113,9 @@ export function DeployHeader<M>(
 // What the history says about itself, as the app said it before: a read to retry, or a source's problem.
 function Status<M>(h: Html.H<M>, screen: DeployScreen) {
 	return [
-		screen.listStatus !== undefined &&
-			Notice(
-				h,
-				screen.listStatus,
-				Boolean.match(screen.inventoryFailed, {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant(screen.retry)
-				})
-			),
+		screen.listStatus !== undefined && Notice(h, screen.listStatus, screen.inventoryFailed ? screen.retry : undefined),
 		screen.historyStatus !== undefined &&
-			Notice(
-				h,
-				screen.historyStatus.text,
-				Boolean.match(screen.historyStatus.retry, {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant(screen.retry)
-				})
-			)
+			Notice(h, screen.historyStatus.text, screen.historyStatus.retry ? screen.retry : undefined)
 	]
 }
 
@@ -145,10 +124,7 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
 	const drawing = Option.map(Option.fromUndefinedOr(screen.machine?.history), history => {
 		const saved = boards.get(history)
-		const board = Boolean.match(saved?.range === screen.range, {
-			onFalse: () => boardOf(history, screen.range),
-			onTrue: () => saved?.board ?? boardOf(history, screen.range)
-		})
+		const board = saved?.range === screen.range ? saved.board : boardOf(history, screen.range)
 		boards.set(history, {board, range: screen.range})
 		const labels = screen.machine?.workloadNames ?? {}
 		const known = colorOrder(labels, board)
@@ -183,16 +159,15 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 				onNone: () =>
 					BoardPage(
 						h,
-						DeployHeader(h, screen, NONE, true),
-						Boolean.match(screen.loading || screen.historyLoading, {
-							onFalse: () => [
-								...Status(h, screen),
-								screen.historyStatus === undefined &&
-									screen.listStatus === undefined &&
-									BoardNote(h, 'empty', 'No readings')
-							],
-							onTrue: () => BoardNote(h, 'loading', 'Loading…')
-						})
+						DeployHeader(h, screen, NONE, {home: true}),
+						screen.loading || screen.historyLoading
+							? BoardNote(h, 'loading', 'Loading…')
+							: [
+									...Status(h, screen),
+									screen.historyStatus === undefined &&
+										screen.listStatus === undefined &&
+										BoardNote(h, 'empty', 'No readings')
+								]
 					),
 				onSome: found => {
 					const index = pipe(
@@ -232,7 +207,7 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 							)
 						}
 					]
-					return BoardPage(h, DeployHeader(h, screen, shown, true), [
+					return BoardPage(h, DeployHeader(h, screen, shown, {home: true}), [
 						...Status(h, screen),
 						BoardPanel(
 							h,
@@ -283,17 +258,8 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 										h.b
 											.key('cpu')
 											.style({'--tint': color})
-											.children(
-												Boolean.match(use.cpuRead, {onFalse: Function.constant('—'), onTrue: () => cpuLabel(use.cpu)})
-											),
-										h.span
-											.key('memory')
-											.children(
-												Boolean.match(use.read, {
-													onFalse: Function.constant('—'),
-													onTrue: () => memoryLabel(use.memory)
-												})
-											)
+											.children(use.cpuRead ? cpuLabel(use.cpu) : '—'),
+										h.span.key('memory').children(use.read ? memoryLabel(use.memory) : '—')
 									],
 									key: use.id,
 									name: Option.match(service.item, {

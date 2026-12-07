@@ -3,7 +3,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	Boolean,
 	DateTime,
 	Deferred,
 	Duration,
@@ -17,8 +16,7 @@ import {
 	Schema,
 	Stream,
 	String,
-	Struct,
-	pipe
+	Struct
 } from 'effect'
 
 import {TestClock} from 'effect/testing'
@@ -134,7 +132,9 @@ const apple = Effect.fnUntraced(function* (
 			enabled: true,
 			startActivity: () =>
 				Effect.suspend(() => {
-					if (how === 'fails') return ApnsError.make({message: 'APNs did not answer.'})
+					if (how === 'fails') {
+						return ApnsError.make({cause: Option.none(), message: 'APNs did not answer.'})
+					}
 					if (how === 'hangs') return Effect.andThen(Deferred.succeed(sent, undefined), Effect.never)
 					return Effect.succeed(ApnsAnswer.cases.Retry.make(ANSWER))
 				}),
@@ -158,15 +158,14 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 		attempts,
 		created,
 		layer: Layer.mock(Apns, {
-			broadcast: (_bundle, _channel, aps) =>
-				Boolean.match(aps['event'] === 'update', {
-					onFalse: () => Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})),
-					onTrue: Effect.fnUntraced(function* () {
-						MutableRef.incrementAndGet(attempts)
-						yield* Deferred.succeed(updated, undefined)
-						return MutableRef.get(answer)
-					})
-				}),
+			broadcast: (_bundle, _channel, aps) => {
+				if (aps['event'] !== 'update') return Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
+				return Effect.gen(function* () {
+					MutableRef.incrementAndGet(attempts)
+					yield* Deferred.succeed(updated, undefined)
+					return MutableRef.get(answer)
+				})
+			},
 			createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
 			deleteChannel: Effect.fnUntraced(function* (_bundle: string, channel: string) {
 				yield* Queue.offer(asked, channel)
@@ -231,8 +230,7 @@ const serve = Effect.fnUntraced(function* <A, E>(
 	const listed = yield* Deferred.make<void>()
 	const snapshot = yield* list
 	const context = yield* Layer.build(
-		pipe(
-			Rounds.layer,
+		Rounds.layer.pipe(
 			Layer.provideMerge(Activities.layer),
 			Layer.provideMerge(Push.layer),
 			Layer.provide(apns),

@@ -1,11 +1,9 @@
 import {
 	Array,
-	Boolean,
 	Config,
 	Context,
 	DateTime,
 	Effect,
-	Function,
 	HashSet,
 	Layer,
 	Number,
@@ -41,27 +39,31 @@ export const adminIds = Effect.gen(function* () {
 	return yield* listed
 })
 
+// Who is asking: a browser with a session, or the tailnet and an app acting for someone.
+export type Entry = typeof Entry.Type
+const Entry = Schema.Literals(['browser', 'tailnet'])
+
 function isAdmin(admins: readonly GitHubId[], id: UserId) {
 	return Array.some(admins, admin => `github:${admin}` === id)
 }
 
 // A browser enters only once an admin allowed it; the tailnet, and an app acting for someone, need only a tailnet sighting.
-function isLetIn(member: Member, browser: boolean) {
-	return Option.contains(member.status, 'Allowed') || (!browser && member.tailnet)
+function isLetIn(member: Member, entry: Entry) {
+	return Option.contains(member.status, 'Allowed') || (entry === 'tailnet' && member.tailnet)
 }
 
-export const authorizeMember = Effect.fnUntraced(function* (
+export const authorizeMember = Effect.fn('People.authorizeMember')(function* (
 	admins: readonly GitHubId[],
 	id: UserId,
 	row: Option.Option<Member>,
-	browser: boolean
+	entry: Entry
 ) {
 	if (isAdmin(admins, id)) {
 		return {admin: true, id, name: Option.match(row, {onNone: () => id, onSome: member => member.name})}
 	}
 	return yield* pipe(
 		row,
-		Option.filter(member => isLetIn(member, browser)),
+		Option.filter(member => isLetIn(member, entry)),
 		Option.match({
 			onNone: () => AuthError.make({error: 'access_denied', message: 'An admin has not allowed this account yet'}),
 			onSome: member => Effect.succeed({admin: false, id: member.id, name: member.name})
@@ -69,28 +71,21 @@ export const authorizeMember = Effect.fnUntraced(function* (
 	)
 })
 
-export function roleOf(admins: readonly GitHubId[], id: UserId, row: Option.Option<Member>, browser: boolean) {
+export function roleOf(admins: readonly GitHubId[], id: UserId, row: Option.Option<Member>, entry: Entry) {
 	if (isAdmin(admins, id)) return 'Admin' as const
-	if (Option.exists(row, found => isLetIn(found, browser))) return 'Member' as const
+	if (Option.exists(row, found => isLetIn(found, entry))) return 'Member' as const
 	return 'Waiting' as const
 }
 
 function personOf(admins: readonly GitHubId[], row: Member) {
+	const listed = Option.contains<MemberStatus>(row.status, 'Waiting') ? ('Waiting' as const) : ('Member' as const)
 	return Person.make({
 		admin: isAdmin(admins, row.id),
 		...Struct.pick(row, ['id', 'name']),
 		fullName: Option.filter(row.fullName, String.isNonEmpty),
 		requestedAt: row.requestedAt,
 		// People lists someone as waiting only while their browser asks, whatever the tailnet lets them do.
-		role: Boolean.match(isAdmin(admins, row.id), {
-			onFalse: () =>
-				pipe(
-					row.status,
-					Option.contains<MemberStatus>('Waiting'),
-					Boolean.match({onFalse: Function.constant('Member' as const), onTrue: Function.constant('Waiting' as const)})
-				),
-			onTrue: Function.constant('Admin' as const)
-		}),
+		role: isAdmin(admins, row.id) ? ('Admin' as const) : listed,
 		since: row.since
 	})
 }
@@ -114,18 +109,18 @@ declare module 'effect/reactivity/Reactivity' {
 export class People extends Context.Service<
 	People,
 	{
-		readonly find: (id: UserId) => Effect.Effect<Option.Option<Member>, AuthError>
-		readonly bound: (tailnetId: TailnetUserId) => Effect.Effect<Option.Option<Member>, AuthError>
+		readonly admit: (params: AdmitParams, admin: Admin) => Effect.Effect<Person, AuthError>
 		readonly bind: (tailnetId: TailnetUserId, id: UserId) => Effect.Effect<void, AuthError>
+		readonly bound: (tailnetId: TailnetUserId) => Effect.Effect<Option.Option<Member>, AuthError>
+		readonly find: (id: UserId) => Effect.Effect<Option.Option<Member>, AuthError>
+		readonly list: (admin: Admin) => Effect.Effect<Person[], PeopleReadError>
 		readonly register: (
 			user: {readonly id: UserId; readonly name: string},
 			fullName: Option.Option<string>,
 			tailnet: boolean
 		) => Effect.Effect<Member, AuthError>
-		readonly list: (admin: Admin) => Effect.Effect<Person[], PeopleReadError>
-		readonly watch: (admin: Admin) => Stream.Stream<Person[], PeopleReadError>
-		readonly admit: (params: AdmitParams, admin: Admin) => Effect.Effect<Person, AuthError>
 		readonly remove: (id: UserId, admin: Admin) => Effect.Effect<Person, AuthError>
+		readonly watch: (admin: Admin) => Stream.Stream<Person[], PeopleReadError>
 	}
 >()('@deslop/auth/people/server/People') {
 	static readonly migrations = peopleMigrations
@@ -225,13 +220,7 @@ export class People extends Context.Service<
 							} else {
 								yield* removeRow(params.id)
 							}
-							return personOf(
-								admins,
-								yield* Boolean.match(params.allow || row.tailnet, {
-									onFalse: () => Effect.succeed(row),
-									onTrue: () => existing(params.id)
-								})
-							)
+							return personOf(admins, yield* params.allow || row.tailnet ? existing(params.id) : Effect.succeed(row))
 						},
 						mutate,
 						sql.withTransaction,
@@ -250,17 +239,13 @@ export class People extends Context.Service<
 							const fullName = Option.filter(profileName, String.isNonEmpty)
 							const row = yield* find(user.id)
 							// A GitHub sign-in asks an admin to allow the browser; a tailnet sighting leaves that answer as it is.
-							const status = Boolean.match(
-								isAdmin(admins, user.id) || Option.exists(row, member => Option.contains(member.status, 'Allowed')),
-								{
-									onFalse: () =>
-										Boolean.match(tailnet, {
-											onFalse: () => Option.some('Waiting' as const),
-											onTrue: () => Option.flatMap(row, member => member.status)
-										}),
-									onTrue: () => Option.some('Allowed' as const)
-								}
-							)
+							const unanswered = tailnet
+								? Option.flatMap(row, member => member.status)
+								: Option.some('Waiting' as const)
+							const status =
+								isAdmin(admins, user.id) || Option.exists(row, member => Option.contains(member.status, 'Allowed'))
+									? Option.some('Allowed' as const)
+									: unanswered
 							const seen = tailnet || Option.exists(row, member => member.tailnet)
 							if (
 								Option.exists(
@@ -280,21 +265,15 @@ export class People extends Context.Service<
 									fullName,
 									id: user.id,
 									name: user.name,
-									requestedAt: pipe(
-										status,
-										Option.contains<MemberStatus>('Waiting'),
-										Boolean.match({
-											onFalse: Option.none,
-											onTrue: () =>
-												Option.match(row, {
-													onNone: () => now,
-													onSome: member => {
-														if (Option.contains(member.status, 'Waiting')) return member.requestedAt
-														return now
-													}
-												})
-										})
-									),
+									requestedAt: Option.contains<MemberStatus>(status, 'Waiting')
+										? Option.match(row, {
+												onNone: () => now,
+												onSome: member => {
+													if (Option.contains(member.status, 'Waiting')) return member.requestedAt
+													return now
+												}
+											})
+										: Option.none(),
 									since: now,
 									status,
 									tailnet: seen

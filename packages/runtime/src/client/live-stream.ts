@@ -25,12 +25,18 @@ import {FirstValueSink} from '#shared/telemetry.ts'
 
 // Whether a failure holds a refusal: a sign-in the server no longer accepts or access it does not grant.
 export function isDeniedCause(cause: Cause.Cause<unknown>) {
-	return Array.some(cause.reasons, reason => Cause.isFailReason(reason) && isDenied(reason.error))
+	return Array.some(
+		cause.reasons,
+		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && isDenied(reason.error)
+	)
 }
 
 // Whether a failure holds the server asking for a sign-in, as opposed to refusing the account.
 export function needsSignInCause(cause: Cause.Cause<unknown>) {
-	return Array.some(cause.reasons, reason => Cause.isFailReason(reason) && needsSignIn(reason.error))
+	return Array.some(
+		cause.reasons,
+		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && needsSignIn(reason.error)
+	)
 }
 
 // The failure a screen shows in place of a read's content: any refusal, or an outage with nothing kept.
@@ -50,7 +56,10 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 	recover: (stream: Stream.Stream<A, E, R>) => Stream.Stream<A, E, R | R2> = Function.identity
 ) {
 	function denials(cause: Cause.Cause<E>) {
-		const reasons = Array.filter(cause.reasons, reason => Cause.isFailReason(reason) && isDenied(reason.error))
+		const reasons = Array.filter(
+			cause.reasons,
+			reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && isDenied(reason.error)
+		)
 		if (Array.isArrayEmpty(reasons)) return Option.none()
 		return Option.some(Cause.fromReasons(reasons))
 	}
@@ -67,7 +76,10 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 			onSome: refusal =>
 				Cause.fromReasons([
 					...refusal.reasons,
-					...Array.filter(cause.reasons, reason => !Cause.isFailReason(reason) || !isDenied(reason.error))
+					...Array.filter(
+						cause.reasons,
+						reason => !Cause.isFailReason(reason) || !Schema.is(AuthError)(reason.error) || !isDenied(reason.error)
+					)
 				])
 		})
 	}
@@ -86,40 +98,38 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 			get.setSelf(AsyncResult.failureWithPrevious(failure, {previous: get.self()}))
 		})
 	)
-	return pipe(
-		Stream.unwrap(
-			Effect.gen(function* () {
-				const start = yield* Clock.currentTimeNanos
-				const sink = yield* FirstValueSink
-				const parent = yield* Effect.option(Effect.currentParentSpan)
-				const sampled = (yield* References.TracerEnabled) && !Option.exists(parent, span => !span.sampled)
-				const useful = MutableRef.make(false)
-				const method = MutableRef.make(Option.none<string>())
-				return pipe(
-					observed,
-					Stream.tap(
-						Effect.fnUntraced(function* () {
-							if (sampled && !MutableRef.getAndSet(useful, true)) {
-								yield* sink({end: yield* Clock.currentTimeNanos, method: MutableRef.get(method), start})
-							}
-						})
-					),
-					Stream.provideService(
-						ReadMethod,
-						Option.some(tag => {
-							if (Option.isNone(MutableRef.get(method))) MutableRef.set(method, Option.some(tag))
-						})
-					),
-					recover,
-					Stream.tap(() =>
-						Effect.sync(() => {
-							MutableRef.set(denied, Option.none())
-							MutableRef.set(misses, 0)
-						})
-					)
+	return Stream.unwrap(
+		Effect.gen(function* () {
+			const start = yield* Clock.currentTimeNanos
+			const sink = yield* FirstValueSink
+			const parent = yield* Effect.option(Effect.currentParentSpan)
+			const sampled = (yield* References.TracerEnabled) && !Option.exists(parent, span => !span.sampled)
+			const useful = MutableRef.make(false)
+			const method = MutableRef.make(Option.none<string>())
+			return observed.pipe(
+				Stream.tap(
+					Effect.fnUntraced(function* () {
+						if (sampled && !MutableRef.getAndSet(useful, true)) {
+							yield* sink({end: yield* Clock.currentTimeNanos, method: MutableRef.get(method), start})
+						}
+					})
+				),
+				Stream.provideService(
+					ReadMethod,
+					Option.some(tag => {
+						if (Option.isNone(MutableRef.get(method))) MutableRef.set(method, Option.some(tag))
+					})
+				),
+				recover,
+				Stream.tap(() =>
+					Effect.sync(() => {
+						MutableRef.set(denied, Option.none())
+						MutableRef.set(misses, 0)
+					})
 				)
-			})
-		),
+			)
+		})
+	).pipe(
 		Stream.catchCause(cause => Stream.failCause(gated(cause))),
 		Stream.concat(
 			Stream.suspend(() => Option.match(MutableRef.get(denied), {onNone: () => Stream.empty, onSome: Stream.failCause}))
@@ -128,15 +138,15 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 }
 
 // Whether a failure clears up on its own: a dropped or unanswered transport, or an authorization outage; never a refusal, a domain failure or a frame the client cannot read.
+// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read and stream fails with its own union; this narrows each to AuthError or RpcClientError before reading it.
 export function isDropped(error: unknown) {
 	if (Schema.is(AuthError)(error)) return error.error === 'temporarily_unavailable'
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
 }
 
 // Whether a failure holds the origin not answering at all: an HTTP request that never connected or never got its answer, not an answer of its own, however bad, nor a socket that failed to open.
-export function isOutOfReach(error: unknown) {
+export function isOutOfReach(error: AuthError) {
 	return (
-		Schema.is(AuthError)(error) &&
 		error.error === 'temporarily_unavailable' &&
 		(Cause.isTimeoutError(error.cause) ||
 			(HttpClientError.isHttpClientError(error.cause) && error.cause.reason instanceof HttpClientError.TransportError))
@@ -145,6 +155,7 @@ export function isOutOfReach(error: unknown) {
 
 // Reopens a stream each second after a dropped transport or an authorization outage.
 export function reconnectOnDrop<A, E, R>(stream: Stream.Stream<A, E, R>) {
+	// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life, so its cadence is its bound.
 	return Stream.retry(stream, $ =>
 		Schedule.while($(Schedule.spaced('1 second')), metadata => isDropped(metadata.input))
 	)

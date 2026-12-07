@@ -3,7 +3,8 @@ import {Array, Option, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Reference} from 'vite-plus/lint/plugins'
 
-import {importedMember, isImportBinding, memberName, variableFromScope} from '#lib/ast.ts'
+import {memberName, variableFromScope} from '#lib/ast.ts'
+import {importedMember, isImportBinding} from '#lib/imports.ts'
 
 function copyingMethod(context: Context, node: ESTree.Node) {
 	if (node.type !== 'MemberExpression' || node.optional) return Option.none<{arity: number; both: boolean}>()
@@ -108,6 +109,12 @@ export const noAccumulatingCopy = defineRule({
 					{
 						'sample.ts': `import {Array} from 'effect'
 export function noteIds(notes: readonly {id: string}[]) { return Array.map(notes, note => note.id) }`
+					}
+				],
+				rejected: [
+					{
+						'sample.ts': `import {Array} from 'effect'
+export function noteIds(notes: readonly {id: string}[]) { return Array.reduce(notes, Array.empty<string>(), (ids, note) => [...ids, note.id]) }`
 					}
 				]
 			}

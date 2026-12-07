@@ -3,7 +3,7 @@ import {Array, Effect, Function, HashSet, MutableHashMap, MutableRef, Option, Or
 import {fetch} from 'expo/fetch'
 
 import {SnapshotError} from '#client/snapshot.ts'
-import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
+import type {SnapshotStorage} from '#client/snapshot.ts'
 
 export type Writer = {readonly close: () => void; readonly writeBytes: (bytes: Uint8Array) => PromiseLike<void>}
 export type StoredFile<F, D> = {
@@ -30,27 +30,27 @@ export type DirectoryTree<F, D> = {
 	readonly name: string
 }
 export type FileHost<F, D> = {
-	readonly File: new (...parts: (D | string)[]) => F
 	readonly Directory: new (root: D, ...parts: string[]) => D
-	readonly root: D
+	readonly File: new (...parts: (D | string)[]) => F
 	readonly folder: string
+	readonly root: D
 }
 export type Limits = {readonly bytes: number; readonly fileBytes: number; readonly files: number}
-type Revision = {readonly stamp: string; readonly accepts: (slot: number, src: string) => boolean}
+type Revision = {readonly accepts: (slot: number, src: string) => boolean; readonly stamp: string}
 export type FileRequest = {
 	readonly group: string
+	readonly name: (type: string) => string
 	readonly slot: number
 	readonly src: string
-	readonly name: (type: string) => string
 }
-type OpenFile<F> = {readonly stored: F; readonly source: F; readonly current: () => boolean}
+type OpenFile<F> = {readonly current: () => boolean; readonly source: F; readonly stored: F}
 
 export class CompletedFileError extends Schema.TaggedError<CompletedFileError>()('CompletedFileError', {
 	cause: Schema.Defect(),
 	network: Schema.Boolean
 }) {}
 
-function erase(path: {exists: boolean; delete: () => void}) {
+function erase(path: {delete: () => void; exists: boolean}) {
 	if (path.exists) path.delete()
 }
 
@@ -146,15 +146,12 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 ) {
 	const files = new host.Directory(host.root, host.folder)
 	const stages = new host.Directory(host.root, 'stages')
-	function entryFile(entry: SnapshotEntry) {
-		return new host.File(host.root, entry)
-	}
 	function write(file: F, text: string) {
 		if (!file.exists) file.create({intermediates: true})
 		file.writeSync(text)
 	}
 	function epoch() {
-		const file = entryFile('epoch')
+		const file = new host.File(host.root, 'epoch')
 		if (file.exists) return file.textSync()
 		return undefined
 	}
@@ -163,19 +160,15 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 
 	const storage: SnapshotStorage = {
 		read: Effect.fnUntraced(function* (entry) {
-			return yield* pipe(
-				access(() => {
-					const file = entryFile(entry)
-					if (file.exists && file.size <= 6_000_000) return Option.some(file.textSync())
-					return Option.none<string>()
-				}),
-				Effect.option,
-				Effect.map(Option.flatten)
-			)
+			return yield* access(() => {
+				const file = new host.File(host.root, entry)
+				if (file.exists && file.size <= 6_000_000) return Option.some(file.textSync())
+				return Option.none<string>()
+			}).pipe(Effect.option, Effect.map(Option.flatten))
 		}),
 		remove: entry =>
 			access(() => {
-				erase(entryFile(entry))
+				erase(new host.File(host.root, entry))
 				// Clearing the sign-out marker after a good account read keeps the saved pages; only a new copy or epoch drops them.
 				if (entry === 'signOut') return
 				MutableHashMap.clear(groups)
@@ -183,7 +176,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 				erase(files)
 				erase(stages)
 			}),
-		write: (entry, text) => access(() => write(entryFile(entry), text))
+		write: (entry, text) => access(() => write(new host.File(host.root, entry), text))
 	}
 
 	function savedFiles(dir: D) {
@@ -213,11 +206,11 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 		return Option.none<F>()
 	})
 
-	const decoded = Effect.fnUntraced(function* (uri: string, success: boolean) {
+	const decoded = Effect.fnUntraced(function* (uri: string, options: {readonly success: boolean}) {
 		yield* fileDisk(() => {
 			const file = Option.getOrUndefined(MutableHashMap.get(active, uri))
 			if (file === undefined || !file.current()) return
-			if (!success) {
+			if (!options.success) {
 				erase(file.stored.parentDirectory)
 				return
 			}
@@ -272,7 +265,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 		prepare: Effect.ignore(
 			access(() => {
 				erase(stages)
-				if (epoch() === undefined || !entryFile('copy').exists) erase(files)
+				if (epoch() === undefined || !new host.File(host.root, 'copy').exists) erase(files)
 			}),
 			{log: 'Warn'}
 		),

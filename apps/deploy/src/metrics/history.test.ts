@@ -1,9 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, DateTime, Duration, HashMap, Option, pipe} from 'effect'
+import {Array, DateTime, Duration, HashMap, Option, pipe} from 'effect'
 
-import {CgroupPath} from './contract.ts'
-import type {Sample} from './contract.ts'
+import {CgroupPath, Sample} from './contract.ts'
 import {alignedSamples, EMPTY_HISTORY, expired, historySamples, rollup, updateHistory} from './history.ts'
 import {appCgroup, appShares, cgroupUsage, counters, linuxDisks, sample} from './sampling.ts'
 
@@ -64,15 +63,20 @@ it('measures CPU deltas and leaves resets and gaps unmeasured', () => {
 
 it('reads each range from plain samples and keeps missing readings unmeasured', () => {
 	const points = [
-		{...POINT, since: DateTime.makeUnsafe(1000), step: Duration.minutes(1), time: DateTime.makeUnsafe(1000)},
-		{
+		Sample.make({
+			...POINT,
+			since: DateTime.makeUnsafe(1000),
+			step: Duration.minutes(1),
+			time: DateTime.makeUnsafe(1000)
+		}),
+		Sample.make({
 			...POINT,
 			cpu: Option.some(20),
 			cpuCoverage: Duration.seconds(1),
 			since: DateTime.makeUnsafe(61_000),
 			step: Duration.minutes(1),
 			time: DateTime.makeUnsafe(61_000)
-		}
+		})
 	]
 	assert.deepStrictEqual(
 		Array.map(history(points, Duration.minutes(60), DateTime.makeUnsafe(61_000)), point => point.cpu),
@@ -83,7 +87,7 @@ it('reads each range from plain samples and keeps missing readings unmeasured', 
 
 it('weights an existing rollup by its coverage and counts missing apps as zero', () => {
 	const stored = [
-		{
+		Sample.make({
 			...POINT,
 			apps: Option.some([{cpu: Option.some(80), cpuCoverage: Option.some(Duration.seconds(9)), id: APP, memory: 1000}]),
 			appsCoverage: Duration.seconds(9),
@@ -93,7 +97,7 @@ it('weights an existing rollup by its coverage and counts missing apps as zero',
 			since: DateTime.makeUnsafe(10_000),
 			step: Duration.seconds(10),
 			time: DateTime.makeUnsafe(18_000)
-		}
+		})
 	]
 	const rolled = rollup(
 		{
@@ -121,22 +125,22 @@ it('weights an already averaged sample by the time it measured, not the time it 
 	assert.deepStrictEqual(
 		history(
 			[
-				{
+				Sample.make({
 					...POINT,
 					cpu: Option.some(0),
 					cpuCoverage: Duration.seconds(5),
 					since: DateTime.makeUnsafe(1000),
 					step: Duration.minutes(1),
 					time: DateTime.makeUnsafe(10_000)
-				},
-				{
+				}),
+				Sample.make({
 					...POINT,
 					cpu: Option.some(100),
 					cpuCoverage: Duration.seconds(5),
 					since: DateTime.makeUnsafe(11_000),
 					step: Duration.minutes(1),
 					time: DateTime.makeUnsafe(20_000)
-				}
+				})
 			],
 			Duration.minutes(60),
 			DateTime.makeUnsafe(20_000)
@@ -204,9 +208,7 @@ it('averages apps over the seconds that measured them, an empty measurement coun
 		rollup(
 			{
 				...POINT,
-				apps: Option.some(
-					Boolean.match(second === 0, {onFalse: () => [], onTrue: () => [{cpu: Option.none(), id: APP, memory: 100}]})
-				),
+				apps: Option.some(second === 0 ? [{cpu: Option.none(), id: APP, memory: 100}] : []),
 				appsCoverage: Duration.seconds(1),
 				time: DateTime.makeUnsafe(second * 1000)
 			},
@@ -282,7 +284,7 @@ it('reads a mount point with spaces from df and refuses a row without its number
 })
 
 it('keeps a buffered point while its range still shows it', () => {
-	const point = {...POINT, since: DateTime.makeUnsafe(0), step: Duration.seconds(10)}
+	const point = Sample.make({...POINT, since: DateTime.makeUnsafe(0), step: Duration.seconds(10)})
 	assert.isFalse(expired(point, DateTime.makeUnsafe(610_000)))
 	assert.isTrue(expired(point, DateTime.makeUnsafe(610_001)))
 })
@@ -290,8 +292,18 @@ it('keeps a buffered point while its range still shows it', () => {
 it('updates the affected slot without moving the others, and includes the rolling left edge', () => {
 	const now = DateTime.makeUnsafe(3_639_000)
 	const range = Duration.hours(1)
-	const edge = {...POINT, since: DateTime.makeUnsafe(0), step: Duration.minutes(1), time: DateTime.makeUnsafe(40_000)}
-	const future = {...edge, since: DateTime.makeUnsafe(3_600_000), time: DateTime.makeUnsafe(3_640_000)}
+	const edge = Sample.make({
+		...POINT,
+		since: DateTime.makeUnsafe(0),
+		step: Duration.minutes(1),
+		time: DateTime.makeUnsafe(40_000)
+	})
+	const future = Sample.make({
+		...POINT,
+		since: DateTime.makeUnsafe(3_600_000),
+		step: Duration.minutes(1),
+		time: DateTime.makeUnsafe(3_640_000)
+	})
 	const first = updateHistory(EMPTY_HISTORY, [edge, future], range, now)
 	assert.strictEqual(HashMap.size(first.slots), 1)
 	assert.strictEqual(HashMap.getUnsafe(first.slots, 2), edge)
@@ -306,14 +318,14 @@ it('updates the affected slot without moving the others, and includes the rollin
 })
 
 it('keeps CPU with unknown coverage as a single point and leaves its aggregate unmeasured', () => {
-	const legacy = {
+	const legacy = Sample.make({
 		...POINT,
 		apps: Option.some([{cpu: Option.some(30), cpuCoverage: Option.none(), id: APP, memory: 100}]),
 		appsCoverage: Duration.seconds(1),
 		since: DateTime.makeUnsafe(1000),
 		step: Duration.seconds(10),
 		time: DateTime.makeUnsafe(1000)
-	}
+	})
 	assert.deepStrictEqual(appCpu(history([legacy], Duration.minutes(10), DateTime.makeUnsafe(1000))), Option.some(30))
 	const measured = {
 		...POINT,

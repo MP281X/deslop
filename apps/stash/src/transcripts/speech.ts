@@ -1,4 +1,4 @@
-import {Array, Boolean, Duration, Effect, Function, MutableList, Option, Redacted, Result, String, pipe} from 'effect'
+import {Array, Duration, Effect, MutableList, Option, Redacted, Result, String, pipe} from 'effect'
 
 import {MediaError} from '#media/contract.ts'
 import type {Transcript} from '#media/contract.ts'
@@ -7,7 +7,7 @@ import {clock} from '#media/media-text.ts'
 export type TranscriptionProgress = (elapsed: number, total: number) => Effect.Effect<void>
 
 // A failed, hallucinated, or out-of-range answer is not silence. Keep the start of each remaining segment as given.
-export const filterSpeech = Effect.fnUntraced(function* (
+export const filterSpeech = Effect.fn('Speech.filterSpeech')(function* (
 	answer: Transcript,
 	duration: Duration.Duration,
 	index: number
@@ -46,7 +46,7 @@ export const filterSpeech = Effect.fnUntraced(function* (
 })
 
 // Partial speech stays useful; a refusal stops the remaining requests but does not discard what was heard.
-export const recoverSpeech = Effect.fnUntraced(function* <R>(
+export const recoverSpeech = Effect.fn('Speech.recoverSpeech')(function* <R>(
 	chunks: readonly (readonly [file: string, start: number, end: number])[],
 	limit: number,
 	read: (file: string, duration: Duration.Duration, index: number) => Effect.Effect<Transcript, MediaError, R>,
@@ -110,12 +110,10 @@ export const recoverSpeech = Effect.fnUntraced(function* <R>(
 			Effect.fail(
 				MediaError.make({
 					cause: Redacted.make(failures),
-					message: Boolean.match(failures.length === answers.length, {
-						onFalse: Function.constant(
-							'Audio chunks failed and no speech was recovered; silence could not be confirmed.'
-						),
-						onTrue: Function.constant('Every audio chunk failed or was refused; no transcript was recovered.')
-					})
+					message:
+						failures.length === answers.length
+							? 'Every audio chunk failed or was refused; no transcript was recovered.'
+							: 'Audio chunks failed and no speech was recovered; silence could not be confirmed.'
 				})
 			),
 		onSome: Effect.fail

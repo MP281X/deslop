@@ -6,9 +6,11 @@ import type {View, Component} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {observeRead, selection, shellApp} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {observeRead} from '@deslop/runtime/client/shell'
+import {selection} from '@deslop/runtime/client/workspace'
 
 import {
 	TripsReads,
@@ -71,8 +73,13 @@ const Screen = definition.make({
 		const pending = Boolean.some([p.isRunning(Run), p.isRunning(ImportBooking)])
 		const now = DateTime.max(p.props.now, model.woke ?? p.props.now)
 		const read = shownBoard(model)
-		const flights = read.snapshot?.flights
-		const travel = read.snapshot?.travel ?? []
+		const snapshot = Option.fromUndefinedOr(read.snapshot)
+		const flights = Option.getOrUndefined(Option.map(snapshot, found => found.flights))
+		const travel = pipe(
+			snapshot,
+			Option.map(found => found.travel),
+			Option.getOrElse(Array.empty)
+		)
 		const next = Option.getOrUndefined(Option.flatMap(Option.fromUndefinedOr(flights), rows => boardOf(rows, now)))
 		const target = targetOf(model.route)
 		const id = Option.match(
@@ -102,7 +109,7 @@ const Screen = definition.make({
 			pipe(
 				Option.all({flight: Option.fromUndefinedOr(flight), flights: Option.fromUndefinedOr(flights)}),
 				Option.filter(() => loaded),
-				Option.map(found => boardingPass(found.flight, found.flights, now, travel, !read.local))
+				Option.map(found => boardingPass(found.flight, found.flights, now, travel, {privateDetails: !read.local}))
 			)
 		)
 		const time = Option.getOrUndefined(
@@ -114,10 +121,10 @@ const Screen = definition.make({
 		)
 		const detailToolbar = [
 			...Array.flatMap(Option.toArray(Option.fromUndefinedOr(time)), found =>
-				airportActions<Message>(found, pending, travelPress)
+				airportActions<Message>(found, {pending}, travelPress)
 			),
 			...Array.map(Option.toArray(Option.filter(Option.fromUndefinedOr(flight), () => loaded && !read.local)), found =>
-				deleteAction(found, pending, row => Message.OpenedDelete({id: row}))
+				deleteAction(found, {pending}, row => Message.OpenedDelete({id: row}))
 			)
 		]
 
@@ -129,10 +136,7 @@ const Screen = definition.make({
 				el.on(
 					event,
 					Message.PasteVisibility({open: false}),
-					Boolean.match(event === 'cancel', {
-						onFalse: Function.constUndefined,
-						onTrue: () => ({preventDefault: true as const})
-					})
+					event === 'cancel' ? {preventDefault: true as const} : undefined
 				)
 			),
 			choose: p.part((el, event: string, select?: (value: unknown) => Option.Option<TicketSelection>) =>
@@ -171,13 +175,13 @@ const Screen = definition.make({
 			detailToolbar: Array.map(detailToolbar, item => item.action),
 			dialog: model.dialog,
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
-			error: Boolean.match(model.paste.open, {onFalse: () => model.error, onTrue: () => model.paste.error}),
+			error: model.paste.open ? model.paste.error : model.error,
 			// The header's facts of the leg on show, or of the next one where none is.
 			facts: Option.getOrUndefined(
 				pipe(
 					Option.fromUndefinedOr(flight),
 					Option.filter(() => loaded),
-					Option.map(found => factsOf(found, now, !read.local))
+					Option.map(found => factsOf(found, now, {privateDetails: !read.local}))
 				)
 			),
 			failure: Option.getOrUndefined(
@@ -203,14 +207,11 @@ const Screen = definition.make({
 				pipe(
 					Option.fromUndefinedOr(flights),
 					Option.filter(() => loaded),
-					Option.map(rows => homeOf(rows, now, !read.local, travel))
+					Option.map(rows => homeOf(rows, now, {privateDetails: !read.local}, travel))
 				)
 			),
 			homeShown: TripsRoute.isAnyOf(['Home'])(model.route) && model.route.search.pane === undefined,
-			importNotice: Boolean.match(model.paste.open, {
-				onFalse: () => model.importNotice,
-				onTrue: Function.constUndefined
-			}),
+			importNotice: model.paste.open ? undefined : model.importNotice,
 			itinerary: Option.getOrUndefined(
 				pipe(
 					Option.fromUndefinedOr(flights),
@@ -226,10 +227,7 @@ const Screen = definition.make({
 			pasteRefused: model.paste.state === 'refused' || model.paste.state === 'retry',
 			pending,
 			// A route the page does not answer comes before whatever failed to load.
-			reads: Boolean.match(notFound, {
-				onFalse: () => [model.account, model.board],
-				onTrue: () => Array.empty<AsyncResult.AsyncResult<unknown, unknown>>()
-			}),
+			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
 			requestDelete: p.part(chooseToolbar<Message>(Message.OpenedDelete)),
 			retryImport: Boolean.every([model.paste.error !== undefined, hasDraft(model.paste)]),
@@ -283,7 +281,7 @@ const Screen = definition.make({
 		const expires = Option.flatMap(AsyncResult.value($.model.board), board => nextGateExpiry(board.flights, now))
 		return [
 			reopenBoard(copy => Message.Reopened({copy})),
-			keepBoard($.model.copyReady),
+			keepBoard({ready: $.model.copyReady}),
 			Router.subscription(TripsRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
 				'account',
@@ -318,9 +316,12 @@ const Screen = definition.make({
 				Stream.map(tapped, tap => Message.Opened({route: tap.route}))
 			),
 			Subscription.make('drop', ownerOf($.model.account) !== undefined, available =>
-				Stream.map(bookingDrops(available), Message.Import)
+				Stream.map(bookingDrops({available}), Message.Import)
 			),
-			pasted($.model.paste.open, account !== undefined && $.model.dialog === undefined, Message.Import)
+			pasted(
+				{available: account !== undefined && $.model.dialog === undefined, open: $.model.paste.open},
+				Message.Import
+			)
 		]
 	},
 	update
@@ -349,18 +350,17 @@ export function TripsApp<V extends View.Elements, R>(
 			error: screen.error ?? accountSignOut.problem,
 			reload: (el, event) => screen.retry(screen.reload(el, event), event),
 			toolbar: {
-				actions: Boolean.match(screen.canSignOut, {
-					onFalse: () => toolbar.actions,
-					onTrue: () => [
-						{
-							disabled: screen.pending || accountSignOut.pending,
-							id: 'sign-out',
-							label: 'Sign out',
-							symbol: 'rectangle.portrait.and.arrow.right'
-						},
-						...toolbar.actions
-					]
-				}),
+				actions: screen.canSignOut
+					? [
+							{
+								disabled: screen.pending || accountSignOut.pending,
+								id: 'sign-out',
+								label: 'Sign out',
+								symbol: 'rectangle.portrait.and.arrow.right'
+							},
+							...toolbar.actions
+						]
+					: toolbar.actions,
 				choose: (el, event, idOf) =>
 					accountSignOut.press(toolbar.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
 			}

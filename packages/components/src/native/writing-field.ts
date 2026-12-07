@@ -1,8 +1,8 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function} from 'effect'
+import {Array} from 'effect'
 
-import type {ExpoUi} from './expo-ui.ts'
+import type {ExpoUi, FieldElement} from './expo-ui.ts'
 import {NativeField} from './search-binding.ts'
 
 import type {Absent, Keyboard, Press} from '#src/shared/model.ts'
@@ -14,25 +14,25 @@ export function formField<M>(
 	h: Native.H<M>,
 	system: ExpoUi,
 	options: {
-		key: string
-		value: string
-		label: string
-		placeholder: string
-		input: Press
 		autoFocus?: boolean
 		disabled?: boolean
 		// Where the screen hangs its own events on the field, such as its focus and its Go key.
-		events?: (field: Native.ViewElement<M>) => Native.ViewElement<M>
+		events?: (field: FieldElement<M>) => FieldElement<M>
 		footer?: string | Absent
+		input: Press
+		key: string
 		keyboard?: Keyboard | Absent
 		// A field in a host of its own, beside the sheet's list, brings the keyboard's dismiss button itself.
 		keyboardDismiss?: boolean
+		label: string
 		lines?: number
 		maxLength?: number
+		placeholder: string
 		secret?: boolean
 		// The keyboard's Go key reports it.
 		submit?: boolean
 		title?: string
+		value: string
 	}
 ) {
 	return NativeField(h, {
@@ -45,51 +45,34 @@ export function formField<M>(
 					$type: 'keyboardType',
 					keyboardType: KEYBOARDS[keyboard]
 				})),
-				...Boolean.match(options.keyboard === 'url' || options.secret === true, {
-					onFalse: Array.empty,
-					onTrue: () => [
-						{$type: 'textInputAutocapitalization', autocapitalization: 'never'},
-						{$type: 'autocorrectionDisabled', disabled: true}
-					]
-				}),
-				...Boolean.match(options.keyboardDismiss === true, {
-					onFalse: Array.empty,
-					onTrue: () => [{$type: 'keyboardAccessory'}]
-				}),
-				...Boolean.match(options.lines === undefined, {
-					onFalse: () => [{$type: 'lineLimit', max: 12, min: options.lines}],
-					onTrue: Array.empty
-				}),
-				...Boolean.match(options.submit === true, {
-					onFalse: Array.empty,
-					onTrue: () => [{$type: 'submitLabel', submitLabel: 'go'}, {$type: 'onSubmit'}]
-				})
+				...(options.keyboard === 'url' || options.secret === true
+					? [
+							{$type: 'textInputAutocapitalization', autocapitalization: 'never'},
+							{$type: 'autocorrectionDisabled', disabled: true}
+						]
+					: Array.empty()),
+				...(options.keyboardDismiss === true ? [{$type: 'keyboardAccessory'}] : Array.empty()),
+				...(options.lines === undefined ? Array.empty() : [{$type: 'lineLimit', max: 12, min: options.lines}]),
+				...(options.submit === true ? [{$type: 'submitLabel', submitLabel: 'go'}, {$type: 'onSubmit'}] : Array.empty())
 			]
-			const text = Boolean.match(options.secret === true, {
-				onFalse: () =>
-					system
-						.Field<M>()
-						.prop(
-							'axis',
-							Boolean.match(options.lines === undefined, {
-								onFalse: Function.constant('vertical'),
-								onTrue: Function.constant('horizontal')
-							})
-						)
-						.prop('autoFocus', options.autoFocus === true)
-						.prop('maxLength', options.maxLength)
-						.prop('placeholder', options.placeholder)
-						.prop('text', field.id)
-						.prop('modifiers', modifiers),
-				onTrue: () =>
-					system
-						.Secure<M>()
-						.prop('autoFocus', options.autoFocus === true)
-						.prop('maxLength', options.maxLength)
-						.prop('placeholder', options.placeholder)
-						.prop('text', field.id)
-						.prop('modifiers', modifiers)
-			})
+			const axis = options.lines === undefined ? 'horizontal' : 'vertical'
+			const text =
+				options.secret === true
+					? system
+							.Secure<M>()
+							.prop('autoFocus', options.autoFocus === true)
+							.prop('maxLength', options.maxLength)
+							.prop('placeholder', options.placeholder)
+							.prop('text', field.id)
+							.prop('modifiers', modifiers)
+					: system
+							.Field<M>()
+							.prop('axis', axis)
+							.prop('autoFocus', options.autoFocus === true)
+							.prop('maxLength', options.maxLength)
+							.prop('placeholder', options.placeholder)
+							.prop('text', field.id)
+							.prop('modifiers', modifiers)
 			return system
 				.Section<M>()
 				.key(options.key)

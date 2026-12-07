@@ -2,7 +2,6 @@ import {execPath} from 'node:process'
 
 import {
 	Array,
-	Boolean,
 	ByteSize,
 	Config,
 	Context,
@@ -13,7 +12,6 @@ import {
 	Predicate,
 	Exit,
 	FileSystem,
-	Function,
 	Layer,
 	Number,
 	Option,
@@ -47,8 +45,7 @@ const NOTE_DEADLINE = Duration.hours(1)
 // Keep tool diagnostics on the existing media operation, not on the timing stages.
 function timeStills(name: string) {
 	return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-		pipe(
-			effect,
+		effect.pipe(
 			Effect.exit,
 			Effect.tap(exit => {
 				if (Exit.isFailure(exit)) return Effect.annotateCurrentSpan('outcome', 'failed')
@@ -106,11 +103,10 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 
 		// yt-dlp fetches only a link the page reader would read itself; where it connects after that is up to it and the proxy.
 		const publicLink = Effect.fnUntraced(function* (link: string) {
-			yield* pipe(
-				Effect.try({
-					catch: cause => NotesError.make({cause, message: 'The media link is invalid.'}),
-					try: () => new URL(link)
-				}),
+			yield* Effect.try({
+				catch: cause => NotesError.make({cause, message: 'The media link is invalid.'}),
+				try: () => new URL(link)
+			}).pipe(
 				Effect.flatMap(publicAddress),
 				Effect.provideService(Dns.Dns, dns),
 				Effect.mapError(cause => MediaError.make({cause, message: 'yt-dlp reads only public web links.'}))
@@ -136,18 +132,14 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						stderr: Option.match(proxy, {onNone: () => result.stderr, onSome: url => withoutProxy(result.stderr, url)})
 					}
 				}),
-				{
-					times: Boolean.match(Option.isSome(exit), {onFalse: Function.constant(0), onTrue: Function.constant(2)}),
-					while: result => result.exitCode !== 0 && isBlocked(result.stderr)
-				}
+				{times: Option.isSome(exit) ? 2 : 0, while: result => result.exitCode !== 0 && isBlocked(result.stderr)}
 			)
 		})
 
 		function withProcesses<A, E>(
 			effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>
 		) {
-			return pipe(
-				effect,
+			return effect.pipe(
 				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
 				Effect.provideService(FileSystem.FileSystem, fs),
 				Effect.provideService(Path.Path, path),
@@ -184,7 +176,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			)
 			const seconds = Duration.toSeconds(length)
 			// A still every 15 seconds, 12 to 48 of them, so a short clip shows its captions and a long talk its slides.
-			const count = Number.max(12, Number.min(48, Math.ceil(seconds / 15)))
+			const count = Number.clamp(Math.ceil(seconds / 15), {maximum: 48, minimum: 12})
 			const sampled = yield* run(
 				budget,
 				'ffmpeg',
@@ -247,16 +239,15 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				function* (budget: MediaBudget, link: string) {
 					const work = yield* workspace(budget, 'deslop-media-')
 					// A slow stills download shouldn't hold tagging or leave a budget issue on the note.
-					yield* pipe(
-						fetch(budget, link, [
-							'-f',
-							// YouTube offers no plain mp4 to a server, so the stills come from a video-only stream; 480p keeps slide text readable.
-							'bv*[height<=480]/wv*/b',
-							'--max-filesize',
-							'500M',
-							'-o',
-							path.join(work, 'video.%(ext)s')
-						]),
+					yield* fetch(budget, link, [
+						'-f',
+						// YouTube offers no plain mp4 to a server, so the stills come from a video-only stream; 480p keeps slide text readable.
+						'bv*[height<=480]/wv*/b',
+						'--max-filesize',
+						'500M',
+						'-o',
+						path.join(work, 'video.%(ext)s')
+					]).pipe(
 						Effect.timeoutOrElse({
 							duration: '2 minutes',
 							orElse: () =>
@@ -301,14 +292,9 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 								'--write-auto-subs',
 								'--simulate',
 								// The top comments hold corrections, answers and pushback; only YouTube can cap how many load.
-								...Boolean.match(isYouTube(link), {
-									onFalse: () => [],
-									onTrue: () => [
-										'--write-comments',
-										'--extractor-args',
-										'youtube:comment_sort=top;max_comments=60,60,0,0'
-									]
-								})
+								...(isYouTube(link)
+									? ['--write-comments', '--extractor-args', 'youtube:comment_sort=top;max_comments=60,60,0,0']
+									: [])
 							],
 							// Sixty comments and every format and caption track of a long video fit.
 							ByteSize.mebibytes(32)

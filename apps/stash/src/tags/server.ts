@@ -1,7 +1,6 @@
-import {Array, Boolean, Cause, Context, Effect, Function, Layer, Option, Redacted, Result, Schema, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Function, Layer, Option, Predicate, Redacted, Result, Schema, pipe} from 'effect'
 
-import {AiError} from 'effect/ai'
-import type {Prompt} from 'effect/ai'
+import type {AiError, Prompt} from 'effect/ai'
 import type {HttpClient} from 'effect/http'
 
 import {AiGateway, AiUnavailableError, aiFailure} from '@deslop/runtime/server/ai'
@@ -47,7 +46,7 @@ export function spentBoth(left: Spent, right: Spent): Spent {
 
 // Claude Haiku 5.5's standard rates: a request with over 100,000 input tokens costs five times as much.
 export function dollarsOf(spent: Spent) {
-	const rate = Boolean.match(spent.input > 100_000, {onFalse: Function.constant(0.1), onTrue: Function.constant(0.5)})
+	const rate = spent.input > 100_000 ? 0.5 : 0.1
 	return ((spent.input + spent.output * 5) * rate) / 1_000_000
 }
 
@@ -81,14 +80,16 @@ const Lessons = Schema.fromJsonString(
 )
 
 // A provider's own failure is not an instruction; a setup problem keeps the gateway's instruction.
-function failure(cause: unknown) {
-	if (Schema.is(NotesError)(cause)) return cause
+function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError | NotesError | Schema.SchemaError) {
+	if (Predicate.isTagged(cause, 'NotesError')) return cause
 	return NotesError.make({
 		cause: Redacted.make(cause),
-		message: pipe(
-			AiError.isAiError(cause) && Schema.is(AiError.InternalProviderError)(cause.reason),
-			Boolean.match({onFalse: () => aiFailure(cause), onTrue: () => Option.none<string>()}),
-			Option.getOrElse(Function.constant('Stash could not organize this note.'))
+		message: Option.getOrElse(
+			Predicate.isTagged(cause, 'SchemaError') ||
+				(Predicate.isTagged(cause, 'AiError') && Predicate.isTagged(cause.reason, 'InternalProviderError'))
+				? Option.none<string>()
+				: aiFailure(cause),
+			Function.constant('Stash could not organize this note.')
 		),
 		reason: 'Model'
 	})
@@ -148,8 +149,7 @@ export class Organizer extends Context.Service<
 					schema: Schema.Codec<A, I>
 				}
 			) {
-				return yield* pipe(
-					AiGateway.languageModel(userId, {maxTokens: input.maxTokens}),
+				return yield* AiGateway.languageModel(userId, {maxTokens: input.maxTokens}).pipe(
 					Effect.provideContext(modelContext),
 					Effect.flatMap(model =>
 						model.generateObject({

@@ -1,4 +1,4 @@
-import {Boolean, Context, DateTime, Duration, Effect, Function, Layer, Option, Redacted, Schema} from 'effect'
+import {Context, DateTime, Duration, Effect, Function, Layer, Option, Redacted, Schema} from 'effect'
 
 import type {HttpClient} from 'effect/http'
 
@@ -67,12 +67,10 @@ export class Extractor extends Context.Service<
 											{text: today, type: 'text' as const}
 										],
 										text: source => {
-											const artifact = Boolean.match(booking.walletPass === true, {
-												onFalse: Function.constant(''),
-												onTrue: Function.constant(
-													'\nThis input was parsed from the boarding-pass style of a Wallet archive. Attribute that pass only to its own passenger and segment.'
-												)
-											})
+											const artifact =
+												booking.walletPass === true
+													? '\nThis input was parsed from the boarding-pass style of a Wallet archive. Attribute that pass only to its own passenger and segment.'
+													: ''
 											return `${today}${artifact}\n\n${source.text}`
 										}
 									}),

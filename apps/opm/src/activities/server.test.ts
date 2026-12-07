@@ -1,7 +1,7 @@
 import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Deferred, Effect, Fiber, FileSystem, Layer, MutableRef, Option, Redacted, String, pipe} from 'effect'
+import {Array, Deferred, Effect, Fiber, FileSystem, Layer, MutableRef, Option, Redacted, String} from 'effect'
 import type {Context} from 'effect'
 
 import {Apns} from '@deslop/runtime/server/apns'
@@ -37,13 +37,12 @@ function apple() {
 	const answers = MutableRef.make<Record<string, ApnsAnswer>>({})
 	const sent = MutableRef.make<string[]>([])
 	const payloads = MutableRef.make<Parameters<Context.Service.Shape<typeof Apns>['sendToDevice']>[2][]>([])
-	const held = MutableRef.make<Record<string, {asked: Deferred.Deferred<void>; answer: Deferred.Deferred<void>}>>({})
+	const held = MutableRef.make<Record<string, {answer: Deferred.Deferred<void>; asked: Deferred.Deferred<void>}>>({})
 
 	return {
 		answers,
 		held,
-		layer: pipe(
-			Push.layer,
+		layer: Push.layer.pipe(
 			Layer.provide(
 				Layer.mock(Apns, {
 					enabled: true,
@@ -64,8 +63,7 @@ function apple() {
 			Layer.provideMerge(Chapters.migrations),
 			Layer.provideMerge(
 				Layer.unwrap(
-					pipe(
-						FileSystem.FileSystem,
+					FileSystem.FileSystem.pipe(
 						Effect.flatMap(fs => fs.makeTempDirectoryScoped()),
 						Effect.map(layerDataStore)
 					)

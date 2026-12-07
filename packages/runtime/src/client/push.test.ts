@@ -1,8 +1,7 @@
 import {assert, it} from '@effect/vitest'
 
-import {Boolean, Deferred, Effect, Option, PubSub, Queue, Ref, Stream, String, pipe} from 'effect'
+import {Deferred, Effect, Number, Option, PubSub, Queue, Ref, Stream, String} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The stand-in returns a transport failure without opening a socket.
 import {RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 import {TestClock} from 'effect/testing'
@@ -51,7 +50,10 @@ it.effect(
 		const online = yield* Ref.make(false)
 		yield* Effect.forkChild(
 			phone.watch(() =>
-				Effect.flatMap(Ref.get(online), Boolean.match({onFalse: () => Effect.fail(dropped), onTrue: () => Effect.void}))
+				Effect.flatMap(Ref.get(online), connected => {
+					if (connected) return Effect.void
+					return Effect.fail(dropped)
+				})
 			)
 		)
 		yield* phone.send(undefined)
@@ -83,7 +85,7 @@ it.effect(
 		yield* Effect.forkChild(
 			phone.watch(
 				Effect.fnUntraced(function* () {
-					const attempt = yield* Ref.getAndUpdate(count, n => n + 1)
+					const attempt = yield* Ref.getAndUpdate(count, Number.increment)
 					if (attempt === 3) yield* Effect.sleep('150 millis')
 					if (attempt < 4) return yield* dropped
 				})
@@ -111,8 +113,7 @@ it.effect(
 		const foreground = yield* Queue.unbounded<boolean>()
 		const activity = yield* Ref.make(Option.none<string>())
 		const checks = yield* Queue.unbounded<string>()
-		yield* pipe(
-			observeVisibleActivityTargets(Stream.fromQueue(targets), Stream.fromQueue(foreground)),
+		yield* observeVisibleActivityTargets(Stream.fromQueue(targets), Stream.fromQueue(foreground)).pipe(
 			Stream.runForEach(
 				Effect.fnUntraced(function* (chapter: string) {
 					yield* Ref.update(
@@ -196,17 +197,12 @@ it.effect(
 		const phone = yield* standIn()
 		const sessions = yield* Queue.unbounded<Option.Option<number>>()
 		yield* Effect.forkChild(
-			pipe(
-				Stream.fromQueue(sessions),
+			Stream.fromQueue(sessions).pipe(
 				Stream.switchMap(
 					Option.match({
 						onNone: () => Stream.empty,
 						onSome: generation =>
-							Stream.fromEffectDrain(
-								phone.watch(() =>
-									Boolean.match(generation === 1, {onFalse: () => Effect.void, onTrue: () => Effect.fail(refused)})
-								)
-							)
+							Stream.fromEffectDrain(phone.watch(() => (generation === 1 ? Effect.fail(refused) : Effect.void)))
 					})
 				),
 				Stream.runDrain

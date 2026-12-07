@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {PaneRead, Selection} from '@deslop/components/model'
 import type {nativeComponents} from '@deslop/components/native/components'
@@ -8,17 +8,7 @@ import {workspace} from '@deslop/components/shell'
 
 import type {ItemsScreen} from '#app'
 
-import {
-	Shown,
-	addSheet,
-	addToolbar,
-	itemHeading,
-	paneRead,
-	problemsOf,
-	rowsShown,
-	shownDetail,
-	titleField
-} from './screen.ts'
+import {Shown, addSheet, addToolbar, itemHeading, paneRead, problemsOf, shownDetail, titleField} from './screen.ts'
 
 // The items screen drawn for the iPhone: its sheet closes from the rail, so Add is the only button.
 export function Workspace(host: Native.H<never>, screen: ItemsScreen, ui: ReturnType<typeof nativeComponents<never>>) {
@@ -36,12 +26,14 @@ export function Workspace(host: Native.H<never>, screen: ItemsScreen, ui: Return
 		}),
 		list: {
 			empty: ui.notice(host, 'No items'),
-			rows: Option.getOrUndefined(
+			rows: pipe(
+				screen.list,
+				Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 				Option.map(
-					rowsShown(screen.list),
 					items => (active: Selection['id']) =>
 						Array.map(items, item => ui.row(host, {active: item.id === active, item, select: screen.selection.select}))
-				)
+				),
+				Option.getOrUndefined
 			),
 			state: read,
 			title: 'Items',

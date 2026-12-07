@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, Option, Predicate, Record, pipe} from 'effect'
+import {Array, DateTime, Function, Option, Predicate, Record, pipe} from 'effect'
 
 import {gaugeStyle, tint} from '@expo/ui/swift-ui/modifiers'
 
@@ -8,10 +8,11 @@ import {KEPT_ROW, systemRow} from '@deslop/components/native/expo-ui'
 import {RevealState, section, system, text, titled} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
-import {failed, loading, noteSplit, unavailable, withState} from '@deslop/components/native/navigation'
+import {loading, unavailable, withState} from '@deslop/components/native/navigation'
+import {noteSplit} from '@deslop/components/native/note-split'
 import {pulledList} from '@deslop/components/native/refresh'
 import {NativeField} from '@deslop/components/native/search-binding'
-import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
+import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues, palettes} from '@deslop/components/styles'
@@ -22,7 +23,7 @@ import type {GatewayScreen} from '#app'
 import {ADD_LABEL, ADD_PLACEHOLDER, DirectoryPane, inputValue} from './screen.ts'
 
 import {chevron, keyDetail} from '#ai-proxy/iphone.ts'
-import {providerName} from '#ai-proxy/screen.ts'
+import {PROVIDERS} from '#ai-proxy/screen.ts'
 import {serverDetail} from '#connections/iphone.ts'
 import {keySummary, serversSection, usageSections} from '#usage/iphone.ts'
 import {boardOf, colorIndexes, failedFill, failing} from '#usage/screen.ts'
@@ -37,7 +38,7 @@ function readView(
 	read: Pick<GatewayScreen['keys'], 'problem'> & Pick<GatewayScreen['keys'], 'retry'>
 ) {
 	if (read.problem === undefined) return loading(system)
-	if (read.retry) return failed(system, read.problem, screen.retry)
+	if (read.retry) return unavailable(system, read.problem, 'Retry', screen.retry, 'exclamationmark.triangle')
 	return unavailable(system, read.problem, undefined, undefined, 'exclamationmark.triangle')
 }
 
@@ -87,15 +88,14 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 			onSome: colorIndexes
 		})
 		// Until the keys or servers are read there is nothing to list: one spinner, or the one failure with Retry when it can be asked for again.
-		const state = Boolean.match(screen.keys.value !== undefined || screen.servers.value !== undefined, {
-			onFalse: () =>
-				pipe(
-					[screen.keys, screen.servers],
-					Array.findFirst(read => read.problem !== undefined),
-					Option.match({onNone: () => loading(system), onSome: read => readView(screen, read)})
-				),
-			onTrue: Function.constUndefined
-		})
+		const state =
+			screen.keys.value !== undefined || screen.servers.value !== undefined
+				? undefined
+				: pipe(
+						[screen.keys, screen.servers],
+						Array.findFirst(read => read.problem !== undefined),
+						Option.match({onNone: () => loading(system), onSome: read => readView(screen, read)})
+					)
 		// What stands and what does not: the connected servers and the accepted keys, each as a ring; one that has a failure opens it, and several failing servers scroll the home to its Servers section.
 		const down = Array.filter(screen.servers.value ?? [], failing)
 		const refused = Array.filter(screen.keys.rows ?? [], row => row.refused)
@@ -104,17 +104,13 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 				onEmpty: Array.empty,
 				onNonEmpty: servers => [
 					{
-						color: Boolean.match(Array.isReadonlyArrayEmpty(down), {
-							onFalse: Function.constant(palettes[scheme].error),
-							onTrue: () => systemColor(scheme, 3)
-						}),
+						color: Array.isReadonlyArrayEmpty(down) ? systemColor(scheme, 3) : palettes[scheme].error,
 						count: servers.length - down.length,
 						fill: 1 - failedFill(servers),
 						key: 'servers',
-						line: Boolean.match(Array.isReadonlyArrayEmpty(down), {
-							onFalse: () => `${down.length} failing of ${servers.length}`,
-							onTrue: () => `All ${servers.length} connected`
-						}),
+						line: Array.isReadonlyArrayEmpty(down)
+							? `All ${servers.length} connected`
+							: `${down.length} failing of ${servers.length}`,
 						open: screen.directory.open,
 						reveals: down.length > 1,
 						target: Option.flatMap(Array.head(down), server =>
@@ -128,17 +124,13 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 				onEmpty: Array.empty,
 				onNonEmpty: keys => [
 					{
-						color: Boolean.match(Array.isReadonlyArrayEmpty(refused), {
-							onFalse: Function.constant(palettes[scheme].error),
-							onTrue: () => systemColor(scheme, 3)
-						}),
+						color: Array.isReadonlyArrayEmpty(refused) ? systemColor(scheme, 3) : palettes[scheme].error,
 						count: keys.length - refused.length,
 						fill: (keys.length - refused.length) / keys.length,
 						key: 'keys',
-						line: Boolean.match(Array.isReadonlyArrayEmpty(refused), {
-							onFalse: () => `${refused.length} refused of ${keys.length}`,
-							onTrue: () => `All ${keys.length} accepted`
-						}),
+						line: Array.isReadonlyArrayEmpty(refused)
+							? `All ${keys.length} accepted`
+							: `${refused.length} refused of ${keys.length}`,
 						open: screen.directory.open,
 						reveals: false,
 						target: Option.flatMap(Array.head(refused), row =>
@@ -161,9 +153,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 						return undefined
 					}
 				),
-			footer:
-				screen.fieldError ??
-				Boolean.match(screen.adding, {onFalse: Function.constUndefined, onTrue: Function.constant('Saving…')}),
+			footer: screen.fieldError ?? (screen.adding ? 'Saving…' : undefined),
 			input: (el, event) => screen.directory.edit(el, event, inputValue),
 			key: 'add-entry',
 			keyboard: 'url',
@@ -175,12 +165,12 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 			value: screen.directory.draft
 		})
 		const account = screen.toolbar(false)
-		return h.view.style(nativeStyles(scheme).frame).children(
+		return h.view.style(NATIVE_STYLES[scheme].frame).children(
 			noteSplit(
 				h,
 				system,
 				screen.directory.selection,
-				openDirectory =>
+				pane =>
 					RevealState(h, {
 						key: 'reveal',
 						view: reveal =>
@@ -194,69 +184,68 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 											withState(
 												system,
 												pulledList(h, system, {
-													children: Boolean.match(state === undefined, {
-														onFalse: Array.empty,
-														onTrue: () => [
-															...usageSections(h, {
-																board,
-																health: pipe(
-																	rings,
-																	Array.map(option => {
-																		const content = system
-																			.Stack<never>()
-																			.key(option.key)
-																			.prop('spacing', 16)
-																			.children(
-																				system
-																					.Gauge<never>()
-																					.prop('value', option.fill)
-																					.prop('modifiers', [gaugeStyle('circularCapacity'), tint(option.color)])
+													children:
+														state === undefined
+															? [
+																	...usageSections(h, {
+																		board,
+																		health: pipe(
+																			rings,
+																			Array.map(option => {
+																				const content = system
+																					.Stack<never>()
+																					.key(option.key)
+																					.prop('spacing', 16)
 																					.children(
 																						system
-																							.Slot<never>()
-																							.prop('name', 'currentValue')
-																							.children(text(`${option.count}`))
-																					),
-																				titled(option.title, option.line),
-																				Option.isSome(option.target) && !openDirectory && chevron()
-																			)
-																		// What is wrong opens on a tap.
-																		return Option.match(option.target, {
-																			onNone: () => content.prop('modifiers', [KEPT_ROW]),
-																			onSome: target =>
-																				systemRow(
-																					h,
-																					system,
-																					content,
-																					{
-																						active: false,
-																						item: {id: option.key, line: option.line, title: option.title},
-																						select: (el, event) =>
-																							Boolean.match(option.reveals, {
-																								onFalse: () => option.open(el, event, target),
-																								onTrue: () => reveal.press(el, event)
-																							})
-																					},
-																					true
-																				)
-																		})
+																							.Gauge<never>()
+																							.prop('value', option.fill)
+																							.prop('modifiers', [gaugeStyle('circularCapacity'), tint(option.color)])
+																							.children(
+																								system
+																									.Slot<never>()
+																									.prop('name', 'currentValue')
+																									.children(text(`${option.count}`))
+																							),
+																						titled(option.title, option.line),
+																						Option.isSome(option.target) && !pane.openDirectory && chevron()
+																					)
+																				// What is wrong opens on a tap.
+																				return Option.match(option.target, {
+																					onNone: () => content.prop('modifiers', [KEPT_ROW]),
+																					onSome: target =>
+																						systemRow(
+																							h,
+																							system,
+																							content,
+																							{
+																								active: false,
+																								item: {id: option.key, line: option.line, title: option.title},
+																								select: (el, event) =>
+																									option.reveals
+																										? reveal.press(el, event)
+																										: option.open(el, event, target)
+																							},
+																							{inList: true}
+																						)
+																				})
+																			}),
+																			Array.match({
+																				onEmpty: Function.constUndefined,
+																				onNonEmpty: items => section('health', '', items)
+																			})
+																		),
+																		indexes,
+																		open: pane.openDirectory,
+																		scheme,
+																		screen,
+																		state: boardState
 																	}),
-																	Array.match({
-																		onEmpty: Function.constUndefined,
-																		onNonEmpty: items => section('health', '', items)
-																	})
-																),
-																indexes,
-																open: openDirectory,
-																scheme,
-																screen,
-																state: boardState
-															}),
-															add
-														]
-													}),
+																	add
+																]
+															: Array.empty(),
 													key: 'directory',
-													modifiers: field.modifiers('Gateway', '', openDirectory),
+													modifiers: field.modifiers('Gateway', '', pane.openDirectory),
 													press: screen.pull,
 													pulling: screen.pulling,
 													reveal: {request: reveal.request, section: serversSection(screen)},
@@ -317,7 +306,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 							onSome: pane =>
 								Option.some(
 									DirectoryPane.match(pane, {
-										Key: key => providerName(key.provider),
+										Key: key => PROVIDERS[key.provider].name,
 										Server: server =>
 											pipe(
 												screen.servers.rows ?? [],

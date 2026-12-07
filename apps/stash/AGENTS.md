@@ -3,7 +3,7 @@
 - **Queue.** The share extension and clipboard save to the same list.
 - **Reading.** Read and tag each saved link once; a failed note's Retry or a migration's re-read asks again. Re-reads resume where they stopped and overwrite a note only after the new read succeeds.
 - **AI.** Organise notes with the person's Anthropic key, not their catalogue balance. Transcribe audio with Zen when usable captions are missing. Keep usable speech even if part of the transcription fails. Treat audio as silent only when transcription confirms there is no speech.
-- **Production.** The iPhone app and share sheet always use `https://stash.mp281x.xyz`, which `deslop-stash.service` serves on dev from production data in `~/.deslop/stash`; `vp run preview stash` serves a scratch copy they never reach.
+- **Production.** The iPhone app and share sheet always use `https://stash.mp281x.xyz`, which `deslop-stash.service` serves on dev from production data in `~/.deslop/stash`; a preview (the T3 project's `preview` script with `APP=stash`) serves a scratch copy they never reach.
 
 Local settings go in this app’s untracked `.env`:
 

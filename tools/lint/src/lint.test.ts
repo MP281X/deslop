@@ -3,7 +3,6 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {
 	Array,
-	Boolean,
 	Effect,
 	FileSystem,
 	HashSet,
@@ -15,12 +14,13 @@ import {
 	Schema,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
-import plugin from '#lint.ts'
+import plugin, {lint} from '#lint.ts'
 
 type OxlintOutput = typeof OxlintOutput.Type
 const OxlintOutput = Schema.Struct({
@@ -34,19 +34,23 @@ const OxlintOutput = Schema.Struct({
 	)
 })
 
+type InstalledRules = typeof InstalledRules.Type
+const InstalledRules = Schema.Array(Schema.Struct({scope: Schema.String, value: Schema.String}))
+
 type RuleExamples = typeof RuleExamples.Type
 const RuleExamples = Schema.Struct({
 	accepted: Schema.NonEmptyArray(Schema.Record(Schema.String, Schema.String)),
-	fixes: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String)))
+	fixes: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String))),
+	rejected: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String)))
 })
 
 type RuleExampleKind = typeof RuleExampleKind.Type
-const RuleExampleKind = Schema.Literals(['accepted', 'fixes'])
+const RuleExampleKind = Schema.Literals(['accepted', 'fixes', 'rejected'])
 
 const lintSource = Effect.fnUntraced(function* (
 	input: Record<string, string>,
 	flags: string[] = [],
-	presetOnly: boolean = false
+	options: {readonly enabled?: readonly string[]; readonly presetOnly?: boolean} = {}
 ) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -56,7 +60,7 @@ const lintSource = Effect.fnUntraced(function* (
 		entry => {
 			const file = path.join(directory, entry[0])
 			return Effect.flatMap(fs.makeDirectory(path.dirname(file), {recursive: true}), () =>
-				fs.writeFileString(file, String.replace(entry[1], /^((?:import[^\n]*\n)+)(?!\n)/u, '$1\n'))
+				fs.writeFileString(file, String.replace(entry[1], /^(?<imports>(?:import[^\n]*\n)+)(?!\n)/u, '$<imports>\n'))
 			)
 		},
 		{concurrency: 'unbounded'}
@@ -65,10 +69,12 @@ const lintSource = Effect.fnUntraced(function* (
 	const root = path.resolve(import.meta.dirname, '../../..')
 	yield* fs.symlink(path.join(root, 'node_modules'), path.join(directory, 'node_modules'))
 	const config = path.join(directory, 'vite.config.ts')
-	if (presetOnly) {
+	if (options.presetOnly === true) {
+		// A rule the preset declines for now still proves its examples, so a run can turn it on.
+		const enabled = Array.map(options.enabled ?? [], rule => `'${rule}': 'error'`)
 		yield* fs.writeFileString(
 			config,
-			`import {lint} from '${path.join(root, 'tools/lint/src/lint.ts')}'\nexport default {lint}\n`
+			`import {lint} from '${path.join(root, 'tools/lint/src/lint.ts')}'\nexport default {lint: {...lint, rules: {...lint.rules, ${Array.join(enabled, ', ')}}}}\n`
 		)
 		yield* fs.writeFileString(path.join(directory, 'package.json'), '{"type":"module"}')
 		yield* fs.writeFileString(
@@ -88,8 +94,9 @@ const lintSource = Effect.fnUntraced(function* (
 			})
 		)
 	}
+	// oxlint-disable-next-line @deslop/lint/test-boundaries -- the test reads back the sources a lint fix rewrote.
 	const read = Effect.forEach(files, file => fs.readFileString(file), {concurrency: 'unbounded'})
-	const lint = Effect.scoped(
+	const run = Effect.scoped(
 		Effect.flatMap(
 			ChildProcess.make(
 				'vp',
@@ -100,7 +107,7 @@ const lintSource = Effect.fnUntraced(function* (
 					'--threads=1',
 					'--type-aware',
 					'--type-check',
-					...Boolean.match(presetOnly, {onFalse: () => [], onTrue: () => ['--config', config]}),
+					...(options.presetOnly === true ? ['--config', config] : []),
 					...flags
 				],
 				{cwd: root, stderr: 'pipe', stdout: 'pipe'}
@@ -120,7 +127,7 @@ const lintSource = Effect.fnUntraced(function* (
 	const result = yield* Effect.repeat(
 		Effect.gen(function* () {
 			const before = yield* read
-			const linted = yield* lint
+			const linted = yield* run
 			const after = yield* read
 			return {
 				linted,
@@ -165,7 +172,7 @@ function reportedLines(result: {sources: string[]; stdout: OxlintOutput}, rule: 
 		),
 		reported: pipe(
 			result.stdout.diagnostics,
-			Array.filter(diagnostic => diagnostic.code === `@deslop/coding-standards(${rule})`),
+			Array.filter(diagnostic => diagnostic.code === `@deslop/lint(${rule})`),
 			Array.map(diagnostic => diagnostic.labels[0]?.span.line ?? 0),
 			Array.dedupe,
 			Array.sort(Order.Number)
@@ -174,7 +181,7 @@ function reportedLines(result: {sources: string[]; stdout: OxlintOutput}, rule: 
 }
 
 function customCodes(output: OxlintOutput) {
-	const codes = HashSet.fromIterable(Array.map(Record.keys(plugin.rules), rule => `@deslop/coding-standards(${rule})`))
+	const codes = HashSet.fromIterable(Array.map(Record.keys(plugin.rules), rule => `@deslop/lint(${rule})`))
 	return pipe(
 		output.diagnostics,
 		Array.map(diagnostic => diagnostic.code),
@@ -186,24 +193,42 @@ function customCodes(output: OxlintOutput) {
 describe('deslop Oxlint plugin', {concurrent: true}, () => {
 	it.layer(NodeServices.layer)(testApi => {
 		testApi.effect(
-			'keeps inline web styles in components except for Portfolio and measured variables',
+			'lists every rule of the enabled plugins, on or off',
 			Effect.fnUntraced(function* () {
-				const source =
-					"declare const span: {style(value: unknown): unknown}\nexport function chevron() { return span.style({display: 'flex'}) }"
-				const result = yield* lintSource({
-					'apps/portfolio/src/web/main.ts': source,
-					'apps/scope/src/web/main.ts': source,
-					'apps/trips/src/web/main.ts':
-						"declare const span: {style(value: unknown): unknown}\nexport function size(width: number) { return span.style({'--width': `${width}px`}) }"
-				})
+				const path = yield* Path.Path
+				const output = yield* Effect.scoped(
+					Effect.flatMap(
+						ChildProcess.make('vp', ['lint', '--rules', '--format=json'], {
+							cwd: path.resolve(import.meta.dirname, '../../..'),
+							stdout: 'pipe'
+						}),
+						child => Stream.mkString(Stream.decodeText(child.stdout))
+					)
+				)
+				const listed = HashSet.fromIterable([
+					...Struct.keys(lint.rules),
+					...Array.flatMap(lint.overrides ?? [], override => Struct.keys(override.rules ?? {}))
+				])
 				assert.deepStrictEqual(
 					pipe(
-						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(app-styles)'),
-						Array.map(diagnostic => String.takeRight(diagnostic.filename ?? '', 'apps/scope/src/web/main.ts'.length))
+						yield* Schema.decodeEffect(Schema.fromJsonString(InstalledRules))(output),
+						Array.filter(rule => Array.contains(lint.plugins ?? [], rule.scope)),
+						Array.map(rule => `${rule.scope}/${rule.value}`),
+						Array.filter(rule => !HashSet.has(listed, rule))
 					),
-					['apps/scope/src/web/main.ts']
+					[]
 				)
+			})
+		)
+		testApi.effect(
+			'keeps inline web styles in components except measured variables',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'apps/scope/src/web/main.ts':
+						"declare const span: {style(value: unknown): unknown}\nexport function chevron() { return span.style({display: 'flex'}) } // reported\nexport function size(width: number) { return span.style({'--width': `${width}px`}) }"
+				})
+				const lines = reportedLines(result, 'app-styles')
+				assert.deepStrictEqual(lines.reported, lines.marked)
 			})
 		)
 		testApi.effect(
@@ -242,19 +267,19 @@ export function outer(scheme: Scheme) {
 	return {line: (host: Host, text: string) => Line(host, text, scheme), count: (n: number) => magnitude(increment(recursive(walk(n))))}
 }
 const snapshot = read()
-export function captured() { return snapshot }
+export function captured() { return snapshot } // reported
 export function later() { const saved = read(); read(); return saved }
 export function guarded(ok: boolean) { const saved = read(); return ok && saved }
 export function crossesGetter() { const saved = read(); return [account.name, saved] }
 export function loop() { const saved = read(); while (read()) consume(saved) }
 export const send = (request: number, notification?: boolean) => request + Number(notification)
-export const optional = (request: number) => send(request)
+export const optional = (request: number) => send(request) // reported
 export const double = (n: number) => n * 2
 export const forwarded = Effect.map(Effect.succeed(2), n => double(n)) // reported
-export const receiver = (request: number) => account.send(request)
-export const opt = (n?: number) => Number(n)
-export const preservesOptional = (n?: number) => opt(n)
-export const defaults = (n = 2) => double(n)
+export const receiver = (request: number) => account.send(request) // reported
+export const opt = (n?: number) => Number(n) // reported
+export const preservesOptional = (n?: number) => opt(n) // reported
+export const defaults = (n = 2) => double(n) // reported
 export const asynchronous = async (n: number) => double(n)
 export function written() { let n = read(); n = read(); return n }`
 				})
@@ -263,7 +288,7 @@ export function written() { let n = read(); n = read(); return n }`
 			})
 		)
 		testApi.effect(
-			'keeps the PushError wire tag, Effect.void arrow and public components entry',
+			'keeps the PushError wire tag and the Effect.void arrow, and reports a re-export even from a public components entry',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'apps/deploy/src/inventory/server.test.ts': `import {Effect, Function} from 'effect'
@@ -272,13 +297,14 @@ export const inventory = {kill: Function.constant(Effect.void), stop: () => Effe
 export {validateAuthorizationResponseIssuer}`,
 					'apps/opm/src/push/contract.ts': `import {Schema} from 'effect'
 export class ChapterPushError extends Schema.TaggedError<ChapterPushError>()('PushError', {message: Schema.String}) {}`,
-					'packages/components/src/web/design.ts': `import {page} from './page.ts'
+					'packages/components/src/web/style.ts': `import {page} from './page.ts'
 export {page}`
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(effect-call-form)',
-					'@deslop/coding-standards(name-by-kind)',
-					'@deslop/coding-standards(no-barrel-module)'
+					'@deslop/lint(effect-call-form)',
+					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(no-barrel-module)',
+					'@deslop/lint(no-barrel-module)'
 				])
 			})
 		)
@@ -294,10 +320,7 @@ export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).mi
 					'apps/scope/src/telemetry/contract.ts': source
 				})
 				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
-				assert.deepStrictEqual(customCodes(rejected.stdout), [
-					'@deslop/coding-standards(feature-rpc)',
-					'@deslop/coding-standards(feature-rpc)'
-				])
+				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/lint(feature-rpc)', '@deslop/lint(feature-rpc)'])
 				const accepted = yield* lintSource({
 					'apps/scope/src/telemetry/contract.ts': pipe(
 						source,
@@ -320,8 +343,7 @@ export const PresenceRpcs = RpcGroup.make(Rpc.make('presence.move'))`
 					Array.filter(
 						rejected.stdout.diagnostics,
 						diagnostic =>
-							diagnostic.code === '@deslop/coding-standards(feature-rpc)' &&
-							String.includes(diagnostic.message, 'contract.ts')
+							diagnostic.code === '@deslop/lint(feature-rpc)' && String.includes(diagnostic.message, 'contract.ts')
 					),
 					2
 				)
@@ -338,7 +360,7 @@ export const RpcContracts = PresenceRpcs.middleware(RpcAuth)`,
 		testApi.effect(
 			'keeps browser globals in the web host rather than the shared app model',
 			Effect.fnUntraced(function* () {
-				const input = 'export function readTitle() { return document.title }'
+				const input = 'export function readTitle() { return `Fresh — ${document.title}` }'
 				const rejected = yield* lintSource({
 					'apps/fresh/src/app.ts': input,
 					'tools/create/app/template/src/app.ts': input
@@ -357,15 +379,21 @@ export const RpcContracts = PresenceRpcs.middleware(RpcAuth)`,
 			})
 		)
 		testApi.effect(
-			'keeps failures typed for the opt-in Deploy RPC reads',
+			'keeps every RPC read failure typed',
 			Effect.fnUntraced(function* () {
 				// inventory.watch from #672, with the success schema reduced to the payload's name.
 				const source = `import {Schema} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Struct({name: Schema.String})})`
-				const rejected = yield* lintSource({'apps/deploy/src/inventory/screen.ts': source})
+				const rejected = yield* lintSource({
+					'apps/deploy/src/inventory/screen.ts': source,
+					'apps/gateway/src/connections/screen.ts': source
+				})
 				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
-				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/coding-standards(typed-rpc-read-failure)'])
+				assert.deepStrictEqual(customCodes(rejected.stdout), [
+					'@deslop/lint(typed-rpc-read-failure)',
+					'@deslop/lint(typed-rpc-read-failure)'
+				])
 				const accepted = yield* lintSource({
 					'apps/deploy/src/inventory/screen.ts': pipe(
 						source,
@@ -375,8 +403,7 @@ export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success:
 export const InventoryRead`
 						),
 						String.replace('error: Schema.Unknown', 'error: DeployError')
-					),
-					'apps/gateway/src/connections/screen.ts': source
+					)
 				})
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
 			})
@@ -393,9 +420,16 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, err
 		Service: <Self>() => (key: string, options: {args: object; error: object}) => new () => {readonly instance: (value: Self) => Self}
 	}
 }`
-				const rejected = yield* lintSource({'apps/auth/src/reads.ts': source, 'command.d.ts': command})
+				const rejected = yield* lintSource({
+					'apps/auth/src/people/screen.ts': source,
+					'apps/auth/src/reads.ts': source,
+					'command.d.ts': command
+				})
 				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
-				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/coding-standards(typed-command-failure)'])
+				assert.deepStrictEqual(customCodes(rejected.stdout), [
+					'@deslop/lint(typed-command-failure)',
+					'@deslop/lint(typed-command-failure)'
+				])
 				const accepted = yield* lintSource({
 					'apps/auth/src/reads.ts': pipe(
 						source,
@@ -420,7 +454,7 @@ export class Admit`
 							"import {Schema} from 'effect'",
 							'type Note = typeof Note.Type',
 							'const Note = Schema.Struct({title: Schema.String})',
-							'export function titleOf(note: Note) { return note.title }'
+							'export function titleOf(note: Note) { return `${note.title}:` }'
 						],
 						'\n'
 					),
@@ -429,7 +463,7 @@ export class Admit`
 							"import {Schema} from 'effect'",
 							'type Note = typeof Note.Type',
 							'const Note = Schema.Struct({title: Schema.String})',
-							'export function titleOf(note: Note) { return note.title }'
+							'export function titleOf(note: Note) { return `${note.title}:` }'
 						],
 						'\n'
 					),
@@ -442,10 +476,10 @@ export class Admit`
 						'\n'
 					)
 				}
-				const rejected = yield* lintSource(inputs, [], true)
+				const rejected = yield* lintSource(inputs, [], {presetOnly: true})
 				assert.deepStrictEqual(customCodes(rejected.stdout), [
-					'@deslop/coding-standards(schema-type-pair)',
-					'@deslop/coding-standards(schema-type-pair)'
+					'@deslop/lint(schema-type-pair)',
+					'@deslop/lint(schema-type-pair)'
 				])
 				assert.deepStrictEqual(
 					Array.map(rejected.stdout.diagnostics, diagnostic => diagnostic.message),
@@ -454,7 +488,7 @@ export class Admit`
 						'Export the Schema and its type together from schema.ts'
 					]
 				)
-				const fixed = yield* lintSource(inputs, ['--fix'], true)
+				const fixed = yield* lintSource(inputs, ['--fix'], {presetOnly: true})
 				assert.deepStrictEqual(fixed.stdout.diagnostics, [])
 				const sources = Record.fromEntries(Array.zip(Record.keys(inputs), fixed.sources))
 				assert.include(
@@ -463,13 +497,13 @@ export class Admit`
 				)
 				assert.include(sources['src/services/public/schema.ts'] ?? '', 'export const Note = Schema.Struct')
 				assert.include(sources['outside.ts'] ?? '', '\ntype Note = typeof Note.Type\nconst Note = Schema.Struct')
-				const settled = yield* lintSource(sources, ['--fix'], true)
+				const settled = yield* lintSource(sources, ['--fix'], {presetOnly: true})
 				assert.deepStrictEqual(settled.stdout.diagnostics, [])
 				assert.deepStrictEqual(settled.sources, fixed.sources)
 			})
 		)
 		testApi.effect(
-			'treats a comment that only starts like a disable directive as prose',
+			'accepts a next-line disable naming one rule with its reason, rejects every other directive, and treats a comment that only starts like one as prose',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'prose.ts': Array.join(
@@ -477,17 +511,121 @@ export class Admit`
 							'// oxlint-disablement of the old reader is described in the README.',
 							'export function heading(value: string) { return value }',
 							'// eslint-disabled sections are listed in the README.',
-							'export function title(value: string) { return value }'
+							'export function title(value: string) { return value }',
+							'// oxlint-disable-next-line eslint/eqeqeq -- the reader compares a loosely typed value',
+							'export const loose = heading("a") == "a"',
+							'// oxlint-disable-next-line eslint/eqeqeq',
+							'export const unexplained = heading("b") == "b"',
+							'// oxlint-disable-next-line eslint/eqeqeq, eslint/no-implicit-coercion -- two rules',
+							'export const paired = heading("c") == "c" && !!title("c")',
+							'export const trailing = heading("d") == "d" // oxlint-disable-line eslint/eqeqeq -- the same line',
+							'/* oxlint-disable-next-line eslint/eqeqeq -- a block comment */',
+							'export const blocked = heading("e") == "e"',
+							'// eslint-disable-next-line eslint/eqeqeq -- the ESLint spelling',
+							'export const eslintSpelled = heading("f") == "f"',
+							'// fallow-ignore-next-line unused-export -- the reason',
+							'export const unused = 1',
+							'// @ts-expect-error the reason',
+							'export const wrong: number = "a"',
+							'// @effect-diagnostics-next-line floatingEffect:off',
+							'// oxlint-disable eslint/no-implicit-coercion -- the whole file',
+							'export const coerced = !!title("g")'
 						],
 						'\n'
 					)
 				})
-				const lines = reportedLines(result, 'no-unexplained-disable')
+				// A directive's own text cannot carry the `// reported` mark, which would read as a rule name or a reason.
+				assert.deepStrictEqual(reportedLines(result, 'no-disable-comment').reported, [7, 9, 11, 12, 14, 16, 18, 20, 21])
+			})
+		)
+		testApi.effect(
+			'rejects a comment above an export that opens with the exported name',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'comments.ts': Array.join(
+						[
+							'// Remaining slots are what the provider has left. // reported',
+							'export function remaining(limit: number, used: number) { return limit - used }',
+							'// The provider counts its reserved slots against the same limit.',
+							'export function left(limit: number, used: number) { return limit - used }',
+							'/** `Notes` hold the text. */ // reported',
+							'export type Notes = {text: string}',
+							'const usage = 30',
+							'// usage is kept thirty days. // reported',
+							'export {usage}',
+							'// Shown before the first read; an empty list reads as no notes.',
+							'export const placeholder = 1, empty = 2',
+							'// Fallback reads the cache. // reported',
+							'export const cached = 1, fallback = 2',
+							'// Reader draws the page. // reported',
+							'export default function reader() { return 1 }'
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'no-restating-comment')
 				assert.deepStrictEqual(lines.reported, lines.marked)
 			})
 		)
 		testApi.effect(
-			'keeps every accepted example and automatic fix clean under the whole preset at a fixed point',
+			'sorts keys of object literals and types in natural order, each run between spreads and computed keys on its own',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'keys.ts': Array.join(
+						[
+							'declare const rest: {z: number}',
+							'declare const key: string',
+							'export const sorted = {a: 1, b: 2, ...rest, a2: 1, a10: 2, [key]: 3, _tag: 1, Zed: 2, zed: 3}',
+							'export const unsorted = {b: 1, a: 2} // reported',
+							'export const afterSpread = {a: 1, ...rest, c: 1, b: 2} // reported',
+							"export const literal = {'b-c': 1, 'b_c': 2} // reported",
+							'export type Shape = {zebra: number; apple: string} // reported',
+							'export type Indexed = {b: number; [name: string]: number; a: number}',
+							'export type Methods = {read(): number; get(): number} // reported',
+							'export interface Extra {b: number; a: number} // reported',
+							"export const ranges = [['24h', 1], ['10m', 2]]"
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'sort-keys')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+				const fixed = yield* lintSource(
+					{
+						'keys.ts': Array.join(
+							[
+								'declare const rest: {z: number}',
+								'export type Range = {zebra: number; apple: string;}',
+								'export const range = {',
+								'\tstart: 1,',
+								'',
+								'\t// The label reads in the range picker.',
+								"\tlabel: 'week',",
+								'\tend: {y: 1, x: 2},',
+								'\t...rest,',
+								'\tb: 1,',
+								'\ta: 2',
+								'}'
+							],
+							'\n'
+						)
+					},
+					['--fix']
+				)
+				assert.isTrue(fixed.settled)
+				assert.deepStrictEqual(
+					Array.filter(fixed.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(sort-keys)'),
+					[]
+				)
+				assert.include(fixed.sources[0] ?? '', 'export type Range = {apple: string; zebra: number}')
+				assert.include(
+					fixed.sources[0] ?? '',
+					"\tend: {x: 2, y: 1},\n\t// The label reads in the range picker.\n\tlabel: 'week',\n\tstart: 1,\n\t...rest,\n\ta: 2,\n\tb: 1\n"
+				)
+			})
+		)
+		testApi.effect(
+			'reports every rule on its own failing example and keeps every accepted example and automatic fix clean under the whole preset at a fixed point',
 			Effect.fnUntraced(function* () {
 				const examples = yield* Effect.forEach(
 					Record.toEntries(plugin.rules),
@@ -495,6 +633,8 @@ export class Admit`
 						assert.property(entry[1].meta?.docs ?? {}, 'examples', entry[0])
 						const cases = yield* Schema.decodeUnknownEffect(RuleExamples)(entry[1].meta?.docs?.['examples'])
 						if (Predicate.isString(entry[1].meta?.fixable)) assert.isNotEmpty(cases.fixes ?? [], `${entry[0]} fixes`)
+						// A rule that cannot show what it rejects is not known to reject anything.
+						assert.isNotEmpty([...(cases.rejected ?? []), ...(cases.fixes ?? [])], `${entry[0]} rejects nothing`)
 						return {examples: cases, name: entry[0]}
 					}),
 					{concurrency: 'unbounded'}
@@ -511,10 +651,27 @@ export class Admit`
 						)
 					)
 				}
-				const accepted = yield* lintSource(inputs('accepted'), [], true)
+				const custom = Array.map(examples, rule => `@deslop/lint/${rule.name}`)
+				const rejected = yield* lintSource(inputs('rejected'), [], {enabled: custom, presetOnly: true})
+				assert.deepStrictEqual(
+					Array.flatMap(examples, rule =>
+						Array.flatMap(rule.examples.rejected ?? [], (_, index) => {
+							const fixture = `/${rule.name}/rejected-${index}/`
+							const reported = Array.some(
+								rejected.stdout.diagnostics,
+								diagnostic =>
+									String.includes(diagnostic.filename ?? '', fixture) &&
+									diagnostic.code === `@deslop/lint(${rule.name})`
+							)
+							return reported ? [] : [`${rule.name} does not report its rejected example ${index}`]
+						})
+					),
+					[]
+				)
+				const accepted = yield* lintSource(inputs('accepted'), [], {enabled: custom, presetOnly: true})
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
 				assert.strictEqual(accepted.exitCode, ChildProcessSpawner.ExitCode(0))
-				const before = yield* lintSource(inputs('fixes'), [], true)
+				const before = yield* lintSource(inputs('fixes'), [], {presetOnly: true})
 				assert.isNotEmpty(before.stdout.diagnostics)
 				assert.deepStrictEqual(
 					Array.flatMap(examples, rule =>
@@ -526,25 +683,23 @@ export class Admit`
 								Array.filter(diagnostic => String.includes(diagnostic.filename ?? '', fixture)),
 								Array.map(diagnostic => diagnostic.code),
 								Array.filter(code =>
-									Option.isSome(
-										String.match(code, /^(?:@deslop\/coding-standards|effecttsgo)\(|^typescript\(TS\d+\)$/u)
-									)
+									Option.isSome(String.match(code, /^(?:@deslop\/lint|effecttsgo)\(|^typescript\(TS\d+\)$/u))
 								),
 								Array.dedupe
 							)
-							if (Array.join(codes, ', ') === `@deslop/coding-standards(${rule.name})`) return []
+							if (Array.join(codes, ', ') === `@deslop/lint(${rule.name})`) return []
 							return [`${rule.name} fix ${index} has other owners: ${Array.join(codes, ', ')}`]
 						})
 					),
 					[]
 				)
-				const fixed = yield* lintSource(inputs('fixes'), ['--fix'], true)
+				const fixed = yield* lintSource(inputs('fixes'), ['--fix'], {presetOnly: true})
 				assert.isTrue(fixed.settled)
 				assert.deepStrictEqual(fixed.stdout.diagnostics, [])
 				const settled = yield* lintSource(
 					Record.fromEntries(Array.zip(Record.keys(inputs('fixes')), fixed.sources)),
 					['--fix'],
-					true
+					{presetOnly: true}
 				)
 				assert.deepStrictEqual(settled.stdout.diagnostics, [])
 				assert.deepStrictEqual(settled.sources, fixed.sources)
@@ -588,8 +743,7 @@ export class Admit`
 					'predicatePipe: value => pipe(value, Effect.isEffect),',
 					'runnerPipe: value => pipe(value, Effect.runSync),',
 					'opaque: value => helper(value),',
-					'// oxlint-disable-next-line @deslop/coding-standards/service-method-span -- Cursor animation ticks must not create per-frame spans.',
-					'tick: () => Effect.succeed(1)',
+					'tick: () => Effect.succeed(1) // reported',
 					'}) })',
 					'}',
 					'class Apps extends Context.Service<Apps>()("Apps", {make: pipe(Effect.gen(function* () {',
@@ -679,13 +833,243 @@ export class Admit`
 				)
 				assert.include(fixed.sources[0] ?? '', "Effect.fn('Other.read')")
 				assert.lengthOf(
-					Array.filter(
-						fixed.stdout.diagnostics,
-						diagnostic => diagnostic.code === '@deslop/coding-standards(name-by-kind)'
-					),
+					Array.filter(fixed.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(name-by-kind)'),
 					1
 				)
 				assert.deepStrictEqual((yield* lintSource({[name]: fixed.sources[0] ?? ''}, ['--fix'])).sources, fixed.sources)
+			})
+		)
+		testApi.effect(
+			'traces exported Effect functions by module and name, and leaves local helpers untraced',
+			Effect.fnUntraced(function* () {
+				const name = 'packages/runtime/src/server/launchd.ts'
+				const source = Array.join(
+					[
+						"import {Effect} from 'effect'",
+						'export const install = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported',
+						"export const named = Effect.fn('Launchd.named')(function* (id: string) { yield* Effect.logDebug(id); return id })",
+						'export const bare = Effect.fn(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported',
+						"const helper = Effect.fn('Launchd.helper')(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported",
+						"const plain = Effect.fn('Launchd.plain')((id: string) => Effect.succeed(id)) // reported",
+						'const quiet = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id })',
+						'const later = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported',
+						'export function status(id: string) { // reported',
+						"\tif (id === '') return Effect.fail('empty')",
+						'\treturn Effect.succeed(id)',
+						'}',
+						'export function mapper(message: string) { return Effect.mapError(() => message) }',
+						'export const helpers = [helper, plain, quiet]',
+						'export {later}'
+					],
+					'\n'
+				)
+				const before = yield* lintSource({[name]: source})
+				assert.deepStrictEqual(
+					reportedLines(before, 'service-method-span').reported,
+					reportedLines(before, 'service-method-span').marked
+				)
+				const fixed = yield* lintSource(
+					{
+						'apps/stash/src/notes/server.ts':
+							"import {Effect} from 'effect'\nexport const capture = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id })",
+						[name]: source
+					},
+					['--fix']
+				)
+				const text = fixed.sources[1] ?? ''
+				assert.include(text, "export const install = Effect.fn('Launchd.install')(function* (id: string)")
+				assert.include(text, "export const bare = Effect.fn('Launchd.bare')(function* (id: string)")
+				assert.include(text, 'const helper = Effect.fnUntraced(function* (id: string)')
+				assert.include(text, "const plain = Effect.fn('Launchd.plain')")
+				assert.include(text, "const later = Effect.fn('Launchd.later')(function* (id: string)")
+				assert.include(text, 'export function status(id: string) {')
+				assert.include(fixed.sources[0] ?? '', "Effect.fn('Notes.capture')")
+				assert.deepStrictEqual(
+					pipe(
+						fixed.stdout.diagnostics,
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(service-method-span)'),
+						Array.map(diagnostic => diagnostic.message)
+					),
+					[
+						'Write this local helper as a plain function returning its Effect; only exported functions and service methods carry spans.',
+						"Trace this exported function with Effect.fn('Launchd.status')."
+					]
+				)
+				assert.deepStrictEqual(
+					(yield* lintSource({'apps/stash/src/notes/server.ts': fixed.sources[0] ?? '', [name]: text}, ['--fix']))
+						.sources,
+					fixed.sources
+				)
+			})
+		)
+		testApi.effect(
+			'inlines a body of one call, constructor, field read or name at every caller',
+			Effect.fnUntraced(function* () {
+				const source = Array.join(
+					[
+						"import type {Point} from './point.ts'",
+						'',
+						"import {Array, Number, pipe} from 'effect'",
+						'',
+						'declare class Box {',
+						'\tconstructor(value: number)',
+						'}',
+						'declare const registry: {get: (key: string) => number; size: number}',
+						'// Reads one key.',
+						'function lookup(key: string) { return registry.get(key) } // reported',
+						'function boxOf(value: number) { return new Box(value) } // reported',
+						'function sizeOf() { return registry.size } // reported',
+						'function same() { return registry } // reported',
+						'function xOf(point: Point) { return point.x } // reported',
+						'function double(value: number) { return Number.multiply(value, 2) } // reported',
+						'export function titleOf(note: {title: string}) { return note.title } // reported',
+						'function total(values: readonly number[]) { return Array.map(values, value => value * 2) }',
+						'function latest(values: readonly number[]) { return pipe(values, Array.dedupe, Array.reverse) }',
+						'export function use(values: readonly number[], first: {x: number}, second: {x: number}) {',
+						"\treturn [lookup('a'), lookup(`b${values.length}`), boxOf(values.length), sizeOf(), same(), xOf(first) + xOf(second), Array.map(values, double), total(values), total(values), latest(values), latest(values)]",
+						'}'
+					],
+					'\n'
+				)
+				const files = {
+					'tools/sample/src/inline.ts': source,
+					'tools/sample/src/point.ts': 'export type Point = {readonly x: number}'
+				}
+				const lines = reportedLines(yield* lintSource(files), 'no-pass-through-name')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+				const fixed = yield* lintSource(files, ['--fix'])
+				const text = fixed.sources[0] ?? ''
+				assert.include(
+					text,
+					"\t\tregistry.get('a'),\n\t\tregistry.get(`b${values.length}`),\n\t\tnew Box(values.length),\n\t\tregistry.size,\n\t\tregistry,\n\t\tfirst.x + second.x,\n\t\tArray.map(values, double),"
+				)
+				assert.include(text, "import {Array, Number, pipe} from 'effect'\n\ndeclare class Box")
+				assert.include(text, 'declare const registry: {get: (key: string) => number; size: number}\nfunction double(')
+				assert.include(text, 'function double(value: number)')
+				assert.include(text, 'export function titleOf(note: {title: string}) {\n\treturn note.title\n}')
+				assert.deepStrictEqual(Array.length(reportedLines(fixed, 'no-pass-through-name').reported), 2)
+				assert.deepStrictEqual(
+					(yield* lintSource(
+						{'tools/sample/src/inline.ts': text, 'tools/sample/src/point.ts': fixed.sources[1] ?? ''},
+						['--fix']
+					)).sources,
+					fixed.sources
+				)
+			})
+		)
+		testApi.effect(
+			'rejects a positional boolean parameter, optional or defaulted, and accepts an options key, an inline callback or a union with data',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'choices.ts': Array.join(
+						[
+							"import {Array, Effect, Schema} from 'effect'",
+							'',
+							'export type Mode = typeof Mode.Type',
+							"export const Mode = Schema.Literals(['on', 'off'])",
+							'export function typed(count: number, flag: boolean) { return [count, flag] } // reported',
+							'export function optional(count: number, flag?: boolean) { return [count, flag] } // reported',
+							'export function defaulted(count: number, flag = false) { return [count, flag] } // reported',
+							'export function absent(count: number, flag: boolean | undefined) { return [count, flag] } // reported',
+							'export const literal = (count: number, flag: true) => [count, flag] // reported',
+							'export function data(count: number, value: string | boolean) { return [count, value] }',
+							'export function chosen(count: number, mode: Mode) { return [count, mode] }',
+							'export function keyed(count: number, options: {readonly active: boolean}) { return [count, options.active] }',
+							'export const mapped = Array.map([1], (count: number, first: boolean) => [count, first])',
+							'export const handlers = {toggle: (open: boolean) => open}',
+							'export const curried = Array.map([1], count => (flag: boolean) => [count, flag])',
+							"export const traced = Effect.fn('Choices.traced')(function* (flag: boolean) { return yield* Effect.succeed(flag) }) // reported",
+							'export const untraced = Effect.fnUntraced(function* (flag: boolean) { return yield* Effect.succeed(flag) }) // reported',
+							'export class Holder { set(flag: boolean) { return flag } } // reported'
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'no-boolean-parameter')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+		testApi.effect(
+			'groups the trailing flags of a function only this file calls into one options object, in argument order',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource(
+					{
+						'flags.ts': Array.join(
+							[
+								"import {Effect} from 'effect'",
+								'',
+								'declare function first(): boolean',
+								'function row(title: string, active: boolean, fresh?: boolean, quiet = false) {',
+								'\treturn {active, fresh, quiet, title}',
+								'}',
+								'const chip = (label: string, wide: boolean) => [label, wide]',
+								'const load = Effect.fnUntraced(function* (id: string, cached: boolean) {',
+								'\treturn yield* Effect.succeed([id, cached])',
+								'})',
+								'function shared(id: string, cached: boolean) { return [id, cached] }',
+								'function padded(id: string, extra: string[] = [], cached = false) { return [id, extra, cached] }',
+								'function loose(id: string, cached = false) { return [id, cached] }',
+								'function leading(open: boolean, id: string) { return [open, id] }',
+								'export function exported(id: string, cached: boolean) { return [id, cached] }',
+								'declare const active: boolean',
+								"export const rows = [row('a', active), row('b', first(), true, true), chip('c', false)]",
+								"export const loaded = load('d', true)",
+								"export const passed = [shared, shared('e', false), leading(true, 'f'), exported('g', true), padded('h'), loose('i', active)]",
+								''
+							],
+							'\n'
+						)
+					},
+					['--fix']
+				)
+				assert.deepStrictEqual(result.sources, [
+					Array.join(
+						[
+							"import {Effect} from 'effect'",
+							'',
+							'declare function first(): boolean',
+							'function row(title: string, options: {readonly active: boolean; readonly fresh?: boolean; readonly quiet: boolean}) {',
+							'\treturn {active: options.active, fresh: options.fresh, quiet: options.quiet, title}',
+							'}',
+							'const chip = (label: string, options: {readonly wide: boolean}) => [label, options.wide]',
+							'const load = Effect.fnUntraced(function* (id: string, options: {readonly cached: boolean}) {',
+							'\treturn yield* Effect.succeed([id, options.cached])',
+							'})',
+							'function shared(id: string, cached: boolean) {',
+							'\treturn [id, cached]',
+							'}',
+							'function padded(id: string, extra: string[] = [], cached = false) {',
+							'\treturn [id, extra, cached]',
+							'}',
+							'function loose(id: string, cached = false) {',
+							'\treturn [id, cached]',
+							'}',
+							'function leading(open: boolean, id: string) {',
+							'\treturn [open, id]',
+							'}',
+							'export function exported(id: string, cached: boolean) {',
+							'\treturn [id, cached]',
+							'}',
+							'declare const active: boolean',
+							'export const rows = [',
+							"\trow('a', {active, quiet: false}),",
+							"\trow('b', {active: first(), fresh: true, quiet: true}),",
+							"\tchip('c', {wide: false})",
+							']',
+							"export const loaded = load('d', {cached: true})",
+							'export const passed = [',
+							'\tshared,',
+							"\tshared('e', false),",
+							"\tleading(true, 'f'),",
+							"\texported('g', true),",
+							"\tpadded('h'),",
+							"\tloose('i', active)",
+							']',
+							''
+						],
+						'\n'
+					)
+				])
 			})
 		)
 		testApi.effect(
@@ -704,9 +1088,9 @@ export class Admit`
 						"import {Context} from 'effect'\nexport class Tracker extends Context.Service<Tracker, {}>()('Tracker') {}"
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(service-schema-file)',
-					'@deslop/coding-standards(service-schema-file)',
-					'@deslop/coding-standards(service-schema-file)'
+					'@deslop/lint(service-schema-file)',
+					'@deslop/lint(service-schema-file)',
+					'@deslop/lint(service-schema-file)'
 				])
 			})
 		)
@@ -751,7 +1135,7 @@ export class Admit`
 						Array.sort(String.Order)
 					)
 				}
-				assert.deepStrictEqual(reported('@deslop/coding-standards(app-layout)'), [
+				assert.deepStrictEqual(reported('@deslop/lint(app-layout)'), [
 					'apps/deploy/helpers.ts',
 					'apps/deploy/src/exposures/lib/format.ts',
 					'apps/deploy/src/exposures/utils.ts',
@@ -774,7 +1158,7 @@ export class Admit`
 			})
 		)
 		testApi.effect(
-			'reports single-use forwarding but keeps reused functions and literal partials',
+			'reports single-use forwarding and one-call bodies at every caller count',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'wrappers.ts': Array.join(
@@ -795,8 +1179,8 @@ export class Admit`
 					)
 				})
 				assert.lengthOf(
-					Array.filter(customCodes(result.stdout), code => code === '@deslop/coding-standards(no-pass-through-name)'),
-					3
+					Array.filter(customCodes(result.stdout), code => code === '@deslop/lint(no-pass-through-name)'),
+					5
 				)
 			})
 		)
@@ -852,10 +1236,7 @@ export class Admit`
 				assert.include(source, "String.normalize('NFC')('text')")
 				assert.include(source, 'Array.take(read())(readValues())')
 				assert.lengthOf(
-					Array.filter(
-						fixed.stdout.diagnostics,
-						diagnostic => diagnostic.code === '@deslop/coding-standards(effect-call-form)'
-					),
+					Array.filter(fixed.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(effect-call-form)'),
 					3
 				)
 				assert.deepStrictEqual((yield* lintSource({'calls.ts': source}, ['--fix'])).sources, fixed.sources)
@@ -981,6 +1362,46 @@ export class Admit`
 			})
 		)
 		testApi.effect(
+			'pipes Effect, Stream and Layer values through their method and plain data through pipe',
+			Effect.fnUntraced(function* () {
+				const source = Array.join(
+					[
+						"import {Array, Effect, Function, Layer, Option, Stream, String, pipe} from 'effect'",
+						'',
+						'declare const work: Effect.Effect<number>',
+						'declare const readable: {pipe: (destination: unknown) => unknown}',
+						'declare const destination: unknown',
+						'export const standalone = pipe(work, Effect.map(n => n + 1), Effect.asVoid) // reported',
+						'export const method = work.pipe(Effect.map(n => n + 1), Effect.asVoid)',
+						'export const cast = pipe(work as Effect.Effect<number>, Effect.map(n => n + 1), Effect.asVoid) // reported',
+						'export const stream = pipe(Stream.make(1, 2), Stream.map(n => n + 1), Stream.runCollect) // reported',
+						'export const layer = pipe(Layer.empty, Layer.provide(Layer.empty), Layer.provideMerge(Layer.empty)) // reported',
+						'export const single = pipe(work, Effect.asVoid)',
+						'export const data = Option.some(" a ").pipe(Option.map(String.trim), Option.getOrElse(Function.constant(""))) // reported',
+						'export const fromData = pipe([1, 2], Effect.forEach(n => Effect.succeed(n * 2), {concurrency: 1}), Effect.map(Array.length))',
+						'export const dataFirst = pipe([1, 2], Array.map(n => n + 1), Effect.succeed, Effect.asVoid)',
+						'export const foreign = readable.pipe(destination) // reported'
+					],
+					'\n'
+				)
+				const lines = reportedLines(yield* lintSource({'pipes.ts': source}), 'pipe-form')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+				const fixed = yield* lintSource({'pipes.ts': source}, ['--fix'])
+				const output = fixed.sources[0] ?? ''
+				assert.include(output, 'export const standalone = work.pipe(')
+				assert.include(output, 'export const cast = (work as Effect.Effect<number>).pipe(')
+				assert.include(output, 'export const stream = Stream.make(1, 2).pipe(')
+				assert.include(output, 'export const layer = Layer.empty.pipe(')
+				assert.include(output, "export const data = pipe(Option.some(' a '), Option.map(String.trim)")
+				assert.include(output, 'export const fromData = pipe(\n\t[1, 2],\n\tEffect.forEach(')
+				assert.include(output, 'export const foreign = readable.pipe(destination)')
+				assert.lengthOf(
+					Array.filter(fixed.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(pipe-form)'),
+					1
+				)
+			})
+		)
+		testApi.effect(
 			'names atoms produced from an inline runtime',
 			Effect.fnUntraced(function* () {
 				assert.lengthOf(
@@ -1044,7 +1465,7 @@ export class Admit`
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(no-accumulating-copy)'),
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-accumulating-copy)'),
 						Array.map(diagnostic => source[(diagnostic.labels[0]?.span.line ?? 0) - 1] ?? ''),
 						Array.sort(String.Order)
 					),
@@ -1159,7 +1580,7 @@ export class Admit`
 							'// Compares the raw state.',
 							'// oxlint-disable-next-line eqeqeq',
 							'const loose = source == "ready"',
-							'// oxlint-disable-next-line sort-keys -- this input keeps its order',
+							'// oxlint-disable-next-line @deslop/lint/sort-keys -- this input keeps its order',
 							'const unsortedKeys = {b: 1, a: 2}',
 							'// @effect-diagnostics-next-line floatingEffect:off',
 							'export {AssertString, Clock, clockLayers, Codecs, NonEmpty, PipedNonEmpty, PipedTrimmed, absent, IsString, Maybe, MissingDecode, MissingEncode, MissingFluent, MissingTransform, MissingType, Tree, alias, assigned, asyncConstant, callbacks, decode, decoded, decoders, empties, failing, failingFn, forward, greet, handlers, input, isRecord, isText, makeBox, labelled, logName, loose, kind, mappedValues, measured, keyed, lazy, described, namesA, namesB, noValues, present, slotLength, slotPair, notFound, operations, ready, recipients, run, succeed, unsortedKeys, unwrapped, withHead, wrapped}'
@@ -1172,70 +1593,75 @@ export class Admit`
 					customCodes(result.stdout),
 					Array.sort(
 						[
-							'@deslop/coding-standards(no-barrel-module)',
-							'@deslop/coding-standards(effect-call-form)',
-							'@deslop/coding-standards(effect-call-form)',
-							'@deslop/coding-standards(effect-call-form)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(effect-call-form)',
-							'@deslop/coding-standards(effect-call-form)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(name-by-kind)',
-							'@deslop/coding-standards(name-by-kind)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(no-multiline-comment)',
-							'@deslop/coding-standards(no-multiline-comment)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(no-redundant-annotation)',
-							'@deslop/coding-standards(no-redundant-annotation)',
-							'@deslop/coding-standards(no-redundant-annotation)',
-							'@deslop/coding-standards(no-redundant-annotation)',
-							'@deslop/coding-standards(no-property-alias)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-redundant-annotation)',
-							'@deslop/coding-standards(no-redundant-annotation)',
-							'@deslop/coding-standards(no-reinvented-schema)',
-							'@deslop/coding-standards(no-reinvented-schema)',
-							'@deslop/coding-standards(no-reinvented-schema)',
-							'@deslop/coding-standards(no-renamed-import)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-unexplained-disable)',
-							'@deslop/coding-standards(no-unexplained-disable)',
-							'@deslop/coding-standards(no-unexplained-disable)',
-							'@deslop/coding-standards(no-unvalidated-json-decode)',
-							'@deslop/coding-standards(schema-type-pair)',
-							'@deslop/coding-standards(schema-type-pair)',
-							'@deslop/coding-standards(schema-type-pair)',
-							'@deslop/coding-standards(schema-type-pair)',
-							'@deslop/coding-standards(schema-type-pair)',
-							'@deslop/coding-standards(schema-type-pair)',
-							'@deslop/coding-standards(schema-type-pair)'
+							'@deslop/lint(no-barrel-module)',
+							'@deslop/lint(effect-call-form)',
+							'@deslop/lint(effect-call-form)',
+							'@deslop/lint(effect-call-form)',
+							'@deslop/lint(effect-call-form)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(effect-call-form)',
+							'@deslop/lint(effect-call-form)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(name-by-kind)',
+							'@deslop/lint(name-by-kind)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(no-multiline-comment)',
+							'@deslop/lint(no-multiline-comment)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(no-redundant-annotation)',
+							'@deslop/lint(no-redundant-annotation)',
+							'@deslop/lint(no-redundant-annotation)',
+							'@deslop/lint(no-redundant-annotation)',
+							'@deslop/lint(no-property-alias)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-redundant-annotation)',
+							'@deslop/lint(no-redundant-annotation)',
+							'@deslop/lint(no-reinvented-schema)',
+							'@deslop/lint(no-reinvented-schema)',
+							'@deslop/lint(no-reinvented-schema)',
+							'@deslop/lint(no-renamed-import)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-disable-comment)',
+							'@deslop/lint(no-disable-comment)',
+							'@deslop/lint(no-unvalidated-json-decode)',
+							'@deslop/lint(schema-type-pair)',
+							'@deslop/lint(schema-type-pair)',
+							'@deslop/lint(schema-type-pair)',
+							'@deslop/lint(schema-type-pair)',
+							'@deslop/lint(schema-type-pair)',
+							'@deslop/lint(schema-type-pair)',
+							'@deslop/lint(schema-type-pair)'
 						],
 						String.Order
 					)
@@ -1303,17 +1729,25 @@ export class Admit`
 						"import {Schema} from 'effect'\ntype ValueOnly = typeof ValueOnly.Type\nexport const ValueOnly = Schema.String"
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(effect-call-form)',
-					'@deslop/coding-standards(effect-call-form)',
-					'@deslop/coding-standards(effect-call-form)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(test-assertions)',
-					'@deslop/coding-standards(test-assertions)',
-					'@deslop/coding-standards(test-assertions)'
+					'@deslop/lint(effect-call-form)',
+					'@deslop/lint(effect-call-form)',
+					'@deslop/lint(effect-call-form)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(test-assertions)',
+					'@deslop/lint(test-assertions)',
+					'@deslop/lint(test-assertions)',
+					...Array.replicate('@deslop/lint(value-choice)', 11)
 				])
 			})
 		)
@@ -1366,9 +1800,7 @@ export class Admit`
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic =>
-							Array.contains(['@deslop/coding-standards(library-operation)'], diagnostic.code)
-						),
+						Array.filter(diagnostic => Array.contains(['@deslop/lint(library-operation)'], diagnostic.code)),
 						Array.sort(
 							Order.mapInput(
 								Order.Number,
@@ -1378,19 +1810,19 @@ export class Admit`
 						Array.map(diagnostic => ({code: diagnostic.code, line: diagnostic.labels[0]?.span.line}))
 					),
 					[
-						{code: '@deslop/coding-standards(library-operation)', line: 5},
-						{code: '@deslop/coding-standards(library-operation)', line: 6},
-						{code: '@deslop/coding-standards(library-operation)', line: 7},
-						{code: '@deslop/coding-standards(library-operation)', line: 8},
-						{code: '@deslop/coding-standards(library-operation)', line: 9},
-						{code: '@deslop/coding-standards(library-operation)', line: 30},
-						{code: '@deslop/coding-standards(library-operation)', line: 31},
-						{code: '@deslop/coding-standards(library-operation)', line: 32},
-						{code: '@deslop/coding-standards(library-operation)', line: 33},
-						{code: '@deslop/coding-standards(library-operation)', line: 34},
-						{code: '@deslop/coding-standards(library-operation)', line: 35},
-						{code: '@deslop/coding-standards(library-operation)', line: 36},
-						{code: '@deslop/coding-standards(library-operation)', line: 37}
+						{code: '@deslop/lint(library-operation)', line: 5},
+						{code: '@deslop/lint(library-operation)', line: 6},
+						{code: '@deslop/lint(library-operation)', line: 7},
+						{code: '@deslop/lint(library-operation)', line: 8},
+						{code: '@deslop/lint(library-operation)', line: 9},
+						{code: '@deslop/lint(library-operation)', line: 30},
+						{code: '@deslop/lint(library-operation)', line: 31},
+						{code: '@deslop/lint(library-operation)', line: 32},
+						{code: '@deslop/lint(library-operation)', line: 33},
+						{code: '@deslop/lint(library-operation)', line: 34},
+						{code: '@deslop/lint(library-operation)', line: 35},
+						{code: '@deslop/lint(library-operation)', line: 36},
+						{code: '@deslop/lint(library-operation)', line: 37}
 					]
 				)
 				assert.deepStrictEqual(
@@ -1411,7 +1843,7 @@ export class Admit`
 				const result = yield* lintSource({
 					'valid.ts': Array.join(
 						[
-							"import {Array, Context, Effect, Layer, Result, Schema, SchemaGetter, SchemaTransformation, identity, pipe} from 'effect'",
+							"import {Array, Context, Effect, Layer, Result, Schema, SchemaGetter, SchemaTransformation, identity} from 'effect'",
 							"import * as EffectArray from 'effect/Array'",
 							"import {String} from 'effect/Schema'",
 							'',
@@ -1425,7 +1857,7 @@ export class Admit`
 							'declare const layer: Layer.Layer<never>',
 							'declare const outcome: Result.Result<number, string>',
 							'const mappedOutcome = Result.map(outcome, value => value + 1)',
-							'const layers = pipe(layer, Layer.provide(layer), Layer.provide(layer), Layer.provide(layer))',
+							'const layers = layer.pipe(Layer.provide(layer), Layer.provide(layer), Layer.provide(layer))',
 							'declare function combine(left: string, right: string): string',
 							'declare const snapshot: {width: number}',
 							'declare namespace Ledger { export type Base = {readonly add: (value: number) => Effect.Effect<number>}; export type Shape = Base & {readonly count: Effect.Effect<number>} }',
@@ -1462,16 +1894,16 @@ export class Admit`
 							'const isUser = Schema.is(User)(input)',
 							'Schema.asserts(User, input)',
 							'const Formatter = Schema.toFormatter(User)',
-							'function transform(value: string) { return value.length }',
-							'function swap(left: string, right: string) { return combine(right, left) }',
-							'function withDefault(value = "ready") { return transform(value) }',
+							'function transform(value: string) { return value.length + 1 }',
+							'function swap(left: string, right: string) { return `${combine(right, left)}!` }',
+							'function withDefault(value = "ready") { return transform(value) * 2 }',
 							'const tuple = ["ready", 1] as const',
 							'const ensured = Array.ensure(input)',
 							'const constants = Array.map([input], () => input)',
-							'function identify(value: {id: string}) { return value.id }',
-							'function circle() { return Math.PI }',
+							'function identify(value: {id: string}) { return `#${value.id}` }',
+							'function circle() { return Math.PI * 2 }',
 							'const circles = Array.map([input], circle)',
-							'function readSnapshot() { return snapshot.width }',
+							'function readSnapshot() { return snapshot.width * 2 }',
 							'const snapshots = Array.map([input], readSnapshot)',
 							'const DefaultInput = Schema.JsonObject.make({schema: {type: "object"}})',
 							'function isCall(node: {type: string}): node is {type: "CallExpression"} { return node.type === "CallExpression" }',
@@ -1494,38 +1926,34 @@ export class Admit`
 							'const Phase = Schema.Literals(["idle", "ready"])',
 							'declare function currentPhase(): Phase',
 							'export const status: string = currentPhase()',
-							'export function transition(value: typeof status) { return value.length }',
+							'export function transition(value: typeof status) { return value.length + 1 }',
 							'export const transitioned = transition("done")',
 							'function depth(value: number): number { if (value <= 0) return 0; return depth(value - 1) + 1 }',
 							'function even(value: number): boolean { if (value === 0) return true; return odd(value - 1) }',
 							'function odd(value: number): boolean { if (value === 0) return false; return even(value - 1) }',
-							'const countdown = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { if (value <= 0) return 0; return yield* countdown(value - 1) })',
-							'// oxlint-disable-next-line no-use-before-define -- a cycle of constants has no order',
-							'const ping = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { return yield* pong(value) })',
-							'// oxlint-disable-next-line no-use-before-define -- a cycle of constants has no order',
+							'const countdown = Effect.fn("Valid.countdown")(function* (value: number): Effect.fn.Return<number> { if (value <= 0) return 0; return yield* countdown(value - 1) })',
+							'const ping = Effect.fn("Valid.ping")(function* (value: number): Effect.fn.Return<number> { return yield* pong(value) })',
 							'const pong = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { return yield* pang(value) })',
 							'const pang = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { if (value <= 0) return 0; return yield* ping(value - 1) })',
 							'class Walker { walk(value: number): number { if (value <= 0) return 0; return this.walk(value - 1) + 1 } }',
 							'const counter = Array.map([3], function count(value: number): number { if (value <= 0) return 0; return count(value - 1) + 1 })',
 							'declare const receiver: {parse: (value: string) => number}',
-							'function parseWith(value: string) { return receiver.parse(value) }',
+							'function parseWith(value: string) { return receiver.parse(value) + 1 }',
 							'declare function factory(left: string): (right: string) => string',
 							'function curried(left: string, right: string) { return factory(left)(right) }',
-							'function annotate(annotations: Parameters<typeof Schema.String.annotate>[0]) { return Schema.String.annotate(annotations) }',
-							'function annotateString(annotations: Parameters<typeof String.annotate>[0]) { return String.annotate(annotations) }',
-							'// oxlint-disable-next-line typescript/no-restricted-types -- this input forwards to a Promise API',
+							'function annotate(annotations: Parameters<typeof Schema.String.annotate>[0]) { return Schema.String.annotate(annotations).annotate({title: "text"}) }',
+							'function annotateString(annotations: Parameters<typeof String.annotate>[0]) { return String.annotate(annotations).annotate({title: "text"}) }',
 							'declare function fetchName(id: string): Promise<string>',
 							'async function loadName(id: string) { return fetchName(id) }',
 							'function* echo(value: string) { return transform(value) }',
 							'declare class Missing { _tag: "Missing" }',
 							'const missing = Effect.fail(new Missing())',
 							'const nestedFailure = Effect.fn("Failures.nestedFailure")(function* (id: string) { return yield* Effect.flatMap(Effect.succeed(id), () => Effect.fail(new Missing())) })',
-							'// oxlint-disable-next-line eqeqeq -- this input keeps a reasoned disable',
 							'const loose = snapshot.width == 1',
 							'declare const db: {insert: (table: string) => {values: (row: {id: number}) => void}}',
 							'db.insert("user").values({id: 1})',
 							'const hasWindow = typeof window !== "undefined"',
-							'function unavailable() { return Effect.die("unused") }',
+							'function unavailable() { return Effect.die(`unused ${names.length}`) }',
 							'const stubs = {load: unavailable, save: unavailable}',
 							'const route = {component: HomeLayout}',
 							'declare function createRoute(options: {validateSearch: (value: unknown) => User}): void',
@@ -1564,11 +1992,7 @@ export class Admit`
 				assert.deepStrictEqual(
 					customCodes(result.stdout),
 					Array.sort(
-						[
-							'@deslop/coding-standards(test-assertions)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(library-operation)'
-						],
+						['@deslop/lint(test-assertions)', '@deslop/lint(library-operation)', '@deslop/lint(library-operation)'],
 						String.Order
 					)
 				)
@@ -1581,7 +2005,7 @@ export class Admit`
 				const result = yield* lintSource({
 					'behavior.ts': Array.join(
 						[
-							"import {Array, Effect, MutableRef, pipe} from 'effect'",
+							"import {Array, Effect, MutableRef} from 'effect'",
 							"import {owner} from './owner.ts'",
 							'',
 							'function cell() { return MutableRef.make(0) }',
@@ -1603,7 +2027,8 @@ export class Admit`
 					'owner.ts':
 						"import {MutableRef} from 'effect'\nexport const owner = {get cell() { return MutableRef.make(0) }, parse(value: string) { return this.prefix + value }, prefix: 'id'}"
 				})
-				assert.deepStrictEqual(customCodes(result.stdout), [])
+				// Each call of a one-call body keeps its own call when inlined, so only that report remains.
+				assert.deepStrictEqual(customCodes(result.stdout), Array.replicate('@deslop/lint(no-pass-through-name)', 3))
 			})
 		)
 
@@ -1613,7 +2038,7 @@ export class Admit`
 				const result = yield* lintSource({
 					'inline.ts': Array.join(
 						[
-							"import {Array, Effect, Predicate, Ref, pipe} from 'effect'",
+							"import {Array, Effect, Predicate, Ref} from 'effect'",
 							'',
 							'declare const text: string',
 							'declare const items: string[]',
@@ -1639,7 +2064,7 @@ export class Admit`
 							'export function skipped() { const size = text.length; return flag && consume(size) }',
 							'export function later() { const size = text.length; consume(1); return consume(size) }',
 							'export function twice() { const size = text.length; return consume(size) + size }',
-							'declare const box: {size?: number; read: () => number}',
+							'declare const box: {read: () => number; size?: number}',
 							'export function snapshot() { const size = box.size; box.size = 2; return consume(size ?? 0) }',
 							'export function removed() { const size = box.size; delete box.size; return consume(size ?? 0) }',
 							'export function keyedWrite(key: "size") { const size = box.size; box[key] = 2; return consume(size ?? 0) }',
@@ -1661,22 +2086,22 @@ export class Admit`
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(no-native-method-call)',
-					'@deslop/coding-standards(no-native-method-call)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-property-alias)',
-					'@deslop/coding-standards(no-property-alias)',
-					'@deslop/coding-standards(no-property-alias)',
-					'@deslop/coding-standards(no-property-alias)',
-					'@deslop/coding-standards(no-property-alias)',
-					'@deslop/coding-standards(no-property-alias)'
+					'@deslop/lint(no-native-method-call)',
+					'@deslop/lint(no-native-method-call)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-property-alias)',
+					'@deslop/lint(no-property-alias)',
+					'@deslop/lint(no-property-alias)',
+					'@deslop/lint(no-property-alias)',
+					'@deslop/lint(no-property-alias)',
+					'@deslop/lint(no-property-alias)'
 				])
 			})
 		)
@@ -1757,12 +2182,13 @@ export class Admit`
 							'declare const value: object',
 							'declare const maybe: Option.Option<string>',
 							'declare const socket: {pipe: (target: unknown) => unknown}',
-							'export const piped = Effect.succeed(1)',
-							'	.pipe(Effect.map(n => n + 1))',
-							'	.pipe(Effect.asVoid)',
+							'export const piped = Effect.succeed(1).pipe(',
+							'	Effect.map(n => n + 1),',
+							'	Effect.asVoid',
+							')',
 							'export const streamed = socket.pipe(value)',
-							'export const decoded = Schema.decodeUnknownEffect(Schema.String)(value).pipe(',
-							"	Effect.mapError(cause => Failed.make({cause, message: 'bad'}))",
+							'export const decoded = Effect.mapError(Schema.decodeUnknownEffect(Schema.String)(value), cause =>',
+							"	Failed.make({cause, message: 'bad'})",
 							')',
 							'export const absent = pipe(',
 							'\tmaybe,',
@@ -1775,8 +2201,7 @@ export class Admit`
 							'export const next = (count: number): number => count + 1',
 							'export function shown(panel: string | null) {',
 							"	if (panel === null) return ''",
-							'	const show = () => panel.length',
-							'	return show()',
+							'	return panel.length',
 							'}',
 							'export function pick(flag: boolean, other: boolean) {',
 							"	return flag ? 'a' : other ? 'b' : 'c'",
@@ -1820,11 +2245,19 @@ export class Admit`
 				])
 				// Native rules keep reporting without the deleted migration fixes; retained custom fixes still converge.
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(library-operation)',
-					'@deslop/coding-standards(name-by-kind)',
-					'@deslop/coding-standards(name-by-kind)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(recover-named-failures)'
+					'@deslop/lint(library-operation)',
+					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(pipe-form)',
+					'@deslop/lint(pipe-form)',
+					'@deslop/lint(recover-named-failures)',
+					'@deslop/lint(value-choice)'
 				])
 			})
 		)
@@ -1860,8 +2293,8 @@ export class Admit`
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(effect-call-form)',
-					...Array.replicate('@deslop/coding-standards(recover-named-failures)', 6)
+					'@deslop/lint(effect-call-form)',
+					...Array.replicate('@deslop/lint(recover-named-failures)', 6)
 				])
 			})
 		)
@@ -1876,8 +2309,8 @@ export function doubledPrice(price: number) { const data = price * 2; return dat
 export function depositPrice(price: number) { return price - helper }`
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(name-by-kind)',
-					'@deslop/coding-standards(no-pass-through-name)'
+					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(no-pass-through-name)'
 				])
 				assert.lengthOf(
 					Array.filter(
@@ -1922,7 +2355,7 @@ export const first = Array.getUnsafe(names, 0)
 export const nested = Option.getOrNull(title)`
 					},
 					[],
-					true
+					{presetOnly: true}
 				)
 				assert.lengthOf(
 					Array.filter(
@@ -1942,7 +2375,7 @@ assert.strictEqual(Array.getUnsafe(['name'], 0), 'name')
 })`
 					},
 					[],
-					true
+					{presetOnly: true}
 				)
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
 			})
@@ -1978,7 +2411,7 @@ export function titleOf(state: State) { if (State.guards.Ready(state)) return st
 export function computed(state: State) { return State['guards']['Ready'](state) }`
 					},
 					[],
-					true
+					{presetOnly: true}
 				)
 				assert.lengthOf(
 					Array.filter(
@@ -1996,7 +2429,7 @@ export function titleOf(state: State) { if (State.isAnyOf(['Ready'])(state)) ret
 export function decode(input: unknown) { return Schema.decodeUnknownOption(State)(input) }`
 					},
 					[],
-					true
+					{presetOnly: true}
 				)
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
 			})
@@ -2024,7 +2457,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(no-destructured-parameter)'),
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-destructured-parameter)'),
 						Array.map(diagnostic => diagnostic.labels[0]?.span.line)
 					),
 					[5, 6, 7, 8, 9]
@@ -2061,10 +2494,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					pipe(
 						result.stdout.diagnostics,
 						Array.filter(diagnostic =>
-							Array.contains(
-								['@deslop/coding-standards(no-renamed-import)', '@deslop/coding-standards(no-pass-through-name)'],
-								diagnostic.code
-							)
+							Array.contains(['@deslop/lint(no-renamed-import)', '@deslop/lint(no-pass-through-name)'], diagnostic.code)
 						),
 						Array.map(diagnostic => diagnostic.labels[0]?.span.line)
 					),
@@ -2083,7 +2513,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 							'',
 							'const sizes = Array.map([[1, 2]], ([width]) => width)',
 							'for (const {length} of ["a"]) consume(length)',
-							'const labelOf = ({ref, label}: {ref: string; label: string}) => [ref, label]',
+							'const labelOf = ({ref, label}: {label: string; ref: string}) => [ref, label]',
 							'declare function consume(value: number): void',
 							'export {labelOf, sizes}'
 						],
@@ -2091,9 +2521,9 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(no-destructured-parameter)',
-					'@deslop/coding-standards(no-destructured-parameter)',
-					'@deslop/coding-standards(no-destructured-parameter)'
+					'@deslop/lint(no-destructured-parameter)',
+					'@deslop/lint(no-destructured-parameter)',
+					'@deslop/lint(no-destructured-parameter)'
 				])
 			})
 		)
@@ -2118,7 +2548,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 								'	const label = consume(text)',
 								'	return consume({label})',
 								'}',
-								'declare const obj: {method: () => number; first: () => number; second: number; p: number; make: () => {Component: new () => object}}',
+								'declare const obj: {first: () => number; make: () => {Component: new () => object}; method: () => number; p: number; second: number}',
 								'export function detached() {',
 								'	const method = obj.method',
 								'	return method()',
@@ -2207,11 +2637,11 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 							'	return consume({label: consume(text)})',
 							'}',
 							'declare const obj: {',
-							'	method: () => number',
 							'	first: () => number',
-							'	second: number',
-							'	p: number',
 							'	make: () => {Component: new () => object}',
+							'	method: () => number',
+							'	p: number',
+							'	second: number',
 							'}',
 							'export function detached() {',
 							'	const method = obj.method',
@@ -2417,15 +2847,17 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					},
 					['--fix']
 				)
+				// unicorn/no-typeof-undefined fixes `typeof value === 'undefined'` first.
 				assert.deepStrictEqual(customCodes(unfixable.stdout), [
-					'@deslop/coding-standards(library-operation)',
-					'@deslop/coding-standards(library-operation)',
-					'@deslop/coding-standards(library-operation)',
-					'@deslop/coding-standards(library-operation)',
-					'@deslop/coding-standards(library-operation)',
-					'@deslop/coding-standards(schema-type-pair)',
-					'@deslop/coding-standards(schema-type-pair)',
-					'@deslop/coding-standards(schema-type-pair)'
+					'@deslop/lint(library-operation)',
+					'@deslop/lint(library-operation)',
+					'@deslop/lint(library-operation)',
+					'@deslop/lint(library-operation)',
+					'@deslop/lint(no-unknown-parameter)',
+					'@deslop/lint(no-unknown-parameter)',
+					'@deslop/lint(schema-type-pair)',
+					'@deslop/lint(schema-type-pair)',
+					'@deslop/lint(schema-type-pair)'
 				])
 			})
 		)
@@ -2458,7 +2890,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 							'export function Detail(props: {note: {image?: string; title: string}}) { const note = props.note; return note.image !== undefined && Array.map(items, () => note.title) }',
 							'export function guarded(holder: {image?: string}) { const image = holder.image; if (!ready(image)) return 0; return Array.map(items, () => image.length) }',
 							'export function snapshot(box: {value: string}) { const value = box.value; return () => value }',
-							'export function advance(text: string) { return STICKY.exec(text) }',
+							'export function advance(text: string) { return STICKY.exec(text)?.index }',
 							'export function next() { return ++COUNTER.value }',
 							'export function named(holder: {image?: string}) { const image = holder.image; const valid = isText(image); if (!valid) return []; return [valid, Array.map(items, () => image.length)] }',
 							'export function curried(holder: {image?: string}) { const image = holder.image; const valid = Schema.is(Schema.String)(image); if (!valid) return []; return [valid, Array.map(items, () => image.length)] }',
@@ -2470,12 +2902,12 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(name-by-kind)',
-					'@deslop/coding-standards(name-by-kind)',
-					'@deslop/coding-standards(no-floating-derived-type)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-property-alias)',
-					'@deslop/coding-standards(no-property-alias)'
+					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(no-floating-derived-type)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-property-alias)',
+					'@deslop/lint(no-property-alias)'
 				])
 				const fixed = yield* lintSource(
 					{
@@ -2571,10 +3003,10 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(choices-are-schemas)',
-					'@deslop/coding-standards(choices-are-schemas)',
-					'@deslop/coding-standards(choices-are-schemas)',
-					'@deslop/coding-standards(choices-are-schemas)'
+					'@deslop/lint(choices-are-schemas)',
+					'@deslop/lint(choices-are-schemas)',
+					'@deslop/lint(choices-are-schemas)',
+					'@deslop/lint(choices-are-schemas)'
 				])
 			})
 		)
@@ -2609,35 +3041,134 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					reportedLines(result, 'choices-are-schemas').marked
 				)
 				assert.lengthOf(
-					Array.filter(
-						customCodes(result.stdout),
-						code => code === '@deslop/coding-standards(no-redundant-annotation)'
-					),
+					Array.filter(customCodes(result.stdout), code => code === '@deslop/lint(no-redundant-annotation)'),
 					1
 				)
 			})
 		)
 
 		testApi.effect(
-			'rejects hand-built tags and tag checks while accepting schema and library protocols',
+			'rejects hand-built tags while accepting schema constructors',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'tags.ts': `import {Match, Schema, pipe} from 'effect'
-import {Sse} from 'effect/encoding'
 export type State = typeof State.Type
 export const State = Schema.TaggedUnion({Ready: {value: Schema.String}, Failed: {message: Schema.String}})
 export const created = State.cases.Ready.make({value: 'yes'})
 export const raw = {_tag: 'Ready', value: 'yes'} // reported
 export const quoted = {'_tag': 'Ready', value: 'yes'} // reported
-export function ready(state: State) { return state._tag === 'Ready' } // reported
-export function failed(state: State) { return 'Ready' !== state['_tag'] } // reported
 export function known(state: State) { return State.isAnyOf(['Ready', 'Failed'])(state) }
 export function titleOf(state: State) { return State.match(state, {Ready: readyState => readyState.value, Failed: failedState => failedState.message}) }
-export function matched(state: State) { return pipe(Match.value(state), Match.when({_tag: 'Ready', value: 'yes'}, readyState => readyState.value), Match.orElse(failedState => failedState._tag)) } // reported
-export const parser = Sse.makeParser(event => { if (event._tag === 'Event') return event.data; return event.duration })`
+export function matched(state: State) { return pipe(Match.value(state), Match.when({_tag: 'Ready', value: 'yes'}, readyState => readyState.value), Match.orElse(failedState => failedState._tag)) } // reported`
 				})
 				const lines = reportedLines(result, 'choices-are-schemas')
 				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+
+		testApi.effect(
+			'chooses values with ternaries and rejects Boolean.match, nested choices and actions in a ternary',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'choices.ts': `import {Boolean, Effect, Function} from 'effect'
+declare const flag: boolean
+declare const other: boolean
+declare let count: number
+export const label = flag ? 'Done' : 'Running'
+export const effect = flag ? Effect.void : Effect.logInfo('waiting')
+export const callbacks = flag ? (n: number) => n + 1 : (n: number) => n - 1
+export const inside = flag ? [1, 2].map(n => (n > 1 ? n : 0)) : []
+export const matched = Boolean.match(flag, {onFalse: () => 1, onTrue: () => 2}) // reported
+export const passed = Function.pipe(flag, Boolean.match) // reported
+export const direct = flag ? (other ? 1 : 2) : 3 // reported
+export const deep = flag ? [other ? 1 : 2] : [] // reported
+export const body = flag ? function named() { return 1 } : Function.constant(2) // reported
+export const assigned = flag ? (count = 1) : 2 // reported
+export const run = Effect.gen(function* () { return flag ? yield* Effect.succeed(1) : 2 }) // reported`
+				})
+				const lines = reportedLines(result, 'value-choice')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+
+		testApi.effect(
+			'fixes Boolean.match into a ternary and drops the imports only it read',
+			Effect.fnUntraced(function* () {
+				const fixed = yield* lintSource(
+					{
+						'choices.ts': `import {Array, Boolean, Effect, Function, Option, pipe} from 'effect'
+declare const flag: boolean
+declare const other: boolean
+declare const maybe: Option.Option<number>
+export const thunks = Boolean.match(flag, {onFalse: () => 'Running', onTrue: () => 'Done'})
+export const constants = Boolean.match(flag, {onFalse: Function.constFalse, onTrue: Function.constTrue})
+export const negated = Boolean.match(!flag, {onFalse: () => 'Done', onTrue: () => 'Running'})
+export const unequal = (count: number) => Boolean.match(count !== 0, {onFalse: Array.empty, onTrue: () => [count]})
+export const last = pipe(maybe, Option.map(n => n + 1), Option.isSome, Boolean.match({onFalse: () => 'none', onTrue: () => 'some'}))
+export const first = pipe(flag, Boolean.match({onFalse: () => 1, onTrue: () => 2}), n => n + 1)
+export const action = Boolean.match(flag, {onFalse: () => Effect.void, onTrue: () => Effect.logInfo('done')})
+export const typed = Boolean.match(flag, {onFalse: Array.empty<string>, onTrue: () => ['x']})
+export const outer = Boolean.match(flag, {onFalse: Array.empty, onTrue: () => Array.map([1], n => Boolean.match(other, {onFalse: () => n, onTrue: () => n + 1}))})
+export const kept = Boolean.match(flag, {onFalse: () => Boolean.match(other, {onFalse: () => maybe, onTrue: () => Option.none()}), onTrue: () => maybe})`
+					},
+					['--fix']
+				)
+				assert.isTrue(fixed.settled)
+				const lines = String.split(fixed.sources[0] ?? '', '\n')
+				for (const expected of [
+					"export const thunks = flag ? 'Done' : 'Running'",
+					'export const constants = flag',
+					"export const negated = flag ? 'Done' : 'Running'",
+					'export const unequal = (count: number) => (count === 0 ? Array.empty() : [count])',
+					'export const first = pipe(flag ? 2 : 1, n => n + 1)',
+					"export const action = flag ? Effect.logInfo('done') : Effect.void",
+					"export const typed = flag ? ['x'] : Array.empty<string>()"
+				]) {
+					assert.include(lines, expected)
+				}
+				assert.strictEqual(
+					Array.countBy(fixed.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(value-choice)'),
+					2
+				)
+				assert.include(fixed.sources[0] ?? '', 'Boolean.match(other')
+				assert.include(fixed.sources[0] ?? '', 'Array.map([1], n => (other ? n + 1 : n))')
+				assert.include(fixed.sources[0] ?? '', "\t? 'some'\n\t: 'none'")
+				assert.include(lines, "import {Array, Boolean, Effect, Option, pipe} from 'effect'")
+				assert.deepStrictEqual(
+					(yield* lintSource({'choices.ts': fixed.sources[0] ?? ''}, ['--fix'])).sources,
+					fixed.sources
+				)
+			})
+		)
+
+		testApi.effect(
+			'tests one tag with Predicate.isTagged and rejects a chain of tag tests',
+			Effect.fnUntraced(function* () {
+				const source = `import {Schema} from 'effect'
+import {Sse} from 'effect/encoding'
+export type State = typeof State.Type
+export const State = Schema.TaggedUnion({Failed: {reason: Schema.String}, Idle: {}, Ready: {value: Schema.Number}})
+export function ready(state: State) { return state._tag === 'Ready' } // reported
+export function failed(state?: State) { return 'Ready' !== state?._tag } // reported
+export const parser = Sse.makeParser(event => { if (event._tag === 'Event') return event.data; return event.duration }) // reported
+export function described(state: State) {
+	if (state._tag === 'Failed') return state.reason // reported
+	if (state._tag === 'Ready') return 'ready' // reported
+	return 'idle'
+}
+export function nested(state: State) {
+	if (state._tag === 'Failed') { return state.reason } else if (state._tag === 'Ready') { return 'ready' } // reported
+	return 'idle'
+}`
+				const lines = reportedLines(yield* lintSource({'tags.ts': source}), 'tag-choice')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+				const fixed = yield* lintSource({'tags.ts': source}, ['--fix'])
+				assert.isTrue(fixed.settled)
+				assert.include(fixed.sources[0] ?? '', "return Predicate.isTagged(state, 'Ready')")
+				assert.include(fixed.sources[0] ?? '', "return !Predicate.isTagged(state, 'Ready')")
+				assert.include(fixed.sources[0] ?? '', "if (Predicate.isTagged(event, 'Event')) return event.data")
+				assert.include(fixed.sources[0] ?? '', "import {Predicate, Schema} from 'effect'")
+				assert.lengthOf(reportedLines(fixed, 'tag-choice').reported, 3)
 			})
 		)
 
@@ -2670,7 +3201,7 @@ export type Unknown = 'ready' | unknown`
 					'bindings.ts': Array.join(
 						[
 							'function compile(Schema: {decode: (value: string) => string}) {',
-							'  return Schema.decode("ok")',
+							'  return `${Schema.decode("ok")}!`',
 							'}',
 							'function pipe(value: string, suffix: string) { return value + suffix }',
 							'const handlers = {size: (value: string) => pipe(value, "!")}',
@@ -2708,7 +3239,7 @@ export type Unknown = 'ready' | unknown`
 				assert.deepStrictEqual(
 					pipe(
 						invalid.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(no-redundant-annotation)'),
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-redundant-annotation)'),
 						Array.flatMap(diagnostic => Array.map(diagnostic.labels, label => invalidSource[label.span.line - 1]))
 					),
 					[
@@ -2775,9 +3306,7 @@ export type Unknown = 'ready' | unknown`
 				})
 				const rules = ['no-barrel-module', 'recover-named-failures']
 				assert.deepStrictEqual(
-					Array.filter(customCodes(result.stdout), code =>
-						Array.some(rules, rule => code === `@deslop/coding-standards(${rule})`)
-					),
+					Array.filter(customCodes(result.stdout), code => Array.some(rules, rule => code === `@deslop/lint(${rule})`)),
 					Array.map(
 						[
 							'no-barrel-module',
@@ -2785,7 +3314,7 @@ export type Unknown = 'ready' | unknown`
 							'no-barrel-module',
 							...Array.replicate('recover-named-failures', 10)
 						],
-						rule => `@deslop/coding-standards(${rule})`
+						rule => `@deslop/lint(${rule})`
 					)
 				)
 			})
@@ -2813,10 +3342,7 @@ export type Unknown = 'ready' | unknown`
 						result.stdout.diagnostics,
 						Array.filter(diagnostic =>
 							Array.contains(
-								[
-									'@deslop/coding-standards(recover-named-failures)',
-									'@deslop/coding-standards(no-error-message-control-flow)'
-								],
+								['@deslop/lint(recover-named-failures)', '@deslop/lint(no-error-message-control-flow)'],
 								diagnostic.code
 							)
 						),
@@ -2842,11 +3368,14 @@ export type Unknown = 'ready' | unknown`
 					"import {Effect, Redacted, Schema} from 'effect'",
 					'',
 					'class Failed extends Schema.TaggedError<Failed>()("Failed", {cause: Schema.Unknown}) {}',
+					'class Wrapped extends Schema.TaggedError<Wrapped>()("Wrapped", {reason: Failed}) {}',
 					'export const missing = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: undefined}))',
 					'export const nullCause = Effect.mapError(Effect.fail("failure"), failure => Failed.make({"cause": null}))',
 					'export const voidCause = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: void failure}))',
 					'export const kept = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: failure}))',
 					'export const redacted = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: Redacted.make(failure)}))',
+					'export const nestedKept = Effect.mapError(Effect.fail("failure"), failure => Wrapped.make({reason: Failed.make({cause: failure})}))',
+					'export const nestedDropped = Effect.mapError(Effect.fail("failure"), failure => Wrapped.make({reason: Failed.make({cause: undefined})}))',
 					'export function shadowed(undefined: string) { return Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: undefined})) }'
 				]
 				const result = yield* lintSource({'precision.ts': Array.join(source, '\n')})
@@ -2854,9 +3383,7 @@ export type Unknown = 'ready' | unknown`
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic =>
-							Array.contains(['@deslop/coding-standards(recover-named-failures)'], diagnostic.code)
-						),
+						Array.filter(diagnostic => Array.contains(['@deslop/lint(recover-named-failures)'], diagnostic.code)),
 						Array.map(
 							diagnostic =>
 								String.split(result.sources[0] ?? '', '\n')[(diagnostic.labels[0]?.span.line ?? 0) - 1] ?? ''
@@ -2864,7 +3391,7 @@ export type Unknown = 'ready' | unknown`
 						Array.sort(String.Order)
 					),
 					pipe(
-						[3, 4, 5, 8],
+						[4, 5, 6, 10, 11],
 						Array.map(index => source[index] ?? ''),
 						Array.sort(String.Order)
 					)
@@ -2931,7 +3458,7 @@ export type Unknown = 'ready' | unknown`
 						Array.filter(diagnostic =>
 							Array.some(
 								['recover-named-failures', 'no-unvalidated-json-decode'],
-								rule => diagnostic.code === `@deslop/coding-standards(${rule})`
+								rule => diagnostic.code === `@deslop/lint(${rule})`
 							)
 						),
 						Array.map(
@@ -3802,7 +4329,7 @@ export type Unknown = 'ready' | unknown`
 							"it.effect('spins until ready', () => Effect.gen(function* () { while (!(yield* ready)) yield* Effect.sleep('20 millis') })) // reported",
 							"it.effect('yields until ready', () => Effect.gen(function* () { while (true) { if (yield* ready) return; yield* Effect.yieldNow } })) // reported",
 							"it.effect('repeats until ready', () => Effect.repeat(ready, {schedule: Schedule.spaced('10 millis'), until: done => done})) // reported",
-							"it.effect('pipes a repeat', () => pipe(Effect.sleep('1 millis'), Effect.andThen(ready), Effect.repeat({until: done => done}))) // reported",
+							"it.effect('pipes a repeat', () => Effect.sleep('1 millis').pipe(Effect.andThen(ready), Effect.repeat({until: done => done}))) // reported",
 							"it.effect('retries eventually', () => Effect.eventually(ready)) // reported",
 							"it.effect('spins on a repeat', () => Effect.repeat(ready, {until: done => done})) // reported",
 							"it.effect('spins on a retry', () => Effect.retry(ready, {while: () => true})) // reported",
@@ -3823,7 +4350,7 @@ export type Unknown = 'ready' | unknown`
 		)
 
 		testApi.effect(
-			'retry-policy follows named and composed schedules and requires classification',
+			'retry-policy follows named and composed schedules, bounds stream subscriptions too and requires classification',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'retry.ts': Array.join(
@@ -3836,13 +4363,15 @@ export type Unknown = 'ready' | unknown`
 							'export const forever = Stream.retry(Stream.fromEffect(work), Schedule.forever) // reported',
 							"export const finite = Effect.retry(work, {times: 2, while: error => error === 'offline'})",
 							"const schedule = Schedule.while(Schedule.spaced('1 second'), metadata => metadata.input === 'offline')",
-							'export const supervised = Stream.retry(Stream.fromEffect(work), schedule)',
-							"export const composed = Stream.retry(Stream.fromEffect(work), $ => Schedule.while($(Schedule.spaced('1 second')), metadata => metadata.input === 'offline'))",
+							'export const supervised = Stream.retry(Stream.fromEffect(work), schedule) // reported',
+							"export const composed = Stream.retry(Stream.fromEffect(work), $ => Schedule.while($(Schedule.spaced('1 second')), metadata => metadata.input === 'offline')) // reported",
+							"// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life, so its cadence is its bound.",
+							"export const live = Stream.retry(Stream.fromEffect(work), $ => Schedule.while($(Schedule.spaced('1 second')), metadata => metadata.input === 'offline'))",
 							'export const http = HttpClient.retryTransient({times: 2})',
 							'export const unboundedHttp = HttpClient.retryTransient({}) // reported',
-							"export const budget = pipe(work, Effect.retry({while: error => error === 'offline'}), Effect.timeout('10 seconds'))",
+							"export const budget = work.pipe(Effect.retry({while: error => error === 'offline'}), Effect.timeout('10 seconds'))",
 							"export const directBudget = Effect.timeout(Effect.retry(work, {while: error => error === 'offline'}), '10 seconds')",
-							"export const perTry = pipe(work, Effect.timeout('10 seconds'), Effect.retry({while: error => error === 'offline'})) // reported",
+							"export const perTry = work.pipe(Effect.timeout('10 seconds'), Effect.retry({while: error => error === 'offline'})) // reported",
 							'export function unrelated(Effect: {retry: (options: {times: number}) => void}) { return Effect.retry({times: 2}) }',
 							"export const cadence = Effect.retry(work, {schedule: Schedule.spaced('1 second'), while: error => error === 'offline'}) // reported",
 							"export const counted = Effect.retry(work, {schedule: Schedule.upTo(Schedule.spaced('1 second'), {times: 3}), while: error => error === 'offline'})",
@@ -3858,7 +4387,9 @@ export type Unknown = 'ready' | unknown`
 							"function cadenceFor(ready: boolean) { if (ready) return Schedule.recurs(3); return Schedule.spaced('1 second') }",
 							"export const branched = (ready: boolean) => Effect.retry(work, {schedule: cadenceFor(ready), while: error => error === 'offline'}) // reported",
 							"const read = Effect.retry(work, {while: error => error === 'offline'})",
-							"export const named = [Effect.timeout(read, '1 second'), pipe(read, Effect.as(1), Effect.timeout('1 second'))]"
+							"export const named = [Effect.timeout(read, '1 second'), read.pipe(Effect.as(1), Effect.timeout('1 second'))]",
+							"export const pipedSchedule = Effect.retry(work, {schedule: Schedule.spaced('1 second').pipe(Schedule.upTo({times: 3}), Schedule.upTo({duration: '1 minute'})), while: error => error === 'offline'})",
+							"export const pipedCadence = Effect.retry(work, {schedule: Schedule.spaced('1 second').pipe(Schedule.upTo({}), Schedule.upTo({})), while: error => error === 'offline'}) // reported"
 						],
 						'\n'
 					)
@@ -3940,10 +4471,98 @@ export type Unknown = 'ready' | unknown`
 				assert.isTrue(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(no-wall-clock)'),
-						Array.every(diagnostic => String.includes(diagnostic.message, 'Clock.currentTimeMillis'))
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-wall-clock)'),
+						Array.every(diagnostic => String.includes(diagnostic.message, 'DateTime.now'))
 					)
 				)
+			})
+		)
+
+		testApi.effect(
+			'time-as-datetime reports epoch reads, Date members, millisecond delays and instant fields held as numbers',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'time.ts': Array.join(
+						[
+							"import {Clock, DateTime, Duration, Effect, Schedule, Schema, Stream} from 'effect'",
+							'export const read = Clock.currentTimeMillis // reported',
+							'export const unsafe = Effect.map(Clock.Clock, clock => clock.currentTimeMillisUnsafe()) // reported',
+							'export const now = DateTime.now',
+							'export const spanTime = Clock.currentTimeNanos',
+							"export const parsed = Date.parse('2026-01-01T00:00:00Z') // reported",
+							'export const utc = Date.UTC(2026, 0, 1) // reported',
+							'export const fixed = DateTime.makeUnsafe(0)',
+							'export const slept = Effect.sleep(5000) // reported',
+							'export const scaled = Effect.sleep(5 * 1000) // reported',
+							'const WAIT = 500',
+							'export const delayed = Effect.delay(Effect.void, WAIT) // reported',
+							"export const spelled = Effect.sleep('5 seconds')",
+							'export const built = Effect.timeout(Effect.void, Duration.seconds(5))',
+							'export const backoff = Schedule.exponential(10, 2) // reported',
+							"export const factor = Schedule.exponential('10 millis', 2)",
+							'export const recurs = Schedule.recurs(3)',
+							'export const throttled = Stream.throttle(Stream.make(1), {cost: () => 1, duration: 50, units: 1}) // reported',
+							"export const paced = Stream.throttle(Stream.make(1), {cost: () => 1, duration: '50 millis', units: 1})",
+							'export const Row = Schema.Struct({createdAt: Schema.Int, count: Schema.Int}) // reported',
+							'export const Read = Schema.Struct({readAt: Schema.NullOr(Schema.Int)}) // reported',
+							'export const Since = Schema.Struct({since: Schema.Finite}) // reported',
+							'export const Kept = Schema.Struct({createdAt: Schema.DateTimeUtcFromMillis, format: Schema.Int})'
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'time-as-datetime')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+
+		testApi.effect(
+			'no-unknown-parameter reports a function that sorts failures over unknown, not a decoder of open input',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'failures.ts': Array.join(
+						[
+							"import {Cause, Predicate, Schema} from 'effect'",
+							"import {HttpClientError} from 'effect/http'",
+							"export class MissingError extends Schema.TaggedError<MissingError>()('MissingError', {status: Schema.Int}) {}",
+							'export function named(error: unknown) { return Predicate.hasProperty(error, "message") } // reported',
+							'export function guarded(input: unknown) { return HttpClientError.isHttpClientError(input) } // reported',
+							'export function classed(input: unknown) { return input instanceof MissingError } // reported',
+							'export function schema(input: unknown) { return Schema.is(MissingError)(input) } // reported',
+							"export function tagged(input: unknown) { return Predicate.isTagged(input, 'MissingError') } // reported",
+							'export function typed(failure: MissingError | Cause.TimeoutError) { return Predicate.isTagged(failure, "MissingError") }',
+							'export function element(node: unknown) { return node instanceof HTMLElement ? node : undefined }',
+							"export function payload(input: unknown) { return Predicate.hasProperty(input, 'value') }",
+							'export function wrapped(cause: unknown) { return new MissingError({cause, status: 0}) }'
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'no-unknown-parameter')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+
+		testApi.effect(
+			'time-as-datetime reports a TestClock advanced by milliseconds',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'time.test.ts': Array.join(
+						[
+							"import {it} from '@effect/vitest'",
+							'',
+							"import {Duration} from 'effect'",
+							'',
+							"import {TestClock} from 'effect/testing'",
+							'',
+							"it.effect('advances by milliseconds', () => TestClock.adjust(1000)) // reported",
+							"it.effect('advances by a duration', () => TestClock.adjust(Duration.seconds(1)))"
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'time-as-datetime')
+				assert.deepStrictEqual(lines.reported, lines.marked)
 			})
 		)
 
@@ -4015,14 +4634,16 @@ export type Unknown = 'ready' | unknown`
 						[
 							"import {assert, it} from '@effect/vitest'",
 							"import {View} from 'effect/ui' // reported",
-							"import {HttpClient} from 'effect/http' // reported",
+							"import {HttpClient} from 'effect/http'",
+							"import {HttpRouter} from 'effect/http' // reported",
 							"import {RpcServer} from 'effect/rpc' // reported",
 							"import {SqlClient} from 'effect/sql' // reported",
 							"import {McpServer} from 'effect/ai/McpServer' // reported",
-							"import {Atom, AtomRegistry, Tracer} from 'effect' // reported",
+							"import {Atom, AtomRegistry, Tracer} from 'effect'",
+							"import {RpcClient} from 'effect/rpc'",
 							"import {vi} from '@effect/vitest' // reported",
 							"import {createServer} from 'node:http' // reported",
-							"import {ChildProcess} from 'effect/process' // reported",
+							"import {ChildProcess} from 'effect/process'",
 							"import {handlers} from './handlers.ts' // reported",
 							"import {view} from './view.ts' // reported",
 							"import * as V from '@effect/vitest' // reported",
@@ -4044,7 +4665,7 @@ export type Unknown = 'ready' | unknown`
 							'export const json = Response.json({answer: 42}) // reported',
 							"export const deferred = import('./service.ts') // reported",
 							"it('computes the charge', () => assert.strictEqual(handlers.charge(2), 4))",
-							'export {Atom, AtomRegistry, ChildProcess, HttpClient, McpServer, RpcServer, SqlClient, Tracer, createServer, View, vi, view}'
+							'export {Atom, AtomRegistry, ChildProcess, HttpClient, HttpRouter, McpServer, RpcClient, RpcServer, SqlClient, Tracer, createServer, View, vi, view}'
 						],
 						'\n'
 					)
@@ -4130,40 +4751,29 @@ export type Unknown = 'ready' | unknown`
 		)
 
 		testApi.effect(
-			'checks helper imports and grants only the requested inspection capability',
+			'checks helper imports and keeps every test inside its boundary, whatever its file, unless a reasoned disable names the edge case',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'packages/runtime/src/server/tables.test.ts': Array.join(
 						[
-							"import {SqlClient} from 'effect/sql'",
-							"export const models = import.meta.glob('src/schema.ts')",
+							"import {SqlClient} from 'effect/sql' // reported",
+							'// oxlint-disable-next-line @deslop/lint/test-boundaries -- this test reads the rows a migration rewrote',
+							"import {SqlSchema} from 'effect/sql'",
+							"export const models = import.meta.glob('src/schema.ts') // reported",
 							'declare const fs: {readFileString: (path: string) => string}',
 							"export const source = fs.readFileString('src/service.ts') // reported",
 							"export const request = new Request('https://example.com') // reported",
 							'export const reply = Response.json({}) // reported',
-							'export {SqlClient}'
+							'export {SqlClient, SqlSchema}'
 						],
 						'\n'
 					),
 					'support.ts':
-						"import {assert} from '@effect/vitest' // reported\nimport {it} from 'vitest' // reported\nimport {test} from 'vite-plus/test/extra' // reported\nexport {assert, it, test}",
-					'tools/lint/src/lint.test.ts': Array.join(
-						[
-							'declare const fs: {readFileString: (path: string) => string}',
-							"export const source = fs.readFileString('src/service.ts')",
-							"export const request = new Request('https://example.com') // reported",
-							'export const reply = Response.json({}) // reported',
-							"export const modules = import.meta.glob('src/*.ts') // reported"
-						],
-						'\n'
-					)
+						"import {assert} from '@effect/vitest' // reported\nimport {it} from 'vitest' // reported\nimport {test} from 'vite-plus/test/extra' // reported\nexport {assert, it, test}"
 				})
 				assert.strictEqual(
-					Array.countBy(
-						result.stdout.diagnostics,
-						diagnostic => diagnostic.code === '@deslop/coding-standards(test-boundaries)'
-					),
-					9
+					Array.countBy(result.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(test-boundaries)'),
+					8
 				)
 			})
 		)
@@ -4190,16 +4800,13 @@ export type Unknown = 'ready' | unknown`
 					)
 				})
 				assert.strictEqual(
-					Array.countBy(
-						result.stdout.diagnostics,
-						diagnostic => diagnostic.code === '@deslop/coding-standards(test-assertions)'
-					),
+					Array.countBy(result.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(test-assertions)'),
 					3
 				)
 				assert.strictEqual(
 					Array.countBy(
 						result.stdout.diagnostics,
-						diagnostic => diagnostic.code === '@deslop/coding-standards(test-synchronization)'
+						diagnostic => diagnostic.code === '@deslop/lint(test-synchronization)'
 					),
 					2
 				)
@@ -4259,7 +4866,7 @@ export type Unknown = 'ready' | unknown`
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(service-schema-file)'),
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(service-schema-file)'),
 						Array.map(diagnostic =>
 							pipe(
 								Array.findFirst(Record.keys(inputs), name => String.endsWith(diagnostic.filename ?? '', name)),
@@ -4312,7 +4919,7 @@ export type Unknown = 'ready' | unknown`
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(no-native-method-call)'),
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-native-method-call)'),
 						Array.map(diagnostic => diagnostic.labels[0]?.span.line)
 					),
 					// String, mapped array and record methods belong to the Effect compiler's preferEffectString, preferEffectArray and preferEffectRecord.

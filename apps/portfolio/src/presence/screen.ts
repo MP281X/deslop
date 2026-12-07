@@ -1,5 +1,6 @@
 import {
 	Array,
+	Cause,
 	Deferred,
 	Effect,
 	Filter,
@@ -17,18 +18,20 @@ import {
 import {SecureRandom} from 'effect/crypto'
 import {KeyValueStore} from 'effect/persistence'
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 import {Subscription, UiSchema} from 'effect/ui'
 
 import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {addPageTelemetry, layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {Color, GuestKey, MoveVisitor, PresenceRpcs, Scene, Visitors} from './contract.ts'
+import {Color, GuestKey, MoveVisitor, PresenceError, PresenceRpcs, Scene, Visitors} from './contract.ts'
 import {appendTrails, hasMeaningfulMove} from './shared.ts'
 
 // Each join owns its sender. Only a meaningful move from the last acknowledged position can start it again.
-// fallow-ignore-next-line unused-export -- The publisher test drives joins and moves without mounting the presence screen.
-export const cursorPublisher = Effect.fnUntraced(function* (moves: Stream.Stream<Option.Option<MoveVisitor>>) {
+export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
+	moves: Stream.Stream<Option.Option<MoveVisitor>>
+) {
 	const published = yield* Ref.make<Option.Option<MoveVisitor>>(Option.none())
 	return function withMoves<A, E, R, E2, R2>(
 		join: Stream.Stream<A, E, R>,
@@ -38,23 +41,20 @@ export const cursorPublisher = Effect.fnUntraced(function* (moves: Stream.Stream
 			Effect.gen(function* () {
 				const joined = yield* Deferred.make<void>()
 				const last = Option.getOrUndefined(yield* Ref.get(published))
-				const pending = pipe(
-					moves,
+				const pending = moves.pipe(
 					Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
 					Stream.dropWhile(move => last !== undefined && !hasMeaningfulMove(last, move)),
 					Stream.changesWith((previous, next) => !hasMeaningfulMove(previous, next)),
 					Stream.buffer({capacity: 1, strategy: 'sliding'}),
 					Stream.throttle({cost: Array.length, duration: '50 millis', units: 1}),
 					Stream.tap(move =>
-						pipe(
-							send(move),
+						send(move).pipe(
 							Effect.andThen(Ref.set(published, Option.some(move))),
 							Effect.ignore({log: 'Debug', message: 'The cursor move did not reach the room'})
 						)
 					)
 				)
-				return pipe(
-					join,
+				return join.pipe(
 					Stream.onFirst(() => Deferred.succeed(joined, undefined)),
 					Stream.drainFork(Stream.flatMap(Stream.fromEffect(Deferred.await(joined)), () => pending))
 				)
@@ -109,11 +109,10 @@ const sceneAtom = Atom.keepAlive(
 				// A dropped socket can rejoin, but retrying an unreadable scene will not repair it.
 				return keepValueThroughOutages(
 					get,
-					pipe(
-						withMoves(
-							Stream.suspend(() => call('presence.join', {...identity, color: get.once(ownColorAtom)})),
-							cursor => call('presence.move', cursor)
-						),
+					withMoves(
+						Stream.suspend(() => call('presence.join', {...identity, color: get.once(ownColorAtom)})),
+						cursor => call('presence.move', cursor)
+					).pipe(
 						Stream.map(scene => {
 							for (const visitor of scene.visitors) {
 								if (visitor.id === scene.own && visitor.color !== get.once(ownColorAtom)) {
@@ -141,7 +140,7 @@ const sceneAtom = Atom.keepAlive(
 export type Viewport = typeof Viewport.Type
 const Viewport = Schema.Struct({height: Schema.Finite, width: Schema.Finite})
 const SceneRead = AsyncResult.Schema({
-	error: Schema.Unknown,
+	error: Schema.Union([PresenceError, RpcClientError.RpcClientError, Schema.declare(Cause.isNoSuchElementError)]),
 	success: Schema.Struct({...Scene.fields, trails: Visitors})
 })
 
@@ -199,8 +198,7 @@ export function presenceSubscriptions(host: PresenceHost) {
 			'pointer',
 			Stream.unwrap(
 				Effect.map(AtomRegistry.AtomRegistry, registry =>
-					pipe(
-						host.pointer,
+					host.pointer.pipe(
 						Stream.tap(move => Effect.sync(() => registry.set(ownCursorAtom, Option.some(move)))),
 						Stream.drain
 					)

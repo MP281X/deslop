@@ -1,4 +1,4 @@
-import {Boolean, Effect, Function, Layer, Option, String, pipe} from 'effect'
+import {Effect, FiberSet, Function, Layer, Option, String, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 import Linking from 'react-native/Libraries/Linking/Linking'
@@ -30,6 +30,8 @@ export function iphoneRouter(
 	const follow = Layer.effectDiscard(
 		Effect.gen(function* () {
 			const router = yield* Router.Router
+			// Each followed link runs in the layer's scope, so closing the app interrupts it.
+			const runLink = yield* FiberSet.makeRuntime()
 			yield* Effect.acquireRelease(
 				Effect.sync(() =>
 					Linking.addEventListener('url', event => {
@@ -37,12 +39,10 @@ export function iphoneRouter(
 						if (link === undefined) return
 						const route = Option.getOrUndefined(routes.parse(link.path))
 						if (route === undefined) return
-						// oxlint-disable-next-line eslint/no-restricted-properties -- This device event enters the mounted router from outside Effect.
-						Effect.runFork(
-							pipe(
-								options.replace?.(router.location()) ?? true,
-								Boolean.match({onFalse: () => router.push(route), onTrue: () => router.replace(route)}),
-								Effect.andThen(link.followed)
+						runLink(
+							Effect.andThen(
+								(options.replace?.(router.location()) ?? true) ? router.replace(route) : router.push(route),
+								link.followed
 							)
 						)
 					})

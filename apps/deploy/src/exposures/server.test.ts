@@ -3,7 +3,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	Boolean,
 	Context,
 	Deferred,
 	Effect,
@@ -12,6 +11,7 @@ import {
 	Layer,
 	MutableRef,
 	Option,
+	Predicate,
 	Queue,
 	Record,
 	Struct,
@@ -19,7 +19,7 @@ import {
 } from 'effect'
 import type {Tracer} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Seed a pre-ownership row in the scratch database.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- the test seeds a row saved before owners were recorded, which no service call writes.
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
@@ -147,10 +147,9 @@ const worker = Effect.fnUntraced(function* () {
 						}))
 					}),
 				serveStatus: Effect.suspend(() =>
-					Boolean.match(MutableRef.get(statusUnreadable), {
-						onFalse: () => Effect.succeed(MutableRef.get(serving)),
-						onTrue: () => DeployError.make({message: 'Tailscale is down'})
-					})
+					MutableRef.get(statusUnreadable)
+						? DeployError.make({message: 'Tailscale is down'})
+						: Effect.succeed(MutableRef.get(serving))
 				),
 				tailnetName: Effect.succeedSome('web.ts.net'),
 				unserve: Effect.fnUntraced(function* (port: number) {
@@ -184,8 +183,7 @@ const worker = Effect.fnUntraced(function* () {
 function start(folder: string, standIns: Layer.Layer<Proxies | Inventory>) {
 	return Effect.map(
 		Layer.build(
-			pipe(
-				Layer.effect(Exposures, Exposures.make),
+			Layer.effect(Exposures, Exposures.make).pipe(
 				Layer.provide(Exposures.migrations),
 				Layer.provide(standIns),
 				Layer.provide(layerDataStore(folder))
@@ -300,8 +298,7 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const database = yield* Layer.build(Layer.provideMerge(Exposures.migrations, layerDataStore(folder)))
-			yield* pipe(
-				SqlClient.SqlClient,
+			yield* SqlClient.SqlClient.pipe(
 				Effect.flatMap(
 					sql => sql`INSERT INTO exposures (hostname, kind, name, port, state)
 					VALUES ('web.example.com', ${WEB.kind}, ${WEB.name}, ${WEB.port}, 'active')`
@@ -438,7 +435,11 @@ it.layer(NodeServices.layer)(test => {
 				Option.getOrThrow(Option.flatMap(Array.head(yield* restart), item => item.failure)).reason,
 				'Nothing listens'
 			)
-			const pass = Option.getOrThrow(MutableRef.get(host.lastApply))
+			const apply = Option.getOrThrow(MutableRef.get(host.lastApply))
+			assert.strictEqual(apply.name, 'Publication.reconcileCaddy')
+			const pass = Option.getOrThrow(
+				Option.filter(apply.parent, (parent): parent is Tracer.Span => Predicate.isTagged(parent, 'Span'))
+			)
 			assert.strictEqual(pass.name, 'Exposures.reconcile')
 			assert.deepStrictEqual(
 				Array.map(['applied', 'held', 'refused'], name => pass.attributes.get(name)),

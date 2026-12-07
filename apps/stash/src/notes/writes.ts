@@ -1,7 +1,6 @@
-import type {Cause, SchemaIssue} from 'effect'
-import {Array, DateTime, Duration, Effect, Function, Match, Option, Schedule, Schema, Struct, pipe} from 'effect'
+import type {Cause, PlatformError, SchemaIssue, DateTime} from 'effect'
+import {Array, Duration, Effect, Match, Option, Predicate, Schedule, Schema, Struct, pipe} from 'effect'
 
-import type {PlatformError} from 'effect/PlatformError'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlClient} from 'effect/sql'
 import {SqlError, SqlModel, SqlSchema} from 'effect/sql'
@@ -35,7 +34,7 @@ export function asStorageNotesError(
 		| SqlError.SqlError
 		| Schema.SchemaError
 		| SchemaIssue.Issue
-		| PlatformError
+		| PlatformError.PlatformError
 		| Cause.NoSuchElementError
 		| NotesError
 ) {
@@ -51,27 +50,27 @@ function detailKeys(id: NoteId) {
 }
 
 // SQLite waits its busy timeout for the write lock before it reports the database locked, so a retryable SQL error, wrapped or not, is a database still busy; any other storage failure is not helped by waiting.
-function busy(error: unknown) {
-	const cause = pipe(
-		Match.value(error),
-		Match.when(Schema.is(NotesError), failure => failure.cause),
-		Match.orElse(Function.identity)
-	)
+function busy(error: NotesError | SqlError.SqlError | Schema.SchemaError) {
+	const cause = Predicate.isTagged(error, 'NotesError') ? error.cause : error
 	return SqlError.isSqlError(cause) && cause.isRetryable
 }
 
-const patiently = Schedule.modifyDelay(Schedule.exponential('1 second'), step =>
-	Effect.succeed(Duration.min(step.duration, Duration.seconds(30)))
-)
+const patiently = Schedule.max([
+	Schedule.modifyDelay(Schedule.exponential('1 second'), step =>
+		Effect.succeed(Duration.min(step.duration, Duration.seconds(30)))
+	),
+	Schedule.during('1 hour')
+])
 
-// What a provider answered, or the end of a run, is tried again with a growing pause until the database takes it: dropping it would ask the provider, and charge, again. A stop or a removal interrupts the wait.
-function untilStored<A, E, R>(write: Effect.Effect<A, E, R>) {
-	// oxlint-disable-next-line @deslop/coding-standards/retry-policy -- Only a busy database is retried, and the write is the one way an answer already paid for is kept; a bound would drop it and ask the provider again.
+// What a provider answered, or the end of a run, is tried again with a growing pause for an hour: dropping it would ask the provider, and charge, again, and a database still busy after an hour is stuck, not slow. A stop or a removal interrupts the wait.
+function untilStored<A, E extends NotesError | SqlError.SqlError | Schema.SchemaError, R>(
+	write: Effect.Effect<A, E, R>
+) {
 	return Effect.retry(write, {schedule: patiently, while: busy})
 }
 
 // The notes' rows and files, and what keeps them in step: the writes of a capture, an upload, a removal and each step of organizing, and the state that lets a run and a request take turns.
-export const noteWrites = Effect.fnUntraced(function* (
+export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	sql: SqlClient.SqlClient,
 	runs: Runs['Service'],
 	reactivity: Reactivity.Reactivity
@@ -118,7 +117,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 	})
 	// A tag keeps the definition it was first given; one first used without a definition takes the next it is given. A new tag is born now, which its grace before folding counts from.
 	const defineTags = SqlSchema.void({
-		Request: Schema.Struct({createdAt: Schema.Int, tags: Schema.NonEmptyArray(NamedTag)}),
+		Request: Schema.Struct({createdAt: Schema.DateTimeUtcFromMillis, tags: Schema.NonEmptyArray(NamedTag)}),
 		execute: request => sql`
 				INSERT INTO ${sql(Tag.table)} ${sql.insert(Array.map(request.tags, tag => ({...tag, createdAt: request.createdAt})))}
 				ON CONFLICT (name) DO UPDATE SET definition = coalesce(definition, excluded.definition)
@@ -148,7 +147,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 	})
 
 	function findNote(id: NoteId) {
-		return pipe(notes.findById(id), Effect.catchNoSuchElement, asNotesError)
+		return notes.findById(id).pipe(Effect.catchNoSuchElement, asNotesError)
 	}
 
 	// Store a transition against the note the caller reread inside its write transaction, so an intervening change survives and a note removed meanwhile stays removed.
@@ -158,8 +157,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 			Match.tag('Unchanged', () => Effect.succeed(false)),
 			// The id stays retired, so a late resend of its capture cannot bring the note back.
 			Match.tag('Removed', () =>
-				pipe(
-					notes.delete(note.id),
+				notes.delete(note.id).pipe(
 					Effect.andThen(
 						retire({
 							id: note.id,
@@ -175,12 +173,9 @@ export const noteWrites = Effect.fnUntraced(function* (
 				)
 			),
 			Match.tag('Changed', changed =>
-				pipe(
-					notes.update(Struct.pick(changed.note, Struct.keys(Note.update.fields))),
-					Effect.andThen(reindex(note.id)),
-					Reactivity.mutation(detailKeys(note.id)),
-					Effect.as(true)
-				)
+				notes
+					.update(Struct.pick(changed.note, Struct.keys(Note.update.fields)))
+					.pipe(Effect.andThen(reindex(note.id)), Reactivity.mutation(detailKeys(note.id)), Effect.as(true))
 			),
 			Match.exhaustive
 		)
@@ -239,7 +234,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 			onEmpty: () => Effect.void,
 			onNonEmpty: tags =>
 				Effect.andThen(
-					defineTags({createdAt: DateTime.toEpochMillis(input.readAt), tags}),
+					defineTags({createdAt: input.readAt, tags}),
 					insertNoteTags(Array.map(tags, (entry, position) => ({noteId: id, position, tag: entry.name})))
 				)
 		})
@@ -272,8 +267,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 		findSaved,
 		// A new note is searchable and waits for a claim from the transaction that saves it.
 		insertNote: Effect.fnUntraced(function* (note: ReturnType<typeof newNote>) {
-			return yield* pipe(
-				Note.insert.makeEffect(note),
+			return yield* Note.insert.makeEffect(note).pipe(
 				Effect.flatMap(notes.insert),
 				Effect.tap(() => reindex(note.id)),
 				Effect.tap(() => organizeLater(note.id)),

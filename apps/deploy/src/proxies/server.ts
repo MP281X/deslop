@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Context,
 	Duration,
 	Effect,
@@ -40,9 +39,8 @@ function asDeployError<A, E, R>(effect: Effect.Effect<A, E, R>) {
 }
 
 // The Deslop runtime a port's server reports, if it answers as one. A local server need not speak Deslop, but a redirect cannot attest to the local origin.
-export const readRuntime = Effect.fnUntraced(function* (http: HttpClient.HttpClient, port: number) {
-	return yield* pipe(
-		http.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`),
+export const readRuntime = Effect.fn('Proxies.readRuntime')(function* (http: HttpClient.HttpClient, port: number) {
+	return yield* http.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`).pipe(
 		Effect.flatMap(
 			Effect.fnUntraced(function* (response) {
 				if (response.status < 200 || (response.status >= 300 && response.status < 400) || response.status >= 500) {
@@ -65,17 +63,17 @@ export const readRuntime = Effect.fnUntraced(function* (http: HttpClient.HttpCli
 export class Proxies extends Context.Service<
 	Proxies,
 	{
-		// Caddy accepts these public rows; nothing changes.
-		readonly validate: (rows: readonly Exposure[]) => Effect.Effect<void, DeployError>
 		// Caddy serves exactly these public rows.
 		readonly apply: (rows: readonly Exposure[]) => Effect.Effect<void, DeployError>
+		// The Deslop runtime a port's server reports, if it answers as one.
+		readonly runtime: (port: number) => Effect.Effect<Option.Option<RuntimeConfig>, DeployError>
+		readonly serve: (port: number) => Effect.Effect<void, DeployError>
 		readonly serveStatus: Effect.Effect<Serve, DeployError>
 		// This worker's Tailscale DNS name, without its trailing dot.
 		readonly tailnetName: Effect.Effect<Option.Option<string>, DeployError>
-		readonly serve: (port: number) => Effect.Effect<void, DeployError>
 		readonly unserve: (port: number) => Effect.Effect<void, DeployError>
-		// The Deslop runtime a port's server reports, if it answers as one.
-		readonly runtime: (port: number) => Effect.Effect<Option.Option<RuntimeConfig>, DeployError>
+		// Caddy accepts these public rows; nothing changes.
+		readonly validate: (rows: readonly Exposure[]) => Effect.Effect<void, DeployError>
 	}
 >()('@deslop/deploy/proxies/server/Proxies') {
 	// The Caddyfile and Caddy's certificates live in `directory`.
@@ -93,27 +91,20 @@ export class Proxies extends Context.Service<
 					fs.readDirectory(directory),
 					Effect.forEach(
 						name =>
-							pipe(
-								name,
-								String.startsWith('Caddyfile.'),
-								Boolean.match({
-									onFalse: () => Effect.void,
-									onTrue: () => fs.remove(path.join(directory, name), {force: true, recursive: true})
-								})
-							),
+							String.startsWith(name, 'Caddyfile.')
+								? fs.remove(path.join(directory, name), {force: true, recursive: true})
+								: Effect.void,
 						{discard: true}
 					)
 				)
 				// Unpacked on the first public exposure, not on every start.
-				const caddy = pipe(
-					(yield* ToolPath)('caddy'),
+				const caddy = (yield* ToolPath)('caddy').pipe(
 					Effect.provideService(FileSystem.FileSystem, fs),
 					Effect.provideService(Path.Path, path)
 				)
 				const configFile = path.join(directory, 'Caddyfile')
 				function run(program: string, args: string[]) {
-					return pipe(
-						executeProcess(program, args),
+					return executeProcess(program, args).pipe(
 						Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
 						Effect.timeout(Duration.seconds(30))
 					)
@@ -142,27 +133,26 @@ export class Proxies extends Context.Service<
 							const config = yield* written(rows)
 							yield* fs.rename(config.staged, configFile)
 							// A reload keeps Caddy's process, so one still running an earlier release's binary restarts onto this one.
-							const running = yield* pipe(
-								run('systemctl', ['--user', 'show', '--property=MainPID', '--value', CADDY_UNIT]),
+							const running = yield* run('systemctl', [
+								'--user',
+								'show',
+								'--property=MainPID',
+								'--value',
+								CADDY_UNIT
+							]).pipe(
 								Effect.map(String.trim),
-								Effect.flatMap(pid =>
-									Boolean.match(pid === '0', {
-										onFalse: () => fs.readLink(`/proc/${pid}/exe`),
-										onTrue: () => Effect.succeed('')
-									})
-								),
+								Effect.flatMap(pid => (pid === '0' ? Effect.succeed('') : fs.readLink(`/proc/${pid}/exe`))),
 								Effect.option
 							)
-							yield* pipe(
-								installService(
-									'deploy-caddy',
-									[config.binary, 'run', '--config', configFile, '--adapter', 'caddyfile'],
-									pipe(
-										running,
-										Option.filter(current => current === config.binary),
-										Option.match({onNone: Function.constUndefined, onSome: () => ({restart: false as const})})
-									)
-								),
+							yield* installService(
+								'deploy-caddy',
+								[config.binary, 'run', '--config', configFile, '--adapter', 'caddyfile'],
+								pipe(
+									running,
+									Option.filter(current => current === config.binary),
+									Option.match({onNone: Function.constUndefined, onSome: () => ({restart: false as const})})
+								)
+							).pipe(
 								Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
 								Effect.provideService(FileSystem.FileSystem, fs),
 								Effect.provideService(Path.Path, path)
@@ -189,13 +179,11 @@ export class Proxies extends Context.Service<
 					serve: Effect.fn('Proxies.serve')(function* (port) {
 						yield* asDeployError(run('tailscale', ['serve', '--bg', `--https=${port}`, `http://127.0.0.1:${port}`]))
 					}),
-					serveStatus: pipe(
-						run('tailscale', ['serve', 'status', '--json']),
+					serveStatus: run('tailscale', ['serve', 'status', '--json']).pipe(
 						Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Serve))),
 						asDeployError
 					),
-					tailnetName: pipe(
-						run('tailscale', ['status', '--json']),
+					tailnetName: run('tailscale', ['status', '--json']).pipe(
 						Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(TailnetStatus))),
 						Effect.map(status => Option.map(status.Self, self => String.replace(self.DNSName, /\.$/u, ''))),
 						asDeployError

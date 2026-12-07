@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Function, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Schema, String, pipe} from 'effect'
 
 import {TravelMinutes} from '#flights/contract.ts'
 import type {Flight, FlightList, FlightPhase, Segment, TravelTime} from '#flights/contract.ts'
@@ -14,9 +14,9 @@ import {
 	reported,
 	gateAt,
 	arrived,
-	bookedOf,
 	cityOf,
 	directionsTo,
+	isBooked,
 	travelOptions,
 	travelTo
 } from '#flights/shared.ts'
@@ -245,14 +245,14 @@ export function airportTime(flight: Flight, travel: readonly TravelTime[]) {
 	return Option.getOrUndefined(
 		Option.map(flight.from.code, airport => {
 			const saved = Option.getOrUndefined(Option.map(travelTo(flight, travel), Duration.toMinutes))
-			const booked = bookedOf(flight)
+			const booked = Array.some(flight.travellers, isBooked)
 			const train = flight.mode === 'train'
 			return {
 				airport,
-				directions: Boolean.match(booked, {onFalse: Function.constUndefined, onTrue: () => directionsTo(flight.from)}),
+				directions: booked ? directionsTo(flight.from) : undefined,
 				minutes: saved,
 				options: travelOptions(saved),
-				place: Boolean.match(train, {onFalse: () => `${cityOf(flight.from)} airport`, onTrue: () => flight.from.name}),
+				place: train ? flight.from.name : `${cityOf(flight.from)} airport`,
 				train
 			}
 		})

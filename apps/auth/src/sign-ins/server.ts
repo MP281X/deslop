@@ -1,4 +1,4 @@
-import {Boolean, Config, Context, DateTime, Effect, Layer, Option, Record, Schema, pipe} from 'effect'
+import {Config, Context, DateTime, Effect, Layer, Option, Record, Schema, pipe} from 'effect'
 
 import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -31,7 +31,7 @@ export function loginCookie(state: string) {
 	return `__Host-login-${state}`
 }
 
-type FinishedSignIn = {state: GitHubOAuthState; target: string; session: Option.Option<string>; waiting?: string}
+type FinishedSignIn = {session: Option.Option<string>; state: GitHubOAuthState; target: string; waiting?: string}
 
 type WaitingQuery = typeof WaitingQuery.Type
 const WaitingQuery = Schema.Struct({...AppSignIn.fields, state: GitHubOAuthState})
@@ -43,15 +43,15 @@ function sealedBy(headers: Headers.Headers, state: GitHubOAuthState) {
 export class SignIns extends Context.Service<
 	SignIns,
 	{
+		readonly finish: (query: URLSearchParams, headers: Headers.Headers) => Effect.Effect<FinishedSignIn, AuthError>
+		readonly signOut: (query: URLSearchParams, headers: Headers.Headers) => Effect.Effect<string, AuthError>
 		readonly start: (
 			query: URLSearchParams
 		) => Effect.Effect<{sealed: string; state: GitHubOAuthState; url: string}, AuthError>
-		readonly finish: (query: URLSearchParams, headers: Headers.Headers) => Effect.Effect<FinishedSignIn, AuthError>
 		readonly wait: (
 			query: URLSearchParams,
 			headers: Headers.Headers
 		) => Effect.Effect<Option.Option<{state: GitHubOAuthState; target: string}>, AuthError>
-		readonly signOut: (query: URLSearchParams, headers: Headers.Headers) => Effect.Effect<string, AuthError>
 	}
 >()('@deslop/auth/sign-ins/server/SignIns') {
 	static readonly layer = Layer.effect(
@@ -75,12 +75,12 @@ export class SignIns extends Context.Service<
 						purpose,
 						session: Option.some(session)
 					}),
-					true
+					'waiting'
 				)
 			}
 			function nextOf(query: URLSearchParams) {
 				return pipe(
-					returnTarget(query.get('next') ?? canonical, canonical, local),
+					returnTarget(query.get('next') ?? canonical, canonical, local ? 'local' : 'public'),
 					Effect.fromOption,
 					Effect.mapError(() => AuthError.make({error: 'access_denied', message: 'Invalid return URL'}))
 				)
@@ -93,17 +93,16 @@ export class SignIns extends Context.Service<
 					)
 					const pending = yield* github.resume(state, sealedBy(headers, state))
 					// Only a flow this browser started hears why GitHub ended it; a callback that matches none is refused above.
-					return yield* pipe(
-						Effect.gen(function* () {
-							if (query.has('error')) {
-								return yield* AuthError.make({error: 'access_denied', message: 'GitHub sign-in was cancelled'})
-							}
-							const params = yield* Effect.mapError(
-								Schema.decodeUnknownEffect(CallbackParams)(Record.fromEntries(query)),
-								invalid
-							)
-							return yield* github.finish(params.code, pending)
-						}),
+					return yield* Effect.gen(function* () {
+						if (query.has('error')) {
+							return yield* AuthError.make({error: 'access_denied', message: 'GitHub sign-in was cancelled'})
+						}
+						const params = yield* Effect.mapError(
+							Schema.decodeUnknownEffect(CallbackParams)(Record.fromEntries(query)),
+							invalid
+						)
+						return yield* github.finish(params.code, pending)
+					}).pipe(
 						Effect.flatMap(
 							Effect.fnUntraced(function* (profile) {
 								const person = UserId.make(`github:${profile.id}`)
@@ -123,10 +122,7 @@ export class SignIns extends Context.Service<
 									return {
 										session: Option.some(signed.secret),
 										state,
-										target: Boolean.match(signed.role === 'Waiting', {
-											onFalse: () => pending.next,
-											onTrue: () => `/?${new URLSearchParams({next: pending.next})}`
-										})
+										target: signed.role === 'Waiting' ? `/?${new URLSearchParams({next: pending.next})}` : pending.next
 									}
 								}
 								// Auth can show its own live account while waiting. Other apps must not receive a session until admitted.
@@ -171,17 +167,14 @@ export class SignIns extends Context.Service<
 					return next
 				}),
 				start: Effect.fn('SignIns.start')(function* (query) {
-					const app = yield* Boolean.match(query.has('app'), {
-						onFalse: () => Effect.succeedNone,
-						onTrue: () =>
-							pipe(
-								Schema.decodeUnknownEffect(AppSignIn)(Record.fromEntries(query)),
+					const app = yield* query.has('app')
+						? Schema.decodeUnknownEffect(AppSignIn)(Record.fromEntries(query)).pipe(
 								Effect.asSome,
 								Effect.mapError(cause =>
 									AuthError.make({cause, error: 'access_denied', message: 'Invalid app sign-in'})
 								)
 							)
-					})
+						: Effect.succeedNone
 					return yield* github.start({
 						app,
 						next: yield* Option.match(app, {onNone: () => nextOf(query), onSome: () => Effect.succeed(canonical)})

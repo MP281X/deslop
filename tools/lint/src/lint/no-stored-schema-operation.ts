@@ -3,7 +3,7 @@ import {Predicate} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {ESTree} from 'vite-plus/lint/plugins'
 
-import {isSchemaOperationCall} from '#lib/ast.ts'
+import {isSchemaOperationCall} from '#lib/schema.ts'
 
 // An options object passed straight to a call, such as a router's `{validateSearch: Schema.decodeUnknownSync(Search)}`, hands the operation to its consumer; a call to any `Object` helper, such as `Object.freeze` or `Object.assign`, is not a consumer, since it only keeps the object.
 function passedToCall(input: {call: ESTree.Node | null; options: ESTree.Node}) {
@@ -49,6 +49,13 @@ export const noStoredSchemaOperation = defineRule({
 					{
 						'sample.ts': `import {Schema} from 'effect'
 export function readTitle(input: unknown) { return Schema.decodeUnknownSync(Schema.String)(input) }`
+					}
+				],
+				rejected: [
+					{
+						'sample.ts': `import {Schema} from 'effect'
+const decodeTitle = Schema.decodeUnknownSync(Schema.String)
+export function readTitle(input: unknown) { return decodeTitle(input) }`
 					}
 				]
 			}

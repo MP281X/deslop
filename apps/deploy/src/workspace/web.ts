@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Function, Number, Option, Predicate, Queue, Stream, String, pipe} from 'effect'
+import {Array, Effect, Function, Number, Option, Predicate, Queue, Stream, String, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 
@@ -6,8 +6,9 @@ import type {PaneRead} from '@deslop/components/model'
 import {ListFilter} from '@deslop/components/native/list-filter'
 import {workspace} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {ListDetail} from '@deslop/components/web'
-import {MachineTable, webComponents} from '@deslop/components/web/components'
+import {webComponents} from '@deslop/components/web/components'
+import {ListDetail} from '@deslop/components/web/list-detail'
+import {MachineTable} from '@deslop/components/web/tables'
 
 import type {DeployScreen} from '#app'
 
@@ -74,9 +75,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 	const heading = Option.match(Option.fromUndefinedOr(screen.detail), {
 		onNone: () => ({
 			leading: drawing.chip(h, {size: 56, symbol: 'cpu'}),
-			title:
-				screen.machine?.name ??
-				Boolean.match(screen.machineSelected, {onFalse: Function.constant('App'), onTrue: Function.constant('Machine')})
+			title: screen.machine?.name ?? (screen.machineSelected ? 'Machine' : 'App')
 		}),
 		onSome: app => appHeading(h, drawing, app)
 	})
@@ -91,6 +90,8 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 		}),
 		choose: screen.choose
 	}
+	const unread =
+		screen.selection.id === undefined ? undefined : {heading, state: read, toolbar: {...toolbar, actions: []}}
 	const cpu = screen.machine?.cpu ?? '—'
 	const memory = screen.machine?.usedMemory ?? '—'
 	const disk = screen.machine?.usedDisk ?? '—'
@@ -116,12 +117,12 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 							return ListDetail<never, never>(host, {
 								...options,
 								detailBarEnd: Option.getOrUndefined(Option.map(traces, site => Site(host, site))),
-								header: cells => DeployHeader(host, screen, figures, false, cells),
+								header: cells => DeployHeader(host, screen, figures, {home: false}, cells),
 								headingInBar: true,
 								keepListBodyVisible: screen.detail === undefined,
 								list: {
 									...options.list,
-									rows: (active, _wide, roomy) => listRows(host, inventory, active, roomy, drawing)
+									rows: (active, _wide, roomy) => listRows(host, inventory, active, {roomy}, drawing)
 								},
 								search: {...filter, label: 'Search inventory'},
 								workspaceBar: screen.detail?.charted === true
@@ -132,48 +133,44 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 			},
 			screen,
 			{
-				detail: Boolean.match(read.state === 'loading' || read.state === 'failed', {
-					onFalse: () => ({
-						content: Option.match(Option.fromUndefinedOr(screen.detail), {
-							onNone: () => machineRows(h, screen, drawing),
-							onSome: app => appRows(h, screen, app, drawing)
-						}),
-						heading,
-						state: pipe(
-							Option.fromUndefinedOr(screen.historyStatus),
-							Option.filter(status => status.retry),
-							Option.match({
-								onNone: () => ({state: 'ready'}) satisfies PaneRead,
-								onSome: status => ({retry: screen.retry, state: 'stale', text: status.text}) satisfies PaneRead
-							})
-						),
-						toolbar
-					}),
-					onTrue: () => {
-						if (screen.selection.id === undefined) return undefined
-						return {heading, state: read, toolbar: {...toolbar, actions: []}}
-					}
-				}),
+				detail:
+					read.state === 'loading' || read.state === 'failed'
+						? unread
+						: {
+								content: Option.match(Option.fromUndefinedOr(screen.detail), {
+									onNone: () => machineRows(h, screen, drawing),
+									onSome: app => appRows(h, screen, app, drawing)
+								}),
+								heading,
+								state: pipe(
+									Option.fromUndefinedOr(screen.historyStatus),
+									Option.filter(status => status.retry),
+									Option.match({
+										onNone: () => ({state: 'ready'}) satisfies PaneRead,
+										onSome: status => ({retry: screen.retry, state: 'stale', text: status.text}) satisfies PaneRead
+									})
+								),
+								toolbar
+							},
 				list: {
 					leading: drawing.image(h, {pixel: true, size: 28, source: artwork.deploy}),
 					rows: Array.empty<never>,
 					state: read,
 					title: 'Deploy',
 					toolbar: accountToolbar(screen),
-					top: Boolean.match(screen.detail?.charted === true, {
-						onFalse: () =>
-							MachineTable(
-								h,
-								machineCharts(h, screen, drawing),
-								[
-									{label: 'CPU', value: cpu},
-									{label: 'Memory', value: memory},
-									{label: 'Disk', value: disk}
-								],
-								screen.range
-							),
-						onTrue: Function.constUndefined
-					})
+					top:
+						screen.detail?.charted === true
+							? undefined
+							: MachineTable(
+									h,
+									machineCharts(h, screen, drawing),
+									[
+										{label: 'CPU', value: cpu},
+										{label: 'Memory', value: memory},
+										{label: 'Disk', value: disk}
+									],
+									screen.range
+								)
 				},
 				resizeList: {detailMinimum: 320, label: 'Resize Deploy list', minimum: 248},
 				sheet: Option.getOrUndefined(
@@ -195,7 +192,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 					})
 				)
 			},
-			DeployHeader(h, screen, figures, false)
+			DeployHeader(h, screen, figures, {home: false})
 		)
 	)
 }

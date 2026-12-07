@@ -1,4 +1,4 @@
-import {HashSet, Array, Boolean, Effect, Function, Option, Record, Ref, Result, pipe} from 'effect'
+import {HashSet, Array, Effect, Function, Option, Record, Ref, Result, pipe} from 'effect'
 
 import type {Exposure} from './contract.ts'
 import {ownsMapping, servesPort} from './policy.ts'
@@ -7,12 +7,12 @@ import type {ExposureName} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 import type {Proxies} from '#proxies/server.ts'
 
-export function decision(row: Exposure, held: Option.Option<string>, unreadable = false) {
-	return {held, publish: row.state === 'active' && Option.isNone(held), row, unreadable}
+export function decision(row: Exposure, held: Option.Option<string>, options: {readonly unreadable: boolean}) {
+	return {held, publish: row.state === 'active' && Option.isNone(held), row, unreadable: options.unreadable}
 }
 
 // Caddy loads the public rows to publish when they differ from what it last loaded, and again after any failed load; a removal's row goes only after a load that succeeded.
-export const reconcileCaddy = Effect.fnUntraced(function* (
+export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* (
 	proxies: Proxies['Service'],
 	loaded: Ref.Ref<Option.Option<readonly Exposure[]>>,
 	deleting: (name: ExposureName) => Effect.Effect<void, DeployError>,
@@ -41,25 +41,18 @@ export const reconcileCaddy = Effect.fnUntraced(function* (
 		Array.filter(entry => entry.publish || (entry.unreadable && HashSet.has(priorNames, entry.row.name))),
 		Array.map(entry => entry.row)
 	)
-	const failure = yield* pipe(
-		previous,
-		Option.match({
-			onNone: () => Array.isReadonlyArrayNonEmpty(rows),
-			onSome: last =>
-				!Array.makeEquivalence<Exposure>((a, b) => a.hostname === b.hostname && a.port === b.port)(last, sites)
-		}),
-		Boolean.match({
-			onFalse: () => Effect.succeedNone,
-			onTrue: () =>
-				pipe(
-					proxies.apply(sites),
-					Effect.andThen(Ref.set(loaded, Option.some(sites))),
-					Effect.tapError(() => Ref.set(loaded, Option.none())),
-					Effect.flip,
-					Effect.option
-				)
-		})
-	)
+	const failure = yield* Option.match(previous, {
+		onNone: () => Array.isReadonlyArrayNonEmpty(rows),
+		onSome: last =>
+			!Array.makeEquivalence<Exposure>((a, b) => a.hostname === b.hostname && a.port === b.port)(last, sites)
+	})
+		? proxies.apply(sites).pipe(
+				Effect.andThen(Ref.set(loaded, Option.some(sites))),
+				Effect.tapError(() => Ref.set(loaded, Option.none())),
+				Effect.flip,
+				Effect.option
+			)
+		: Effect.succeedNone
 	if (Option.isNone(failure)) {
 		yield* pipe(
 			rows,
@@ -86,7 +79,7 @@ export const reconcileCaddy = Effect.fnUntraced(function* (
 })
 
 // Tailscale Serve maps each tailnet row to publish and drops Deploy's own mapping of the rest; a mapping changed outside Deploy is left alone. The status is read right before each row's command and the CLI has no conditional removal, so a change landing during that one command can still be overwritten.
-export const reconcileTailnet = Effect.fnUntraced(function* (
+export const reconcileTailnet = Effect.fn('Publication.reconcileTailnet')(function* (
 	proxies: Proxies['Service'],
 	deleting: (name: ExposureName) => Effect.Effect<void, DeployError>,
 	rows: readonly ReturnType<typeof decision>[]

@@ -1,11 +1,13 @@
-import {Array, Function, Option, Predicate, Schema} from 'effect'
+import {Array, Function, Layer, Option, Predicate, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import type {ToolbarOptions} from '@deslop/components/model'
-import {goBack, listBehind, openItem, readState, selection, shellApp, slide} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
+import {readState} from '@deslop/runtime/client/shell'
+import {goBack, listBehind, openItem, selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {AddItem, AppRoute, isDetail, itemOf, readItems} from './reads.ts'
@@ -141,5 +143,6 @@ export const ItemsApp = shellApp({
 	missing: 'Item not found',
 	name: 'template-app',
 	props: Schema.Struct({route: AppRoute}),
-	screen: Screen
+	screen: Screen,
+	workspace: Layer.empty
 })

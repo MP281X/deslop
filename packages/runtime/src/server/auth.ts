@@ -41,10 +41,10 @@ export const localAuth = Config.map(Config.option(Config.String('AUTH_URL')), Op
 
 const admin = Brand.nominal<Admin>()
 
-export function requireAdmin(user: User, message: string) {
-	if (user.admin) return Effect.succeed(admin(user))
-	return Effect.fail(AuthError.make({error: 'access_denied', message}))
-}
+export const requireAdmin = Effect.fn('Auth.requireAdmin')(function* (user: User, message: string) {
+	if (user.admin) return admin(user)
+	return yield* AuthError.make({error: 'access_denied', message})
+})
 
 // What a request carries for Auth: the address the runtime derived, the shared browser cookie and an app's on-behalf claim.
 export function identifyRequestOf(headers: Headers.Headers, purpose: IdentifyPurpose) {
@@ -94,8 +94,7 @@ export class Auth extends Context.Service<
 		refresh = identify
 	) => {
 		function user(headers: Headers.Headers, purpose: IdentifyPurpose, options?: Tracer.SpanOptionsNoTrace) {
-			return pipe(
-				Effect.suspend(() => identify(headers, purpose)),
+			return Effect.suspend(() => identify(headers, purpose)).pipe(
 				Effect.map(found => ({admin: found.admin, id: found.id, name: found.name})),
 				Effect.withSpan('Auth.user', options)
 			)
@@ -113,8 +112,7 @@ export class Auth extends Context.Service<
 				RpcAuth,
 				RpcAuth.of((effect, request) =>
 					Effect.flatMap(user(request.headers, purposeOf(request.rpc.successSchema)), found =>
-						pipe(
-							effect,
+						effect.pipe(
 							Effect.provideService(CurrentUser, found),
 							Effect.raceFirst(recheckUser(user(request.headers, 'verify', {root: true}), found))
 						)
@@ -179,16 +177,16 @@ export class Auth extends Context.Service<
 						capacity: 1024,
 						timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
 					})
-					function lookup(refresh: boolean) {
+					function lookup(options: {readonly refresh: boolean}) {
 						return Effect.fn('Auth.account')(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
 							const request = identifyRequestOf(headers, purpose)
 							const key = yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(request)
 							if (purpose === 'use' && Option.isSome(request.session)) return yield* identify(key)
-							if (refresh) yield* Cache.invalidate(answers, key)
+							if (options.refresh) yield* Cache.invalidate(answers, key)
 							return yield* Cache.get(answers, key)
 						}, asAuthError('The request could not be read'))
 					}
-					return Auth.makeContext(lookup(false), lookup(true))
+					return Auth.makeContext(lookup({refresh: false}), lookup({refresh: true}))
 				})
 			)
 		})

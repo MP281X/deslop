@@ -33,7 +33,7 @@ mountPage(TripsRoute, root =>
 		BrowserHost.mount(App, Router.props(TripsRoute), root),
 		Layer.provideMerge(
 			layerTrips,
-			Layer.merge(layerWebShell('trips', {autoSignIn: false, snapshots: ['/', '/day/', '/flight/']}), layerActions)
+			Layer.merge(layerWebShell('trips', {signIn: 'manual', snapshots: ['/', '/day/', '/flight/']}), layerActions)
 		)
 	)
 )

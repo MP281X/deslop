@@ -27,9 +27,9 @@ export function searchable(text: string) {
 	return pipe(
 		text,
 		String.normalize('NFKC'),
-		String.replaceAll(/(\p{L})\+\+(?![\p{L}\p{N}+])/gu, '$1plusplus'),
-		String.replaceAll(/(\p{L})#(?![\p{L}\p{N}#])/gu, '$1sharp'),
-		String.replaceAll(/([\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}])/gu, ' $1 '),
+		String.replaceAll(/(?<letter>\p{L})\+\+(?![\p{L}\p{N}+])/gu, '$<letter>plusplus'),
+		String.replaceAll(/(?<letter>\p{L})#(?![\p{L}\p{N}#])/gu, '$<letter>sharp'),
+		String.replaceAll(/(?<glyph>[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}])/gu, ' $<glyph> '),
 		plainText
 	)
 }
@@ -86,14 +86,13 @@ function littleEndian(bytes: Uint8Array, at: number, width: number) {
 function jpegSide(bytes: Uint8Array, at: number): Option.Option<number> {
 	if (at + 9 > bytes.length || bytes[at] !== 0xff) return Option.none()
 	const marker = bytes[at + 1] ?? 0
-	if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+	if (Number.between(marker, {maximum: 0xcf, minimum: 0xc0}) && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
 		return Option.some(Number.max(bigEndian(bytes, at + 5, 2), bigEndian(bytes, at + 7, 2)))
 	}
 	return jpegSide(bytes, at + 2 + bigEndian(bytes, at + 2, 2))
 }
 
 // The longer side of a JPEG, PNG, GIF or WebP picture, read from its header.
-// fallow-ignore-next-line unused-export -- Its test reads a header without building a request-sized picture.
 export function longestSide(bytes: Uint8Array): Option.Option<number> {
 	if (bytes[0] === 0xff && bytes[1] === 0xd8) return jpegSide(bytes, 2)
 	if (bytes[0] === 0x89 && bytes[1] === 0x50) {
@@ -143,7 +142,7 @@ export function sticky(session: string) {
 }
 
 // A source is read only from a named web host whose every IPv4 address is public; the media tools fetch only links that pass it too.
-export const publicAddress = Effect.fnUntraced(function* (url: URL) {
+export const publicAddress = Effect.fn('Content.publicAddress')(function* (url: URL) {
 	if (
 		(url.protocol !== 'https:' && url.protocol !== 'http:') ||
 		String.isNonEmpty(url.username) ||

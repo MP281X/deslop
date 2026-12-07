@@ -1,8 +1,8 @@
-import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
 
 import {HEADROOM, SLOTS, bars} from '@deslop/components/board'
 import type {BarPart} from '@deslop/components/board'
-import {timeFrameDuration} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AppId, ItemId} from '#inventory/contract.ts'
@@ -49,10 +49,7 @@ export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 
 	return {
 		cpu: shown(Option.fromUndefinedOr(history?.latestCpu), cpuPercentOf),
-		disk: Boolean.match(total > 0, {
-			onFalse: Function.constant('—'),
-			onTrue: () => `${gibOf(used)} / ${gibOf(total)} GiB`
-		}),
+		disk: total > 0 ? `${gibOf(used)} / ${gibOf(total)} GiB` : '—',
 		diskReadings: diskReadings(total, history),
 		history,
 		memory: Option.match(Option.fromUndefinedOr(latest), {
@@ -66,7 +63,7 @@ export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 		readings,
 		usage: workloadUsage(history),
 		// What the hard header shows now, in the units the board's figures use.
-		usedDisk: Boolean.match(total > 0, {onFalse: Function.constant('—'), onTrue: () => storageLabel(used / GIB)}),
+		usedDisk: total > 0 ? storageLabel(used / GIB) : '—',
 		usedMemory: Option.match(Option.fromUndefinedOr(latest), {
 			onNone: Function.constant('—'),
 			onSome: sample => memoryLabel(sample.memoryUsed / GIB)
@@ -132,7 +129,7 @@ function slotNumber(slot: number, time: number) {
 
 // The history's slots as the board's 60, and which services were busy in them.
 export function boardOf(history: MachineHistory, range: TimeFrame) {
-	const slot = Duration.toMillis(timeFrameDuration(range)) / SLOTS
+	const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
 	const first = slotNumber(slot, DateTime.toEpochMillis(history.time)) - (SLOTS - 1)
 	const storageTotal = Number.sumAll(Array.map(history.disks, disk => disk.total))
 	const samples = Array.map(history.samples, (sample: Sample) => ({
@@ -208,9 +205,7 @@ export function boardOf(history: MachineHistory, range: TimeFrame) {
 				),
 				index
 			})),
-			Array.reduce({cpu: -1, index: SLOTS - 1}, (best, next) =>
-				Boolean.match(next.cpu > best.cpu, {onFalse: Function.constant(best), onTrue: Function.constant(next)})
-			),
+			Array.reduce({cpu: -1, index: SLOTS - 1}, (best, next) => (next.cpu > best.cpu ? next : best)),
 			point => point.index
 		),
 		services: pipe(
@@ -259,7 +254,7 @@ export function cpuLabel(percent: number) {
 // A total's named parts, scaled down if they claim more than the total, and the rest unnamed.
 function stacked(total: number, named: readonly BarPart[], rest: string) {
 	const claimed = Number.sumAll(Array.map(named, part => part.value))
-	const fit = Boolean.match(claimed > total, {onFalse: Function.constant(1), onTrue: () => total / claimed})
+	const fit = claimed > total ? total / claimed : 1
 	return [
 		...Array.map(named, part => ({color: part.color, value: part.value * fit})),
 		{color: rest, value: Number.max(0, total - claimed * fit)}

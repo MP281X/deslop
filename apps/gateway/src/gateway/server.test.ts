@@ -3,7 +3,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	Boolean,
 	ConfigProvider,
 	Context,
 	DateTime,
@@ -81,8 +80,7 @@ const setup = Effect.fnUntraced(function* (
 	const reports = yield* Ref.make<readonly Discovery[]>([])
 	const reads = yield* Ref.make<readonly string[]>([])
 	const storage = Layer.mock(Connections, {
-		definitions: pipe(
-			Ref.update(scans, Number.increment),
+		definitions: Ref.update(scans, Number.increment).pipe(
 			Effect.andThen(Ref.get(rows)),
 			Effect.map(found => Array.fromIterable(HashMap.values(found)))
 		),
@@ -116,8 +114,7 @@ const setup = Effect.fnUntraced(function* (
 		)
 	)
 	const context = yield* Layer.build(
-		pipe(
-			Gateway.layer,
+		Gateway.layer.pipe(
 			Layer.provideMerge(McpServer.McpServer.layer),
 			Layer.provide(Layer.mergeAll(clients, storage, Layer.mock(Auth, {}), Layer.mock(Grants, {}), NodeCrypto.layer)),
 			Layer.provide(
@@ -145,15 +142,7 @@ it.effect(
 		const owner = connection('a', 'one')
 		const other = connection('a__b', 'one')
 		const service = yield* setup([owner, other], url =>
-			Effect.succeed(
-				peer(
-					Effect.succeed([
-						descriptor(
-							Boolean.match(url === owner.url, {onFalse: Function.constant('run'), onTrue: Function.constant('b__run')})
-						)
-					])
-				)
-			)
+			Effect.succeed(peer(Effect.succeed([descriptor(url === owner.url ? 'b__run' : 'run')])))
 		)
 		assert.isTrue(yield* service.gateway.connected(owner, headers))
 		assert.isTrue(yield* service.gateway.connected(other, headers))
@@ -232,10 +221,10 @@ it.effect(
 		const current = yield* Ref.make(true)
 		const old = yield* Effect.forkChild(
 			pending.service.gateway.connected(row, headers, publish =>
-				Effect.flatMap(
-					Ref.get(current),
-					Boolean.match({onFalse: () => Effect.succeed(false), onTrue: () => Effect.as(publish, true)})
-				)
+				Effect.flatMap(Ref.get(current), isCurrent => {
+					if (isCurrent) return Effect.as(publish, true)
+					return Effect.succeed(false)
+				})
 			)
 		)
 		yield* Deferred.await(pending.started)

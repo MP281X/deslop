@@ -1,4 +1,4 @@
-import {Array, Boolean, Cause, Effect, Equal, Exit, HashMap, MutableRef, Option, Semaphore} from 'effect'
+import {Array, Cause, Effect, Equal, Exit, HashMap, MutableRef, Option, Semaphore} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 
@@ -10,6 +10,21 @@ import {amendPlace, pendingPlaces} from '#chapters/shared.ts'
 import type {Places, Progress} from '#chapters/shared.ts'
 import type {chapterSnapshot} from '#offline/screen.ts'
 
+// The versions each chapter was opened at and last saved over, for the reader's current sign-in.
+type Chain = {
+	generation: number
+	versions: HashMap.HashMap<ChapterKey, {opened: ProgressVersion; saved: ProgressVersion}>
+}
+
+// A turn builds on the version this reader last saved over the one it opened, else on the one it opened; a new sign-in starts the chain again.
+function baseOf(chain: MutableRef.MutableRef<Chain>, generation: number, update: ReadingTurn) {
+	if (MutableRef.get(chain).generation !== generation) MutableRef.set(chain, {generation, versions: HashMap.empty()})
+	const point = Option.getOrUndefined(HashMap.get(MutableRef.get(chain).versions, keyOf(update.position)))
+	return point !== undefined && update.mark !== true && Equal.equals(point.opened, update.base)
+		? point.saved
+		: update.base
+}
+
 export function progressWrites<E extends {readonly message: string}, P>(
 	snapshot: Effect.Success<typeof chapterSnapshot>,
 	placesAtom: Atom.Writable<Places, Places>,
@@ -18,10 +33,7 @@ export function progressWrites<E extends {readonly message: string}, P>(
 ) {
 	const sequence = MutableRef.make(0)
 	const writePermit = Semaphore.makeUnsafe(1)
-	const chain = MutableRef.make({
-		generation: -1,
-		versions: HashMap.empty<ChapterKey, {opened: ProgressVersion; saved: ProgressVersion}>()
-	})
+	const chain = MutableRef.make<Chain>({generation: -1, versions: HashMap.empty()})
 
 	return Atom.keepAlive(
 		Atom.fn(
@@ -56,58 +68,38 @@ export function progressWrites<E extends {readonly message: string}, P>(
 						)
 					)
 				}
+				function amended(key: ChapterKey, problem: string, options: {readonly stale: boolean}) {
+					get.set(placesAtom, amendPlace(get(placesAtom), key, order, problem, options))
+				}
 				yield* writePermit.withPermit(
 					Effect.forEach(
 						request.updates,
 						Effect.fnUntraced(function* (update) {
 							if (!active()) return
 							const key = keyOf(update.position)
-							if (MutableRef.get(chain).generation !== request.generation) {
-								MutableRef.set(chain, {generation: request.generation, versions: HashMap.empty()})
-							}
-							const point = Option.getOrUndefined(HashMap.get(MutableRef.get(chain).versions, key))
-							const base = Boolean.match(
-								point !== undefined && update.mark !== true && Equal.equals(point.opened, update.base),
-								{onFalse: () => update.base, onTrue: () => point?.saved ?? update.base}
+							const result = yield* Effect.exit(
+								write(get, {...update, base: baseOf(chain, request.generation, update)})
 							)
-							const result = yield* Effect.exit(write(get, {...update, base}))
+							if (Exit.isFailure(result) && isDeniedCause(result.cause)) {
+								if (active()) get.set(placesAtom, HashMap.empty())
+								snapshot.shell.recheck()
+								return
+							}
 							if (Exit.isFailure(result)) {
-								if (isDeniedCause(result.cause)) {
-									if (active()) get.set(placesAtom, HashMap.empty())
-									snapshot.shell.recheck()
-								} else if (active()) {
-									const error = Option.getOrUndefined(Cause.findErrorOption(result.cause))
-									get.set(
-										placesAtom,
-										amendPlace(
-											get(placesAtom),
-											key,
-											order,
-											error?.message ?? 'The reading position could not be saved.'
-										)
-									)
-								}
+								const error = Option.getOrUndefined(Cause.findErrorOption(result.cause))
+								if (active()) amended(key, error?.message ?? 'The reading position could not be saved.', {stale: false})
 								return
 							}
 							if (!active()) return
 							if (ReadingWrite.isAnyOf(['Stale'])(result.value)) {
-								get.set(
-									placesAtom,
-									amendPlace(
-										get(placesAtom),
-										key,
-										order,
-										'The saved position changed before this turn could be saved.',
-										true
-									)
-								)
+								amended(key, 'The saved position changed before this turn could be saved.', {stale: true})
 								return
 							}
 							const state = MutableRef.get(chain)
-							const versions = Boolean.match(update.mark === true, {
-								onFalse: () => HashMap.set(state.versions, key, {opened: update.base, saved: result.value.base}),
-								onTrue: () => HashMap.remove(state.versions, key)
-							})
+							const versions =
+								update.mark === true
+									? HashMap.remove(state.versions, key)
+									: HashMap.set(state.versions, key, {opened: update.base, saved: result.value.base})
 							MutableRef.set(chain, {...state, versions})
 						}),
 						{concurrency: 1, discard: true}

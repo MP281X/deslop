@@ -1,7 +1,5 @@
-import type {FileSystem} from 'effect'
+import type {FileSystem, PlatformError} from 'effect'
 import {Array, Effect, Option, Predicate, Record, String, pipe} from 'effect'
-
-import type {PlatformError} from 'effect/PlatformError'
 
 import {CgroupPath} from './contract.ts'
 import {appCgroup, cgroupUsage} from './sampling.ts'
@@ -19,14 +17,13 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 	function walk(
 		pending: readonly CgroupPath[],
 		found: readonly CgroupPath[]
-	): Effect.Effect<readonly CgroupPath[], PlatformError> {
+	): Effect.Effect<readonly CgroupPath[], PlatformError.PlatformError> {
 		if (Array.isReadonlyArrayEmpty(pending)) return Effect.succeed(found)
 		return pipe(
 			pending,
 			Effect.forEach(
 				path =>
-					pipe(
-						fs.readDirectory(`${CGROUP}${path}`),
+					fs.readDirectory(`${CGROUP}${path}`).pipe(
 						Effect.catchTag('PlatformError', cause => {
 							if (Predicate.isTagged(cause.reason, 'NotFound')) return Effect.succeed(Array.empty<string>())
 							return Effect.fail(cause)
@@ -69,8 +66,7 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 
 	// Each app cgroup's memory and CPU time, which count processes that came and went between samples.
 
-	return pipe(
-		walk([CgroupPath.make('')], []),
+	return walk([CgroupPath.make('')], []).pipe(
 		Effect.flatMap(
 			Effect.forEach(
 				Effect.fnUntraced(function* (path: CgroupPath) {

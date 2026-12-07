@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Match, Option, Random, Schema, String, pipe} from 'effect'
+import {Array, Effect, Match, Option, Random, Schema, String, pipe} from 'effect'
 import type {Record} from 'effect'
 
 import {NoteId, NotesError} from './contract.ts'
@@ -61,9 +61,7 @@ export function captureTarget(text: string) {
 	return pipe(
 		String.match(trimmed, URL_PATTERN),
 		Option.flatMap(Array.head),
-		Option.map(link =>
-			Boolean.match(link === trimmed, {onFalse: () => withoutTrailingPunctuation(link), onTrue: () => link})
-		),
+		Option.map(link => (link === trimmed ? link : withoutTrailingPunctuation(link))),
 		Option.filter(isWebLink),
 		Option.getOrUndefined
 	)
@@ -85,7 +83,11 @@ export function captureUrl(text: string) {
 						host => Option.isSome(String.match(host, /(?:^|\.)youtube\.com$/u)),
 						() =>
 							Option.orElse(Option.fromNullishOr(url.searchParams.get('v')), () =>
-								pipe(url.pathname, String.match(/^\/(?:shorts|live|embed)\/([\w-]+)/u), Option.flatMap(Array.get(1)))
+								pipe(
+									url.pathname,
+									String.match(/^\/(?:shorts|live|embed)\/(?<id>[\w-]+)/u),
+									Option.flatMap(Array.get(1))
+								)
 							)
 					),
 					Match.orElse(() => Option.none<string>()),
@@ -114,7 +116,6 @@ export function isYouTube(url: string) {
 	return Option.isSome(String.match(new URL(url).hostname, /(?:^|\.)(?:youtube\.com|youtu\.be)$/u))
 }
 
-// fallow-ignore-next-line unused-export -- Its test classifies sources without building whole notes.
 export function kindOf(note: {file: NoteItem['file']; source: NoteItem['source']; url: NoteItem['url']}): Kind {
 	if (Option.isSome(note.file)) return 'file'
 	if (note.source === 'TikTok') return 'tiktok'
@@ -152,7 +153,7 @@ export function coverPath(note: {readonly coverRevision: NoteItem['coverRevision
 }
 
 // The link a copied text holds, with the scheme it may lack, or why none can be saved.
-export const copiedLink = Effect.fnUntraced(function* (copy: string) {
+export const copiedLink = Effect.fn('Notes.copiedLink')(function* (copy: string) {
 	const text = String.trim(copy)
 	if (String.isEmpty(text)) return yield* NotesError.make({message: 'Copy a link or image first.'})
 	if (captureUrl(text) !== undefined) return text
@@ -165,15 +166,15 @@ export const copiedLink = Effect.fnUntraced(function* (copy: string) {
 	return yield* NotesError.make({message: 'The copied text holds no link.'})
 })
 
-export function atDevice<A>(message: string, call: () => PromiseLike<A>) {
+export const atDevice = Effect.fn('Notes.atDevice')(function* <A>(message: string, call: () => PromiseLike<A>) {
 	// Effect passes a signal to thunks that take one; Expo native functions check the exact argument count.
-	return Effect.tryPromise({catch: cause => NotesError.make({cause, message}), try: () => call()})
-}
+	return yield* Effect.tryPromise({catch: cause => NotesError.make({cause, message}), try: () => call()})
+})
 
 export type Clipboard = typeof Clipboard.Type
 export const Clipboard = Schema.TaggedUnion({Link: {text: Schema.String}, Photo: {jpeg: Schema.String}})
 
-class CaptureInput {
+export class CaptureInput {
 	readonly read: Effect.Effect<Clipboard, NotesError>
 	constructor(read: Effect.Effect<Clipboard, NotesError>) {
 		this.read = read
@@ -181,10 +182,6 @@ class CaptureInput {
 }
 export type CaptureOffer = typeof CaptureOffer.Type
 export const CaptureOffer = Schema.instanceOf(CaptureInput)
-
-export function offerCapture(read: Effect.Effect<Clipboard, NotesError>) {
-	return new CaptureInput(read)
-}
 
 // Capture ids only identify retries and need to work on Hermes without Web Crypto.
 export function captureId() {

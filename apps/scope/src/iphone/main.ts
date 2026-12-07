@@ -1,3 +1,4 @@
+// oxlint-disable-next-line import/no-unassigned-import -- Effect UI native skips React Native's renderer, so iPhone code starts its XHR itself.
 import 'react-native/Libraries/Core/setUpXHR'
 
 import {NativeApp} from '@effect/ui-native'
@@ -32,7 +33,7 @@ NativeApp.register(
 				layerIPhoneShell({
 					keepView: true,
 					name: 'scope',
-					replace: route => levelOf(route.search) > 0,
+					replace: route => levelOf(route.search, {iphone: false}) > 0,
 					route: ScopeRoute
 				})
 			)

@@ -105,16 +105,9 @@ function applyFrames<A, S, P, B, E, R>(
 		if (!reset && (last === undefined || frame.revision !== last.revision + 1)) {
 			return Effect.fail(DeployError.make({message: 'History updates were interrupted.'}))
 		}
-		const base = Boolean.match(reset, {
-			onFalse: () => last?.rows ?? HashMap.empty<number, A>(),
-			onTrue: HashMap.empty<number, A>
-		})
+		const base = reset ? HashMap.empty<number, A>() : (last?.rows ?? HashMap.empty<number, A>())
 		const rows = pipe(base, HashMap.removeMany(frame.remove), HashMap.setMany(frame.upsert))
-		const projection = update(
-			Boolean.match(reset, {onFalse: () => last?.projection ?? empty(), onTrue: empty}),
-			frame,
-			base
-		)
+		const projection = update(reset ? empty() : (last?.projection ?? empty()), frame, base)
 		return Effect.succeed([
 			Option.some({projection, revision: frame.revision, rows}),
 			[value(projection, {rows, status: frame.status})]
@@ -304,13 +297,8 @@ export function sampleSpan(samples: readonly Sample[], sample: Sample, index: nu
 		Array.get(index - 1),
 		Option.match({onNone: () => start - 1000, onSome: previous => DateTime.toEpochMillis(previous.time)})
 	)
-	const joined = Boolean.match(start - before < 1500, {onFalse: () => start - 1000, onTrue: Function.constant(before)})
+	const joined = start - before < 1500 ? before : start - 1000
 	const measured = DateTime.toEpochMillis(sample.time) - Duration.toMillis(coverage)
 
-	return {
-		from: DateTime.makeUnsafe(
-			Boolean.match(measured > joined + 500, {onFalse: Function.constant(joined), onTrue: Function.constant(measured)})
-		),
-		time: sample.time
-	}
+	return {from: DateTime.makeUnsafe(measured > joined + 500 ? measured : joined), time: sample.time}
 }

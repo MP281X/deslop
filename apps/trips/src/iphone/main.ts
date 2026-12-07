@@ -1,11 +1,13 @@
+// oxlint-disable-next-line import/no-unassigned-import -- Effect UI native skips React Native's renderer, so iPhone code starts its XHR itself.
 import 'react-native/Libraries/Core/setUpXHR'
 
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Boolean, Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String, pipe} from 'effect'
+import {Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String} from 'effect'
 
 import {Atom} from 'effect/reactivity'
 import {Router} from 'effect/ui'
+import {requireNativeModule} from 'expo'
 import {File, Paths} from 'expo-file-system'
 import {notificationAsync, NotificationFeedbackType} from 'expo-haptics'
 import {
@@ -33,7 +35,8 @@ import {layerTrips} from '#reads'
 
 import {Handset} from '#board/screen.ts'
 import type {Tap} from '#board/screen.ts'
-import {activity, nativeCall, decodeReply, modal, clipboard, chooseTicket, copiedText} from '#capture/screen.ts'
+import {nativeCall, decodeReply, modal, clipboard, chooseTicket, copiedText} from '#capture/screen.ts'
+import type {ActivityModule} from '#capture/screen.ts'
 import {FlightId} from '#flights/contract.ts'
 import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
 import {PushPhone} from '#push/screen.ts'
@@ -137,8 +140,7 @@ const alerts = Stream.callback<{value: string}>(
 				onSome: alert => Queue.offer(queue, {value: alert.data})
 			})
 		})
-		yield* pipe(
-			Stream.make(undefined),
+		yield* Stream.make(undefined).pipe(
 			Stream.concat(activation),
 			Stream.runForEach(() => Effect.ignore(read, {log: 'Warn', message: 'The notification token could not be read'}))
 		)
@@ -148,7 +150,7 @@ const alerts = Stream.callback<{value: string}>(
 const starts = Stream.filterMap(
 	Stream.callback<unknown>(queue =>
 		listen(() =>
-			activity().addListener('activityToken', reply => {
+			requireNativeModule<ActivityModule>('TripsActivity').addListener('activityToken', reply => {
 				Queue.offerUnsafe(queue, reply)
 			})
 		)
@@ -188,10 +190,7 @@ const layerShell = layerIPhoneShell({
 		const app = `${scheme}://`
 		if (!String.startsWith(url, app)) return Option.none()
 		const path = String.slice(url, app.length)
-		return Option.some({
-			followed: Effect.void,
-			path: pipe(path, String.startsWith('/'), Boolean.match({onFalse: () => `/${path}`, onTrue: () => path}))
-		})
+		return Option.some({followed: Effect.void, path: String.startsWith(path, '/') ? path : `/${path}`})
 	},
 	linkScheme: scheme,
 	name: 'trips',
@@ -219,7 +218,7 @@ const layerActions = Layer.succeed(Handset, {
 	push: Option.some({
 		alerts,
 		device: Effect.flatMap(
-			nativeCall(() => activity().device(), 'iOS did not name this iPhone.'),
+			nativeCall(() => requireNativeModule<ActivityModule>('TripsActivity').device(), 'iOS did not name this iPhone.'),
 			decodeReply(PushPhone, 'iOS did not name this iPhone.')
 		),
 		starts

@@ -1,5 +1,6 @@
-import {Array, Boolean, Function, Predicate, pipe} from 'effect'
+import {Array, Predicate, pipe} from 'effect'
 
+import type {SFSymbol} from '@deslop/components/model'
 import {documentSystem} from '@deslop/components/native/document'
 
 import {Message} from '#app'
@@ -25,7 +26,7 @@ const SYMBOLS = {
 	sealCheck: 'checkmark.seal',
 	sparkle: 'sparkles',
 	stack: 'square.stack.3d.up'
-} satisfies Record<IconName, string>
+} satisfies Record<IconName, SFSymbol>
 
 // A name with its muted companion on the same wrapping line, as the web's heading draws them.
 function titled(kit: Kit, title: string, companion: string) {
@@ -47,10 +48,7 @@ export function NativeProfile(kit: Kit) {
 				...Array.map(ProfileScreen.contactRows, item =>
 					link(
 						`${item.label} ${item.value}`,
-						Boolean.match(item.href === ProfileScreen.cvPath, {
-							onFalse: () => Message.OpenedLink({url: item.href}),
-							onTrue: () => Message.ShowCv()
-						}),
+						item.href === ProfileScreen.cvPath ? Message.ShowCv() : Message.OpenedLink({url: item.href}),
 						documentSystem
 							.Stack<Message>()
 							.prop('alignment', 'center')
@@ -77,7 +75,7 @@ export function NativeProfile(kit: Kit) {
 							titled(
 								kit,
 								entry.school,
-								`${entry.degree}${Boolean.match(Predicate.isNotUndefined(entry.grade), {onFalse: Function.constant(''), onTrue: () => ` (${entry.grade})`})}`
+								`${entry.degree}${Predicate.isNotUndefined(entry.grade) ? ` (${entry.grade})` : ''}`
 							),
 							run(kit, entry.period, 'date', 'muted')
 						)
@@ -88,11 +86,7 @@ export function NativeProfile(kit: Kit) {
 					runs(
 						kit,
 						...Array.flatMap(ProfileScreen.languages, (entry, index) => [
-							[
-								`${Boolean.match(index === 0, {onFalse: Function.constant('  '), onTrue: Function.constant('')})}${entry.language}`,
-								'heading',
-								'foreground'
-							] as const,
+							[`${index === 0 ? '' : '  '}${entry.language}`, 'heading', 'foreground'] as const,
 							[`  ${entry.level}`, 'small', 'muted'] as const
 						])
 					)

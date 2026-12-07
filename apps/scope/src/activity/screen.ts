@@ -1,4 +1,4 @@
-import {Array, Boolean, Duration, Function, Number, Option, Order, Record, Stream, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Record, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -8,7 +8,7 @@ import type {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
-import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ScopeReads, ScopeRoute, rangeOf} from '#reads'
@@ -147,9 +147,7 @@ export function boardOf(activity: Activity) {
 		peak: pipe(
 			moments,
 			Array.map((moment, index) => ({index, runs: moment.runs})),
-			Array.reduce({index: SLOTS - 1, runs: 0}, (best, next) =>
-				Boolean.match(next.runs > best.runs, {onFalse: Function.constant(best), onTrue: Function.constant(next)})
-			),
+			Array.reduce({index: SLOTS - 1, runs: 0}, (best, next) => (next.runs > best.runs ? next : best)),
 			point => point.index
 		),
 		rows: Array.map(activity.operations, operation => ({
@@ -176,13 +174,7 @@ export function momentLabel(board: Board, range: TimeFrame, index: number) {
 export function ticksOf(board: Board, range: TimeFrame) {
 	return Array.makeBy(5, step => {
 		const x = Number.round(((SLOTS - 1) * step) / 4, 0)
-		return {
-			label: Boolean.match(x === SLOTS - 1, {
-				onFalse: () => momentLabel(board, range, x),
-				onTrue: Function.constant('now')
-			}),
-			x
-		}
+		return {label: x === SLOTS - 1 ? 'now' : momentLabel(board, range, x), x}
 	})
 }
 
@@ -223,23 +215,23 @@ export function groupsAt(board: Board, index: number) {
 	)
 }
 
-export function countLabel(value: number) {
-	return compactCountOf(value)
-}
-
 export function latencyLabel(row: {readonly p50: Duration.Duration; readonly runs: number}) {
 	if (row.runs <= 0) return '—'
 	return durationOf(row.p50)
 }
 
-function peakOf(values: readonly number[]) {
-	return Array.reduce(values, 0, Number.max)
-}
-
 // The bars of the whole chart, runs up and failures down with each app in its colour, and of each busy operation's, every chart on its own scale.
 export function barsOf(board: Board, colorOf: (app: string) => string) {
-	const runsPeak = peakOf(Array.map(board.moments, moment => moment.runs))
-	const failuresPeak = peakOf(Array.map(board.moments, moment => moment.failures))
+	const runsPeak = pipe(
+		board.moments,
+		Array.map(moment => moment.runs),
+		Array.reduce(0, Number.max)
+	)
+	const failuresPeak = pipe(
+		board.moments,
+		Array.map(moment => moment.failures),
+		Array.reduce(0, Number.max)
+	)
 	function parts(moment: Moment, read: (use: Use) => number) {
 		return Array.map(board.apps, app => ({color: colorOf(app), value: read(moment.apps[app] ?? NONE)}))
 	}
@@ -247,8 +239,16 @@ export function barsOf(board: Board, colorOf: (app: string) => string) {
 		failuresPeak,
 		failuresScale: Number.max(1, failuresPeak * HEADROOM),
 		rows: Array.map(board.rows, row => {
-			const runs = peakOf(Array.map(row.slots, slot => slot.runs))
-			const failures = peakOf(Array.map(row.slots, slot => slot.failures))
+			const runs = pipe(
+				row.slots,
+				Array.map(slot => slot.runs),
+				Array.reduce(0, Number.max)
+			)
+			const failures = pipe(
+				row.slots,
+				Array.map(slot => slot.failures),
+				Array.reduce(0, Number.max)
+			)
 			const color = colorOf(row.app)
 			return {
 				down: Array.flatMap(row.slots, (slot, at) =>
@@ -285,13 +285,10 @@ export function barsOf(board: Board, colorOf: (app: string) => string) {
 // What the figures beside the chart read at a moment, for each name the header or the rail gives them.
 export function figuresAt(board: Board, index: number) {
 	const moment = board.moments[index] ?? {apps: {}, ...NONE}
-	const ring = Boolean.match(moment.runs <= 0, {
-		onFalse: () => Number.clamp(moment.failures / moment.runs, {maximum: 1, minimum: 0}),
-		onTrue: Function.constant(0)
-	})
+	const ring = moment.runs <= 0 ? 0 : Number.clamp(moment.failures / moment.runs, {maximum: 1, minimum: 0})
 	const percent = ring * 100
 	return {
-		failed: countLabel(moment.failures),
+		failed: compactCountFormat.format(moment.failures),
 		rate: pipe(
 			[
 				{hit: moment.runs <= 0, label: '—'},
@@ -302,7 +299,7 @@ export function figuresAt(board: Board, index: number) {
 			Option.match({onNone: () => `${Number.round(percent, 0)}%`, onSome: found => found.label})
 		),
 		ring,
-		runs: countLabel(moment.runs)
+		runs: compactCountFormat.format(moment.runs)
 	}
 }
 
@@ -354,12 +351,12 @@ export function activityRead(model: Model, message: {readonly range: TimeFrame; 
 }
 
 // A figure of the board, unread while the board shows another range or its read has failed.
-export function figureText(unread: boolean, text: string) {
-	return Boolean.match(unread, {onFalse: Function.constant(text), onTrue: Function.constant('—')})
+export function figureText(text: string, options: {readonly unread: boolean}) {
+	return options.unread ? '—' : text
 }
 
 // What the screen reads: the account, the overview and the home's activity of the range, the picked trace and its diagnostics, and the route.
-export function subscriptionsOf(model: Model, iphone: boolean) {
+export function subscriptionsOf(model: Model, options: {readonly iphone: boolean}) {
 	const trace = Option.getOrUndefined(pickedTraceOf(model))
 	return [
 		Subscription.make(
@@ -371,14 +368,14 @@ export function subscriptionsOf(model: Model, iphone: boolean) {
 			)
 		),
 		...diagnosticSubscriptions(diagnosticsFor(model), Message.Diagnostic),
-		routeDepth(model.route, iphone) !== undefined &&
+		routeDepth(model.route, options) !== undefined &&
 			Subscription.make('Scope/Overview', rangeOf(model.route.search), range =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.overview(range)),
 					result => Message.Overview({range, result})
 				)
 			),
-		routeDepth(model.route, iphone) !== undefined &&
+		routeDepth(model.route, options) !== undefined &&
 			Subscription.make('Scope/Activity', rangeOf(model.route.search), range =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.activity(range)),

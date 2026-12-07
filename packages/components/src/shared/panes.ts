@@ -1,0 +1,162 @@
+import {Context, Effect, Option, Predicate, Schema, Stream, SubscriptionRef} from 'effect'
+
+import {Component, Subscription, UiSchema} from 'effect/ui'
+import type {Mount} from 'effect/ui'
+
+import type {Absent} from '#src/shared/model.ts'
+
+export type WebFrame = typeof WebFrame.Type
+const WebFrame = Schema.Struct({
+	seam: Schema.optionalKey(
+		Schema.Struct({axis: Schema.Literals(['columns', 'rows']), gap: Schema.Finite, lead: Schema.Finite})
+	)
+})
+const sameWebFrame = Schema.toEquivalence(Schema.UndefinedOr(WebFrame))
+export type PaneName = typeof PaneName.Type
+const PaneName = Schema.Literals(['list', 'rail', 'detail'])
+const LayoutMessage = UiSchema.TaggedEnum({
+	ListMeasured: {roomy: Schema.Boolean},
+	PaneMoved: {pane: PaneName, width: Schema.Finite},
+	Resized: {height: Schema.Finite, web: Schema.optionalKey(WebFrame), width: Schema.Finite},
+	ToggledList: {}
+})
+type LayoutMessage = typeof LayoutMessage.Type
+
+type Layout = typeof Layout.Type
+// The sidebar toggle takes focus where it lands after it was pressed, which moves it between the list header and the detail's first row.
+const Layout = Schema.Struct({
+	focusToggle: Schema.Boolean,
+	height: Schema.Finite,
+	listHidden: Schema.Boolean,
+	listRoomy: Schema.optionalKey(Schema.Boolean),
+	paneWidths: Schema.Record(PaneName, Schema.optionalKey(Schema.Finite)),
+	web: Schema.optionalKey(WebFrame),
+	width: Schema.Finite
+})
+
+export function isWide(size: {height: number; width: number}) {
+	return size.width >= 640 && (size.width >= 800 || size.height >= 600)
+}
+
+function splitWidth(layout: Layout) {
+	if (layout.width < layout.height) return 270
+	if (layout.width < 1000) return 320
+	if (layout.web !== undefined) return 384
+	return 380
+}
+
+export class WorkspaceFrame extends Context.Service<WorkspaceFrame, true>()(
+	'@deslop/components/shared/panes/WorkspaceFrame'
+) {}
+
+export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.SubscriptionRef<boolean>>()(
+	'@deslop/components/shared/panes/DetailPane'
+) {}
+
+export function paneState(
+	layout: {readonly height: number; readonly web?: WebFrame; readonly width: number},
+	props: {readonly hasDetail: boolean; readonly id: string | Absent}
+) {
+	const wide = layout.web?.seam !== undefined || isWide(layout)
+	// A wide screen keeps the detail's column only while the app has a detail to draw there, even an empty one.
+	const showSidebar = wide && props.hasDetail
+	return {detailVisible: showSidebar || (props.hasDetail && props.id !== undefined), showSidebar, wide}
+}
+
+// Scope the signal to the split that can draw an implicit detail.
+export const reportDetailPane = Stream.unwrap(
+	Effect.map(
+		Effect.serviceOption(DetailPane),
+		Option.match({
+			onNone: () => Stream.empty,
+			onSome: pane =>
+				Stream.scoped(
+					Stream.fromEffectDrain(
+						Effect.andThen(
+							Effect.acquireRelease(SubscriptionRef.set(pane, true), () => SubscriptionRef.set(pane, false)),
+							Effect.never
+						)
+					)
+				)
+		})
+	)
+)
+
+// A narrow detail is explicit; its visibility must not authorize the default on Back.
+export function detailPaneReport(
+	layout: Parameters<typeof paneState>[0],
+	props: {readonly hasDetail: boolean; readonly id: string | Absent}
+) {
+	return paneState(layout, props).showSidebar && Subscription.make('detail-pane', reportDetailPane)
+}
+
+export const ListModel = Component.define({
+	message: LayoutMessage,
+	model: Layout,
+	name: 'DesignListDetail',
+	props: Schema.Struct({
+		defaultId: Schema.optional(Schema.String),
+		hasDetail: Schema.Boolean,
+		id: Schema.UndefinedOr(Schema.String)
+	})
+}).make({
+	init: () => ({focusToggle: false, height: 0, listHidden: false, paneWidths: {}, width: 0}),
+	parts: (p, model) => {
+		const panes = paneState(model, p.props)
+		const listHidden = panes.showSidebar && model.listHidden
+		const seam = model.web?.seam
+		const sidebarWidth = seam?.axis === 'rows' ? model.width : (seam?.lead ?? splitWidth(model))
+		const listWidth = panes.showSidebar ? sidebarWidth : model.width
+		return {
+			...panes,
+			activeId: panes.showSidebar && !listHidden ? (p.props.id ?? p.props.defaultId) : undefined,
+			bounded: model.web !== undefined,
+			focusToggle: model.focusToggle,
+			layout: p.part((el, event: string) =>
+				el.on(event, value => {
+					if (!Predicate.hasProperty(value, 'layout')) return undefined
+					if (!Predicate.hasProperty(value.layout, 'width') || !Predicate.hasProperty(value.layout, 'height')) {
+						return undefined
+					}
+					if (!Predicate.isNumber(value.layout.width) || !Predicate.isNumber(value.layout.height)) return undefined
+					return LayoutMessage.Resized({height: value.layout.height, width: value.layout.width})
+				})
+			),
+			listAction: listHidden ? 'Show list' : 'Hide list',
+			listHidden,
+			// Whether the list column itself has room for a trend beside a row's figures.
+			listRoomy: model.listRoomy ?? listWidth >= 360,
+			paneWidths: model.paneWidths,
+			seam,
+			splitWidth: splitWidth(model),
+			toggleList: p.part((el, event: string) => el.on(event, LayoutMessage.ToggledList())),
+			watch: p.part((el, mount: Mount.Issued<LayoutMessage, never, unknown, never>) => el.onMount(mount)),
+			width: model.width
+		}
+	},
+	subscriptions: $ => [detailPaneReport($.model, $.props)],
+	update: {
+		ListMeasured: ($, message) => {
+			if ($.model.listRoomy === message.roomy) return $.model
+			return $.evolve({listRoomy: message.roomy})
+		},
+		PaneMoved: ($, message) => {
+			if ($.model.paneWidths[message.pane] === message.width) return $.model
+			return $.evolve({paneWidths: {...$.model.paneWidths, [message.pane]: message.width}})
+		},
+		Resized: ($, size) => {
+			if (sameWebFrame($.model.web, size.web) && $.model.width === size.width && $.model.height === size.height) {
+				return $.model
+			}
+			const next = $.evolve({...size, focusToggle: false})
+			if (size.web !== undefined || isWide($.model) === isWide(size)) return next
+			return next.viewTransition(['design-layout'])
+		},
+		ToggledList: $ => $.evolve({focusToggle: true, listHidden: !$.model.listHidden}).viewTransition(['design-layout'])
+	}
+})
+
+export type ListParts = Component.Headless.Parts<typeof ListModel>
+export const resized = LayoutMessage.Resized
+export const listMeasured = LayoutMessage.ListMeasured
+export const paneMoved = LayoutMessage.PaneMoved

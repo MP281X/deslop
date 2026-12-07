@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -6,7 +6,7 @@ import {bars, timeFormat} from '@deslop/components/board'
 import {ruler} from '@deslop/components/chart'
 import type {Absent} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
-import {compactCountOf, countOf, usdOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat, countFormat, usdOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {UsageRange} from './contract.ts'
@@ -23,16 +23,16 @@ const OWN_COLOR = 1
 const PROVIDERS: readonly AiProvider[] = ['openai', 'anthropic', 'opencode']
 const NONE: KeyUse = {cost: 0, costUncertain: false, tokens: 0, tokensUncertain: false}
 
-function unavailable(problem: string, retry: boolean) {
-	return {loading: false, problem, retry, value: undefined}
+function unavailable(problem: string, options: {readonly retry: boolean}) {
+	return {loading: false, problem, retry: options.retry, value: undefined}
 }
 
 // Each read holds only its own previous value through an outage. A refusal clears even that value.
 export function readPane<A>(read: AsyncResult.AsyncResult<A, unknown>, label: string) {
 	const failure = blockingFailure(read)
-	if (Option.exists(failure, needsSignInCause)) return unavailable('Signing in…', false)
-	if (Option.exists(failure, isDeniedCause)) return unavailable(`Access denied · ${label}`, false)
-	if (Option.isSome(failure)) return unavailable(`Couldn’t load ${label}`, true)
+	if (Option.exists(failure, needsSignInCause)) return unavailable('Signing in…', {retry: false})
+	if (Option.exists(failure, isDeniedCause)) return unavailable(`Access denied · ${label}`, {retry: false})
+	if (Option.isSome(failure)) return unavailable(`Couldn’t load ${label}`, {retry: true})
 	const value = Option.getOrUndefined(AsyncResult.value(read))
 	if (AsyncResult.isFailure(read)) return {loading: false, problem: `Couldn’t refresh ${label}`, retry: true, value}
 	return {loading: value === undefined, problem: undefined, retry: false, value}
@@ -210,13 +210,9 @@ export function boardOf(
 			moments,
 			Array.map((moment, at) => ({
 				at,
-				score:
-					Boolean.match(tokens > 0, {onFalse: Function.constant(0), onTrue: () => tokensIn(moment) / tokens}) +
-					Boolean.match(peakCalls > 0, {onFalse: Function.constant(0), onTrue: () => callsIn(moment) / peakCalls})
+				score: (tokens > 0 ? tokensIn(moment) / tokens : 0) + (peakCalls > 0 ? callsIn(moment) / peakCalls : 0)
 			})),
-			Array.reduce({at: length - 1, score: 0}, (best, next) =>
-				Boolean.match(next.score > best.score, {onFalse: Function.constant(best), onTrue: Function.constant(next)})
-			),
+			Array.reduce({at: length - 1, score: 0}, (best, next) => (next.score > best.score ? next : best)),
 			found => found.at
 		),
 		servers: pipe(
@@ -275,10 +271,7 @@ export function totalsAt(board: Board, at: number) {
 // The order the keys and servers take their colours in: keys first, then servers by id, whatever the range.
 export function colorIndexes(board: Board) {
 	return Record.fromEntries(
-		Array.map([...board.keys, ...board.servers], (name, index) => [
-			name,
-			Boolean.match(index >= OWN_COLOR, {onFalse: Function.constant(index), onTrue: Function.constant(index + 1)})
-		])
+		Array.map([...board.keys, ...board.servers], (name, index) => [name, index >= OWN_COLOR ? index + 1 : index])
 	)
 }
 
@@ -341,19 +334,13 @@ export function ticksOf(board: Board, range: TimeFrame) {
 	return pipe(
 		Array.makeBy(5, step => Number.round(((board.length - 1) * step) / 4, 0)),
 		Array.dedupe,
-		Array.map(x => ({
-			label: Boolean.match(x === board.length - 1, {
-				onFalse: () => momentLabel(board, range, x),
-				onTrue: Function.constant('now')
-			}),
-			x
-		}))
+		Array.map(x => ({label: x === board.length - 1 ? 'now' : momentLabel(board, range, x), x}))
 	)
 }
 
 export function tokensLabel(use: {readonly tokens: number; readonly tokensUncertain: boolean}) {
-	if (use.tokensUncertain) return `~${compactCountOf(use.tokens)}`
-	return compactCountOf(use.tokens)
+	if (use.tokensUncertain) return `~${compactCountFormat.format(use.tokens)}`
+	return compactCountFormat.format(use.tokens)
 }
 
 export function spendLabel(use: {readonly cost: number; readonly costUncertain: boolean}) {
@@ -362,7 +349,7 @@ export function spendLabel(use: {readonly cost: number; readonly costUncertain: 
 }
 
 export function callsLabel(calls: number) {
-	return `${countOf(calls)} ${Boolean.match(calls === 1, {onFalse: Function.constant('calls'), onTrue: Function.constant('call')})}`
+	return `${countFormat.format(calls)} ${calls === 1 ? 'call' : 'calls'}`
 }
 
 // A server that is not connected, or whose last discovery failed.

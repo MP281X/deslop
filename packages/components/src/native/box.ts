@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, Predicate, pipe} from 'effect'
+import {Array, Option, Predicate, pipe} from 'effect'
 
 import {hosted} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
@@ -20,28 +20,14 @@ export function box<M>(
 	children: readonly Native.NoTextInput<M>[]
 ) {
 	const style = options.style ?? {}
-	const body = Boolean.match(style.flexDirection === 'row', {
-		onFalse: () =>
-			ui
-				.Column<M>()
-				.prop(
-					'alignment',
-					Boolean.match(style.alignItems === 'center', {
-						onFalse: Function.constant('leading'),
-						onTrue: Function.constant('center')
-					})
-				),
-		onTrue: () =>
-			ui
-				.Stack<M>()
-				.prop(
-					'alignment',
-					Boolean.match(style.alignItems === 'center', {
-						onFalse: Function.constant('top'),
-						onTrue: Function.constant('center')
-					})
-				)
-	})
+	const centred = style.alignItems === 'center'
+	const rowAlignment = centred ? 'center' : 'top'
+	const columnAlignment = centred ? 'center' : 'leading'
+	const body = (
+		style.flexDirection === 'row'
+			? ui.Stack<M>().prop('alignment', rowAlignment)
+			: ui.Column<M>().prop('alignment', columnAlignment)
+	)
 		.prop('spacing', style.gap ?? 0)
 		.prop('modifiers', [
 			{

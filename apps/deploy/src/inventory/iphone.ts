@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Match, Option, Predicate, String, pipe} from 'effect'
+import {Array, Match, Option, Predicate, String, pipe} from 'effect'
 
 import type {Selection, SheetOptions} from '@deslop/components/model'
 import {systemRow} from '@deslop/components/native/expo-ui'
@@ -59,13 +59,9 @@ export function inventoryRows(
 				]),
 		notice: (_nativeHost, text) => system.Unavailable<never>().prop('title', text).prop('systemImage', 'tray'),
 		row: (nativeHost, entry) =>
-			systemRow(
-				nativeHost,
-				system,
-				Row(nativeHost, entry, palettes[scheme].accent.deploy, scheme, 'list'),
-				entry,
-				true
-			).key(entry.item.id),
+			systemRow(nativeHost, system, Row(nativeHost, entry, palettes[scheme].accent.deploy, scheme, 'list'), entry, {
+				inList: true
+			}).key(entry.item.id),
 		section: (_host, title, content) => system.Section<never>().prop('title', title).children(content),
 		view: (_host, section, children) =>
 			system
@@ -82,14 +78,11 @@ export function inventoryRows(
 			item: app,
 			motionKey: app.id,
 			select: screen.selection.select,
-			status: Boolean.match(app.problem === undefined && app.item.running && !app.job, {
-				onFalse: Function.constUndefined,
-				onTrue: () => ({label: 'Running', presentation: 'led', tone: 'success'})
-			}),
-			...Boolean.match(app.job, {
-				onFalse: () => ({trailing: ui.metric(host, {value: app.trailing})}),
-				onTrue: () => ({})
-			})
+			status:
+				app.problem === undefined && app.item.running && !app.job
+					? {label: 'Running', presentation: 'led', tone: 'success'}
+					: undefined,
+			...(app.job ? {} : {trailing: ui.metric(host, {value: app.trailing})})
 		})
 	}
 	const problems = Array.filter(screen.list, app => app.item.health !== 'quiet')
@@ -118,16 +111,7 @@ export function inventoryRows(
 	]
 	if (Array.isReadonlyArrayEmpty(screen.list)) {
 		if (screen.machine !== undefined) return rows
-		return [
-			...rows,
-			ui.notice(
-				host,
-				Boolean.match(screen.searching === true, {
-					onFalse: Function.constant('No apps'),
-					onTrue: Function.constant('No matches')
-				})
-			)
-		]
+		return [...rows, ui.notice(host, screen.searching === true ? 'No matches' : 'No apps')]
 	}
 	return rows
 }

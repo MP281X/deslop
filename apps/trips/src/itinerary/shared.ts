@@ -1,5 +1,5 @@
 import type {Record} from 'effect'
-import {Array, Boolean, DateTime, Duration, Function, HashSet, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, HashSet, Number, Option, Schema, String, pipe} from 'effect'
 
 import type {Absent} from '@deslop/components/model'
 import {clockIn} from '@deslop/runtime/shared/format'
@@ -105,10 +105,7 @@ export function changeHero(feeder: Flight, flight: Flight) {
 				label: `To change in ${cityOf(feeder.to)}`,
 				pending: false,
 				problem: Option.liftPredicate<RowProblem>('warn', () => change.tight),
-				right: Boolean.match(change.tight, {
-					onFalse: Function.constant(''),
-					onTrue: () => `was ${spanLabel(change.booked)}`
-				}),
+				right: change.tight ? `was ${spanLabel(change.booked)}` : '',
 				value: spanLabel(change.now),
 				was: Option.none()
 			}) satisfies Hero
@@ -145,11 +142,6 @@ export function troubleOf(flight: Flight, now: DateTime.Utc) {
 			() => gateAt(flight, now).stale
 		)
 	})
-}
-
-// The elements when the condition holds, none when it does not.
-export function when<A>(condition: boolean, draw: () => A) {
-	return Boolean.match(condition, {onFalse: Array.empty<A>, onTrue: () => [draw()]})
 }
 
 // A step of the day: what happens and when. At the gate its `gate` and `brief` lead above a laptop's fold.
@@ -210,15 +202,21 @@ export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
 		const train = flight.mode === 'train'
 		return [
 			// A train is boarded as it departs.
-			...when(!train, () => ({
-				at: boardsAt(flight),
-				brief: pipe(line([terminal, seat, group]), String.capitalize, Option.liftPredicate(String.isNonEmpty)),
-				gate,
-				problem: Option.none<ListProblem>(),
-				time: clockIn(boardsAt(flight), flight.from.timeZone),
-				title: `${titleOf(flight)} boards`,
-				was: Option.flatMap(flight.boardingAt, booked => movedFrom(booked, boardsAt(flight), flight.from.timeZone))
-			})),
+			...(train
+				? []
+				: [
+						{
+							at: boardsAt(flight),
+							brief: pipe(line([terminal, seat, group]), String.capitalize, Option.liftPredicate(String.isNonEmpty)),
+							gate,
+							problem: Option.none<ListProblem>(),
+							time: clockIn(boardsAt(flight), flight.from.timeZone),
+							title: `${titleOf(flight)} boards`,
+							was: Option.flatMap(flight.boardingAt, booked =>
+								movedFrom(booked, boardsAt(flight), flight.from.timeZone)
+							)
+						}
+					]),
 			{
 				at: departureOf(flight),
 				brief: Option.none<string>(),
@@ -239,7 +237,7 @@ export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
 					)
 				),
 				time: arrivalClockOf(flight),
-				title: `${Boolean.match(train, {onFalse: Function.constant('Lands'), onTrue: Function.constant('Arrives')})} in ${cityOf(flight.to)}`,
+				title: `${train ? 'Arrives' : 'Lands'} in ${cityOf(flight.to)}`,
 				was: movedFrom(flight.arrives, arrivalOf(flight), flight.to.timeZone)
 			}
 		] satisfies TripStep[]

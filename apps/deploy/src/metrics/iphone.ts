@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Match, Array, Boolean, Function, Number, pipe} from 'effect'
+import {Match, Array, Function, Number, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import type {View} from 'effect/ui'
@@ -11,7 +11,7 @@ import {sectionRows} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {PaneLeaf, Press, SheetOptions} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
-import {timeFrameLabel} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
@@ -52,14 +52,11 @@ export function historyChart(
 	metric = 'CPU'
 ) {
 	if (screen.historyLoading) return ui.skeleton(host)
-	const label = timeFrameLabel(screen.range)
+	const label = TIME_FRAME_LABELS[screen.range]
 	const disk = metric === 'Disk'
 	return ui.history(host, {
 		duration: screen.duration,
-		empty: Boolean.match(disk, {
-			onFalse: () => `No CPU readings in the ${label}`,
-			onTrue: () => `No disk readings in the ${label}`
-		}),
+		empty: disk ? `No disk readings in the ${label}` : `No CPU readings in the ${label}`,
 		...(disk && {max: PERCENT}),
 		now: screen.now,
 		pointKey: `${screen.id}:${screen.range}:${metric}`,
@@ -81,20 +78,15 @@ export function workloadCharts(host: PhoneHost, screen: DeployScreen, ui: PhoneU
 	return Array.map(WorkloadMetric.literals, metric => {
 		const series = workloadSeries(usage, metric, selected)
 
-		const title = `Machine ${Boolean.match(metric === 'cpu', {
-			onFalse: Function.constant('Memory'),
-			onTrue: Function.constant('CPU')
-		})} · ${timeFrameLabel(screen.range)}`
+		const title = `Machine ${metric === 'cpu' ? 'CPU' : 'Memory'} · ${TIME_FRAME_LABELS[screen.range]}`
 		const focused = selected !== undefined && Array.contains(series.bands, selected)
 		return ui.stacked(host, {
 			bins: series.bins,
 			label: title,
 			pointKey: `${screen.id}:${screen.range}:stacked:${metric}`,
 			series: Array.map(series.bands, (id, index) => {
-				const opacity = Boolean.match(id === 'system', {
-					onFalse: () => 0.85 - (index * 0.55) / Number.max(1, series.bands.length - 2),
-					onTrue: Function.constant(0.4)
-				})
+				const opacity = id === 'system' ? 0.4 : 0.85 - (index * 0.55) / Number.max(1, series.bands.length - 2)
+				const picked = id === selected ? 1 : opacity * 0.4
 				return {
 					color: pipe(
 						Match.value(id),
@@ -105,20 +97,14 @@ export function workloadCharts(host: PhoneHost, screen: DeployScreen, ui: PhoneU
 					focus: id === selected,
 					id,
 					label: bandName(id, machine.workloadNames),
-					opacity: Boolean.match(focused, {
-						onFalse: Function.constant(opacity),
-						onTrue: () => Boolean.match(id === selected, {onFalse: () => opacity * 0.4, onTrue: Function.constant(1)})
-					})
+					opacity: focused ? picked : opacity
 				}
 			}),
 			summary: '0–100%',
 			title,
 			window: {
 				duration: screen.duration,
-				empty: Boolean.match(metric === 'cpu', {
-					onFalse: Function.constant('No complete memory readings'),
-					onTrue: Function.constant('Per-app CPU unavailable')
-				}),
+				empty: metric === 'cpu' ? 'Per-app CPU unavailable' : 'No complete memory readings',
 				now: screen.now,
 				ruler: RULERS[screen.range]
 			}

@@ -3,12 +3,14 @@ import {Array, Option, String} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {importedMember, isFunction, isTestFile, memberName, onRealClock, variableOf} from '#lib/ast.ts'
+import {isFunction, memberName, variableOf} from '#lib/ast.ts'
+import {importedMember} from '#lib/imports.ts'
+import {isTestFile, onRealClock} from '#lib/test-api.ts'
 
 const MESSAGE =
 	'This test reads the real time, so its result depends on when and how fast it runs: use a fixed instant with TestClock.setTime, and Clock or DateTime under it.effect.'
 const EFFECT_MESSAGE =
-	'This wall-clock read bypasses the Effect Clock: use Clock.currentTimeMillis, with Stream.mapEffect for a stream callback.'
+	'This wall-clock read bypasses the Effect Clock: use DateTime.now, with Stream.mapEffect for a stream callback.'
 
 // In tests, the Effect compiler's globalDate diagnostic owns Date.now() and new Date().
 const WALL_CLOCKS = ['Date', 'performance.now', 'process.hrtime', 'process.hrtime.bigint']
@@ -95,8 +97,14 @@ export const noWallClock = defineRule({
 			examples: {
 				accepted: [
 					{
-						'sample.ts': `import {Clock} from 'effect'
-export const now = Clock.currentTimeMillis`
+						'sample.ts': `import {DateTime} from 'effect'
+export const now = DateTime.now`
+					}
+				],
+				rejected: [
+					{
+						'sample.test.ts': `import {assert, it} from '@effect/vitest'
+it('reads a time after the epoch', () => { assert.isAbove(performance.now(), 0) })`
 					}
 				]
 			}

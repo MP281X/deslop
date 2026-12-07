@@ -4,14 +4,14 @@ import {
 	Effect,
 	Function,
 	HashMap,
+	HashSet,
 	Layer,
 	Option,
-	Schema,
-	String,
-	pipe,
-	HashSet,
 	Random,
-	Stream
+	Schema,
+	Stream,
+	String,
+	pipe
 } from 'effect'
 
 import {Command, Component} from 'effect/ui'
@@ -22,18 +22,17 @@ import {Manifest} from '#chapters/contract.ts'
 import type {PageAddress} from '#chapters/shared.ts'
 import {PageDevice, PageDeviceError} from '#chapters/shared.ts'
 
-function pageError(cause: unknown) {
-	if (Schema.is(PageDeviceError)(cause)) return cause
-	return PageDeviceError.make({cause, network: false})
-}
-
 // Keep the bytes rendered by this page until its view leaves the strip.
 const downloadPageFile = Effect.fnUntraced(function* (device: PageDevice['Service'], page: PageAddress) {
 	const id = yield* Random.nextInt
 
 	return yield* Effect.timeoutOrElse(
-		(yield* Effect.acquireRelease(Effect.try({catch: pageError, try: () => device.stage(id)}), staged =>
-			Effect.ignore(Effect.try({catch: pageError, try: staged.remove}), {log: 'Warn'})
+		(yield* Effect.acquireRelease(
+			Effect.try({catch: cause => PageDeviceError.make({cause, network: false}), try: () => device.stage(id)}),
+			staged =>
+				Effect.ignore(Effect.try({catch: cause => PageDeviceError.make({cause, network: false}), try: staged.remove}), {
+					log: 'Warn'
+				})
 		)).open(page),
 		{
 			duration: '20 seconds',
@@ -70,10 +69,12 @@ export const DecodedPage = Command.make(
 	'Opm/DecodedPage',
 	{args: {success: Schema.Boolean, uri: Schema.String}},
 	request =>
-		pipe(
-			Effect.serviceOption(PageDevice),
+		Effect.serviceOption(PageDevice).pipe(
 			Effect.flatMap(
-				Option.match({onNone: () => Effect.void, onSome: device => device.decoded(request.uri, request.success)})
+				Option.match({
+					onNone: () => Effect.void,
+					onSome: device => device.decoded(request.uri, {success: request.success})
+				})
 			),
 			Effect.ignore({log: 'Warn'}),
 			Effect.as(Component.noop)
@@ -110,8 +111,7 @@ export function pageAspect(width: number, height: number) {
 
 // A response that starts but never finishes won't give the reader a load or error event.
 export function pageImage(aspects: Stream.Stream<number>) {
-	return pipe(
-		aspects,
+	return aspects.pipe(
 		Stream.runHead,
 		Effect.timeoutOrElse({duration: '20 seconds', orElse: Function.constant(Effect.succeedNone)}),
 		Effect.map(Option.getOrElse(Function.constant(0)))
@@ -138,7 +138,7 @@ export function layerPageFiles(
 ) {
 	const device: PageDevice['Service'] = {
 		...actions,
-		decoded: (uri, success) => asPageFileError(files.decoded(uri, success)),
+		decoded: (uri, options) => asPageFileError(files.decoded(uri, options)),
 		manifest: Effect.fnUntraced(function* (manifest) {
 			if (!Manifest.isAnyOf(['Selected'])(manifest)) return yield* asPageFileError(files.revise(manifest.key))
 			const stamp = yield* Effect.mapError(

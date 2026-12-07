@@ -1,7 +1,6 @@
 import {
 	Semaphore,
 	Array,
-	Boolean,
 	ByteSize,
 	Context,
 	Duration,
@@ -50,9 +49,13 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			return yield* fs.readFileString(file)
 		})
 
-		const trackTranscript = Effect.fnUntraced(function* (work: string, file: string, authored: boolean) {
+		const trackTranscript = Effect.fnUntraced(function* (
+			work: string,
+			file: string,
+			options: {readonly authored: boolean}
+		) {
 			if (String.endsWith(file, '.vtt')) {
-				return captionTranscript({authored, vtt: yield* readCaption(path.join(work, file))})
+				return captionTranscript({authored: options.authored, vtt: yield* readCaption(path.join(work, file))})
 			}
 			if (!String.endsWith(file, '.json')) return ''
 
@@ -77,10 +80,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			const result = yield* tools.fetch(budget, link, [
 				'--skip-download',
 				'--no-simulate',
-				...Boolean.match(track.authored, {
-					onFalse: () => ['--write-auto-subs', '--no-write-subs'],
-					onTrue: () => ['--write-subs', '--no-write-auto-subs']
-				}),
+				...(track.authored ? ['--write-subs', '--no-write-auto-subs'] : ['--write-auto-subs', '--no-write-subs']),
 				'--sub-langs',
 				`^${RegExp.escape(track.language)}$`,
 				'--sub-format',
@@ -95,7 +95,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				return yield* MediaError.make({message: `yt-dlp cannot download captions: ${result.stderr}`})
 			}
 			for (const file of yield* fs.readDirectory(work)) {
-				const text = yield* trackTranscript(work, file, track.authored)
+				const text = yield* trackTranscript(work, file, {authored: track.authored})
 				if (String.isNonEmpty(String.trim(text))) return {kind: 'ready' as const, transcript: text}
 			}
 			return {kind: 'unavailable' as const}
@@ -158,7 +158,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			const work = yield* tools.workspace(budget, 'deslop-media-')
 			for (const track of captionTracks(media)) {
 				// A broken authored track must not hide a working automatic or alternate-language track.
-				const captioned = yield* pipe(fetchCaptions(budget, link, track), Effect.scoped, Effect.result)
+				const captioned = yield* fetchCaptions(budget, link, track).pipe(Effect.scoped, Effect.result)
 				if (Result.isFailure(captioned)) {
 					yield* Effect.logWarning('Caption track failed; trying another track or audio', captioned.failure)
 				} else {
@@ -201,8 +201,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 						info: mediaMarkdown(found.media, link),
 						title: found.media.title,
 						transcript: Effect.fnUntraced(function* (progress: TranscriptionProgress) {
-							return yield* pipe(
-								transcribe(budget, userId, found.url, found.media, video, progress),
+							return yield* transcribe(budget, userId, found.url, found.media, video, progress).pipe(
 								Effect.scoped,
 								tools.withProcesses,
 								withinDeadline(budget)

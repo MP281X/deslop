@@ -1,14 +1,15 @@
 import {
 	Array,
+	Context,
 	DateTime,
 	Duration,
-	Context,
 	Effect,
 	Fiber,
 	FiberHandle,
 	HashMap,
 	HashSet,
 	Layer,
+	Number,
 	Option,
 	RcMap,
 	Ref,
@@ -44,16 +45,16 @@ export class Gateway extends Context.Service<
 		) => Effect.Effect<boolean, AuthError>
 		// A tools/list: runs or joins the first discovery, so a fresh process lists its stored connections' tools.
 		readonly first: (headers: Headers.Headers) => Effect.Effect<void>
+		// A tools/list answered from the registry: a stale registry is refreshed in the background, and a changed tool set notifies clients.
+		readonly refresh: (headers: Headers.Headers) => Effect.Effect<void>
+		// A removed connection's tools leave the registry, and clients hear that their list changed.
+		readonly removed: Effect.Effect<void, AuthError>
 		// Resolve a known name without requiring the caller to list tools first.
 		readonly resolve: (
 			name: string,
 			headers: Headers.Headers,
 			authorize: Effect.Effect<boolean>
 		) => Effect.Effect<Option.Option<ConnectionAccess>, AuthError>
-		// A tools/list answered from the registry: a stale registry is refreshed in the background, and a changed tool set notifies clients.
-		readonly refresh: (headers: Headers.Headers) => Effect.Effect<void>
-		// A removed connection's tools leave the registry, and clients hear that their list changed.
-		readonly removed: Effect.Effect<void, AuthError>
 	}
 >()('@deslop/gateway/gateway/server/Gateway') {
 	static readonly layer = Layer.effect(
@@ -86,8 +87,9 @@ export class Gateway extends Context.Service<
 					const server = yield* connections.target(target.id)
 					if (server.generation !== target.generation) return
 					if (server.status !== 'Connected') return yield* ifCurrent(catalogue.updateVisible(server, HashSet.empty()))
-					return yield* pipe(
-						Effect.fromResult(yield* Effect.result(catalogue.readCatalogue(server, yield* discoveryHeaders))),
+					return yield* Effect.fromResult(
+						yield* Effect.result(catalogue.readCatalogue(server, yield* discoveryHeaders))
+					).pipe(
 						Effect.flatMap(found => catalogue.publishCatalogue(server, found)),
 						Effect.tapError(error =>
 							Effect.logWarning(`${server.name} discovery failed: ${failureMessage(describe(error))}`)
@@ -104,8 +106,7 @@ export class Gateway extends Context.Service<
 				})
 			})
 			function readServer(server: ServerIdentity, headers: Headers.Headers) {
-				return pipe(
-					RcMap.get(reading, Struct.pick(server, ['id', 'generation'])),
+				return RcMap.get(reading, Struct.pick(server, ['id', 'generation'])).pipe(
 					Effect.provideService(discoveryHeaders, headers),
 					Effect.scoped
 				)
@@ -114,8 +115,7 @@ export class Gateway extends Context.Service<
 			// Without a caller, Deslop servers are skipped: they answer only on someone's behalf.
 			const sweep = Effect.fnUntraced(function* (caller: Option.Option<Headers.Headers>) {
 				const headers = Option.getOrElse(caller, () => Headers.empty)
-				yield* pipe(
-					catalogue.prune,
+				yield* catalogue.prune.pipe(
 					Effect.andThen(connections.definitions),
 					Effect.map(Array.filter(server => Option.isSome(caller) || server.mode !== 'deslop')),
 					Effect.flatMap(
@@ -127,7 +127,7 @@ export class Gateway extends Context.Service<
 					),
 					Effect.andThen(catalogue.prune),
 					// The servers' storage failing leaves the registry as it was until the next read.
-					Effect.catch(cause => Effect.logWarning('The MCP servers could not be read', cause))
+					Effect.catch(error => Effect.logWarning('The MCP servers could not be read', error))
 				)
 			})
 			const read = Effect.fnUntraced(function* (headers: Headers.Headers) {
@@ -137,17 +137,17 @@ export class Gateway extends Context.Service<
 				)
 			})
 			// Upstreams announce no change Gateway can hear, so their tools are read again every five minutes even while nobody lists them.
-			yield* pipe(
-				refreshes.withPermits(1)(sweep(Option.none())),
-				Effect.withSpan('Gateway.discover'),
-				Effect.delay(Duration.minutes(5)),
-				Effect.forever,
-				Effect.forkIn(scope)
-			)
+			yield* refreshes
+				.withPermits(1)(sweep(Option.none()))
+				.pipe(
+					Effect.withSpan('Gateway.discover'),
+					Effect.delay(Duration.minutes(5)),
+					Effect.forever,
+					Effect.forkIn(scope)
+				)
 			// The caller waits up to 2 seconds; a slow read finishes in the gateway's scope, and its defect never fails the caller.
 			const settle = Effect.fnUntraced(function* (fiber: Fiber.Fiber<void>) {
-				yield* pipe(
-					Fiber.join(fiber),
+				yield* Fiber.join(fiber).pipe(
 					Effect.timeoutOption(Duration.seconds(2)),
 					Effect.catchCause(cause => Effect.logWarning('Reading the servers’ tools failed', cause))
 				)
@@ -183,8 +183,7 @@ export class Gateway extends Context.Service<
 				headers: Headers.Headers,
 				authorize: Effect.Effect<boolean>
 			) {
-				const current = yield* pipe(
-					connections.target(owner.id),
+				const current = yield* connections.target(owner.id).pipe(
 					Effect.asSome,
 					Effect.catchIf(
 						error => error.error === undefined,
@@ -251,8 +250,7 @@ export class Gateway extends Context.Service<
 							connections.report(server.id, server.generation, Discovery.cases.Failed.make({error: describe(error)})),
 						onSuccess: found => catalogue.publishCatalogue(server, found)
 					})
-					const guarded = pipe(
-						Ref.update(publication.revision, count => count + 1),
+					const guarded = Ref.update(publication.revision, Number.increment).pipe(
 						Effect.andThen(publish),
 						Effect.mapError(connectionFailure(server.name)),
 						Semaphore.withPermit(publication.lock)

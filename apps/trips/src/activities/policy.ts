@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, HashSet, Number, Option, Redacted, Result, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Redacted, Result, String, pipe} from 'effect'
 
 import {ShowAction} from '#activities/contract.ts'
 import type {Activity, ActivityProps, Leg} from '#activities/contract.ts'
@@ -14,14 +14,14 @@ import type {Alert} from '#push/policy.ts'
 const ACTIVITY_LIFETIME = Duration.hours(7.5)
 
 // What a running Live Activity tells as its own alert, in place of a notification.
-const ACTIVITY_CATEGORIES = HashSet.make<AlertCategory[]>(
+export const ACTIVITY_CATEGORIES: readonly AlertCategory[] = [
 	'cancelled',
 	'diverted',
 	'gate',
 	'delay',
 	'boarding',
 	'connection'
-)
+]
 
 export type Span = {end: DateTime.Utc; start: DateTime.Utc}
 
@@ -45,7 +45,7 @@ export function perDevice(alert: Alert) {
 }
 
 // `sent` holds the keys sent for the flight, oldest first.
-export function announced(sent: readonly SentAlert[], alert: Alert) {
+export function announced(sent: readonly (SentAlert | AlertDelivery)[], alert: Alert) {
 	if (alert.value === undefined || stepped(alert)) {
 		return Array.some(
 			sent,
@@ -73,10 +73,6 @@ export function unannouncedDevices(devices: readonly Device[], deliveries: reado
 	)
 }
 
-export function ridesActivity(alert: Alert) {
-	return HashSet.has(ACTIVITY_CATEGORIES, alert.category)
-}
-
 // The alert tokens of the iPhone and app an activity runs on, the only ones its alerts reach.
 export function activityPhones(devices: readonly Device[], activity: Activity) {
 	return Array.filter(
@@ -97,7 +93,7 @@ export function ridingAlerts(
 	return Array.filter(
 		alerts,
 		alert =>
-			ridesActivity(alert) &&
+			Array.contains(ACTIVITY_CATEGORIES, alert.category) &&
 			(perDevice(alert) || !announced(sent, alert)) &&
 			Array.isReadonlyArrayNonEmpty(unannouncedDevices(phones, deliveries, alert))
 	)

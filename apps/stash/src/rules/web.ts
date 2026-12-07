@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -6,7 +6,7 @@ import {sectionRows} from '@deslop/components/components'
 import type {RowOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {BoardNote, BoardPage} from '@deslop/components/web/board'
-import {countOf} from '@deslop/runtime/shared/format'
+import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {StashScreen} from '#app'
 
@@ -19,27 +19,17 @@ import type {WebHost, WebLeaf} from '#home/web.ts'
 export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
 	const header = Header(h, screen, {
 		figures: [
-			{label: page.tag, value: countOf(page.notes.length)},
-			{label: 'Rules', value: countOf(Array.length(Array.flatMap(page.headings, heading => heading.rules)))}
+			{label: page.tag, value: countFormat.format(page.notes.length)},
+			{label: 'Rules', value: countFormat.format(Array.length(Array.flatMap(page.headings, heading => heading.rules)))}
 		],
 		home: false
 	})
 	const problem = shellProblem(h, components, screen, header)
 	if (problem !== undefined) return problem
 	if (screen.failed) return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load rules'})
+	const unwritten = screen.home.loading ? 'Loading rules' : 'No rules yet'
 	return BoardPage(h, header, [
-		Boolean.match(page.written, {
-			onFalse: () =>
-				BoardNote(
-					h,
-					'unwritten',
-					Boolean.match(screen.home.loading, {
-						onFalse: Function.constant('No rules yet'),
-						onTrue: Function.constant('Loading rules')
-					})
-				),
-			onTrue: Function.constUndefined
-		}),
+		page.written ? undefined : BoardNote(h, 'unwritten', unwritten),
 		// A tag's rules are its content: each shows whole at every width, where a row's title would be cut.
 		h.div
 			.key('rules')
@@ -57,15 +47,14 @@ export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
 								active: false,
 								item: {id: rule.key, line: '', title: rule.rule, trailing: `[${rule.cited.length}]`},
 								...Option.match(rule.post, {
-									onNone: () =>
-										Boolean.match(rule.cited.length > 1, {onFalse: () => ({}), onTrue: () => ({select: screen.cite})}),
+									onNone: () => (rule.cited.length > 1 ? {select: screen.cite} : {}),
 									onSome: post =>
 										({href: post.link, select: (el, event) => screen.openNote(el, event, post.id)}) satisfies Partial<
 											RowOptions<never>
 										>
 								})
 							}),
-							...Boolean.match(rule.open, {onFalse: Array.empty, onTrue: () => noteRows(h, screen, rule.cited, 1)})
+							...(rule.open ? noteRows(h, screen, rule.cited, 1) : Array.empty())
 						])
 					)
 				)

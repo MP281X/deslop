@@ -3,25 +3,38 @@ import {Array, Option, Predicate, String} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {ESTree} from 'vite-plus/lint/plugins'
 
-import {isTestFile, matches, memberName} from '#lib/ast.ts'
+import {matches, memberName} from '#lib/ast.ts'
+import {isTestFile} from '#lib/test-api.ts'
 
 const MESSAGE =
 	'Test our logic through plain values or service answers. Use assert from @effect/vitest and a Layer.mock stand-in for outside services; prove screens in the browser and protocol wiring through traces.'
+// A test stands in for an outside service with its own client modules, which build canned answers and record calls.
+const HTTP_STAND_INS = [
+	'FetchHttpClient',
+	'Headers',
+	'HttpClient',
+	'HttpClientError',
+	'HttpClientRequest',
+	'HttpClientResponse',
+	'HttpServerResponse',
+	'UrlParams'
+]
+const RPC_STAND_INS = ['RpcClient', 'RpcClientError', 'RpcSerialization']
+const PROCESS_STAND_INS = ['ChildProcess', 'ChildProcessSpawner']
 const RUNNER = /^(?:@effect\/vitest|vitest|@vitest\/[^/]+|vite-plus\/test)(?:\/|$)/u
 
 function outside(source: string, names: string[]) {
 	return (
 		matches(
-			/^(?:effect\/ui(?:\/|$)|@testing-library\/|jsdom$|happy-dom$|@vitest\/|vitest(?:\/|$)|vite-plus\/test(?:\/|$)|(?:node:)?(?:fs|http|https|net|child_process|sqlite|dgram|dns|tls|http2|worker_threads|vm)(?:\/|$)|@modelcontextprotocol\/|@effect\/rpc|effect\/(?:rpc|ai\/Mcp|Tracer|unstable\/http|unstable\/rpc))/u
+			/^(?:effect\/ui(?:\/|$)|@testing-library\/|jsdom$|happy-dom$|@vitest\/|vitest(?:\/|$)|vite-plus\/test(?:\/|$)|(?:node:)?(?:fs|http|https|net|child_process|sqlite|dgram|dns|tls|http2|worker_threads|vm)(?:\/|$)|@modelcontextprotocol\/|@effect\/rpc|effect\/(?:ai\/Mcp|Tracer|unstable\/http|unstable\/rpc))/u
 		)(source) ||
 		matches(/(?:^|\/)(?:handlers|contracts|page|registry|view)\.[cm]?[jt]sx?$/u)(source) ||
-		(source === 'effect/http' && Array.some(names, name => name !== 'Headers')) ||
+		(source === 'effect/http' && Array.some(names, name => !Array.contains(HTTP_STAND_INS, name))) ||
+		(source === 'effect/rpc' && Array.some(names, name => !Array.contains(RPC_STAND_INS, name))) ||
 		(matches(/^effect\/http\//u)(source) && source !== 'effect/http/Headers') ||
 		(source === '@effect/vitest' && Array.some(names, name => Array.contains(['expect', 'vi', 'vitest'], name))) ||
 		(source === '@effect/platform-node' && Array.some(names, matches(/^NodeHttp/u))) ||
 		matches(/^@effect\/platform-node\/(?:NodeHttp|Undici)/u)(source) ||
-		((source === 'effect' || source === 'effect/reactivity') &&
-			Array.some(names, name => Array.contains(['Atom', 'AtomRegistry', 'Tracer'], name))) ||
 		source === 'effect/reactivity/Atom' ||
 		source === 'effect/reactivity/AtomRegistry'
 	)
@@ -47,12 +60,9 @@ export const testBoundaries = defineRule({
 			}
 			if (node.callee.type !== 'MemberExpression') return
 			if (
-				Option.exists(memberName(node.callee), name => Array.contains(['readFileString', 'readFile'], name)) &&
-				!Array.contains(context.options, 'read-source-text')
+				Option.exists(memberName(node.callee), name => Array.contains(['readFileString', 'readFile'], name)) ||
+				Option.contains(memberName(node.callee), 'glob')
 			) {
-				context.report({message: MESSAGE, node})
-			}
-			if (Option.contains(memberName(node.callee), 'glob') && !Array.contains(context.options, 'inspect-database')) {
 				context.report({message: MESSAGE, node})
 			}
 		},
@@ -88,9 +98,9 @@ export const testBoundaries = defineRule({
 				outside(node.source.value, names) ||
 				(node.source.value === '@effect/vitest' && Array.contains(names, '*')) ||
 				(node.source.value === '@effect/platform-node' && Array.contains(names, '*')) ||
-				(node.source.value === 'effect/process' && !Array.contains(context.options, 'execute-program')) ||
-				(matches(/^(?:effect\/sql(?:\/|$)|@effect\/sql(?:\/|$))/u)(node.source.value) &&
-					!Array.contains(context.options, 'inspect-database'))
+				(node.source.value === 'effect/process' &&
+					Array.some(names, name => !Array.contains(PROCESS_STAND_INS, name))) ||
+				matches(/^(?:effect\/sql(?:\/|$)|@effect\/sql(?:\/|$))/u)(node.source.value)
 			) {
 				context.report({message: MESSAGE, node})
 			}
@@ -140,13 +150,16 @@ function hasBudget(balance: number) { return balance > 0 }
 
 it('refuses spending without a balance', () => { assert.isFalse(hasBudget(0)); assert.isTrue(hasBudget(2)) })`
 					}
+				],
+				rejected: [
+					{
+						'sample.test.ts': `import {assert, it} from '@effect/vitest'
+export const config = {test: {environment: 'jsdom'}}
+
+it('runs in a page', () => { assert.strictEqual(config.test.environment, 'jsdom') })`
+					}
 				]
 			}
-		},
-		schema: {
-			items: {enum: ['read-source-text', 'inspect-database', 'execute-program']},
-			type: 'array',
-			uniqueItems: true
 		},
 		type: 'problem'
 	}

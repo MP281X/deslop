@@ -1,13 +1,14 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
 import type {ToolbarAction} from '@deslop/components/model'
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {noteSplit, unavailable} from '@deslop/components/native/navigation'
+import {unavailable} from '@deslop/components/native/navigation'
+import {noteSplit} from '@deslop/components/native/note-split'
 import {systemText} from '@deslop/components/native/recycled'
 import {pulledList} from '@deslop/components/native/refresh'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
@@ -49,10 +50,10 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 		h,
 		system,
 		screen.selection,
-		open =>
-			Boolean.match(home, {
-				onFalse: () =>
-					pulledList(h, system, {
+		pane =>
+			home
+				? HomeCovers(h, screen, scheme, {barBelow: pane.openDirectory && screen.width < RAIL_BESIDE})
+				: pulledList(h, system, {
 						children: [screen.stale && StaleNotice(screen), ChapterRows(h, screen, scheme)],
 						key: 'directory',
 						modifiers: [{$type: 'scrollIndicators', visibility: 'hidden'}],
@@ -60,35 +61,24 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 						pulling: screen.pulling,
 						selection: Array.fromNullishOr(screen.selection.id)
 					}),
-				onTrue: () => HomeCovers(h, screen, scheme, open && screen.width < RAIL_BESIDE)
-			}),
-		open => {
-			const chrome = open || !showing || screen.bars
+		pane => {
+			const chrome = pane.openDirectory || !showing || screen.bars
+			const layout = pane.openDirectory ? 'open' : 'folded'
 			return system
 				.Column<never>()
 				.key('reader')
 				.prop('spacing', 0)
 				.prop('modifiers', [
 					{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000},
-					...Boolean.match(chrome, {
-						onFalse: () => [{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'}],
-						onTrue: Array.empty
-					}),
+					...(chrome ? Array.empty() : [{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'}]),
 					{$type: 'readerChrome', hidden: !chrome}
 				])
 				.children(
 					screen.saveProblem !== undefined && systemText<never>(system, screen.saveProblem, 'footnote'),
-					Boolean.match(showing, {
-						onFalse: () => unavailable(system, 'Select a chapter'),
-						onTrue: () =>
-							system.RNHost<never>().children(
+					showing
+						? system.RNHost<never>().children(
 								screen
-									.readerLayout(
-										h.view.key(
-											Boolean.match(open, {onFalse: Function.constant('folded'), onTrue: Function.constant('open')})
-										),
-										open
-									)
+									.readerLayout(h.view.key(layout), pane.openDirectory)
 									.onMount(ReaderReady({chapter: screen.readyChapter, generation: screen.readerGeneration}))
 									.style({flex: 1})
 									.children(
@@ -97,44 +87,34 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 										)
 									)
 							)
-					})
+						: unavailable(system, 'Select a chapter')
 				)
 		},
 		{
 			accent: systemColor(scheme, 10),
 			// Reading folded or half open, the bar keeps the series choices; open, the rail has them.
-			detail: Boolean.match(showing && screen.bars && !screen.innerReader, {
-				onFalse: Function.constUndefined,
-				onTrue: () => ({
-					actions: Array.map(screen.seriesChoices, choice => ({
-						id: choice.series,
-						label: choice.title,
-						nativeText: SHORT[choice.series],
-						selected: choice.checked
-					})) satisfies readonly ToolbarAction[],
-					choose: screen.choose
-				})
-			}),
+			detail:
+				showing && screen.bars && !screen.innerReader
+					? {
+							actions: Array.map(screen.seriesChoices, choice => ({
+								id: choice.series,
+								label: choice.title,
+								nativeText: SHORT[choice.series],
+								selected: choice.checked
+							})) satisfies readonly ToolbarAction[],
+							choose: screen.choose
+						}
+					: undefined,
 			// Read offline, the chapter is the copy saved on this device, which the reader's bar says.
-			detailTitle: Boolean.match(showing && screen.offline, {
-				onFalse: Function.constUndefined,
-				onTrue: Function.constant(SAVED_VIEW)
-			}),
+			detailTitle: showing && screen.offline ? SAVED_VIEW : undefined,
 			duoArtwork: MARK,
 			list: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose},
 			listOnly: home,
 			// The icon opens every chapter, the ring shows how far into the chapter you are, the slider switches the series.
 			rail: {
 				choose: screen.choose,
-				icon: {
-					id: 'chapters',
-					label: Boolean.match(home, {onFalse: Function.constant('Home'), onTrue: Function.constant('All chapters')}),
-					source: MARK
-				},
-				rings: Boolean.match(screen.reading?.page === undefined, {
-					onFalse: () => [{fill: screen.reading?.fill ?? 0, symbol: 'book.fill'}],
-					onTrue: Array.empty
-				}),
+				icon: {id: 'chapters', label: home ? 'All chapters' : 'Home', source: MARK},
+				rings: screen.reading?.page === undefined ? Array.empty() : [{fill: screen.reading.fill, symbol: 'book.fill'}],
 				selected: pipe(
 					Series.literals,
 					Array.findFirstIndex(series => series === screen.series),
@@ -142,10 +122,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 				),
 				stops: Array.map(Series.literals, series => ({glyph: GLYPHS[series], label: series}))
 			},
-			wholeListEmpty: Boolean.match(home, {
-				onFalse: Function.constUndefined,
-				onTrue: () => HomeCovers(h, screen, scheme, screen.width < RAIL_BESIDE)
-			})
+			wholeListEmpty: home ? HomeCovers(h, screen, scheme, {barBelow: screen.width < RAIL_BESIDE}) : undefined
 		}
 	)
 	return screen

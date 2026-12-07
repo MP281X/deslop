@@ -16,7 +16,6 @@ import {Connections, gatewayUrl} from '#connections/server.ts'
 type TokenRejection = typeof TokenRejection.Type
 const TokenRejection = Schema.Struct({error: Schema.Literal('invalid_grant')})
 
-// fallow-ignore-next-line unused-export -- The refresh test classifies provider bodies without an OAuth server.
 export function invalidRefresh(status: number, rejected: unknown) {
 	return Array.contains([400, 401], status) && Schema.is(TokenRejection)(rejected)
 }
@@ -156,7 +155,7 @@ export const makeTokens = Effect.gen(function* () {
 								grant_type: 'refresh_token',
 								refresh_token: Redacted.value(refresh)
 							})
-							yield* connections.authorize(generation, renewed, false)
+							yield* connections.authorize(generation, renewed, {awaitingDiscovery: false})
 							return Redacted.value(renewed.accessToken)
 						}),
 						Duration.seconds(20)

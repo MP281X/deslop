@@ -1,8 +1,7 @@
 import {
 	Array,
-	Boolean,
 	Cause,
-	Clock,
+	DateTime,
 	Effect,
 	Equal,
 	Function,
@@ -32,6 +31,10 @@ import type {Account} from '#shared/schema.ts'
 const LIMIT = 1_500_000
 
 export class SnapshotError extends Schema.TaggedError<SnapshotError>()('SnapshotError', {cause: Schema.Defect()}) {}
+
+// When a saved read may show the live one: at once, or only after the account is admitted.
+export type ReadStart = typeof ReadStart.Type
+const ReadStart = Schema.Literals(['immediately', 'afterAdmission'])
 
 export type SnapshotEntry = typeof SnapshotEntry.Type
 const SnapshotEntry = Schema.Literals(['copy', 'epoch', 'signOut'])
@@ -119,7 +122,7 @@ export function deviceSnapshots(host: SnapshotHost) {
 				save: Effect.fnUntraced(function* (account: Account, value: A) {
 					if (Option.isSome(yield* signedOut)) return
 					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
-					const stamp = epoch ?? `${yield* Clock.currentTimeMillis}:${yield* Random.next}`
+					const stamp = epoch ?? `${DateTime.formatIso(yield* DateTime.now)}:${yield* Random.next}`
 					const text = yield* Schema.encodeEffect(Text)({
 						key: {
 							app: host.app,
@@ -157,7 +160,7 @@ export function isSavedRead(read: AsyncResult.AsyncResult<unknown, unknown>) {
 }
 
 // One typed, presentation-only copy per app, shown only in place of a read that failed. The RPC atoms are authoritative and only their successful values earn a write.
-export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _tag: string}>(
+export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R extends {readonly _tag: string}>(
 	shell: Context.Service.Shape<typeof Shell>,
 	schema: Schema.Codec<A, unknown>,
 	routes: {readonly parse: (path: string) => Option.Option<R>},
@@ -182,8 +185,7 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 		return copy
 	})
 
-	yield* pipe(
-		router.changes,
+	yield* router.changes.pipe(
 		Stream.switchMap(
 			Function.flow(
 				(location: Router.Location) => (get: Atom.AtomContext) => {
@@ -245,15 +247,13 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 		read<B, E>(
 			live: Atom.Atom<AsyncResult.AsyncResult<B, E>>,
 			project: (value: A, signOut: boolean) => B | Absent,
-			afterAdmission = false
+			start: ReadStart = 'immediately'
 		) {
 			return Atom.readable(
 				get => {
 					const answer = get(shell.account)
-					const result = Boolean.match(afterAdmission && !AsyncResult.isSuccess(answer), {
-						onFalse: () => get(live),
-						onTrue: () => AsyncResult.initial<B, E>()
-					})
+					const result =
+						start === 'afterAdmission' && !AsyncResult.isSuccess(answer) ? AsyncResult.initial<B, E>() : get(live)
 					if (
 						Option.isSome(AsyncResult.value(result)) ||
 						(AsyncResult.isFailure(result) && isDeniedCause(result.cause))

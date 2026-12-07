@@ -1,12 +1,13 @@
-import {Array, Boolean, Equal, Function, HashMap, HashSet, Option, Schema, pipe} from 'effect'
+import {Array, Equal, HashMap, HashSet, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {isWide} from '@deslop/components/model'
-import {goBack, openItem, shellApp, slide, workspaceNavigation} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {isWide} from '@deslop/components/panes'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
+import {goBack, openItem, slide, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {RepairChapter, RetryCatalogue, RetryManifest, saveProgress} from '#reads'
@@ -64,10 +65,7 @@ function closeChapter($: Step) {
 		goBack(
 			{...$.model, hasListBehind: !$.model.native && $.model.hasListBehind},
 			HOME,
-			Boolean.match($.model.reader === undefined, {
-				onFalse: () => ({chapter: undefined}),
-				onTrue: () => ({chapter: undefined, pane: undefined})
-			})
+			$.model.reader === undefined ? {chapter: undefined, pane: undefined} : {chapter: undefined}
 		)
 	)
 }
@@ -79,7 +77,7 @@ function recordPage($: Step, model: Model) {
 		nativeFiles: HashMap.filter(turn.model.nativeFiles, (file, index) => mountedPage(turn.model, index, file.src)),
 		nativeLoaded: HashSet.intersection(turn.model.nativeLoaded, turn.model.loaded)
 	})
-	const resume = Boolean.match(turn.ready, {onFalse: Function.constUndefined, onTrue: () => readyChapter(next.model)})
+	const resume = turn.ready ? readyChapter(next.model) : undefined
 	if (resume === undefined && Array.isReadonlyArrayEmpty(turn.updates)) return next
 	return next
 		.evolve({resumes: {...model.resumes, ...(resume !== undefined && {[resume.series]: resume.number})}})
@@ -141,10 +139,7 @@ const Screen = Component.define({
 				generation: next.generation,
 				native: next.native,
 				offline: next.offline,
-				resumes: Boolean.match(next.generation === $.model.generation, {
-					onFalse: () => next.resumes,
-					onTrue: () => ({...next.resumes, ...$.model.resumes})
-				})
+				resumes: next.generation === $.model.generation ? {...next.resumes, ...$.model.resumes} : next.resumes
 			}
 			if (denied(next.result)) return $.set(newRenderer(forgetChapters({...model, resumes: {}})))
 			return $.set(model)
@@ -152,9 +147,7 @@ const Screen = Component.define({
 		Back: closeChapter,
 		Catalogue: ($, next) => {
 			const model = catalogued($.model, next.catalogue)
-			const step = $.set(
-				Boolean.match(denied(next.catalogue), {onFalse: () => model, onTrue: () => newRenderer(model)})
-			)
+			const step = $.set(denied(next.catalogue) ? newRenderer(model) : model)
 			// Chapters that arrive in a list already drawn slide in, on the web, as the browser does a layout change.
 			if ($.model.native || !Option.isSome(AsyncResult.value($.model.catalogue)) || model.library === $.model.library) {
 				return step
@@ -164,15 +157,11 @@ const Screen = Component.define({
 		Chosen: ($, next) => {
 			const mark = markedChapter($.model, next.id)
 			if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn]))
-			const series = next.id
-			if (Schema.is(Series)(series)) {
+			if (Schema.is(Series)(next.id)) {
 				const route = libraryOf($.model.route)
-				if (series === seriesOf(route)) return $.model
-				const chapter = Boolean.match($.model.native || isWide($.model), {
-					onFalse: Function.constUndefined,
-					onTrue: () => $.model.resumes[series]
-				})
-				return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter, series}, SCROLL)))
+				if (next.id === seriesOf(route)) return $.model
+				const chapter = $.model.native || isWide($.model) ? $.model.resumes[next.id] : undefined
+				return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter, series: next.id}, SCROLL)))
 			}
 			if (next.id === 'back') return closeChapter($)
 			// The logo or icon opens the list of every chapter from the home, and from there or from a chapter goes home.
@@ -234,10 +223,9 @@ const Screen = Component.define({
 			if (model === $.model) return $.model
 			if (message.uri === undefined) return recordPage($, model)
 			const success = message.aspect > 0
-			const update = Boolean.match(success, {
-				onFalse: () => ({...model, nativeFiles: HashMap.remove(model.nativeFiles, message.index)}),
-				onTrue: () => ({...model, nativeLoaded: HashSet.add(model.nativeLoaded, message.index)})
-			})
+			const update = success
+				? {...model, nativeLoaded: HashSet.add(model.nativeLoaded, message.index)}
+				: {...model, nativeFiles: HashMap.remove(model.nativeFiles, message.index)}
 			return recordPage($.run(DecodedPage.make({success, uri: message.uri})), update)
 		},
 		Layout: ($, message) => {
@@ -250,7 +238,7 @@ const Screen = Component.define({
 				spread: $.model.innerReader && bookOf(message),
 				width: message.width
 			}
-			const next = recordPage($, Boolean.match(wide, {onFalse: () => laidOut, onTrue: () => newRenderer(laidOut)}))
+			const next = recordPage($, wide ? newRenderer(laidOut) : laidOut)
 			if (wide || bookOf($.model) !== bookOf(next.model)) {
 				return next.viewTransition(['design-layout'])
 			}
@@ -288,17 +276,14 @@ const Screen = Component.define({
 		},
 		RetryCatalogue: $ => $.run(Command.asNoop(RetryCatalogue.make({}))),
 		RetryChapter: ($, next) => {
-			const chapter = Boolean.match(next.next, {
-				onFalse: () => targetOf($.model.route),
-				onTrue: () => nextTargetOf($.model)
-			})
+			const chapter = next.next ? nextTargetOf($.model) : targetOf($.model.route)
 			if (chapter === undefined) return $.model
 			return $.run(Command.asNoop(RetryManifest.make({chapter})))
 		},
 		// A page that failed to download is asked for again by a new renderer, which restarts every page's download.
 		RetryPage: ($, next) => {
 			const model = {...$.model, failed: HashSet.remove($.model.failed, next.src)}
-			return $.set(Boolean.match($.model.native, {onFalse: () => model, onTrue: () => newRenderer(model)}))
+			return $.set($.model.native ? newRenderer(model) : model)
 		},
 		Route: ($, next) => {
 			const previous = targetOf($.model.route)

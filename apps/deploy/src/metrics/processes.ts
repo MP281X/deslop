@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	DateTime,
 	Duration,
 	Effect,
@@ -32,8 +31,8 @@ type Snapshot = HistorySnapshot<ProcessTracks, Status>
 export type ProcessUpdate = {readonly error: Option.Option<string>; readonly rows: readonly ProcessSample[]}
 
 export type ReadProcesses = (input: {
-	app: AppRequest['id']
 	after: DateTime.Utc
+	app: AppRequest['id']
 	now: DateTime.Utc
 }) => Effect.Effect<readonly ProcessSample[], DeployError>
 export type WatchRestarts = (input: AppRequest) => Stream.Stream<Result.Result<AppHour['restarts'], DeployError>>
@@ -54,10 +53,10 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 		RcMap.make({
 			lookup: (id: AppRequest['id']) => {
 				type State = {
-					readonly readTime: Option.Option<DateTime.Utc>
 					readonly error: Option.Option<string>
-					readonly sampleError: Option.Option<string>
+					readonly readTime: Option.Option<DateTime.Utc>
 					readonly rows: HistoryRows<ProcessTracks>
+					readonly sampleError: Option.Option<string>
 				}
 				const initial: State = {
 					error: Option.none(),
@@ -70,8 +69,7 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 				const processes = Stream.mapAccumEffect(
 					Stream.unwrap(
 						Effect.map(PubSub.subscribe(changes), subscription =>
-							pipe(
-								Stream.fromSubscription(subscription),
+							Stream.fromSubscription(subscription).pipe(
 								Stream.map(Option.some),
 								Stream.merge(Stream.as(Stream.tick('1 second'), Option.none<ProcessUpdate>()))
 							)
@@ -81,23 +79,20 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 					Effect.fnUntraced(function* (state: State, update: Option.Option<ProcessUpdate>) {
 						const time = yield* DateTime.now
 						const after = DateTime.subtractDuration(time, HOUR)
-						const next = yield* pipe(
-							state.readTime,
-							Option.match({onNone: Function.constTrue, onSome: at => DateTime.isLessThan(time, at)}),
-							Boolean.match({
-								onFalse: () => Effect.succeed(state),
-								onTrue: () =>
-									Effect.match(read({after, app: id, now: time}), {
-										onFailure: cause => ({...state, error: Option.some(cause.message)}),
-										onSuccess: rows => ({
-											...state,
-											error: Option.none(),
-											readTime: Option.some(time),
-											rows: rowsOf(HashMap.empty(), rows)
-										})
+						const next = yield* Option.match(state.readTime, {
+							onNone: Function.constTrue,
+							onSome: at => DateTime.isLessThan(time, at)
+						})
+							? Effect.match(read({after, app: id, now: time}), {
+									onFailure: cause => ({...state, error: Option.some(cause.message)}),
+									onSuccess: rows => ({
+										...state,
+										error: Option.none(),
+										readTime: Option.some(time),
+										rows: rowsOf(HashMap.empty(), rows)
 									})
-							})
-						)
+								})
+							: Effect.succeed(state)
 						const incoming = pipe(
 							update,
 							Option.map(value => value.rows),
@@ -128,12 +123,11 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 				}
 
 				return Stream.share(
-					pipe(
-						Stream.map(processes, process => (previous: AppState) => ({
-							ready: true,
-							rows: process.rows,
-							status: {...previous.status, processError: process.error, time: process.time}
-						})),
+					Stream.map(processes, process => (previous: AppState) => ({
+						ready: true,
+						rows: process.rows,
+						status: {...previous.status, processError: process.error, time: process.time}
+					})).pipe(
 						Stream.merge(
 							Stream.map(restartRows, restart => (previous: AppState) => ({
 								...previous,

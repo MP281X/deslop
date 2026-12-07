@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Number, Option, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -106,10 +106,7 @@ export function PeopleRows(drawing: Drawing, screen: DirectoryScreen) {
 					active: person.item.id === (screen.selection.id ?? screen.id),
 					cover: Cover(
 						drawing,
-						Boolean.match(person.answers === undefined, {
-							onFalse: () => Mark.cases.Glyph.make({symbol: 'clock'}),
-							onTrue: () => person.mark
-						}),
+						person.answers === undefined ? person.mark : Mark.cases.Glyph.make({symbol: 'clock'}),
 						COVER
 					),
 					item: person.item,
@@ -130,10 +127,7 @@ export function PersonContent(drawing: Drawing, ui: PhoneUi, screen: ListedScree
 				drawing.h,
 				ui,
 				group.title,
-				Boolean.match(group.title === 'Sessions', {
-					onFalse: () => group.title,
-					onTrue: Function.constant(SESSIONS_HEADING)
-				}),
+				group.title === 'Sessions' ? SESSIONS_HEADING : group.title,
 				Array.map(group.entries, entry => {
 					if (entry.kind !== 'row') return Line(drawing, ui, screen, entry)
 					return Option.match(Option.fromUndefinedOr(entry.row.session), {

@@ -1,9 +1,9 @@
 import type {DateTime} from 'effect'
-import {Array, Boolean, Function, HashMap, Option, Result, Schema, pipe} from 'effect'
+import {Array, Function, HashMap, Option, Result, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {RowData} from '@deslop/components/model'
+import type {RowData} from '@deslop/components/row'
 
 import {GatewayReadFailure} from '#reads'
 
@@ -12,7 +12,7 @@ import type {AiProvider} from './contract.ts'
 
 const REFUSED_STATUSES = [401, 403]
 const PROVIDER_ORDER: readonly AiProvider[] = ['openai', 'anthropic', 'opencode']
-const PROVIDERS = {
+export const PROVIDERS = {
 	anthropic: {name: 'Anthropic', prefix: 'sk-ant-'},
 	openai: {name: 'OpenAI', prefix: 'sk-'},
 	opencode: {name: 'OpenCode', prefix: 'oc_'}
@@ -32,10 +32,6 @@ export type KeyRow = {
 	readonly refused: boolean
 }
 
-export function providerName(provider: AiProvider) {
-	return PROVIDERS[provider].name
-}
-
 export function keyRows(keys: readonly AiKeyEntry[]): readonly KeyRow[] {
 	const byProvider = HashMap.fromIterable(Array.map(keys, key => [key.provider, key] as const))
 	return Array.filterMap(PROVIDER_ORDER, provider =>
@@ -51,11 +47,8 @@ export function keyRows(keys: readonly AiKeyEntry[]): readonly KeyRow[] {
 					item: {
 						id: `key:${provider}`,
 						line: '',
-						problem: Boolean.match(refused, {
-							onFalse: Function.constUndefined,
-							onTrue: () => ({reason: `Key refused · ${masked}`, status: 'error' as const})
-						}),
-						title: providerName(provider),
+						problem: refused ? {reason: `Key refused · ${masked}`, status: 'error' as const} : undefined,
+						title: PROVIDERS[provider].name,
 						trailing: key.last4
 					},
 					masked,

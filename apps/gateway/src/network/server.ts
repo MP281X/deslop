@@ -3,7 +3,7 @@ import {lookup} from 'node:dns'
 import {NodeHttpClient} from '@effect/platform-node'
 import {Agent} from '@effect/platform-node/Undici'
 
-import {Array, Effect, Layer, Match, Option, Result, String, pipe} from 'effect'
+import {Array, Effect, FiberSet, Layer, Match, Option, Result, String, pipe} from 'effect'
 import type {Context} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
@@ -50,45 +50,46 @@ const layerPublicFetch = Layer.effect(
 	FetchHttpClient.Fetch,
 	Effect.gen(function* () {
 		const fetch = yield* FetchHttpClient.Fetch
+		// The SDK's fetch must answer with a Promise; each answer runs in this layer's scope.
+		const answer = yield* FiberSet.makeRuntimePromise()
 
 		const routing = {dispatcher: yield* transport, redirect: 'error'} as const
-		return (input, options) => {
-			const url = new URL(
-				pipe(
-					Match.value(input),
-					Match.when(Match.instanceOf(Request), request => request.url),
-					Match.orElse(String.String)
-				)
-			)
-			const hostname = String.replaceAll(url.hostname, /^\[|\]$/gu, '')
-			if (
-				url.protocol !== 'https:' ||
-				url.username !== '' ||
-				url.password !== '' ||
-				url.hash !== '' ||
-				(Result.isSuccess(NetAddress.ipFromString(hostname)) && !isPublicAddress(hostname))
-			) {
-				// oxlint-disable-next-line no-restricted-properties -- FetchHttpClient.Fetch is a Promise-returning transport boundary.
-				return Effect.runPromise(Effect.fail(AuthError.make({message: 'MCP endpoints must use public HTTPS URLs'})))
-			}
+		return (input, options) =>
+			answer(
+				Effect.gen(function* () {
+					const url = new URL(
+						pipe(
+							Match.value(input),
+							Match.when(Match.instanceOf(Request), request => request.url),
+							Match.orElse(String.String)
+						)
+					)
+					const hostname = String.replaceAll(url.hostname, /^\[|\]$/gu, '')
+					if (
+						url.protocol !== 'https:' ||
+						url.username !== '' ||
+						url.password !== '' ||
+						url.hash !== '' ||
+						(Result.isSuccess(NetAddress.ipFromString(hostname)) && !isPublicAddress(hostname))
+					) {
+						return yield* AuthError.make({message: 'MCP endpoints must use public HTTPS URLs'})
+					}
 
-			// The most one answer from an MCP server or its sign-in provider may carry is 8 MiB; past it the body errors, whichever client reads it. An AI provider's answer never passes here: AiProxy streams it on its own client, bounded by its wait for headers and its idle gap, not in size.
-			// oxlint-disable-next-line @deslop/coding-standards/no-native-method-call -- fetch's own Promise is the value FetchHttpClient.Fetch must return.
-			return fetch(input, {...options, ...routing}).then((response: Response) => {
-				if (response.body === null) return response
-				return new Response(boundedBody(response.body), {
-					headers: response.headers,
-					status: response.status,
-					statusText: response.statusText
+					// The most one answer from an MCP server or its sign-in provider may carry is 8 MiB; past it the body errors, whichever client reads it. An AI provider's answer never passes here: AiProxy streams it on its own client, bounded by its wait for headers and its idle gap, not in size.
+					const response = yield* Effect.promise(() => fetch(input, {...options, ...routing}))
+					if (response.body === null) return response
+					return new Response(boundedBody(response.body), {
+						headers: response.headers,
+						status: response.status,
+						statusText: response.statusText
+					})
 				})
-			})
-		}
+			)
 	})
 )
 
 // Fresh: a shared NodeHttpClient.layerFetch is memoized, and Auth's unguarded client would be reused here.
-export const layerUpstream = pipe(
-	Layer.fresh(NodeHttpClient.layerFetch),
+export const layerUpstream = Layer.fresh(NodeHttpClient.layerFetch).pipe(
 	Layer.provide(Layer.succeed(NodeHttpClient.RequestInit, {redirect: 'error'})),
 	Layer.provideMerge(layerPublicFetch)
 )

@@ -1,12 +1,13 @@
-import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Route, Router} from 'effect/ui'
 
 import {blockingFailure, isDropped, keepValueThroughOutages, liveAtom} from '@deslop/runtime/client/live-stream'
-import {Shell, workspaceNavigation} from '@deslop/runtime/client/shell'
+import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
+import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -113,6 +114,7 @@ const makeReads = Effect.fnUntraced(function* () {
 
 	const account = liveAtom(Client, 'people.account')
 	const watchPeople = Stream.unwrap(Effect.map(Client, call => call('people.watch', undefined)))
+	// oxlint-disable-next-line @deslop/lint/retry-policy -- the people list reopens for the page's whole life, so its cadence is its bound.
 	const retryPeople: (stream: typeof watchPeople) => typeof watchPeople = Stream.retry($ =>
 		Schedule.while(
 			$(Schedule.spaced('1 second')),
@@ -158,7 +160,7 @@ const makeReads = Effect.fnUntraced(function* () {
 					if (copy.viewer.id !== viewer) return undefined
 					return copy.people
 				},
-				true
+				'afterAdmission'
 			)
 		),
 		requests: Atom.family((range: TimeFrame) => liveAtom(Client, 'sessions.requests', {range})),
@@ -210,4 +212,4 @@ export class StartSignIn extends Command.Service<StartSignIn>()('Auth/StartSignI
 export class ReturnTo extends Command.Service<ReturnTo>()('Auth/ReturnTo', {args: {next: Schema.String}}) {}
 
 // Auth's own part of what a host mounts on: its reads, and the commands that run on them.
-export const layerAuth = pipe(Admit.layer, Layer.merge(EndSession.layer), Layer.provideMerge(AuthReads.layer))
+export const layerAuth = Admit.layer.pipe(Layer.merge(EndSession.layer), Layer.provideMerge(AuthReads.layer))

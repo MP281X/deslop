@@ -1,5 +1,5 @@
 import type {DateTime, FileSystem} from 'effect'
-import {Duration, Effect, Option, Ref, Schema, pipe} from 'effect'
+import {Duration, Effect, Option, Ref, Schema} from 'effect'
 
 import {executeProcess} from '@deslop/runtime/server/process'
 
@@ -11,7 +11,7 @@ import type {AppReading} from './sampling.ts'
 
 import {DeployError} from '#machine/contract.ts'
 
-export const machineSampler = Effect.fnUntraced(function* (
+export const machineSampler = Effect.fn('MachineSampler.machineSampler')(function* (
 	fs: FileSystem.FileSystem,
 	report: (source: MetricSource, problem: Option.Option<string>) => Effect.Effect<void>
 ) {
@@ -19,25 +19,24 @@ export const machineSampler = Effect.fnUntraced(function* (
 	const lastApps = yield* Ref.make(Option.none<AppReading>())
 	const storage = yield* Ref.make<readonly Disk[]>([])
 	// A disk that never answers is killed after ten seconds and leaves the last disks read; a row df writes that isn't a disk fails only the disks.
-	const refreshStorage = pipe(
-		executeProcess(
-			'df',
-			[
-				'-B1',
-				'--output=target,size,used',
-				'-x',
-				'tmpfs',
-				'-x',
-				'devtmpfs',
-				'-x',
-				'overlay',
-				'-x',
-				'squashfs',
-				'-x',
-				'efivarfs'
-			],
-			{timeout: '10 seconds'}
-		),
+	const refreshStorage = executeProcess(
+		'df',
+		[
+			'-B1',
+			'--output=target,size,used',
+			'-x',
+			'tmpfs',
+			'-x',
+			'devtmpfs',
+			'-x',
+			'overlay',
+			'-x',
+			'squashfs',
+			'-x',
+			'efivarfs'
+		],
+		{timeout: '10 seconds'}
+	).pipe(
 		Effect.flatMap(text =>
 			Effect.try({
 				catch: cause => DeployError.make({cause, message: 'The disk sizes are unreadable.'}),
@@ -75,8 +74,7 @@ export const machineSampler = Effect.fnUntraced(function* (
 				}),
 				Schema.decodeEffect(Schema.toType(Counters))
 			)
-			const shares = yield* pipe(
-				apps,
+			const shares = yield* apps.pipe(
 				Effect.timeoutOrElse({
 					duration: Duration.seconds(1),
 					orElse: () => Effect.fail(DeployError.make({message: 'Per-app metrics exceeded their sampling window.'}))
@@ -89,10 +87,9 @@ export const machineSampler = Effect.fnUntraced(function* (
 				),
 				Effect.tap(report('apps', Option.none())),
 				Effect.asSome,
-				Effect.catch(cause =>
-					pipe(
-						Effect.logWarning('Per-app metrics could not be read', cause),
-						Effect.andThen(report('apps', Option.some(cause.message))),
+				Effect.catch(error =>
+					Effect.logWarning('Per-app metrics could not be read', error).pipe(
+						Effect.andThen(report('apps', Option.some(error.message))),
 						Effect.as(Option.none())
 					)
 				)

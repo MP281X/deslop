@@ -1,6 +1,6 @@
-import {Array, Boolean, DateTime, Duration, Function, Number, Option, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, pipe} from 'effect'
 
-import {timeFrameDuration} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {MachineHistory, Sample} from '#metrics/contract.ts'
@@ -34,7 +34,7 @@ const tracks = [
 
 export function machineHistory(history: MachineHistory, range: TimeFrame) {
 	const end = DateTime.toEpochMillis(history.time)
-	const start = end - Duration.toMillis(timeFrameDuration(range))
+	const start = end - Duration.toMillis(TIME_FRAME_DURATIONS[range])
 	const total = Number.sumAll(Array.map(history.disks, disk => disk.total))
 	const series = Array.map(tracks, track => {
 		const points = Array.flatMap(history.samples, (sample, index) => {
@@ -52,15 +52,13 @@ export function machineHistory(history: MachineHistory, range: TimeFrame) {
 			)
 		})
 		const values = Array.map(points, point => point.value)
-		const low = Boolean.match(Array.isArrayEmpty(values), {
-			onFalse: () => Number.min(90, Math.floor(Array.reduce(values, 100, Number.min) / 10) * 10),
-			onTrue: Function.constant(0)
-		})
+		const low = Array.isArrayEmpty(values)
+			? 0
+			: Number.min(90, Math.floor(Array.reduce(values, 100, Number.min) / 10) * 10)
 		return {
-			high: Boolean.match(Array.isArrayEmpty(values), {
-				onFalse: () => Number.min(100, Number.max(low + 10, Math.ceil(Array.reduce(values, 0, Number.max) / 10) * 10)),
-				onTrue: Function.constant(100)
-			}),
+			high: Array.isArrayEmpty(values)
+				? 100
+				: Number.clamp(Math.ceil(Array.reduce(values, 0, Number.max) / 10) * 10, {maximum: 100, minimum: low + 10}),
 			label: track.label,
 			low,
 			points,

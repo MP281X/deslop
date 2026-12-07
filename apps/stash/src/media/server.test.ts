@@ -1,7 +1,7 @@
 import {NodeChildProcessSpawner} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Deferred, Effect, Fiber, FileSystem, Layer, Path, pipe} from 'effect'
+import {Deferred, Effect, Fiber, FileSystem, Layer, Path} from 'effect'
 
 import {Dns} from 'effect/net'
 import {TestClock} from 'effect/testing'
@@ -29,8 +29,7 @@ it.effect(
 			Layer.succeed(ToolPath, name => {
 				// Stall the download before it starts a real process.
 				if (name === 'yt-dlp') {
-					return pipe(
-						Deferred.succeed(started, undefined),
+					return Deferred.succeed(started, undefined).pipe(
 						Effect.andThen(Effect.never),
 						Effect.onInterrupt(() => Deferred.succeed(stopped, undefined))
 					)
@@ -38,11 +37,9 @@ it.effect(
 				return Effect.succeed(name)
 			})
 		])
-		const download = yield* pipe(
-			media.frames(yield* media.budget, 'https://example.com/video'),
-			Effect.flip,
-			Effect.forkChild
-		)
+		const download = yield* media
+			.frames(yield* media.budget, 'https://example.com/video')
+			.pipe(Effect.flip, Effect.forkChild)
 		yield* Deferred.await(started)
 		yield* TestClock.adjust('119 seconds')
 		assert.isFalse(yield* Deferred.isDone(stopped))

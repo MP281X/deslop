@@ -1,20 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {
-	Array,
-	Context,
-	Deferred,
-	Duration,
-	Effect,
-	Fiber,
-	Layer,
-	Number,
-	Option,
-	RcMap,
-	Ref,
-	Semaphore,
-	pipe
-} from 'effect'
+import {Array, Context, Deferred, Duration, Effect, Fiber, Layer, Number, Option, RcMap, Ref, Semaphore} from 'effect'
 import type {Scope} from 'effect'
 
 import {McpClientError, McpSchema} from 'effect/ai'
@@ -24,9 +10,10 @@ import {TestClock} from 'effect/testing'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {Upstreams} from './server.ts'
-import type {ClientError, Upstream} from './server.ts'
+import type {Upstream} from './server.ts'
 
 import {FailureReason, UpstreamError, UpstreamExchangeError} from '#connections/contract.ts'
+import type {ClientError} from '#connections/failure.ts'
 
 class Handshake extends Context.Service<Handshake, {connect: Effect.Effect<string, never, Scope.Scope>}>()(
 	'@deslop/gateway/upstreams/server.test/Handshake'
@@ -209,8 +196,7 @@ it.effect(
 				(yield* Upstreams.makeSessions(() =>
 					Effect.succeed(
 						standIn(
-							pipe(
-								Ref.update(calls, Number.increment),
+							Ref.update(calls, Number.increment).pipe(
 								Effect.andThen(Deferred.succeed(started, undefined)),
 								Effect.andThen(Effect.never)
 							)

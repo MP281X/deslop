@@ -1,8 +1,7 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, Fiber, Layer, Ref} from 'effect'
+import {Array, Context, Duration, Effect, Fiber, Layer, Number, Ref} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Only the canned config value is consumed.
 import {HttpClient, HttpClientResponse, HttpServerResponse, UrlParams} from 'effect/http'
 import type {HttpClientError, HttpClientRequest} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -20,7 +19,7 @@ function telemetry(config: Effect.Effect<void>, requests: Ref.Ref<number>) {
 						prepared: Effect.Effect<HttpClientRequest.HttpClientRequest, HttpClientError.HttpClientError>
 					) {
 						const request = yield* prepared
-						yield* Ref.update(requests, count => count + 1)
+						yield* Ref.update(requests, Number.increment)
 						yield* config
 						return HttpClientResponse.fromWeb(
 							request,
@@ -47,7 +46,7 @@ it.effect(
 		const requests = yield* Ref.make(0)
 		const opened = yield* Ref.make<readonly string[]>([])
 		const build = yield* Effect.forkChild(telemetry(Effect.sleep('1400 millis'), requests))
-		yield* TestClock.adjust(0)
+		yield* TestClock.adjust(Duration.zero)
 		assert.isDefined(build.pollUnsafe())
 		const services = yield* Fiber.join(build)
 		assert.include(Context.get(services, UrlParams.CurrentRedactedNames), 'token')
@@ -70,7 +69,7 @@ it.effect(
 		const requests = yield* Ref.make(0)
 		const opened = yield* Ref.make<readonly string[]>([])
 		const build = yield* Effect.forkChild(telemetry(Effect.never, requests))
-		yield* TestClock.adjust(0)
+		yield* TestClock.adjust(Duration.zero)
 		assert.isDefined(build.pollUnsafe())
 		const services = yield* Fiber.join(build)
 		yield* Effect.provideContext(startRead(opened, 'cold'), services)

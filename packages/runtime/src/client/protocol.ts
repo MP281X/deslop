@@ -1,24 +1,19 @@
-import {
-	Array,
-	Boolean,
-	Deferred,
-	Duration,
-	Effect,
-	Fiber,
-	Function,
-	Layer,
-	Match,
-	MutableHashMap,
-	Option,
-	Schema,
-	pipe
-} from 'effect'
+import {Array, Deferred, Duration, Effect, Fiber, Layer, Match, MutableHashMap, Option, Schema, pipe} from 'effect'
 
 import {RpcClient, RpcClientError, RpcSerialization} from 'effect/rpc'
 import type {RpcMessage} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 
 import {layerRpcStreamClient} from '#shared/rpc.ts'
+
+// The two frames this protocol makes itself, shaped as Effect's RPC client encodes them.
+type ClientProtocolErrorFrame = typeof ClientProtocolErrorFrame.Type
+const ClientProtocolErrorFrame = Schema.TaggedStruct('ClientProtocolError', {
+	error: Schema.instanceOf(RpcClientError.RpcClientError),
+	requestIds: Schema.Array(Schema.Union([Schema.String, Schema.Finite]))
+})
+type InterruptFrame = typeof InterruptFrame.Type
+const InterruptFrame = Schema.TaggedStruct('Interrupt', {requestId: Schema.Union([Schema.String, Schema.Finite])})
 
 // Far past the slowest answer Scope has measured, a Trips booking read at under 9 seconds; a stream's first value is its answer, so a subscription that answered once has no deadline.
 const ANSWER_WITHIN = Duration.minutes(1)
@@ -30,7 +25,6 @@ type Waiting = {
 }
 
 // Every request gets its first answer within the deadline or fails without assuming whether the transport sent it.
-// fallow-ignore-next-line unused-export -- The deadline tests supply a protocol stand-in without opening a socket.
 export const layerAnswerDeadline = Layer.effect(
 	RpcClient.Protocol,
 	Effect.gen(function* () {
@@ -105,34 +99,27 @@ export const layerAnswerDeadline = Layer.effect(
 						Effect.gen(function* () {
 							const tracked: Waiting = {
 								clientId,
-								deadline: yield* pipe(
-									Effect.gen(function* () {
-										const expired = Option.getOrUndefined(take(request.id))
-										if (expired === undefined) return
-										// A send can reach the wire before its effect finishes.
-										const error = RpcClientError.RpcClientError.make({
-											reason: Socket.SocketReadError.make({cause: `No answer within ${Duration.format(ANSWER_WITHIN)}`})
-										})
-										yield* Deferred.fail(expired.timedOut, error)
-										const receive = Option.getOrUndefined(MutableHashMap.get(receivers, clientId))
-										if (receive !== undefined) {
-											// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
-											yield* receive({_tag: 'ClientProtocolError', error, requestIds: [request.id]})
-										}
-										yield* Effect.ignore(
-											// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
-											protocol.send(clientId, {_tag: 'Interrupt', requestId: request.id}),
-											{log: 'Warn', message: 'The server was not told to stop an unanswered request'}
-										)
-									}),
-									Effect.delay(ANSWER_WITHIN),
-									Effect.forkIn(scope)
-								),
+								deadline: yield* Effect.gen(function* () {
+									const expired = Option.getOrUndefined(take(request.id))
+									if (expired === undefined) return
+									// A send can reach the wire before its effect finishes.
+									const error = RpcClientError.RpcClientError.make({
+										reason: Socket.SocketReadError.make({cause: `No answer within ${Duration.format(ANSWER_WITHIN)}`})
+									})
+									yield* Deferred.fail(expired.timedOut, error)
+									const receive = Option.getOrUndefined(MutableHashMap.get(receivers, clientId))
+									if (receive !== undefined) {
+										yield* receive(ClientProtocolErrorFrame.make({error, requestIds: [request.id]}))
+									}
+									yield* Effect.ignore(protocol.send(clientId, InterruptFrame.make({requestId: request.id})), {
+										log: 'Warn',
+										message: 'The server was not told to stop an unanswered request'
+									})
+								}).pipe(Effect.delay(ANSWER_WITHIN), Effect.forkIn(scope)),
 								timedOut: yield* Deferred.make<never, RpcClientError.RpcClientError>()
 							}
 							MutableHashMap.set(waiting, request.id, tracked)
-							yield* pipe(
-								protocol.send(clientId, request, transferables),
+							yield* protocol.send(clientId, request, transferables).pipe(
 								Effect.raceFirst(Deferred.await(tracked.timedOut)),
 								Effect.onError(() => settle([request.id]))
 							)
@@ -144,8 +131,7 @@ export const layerAnswerDeadline = Layer.effect(
 
 // The one RPC transport of the web and iOS clients: binary frames over a socket that reopens after a drop; iOS supplies its guarded session handshake. A socket that cannot open fails every waiting request and read, so a cold start without a network says so instead of waiting for one.
 export function layerSocketProtocol(socket: Layer.Layer<Socket.Socket>) {
-	return pipe(
-		layerAnswerDeadline,
+	return layerAnswerDeadline.pipe(
 		// The default ping timeout equals the 5-second ping interval, so any pong delay closes the socket.
 		Layer.provide(RpcClient.layerProtocolSocket({pingTimeout: '15 seconds'})),
 		Layer.provide(socket),
@@ -167,10 +153,9 @@ export function writeOutcome<A, E, R>(write: Effect.Effect<A, E, R>) {
 		error =>
 			WriteError.make({
 				cause: error,
-				message: Boolean.match(Schema.is(Socket.SocketOpenError)(error.reason), {
-					onFalse: Function.constant('The server did not answer, so the change may or may not have been made.'),
-					onTrue: Function.constant('The server could not be reached, so nothing was changed.')
-				})
+				message: Schema.is(Socket.SocketOpenError)(error.reason)
+					? 'The server could not be reached, so nothing was changed.'
+					: 'The server did not answer, so the change may or may not have been made.'
 			})
 	)
 }

@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Option, Path, Schema, String, pipe} from 'effect'
 
 const ICON_LINKS = [
 	'<link rel="icon" href="/src/web/icon.svg" />',
@@ -69,12 +69,10 @@ function escaped(value: string) {
 }
 
 function houseHead(web: Web) {
-	const viewport = Boolean.match(web.viewport === 'stash', {
-		onFalse: Function.constant(
-			'width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content'
-		),
-		onTrue: Function.constant('width=device-width, initial-scale=1, viewport-fit=cover')
-	})
+	const viewport =
+		web.viewport === 'stash'
+			? 'width=device-width, initial-scale=1, viewport-fit=cover'
+			: 'width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content'
 	return [
 		'<meta charset="UTF-8" />',
 		`<meta name="viewport" content="${viewport}" />`,
@@ -90,10 +88,7 @@ function houseHead(web: Web) {
 
 function startupMarkup(startup: Web['startup']) {
 	if (startup === undefined) return ''
-	const busy = Boolean.match(startup.busy === true, {
-		onFalse: Function.constant(''),
-		onTrue: Function.constant(' aria-busy="true"')
-	})
+	const busy = startup.busy === true ? ' aria-busy="true"' : ''
 	const list = `
 		<div class="design-startup" role="status" aria-label="${escaped(startup.label)}"${busy}>
 			<div class="design-start-list" aria-hidden="true"></div>`
@@ -120,22 +115,19 @@ function startupMarkup(startup: Web['startup']) {
 		</script>`
 }
 
+function frameOf(web: Web) {
+	if (web.document === 'profile') {
+		return {head: PROFILE_HEAD, html: '<html lang="en">', root: '<div id="root" class="portfolio-shell"></div>'}
+	}
+	const html =
+		web.startup === undefined
+			? '<html data-design="house" lang="en">'
+			: '<html data-design="house" data-design-first-load="waiting" lang="en">'
+	return {head: houseHead(web), html, root: '<div id="root"></div>'}
+}
+
 function documentSource(web: Web) {
-	const frame = Boolean.match(web.document === 'profile', {
-		onFalse: () => ({
-			head: houseHead(web),
-			html: Boolean.match(web.startup === undefined, {
-				onFalse: Function.constant('<html data-design="house" data-design-first-load="waiting" lang="en">'),
-				onTrue: Function.constant('<html data-design="house" lang="en">')
-			}),
-			root: '<div id="root"></div>'
-		}),
-		onTrue: () => ({
-			head: PROFILE_HEAD,
-			html: '<html lang="en">',
-			root: '<div id="root" class="portfolio-shell"></div>'
-		})
-	})
+	const frame = frameOf(web)
 	return `<!doctype html>
 ${frame.html}
 	<head>
@@ -178,12 +170,9 @@ export const configureWeb = Effect.gen(function* () {
 	yield* fs.writeFileString('index.html', documentSource(web))
 	yield* fs.writeFileString(
 		'tsconfig.json',
-		Boolean.match(web.document === 'profile', {
-			onFalse: Function.constant(
-				'{\n\t"extends": "@deslop/coding-standards/tsconfig.json",\n\t"include": ["**/*", "../../packages/runtime/src/iphone/react-native.d.ts"]\n}\n'
-			),
-			onTrue: Function.constant('{"extends": "@deslop/coding-standards/tsconfig.json"}\n')
-		})
+		web.document === 'profile'
+			? '{"extends": "@deslop/lint/tsconfig.json"}\n'
+			: '{\n\t"extends": "@deslop/lint/tsconfig.json",\n\t"include": ["**/*", "../../packages/runtime/src/iphone/react-native.d.ts"]\n}\n'
 	)
 })
 

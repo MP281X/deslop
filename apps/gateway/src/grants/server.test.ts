@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Deferred, Effect, Fiber, Option, Ref, Result, Schema, pipe} from 'effect'
+import {Deferred, Effect, Fiber, Number, Option, Ref, Result, Schema, pipe} from 'effect'
 
 import {AuthError, DEVELOPER} from '@deslop/runtime/shared/auth'
 
@@ -97,12 +97,7 @@ it.effect(
 				{code: Option.some(OAuthCode.make('approved')), error: Option.none(), iss: Option.some(issuer), state},
 				Option.none(),
 				{client: OAuthClient.cases.Document.make({}), id, metadata},
-				() =>
-					signIns.commit(
-						id,
-						state,
-						Ref.update(saves, count => count + 1)
-					)
+				() => signIns.commit(id, state, Ref.update(saves, Number.increment))
 			)
 		}
 		yield* signIns.start(id, Effect.succeed({state: first}))
@@ -130,8 +125,8 @@ it('recognizes only typed invalid_grant token rejections', () => {
 
 it('encodes only the exact row, range and fixed outcome for each host', () => {
 	const returned = {connection: id, outcome: 'connected', period: '7d'} as const
-	assert.strictEqual(connectReturnUrl(returned, false), '/?connection=provider&outcome=connected&period=7d')
-	assert.deepStrictEqual(readNativeConnectReturn(connectReturnUrl(returned, true)), Option.some(returned))
+	assert.strictEqual(connectReturnUrl(returned, {native: false}), '/?connection=provider&outcome=connected&period=7d')
+	assert.deepStrictEqual(readNativeConnectReturn(connectReturnUrl(returned, {native: true})), Option.some(returned))
 	assert.isTrue(Option.isNone(readNativeConnectReturn('gateway://?connection=provider&outcome=connected&period=wrong')))
 	assert.isTrue(
 		Option.isNone(readNativeConnectReturn('gateway://other?connection=provider&outcome=connected&period=7d'))
@@ -146,14 +141,7 @@ it.effect(
 		const saved = yield* Ref.make(0)
 		yield* signIns.start(id, Effect.succeed({state: first}))
 		yield* Ref.set(current, false)
-		assert.isFalse(
-			yield* signIns.commit(
-				id,
-				first,
-				Ref.update(saved, count => count + 1),
-				Ref.get(current)
-			)
-		)
+		assert.isFalse(yield* signIns.commit(id, first, Ref.update(saved, Number.increment), Ref.get(current)))
 		assert.strictEqual(yield* Ref.get(saved), 0)
 	}, Effect.scoped)
 )
@@ -164,7 +152,7 @@ it.effect(
 		const reads = yield* Ref.make(0)
 		const read = pipe(
 			reads,
-			Ref.update(count => count + 1),
+			Ref.update(Number.increment),
 			Effect.andThen(Schema.decodeUnknownEffect(ConnectParams)({}))
 		)
 		const anonymous = yield* Effect.flip(authorizeConnect(AuthError.make({message: 'Sign in first'}), read))

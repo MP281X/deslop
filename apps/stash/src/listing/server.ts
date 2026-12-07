@@ -1,4 +1,4 @@
-import {Array, Boolean, Context, Effect, Function, HashSet, Layer, Option, Stream, pipe} from 'effect'
+import {Array, Context, Effect, HashSet, Layer, Option, Stream, pipe} from 'effect'
 
 import {SqlClient} from 'effect/sql'
 
@@ -49,21 +49,14 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 
 		// A slow queue reader coalesces signals, never patches: the next committed cut takes every change since its cursor.
 		function events(query?: Query) {
-			return pipe(
-				sql.reactive(['notes'], Effect.void),
+			return sql.reactive(['notes'], Effect.void).pipe(
 				Stream.buffer({capacity: 1, strategy: 'sliding'}),
 				Stream.mapAccumEffect(
 					() => Option.none<number>(),
 					previous => sql.withTransaction(readCut(previous, query))
 				),
 				Stream.mapError(asStorageNotesError),
-				Stream.withSpan(
-					Boolean.match(query === undefined, {
-						onFalse: Function.constant('Notes.search'),
-						onTrue: Function.constant('Notes.events')
-					}),
-					{attributes: {'rpc.stream': true}}
-				)
+				Stream.withSpan(query === undefined ? 'Notes.events' : 'Notes.search', {attributes: {'rpc.stream': true}})
 			)
 		}
 

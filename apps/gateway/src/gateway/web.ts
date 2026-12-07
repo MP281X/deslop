@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Predicate} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -6,8 +6,8 @@ import type {Html} from 'effect/ui/html'
 import type {Absent} from '@deslop/components/model'
 import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {ListDetail} from '@deslop/components/web'
 import {readLayouts, webComponents} from '@deslop/components/web/components'
+import {ListDetail} from '@deslop/components/web/list-detail'
 
 import type {GatewayScreen} from '#app'
 
@@ -23,11 +23,6 @@ import icon from '#web/icon.svg'
 const ADD = 'gateway-add-entry'
 const FORM = {alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 8, padding: 8} as const
 const FIELD = {flex: 1, minWidth: 0} as const
-
-function attributeWhen<A extends string>(condition: boolean, value: A) {
-	if (condition) return value
-	return undefined
-}
 
 type Out = View.Content<never>
 
@@ -51,7 +46,7 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 	const base = webComponents<never>({hue: hues.gateway})
 	const ui = {
 		...base,
-		...readLayouts<never>(stale),
+		...readLayouts<never>({stale}),
 		board: (host, current) => UsageHome(host, current, {logos, mark: icon}),
 		listDetail: (host, options) =>
 			ListDetail(host, {
@@ -83,12 +78,12 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 								.key(current.fieldVersion)
 								.class('design-field')
 								.attrs({
-									'aria-describedby': attributeWhen(current.fieldError !== undefined, 'gateway-add-error'),
-									'aria-invalid': attributeWhen(current.fieldError !== undefined, 'true'),
+									'aria-describedby': current.fieldError === undefined ? undefined : 'gateway-add-error',
+									'aria-invalid': current.fieldError === undefined ? undefined : 'true',
 									'aria-label': ADD_LABEL,
 									autocapitalize: 'none',
 									autocomplete: 'off',
-									disabled: attributeWhen(current.busy, ''),
+									disabled: current.busy ? '' : undefined,
 									enterkeyhint: 'go',
 									name: 'entry',
 									placeholder: ADD_PLACEHOLDER,
@@ -100,10 +95,7 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 						base.button(host, {
 							disabled: current.busy || current.directory.draft === '',
 							form: ADD,
-							label: Boolean.match(current.adding, {
-								onFalse: Function.constant('Add'),
-								onTrue: Function.constant('Saving…')
-							}),
+							label: current.adding ? 'Saving…' : 'Add',
 							// The form submits; this is never pressed.
 							press: current.back
 						}),
@@ -149,10 +141,9 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 						})
 					),
 					...Array.map(servers, item => serverRow(h, screen, ui, item.row, item.entry)),
-					...Boolean.match(Array.isReadonlyArrayEmpty(keys), {
-						onFalse: () => [ui.paragraph(h, 'Paste a new key below to replace a refused one.')],
-						onTrue: Array.empty<WebLeaf>
-					})
+					...(Array.isReadonlyArrayEmpty(keys)
+						? Array.empty<WebLeaf>()
+						: [ui.paragraph(h, 'Paste a new key below to replace a refused one.')])
 				]),
 				...readNotice(h, ui, screen, screen.keys),
 				...readNotice(h, ui, screen, screen.servers)

@@ -53,13 +53,13 @@ const repositoryReadme = Effect.fnUntraced(function* (name: string) {
 	)).download_url
 	// Its pictures and links name files beside it in the repository.
 	return Option.some(
-		replaceMatches((yield* follow(source, api, 0)).body, /(!?\[[^\]]*\]\()([^)\s]+)/gu, groups =>
+		replaceMatches((yield* follow(source, api, 0)).body, /(?<opening>!?\[[^\]]*\]\()(?<target>[^)\s]+)/gu, groups =>
 			pipe(
-				Option.liftThrowable(() => new URL(groups[2] ?? '', source))(),
-				Option.filter(() => !String.startsWith(groups[2] ?? '', '#')),
+				Option.liftThrowable(() => new URL(groups['target'] ?? '', source))(),
+				Option.filter(() => !String.startsWith(groups['target'] ?? '', '#')),
 				Option.match({
-					onNone: () => `${groups[1] ?? ''}${groups[2] ?? ''}`,
-					onSome: link => `${groups[1] ?? ''}${link.href}`
+					onNone: () => `${groups['opening'] ?? ''}${groups['target'] ?? ''}`,
+					onSome: link => `${groups['opening'] ?? ''}${link.href}`
 				})
 			)
 		)
@@ -99,7 +99,7 @@ const repository = Effect.fnUntraced(function* (url: URL, name: string) {
 	})
 })
 
-export const gitHub = Effect.fnUntraced(function* (url: URL) {
+export const gitHub = Effect.fn('Github.gitHub')(function* (url: URL) {
 	const path = pipe(url.pathname, String.split('/'), Array.filter(String.isNonEmpty))
 	const name = pipe(path, Array.take(2), Array.join('/'))
 	if (path.length === 2) return yield* repository(url, name)

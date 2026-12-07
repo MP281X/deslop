@@ -4,7 +4,6 @@ import {SqliteClient} from '@effect/sql-sqlite-node'
 
 import {
 	Array,
-	Boolean,
 	Cause,
 	Config,
 	Effect,
@@ -38,32 +37,27 @@ const serviceDirectory = Effect.fnUntraced(function* (name: string) {
 // Install, update and uninstall of one app take turns; SQLite's write lock is held by the kernel, so a killed holder never leaves it behind.
 export function withLifecycleLock(name: string) {
 	return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-		pipe(
-			Effect.gen(function* () {
-				const directory = yield* serviceDirectory(name)
-				yield* (yield* FileSystem.FileSystem).makeDirectory(directory, {mode: 0o700, recursive: true})
-				const sql = yield* SqliteClient.make({
-					busyTimeout: 0,
-					disableWAL: true,
-					filename: (yield* Path.Path).join(directory, 'lifecycle.sqlite')
-				})
-				yield* Effect.acquireRelease(
-					Effect.mapError(sql`BEGIN IMMEDIATE`, cause =>
-						AppError.make({
-							cause,
-							message: Boolean.match(Schema.is(SqlError.LockTimeoutError)(cause.reason), {
-								onFalse: () => `The ${name} lifecycle lock could not be taken`,
-								onTrue: () => `Another install, update or uninstall of ${name} is running; try again when it ends`
-							})
-						})
-					),
-					() => Effect.ignore(sql`ROLLBACK`, {log: 'Warn', message: 'The lifecycle lock was released by closing it'})
-				)
-				return yield* effect
-			}),
-			Effect.scoped,
-			Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make)
-		)
+		Effect.gen(function* () {
+			const directory = yield* serviceDirectory(name)
+			yield* (yield* FileSystem.FileSystem).makeDirectory(directory, {mode: 0o700, recursive: true})
+			const sql = yield* SqliteClient.make({
+				busyTimeout: 0,
+				disableWAL: true,
+				filename: (yield* Path.Path).join(directory, 'lifecycle.sqlite')
+			})
+			yield* Effect.acquireRelease(
+				Effect.mapError(sql`BEGIN IMMEDIATE`, cause =>
+					AppError.make({
+						cause,
+						message: Schema.is(SqlError.LockTimeoutError)(cause.reason)
+							? `Another install, update or uninstall of ${name} is running; try again when it ends`
+							: `The ${name} lifecycle lock could not be taken`
+					})
+				),
+				() => Effect.ignore(sql`ROLLBACK`, {log: 'Warn', message: 'The lifecycle lock was released by closing it'})
+			)
+			return yield* effect
+		}).pipe(Effect.scoped, Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make))
 }
 
 // The address the updater asks for the version, built before anything is installed.
@@ -93,7 +87,7 @@ export const updaterNpm = Effect.gen(function* () {
 })
 
 // `current` is what the unit runs; `serving` is the last release that answered as itself, which every rollback returns to.
-const linkRelease = Effect.fnUntraced(function* (name: string, link: string, target: string) {
+export const linkRelease = Effect.fn('Update.linkRelease')(function* (name: string, link: string, target: string) {
 	const fs = yield* FileSystem.FileSystem
 	const directory = yield* serviceDirectory(name)
 	const linked = (yield* Path.Path).join(directory, link)
@@ -104,13 +98,8 @@ const linkRelease = Effect.fnUntraced(function* (name: string, link: string, tar
 	return linked
 })
 
-export function activateRelease(name: string, target: string) {
-	return linkRelease(name, 'current', target)
-}
-
 const serving = Effect.fnUntraced(function* (url: string, name: string, version: AppVersion) {
-	return yield* pipe(
-		HttpClient.get(url),
+	return yield* HttpClient.get(url).pipe(
 		Effect.flatMap(HttpClientResponse.filterStatusOk),
 		Effect.flatMap(HttpClientResponse.schemaBodyJson(RuntimeConfig)),
 		Effect.filterOrFail(
@@ -134,7 +123,7 @@ const versionIn = Effect.fnUntraced(function* (directory: string) {
 })
 
 // Waits for the linked release to answer as itself and records it as the last one that served.
-export const confirmRelease = Effect.fnUntraced(function* (name: string, url: string) {
+export const confirmRelease = Effect.fn('Update.confirmRelease')(function* (name: string, url: string) {
 	const path = yield* Path.Path
 	const linked = yield* (yield* FileSystem.FileSystem).readLink(path.join(yield* serviceDirectory(name), 'current'))
 	yield* serving(url, name, yield* versionIn(linked))
@@ -142,8 +131,7 @@ export const confirmRelease = Effect.fnUntraced(function* (name: string, url: st
 })
 
 function startRelease(name: string, url: string, release: string) {
-	return pipe(
-		activateRelease(name, release),
+	return linkRelease(name, 'current', release).pipe(
 		Effect.andThen(restartService(name)),
 		Effect.andThen(confirmRelease(name, url))
 	)
@@ -217,7 +205,7 @@ const releaseToRun = Effect.fnUntraced(function* (name: string, current: string,
 })
 
 // Never two processes: the service manager stops the old one before starting the new. Callers hold the lifecycle lock.
-export const updateRelease = Effect.fnUntraced(function* (name: string, url: string) {
+export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: string, url: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const root = yield* serviceDirectory(name)
@@ -233,16 +221,14 @@ export const updateRelease = Effect.fnUntraced(function* (name: string, url: str
 	} else {
 		yield* linkRelease(name, 'serving', linked)
 	}
-	const latest = (yield* pipe(
-		HttpClient.filterStatusOk(yield* HttpClient.HttpClient).get(`https://registry.npmjs.org/@deslop%2f${name}/latest`),
-		Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({version: AppVersion}))),
-		Effect.timeout('15 seconds')
-	)).version
+	const latest = (yield* HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+		.get(`https://registry.npmjs.org/@deslop%2f${name}/latest`)
+		.pipe(
+			Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({version: AppVersion}))),
+			Effect.timeout('15 seconds')
+		)).version
 	if (latest === running) {
-		return Boolean.match(restarted, {
-			onFalse: () => `${name} ${running} is current\n`,
-			onTrue: () => `${name} ${running} was not serving; it is serving now\n`
-		})
+		return restarted ? `${name} ${running} was not serving; it is serving now\n` : `${name} ${running} is current\n`
 	}
 	const npm = yield* updaterNpm
 	const directory = path.join(releases, latest)

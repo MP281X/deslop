@@ -1,4 +1,4 @@
-import {Array, Boolean, Option, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -13,7 +13,7 @@ import anthropic from './anthropic.svg'
 import type {AiProvider} from './contract.ts'
 import openai from './openai.svg'
 import opencode from './opencode.svg'
-import {providerName} from './screen.ts'
+import {PROVIDERS} from './screen.ts'
 import type {KeyRow} from './screen.ts'
 
 const GRAPHS = {display: 'flex', flexDirection: 'column', gap: 16} as const
@@ -59,14 +59,9 @@ export function keyDetail(
 		...(Option.exists(row, found => found.refused) && {dot: 'error' as const}),
 		lead: tile(host, ui, pane.provider),
 		line: Option.getOrUndefined(
-			Option.map(row, found =>
-				Boolean.match(found.refused, {
-					onFalse: () => found.masked,
-					onTrue: () => found.item.problem?.reason ?? found.masked
-				})
-			)
+			Option.map(row, found => (found.refused ? (found.item.problem?.reason ?? found.masked) : found.masked))
 		),
-		title: providerName(pane.provider)
+		title: PROVIDERS[pane.provider].name
 	})
 	if (screen.directory.key.loading) return [heading, ui.message(host, 'Loading key usage…', [])]
 	const notices = pipe(

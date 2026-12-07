@@ -1,12 +1,10 @@
 import type {Record} from 'effect'
 import {
 	Array,
-	Boolean,
 	Context,
 	DateTime,
 	Duration,
 	Effect,
-	Function,
 	HashSet,
 	Layer,
 	Option,
@@ -25,7 +23,7 @@ import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
 import {Activity, ActivityProps, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
 import type {Leg} from './contract.ts'
-import {activityPhones, holds, ridesActivity, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
+import {ACTIVITY_CATEGORIES, activityPhones, holds, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
 import type {Span} from './policy.ts'
 import {ACTIVITY_NAME, UNSTARTED, retirements} from './retirements.ts'
 import {startAnswers} from './start.ts'
@@ -127,8 +125,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		// An activity ends in the transaction that queues its channel's retirement; the worker then sends the end and deletes the channel.
 		const finish = Effect.fn('Activities.finish')(function* (activity: Activity, now: DateTime.Utc) {
 			if (HashSet.has(yield* Ref.get(lost), activity.channel)) return yield* forget(activity)
-			yield* pipe(
-				finishRunning({channel: activity.channel, endedAt: now}),
+			yield* finishRunning({channel: activity.channel, endedAt: now}).pipe(
 				Effect.flatMap(
 					Option.match({
 						onNone: () => Effect.void,
@@ -172,25 +169,26 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 						props: showing.props,
 						startedAt: showing.now
 					}
-					yield* pipe(
-						channels.forgetRetirement(channel),
-						Effect.andThen(findRunning(row)),
-						Effect.tap(
-							Option.match({
-								onNone: () => Effect.void,
-								onSome: activity =>
-									channels.recordRetirement({
-										bundle: activity.bundle,
-										channel: activity.channel,
-										props: Option.some(activity.props),
-										retiredAt: showing.now
-									})
-							})
-						),
-						Effect.andThen(startActivity(row)),
-						sql.withTransaction,
-						asPushSaveError
-					)
+					yield* channels
+						.forgetRetirement(channel)
+						.pipe(
+							Effect.andThen(findRunning(row)),
+							Effect.tap(
+								Option.match({
+									onNone: () => Effect.void,
+									onSome: activity =>
+										channels.recordRetirement({
+											bundle: activity.bundle,
+											channel: activity.channel,
+											props: Option.some(activity.props),
+											retiredAt: showing.now
+										})
+								})
+							),
+							Effect.andThen(startActivity(row)),
+							sql.withTransaction,
+							asPushSaveError
+						)
 				}),
 				() => pipe(channels.starting, Ref.update(HashSet.remove(channel)), Effect.andThen(channels.wake))
 			)
@@ -254,10 +252,9 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					activity.bundle,
 					activity.channel,
 					{...props, timestamp: DateTime.toEpochSeconds(showing.now)},
-					Boolean.match(urgencyOf(activity.props) === urgencyOf(showing.props) && Array.isReadonlyArrayEmpty(riding), {
-						onFalse: Function.constant(10 as const),
-						onTrue: Function.constant(5 as const)
-					}),
+					urgencyOf(activity.props) === urgencyOf(showing.props) && Array.isReadonlyArrayEmpty(riding)
+						? (5 as const)
+						: (10 as const),
 					showing.now
 				),
 				() => channels.retries.defer(key)
@@ -274,8 +271,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			)
 			yield* ApnsAnswer.match(answer, {
 				Accepted: () =>
-					pipe(
-						confirmUpdate({channel: activity.channel, props: showing.props}),
+					confirmUpdate({channel: activity.channel, props: showing.props}).pipe(
 						Effect.flatMap(Option.match({onNone: () => Effect.void, onSome: () => deliver})),
 						sql.withTransaction,
 						asPushSaveError
@@ -300,7 +296,13 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					journey,
 					Effect.fnUntraced(function* (flight) {
 						const candidates = alerts[flight.id] ?? []
-						if (!Array.some(candidates, ridesActivity)) return {alerts: Array.empty<Alert>(), flight}
+						if (
+							Array.isReadonlyArrayEmpty(
+								pipe(candidates, Array.map(Struct.get('category')), Array.intersection(ACTIVITY_CATEGORIES))
+							)
+						) {
+							return {alerts: Array.empty<Alert>(), flight}
+						}
 						const receipts = yield* push.receipts(flight.id)
 						return {alerts: ridingAlerts(candidates, receipts.sent, receipts.delivered, devices, activity), flight}
 					}),

@@ -11,7 +11,7 @@ import {deviceView} from '@deslop/runtime/client/snapshot'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
-import {TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
+import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
@@ -81,7 +81,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	const logsAtoms = Atom.family((id: AppId) => liveAtom(Client, 'inventory.logs', {id}))
 	const metricsAtoms = Atom.family((range: TimeFrame) => {
 		const frames = machineHistoryFrames(
-			Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: timeFrameDuration(range)})))
+			Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: TIME_FRAME_DURATIONS[range]})))
 		)
 		return Client.runtime.atom(get => keepValueThroughOutages(get, frames, reconnectOnDrop))
 	})
@@ -133,8 +133,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		registerToken: Effect.fnUntraced(function* (token: ApnsToken, generation: number) {
 			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
 			if (!Option.contains(registry.get(signedInAtom), generation)) return
-			yield* pipe(
-				Client,
+			yield* Client.pipe(
 				Effect.flatMap(call => call('push.register', {bundle: 'xyz.mp281x.deploy', token: Redacted.make(token)})),
 				Effect.provideContext(context)
 			)
@@ -178,8 +177,8 @@ export function scopePath(item: InventoryItem, range: TimeFrame) {
 	return pipe(
 		item.name,
 		// Ownership comes from the collector; the unit carries the exact package name without its scope prefix.
-		String.match(/^deslop-([a-z0-9-]+)\.service$/u),
-		Option.flatMap(match => Array.get(match, 1)),
+		String.match(/^deslop-(?<source>[a-z0-9-]+)\.service$/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['source'])),
 		Option.map(source => `/?source=${source}&range=${range}`)
 	)
 }

@@ -6,7 +6,7 @@ import {Command} from 'effect/ui'
 
 import {backOrHome} from '@deslop/components/navigation'
 import {WriteError} from '@deslop/runtime/client/protocol'
-import {workspaceNavigation} from '@deslop/runtime/client/shell'
+import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {Handset, TripsReads} from './board/screen.ts'
@@ -115,8 +115,7 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 							return yield* FlightsError.make({message: 'Sign in to save a booking.'})
 						}
 						function send(read: Effect.Effect<TicketSource, FlightsError | ImportError>, selection?: TicketSelection) {
-							return pipe(
-								read,
+							return read.pipe(
 								Effect.flatMap(ticket => reads.save(registry, generation, ticket)),
 								Effect.timeoutOrElse({
 									duration: '44.5 seconds',

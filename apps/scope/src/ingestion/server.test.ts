@@ -46,8 +46,7 @@ const TRACES = Schema.decodeSync(TracesRequest)({
 const ID = TraceId.make('1234567890abcdef1234567890abcdef')
 
 // Each test builds its own database, so no case sees another's rows or clock.
-const layer = pipe(
-	Layer.mergeAll(Ingestion.layer, Search.layer),
+const layer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
 	Layer.provideMerge(Telemetry.layer),
 	Layer.provide(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
 	Layer.provide(NodeCrypto.layer)
@@ -161,8 +160,7 @@ it.layer(layer)(test =>
 )
 
 // A digest that takes a day, so a log export received first commits after a later trace.
-const slowDigestLayer = pipe(
-	Layer.mergeAll(Ingestion.layer, Search.layer),
+const slowDigestLayer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
 	Layer.provideMerge(Telemetry.layer),
 	Layer.provide(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
 	Layer.provide(Layer.mock(Digest.Digest, {digest: () => Effect.as(Effect.sleep('1 day'), new Uint8Array(32))}))

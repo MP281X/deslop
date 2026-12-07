@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	DateTime,
 	Duration,
 	Effect,
@@ -23,7 +22,7 @@ import {ChildProcessSpawner} from 'effect/process'
 import {executeProcess} from '@deslop/runtime/server/process'
 
 import {InventoryItem, ItemId, Process, ProcessIdFromString, Timer, UnitId} from './contract.ts'
-import type {AppId} from './contract.ts'
+import type {AppId, ServiceScope} from './contract.ts'
 import {executableLabel} from './labels.ts'
 import {statFields} from './listeners.ts'
 import {appUnitName, jobUnit, ownedUnits, unitFailures} from './parse.ts'
@@ -33,8 +32,7 @@ import {DeployError} from '#machine/contract.ts'
 // A command that hangs is killed within its source's ten seconds; optional metadata names a shorter wait so a stall drops only itself.
 export function commandRunner(spawner: ChildProcessSpawner.ChildProcessSpawner['Service']) {
 	return function command(name: string, args: string[], timeout: Duration.Input = '10 seconds') {
-		return pipe(
-			executeProcess(name, args, {timeout}),
+		return executeProcess(name, args, {timeout}).pipe(
 			Effect.mapError(cause =>
 				DeployError.make({cause, message: `Could not run ${name}; inspect Deploy's process logs.`})
 			),
@@ -51,12 +49,11 @@ const Unit = Schema.Struct({active: Schema.String, description: Schema.String, s
 
 // The units of these names that are owned apps.
 export function appDetails(command: Command, names: readonly UnitId[]) {
-	return pipe(
-		command(
-			'systemctl',
-			['--user', 'show', '--all', '--property=Id,LoadState,Slice,TriggeredBy,Type', '--', ...names],
-			'3 seconds'
-		),
+	return command(
+		'systemctl',
+		['--user', 'show', '--all', '--property=Id,LoadState,Slice,TriggeredBy,Type', '--', ...names],
+		'3 seconds'
+	).pipe(
 		Effect.map(ownedUnits),
 		Effect.flatMap(report => {
 			if (Array.every(names, name => HashSet.has(report.checked, name))) return Effect.succeed(report.owned)
@@ -69,12 +66,8 @@ type TimerMicros = typeof TimerMicros.Type
 
 const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: 2 ** 53 - 1, minimum: 1}))
 
-export const units = Effect.fnUntraced(function* (command: Command, system: boolean) {
-	const scope = Boolean.match(system, {
-		onFalse: Function.constant('user' as const),
-		onTrue: Function.constant('system' as const)
-	})
-	const scopeFlags = Boolean.match(system, {onFalse: () => ['--user'], onTrue: Array.empty<string>})
+export const units = Effect.fn('Sources.units')(function* (command: Command, scope: ServiceScope) {
+	const scopeFlags = scope === 'system' ? Array.empty<string>() : ['--user']
 	// Each systemctl call costs a few hundred milliseconds, so the timers and units are read side by side.
 	const listed = yield* Effect.all(
 		{
@@ -83,8 +76,7 @@ export const units = Effect.fnUntraced(function* (command: Command, system: bool
 				Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Unit)))
 			),
 			// Only a known next start participates in ordering; a malformed timer cannot hide a different timer's valid target.
-			scheduled: pipe(
-				command('systemctl', [...scopeFlags, 'list-timers', '--all', '--output=json', '--no-pager']),
+			scheduled: command('systemctl', [...scopeFlags, 'list-timers', '--all', '--output=json', '--no-pager']).pipe(
 				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
 				Effect.map(rows =>
 					pipe(
@@ -134,7 +126,7 @@ export const units = Effect.fnUntraced(function* (command: Command, system: bool
 	const names = pipe(
 		listed.rows,
 		Array.map(row => row.unit),
-		Array.filter(name => !system && appUnitName(name) && !HashMap.has(listed.scheduled, name))
+		Array.filter(name => scope === 'user' && appUnitName(name) && !HashMap.has(listed.scheduled, name))
 	)
 	const metadata = yield* Effect.all(
 		{
@@ -142,20 +134,19 @@ export const units = Effect.fnUntraced(function* (command: Command, system: bool
 			failures: Array.match(failed, {
 				onEmpty: () => Effect.succeed(unitFailures('')),
 				onNonEmpty: Effect.fnUntraced(function* (failedUnits) {
-					return yield* pipe(
-						command(
-							'systemctl',
-							[
-								...scopeFlags,
-								'show',
-								'-p',
-								'Id,ActiveState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp',
-								'--timestamp=unix',
-								'--',
-								...failedUnits
-							],
-							'3 seconds'
-						),
+					return yield* command(
+						'systemctl',
+						[
+							...scopeFlags,
+							'show',
+							'-p',
+							'Id,ActiveState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp',
+							'--timestamp=unix',
+							'--',
+							...failedUnits
+						],
+						'3 seconds'
+					).pipe(
 						Effect.option,
 						Effect.map(reason => unitFailures(Option.getOrElse(reason, Function.constant(''))))
 					)
@@ -173,10 +164,7 @@ export const units = Effect.fnUntraced(function* (command: Command, system: bool
 			active: row.active === 'active',
 			detail: `${scope} · ${row.description}`,
 			failure: Record.get(metadata.failures, row.unit),
-			health: Boolean.match(row.active === 'failed', {
-				onFalse: Function.constant('quiet' as const),
-				onTrue: Function.constant('error' as const)
-			}),
+			health: row.active === 'failed' ? ('error' as const) : ('quiet' as const),
 			id: ItemId.make(`${scope}:${row.unit}`),
 			kind: 'service',
 			name: row.unit,
@@ -188,10 +176,7 @@ export const units = Effect.fnUntraced(function* (command: Command, system: bool
 				(row.active === 'active' && row.sub === 'running'),
 			scheduled: pipe(listed.scheduled, HashMap.get(row.unit), Option.map(Function.constTrue)),
 			scope: Option.some(scope),
-			state: Boolean.match(row.active === 'active', {
-				onFalse: () => `${row.active} · ${row.sub}`,
-				onTrue: () => row.sub
-			}),
+			state: row.active === 'active' ? row.sub : `${row.active} · ${row.sub}`,
 			url: Option.none()
 		})
 	)
@@ -252,7 +237,7 @@ const processCounters = Effect.fnUntraced(function* (stat: string) {
 })
 
 // Collector input permits vanished or unreadable individual processes to be skipped and optional metadata to be absent; whole-machine reads still fail.
-export const processes = Effect.fnUntraced(function* (ownerOf: (cgroup: string) => Option.Option<AppId>) {
+export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgroup: string) => Option.Option<AppId>) {
 	const fs = yield* FileSystem.FileSystem
 	const stat = yield* fs.readFileString('/proc/stat')
 
@@ -314,7 +299,7 @@ export function processReadings(
 	current: ProcessMeasurement,
 	previous: Option.Option<{
 		baseline: ProcessMeasurement
-		readings: readonly {start: ProcessReading['start']; process: Process}[]
+		readings: readonly {process: Process; start: ProcessReading['start']}[]
 	}>
 ) {
 	const baseline = Option.map(previous, cached => cached.baseline)

@@ -4,13 +4,11 @@ import {NodeCrypto, NodeHttpClient, NodeRuntime, NodeServices} from '@effect/pla
 
 import {
 	Array,
-	Boolean,
 	ByteSize,
 	Config,
 	ConfigProvider,
 	Effect,
 	FileSystem,
-	Function,
 	Layer,
 	Logger,
 	Option,
@@ -40,18 +38,12 @@ import {
 	layerWeb
 } from '#server/http.ts'
 import {appName, packageMetadata, packageRoot} from '#server/package.ts'
-import {layerProbeRouter, probeServer} from '#server/probe.ts'
+import {layerProbeRouter} from '#server/probe-capture.ts'
+import {probeServer} from '#server/probe.ts'
 import {executeProcess} from '#server/process.ts'
 import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
 import {dataDirectory, layerDataStore, layerMemoryStore} from '#server/store.ts'
-import {
-	activateRelease,
-	confirmRelease,
-	runtimeUrl,
-	updateRelease,
-	updaterNpm,
-	withLifecycleLock
-} from '#server/update.ts'
+import {confirmRelease, linkRelease, runtimeUrl, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
 import type {RpcAuth, RpcAdmin} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
 
@@ -81,8 +73,7 @@ const configProvider = Effect.fnUntraced(function* (given: Record<string, string
 	// Without a domain, Tailscale Serve publishes the app on this machine's tailnet name at the same port, as worker Deploys and previews do.
 	const urls = yield* Option.match(Option.fromUndefinedOr(given['DOMAIN']), {
 		onNone: () =>
-			pipe(
-				executeProcess('tailscale', ['status', '--json']),
+			executeProcess('tailscale', ['status', '--json']).pipe(
 				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TailnetSelf))),
 				Effect.map(status => ({APP_URL: `https://${String.replace(status.Self.DNSName, /\.$/u, '')}:${port}`})),
 				Effect.timeout('5 seconds')
@@ -114,7 +105,7 @@ const configProvider = Effect.fnUntraced(function* (given: Record<string, string
 
 const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerFetch, NodeCrypto.layer)
 
-type Provided =
+export type Provided =
 	| Layer.Success<typeof layerPlatform>
 	| HttpRouter.HttpRouter
 	| Auth
@@ -126,16 +117,16 @@ type Provided =
 export type Routes<A, E> = Layer.Layer<
 	A,
 	E,
-	// fallow-ignore-next-line private-type-leak -- App route layers expose inferred platform requirements, not a type callers construct or import.
 	| Provided
 	| HttpRouter.Request<RequestErrorKind, unknown>
 	| HttpRouter.Request<RequestRequiresKind, Provided | HttpRouter.GlobalProvided>
 >
 
-// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- HttpRouter.Request kinds are type-only library markers; no runtime value is decoded or constructed.
-export type RequestErrorKind = 'Error' | 'GlobalError'
-// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- HttpRouter.Request kinds are type-only library markers; no runtime value is decoded or constructed.
-export type RequestRequiresKind = 'Requires' | 'GlobalRequires'
+// The kinds HttpRouter.Request marks route requirements with.
+export type RequestErrorKind = typeof RequestErrorKind.Type
+const RequestErrorKind = Schema.Literals(['Error', 'GlobalError'])
+export type RequestRequiresKind = typeof RequestRequiresKind.Type
+const RequestRequiresKind = Schema.Literals(['Requires', 'GlobalRequires'])
 
 export type App<A, E> = {
 	readonly auth?: Layer.Layer<
@@ -146,10 +137,10 @@ export type App<A, E> = {
 	readonly icon: string
 	// The largest RPC message the socket accepts, 1 MiB unless an app's payloads need more.
 	readonly maxFrameSize?: ByteSize.ByteSize
-	readonly routes: Routes<A, E>
 	readonly middleware?: <A, R>(
 		app: Effect.Effect<HttpServerResponse.HttpServerResponse, A, R>
 	) => Effect.Effect<HttpServerResponse.HttpServerResponse, A, R>
+	readonly routes: Routes<A, E>
 	readonly settings?: Record<string, Setting>
 	// An app that keeps no data gets its database services from memory, with no file.
 	readonly store?: false
@@ -159,8 +150,7 @@ export type App<A, E> = {
 
 function server<A, E>(app: App<A, E>, listener = layerNodeHttpServer) {
 	const frames = app.maxFrameSize ?? ByteSize.mebibytes(1)
-	const routes = pipe(
-		Layer.mergeAll(app.routes, layerRoutes, layerIcon(app.icon), layerWeb),
+	const routes = Layer.mergeAll(app.routes, layerRoutes, layerIcon(app.icon), layerWeb).pipe(
 		Layer.provide(layerProbeRouter),
 		Layer.provide(
 			Option.match(Option.fromUndefinedOr(app.middleware), {
@@ -169,26 +159,15 @@ function server<A, E>(app: App<A, E>, listener = layerNodeHttpServer) {
 			})
 		)
 	)
-	return pipe(
-		HttpRouter.serve(
-			pipe(
-				Option.fromUndefinedOr(app.auth),
-				Option.match({onNone: () => Layer.provide(routes, Auth.layer), onSome: auth => Layer.provide(routes, auth)}),
-				Layer.provide(
-					Boolean.match(app.store === false, {
-						onFalse: () => Layer.unwrap(Effect.map(dataDirectory, layerDataStore)),
-						onTrue: () => layerMemoryStore
-					})
-				)
-			),
-			{disableLogger: true, middleware: serverMiddleware}
+	return HttpRouter.serve(
+		pipe(
+			Option.fromUndefinedOr(app.auth),
+			Option.match({onNone: () => Layer.provide(routes, Auth.layer), onSome: auth => Layer.provide(routes, auth)}),
+			Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore)))
 		),
-		Layer.provide(
-			Layer.mergeAll(
-				layerServerProtocol,
-				Boolean.match(app.telemetry === false, {onFalse: () => layerTelemetry, onTrue: () => Layer.empty})
-			)
-		),
+		{disableLogger: true, middleware: serverMiddleware}
+	).pipe(
+		Layer.provide(Layer.mergeAll(layerServerProtocol, app.telemetry === false ? Layer.empty : layerTelemetry)),
 		Layer.provideMerge(listener(frames)),
 		Layer.provide(layerPlatform)
 	)
@@ -210,7 +189,7 @@ export function runApp<A, E>(app: App<A, E>) {
 		const root = Command.withSharedFlags(
 			Command.make(name),
 			Record.map(settings, (setting, key) => {
-				const env = Boolean.match(key === 'DOMAIN', {onFalse: () => key, onTrue: Function.constant('DESLOP_DOMAIN')})
+				const env = key === 'DOMAIN' ? 'DESLOP_DOMAIN' : key
 				return pipe(
 					Flag.String(setting.flag),
 					Flag.withSchema(setting.schema),
@@ -246,7 +225,7 @@ export function runApp<A, E>(app: App<A, E>) {
 							const url = yield* runtimeUrl(flags['HOST'] ?? DEFAULT_HOST, flags['PORT'] ?? `${metadata.config.port}`)
 							// The unit runs whatever `current` links to: this package now, the updater's releases later.
 							const entry = path.join(
-								yield* activateRelease(name, yield* fs.realPath(packageRoot)),
+								yield* linkRelease(name, 'current', yield* fs.realPath(packageRoot)),
 								'dist',
 								'server.js'
 							)
@@ -276,7 +255,6 @@ export function runApp<A, E>(app: App<A, E>) {
 		)
 	})
 	NodeRuntime.runMain(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- This shared CLI owns the application entry point and platform lifetime.
-		pipe(program, Effect.scoped, Effect.provide(layerPlatform), Effect.provideService(Logger.LogToStderr, true))
+		program.pipe(Effect.scoped, Effect.provideService(Logger.LogToStderr, true), Effect.provide(layerPlatform))
 	)
 }

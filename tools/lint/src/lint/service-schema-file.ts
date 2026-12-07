@@ -3,7 +3,10 @@ import {Array, Option, String, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {importedMember, isSchemaDefinition, isTestFile, matches, memberName, statementDeclaration} from '#lib/ast.ts'
+import {matches, memberName, statementDeclaration} from '#lib/ast.ts'
+import {importedMember} from '#lib/imports.ts'
+import {isSchemaDefinition} from '#lib/schema.ts'
+import {isTestFile} from '#lib/test-api.ts'
 
 const SERVICE_PATH = /[/\\]src[/\\]services[/\\][^/\\]+[/\\]/u
 const SCHEMA_FILE = /[/\\]schema\.ts$/u
@@ -66,8 +69,8 @@ function checkServiceName(context: Context, node: ESTree.Class) {
 	if (node.superClass === null || !serviceBase(node.superClass)) return
 	const folder = pipe(
 		context.filename,
-		String.match(/[/\\]src[/\\]services[/\\]([^/\\]+)[/\\]service\.ts$/u),
-		Option.flatMap(Array.get(1)),
+		String.match(/[/\\]src[/\\]services[/\\](?<folder>[^/\\]+)[/\\]service\.ts$/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['folder'])),
 		Option.getOrUndefined
 	)
 	if (folder === undefined) return
@@ -112,6 +115,13 @@ export const serviceSchemaFile = defineRule({
 				accepted: [
 					{
 						'src/services/notes/schema.ts': `import {Schema} from 'effect'
+export type Note = typeof Note.Type
+export const Note = Schema.Struct({title: Schema.String})`
+					}
+				],
+				rejected: [
+					{
+						'src/services/notes/service.ts': `import {Schema} from 'effect'
 export type Note = typeof Note.Type
 export const Note = Schema.Struct({title: Schema.String})`
 					}

@@ -1,31 +1,14 @@
 import type {Cause} from 'effect'
-import {
-	Array,
-	Boolean,
-	Effect,
-	Function,
-	MutableRef,
-	Number,
-	Option,
-	Predicate,
-	Queue,
-	Schema,
-	Stream,
-	String,
-	pipe
-} from 'effect'
+import {Array, Effect, MutableRef, Number, Option, Queue, Schema, Stream, String, pipe} from 'effect'
 
-import {Component, Mount} from 'effect/ui'
+import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {WorkspaceFrame, paneChildren, paneMoved, resized} from '#src/shared/model.ts'
-import type {Absent, ListOptions, ListParts, PaneContent, PaneLeaf, PaneName} from '#src/shared/model.ts'
-
-const DIVIDER = 8
-// What the arrows walk: the menu's items and the filters a folded hard header carries into its … menu.
-const MENU_STOPS = '.design-menu-item:not(:disabled), .design-hard-filters :is(button, select):not(:disabled)'
-const COLUMN = {flex: '1', minHeight: '0', minWidth: '0'} as const
+import {paneChildren} from '#src/shared/model.ts'
+import type {Absent, ListOptions, PaneContent, PaneLeaf} from '#src/shared/model.ts'
+import {WorkspaceFrame, resized} from '#src/shared/panes.ts'
+import type {ListParts} from '#src/shared/panes.ts'
 
 export function watch<A>(install: (out: Queue.Queue<A, Cause.Done>) => () => void) {
 	return Stream.callback<A>(out =>
@@ -65,14 +48,8 @@ export const WatchWorkspace = Mount.makeStream('WatchDesignWorkspace', {args: {}
 						return
 					}
 
-					const axis = Boolean.match(columns.matches, {
-						onFalse: () =>
-							Boolean.match(rows.matches, {
-								onFalse: Function.constUndefined,
-								onTrue: Function.constant('rows' as const)
-							}),
-						onTrue: Function.constant('columns' as const)
-					})
+					const rowsAxis = rows.matches ? ('rows' as const) : undefined
+					const axis = columns.matches ? ('columns' as const) : rowsAxis
 					if (axis === undefined) {
 						Queue.offerUnsafe(out, resized({...size, web: {}}))
 						return
@@ -93,10 +70,7 @@ export const WatchWorkspace = Mount.makeStream('WatchDesignWorkspace', {args: {}
 										seam: {
 											axis,
 											gap: Number.max(0, start - end),
-											lead: Number.max(
-												0,
-												end - Boolean.match(columns.matches, {onFalse: () => bounds.top, onTrue: () => bounds.left})
-											)
+											lead: Number.max(0, end - (columns.matches ? bounds.left : bounds.top))
 										}
 									})
 							}
@@ -146,7 +120,7 @@ function scrollFrame(box: HTMLElement) {
 }
 
 // A taller frame can temporarily clamp the scroll. Keep the requested offset until the user moves it.
-const KeepPaneScroll = Mount.makeStream(
+export const KeepPaneScroll = Mount.makeStream(
 	'KeepDesignPaneScroll',
 	{args: {item: Schema.optional(Schema.String)}},
 	(box: HTMLElement) =>
@@ -175,27 +149,28 @@ const KeepPaneScroll = Mount.makeStream(
 				}
 				MutableRef.set(offset, box.scrollTop)
 			}
-			// An implicitly focusable scroller can lose focus when its content fits.
-			function keepFocus() {
+			// An implicitly focusable scroller can lose focus when its content fits, so it keeps focus until it blurs.
+			function holdFocus(event: Event) {
+				if (event.type === 'blur') {
+					box.removeAttribute('tabindex')
+					return
+				}
 				if (box.parentElement?.classList.contains('design-explicit-detail') === true) {
 					box.setAttribute('tabindex', '-1')
 				}
 			}
-			function clearFocus() {
-				box.removeAttribute('tabindex')
-			}
 			const observer = new ResizeObserver(restore)
 			observer.observe(box)
 			Array.forEach(box.children, child => observer.observe(child))
-			box.addEventListener('focus', keepFocus)
-			box.addEventListener('blur', clearFocus)
+			box.addEventListener('focus', holdFocus)
+			box.addEventListener('blur', holdFocus)
 			box.addEventListener('scroll', remember)
 			return () => {
 				observer.disconnect()
-				box.removeEventListener('focus', keepFocus)
-				box.removeEventListener('blur', clearFocus)
+				box.removeEventListener('focus', holdFocus)
+				box.removeEventListener('blur', holdFocus)
 				box.removeEventListener('scroll', remember)
-				clearFocus()
+				box.removeAttribute('tabindex')
 			}
 		})
 )
@@ -220,8 +195,7 @@ const KeepPaneFocus = Mount.makeStream(
 				)
 			),
 			Stream.drain(
-				pipe(
-					changes,
+				changes.pipe(
 					Stream.map(next => ({next, prior: MutableRef.getAndSet(previous, next)})),
 					Stream.tap(change =>
 						Effect.sync(() => {
@@ -265,358 +239,29 @@ const KeepPaneFocus = Mount.makeStream(
 	}
 )
 
-export function paneGrid<M>(h: Html.H<M>, parts: ListParts, hasRegion: boolean, fullWidth: boolean, item?: string) {
+export function paneGrid<M>(
+	h: Html.H<M>,
+	parts: ListParts,
+	options: {fullWidth: boolean; hasRegion: boolean; item?: string | Absent}
+) {
 	return h.div
 		.class(
 			'design-panes',
-			parts.bounded && !hasRegion && 'design-bounded',
-			(parts.showSidebar || (hasRegion && parts.seam !== undefined)) && 'design-split'
+			parts.bounded && !options.hasRegion && 'design-bounded',
+			(parts.showSidebar || (options.hasRegion && parts.seam !== undefined)) && 'design-split'
 		)
-		.onMount(KeepPaneFocus({item, wide: parts.wide}))
+		.onMount(KeepPaneFocus({item: options.item, wide: parts.wide}))
 		.attr('data-seam', parts.seam?.axis)
 		.style(
 			Option.match(Option.fromUndefinedOr(parts.seam), {
-				onNone: () => ({maxInlineSize: fullWidth && 'none'}),
+				onNone: () => ({maxInlineSize: options.fullWidth && 'none'}),
 				onSome: seam => ({'--design-tracks': `${seam.lead}px ${seam.gap}px minmax(0, 1fr)`})
 			})
 		)
 }
 
-export function paneScroll<M>(h: Html.H<M>, retain: boolean, item?: string) {
+export function paneScroll<M>(h: Html.H<M>, options: {item?: string | Absent; retain: boolean}) {
 	const scroll = h.div.key('scroll').class('design-pane-scroll')
-	if (retain) return scroll.onMount(KeepPaneScroll({item}))
+	if (options.retain) return scroll.onMount(KeepPaneScroll({item: options.item}))
 	return scroll
 }
-
-export type PaneSplit = {minimum: number; remainder: number}
-
-export function splitBasis(split: PaneSplit, initial: string, width: number | Absent) {
-	const limit = `calc(100% - ${split.remainder + DIVIDER}px)`
-	return `0 0 clamp(min(${split.minimum}px, ${limit}), ${Option.match(Option.fromUndefinedOr(width), {
-		onNone: () => initial,
-		onSome: size => `${size}px`
-	})}, ${limit})`
-}
-
-function paneElement(node: unknown) {
-	if (!(node instanceof HTMLElement)) throw new TypeError('Expected adjacent panes')
-	return node
-}
-
-const ResizePane = Mount.makeStream(
-	'ResizeDesignPane',
-	{args: {minimum: Schema.Finite, remainder: Schema.Finite}},
-	(element: unknown, split) =>
-		watch<number>(out => {
-			const node = paneElement(element)
-			const frame = paneElement(node.parentElement)
-			const lead = paneElement(node.previousElementSibling)
-			const drag = MutableRef.make<{pointer: number; offset: number} | Absent>(undefined)
-			function maximum() {
-				return Number.max(0, frame.clientWidth - split.remainder - DIVIDER)
-			}
-			function minimum() {
-				return Number.min(split.minimum, maximum())
-			}
-
-			function move(width: number) {
-				if (node.hidden !== false) return
-				Queue.offerUnsafe(out, Number.clamp(width, {maximum: maximum(), minimum: minimum()}))
-			}
-			function pointerdown(event: PointerEvent) {
-				if (event.button !== 0 || !event.isPrimary) return
-				event.preventDefault()
-				node.focus({preventScroll: true})
-				node.setPointerCapture(event.pointerId)
-				MutableRef.set(drag, {offset: event.clientX - lead.getBoundingClientRect().right, pointer: event.pointerId})
-			}
-			function pointermove(event: PointerEvent) {
-				const current = MutableRef.get(drag)
-				if (current?.pointer !== event.pointerId) return
-				move(event.clientX - current.offset - lead.getBoundingClientRect().left)
-			}
-			function keydown(event: KeyboardEvent) {
-				const width = lead.getBoundingClientRect().width
-				if (event.key === 'ArrowLeft') move(width - 24)
-				else if (event.key === 'ArrowRight') move(width + 24)
-				else if (event.key === 'Home') move(minimum())
-				else if (event.key === 'End') move(maximum())
-				else return
-				event.preventDefault()
-			}
-			function clearDrag() {
-				MutableRef.set(drag, undefined)
-			}
-			node.addEventListener('keydown', keydown)
-			node.addEventListener('lostpointercapture', clearDrag)
-			node.addEventListener('pointerdown', pointerdown)
-			node.addEventListener('pointermove', pointermove)
-			const observer = new ResizeObserver(() => {
-				if (node.hidden !== false) return
-				node.setAttribute('aria-valuemin', `${minimum()}`)
-				node.setAttribute('aria-valuemax', `${maximum()}`)
-				node.setAttribute('aria-valuenow', `${Number.round(lead.getBoundingClientRect().width, 0)}`)
-			})
-			observer.observe(lead)
-			observer.observe(node)
-			observer.observe(frame)
-			return () => {
-				observer.disconnect()
-				node.removeEventListener('keydown', keydown)
-				node.removeEventListener('lostpointercapture', clearDrag)
-				node.removeEventListener('pointerdown', pointerdown)
-				node.removeEventListener('pointermove', pointermove)
-			}
-		})
-)
-
-export function paneDivider<M>(
-	h: Html.H<M>,
-	parts: ListParts,
-	split: PaneSplit,
-	options: {label: string; controls: string; pane: PaneName; active: boolean}
-) {
-	return parts
-		.watch(
-			h.div,
-			Mount.map(ResizePane(split), width => paneMoved({pane: options.pane, width}))
-		)
-		.key('divider')
-		.attrs({
-			'aria-controls': options.controls,
-			'aria-label': options.label,
-			'aria-orientation': 'vertical',
-			role: 'separator'
-		})
-		.attr('tabindex', '0')
-		.attr('hidden', Boolean.match(options.active, {onFalse: Function.constant(''), onTrue: Function.constUndefined}))
-		.style({cursor: 'col-resize', flex: `0 0 ${DIVIDER}px`, position: 'relative', touchAction: 'none'})
-		.children(
-			h.span.style({
-				backgroundColor: 'var(--design-rule)',
-				inset: '0 auto 0 50%',
-				pointerEvents: 'none',
-				position: 'absolute',
-				width: '1px'
-			})
-		)
-}
-
-// Keep both children in place while their shared scroll turns into two columns.
-export function panePair<M, R>(
-	h: Html.H<M>,
-	parts: ListParts,
-	options: {
-		id: string
-		label: string
-		primaryLabel: string
-		active: boolean
-		visible: boolean
-		split: PaneSplit
-		pane: PaneName
-		initial: string
-		primary: View.Input<M, R>
-		rail: View.Input<M, R>
-	}
-) {
-	const scroll = {overflowY: 'auto', overscrollBehaviorY: 'contain'} as const
-	const paired = Boolean.match(options.active, {onFalse: () => ({}), onTrue: () => ({...COLUMN, ...scroll})})
-	return h.div
-		.style(Boolean.match(options.active, {onFalse: () => ({}), onTrue: () => ({...COLUMN, display: 'flex'})}))
-		.children(
-			h.div
-				.attr('aria-label', options.primaryLabel)
-				.attr('id', options.id)
-				.attr(
-					'role',
-					Boolean.match(options.active, {onFalse: Function.constUndefined, onTrue: Function.constant('region')})
-				)
-				.onMount(KeepPaneScroll({}))
-				.style({
-					...paired,
-					flex: options.active && splitBasis(options.split, options.initial, parts.paneWidths[options.pane])
-				})
-				.children(options.primary),
-			paneDivider(h, parts, options.split, {
-				active: options.active,
-				controls: options.id,
-				label: `Resize ${options.primaryLabel}`,
-				pane: options.pane
-			}),
-			h.section
-				.attr('aria-label', options.label)
-				.attr('data-design-rail', '')
-				.attr(
-					'hidden',
-					Boolean.match(options.visible, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
-				)
-				.onMount(KeepPaneScroll({}))
-				.style(paired)
-				.children(options.rail)
-		)
-}
-
-// Takes focus when its element appears.
-export const FocusNode = Mount.make('FocusDesignNode', {}, (node: unknown) =>
-	Effect.sync(() => {
-		if (node instanceof HTMLElement) node.focus()
-		return Component.noop
-	})
-)
-
-export function focusedIndex(key: string, vertical: boolean, at: number, last: number) {
-	if (key === 'Home') return 0
-	if (key === 'End') return last
-	if ((vertical && key === 'ArrowDown') || (!vertical && key === 'ArrowRight')) {
-		if (at >= last) return 0
-		return at + 1
-	}
-	if ((vertical && key === 'ArrowUp') || (!vertical && key === 'ArrowLeft')) {
-		if (at <= 0) return last
-		return at - 1
-	}
-	return undefined
-}
-function menuReturn(menu: HTMLElement) {
-	const origin = menu.parentElement?.querySelector<HTMLElement>('[data-menu-origin]')
-	if (Predicate.isNotNullish(origin)) return origin
-	if (menu.previousElementSibling instanceof HTMLElement) return menu.previousElementSibling
-	return undefined
-}
-
-// Native auto popovers still own Escape and light dismissal; the menu owns focus and item navigation.
-export const NavigateMenu = Mount.makeStream(
-	'NavigateDesignMenu',
-	{args: {}, beforeCommit: true},
-	(node: HTMLElement) =>
-		watch<never>(() => {
-			const returnTo = MutableRef.make<HTMLElement | Absent>(undefined)
-			function onKeyDown(event: KeyboardEvent) {
-				// Tab leaves the menu closed, continuing from its trigger.
-				if (event.key === 'Tab') {
-					const trigger = MutableRef.get(returnTo) ?? menuReturn(node)
-					node.hidePopover()
-					trigger?.focus({preventScroll: true})
-					return
-				}
-				const items = Array.fromIterable(node.querySelectorAll<HTMLElement>(MENU_STOPS))
-				const at = pipe(
-					items,
-					Array.findFirstIndex(item => item === document.activeElement),
-					Option.getOrElse(Function.constant(-1))
-				)
-				const last = items.length - 1
-				const next = focusedIndex(event.key, true, at, last)
-				if (next === undefined) return
-				event.preventDefault()
-				items[next]?.focus()
-			}
-			function onClick(event: MouseEvent) {
-				if (!(
-					event.target instanceof Element &&
-					node.contains(event.target) &&
-					event.target.closest('.design-menu-item:not(:disabled)') !== null
-				)) {
-					return
-				}
-				const trigger = MutableRef.get(returnTo) ?? menuReturn(node)
-				node.hidePopover()
-				trigger?.focus({preventScroll: true})
-			}
-			function onBeforeToggle(event: ToggleEvent) {
-				if (event.newState !== 'open') {
-					removeEventListener('click', onClick, true)
-					return
-				}
-				// Handle activation before the host's document listener can disable the chosen item.
-				addEventListener('click', onClick, true)
-				const active: Document['activeElement'] = document.activeElement
-				if (active instanceof HTMLElement && node.parentElement?.contains(active) === true && !node.contains(active)) {
-					MutableRef.set(returnTo, active)
-					active.setAttribute('data-menu-origin', '')
-					return
-				}
-				const anchor = menuReturn(node)
-				MutableRef.set(returnTo, anchor)
-				anchor?.setAttribute('data-menu-origin', '')
-			}
-			function onToggle(event: ToggleEvent) {
-				if (event.newState === 'open') {
-					node.querySelector<HTMLElement>(MENU_STOPS)?.focus()
-					return
-				}
-				const anchor = MutableRef.get(returnTo)
-				anchor?.removeAttribute('data-menu-origin')
-				if (document.activeElement === document.body || node.contains(document.activeElement)) {
-					anchor?.focus({preventScroll: true})
-				}
-			}
-			node.addEventListener('keydown', onKeyDown)
-			node.addEventListener('beforetoggle', onBeforeToggle)
-			node.addEventListener('toggle', onToggle)
-			return () => {
-				node.removeEventListener('keydown', onKeyDown)
-				node.removeEventListener('beforetoggle', onBeforeToggle)
-				node.removeEventListener('toggle', onToggle)
-				removeEventListener('click', onClick, true)
-				MutableRef.get(returnTo)?.removeAttribute('data-menu-origin')
-			}
-		})
-)
-
-type FocusedField = {field: HTMLInputElement; form: HTMLFormElement}
-
-// Capture the opener before the browser closes its popover and moves focus into the dialog.
-export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {args: {}}, (node: HTMLElement) =>
-	watch<never>(() => {
-		const openers = new WeakMap<HTMLDialogElement, HTMLElement>()
-		const focusedField = MutableRef.make<FocusedField | Absent>(undefined)
-		function rememberField(event: FocusEvent) {
-			const field: Event['target'] = event.target
-			if (field instanceof HTMLInputElement && field.form !== null && field.name !== '') {
-				MutableRef.set(focusedField, {field, form: field.form})
-			} else {
-				MutableRef.set(focusedField, undefined)
-			}
-		}
-		function beforeToggle(event: ToggleEvent) {
-			const dialog: Event['target'] = event.target
-			if (!(dialog instanceof HTMLDialogElement)) return
-			if (event.newState === 'open') {
-				const active = node.ownerDocument.activeElement
-				const opener = Boolean.match(active === node.ownerDocument.body, {
-					onFalse: () => {
-						if (!(active instanceof HTMLElement)) return undefined
-						return Option.match(Option.fromNullishOr(active.closest<HTMLElement>('.design-menu')), {
-							onNone: () => active,
-							onSome: menuReturn
-						})
-					},
-					onTrue: () => {
-						const last = MutableRef.get(focusedField)
-						if (last === undefined || last.field.isConnected || !last.form.isConnected) return undefined
-						const replacement = last.form.elements.namedItem(last.field.name)
-						if (replacement instanceof HTMLElement) return replacement
-						return undefined
-					}
-				})
-				if (opener !== undefined) openers.set(dialog, opener)
-				return
-			}
-			const opener = openers.get(dialog)
-			openers.delete(dialog)
-			if (opener === undefined) return
-			requestAnimationFrame(() => {
-				if (opener.isConnected && document.activeElement === document.body) {
-					opener.focus({preventScroll: true})
-				}
-			})
-		}
-		node.addEventListener('beforetoggle', beforeToggle, true)
-		node.addEventListener('focusin', rememberField)
-		return () => {
-			node.removeEventListener('beforetoggle', beforeToggle, true)
-			node.removeEventListener('focusin', rememberField)
-		}
-	})
-)

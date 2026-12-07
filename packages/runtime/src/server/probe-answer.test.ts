@@ -61,18 +61,18 @@ function runtimeReply(status: number, text: string) {
 	)
 }
 
-function mcpReply(id: number, result: unknown) {
+function mcpReply(id: number, result: Schema.Json) {
 	return Effect.succeed({
 		status: 200,
 		text: Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))({id, jsonrpc: '2.0', result})
 	})
 }
 
-function mcpToolReply(id: number, result: unknown) {
+function mcpToolReply(id: number, result: Schema.Json) {
 	return toolOutcome('fixture', Schema.Struct({found: Schema.String}), mcpReply(id, result))
 }
 
-function mcpListReply(tool: unknown) {
+function mcpListReply(tool: Schema.Json) {
 	return toolsListed(mcpReply(MCP_REQUEST_ID, {tools: [tool]}))
 }
 

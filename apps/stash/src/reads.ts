@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Context,
 	DateTime,
@@ -128,18 +127,18 @@ export class Device extends Context.Service<
 		readonly drop?: (available: boolean) => Stream.Stream<CaptureOffer>
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
 		readonly paste: Effect.Effect<Clipboard, NotesError>
+		readonly retryShare: (id: string) => Effect.Effect<void, NotesError>
 		readonly savePhoto: (id: NoteId, jpeg: string) => Effect.Effect<boolean | void, NotesError>
+		readonly saved: Effect.Effect<void>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
-		readonly retryShare: (id: string) => Effect.Effect<void, NotesError>
-		readonly saved: Effect.Effect<void>
 	}
 >()('@deslop/stash/reads/Device') {}
 
 export const activated = Stream.unwrap(Effect.map(Device, device => device.activation))
 
-export function dropped(available: boolean) {
-	return Stream.unwrap(Effect.map(Device, device => device.drop?.(available) ?? Stream.empty))
+export function dropped(options: {available: boolean}) {
+	return Stream.unwrap(Effect.map(Device, device => device.drop?.(options.available) ?? Stream.empty))
 }
 
 export type Action = typeof Action.Type
@@ -167,23 +166,17 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 		Effect.map(
 			services,
 			use => request =>
-				pipe(
-					Action.match(request.action, {
-						Capture: input =>
-							Clipboard.match(input.input, {
-								Link: link => use.reads.capture(use.registry, input.id, link.text),
-								Photo: photo => use.device.savePhoto(input.id, photo.jpeg)
-							}),
-						OpenLink: input => use.device.openLink(input.url),
-						Retry: input => use.reads.retry(use.registry, input.id),
-						RetryShare: input => use.device.retryShare(input.id)
-					}),
-					Effect.tap(() =>
-						Boolean.match(Action.isAnyOf(['Capture'])(request.action), {
-							onFalse: () => Effect.void,
-							onTrue: () => use.device.saved
-						})
-					),
+				Action.match(request.action, {
+					Capture: input =>
+						Clipboard.match(input.input, {
+							Link: link => use.reads.capture(use.registry, input.id, link.text),
+							Photo: photo => use.device.savePhoto(input.id, photo.jpeg)
+						}),
+					OpenLink: input => use.device.openLink(input.url),
+					Retry: input => use.reads.retry(use.registry, input.id),
+					RetryShare: input => use.device.retryShare(input.id)
+				}).pipe(
+					Effect.tap(() => (Action.isAnyOf(['Capture'])(request.action) ? use.device.saved : Effect.void)),
 					Effect.timeoutOrElse({
 						duration: '1 minute',
 						orElse: () => NotesError.make({message: 'Stash did not answer in time. Retry to finish.'})
@@ -235,9 +228,10 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {args: {},
 
 export const clipboardCaptures = Stream.unwrap(
 	Effect.map(services, use =>
-		pipe(
+		(
 			use.device.clipboard?.(0, () => Option.isSome(AsyncResult.value(use.registry.get(use.reads.account)))) ??
-				Stream.empty,
+			Stream.empty
+		).pipe(
 			Stream.mapEffect(answer => Effect.option(answer)),
 			Stream.flatMap(answer => Stream.fromIterable(Option.toArray(Option.flatten(answer))))
 		)

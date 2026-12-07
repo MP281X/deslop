@@ -1,9 +1,29 @@
-import {Array, Match, Option, Predicate, pipe} from 'effect'
+import {Array, Match, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {isFunction, outermost, returnedExpression, typeWrapped, variableOf, variableFromScope} from '#lib/ast.ts'
-import {effectModuleMember} from '#lint/effect-call-form.ts'
+import {
+	containsNode,
+	isFunction,
+	outermost,
+	returnedExpression,
+	typeWrapped,
+	variableFromScope,
+	variableOf
+} from '#lib/ast.ts'
+import {effectModuleMember} from '#lib/call-shape.ts'
+
+const DECISIONS = [
+	'IfStatement',
+	'ConditionalExpression',
+	'LogicalExpression',
+	'SwitchStatement',
+	'ForStatement',
+	'ForInStatement',
+	'ForOfStatement',
+	'WhileStatement',
+	'DoWhileStatement'
+]
 
 // Moving work past a getter, coercion or unbound read could change the result or which exception escapes.
 function stable(context: Context, node: ESTree.Node) {
@@ -29,12 +49,13 @@ function stable(context: Context, node: ESTree.Node) {
 	)
 }
 
-function eager(context: Context, child: ESTree.Node, end: ESTree.Node, inert: boolean): boolean {
+function eager(context: Context, child: ESTree.Node, end: ESTree.Node, options: {readonly inert: boolean}): boolean {
 	if (child === end) return true
 	if (child.parent === null) return false
 	function before(items: readonly (ESTree.Node | null)[]) {
 		return (
-			inert || Array.every(items, item => item === null || item.range[0] >= child.range[0] || stable(context, item))
+			options.inert ||
+			Array.every(items, item => item === null || item.range[0] >= child.range[0] || stable(context, item))
 		)
 	}
 	return (
@@ -50,7 +71,7 @@ function eager(context: Context, child: ESTree.Node, end: ESTree.Node, inert: bo
 			Match.when(
 				{type: 'ObjectExpression'},
 				p =>
-					inert ||
+					options.inert ||
 					Array.every(
 						p.properties,
 						property =>
@@ -59,7 +80,7 @@ function eager(context: Context, child: ESTree.Node, end: ESTree.Node, inert: bo
 					)
 			),
 			Match.when({type: 'SequenceExpression'}, p => before(p.expressions)),
-			Match.when({type: 'TemplateLiteral'}, p => p.expressions[0] === child || inert),
+			Match.when({type: 'TemplateLiteral'}, p => p.expressions[0] === child || options.inert),
 			Match.when({type: 'ArrayExpression'}, p => before(p.elements)),
 			Match.when({type: 'LogicalExpression'}, p => p.left === child),
 			Match.when({type: Match.is('ConditionalExpression', 'IfStatement')}, p => p.test === child),
@@ -83,7 +104,7 @@ function eager(context: Context, child: ESTree.Node, end: ESTree.Node, inert: bo
 					p.type
 				)
 			)
-		) && eager(context, child.parent, end, inert)
+		) && eager(context, child.parent, end, options)
 	)
 }
 
@@ -124,7 +145,7 @@ function nextUse(
 	) {
 		return
 	}
-	if (eager(context, read, next, name === id && stable(context, init))) return name
+	if (eager(context, read, next, {inert: name === id && stable(context, init)})) return name
 	return undefined
 }
 
@@ -160,12 +181,28 @@ function functionBinding(node: ESTree.Function | ESTree.ArrowFunctionExpression)
 	return undefined
 }
 
+// A module-level step that makes a decision of its own is how a function too complex for fallow is split.
+function namedStep(context: Context, node: ESTree.Function | ESTree.ArrowFunctionExpression, binding: ESTree.Node) {
+	const declaration = binding.type === 'VariableDeclarator' ? binding.parent : binding
+	return (
+		declaration.parent?.type === 'Program' &&
+		node.body !== null &&
+		containsNode({
+			context,
+			matches: child => Array.contains(DECISIONS, child.type),
+			node: node.body,
+			throughFunctions: false
+		})
+	)
+}
+
 export function singleUseHelper(context: Context, node: ESTree.Function | ESTree.ArrowFunctionExpression) {
 	const binding = functionBinding(node)
 	if (
 		binding?.id?.type !== 'Identifier' ||
 		binding.parent.type === 'ExportNamedDeclaration' ||
-		binding.parent.type === 'ExportDefaultDeclaration'
+		binding.parent.type === 'ExportDefaultDeclaration' ||
+		namedStep(context, node, binding)
 	) {
 		return false
 	}
@@ -192,14 +229,14 @@ export function singleUseHelper(context: Context, node: ESTree.Function | ESTree
 				read !== undefined &&
 				read.parent.type !== 'ExportSpecifier' &&
 				outermost(read).parent?.type !== 'ExportDefaultDeclaration' &&
-				(read.range[0] < node.range[0] || read.range[0] > node.range[1])
+				!Number.between(read.range[0], {maximum: node.range[1], minimum: node.range[0]})
 			)
 		})
 	)
 }
 
 // The plugin's parameter type omits TypeScript's optional flag on a binding identifier.
-function isOptional(parameter: object) {
+export function isOptional(parameter: object) {
 	return Predicate.hasProperty(parameter, 'optional') && parameter.optional === true
 }
 

@@ -1,4 +1,4 @@
-import {Array, Boolean, Duration, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
 
 import type {Comment, MediaMetadata} from './contract.ts'
 
@@ -46,8 +46,7 @@ export function captionTracks(media: MediaMetadata) {
 				(track.authored || Option.isNone(original) || preferred(track.language)) &&
 				Array.isReadonlyArrayNonEmpty(
 					pipe(
-						track.authored,
-						Boolean.match({onFalse: () => media.automatic_captions, onTrue: () => media.subtitles}),
+						track.authored ? media.subtitles : media.automatic_captions,
 						Option.flatMap(tracks => Record.get(tracks, track.language)),
 						Option.getOrElse(Array.empty)
 					)
@@ -107,7 +106,10 @@ export function mediaMarkdown(media: MediaMetadata, link: string) {
 	const details = pipe(
 		[
 			media.uploader,
-			Option.map(media.upload_date, String.replace(/^(\d{4})(\d{2})(\d{2})$/u, '$1-$2-$3')),
+			Option.map(
+				media.upload_date,
+				String.replace(/^(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})$/u, '$<year>-$<month>-$<day>')
+			),
 			Option.map(media.duration, clock)
 		],
 		Array.getSomes,
@@ -144,16 +146,8 @@ export function mediaMarkdown(media: MediaMetadata, link: string) {
 								Array.join(
 									[
 										`**${Option.getOrElse(comment.author, Function.constant('Someone'))}**`,
-										pipe(
-											comment.author_is_uploader,
-											Option.getOrElse(Function.constFalse),
-											Boolean.match({onFalse: Function.constant(''), onTrue: Function.constant(' (the uploader)')})
-										),
-										pipe(
-											comment.is_pinned,
-											Option.getOrElse(Function.constFalse),
-											Boolean.match({onFalse: Function.constant(''), onTrue: Function.constant(', pinned')})
-										),
+										Option.getOrElse(comment.author_is_uploader, Function.constFalse) ? ' (the uploader)' : '',
+										Option.getOrElse(comment.is_pinned, Function.constFalse) ? ', pinned' : '',
 										Option.match(comment.like_count, {
 											onNone: Function.constant(''),
 											onSome: likes => `, ${likes} likes`

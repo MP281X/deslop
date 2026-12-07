@@ -67,7 +67,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			key: AiKeyIdentity,
 			entry: AiUsageEntry,
 			spendSource: SpendSource,
-			finalUsage: boolean
+			options: {readonly finalUsage: boolean}
 		) {
 			const tokens = Option.liftPredicate(
 				entry.inputTokens + entry.outputTokens + entry.cacheReadTokens + entry.cacheWriteTokens,
@@ -90,7 +90,9 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					provider: Option.some(key.provider),
 					spendSource,
 					tokens,
-					tokensKnown: Option.some(Option.isSome(tokens) && finalUsage && entry.inputReported && entry.outputReported)
+					tokensKnown: Option.some(
+						Option.isSome(tokens) && options.finalUsage && entry.inputReported && entry.outputReported
+					)
 				}),
 				Reactivity.mutation({aiUsage: [key.owner]}),
 				withReactivity
@@ -136,7 +138,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				response: {accepted: boolean; sse: boolean}
 			) {
 				return yield* observation(key.provider, request, response, (entry, payer, final) =>
-					saveUsage(key, entry, payer, final)
+					saveUsage(key, entry, payer, {finalUsage: final})
 				)
 			}),
 			usage: (id: UserId, period: TimeFrame) =>

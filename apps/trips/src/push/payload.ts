@@ -1,4 +1,4 @@
-import {Effect, Schema, pipe} from 'effect'
+import {Effect, Schema} from 'effect'
 
 import {Digest} from 'effect/crypto'
 
@@ -6,8 +6,7 @@ import {Digest} from 'effect/crypto'
 export const payloadFingerprints = Effect.map(
 	Digest.Digest,
 	digest => (payload: object) =>
-		pipe(
-			Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(payload),
+		Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(payload).pipe(
 			Effect.map(text => new TextEncoder().encode(text)),
 			Effect.flatMap(bytes => digest.digestHex(Digest.sha256, bytes))
 		)

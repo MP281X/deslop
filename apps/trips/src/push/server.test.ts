@@ -3,9 +3,9 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	Clock,
 	DateTime,
 	Deferred,
+	Duration,
 	Effect,
 	Fiber,
 	FileSystem,
@@ -77,7 +77,7 @@ function onDisk<A, E>(folder: string, apns: Layer.Layer<Apns>, body: Effect.Effe
 		Effect.gen(function* () {
 			return yield* Effect.provideContext(
 				body,
-				yield* Layer.build(pipe(Push.layer, Layer.provide(apns), Layer.provide(layerDataStore(folder))))
+				yield* Layer.build(Push.layer.pipe(Layer.provide(apns), Layer.provide(layerDataStore(folder))))
 			)
 		})
 	)
@@ -97,14 +97,16 @@ it.layer(NodeServices.layer)(test => {
 			const other = Redacted.value(SECOND.token)
 			const unavailable = ApnsAnswer.cases.Retry.make({...HEADER, status: 503})
 			const sent = MutableRef.make(Array.empty<readonly [ApnsToken, string]>())
-			const started = yield* Clock.currentTimeMillis
+			const started = yield* DateTime.now
 			const standIn = apple(
 				Effect.fnUntraced(function* (token, payload) {
-					const elapsed = (yield* Clock.currentTimeMillis) - started
-					if (elapsed > 0 && elapsed < 900_000) return unavailable
+					const elapsed = DateTime.distance(started, yield* DateTime.now)
+					if (Duration.isGreaterThan(elapsed, Duration.zero) && Duration.isLessThan(elapsed, Duration.minutes(15))) {
+						return unavailable
+					}
 					const alert = payload.aps['alert']
 					if (!Schema.is(Schema.Struct({title: Schema.String}))(alert)) {
-						return yield* ApnsError.make({message: 'Expected a titled alert'})
+						return yield* ApnsError.make({cause: Option.none(), message: 'Expected a titled alert'})
 					}
 					MutableRef.update(sent, Array.append([token, alert.title] as const))
 					if (alert.title === 'A1') return unavailable
@@ -251,7 +253,7 @@ it.layer(NodeServices.layer)(test => {
 				folder,
 				apple(token => {
 					if (token === Redacted.value(FIRST.token)) return Effect.succeed(ACCEPTED)
-					return ApnsError.make({message: 'APNs did not answer'})
+					return ApnsError.make({cause: Option.none(), message: 'APNs did not answer'})
 				}).layer,
 				Effect.gen(function* () {
 					const push = yield* Push
@@ -288,8 +290,7 @@ it.layer(NodeServices.layer)(test => {
 			const accept = yield* Deferred.make<void>()
 			const standIn = apple(token => {
 				if (token !== Redacted.value(FIRST.token)) return Effect.succeed(ACCEPTED)
-				return pipe(
-					Deferred.succeed(sentToFirst, undefined),
+				return Deferred.succeed(sentToFirst, undefined).pipe(
 					Effect.andThen(Deferred.await(accept)),
 					Effect.as(ACCEPTED)
 				)

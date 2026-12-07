@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Effect,
 	Exit,
@@ -86,8 +85,7 @@ export const layerOrganizing = Layer.effectDiscard(
 		})
 		const claim = runs.claim(asNotesError(listOrganizing()))
 		// A commit that leaves a note organizing signals at once; the scan at start and each minute also claims a note whose signal was lost.
-		yield* pipe(
-			Stream.merge(Stream.tick('1 minute'), runs.signals),
+		yield* Stream.merge(Stream.tick('1 minute'), runs.signals).pipe(
 			Stream.runForEach(() =>
 				Effect.catch(claim, error => Effect.logWarning('The notes waiting to be organized could not be read', error))
 			),
@@ -101,37 +99,32 @@ export const layerOrganizing = Layer.effectDiscard(
 				runs.start(
 					Effect.fnUntraced(function* (id: NoteId) {
 						const request = yield* runs.takeRequest(id)
-						return yield* pipe(
-							notes.findNote(id),
+						return yield* notes.findNote(id).pipe(
 							Effect.flatMap(
 								Option.match({
 									onNone: () => Effect.void,
-									onSome: note =>
-										Boolean.match(visibleStatus(note.status) === 'organizing', {
-											onFalse: () => Effect.void,
-											onTrue: () =>
-												pipe(
-													reader.readWhole(note),
-													Effect.andThen(pages.touched),
-													// The reader's message is safe to show, and some, such as a missing key, say what to do.
-													Effect.catchTag('NotesError', error =>
-														notes.persist(id, NoteChange.cases.fail.make({issue: error.message}))
-													)
-												)
-										})
+									onSome: note => {
+										if (visibleStatus(note.status) !== 'organizing') return Effect.void
+										return reader.readWhole(note).pipe(
+											Effect.andThen(pages.touched),
+											// The reader's message is safe to show, and some, such as a missing key, say what to do.
+											Effect.catchTag('NotesError', error =>
+												notes.persist(id, NoteChange.cases.fail.make({issue: error.message}))
+											)
+										)
+									}
 								})
 							),
 							// A run that ends without settling its note, failed or not, marks it failed, so while the server runs no claim asks the provider again: one run asks until it has one answer, at most twice when the provider answers with an error. When even that write fails for good, the note is remembered as unrecorded and left alone. A restart cuts a run short and the next start asks again, so a charge can repeat. Only a stop or removal interrupts the write.
 							Effect.onExit(exit =>
-								Boolean.match(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), {
-									onFalse: () =>
-										pipe(
-											notes.persist(id, NoteChange.cases.stop.make({})),
-											Effect.interruptible,
-											Effect.ignore({log: 'Warn', message: 'A stopped tagging run could not be recorded'})
-										),
-									onTrue: () => Effect.void
-								})
+								Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+									? Effect.void
+									: notes
+											.persist(id, NoteChange.cases.stop.make({}))
+											.pipe(
+												Effect.interruptible,
+												Effect.ignore({log: 'Warn', message: 'A stopped tagging run could not be recorded'})
+											)
 							),
 							// A finished or cancelled capture must not keep its request's trace open; the pipeline links back to it instead.
 							Effect.ensuring(runs.untrack(id)),
@@ -146,7 +139,7 @@ export const layerOrganizing = Layer.effectDiscard(
 				run => Effect.forEach(Option.toArray(run), Fiber.await, {concurrency: 1, discard: true})
 			)
 		)
-		yield* Effect.forEach(Array.range(1, 8), () => pipe(work, Effect.forever, Effect.forkScoped), {
+		yield* Effect.forEach(Array.range(1, 8), () => work.pipe(Effect.forever, Effect.forkScoped), {
 			concurrency: 1,
 			discard: true
 		})
@@ -159,27 +152,26 @@ export const layerOrganizing = Layer.effectDiscard(
 				sql`SELECT * FROM notes WHERE document IS NULL AND rereadIssue IS NULL AND status = 'ready' ORDER BY createdAt, id LIMIT 1`
 		})
 		const tries = MutableHashMap.empty<NoteId, number>()
-		yield* pipe(
-			Effect.gen(function* () {
-				const note = Option.getOrUndefined(Array.head(yield* asNotesError(listUnread())))
-				if (note === undefined) return yield* Effect.sleep('10 minutes')
-				const outcome = yield* Effect.result(
-					Effect.withSpan(reader.readWhole(note), 'Notes.reread', {attributes: {'note.id': note.id}, root: true})
-				)
-				if (Result.isSuccess(outcome)) {
-					MutableHashMap.remove(tries, note.id)
-					return yield* pages.touched
-				}
-				const count = pipe(tries, MutableHashMap.get(note.id), Option.getOrElse(Function.constant(0))) + 1
-				MutableHashMap.set(tries, note.id, count)
-				if (outcome.failure.reason !== 'Model' || count >= 3) {
-					yield* notes.persist(note.id, NoteChange.cases.reread.make({issue: outcome.failure.message}))
-				}
-				if (outcome.failure.reason === 'Model') {
-					yield* Effect.logWarning('Reading saved notes again waits for the AI', outcome.failure)
-					yield* Effect.sleep('1 hour')
-				}
-			}),
+		yield* Effect.gen(function* () {
+			const note = Option.getOrUndefined(Array.head(yield* asNotesError(listUnread())))
+			if (note === undefined) return yield* Effect.sleep('10 minutes')
+			const outcome = yield* Effect.result(
+				Effect.withSpan(reader.readWhole(note), 'Notes.reread', {attributes: {'note.id': note.id}, root: true})
+			)
+			if (Result.isSuccess(outcome)) {
+				MutableHashMap.remove(tries, note.id)
+				return yield* pages.touched
+			}
+			const count = pipe(tries, MutableHashMap.get(note.id), Option.getOrElse(Function.constant(0))) + 1
+			MutableHashMap.set(tries, note.id, count)
+			if (outcome.failure.reason !== 'Model' || count >= 3) {
+				yield* notes.persist(note.id, NoteChange.cases.reread.make({issue: outcome.failure.message}))
+			}
+			if (outcome.failure.reason === 'Model') {
+				yield* Effect.logWarning('Reading saved notes again waits for the AI', outcome.failure)
+				yield* Effect.sleep('1 hour')
+			}
+		}).pipe(
 			Effect.catch(error =>
 				Effect.andThen(Effect.logWarning('A saved note was not read again', error), Effect.sleep('1 minute'))
 			),

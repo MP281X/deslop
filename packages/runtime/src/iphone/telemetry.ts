@@ -1,6 +1,6 @@
 import {
 	Array,
-	Boolean,
+	BigInt,
 	Clock,
 	Context,
 	Duration,
@@ -68,22 +68,13 @@ const VISIT = nanos(10_000)
 const BACKGROUND = nanos(5000)
 const BOUND = 64
 
-function emit(tracer: Tracer.Tracer, app: string, simulator: boolean, report: Report) {
+function emit(tracer: Tracer.Tracer, app: string, device: {readonly simulator: boolean}, report: Report) {
 	const tags = {
 		app,
-		'device.kind': Boolean.match(simulator, {
-			onFalse: Function.constant('device'),
-			onTrue: Function.constant('simulator')
-		}),
-		'fold.orientation': Boolean.match(report.window.width > report.window.height, {
-			onFalse: Function.constant('portrait'),
-			onTrue: Function.constant('landscape')
-		}),
+		'device.kind': device.simulator ? 'simulator' : 'device',
+		'fold.orientation': report.window.width > report.window.height ? 'landscape' : 'portrait',
 		// A folded Duo is the only screen under 600 wide.
-		'fold.pose': Boolean.match(report.window.width < 600, {
-			onFalse: Function.constant('open'),
-			onTrue: Function.constant('folded')
-		}),
+		'fold.pose': report.window.width < 600 ? 'folded' : 'open',
 		screen: report.screen,
 		'window.height': report.window.height,
 		'window.width': report.window.width
@@ -116,23 +107,16 @@ function emit(tracer: Tracer.Tracer, app: string, simulator: boolean, report: Re
 }
 
 // The state of what the renderer's hooks note: they only record numbers, and spans are made once a visit closes.
-// oxlint-disable-next-line @deslop/coding-standards/no-pass-through-name -- Inlined into the layer, its hooks would nest past three callbacks.
-function makeRecorder(options: {
-	readonly app: string
-	readonly clock: Clock.Clock
-	readonly device: IPhoneDevice
-	readonly router: Router.Router
-}) {
-	function now() {
-		return options.clock.currentTimeNanosUnsafe()
-	}
+const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string; readonly device: IPhoneDevice}) {
+	const clock = yield* Clock.Clock
+	const router = yield* Router.Router
 	const visit = MutableRef.make<Visit>({
 		marks: [],
 		open: true,
 		read: Option.none(),
-		screen: options.router.location().route._tag,
-		seq: options.router.location().seq,
-		start: now()
+		screen: router.location().route._tag,
+		seq: router.location().seq,
+		start: clock.currentTimeNanosUnsafe()
 	})
 	const tracer = MutableRef.make(Option.none<Tracer.Tracer>())
 	// Reports wait here, bounded, until the config says where they go; none says they go nowhere.
@@ -144,7 +128,7 @@ function makeRecorder(options: {
 	function report(next: Report) {
 		const active = Option.getOrUndefined(MutableRef.get(tracer))
 		if (active !== undefined) {
-			emit(active, options.app, options.device.simulator, next)
+			emit(active, options.app, options.device, next)
 			return
 		}
 		const kept = Option.getOrUndefined(MutableRef.get(waiting))
@@ -180,9 +164,9 @@ function makeRecorder(options: {
 	return {
 		// A timer that runs late is the JS thread busy: each stall over 50 ms is a mark, and a visit that gets no read ends here.
 		beat: Effect.gen(function* () {
-			const before = now()
+			const before = clock.currentTimeNanosUnsafe()
 			yield* Effect.sleep('25 millis')
-			const after = now()
+			const after = clock.currentTimeNanosUnsafe()
 			const late = after - before - BEAT
 			if (options.device.active() && late >= STALL && late < BACKGROUND) {
 				mark('Stall', before + BEAT, after, 0n)
@@ -194,15 +178,15 @@ function makeRecorder(options: {
 		connect(active: Tracer.Tracer) {
 			MutableRef.set(tracer, Option.some(active))
 			for (const kept of Option.getOrElse(MutableRef.get(waiting), Array.empty<Report>)) {
-				emit(active, options.app, options.device.simulator, kept)
+				emit(active, options.app, options.device, kept)
 			}
 		},
 		// Each navigation closes the visit to the screen it leaves and opens one to the next.
-		follow: Stream.runForEach(options.router.changes, location =>
+		follow: Stream.runForEach(router.changes, location =>
 			Effect.sync(() => {
 				const current = MutableRef.get(visit)
 				if (location.seq === current.seq) return
-				const at = now()
+				const at = clock.currentTimeNanosUnsafe()
 				close(at)
 				MutableRef.set(visit, {
 					marks: [],
@@ -216,7 +200,7 @@ function makeRecorder(options: {
 		),
 		// The renderer reports every update and flush: a flush ends when the native commit is issued, and a frame after it is the commit on screen.
 		phase(slow: Renderer.SlowPhase) {
-			const end = now()
+			const end = clock.currentTimeNanosUnsafe()
 			const start = end - nanos(slow.duration)
 			if (slow.phase === 'update') {
 				MutableRef.set(
@@ -236,13 +220,18 @@ function makeRecorder(options: {
 			MutableRef.update(paints, Array.append(end))
 			if (!MutableRef.getAndSet(framed, true)) {
 				options.device.frame(() => {
-					const at = now()
+					const at = clock.currentTimeNanosUnsafe()
 					const starts = MutableRef.get(paints)
 					MutableRef.set(paints, [])
 					MutableRef.set(framed, false)
 					for (const begun of starts) mark('Paint', begun, at, SLOW_PAINT)
 					const current = MutableRef.get(visit)
-					if (current.open && Option.exists(current.read, read => Array.some(starts, begun => begun >= read))) close(at)
+					if (
+						current.open &&
+						Option.exists(current.read, read => Array.some(starts, BigInt.isGreaterThanOrEqualTo(read)))
+					) {
+						close(at)
+					}
 				})
 			}
 		},
@@ -256,7 +245,7 @@ function makeRecorder(options: {
 			MutableRef.set(waiting, Option.none())
 		}
 	}
-}
+})
 
 // What an iPhone app tells Scope about where a screen's time goes: its read, the render until the native commit is issued, the commit until a frame shows it, and each stall of the JS thread over 50 ms. A visit to a screen is one trace, from the navigation to the first frame after its first read arrives (10 s at most); later frames report only when slow. The exporter batches the spans.
 export function layerIPhoneTelemetry(options: {
@@ -266,13 +255,10 @@ export function layerIPhoneTelemetry(options: {
 }) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			const clock = yield* Clock.Clock
-			const router = yield* Router.Router
 			const started = yield* Clock.currentTimeNanos
-			const record = makeRecorder({app: options.app, clock, device: options.device, router})
+			const record = yield* makeRecorder({app: options.app, device: options.device})
 
-			const connect = pipe(
-				HttpClient.HttpClient,
+			const connect = HttpClient.HttpClient.pipe(
 				Effect.flatMap(client => client.get(new URL(RUNTIME_PATH, options.appOrigin).href)),
 				Effect.flatMap(HttpClientResponse.filterStatusOk),
 				Effect.flatMap(HttpClientResponse.schemaBodyJson(RuntimeConfig)),
@@ -281,8 +267,7 @@ export function layerIPhoneTelemetry(options: {
 					Effect.fnUntraced(function* (config) {
 						const url = Option.getOrUndefined(config.traces)
 						if (url === undefined) return
-						yield* pipe(
-							Layer.build(layerOtlp(`${options.app}-ios`, url, 'mobile', config.version, started)),
+						yield* Layer.build(layerOtlp(`${options.app}-ios`, url, 'mobile', config.version, started)).pipe(
 							Effect.map(exported => Context.getOption(exported, Tracer.Tracer)),
 							Effect.map(Option.map(active => record.connect(active)))
 						)
@@ -302,7 +287,7 @@ export function layerIPhoneTelemetry(options: {
 					Effect.gen(function* () {
 						yield* Effect.forkScoped(connect)
 						yield* Effect.forkScoped(record.follow)
-						yield* pipe(record.beat, Effect.forever, Effect.forkScoped)
+						yield* record.beat.pipe(Effect.forever, Effect.forkScoped)
 					})
 				)
 			)

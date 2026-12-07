@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, MutableList, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, MutableList, Option, Predicate, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Variable} from 'vite-plus/lint/plugins'
@@ -217,7 +217,7 @@ function report(input: {
 						]
 					},
 					// Inlining a read used twice reads it twice; an annotated alias is the deliberate single read of a getter or a changing value.
-					message: `Read ${text} where it is used; TypeScript narrows the property path just as it narrows the alias.${Boolean.match(reads.length === 1, {onFalse: Function.constant(' Keep an alias that reads a getter or a changing value once on purpose, with a type annotation.'), onTrue: Function.constant('')})}`,
+					message: `Read ${text} where it is used; TypeScript narrows the property path just as it narrows the alias.${reads.length === 1 ? '' : ' Keep an alias that reads a getter or a changing value once on purpose, with a type annotation.'}`,
 					node: input.node
 				})
 		})
@@ -234,11 +234,8 @@ export const noPropertyAlias = defineRule({
 			node: ESTree.VariableDeclarator
 			statements: ESTree.Statement[]
 		}>()
-		function write(node: ESTree.Node) {
-			MutableList.append(writes, node)
-		}
 		return {
-			AssignmentExpression: write,
+			AssignmentExpression: node => MutableList.append(writes, node),
 			'Program:exit': () => {
 				const nodes = MutableList.toArray(writes)
 				for (const candidate of MutableList.toArray(candidates)) {
@@ -249,9 +246,9 @@ export const noPropertyAlias = defineRule({
 				}
 			},
 			UnaryExpression: node => {
-				if (node.operator === 'delete') write(node)
+				if (node.operator === 'delete') MutableList.append(writes, node)
 			},
-			UpdateExpression: write,
+			UpdateExpression: node => MutableList.append(writes, node),
 			VariableDeclarator: node => {
 				if (
 					node.parent.type === 'VariableDeclaration' &&
@@ -298,9 +295,9 @@ export const noPropertyAlias = defineRule({
 	meta: {
 		docs: {
 			examples: {
-				accepted: [{'sample.ts': 'export function titleOf(note: {title: string}) { return note.title }'}],
+				accepted: [{'sample.ts': 'export function titleOf(note: {title: string}) { return `${note.title}:` }'}],
 				fixes: [
-					{'sample.ts': 'export function titleOf(note: {title: string}) { const title = note.title; return title }'}
+					{'sample.ts': 'export function titleOf(note: {title: string}) { const title = note.title; return [title] }'}
 				]
 			}
 		},

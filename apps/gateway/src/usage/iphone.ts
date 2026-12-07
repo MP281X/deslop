@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Record, pipe} from 'effect'
+import {Array, Function, Option, Record, pipe} from 'effect'
 
 import {font, frame, listRowBackground, listRowInsets} from '@expo/ui/swift-ui/modifiers'
 
@@ -12,7 +12,7 @@ import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
-import {compactCountOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
@@ -45,10 +45,7 @@ const CHART_HEIGHT = 150
 
 // The Servers section's place among the home's sections, under the range, the rings, the usage and the keys when there are any.
 export function serversSection(screen: GatewayScreen) {
-	return Boolean.match(Array.isReadonlyArrayEmpty(screen.keys.rows ?? []), {
-		onFalse: Function.constant(4),
-		onTrue: Function.constant(3)
-	})
+	return Array.isReadonlyArrayEmpty(screen.keys.rows ?? []) ? 3 : 4
 }
 
 // The home's sections: the range under the title, what stands, the keys and servers over time, then what the range cost. A pending range keeps the keys and servers and waits only in the chart.
@@ -102,11 +99,9 @@ export function usageSections(
 		return serverRow(h, options.screen, options.scheme, row, {
 			chevron: !options.open,
 			id: paneId(target),
-			more: `${Option.match(calls, {onNone: Function.constant('—'), onSome: callsLabel})} · ${pipe(
-				Option.fromNullishOr(named[row.id]),
-				Option.exists(failing),
-				Boolean.match({onFalse: Function.constant('0 failed'), onTrue: Function.constant('failed')})
-			)}`,
+			more: `${Option.match(calls, {onNone: Function.constant('—'), onSome: callsLabel})} · ${
+				Option.exists(Option.fromNullishOr(named[row.id]), failing) ? 'failed' : '0 failed'
+			}`,
 			select: (el, event) => options.screen.directory.open(el, event, target)
 		})
 	})
@@ -176,16 +171,13 @@ export function usageSections(
 							.prop('modifiers', [KEPT_ROW])
 							.children(
 								titled(
-									Boolean.match(aiRead, {onFalse: Function.constant('—'), onTrue: () => compactCountOf(moment.tokens)}),
+									aiRead ? compactCountFormat.format(moment.tokens) : '—',
 									`Tokens · ${Option.match(scrubbed, {
 										onNone: () => options.screen.directory.usagePeriod,
 										onSome: at => momentLabel(found.board, options.screen.directory.usagePeriod, at)
 									})}`
 								),
-								titled(
-									Boolean.match(mcpRead, {onFalse: Function.constant('—'), onTrue: () => callsLabel(moment.calls)}),
-									'MCP'
-								)
+								titled(mcpRead ? callsLabel(moment.calls) : '—', 'MCP')
 							)
 					]
 				}
@@ -231,10 +223,7 @@ export function usageSections(
 							'stale',
 							read.problem ?? '',
 							'',
-							Boolean.match(read.retry, {
-								onFalse: Function.constUndefined,
-								onTrue: () => options.screen.retry(bordered('Retry'), 'buttonPress')
-							})
+							read.retry ? options.screen.retry(bordered('Retry'), 'buttonPress') : undefined
 						)
 					)
 				]

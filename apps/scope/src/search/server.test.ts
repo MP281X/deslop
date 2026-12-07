@@ -2,7 +2,7 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, Effect, Function, Layer, Option, Schema, String, pipe} from 'effect'
+import {Array, Effect, Function, Layer, Option, Schema, String} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -15,8 +15,7 @@ import {SpanId, TraceId} from '#telemetry/contract.ts'
 import {Telemetry} from '#telemetry/server.ts'
 
 // Each test builds its own database, so no case sees another's rows or clock.
-const layer = pipe(
-	Layer.mergeAll(Ingestion.layer, Search.layer),
+const layer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
 	Layer.provideMerge(Telemetry.layer),
 	Layer.provide(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
 	Layer.provide(NodeCrypto.layer)
@@ -73,13 +72,13 @@ it.layer(layer)(test =>
 	)
 )
 
-function operationSpan(index: number, name: string, failed: boolean = false) {
+function operationSpan(index: number, name: string, options: {readonly failed: boolean}) {
 	return {
 		endTimeUnixNano: `${index * 10_000_000}`,
 		name,
 		spanId: '1111111111111111',
 		startTimeUnixNano: '0',
-		status: {code: Boolean.match(failed, {onFalse: Function.constant(1), onTrue: Function.constant(2)})},
+		status: {code: options.failed ? 2 : 1},
 		traceId: String.padStart(index.toString(16), 32, '0')
 	}
 }
@@ -90,7 +89,7 @@ it.layer(layer)(test =>
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const search = yield* Search
-			const retained = operationSpan(1, 'kept')
+			const retained = operationSpan(1, 'kept', {failed: false})
 			yield* ingestion.ingestTraces(yield* serverExport('scope-proof', [retained]), 'identified')
 			const id = TraceId.make(retained.traceId)
 			const span = Option.some({spanId: SpanId.make('9999999999999999'), traceId: id})
@@ -111,11 +110,18 @@ it.layer(layer)(test =>
 			const ingestion = yield* Ingestion
 			const search = yield* Search
 			for (const sender of [
-				{service: '@deslop/alpha-server', spans: [operationSpan(1, 'task', true), operationSpan(2, 'work')]},
-				{service: 'alpha', spans: [operationSpan(3, 'task')]},
+				{
+					service: '@deslop/alpha-server',
+					spans: [operationSpan(1, 'task', {failed: true}), operationSpan(2, 'work', {failed: false})]
+				},
+				{service: 'alpha', spans: [operationSpan(3, 'task', {failed: false})]},
 				{
 					service: 'zulu',
-					spans: [operationSpan(4, 'task'), operationSpan(5, 'other', true), operationSpan(6, 'other', true)]
+					spans: [
+						operationSpan(4, 'task', {failed: false}),
+						operationSpan(5, 'other', {failed: true}),
+						operationSpan(6, 'other', {failed: true})
+					]
 				}
 			]) {
 				yield* ingestion.ingestTraces(yield* serverExport(sender.service, sender.spans), 'identified')

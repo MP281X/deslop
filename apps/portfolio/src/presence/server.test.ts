@@ -7,12 +7,12 @@ import {
 	Effect,
 	Fiber,
 	Layer,
+	Number,
 	Option,
 	Ref,
 	Stream,
 	String,
-	SubscriptionRef,
-	pipe
+	SubscriptionRef
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
@@ -46,12 +46,11 @@ const tab = Effect.fnUntraced(function* (presence: typeof Presence.Service, key:
 	const read = yield* Ref.make(0)
 
 	return {
-		fiber: yield* pipe(
-			presence.join({color: '#da702c', key, name: `tab-${connection}`}, connection),
+		fiber: yield* presence.join({color: '#da702c', key, name: `tab-${connection}`}, connection).pipe(
 			Stream.runForEach(
 				Effect.fnUntraced(function* (scene) {
 					yield* SubscriptionRef.set(seen, Option.some(scene))
-					yield* Ref.update(read, count => count + 1)
+					yield* Ref.update(read, Number.increment)
 					yield* Deferred.succeed(ready, scene)
 				})
 			),
@@ -61,8 +60,7 @@ const tab = Effect.fnUntraced(function* (presence: typeof Presence.Service, key:
 		own: (yield* Deferred.await(ready)).own,
 		read,
 		until: Effect.fnUntraced(function* (predicate: (scene: Scene) => boolean) {
-			return yield* pipe(
-				SubscriptionRef.changes(seen),
+			return yield* SubscriptionRef.changes(seen).pipe(
 				Stream.filter(Option.exists(predicate)),
 				Stream.runHead,
 				Effect.flatMap(Effect.fromOption),

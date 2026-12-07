@@ -46,11 +46,11 @@ export class Inventory extends Context.Service<
 			{readonly readings: readonly {app: AppId; process: Process}[]; readonly time: DateTime.Utc},
 			DeployError
 		>
-		readonly refresh: Effect.Effect<void>
-		readonly ensureFresh: Effect.Effect<void>
 		readonly changes: Stream.Stream<Snapshot>
+		readonly ensureFresh: Effect.Effect<void>
 		readonly logs: (input: AppRequest, admin: Admin) => Stream.Stream<string, DeployError>
 		readonly portOwnership: Effect.Effect<PortSources, DeployError>
+		readonly refresh: Effect.Effect<void>
 		readonly restart: (input: AppRequest, admin: Admin) => Effect.Effect<void, DeployError>
 		readonly restarts: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<readonly DateTime.Utc[], DeployError>
 		readonly snapshot: Effect.Effect<Snapshot>
@@ -82,16 +82,14 @@ export class Inventory extends Context.Service<
 			})
 			const listeners = yield* makeListeners(command, fs, http, uid)
 			// This machine's processes from /proc, each owned by its cgroup, and its systemd units, containers and listeners.
-			const processTable = pipe(
-				processes(processOwner),
+			const processTable = processes(processOwner).pipe(
 				Effect.provideService(FileSystem.FileSystem, fs),
 				Effect.mapError(cause => DeployError.make({cause, message: 'The processes could not be read.'}))
 			)
 			const previousAppProcesses = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
 			// The metrics sampler only labels managed apps' processes and doesn't refresh the inventory.
 			const appProcesses = Effect.gen(function* () {
-				const current = yield* pipe(
-					processes(cgroup => ownedProcess(uid, cgroup)),
+				const current = yield* processes(cgroup => ownedProcess(uid, cgroup)).pipe(
 					Effect.provideService(FileSystem.FileSystem, fs),
 					Effect.timeout(Duration.seconds(3)),
 					Effect.mapError(cause => DeployError.make({cause, message: 'The app processes could not be read.'}))
@@ -113,8 +111,10 @@ export class Inventory extends Context.Service<
 				}
 			})
 			// Ownership never consults a last-known display snapshot.
-			const portOwnership = pipe(
-				Effect.all({containers: dockerSource(command), listeners: listeners.withoutProbes}, {concurrency: 'unbounded'}),
+			const portOwnership = Effect.all(
+				{containers: dockerSource(command), listeners: listeners.withoutProbes},
+				{concurrency: 'unbounded'}
+			).pipe(
 				Effect.mapError(cause =>
 					DeployError.make({cause, message: 'Docker bindings or listening ports could not be read'})
 				),
@@ -122,8 +122,7 @@ export class Inventory extends Context.Service<
 			)
 			const settled = yield* Ref.make<Readonly<Record<string, InventoryItem[]>>>({})
 			const machineSources = inventorySources(command, listeners.withProbes, settled)
-			const measuredProcesses = pipe(
-				processTable,
+			const measuredProcesses = processTable.pipe(
 				Effect.flatMap(current =>
 					Ref.modify(processState, previous => {
 						const next = processReadings(current, previous)
@@ -177,8 +176,7 @@ export class Inventory extends Context.Service<
 				ensureFresh,
 				logs: input =>
 					Stream.unwrap(
-						pipe(
-							requireOwnedUnit(input),
+						requireOwnedUnit(input).pipe(
 							Effect.flatMap(unit => followLogs(command, spawner, unit)),
 							Effect.withSpan('Inventory.logs')
 						)
@@ -220,15 +218,13 @@ export function watchInventory(
 	exposureChanges: Stream.Stream<unknown>
 ) {
 	// The canonical snapshot emits only when refreshed; the sampler belongs to the subscribed view.
-	return pipe(
-		Stream.merge(
-			inventory.changes,
-			pipe(
-				exposureChanges,
-				Stream.drop(1),
-				Stream.mapEffect(() => inventory.snapshot)
-			)
-		),
+	return Stream.merge(
+		inventory.changes,
+		exposureChanges.pipe(
+			Stream.drop(1),
+			Stream.mapEffect(() => inventory.snapshot)
+		)
+	).pipe(
 		Stream.mapEffect(view),
 		Stream.drainFork(Stream.fromEffectSchedule(inventory.ensureFresh, Schedule.spaced(Duration.seconds(5)))),
 		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})

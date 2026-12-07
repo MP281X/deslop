@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -31,9 +31,9 @@ export function exposureInput(dialog: ExposeDialog) {
 }
 
 // The menu that picks who can reach the port.
-export function reachAction(dialog: ExposeDialog, pending: boolean) {
+export function reachAction(dialog: ExposeDialog, state: {readonly pending: boolean}) {
 	return {
-		disabled: pending,
+		disabled: state.pending,
 		id: 'reach',
 		label: 'Who can reach the port',
 		menu: Array.map(reachKinds(dialog.port), kind => ({
@@ -48,26 +48,25 @@ export function reachAction(dialog: ExposeDialog, pending: boolean) {
 export function exposeSheet(
 	inventory: InventoryRead,
 	dialog: ExposeDialog,
-	pending: boolean,
+	state: {readonly pending: boolean},
 	toolbar: readonly ToolbarAction[]
 ) {
 	const input = exposureInput(dialog)
 	// Where the sheet would publish the port: the machine's tailnet name and the port, or the app's own name on its Auth domain.
-	const address = Boolean.match(dialog.kind === 'public', {
-		onFalse: () =>
-			pipe(
-				AsyncResult.value(inventory),
-				Option.flatMap(machineHost),
-				Option.map(host => `https://${host}:${input.port}`)
-			),
-		onTrue: () => Option.map(dialog.port.publicHost, host => `https://${host}`)
-	})
+	const address =
+		dialog.kind === 'public'
+			? Option.map(dialog.port.publicHost, host => `https://${host}`)
+			: pipe(
+					AsyncResult.value(inventory),
+					Option.flatMap(machineHost),
+					Option.map(host => `https://${host}:${input.port}`)
+				)
 	return {
 		...dialog,
-		disabled: pending || Option.isNone(address) || !Schema.is(ReachInput)(input),
+		disabled: state.pending || Option.isNone(address) || !Schema.is(ReachInput)(input),
 		kinds: reachKinds(dialog.port),
 		label: `Expose ${Option.getOrElse(dialog.port.process, () => dialog.port.name)}`,
-		pending,
+		pending: state.pending,
 		subtitle: `Port ${input.port} · ${String.capitalize(dialog.kind)}`,
 		text: Option.getOrElse(address, Function.constant('No tailnet address')),
 		toolbar

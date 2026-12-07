@@ -1,4 +1,4 @@
-import {Array, Boolean, Option, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -43,10 +43,7 @@ export function serverDetail(host: Html.H<never>, screen: GatewayScreen, ui: Web
 		Option.match({
 			onNone: () => {
 				if (screen.servers.rows === undefined) {
-					return Boolean.match(screen.servers.problem === undefined, {
-						onFalse: Array.empty,
-						onTrue: () => [ui.message(host, 'Loading server…', [])]
-					})
+					return screen.servers.problem === undefined ? [ui.message(host, 'Loading server…', [])] : Array.empty()
 				}
 				return [ui.empty(host, {line: 'No longer connected', mark: ''})]
 			},

@@ -1,7 +1,6 @@
 import type {Cause, Equivalence} from 'effect'
 import {
 	Array,
-	Boolean,
 	Cache,
 	Context,
 	DateTime,
@@ -24,7 +23,7 @@ import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {liveRead} from '@deslop/runtime/shared/live-read'
-import {TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
+import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {
 	AppName,
@@ -36,8 +35,7 @@ import {
 	Span,
 	TelemetryError,
 	TraceDetail,
-	appName,
-	rangeStart
+	appName
 } from './contract.ts'
 import {diagnosticReads, UNAVAILABLE} from './diagnostics.ts'
 import {migrations} from './migrations.ts'
@@ -178,17 +176,16 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 
 			const query = {
 				apps: Record.fromIterableWith(services, row => [row.service, appName(row.service)]),
-				cutoff: rangeStart(range, now),
+				cutoff: DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range]),
 				name,
 				settledBefore
 			}
 			const selection = pick(yield* listOperationCounts(query))
 
 			const tracesByOperation = pipe(
-				yield* Boolean.match(Array.isReadonlyArrayNonEmpty(selection.items), {
-					onFalse: () => Effect.succeed([]),
-					onTrue: () => listKeptTraces({...query, picked: selection.items})
-				}),
+				yield* Array.isReadonlyArrayNonEmpty(selection.items)
+					? listKeptTraces({...query, picked: selection.items})
+					: Effect.succeed([]),
 				Array.map(row => ({
 					key: operationKey(row),
 					trace: {
@@ -231,9 +228,9 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			`
 		})
 		// The range as 60 slots of every app and of the busiest operations: those with the most failures first, ties by runs.
-		const readActivity = Effect.fn('Telemetry.readActivity')(function* (range: TimeFrame) {
+		const readActivity = Effect.fnUntraced(function* (range: TimeFrame) {
 			const now = yield* DateTime.now
-			const slot = Duration.toMillis(timeFrameDuration(range)) / SLOTS
+			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
 			const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (SLOTS - 1)
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
 			const query = {
@@ -309,38 +306,33 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			// Moments the read changes by itself, such as a slot of the range passing.
 			wakes: Stream.Stream<void> = Stream.empty
 		) {
-			return pipe(
-				// liveRead owns buffering and the cooldown; the shared stream replays its latest answer.
-				Stream.merge(
-					sql.reactive(['telemetry'], Effect.void),
-					pipe(
-						Effect.gen(function* () {
-							const now = yield* DateTime.now
-							const next = yield* listChanges({
-								cutoff: rangeStart(range, now),
-								settledBefore: DateTime.subtractDuration(now, Duration.minutes(1))
-							})
-							const deadlines = Array.getSomes([
-								Option.map(next.oldest, DateTime.addDuration(timeFrameDuration(range))),
-								Option.map(next.unsettled, DateTime.addDuration(Duration.minutes(1)))
-							])
-							if (!Array.isReadonlyArrayNonEmpty(deadlines)) {
-								yield* Effect.sleep(Duration.minutes(1))
-								return false
-							}
-							const at = Array.min(deadlines, DateTime.Order)
-							const wait = pipe(
-								DateTime.distance(now, at),
-								Duration.sum(Duration.millis(1)),
-								Duration.min(Duration.minutes(1))
-							)
-							yield* Effect.sleep(wait)
-							return DateTime.isLessThanOrEqualTo(at, DateTime.addDuration(now, wait))
-						}),
-						Stream.fromEffectRepeat,
-						Stream.filter(Function.identity)
+			return Stream.merge(
+				sql.reactive(['telemetry'], Effect.void),
+				Effect.gen(function* () {
+					const now = yield* DateTime.now
+					const next = yield* listChanges({
+						cutoff: DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range]),
+						settledBefore: DateTime.subtractDuration(now, Duration.minutes(1))
+					})
+					const deadlines = Array.getSomes([
+						Option.map(next.oldest, DateTime.addDuration(TIME_FRAME_DURATIONS[range])),
+						Option.map(next.unsettled, DateTime.addDuration(Duration.minutes(1)))
+					])
+					if (!Array.isReadonlyArrayNonEmpty(deadlines)) {
+						yield* Effect.sleep(Duration.minutes(1))
+						return false
+					}
+					const at = Array.min(deadlines, DateTime.Order)
+					const wait = pipe(
+						DateTime.distance(now, at),
+						Duration.sum(Duration.millis(1)),
+						Duration.min(Duration.minutes(1))
 					)
-				),
+					yield* Effect.sleep(wait)
+					return DateTime.isLessThanOrEqualTo(at, DateTime.addDuration(now, wait))
+				}).pipe(Stream.fromEffectRepeat, Stream.filter(Function.identity))
+			).pipe(
+				// liveRead owns buffering and the cooldown; the shared stream replays its latest answer.
 				Stream.merge(wakes),
 				liveRead(read),
 				Stream.changesWith(same),
@@ -371,7 +363,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					// The 60 slots move on as each one passes, though nothing was written.
 					Stream.fromEffectRepeat(
 						Effect.gen(function* () {
-							const slot = Duration.toMillis(timeFrameDuration(range)) / SLOTS
+							const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
 							yield* Effect.sleep(Duration.millis(slot - (DateTime.toEpochMillis(yield* DateTime.now) % slot) + 1))
 						})
 					)

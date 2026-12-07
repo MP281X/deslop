@@ -11,7 +11,6 @@ export const noBarrelModule = defineRule({
 		},
 		ExportNamedDeclaration: node => {
 			if (node.source === null) {
-				if (Array.contains(context.options, 'public-entry')) return
 				for (const specifier of node.specifiers) {
 					if (
 						specifier.local.type === 'Identifier' &&
@@ -33,10 +32,15 @@ export const noBarrelModule = defineRule({
 	meta: {
 		docs: {
 			examples: {
-				accepted: [{'sample.ts': 'export function remaining(limit: number, used: number) { return limit - used }'}]
+				accepted: [{'sample.ts': 'export function remaining(limit: number, used: number) { return limit - used }'}],
+				rejected: [
+					{
+						'remaining.ts': `export function remaining(limit: number, used: number) { return limit - used }`,
+						'sample.ts': `export {remaining} from './remaining.ts'`
+					}
+				]
 			}
 		},
-		schema: [{enum: ['public-entry']}],
 		type: 'problem'
 	}
 })

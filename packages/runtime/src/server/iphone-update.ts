@@ -8,7 +8,7 @@ import {failureOptions} from '#shared/auth.ts'
 import {IPHONE_EXPORT_DIRECTORY, IPhoneExport} from '#shared/iphone-export.ts'
 import {IPHONE_UPDATE_PATH} from '#shared/iphone-update-path.ts'
 
-export const registerIPhoneUpdates = Effect.fnUntraced(function* (
+export const registerIPhoneUpdates = Effect.fn('IphoneUpdate.registerIPhoneUpdates')(function* (
 	router: HttpRouter.HttpRouter,
 	auth: Auth['Service'],
 	origin: string

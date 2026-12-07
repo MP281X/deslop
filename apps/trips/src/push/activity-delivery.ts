@@ -12,7 +12,7 @@ const Channel = Schema.Struct({bundle: Schema.String, channel: Schema.String})
 // This is the same outcome as a gone channel for the activity and retirement workers: no push, and nothing to retry.
 const retired = ApnsAnswer.cases.ChannelGone.make({channel: Option.none(), reason: Option.none(), status: 410})
 
-export const activityDelivery = Effect.fnUntraced(function* (
+export const activityDelivery = Effect.fn('ActivityDelivery.activityDelivery')(function* (
 	apns: Apns['Service'],
 	prune: Effect.Effect<void, SqlError.SqlError | Schema.SchemaError>
 ) {
@@ -51,8 +51,9 @@ export const activityDelivery = Effect.fnUntraced(function* (
 			yield* prune
 			return Option.isSome(yield* lookup)
 		},
-		// oxlint-disable-next-line @deslop/coding-standards/recover-named-failures -- The SQL failure can carry the device token.
-		Effect.mapError(() => ApnsError.make({message: 'Live Activity targets could not be read.'}))
+		Effect.mapError(cause =>
+			ApnsError.make({cause: Option.some(cause), message: 'Live Activity targets could not be read.'})
+		)
 	)
 
 	return Apns.of({

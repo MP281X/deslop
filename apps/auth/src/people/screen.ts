@@ -1,13 +1,14 @@
-import {Array, Boolean, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Option, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {RowData, SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import type {SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import type {RowData} from '@deslop/components/row'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId} from '@deslop/runtime/shared/auth'
-import {ageOf, monthOf} from '@deslop/runtime/shared/format'
+import {ageOf, inZone} from '@deslop/runtime/shared/format'
 
 import {AuthReadFailure, Reader, readValue} from '#reads'
 
@@ -57,24 +58,24 @@ export const Mark = Schema.TaggedUnion({
 
 // A row, its mark and, for a person waiting to join, the answers to their request.
 export type AuthRow = {
-	item: RowData
-	mark: Mark
-	session?: SessionLabel
 	answers?: readonly AdmissionItem[]
 	current?: boolean
+	item: RowData
+	mark: Mark
 	// Its answer is on its way: the row shows progress and takes no more.
 	pending?: boolean
+	session?: SessionLabel
 }
 
 // A titled card of entries, or an untitled one.
-export type Group = {title: string; entries: readonly Entry[]}
+export type Group = {entries: readonly Entry[]; title: string}
 
 // What a detail pane holds: the person's headline, its cards and the notices below them.
-export type Detail = {person?: AuthRow; groups: readonly Group[]; notes: readonly Entry[]}
+export type Detail = {groups: readonly Group[]; notes: readonly Entry[]; person?: AuthRow}
 
 // Until the first read settles, a person not yet known shows no placeholder cards.
-export function withoutColdPlaceholders(detail: Detail, cold: boolean): Detail {
-	if (!cold || detail.person !== undefined) return detail
+export function withoutColdPlaceholders(detail: Detail, options: {readonly cold: boolean}): Detail {
+	if (!options.cold || detail.person !== undefined) return detail
 	return {
 		...detail,
 		groups: Array.filter(detail.groups, card => Array.some(card.entries, entry => entry.kind !== 'skeleton'))
@@ -84,10 +85,10 @@ export function withoutColdPlaceholders(detail: Detail, cold: boolean): Detail {
 export type RetryTarget = typeof RetryTarget.Type
 const RetryTarget = Schema.Union([Reader, Schema.Literal('sign-out')])
 
-export type Notice = {kind: 'notice'; text: string; retry?: RetryTarget}
+export type Notice = {kind: 'notice'; retry?: RetryTarget; text: string}
 export type Entry =
 	| {kind: 'row'; row: AuthRow}
-	| {kind: 'skeleton'; id: string}
+	| {id: string; kind: 'skeleton'}
 	| {kind: 'empty'; text: string}
 	| Notice
 
@@ -97,11 +98,6 @@ export function empty(text: string) {
 
 export function notice(text: string, retry?: RetryTarget) {
 	return {kind: 'notice', text, ...(retry !== undefined && {retry})} satisfies Notice
-}
-
-export function admissionError(error: unknown) {
-	if (Predicate.hasProperty(error, 'message') && String.isString(error.message)) return error.message
-	return 'Couldn’t answer the access request'
 }
 
 function admissionNotice(id: UserId, source: AdmissionSource, admission?: Admission) {
@@ -145,17 +141,10 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 			id: person.id,
 			line: lineOf([
 				username,
-				pipe(
-					person.id,
-					String.startsWith('github:'),
-					Boolean.match({onFalse: Function.constant('Tailnet'), onTrue: Function.constant('GitHub')})
-				),
+				String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet',
 				person.role === 'Admin' && 'admin'
 			]),
-			problem: Boolean.match(waiting, {
-				onFalse: Function.constUndefined,
-				onTrue: () => ({reason: lineOf([username, 'Waiting for approval']), status: 'warning' as const})
-			}),
+			problem: waiting ? {reason: lineOf([username, 'Waiting for approval']), status: 'warning' as const} : undefined,
 			title: Option.getOrElse(person.fullName, () => person.name),
 			trailing: Option.getOrUndefined(
 				Option.flatMap(Option.fromUndefinedOr(membership), member => {
@@ -166,15 +155,15 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 							Option.map(at => ageOf(at, now))
 						)
 					}
-					return Option.map(member.since, monthOf)
+					return Option.map(member.since, at => inZone(at, 'month'))
 				})
 			)
 		},
 		mark: Mark.cases.Avatar.make({
 			initial: String.toUpperCase(String.slice(person.name, 0, 1)),
 			url: pipe(
-				String.match(person.id, /^github:([1-9]\d*)$/u),
-				Option.map(id => `https://avatars.githubusercontent.com/u/${id[1]}?s=96`),
+				String.match(person.id, /^github:(?<user>[1-9]\d*)$/u),
+				Option.map(match => `https://avatars.githubusercontent.com/u/${match.groups?.['user']}?s=96`),
 				Option.getOrUndefined
 			)
 		})
@@ -184,19 +173,28 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 export type AdmissionItem = ToolbarMenuItem & {symbol: SymbolName}
 
 // Each ID names the person it answers, so a row's menu and the detail's buttons run the same way.
-function admissionItems(person: Account, pending: boolean) {
+function admissionItems(person: Account, options: {readonly pending: boolean}) {
 	return [
-		{destructive: true, disabled: pending, id: `deny:${person.id}`, label: `Deny @${person.name}`, symbol: 'xmark'},
-		{disabled: pending, id: `approve:${person.id}`, label: `Approve @${person.name}`, symbol: 'checkmark'}
+		{
+			destructive: true,
+			disabled: options.pending,
+			id: `deny:${person.id}`,
+			label: `Deny @${person.name}`,
+			symbol: 'xmark'
+		},
+		{disabled: options.pending, id: `approve:${person.id}`, label: `Approve @${person.name}`, symbol: 'checkmark'}
 	] satisfies readonly AdmissionItem[]
 }
 
 export function admissionOf(id: string) {
 	return pipe(
 		id,
-		String.match(/^(approve|deny):(.+)$/u),
+		String.match(/^(?<decision>approve|deny):(?<user>.+)$/u),
 		Option.flatMap(found =>
-			Option.map(Schema.decodeUnknownOption(UserId)(found[2]), user => ({allow: found[1] === 'approve', id: user}))
+			Option.map(Schema.decodeUnknownOption(UserId)(found.groups?.['user']), user => ({
+				allow: found.groups?.['decision'] === 'approve',
+				id: user
+			}))
 		)
 	)
 }
@@ -220,20 +218,15 @@ export function peopleGroups(
 	admission?: Admission
 ): readonly Group[] {
 	return Option.match(readValue(people), {
-		onNone: () =>
-			Boolean.match(Array.isReadonlyArrayEmpty(notices), {onFalse: () => [group('', notices)], onTrue: () => []}),
+		onNone: () => (Array.isReadonlyArrayEmpty(notices) ? [] : [group('', notices)]),
 		onSome: rows => {
 			if (Array.isReadonlyArrayEmpty(rows)) return [group('', [empty('No people'), ...notices])]
 			return [
 				group('', [
 					...Array.flatMap(rows, person => {
-						const made = personRow(
-							Boolean.match(person.id === viewer.id, {onFalse: () => person, onTrue: () => viewer}),
-							person,
-							now
-						)
+						const made = personRow(person.id === viewer.id ? viewer : person, person, now)
 						if (person.role !== 'Waiting') return [row(made)]
-						const entry = row({...made, answers: admissionItems(person, admission?.pending === true)})
+						const entry = row({...made, answers: admissionItems(person, {pending: admission?.pending === true})})
 						const failure = admissionNotice(person.id, 'row', admission)
 						if (failure === undefined) return [entry]
 						return [entry, failure]
@@ -283,13 +276,9 @@ export function personDetail(
 		return {actions: [], detail: {groups: [], notes: [notice('Person not found'), ...tail.signOut]}}
 	}
 	const waiting = person.role === 'Waiting'
-	const actions = Boolean.match(waiting, {
-		onFalse: () => [],
-		onTrue: () => admissionItems(person, admission?.pending === true)
-	})
+	const actions = waiting ? admissionItems(person, {pending: admission?.pending === true}) : []
 	const notes = Option.match(Option.fromUndefinedOr(admissionNotice(id, 'detail', admission)), {
-		onNone: () =>
-			Boolean.match(waiting, {onFalse: () => [notice('Only your browser sessions are visible')], onTrue: Array.empty}),
+		onNone: () => (waiting ? Array.empty() : [notice('Only your browser sessions are visible')]),
 		onSome: Array.of
 	})
 	return {

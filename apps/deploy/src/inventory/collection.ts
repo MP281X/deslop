@@ -1,4 +1,4 @@
-import {Duration, Ref, Array, Boolean, Effect, Function, Number, Option, Record, Schema, String, pipe} from 'effect'
+import {Duration, Ref, Array, Effect, Function, Number, Option, Record, Schema, String, pipe} from 'effect'
 
 import {ExposureName, InventoryItem, ItemId} from './contract.ts'
 import {dockerSource} from './docker.ts'
@@ -12,8 +12,7 @@ function collect<E extends {readonly message: string}, R>(
 	effect: Effect.Effect<InventoryItem[], E, R>,
 	settled: Ref.Ref<Readonly<Record<string, InventoryItem[]>>>
 ) {
-	return pipe(
-		effect,
+	return effect.pipe(
 		Effect.timeout(Duration.seconds(10)),
 		Effect.withSpan('Inventory.collect', {attributes: {source: name}}),
 		Effect.matchEffect({
@@ -36,15 +35,14 @@ export function inventorySources(
 	settled: Ref.Ref<Readonly<Record<string, InventoryItem[]>>>
 ) {
 	return [
-		collect('User services', units(command, false), settled),
-		collect('System services', units(command, true), settled),
+		collect('User services', units(command, 'user'), settled),
+		collect('System services', units(command, 'system'), settled),
 		collect('Docker', dockerSource(command), settled),
 		collect('Listening ports', listeners, settled),
 
 		collect(
 			'Tailnet',
-			pipe(
-				command('tailscale', ['status', '--json']),
+			command('tailscale', ['status', '--json']).pipe(
 				Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(TailnetStatus))),
 				Effect.map(status =>
 					Array.map(Option.toArray(status.Self), peer =>
@@ -55,10 +53,7 @@ export function inventorySources(
 							kind: 'peer',
 							name: peer.HostName,
 							self: Option.some(true),
-							state: Boolean.match(peer.Online, {
-								onFalse: Function.constant('offline'),
-								onTrue: Function.constant('online')
-							}),
+							state: peer.Online ? 'online' : 'offline',
 							url: Option.none()
 						})
 					)
@@ -68,8 +63,7 @@ export function inventorySources(
 		),
 		collect(
 			'Tailscale Serve',
-			pipe(
-				command('tailscale', ['serve', 'status', '--json']),
+			command('tailscale', ['serve', 'status', '--json']).pipe(
 				Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Serve))),
 				Effect.map(status => {
 					const grants = Option.getOrUndefined(status.AllowFunnel)
@@ -79,22 +73,16 @@ export function inventorySources(
 						Array.map(entry => {
 							const allowed = grants?.[entry.site] === true
 							return InventoryItem.make({
-								detail: `${Boolean.match(allowed, {
-									onFalse: Function.constant('tailnet'),
-									onTrue: Function.constant('Funnel permitted (public)')
-								})} → ${Option.getOrElse(entry.handler[1].Proxy, Function.constant('non-proxy handler'))}`,
-								health: Boolean.match(allowed, {
-									onFalse: Function.constant('quiet' as const),
-									onTrue: Function.constant('warning' as const)
-								}),
+								detail: `${allowed ? 'Funnel permitted (public)' : 'tailnet'} → ${Option.getOrElse(entry.handler[1].Proxy, Function.constant('non-proxy handler'))}`,
+								health: allowed ? ('warning' as const) : ('quiet' as const),
 								id: ItemId.make(`tailscale:${entry.site}:${entry.handler[0]}`),
 								kind: 'exposure',
 								name: ExposureName.make(`${entry.site}${entry.handler[0]}`),
 								owned: Option.some(false),
 								port: pipe(
 									entry.handler[1].Proxy,
-									Option.flatMap(String.match(/^http:\/\/(?:127\.0\.0\.1|localhost):([0-9]+)/u)),
-									Option.flatMap(match => Number.parse(match[1] ?? ''))
+									Option.flatMap(String.match(/^http:\/\/(?:127\.0\.0\.1|localhost):(?<port>[0-9]+)/u)),
+									Option.flatMap(match => Number.parse(match.groups?.['port'] ?? ''))
 								),
 								publicAccess: Option.some(allowed),
 								state: 'observed',

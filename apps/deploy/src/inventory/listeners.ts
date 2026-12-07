@@ -1,5 +1,5 @@
 import type {FileSystem} from 'effect'
-import {Array, Boolean, Cache, Duration, Effect, Exit, Function, HashMap, Option, String, pipe} from 'effect'
+import {Array, Cache, Duration, Effect, Exit, Function, HashMap, Option, String, pipe} from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpTraceContext} from 'effect/http'
 
@@ -24,8 +24,7 @@ const makeProbe = Effect.fnUntraced(function* (http: HttpClient.HttpClient) {
 	function head(port: number) {
 		return Effect.flatMap(
 			Effect.useSpan('Deploy.probe', {root: true, sampled: false}, span =>
-				pipe(
-					http.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}),
+				http.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}).pipe(
 					Effect.map(value => ({
 						http: true,
 						ui:
@@ -51,11 +50,7 @@ const makeProbe = Effect.fnUntraced(function* (http: HttpClient.HttpClient) {
 	// A process that keeps its PID can still change what it serves, so an answer is asked again after ten minutes.
 	const probes = yield* Cache.makeWith((key: readonly [number, string]) => head(key[0]), {
 		capacity: 1024,
-		timeToLive: exit =>
-			Boolean.match(Exit.isSuccess(exit) && Option.isSome(exit.value), {
-				onFalse: () => Duration.seconds(5),
-				onTrue: () => Duration.minutes(10)
-			})
+		timeToLive: exit => (Exit.isSuccess(exit) && Option.isSome(exit.value) ? Duration.minutes(10) : Duration.seconds(5))
 	})
 	return function probe(port: number, identity: string) {
 		// Without a readable start time a reused PID cannot be distinguished, so do not cache it.
@@ -123,36 +118,30 @@ export function makeListeners(command: Command, fs: FileSystem.FileSystem, http:
 				Array.dedupeWith((left, right) => left.pid === right.pid),
 				Effect.forEach(
 					process =>
-						pipe(
-							Effect.gen(function* () {
-								const start = yield* socketStart(fs, process.pid)
-								const cgroup = yield* fs.readFileString(`/proc/${process.pid}/cgroup`)
-								const cwd = yield* pipe(
-									process.name,
-									String.startsWith('node'),
-									Boolean.match({
-										onFalse: () => Effect.succeedNone,
-										onTrue: () => Effect.option(fs.readLink(`/proc/${process.pid}/cwd`))
-									})
-								)
-								const unit = socketUnit(cgroup)
-								const executable = yield* Effect.option(fs.readLink(`/proc/${process.pid}/exe`))
-								if (!String.startsWith(cgroup, '0::') || start !== (yield* socketStart(fs, process.pid))) {
-									return UNREADABLE_SOCKET_PROCESS
-								}
-								const stamp = `${process.pid}:${start}`
+						Effect.gen(function* () {
+							const start = yield* socketStart(fs, process.pid)
+							const cgroup = yield* fs.readFileString(`/proc/${process.pid}/cgroup`)
+							const cwd = yield* String.startsWith(process.name, 'node')
+								? Effect.option(fs.readLink(`/proc/${process.pid}/cwd`))
+								: Effect.succeedNone
+							const unit = socketUnit(cgroup)
+							const executable = yield* Effect.option(fs.readLink(`/proc/${process.pid}/exe`))
+							if (!String.startsWith(cgroup, '0::') || start !== (yield* socketStart(fs, process.pid))) {
+								return UNREADABLE_SOCKET_PROCESS
+							}
+							const stamp = `${process.pid}:${start}`
 
-								const owned = Option.getOrUndefined(unit)
-								if (owned === undefined) {
-									const path = Option.getOrUndefined(executable)
-									if (path === undefined) return {cwd, executable, identity: Option.none(), unit}
-									return {cwd, executable, identity: Option.some({owner: `process:${path}:${stamp}`, stamp}), unit}
-								}
-								if (owned.scope === 'user' && !String.includes(cgroup, `/user@${uid}.service/`)) {
-									return {cwd, executable, identity: Option.none(), unit}
-								}
-								return {cwd, executable, identity: Option.some({owner: `${owned.scope}:${owned.unit}`, stamp}), unit}
-							}),
+							const owned = Option.getOrUndefined(unit)
+							if (owned === undefined) {
+								const path = Option.getOrUndefined(executable)
+								if (path === undefined) return {cwd, executable, identity: Option.none(), unit}
+								return {cwd, executable, identity: Option.some({owner: `process:${path}:${stamp}`, stamp}), unit}
+							}
+							if (owned.scope === 'user' && !String.includes(cgroup, `/user@${uid}.service/`)) {
+								return {cwd, executable, identity: Option.none(), unit}
+							}
+							return {cwd, executable, identity: Option.some({owner: `${owned.scope}:${owned.unit}`, stamp}), unit}
+						}).pipe(
 							Effect.option,
 							Effect.map(
 								found => [process.pid, Option.getOrElse(found, Function.constant(UNREADABLE_SOCKET_PROCESS))] as const
@@ -171,21 +160,19 @@ export function makeListeners(command: Command, fs: FileSystem.FileSystem, http:
 					const origin = pipe(origins, Array.head, Option.getOrElse(Function.constant(UNREADABLE_SOCKET_PROCESS)))
 					const process = pipe(
 						origin.cwd,
-						Option.flatMap(String.match(/\/apps\/([^/]+)(?:\/|$)/u)),
-						Option.flatMap(match => Array.get(match, 1)),
+						Option.flatMap(String.match(/\/apps\/(?<app>[^/]+)(?:\/|$)/u)),
+						Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['app'])),
 						Option.orElse(() => {
 							if (Option.isNone(origin.executable)) return Option.none()
 							return Option.some(executableLabel(origin.executable).name)
 						})
 					)
-					const response = yield* Boolean.match(probeSocket(socket, Option.getOrElse(process, Function.constant(''))), {
-						onFalse: () => Effect.succeedNone,
-						onTrue: () =>
-							probe(
+					const response = yield* probeSocket(socket, Option.getOrElse(process, Function.constant('')))
+						? probe(
 								socket.port,
 								Option.match(origin.identity, {onNone: Function.constant(''), onSome: value => value.stamp})
 							)
-					})
+						: Effect.succeedNone
 					return {
 						identities: Array.map(origins, entry => entry.identity),
 						item: InventoryItem.make({

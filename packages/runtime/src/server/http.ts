@@ -1,4 +1,4 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- NodeHttpServer requires the native server constructor at the application boundary.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- NodeHttpServer takes Node's own server constructor.
 import {createServer} from 'node:http'
 import {fileURLToPath} from 'node:url'
 
@@ -6,7 +6,7 @@ import {NodeHttpServer} from '@effect/platform-node'
 
 import {Array, ByteSize, Config, Effect, FileSystem, Layer, Option, Path, Predicate, Result, String, pipe} from 'effect'
 
-import {McpProtocol, McpServer} from 'effect/ai'
+import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
 import type {Toolkit} from 'effect/ai'
 import {
 	Headers,
@@ -26,7 +26,7 @@ import {Auth, HttpAuth, clientAddress, localAuth} from '#server/auth.ts'
 import {registerIPhoneUpdates} from '#server/iphone-update.ts'
 import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {appName, packageMetadata} from '#server/package.ts'
-import {recordRpcContracts, recordToolContracts} from '#server/probe.ts'
+import {recordRpcContracts, recordToolContracts} from '#server/probe-capture.ts'
 import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import {RpcStream, layerRpcStream} from '#shared/rpc.ts'
 import {
@@ -161,14 +161,13 @@ export const layerRoutes = HttpRouter.use(router =>
 					target.search = new URLSearchParams({
 						next: new URL(request.url, canonical).searchParams.get('next') ?? canonical
 					}).toString()
-					const result = yield* pipe(
-						client.post(target.href, {
-							headers: {cookie: request.headers['cookie'] ?? '', origin: new URL(origin).origin}
-						}),
-						Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-						Effect.timeout('10 seconds'),
-						Effect.result
-					)
+					const result = yield* client
+						.post(target.href, {headers: {cookie: request.headers['cookie'] ?? '', origin: new URL(origin).origin}})
+						.pipe(
+							Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+							Effect.timeout('10 seconds'),
+							Effect.result
+						)
 					if (Result.isFailure(result)) {
 						yield* Effect.logWarning('Auth did not confirm sign-out')
 						return HttpServerResponse.text('Auth sign-out was not confirmed; the shared session may remain', {
@@ -266,27 +265,23 @@ export function layerRpc<Rpcs extends Rpc.AnyWithProps, E, R>(options: {
 	group: RpcGroup.RpcGroup<Rpcs>
 	handlers: Layer.Layer<Rpc.ToHandler<Rpcs>, E, R>
 }) {
-	return pipe(
-		Layer.merge(
-			Layer.effectDiscard(recordRpcContracts(options.group)),
-			Layer.provide(
-				RpcServer.layer(
-					// Marked for every server before its handler or auth check runs, so a subscription is never read as a failed call.
-					options.group.middleware(RpcStream),
-					{disableTracing: options.disableTracing}
-				),
-				layerRpcProtocol
-			)
-		),
-		Layer.provide(options.handlers),
-		Layer.provide(layerRpcStream)
-	)
+	return Layer.merge(
+		Layer.effectDiscard(recordRpcContracts(options.group)),
+		Layer.provide(
+			RpcServer.layer(
+				// Marked for every server before its handler or auth check runs, so a subscription is never read as a failed call.
+				options.group.middleware(RpcStream),
+				{disableTracing: options.disableTracing}
+			),
+			layerRpcProtocol
+		)
+	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream))
 }
 
 // Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Callers are named as on every route: by tailnet, Auth's cookie or an app's on-behalf claim.
 export function layerMcp<E, R>(options: {
-	instructions: string
 	contracts: Toolkit.Any
+	instructions: string
 	registrations: Layer.Layer<never, E, R>
 }) {
 	return Layer.unwrap(
@@ -296,7 +291,7 @@ export function layerMcp<E, R>(options: {
 			return Layer.provide(
 				McpServer.layerHttp({
 					allowSessionTermination: true,
-					icons: [{src: new URL('/icon', yield* Config.String('APP_URL')).href}],
+					icons: [McpSchema.Icon.make({src: new URL('/icon', yield* Config.String('APP_URL')).href})],
 					instructions: options.instructions,
 					name: yield* appName,
 					path: MCP_PATH,

@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, HashSet, Match, Option, Order, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Function, HashSet, Match, Option, Order, String, Struct, pipe} from 'effect'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
 
@@ -7,16 +7,16 @@ import {Note, NoteChangeResult, visibleStatus} from './contract.ts'
 import type {Capture, CaptureLocation, FileType, NoteChange} from './contract.ts'
 import {captureTarget, sourceOf} from './shared.ts'
 
-const earlier = Order.isLessThan(Order.Tuple([Order.Number, Order.String]))
+const earlier = Order.isLessThan(Order.Tuple([DateTime.Order, Order.String]))
 
-export function captureLocation(capture: Capture, receivedAt: number) {
+export function captureLocation(capture: Capture, receivedAt: DateTime.Utc) {
 	const url = captureTarget(capture.text)
 	if (url === undefined) return undefined
 	return {order: [receivedAt, capture.id], url} satisfies CaptureLocation
 }
 
 function locationOrder(note: Note) {
-	return Option.getOrElse(note.openUrlOrder, () => [DateTime.toEpochMillis(note.createdAt), note.id] as const)
+	return Option.getOrElse(note.openUrlOrder, () => [note.createdAt, note.id] as const)
 }
 
 export function savedLocation(note: Note) {
@@ -50,40 +50,29 @@ export function changeNote(note: Note, update: NoteChange) {
 				note: {
 					...fields,
 					...Option.match(location, {onNone: () => ({}), onSome: locationFields}),
-					...Boolean.match(String.isEmpty(words), {
-						onFalse: () => ({
-							// Words saved after the organization read the note stay visible under its body as the owner's own lines, without paying for another pass.
-							body: Option.map(note.body, body => `${body}\n> ${words}`),
-							text: `${note.text}\n${words}`
-						}),
-						onTrue: () => ({})
-					})
+					...(String.isEmpty(words)
+						? {}
+						: {
+								// Words saved after the organization read the note stay visible under its body as the owner's own lines, without paying for another pass.
+								body: Option.map(note.body, body => `${body}\n> ${words}`),
+								text: `${note.text}\n${words}`
+							})
 				}
 			})
 		}),
 		Match.tag('image', change =>
-			pipe(
-				note.coverRevision,
-				Option.contains(change.revision),
-				Boolean.match({
-					onFalse: () =>
-						NoteChangeResult.cases.Changed.make({
-							note: {...fields, coverRevision: Option.some(change.revision), image: Option.some(change.image)}
-						}),
-					onTrue: () => NoteChangeResult.cases.Unchanged.make({})
-				})
-			)
+			Option.contains(note.coverRevision, change.revision)
+				? NoteChangeResult.cases.Unchanged.make({})
+				: NoteChangeResult.cases.Changed.make({
+						note: {...fields, coverRevision: Option.some(change.revision), image: Option.some(change.image)}
+					})
 		),
 		Match.tag('resolve', change =>
 			NoteChangeResult.cases.Changed.make({
 				note: {
 					...fields,
 					source: sourceOf(change.url),
-					title: pipe(
-						note.url,
-						Option.contains(note.title),
-						Boolean.match({onFalse: () => note.title, onTrue: () => change.url})
-					),
+					title: Option.contains(note.url, note.title) ? change.url : note.title,
 					url: Option.some(change.url)
 				}
 			})
@@ -125,25 +114,18 @@ export function changeNote(note: Note, update: NoteChange) {
 				note: {
 					...fields,
 					issue: Option.orElse(note.issue, () =>
-						Option.some(
-							Boolean.match(Option.isSome(note.file), {
-								onFalse: Function.constant('Nothing to read at this link.'),
-								onTrue: Function.constant('Nothing to read in this file.')
-							})
-						)
+						Option.some(Option.isSome(note.file) ? 'Nothing to read in this file.' : 'Nothing to read at this link.')
 					),
 					status: 'failed' as const
 				}
 			})
 		),
 		Match.tag('stop', () =>
-			Boolean.match(visibleStatus(note.status) === 'organizing', {
-				onFalse: () => NoteChangeResult.cases.Unchanged.make({}),
-				onTrue: () =>
-					NoteChangeResult.cases.Changed.make({
+			visibleStatus(note.status) === 'organizing'
+				? NoteChangeResult.cases.Changed.make({
 						note: {...fields, issue: Option.some('Tagging stopped before it finished.'), status: 'failed' as const}
 					})
-			})
+				: NoteChangeResult.cases.Unchanged.make({})
 		),
 		Match.tag('retry', change =>
 			NoteChangeResult.cases.Changed.make({

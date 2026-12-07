@@ -1,11 +1,11 @@
-import {Array, Boolean, Cause, DateTime, Function, Option, Schema, String} from 'effect'
+import {Array, Cause, DateTime, Option, Predicate, Schema, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
 import {deleteItem} from '@deslop/components/components'
 import type {ToolbarAction} from '@deslop/components/model'
-import {slide} from '@deslop/runtime/client/shell'
+import {slide} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -157,12 +157,12 @@ export const update = {
 		if (olderBoard($.model.board, message.result)) return $.model
 		const step = $.evolve({board: message.result, copy: staleCopy(message.result, $.model.copy)})
 		if (!AsyncResult.isSuccess(message.result)) return step
-		const next = Boolean.match(
-			$.model.dialog?._tag === 'Delete' &&
-				!$.model.dialog.pending &&
-				!hasFlight(message.result.value.flights, $.model.dialog.id),
-			{onFalse: () => step, onTrue: () => step.evolve({dialog: undefined})}
-		)
+		const next =
+			Predicate.isTagged($.model.dialog, 'Delete') &&
+			!$.model.dialog.pending &&
+			!hasFlight(message.result.value.flights, $.model.dialog.id)
+				? step.evolve({dialog: undefined})
+				: step
 		if (
 			!flightDisappeared(
 				message.result.value.flights,
@@ -176,7 +176,7 @@ export const update = {
 	},
 	Chose: ($, message) => $.evolve({when: message.when}),
 	ClosedDialog: $ => {
-		if ($.model.dialog?._tag === 'Delete' && $.model.dialog.pending) return $.model
+		if (Predicate.isTagged($.model.dialog, 'Delete') && $.model.dialog.pending) return $.model
 		return $.evolve({airportQuestion: undefined, dialog: undefined})
 	},
 	ConfirmedDelete: $ => {
@@ -201,14 +201,13 @@ export const update = {
 			Command.match(ReadClipboard.make({}), {
 				onFailure: error => Message.PasteFailed({text: error.message}),
 				onSuccess: text =>
-					Boolean.match(String.isEmpty(String.trim(text)), {
-						onFalse: () => Message.Import({input: ImportIntent.cases.Text.make({text})}),
-						onTrue: () => Message.PasteFailed({text: 'Nothing copied to paste.'})
-					})
+					String.isEmpty(String.trim(text))
+						? Message.PasteFailed({text: 'Nothing copied to paste.'})
+						: Message.Import({input: ImportIntent.cases.Text.make({text})})
 			})
 		),
 	Deleted: ($, message) => {
-		if ($.model.dialog?._tag !== 'Delete' || !$.model.dialog.pending) return $.model
+		if (!Predicate.isTagged($.model.dialog, 'Delete') || !$.model.dialog.pending) return $.model
 		if (message.error !== undefined) {
 			return $.evolve({dialog: Dialog.cases.Failure.make({text: writeProblem(message.error)})})
 		}
@@ -235,10 +234,7 @@ export const update = {
 		const paste = $.model.paste
 		if (!importing(paste)) return $.model
 		const ignored = paste.state === 'refused'
-		const state = Boolean.match(ignored, {
-			onFalse: Function.constant('ready' as const),
-			onTrue: Function.constant('retry' as const)
-		})
+		const state = ignored ? ('retry' as const) : ('ready' as const)
 		return ImportOutcome.match(message.outcome, {
 			Accepted: result =>
 				$.evolve({
@@ -292,7 +288,7 @@ export const update = {
 	Route: ($, message) =>
 		slide(
 			$.evolve({
-				...($.model.dialog?._tag === 'Failure' && {dialog: undefined}),
+				...(Predicate.isTagged($.model.dialog, 'Failure') && {dialog: undefined}),
 				importNotice: undefined,
 				route: message.route
 			}),
@@ -319,20 +315,12 @@ export function toolbarButton<M>(action: ToolbarAction, onPress: M) {
 // The toolbar: the time sheet, and the way to the airport.
 export function airportActions<M>(
 	time: NonNullable<ReturnType<typeof airportTime>>,
-	pending: boolean,
+	options: {pending: boolean},
 	press: {open: (question: TravelQuestion) => M; url: (value: string) => M}
 ) {
 	return [
 		toolbarButton(
-			{
-				disabled: pending,
-				id: 'airport',
-				label: Boolean.match(time.train, {
-					onFalse: Function.constant('Airport time'),
-					onTrue: Function.constant('Station time')
-				}),
-				symbol: 'clock'
-			},
+			{disabled: options.pending, id: 'airport', label: time.train ? 'Station time' : 'Airport time', symbol: 'clock'},
 			press.open({airport: time.airport, minutes: time.minutes, place: time.place, train: time.train})
 		),
 		// Links on the web, buttons in the iPhone's toolbar.
@@ -342,9 +330,15 @@ export function airportActions<M>(
 	]
 }
 
-export function deleteAction<M>(flight: Flight, pending: boolean, press: (id: FlightId) => M) {
+export function deleteAction<M>(flight: Flight, options: {pending: boolean}, press: (id: FlightId) => M) {
 	return {
-		action: {disabled: pending, id: 'more', label: 'More', menu: [deleteItem('delete', pending)], symbol: 'ellipsis'},
+		action: {
+			disabled: options.pending,
+			id: 'more',
+			label: 'More',
+			menu: [deleteItem('delete', {disabled: options.pending})],
+			symbol: 'ellipsis'
+		},
 		messages: [{id: 'delete', onPress: press(flight.id)}]
 	} satisfies ToolbarItem<M>
 }

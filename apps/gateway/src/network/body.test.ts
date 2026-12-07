@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Function, Stream, pipe} from 'effect'
+import {Effect, Function, Stream} from 'effect'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
 
@@ -9,8 +9,7 @@ import {boundedBody} from './body.ts'
 const ANSWER_LIMIT = 8 * 1024 * 1024
 
 function read(...sizes: readonly number[]) {
-	return pipe(
-		Stream.fromIterable(sizes),
+	return Stream.fromIterable(sizes).pipe(
 		Stream.map(size => new Uint8Array(size)),
 		Stream.toReadableStreamEffect(),
 		Effect.flatMap(body =>

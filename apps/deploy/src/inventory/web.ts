@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Match, Option, Predicate, pipe} from 'effect'
+import {Array, Match, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -44,13 +44,11 @@ export function cover(host: WebHost, ui: WebUi, item: InventoryItem, size?: numb
 	if (mark?.pixel === true) return ui.chip(host, {image: {pixel: true, source: mark.source}, size})
 	const source = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(mark), entry =>
-			Boolean.match(entry.pale, {
-				onFalse: () => entry.source,
-				onTrue: () =>
-					`data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+			entry.pale
+				? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
 						`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><style>:root{color-scheme:light dark}rect{fill:light-dark(${palettes.light.ink},transparent)}</style><rect width="48" height="48" rx="10"/><image href="${entry.source}" width="48" height="48" preserveAspectRatio="xMidYMid meet"/></svg>`
 					)}`
-			})
+				: entry.source
 		)
 	)
 
@@ -72,7 +70,7 @@ export function listRows(
 	host: WebHost,
 	screen: DeployScreen & {readonly searching?: boolean},
 	active: Selection['id'],
-	roomy: boolean,
+	layout: {readonly roomy: boolean},
 	ui: WebUi
 ) {
 	function row(app: DeployScreen['list'][number]) {
@@ -84,20 +82,19 @@ export function listRows(
 			item: app,
 			motionKey: app.id,
 			select: screen.selection.select,
-			status: Boolean.match(app.problem === undefined && app.item.running && !app.job, {
-				onFalse: Function.constUndefined,
-				onTrue: () => ({label: 'Running', presentation: 'led', tone: 'success'})
-			}),
-			...Boolean.match(app.job, {
-				onFalse: () => ({
-					trailing: ui.metric(host, {
-						trend: {duration: screen.duration, now: screen.now, readings: app.readings},
-						value: app.trailing,
-						wide: roomy
+			status:
+				app.problem === undefined && app.item.running && !app.job
+					? {label: 'Running', presentation: 'led', tone: 'success'}
+					: undefined,
+			...(app.job
+				? {}
+				: {
+						trailing: ui.metric(host, {
+							trend: {duration: screen.duration, now: screen.now, readings: app.readings},
+							value: app.trailing,
+							wide: layout.roomy
+						})
 					})
-				}),
-				onTrue: () => ({})
-			})
 		})
 	}
 	const problems = Array.filter(screen.list, app => app.item.health !== 'quiet')
@@ -121,7 +118,7 @@ export function listRows(
 						trailing: ui.metric(host, {
 							trend: {duration: screen.duration, now: screen.now, readings: machine.readings},
 							value: machine.cpu,
-							wide: roomy
+							wide: layout.roomy
 						})
 					})
 				])
@@ -131,16 +128,7 @@ export function listRows(
 	]
 	if (Array.isReadonlyArrayEmpty(screen.list)) {
 		if (screen.machine !== undefined) return rows
-		return [
-			...rows,
-			ui.notice(
-				host,
-				Boolean.match(screen.searching === true, {
-					onFalse: Function.constant('No apps'),
-					onTrue: Function.constant('No matches')
-				})
-			)
-		]
+		return [...rows, ui.notice(host, screen.searching === true ? 'No matches' : 'No apps')]
 	}
 	return rows
 }

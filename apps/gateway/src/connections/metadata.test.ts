@@ -1,6 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option, String} from 'effect'
+import {Array, Option, String} from 'effect'
+
+import {McpSchema} from 'effect/ai'
 
 import {clientMetadata, serverIcons, serverName} from './metadata.ts'
 
@@ -13,17 +15,22 @@ it('names a server by the first label of its host, safe inside a tool name', () 
 it('keeps at most two small icons a page can show', () => {
 	assert.deepStrictEqual(
 		serverIcons(
-			Option.some({
-				icons: [
-					{src: 'http://insecure.example.test/a.png'},
-					{src: `data:image/png;base64,${String.repeat('A', 32_768)}`},
-					{src: 'https://example.test/a.png', theme: 'dark'},
-					{src: 'data:image/png;base64,AAAA'},
-					{src: 'https://example.test/c.png'}
-				],
-				name: 'example',
-				version: '1'
-			})
+			Option.some(
+				McpSchema.Implementation.make({
+					icons: Array.map(
+						[
+							{src: 'http://insecure.example.test/a.png'},
+							{src: `data:image/png;base64,${String.repeat('A', 32_768)}`},
+							{src: 'https://example.test/a.png', theme: 'dark' as const},
+							{src: 'data:image/png;base64,AAAA'},
+							{src: 'https://example.test/c.png'}
+						],
+						icon => McpSchema.Icon.make(icon)
+					),
+					name: 'example',
+					version: '1'
+				})
+			)
 		),
 		[
 			{src: 'https://example.test/a.png', theme: Option.some('dark')},

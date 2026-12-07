@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Effect, Layer, Option, Redacted, Schema, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Redacted, Schema} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -6,8 +6,9 @@ import {Command, Route} from 'effect/ui'
 
 import {liveAtom} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
-import {Shell, workspaceNavigation} from '@deslop/runtime/client/shell'
+import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
+import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -195,8 +196,7 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 				})
 			)
 			return request =>
-				pipe(
-					Effect.sync(() => registry.set(actionAtom, request.action)),
+				Effect.sync(() => registry.set(actionAtom, request.action)).pipe(
 					Effect.flatMap(() => AtomRegistry.getResult(registry, actionAtom, {suspendOnWaiting: true})),
 					Effect.flatMap(
 						Option.match({
@@ -206,8 +206,7 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 					),
 					Effect.tap(result => {
 						if (result?.outcome !== 'connected') return Effect.void
-						return pipe(
-							Effect.sync(() => registry.refresh(reads.servers)),
+						return Effect.sync(() => registry.refresh(reads.servers)).pipe(
 							Effect.andThen(AtomRegistry.getResult(registry, reads.servers, {suspendOnWaiting: true})),
 							Effect.ignore({log: 'Warn', message: 'Could not refresh MCP servers after Connect'})
 						)

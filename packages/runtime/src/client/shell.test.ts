@@ -13,21 +13,18 @@ import {
 	Predicate,
 	Queue,
 	Schema,
-	Stream,
-	pipe
+	Stream
 } from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- These services are in-memory stand-ins; the test opens no HTTP or socket connection.
 import {HttpClient} from 'effect/http'
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The registry only supplies the shell's account generation.
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The protocol and serialization are Layer stand-ins.
 import {RpcClient, RpcClientError, RpcSerialization} from 'effect/rpc'
 import type {RpcMessage} from 'effect/rpc'
 import {TestClock} from 'effect/testing'
 
+import {signOutMessage} from '#client/app-shell.ts'
 import {blockingFailure, isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '#client/live-stream.ts'
-import {Shell, layerShell, observeRead, readState, signOutMessage} from '#client/shell.ts'
+import {Shell, layerShell, observeRead, readState} from '#client/shell.ts'
 import {AuthError, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 import type {Account} from '#shared/schema.ts'
@@ -64,7 +61,7 @@ function testHost(read: Effect.Effect<Account, AuthError>) {
 				endSession: Effect.succeed({local: 'ended', remote: 'confirmed'} as const),
 				read
 			},
-			true
+			'automatic'
 		),
 		Layer.succeed(
 			HttpClient.HttpClient,
@@ -94,8 +91,7 @@ it.effect(
 
 const mount = Effect.fnUntraced(function* <A, R>(updates: Stream.Stream<A, never, R>) {
 	const events = yield* Queue.unbounded<A>()
-	const reader = yield* pipe(
-		updates,
+	const reader = yield* updates.pipe(
 		Stream.runForEach(event => Queue.offer(events, event)),
 		Effect.forkChild({startImmediately: true})
 	)
@@ -104,7 +100,7 @@ const mount = Effect.fnUntraced(function* <A, R>(updates: Stream.Stream<A, never
 		detach: Fiber.interrupt(reader),
 		next,
 		until: Effect.fnUntraced(function* (test: Predicate.Predicate<A>) {
-			return yield* pipe(Stream.fromQueue(events), Stream.filter(test), Stream.runHead, Effect.map(Option.getOrThrow))
+			return yield* Stream.fromQueue(events).pipe(Stream.filter(test), Stream.runHead, Effect.map(Option.getOrThrow))
 		})
 	}
 })
@@ -123,8 +119,7 @@ it.layer(host)(test => {
 			const readAtom = Atom.make(
 				Stream.suspend(() => {
 					if (MutableRef.incrementAndGet(openings) === 1) return Stream.fromEffect(Deferred.await(first))
-					return pipe(
-						Stream.fromEffect(Deferred.await(recovered)),
+					return Stream.fromEffect(Deferred.await(recovered)).pipe(
 						Stream.concat(Stream.never),
 						Stream.ensuring(Deferred.succeed(closed, undefined))
 					)

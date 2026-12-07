@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Context,
 	Effect,
@@ -60,16 +59,16 @@ export type Tap = {readonly route: TripsRoute}
 export class Handset extends Context.Service<
 	Handset,
 	{
-		readonly committed?: Effect.Effect<void>
 		readonly activation: Stream.Stream<void>
+		readonly clipboard?: ClipboardOffers<TicketSource, FlightsError>
+		readonly committed?: Effect.Effect<void>
+		readonly copiedText: Effect.Effect<string, FlightsError>
+		readonly drop?: (options: {available: boolean}) => Stream.Stream<ImportIntent>
 		readonly notifications: Stream.Stream<Tap>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<TicketSelection>
-		readonly clipboard?: ClipboardOffers<TicketSource, FlightsError>
-		readonly copiedText: Effect.Effect<string, FlightsError>
-		readonly drop?: (available: boolean) => Stream.Stream<ImportIntent>
-		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 		readonly pick: Effect.Effect<Option.Option<TicketSelection>, FlightsError>
+		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 	}
 >()('@deslop/trips/board/screen/Handset') {}
 
@@ -122,8 +121,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			Option.getOrUndefined(Option.map(AsyncResult.value(result), user => user.id))
 		)
 		const snapshot = shell.snapshot(SavedTrips)
-		const events = pipe(
-			Client,
+		const events = Client.pipe(
 			Effect.map(call => call('flights.events', undefined)),
 			Stream.unwrap,
 			Stream.scan(
@@ -131,14 +129,14 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				(before: ReadBoard, event: BoardEvent) =>
 					({
 						cut: event.cut,
-						flights: Boolean.match(event.reset || changed(event.flights), {
-							onFalse: Function.constant(before.flights),
-							onTrue: () => reduceFlights(before.flights, {...event.flights, reset: event.reset})
-						}),
-						travel: Boolean.match(event.reset || changed(event.travel), {
-							onFalse: Function.constant(before.travel),
-							onTrue: () => reduceTravel(before.travel, {...event.travel, reset: event.reset})
-						})
+						flights:
+							event.reset || changed(event.flights)
+								? reduceFlights(before.flights, {...event.flights, reset: event.reset})
+								: before.flights,
+						travel:
+							event.reset || changed(event.travel)
+								? reduceTravel(before.travel, {...event.travel, reset: event.reset})
+								: before.travel
 					}) satisfies ReadBoard
 			),
 			Stream.drop(1)
@@ -155,8 +153,8 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 						Stream.tapCause(
 							Function.flow(
 								Function.identity<Cause.Cause<FlightsReadFailure>>,
-								isDeniedCause,
-								Boolean.match({onFalse: () => Effect.void, onTrue: Function.constant(shell.refuseSnapshot(generation))})
+								Option.liftPredicate(isDeniedCause),
+								Option.match({onNone: () => Effect.void, onSome: Function.constant(shell.refuseSnapshot(generation))})
 							)
 						),
 						reconnectOnDrop
@@ -191,8 +189,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				return Option.contains(registry.get(signedInAtom), generation)
 			}
 			if (!active()) return yield* AuthError.make({error: 'access_denied', message: 'The account changed'})
-			yield* pipe(
-				Effect.flatMap(Client, call => call('push.register', {...phone, kind, token: Redacted.make(token)})),
+			yield* Effect.flatMap(Client, call => call('push.register', {...phone, kind, token: Redacted.make(token)})).pipe(
 				Effect.provideContext(context),
 				Effect.onError(cause => {
 					if (isDeniedCause(cause) && active()) return Effect.sync(shell.recheck)
@@ -205,20 +202,17 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			onNone: () => Stream.empty,
 			onSome: source => {
 				// A foreground asks Auth again; an outage retains the old account, not a new approval.
-				const accountRecovered = pipe(
-					Atom.toStream(shell.account),
+				const accountRecovered = Atom.toStream(shell.account).pipe(
 					Stream.filter(AsyncResult.isSuccess),
 					Stream.changesWith((previous, current) => previous.value === current.value),
 					Stream.drop(1),
 					Stream.as(undefined)
 				)
-				const socketRecovered = pipe(
-					Atom.toStream(ownerAtom),
+				const socketRecovered = Atom.toStream(ownerAtom).pipe(
 					Stream.changes,
 					Stream.switchMap(account => {
 						if (account === undefined) return Stream.empty
-						return pipe(
-							Atom.toStream(boardAtoms(account)),
+						return Atom.toStream(boardAtoms(account)).pipe(
 							Stream.scan(
 								() => ({dropped: false, recovered: false}),
 								(previous, board) => {
@@ -263,12 +257,10 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			},
 			register,
 			// The generation is the sign-in a copy is saved under; a copy never outlives it.
-			remember: pipe(
-				AtomRegistry.AtomRegistry,
+			remember: AtomRegistry.AtomRegistry.pipe(
 				Effect.map(registry => registry.get(shell.credentials)),
 				Effect.map(generation =>
-					pipe(
-						Atom.toStream(ownerAtom),
+					Atom.toStream(ownerAtom).pipe(
 						Stream.changes,
 						Stream.switchMap(account => {
 							if (account === undefined) return Stream.empty
@@ -323,8 +315,8 @@ export function reopenBoard<M>(show: (copy?: LocalBoard) => M) {
 	)
 }
 
-export function keepBoard(ready: boolean) {
-	if (!ready) return undefined
+export function keepBoard(options: {ready: boolean}) {
+	if (!options.ready) return undefined
 	return Subscription.make('remember', Stream.unwrap(TripsReads.useSync(reads => reads.remember)))
 }
 
@@ -334,14 +326,14 @@ export const activated = Stream.unwrap(Effect.map(Handset, device => device.acti
 
 export const tapped = Stream.unwrap(Effect.map(Handset, device => device.notifications))
 
-export function pasted<M>(open: boolean, available: boolean, show: (capture: BookingCapture) => M) {
-	return Subscription.make('paste', [open, available] as const, state =>
+export function pasted<M>(options: {available: boolean; open: boolean}, show: (capture: BookingCapture) => M) {
+	return Subscription.make('paste', [options.open, options.available] as const, state =>
 		Stream.unwrap(Handset.useSync(device => Stream.map(bookingPastes(device, state), show)))
 	)
 }
 
-export function bookingDrops(available: boolean) {
+export function bookingDrops(options: {available: boolean}) {
 	return Stream.unwrap(
-		Handset.useSync(device => Stream.map(device.drop?.(available) ?? Stream.empty, input => ({dropped: true, input})))
+		Handset.useSync(device => Stream.map(device.drop?.(options) ?? Stream.empty, input => ({dropped: true, input})))
 	)
 }

@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	DateTime,
 	Duration,
 	Function,
@@ -187,10 +186,6 @@ function placeOf(place: Place) {
 	return Option.getOrElse(place.code, () => place.name)
 }
 
-function monthOf(at: DateTime.Utc) {
-	return DateTime.formatIntl(at, SHORT_MONTH)
-}
-
 function dayOf(at: DateTime.Utc) {
 	return `${DateTime.toParts(at).day}`
 }
@@ -241,32 +236,42 @@ export function tripsOf(flights: FlightList, now: DateTime.Utc) {
 		trip => {
 			const last = Array.lastNonEmpty(trip)
 			const first = Array.headNonEmpty(trip)
-			// "4–16 Dec", "28 Nov – 3 Dec" or "4 Dec": the local dates of the first departure and the last landing.
 			const start = localDate(departureOf(first), first.from.timeZone)
 			const end = localDate(arrivalOf(last), last.to.timeZone)
+			// "4–16 Dec", "28 Nov – 3 Dec" or "4 Dec": the local dates of the first departure and the last landing.
+			const from = `${dayOf(start)} ${DateTime.formatIntl(start, SHORT_MONTH)}`
+			const to = `${dayOf(end)} ${DateTime.formatIntl(end, SHORT_MONTH)}`
+			const range =
+				DateTime.toParts(start).year === DateTime.toParts(end).year &&
+				DateTime.formatIntl(start, SHORT_MONTH) === DateTime.formatIntl(end, SHORT_MONTH)
+					? `${dayOf(start)}–${to}`
+					: `${from} – ${to}`
 			return {
 				// A trip is named for where it ends, or for where the stay is longest when it comes back home.
-				name: `${Boolean.match(placeOf(last.to) !== placeOf(first.from), {
-					onFalse: () =>
-						pipe(
-							trip,
-							Array.filterMap((flight, index) =>
-								pipe(
-									trip,
-									Array.get(index + 1),
-									Option.match({
-										onNone: () => Result.failVoid,
-										onSome: next =>
-											Result.succeed({place: flight.to, stay: DateTime.distance(arrivalOf(flight), departureOf(next))})
-									})
-								)
-							),
-							Array.sort(Order.mapInput(Duration.Order, (found: {stay: Duration.Duration}) => found.stay)),
-							Array.last,
-							Option.match({onNone: () => cityOf(last.to), onSome: found => cityOf(found.place)})
-						),
-					onTrue: () => cityOf(last.to)
-				})} · ${Boolean.match(DateTime.toEpochMillis(start) === DateTime.toEpochMillis(end), {onFalse: () => Boolean.match(DateTime.toParts(start).year === DateTime.toParts(end).year && monthOf(start) === monthOf(end), {onFalse: () => `${dayOf(start)} ${monthOf(start)} – ${dayOf(end)} ${monthOf(end)}`, onTrue: () => `${dayOf(start)}–${dayOf(end)} ${monthOf(end)}`}), onTrue: () => `${dayOf(start)} ${monthOf(start)}`})}`,
+				name: `${
+					placeOf(last.to) === placeOf(first.from)
+						? pipe(
+								trip,
+								Array.filterMap((flight, index) =>
+									pipe(
+										trip,
+										Array.get(index + 1),
+										Option.match({
+											onNone: () => Result.failVoid,
+											onSome: next =>
+												Result.succeed({
+													place: flight.to,
+													stay: DateTime.distance(arrivalOf(flight), departureOf(next))
+												})
+										})
+									)
+								),
+								Array.sort(Order.mapInput(Duration.Order, (found: {stay: Duration.Duration}) => found.stay)),
+								Array.last,
+								Option.match({onNone: () => cityOf(last.to), onSome: found => cityOf(found.place)})
+							)
+						: cityOf(last.to)
+				} · ${DateTime.toEpochMillis(start) === DateTime.toEpochMillis(end) ? from : range}`,
 				rows: Array.map(trip, flight => ({feeder: feederOf(flight, flights), flight}))
 			}
 		}
@@ -279,10 +284,12 @@ export function nextJourney(flights: FlightList, now: DateTime.Utc) {
 	const first = coming[0]
 	if (first === undefined) return Option.none<Journey>()
 	const journey = journeyOf(flights, first)
-	function expired(flight: Flight) {
-		return airborneReportExpired(flight, now)
+	if (
+		!airborneReportExpired(first, now) &&
+		!Option.exists(journey, day => airborneReportExpired(day[legIndexOf(day, now)] ?? first, now))
+	) {
+		return journey
 	}
-	if (!expired(first) && !Option.exists(journey, day => expired(day[legIndexOf(day, now)] ?? first))) return journey
 	return journeyOf(flights, coming[Option.getOrElse(currentLegIndexOf(coming, now), Function.constant(0))] ?? first)
 }
 

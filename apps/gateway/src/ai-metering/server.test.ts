@@ -17,8 +17,7 @@ import {AiProxy} from '#ai-proxy/server.ts'
 const OWNER = UserId.make('github:1')
 const DAY = Duration.toMillis(Duration.days(1))
 
-const layer = pipe(
-	Layer.mergeAll(AiMetering.layer, AiProxy.migrations),
+const layer = Layer.mergeAll(AiMetering.layer, AiProxy.migrations).pipe(
 	Layer.provideMerge(
 		Layer.unwrap(
 			Effect.map(

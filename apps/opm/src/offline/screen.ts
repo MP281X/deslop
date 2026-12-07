@@ -1,4 +1,4 @@
-import {Boolean, Cause, Effect, Equal, Filter, MutableRef, Option, Semaphore, Stream, pipe, Array} from 'effect'
+import {Cause, Effect, Equal, Filter, MutableRef, Option, Semaphore, Stream, pipe, Array} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {Router} from 'effect/ui'
@@ -84,10 +84,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 					if (!current()) return
 					const before = MutableRef.get(remembered)
 					const same = before.generation === generation
-					const base = Boolean.match(same, {
-						onFalse: () => SavedChapters.make({manifests: []}),
-						onTrue: () => before.value
-					})
+					const base = same ? before.value : SavedChapters.make({manifests: []})
 					const value = {...base, ...patch}
 					if (patch.resume !== undefined) {
 						value.seriesResumes = {...rememberedSeries(base), [patch.resume.series]: patch.resume.number}
@@ -117,8 +114,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 				const router = yield* Router.Router
 				const start = router.location()
 				if (start.url !== '/' || (device !== undefined && !(yield* device.reopenDefault))) return
-				yield* pipe(
-					Atom.toStream(resumeAtom),
+				yield* Atom.toStream(resumeAtom).pipe(
 					Stream.filterMap(Filter.fromPredicateOption(Option.fromUndefinedOr)),
 					Stream.take(1),
 					Stream.runForEach(chapter => {

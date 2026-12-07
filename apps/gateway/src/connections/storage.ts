@@ -1,4 +1,4 @@
-import {Boolean, DateTime, Effect, Option, pipe, Schema, Stream, Struct} from 'effect'
+import {DateTime, Effect, Option, Schema, Stream, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
@@ -41,13 +41,10 @@ export const connectionStorage = Effect.gen(function* () {
 		tableName: Connection.table
 	})
 	// Each server's row with its status as of `now`.
-	function states(now: typeof DateTimeUtcFromFiniteMillis.Encoded, slim = false) {
+	function states(now: typeof DateTimeUtcFromFiniteMillis.Encoded, options: {readonly slim: boolean}) {
 		const table = sql(Connection.table)
 		return sql`
-					SELECT ${Boolean.match(slim, {
-						onFalse: () => sql`${table}.*`,
-						onTrue: () => sql`generation, id, name, url, mode`
-					})}, CASE
+					SELECT ${options.slim ? sql`generation, id, name, url, mode` : sql`${table}.*`}, CASE
 						WHEN mode <> 'oauth' THEN 'Connected'
 						WHEN serverId IS NULL THEN 'Not connected'
 						WHEN expiresAt <= ${now} AND refreshToken IS NULL THEN 'Expired'
@@ -60,17 +57,17 @@ export const connectionStorage = Effect.gen(function* () {
 	const listStates = SqlSchema.findAll({
 		Request: DateTimeUtcFromFiniteMillis,
 		Result: ConnectionState,
-		execute: now => sql`${states(now)} ORDER BY ${sql(Connection.table)}.rowid`
+		execute: now => sql`${states(now, {slim: false})} ORDER BY ${sql(Connection.table)}.rowid`
 	})
 	const findState = SqlSchema.findOneOption({
 		Request: Schema.Struct({id: Connection.fields.id, now: DateTimeUtcFromFiniteMillis}),
 		Result: ConnectionState,
-		execute: request => sql`${states(request.now)} WHERE id = ${request.id}`
+		execute: request => sql`${states(request.now, {slim: false})} WHERE id = ${request.id}`
 	})
 	const findTarget = SqlSchema.findOneOption({
 		Request: Schema.Struct({id: Connection.fields.id, now: DateTimeUtcFromFiniteMillis}),
 		Result: ConnectionAccess,
-		execute: request => sql`${states(request.now, true)} WHERE id = ${request.id}`
+		execute: request => sql`${states(request.now, {slim: true})} WHERE id = ${request.id}`
 	})
 	const findTaken = SqlSchema.findAll({
 		Request: Schema.Struct(Struct.pick(Connection.fields, ['id', 'url'])),
@@ -114,11 +111,9 @@ export const connectionStorage = Effect.gen(function* () {
 
 	// The server as it is now, if it is still the one a piece of work began with.
 	function current(id: ServerId, generation: ConnectionGeneration) {
-		return pipe(
-			connections.findById(id),
-			Effect.catchNoSuchElement,
-			Effect.map(Option.filter(found => found.generation === generation))
-		)
+		return connections
+			.findById(id)
+			.pipe(Effect.catchNoSuchElement, Effect.map(Option.filter(found => found.generation === generation)))
 	}
 
 	return {
@@ -126,9 +121,9 @@ export const connectionStorage = Effect.gen(function* () {
 			function* (
 				generation: ConnectionGeneration,
 				grant: typeof ConnectionGrant.insert.Type,
-				awaitingDiscovery: boolean
+				options: {awaitingDiscovery: boolean}
 			) {
-				if (awaitingDiscovery) {
+				if (options.awaitingDiscovery) {
 					const found = Option.getOrUndefined(yield* current(grant.serverId, generation))
 					if (found === undefined) return yield* removedServer
 					if (Option.isNone(found.error)) {

@@ -1,9 +1,9 @@
-import {Array, Boolean, DateTime, Function, Number, Option, Order, Record, String, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Order, Record, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars, timeFormat} from '@deslop/components/board'
-import {compactCountOf, countOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {AuthScreen} from '#app'
@@ -47,12 +47,12 @@ export type BoardRow = {
 }
 
 export type Board = {
-	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
-	readonly first: number
+	readonly devices: readonly {readonly allowed: readonly number[]; readonly color: number; readonly name: string}[]
 	// The time the slots end at and how long the window is, for the time axis.
 	readonly end: number
+	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
+	readonly first: number
 	readonly length: number
-	readonly devices: readonly {readonly allowed: readonly number[]; readonly color: number; readonly name: string}[]
 	readonly moments: readonly Count[]
 	// The index of the busiest moment.
 	readonly peak: number
@@ -96,8 +96,8 @@ export function shareOf(count: Count) {
 
 // A request count for the header: whole up to the millions, shortened beyond, so it stays on one line at the narrowest width.
 export function figureOf(value: number) {
-	if (value < COMPACT_FROM) return countOf(value)
-	return compactCountOf(value)
+	if (value < COMPACT_FROM) return countFormat.format(value)
+	return compactCountFormat.format(value)
 }
 
 export function shareLabel(count: Count) {
@@ -149,15 +149,9 @@ export function bucketOf(range: TimeFrame) {
 	const minutes = SLOT_MINUTES[range]
 	const hours = minutes / 60
 	if (minutes < 60) {
-		return {
-			short: `${minutes}m`,
-			words: Boolean.match(minutes === 1, {onFalse: () => `${minutes} minutes`, onTrue: Function.constant('minute')})
-		}
+		return {short: `${minutes}m`, words: minutes === 1 ? 'minute' : `${minutes} minutes`}
 	}
-	return {
-		short: `${hours}h`,
-		words: Boolean.match(hours === 1, {onFalse: () => `${hours} hours`, onTrue: Function.constant('hour')})
-	}
+	return {short: `${hours}h`, words: hours === 1 ? 'hour' : `${hours} hours`}
 }
 
 // The time a slot's index stands for.
@@ -169,14 +163,68 @@ export function momentLabel(board: Board, range: TimeFrame, index: number) {
 export function ticksOf(board: Board, range: TimeFrame) {
 	return Array.makeBy(TICKS, tick => {
 		const x = Number.round((tick * (board.slots - 1)) / (TICKS - 1), 0)
-		return {
-			label: Boolean.match(x === board.slots - 1, {
-				onFalse: () => momentLabel(board, range, x),
-				onTrue: Function.constant('now')
-			}),
-			x
-		}
+		return {label: x === board.slots - 1 ? 'now' : momentLabel(board, range, x), x}
 	})
+}
+
+// The requests of a range as slots, newest last, and what each session and device sent in them; none until a signed-in person's sessions are read.
+function boardOf(model: Model, now: DateTime.Utc, viewer?: SignedAccount) {
+	const sessions = Option.getOrUndefined(readValue(model.sessions))
+	if (!isBoard(model.route) || sessions === undefined || viewer === undefined) return undefined
+	const range = rangeOf(model.route)
+	const requests = Option.getOrElse(readValue(model.requests), Array.empty)
+	const slots = SLOTS[range]
+	const slot = SLOT_MINUTES[range] * MINUTE
+	const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (slots - 1)
+	const bySession = Array.groupBy(requests, request => request.session)
+	const rows = Array.map(sessions, session => {
+		const slotted = Array.groupBy(bySession[session.id] ?? [], request =>
+			String.String(Math.floor(DateTime.toEpochMillis(request.at) / slot) - first)
+		)
+		const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
+		return {
+			address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
+			browser: browserOf(session.browser),
+			color: colorIndex(device),
+			counts: Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? [])),
+			current: session.current,
+			device,
+			id: session.id,
+			...Option.match(session.lastActivityAt, {
+				onNone: Function.constant({}),
+				onSome: at => ({seen: activityOf(at, now)})
+			})
+		} satisfies BoardRow
+	})
+	const moments = Array.makeBy(slots, index => sum(Array.map(rows, row => row.counts[index] ?? NONE)))
+	return {
+		devices: pipe(
+			rows,
+			Array.groupBy(row => row.device),
+			Record.toEntries,
+			Array.map(entry => ({
+				allowed: Array.makeBy(slots, index =>
+					Number.sumAll(Array.map(entry[1], row => row.counts[index]?.allowed ?? 0))
+				),
+				color: colorIndex(entry[0]),
+				name: entry[0]
+			})),
+			Array.sort(Order.mapInput(Order.Number, (device: {readonly color: number}) => device.color))
+		),
+		end: (first + slots) * slot,
+		first,
+		length: slots * slot,
+		moments,
+		peak: pipe(
+			moments,
+			Array.reduce({index: slots - 1, total: 0}, (best, moment, index) =>
+				totalOf(moment) > best.total ? {index, total: totalOf(moment)} : best
+			),
+			best => best.index
+		),
+		rows,
+		slots
+	} satisfies Board
 }
 
 // What the home draws: the board of a signed-in person's sessions and what they asked for, or why there is none yet.
@@ -185,67 +233,7 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer?: SignedAccount) 
 	const sessions = Option.getOrUndefined(readValue(model.sessions))
 	const requests = Option.getOrUndefined(readValue(model.requests))
 	return {
-		board: Boolean.match(isBoard(model.route) && sessions !== undefined && viewer !== undefined, {
-			onFalse: Function.constUndefined,
-			// The requests of a range as slots, newest last, and what each session and device sent in them.
-			onTrue: () => {
-				const slots = SLOTS[range]
-				const slot = SLOT_MINUTES[range] * MINUTE
-				const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (slots - 1)
-				const bySession = Array.groupBy(requests ?? [], request => request.session)
-				const rows = Array.map(sessions ?? [], session => {
-					const slotted = Array.groupBy(bySession[session.id] ?? [], request =>
-						String.String(Math.floor(DateTime.toEpochMillis(request.at) / slot) - first)
-					)
-					const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
-					return {
-						address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
-						browser: browserOf(session.browser),
-						color: colorIndex(device),
-						counts: Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? [])),
-						current: session.current,
-						device,
-						id: session.id,
-						...Option.match(session.lastActivityAt, {
-							onNone: Function.constant({}),
-							onSome: at => ({seen: activityOf(at, now)})
-						})
-					} satisfies BoardRow
-				})
-				const moments = Array.makeBy(slots, index => sum(Array.map(rows, row => row.counts[index] ?? NONE)))
-				return {
-					devices: pipe(
-						rows,
-						Array.groupBy(row => row.device),
-						Record.toEntries,
-						Array.map(entry => ({
-							allowed: Array.makeBy(slots, index =>
-								Number.sumAll(Array.map(entry[1], row => row.counts[index]?.allowed ?? 0))
-							),
-							color: colorIndex(entry[0]),
-							name: entry[0]
-						})),
-						Array.sort(Order.mapInput(Order.Number, (device: {readonly color: number}) => device.color))
-					),
-					end: (first + slots) * slot,
-					first,
-					length: slots * slot,
-					moments,
-					peak: pipe(
-						moments,
-						Array.reduce({index: slots - 1, total: 0}, (best, moment, index) =>
-							Boolean.match(totalOf(moment) > best.total, {
-								onFalse: Function.constant(best),
-								onTrue: Function.constant({index, total: totalOf(moment)})
-							})
-						),
-						best => best.index
-					),
-					rows,
-					slots
-				} satisfies Board
-			}
-		}),
+		board: boardOf(model, now, viewer),
 		empty: requests !== undefined && Array.isReadonlyArrayEmpty(requests),
 		loading: AsyncResult.isInitial(model.sessions) || AsyncResult.isInitial(model.requests),
 		notices: [...problem(model.sessions, 'sessions'), ...problem(model.requests, 'requests')],
@@ -257,7 +245,7 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer?: SignedAccount) 
 				const count = sessions?.length ?? 0
 				return {
 					initial: Option.match(avatar, {onNone: Function.constant(''), onSome: mark => mark.initial}),
-					line: `${Boolean.match(found.role === 'Admin', {onFalse: Function.constant('member'), onTrue: Function.constant('admin')})} · ${count} ${Boolean.match(count === 1, {onFalse: Function.constant('sessions'), onTrue: Function.constant('session')})}`,
+					line: `${found.role === 'Admin' ? 'admin' : 'member'} · ${count} ${count === 1 ? 'session' : 'sessions'}`,
 					name: person.item.title,
 					...pipe(
 						avatar,

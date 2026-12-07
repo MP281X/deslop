@@ -1,15 +1,16 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Number, Option, String} from 'effect'
+import {Array, Number, Option, String} from 'effect'
 
 import {View} from 'effect/ui'
 
 import {SLOTS} from '@deslop/components/board'
-import {slotAt, slotPlot} from '@deslop/components/chart'
+import type {SFSymbol} from '@deslop/components/model'
 import {DuoDisplay, Hinge} from '@deslop/components/native/duo'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {nativeColor, nativeStyles} from '@deslop/components/native/theme'
+import {NATIVE_STYLES, nativeColor} from '@deslop/components/native/theme'
+import {slotAt, slotPlot} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -19,9 +20,9 @@ import type {ProcessHistoryOptions, ProcessMeter} from './screen.ts'
 const LINE = {alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'space-between'} as const
 const LEAD = {alignItems: 'center', flexDirection: 'row', gap: 4, minWidth: 0} as const
 
-function historyMark<M>(system: ExpoUi, symbol: string, scheme: Scheme, mark?: ProcessMeter['mark']) {
+function historyMark<M>(system: ExpoUi, symbol: SFSymbol, scheme: Scheme, mark?: ProcessMeter['mark']) {
 	const backed = mark?.pale === true && scheme === 'light'
-	const size = Boolean.match(backed, {onFalse: Function.constant(12), onTrue: Function.constant(10)})
+	const size = backed ? 10 : 12
 	return system
 		.Host<M>()
 		.prop('accessibilityElementsHidden', true)
@@ -62,7 +63,7 @@ export function NativeProcessHistory<M>(
 	const marks = processClock()
 	const axes = [plot.start, (plot.start + plot.end) / 2, plot.end]
 	const palette = palettes[scheme]
-	const styles = nativeStyles(scheme)
+	const styles = NATIVE_STYLES[scheme]
 	const charts = Array.map(plot.columns, (column, index) =>
 		slotPlot(
 			Array.map(column.spans, span => ({
@@ -77,16 +78,13 @@ export function NativeProcessHistory<M>(
 		)
 	)
 	const restarts = Array.flatMap(plot.restarts, at => {
-		if (at < plot.start || at > plot.end) return []
+		if (!Number.between(at, {maximum: plot.end, minimum: plot.start})) return []
 		return [slotAt(at, plot.start, plot.end)]
 	})
 	// The busiest slot is where memory and CPU together were fullest, the latest of them.
 	const loads = Array.makeBy(SLOTS, slot => (charts[0]?.loads[slot] ?? 0) + (charts[1]?.loads[slot] ?? 0))
 	const busiest = Array.reduce(loads, SLOTS - 1, (best, load, slot) =>
-		Boolean.match(load > 0 && load >= (loads[best] ?? 0), {
-			onFalse: Function.constant(best),
-			onTrue: Function.constant(slot)
-		})
+		load > 0 && load >= (loads[best] ?? 0) ? slot : best
 	)
 	return BoardState(h, {
 		key: `${options.app}:${options.range}`,
@@ -126,7 +124,7 @@ export function NativeProcessHistory<M>(
 											{
 												down: [],
 												readouts: charts[index]?.readouts ?? [],
-												restarts: Boolean.match(index === 1, {onFalse: Array.empty<number>, onTrue: () => restarts}),
+												restarts: index === 1 ? restarts : Array.empty<number>(),
 												slots: SLOTS,
 												ticks: [],
 												up: charts[index]?.bars ?? [],
@@ -178,10 +176,7 @@ export function NativeProcessHistory<M>(
 									.style({
 										...styles.body,
 										flex: 1,
-										fontWeight: Boolean.match(picked, {
-											onFalse: Function.constant('normal' as const),
-											onTrue: Function.constant('600' as const)
-										}),
+										fontWeight: picked ? ('600' as const) : ('normal' as const),
 										minWidth: 0
 									})
 									.prop('numberOfLines', 1)

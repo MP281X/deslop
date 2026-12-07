@@ -1,6 +1,6 @@
 import {platform} from 'node:process'
 
-import {Array, Boolean, Config, Effect, FileSystem, Function, Path, String, pipe} from 'effect'
+import {Array, Config, Effect, FileSystem, Path, String, pipe} from 'effect'
 
 import {agentStatus, installAgent, installUpdateAgent, restartAgent, uninstallAgents} from '#server/launchd.ts'
 import {executeProcess} from '#server/process.ts'
@@ -22,7 +22,7 @@ const unitDirectory = Effect.gen(function* () {
 })
 
 // `restart: false` leaves a running process alone, for one that reloads its own configuration.
-export const installService = Effect.fnUntraced(function* (
+export const installService = Effect.fn('Services.installService')(function* (
 	name: string,
 	command: string[],
 	options?: {restart: false}
@@ -46,18 +46,15 @@ export const installService = Effect.fnUntraced(function* (
 	)
 	yield* systemctl('daemon-reload')
 	yield* systemctl('enable', unit)
-	yield* systemctl(
-		Boolean.match(options?.restart === false, {
-			onFalse: Function.constant('restart'),
-			onTrue: Function.constant('start')
-		}),
-		unit
-	)
+	yield* systemctl(options?.restart === false ? 'start' : 'restart', unit)
 	return `${unit} installed\n`
 })
 
 // A separate oneshot, so updating survives the restart of the app it updates.
-export const installUpdateService = Effect.fnUntraced(function* (name: string, command: string[]) {
+export const installUpdateService = Effect.fn('Services.installUpdateService')(function* (
+	name: string,
+	command: string[]
+) {
 	if (platform === 'darwin') return yield* installUpdateAgent(name, command)
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -77,7 +74,7 @@ export const installUpdateService = Effect.fnUntraced(function* (name: string, c
 	yield* systemctl('enable', '--now', `${unit}.timer`)
 })
 
-export const uninstallService = Effect.fnUntraced(function* (name: string) {
+export const uninstallService = Effect.fn('Services.uninstallService')(function* (name: string) {
 	if (platform === 'darwin') return yield* uninstallAgents(name)
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path

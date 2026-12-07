@@ -1,4 +1,4 @@
-import {Effect, Function, Schema, Stream, pipe} from 'effect'
+import {Effect, Function, Schema, Stream} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import {requireNativeModule} from 'expo'
@@ -9,18 +9,16 @@ import type {NoteId} from '#notes/contract.ts'
 import {atDevice} from '#notes/shared.ts'
 
 // The native module that holds the session for the app and its share extension, reads the clipboard and Stash's pictures, and hands over what the share extension queued.
-// oxlint-disable typescript/no-restricted-types -- Expo turns each native AsyncFunction into a Promise.
 export const StashNative = requireNativeModule<{
-	clipboardMetadata: (classify: boolean, answered?: string) => Promise<unknown>
-	image: (path: string) => Promise<{data: string; type: string}>
-	paste: () => Promise<{image?: string; text?: string}>
+	clipboardMetadata: (classify: boolean, answered?: string) => PromiseLike<unknown>
+	image: (path: string) => PromiseLike<{data: string; type: string}>
+	paste: () => PromiseLike<{image?: string; text?: string}>
 	readSession: () => string | null
-	retryShare: (id: string) => Promise<void>
-	saveImage: (id: NoteId, data: string) => Promise<boolean>
-	settleShares: () => Promise<readonly Refused[]>
+	retryShare: (id: string) => PromiseLike<void>
+	saveImage: (id: NoteId, data: string) => PromiseLike<boolean>
+	settleShares: () => PromiseLike<readonly Refused[]>
 	writeSession: (secret?: string) => void
 }>('StashNative')
-// oxlint-enable typescript/no-restricted-types
 
 const ThumbnailMessage = UiSchema.TaggedEnum({Loaded: {source: Schema.String}})
 
@@ -36,8 +34,7 @@ export const Thumbnail = Component.define({
 	parts: (_p, source) => ({source}),
 	subscriptions: $ => [
 		Subscription.make('picture', $.props.path, path =>
-			pipe(
-				atDevice('The picture could not be read.', () => StashNative.image(path)),
+			atDevice('The picture could not be read.', () => StashNative.image(path)).pipe(
 				Effect.map(image => ThumbnailMessage.Loaded({source: `data:${image.type};base64,${image.data}`})),
 				Stream.fromEffect,
 				Stream.catchTag('NotesError', () => Stream.empty)

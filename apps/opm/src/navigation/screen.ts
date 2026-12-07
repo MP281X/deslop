@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Function, HashMap, HashSet, Number, Option, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Function, HashMap, HashSet, Number, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
@@ -7,7 +7,8 @@ import type {Mount, View, Component} from 'effect/ui'
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
-import {observeRead, readState, selection} from '@deslop/runtime/client/shell'
+import {observeRead, readState} from '@deslop/runtime/client/shell'
+import {selection} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -176,7 +177,7 @@ export function chapterParts(
 	const failed =
 		(model.offline === undefined && Option.contains(readState([model.account]), 'failed')) ||
 		(target === undefined && Option.contains(readState([model.catalogue]), 'failed'))
-	const chapters = chaptersScreen(model, p.props.now, model.offline !== undefined || Option.isSome(viewer))
+	const chapters = chaptersScreen(model, p.props.now, {viewer: model.offline !== undefined || Option.isSome(viewer)})
 	// The chapter open or, at the home, the one the reader is in, for the ring and the header.
 	const inChapter = Option.getOrUndefined(model.reader?.inView ?? Option.none()) ?? target?.number
 	// The saved page is unknown until the progress read arrives, not the first.
@@ -191,13 +192,7 @@ export function chapterParts(
 				},
 				inChapter ?? model.resumes[chapters.series]
 			),
-			found => ({
-				...found,
-				page: Boolean.match(AsyncResult.isSuccess(model.progress), {
-					onFalse: Function.constUndefined,
-					onTrue: () => found.page
-				})
-			})
+			found => ({...found, page: AsyncResult.isSuccess(model.progress) ? found.page : undefined})
 		)
 	)
 	return {
@@ -332,10 +327,6 @@ export function toolbarOf(screen: {
 // The page measures its own size, which decides how many panes it draws.
 export function readerSized(size: {readonly height: number; readonly width: number}) {
 	return Message.ReaderLayout({innerReader: false, size, spread: false})
-}
-
-export function resized(size: {readonly height: number; readonly width: number}) {
-	return Message.Layout(size)
 }
 
 // The pager of the web page rests on the turn that starts at this page.

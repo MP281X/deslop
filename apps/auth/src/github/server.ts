@@ -1,4 +1,4 @@
-import {Boolean, Config, Context, Effect, Layer, Option, Redacted, pipe} from 'effect'
+import {Config, Context, Effect, Layer, Option, Redacted, pipe} from 'effect'
 
 import {Digest, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -19,7 +19,7 @@ function unavailable(message: string) {
 	return Effect.mapError(cause => AuthError.make({cause, error: 'temporarily_unavailable', message}))
 }
 
-// GitHub proves who someone is. The step in between travels sealed in the browser's own login cookie for ten minutes, so no sign-in can push out another; an Auth restart drops the key and cancels it.
+// A sign-in's pending step travels sealed in the browser's own login cookie for ten minutes, so no sign-in can push out another; an Auth restart drops the key and cancels it.
 export class GitHub extends Context.Service<
 	GitHub,
 	{
@@ -70,11 +70,9 @@ export class GitHub extends Context.Service<
 				secret: Config.Redacted('GITHUB_CLIENT_SECRET')
 			})
 			const user = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest) {
-				return yield* pipe(
-					client.execute(HttpClientRequest.setHeaders(request, HEADERS)),
-					Effect.flatMap(HttpClientResponse.schemaBodyJson(GitHubUser)),
-					Effect.timeout('10 seconds')
-				)
+				return yield* client
+					.execute(HttpClientRequest.setHeaders(request, HEADERS))
+					.pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(GitHubUser)), Effect.timeout('10 seconds'))
 			})
 			return GitHub.of({
 				...waiting,
@@ -105,11 +103,9 @@ export class GitHub extends Context.Service<
 					return yield* Effect.mapError(
 						user(HttpClientRequest.get(`https://api.github.com/users/${encodeURIComponent(login)}`)),
 						cause =>
-							Boolean.match(HttpClientError.isHttpClientError(cause) && cause.response?.status === 404, {
-								onFalse: () =>
-									AuthError.make({cause, error: 'temporarily_unavailable', message: 'GitHub could not be reached'}),
-								onTrue: () => AuthError.make({cause, message: 'GitHub no longer knows this login'})
-							})
+							HttpClientError.isHttpClientError(cause) && cause.response?.status === 404
+								? AuthError.make({cause, message: 'GitHub no longer knows this login'})
+								: AuthError.make({cause, error: 'temporarily_unavailable', message: 'GitHub could not be reached'})
 					)
 				}),
 				resume: sealing.open,

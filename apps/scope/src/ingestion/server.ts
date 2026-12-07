@@ -61,8 +61,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		)
 
 		yield* prune
-		yield* pipe(
-			prune,
+		yield* prune.pipe(
 			Effect.ignore({log: 'Error', message: 'Expired telemetry could not be deleted'}),
 			Effect.schedule(Schedule.spaced(Duration.hours(1))),
 			Effect.forkScoped

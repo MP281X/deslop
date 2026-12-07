@@ -1,3 +1,4 @@
+import type {Cause} from 'effect'
 import {
 	ByteSize,
 	Context,
@@ -6,6 +7,7 @@ import {
 	Exit,
 	Layer,
 	Option,
+	Predicate,
 	RcMap,
 	Result,
 	Schema,
@@ -22,34 +24,32 @@ import type {AuthError} from '@deslop/runtime/shared/auth'
 import {connectLegacy, legacyRefused} from './sdk.ts'
 
 import {UpstreamExchangeError} from '#connections/contract.ts'
-import type {UpstreamError} from '#connections/contract.ts'
 import {describe} from '#connections/failure.ts'
+import type {ClientError} from '#connections/failure.ts'
 
 // Sampled healthy Scope handshakes took 24–173 ms; leave headroom within the 20 s discovery budget.
 const SESSION_DEADLINE = Duration.seconds(10)
 // An action still running after this is reported as possibly committed, never retried.
 const ACTION_DEADLINE = Duration.minutes(5)
 
-export type ClientError = McpClientError.McpClientError | UpstreamError | Schema.SchemaError
-
 export type Upstream = {
-	readonly serverInfo: Option.Option<McpSchema.Implementation>
-	readonly instructions: Option.Option<string>
-	readonly listTools: () => Effect.Effect<readonly McpSchema.Tool[], ClientError>
-	readonly expired: (error: unknown) => boolean
 	readonly callTool: (
 		tool: McpSchema.Tool,
 		args: Record<string, unknown>
 	) => Effect.Effect<McpSchema.CallToolResult, ClientError>
+	readonly expired: (error: ClientError | Cause.TimeoutError) => boolean
+	readonly instructions: Option.Option<string>
+	readonly listTools: () => Effect.Effect<readonly McpSchema.Tool[], ClientError>
+	readonly serverInfo: Option.Option<McpSchema.Implementation>
 }
 
-function failureOf(error: unknown, expired: boolean) {
+function failureOf(error: ClientError | Cause.TimeoutError, options: {readonly expired: boolean}) {
 	return UpstreamExchangeError.make({
-		expired,
+		expired: options.expired,
 		reason: describe(error),
 		unauthorized:
 			legacyRefused(error) ||
-			(McpClientError.isMcpClientError(error) &&
+			(Predicate.isTagged(error, 'McpClientError') &&
 				Schema.is(McpClientError.HttpError)(error.reason) &&
 				error.reason.status === 401)
 	})
@@ -81,8 +81,7 @@ const acquireSession = Effect.fnUntraced(function* <A, E>(
 ) {
 	const borrower = yield* Effect.scope
 	const acquisition = yield* Scope.fork(sessions.scope)
-	return yield* pipe(
-		RcMap.get(sessions, url),
+	return yield* RcMap.get(sessions, url).pipe(
 		Effect.provideService(Scope.Scope, acquisition),
 		Effect.timeout(SESSION_DEADLINE),
 		// The next borrower must not see the failed entry.
@@ -104,8 +103,7 @@ function negotiate<A, B, E, R, R2>(
 	) => Effect.Effect<A, McpClientError.McpClientError, R>,
 	legacy: Effect.Effect<B, E, R2>
 ) {
-	return pipe(
-		connect(McpProtocol.v2026_07_28),
+	return connect(McpProtocol.v2026_07_28).pipe(
 		Effect.catchIf(unsupportedProtocol, () => connect(McpProtocol.v2025_11_25)),
 		Effect.catchIf(unsupportedProtocol, () => legacy)
 	)
@@ -122,13 +120,12 @@ const makeConnector = Effect.gen(function* () {
 			Effect.fnUntraced(function* (protocol: McpProtocol.ProtocolAdapter<McpClient.ProtocolVersion>) {
 				const scope = yield* Scope.make()
 				yield* Effect.addFinalizer(exit => Scope.close(scope, exit))
-				const client = yield* pipe(
+				const client = yield* McpClient.make({
+					discoveryLimits: {maxItems: 1000, maxPages: 20},
+					name: 'Deslop MCP gateway',
+					version: '0.1.0'
+				}).pipe(
 					// A catalogue past these bounds is refused rather than held in memory.
-					McpClient.make({
-						discoveryLimits: {maxItems: 1000, maxPages: 20},
-						name: 'Deslop MCP gateway',
-						version: '0.1.0'
-					}),
 					Effect.provideServiceEffect(
 						McpClient.Transport,
 						McpClient.http({maxMessageBytes: ByteSize.mebibytes(4), protocol, url})
@@ -139,8 +136,8 @@ const makeConnector = Effect.gen(function* () {
 				)
 				return {
 					callTool: (tool: McpSchema.Tool, args: Record<string, unknown>) => client.callTool({arguments: args, tool}),
-					expired: (error: unknown) =>
-						McpClientError.isMcpClientError(error) &&
+					expired: (error: ClientError | Cause.TimeoutError) =>
+						Predicate.isTagged(error, 'McpClientError') &&
 						Schema.is(McpClientError.ClosedError)(error.reason) &&
 						error.reason.sessionExpired === true,
 					instructions: Option.fromUndefinedOr(client.instructions),
@@ -168,10 +165,9 @@ const makeSessions = Effect.fnUntraced(function* (
 		// Removal, replacement and expiry are checked again before a rejected session is reopened.
 		const access = yield* authorize
 		const lock = yield* RcMap.get(locks, access.url)
-		const session = yield* pipe(
-			acquireSession(sessions, access.url, lock),
+		const session = yield* acquireSession(sessions, access.url, lock).pipe(
 			Effect.provideService(accessHeaders, access.headers),
-			Effect.mapError(error => failureOf(error, false))
+			Effect.mapError(error => failureOf(error, {expired: false}))
 		)
 		// A slow upstream action must not hold up discovery or another action.
 		const result = yield* pipe(
@@ -182,7 +178,7 @@ const makeSessions = Effect.fnUntraced(function* (
 			Effect.result
 		)
 		if (Result.isSuccess(result)) return result.success
-		const failure = failureOf(result.failure, session.expired(result.failure))
+		const failure = failureOf(result.failure, {expired: session.expired(result.failure)})
 		if (failure.expired || failure.unauthorized) {
 			yield* Semaphore.withPermit(
 				lock,

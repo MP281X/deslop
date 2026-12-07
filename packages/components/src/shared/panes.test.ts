@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Fiber, Function, Layer, Stream, SubscriptionRef, pipe} from 'effect'
+import {Effect, Fiber, Function, Layer, Stream, SubscriptionRef} from 'effect'
 
-import {DetailPane, paneState, reportDetailPane} from './model.ts'
+import {DetailPane, paneState, reportDetailPane} from './panes.ts'
 
 it('draws the default detail only with a split, and keeps a wide screen’s detail column while the app has one', () => {
 	const folded = {height: 678, width: 466}
@@ -21,7 +21,7 @@ it.layer(Layer.effect(DetailPane, SubscriptionRef.make(false)))(test => {
 			const pane = yield* DetailPane
 			assert.isFalse(yield* SubscriptionRef.get(pane))
 			const report = yield* Effect.forkScoped(Stream.runDrain(reportDetailPane))
-			yield* pipe(SubscriptionRef.changes(pane), Stream.filter(Function.identity), Stream.runHead)
+			yield* SubscriptionRef.changes(pane).pipe(Stream.filter(Function.identity), Stream.runHead)
 			assert.isTrue(yield* SubscriptionRef.get(pane))
 			yield* Fiber.interrupt(report)
 			assert.isFalse(yield* SubscriptionRef.get(pane))

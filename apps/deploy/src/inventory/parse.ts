@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	DateTime,
 	Filter,
 	Function,
@@ -16,7 +15,6 @@ import {
 } from 'effect'
 
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, ProcessIdFromString, UnitId} from './contract.ts'
-import type {ServiceScope} from './contract.ts'
 import {CADDY_UNIT, ipv4Reachable} from './shared.ts'
 
 const APP_UNIT = /^deslop-[a-z0-9-]+\.service$/u
@@ -161,16 +159,16 @@ export function socketLine(line: string) {
 		port,
 		// A socket may be inherited or reused; every reported process must agree before it is ownership evidence.
 		processes: pipe(
-			Array.fromIterable(String.matchAll(line, /\("(.+?)",pid=([0-9]+)/gu)),
+			Array.fromIterable(String.matchAll(line, /\("(?<name>.+?)",pid=(?<pid>[0-9]+)/gu)),
 			Array.map(match =>
-				Option.map(Schema.decodeOption(ProcessIdFromString)(match[2] ?? ''), pid => ({name: match[1] ?? '', pid}))
+				Option.map(Schema.decodeOption(ProcessIdFromString)(match.groups?.['pid'] ?? ''), pid => ({
+					name: match.groups?.['name'] ?? '',
+					pid
+				}))
 			),
 			Array.getSomes
 		),
-		protocol: Boolean.match(fields[0] === 'tcp', {
-			onFalse: Function.constant('udp' as const),
-			onTrue: Function.constant('tcp' as const)
-		}),
+		protocol: fields[0] === 'tcp' ? ('tcp' as const) : ('udp' as const),
 		state
 	}))
 }
@@ -187,13 +185,12 @@ export function probeSocket(listener: Option.Option.Value<ReturnType<typeof sock
 // The service a cgroup path names, and whether a user manager runs it, so a user and a system unit of one name stay apart.
 export function socketUnit(cgroup: string) {
 	return Option.map(
-		Iterable.findLast(String.matchAll(cgroup, /\/([^/]+\.service)(?=\/|\n|$)/gu), Function.constTrue),
+		Iterable.findLast(String.matchAll(cgroup, /\/(?<unit>[^/]+\.service)(?=\/|\n|$)/gu), Function.constTrue),
 		match => ({
-			scope: Boolean.match(Option.isSome(String.match(cgroup, /\/user@[0-9]+\.service\/.*\.service(?:\/|\n|$)/u)), {
-				onFalse: Function.constant<ServiceScope>('system'),
-				onTrue: Function.constant<ServiceScope>('user')
-			}),
-			unit: UnitId.make(match[1] ?? '')
+			scope: Option.isSome(String.match(cgroup, /\/user@[0-9]+\.service\/.*\.service(?:\/|\n|$)/u))
+				? ('user' as const)
+				: ('system' as const),
+			unit: UnitId.make(match.groups?.['unit'] ?? '')
 		})
 	)
 }
@@ -201,8 +198,8 @@ export function socketUnit(cgroup: string) {
 export function appUnit(id: AppId) {
 	return pipe(
 		id,
-		String.match(/^service:user:(.+)$/u),
-		Option.flatMap(match => Array.get(match, 1)),
+		String.match(/^service:user:(?<unit>.+)$/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['unit'])),
 		Option.filter(name => appUnitName(name) && name !== CADDY_UNIT),
 		Option.map(name => UnitId.make(name))
 	)
@@ -211,9 +208,11 @@ export function appUnit(id: AppId) {
 export function ownedProcess(uid: number, cgroup: string) {
 	return pipe(
 		cgroup,
-		String.match(/^0::\/user\.slice\/user-(\d+)\.slice\/user@(\d+)\.service\/deslop\.slice\/([^/\n]+)/u),
-		Option.filter(match => match[1] === `${uid}` && match[2] === `${uid}`),
-		Option.flatMap(match => Array.get(match, 3)),
+		String.match(
+			/^0::\/user\.slice\/user-(?<slice>\d+)\.slice\/user@(?<manager>\d+)\.service\/deslop\.slice\/(?<unit>[^/\n]+)/u
+		),
+		Option.filter(match => match.groups?.['slice'] === `${uid}` && match.groups['manager'] === `${uid}`),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['unit'])),
 		Option.filter(appUnitName),
 		Option.map(unit => AppId.make(`service:user:${unit}`))
 	)

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Number} from 'effect'
+import {Array, Number} from 'effect'
 
 // A moment's bar as bright as it was busy runs from this for an idle moment to full strength at the busiest.
 const FAINT = 0.22
@@ -48,11 +48,5 @@ export function momentLabel(board: {readonly end: number; readonly length: numbe
 
 // Labels along the time axis, the last one "now".
 export function ticksOf(board: {readonly end: number; readonly length: number}, range: string) {
-	return Array.map(TICKS, x => ({
-		label: Boolean.match(x === SLOTS - 1, {
-			onFalse: () => momentLabel(board, range, x),
-			onTrue: Function.constant('now')
-		}),
-		x
-	}))
+	return Array.map(TICKS, x => ({label: x === SLOTS - 1 ? 'now' : momentLabel(board, range, x), x}))
 }

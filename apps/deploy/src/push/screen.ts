@@ -1,4 +1,4 @@
-import {Context, Effect, Option, Stream, pipe} from 'effect'
+import {Context, Effect, Option, Stream} from 'effect'
 
 import {Atom} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
@@ -12,7 +12,7 @@ import {Message} from '#workspace/screen.ts'
 
 export class NotificationPhone extends Context.Service<
 	NotificationPhone,
-	{tokens: Stream.Stream<{value: string}>; taps: Stream.Stream<ItemId>}
+	{taps: Stream.Stream<ItemId>; tokens: Stream.Stream<{value: string}>}
 >()('@deslop/deploy/push/screen/NotificationPhone') {}
 
 export const serviceNotifications = Subscription.make(
@@ -23,8 +23,7 @@ export const serviceNotifications = Subscription.make(
 			if (phone === undefined) return Stream.empty
 			const reads = yield* DeployReads
 			return Stream.merge(
-				pipe(
-					Atom.toStream(reads.signedInAtom),
+				Atom.toStream(reads.signedInAtom).pipe(
 					Stream.changes,
 					Stream.switchMap(
 						Option.match({

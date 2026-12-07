@@ -19,22 +19,24 @@ const service = InventoryItem.make({
 	url: Option.none()
 })
 
-function observed(time: number, item: InventoryItem, stale = false) {
+function observed(time: number, item: InventoryItem, options: {readonly stale: boolean}) {
 	return persistentStops({
 		items: [item],
-		sources: [{error: Option.liftPredicate('unavailable', () => stale), name: 'User services'}],
+		sources: [{error: Option.liftPredicate('unavailable', () => options.stale), name: 'User services'}],
 		time: DateTime.makeUnsafe(time)
 	})
 }
 
 it('opens an unexpectedly stopped service after five minutes, not a recently failed or recovered one', () => {
-	assert.deepStrictEqual(observed(299_999, service), [])
-	assert.deepStrictEqual(observed(300_000, service), [{id: service.id, name: 'deploy-caddy', stoppedAt: 0}])
-	assert.deepStrictEqual(observed(300_000, {...service, running: true}), [])
+	assert.deepStrictEqual(observed(299_999, service, {stale: false}), [])
+	assert.deepStrictEqual(observed(300_000, service, {stale: false}), [
+		{id: service.id, name: 'deploy-caddy', stoppedAt: DateTime.makeUnsafe(0)}
+	])
+	assert.deepStrictEqual(observed(300_000, {...service, running: true}, {stale: false}), [])
 	assert.deepStrictEqual(
-		observed(300_000, {...service, failure: Option.none(), health: 'quiet', state: 'inactive'}),
+		observed(300_000, {...service, failure: Option.none(), health: 'quiet', state: 'inactive'}, {stale: false}),
 		[]
 	)
-	assert.deepStrictEqual(observed(300_000, {...service, scheduled: Option.some(true)}), [])
-	assert.deepStrictEqual(observed(300_000, service, true), [])
+	assert.deepStrictEqual(observed(300_000, {...service, scheduled: Option.some(true)}, {stale: false}), [])
+	assert.deepStrictEqual(observed(300_000, service, {stale: true}), [])
 })

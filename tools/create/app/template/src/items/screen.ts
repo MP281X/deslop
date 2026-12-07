@@ -1,13 +1,23 @@
-import {Array, Option, Schema, String} from 'effect'
+import {Array, Cause, Option, Schema, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 
 import type {FieldOptions} from '@deslop/components/components'
 import type {Absent, PaneRead, Press, ReadProblem, SheetOptions, ToolbarOptions} from '@deslop/components/model'
+import {AuthError} from '@deslop/runtime/shared/auth'
 
-import {CreateItem, Item} from './contract.ts'
+import {CreateItem, Item, ItemsError} from './contract.ts'
 
-const ItemsRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Array(Item)})
+const ItemsRead = AsyncResult.Schema({
+	error: Schema.Union([
+		AuthError,
+		ItemsError,
+		RpcClientError.RpcClientError,
+		Schema.declare(Cause.isNoSuchElementError)
+	]),
+	success: Schema.Array(Item)
+})
 export type ItemsRead = typeof ItemsRead.Type
 
 export type Draft = typeof Draft.Type
@@ -61,11 +71,6 @@ export function shownDetail(
 	if (screen.detail !== undefined) return Shown.cases.Item.make({item: screen.detail})
 	if (screen.missing) return Shown.cases.Missing.make({})
 	return Shown.cases.Nothing.make({})
-}
-
-// The list's rows, absent while it is empty.
-export function rowsShown<Row>(list: readonly Row[]) {
-	return Option.liftPredicate(list, Array.isReadonlyArrayNonEmpty)
 }
 
 export function addToolbar(screen: {readonly canAdd: boolean; readonly openAdd: ToolbarOptions['choose']}) {

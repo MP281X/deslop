@@ -13,8 +13,8 @@ import {
 	pipe
 } from 'effect'
 
-import {HistoryMinutes} from './contract.ts'
-import type {AppSample, Point, Sample} from './contract.ts'
+import {HistoryMinutes, Sample} from './contract.ts'
+import type {AppSample, Point} from './contract.ts'
 import {chartWindow} from './shared.ts'
 
 import type {AppId} from '#inventory/contract.ts'
@@ -37,11 +37,6 @@ export function expired(row: Sample, now: DateTime.Utc) {
 			DateTime.toEpochMillis(row.since) <
 				DateTime.toEpochMillis(now) - Duration.toMillis(Duration.minutes(minutes)) - Duration.toMillis(SERIES[minutes])
 	)
-}
-
-// A range's slot width: every range draws 60 slots.
-export function resolution(range: Duration.Duration) {
-	return Duration.divideUnsafe(range, 60)
 }
 
 // Slot IDs are calendar boundaries, not offsets in a moving window.
@@ -86,9 +81,6 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 			Record.fromIterableBy(app => app.id)
 		)
 	)
-	function appPoint(id: AppId, index: number) {
-		return Option.fromUndefinedOr(appsById[index]?.[id])
-	}
 	// An app missing from a point that measured apps used nothing then, for as long as the point measured; one just started has no CPU reading yet, so its CPU average counts only the time it was read.
 	function appMean(
 		id: AppId,
@@ -96,11 +88,11 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 		read: (app: AppSample) => Option.Option<number>
 	) {
 		return mean(reported, coverage, (_point, index) =>
-			Option.match(appPoint(id, index), {onNone: () => Option.some(0), onSome: read})
+			Option.match(Option.fromUndefinedOr(appsById[index]?.[id]), {onNone: () => Option.some(0), onSome: read})
 		)
 	}
 	const last = Array.lastNonEmpty(bucket)
-	return {
+	return Sample.make({
 		...Struct.pick(last, ['memoryTotal', 'step', 'time']),
 		apps: Array.match(reported, {
 			onEmpty: () => Option.none(),
@@ -119,7 +111,7 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 						id => {
 							const durations = Option.all(
 								Array.map(reported, (point, index) =>
-									Option.match(appPoint(id, index), {
+									Option.match(Option.fromUndefinedOr(appsById[index]?.[id]), {
 										onNone: () => Option.some(point.appsCoverage),
 										onSome: found => found.cpuCoverage
 									})
@@ -172,14 +164,14 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 			point => point.storageCoverage,
 			point => point.storageUsed
 		)
-	} satisfies Sample
+	})
 }
 
 // What a measurement changes in each series: the stored point of the bucket it falls in, merged with it, or a new point.
 export function rollup(point: Point, stored: readonly Sample[]) {
 	return Array.map([SERIES[10], SERIES[60], SERIES[1440], SERIES[10_080], SERIES[43_200]] as const, step => {
 		// A reading covers the whole second its CPU was read, or none when it wasn't.
-		const fresh: Sample = {
+		const fresh = Sample.make({
 			...point,
 			apps: Option.map(
 				point.apps,
@@ -192,7 +184,7 @@ export function rollup(point: Point, stored: readonly Sample[]) {
 			),
 			since: point.time,
 			step
-		}
+		})
 		return pipe(
 			stored,
 			Array.findFirst(row => Duration.equals(row.step, step)),
@@ -215,7 +207,8 @@ export function updateHistory(
 	now: DateTime.Utc
 ) {
 	const window = chartWindow(range, now)
-	const slot = resolution(range)
+	// A range's slot width: every range draws 60 slots.
+	const slot = Duration.divideUnsafe(range, 60)
 	const start = {dirty: HashSet.empty<number>(), raw: previous.raw}
 	function index(next: typeof start, row: Sample, id: number) {
 		const old = Option.getOrUndefined(HashMap.get(next.raw, id))
@@ -277,6 +270,6 @@ export function historySamples(slots: HashMap.HashMap<number, Sample>) {
 
 // Tool and chart use the same projected buckets; absent slots are gaps, not zeros.
 export function alignedSamples(samples: HashMap.HashMap<number, Sample>, range: Duration.Duration, now: DateTime.Utc) {
-	const first = firstSlot(resolution(range), now)
+	const first = firstSlot(Duration.divideUnsafe(range, 60), now)
 	return Array.makeBy(60, index => HashMap.get(samples, first + index))
 }

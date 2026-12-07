@@ -1,7 +1,6 @@
 import type {Cause} from 'effect'
 import {
 	Array,
-	Boolean,
 	Effect,
 	Equal,
 	Function,
@@ -49,6 +48,7 @@ const nextFrame = Effect.callback<void>(resume => {
 
 const coverOrder = Order.make<Element>((a, b) => {
 	if (a === b) return 0
+	// oxlint-disable-next-line eslint/no-bitwise -- the DOM reports document order as a bit mask.
 	if ((a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) return -1
 	return 1
 })
@@ -213,10 +213,7 @@ function Chapters(
 			.watch(
 				h.img,
 				Mount.map(CoverShape({}), aspect =>
-					Boolean.match(aspect <= 0, {
-						onFalse: () => coverSettled(row.data.id, src),
-						onTrue: () => coverFailed(row.data.id, src)
-					})
+					aspect <= 0 ? coverFailed(row.data.id, src) : coverSettled(row.data.id, src)
 				)
 			)
 			.key(src)
@@ -229,49 +226,12 @@ function Chapters(
 	}
 	return pane.screen
 		.watch(
-			Boolean.match(pane.home, {onFalse: () => h.div, onTrue: () => h.ul.class('design-opm-covers')}),
+			pane.home ? h.ul.class('design-opm-covers') : h.div,
 			Mount.map(position(args), keys => visibleCovers(pane.id, keys))
 		)
 		.children(
-			Boolean.match(pane.home, {
-				onFalse: () =>
-					h.ol.attr('data-opm-index', '').children(
-						Array.map(pane.rows, row => {
-							const image = cover(row)
-							const thumbnail = h.span
-								.class('design-book-reader-cover')
-								.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
-							return h.li.key(row.data.id).children(
-								drawing.row(h, {
-									active: row.active,
-									cover: Boolean.match(image === undefined, {
-										onFalse: () => thumbnail.children(image, state(row)),
-										onTrue: () => thumbnail.children(state(row))
-									}),
-									href: pane.screen.href(row.data.id),
-									// An undated row keeps the date line's height, so its title sits level with dated rows.
-									item: {
-										id: row.data.id,
-										line: Boolean.match(row.date === '', {
-											onFalse: () => row.date,
-											onTrue: Function.constant('\u00a0')
-										}),
-										title: row.data.title
-									},
-									muted: row.muted,
-									select: (el, event) => pane.screen.selection.select(el, event, row.data.id),
-									trailing: Option.match(Option.fromUndefinedOr(row.progress), {
-										onNone: () =>
-											Option.getOrUndefined(Option.liftPredicate(drawing.caption(h, 'Read'), () => row.muted)),
-										onSome: progress =>
-											drawing.text(h, {color: colors.accent.opm, fontSize: 13, lineHeight: 18}, progress.text)
-									})
-								})
-							)
-						})
-					),
-				onTrue: () =>
-					Array.map(pane.rows, row =>
+			pane.home
+				? Array.map(pane.rows, row =>
 						h.li.key(row.data.id).children(
 							pane.screen.selection
 								.select(RowLink(h, pane.screen.href(row.data.id)), ROW_OPEN, row.data.id)
@@ -279,14 +239,7 @@ function Chapters(
 								.attrs({
 									// The line along the cover's foot is drawn only; the name says how far in the reader is.
 									'aria-label': pipe(
-										[
-											row.data.title,
-											Boolean.match(row.fresh, {onFalse: Function.constant(''), onTrue: Function.constant('new')}),
-											Boolean.match(row.progress !== undefined || row.muted, {
-												onFalse: Function.constant(''),
-												onTrue: () => row.state
-											})
-										],
+										[row.data.title, row.fresh ? 'new' : '', row.progress !== undefined || row.muted ? row.state : ''],
 										Array.filter(String.isNonEmpty),
 										Array.join(', ')
 									),
@@ -306,7 +259,31 @@ function Chapters(
 								)
 						)
 					)
-			})
+				: h.ol.attr('data-opm-index', '').children(
+						Array.map(pane.rows, row => {
+							const image = cover(row)
+							const thumbnail = h.span
+								.class('design-book-reader-cover')
+								.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
+							return h.li.key(row.data.id).children(
+								drawing.row(h, {
+									active: row.active,
+									cover: image === undefined ? thumbnail.children(state(row)) : thumbnail.children(image, state(row)),
+									href: pane.screen.href(row.data.id),
+									// An undated row keeps the date line's height, so its title sits level with dated rows.
+									item: {id: row.data.id, line: row.date === '' ? '\u00a0' : row.date, title: row.data.title},
+									muted: row.muted,
+									select: (el, event) => pane.screen.selection.select(el, event, row.data.id),
+									trailing: Option.match(Option.fromUndefinedOr(row.progress), {
+										onNone: () =>
+											Option.getOrUndefined(Option.liftPredicate(drawing.caption(h, 'Read'), () => row.muted)),
+										onSome: progress =>
+											drawing.text(h, {color: colors.accent.opm, fontSize: 13, lineHeight: 18}, progress.text)
+									})
+								})
+							)
+						})
+					)
 		)
 }
 
@@ -319,8 +296,13 @@ type ChapterPane = {
 const cachedPanes = new WeakMap<readonly ChapterRow[], ChapterPane>()
 
 // The covers of every chapter, newest first, or the list of them. A list keeps its scroll position while a chapter is read, so its pane is the same object until the rows, covers or account change.
-export function ChapterList(h: Html.H<never>, screen: OpmScreen, rows: readonly ChapterRow[], home: boolean) {
-	const id = Boolean.match(home, {onFalse: () => `${screen.series}:library`, onTrue: () => `${screen.series}:home`})
+export function ChapterList(
+	h: Html.H<never>,
+	screen: OpmScreen,
+	rows: readonly ChapterRow[],
+	options: {readonly home: boolean}
+) {
+	const id = options.home ? `${screen.series}:home` : `${screen.series}:library`
 	const previous = cachedPanes.get(rows)
 	if (
 		previous?.id === id &&
@@ -329,7 +311,7 @@ export function ChapterList(h: Html.H<never>, screen: OpmScreen, rows: readonly 
 	) {
 		return h.lazy(Chapters, previous, ListPosition)
 	}
-	const pane = {home, id, rows, screen}
+	const pane = {home: options.home, id, rows, screen}
 	cachedPanes.set(rows, pane)
 	return h.lazy(Chapters, pane, ListPosition)
 }

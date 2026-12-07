@@ -1,6 +1,6 @@
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Effect, Layer, pipe} from 'effect'
+import {Effect, Layer} from 'effect'
 
 import {Router} from 'effect/ui'
 import Linking from 'react-native/Libraries/Linking/Linking'
@@ -19,8 +19,7 @@ const printUrl = `${origins.appOrigin}${ProfileScreen.cvPath}`
 const App = PortfolioApp(Native.vocabulary, (h, model) => NativePortfolio(h, model, printUrl))
 
 NativeApp.register(
-	pipe(
-		NativeApp.mount(App, Router.props(PortfolioRoute)),
+	NativeApp.mount(App, Router.props(PortfolioRoute)).pipe(
 		Layer.provide(Router.Replace.layer),
 		Layer.provide(iphoneRouter(PortfolioRoute, origins.appOrigin, origins.scheme, {validateInitial: true})),
 		Layer.provide(

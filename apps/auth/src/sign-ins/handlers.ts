@@ -1,4 +1,4 @@
-import {Array, Boolean, Config, Effect, Function, Option, pipe} from 'effect'
+import {Array, Config, Effect, Option, pipe} from 'effect'
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
@@ -14,11 +14,8 @@ import {authResponse} from '#identity/handlers.ts'
 
 const COOKIE = {httpOnly: true, path: '/', sameSite: 'lax', secure: true} as const
 
-function waitingPage(unavailable: boolean) {
-	const text = Boolean.match(unavailable, {
-		onFalse: Function.constant('Waiting for an admin'),
-		onTrue: Function.constant('Couldn’t check your sign-in. Retrying…')
-	})
+function waitingPage(options: {readonly unavailable: boolean}) {
+	const text = options.unavailable ? 'Couldn’t check your sign-in. Retrying…' : 'Waiting for an admin'
 	return HttpServerResponse.html(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
@@ -44,7 +41,7 @@ export const signInsHttp = HttpRouter.use(
 		const canonical = yield* Config.String('APP_URL')
 		const sessionCookie = {
 			...COOKIE,
-			...Boolean.match(yield* localAuth, {onFalse: () => ({domain: parentDomain(canonical)}), onTrue: () => ({})}),
+			...((yield* localAuth) ? {} : {domain: parentDomain(canonical)}),
 			maxAge: '365 days' as const
 		}
 		yield* router.add(
@@ -98,22 +95,21 @@ export const signInsHttp = HttpRouter.use(
 			'GET',
 			'/auth/github/wait',
 			authResponse(
-				pipe(
-					Effect.gen(function* () {
-						const request = yield* HttpServerRequest.HttpServerRequest
-						return Option.match(yield* signIns.wait(new URL(request.url, canonical).searchParams, request.headers), {
-							onNone: () => waitingPage(false),
-							onSome: finished =>
-								HttpServerResponse.expireCookieUnsafe(
-									HttpServerResponse.redirect(finished.target),
-									loginCookie(finished.state),
-									COOKIE
-								)
-						})
-					}),
+				Effect.gen(function* () {
+					const request = yield* HttpServerRequest.HttpServerRequest
+					return Option.match(yield* signIns.wait(new URL(request.url, canonical).searchParams, request.headers), {
+						onNone: () => waitingPage({unavailable: false}),
+						onSome: finished =>
+							HttpServerResponse.expireCookieUnsafe(
+								HttpServerResponse.redirect(finished.target),
+								loginCookie(finished.state),
+								COOKIE
+							)
+					})
+				}).pipe(
 					Effect.catchIf(
 						error => error.error === 'temporarily_unavailable',
-						() => Effect.succeed(waitingPage(true))
+						() => Effect.succeed(waitingPage({unavailable: true}))
 					),
 					Effect.map(HttpServerResponse.setHeader('referrer-policy', 'no-referrer'))
 				)

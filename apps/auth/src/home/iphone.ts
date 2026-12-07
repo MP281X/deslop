@@ -1,19 +1,20 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {Dimensions} from 'react-native'
 
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
+import type {Modifier} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 import {placedToolbar, signOutOf, withProfile} from '@deslop/components/native/navigation'
 import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
-import {compactCountOf, countOf} from '@deslop/runtime/shared/format'
-import {timeFrameLabel} from '@deslop/runtime/shared/time'
+import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
+import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import {
 	DENIED_COLOR,
@@ -47,7 +48,7 @@ const AVATAR = 36
 
 const drawings = new WeakMap<Board, {key: Scheme; value: ReturnType<typeof barsOf>}>()
 
-function scaleText(system: ExpoUi, text: string, style: object) {
+function scaleText(system: ExpoUi, text: string, style: Modifier) {
 	return system
 		.Text<never>()
 		.prop('text', text)
@@ -89,26 +90,21 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 				.prop('colorScheme', options.scheme)
 				.style({flex: 1})
 				.children(
-					Boolean.match(home.loading && Array.isReadonlyArrayEmpty(notices), {
-						onFalse: () =>
-							system
+					home.loading && Array.isReadonlyArrayEmpty(notices)
+						? system.Progress<never>()
+						: system
 								.Column<never>()
 								.prop('modifiers', [{$type: 'padding', all: 16}])
-								.children(notices),
-						onTrue: () => system.Progress<never>()
-					})
+								.children(notices)
 				)
 		)
 	}
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
 	const saved = drawings.get(board)
-	const chart = Boolean.match(saved?.key === options.scheme, {
-		onFalse: () =>
-			barsOf(board, index => systemColor(options.scheme, index), systemColor(options.scheme, DENIED_COLOR)),
-		onTrue: () =>
-			saved?.value ??
-			barsOf(board, index => systemColor(options.scheme, index), systemColor(options.scheme, DENIED_COLOR))
-	})
+	const chart =
+		saved?.key === options.scheme
+			? saved.value
+			: barsOf(board, index => systemColor(options.scheme, index), systemColor(options.scheme, DENIED_COLOR))
 	drawings.set(board, {key: options.scheme, value: chart})
 	const ticks = ticksOf(board, home.range)
 	const readouts = Array.makeBy(board.slots, index => momentLabel(board, home.range, index))
@@ -116,7 +112,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 	const profile = home.profile
 	// Figures not read yet are held as a dash, never a zero.
 	function figure(text: string) {
-		return Boolean.match(home.requested, {onFalse: Function.constant('—'), onTrue: Function.constant(text)})
+		return home.requested ? text : '—'
 	}
 	const rail = pipe(
 		RANGES,
@@ -133,10 +129,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 				Option.getOrElse(() => board.peak)
 			)
 			const moment = momentAt(board, index)
-			const pane = Boolean.match(state.height > 0, {
-				onFalse: () => Dimensions.get('window').height * 0.85,
-				onTrue: Function.constant(state.height)
-			})
+			const pane = state.height > 0 ? state.height : Dimensions.get('window').height * 0.85
 			const chartHeight = pane * CHART_SHARE
 			const rowHeight = Number.clamp(
 				(pane - chartHeight - PERSON - 22 - 14 * board.rows.length) / Number.max(board.rows.length, 1),
@@ -159,12 +152,12 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 						.children(
 							scaleText(system, 'REQ', SECONDARY),
 							scaleText(system, `per ${bucket.short}`, TERTIARY),
-							scaleText(system, figure(compactCountOf(chart.all.upScale)), TERTIARY),
+							scaleText(system, figure(compactCountFormat.format(chart.all.upScale)), TERTIARY),
 							system.Spacer<never>(),
 							scaleText(system, 'DENIED', SECONDARY),
 							scaleText(system, `per ${bucket.short}`, TERTIARY),
 							system.Spacer<never>(),
-							scaleText(system, figure(compactCountOf(chart.all.downScale)), TERTIARY)
+							scaleText(system, figure(compactCountFormat.format(chart.all.downScale)), TERTIARY)
 						),
 					MirrorChart<never>({down: chart.all.down, readouts, slots: board.slots, ticks, up: chart.all.up}, state.pick)
 				)
@@ -196,10 +189,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 											.Text<never>()
 											.prop(
 												'text',
-												Boolean.match(home.requested, {
-													onFalse: Function.constant('—'),
-													onTrue: () => countOf(totalOf(count ?? {allowed: 0, denied: 0}))
-												})
+												home.requested ? countFormat.format(totalOf(count ?? {allowed: 0, denied: 0})) : '—'
 											)
 											.prop('modifiers', [
 												{$type: 'monospacedDigit'},
@@ -253,79 +243,62 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 												])
 												.children(
 													// A pull reads the sessions and requests again; the spinner holds until the read answers.
-													refreshing<never, never>(
-														h,
-														pulling(options.screen.pull, options.screen.pulling).list,
-														bind => {
-															const scroll = system
-																.Scroll<never>()
-																.prop(
-																	'modifiers',
-																	Boolean.match(bind === undefined, {
-																		onFalse: () => [{$type: 'refreshable'}],
-																		onTrue: Array.empty
-																	})
+													refreshing(h, pulling(options.screen.pull, {busy: options.screen.pulling}).list, bind => {
+														const scroll = system
+															.Scroll<never>()
+															.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
+														return (bind?.(scroll) ?? scroll).children(
+															system
+																.Column<never>()
+																.prop('spacing', 14)
+																.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
+																.children(
+																	profile !== undefined &&
+																		system
+																			.Stack<never>()
+																			.key('person')
+																			.prop('spacing', 10)
+																			.prop('modifiers', [{$type: 'frame', height: PERSON}])
+																			.children(
+																				Portrait(system, options.scheme, profile, AVATAR),
+																				system
+																					.Column<never>()
+																					.prop('alignment', 'leading')
+																					.prop('spacing', 1)
+																					.children(
+																						system
+																							.Text<never>()
+																							.prop('text', profile.name)
+																							.prop('modifiers', [{$type: 'font', size: 15, weight: 'bold'}, ONE_LINE]),
+																						system
+																							.Text<never>()
+																							.prop('text', profile.line)
+																							.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY, ONE_LINE])
+																					)
+																			),
+																	requests,
+																	!home.requested && system.Progress<never>().key('requests-loading'),
+																	home.empty &&
+																		system
+																			.Text<never>()
+																			.key('empty')
+																			.prop('text', `No requests in the ${TIME_FRAME_LABELS[home.range]}`)
+																			.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
+																	notices,
+																	Array.isReadonlyArrayEmpty(board.rows) &&
+																		system
+																			.Text<never>()
+																			.key('no-sessions')
+																			.prop('text', 'No browser sessions')
+																			.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
+																	rows
 																)
-															return (bind?.(scroll) ?? scroll).children(
-																system
-																	.Column<never>()
-																	.prop('spacing', 14)
-																	.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
-																	.children(
-																		profile !== undefined &&
-																			system
-																				.Stack<never>()
-																				.key('person')
-																				.prop('spacing', 10)
-																				.prop('modifiers', [{$type: 'frame', height: PERSON}])
-																				.children(
-																					Portrait(system, options.scheme, profile, AVATAR),
-																					system
-																						.Column<never>()
-																						.prop('alignment', 'leading')
-																						.prop('spacing', 1)
-																						.children(
-																							system
-																								.Text<never>()
-																								.prop('text', profile.name)
-																								.prop('modifiers', [
-																									{$type: 'font', size: 15, weight: 'bold'},
-																									ONE_LINE
-																								]),
-																							system
-																								.Text<never>()
-																								.prop('text', profile.line)
-																								.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY, ONE_LINE])
-																						)
-																				),
-																		requests,
-																		!home.requested && system.Progress<never>().key('requests-loading'),
-																		home.empty &&
-																			system
-																				.Text<never>()
-																				.key('empty')
-																				.prop('text', `No requests in the ${timeFrameLabel(home.range)}`)
-																				.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
-																		notices,
-																		Array.isReadonlyArrayEmpty(board.rows) &&
-																			system
-																				.Text<never>()
-																				.key('no-sessions')
-																				.prop('text', 'No browser sessions')
-																				.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
-																		rows
-																	)
-															)
-														}
-													)
+														)
+													})
 												)
 										)
 									),
-									undefined,
-									'bottomBar',
-									undefined,
-									undefined,
-									account
+									{profile: account}
 								)
 							)
 						),

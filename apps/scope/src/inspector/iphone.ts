@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
@@ -22,17 +22,17 @@ import {detailHeading} from '#traces/screen.ts'
 // The Duo's list and detail: with a span chosen, beside the list or in a sheet over it, and the apps along the list's foot.
 export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: PhoneList, surface: Surface) {
 	const waterfall = paneChildren(options.detail?.content)
-	const body = Boolean.match(screen.detail.state === 'ready', {
-		onFalse: () => [
-			surface.system
-				.Column<never>()
-				.prop('modifiers', [{$type: 'containerRelativeFrame', axes: 'vertical'}])
-				.children(Array.map(waterfall, part => hosted(host, surface.system, part)))
-		],
-		onTrue: () => waterfall
-	})
+	const body =
+		screen.detail.state === 'ready'
+			? waterfall
+			: [
+					surface.system
+						.Column<never>()
+						.prop('modifiers', [{$type: 'containerRelativeFrame', axes: 'vertical'}])
+						.children(Array.map(waterfall, part => hosted(host, surface.system, part)))
+				]
 	// Inside a sheet, Close sits on the rail instead.
-	function inspect(closable: boolean) {
+	function inspect(request: {readonly closable: boolean}) {
 		return [
 			surface.system
 				.Stack<never>()
@@ -56,7 +56,7 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 								})
 						),
 					surface.system.Spacer<never>(),
-					closable &&
+					request.closable &&
 						screen.selection.back(
 							surface.system
 								.Button<never>()
@@ -75,7 +75,7 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 				.children(paneChildren(options.detail?.rail?.content))
 		]
 	}
-	const inspected = inspect(true)
+	const inspected = inspect({closable: true})
 	const column = Option.isSome(surface.selected) && surface.pose.display === 'inner'
 	const presented = Option.filter(surface.selected, () => !column)
 	const clearance = Array.fromOption(
@@ -95,34 +95,26 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 				detail: Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(options.detail), panel => ({
 						...panel,
-						content: Boolean.match(column, {onFalse: () => [...body, ...clearance], onTrue: () => inspected}),
+						content: column ? inspected : [...body, ...clearance],
 						heading: detailHeading(screen.detail)
 					}))
 				),
-				list: Boolean.match(column, {
-					onFalse: () => ({
-						...options.list,
-						leading: undefined,
-						...Option.match(Option.fromUndefinedOr(options.search), {
-							onNone: () => ({}),
-							onSome: filter => ({
-								search: {...filter, cancel: filter.clear, label: 'Search', placeholder: filter.label}
+				list: column
+					? {...options.list, leading: undefined, rows: () => body, title: '', toolbar: undefined, top: undefined}
+					: {
+							...options.list,
+							leading: undefined,
+							...Option.match(Option.fromUndefinedOr(options.search), {
+								onNone: () => ({}),
+								onSome: filter => ({
+									search: {...filter, cancel: filter.clear, label: 'Search', placeholder: filter.label}
+								})
 							})
-						})
-					}),
-					onTrue: () => ({
-						...options.list,
-						leading: undefined,
-						rows: () => body,
-						title: '',
-						toolbar: undefined,
-						top: undefined
-					})
-				}),
+						},
 				sheet: Option.match(presented, {
 					onNone: () => options.sheet,
 					onSome: () => ({
-						body: inspect(false),
+						body: inspect({closable: false}),
 						dismiss: screen.selection.back,
 						height: 0.55,
 						label: 'Span',
@@ -139,14 +131,11 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 			{
 				duo: true,
 				duoArtwork: MARKS.scope,
-				duoListContent: {
-					rows: Boolean.match(column, {onFalse: () => options.list.rows, onTrue: () => () => body}),
-					top: Boolean.match(column, {onFalse: () => options.list.top, onTrue: Function.constUndefined})
-				},
+				duoListContent: {rows: column ? () => body : options.list.rows, top: column ? undefined : options.list.top},
 				// The icon opens the overview again, as it opened this list from it.
 				duoRail: {choose: screen.toolbar.choose, icon: {id: 'overview', label: 'Overview', source: MARKS.scope}},
 				hideInitialPlaceholder: screen.hideInitialPlaceholder && !screen.interactiveRange,
-				refresh: pulling(screen.pull, screen.pulling),
+				refresh: pulling(screen.pull, {busy: screen.pulling}),
 				rememberDetailScroll: true,
 				reveal: Option.getOrUndefined(scroll),
 				scrollRows: true

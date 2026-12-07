@@ -1,4 +1,4 @@
-import {DateTime, Duration, Effect, HashSet, Option, Queue, Ref, Schema, pipe} from 'effect'
+import {DateTime, Duration, Effect, HashSet, Option, Queue, Ref, Schema} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -101,20 +101,19 @@ export const retirements = Effect.gen(function* () {
 	})
 
 	// Claims every pending retirement at start, after each signal, and each minute for the answers Apple asked to retry.
-	yield* pipe(
-		Effect.gen(function* () {
-			if (!apns.enabled) return
-			const now = yield* DateTime.now
-			yield* Effect.forEach(
-				yield* asPushReadError(listRetirements()),
-				retirement =>
-					Effect.ignore(retireUnlessStarting(retirement, now), {
-						log: 'Warn',
-						message: 'A Live Activity channel was not retired'
-					}),
-				{concurrency: 1, discard: true}
-			)
-		}),
+	yield* Effect.gen(function* () {
+		if (!apns.enabled) return
+		const now = yield* DateTime.now
+		yield* Effect.forEach(
+			yield* asPushReadError(listRetirements()),
+			retirement =>
+				Effect.ignore(retireUnlessStarting(retirement, now), {
+					log: 'Warn',
+					message: 'A Live Activity channel was not retired'
+				}),
+			{concurrency: 1, discard: true}
+		)
+	}).pipe(
 		Effect.ignore({log: 'Warn', message: 'The Live Activity retirements could not be read'}),
 		Effect.andThen(Effect.timeoutOrElse(Queue.take(retiring), {duration: '1 minute', orElse: () => Effect.void})),
 		Effect.forever,

@@ -1,6 +1,6 @@
-import {Array, Boolean, Filter, Function, Option, String, pipe} from 'effect'
+import {Array, Filter, Option, String, pipe} from 'effect'
 
-import {FactStrip, ProcessTable} from '@deslop/components/web/components'
+import {FactStrip, ProcessTable} from '@deslop/components/web/tables'
 
 import type {DeployScreen} from '#app'
 
@@ -29,23 +29,13 @@ export function Site(h: WebHost, site: SiteRow) {
 export function appHeading(host: WebHost, ui: WebUi, app: NonNullable<DeployScreen['detail']>) {
 	const pill = app.status !== undefined && !app.scheduled && String.isNonEmpty(app.state)
 	const subtitle = pipe(
-		[
-			app.subtitle,
-			Boolean.match(pill || (app.item.running && app.status === undefined), {
-				onFalse: () => app.state,
-				onTrue: Function.constant('')
-			}),
-			app.request ?? ''
-		],
+		[app.subtitle, pill || (app.item.running && app.status === undefined) ? '' : app.state, app.request ?? ''],
 		Array.filter(String.isNonEmpty),
 		Array.join(' · ')
 	)
 
 	return {
-		badge: Boolean.match(pill, {
-			onFalse: Function.constUndefined,
-			onTrue: () => ui.status(host, {label: app.state, presentation: 'pill', tone: app.status ?? 'success'})
-		}),
+		badge: pill ? ui.status(host, {label: app.state, presentation: 'pill', tone: app.status ?? 'success'}) : undefined,
 		leading: cover(host, ui, app.item, 56),
 		subtitle: Option.getOrUndefined(Option.liftPredicate(subtitle, String.isNonEmpty)),
 		title: app.name
@@ -54,7 +44,6 @@ export function appHeading(host: WebHost, ui: WebUi, app: NonNullable<DeployScre
 
 // An app's detail pane: its last hour, facts and sites, processes and jobs; a process picked in its tree is charted alone.
 export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<DeployScreen['detail']>, ui: WebUi) {
-	const now = screen.now
 	const processes = Array.map(app.processes, process => ({
 		cpu: process.cpu,
 		depth: process.depth,
@@ -62,17 +51,16 @@ export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<De
 		line: process.line,
 		memory: process.memory,
 		title: process.label,
-		trend: ui.sparkline(host, {marks: process.trend, now, readings: process.readings ?? []})
+		trend: ui.sparkline(host, {marks: process.trend, now: screen.now, readings: process.readings ?? []})
 	}))
 	const [primary, rest] = Array.partition(
 		[
-			...Boolean.match(app.scheduled, {
-				onFalse: () => [
-					{label: 'Memory', value: app.memory},
-					{label: 'CPU', value: app.cpu}
-				],
-				onTrue: () => []
-			}),
+			...(app.scheduled
+				? []
+				: [
+						{label: 'Memory', value: app.memory},
+						{label: 'CPU', value: app.cpu}
+					]),
 			...app.facts
 		] satisfies readonly Fact[],
 		Filter.fromPredicate(fact => Array.contains(['Memory', 'CPU', 'Port'], fact.label))
@@ -93,20 +81,19 @@ export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<De
 		)
 	])
 	return [
-		...Boolean.match(app.charted, {
-			onFalse: Array.empty<WebLeaf>,
-			onTrue: () => [
-				ui.processHistory(host, {
-					app: app.item.id,
-					focus: app.focus?.track,
-					...(app.processHistory !== undefined && {history: app.processHistory}),
-					now,
-					range: screen.range,
-					rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track),
-					select: screen.focusProcess
-				})
-			]
-		}),
+		...(app.charted
+			? [
+					ui.processHistory(host, {
+						app: app.item.id,
+						focus: app.focus?.track,
+						...(app.processHistory !== undefined && {history: app.processHistory}),
+						now: screen.now,
+						range: screen.range,
+						rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track),
+						select: screen.focusProcess
+					})
+				]
+			: Array.empty<WebLeaf>()),
 		...pipe(
 			Option.fromUndefinedOr(screen.historyStatus),
 			Option.filter(status => !status.retry),
@@ -129,11 +116,9 @@ export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<De
 			ui,
 			'processes',
 			'Processes · Last hour',
-			Boolean.match(app.charted, {
-				onFalse: () =>
-					Array.match(processes, {onEmpty: Array.empty<WebLeaf>, onNonEmpty: rows => [ProcessTable(host, rows)]}),
-				onTrue: Array.empty<WebLeaf>
-			})
+			app.charted
+				? Array.empty<WebLeaf>()
+				: Array.match(processes, {onEmpty: Array.empty<WebLeaf>, onNonEmpty: rows => [ProcessTable(host, rows)]})
 		),
 		...details,
 		...webSection(

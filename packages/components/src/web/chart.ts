@@ -1,29 +1,16 @@
-import {
-	Array,
-	Boolean,
-	Effect,
-	Function,
-	MutableRef,
-	Option,
-	Predicate,
-	Queue,
-	Schema,
-	Stream,
-	String,
-	pipe
-} from 'effect'
+import {Array, Effect, Function, MutableRef, Option, Predicate, String, pipe} from 'effect'
 
-import {Component, Mount, UiSchema} from 'effect/ui'
+import {Component, Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {webStyle} from './design.ts'
 import {WatchLayout} from './layout.ts'
+import {Plot, PointReadout} from './plot.ts'
+import {webStyle} from './style.ts'
 
 import {
 	PERCENT,
 	historyChart,
 	historyPoints,
-	pointNear,
 	pointReadout,
 	restartPositions,
 	stackedChart,
@@ -84,180 +71,6 @@ export function Sparkline<M>(h: Html.H<M>, options: SparklineOptions) {
 		)
 }
 
-type PlotAction = typeof PlotAction.Type
-const PlotAction = UiSchema.TaggedEnum({
-	Cleared: {pointerOnly: Schema.Boolean},
-	Latest: {},
-	Positioned: {left: Schema.Finite}
-})
-
-const WatchPoint = Mount.makeStream('WatchDesignChartPoint', {}, (node: unknown) =>
-	Stream.callback<PlotAction>(out =>
-		Effect.acquireRelease(
-			Effect.sync(() => {
-				if (!(node instanceof HTMLElement)) throw new TypeError('The chart mount needs an HTML element')
-				const plot = node
-				function clear() {
-					if (plot.isConnected) Queue.offerUnsafe(out, PlotAction.Cleared({pointerOnly: false}))
-				}
-				function leave() {
-					if (plot.isConnected) Queue.offerUnsafe(out, PlotAction.Cleared({pointerOnly: true}))
-				}
-				function pointer(event: PointerEvent) {
-					if (!event.isPrimary) return
-					const box = plot.getBoundingClientRect()
-					if (box.width <= 0) return
-					if (
-						event.clientX < box.left ||
-						event.clientX > box.right ||
-						event.clientY < box.top ||
-						event.clientY > box.bottom
-					) {
-						leave()
-						return
-					}
-					Queue.offerUnsafe(out, PlotAction.Positioned({left: ((event.clientX - box.left) / box.width) * PERCENT}))
-				}
-				function release(event: PointerEvent) {
-					if (event.pointerType === 'touch') leave()
-				}
-				function focus() {
-					if (plot.querySelector(':focus-visible') !== null) Queue.offerUnsafe(out, PlotAction.Latest())
-				}
-				function escape(event: KeyboardEvent) {
-					if (event.key === 'Escape') clear()
-				}
-				plot.addEventListener('pointermove', pointer)
-				plot.addEventListener('pointerdown', pointer)
-				plot.addEventListener('pointerleave', leave)
-				plot.addEventListener('pointercancel', leave)
-				plot.addEventListener('pointerup', release)
-				plot.addEventListener('focusout', clear)
-				plot.addEventListener('focusin', focus)
-				plot.ownerDocument.addEventListener('keydown', escape)
-				return () => {
-					plot.removeEventListener('pointermove', pointer)
-					plot.removeEventListener('pointerdown', pointer)
-					plot.removeEventListener('pointerleave', leave)
-					plot.removeEventListener('pointercancel', leave)
-					plot.removeEventListener('pointerup', release)
-					plot.removeEventListener('focusout', clear)
-					plot.removeEventListener('focusin', focus)
-					plot.ownerDocument.removeEventListener('keydown', escape)
-				}
-			}),
-			cleanup => Effect.sync(cleanup)
-		)
-	)
-)
-
-const PlotMessage = UiSchema.TaggedEnum({
-	Point: {at: Schema.optional(Schema.Finite), pointer: Schema.Boolean},
-	Resized: {height: Schema.Finite, width: Schema.Finite}
-})
-
-const Plot = Component.define({
-	message: PlotMessage,
-	model: Schema.Struct({at: Schema.optional(Schema.Finite), height: Schema.Finite, pointer: Schema.Boolean}),
-	name: 'DesignPlot'
-}).make({
-	init: () => ({height: 0, pointer: false}),
-	parts: (p, model) => ({
-		at: model.at,
-		height: model.height,
-		// A range the plot carries: its native arrow keys and pointer move the chosen sample.
-		scrub: p.part((el, points: ReturnType<typeof historyPoints>) =>
-			el.on('input', input =>
-				PlotMessage.Point({
-					at: pipe(
-						Schema.decodeUnknownOption(Schema.Struct({value: Schema.FiniteFromString}))(input),
-						Option.map(read => read.value),
-						Option.flatMap(index => Array.get(points, index)),
-						Option.map(point => point.at),
-						Option.getOrUndefined
-					),
-					pointer: false
-				})
-			)
-		),
-		select: p.part((el, points: ReturnType<typeof historyPoints>) =>
-			el.onMount(
-				Mount.map(WatchPoint({}), action => {
-					if (PlotAction.isAnyOf(['Cleared'])(action) && action.pointerOnly && !model.pointer) return Component.noop
-					const pointer = PlotAction.isAnyOf(['Positioned'])(action)
-					const at = pipe(
-						PlotAction.match(action, {
-							Cleared: () => Option.none(),
-							Latest: () => Array.last(points),
-							Positioned: position => pointNear(points, position.left)
-						}),
-						Option.map(point => point.at),
-						Option.getOrUndefined
-					)
-					if (at === model.at && pointer === model.pointer) return Component.noop
-					return PlotMessage.Point({at, pointer})
-				})
-			)
-		),
-		watch: p.part((el, mount: ReturnType<typeof WatchLayout>) => el.onMount(mount))
-	}),
-	update: {
-		Point: ($, point) => $.evolve({at: point.at, pointer: point.pointer}),
-		Resized: ($, size) => $.evolve({height: size.height})
-	}
-})
-
-function PointReadout<M>(h: Html.H<M>, point: ReturnType<typeof pointReadout>) {
-	return [
-		h.span
-			.key('cursor')
-			.attr('aria-hidden', 'true')
-			.style({
-				background: colors.secondary,
-				insetBlock: '0',
-				left: `${point.left}%`,
-				pointerEvents: 'none',
-				position: 'absolute',
-				width: '1px'
-			}),
-		...Array.map(point.marks, mark =>
-			h.span
-				.key(`mark-${mark.label}`)
-				.attr('aria-hidden', 'true')
-				.class('design-end')
-				.style({left: `${point.left}%`, top: `${mark.top}%`})
-		),
-		h.div
-			.key('chart-readout')
-			.attr('aria-hidden', 'true')
-			.style({
-				background: colors.ink,
-				borderRadius: '8px',
-				boxSizing: 'border-box',
-				color: colors.surface,
-				display: 'flex',
-				flexWrap: 'wrap',
-				fontSize: '12px',
-				fontVariantNumeric: 'tabular-nums',
-				gap: '2px 8px',
-				left: `${point.left}%`,
-				maxWidth: '100%',
-				overflowWrap: 'anywhere',
-				padding: '4px 8px',
-				pointerEvents: 'none',
-				position: 'absolute',
-				top: '4px',
-				transform: `translateX(-${point.left}%)`,
-				width: 'max-content',
-				zIndex: '1'
-			})
-			.children(
-				h.span.children(point.time),
-				Array.map(point.values, value => h.span.key(value).children(value))
-			)
-	]
-}
-
 export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 	return Plot(h, {
 		key: options.pointKey,
@@ -314,10 +127,7 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 			return h.figure
 				.class('design-history')
 				.attrs({
-					'aria-label': Boolean.match(empty, {
-						onFalse: () => `${options.title}, ${options.summary}`,
-						onTrue: () => options.empty
-					}),
+					'aria-label': empty ? options.empty : `${options.title}, ${options.summary}`,
 					...(Array.isArrayEmpty(points) && {role: 'img'})
 				})
 				.style({'--hue': hue})
@@ -328,9 +138,9 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 							h.figcaption.class('design-history-title').children(options.title),
 							h.span.class('design-caption').children(options.summary)
 						),
-					Boolean.match(empty, {
-						onFalse: () =>
-							h.div.class('design-axis').children(
+					empty
+						? h.p.class('design-caption').children(options.empty)
+						: h.div.class('design-axis').children(
 								target.children(
 									svg(h).children(
 										h.el('defs').children(
@@ -391,9 +201,7 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 									.class('design-ruler')
 									.attr('aria-hidden', 'true')
 									.children(Array.map(options.ruler, label => h.span.key(label).children(label)))
-							),
-						onTrue: () => h.p.class('design-caption').children(options.empty)
-					})
+							)
 				)
 		}
 	})
@@ -402,15 +210,11 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 export function Stacked<M>(h: Html.H<M>, options: StackedOptions) {
 	const chart = stackedChart(options)
 	const timed = options.window !== undefined
-	const bar = webStyle(Boolean.match(timed, {onFalse: () => stackedStyles.bar, onTrue: () => stackedStyles.rangeBar}))
-	const ruler = webStyle(
-		Boolean.match(timed, {onFalse: () => stackedStyles.ruler, onTrue: () => stackedStyles.rangeRuler})
-	)
-	const tick = webStyle(Boolean.match(timed, {onFalse: () => stackedStyles.axis, onTrue: () => stackedStyles.summary}))
-	const title = webStyle(
-		Boolean.match(timed, {onFalse: () => stackedStyles.title, onTrue: () => workbenchStyles.overline})
-	)
-	const unit = Boolean.match(timed, {onFalse: Function.constant('date'), onTrue: Function.constant('sample')})
+	const bar = webStyle(timed ? stackedStyles.rangeBar : stackedStyles.bar)
+	const ruler = webStyle(timed ? stackedStyles.rangeRuler : stackedStyles.ruler)
+	const tick = webStyle(timed ? stackedStyles.summary : stackedStyles.axis)
+	const title = webStyle(timed ? workbenchStyles.overline : stackedStyles.title)
+	const unit = timed ? 'sample' : 'date'
 	return Plot(h, {
 		key: options.pointKey,
 		view: cursor => {

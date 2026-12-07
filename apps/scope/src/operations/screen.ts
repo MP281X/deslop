@@ -1,20 +1,21 @@
-import {Array, Boolean, Equal, Option, Schema, String, pipe, DateTime, Effect, Function, Order} from 'effect'
+import {Array, Equal, Option, Schema, String, pipe, DateTime, Effect, Order} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
-import type {RowData, ToolbarAction} from '@deslop/components/model'
-import {workspaceNavigation} from '@deslop/runtime/client/shell'
+import type {ToolbarAction} from '@deslop/components/model'
+import type {RowData} from '@deslop/components/row'
+import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
-import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat, durationOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
-import {timeFrameLabel, timeFrameMenu, TimeFrame} from '@deslop/runtime/shared/time'
+import {timeFrameMenu, TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import type {Search} from '#reads'
 import {ScopeRoute, levelOf, openingApp, rangeOf, ListOverview, ScopeReadFailure} from '#reads'
 
 import {Activity} from '#activity/contract.ts'
-import {AppName, Operation, Runtime, SpanId, TraceId, SpanLocator, TraceRead, rangeStart} from '#telemetry/contract.ts'
+import {AppName, Operation, Runtime, SpanId, TraceId, SpanLocator, TraceRead} from '#telemetry/contract.ts'
 import {DiagnosticStates, DiagnosticUpdate, LogDirection, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 
 export const SIDES: Record<Runtime, string> = {mobile: 'iOS', server: 'Server', unknown: '', web: 'Web'}
@@ -31,10 +32,7 @@ export function directorySource(search: Search) {
 // The URL a selection produces in the given pane; a pick keeps the pane it was made in and the page's time frame.
 export function select(search: Search, selection: Selection, pane: Option.Option.Value<Search['pane']>) {
 	return {
-		...Boolean.match(Option.isNone(directorySource(search)), {
-			onFalse: () => ({}),
-			onTrue: () => ({all: '1' as const})
-		}),
+		...(Option.isNone(directorySource(search)) ? {all: '1' as const} : {}),
 		operation: Option.some(selection.operation.name),
 		pane: Option.some(pane),
 		range: search.range,
@@ -45,16 +43,11 @@ export function select(search: Search, selection: Selection, pane: Option.Option
 	} satisfies Search
 }
 
-export function logSearch(search: Search, target: {trace: TraceId; span: Option.Option<SpanId>}): Search {
+export function logSearch(search: Search, target: {span: Option.Option<SpanId>; trace: TraceId}): Search {
 	return {
 		...search,
 		operation: Option.none(),
-		pane: Option.some(
-			Boolean.match(Option.isSome(target.span), {
-				onFalse: Function.constant('Trace' as const),
-				onTrue: Function.constant('Span' as const)
-			})
-		),
+		pane: Option.some(Option.isSome(target.span) ? ('Span' as const) : ('Trace' as const)),
 		side: Option.none(),
 		span: Option.map(target.span, spanId => ({spanId, traceId: target.trace})),
 		trace: Option.some(target.trace)
@@ -76,16 +69,16 @@ export function sourceSearch(search: Search, source: Option.Option<AppName>) {
 	} satisfies Search
 }
 
-export function routeDepth(route: ScopeRoute, iphone = false) {
+export function routeDepth(route: ScopeRoute, options: {readonly iphone: boolean}) {
 	if (!ScopeRoute.isAnyOf(['Home'])(route)) return undefined
 	if (Option.isSome(route.search.span) && Option.isNone(route.search.trace)) return undefined
-	return levelOf(route.search, iphone)
+	return levelOf(route.search, options)
 }
 
-export function parentSearch(search: Search, iphone: boolean, dismissed: boolean) {
-	if (!dismissed && Option.isSome(search.trace)) {
+export function parentSearch(search: Search, options: {readonly dismissed: boolean; readonly iphone: boolean}) {
+	if (!options.dismissed && Option.isSome(search.trace)) {
 		if (Option.isSome(search.span)) return {...search, pane: Option.some('Trace' as const), span: Option.none()}
-		if (iphone && Option.isSome(search.operation)) {
+		if (options.iphone && Option.isSome(search.operation)) {
 			return {...search, pane: Option.some('Traces' as const), trace: Option.none()}
 		}
 	}
@@ -115,7 +108,6 @@ function operationsOf(overview: ListOverview, source: Option.Option<AppName>) {
 }
 
 // A quiet frame is not a missing trace: retain explicit URL ids for the detail reader; defaults apply only without a trace id.
-// fallow-ignore-next-line unused-export -- The selection test chooses source and range without mounting the screen.
 export function selectionOf(overview: Option.Option<ListOverview>, search: Search, opened: Option.Option<AppName>) {
 	const requested = Option.map(search.trace, id => TraceId.make(String.toLowerCase(id)))
 	const selection = Option.map(
@@ -148,15 +140,13 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 		}),
 		Option.filter(active => Option.isNone(directorySource(search)) || Option.contains(source, active.app.name)),
 		Option.orElse(() =>
-			Boolean.match(Option.isSome(requested), {
-				onFalse: () =>
-					pipe(
+			Option.isSome(requested)
+				? Option.none<ActiveOperation>()
+				: pipe(
 						overview,
 						Option.filter(() => Option.isNone(search.operation)),
 						Option.flatMap(current => Array.head(operationsOf(current, directorySource(search))))
-					),
-				onTrue: () => Option.none<ActiveOperation>()
-			})
+					)
 		)
 	)
 	// A deliberate operation or trace stays selected even if its rows are outside this time frame.
@@ -192,12 +182,12 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 	}
 }
 
-function operationId(key: OperationKey) {
+export function operationId(key: OperationKey) {
 	return `operation:${key.app}:${key.runtime}:${key.name}`
 }
 
-export function problemDot(failed: boolean, reason: string) {
-	if (failed) return {problem: {reason, status: 'error' as const}}
+export function problemDot(reason: string, options: {readonly failed: boolean}) {
+	if (options.failed) return {problem: {reason, status: 'error' as const}}
 	return {}
 }
 
@@ -210,18 +200,18 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 		Array.map(entry => {
 			const key = {app: entry.app.name, name: entry.operation.name, runtime: entry.operation.runtime}
 			const side = SIDES[entry.operation.runtime]
-			const count = compactCountOf(entry.operation.count)
+			const count = compactCountFormat.format(entry.operation.count)
 			const failure = pipe(
 				entry.operation.traces,
 				Array.findFirst(trace => Option.isSome(trace.failure)),
 				Option.flatMap(trace => trace.failure)
 			)
 			const reason = Option.match(failure, {
-				onNone: () => `${compactCountOf(entry.operation.failures)} failed`,
+				onNone: () => `${compactCountFormat.format(entry.operation.failures)} failed`,
 				onSome: error => `Failed in ${error.span}`
 			})
 			return {
-				count: `${compactCountOf(entry.operation.failures)} / ${count}`,
+				count: `${compactCountFormat.format(entry.operation.failures)} / ${count}`,
 				failed: entry.operation.failures > 0,
 				hint: Option.match(failure, {
 					onNone: () => reason,
@@ -230,7 +220,7 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 				}),
 				item: {
 					id: operationId(key),
-					line: Boolean.match(entry.operation.failures > 0, {onFalse: () => side, onTrue: () => reason}),
+					line: entry.operation.failures > 0 ? reason : side,
 					title: entry.operation.name
 				} satisfies RowData,
 				key,
@@ -238,15 +228,6 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 			}
 		})
 	)
-}
-
-export function activeOperationId(key: Option.Option<OperationKey>) {
-	return Option.map(key, operationId)
-}
-
-// The picker tile's line: the time frame the clock button chose.
-export function rangeLabel(range: TimeFrame) {
-	return timeFrameLabel(range)
 }
 
 // The apps the picker offers, the chosen one marked.
@@ -329,7 +310,7 @@ export function selectionFor(model: Model) {
 }
 
 export function pickedTraceOf(model: Model) {
-	if (routeDepth(model.route) === undefined) return Option.none<TraceId>()
+	if (routeDepth(model.route, {iphone: false}) === undefined) return Option.none<TraceId>()
 	return Option.map(selectionFor(model).activeTrace, trace => trace.id)
 }
 
@@ -344,7 +325,7 @@ export function diagnosticsFor(model: Model) {
 }
 
 export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc) {
-	const cutoff = rangeStart(range, now)
+	const cutoff = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
 	const current: Search = model.route.search
 	if (Option.isSome(current.trace)) return {...current, range: Option.some(range)}
 
@@ -358,12 +339,7 @@ export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc
 	}
 	return {
 		...current,
-		pane: Option.map(current.pane, pane =>
-			Boolean.match(pane === 'Operations', {
-				onFalse: Function.constant('Traces' as const),
-				onTrue: Function.constant(pane)
-			})
-		),
+		pane: Option.map(current.pane, pane => (pane === 'Operations' ? pane : ('Traces' as const))),
 		range: Option.some(range),
 		span: Option.none(),
 		trace: Option.none()
@@ -371,12 +347,12 @@ export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc
 }
 
 // One screen per host: the iPhone shows an operation's traces, a trace and a span on pages of their own.
-export function scopeNavigation(iphone: boolean) {
+export function scopeNavigation(options: {readonly iphone: boolean}) {
 	return workspaceNavigation(
 		ScopeRoute,
-		route => routeDepth(route, iphone),
+		route => routeDepth(route, options),
 		(previous, target) =>
-			routeDepth(previous, iphone) === routeDepth(target, iphone) &&
+			routeDepth(previous, options) === routeDepth(target, options) &&
 			rangeOf(previous.search) === rangeOf(target.search) &&
 			previous.search.all === target.search.all &&
 			(Option.isNone(previous.search.source) || Equal.equals(previous.search.source, target.search.source)) &&

@@ -1,21 +1,10 @@
-import {Boolean, Function, Number, Option, Record, Result, Schema, String, pipe} from 'effect'
+import {Function, Number, Option, Result, Schema, String, pipe} from 'effect'
 
 import {Usage} from './contract.ts'
 import type {AiUsageEntry} from './contract.ts'
+import {anthropicEntry, isFinalUsage, openAiEntry} from './estimate.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
-
-// OpenAI's standard USD per million tokens (developers.openai.com/api/docs/pricing), checked 2026-11-15.
-const OPENAI_RATES: Record<string, {cached: number; input: number; longContext: boolean; output: number}> = {
-	'gpt-4.1': {cached: 0.5, input: 2, longContext: false, output: 8},
-	'gpt-4.1-mini': {cached: 0.1, input: 0.4, longContext: false, output: 1.6},
-	'gpt-4o': {cached: 1.25, input: 2.5, longContext: false, output: 10},
-	'gpt-4o-mini': {cached: 0.075, input: 0.15, longContext: false, output: 0.6},
-	'gpt-5-mini': {cached: 0.025, input: 0.25, longContext: false, output: 2},
-	'gpt-5-nano': {cached: 0.005, input: 0.05, longContext: false, output: 0.4},
-	'gpt-6.1-sol': {cached: 0.1, input: 2, longContext: true, output: 10},
-	'gpt-6.1-terra': {cached: 0.05, input: 1, longContext: true, output: 5}
-}
 
 export function readUsage(text: string, entry: AiUsageEntry, provider: AiProvider = 'opencode') {
 	if (String.isEmpty(String.trim(text)) || text === '[DONE]') return Result.succeed({entry, finalUsage: false})
@@ -26,23 +15,7 @@ export function readUsage(text: string, entry: AiUsageEntry, provider: AiProvide
 	const usage = Option.flatten(decoded.usage)
 	const messageUsage = Option.flatMap(decoded.message, message => message.usage)
 	const responseUsage = Option.flatMap(decoded.response, response => Option.flatten(response.usage))
-	const finalUsage = Boolean.match(provider === 'anthropic', {
-		onFalse: () =>
-			Option.isSome(decoded.cost) ||
-			Option.exists(
-				usage,
-				value =>
-					Option.isSome(value.output_tokens) || Option.isSome(value.completion_tokens) || Option.isSome(value.cost)
-			) ||
-			Option.exists(responseUsage, value => Option.isSome(value.output_tokens)) ||
-			Option.exists(
-				decoded.usageMetadata,
-				value => Option.isSome(value.candidatesTokenCount) || Option.isSome(value.cost)
-			),
-		onTrue: () =>
-			Option.contains(decoded.type, 'message_stop') ||
-			(Option.contains(decoded.type, 'message') && Option.isSome(usage))
-	})
+	const finalUsage = isFinalUsage(decoded, provider)
 	const details = pipe(
 		Option.flatMap(usage, value => value.prompt_tokens_details),
 		Option.orElse(() => Option.flatMap(usage, value => value.input_tokens_details)),
@@ -137,74 +110,7 @@ export function readUsage(text: string, entry: AiUsageEntry, provider: AiProvide
 			Option.orElse(() => entry.spendSource)
 		)
 	}
-	if (provider === 'openai') {
-		const rates = Option.flatMap(current.model, model => Record.get(OPENAI_RATES, model))
-		if (!(
-			Option.exists(
-				usage,
-				value =>
-					(Option.isSome(value.input_tokens) || Option.isSome(value.prompt_tokens)) &&
-					(Option.isSome(value.output_tokens) || Option.isSome(value.completion_tokens))
-			) ||
-			Option.exists(responseUsage, value => Option.isSome(value.input_tokens) && Option.isSome(value.output_tokens))
-		)) {
-			return Result.succeed({entry: current, finalUsage})
-		}
-		const estimatedCost = Option.map(rates, rate => {
-			const long = rate.longContext && current.inputTokens + cacheReadTokens + cacheWriteTokens > 272_000
-			// GPT-6.1 prompts above 272K input tokens double input and cache rates and multiply output by 1.5.
-			return (
-				((current.inputTokens * rate.input + cacheReadTokens * rate.cached + cacheWriteTokens * rate.input * 1.25) *
-					Boolean.match(long, {onFalse: Function.constant(1), onTrue: Function.constant(2)}) +
-					current.outputTokens *
-						rate.output *
-						Boolean.match(long, {onFalse: Function.constant(1), onTrue: Function.constant(1.5)})) /
-				1_000_000
-			)
-		})
-		// Events without final usage retain the last complete estimate, never turn it into zero spend.
-		return Result.succeed({
-			entry: {
-				...current,
-				costSource: Option.match(estimatedCost, {
-					onNone: () => entry.costSource,
-					onSome: Function.constant('estimated' as const)
-				}),
-				costUsd: Option.orElse(estimatedCost, () => entry.costUsd),
-				estimated: true,
-				spendSource: Option.some('openai' as const)
-			},
-			finalUsage
-		})
-	}
-	if (provider !== 'anthropic' || (Option.isNone(usage) && Option.isNone(messageUsage))) {
-		return Result.succeed({entry: current, finalUsage})
-	}
-	// Standard Messages rates: https://platform.claude.com/docs/en/about-claude/pricing
-	const priced = Option.exists(current.model, model => model === 'claude-haiku-5-5')
-	const inputRate = Boolean.match(current.inputTokens + current.cacheReadTokens + current.cacheWriteTokens > 100_000, {
-		onFalse: Function.constant(0.1),
-		onTrue: Function.constant(0.5)
-	})
-	return Result.succeed({
-		entry: {
-			...current,
-			costSource: Boolean.match(priced, {
-				onFalse: Function.constant('unknown' as const),
-				onTrue: Function.constant('estimated' as const)
-			}),
-			costUsd: Option.liftPredicate(
-				((current.inputTokens +
-					current.cacheReadTokens * 0.1 +
-					current.cacheWriteTokens * 1.25 +
-					current.outputTokens * 5) *
-					inputRate) /
-					1_000_000,
-				() => priced
-			),
-			estimated: true,
-			spendSource: Option.some('byok' as const)
-		},
-		finalUsage
-	})
+	if (provider === 'openai') return openAiEntry(decoded, entry, current, {finalUsage})
+	if (provider === 'anthropic') return anthropicEntry(decoded, current, {finalUsage})
+	return Result.succeed({entry: current, finalUsage})
 }

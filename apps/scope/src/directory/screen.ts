@@ -1,7 +1,7 @@
 import {Array, Option, String} from 'effect'
 
 import type {Press} from '@deslop/components/model'
-import {compactCountOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 import type {Search} from '#reads'
@@ -25,9 +25,9 @@ export function operationHeading(active: Option.Option<ActiveOperation>) {
 		Option.map(active, found => ({
 			app: found.app.name,
 			failures: found.operation.failures,
-			failuresLabel: `${compactCountOf(found.operation.failures)} failed`,
+			failuresLabel: `${compactCountFormat.format(found.operation.failures)} failed`,
 			name: found.operation.name,
-			runsLabel: `${compactCountOf(found.operation.count)} runs`,
+			runsLabel: `${compactCountFormat.format(found.operation.count)} runs`,
 			side: SIDES[found.operation.runtime]
 		}))
 	)

@@ -1,4 +1,8 @@
-import {Array, Boolean, Effect, Function, MutableRef, Option, Queue, Stream, String, pipe} from 'effect'
+import {Array, Effect, MutableRef, Option, Queue, Stream, String, pipe} from 'effect'
+
+import {FONT} from './style.ts'
+
+import {colors} from '#src/shared/styles.ts'
 
 const URI = 'text/uri-list'
 const TEXT = 'text/plain'
@@ -19,14 +23,11 @@ function transfer(event: DragEvent) {
 }
 
 // Catch the browser's default navigation even over a sheet or a signed-out page.
-export function watchDrops(label: string, style: string, available: boolean) {
+export function dropTarget(label: string, accent: string, options: {available: boolean}) {
 	function over(event: DragEvent) {
 		const payload = transfer(event)
 		if (payload === undefined) return
-		payload.dropEffect = Boolean.match(available, {
-			onFalse: Function.constant('none' as const),
-			onTrue: Function.constant('copy' as const)
-		})
+		payload.dropEffect = options.available ? ('copy' as const) : ('none' as const)
 	}
 
 	return Stream.callback<File | string>(queue =>
@@ -35,7 +36,9 @@ export function watchDrops(label: string, style: string, available: boolean) {
 				const target = document.createElement('div')
 				target.popover = 'manual'
 				target.setAttribute('role', 'status')
-				target.style.cssText = style
+				target.style.cssText = `background-color:${colors.glass};border:2px dashed ${accent};border-radius:24px;
+			box-sizing:border-box;color:${colors.ink};font:600 17px/1.35 ${FONT};height:auto;
+			inset:12px;margin:0;padding:24px;place-items:center;pointer-events:none;text-align:center;width:auto`
 				target.textContent = label
 				document.body.append(target)
 				const depth = MutableRef.make(0)
@@ -49,7 +52,7 @@ export function watchDrops(label: string, style: string, available: boolean) {
 				function enter(event: DragEvent) {
 					if (transfer(event) === undefined) return
 					MutableRef.increment(depth)
-					if (!available || target.matches(':popover-open')) return
+					if (!options.available || target.matches(':popover-open')) return
 					target.showPopover()
 					target.style.display = 'grid'
 				}
@@ -61,7 +64,7 @@ export function watchDrops(label: string, style: string, available: boolean) {
 				function drop(event: DragEvent) {
 					clear()
 					const payload = transfer(event)
-					if (!available || payload === undefined) return
+					if (!options.available || payload === undefined) return
 
 					const file = payload.files.item(0)
 					if (file !== null) {

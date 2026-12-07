@@ -4,7 +4,7 @@ import {Schema} from 'effect'
 
 import type {ExpoUi} from './expo-ui.ts'
 
-import type {ToolbarOptions} from '#src/shared/model.ts'
+import type {SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
 
 export type RailOptions = {
 	// The choice binding: the rail reports the id of the stop picked.
@@ -12,7 +12,7 @@ export type RailOptions = {
 	// The app's icon, as a data URL, under the status glyphs, a button that reports `id`.
 	readonly icon?: {readonly id: string; readonly label: string; readonly source: string}
 	// What the app measures, each as a ring `fill` of 0...1 around an SF Symbol.
-	readonly rings?: readonly {readonly fill: number; readonly symbol: string}[]
+	readonly rings?: readonly {readonly fill: number; readonly symbol: SFSymbol}[]
 	// The slider's stops, the first on top, and the one chosen now, -1 when none of them is.
 	readonly selected?: number
 	// Each stop is drawn as its glyph, an SF Symbol or a logo as a data URL drawn in the stop's colour; its label is what VoiceOver says and what the choice reports.

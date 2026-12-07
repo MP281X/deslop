@@ -1,4 +1,4 @@
-import {Array, Config, Context, Effect, Layer, Option, Redacted, Schedule, Schema, pipe} from 'effect'
+import {Array, Config, Context, DateTime, Effect, Layer, Option, Redacted, Schedule, Schema} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -28,7 +28,7 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 		const issuer = yield* Config.option(Config.String('AUTH_URL'))
 		const digest = yield* Digest.Digest
 		const targets = SqlSchema.findAll({
-			Request: Schema.Struct({item: Schema.String, stoppedAt: Schema.Int}),
+			Request: Schema.Struct({item: Schema.String, stoppedAt: Schema.DateTimeUtcFromMillis}),
 			Result: Registered,
 			execute: stop => sql`SELECT * FROM alert_devices d WHERE NOT EXISTS (
 				SELECT 1 FROM service_alerts s WHERE s.token = d.token AND s.item = ${stop.item} AND s.stoppedAt = ${stop.stoppedAt})`
@@ -65,7 +65,7 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 				10
 			)
 			if (ApnsAnswer.isAnyOf(['Accepted'])(answer)) {
-				yield* sql`INSERT INTO service_alerts (token, item, stoppedAt) VALUES (${token}, ${stop.id}, ${stop.stoppedAt})
+				yield* sql`INSERT INTO service_alerts (token, item, stoppedAt) VALUES (${token}, ${stop.id}, ${DateTime.toEpochMillis(stop.stoppedAt)})
 					ON CONFLICT(token, item) DO UPDATE SET stoppedAt = excluded.stoppedAt`
 			}
 			if (ApnsAnswer.isAnyOf(['DeadToken'])(answer)) yield* sql`DELETE FROM alert_devices WHERE token = ${token}`
@@ -77,8 +77,7 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 			}
 		})
 		if (apns.enabled && (yield* liveHostControls(yield* dataDirectory))) {
-			yield* pipe(
-				send,
+			yield* send.pipe(
 				Effect.ignore({log: 'Warn', message: 'Service alerts could not be delivered'}),
 				Effect.repeat(Schedule.spaced('15 seconds')),
 				Effect.forkScoped

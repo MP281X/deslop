@@ -1,3 +1,4 @@
+// oxlint-disable-next-line import/no-unassigned-import -- Effect UI native skips React Native's renderer, so iPhone code starts its XHR itself.
 import 'react-native/Libraries/Core/setUpXHR'
 
 import {Native, NativeApp} from '@effect/ui-native'
@@ -17,7 +18,7 @@ import {Workspace} from '#identity/iphone.ts'
 import {withSignOut} from '#identity/screen.ts'
 
 const App = AuthShell(Native.vocabulary, (h, screen) =>
-	NativeTheme(h, scheme => Workspace(h, withSignOut(screen, false), scheme))
+	NativeTheme(h, scheme => Workspace(h, withSignOut(screen, {retryUnconfirmedSignOut: false}), scheme))
 )
 
 // Auth keeps its own sign-in button; the shell owns the iPhone session.

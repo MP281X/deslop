@@ -2,7 +2,6 @@ import {NodeHttpClient} from '@effect/platform-node'
 import Undici from '@effect/platform-node/Undici'
 
 import {
-	Boolean,
 	Config,
 	Context,
 	DateTime,
@@ -70,7 +69,7 @@ export const layerApnsClient = Layer.effect(
 
 function asApnsError(message: string) {
 	// Signing and HTTP failures can embed the private key, bearer or device token.
-	return Effect.mapError(() => ApnsError.make({message}))
+	return Effect.mapError(() => ApnsError.make({cause: Option.none(), message}))
 }
 
 const readReply = Effect.fnUntraced(
@@ -83,12 +82,9 @@ const readReply = Effect.fnUntraced(
 	) {
 		// Keep the headers if APNs answers but stalls before sending the optional reason.
 		const received = yield* Ref.make(Option.none<Effect.Success<typeof exchange>>())
-		const reason = yield* pipe(
-			exchange,
+		const reason = yield* exchange.pipe(
 			Effect.tap(reply => Ref.set(received, Option.some(reply))),
-			Effect.flatMap(reply =>
-				Boolean.match(reply.status < 300, {onFalse: () => reply.reason, onTrue: () => Effect.succeedNone})
-			),
+			Effect.flatMap(reply => (reply.status < 300 ? Effect.succeedNone : reply.reason)),
 			Effect.timeoutOrElse({duration: '20 seconds', orElse: () => Effect.succeedNone})
 		)
 		const reply = yield* Effect.flatMap(Ref.get(received), Effect.fromOption)
@@ -160,20 +156,20 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			const tooLarge = Option.getOrUndefined(yield* oversized(request))
 			if (tooLarge !== undefined) return tooLarge
 			const token = Redacted.value(yield* providerToken)
-			const reply = yield* pipe(
-				client.execute(HttpClientRequest.setHeader(request, 'authorization', `bearer ${token}`)),
-				Effect.provideService(HttpClient.TracerDisabledWhen, outgoing => String.includes(outgoing.url, '/3/device/')),
-				Effect.map(response => ({
-					channel: Option.fromNullishOr(response.headers['apns-channel-id']),
-					reason: pipe(
-						HttpClientResponse.schemaBodyJson(Refusal)(response),
-						Effect.map(Struct.get('reason')),
-						Effect.option
-					),
-					status: response.status
-				})),
-				readReply
-			)
+			const reply = yield* client
+				.execute(HttpClientRequest.setHeader(request, 'authorization', `bearer ${token}`))
+				.pipe(
+					Effect.provideService(HttpClient.TracerDisabledWhen, outgoing => String.includes(outgoing.url, '/3/device/')),
+					Effect.map(response => ({
+						channel: Option.fromNullishOr(response.headers['apns-channel-id']),
+						reason: HttpClientResponse.schemaBodyJson(Refusal)(response).pipe(
+							Effect.map(Struct.get('reason')),
+							Effect.option
+						),
+						status: response.status
+					})),
+					readReply
+				)
 			if (reply.status >= 300) {
 				yield* Effect.logWarning(
 					`APNs refused a push: ${reply.status} ${Option.getOrElse(reply.reason, Function.constant(''))}`
@@ -190,13 +186,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				if (!ApnsAnswer.isAnyOf(['Retry'])(answer)) return HashMap.remove(current, key)
 				return HashMap.set(current, key, {
 					answer,
-					until: DateTime.addDuration(
-						receivedAt,
-						Boolean.match(answer.status >= 500, {
-							onFalse: () => Duration.seconds(30),
-							onTrue: () => Duration.minutes(15)
-						})
-					)
+					until: DateTime.addDuration(receivedAt, answer.status >= 500 ? Duration.minutes(15) : Duration.seconds(30))
 				})
 			})
 			return answer

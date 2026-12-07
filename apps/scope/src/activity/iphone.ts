@@ -1,11 +1,12 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Number, Option, Schema, pipe} from 'effect'
+import {Array, Function, Number, Option, Schema, pipe} from 'effect'
 
 import {Dimensions} from 'react-native'
 
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
+import type {Modifier} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 import {placedToolbar, signOutOf, withProfile} from '@deslop/components/native/navigation'
 import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
@@ -13,6 +14,7 @@ import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
+import {compactCountFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
@@ -23,7 +25,6 @@ import {
 	appTextColor,
 	barsOf,
 	boardOf,
-	countLabel,
 	figureText,
 	figuresAt,
 	groupsAt,
@@ -51,7 +52,7 @@ const STOPS = Array.reverse(TimeFrame.literals)
 const boards = new WeakMap<Activity, Board>()
 const drawings = new WeakMap<Board, {key: Scheme; value: ReturnType<typeof barsOf>}>()
 
-function scaleText(system: ExpoUi, text: string, style: object) {
+function scaleText(system: ExpoUi, text: string, style: Modifier) {
 	return system
 		.Text<never>()
 		.prop('text', text)
@@ -74,7 +75,7 @@ export function appTile(system: ExpoUi, scheme: Scheme, app: string, apps: reado
 	})
 }
 
-function figure(system: ExpoUi, text: string, style: object) {
+function figure(system: ExpoUi, text: string, style: Modifier) {
 	return system
 		.Text<never>()
 		.prop('text', text)
@@ -117,11 +118,7 @@ function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], co
 								content
 							),
 							// The range is the rail's; only the account's menu stands in the bar.
-							{...options.screen.toolbar, actions: []},
-							'bottomBar',
-							undefined,
-							undefined,
-							profile
+							{profile, toolbar: {...options.screen.toolbar, actions: []}}
 						)
 					)
 				),
@@ -143,12 +140,11 @@ function failure(options: Parameters<typeof ScopeBoard>[1]) {
 
 export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen: ScopeScreen; system: ExpoUi}) {
 	if (options.screen.activity === undefined) {
-		const system = options.system
 		// A first read that failed says so and offers Retry; one still on its way shows a progress view.
 		return Frame(
 			h,
 			options,
-			system
+			options.system
 				.Column<never>()
 				.prop('spacing', 12)
 				.prop('modifiers', [
@@ -156,11 +152,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 					{$type: 'padding', all: 16}
 				])
 				.children(
-					Boolean.match(options.screen.activityStatus === undefined, {
-						onFalse: () => failure(options),
-						onTrue: () =>
-							system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading activity'}])
-					})
+					options.screen.activityStatus === undefined
+						? options.system
+								.Progress<never>()
+								.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading activity'}])
+						: failure(options)
 				),
 			0
 		)
@@ -168,14 +164,9 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
 	const board = boards.get(options.screen.activity) ?? boardOf(options.screen.activity)
 	boards.set(options.screen.activity, board)
-	function colorOf(app: string) {
-		return appColor(options.scheme, app, board.apps)
-	}
 	const saved = drawings.get(board)
-	const chart = Boolean.match(saved?.key === options.scheme, {
-		onFalse: () => barsOf(board, colorOf),
-		onTrue: () => saved?.value ?? barsOf(board, colorOf)
-	})
+	const chart =
+		saved?.key === options.scheme ? saved.value : barsOf(board, app => appColor(options.scheme, app, board.apps))
 	drawings.set(board, {key: options.scheme, value: chart})
 	const ticks = ticksOf(board, options.screen.activityRange)
 	const readouts = Array.makeBy(board.moments.length, index => momentLabel(board, options.screen.activityRange, index))
@@ -183,7 +174,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 	// A range just chosen leaves the board of the last one in place, its figures unread until the new range answers.
 	const unread = options.screen.activityUnread
 	// A board held from another range, or past a failed read, is dimmed and answers no tap.
-	const dim = Boolean.match(unread, {onFalse: Array.empty, onTrue: () => [{$type: 'opacity', value: 0.4}]})
+	const dim = unread ? [{$type: 'opacity', value: 0.4}] : Array.empty()
 	return BoardState(h, {
 		key: options.screen.activityRange,
 		props: {first: board.first},
@@ -197,10 +188,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 			const figures = figuresAt(board, index)
 			const groups = groupsAt(board, index)
 			const count = Number.sumAll(Array.map(groups, group => group.rows.length))
-			const pane = Boolean.match(state.height > 0, {
-				onFalse: () => Dimensions.get('window').height * 0.85,
-				onTrue: Function.constant(state.height)
-			})
+			const pane = state.height > 0 ? state.height : Dimensions.get('window').height * 0.85
 			const chartHeight = pane * CHART_SHARE
 			const rowHeight = Number.clamp((pane - chartHeight - 52 - 14 * count) / Number.max(count, 1), {
 				maximum: 96,
@@ -223,11 +211,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						])
 						.children(
 							scaleText(system, 'RUNS', SECONDARY),
-							scaleText(system, figureText(unread, countLabel(chart.runsPeak)), TERTIARY),
+							scaleText(system, figureText(compactCountFormat.format(chart.runsPeak), {unread}), TERTIARY),
 							system.Spacer<never>(),
 							scaleText(system, 'FAILED', SECONDARY),
 							system.Spacer<never>(),
-							scaleText(system, figureText(unread, countLabel(chart.failuresPeak)), TERTIARY)
+							scaleText(system, figureText(compactCountFormat.format(chart.failuresPeak), {unread}), TERTIARY)
 						),
 					MirrorChart<never>(
 						{down: chart.total.down, readouts, slots: board.moments.length, ticks, up: chart.total.up},
@@ -237,7 +225,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 			// The figures below read this moment.
 			const moment = system
 				.Text<never>()
-				.prop('text', figureText(unread, momentLabel(board, options.screen.activityRange, index)))
+				.prop('text', figureText(momentLabel(board, options.screen.activityRange, index), {unread}))
 				.prop('modifiers', [{$type: 'font', size: 12, weight: 'semibold'}, {$type: 'monospacedDigit'}, SECONDARY])
 			const error = palettes[options.scheme].error
 			const sections = Array.map(groups, group => {
@@ -258,17 +246,16 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 							.prop('text', group.app)
 							.prop('modifiers', [{$type: 'font', textStyle: 'headline'}, ONE_LINE]),
 						system.Spacer<never>(),
-						figure(system, `${figureText(unread, countLabel(group.runs))} runs`, {
+						figure(system, `${figureText(compactCountFormat.format(group.runs), {unread})} runs`, {
 							$type: 'foregroundStyle',
 							style: {color, type: 'color'}
 						}),
 						figure(
 							system,
-							`${figureText(unread, countLabel(group.failures))} failed`,
-							Boolean.match(group.failures > 0 && !unread, {
-								onFalse: Function.constant(SECONDARY),
-								onTrue: () => ({$type: 'foregroundStyle', style: {color: error, type: 'color'}})
-							})
+							`${figureText(compactCountFormat.format(group.failures), {unread})} failed`,
+							group.failures > 0 && !unread
+								? {$type: 'foregroundStyle', style: {color: error, type: 'color'}}
+								: SECONDARY
 						)
 					)
 				const rows = Array.map(group.rows, row => {
@@ -298,11 +285,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 									.children(
 										system.Text<never>().prop('text', row.name).prop('modifiers', [ONE_LINE]),
 										system.Spacer<never>(),
-										figure(system, figureText(unread, countLabel(row.runs)), {
+										figure(system, figureText(compactCountFormat.format(row.runs), {unread}), {
 											$type: 'foregroundStyle',
 											style: {color, type: 'color'}
 										}),
-										figure(system, figureText(unread, latencyLabel(row)), SECONDARY)
+										figure(system, figureText(latencyLabel(row), {unread}), SECONDARY)
 									),
 								system
 									.Stack<never>()
@@ -341,13 +328,10 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}, {$type: 'onGeometryChange'}])
 						.children(
 							// A pull reads the activity again; the spinner holds until the read answers.
-							refreshing<never, never>(h, pulling(options.screen.pull, options.screen.pulling).list, bind => {
+							refreshing(h, pulling(options.screen.pull, {busy: options.screen.pulling}).list, bind => {
 								const scroll = system
 									.Scroll<never>()
-									.prop(
-										'modifiers',
-										Boolean.match(bind === undefined, {onFalse: () => [{$type: 'refreshable'}], onTrue: Array.empty})
-									)
+									.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
 								return (bind?.(scroll) ?? scroll).children(
 									system
 										.Column<never>()
@@ -358,20 +342,18 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 											options.screen.activityStatus !== undefined && failure(options),
 											total,
 											moment,
-											Boolean.match(quiet(board) && !unread, {
-												onFalse: () => sections,
-												onTrue: () =>
-													system
+											quiet(board) && !unread
+												? system
 														.Text<never>()
 														.prop('text', `No runs in the last ${options.screen.activityRange}`)
 														.prop('modifiers', [SECONDARY])
-											})
+												: sections
 										)
 								)
 							})
 						)
 				),
-				Boolean.match(unread, {onFalse: Function.constant(figures.ring), onTrue: Function.constant(0)})
+				unread ? 0 : figures.ring
 			)
 		}
 	})

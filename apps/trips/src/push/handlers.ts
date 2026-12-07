@@ -1,4 +1,4 @@
-import {Effect, pipe} from 'effect'
+import {Effect} from 'effect'
 
 import {identifyRequestOf} from '@deslop/runtime/server/auth'
 
@@ -16,10 +16,8 @@ export const pushHandlers = PushRpcs.toLayerHandler(
 		const activities = yield* Activities
 		const rounds = yield* Rounds
 		return (input, options) =>
-			pipe(
-				push.register(input, identifyRequestOf(options.headers, 'verify').session),
-				Effect.andThen(activities.clearStartHold(input)),
-				Effect.andThen(rounds.registered)
-			)
+			push
+				.register(input, identifyRequestOf(options.headers, 'verify').session)
+				.pipe(Effect.andThen(activities.clearStartHold(input)), Effect.andThen(rounds.registered))
 	})
 )

@@ -1,17 +1,4 @@
-import {
-	Array,
-	Boolean,
-	Effect,
-	Equal,
-	Function,
-	HashMap,
-	Option,
-	Schema,
-	Semaphore,
-	Stream,
-	SubscriptionRef,
-	pipe
-} from 'effect'
+import {Array, Effect, Equal, Function, HashMap, Option, Schema, Semaphore, Stream, SubscriptionRef} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import type {SqlError} from 'effect/sql'
@@ -72,11 +59,9 @@ export const makeCatalogue = Effect.gen(function* () {
 			FROM chapters ORDER BY number DESC, series
 		`
 	})
-	const catalogue = yield* pipe(
-		sql.reactive(['chapters'], listCatalogue()),
-		Stream.mapError(readError),
-		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
-	)
+	const catalogue = yield* sql
+		.reactive(['chapters'], listCatalogue())
+		.pipe(Stream.mapError(readError), Stream.share({capacity: 1, replay: 1, strategy: 'sliding'}))
 
 	const readManifest = SqlSchema.findOneOption({
 		Request: ChapterIdentity,
@@ -115,8 +100,7 @@ export const makeCatalogue = Effect.gen(function* () {
 		events: listEvents(catalogue, keyOf),
 		manifest: (chapter: ChapterIdentity) => {
 			const key = keyOf(chapter)
-			return pipe(
-				sql.reactive([manifestKey(chapter)], readManifest(chapter)),
+			return sql.reactive([manifestKey(chapter)], readManifest(chapter)).pipe(
 				Stream.mapError(readError),
 				Stream.mapEffect(
 					Effect.fnUntraced(function* (row) {
@@ -142,15 +126,11 @@ export const makeCatalogue = Effect.gen(function* () {
 				Stream.changes
 			)
 		},
-		progress: pipe(
-			SubscriptionRef.changes(progress),
+		progress: SubscriptionRef.changes(progress).pipe(
 			Stream.buffer({capacity: 1, strategy: 'sliding'}),
 			Stream.mapAccum(Function.constant(-1), (previous, snapshot) => {
 				const reset = previous < 0 || previous + 1 !== snapshot.version
-				const upserted = Boolean.match(reset, {
-					onFalse: () => Option.toArray(snapshot.last),
-					onTrue: () => Array.fromIterable(HashMap.values(snapshot.positions))
-				})
+				const upserted = reset ? Array.fromIterable(HashMap.values(snapshot.positions)) : Option.toArray(snapshot.last)
 				return [snapshot.version, [{epoch, reset, upserted, version: snapshot.version}]] as const
 			})
 		),
@@ -167,20 +147,16 @@ export const makeCatalogue = Effect.gen(function* () {
 				) {
 					return ReadingWrite.cases.Stale.make({base})
 				}
-				const page = yield* Boolean.match(turn.mark === true, {
-					onFalse: () => Effect.succeed(turn.position.page),
-					onTrue: () =>
-						pipe(
-							readManifest(turn.position),
+				const page = yield* turn.mark === true
+					? readManifest(turn.position).pipe(
 							Effect.flatMap(Effect.fromOption),
 							Effect.flatMap(row => Effect.fromOption(Schema.decodeOption(ManifestPages)(row.pages))),
 							Effect.mapBoth({
 								onFailure: cause => ReadingError.make({cause, message: 'The chapter is unavailable.'}),
-								onSuccess: pages =>
-									Boolean.match(turn.position.done, {onFalse: Function.constant(0), onTrue: () => pages.length - 1})
+								onSuccess: pages => (turn.position.done ? pages.length - 1 : 0)
 							})
 						)
-				})
+					: Effect.succeed(turn.position.page)
 				const position = ReadingPosition.make({...turn.position, page})
 				if (Equal.equals(before?.position, position)) return ReadingWrite.cases.Saved.make({base})
 				yield* Effect.mapError(write(position), cause =>

@@ -1,4 +1,4 @@
-import {Effect, Option, Queue, Schema, Stream, pipe} from 'effect'
+import {Effect, Option, Queue, Schema, Stream} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
 import {Mount} from 'effect/ui'
@@ -54,14 +54,13 @@ export const ReaderReady = Mount.makeStream(
 	'Opm/ReaderReady',
 	{args: {chapter: Schema.UndefinedOr(ChapterIdentity), generation: Schema.Natural}},
 	(_node, _initial, changes) =>
-		pipe(
-			observeVisibleActivityTargets(
-				Stream.map(changes, read => {
-					if (read.chapter === undefined) return Option.none()
-					return Option.some({chapter: read.chapter, generation: read.generation})
-				}),
-				foreground
-			),
+		observeVisibleActivityTargets(
+			Stream.map(changes, read => {
+				if (read.chapter === undefined) return Option.none()
+				return Option.some({chapter: read.chapter, generation: read.generation})
+			}),
+			foreground
+		).pipe(
 			Stream.mapEffect(
 				Effect.fnUntraced(function* (read: {chapter: ChapterIdentity; generation: number}) {
 					const reads = yield* OpmReads

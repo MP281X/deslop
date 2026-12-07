@@ -3,15 +3,8 @@ import {Array, Option, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {
-	importedMember,
-	isFunction,
-	isImportBinding,
-	memberName,
-	rootName,
-	typeWrapped,
-	variableFromScope
-} from '#lib/ast.ts'
+import {isFunction, memberName, rootName, typeWrapped, variableFromScope} from '#lib/ast.ts'
+import {importedMember, isImportBinding} from '#lib/imports.ts'
 
 // Effect's Array functions that look one item up by testing each with a callback.
 const SEARCHES = ['every', 'filter', 'findFirst', 'findFirstIndex', 'findLast', 'findLastIndex', 'some']
@@ -241,6 +234,12 @@ export function selectedNotes(notes: readonly {id: string}[], ids: readonly stri
 const selected = HashSet.fromIterable(ids)
 return Array.filter(notes, note => HashSet.has(selected, note.id))
 }`
+					}
+				],
+				rejected: [
+					{
+						'sample.ts': `import {Array} from 'effect'
+export function selectedNotes(notes: readonly {id: string}[], ids: readonly string[]) { return Array.filter(notes, note => Array.contains(ids, note.id)) }`
 					}
 				]
 			}

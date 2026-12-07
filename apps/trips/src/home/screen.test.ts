@@ -50,11 +50,11 @@ const GONE = flight('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f', {from: ZURICH, to: R
 const TRAVEL = [TravelTime.make({airport: PlaceCode.make('ZRH'), minutes: 40})]
 
 function nextAt(minutesBefore: number) {
-	return homeOf([NEXT], DateTime.add(NEXT.departs, {minutes: -minutesBefore}), true, [])
+	return homeOf([NEXT], DateTime.add(NEXT.departs, {minutes: -minutesBefore}), {privateDetails: true}, [])
 }
 
 it('lists the coming day step by step, the next one current, then the legs after it and those of the last thirty days', () => {
-	const home = homeOf([GONE, LATER, NEXT], NOW, true, TRAVEL)
+	const home = homeOf([GONE, LATER, NEXT], NOW, {privateDetails: true}, TRAVEL)
 	assert.deepStrictEqual(
 		Array.map(home.day ?? [], row => [row.time, row.glyph, row.text, row.current]),
 		[
@@ -76,7 +76,7 @@ it('lists the coming day step by step, the next one current, then the legs after
 })
 
 it('keeps a cancelled leg listed as cancelled', () => {
-	const home = homeOf([CANCELLED, NEXT, LATER], NOW, true, [])
+	const home = homeOf([CANCELLED, NEXT, LATER], NOW, {privateDetails: true}, [])
 	assert.strictEqual(home.next?.id, NEXT.id)
 	assert.deepStrictEqual(
 		Array.map(home.later, row => [row.id, row.date]),
@@ -88,12 +88,18 @@ it('keeps a cancelled leg listed as cancelled', () => {
 })
 
 it('keeps hidden details off the next leg, and an empty board empty', () => {
-	assert.strictEqual(homeOf([NEXT], NOW, false, []).next?.seat, undefined)
-	assert.deepStrictEqual(homeOf([], NOW, true, []), {day: undefined, fill: 0, later: [], next: undefined, past: []})
+	assert.strictEqual(homeOf([NEXT], NOW, {privateDetails: false}, []).next?.seat, undefined)
+	assert.deepStrictEqual(homeOf([], NOW, {privateDetails: true}, []), {
+		day: undefined,
+		fill: 0,
+		later: [],
+		next: undefined,
+		past: []
+	})
 })
 
 function stepAt(now: string, saved: readonly TravelTime[]) {
-	const step = homeOf([NEXT], at(4, now), true, saved).next?.step
+	const step = homeOf([NEXT], at(4, now), {privateDetails: true}, saved).next?.step
 	return [step?.label, step?.value]
 }
 

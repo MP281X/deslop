@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Context,
 	Duration,
@@ -66,8 +65,7 @@ export class Places extends Context.Service<
 		Effect.gen(function* () {
 			// Only a save reads the dataset, and a save already needs the network, so it is fetched again rather than stored: once per start, then monthly.
 			const index = yield* Effect.cachedWithTTL(
-				pipe(
-					(yield* HttpClient.HttpClient).get('https://raw.githubusercontent.com/mwgg/Airports/master/airports.json'),
+				(yield* HttpClient.HttpClient).get('https://raw.githubusercontent.com/mwgg/Airports/master/airports.json').pipe(
 					Effect.flatMap(HttpClientResponse.filterStatusOk),
 					Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Record(Schema.String, Schema.Unknown))),
 					Effect.timeout('60 seconds'),
@@ -192,12 +190,13 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				return {cut: cut(), flights: Array.map(rows, publicFlight), travel} satisfies Board & {cut: BoardCut}
 			})
 		)
-		const watch = yield* pipe(
-			sql.reactive(['flights'], board),
-			Stream.mapError(asStorageFlightsError),
-			Stream.withSpan('Flights.watch', {attributes: {'rpc.stream': true}}),
-			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
-		)
+		const watch = yield* sql
+			.reactive(['flights'], board)
+			.pipe(
+				Stream.mapError(asStorageFlightsError),
+				Stream.withSpan('Flights.watch', {attributes: {'rpc.stream': true}}),
+				Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
+			)
 
 		// Every segment merges into the flights as they are inside the caller's write transaction, so two saves never lose each other's merge; a flight a rebooking left with nobody on it goes.
 		const merge = Effect.fnUntraced(function* (incoming: readonly SavedFlight[]) {
@@ -211,12 +210,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			yield* Effect.forEach(removed, flight => flights.delete(flight.id), {concurrency: 1, discard: true})
 			yield* Effect.forEach(
 				writes,
-				flight =>
-					pipe(
-						stored,
-						Record.has(flight.id),
-						Boolean.match({onFalse: () => flights.insertVoid(flight), onTrue: () => flights.updateVoid(flight)})
-					),
+				flight => (Record.has(stored, flight.id) ? flights.updateVoid(flight) : flights.insertVoid(flight)),
 				{concurrency: 1, discard: true}
 			)
 			const changed = pipe(
@@ -229,11 +223,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			)
 			if (Array.isArrayNonEmpty(removed) || Array.isArrayNonEmpty(changed)) yield* publish
 			const [inserted, updated] = Array.partition(changed, flight =>
-				pipe(
-					stored,
-					Record.has(flight.id),
-					Boolean.match({onFalse: () => Result.succeed(flight), onTrue: () => Result.fail(flight)})
-				)
+				Record.has(stored, flight.id) ? Result.fail(flight) : Result.succeed(flight)
 			)
 			const changedById = Record.fromIterableBy(changed, flight => flight.id)
 			const removedIds = Array.map(removed, flight => flight.id)
@@ -258,9 +248,9 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		return {
 			events: Stream.withSpan(boardEvents(watch), 'Flights.events', {attributes: {'rpc.stream': true}}),
 			find: Effect.fn('Flights.find')((id: FlightId) =>
-				pipe(find(id), Effect.map(Option.map(publicFlight)), asFlightsError)
+				find(id).pipe(Effect.map(Option.map(publicFlight)), asFlightsError)
 			),
-			list: pipe(listAll, Effect.map(Array.map(publicFlight)), asFlightsError, Effect.withSpan('Flights.list')),
+			list: listAll.pipe(Effect.map(Array.map(publicFlight)), asFlightsError, Effect.withSpan('Flights.list')),
 			remove: Effect.fn('Flights.remove')(function* (id: FlightId) {
 				yield* Effect.annotateCurrentSpan('flightId', id)
 				return yield* pipe(
@@ -282,7 +272,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 						const current = yield* Effect.map(find(before.id), Option.getOrUndefined)
 						if (
 							current === undefined ||
-							trackingIdentity(current) !== trackingIdentity(before) ||
+							trackingIdentity(publicFlight(current)) !== trackingIdentity(before) ||
 							!Equal.equals(current.live, before.live) ||
 							Equal.equals(current.live, after.live)
 						) {
@@ -303,14 +293,10 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				channel: ImportChannel
 			) {
 				yield* Effect.annotateCurrentSpan('userId', userId)
-				const incoming = yield* pipe(
-					prepare(source, booking => extractor.read(userId, booking), places.airport),
+				const incoming = yield* prepare(source, booking => extractor.read(userId, booking), places.airport).pipe(
 					Effect.provideService(SecureRandom.SecureRandom, random),
 					Effect.timeoutOrElse({
-						duration: Boolean.match(channel === 'share', {
-							onFalse: Function.constant('45 seconds'),
-							onTrue: Function.constant('210 seconds')
-						}),
+						duration: channel === 'share' ? '210 seconds' : '45 seconds',
 						orElse: () =>
 							ImportError.make({
 								message: 'Reading the booking took too long. No segments were saved.',

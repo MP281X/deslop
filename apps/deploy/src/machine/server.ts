@@ -1,4 +1,4 @@
-import {Array, Context, Effect, Layer, Option, Ref, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Option, Ref} from 'effect'
 import type {Stream} from 'effect'
 
 import type {Admin} from '@deslop/runtime/shared/auth'
@@ -26,7 +26,7 @@ export class Machine extends Context.Service<
 			const inventory = yield* Inventory
 			const exposures = yield* Exposures
 			const saved = yield* Ref.make(Array.empty<InventoryItem>())
-			const view = Effect.fn('Machine.view')(function* (snapshot: Snapshot) {
+			const view = Effect.fnUntraced(function* (snapshot: Snapshot) {
 				const owned = yield* Effect.matchEffect(exposures.items, {
 					onFailure: Effect.fnUntraced(function* (cause) {
 						return {error: Option.some(cause.message), items: yield* Ref.get(saved)}
@@ -46,7 +46,7 @@ export class Machine extends Context.Service<
 				expose: exposures.expose,
 				hide: exposures.hide,
 				reach: exposures.reach,
-				snapshot: pipe(inventory.ensureFresh, Effect.andThen(inventory.snapshot), Effect.flatMap(view)),
+				snapshot: inventory.ensureFresh.pipe(Effect.andThen(inventory.snapshot), Effect.flatMap(view)),
 				watch: yield* watchInventory(view, inventory, exposures.changes)
 			})
 		})

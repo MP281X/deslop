@@ -1,9 +1,9 @@
-import {Array, Boolean, Effect, Exit, Filter, Function, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Exit, Filter, Function, Number, Option, Predicate, Schema, Stream} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {WatchLayout} from '@deslop/components/web'
+import {WatchLayout} from '@deslop/components/web/layout'
 
 import type {OpmScreen} from '#app'
 
@@ -38,8 +38,7 @@ export function loadedImage(image: HTMLImageElement) {
 	return Effect.acquireUseRelease(
 		Effect.succeed(image),
 		node =>
-			pipe(
-				imageEvents(node, 'load'),
+			imageEvents(node, 'load').pipe(
 				Stream.merge(imageEvents(node, 'error')),
 				Stream.map(() => pageAspect(node.naturalWidth, node.naturalHeight)),
 				pageImage
@@ -80,10 +79,7 @@ const Pager = Mount.makeStream(
 									Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) <=
 									node.clientWidth * 1.01
 								slot.scrollIntoView({
-									behavior: Boolean.match(near && !matchMedia('(prefers-reduced-motion: reduce)').matches, {
-										onFalse: Function.constant('instant'),
-										onTrue: Function.constant('smooth')
-									}),
+									behavior: near && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant',
 									block: 'nearest',
 									inline: 'start'
 								})
@@ -91,8 +87,7 @@ const Pager = Mount.makeStream(
 						)
 					)
 				),
-				pipe(
-					Stream.fromEventListener(node, 'scroll', {passive: true}),
+				Stream.fromEventListener(node, 'scroll', {passive: true}).pipe(
 					Stream.debounce('120 millis'),
 					// The slots are as wide as the strip, so the scroll position says which one rests in view.
 					Stream.map(() =>
@@ -133,9 +128,9 @@ function paper<M>(h: Html.H<M>, screen: OpmScreen, pages: readonly {aspect: numb
 
 // The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe and by the arrow keys.
 export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	function retry(next: boolean) {
+	function retry(options: {readonly next: boolean}) {
 		return screen
-			.retryChapter(h.button, 'click', next)
+			.retryChapter(h.button, 'click', options.next)
 			.class('design-control design-book-reader-retry-page')
 			.attr('type', 'button')
 			.children('Retry')
@@ -156,17 +151,14 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight', 'aria-label': reader.title, tabindex: '0'})
 		.children(
 			!reader.ready &&
-				Boolean.match(reader.waiting, {
-					onFalse: () =>
-						h.div
-							.attrs({'data-opm-status': '', role: 'status'})
-							.children(h.p.children('Chapter unavailable'), retry(false)),
-					onTrue: () =>
-						h.div
+				(reader.waiting
+					? h.div
 							.class('design-book-reader-page-placeholder')
 							.attrs({'aria-busy': 'true', role: 'status'})
 							.children(h.p.class('design-muted').children('Loading chapter'))
-				}),
+					: h.div
+							.attrs({'data-opm-status': '', role: 'status'})
+							.children(h.p.children('Chapter unavailable'), retry({next: false}))),
 			reader.ready &&
 				screen
 					.watch(h.div, Mount.map(Pager({placed: reader.placed, selection: reader.selection}), turned))
@@ -201,35 +193,11 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 													h.div
 														.key(`${page.index}`)
 														.class('design-book-reader-leaf')
-														.attr(
-															'hidden',
-															Boolean.match(Array.isReadonlyArrayNonEmpty(turn.held), {
-																onFalse: Function.constUndefined,
-																onTrue: Function.constant('')
-															})
-														)
+														.attr('hidden', Array.isReadonlyArrayNonEmpty(turn.held) ? '' : undefined)
 														.attr('data-side', page.side)
 														.children(
-															Boolean.match(page.failed, {
-																onFalse: () => [
-																	screen
-																		.watch(
-																			h.img,
-																			Mount.map(PageShape({}), aspect => imaged(page.index, page.src, aspect))
-																		)
-																		.key(page.src)
-																		.attrs({
-																			alt: `Page ${page.index + 1}`,
-																			draggable: 'false',
-																			referrerpolicy: 'no-referrer',
-																			src: page.src
-																		}),
-																	!page.loaded &&
-																		Array.isReadonlyArrayEmpty(turn.held) &&
-																		h.progress.attr('aria-label', `Loading page ${page.index + 1}`)
-																],
-																onTrue: () =>
-																	h.div.children(
+															page.failed
+																? h.div.children(
 																		h.p.class('design-muted').children(`Page ${page.index + 1} unavailable`),
 																		screen
 																			.retryPage(h.button, 'click', page.src)
@@ -237,7 +205,23 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 																			.attr('type', 'button')
 																			.children('Retry')
 																	)
-															})
+																: [
+																		screen
+																			.watch(
+																				h.img,
+																				Mount.map(PageShape({}), aspect => imaged(page.index, page.src, aspect))
+																			)
+																			.key(page.src)
+																			.attrs({
+																				alt: `Page ${page.index + 1}`,
+																				draggable: 'false',
+																				referrerpolicy: 'no-referrer',
+																				src: page.src
+																			}),
+																		!page.loaded &&
+																			Array.isReadonlyArrayEmpty(turn.held) &&
+																			h.progress.attr('aria-label', `Loading page ${page.index + 1}`)
+																	]
 														)
 												)
 											)
@@ -249,13 +233,9 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 								.key('edge')
 								.attrs({'data-opm-status': '', 'data-turn': screen.edge.key, role: 'status'})
 								.children(
-									Boolean.match(screen.edge.failed, {
-										onFalse: () => [
-											h.progress.attr('aria-label', 'Loading chapter'),
-											h.p.children(`Chapter ${screen.edge?.number}`)
-										],
-										onTrue: () => [h.p.children(`Chapter ${screen.edge?.number} unavailable`), retry(true)]
-									})
+									screen.edge.failed
+										? [h.p.children(`Chapter ${screen.edge.number} unavailable`), retry({next: true})]
+										: [h.progress.attr('aria-label', 'Loading chapter'), h.p.children(`Chapter ${screen.edge.number}`)]
 								)
 					)
 		)

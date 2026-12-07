@@ -1,11 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, Layer, Ref, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Number, Ref, pipe} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The HTTP client is a memory stand-in and never sends requests.
-import {FetchHttpClient, HttpClient, HttpClientResponse} from 'effect/http'
+import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 
-import {signOutProblem} from '#client/account.ts'
+import {signOutProblem} from '#client/sign-out.ts'
 import {iphoneSession} from '#iphone/session.ts'
 import {AuthError, SESSION_COOKIE} from '#shared/auth.ts'
 
@@ -20,11 +19,7 @@ it.effect(
 			ORIGINS,
 			{
 				clear: Effect.fail(AuthError.make({error: 'temporarily_unavailable', message: 'Keychain is locked'})),
-				read: pipe(
-					reads,
-					Ref.update(count => count + 1),
-					Effect.as(SECRET)
-				),
+				read: pipe(reads, Ref.update(Number.increment), Effect.as(SECRET)),
 				write: () => Effect.void
 			},
 			() => assert.fail('Sign-out must not start a sign-in'),
@@ -41,8 +36,7 @@ it.effect(
 				HttpClient.make(request => {
 					assert.strictEqual(request.headers['cookie'], `${SESSION_COOKIE}=${SECRET}`)
 					return Effect.succeed(
-						// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Only the canned status is consumed.
-						HttpClientResponse.fromWeb(request, new Response(undefined, {status: 302}))
+						HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.empty({status: 302})))
 					)
 				})
 			)
