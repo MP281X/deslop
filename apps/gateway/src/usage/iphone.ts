@@ -224,9 +224,8 @@ export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, dire
 						onSome: found =>
 							({
 								content: () =>
-									Option.match(directory.board, {
-										onNone: () => system.Progress<never>(),
-										onSome: board =>
+									Option.getOrUndefined(
+										Option.map(directory.board, board =>
 											BoardState(h, {
 												key: `detail:${paneId(pane)}`,
 												props: {first: board.first, span: Option.some(period)},
@@ -261,7 +260,8 @@ export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, dire
 													})
 												}
 											})
-									}),
+										)
+									),
 								// Until the board is drawn the detail waits as the read does.
 								read: {...found.read, loading: Option.isNone(directory.board) && Option.isNone(found.read.problem)},
 								subtitle: found.subtitle,

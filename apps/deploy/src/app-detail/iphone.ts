@@ -32,7 +32,7 @@ export function detail(h: Native.H<never>, screen: DeployScreen, directory: Dire
 	const app = screen.detail
 	if (screen.machineSelected) return {...machinePage(h, screen, directory), toolbar}
 	if (app === undefined) {
-		if (screen.loading) return {content: () => system.Progress<never>(), read: {...READY, loading: true}, title: ''}
+		if (screen.loading) return {content: Function.constUndefined, read: {...READY, loading: true}, title: ''}
 		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable('Not Found', 'questionmark.folder')
 		return unavailable('No Apps', 'tray')
 	}

@@ -208,9 +208,8 @@ export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory)
 								onSome: session =>
 									({
 										content: () =>
-											Option.match(directory.board, {
-												onNone: () => system.Progress<never>(),
-												onSome: board =>
+											Option.getOrUndefined(
+												Option.map(directory.board, board =>
 													BoardState(h, {
 														key: `detail:${session.id}`,
 														props: {first: board.first, span: Option.some(screen.home.range)},
@@ -231,7 +230,8 @@ export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory)
 															})
 														}
 													})
-											}),
+												)
+											),
 										read,
 										subtitle: session.address,
 										title: sessionName(session),

@@ -214,7 +214,7 @@ export function withChart(
 // The machine's page: its memory over the range, its disk and its load.
 export function machinePage(h: Native.H<never>, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
-		onNone: () => ({content: () => system.Progress<never>(), read: {...READY, loading: true}, title: ''}),
+		onNone: () => ({content: Function.constUndefined, read: {...READY, loading: true}, title: ''}),
 		onSome: machine =>
 			({
 				content: () =>
