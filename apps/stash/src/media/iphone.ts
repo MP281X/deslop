@@ -9,7 +9,7 @@ import type {NoteId} from '#notes/contract.ts'
 import {atDevice} from '#notes/shared.ts'
 
 // The native module that holds the session for the app and its share extension, reads the clipboard and Stash's pictures, and hands over what the share extension queued.
-declare type StashNativeModule = {
+export declare type StashNativeModule = {
 	clipboardMetadata: (classify: boolean, answered?: string) => PromiseLike<unknown>
 	image: (path: string) => PromiseLike<{data: string; type: string}>
 	paste: () => PromiseLike<{image?: string; text?: string}>
