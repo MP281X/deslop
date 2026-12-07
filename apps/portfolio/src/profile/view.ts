@@ -7,10 +7,6 @@ import {ReadStatus} from '@deslop/components/web/status'
 
 import {ProfileScreen, SectionName, webIconPaths} from './screen.ts'
 
-// The sections read in the same order on both platforms.
-export function profileSections<C>(draw: Readonly<Record<SectionName, () => C>>) {
-	return Array.map(SectionName.literals, name => draw[name]())
-}
 export type IconName = typeof IconName.Type
 const IconName = Schema.Literals(Record.keys(webIconPaths))
 
@@ -42,186 +38,187 @@ export type ReadState = typeof ReadState.Type
 const ReadState = Schema.Literals(['current', 'stale'])
 
 export function ReadingSections<M>(h: Html.H<M>, read: ReadState) {
-	return h.div.class('portfolio-column relative z-10').children(
-		profileSections({
-			contact: () =>
-				Section(
+	const sections = {
+		contact: () =>
+			Section(
+				h,
+				SectionBody(
 					h,
-					SectionBody(
-						h,
-						'contact',
-						Array.map(ProfileScreen.contactRows, item =>
-							h.a
-								.key(item.label)
-								.attrs({
-									href: item.href,
-									...(String.startsWith(item.href, '/') ? {} : {rel: 'noopener noreferrer', target: '_blank'})
-								})
-								.class('hover:text-primary flex h-7 items-center gap-2 text-sm')
-								.children(
-									Icon(h, item.icon, 'text-primary size-4 shrink-0'),
-									h.span.class('text-muted-foreground').children(item.label),
-									h.span.class('ml-auto text-right text-xs break-all').children(item.value)
-								)
-						)
-					)
-				),
-			education: () =>
-				Section(
-					h,
-					SectionBody(h, 'education and languages', [
-						...Array.map(ProfileScreen.education, entry =>
-							h.div
-								.key(entry.school)
-								.class('flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3')
-								.children(
-									h.h3
-										.class('text-sm font-medium')
-										.children(
-											entry.school,
-											h.span
-												.class('text-muted-foreground ml-2 font-normal')
-												.children(entry.degree, Predicate.isNotUndefined(entry.grade) && ` (${entry.grade})`)
-										),
-									h.span.class('text-muted-foreground font-mono text-xs tabular-nums').children(entry.period)
-								)
-						),
-						h.div
-							.class('flex flex-wrap gap-x-6 gap-y-1 py-3')
+					'contact',
+					Array.map(ProfileScreen.contactRows, item =>
+						h.a
+							.key(item.label)
+							.attrs({
+								href: item.href,
+								...(String.startsWith(item.href, '/') ? {} : {rel: 'noopener noreferrer', target: '_blank'})
+							})
+							.class('hover:text-primary flex h-7 items-center gap-2 text-sm')
 							.children(
-								Array.map(ProfileScreen.languages, lang =>
-									h.span
-										.key(lang.language)
-										.class('text-sm')
-										.children(
-											h.span.class('font-medium').children(lang.language),
-											h.span.class('text-muted-foreground ml-2 text-xs').children(lang.level)
-										)
-								)
+								Icon(h, item.icon, 'text-primary size-4 shrink-0'),
+								h.span.class('text-muted-foreground').children(item.label),
+								h.span.class('ml-auto text-right text-xs break-all').children(item.value)
 							)
-					])
-				),
-			experience: () =>
-				Section(
-					h,
-					SectionBody(
-						h,
-						'experience',
-						Array.map(ProfileScreen.experience, job =>
-							h.div
-								.key(job.company)
-								.class('flex flex-col gap-2 py-3')
-								.children(
-									h.div
-										.class('flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between')
-										.children(
-											h.h3
-												.class('text-sm font-medium')
-												.children(
-													job.company,
-													h.span
-														.class('text-muted-foreground ml-2 font-normal')
-														.children(
-															pipe(
-																[job.role, job.note, job.location],
-																Array.filter(Predicate.isNotUndefined),
-																Array.join(' · ')
-															)
-														)
-												),
-											h.p
-												.class('text-muted-foreground font-mono text-xs tabular-nums whitespace-nowrap sm:text-right')
-												.children(job.period)
-										),
-									h.ul
-										.class('flex flex-col gap-1')
-										.children(
-											Array.map(job.highlights, highlight =>
-												h.li
-													.key(highlight)
-													.class('text-foreground/90 flex items-start gap-2 text-sm')
-													.children(
-														h.span
-															.attr('aria-hidden', 'true')
-															.class('bg-muted-foreground mt-2 size-1 shrink-0 rounded-full'),
-														h.span.children(highlight)
-													)
-											)
-										)
-								)
+					)
+				)
+			),
+		education: () =>
+			Section(
+				h,
+				SectionBody(h, 'education and languages', [
+					...Array.map(ProfileScreen.education, entry =>
+						h.div
+							.key(entry.school)
+							.class('flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3')
+							.children(
+								h.h3
+									.class('text-sm font-medium')
+									.children(
+										entry.school,
+										h.span
+											.class('text-muted-foreground ml-2 font-normal')
+											.children(entry.degree, Predicate.isNotUndefined(entry.grade) && ` (${entry.grade})`)
+									),
+								h.span.class('text-muted-foreground font-mono text-xs tabular-nums').children(entry.period)
+							)
+					),
+					h.div
+						.class('flex flex-wrap gap-x-6 gap-y-1 py-3')
+						.children(
+							Array.map(ProfileScreen.languages, lang =>
+								h.span
+									.key(lang.language)
+									.class('text-sm')
+									.children(
+										h.span.class('font-medium').children(lang.language),
+										h.span.class('text-muted-foreground ml-2 text-xs').children(lang.level)
+									)
+							)
 						)
-					)
-				),
-			profile: () =>
-				Section(
+				])
+			),
+		experience: () =>
+			Section(
+				h,
+				SectionBody(
 					h,
-					WebPanel(
-						h,
-						'flex w-full max-w-3xl flex-col gap-3 px-4 py-6 sm:px-6',
-						h.h1
-							.class('text-foreground text-4xl font-semibold tracking-tight sm:text-5xl')
-							.children(ProfileScreen.name, ReadStatus(h, {props: {stale: read === 'stale'}})),
-						h.p.class('text-primary text-sm').children(ProfileScreen.profile.title),
-						h.p.class('text-foreground/90 text-base').children(ProfileScreen.summary),
-						h.p.class('text-muted-foreground text-xs').children(ProfileScreen.profile.location)
-					)
-				),
-			projects: () =>
-				Section(
-					h,
-					SectionBody(
-						h,
-						'projects',
-						Array.map(ProfileScreen.projects, project =>
-							h.div
-								.key(project.name)
-								.class('flex flex-col gap-1 py-3')
-								.children(
-									h.div.class('flex items-center justify-between gap-3').children(
+					'experience',
+					Array.map(ProfileScreen.experience, job =>
+						h.div
+							.key(job.company)
+							.class('flex flex-col gap-2 py-3')
+							.children(
+								h.div
+									.class('flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between')
+									.children(
 										h.h3
 											.class('text-sm font-medium')
 											.children(
-												project.name,
-												h.span.class('text-muted-foreground ml-2 font-normal').children(project.role)
+												job.company,
+												h.span
+													.class('text-muted-foreground ml-2 font-normal')
+													.children(
+														pipe(
+															[job.role, job.note, job.location],
+															Array.filter(Predicate.isNotUndefined),
+															Array.join(' · ')
+														)
+													)
 											),
-										// The arrow keeps a 44px phone target without making its line taller than the title.
-										h.a
-											.attrs({
-												'aria-label': `View ${project.name} on GitHub`,
-												href: project.href,
-												rel: 'noopener noreferrer',
-												target: '_blank'
-											})
-											.class(
-												'text-primary hover:text-primary/80 max-sm:relative max-sm:inline-flex max-sm:size-5 max-sm:items-center max-sm:justify-center max-sm:after:absolute max-sm:after:-inset-3'
-											)
-											.children(Icon(h, 'arrowUpRight', 'size-4'))
+										h.p
+											.class('text-muted-foreground font-mono text-xs tabular-nums whitespace-nowrap sm:text-right')
+											.children(job.period)
 									),
-									h.p.class('text-foreground/90 text-sm').children(project.description),
-									h.p.class('text-muted-foreground text-xs').children(project.stack)
-								)
-						)
-					)
-				),
-			skills: () =>
-				Section(
-					h,
-					SectionBody(
-						h,
-						'skills',
-						Array.map(ProfileScreen.skills, skill =>
-							h.div
-								.key(skill.area)
-								.class('flex flex-col gap-1 py-3 sm:flex-row sm:gap-6')
-								.children(
-									h.h3
-										.class('flex w-40 shrink-0 items-center gap-2 text-sm font-medium sm:self-start')
-										.children(Icon(h, skill.icon, 'text-primary size-4'), skill.area),
-									h.p.class('text-muted-foreground text-sm').children(skill.items)
-								)
-						)
+								h.ul
+									.class('flex flex-col gap-1')
+									.children(
+										Array.map(job.highlights, highlight =>
+											h.li
+												.key(highlight)
+												.class('text-foreground/90 flex items-start gap-2 text-sm')
+												.children(
+													h.span
+														.attr('aria-hidden', 'true')
+														.class('bg-muted-foreground mt-2 size-1 shrink-0 rounded-full'),
+													h.span.children(highlight)
+												)
+										)
+									)
+							)
 					)
 				)
-		})
-	)
+			),
+		profile: () =>
+			Section(
+				h,
+				WebPanel(
+					h,
+					'flex w-full max-w-3xl flex-col gap-3 px-4 py-6 sm:px-6',
+					h.h1
+						.class('text-foreground text-4xl font-semibold tracking-tight sm:text-5xl')
+						.children(ProfileScreen.name, ReadStatus(h, {props: {stale: read === 'stale'}})),
+					h.p.class('text-primary text-sm').children(ProfileScreen.profile.title),
+					h.p.class('text-foreground/90 text-base').children(ProfileScreen.summary),
+					h.p.class('text-muted-foreground text-xs').children(ProfileScreen.profile.location)
+				)
+			),
+		projects: () =>
+			Section(
+				h,
+				SectionBody(
+					h,
+					'projects',
+					Array.map(ProfileScreen.projects, project =>
+						h.div
+							.key(project.name)
+							.class('flex flex-col gap-1 py-3')
+							.children(
+								h.div.class('flex items-center justify-between gap-3').children(
+									h.h3
+										.class('text-sm font-medium')
+										.children(
+											project.name,
+											h.span.class('text-muted-foreground ml-2 font-normal').children(project.role)
+										),
+									// The arrow keeps a 44px phone target without making its line taller than the title.
+									h.a
+										.attrs({
+											'aria-label': `View ${project.name} on GitHub`,
+											href: project.href,
+											rel: 'noopener noreferrer',
+											target: '_blank'
+										})
+										.class(
+											'text-primary hover:text-primary/80 max-sm:relative max-sm:inline-flex max-sm:size-5 max-sm:items-center max-sm:justify-center max-sm:after:absolute max-sm:after:-inset-3'
+										)
+										.children(Icon(h, 'arrowUpRight', 'size-4'))
+								),
+								h.p.class('text-foreground/90 text-sm').children(project.description),
+								h.p.class('text-muted-foreground text-xs').children(project.stack)
+							)
+					)
+				)
+			),
+		skills: () =>
+			Section(
+				h,
+				SectionBody(
+					h,
+					'skills',
+					Array.map(ProfileScreen.skills, skill =>
+						h.div
+							.key(skill.area)
+							.class('flex flex-col gap-1 py-3 sm:flex-row sm:gap-6')
+							.children(
+								h.h3
+									.class('flex w-40 shrink-0 items-center gap-2 text-sm font-medium sm:self-start')
+									.children(Icon(h, skill.icon, 'text-primary size-4'), skill.area),
+								h.p.class('text-muted-foreground text-sm').children(skill.items)
+							)
+					)
+				)
+			)
+	} satisfies Record<SectionName, () => View.Input<M>>
+	return h.div
+		.class('portfolio-column relative z-10')
+		.children(Array.map(SectionName.literals, name => sections[name]()))
 }

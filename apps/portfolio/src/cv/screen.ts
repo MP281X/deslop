@@ -1,10 +1,6 @@
-import {Array, Function, Match, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Predicate, String, pipe} from 'effect'
 
-import {Component} from 'effect/ui'
-
-import type {ToolbarOptions} from '@deslop/components/model'
-
-import {Message, PortfolioRoute} from '#app'
+import {PortfolioRoute} from '#app'
 
 import {ProfileScreen} from '#profile/screen.ts'
 
@@ -42,25 +38,3 @@ export const CvScreen = {
 	title: `${ProfileScreen.name} CV`,
 	website
 }
-
-export const CvActions = Component.define({
-	events: Message,
-	message: Message,
-	model: Schema.Void,
-	name: 'CvActions',
-	props: Schema.Struct({printUrl: Schema.String})
-}).make({
-	init: Function.constUndefined,
-	parts: p => ({
-		choose: p.part((el, event: string, identify: Parameters<ToolbarOptions['choose']>[2]) =>
-			el.on(event, payload =>
-				pipe(
-					Match.value(identify(payload)),
-					Match.when('print', () => Message.OpenedLink({url: p.props.printUrl})),
-					Match.orElse(Function.constUndefined)
-				)
-			)
-		)
-	}),
-	update: ($, message) => $.set(undefined).emit(message)
-})
