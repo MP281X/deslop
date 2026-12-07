@@ -278,6 +278,6 @@ export const END = {alignItems: 'flex-end', justifyContent: 'flex-end'} as const
 export const ACROSS = {alignItems: 'center', display: 'flex', flexDirection: 'row'} as const
 
 // What a value that may be absent draws, as one element or none.
-export function present<A, B>(value: A | undefined, draw: (found: A) => B) {
-	return Option.toArray(Option.map(Option.fromUndefinedOr(value), draw))
+export function present<A, B>(value: Option.Option<A>, draw: (found: A) => B) {
+	return Option.toArray(Option.map(value, draw))
 }

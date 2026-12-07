@@ -147,28 +147,28 @@ export function itineraryRows(
 	}
 	return [
 		// A step said large: its label, its value with what it was struck through, and how long is left.
-		...present(options.wide ? undefined : list.hero, hero =>
-			ui.view(host, {style: {...COLUMN, gap: 4, paddingBlock: 12, paddingInline: 6}}, [
-				ui.view(host, {style: styles.titleLine}, [
-					...present(heroStatus(hero), found =>
-						ui.view(host, {decorative: true, style: {...styles.dot, backgroundColor: colors[found]}}, [])
-					),
-					ui.text(host, styles.line, hero.label)
-				]),
-				ui.view(host, {style: {...ACROSS, alignItems: 'baseline', flexWrap: 'wrap', gap: 8}}, [
-					ui.text(
-						host,
-						{color: colors.ink, fontSize: 34, fontWeight: '700', lineHeight: 40, opacity: hero.pending ? 0.55 : 1},
-						hero.value
-					),
-					...present(Option.getOrUndefined(hero.was), was =>
-						ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, was)
-					),
-					ui.view(host, {style: {...ACROSS, flex: 1, justifyContent: 'flex-end'}}, [
-						ui.text(host, styles.line, hero.right)
+		...present(
+			Option.filter(list.hero, () => !options.wide),
+			hero =>
+				ui.view(host, {style: {...COLUMN, gap: 4, paddingBlock: 12, paddingInline: 6}}, [
+					ui.view(host, {style: styles.titleLine}, [
+						...present(heroStatus(hero), found =>
+							ui.view(host, {decorative: true, style: {...styles.dot, backgroundColor: colors[found]}}, [])
+						),
+						ui.text(host, styles.line, hero.label)
+					]),
+					ui.view(host, {style: {...ACROSS, alignItems: 'baseline', flexWrap: 'wrap', gap: 8}}, [
+						ui.text(
+							host,
+							{color: colors.ink, fontSize: 34, fontWeight: '700', lineHeight: 40, opacity: hero.pending ? 0.55 : 1},
+							hero.value
+						),
+						...present(hero.was, was => ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, was)),
+						ui.view(host, {style: {...ACROSS, flex: 1, justifyContent: 'flex-end'}}, [
+							ui.text(host, styles.line, hero.right)
+						])
 					])
 				])
-			])
 		),
 		...Array.map(list.trips, (trip, index) =>
 			ui.view(host, {key: `${index}`}, [section(host, ui, trip.name, rows(trip.rows))])
