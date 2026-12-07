@@ -87,7 +87,7 @@ export function NativeProcessHistory<M>(
 	)
 	return BoardState(h, {
 		key: `${options.app}:${options.range}`,
-		props: {first: 0},
+		props: {first: 0, span: Option.none()},
 		view: state => {
 			const read = processReadout(plot, ((state.slot ?? busiest) + 0.5) / SLOTS)
 			const time = marks.cursor(read.at)
