@@ -51,18 +51,7 @@ jobs:
       - name: Build
         run: vp run build
       - name: Probe each built server's authorization
-        run: |
-          apps=(auth deploy gateway opm portfolio scope stash trips)
-          logs=$(mktemp -d)
-          status=0
-          printf '%s\n' "${apps[@]}" |
-            xargs -n 1 -P 4 bash -c 'node "apps/$2/dist/server.js" probe > "$1/$2.log" 2>&1 || exit 1' _ "$logs" || status=$?
-          for app in "${apps[@]}"; do
-            echo "::group::$app"
-            cat "$logs/$app.log"
-            echo "::endgroup::"
-          done
-          exit "$status"
+        run: vp run -r --parallel --concurrency-limit 4 --log grouped probe
       - name: Test
         run: vp run test
 

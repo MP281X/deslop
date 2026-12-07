@@ -1,6 +1,5 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- NodeHttpServer takes Node's own server constructor.
 import {createServer} from 'node:http'
-import {fileURLToPath} from 'node:url'
 
 import {NodeHttpServer} from '@effect/platform-node'
 
@@ -195,8 +194,9 @@ export function layerIcon(icon: string) {
 
 export const layerWeb = Layer.unwrap(
 	Effect.gen(function* () {
-		const client = fileURLToPath(new URL('./client', import.meta.url))
-		if (!(yield* (yield* FileSystem.FileSystem).exists((yield* Path.Path).join(client, 'index.html')))) {
+		const path = yield* Path.Path
+		const client = path.join(import.meta.dirname, 'client')
+		if (!(yield* (yield* FileSystem.FileSystem).exists(path.join(client, 'index.html')))) {
 			return Layer.empty
 		}
 		const name = String.capitalize(yield* appName)
