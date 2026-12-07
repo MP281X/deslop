@@ -2,10 +2,11 @@ import {Match, Array, Function, Number, Option, pipe} from 'effect'
 
 import {PERCENT} from '@deslop/components/chart'
 import {colors} from '@deslop/components/styles'
+import {TIME_FRAME_RULERS} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
-import {RULERS, WorkloadMetric, summary, workloadSeries} from './screen.ts'
+import {WorkloadMetric, summary, workloadSeries} from './screen.ts'
 import {bandName} from './shared.ts'
 
 import {ownerOf} from '#inventory/screen.ts'
@@ -51,7 +52,7 @@ export function machineCharts(host: WebHost, screen: DeployScreen, ui: WebUi) {
 							duration: screen.duration,
 							empty: metric === 'cpu' ? 'Per-app CPU unavailable' : 'No complete memory readings',
 							now: screen.now,
-							ruler: RULERS[screen.range]
+							ruler: TIME_FRAME_RULERS[screen.range]
 						}
 					})
 				}),
@@ -64,7 +65,7 @@ export function machineCharts(host: WebHost, screen: DeployScreen, ui: WebUi) {
 					pointLabel: 'Disk',
 					readings: found.machine.diskReadings,
 					restarts: [],
-					ruler: RULERS[screen.range],
+					ruler: TIME_FRAME_RULERS[screen.range],
 					summary: summary(found.machine.diskReadings, screen.now, screen.duration),
 					title: 'Disk',
 					unit: '%'

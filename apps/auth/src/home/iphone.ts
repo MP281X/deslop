@@ -4,6 +4,7 @@ import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {Dimensions} from 'react-native'
 
+import {momentLabel, ticksOf} from '@deslop/components/board'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
@@ -15,7 +16,7 @@ import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {DENIED_COLOR, barsOf, bucketOf, indexOf, momentAt, momentLabel, shareOf, ticksOf, totalOf} from './screen.ts'
+import {DENIED_COLOR, barsOf, bucketOf, indexOf, momentAt, shareOf, totalOf} from './screen.ts'
 import type {Board, HomeScreen} from './screen.ts'
 
 import {marks} from '#identity/shared.ts'

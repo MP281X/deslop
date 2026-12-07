@@ -3,7 +3,7 @@ import {Array, Duration, Function, Number, Option, Order, Record, Stream, pipe} 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 
-import {HEADROOM, bars, momentOf} from '@deslop/components/board'
+import {HEADROOM, bars} from '@deslop/components/board'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -163,19 +163,6 @@ export function boardOf(activity: Activity) {
 		})),
 		slot: activity.slot
 	} satisfies Board
-}
-
-// The time a slot starts: the server groups run starts into whole multiples of the slot length from the epoch, and the label names that same slot; ranges of days name dates, the others the time of day.
-export function momentLabel(board: Board, range: TimeFrame, index: number) {
-	return momentOf(range, board.slot, (board.first + index) * board.slot)
-}
-
-// Labels along the time axis, five of the slots and the last one "now".
-export function ticksOf(board: Board, range: TimeFrame) {
-	return Array.makeBy(5, step => {
-		const x = Number.round(((SLOTS - 1) * step) / 4, 0)
-		return {label: x === SLOTS - 1 ? 'now' : momentLabel(board, range, x), x}
-	})
 }
 
 // The index of a slot number; a slot that has left the window has none.

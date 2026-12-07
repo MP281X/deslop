@@ -11,11 +11,12 @@ import {sectionRows} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {PaneLeaf, Press, SheetOptions} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
+import {TIME_FRAME_RULERS} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
 import type {MachineHistoryOptions} from '#machine/screen.ts'
-import {RULERS, WorkloadMetric, summary, workloadSeries} from '#metrics/screen.ts'
+import {WorkloadMetric, summary, workloadSeries} from '#metrics/screen.ts'
 import {bandName} from '#metrics/shared.ts'
 import type {ProcessHistoryOptions} from '#processes/screen.ts'
 
@@ -59,7 +60,7 @@ export function historyChart(
 		pointLabel: metric,
 		readings,
 		restarts,
-		ruler: RULERS[screen.range],
+		ruler: TIME_FRAME_RULERS[screen.range],
 		summary: summary(readings, screen.now, screen.duration),
 		title: metric,
 		unit: '%'
@@ -100,7 +101,7 @@ export function workloadCharts(host: PhoneHost, screen: DeployScreen, ui: PhoneU
 							duration: screen.duration,
 							empty: metric === 'cpu' ? 'Per-app CPU unavailable' : 'No complete memory readings',
 							now: screen.now,
-							ruler: RULERS[screen.range]
+							ruler: TIME_FRAME_RULERS[screen.range]
 						}
 					})
 				})

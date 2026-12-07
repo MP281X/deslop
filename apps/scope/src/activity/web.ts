@@ -3,6 +3,7 @@ import {Array, Function, Option, pipe} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {momentLabel, ticksOf} from '@deslop/components/board'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
 import {Notice} from '@deslop/components/web/controls'
@@ -25,10 +26,8 @@ import {
 	figuresAt,
 	indexOf,
 	latencyLabel,
-	momentLabel,
 	quiet,
-	rowsAt,
-	ticksOf
+	rowsAt
 } from './screen.ts'
 import type {Board} from './screen.ts'
 

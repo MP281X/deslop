@@ -2,8 +2,7 @@ import {Array, DateTime, Duration, Function, Number, Option, Order, Record, Stri
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {bars, timeFormat} from '@deslop/components/board'
-import {ruler} from '@deslop/components/chart'
+import {bars} from '@deslop/components/board'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {compactCountFormat, countFormat, usdOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -83,22 +82,6 @@ export function bucketReadings(range: UsageRange, values: readonly Option.Option
 	})
 }
 
-const RULERS = {
-	'1h': ruler,
-	'10m': ['−10m', '−7.5m', '−5m', '−2.5m', 'now'],
-	'24h': ['−24h', '−18h', '−12h', '−6h', 'now']
-}
-
-// Long ranges name their ticks by date; short ones count back from now.
-export function chartRuler(frame: TimeFrame, range: UsageRange) {
-	if (frame === '7d' || frame === '30d') {
-		return Array.makeBy(5, index =>
-			DateTime.formatUtc(startOf(range, (range.count * index) / 4), {day: 'numeric', month: 'short'})
-		)
-	}
-	return RULERS[frame]
-}
-
 export type KeyUse = {
 	readonly cost: number
 	readonly costUncertain: boolean
@@ -115,7 +98,6 @@ export type Moment = {
 
 export type Board = {
 	readonly calls: number
-	readonly end: number
 	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
 	readonly first: number
 	readonly keys: readonly AiProvider[]
@@ -124,7 +106,8 @@ export type Board = {
 	// The index of the moment with the most tokens and calls.
 	readonly peak: number
 	readonly servers: readonly ServerId[]
-	readonly slotMillis: number
+	// One slot's length in milliseconds.
+	readonly slot: number
 	readonly tokens: number
 }
 
@@ -223,7 +206,6 @@ export function boardOf(
 			const peakCalls = Array.reduce(moments, 0, (peak, moment) => Number.max(peak, callsIn(moment)))
 			return {
 				calls: peakCalls,
-				end,
 				first,
 				keys: Array.filter(PROVIDERS, provider => Record.has(named, provider) || Record.has(seen, provider)),
 				length,
@@ -245,7 +227,7 @@ export function boardOf(
 					Array.dedupe,
 					Array.sort(Order.String)
 				),
-				slotMillis,
+				slot: slotMillis,
 				tokens
 			} satisfies Board
 		})
@@ -349,20 +331,6 @@ export function barsOf(board: Board, colorOf: (name: string) => string, rest: st
 			)
 		)
 	}
-}
-
-// The time a slot's middle stands for; ranges of days name dates, the others the time of day.
-export function momentLabel(board: Board, range: TimeFrame, index: number) {
-	return timeFormat(range).format((board.first + index + 0.5) * board.slotMillis)
-}
-
-// Labels along the time axis, the last one "now".
-export function ticksOf(board: Board, range: TimeFrame) {
-	return pipe(
-		Array.makeBy(5, step => Number.round(((board.length - 1) * step) / 4, 0)),
-		Array.dedupe,
-		Array.map(x => ({label: x === board.length - 1 ? 'now' : momentLabel(board, range, x), x}))
-	)
 }
 
 export function tokensLabel(use: {readonly tokens: number; readonly tokensUncertain: boolean}) {

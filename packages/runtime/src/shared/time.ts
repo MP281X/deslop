@@ -12,6 +12,15 @@ export const TIME_FRAME_LABELS: Record<TimeFrame, string> = {
 export type TimeFrame = typeof TimeFrame.Type
 export const TimeFrame = Schema.Literals(['10m', '1h', '24h', '7d', '30d'])
 
+// The labels along a chart's time axis over each range, oldest first.
+export const TIME_FRAME_RULERS: Record<TimeFrame, readonly string[]> = {
+	'1h': ['−60m', '−45m', '−30m', '−15m', 'now'],
+	'7d': ['−7d', '−5.25d', '−3.5d', '−1.75d', 'now'],
+	'10m': ['−10m', '−7.5m', '−5m', '−2.5m', 'now'],
+	'24h': ['−24h', '−18h', '−12h', '−6h', 'now'],
+	'30d': ['−30d', '−22.5d', '−15d', '−7.5d', 'now']
+}
+
 export const TIME_FRAME_DURATIONS: Record<TimeFrame, Duration.Duration> = {
 	'1h': Duration.hours(1),
 	'7d': Duration.days(7),

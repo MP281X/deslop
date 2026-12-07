@@ -65,11 +65,6 @@ const layerDevice = Layer.succeed(Device, {
 	openLink: Effect.fnUntraced(function* (url: string) {
 		yield* atDevice('The link could not be opened.', () => Linking.openURL(url))
 	}),
-	paste: Effect.gen(function* () {
-		const clipboard = yield* pasted
-		if (clipboard.image !== undefined) return Clipboard.cases.Photo.make({jpeg: clipboard.image})
-		return Clipboard.cases.Link.make({text: yield* copiedLink(clipboard.text ?? '')})
-	}),
 	retryShare: (id: string) => atDevice('The share could not be sent.', () => StashNative.retryShare(id)),
 	savePhoto: (id, jpeg) =>
 		atDevice('Stash did not confirm the photo was saved.', () => StashNative.saveImage(id, jpeg)),

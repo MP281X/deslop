@@ -3,6 +3,7 @@ import {Array, Function, Option, Record, pipe} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {momentLabel, ticksOf} from '@deslop/components/board'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
@@ -25,9 +26,7 @@ import {
 	failing,
 	indexOf,
 	keyAt,
-	momentLabel,
 	spendLabel,
-	ticksOf,
 	tokensLabel,
 	totalsAt
 } from './screen.ts'

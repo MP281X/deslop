@@ -4,6 +4,7 @@ import {Array, Function, Number, Option, Schema, pipe} from 'effect'
 
 import {Dimensions} from 'react-native'
 
+import {momentLabel, ticksOf} from '@deslop/components/board'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
@@ -30,10 +31,8 @@ import {
 	indexOf,
 	latencyLabel,
 	MARKS,
-	momentLabel,
 	quiet,
-	sourceMark,
-	ticksOf
+	sourceMark
 } from './screen.ts'
 import type {Board} from './screen.ts'
 

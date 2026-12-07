@@ -2,6 +2,7 @@ import {Array, Function, Option, Record, pipe} from 'effect'
 
 import {font, frame, listRowBackground, listRowInsets} from '@expo/ui/swift-ui/modifiers'
 
+import {momentLabel, ticksOf} from '@deslop/components/board'
 import {KEPT_ROW} from '@deslop/components/native/expo-ui'
 import {SECONDARY, bordered, page, section, system, text, titled, waitingRow} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -23,10 +24,8 @@ import {
 	failing,
 	indexOf,
 	keyOver,
-	momentLabel,
 	spanOf,
 	spendLabel,
-	ticksOf,
 	tokensLabel,
 	totalsOver
 } from './screen.ts'

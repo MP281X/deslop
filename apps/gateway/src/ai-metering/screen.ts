@@ -3,7 +3,7 @@ import {Array, DateTime, Function, Number, Option, Order, Record, Schema} from '
 import {AsyncResult} from 'effect/reactivity'
 
 import {countFormat, usdOf} from '@deslop/runtime/shared/format'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_RULERS, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'
 
@@ -11,7 +11,7 @@ import {AiUsageWindow} from './contract.ts'
 import type {SpendSource, AiKeyUsageWindow, AiUsageBucket} from './contract.ts'
 import {uncertainCost} from './shared.ts'
 
-import {bucketReadings, chartRuler, seriesOf, usageWindow} from '#usage/screen.ts'
+import {bucketReadings, seriesOf, usageWindow} from '#usage/screen.ts'
 
 const PAYERS = {
 	balance: 'OpenCode balance',
@@ -109,7 +109,7 @@ export function keyChart(window: AiKeyUsageWindow, period: TimeFrame) {
 		Number.max(max, Option.getOrElse(reading.value, Function.constant(0)))
 	)
 	const windowRange = usageWindow(window.range)
-	const ruler = chartRuler(period, window.range)
+	const ruler = TIME_FRAME_RULERS[period]
 	return {
 		cost: {
 			...windowRange,
