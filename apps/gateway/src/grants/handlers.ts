@@ -30,10 +30,7 @@ function returning<E extends ConnectionFailure, R>(step: Effect.Effect<HttpServe
 			if (Predicate.isTagged(error, 'SchemaError')) {
 				return Effect.succeed(HttpServerResponse.text('This sign-in address is not valid', {status: 400}))
 			}
-			if (
-				Schema.is(AuthError)(error) &&
-				(error.error === 'temporarily_unavailable' || error.error === 'access_denied')
-			) {
+			if (Schema.is(AuthError)(error) && Option.isSome(error.error)) {
 				return Effect.succeed(HttpServerResponse.text(error.message, failureOptions(error, 500)))
 			}
 			return Effect.succeed(HttpServerResponse.redirect('/'))
@@ -64,7 +61,7 @@ export const grantsHttp = HttpRouter.use(
 						return yield* allowed.failure
 					}
 					const started = yield* grants.begin(allowed.success.params, allowed.success.admin, (target, commit) =>
-						gateway.connected(target, request.headers, commit)
+						gateway.connected(target, request.headers, Option.some(commit))
 					)
 					if (Option.isNone(started.flow)) return HttpServerResponse.redirect(started.url)
 					return HttpServerResponse.setCookieUnsafe(
@@ -93,7 +90,7 @@ export const grantsHttp = HttpRouter.use(
 						route,
 						user,
 						request.cookies[`__Host-mcp-${params.state}`] ?? '',
-						(target, commit) => gateway.connected(target, request.headers, commit)
+						(target, commit) => gateway.connected(target, request.headers, Option.some(commit))
 					)
 				),
 				`__Host-mcp-${params.state}`,

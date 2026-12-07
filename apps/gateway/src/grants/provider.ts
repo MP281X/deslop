@@ -56,7 +56,11 @@ export const currentMetadata = Effect.fn('Provider.currentMetadata')(function* (
 		})
 	)
 	if (!Option.exists(metadata.code_challenge_methods_supported, methods => Array.contains(methods, 'S256'))) {
-		return yield* AuthError.make({message: 'The provider must advertise S256 PKCE and safe authorization endpoints.'})
+		return yield* AuthError.make({
+			cause: Option.none(),
+			error: Option.none(),
+			message: 'The provider must advertise S256 PKCE and safe authorization endpoints.'
+		})
 	}
 	return metadata
 })

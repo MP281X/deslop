@@ -58,6 +58,8 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 				const id = Option.getOrUndefined(input.server)
 				if (id !== undefined && !Array.some(all, server => server.id === id)) {
 					return yield* AuthError.make({
+						cause: Option.none(),
+						error: Option.none(),
 						message: `Unknown server ${id}; valid servers: ${pipe(
 							all,
 							Array.map(server => server.id),
@@ -99,7 +101,7 @@ export const connectionsHandlers = ConnectionsRpcs.toLayer(
 				const added = yield* connections.add(input.url, yield* CurrentAdmin, options.headers)
 				// A new server's tools are read now, so its first list is not empty.
 				if (added.status === 'Connected') {
-					yield* Effect.ignore(gateway.connected(added, options.headers), {
+					yield* Effect.ignore(gateway.connected(added, options.headers, Option.none()), {
 						log: 'Warn',
 						message: 'Cannot publish MCP tools for the new connection'
 					})

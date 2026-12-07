@@ -1,4 +1,4 @@
-import {Effect, Layer} from 'effect'
+import {Effect, Layer, Option} from 'effect'
 
 import {Router} from 'effect/ui'
 import {BrowserHost, Html} from 'effect/ui/html'
@@ -18,7 +18,7 @@ const App = GatewayApp(Html.vocabulary, (h, screen) => Directory(h, screen))
 const layerActions = Open.toLayer(request =>
 	Effect.as(
 		leaveForSignIn(() => location.assign(request.path)),
-		undefined
+		Option.none()
 	)
 )
 

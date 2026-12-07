@@ -60,11 +60,13 @@ export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
 			: Option.none()
 	)
 	if (status !== undefined) return FailureReason.cases.HttpStatus.make({code: status})
-	if (failure.cause !== undefined) {
-		return Result.getOrElse(thrownReason(failure.cause, depth + 1), found => describe(found, depth + 1))
+	// A failure of ours holds its cause as an Option, a library's error as the value itself.
+	const inner = Option.isOption(failure.cause) ? Option.getOrUndefined(failure.cause) : failure.cause
+	if (inner !== undefined) {
+		return Result.getOrElse(thrownReason(inner, depth + 1), found => describe(found, depth + 1))
 	}
 	if (Predicate.isTagged(failure, 'AuthError')) {
-		return failure.error === 'temporarily_unavailable'
+		return Option.contains(failure.error, 'temporarily_unavailable')
 			? FailureReason.cases.Unavailable.make({})
 			: FailureReason.cases.Unauthorized.make({})
 	}
@@ -75,10 +77,7 @@ export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
 export function connectionFailure(prefix: string) {
 	return (cause: ConnectionFailure) => {
 		const message = `${prefix}: ${failureMessage(describe(cause))}`
-		if (Predicate.isTagged(cause, 'AuthError')) {
-			if (cause.error === undefined) return AuthError.make({message})
-			return AuthError.make({error: cause.error, message})
-		}
-		return AuthError.make({error: 'temporarily_unavailable', message})
+		if (Predicate.isTagged(cause, 'AuthError')) return AuthError.make({cause: Option.none(), error: cause.error, message})
+		return AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message})
 	}
 }

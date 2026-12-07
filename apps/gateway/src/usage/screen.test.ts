@@ -13,33 +13,37 @@ import type {AiProvider} from '#ai-proxy/contract.ts'
 import {ConnectionGeneration, ServerId} from '#connections/contract.ts'
 import type {McpUsageWindow} from '#connections/contract.ts'
 
-const outage = Cause.fail(AuthError.make({error: 'temporarily_unavailable', message: 'Unavailable'}))
-const refusal = Cause.fail(AuthError.make({error: 'access_denied', message: 'Admin access required'}))
+const outage = Cause.fail(
+	AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: 'Unavailable'})
+)
+const refusal = Cause.fail(
+	AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Admin access required'})
+)
 const inventory = AsyncResult.success(['server'])
 const usage = AsyncResult.success(3)
 
 it('a chart outage or refusal never withholds an authorized directory', () => {
-	assert.deepEqual(readPane(inventory, 'MCP servers').value, ['server'])
+	assert.deepEqual(readPane(inventory, 'MCP servers').value, Option.some(['server']))
 	assert.deepEqual(readPane(AsyncResult.failure(outage), 'MCP usage'), {
 		loading: false,
-		problem: 'Couldn’t load MCP usage',
+		problem: Option.some('Couldn’t load MCP usage'),
 		retry: true,
-		value: undefined
+		value: Option.none()
 	})
 	assert.deepEqual(readPane(AsyncResult.failureWithPrevious(refusal, {previous: Option.some(usage)}), 'MCP usage'), {
 		loading: false,
-		problem: 'Access denied · MCP usage',
+		problem: Option.some('Access denied · MCP usage'),
 		retry: false,
-		value: undefined
+		value: Option.none()
 	})
 })
 
 it('only the affected pane retains its stale sample, with Retry', () => {
 	assert.deepEqual(readPane(AsyncResult.failureWithPrevious(outage, {previous: Option.some(usage)}), 'AI spend'), {
 		loading: false,
-		problem: 'Couldn’t refresh AI spend',
+		problem: Option.some('Couldn’t refresh AI spend'),
 		retry: true,
-		value: 3
+		value: Option.some(3)
 	})
 	const waiting = readPane(AsyncResult.initial<readonly string[]>(), 'AI keys')
 	assert.isTrue(listWaits(waiting, readPane(AsyncResult.success([]), 'MCP servers')))
@@ -87,9 +91,10 @@ const mcp = {
 } satisfies McpUsageWindow
 
 function dayBoard() {
-	const board = boardOf('24h', {ai, keys: undefined, mcp, servers: undefined})
-	if (board === undefined) throw new TypeError('A board')
-	return board
+	return Option.getOrThrowWith(
+		boardOf('24h', {ai: Option.some(ai), keys: Option.none(), mcp: Option.some(mcp), servers: Option.none()}),
+		() => new TypeError('A board')
+	)
 }
 
 it('a day is 24 hourly slots that hold every bucket, with the busiest first shown', () => {

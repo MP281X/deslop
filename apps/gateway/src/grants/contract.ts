@@ -123,6 +123,8 @@ export const connectable = Effect.fn('Grants.connectable')(function* (metadata: 
 		return
 	}
 	return yield* AuthError.make({
+		cause: Option.none(),
+		error: Option.none(),
 		message:
 			'This provider neither registers clients nor names itself in its answers, so the gateway cannot connect to it safely.'
 	})
