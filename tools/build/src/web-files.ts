@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Option, Path, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
 
 const ICON_LINKS = [
 	'<link rel="icon" href="/src/web/icon.svg" />',
@@ -78,9 +78,10 @@ function houseHead(web: Web) {
 		'<meta charset="UTF-8" />',
 		`<meta name="viewport" content="${viewport}" />`,
 		...ICON_LINKS,
-		...Array.map(
-			Option.getOrElse(web.preload, Array.empty),
-			name => `<link rel="preload" href="/api/${name}" as="fetch" crossorigin />`
+		...pipe(
+			web.preload,
+			Option.getOrElse(Array.empty),
+			Array.map(name => `<link rel="preload" href="/api/${name}" as="fetch" crossorigin />`)
 		),
 		...Array.map(
 			['startup', ...Option.getOrElse(web.styles, Array.empty)],
@@ -90,9 +91,7 @@ function houseHead(web: Web) {
 	]
 }
 
-function startupMarkup(web: Web) {
-	if (Option.isNone(web.startup)) return ''
-	const startup = web.startup.value
+function startupMarkup(startup: Option.Option.Value<Web['startup']>) {
 	const busy = Option.contains(startup.busy, true) ? ' aria-busy="true"' : ''
 	const list = `
 		<div class="design-startup" role="status" aria-label="${escaped(startup.label)}"${busy}>
@@ -138,7 +137,7 @@ ${frame.html}
 		${Array.join(frame.head, '\n\t\t')}
 	</head>
 	<body>
-		${frame.root}${startupMarkup(web)}
+		${frame.root}${Option.match(web.startup, {onNone: Function.constant(''), onSome: startupMarkup})}
 		<script type="module" src="/src/web/main.ts"></script>
 	</body>
 </html>
@@ -146,7 +145,7 @@ ${frame.html}
 }
 
 function viteSource(web: Web) {
-	const heap = Option.getOrElse(web.heap, () => 512)
+	const heap = Option.getOrElse(web.heap, Function.constant(512))
 	if (!Option.contains(web.document, 'profile')) {
 		return `import {appBuild} from '@deslop/build/vite'
 
