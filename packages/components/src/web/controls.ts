@@ -18,68 +18,7 @@ const control = {
 	fontFamily: FONT
 }
 
-// A menu's items: each is its symbol and label, destructive ones in red after a separator.
-function menuItems<M>(
-	h: Html.H<M>,
-	options: {choose: ToolbarOptions['choose']; items: readonly ToolbarMenuItemOptions[]}
-) {
-	return Array.flatMap(options.items, (item, index) => {
-		// A command and a link look alike: the symbol, then the label taking the row.
-		const look = {
-			...control,
-			backgroundColor: 'transparent',
-			gap: '8px',
-			justifyContent: 'flex-start',
-			textAlign: 'start',
-			width: '100%'
-		}
-		const content = [
-			item.symbol !== undefined && Icon(h, item.symbol, ICON_SIZE),
-			h.span.style({flex: '1', minWidth: '0', overflowWrap: 'anywhere'}).children(actionLabel(item.label))
-		]
-		return [
-			item.destructive === true &&
-				options.items[index - 1]?.destructive !== true &&
-				index > 0 &&
-				h.div
-					.key(`${item.id}-separator`)
-					.attr('role', 'separator')
-					.style({backgroundColor: colors.rule, height: '1px', margin: '4px 6px'}),
-			Option.match(Option.fromUndefinedOr(item.href), {
-				onNone: () =>
-					options.choose(
-						Button(h, {props: {disabled: item.disabled}})
-							.key(item.id)
-							.class('design-menu-item')
-							.attrs({
-								'aria-pressed': pipe(
-									Option.fromUndefinedOr(item.checked),
-									Option.map(checked => `${checked}` as const),
-									Option.getOrUndefined
-								),
-								...(item.overflow === true && {'data-overflow': ''})
-							})
-							.style({...look, color: item.destructive === true ? colors.error : colors.ink})
-							.children(...content, item.checked === true && Icon(h, 'checkmark', ICON_SIZE)),
-						'click',
-						() =>
-							item.disabled === true || Array.countBy(options.items, other => other.id === item.id) !== 1
-								? Option.none()
-								: Option.some(item.id)
-					),
-				onSome: href =>
-					h.a
-						.key(item.id)
-						.class('design-menu-item')
-						.attrs({href, rel: 'noreferrer', target: '_blank'})
-						.style({...look, alignItems: 'center', boxSizing: 'border-box', display: 'flex', textDecoration: 'none'})
-						.children(content)
-			})
-		]
-	})
-}
-
-// The popover under a menu.
+// The popover under a menu; its items are each its symbol and label, destructive ones in red after a separator.
 export function Menu<M>(
 	h: Html.H<M>,
 	options: {choose: ToolbarOptions['choose']; id?: string; items: readonly ToolbarMenuItemOptions[]; label: string}
@@ -88,7 +27,68 @@ export function Menu<M>(
 		.class('design-menu')
 		.attrs({'aria-label': options.label, id: options.id, role: 'group'})
 		.onMount(NavigateMenu({}))
-		.children(menuItems(h, options))
+		.children(
+			Array.flatMap(options.items, (item, index) => {
+				// A command and a link look alike: the symbol, then the label taking the row.
+				const look = {
+					...control,
+					backgroundColor: 'transparent',
+					gap: '8px',
+					justifyContent: 'flex-start',
+					textAlign: 'start',
+					width: '100%'
+				}
+				const content = [
+					item.symbol !== undefined && Icon(h, item.symbol, ICON_SIZE),
+					h.span.style({flex: '1', minWidth: '0', overflowWrap: 'anywhere'}).children(actionLabel(item.label))
+				]
+				return [
+					item.destructive === true &&
+						options.items[index - 1]?.destructive !== true &&
+						index > 0 &&
+						h.div
+							.key(`${item.id}-separator`)
+							.attr('role', 'separator')
+							.style({backgroundColor: colors.rule, height: '1px', margin: '4px 6px'}),
+					Option.match(Option.fromUndefinedOr(item.href), {
+						onNone: () =>
+							options.choose(
+								Button(h, {props: {disabled: item.disabled}})
+									.key(item.id)
+									.class('design-menu-item')
+									.attrs({
+										'aria-pressed': pipe(
+											Option.fromUndefinedOr(item.checked),
+											Option.map(checked => `${checked}` as const),
+											Option.getOrUndefined
+										),
+										...(item.overflow === true && {'data-overflow': ''})
+									})
+									.style({...look, color: item.destructive === true ? colors.error : colors.ink})
+									.children(...content, item.checked === true && Icon(h, 'checkmark', ICON_SIZE)),
+								'click',
+								() =>
+									item.disabled === true || Array.countBy(options.items, other => other.id === item.id) !== 1
+										? Option.none()
+										: Option.some(item.id)
+							),
+						onSome: href =>
+							h.a
+								.key(item.id)
+								.class('design-menu-item')
+								.attrs({href, rel: 'noreferrer', target: '_blank'})
+								.style({
+									...look,
+									alignItems: 'center',
+									boxSizing: 'border-box',
+									display: 'flex',
+									textDecoration: 'none'
+								})
+								.children(content)
+					})
+				]
+			})
+		)
 }
 
 export function ControlButton<M>(
