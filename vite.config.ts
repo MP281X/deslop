@@ -63,6 +63,11 @@ export default defineConfig({
 			'@deslop/lint/no-restricted-syntax': [
 				...lint.rules['@deslop/lint/no-restricted-syntax'],
 				{
+					message:
+						"Read this app's address and Auth's, Gateway's and Scope's from the runtime's Origins; runApp derives them from --domain and nothing configures them.",
+					selector: 'CallExpression[callee.object.name="Config"] > Literal[value=/^(?:APP|AUTH|GATEWAY|OTEL)_URL$/]'
+				},
+				{
 					message: "Name an RPC '<service folder>.<verb>', as in 'metrics.history'.",
 					selector:
 						'CallExpression[callee.object.name="Rpc"][callee.property.name="make"] > Literal.arguments:first-child:not([value=/^[a-z]+(?:-[a-z]+)*\\.[a-z][A-Za-z]*$/])'

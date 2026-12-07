@@ -1,4 +1,4 @@
-import {Array, Config, Context, DateTime, Effect, Layer, Option, Redacted, Schedule, Schema} from 'effect'
+import {Array, Context, DateTime, Effect, Layer, Option, Redacted, Schedule, Schema} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -6,6 +6,7 @@ import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {Apns, layerApnsClient} from '@deslop/runtime/server/apns'
+import {Origins} from '@deslop/runtime/server/origins'
 import {dataDirectory} from '@deslop/runtime/server/store'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
@@ -25,7 +26,7 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 		const machine = yield* Machine
 		const apns = yield* Apns
 		const http = yield* HttpClient.HttpClient
-		const issuer = yield* Config.option(Config.String('AUTH_URL'))
+		const issuer = Option.map((yield* Origins).domain, domain => domain.auth)
 		const digest = yield* Digest.Digest
 		const targets = SqlSchema.findAll({
 			Request: Schema.Struct({item: Schema.String, stoppedAt: Schema.DateTimeUtcFromMillis}),

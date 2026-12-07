@@ -1,4 +1,4 @@
-import {Brand, Cache, Config, Context, Effect, Exit, Function, Layer, Option, Result, Schema, pipe} from 'effect'
+import {Brand, Cache, Context, Effect, Exit, Function, Layer, Option, Result, Schema, pipe} from 'effect'
 import type {Tracer} from 'effect'
 
 import {
@@ -15,6 +15,7 @@ import {
 import {NetAddress} from 'effect/net'
 import {RpcSchema} from 'effect/rpc'
 
+import {Origins} from '#server/origins.ts'
 import {
 	asAuthError,
 	AuthError,
@@ -39,9 +40,6 @@ import type {Admin, IdentifyPurpose, User} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
 const ADMIN_ONLY = 'Only an admin may perform this action'
-
-// Without a domain there is no sign-in: every request is this trusted developer.
-export const localAuth = Config.map(Config.option(Config.String('AUTH_URL')), Option.isNone)
 
 const admin = Brand.nominal<Admin>()
 
@@ -142,14 +140,16 @@ export class Auth extends Context.Service<
 	// Auth names every caller. Verification may reuse an answer; each use of a browser session is recorded.
 	static readonly layer = Layer.unwrap(
 		Effect.gen(function* () {
-			if (yield* localAuth) {
+			const domain = (yield* Origins).domain
+			// Without a domain there is no sign-in: every request is this trusted developer.
+			if (Option.isNone(domain)) {
 				return Layer.succeedContext(
 					Auth.makeContext(() => Effect.withSpan(Effect.succeed({...DEVELOPER, signOut: false}), 'Auth.account'))
 				)
 			}
+			const issuer = domain.value.auth
 			return Layer.effectContext(
 				Effect.gen(function* () {
-					const issuer = yield* Config.String('AUTH_URL')
 					const client = yield* HttpClient.HttpClient
 					const identify = Effect.fnUntraced(
 						function* (body: string) {

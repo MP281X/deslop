@@ -5,7 +5,7 @@ import {Array, Context, Effect, Layer, Option, RcMap, Record, Result, Schema, Se
 import {IpNetwork, NetAddress} from 'effect/net'
 import {SqlClient} from 'effect/sql'
 
-import {localAuth} from '@deslop/runtime/server/auth'
+import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, DEVELOPER, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyRequest} from '@deslop/runtime/shared/auth'
 
@@ -50,7 +50,7 @@ export class Identity extends Context.Service<
 			const people = yield* People
 			const sessions = yield* Sessions
 			const github = yield* GitHub
-			const local = yield* localAuth
+			const local = Option.isNone((yield* Origins).domain)
 			const admins = yield* adminIds
 			const owners = yield* Tailnet
 			// A tailnet user's first sightings resolve one at a time, so requests that arrive together for it ask GitHub once and are all the account that was bound; another user's never wait for it.

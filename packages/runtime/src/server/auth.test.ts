@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {ConfigProvider, Context, Effect, Layer, Number, Option, Ref, pipe} from 'effect'
+import {Context, Effect, Layer, Number, Option, Ref, pipe} from 'effect'
 import type {Schema} from 'effect'
 
 import {Headers, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
@@ -12,6 +12,7 @@ import {Auth, asAdmin, gate, refusedText} from './auth.ts'
 import type {AccessRoute} from './auth.ts'
 import type {Routes} from './cli.ts'
 import type {layerHttp, layerRpc} from './http.ts'
+import {Origins} from './origins.ts'
 
 import {AuthError, AuthReason, CurrentAdmin, CurrentUser, DEVELOPER, SESSION_COOKIE} from '#shared/auth.ts'
 import type {RpcAdmin, RpcMember, User} from '#shared/auth.ts'
@@ -36,7 +37,17 @@ it.effect(
 			yield* Layer.build(
 				Layer.provide(Auth.layer, [
 					Layer.succeed(HttpClient.HttpClient, client),
-					ConfigProvider.layer(ConfigProvider.fromUnknown({AUTH_URL: 'https://auth.example.test'}))
+					Layer.succeed(
+						Origins,
+						Origins.of({
+							app: new URL('https://app.example.test'),
+							domain: Option.some({
+								auth: new URL('https://auth.example.test'),
+								gateway: new URL('https://gateway.example.test'),
+								traces: new URL('https://scope.example.test')
+							})
+						})
+					)
 				])
 			),
 			Auth

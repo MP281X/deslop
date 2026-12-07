@@ -2,6 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {ConfigProvider, DateTime, Effect, Layer, MutableHashMap, MutableRef, Option, Result, Schema, pipe} from 'effect'
 
+import {Origins} from '@deslop/runtime/server/origins'
 import {GitHubId, IdentifyRequest, UserId, asAuthError} from '@deslop/runtime/shared/auth'
 
 import {Identity} from './server.ts'
@@ -27,8 +28,19 @@ const member = {
 	status: Option.some('Allowed' as const),
 	tailnet: false
 }
-const configuration = ConfigProvider.layer(
-	ConfigProvider.fromUnknown({AUTH_URL: 'https://auth.example.test', GITHUB_ADMINS: '1'})
+const configuration = Layer.merge(
+	ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_ADMINS: '1'})),
+	Layer.succeed(
+		Origins,
+		Origins.of({
+			app: new URL('https://auth.example.test'),
+			domain: Option.some({
+				auth: new URL('https://auth.example.test'),
+				gateway: new URL('https://gateway.example.test'),
+				traces: new URL('https://scope.example.test')
+			})
+		})
+	)
 )
 
 // The account GitHub names for the person's login now, and how many times it was asked.

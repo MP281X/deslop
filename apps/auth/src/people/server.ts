@@ -19,7 +19,7 @@ import {
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {localAuth} from '@deslop/runtime/server/auth'
+import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, GitHubId, GitHubIdFromString, UserId} from '@deslop/runtime/shared/auth'
 import type {Admin} from '@deslop/runtime/shared/auth'
 
@@ -35,7 +35,7 @@ const ROLE_ORDER = {Admin: 1, Member: 2, Waiting: 0} satisfies Record<Role, numb
 // GitHub ids from GITHUB_ADMINS; a local install with none named treats the developer as the admin.
 export const adminIds = Effect.gen(function* () {
 	const listed = Config.Array(GitHubIdFromString, 'GITHUB_ADMINS')
-	if (yield* localAuth) return yield* Config.withDefault(listed, [GitHubId.make(0)])
+	if (Option.isNone((yield* Origins).domain)) return yield* Config.withDefault(listed, [GitHubId.make(0)])
 	return yield* listed
 })
 

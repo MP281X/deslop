@@ -1,11 +1,12 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, MutableRef, Option, Result, Schema} from 'effect'
+import {Array, DateTime, Effect, FileSystem, Layer, MutableRef, Option, Result, Schema} from 'effect'
 
 import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
+import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {AuthError, AuthReason, GitHubId, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
@@ -120,8 +121,16 @@ function layer(
 		),
 		Layer.provide(NodeServices.layer),
 		Layer.provide(
-			ConfigProvider.layer(
-				ConfigProvider.fromUnknown({APP_URL: 'https://auth.example.test', AUTH_URL: 'https://auth.example.test'})
+			Layer.succeed(
+				Origins,
+				Origins.of({
+					app: new URL('https://auth.example.test'),
+					domain: Option.some({
+						auth: new URL('https://auth.example.test'),
+						gateway: new URL('https://gateway.example.test'),
+						traces: new URL('https://scope.example.test')
+					})
+				})
 			)
 		)
 	)

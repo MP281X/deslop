@@ -23,6 +23,7 @@ import {
 import {TestClock} from 'effect/testing'
 
 import {Apns} from '@deslop/runtime/server/apns'
+import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {ApnsAnswer, ApnsError, ApnsToken} from '@deslop/runtime/shared/apns'
 
@@ -94,7 +95,12 @@ function announce(push: Push['Service'], alert: Alert = ALERT) {
 
 const scratchDirectory = Effect.flatMap(FileSystem.FileSystem, fs => fs.makeTempDirectoryScoped())
 
-it.layer(NodeServices.layer)(test => {
+it.layer(
+	Layer.merge(
+		NodeServices.layer,
+		Layer.succeed(Origins, Origins.of({app: new URL('https://trips.example.test'), domain: Option.none()}))
+	)
+)(test => {
 	test.effect(
 		'sends the current gate on the first 30-second round after the shared 503 hold',
 		Effect.fnUntraced(function* () {

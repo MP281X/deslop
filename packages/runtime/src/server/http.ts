@@ -35,10 +35,11 @@ import {
 import {RpcSerialization, RpcServer} from 'effect/rpc'
 import type {Rpc, RpcGroup} from 'effect/rpc'
 
-import {Auth, HttpAuth, clientAddress, localAuth, route} from '#server/auth.ts'
+import {Auth, HttpAuth, clientAddress, route} from '#server/auth.ts'
 import type {AccessRoute} from '#server/auth.ts'
 import {iphoneUpdateRoutes} from '#server/iphone-update.ts'
 import {McpStream, layerStructuredTools} from '#server/mcp.ts'
+import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
 import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
@@ -92,8 +93,9 @@ const crossSiteGuard = HttpMiddleware.make(app =>
 		const request = yield* HttpServerRequest.HttpServerRequest
 		const host = request.headers['host'] ?? ''
 		const origin = request.headers['origin']
-		if (yield* localAuth) {
-			const canonical = new URL(yield* Config.String('APP_URL')).hostname
+		const origins = yield* Origins
+		if (Option.isNone(origins.domain)) {
+			const canonical = origins.app.hostname
 			if (
 				!Option.exists(
 					Option.liftThrowable(() => new URL(`http://${host}`))(),
@@ -140,18 +142,18 @@ export const layerServerProtocol = Layer.mergeAll(
 export const layerTelemetry = Layer.unwrap(
 	Effect.gen(function* () {
 		const metadata = yield* packageMetadata
-		const url = yield* Config.option(Config.String('OTEL_URL'))
-		if (Option.isNone(url)) return Layer.empty
-		return layerOtlp(`${metadata.name}-server`, url.value, 'server', metadata.version, Option.none())
+		const domain = (yield* Origins).domain
+		if (Option.isNone(domain)) return Layer.empty
+		return layerOtlp(`${metadata.name}-server`, domain.value.traces.origin, 'server', metadata.version, Option.none())
 	})
 )
 
 export const layerRoutes = layerHttp(
 	Effect.gen(function* () {
 		const auth = yield* Auth
-		const issuer = yield* Config.option(Config.String('AUTH_URL'))
-		const traces = yield* Config.option(Config.String('OTEL_URL'))
-		const canonical = yield* Config.String('APP_URL')
+		const origins = yield* Origins
+		const issuer = Option.map(origins.domain, domain => domain.auth.origin)
+		const traces = Option.map(origins.domain, domain => domain.traces.origin)
 		const metadata = yield* Effect.cached(packageMetadata)
 		const client = yield* HttpClient.HttpClient
 		// Sign-in and sign-out happen at Auth, whose cookie every app on its domain reads.
@@ -162,7 +164,7 @@ export const layerRoutes = layerHttp(
 				Effect.map(HttpServerRequest.HttpServerRequest, request =>
 					HttpServerResponse.redirect(
 						`${new URL('/sign-in', origin).href}?${new URLSearchParams({
-							next: new URL(request.url, 'http://local').searchParams.get('next') ?? canonical
+							next: new URL(request.url, 'http://local').searchParams.get('next') ?? origins.app.origin
 						})}`
 					)
 				)
@@ -172,12 +174,12 @@ export const layerRoutes = layerHttp(
 				SIGN_OUT_PATH,
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
-					if (request.headers['origin'] !== new URL(canonical).origin) {
+					if (request.headers['origin'] !== origins.app.origin) {
 						return HttpServerResponse.text('Invalid sign-out origin; no changes committed', {status: 403})
 					}
 					const target = new URL('/sign-out', origin)
 					target.search = new URLSearchParams({
-						next: new URL(request.url, canonical).searchParams.get('next') ?? canonical
+						next: new URL(request.url, origins.app.origin).searchParams.get('next') ?? origins.app.origin
 					}).toString()
 					const result = yield* client
 						.post(target.href, {headers: {cookie: request.headers['cookie'] ?? '', origin: new URL(origin).origin}})
@@ -203,7 +205,7 @@ export const layerRoutes = layerHttp(
 			)
 		])
 		return [
-			...(yield* iphoneUpdateRoutes(canonical)),
+			...(yield* iphoneUpdateRoutes(origins.app.origin)),
 			...signing,
 			route.public(
 				'GET',
@@ -343,7 +345,7 @@ export function layerMcp<E, R>(options: {instructions: string; registrations: La
 			return Layer.provide(
 				McpServer.layerHttp({
 					allowSessionTermination: true,
-					icons: [McpSchema.Icon.make({src: new URL('/icon', yield* Config.String('APP_URL')).href})],
+					icons: [McpSchema.Icon.make({src: new URL('/icon', (yield* Origins).app).href})],
 					instructions: options.instructions,
 					name: yield* appName,
 					path: MCP_PATH,

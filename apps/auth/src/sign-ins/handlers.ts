@@ -1,10 +1,11 @@
-import {Array, Config, Effect, Option, pipe} from 'effect'
+import {Array, Effect, Option, pipe} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {palettes, styles} from '@deslop/components/styles'
-import {localAuth, route} from '@deslop/runtime/server/auth'
+import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
+import {Origins} from '@deslop/runtime/server/origins'
 import {SESSION_COOKIE} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
@@ -39,10 +40,10 @@ const association = {
 export const signInsHttp = layerHttp(
 	Effect.gen(function* () {
 		const signIns = yield* SignIns
-		const canonical = yield* Config.String('APP_URL')
+		const origins = yield* Origins
 		const sessionCookie = {
 			...COOKIE,
-			...((yield* localAuth) ? {} : {domain: parentDomain(canonical)}),
+			...(Option.isNone(origins.domain) ? {} : {domain: parentDomain(origins.app.origin)}),
 			maxAge: '365 days' as const
 		}
 		return [
@@ -57,7 +58,7 @@ export const signInsHttp = layerHttp(
 				authResponse(
 					Effect.gen(function* () {
 						const started = yield* signIns.start(
-							new URL((yield* HttpServerRequest.HttpServerRequest).url, canonical).searchParams
+							new URL((yield* HttpServerRequest.HttpServerRequest).url, origins.app.origin).searchParams
 						)
 						return HttpServerResponse.setCookieUnsafe(
 							HttpServerResponse.redirect(started.url),
@@ -74,7 +75,7 @@ export const signInsHttp = layerHttp(
 				authResponse(
 					Effect.gen(function* () {
 						const request = yield* HttpServerRequest.HttpServerRequest
-						const result = yield* signIns.finish(new URL(request.url, canonical).searchParams, request.headers)
+						const result = yield* signIns.finish(new URL(request.url, origins.app.origin).searchParams, request.headers)
 						const response = HttpServerResponse.redirect(result.target)
 						if (Option.isSome(result.waiting)) {
 							return HttpServerResponse.setCookieUnsafe(response, loginCookie(result.state), result.waiting.value, {
@@ -99,7 +100,7 @@ export const signInsHttp = layerHttp(
 				authResponse(
 					Effect.gen(function* () {
 						const request = yield* HttpServerRequest.HttpServerRequest
-						const finished = yield* signIns.wait(new URL(request.url, canonical).searchParams, request.headers)
+						const finished = yield* signIns.wait(new URL(request.url, origins.app.origin).searchParams, request.headers)
 						if (Option.isNone(finished)) return waitingPage({unavailable: false})
 						return HttpServerResponse.expireCookieUnsafe(
 							HttpServerResponse.redirect(finished.value.target),
@@ -120,7 +121,7 @@ export const signInsHttp = layerHttp(
 						const request = yield* HttpServerRequest.HttpServerRequest
 						return HttpServerResponse.expireCookieUnsafe(
 							HttpServerResponse.redirect(
-								yield* signIns.signOut(new URL(request.url, canonical).searchParams, request.headers),
+								yield* signIns.signOut(new URL(request.url, origins.app.origin).searchParams, request.headers),
 								{status: 303}
 							),
 							SESSION_COOKIE,

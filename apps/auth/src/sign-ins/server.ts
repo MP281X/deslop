@@ -1,10 +1,10 @@
-import {Config, Context, DateTime, Effect, Layer, Option, Record, Schema, pipe} from 'effect'
+import {Context, DateTime, Effect, Layer, Option, Record, Schema, pipe} from 'effect'
 
 import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
 import {SqlClient} from 'effect/sql'
 
-import {localAuth} from '@deslop/runtime/server/auth'
+import {Origins} from '@deslop/runtime/server/origins'
 import {
 	asAuthError,
 	AuthError,
@@ -72,8 +72,9 @@ export class SignIns extends Context.Service<
 			const sessions = yield* Sessions
 			const identity = yield* Identity
 			const sql = yield* SqlClient.SqlClient
-			const canonical = yield* Config.String('APP_URL')
-			const local = yield* localAuth
+			const origins = yield* Origins
+			const canonical = origins.app.origin
+			const local = Option.isNone(origins.domain)
 			function nativeCallback(app: AppSignIn['app'], answer: URLSearchParams) {
 				return new URL(`/signed-in/${app}?${answer}`, canonical).href
 			}

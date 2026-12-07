@@ -3,7 +3,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	ConfigProvider,
 	Context,
 	DateTime,
 	Deferred,
@@ -25,6 +24,7 @@ import {McpSchema, McpServer} from 'effect/ai'
 import {Headers} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
+import {Origins} from '@deslop/runtime/server/origins'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {Gateway} from './server.ts'
@@ -124,8 +124,15 @@ const setup = Effect.fnUntraced(function* (
 			Layer.provide(Layer.mergeAll(clients, storage, Layer.mock(Auth, {}), Layer.mock(Grants, {}), NodeCrypto.layer)),
 			Layer.provide(
 				Layer.succeed(
-					ConfigProvider.ConfigProvider,
-					ConfigProvider.fromUnknown({APP_URL: 'https://gateway.example.test'})
+					Origins,
+					Origins.of({
+						app: new URL('https://gateway.example.test'),
+						domain: Option.some({
+							auth: new URL('https://auth.example.test'),
+							gateway: new URL('https://gateway.example.test'),
+							traces: new URL('https://scope.example.test')
+						})
+					})
 				)
 			)
 		)

@@ -1,18 +1,4 @@
-import {
-	Array,
-	Config,
-	Context,
-	DateTime,
-	Duration,
-	Effect,
-	Layer,
-	Match,
-	Option,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Context, DateTime, Duration, Effect, Layer, Match, Option, Stream, String, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -21,6 +7,7 @@ import {Reactivity} from 'effect/reactivity'
 import {Model} from 'effect/schema'
 import {Migrator, SqlClient} from 'effect/sql'
 
+import {Origins} from '@deslop/runtime/server/origins'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import type {Admin} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -55,7 +42,7 @@ declare module 'effect/reactivity/Reactivity' {
 	}
 }
 
-export const gatewayUrl = Config.String('APP_URL')
+export const gatewayUrl = Effect.map(Origins, origins => origins.app.origin)
 
 const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
 

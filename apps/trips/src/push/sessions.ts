@@ -1,9 +1,11 @@
-import {Array, Config, DateTime, Effect, Option, Schema} from 'effect'
+import {Array, DateTime, Effect, Option, Schema} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
 import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {SqlClient, SqlSchema} from 'effect/sql'
+
+import {Origins} from '@deslop/runtime/server/origins'
 
 import {PushError} from './contract.ts'
 
@@ -11,7 +13,7 @@ type SessionIds = typeof SessionIds.Type
 const SessionIds = Schema.Array(Schema.String)
 
 export const pushSessions = Effect.gen(function* () {
-	const issuer = yield* Config.option(Config.String('AUTH_URL'))
+	const issuer = Option.map((yield* Origins).domain, domain => domain.auth)
 	const http = yield* HttpClient.HttpClient
 	const digest = yield* Digest.Digest
 	const sql = yield* SqlClient.SqlClient
