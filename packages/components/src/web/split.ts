@@ -1,10 +1,12 @@
 import './split.css'
 
-import {Array, Function, Option, Schema, String} from 'effect'
+import {Array, Function, Option, Queue, Schema, Stream, String} from 'effect'
 
+import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {watch} from './layout.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
@@ -12,6 +14,22 @@ import {FONT, Icon} from './style.ts'
 import {toolbarView} from './toolbar.ts'
 
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
+import {reportDetailPane} from '#src/shared/panes.ts'
+
+// While the detail column is drawn, beside the list or alone, the runtime hears the detail pane shown, so its reads load before a tap.
+const DetailDrawn = Mount.makeStream('SplitDetailDrawn', {args: {}}, (node: unknown) =>
+	watch<boolean>(out => {
+		if (!(node instanceof HTMLElement)) throw new TypeError('The detail mount needs an HTML element')
+		const observer = new ResizeObserver(() => {
+			Queue.offerUnsafe(out, node.checkVisibility())
+		})
+		observer.observe(node)
+		return () => observer.disconnect()
+	}).pipe(
+		Stream.changes,
+		Stream.switchMap(drawn => (drawn ? reportDetailPane : Stream.empty))
+	)
+)
 
 // How a pane's read stands: waiting for its first answer, failed with nothing to show, or ready.
 export type PaneRead = {
@@ -108,7 +126,7 @@ export function splitPane<M>(
 		.style({fontFamily: FONT})
 		.children(
 			column(h, options.list, {back: Option.none(), name: 'list', retry: options.retry}),
-			column(h, options.detail, {back: options.back, name: 'detail', retry: options.retry})
+			column(h, options.detail, {back: options.back, name: 'detail', retry: options.retry}).onMount(DetailDrawn({}))
 		)
 }
 
