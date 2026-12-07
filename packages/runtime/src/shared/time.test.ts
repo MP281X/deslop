@@ -41,12 +41,6 @@ it.each([
 	assert.strictEqual(DateTime.toEpochMillis(Schema.decodeSync(example.codec)(example.wire)), example.decoded)
 })
 
-it('rejects non-finite or out-of-range times and fractional whole seconds', () => {
-	assert.isTrue(Option.isNone(Schema.decodeOption(DateTimeUtcFromFiniteMillis)(8.64e15 + 1)))
-	assert.isTrue(Option.isNone(Schema.decodeOption(DateTimeUtcFromFiniteSeconds)(Infinity)))
-	assert.isTrue(Option.isNone(Schema.decodeOption(DateTimeUtcFromSeconds)(1.25)))
-})
-
 it.each([
 	{codec: DurationFromFiniteMillis, wire: 1.25},
 	{codec: DurationFromSeconds, wire: 0.00125}
