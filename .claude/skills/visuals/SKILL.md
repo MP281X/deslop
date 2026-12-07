@@ -5,20 +5,6 @@ description: 'Load before a preview or device tool call, an html_render, a proto
 
 # Visuals
 
-## Taste
-
-- **Once.** Each fact, logo and action appears once; no instructions, implied statements or table headers. A data screen holds names, numbers, units and verbs, no sentences, and the eye lands first on its answer or problem.
-- **Text is the fallback**, in apps and in what he reads: a chart, meaningful glyph, official logo ([svgl](https://svgl.app)), colour, position or real image replaces a word wherever it can; one icon family, size and aligned column.
-- **Type.** Numbers that change or line up take tabular figures, right-aligned; a missing value is `—`, never `0`, `NaN` or `-0%`; `…`, curly quotes, non-breaking units, sentence case; iPhone text uses text styles, never fixed sizes.
-- **Colour** is identity or state, low chroma (row tints 8–18%); controls and marks stay ink. One louder accent, only on the action to tap. Red and green never carry state alone: add ▲▼, a shape or a label.
-- **Canvas.** Rows sit on the canvas, split by space: no cards, containers or body dividers; a raised layer is a lighter surface, never a shadow. Spacing on a 4/8 px grid, tighter inside a group than between groups, one row height and gap per list. Equal page gaps top and bottom, even gaps between blocks; nested corners concentric (inner radius = outer − border − padding).
-- **Dense.** Content fills the pane; bigger screens show more, not bigger, and a grid across the Duo's fold has even columns. Everything he needs visible, what needs him first; one action inline, never a drawer, popup or "…"; infinite scroll.
-- **States.** Loading is skeleton rows in the waiting section; empty or failed is centred, one line plus Retry. A refresh keeps the old data, dimmed, never zeros; a failure shows once per page, not per section; no data never reads as all clear.
-- **Charts** show each thing over time with the same one-tap ranges everywhere; stacked bars in app hues, opacity by share, shared x-axis, named axes; none without a time series. Bars start at zero, about four round gridlines, the unfinished period dashed; each headline number has one baseline.
-- **Motion and controls.** Platform transitions, nothing snaps: at most 300 ms, entrances easing out, never `ease-in`, only transform and opacity, never from `scale(0)`, none under Reduce Motion, and a tap changes state at once. The platform's own controls, unrestyled: native buttons and links, each named, one focus ring, one action order, 44 pt targets on the iPhone. Nesting shows as an unbroken guide in the parent's dimmed hue.
-- **Never** the vibecoded tells: gradient text, glass cards, a badge over a headline, three-icon feature rows, emoji headings, low-contrast dark text, default Lucide or shadcn looks, scroll fades, em-dash copy.
-- Calm, dense and premium like Linear; consistent across apps; never generic.
-
 ## Showing
 
 - **Everything he reads is a page**: questions, visible changes and plan rows as cards on [prototype.html](references/prototype.html), never a home-made layout: copy it to the scratchpad once per thread and read only below `<!-- CARDS -->`. Everything else is a plain page:
