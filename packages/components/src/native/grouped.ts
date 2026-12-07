@@ -3,7 +3,7 @@ import type {Native} from '@effect/ui-native'
 import {Function, Option, Schema} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
-import {buttonStyle, fixedSize, font, foregroundStyle, frame, lineLimit, listStyle} from '@expo/ui/swift-ui/modifiers'
+import {buttonBorderShape, buttonStyle, controlSize, fixedSize, font, foregroundStyle, frame, lineLimit, listStyle} from '@expo/ui/swift-ui/modifiers'
 import {Component, UiSchema} from 'effect/ui'
 
 import {KEPT_ROW, defaultSystem, neutralTint} from './expo-ui.ts'
@@ -85,12 +85,20 @@ export function titled(title: string, line: string, lines = 1) {
 		)
 }
 
-// The system's bordered button, in the neutral tint, its label on one line.
+// The system's bordered button, in the neutral tint, compact as the App Store's GET, its label on one line: it sits on its row's own line.
 export function bordered(label: string, modifiers: readonly Modifier[] = []) {
 	return system
 		.Button<never>()
 		.prop('label', label)
-		.prop('modifiers', [buttonStyle('bordered'), neutralTint, lineLimit(1), fixedSize({horizontal: true}), ...modifiers])
+		.prop('modifiers', [
+			buttonStyle('bordered'),
+			buttonBorderShape('capsule'),
+			controlSize('small'),
+			neutralTint,
+			lineLimit(1),
+			fixedSize({horizontal: true}),
+			...modifiers
+		])
 }
 
 // A title and its line beside the action that mends it, when it has one.
