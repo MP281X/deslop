@@ -182,10 +182,10 @@ export function usageSections(
 							.children(
 								titled(
 									aiRead ? compactCountFormat.format(moment.tokens) : '—',
-									`Tokens · ${Option.match(scrubbed, {
-										onNone: () => options.screen.directory.usagePeriod,
-										onSome: at => momentLabel(found.board, options.screen.directory.usagePeriod, at)
-									})}`
+									Option.match(scrubbed, {
+										onNone: Function.constant('Tokens'),
+										onSome: at => `Tokens · ${momentLabel(found.board, options.screen.directory.usagePeriod, at)}`
+									})
 								),
 								titled(mcpRead ? callsLabel(moment.calls) : '—', 'MCP')
 							)
