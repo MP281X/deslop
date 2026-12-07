@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {ExpoUi, FieldElement} from './expo-ui.ts'
 import {NativeField} from './search-binding.ts'
@@ -56,6 +56,8 @@ export function formField<M>(
 				...(options.submit === true ? [{$type: 'submitLabel', submitLabel: 'go'}, {$type: 'onSubmit'}] : Array.empty())
 			]
 			const axis = options.lines === undefined ? 'horizontal' : 'vertical'
+			// Expo's field takes the shared text object's numeric id, absent until the field attaches.
+			const id = Option.getOrUndefined(field.id)
 			const text =
 				options.secret === true
 					? system
@@ -63,7 +65,7 @@ export function formField<M>(
 							.prop('autoFocus', options.autoFocus === true)
 							.prop('maxLength', options.maxLength)
 							.prop('placeholder', options.placeholder)
-							.prop('text', field.id)
+							.prop('text', id)
 							.prop('modifiers', modifiers)
 					: system
 							.Field<M>()
@@ -71,7 +73,7 @@ export function formField<M>(
 							.prop('autoFocus', options.autoFocus === true)
 							.prop('maxLength', options.maxLength)
 							.prop('placeholder', options.placeholder)
-							.prop('text', field.id)
+							.prop('text', id)
 							.prop('modifiers', modifiers)
 			return system
 				.Section<M>()
