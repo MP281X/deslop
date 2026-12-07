@@ -16,7 +16,7 @@ const dateFormats = MutableHashMap.empty<string, Intl.DateTimeFormat>()
 
 export type ClockUnit = typeof ClockUnit.Type
 const ClockUnit = Schema.Literals(['millisecond', 'minute', 'second'])
-type DateKind = typeof DateKind.Type
+export type DateKind = typeof DateKind.Type
 const DateKind = Schema.Union([ClockUnit, Schema.Literals(['day', 'dayWithYear', 'month', 'year'])])
 
 export const countFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 0})

@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -26,12 +26,14 @@ export function Workspace(host: Html.H<never>, screen: ItemsScreen, ui: ReturnTy
 		}),
 		list: {
 			empty: ui.notice(host, 'No items'),
-			rows: Option.getOrUndefined(
+			rows: pipe(
+				screen.list,
+				Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 				Option.map(
-					Option.liftPredicate(screen.list, Array.isReadonlyArrayNonEmpty),
 					items => (active: Selection['id']) =>
 						Array.map(items, item => ui.row(host, {active: item.id === active, item, select: screen.selection.select}))
-				)
+				),
+				Option.getOrUndefined
 			),
 			state: read,
 			title: 'Items',

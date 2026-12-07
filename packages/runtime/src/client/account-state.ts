@@ -83,7 +83,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		clearCopy,
 		clearSignOut,
 		// A read does not hold the permit while waiting on the network. A write which already started must finish before the wipe.
-		commit: <A, E, R>(expected: number, write: Effect.Effect<A, E, R>) => 
+		commit: <A, E, R>(expected: number, write: Effect.Effect<A, E, R>) =>
 			commits.withPermit(
 				Effect.uninterruptible(
 					Effect.suspend<A, E | AuthError, R>(() => {
@@ -91,8 +91,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 						return write
 					})
 				)
-			)
-		,
+			),
 		commits,
 		confirmed,
 		copiedFrom,
@@ -100,9 +99,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		credentialsAtom,
 		currentAtom,
 		forgetSignOut,
-		isCurrent: (expected: number) => 
-			registry.get(credentialsAtom) === expected && !registry.get(changingAtom)
-		,
+		isCurrent: (expected: number) => registry.get(credentialsAtom) === expected && !registry.get(changingAtom),
 		keptAccount,
 		localSignOut,
 		locallySignedOut,
@@ -111,7 +108,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		outcomeAtom,
 		reachableAtom,
 		refusedSession,
-		rememberSignOut: (outcome: SignOutOutcome, options: {readonly sealed: boolean}) => 
+		rememberSignOut: (outcome: SignOutOutcome, options: {readonly sealed: boolean}) =>
 			Option.match(localSignOut, {
 				onNone: () => Effect.succeedNone,
 				onSome: store =>
@@ -119,8 +116,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 						onFailure: () => Option.some('Could not remember sign-out on this device.'),
 						onSuccess: Option.none
 					})
-			})
-		,
+			}),
 		savedSessionAtom,
 		sealedAtom,
 		signingOutAtom,

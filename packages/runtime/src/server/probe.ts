@@ -20,7 +20,7 @@ import {Account} from '#shared/schema.ts'
 
 const CANONICAL = 'http://127.0.0.1'
 
-type Start<A, E> = (auth: Layer.Layer<Auth | RpcAuth | RpcAdmin>) => Layer.Layer<A | HttpServer.HttpServer, E>
+export type Start<A, E> = (auth: Layer.Layer<Auth | RpcAuth | RpcAdmin>) => Layer.Layer<A | HttpServer.HttpServer, E>
 
 const startFixture = Effect.fnUntraced(function* <A, E>(app: string, start: Start<A, E>) {
 	const probe = AuthorizationProbe.of({
