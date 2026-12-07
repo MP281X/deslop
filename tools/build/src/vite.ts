@@ -23,7 +23,7 @@ ${HOUSE} body{margin:0}
 @media ${preference('dark')}{${HOUSE}{${tokens('dark')}}}`
 
 // The web client's build and the server pack that an app on the runtime's shell shares: the server starts at src/server.ts, and the release tools it runs land in bin.
-export function appBuild(heapMiB: number, tools: readonly string[] = []) {
+export function appBuild(heapMiB: number, tools: readonly string[]) {
 	return {
 		build: {
 			chunkSizeWarningLimit: 750,
