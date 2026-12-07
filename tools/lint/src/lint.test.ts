@@ -5096,7 +5096,7 @@ export type Unknown = 'ready' | unknown`
 		)
 
 		testApi.effect(
-			'types an absent value as Option outside the wire files, and decodes absence into Option everywhere',
+			'types an absent value as Option in every file, keeps the JSON shape of a type named …Encoded, and decodes absence into Option everywhere',
 			Effect.fnUntraced(function* () {
 				const internal = Array.join(
 					[
@@ -5140,8 +5140,10 @@ export type Unknown = 'ready' | unknown`
 					[
 						"import {Schema} from 'effect'",
 						'',
-						'export type Encoded = {readonly title?: string; readonly note: string | undefined}',
-						'export function encoded(title?: string) { return title }',
+						'export type NoteEncoded = {readonly title?: string; readonly note: string | undefined; readonly body: string | null}',
+						'export interface PageEncoded { readonly title?: string; readonly notes?: readonly NoteEncoded[] }',
+						'export type Wire = {readonly title?: string} // reported',
+						'export function encoded(title?: string) { return title } // reported',
 						'export const Field = Schema.Struct({title: Schema.optionalKey(Schema.String)}) // reported',
 						'export const Decoded = Schema.Struct({title: Schema.OptionFromOptionalKey(Schema.String)})'
 					],
