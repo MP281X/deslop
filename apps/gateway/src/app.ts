@@ -5,7 +5,7 @@ import {Router, Subscription} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
 import type {Components} from '@deslop/components/components'
-import {chooseToolbar} from '@deslop/components/model'
+import {chooseToolbar, signOutChoice} from '@deslop/components/model'
 import type {PaneLeaf, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -284,15 +284,7 @@ export function GatewayApp<V extends View.Elements, R>(
 			signOutProblem: accountSignOut.problem,
 			toolbar: accountCaption => {
 				const toolbar = screen.toolbar(accountCaption, accountSignOut.pending)
-				return {
-					actions: toolbar.actions,
-					choose: (el, event, idOf) =>
-						accountSignOut.pressWhen(
-							toolbar.choose(el, event, payload => Option.filter(idOf(payload), id => id !== 'sign-out')),
-							event,
-							payload => Option.contains(idOf(payload), 'sign-out')
-						)
-				}
+				return {actions: toolbar.actions, choose: signOutChoice(toolbar.choose, accountSignOut.pressWhen)}
 			}
 		})
 	})

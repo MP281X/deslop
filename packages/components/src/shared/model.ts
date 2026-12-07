@@ -308,6 +308,19 @@ export function splitToolbar(
 	)
 }
 
+// A toolbar whose 'sign-out' choice reaches only the shell's `pressWhen`; every other choice reaches the screen's `choose`.
+export function signOutChoice(
+	choose: ToolbarOptions['choose'],
+	pressWhen: View.Part<string, [event: string, matches: (payload: unknown) => boolean]>
+) {
+	return ((el, event, idOf) =>
+		pressWhen(
+			choose(el, event, payload => Option.filter(idOf(payload), id => id !== 'sign-out')),
+			event,
+			payload => Option.contains(idOf(payload), 'sign-out')
+		)) satisfies ToolbarOptions['choose']
+}
+
 export function chooseToolbar<M>(message: (input: {id: string}) => M) {
 	return (el: View.ContainerBuilder<M>, event: string, identify: Parameters<ToolbarOptions['choose']>[2]) =>
 		el.on(event, payload => Option.getOrUndefined(Option.map(identify(payload), id => message({id}))))
