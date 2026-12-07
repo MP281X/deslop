@@ -2,7 +2,7 @@ import 'react-native/Libraries/Core/setUpXHR'
 
 import {NativeApp} from '@effect/ui-native'
 
-import {Effect, Layer} from 'effect'
+import {Effect, Layer, Option} from 'effect'
 
 import {Router} from 'effect/ui'
 import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
@@ -17,7 +17,7 @@ import {ScopeIPhoneApp} from '#workspace/iphone.ts'
 
 const clipboard = CopyTrace.toLayer(request =>
 	Effect.try({
-		catch: cause => TelemetryError.make({cause, message: 'Couldn’t copy trace link'}),
+		catch: cause => TelemetryError.make({cause: Option.some(cause), message: 'Couldn’t copy trace link'}),
 		try: () => Clipboard.setString(new URL(request.path, iphoneOrigins('scope').appOrigin).href)
 	})
 )

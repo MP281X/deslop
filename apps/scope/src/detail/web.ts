@@ -70,9 +70,7 @@ export function waterfallView(host: Html.H<never>, screen: ScopeScreen, ui: WebU
 		]
 	}
 	return [
-		...Option.toArray(
-			Option.map(Option.fromUndefinedOr(screen.copyFeedback), text => ui.notice(host, text, Option.none()))
-		),
+		...Option.toArray(Option.map(screen.copyFeedback, text => ui.notice(host, text, Option.none()))),
 		...(screen.diagnosticFailure && screen.outOfDate === undefined && screen.traceOutOfDate === undefined
 			? [ui.notice(host, 'Couldn’t load the diagnostic', Option.some(screen.retry))]
 			: Array.empty()),

@@ -40,7 +40,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 					text: 'Couldn’t load operations'
 				})
 			}
-			if (screen.selection.id === undefined && !screen.listed) return ScopeHome(host, source)
+			if (Option.isNone(screen.selection.id) && !screen.listed) return ScopeHome(host, source)
 			const query = String.toLowerCase(String.trim(filter.value))
 			const operations = Array.filter(screen.operations, row =>
 				String.includes(String.toLowerCase(row.item.title), query)
@@ -52,7 +52,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 				screen.detail.state === 'empty' &&
 				Array.isReadonlyArrayEmpty(screen.operations)
 			const range = TIME_FRAME_LABELS[screen.range]
-			const line = Option.match(Option.fromUndefinedOr(screen.directorySource), {
+			const line = Option.match(screen.directorySource, {
 				onNone: () => `No operations in the ${range}`,
 				onSome: name => `No traces for ${name} in the ${range}`
 			})
@@ -61,7 +61,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 				ListDetail<never, never>(host, {
 					defaultId: screen.defaultId,
 					detail:
-						quiet || (filter.logs && screen.selection.id === undefined)
+						quiet || (filter.logs && Option.isNone(screen.selection.id))
 							? undefined
 							: {
 									content: [...waterfallView(host, screen, ui), ...(fieldsView(host, screen, ui) ?? [])],
@@ -107,8 +107,11 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 					search: filter,
 					selection: screen.selection,
 					sheet: Option.getOrUndefined(
-						Option.map(Option.fromUndefinedOr(filter.inspected), item => ({
-							actions: ui.button(host, {label: 'Close', press: (el, event) => filter.inspect(el, event)}),
+						Option.map(filter.inspected, item => ({
+							actions: ui.button(host, {
+								label: 'Close',
+								press: (el, event) => filter.inspect(el, event, Option.none())
+							}),
 							body: [
 								ui.paragraph(host, item.message, false),
 								...ui.facts(host, {
@@ -120,7 +123,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 									]
 								})
 							],
-							dismiss: (el, event) => filter.inspect(el, event),
+							dismiss: (el, event) => filter.inspect(el, event, Option.none()),
 							label: item.operation,
 							open: true
 						}))

@@ -54,18 +54,18 @@ export type Surface = {
 }
 
 // The list options the Duo's list and detail draw from.
-export type PhoneList = ListOptions<PhoneLeaf> & {readonly search?: BrowserParts | undefined}
+export type PhoneListOptions = ListOptions<PhoneLeaf> & {readonly search?: BrowserParts | undefined}
 
 // The surface of one pose, with the timeline of the chosen trace.
 function surfaceOf(source: ScopeScreen, filter: BrowserParts, pose: DuoDisplayParts, scheme: Scheme, system: ExpoUi) {
-	const chart = source.detail.state === 'ready' ? source.detail.chart : undefined
+	const chart = source.detail.state === 'ready' ? Option.some(source.detail.chart) : Option.none()
 	const flat = pose.display === 'inner' && !pose.halfOpen
 	const selected = source.inspecting
-		? Array.findFirst(chart?.spans ?? [], span => spanKey(span) === chart?.active)
+		? Option.flatMap(chart, value => Array.findFirst(value.spans, span => Option.contains(value.active, spanKey(span))))
 		: Option.none<TraceSpan>()
 	// With a span chosen on the open Duo the waterfall narrows into the list's column.
 	const narrow = Option.isSome(selected) && pose.display === 'inner'
-	const timeline = Option.match(Option.fromUndefinedOr(chart), {
+	const timeline = Option.match(chart, {
 		onNone: Array.empty,
 		onSome: value => timelineOf(value.spans, value.duration, {flat: flat && !narrow})
 	})
@@ -92,7 +92,9 @@ function screenOf(source: ScopeScreen, surface: Surface, options: {readonly runs
 	const ranges = Array.filter(source.detailToolbar, action => action.id === 'ranges')
 
 	const traceId =
-		surface.pose.display === 'cover' && source.depth === 1 ? undefined : (source.activeTrace ?? source.selection.id)
+		surface.pose.display === 'cover' && source.depth === 1
+			? Option.none()
+			: Option.orElse(Option.fromUndefinedOr(source.activeTrace), () => source.selection.id)
 	return {
 		...source,
 		defaultId: options.runs ? source.activeTrace : source.defaultId,
@@ -173,7 +175,7 @@ export function NativeWorkspace(
 	system: ExpoUi
 ) {
 	const surface = surfaceOf(source, filter, pose, scheme, system)
-	const runs = source.operationHeading !== undefined && source.depth > 0
+	const runs = Option.isSome(source.operationHeading) && source.depth > 0
 	const screen = screenOf(source, surface, {runs})
 	const ui = {
 		...nativeComponents<never>({hue: hues.scope, scheme}),
@@ -199,7 +201,9 @@ export function NativeWorkspace(
 					text: 'Couldn’t load operations'
 				})
 			}
-			if (source.selection.id === undefined && !source.listed) return ScopeBoard(host, {scheme, screen: source, system})
+			if (Option.isNone(source.selection.id) && !source.listed) {
+				return ScopeBoard(host, {scheme, screen: source, system})
+			}
 			const query = String.toLowerCase(String.trim(filter.value))
 			const operations = Array.filter(screen.operations, row =>
 				String.includes(String.toLowerCase(row.item.title), query)
@@ -209,10 +213,10 @@ export function NativeWorkspace(
 				line: quiet || query === '' ? directoryEmptyLine(screen) : 'No matching operations',
 				mark: MARKS.scope
 			})
-			const options: PhoneList = {
+			const options: PhoneListOptions = {
 				defaultId: screen.defaultId,
 				detail:
-					quiet || (filter.logs && source.selection.id === undefined)
+					quiet || (filter.logs && Option.isNone(source.selection.id))
 						? undefined
 						: detailPane(host, screen, ui, surface),
 				list: {
@@ -222,15 +226,13 @@ export function NativeWorkspace(
 					state: listState(screen),
 					title: runs ? '' : 'Scope',
 					toolbar: screen.toolbar,
-					top: runs ? runsHeading(surface, screen) : directoryTop(surface, screen)
+					top: runs
+						? Option.getOrUndefined(Option.map(screen.operationHeading, heading => runsHeading(surface, heading)))
+						: directoryTop(surface, screen)
 				},
 				search: runs ? undefined : filter,
 				selection: screen.selection,
-				sheet: pipe(
-					Option.fromUndefinedOr(filter.inspected),
-					Option.map(item => logSheet(host, ui, surface, item)),
-					Option.getOrUndefined
-				)
+				sheet: Option.getOrUndefined(Option.map(filter.inspected, item => logSheet(host, ui, surface, item)))
 			}
 			return DuoList(host, screen, options, surface)
 		}
