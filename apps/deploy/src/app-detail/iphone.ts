@@ -1,19 +1,106 @@
+import type {Native} from '@effect/ui-native'
+
 import {Array, Function, Option, String, pipe} from 'effect'
+
+import type {SFSymbol} from '@deslop/components/model'
+import {system} from '@deslop/components/native/grouped'
+import {READY, list, row, rowAction, section} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/pane'
+import {palettes} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
 
 import {tracesSite} from './screen.ts'
 
-import type {InventoryItem} from '#inventory/contract.ts'
-import {rowActions} from '#inventory/iphone.ts'
-import type {Fact} from '#machine/screen.ts'
-import {historyNotices, phoneSection} from '#metrics/iphone.ts'
-import type {PhoneHost, PhoneLeaf, PhoneUi} from '#metrics/iphone.ts'
+import {itemOwner} from '#inventory/shared.ts'
+import {machinePage, withChart} from '#machine/iphone.ts'
+import type {Directory} from '#machine/iphone.ts'
+import {memoryBarsOf} from '#machine/screen.ts'
 
-// The service named in the title, with its state and last restart beneath.
-export function appHeading(app: NonNullable<DeployScreen['detail']>, tile: PhoneLeaf) {
+function unavailable(title: string, symbol: SFSymbol) {
 	return {
-		leading: tile,
+		content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', symbol),
+		read: READY,
+		title: ''
+	} satisfies ColumnOptions<never>
+}
+
+// The detail beside or over the list: the machine or the service chosen, else the first service. Its toolbar is what the service can do.
+export function detail(h: Native.H<never>, screen: DeployScreen, directory: Directory) {
+	const toolbar = {actions: screen.actions, choose: screen.choose}
+	const hue = palettes[directory.scheme].accent.deploy
+	const app = screen.detail
+	if (screen.machineSelected) return {...machinePage(h, screen, directory), toolbar}
+	if (app === undefined) {
+		if (screen.loading) return {content: () => system.Progress<never>(), read: {...READY, loading: true}, title: ''}
+		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable('Not Found', 'questionmark.folder')
+		return unavailable('No Apps', 'tray')
+	}
+	const processes = Array.dedupeWith(app.processes, (left, right) => left.track === right.track)
+	const facts = [...(app.scheduled ? [] : [{label: 'CPU', value: app.cpu}]), ...app.facts]
+	const links = [
+		...Option.toArray(
+			Option.map(tracesSite(app, screen.range), site => ({
+				color: undefined,
+				id: 'scope',
+				name: 'Scope',
+				url: `scope://${site.path}`
+			}))
+		),
+		...Array.flatMap(app.exposures, site => {
+			const color = site.status === undefined ? undefined : palettes[directory.scheme][site.status]
+			return site.url === undefined ? [] : [{color, id: site.id, name: site.label, url: site.url}]
+		})
+	]
+	return {
+		// A service's page under its chart: the processes it runs by memory, then its facts and where to open it.
+		content: () =>
+			withChart(
+				h,
+				directory,
+				`detail:${app.item.id}`,
+				board => (app.charted ? memoryBarsOf(board, directory.hue, Option.some(itemOwner(app.item))) : []),
+				chart =>
+					list<never>(system, {
+						key: app.item.id,
+						rows: [
+							...(app.charted ? Option.toArray(chart) : []),
+							Array.isReadonlyArrayNonEmpty(processes) &&
+								section<never>(
+									system,
+									'processes',
+									'Processes',
+									Array.map(processes, process =>
+										row<never>(system, {id: process.key, name: process.label, value: process.memory})
+									)
+								),
+							Array.isReadonlyArrayNonEmpty(facts) &&
+								section<never>(
+									system,
+									'facts',
+									'',
+									Array.map(facts, fact => row<never>(system, {id: fact.label, name: fact.label, value: fact.value}))
+								),
+							Array.isReadonlyArrayNonEmpty(links) &&
+								section<never>(
+									system,
+									'links',
+									'',
+									Array.map(links, link =>
+										row<never>(system, {
+											action: rowAction<never>(system, {disabled: false, hue, label: 'Open'}, el =>
+												screen.openUrl(el, 'buttonPress', link.url)
+											),
+											color: link.color,
+											id: link.id,
+											name: link.name
+										})
+									)
+								)
+						]
+					})
+			),
+		read: {...READY, loading: app.charted && Option.isNone(directory.board) && screen.historyLoading},
 		subtitle: pipe(
 			[
 				String.capitalize(app.state),
@@ -26,115 +113,7 @@ export function appHeading(app: NonNullable<DeployScreen['detail']>, tile: Phone
 			Option.liftPredicate(String.isNonEmpty),
 			Option.getOrUndefined
 		),
-		title: app.name
-	}
-}
-
-// The last hour's memory, CPU and processes, the one chart in every pose: a skeleton while its read loads, a note when it fails.
-function appChart(host: PhoneHost, screen: DeployScreen, app: NonNullable<DeployScreen['detail']>, ui: PhoneUi) {
-	if (!app.charted) return []
-	if (screen.appLoading) return [ui.skeleton(host)]
-	if (screen.appFailed) return [ui.notice(host, 'Couldn’t load process history', Option.none())]
-	return [
-		ui.processHistory(host, {
-			app: app.item.id,
-			focus: app.focus?.track,
-			history: Option.getOrUndefined(app.processHistory),
-			now: screen.now,
-			range: screen.range,
-			rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track),
-			select: screen.focusProcess
-		})
-	]
-}
-
-// An app's detail pane: its last hour, facts and sites, and jobs; a process picked in its tree is charted alone.
-export function appRows(
-	host: PhoneHost,
-	screen: DeployScreen,
-	app: NonNullable<DeployScreen['detail']>,
-	ui: PhoneUi,
-	tile: (item: InventoryItem) => PhoneLeaf
-) {
-	return [
-		...appChart(host, screen, app, ui),
-		...historyNotices(host, screen, ui),
-		...phoneSection(host, ui, 'details', 'Details', [
-			...Option.toArray(
-				Option.map(tracesSite(app, screen.range), site =>
-					ui.row(host, {
-						active: false,
-						item: {
-							id: 'scope',
-							line: '',
-							overline: Option.none(),
-							problem: Option.none(),
-							summary: Option.none(),
-							title: 'Scope',
-							trailing: Option.none()
-						},
-						trailing: ui.site(
-							host,
-							site,
-							() => (element, event) => screen.openUrl(element, event, `scope://${site.path}`)
-						)
-					})
-				)
-			),
-			...Array.map(
-				[
-					...(app.scheduled
-						? []
-						: [
-								{label: 'Memory', line: Option.none(), value: app.memory},
-								{label: 'CPU', line: Option.none(), value: app.cpu}
-							]),
-					...app.facts
-				] satisfies readonly Fact[],
-				(entry: Fact) =>
-					ui.row(host, {
-						active: false,
-						item: {
-							id: entry.label,
-							line: Option.getOrElse(entry.line, Function.constant('')),
-							overline: Option.none(),
-							problem: Option.none(),
-							summary: Option.none(),
-							title: entry.label,
-							trailing: Option.some(entry.value)
-						}
-					})
-			),
-			...Array.map(app.exposures, site =>
-				ui.row(host, {
-					active: false,
-					item: {
-						id: site.id,
-						line: '',
-						overline: Option.none(),
-						problem: Option.none(),
-						summary: Option.none(),
-						title: 'Site',
-						trailing: Option.none()
-					},
-					trailing: ui.site(host, site, url => (element, event) => screen.openUrl(element, event, url))
-				})
-			)
-		]),
-		...phoneSection(
-			host,
-			ui,
-			'jobs',
-			'Jobs',
-			Array.map(app.jobs, job =>
-				ui.row(host, {
-					actions: rowActions(screen, job),
-					active: false,
-					cover: tile(job.item),
-					item: job,
-					select: screen.selection.select
-				})
-			)
-		)
-	]
+		title: app.name,
+		toolbar
+	} satisfies ColumnOptions<never>
 }

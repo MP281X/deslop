@@ -78,8 +78,6 @@ export function machineDetail(snapshot: Snapshot, history: Option.Option<Machine
 // A row of Details: a name, its value and, under the name, what the value covers.
 export type Fact = {label: string; line: Option.Option<string>; value: string}
 
-export type MachineHistoryOptions = {history: MachineHistory; name: string; range: TimeFrame}
-
 // The load averages as a fact, its windows on the line under the name so a narrow row keeps both.
 export function load(label: string, value: Option.Option<string>): readonly Fact[] {
 	return Option.match(value, {
@@ -350,6 +348,26 @@ export function barsOf(board: Board, colorOf: (id: AppId) => string, rest: strin
 			}
 		])
 	}
+}
+
+// The machine's memory, or one service's, over the range as bars drawn upward in one colour, for a chart that holds just that.
+export function memoryBarsOf(board: Board, color: string, id: Option.Option<AppId>) {
+	const readings = Array.map(board.moments, moment =>
+		Option.match(id, {
+			onNone: () => Option.flatMap(moment, found => found.memory),
+			onSome: app => Option.flatMapNullishOr(moment, found => found.apps[app]?.memory)
+		})
+	)
+	const peak = Array.reduce(readings, 1e-6, (most, reading) =>
+		Number.max(most, Option.getOrElse(reading, Function.constant(0)))
+	)
+	const scale = peak * HEADROOM
+	return Array.flatMap(readings, (reading, at) =>
+		Option.match(reading, {
+			onNone: Array.empty<ReturnType<typeof bars>[number]>,
+			onSome: memory => bars(at, [{color, value: memory}], scale, memory / peak)
+		})
+	)
 }
 
 // The order the services take their colours in: those the inventory names first, the same on every host and range, then the ones only a range's history holds.

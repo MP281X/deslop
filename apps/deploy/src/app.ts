@@ -3,6 +3,7 @@ import {Array, Cause, Equal, Function, Option, Result, Schema, Stream, pipe} fro
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
+import {listSelection} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {missingSelectionMotion, selectionMotion} from '@deslop/components/navigation'
 import {shellApp} from '@deslop/runtime/client/app-shell'
@@ -67,7 +68,6 @@ const Screen = Component.define({
 		executing: false,
 		held: Option.none(),
 		implicitDetailVisible: false,
-		interactiveHistory: false,
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
 		process: Option.none(),
@@ -106,20 +106,27 @@ const Screen = Component.define({
 					return undefined
 				})
 			),
+			// The row a native list's selection opens, or none after Back.
+			chosen: p.part((el, event: string) =>
+				el.on(event, payload =>
+					Option.getOrUndefined(
+						Option.map(listSelection(payload), id =>
+							id === '' ? Message.Back() : Message.Select({id: ItemId.make(id)})
+						)
+					)
+				)
+			),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			// Picks a process in the service's tree for the charts; picked again, the charts return to the whole service.
 			focusProcess: p.part((el, event: string, track: string) =>
 				el.on(event, Message.Process({track}), event === 'click' ? {preventDefault: 'always' as const} : undefined)
 			),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
-			selectNative: p.part((el, event: string, id: string) =>
-				el.on(event, Message.Select({id: ItemId.make(id), native: true}))
-			),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: appOf(model.route),
 				open: isDetail(model.route),
-				select: id => Message.Select({id: ItemId.make(id), native: false})
+				select: id => Message.Select({id: ItemId.make(id)})
 			}),
 			signOutAccount: model.signOutAccount,
 			submit: p.part((el, event: string) =>
@@ -306,8 +313,7 @@ const Screen = Component.define({
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || Option.contains($.model.route.search.range, message.range)) {
 				return $.model
 			}
-			// A range chosen by hand shows its skeleton while the new range reads.
-			return $.evolve({interactiveHistory: true}).run(
+			return $.run(
 				Command.asNoop(
 					Router.patchSearch(
 						DeployRoute,
@@ -343,7 +349,7 @@ const Screen = Component.define({
 		Select: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
 			// Picking the service again returns its charts from a picked process to the whole service.
-			return $.evolve({...(message.native && {interactiveHistory: true}), process: Option.none()}).run(
+			return $.evolve({process: Option.none()}).run(
 				navigation.issue('select', $.model.route, selectRoute($.model.route, message.id, rowsOf($.model.inventory)))
 			)
 		},
