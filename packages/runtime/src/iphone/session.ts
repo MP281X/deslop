@@ -1,12 +1,13 @@
 import type {Context, Record} from 'effect'
 import {Array, Effect, Equal, Function, Layer, MutableHashSet, MutableRef, Option, Result, Schema, String} from 'effect'
 
-import {FetchHttpClient, Headers, HttpClient} from 'effect/http'
+import {FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
 
 import {readAccount} from '#client/account.ts'
 import type {SignOutOutcome} from '#client/sign-out.ts'
 import {AuthError, AuthReason, isSignOutConfirmed, SESSION_COOKIE} from '#shared/auth.ts'
+import {fetchDecoded} from '#shared/fetch.ts'
 import {RPC_PATH} from '#shared/schema.ts'
 
 type Session = typeof Session.Type
@@ -242,14 +243,16 @@ export function iphoneSession(
 					}
 
 					if (
-						yield* HttpClient.post(`${origins.authOrigin}/sign-out`, {
-							headers: Headers.set(headersFor(origins.authOrigin, credential.success), 'origin', origins.authOrigin)
-						}).pipe(
+						yield* fetchDecoded(
+							HttpClientRequest.post(`${origins.authOrigin}/sign-out`, {
+								headers: Headers.set(headersFor(origins.authOrigin, credential.success), 'origin', origins.authOrigin)
+							}),
+							response => Effect.succeed(isSignOutConfirmed(response.status)),
+							'10 seconds'
+						).pipe(
 							Effect.provideService(FetchHttpClient.Fetch, fetch),
 							Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'manual'}),
-							Effect.timeout('10 seconds'),
 							Effect.interruptible,
-							Effect.map(response => isSignOutConfirmed(response.status)),
 							Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false))
 						)
 					) {

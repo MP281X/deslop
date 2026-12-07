@@ -197,6 +197,7 @@ export function layerShell(
 				Shell,
 				Effect.gen(function* () {
 					const registry = yield* AtomRegistry.AtomRegistry
+					// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- hands the client to the host's reads, which fetch through fetchDecoded
 					const client = yield* HttpClient.HttpClient
 					const shell = makeShell(
 						protocol,

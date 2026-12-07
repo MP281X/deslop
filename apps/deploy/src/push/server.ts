@@ -2,13 +2,15 @@ import {Array, Context, DateTime, Effect, Layer, Option, Redacted, Schedule, Sch
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
-import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {HttpClientRequest} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {Apns, layerApnsClient} from '@deslop/runtime/server/apns'
 import {Origins} from '@deslop/runtime/server/origins'
 import {dataDirectory} from '@deslop/runtime/server/store'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
+import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
 import {AlertDevice} from './contract.ts'
 import {migrations} from './migrations.ts'
@@ -25,7 +27,7 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 		const sql = yield* SqlClient.SqlClient
 		const machine = yield* Machine
 		const apns = yield* Apns
-		const http = yield* HttpClient.HttpClient
+		const http = yield* Effect.context<HttpClient.HttpClient>()
 		const issuer = Option.map((yield* Origins).domain, domain => domain.auth)
 		const digest = yield* Digest.Digest
 		const targets = SqlSchema.findAll({
@@ -40,12 +42,15 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 				sql`INSERT INTO alert_devices ${sql.insert(row)} ON CONFLICT(token) DO UPDATE SET sessionId = excluded.sessionId`
 		})
 		const active = Effect.fnUntraced(function* (id: string) {
-			const url = new URL('/api/sessions/active', yield* Effect.fromOption(issuer))
-			const response = yield* HttpClientResponse.filterStatusOk(
-				yield* http.execute(yield* HttpClientRequest.bodyJson(HttpClientRequest.post(url), [id]))
+			const request = yield* HttpClientRequest.bodyJson(
+				HttpClientRequest.post(new URL('/api/sessions/active', yield* Effect.fromOption(issuer))),
+				[id]
 			)
-			return Array.contains(yield* HttpClientResponse.schemaBodyJson(Schema.Array(Schema.String))(response), id)
-		}, Effect.timeout('10 seconds'))
+			return Array.contains(
+				yield* Effect.provideContext(fetchDecoded(request, okJson(Schema.Array(Schema.String)), '10 seconds'), http),
+				id
+			)
+		})
 		const deliver = Effect.fnUntraced(function* (device: Registered, stop: ReturnType<typeof persistentStops>[number]) {
 			const token = Redacted.value(device.token)
 			const session = Option.getOrUndefined(device.sessionId)

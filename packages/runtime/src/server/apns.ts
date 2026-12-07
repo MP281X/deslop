@@ -100,6 +100,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 		const keyId = yield* Config.option(Config.String('APNS_KEY_ID'))
 		const teamId = yield* Config.option(Config.String('APNS_TEAM_ID'))
 		const privateKey = yield* Config.option(Config.Redacted('APNS_KEY'))
+		// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- readReply keeps APNs' status when only the reason stalls, inside its own 20-second deadline
 		const client = HttpClient.withScope(yield* HttpClient.HttpClient)
 		const withSignature = Effect.provideService(Signature.Signature, yield* Signature.Signature)
 		const signer = Option.all({keyId, privateKey, teamId})

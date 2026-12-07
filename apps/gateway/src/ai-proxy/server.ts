@@ -133,6 +133,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 		const random = yield* SecureRandom.SecureRandom
 		// Each exchange belongs to its request's scope, so a caller that leaves before reading the answer aborts it too; a redirect is never followed past the provider, and Gateway's trace ids stay here.
 		const client = pipe(
+			// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- a model's answer streams through to the caller, metered and bounded by the caller's request
 			yield* HttpClient.HttpClient,
 			HttpClient.withScope,
 			HttpClient.transformResponse(Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'error'})),

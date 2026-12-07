@@ -2450,6 +2450,46 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 		)
 
 		testApi.effect(
+			'fetches only through the one deadline that covers the body, while stand-ins still provide a client',
+			Effect.fnUntraced(function* () {
+				const rejected = yield* lintSource(
+					{
+						'trains.ts': `import {Effect} from 'effect'
+import {HttpClient} from 'effect/http'
+export const run = Effect.gen(function* () { const client = yield* HttpClient.HttpClient; return yield* Effect.flatMap(client.get('https://example.test'), response => response.text) })
+export const page = Effect.flatMap(HttpClient.get('https://example.test'), response => response.text)`
+					},
+					[],
+					{presetOnly: true}
+				)
+				assert.lengthOf(
+					Array.filter(
+						rejected.stdout.diagnostics,
+						diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
+					),
+					2
+				)
+				const accepted = yield* lintSource(
+					{
+						'trains.ts': `import {Effect, Layer} from 'effect'
+import {HttpClient} from 'effect/http'
+export const stub = Layer.succeed(HttpClient.HttpClient, HttpClient.make(() => Effect.die('No request expected')))
+export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient, HttpClient.make(() => Effect.die('No request expected')))`
+					},
+					[],
+					{presetOnly: true}
+				)
+				assert.deepStrictEqual(
+					Array.filter(
+						accepted.stdout.diagnostics,
+						diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
+					),
+					[]
+				)
+			})
+		)
+
+		testApi.effect(
 			'keeps labeled tuples without opening object bypasses',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({

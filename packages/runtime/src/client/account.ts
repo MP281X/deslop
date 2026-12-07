@@ -1,7 +1,7 @@
 import {Cause, Clock, Effect, MutableRef, Option, Predicate, Result, Schedule, pipe} from 'effect'
 
-import {HttpClient, HttpClientResponse} from 'effect/http'
-import type {Headers} from 'effect/http'
+import {HttpClientRequest} from 'effect/http'
+import type {Headers, HttpClientResponse} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
 import type {AtomRegistry} from 'effect/reactivity'
 
@@ -12,14 +12,16 @@ import {ENDING} from '#client/sign-out.ts'
 import type {SignOutOutcome} from '#client/sign-out.ts'
 import type {SnapshotHost} from '#client/snapshot.ts'
 import {AuthError, AuthReason, isDenied, outageUnlessRefused} from '#shared/auth.ts'
+import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {ACCOUNT_PATH, Account} from '#shared/schema.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
 // Both clients distinguish a refusal from an outage, which must keep retrying.
 export function readAccount(origin: string, headers: Headers.Input) {
-	return HttpClient.get(`${origin}${ACCOUNT_PATH}`, {headers}).pipe(
-		Effect.flatMap(
+	return pipe(
+		fetchDecoded(
+			HttpClientRequest.get(`${origin}${ACCOUNT_PATH}`, {headers}),
 			Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
 				if (response.status === 401) {
 					return yield* AuthError.make({
@@ -35,12 +37,9 @@ export function readAccount(origin: string, headers: Headers.Input) {
 						reason: AuthReason.cases.Refused.make({})
 					})
 				}
-				return yield* pipe(
-					response,
-					HttpClientResponse.filterStatusOk,
-					Effect.flatMap(HttpClientResponse.schemaBodyJson(Account))
-				)
-			})
+				return yield* okJson(Account)(response)
+			}),
+			'10 seconds'
 		),
 		outageUnlessRefused('The server could not be reached')
 	)

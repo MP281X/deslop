@@ -15,7 +15,7 @@ import {
 	pipe
 } from 'effect'
 
-import {HttpClient} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 
 import {AiGateway} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
@@ -39,7 +39,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			path,
 			tools,
 			yield* AiGateway,
-			yield* HttpClient.HttpClient,
+			yield* Effect.context<HttpClient.HttpClient>(),
 			yield* Semaphore.make(1)
 		)
 		// A caption file is read whole, so one larger than any real track is refused.

@@ -23,12 +23,13 @@ import {
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
-import {HttpClient, HttpClientResponse} from 'effect/http'
+import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {boardEvents} from './board.ts'
 import {mergeBooking} from './bookings.ts'
@@ -65,10 +66,16 @@ export class Places extends Context.Service<
 		Effect.gen(function* () {
 			// Only a save reads the dataset, and a save already needs the network, so it is fetched again rather than stored: once per start, then monthly.
 			const index = yield* Effect.cachedWithTTL(
-				(yield* HttpClient.HttpClient).get('https://raw.githubusercontent.com/mwgg/Airports/master/airports.json').pipe(
-					Effect.flatMap(HttpClientResponse.filterStatusOk),
-					Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Record(Schema.String, Schema.Unknown))),
-					Effect.timeout('60 seconds'),
+				fetchDecoded(
+					HttpClientRequest.get('https://raw.githubusercontent.com/mwgg/Airports/master/airports.json'),
+					response =>
+						Effect.flatMap(
+							HttpClientResponse.filterStatusOk(response),
+							HttpClientResponse.schemaBodyJson(Schema.Record(Schema.String, Schema.Unknown))
+						),
+					'60 seconds'
+				).pipe(
+					Effect.provideContext(yield* Effect.context<HttpClient.HttpClient>()),
 					Effect.retry({
 						schedule: Schedule.exponential('2 seconds'),
 						times: 2,

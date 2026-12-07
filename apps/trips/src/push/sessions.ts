@@ -2,10 +2,12 @@ import {Array, DateTime, Effect, Option, Schema} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
-import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {HttpClientRequest, HttpClientResponse} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {Origins} from '@deslop/runtime/server/origins'
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {PushError} from './contract.ts'
 
@@ -14,7 +16,7 @@ const SessionIds = Schema.Array(Schema.String)
 
 export const pushSessions = Effect.gen(function* () {
 	const issuer = Option.map((yield* Origins).domain, domain => domain.auth)
-	const http = yield* HttpClient.HttpClient
+	const http = yield* Effect.context<HttpClient.HttpClient>()
 	const digest = yield* Digest.Digest
 	const sql = yield* SqlClient.SqlClient
 	const sessions = SqlSchema.findAll({
@@ -26,12 +28,16 @@ export const pushSessions = Effect.gen(function* () {
 		function* (ids: readonly string[]) {
 			const url = Option.getOrUndefined(Option.map(issuer, origin => new URL('/api/sessions/active', origin).href))
 			if (url === undefined || Array.isReadonlyArrayEmpty(ids)) return ids
-			const response = yield* HttpClientResponse.filterStatusOk(
-				yield* http.execute(yield* HttpClientRequest.bodyJson(HttpClientRequest.post(url), ids))
+			return yield* Effect.provideContext(
+				fetchDecoded(
+					yield* HttpClientRequest.bodyJson(HttpClientRequest.post(url), ids),
+					response =>
+						Effect.flatMap(HttpClientResponse.filterStatusOk(response), HttpClientResponse.schemaBodyJson(SessionIds)),
+					'10 seconds'
+				),
+				http
 			)
-			return yield* HttpClientResponse.schemaBodyJson(SessionIds)(response)
 		},
-		Effect.timeout('10 seconds'),
 		Effect.mapError(cause =>
 			PushError.make({cause: Option.some(cause), message: 'Auth could not verify the push sessions.'})
 		)

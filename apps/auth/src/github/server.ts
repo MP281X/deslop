@@ -2,10 +2,12 @@ import {Config, Context, Effect, Layer, Option, Redacted, pipe} from 'effect'
 
 import {Digest, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
-import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse, UrlParams} from 'effect/http'
+import {HttpClientError, HttpClientRequest, UrlParams} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 
 import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, DEVELOPER, GitHubId} from '@deslop/runtime/shared/auth'
+import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
 import {GitHubClientId, GitHubOAuthState, GitHubToken, GitHubUser} from './contract.ts'
 import type {PendingSignIn, SignInParams, WaitingSignIn} from './contract.ts'
@@ -66,33 +68,37 @@ export class GitHub extends Context.Service<
 					}, asAuthError('Cannot start GitHub sign-in'))
 				})
 			}
-			const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+			const client = yield* Effect.context<HttpClient.HttpClient>()
 			const digest = yield* Digest.Digest
 			const provider = yield* Config.all({
 				clientId: Config.schema(GitHubClientId, 'GITHUB_CLIENT_ID'),
 				secret: Config.Redacted('GITHUB_CLIENT_SECRET')
 			})
 			const user = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest) {
-				return yield* client
-					.execute(HttpClientRequest.setHeaders(request, HEADERS))
-					.pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(GitHubUser)), Effect.timeout('10 seconds'))
+				return yield* Effect.provideContext(
+					fetchDecoded(HttpClientRequest.setHeaders(request, HEADERS), okJson(GitHubUser), '10 seconds'),
+					client
+				)
 			})
 			return GitHub.of({
 				...waiting,
 				finish: Effect.fn('GitHub.finish')(function* (code: string, pending: PendingSignIn) {
-					const token = yield* pipe(
-						HttpClientRequest.post('https://github.com/login/oauth/access_token'),
-						HttpClientRequest.acceptJson,
-						HttpClientRequest.bodyUrlParams({
-							client_id: provider.clientId,
-							client_secret: Redacted.value(provider.secret),
-							code,
-							code_verifier: pending.verifier,
-							redirect_uri: CALLBACK
-						}),
-						client.execute,
-						Effect.flatMap(HttpClientResponse.schemaBodyJson(GitHubToken)),
-						Effect.timeout('10 seconds'),
+					const token = yield* fetchDecoded(
+						pipe(
+							HttpClientRequest.post('https://github.com/login/oauth/access_token'),
+							HttpClientRequest.acceptJson,
+							HttpClientRequest.bodyUrlParams({
+								client_id: provider.clientId,
+								client_secret: Redacted.value(provider.secret),
+								code,
+								code_verifier: pending.verifier,
+								redirect_uri: CALLBACK
+							})
+						),
+						okJson(GitHubToken),
+						'10 seconds'
+					).pipe(
+						Effect.provideContext(client),
 						unavailable('GitHub could not finish the sign-in'),
 						Effect.flatMap(accessTokenOf)
 					)

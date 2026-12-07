@@ -1,7 +1,9 @@
-import type {FileSystem} from 'effect'
+import type {Context, FileSystem} from 'effect'
 import {Array, Cache, Duration, Effect, Exit, Function, HashMap, Option, String, pipe} from 'effect'
 
-import {FetchHttpClient, HttpClient, HttpTraceContext} from 'effect/http'
+import {FetchHttpClient, HttpClient, HttpClientRequest, HttpTraceContext} from 'effect/http'
+
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {InventoryItem, ItemId} from './contract.ts'
 import type {ProcessId, ServiceScope, UnitId} from './contract.ts'
@@ -19,22 +21,26 @@ type Probe = (
 ) => Effect.Effect<Option.Option<{http: boolean; publicHost: Option.Option<string>; ui: boolean}>>
 
 // Whether a listener answers HTTP and serves a page, and where Public would serve it.
-const makeProbe = Effect.fnUntraced(function* (http: HttpClient.HttpClient) {
+const makeProbe = Effect.fnUntraced(function* (http: Context.Context<HttpClient.HttpClient>) {
 	// A refused or timed-out HEAD is a negative protocol probe, not a replacement for a required collector read.
 	function head(port: number) {
 		return Effect.flatMap(
 			Effect.useSpan('Deploy.probe', {root: true, sampled: false}, span =>
-				http.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}).pipe(
-					Effect.map(value => ({
-						http: true,
-						ui:
-							value.status >= 200 &&
-							value.status < 400 &&
-							String.includes(value.headers['content-type'] ?? '', 'text/html')
-					})),
+				fetchDecoded(
+					HttpClientRequest.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}),
+					value =>
+						Effect.succeed({
+							http: true,
+							ui:
+								value.status >= 200 &&
+								value.status < 400 &&
+								String.includes(value.headers['content-type'] ?? '', 'text/html')
+						}),
+					Duration.millis(700)
+				).pipe(
 					Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
 					Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
-					Effect.timeout(Duration.millis(700)),
+					Effect.provideContext(http),
 					Effect.option
 				)
 			),
@@ -94,7 +100,12 @@ function socketStart(fs: FileSystem.FileSystem, pid: ProcessId) {
 }
 
 // The listening sockets `ss` lists, with each one's owner read from /proc.
-export function makeListeners(command: Command, fs: FileSystem.FileSystem, http: HttpClient.HttpClient, uid: number) {
+export function makeListeners(
+	command: Command,
+	fs: FileSystem.FileSystem,
+	http: Context.Context<HttpClient.HttpClient>,
+	uid: number
+) {
 	function read(probe: Probe) {
 		return Effect.gen(function* () {
 			const sockets = yield* pipe(

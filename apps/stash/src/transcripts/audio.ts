@@ -1,4 +1,4 @@
-import type {FileSystem, Path, Semaphore} from 'effect'
+import type {Context, FileSystem, Path, Semaphore} from 'effect'
 import {
 	Array,
 	ByteSize,
@@ -15,11 +15,11 @@ import {
 } from 'effect'
 
 import {Base64} from 'effect/encoding'
-import type {HttpClient} from 'effect/http'
-import {HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
 import type {AiGateway} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {filterSpeech, recoverSpeech} from './speech.ts'
 import type {TranscriptionProgress} from './speech.ts'
@@ -92,7 +92,7 @@ export function audioReader(
 	path: Path.Path,
 	tools: Media['Service'],
 	gateway: AiGateway['Service'],
-	http: HttpClient.HttpClient,
+	http: Context.Context<HttpClient.HttpClient>,
 	transcription: Semaphore.Semaphore
 ) {
 	return Effect.fnUntraced(function* (
@@ -228,24 +228,28 @@ export function audioReader(
 							responseMimeType: 'application/json'
 						}
 					}),
-					Effect.flatMap(speech.authorize(http).execute),
-					Effect.flatMap(
-						HttpClientResponse.matchStatus({
-							'2xx': HttpClientResponse.schemaBodyJson(TranscriptionResponse),
-							// Gateway refuses before any provider work, so the remaining chunks would only be refused too.
-							401: refused,
-							402: refused,
-							orElse: response =>
-								Effect.fail(
-									MediaError.make({
-										cause: Option.some(Redacted.make(response)),
-										message: `OpenCode Zen answered with status ${response.status}.`,
-										reason: Option.none()
-									})
-								)
-						})
+					Effect.flatMap(request =>
+						fetchDecoded(
+							request,
+							HttpClientResponse.matchStatus({
+								'2xx': HttpClientResponse.schemaBodyJson(TranscriptionResponse),
+								// Gateway refuses before any provider work, so the remaining chunks would only be refused too.
+								401: refused,
+								402: refused,
+								orElse: response =>
+									Effect.fail(
+										MediaError.make({
+											cause: Option.some(Redacted.make(response)),
+											message: `OpenCode Zen answered with status ${response.status}.`,
+											reason: Option.none()
+										})
+									)
+							}),
+							'1 minute'
+						)
 					),
-					Effect.timeout('1 minute'),
+					Effect.updateService(HttpClient.HttpClient, speech.authorize),
+					Effect.provideContext(http),
 					Effect.mapError(cause => {
 						if (Schema.is(MediaError)(cause)) return cause
 						return MediaError.make({

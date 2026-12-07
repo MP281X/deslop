@@ -190,5 +190,12 @@ export const restrictedSyntax = [
 		message:
 			'An arbitrary variant writes a selector or condition by hand, and `*:` styles children from outside them; put the class on the element itself, choose its primitive variant, or name the condition once with @custom-variant.',
 		selector: classLiterals('(^|[\\s:])(\\[[^\\s]*\\]|\\*{1,2}):')
+	},
+	{
+		// Providing a client, as a stand-in or a shell does, is not fetching with it.
+		message:
+			'Fetch with fetchDecoded from @deslop/runtime/shared/fetch: one deadline covers the request, its status and its body, and only the decoded value leaves it.',
+		selector:
+			'MemberExpression[object.name="HttpClient"][property.name="HttpClient"]:not(CallExpression[callee.property.name=/^(?:effect|get|mock|provideService|provideServiceEffect|succeed|updateService)$/] > *), MemberExpression[object.name="HttpClient"][property.name=/^(?:get|post|put|patch|del|head|options|execute)$/]'
 	}
 ]

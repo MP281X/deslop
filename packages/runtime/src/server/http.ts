@@ -1,4 +1,3 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- NodeHttpServer takes Node's own server constructor.
 import {createServer} from 'node:http'
 
 import {NodeHttpServer} from '@effect/platform-node'
@@ -24,7 +23,7 @@ import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
 import {
 	Headers,
 	HttpIncomingMessage,
-	HttpClient,
+	HttpClientRequest,
 	FetchHttpClient,
 	HttpMiddleware,
 	HttpRouter,
@@ -32,6 +31,7 @@ import {
 	HttpServerResponse,
 	HttpStaticServer
 } from 'effect/http'
+import type {HttpClient} from 'effect/http'
 import {RpcSerialization, RpcServer} from 'effect/rpc'
 import type {Rpc, RpcGroup} from 'effect/rpc'
 
@@ -43,6 +43,7 @@ import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
 import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
+import {fetchDecoded} from '#shared/fetch.ts'
 import {RpcStream, layerRpcStream} from '#shared/rpc.ts'
 import {
 	ACCOUNT_PATH,
@@ -148,6 +149,33 @@ export const layerTelemetry = Layer.unwrap(
 	})
 )
 
+// A sign-out from this app's page, relayed to Auth, whose cookie every app on its domain reads.
+const signOutAtAuth = Effect.fnUntraced(function* (auth: string, app: string) {
+	const request = yield* HttpServerRequest.HttpServerRequest
+	if (request.headers['origin'] !== app) {
+		return HttpServerResponse.text('Invalid sign-out origin; no changes committed', {status: 403})
+	}
+	const target = new URL('/sign-out', auth)
+	target.search = new URLSearchParams({next: new URL(request.url, app).searchParams.get('next') ?? app}).toString()
+	const result = yield* fetchDecoded(
+		HttpClientRequest.post(target.href, {
+			headers: {cookie: request.headers['cookie'] ?? '', origin: new URL(auth).origin}
+		}),
+		response => Effect.succeed({confirmed: isSignOutConfirmed(response.status), cookies: response.cookies}),
+		'10 seconds'
+	).pipe(Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}), Effect.result)
+	if (Result.isFailure(result)) {
+		yield* Effect.logWarning('Auth did not confirm sign-out')
+		return HttpServerResponse.text('Auth sign-out was not confirmed; the shared session may remain', {status: 503})
+	}
+	if (!result.success.confirmed) return HttpServerResponse.empty({status: 503})
+	// Fetch masks redirects, including their status. The proxy has seen Auth's answer and can attest to it.
+	return HttpServerResponse.mergeCookies(
+		HttpServerResponse.empty({headers: {'cache-control': 'no-store'}, status: 204}),
+		result.success.cookies
+	)
+})
+
 export const layerRoutes = layerHttp(
 	Effect.gen(function* () {
 		const auth = yield* Auth
@@ -155,7 +183,7 @@ export const layerRoutes = layerHttp(
 		const issuer = Option.map(origins.domain, domain => domain.auth.origin)
 		const traces = Option.map(origins.domain, domain => domain.traces.origin)
 		const metadata = yield* Effect.cached(packageMetadata)
-		const client = yield* HttpClient.HttpClient
+		const client = yield* Effect.context<HttpClient.HttpClient>()
 		// Sign-in and sign-out happen at Auth, whose cookie every app on its domain reads.
 		const signing = Array.flatMap(Option.toArray(issuer), origin => [
 			route.public(
@@ -169,40 +197,7 @@ export const layerRoutes = layerHttp(
 					)
 				)
 			),
-			route.public(
-				'POST',
-				SIGN_OUT_PATH,
-				Effect.gen(function* () {
-					const request = yield* HttpServerRequest.HttpServerRequest
-					if (request.headers['origin'] !== origins.app.origin) {
-						return HttpServerResponse.text('Invalid sign-out origin; no changes committed', {status: 403})
-					}
-					const target = new URL('/sign-out', origin)
-					target.search = new URLSearchParams({
-						next: new URL(request.url, origins.app.origin).searchParams.get('next') ?? origins.app.origin
-					}).toString()
-					const result = yield* client
-						.post(target.href, {headers: {cookie: request.headers['cookie'] ?? '', origin: new URL(origin).origin}})
-						.pipe(
-							Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-							Effect.timeout('10 seconds'),
-							Effect.result
-						)
-					if (Result.isFailure(result)) {
-						yield* Effect.logWarning('Auth did not confirm sign-out')
-						return HttpServerResponse.text('Auth sign-out was not confirmed; the shared session may remain', {
-							status: 503
-						})
-					}
-
-					if (!isSignOutConfirmed(result.success.status)) return HttpServerResponse.empty({status: 503})
-					// Fetch masks redirects, including their status. The proxy has seen Auth's answer and can attest to it.
-					return HttpServerResponse.mergeCookies(
-						HttpServerResponse.empty({headers: {'cache-control': 'no-store'}, status: 204}),
-						result.success.cookies
-					)
-				})
-			)
+			route.public('POST', SIGN_OUT_PATH, Effect.provideContext(signOutAtAuth(origin, origins.app.origin), client))
 		])
 		return [
 			...(yield* iphoneUpdateRoutes(origins.app.origin)),

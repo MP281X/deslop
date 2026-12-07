@@ -3,10 +3,12 @@ import {NodeHttpClient} from '@effect/platform-node'
 import type {Duration} from 'effect'
 import {Array, ByteSize, Context, Effect, Function, Option, Random, Redacted, Schema, Stream, pipe} from 'effect'
 
-import {HttpClient} from 'effect/http'
+import {HttpClient, HttpClientRequest} from 'effect/http'
 import type {HttpClientResponse} from 'effect/http'
 import type {Dns} from 'effect/net'
 import {NetAddress} from 'effect/net'
+
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {sourceSpanAttributes} from './telemetry.ts'
 
@@ -73,14 +75,15 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 	const address = NetAddress.formatIp(yield* publicAddress(url))
 	const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
 	const proxy = Option.map(yield* Exit, sticky(session))
-	return yield* HttpClient.get(url, {
-		headers: {
-			accept: 'text/html,application/json,image/*',
-			'accept-language': 'en-US,en;q=0.9',
-			'user-agent': 'Mozilla/5.0 (compatible; DeslopNotes/1.0)'
-		}
-	}).pipe(
-		Effect.flatMap(response =>
+	return yield* fetchDecoded(
+		HttpClientRequest.get(url, {
+			headers: {
+				accept: 'text/html,application/json,image/*',
+				'accept-language': 'en-US,en;q=0.9',
+				'user-agent': 'Mozilla/5.0 (compatible; DeslopNotes/1.0)'
+			}
+		}),
+		response =>
 			read(response).pipe(
 				Effect.when(Effect.succeed(response.status === 200)),
 				Effect.map(body => ({
@@ -89,8 +92,9 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 					status: response.status,
 					type: response.headers['content-type'] ?? ''
 				}))
-			)
-		),
+			),
+		'15 seconds'
+	).pipe(
 		// Each request owns an agent pinned to its checked address or its proxy.
 		Effect.provideServiceEffect(
 			HttpClient.HttpClient,

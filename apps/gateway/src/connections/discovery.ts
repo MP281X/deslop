@@ -5,6 +5,7 @@ import {FetchHttpClient, Headers, HttpClient, HttpClientRequest} from 'effect/ht
 
 import {Auth} from '@deslop/runtime/server/auth'
 import {AuthError, AuthReason, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import type {Connection, ConnectionTarget} from './contract.ts'
 import {serverIcons} from './metadata.ts'
@@ -18,11 +19,7 @@ export const makeDiscovery = Effect.gen(function* () {
 	const auth = yield* Auth
 	const upstreams = yield* Upstreams
 	const fetch = yield* FetchHttpClient.Fetch
-	const probe = pipe(
-		yield* HttpClient.HttpClient,
-		HttpClient.withScope,
-		HttpClient.transformResponse(Effect.provideService(HttpClient.TracerPropagationEnabled, false))
-	)
+	const http = yield* Effect.context<HttpClient.HttpClient>()
 
 	const available = Effect.fnUntraced(function* (
 		initial: ConnectionTarget,
@@ -63,7 +60,7 @@ export const makeDiscovery = Effect.gen(function* () {
 			: Effect.succeed(Headers.empty)
 
 		if (own) return yield* available(initial, access, {own})
-		const advertised = yield* pipe(
+		const request = yield* pipe(
 			HttpClientRequest.post(initial.url, {
 				headers: {accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18'}
 			}),
@@ -72,11 +69,12 @@ export const makeDiscovery = Effect.gen(function* () {
 				jsonrpc: '2.0',
 				method: 'tools/list',
 				params: {}
-			}),
-			Effect.flatMap(request => probe.execute(request)),
-			Effect.map(challenge),
-			// Only the advertised challenge matters, even on a non-success status. Close before discovery.
-			Effect.scoped
+			})
+		)
+		// Only the advertised challenge matters, even on a non-success status; the body is released unread before discovery.
+		const advertised = yield* fetchDecoded(request, response => Effect.succeed(challenge(response)), '20 seconds').pipe(
+			Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+			Effect.provideContext(http)
 		)
 		const discovery = yield* discoverProvider(fetch, initial.url, advertised)
 		const resourceMetadata = Option.fromUndefinedOr(discovery.resourceMetadata)

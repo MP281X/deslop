@@ -16,7 +16,8 @@ import {
 } from 'effect'
 
 import {validateAuthorizationResponseIssuer} from '@modelcontextprotocol/client'
-import {FetchHttpClient, HttpClient} from 'effect/http'
+import {FetchHttpClient} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 
 import type {Admin, UserId} from '@deslop/runtime/shared/auth'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
@@ -175,7 +176,7 @@ export class Grants extends Context.Service<
 		}
 		const tokens = yield* makeTokens
 		const fetch = yield* FetchHttpClient.Fetch
-		const http = HttpClient.withScope(HttpClient.filterStatusOk(yield* HttpClient.HttpClient))
+		const http = yield* Effect.context<HttpClient.HttpClient>()
 		const browser = yield* makeFlow
 		const expired = AuthError.make({
 			cause: Option.none(),
@@ -248,7 +249,10 @@ export class Grants extends Context.Service<
 					const started = yield* Effect.gen(function* () {
 						const metadata = yield* currentMetadata(fetch, oauth.issuer)
 						// Each connection registers anew and keeps its grant until the new client has tokens.
-						const client = yield* registration(metadata, http, clientInfo, `${callback}/${params.id}`)
+						const client = yield* Effect.provideContext(
+							registration(metadata, clientInfo, `${callback}/${params.id}`),
+							http
+						)
 						const authorization = yield* startFlow(metadata, {
 							clientId: clientIdOf(client),
 							redirectUrl: Match.valueTags(client, {

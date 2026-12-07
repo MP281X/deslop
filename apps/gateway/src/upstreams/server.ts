@@ -110,6 +110,7 @@ function negotiate<A, B, E, R, R2>(
 }
 
 const makeConnector = Effect.gen(function* () {
+	// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- the MCP client streams its own transport, bounded by maxMessageBytes
 	const http = HttpClient.mapRequestEffect(yield* HttpClient.HttpClient, request =>
 		Effect.map(accessHeaders, access => HttpClientRequest.setHeaders(request, access))
 	)

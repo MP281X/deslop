@@ -1,10 +1,10 @@
 import {Brand, Cache, Context, Effect, Exit, Function, Layer, Option, Result, Schema, pipe} from 'effect'
 import type {Tracer} from 'effect'
 
+import type {HttpClient} from 'effect/http'
 import {
 	Cookies,
 	Headers,
-	HttpClient,
 	HttpClientRequest,
 	HttpClientResponse,
 	HttpMiddleware,
@@ -37,6 +37,7 @@ import {
 	UserId
 } from '#shared/auth.ts'
 import type {Admin, IdentifyPurpose, User} from '#shared/auth.ts'
+import {fetchDecoded} from '#shared/fetch.ts'
 import {Account} from '#shared/schema.ts'
 
 const ADMIN_ONLY = 'Only an admin may perform this action'
@@ -150,35 +151,32 @@ export class Auth extends Context.Service<
 			const issuer = domain.value.auth
 			return Layer.effectContext(
 				Effect.gen(function* () {
-					const client = yield* HttpClient.HttpClient
-					const identify = Effect.fnUntraced(
-						function* (body: string) {
-							const response = yield* pipe(
-								HttpClientRequest.post(new URL(IDENTIFY_PATH, issuer).href),
-								HttpClientRequest.bodyText(body, 'application/json'),
-								client.execute
-							)
-							if (response.status === 401 || response.status === 403) {
-								const message = Option.getOrElse(
-									yield* Effect.option(response.text),
-									Function.constant('Sign in first')
-								)
-								if (response.status === 403) {
-									return yield* AuthError.make({
-										cause: Option.none(),
-										message,
-										reason: AuthReason.cases.Refused.make({})
-									})
-								}
-								return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.SignIn.make({})})
+					const client = yield* Effect.context<HttpClient.HttpClient>()
+					const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+						if (response.status === 401 || response.status === 403) {
+							const message = Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
+							if (response.status === 403) {
+								return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Refused.make({})})
 							}
-							return yield* HttpClientResponse.schemaBodyJson(Account)(
-								yield* HttpClientResponse.filterStatusOk(response)
-							)
-						},
-						// Only Auth's 401 or 403 refuses a caller.
-						outageUnlessRefused('The authorization service is temporarily unavailable')
-					)
+							return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.SignIn.make({})})
+						}
+						return yield* HttpClientResponse.schemaBodyJson(Account)(yield* HttpClientResponse.filterStatusOk(response))
+					})
+					function identify(body: string) {
+						return fetchDecoded(
+							HttpClientRequest.bodyText(
+								HttpClientRequest.post(new URL(IDENTIFY_PATH, issuer).href),
+								body,
+								'application/json'
+							),
+							read,
+							'10 seconds'
+						).pipe(
+							Effect.provideContext(client),
+							// Only Auth's 401 or 403 refuses a caller.
+							outageUnlessRefused('The authorization service is temporarily unavailable')
+						)
+					}
 					// A refusal is asked again at once, so a sign-in shows on the next request.
 					const answers = yield* Cache.makeWith(identify, {
 						capacity: 1024,
