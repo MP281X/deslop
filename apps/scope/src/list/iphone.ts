@@ -223,25 +223,27 @@ export function NativeWorkspace(
 					state: listState(screen),
 					title: runs ? '' : 'Scope',
 					toolbar: screen.toolbar,
-					// The range under the title, then the operation's heading or the directory's controls.
+					// The range under the title, then the operation's heading or the directory's controls. Search results leave the range out, as Stash's do, so the first result stands clear of the field over the keyboard.
 					top: system
 						.Column<never>()
 						.key('top')
 						.prop('alignment', 'leading')
 						.prop('spacing', 12)
 						.children(
-							rangePicker<never>(system, {
-								choose: (el, event, idOf) =>
-									screen.toolbar.choose(el, event, payload =>
-										pipe(
-											idOf(payload),
-											Option.filter(Schema.is(TimeFrame)),
-											Option.map(id => `range:${id}`)
-										)
-									),
-								ranges: TimeFrame.literals,
-								selected: screen.range
-							}),
+							runs || query === ''
+								? rangePicker<never>(system, {
+										choose: (el, event, idOf) =>
+											screen.toolbar.choose(el, event, payload =>
+												pipe(
+													idOf(payload),
+													Option.filter(Schema.is(TimeFrame)),
+													Option.map(id => `range:${id}`)
+												)
+											),
+										ranges: TimeFrame.literals,
+										selected: screen.range
+									})
+								: undefined,
 							runs
 								? Option.getOrUndefined(Option.map(screen.operationHeading, heading => runsHeading(surface, heading)))
 								: directoryTop(surface, screen)
