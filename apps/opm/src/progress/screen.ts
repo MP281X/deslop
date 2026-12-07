@@ -10,6 +10,21 @@ import {amendPlace, pendingPlaces} from '#chapters/shared.ts'
 import type {Places, Progress} from '#chapters/shared.ts'
 import type {chapterSnapshot} from '#offline/screen.ts'
 
+// The versions each chapter was opened at and last saved over, for the reader's current sign-in.
+type Chain = {
+	generation: number
+	versions: HashMap.HashMap<ChapterKey, {opened: ProgressVersion; saved: ProgressVersion}>
+}
+
+// A turn builds on the version this reader last saved over the one it opened, else on the one it opened; a new sign-in starts the chain again.
+function baseOf(chain: MutableRef.MutableRef<Chain>, generation: number, update: ReadingTurn) {
+	if (MutableRef.get(chain).generation !== generation) MutableRef.set(chain, {generation, versions: HashMap.empty()})
+	const point = Option.getOrUndefined(HashMap.get(MutableRef.get(chain).versions, keyOf(update.position)))
+	return point !== undefined && update.mark !== true && Equal.equals(point.opened, update.base)
+		? point.saved
+		: update.base
+}
+
 export function progressWrites<E extends {readonly message: string}, P>(
 	snapshot: Effect.Success<typeof chapterSnapshot>,
 	placesAtom: Atom.Writable<Places, Places>,
@@ -18,10 +33,7 @@ export function progressWrites<E extends {readonly message: string}, P>(
 ) {
 	const sequence = MutableRef.make(0)
 	const writePermit = Semaphore.makeUnsafe(1)
-	const chain = MutableRef.make({
-		generation: -1,
-		versions: HashMap.empty<ChapterKey, {opened: ProgressVersion; saved: ProgressVersion}>()
-	})
+	const chain = MutableRef.make<Chain>({generation: -1, versions: HashMap.empty()})
 
 	return Atom.keepAlive(
 		Atom.fn(
@@ -59,23 +71,15 @@ export function progressWrites<E extends {readonly message: string}, P>(
 				function amended(key: ChapterKey, problem: string, options: {readonly stale: boolean}) {
 					get.set(placesAtom, amendPlace(get(placesAtom), key, order, problem, options))
 				}
-				// A turn builds on the version this reader last saved over the one it opened, else on the one it opened.
-				function baseOf(key: ChapterKey, update: ReadingTurn) {
-					if (MutableRef.get(chain).generation !== request.generation) {
-						MutableRef.set(chain, {generation: request.generation, versions: HashMap.empty()})
-					}
-					const point = Option.getOrUndefined(HashMap.get(MutableRef.get(chain).versions, key))
-					return point !== undefined && update.mark !== true && Equal.equals(point.opened, update.base)
-						? point.saved
-						: update.base
-				}
 				yield* writePermit.withPermit(
 					Effect.forEach(
 						request.updates,
 						Effect.fnUntraced(function* (update) {
 							if (!active()) return
 							const key = keyOf(update.position)
-							const result = yield* Effect.exit(write(get, {...update, base: baseOf(key, update)}))
+							const result = yield* Effect.exit(
+								write(get, {...update, base: baseOf(chain, request.generation, update)})
+							)
 							if (Exit.isFailure(result) && isDeniedCause(result.cause)) {
 								if (active()) get.set(placesAtom, HashMap.empty())
 								snapshot.shell.recheck()
