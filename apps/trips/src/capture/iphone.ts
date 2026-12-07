@@ -16,7 +16,7 @@ export function bookingSheet(h: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: 
 		body: [
 			screen.pending &&
 				system.Progress<never>().key('adding').children(system.Text<never>().prop('text', 'Adding booking…')),
-			...Array.fromOption(Option.map(Option.fromUndefinedOr(screen.error), text => ui.notice(h, text))),
+			...Array.fromOption(Option.map(Option.fromUndefinedOr(screen.error), text => ui.notice(h, text, Option.none()))),
 			screen.copy(
 				system
 					.Button<never>()

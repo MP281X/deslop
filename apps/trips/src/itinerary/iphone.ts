@@ -108,7 +108,7 @@ export function section(host: PhoneHost, ui: PhoneUi, title: string, rows: reado
 }
 
 export function travelNotice(host: PhoneHost, ui: PhoneUi, screen: TripsScreen) {
-	return screen.travelFailed ? [ui.notice(host, 'Couldn’t refresh travel times', screen.reload)] : []
+	return screen.travelFailed ? [ui.notice(host, 'Couldn’t refresh travel times', Option.some(screen.reload))] : []
 }
 
 // What the list shows: the next step large on a narrow list, a section for each trip and for the past, and the way to the airport; on the open Duo a section for each day.

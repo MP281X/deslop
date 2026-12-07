@@ -34,13 +34,12 @@ function fixture() {
 			}),
 		revision: (classify, save) =>
 			Effect.sync(() => {
-				if (save !== undefined) MutableRef.set(answered, save)
+				Option.map(save, saved => MutableRef.set(answered, saved))
 				const current = MutableRef.get(id)
-				const type = Option.getOrUndefined(MutableRef.get(kind))
 				return {
 					answered: current === MutableRef.get(answered),
 					id: current,
-					...(classify && type !== undefined && {kind: type})
+					kind: Option.filter(MutableRef.get(kind), () => classify)
 				}
 			})
 	})

@@ -65,7 +65,7 @@ export function section(host: WebHost, ui: WebUi, title: string, rows: readonly 
 }
 
 export function travelNotice(host: WebHost, ui: WebUi, screen: TripsScreen) {
-	return screen.travelFailed ? [ui.notice(host, 'Couldn’t refresh travel times', screen.reload)] : []
+	return screen.travelFailed ? [ui.notice(host, 'Couldn’t refresh travel times', Option.some(screen.reload))] : []
 }
 
 // What the list shows: a section for each day, past flights last.

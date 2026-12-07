@@ -115,7 +115,16 @@ function boardRows(
 					? Option.some('Last known board · Not current')
 					: Option.liftPredicate('Couldn’t refresh flights', () => screen.stale)
 			),
-			line => hosted(h, system, components.notice(h, line, screen.local || screen.stale ? screen.reload : undefined))
+			line =>
+				hosted(
+					h,
+					system,
+					components.notice(
+						h,
+						line,
+						Option.liftPredicate(screen.reload, () => screen.local || screen.stale)
+					)
+				)
 		),
 		// A first read that failed keeps the rail and says so here, with Retry.
 		screen.failure !== undefined &&

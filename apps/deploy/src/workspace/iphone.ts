@@ -162,81 +162,89 @@ export function IPhoneWorkspace(
 	const unread =
 		phone.selection.id === undefined ? undefined : {heading, state: read, toolbar: {...toolbar, actions: detailRanges}}
 
-	return workspace(h, drawing, phone, {
-		detail:
-			read.state === 'loading' || read.state === 'failed'
-				? unread
-				: {
-						content: Option.match(Option.fromUndefinedOr(phone.detail), {
-							onNone: () => overview(h, phone, drawing),
-							onSome: app => appRows(h, phone, app, drawing, item => cover(system, scheme, item))
-						}),
-						heading: detailHeading,
-						state: pipe(
-							Option.fromUndefinedOr(phone.historyStatus),
-							Option.filter(status => status.retry),
-							Option.match({
-								onNone: () => ({state: 'ready'}) satisfies PaneRead,
-								onSome: status => ({retry: phone.retry, state: 'stale', text: status.text}) satisfies PaneRead
-							})
-						),
-						toolbar
-					},
-		list: {
-			leading: drawing.image(h, {pixel: true, size: 28, source: artwork.deploy}),
-			rows: Array.empty<PhoneLeaf>,
-			state: listRead(phone),
-			title: 'Deploy',
-			toolbar: Option.match(Option.fromUndefinedOr(phone.signOutAccount), {
-				onNone: () => ({actions: [], choose: phone.choose}),
-				onSome: account => {
-					const signOut = phone.accountSignOut
-					return {
-						actions: [
-							{
-								id: 'options',
-								label: 'Deploy controls',
-								menu: [
-									...(Predicate.isString(account) ? [{disabled: true, id: 'account', label: `@${account}`}] : []),
-									{
-										disabled: signOut.pending,
-										id: 'sign-out',
-										label: 'Sign out',
-										symbol: 'rectangle.portrait.and.arrow.right'
-									}
-								],
-								symbol: 'line.3.horizontal.decrease'
-							}
-						],
-						choose: (el, event, idOf) =>
-							signOut.press(phone.choose(el, event, idOf), event, payload => Option.contains(idOf(payload), 'sign-out'))
-					} satisfies ToolbarOptions
-				}
-			}),
-			top: workerTiles(h, phone, drawing)
-		},
-		resizeList: {detailMinimum: 320, label: 'Resize Deploy list', minimum: 248},
-		sheet: Option.getOrUndefined(
-			pipe(
-				Option.fromUndefinedOr(phone.dialog),
-				Option.filter(dialog => dialog.open),
-				Option.map(dialog => {
-					const common = {
-						dismiss: phone.dismiss,
-						label: dialog.label,
-						open: true,
-						pending: dialog.pending,
-						toolbar: {actions: dialog.toolbar, choose: phone.choose}
-					} satisfies SheetCommon
-					if (Predicate.isTagged(dialog, 'Expose')) {
-						return exposeSheetOptions(phone, system, dialog, {
-							...common,
-							toolbar: {...common.toolbar, actions: Array.filter(dialog.toolbar, action => action.id !== 'reach')}
-						})
+	return workspace(
+		h,
+		drawing,
+		phone,
+		{
+			detail:
+				read.state === 'loading' || read.state === 'failed'
+					? unread
+					: {
+							content: Option.match(Option.fromUndefinedOr(phone.detail), {
+								onNone: () => overview(h, phone, drawing),
+								onSome: app => appRows(h, phone, app, drawing, item => cover(system, scheme, item))
+							}),
+							heading: detailHeading,
+							state: pipe(
+								Option.fromUndefinedOr(phone.historyStatus),
+								Option.filter(status => status.retry),
+								Option.match({
+									onNone: () => ({state: 'ready'}) satisfies PaneRead,
+									onSome: status => ({retry: phone.retry, state: 'stale', text: status.text}) satisfies PaneRead
+								})
+							),
+							toolbar
+						},
+			list: {
+				leading: drawing.image(h, {pixel: true, size: 28, source: artwork.deploy}),
+				rows: Array.empty<PhoneLeaf>,
+				state: listRead(phone),
+				title: 'Deploy',
+				toolbar: Option.match(Option.fromUndefinedOr(phone.signOutAccount), {
+					onNone: () => ({actions: [], choose: phone.choose}),
+					onSome: account => {
+						const signOut = phone.accountSignOut
+						return {
+							actions: [
+								{
+									id: 'options',
+									label: 'Deploy controls',
+									menu: [
+										...(Predicate.isString(account) ? [{disabled: true, id: 'account', label: `@${account}`}] : []),
+										{
+											disabled: signOut.pending,
+											id: 'sign-out',
+											label: 'Sign out',
+											symbol: 'rectangle.portrait.and.arrow.right'
+										}
+									],
+									symbol: 'line.3.horizontal.decrease'
+								}
+							],
+							choose: (el, event, idOf) =>
+								signOut.press(phone.choose(el, event, idOf), event, payload =>
+									Option.contains(idOf(payload), 'sign-out')
+								)
+						} satisfies ToolbarOptions
 					}
-					return actionSheet(h, drawing, system, dialog, common)
-				})
+				}),
+				top: workerTiles(h, phone, drawing)
+			},
+			resizeList: {detailMinimum: 320, label: 'Resize Deploy list', minimum: 248},
+			sheet: Option.getOrUndefined(
+				pipe(
+					Option.fromUndefinedOr(phone.dialog),
+					Option.filter(dialog => dialog.open),
+					Option.map(dialog => {
+						const common = {
+							dismiss: phone.dismiss,
+							label: dialog.label,
+							open: true,
+							pending: dialog.pending,
+							toolbar: {actions: dialog.toolbar, choose: phone.choose}
+						} satisfies SheetCommon
+						if (Predicate.isTagged(dialog, 'Expose')) {
+							return exposeSheetOptions(phone, system, dialog, {
+								...common,
+								toolbar: {...common.toolbar, actions: Array.filter(dialog.toolbar, action => action.id !== 'reach')}
+							})
+						}
+						return actionSheet(h, drawing, system, dialog, common)
+					})
+				)
 			)
-		)
-	})
+		},
+		Option.none()
+	)
 }

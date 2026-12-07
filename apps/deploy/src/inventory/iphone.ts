@@ -115,7 +115,7 @@ export function inventoryRows(
 	]
 	if (Array.isReadonlyArrayEmpty(screen.list)) {
 		if (screen.machine !== undefined) return rows
-		return [...rows, ui.notice(host, screen.searching === true ? 'No matches' : 'No apps')]
+		return [...rows, ui.notice(host, screen.searching === true ? 'No matches' : 'No apps', Option.none())]
 	}
 	return rows
 }
@@ -160,6 +160,6 @@ export function actionSheet(
 		...common,
 		actions: ui.view(host, {}, []),
 		body: ui.paragraph(host, dialog.text, true),
-		height: ui.regularSheetHeight
+		height: Option.getOrUndefined(ui.regularSheetHeight)
 	}
 }
