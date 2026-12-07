@@ -20,7 +20,7 @@ const HTTP_STAND_INS = [
 	'UrlParams'
 ]
 const RPC_STAND_INS = ['RpcClient', 'RpcClientError', 'RpcSerialization']
-const PROCESS_STAND_INS = ['ChildProcessSpawner']
+const PROCESS_STAND_INS = ['ChildProcess', 'ChildProcessSpawner']
 const RUNNER = /^(?:@effect\/vitest|vitest|@vitest\/[^/]+|vite-plus\/test)(?:\/|$)/u
 
 function outside(source: string, names: string[]) {

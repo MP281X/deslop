@@ -185,7 +185,7 @@ function functionBinding(node: ESTree.Function | ESTree.ArrowFunctionExpression)
 function namedStep(context: Context, node: ESTree.Function | ESTree.ArrowFunctionExpression, binding: ESTree.Node) {
 	const declaration = binding.type === 'VariableDeclarator' ? binding.parent : binding
 	return (
-		declaration?.parent?.type === 'Program' &&
+		declaration.parent?.type === 'Program' &&
 		node.body !== null &&
 		containsNode({
 			context,
