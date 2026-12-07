@@ -342,11 +342,11 @@ export function detailState(options: {defaultId?: string | undefined; detail?: u
 export function readChildren<Leaf>(
 	state: PaneRead,
 	content: () => Option.Option<PaneContent<Leaf>>,
-	draw: {notice: (stale: Stale) => Leaf; skeleton: () => Leaf},
+	draw: {failed: (failed: Stale) => Leaf; notice: (stale: Stale) => Leaf; skeleton: () => Leaf},
 	empty: Option.Option<PaneContent<Leaf>>
 ) {
 	if (state.state === 'loading') return [draw.skeleton()]
-	if (state.state === 'failed') return [draw.notice(state)]
+	if (state.state === 'failed') return [draw.failed(state)]
 	if (state.state === 'stale') return [draw.notice(state), ...paneChildren(content())]
 	return paneChildren(Option.orElse(content(), () => empty))
 }

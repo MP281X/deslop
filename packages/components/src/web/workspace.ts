@@ -104,7 +104,11 @@ export function read<M, R>(
 	return readChildren(
 		state,
 		content,
-		{notice: value => Notice(h, value.text, Option.some(value.retry)), skeleton},
+		{
+			failed: value => Notice(h, value.text, Option.some(value.retry)),
+			notice: value => Notice(h, value.text, Option.some(value.retry)),
+			skeleton
+		},
 		empty
 	)
 }

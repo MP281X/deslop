@@ -10,6 +10,7 @@ import type {PaneLeaf} from '@deslop/components/model'
 import {nativeComponents} from '@deslop/components/native/components'
 import {systemRow} from '@deslop/components/native/expo-ui'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
+import {unavailable} from '@deslop/components/native/navigation'
 import {NO_SEPARATOR} from '@deslop/components/native/row-action'
 import {Row} from '@deslop/components/native/swipe'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -54,21 +55,14 @@ export function drawingOf(h: PhoneHost, scheme: Scheme, system: ExpoUi): Drawing
 					'globalEvent'
 				)
 			},
+			// A read the list couldn't make is Apple's empty-state view, with Retry when it can be read again.
 			notice: (_host, text, retry) =>
-				system
-					.Unavailable<never>()
-					.prop('title', text)
-					.prop('systemImage', 'exclamationmark.circle')
-					.children(
-						...Option.toArray(
-							Option.map(retry, press =>
-								system
-									.Slot<never>()
-									.prop('name', 'actions')
-									.children(press(system.Button<never>().prop('label', 'Retry'), 'buttonPress'))
-							)
-						)
-					),
+				unavailable(
+					system,
+					text,
+					Option.map(retry, press => ({label: 'Retry', press})),
+					'exclamationmark.triangle'
+				),
 			row: (host, entry) =>
 				systemRow(host, system, Row(host, entry, accent, scheme, Option.some('list'), Option.none()), entry, {
 					inList: true,
