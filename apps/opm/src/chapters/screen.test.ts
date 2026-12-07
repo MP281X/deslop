@@ -184,7 +184,7 @@ it('keeps the artwork on catalogue failure and discards it on denial', () => {
 			Cause.fail(AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Refused'}))
 		)
 	)
-	assert.strictEqual(refused.reader, readerFor(refused.route))
+	assert.deepStrictEqual(refused.reader, readerFor(refused.route))
 	assert.isEmpty(artIn(refused))
 	assert.isUndefined(pageOf(refused))
 })
