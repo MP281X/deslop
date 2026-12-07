@@ -15,7 +15,7 @@ type Branch = {dropped: ESTree.Node[]; text: string}
 type Target = {
 	dropped: ESTree.Node[]
 	options: ESTree.Node
-	replaced: {parent: ESTree.Node | null; range: [number, number]}
+	replaced: {parent: Option.Option<ESTree.Node>; range: [number, number]}
 	test: TernaryTest
 }
 
@@ -23,9 +23,9 @@ function unwrapped(node: ESTree.Node): ESTree.Node {
 	return Option.match(typeWrapped(node), {onNone: () => node, onSome: unwrapped})
 }
 
-function isBooleanMatch(context: Context, node: ESTree.Node | null) {
+function isBooleanMatch(context: Context, node: ESTree.Node) {
 	return (
-		node?.type === 'CallExpression' &&
+		node.type === 'CallExpression' &&
 		importedMember({context, importedName: 'Boolean', node: node.callee, propertyName: 'match'})
 	)
 }
@@ -36,7 +36,7 @@ function isMatchThunk(context: Context, node: ESTree.Node) {
 		node.type === 'ArrowFunctionExpression' &&
 		node.parent.type === 'Property' &&
 		node.parent.parent.type === 'ObjectExpression' &&
-		isBooleanMatch(context, node.parent.parent.parent)
+		Option.exists(Option.fromNullishOr(node.parent.parent.parent), parent => isBooleanMatch(context, parent))
 	)
 }
 
@@ -199,7 +199,12 @@ function matchTarget(context: Context, node: ESTree.CallExpression) {
 	const [first, second] = node.arguments
 	if (first === undefined || first.type === 'SpreadElement' || second?.type === 'SpreadElement') return Option.none()
 	if (second !== undefined) {
-		return Option.some<Target>({dropped: [], options: second, replaced: node, test: ternaryTest(context, first)})
+		return Option.some<Target>({
+			dropped: [],
+			options: second,
+			replaced: {parent: Option.fromNullishOr(node.parent), range: node.range},
+			test: ternaryTest(context, first)
+		})
 	}
 	if (node.parent.type !== 'CallExpression') return Option.none()
 	const piped = node.parent
@@ -214,7 +219,7 @@ function matchTarget(context: Context, node: ESTree.CallExpression) {
 		return Option.some<Target>({
 			dropped: [],
 			options: first,
-			replaced: {parent: piped, range: [subject.range[0], node.range[1]]},
+			replaced: {parent: Option.some(piped), range: [subject.range[0], node.range[1]]},
 			test: ternaryTest(context, subject)
 		})
 	}
@@ -223,7 +228,7 @@ function matchTarget(context: Context, node: ESTree.CallExpression) {
 		return Option.some<Target>({
 			dropped: [],
 			options: first,
-			replaced: piped,
+			replaced: {parent: Option.fromNullishOr(piped.parent), range: piped.range},
 			test: ternaryTest(context, piped.callee.object)
 		})
 	}
@@ -234,7 +239,7 @@ function matchTarget(context: Context, node: ESTree.CallExpression) {
 			({
 				dropped: piped.arguments.length === 2 ? [piped.callee] : [],
 				options: first,
-				replaced: piped,
+				replaced: {parent: Option.fromNullishOr(piped.parent), range: piped.range},
 				test
 			}) satisfies Target
 	)
@@ -250,7 +255,7 @@ function ternary(context: Context, node: ESTree.CallExpression) {
 		return Option.none()
 	}
 	return Option.flatMap(matchTarget(context, node), target => {
-		if (target.replaced.parent?.type === 'ExpressionStatement') return Option.none()
+		if (Option.exists(target.replaced.parent, parent => parent.type === 'ExpressionStatement')) return Option.none()
 		return Option.map(branches(context, target.options), choice => {
 			const whenTrue = target.test.swapped ? choice.onFalse.text : choice.onTrue.text
 			const whenFalse = target.test.swapped ? choice.onTrue.text : choice.onFalse.text

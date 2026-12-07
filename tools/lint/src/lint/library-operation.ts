@@ -128,9 +128,9 @@ function iterableRecord(context: Context, node: ESTree.Node) {
 	const input = node.arguments[0]
 	if (input?.type !== 'CallExpression') return []
 	if (unaryEntryMapper(context, input) && input.arguments.length === 2) {
-		return operation('Record.fromIterableWith', 'mapping entries before building a record', node, fixer =>
-			fixer.replaceText(node, `Record.fromIterableWith(${argumentsText(context, input)})`)
-		)
+		return operation('Record.fromIterableWith', 'mapping entries before building a record', node, {
+			fix: fixer => fixer.replaceText(node, `Record.fromIterableWith(${argumentsText(context, input)})`)
+		})
 	}
 	if (input.callee.type !== 'Identifier' || input.callee.name !== 'pipe') return []
 	return Option.match(Array.last(input.arguments), {
@@ -139,11 +139,13 @@ function iterableRecord(context: Context, node: ESTree.Node) {
 			if (mapper.type !== 'CallExpression' || mapper.arguments.length !== 1 || !unaryEntryMapper(context, mapper)) {
 				return []
 			}
-			return operation('Record.fromIterableWith', 'mapping entries before building a record', node, fixer => [
-				fixer.removeRange([node.range[0], input.range[0]]),
-				fixer.replaceText(mapper.callee, 'Record.fromIterableWith'),
-				fixer.removeRange([input.range[1], node.range[1]])
-			])
+			return operation('Record.fromIterableWith', 'mapping entries before building a record', node, {
+				fix: fixer => [
+					fixer.removeRange([node.range[0], input.range[0]]),
+					fixer.replaceText(mapper.callee, 'Record.fromIterableWith'),
+					fixer.removeRange([input.range[1], node.range[1]])
+				]
+			})
 		}
 	})
 }
@@ -169,7 +171,7 @@ export const libraryOperation = defineRule({
 				Array.findFirst(shape => Array.head(shape(context, node))),
 				Option.map(match =>
 					context.report({
-						...Option.match(Option.fromUndefinedOr(match.fix), {onNone: () => ({}), onSome: fix => ({fix})}),
+						...Option.match(match.fix, {onNone: () => ({}), onSome: fix => ({fix})}),
 						message: `Use ${match.call} instead of ${match.shape}.`,
 						node: match.node
 					})

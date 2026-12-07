@@ -217,7 +217,7 @@ export function inlineFixes(input: Inlined) {
 	const declaration = functionStatement(input.node)
 	if (
 		declaration === null ||
-		isExport(declaration.parent) ||
+		Option.exists(Option.fromNullishOr(declaration.parent), isExport) ||
 		(declaration.type === 'VariableDeclaration' && declaration.declarations.length !== 1) ||
 		input.node.typeParameters !== null ||
 		!Array.every(input.node.params, parameter => parameter.type === 'Identifier' && !isOptional(parameter)) ||

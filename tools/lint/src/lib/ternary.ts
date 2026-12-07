@@ -70,10 +70,15 @@ export function ternaryTest(context: Context, node: ESTree.Node) {
 }
 
 // Choosing true or false is the test itself, which no-unneeded-ternary asks for.
-export function ternaryText(input: {parent: ESTree.Node | null; test: string; whenFalse: string; whenTrue: string}) {
+export function ternaryText(input: {
+	parent: Option.Option<ESTree.Node>
+	test: string
+	whenFalse: string
+	whenTrue: string
+}) {
 	if (input.whenTrue === 'true' && input.whenFalse === 'false') return input.test
 	if (input.whenTrue === 'false' && input.whenFalse === 'true') return `!(${input.test})`
 	return wrap(`${input.test} ? ${input.whenTrue} : ${input.whenFalse}`, {
-		tight: Option.exists(Option.fromNullishOr(input.parent), parent => Array.contains(OPEN_PARENTS, parent.type))
+		tight: Option.exists(input.parent, parent => Array.contains(OPEN_PARENTS, parent.type))
 	})
 }

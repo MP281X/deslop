@@ -24,8 +24,8 @@ export const REPEATING = [
 	'WhileStatement'
 ]
 
-export function isExport(node: ESTree.Node | null) {
-	return node?.type === 'ExportNamedDeclaration' || node?.type === 'ExportDefaultDeclaration'
+export function isExport(node: ESTree.Node) {
+	return node.type === 'ExportNamedDeclaration' || node.type === 'ExportDefaultDeclaration'
 }
 
 export function constantFunction(input: {context: Context; node: ESTree.Function | ESTree.ArrowFunctionExpression}) {
@@ -35,7 +35,8 @@ export function constantFunction(input: {context: Context; node: ESTree.Function
 		Array.isArrayNonEmpty(input.node.params) ||
 		Predicate.isNotNullish(input.node.typeParameters) ||
 		isExport(input.node.parent) ||
-		(input.node.parent.type === 'VariableDeclarator' && isExport(input.node.parent.parent.parent)) ||
+		(input.node.parent.type === 'VariableDeclarator' &&
+			Option.exists(Option.fromNullishOr(input.node.parent.parent.parent), isExport)) ||
 		(input.node.type !== 'FunctionDeclaration' &&
 			!(
 				input.node.parent.type === 'VariableDeclarator' &&
@@ -183,7 +184,7 @@ function unexportedBindingName(node: ESTree.Function | ESTree.ArrowFunctionExpre
 		node.parent.type === 'VariableDeclarator' &&
 		node.parent.id.type === 'Identifier' &&
 		node.parent.id.typeAnnotation === null &&
-		!isExport(node.parent.parent.parent)
+		!Option.exists(Option.fromNullishOr(node.parent.parent.parent), isExport)
 	) {
 		return Option.some(node.parent.id.name)
 	}

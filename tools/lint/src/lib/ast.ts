@@ -9,16 +9,16 @@ export function inert(token: Token) {
 	return token.type === 'Punctuator' && Array.contains(['(', ',', ':', '=', '[', '{'], token.value)
 }
 
-export function variableFromScope(input: {name: string; scope: Scope | null}): Option.Option<Variable> {
-	if (input.scope === null) return Option.none()
-	const scope = input.scope
-	return Option.orElse(Option.fromNullishOr(scope.set.get(input.name)), () =>
-		variableFromScope({name: input.name, scope: scope.upper})
+export function variableFromScope(input: {name: string; scope: Scope}): Option.Option<Variable> {
+	return Option.orElse(Option.fromNullishOr(input.scope.set.get(input.name)), () =>
+		Option.flatMap(Option.fromNullishOr(input.scope.upper), upper =>
+			variableFromScope({name: input.name, scope: upper})
+		)
 	)
 }
 
 // A name the code declares or reads; a built-in global such as Option that the file never reads is free to take.
-export function boundVariable(input: {name: string; scope: Scope | null}) {
+export function boundVariable(input: {name: string; scope: Scope}) {
 	return Option.filter(
 		variableFromScope(input),
 		variable => Array.isArrayNonEmpty(variable.defs) || Array.isArrayNonEmpty(variable.references)
