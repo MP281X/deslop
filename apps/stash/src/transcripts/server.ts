@@ -9,6 +9,7 @@ import {
 	Layer,
 	Option,
 	Path,
+	Ref,
 	Result,
 	Schema,
 	String,
@@ -162,6 +163,28 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			)
 		})
 
+		// Its listed caption tracks in turn: the first transcript, and whether a track was listed but could not be had.
+		const readCaptions = Effect.fnUntraced(function* (budget: MediaBudget, link: string, media: MediaMetadata) {
+			const missed = yield* Ref.make(false)
+			for (const track of captionTracks(media)) {
+				// A broken authored track must not hide a working automatic or alternate-language track.
+				const captioned = yield* fetchCaptions(budget, link, track).pipe(Effect.scoped, Effect.result)
+				if (Result.isFailure(captioned)) {
+					yield* Ref.set(missed, true)
+					yield* Effect.logWarning('Caption track failed; trying another track or audio', captioned.failure)
+				} else {
+					if (captioned.success.kind === 'ready') {
+						return {missed: false, text: Option.some(captioned.success.transcript)}
+					}
+					if (captioned.success.kind === 'blocked') {
+						yield* Ref.set(missed, true)
+						break
+					}
+				}
+			}
+			return {missed: yield* Ref.get(missed), text: Option.none<string>()}
+		})
+
 		const transcribe = Effect.fnUntraced(function* (
 			budget: MediaBudget,
 			userId: UserId,
@@ -171,18 +194,8 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			progress: TranscriptionProgress
 		) {
 			const work = yield* tools.workspace(budget, 'deslop-media-')
-			for (const track of captionTracks(media)) {
-				// A broken authored track must not hide a working automatic or alternate-language track.
-				const captioned = yield* fetchCaptions(budget, link, track).pipe(Effect.scoped, Effect.result)
-				if (Result.isFailure(captioned)) {
-					yield* Effect.logWarning('Caption track failed; trying another track or audio', captioned.failure)
-				} else {
-					if (captioned.success.kind === 'ready') {
-						return {complete: true, text: Option.some(captioned.success.transcript)}
-					}
-					if (captioned.success.kind === 'blocked') break
-				}
-			}
+			const captions = yield* readCaptions(budget, link, media)
+			if (Option.isSome(captions.text)) return {complete: true, text: captions.text}
 			if (Option.exists(media.duration, seconds => Duration.isGreaterThan(seconds, MAX_TRANSCRIPTION_DURATION))) {
 				yield* Effect.logInfo('No captions, and the audio is too long to transcribe')
 				return NO_SPEECH
@@ -197,7 +210,16 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				yield* Effect.logInfo('No captions, and the audio is too long or of unknown length to transcribe')
 				return NO_SPEECH
 			}
-			return yield* listen(budget, userId, {file: audio, progress, seconds})
+			const heard = yield* listen(budget, userId, {file: audio, progress, seconds})
+			// A listed caption track proves someone speaks, so silence after a failed or blocked download is not confirmed.
+			if (captions.missed && Option.isNone(heard.text)) {
+				return yield* MediaError.make({
+					cause: Option.none(),
+					message: 'Captions exist but could not be downloaded, and no speech was heard.',
+					reason: Option.none()
+				})
+			}
+			return heard
 		})
 
 		return {
