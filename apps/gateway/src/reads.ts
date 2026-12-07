@@ -66,7 +66,7 @@ export function homeRoute(route: GatewayRoute) {
 // Returning from the list to the home goes back in history when the home is the page before it.
 export const navigation = workspaceNavigation(
 	GatewayRoute,
-	routeDepth,
+	route => Option.fromUndefinedOr(routeDepth(route)),
 	(previous, target) => routeDepth(previous) === 0 && periodOf(previous) === periodOf(target)
 )
 

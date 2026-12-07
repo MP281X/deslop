@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
 import {deleteItem} from '@deslop/components/components'
-import type {ToolbarAction} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
 import {slide} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -306,9 +306,9 @@ export const update = {
 		)
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>
 
-type ToolbarItem<M> = {action: ToolbarAction; messages: readonly {id: string; onPress: M}[]}
+type ToolbarItem<M> = {action: ToolbarActionOptions; messages: readonly {id: string; onPress: M}[]}
 
-export function toolbarButton<M>(action: ToolbarAction, onPress: M) {
+export function toolbarButton<M>(action: ToolbarActionOptions, onPress: M) {
 	return {action, messages: [{id: action.id, onPress}]} satisfies ToolbarItem<M>
 }
 

@@ -74,7 +74,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 								{checked: !filter.logs, id: 'operations', label: 'Operations'},
 								{checked: filter.logs, id: 'logs', label: 'Logs'}
 							],
-							(el, event, idOf) => filter.changeMode(el, event, idOf(undefined) === 'logs')
+							(el, event, idOf) => filter.changeMode(el, event, Option.contains(idOf(undefined), 'logs'))
 						),
 						appFilter(host, screen)
 					],

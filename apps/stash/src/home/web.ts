@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -41,7 +41,7 @@ export function Header(h: WebHost, screen: StashScreen, options: {figures: reado
 	return HardHeader(h, {
 		figures: options.figures,
 		leading: screen.toolbar
-			.choose(h.button.attr('type', 'button'), 'click', Function.constant('home'))
+			.choose(h.button.attr('type', 'button'), 'click', () => Option.some('home'))
 			.attr('aria-label', 'Stash home')
 			.children(h.img.attrs({alt: '', 'data-pixel': '', src: mark}), h.span.children('Stash')),
 		...(options.home && {
@@ -109,8 +109,8 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 		return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load Stash'})
 	}
 	const notices = [
-		...Option.toArray(Option.map(Option.fromUndefinedOr(screen.problem), text => Notice(h, text))),
-		screen.stale && Notice(h, 'Couldn’t refresh Stash', screen.retry)
+		...Option.toArray(Option.map(Option.fromUndefinedOr(screen.problem), text => Notice(h, text, Option.none()))),
+		screen.stale && Notice(h, 'Couldn’t refresh Stash', Option.some(screen.retry))
 	]
 	if (screen.home.results !== undefined) {
 		return BoardPage(h, header, [

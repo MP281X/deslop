@@ -1,4 +1,4 @@
-import {Function, Option} from 'effect'
+import {Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -6,7 +6,7 @@ import type {ToolbarOptions} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {HardHeader} from '@deslop/components/web/header'
 import {ListDetail} from '@deslop/components/web/list-detail'
-import type {HeaderCells} from '@deslop/components/web/workspace'
+import type {HeaderCellsOptions} from '@deslop/components/web/workspace'
 
 import type {AuthScreen} from '#app'
 
@@ -19,13 +19,13 @@ import {EndingSheet, ui} from '#sessions/web.ts'
 import type {WebHost, WebLeaf} from '#sessions/web.ts'
 
 // The one hard header of every screen but the home: Auth's mark, the way back to the home once someone is in, what the screen holds, and the account's menu with Sign out where it is allowed.
-function Header(h: WebHost, toolbar?: ToolbarOptions, cells?: HeaderCells<View.Input<never>>) {
+function Header(h: WebHost, toolbar?: ToolbarOptions, cells?: HeaderCellsOptions<View.Input<never>>) {
 	const mark = h.button.attr('type', 'button').attr('aria-label', 'Requests')
 	return HardHeader(h, {
 		figures: [],
 		leading: Option.match(Option.fromUndefinedOr(toolbar), {
 			onNone: () => mark.disabled(true),
-			onSome: options => options.choose(mark, 'click', Function.constant('requests'))
+			onSome: options => options.choose(mark, 'click', () => Option.some('requests'))
 		}).children(h.img.attrs({alt: '', 'data-pixel': '', src: marks.auth}), h.span.children('Auth')),
 		returnsHome: true,
 		...(cells !== undefined && {search: cells.search, toggle: cells.toggle}),

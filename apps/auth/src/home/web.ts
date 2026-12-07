@@ -2,6 +2,7 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
+import type {Press} from '@deslop/components/model'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
 import {Notice} from '@deslop/components/web/controls'
@@ -66,10 +67,10 @@ export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 		Notice(
 			h,
 			notice.text,
-			Option.match(Option.fromUndefinedOr(notice.retry), {
-				onNone: Function.constUndefined,
-				onSome: target => (el, event) => screen.reload(el, event, target)
-			})
+			Option.map(
+				Option.fromUndefinedOr(notice.retry),
+				target => ((el, event) => screen.reload(el, event, target)) satisfies Press
+			)
 		)
 	)
 	if (board === undefined) {

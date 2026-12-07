@@ -3,7 +3,6 @@ import {Array, Option} from 'effect'
 import type {View} from 'effect/ui'
 
 import {destructiveConfirmation, sectionRows} from '@deslop/components/components'
-import type {Absent} from '@deslop/components/model'
 import {Icon} from '@deslop/components/web'
 import {RosterAvatar} from '@deslop/components/web/roster'
 import {UserId} from '@deslop/runtime/shared/auth'
@@ -94,7 +93,7 @@ export function PersonContent(h: WebHost, screen: ListedScreen, detail: Detail) 
 }
 
 // A person's picture, name and line above everything else of theirs.
-export function PersonHeading(h: WebHost, person: AuthRow | Absent) {
+export function PersonHeading(h: WebHost, person: AuthRow | undefined) {
 	if (person === undefined) return undefined
 	return {leading: Cover(h, person.mark, 56), subtitle: person.item.line, title: person.item.title}
 }

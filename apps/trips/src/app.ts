@@ -149,7 +149,7 @@ const Screen = definition.make({
 			),
 			chooseBooking: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
 				el.on(event, payload => {
-					const action = idOf(payload)
+					const action = Option.getOrUndefined(idOf(payload))
 					if (action === 'close') return Message.PasteVisibility({open: false})
 					if (action === 'import') return Message.Import({})
 					return undefined
@@ -251,7 +251,7 @@ const Screen = definition.make({
 				actions: Array.map(toolbar, item => item.action),
 				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(event, payload => {
-						const actionId = idOf(payload)
+						const actionId = Option.getOrUndefined(idOf(payload))
 						if (actionId === FLIGHTS) return Message.Flights()
 						if (Schema.is(When)(actionId)) return Message.Chose({when: actionId})
 						if (

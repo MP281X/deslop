@@ -5,7 +5,7 @@ import {Command, Component, Router, Subscription} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {ToolbarAction} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -192,7 +192,9 @@ const Screen = Component.define({
 				)
 			),
 			toolbar: {
-				actions: [{disabled: model.pending, id: 'sign-out', label: 'Sign out'}] satisfies readonly ToolbarAction[],
+				actions: [
+					{disabled: model.pending, id: 'sign-out', label: 'Sign out'}
+				] satisfies readonly ToolbarActionOptions[],
 				choose: p.part(chooseToolbar<Message>(Message.Choose))
 			}
 		}
@@ -342,7 +344,7 @@ export function StashApp<V extends View.Elements, R>(
 					screen.accountSignOut.press(
 						screen.toolbar.choose(el, event, idOf),
 						event,
-						payload => !screen.pending && idOf(payload) === 'sign-out'
+						payload => !screen.pending && Option.contains(idOf(payload), 'sign-out')
 					)
 			}
 		})

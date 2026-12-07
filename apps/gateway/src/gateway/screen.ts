@@ -7,7 +7,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import type {Absent, Destination} from '@deslop/components/model'
+import type {Destination} from '@deslop/components/model'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -71,7 +71,7 @@ export function entriesOf<
 	Key extends {readonly item: {readonly title: string}; readonly provider: AiProvider},
 	Server extends {readonly id: ServerId; readonly item: {readonly title: string}}
 >(
-	rows: {readonly keys: readonly Key[] | Absent; readonly servers: readonly Server[] | Absent},
+	rows: {readonly keys: readonly Key[] | undefined; readonly servers: readonly Server[] | undefined},
 	open: View.Part<string, [event: string, pane: DirectoryPane]>
 ) {
 	function location(pane: DirectoryPane, label: string) {

@@ -341,7 +341,7 @@ export function StashPhone(
 			noteSplit(
 				h,
 				system,
-				screen.selection,
+				{...screen.selection, id: Option.fromUndefinedOr(screen.selection.id)},
 				listPane =>
 					withState(
 						system,

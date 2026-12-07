@@ -59,9 +59,13 @@ export function inventoryRows(
 				]),
 		notice: (_nativeHost, text) => system.Unavailable<never>().prop('title', text).prop('systemImage', 'tray'),
 		row: (nativeHost, entry) =>
-			systemRow(nativeHost, system, Row(nativeHost, entry, palettes[scheme].accent.deploy, scheme, 'list'), entry, {
-				inList: true
-			}).key(entry.item.id),
+			systemRow(
+				nativeHost,
+				system,
+				Row(nativeHost, entry, palettes[scheme].accent.deploy, scheme, Option.some('list'), Option.none()),
+				entry,
+				{inList: true}
+			).key(entry.item.id),
 		section: (_host, title, content) => system.Section<never>().prop('title', title).children(content),
 		view: (_host, section, children) =>
 			system
@@ -97,7 +101,7 @@ export function inventoryRows(
 			onSome: machine =>
 				phoneSection(host, ui, 'machine', '', [
 					ui.row(host, {
-						active: active === MACHINE,
+						active: Option.contains(active, MACHINE),
 						cover: LogoTile<never>(system, {scheme, symbol: 'cpu', tint: palettes[scheme].secondary}),
 						item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},
 						motionKey: MACHINE,

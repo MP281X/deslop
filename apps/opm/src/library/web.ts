@@ -233,7 +233,7 @@ function Chapters(
 				? Array.map(pane.rows, row =>
 						h.li.key(row.data.id).children(
 							pane.screen.selection
-								.select(RowLink(h, pane.screen.href(row.data.id)), ROW_OPEN, row.data.id)
+								.select(RowLink(h, Option.fromUndefinedOr(pane.screen.href(row.data.id))), ROW_OPEN, row.data.id)
 								.class('design-opm-cover')
 								.attrs({
 									// The line along the cover's foot is drawn only; the name says how far in the reader is.

@@ -32,7 +32,7 @@ const mark = new URL('../web/icon.svg', import.meta.url).href
 
 // Chapters found before the last failed refresh may be out of date.
 function staleNotice(h: Html.H<never>, screen: OpmScreen) {
-	return screen.stale && Notice(h, 'Chapters may be out of date', screen.retryCatalogue)
+	return screen.stale && Notice(h, 'Chapters may be out of date', Option.some(screen.retryCatalogue))
 }
 
 // A skeleton while the chapters load, the empty state when there are none, else their list.
@@ -52,7 +52,7 @@ function ReaderPanes(h: Html.H<never>, screen: OpmScreen, options: {readonly lis
 				.attr('aria-label', screen.reader.title)
 				.children(
 					!options.listBeside && notice,
-					screen.saveProblem !== undefined && Notice(h, screen.saveProblem),
+					screen.saveProblem !== undefined && Notice(h, screen.saveProblem, Option.none()),
 					WebReader(h, screen, screen.reader)
 				),
 		options.listBeside &&
@@ -74,7 +74,7 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 	const header = HardHeader(h, {
 		figures: [],
 		leading: screen
-			.choose(h.button.attr('type', 'button'), 'click', Function.constant('chapters'))
+			.choose(h.button.attr('type', 'button'), 'click', () => Option.some('chapters'))
 			.attr('aria-label', 'All chapters')
 			.children(h.img.attrs({alt: '', 'data-pixel': '', src: mark}), h.span.children('OPM'))
 	})
@@ -119,7 +119,7 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 						],
 						leading: (Option.isSome(back)
 							? screen.selection.back(logo, 'click')
-							: screen.choose(logo, 'click', Function.constant('chapters'))
+							: screen.choose(logo, 'click', () => Option.some('chapters'))
 						)
 							.attr('aria-label', Option.isSome(back) ? 'Chapters' : rootLabel)
 							.onMount(

@@ -1,6 +1,6 @@
 import {Array, DateTime, Equal, Function, HashMap, Option, String, pipe} from 'effect'
 
-import type {Absent, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import type {ToolbarActionOptions, ToolbarMenuItemOptions} from '@deslop/components/model'
 import {ageOf, inZone, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -66,11 +66,11 @@ export function splitAction(id: string) {
 }
 
 export type RowMenu = {
-	readonly lead: readonly ToolbarAction[]
+	readonly lead: readonly ToolbarActionOptions[]
 	// What the detail's ⋯ holds: who can reach each port.
-	readonly rest: readonly ToolbarMenuItem[]
+	readonly rest: readonly ToolbarMenuItemOptions[]
 	// The detail's icon buttons: Restart, which only the detail offers, and Logs.
-	readonly restart: readonly ToolbarAction[]
+	readonly restart: readonly ToolbarActionOptions[]
 }
 
 // A row's own menu: everything the detail offers but Restart.
@@ -129,8 +129,8 @@ export function rowMenu(
 		? Array.map(targets, port => ({label: Option.some(port.label), target: Option.some(port.target)}))
 		: [{label: Option.none<string>(), target: Option.fromUndefinedOr(targets[0]?.target)}]
 
-	const rest: readonly ToolbarMenuItem[] = Array.isReadonlyArrayEmpty(ports)
-		? Array.empty<ToolbarMenuItem>()
+	const rest: readonly ToolbarMenuItemOptions[] = Array.isReadonlyArrayEmpty(ports)
+		? Array.empty<ToolbarMenuItemOptions>()
 		: Array.flatMap(ReachInput.fields.kind.literals, kind =>
 				Array.flatMap(choices, choice => {
 					const checked = !several && Array.some(row.exposures, site => reachOf(site) === kind)
@@ -152,24 +152,24 @@ export function rowMenu(
 							),
 							label: Array.join([`Reach: ${String.capitalize(kind)}`, ...Option.toArray(choice.label)], ' '),
 							symbol: 'link'
-						} satisfies ToolbarMenuItem
+						} satisfies ToolbarMenuItemOptions
 					]
 				})
 			)
-	const restart: readonly ToolbarAction[] = owned
+	const restart: readonly ToolbarActionOptions[] = owned
 		? [{disabled: state.pending, id: actionId('restart', row.item.id), label: 'Restart', symbol: 'arrow.clockwise'}]
-		: Array.empty<ToolbarAction>()
-	const lead: readonly ToolbarAction[] = owned
+		: Array.empty<ToolbarActionOptions>()
+	const lead: readonly ToolbarActionOptions[] = owned
 		? [{disabled: state.pending, id: actionId('logs', row.item.id), label: 'Logs', symbol: 'doc.text'}]
-		: Array.empty<ToolbarAction>()
+		: Array.empty<ToolbarActionOptions>()
 	if (!owned && Array.isReadonlyArrayEmpty(rest)) return Option.none<RowMenu>()
 	return Option.some({lead, rest, restart} satisfies RowMenu)
 }
 
 // The detail's toolbar: ⋯ for the rest, then the icon buttons.
-export function actionsOf(menu: Option.Option<RowMenu>): readonly ToolbarAction[] {
+export function actionsOf(menu: Option.Option<RowMenu>): readonly ToolbarActionOptions[] {
 	return Option.match(menu, {
-		onNone: Array.empty<ToolbarAction>,
+		onNone: Array.empty<ToolbarActionOptions>,
 		onSome: found =>
 			Array.isReadonlyArrayEmpty(found.rest)
 				? [...found.restart, ...found.lead]
@@ -254,7 +254,7 @@ export function appDetail(
 		readonly free: HashMap.HashMap<ItemId, InventoryItem>
 		readonly menu: (row: Row) => Option.Option<RowMenu>
 		// The process picked in the tree, whose readings the charts show instead of the whole service's.
-		readonly process?: string | Absent
+		readonly process?: string | undefined
 	},
 	now: DateTime.Utc,
 	history?: MachineHistory,

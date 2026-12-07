@@ -3,7 +3,7 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import type {SymbolName, ToolbarActionOptions, ToolbarMenuItemOptions} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -175,7 +175,7 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 	} satisfies AuthRow
 }
 
-export type AdmissionItem = ToolbarMenuItem & {symbol: SymbolName}
+export type AdmissionItem = ToolbarMenuItemOptions & {symbol: SymbolName}
 
 // Each ID names the person it answers, so a row's menu and the detail's buttons run the same way.
 function admissionItems(person: Account, options: {readonly pending: boolean}) {
@@ -256,7 +256,7 @@ export function firstRequest(groups: readonly Group[]) {
 	)
 }
 
-export type Found = {actions: readonly ToolbarAction[]; detail: Detail}
+export type Found = {actions: readonly ToolbarActionOptions[]; detail: Detail}
 
 // One person's detail for an admin: their headline, and the answer to their request for access.
 export function personDetail(
