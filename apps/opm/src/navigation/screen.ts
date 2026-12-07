@@ -4,7 +4,7 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
-import {chooseToolbar, listSelection} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {ToolbarActionOptions} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
@@ -209,25 +209,15 @@ export function chapterParts(
 	return {
 		...chapters,
 		// The chapter a native list's selection opens.
-		chapterChosen: p.part((el, event: string) =>
-			el.on(event, payload =>
-				Option.getOrUndefined(
-					Option.flatMap(listSelection(payload), id => (id === '' ? Option.none() : Option.some(Message.Select({id}))))
-				)
-			)
-		),
+		chapterChosen: p.part(chooseRow<Message>({open: id => Option.some(Message.Select({id}))})),
 		choose: p.part(chooseToolbar<Message>(Message.Chosen)),
 		coverFailed: p.part((el, event: string, id: ChapterKey, src: string) =>
 			el.on(event, Message.CoverFailed({id, src}))
 		),
 		// The series a native list's selection opens, or the way back from one.
 		directory: {
-			chosen: p.part((el, event: string) =>
-				el.on(event, payload =>
-					Option.getOrUndefined(
-						Option.map(listSelection(payload), id => Message.Chosen({id: id === '' ? LEAVE_SERIES : id}))
-					)
-				)
+			chosen: p.part(
+				chooseRow<Message>({back: Message.Chosen({id: LEAVE_SERIES}), open: id => Option.some(Message.Chosen({id}))})
 			),
 			selection: Option.filter(libraryOf(model.route).search.series, () => target === undefined)
 		},

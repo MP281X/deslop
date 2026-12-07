@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
 import type {Mount} from 'effect/ui'
 
-import {chooseToolbar, listSelection} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {OpenUrl, readState} from '@deslop/runtime/client/shell'
@@ -158,8 +158,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				activityUnread: model.activityRange !== rangeOf(model.route.search) || !AsyncResult.isSuccess(model.activity),
 				apps: appChoices(model.knownSources, directory),
 				// The row a native list's selection opens, or none after Back.
-				chosen: p.part((el, event: string) =>
-					el.on(event, payload => chosenOperation(listSelection(payload), operations))
+				chosen: p.part(
+					chooseRow<Message>({back: Message.Action({id: 'dismissed'}), open: id => chosenOperation(id, operations)})
 				),
 				closePicker: p.part((el, event: string) => el.on(event, () => Message.Picker({open: false}))),
 				copyFeedback: model.copyFeedback,
@@ -223,7 +223,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 									Option.getOrUndefined
 								)
 							}
-							return chosenOperation(Option.some(id), operations)
+							return Option.getOrUndefined(chosenOperation(id, operations))
 						})
 					)
 				},

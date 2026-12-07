@@ -3,7 +3,7 @@ import {Array, Equal, Function, Option, Schema, String, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
-import {chooseToolbar, listSelection} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observeRead} from '@deslop/runtime/client/shell'
@@ -101,15 +101,7 @@ const Screen = Component.define({
 			chooseSession,
 			// The row a native list's selection opens, or none after Back.
 			directory: {
-				chosen: p.part((el, event: string) =>
-					el.on(event, payload =>
-						pipe(
-							listSelection(payload),
-							Option.map(id => Message.Pick({id})),
-							Option.getOrUndefined
-						)
-					)
-				),
+				chosen: p.part(chooseRow<Message>({back: Message.Pick({id: ''}), open: id => Option.some(Message.Pick({id}))})),
 				selected: Option.map(paneOfRoute(model.route), paneId)
 			},
 			endSession: p.part((el, event: string, id: string) => el.on(event, Message.EndSession({id}))),

@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {chooseToolbar, listSelection} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {ToolbarActionOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -109,17 +109,11 @@ const Screen = Component.define({
 		return {
 			actionProblem: model.problem,
 			// The row a native list's selection opens, or none after Back.
-			chosen: p.part((el, event: string) =>
-				el.on(event, payload =>
-					Option.getOrUndefined(
-						Option.map(listSelection(payload), id =>
-							Option.match(tagOfRowId(id), {
-								onNone: () => (id === '' ? Message.Back() : undefined),
-								onSome: found => Message.Open({focus: Option.none(), id: found})
-							})
-						)
-					)
-				)
+			chosen: p.part(
+				chooseRow<Message>({
+					back: Message.Back(),
+					open: id => Option.map(tagOfRowId(id), found => Message.Open({focus: Option.none(), id: found}))
+				})
 			),
 			// A rule's citation lists the notes it cites, or hides them again.
 			cite: p.part((el, event: string, key: string) => el.on(event, Message.Cite({key}))),

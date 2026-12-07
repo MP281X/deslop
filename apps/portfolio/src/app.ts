@@ -3,7 +3,7 @@ import {Function, Option, Schema} from 'effect'
 import {Command, Component, Route, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {chooseToolbar, listSelection} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 
 const PRINT = {id: 'print', label: 'Print', nativeSymbol: 'printer'} satisfies ToolbarActionOptions
@@ -33,13 +33,7 @@ const Screen = Component.define({
 	parts: (p, model) => ({
 		back: p.part((el, event: string) => el.on(event, Message.Back())),
 		// The row a native list's selection opens, or none after Back.
-		chosen: p.part((el, event: string) =>
-			el.on(event, payload =>
-				Option.getOrUndefined(
-					Option.map(listSelection(payload), id => (id === '' ? Message.Back() : Message.Chosen({id})))
-				)
-			)
-		),
+		chosen: p.part(chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Chosen({id}))})),
 		open: p.part((el, event: string, url: string) => el.on(event, Message.OpenedLink({url}))),
 		picked: model.picked,
 		toolbar: {

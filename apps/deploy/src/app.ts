@@ -3,7 +3,7 @@ import {Array, Cause, Equal, Function, Option, Result, Schema, Stream, pipe} fro
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
-import {listSelection} from '@deslop/components/model'
+import {chooseRow} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {missingSelectionMotion, selectionMotion} from '@deslop/components/navigation'
 import {shellApp} from '@deslop/runtime/client/app-shell'
@@ -107,14 +107,8 @@ const Screen = Component.define({
 				})
 			),
 			// The row a native list's selection opens, or none after Back.
-			chosen: p.part((el, event: string) =>
-				el.on(event, payload =>
-					Option.getOrUndefined(
-						Option.map(listSelection(payload), id =>
-							id === '' ? Message.Back() : Message.Select({id: ItemId.make(id)})
-						)
-					)
-				)
+			chosen: p.part(
+				chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Select({id: ItemId.make(id)}))})
 			),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			// Picks a process in the service's tree for the charts; picked again, the charts return to the whole service.

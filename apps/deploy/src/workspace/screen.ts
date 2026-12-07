@@ -65,6 +65,7 @@ export const Model = Schema.Struct({
 	signOutAccount: Schema.OptionFromUndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
 })
 
+export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	...exposuresMessages,
 	...inventoryMessages,

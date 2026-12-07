@@ -255,19 +255,11 @@ export function listReadOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
 }
 
 // What a native list's selection asks for: Back once it holds nothing, else the operation whose row it names.
-export function chosenOperation(selection: Option.Option<string>, operations: ReturnType<typeof operationRows>) {
+export function chosenOperation(id: string, operations: ReturnType<typeof operationRows>) {
 	return pipe(
-		selection,
-		Option.map(id => {
-			if (id === '') return Message.Action({id: 'dismissed'})
-			return pipe(
-				operations,
-				Array.findFirst(row => row.item.id === id),
-				Option.map(row => Message.Operation({operation: row.key})),
-				Option.getOrUndefined
-			)
-		}),
-		Option.getOrUndefined
+		operations,
+		Array.findFirst(row => row.item.id === id),
+		Option.map(row => Message.Operation({operation: row.key}))
 	)
 }
 
