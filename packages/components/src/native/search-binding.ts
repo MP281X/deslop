@@ -94,5 +94,8 @@ export const NativeField = Component.define({
 			})
 		}
 	}),
-	update: {Attached: ($, event) => $.evolve({id: Option.some(event.id)}), Focused: ($, event) => $.evolve({focused: event.focused})}
+	update: {
+		Attached: ($, event) => $.evolve({id: Option.some(event.id)}),
+		Focused: ($, event) => $.evolve({focused: event.focused})
+	}
 })
