@@ -79,9 +79,7 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 						},
 						retry: screen.retry
 					}),
-					overlay(h, system, {
-						sheet: Option.getOrUndefined(Option.map(screen.draft, draft => addItem(h, ui, screen, draft)))
-					}),
+					overlay(h, system, {sheet}),
 					...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem)),
 					updateBar(h, system)
 				)

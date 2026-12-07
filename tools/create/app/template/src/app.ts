@@ -21,6 +21,7 @@ const LIST_STATUS = {failed: 'Couldn’t load items', stale: 'Items may be out o
 type Model = typeof Model.Type
 const Model = Schema.Struct({...itemsFields, hasListBehind: Schema.Boolean, route: AppRoute})
 
+type Message = typeof Message.Type
 const Message = UiSchema.TaggedEnum({...itemsMessages, Back: {}, Route: {route: AppRoute}})
 
 const Screen = Component.define({
