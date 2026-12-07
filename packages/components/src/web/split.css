@@ -695,3 +695,22 @@
 .split-leaf[data-side='right'] img {
 	object-position: left center;
 }
+
+/* A narrow header keeps its first action and folds the rest into one More menu, so the title stays readable. */
+.split-head {
+	container-type: inline-size;
+}
+
+.split-head .design-toolbar-overflow {
+	display: none;
+}
+
+@container (width < 600px) {
+	.split-head .design-toolbar-past {
+		display: none;
+	}
+
+	.split-head .design-toolbar-overflow {
+		display: contents;
+	}
+}
