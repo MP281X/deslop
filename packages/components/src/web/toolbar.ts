@@ -244,8 +244,3 @@ export function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>
 					.children(paneChildren(Option.fromUndefinedOr(options.actions)))
 		)
 }
-
-// The actions as cells of the hard header.
-export function HeaderActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
-	return toolbarView(h, Option.some(toolbar), 'header', 'Actions', {icons: true})
-}

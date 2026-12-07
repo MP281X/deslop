@@ -102,7 +102,7 @@ export type SheetOptions<Content> = {
 export type ConfirmationOptions = {action: string; confirm: Press; message?: string | undefined}
 
 export type LayoutOptions<Content> = {
-	// The web's hard header, which stays above the content.
+	// The web's header, which stays above the content.
 	header?: Content | undefined
 	sheet?: SheetOptions<Content> | undefined
 	title?: string | undefined

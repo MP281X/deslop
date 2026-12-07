@@ -33,12 +33,6 @@ export function memoryLabel(gib: number) {
 	return `${(gib * 1024).toFixed(0)} MB`
 }
 
-// What a total of storage reads as, in TB from a terabyte up.
-function storageLabel(gib: number) {
-	if (gib >= 1024) return `${(gib / 1024).toFixed(2)} TB`
-	return memoryLabel(gib)
-}
-
 export function machineDetail(snapshot: Snapshot, history: Option.Option<MachineHistory>) {
 	const latest = Option.flatMap(history, found => Array.last(found.samples))
 	const readings = machineReadings(history)
@@ -64,12 +58,6 @@ export function machineDetail(snapshot: Snapshot, history: Option.Option<Machine
 		}),
 		readings,
 		usage: workloadUsage(history),
-		// What the hard header shows now, in the units the board's figures use.
-		usedDisk: total > 0 ? storageLabel(used / GIB) : '—',
-		usedMemory: Option.match(latest, {
-			onNone: Function.constant('—'),
-			onSome: sample => memoryLabel(sample.memoryUsed / GIB)
-		}),
 		workloadNames: ownerNames(snapshot)
 	}
 }

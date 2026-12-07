@@ -19,7 +19,7 @@ const control = {
 }
 
 // A menu's items: each is its symbol and label, destructive ones in red after a separator.
-export function menuItems<M>(
+function menuItems<M>(
 	h: Html.H<M>,
 	options: {choose: ToolbarOptions['choose']; items: readonly ToolbarMenuItemOptions[]}
 ) {

@@ -36,7 +36,7 @@ export type TabbedListOptions<C> = SearchableListOptions<C> & {
 	detailBarEnd?: PaneLeaf<C>
 	detailBarStart?: PaneLeaf<C>
 	detailFooter?: PaneLeaf<C>
-	// The app's hard header, which holds the list's sidebar toggle (its back button once a detail fills the screen), search and actions as cells, so the list below holds only rows.
+	// The app's header, which holds the list's sidebar toggle (its back button once a detail fills the screen), search and actions as cells, so the list below holds only rows.
 	header?: (cells: HeaderCellsOptions<C>) => PaneLeaf<C>
 	headingInBar?: boolean
 	// A hidden list keeps its top and rows above the detail, for a page whose overview lives in the list.
@@ -54,7 +54,7 @@ export type HeaderCellsOptions<C> = {
 	toolbar?: ToolbarOptions | undefined
 }
 
-// What every part of a list and detail reads from its options: the hard header, the persistent bar and the list's resize bounds.
+// What every part of a list and detail reads from its options: the header, the persistent bar and the list's resize bounds.
 export function workspaceOf<C>(options: TabbedListOptions<C>) {
 	const persistentBar = options.workspaceBar === 'always'
 	return {
