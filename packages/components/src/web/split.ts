@@ -49,7 +49,8 @@ function column<M>(
 ) {
 	return h.section
 		.key(place.name)
-		.class(`split-column split-${place.name}`)
+		.class('split-column')
+		.attr('data-pane', place.name)
 		.attr('aria-label', pane.title === '' ? undefined : pane.title)
 		.children(
 			h.header.class('split-head').children(

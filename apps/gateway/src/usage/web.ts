@@ -9,7 +9,7 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
-import {READY, chartCell, list, row, rowAction, section} from '@deslop/components/web/split'
+import {chartCell, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 
@@ -229,11 +229,16 @@ export function home(h: Html.H<never>, screen: GatewayScreen, directory: Directo
 	})
 }
 
-// A detail with nothing to show: one centred line.
-function unavailable(line: string) {
+// A detail with nothing to show: one centred line, said only once both lists are read; until then it waits, and a failed list says so once, in the list.
+function unavailable(screen: GatewayScreen, line: string) {
+	const read = Option.isSome(screen.keys.value) && Option.isSome(screen.servers.value)
 	return {
 		content: Function.constUndefined,
-		read: {...READY, problem: Option.some(line)},
+		read: {
+			loading: !read && Option.isNone(screen.keys.problem) && Option.isNone(screen.servers.problem),
+			problem: Option.liftPredicate(line, () => read),
+			retry: false
+		},
 		title: ''
 	} satisfies ColumnOptions<never>
 }
@@ -241,7 +246,7 @@ function unavailable(line: string) {
 // The detail beside or over the list: the chosen key or server, else the one saved last; its chart is the list's, cut to it.
 export function detail(h: Html.H<never>, screen: GatewayScreen, directory: Directory) {
 	return Option.match(shownPane(screen, directory), {
-		onNone: () => unavailable('No keys or servers'),
+		onNone: () => unavailable(screen, 'No keys or servers'),
 		onSome: pane =>
 			Option.match(
 				DirectoryPane.match(pane, {
@@ -259,7 +264,7 @@ export function detail(h: Html.H<never>, screen: GatewayScreen, directory: Direc
 						)
 				}),
 				{
-					onNone: () => unavailable('Not found'),
+					onNone: () => unavailable(screen, 'Not found'),
 					onSome: found =>
 						({
 							content: () =>

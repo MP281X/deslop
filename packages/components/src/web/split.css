@@ -17,15 +17,15 @@
 		grid-template-columns: 400px minmax(0, 1fr);
 	}
 
-	.split-detail {
+	[data-pane='detail'] {
 		border-inline-start: 1px solid var(--design-rule);
 	}
 }
 
 /* Narrow, one column shows: the list, or the chosen item's detail. */
 @media (width < 800px) {
-	.split[data-open] > .split-list,
-	.split:not([data-open]) > .split-detail {
+	.split[data-open] > [data-pane='list'],
+	.split:not([data-open]) > [data-pane='detail'] {
 		display: none;
 	}
 }
@@ -49,14 +49,18 @@
 }
 
 .split-head > h1 {
-	flex: none;
+	flex: 0 1 auto;
 	font-size: 14px;
 	font-weight: 600;
 	margin: 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .split-subtitle {
 	color: var(--design-secondary);
+	flex: 0 1000 auto;
 	font-family: 'SF Mono', 'Geist Mono Variable', monospace;
 	font-size: 13px;
 	min-width: 0;
@@ -84,6 +88,7 @@
 .split-controls {
 	align-items: center;
 	display: flex;
+	flex: none;
 	gap: 8px;
 	margin-inline-start: auto;
 }
