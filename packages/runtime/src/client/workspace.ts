@@ -1,4 +1,5 @@
 import {Array, Effect, Function, Layer, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
+import type {Types} from 'effect'
 
 import {Command, Router} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
@@ -7,6 +8,9 @@ import {RouteIntent, routeDecision, trackHistory} from '@deslop/components/navig
 import {WorkspaceFrame} from '@deslop/components/panes'
 
 export type RouteValue = {readonly _tag: string}
+
+// The decoded search a patch names part of: every key of the routes' searches, typed as each route decodes it.
+export type SearchOf<Route> = Types.UnionToIntersection<Route extends {readonly search: infer Search} ? Search : never>
 
 class NavigateWorkspace extends Command.Service<NavigateWorkspace>()('NavigateWorkspace', {
 	args: {from: Schema.String, intent: RouteIntent, to: Schema.String}
@@ -67,10 +71,10 @@ export function workspaceNavigation<Route extends RouteValue & {readonly search:
 }
 
 // Back from an item: to the home route from any other, to the page before when the list is behind the item, else to the list.
-export function goBack(
-	model: {readonly hasListBehind: boolean; readonly route: RouteValue},
+export function goBack<Route extends RouteValue>(
+	model: {readonly hasListBehind: boolean; readonly route: Route},
 	home: RouteValue,
-	list: Readonly<Record<string, unknown>>
+	list: Partial<SearchOf<Route>>
 ) {
 	if (!Predicate.isTagged(model.route, home._tag)) return Command.asNoop(Router.Replace.make({route: home}))
 	if (model.hasListBehind) return Command.asNoop(Router.Back.make({}))
@@ -81,7 +85,7 @@ export function goBack(
 export function openItem<Route extends RouteValue>(
 	route: Route,
 	isOpen: (route: Route) => boolean,
-	patch: Readonly<Record<string, unknown>>
+	patch: Partial<SearchOf<Route>>
 ) {
 	return Command.asNoop(
 		Router.PatchSearch.make({
