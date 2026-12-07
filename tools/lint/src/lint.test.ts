@@ -750,12 +750,13 @@ export class Admit`
 			assert.isNotEmpty(before.stdout.diagnostics)
 			assert.deepStrictEqual(
 				exampleProblems({
-					// A native rule may report the shape a custom fix settles; another custom rule, an Effect rule or a type error may not.
+					// A native rule may report the shape a custom fix settles, and no-pass-through-name shares every single-use binding; another custom rule, an Effect rule or a type error may not.
 					describe: (name, index, diagnostics) => {
 						const codes = pipe(
 							diagnostics,
 							Array.map(Struct.get('code')),
 							Array.filter(flow(String.match(/^(?:@deslop\/lint|effecttsgo)\(|^typescript\(TS\d+\)$/u), Option.isSome)),
+							Array.filter(code => name === 'no-pass-through-name' || code !== '@deslop/lint(no-pass-through-name)'),
 							Array.dedupe
 						)
 						if (Array.join(codes, ', ') === `@deslop/lint(${name})`) return []
@@ -1014,13 +1015,13 @@ export class Admit`
 			const text = fixed.sources[0] ?? ''
 			assert.include(
 				text,
-				"\t\tregistry.get('a'),\n\t\tregistry.get(`b${values.length}`),\n\t\tnew Box(values.length),\n\t\tregistry.size,\n\t\tregistry,\n\t\tfirst.x + second.x,\n\t\tArray.map(values, double),"
+				"\t\tregistry.get('a'),\n\t\tregistry.get(`b${values.length}`),\n\t\tboxOf(values.length),\n\t\tsizeOf(),\n\t\tsame(),\n\t\tfirst.x + second.x,\n\t\tArray.map(values, double),"
 			)
 			assert.include(text, "import {Array, Number, pipe} from 'effect'\n\ndeclare class Box")
-			assert.include(text, 'declare const registry: {get: (key: string) => number; size: number}\nfunction double(')
+			assert.include(text, 'declare const registry: {get: (key: string) => number; size: number}\nfunction boxOf(')
 			assert.include(text, 'function double(value: number)')
 			assert.include(text, 'export function titleOf(note: {title: string}) {\n\treturn note.title\n}')
-			assert.deepStrictEqual(Array.length(reportedLines(fixed, 'no-pass-through-name').reported), 2)
+			assert.deepStrictEqual(Array.length(reportedLines(fixed, 'no-pass-through-name').reported), 5)
 			assert.deepStrictEqual(
 				(yield* lintSource({'tools/sample/src/inline.ts': text, 'tools/sample/src/point.ts': fixed.sources[1] ?? ''}, [
 					'--fix'
@@ -1720,12 +1721,6 @@ export class Admit`
 						'@deslop/lint(no-pass-through-name)',
 						'@deslop/lint(no-pass-through-name)',
 						'@deslop/lint(no-pass-through-name)',
-						'@deslop/lint(no-pass-through-name)',
-						'@deslop/lint(no-pass-through-name)',
-						'@deslop/lint(no-pass-through-name)',
-						'@deslop/lint(no-pass-through-name)',
-						'@deslop/lint(no-pass-through-name)',
-						'@deslop/lint(no-pass-through-name)',
 						'@deslop/lint(no-disable-comment)',
 						'@deslop/lint(no-disable-comment)',
 						'@deslop/lint(no-unvalidated-json-decode)',
@@ -2045,7 +2040,8 @@ export class Admit`
 			assert.deepStrictEqual(customCodes(result.stdout), [
 				'@deslop/lint(absence-is-option)',
 				'@deslop/lint(absence-is-option)',
-				'@deslop/lint(absence-is-option)'
+				'@deslop/lint(absence-is-option)',
+				'@deslop/lint(no-pass-through-name)'
 			])
 			assert.strictEqual(result.stderr, '')
 		})
@@ -2178,6 +2174,7 @@ export class Admit`
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
+				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-property-alias)',
 				'@deslop/lint(no-property-alias)',
 				'@deslop/lint(no-property-alias)',
@@ -2283,7 +2280,8 @@ export class Admit`
 						'export const next = (count: number): number => count + 1',
 						'export function shown(panel: string | null) {',
 						"	if (panel === null) return ''",
-						'	return panel.length',
+						'	const show = () => panel.length',
+						'	return show()',
 						'}',
 						'export function pick(flag: boolean, other: boolean) {',
 						"	return flag ? 'a' : other ? 'b' : 'c'",
@@ -2335,6 +2333,8 @@ export class Admit`
 				'@deslop/lint(no-boolean-parameter)',
 				'@deslop/lint(no-boolean-parameter)',
 				'@deslop/lint(no-boolean-parameter)',
+				'@deslop/lint(no-pass-through-name)',
+				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(pipe-form)',
@@ -2653,7 +2653,7 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 					),
 					Array.map(diagnostic => diagnostic.labels[0]?.span.line)
 				),
-				[6, 7, 14]
+				[6, 7, 8, 14]
 			)
 		})
 	)
@@ -2820,8 +2820,8 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 						'}',
 						'export function pattern() {',
 						'	obj.first()',
-						'',
-						'	;/x/u.lastIndex = 1',
+						'	const matcher = /x/u',
+						'	matcher.lastIndex = 1',
 						'}',
 						'export function named() {',
 						'	const Value = class {} satisfies object',
@@ -3061,7 +3061,6 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 				'@deslop/lint(name-by-kind)',
 				'@deslop/lint(name-by-kind)',
 				'@deslop/lint(no-floating-derived-type)',
-				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-property-alias)',
 				'@deslop/lint(no-property-alias)'
 			])
