@@ -341,14 +341,14 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 											Server: server => serverDetail(screen, scheme, server.id)
 										})
 								}),
-							onSome: chosen => (detail: {openDirectory: boolean}) =>
+							onSome: chosen => (detail: {beside: boolean}) =>
 								DirectoryPane.match(chosen, {
 									Key: key =>
 										keyDetail(h, screen, scheme, {
 											color: systemColor(scheme, indexes[key.provider] ?? 0),
 											provider: key.provider,
-											// Beside the open Duo's list the range is the list's; alone, the key's page has its own.
-											range: !detail.openDirectory
+											// Beside the list, open or half open, the range is the list's; alone, the key's page has its own.
+											range: !detail.beside
 										}),
 									Server: server => serverDetail(screen, scheme, server.id)
 								})
