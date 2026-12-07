@@ -21,7 +21,7 @@ import {SeriesResumes, bookOf} from '#chapters/shared.ts'
 import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
 import {OpmRoute, libraryOf, listedOf, placeOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
-import {chaptersScreen, readingWindow} from '#reader/screen.ts'
+import {chaptersScreen, inChapterOf, readingWindow} from '#reader/screen.ts'
 
 type Layout = typeof Layout.Type
 const Layout = Schema.Struct({layout: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
@@ -184,11 +184,7 @@ export function chapterParts(
 		(target === undefined && Option.contains(readState([model.catalogue]), 'failed'))
 	const chapters = chaptersScreen(model, p.props.now, {viewer: Option.isSome(model.offline) || Option.isSome(viewer)})
 	// The chapter open or, at the home, the one the reader is in, for the ring and the header.
-	const inChapter = pipe(
-		model.reader,
-		Option.flatMap(reader => reader.inView),
-		Option.orElse(() => Option.map(Option.fromUndefinedOr(target), chapter => chapter.number))
-	)
+	const inChapter = inChapterOf(model)
 	// The saved page is unknown until the progress read arrives, not the first.
 	const reading = Option.getOrUndefined(
 		Option.map(
