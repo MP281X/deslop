@@ -15,7 +15,7 @@ import type {AuthScreen, ShellScreen} from '#app'
 import {Admit, AuthReadFailure, AuthRoute, ReturnTo, isHome, readValue} from '#reads'
 
 import {SignedAccount} from '#identity/contract.ts'
-import {admissionError, group, notice, peopleFields, peopleMessages, personDetail, personRow} from '#people/screen.ts'
+import {group, notice, peopleFields, peopleMessages, personDetail, personRow} from '#people/screen.ts'
 import type {Notice, RetryTarget} from '#people/screen.ts'
 import {sessionEntries, sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 
@@ -89,7 +89,7 @@ export function admit(viewer: UserId, answer: {allow: boolean; id: UserId}) {
 	return pipe(
 		Admit.make(answer),
 		Command.match({
-			onFailure: error => Message.Admission({error: admissionError(error), id: answer.id, viewer}),
+			onFailure: error => Message.Admission({error: error.message, id: answer.id, viewer}),
 			onSuccess: () => Message.Admission({id: answer.id, viewer})
 		})
 	)

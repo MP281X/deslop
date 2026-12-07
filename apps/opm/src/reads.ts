@@ -1,4 +1,17 @@
-import {Cause, Context, Effect, HashMap, MutableRef, Layer, Option, Order, Redacted, Schema, Stream} from 'effect'
+import {
+	Cause,
+	Context,
+	Effect,
+	HashMap,
+	MutableRef,
+	Layer,
+	Option,
+	Order,
+	Predicate,
+	Redacted,
+	Schema,
+	Stream
+} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -171,7 +184,9 @@ const makeReads = Effect.fnUntraced(function* () {
 				Effect.flatMap(call => call('push.register', {bundle, kind: 'start', token: Redacted.make(token)})),
 				Effect.provideContext(context),
 				Effect.tapError(error => {
-					if (isDenied(error) && isSignedIn(registry, generation)) snapshot.shell.recheck()
+					if (Predicate.isTagged(error, 'AuthError') && isDenied(error) && isSignedIn(registry, generation)) {
+						snapshot.shell.recheck()
+					}
 					return Effect.void
 				})
 			)

@@ -12,6 +12,7 @@ import {Grants, authorizeConnect} from './server.ts'
 import type {ServerId} from '#connections/contract.ts'
 import {failureMessage} from '#connections/contract.ts'
 import {describe} from '#connections/failure.ts'
+import type {ConnectionFailure} from '#connections/failure.ts'
 import {clientMetadata} from '#connections/metadata.ts'
 import {gatewayUrl} from '#connections/server.ts'
 import {Gateway} from '#gateway/server.ts'
@@ -19,7 +20,7 @@ import {Gateway} from '#gateway/server.ts'
 const COOKIE = {httpOnly: true, path: '/', sameSite: 'lax', secure: true} as const
 
 // A step's answer is never cached, and its address is read inside it, so every malformed one gets the same answer.
-function returning<E, R>(step: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) {
+function returning<E extends ConnectionFailure, R>(step: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) {
 	return step.pipe(
 		Effect.tapError(error =>
 			Effect.logWarning(`The sign-in step could not be completed: ${failureMessage(describe(error))}`)

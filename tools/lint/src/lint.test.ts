@@ -4517,6 +4517,33 @@ export type Unknown = 'ready' | unknown`
 		)
 
 		testApi.effect(
+			'no-unknown-parameter reports a function that sorts failures over unknown, not a decoder of open input',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'failures.ts': Array.join(
+						[
+							"import {Cause, Predicate, Schema} from 'effect'",
+							"import {HttpClientError} from 'effect/http'",
+							"export class MissingError extends Schema.TaggedError<MissingError>()('MissingError', {status: Schema.Int}) {}",
+							'export function named(error: unknown) { return Predicate.hasProperty(error, "message") } // reported',
+							'export function guarded(input: unknown) { return HttpClientError.isHttpClientError(input) } // reported',
+							'export function classed(input: unknown) { return input instanceof MissingError } // reported',
+							'export function schema(input: unknown) { return Schema.is(MissingError)(input) } // reported',
+							"export function tagged(input: unknown) { return Predicate.isTagged(input, 'MissingError') } // reported",
+							'export function typed(failure: MissingError | Cause.TimeoutError) { return Predicate.isTagged(failure, "MissingError") }',
+							'export function element(node: unknown) { return node instanceof HTMLElement ? node : undefined }',
+							"export function payload(input: unknown) { return Predicate.hasProperty(input, 'value') }",
+							'export function wrapped(cause: unknown) { return new MissingError({cause, status: 0}) }'
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'no-unknown-parameter')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+
+		testApi.effect(
 			'time-as-datetime reports a TestClock advanced by milliseconds',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({

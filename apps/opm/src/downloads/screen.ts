@@ -4,14 +4,14 @@ import {
 	Effect,
 	Function,
 	HashMap,
+	HashSet,
 	Layer,
 	Option,
-	Schema,
-	String,
-	pipe,
-	HashSet,
 	Random,
-	Stream
+	Schema,
+	Stream,
+	String,
+	pipe
 } from 'effect'
 
 import {Command, Component} from 'effect/ui'
@@ -22,18 +22,17 @@ import {Manifest} from '#chapters/contract.ts'
 import type {PageAddress} from '#chapters/shared.ts'
 import {PageDevice, PageDeviceError} from '#chapters/shared.ts'
 
-function pageError(cause: unknown) {
-	if (Schema.is(PageDeviceError)(cause)) return cause
-	return PageDeviceError.make({cause, network: false})
-}
-
 // Keep the bytes rendered by this page until its view leaves the strip.
 const downloadPageFile = Effect.fnUntraced(function* (device: PageDevice['Service'], page: PageAddress) {
 	const id = yield* Random.nextInt
 
 	return yield* Effect.timeoutOrElse(
-		(yield* Effect.acquireRelease(Effect.try({catch: pageError, try: () => device.stage(id)}), staged =>
-			Effect.ignore(Effect.try({catch: pageError, try: staged.remove}), {log: 'Warn'})
+		(yield* Effect.acquireRelease(
+			Effect.try({catch: cause => PageDeviceError.make({cause, network: false}), try: () => device.stage(id)}),
+			staged =>
+				Effect.ignore(Effect.try({catch: cause => PageDeviceError.make({cause, network: false}), try: staged.remove}), {
+					log: 'Warn'
+				})
 		)).open(page),
 		{
 			duration: '20 seconds',

@@ -39,6 +39,7 @@ import type {
 } from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 import {connectionFailure} from './failure.ts'
+import type {ConnectionFailure} from './failure.ts'
 import {serverName} from './metadata.ts'
 import {migrations} from './migrations.ts'
 import {connectionStorage, removedServer} from './storage.ts'
@@ -59,7 +60,7 @@ export const gatewayUrl = Config.String('APP_URL')
 const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
 
 // A server removed since it was listed answers as removed, not as missing storage.
-function existing<A, E>(found: Effect.Effect<Option.Option<A>, E>) {
+function existing<A, E extends ConnectionFailure>(found: Effect.Effect<Option.Option<A>, E>) {
 	return pipe(
 		found,
 		asStorageAuthError,

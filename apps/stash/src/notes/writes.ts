@@ -1,5 +1,5 @@
 import type {Cause, PlatformError, SchemaIssue, DateTime} from 'effect'
-import {Array, Duration, Effect, Match, Option, Schedule, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Effect, Match, Option, Predicate, Schedule, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlClient} from 'effect/sql'
@@ -50,8 +50,8 @@ function detailKeys(id: NoteId) {
 }
 
 // SQLite waits its busy timeout for the write lock before it reports the database locked, so a retryable SQL error, wrapped or not, is a database still busy; any other storage failure is not helped by waiting.
-function busy(error: unknown) {
-	const cause = Schema.is(NotesError)(error) ? error.cause : error
+function busy(error: NotesError | SqlError.SqlError | Schema.SchemaError) {
+	const cause = Predicate.isTagged(error, 'NotesError') ? error.cause : error
 	return SqlError.isSqlError(cause) && cause.isRetryable
 }
 
@@ -63,7 +63,9 @@ const patiently = Schedule.max([
 ])
 
 // What a provider answered, or the end of a run, is tried again with a growing pause for an hour: dropping it would ask the provider, and charge, again, and a database still busy after an hour is stuck, not slow. A stop or a removal interrupts the wait.
-function untilStored<A, E, R>(write: Effect.Effect<A, E, R>) {
+function untilStored<A, E extends NotesError | SqlError.SqlError | Schema.SchemaError, R>(
+	write: Effect.Effect<A, E, R>
+) {
 	return Effect.retry(write, {schedule: patiently, while: busy})
 }
 

@@ -32,6 +32,7 @@ import {makeTokens} from './tokens.ts'
 import type {ConnectionGeneration, ConnectionState, ServerId, ServerIdentity} from '#connections/contract.ts'
 import {failureMessage} from '#connections/contract.ts'
 import {connectionFailure, describe} from '#connections/failure.ts'
+import type {ConnectionFailure} from '#connections/failure.ts'
 import {clientMetadata} from '#connections/metadata.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
 
@@ -198,7 +199,11 @@ export class Grants extends Context.Service<
 		}
 
 		// Only the fixed reason reaches the connection or the log.
-		const failAttempt = Effect.fnUntraced(function* (connection: ServerIdentity, commit: Commit, cause: unknown) {
+		const failAttempt = Effect.fnUntraced(function* (
+			connection: ServerIdentity,
+			commit: Commit,
+			cause: ConnectionFailure
+		) {
 			const reason = describe(cause)
 			yield* Effect.logWarning(`The MCP connection could not be completed: ${failureMessage(reason)}`)
 

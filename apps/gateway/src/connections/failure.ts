@@ -1,35 +1,81 @@
-import {Option, Predicate, Schema} from 'effect'
+import {Cause, Option, Predicate, Result, Schema} from 'effect'
 
 import {SdkHttpError, UnauthorizedError} from '@modelcontextprotocol/client'
+import {McpClientError} from 'effect/ai'
+import type {CryptoError} from 'effect/crypto'
+import {HttpClientError} from 'effect/http'
+import type {HttpBody} from 'effect/http'
+import type {SqlError} from 'effect/sql'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import {FailureReason, UpstreamExchangeError, failureMessage} from './contract.ts'
+import {FailureReason, UpstreamError, UpstreamExchangeError, failureMessage} from './contract.ts'
 import {statusOf} from './status.ts'
 
-export function describe(cause: unknown, depth = 0): FailureReason {
-	if (depth >= 8) return FailureReason.cases.Unknown.make({})
-	if (Schema.is(UpstreamExchangeError)(cause)) return cause.reason
-	if (Predicate.isTagged(cause, 'TimeoutError')) return FailureReason.cases.Timeout.make({})
-	if (cause instanceof SdkHttpError) return FailureReason.cases.HttpStatus.make({code: cause.status})
-	if (cause instanceof UnauthorizedError) return FailureReason.cases.Unauthorized.make({})
-	const status = Option.getOrUndefined(statusOf(cause))
+// What an upstream session's calls fail with.
+export type ClientError = McpClientError.McpClientError | UpstreamError | Schema.SchemaError
+
+// Every failure a connection's steps end in.
+export type ConnectionFailure =
+	| AuthError
+	| Cause.NoSuchElementError
+	| Cause.TimeoutError
+	| ClientError
+	| CryptoError.CryptoError
+	| HttpBody.HttpBodyError
+	| HttpClientError.HttpClientError
+	| SqlError.SqlError
+	| UpstreamExchangeError
+
+// A cause is whatever was thrown: one of our failures, which describe reads, or the MCP SDK's or fetch's own error, read by its class and code.
+// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- a failure's cause is a Defect, whatever a library threw.
+function thrownReason(cause: unknown, depth: number): Result.Result<FailureReason, ConnectionFailure> {
+	if (depth >= 8) return Result.succeed(FailureReason.cases.Unknown.make({}))
+	if (
+		Schema.is(UpstreamExchangeError)(cause) ||
+		Schema.is(UpstreamError)(cause) ||
+		Schema.is(AuthError)(cause) ||
+		Cause.isTimeoutError(cause) ||
+		HttpClientError.isHttpClientError(cause) ||
+		McpClientError.isMcpClientError(cause)
+	) {
+		return Result.fail(cause)
+	}
+	if (cause instanceof SdkHttpError) return Result.succeed(FailureReason.cases.HttpStatus.make({code: cause.status}))
+	if (cause instanceof UnauthorizedError) return Result.succeed(FailureReason.cases.Unauthorized.make({}))
+	if (Predicate.isError(cause) && cause.cause !== undefined) return thrownReason(cause.cause, depth + 1)
+	if (Predicate.hasProperty(cause, 'code') && cause.code === 'ECONNREFUSED') {
+		return Result.succeed(FailureReason.cases.Refused.make({}))
+	}
+	return Result.succeed(FailureReason.cases.Unknown.make({}))
+}
+
+// What a connection's failure was: its own reason, its status, or what its cause says; a chain deeper than eight is unknown.
+export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
+	if (Predicate.isTagged(failure, 'UpstreamExchangeError')) return failure.reason
+	if (Predicate.isTagged(failure, 'TimeoutError')) return FailureReason.cases.Timeout.make({})
+	const status = Option.getOrUndefined(
+		Predicate.isTagged(failure, 'HttpClientError') || Predicate.isTagged(failure, 'McpClientError')
+			? statusOf(failure)
+			: Option.none()
+	)
 	if (status !== undefined) return FailureReason.cases.HttpStatus.make({code: status})
-	if (Predicate.isError(cause) && cause.cause !== undefined) return describe(cause.cause, depth + 1)
-	if (Schema.is(AuthError)(cause)) {
-		return cause.error === 'temporarily_unavailable'
+	if (failure.cause !== undefined) {
+		return Result.getOrElse(thrownReason(failure.cause, depth + 1), found => describe(found, depth + 1))
+	}
+	if (Predicate.isTagged(failure, 'AuthError')) {
+		return failure.error === 'temporarily_unavailable'
 			? FailureReason.cases.Unavailable.make({})
 			: FailureReason.cases.Unauthorized.make({})
 	}
-	if (Predicate.hasProperty(cause, 'code') && cause.code === 'ECONNREFUSED') return FailureReason.cases.Refused.make({})
 	return FailureReason.cases.Unknown.make({})
 }
 
 // Only fixed failure labels cross the boundary, including the serialized error's optional cause.
 export function connectionFailure(prefix: string) {
-	return (cause: unknown) => {
+	return (cause: ConnectionFailure) => {
 		const message = `${prefix}: ${failureMessage(describe(cause))}`
-		if (Schema.is(AuthError)(cause)) {
+		if (Predicate.isTagged(cause, 'AuthError')) {
 			if (cause.error === undefined) return AuthError.make({message})
 			return AuthError.make({error: cause.error, message})
 		}

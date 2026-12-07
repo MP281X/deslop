@@ -1,4 +1,4 @@
-import {Array, Cause, Option, Result, Schema, Stream, pipe} from 'effect'
+import {Array, Cause, Function, Option, Result, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -21,7 +21,6 @@ import {
 	execute,
 	missingApp,
 	openLogs,
-	operationError,
 	screenOf,
 	selectHistory
 } from './workspace/screen.ts'
@@ -193,7 +192,14 @@ const Screen = Component.define({
 								if (AsyncResult.isFailure(result)) {
 									return Message.Logs({
 										id: target,
-										result: Option.some(Result.fail(operationError(Cause.squash(result.cause))))
+										result: Option.some(
+											Result.fail(
+												Option.match(Array.head(Cause.prettyErrors(result.cause)), {
+													onNone: Function.constant('The logs could not be read'),
+													onSome: error => error.message
+												})
+											)
+										)
 									})
 								}
 								return Message.Logs({id: target, result: Option.map(AsyncResult.value(result), Result.succeed)})

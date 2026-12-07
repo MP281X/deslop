@@ -1,15 +1,14 @@
-import {Option, Schema} from 'effect'
+import {Option, Predicate, Schema} from 'effect'
 
 import {McpClientError} from 'effect/ai'
 import {HttpClientError} from 'effect/http'
 
 // The HTTP status a failed request or MCP call carries, if it carries one.
-export function statusOf(cause: unknown) {
-	if (HttpClientError.isHttpClientError(cause) && cause.reason instanceof HttpClientError.StatusCodeError) {
-		return Option.some(cause.reason.response.status)
+export function statusOf(failure: HttpClientError.HttpClientError | McpClientError.McpClientError) {
+	if (Predicate.isTagged(failure, 'HttpClientError')) {
+		return failure.reason instanceof HttpClientError.StatusCodeError
+			? Option.some(failure.reason.response.status)
+			: Option.none()
 	}
-	if (McpClientError.isMcpClientError(cause) && Schema.is(McpClientError.HttpError)(cause.reason)) {
-		return Option.some(cause.reason.status)
-	}
-	return Option.none()
+	return Schema.is(McpClientError.HttpError)(failure.reason) ? Option.some(failure.reason.status) : Option.none()
 }

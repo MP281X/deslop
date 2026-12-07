@@ -1,4 +1,4 @@
-import {Array, DateTime, Equal, Option, Predicate, String, pipe, Schema} from 'effect'
+import {Array, DateTime, Equal, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
@@ -111,16 +111,11 @@ export function listRead(screen: {
 	} satisfies PaneRead
 }
 
-export function operationError(error: unknown) {
-	if (Predicate.isError(error)) return error.message
-	return String.String(error)
-}
-
 export function execute(operation: Operation, requested?: Requested) {
 	return pipe(
 		Execute.make({operation}),
 		Command.match({
-			onFailure: error => Message.OperationFailed({error: operationError(error)}),
+			onFailure: error => Message.OperationFailed({error: error.message}),
 			onSuccess: () => Message.OperationDone({requested: Option.fromUndefinedOr(requested)})
 		})
 	)

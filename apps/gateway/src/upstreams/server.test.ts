@@ -10,9 +10,10 @@ import {TestClock} from 'effect/testing'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {Upstreams} from './server.ts'
-import type {ClientError, Upstream} from './server.ts'
+import type {Upstream} from './server.ts'
 
 import {FailureReason, UpstreamError, UpstreamExchangeError} from '#connections/contract.ts'
+import type {ClientError} from '#connections/failure.ts'
 
 class Handshake extends Context.Service<Handshake, {connect: Effect.Effect<string, never, Scope.Scope>}>()(
 	'@deslop/gateway/upstreams/server.test/Handshake'

@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Option, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -98,11 +98,6 @@ export function empty(text: string) {
 
 export function notice(text: string, retry?: RetryTarget) {
 	return {kind: 'notice', text, ...(retry !== undefined && {retry})} satisfies Notice
-}
-
-export function admissionError(error: unknown) {
-	if (Predicate.hasProperty(error, 'message') && String.isString(error.message)) return error.message
-	return 'Couldn’t answer the access request'
 }
 
 function admissionNotice(id: UserId, source: AdmissionSource, admission?: Admission) {

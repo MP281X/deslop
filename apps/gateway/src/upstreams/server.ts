@@ -1,3 +1,4 @@
+import type {Cause} from 'effect'
 import {
 	ByteSize,
 	Context,
@@ -6,6 +7,7 @@ import {
 	Exit,
 	Layer,
 	Option,
+	Predicate,
 	RcMap,
 	Result,
 	Schema,
@@ -22,34 +24,32 @@ import type {AuthError} from '@deslop/runtime/shared/auth'
 import {connectLegacy, legacyRefused} from './sdk.ts'
 
 import {UpstreamExchangeError} from '#connections/contract.ts'
-import type {UpstreamError} from '#connections/contract.ts'
 import {describe} from '#connections/failure.ts'
+import type {ClientError} from '#connections/failure.ts'
 
 // Sampled healthy Scope handshakes took 24–173 ms; leave headroom within the 20 s discovery budget.
 const SESSION_DEADLINE = Duration.seconds(10)
 // An action still running after this is reported as possibly committed, never retried.
 const ACTION_DEADLINE = Duration.minutes(5)
 
-export type ClientError = McpClientError.McpClientError | UpstreamError | Schema.SchemaError
-
 export type Upstream = {
 	readonly callTool: (
 		tool: McpSchema.Tool,
 		args: Record<string, unknown>
 	) => Effect.Effect<McpSchema.CallToolResult, ClientError>
-	readonly expired: (error: unknown) => boolean
+	readonly expired: (error: ClientError | Cause.TimeoutError) => boolean
 	readonly instructions: Option.Option<string>
 	readonly listTools: () => Effect.Effect<readonly McpSchema.Tool[], ClientError>
 	readonly serverInfo: Option.Option<McpSchema.Implementation>
 }
 
-function failureOf(error: unknown, options: {readonly expired: boolean}) {
+function failureOf(error: ClientError | Cause.TimeoutError, options: {readonly expired: boolean}) {
 	return UpstreamExchangeError.make({
 		expired: options.expired,
 		reason: describe(error),
 		unauthorized:
 			legacyRefused(error) ||
-			(McpClientError.isMcpClientError(error) &&
+			(Predicate.isTagged(error, 'McpClientError') &&
 				Schema.is(McpClientError.HttpError)(error.reason) &&
 				error.reason.status === 401)
 	})
@@ -136,8 +136,8 @@ const makeConnector = Effect.gen(function* () {
 				)
 				return {
 					callTool: (tool: McpSchema.Tool, args: Record<string, unknown>) => client.callTool({arguments: args, tool}),
-					expired: (error: unknown) =>
-						McpClientError.isMcpClientError(error) &&
+					expired: (error: ClientError | Cause.TimeoutError) =>
+						Predicate.isTagged(error, 'McpClientError') &&
 						Schema.is(McpClientError.ClosedError)(error.reason) &&
 						error.reason.sessionExpired === true,
 					instructions: Option.fromUndefinedOr(client.instructions),

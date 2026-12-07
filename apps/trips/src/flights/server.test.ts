@@ -37,7 +37,7 @@ import {
 	TravelTime,
 	bareUrlMessage
 } from './contract.ts'
-import type {BoardEvent, ExtractedFlight, ExtractedFlights, ImportChannel} from './contract.ts'
+import type {BoardEvent, ExtractedFlight, ExtractedFlights, FlightsError, ImportChannel} from './contract.ts'
 import {Extractor} from './extractor.ts'
 import {Flights, Places} from './server.ts'
 
@@ -127,7 +127,7 @@ function share(document: ExtractedFlights) {
 	)
 }
 
-function timeError(error: unknown) {
+function timeError(error: FlightsError | ImportError) {
 	assert.isTrue(Schema.is(ImportError)(error))
 	return Schema.decodeUnknownSync(ImportError)(error)
 }

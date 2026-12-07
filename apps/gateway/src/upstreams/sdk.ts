@@ -1,5 +1,5 @@
-import {Array, Duration, Effect, HashMap, Option, Ref, Schema, pipe} from 'effect'
-import type {Context} from 'effect'
+import {Array, Duration, Effect, HashMap, Option, Predicate, Ref, Schema, pipe} from 'effect'
+import type {Context, Cause} from 'effect'
 
 import {Client, SdkHttpError, StreamableHTTPClientTransport, UnauthorizedError} from '@modelcontextprotocol/client'
 import type {Tool} from '@modelcontextprotocol/client'
@@ -8,20 +8,17 @@ import {Headers} from 'effect/http'
 import type {FetchHttpClient} from 'effect/http'
 
 import {UpstreamError} from '#connections/contract.ts'
-import {describe} from '#connections/failure.ts'
+import type {ClientError} from '#connections/failure.ts'
 
 // The SDK reserves Authorization in per-request headers; its Fetch boundary consumes this private header before sending.
 const REQUEST_AUTHORIZATION = 'x-deslop-mcp-authorization'
 
-function sdkCause(error: unknown) {
-	if (Schema.is(UpstreamError)(error)) return error.cause
-	return error
-}
-
 // The bearer was refused before the request ran.
-export function legacyRefused(error: unknown) {
-	const cause = Schema.is(UpstreamError)(error) ? error.cause : error
-	return cause instanceof UnauthorizedError || (cause instanceof SdkHttpError && cause.status === 401)
+export function legacyRefused(error: ClientError | Cause.TimeoutError) {
+	return (
+		Predicate.isTagged(error, 'UpstreamError') &&
+		(error.cause instanceof UnauthorizedError || (error.cause instanceof SdkHttpError && error.cause.status === 401))
+	)
 }
 
 // Some providers need automatic version negotiation; only this adapter uses the SDK's Promise transport.
@@ -59,14 +56,17 @@ export const connectLegacy = Effect.fn('Sdk.connectLegacy')(function* (
 			const ready = yield* Ref.get(connected)
 			// A finished session says goodbye within a bound before closing.
 			if (ready) {
-				yield* Effect.tryPromise({catch: describe, try: () => transport.terminateSession()}).pipe(
+				yield* Effect.tryPromise({
+					catch: cause => UpstreamError.make({cause}),
+					try: () => transport.terminateSession()
+				}).pipe(
 					Effect.timeout(Duration.seconds(3)),
 					Effect.ignore({log: 'Warn', message: 'Cannot terminate the upstream MCP session'})
 				)
 			}
 			yield* Effect.ignore(
 				Effect.tryPromise({
-					catch: describe,
+					catch: cause => UpstreamError.make({cause}),
 					try: () => {
 						if (ready) return acquired.close()
 						// The SDK does not own the transport while its negotiation probe is running.
@@ -114,10 +114,11 @@ export const connectLegacy = Effect.fn('Sdk.connectLegacy')(function* (
 			)
 		}),
 		// A session server answers 404 to an id it no longer knows.
-		expired: (error: unknown) => {
-			const cause = sdkCause(error)
-			return cause instanceof SdkHttpError && cause.status === 404 && transport.sessionId !== undefined
-		},
+		expired: (error: ClientError | Cause.TimeoutError) =>
+			Predicate.isTagged(error, 'UpstreamError') &&
+			error.cause instanceof SdkHttpError &&
+			error.cause.status === 404 &&
+			transport.sessionId !== undefined,
 		instructions: Option.fromUndefinedOr(sdk.getInstructions()),
 		listTools: Effect.fnUntraced(function* () {
 			return yield* Schema.decodeUnknownEffect(Schema.Array(McpSchema.Tool))(

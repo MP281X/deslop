@@ -82,12 +82,12 @@ export function signInUrl(next: string) {
 	return `${new URL(next).origin}/auth/sign-in?${new URLSearchParams({next})}`
 }
 
-export function needsSignIn(error: unknown) {
-	return Schema.is(AuthError)(error) && error.error === undefined
+export function needsSignIn(error: AuthError) {
+	return error.error === undefined
 }
 
-export function isDenied(error: unknown) {
-	return Schema.is(AuthError)(error) && error.error !== 'temporarily_unavailable'
+export function isDenied(error: AuthError) {
+	return error.error !== 'temporarily_unavailable'
 }
 
 export function asAuthError(message: string) {
@@ -113,11 +113,9 @@ export function outageUnlessRefused(message: string) {
 }
 
 // An outage keeps clients retrying instead of looking like a permanent refusal.
-export function failureOptions(error: unknown, status: number) {
-	if (Schema.is(AuthError)(error) && error.error === 'temporarily_unavailable') {
-		return {headers: {'retry-after': '5'}, status: 503}
-	}
-	if (Schema.is(AuthError)(error) && error.error === 'access_denied') return {status: 403}
+export function failureOptions(error: AuthError, status: number) {
+	if (error.error === 'temporarily_unavailable') return {headers: {'retry-after': '5'}, status: 503}
+	if (error.error === 'access_denied') return {status: 403}
 	return {status}
 }
 

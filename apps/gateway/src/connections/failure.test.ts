@@ -22,13 +22,15 @@ it('reads a failure by its fixed reason, however deep its cause lies', () => {
 		describe(AuthError.make({error: 'temporarily_unavailable', message: 'down'})),
 		FailureReason.cases.Unavailable.make({})
 	)
-	assert.deepStrictEqual(describe({code: 'EOTHER'}), FailureReason.cases.Unknown.make({}))
+	assert.deepStrictEqual(describe(UpstreamError.make({cause: {code: 'EOTHER'}})), FailureReason.cases.Unknown.make({}))
 })
 
 it('gives up on a cause chain deeper than it follows', () => {
 	assert.deepStrictEqual(
 		describe(
-			Array.reduce<number, unknown>(Array.range(1, 10), {code: 'ECONNREFUSED'}, cause => UpstreamError.make({cause}))
+			Array.reduce(Array.range(1, 10), UpstreamError.make({cause: {code: 'ECONNREFUSED'}}), cause =>
+				UpstreamError.make({cause})
+			)
 		),
 		FailureReason.cases.Unknown.make({})
 	)

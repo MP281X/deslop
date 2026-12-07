@@ -1,7 +1,6 @@
-import {Array, Cause, Context, Effect, Function, Layer, Option, Redacted, Result, Schema, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Function, Layer, Option, Predicate, Redacted, Result, Schema, pipe} from 'effect'
 
-import {AiError} from 'effect/ai'
-import type {Prompt} from 'effect/ai'
+import type {AiError, Prompt} from 'effect/ai'
 import type {HttpClient} from 'effect/http'
 
 import {AiGateway, AiUnavailableError, aiFailure} from '@deslop/runtime/server/ai'
@@ -81,12 +80,13 @@ const Lessons = Schema.fromJsonString(
 )
 
 // A provider's own failure is not an instruction; a setup problem keeps the gateway's instruction.
-function failure(cause: unknown) {
-	if (Schema.is(NotesError)(cause)) return cause
+function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError | NotesError | Schema.SchemaError) {
+	if (Predicate.isTagged(cause, 'NotesError')) return cause
 	return NotesError.make({
 		cause: Redacted.make(cause),
 		message: Option.getOrElse(
-			AiError.isAiError(cause) && Schema.is(AiError.InternalProviderError)(cause.reason)
+			Predicate.isTagged(cause, 'SchemaError') ||
+				(Predicate.isTagged(cause, 'AiError') && Predicate.isTagged(cause.reason, 'InternalProviderError'))
 				? Option.none<string>()
 				: aiFailure(cause),
 			Function.constant('Stash could not organize this note.')
