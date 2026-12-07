@@ -9,7 +9,7 @@ export type MirrorBar = {
 	readonly color: string
 	readonly opacity: number
 	// The count the bar stands for, which the iPhone's count scale reads.
-	readonly value?: number
+	readonly value: number
 	readonly x: number
 	readonly y: number
 }
@@ -28,10 +28,11 @@ export function mirrorSpans(slots: readonly MirrorBar[]) {
 }
 
 // One stretch of a window with what was read in it: `parts` stack outward from the centre line, `text` is what the figure and the readout say.
+export type SlotPartOptions = {readonly color: string; readonly opacity?: number; readonly value: number}
 export type SlotSpan = {
 	readonly at: number
 	readonly from: number
-	readonly parts: readonly {readonly color: string; readonly opacity?: number; readonly value: number}[]
+	readonly parts: readonly SlotPartOptions[]
 	readonly text: string
 }
 

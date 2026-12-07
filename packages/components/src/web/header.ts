@@ -109,11 +109,11 @@ const DropFigures = Mount.make('DropHardHeaderFigures', {}, (figures: HTMLElemen
 	)
 )
 
-export type RangeItem = ToolbarMenuItemOptions & {readonly source?: string}
+export type RangeItemOptions = ToolbarMenuItemOptions & {readonly source?: string}
 
 export type HeaderRange = {
 	readonly choose: ToolbarOptions['choose']
-	readonly items: readonly RangeItem[]
+	readonly items: readonly RangeItemOptions[]
 	readonly label: string
 }
 

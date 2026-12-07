@@ -4,21 +4,14 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {RestoreSheetFocus} from './focus.ts'
-import {Sheet} from './toolbar.ts'
 
-import type {SheetOptions} from '#src/shared/model.ts'
 
-// An app's overview page: its hard header over a body that scrolls, and the sheet its header's actions open.
-export function BoardPage<M>(
-	h: Html.H<M>,
-	header: View.Input<M>,
-	body: View.Input<M>,
-	sheet?: SheetOptions<View.Input<M>>
-) {
+// An app's overview page: its hard header over a body that scrolls.
+export function BoardPage<M>(h: Html.H<M>, header: View.Input<M>, body: View.Input<M>) {
 	return h.main
 		.class('design-board')
 		.onMount(RestoreSheetFocus({}))
-		.children(header, h.div.class('design-board-body').children(body), sheet !== undefined && Sheet<M, never>(h, sheet))
+		.children(header, h.div.class('design-board-body').children(body))
 }
 
 // A full-width band of the body, such as the machine's chart.
