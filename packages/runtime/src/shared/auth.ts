@@ -82,10 +82,6 @@ export function signInUrl(next: string) {
 	return `${new URL(next).origin}/auth/sign-in?${new URLSearchParams({next})}`
 }
 
-export function needsSignIn(error: AuthError) {
-	return Option.isNone(error.error)
-}
-
 export function isDenied(error: AuthError) {
 	return !Option.contains(error.error, 'temporarily_unavailable')
 }

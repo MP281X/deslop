@@ -663,7 +663,7 @@ export class Admit`
 							const reported = Array.some(
 								rejected.stdout.diagnostics,
 								diagnostic =>
-									String.includes(diagnostic.filename ?? '', fixture) &&
+									Option.exists(diagnostic.filename, filename => String.includes(filename, fixture)) &&
 									diagnostic.code === `@deslop/lint(${rule.name})`
 							)
 							return reported ? [] : [`${rule.name} does not report its rejected example ${index}`]

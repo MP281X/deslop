@@ -7,13 +7,12 @@ import {View} from 'effect/ui'
 import {PlatformColor} from 'react-native'
 
 import {native} from './host.ts'
-import type {Modifier, SwiftUIProps} from './host.ts'
+import type {Modifier, SwiftUIPropsEncoded} from './host.ts'
 import {NO_SEPARATOR, singleRow} from './row-action.ts'
 import {nativeEdit} from './search-binding.ts'
-import type {SwiftUIViews} from './view-props.ts'
+import type {RemoteImageEncoded, SwiftUIViewsEncoded} from './view-props.ts'
 
 import type {
-	Press,
 	RowOptions,
 	SheetOptions,
 	ToolbarActionOptions,
@@ -26,7 +25,7 @@ export type FieldElement<M> = Native.ViewElement<
 	never,
 	Record<string, unknown>,
 	string,
-	SwiftUIProps<SwiftUIViews['Field']>
+	SwiftUIPropsEncoded<SwiftUIViewsEncoded['Field']>
 >
 
 export const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
@@ -67,10 +66,10 @@ export function expoUi(version: string) {
 		if (!Predicate.isObject(expo.getViewConfig('ExpoUI', name))) {
 			throw ExpoViewRegistrationError.make({message: `Expo UI ${version} did not register ${name}`})
 		}
-		return native<SwiftUIProps<Known>>(`swiftUI:${name}`, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, kind)
+		return native<SwiftUIPropsEncoded<Known>>(`swiftUI:${name}`, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, kind)
 	}
-	const image = view<SwiftUIViews['Image']>('ImageView')
-	const remoteImage = native<SwiftUIProps<{readonly template?: boolean; readonly url?: string}>>(
+	const image = view<SwiftUIViewsEncoded['Image']>('ImageView')
+	const remoteImage = native<SwiftUIPropsEncoded<RemoteImageEncoded>>(
 		'swiftUI:RemoteImageView',
 		`ViewManagerAdapter_DeslopComponents_RemoteImageView${suffix}`
 	)
@@ -98,9 +97,9 @@ export function expoUi(version: string) {
 		}
 	}
 	return {
-		Alert: view<SwiftUIViews['Alert']>('AlertView'),
+		Alert: view<SwiftUIViewsEncoded['Alert']>('AlertView'),
 		Arrangement: view('ArrangementViewView'),
-		Button: view<SwiftUIViews['Button']>('Button', {
+		Button: view<SwiftUIViewsEncoded['Button']>('Button', {
 			events: {
 				topButtonPress: (node, payload, host) => {
 					host.fire(node, 'press', payload)
@@ -109,52 +108,52 @@ export function expoUi(version: string) {
 			},
 			props: {buttonRole: (node, value, host) => host.set(node, 'role', value)}
 		}),
-		Column: view<SwiftUIViews['Column']>('VStackView', {events: contentEvents}),
+		Column: view<SwiftUIViewsEncoded['Column']>('VStackView', {events: contentEvents}),
 		ContextMenu: view('ContextMenu'),
 		Data: view('DataListForEachView'),
-		Field: view<SwiftUIViews['Field']>('TextFieldView', {events: textEvents}),
+		Field: view<SwiftUIViewsEncoded['Field']>('TextFieldView', {events: textEvents}),
 		Form: view('FormView'),
-		Gauge: view<SwiftUIViews['Gauge']>('GaugeView'),
+		Gauge: view<SwiftUIViewsEncoded['Gauge']>('GaugeView'),
 		Group: view('GroupView', {events: contentEvents}),
-		Host: view<SwiftUIViews['Host']>('HostView'),
+		Host: view<SwiftUIViewsEncoded['Host']>('HostView'),
 		Image: image,
 		Item: view('DataListForEachItemView'),
-		Labeled: view<SwiftUIViews['Labeled']>('LabeledContentView'),
+		Labeled: view<SwiftUIViewsEncoded['Labeled']>('LabeledContentView'),
 		Layer: view('OverlayView'),
-		List: view<SwiftUIViews['List']>('ListView', {events: contentEvents}),
+		List: view<SwiftUIViewsEncoded['List']>('ListView', {events: contentEvents}),
 		Menu: view('MenuView'),
 		// The screen binds `path` to its own state and hears each step the stack takes, such as a swipe back.
 		Navigation: view('NavigationStackView', {
 			events: {topPathChange: (node, payload: unknown, host) => host.fire(node, 'pathChange', payload)}
 		}),
-		Overlay: view<SwiftUIViews['Overlay']>('ZStackView'),
-		Picker: view<SwiftUIViews['Picker']>('PickerView', {
+		Overlay: view<SwiftUIViewsEncoded['Overlay']>('ZStackView'),
+		Picker: view<SwiftUIViewsEncoded['Picker']>('PickerView', {
 			events: {topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)}
 		}),
 		Pool: view('DataListForEachPoolView'),
-		Popover: view<SwiftUIViews['Popover']>('PopoverView'),
-		Progress: view<SwiftUIViews['Progress']>('ProgressView'),
-		RNHost: view<SwiftUIViews['RNHost']>('RNHostView'),
+		Popover: view<SwiftUIViewsEncoded['Popover']>('PopoverView'),
+		Progress: view<SwiftUIViewsEncoded['Progress']>('ProgressView'),
+		RNHost: view<SwiftUIViewsEncoded['RNHost']>('RNHostView'),
 		Scroll: view('ScrollViewComponent', {events: contentEvents}),
-		Section: view<SwiftUIViews['Section']>('SectionView'),
-		Secure: view<SwiftUIViews['Secure']>('SecureFieldView', {events: textEvents}),
+		Section: view<SwiftUIViewsEncoded['Section']>('SectionView'),
+		Secure: view<SwiftUIViewsEncoded['Secure']>('SecureFieldView', {events: textEvents}),
 		Sheet: view('BottomSheetView'),
-		Slot: view<SwiftUIViews['Slot']>('SlotView'),
-		Spacer: view<SwiftUIViews['Spacer']>('SpacerView'),
-		Split: view<SwiftUIViews['Split']>('NavigationSplitViewView', {
+		Slot: view<SwiftUIViewsEncoded['Slot']>('SlotView'),
+		Spacer: view<SwiftUIViewsEncoded['Spacer']>('SpacerView'),
+		Split: view<SwiftUIViewsEncoded['Split']>('NavigationSplitViewView', {
 			events: {
 				topPreferredCompactColumnChange: (node, payload, host) => {
 					if (Predicate.hasProperty(payload, 'column') && payload.column === 'sidebar') host.fire(node, 'back', {})
 				}
 			}
 		}),
-		Stack: view<SwiftUIViews['Stack']>('HStackView'),
+		Stack: view<SwiftUIViewsEncoded['Stack']>('HStackView'),
 		Swipe: view('SwipeActionsView'),
 		Tab: view('Tab'),
 		Tabs: view('TabView'),
-		Text: view<SwiftUIViews['Text']>('TextView'),
+		Text: view<SwiftUIViewsEncoded['Text']>('TextView'),
 		Toolbar: view('ToolbarView'),
-		Unavailable: view<SwiftUIViews['Unavailable']>('ContentUnavailableView'),
+		Unavailable: view<SwiftUIViewsEncoded['Unavailable']>('ContentUnavailableView'),
 		Underlay: view('BackgroundView'),
 		sourceImage<M>(source: string, modifiers: readonly Modifier[]) {
 			if (Option.isNone(String.match(source, /^(?:data|file):/iu))) {
@@ -388,28 +387,4 @@ export function systemRow<M, R>(
 		.prop('matchContentsVertical', true)
 		.prop('modifiers', [NO_SEPARATOR])
 		.children(Option.isSome(swipe) ? singleRow(h, ui, decorated) : decorated)
-}
-
-export function glassUpdate<M>(ui: ExpoUi, restart: Press) {
-	return ui
-		.Host<M>()
-		.style({alignSelf: 'center'})
-		.prop('matchContentsHorizontal', true)
-		.prop('matchContentsVertical', true)
-		.children(
-			ui
-				.Stack<M>()
-				.prop('spacing', 16)
-				.prop('modifiers', [{$type: 'padding', bottom: 5, leading: 16, top: 5, trailing: 5}, GLASS])
-				.children(
-					ui.Text<M>().prop('text', 'New version ready'),
-					restart(
-						ui
-							.Button<M>()
-							.prop('label', 'Restart')
-							.prop('modifiers', [{$type: 'buttonStyle', style: 'bordered'}]),
-						'buttonPress'
-					)
-				)
-		)
 }

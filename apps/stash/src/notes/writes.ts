@@ -1,5 +1,5 @@
 import type {Cause, PlatformError, SchemaIssue, DateTime} from 'effect'
-import {Array, Duration, Effect, Match, Option, Predicate, Schedule, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Effect, Function, Match, Option, Predicate, Schedule, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlClient} from 'effect/sql'
@@ -55,7 +55,9 @@ function detailKeys(id: NoteId) {
 
 // SQLite waits its busy timeout for the write lock before it reports the database locked, so a retryable SQL error, wrapped or not, is a database still busy; any other storage failure is not helped by waiting.
 function busy(error: NotesError | SqlError.SqlError | Schema.SchemaError) {
-	const cause = Predicate.isTagged(error, 'NotesError') ? Option.getOrElse(error.cause, Function.constant(error)) : error
+	const cause = Predicate.isTagged(error, 'NotesError')
+		? Option.getOrElse(error.cause, Function.constant(error))
+		: error
 	return SqlError.isSqlError(cause) && cause.isRetryable
 }
 

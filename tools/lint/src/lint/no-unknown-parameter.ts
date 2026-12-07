@@ -86,6 +86,26 @@ function failureCheck(context: Context, child: ESTree.Node, name: string) {
 	)
 }
 
+// What a failure's `cause` key holds: the value itself, or the value inside Option.some.
+function causeValue(context: Context, node: ESTree.Node): boolean {
+	if (node.parent === null) return false
+	if (
+		node.parent.type === 'CallExpression' &&
+		node.parent.arguments.length === 1 &&
+		node.parent.arguments[0] === node &&
+		node.parent.callee.type !== 'Super' &&
+		importedMember({context, importedName: 'Option', node: node.parent.callee, propertyName: 'some'})
+	) {
+		return causeValue(context, node.parent)
+	}
+	return (
+		node.parent.type === 'Property' &&
+		node.parent.value === node &&
+		node.parent.key.type === 'Identifier' &&
+		node.parent.key.name === 'cause'
+	)
+}
+
 // A decoder checks its input: a type predicate, a class or typeof check, a guard, or a Schema decode over the parameter. A thrown value only ever becomes a typed failure's `cause`. A function that sorts failures is no decoder: it names them `error`, `cause` or `failure`, or checks for one.
 function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 	if (node.returnType?.typeAnnotation.type === 'TSTypePredicate') return Option.none()
@@ -93,16 +113,7 @@ function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 	const name = parameter.name
 	const onlyCause = Option.exists(
 		readsOf({context, name, node: node.body}),
-		reads =>
-			Array.isArrayNonEmpty(reads) &&
-			Array.every(
-				reads,
-				reference =>
-					reference.identifier.parent.type === 'Property' &&
-					reference.identifier.parent.value === reference.identifier &&
-					reference.identifier.parent.key.type === 'Identifier' &&
-					reference.identifier.parent.key.name === 'cause'
-			)
+		reads => Array.isArrayNonEmpty(reads) && Array.every(reads, reference => causeValue(context, reference.identifier))
 	)
 	if (onlyCause) return Option.none()
 	if (
@@ -164,6 +175,11 @@ export function readPort(input: unknown) { return Schema.decodeUnknownSync(Port)
 						'sample.ts': `import {Schema} from 'effect'
 export class MissingError extends Schema.TaggedError<MissingError>()('MissingError', {status: Schema.Int}) {}
 export function isMissing(failure: MissingError) { return failure.status === 404 }`
+					},
+					{
+						'sample.ts': `import {Option, Schema} from 'effect'
+export class ReadError extends Schema.TaggedError<ReadError>()('ReadError', {cause: Schema.OptionFromOptional(Schema.Defect())}) {}
+export function readError(thrown: unknown) { return ReadError.make({cause: Option.some(thrown)}) }`
 					}
 				],
 				rejected: [

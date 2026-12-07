@@ -78,8 +78,8 @@ const Screen = Component.define({
 	parts: (p, model) => {
 		const screen = screenOf(model, p.props.now)
 		// `native` marks a choice made on the iPhone's own control, which moves the history by hand.
-		function chosen(value: unknown, id: Parameters<ToolbarOptions['choose']>[2], options: {readonly native: boolean}) {
-			const action = Option.getOrUndefined(id(value))
+		function chosen(choice: ReturnType<Parameters<ToolbarOptions['choose']>[2]>, options: {readonly native: boolean}) {
+			const action = Option.getOrUndefined(choice)
 			if (action === undefined) return undefined
 			if (Schema.is(TimeFrame)(action)) return Message.Range({native: options.native, range: action})
 			if (action === 'close') return Message.ClosedDialog()
@@ -106,10 +106,10 @@ const Screen = Component.define({
 		return {
 			...screen,
 			choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
-				el.on(event, value => chosen(value, id, {native: false}))
+				el.on(event, value => chosen(id(value), {native: false}))
 			),
 			chooseNative: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
-				el.on(event, value => chosen(value, id, {native: true}))
+				el.on(event, value => chosen(id(value), {native: true}))
 			),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			// Picks a process in the service's tree for the charts; picked again, the charts return to the whole service.

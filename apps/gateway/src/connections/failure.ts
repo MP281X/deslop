@@ -1,4 +1,4 @@
-import {Cause, Option, Predicate, Result, Schema, pipe} from 'effect'
+import {Cause, Option, Predicate, Result, Schema} from 'effect'
 
 import {SdkHttpError, UnauthorizedError} from '@modelcontextprotocol/client'
 import {McpClientError} from 'effect/ai'
@@ -70,21 +70,19 @@ export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
 			: Option.none()
 	)
 	if (status !== undefined) return FailureReason.cases.HttpStatus.make({code: status})
-	return pipe(
-		// A failure of ours holds its cause as an Option, a library's error as the value itself.
-		Option.isOption(failure.cause) ? failure.cause : Option.fromUndefinedOr(failure.cause),
-		Option.match({
-			onNone: () => describeOwn(failure),
-			onSome: inner => Result.getOrElse(thrownReason(inner, depth + 1), found => describe(found, depth + 1))
-		})
-	)
+	return Option.match(Option.isOption(failure.cause) ? failure.cause : Option.fromUndefinedOr(failure.cause), {
+		onNone: () => describeOwn(failure),
+		onSome: inner => Result.getOrElse(thrownReason(inner, depth + 1), found => describe(found, depth + 1))
+	})
 }
 
 // Only fixed failure labels cross the boundary, including the serialized error's optional cause.
 export function connectionFailure(prefix: string) {
 	return (cause: ConnectionFailure) => {
 		const message = `${prefix}: ${failureMessage(describe(cause))}`
-		if (Predicate.isTagged(cause, 'AuthError')) return AuthError.make({cause: Option.none(), error: cause.error, message})
+		if (Predicate.isTagged(cause, 'AuthError')) {
+			return AuthError.make({cause: Option.none(), error: cause.error, message})
+		}
 		return AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message})
 	}
 }
