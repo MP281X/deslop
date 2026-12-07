@@ -11,9 +11,9 @@ export function clipboardRevision(
 	return (classify, answered) =>
 		Effect.flatMap(
 			Effect.tryPromise({
-				catch: cause => ClipboardCheckError.make({cause: Option.some(cause), message: 'The clipboard could not be checked.'}),
-				try: () =>
-					Option.match(answered, {onNone: () => call(classify), onSome: id => call(classify, id)})
+				catch: cause =>
+					ClipboardCheckError.make({cause: Option.some(cause), message: 'The clipboard could not be checked.'}),
+				try: () => Option.match(answered, {onNone: () => call(classify), onSome: id => call(classify, id)})
 			}),
 			reply =>
 				Effect.mapError(Schema.decodeUnknownEffect(ClipboardMetadata)(reply), cause =>
